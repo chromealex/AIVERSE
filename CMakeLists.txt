@@ -1,4 +1,33 @@
 cmake_minimum_required(VERSION 3.22)
+# Xcode refuses a deployment target below the minimum of its SDK, and then compiler detection
+# fails with "No CMAKE_C_COMPILER could be found". Presets and the packager ask for an old
+# target on purpose; keep it wherever the installed SDK still accepts it, raise it otherwise.
+if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(_aiverse_sdk "${CMAKE_OSX_SYSROOT}")
+    if(NOT _aiverse_sdk)
+        set(_aiverse_sdk macosx)
+        if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+            set(_aiverse_sdk iphoneos)
+        endif()
+    endif()
+    if(NOT IS_DIRECTORY "${_aiverse_sdk}")
+        execute_process(COMMAND xcrun --sdk "${_aiverse_sdk}" --show-sdk-path
+            OUTPUT_VARIABLE _aiverse_sdk OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    endif()
+    if(EXISTS "${_aiverse_sdk}/SDKSettings.json")
+        file(READ "${_aiverse_sdk}/SDKSettings.json" _aiverse_sdk_settings)
+        string(JSON _aiverse_sdk_platform ERROR_VARIABLE _aiverse_sdk_error
+            GET "${_aiverse_sdk_settings}" DefaultProperties PLATFORM_NAME)
+        if(NOT _aiverse_sdk_error)
+            string(JSON _aiverse_sdk_minimum ERROR_VARIABLE _aiverse_sdk_error
+                GET "${_aiverse_sdk_settings}" SupportedTargets "${_aiverse_sdk_platform}" MinimumDeploymentTarget)
+        endif()
+        if(NOT _aiverse_sdk_error AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS _aiverse_sdk_minimum)
+            message(STATUS "Deployment target ${CMAKE_OSX_DEPLOYMENT_TARGET} is below the minimum of ${_aiverse_sdk}; using ${_aiverse_sdk_minimum}")
+            set(CMAKE_OSX_DEPLOYMENT_TARGET "${_aiverse_sdk_minimum}" CACHE STRING "Minimum OS version the build runs on" FORCE)
+        endif()
+    endif()
+endif()
 project(AIVERSE VERSION 3.1.0 LANGUAGES C CXX)
 # Apple ld: the same static library listed twice in a link line is harmless (CMake repeats them for dependencies)
 if(APPLE)
@@ -1451,7 +1480,12 @@ add_library(aiverse_runtime OBJECT ${AIVERSE_RUNTIME_SRC})
 # Packaged clients link an archive of the runtime objects. The linker extracts
 # only translation units needed by the client, while editor and test targets
 # keep the existing complete OBJECT runtime contract.
-add_library(aiverse_client_runtime STATIC $<TARGET_OBJECTS:aiverse_runtime>)
+# The Xcode generator creates no archive for a library that has only another target's objects,
+# so the archive gets one source of its own.
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aiverse_client_runtime_archive.cpp"
+    CONTENT "extern const char aiverseClientRuntimeArchive[] = \"aiverse_client_runtime\";\n")
+add_library(aiverse_client_runtime STATIC $<TARGET_OBJECTS:aiverse_runtime>
+    "${CMAKE_CURRENT_BINARY_DIR}/aiverse_client_runtime_archive.cpp")
 target_link_libraries(aiverse_client_runtime PUBLIC
     "$<TARGET_PROPERTY:aiverse_runtime,INTERFACE_LINK_LIBRARIES>")
 # The archive must carry every usage requirement of the runtime, not only its

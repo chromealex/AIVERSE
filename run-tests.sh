@@ -178,12 +178,13 @@ if (( ! SKIP_BUILD )); then
     fi
 fi
 
+# ctest names the configuration -C / --build-config; ctest 4 rejects the --config spelling of cmake --build.
 if [[ -n "$CTEST_FILTER" ]]; then
-    stage ctest ctest --test-dir "$BUILD_DIR" --config Debug \
+    stage ctest ctest --test-dir "$BUILD_DIR" --build-config Debug \
         --no-tests=error --output-on-failure --parallel "$CTEST_JOBS" \
         --output-junit "$LOG_DIR/ctest.xml" -R "$CTEST_FILTER" || true
 else
-    stage ctest ctest --test-dir "$BUILD_DIR" --config Debug \
+    stage ctest ctest --test-dir "$BUILD_DIR" --build-config Debug \
         --no-tests=error --output-on-failure --parallel "$CTEST_JOBS" \
         --output-junit "$LOG_DIR/ctest.xml" || true
 fi

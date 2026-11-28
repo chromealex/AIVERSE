@@ -115,6 +115,11 @@ class UnifiedRunnerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("CMAKE_BUILD_TYPE=Debug", result.stdout)
         self.assertIn("--config Debug", result.stdout)
+        # ctest has its own option for the configuration; ctest 4 rejects --config.
+        ctest_args = [line for line in result.stdout.splitlines() if line.startswith("FAKE_CTEST_ARGS:")]
+        self.assertEqual(len(ctest_args), 1, result.stdout)
+        self.assertIn(" --build-config Debug ", ctest_args[0])
+        self.assertNotIn(" --config ", ctest_args[0])
 
     def test_no_build_rejects_disabled_assertions(self):
         (self.root / "build" / "fixture" / "CMakeCache.txt").write_text(
