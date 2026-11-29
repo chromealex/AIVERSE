@@ -228,6 +228,7 @@ bool Renderer3D::requestPlanarReflectionColorReadback(
 void Renderer3D::shutdown() {
     if (!dev_) return;
     checkGpuDevice(*dev_);
+    releaseRayTracedReflections();   // RT material tables (deferred buffer destruction)
     rtScene_.reset();   // ray tracing scene: retire BLAS/TLAS before the device idle barrier
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
@@ -318,6 +319,7 @@ void Renderer3D::shutdown() {
     sceneSelectionMask_={};
     retireRenderTargets(surfaceGBuffer_);
     surfaceGBuffer_={}; surfaceGBufferW_=surfaceGBufferH_=0; surfaceGBufferStatus_={};
+    for (auto& t : specularGBuffer_) { retireRenderTargets(t); t = {}; }
     if (sceneSelectionTriangle_.valid()) dev_->destroyBuffer(sceneSelectionTriangle_);
     sceneSelectionTriangle_={};
     if (sceneSelectionPrimitiveMaskPipe_.valid())
@@ -940,6 +942,7 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addTexture(shadowMap_,nullptr);
     addTexture(sceneSelectionMask_,nullptr);
     addTexture(surfaceGBuffer_,nullptr);   // only while a surface G-buffer is requested
+    for (const auto& t : specularGBuffer_) addTexture(t,nullptr);   // RT reflections only
     addTexture(dummyDepth_,nullptr);
     addTexture(dummyHeight_,nullptr);
     addTexture(white_,nullptr);
@@ -2249,7 +2252,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // materials still use the ordinary CPU renderer.
     prepareOcclusion();
     // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
+    // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
+    const bool rtReflections = prepareRayTracedReflections(post);
     updateRayTracingScene();
+    if (rtReflections) publishRayTracedReflections(post);
     // ---- shadow pass
     if (quality_ != ShadowQuality::Off && shadowMap_.valid()) {
         gfx::PassDesc sp;
@@ -2641,12 +2647,20 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     SurfaceGBufferStatus& st = surfaceGBufferStatus_;
     st = {};
     st.requested = surfaceGBufferRequested_ || (post_ && post_->wantsSurfaceGBuffer());
+    // RT reflections also need the specular G-buffer (W, E) of the same pass (SurfaceGBuffer.h).
+    const bool specular = post_ && post_->wantsRayTracedReflections();
+    st.requested = st.requested || specular;
+    if (!specular) for (auto& t : specularGBuffer_) if (t.valid()) { retireRenderTargets(t); t = {}; }
     if (!st.requested) {
         // Nobody asks: no texture is kept (zero memory), no pass split, unchanged shaders.
         if (surfaceGBuffer_.valid()) { retireRenderTargets(surfaceGBuffer_); surfaceGBuffer_ = {}; surfaceGBufferW_ = surfaceGBufferH_ = 0; }
         return false;
     }
-    auto refuse = [&](const char* why) { st.reason = why; if (post_) post_->acceptSurfaceGBuffer({}, 0, 0); return false; };
+    auto refuse = [&](const char* why) {
+        st.reason = why;
+        if (post_) { post_->acceptSurfaceGBuffer({}, 0, 0); if (specular) post_->acceptSpecularGBuffer({}, {}, 0, 0); }
+        return false;
+    };
     if (!hdrFrame_) return refuse("surface G-buffer needs an HDR (RGBA16F) post-process scene target");
     if (surfaceGBufferBroken_) return refuse("surface G-buffer model pipeline unavailable (see modelError)");
     if (!dev_->supportsRenderTargetPasses()) return refuse("device has no multi-target render passes");
@@ -2662,11 +2676,30 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
         if (!next.valid()) return refuse("surface G-buffer allocation failed");
         if (surfaceGBuffer_.valid()) retireRenderTargets(surfaceGBuffer_);
         surfaceGBuffer_ = next; surfaceGBufferW_ = w; surfaceGBufferH_ = h;
+        for (auto& t : specularGBuffer_) if (t.valid()) { retireRenderTargets(t); t = {}; }   // size follows
+    }
+    if (specular) {
+        static const char* labels[2] = {"specular G-buffer (split-sum weight W)", "specular G-buffer (environment specular E)"};
+        for (int i = 0; i < 2; ++i) {
+            if (specularGBuffer_[i].valid()) continue;
+            gfx::TextureDesc td;
+            td.width = w; td.height = h;
+            td.format = gfx::PixelFormat::RGBA16F;
+            td.renderTarget = true;
+            td.filter = gfx::Filter::Nearest;
+            td.label = labels[i];
+            specularGBuffer_[i] = dev_->createTexture(td);
+            if (!specularGBuffer_[i].valid()) return refuse("specular G-buffer allocation failed");
+        }
     }
     gfx::RenderTargetPassDesc mrt;
-    mrt.colorCount = 2;
+    mrt.colorCount = specular ? 4 : 2;
     mrt.colors[0].texture = color; mrt.colors[0].clear = false;
     mrt.colors[1].texture = surfaceGBuffer_; mrt.colors[1].clear = true;
+    if (specular) {
+        mrt.colors[2].texture = specularGBuffer_[0]; mrt.colors[2].clear = true;
+        mrt.colors[3].texture = specularGBuffer_[1]; mrt.colors[3].clear = true;
+    }
     mrt.depth.texture = depth; mrt.depth.clear = false;
     dev_->endPass();
     if (!dev_->beginRenderTargets(mrt)) {
@@ -2684,11 +2717,14 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     uploadFrameUniforms(false);
     bindShadowMap(0);
     surfaceGBufferPass_ = true;
+    specularGBufferPass_ = specular;
     return true;
 }
 
 void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h) {
     surfaceGBufferPass_ = false;
+    const bool specular = specularGBufferPass_;
+    specularGBufferPass_ = false;
     dev_->endPass();
     gfx::PassDesc resume; resume.colorTarget = color; resume.depthTarget = depth;
     resume.clearColorEnabled = false; resume.clearDepthEnabled = false;
@@ -2699,6 +2735,7 @@ void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHan
     surfaceGBufferStatus_.written = true;
     surfaceGBufferStatus_.width = w; surfaceGBufferStatus_.height = h;
     if (post_) post_->acceptSurfaceGBuffer(surfaceGBuffer_, w, h);
+    if (post_ && specular) post_->acceptSpecularGBuffer(specularGBuffer_[0], specularGBuffer_[1], w, h);
 }
 
 } // namespace aiverse::render

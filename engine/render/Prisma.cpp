@@ -17,6 +17,8 @@
 #include "PrismaShaders.h"
 #include "PrismaShadersExtra.h"
 #include "SurfaceGBuffer.h"
+#include "RtReflections.h"
+#include "RtReflectionComposite.h"
 #include "third_party/smaa/AreaTex.h"
 #include "third_party/smaa/SearchTex.h"
 
@@ -56,7 +58,8 @@ enum Role { kScene = 0, kAa = 1, kBloomDown = 10, kBloomUp = 20, kTilt0 = 30, kT
            kAoBuffer = 60, kAoOut = 61, kSsrOut = 62, kFlare0 = 63, kFlare1 = 64, kFlare2 = 65,
            kStreak0 = 66, kStreak1 = 67, kHalo0 = 68, kHalo1 = 69, kHalo2 = 70,
            kSmaaEdges = 140, kSmaaWeights = 141, kPostLdr0 = 142, kPostLdr1 = 143, kFsrOut = 144,
-           kHistogramBins = 150, kHistogramMean = 151, kCompositorSlot = 256 };
+           kHistogramBins = 150, kHistogramMean = 151, kCompositorSlot = 256,
+           kSsrHitOut = 71, kRtOut = 72 };   // 2026-11-29 ray-traced reflections
 
 struct SimpleU { float px[4]; float p0[4]; float sun[4]; };
 // Only the HDR luminance prefilter needs the camera-authored region.
@@ -259,6 +262,10 @@ void Prisma::retireView(uint64_t id) {
         for (auto& h : it->second.history) retireTarget(h);
         temporalViews_.erase(it);
     }
+    if (auto it = rtViews_.find(id); it != rtViews_.end()) {
+        releaseRtView(it->second);
+        rtViews_.erase(it);
+    }
     requestedOutputSizes_.erase(id);
     adaptiveViews_.erase(id);
     viewQualityPolicies_.erase(id);
@@ -284,6 +291,7 @@ size_t Prisma::retireUnregisteredViews(
     append(viewExposureMeterRegions_);
     append(viewManualExposure_);
     append(temporalViews_);
+    append(rtViews_);
     append(adaptiveViews_);
     append(viewQualityPolicies_);
     append(viewHistoryAdmissionRejected_);
@@ -579,6 +587,14 @@ void Prisma::shutdown() {
     for (auto& [id, view] : temporalViews_)
         for (auto& h : view.history) release(h);
     temporalViews_.clear();
+    for (auto& [id, view] : rtViews_) {
+        release(view.reflection); release(view.aux);
+        for (auto& h : view.history) release(h);
+    }
+    rtViews_.clear();
+    if (rtPass_) rtPass_->shutdown();
+    rtPass_.reset();
+    rtFrame_.reset(); rtFrameFresh_ = false;
     adaptiveViews_.clear();
     viewQualityPolicies_.clear();
     viewHistoryAdmissionRejected_.clear();
@@ -1343,10 +1359,26 @@ gfx::PipelineHandle Prisma::program(Prog p) {
             {prisma::kHistogramResolve, nullptr, 1, 0, "prisma exposure histogram percentiles"},
             // Body derived from the kSsr entry at build time (SurfaceGBuffer.h): tex2 = surface G-buffer.
             {nullptr, nullptr, 7, 2, "prisma screen-space reflections (surface G-buffer)"},
+            // RT reflections (RtReflectionComposite.h): SSR hit (derived from kSsrGbuffer), temporal, composite.
+            {nullptr, nullptr, 7, 2, "prisma SSR hit (RT reflections hybrid)"},
+            {rtrefl::kRtTemporal, nullptr, 7, 4, "prisma RT reflection temporal"},
+            {rtrefl::kRtComposite, nullptr, 127, 32, "prisma RT reflection composite"},
         };
         XDef d = xdefs[p - kAo];
         std::string extraHelpers;
         static const std::string ssrGbufferBody = gbuffer::prismaSsrBody(xdefs[kSsr - kAo].body);
+        static const std::string ssrHitBody = rtrefl::ssrHitBody(ssrGbufferBody);
+        if (p == kSsrHit) {
+            const XDef& depthSsr = xdefs[kSsr - kAo];
+            if (ssrHitBody.empty()) {
+                failed_[p] = true;
+                error_ = "prisma SSR hit variant: kSsr anchors missing";
+                return {};
+            }
+            d.body = ssrHitBody.c_str();
+            extraHelpers = std::string(depthSsr.helpers ? depthSsr.helpers : "") + gbuffer::kPrismaHelpers;
+            d.helpers = extraHelpers.c_str();
+        }
         if (p == kSsrGbuffer) {
             const XDef& depthSsr = xdefs[kSsr - kAo];
             if (ssrGbufferBody.empty()) {
@@ -1688,7 +1720,35 @@ bool Prisma::smaaTextures() {
     return true;
 }
 
+bool Prisma::wantsRayTracedReflections() const {
+    if (!dev_ || !enabled_ || !settings_.enabled || !dev_->info().rayTracing || !dev_->textureTableCaps().supported) return false;
+    if (!hdrRequested()) return false;
+    for (const PrismaEffect* e : settings_.activeAt(quality_))
+        if (e->type == PrismaType::RayTracedReflections && e->get("intensity") > 0) return true;
+    return false;
+}
+
+void Prisma::acceptRayTracing(const RtFrameResources& frame) {
+    if (!rtFrame_) rtFrame_ = std::make_shared<RtFrameResources>();
+    *rtFrame_ = frame;
+    rtFrameFresh_ = true;
+}
+
+void Prisma::acceptSpecularGBuffer(gfx::TextureHandle weight, gfx::TextureHandle environment, int w, int h) {
+    const bool ok = weight.valid() && environment.valid() && w > 0 && h > 0;
+    specularWeight_ = ok ? weight : gfx::TextureHandle{};
+    specularEnvironment_ = ok ? environment : gfx::TextureHandle{};
+    specularW_ = ok ? w : 0; specularH_ = ok ? h : 0;
+}
+
+void Prisma::releaseRtView(RtView& v) {
+    retireTarget(v.reflection); retireTarget(v.aux);
+    for (auto& t : v.history) retireTarget(t);
+    v = RtView{};
+}
+
 bool Prisma::wantsSurfaceGBuffer() const {
+    if (wantsRayTracedReflections()) return true;
     if (!hdrFrame_) return false;
     for (const PrismaEffect* e : settings_.activeAt(quality_))
         if (e->type == PrismaType::ScreenSpaceReflections && e->get("intensity") > 0 && e->get("surfaceGBuffer") > 0.5f)
@@ -1705,6 +1765,7 @@ void Prisma::acceptSurfaceGBuffer(gfx::TextureHandle texture, int w, int h) {
 gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     if(dev_)checkGpuDevice(*dev_);
     surfaceGBuffer_ = {}; surfaceGBufferW_ = surfaceGBufferH_ = 0;   // only this frame's G-buffer is valid
+    specularWeight_ = specularEnvironment_ = {}; specularW_ = specularH_ = 0;
     // A failed HDR allocation is not retried every frame for the same
     // size, but a new size gets a fresh attempt (quality changes and
     // init() forget all failures).
@@ -1985,9 +2046,157 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 if (stats_.passes > before) { scene = applied; aoEncoded = true; }
             }
         }
-        if (const PrismaEffect* r = find(PrismaType::ScreenSpaceReflections);
-            r && r->get("intensity") > 0 && depthTex.valid() && scene.tex.valid() && program(kSsr).valid()) {
+        // SSR uniforms (shared by the SSR composite and the RT hybrid SSR hit pass).
+        const auto fillSsr = [&](ExtraU& x, const PrismaEffect& r) {
             const SsrPlan plan = ssrPlan(quality_);
+            fillExtra(x, w, h);
+            put(x.p0, r.get("intensity"), r.get("maxDistance"), r.get("thickness"),
+                std::min(r.get("steps"), float(plan.maxSteps)));
+            put(x.p1, r.get("minNormalY"), r.get("fresnel"), r.get("edgeFade"), float(plan.refine));
+            put(x.p2, 1.0f / float(w), 1.0f / float(h), r.get("roughness"), 0);
+            const float roughCutoff = std::clamp(r.get("roughCutoff"), 0.05f, 1.0f);
+            put(x.p3, std::max(roughCutoff - 0.35f, 0.0f), roughCutoff, std::clamp(r.get("metallicBoost"), 0.0f, 1.0f), 1.0f);
+        };
+        // ---- Ray-traced reflections (RtReflections.h): replaces SSR's composite when it runs (no double
+        // count: in hybrid mode SSR only feeds the hit image), otherwise SSR runs exactly as before.
+        if (const PrismaEffect* rte = find(PrismaType::RayTracedReflections); rte && rte->get("intensity") > 0) {
+            stats_.rtReason.clear();
+            const auto fail = [&](std::string why) { stats_.rtReason = std::move(why); return false; };
+            const auto encode = [&]() -> bool {
+                if (!hdrFrame_) return fail("needs an HDR frame");
+                if (!dev.info().rayTracing) return fail("device has no ray tracing");
+                if (!dev.textureTableCaps().supported) return fail("bindless texture tables unavailable");
+                if (!rtFrameFresh_ || !rtFrame_) return fail("no ray tracing scene published this frame (Renderer3D::render with this post chain)");
+                const RtFrameResources& rf = *rtFrame_;
+                stats_.rtInstances = rf.instanceCount;
+                if (!rf.available) return fail(rf.reason.empty() ? std::string("ray tracing scene unavailable") : rf.reason);
+                if (!surfaceGBuffer_.valid() || surfaceGBufferW_ != w || surfaceGBufferH_ != h)
+                    return fail("surface G-buffer not written this frame");
+                if (!specularWeight_.valid() || specularW_ != w || specularH_ != h)
+                    return fail("specular G-buffer not written this frame");
+                if (!depthTex.valid() || !scene.tex.valid()) return fail("scene depth/colour unavailable");
+                if (!rtPass_) rtPass_ = std::make_shared<RtReflectionPass>();
+                if (!rtPass_->init(dev, rf.textureCapacity)) return fail(rtPass_->lastError());
+                if (!program(kRtComposite).valid()) return fail("composite pipeline unavailable");
+                const RtReflectionPlan plan = rtReflectionPlan(*rte, w, h);
+                bool hybrid = plan.hybrid;
+                gfx::TextureHandle ssrHit;
+                if (hybrid) {
+                    const Target hit = program(kSsrHit).valid() ? target(set, kSsrHitOut, w, h) : Target{};
+                    if (!hit.tex.valid()) hybrid = false;   // SSR anchors missing: full mode (reported below)
+                    else {
+                        const PrismaEffect* authoredSsr = find(PrismaType::ScreenSpaceReflections);
+                        const PrismaEffect ssrDefaults = defaultPrismaEffect(PrismaType::ScreenSpaceReflections);
+                        ExtraU x{};
+                        fillSsr(x, authoredSsr ? *authoredSsr : ssrDefaults);
+                        x.p0[0] = 1.0f;   // the hit image is not scaled: the composite applies the RT weight
+                        const int before = stats_.passes;
+                        draw(set, hit, pipes_[kSsrHit], &x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
+                        if (stats_.passes > before) ssrHit = hit.tex; else hybrid = false;
+                    }
+                }
+                RtView& v = rtViews_[viewId_];
+                if (!v.reflection.valid() || v.width != plan.width || v.height != plan.height) {
+                    releaseRtView(v);
+                    const auto make = [&](bool storage, const char* label) {
+                        gfx::TextureDesc td;
+                        td.width = plan.width; td.height = plan.height;
+                        td.format = gfx::PixelFormat::RGBA16F;
+                        td.filter = gfx::Filter::Nearest;
+                        td.storage = storage; td.renderTarget = !storage;
+                        td.label = label;
+                        return dev.createTexture(td);
+                    };
+                    v.reflection = make(true, "RT reflections (radiance, confidence)");
+                    v.aux = make(true, "RT reflections aux (hit distance, roughness, view distance)");
+                    v.history[0] = make(false, "RT reflections history 0");
+                    v.history[1] = make(false, "RT reflections history 1");
+                    v.width = plan.width; v.height = plan.height;
+                    if (!v.reflection.valid() || !v.aux.valid() || !v.history[0].valid() || !v.history[1].valid()) {
+                        releaseRtView(v);
+                        return fail("reflection image allocation failed: " + dev.lastError());
+                    }
+                }
+                const float3 moved = f.cameraPos - v.previousCameraPos;
+                if (!(dot(moved, moved) <= 144.0f)) v.valid = false;   // camera cut (same rule as the motion history)
+                RtReflectionView view;
+                std::memcpy(view.invViewProj, inverseViewProjFrame.m, sizeof view.invViewProj);
+                view.eye[0] = f.cameraPos.x; view.eye[1] = f.cameraPos.y; view.eye[2] = f.cameraPos.z;
+                view.flipY = flip > 0.5f;
+                view.zeroToOne = zeroToOne > 0.5f;
+                view.width = plan.width; view.height = plan.height;
+                view.sceneWidth = w; view.sceneHeight = h;
+                view.maxRoughness = std::clamp(rte->get("maxRoughness"), 0.05f, 1.0f);
+                view.rayDistance = rte->get("rayDistance") > 0 ? rte->get("rayDistance") : rf.sceneRayDistance;
+                view.hybrid = hybrid;
+                view.shadowRays = rte->get("shadowRays") > 0.5f;
+                view.samplesPerPixel = plan.samplesPerPixel;
+                view.ssrAccept = std::clamp(rte->get("ssrAccept"), 0.0f, 1.0f);
+                view.frameIndex = v.frame;
+                const Lighting& L = f.lighting;
+                view.sunDir[0] = L.sunDir.x; view.sunDir[1] = L.sunDir.y; view.sunDir[2] = L.sunDir.z;
+                view.sunIntensity = L.sunIntensity;
+                const float3 sc = L.sunColor, sk = L.skyColor, gr = L.groundColor;
+                const float sunC[3] = {sc.x, sc.y, sc.z}, skyC[3] = {sk.x, sk.y, sk.z}, grC[3] = {gr.x, gr.y, gr.z};
+                for (int i = 0; i < 3; ++i) {   // authored sRGB -> scene-linear (model shader rtsDecodeScene, HDR)
+                    view.sunColor[i] = rtSrgbDecode(sunC[i]);
+                    view.skyColor[i] = rtSrgbDecode(skyC[i]);
+                    view.groundColor[i] = rtSrgbDecode(grC[i]);
+                }
+                RtReflectionTargets targets;
+                targets.depth = depthTex; targets.surfaceGbuffer = surfaceGBuffer_; targets.ssrHit = ssrHit;
+                targets.reflection = v.reflection; targets.aux = v.aux;
+                if (!rtPass_->dispatch(rf, view, targets)) return fail(rtPass_->lastError());
+                gfx::TextureHandle reflection = v.reflection;
+                bool temporal = false;
+                if (rte->get("temporal") > 0.5f && program(kRtTemporal).valid()) {
+                    const int next = 1 - v.current;
+                    ExtraU x{};
+                    fillExtra(x, plan.width, plan.height);
+                    std::memcpy(x.vp0, v.previousViewProj.m, sizeof v.previousViewProj.m);   // previous frame
+                    put(x.p0, 1.0f / float(plan.width), 1.0f / float(plan.height), v.valid ? 1.0f : 0.0f, 0.85f);
+                    const Target dst{v.history[next], plan.width, plan.height, gfx::PixelFormat::RGBA16F};
+                    const int before = stats_.passes;
+                    draw(set, dst, pipes_[kRtTemporal], &x, sizeof x,
+                         {{0, v.reflection}, {1, v.history[v.current]}, {2, depthTex}});
+                    if (stats_.passes > before) { v.current = next; reflection = v.history[next]; temporal = true; }
+                }
+                const Target out = target(set, kRtOut, w, h);
+                if (!out.tex.valid()) return fail("composite target unavailable");
+                ExtraU c{};
+                fillExtra(c, w, h);
+                const float maxRough = view.maxRoughness;
+                put(c.p0, std::clamp(rte->get("intensity"), 0.0f, 1.0f), maxRough, maxRough * 0.75f, 0);
+                put(c.p1, 1.0f / float(plan.width), 1.0f / float(plan.height), 0, 0);
+                const int before = stats_.passes;
+                draw(set, out, pipes_[kRtComposite], &c, sizeof c,
+                     {{0, scene.tex}, {1, reflection}, {2, surfaceGBuffer_}, {3, specularWeight_},
+                      {4, specularEnvironment_}, {5, depthTex}, {6, v.aux}});
+                if (stats_.passes <= before) return fail("composite draw failed");
+                scene = out;
+                v.previousViewProj = f.viewProj;
+                v.previousCameraPos = f.cameraPos;
+                v.valid = true;
+                ++v.frame;
+                stats_.rtHybrid = hybrid;
+                stats_.rtTemporal = temporal;
+                stats_.rtWidth = plan.width; stats_.rtHeight = plan.height;
+                if (plan.hybrid && !hybrid) stats_.rtReason = "hybrid unavailable (SSR hit variant), full mode used";
+                return true;
+            };
+            stats_.rtReflections = encode();
+            if (!stats_.rtReflections) {
+                if (auto it = rtViews_.find(viewId_); it != rtViews_.end()) it->second.valid = false;
+                static std::string lastReason;
+                if (stats_.rtReason != lastReason) {
+                    lastReason = stats_.rtReason;
+                    std::fprintf(stderr, "[postfx] rayTracedReflections inactive: %s\n", lastReason.c_str());
+                }
+            }
+        }
+        rtFrameFresh_ = false;
+        if (const PrismaEffect* r = find(PrismaType::ScreenSpaceReflections);
+            !stats_.rtReflections && r && r->get("intensity") > 0 && depthTex.valid() && scene.tex.valid() && program(kSsr).valid()) {
             const Target reflected = target(set, kSsrOut, w, h);
             // Surface G-buffer (opt-in, surfaceGBuffer = 1): same-size texture of THIS frame only.
             const bool useGbuffer = r->get("surfaceGBuffer") > 0.5f && surfaceGBuffer_.valid() &&
@@ -1995,13 +2204,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             stats_.ssrSurfaceGBuffer = useGbuffer;
             if (reflected.tex.valid()) {
                 ExtraU x{};
-                fillExtra(x, w, h);
-                put(x.p0, r->get("intensity"), r->get("maxDistance"), r->get("thickness"),
-                    std::min(r->get("steps"), float(plan.maxSteps)));
-                put(x.p1, r->get("minNormalY"), r->get("fresnel"), r->get("edgeFade"), float(plan.refine));
-                put(x.p2, 1.0f / float(w), 1.0f / float(h), r->get("roughness"), 0);
-                const float roughCutoff = std::clamp(r->get("roughCutoff"), 0.05f, 1.0f);
-                put(x.p3, std::max(roughCutoff - 0.35f, 0.0f), roughCutoff, std::clamp(r->get("metallicBoost"), 0.0f, 1.0f), 1.0f);
+                fillSsr(x, *r);
                 const int before = stats_.passes;
                 if (useGbuffer)
                     draw(set, reflected, pipes_[kSsrGbuffer], &x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
@@ -3821,7 +4024,16 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 state.pipelinePrepared = pipes_[kSsr].valid();
                 state.encoded = ssrEncoded;
                 if (!state.encoded) state.reason = authored.get("intensity") <= 0 ? "zero intensity" :
+                    stats_.rtReflections ? (stats_.rtHybrid ? "rayTracedReflections hybrid: SSR feeds the ray-traced composite"
+                                                            : "rayTracedReflections full mode owns the reflections") :
                     (!state.pipelinePrepared ? "SSR pipeline unavailable" : "SSR depth/target unavailable");
+                break;
+            case PrismaType::RayTracedReflections:
+                state.pipelinePrepared = rtPass_ && rtPass_->ready() && pipes_[kRtComposite].valid();
+                state.encoded = stats_.rtReflections;
+                if (!state.encoded) state.reason = authored.get("intensity") <= 0 ? "zero intensity" :
+                    (stats_.rtReason.empty() ? std::string("ray-traced reflections did not run") : stats_.rtReason);
+                else if (!stats_.rtReason.empty()) { state.degraded = true; state.reason = stats_.rtReason; }
                 break;
             case PrismaType::LensFlare:
                 compositeBit(kPfFlare);

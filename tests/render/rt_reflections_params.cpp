@@ -1,0 +1,108 @@
+// RT reflections (rt/reflections stage 4) CPU checks, no GPU:
+//  * PRISMA catalog: rayTracedReflections exists with its parameters/defaults (Studio and MCP read the
+//    catalog), JSON round trip, mode parsing (hybrid default, full, invalid -> issue + hybrid);
+//  * reflection plan sizes (resolutionScale quantized, minimum size), samples, cost model monotonic;
+//  * GLSL kernel -> SPIR-V 1.4 with RayQueryKHR + PhysicalStorageBufferAddresses (vendored glslang);
+//  * derived SSR hit body (anchors present in the current kSsr text), MSL kernel structure
+//    ("check on Mac": compiled there at run time only).
+#include "engine/data/Json.h"
+#include "engine/gfx/vulkan/VkShaderCompiler.h"
+#include "engine/render/PrismaData.h"
+#include "engine/render/PrismaShadersExtra.h"
+#include "engine/render/RtReflectionComposite.h"
+#include "engine/render/RtReflections.h"
+#include "engine/render/SurfaceGBuffer.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using namespace aiverse;
+using namespace aiverse::render;
+
+namespace {
+int g_errors = 0, g_checks = 0;
+#define CHECK(c) do { ++g_checks; if (!(c)) { ++g_errors; std::printf("FAILED %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
+bool has(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
+}
+
+int aiverseMain(int, char**) {
+    // ---- catalog
+    const PrismaTypeDef* def = prismaType("rayTracedReflections");
+    CHECK(def && def->type == PrismaType::RayTracedReflections && def->cost == PrismaCostClass::Heavy);
+    if (def) {
+        std::vector<std::string> names;
+        for (const auto& p : def->params) names.push_back(p.name);
+        for (const char* n : {"intensity", "mode", "resolutionScale", "maxRoughness", "rayDistance", "shadowRays",
+                              "samplesPerPixel", "temporal", "ssrAccept"})
+            CHECK(std::find(names.begin(), names.end(), std::string(n)) != names.end());
+    }
+    const PrismaEffect d = defaultPrismaEffect(PrismaType::RayTracedReflections);
+    CHECK(d.text == "hybrid" && d.get("resolutionScale") == 0.5f && d.get("maxRoughness") == 0.5f &&
+          d.get("rayDistance") == 0.0f && d.get("shadowRays") == 0.0f && d.get("samplesPerPixel") == 1.0f &&
+          d.get("intensity") == 1.0f && d.get("temporal") == 1.0f);
+    std::vector<std::string> issues;
+    PrismaEffect full = parsePrismaEffect(Json::parse(R"({"type":"rayTracedReflections","mode":"full","maxRoughness":0.3,"shadowRays":true,"samplesPerPixel":2})"), false, &issues);
+    CHECK(issues.empty() && full.text == "full" && full.get("maxRoughness") == 0.3f && full.get("shadowRays") == 1.0f);
+    issues.clear();
+    PrismaEffect bad = parsePrismaEffect(Json::parse(R"({"type":"rayTracedReflections","mode":"diagonal","resolutionScale":4})"), false, &issues);
+    CHECK(bad.text == "hybrid" && issues.size() == 2 && bad.get("resolutionScale") == 1.0f);
+    const Json round = prismaEffectJson(full);
+    PrismaEffect again = parsePrismaEffect(round, true);
+    CHECK(again.text == "full" && again.get("samplesPerPixel") == 2.0f);
+    // Unknown on old builds: the type id is part of the catalog JSON the editor lists.
+    bool listed = false;
+    for (const auto& t : prismaCatalog()) if (std::string(t.id) == "rayTracedReflections") listed = true;
+    CHECK(listed);
+
+    // ---- plan + cost
+    const RtReflectionPlan half = rtReflectionPlan(d, 1920, 1080);
+    CHECK(half.width == 960 && half.height == 540 && half.hybrid && half.samplesPerPixel == 1);
+    const RtReflectionPlan fullPlan = rtReflectionPlan(full, 1920, 1080);
+    CHECK(fullPlan.width == 960 && fullPlan.height == 540);
+    CHECK(!fullPlan.hybrid && fullPlan.samplesPerPixel == 2);
+    PrismaEffect tiny = d; tiny.values[1] = 0.25f;   // resolutionScale (mode is a Text param: no float)
+    const RtReflectionPlan small = rtReflectionPlan(tiny, 40, 30);
+    CHECK(small.width == 16 && small.height == 16);
+    const PrismaWork wHybrid = prismaEffectWork(d, PrismaQuality::High), wFull = prismaEffectWork(full, PrismaQuality::High);
+    CHECK(wHybrid.units > 0 && wFull.units > wHybrid.units);
+    CHECK(prismaEffectWork(d, PrismaQuality::Medium).units == 0);   // High tier by default
+
+    // ---- kernel compile (SPIR-V)
+    for (uint32_t capacity : {64u, 4096u}) {
+        std::vector<uint32_t> spirv;
+        std::string error;
+        const bool ok = gfx::vk::compileRayQueryComputeProgram(rtReflectionKernelGlsl(capacity), spirv, error);
+        if (!ok) std::printf("kernel compile (%u): %s\n", capacity, error.c_str());
+        CHECK(ok && spirv.size() > 100);
+        bool rayQuery = false, psb = false;
+        // OpCapability (opcode 17, word count 2): RayQueryKHR = 4472, PhysicalStorageBufferAddresses = 5347.
+        for (size_t i = 5; i + 1 < spirv.size(); ++i)
+            if (spirv[i] == ((2u << 16) | 17u)) {
+                if (spirv[i + 1] == 4472u) rayQuery = true;
+                if (spirv[i + 1] == 5347u) psb = true;
+            }
+        CHECK(rayQuery && psb);
+        std::printf("kernel capacity %u: %zu SPIR-V words, RayQueryKHR %d, PhysicalStorageBuffer %d\n",
+                    capacity, spirv.size(), int(rayQuery), int(psb));
+    }
+    // ---- derived SSR hit body
+    const std::string gb = gbuffer::prismaSsrBody(prisma::kSsr);
+    const std::string hit = rtrefl::ssrHitBody(gb);
+    CHECK(!gb.empty() && !hit.empty() && !has(hit, "RETURN(color)") && has(hit, "RETURN(vec4(reflected, clamp(fade, 0.0, 1.0)));"));
+    CHECK(rtrefl::ssrHitBody("RETURN(color);").empty());   // anchors missing -> hybrid disabled
+    // ---- specular G-buffer injection (GLSL; MSL structure)
+    {
+        std::string fs = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n    ambSpec *= giOcc;\n}\n";
+        CHECK(gbuffer::injectModelGlsl(fs) && gbuffer::injectSpecularGlsl(fs));
+        CHECK(has(fs, "layout(location = 3) out vec4 o_rtEnvSpecular;") && has(fs, "o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);"));
+    }
+    // ---- MSL kernel (structure only; compiled on the Mac by Device::createCompute)
+    const std::string msl = rtReflectionKernelMsl(4096);
+    CHECK(has(msl, "#include <metal_raytracing>") && has(msl, "kernel void cs_main(") &&
+          has(msl, "intersection_query<triangle_data, instancing>") && has(msl, "[[buffer(11)]]") &&
+          has(msl, "constant AiverseTextureTable& table [[buffer(10)]]") && has(msl, "get_committed_user_instance_id"));
+    std::printf("rt_reflections_params: %d checks, %d failures\n", g_checks, g_errors);
+    return g_errors ? 1 : 0;
+}

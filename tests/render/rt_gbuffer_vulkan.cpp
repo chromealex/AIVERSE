@@ -5,7 +5,7 @@
 //    an MRT pass, the G-buffer holds the oct-encoded world normal, roughness and metallic of the model
 //    and zero on background pixels, and SSR reports that it read it;
 //  * Renderer3D::setSurfaceGBufferRequested works without PRISMA consumers (RT pass request);
-//  * collectRtDrawObjects returns the drawn model with a stable id (RT tables adapter).
+//  * rayTracingDrawObjects (RtScene -> RT tables adapter) returns the drawn model with its TLAS row.
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/PrismaData.h"
@@ -82,8 +82,9 @@ Frame renderFrame(gfx::Device& d, render::Renderer3D& r, render::Prisma& post, c
     r.drawModel(draw);
     r.render(gfx::PassDesc{}, &post);
     std::vector<render::rt::RtDrawObject> objects;
-    r.collectRtDrawObjects(objects);
+    r.rayTracingDrawObjects(objects);
     out.rtObjects = objects.size();
+    if (!objects.empty() && objects[0].row == render::rt::kRtNoSlot) ++failures;
     r.resolvePrisma();
     out.written = r.surfaceGBufferStatus().written;
     out.reason = r.surfaceGBufferStatus().reason;
@@ -131,13 +132,14 @@ int aiverseMain(int, char**) {
         };
         auto model = makeQuad();
         CHECK(render::uploadModel(d, *model));
+        const bool rtScene = r.setRayTracingScene(true);   // RtScene rows feed the RT tables adapter
 
         // 1) No request: nothing allocated or written; SSR uses depth normals.
         post.setSettings(settingsWith(0));
         Frame f0 = renderFrame(d, r, post, *model, true);
         Frame f1 = renderFrame(d, r, post, *model, true);
         CHECK(!f1.written && !r.surfaceGBuffer().valid() && !r.surfaceGBufferStatus().requested && !f1.ssrGbuffer);
-        CHECK(f1.rtObjects == 1);
+        CHECK(!rtScene || f1.rtObjects == 1);
 
         // 2) PRISMA SSR requests the G-buffer.
         post.setSettings(settingsWith(1));

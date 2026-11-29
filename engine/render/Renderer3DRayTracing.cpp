@@ -4,6 +4,8 @@
 // ray-query debug view drawn over the final image. No genre/module checks (NO GENRE SPLIT).
 #include "Renderer3D.h"
 #include "RtScene.h"
+#include "RtMaterials.h"
+#include "RtReflections.h"
 #include "../gfx/RayTracing.h"
 
 #include <algorithm>
@@ -12,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace aiverse::render {
 
@@ -137,6 +140,9 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStrea
             s.mask = uint8_t(transparent ? gfx::kAccelMaskTransparent : alphaTested ? gfx::kAccelMaskAlphaTested
                                                                                      : gfx::kAccelMaskOpaque);
             s.doubleSided = mat.doubleSided;
+            s.material = &mat;   // hit shading: RtSceneTables keys (model, index) or this override
+            s.tint[0] = d.tint.x; s.tint[1] = d.tint.y; s.tint[2] = d.tint.z; s.tint[3] = d.tint.w;
+            s.vertexLayout = uint8_t(RtVertexLayout::Model);
             s.hasBounds = true;
             s.boundsMin[0] = p.boundsMin.x; s.boundsMin[1] = p.boundsMin.y; s.boundsMin[2] = p.boundsMin.z;
             s.boundsMax[0] = p.boundsMax.x; s.boundsMax[1] = p.boundsMax.y; s.boundsMax[2] = p.boundsMax.z;
@@ -147,7 +153,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStrea
 }
 
 // Renderer3D meshes (MeshBuilder geometry: 28-byte MeshVertex, UInt32 indices).
-void Renderer3D::collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent) {
+void Renderer3D::collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint) {
     if (!rtScene_ || !dev_ || !mesh.indexCount) return;
     gfx::BufferInfo info;
     if (!dev_->bufferInfo(mesh.vb, info) || info.logicalBytes < sizeof(MeshVertex)) return;
@@ -164,6 +170,8 @@ void Renderer3D::collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint
     g.indexType = gfx::IndexType::UInt32;
     g.indexCount = mesh.indexCount - mesh.indexCount % 3;
     s.mask = transparent ? uint8_t(gfx::kAccelMaskTransparent) : uint8_t(gfx::kAccelMaskOpaque);
+    s.tint[0] = tint.x; s.tint[1] = tint.y; s.tint[2] = tint.z; s.tint[3] = tint.w;
+    s.vertexLayout = uint8_t(RtVertexLayout::Mesh);   // vertex colour x tint, lit mesh material
     s.hasBounds = true;
     s.boundsMin[0] = mesh.boundsMin.x; s.boundsMin[1] = mesh.boundsMin.y; s.boundsMin[2] = mesh.boundsMin.z;
     s.boundsMax[0] = mesh.boundsMax.x; s.boundsMax[1] = mesh.boundsMax.y; s.boundsMax[2] = mesh.boundsMax.z;
@@ -184,7 +192,7 @@ void Renderer3D::updateRayTracingScene() {
     // (NEREID water is animated in the vertex shader: not traced yet).
     for (const DrawItem& it : items_) {
         if (!it.mesh || (it.flags & kDrawWaterSurface)) continue;
-        collectRayTracingMesh(*it.mesh, it.model, 0, it.color.w < 0.99f);
+        collectRayTracingMesh(*it.mesh, it.model, 0, it.color.w < 0.99f, it.color);
     }
     // Registered objects: traced without being drawn this frame.
     for (const auto& [id, o] : rtRegistered_) {
@@ -195,7 +203,7 @@ void Renderer3D::updateRayTracingScene() {
             md.persistentId = id;   // same objectId mix as a drawn copy: duplicates are traced once
             collectRayTracingModel(md, false, true);
         } else if (o.mesh) {
-            collectRayTracingMesh(*o.mesh, o.world, id, false);
+            collectRayTracingMesh(*o.mesh, o.world, id, false, float4{1, 1, 1, 1});
         }
     }
     const uint64_t failedBefore = scene.stats().blasFailed;
@@ -232,6 +240,82 @@ void Renderer3D::drawRayTracingDebug(gfx::Device& dev, int width, int height) {
     dev.setViewport({0, 0, width, height});
     dev.setScissor({0, 0, 0, 0});
     rtScene_->debugPass().draw();
+}
+
+
+// ---- RT reflections (RtReflections.h): the post chain asks, the renderer traces its own scene.
+bool Renderer3D::prepareRayTracedReflections(PostProcess* post) {
+    const bool wanted = post && post->active() && post->wantsRayTracedReflections() && dev_;
+    if (!wanted) {
+        if (rtSceneForReflections_) {
+            // Switched on only for the reflections: off again (the debug view / env keep their own).
+            if (rtDebugView_ == RtDebugView::Off) rtScene_.reset();
+            rtSceneForReflections_ = false;
+        }
+        releaseRayTracedReflections();
+        return false;
+    }
+    if (!rtScene_ && setRayTracingScene(true)) rtSceneForReflections_ = true;
+    return true;
+}
+
+void Renderer3D::releaseRayTracedReflections() {
+    if (rtTables_ && dev_) rtTables_->releaseGpu(*dev_);   // buffers/table destroyed through deferred destruction
+    rtTables_.reset();
+    rtFrame_.reset();
+}
+
+void Renderer3D::rayTracingDrawObjects(std::vector<rt::RtDrawObject>& out) const {
+    out.clear();
+    if (rtScene_) rtDrawObjectsFromScene(*rtScene_, out);
+}
+
+void Renderer3D::publishRayTracedReflections(PostProcess* post) {
+    if (!rtFrame_) rtFrame_ = std::make_shared<RtFrameResources>();
+    RtFrameResources& f = *rtFrame_;
+    f = RtFrameResources{};
+    f.environment = modelEnvironment_;
+    f.environmentRotation = modelEnvironmentRotation_;
+    f.environmentIntensity = modelEnvironmentIntensity_;
+    f.sceneRayDistance = rtDistance_;
+    const auto publish = [&](const char* reason) {
+        if (reason) { f.available = false; f.reason = reason; }
+        post->acceptRayTracing(f);
+    };
+    if (!dev_->info().rayTracing) return publish("device has no ray tracing");
+    const gfx::TextureTableCaps caps = dev_->textureTableCaps();
+    if (!caps.supported) return publish(caps.reason ? caps.reason : "bindless texture tables unavailable");
+    if (!rtScene_) return publish("ray tracing scene unavailable");
+    const RtScene& scene = *rtScene_;
+    f.instanceCount = scene.stats().instances;
+    f.tableRows = scene.stats().tableSize;
+    f.tableRevision = scene.tableRevision();
+    if (!scene.topLevel().valid()) return publish(scene.stats().instances ? "TLAS build failed" : "no traced geometry yet");
+    if (!rtTables_) rtTables_ = std::make_shared<rt::RtSceneTables>();
+    std::vector<rt::RtDrawObject> objects;
+    rtDrawObjectsFromScene(scene, objects);
+    gfx::Device& dev = *dev_;
+    const rt::RtGeometryResolver resolve = [&dev](const rt::RtDrawObject& o) {
+        return rt::RtGeometryAddress{dev.bufferDeviceAddress(o.vertexBuffer), dev.bufferDeviceAddress(o.indexBuffer)};
+    };
+    rtTables_->update(objects, {dev.gpuSubmissionFence(), dev.gpuCompletedFence()}, resolve, rtDrawObjectMaterial);
+    if (!rtTables_->upload(dev)) {
+        f.reason = "RT tables: " + rtTables_->reason();
+        return publish(nullptr);
+    }
+    // Every geometry buffer read through a device address (Metal residency, useComputeBuffers).
+    std::unordered_set<uint32_t> seen;
+    for (const auto& o : objects)
+        for (gfx::BufferHandle b : {o.vertexBuffer, o.indexBuffer})
+            if (b.valid() && seen.insert(b.id).second) f.geometry.push_back(b);
+    f.tlas = scene.topLevel();
+    f.materials = rtTables_->materialBuffer();
+    f.instances = rtTables_->instanceBuffer();
+    f.textures = rtTables_->textureTable();
+    f.textureCapacity = rtTables_->textureTableCapacity();
+    f.available = f.materials.valid() && f.instances.valid() && f.textures.valid();
+    if (!f.available) f.reason = "RT tables empty";
+    publish(nullptr);
 }
 
 } // namespace aiverse::render

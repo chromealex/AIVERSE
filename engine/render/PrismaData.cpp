@@ -202,6 +202,21 @@ std::vector<PrismaTypeDef> buildCatalog() {
             "(requested from the opaque model pass only while on; other pixels keep the depth normal), 0 = depth normal only", "G-буфер поверхностей"),
         num("roughCutoff", 0.8f, 0.05f, 1, "with the G-buffer: no reflection above this roughness, fading in from 0.35 below it", "Порог шероховатости"),
         num("metallicBoost", 1.0f, 0, 1, "with the G-buffer: metals reflect at full intensity regardless of fresnel", "Усиление металла")}});
+    c.push_back({T::RayTracedReflections, "rayTracedReflections", "Отражения (трассировка лучей)",
+        "Hardware ray-traced reflections (Vulkan ray query, Metal ray tracing): rays from the surface G-buffer through "
+        "the scene TLAS (objects off screen too), hit materials and textures, sun / environment lighting at the hit. "
+        "Replaces the environment specular of model surfaces up to maxRoughness. mode hybrid = SSR first, rays only "
+        "where SSR misses; full = rays for every eligible pixel. Inactive (reported) on devices without ray tracing "
+        "or bindless textures.", C::Heavy, kHigh, {
+        num("intensity", 1.0f, 0, 1, "share of the traced reflection (1 = physically replaces the environment specular)", "Сила"),
+        {"mode", K::Text, {0, 0, 0}, 0, 0, "hybrid (default: SSR first, rays where SSR missed) or full (rays for every pixel up to maxRoughness)", "Режим (hybrid / full)"},
+        num("resolutionScale", 0.5f, 0.25f, 1.0f, "reflection image size relative to the scene (0.5 = half width and height)", "Масштаб разрешения"),
+        num("maxRoughness", 0.5f, 0.05f, 1.0f, "surfaces rougher than this keep the raster environment (smooth fade below it)", "Макс. шероховатость"),
+        num("rayDistance", 0.0f, 0.0f, 10000.0f, "maximum ray length in world units; 0 = the ray tracing scene distance (Renderer3D::setRayTracingDistance)", "Длина луча (0 = как у сцены)"),
+        flag("shadowRays", false, "trace a sun shadow ray at every hit (reflected shadows; one more ray per hit)", "Теневые лучи"),
+        num("samplesPerPixel", 1.0f, 1.0f, 4.0f, "rays per reflection pixel (GGX importance sampled, jittered per frame)", "Лучей на пиксель"),
+        flag("temporal", true, "reproject and accumulate the previous frames (depth reprojection, neighbourhood clamp)", "Временное накопление"),
+        num("ssrAccept", 0.9f, 0.0f, 1.0f, "hybrid: SSR hits at or above this confidence are kept without a ray", "Порог SSR (hybrid)")}});
     c.push_back({T::LensFlare, "lensFlare", "Блики линзы и грязь",
         "Lens flare ghosts and halo from bright pixels (sun, lamps, explosions) with chromatic fringe, plus lens dirt "
         "that brightens flare and bloom (dirt texture or procedural smudges).", C::Heavy, kMed, {
@@ -315,6 +330,7 @@ PrismaEffect defaultPrismaEffect(PrismaType t) {
     e.type = t;
     e.minQuality = d.defaultMinQuality;
     for (auto& p : d.params) for (int i = 0; i < floatsOf(p); ++i) e.values.push_back(p.def[i]);
+    if (t == PrismaType::RayTracedReflections) e.text = "hybrid";
     return e;
 }
 
@@ -444,6 +460,13 @@ PrismaEffect parsePrismaEffect(const Json& j, bool strict, std::vector<std::stri
     }
     if (d->type == PrismaType::Lut && e.text.empty()) problem("postfx 'lut': needs \"texture\" (an image in the game folder)");
     if (d->type == PrismaType::ShaderGraph && e.shaderGraph.isNull()) e.enabled = false;
+    if (d->type == PrismaType::RayTracedReflections) {
+        if (e.text.empty()) e.text = "hybrid";
+        if (e.text != "hybrid" && e.text != "full") {
+            problem("postfx 'rayTracedReflections': mode must be \"hybrid\" or \"full\"");
+            e.text = "hybrid";
+        }
+    }
     return e;
 }
 
@@ -604,6 +627,17 @@ AoPlan aoPlan(PrismaQuality t) {
     if (t == PrismaQuality::Medium) return {2, 3, 4};
     return {2, 2, 3};
 }
+RtReflectionPlan rtReflectionPlan(const PrismaEffect& e, int sceneWidth, int sceneHeight) {
+    RtReflectionPlan p;
+    float scale = std::clamp(e.get("resolutionScale"), 0.25f, 1.0f);
+    scale = std::round(scale * 8.0f) / 8.0f;
+    p.width = std::max(std::min(16, std::max(sceneWidth, 1)), int(std::lround(float(sceneWidth) * scale)));
+    p.height = std::max(std::min(16, std::max(sceneHeight, 1)), int(std::lround(float(sceneHeight) * scale)));
+    p.hybrid = e.text != "full";
+    p.samplesPerPixel = int(std::clamp<long>(std::lround(e.get("samplesPerPixel")), 1L, 4L));
+    return p;
+}
+
 SsrPlan ssrPlan(PrismaQuality t) {
     if (t == PrismaQuality::High) return {1, 96, 5};
     if (t == PrismaQuality::Medium) return {2, 32, 3};
@@ -690,6 +724,14 @@ PrismaWork prismaEffectWork(const PrismaEffect& e, PrismaQuality tier, bool igno
         return {17.0f, 2};
     }
     case T::Dlss: return {8.0f, 2}; // placeholder: external upscaler cost is not modelled
+    case T::RayTracedReflections: {
+        // Heuristic (not a GPU timing): rays at resolutionScale^2, a hit costs about as much as
+        // ~24 texture reads (traversal + vertex fetch + material); + temporal and full-size composite.
+        const float s = std::clamp(e.get("resolutionScale"), 0.25f, 1.0f);
+        const float spp = std::clamp(e.get("samplesPerPixel"), 1.0f, 4.0f);
+        const bool full = e.text == "full";
+        return {s * s * spp * (full ? 24.0f : 12.0f) * (e.get("shadowRays") > 0.5f ? 1.5f : 1.0f) + 9.0f + (full ? 0.0f : 6.0f), full ? 3 : 4};
+    }
     case T::Bloom: {
         const BloomPlan b = bloomPlan(tier);
         float a = 1.0f / float(b.startDiv * b.startDiv), u = 4 * a;   // prefilter: 4 taps per output pixel
