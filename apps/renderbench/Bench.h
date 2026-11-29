@@ -372,8 +372,12 @@ struct Bench {
         r.set("deviceSupported",Json::fromBool(d.info().rayTracing));
         r.set("deviceHardware",Json::fromBool(d.info().rayTracingHardware));
         r.set("requested",Json::fromBool(wantScene));
+        const double distance=rt.isObject()?rt["rayDistance"].toDouble(64):64;
+        if(!std::isfinite(distance)||distance<=0||distance>100000)throw std::runtime_error("rayTracing.rayDistance must be in (0, 100000]");
+        const bool whole=rt.isObject()&&rt.getBool("wholeScene",false);
         const bool on=wantScene&&renderer.setRayTracingScene(true);
-        if(on)renderer.setRayTracingDebugView(debugView);
+        if(on){renderer.setRayTracingDebugView(debugView);renderer.setRayTracingDistance(float(distance));renderer.setRayTracingWholeScene(whole);}
+        r.set("rayDistance",Json::number(distance));r.set("wholeScene",Json::fromBool(whole));
         r.set("enabled",Json::fromBool(on));
         r.set("debugView",Json::string(on?render::rtDebugViewName(debugView):"off"));
         if(wantScene&&!on)std::fprintf(stderr,"benchmark: rayTracing requested but %s has no ray tracing\n",d.info().name.c_str());
@@ -385,6 +389,9 @@ struct Bench {
         Json r=report["rayTracing"];
         const auto& s=scene->stats();const auto g=d.rayTracingStats();
         r.set("instances",Json::number(int64_t(s.instances)));r.set("sources",Json::number(int64_t(s.sources)));
+        r.set("skippedDistance",Json::number(int64_t(s.skippedDistance)));r.set("skippedDuplicate",Json::number(int64_t(s.skippedDuplicate)));
+        r.set("skippedBudget",Json::number(int64_t(s.skippedBudget)));r.set("skippedCapacity",Json::number(int64_t(s.skippedCapacity)));
+        r.set("tableSize",Json::number(int64_t(s.tableSize)));
         r.set("skippedDeformable",Json::number(int64_t(s.skippedDeformable)));r.set("skippedInvalid",Json::number(int64_t(s.skippedInvalid)));
         r.set("blasCached",Json::number(int64_t(s.blasCached)));r.set("blasBuilds",Json::number(int64_t(s.blasBuilds)));
         r.set("blasFailed",Json::number(int64_t(s.blasFailed)));r.set("compactions",Json::number(int64_t(s.compactions)));

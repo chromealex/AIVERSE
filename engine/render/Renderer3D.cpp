@@ -371,6 +371,8 @@ void Renderer3D::invalidateSharedMaterialState(
 void Renderer3D::invalidateModelCachesFor(const Model* model) {
     if (!model) return;
     if (rtScene_) rtScene_->invalidateOwner(model);
+    for (auto it = rtRegistered_.begin(); it != rtRegistered_.end();)
+        it = it->second.model == model ? rtRegistered_.erase(it) : std::next(it);
     for(auto it=windDebugMaterials_.begin();it!=windDebugMaterials_.end();){
         if(it->first==model||it->second.model==model)it=windDebugMaterials_.erase(it);else ++it;
     }
@@ -611,6 +613,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
+    if (rtScene_) rtScene_->beginFrame();   // ray tracing sources of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
     modelDrawInvocation_=0; // frame-scoped Renderer3D source instance IDs

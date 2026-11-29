@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 
 namespace aiverse::render {
 namespace {
@@ -136,6 +137,7 @@ void RtScene::releaseAll() {
     // Backends defer native destruction themselves; hand everything over now.
     retired_.drainAfterGpuIdle([&](gfx::AccelerationStructureHandle h) { backend_->destroy(h); });
     records_.clear(); instances_.clear(); lastInstances_.clear(); lastGenerations_.clear();
+    slots_.clear(); freeSlots_.clear(); nextSlot_ = 0;
     stats_.topLevelValid = false;
     stats_.blasBytes = stats_.tlasBytes = 0;
 }
@@ -145,23 +147,76 @@ bool RtScene::build() {
     ++stats_.frames;
     stats_.sources = 0; stats_.instances = 0;
     stats_.skippedDeformable = stats_.skippedInvalid = stats_.skippedPending = stats_.skippedCapacity = 0;
+    stats_.skippedDistance = stats_.skippedDuplicate = stats_.skippedBudget = 0;
     stats_.blasBuiltThisFrame = 0; stats_.compactionsThisFrame = 0;
-    if (!backend_ || !backend_->supported()) { stats_.topLevelValid = false; return false; }
+    if (!backend_ || !backend_->supported()) { stats_.topLevelValid = false; external_.clear(); return false; }
     collect();
-    for (auto& e : external_) sources_.push_back(e);
-    external_.clear();
 
-    instances_.clear();
-    records_.clear();
-    uint64_t trianglesThisFrame = 0;
-    std::unordered_map<uint64_t, uint32_t> occurrences;   // derived object ids: per (owner, primitive) draw order
-    for (const auto& s : sources_) {
+    // 1. Candidates: valid rigid sources with a final objectId, world transform and distance.
+    struct Candidate {
+        const RtSourceItem* source; uint64_t objectId; float distance; uint32_t order;
+        gfx::AccelInstance instance;
+    };
+    std::vector<Candidate> candidates;
+    candidates.reserve(sources_.size() + external_.size());
+    std::unordered_map<uint64_t, uint32_t> occurrences;   // derived object ids: per (owner, primitive) order
+    std::unordered_map<uint64_t, uint8_t> seen;
+    const auto consider = [&](const RtSourceItem& s) {
         ++stats_.sources;
-        if (s.deformable) { ++stats_.skippedDeformable; continue; }
-        if (!gfx::validateAccelTriangleGeometry(s.geometry)) { ++stats_.skippedInvalid; continue; }
-        if (instances_.size() >= settings_.maxInstances || instances_.size() > gfx::kAccelMaxUserId) {
-            ++stats_.skippedCapacity; continue;
+        if (s.deformable) { ++stats_.skippedDeformable; return; }
+        if (!gfx::validateAccelTriangleGeometry(s.geometry)) { ++stats_.skippedInvalid; return; }
+        Candidate c{&s, 0, 0.0f, uint32_t(candidates.size()), {}};
+        const uint64_t ownerKey = mix(uint64_t(reinterpret_cast<uintptr_t>(s.owner)), s.primitive);
+        if (s.objectId) c.objectId = mix(s.objectId, s.primitive);
+        else c.objectId = mix(mix(ownerKey, 0x51ed270b2f1c3a95ull), occurrences[ownerKey]++);
+        if (!seen.emplace(c.objectId, 1).second) { ++stats_.skippedDuplicate; return; }
+        gfx::accelTransformFromColumnMajor(s.world, c.instance.transform);
+        if (!gfx::finiteTransform(c.instance.transform)) { ++stats_.skippedInvalid; return; }
+        if (s.hasBounds && haveViewer_) {
+            const float* t = c.instance.transform;
+            float center[3], half[3];
+            for (int i = 0; i < 3; ++i) {
+                center[i] = 0.5f * (s.boundsMin[i] + s.boundsMax[i]);
+                half[i] = 0.5f * std::fabs(s.boundsMax[i] - s.boundsMin[i]);
+            }
+            float scale = 0.0f;   // largest column length: conservative bounding sphere
+            for (int col = 0; col < 3; ++col)
+                scale = std::max(scale, std::sqrt(t[col] * t[col] + t[4 + col] * t[4 + col] + t[8 + col] * t[8 + col]));
+            const float radius = scale * std::sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
+            float d2 = 0.0f;
+            for (int r = 0; r < 3; ++r) {
+                const float w = t[r * 4] * center[0] + t[r * 4 + 1] * center[1] + t[r * 4 + 2] * center[2] + t[r * 4 + 3];
+                d2 += (w - eye_[r]) * (w - eye_[r]);
+            }
+            c.distance = std::max(0.0f, std::sqrt(d2) - radius);
         }
+        candidates.push_back(c);
+    };
+    for (const auto& s : sources_) consider(s);
+    for (const auto& s : external_) consider(s);
+
+    // 2. Selection: whole scene when it fits, else the rayDistance sphere; nearest first.
+    const size_t cap = std::min<size_t>(settings_.maxInstances, size_t(gfx::kAccelMaxUserId) + 1);
+    const bool whole = settings_.wholeScene && candidates.size() <= cap;
+    if (!whole && haveViewer_) {
+        size_t kept = 0;
+        for (auto& c : candidates) {
+            if (c.distance <= settings_.rayDistance) candidates[kept++] = c;
+            else ++stats_.skippedDistance;
+        }
+        candidates.resize(kept);
+    }
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
+    if (candidates.size() > cap) { stats_.skippedCapacity += uint32_t(candidates.size() - cap); candidates.resize(cap); }
+
+    // 3. BLAS (cache; new builds throttled and budgeted, nearest objects first).
+    struct Selected { Candidate c; uint64_t key; };
+    std::vector<Selected> selected;
+    selected.reserve(candidates.size());
+    uint64_t trianglesThisFrame = 0;
+    for (auto& c : candidates) {
+        const RtSourceItem& s = *c.source;
         const uint64_t key = blasKey(s);
         auto it = cache_.find(key);
         if (it == cache_.end()) {
@@ -170,6 +225,7 @@ bool RtScene::build() {
                 (stats_.blasBuiltThisFrame && trianglesThisFrame + triangles > settings_.maxBlasTrianglesPerFrame)) {
                 ++stats_.skippedPending; continue;
             }
+            if (settings_.maxBlasBytes && stats_.blasBytes >= settings_.maxBlasBytes) { ++stats_.skippedBudget; continue; }
             gfx::BottomLevelAccelDesc desc;
             desc.geometries = &s.geometry;
             desc.geometryCount = 1;
@@ -200,33 +256,60 @@ bool RtScene::build() {
         BlasEntry& e = it->second;
         e.lastUsedFrame = frame_;
         if (e.failed) { ++stats_.skippedInvalid; continue; }
-        gfx::AccelInstance in;
-        gfx::accelTransformFromColumnMajor(s.world, in.transform);
-        if (!gfx::finiteTransform(in.transform)) { ++stats_.skippedInvalid; continue; }
-        in.userId = uint32_t(instances_.size());
+        c.instance.blas = e.handle;
+        selected.push_back({c, key});
+    }
+
+    // 4. Stable userIds: an object keeps its row while selected; released rows are reused.
+    std::unordered_map<uint64_t, uint8_t> keep;
+    keep.reserve(selected.size());
+    for (const auto& sel : selected) keep.emplace(sel.c.objectId, 1);
+    for (auto it = slots_.begin(); it != slots_.end();) {
+        if (!keep.count(it->first)) { freeSlots_.push_back(it->second); it = slots_.erase(it); }
+        else ++it;
+    }
+    std::sort(freeSlots_.begin(), freeSlots_.end(), std::greater<uint32_t>());   // pop_back = lowest
+    for (const auto& sel : selected) {
+        if (slots_.count(sel.c.objectId)) continue;
+        uint32_t slot;
+        if (!freeSlots_.empty()) { slot = freeSlots_.back(); freeSlots_.pop_back(); }
+        else slot = nextSlot_++;
+        slots_.emplace(sel.c.objectId, slot);
+    }
+    // Trailing free rows shrink the table.
+    std::sort(freeSlots_.begin(), freeSlots_.end());
+    while (!freeSlots_.empty() && freeSlots_.back() + 1 == nextSlot_) { freeSlots_.pop_back(); --nextSlot_; }
+    stats_.tableSize = nextSlot_;
+    std::sort(selected.begin(), selected.end(), [&](const Selected& a, const Selected& b) {
+        return slots_[a.c.objectId] < slots_[b.c.objectId];
+    });
+
+    // 5. Instances in userId order.
+    instances_.clear();
+    records_.clear();
+    for (auto& sel : selected) {
+        const RtSourceItem& s = *sel.c.source;
+        gfx::AccelInstance in = sel.c.instance;
+        in.userId = slots_[sel.c.objectId];
         in.mask = s.mask ? s.mask : uint8_t(gfx::kAccelMaskOpaque);
         in.flags = 0;
         if (s.doubleSided) in.flags |= gfx::kAccelInstanceCullDisable;
         if (gfx::accelTransformDeterminant(in.transform) < 0) in.flags |= gfx::kAccelInstanceFlipFacing;
-        in.blas = e.handle;
         RtInstanceRecord r;
         r.userId = in.userId;
-        const uint64_t ownerKey = mix(uint64_t(reinterpret_cast<uintptr_t>(s.owner)), s.primitive);
-        const uint32_t occurrence = occurrences[mix(ownerKey, s.objectId)]++;
-        r.objectId = s.objectId ? mix(mix(s.objectId, s.primitive), occurrence)
-                                : mix(mix(ownerKey, 0x51ed270b2f1c3a95ull), occurrence);
+        r.objectId = sel.c.objectId;
         r.owner = s.owner;
         r.primitive = s.primitive;
         r.materialIndex = s.materialIndex;
         r.mask = in.mask;
         r.flags = in.flags;
         r.paletteBatch = s.paletteBatch;
-        r.blasKey = key;
+        r.blasKey = sel.key;
         std::memcpy(r.transform, in.transform, sizeof r.transform);
         instances_.push_back(in);
         records_.push_back(r);
     }
-    sources_.clear();
+    external_.clear();
 
     // Compaction: once a build completed on the GPU the backend encodes a compacted copy.
     if (settings_.compaction) {
@@ -267,10 +350,11 @@ bool RtScene::build() {
     }
     stats_.blasCached = uint32_t(cache_.size());
 
-    // Table revision: owners, primitives, materials, masks and order.
+    // Table revision: rows (userId), owners, primitives, materials and masks.
     uint64_t signature = 0x6a09e667f3bcc909ull ^ records_.size();
     for (const auto& r : records_) {
         signature = mix(signature, r.objectId);
+        signature = mix(signature, r.userId);
         signature = mix(signature, uint64_t(uint32_t(r.materialIndex)) | (uint64_t(r.mask) << 32) | (uint64_t(r.paletteBatch) << 40));
         signature = mix(signature, r.blasKey);
     }

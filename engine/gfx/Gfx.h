@@ -796,6 +796,7 @@ struct AccelStructureInfo {
 struct RayTracingStats {
     uint32_t liveBottomLevel = 0, liveTopLevel = 0;
     uint64_t bottomLevelBuilds = 0, compactions = 0, topLevelBuilds = 0, topLevelRefits = 0;
+    uint64_t bottomLevelRefits = 0;
     uint64_t refusedBuilds = 0;
     size_t accelBytes = 0, scratchBytes = 0, instanceBytes = 0;
 };
@@ -1334,6 +1335,11 @@ public:
                                     bool refit) {
         (void)count; (void)refit; return false;
     }
+    // Refit (update) a BLAS built with kAccelAllowUpdate from the same description shape (same
+    // geometry count, index counts, index/vertex formats) after vertex positions changed, e.g. a
+    // skinned or morphed stream. Encoded in the frame like a build; the handle and storage stay
+    // (a TLAS referencing it must be refit/rebuilt afterwards). Updatable BLAS are not compacted.
+    virtual bool refitBottomLevelAccel(AccelerationStructureHandle, const BottomLevelAccelDesc&) { return false; }
     // Encodes a compacted copy of a BLAS built with kAccelAllowCompaction once its build has
     // completed on the GPU. False while pending, when already compacted or unsupported.
     // The handle stays the same; TLAS built later reference the compacted copy.

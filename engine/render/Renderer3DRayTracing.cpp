@@ -7,6 +7,7 @@
 #include "../gfx/RayTracing.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -43,86 +44,159 @@ void Renderer3D::applyRayTracingEnvironment() {
         return;
     }
     setRayTracingDebugView(view);
-    std::fprintf(stderr, "[rt] ray tracing scene on (%s), debug view %s\n",
-                 dev_->info().rayTracingHardware ? "hardware" : "software", rtDebugViewName(view));
+    if (const char* distance = std::getenv("AIVERSE_RT_DISTANCE")) {   // metres, default 64
+        const float metres = std::strtof(distance, nullptr);
+        if (std::isfinite(metres) && metres > 0) rtDistance_ = metres;
+    }
+    if (const char* whole = std::getenv("AIVERSE_RT_WHOLE_SCENE")) rtWholeScene_ = whole[0] == '1';
+    std::fprintf(stderr, "[rt] ray tracing scene on (%s), debug view %s, ray distance %.1f m%s\n",
+                 dev_->info().rayTracingHardware ? "hardware" : "software", rtDebugViewName(view), double(rtDistance_),
+                 rtWholeScene_ ? ", whole scene when it fits" : "");
 }
 
 void Renderer3D::addRayTracingSource(const RtSourceItem& item) {
-    if (rtScene_) rtScene_->addExternal(item);
+    if (rtScene_) rtScene_->add(item);   // frame-scoped (cleared at the next beginScene)
+}
+
+void Renderer3D::registerRayTracingModel(uint64_t objectId, const Model* model, const mat4& world) {
+    if (!objectId || !model) return;
+    RtRegisteredObject o; o.model = model; o.world = world;
+    rtRegistered_[objectId] = o;
+}
+
+void Renderer3D::registerRayTracingMesh(uint64_t objectId, const Mesh* mesh, const mat4& world) {
+    if (!objectId || !mesh) return;
+    RtRegisteredObject o; o.mesh = mesh; o.world = world;
+    rtRegistered_[objectId] = o;
+}
+
+namespace {
+uint64_t rtMix(uint64_t h, uint64_t v) {
+    h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+    return h * 0xff51afd7ed558ccdull;
+}
+} // namespace
+
+// Every rigid primitive of a submitted model, BEFORE frustum / shadow / BSP / size culling:
+// reflections need what the camera does not rasterize. Base mesh (LOD 0) of every node.
+void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient) {
+    if (!rtScene_ || !dev_ || !d.model) return;
+    const Model& m = *d.model;
+    if (!m.vb.valid() || !m.ib.valid() || m.nodes.empty()) return;
+    uint64_t count = 0;
+    gfx::BufferInfo info;
+    const uint64_t base = uint64_t(m.gpuBaseVertex) * sizeof(ModelVertex);
+    if (m.geometryPoolPage && m.gpuPoolVertexBytes) count = m.gpuPoolVertexBytes / sizeof(ModelVertex);
+    else if (dev_->bufferInfo(m.vb, info) && info.logicalBytes > base) count = (info.logicalBytes - base) / sizeof(ModelVertex);
+    else for (const auto& mesh : m.meshes)
+        for (const auto& p : mesh.primitives) count = std::max<uint64_t>(count, uint64_t(p.firstVertex) + p.vertexCount);
+    const uint32_t vertexCount = uint32_t(std::min<uint64_t>(count, 0xFFFFFFFFull));
+    if (!vertexCount) return;
+    const std::vector<Material>& mats = d.materials && !d.materials->empty() ? *d.materials : m.materials;
+    if (mats.empty()) return;
+    const std::vector<mat4>& nodeWorld = d.nodeWorld && d.nodeWorld->size() == m.nodes.size() ? *d.nodeWorld : m.bindWorld;
+    if (nodeWorld.size() != m.nodes.size()) return;
+    const bool transparentDraw = d.tint.w < 0.99f || (d.flags & kDrawTransparent);
+    for (size_t n = 0; n < m.nodes.size(); ++n) {
+        const Node& node = m.nodes[n];
+        if (node.mesh < 0 || size_t(node.mesh) >= m.meshes.size()) continue;
+        if (d.nodeMask && n < d.nodeMask->size() && !(*d.nodeMask)[n]) continue;
+        const MeshDef& mesh = m.meshes[size_t(node.mesh)];
+        const mat4 world = d.world * nodeWorld[n];
+        for (size_t pi = 0; pi < mesh.primitives.size(); ++pi) {
+            const Primitive& p = mesh.primitives[pi];
+            if (p.indexCount < 3) continue;
+            int mi = p.material;
+            if (d.variant >= 0 && size_t(d.variant) < p.variantMaterial.size() && p.variantMaterial[size_t(d.variant)] >= 0)
+                mi = p.variantMaterial[size_t(d.variant)];
+            if (d.nodeMaterial && n < d.nodeMaterial->size() && (*d.nodeMaterial)[n] >= 0) mi = (*d.nodeMaterial)[n];
+            if (d.primitiveMaterialFilter >= 0 && p.material != d.primitiveMaterialFilter) continue;
+            if (d.materialMask && p.material >= 0 && size_t(p.material) < d.materialMask->size() &&
+                !(*d.materialMask)[size_t(p.material)]) continue;
+            mi = std::clamp(mi, 0, int(mats.size()) - 1);
+            const Material& mat = mats[size_t(mi)];
+            RtSourceItem s;
+            s.owner = &m;
+            s.ownerRevision = m.geometryRevision;
+            s.objectId = d.persistentId ? rtMix(d.persistentId, n) : 0;
+            s.primitive = uint64_t(reinterpret_cast<uintptr_t>(&p));
+            s.materialIndex = mi;
+            s.deformable = deformableStream || (node.skin >= 0 && !p.jointPalette.empty()) || p.morphTargets > 0;
+            auto& g = s.geometry;
+            g.vertexBuffer = m.vb;
+            g.vertexStride = uint32_t(sizeof(ModelVertex));
+            g.vertexOffset = base;
+            g.vertexCount = vertexCount;
+            g.indexBuffer = m.ib;
+            g.indexType = gfx::IndexType::UInt32;
+            g.indexOffset = uint64_t(p.firstIndex + m.gpuFirstIndex) * sizeof(uint32_t);
+            g.indexCount = p.indexCount - p.indexCount % 3;
+            const bool alphaTested = mat.alpha == AlphaMode::Mask;
+            const bool transparent = transparentDraw || alphaBlended(mat.alpha) || mat.transparent;
+            g.opaque = !alphaTested;
+            s.mask = uint8_t(transparent ? gfx::kAccelMaskTransparent : alphaTested ? gfx::kAccelMaskAlphaTested
+                                                                                     : gfx::kAccelMaskOpaque);
+            s.doubleSided = mat.doubleSided;
+            s.hasBounds = true;
+            s.boundsMin[0] = p.boundsMin.x; s.boundsMin[1] = p.boundsMin.y; s.boundsMin[2] = p.boundsMin.z;
+            s.boundsMax[0] = p.boundsMax.x; s.boundsMax[1] = p.boundsMax.y; s.boundsMax[2] = p.boundsMax.z;
+            std::memcpy(s.world, world.m, sizeof s.world);
+            if (transient) rtScene_->addExternal(s); else rtScene_->add(s);
+        }
+    }
+}
+
+// Renderer3D meshes (MeshBuilder geometry: 28-byte MeshVertex, UInt32 indices).
+void Renderer3D::collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent) {
+    if (!rtScene_ || !dev_ || !mesh.indexCount) return;
+    gfx::BufferInfo info;
+    if (!dev_->bufferInfo(mesh.vb, info) || info.logicalBytes < sizeof(MeshVertex)) return;
+    RtSourceItem s;
+    s.owner = &mesh;
+    s.objectId = objectId;
+    s.primitive = (uint64_t(mesh.vb.id) << 32) | mesh.ib.id;
+    s.ownerRevision = mesh.indexCount;
+    auto& g = s.geometry;
+    g.vertexBuffer = mesh.vb;
+    g.vertexStride = uint32_t(sizeof(MeshVertex));
+    g.vertexCount = uint32_t(info.logicalBytes / sizeof(MeshVertex));
+    g.indexBuffer = mesh.ib;
+    g.indexType = gfx::IndexType::UInt32;
+    g.indexCount = mesh.indexCount - mesh.indexCount % 3;
+    s.mask = transparent ? uint8_t(gfx::kAccelMaskTransparent) : uint8_t(gfx::kAccelMaskOpaque);
+    s.hasBounds = true;
+    s.boundsMin[0] = mesh.boundsMin.x; s.boundsMin[1] = mesh.boundsMin.y; s.boundsMin[2] = mesh.boundsMin.z;
+    s.boundsMax[0] = mesh.boundsMax.x; s.boundsMax[1] = mesh.boundsMax.y; s.boundsMax[2] = mesh.boundsMax.z;
+    std::memcpy(s.world, world.m, sizeof s.world);
+    rtScene_->addExternal(s);   // consumed by the next build (render() may be called again)
 }
 
 void Renderer3D::updateRayTracingScene() {
     if (!rtScene_ || !dev_) return;
     RtScene& scene = *rtScene_;
-    scene.beginFrame();
-    // Vertex count of a model's vertex buffer range (BLAS maxVertex bound).
-    std::unordered_map<const Model*, uint32_t> vertexCounts;
-    const auto modelVertices = [&](const Model& m) -> uint32_t {
-        auto it = vertexCounts.find(&m);
-        if (it != vertexCounts.end()) return it->second;
-        uint64_t count = 0;
-        gfx::BufferInfo info;
-        const uint64_t base = uint64_t(m.gpuBaseVertex) * sizeof(ModelVertex);
-        if (m.geometryPoolPage && m.gpuPoolVertexBytes) count = m.gpuPoolVertexBytes / sizeof(ModelVertex);
-        else if (dev_->bufferInfo(m.vb, info) && info.logicalBytes > base) count = (info.logicalBytes - base) / sizeof(ModelVertex);
-        else for (const auto& mesh : m.meshes)
-            for (const auto& p : mesh.primitives) count = std::max<uint64_t>(count, uint64_t(p.firstVertex) + p.vertexCount);
-        const uint32_t n = uint32_t(std::min<uint64_t>(count, 0xFFFFFFFFull));
-        vertexCounts.emplace(&m, n);
-        return n;
-    };
-    for (const ModelItem& it : modelItems_) {
-        if (!it.model || !it.prim || !it.mat || !it.indexCount) continue;
-        // Shadow-only batch and colour parts replaced by a palette batch are not separate surfaces.
-        if (it.shadowRole == 2 || it.materialRole == 1) continue;
-        RtSourceItem s;
-        s.owner = it.model;
-        s.ownerRevision = it.model->geometryRevision;
-        s.objectId = it.motionPersistentId ? (it.motionPersistentId << 16) ^ uint64_t(uint32_t(it.motionNodeIndex)) : 0;
-        s.primitive = uint64_t(reinterpret_cast<uintptr_t>(it.prim)) ^ (uint64_t(it.firstIndex) << 40);
-        s.materialIndex = it.materialIndex;
-        s.paletteBatch = it.materialRole == 2;
-        s.deformable = !it.rigid || it.joints >= 0 || it.morph >= 0 || it.baked || it.vertexOverride.valid() ||
-                       it.displacedVertexSource;
-        auto& g = s.geometry;
-        g.vertexBuffer = it.model->vb;
-        g.vertexStride = uint32_t(sizeof(ModelVertex));
-        g.vertexOffset = uint64_t(it.model->gpuBaseVertex) * sizeof(ModelVertex);
-        g.vertexCount = modelVertices(*it.model);
-        g.indexBuffer = it.model->ib;
-        g.indexType = gfx::IndexType::UInt32;
-        g.indexOffset = uint64_t(it.firstIndex + it.model->gpuFirstIndex) * sizeof(uint32_t);
-        g.indexCount = it.indexCount - it.indexCount % 3;
-        const bool alphaTested = it.mat->alpha == AlphaMode::Mask;
-        const bool transparent = alphaBlended(it.mat->alpha) || it.mat->transparent || (it.flags & kDrawTransparent) ||
-                                 it.tint.w < 0.99f;
-        g.opaque = !alphaTested;
-        s.mask = uint8_t((transparent ? gfx::kAccelMaskTransparent : alphaTested ? gfx::kAccelMaskAlphaTested
-                                                                                  : gfx::kAccelMaskOpaque));
-        s.doubleSided = it.mat->doubleSided;
-        std::memcpy(s.world, it.world.m, sizeof s.world);
-        scene.add(s);
-    }
-    // Renderer3D meshes (MeshBuilder geometry: 28-byte MeshVertex, UInt32 indices). NEREID water
-    // surfaces are animated in the vertex shader and are not traced in stage 1.
+    RtSceneSettings settings = scene.settings();
+    settings.rayDistance = rtDistance_;
+    settings.wholeScene = rtWholeScene_;
+    scene.setSettings(settings);
+    const float eye[3] = {camPos_.x, camPos_.y, camPos_.z};
+    scene.setViewer(eye);
+    // Models arrived through drawModel (before culling). Meshes: every drawMesh of this scene
+    // (NEREID water is animated in the vertex shader: not traced yet).
     for (const DrawItem& it : items_) {
-        if (!it.mesh || !it.mesh->indexCount || (it.flags & kDrawWaterSurface)) continue;
-        gfx::BufferInfo info;
-        if (!dev_->bufferInfo(it.mesh->vb, info) || info.logicalBytes < sizeof(MeshVertex)) continue;
-        RtSourceItem s;
-        s.owner = it.mesh;
-        s.primitive = (uint64_t(it.mesh->vb.id) << 32) | it.mesh->ib.id;
-        s.ownerRevision = it.mesh->indexCount;
-        auto& g = s.geometry;
-        g.vertexBuffer = it.mesh->vb;
-        g.vertexStride = uint32_t(sizeof(MeshVertex));
-        g.vertexCount = uint32_t(info.logicalBytes / sizeof(MeshVertex));
-        g.indexBuffer = it.mesh->ib;
-        g.indexType = gfx::IndexType::UInt32;
-        g.indexCount = it.mesh->indexCount - it.mesh->indexCount % 3;
-        s.mask = it.color.w < 0.99f ? uint8_t(gfx::kAccelMaskTransparent) : uint8_t(gfx::kAccelMaskOpaque);
-        std::memcpy(s.world, it.model.m, sizeof s.world);
-        scene.add(s);
+        if (!it.mesh || (it.flags & kDrawWaterSurface)) continue;
+        collectRayTracingMesh(*it.mesh, it.model, 0, it.color.w < 0.99f);
+    }
+    // Registered objects: traced without being drawn this frame.
+    for (const auto& [id, o] : rtRegistered_) {
+        if (o.model) {
+            ModelDraw md;
+            md.model = o.model;
+            md.world = o.world;
+            md.persistentId = id;   // same objectId mix as a drawn copy: duplicates are traced once
+            collectRayTracingModel(md, false, true);
+        } else if (o.mesh) {
+            collectRayTracingMesh(*o.mesh, o.world, id, false);
+        }
     }
     const uint64_t failedBefore = scene.stats().blasFailed;
     const bool built = scene.build();

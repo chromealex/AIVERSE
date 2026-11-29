@@ -224,6 +224,40 @@ int main() {
         r = trace(d, kernel, out, tlas, rays);
         CHECK(r[0].hit == 1 && nearT(r[0].t, 8) && r[0].custom == 7);
         CHECK(r[1].hit == 1 && nearT(r[1].t, 3) && r[1].custom == 9);
+
+        // BLAS refit (skinning path): an updatable BLAS over a Dynamic vertex stream, vertices
+        // moved by updateBuffer, refit in place, TLAS refit -> rays see the new positions.
+        AccelTriangleGeometry gSkin = gA; gSkin.vertexBuffer = vbDynamic;
+        BottomLevelAccelDesc bdSkin; bdSkin.geometries = &gSkin; bdSkin.geometryCount = 1;
+        bdSkin.flags = kAccelPreferFastBuild | kAccelAllowUpdate;
+        d.beginFrame(W, H);
+        const AccelerationStructureHandle blasSkin = d.createBottomLevelAccel(bdSkin);
+        CHECK(blasSkin.valid());
+        CHECK(!d.refitBottomLevelAccel(blasA, bdA));                  // not built with kAccelAllowUpdate
+        const AccelerationStructureHandle tlasSkin = d.createTopLevelAccel(td);
+        AccelInstance skin; skin.blas = blasSkin; skin.userId = 21; translate(skin, 10, 0, -4);
+        CHECK(d.buildTopLevelAccel(tlasSkin, &skin, 1, false));
+        d.endFrame();
+        const std::vector<Ray> skinRays = {{{10, 0, 0}, 0xFF, {0, 0, -1}}};
+        auto rs = trace(d, kernel, out, tlasSkin, skinRays);
+        CHECK(rs[0].hit == 1 && nearT(rs[0].t, 4) && rs[0].custom == 21);
+        auto moved = quad;
+        for (size_t v = 0; v < 4; ++v) moved[v * 15 + 2] = -2.0f;    // z of every vertex: -2
+        const uint64_t blasRefitsBefore = d.rayTracingStats().bottomLevelRefits;
+        d.beginFrame(W, H);
+        d.updateBuffer(vbDynamic, moved.data(), moved.size() * 4, 0);
+        CHECK(d.refitBottomLevelAccel(blasSkin, bdSkin));
+        AccelTriangleGeometry gWrong = gSkin; gWrong.indexCount = 3;
+        BottomLevelAccelDesc bdWrong = bdSkin; bdWrong.geometries = &gWrong;
+        CHECK(!d.refitBottomLevelAccel(blasSkin, bdWrong));           // different primitive count
+        CHECK(d.buildTopLevelAccel(tlasSkin, &skin, 1, true));
+        d.endFrame();
+        CHECK(d.rayTracingStats().bottomLevelRefits == blasRefitsBefore + 1);
+        rs = trace(d, kernel, out, tlasSkin, skinRays);
+        CHECK(rs[0].hit == 1 && nearT(rs[0].t, 6) && rs[0].custom == 21);
+        std::printf("BLAS refit: t %.3f after moving the vertices by -2\n", rs[0].t);
+        CHECK(!d.compactBottomLevelAccel(blasSkin));                   // updatable BLAS are not compacted
+        d.beginFrame(W, H); d.destroyAccel(tlasSkin); d.destroyAccel(blasSkin); d.endFrame();
     }
 
     // RtScene on the device backend + debug view image.

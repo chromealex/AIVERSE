@@ -221,17 +221,13 @@ bool VulkanDevice::ensureBlasScratch(size_t bytes) {
     return true;
 }
 
-AccelerationStructureHandle VulkanDevice::createBottomLevelAccel(const BottomLevelAccelDesc& desc) {
-    if (!rayTracingReady("createBottomLevelAccel")) { ++rtStats_.refusedBuilds; return {}; }
-    if (!validateBottomLevelAccelDesc(desc) ||
-        (info_.rayTracingLimits.maxGeometriesPerBlas && desc.geometryCount > info_.rayTracingLimits.maxGeometriesPerBlas)) {
-        error_ = "Vulkan: invalid bottom-level acceleration structure description";
-        ++rtStats_.refusedBuilds; return {};
-    }
-    std::vector<VkAccelerationStructureGeometryKHR> geometries(desc.geometryCount);
-    std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges(desc.geometryCount);
-    std::vector<uint32_t> counts(desc.geometryCount);
-    uint64_t triangles = 0;
+bool VulkanDevice::blasGeometry(const BottomLevelAccelDesc& desc, std::vector<VkAccelerationStructureGeometryKHR>& geometries,
+                                std::vector<VkAccelerationStructureBuildRangeInfoKHR>& ranges,
+                                std::vector<uint32_t>& counts, uint64_t& triangles) {
+    geometries.assign(desc.geometryCount, {});
+    ranges.assign(desc.geometryCount, {});
+    counts.assign(desc.geometryCount, 0);
+    triangles = 0;
     for (uint32_t i = 0; i < desc.geometryCount; ++i) {
         const auto& g = desc.geometries[i];
         VBuffer* vb = buffers_.get(g.vertexBuffer.id);
@@ -245,11 +241,11 @@ AccelerationStructureHandle VulkanDevice::createBottomLevelAccel(const BottomLev
             g.vertexOffset + uint64_t(g.vertexCount - 1) * g.vertexStride + 12 > vb->size ||
             g.indexOffset + uint64_t(g.indexCount) * indexSize > ib->size) {
             error_ = "Vulkan: BLAS geometry needs in-range Vertex/Index/Storage buffers";
-            ++rtStats_.refusedBuilds; return {};
+            return false;
         }
         const VkDeviceAddress vAddr = bufferAddress(resolveBuffer(g.vertexBuffer.id, serial_));
         const VkDeviceAddress iAddr = bufferAddress(resolveBuffer(g.indexBuffer.id, serial_));
-        if (!vAddr || !iAddr) { error_ = "Vulkan: BLAS geometry buffer has no device address"; ++rtStats_.refusedBuilds; return {}; }
+        if (!vAddr || !iAddr) { error_ = "Vulkan: BLAS geometry buffer has no device address"; return false; }
         auto& geo = geometries[i];
         geo = vkStruct<VkAccelerationStructureGeometryKHR>(VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR);
         geo.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
@@ -267,6 +263,21 @@ AccelerationStructureHandle VulkanDevice::createBottomLevelAccel(const BottomLev
         ranges[i] = {counts[i], 0, 0, 0};
         triangles += counts[i];
     }
+    return true;
+}
+
+AccelerationStructureHandle VulkanDevice::createBottomLevelAccel(const BottomLevelAccelDesc& desc) {
+    if (!rayTracingReady("createBottomLevelAccel")) { ++rtStats_.refusedBuilds; return {}; }
+    if (!validateBottomLevelAccelDesc(desc) ||
+        (info_.rayTracingLimits.maxGeometriesPerBlas && desc.geometryCount > info_.rayTracingLimits.maxGeometriesPerBlas)) {
+        error_ = "Vulkan: invalid bottom-level acceleration structure description";
+        ++rtStats_.refusedBuilds; return {};
+    }
+    std::vector<VkAccelerationStructureGeometryKHR> geometries;
+    std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
+    std::vector<uint32_t> counts;
+    uint64_t triangles = 0;
+    if (!blasGeometry(desc, geometries, ranges, counts, triangles)) { ++rtStats_.refusedBuilds; return {}; }
     if (info_.rayTracingLimits.maxPrimitivesPerBlas && triangles > info_.rayTracingLimits.maxPrimitivesPerBlas) {
         error_ = "Vulkan: BLAS exceeds maxPrimitiveCount"; ++rtStats_.refusedBuilds; return {};
     }
@@ -328,6 +339,8 @@ AccelerationStructureHandle VulkanDevice::createBottomLevelAccel(const BottomLev
     a.state = AccelState::Encoded;
     a.bytes = a.uncompactedBytes = size_t(sizes.accelerationStructureSize);
     a.scratchBytes = size_t(sizes.buildScratchSize);
+    a.updateScratchBytes = size_t(sizes.updateScratchSize);
+    a.primitiveCounts = counts;
     a.primitives = triangles;
     a.buildSerial = serial_;
     ++rtStats_.bottomLevelBuilds;
@@ -472,9 +485,59 @@ bool VulkanDevice::buildTopLevelAccel(AccelerationStructureHandle tlas, const Ac
     return true;
 }
 
+bool VulkanDevice::refitBottomLevelAccel(AccelerationStructureHandle h, const BottomLevelAccelDesc& desc) {
+    if (!rayTracingReady("refitBottomLevelAccel")) { ++rtStats_.refusedBuilds; return false; }
+    VAccel* a = accels_.get(h.id);
+    if (!a || a->topLevel || !(a->flags & kAccelAllowUpdate) || a->state == AccelState::Failed ||
+        !validateBottomLevelAccelDesc(desc) || desc.geometryCount != a->primitiveCounts.size()) {
+        error_ = "Vulkan: BLAS refit needs an updatable BLAS and a description of the same shape";
+        ++rtStats_.refusedBuilds; return false;
+    }
+    std::vector<VkAccelerationStructureGeometryKHR> geometries;
+    std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
+    std::vector<uint32_t> counts;
+    uint64_t triangles = 0;
+    if (!blasGeometry(desc, geometries, ranges, counts, triangles) || counts != a->primitiveCounts) {
+        if (error_.empty()) error_ = "Vulkan: BLAS refit primitive counts differ from the build";
+        ++rtStats_.refusedBuilds; return false;
+    }
+    if (!ensureBlasScratch(std::max<size_t>(a->updateScratchBytes, 1))) { ++rtStats_.refusedBuilds; return false; }
+    auto build = vkStruct<VkAccelerationStructureBuildGeometryInfoKHR>(
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR);
+    build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+    build.flags = buildFlags(a->flags);
+    build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+    build.srcAccelerationStructure = a->handle;
+    build.dstAccelerationStructure = a->handle;
+    build.geometryCount = desc.geometryCount;
+    build.pGeometries = geometries.data();
+    const VkDeviceSize align = std::max<VkDeviceSize>(rtAccelProps_.minAccelerationStructureScratchOffsetAlignment, 1);
+    build.scratchData.deviceAddress = alignUp(bufferAddress(blasScratch_), align);
+    VkCommandBuffer cb = slots_[size_t(slot_)].main;
+    // Vertex writes (transfer/host/compute skinning) and earlier reads of this BLAS (TLAS builds,
+    // ray queries) -> in-place update.
+    accelBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                 VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                     VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                 VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                 VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_SHADER_READ_BIT);
+    const VkAccelerationStructureBuildRangeInfoKHR* rangePtr = ranges.data();
+    rt_.cmdBuild(cb, 1, &build, &rangePtr);
+    accelBarrier(cb, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                 VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+    a->state = AccelState::Encoded;
+    a->buildSerial = serial_;
+    ++rtStats_.bottomLevelRefits;
+    error_.clear();
+    return true;
+}
+
 bool VulkanDevice::compactBottomLevelAccel(AccelerationStructureHandle h) {
     VAccel* a = accels_.get(h.id);
-    if (!rayTracing_ || !a || a->topLevel || !a->compactQuery || a->state == AccelState::Compacted ||
+    if (!rayTracing_ || !a || a->topLevel || !a->compactQuery || (a->flags & kAccelAllowUpdate) ||
+        a->state == AccelState::Compacted ||
         a->state == AccelState::Failed || a->buildSerial > completed_ || !recording_ || inPass_ || activeComputeId_)
         return false;
     uint64_t compacted = 0;

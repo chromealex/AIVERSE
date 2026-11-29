@@ -26,12 +26,14 @@
     "engine/gfx/vulkan/VkShaderCompiler.h",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
     "engine/render/Renderer3DRayTracing.cpp",
     "engine/render/RtDebugShaders.h",
     "engine/render/RtDebugShadersMetal.h",
     "engine/render/RtScene.cpp",
     "engine/render/RtScene.h",
     "skills/visuals/aiverse-prisma/SKILL.md",
+    "tests/render/rt_renderer_vulkan.cpp",
     "tests/render/rt_scene_contract.cpp",
     "tests/render/rt_shader_compile.cpp",
     "tests/render/rt_vulkan_accel.cpp",
@@ -46,7 +48,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 0-1 implemented: DeviceInfo ray tracing caps, BLAS/TLAS/compaction/refit RHI on Vulkan (VK_KHR_ray_query) and Metal, RtScene per-frame TLAS with BLAS cache, ray-query debug view. Vulkan exercised on lavapipe (software RT); Metal code NOT compiled or run (Mac M3 check pending), so not PASS.",
+      "note": "Stages 0-1 plus frustum-independent RT selection (rayDistance sphere / whole scene, drawModel before culling, registered objects, stable userIds) and RHI BLAS refit. Vulkan exercised on lavapipe (software RT); Metal NOT compiled or run (Mac M3 check pending), so not PASS.",
       "evidence": [
         "engine/gfx/vulkan/VkRayTracing.cpp",
         "engine/gfx/metal/MetalRayTracing.h",
@@ -64,10 +66,11 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Device::createBottomLevelAccel/createTopLevelAccel/buildTopLevelAccel/compactBottomLevelAccel/destroyAccel/accelInfo/rayTracingStats/bindComputeAccel; Renderer3D::setRayTracingScene/setRayTracingDebugView/rayTracingScene/addRayTracingSource. Exercised through the public API by rt_vulkan_accel (Vulkan) and rt_scene_contract (CPU).",
+      "note": "Device::createBottomLevelAccel/createTopLevelAccel/buildTopLevelAccel/compactBottomLevelAccel/destroyAccel/accelInfo/rayTracingStats/bindComputeAccel; Renderer3D::setRayTracingScene/setRayTracingDebugView/rayTracingScene/addRayTracingSource. Exercised through the public API by rt_vulkan_accel (Vulkan) and rt_scene_contract (CPU). Stage 1.1: Renderer3D::setRayTracingDistance/setRayTracingWholeScene/registerRayTracingModel/registerRayTracingMesh/unregisterRayTracingObject, Device::refitBottomLevelAccel (rt_renderer_vulkan, rt_vulkan_accel).",
       "evidence": [
         "tests/render/rt_vulkan_accel.cpp",
-        "tests/render/rt_scene_contract.cpp"
+        "tests/render/rt_scene_contract.cpp",
+        "tests/render/rt_renderer_vulkan.cpp"
       ]
     },
     "skill": {
@@ -138,11 +141,10 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Linux x86_64 clang Release, Mesa 25.2.8 lavapipe (VK_KHR_ray_query, software): rt_scene_contract 87/87, rt_shader_compile 9 PASS, rt_vulkan_accel 55/55 (real ray queries, refit, compaction, RtScene, debug image), vulkan_backend regression with and without ray tracing, rt_vulkan_accel SKIP 77 with AIVERSE_VK_RAYTRACING=0, renderbench debug views via rt_debug.command. Metal and aiverse_tests (Renderer3D recording device) NOT RUN.",
+      "status": "not_run",
+      "note": "Stage 1.1 tests pass locally (see handoff); provenance report recorded after the commit.",
       "evidence": [
-        "docs/evidence/rt-accel-linux-vulkan-20261129.json",
-        "docs/evidence/rt-accel-linux-vulkan-20261129.log.txt"
+        "tests/render/rt_renderer_vulkan.cpp"
       ]
     },
     "handoff": {

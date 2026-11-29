@@ -216,7 +216,9 @@ void sceneContracts() {
     for (const auto& s : {a0, glass}) scene.add(s);
     CHECK(scene.build());
     CHECK(b.builds == 2 && b.refits == 1 && scene.instances().size() == 2 && scene.tableRevision() != rev1);
-    CHECK(scene.instances()[1].userId == 1 && scene.instances()[1].mask == gfx::kAccelMaskTransparent);
+    // Stable rows: a0 keeps row 0, glass keeps row 3; rows 1-2 are free holes.
+    CHECK(scene.instances()[0].userId == 0 && scene.instances()[1].userId == 3 && scene.stats().tableSize == 4);
+    CHECK(b.lastInstances[1].userId == 3 && scene.instances()[1].mask == gfx::kAccelMaskTransparent);
 
     // Eviction: bAlpha unused for > evictAfterFrames frames is retired, then destroyed after its fence.
     for (int i = 0; i < 5; ++i) { b.frame(); scene.beginFrame(); scene.add(a0); scene.add(glass); scene.build(); }
@@ -306,6 +308,110 @@ void budgetAndThrottle() {
     CHECK(limited.build() && c.blasCreates == 2);     // the denied one is not rebuilt
 }
 
+RtSourceItem bounded(const void* owner, uint64_t primitive, float x, float y, float z, uint64_t objectId = 0) {
+    RtSourceItem s = source(owner, primitive, x);
+    s.world[13] = y; s.world[14] = z;
+    s.objectId = objectId;
+    s.hasBounds = true;
+    for (int i = 0; i < 3; ++i) { s.boundsMin[i] = -0.5f; s.boundsMax[i] = 0.5f; }
+    return s;
+}
+
+// Frustum-independent selection: everything within rayDistance of the viewer (any direction),
+// whole scene when it fits, nearest first over budget, stable userIds, dedupe by objectId.
+void distanceSelection() {
+    auto owned = std::make_unique<FakeBackend>();
+    FakeBackend& b = *owned;
+    RtSceneSettings settings;
+    settings.rayDistance = 10.0f;
+    settings.compaction = false;
+    RtScene scene(std::move(owned), settings);
+    int owner = 0;
+    const float eye[3] = {0, 0, 0};
+    scene.setViewer(eye);
+    const auto behind = bounded(&owner, 1, 0, 0, 5, 101);      // behind a camera looking down -z
+    const auto far = bounded(&owner, 2, 50, 0, 0, 102);        // 49.1 m away: out of range
+    const auto edge = bounded(&owner, 3, 0, 0, -10.6f, 103);   // centre 10.6 m, surface 9.73 m: in range
+    scene.beginFrame();
+    for (const auto& s : {behind, far, edge}) scene.add(s);
+    CHECK(scene.build() && scene.instances().size() == 2 && scene.stats().skippedDistance == 1);
+    CHECK(scene.instances()[0].userId == 0 && scene.instances()[1].userId == 1);
+    const uint64_t edgeId = scene.instances()[1].objectId;
+
+    // Camera moves, the same objects stay in range: no TLAS work, same rows.
+    b.frame();
+    const float moved[3] = {0, 1, 0};
+    scene.setViewer(moved);
+    scene.beginFrame();
+    for (const auto& s : {behind, far, edge}) scene.add(s);
+    CHECK(scene.build() && scene.stats().tlasUnchanged == 1 && scene.instances().size() == 2);
+
+    // "behind" leaves: edge keeps row 1 (row 0 becomes a hole), a new object takes row 0.
+    b.frame();
+    scene.setViewer(eye);
+    scene.beginFrame();
+    scene.add(edge);
+    CHECK(scene.build() && scene.instances().size() == 1 && scene.instances()[0].userId == 1);
+    CHECK(scene.instances()[0].objectId == edgeId && scene.stats().tableSize == 2);
+    b.frame();
+    scene.beginFrame();
+    scene.add(edge);
+    scene.add(bounded(&owner, 4, 3, 0, 0, 104));
+    CHECK(scene.build() && scene.instances().size() == 2);
+    CHECK(scene.instances()[0].userId == 0 && scene.instances()[0].objectId != edgeId);
+    CHECK(scene.instances()[1].userId == 1 && scene.instances()[1].objectId == edgeId);
+
+    // Duplicate explicit objectId (drawn + registered copy) is traced once.
+    b.frame();
+    scene.beginFrame();
+    scene.add(edge); scene.add(edge);
+    CHECK(scene.build() && scene.instances().size() == 1 && scene.stats().skippedDuplicate == 1);
+
+    // Whole scene: the far object is traced when everything fits maxInstances.
+    settings.wholeScene = true;
+    scene.setSettings(settings);
+    b.frame();
+    scene.beginFrame();
+    for (const auto& s : {behind, far, edge}) scene.add(s);
+    CHECK(scene.build() && scene.instances().size() == 3 && scene.stats().skippedDistance == 0);
+    // ...and falls back to the sphere + nearest first when it does not fit.
+    settings.maxInstances = 2;
+    scene.setSettings(settings);
+    b.frame();
+    scene.beginFrame();
+    for (const auto& s : {far, edge, behind}) scene.add(s);
+    CHECK(scene.build() && scene.instances().size() == 2 && scene.stats().skippedDistance == 1);
+    settings.maxInstances = 1;
+    scene.setSettings(settings);
+    b.frame();
+    scene.beginFrame();
+    for (const auto& s : {edge, behind}) scene.add(s);
+    CHECK(scene.build() && scene.instances().size() == 1 && scene.stats().skippedCapacity == 1);
+    CHECK(scene.instances()[0].objectId != edgeId);   // "behind" (4.5 m) is nearer than "edge" (9.7 m)
+
+    // No viewer: no distance test at all.
+    auto owned2 = std::make_unique<FakeBackend>();
+    RtSceneSettings near;
+    near.rayDistance = 1.0f;
+    RtScene noViewer(std::move(owned2), near);
+    noViewer.beginFrame();
+    noViewer.add(far);
+    CHECK(noViewer.build() && noViewer.instances().size() == 1);
+
+    // BLAS memory cap: the first BLAS is built, later new ones wait (nearest first).
+    auto owned3 = std::make_unique<FakeBackend>();
+    RtSceneSettings capped;
+    capped.maxBlasBytes = 1;
+    capped.compaction = false;
+    RtScene limited(std::move(owned3), capped);
+    limited.setViewer(eye);
+    limited.beginFrame();
+    limited.add(bounded(&owner, 10, 0, 0, 8, 201));
+    limited.add(bounded(&owner, 11, 0, 0, 2, 202));
+    CHECK(limited.build() && limited.instances().size() == 1 && limited.stats().skippedBudget == 1);
+    CHECK(limited.instances()[0].transform[11] == 2);   // the nearer one got the budget
+}
+
 void names() {
     RtDebugView v = RtDebugView::Off;
     CHECK(parseRtDebugView("distance", v) && v == RtDebugView::Distance);
@@ -323,6 +429,7 @@ int main() {
     nonRtDevice();
     sceneContracts();
     compactionForcesRebuild();
+    distanceSelection();
     budgetAndThrottle();
     names();
     std::printf("rt_scene_contract: %d checks, %d failures\n", g_checks, g_errors);

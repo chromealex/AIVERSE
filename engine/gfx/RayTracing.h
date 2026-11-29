@@ -17,7 +17,8 @@
 //   * Geometry is read from Vertex/Index/Storage buffers already on the GPU (no CPU copy). For a
 //     Dynamic buffer (GlobalGeometryPool pages) the build reads the version current in this frame.
 //     The BLAS copies the triangles: after the build it does not need the geometry buffers, and
-//     later buffer writes are NOT seen (new BLAS, or a refit of deforming meshes in a later stage).
+//     later buffer writes are NOT seen: build a new BLAS, or refitBottomLevelAccel a BLAS created
+//     with kAccelAllowUpdate (same shape; skinning/morph streams). Updatable BLAS are not compacted.
 //   * destroyAccel is deferred by the backend until GPU frames that may reference the structure
 //     completed; the render layer additionally retires through its fence queue (RtScene).
 //   * TLAS instance: row-major 3x4 object->world, 24-bit user id, 8-bit mask, flags.

@@ -75,15 +75,11 @@ public:
     }
     void shutdown() { retired_.clear(); accels_ = Pool<MTAccel>{}; }
 
-    AccelerationStructureHandle createBottomLevel(id<MTLCommandBuffer> cmd, uint64_t frame,
-                                                  const BottomLevelAccelDesc& desc, const BufferResolver& resolve,
-                                                  std::string& error) {
-        if (@available(macOS 12.0, iOS 15.0, *)) {
-            if (!supported_ || !cmd || !validateBottomLevelAccelDesc(desc)) {
-                error = "Metal: invalid BLAS description or no frame"; ++stats_.refusedBuilds; return {};
-            }
+    // Primitive descriptor for a build or refit (nil + error when a geometry is unusable).
+    MTLPrimitiveAccelerationStructureDescriptor* primitiveDescriptor(const BottomLevelAccelDesc& desc,
+            const BufferResolver& resolve, uint64_t& triangles, std::string& error) {
             NSMutableArray<MTLAccelerationStructureGeometryDescriptor*>* geometries = [NSMutableArray array];
-            uint64_t triangles = 0;
+            triangles = 0;
             for (uint32_t i = 0; i < desc.geometryCount; ++i) {
                 const auto& g = desc.geometries[i];
                 size_t vSize = 0, iSize = 0; bool vImm = false, iImm = false;
@@ -94,7 +90,7 @@ public:
                     g.vertexOffset + uint64_t(g.vertexCount - 1) * g.vertexStride + 12 > vSize ||
                     g.indexOffset + uint64_t(g.indexCount) * indexSize > iSize) {
                     error = "Metal: BLAS geometry needs in-range vertex/index buffers";
-                    ++stats_.refusedBuilds; return {};
+                    return nil;
                 }
                 MTLAccelerationStructureTriangleGeometryDescriptor* tri =
                     [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
@@ -113,6 +109,19 @@ public:
             MTLPrimitiveAccelerationStructureDescriptor* d = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
             d.geometryDescriptors = geometries;
             d.usage = usage(desc.flags);
+            return d;
+    }
+
+    AccelerationStructureHandle createBottomLevel(id<MTLCommandBuffer> cmd, uint64_t frame,
+                                                  const BottomLevelAccelDesc& desc, const BufferResolver& resolve,
+                                                  std::string& error) {
+        if (@available(macOS 12.0, iOS 15.0, *)) {
+            if (!supported_ || !cmd || !validateBottomLevelAccelDesc(desc)) {
+                error = "Metal: invalid BLAS description or no frame"; ++stats_.refusedBuilds; return {};
+            }
+            uint64_t triangles = 0;
+            MTLPrimitiveAccelerationStructureDescriptor* d = primitiveDescriptor(desc, resolve, triangles, error);
+            if (!d) { ++stats_.refusedBuilds; return {}; }
             const MTLAccelerationStructureSizes sizes = [device_ accelerationStructureSizesWithDescriptor:d];
             id<MTLAccelerationStructure> as = [device_ newAccelerationStructureWithSize:sizes.accelerationStructureSize];
             id<MTLBuffer> scratch = [device_ newBufferWithLength:std::max<NSUInteger>(sizes.buildScratchBufferSize, 16)
@@ -145,6 +154,33 @@ public:
             return {accels_.add(std::move(a))};
         }
         error = "Metal: ray tracing needs macOS 12 / iOS 15"; return {};
+    }
+
+    bool refitBottomLevel(id<MTLCommandBuffer> cmd, uint64_t frame, AccelerationStructureHandle h,
+                          const BottomLevelAccelDesc& desc, const BufferResolver& resolve, std::string& error) {
+        MTAccel* a = accels_.get(h.id);
+        if (!supported_ || !cmd || !a || a->topLevel || !a->as || !(a->flags & kAccelAllowUpdate) ||
+            !validateBottomLevelAccelDesc(desc)) {
+            error = "Metal: BLAS refit needs an updatable BLAS"; ++stats_.refusedBuilds; return false;
+        }
+        uint64_t triangles = 0;
+        MTLPrimitiveAccelerationStructureDescriptor* d = primitiveDescriptor(desc, resolve, triangles, error);
+        if (!d || triangles != a->primitives) {
+            if (d) error = "Metal: BLAS refit triangle count differs from the build";
+            ++stats_.refusedBuilds; return false;
+        }
+        const MTLAccelerationStructureSizes sizes = [device_ accelerationStructureSizesWithDescriptor:d];
+        id<MTLBuffer> scratch = [device_ newBufferWithLength:std::max<NSUInteger>(sizes.refitScratchBufferSize, 16)
+                                                     options:MTLResourceStorageModePrivate];
+        if (!scratch) { error = "Metal: BLAS refit scratch allocation failed"; ++stats_.refusedBuilds; return false; }
+        id<MTLAccelerationStructureCommandEncoder> enc = [cmd accelerationStructureCommandEncoder];
+        [enc refitAccelerationStructure:a->as descriptor:d destination:nil scratchBuffer:scratch scratchBufferOffset:0];
+        [enc endEncoding];
+        retire(scratch, frame);
+        a->state = AccelState::Encoded;
+        a->buildFrame = frame;
+        ++stats_.bottomLevelRefits;
+        return true;
     }
 
     AccelerationStructureHandle createTopLevel(const TopLevelAccelDesc& desc, std::string& error) {
@@ -255,7 +291,8 @@ public:
     bool compact(id<MTLCommandBuffer> cmd, uint64_t frame, uint64_t completedFrame, AccelerationStructureHandle h) {
         if (@available(macOS 12.0, iOS 15.0, *)) {
             MTAccel* a = accels_.get(h.id);
-            if (!supported_ || !cmd || !a || a->topLevel || !a->compactedSize || a->state == AccelState::Compacted ||
+            if (!supported_ || !cmd || !a || a->topLevel || !a->compactedSize || (a->flags & kAccelAllowUpdate) ||
+                a->state == AccelState::Compacted ||
                 a->state == AccelState::Failed || a->buildFrame > completedFrame) return false;
             const uint32_t compacted = *static_cast<const uint32_t*>(a->compactedSize.contents);
             if (!compacted) return false;

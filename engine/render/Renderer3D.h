@@ -1349,6 +1349,23 @@ public:
     // Extension point for geometry drawn by custom renderers (terrain chunks, voxel meshes):
     // frame-scoped, after beginScene and before render(). Ignored while the scene is off.
     void addRayTracingSource(const RtSourceItem& item);
+    // RT selection is independent of frustum / shadow culling: every rigid primitive submitted
+    // with drawModel (before culling), every drawMesh, every registered object and every
+    // addRayTracingSource whose world bounds come within rayDistance of the camera (default 64 m).
+    // Whole scene: everything submitted/registered while it fits RtSceneSettings::maxInstances,
+    // otherwise the nearest objects. Off-screen reflectors therefore stay in the TLAS.
+    void setRayTracingDistance(float metres) { rtDistance_ = metres; }
+    float rayTracingDistance() const { return rtDistance_; }
+    void setRayTracingWholeScene(bool on) { rtWholeScene_ = on; }
+    // Persistent geometry sources (register once at load / spawn, no draw needed): the object is
+    // traced every frame while registered and in range. objectId must be unique and nonzero; the
+    // same id as ModelDraw::persistentId deduplicates with a drawn copy. The Model / Mesh must
+    // stay alive (and uploaded) until unregistered; releasing a Model through
+    // invalidateModelCachesFor drops its registrations.
+    void registerRayTracingModel(uint64_t objectId, const Model* model, const mat4& world);
+    void registerRayTracingMesh(uint64_t objectId, const Mesh* mesh, const mat4& world);
+    void unregisterRayTracingObject(uint64_t objectId) { rtRegistered_.erase(objectId); }
+    size_t rayTracingRegisteredObjects() const { return rtRegistered_.size(); }
 
     void setMaterialScheme(std::string scheme) { materialScheme_ = std::move(scheme); }
     const std::string& materialScheme() const { return materialScheme_; }
@@ -2150,6 +2167,12 @@ private:
     std::shared_ptr<RtScene> rtScene_;
     RtDebugView rtDebugView_{};
     void updateRayTracingScene();
+    struct RtRegisteredObject { const Model* model = nullptr; const Mesh* mesh = nullptr; mat4 world; };
+    std::unordered_map<uint64_t, RtRegisteredObject> rtRegistered_;
+    float rtDistance_ = 64.0f;
+    bool rtWholeScene_ = false;
+    void collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient = false);
+    void collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent);
     void applyRayTracingEnvironment();   // AIVERSE_RT_SCENE / AIVERSE_RT_DEBUG (any app, at init)
     void drawRayTracingDebug(gfx::Device& dev, int width, int height);
     gfx::ShaderHandle objectMotionShader_;

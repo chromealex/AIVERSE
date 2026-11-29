@@ -134,14 +134,21 @@ public:
     AccelerationStructureHandle createBottomLevelAccel(const BottomLevelAccelDesc& desc) override {
         if (!rayTracingEncodable()) { error_ = "Metal: BLAS builds need a frame, outside encoders, on a ray tracing device"; return {}; }
         rayTracing_.collect(gpuCompletedFence());
-        return rayTracing_.createBottomLevel(cmd_, frame_, desc,
-            [this](BufferHandle h, size_t& size, bool& immutable) -> id<MTLBuffer> {
-                auto* b = buffers_.get(h.id);
-                if (!b) return nil;
-                size = b->size;
-                immutable = !b->snapshot;   // snapshot (indirect) buffers are not geometry
-                return current(*b);         // Dynamic: the copy this frame's draws read
-            }, error_);
+        return rayTracing_.createBottomLevel(cmd_, frame_, desc, rayTracingBuffers(), error_);
+    }
+    bool refitBottomLevelAccel(AccelerationStructureHandle blas, const BottomLevelAccelDesc& desc) override {
+        if (!rayTracingEncodable()) { error_ = "Metal: BLAS refit needs a frame, outside encoders"; return false; }
+        rayTracing_.collect(gpuCompletedFence());
+        return rayTracing_.refitBottomLevel(cmd_, frame_, blas, desc, rayTracingBuffers(), error_);
+    }
+    MetalRayTracing::BufferResolver rayTracingBuffers() {
+        return [this](BufferHandle h, size_t& size, bool& immutable) -> id<MTLBuffer> {
+            auto* b = buffers_.get(h.id);
+            if (!b) return nil;
+            size = b->size;
+            immutable = !b->snapshot;   // snapshot (indirect) buffers are not geometry
+            return current(*b);         // Dynamic: the copy this frame's draws read
+        };
     }
     AccelerationStructureHandle createTopLevelAccel(const TopLevelAccelDesc& desc) override {
         return rayTracing_.createTopLevel(desc, error_);

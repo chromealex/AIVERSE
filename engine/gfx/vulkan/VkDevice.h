@@ -129,6 +129,8 @@ struct VAccel {
     size_t bytes = 0, uncompactedBytes = 0, scratchBytes = 0;
     uint64_t primitives = 0;
     uint64_t buildSerial = 0;
+    size_t updateScratchBytes = 0;
+    std::vector<uint32_t> primitiveCounts;       // per geometry: refit must match
     VkQueryPool compactQuery = VK_NULL_HANDLE;   // BLAS with kAccelAllowCompaction
     // TLAS
     uint32_t capacity = 0;
@@ -343,6 +345,7 @@ public:
     bool buildTopLevelAccel(AccelerationStructureHandle tlas, const AccelInstance* instances,
                             uint32_t count, bool refit) override;
     bool compactBottomLevelAccel(AccelerationStructureHandle blas) override;
+    bool refitBottomLevelAccel(AccelerationStructureHandle blas, const BottomLevelAccelDesc& desc) override;
     void destroyAccel(AccelerationStructureHandle h) override;
     bool accelInfo(AccelerationStructureHandle h, AccelStructureInfo& out) const override;
     RayTracingStats rayTracingStats() const override { return rtStats_; }
@@ -359,6 +362,9 @@ private:
     bool rayTracingReady(const char* what);
     VkDeviceAddress bufferAddress(VkBuffer buffer) const;
     bool ensureBlasScratch(size_t bytes);
+    bool blasGeometry(const BottomLevelAccelDesc& desc, std::vector<VkAccelerationStructureGeometryKHR>& geometries,
+                      std::vector<VkAccelerationStructureBuildRangeInfoKHR>& ranges,
+                      std::vector<uint32_t>& counts, uint64_t& triangles);
     void accelBarrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkAccessFlags srcAccess,
                       VkPipelineStageFlags dst, VkAccessFlags dstAccess);
     void releaseAccelNative(VAccel& a);   // immediate; callers defer

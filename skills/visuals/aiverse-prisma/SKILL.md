@@ -1585,16 +1585,22 @@ Shared engine capability (NO GENRE SPLIT): `engine/gfx` + `engine/render`, no ga
   `compactBottomLevelAccel`, `destroyAccel` (deferred), `accelInfo`, `rayTracingStats`,
   `bindComputeAccel` (Vulkan `VulkanComputeLayout::TextureResourcesRayQuery`, binding 17;
   Metal `[[buffer(10)]]`).
-- Scene (`engine/render/RtScene.h`): `renderer.setRayTracingScene(true)`; every frame the rigid
-  model primitives and meshes the renderer draws become TLAS instances, plus
-  `renderer.addRayTracingSource(item)` from custom renderers (terrain). `rayTracingScene()->instances()`
-  is the instance order: `userId == index` (Vulkan instanceCustomIndex / Metal userID = row of
-  `RtInstanceTable`, built by rt/materials), stable `objectId`, mask bit0 opaque, bit1 transparent,
-  bit2 alpha-tested. Skinned/morphed draws are not traced yet (`stats().skippedDeformable`).
+- Scene (`engine/render/RtScene.h`): `renderer.setRayTracingScene(true)`. Selection does NOT follow
+  the camera frustum: every rigid primitive submitted with `drawModel` (taken before culling), every
+  `drawMesh`, objects registered once with `renderer.registerRayTracingModel/Mesh(id, ..., world)`
+  (no draw needed) and `renderer.addRayTracingSource(item)` (terrain) within
+  `setRayTracingDistance(m)` (default 64 m) of the camera; `setRayTracingWholeScene(true)` traces
+  everything while it fits `maxInstances`, else nearest first. `rayTracingScene()->instances()`:
+  `userId` = STABLE row of `RtInstanceTable` (Vulkan instanceCustomIndex / Metal userID; rows can have
+  holes, `stats().tableSize`), stable `objectId`, mask bit0 opaque, bit1 transparent, bit2
+  alpha-tested. Skinned/morphed draws are not traced yet (`stats().skippedDeformable`); the RHI has
+  `refitBottomLevelAccel` for BLAS built with `kAccelAllowUpdate`.
 - Debug view: `renderer.setRayTracingDebugView(RtDebugView::Instance|Distance|Mask|Primitive)`;
-  any host: `AIVERSE_RT_SCENE=1`, `AIVERSE_RT_DEBUG=instance`; renderbench: scene key
-  `"rayTracing": {"scene": true, "debugView": "instance"}` or `--rt-scene 1 --rt-debug instance`
+  any host: `AIVERSE_RT_SCENE=1`, `AIVERSE_RT_DEBUG=instance`, `AIVERSE_RT_DISTANCE=<m>`,
+  `AIVERSE_RT_WHOLE_SCENE=1`; renderbench: scene key `"rayTracing": {"scene": true,
+  "debugView": "instance", "rayDistance": 64, "wholeScene": false}` or `--rt-scene 1 --rt-debug instance`
   (report `rayTracing` block). Off = zero cost.
 - Tests: `rt_scene_contract` (CPU), `rt_shader_compile` (GL_EXT_ray_query SPIR-V), `rt_vulkan_accel`
-  (real ray queries, lavapipe; SKIP 77 without RT). Metal kernel `RtDebugShadersMetal.h` compiles only
+  (real ray queries, BLAS refit, lavapipe; SKIP 77 without RT), `rt_renderer_vulkan` (Renderer3D:
+  object behind the camera / out of frustum hit by a backward ray, registered objects, stable rows). Metal kernel `RtDebugShadersMetal.h` compiles only
   on a Mac. Handoff: `docs/handoffs/rt-accel-2026-11-29.md`.

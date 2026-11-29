@@ -1,8 +1,12 @@
-// RtScene: the hardware ray tracing scene of one Renderer3D (stage 1 of the RT reflections
-// series). Every frame it turns what the renderer really draws into TLAS instances:
-//   * rigid model primitives (opaque, transparent, alpha-tested) and Renderer3D meshes,
-//   * plus geometry that custom renderers add with Renderer3D::addRayTracingSource (terrain,
-//     voxel chunks): the extension point for meshes Renderer3D does not own.
+// RtScene: the hardware ray tracing scene of one Renderer3D (RT reflections stages 1-2).
+// Every frame it turns geometry SOURCES into TLAS instances. Sources are independent of what the
+// camera rasterizes (reflections hit what is off screen):
+//   * every rigid primitive submitted with Renderer3D::drawModel, taken BEFORE frustum, shadow,
+//     BSP and size culling, and every drawMesh,
+//   * persistent objects registered once with Renderer3D::registerRayTracingModel / Mesh,
+//   * geometry from custom renderers via Renderer3D::addRayTracingSource (terrain, voxel chunks).
+// Selection: sources whose world bounds come within RtSceneSettings::rayDistance (default 64 m)
+// of the viewer, or the whole scene when it fits maxInstances; over budget the nearest win.
 // BLAS are cached per mesh (owner + geometry revision + buffers + index range) and are never
 // rebuilt while the mesh is unchanged; unused BLAS are evicted after a number of frames and
 // retired through the GPU completion fence. The TLAS is refit when only transforms changed,
@@ -12,23 +16,25 @@
 // Genre-independent (NO GENRE SPLIT): no game, module or genre checks anywhere in this layer.
 //
 // ---- Contract with rt/materials (RtInstanceTable) and the reflection passes ----
-//   * instances() lists the TLAS instances IN TLAS ORDER. Record i has userId == i, which is
-//     the TLAS instance's Vulkan instanceCustomIndex / Metal userID; shaders read it with
-//     rayQueryGetIntersectionInstanceCustomIndexEXT / intersection_result::user_instance_id
-//     and use it as the row of RtInstanceTable (built by rt/materials from instances()).
-//     instanceIndex (rayQueryGetIntersectionInstanceIdEXT / ::instance_id) equals userId here.
-//   * objectId is stable across frames while the render object exists (ModelDraw::persistentId
-//     when given, else derived from model, node, primitive and draw order): use it for history.
+//   * instances() lists the TLAS instances in TLAS order = ascending userId. userId is a STABLE
+//     row of RtInstanceTable: an object keeps its userId while it stays selected; a released
+//     userId is reused (lowest first) by a newly selected object. Rows without an instance may
+//     exist (table size = stats().tableSize). userId is the TLAS instance's Vulkan
+//     instanceCustomIndex / Metal userID; shaders read it with
+//     rayQueryGetIntersectionInstanceCustomIndexEXT / intersection_result::user_instance_id.
+//     The instance position (rayQueryGetIntersectionInstanceIdEXT / ::instance_id) is NOT the
+//     userId once rows have holes: always use the custom index.
+//   * objectId is stable across frames while the render object exists (ModelDraw::persistentId /
+//     registered id, mixed with node and primitive; else derived from model, node, primitive and
+//     submission order): use it for history. Duplicate objectIds in one frame are traced once.
 //   * mask bits: gfx::kAccelMaskOpaque (bit0), kAccelMaskTransparent (bit1),
 //     kAccelMaskAlphaTested (bit2). Alpha-tested geometry is built non-opaque.
 //   * materialIndex / owner / primitive identify the material source (Model material index of
-//     the drawn Primitive; paletteBatch=true means per-vertex palette materials of a
-//     MaterialBatch). The table must be rebuilt whenever tableRevision() changes.
+//     the drawn Primitive after node/variant overrides). The table must be rebuilt whenever
+//     tableRevision() changes.
 //   * Skinned / morphed / baked-animation (VIVID) and vertex-override draws are NOT in the TLAS
-//     in stage 1 (counted in stats().skippedDeformable). Extension point: a per-instance BLAS
-//     built with kAccelAllowUpdate from the skinned vertex stream and refit each frame
-//     (Device::buildTopLevelAccel refit path already exists for TLAS; BLAS refit is the
-//     missing backend call). See docs/handoffs/rt-accel-2026-11-29.md.
+//     yet (stats().skippedDeformable). RHI support exists: Device::refitBottomLevelAccel on a
+//     BLAS built with kAccelAllowUpdate; the VIVID integration is a later stage.
 #pragma once
 #include "../gfx/Gfx.h"
 #include "PrismaGpuRetirement.h"
@@ -59,11 +65,14 @@ struct RtSourceItem {
     bool doubleSided = false;
     bool paletteBatch = false;
     bool deformable = false;          // skinned / morphed / baked / vertex override: skipped
+    // Object-space bounds of the geometry (distance selection). hasBounds=false: always in range.
+    bool hasBounds = false;
+    float boundsMin[3] = {0, 0, 0}, boundsMax[3] = {0, 0, 0};
 };
 
-// Published per TLAS instance, in TLAS order.
+// Published per TLAS instance, in TLAS order (ascending userId).
 struct RtInstanceRecord {
-    uint32_t userId = 0;              // == position in instances() == instanceCustomIndex/userID
+    uint32_t userId = 0;              // stable RtInstanceTable row == instanceCustomIndex/userID
     uint64_t objectId = 0;
     const void* owner = nullptr;
     uint64_t primitive = 0;
@@ -75,6 +84,12 @@ struct RtInstanceRecord {
 };
 
 struct RtSceneSettings {
+    // Selection independent of the camera frustum: sources whose world bounds come within
+    // rayDistance of the viewer (setViewer) are traced; wholeScene traces every source while the
+    // count fits maxInstances (else falls back to the sphere). Over budget: nearest first.
+    float rayDistance = 64.0f;
+    bool wholeScene = false;
+    size_t maxBlasBytes = 0;                      // 0 = only the GpuAllocationBudget limits BLAS memory
     uint32_t maxInstances = 65536;
     uint32_t maxBlasBuildsPerFrame = 64;          // hitch control: the rest waits a frame
     uint64_t maxBlasTrianglesPerFrame = 4000000;
@@ -88,6 +103,8 @@ struct RtSceneStats {
     uint64_t frames = 0;
     uint32_t sources = 0, instances = 0;
     uint32_t skippedDeformable = 0, skippedInvalid = 0, skippedPending = 0, skippedCapacity = 0;
+    uint32_t skippedDistance = 0, skippedDuplicate = 0, skippedBudget = 0;
+    uint32_t tableSize = 0;                       // highest userId + 1 (RtInstanceTable rows)
     uint32_t blasCached = 0, blasBuiltThisFrame = 0, compactionsThisFrame = 0;
     uint64_t blasBuilds = 0, blasEvicted = 0, blasFailed = 0, compactions = 0;
     uint64_t tlasBuilds = 0, tlasRefits = 0, tlasUnchanged = 0, tlasFailed = 0, budgetDenied = 0;
@@ -130,6 +147,8 @@ public:
     void beginFrame();
     void add(const RtSourceItem& item);
     void addExternal(const RtSourceItem& item) { external_.push_back(item); }   // until next build
+    // Camera position for the rayDistance selection (no viewer: distance is not applied).
+    void setViewer(const float eye[3]) { for (int i = 0; i < 3; ++i) eye_[i] = eye[i]; haveViewer_ = true; }
     bool build();
     // Asset unload: drop BLAS of this owner now (retired through the fence).
     void invalidateOwner(const void* owner);
@@ -170,6 +189,11 @@ private:
     std::vector<gfx::AccelInstance> instances_, lastInstances_;
     std::vector<uint32_t> lastGenerations_;
     std::vector<RtInstanceRecord> records_;
+    std::unordered_map<uint64_t, uint32_t> slots_;   // objectId -> stable userId
+    std::vector<uint32_t> freeSlots_;                // released userIds, reused lowest first
+    uint32_t nextSlot_ = 0;
+    float eye_[3] = {0, 0, 0};
+    bool haveViewer_ = false;
     uint64_t tableSignature_ = 0, tableRevision_ = 0;
     uint64_t frame_ = 0;
     RtSceneStats stats_;
