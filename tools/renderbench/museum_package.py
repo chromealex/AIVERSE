@@ -96,7 +96,10 @@ def notices(src: Path) -> str:
     for e in data.get("entries", []):
         p = src / e["path"]
         if p.is_file():
-            out += ["=" * 72, e["name"], "=" * 72, p.read_text(encoding="utf-8", errors="replace").strip(), ""]
+            data = p.read_bytes()
+            if "offset" in e:   # embedded notice inside a source file: only that byte range
+                data = data[int(e["offset"]):int(e["offset"]) + int(e["length"])]
+            out += ["=" * 72, e["name"], "=" * 72, data.decode("utf-8", errors="replace").strip(), ""]
     ui = src / "engine" / "assets" / "fonts" / "LICENSE-ui.txt"
     if ui.is_file():
         out += ["=" * 72, "engine/assets/fonts/ui.ttf", "=" * 72, ui.read_text(encoding="utf-8", errors="replace").strip(), ""]

@@ -149,6 +149,18 @@ be 0), and every event. `AIVERSE_STREAMING=off` loads everything at start (A/B).
 Not streamed: the architecture (`museum.gltf`, incl. hall props such as plinths and the Cornell
 box): it is the collision mesh and the input of the baked point shadows, light grid and dynamic GI.
 
+## Windows test build
+
+`.github/workflows/museum-windows.yml` (push to `museum/windows-*` or run it by hand) produces the
+artifact `AIVERSE-Museum-win64`: `aiverse_renderbench.exe` (MSVC, x64, MSVC runtime DLLs next to it),
+the generated scene with the TerraWeave tree and grass, offline autoLOD chains and the STRATA cook,
+`Run Museum.bat` (walk), `Video Tour.bat` (camera tour) and a README. The scene is generated on an
+ubuntu runner (CPU only); the exe and the STRATA cook are built on windows-2022
+(`tools/renderbench/museum_package.py` assembles the folder). On Windows renderbench starts on Vulkan
+(`--gfx gl|vulkan`, `AIVERSE_GFX` wins) and falls back to OpenGL when there is no Vulkan driver; the
+log line `[renderbench] graphics backend: ...` names the device. Third-party content (MetaHumans,
+CMU mocap, Sketchfab weapons) is never fetched there: the procedural fallbacks are used.
+
 ## Verified
 
 Mac Studio M3 Ultra, Metal, `--profile full`: eight stills complete; frozen-camera temporal noise
@@ -170,4 +182,4 @@ walked from the spawn around the sign and planter, up the ramp and into hall 2 (
 - The planar mirror does not show the PRISMA sky, particles or terrain/custom renderers (none in hall 4);
   one mirror is rendered per frame.
 - Luma is not used: its screen buffer resolution is too low for close-up hero lighting.
-- Windows/Vulkan, Web and mobile are not checked; the only HUD is the time-of-day bar — the signs are the guide.
+- Windows/Vulkan builds in CI (no GPU there) but has not been run on hardware yet; Web and mobile are not checked; the only HUD is the time-of-day bar — the signs are the guide.
