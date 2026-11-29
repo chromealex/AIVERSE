@@ -40,8 +40,21 @@
 #include "Shaders.h"
 #include "BakedShaders.h"
 #include "GiDynamicShaders.h"
+#include <initializer_list>
+#include <string>
 
 namespace aiverse::render::shaders {
+
+namespace detail {
+// MSVC caps one string literal at 16 KB (C2026) and a concatenated literal at 64 KB (C1091). The
+// largest programs are kept as several literals and joined once, on first use of the header's
+// variables at start-up; the result lives for the whole program (never freed).
+inline const char* joinShaderSource(std::initializer_list<const char*> parts) {
+    auto* text = new std::string;
+    for (const char* p : parts) *text += p;
+    return text->c_str();
+}
+} // namespace detail
 
 #define AIVERSE_GLSL_MODEL_BLOCKS \
     "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
@@ -195,8 +208,9 @@ void main() {
 }
 )";
 
-inline const char* kModelFS =
-    "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS_AT("U5", "tex9") AIVERSE_GLSL_TRACE_AT("tex10") AIVERSE_GLSL_SSR_AT("tex11", "tex12") AIVERSE_GLSL_DYNAMIC_GI
+inline const char* kModelFS = detail::joinShaderSource({
+    "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_GLSL_MODEL_BLOCKS, AIVERSE_GLSL_SHADOW, AIVERSE_GLSL_LIGHTS_AT("U5", "tex9"),
+    AIVERSE_GLSL_TRACE_AT("tex10"), AIVERSE_GLSL_SSR_AT("tex11", "tex12"), AIVERSE_GLSL_DYNAMIC_GI,
     R"(
 uniform mediump sampler2D tex1;
 #if defined(VIRTUAL_ALPHA_MASK)
@@ -408,7 +422,8 @@ void main() {
     ao = mix(1.0, texture(tex4, v_uv).r, m_pbr.w);
 #endif
     // SG_SURFACE
-#if defined(LUMAWEAVE_SURFACE)
+)",
+    R"(#if defined(LUMAWEAVE_SURFACE)
     // Opt-in linear signed world normal from the SAME PBR shading path,
     // including tangent normal map and Shader Graph perturbations. W is
     // roughness; an independent depth pass rejects mismatched occluders.
@@ -574,7 +589,8 @@ void main() {
         float cornealIor = clamp(m_uv1.z, 1.0, 2.0);
         float iorF0 = pow((cornealIor - 1.0) / (cornealIor + 1.0), 2.0);
         // Schlick grazing response for the wet dielectric coat. Keep the
-)" R"(        // existing analytic highlight as the finite-cost mobile fallback.
+)",
+    R"(        // existing analytic highlight as the finite-cost mobile fallback.
         float coatFresnel = iorF0 + (1.0 - iorF0) * pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0);
         float cornealGlint = pow(max(ndh, 0.0), 96.0) * (1.0 - rough);
         col += sun * sh * vec3(cornealGlint) *
@@ -654,7 +670,7 @@ void main() {
     o_color = vec4(AIVERSE_HDR != 0 ? col : (u_groundColor.w > 1.5 ? toSrgb(col) : sqrt(col)), base.a * v_tint.a);
 #endif
 }
-)";
+)"});
 
 inline const char* kModelShadowVS =
     AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_MODEL_ATTRIBS AIVERSE_GLSL_MODEL_DEFORM
@@ -804,9 +820,9 @@ void main() {
     "}\n" \
     "// INSTANCE already defined in GPU_INSTANCE_BUFFER / MU0 branch above.\n"
 
-inline const char* kModelMSL =
-    "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_MSL_MODEL_BLOCKS AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_TRACE AIVERSE_MSL_SSR AIVERSE_MSL_MODEL_VERTEX AIVERSE_MSL_DYNAMIC_GI
-    "#if defined(PROBES)\n" AIVERSE_MSL_PROBES "#endif\n"
+inline const char* kModelMSL = detail::joinShaderSource({
+    "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_MSL_MODEL_BLOCKS, AIVERSE_MSL_SHADOW, AIVERSE_MSL_LIGHTS, AIVERSE_MSL_TRACE, AIVERSE_MSL_SSR,
+    AIVERSE_MSL_MODEL_VERTEX, AIVERSE_MSL_DYNAMIC_GI, "#if defined(PROBES)\n" AIVERSE_MSL_PROBES "#endif\n",
     R"(
 struct VOut {
     float4 pos [[position]];
@@ -1009,7 +1025,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #define s2 icbTextures.s2
 #define tex3 icbTextures.tex3
 #define s3 icbTextures.s3
-#define tex4 icbTextures.tex4
+)",
+    R"(#define tex4 icbTextures.tex4
 #define s4 icbTextures.s4
 #define tex5 icbTextures.tex5
 #define s5 icbTextures.s5
@@ -1199,7 +1216,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     float ndl = max(dot(n, L), 0.0);
     float ndv = max(dot(n, V), 1e-4);
     // Optional thin diffuse sheet: split incident diffuse energy between
-)" R"(    // reflection and opposite-hemisphere transmission. No emissive shortcut.
+)",
+    R"(    // reflection and opposite-hemisphere transmission. No emissive shortcut.
     float thin = m.uv1.y > 0.5 ? 0.0 : clamp(floor(m.light.w)/255.0f,0.0f,1.0f)*(1.0f-metallic);
     float sssDepth = fract(m.light.w);
     float backNdl = max(-dot(n,L),0.0);
@@ -1399,7 +1417,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     return float4(AIVERSE_HDR != 0 ? col : (f.groundColor.w > 1.5 ? toSrgb(col) : sqrt(col)), base.a * in.tint.a);
 #endif
 }
-)";
+)"});
 
 inline const char* kModelShadowMSL =
     AIVERSE_MSL_MODEL_BLOCKS AIVERSE_MSL_MODEL_VERTEX
