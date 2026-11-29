@@ -694,7 +694,7 @@ def build(with_strata=True):
             arch.add("NeonStripBack", box(0.05, 0.08, 8.0), M(arch, "neonA"), W(ROOM_U1 - 0.04, 2.6, 0), yaw0)
             for color, (u, v) in zip(([1, 0.12, 0.08], [0.1, 1, 0.2], [0.15, 0.3, 1], [1, 0.6, 0.1], [0.9, 0.1, 1]),
                                      ((14.0, -3.8), (19.0, -3.8), (16.5, 0.0), (14.0, 3.8), (19.0, 3.8))):
-                lights.append(dict(position=W(u, 2.6, v), color=color, radius=8, intensity=5.0, shadowResolution=192))
+                lights.append(dict(position=W(u, 2.6, v), color=color, radius=8, intensity=5.0, shadowResolution=176))
                 detail.add("Bulb", ms.sphere(0.07, 12, 6), detail.mat(f"Bulb{len(lights)}", (0.1, 0.1, 0.1), 0, 1,
                            emissive=color, strength=30), W(u, 2.6, v), 0)
             cameras.append(dict(name="Hall2-Luma", eye=W(12.0, 1.7, 0.0), target=W(18.0, 0.6, 0.0), fovYDegrees=55))
@@ -706,7 +706,7 @@ def build(with_strata=True):
             arch.add("TallBlock", box(1.6, 3.0, 1.6), M(arch, "white"), W(19.0, 1.5, -1.8), yaw0 + 18)
             arch.add("ShortBlock", box(1.6, 1.5, 1.6), M(arch, "white"), W(16.4, 0.75, 1.6), yaw0 - 17)
             detail.add("GiSphere", ms.sphere(0.55, 40, 20), M(detail, "ceramic"), W(15.0, 0.55, -2.0), 0)
-            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=192))
+            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=176))
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
 
         if name == "glass":
@@ -768,7 +768,7 @@ def build(with_strata=True):
     sign("atrium", [(R_OUT - 0.08) * math.cos(a), TOP + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
     # Baked cube shadow resolution per light (default pointShadowResolution 128): the central light throws
     # the ramp's shadow 11 m onto the drum wall, the ramp uplights graze the wall, hall 2 and 3 are shadow
-    # showcases. Atlas budget 4 M texels (RGBA32F): 256 = 393 k, 192 = 221 k, 144 = 124 k, 128 = 98 k.
+    # showcases. Atlas budget 4 M texels (RGBA32F): 256 = 393 k, 176 = 186 k, 144 = 124 k, 128 = 98 k.
     lights += [dict(position=[0, 9.5, 0], color=[1.0, 0.95, 0.85], radius=14, intensity=2.0, shadowResolution=256)]
     for k in range(4):                     # warm uplights in the planter rim and on the ramp
         a = TAU * (k + 0.25) / 4
@@ -900,7 +900,12 @@ def build(with_strata=True):
             counts[key] = n
             instances.append({"id": key, "model": f"strata/{key}.gltf", "position": to_world(17.5, fy + 0.8, v, th),
                               "rotation": [0, 25.0 * (len(instances) - 1), 0], "scale": [scale] * 3, "strata": True})
-        strata = {"version": 1, "strata": {"enabled": True, "select": "all", "cooked": "strata/cooked"}, "instances": instances}
+        for hall in halls:                    # room modules may add STRATA copies (lod_gallery: data.strataInstances)
+            instances += (hall.get("data") or {}).get("strataInstances", [])
+        # reflections "main": no planar water here, so the frontier follows the main camera (the
+        # default forces the finest clusters whenever reflections are wanted: no visible STRATA LOD).
+        strata = {"version": 1, "strata": {"enabled": True, "select": "all", "cooked": "strata/cooked", "reflections": "main"},
+                  "instances": instances}
         (OUT / "strata.json").write_text(json.dumps(strata, indent=1))
         strata = dict(strata, triangles=counts)
 
@@ -1014,11 +1019,12 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
 STREAM_CELLS = []   # filled by split_detail_by_hall: (hall name, model id, file, bounds, portal)
 
 
-def hall_bounds(theta, fy, u1=None, half=None, height=None):
-    """World AABB of a hall (door face at u = ROOM_U0 - 0.35, back wall at ROOM_U1); hall 6 passes its own
-    end, half width and height."""
-    u1, half, height = u1 or ROOM_U1, half or ROOM_V, height or ROOM_H
-    pts = [to_world(u, y, v, theta) for u in (ROOM_U0 - 0.35, u1) for y in (fy, fy + height) for v in (-half, half)]
+def hall_bounds(theta, fy):
+    """World AABB of a hall (door face at u = ROOM_U0 - 0.35, back wall at its real depth: hall 5 is
+    the 38 m LOD gallery)."""
+    i = next((k for k, (_, th, f) in enumerate(HALLS) if th == theta and f == fy), None)
+    u1, hv, hh = (R_W + A.HALL_DEPTH[i], A.HALL_HALF[i], A.HALL_HEIGHT[i]) if i is not None else (ROOM_U1, ROOM_V, ROOM_H)
+    pts = [to_world(u, y, v, theta) for u in (ROOM_U0 - 0.35, u1) for y in (fy, fy + hh) for v in (-hv, hv)]
     return [round(min(p[k] for p in pts), 3) for k in range(3)], [round(max(p[k] for p in pts), 3) for k in range(3)]
 
 
@@ -1034,20 +1040,22 @@ def _copy_object(dst, src, obj):
     dst.add(obj[0], obj[1], dst.mat_index[m["name"]], obj[3], obj[4])
 
 
-def streamed_halls():
-    """(name, theta, floor, bounds) of every hall with its own streaming cell: the five themed halls and
-    hall 6 ("range": animation front area + range lane; cell id hall-range, shared by its room modules)."""
-    out = [(name, th, fy, hall_bounds(th, fy)) for name, th, fy in HALLS]
-    th6, fy6 = A.HALL_ANGLES[5], A.HALL_FLOORS[5]
-    out.append(("range", th6, fy6, hall_bounds(th6, fy6, R_W + A.HALL_DEPTH[5], A.HALL_HALF[5], A.HALL_HEIGHT[5])))
-    return out
+def range_hall_bounds():
+    """World AABB of hall 6 (animation + shooting range: 42 m deep, 12 m wide, 4.5 m high)."""
+    th, fy = A.HALL_ANGLES[5], A.HALL_FLOORS[5]
+    pts = [to_world(u, y, v, th) for u in (R_W - 0.35, R_W + A.HALL_DEPTH[5]) for y in (fy, fy + A.HALL_HEIGHT[5])
+           for v in (-A.HALL_HALF[5], A.HALL_HALF[5])]
+    return [round(min(p[k] for p in pts), 3) for k in range(3)], [round(max(p[k] for p in pts), 3) for k in range(3)]
 
 
 def split_detail_by_hall(detail):
     """Move every detail object standing inside a hall into that hall's own glTF (streamed with the
     hall); the rest (atrium: ramp glass, handrail LED) stays in detail.gltf, always resident, and
-    keeps only the materials and textures it still uses."""
-    for name, th, fy, (lo, hi) in streamed_halls():
+    keeps only the materials and textures it still uses. Hall 6 ("range": posts, mats, signs of
+    museum_rooms/range.py) gets its own cell too; its weapons stream with it (WalkRange::stream)."""
+    halls = [(name, hall_bounds(th, fy), th, fy) for name, th, fy in HALLS]
+    halls.append(("range", range_hall_bounds(), A.HALL_ANGLES[5], A.HALL_FLOORS[5]))
+    for name, (lo, hi), th, fy in halls:
         inside = lambda t: all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
         part = Scene()
         for obj in detail.objects:
@@ -1059,8 +1067,7 @@ def split_detail_by_hall(detail):
         part.write(OUT / file)
         door = to_world(ROOM_U0 - 0.35, fy, 0, th)
         STREAM_CELLS.append((name, f"detail-{name}", file, (lo, hi), (door, to_world(-1, 0, 0, th))))
-    in_any_hall = lambda t: any(all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
-                                for _, _, _, (lo, hi) in streamed_halls())
+    in_any_hall = lambda t: any(all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3)) for _, (lo, hi), _, _ in halls)
     rest = Scene()
     for obj in detail.objects:
         if not in_any_hall(obj[3]):
@@ -1090,6 +1097,14 @@ def add_streaming(r, with_strata):
                     "minResidentSeconds": 3, "models": []}
             cells.append(cell)
         cell.update(geometryScene=True, prefetchDistance=30, unloadDistance=38)   # ~1.4 M triangles: start earlier
+    # Room modules' own models (museum_rooms/<id>.py data.streamModelIds, added with ctx.model) stream
+    # with their hall's cell.
+    names = {v: k for k, v in HALL_IDS.items()}
+    for hall in r["museum"]["halls"]:
+        ids = (hall.get("data") or {}).get("streamModelIds", [])
+        cell = next((c for c in cells if c["id"] == f"hall-{names.get(hall['id'], hall['id'])}"), None)
+        if ids and cell is not None:
+            cell["models"] += [i for i in ids if i not in cell["models"]]
     if cells:
         r["streaming"] = {"enabled": True, "lookaheadSeconds": 1.5, "publishPerFrame": 1, "cells": cells}
 

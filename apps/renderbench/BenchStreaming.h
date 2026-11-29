@@ -23,6 +23,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/platform/Platform.h"
 #include "engine/data/Json.h"
+#include "ModelInstances.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -53,6 +54,7 @@ struct BenchStreaming {
     struct Content {
         std::string key, cell, id;
         render::mat4 transform;
+        std::vector<ModelInstance> instances;   // entry "instances" (ModelInstances.h)
         bool geometry = false;
         uint64_t estimate = 0, bytes = 0, triangles = 0;
         double prepareMs = 0, publishMs = 0;
@@ -194,6 +196,7 @@ struct BenchStreaming {
                 const render::float3 scale = e["scale"].isArray() ? v3(e["scale"], "scale")
                     : render::float3{float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1))};
                 item.transform = render::mat4::translate(e.has("translation") ? v3(e["translation"], "translation") : render::float3{}) * render::mat4::scale(scale);
+                item.instances = parseModelInstances(e, scale);
                 item.estimate = estimateGltf(root, e.getStr("path"));
                 (*table)[item.key] = Source{e.getStr("path"), e.getStr("textureRoot"), false, {}};
                 d.resources.push_back(item.key);
@@ -263,6 +266,12 @@ struct BenchStreaming {
         return copy;
     }
 
+    // Per-instance GeometryScene report (LodExhibit) for a streamed geometryScene, applied on publish.
+    bool instanceFrameReport = false;
+    const render::GeometryScene* residentGeometryScene() const {
+        for(const auto& [key, item] : content) if(item.scene) return item.scene.get();
+        return nullptr;
+    }
     bool publish(const std::string& key, const scene::ScenePreparedResource& payload, std::string& error) {
         auto it = content.find(key);
         auto prepared = std::static_pointer_cast<Prepared>(payload);
@@ -285,6 +294,7 @@ struct BenchStreaming {
                     for(const auto& image : m->images) bytes += uint64_t(std::max(0, image.width)) * uint64_t(std::max(0, image.height)) * 4;
                 }
                 auto scene = std::make_unique<render::GeometryScene>();
+                scene->setInstanceFrameReportEnabled(instanceFrameReport);
                 scene->loadPrepared(*device, geometryJson, std::move(prepared->sources), 16000000, reader(root));
                 const auto& st = scene->stats();
                 item.bytes = bytes + st.strataPortableGpuIndexBytes + st.strataCompressedCpuIndexBytes;
@@ -453,7 +463,7 @@ struct BenchStreaming {
     void draw(render::Renderer3D& r) {
         if(!enabled) return;
         for(auto& [key, item] : content) {
-            if(item.model) { render::ModelDraw md; md.model = item.model.get(); md.world = item.transform; r.drawModel(md); }
+            if(item.model) drawModelInstances(r, *item.model, item.transform, item.instances);
             if(item.scene) item.scene->draw(r);
         }
         if(!overlay || !device) return;

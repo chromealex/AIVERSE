@@ -4,6 +4,8 @@
 // owner thread between physics::Scene::step() calls.
 #pragma once
 #include "engine/world/TerraWeaveTreeColliders.h"
+#include "engine/world/TerraWeaveTreeLimbColliders.h"
+#include <cmath>
 #include "engine/physics/Scene.h"
 #include <algorithm>
 #include <map>
@@ -28,6 +30,39 @@ inline physics::BodyDesc makeTreeTrunkBox3DBody(const TreeTrunkCollider& c,uint3
     body.halfHeight=std::max(0.01f,(h-2.f*r)*0.5f);
     body.position={float(c.xCm)*0.01f,float(c.baseYCm)*0.01f+h*0.5f,float(c.zCm)*0.01f};
     body.friction=0.8f;
+    return body;
+}
+
+// One static capsule per limb segment (TerraWeaveTreeLimbColliders.h). The
+// tree-local centimetre capsule is placed with a uniform metres-per-cm scale
+// (0.01 for an unscaled export) and a world origin of the tree base.
+inline physics::BodyDesc makeTreeLimbBox3DBody(const TreeLimbCapsule& c,float metresPerCm,
+        b3Vec3 origin,uint32_t userData=0){
+    if(!(metresPerCm>0)||!std::isfinite(metresPerCm)||!(c.radiusCm>0))
+        throw std::invalid_argument("TerraWeave Box3D limb shape");
+    const b3Vec3 a{origin.x+c.ax*metresPerCm,origin.y+c.ay*metresPerCm,origin.z+c.az*metresPerCm};
+    const b3Vec3 b{origin.x+c.bx*metresPerCm,origin.y+c.by*metresPerCm,origin.z+c.bz*metresPerCm};
+    b3Vec3 d{b.x-a.x,b.y-a.y,b.z-a.z};
+    const float len=std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);
+    physics::BodyDesc body;
+    body.motion=physics::Motion::Static;
+    body.shape=physics::ShapeKind::Capsule;
+    body.category=physics::kCategoryStatic;
+    body.userData=userData;
+    body.radius=std::max(0.005f,c.radiusCm*metresPerCm);
+    body.halfHeight=std::max(0.005f,len*0.5f);
+    body.position={(a.x+b.x)*0.5f,(a.y+b.y)*0.5f,(a.z+b.z)*0.5f};
+    body.friction=0.8f;
+    if(len>1e-6f) {
+        // Shortest rotation from the capsule's local +Y to the segment.
+        d={d.x/len,d.y/len,d.z/len};
+        const float w=1.f+d.y;
+        if(w<1e-5f)body.rotation={{1,0,0},0};          // pointing straight down
+        else {
+            const float n=std::sqrt(d.z*d.z+d.x*d.x+w*w);
+            body.rotation={{d.z/n,0,-d.x/n},w/n};       // axis = Y x d
+        }
+    }
     return body;
 }
 

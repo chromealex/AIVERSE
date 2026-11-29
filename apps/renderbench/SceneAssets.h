@@ -5,6 +5,7 @@
 #include "engine/render/graph/ShaderGraph.h"
 #include <map>
 #include "ShadowGeometry.h"
+#include "ModelInstances.h"
 #include "engine/render/MeshOcclusionCache.h"
 #include <chrono>
 #include <fstream>
@@ -18,6 +19,7 @@ struct SceneAsset {
     Pose pose;
     std::vector<mat4> world;
     mat4 transform;
+    std::vector<ModelInstance> instances;   // entry "instances": several draws of one model
     bool animated=false,lightingCaster=true;
     std::string path, id;             // recipe "path" and optional "id"
     std::vector<mat4> nodeOverride;   // static asset: per-node world matrices replacing bindWorld (e.g. a flipped switch rocker)
@@ -106,6 +108,7 @@ struct SceneAssets {
             const float3 scale=entry["scale"].isArray()?vector3(entry["scale"],{1,1,1}):
                 float3{float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1))};
             a.transform=mat4::translate(vector3(entry["translation"]))*mat4::scale(scale);
+            a.instances=parseModelInstances(entry,scale);
             std::string source;Json gltf;
             if(std::filesystem::path(path).extension()==".gltf"&&read(path,source))gltf=Json::parse(source);
             for(const auto& problem:problems) {
@@ -183,7 +186,10 @@ struct SceneAssets {
                 item.set("meshOcclusion",meshOcclusion(*a.model,entry["meshOcclusion"]));
             }
             // "bake": false — drawn only (e.g. a dark card closing a gap in the asset); not a light-cache input.
-            if(bakeShadows&&!a.animated&&entry.getBool("bake",true))appendShadowGeometry(shadowGeometry,*a.model,a.transform);
+            if(bakeShadows&&!a.animated&&entry.getBool("bake",true)){
+                if(a.instances.empty())appendShadowGeometry(shadowGeometry,*a.model,a.transform);
+                else for(const auto& i:a.instances)appendShadowGeometry(shadowGeometry,*a.model,i.world);
+            }
             a.lightingCaster=entry.getBool("bake",true);
             if(!uploadModel(d,*a.model,a.animated && (config.has("dynamicGI")||config.has("luma"))))throw std::runtime_error("addon upload failed: "+d.lastError());
             audit.push(item);assets.push_back(std::move(a));
@@ -226,6 +232,7 @@ struct SceneAssets {
     void draw(Renderer3D& r,float seconds,bool lightEnabled) {
         prepareAnimation(seconds);
         for(auto& a:assets) {
+            if(!a.animated&&!a.instances.empty()){drawModelInstances(r,*a.model,a.transform,a.instances);continue;}
             ModelDraw md;md.model=a.model.get();md.world=a.transform;
             if(a.animated){md.nodeWorld=&a.world;md.pose=&a.pose;}
             else if(a.nodeOverride.size()==a.model->nodes.size())md.nodeWorld=&a.nodeOverride;

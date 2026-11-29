@@ -1094,6 +1094,23 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_motionweave_core_tests tests/animation/motionweave_core.cpp)
     target_link_libraries(aiverse_motionweave_core_tests PRIVATE AIVERSE::MotionWeave aiverse_zstd_dec)
     add_test(NAME motionweave_core COMMAND aiverse_motionweave_core_tests)
+    # Procedural mannequin body, root-motion route and ground-adaptive foot IK (museum hall 6).
+    add_executable(aiverse_motionweave_locomotion_presentation_tests tests/animation/locomotion_presentation.cpp)
+    target_link_libraries(aiverse_motionweave_locomotion_presentation_tests PRIVATE AIVERSE::MotionWeave aiverse_zstd_dec)
+    add_test(NAME motionweave_locomotion_presentation COMMAND aiverse_motionweave_locomotion_presentation_tests)
+    # Museum range weapon assets (third-party GLBs outside the repository): importer probe.
+    add_executable(aiverse_museum_range_assets tests/render/museum_range_assets.cpp)
+    target_link_libraries(aiverse_museum_range_assets PRIVATE aiverse_models aiverse_zstd_dec)
+    add_test(NAME museum_range_assets COMMAND aiverse_museum_range_assets)
+    set_tests_properties(museum_range_assets PROPERTIES SKIP_RETURN_CODE 77)
+    add_executable(aiverse_impact_marks_test tests/render/impact_marks_test.cpp)
+    target_link_libraries(aiverse_impact_marks_test PRIVATE aiverse_models)
+    add_test(NAME impact_marks COMMAND aiverse_impact_marks_test)
+    if(TARGET aiverse_fx AND TARGET aiverse_audio)
+        add_executable(aiverse_museum_range_content_test tests/render/museum_range_content_test.cpp)
+        target_link_libraries(aiverse_museum_range_content_test PRIVATE aiverse_fx aiverse_audio)
+        add_test(NAME museum_range_content COMMAND aiverse_museum_range_content_test)
+    endif()
 endif()
 
 # MotionWeave persistent host workers (no worker startup in simulation).
@@ -2890,6 +2907,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         aiverse_engine aiverse_world AIVERSE::libraries)
     add_test(NAME ecs_hitscan_resolution_test
         COMMAND aiverse_ecs_hitscan_resolution_test)
+    # Reactive targets (museum range hall and any native project): zones, reset, gating, replay.
+    add_executable(aiverse_ecs_reactive_targets_test
+        tests/ecs_reactive_targets_test.cpp)
+    target_link_libraries(aiverse_ecs_reactive_targets_test PRIVATE
+        aiverse_engine aiverse_world AIVERSE::lib_ecs_reactive_targets)
+    add_test(NAME ecs_reactive_targets_test
+        COMMAND aiverse_ecs_reactive_targets_test)
     # NEREID Water stage 1: native shared ECS sampling in unrelated host modules.
     add_executable(aiverse_ecs_nereid_water_test tests/ecs_nereid_water_test.cpp)
     target_link_libraries(aiverse_ecs_nereid_water_test PRIVATE
@@ -3897,6 +3921,11 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     if(TARGET aiverse_physics)   # --walk: engine kinematic character over the scene geometry
         target_link_libraries(aiverse_renderbench PRIVATE AIVERSE::physics)
         target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_WALK=1)
+        # Hall 6 shooting range (apps/renderbench/WalkRange.h): shared reactive targets, SpectraFX, audio.
+        if(TARGET aiverse_fx AND TARGET aiverse_audio AND TARGET aiverse_world)
+            target_link_libraries(aiverse_renderbench PRIVATE aiverse_fx aiverse_audio aiverse_world AIVERSE::lib_ecs_reactive_targets)
+            target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_RANGE=1)
+        endif()
     endif()
     if(TARGET aiverse_vivid_human)   # recipe "vivid": VIVID digital humans (apps/renderbench/VividHumans.h)
         target_link_libraries(aiverse_renderbench PRIVATE aiverse_vivid_human aiverse_vivid_render)
@@ -5207,6 +5236,19 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_terraweave_streaming_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec)
     aiverse_keep_test_asserts(aiverse_terraweave_streaming_test)
     add_test(NAME terraweave_streaming COMMAND aiverse_terraweave_streaming_test)
+    # Natural limb curvature, growth/senescence stages and limb capsules (+ Box3D bodies).
+    add_executable(aiverse_terraweave_tree_lifecycle_test tests/terraweave_tree_lifecycle_test.cpp)
+    target_link_libraries(aiverse_terraweave_tree_lifecycle_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec)
+    aiverse_keep_test_asserts(aiverse_terraweave_tree_lifecycle_test)
+    add_test(NAME terraweave_tree_lifecycle COMMAND aiverse_terraweave_tree_lifecycle_test)
+    if(TARGET aiverse_physics)
+        add_executable(aiverse_terraweave_tree_lifecycle_physics_test tests/terraweave_tree_lifecycle_test.cpp)
+        target_compile_definitions(aiverse_terraweave_tree_lifecycle_physics_test PRIVATE AIVERSE_TERRAWEAVE_TEST_WITH_PHYSICS=1)
+        target_link_libraries(aiverse_terraweave_tree_lifecycle_physics_test PRIVATE
+            aiverse_models aiverse_world aiverse_zstd_dec AIVERSE::physics)
+        aiverse_keep_test_asserts(aiverse_terraweave_tree_lifecycle_physics_test)
+        add_test(NAME terraweave_tree_lifecycle_physics COMMAND aiverse_terraweave_tree_lifecycle_physics_test)
+    endif()
     if(TARGET aiverse_physics)
         add_executable(aiverse_terraweave_streaming_physics_test tests/terraweave_streaming_test.cpp)
         target_compile_definitions(aiverse_terraweave_streaming_physics_test PRIVATE AIVERSE_TERRAWEAVE_TEST_WITH_PHYSICS=1)

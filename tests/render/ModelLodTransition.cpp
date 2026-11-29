@@ -1,4 +1,5 @@
 #include "engine/render/ModelLodTransition.h"
+#include "engine/render/LodDebugPalette.h"
 #include <vector>
 #include <cassert>
 #include <limits>
@@ -27,4 +28,16 @@ int main(){
  for(float t : {0.f,.1f,.5f,.9f,1.f})for(int rank=0;rank<16;++rank){
   const float noise=(rank+.5f)/16;assert(int(noise>=t)+int(noise<t)==1);
  }
+ // LOD-levels debug palette: distinct integer levels, clamped ends, blended fractions.
+ using aiverse::render::lodDebugPaletteColor;
+ for(int a=0;a<5;++a)for(int b=a+1;b<5;++b){
+  const auto x=lodDebugPaletteColor(float(a)),y=lodDebugPaletteColor(float(b));
+  assert(std::abs(x.x-y.x)+std::abs(x.y-y.y)+std::abs(x.z-y.z)>.2f);
+ }
+ assert(lodDebugPaletteColor(9).z==lodDebugPaletteColor(4).z);
+ const auto none=lodDebugPaletteColor(-1);                 // no LOD chain: neutral grey
+ assert(std::abs(none.x-none.y)<.05f&&std::abs(none.y-none.z)<.05f&&std::abs(none.x-lodDebugPaletteColor(0).x)>.2f);
+ assert(lodDebugPaletteColor(std::numeric_limits<float>::quiet_NaN()).y==lodDebugPaletteColor(0).y);
+ const auto half=lodDebugPaletteColor(.5f),g=lodDebugPaletteColor(0),yl=lodDebugPaletteColor(1);
+ assert(std::abs(half.x-(g.x+yl.x)*.5f)<1e-6f);
 }

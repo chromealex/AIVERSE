@@ -240,6 +240,7 @@ void GeometryScene::retireResident(gfx::Device& dev,bool completedSubmission) {
     // Release alias borrowers BEFORE their index sidecars / source Models.
     strataPortableDrawModels_.clear();
     strataLastPlans_.clear();
+    strataDepthSummaries_.clear();
     strataSharedAliases_.clear();
     strataPortableLodHistories_.clear();
     for (auto& [instance, compact] : strataCompactBuffers_)
@@ -441,6 +442,7 @@ void GeometryScene::loadTransactional(gfx::Device& dev,const Json& json,const Fi
     staged->strataGlobalIndexLeases_.clear();
     staged->strataPortableDrawModels_.clear();
     staged->strataLastPlans_.clear();
+    staged->strataDepthSummaries_.clear();
     staged->strataCompactBuffers_.clear();
     staged->strataSharedAliases_.clear();
     staged->strataPortableLodHistories_.clear();
@@ -567,7 +569,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 if(m->vertices.empty()||m->indices.empty())throw std::runtime_error("geometry scene: source has no triangles: "+file);
                 models_[file]=std::move(m);
             }
-            Instance in;in.model=models_.at(file).get();in.policy=parseGeometryPolicy(i["geometry"]);
+            Instance in;in.model=models_.at(file).get();in.policy=parseGeometryPolicy(i["geometry"]);in.id=i.getStr("id");
             auto rot=vector(i["rotation"],{});constexpr float deg=.0174532925199433f;
             in.world=mat4::translate(vector(i["position"],{}))*mat4::rotateY(rot.y*deg)*mat4::rotateX(rot.x*deg)*mat4::rotateZ(rot.z*deg)*mat4::scale(vector(i["scale"],{1,1,1}));
             if(i.has("layers"))in.layers=uint32_t(i["layers"].toDouble());
@@ -1268,6 +1270,7 @@ void GeometryScene::draw(Renderer3D& r){
 #endif
     stats_.submitted=0;stats_.surfaceProxiesSubmitted=0;
     strataDebugStats_.reset();
+    if(!strataInsetPass_)instanceFrames_.clear();
     ++strataDrawFrame_;
     // Shared STRATA aliases only borrow source buffers; drop selections no
     // copy has used for a few seconds (bounded CPU memory, no GPU release).
@@ -1604,8 +1607,11 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                 mix(&strataLodHysteresisFraction_,sizeof strataLodHysteresisFraction_);
             }
             // (Debug views read the source's last frontier: always re-plan then.)
+            const bool wantDepth=instanceFrameReport_ || r.studioDebugMode()==Renderer3D::kStudioDebugLodLevels;
+            if(wantDepth && !staged->second->debugCaptureEnabled())staged->second->setDebugCaptureEnabled(true);
             if(auto last=strataLastPlans_.find(&i);last!=strataLastPlans_.end() && last->second.key==planKey &&
-               !staged->second->partial() && !strataDebugView_.enabled){
+               !staged->second->partial() && !strataDebugView_.enabled &&
+               (!wantDepth || strataDepthSummaries_.count(&i))){
                 auto alias=strataSharedAliases_.find({i.model,last->second.signature});
                 if(alias!=strataSharedAliases_.end() && alias->second.model){
                     if(last->second.ib.valid())alias->second.model->ib=last->second.ib;
@@ -1658,6 +1664,9 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                 stats_.strataLodHysteresisTransitions+=
                     staged->second->stats().hysteresisTransitions-
                     oldTransitions;
+                if(wantDepth && staged->second->debugAsset())
+                    strataDepthSummaries_[&i]=strata::summarizeSelectionDepth(
+                        *staged->second->debugAsset(),staged->second->debugSelection());
                 // Copies that selected the same clusters draw ONE shared
                 // alias, so Renderer3D instances them (same Primitive*).
                 const uint64_t signature=strataAliasSignature(*slot);
@@ -1695,6 +1704,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                 // Failure is atomic: output was preserved, and source model
                 // always remains the only drawn object in this epoch.
                 strataLastPlans_.erase(&i);
+                strataDepthSummaries_.erase(&i);
             }
             }
             strataDrawn:;
@@ -1714,6 +1724,32 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(strataDebugView_.enabled && !strataDebugSuppressed_)drawStrataDebug(r,i,d,gpuStrataPrepared);
 #endif
+    const strata::SelectionDepthSummary* depth=nullptr;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    const bool strataAlias=d.model!=i.model && d.model!=i.surfaceProxy;
+    if(strataAlias){
+        const auto found=strataDepthSummaries_.find(&i);
+        if(found!=strataDepthSummaries_.end()){
+            depth=&found->second;
+            if(r.studioDebugMode()==Renderer3D::kStudioDebugLodLevels)
+                d.debugLodLevel=float(found->second.meanCoarseness);
+        }
+    }
+#else
+    const bool strataAlias=false;
+#endif
+    if(instanceFrameReport_ && !strataInsetPass_){
+        // Source: triangles of the node meshes (LOD meshes appended to Model::meshes
+        // are alternatives, not extra geometry). STRATA alias: its selected clusters.
+        auto nodeTriangles=[](const Model* m){uint64_t n=0;if(m)for(const auto& node:m->nodes)if(node.mesh>=0)
+            for(const auto& p:m->meshes[size_t(node.mesh)].primitives)n+=p.indexCount/3;return n;};
+        auto meshTriangles=[](const Model* m){uint64_t n=0;if(m)for(const auto& mesh:m->meshes)
+            for(const auto& p:mesh.primitives)n+=p.indexCount/3;return n;};
+        InstanceFrame f;f.id=i.id;f.strata=strataAlias;f.sourceTriangles=nodeTriangles(i.model);
+        f.triangles=strataAlias?meshTriangles(d.model):nodeTriangles(d.model);
+        if(depth)f.depth=*depth;
+        instanceFrames_.push_back(std::move(f));
+    }
     r.drawModel(d);++stats_.submitted;
 }
 

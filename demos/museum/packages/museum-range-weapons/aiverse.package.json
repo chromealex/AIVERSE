@@ -1,0 +1,26 @@
+{
+  "schema": 2,
+  "id": "museum-range-weapons",
+  "version": "1.0.0",
+  "kind": "content",
+  "category": "models",
+  "title": "Museum range weapons (CC BY 4.0)",
+  "title-ru": "Оружие для стрельбища музея (CC BY 4.0)",
+  "summary": "First-person arms with a Springfield XD sub-compact (idle, walk, fire and two reload clips), a T77 handgun and an AKM, as used by the AIVERSE museum shooting range.",
+  "summary-ru": "Руки от первого лица с пистолетом Springfield XD (покой, ходьба, выстрел, две перезарядки), пистолет T77 и АКМ для стрельбища музея AIVERSE.",
+  "license": "CC-BY-4.0",
+  "minEngine": "3.2.0",
+  "authors": ["Cransh", "bumstrum", "raimeiyonke", "4d_Bob", "suspensy"],
+  "tags": ["weapons", "first-person", "arms", "pistol", "rifle", "museum"],
+  "install": {"mount": "assets-incoming"},
+  "attribution": [
+    "\"FPS pistol animations\" (https://sketchfab.com/3d-models/fps-pistol-animations-0d7a343dcb6f401197a73c91aee93f6d) by Cransh, with \"FP Arms\" by bumstrum and \"Springfield Armory XD Mod.2 Sub-Compact\" by raimeiyonke, licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "\"T77 Handgun\" (https://sketchfab.com/3d-models/t77-handgun-7e6a5ffc9deb4994a4092ccdba85c965) by 4d_Bob, licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "\"AKM\" (https://sketchfab.com/3d-models/akm-8a83e9522dab46c09ba45986eeb34aeb) by suspensy, licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)"
+  ],
+  "viewer": {"kind": "models", "items": [
+    {"model": "fps_pistol_animations.glb", "title": "FPS arms + XD pistol", "title-ru": "Руки + пистолет XD"},
+    {"model": "t77_handgun.glb", "title": "T77 handgun", "title-ru": "Пистолет T77"},
+    {"model": "akm.glb", "title": "AKM", "title-ru": "АКМ"}
+  ]}
+}

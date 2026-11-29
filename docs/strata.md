@@ -2574,6 +2574,16 @@ Use the existing AIVERSE MCP connection. The stdio server can run these Workspac
 operations locally without an editor (`--no-editor`); when connected, calls use
 the live editor registry. Restart/rebuild both sides to avoid stale tool lists.
 
+## LOD-levels tint and per-instance report (2026-11-29)
+
+`GeometryScene::setInstanceFrameReportEnabled(true)` keeps, per drawn instance (scene JSON `id`),
+the submitted triangles and `strata::SelectionDepthSummary` of the published frontier (clusters,
+min/max depth, hierarchy depth, mean/max coarseness = maxDepth - depth, 0 = finest). With
+Renderer3D studio debug mode 10 the STRATA alias draw carries `ModelDraw::debugLodLevel =
+meanCoarseness`, so STRATA objects use the same LOD palette as mesh LOD chains. Both enable the
+portable source's selection capture; a reused plan keeps its last summary. Presentation only: no
+selection, routing or parity change. Per-cluster colours remain the StrataDebugView below.
+
 ## Debug visualisation of clusters and geometry (2026-11-21)
 
 `engine/render/StrataDebugView.{h,cpp}` (in `aiverse_strata_portable`) draws

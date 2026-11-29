@@ -16,6 +16,10 @@
 #include "CameraTour.h"
 #include "WalkHost.h"
 #include "VividHumans.h"
+#ifdef AIVERSE_BENCH_RANGE
+#include "WalkRange.h"   // hall 6 shooting range (walk mode)
+#endif
+#include "LodExhibit.h"
 #include "WalkBar.h"
 #include "WalkTimeOfDay.h"
 #include "WalkSwitches.h"
@@ -38,6 +42,7 @@ struct Options {
     int warmup=90, samples=240, camera=-1;
     std::string readLightCache,writeLightCache;
     std::string tourPath; float tourStart=0;
+    std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     static Options parse(int argc,char** argv) {
@@ -51,10 +56,13 @@ struct Options {
             else if(k=="--capture")o.capture=v;else if(k=="--warmup")o.warmup=std::stoi(v);
             else if(k=="--preview-seconds")o.previewSeconds=std::stof(v);else if(k=="--motion-speed")o.motionSpeed=std::stof(v);
             else if(k=="--sequence")o.captureSequence=v;else if(k=="--motion-yaw")o.motionYaw=std::stof(v);else if(k=="--freeze-time")o.freezeTime=std::stof(v);
+            else if(k=="--video")o.videoDir=v;else if(k=="--video-fps")o.videoFps=std::stof(v);
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
             else throw std::runtime_error("unknown option: "+k);
         }
         if(!o.tourPath.empty())o.camera=0;
+        if(!o.videoDir.empty()&&(o.tourPath.empty()||o.walk))throw std::runtime_error("--video needs --tour (and no --walk)");
+        if(!std::isfinite(o.videoFps)||o.videoFps<1||o.videoFps>240)throw std::runtime_error("--video-fps must be 1..240");
         if(o.walk){if(!o.tourPath.empty()||!o.captureSequence.empty())throw std::runtime_error("--walk cannot be combined with --tour or --sequence");
             if(o.camera<0)o.camera=0;o.previewSeconds=3600;o.motionSpeed=0;}
         if(!std::isfinite(o.tourStart)||o.tourStart<0)throw std::runtime_error("invalid tour start");
@@ -87,6 +95,9 @@ struct Bench {
     render::float3 walkEye{0,0,0};
     WalkHost walk; Clock::time_point lastWalk{};
     VividHumans vivid;   // recipe "vivid": VIVID digital humans (VividHumans.h)
+#ifdef AIVERSE_BENCH_RANGE
+    WalkRange range;
+#endif
     // --walk bottom bar (WalkBar.h): time-of-day presets (WalkTimeOfDay.h, keys 1-4) and host hooks.
     WalkBar walkBar; WalkTimeOfDay timeOfDay; Clock::time_point lastBar{};
     VolumetricLight baseVolume; PhysicalSkySettings baseSky; render::float3 clearColor{.1f,.15f,.23f};
@@ -114,6 +125,10 @@ struct Bench {
     std::vector<mat4> mainNodeWorld;   // main model per-node override (rockers), empty: bindWorld
     void walkEvent(const platform::Event& e) {
         using platform::EventType;
+#ifdef AIVERSE_BENCH_RANGE
+        // Hall 6 range first: E at the weapon stand (or with the pistol in hand), click/R while holding.
+        if(walk.enabled&&!walk.autopilot&&range.event(e))return;
+#endif
         if(walk.enabled&&switches.targeted>=0&&!walk.autopilot) {
             const bool key=e.type==EventType::KeyDown&&!e.repeat&&e.key==platform::Key::E&&!walk.flying;   // E flies up in fly mode
             const bool click=e.type==EventType::MouseDown&&e.button==0&&platform::pointerLocked();
@@ -255,8 +270,8 @@ struct Bench {
             }
             report.set("walkTimeOfDayPresets",Json::number(int64_t(timeOfDay.presets.size())));
         }
-        walkBar.help="Клик — обзор мышью · WASD · Shift бег · Space прыжок · F полёт · 1-4 время суток · E — выключатель · Esc — отпустить мышь / выйти\n"
-                     "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: light switch · Esc: release / quit";
+        walkBar.help="Клик — обзор мышью · WASD · Shift бег · Space прыжок · F полёт · 1-4 время суток · E — выключатель / оружие · T рост дерева, [ ] стадии · L уровни LOD · G стриминг · Esc — отпустить мышь / выйти\n"
+                     "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: switch / weapon · T: tree growth, [ ]: stages · L: LOD levels · G: streaming · Esc: release / quit";
 #ifdef AIVERSE_BENCH_ENGINE_ASSETS
         const std::string font=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
 #else
@@ -275,6 +290,7 @@ struct Bench {
         if(timeOfDay.update(dt))applyTimeOfDay(timeOfDay.now);
     }
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
+    LodExhibit lodExhibit;   // LOD gallery (recipe/museum hall data "lodExhibit")
     BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
@@ -284,6 +300,8 @@ struct Bench {
     std::function<void(gfx::Device::CaptureFn)> readOutput;
     int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0;
     bool sequencePending=false, ownsFrame=true;
+    int videoFrames=0; // --video: frames written
+    std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
     uint64_t tag=0;
     gfx::GpuTimingRouter::Subscriber timingSubscriber=0;
     bool done=false,failed=false,gpuSupported=true,captureRequested=false,captured=false;
@@ -301,6 +319,7 @@ struct Bench {
         if(width<64||height<64||width>8192||height>8192)throw std::runtime_error("invalid resolution");
         content.contentRoot=std::filesystem::absolute(options.scene).parent_path().string();
         if(!options.captureSequence.empty())std::filesystem::create_directories(options.captureSequence);
+        if(!options.videoDir.empty())std::filesystem::create_directories(options.videoDir);
         content.width=float(width);content.height=float(height);content.fbWidth=width;content.fbHeight=height;
     }
     static float3 v3(const Json& j) { if(!j.isArray()||j.size()!=3)throw std::runtime_error("expected xyz vector");return {float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())}; }
@@ -319,7 +338,7 @@ struct Bench {
             content.fbWidth=width;content.fbHeight=height;content.scale=content.width>0?float(width)/content.width:1.f;
         }
         platform::setHostedView(&content);
-        if(!options.captureSequence.empty())d.setScreenReadable(true);
+        if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(true);
         try {
             for(size_t i=0;i<config["cameras"].size();++i) {
                 if(options.camera>=0&&int(i)!=options.camera)continue;
@@ -470,6 +489,11 @@ struct Bench {
                 walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
                 walkEye=walk.flyEye;
                 report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
+#ifdef AIVERSE_BENCH_RANGE
+                range.initialize(d,config);
+#endif
+                walk.attach(d,config["walk"],additions);
+                if(walk.tree.enabled)walkBar.extra=[this]{ImGui::Separator();walk.tree.drawControls();}; // tree timeline row
             }
             if(config.has("geometryScene")&&!streaming.streamsGeometryScene) {
                 // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
@@ -480,6 +504,13 @@ struct Bench {
                 hasGeometryScene=true;
                 report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
                 report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
+            }
+            lodExhibit.configure(config,report);
+            if(lodExhibit.enabled){
+                renderer.setModelLodReportEnabled(true);
+                if(hasGeometryScene)geometryScene.setInstanceFrameReportEnabled(true);
+                streaming.instanceFrameReport=true;
+                walk.onKeyDown=[this](platform::Key k){if(k==platform::Key::L)lodExhibit.toggle();};
             }
             if(!uploadModel(d,*model))throw std::runtime_error("model upload failed: "+d.lastError());
             report.set("primaryAlphaCoverageImages",Json::number(int64_t(std::count_if(model->images.begin(),model->images.end(),[](const Image& image){return image.alphaCoverageMipmaps;}))));
@@ -612,6 +643,14 @@ struct Bench {
                 if(!c)throw std::runtime_error("vivid: no streaming cell "+vivid.cell);
                 vivid.sync(d,c->state!=scene::StreamingCellState::Unloaded,frame==0&&view<int(cameras.size()));
             }
+#ifdef AIVERSE_BENCH_RANGE
+            {   // hall 6 weapons stream with the hall's cell ("hall-range"); without streaming they load at once
+                bool wanted=!streaming.enabled;
+                bool hasCell=false;
+                for(const auto& c:streaming.cells.cells())if(c.desc.id=="hall-range"){hasCell=true;wanted=wanted||c.wanted;}
+                range.stream(d,wanted||!hasCell);
+            }
+#endif
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const auto encodeStart=Clock::now();
         try {
@@ -619,6 +658,7 @@ struct Bench {
             if(animatedGeometry.enabled && (lightingPoseView!=view || lightingPoseFrame!=frame)) {
                 lightingPoseView=view;lightingPoseFrame=frame;
                 lightingPoseSeconds=options.freezeTime>=0?options.freezeTime:
+                    !options.videoDir.empty()?float(std::max(0,frame-options.warmup)/double(options.videoFps)+options.tourStart):
                     options.previewSeconds>0?(previewStart==Clock::time_point{}?float(options.tourStart):float(ms(previewStart,Clock::now())/1000.0+options.tourStart)):
                     float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
                 additions.prepareAnimation(lightingPoseSeconds);
@@ -640,7 +680,8 @@ struct Bench {
         }
         if(frame==0&&view<int(cameras.size())){screen.reset();additions.selectLights(cameras[size_t(ci)].eye());}
         if(options.previewSeconds>0&&frame==options.warmup&&view<int(cameras.size()))previewStart=Clock::now();
-        const double previewTime=previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
+        const double previewTime=!options.videoDir.empty()?std::clamp(std::max(0,frame-options.warmup)/double(options.videoFps),0.0,double(options.previewSeconds)):
+            previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
         auto camera=cameras[size_t(ci)];
         camera.yaw+=options.previewSeconds>0?options.motionSpeed*float(previewTime):options.motionYaw*float(frame);
         if(!tour.shots.empty()){
@@ -651,9 +692,13 @@ struct Bench {
         if(walk.enabled){
             const auto now=Clock::now();
             const double dt=lastWalk==Clock::time_point{}?0.0:ms(lastWalk,now)/1000.0;lastWalk=now;
+            if(dt>0)walkFrameMs.push_back(float(dt*1000.0)); // presentation pacing: hitches, not GPU cost
             updateTimeOfDay(d,dt);
             auto pose=walk.update(walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();
             updateSwitches(d,dt,camera);
+#ifdef AIVERSE_BENCH_RANGE
+            range.update(float(walk.autopilot?1.0/60.0:dt),camera,walk);
+#endif
             if(walk.autopilotDone&&options.previewSeconds>float(previewTime)+0.05f)options.previewSeconds=float(previewTime)+0.05f; // finish: capture this view
         }
         post.setPhysicalSkyTime(options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?previewTime+options.tourStart:double(frame)/60.0);
@@ -665,22 +710,32 @@ struct Bench {
         water.updateUnderwater(post,waterDelta);
         previousWaterPreviewTime=previewTime;
         renderer.setPresentationTime(options.freezeTime);
+        lodExhibit.apply(renderer,cameraNames[size_t(ci)]);
         renderer.beginScene(screen.jittered(camera,width,height),width,height);
         if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;renderer.drawModel(md);
         if(hasGeometryScene)geometryScene.draw(renderer);
         streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);
         water.draw(renderer);
+#ifdef AIVERSE_BENCH_RANGE
+        range.draw(renderer);
+#endif
+        lodExhibit.overlay(renderer,camera,width,height);
         const float sceneSeconds=animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
         additions.draw(renderer,sceneSeconds,options.profile!="low" && !luma.enabled);
         vivid.draw(renderer,sceneSeconds);
         auto pass=output;auto clear=clearColor;pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
-        renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));renderer.resolvePrisma();
+        renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));
+#ifdef AIVERSE_BENCH_RANGE
+        range.drawEffects(renderer);   // particles into the open scene pass, before post resolves it
+#endif
+        renderer.resolvePrisma();
         if(walk.enabled&&walkBar.ready) {   // UI after PRISMA: not post-processed, not in the TAA history
             const auto now=Clock::now();walkBar.draw(lastBar==Clock::time_point{}?1.0/60.0:ms(lastBar,now)/1000.0);lastBar=now;
         }
         try {luma.presented();} catch(const std::exception& e){fail(e.what());}
         if(hasGeometryScene&&geometryScene.pendingGpuRetirements()!=0)(void)geometryScene.collectRetired(d);
+        if(!measuring&&options.previewSeconds>0)lodExhibit.sample(renderer,hasGeometryScene?&geometryScene:streaming.residentGeometryScene(),camera.eye(),previewTime);
         if(!report.has("renderSettings")) {
             Json settings=Json::object();settings.set("linearHdr",Json::fromBool(post.linearScene()));
             settings.set("physicalSkyRequested",Json::fromBool(post.physicalSky().enabled));
@@ -732,6 +787,20 @@ struct Bench {
             };
             if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
         }
+        // --video: frame N is read back once; the clock holds at N (re-rendered, TAA keeps converging) until it is on disk.
+        if(!options.videoDir.empty()&&view<int(cameras.size())&&frame>=options.warmup&&!sequencePending&&videoFrames==frame-options.warmup) {
+            sequencePending=true;
+            char name[32];std::snprintf(name,sizeof name,"frame_%06d.ppm",videoFrames);
+            const auto path=std::filesystem::path(options.videoDir)/name;
+            auto cb=[this,path](int w,int h,std::vector<uint8_t> px){
+                if(w!=width||h!=height||px.size()!=size_t(w*h*4)){fail("invalid video frame");return;}
+                std::ofstream file(path,std::ios::binary);file<<"P6\n"<<w<<" "<<h<<"\n255\n";
+                for(size_t i=0;i<px.size();i+=4)file.write(reinterpret_cast<const char*>(px.data()+i),3);
+                if(!file)fail("cannot write video frame");
+                sequencePending=false;++videoFrames;
+            };
+            if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
+        }
         if(view>=int(cameras.size())&&!captureRequested&&!options.capture.empty()) {
             captureRequested=true;
             Json effects=Json::array();
@@ -765,6 +834,7 @@ struct Bench {
             r.set("culledModelNodes",Json::number(int64_t(stats.culledNodes)));
             r.set("instancedModelDraws",Json::number(int64_t(stats.instancedDraws)));
             Json lods=Json::array();for(auto n:stats.lodNodes)lods.push(Json::number(int64_t(n)));r.set("modelLodNodes",lods);
+            if(lodExhibit.enabled)r.set("lodExhibit",lodExhibit.frame(renderer,hasGeometryScene?&geometryScene:streaming.residentGeometryScene()));
             r.set("postPasses",Json::number(int64_t(post.stats().passes+screen.passCount())));
             if(water.configuredSurfaces()) {
                 const auto& wd=water.scene().drawStats();const auto& ws=water.scene().stats();
@@ -777,7 +847,7 @@ struct Bench {
             rows.push(std::move(r));
         }
         if(view<int(cameras.size())) {
-            ++frame;
+            if(options.videoDir.empty()||frame<options.warmup||videoFrames>frame-options.warmup)++frame;
             if(options.previewSeconds>0 ? previewTime>=options.previewSeconds : frame==options.warmup+options.samples){++view;frame=0;}
         }
         else if((tags.empty()&&(options.capture.empty()||captured))||++drain>120) {
@@ -789,7 +859,8 @@ struct Bench {
     }
     void shutdown(gfx::Device& d) {
         if(!options.captureSequence.empty()&&(sequenceCaptures!=16||sequencePending))fail("incomplete validation sequence; increase samples");
-        if(!options.captureSequence.empty())d.setScreenReadable(false);
+        if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(false);
+        if(!options.videoDir.empty())report.set("videoFrames",Json::number(int64_t(videoFrames)));
         poll(d);
         if(timingSubscriber) {
             d.gpuTimingRouter().unsubscribe(timingSubscriber);
@@ -806,10 +877,22 @@ struct Bench {
             w.set("feet",Json::parse("["+std::to_string(walk.state.position.x)+","+std::to_string(walk.state.position.y)+","+std::to_string(walk.state.position.z)+"]"));
             w.set("grounded",Json::fromBool(walk.state.grounded));
 #endif
+            if(!walkFrameMs.empty()) {   // pacing: p50/p95/p99/max and hitches over 25 / 50 ms
+                auto v=walkFrameMs;std::sort(v.begin(),v.end());auto q=[&](double f){return double(v[std::min(v.size()-1,size_t(f*double(v.size())))]);};
+                Json p=Json::object();p.set("frames",Json::number(int64_t(v.size())));p.set("p50Ms",Json::number(q(.5),3));p.set("p95Ms",Json::number(q(.95),3));
+                p.set("p99Ms",Json::number(q(.99),3));p.set("maxMs",Json::number(double(v.back()),3));
+                p.set("over25Ms",Json::number(int64_t(std::count_if(v.begin(),v.end(),[](float x){return x>25;}))));
+                p.set("over50Ms",Json::number(int64_t(std::count_if(v.begin(),v.end(),[](float x){return x>50;}))));w.set("framePacing",p);
+            }
             w.set("waypointsReached",Json::number(int64_t(walk.waypoint)));w.set("waypoints",Json::number(int64_t(walk.waypoints.size())));
             w.set("maxFeetHeight",Json::number(double(walk.maxHeight)));w.set("autopilotDone",Json::fromBool(walk.autopilotDone));
+            if(walk.tree.enabled)w.set("tree",walk.tree.report());
             report.set("walk",w);
+#ifdef AIVERSE_BENCH_RANGE
+            report.set("range",range.report());
+#endif
         }
+        if(lodExhibit.enabled&&report.has("lodExhibit")){Json ex=report["lodExhibit"];ex.set("timeline",lodExhibit.samples);report.set("lodExhibit",ex);}
         if(!luma.shutdown(d))fail("Luma GPU idle teardown failed");
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
         if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}
@@ -825,7 +908,10 @@ struct Bench {
         if(model)releaseModel(d,*model);
         walkBar.shutdown();
         water.shutdown(d);
-        vivid.release(d);additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
+#ifdef AIVERSE_BENCH_RANGE
+        range.shutdown(d);
+#endif
+        vivid.release(d);walk.release(d);additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
     }
 };
 }

@@ -1,3 +1,4 @@
+#include "LodDebugPalette.h"
 #include "Renderer3D.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
@@ -616,6 +617,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     modelSubmissionTruncated_=false;
     modelSubmissionMainEncoded_=false;
     lodDebugSample_ = {}; // selected instance is tracked per viewport beginScene
+    modelLodReport_.clear(); // per-draw LOD report is per beginScene too
     // ModelItem pointers are valid only within this scene; never reuse their
     // material identity across frames, asset reloads or another viewport.
     materialStateIds_.clear();
@@ -2209,6 +2211,8 @@ void Renderer3D::resolvePrisma() {
     displayDraws_.clear();
     hdrFrame_ = false;
 }
+
+float3 Renderer3D::lodDebugColor(float level) { return lodDebugPaletteColor(level); }
 
 // Distinct, stable high-contrast colour for each draw call. Instanced draws
 // intentionally consume one ID, not one ID per instance.

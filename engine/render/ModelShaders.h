@@ -291,6 +291,14 @@ void main() {
     float noise=(float(rank)+0.5)/16.0;
     if(v_lod.y>0.5 ? noise<v_lod.x : noise>=v_lod.x)discard;
 #endif
+#if defined(STUDIO_DEBUG_VIEW)
+#if STUDIO_DEBUG_VIEW == 10
+    // LOD levels: instance tint = selected LOD colour, lit from the camera; after the
+    // LOD dither so a transition shows both levels' colours.
+    float lodLight = 0.3 + 0.7 * abs(dot(normalize(v_nrm), normalize(u_camPos.xyz - v_wpos)));
+    o_color = vec4(rtsEncodeScene(v_tint.rgb * lodLight), 1.0); return;
+#endif
+#endif
 #if defined(OUTLINE)
 #if defined(ALPHAMASK)
     // Mask pass uses original geometry and must exclude discarded foliage,
@@ -1002,6 +1010,12 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     uint rank=((lp.x & 1u) ^ (lp.y & 1u))*8u+(lp.y & 1u)*4u+((lp.x>>1u) ^ (lp.y>>1u))*2u+(lp.y>>1u);
     float noise=(float(rank)+0.5)/16.0;
     if(in.lod.y>0.5 ? noise<in.lod.x : noise>=in.lod.x)discard_fragment();
+#endif
+#if defined(STUDIO_DEBUG_VIEW)
+#if STUDIO_DEBUG_VIEW == 10
+    float lodLight = 0.3 + 0.7 * abs(dot(normalize(in.nrm), normalize(f.camPos.xyz - in.wpos)));
+    return float4(rtsEncodeScene(in.tint.rgb * lodLight), 1.0);
+#endif
 #endif
 #if defined(OUTLINE)
 #if defined(ALPHAMASK)

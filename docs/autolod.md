@@ -283,3 +283,21 @@ the transition at `--height 2 --distance 207 --shadows off`. A separate test cop
 with enlarged threshold was used for close-up colour/shadow inspection. Mixed
 transition/full-detail instances rendered correctly; low quality disables fading.
 GLSL variants were compiler-validated; OpenGL/WebGL/Android devices were not run.
+
+## LOD-levels view and per-draw report (2026-11-29)
+
+Studio debug mode 10 (`Renderer3D::kStudioDebugLodLevels`; editor and Studio toolbar «LOD levels»,
+Studio `modelDebugMode: 10`) draws every model in the colour of the LOD level the renderer actually
+selected (`Renderer3D::lodDebugColor` / `LodDebugPalette.h`: 0 green, 1 yellow, 2 orange, 3 red,
+4+ magenta; grey = the mesh has no LOD chain), lit simply from the camera. The colour is applied after the LOD dither, so a fading
+node shows both levels. `ModelDraw::debugLodLevel` lets another owner supply the level (STRATA:
+mean cluster coarseness of the selected frontier, 0 = finest). Geometry, LOD choice and batching
+are unchanged; terrain/foliage shaders without the model permutation stay shaded.
+`Renderer3D::setModelLodReportEnabled(true)` records, per ModelDraw with a persistentId and per
+beginScene, visible nodes per level, nodes in transition and main-camera triangles (both meshes
+while fading); it disables static render packet replay like the LOD diagnostics.
+`GeometryScene::setInstanceFrameReportEnabled(true)` reports per instance (JSON `id`) the submitted
+triangles and the STRATA frontier summary (`strata::summarizeSelectionDepth`). Example: the museum
+LOD gallery (hall 5, `tools/renderbench/museum_rooms/lod_gallery.py`, `apps/renderbench/LodExhibit.h`,
+key L in `--walk`, per-frame `frames[].lodExhibit` in the run JSON).
+

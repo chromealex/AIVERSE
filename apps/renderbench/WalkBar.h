@@ -33,6 +33,7 @@ struct WalkBar {
     std::vector<Group> groups;
     std::string help;                           // one line under the controls
     std::string hint;                           // centre-screen prompt (e.g. "E — свет"), empty: none
+    std::function<void()> extra;               // host widgets on their own row (e.g. the tree timeline)
     bool crosshair=true;                        // small dot in the centre while mouse-look is captured
     render::ImGuiLayer ui;
     bool ready=false, shown=true;
@@ -95,6 +96,7 @@ struct WalkBar {
                 }
                 ImGui::PopID();
             }
+            if(extra)extra();
             if(!help.empty())ImGui::TextDisabled("%s",help.c_str());
         }
         ImGui::End();

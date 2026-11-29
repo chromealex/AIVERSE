@@ -12,6 +12,7 @@ Behaviour: `docs/autolod.md`. Tool: `tools/models/autolod.py` with the worker `a
 3. Levels are tried at 50 / 25 / 12.5 % of the triangles with error limits; a level that saves less than 20 % or breaks winding is dropped. Animated models are skipped.
 4. In a pack install script run AutoLOD after texture sharing (AGENTS.md "Model packs: every texture once"), so a rebuild restores both; keep a hash check of LOD0.
 5. Runtime: `meshes[].extras.rtsLods` picks a level by projected size; transitions dither in a band (`Renderer3D::setModelLodFadeWidth`, 0 = off). `setModelLodEnabled` / `setModelCullingEnabled` / `setModelInstancingEnabled` toggle each optimisation; frame stats `modelLodNodes`, `lodTransitionNodes`, `submittedModelTriangles`.
-6. Verify with screenshots near and far and the renderbench numbers before / after; state what was not measured on a real GPU.
+6. See the choice: studio debug mode 10 (`Renderer3D::kStudioDebugLodLevels`, Studio/editor "LOD levels") draws every model in its selected level's colour (`Renderer3D::lodDebugColor`: 0 green, 1 yellow, 2 orange, 3 red, 4+ magenta; a dithered transition shows both). `setModelLodReportEnabled(true)` + `modelLodReport()` give per-draw (persistentId) levels, transitions and main-camera triangles; `GeometryScene::setInstanceFrameReportEnabled` does the same for STRATA (cluster coarseness, also tinted in mode 10). Walkable example: museum hall 5 (`tools/renderbench/museum_rooms/lod_gallery.py`, key L).
+7. Verify with screenshots near and far and the renderbench numbers before / after; state what was not measured on a real GPU.
 
 Runtime library: none (tool + renderer feature).
