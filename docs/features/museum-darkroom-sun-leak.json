@@ -43,9 +43,11 @@
       ]
     },
     "native_api": {
-      "status": "not_applicable",
-      "note": "Shader-internal filter change; no API surface.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new API: the bound lives in the shared sun shadow filter (AIVERSE_GLSL_SHADOW / AIVERSE_MSL_SHADOW) used by Renderer3D's lit and model shaders.",
+      "evidence": [
+        "engine/render/Shaders.h"
+      ]
     },
     "skill": {
       "status": "not_applicable",
@@ -92,9 +94,11 @@
       ]
     },
     "dependencies": {
-      "status": "not_applicable",
-      "note": "No new dependencies.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new dependencies; the test links the vendored aiverse_glslang already used by light_shaders_glsl.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
       "status": "not_applicable",
