@@ -536,10 +536,6 @@ def build(with_strata=True):
         tag = f"{kind}{int(round(math.degrees(th)))}_{fy:g}"
         arch.add(f"Portal_{tag}", frame, M(arch, "frame"))
         arch.add(f"Threshold_{tag}", sill, M(arch, "stone"))
-    # Hall exteriors (two stacks: halls 1/3/5 at 0 rad, halls 2/4 at pi) seen from the roof.
-    for th, top in ((0.0, A.HALL_FLOORS[4] + ROOM_H + A.EXT_T), (math.pi, A.HALL_FLOORS[3] + ROOM_H + A.EXT_T)):
-        v = ROOM_V + A.EXT_T
-        arch.add(f"HallTower{int(math.degrees(th))}", A.exterior_shell(th, A.GROUND_Y - 0.03, top, -v, v, ROOM_U1 + A.EXT_T), M(arch, "blocksDark"))
     # Planter in the centre: stone rim, soil; the TerraWeave tree and grass stand on it.
     stone, soil = A.planter()
     arch.add("Planter", stone, M(arch, "stone"))

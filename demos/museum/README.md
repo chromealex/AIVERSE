@@ -12,12 +12,24 @@ TerraWeave meadow grass, lit by the sun through the oculus with volumetric shaft
 | Hall 2 | 2.25 m | coloured point lights with baked shadows, neon strips |
 | Hall 3 | 4.5 m | dynamic GI: Cornell box, colour bleeding from the red and green walls |
 | Hall 4 | 6.75 m | glass and reflections: tinted glass on a mirror floor, mirror wall, chrome, SSR |
-| Hall 5 | 9 m | STRATA virtual geometry: three sculptures, 1.4 M triangles (GeometryScene, STRATA on) |
-| Terrace | 11.25 m | view down into the atrium |
+| Hall 5 | 9 m | STRATA virtual geometry: three sculptures, 1.4 M triangles (GeometryScene, STRATA on); 38 m LOD gallery behind them |
+| Hall 6 | 1.125 m | animation area (12 x 12 m) and a 30 m shooting range lane with firing line and backstop |
+| Dark room | 0 m | eye adaptation (auto exposure): dog-leg corridor off the atrium, dim exhibits, star ceiling |
+| Terrace | 11.25 m | view down into the atrium; a stair continues to the roof |
+| Roof | 15.4 m | roof deck with parapets around the drum and the oculus, sky, landscape to the horizon |
 
-Architecture: cast-concrete panels in three styles (light with tie holes, dark charcoal, trowelled
-with chrome studs), linear LED slots in walls and ceilings, a light line under the handrail, worn
-surfaces (scratched floor and metals, chipped concrete, dented wood).
+Architecture: a 0.4 m thick drum with clean door reveals, a flat landing in front of every door,
+cast-concrete panels in three styles (regular cone tie holes, plugged ties, domed chrome studs),
+linear LED slots, a light line under the handrail. Wear is local: scuff decals at thresholds,
+benches and the stair, a walking line up the ramp; the floor itself is clean polished concrete.
+Outside: a paved plaza and meadow hills to the horizon with distance haze. A light switch sits
+beside every room entrance (data in `walk.switches` for walk mode).
+
+Room content can be added without editing the generator: `tools/renderbench/museum_rooms/<id>.py`
+with `build(hall, ctx)` (see `museum_rooms/__init__.py`); room frames are published in
+`scene.json` `museum.halls[]`. `python3 tools/renderbench/museum_check.py <scene>` checks the
+geometry (degenerate and coplanar overlapping surfaces, walk steps/headroom, oculus seam).
+`run.command` regenerates the scene when the generator is newer than `scene/scene.json`.
 
 ## Walk
 
@@ -34,8 +46,10 @@ Modes (`./run.command <mode>` or a `.mode` file): `walk`, `stills`, `tour`, `wal
 
 ## How it is built
 
-- `tools/renderbench/museum_showcase.py` writes everything procedural: architecture (`museum.gltf`,
-  ~6.8 k triangles: collision mesh and shadow casters), high-poly props and glass (`detail.gltf`),
+- `tools/renderbench/museum_showcase.py` writes everything procedural, with `museum_arch.py`
+  (architecture on one shared angle grid: watertight, smooth normals) and `museum_textures.py`:
+  architecture (`museum.gltf`, ~38 k triangles: collision mesh and shadow casters), high-poly props,
+  glass and wear decals (`detail.gltf`), plaza and hills (`landscape.gltf`),
   STRATA sculptures (`strata/*.gltf` + `strata.json`), signs (text in Inter from `third_party/fonts`),
   PBR textures with wear, the renderbench recipe, a camera tour, the TerraWeave ground snapshot.
 - `run.command` exports `aiverse_terraweave_vegetation --catalog botanical` (oak scaled 0.58 to fit

@@ -335,10 +335,23 @@ def portal(theta, y0, half, height):
     return frame, sill
 
 
+def ramp_foot_end():
+    """Angle where the ramp underside leaves the floor; below it the ramp is a solid wedge."""
+    p = RAMP_START
+    while under_line(p) <= 0.0:
+        p += 0.005
+    return min(ANGLES, key=lambda a: abs(a - p) if a >= p else 9.0)
+
+
 def atrium_floor():
-    """Floor ring from the planter rim to the drum (shared angles; the planter covers the centre)."""
+    """Floor ring from the planter rim to the drum (shared angles; the planter covers the centre).
+    The ramp foot (from RAMP_START until its underside clears the floor) stands on the floor
+    directly: the floor is cut out there so the nearly flat first metres of the deck never lie
+    within millimetres of another floor (no z-fighting)."""
     m = Tris()
-    flat_sector(m, 4.6, R_OUT, 0.0, TAU, 0.0)
+    f0, f1 = RAMP_START, ramp_foot_end()
+    flat_sector(m, 4.6, KERB_IN, 0.0, TAU, 0.0)
+    flat_sector(m, KERB_IN, R_OUT, f1, f0 + TAU, 0.0)
     return m
 
 
