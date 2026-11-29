@@ -1299,7 +1299,8 @@
           "status": "in-progress",
           "date": "2026-11-29",
           "title": "Luma Exact: 1000 движущихся источников без шума (полное разрешение, все кандидаты кластера, тени по лучу) поверх запечённой сетки; коридор света в музее",
-          "titleEn": "Luma Exact: 1000 moving lights without noise (full resolution, every cluster candidate, ray-traced shadows) over the baked grid; museum light corridor"
+          "titleEn": "Luma Exact: 1000 moving lights without noise (full resolution, every cluster candidate, ray-traced shadows) over the baked grid; museum light corridor",
+          "id": "luma-exact-moving-lights"
         }
       ],
       "taglineEn": "Lighting and global illumination",
