@@ -496,14 +496,21 @@ def roof():
 
 # ----------------------------------------------------------------------------------- halls
 
-def hall_interior(theta, fy, u1=HALL_U1, v=HALL_V, h=HALL_H):
-    """Floor, ceiling, back/side walls and the end wall with the door, from u = R_W outward."""
+def hall_interior(theta, fy, u1=HALL_U1, v=HALL_V, h=HALL_H, back_door=None):
+    """Floor, ceiling, back/side walls and the end wall with the door, from u = R_W outward.
+    back_door=(half_width, height): a doorway centred in the back wall (hall 1 -> light corridor)."""
     walls, floor, ceil = Tris(), Tris(), Tris()
     u0 = R_W
     local_quad(floor, theta, [(u0, fy, -v), (u0, fy, v), (u1, fy, v), (u1, fy, -v)], (0, 1, 0))
     local_quad(ceil, theta, [(u0, fy + h, -v), (u1, fy + h, -v), (u1, fy + h, v), (u0, fy + h, v)], (0, -1, 0), tile=BLOCK_U)
     y0, y1 = fy, fy + h
-    local_quad(walls, theta, [(u1, y0, v), (u1, y0, -v), (u1, y1, -v), (u1, y1, v)], (-1, 0, 0))
+    if back_door is None:
+        local_quad(walls, theta, [(u1, y0, v), (u1, y0, -v), (u1, y1, -v), (u1, y1, v)], (-1, 0, 0))
+    else:
+        bd, bh = back_door
+        for va, vb in ((v, bd), (-bd, -v)):
+            local_quad(walls, theta, [(u1, y0, va), (u1, y0, vb), (u1, y1, vb), (u1, y1, va)], (-1, 0, 0))
+        local_quad(walls, theta, [(u1, y0 + bh, bd), (u1, y0 + bh, -bd), (u1, y1, -bd), (u1, y1, bd)], (-1, 0, 0))
     local_quad(walls, theta, [(u0, y0, v), (u1, y0, v), (u1, y1, v), (u0, y1, v)], (0, 0, -1))
     local_quad(walls, theta, [(u1, y0, -v), (u0, y0, -v), (u0, y1, -v), (u1, y1, -v)], (0, 0, 1))
     d = DOOR_W / 2
@@ -513,9 +520,10 @@ def hall_interior(theta, fy, u1=HALL_U1, v=HALL_V, h=HALL_H):
     return walls, floor, ceil
 
 
-def exterior_shell(theta, y0, y1, v0, v1, u1, bottom=False):
+def exterior_shell(theta, y0, y1, v0, v1, u1, bottom=False, back_hole=None):
     """Outside of a block attached to the drum: sides, back, flat top (front edge follows the drum
-    outer face), optional flat bottom for raised blocks. Visible from the roof and the landscape."""
+    outer face), optional flat bottom for raised blocks. Visible from the roof and the landscape.
+    back_hole=(half_width, top_y): an opening in the back face from y0 to top_y (corridor door)."""
     m = Tris()
     def u_drum(v):
         return math.sqrt(max(R_W ** 2 - v ** 2, 0.0)) if abs(v) < R_W else None
@@ -523,7 +531,13 @@ def exterior_shell(theta, y0, y1, v0, v1, u1, bottom=False):
         ud = u_drum(v)
         ua = ud if ud is not None else R_W
         local_quad(m, theta, [(ua, y0, v), (u1, y0, v), (u1, y1, v), (ua, y1, v)], (0, 0, s))
-    local_quad(m, theta, [(u1, y0, v0), (u1, y0, v1), (u1, y1, v1), (u1, y1, v0)], (1, 0, 0))
+    if back_hole is None:
+        local_quad(m, theta, [(u1, y0, v0), (u1, y0, v1), (u1, y1, v1), (u1, y1, v0)], (1, 0, 0))
+    else:
+        hv, ht = back_hole
+        for va, vb in ((v0, -hv), (hv, v1)):
+            local_quad(m, theta, [(u1, y0, va), (u1, y0, vb), (u1, y1, vb), (u1, y1, va)], (1, 0, 0))
+        local_quad(m, theta, [(u1, ht, -hv), (u1, ht, hv), (u1, y1, hv), (u1, y1, -hv)], (1, 0, 0))
     # Top: strip between the drum arc (shared angles) and the back line.
     a0 = theta + math.asin(max(-1, min(1, v0 / R_W)))
     a1 = theta + math.asin(max(-1, min(1, v1 / R_W)))
@@ -572,6 +586,63 @@ def range_hall(theta, fy):
     ln = math.hypot(bh, 2.5)
     local_quad(fit, theta, [(bu0, y0, L), (bu0, y0, -L), (u1, y0 + bh, -L), (u1, y0 + bh, L)], (-bh / ln, 2.5 / ln, 0))
     return walls, floor, ceil, fit
+
+
+# ----------------------------------------------------------------------------------- light corridor
+
+# Long corridor of moving Luma lights behind hall 1 (theta 0, ground floor): it leaves hall 1's back
+# wall through a doorway and runs outward under hall 5's overhanging LOD gallery (columns at
+# |v| 4.6 stay outside it), 48 m long, 4.8 m wide, 4 m high. Local u from the drum outer face.
+CORRIDOR_THETA = 0.0
+CORRIDOR_DOOR_HALF, CORRIDOR_DOOR_H = 1.2, 3.0
+CORRIDOR_HALF, CORRIDOR_H = 2.4, 4.0
+CORRIDOR_U0 = R_W + HALL_DEPTH[0] + EXT_T        # 22.25: outer face of hall 1's back wall
+CORRIDOR_U1 = CORRIDOR_U0 + 48.0                 # 70.25: far end wall
+CORRIDOR_PILLARS = [CORRIDOR_U0 + 6.0 + 8.0 * k for k in range(6)]   # pairs at v = +-1.55
+
+
+def corridor():
+    """Corridor shell: floor, ceiling, side and end walls, the reveal through hall 1's back wall (jambs,
+    soffit, threshold over the 0.25 m wall), and its exterior box. Returns (walls, floor, ceil, reveal, sill, shell)."""
+    th = CORRIDOR_THETA
+    walls, floor, ceil, reveal, sill, shell = Tris(), Tris(), Tris(), Tris(), Tris(), Tris()
+    u0, u1, v, h = CORRIDOR_U0, CORRIDOR_U1, CORRIDOR_HALF, CORRIDOR_H
+    d, dh = CORRIDOR_DOOR_HALF, CORRIDOR_DOOR_H
+    local_quad(floor, th, [(u0, 0, -v), (u0, 0, v), (u1, 0, v), (u1, 0, -v)], (0, 1, 0))
+    local_quad(ceil, th, [(u0, h, -v), (u1, h, -v), (u1, h, v), (u0, h, v)], (0, -1, 0), tile=BLOCK_U)
+    local_quad(walls, th, [(u0, 0, v), (u1, 0, v), (u1, h, v), (u0, h, v)], (0, 0, -1))
+    local_quad(walls, th, [(u1, 0, -v), (u0, 0, -v), (u0, h, -v), (u1, h, -v)], (0, 0, 1))
+    local_quad(walls, th, [(u1, 0, v), (u1, 0, -v), (u1, h, -v), (u1, h, v)], (-1, 0, 0))
+    for va, vb in ((-v, -d), (d, v)):                                     # entrance wall with the door
+        local_quad(walls, th, [(u0, 0, va), (u0, 0, vb), (u0, h, vb), (u0, h, va)], (1, 0, 0))
+    local_quad(walls, th, [(u0, dh, -d), (u0, dh, d), (u0, h, d), (u0, h, -d)], (1, 0, 0))
+    ua = R_W + HALL_DEPTH[0]                                              # hall 1 back wall inner face
+    for side in (-1, 1):
+        local_quad(reveal, th, [(ua, 0, side * d), (u0, 0, side * d), (u0, dh, side * d), (ua, dh, side * d)], (0, 0, -side))
+    local_quad(reveal, th, [(ua, dh, -d), (u0, dh, -d), (u0, dh, d), (ua, dh, d)], (0, -1, 0))
+    local_quad(sill, th, [(ua, 0, -d), (ua, 0, d), (u0, 0, d), (u0, 0, -d)], (0, 1, 0))
+    t, top = EXT_T, h + EXT_T
+    for vv, s in ((-(v + t), -1), (v + t, 1)):
+        local_quad(shell, th, [(u0, GROUND_Y - 0.03, vv), (u1 + t, GROUND_Y - 0.03, vv), (u1 + t, top, vv), (u0, top, vv)], (0, 0, s))
+    local_quad(shell, th, [(u1 + t, GROUND_Y - 0.03, -(v + t)), (u1 + t, GROUND_Y - 0.03, v + t), (u1 + t, top, v + t), (u1 + t, top, -(v + t))], (1, 0, 0))
+    local_quad(shell, th, [(u0, top, -(v + t)), (u0, top, v + t), (u1 + t, top, v + t), (u1 + t, top, -(v + t))], (0, 1, 0), tile=BLOCK_U)
+    return walls, floor, ceil, reveal, sill, shell
+
+
+def corridor_bounds(margin=0.0):
+    """World AABB of the corridor interior (+ margin)."""
+    pts = [to_world(u, y, vv, CORRIDOR_THETA) for u in (R_W + HALL_DEPTH[0], CORRIDOR_U1) for y in (0.0, CORRIDOR_H)
+           for vv in (-CORRIDOR_HALF, CORRIDOR_HALF)]
+    return ([round(min(p[k] for p in pts) - margin, 3) for k in range(3)],
+            [round(max(p[k] for p in pts) + margin, 3) for k in range(3)])
+
+
+def _flat_mask(x, z):
+    """1 = landscape may rise, 0 = flat ground (under the corridor), smooth in between (8..16 m)."""
+    lo, hi = corridor_bounds()
+    dx = max(lo[0] - x, 0.0, x - hi[0]); dz = max(lo[2] - z, 0.0, z - hi[2])
+    t = min(max((math.hypot(dx, dz) - 8.0) / 8.0, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
 
 
 # ----------------------------------------------------------------------------------- dark room
@@ -632,7 +703,8 @@ def landscape(radius=360.0, seed=3):
         t = t * t * (3 - 2 * t)
         t2 = min(max((r - 35) / 40, 0), 1)
         w = sum(amp * math.sin(k * a + ph) for ph, k, amp in waves) / 3.0
-        return GROUND_Y + t * (22 + 14 * w) + t2 * 0.6 * math.sin(r * 0.05 + a * 3)
+        flat = _flat_mask(r * math.cos(a), r * math.sin(a))      # level ground under the light corridor
+        return GROUND_Y + flat * (t * (22 + 14 * w) + t2 * 0.6 * math.sin(r * 0.05 + a * 3))
     plaza, meadow = Tris(), Tris()
     P0 = 30.0
     flat_sector(plaza, R_W, P0, 0.0, TAU, GROUND_Y, uv=lambda p: planar_uv(p, 4.8))

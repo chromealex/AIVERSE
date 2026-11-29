@@ -11,6 +11,7 @@
 #include "engine/world/NereidManifestHost.h"
 #include "DynamicGiHost.h"
 #include "LumaHost.h"
+#include "engine/render/LumaLightChoreography.h"
 #include "AnimatedLightingGeometry.h"
 #include "engine/render/StaticPointBounce.h"
 #include "CameraTour.h"
@@ -88,6 +89,11 @@ struct Bench {
     double previousWaterPreviewTime=-1;
     DynamicGiHost dynamicGi;
     LumaHost luma;
+    // Recipe "movingLights" (engine LumaLightChoreography): deterministic moving
+    // Luma sources, published every frame from the frame clock (see draw()).
+    LumaLightChoreography movingLights;
+    std::vector<LumaLight> movingFrame;std::vector<LumaLightChoreography::Halo> movingHalos;
+    size_t movingPublished=0,movingFramesActive=0;
     AnimatedLightingGeometry animatedGeometry;
     int lightingPoseView=-1,lightingPoseFrame=-1;
     float lightingPoseSeconds=0;
@@ -432,14 +438,22 @@ struct Bench {
                 report.set("staticPointShadowMaps",Json::number(int64_t(pointShadows.size())));
             }
             if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
+            movingLights=LumaLightChoreography::parse(config["movingLights"]);
+            if(movingLights.count()&&!config.has("luma"))throw std::runtime_error("movingLights requires a luma block");
             if(config.has("luma")) {
-                if(config.getBool("staticPointLightGrid",false)||config.has("staticPointBounce")||config.has("probeGI"))
+                // compose "staticGrid": the baked grid keeps the scene lights, Luma
+                // shades only its dynamic sources (disjoint sets, see LumaHost.h).
+                const bool composeGrid=config["luma"].getStr("compose","exclusive")=="staticGrid";
+                if(!composeGrid&&(config.getBool("staticPointLightGrid",false)||config.has("staticPointBounce")||config.has("probeGI")))
                     throw std::runtime_error("luma cannot duplicate baked/static direct ownership");
                 luma.initialize(d,config["luma"],options.profile=="full"?static_cast<PostProcess&>(screen):static_cast<PostProcess&>(post),
                     renderer.lights,additions.shadowGeometry,additions.lights,options.profile!="low");
                 report.set("lumaBackend",Json::string(luma.enabled?"gpu":"legacy"));
                 report.set("lumaFallback",Json::string(luma.fallback));
-                report.set("lumaSources",Json::number(int64_t(additions.lights.size())));
+                report.set("lumaSources",Json::number(int64_t(luma.composeWithStaticGrid?movingLights.count():additions.lights.size())));
+                report.set("lumaCompose",Json::string(luma.composeWithStaticGrid?"staticGrid":"exclusive"));
+                report.set("lumaShadowTriangles",Json::number(int64_t(luma.geometry.triangles.size())));
+                report.set("movingLights",Json::number(int64_t(movingLights.count())));
             }
             if(config.has("dynamicGI")) {
                 dynamicGi.initialize(d,config["dynamicGI"],std::move(additions.shadowGeometry),additions.lights);
@@ -535,7 +549,7 @@ struct Bench {
             // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
             renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
             report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
-            renderer.lights.setQuality(luma.enabled||options.profile=="low"||(additions.lights.empty()&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
+            renderer.lights.setQuality((luma.enabled&&!luma.composeWithStaticGrid)||options.profile=="low"||(additions.lights.empty()&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
             // "look": presentation-only overrides applied after the light-cache key (sun/sky colours,
             // fog and runtime GI radiance are not bake inputs), so caches survive look tuning.
             Json view=config;
@@ -618,6 +632,38 @@ struct Bench {
         platform::setHostedView(nullptr);lastProgress=Clock::now();
     }
     void fail(std::string s) {failed=true;done=true;error=std::move(s);std::fprintf(stderr,"benchmark: %s\n",error.c_str());}
+    // Moving Luma lights for this frame: a pure function of the frame clock
+    // (sceneSeconds: fixed 1/fps steps in --video), scaled by the region's
+    // light switch, faded out with distance and skipped while the region is
+    // outside the view (Luma then idles: no receiver passes, no compute).
+    void publishMovingLights(gfx::Device& d,const Camera& camera,float seconds) {
+        if(!movingLights.count())return;   // Luma fallback (GL): glows only, no light
+        float level=1;
+        if(!movingLights.switchId.empty())
+            for(const auto& sw:switches.items)if(sw.id==movingLights.switchId)level=WalkSwitches::shaped(sw.level);
+        if(!movingLights.cellId.empty()&&streaming.enabled)   // lights live with their streaming cell
+            if(const auto* c=streaming.cells.find(movingLights.cellId);c&&c->state==scene::StreamingCellState::Unloaded)level=0;
+        if(movingLights.hasRegion) {
+            const auto lo=movingLights.regionMin,hi=movingLights.regionMax,eye=camera.eye();
+            const float3 q{std::clamp(eye.x,lo.x,hi.x),std::clamp(eye.y,lo.y,hi.y),std::clamp(eye.z,lo.z,hi.z)};
+            const float distance=std::sqrt(dot(q-eye,q-eye));
+            level*=1-std::clamp((distance-30.f)/8.f,0.f,1.f);          // fade 30..38 m away
+            const mat4 vp=camera.proj(float(width)/float(height),false)*camera.view();
+            int outside[6]={};
+            for(int k=0;k<8;++k) {
+                const float4 c=vp*float4{(k&1)?hi.x:lo.x,(k&2)?hi.y:lo.y,(k&4)?hi.z:lo.z,1};
+                outside[0]+=c.x<-c.w;outside[1]+=c.x>c.w;outside[2]+=c.y<-c.w;outside[3]+=c.y>c.w;outside[4]+=c.w<=0;outside[5]+=c.z>c.w;
+            }
+            for(int o:outside)if(o==8)level=0;
+        }
+        movingFrame.clear();movingHalos.clear();
+        if(level>0)movingLights.evaluate(seconds,level,movingFrame,&movingHalos);
+        for(const auto& h:movingHalos)renderer.lights.addHalo(h.position,h.size,h.color,h.alpha);
+        if(!luma.enabled)return;
+        movingPublished=movingFrame.size();movingFramesActive+=movingPublished!=0;
+        luma.setDynamicLights(std::move(movingFrame));movingFrame={};
+        luma.update(d);   // publishes outside any encoder; renderer.render() has not started
+    }
     void poll(gfx::Device& d) {
         auto& timing=d.gpuTimingRouter();
         timing.poll(d);
@@ -726,6 +772,7 @@ struct Bench {
         lodExhibit.overlay(renderer,camera,width,height);
         const float sceneSeconds=animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
         additions.draw(renderer,sceneSeconds,options.profile!="low" && !luma.enabled);
+        try {publishMovingLights(d,camera,sceneSeconds);} catch(const std::exception& e){fail(e.what());if(ownsFrame)d.endFrame();return;}
         vivid.draw(renderer,sceneSeconds);
         auto pass=output;auto clear=clearColor;pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));
@@ -881,6 +928,14 @@ struct Bench {
         if(animatedGeometry.enabled)report.set("lightingCadence",Json::string("pose held until GI converges; submitted-frame timings exclude convergence-only updates"));
         report.set("animatedLightingCasters",Json::fromBool(animatedGeometry.enabled));
         report.set("lumaComposedFrames",Json::number(int64_t(luma.composedFrames)));
+        report.set("movingLightFramesActive",Json::number(int64_t(movingFramesActive)));
+        report.set("lumaClusterMaxCellLights",Json::number(int64_t(luma.clusterStats.maxCellLights)));
+        report.set("lumaClusterOverflows",Json::number(int64_t(luma.clusterStats.overflows)));
+        report.set("lumaClusterBounded",Json::fromBool(luma.clusterStats.bounded));
+        if(luma.enabled){const auto& q=luma.pipeline->stats().quality;
+            report.set("lumaLastWidth",Json::number(int64_t(q.width)));report.set("lumaLastHeight",Json::number(int64_t(q.height)));
+            report.set("lumaLastWorstCandidateEvaluations",Json::number(int64_t(q.worstCandidateEvaluations)));
+            report.set("lumaLastSamples",Json::number(int64_t(q.samples)));report.set("lumaLastIdle",Json::fromBool(luma.pipeline->stats().idle));}
         if(walk.enabled){
             Json w=Json::object();
 #ifdef AIVERSE_BENCH_WALK

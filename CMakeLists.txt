@@ -3407,7 +3407,7 @@ if(AIVERSE_BUILD_HDR_TESTS AND AIVERSE_VULKAN AND AIVERSE_PLATFORM MATCHES "^(li
         add_test(NAME lighting_luma_vulkan COMMAND aiverse_hdr_vulkan)
         set_tests_properties(lighting_luma_vulkan PROPERTIES ENVIRONMENT "AIVERSE_LUMA_VERIFY=1"
             LABELS "Lighting;GPU;Vulkan" TIMEOUT 180 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
-            PASS_REGULAR_EXPRESSION "Luma GPU 11:.*PASS|HDR Vulkan: skipped" FAIL_REGULAR_EXPRESSION "FAIL")
+            PASS_REGULAR_EXPRESSION "Luma GPU 14:.*PASS|HDR Vulkan: skipped" FAIL_REGULAR_EXPRESSION "FAIL")
         set_tests_properties(lighting_dynamic_gi_vulkan lighting_compute_gi_vulkan lighting_compute_gi_cascades_vulkan lighting_compute_gi_scroll_vulkan
             PROPERTIES LABELS "Lighting;GPU;Vulkan" TIMEOUT 120 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
             PASS_REGULAR_EXPRESSION "Dynamic GI GPU 5:.*PASS|HDR Vulkan: skipped" FAIL_REGULAR_EXPRESSION "FAIL")
@@ -5464,6 +5464,15 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     endforeach()
 endif()
 
+# LumaWeave Exact tier: fitted bounded clusters, admission, moving-light choreography (CPU).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_lighting_lumaweave_exact_test tests/render/lumaweave_exact.cpp)
+    target_include_directories(aiverse_lighting_lumaweave_exact_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_lighting_lumaweave_exact_test PRIVATE aiverse_engine)
+    add_test(NAME lighting_lumaweave_exact COMMAND aiverse_lighting_lumaweave_exact_test)
+    set_tests_properties(lighting_lumaweave_exact PROPERTIES LABELS "Lighting")
+endif()
+
 # Exercise the real CPU GI atlas -> PBR receiver, beyond source-string checks.
 if(AIVERSE_BUILD_TESTS AND AIVERSE_BUILD_HDR_TESTS AND AIVERSE_DESKTOP)
     add_test(NAME lighting_dynamic_gi_gpu COMMAND aiverse_hdr_scene)
@@ -5596,7 +5605,7 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_BUILD_HDR_TESTS AND AIVERSE_PLATFORM STREQUAL
     add_test(NAME lighting_luma_gpu COMMAND aiverse_hdr_scene)
     set_tests_properties(lighting_luma_gpu PROPERTIES ENVIRONMENT "AIVERSE_LUMA_VERIFY=1"
         LABELS "Lighting;GPU" TIMEOUT 180 RUN_SERIAL TRUE
-        PASS_REGULAR_EXPRESSION "Luma GPU 11:.*PASS" FAIL_REGULAR_EXPRESSION "FAIL")
+        PASS_REGULAR_EXPRESSION "Luma GPU 14:.*PASS" FAIL_REGULAR_EXPRESSION "FAIL")
 endif()
 
 if(AIVERSE_BUILD_TESTS AND TARGET aiverse_renderbench AND AIVERSE_PLATFORM STREQUAL "macos")

@@ -32,7 +32,7 @@ static_assert(sizeof(LumaGpuReceiver)==32, "LumaWeave GPU receiver buffer ABI ch
 // array padding by assuming vec3/float3 is tightly packed.
 struct LumaGpuGridUniforms {
     float4 origin{};     // xyz world grid corner
-    float4 cellSize{};   // xyz cell dimensions
+    float4 cellSize{};   // xyz cell dimensions, w = 1 bounded grid (no light outside)
     std::array<uint32_t,4> dims{}; // nx, ny, nz, total cluster count
     std::array<uint32_t,4> limits{}; // source count, reference count, receivers, samples
 };
@@ -78,7 +78,8 @@ inline LumaGpuInputPacket packLumaSources(const LumaWeaveRegistry& registry,
     }
     const auto& c=csr.config;
     packet.uniforms.origin={c.origin.x,c.origin.y,c.origin.z,0};
-    packet.uniforms.cellSize={c.cellSize.x,c.cellSize.y,c.cellSize.z,0};
+    // cellSize.w = 1: bounded grid (every source inside), see LumaClusterCsrPacket.
+    packet.uniforms.cellSize={c.cellSize.x,c.cellSize.y,c.cellSize.z,csr.bounded?1.0f:0.0f};
     packet.uniforms.dims={uint32_t(c.nx),uint32_t(c.ny),uint32_t(c.nz),
                           uint32_t(packet.cells.size())};
     packet.uniforms.limits={uint32_t(packet.lights.size()),

@@ -103,3 +103,38 @@ must be >= 2^32 so they never collide with the host's static lights.
 
 Tests: `lumaweave_direct_reference` (CPU: sphere clamp, tube closest point, bounds, packing,
 particle keys), `lighting_luma_gpu` / `lighting_luma_vulkan` cases 10 (sphere) and 11 (tube).
+
+## Exact tier, bounded clusters and static-grid composition (2026-11-29, branch museum/corridor)
+
+`LumaWeaveQuality::Exact` (`"quality":"exact"`) is the deterministic tier for many moving lights:
+
+- full view resolution (no 1/8-1/16 light buffer, no bilinear upsampling, `downsample == 1`);
+- every candidate light of the receiver's cluster is evaluated (dispatch `samples == 0`): no
+  importance sampling of lights, so no per-frame light-selection noise;
+- one shadow ray per shadow-casting candidate (`castsShadows`), deterministic hard shadows;
+- the denoiser is a passthrough (`spatial.z < 0`): no spatial blur, no temporal history, hence no
+  ghosting behind moving lights and nothing to reproject;
+- admission is `pixels x worstCandidates <= 2e9` where `worstCandidates` is the largest cluster of a
+  bounded grid; over budget the frame is rejected (never silently downsampled).
+
+`lumaFitClusterConfig(registry, cell)` fits a grid that encloses every source's bounds and sets
+`LumaClusterConfig::bounded`; the packet carries it as `uniforms.cellSize.w = 1`, and all four
+direct kernels (GLSL/MSL, diffuse/GGX) then give receivers outside the grid no light instead of a
+full registry scan. Without `bounded` the old conservative full scan outside the grid remains.
+`LumaHost` now always fits the grid to its sources (`"cellSize"`, default 1 m).
+
+Composition with the baked static grid: `"compose":"staticGrid"` (`LumaWeavePostProcess::
+setStaticGridComposition`) keeps `LightSystem`'s static point-light grid active and adds Luma's own
+dynamic sources on top. The host owns disjointness: in this mode `LumaHost` registers no static
+lights (the grid has them) and only `setDynamicLights` sources are shaded. Dynamic legacy
+`LightSystem` lights still conflict. `"region"` limits Luma shadow casters to triangles that
+overlap an AABB (the 8192-triangle BVH cap applies to the region only). With no published source
+the wrapper is idle: no receiver passes, compute or composite, and the frame counts as composed.
+
+Moving lights: `engine/render/LumaLightChoreography.h` (recipe `"movingLights"`): lanes, orbits and
+travelling pulses, every light a pure function of time (fixed 1/fps steps in `--video`), keys
+`(namespace << 32) | index`. `LightSystem::addHalo` draws their glow sprites without adding light.
+
+Tests: `lighting_lumaweave_exact` (CPU: bounded grid exactness, packet flag, Exact admission,
+choreography determinism and wrap fade), `lighting_luma_gpu` / `lighting_luma_vulkan` cases 12
+(Exact GGX), 13 (Exact BVH shadow) and 14 (Exact composed over an active static grid).

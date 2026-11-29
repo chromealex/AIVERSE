@@ -609,6 +609,8 @@ def build(with_strata=True):
                  "с боковыми стенами и пулеуловителем."], (240, 140, 60)),
         "atrium": ("Атриум", ["Солнце через окулюс: объёмный свет.", "Дерево Arbor и трава TerraWeave.",
                    "Пандус ведёт к пяти залам и террасе."], (120, 200, 120)),
+        "corridor": ("Коридор света · Luma", ["1000 движущихся цветных источников света:", "LumaWeave на GPU, точный расчёт каждого",
+                     "источника без шума; тени от 16 ламп по центру."], (255, 120, 40)),
         "darkroom": ("Тёмная комната", ["Адаптация глаза (автоэкспозиция):", "зайдите — через пару секунд",
                      "глаза привыкнут и проявятся детали; на выходе свет ослепит."], (150, 150, 170)),
         "roofexit": ("Выход на крышу", ["Лестница ведёт на кровлю над атриумом.", "Физическое небо, облака, солнце",
@@ -642,7 +644,8 @@ def build(with_strata=True):
     for name, th, fy in HALLS:
         room_marks.append((name, len(lights), len(arch.objects), len(detail.objects)))
         u1 = R_W + A.HALL_DEPTH[[h[0] for h in HALLS].index(name)]          # back wall (hall 5 is long)
-        shell, fl, ce = A.hall_interior(th, fy, u1)
+        back = (A.CORRIDOR_DOOR_HALF, A.CORRIDOR_DOOR_H) if name == "materials" else None   # door to the light corridor
+        shell, fl, ce = A.hall_interior(th, fy, u1, back_door=back)
         wall_m = "blocksDark" if name in ("light", "strata") else ("white" if name == "gi" else "blocksStuds")
         arch.add(f"Hall_{name}_Walls", shell, shell_m(wall_m))
         arch.add(f"Hall_{name}_Floor", fl, M(arch, "mirror" if name == "glass" else ("white" if name == "gi" else "floor")))
@@ -763,8 +766,9 @@ def build(with_strata=True):
     for i, (th, fy, depth, half, hh) in enumerate(ext_specs):
         below = [f2 + h2 for t2, f2, _, _, h2 in ext_specs if abs(t2 - th) < 1e-6 and f2 < fy]
         y0 = max(below) + A.EXT_T if below else A.GROUND_Y - 0.03        # sits on the shell below
+        hole = (A.CORRIDOR_DOOR_HALF, A.CORRIDOR_DOOR_H) if i == 0 else None    # hall 1 -> light corridor
         arch.add(f"HallExterior{i + 1}", A.exterior_shell(th, y0, fy + hh + A.EXT_T, -(half + A.EXT_T), half + A.EXT_T,
-                                                           R_W + depth + A.EXT_T, bottom=y0 > 0.5), M(arch, "blocksDark"))
+                                                           R_W + depth + A.EXT_T, bottom=y0 > 0.5, back_hole=hole), M(arch, "blocksDark"))
     th5, fy5 = A.HALL_ANGLES[4], A.HALL_FLOORS[4]
     under5 = A.HALL_FLOORS[2] + A.HALL_HEIGHT[2] + A.EXT_T              # underside of the gallery shell
     for u in (25.5, 33.5, 41.5):                               # columns under the gallery overhang
@@ -822,6 +826,19 @@ def build(with_strata=True):
     sign("darkroom", [(R_OUT - 0.08) * math.cos(a), 1.5, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
     cameras.append(dict(name="DarkRoom", eye=D(12.8, 1.6, 4.6), target=D(17.0, 1.0, 8.6), fovYDegrees=60))
 
+    # --- light corridor behind hall 1 (museum_arch.corridor; moving Luma lights: museum_rooms/corridor.py) ---
+    room_marks.append(("corridor", len(lights), len(arch.objects), len(detail.objects)))
+    cw, cfl, cce, crev, csill, cshell = A.corridor()
+    arch.add("Corridor_Walls", cw, shell_m("blocksDark"))
+    arch.add("Corridor_Floor", cfl, M(arch, "floor"))
+    arch.add("Corridor_Ceiling", cce, shell_m("blocks"))
+    arch.add("Corridor_Reveal", crev, M(arch, "frame"))
+    arch.add("Corridor_Threshold", csill, M(arch, "stone"))
+    arch.add("Corridor_Shell", cshell, M(arch, "blocksDark"))
+    C = lambda u, y, v: to_world(u, y, v, A.CORRIDOR_THETA)
+    # Plaque inside the entrance on the left wall, facing across (+v), read when walking in.
+    sign("corridor", C(A.CORRIDOR_U0 + 2.2, 1.75, -A.CORRIDOR_HALF + 0.035), 0.0)
+
     # --- roof: stair from the terrace, roof deck with parapets around the drum and the oculus ---
     room_marks.append(("roof", len(lights), len(arch.objects), len(detail.objects)))
     a = A.STAIR_START - 0.32
@@ -863,6 +880,16 @@ def build(with_strata=True):
         halls.append(hall_frame(HALL_IDS[name], signs_text[name][0], th, fy, A.HALL_DEPTH[i], A.HALL_HALF[i], A.HALL_HEIGHT[i]))
     halls.append(dict(hall_frame("darkroom", signs_text["darkroom"][0], A.DARK_THETA, 0.0, A.DARK_ROOM[1] - R_W, A.DARK_ROOM[3], A.DARK_ROOM_H,
                                  door_w=A.DARK_DOOR_W, door_h=A.DARK_DOOR_H), note="dog-leg corridor; room rectangle u 0.6..8.6, v 4..11 (local)"))
+    cor = hall_frame("corridor", signs_text["corridor"][0], A.CORRIDOR_THETA, 0.0, A.CORRIDOR_U1 - R_W, A.CORRIDOR_HALF,
+                     A.CORRIDOR_H, door_w=2 * A.CORRIDOR_DOOR_HALF, door_h=A.CORRIDOR_DOOR_H)
+    door_u = R_W + A.HALL_DEPTH[0]                                    # hall 1 back wall (inner face)
+    cor["door"]["center"] = [round(x, 5) for x in to_world(door_u, 0.0, 0.0, A.CORRIDOR_THETA)]
+    cor["interior"] = {"u": [round(A.CORRIDOR_U0 - R_W, 4), round(A.CORRIDOR_U1 - R_W, 4)],
+                       "note": "entered from hall 1 through its back wall; no drum door"}
+    # Switch on hall 1's back wall, left of the doorway, facing into hall 1.
+    cor["switchAt"] = {"position": [round(x, 4) for x in to_world(door_u - 0.008, 1.1, -(A.CORRIDOR_DOOR_HALF + 0.3), 0.0)],
+                       "normal": [-1.0, 0.0, 0.0], "yaw": -90.0}
+    halls.append(cor)
     halls[5]["range"] = {"front": [0.0, A.RANGE_FRONT], "lane": [A.RANGE_FRONT, A.HALL_DEPTH[5]], "laneHalfWidth": A.RANGE_LANE_HALF,
                          "firingLine": A.RANGE_FRONT + 0.4, "backstop": [A.HALL_DEPTH[5] - 2.5, A.HALL_DEPTH[5]]}
     halls[4]["strataFront"] = {"u": [5.0, 8.0], "note": "STRATA plinths at u 6.1 (world u 17.5); LOD content from u 10 on"}
@@ -885,9 +912,15 @@ def build(with_strata=True):
         a = th - (half + 0.3) / R_OUT
         pos = A.polar(R_OUT - 0.008, a, fy + 1.1)
         yaw = facing_center_deg(a)
+        normal = [round(-math.cos(a), 4), 0.0, round(-math.sin(a), 4)]
+        rocker = A.polar(R_OUT - 0.016, a, fy + 1.1)
+        if "switchAt" in hall:                         # entrance not in the drum (light corridor)
+            at = hall.pop("switchAt")
+            pos, normal, yaw = at["position"], at["normal"], at["yaw"]
+            rocker = [pos[0] + 0.008 * normal[0], pos[1], pos[2] + 0.008 * normal[2]]
         detail.add(f"Switch_{hall['id']}", box(0.086, 0.086, 0.012), M(detail, "switch"), pos, yaw)
-        detail.add(f"SwitchRocker_{hall['id']}", box(0.026, 0.048, 0.014), M(detail, "switch"), A.polar(R_OUT - 0.016, a, fy + 1.1), yaw)
-        switches.append({"id": hall["id"], "position": [round(x, 4) for x in pos], "normal": [round(-math.cos(a), 4), 0.0, round(-math.sin(a), 4)],
+        detail.add(f"SwitchRocker_{hall['id']}", box(0.026, 0.048, 0.014), M(detail, "switch"), rocker, yaw)
+        switches.append({"id": hall["id"], "position": [round(x, 4) for x in pos], "normal": normal,
                          "lights": [l["id"] for l in lights if l.get("room") == hall["id"]],
                          "emissive": [{"model": f, "node": n} for f, n in sorted(room_nodes.get(hall["id"], ()))], "on": True})
 
@@ -1071,6 +1104,9 @@ def split_detail_by_hall(detail):
     museum_rooms/range.py) gets its own cell too; its weapons stream with it (WalkRange::stream)."""
     halls = [(name, hall_bounds(th, fy), th, fy) for name, th, fy in HALLS]
     halls.append(("range", range_hall_bounds(), A.HALL_ANGLES[5], A.HALL_FLOORS[5]))
+    clo, chi = A.corridor_bounds(0.05)
+    clo[0] = round(A.CORRIDOR_U0, 3)        # from the doorway's outer face: hall 1's switch stays in hall 1
+    halls.append(("corridor", (clo, chi), A.CORRIDOR_THETA, 0.0))
     for name, (lo, hi), th, fy in halls:
         inside = lambda t: all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
         part = Scene()
@@ -1081,7 +1117,7 @@ def split_detail_by_hall(detail):
             continue
         file = f"detail_{name}.gltf"
         part.write(OUT / file)
-        door = to_world(ROOM_U0 - 0.35, fy, 0, th)
+        door = to_world(ROOM_U0 - 0.35, fy, 0, th) if name != "corridor" else to_world(A.CORRIDOR_U0, 0.0, 0.0, th)
         STREAM_CELLS.append((name, f"detail-{name}", file, (lo, hi), (door, to_world(-1, 0, 0, th))))
     in_any_hall = lambda t: any(all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3)) for _, (lo, hi), _, _ in halls)
     rest = Scene()
@@ -1127,7 +1163,7 @@ def add_streaming(r, with_strata):
 
 TOUR_ORDER = ["Atrium", "Oculus", "DarkRoom", "Hall1-Materials", "Ramp", "Hall2-Luma", "Landing-Hall3", "Hall3-GI",
               "Hall4-Glass", "*Mirror", "Door-Hall5", "Hall5-STRATA", "Hall5-LOD", "Hall6-Range", "Hall6-VIVID-Portraits",
-              "Hall6-VIVID-Closeup", "Hall6-VIVID-Walkers", "RoofStair", "Terrace", "Roof"]
+              "Hall6-VIVID-Closeup", "Hall6-VIVID-Walkers", "Corridor-Lights", "RoofStair", "Terrace", "Roof"]
 
 
 def tour(cameras, dolly=1.4, seconds=5.0):

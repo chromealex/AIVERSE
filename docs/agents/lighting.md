@@ -131,3 +131,13 @@ the targets; `Renderer3DModels.cpp` skips the water-only reflection culls when
 `planarMirrorPass_`. Water reflection (`renderReflection`, `waterReflect` in LightShaders.h) is
 unchanged. Keep the clip-space x flip in the pass and `u = 1 - u` in both surface shaders in
 sync. Handoff: `docs/handoffs/museum-mirror-2026-11-29.md`.
+
+## Luma Exact tier and light corridor (2026-11-29, branch museum/corridor)
+
+Many moving lights use Luma `quality:"exact"` (full resolution, all cluster candidates, per-light
+shadow rays for `castsShadows` sources, passthrough denoise) with a bounded fitted cluster grid
+(`lumaFitClusterConfig`, `cellSize.w = 1`). `compose:"staticGrid"` keeps the baked static grid and
+lets Luma add disjoint dynamic sources; `region` limits Luma shadow geometry. Keep the Exact
+branches of the four direct kernels (LumaWeaveVulkanShaders.h, LumaWeaveFullscreenMetalShader.h,
+LumaWeavePbrMetalShader.h) and the two denoise passthroughs in step. Moving light data:
+`LumaLightChoreography.h`. Handoff: `docs/handoffs/museum-corridor-2026-11-29.md`.

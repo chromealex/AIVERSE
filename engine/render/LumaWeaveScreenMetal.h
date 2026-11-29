@@ -43,12 +43,15 @@ struct LumaScreenSettings {
     float spatialDepthTolerance=.004f;
     float historyColorClamp=2.0f;
     float cameraCutMetres=2.0f;
+    // Accepts the Exact estimator (dispatch samples = 0): full candidate
+    // evaluation, per-candidate shadow rays, passthrough "denoise".
+    bool exact=false;
 };
 
 class LumaWeaveScreenMetal {
 public:
     static constexpr uint32_t kMarker=0x4c534d46u; // "LSMF"
-    static constexpr uint32_t kAbsolutePixelCap=65536;
+    static constexpr uint32_t kAbsolutePixelCap=3840u*2160u; // Exact runs at view resolution
 
     struct ScreenParams {
         mat4 invVP{};
@@ -151,7 +154,7 @@ public:
         lightBuffer_={};clusterBuffer_={};indexBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
         raw_={};for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
-        sourcePacket_={};settings_={};
+        sourcePacket_={};settings_={};worstCandidates_=worstShadowCasters_=0;
         sourcesReady_=geometryReady_=historyValid_=false;
         confirmedShaded_=pendingShaded_=false;
         sourceRevision_=geometryRevision_=serial_=pendingSerial_=0;
@@ -189,6 +192,10 @@ public:
     uint64_t clusterGeneration() const{return sourcePacket_.clusterGeneration;}
     uint64_t geometryRevision() const{return geometryRevision_;}
     size_t sourceCount() const{return sourcePacket_.lights.size();}
+    // Most candidates / shadow casters one receiver can evaluate: the worst
+    // cluster when the grid is bounded (encloses every source), else all.
+    size_t worstCandidates() const{return worstCandidates_;}
+    size_t worstShadowCasters() const{return worstShadowCasters_;}
     uint32_t width() const{return width_;}
     uint32_t height() const{return height_;}
     const LumaScreenSettings& settings() const{return settings_;}
@@ -240,6 +247,15 @@ public:
         dev_->destroyBuffer(indexBuffer_);
         lightBuffer_=lights;clusterBuffer_=cells;indexBuffer_=indices;
         sourcePacket_=std::move(staged);
+        {
+            const bool bounded=sourcePacket_.uniforms.cellSize.w>.5f;
+            size_t casters=0;
+            for(const auto& l:sourcePacket_.lights)casters+=l.settings.z>.5f;
+            size_t worst=bounded?0:sourcePacket_.lights.size();
+            if(bounded)for(const auto& cell:sourcePacket_.cells)
+                worst=std::max<size_t>(worst,(cell.flags&1u)?sourcePacket_.lights.size():cell.count);
+            worstCandidates_=worst;worstShadowCasters_=std::min(worst,casters);
+        }
         sourceRevision_=packet.sourceRevision;
         sourcesReady_=true;
         historyValid_=false; // source identity/energy may have changed
@@ -322,11 +338,13 @@ public:
         if(surface.any() && !surface.complete())return result;
         if(!ready()||busy()||!sourcesReady_||!geometryReady_||
            !raw_.valid()||!sceneDepth.valid()||!sceneWidth||!sceneHeight||
-           !finite3(eye)||samples<1||samples>settings_.maxSamples||
+           !finite3(eye)||(samples<1&&!settings_.exact)||samples>settings_.maxSamples||
            !dev_->canUpdateSharedBuffers())return result;
         const uint64_t pixels=uint64_t(width_)*height_;
         const uint64_t sources=sourcePacket_.lights.size();
-        if(pixels*(uint64_t(samples)+1u)*sources>settings_.maxCandidateEvaluations)
+        const bool exact=samples==0;   // Exact estimator: see LumaScreenSettings::exact
+        if(exact ? pixels*uint64_t(worstCandidates_)>settings_.maxCandidateEvaluations :
+                   pixels*(uint64_t(samples)+1u)*sources>settings_.maxCandidateEvaluations)
             return result; // correctness-preserving admission failure
         // ALWAYS write the opposite ping-pong slot, even on the very first
         // frame or after invalidation. The denoiser binds oldFiltered as
@@ -384,13 +402,13 @@ public:
         DenoiseParams denoise;
         denoise.current=p;
         denoise.prevVP=previousVP_;
-        bool historic=historyValid_ && length(eye-previousEye_)<=settings_.cameraCutMetres;
+        bool historic=!exact && historyValid_ && length(eye-previousEye_)<=settings_.cameraCutMetres;
         denoise.history={historic?1.f:0.f,settings_.maxHistoryWeight,
                          settings_.normalAgreement,settings_.depthThreshold};
         // Optional PRISMA object velocity (signed RG, B = object mask) for
         // the history of moving objects; camera reprojection elsewhere.
         denoise.spatial={settings_.spatialDepthTolerance,settings_.historyColorClamp,
-                         settings_.cameraCutMetres,objectVelocity.valid()?1.f:0.f};
+                         exact?-1.f:settings_.cameraCutMetres,objectVelocity.valid()?1.f:0.f};
         const gfx::TextureHandle velocityInput=objectVelocity.valid()?objectVelocity:raw_;
         if(!dev_->beginCompute(shaded?pbrDenoise_:denoise_)) {
             // The DIRECT encoder was already submitted. Even on denoiser
@@ -429,8 +447,8 @@ public:
         const bool async=queueFence(currentVP,eye,dst,true);
         pendingShaded_=shaded;
         result={true,async,pendingSerial_,sourceRevision_,geometryRevision_,
-                width_,height_,samples,pixels*samples,
-                pixels*(uint64_t(samples)+1u)*sources,shaded};
+                width_,height_,samples,exact?pixels*worstShadowCasters_:pixels*samples,
+                exact?pixels*worstCandidates_:pixels*(uint64_t(samples)+1u)*sources,shaded};
         return result;
     }
 
@@ -574,6 +592,7 @@ private:
     LumaScreenSettings settings_{};
     uint32_t width_=0,height_=0,confirmedWidth_=0,confirmedHeight_=0;
     uint32_t nodeCount_=0,confirmedIndex_=0,pendingIndex_=0;
+    size_t worstCandidates_=0,worstShadowCasters_=0;
     uint64_t sourceRevision_=0,geometryRevision_=0,serial_=0,pendingSerial_=0;
     mat4 previousVP_{},pendingVP_{};
     float3 previousEye_{},pendingEye_{};

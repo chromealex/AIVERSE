@@ -24,12 +24,17 @@ struct LumaClusterConfig {
     int nx=8,ny=4,nz=8;
     uint32_t maxFastPerCell=48;
     size_t maxFastReferences=1u<<20;
+    // Opt-in: when every source's bounds lie inside the grid, receivers outside
+    // it get no light (no full scan). Ignored (stays conservative) otherwise.
+    bool bounded=false;
 };
 
 struct LumaClusterBuildStats {
     size_t clusters=0,sources=0;
     size_t occupied=0,overflows=0;
     size_t references=0,spatialTests=0;
+    size_t maxCellLights=0;     // largest per-cluster total (fast list + overflow)
+    bool bounded=false;         // every source's bounds lie inside the grid
     uint64_t registryRevision=0;
 };
 
@@ -49,6 +54,7 @@ struct LumaClusterCsrPacket {
     LumaClusterConfig config{};
     uint64_t sourceRevision=0;
     uint64_t buildGeneration=0;
+    bool bounded=false; // grid encloses every source: receivers outside get no light
     std::vector<LumaGpuClusterEntry> cells;
     std::vector<uint32_t> indices;
 };
@@ -81,17 +87,20 @@ public:
         stats.sources=sources.lights().size();
         stats.registryRevision=sources.revision();
         size_t used=0;
+        bool bounded=config.bounded;
         const auto axis=[](float3 v,int a){return a==0?v.x:a==1?v.y:v.z;};
         const int dims[3]={config.nx,config.ny,config.nz};
         for(uint32_t id=0;id<sources.lights().size();++id) {
             const auto& light=sources.lights()[id];
+            const auto box=lumaLightBounds(light); // tubes reach past their radius
             int lower[3]={},upper[3]={};
             bool intersectsGrid=true;
             for(int a=0;a<3;++a) {
-                const double low=(double(axis(light.position,a))-light.radius-
+                const double low=(double(axis(box.min,a))-
                                   axis(config.origin,a))/axis(config.cellSize,a);
-                const double high=(double(axis(light.position,a))+light.radius-
+                const double high=(double(axis(box.max,a))-
                                    axis(config.origin,a))/axis(config.cellSize,a);
+                if(low<0 || high>=dims[a])bounded=false;
                 if(high<0 || low>=dims[a]){intersectsGrid=false;break;}
                 lower[a]=int(std::clamp(std::floor(low),0.0,double(dims[a]-1)));
                 upper[a]=int(std::clamp(std::floor(high),0.0,double(dims[a]-1)));
@@ -112,7 +121,8 @@ public:
                                              p-double(axis(hi,a))});
                     dsquared+=d*d;
                 }
-                if(dsquared>double(light.radius)*light.radius)continue;
+                if(light.kind!=LumaLightKind::Tube &&
+                   dsquared>double(light.radius)*light.radius)continue;
                 const size_t linear=size_t(x)+size_t(config.nx)*
                                     (size_t(y)+size_t(config.ny)*size_t(z));
                 auto& b=buckets[linear];
@@ -129,6 +139,7 @@ public:
         std::vector<uint32_t> nextIndices;
         nextIndices.reserve(used);
         for(const auto& b:buckets) {
+            stats.maxCellLights=std::max<size_t>(stats.maxCellLights,b.total);
             if(b.total)++stats.occupied;
             if(b.overflow)++stats.overflows;
             next.push_back({uint32_t(nextIndices.size()),uint32_t(b.indices.size()),
@@ -136,11 +147,13 @@ public:
             nextIndices.insert(nextIndices.end(),b.indices.begin(),b.indices.end());
         }
         stats.references=nextIndices.size();
+        stats.bounded=bounded;
         if(buildGeneration_==std::numeric_limits<uint64_t>::max())
             throw std::overflow_error("LumaWeave cluster build generation exhausted");
         cells_.swap(next);
         fast_.swap(nextIndices);
         config_=config;
+        bounded_=bounded;
         revision_=sources.revision();
         ++buildGeneration_;
         return stats;
@@ -150,6 +163,7 @@ public:
     uint64_t sourceRevision() const {return revision_;}
     uint64_t buildGeneration() const {return buildGeneration_;}
     LumaClusterConfig config() const {return config_;}
+    bool bounded() const {return bounded_;}
     size_t references() const {return fast_.size();}
 
     LumaClusterCsrPacket exportCsr(const LumaWeaveRegistry& registry) const {
@@ -159,6 +173,7 @@ public:
         result.config=config_;
         result.sourceRevision=revision_;
         result.buildGeneration=buildGeneration_;
+        result.bounded=bounded_;
         result.indices=fast_;
         result.cells.reserve(cells_.size());
         for(const auto& c:cells_) result.cells.push_back(
@@ -180,7 +195,10 @@ public:
         const int x=index(p.x,config_.origin.x,config_.cellSize.x,config_.nx);
         const int y=index(p.y,config_.origin.y,config_.cellSize.y,config_.ny);
         const int z=index(p.z,config_.origin.z,config_.cellSize.z,config_.nz);
-        if(x<0||y<0||z<0)return {}; // outside index: full slow path, never black
+        if(x<0||y<0||z<0) { // outside: no light when bounded, else full slow path
+            if(bounded_)return {{},false,0};
+            return {};
+        }
         const auto& cell=cells_[size_t(x)+size_t(config_.nx)*
                                (size_t(y)+size_t(config_.ny)*size_t(z))];
         if (!cell.count) return {{},cell.overflow,cell.total};
@@ -194,6 +212,48 @@ private:
     std::vector<Cell> cells_;
     std::vector<uint32_t> fast_;
     uint64_t revision_=0,buildGeneration_=0;
+    bool bounded_=false;
 };
+
+// Grid that encloses every source's bounds (so receivers outside it get no
+// light and never fall back to a full registry scan), with cubic cells of
+// about `targetCell` metres, enlarged until the cell count fits kMaxCells.
+// No sources: a single cell at the origin.
+inline LumaClusterConfig lumaFitClusterConfig(const LumaWeaveRegistry& sources,
+                                              float targetCell=1.0f,
+                                              uint32_t maxFastPerCell=LumaWeaveClusters::kMaxFastPerCell) {
+    LumaClusterConfig config;
+    config.maxFastPerCell=maxFastPerCell;
+    config.maxFastReferences=LumaWeaveClusters::kMaxCells*maxFastPerCell;
+    config.bounded=true;
+    if(!std::isfinite(targetCell)||targetCell<.25f)targetCell=.25f;
+    if(sources.lights().empty()) {
+        config.cellSize={targetCell,targetCell,targetCell};config.nx=config.ny=config.nz=1;
+        return config;
+    }
+    float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f};
+    for(const auto& light:sources.lights()) {
+        const auto b=lumaLightBounds(light);
+        lo={std::min(lo.x,b.min.x),std::min(lo.y,b.min.y),std::min(lo.z,b.min.z)};
+        hi={std::max(hi.x,b.max.x),std::max(hi.y,b.max.y),std::max(hi.z,b.max.z)};
+    }
+    // Pad half a millimetre-scale margin so bounds on a cell face stay inside.
+    const float pad=1e-3f;
+    lo=lo-float3{pad,pad,pad};hi=hi+float3{pad,pad,pad};
+    const float3 extent=hi-lo;
+    float cell=targetCell;
+    for(int attempt=0;attempt<64;++attempt) {
+        const int nx=std::max(1,int(std::ceil(extent.x/cell)))+1;
+        const int ny=std::max(1,int(std::ceil(extent.y/cell)))+1;
+        const int nz=std::max(1,int(std::ceil(extent.z/cell)))+1;
+        if(nx<=256&&ny<=256&&nz<=256&&uint64_t(nx)*ny*nz<=LumaWeaveClusters::kMaxCells) {
+            config.origin=lo;config.cellSize={cell,cell,cell};
+            config.nx=nx;config.ny=ny;config.nz=nz;
+            return config;
+        }
+        cell*=1.15f;
+    }
+    throw std::invalid_argument("LumaWeave sources span too large a volume for the cluster grid");
+}
 
 } // namespace aiverse::render

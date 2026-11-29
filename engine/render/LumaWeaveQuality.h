@@ -3,6 +3,10 @@
 // target resolution/sample count shrink to a strict upper bound instead of
 // truncating light counts or casting unbudgeted rays.
 // This is an opt-in capability policy, NOT a claimed FPS performance tier.
+// Exact is the deterministic tier: full view resolution, EVERY candidate light
+// of the receiver's cluster evaluated (no light sampling), one shadow ray per
+// shadow-casting candidate, no spatial blur and no temporal history. Its cost
+// is bounded by the bounded cluster grid's worst cell, not the registry size.
 #pragma once
 #include "LumaWeaveScreenMetal.h"
 #include <algorithm>
@@ -13,7 +17,12 @@
 
 namespace aiverse::render {
 
-enum class LumaWeaveQuality : uint8_t { Off=0, Mobile=1, Balanced=2, High=3, Ultra=4 };
+enum class LumaWeaveQuality : uint8_t { Off=0, Mobile=1, Balanced=2, High=3, Ultra=4, Exact=5 };
+
+// Material (GGX) receiver tiers.
+inline bool lumaWeavePbrTier(LumaWeaveQuality q) {
+    return q==LumaWeaveQuality::High || q==LumaWeaveQuality::Ultra || q==LumaWeaveQuality::Exact;
+}
 
 struct LumaWeaveDecision {
     bool admitted=false;
@@ -42,19 +51,48 @@ public:
             case LumaWeaveQuality::Ultra:
                 cfg.maxPixels=65536;cfg.maxSamples=8;cfg.maxCandidateEvaluations=128000000;
                 cfg.maxHistoryWeight=.92f;break;
+            case LumaWeaveQuality::Exact:
+                // Up to 3840x2160 at full resolution; 2 G candidate evaluations
+                // (e.g. 1080p x 1000 candidates per receiver) before rejection.
+                cfg.maxPixels=LumaWeaveScreenMetal::kAbsolutePixelCap;cfg.maxSamples=1;
+                cfg.maxCandidateEvaluations=2000000000ULL;cfg.maxHistoryWeight=0;
+                cfg.exact=true;break;
         }
         return cfg;
     }
 
+    // worstCandidates: the most lights any receiver can evaluate (the worst
+    // cluster of a bounded grid, otherwise every source). Exact only.
     static LumaWeaveDecision choose(LumaWeaveQuality quality,
                                    uint32_t viewWidth,uint32_t viewHeight,
                                    size_t sources,
-                                   const LumaScreenSettings& limits) {
+                                   const LumaScreenSettings& limits,
+                                   size_t worstCandidates=SIZE_MAX,
+                                   size_t worstShadowCasters=SIZE_MAX) {
         LumaWeaveDecision result;
         if(quality==LumaWeaveQuality::Off || !viewWidth || !viewHeight ||
            viewWidth>16384||viewHeight>16384 ||
            sources>LumaWeaveRegistry::kMaxSources)
             return result;
+        if(quality==LumaWeaveQuality::Exact) {
+            // Never reduced: a lower resolution would bring back the blocky,
+            // shimmering upsampling this tier exists to avoid. Reject instead.
+            if(!limits.exact)return result;
+            const uint64_t pixels=uint64_t(viewWidth)*viewHeight;
+            const uint64_t candidates=std::min<uint64_t>(worstCandidates,sources);
+            const uint64_t casters=std::min<uint64_t>(worstShadowCasters,candidates);
+            const uint64_t checksCap=std::min(settingsFor(quality).maxCandidateEvaluations,
+                                              limits.maxCandidateEvaluations);
+            if(pixels>std::min(settingsFor(quality).maxPixels,limits.maxPixels) ||
+               pixels*candidates>checksCap)return result;
+            result.admitted=true;
+            result.width=viewWidth;result.height=viewHeight;
+            result.samples=0;result.downsample=1;
+            result.worstCandidateEvaluations=pixels*candidates;
+            result.maximumShadowRays=pixels*casters;
+            result.outputBytes=size_t(pixels)*5u*8u;
+            return result;
+        }
         // Keep a full registry full-scan worst-case budget, even when most
         // clusters are tiny. This prevents overflowing/outside clusters from
         // silently doing O(screenPixels * everyLight) unbounded work.

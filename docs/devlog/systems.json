@@ -1294,6 +1294,12 @@
           "date": "2026-11-29",
           "title": "Честные плоские зеркала на любой плоскости (стены, потолки): отдельный проход с косой ближней плоскостью, данные planarMirrors",
           "titleEn": "Exact planar mirrors on any plane (walls, ceilings): a dedicated pass with an oblique near plane, planarMirrors data"
+        },
+        {
+          "status": "in-progress",
+          "date": "2026-11-29",
+          "title": "Luma Exact: 1000 движущихся источников без шума (полное разрешение, все кандидаты кластера, тени по лучу) поверх запечённой сетки; коридор света в музее",
+          "titleEn": "Luma Exact: 1000 moving lights without noise (full resolution, every cluster candidate, ray-traced shadows) over the baked grid; museum light corridor"
         }
       ],
       "taglineEn": "Lighting and global illumination",

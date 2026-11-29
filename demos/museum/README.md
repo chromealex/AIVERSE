@@ -14,6 +14,7 @@ TerraWeave meadow grass, lit by the sun through the oculus with volumetric shaft
 | Hall 4 | 6.75 m | glass and reflections: tinted glass on a mirror floor (SSR), a true planar mirror on the back wall, chrome |
 | Hall 5 | 9 m | STRATA virtual geometry: three sculptures, 1.4 M triangles (GeometryScene, STRATA on); 38 m LOD gallery behind them |
 | Hall 6 | 1.125 m | animation area (12 x 12 m): VIVID digital humans — four portrait busts (skin, eyes, hair, idle face and expressions) and two walking figures (MotionWeave walk, IK feet, clip blending); a 30 m shooting range lane with firing line and backstop |
+| Light corridor | 0 m | 1000 moving coloured lights (Luma Exact: every light evaluated per pixel, no sampling noise), 16 of them cast ray-traced shadows of the pillars; behind hall 1's back wall, 48 m long |
 | Dark room | 0 m | eye adaptation (auto exposure): dog-leg corridor off the atrium, dim exhibits, star ceiling |
 | Terrace | 11.25 m | view down into the atrium; a stair continues to the roof |
 | Roof | 15.4 m | roof deck with parapets around the drum and the oculus, sky, landscape to the horizon |
@@ -120,6 +121,13 @@ sketchfab.com.
 - Lighting: point lights in the static light grid with baked cube shadows (≤ 32 lights) instead of
   Luma. Luma's screen-space light buffer is capped at 32–64 k pixels (1/8 of 1080p), which looked
   pixelated and shimmered while moving; the grid is per-pixel at full resolution.
+- Light corridor (behind hall 1's back wall, camera `Corridor-Lights`, switch left of its door):
+  1000 moving Luma sources from recipe `"movingLights"` (`engine/render/LumaLightChoreography.h`,
+  data in `tools/renderbench/museum_rooms/corridor.py`), shaded with Luma `quality:"exact"` —
+  full resolution, every light of a cluster evaluated, no light sampling, no temporal history, so
+  nothing flickers — composed over the museum's static grid (`compose:"staticGrid"`; the 32 grid
+  lights are unchanged). Only the corridor's triangles cast Luma shadows (`region`). Metal/Vulkan;
+  on GL the corridor shows the light glows only. Lights follow the frame clock (`--video` fixed steps).
 
 ## Content streaming
 
