@@ -161,10 +161,21 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-look",
+      "aiverse-shader-graph"
+    ],
+    "mcp_tools": [
+      "material_subsurface_catalog",
+      "material_set",
+      "material_apply"
+    ],
+    "studio_panels": [
+      "materials"
+    ],
+    "studio_methods": [
+      "studio.materialPatch"
+    ]
   },
   "test_reports": []
 }
