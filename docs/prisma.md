@@ -4483,3 +4483,63 @@ rtDenoiseReason`; renderbench report `rtReflections.{bounces, meanPathLength, de
 
 Sweeps: `tools/renderbench/rt_reflections.command "" denoise` / `"" bounces`, `RT_BOUNCES=2 RT_DENOISE=0 ...`.
 Details, tests and limits: `docs/handoffs/rt-denoise-2026-11-29.md`.
+
+### Glass, alpha test, hit lighting rest, quality tiers (2026-11-29, rt/shading-complete)
+
+**Glass** (`glass`, default false; `glassLayers` 1..4, default 4; `glassTint` 0..1, default 1). Transparent
+objects (`kDrawTransparent`, blended materials, tint alpha < 1; TLAS mask bit1) are built non-opaque in the TLAS.
+With `glass` the reflection rays run a candidate loop over mask opaque | transparent | alpha-tested (Vulkan
+`rayQueryProceedEXT` / `rayQueryConfirmIntersectionEXT`, Metal `intersection_query` + `commit_triangle_intersection`):
+opaque and alpha-tested candidates commit (alpha test against the material's `alphaCutoff` and base texture), glass
+candidates are kept — the nearest `glassLayers` in front of the final opaque hit, sorted by distance. Front to back:
+`radiance += T (alpha · body + envSpec)`, `T *= (1 - alpha)(1 - Ws) mix(1, base, alpha · glassTint)`, where body =
+direct + diffuse ambient + emissive of the layer and `envSpec = env · Ws` is the layer's own reflection weighted by
+its split-sum Fresnel (F0 0.04 for dielectrics); then the opaque hit (or, when the ray leaves the TLAS behind glass,
+the environment / box probe in the mirror direction). A solid glass object is two layers (front and back face).
+Glass is traced on the first segment only (with `bounces` > 1 the path behind the glass continues as before);
+glass pixels themselves are not reflectors (the G-buffer holds opaque surfaces). Without `glass` the rays keep
+mask opaque | alpha-tested: frames are byte-identical to before.
+
+**Alpha-tested geometry** (foliage, cutouts; mask bit2) was already non-opaque and alpha-tested in every trace
+(reflection, bounce, shadow, AO rays); `rt_shading_complete_vulkan` B checks that the hole of a cutout shows the
+wall behind it in the mirror.
+
+**Hit lighting, the rest.** Point / spot lights at hits take TLAS shadow rays with `shadowRays` on Metal too
+(`AIVERSE_LIGHT_SHADOW` hook in the MSL `dynLight`, `LightShaders.h`). **LumaWeave**: while a LumaWeave post chain is
+on and has published sources, `LumaWeavePostProcess::acceptRayTracing` adds its packet (lights, cluster CSR,
+candidates) to `RtFrameResources::luma`; hits evaluate every candidate of their cluster with LumaWeave's own
+`lumaPbrReflected` (shader text reused, not copied), shadow-casting lights through the TLAS with `shadowRays`
+(`lumaLights`, default true). **AO at hits** (`hitAo`, default false; `hitAoRays` 1..2, `hitAoRadius` 0 = the
+`ambientOcclusion` radius or 1, `hitAoStrength` 0.5): short cosine rays around the hit normal, occluded share
+weighted by `1 - t / radius`; the hit radiance is scaled by it, as PRISMA SSAO scales the raster pixel — use it
+with `ambientOcclusion`. Fog and exposure: the kernel fogs the reflected segment with the model shader's fog, the
+composite scales the replaced term by the view-ray transmittance (total = the model fog over the whole path); the
+composite runs on scene-linear radiance before exposure / tone mapping, like the raster pixels. Not at hits:
+PRISMA local fog volumes, per-object baked probe SH.
+
+**Quality tiers.** Device ceiling `gfx::rayTracingTierFor` (`GpuTier.h`): no ray tracing / bindless tables or a
+weak mobile GPU -> Off (the effect asks for nothing, SSR / raster as without it), other mobile GPUs -> Hybrid (full
+mode is lowered to hybrid), desktop -> Full. `adaptive` (default true) + `gpuBudgetMs` (16.7): the view's completed
+GPU timings (`Prisma::acceptViewGpuTiming`, fed by hosts with `GpuTimingRouter`; never CPU frame time) drive
+`RtQualityGovernor` (`QualityGovernor.h`): 0 authored, 1 bounces 1, 2 denoise iterations <= 2 and 1 sample, 3
+resolution x0.75, 4 maxRoughness <= 0.35 and no shadow rays, 5 full -> hybrid, 6 resolution 0.25, 7 off (SSR).
+Down after 20 samples over budget, up after 120 samples below 65 % of it (x2 for every step up that had to be
+taken back, up to x64), at least 20 samples between changes — no flicker. Without timings the authored settings
+run unchanged. Presets: `"quality": "low" | "medium" | "high" | "ultra"` (keys next to it win):
+
+| preset | mode | resolutionScale | maxRoughness | spp | bounces | denoiseIterations | shadowRays | glass (layers) | hitAo (rays) |
+|---|---|---|---|---|---|---|---|---|---|
+| low | hybrid | 0.25 | 0.30 | 1 | 1 | 1 | off | off | off |
+| medium | hybrid | 0.5 | 0.40 | 1 | 1 | 2 | off | on (2) | off |
+| high | hybrid | 0.5 | 0.50 | 1 | 2 | 3 | on | on (4) | on (1) |
+| ultra | full | 1.0 | 0.60 | 2 | 3 | 4 | on | on (4) | on (2) |
+
+Report (`PrismaStats`, renderbench `rtReflections`): `glass`, `hitAo`, `lumaLights` (count), `tier`, `tierCeiling`,
+`quality`, `governorLevel`, `governorChanges`, `governorGpuMs`, applied scale / roughness / iterations / shadow rays.
+
+```json
+{"type": "rayTracedReflections", "quality": "high", "glass": true, "hitAo": true}
+```
+
+Captures: `tools/renderbench/rt_reflections.command "" glass` / `"" quality`, `RT_QUALITY=ultra RT_GLASS=1
+RT_HIT_AO=1 ...` on any scene. Details, tests and limits: `docs/handoffs/rt-shading-complete-2026-11-29.md`.

@@ -946,7 +946,7 @@
     {
       "id": "G1",
       "area": "Отражения: SSR, боксовые пробы, аппаратные RT-отражения",
-      "scope": "PRISMA screenSpaceReflections на G-буфере поверхностей, боксовые reflection probes, rayTracedReflections (hybrid/full, ray query Vulkan + Metal, отскоки, денойзер) с освещением в точке попадания из растровых данных (light grid / per-pixel lights, dynamic GI, пробы, туман); цепочка RT -> SSR -> проба -> окружение",
+      "scope": "PRISMA screenSpaceReflections на G-буфере поверхностей, боксовые reflection probes, rayTracedReflections (hybrid/full, ray query Vulkan + Metal, отскоки, денойзер, стекло до 4 слоёв, альфа-тест) с освещением в точке попадания из растровых данных (light grid / per-pixel lights c теневыми лучами, LumaWeave, dynamic GI, пробы, AO по TLAS, туман); ступени Off/Hybrid/Full по GPU, авто-ограничение по времени GPU, пресеты quality; цепочка RT -> SSR -> проба -> окружение",
       "acceptance": "Отражения совпадают по яркости с растровыми объектами в пределах ±15 %, на устройствах без RT кадр тот же, что без эффекта; проверено на Vulkan и Metal",
       "status": "partial",
       "libraries": [],
@@ -958,16 +958,20 @@
         "rt_hit_lighting_vulkan",
         "rt_gbuffer_vulkan",
         "ssr_shader_compile",
-        "reflection_probes_unit"
+        "reflection_probes_unit",
+        "rt_shading_complete_vulkan",
+        "rt_quality_governor"
       ],
-      "gameReady": "В main с интеграцией integration/rt-20261129 (museum/ssr, museum/probes, rt/accel, rt/materials, rt/reflections, rt/denoise, освещение в точке попадания). Проверено только на Linux lavapipe (Vulkan, программный ray query). MSL (RT-ядро, денойзер, пробы, 4-выходной G-буфер) не компилировался: нужен первый прогон на Mac до релиза. Нет в попаданиях: кластеры LumaWeave, SH проб на объект, SSAO; в помещениях нужен shadowRays.",
+      "gameReady": "В main с интеграцией integration/rt-20261129; ветка rt/shading-complete (не в main): стекло и прозрачные в отражениях, альфа-тест, свет LumaWeave и AO в попадании (музей зал 4 с SSAO: RT/растр в пределах ±10 %), теневые лучи ламп на Metal, ступени качества с гистерезисом. Проверено только на Linux lavapipe (Vulkan, программный ray query). MSL (RT-ядро со стеклом/AO/LumaWeave, денойзер, пробы, 4-выходной G-буфер) не компилировался: нужен первый прогон на Mac до релиза. Нет в попаданиях: SH проб на объект, локальный туман PRISMA; стекло только на первом сегменте пути; LumaWeave в попадании проверен пакетом без экранного прохода LumaWeave.",
       "code": [
         "engine/render/RtReflections.h",
         "engine/render/RtReflectionShaders.h",
         "engine/render/RtReflectionShadersMetal.h",
         "engine/render/RtReflectionComposite.h",
         "engine/render/RtDenoise.h",
-        "engine/render/ReflectionProbes.h"
+        "engine/render/ReflectionProbes.h",
+        "engine/render/QualityGovernor.h",
+        "engine/gfx/GpuTier.h"
       ]
     }
   ],

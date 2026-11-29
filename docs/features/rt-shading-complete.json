@@ -1,0 +1,173 @@
+{
+ "schema": 1,
+ "id": "rt-shading-complete",
+ "owner": "render",
+ "changed_paths": [
+  "CMakeLists.txt",
+  "apps/renderbench/Bench.h",
+  "docs/features/rt-shading-complete.json",
+  "engine/gfx/GpuTier.h",
+  "engine/render/LightShaders.h",
+  "engine/render/LumaWeavePostProcess.h",
+  "engine/render/Prisma.cpp",
+  "engine/render/Prisma.h",
+  "engine/render/PrismaData.cpp",
+  "engine/render/PrismaData.h",
+  "engine/render/QualityGovernor.cpp",
+  "engine/render/QualityGovernor.h",
+  "engine/render/RtReflectionShaders.h",
+  "engine/render/RtReflectionShadersMetal.h",
+  "engine/render/RtReflections.cpp",
+  "engine/render/RtReflections.h",
+  "engine/render/RtScene.cpp",
+  "tests/render/rt_quality_governor.cpp",
+  "tests/render/rt_shading_complete_vulkan.cpp",
+  "tools/renderbench/rt_reflections.command",
+  "tools/renderbench/rt_reflections_scene.py"
+ ],
+ "traits": {
+  "editable": false,
+  "simulation": false,
+  "visible": true,
+  "runtime": true
+ },
+ "checks": {
+  "implementation": {
+   "status": "pass",
+   "note": "Glass layers + alpha test in the reflection candidate loop (GLSL + MSL), MSL lamp shadow hook, LumaWeave lights and TLAS AO at hits, RT tiers + RtQualityGovernor + PRISMA quality presets. Vulkan verified on lavapipe; MSL written, not compiled.",
+   "evidence": [
+    "docs/handoffs/rt-shading-complete-2026-11-29.md",
+    "engine/render/RtReflectionShaders.h",
+    "engine/render/QualityGovernor.cpp"
+   ]
+  },
+  "architecture": {
+   "status": "pass",
+   "note": "Shared engine/gfx + engine/render + PRISMA code, no genre checks; LumaWeave formulas reused from its shader text; new flags off keep frames byte-identical (md5 against the main binary).",
+   "evidence": [
+    "docs/handoffs/rt-shading-complete-2026-11-29.md"
+   ]
+  },
+  "native_api": {
+   "status": "pass",
+   "note": "RtReflectionView glass / hitAo / lumaLights, RtFrameResources::luma, gfx::rayTracingTierFor, RtQualityGovernor, applyRtReflectionQuality / parseRtReflectionQuality, PrismaStats rtGlass / rtHitAo / rtLumaLights / rtTier / rtGovernorLevel ...",
+   "evidence": [
+    "engine/render/RtReflections.h",
+    "engine/render/QualityGovernor.h",
+    "engine/gfx/GpuTier.h",
+    "engine/render/PrismaData.h",
+    "engine/render/Prisma.h"
+   ]
+  },
+  "skill": {
+   "status": "pass",
+   "note": "aiverse-prisma skill documents glass, hit lighting, tiers and presets.",
+   "evidence": [
+    "skills/visuals/aiverse-prisma/SKILL.md"
+   ]
+  },
+  "mcp": {
+   "status": "not_run",
+   "note": "Catalog-driven postfx tools pick up the new parameters (quality is a number 0..4 there, a string in JSON); not run.",
+   "evidence": []
+  },
+  "studio": {
+   "status": "not_run",
+   "note": "Post effects window is catalog-driven; not opened.",
+   "evidence": []
+  },
+  "inspector": {
+   "status": "not_applicable",
+   "note": "PRISMA effect params only.",
+   "evidence": []
+  },
+  "persistence": {
+   "status": "pass",
+   "note": "PRISMA JSON: presets, explicit keys over presets, quality string round trip (rt_quality_governor).",
+   "evidence": [
+    "tests/render/rt_quality_governor.cpp"
+   ]
+  },
+  "graphs": {
+   "status": "not_applicable",
+   "note": "No graph surface.",
+   "evidence": []
+  },
+  "performance": {
+   "status": "not_run",
+   "note": "Only lavapipe (CPU); no GPU timings. Governor logic CPU-tested; cost heuristic in prismaEffectWork.",
+   "evidence": [
+    "docs/handoffs/rt-shading-complete-2026-11-29.md"
+   ]
+  },
+  "platforms": {
+   "status": "fail",
+   "note": "Vulkan (lavapipe, software ray query) verified; MSL (glass candidate loop, AO, LumaWeave, dynLight shadow hook) not compiled; GL/GLES/D3D: effect unavailable by design.",
+   "evidence": [
+    "docs/handoffs/rt-shading-complete-2026-11-29.md"
+   ]
+  },
+  "dependencies": {
+   "status": "pass",
+   "note": "No new dependencies.",
+   "evidence": [
+    "docs/handoffs/rt-shading-complete-2026-11-29.md"
+   ]
+  },
+  "headless": {
+   "status": "pass",
+   "note": "Vulkan offscreen tests run headless.",
+   "evidence": [
+    "tests/render/rt_shading_complete_vulkan.cpp"
+   ]
+  },
+  "examples": {
+   "status": "pass",
+   "note": "Renderbench sweeps glass / quality on the procedural scene (--glass), RT_QUALITY / RT_GLASS / RT_HIT_AO on any scene.",
+   "evidence": [
+    "tools/renderbench/rt_reflections.command",
+    "tools/renderbench/rt_reflections_scene.py"
+   ]
+  },
+  "tests": {
+   "status": "pass",
+   "note": "Recorded run: full RT/PRISMA set + rt_shading_complete_vulkan + rt_quality_governor, ctest _vulkan, no-RT / no-bindless SKIP, flags-off md5 identical to main, probes GL + Vulkan; museum hall 4 with SSAO.",
+   "evidence": [
+    "docs/evidence/rt-shading-complete-linux-vulkan-20261129.json",
+    "docs/handoffs/rt-shading-complete-2026-11-29.md"
+   ]
+  },
+  "handoff": {
+   "status": "pass",
+   "note": "Handoff with parameters, museum JSON, runs, Mac steps, limits, cost.",
+   "evidence": [
+    "docs/handoffs/rt-shading-complete-2026-11-29.md"
+   ]
+  },
+  "documentation": {
+   "status": "pass",
+   "note": "docs/prisma.md subsection + header contracts.",
+   "evidence": [
+    "docs/prisma.md"
+   ]
+  },
+  "publishing": {
+   "status": "not_run",
+   "note": "Lavapipe captures only; Mac captures pending.",
+   "evidence": [
+    "docs/handoffs/rt-shading-complete-2026-11-29.md"
+   ]
+  }
+ },
+ "integrations": {
+  "skills": [
+   "aiverse-prisma"
+  ],
+  "mcp_tools": [],
+  "studio_panels": [],
+  "studio_methods": []
+ },
+ "test_reports": [
+  "docs/evidence/rt-denoise-linux-vulkan-20261129.json"
+ ]
+}
