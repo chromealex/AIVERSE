@@ -27,6 +27,7 @@ struct SceneAssets {
     float preparedSeconds=std::numeric_limits<float>::quiet_NaN();
     StaticShadowGeometry shadowGeometry;
     std::vector<PointLight> lights;
+    std::vector<int> shadowResolutions; // per light: baked cube shadow pixels per face, 0 = recipe default
     std::vector<size_t> lightOrder;
     Json audit=Json::array();
     static float3 vector3(const Json& j,float3 fallback={}) {
@@ -160,7 +161,7 @@ struct SceneAssets {
                     auto color=vector3(entry["lightColor"],definition.color);
                     l.color={srgb(color.x),srgb(color.y),srgb(color.z)};l.intensity=definition.intensity*float(entry["lightIntensityScale"].toDouble(1));
                     l.radius=definition.range>0?definition.range:float(entry["lightRadius"].toDouble(0.75));l.key=uint32_t(lights.size()+1);
-                    lights.push_back(l);
+                    lights.push_back(l);shadowResolutions.push_back(0);
                 }
             }
             Json item=Json::object();item.set("path",Json::string(path));item.set("animated",Json::fromBool(a.animated));
@@ -199,7 +200,11 @@ struct SceneAssets {
                 throw std::runtime_error("recipe point light out of range");
             auto srgb=[](float value){return value<=.0031308f?12.92f*value:1.055f*std::pow(value,1.0f/2.4f)-.055f;};
             light.color={srgb(color.x),srgb(color.y),srgb(color.z)};light.key=uint32_t(lights.size()+1);
-            lights.push_back(light);
+            // Optional per-light baked shadow resolution: wide lights whose shadows fall on far walls need more.
+            const double shadowResolution=entry["shadowResolution"].toDouble(0);
+            if(shadowResolution!=0&&(!std::isfinite(shadowResolution)||shadowResolution<16||shadowResolution>256||std::floor(shadowResolution)!=shadowResolution))
+                throw std::runtime_error("point light shadowResolution must be an integer in 16..256");
+            lights.push_back(light);shadowResolutions.push_back(int(shadowResolution));
         }
         lightOrder.resize(lights.size());for(size_t i=0;i<lights.size();++i)lightOrder[i]=i;
     }

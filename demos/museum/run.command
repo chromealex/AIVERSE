@@ -33,6 +33,11 @@ NEWER=""
 if [ ! -f "$SCENE/scene.json" ] || [ -n "$NEWER" ]; then
   echo "--- generating the museum ${NEWER:+(changed: $NEWER)}"
   python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
+elif [ "$SRC/tools/renderbench/museum_showcase.py" -nt "$SCENE/scene.json" ]; then
+  # A changed generator (materials, lights, shadow settings) must reach the scene; the STRATA cook
+  # (content-checked) and the TerraWeave export are kept.
+  echo "--- regenerating the museum (generator is newer than scene.json)"
+  python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
 fi
 
 echo "--- building aiverse_renderbench and aiverse_terraweave_vegetation"
