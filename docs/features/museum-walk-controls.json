@@ -14,6 +14,7 @@
     "demos/museum/README.md",
     "demos/museum/run.command",
     "demos/museum/time-of-day.json",
+    "docs/handoffs/museum-walkui-2026-11-29.md",
     "engine/render/DynamicGiHost.h",
     "engine/render/Lights.cpp",
     "engine/render/Lights.h",
@@ -23,7 +24,8 @@
     "engine/render/PrismaScreenLightingShaders.h",
     "engine/render/Renderer3D.h",
     "engine/render/StaticLightGrid.h",
-    "tests/render/StaticLightGrid.cpp"
+    "tests/render/StaticLightGrid.cpp",
+    "tests/render/WalkControls.cpp"
   ],
   "traits": {
     "editable": false,
@@ -34,92 +36,112 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Code complete; compiled (main.cpp syntax, Lights/PhysicalSky/PrismaScreenLighting objects) and GLSL compiled on Mesa llvmpipe; renderbench not linked/run on Linux, Mac run pending.",
+      "evidence": [
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared engine APIs are genre-free (StaticLightGrid/LightSystem relighting, DynamicGiHost runtime environment/light scales, PostFrame::resolvedJitter); demo logic stays in apps/renderbench.",
+      "evidence": [
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "StaticLightGrid::indexLights/setLightScale, LightSystem::updateStaticLightGrid, DynamicGiHost::setEnvironment/setLightScales.",
+      "evidence": [
+        "engine/render/StaticLightGrid.h",
+        "engine/render/Lights.h",
+        "engine/render/DynamicGiHost.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Presentation-only renderbench demo controls; no authoring workflow to expose.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editable editor state; renderbench demo host only.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No Studio panel: renderbench demo window.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No inspector-visible entity data.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Presentation state, not saved; data comes from scene.json/time-of-day.json.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph domain involved.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Per-frame cost: one ImGui window; grid row re-upload only during 0.3 s fades; not measured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Linux: compile checks only. Metal (Mac) is the target and is not run yet; Vulkan/Web/mobile not checked.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new dependency (ImGui already linked into aiverse_runtime).",
       "evidence": []
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Windowed presentation feature; CPU parts covered by aiverse_walk_controls_test.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "demos/museum (time-of-day.json, walk.switches from the generator).",
+      "evidence": [
+        "demos/museum/README.md",
+        "demos/museum/time-of-day.json"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "aiverse_static_light_grid_test and aiverse_walk_controls_test pass on Linux (see handoff); Mac quick gate and the interactive walk not run.",
+      "evidence": [
+        "tests/render/StaticLightGrid.cpp",
+        "tests/render/WalkControls.cpp",
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoff with SHAs, tests and Mac checks.",
+      "evidence": [
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "README controls, data schemas in headers and handoff.",
+      "evidence": [
+        "demos/museum/README.md",
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No captures yet: needs the Mac run.",
       "evidence": []
     }
   },
