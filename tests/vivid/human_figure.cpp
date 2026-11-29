@@ -79,6 +79,34 @@ void gaze() {
     std::size_t blink=0;req(asset.facialShapes.findTarget("eyeBlinkLeft",blink),"blink target missing");
 }
 
+void groomShape() {
+    const auto dna=HumanDNA::preset("cool");
+    HumanGroomRuntime plain,draped;
+    plain.generate(dna,GroomQuality::Low);
+    GroomShape shape;shape.unitsPerMeter=7.7f;shape.drape=true;shape.cardHalfWidthMeters=0.006f;
+    draped.generate(dna,GroomQuality::Low,shape);
+    req(plain.guides().size()==draped.guides().size(),"groom shape changed the guide count");
+    const auto& g=dna.groom;const float rx=0.72f*dna.anatomy.headWidth*dna.anatomy.headScale,ry=0.9f*dna.anatomy.headScale,rz=0.75f*dna.anatomy.headScale;
+    float plainDrop=0,drapedDrop=0;
+    for(std::size_t i=0;i<draped.guides().size();++i) {
+        const auto& d=draped.guides()[i].rest;
+        for(std::size_t j=1;j<d.size();++j) {
+            const float r=std::sqrt(d[j].x*d[j].x/(rx*rx)+d[j].y*d[j].y/(ry*ry)+d[j].z*d[j].z/(rz*rz));
+            req(r>=1.0f-1e-4f,"draped groom point inside the scalp");
+        }
+        plainDrop=std::max(plainDrop,plain.guides()[i].rest.front().y-plain.guides()[i].rest.back().y);
+        drapedDrop=std::max(drapedDrop,d.front().y-d.back().y);
+    }
+    req(drapedDrop>plainDrop*3.0f&&g.lengthMeters>0,"metre scaling not applied to hair length");
+    auto cards=draped.makeCardModel(dna);
+    req(cards&&cards->vertices.size()==draped.vertexCount(),"draped card model");
+    const auto& v0=cards->vertices[0].pos;const auto& v1=cards->vertices[1].pos;
+    req(std::fabs(render::length(v1-v0)-2*0.006f*7.7f)<1e-3f,"card width not in metres");
+    GroomShape bad;bad.unitsPerMeter=0;bool thrown=false;
+    try{draped.generate(dna,GroomQuality::Low,bad);}catch(const std::invalid_argument&){thrown=true;}
+    req(thrown,"invalid groom shape accepted");
+}
+
 void workbench() {
     HumanCreatorWorkbench human;
     const auto edit=Json::parse(R"({"preset":"cool","set":{"skin.melanin":0.7,"eyes.irisColor":[0.3,0.2,0.1],
@@ -134,7 +162,7 @@ void idle() {
 }
 }
 int main() {
-    try {figure();gaze();workbench();idle();}
+    try {figure();gaze();groomShape();workbench();idle();}
     catch(const std::exception& e){std::cerr<<"vivid human figure FAIL: "<<e.what()<<"\n";return 1;}
     std::cout<<"vivid human figure PASS\n";
     return 0;

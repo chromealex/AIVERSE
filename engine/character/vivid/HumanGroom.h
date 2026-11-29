@@ -1,6 +1,7 @@
 // VIVID scalable groom cards, deterministic guide topology and local
 // presentation-only secondary motion. Supports mobile card LOD fallback.
 #pragma once
+#include <cmath>
 #include "HumanDNA.h"
 #include "HumanMaterials.h"
 #include "engine/render/Model.h"
@@ -107,11 +108,27 @@ struct GroomStats {
     std::size_t guides=0,segments=0,triangles=0;
     float updatedMs=0.0f;
 };
+// Optional presentation shaping of the procedural groom. The default keeps the
+// historical guides (lengths/curl in raw head units, 3.5 mm-unit cards, no
+// draping). A host that knows the head's real size passes unitsPerMeter (head
+// units per metre: 1.8 * headScale / real head height) so DNA metres become
+// metres; `drape` lays the rest curves over the scalp ellipsoid and sweeps the
+// front roots back, so static cards read as a hairstyle without a simulation.
+struct GroomShape {
+    float unitsPerMeter=1.0f;        // 0.1..100
+    float cardHalfWidthMeters=0.0035f; // 0.0005..0.05
+    bool drape=false;
+    bool valid() const noexcept {
+        return std::isfinite(unitsPerMeter)&&unitsPerMeter>=0.1f&&unitsPerMeter<=100&&
+               std::isfinite(cardHalfWidthMeters)&&cardHalfWidthMeters>=0.0005f&&cardHalfWidthMeters<=0.05f;
+    }
+};
 class HumanGroomRuntime {
 public:
     // Distributes root guides across an ellipsoidal scalp cap using a
     // stable low-discrepancy pattern. Does NOT grow scalp geometry into eyes.
     void generate(const HumanDNA& dna, GroomQuality quality=GroomQuality::High);
+    void generate(const HumanDNA& dna, GroomQuality quality, const GroomShape& shape);
     // Fixed-bounded verlet + constraint projection and coarse scalp
     // collision. Steps at most 1/20 second and never mutates simulation ECS.
     bool step(float dt,render::float3 wind={});
@@ -152,6 +169,7 @@ private:
     // Scalp ellipsoid matches the DNA-generated guide root geometry.
     // Stored per instance, not inferred from a fixed human head preset.
     render::float3 scalpRadii_{0.72f,0.90f,0.75f};
+    float cardHalfWidth_=0.0035f;
     struct CollisionTriangle {render::float3 a,b,c;};
     struct CollisionNode {
         render::float3 min{},max{};

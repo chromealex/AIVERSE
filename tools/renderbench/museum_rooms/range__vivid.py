@@ -141,4 +141,5 @@ def build(hall, ctx):
     # "recipe": top-level renderbench recipe keys (museum_showcase merges them into scene.json).
     return {"portraits": portraits, "walkLoop": {"centre": list(WALK_CENTRE), "axes": list(WALK_AXES)},
             "lights": ["range-vivid-key", "range-vivid-rim"],
-            "recipe": {"vivid": {"groomQuality": "medium", "cell": "hall-range", "humans": humans}}}
+            "recipe": {"vivid": {"groomQuality": "high", "cardHalfWidthMeters": 0.009, "cell": "hall-range",
+                                 "humans": humans}}}

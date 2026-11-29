@@ -401,7 +401,13 @@ bool HumanGroomRuntime::setSelfCollision(GroomSelfCollisionConfig config) noexce
     return true;
 }
 void HumanGroomRuntime::generate(const HumanDNA& dna,GroomQuality quality) {
+    generate(dna,quality,GroomShape{});
+}
+void HumanGroomRuntime::generate(const HumanDNA& dna,GroomQuality quality,const GroomShape& shape) {
     dna.validate();
+    if(!shape.valid())throw std::invalid_argument("VIVID groom: invalid shape (unitsPerMeter 0.1..100, card half width 0.5..50 mm)");
+    const float metre=shape.unitsPerMeter;
+    cardHalfWidth_=shape.cardHalfWidthMeters*metre;
     const auto& g=dna.groom;
     std::size_t count=std::max<std::size_t>(
         4,std::size_t(std::lround(float(g.guideCount)*
@@ -428,8 +434,10 @@ void HumanGroomRuntime::generate(const HumanDNA& dna,GroomQuality quality) {
     scalpRadii_={radiusX,radiusY,radiusZ};
     for(std::size_t i=0;i<count;++i) {
         const float u=(float(i)+0.5f)/float(count);
-        const float theta=std::acos(1.0f-0.75f*u);
         const float angle=float((i+std::size_t(dna.seed))*kGolden);
+        // Draped: a hairline that rises over the forehead (front = +Z).
+        const float theta=std::acos(1.0f-0.75f*u)*
+            (shape.drape?1.0f-0.42f*std::max(0.0f,float(std::sin(angle))):1.0f);
         const float st=std::sin(theta),ct=std::cos(theta);
         const float3 n=normalize(float3{
             st*std::cos(angle),ct,st*std::sin(angle)});
@@ -440,17 +448,31 @@ void HumanGroomRuntime::generate(const HumanDNA& dna,GroomQuality quality) {
         guide.rest.resize(segments+1);
         guide.position.resize(segments+1);
         guide.previous.resize(segments+1);
-        const auto dir=normalize(n*0.27f+float3{0,-0.85f,0});
+        // Draped: front roots sweep back over the crown instead of falling over the face.
+        const auto dir=shape.drape
+            ? normalize(n*0.12f+float3{0,-0.85f,-1.4f*std::max(0.0f,n.z)})
+            : normalize(n*0.27f+float3{0,-0.85f,0});
         for(std::size_t j=0;j<=segments;++j) {
             const float t=float(j)/float(segments);
             const float curlAngle=angle+t*11.0f;
-            const float curl=g.curl*0.06f*t*t;
-            const float clump=g.clump*0.018f*t*t;
-            const auto p=root+dir*(g.lengthMeters*t)+
+            const float curl=g.curl*0.06f*metre*t*t;
+            const float clump=g.clump*0.018f*metre*t*t;
+            auto p=root+dir*(g.lengthMeters*metre*t)+
                           float3{std::cos(curlAngle)*curl+
                                      std::sin(angle*0.27f)*clump,0,
                                  std::sin(curlAngle)*curl+
                                      std::cos(angle*0.27f)*clump};
+            if(shape.drape&&j>0) {
+                // Keep the rest curve on or outside the scalp ellipsoid (layer by root).
+                const float lift=1.0f+0.02f+0.03f*float(i%7)/7.0f;
+                const float3 q{p.x/(radiusX*lift),p.y/(radiusY*lift),p.z/(radiusZ*lift)};
+                const float r=length(q);
+                if(r<1.0f&&r>1e-5f)p=float3{q.x/r*radiusX*lift,q.y/r*radiusY*lift,q.z/r*radiusZ*lift};
+                // Below the crown the hair falls as a curtain: no wider than the head.
+                const float h=std::sqrt(p.x*p.x/(radiusX*radiusX)+p.z*p.z/(radiusZ*radiusZ));
+                const float cap=lift*1.08f;
+                if(p.y<0&&h>cap){p.x*=cap/h;p.z*=cap/h;}
+            }
             guide.rest[j]=guide.position[j]=guide.previous[j]=p;
         }
         guides_.push_back(std::move(guide));
@@ -599,7 +621,7 @@ bool HumanGroomRuntime::updateCardVertices(
             const auto side=cardSide(tangent);
             const auto normal=normalize(cross(side,tangent));
             const float t=float(j)/float(segments_);
-            const float width=0.0035f*(1.0f-0.72f*t);
+            const float width=cardHalfWidth_*(1.0f-0.72f*t);
             for(int edge=0;edge<2;++edge) {
                 auto& v=output[k++];
                 v.pos=pos+side*(edge?width:-width);

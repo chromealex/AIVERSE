@@ -140,6 +140,12 @@ struct VividHumans {
                 h->bodyIdle=vivid::humanBustIdleClip(m,h->asset.rig.head,h->idle.seed);
                 h->model=render::mat4::translate(h->head)*render::mat4::rotateY(h->yaw)*render::mat4::scale({h->scale,h->scale,h->scale});
             }
+            // Groom in real units for this head size, draped over the scalp (static cards).
+            vivid::GroomShape shape;shape.unitsPerMeter=1/h->scale;shape.drape=true;
+            shape.cardHalfWidthMeters=float(v["cardHalfWidthMeters"].toDouble(0.006));
+            h->asset.groom.generate(creator.dna(),quality,shape);
+            h->asset.hair=h->asset.groom.makeCardModel(creator.dna(),vivid::HumanMaterialQuality::High);
+            if(!h->asset.hair)throw std::runtime_error("vivid "+h->id+": groom cards failed");
             h->base=m.vertices;
             out.push_back(std::move(h));
         }
