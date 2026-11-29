@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "engine/render/Lights.h"
 #include "engine/render/StaticPointBounce.h"
 #include "engine/render/ProbeEnvironment.h"
@@ -17,6 +18,25 @@ int main(){
         for(const auto& l:lights)if(dot(p-l.pos,p-l.pos)<l.radius*l.radius){
             bool found=false;for(int i=0;i<int(header.y);++i){auto v=g.texels[size_t(int(header.x)+2*i)];found|=v.x==l.pos.x&&v.y==l.pos.y&&v.z==l.pos.z&&v.w==l.radius;}assert(found);
         }
+    }
+    {   // runtime relighting: every record of a light is found and rewritten, nothing else changes
+        for(size_t i=0;i<lights.size();++i){lights[i].color={1,.5f,.25f};lights[i].intensity=1+float(i);}
+        g.build(lights,1);const auto before=g.texels;
+        assert(g.indexLights(lights)>=lights.size());
+        for(const auto& records:g.lightRecords)assert(!records.empty());
+        std::vector<uint32_t> changed;
+        assert(g.setLightScale(7,{0,0,0},&changed)&&changed.size()==g.lightRecords[7].size());
+        for(size_t t=0;t<g.texels.size();++t){
+            const bool rec=std::find(changed.begin(),changed.end(),uint32_t(t))!=changed.end();
+            if(rec)assert(g.texels[t].x==0&&g.texels[t].y==0&&g.texels[t].z==0&&g.texels[t].w==before[t].w);
+            else assert(g.texels[t].x==before[t].x&&g.texels[t].y==before[t].y&&g.texels[t].z==before[t].z&&g.texels[t].w==before[t].w);
+        }
+        changed.clear();assert(g.setLightScale(7,{1,1,1},&changed)&&!changed.empty());
+        for(size_t t=0;t<g.texels.size();++t)assert(g.texels[t].x==before[t].x&&g.texels[t].w==before[t].w);
+        changed.clear();assert(g.setLightScale(7,{1,1,1},&changed)&&changed.empty());   // no-op: nothing to upload
+        assert(!g.setLightScale(lights.size(),{1,1,1})&&!g.setLightScale(0,{-1,1,1}));
+        for(auto& l:lights){l.color={1,1,1};l.intensity=1;}
+        g.build(lights,1);assert(g.lightRecords.empty());
     }
     bool rejected=false;lights[0].radius=0;try{g.build(lights,1);}catch(const std::runtime_error&){rejected=true;}assert(rejected);
     g.build(std::vector<PointLight>{},1);assert(g.texels.empty()&&g.size.x==0);

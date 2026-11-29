@@ -154,6 +154,27 @@ bool LightSystem::setStaticRadiance(float3 points,float3 sun,float3 sky) {
     pointScale_=points;sunScale_=sun;skyScale_=sky;return true;
 }
 
+bool LightSystem::updateStaticLightGrid(const StaticLightGrid& grid,const std::vector<uint32_t>& changedTexels) {
+    if(changedTexels.empty())return true;
+    if(!dev_||!staticGrid_.valid()||grid.texels.empty()||grid.size.w!=2048||grid.texels.size()%2048||
+       grid.size.x!=gridSize_.x||grid.size.y!=gridSize_.y||grid.size.z!=gridSize_.z||grid.size.w!=gridSize_.w||
+       grid.origin.x!=gridOrigin_.x||grid.origin.y!=gridOrigin_.y||grid.origin.z!=gridOrigin_.z||grid.origin.w!=gridOrigin_.w)
+        return setStaticLightGrid(grid);
+    constexpr int width=2048;
+    const int rows=int(grid.texels.size()/width);
+    std::vector<int> dirty;dirty.reserve(changedTexels.size());
+    for(uint32_t t:changedTexels){if(t>=grid.texels.size())return false;dirty.push_back(int(t/width));}
+    std::sort(dirty.begin(),dirty.end());dirty.erase(std::unique(dirty.begin(),dirty.end()),dirty.end());
+    for(size_t i=0;i<dirty.size();){
+        size_t j=i+1;while(j<dirty.size()&&dirty[j]==dirty[j-1]+1)++j;   // contiguous row runs
+        gfx::TextureUploadDesc u;u.x=0;u.y=dirty[i];u.width=width;u.height=int(j-i);
+        u.rowPitchBytes=width*int(sizeof(float4));u.data=grid.texels.data()+size_t(dirty[i])*width;
+        if(u.y+u.height>rows||!dev_->updateTextureRegion(staticGrid_,u))return setStaticLightGrid(grid);
+        i=j;
+    }
+    return true;
+}
+
 bool LightSystem::setStaticLightGrid(const StaticLightGrid& grid) {
     if(!dev_ || !dev_->supports(gfx::PixelFormat::RGBA32F))return false;
     if(!grid.texels.empty()&&(grid.size.w!=2048||grid.texels.size()%2048||grid.texels.size()>4194304))return false;

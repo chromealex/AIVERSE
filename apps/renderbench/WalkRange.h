@@ -3,7 +3,7 @@
 // Simulation: a small Simulation (60 Hz) with the shared ECS reactive targets library
 // (engine/mechanics/EcsReactiveTargets.h): station pickup / put back / auto-return, trigger gate
 // with the shared ammo / reload / cadence components, the shared hitscan resolution system, plate
-// motion. This host only converts input and rays into the hall space S, supplies the obstruction
+// motion. This host only converts input (Bench::walkEvent) and rays into the hall space S, supplies the obstruction
 // fraction from the walk collision (Box3D raycast) and presents the results:
 //   * weapons from scene data (third-party GLBs): the held one is an arms + pistol rig played with
 //     render::Animator (idle / walk / fire / reload clips); display weapons lie on the counter;
@@ -25,6 +25,7 @@
 #include "engine/render/ProceduralMesh.h"
 #include "engine/render/Renderer3D.h"
 #include <array>
+#include <future>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -120,6 +121,7 @@ struct WalkRange {
         render::mat4 stand;                     // world transform on the counter
         render::float3 viewOffset{0.0f, -0.0f, 0.0f}, viewRotation{0, 0, 0};
         float viewScale = 1, standScale = 1;
+        std::string error;
     };
     struct Plate { std::unique_ptr<render::Model> model; Entity entity; float width = 0.5f, height = 0.7f; };
 
@@ -133,7 +135,7 @@ struct WalkRange {
     std::vector<Weapon> weapons;
     int heldWeapon = -1;
     bool held = false, reloading = false;
-    // Input from WalkHost::interact (one-shot until consumed by a simulation tick).
+    // Input from Bench::walkEvent (one-shot until consumed by a simulation tick).
     bool pendingUse = false, pendingTrigger = false, pendingReload = false;
     // Presentation.
     fx::ParticleSystem particles; bool particlesReady = false;
@@ -148,7 +150,7 @@ struct WalkRange {
     uint32_t shotsFired = 0, hits = 0, dryFires = 0, pickups = 0;
 
     // ---------------------------------------------------------------- setup
-    void initialize(gfx::Device& d, const Json& config, WalkHost& walk) {
+    void initialize(gfx::Device& d, const Json& config) {
         hall = HallSpace::find(config, "range");
         const Json& data = hall.data["range"];
         if (!hall.valid || !data.isObject()) return;
@@ -165,21 +167,18 @@ struct WalkRange {
         spread = float(data["spreadMilliradians"].toDouble(2)) * 1e-3f;
         recoilDegrees = float(data["recoilDegrees"].toDouble(1.6));
         scoreboard = data["scoreboard"];
-        // Weapons: load what exists; a missing third-party file only disables that weapon.
-        for (const auto& w : data["weapons"].items()) {
-            try { loadWeapon(d, w); }
-            catch (const std::exception& e) { error += std::string(error.empty() ? "" : "; ") + w.getStr("id") + ": " + e.what(); }
-        }
-        for (size_t i = 0; i < weapons.size(); ++i)
-            if (weapons[i].role == "held") { heldWeapon = int(i); break; }
-        if (heldWeapon >= 0) {
-            const Json& w = weapons[size_t(heldWeapon)].cfg;
+        // Weapons (large third-party GLBs) stream in with the hall: stream(d, true) imports them on a
+        // worker, then uploads on this thread. Simulation parameters come from the data alone.
+        weaponConfigs = data["weapons"];
+        const Json* heldCfg = nullptr;
+        for (const auto& w : data["weapons"].items()) if (w.getStr("role") == "held") { heldCfg = &w; break; }
+        if (heldCfg) {
+            const Json& w = *heldCfg;
             spec.magazine = int32_t(w["magazine"].toDouble(10));
             spec.reserve = int32_t(w["reserve"].toDouble(60));
             spec.reloadTicks = uint32_t(std::lround(w["reloadSeconds"].toDouble(1.65) * 60));
             spec.fireInterval = uint32_t(std::max(1L, std::lround(w["fireIntervalSeconds"].toDouble(0.16) * 60)));
         }
-        if (!error.empty()) std::fprintf(stderr, "range: %s\n", error.c_str());
         sim = std::make_unique<Simulation>(SimConfig{29, 60, 0, false}, std::make_unique<RangeModule>(spec));
         sim->setup(Json::object(), Json::object());
         ids = *sim->world().resource<RangeIds>();
@@ -194,11 +193,52 @@ struct WalkRange {
         buildProps(d);
         initEffects(d);
         initSound();
-        walk.interact = [this](const platform::Event& e) { return event(e); };
         enabled = true;
     }
 
-    void loadWeapon(gfx::Device& d, const Json& w) {
+    // ---------------------------------------------------------------- weapon streaming
+    Json weaponConfigs;
+    std::future<std::vector<Weapon>> weaponImport;
+    bool weaponsRequested = false, weaponsResident = false;
+    double weaponImportMs = 0;
+    // Called every frame: `wanted` = the hall's streaming cell is wanted (or streaming is off).
+    // Weapons stay resident once loaded (no unload: they are drawn every frame the hall is visible).
+    void stream(gfx::Device& d, bool wanted) {
+        if (!enabled) return;
+        if (wanted && !weaponsRequested) {
+            weaponsRequested = true;
+            weaponImport = std::async(std::launch::async, [this, cfgs = weaponConfigs]() {
+                std::vector<Weapon> out;
+                const auto start = std::chrono::steady_clock::now();
+                for (const auto& w : cfgs.items()) {
+                    try { out.push_back(importWeapon(w)); }
+                    catch (const std::exception& e) {
+                        std::fprintf(stderr, "range: weapon %s unavailable: %s\n", w.getStr("id").c_str(), e.what());
+                        Weapon missing; missing.id = w.getStr("id"); missing.role = "missing"; missing.cfg = w; missing.error = e.what();
+                        out.push_back(std::move(missing));
+                    }
+                }
+                weaponImportMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                return out;
+            });
+        }
+        if (weaponsRequested && !weaponsResident && weaponImport.valid() &&
+            weaponImport.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            for (auto& wp : weaponImport.get()) {
+                if (!wp.model) { error += std::string(error.empty() ? "" : "; ") + wp.id + ": " + wp.error; continue; }
+                if (!render::uploadModel(d, *wp.model)) { error += "; " + wp.id + ": upload failed: " + d.lastError(); continue; }
+                weapons.push_back(std::move(wp));
+            }
+            for (size_t i = 0; i < weapons.size(); ++i)
+                if (weapons[i].role == "held") { heldWeapon = int(i); break; }
+            weaponsResident = true;
+            std::fprintf(stderr, "range: %zu weapon(s) resident (import %.0f ms)%s%s\n", weapons.size(), weaponImportMs,
+                         error.empty() ? "" : "; ", error.c_str());
+        }
+    }
+
+    // CPU only (worker thread): import, material fixes, clip lookup, muzzle and stand poses.
+    Weapon importWeapon(const Json& w) const {
         Weapon wp;
         wp.cfg = w; wp.id = w.getStr("id"); wp.role = w.getStr("role", "display");
         std::vector<std::string> warnings;
@@ -261,8 +301,7 @@ struct WalkRange {
             render::worldMatrices(m, idlePose, wp.standWorld);
         } else render::worldMatrices(m, wp.pose, wp.standWorld);
         collapse(wp.standWorld, wp.standHidden);
-        if (!render::uploadModel(d, m)) throw std::runtime_error("upload failed: " + d.lastError());
-        weapons.push_back(std::move(wp));
+        return wp;
     }
     // Hidden nodes: zero scale about their own origin (skinned vertices on them collapse too).
     static void collapse(std::vector<render::mat4>& world, const std::vector<uint8_t>& hidden) {
@@ -362,11 +401,14 @@ struct WalkRange {
         sound.play(name, p);
     }
 
-    // ---------------------------------------------------------------- input (WalkHost::interact)
+    // ---------------------------------------------------------------- input (Bench::walkEvent, before light switches)
+    // E belongs to the range while the pistol is held or the visitor stands at the counter looking
+    // at the weapon; otherwise it stays with the light switches. Click and R only while holding.
+    bool lookingAtStand = false;
     bool event(const platform::Event& e) {
         if (!enabled) return false;
         using platform::EventType;
-        if (e.type == EventType::KeyDown && !e.repeat && e.key == platform::Key::E) { pendingUse = true; return false; }
+        if (e.type == EventType::KeyDown && !e.repeat && e.key == platform::Key::E && (held || lookingAtStand)) { pendingUse = true; return true; }
         if (e.type == EventType::KeyDown && !e.repeat && e.key == platform::Key::R && held) { pendingReload = true; return true; }
         if (e.type == EventType::MouseDown && e.button == 0 && platform::pointerLocked() && held) { pendingTrigger = true; return true; }
         return false;
@@ -387,6 +429,14 @@ struct WalkRange {
 #ifdef AIVERSE_BENCH_WALK
         if (!walk.flying) feet = {walk.state.position.x, walk.state.position.y, walk.state.position.z};
 #endif
+        {
+            const auto* item = sim->world().tryGetConst<lg::StationItemComponent>(ids.shooter);
+            const render::float3 stand = hall.point(fl3(item->stand)), toStand = stand - eye;
+            const float flat = std::hypot(stand.x - feet.x, stand.z - feet.z);
+            lookingAtStand = !walk.flying && flat <= fl(item->pickupRadius) &&
+                             lib::mechanics::insideStationZone(*item, fx3(hall.local(feet))) &&
+                             render::dot(render::normalize(toStand), forward) > std::cos(0.6f);
+        }
         accumulator = std::min(accumulator + double(dt), 0.25);
         World& w = sim->world();
         while (accumulator >= 1.0 / 60.0) {
@@ -647,6 +697,8 @@ struct WalkRange {
         Json j = Json::object();
         j.set("enabled", Json::fromBool(enabled));
         j.set("weaponsLoaded", Json::number(int64_t(weapons.size())));
+        j.set("weaponsResident", Json::fromBool(weaponsResident));
+        j.set("weaponImportMs", Json::number(weaponImportMs));
         j.set("heldWeapon", Json::fromBool(heldWeapon >= 0));
         j.set("targets", Json::number(int64_t(plates.size())));
         j.set("shots", Json::number(int64_t(shotsFired)));
@@ -660,6 +712,7 @@ struct WalkRange {
         return j;
     }
     void shutdown(gfx::Device& d) {
+        if (weaponImport.valid()) weaponImport.wait();
         if (particlesReady) particles.shutdown();
         particlesReady = false;
         if (soundReady || sound.running()) sound.shutdown();

@@ -4,6 +4,7 @@
 #include "StaticDiffuseField.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <vector>
 
@@ -13,6 +14,49 @@ struct StaticLightGrid {
     std::vector<float4> texels;
     float4 origin{}, size{};
     int maxCellLights=0;
+    // Runtime relighting without a rebake (light switches, dimmers): indexLights() finds, for every
+    // source light, the texel of each radiance record (one per overlapped cell) and keeps the baked
+    // radiance; setLightScale() rewrites only those texels (RGB multiplier of the baked radiance, so
+    // intensity and tint). Layout, cell lists and baked shadow maps never change, so a light that is
+    // scaled to zero keeps its record and its shadow map. Works on built and on cache-decoded grids.
+    std::vector<std::vector<uint32_t>> lightRecords;
+    std::vector<float3> bakedRadiance;
+    template<class Lights> size_t indexLights(const Lights& lights) {
+        lightRecords.assign(lights.size(),{});bakedRadiance.assign(lights.size(),float3{});
+        const size_t cells=size_t(size.x)*size_t(size.y)*size_t(size.z);
+        if(texels.empty()||cells>texels.size())return 0;
+        size_t found=0;
+        for(size_t c=0;c<cells;++c){
+            const auto header=texels[c];
+            if(!(header.x>=0)||!(header.y>0))continue;
+            const size_t offset=size_t(header.x),count=size_t(header.y);
+            if(offset+2*count>texels.size())continue;
+            for(size_t k=0;k<count;++k){
+                const auto record=texels[offset+2*k];
+                for(size_t i=0;i<lights.size();++i){
+                    const auto& l=lights[i];
+                    if(record.x!=l.pos.x||record.y!=l.pos.y||record.z!=l.pos.z||record.w!=l.radius)continue;
+                    const auto radiance=texels[offset+2*k+1];
+                    if(lightRecords[i].empty())bakedRadiance[i]={radiance.x,radiance.y,radiance.z};
+                    lightRecords[i].push_back(uint32_t(offset+2*k+1));++found;break;
+                }
+            }
+        }
+        return found;
+    }
+    // Returns false for an unknown light or a nonfinite/negative scale. Appends changed texel indices.
+    bool setLightScale(size_t light,float3 scale,std::vector<uint32_t>* changed=nullptr) {
+        if(light>=lightRecords.size())return false;
+        for(float c:{scale.x,scale.y,scale.z})if(!std::isfinite(c)||c<0||c>1000)return false;
+        const float3 r{bakedRadiance[light].x*scale.x,bakedRadiance[light].y*scale.y,bakedRadiance[light].z*scale.z};
+        for(uint32_t t:lightRecords[light]){
+            auto& texel=texels.at(t);
+            if(texel.x==r.x&&texel.y==r.y&&texel.z==r.z)continue;
+            texel.x=r.x;texel.y=r.y;texel.z=r.z;      // w: baked shadow offset, unchanged
+            if(changed)changed->push_back(t);
+        }
+        return true;
+    }
     // Prepare a fixed-radiance upload copy. Keep the original for later relighting;
     // bind sun=(1,1,1), sky=(0,0,0) afterwards. Point lights remain independently scaled.
     void combineEnvironment(float3 sun,float3 sky) {
@@ -33,7 +77,7 @@ struct StaticLightGrid {
         }
     }
     template<class Lights> void build(const Lights& lights,float cellSize,const std::vector<StaticPointShadow>* shadows=nullptr,const StaticDiffuseField* diffuse=nullptr) {
-        texels.clear();maxCellLights=0;origin={};size={};
+        texels.clear();maxCellLights=0;origin={};size={};lightRecords.clear();bakedRadiance.clear();
         if(lights.empty()&&!diffuse)return;
         if(lights.size()>100000)throw std::runtime_error("too many static point lights");
         if(!std::isfinite(cellSize)||cellSize<.25f)throw std::runtime_error("invalid static light cell size");

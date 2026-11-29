@@ -2,7 +2,8 @@
 // Reuses the engine's kinematic capsule (physics::stepCharacter on a static Box3D mesh built from
 // the scene's opaque triangles) and the first-person look (render::CameraLook).
 // Controls: click captures the mouse; WASD move, Shift run, Space jump, F toggles flying
-// (no collision; E/Q up/down), Esc releases the mouse, Esc again quits.
+// (no collision; E/Q up/down), Esc releases the mouse, Esc again quits. The bottom bar (WalkBar.h,
+// owned by Bench) adds time-of-day keys 1-4 and clickable buttons while the mouse is released.
 #pragma once
 #include "engine/render/CameraBehavior.h"
 #include "engine/render/GiModelGeometry.h"
@@ -12,8 +13,8 @@
 #include "engine/physics/Character.h"
 #include "engine/physics/Scene.h"
 #endif
+#include <algorithm>
 #include <cmath>
-#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -25,12 +26,11 @@ struct WalkHost {
     float eyeHeight=1.65f;
     render::CameraLook look;
     render::float3 flyEye{0,1.65f,0};
+    render::float3 previousEye{0,1.65f,0};   // eye before the last fixed step: rendering interpolates
+                                             // between steps (60 Hz physics on 120 Hz displays judders)
     bool keys[size_t(platform::Key::Count)]{};
     double accumulator=0;
     size_t collisionTriangles=0;
-    // Optional hall interaction (WalkRange: E pick up, left click fire, R reload) once the mouse is
-    // captured; returns true when it consumed the event.
-    std::function<bool(const platform::Event&)> interact;
     // Optional autopilot (verification): walk through xz waypoints, then report. Enabled by the host.
     std::vector<render::float3> waypoints; size_t waypoint=0; bool autopilot=false, autopilotDone=false;
     float maxHeight=0; int stuckSteps=0; size_t lastWaypoint=0;
@@ -74,7 +74,7 @@ struct WalkHost {
         if(world->create(mesh)==physics::kNoBody)throw std::runtime_error("walk: collision mesh rejected");
         state.position={start.x,start.y,start.z};
         self=world->createCharacter(params,state.position);
-        flyEye={start.x,start.y+eyeHeight,start.z};
+        flyEye={start.x,start.y+eyeHeight,start.z};previousEye=flyEye;
         for(const auto& w:settings["autopilot"]["waypoints"].items())waypoints.push_back(v3(w,{0,0,0}));
         enabled=true;
 #endif
@@ -83,7 +83,6 @@ struct WalkHost {
         if(!enabled)return;
         using platform::EventType;
         if(e.type==EventType::MouseDown&&!platform::pointerLocked()){platform::setPointerLock(true);return;}
-        if(interact&&interact(e))return;
         if(e.type==EventType::MouseMove&&platform::pointerLocked()){look.motion(e.deltaX,e.deltaY);return;}
         if(e.type==EventType::FocusLost){for(auto& k:keys)k=false;platform::setPointerLock(false);return;}
         if(e.type!=EventType::KeyDown&&e.type!=EventType::KeyUp)return;
@@ -98,9 +97,9 @@ struct WalkHost {
     bool key(platform::Key k)const{return keys[size_t(k)];}
     void toggleFly() {
 #ifdef AIVERSE_BENCH_WALK
-        if(!flying){flyEye={state.position.x,state.position.y+eyeHeight,state.position.z};flying=true;return;}
+        if(!flying){flyEye={state.position.x,state.position.y+eyeHeight,state.position.z};previousEye=flyEye;flying=true;return;}
         // Landing: put the capsule where the flying eye is; the next steps let it fall.
-        state.position={flyEye.x,flyEye.y-eyeHeight,flyEye.z};state.velocity={0,0,0};
+        state.position={flyEye.x,flyEye.y-eyeHeight,flyEye.z};state.velocity={0,0,0};previousEye=flyEye;
         world->moveCharacter(self,state,true);flying=false;
 #endif
     }
@@ -123,8 +122,9 @@ struct WalkHost {
         const bool run=key(Key::LeftShift)||key(Key::RightShift);
         accumulator=std::min(accumulator+std::max(0.0,dt),0.25);
         const float step=1.0f/60.0f;
+        auto stepEye=[&]{return flying?flyEye:render::float3{state.position.x,state.position.y+eyeHeight,state.position.z};};
         while(accumulator>=step) {
-            accumulator-=step;
+            accumulator-=step;previousEye=stepEye();
             if(flying) {
                 const float yaw=look.yaw*kTau,pitch=look.pitch*kTau;
                 const render::float3 fwd{std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
@@ -138,9 +138,11 @@ struct WalkHost {
             input.yaw=look.yaw*kTau+kTau*0.5f;                   // character yaw 0 looks along -Z
             physics::stepCharacter(world->world(),params,state,input,step,nullptr,self);
             world->moveCharacter(self,state);
-            if(state.position.y<-50){state.position={0,1,0};state.velocity={0,0,0};world->moveCharacter(self,state,true);} // fell out
+            if(state.position.y<-50){state.position={0,1,0};state.velocity={0,0,0};world->moveCharacter(self,state,true);previousEye=stepEye();} // fell out
         }
-        if(!flying)eye={state.position.x,state.position.y+eyeHeight,state.position.z};
+        // Interpolate between the last two fixed steps (one step of latency, no judder).
+        const render::float3 current=stepEye();
+        eye=autopilot?current:previousEye+(current-previousEye)*float(std::clamp(accumulator/step,0.0,1.0));
         maxHeight=std::max(maxHeight,state.position.y);
 #else
         (void)dt;

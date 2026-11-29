@@ -4250,7 +4250,7 @@ Shaders of the multi-pass effects live in `engine/render/PrismaShadersExtra.h`
 | Effect | Runs | Passes / where | Notes |
 |---|---|---|---|
 | `ambientOcclusion` | Medium+ | AO buffer at size/2 (directions x steps per `aoPlan`), 9-tap depth-aware upsample + apply | normals reconstructed from depth; world radius, `maxPixels` cap, `maxDistance` fade, occlusion colour |
-| `screenSpaceReflections` | High | 1 full-size pass | depth-buffer ray march in world space + binary refine; surfaces chosen by reconstructed normal (`minNormalY`), Schlick fresnel, edge/distance fade, cheap `roughness` |
+| `screenSpaceReflections` | High | 1 full-size pass | depth-buffer ray march in equal screen steps with per-pixel/per-frame jitter + crossing bisection (2026-11-29, see below); surfaces chosen by reconstructed normal (`minNormalY`), Schlick fresnel, edge/distance fade, cone `roughness` |
 | `lensFlare` | Medium+ | bright pass, ghosts + halo, blur at size/4 (High: /2) | composite adds it before tone mapping; `dirt` multiplies flare **and bloom** by a dirt texture (`dirtTexture`, PNG) or procedural smudges |
 | `smaa` | Medium+ | edges, weights, blend after the composite (display-referred) | SMAA 1x (luma edges, orthogonal search, corner rounding; no diagonals), lookup textures `third_party/smaa` (MIT); replaces FXAA when both are listed |
 | `lensDistortion` | Low+ | composite | barrel (+) / pincushion (-), Panini (half-FOV from the frame's inverse view-projection), zoom `scale`, chromatic fringe; black outside |
@@ -4283,6 +4283,38 @@ Tests: `prisma_new_effects` (GPU-free catalog/plans/cost/presets/shader contract
 halation haze fsr histogram` (phase 0 without, phase 1 with the effect; it must be
 encoded and change the frame in its direction), `prisma_style_presets_fresh`.
 Handoff: `docs/handoffs/prisma-stage-99-new-effects.md`.
+
+## Stage 99.1 — screen-space reflections without slices (2026-11-29)
+
+Both SSR paths share one algorithm: the PRISMA `screenSpaceReflections` pass
+(`PrismaShadersExtra.h` `kSsr`) and the renderer's forward SSR of the trace tier
+(`Shaders.h` `AIVERSE_GLSL_SSR_AT` / `AIVERSE_MSL_SSR`: `ssrWater` for water, `ssrTrace`
+with the material roughness for glossy PBR models, `AIVERSE_MODEL_SSR`).
+
+- The ray is clipped in front of the camera and to the viewport, then marched in equal
+  screen steps (perspective-correct depth) from a per-pixel, per-frame offset that
+  `temporalResolve` averages. The forward path no longer ignores the recipe: 4..64 steps
+  (was a fixed 24-step cap with x1.12 geometric world steps), PRISMA up to the tier cap.
+- A hit is a crossing from in front of the depth buffer to behind it, refined by bisection
+  (forward 6, PRISMA `ssrPlan.refine`) and accepted only within `thickness` behind the
+  surface and in front of the receiver's tangent plane. Rays passing behind an object keep
+  marching (no stretched columns); the start surface cannot hit itself (no black holes in
+  convex chrome/gold objects).
+- Roughness gathers a cone footprint (5 taps rotated per pixel), HDR texels are clamped
+  (luma 32) so thin bright lines stay stable. A miss returns `hit = 0`: models keep their
+  environment/probe specular (`ambSpec`), water its planar reflection; the model blend
+  uses the same split-sum weight as `ambSpec` and fades out between roughness 0.45 and 0.8.
+- Glass: the PRISMA pass reads the colour after transparents and the depth after
+  `kDrawTransparent` objects wrote theirs, so alpha-blended glass is reflected on floors.
+  The forward model path reads the opaque capture (it shades before transparents; no
+  feedback) and therefore does not see glass.
+- One recipe: `PostProcess::screenReflectionRay` (implemented by `Prisma`, forwarded by
+  `PrismaScreenLighting` and `LumaWeavePostProcess`) hands the authored effect's
+  `maxDistance`/`thickness`/`steps` to `Renderer3D` each frame; without the effect,
+  `Renderer3D::setScreenReflections` (defaults 48 m / 0.6 m / 32 steps) applies.
+
+Test: `ssr_shader_compile` (GLSL ES 3.00, GLSL 3.30, Vulkan SPIR-V front ends, CPU only).
+Handoff: `docs/handoffs/museum-ssr-2026-11-29.md`.
 
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)
 

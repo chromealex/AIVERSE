@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "id": "game-ai-kit-skills",
+  "owner": "agents",
+  "changed_paths": [
+    "README.md",
+    "README.ru.md",
+    "README.zh-CN.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.es.md",
+    "README.pt-BR.md",
+    "README.de.md",
+    "README.fr.md",
+    "CMakeLists.txt",
+    "skills/catalog.json",
+    "tools/skills/catalog.py",
+    "skills/workflow/aiverse-qa-pass/SKILL.md",
+    "skills/verification/aiverse-feature-critic/SKILL.md",
+    "skills/workflow/aiverse-economy-model/SKILL.md",
+    "skills/workflow/aiverse-store-kit/SKILL.md",
+    "skills/workflow/aiverse-unit-balance/SKILL.md",
+    "skills/verification/aiverse-visual-qa/SKILL.md",
+    "tools/balance/economy_model.py",
+    "tools/balance/test_economy_model.py",
+    "examples/balance/tier_ladder_model.py",
+    "tools/store/composite.py",
+    "tools/store/test_composite.py",
+    "docs/devlog/systems.json",
+    "docs/agents/feature-policy.json",
+    "docs/agent-handoffs/game-ai-kit-skills-initial.md",
+    "docs/features/game-ai-kit-skills.json",
+    "docs/evidence/game-ai-kit-skills-f2bb02b84.json",
+    "docs/evidence/game-ai-kit-skills-f2bb02b84.log.txt"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Four new skills, two extended skills, two tools with tests and one example model.",
+      "evidence": [
+        "skills/workflow/aiverse-qa-pass/SKILL.md",
+        "tools/balance/economy_model.py",
+        "tools/store/composite.py"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Workflow recipes over existing MCP play, capture, lint and build tools; tools live under tools/ outside the engine and libraries; no genre split.",
+      "evidence": [
+        "skills/verification/aiverse-feature-critic/SKILL.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Registered workflow recipes with English and Russian aliases.",
+      "evidence": [
+        "skills/workflow/aiverse-economy-model/SKILL.md",
+        "skills/workflow/aiverse-store-kit/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "economy_model.py is stdlib only; composite.py uses Pillow and NumPy, already used by tools such as tools/vegetation/bake_pbr_pack.py; its test skips without them.",
+      "evidence": [
+        "tools/store/test_composite.py"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Runnable example model for the economy harness.",
+      "evidence": [
+        "examples/balance/tier_ladder_model.py"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "On f2bb02b84: catalog check (307 skills), routing test, strict skill audit, 11 economy model tests, 4 compositor tests, nine README files, site check and this manifest's gate all passed on Linux, Python 3.13. Mac quick gate on the merged tree is MAIN's and not run here.",
+      "evidence": [
+        "docs/evidence/game-ai-kit-skills-f2bb02b84.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Scope, source and next step recorded.",
+      "evidence": [
+        "docs/agent-handoffs/game-ai-kit-skills-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Each tool documented by its skill and module docstring.",
+      "evidence": [
+        "skills/workflow/aiverse-economy-model/SKILL.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Workflow guidance and Python design/store tools only. No runtime, editor or authoring API surface changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-qa-pass",
+      "aiverse-feature-critic",
+      "aiverse-economy-model",
+      "aiverse-store-kit",
+      "aiverse-unit-balance",
+      "aiverse-visual-qa"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/game-ai-kit-skills-f2bb02b84.json"
+  ]
+}

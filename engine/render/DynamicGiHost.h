@@ -13,6 +13,10 @@ struct DynamicGiHost {
     render::GiMainCpuBridge cpu;
     render::GiMainGpuBridge gpu;
     bool enabled=false,useGpu=false,published=false,converged=false;
+    // After the first convergence, an environment change (time of day) keeps presenting while the
+    // probes retrace instead of holding frames back: CPU shows the progressively refilled atlas, GPU
+    // draws without the overlay until its atlas can be sampled again.
+    bool relighting=false;
     std::string fallback;
     std::shared_ptr<const render::GiChunkedGeometrySnapshot> scene;
     std::vector<render::GiMovingLight> lights;
@@ -105,6 +109,35 @@ struct DynamicGiHost {
         scene=std::move(next);geometryRevision=revision;converged=false;
         if(published)started=std::chrono::steady_clock::now();
     }
+    // Runtime sun/sky change (presentation, e.g. a time-of-day preset). Invalid values are rejected.
+    // Every probe is invalidated by the bridge, so call it when the environment settles, not per frame.
+    bool setEnvironment(gfx::Device& d,const render::GiEnvironmentLight& next) {
+        if(!enabled || !next.valid())return false;
+        if(next==environment)return true;
+        environment=next;
+        if(!published)return true;                                  // the first publication takes it
+        if(useGpu){if(!d.waitForSubmittedGpuWork())return false;gpu.poll();}
+        if(!(useGpu?gpu.publishEnvironment(environment):cpu.publishEnvironment(environment)))return false;
+        relighting=relighting||converged;converged=false;
+        return true;
+    }
+    // Runtime light switch/dimmer: scales[i] multiplies the intensity source i had at initialize().
+    // Republishes the light set (affected probes retrace); call once per change, not per fade frame.
+    std::vector<float> baseIntensity;
+    bool setLightScales(gfx::Device& d,const std::vector<float>& scales) {
+        if(!enabled || scales.size()!=lights.size())return false;
+        if(baseIntensity.size()!=lights.size()){baseIntensity.clear();for(const auto& l:lights)baseIntensity.push_back(l.intensity);}
+        bool same=true;
+        for(size_t i=0;i<lights.size();++i){
+            if(!std::isfinite(scales[i])||scales[i]<0)return false;
+            const float next=baseIntensity[i]*scales[i];same=same&&next==lights[i].intensity;lights[i].intensity=next;
+        }
+        if(same||!published)return true;
+        if(useGpu){if(!d.waitForSubmittedGpuWork())return false;gpu.poll();}
+        if(!(useGpu?gpu.publishLights(lights):cpu.publishLights(lights)))return false;
+        relighting=relighting||converged;converged=false;
+        return true;
+    }
     bool update(gfx::Device& d,render::float3 focus) {
         if(!enabled)return true;
         if(!d.gpuHealthy())throw std::runtime_error("dynamicGI device lost");
@@ -117,12 +150,19 @@ struct DynamicGiHost {
         }
         if(useGpu){gpu.updateFrame(focus);converged=gpu.canPresent();}
         else {const auto stats=cpu.updateFrame(focus);if(!stats.canPresent)throw std::runtime_error("dynamicGI CPU update failed");converged=stats.pending==0;}
+        if(relighting){if(converged)relighting=false;return true;}
         if(!converged && std::chrono::steady_clock::now()-started>std::chrono::seconds(60))throw std::runtime_error("dynamicGI convergence timeout");
         if(converged && !convergenceMs)convergenceMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
         return converged;
     }
     bool attach(render::Renderer3D& r) {
-        return !enabled || (converged && (useGpu?r.setDynamicGiOverlay(gpu):r.setDynamicGiOverlay(cpu)));
+        if(!enabled)return true;
+        if(relighting && !converged) {
+            if(!useGpu)return r.setDynamicGiOverlay(cpu);
+            if(gpu.canPresent())return r.setDynamicGiOverlay(gpu);
+            r.clearDynamicGiOverlay();return true;
+        }
+        return converged && (useGpu?r.setDynamicGiOverlay(gpu):r.setDynamicGiOverlay(cpu));
     }
     bool shutdownAfterGpuIdle(gfx::Device& d,render::Renderer3D& r) {
         r.clearDynamicGiOverlay();
