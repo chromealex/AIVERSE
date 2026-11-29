@@ -1,7 +1,7 @@
 # rt/materials — RT reflections stages 2 (hit materials) and 3 (surface G-buffer), 2026-11-29
 
 Branch `rt/materials` (from `origin/main` aaf62b0c; `origin/main` re-fetched before each stage, no new commits).
-Commits: stage 2 `4f563e0a`, stage 3 `STAGE3_SHA` (this handoff is committed separately after it).
+Commits: stage 2 `4f563e0a`, stage 3 `84c6ca2a` (this handoff is committed separately after it).
 Feature manifest `docs/features/rt-materials-gbuffer.json`, roadmap `render/rt-materials-gbuffer` (in progress).
 Owner rules followed: no genre checks, everything in `engine/gfx` / `engine/render`; demos/museum and
 `tools/renderbench/museum_showcase.py` untouched (the museum mode is wired separately by the owner).
