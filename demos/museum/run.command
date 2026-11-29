@@ -78,6 +78,8 @@ if os.path.isdir(root):
     for g in grass:
         models.append({"id": "terra-grass-" + g, "path": "terra/" + g, "translation": offsets.get(g, [0, 0, 0]), "bake": False})
 s["models"] = models
+# --walk bottom bar: morning/day/evening/night presets (keys 1-4), kept in demos/museum/time-of-day.json.
+s.setdefault("walk", {}).setdefault("timeOfDay", "../time-of-day.json")
 json.dump(s, open(path, "w"), indent=1)
 PY
 

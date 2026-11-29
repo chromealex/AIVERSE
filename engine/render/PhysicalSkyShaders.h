@@ -80,7 +80,8 @@ vec3 skyAtmosphere(vec3 eye,vec3 dir,vec3 sun,vec4 air,float steps){
 }
 )";
 inline const char* body=R"(
-    vec2 uv=UV(s);vec4 center=COLOR(uv);float z=DEPTH(uv);
+    // world.zw: UV offset of the scene depth when an earlier temporal resolve already unjittered the colour.
+    vec2 uv=UV(s);vec4 center=COLOR(uv);float z=DEPTH(UV(s+world.zw));
     vec4 nh=invVP*vec4(s*2.0-1.0,1.0-px.w,1.0);
     vec4 fh=invVP*vec4(s*2.0-1.0,min(z,.99999)*px.w+1.0-px.w,1.0);
     vec3 origin=nh.xyz/nh.w,endpoint=fh.xyz/fh.w;

@@ -55,9 +55,15 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
     const float dx=displacementMeters?offset(displacementMeters->x):drift(s.windX);
     const float dz=displacementMeters?offset(displacementMeters->y):drift(s.windZ);
     const float intensity=std::max(f.lighting.sunIntensity,0.f);
-    Uniforms u{f.viewProj.inverse(),f.lightViewProj,
+    // After a temporal resolve that already removed the projection jitter from the scene colour, rays
+    // use the unjittered projection (stable horizon) and read the still-jittered depth at the matching
+    // offset (PostFrame::resolvedJitter). Clip x/y gained jitter * w: subtract it again.
+    mat4 viewProj=f.viewProj;
+    const float2 jitter=std::isfinite(f.resolvedJitter.x)&&std::isfinite(f.resolvedJitter.y)?f.resolvedJitter:float2{0,0};
+    for(int i=0;i<4;++i){viewProj.at(0,i)-=jitter.x*viewProj.at(3,i);viewProj.at(1,i)-=jitter.y*viewProj.at(3,i);}
+    Uniforms u{viewProj.inverse(),f.lightViewProj,
         {1.f/std::max(f.width,1),1.f/std::max(f.height,1),d.info().renderTargetFlipY?1.f:0.f,d.info().clipDepthZeroToOne?1.f:2.f},
-        {s.metersPerUnit,s.seaLevel,0,0},
+        {s.metersPerUnit,s.seaLevel,jitter.x*.5f,jitter.y*.5f},
         {sun.x,sun.y,sun.z,s.anisotropy},
         {f.lighting.sunColor.x*intensity,f.lighting.sunColor.y*intensity,f.lighting.sunColor.z*intensity,0},
         {s.rayleigh,s.mie,s.sunRadiance,0},

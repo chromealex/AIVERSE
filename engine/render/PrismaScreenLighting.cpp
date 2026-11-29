@@ -209,6 +209,13 @@ void PrismaScreenLighting::resolve(gfx::Device& d,const gfx::PassDesc& out,const
             // Unlike legacy TAA, this copy preserves scene alpha.
             draw(4,scene_.colorTarget,source);
         }
+        if(legacyTemporal_){
+            // The scene colour is now in stable, unjittered coordinates. Prisma passes that add new pixels
+            // after this point (physical sky) must not use the jittered projection, or the horizon and
+            // sky silhouettes shift by the Halton offset every frame.
+            PostFrame resolved=f;resolved.resolvedJitter={jitter_.x*2.0f,jitter_.y*2.0f};
+            post_->resolve(d,out,resolved);return;
+        }
     }
     post_->resolve(d,out,f);
 }

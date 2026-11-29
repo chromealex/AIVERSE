@@ -149,6 +149,10 @@ struct PostFrame { mat4 viewProj; float3 cameraPos; Lighting lighting; int width
                    // Ortho projection uses explicit -200..1000 clip bounds.
                    float depthNear = 0.5f, depthFar = 1000.0f;
                    bool orthographic = false;
+                   // NDC projection jitter that an earlier temporal resolve (PrismaScreenLighting legacy TAA)
+                   // already removed from the scene colour; viewProj still contains it, the scene depth too.
+                   // Passes that add new pixels after that resolve (physical sky) unjitter by it. {0,0}: none.
+                   float2 resolvedJitter{0, 0};
                  }; // sunShadow: empty when shadows are off
 class PostProcess {
 public:

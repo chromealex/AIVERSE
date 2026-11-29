@@ -50,12 +50,12 @@ inline const char* temporal = R"(
     vec3 now=taaCompress(COLOR(UV(s)).rgb);
     float zd=DEPTH(UV(s)); vec4 hp=WORLD(s,zd); vec3 p=hp.xyz/hp.w;
     float distance=zd<0.99999 ? min(length(p-eye.xyz),65000.0) : 0.0;
-    vec3 lo=now,hi=now;
+    vec3 lo=now,hi=now,m1=vec3(0.0),m2=vec3(0.0);
     float nearHistory=65000.0,farHistory=0.0;bool skyNeighbor=false;
     for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x) {
         vec2 q=s+vec2(float(x)*px.x,float(y)*px.y);
         vec3 v=taaCompress(COLOR(UV(q)).rgb);
-        lo=min(lo,v); hi=max(hi,v);
+        lo=min(lo,v); hi=max(hi,v); m1+=v; m2+=v*v;
         float z=DEPTH(UV(q));
         if(z>=0.99999)skyNeighbor=true;
         else {
@@ -86,19 +86,28 @@ inline const char* temporal = R"(
             float w=taaKernel(float(x)-fraction.x)*taaKernel(float(y)-fraction.y);
             bool sameReceiver=distance==0.0 ? prior.a==0.0 :
                 prior.a>0.0 && abs(prior.a-expectedCenter)<=tolerance;
-            bool compatible=!depthEdge && prior.a>0.0 &&
+            // Sub-pixel geometry (grass blades, wires, leaf edges) changes receiver between jitter
+            // phases: a tap whose depth lies within this pixel's current 3x3 depth range is the same
+            // surface set, so it is accepted on depth edges too; the variance clip below rejects ghosts.
+            bool compatible=prior.a>0.0 &&
                 prior.a>=nearHistory-tolerance && prior.a<=farHistory+tolerance;
             if(sameReceiver || compatible) {
                 sum+=taaCompress(prior.rgb)*w;accepted+=w;
             }
         }
         if(accepted>0.05) {
-            old=clamp(sum/accepted,lo,hi);
+            vec3 mean=m1/9.0, sigma=sqrt(max(m2/9.0-mean*mean,vec3(0.0)));
+            // Edges: clip to mean +- 1.25 sigma inside the min/max box (tighter, no silhouette ghosts).
+            vec3 clipLo=depthEdge?max(lo,mean-sigma*1.25):lo, clipHi=depthEdge?min(hi,mean+sigma*1.25):hi;
+            old=clamp(sum/accepted,clipLo,clipHi);
             // High contrast is precisely where subpixel coverage needs temporal accumulation.
             // Depth validation and neighborhood clipping reject stale history instead.
             // Preserve sharp contact edges and moving silhouettes while accumulating
             // independent PCSS disk rotations on planar receivers.
-            weight=depthEdge ? 0.55 : 0.9;
+            // Depth edges keep enough history to average the 8 jitter phases (0.55 resolved only about
+            // two of them, so thin geometry shimmered); fast reprojection falls back to the old value.
+            float motionPixels=length((oldUv-s)/px.xy);
+            weight=depthEdge ? mix(0.82,0.55,clamp(motionPixels*0.25,0.0,1.0)) : 0.9;
         }
     }
     RETURN(vec4(taaExpand(mix(now,old,weight)),distance));
