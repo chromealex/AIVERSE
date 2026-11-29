@@ -15,6 +15,9 @@
 #include "engine/render/StaticPointBounce.h"
 #include "CameraTour.h"
 #include "WalkHost.h"
+#ifdef AIVERSE_BENCH_RANGE
+#include "WalkRange.h"   // hall 6 shooting range (walk mode)
+#endif
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
 #include <chrono>
@@ -81,6 +84,9 @@ struct Bench {
     CameraTour tour; int tourShot=-1;
     render::float3 walkEye{0,0,0};
     WalkHost walk; Clock::time_point lastWalk{};
+#ifdef AIVERSE_BENCH_RANGE
+    WalkRange range;
+#endif
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
@@ -267,6 +273,9 @@ struct Bench {
                 walk.initialize(config["walk"],collision,cameras.front().fovY);
                 walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
                 report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
+#ifdef AIVERSE_BENCH_RANGE
+                range.initialize(d,config,walk);
+#endif
             }
             if(config.has("geometryScene")) {
                 // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
@@ -435,6 +444,9 @@ struct Bench {
             const auto now=Clock::now();
             const double dt=lastWalk==Clock::time_point{}?0.0:ms(lastWalk,now)/1000.0;lastWalk=now;
             auto pose=walk.update(walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();
+#ifdef AIVERSE_BENCH_RANGE
+            range.update(float(walk.autopilot?1.0/60.0:dt),camera,walk);
+#endif
             if(walk.autopilotDone&&options.previewSeconds>float(previewTime)+0.05f)options.previewSeconds=float(previewTime)+0.05f; // finish: capture this view
         }
         post.setPhysicalSkyTime(options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?previewTime+options.tourStart:double(frame)/60.0);
@@ -451,9 +463,16 @@ struct Bench {
         ModelDraw md;md.model=model.get();renderer.drawModel(md);
         if(hasGeometryScene)geometryScene.draw(renderer);
         water.draw(renderer);
+#ifdef AIVERSE_BENCH_RANGE
+        range.draw(renderer);
+#endif
         additions.draw(renderer,animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f,options.profile!="low" && !luma.enabled);
         auto pass=output;auto clear=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
-        renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));renderer.resolvePrisma();
+        renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));
+#ifdef AIVERSE_BENCH_RANGE
+        range.drawEffects(renderer);   // particles into the open scene pass, before post resolves it
+#endif
+        renderer.resolvePrisma();
         try {luma.presented();} catch(const std::exception& e){fail(e.what());}
         if(hasGeometryScene&&geometryScene.pendingGpuRetirements()!=0)(void)geometryScene.collectRetired(d);
         if(!report.has("renderSettings")) {
@@ -584,6 +603,9 @@ struct Bench {
             w.set("waypointsReached",Json::number(int64_t(walk.waypoint)));w.set("waypoints",Json::number(int64_t(walk.waypoints.size())));
             w.set("maxFeetHeight",Json::number(double(walk.maxHeight)));w.set("autopilotDone",Json::fromBool(walk.autopilotDone));
             report.set("walk",w);
+#ifdef AIVERSE_BENCH_RANGE
+            report.set("range",range.report());
+#endif
         }
         if(!luma.shutdown(d))fail("Luma GPU idle teardown failed");
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
@@ -595,6 +617,9 @@ struct Bench {
         std::ofstream f(options.output);f<<report.dump()<<"\n";if(!f)fail("cannot write report");
         if(model)releaseModel(d,*model);
         water.shutdown(d);
+#ifdef AIVERSE_BENCH_RANGE
+        range.shutdown(d);
+#endif
         additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
     }
 };

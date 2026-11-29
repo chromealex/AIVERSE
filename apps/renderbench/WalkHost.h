@@ -13,6 +13,7 @@
 #include "engine/physics/Scene.h"
 #endif
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -27,6 +28,9 @@ struct WalkHost {
     bool keys[size_t(platform::Key::Count)]{};
     double accumulator=0;
     size_t collisionTriangles=0;
+    // Optional hall interaction (WalkRange: E pick up, left click fire, R reload) once the mouse is
+    // captured; returns true when it consumed the event.
+    std::function<bool(const platform::Event&)> interact;
     // Optional autopilot (verification): walk through xz waypoints, then report. Enabled by the host.
     std::vector<render::float3> waypoints; size_t waypoint=0; bool autopilot=false, autopilotDone=false;
     float maxHeight=0; int stuckSteps=0; size_t lastWaypoint=0;
@@ -79,6 +83,7 @@ struct WalkHost {
         if(!enabled)return;
         using platform::EventType;
         if(e.type==EventType::MouseDown&&!platform::pointerLocked()){platform::setPointerLock(true);return;}
+        if(interact&&interact(e))return;
         if(e.type==EventType::MouseMove&&platform::pointerLocked()){look.motion(e.deltaX,e.deltaY);return;}
         if(e.type==EventType::FocusLost){for(auto& k:keys)k=false;platform::setPointerLock(false);return;}
         if(e.type!=EventType::KeyDown&&e.type!=EventType::KeyUp)return;
