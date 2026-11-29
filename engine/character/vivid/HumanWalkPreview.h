@@ -279,7 +279,7 @@ inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::B
         if (r == reference) continue;
         // Exact-name copy when every channel's joint exists in this rig with the same bind transform.
         std::vector<AnimChannel> copied;
-        bool all = true, any = false;
+        bool all = true;
         for (const auto& source : cycle.clip.channels) {
             if (source.node == reference) {
                 AnimChannel root = source; root.node = r;
@@ -296,20 +296,67 @@ inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::B
                 if (belongs(int(n), r) && baseName(model.nodes[n].name) == name) { target = int(n); break; }
             if (target < 0 || !sameBind(target, source.node)) { all = false; continue; }
             AnimChannel channel = source; channel.node = target;
-            copied.push_back(std::move(channel)); any = true;
+            copied.push_back(std::move(channel));
         }
-        const RigBones rig = rigBones(r);
-        if (!all && rig.complete) {
-            const BvhWalkCycle own = retargetBvhWalkCycle(motion, model, r, rig.pelvis, rig.bones, rig.legs, options);
-            if (std::fabs(own.clip.duration - cycle.clip.duration) > 1e-4f)
-                throw std::invalid_argument("mocap walk: rigs of one package found different cycles");
-            out.clip.channels.insert(out.clip.channels.end(), own.clip.channels.begin(), own.clip.channels.end());
-            ++out.completeRigs;
+        if (all) {   // identical skeleton (outfit): the same keys
+            out.clip.channels.insert(out.clip.channels.end(), std::make_move_iterator(copied.begin()), std::make_move_iterator(copied.end()));
+            ++out.copiedRigs;
             continue;
         }
-        if (!any) continue;
-        out.clip.channels.insert(out.clip.channels.end(), std::make_move_iterator(copied.begin()), std::make_move_iterator(copied.end()));
-        if (all) ++out.copiedRigs; else ++out.partialRigs;
+        // Different bind or partial rig (e.g. a face skeleton whose pelvis sits elsewhere): every joint
+        // with a same-name joint in the reference rig follows that joint's world-space motion exactly
+        // (world = referenceWorld * referenceBind^-1 * ownBind), so head and body never separate; joints
+        // without a counterpart (facial) keep their bind locals.
+        std::vector<int> counterpart(model.nodes.size(), -1), members;
+        for (size_t n = 0; n < model.nodes.size(); ++n) {
+            if (!belongs(int(n), r)) continue;
+            const std::string name = baseName(model.nodes[n].name);
+            for (size_t c = 0; c < model.nodes.size(); ++c)
+                if (belongs(int(c), reference) && baseName(model.nodes[c].name) == name) { counterpart[n] = int(c); break; }
+            if (int(n) == r) counterpart[n] = reference;
+            if (counterpart[n] >= 0) members.push_back(int(n));
+        }
+        if (members.size() <= 1) continue;
+        std::vector<int> depth(model.nodes.size(), 0);
+        for (int n : members) for (int q = model.nodes[size_t(n)].parent; q >= 0; q = model.nodes[size_t(q)].parent) ++depth[size_t(n)];
+        std::stable_sort(members.begin(), members.end(), [&](int a, int b) { return depth[size_t(a)] < depth[size_t(b)]; });
+        const auto& keys = cycle.clip.channels.front().times;
+        std::vector<AnimChannel> rot(members.size()), tra(members.size());
+        for (size_t i = 0; i < members.size(); ++i) {
+            rot[i].node = tra[i].node = members[i];
+            rot[i].path = AnimChannel::Rotation; rot[i].comps = 4;
+            tra[i].path = AnimChannel::Translation; tra[i].comps = 3;
+        }
+        Pose bindPoseAll; bindPose(model, bindPoseAll);
+        for (float time : keys) {
+            Pose pose = bindPoseAll;
+            sampleClip(cycle.clip, std::min(time, cycle.clip.duration), pose);
+            std::vector<mat4> refWorld; worldMatrices(model, pose, refWorld);
+            std::vector<mat4> own(model.nodes.size());
+            std::vector<bool> done(model.nodes.size(), false);
+            const auto worldOf = [&](auto&& self, int n) -> mat4 {
+                if (n < 0) return mat4{};
+                if (done[size_t(n)]) return own[size_t(n)];
+                const auto& node = model.nodes[size_t(n)];
+                own[size_t(n)] = self(self, node.parent) * mat4::trs(node.t, node.r, node.s);   // no counterpart: bind local
+                done[size_t(n)] = true;
+                return own[size_t(n)];
+            };
+            for (size_t i = 0; i < members.size(); ++i) {
+                const int n = members[i], c = counterpart[size_t(n)];
+                const mat4 desired = refWorld[size_t(c)] * model.bindWorld[size_t(c)].inverse() * model.bindWorld[size_t(n)];
+                const mat4 local = worldOf(worldOf, model.nodes[size_t(n)].parent).inverse() * desired;
+                own[size_t(n)] = desired; done[size_t(n)] = true;
+                const quat q = rotationOf(local);
+                rot[i].times.push_back(time); rot[i].values.insert(rot[i].values.end(), {q.x, q.y, q.z, q.w});
+                tra[i].times.push_back(time); tra[i].values.insert(tra[i].values.end(), {local.at(0, 3), local.at(1, 3), local.at(2, 3)});
+            }
+        }
+        for (size_t i = 0; i < members.size(); ++i) {
+            out.clip.channels.push_back(std::move(rot[i]));
+            out.clip.channels.push_back(std::move(tra[i]));
+        }
+        ++out.partialRigs;
     }
     return out;
 }

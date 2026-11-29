@@ -53,6 +53,7 @@ MetaHumanReport adaptMetaHuman(const render::Model& m) {
             // (corneal refraction, wet coat) over the painted texture.
             role="eyes";
             r.lookValues.emplace_back("eyes.bakedIris",1.f);
+            r.lookValues.emplace_back("eyes.roughness",.1f);   // smooth wet cornea: sharp light glints
             float radius=.16f;
             if(mat.baseTex>=0&&std::size_t(mat.baseTex)<m.images.size()) {
                 // Iris radius from the map: rings of mean luminance around the centre; the edge is where
@@ -152,6 +153,7 @@ int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance
         else if(params.isObject()&&params.has("eye_pole_uv"))role="eyes";
         if(!role.empty())look.materials[mat.name]=role;
         if(role=="eyes") {
+            look.values["eyes.roughness"]=.12f;   // smooth wet cornea: sharp light glints
             // Eye optics follow the export's iris pole and colour (VIVID eye graph centre / tint).
             const auto& pole=params["eye_pole_uv"];
             if(pole.isArray()&&pole.size()>=2&&pole[0].isNumber()&&pole[1].isNumber()) {

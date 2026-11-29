@@ -608,7 +608,8 @@ void main() {
             vec3 coatEnv = mix(ground, sky, clamp(reflect(-V,n).y * 0.5 + 0.5, 0.0, 1.0));
             col = base.rgb * (amb * ao + direct + dd) * (1.0 - coatFresnel)
                 + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
-                + coatEnv * coatFresnel * ao;
+                + coatEnv * coatFresnel * ao
+                + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
         }
     } else if (m_uv1.y > 3.5 && m_uv1.y < 4.5) { // hair longitudinal lobe
         vec3 strandT = normalize(v_tan.xyz);
@@ -621,7 +622,7 @@ void main() {
         float secondaryLobe = pow(ring, mix(5.0, 22.0, 1.0 - width));
         float lobe = primaryLobe * 0.72 + secondaryLobe * 0.18;
         float hairStrength = clamp(m_uv1.z > 1.5 ? m_uv1.z - 2.0 : m_uv1.z, 0.0, 1.0);   // +2: procedural strand coverage
-        col += sun * sh * base.rgb * lobe * hairStrength;
+        col += sun * sh * mix(vec3(dot(base.rgb, vec3(0.2126, 0.7152, 0.0722))), base.rgb, 0.4) * lobe * hairStrength;
         // Kajiya-Kay / Marschner-style pair: a white R lobe shifted to the root, a pigment-coloured TRT
         // lobe shifted to the tip; faded on the unlit side of the head (cheap self-shadowing).
         vec3 t1 = normalize(strandT + n * 0.10), t2 = normalize(strandT - n * 0.14);
@@ -1356,7 +1357,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
             float3 coatEnv = mix(ground, sky, clamp(reflect(-V,n).y * 0.5 + 0.5, 0.0, 1.0));
             col = base.rgb * (amb * ao + direct + dd) * (1.0 - coatFresnel)
                 + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
-                + coatEnv * coatFresnel * ao;
+                + coatEnv * coatFresnel * ao
+                + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
         }
     } else if (m.uv1.y > 3.5 && m.uv1.y < 4.5) {
         float3 strandT = normalize(in.tan.xyz);
@@ -1368,7 +1370,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         float secondaryLobe = pow(ring, mix(5.0, 22.0, 1.0 - width));
         float lobe = primaryLobe * 0.72 + secondaryLobe * 0.18;
         float hairStrength = clamp(m.uv1.z > 1.5 ? m.uv1.z - 2.0 : m.uv1.z, 0.0, 1.0);   // +2: procedural strand coverage
-        col += sun * sh * base.rgb * lobe * hairStrength;
+        col += sun * sh * mix(float3(dot(base.rgb, float3(0.2126, 0.7152, 0.0722))), base.rgb, 0.4) * lobe * hairStrength;
         float3 t1 = normalize(strandT + n * 0.10), t2 = normalize(strandT - n * 0.14);
         float s1 = sqrt(max(1.0 - dot(t1, H) * dot(t1, H), 0.0)), s2 = sqrt(max(1.0 - dot(t2, H) * dot(t2, H), 0.0));
         float facing = smoothstep(-0.15, 0.35, dot(n, L));
