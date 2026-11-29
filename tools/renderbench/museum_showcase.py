@@ -674,7 +674,7 @@ def build(with_strata=True):
             arch.add("NeonStripBack", box(0.05, 0.08, 8.0), M(arch, "neonA"), W(ROOM_U1 - 0.04, 2.6, 0), yaw0)
             for color, (u, v) in zip(([1, 0.12, 0.08], [0.1, 1, 0.2], [0.15, 0.3, 1], [1, 0.6, 0.1], [0.9, 0.1, 1]),
                                      ((14.0, -3.8), (19.0, -3.8), (16.5, 0.0), (14.0, 3.8), (19.0, 3.8))):
-                lights.append(dict(position=W(u, 2.6, v), color=color, radius=8, intensity=5.0, shadowResolution=192))
+                lights.append(dict(position=W(u, 2.6, v), color=color, radius=8, intensity=5.0, shadowResolution=176))
                 detail.add("Bulb", ms.sphere(0.07, 12, 6), detail.mat(f"Bulb{len(lights)}", (0.1, 0.1, 0.1), 0, 1,
                            emissive=color, strength=30), W(u, 2.6, v), 0)
             cameras.append(dict(name="Hall2-Luma", eye=W(12.0, 1.7, 0.0), target=W(18.0, 0.6, 0.0), fovYDegrees=55))
@@ -686,7 +686,7 @@ def build(with_strata=True):
             arch.add("TallBlock", box(1.6, 3.0, 1.6), M(arch, "white"), W(19.0, 1.5, -1.8), yaw0 + 18)
             arch.add("ShortBlock", box(1.6, 1.5, 1.6), M(arch, "white"), W(16.4, 0.75, 1.6), yaw0 - 17)
             detail.add("GiSphere", ms.sphere(0.55, 40, 20), M(detail, "ceramic"), W(15.0, 0.55, -2.0), 0)
-            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=192))
+            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=176))
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
 
         if name == "glass":
@@ -748,7 +748,7 @@ def build(with_strata=True):
     sign("atrium", [(R_OUT - 0.08) * math.cos(a), TOP + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
     # Baked cube shadow resolution per light (default pointShadowResolution 128): the central light throws
     # the ramp's shadow 11 m onto the drum wall, the ramp uplights graze the wall, hall 2 and 3 are shadow
-    # showcases. Atlas budget 4 M texels (RGBA32F): 256 = 393 k, 192 = 221 k, 144 = 124 k, 128 = 98 k.
+    # showcases. Atlas budget 4 M texels (RGBA32F): 256 = 393 k, 176 = 186 k, 144 = 124 k, 128 = 98 k.
     lights += [dict(position=[0, 9.5, 0], color=[1.0, 0.95, 0.85], radius=14, intensity=2.0, shadowResolution=256)]
     for k in range(4):                     # warm uplights in the planter rim and on the ramp
         a = TAU * (k + 0.25) / 4
