@@ -133,7 +133,8 @@ PY
 
 run_cam() { AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/scene.json" --profile full "$@"; }
 # Eye adaptation (postfx autoExposure) meters only with this flag; stills keep the fixed exposure.
-run_live() { AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam "$@"; }
+# Temporal resolve without the legacy scene jitter: measured 3-5x less frame-to-frame flicker on Metal.
+run_live() { AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1} AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam "$@"; }
 # STRATA builds its cluster hierarchy on first load (minutes for ~1.4 M triangles): cook it once
 # into scene/strata/cooked (strata.json "cooked"), later loads read it in well under a second.
 if [ -f "$SCENE/strata.json" ] && [ ! -d "$SCENE/strata/cooked" ]; then
@@ -198,7 +199,7 @@ fi
 if [ "$MODE" = video ] || [ "$MODE" = verify ]; then   # offline camera tour: fixed 1/30 s steps, every frame read back, then H.264
   V="$OUT/video"; rm -rf "$V/frames"; mkdir -p "$V/frames"
   echo "--- video: rendering the camera tour frame by frame into $V/frames"
-  AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam --tour "$SCENE/tour.json" --warmup 120 --samples 30 --video "$V/frames" --video-fps 30 --output "$CAP/video.json"
+  AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1} AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam --tour "$SCENE/tour.json" --warmup 120 --samples 30 --video "$V/frames" --video-fps 30 --output "$CAP/video.json"
   echo "exit $? video ($(ls "$V/frames" | wc -l | tr -d ' ') frames)"
   FF="$(command -v ffmpeg || ls /opt/homebrew/bin/ffmpeg /usr/local/bin/ffmpeg 2>/dev/null | head -1)"
   if [ -n "$FF" ]; then
