@@ -175,6 +175,53 @@ bool VulkanDevice::pickDevice(std::string& error) {
         if (hasExtension(ex, name.c_str())) deviceExts.push_back(name.c_str());
     // The spec requires enabling VK_KHR_portability_subset when a device advertises it (MoltenVK).
     if (hasExtension(ex, "VK_KHR_portability_subset")) deviceExts.push_back("VK_KHR_portability_subset");
+    // Optional bindless texture tables (RT materials, VkTextureTable.cpp): the descriptor-indexing
+    // subset below, queried through vkGetPhysicalDeviceFeatures2 (Vulkan 1.1). Absent: tables are
+    // reported unavailable, nothing else changes. AIVERSE_VK_NO_BINDLESS=1 forces that path.
+    auto indexing = vkStruct<VkPhysicalDeviceDescriptorIndexingFeaturesEXT>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT);
+    descriptorIndexing_ = false; maxTableTextures_ = 0;
+    {
+        auto features2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(
+            vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceFeatures2"));
+        auto properties2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+            vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceProperties2"));
+        if (!envOn("AIVERSE_VK_NO_BINDLESS") && features2 && properties2 &&
+            gpuProps_.apiVersion >= VK_API_VERSION_1_1 &&
+            hasExtension(ex, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)) {
+            auto query = vkStruct<VkPhysicalDeviceDescriptorIndexingFeaturesEXT>(
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT);
+            auto f2 = vkStruct<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+            f2.pNext = &query;
+            features2(gpu_, &f2);
+            auto limits = vkStruct<VkPhysicalDeviceDescriptorIndexingPropertiesEXT>(
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES_EXT);
+            auto p2 = vkStruct<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+            p2.pNext = &limits;
+            properties2(gpu_, &p2);
+            const uint32_t maxTextures = std::min({limits.maxDescriptorSetUpdateAfterBindSampledImages,
+                                                   limits.maxDescriptorSetUpdateAfterBindSamplers,
+                                                   limits.maxPerStageDescriptorUpdateAfterBindSampledImages,
+                                                   limits.maxPerStageDescriptorUpdateAfterBindSamplers,
+                                                   16384u});
+            if (query.runtimeDescriptorArray && query.descriptorBindingPartiallyBound &&
+                query.shaderSampledImageArrayNonUniformIndexing &&
+                query.descriptorBindingSampledImageUpdateAfterBind &&
+                query.descriptorBindingUpdateUnusedWhilePending && maxTextures >= 256) {
+                indexing.runtimeDescriptorArray = VK_TRUE;
+                indexing.descriptorBindingPartiallyBound = VK_TRUE;
+                indexing.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+                indexing.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+                indexing.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+                deviceExts.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+                if (gpuProps_.apiVersion < VK_API_VERSION_1_1 && hasExtension(ex, "VK_KHR_maintenance3"))
+                    deviceExts.push_back("VK_KHR_maintenance3");
+                di.pNext = &indexing;
+                descriptorIndexing_ = true;
+                maxTableTextures_ = maxTextures;
+            }
+        }
+    }
     if (!deviceExts.empty()) {
         di.enabledExtensionCount = uint32_t(deviceExts.size());
         di.ppEnabledExtensionNames = deviceExts.data();

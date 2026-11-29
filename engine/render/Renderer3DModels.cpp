@@ -1,5 +1,6 @@
 // Renderer3D: models (PBR materials, GPU skinning, alpha modes) — shader permutations, culling,
 // sorting and the per-draw uniform blocks. See ModelShaders.h for the uniform layouts.
+#include "RtMaterials.h"
 #include "Renderer3D.h"
 #include "BspVisibility.h"
 #include "../gfx/GpuTier.h"
@@ -4613,4 +4614,39 @@ void Renderer3D::drawGeometryBatch(const uint32_t* items, uint32_t count, int ph
     for (auto [begin,length] : runs) { it.firstIndex = begin; it.indexCount = length; drawModelBatch(items,count,phase); }
     it.firstIndex = first; it.indexCount = indices;
 }
+// RT materials adapter (rt/materials stage 2): the frame's model items as TLAS draw objects. Only
+// geometry the BLAS can represent from its vertex buffer: rigid items or a per-instance deformed
+// vertex stream; GPU-skinned/morphed/baked items are skipped until rt/accel deforms them.
+void Renderer3D::collectRtDrawObjects(std::vector<rt::RtDrawObject>& out) const {
+    out.clear();
+    out.reserve(modelItems_.size());
+    for (const ModelItem& it : modelItems_) {
+        if (!it.model || !it.mat || !it.prim || !it.motionPersistentId || it.materialRole == 2 || it.shadowRole == 2) continue;
+        const bool deformedStream = it.vertexOverride.valid();
+        if (!deformedStream && (!it.rigid || it.joints >= 0 || it.baked || it.morph >= 0)) continue;
+        if (it.tint.w <= 0.f || !it.model->ib.valid() || !(deformedStream || it.model->vb.valid())) continue;
+        rt::RtDrawObject o;
+        // Stable per primitive: persistent draw id + node + primitive ordinal (splitmix64 mix).
+        uint64_t h = it.motionPersistentId ^ (uint64_t(uint32_t(it.motionNodeIndex)) << 32) ^ uint64_t(it.geometryPrimitive) * 0x9E3779B97F4A7C15ull;
+        h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9ull;
+        h = (h ^ (h >> 27)) * 0x94D049BB133111EBull;
+        h ^= h >> 31;
+        o.objectId = h ? h : 1;
+        o.model = it.model;
+        o.material = it.mat;
+        const bool own = it.materialIndex >= 0 && size_t(it.materialIndex) < it.model->materials.size() &&
+                         &it.model->materials[size_t(it.materialIndex)] == it.mat;
+        o.materialIndex = own ? it.materialIndex : -1;   // -1: keyed by the material object itself
+        o.world = it.world;
+        o.tint = it.tint;
+        o.transparent = alphaBlended(it.mat->alpha) || transparentItem(it.flags) || it.tint.w < 0.99f;
+        o.vertexBuffer = deformedStream ? it.vertexOverride : it.model->vb;
+        o.indexBuffer = it.model->ib;
+        o.firstIndex = it.firstIndex + it.model->gpuFirstIndex;
+        o.indexCount = it.indexCount;
+        o.baseVertex = deformedStream ? 0u : it.model->gpuBaseVertex;
+        out.push_back(o);
+    }
+}
+
 } // namespace aiverse::render

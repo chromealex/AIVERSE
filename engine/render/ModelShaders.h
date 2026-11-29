@@ -40,6 +40,7 @@
 #include "Shaders.h"
 #include "BakedShaders.h"
 #include "GiDynamicShaders.h"
+#include "ModelEnvironmentShaders.h"
 
 namespace aiverse::render::shaders {
 
@@ -210,17 +211,7 @@ uniform mediump sampler2D tex6;
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
 uniform highp sampler2D tex13;
 layout(std140) uniform U6 { vec4 u_environment; };
-vec3 environmentBand(vec3 d,float band) {
-    float u=fract(atan(d.z,d.x)/6.28318530718+0.5+u_environment.x/6.28318530718);
-    float v=acos(clamp(d.y,-1.0,1.0))/3.14159265359;
-    float atlasHeight=float(textureSize(tex13,0).y);
-    return texture(tex13,vec2((1.0+u*128.0)/130.0,(band*66.0+1.0+v*64.0)/atlasHeight)).rgb*u_environment.y;
-}
-vec2 environmentBrdf(float ndv,float rough,vec2 fallback) {
-    if(textureSize(tex13,0)!=ivec2(130,460))return fallback;
-    return texture(tex13,vec2((1.0+clamp(ndv,0.0,1.0)*128.0)/130.0,(331.0+clamp(rough,0.0,1.0)*128.0)/460.0)).rg;
-}
-#endif
+)" AIVERSE_GLSL_ENVIRONMENT_BAND R"(#endif
 #if defined(LIGHTMAP)
 uniform mediump sampler2D tex7;
 uniform mediump sampler2D tex8;
@@ -890,16 +881,7 @@ struct IcbPbrTextures {
 #endif
 
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
-static float3 environmentBand(texture2d<float> env,sampler smp,float4 params,float3 d,float band){
-    float u=fract(atan2(d.z,d.x)/6.28318530718f+0.5f+params.x/6.28318530718f);
-    float v=acos(clamp(d.y,-1.0f,1.0f))/3.14159265359f;
-    return env.sample(smp,float2((1.0f+u*128.0f)/130.0f,(band*66.0f+1.0f+v*64.0f)/float(env.get_height()))).rgb*params.y;
-}
-static float2 environmentBrdf(texture2d<float> env,sampler smp,float ndv,float rough,float2 fallback){
-    if(env.get_width()!=130u||env.get_height()!=460u)return fallback;
-    return env.sample(smp,float2((1.0f+clamp(ndv,0.0f,1.0f)*128.0f)/130.0f,(331.0f+clamp(rough,0.0f,1.0f)*128.0f)/460.0f)).rg;
-}
-#endif
+)" AIVERSE_MSL_ENVIRONMENT_BAND R"(#endif
 fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
                         constant U1& f [[buffer(2)]], constant MU2& sourceMaterial [[buffer(3)]],
                         constant LightU& lu [[buffer(6)]],

@@ -46,6 +46,7 @@
 #include <unordered_map>
 
 namespace aiverse::render {
+namespace rt { struct RtDrawObject; }
 namespace strata {
     struct ModelAsset;
     class GpuMetadataScene;
@@ -1322,6 +1323,10 @@ public:
     // reflections on water. On by default with High shadows; AIVERSE_TRACE=off|on overrides.
     void setTraceEnabled(bool on) { traceWanted_ = on; }
     void setModelReflectionsEnabled(bool on) { modelReflections_ = on; }
+    // ---- RT materials adapter (RtMaterials.h): this frame's model draw objects (opaque and
+    // transparent, in view or not) as the TLAS would see them; object ids are the stable
+    // motion/persistent ids (items without one are skipped). Call after beginScene/submission.
+    void collectRtDrawObjects(std::vector<rt::RtDrawObject>& out) const;
     bool traceEnabled() const { return traceWanted_; }
     bool traceActive() const;                              // this frame: wanted, High shadows, height field bound
     static bool defaultTraceFor(const gfx::Device& dev, bool mobile);

@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "id": "rt-materials-gbuffer",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/features/rt-materials-gbuffer.json",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/vulkan/GfxVulkan.cpp",
+    "engine/gfx/vulkan/VkCompute.cpp",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkTextureTable.cpp",
+    "engine/render/ModelEnvironmentShaders.h",
+    "engine/render/ModelShaders.h",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/RtHitShading.h",
+    "engine/render/RtMaterials.cpp",
+    "engine/render/RtMaterials.h",
+    "engine/render/SurfaceGBuffer.h",
+    "tests/render/rt_gbuffer_shader_compile.cpp",
+    "tests/render/rt_material_tables.cpp",
+    "tests/render/vulkan_texture_table.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Stage 2 committed; stage 3 and evidence pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

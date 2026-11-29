@@ -108,6 +108,16 @@ struct VCompute {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     bool bufferPushConstants = false,storageUniforms=false;
     uint32_t bufferBindings = 4;
+    // Opt-in bindless texture table at set = 1 (ComputeDesc::textureTableCapacity).
+    VkDescriptorSetLayout tableLayout = VK_NULL_HANDLE;
+    uint32_t tableCapacity = 0;
+};
+// Bindless sampled-texture table: one update-after-bind descriptor set (VkTextureTable.cpp).
+struct VTextureTable {
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    uint32_t capacity = 0;
 };
 struct VTextureView { VkImageView native = VK_NULL_HANDLE; uint32_t parentId = 0; };
 struct VSampler { VkSampler native = VK_NULL_HANDLE; };
@@ -202,6 +212,12 @@ public:
     bool readBufferAsync(BufferHandle,size_t,BufferReadFn) override;
     bool readBufferRangeAsync(BufferHandle,size_t,size_t,BufferReadFn) override;
     void endCompute() override;
+    TextureTableCaps textureTableCaps() const override;
+    TextureTableHandle createTextureTable(uint32_t capacity,const char* label) override;
+    bool writeTextureTable(TextureTableHandle,uint32_t first,const TextureHandle* textures,uint32_t count) override;
+    void destroyTextureTable(TextureTableHandle) override;
+    bool bindComputeTextureTable(TextureTableHandle) override;
+    VkDescriptorSetLayout createTextureTableLayout(uint32_t capacity);
     bool supportsTextureViews() const override { return true; }
     bool supportsTextureDimension(TextureDimension d) const override {
         return d != TextureDimension::CubeArray || cubeArray_;
@@ -394,6 +410,9 @@ private:
     bool cubeArray_ = false;
     bool computeQueue_ = false;
     bool samplerAnisotropy_ = false;
+    // VK_EXT_descriptor_indexing subset enabled at device creation (bindless texture tables).
+    bool descriptorIndexing_ = false;
+    uint32_t maxTableTextures_ = 0;
     bool healthy_ = true;
     VkInstance instance_ = VK_NULL_HANDLE;
     VkPhysicalDevice gpu_ = VK_NULL_HANDLE;
@@ -488,6 +507,8 @@ private:
     Pool<VShader> shaders_;
     Pool<VPipeline> pipelines_;
     Pool<VCompute> computes_;
+    Pool<VTextureTable> textureTables_;
+    uint32_t computeTable_ = 0;   // table bound to the active compute encoder
     struct PendingComputeRead {
         uint64_t serial=0;
         VkBuffer buffer=VK_NULL_HANDLE;

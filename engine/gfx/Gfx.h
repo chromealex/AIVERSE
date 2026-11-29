@@ -48,6 +48,8 @@ using SamplerHandle = Handle<struct SamplerTag>;
 using ShaderHandle = Handle<struct ShaderTag>;
 using ComputeHandle = Handle<struct ComputeTag>;
 using PipelineHandle = Handle<struct PipelineTag>;
+// Bindless sampled-texture table (Vulkan descriptor indexing / Metal tier-2 argument buffer).
+using TextureTableHandle = Handle<struct TextureTableTag>;
 
 enum class Backend { Metal, GLES3, GL33, Vulkan, Cpu, Direct3D9, Direct3D11 };
 // Pending != failed: a renderer must never infer GPU fence failure
@@ -595,7 +597,22 @@ struct ComputeDesc {
     const char* label=nullptr;
     VulkanComputeLayout vulkanLayout=VulkanComputeLayout::TextureResources;
     uint32_t storageUniformSlots=19; // slots [0,N), binding 8 reserved for uniform block
+    // Opt-in bindless texture table (TextureResources layout only). 0 = none (unchanged layout).
+    // Vulkan: set = 1, binding = 0, `uniform sampler2D aiverseTextureTable[N]` (partially bound,
+    // update-after-bind, nonuniformEXT indexing). Metal: `constant AiverseTextureTable& [[buffer(10)]]`
+    // holding `array<texture2d<float>, N>` (tier-2 argument buffer, resource IDs). Must be
+    // <= textureTableCaps().maxTextures and equal to the capacity of the bound table.
+    uint32_t textureTableCapacity=0;
 };
+
+// Bindless texture tables. supported=false is a hard "unavailable": RT material shading
+// that needs per-hit texture access must stay disabled instead of degrading silently.
+struct TextureTableCaps {
+    bool supported = false;
+    uint32_t maxTextures = 0;   // per table
+    const char* reason = "backend has no bindless texture tables";
+};
+constexpr int kTextureTableMetalBufferSlot = 10;
 
 struct VertexAttr {
     uint32_t location = 0;
@@ -966,6 +983,20 @@ public:
     virtual bool supportsGpuComputeIndirect() const {return false;}
     virtual bool dispatchGpuIndirect(BufferHandle,size_t=0){return false;}
     virtual void endCompute() {}
+    // ---- Bindless texture tables (opt-in; RT materials). Entries are sampled RGBA textures;
+    // an invalid handle clears the entry (Vulkan: partially bound, never read by the shader;
+    // Metal: zero resource ID). Write only entries that no submitted GPU work still reads
+    // (RtTextureTable defers slot reuse to gpuCompletedFence). Tables live until destroyed;
+    // destruction is deferred by the backend like other resources.
+    virtual TextureTableCaps textureTableCaps() const { return {}; }
+    virtual TextureTableHandle createTextureTable(uint32_t capacity, const char* label = nullptr) {
+        (void)capacity; (void)label; return {};
+    }
+    virtual bool writeTextureTable(TextureTableHandle, uint32_t first, const TextureHandle* textures,
+                                   uint32_t count) { (void)first; (void)textures; (void)count; return false; }
+    virtual void destroyTextureTable(TextureTableHandle) {}
+    // Active compute encoder whose ComputeDesc::textureTableCapacity matches the table.
+    virtual bool bindComputeTextureTable(TextureTableHandle) { return false; }
     // True only when the latest dispatch was successfully encoded; not GPU completion.
     virtual bool computeDispatchSucceeded() const { return false; }
     // Debug/readback only, between frames. Never used in normal simulation/rendering.
