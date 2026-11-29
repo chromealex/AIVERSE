@@ -102,7 +102,7 @@
   12
  ],
  "primaryAlphaCoverageImages": 0,
- "loadAndUploadMs": 12.911,
+ "loadAndUploadMs": 12.698,
  "materialQuality": "high",
  "rayTracing": {
   "deviceSupported": true,
@@ -298,8 +298,8 @@
   {
    "camera": "down",
    "sample": 0,
-   "cpuEncodeMs": 0.291368,
-   "cpuFrameMs": 0.293099,
+   "cpuEncodeMs": 0.46986,
+   "cpuFrameMs": 0.471993,
    "gpuMs": null,
    "drawCalls": 10,
    "submittedModelTriangles": 8268,
@@ -325,8 +325,8 @@
   {
    "camera": "down",
    "sample": 1,
-   "cpuEncodeMs": 0.273724,
-   "cpuFrameMs": 0.274671,
+   "cpuEncodeMs": 0.47575,
+   "cpuFrameMs": 0.477891,
    "gpuMs": null,
    "drawCalls": 10,
    "submittedModelTriangles": 8268,
@@ -352,8 +352,8 @@
   {
    "camera": "down",
    "sample": 2,
-   "cpuEncodeMs": 0.308361,
-   "cpuFrameMs": 0.310083,
+   "cpuEncodeMs": 0.445902,
+   "cpuFrameMs": 0.448328,
    "gpuMs": null,
    "drawCalls": 10,
    "submittedModelTriangles": 8268,
