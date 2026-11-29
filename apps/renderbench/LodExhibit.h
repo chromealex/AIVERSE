@@ -78,7 +78,7 @@ struct LodExhibit {
         if (on) r.setStudioDebugMode(render::Renderer3D::kStudioDebugLodLevels);
         else if (r.studioDebugMode() == render::Renderer3D::kStudioDebugLodLevels) r.setStudioDebugMode(0);
     }
-    // Swatch legend (LOD0..LOD4+) at the lower left of the view, while the levels view is on.
+    // Swatch legend (LOD0..LOD4+, then grey = no LOD chain) at the lower left, while the view is on.
     void overlay(render::Renderer3D& r, const render::Camera& cam, int width, int height) const {
         if (!enabled || !(levelsView || cameraLevels) || width <= 0 || height <= 0) return;
         const render::float3 eye = cam.eye();
@@ -90,11 +90,11 @@ struct LodExhibit {
         const float dist = std::max(cam.zNear * 4.f, 0.25f);
         const float halfH = dist * std::tan(cam.fovY * 0.5f), halfW = halfH * float(width) / float(height);
         const float s = halfH * 0.05f;
-        for (int k = 0; k < 5; ++k) {
-            const render::float3 c = render::Renderer3D::lodDebugColor(float(k));
+        for (int k = 0; k < 6; ++k) {
+            const render::float3 c = render::Renderer3D::lodDebugColor(k < 5 ? float(k) : -1.f);
             const auto q = [](float v) { return uint32_t(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
             const uint32_t rgba = q(c.x) | (q(c.y) << 8) | (q(c.z) << 16) | (255u << 24);
-            const render::float3 o = eye + fwd * dist + right * (-halfW + s * 1.2f) + up * (-halfH + s * (1.2f + 1.4f * float(4 - k)));
+            const render::float3 o = eye + fwd * dist + right * (-halfW + s * 1.2f) + up * (-halfH + s * (1.2f + 1.4f * float(5 - k)));
             const render::float3 a = o, b = o + right * (s * 2.2f), cc = o + right * (s * 2.2f) + up * s, dd = o + up * s;
             r.triangle(a, b, cc, rgba); r.triangle(a, cc, dd, rgba);
         }

@@ -48,7 +48,8 @@ COLUMNS = [  # (id, asset, kind, v) — kind: none | autolod | strata
 PLINTH = (0.8, 0.22, 0.8)
 PERSISTENT_ID_BASE = 0x4C4F440000          # "LOD" << 16: stable ModelDraw ids (exact in JSON doubles)
 # Renderer3D::lodDebugColor (linear) -> sRGB bytes for the legend sign.
-LOD_COLORS = [(0.10, 0.80, 0.20), (0.95, 0.85, 0.10), (1.00, 0.45, 0.05), (0.90, 0.08, 0.08), (0.75, 0.10, 0.85)]
+LOD_COLORS = [(0.10, 0.80, 0.20), (0.95, 0.85, 0.10), (1.00, 0.45, 0.05), (0.90, 0.08, 0.08), (0.75, 0.10, 0.85),
+              (0.50, 0.50, 0.53)]
 
 
 # ----------------------------------------------------------------------------------- meshes
@@ -258,6 +259,15 @@ def pbr(name, rgb, metal, rough):
     return {"name": name, "pbrMetallicRoughness": {"baseColorFactor": list(rgb) + [1], "metallicFactor": metal, "roughnessFactor": rough}}
 
 
+# Camera LOD independent of the sun shadow map: otherwise the shadow pass (one 4096 map over the whole
+# museum) holds every far object at the same level and the far rows stop coarsening.
+BATCHING = {"independentShadowLod": True}
+
+
+def write_batching(gltf_path):
+    Path(str(gltf_path) + ".batching.json").write_text(json.dumps(BATCHING, indent=1))
+
+
 def write_assets(out):
     """LOD0 sources in <scene>/lod/. Returns {asset: triangles}."""
     lod = out / "lod"
@@ -277,6 +287,8 @@ def write_assets(out):
     counts["foliage"] = write_gltf(lod / "foliage.gltf", [(fv, ff, 0)], [pbr("Foliage", (0.16, 0.40, 0.10), 0, 0.6)])
     ov, of = ornament()
     counts["ornament"] = write_gltf(lod / "ornament.gltf", [(ov, of, 0)], [pbr("CapitalPlaster", (0.80, 0.76, 0.68), 0, 0.7)])
+    for name in ("statue", "vehicle", "foliage", "ornament"):     # runtime-autoLOD path
+        write_batching(lod / f"{name}.gltf")
     return counts
 
 
@@ -335,6 +347,11 @@ def add_sign(ctx, name, png, u, y, v, extra_yaw, w, h):
 
 # ----------------------------------------------------------------------------------- hall content
 
+def ru(x):
+    """Russian decimal comma: 27.8 -> 27,8."""
+    return f"{x:g}".replace(".", ",")
+
+
 def plan_distances(depth):
     """Requested distances from the observation line, clipped to the hall (the last row moves to
     the back of the hall when 35 m does not fit)."""
@@ -371,7 +388,7 @@ def build(hall, ctx):
                                 "distance": dist, "position": pos, "yawDegrees": yaw, "persistentId": pid})
         # Distance plate at the left wall, facing the observation line.
         png = tex / f"lod_dist_{row}.png"
-        sign_png(png, f"{dist:g} м", [], (240, 200, 60), size=(600, 300))
+        sign_png(png, f"{ru(dist)} м", [], (240, 200, 60), size=(600, 300))
         add_sign(ctx, f"dist{row}", f"textures/{png.name}", u, 1.25, -half + 0.35, -90.0, 0.6, 0.3)
         ctx.add(f"RowLine_{row}", ctx.box(0.03, 0.006, 2 * half - 0.4), {"name": "LodRowLine", "color": (0.3, 0.3, 0.3),
                 "metal": 0.0, "rough": 0.8, "emissive": [0.6, 0.6, 0.65], "strength": 1.5}, u - 0.75, 0.003, 0.0, 0.0,
@@ -385,7 +402,7 @@ def build(hall, ctx):
             "metal": 0.0, "rough": 0.8, "emissive": [1.0, 0.75, 0.15], "strength": 3.0}, OBSERVATION_U, 0.003, 0.0, 0.0,
             collide=False, emissive=True)
     sign_png(tex / "sign_lod_gallery.png", "Галерея LOD и автоLOD",
-             ["Одинаковые модели в 2, 5, 10, 20 и " + f"{distances[-1]:g} м от жёлтой линии.",
+             ["Одинаковые модели в " + ", ".join(ru(d) for d in distances[:-1]) + f" и {ru(distances[-1])} м от жёлтой линии.",
               "АвтоLOD: цепочки meshoptimizer, плавный dither-переход.",
               "STRATA: кластеры по размеру на экране, без скачков.",
               "Крайняя левая статуя — без LOD, для сравнения.",
@@ -393,7 +410,8 @@ def build(hall, ctx):
     add_sign(ctx, "lod_gallery", "textures/sign_lod_gallery.png", OBSERVATION_U - 0.4, 1.75, -half + 0.06, 0.0, 2.4, 1.35)
     sign_png(tex / "sign_lod_legend.png", "L — уровни LOD",
              ["LOD0 — полная детализация", "LOD1 — около 50 % треугольников", "LOD2 — около 25 %",
-              "LOD3 — около 12 %", "STRATA: средний уровень кластеров"], (240, 200, 60), swatches=LOD_COLORS)
+              "LOD3 — около 12 %", "LOD4+ / STRATA: самые грубые кластеры", "Серый — у модели нет LOD"],
+             (240, 200, 60), swatches=LOD_COLORS)
     add_sign(ctx, "lod_legend", "textures/sign_lod_legend.png", OBSERVATION_U - 0.4, 1.75, half - 0.06, 180.0, 2.4, 1.35)
     # One light for the far half (the scene budget allows one more; the front is lit by the hall lights).
     ctx.light(OBSERVATION_U + 17.0, 3.6, 0.0, (1.0, 0.95, 0.88), 18.0, 4.5, "gallery")
@@ -446,6 +464,7 @@ def autolod(scene_dir, worker):
         out = src[:-len(".gltf")] + ".lod.gltf"
         if not (scene_dir / out).exists() or (scene_dir / out).stat().st_mtime < (scene_dir / src).stat().st_mtime:
             subprocess.run([sys.executable, str(tool), str(scene_dir / src), str(scene_dir / out), "--worker", str(worker)], check=True)
+        write_batching(scene_dir / out)
         report = scene_dir / (out[:-len(".gltf")] + ".lods.json")
         reports[src] = json.loads(report.read_text()) if report.exists() else None
         entry["path"] = out

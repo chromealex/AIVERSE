@@ -289,7 +289,7 @@ GLSL variants were compiler-validated; OpenGL/WebGL/Android devices were not run
 Studio debug mode 10 (`Renderer3D::kStudioDebugLodLevels`; editor and Studio toolbar «LOD levels»,
 Studio `modelDebugMode: 10`) draws every model in the colour of the LOD level the renderer actually
 selected (`Renderer3D::lodDebugColor` / `LodDebugPalette.h`: 0 green, 1 yellow, 2 orange, 3 red,
-4+ magenta), lit simply from the camera. The colour is applied after the LOD dither, so a fading
+4+ magenta; grey = the mesh has no LOD chain), lit simply from the camera. The colour is applied after the LOD dither, so a fading
 node shows both levels. `ModelDraw::debugLodLevel` lets another owner supply the level (STRATA:
 mean cluster coarseness of the selected frontier, 0 = finest). Geometry, LOD choice and batching
 are unchanged; terrain/foliage shaders without the model permutation stay shaded.

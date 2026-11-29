@@ -34,7 +34,9 @@ int main(){
   const auto x=lodDebugPaletteColor(float(a)),y=lodDebugPaletteColor(float(b));
   assert(std::abs(x.x-y.x)+std::abs(x.y-y.y)+std::abs(x.z-y.z)>.2f);
  }
- assert(lodDebugPaletteColor(-1).y==lodDebugPaletteColor(0).y&&lodDebugPaletteColor(9).z==lodDebugPaletteColor(4).z);
+ assert(lodDebugPaletteColor(9).z==lodDebugPaletteColor(4).z);
+ const auto none=lodDebugPaletteColor(-1);                 // no LOD chain: neutral grey
+ assert(std::abs(none.x-none.y)<.05f&&std::abs(none.y-none.z)<.05f&&std::abs(none.x-lodDebugPaletteColor(0).x)>.2f);
  assert(lodDebugPaletteColor(std::numeric_limits<float>::quiet_NaN()).y==lodDebugPaletteColor(0).y);
  const auto half=lodDebugPaletteColor(.5f),g=lodDebugPaletteColor(0),yl=lodDebugPaletteColor(1);
  assert(std::abs(half.x-(g.x+yl.x)*.5f)<1e-6f);

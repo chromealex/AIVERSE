@@ -58,6 +58,8 @@ class LodGalleryTests(unittest.TestCase):
             self.assertEqual(lg.find_exhibit(scene)['lodSource'], 'offline')
             self.assertEqual(scene['models'][0]['path'], 'lod/statue.lod.gltf')
             self.assertEqual(scene['models'][1]['path'], 'lod/statue_nolod.gltf')
+            self.assertTrue(json.loads((root / 'lod/statue.lod.gltf.batching.json').read_text())['independentShadowLod'])
+            self.assertFalse(json.loads((root / 'lod/statue_nolod.gltf.batching.json').read_text())['autoLod'])
             lods = json.loads((root / 'lod/statue.lod.gltf').read_text())['meshes'][0]['extras']['rtsLods']
             self.assertGreaterEqual(len(lods), 2)
             self.assertGreater(counts['statue'], 100000)

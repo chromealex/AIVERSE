@@ -1394,7 +1394,7 @@ public:
     static constexpr int kStudioDebugModeCount = 11;
     void setStudioDebugMode(int mode) { studioDebugMode_ = mode; drawCallDebug_ = mode == 1; }
     // Shared LOD palette (linear RGB): 0 green, 1 yellow, 2 orange, 3 red, 4+ magenta;
-    // fractional levels blend neighbours. Used by the LOD-levels view and its legends.
+    // fractional levels blend neighbours; negative (no LOD chain) grey. LOD-levels view and legends.
     static float3 lodDebugColor(float level);
     int studioDebugMode() const { return studioDebugMode_; }
     void setModelCullingEnabled(bool on) { modelCullingEnabled_ = on; }

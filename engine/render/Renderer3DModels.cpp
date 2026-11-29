@@ -1743,7 +1743,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                 }
             }
             if(!shadowOnly&&lodBlend.incoming>=0){it.lodThreshold=lodBlend.progress;it.lodInvert=(part==0);}
-            it.lodTintLevel=d.debugLodLevel>=0.f?d.debugLodLevel:
+            it.lodTintLevel=d.debugLodLevel>=0.f?d.debugLodLevel:baseMesh.lods.empty()?-1.f:
                 float(level+(part==1&&!shadowOnly&&lodBlend.incoming>=0?1u:0u));
             it.firstIndex = p.firstIndex; it.indexCount = p.indexCount;
             // Restrict GPU LOD to a single compatible rigid primitive in each
