@@ -15,6 +15,9 @@
 #include "engine/render/StaticPointBounce.h"
 #include "CameraTour.h"
 #include "WalkHost.h"
+#ifdef AIVERSE_BENCH_RANGE
+#include "WalkRange.h"   // hall 6 shooting range (walk mode)
+#endif
 #include "WalkBar.h"
 #include "WalkTimeOfDay.h"
 #include "WalkSwitches.h"
@@ -89,6 +92,9 @@ struct Bench {
     CameraTour tour; int tourShot=-1;
     render::float3 walkEye{0,0,0};
     WalkHost walk; Clock::time_point lastWalk{};
+#ifdef AIVERSE_BENCH_RANGE
+    WalkRange range;
+#endif
     // --walk bottom bar (WalkBar.h): time-of-day presets (WalkTimeOfDay.h, keys 1-4) and host hooks.
     WalkBar walkBar; WalkTimeOfDay timeOfDay; Clock::time_point lastBar{};
     VolumetricLight baseVolume; PhysicalSkySettings baseSky; render::float3 clearColor{.1f,.15f,.23f};
@@ -116,6 +122,10 @@ struct Bench {
     std::vector<mat4> mainNodeWorld;   // main model per-node override (rockers), empty: bindWorld
     void walkEvent(const platform::Event& e) {
         using platform::EventType;
+#ifdef AIVERSE_BENCH_RANGE
+        // Hall 6 range first: E at the weapon stand (or with the pistol in hand), click/R while holding.
+        if(walk.enabled&&!walk.autopilot&&range.event(e))return;
+#endif
         if(walk.enabled&&switches.targeted>=0&&!walk.autopilot) {
             const bool key=e.type==EventType::KeyDown&&!e.repeat&&e.key==platform::Key::E&&!walk.flying;   // E flies up in fly mode
             const bool click=e.type==EventType::MouseDown&&e.button==0&&platform::pointerLocked();
@@ -473,6 +483,9 @@ struct Bench {
                 walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
                 walkEye=walk.flyEye;
                 report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
+#ifdef AIVERSE_BENCH_RANGE
+                range.initialize(d,config);
+#endif
             }
             if(config.has("geometryScene")&&!streaming.streamsGeometryScene) {
                 // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
@@ -610,6 +623,14 @@ struct Bench {
             const auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
             if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
             else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
+#ifdef AIVERSE_BENCH_RANGE
+            {   // hall 6 weapons stream with the hall's cell ("hall-range"); without streaming they load at once
+                bool wanted=!streaming.enabled;
+                bool hasCell=false;
+                for(const auto& c:streaming.cells.cells())if(c.desc.id=="hall-range"){hasCell=true;wanted=wanted||c.wanted;}
+                range.stream(d,wanted||!hasCell);
+            }
+#endif
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const auto encodeStart=Clock::now();
         try {
@@ -654,6 +675,9 @@ struct Bench {
             updateTimeOfDay(d,dt);
             auto pose=walk.update(walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();
             updateSwitches(d,dt,camera);
+#ifdef AIVERSE_BENCH_RANGE
+            range.update(float(walk.autopilot?1.0/60.0:dt),camera,walk);
+#endif
             if(walk.autopilotDone&&options.previewSeconds>float(previewTime)+0.05f)options.previewSeconds=float(previewTime)+0.05f; // finish: capture this view
         }
         post.setPhysicalSkyTime(options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?previewTime+options.tourStart:double(frame)/60.0);
@@ -671,9 +695,16 @@ struct Bench {
         if(hasGeometryScene)geometryScene.draw(renderer);
         streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);
         water.draw(renderer);
+#ifdef AIVERSE_BENCH_RANGE
+        range.draw(renderer);
+#endif
         additions.draw(renderer,animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f,options.profile!="low" && !luma.enabled);
         auto pass=output;auto clear=clearColor;pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
-        renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));renderer.resolvePrisma();
+        renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));
+#ifdef AIVERSE_BENCH_RANGE
+        range.drawEffects(renderer);   // particles into the open scene pass, before post resolves it
+#endif
+        renderer.resolvePrisma();
         if(walk.enabled&&walkBar.ready) {   // UI after PRISMA: not post-processed, not in the TAA history
             const auto now=Clock::now();walkBar.draw(lastBar==Clock::time_point{}?1.0/60.0:ms(lastBar,now)/1000.0);lastBar=now;
         }
@@ -822,6 +853,9 @@ struct Bench {
             w.set("waypointsReached",Json::number(int64_t(walk.waypoint)));w.set("waypoints",Json::number(int64_t(walk.waypoints.size())));
             w.set("maxFeetHeight",Json::number(double(walk.maxHeight)));w.set("autopilotDone",Json::fromBool(walk.autopilotDone));
             report.set("walk",w);
+#ifdef AIVERSE_BENCH_RANGE
+            report.set("range",range.report());
+#endif
         }
         if(!luma.shutdown(d))fail("Luma GPU idle teardown failed");
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
@@ -835,6 +869,9 @@ struct Bench {
         if(model)releaseModel(d,*model);
         walkBar.shutdown();
         water.shutdown(d);
+#ifdef AIVERSE_BENCH_RANGE
+        range.shutdown(d);
+#endif
         additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
     }
 };

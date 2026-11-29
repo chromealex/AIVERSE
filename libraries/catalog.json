@@ -2517,6 +2517,31 @@
       ]
     },
     {
+      "id": "ecs-reactive-targets",
+      "version": "0.1.0",
+      "layer": "simulation",
+      "status": "cpp-subsystem",
+      "source": "engine/mechanics/EcsReactiveTargets.h",
+      "skill": "skills/gameplay/aiverse-ecs-reactive-targets/SKILL.md",
+      "summary": "Genre-independent ECS reactive targets: hinged plates that knock down, spin or wobble by hit location, ring scoring, timed reset, station-held tool pickup/auto-return and a trigger gate over the shared hitscan, ammo, reload and cadence components",
+      "notes": "First consumer: the museum renderbench range hall (apps/renderbench/WalkRange.h). Fixed-point, one Simulation tick; obstruction is supplied by the host as maximumFraction.",
+      "verifiedPlatforms": [],
+      "cmakeTarget": "AIVERSE::lib_ecs_reactive_targets",
+      "dependencies": [
+        "tests/ecs_reactive_targets_test.cpp",
+        "engine/mechanics/EcsHitscanResolutionSystems.h",
+        "engine/mechanics/EcsTimedMechanics.h"
+      ],
+      "runtime": "header",
+      "linkDependencies": [
+        "aiverse_world"
+      ],
+      "packageDependencies": [
+        "ecs-hitscan-resolution",
+        "ecs-timed-mechanics"
+      ]
+    },
+    {
       "id": "ecs-ordered-impact",
       "version": "0.1.0",
       "layer": "simulation",

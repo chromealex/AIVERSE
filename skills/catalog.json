@@ -2454,6 +2454,27 @@
       "contentPackages": []
     },
     {
+      "id": "aiverse-ecs-reactive-targets",
+      "package": "ecs-reactive-targets",
+      "path": "skills/gameplay/aiverse-ecs-reactive-targets/SKILL.md",
+      "domain": "gameplay",
+      "summary": "Genre-independent ECS reactive targets: hinged plates that knock down, spin or wobble by hit location, ring scoring, timed reset, station-held tool pickup/auto-return and a trigger gate over the shared hitscan, ammo, reload and cadence components",
+      "side": "simulation",
+      "runtime": "header",
+      "target": "AIVERSE::lib_ecs_reactive_targets",
+      "dependencies": [
+        "aiverse-ecs-hitscan-resolution",
+        "aiverse-ecs-timed-mechanics"
+      ],
+      "backendDependencies": [
+        "aiverse_world"
+      ],
+      "requiresOwner": null,
+      "source": "engine/mechanics/EcsReactiveTargets.h",
+      "keywords": [],
+      "contentPackages": []
+    },
+    {
       "id": "aiverse-ecs-shared-static",
       "package": null,
       "path": "skills/gameplay/aiverse-ecs-shared-static/SKILL.md",

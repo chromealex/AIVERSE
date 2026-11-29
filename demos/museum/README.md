@@ -62,6 +62,36 @@ room's bounce after each toggle. Data: `scene.json` `walk.switches` (written by 
 Modes (`./run.command <mode>` or a `.mode` file): `walk`, `stills`, `tour`, `walktest`
 (autopilot up the ramp into hall 2, reports the final position), `diag` (16-frame temporal noise).
 
+## Shooting range (hall 6)
+
+The lane behind the firing-line counter of hall 6 (u 12..42) is a working range. Three weapons lie on
+rubber mats on the counter: the Springfield XD sub-compact (first-person arms rig), a T77 and an AKM
+(display only). At the counter: **E** picks up the pistol (E again puts it back; walking away from
+the counter returns it), **left click** fires, **R** reloads (10-round magazine, 60 in reserve).
+Six steel plates at 20, 28 and 36 m react to where they are hit: the upper face knocks a plate down
+(it stands up again after 3 s), an outer edge spins it on its post, a low hit makes it wobble. Holes
+stay on the plates and the backstop, sparks and dust fly, the scoreboard over the lane counts
+score, hits, shots and rounds left.
+
+- Logic: shared ECS library `engine/mechanics/EcsReactiveTargets.h` (`ecs-reactive-targets`, skill
+  `aiverse-ecs-reactive-targets`) over the shared hitscan resolution, ammo/reload and cadence
+  components, in a 60 Hz `Simulation`; host `apps/renderbench/WalkRange.h` (one `WalkHost::interact`
+  hook). Shots fire only with the pistol in hand inside the firing zone: the rest of the museum stays
+  a walk. Walls and the backstop stop shots through the Box3D walk collision.
+- Presentation: `render::Animator` plays the GLB's idle/walk/fire/reload clips; SpectraFX
+  `ParticleSystem` muzzle flash, sparks and dust; `render::ImpactMarkBuffer` holes; procedural synth
+  sounds through the engine `AudioEngine`; camera-attached crosshair and hit marker (red: knock-down).
+- Content: `tools/renderbench/museum_rooms/range.py` (posts, mats, key plaque, scoreboard frame,
+  credits sign, one light; data in `scene.json museum.halls[range].data.range`).
+- Weapon models are third-party, CC BY 4.0, not in this repository: put
+  `fps_pistol_animations.glb`, `t77_handgun.glb` and `akm.glb` into `demos/museum/assets-incoming/`
+  (gitignored; package draft and full attribution in `packages/museum-range-weapons/`). A missing
+  file only disables that weapon (stderr says which).
+
+Credits: "FPS pistol animations" by Cransh (arms "FP Arms" by bumstrum, pistol "Springfield Armory XD
+Mod.2 Sub-Compact" by raimeiyonke), "T77 Handgun" by 4d_Bob, "AKM" by suspensy — all CC BY 4.0,
+sketchfab.com.
+
 ## How it is built
 
 - `tools/renderbench/museum_showcase.py` writes everything procedural, with `museum_arch.py`

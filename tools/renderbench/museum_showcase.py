@@ -1008,12 +1008,22 @@ def _copy_object(dst, src, obj):
     dst.add(obj[0], obj[1], dst.mat_index[m["name"]], obj[3], obj[4])
 
 
+def range_hall_bounds():
+    """World AABB of hall 6 (animation + shooting range: 42 m deep, 12 m wide, 4.5 m high)."""
+    th, fy = A.HALL_ANGLES[5], A.HALL_FLOORS[5]
+    pts = [to_world(u, y, v, th) for u in (R_W - 0.35, R_W + A.HALL_DEPTH[5]) for y in (fy, fy + A.HALL_HEIGHT[5])
+           for v in (-A.HALL_HALF[5], A.HALL_HALF[5])]
+    return [round(min(p[k] for p in pts), 3) for k in range(3)], [round(max(p[k] for p in pts), 3) for k in range(3)]
+
+
 def split_detail_by_hall(detail):
     """Move every detail object standing inside a hall into that hall's own glTF (streamed with the
     hall); the rest (atrium: ramp glass, handrail LED) stays in detail.gltf, always resident, and
-    keeps only the materials and textures it still uses."""
-    for name, th, fy in HALLS:
-        lo, hi = hall_bounds(th, fy)
+    keeps only the materials and textures it still uses. Hall 6 ("range": posts, mats, signs of
+    museum_rooms/range.py) gets its own cell too; its weapons stream with it (WalkRange::stream)."""
+    halls = [(name, hall_bounds(th, fy), th, fy) for name, th, fy in HALLS]
+    halls.append(("range", range_hall_bounds(), A.HALL_ANGLES[5], A.HALL_FLOORS[5]))
+    for name, (lo, hi), th, fy in halls:
         inside = lambda t: all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
         part = Scene()
         for obj in detail.objects:
@@ -1025,8 +1035,7 @@ def split_detail_by_hall(detail):
         part.write(OUT / file)
         door = to_world(ROOM_U0 - 0.35, fy, 0, th)
         STREAM_CELLS.append((name, f"detail-{name}", file, (lo, hi), (door, to_world(-1, 0, 0, th))))
-    in_any_hall = lambda t: any(all(hall_bounds(th, fy)[0][k] - 0.05 <= t[k] <= hall_bounds(th, fy)[1][k] + 0.05 for k in range(3))
-                                for _, th, fy in HALLS)
+    in_any_hall = lambda t: any(all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3)) for _, (lo, hi), _, _ in halls)
     rest = Scene()
     for obj in detail.objects:
         if not in_any_hall(obj[3]):
