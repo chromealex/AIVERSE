@@ -248,7 +248,7 @@ float rtShadowVisibility(vec3 p, vec3 l) {
     return rtrTrace(p, l, 1.0e4, 5u, true).hit ? 0.0 : 1.0;
 }
 
-// Glass (rt/shading-complete): transparent instances (mask bit1) are built non-opaque in the TLAS (RtScene
+)" R"(// Glass (rt/shading-complete): transparent instances (mask bit1) are built non-opaque in the TLAS (RtScene
 // kAccelInstanceForceNoOpaque), so every one of their triangles reaches this candidate loop. Opaque instances
 // commit as usual (alpha-tested ones after rtAlphaTest); glass candidates are never committed: the nearest
 // RTR_GLASS_LAYERS of them in front of the final opaque hit are kept, sorted by distance.
@@ -531,7 +531,7 @@ vec3 rtrShadeHitParts(RtSurface s, vec3 P, vec3 V, bool shadowRay, out vec3 envS
     return col + local + s.emissive;
 }
 
-// Radiance of a ray that leaves the TLAS: the environment the model shader uses (atlas or hemisphere) and the
+)" R"(// Radiance of a ray that leaves the TLAS: the environment the model shader uses (atlas or hemisphere) and the
 // box probe at the origin, mirror lobe. Only for glass paths (without glass a miss keeps the raster specular).
 vec3 rtrMissRadiance(vec3 o, vec3 d) {
     vec3 env = cb.env.x > 0.5 ? rtrEnvironment(d, 0.0) * cb.sunColor.w
