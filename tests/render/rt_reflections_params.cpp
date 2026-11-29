@@ -94,9 +94,13 @@ int aiverseMain(int, char**) {
     CHECK(rtrefl::ssrHitBody("RETURN(color);").empty());   // anchors missing -> hybrid disabled
     // ---- specular G-buffer injection (GLSL; MSL structure)
     {
-        std::string fs = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n    ambSpec *= giOcc;\n}\n";
+        std::string fs = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n"
+                         "    vec3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;\n}\n";
         CHECK(gbuffer::injectModelGlsl(fs) && gbuffer::injectSpecularGlsl(fs));
         CHECK(has(fs, "layout(location = 3) out vec4 o_rtEnvSpecular;") && has(fs, "o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);"));
+        CHECK(fs.find("o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);") < fs.find("vec3 col = diff"));   // captured before use
+        std::string noAnchor = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n}\n";
+        CHECK(gbuffer::injectModelGlsl(noAnchor) && !gbuffer::injectSpecularGlsl(noAnchor));   // missing anchor reported
     }
     // ---- MSL kernel (structure only; compiled on the Mac by Device::createCompute)
     const std::string msl = rtReflectionKernelMsl(4096);

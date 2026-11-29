@@ -226,7 +226,8 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
         outA.yz = float2(rough, viewDist);
         float4 ssr = float4(0.0f);
         bool hybrid = u.params1.y < 0.5f;
-        if (hybrid) ssr = ssrHit.read(uint2(fp));
+        bool ssrOn = hybrid || u.pad0.x > 0.5f;   // full mode: SSR only where every ray missed
+        if (ssrOn) ssr = ssrHit.read(uint2(fp));
         if (hybrid && ssr.a >= u.env.y) {
             outR = float4(ssr.rgb, 1.0f);
             outA.x = -1.0f;
@@ -254,7 +255,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
             if (hits > 0.0f) {
                 outR = float4(sum / hits, hits / float(spp));
                 outA.x = tSum / hits;
-            } else if (hybrid && ssr.a > 0.0f) {
+            } else if (ssrOn && ssr.a > 0.0f) {
                 outR = float4(ssr.rgb, ssr.a);
                 outA.x = -1.0f;
             }

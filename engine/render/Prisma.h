@@ -56,7 +56,7 @@ struct PrismaStats {
     float jitterPixelX = 0, jitterPixelY = 0;
     bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
     // rayTracedReflections (RtReflections.h) this frame: traced = kernel dispatched + composite drawn.
-    bool rtReflections = false, rtHybrid = false, rtTemporal = false;
+    bool rtReflections = false, rtHybrid = false, rtTemporal = false, rtSsrFallback = false;
     int rtWidth = 0, rtHeight = 0;
     uint32_t rtInstances = 0;
     std::string rtReason;             // why the effect did not run (empty when it ran)

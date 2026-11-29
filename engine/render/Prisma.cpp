@@ -2081,11 +2081,15 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 const RtReflectionPlan plan = rtReflectionPlan(*rte, w, h);
                 bool hybrid = plan.hybrid;
                 gfx::TextureHandle ssrHit;
-                if (hybrid) {
+                // Hybrid: SSR first. Full mode with an authored SSR effect: SSR is the fallback where
+                // every ray missed (geometry drawn but not in the TLAS), so the chain stays
+                // RT -> SSR -> environment specular of the model (box probes / global environment).
+                const PrismaEffect* authoredSsr = find(PrismaType::ScreenSpaceReflections);
+                const bool ssrFallback = !hybrid && authoredSsr && authoredSsr->get("intensity") > 0;
+                if (hybrid || ssrFallback) {
                     const Target hit = program(kSsrHit).valid() ? target(set, kSsrHitOut, w, h) : Target{};
                     if (!hit.tex.valid()) hybrid = false;   // SSR anchors missing: full mode (reported below)
                     else {
-                        const PrismaEffect* authoredSsr = find(PrismaType::ScreenSpaceReflections);
                         const PrismaEffect ssrDefaults = defaultPrismaEffect(PrismaType::ScreenSpaceReflections);
                         ExtraU x{};
                         fillSsr(x, authoredSsr ? *authoredSsr : ssrDefaults);
@@ -2132,6 +2136,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 view.shadowRays = rte->get("shadowRays") > 0.5f;
                 view.samplesPerPixel = plan.samplesPerPixel;
                 view.ssrAccept = std::clamp(rte->get("ssrAccept"), 0.0f, 1.0f);
+                view.ssrFallback = ssrFallback && ssrHit.valid();
                 view.frameIndex = v.frame;
                 const Lighting& L = f.lighting;
                 view.sunDir[0] = L.sunDir.x; view.sunDir[1] = L.sunDir.y; view.sunDir[2] = L.sunDir.z;
@@ -2182,6 +2187,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 stats_.rtTemporal = temporal;
                 stats_.rtWidth = plan.width; stats_.rtHeight = plan.height;
                 if (plan.hybrid && !hybrid) stats_.rtReason = "hybrid unavailable (SSR hit variant), full mode used";
+                stats_.rtSsrFallback = view.ssrFallback;
                 return true;
             };
             stats_.rtReflections = encode();
@@ -4025,7 +4031,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 state.encoded = ssrEncoded;
                 if (!state.encoded) state.reason = authored.get("intensity") <= 0 ? "zero intensity" :
                     stats_.rtReflections ? (stats_.rtHybrid ? "rayTracedReflections hybrid: SSR feeds the ray-traced composite"
-                                                            : "rayTracedReflections full mode owns the reflections") :
+                                            : stats_.rtSsrFallback ? "rayTracedReflections full: SSR only where every ray missed"
+                                                                   : "rayTracedReflections full mode owns the reflections") :
                     (!state.pipelinePrepared ? "SSR pipeline unavailable" : "SSR depth/target unavailable");
                 break;
             case PrismaType::RayTracedReflections:

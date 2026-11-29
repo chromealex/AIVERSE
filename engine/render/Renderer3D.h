@@ -1343,6 +1343,8 @@ public:
     // reflections on water. On by default with High shadows; AIVERSE_TRACE=off|on overrides.
     void setTraceEnabled(bool on) { traceWanted_ = on; }
     void setModelReflectionsEnabled(bool on) { modelReflections_ = on; }
+    // Forward model SSR this frame: enabled and not replaced by the RT reflections of the post chain.
+    bool modelReflections() const { return modelReflections_ && !rtReflectionsFrame_; }
     // ---- Shared surface G-buffer (SurfaceGBuffer.h, rt/materials stage 3). Requested by this flag
     // (RT reflection pass, tools) or by the frame's PostProcess (PRISMA SSR surfaceGBuffer = 1).
     // Written only for HDR post frames on devices with render-target (MRT) passes: the main pass is
@@ -2217,10 +2219,11 @@ private:
     void updateRayTracingScene();
     // RT reflections (RtReflections.h): scene switched on for the post chain, tables, frame resources.
     bool rtSceneForReflections_ = false;
+    bool rtReflectionsFrame_ = false;   // this frame publishes a traced scene to the post chain
     std::shared_ptr<rt::RtSceneTables> rtTables_;   // shared_ptr: complete type only in Renderer3DRayTracing.cpp
     std::shared_ptr<RtFrameResources> rtFrame_;
     bool prepareRayTracedReflections(PostProcess* post);
-    void publishRayTracedReflections(PostProcess* post);
+    bool publishRayTracedReflections(PostProcess* post);   // true = a traced scene was published
     void releaseRayTracedReflections();
     struct RtRegisteredObject { const Model* model = nullptr; const Mesh* mesh = nullptr; mat4 world; };
     std::unordered_map<uint64_t, RtRegisteredObject> rtRegistered_;

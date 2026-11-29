@@ -63,6 +63,7 @@ struct RtReflectionView {
     bool hybrid = true, shadowRays = false;
     int samplesPerPixel = 1;
     float ssrAccept = 0.9f;                      // hybrid: SSR confidence at or above -> no ray
+    bool ssrFallback = false;                    // full: ssrHit bound, used only where every ray missed
     uint32_t frameIndex = 0;
     float sunDir[3] = {0.55f, 1, 0.35f}, sunIntensity = 1;
     float sunColor[3] = {1, 1, 1}, skyColor[3] = {0.5f, 0.6f, 0.7f}, groundColor[3] = {0.3f, 0.3f, 0.25f};   // linear

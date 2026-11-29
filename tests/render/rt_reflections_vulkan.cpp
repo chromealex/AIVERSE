@@ -331,11 +331,14 @@ int aiverseMain(int, char**) {
             post.shutdown();
             r.shutdown();
         };
-        Shot off, full, hybrid;
+        Shot off, full, hybrid, fullSsr;
         uint32_t tris = 0;
         run(R"([{"type":"screenSpaceReflections","intensity":0.8}])", true, off, &tris);
         run(R"([{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false}])", true, full, nullptr);
         run(R"([{"type":"screenSpaceReflections","intensity":0.8},{"type":"rayTracedReflections","mode":"hybrid","resolutionScale":0.5}])", true, hybrid, nullptr);
+        run(R"([{"type":"screenSpaceReflections","intensity":0.8},{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false}])", true, fullSsr, nullptr);
+        CHECK(fullSsr.stats.rtReflections && !fullSsr.stats.rtHybrid && fullSsr.stats.rtSsrFallback && !full.stats.rtSsrFallback);
+        CHECK(!fullSsr.rgba.empty() && fullSsr.rgba == full.rgba);   // every ray hits the ceiling: SSR fallback unused
         // The ceiling's bounding sphere passes CPU culling (submitted, then clipped by the GPU); what matters
         // is that no pixel of it is visible: the SSR-only frame below has no red pixel at all.
         std::printf("  camera model triangles submitted (off run): %u\n", tris);

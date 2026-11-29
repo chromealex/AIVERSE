@@ -822,7 +822,7 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     // .25 = captured opaque depth/colour for NEREID optics only;
     // 1/2 additionally permit the existing water/model SSR ray march.
     put3(f.trace2, camFwd_, ssrThisFrame_ && !forShadow ?
-         (traceActive() ? (modelReflections_ ? 2.0f : 1.0f) : 0.25f) : 0.0f);
+         (traceActive() ? (modelReflections() ? 2.0f : 1.0f) : 0.25f) : 0.0f);
     f.trace3[0] = 48.0f;    // SSR march distance (world)
     f.trace3[1] = 0.6f;     // thickness: a ray passing further behind a surface is a miss (thin objects)
     f.trace3[2] = 16.0f;    // steps (+4 refinement)
@@ -2255,7 +2255,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
     const bool rtReflections = prepareRayTracedReflections(post);
     updateRayTracingScene();
-    if (rtReflections) publishRayTracedReflections(post);
+    rtReflectionsFrame_ = rtReflections && publishRayTracedReflections(post);
+    // RT reflections replace the model's environment specular in the post composite: the forward
+    // model SSR (trace tier) would add a second reflection on the same pixels, so it pauses while
+    // the frame has a traced scene (water SSR keeps running).
     // ---- shadow pass
     if (quality_ != ShadowQuality::Off && shadowMap_.valid()) {
         gfx::PassDesc sp;
@@ -2362,7 +2365,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     auxiliaryModelPass_=savedAuxiliary; profiling_=savedProfiling; drawCallDebug_=savedDrawDebug;
     // NEREID refraction/contact foam needs opaque colour/depth at every
     // shadow tier. Trace quality controls ray marching, not water optics.
-    bool capture = modelReflections_ && hdrFrame_ && traceActive();
+    bool capture = modelReflections() && hdrFrame_ && traceActive();
     for (const auto& it : items_) {
         const bool nereidOptics=(it.flags & kDrawWaterSurface) &&
             (it.emissive>0.001f || it.color.x>0.001f || it.color.y>0.001f || it.color.z>0.001f);
@@ -2447,7 +2450,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);
         // Read the first opaque pass while shading into a different target (no feedback).
-        if (modelReflections_ && hdrFrame_ && traceActive()) { uploadFrameUniforms(false); renderModels(1); }
+        if (modelReflections() && hdrFrame_ && traceActive()) { uploadFrameUniforms(false); renderModels(1); }
     }
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
     bool any = false;

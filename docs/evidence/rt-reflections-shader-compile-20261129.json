@@ -1,0 +1,10 @@
+{
+  "sha": "8cb110e52ee256805ae52eed4e06873ed13ad12a",
+  "argv": [
+    "/home/claude/rb.sh",
+    "set -e; ./aiverse_rt_gbuffer_shader_compile_test; ./aiverse_rt_reflections_params_test; ./aiverse_rt_material_tables_test"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/rt-reflections-shader-compile-20261129.log.txt",
+  "sha256": "f1a185e4d6c7a260a7c94658cc8b2e15453f98a37ee3e54af4c1e350426b4a9e"
+}

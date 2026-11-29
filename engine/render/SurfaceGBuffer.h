@@ -175,35 +175,57 @@ inline bool injectModelMsl(std::string& msl) {
 
 // ---- Specular G-buffer (rt/reflections stage 6): two more MRT outputs of the same opaque pass,
 // written ONLY while RT reflections are requested (PostProcess::wantsRayTracedReflections):
-//   location 2 / [[color(2)]] o_rtSpecular    rgb = W, the split-sum weight the model shader applied
-//                                             to its environment radiance ((F0 * A + B) * giOcc * ao;
-//                                             Q0: F0 * (1 - rough) * 0.5 * giOcc * ao), a = 1 written
+//   location 2 / [[color(2)]] o_rtSpecular    rgb = W, the weight the model shader applied to its
+//                                             environment radiance: split-sum (F0 * A + B) (Q0:
+//                                             F0 * (1 - rough) * 0.5) x the scalar specular occlusion it
+//                                             used (giOcc, a reflection-probe mix, ...) x ao; a = 1
 //   location 3 / [[color(3)]] o_rtEnvSpecular rgb = E, the environment specular radiance the model
-//                                             added to the pixel (ambSpec * ao = W * L_env), a = 1
-// so the RT composite replaces exactly that term: scene + (L_rt * W - E) * weight. Unlit and
-// non-model surfaces keep the cleared 0 (a = 0: the composite leaves them alone). The values are
-// captured right after `ambSpec *= giOcc;` (kSpecularAnchor); without the anchor the outputs stay 0.
-inline const char* kSpecularAnchor = "ambSpec *= giOcc;";
-inline const char* kGlslSpecularWrite = R"(
-    if (!(m_uv1.y > 0.5 && m_uv1.y < 1.5)) {
+//                                             added to the pixel (ambSpec * ao), a = 1
+// so the RT composite replaces exactly that term: scene + (L_rt * W - E) * weight. E is captured where
+// the shader consumes ambSpec (kSpecularAnchor: the `col = ... + ambSpec * ao;` line), so whatever
+// produced ambSpec before it (global environment, hemisphere, box-projected reflection probes of
+// museum/probes) is replaced consistently; the scalar occlusion is recovered as
+// luma(ambSpec) / luma(L_env * W). Unlit and non-model surfaces keep the cleared 0 (a = 0: the
+// composite leaves them alone). Without the anchor the injection fails (pipeline reports it).
+inline const char* kSpecularAnchor = "+ sun * spec * sh + ambSpec * ao;";
+inline const char* kGlslSpecularWrite = R"(    if (!(m_uv1.y > 0.5 && m_uv1.y < 1.5)) {
 #if AIVERSE_Q == 0
-        o_rtSpecular = vec4(F0 * (1.0 - rough) * 0.5 * giOcc * ao, 1.0);
+        vec3 rtW = F0 * (1.0 - rough) * 0.5;
+        vec3 rtL = amb;
 #else
-        o_rtSpecular = vec4((F0 * AB.x + AB.y) * giOcc * ao, 1.0);
+        vec3 rtW = F0 * AB.x + AB.y;
+        vec3 rtL = env;
 #endif
+        float rtOcc = clamp(dot(ambSpec, vec3(0.2126, 0.7152, 0.0722)) /
+                            max(dot(rtL * rtW, vec3(0.2126, 0.7152, 0.0722)), 1e-6), 0.0, 1.0);
+        o_rtSpecular = vec4(rtW * rtOcc * ao, 1.0);
         o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);
     }
 )";
-inline const char* kMslSpecularWrite = R"(
-    if (!(m.uv1.y > 0.5 && m.uv1.y < 1.5)) {
+inline const char* kMslSpecularWrite = R"(    if (!(m.uv1.y > 0.5 && m.uv1.y < 1.5)) {
 #if AIVERSE_Q == 0
-        aiverseSpec_ = float4(F0 * (1.0 - rough) * 0.5 * giOcc * ao, 1.0);
+        float3 rtW = F0 * (1.0 - rough) * 0.5;
+        float3 rtL = amb;
 #else
-        aiverseSpec_ = float4((F0 * AB.x + AB.y) * giOcc * ao, 1.0);
+        float3 rtW = F0 * AB.x + AB.y;
+        float3 rtL = env;
 #endif
+        float rtOcc = clamp(dot(ambSpec, float3(0.2126, 0.7152, 0.0722)) /
+                            max(dot(rtL * rtW, float3(0.2126, 0.7152, 0.0722)), 1e-6), 0.0, 1.0);
+        aiverseSpec_ = float4(rtW * rtOcc * ao, 1.0);
         aiverseEnvSpec_ = float4(ambSpec * ao, 1.0);
     }
 )";
+namespace detail {
+// Inserts `text` at the start of the line that contains `anchor` (after `from`).
+inline bool insertBeforeLineOf(std::string& s, const std::string& anchor, const std::string& text, size_t from) {
+    const size_t at = s.find(anchor, from);
+    if (at == std::string::npos) return false;
+    const size_t line = s.rfind('\n', at);
+    s.insert(line == std::string::npos ? 0 : line + 1, text);
+    return true;
+}
+} // namespace detail
 // After injectModelGlsl: two more outputs, cleared at entry, captured at the anchor.
 inline bool injectSpecularGlsl(std::string& fs) {
     const std::string decl = "layout(location = 1) out vec4 o_gbuffer;\n";
@@ -214,9 +236,7 @@ inline bool injectSpecularGlsl(std::string& fs) {
     const size_t c = fs.find(clear);
     if (c == std::string::npos) return false;
     fs.insert(c + clear.size(), " o_rtSpecular = vec4(0.0); o_rtEnvSpecular = vec4(0.0);");
-    const size_t a = fs.find(kSpecularAnchor, c);
-    if (a != std::string::npos) fs.insert(a + std::string(kSpecularAnchor).size(), kGlslSpecularWrite);
-    return true;
+    return detail::insertBeforeLineOf(fs, kSpecularAnchor, kGlslSpecularWrite, c);
 }
 // After injectModelMsl: AiverseGbufferOut gains color(2)/color(3), every rewritten return fills them.
 inline bool injectSpecularMsl(std::string& msl) {
@@ -235,9 +255,7 @@ inline bool injectSpecularMsl(std::string& msl) {
     size_t r = 0, count = 0;
     while ((r = msl.find(ret, r)) != std::string::npos) { msl.replace(r, ret.size(), retSpec); r += retSpec.size(); ++count; }
     if (!count) return false;
-    const size_t a = msl.find(kSpecularAnchor, l);
-    if (a != std::string::npos) msl.insert(a + std::string(kSpecularAnchor).size(), kMslSpecularWrite);
-    return true;
+    return detail::insertBeforeLineOf(msl, kSpecularAnchor, kMslSpecularWrite, l);
 }
 
 // ---- PRISMA screenSpaceReflections with the G-buffer (TEX2). The depth-reconstructed normal stays

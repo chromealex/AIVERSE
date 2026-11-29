@@ -270,7 +270,7 @@ void Renderer3D::rayTracingDrawObjects(std::vector<rt::RtDrawObject>& out) const
     if (rtScene_) rtDrawObjectsFromScene(*rtScene_, out);
 }
 
-void Renderer3D::publishRayTracedReflections(PostProcess* post) {
+bool Renderer3D::publishRayTracedReflections(PostProcess* post) {
     if (!rtFrame_) rtFrame_ = std::make_shared<RtFrameResources>();
     RtFrameResources& f = *rtFrame_;
     f = RtFrameResources{};
@@ -281,6 +281,7 @@ void Renderer3D::publishRayTracedReflections(PostProcess* post) {
     const auto publish = [&](const char* reason) {
         if (reason) { f.available = false; f.reason = reason; }
         post->acceptRayTracing(f);
+        return f.available;
     };
     if (!dev_->info().rayTracing) return publish("device has no ray tracing");
     const gfx::TextureTableCaps caps = dev_->textureTableCaps();
@@ -315,7 +316,7 @@ void Renderer3D::publishRayTracedReflections(PostProcess* post) {
     f.textureCapacity = rtTables_->textureTableCapacity();
     f.available = f.materials.valid() && f.instances.valid() && f.textures.valid();
     if (!f.available) f.reason = "RT tables empty";
-    publish(nullptr);
+    return publish(nullptr);
 }
 
 } // namespace aiverse::render

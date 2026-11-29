@@ -43,7 +43,8 @@ struct Uniforms {
     float skyColor[4];   // linear rgb, w = environment intensity
     float groundColor[4];// linear rgb, w = environment rotation
     float env[4];        // x = environment atlas bound, y = SSR accept threshold, z = normal bias, w = view bias
-    float pad[8];
+    float ssr[4];        // x = SSR hit image bound as the miss fallback (full mode with an authored SSR effect)
+    float pad[4];
 };
 static_assert(sizeof(Uniforms) == 240, "RT reflection uniforms are std140 240 bytes");
 
@@ -277,7 +278,8 @@ void main() {
         outA.yz = vec2(rough, viewDist);
         vec4 ssr = vec4(0.0);
         bool hybrid = cb.params1.y < 0.5;
-        if (hybrid) ssr = texelFetch(ssrHit, fp, 0);
+        bool ssrOn = hybrid || cb.pad0.x > 0.5;   // full mode: SSR only where every ray missed
+        if (ssrOn) ssr = texelFetch(ssrHit, fp, 0);
         if (hybrid && ssr.a >= cb.env.y) {
             outR = vec4(ssr.rgb, 1.0);
             outA.x = -1.0;
@@ -308,7 +310,7 @@ void main() {
                 float coverage = hits / float(spp);
                 outR = vec4(traced, coverage);
                 outA.x = tSum / hits;
-            } else if (hybrid && ssr.a > 0.0) {
+            } else if (ssrOn && ssr.a > 0.0) {
                 // Every ray missed the TLAS but SSR found a surface: geometry that is drawn yet not
                 // traced (terrain, skinned characters, particles) -- keep the screen-space result.
                 outR = vec4(ssr.rgb, ssr.a);
