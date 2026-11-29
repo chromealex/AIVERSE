@@ -112,13 +112,15 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "ecs_scene_streaming_cells_test and ecs_scene_resource_pipeline_test passed on Linux (Release, g++ 13); merged-tree Mac quick gate not run.",
+      "note": "Linux (g++ 13, Release): ecs_scene_streaming_cells_test, ecs_scene_resource_pipeline_test, ecs_scene_load_coordinator_test, ecs_scene_runtime_test passed; renderbench not linked/run; merged-tree Mac quick gate not run.",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Handoff follows in the next commit.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoff with SHAs, reuse, real test results, measurements and the Mac checklist.",
+      "evidence": [
+        "docs/handoffs/museum-streaming-2026-11-29.md"
+      ]
     },
     "documentation": {
       "status": "pass",
