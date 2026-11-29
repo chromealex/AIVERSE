@@ -8,6 +8,7 @@
     "apps/renderbench/Bench.h",
     "apps/renderbench/VividHumans.h",
     "demos/museum/README.md",
+    "demos/museum/run.command",
     "docs/agent-handoffs/vivid.md",
     "docs/features/museum-vivid-humans.json",
     "docs/handoffs/museum-vivid-2026-11-29.md",
@@ -21,9 +22,16 @@
     "engine/character/vivid/HumanPreview.h",
     "engine/character/vivid/HumanRig.cpp",
     "engine/character/vivid/HumanRig.h",
+    "engine/character/vivid/MetaHumanAdapter.cpp",
+    "engine/character/vivid/MetaHumanAdapter.h",
+    "engine/character/vivid/MorphBinding.cpp",
+    "engine/character/vivid/MorphBinding.h",
     "skills/editor/aiverse-human-creator/SKILL.md",
     "tests/vivid/human_appearance.cpp",
     "tests/vivid/human_figure.cpp",
+    "tests/vivid/metahuman_adapter.cpp",
+    "tests/vivid/morph_binding.cpp",
+    "tools/renderbench/museum_metahumans.py",
     "tools/renderbench/museum_rooms/__init__.py",
     "tools/renderbench/museum_rooms/range__vivid.py",
     "tools/renderbench/museum_showcase.py"
@@ -37,7 +45,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Code complete; VIVID engine changes compiled and tested on Linux (CTest vivid_human_*); renderbench host compiled only (-fsyntax-only, link pending on the shared host); no GPU run.",
+      "note": "Code complete; VIVID CTests pass on Linux; renderbench built and run under xvfb/llvmpipe (procedural humans, fallback and fake-package paths); real MetaHuman packages and Metal NOT run.",
       "evidence": [
         "docs/handoffs/museum-vivid-2026-11-29.md"
       ]
