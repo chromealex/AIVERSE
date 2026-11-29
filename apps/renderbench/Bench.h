@@ -439,7 +439,7 @@ struct Bench {
             }
             if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
             movingLights=LumaLightChoreography::parse(config["movingLights"]);
-            if(movingLights.count()&&!config.has("luma"))throw std::runtime_error("movingLights requires a luma block");
+            // movingLights without a luma block: glows only (renderbench diag "noLuma" variant).
             if(config.has("luma")) {
                 // compose "staticGrid": the baked grid keeps the scene lights, Luma
                 // shades only its dynamic sources (disjoint sets, see LumaHost.h).

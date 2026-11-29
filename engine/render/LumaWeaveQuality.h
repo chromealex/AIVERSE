@@ -52,10 +52,10 @@ public:
                 cfg.maxPixels=65536;cfg.maxSamples=8;cfg.maxCandidateEvaluations=128000000;
                 cfg.maxHistoryWeight=.92f;break;
             case LumaWeaveQuality::Exact:
-                // Up to 3840x2160 at full resolution; 2 G candidate evaluations
-                // (e.g. 1080p x 1000 candidates per receiver) before rejection.
+                // Up to 3840x2160 at full resolution; 1 G candidate evaluations
+                // (e.g. 1080p x 480 candidates per receiver) before rejection.
                 cfg.maxPixels=LumaWeaveScreenMetal::kAbsolutePixelCap;cfg.maxSamples=1;
-                cfg.maxCandidateEvaluations=2000000000ULL;cfg.maxHistoryWeight=0;
+                cfg.maxCandidateEvaluations=1000000000ULL;cfg.maxHistoryWeight=0;
                 cfg.exact=true;break;
         }
         return cfg;

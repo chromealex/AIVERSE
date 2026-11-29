@@ -114,7 +114,7 @@ particle keys), `lighting_luma_gpu` / `lighting_luma_vulkan` cases 10 (sphere) a
 - one shadow ray per shadow-casting candidate (`castsShadows`), deterministic hard shadows;
 - the denoiser is a passthrough (`spatial.z < 0`): no spatial blur, no temporal history, hence no
   ghosting behind moving lights and nothing to reproject;
-- admission is `pixels x worstCandidates <= 2e9` where `worstCandidates` is the largest cluster of a
+- admission is `pixels x worstCandidates <= 1e9` where `worstCandidates` is the largest cluster of a
   bounded grid; over budget the frame is rejected (never silently downsampled).
 
 `lumaFitClusterConfig(registry, cell)` fits a grid that encloses every source's bounds and sets

@@ -29,6 +29,7 @@ LIGHT_NAMESPACE = 7
 # Linear RGB palettes (sRGB-ish saturated colours, already linear).
 WARM = [[1.0, 0.35, 0.08], [1.0, 0.62, 0.18], [0.95, 0.12, 0.06]]
 COOL = [[0.08, 0.45, 1.0], [0.1, 0.9, 0.75], [0.45, 0.15, 1.0]]
+GUIDE = {"name": "CorridorGuide", "color": (0.02, 0.02, 0.025), "rough": 0.5, "emissive": [0.25, 0.55, 1.0], "strength": 1.2}
 MIX = [[1.0, 0.1, 0.45], [0.1, 0.8, 1.0], [0.6, 1.0, 0.15], [1.0, 0.55, 0.05], [0.55, 0.2, 1.0]]
 
 
@@ -48,7 +49,7 @@ def build(hall, ctx):
             pillars.append((u, v))
     # Guide strips at the wall feet (draw-only; the corridor's streaming cell).
     for v in (-hv + 0.012, hv - 0.012):
-        ctx.add(f"GuideStrip{v:g}", ctx.box(u1 - u0 - 0.6, 0.02, 0.012), "led", (u0 + u1) / 2, 0.06, v, collide=False, emissive=True)
+        ctx.add(f"GuideStrip{v:g}", ctx.box(u1 - u0 - 0.6, 0.012, 0.008), GUIDE, (u0 + u1) / 2, 0.05, v, collide=False, emissive=True)
 
     groups = []
     lane_len = (u0 + 0.3, u1 - 0.3)
@@ -61,14 +62,14 @@ def build(hall, ctx):
     for v, speed in ((-0.9, 7.5), (0.9, -6.0)):
         groups.append({"type": "lane", "from": r3(W(lane_len[0], h - 0.25, v)), "to": r3(W(lane_len[1], h - 0.25, v)),
                        "side": [0, 0, 1], "count": 80, "speed": speed, "fade": 2.5,
-                       "radius": 1.6, "intensity": 1.8, "sourceRadius": 0.04, "colors": MIX, "halo": 0.06})
+                       "radius": 1.6, "intensity": 1.1, "sourceRadius": 0.04, "colors": MIX, "halo": 0.06})
     groups.append({"type": "pulse", "from": r3(W(lane_len[0], 0.08, 0.0)), "to": r3(W(lane_len[1], 0.08, 0.0)),
                    "count": 80, "wavelength": 9.0, "waveSpeed": 5.0, "sharpness": 6, "floor": 0.03,
                    "radius": 1.1, "intensity": 2.2, "colors": [[0.2, 0.85, 1.0]], "halo": 0.05})
     for k, (u, v) in enumerate(pillars):
-        groups.append({"type": "orbit", "center": r3(W(u, 1.2 + 0.35 * (k % 3), v)), "orbitRadius": 0.62,
+        groups.append({"type": "orbit", "center": r3(W(u, 1.2 + 0.35 * (k % 3), v)), "orbitRadius": 0.75,
                        "count": 12, "angularSpeed": 0.9 if k % 2 else -0.75, "bob": 0.35, "bobHz": 0.17 + 0.02 * (k % 4),
-                       "radius": 1.25, "intensity": 1.3, "sourceRadius": 0.04, "colors": MIX, "halo": 0.06})
+                       "radius": 1.25, "intensity": 0.6, "sourceRadius": 0.04, "colors": MIX, "halo": 0.06})
     groups.append({"type": "lane", "from": r3(W(lane_len[0], 2.0, 0.0)), "to": r3(W(lane_len[1], 2.0, 0.0)),
                    "count": 16, "speed": 0.9, "fade": 3.0, "wobble": [0.6, 0.4], "wobbleHz": 0.05,
                    "radius": 6.0, "intensity": 1.1, "sourceRadius": 0.08, "shadows": True,
