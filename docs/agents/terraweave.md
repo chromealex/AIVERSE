@@ -410,3 +410,17 @@ The current API is opt-in, not automatically installed in WorldScene/Studio.
 Keep separate per-stage handoffs and distinguish visual geometry from physics.
 
 
+
+## TerraWeave Arbor natural limbs, growth/death stages and limb colliders (2026-11-29, museum/trees)
+
+- `ArborMeshSettings::limbCurvaturePermille` (opt-in, set by `botanicalArborMeshSettings` for
+  broadleaf) bends limbs/twigs/trunk in `arbor_detail::branchCurves` only. The integer skeleton,
+  seeds and save state are unchanged; anything that attaches to wood (children, sprays, wind
+  pivots, colliders) must sample `curveSample`, never the raw chord.
+- `senescentTree` / `ArborMeshSettings::deadwoodPermille` keep branch indices stable (removed
+  wood = zero-length slot). The live `ArborForestAdapter` computes pivots from the living
+  skeleton: do not set deadwood on live forest prototypes (use ForestEcology `setDeadTrees`).
+- `treeProfileAtGrowth`/`treeCanopyAtGrowth`/`treeDeadwoodAtAge` are offline/hero-tree
+  presentation recipes over `PlantEnvironment`; ForestScene still applies its own age policy.
+- Hero-tree collision: `TerraWeaveTreeLimbColliders.h` + `makeTreeLimbBox3DBody`.
+  Handoff: `docs/handoffs/museum-trees-2026-11-29.md`; tests `terraweave_tree_lifecycle[_physics]`.

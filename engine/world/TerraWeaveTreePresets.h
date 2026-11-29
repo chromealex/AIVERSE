@@ -6,6 +6,7 @@
 #include "engine/world/TerraWeavePhenology.h"
 #include "engine/world/TerraWeaveRocks.h"
 #include <array>
+#include <optional>
 #include <string_view>
 
 namespace aiverse::terraweave {
@@ -89,6 +90,57 @@ inline TreeProfile treeProfileAtAge(const TreePreset& preset,const PlantEnvironm
     profile.trunkRadiusCm=std::max<int32_t>(1,int32_t(int64_t(profile.trunkRadiusCm)*appearance.sizePermille/1000));
     profile.leafRadiusCm=std::max<uint32_t>(8,uint32_t(uint64_t(profile.leafRadiusCm)*appearance.sizePermille/1000));
     return profile;
+}
+
+// Offline/presentation growth recipe: treeProfileAtAge plus an age-dependent
+// branching hierarchy, so a sapling is not a shrunken copy of the mature crown
+// (few scaffold limbs and no fine orders yet). A mature environment
+// (maturity 1000, or matureTicks 0) returns exactly treeProfileAtAge.
+// With instanceSeed the height is that seed's MATURE height times the age
+// size, so one tree grows monotonically (without it, the seeded pick inside
+// the shrunken min..max range may jump between ages).
+inline TreeProfile treeProfileAtGrowth(const TreePreset& preset,const PlantEnvironment& environment,
+                                      std::optional<uint64_t> instanceSeed=std::nullopt) {
+    TreeProfile profile=treeProfileAtAge(preset,environment);
+    const uint32_t maturity=environment.matureTicks==0?1000u:
+        uint32_t(std::min<uint64_t>(1000,environment.ageTicks*1000/environment.matureTicks));
+    if(maturity>=1000)return profile;
+    if(instanceSeed) {
+        const int32_t mature=generateTree(preset.profile,*instanceSeed,TreeLOD::Impostor).heightCm;
+        const auto size=plantAppearance(environment).sizePermille;
+        profile.minHeightCm=profile.maxHeightCm=std::max<int32_t>(
+            std::max<int32_t>(100,profile.trunkRadiusCm*2),int32_t(int64_t(mature)*size/1000));
+    }
+    const uint32_t primaries=preset.profile.primaryBranches;
+    profile.primaryBranches=std::min(primaries,std::max(3u,uint32_t((uint64_t(primaries)*(150+850*maturity/1000)+500)/1000)));
+    if(profile.whorlSize)profile.primaryBranches=std::max(profile.primaryBranches,profile.whorlSize);
+    profile.secondaryBranches=maturity<250?0u:maturity<550?std::min(1u,profile.secondaryBranches):
+        maturity<800?std::min(2u,profile.secondaryBranches):profile.secondaryBranches;
+    profile.tertiaryBranches=maturity<600?0u:maturity<850?std::min(1u,profile.tertiaryBranches):profile.tertiaryBranches;
+    return profile;
+}
+
+// Leaf cover of an explicitly grown tree (treeProfileAtGrowth): plantAppearance
+// fades foliage in with maturity because live forests submit a fixed-size
+// prototype; a grown tree already has fewer limbs, so it keeps full leaves
+// for its vigor and only loses them to aging and the season.
+inline uint32_t treeCanopyAtGrowth(const TreePreset& preset,const PlantEnvironment& environment,
+                                   const CanopyPhenology& season) {
+    validateCanopyPhenology(season);
+    const auto appearance=plantAppearance(environment);
+    return uint32_t(uint64_t(appearance.vigorPermille)*(1000u-appearance.agingPermille)/1000u*
+                    canopyCoverPermille(season,treeIsEvergreen(preset.profile))/1000u);
+}
+
+// Deadwood for ArborMeshSettings::deadwoodPermille from the same ecology
+// clock as plantAppearance: none before 85% of the lifespan, then twigs, limbs
+// and finally the trunk top until 125% of the lifespan (a standing snag).
+inline uint32_t treeDeadwoodAtAge(const PlantEnvironment& environment) {
+    (void)plantAppearance(environment); // validates the environment
+    if(!environment.lifespanTicks)return 0;
+    const uint64_t begin=environment.lifespanTicks*85/100,end=environment.lifespanTicks*125/100;
+    if(environment.ageTicks<=begin)return 0;
+    return uint32_t(std::min<uint64_t>(1000,(environment.ageTicks-begin)*1000/std::max<uint64_t>(1,end-begin)));
 }
 
 inline uint32_t treeCanopyAtAge(const TreePreset& preset,const PlantEnvironment& environment,
