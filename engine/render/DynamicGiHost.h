@@ -3,6 +3,7 @@
 #include "engine/render/GiMainCpuBridge.h"
 #include "engine/render/GiMainGpuBridge.h"
 #include "engine/render/Renderer3D.h"
+#include <functional>
 #include <algorithm>
 #include <chrono>
 #include <map>
@@ -105,6 +106,9 @@ struct DynamicGiHost {
         scene=std::move(next);geometryRevision=revision;converged=false;
         if(published)started=std::chrono::steady_clock::now();
     }
+    // Attention for the probe scheduler (see GiAttention.h). Empty = nearest-to-focus order.
+    void setAttention(std::function<float(render::float3)> weight) { attention_=std::move(weight); }
+    std::function<float(render::float3)> attention_;
     bool update(gfx::Device& d,render::float3 focus) {
         if(!enabled)return true;
         if(!d.gpuHealthy())throw std::runtime_error("dynamicGI device lost");
@@ -115,8 +119,8 @@ struct DynamicGiHost {
             if(!ok)throw std::runtime_error("dynamicGI source publication failed");
             published=true;
         }
-        if(useGpu){gpu.updateFrame(focus);converged=gpu.canPresent();}
-        else {const auto stats=cpu.updateFrame(focus);if(!stats.canPresent)throw std::runtime_error("dynamicGI CPU update failed");converged=stats.pending==0;}
+        if(useGpu){gpu.updateFrame(focus,32,attention_);converged=gpu.canPresent();}
+        else {const auto stats=cpu.updateFrame(focus,attention_);if(!stats.canPresent)throw std::runtime_error("dynamicGI CPU update failed");converged=stats.pending==0;}
         if(!converged && std::chrono::steady_clock::now()-started>std::chrono::seconds(60))throw std::runtime_error("dynamicGI convergence timeout");
         if(converged && !convergenceMs)convergenceMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
         return converged;
