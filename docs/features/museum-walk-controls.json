@@ -98,9 +98,12 @@
       "evidence": []
     },
     "dependencies": {
-      "status": "not_applicable",
-      "note": "No new dependency (ImGui already linked into aiverse_runtime).",
-      "evidence": []
+      "status": "pass",
+      "note": "No new third-party dependency: ImGui (aiverse_imgui) is already linked into aiverse_runtime; the engine UI font ships in engine/assets. Renderbench --walk still needs -DAIVERSE_ENABLE_PHYSICS=ON.",
+      "evidence": [
+        "CMakeLists.txt",
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
     },
     "headless": {
       "status": "not_applicable",
