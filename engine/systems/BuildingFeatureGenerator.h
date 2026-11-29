@@ -177,6 +177,34 @@ inline FunctionalBuildingRecipe readFunctionalBuildingRecipe(
             recipe.footprint.push_back(row.str());
         }
     }
+    if(json.has("pgsExterior")){
+        if(json["pgsExterior"].type()!=Json::Type::Bool)throw JsonError(path+".pgsExterior: expected boolean");
+        recipe.pgsExterior=json.getBool("pgsExterior");
+    }
+    if(json.has("footingDepth")){
+        recipe.footingDepth=number(json["footingDepth"],path+".footingDepth");
+        if(recipe.footingDepth<0.f||recipe.footingDepth>8.f)throw JsonError(path+".footingDepth: expected 0..8");
+    }
+    if(json.has("detailMode")){
+        const auto dm=json.getStr("detailMode");
+        if(dm=="standard")recipe.detailMode=0;
+        else if(dm=="strata")recipe.detailMode=1;
+        else throw JsonError(path+".detailMode: expected standard or strata");
+    }
+    if(json.has("targetTriangles")){
+        const double tt=json["targetTriangles"].toDouble(-1);
+        if(!json["targetTriangles"].isNumber()||!std::isfinite(tt)||tt<0||tt>2000000.||std::floor(tt)!=tt)
+            throw JsonError(path+".targetTriangles: expected integer 0..2000000");
+        recipe.targetTriangles=uint32_t(tt);
+    }
+    if(json.has("facadeSign")){
+        if(!json["facadeSign"].isString())throw JsonError(path+".facadeSign: expected string");
+        recipe.facadeSign=json.getStr("facadeSign");
+    }
+    if(json.has("roofParapet")){
+        if(json["roofParapet"].type()!=Json::Type::Bool)throw JsonError(path+".roofParapet: expected boolean");
+        recipe.roofParapet=json.getBool("roofParapet");
+    }
     if(json.has("features")){
         const auto& list=json["features"];
         if(!list.isArray())throw JsonError(path+".features: expected array");
@@ -194,6 +222,8 @@ inline FunctionalBuildingRecipe readFunctionalBuildingRecipe(
             else if(kind=="window")f.kind=BuildingFeatureKind::Window;
             else if(kind=="stairs")f.kind=BuildingFeatureKind::Stairs;
             else if(kind=="elevator")f.kind=BuildingFeatureKind::Elevator;
+            else if(kind=="fire-escape")f.kind=BuildingFeatureKind::FireEscape;
+            else if(kind=="ladder")f.kind=BuildingFeatureKind::Ladder;
             else throw JsonError(label+".kind: unknown building property '"+kind+"'");
             if(f.kind==BuildingFeatureKind::LargeGate){f.width=5.f;f.height=4.5f;}
             else if(f.kind==BuildingFeatureKind::SmallGate){f.width=2.6f;f.height=2.8f;}
@@ -201,6 +231,41 @@ inline FunctionalBuildingRecipe readFunctionalBuildingRecipe(
             else if(f.kind==BuildingFeatureKind::Window){f.width=1.6f;f.height=1.1f;f.sill=0.9f;}
             else if(f.kind==BuildingFeatureKind::Stairs){f.width=2.6f;f.depth=6.6f;f.height=0.f;}
             else if(f.kind==BuildingFeatureKind::Elevator){f.width=2.f;f.depth=2.f;f.height=0.f;}
+            else if(f.kind==BuildingFeatureKind::FireEscape){f.width=4.2f;f.depth=1.35f;f.height=0.f;}
+            else if(f.kind==BuildingFeatureKind::Ladder){f.width=0.52f;f.depth=0.35f;f.height=0.f;}
+            if(j.has("stairKind")){
+                const auto sk=j.getStr("stairKind");
+                if(sk=="switchback")f.stairKind=BuildingStairKind::Switchback;
+                else if(sk=="public-u")f.stairKind=BuildingStairKind::PublicU;
+                else if(sk=="straight")f.stairKind=BuildingStairKind::Straight;
+                else if(sk=="spiral")f.stairKind=BuildingStairKind::Spiral;
+                else throw JsonError(label+".stairKind: expected switchback, public-u, straight or spiral");
+            }
+            if(j.has("stairMaterial")){
+                const auto sm=j.getStr("stairMaterial");
+                if(sm=="rc"||sm=="concrete")f.stairMaterial=BuildingStairMaterial::Concrete;
+                else if(sm=="steel")f.stairMaterial=BuildingStairMaterial::Steel;
+                else if(sm=="timber"||sm=="wood")f.stairMaterial=BuildingStairMaterial::Timber;
+                else if(sm=="stone")f.stairMaterial=BuildingStairMaterial::Stone;
+                else throw JsonError(label+".stairMaterial: expected rc, steel, timber or stone");
+            }
+            if(j.has("shaftKind")){
+                const auto sh=j.getStr("shaftKind");
+                if(sh=="open")f.shaftKind=BuildingElevatorShaftKind::Open;
+                else if(sh=="concrete")f.shaftKind=BuildingElevatorShaftKind::Concrete;
+                else if(sh=="steel-frame")f.shaftKind=BuildingElevatorShaftKind::SteelFrame;
+                else if(sh=="glass")f.shaftKind=BuildingElevatorShaftKind::Glass;
+                else throw JsonError(label+".shaftKind: expected open, concrete, steel-frame or glass");
+            }
+            if(j.has("safetyCage")){
+                if(j["safetyCage"].type()!=Json::Type::Bool)throw JsonError(label+".safetyCage: expected boolean");
+                f.safetyCage=j.getBool("safetyCage");
+            }
+            if(j.has("roofAccess")){
+                if(j["roofAccess"].type()!=Json::Type::Bool)throw JsonError(label+".roofAccess: expected boolean");
+                f.roofAccess=j.getBool("roofAccess");
+            }
+            if(j.has("landingDepth"))f.landingDepth=number(j["landingDepth"],label+".landingDepth");
             if(j.has("side")){
                 if(!j["side"].isString())throw JsonError(label+".side: expected string");
                 const auto side=j["side"].str();
@@ -270,7 +335,7 @@ inline bool dressFunctionalWall(buildingStyleDetail::Mesher& mesh,
     if(span<.45f||h<.35f||thickness<.19f)return false;
     const float recess=std::min(.09f,thickness*.25f);
     const int accent=style.panels.accent>=0?style.panels.accent:trim;
-    const int face=style.panels.material>=0?style.panels.material:hull;
+    const int face=(hull!=style.structure.hull)?hull:(style.panels.material>=0?style.panels.material:hull);
     const int frame=style.window.frame>=0?style.window.frame:trim;
     auto piece=[&](int material,float l,float r,float bottom,float top,float depth){
         l=std::clamp(l,a,b);r=std::clamp(r,a,b);
@@ -363,6 +428,441 @@ inline bool dressFunctionalRoofCell(buildingStyleDetail::Mesher& mesh,const Func
     return true;
 }
 
+namespace buildingFeatureDressing {
+using buildingStyleDetail::ArchWall;
+using buildingStyleDetail::Mesher;
+using buildingStyleDetail::P3;
+using buildingStyleDetail::addBeam3D;
+using buildingStyleDetail::addIBeamColumn;
+using buildingStyleDetail::addStrataCorrugatedRoof;
+using buildingStyleDetail::addStrataRoofTiles;
+using buildingStyleDetail::pgsColumnGrid;
+
+inline int resolveSolidMaterial(const BuildingStyle& style,const FunctionalBuildingRecipe& recipe,
+                                const BuildingGraphSolid& solid,int hull,int trim,int dark,int ground){
+    const auto& sm=style.structure;
+    const auto featureMat=[&](int fallback)->int{
+        if(solid.featureIndex<recipe.features.size()){
+            const auto& feat=recipe.features[solid.featureIndex];
+            if(feat.kind==BuildingFeatureKind::Stairs){
+                switch(feat.stairMaterial){
+                    case BuildingStairMaterial::Concrete:return sm.pad>=0?sm.pad:hull;
+                    case BuildingStairMaterial::Steel:return style.engineering.secondaryMaterial>=0?style.engineering.secondaryMaterial:dark;
+                    case BuildingStairMaterial::Timber:return style.facade.timberMaterial>=0?style.facade.timberMaterial:trim;
+                    case BuildingStairMaterial::Stone:return style.facade.groundMaterial>=0?style.facade.groundMaterial:hull;
+                }
+            }
+            if(feat.kind==BuildingFeatureKind::FireEscape||feat.kind==BuildingFeatureKind::Ladder)
+                return style.engineering.secondaryMaterial>=0?style.engineering.secondaryMaterial:dark;
+            if(feat.kind==BuildingFeatureKind::Elevator&&solid.part==BuildingGraphPart::ShaftWall){
+                if(feat.shaftKind==BuildingElevatorShaftKind::Glass&&style.window.glass>=0)return style.window.glass;
+                if(feat.shaftKind==BuildingElevatorShaftKind::SteelFrame)return dark;
+                return hull;
+            }
+        }
+        return fallback;
+    };
+    switch(solid.part){
+      case BuildingGraphPart::Floor:return ground;
+      case BuildingGraphPart::Wall:return hull;
+      case BuildingGraphPart::Trim:return trim;
+      case BuildingGraphPart::DoorLeaf:return dark;
+      case BuildingGraphPart::Roof:return trim;
+      case BuildingGraphPart::RoofPanel:return dark;
+      case BuildingGraphPart::WindowPane:return style.window.glass>=0?style.window.glass:trim;
+      case BuildingGraphPart::Partition:return style.interior>=0?style.interior:hull;
+      case BuildingGraphPart::StairTread:return featureMat(sm.plate>=0?sm.plate:hull);
+      case BuildingGraphPart::StairLanding:return featureMat(sm.pad>=0?sm.pad:trim);
+      case BuildingGraphPart::StairStringer:return featureMat(dark);
+      case BuildingGraphPart::StairRailing:return featureMat(dark);
+      case BuildingGraphPart::LadderRail:return featureMat(dark);
+      case BuildingGraphPart::LadderRung:return featureMat(trim);
+      case BuildingGraphPart::ShaftWall:return featureMat(hull);
+      case BuildingGraphPart::ElevatorPlatform:return sm.plate>=0?sm.plate:trim;
+      case BuildingGraphPart::ElevatorGuide:return sm.dark>=0?sm.dark:hull;
+    }
+    return hull;
+}
+
+// Render StairRailing solids as openwork tubular handrails + mid-rail + vertical balusters
+// while keeping the exact graph safety collider.
+inline bool emitOpenworkStairRailing(Mesher& mesh,int material,const BuildingGraphSolid& solid){
+    const float dx=solid.x1-solid.x0,dy=solid.y1-solid.y0,dz=solid.z1-solid.z0;
+    if(dy<0.55f||!((dx>0.35f&&dz<=0.14f)||(dz>0.35f&&dx<=0.14f)))return false;
+    const bool alongX=(dx>=dz);
+    const float len=alongX?dx:dz;
+    const float rT=0.045f;
+    mesh.box(material,solid.x0,solid.y1-rT,solid.z0,solid.x1,solid.y1,solid.z1);
+    mesh.box(material,solid.x0,(solid.y0+solid.y1)*0.5f-rT*0.4f,solid.z0,solid.x1,(solid.y0+solid.y1)*0.5f+rT*0.4f,solid.z1);
+    mesh.box(material,solid.x0,solid.y0,solid.z0,solid.x1,solid.y0+0.07f,solid.z1);
+    const int nPosts=std::clamp(int(std::round(len/0.26f)),2,40);
+    for(int pi=0;pi<=nPosts;++pi){
+        const float t=float(pi)/float(nPosts);
+        if(alongX){
+            const float px=solid.x0+t*(dx-rT);
+            mesh.box(material,px,solid.y0,solid.z0,px+rT,solid.y1,solid.z1);
+        }else{
+            const float pz=solid.z0+t*(dz-rT);
+            mesh.box(material,solid.x0,solid.y0,pz,solid.x1,solid.y1,pz+rT);
+        }
+    }
+    return true;
+}
+
+inline void addSlopedHandrail(Mesher& mesh,int rMat,P3 a,P3 b){
+    constexpr float railH=0.96f;
+    addBeam3D(mesh,rMat,{a[0],a[1]+railH,a[2]},{b[0],b[1]+railH,b[2]},{0,1,0},0.055f,0.055f,0.01f);
+    addBeam3D(mesh,rMat,{a[0],a[1]+railH*0.52f,a[2]},{b[0],b[1]+railH*0.52f,b[2]},{0,1,0},0.032f,0.032f,0.01f);
+    const float dist=std::hypot(b[0]-a[0],b[2]-a[2]);
+    const int nPosts=std::clamp(int(std::round(dist/0.35f)),2,18);
+    for(int pi=0;pi<=nPosts;++pi){
+        const float t=float(pi)/float(nPosts);
+        const float px=a[0]+(b[0]-a[0])*t,py=a[1]+(b[1]-a[1])*t,pz=a[2]+(b[2]-a[2])*t;
+        const float hw=(pi==0||pi==nPosts)?0.038f:0.020f;
+        mesh.box(rMat,px-hw,py,pz-hw,px+hw,py+railH,pz+hw);
+    }
+}
+
+inline void addSlopedWaistSlab(Mesher& mesh,int slabMat,float x0,float x1,float zA,float yA,float zB,float yB,float thick=0.22f){
+    if(slabMat<0||x1-x0<0.05f||std::abs(zB-zA)<0.10f)return;
+    const std::vector<P3> a{{x0,yA-thick,zA},{x0,yA+0.02f,zA},{x0,yB+0.02f,zB},{x0,yB-thick,zB}};
+    const std::vector<P3> b{{x1,yA-thick,zA},{x1,yA+0.02f,zA},{x1,yB+0.02f,zB},{x1,yB-thick,zB}};
+    mesh.prism(slabMat,a,b);
+}
+
+inline void dressInteriorStairs(Mesher& mesh,const BuildingStyle& style,const BuildingStructureGraph& graph,
+                                uint32_t visualDetail,int steelMat,int hullMat){
+    for(const auto& smInfo:graph.stairs){
+        const int rMat=(smInfo.material==BuildingStairMaterial::Timber&&style.facade.timberMaterial>=0)
+            ?style.facade.timberMaterial:steelMat;
+        const int slabMat=(smInfo.material==BuildingStairMaterial::Concrete&&style.structure.pad>=0)?style.structure.pad:
+                          (smInfo.material==BuildingStairMaterial::Timber&&style.facade.timberMaterial>=0)?style.facade.timberMaterial:
+                          (smInfo.material==BuildingStairMaterial::Stone&&style.facade.groundMaterial>=0)?style.facade.groundMaterial:
+                          (smInfo.material==BuildingStairMaterial::Steel?steelMat:hullMat);
+        if(smInfo.kind==BuildingStairKind::Spiral&&smInfo.radius>=0.5f){
+            const float colR=std::clamp(smInfo.radius*0.18f,0.14f,0.32f);
+            const int sMat=(smInfo.material==BuildingStairMaterial::Timber&&style.facade.timberMaterial>=0)?style.facade.timberMaterial:
+                           (smInfo.material==BuildingStairMaterial::Stone&&style.facade.groundMaterial>=0)?style.facade.groundMaterial:steelMat;
+            mesh.cylinder(sMat,{smInfo.centerX,smInfo.bottomY,smInfo.centerZ},1,colR,smInfo.topY-smInfo.bottomY+0.95f,visualDetail==0?14:8);
+            const float walkR=std::max(0.55f,smInfo.radius*0.67f);
+            const float dTheta=std::clamp(smInfo.tread/walkR,0.16f,0.38f);
+            const float rRail=smInfo.radius-0.05f;
+            for(int j=0;j+1<smInfo.totalSteps;++j){
+                const float a0=float(j)*dTheta,a1=float(j+1)*dTheta;
+                const P3 p0{smInfo.centerX+std::cos(a0)*rRail,smInfo.bottomY+smInfo.riser*float(j+1)+0.95f,smInfo.centerZ+std::sin(a0)*rRail};
+                const P3 p1{smInfo.centerX+std::cos(a1)*rRail,smInfo.bottomY+smInfo.riser*float(j+2)+0.95f,smInfo.centerZ+std::sin(a1)*rRail};
+                addBeam3D(mesh,steelMat,p0,p1,{0,1,0},0.055f,0.055f,0.01f);
+            }
+        }else if(smInfo.wellX1>smInfo.wellX0+0.5f&&smInfo.wellZ1>smInfo.wellZ0+0.5f&&visualDetail<2){
+            const float wellW=smInfo.wellX1-smInfo.wellX0,wellD=smInfo.wellZ1-smInfo.wellZ0;
+            const float midY=(smInfo.bottomY+smInfo.topY)*0.5f;
+            const float zLanding=smInfo.wellZ1-smInfo.landingDepth;
+            const float zFlightEnd=std::clamp(smInfo.wellZ0+float(std::max(1,smInfo.totalSteps/2))*smInfo.tread,smInfo.wellZ0+0.8f,zLanding);
+            if(smInfo.kind==BuildingStairKind::Switchback){
+                const float lane=(wellW-0.18f)*0.5f;
+                // Smooth sloped concrete/steel structural waist slabs underneath both flights (zero floating sawtooth!)
+                addSlopedWaistSlab(mesh,slabMat,smInfo.wellX0,smInfo.wellX0+lane,smInfo.wellZ0,smInfo.bottomY,zFlightEnd,midY,0.22f);
+                addSlopedWaistSlab(mesh,slabMat,smInfo.wellX1-lane,smInfo.wellX1,zFlightEnd,midY,smInfo.wellZ0,smInfo.topY,0.22f);
+                // Structural mid-landing support columns & cross-beam down to the floor below.
+                mesh.box(slabMat,smInfo.wellX0+0.02f,smInfo.bottomY,zLanding,smInfo.wellX0+0.18f,midY-0.12f,zLanding+0.16f);
+                mesh.box(slabMat,smInfo.wellX1-0.18f,smInfo.bottomY,zLanding,smInfo.wellX1-0.02f,midY-0.12f,zLanding+0.16f);
+                mesh.box(slabMat,smInfo.wellX0+0.02f,midY-0.28f,zLanding,smInfo.wellX1-0.02f,midY-0.12f,zLanding+0.16f);
+                // Continuous sloped inner & outer handrails aligned cleanly with exact step run!
+                addSlopedHandrail(mesh,rMat,{smInfo.wellX0+lane-0.03f,smInfo.bottomY,smInfo.wellZ0},{smInfo.wellX0+lane-0.03f,midY,zFlightEnd});
+                addSlopedHandrail(mesh,rMat,{smInfo.wellX1-lane+0.03f,midY,zFlightEnd},{smInfo.wellX1-lane+0.03f,smInfo.topY,smInfo.wellZ0});
+                addSlopedHandrail(mesh,rMat,{smInfo.wellX0+0.04f,smInfo.bottomY,smInfo.wellZ0},{smInfo.wellX0+0.04f,midY,zFlightEnd});
+                addSlopedHandrail(mesh,rMat,{smInfo.wellX1-0.04f,midY,zFlightEnd},{smInfo.wellX1-0.04f,smInfo.topY,smInfo.wellZ0});
+                // Horizontal inner well bridge bar connecting inner newel posts across the stair eye at mid-landing.
+                addBeam3D(mesh,rMat,{smInfo.wellX0+lane-0.03f,midY+0.96f,zFlightEnd},{smInfo.wellX1-lane+0.03f,midY+0.96f,zFlightEnd},{0,1,0},0.055f,0.055f,0.01f);
+            }else if(smInfo.kind==BuildingStairKind::PublicU){
+                const float centerW=std::clamp(wellW*0.38f,1.5f,2.8f);
+                const float sideW=std::max(1.05f,(wellW-centerW-0.36f)*0.5f);
+                // Sloped structural waist slabs under the grand central flight and both symmetric return wings!
+                addSlopedWaistSlab(mesh,slabMat,smInfo.centerX-centerW*0.5f,smInfo.centerX+centerW*0.5f,smInfo.wellZ0,smInfo.bottomY,zLanding,midY,0.24f);
+                addSlopedWaistSlab(mesh,slabMat,smInfo.wellX0,smInfo.wellX0+sideW,zLanding,midY,smInfo.wellZ0,smInfo.topY,0.22f);
+                addSlopedWaistSlab(mesh,slabMat,smInfo.wellX1-sideW,smInfo.wellX1,zLanding,midY,smInfo.wellZ0,smInfo.topY,0.22f);
+                // Mezzanine landing support columns & girder.
+                mesh.box(slabMat,smInfo.wellX0+0.04f,smInfo.bottomY,zLanding,smInfo.wellX0+0.24f,midY-0.16f,zLanding+0.20f);
+                mesh.box(slabMat,smInfo.wellX1-0.24f,smInfo.bottomY,zLanding,smInfo.wellX1-0.04f,midY-0.16f,zLanding+0.20f);
+                mesh.box(slabMat,smInfo.wellX0+0.04f,midY-0.32f,zLanding,smInfo.wellX1-0.04f,midY-0.16f,zLanding+0.20f);
+                addSlopedHandrail(mesh,rMat,{smInfo.centerX-centerW*0.5f+0.04f,smInfo.bottomY,smInfo.wellZ0},{smInfo.centerX-centerW*0.5f+0.04f,midY,zLanding});
+                addSlopedHandrail(mesh,rMat,{smInfo.centerX+centerW*0.5f-0.04f,smInfo.bottomY,smInfo.wellZ0},{smInfo.centerX+centerW*0.5f-0.04f,midY,zLanding});
+                addSlopedHandrail(mesh,rMat,{smInfo.wellX0+sideW-0.04f,midY,zLanding},{smInfo.wellX0+sideW-0.04f,smInfo.topY,smInfo.wellZ0});
+                addSlopedHandrail(mesh,rMat,{smInfo.wellX1-sideW+0.04f,midY,zLanding},{smInfo.wellX1-sideW+0.04f,smInfo.topY,smInfo.wellZ0});
+            }else if(smInfo.kind==BuildingStairKind::Straight&&wellD>1.0f){
+                addSlopedWaistSlab(mesh,slabMat,smInfo.wellX0,smInfo.wellX1,smInfo.wellZ0,smInfo.bottomY,smInfo.wellZ1,smInfo.topY,0.22f);
+                addSlopedHandrail(mesh,rMat,{smInfo.wellX0+0.04f,smInfo.bottomY,smInfo.wellZ0},{smInfo.wellX0+0.04f,smInfo.topY,smInfo.wellZ1});
+                addSlopedHandrail(mesh,rMat,{smInfo.wellX1-0.04f,smInfo.bottomY,smInfo.wellZ0},{smInfo.wellX1-0.04f,smInfo.topY,smInfo.wellZ1});
+            }
+        }
+    }
+}
+
+// Render ARCHON window/door Trim proud of the exterior wall (+0.028m, zero coplanar Z-fighting!)
+// and dress flat-roof parapet Trim solids with masonry body + overhanging metallic/stone coping cap.
+inline bool emitPgsTrimAndParapet(Mesher& mesh,const BuildingStyle& style,const FunctionalBuildingRecipe& recipe,
+                                  const BuildingGraphSolid& s,int hull,int trim,int dark,uint32_t visualDetail){
+    if(!recipe.pgsExterior||s.part!=BuildingGraphPart::Trim||visualDetail>=2)return false;
+    const float W=recipe.width,D=recipe.depth;
+    if(s.featureIndex>=recipe.features.size()){
+        // Flat-roof & terrace safety parapet with crisp overhanging architectural coping cap!
+        const int pMat=style.roofStyle.parapetMaterial>=0?style.roofStyle.parapetMaterial:hull;
+        const int cMat=style.roofStyle.copingMaterial>=0?style.roofStyle.copingMaterial:trim;
+        const float capH=0.08f,ov=0.045f;
+        mesh.box(pMat,s.x0,s.y0,s.z0,s.x1,std::max(s.y0+0.05f,s.y1-capH),s.z1);
+        mesh.box(cMat,s.x0-ov,std::max(s.y0+0.05f,s.y1-capH),s.z0-ov,s.x1+ov,s.y1+0.02f,s.z1+ov);
+        return true;
+    }
+    if(s.featureIndex<recipe.features.size()){
+        // Proud window/door casing trim (+0.028m outward) eliminating coplanar wall Z-fighting!
+        const int cMat=style.window.frame>=0?style.window.frame:dark;
+        constexpr float e=0.005f,pro=0.028f;
+        float x0=s.x0,x1=s.x1,z0=s.z0,z1=s.z1;
+        if(z0<e&&z1<0.40f){z0-=pro;z1+=0.012f;}
+        else if(z1>D-e&&z0>D-0.40f){z1+=pro;z0-=0.012f;}
+        else if(x0<e&&x1<0.40f){x0-=pro;x1+=0.012f;}
+        else if(x1>W-e&&x0>W-0.40f){x1+=pro;x0-=0.012f;}
+        mesh.box(cMat,x0,s.y0,z0,x1,s.y1,z1);
+        return true;
+    }
+    return false;
+}
+
+inline void mountFunctionalFacadeSign(Mesher& mesh,const FunctionalBuildingRecipe& recipe,
+                                      int signBoardMat,int steelMat,uint32_t visualDetail){
+    if(signBoardMat<0||visualDetail>=2)return;
+    const float W=recipe.width,D=recipe.depth;
+    const float coreH=functionalCoreHeight(recipe);
+    // Find actual occupied frontmost roof span on the top floor so shaped/U-courtyard/L-shape buildings
+    // anchor their rooftop sign directly onto real top-floor masonry rather than floating over empty courtyards!
+    const uint32_t topFl=recipe.floors>0?(recipe.floors-1):0;
+    const float cW=W/float(std::max(1u,recipe.roomsX)),cD=D/float(std::max(1u,recipe.roomsZ));
+    float signZ=0.f,spanX0=0.f,spanX1=W;
+    if(!recipe.floorFootprints.empty()){
+        uint32_t bestZ=recipe.roomsZ;
+        for(uint32_t rz=0;rz<recipe.roomsZ&&bestZ==recipe.roomsZ;++rz)
+            for(uint32_t rx=0;rx<recipe.roomsX;++rx)
+                if(functionalCell(recipe,int(rx),int(rz),topFl)){bestZ=rz;break;}
+        if(bestZ<recipe.roomsZ){
+            signZ=float(bestZ)*cD;
+            float bx0=W,bx1=0.f;
+            for(uint32_t rx=0;rx<recipe.roomsX;++rx)
+                if(functionalCell(recipe,int(rx),int(bestZ),topFl)){
+                    bx0=std::min(bx0,float(rx)*cW);bx1=std::max(bx1,float(rx+1)*cW);
+                }
+            if(bx1>bx0+1.f){spanX0=bx0;spanX1=bx1;}
+        }
+    }
+    const float availW=std::max(2.5f,spanX1-spanX0);
+    const float signW=std::clamp(availW*0.42f,3.0f,std::min(9.5f,availW-0.6f));
+    const float cx=(spanX0+spanX1)*0.5f;
+    // Mount civic facade signs cleanly flush onto the solid parapet wall or upper facade frieze
+    // (no rooftop tripod stanchions — tripod/truss billboards belong only to rooftopBillboard malls).
+    const bool onParapet=(recipe.roofProfile==FunctionalRoofProfile::Flat&&recipe.roofParapet);
+    const float signH=onParapet?std::clamp(signW*0.18f,0.62f,0.86f):std::clamp(signW*0.22f,0.75f,1.45f);
+    const float signY=onParapet?(coreH+0.12f):std::max(2.75f,coreH-signH-0.20f);
+    buildingSignage::addFacadePanel(mesh,signBoardMat,steelMat,cx,signY,signZ,signW,signH);
+}
+
+inline void dressExteriorAccess(Mesher& mesh,const BuildingStructureGraph& graph,float W,float D,int steelMat){
+    for(const auto& ea:graph.exteriorAccess){
+        const int side=int(ea.side);
+        const P3 outN=side==0?P3{0,0,-1}:side==1?P3{0,0,1}:side==2?P3{-1,0,0}:P3{1,0,0};
+        const float wallCoord=side==0?0.f:side==1?D:side==2?0.f:W;
+        if(ea.kind==BuildingFeatureKind::FireEscape){
+            const P3 sideOff=side<2?P3{0,0,ea.width*0.44f}:P3{ea.width*0.44f,0,0};
+            addBeam3D(mesh,steelMat,{ea.entryX-sideOff[0],ea.entryY,ea.entryZ-sideOff[2]},{ea.exitX-sideOff[0],ea.exitY,ea.exitZ-sideOff[2]},outN,0.12f,0.06f,0.01f);
+            addBeam3D(mesh,steelMat,{ea.entryX+sideOff[0],ea.entryY,ea.entryZ+sideOff[2]},{ea.exitX+sideOff[0],ea.exitY,ea.exitZ+sideOff[2]},outN,0.12f,0.06f,0.01f);
+            addBeam3D(mesh,steelMat,{ea.entryX+sideOff[0],ea.entryY+0.96f,ea.entryZ+sideOff[2]},{ea.exitX+sideOff[0],ea.exitY+0.96f,ea.exitZ+sideOff[2]},outN,0.045f,0.045f,0.01f);
+            const P3 bTop{ea.exitX,ea.exitY-0.12f,ea.exitZ};
+            const P3 bWall=side<2?P3{ea.exitX,ea.exitY-1.05f,wallCoord}:P3{wallCoord,ea.exitY-1.05f,ea.exitZ};
+            addBeam3D(mesh,steelMat,bWall,bTop,{0,1,0},0.08f,0.08f,0.01f);
+        }else if(ea.kind==BuildingFeatureKind::Ladder){
+            for(float by=0.9f;by<ea.exitY;by+=1.8f){
+                for(float sgn:{-1.f,1.f}){
+                    const float off=sgn*(ea.width*0.5f-0.025f);
+                    const P3 a=side<2?P3{ea.entryX+off,by,wallCoord}:P3{wallCoord,by,ea.entryZ+off};
+                    const P3 b=side<2?P3{ea.entryX+off,by,wallCoord+outN[2]*0.24f}:P3{wallCoord+outN[0]*0.24f,by,ea.entryZ+off};
+                    addBeam3D(mesh,steelMat,a,b,{0,1,0},0.04f,0.04f,0.01f);
+                }
+            }
+        }
+    }
+}
+
+template <class AddBoxFn>
+inline void dressSubgradeFooting(Mesher& mesh,const BuildingStyle& style,const FunctionalBuildingRecipe& recipe,
+                                 const BuildingStructureGraph& graph,int hull,uint32_t visualDetail,AddBoxFn&& addBox){
+    const float effFooting=std::clamp(recipe.footingDepth>0.f?recipe.footingDepth:style.foundation.footingDepth,0.f,8.f);
+    if(effFooting<=0.01f)return;
+    const auto& sm=style.structure;
+    const float W=recipe.width,D=recipe.depth;
+    const int fMat=style.foundation.material>=0?style.foundation.material:(sm.pad>=0?sm.pad:hull);
+    const int capMat=style.foundation.capMaterial>=0?style.foundation.capMaterial:fMat;
+    const bool chamfered=std::any_of(recipe.cornerChamfers.begin(),recipe.cornerChamfers.end(),[](float c){return c>0.f;});
+    if(chamfered&&graph.footprintPolygon.size()>=3){
+        // Extrude the actual chamfered/octagonal footprint polygon downward so footings never protrude past chamfered corners.
+        const float fo=std::max(0.14f,style.foundation.out);
+        const float cx=W*0.5f,cz=D*0.5f;
+        std::vector<P3> bot,top,capBot,capTop;
+        for(const auto& pt:graph.footprintPolygon){
+            const float dx=pt[0]-cx,dz=pt[1]-cz,len=std::max(0.01f,std::hypot(dx,dz));
+            const float ex=pt[0]+dx/len*fo,ez=pt[1]+dz/len*fo;
+            const float ex2=pt[0]+dx/len*(fo+0.06f),ez2=pt[1]+dz/len*(fo+0.06f);
+            bot.push_back({ex,-effFooting,ez});top.push_back({ex,0.04f,ez});
+            capBot.push_back({ex2,-0.08f,ez2});capTop.push_back({ex2,0.06f,ez2});
+        }
+        mesh.prism(fMat,bot,top);
+        mesh.prism(capMat,capBot,capTop);
+        addBox(fMat,0.f,-effFooting,0.f,W,0.f,D,true,false);
+        return;
+    }
+    if(style.foundation.kind==FoundationKind::Piles){
+        const int nx=pgsColumnGrid(W,style.engineering.columnGridMin,style.engineering.columnGridMax).first;
+        const int nz=pgsColumnGrid(D,style.engineering.columnGridMin,style.engineering.columnGridMax).first;
+        const float pr=std::clamp(style.foundation.pileRadius,0.14f,0.55f);
+        for(int ix=0;ix<=nx;++ix)for(int iz=0;iz<=nz;++iz){
+            if(ix>0&&ix<nx&&iz>0&&iz<nz&&visualDetail>=2)continue;
+            const float px=pr+(W-2*pr)*float(ix)/float(nx),pz=pr+(D-2*pr)*float(iz)/float(nz);
+            mesh.cylinder(fMat,{px,-effFooting,pz},1,pr,effFooting+0.06f,visualDetail==0?12:6);
+        }
+        addBox(fMat,0.f,-effFooting,0.f,W,0.f,D,true,false);
+    }else{
+        const float fo=std::max(0.18f,style.foundation.out);
+        addBox(fMat,-fo,-effFooting,-fo,W+fo,0.04f,D+fo,true,true);
+        mesh.box(capMat,-fo-0.06f,-0.08f,-fo-0.06f,W+fo+0.06f,0.06f,D+fo+0.06f);
+    }
+}
+
+inline void dressPgsExterior(Mesher& mesh,const BuildingStyle& style,const FunctionalBuildingRecipe& recipe,
+                             const BuildingStructureGraph& graph,int hull,int trim,int frameMat,int steelMat,
+                             uint32_t visualDetail){
+    if(!recipe.pgsExterior||visualDetail>=2)return;
+    const float W=recipe.width,D=recipe.depth;
+    const float coreH=functionalCoreHeight(recipe);
+    const float storey=(coreH-0.52f)/float(recipe.floors);
+    const auto sys=style.engineering.system;
+    const bool chamfered=std::any_of(recipe.cornerChamfers.begin(),recipe.cornerChamfers.end(),[](float c){return c>0.f;});
+    const bool isStrata=(recipe.detailMode==1&&visualDetail==0);
+    const float strataScale=isStrata
+        ?(recipe.targetTriangles>0?std::clamp(std::sqrt(float(std::clamp(recipe.targetTriangles,10000u,2000000u))/90000.f),0.48f,3.0f):1.0f)
+        :1.0f;
+    auto hitsOpening=[&](int side,float u0,float u1)->bool{
+        for(const auto& s:graph.sockets){
+            if(s.kind==BuildingFeatureKind::Stairs||s.kind==BuildingFeatureKind::Elevator||
+               s.kind==BuildingFeatureKind::SlidingRoof)continue;
+            const int awSide=s.side==BuildingFeatureSide::Front?0:s.side==BuildingFeatureSide::Right?1:s.side==BuildingFeatureSide::Back?2:3;
+            if(awSide!=side)continue;
+            const float c=(side==0||side==2)?s.x:s.z;
+            if(u1>c-s.width*0.5f-0.12f&&u0<c+s.width*0.5f+0.12f)return true;
+        }
+        return false;
+    };
+    const float cW=W/float(std::max(1u,recipe.roomsX)),cD=D/float(std::max(1u,recipe.roomsZ));
+    auto cellOccOuter=[&](int side,uint32_t fl,float u)->bool{
+        if(fl>=recipe.floors)return false;
+        const float cl=std::clamp(u,0.05f,((side==0||side==2)?W:D)-0.05f);
+        if(side==0){const int rx=std::clamp(int(cl/cW),0,int(recipe.roomsX)-1);return functionalCell(recipe,rx,0,fl);}
+        if(side==2){const int rx=std::clamp(int(cl/cW),0,int(recipe.roomsX)-1);return functionalCell(recipe,rx,int(recipe.roomsZ)-1,fl);}
+        if(side==1){const int rz=std::clamp(int(cl/cD),0,int(recipe.roomsZ)-1);return functionalCell(recipe,int(recipe.roomsX)-1,rz,fl);}
+        const int rz=std::clamp(int(cl/cD),0,int(recipe.roomsZ)-1);return functionalCell(recipe,0,rz,fl);
+    };
+    const bool isFrameSystem=(sys==StructuralSystem::SteelFrame||sys==StructuralSystem::RcFrame||sys==StructuralSystem::ScrapFrame);
+    if(!chamfered&&isFrameSystem){
+        for(int side=0;side<4;++side){
+            const ArchWall fw{side,W,D,0.f};
+            const float sp=fw.span();
+            const auto [bays,bayL]=pgsColumnGrid(sp,style.engineering.columnGridMin,style.engineering.columnGridMax);
+            const float colW=std::clamp(style.engineering.columnBaseSize,0.30f,0.68f);
+            const float colD=colW*0.50f;
+            for(int c=0;c<=bays;++c){
+                const float pu=(c==0)?colW*0.4f:((c==bays)?sp-colW*0.4f:sp*float(c)/float(bays));
+                if(c>0&&c<bays&&hitsOpening(side,pu-colW*0.5f,pu+colW*0.5f))continue;
+                for(uint32_t fl=0;fl<recipe.floors;++fl){
+                    if(!cellOccOuter(side,fl,pu))continue;
+                    const float yBot=(fl==0)?0.f:(0.24f+storey*float(fl)+0.24f);
+                    const float yTop=(fl+1==recipe.floors)?coreH:(0.24f+storey*float(fl+1)+0.24f);
+                    if(sys==StructuralSystem::SteelFrame){
+                        addIBeamColumn(mesh,fw,frameMat,steelMat,pu,yBot,yTop,colW,colD,isStrata);
+                    }else{
+                        fw.box(mesh,frameMat,pu-colW*0.5f,yBot,-0.02f,pu+colW*0.5f,yTop,colD);
+                    }
+                }
+            }
+            const float beamH=std::clamp(bayL/std::max(5.f,style.engineering.beamSpanRatio),0.26f,0.85f);
+            const uint32_t nCells=(side==0||side==2)?recipe.roomsX:recipe.roomsZ;
+            const float cellSpan=sp/float(std::max(1u,nCells));
+            for(uint32_t fl=1;fl<=recipe.floors;++fl){
+                const float fy=(fl==recipe.floors)?coreH:(0.24f+storey*float(fl)+0.24f);
+                const float bh=(fl==1)?beamH:0.26f;
+                for(uint32_t ci=0;ci<nCells;++ci){
+                    const float uMid=(float(ci)+0.5f)*cellSpan;
+                    if(!cellOccOuter(side,fl-1,uMid))continue;
+                    const float u0=float(ci)*cellSpan-(ci==0?colD*0.4f:0.f);
+                    const float u1=float(ci+1)*cellSpan+(ci+1==nCells?colD*0.4f:0.f);
+                    fw.box(mesh,frameMat,u0,std::max(0.1f,fy-bh),-0.02f,u1,fy,colD*1.12f);
+                    fw.box(mesh,steelMat,u0,fy-0.05f,colD*1.10f,u1,fy+0.02f,colD*1.18f);
+                }
+            }
+        }
+    }else if(!chamfered&&(sys==StructuralSystem::Masonry||sys==StructuralSystem::None)){
+        // Load-bearing brick/stone masonry: NEVER emit exposed frame columns/beams.
+        // Instead articulate base water-table plinth, subtle roofline stone cornice, and corner quoins.
+        const int stoneMat=style.foundation.material>=0?style.foundation.material:(style.facade.quoinMaterial>=0?style.facade.quoinMaterial:hull);
+        const int corniceMat=style.foundation.capMaterial>=0?style.foundation.capMaterial:stoneMat;
+        for(int side=0;side<4;++side){
+            const ArchWall fw{side,W,D,0.f};
+            const float sp=fw.span();
+            const uint32_t nCells=(side==0||side==2)?recipe.roomsX:recipe.roomsZ;
+            const float cellSpan=sp/float(std::max(1u,nCells));
+            for(uint32_t ci=0;ci<nCells;++ci){
+                const float uMid=(float(ci)+0.5f)*cellSpan;
+                const float u0=float(ci)*cellSpan,u1=float(ci+1)*cellSpan;
+                if(cellOccOuter(side,0,uMid)&&!hitsOpening(side,u0+0.1f,u1-0.1f))
+                    fw.box(mesh,stoneMat,u0,0.f,-0.01f,u1,0.44f,0.06f);
+                if(cellOccOuter(side,recipe.floors-1,uMid))
+                    fw.box(mesh,corniceMat,u0-0.04f,std::max(0.5f,coreH-0.22f),-0.01f,u1+0.04f,coreH,0.10f);
+            }
+            if(style.facade.quoins){
+                const float qh=0.40f;
+                int row=0;
+                for(float y=0.44f;y+qh<coreH-0.24f;y+=qh+0.03f,++row){
+                    const float qw=(row%2==0)?0.52f:0.34f;
+                    const uint32_t fl=std::min(recipe.floors-1,uint32_t(y/std::max(1.f,storey)));
+                    if(cellOccOuter(side,fl,0.2f))fw.box(mesh,stoneMat,0.f,y,-0.01f,qw,y+qh,0.055f);
+                    if(cellOccOuter(side,fl,sp-0.2f))fw.box(mesh,stoneMat,sp-qw,y,-0.01f,sp,y+qh,0.055f);
+                }
+            }
+        }
+    }
+    // Enclosed elevator rooftop machine room penthouses.
+    for(const auto& feat:recipe.features){
+        if(feat.kind!=BuildingFeatureKind::Elevator||feat.shaftKind==BuildingElevatorShaftKind::Open)continue;
+        for(const auto& sock:graph.sockets){
+            if(sock.kind==BuildingFeatureKind::Elevator&&sock.repeatIndex==0){
+                const float mx0=sock.x-feat.width*0.5f-0.18f,mx1=sock.x+feat.width*0.5f+0.18f;
+                const float mz0=sock.z-feat.depth*0.5f-0.18f,mz1=sock.z+feat.depth*0.5f+0.18f;
+                mesh.box(hull,mx0,coreH,mz0,mx1,coreH+2.1f,mz1);
+                mesh.box(frameMat,mx0-0.18f,coreH+2.1f,mz0-0.18f,mx1+0.18f,coreH+2.32f,mz1+0.18f);
+                break;
+            }
+        }
+    }
+    // STRATA 3D roof tiles or corrugated sheets on pitched functional roofs!
+    if(isStrata&&recipe.roofProfile==FunctionalRoofProfile::Gable&&recipe.roofRise>0.4f){
+        const int rMat=style.roof>=0?style.roof:trim;
+        const bool isShingle=(rMat>=0&&size_t(rMat)<style.materials.size()&&style.materials[size_t(rMat)].surfacePattern=="shingles");
+        if(isShingle){
+            addStrataRoofTiles(mesh,rMat,0.f,coreH,W*0.5f,coreH+recipe.roofRise,0.f,D,recipe.seed,strataScale);
+            addStrataRoofTiles(mesh,rMat,W,coreH,W*0.5f,coreH+recipe.roofRise,0.f,D,recipe.seed^0x33u,strataScale);
+        }else{
+            addStrataCorrugatedRoof(mesh,rMat,0.f,coreH,W*0.5f,coreH+recipe.roofRise,0.f,D,strataScale);
+            addStrataCorrugatedRoof(mesh,rMat,W,coreH,W*0.5f,coreH+recipe.roofRise,0.f,D,strataScale);
+        }
+    }
+}
+} // namespace buildingFeatureDressing
+
 inline FunctionalBuildingResult generateFunctionalBuilding(
     const BuildingStyle& style,const FunctionalBuildingRecipe& recipe,
     Vec3 origin={},uint32_t yaw=0,
@@ -382,7 +882,10 @@ inline FunctionalBuildingResult generateFunctionalBuilding(
 
     const float W=recipe.width,H=recipe.height,D=recipe.depth;
     const auto& sm=style.structure;
-    const int hull=sm.hull>=0?sm.hull:style.shell;
+    const int baseHull=sm.hull>=0?sm.hull:style.shell;
+    const int hull=(recipe.pgsExterior&&style.facade.groundMaterial>=0&&
+        style.engineering.system!=StructuralSystem::RcFrame&&style.engineering.system!=StructuralSystem::SteelFrame)?
+        style.facade.groundMaterial:baseHull;
     const int trim=sm.plate>=0?sm.plate:hull;
     const int dark=sm.dark>=0?sm.dark:hull;
     const int ground=sm.pad>=0?sm.pad:style.interior;
@@ -399,6 +902,9 @@ inline FunctionalBuildingResult generateFunctionalBuilding(
         }
     }
     Mesher mesh(result.building.mesh.materials.size());
+    const int signBoardMat=!recipe.facadeSign.empty()
+        ?buildingSignage::appendMaterial(result.building.mesh.materials,mesh,recipe.facadeSign,uint32_t(recipe.seed^0x5194u))
+        :-1;
     auto recordRoom=[&](const std::string& id,size_t first){if(mesh.v.size()>first)result.building.roomVisualRanges.push_back({id,uint32_t(first),uint32_t(mesh.v.size()-first)});};
     auto addBox=[&](int material,float x0,float y0,float z0,
                     float x1,float y1,float z1,bool collider=true,bool visible=true){
@@ -428,21 +934,7 @@ inline FunctionalBuildingResult generateFunctionalBuilding(
         if(!includeDynamicPanels&&
            (solid.part==BuildingGraphPart::DoorLeaf||
             solid.part==BuildingGraphPart::RoofPanel))continue;
-        int material=hull;
-        switch(solid.part){
-          case BuildingGraphPart::Floor:material=ground;break;
-          case BuildingGraphPart::Wall:material=hull;break;
-          case BuildingGraphPart::Trim:material=trim;break;
-          case BuildingGraphPart::DoorLeaf:material=dark;break;
-          case BuildingGraphPart::Roof:material=trim;break;
-          case BuildingGraphPart::RoofPanel:material=dark;break;
-          case BuildingGraphPart::WindowPane:material=style.window.glass>=0?style.window.glass:trim;break;
-          case BuildingGraphPart::Partition:material=style.interior>=0?style.interior:hull;break;
-          case BuildingGraphPart::StairTread:material=sm.plate>=0?sm.plate:hull;break;
-          case BuildingGraphPart::StairLanding:material=sm.pad>=0?sm.pad:trim;break;
-          case BuildingGraphPart::ElevatorPlatform:material=sm.plate>=0?sm.plate:trim;break;
-          case BuildingGraphPart::ElevatorGuide:material=sm.dark>=0?sm.dark:hull;break;
-        }
+        const int material=buildingFeatureDressing::resolveSolidMaterial(style,recipe,solid,hull,trim,dark,ground);
         if(solid.furnitureIndex<graph.furniture.size()){
             const auto& item=graph.furniture[solid.furnitureIndex];
             // Style-selected finish and structure, with deterministic local
@@ -459,10 +951,28 @@ inline FunctionalBuildingResult generateFunctionalBuilding(
             addBox(material,x,y,z,X,Y,Z,true,false);
             continue;
         }
-        const bool dressed=solid.collisionOnly||(visualDetail<2&&!solid.damageCut&&dressFunctionalWall(mesh,style,solid,W,D,recipe.seed,hull,trim))||
+        const bool renderedCustomRailing=
+            (solid.part==BuildingGraphPart::StairRailing&&visualDetail<2)&&
+            buildingFeatureDressing::emitOpenworkStairRailing(mesh,material,solid);
+        const bool renderedPgsTrim=
+            buildingFeatureDressing::emitPgsTrimAndParapet(mesh,style,recipe,solid,hull,trim,dark,visualDetail);
+        const bool dressed=renderedCustomRailing||renderedPgsTrim||solid.collisionOnly||
+            (!recipe.pgsExterior&&visualDetail<2&&!solid.damageCut&&dressFunctionalWall(mesh,style,solid,W,D,recipe.seed,hull,trim))||
             dressFunctionalRoofCell(mesh,recipe,solid,style.roof>=0?style.roof:material);
         addBox(material,solid.x0,solid.y0,solid.z0,
                solid.x1,solid.y1,solid.z1,true,!dressed);
+    }
+    // Rich 3D structural dressing stages: stairs, signage, exterior climbs, footings, and ARCHON shell.
+    if(visualDetail<3){
+        const int steelMat=style.engineering.secondaryMaterial>=0?style.engineering.secondaryMaterial:dark;
+        const int frameMat=style.engineering.frameMaterial>=0?style.engineering.frameMaterial:trim;
+        buildingFeatureDressing::dressInteriorStairs(mesh,style,graph,visualDetail,steelMat,hull);
+        buildingFeatureDressing::mountFunctionalFacadeSign(mesh,recipe,signBoardMat,steelMat,visualDetail);
+        buildingFeatureDressing::dressExteriorAccess(mesh,graph,W,D,steelMat);
+        if(recipe.pgsExterior||recipe.footingDepth>0.01f){
+            buildingFeatureDressing::dressSubgradeFooting(mesh,style,recipe,graph,hull,visualDetail,addBox);
+            buildingFeatureDressing::dressPgsExterior(mesh,style,recipe,graph,hull,trim,frameMat,steelMat,visualDetail);
+        }
     }
     for(const auto& prism:graph.visualPrisms){
         std::vector<P3> lower,upper;
@@ -497,7 +1007,8 @@ inline FunctionalBuildingResult generateFunctionalBuilding(
         anchor.outside={fcoord(socket.x),fcoord(socket.y),fcoord(socket.z)};
         result.anchors.push_back(anchor);
         if(socket.floor==0&&anchor.kind!=BuildingFeatureKind::SlidingRoof&&anchor.kind!=BuildingFeatureKind::Window&&
-           anchor.kind!=BuildingFeatureKind::Stairs&&anchor.kind!=BuildingFeatureKind::Elevator)
+           anchor.kind!=BuildingFeatureKind::Stairs&&anchor.kind!=BuildingFeatureKind::Elevator&&
+           anchor.kind!=BuildingFeatureKind::FireEscape&&anchor.kind!=BuildingFeatureKind::Ladder)
             result.building.gates.push_back(anchor.outside);
     }
     result.graph=std::move(graph);

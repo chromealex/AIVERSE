@@ -1896,6 +1896,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/PrismaOps.cpp)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LightBakeOps.cpp)   # lightbake_* ops (agent-lightbake)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/HumanCreatorOps.cpp)   # human_* ops (VIVID Human Creator)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingBridgeOps.cpp) # building_* and bridge_* ops
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_vivid_human)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_bake)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/NativeBuild.cpp apps/editor/core/NativeBuildOps.cpp)   # per-project editor build with the project's C++ modules
@@ -3293,6 +3294,12 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_library_building_style_tests tests/libraries/building_style_tests.cpp)
     target_link_libraries(aiverse_library_building_style_tests PRIVATE AIVERSE::lib_building_style)
     add_test(NAME library_building_style COMMAND aiverse_library_building_style_tests ${PROJECT_SOURCE_DIR})
+    add_executable(aiverse_library_bridge_generator_tests tests/libraries/bridge_generator_tests.cpp)
+    target_link_libraries(aiverse_library_bridge_generator_tests PRIVATE AIVERSE::lib_building_style)
+    add_test(NAME library_bridge_generator COMMAND aiverse_library_bridge_generator_tests ${PROJECT_SOURCE_DIR})
+    add_executable(aiverse_bridge_world_integration_tests tests/libraries/bridge_world_integration_tests.cpp)
+    target_link_libraries(aiverse_bridge_world_integration_tests PRIVATE aiverse_roads aiverse_roads_view)
+    add_test(NAME bridge_world_integration COMMAND aiverse_bridge_world_integration_tests)
 endif()
 # Runtime generation uses the SAME header-only CPU library in packaged games.
 # This targeted test has no Studio, renderer, modelviewer or filesystem runtime dependency.

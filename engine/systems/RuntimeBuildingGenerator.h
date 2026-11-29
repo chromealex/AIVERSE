@@ -43,6 +43,9 @@ struct RuntimeBuildingRequest {
     std::vector<BuildingRoomUseOverride> roomUses;
     std::vector<BuildingDamageZone> damageZones;
     bool generateVisualLods=false; // opt-in CPU authoring; physics stays at full detail
+    BuildingDetailMode detailMode=BuildingDetailMode::Standard;
+    uint32_t targetTriangles=0;    // 0 = mode default; >0 scales STRATA physical detail toward budget
+    float footingDepth=0.f;        // sub-grade foundation skirt/pile depth below y=0 (0..8 m)
 };
 
 enum class RuntimeBuildingError : uint8_t {
@@ -68,6 +71,8 @@ public:
     static constexpr size_t kMaximumStyleBytes=1024u*1024u;
     static constexpr size_t kMaximumVertices=400000u;
     static constexpr size_t kMaximumTriangles=150000u;
+    static constexpr size_t kMaximumStrataTriangles=4000000u;
+    static constexpr size_t kMaximumStrataVertices=12000000u;
 
     bool registerStyleJson(const std::string& source,std::string* error=nullptr) {
         if(source.empty()||source.size()>kMaximumStyleBytes) {
@@ -156,6 +161,9 @@ public:
             recipe.walkableSetbacks=request.walkableSetbacks;recipe.cornerChamfers=request.cornerChamfers;
             recipe.interiorProfile=request.interiorProfile;recipe.furnitureDensity=request.furnitureDensity;recipe.roomUses=request.roomUses;recipe.damageZones=request.damageZones;
             recipe.interiorLighting=request.interiorLighting;recipe.interiorDecor=request.interiorDecor;
+            recipe.footingDepth=request.footingDepth;
+            recipe.detailMode=(request.detailMode==BuildingDetailMode::Strata)?1u:0u;
+            recipe.targetTriangles=request.targetTriangles;
             return generateRecipe(request.style,recipe,request.origin,request.yaw,request.generateVisualLods);
         }
         const auto* kind=it->second.structureKind(request.function);
@@ -167,14 +175,30 @@ public:
                      request.size.height>80.f))
             return fail(RuntimeBuildingError::InvalidInput,
                 "Requested building dimensions are outside style/geometry limits");
+        if(request.generateVisualLods&&request.detailMode==BuildingDetailMode::Strata)
+            return fail(RuntimeBuildingError::InvalidInput,
+                "STRATA buildings must export a single high-poly LOD0 mesh without visual LODs");
+        if(!std::isfinite(request.footingDepth)||request.footingDepth<0.f||request.footingDepth>8.f)
+            return fail(RuntimeBuildingError::InvalidInput,"Building footingDepth must be between 0 and 8 metres");
+        if(request.targetTriangles>2000000u)
+            return fail(RuntimeBuildingError::InvalidInput,"Building targetTriangles must be at most 2000000");
         try {
+            const BuildingGenerationOptions opts{request.detailMode,request.targetTriangles,request.footingDepth};
             result.building=dressStructure(it->second,request.function,request.seed,
-                                           request.origin,request.yaw,request.size);
+                                           request.origin,request.yaw,request.size,opts);
             if(result.building.mesh.vertices.empty())
                 return fail(RuntimeBuildingError::FitFailed,
                     result.building.fitError.empty()?"Building geometry could not fit":result.building.fitError);
-            if(result.building.mesh.vertices.size()>kMaximumVertices||
-               result.building.mesh.triangles()>kMaximumTriangles)
+            if(request.generateVisualLods)
+                generateStructureVisualLods(it->second,request.function,request.seed,
+                                            request.origin,request.yaw,request.size,result.building,opts);
+            const bool strata=request.detailMode==BuildingDetailMode::Strata;
+            const size_t maxTris=strata
+                ?std::clamp<size_t>(request.targetTriangles?size_t(request.targetTriangles)*2u:1000000u,250000u,kMaximumStrataTriangles)
+                :kMaximumTriangles;
+            const size_t maxVerts=strata?std::min(maxTris*3u,kMaximumStrataVertices):kMaximumVertices;
+            if(result.building.mesh.vertices.size()>maxVerts||
+               result.building.mesh.triangles()>maxTris)
                 return fail(RuntimeBuildingError::BudgetExceeded,"Generated building exceeds runtime mesh budget");
             return result;
         } catch(const std::exception& e) {
@@ -210,8 +234,13 @@ public:
             result.message=built.error;
             return result;
         }
-        if(result.building.mesh.vertices.size()>kMaximumVertices||
-           result.building.mesh.triangles()>kMaximumTriangles){
+        const bool strata=(recipe.detailMode==1u);
+        const size_t maxTris=strata
+            ?std::clamp<size_t>(recipe.targetTriangles?size_t(recipe.targetTriangles)*2u:1000000u,250000u,kMaximumStrataTriangles)
+            :kMaximumTriangles;
+        const size_t maxVerts=strata?std::min(maxTris*3u,kMaximumStrataVertices):kMaximumVertices;
+        if(result.building.mesh.vertices.size()>maxVerts||
+           result.building.mesh.triangles()>maxTris){
             result.error=RuntimeBuildingError::BudgetExceeded;
             result.message="Generated recipe exceeds runtime geometry budget";
         }

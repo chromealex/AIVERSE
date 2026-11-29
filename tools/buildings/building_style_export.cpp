@@ -9,6 +9,7 @@
 //   --street N: N buildings of seeded sizes (1..5 floors) along both sides of a street, each with its own seed.
 #include "engine/buildings/BuildingGlbWriter.h"
 #include <engine/systems/BuildingFeatureGenerator.h>
+#include <engine/systems/BridgeGenerator.h>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -33,16 +34,70 @@ StyledMesh ground(float x0,float z0,float x1,float z1){
 }
 int main(int argc,char** argv){
     try{
-        std::string style,out,def,structure,recipePath;uint64_t seed=1;uint32_t yaw=0,street=0;bool withGround=false,sizeProvided=false,seedProvided=false;StructureSize size{};
+        std::string style,out,def,structure,recipePath,detailArg="standard",bridgeScheme,bridgeMat="steel",winLightArg="day",signText;
+        uint64_t seed=1;uint32_t yaw=0,street=0,targetTris=0,bridgeSpans=0;
+        float footingDepth=0.f,waterLevel=2.2f,bridgeOpen=0.f;
+        bool withGround=false,sizeProvided=false,seedProvided=false,footingProvided=false;StructureSize size{};
+        auto parseRangeInt=[](const std::string& flag,const std::string& val,int64_t lo,int64_t hi)->uint32_t{
+            const long long v=std::stoll(val);
+            if(v<lo||v>hi)throw std::runtime_error(flag+": expected integer in "+std::to_string(lo)+".."+std::to_string(hi));
+            return uint32_t(v);
+        };
         for(int i=1;i<argc;++i){std::string a=argv[i];auto next=[&]{if(i+1>=argc)throw std::runtime_error(a+": value expected");return std::string(argv[++i]);};
             if(a=="--style")style=next();else if(a=="--out")out=next();else if(a=="--building")def=next();else if(a=="--seed"){seed=std::stoull(next());seedProvided=true;}
-            else if(a=="--yaw")yaw=uint32_t(std::stoul(next()));else if(a=="--street")street=uint32_t(std::stoul(next()));else if(a=="--ground")withGround=true;else if(a=="--structure")structure=next();else if(a=="--recipe")recipePath=next();
+            else if(a=="--yaw")yaw=parseRangeInt(a,next(),0,3);else if(a=="--street")street=parseRangeInt(a,next(),0,1000);else if(a=="--ground")withGround=true;else if(a=="--structure")structure=next();else if(a=="--recipe")recipePath=next();
+            else if(a=="--bridge")bridgeScheme=next();
+            else if(a=="--bridge-material")bridgeMat=next();
+            else if(a=="--bridge-spans")bridgeSpans=parseRangeInt(a,next(),0,12);
+            else if(a=="--bridge-open")bridgeOpen=std::stof(next());
+            else if(a=="--water-level")waterLevel=std::stof(next());
+            else if(a=="--detail")detailArg=next();
+            else if(a=="--target-tris")targetTris=parseRangeInt(a,next(),0,2000000);
+            else if(a=="--footing"){footingDepth=std::stof(next());footingProvided=true;if(!std::isfinite(footingDepth)||footingDepth<0.f||footingDepth>10.f)throw std::runtime_error("--footing: expected finite depth in 0..10");}
+            else if(a=="--window-lighting")winLightArg=next();
+            else if(a=="--sign")signText=next();
             else if(a=="--size"){if(sizeProvided)throw std::runtime_error("--size specified twice");sizeProvided=true;size.width=std::stof(next());size.height=std::stof(next());size.depth=std::stof(next());}
             else throw std::runtime_error("unknown argument "+a);}
-        if(style.empty()||out.empty())throw std::runtime_error("usage: aiverse_building_export --style <style.json> --out <file.glb> [--building def.json] [--seed N] [--yaw 0..3] [--street N] [--ground] [--structure KIND --size W H D] [--recipe path.json]");
+        if(style.empty()||out.empty())throw std::runtime_error("usage: aiverse_building_export --style <style.json> --out <file.glb> [--structure KIND | --recipe path.json | --bridge SCHEME --bridge-material steel|rc-prestressed|rc-precast|stone|timber --bridge-spans N --bridge-open 0..1 --water-level Y] [--size L H W] [--detail standard|lod|strata|lod1|lod2|lod3|lod-pack] [--target-tris N] [--footing M] [--window-lighting day|evening|all] [--sign TEXT]");
+        WindowLightingMode winLight=WindowLightingMode::Day;
+        if(winLightArg=="evening"||winLightArg=="evening-zones")winLight=WindowLightingMode::EveningZones;
+        else if(winLightArg=="all"||winLightArg=="all-lit")winLight=WindowLightingMode::AllLit;
+        else if(winLightArg!="day")throw std::runtime_error("--window-lighting: expected day, evening or all");
+        auto parseDetail=[](const std::string& d)->BuildingDetailMode{
+            if(d=="standard"||d=="lod0")return BuildingDetailMode::Standard;
+            if(d=="strata")return BuildingDetailMode::Strata;
+            if(d=="lod1")return BuildingDetailMode::Lod1;
+            if(d=="lod2")return BuildingDetailMode::Lod2;
+            if(d=="lod3")return BuildingDetailMode::Lod3;
+            throw std::runtime_error("--detail: expected standard, lod, strata, lod1, lod2, lod3 or lod-pack");
+        };
         auto st=readBuildingStyle(Json::parse(readFile(style)),style);
         Glb glb;size_t tris=0;
-        if(!recipePath.empty()){
+        if(!bridgeScheme.empty()){
+            BridgeSpec bs;
+            bs.scheme=parseBridgeScheme(bridgeScheme);
+            bs.material=parseBridgeMaterial(bridgeMat);
+            if(sizeProvided){bs.length=size.width;bs.deckHeight=size.height;bs.width=size.depth;}
+            bs.spans=bridgeSpans;bs.openFraction=bridgeOpen;bs.waterLevel=waterLevel;
+            bs.footingDepth=footingProvided?footingDepth:1.8f;
+            bs.seed=seed;bs.targetTriangles=targetTris;
+            bs.detail=(detailArg=="lod"||detailArg=="lod-pack")?BuildingDetailMode::Standard:parseDetail(detailArg);
+            auto br=generateBridge(st,bs,{},yaw);
+            if(!br)throw std::runtime_error(br.error);
+            if(detailArg=="lod"||detailArg=="lod-pack"){
+                generateBridgeVisualLods(st,bs,br,{},yaw);
+                glb.addSemanticLods(br.structure,"bridge-"+bridgeScheme);
+                std::printf("  bridge '%s' (%s) embedded LOD0=%zu",bridgeScheme.c_str(),bridgeMat.c_str(),br.structure.mesh.triangles());
+                for(const auto& lv:br.structure.visualLods)std::printf(" LOD%u=%zu",lv.detailLevel,lv.mesh.triangles());
+                std::printf(" tris · span=%.1fm · girder=%.2fm · piers=%zu · pontoons=%zu · passable=%d\n",
+                    double(br.mainSpan),double(br.girderDepth),br.piers.size(),br.pontoons.size(),br.trafficPassable?1:0);
+            }else{
+                glb.add(br.structure.mesh,"bridge-"+bridgeScheme);
+                std::printf("  bridge '%s' (%s) span=%.1fm girder=%.2fm piers=%zu pontoons=%zu passable=%d\n",
+                    bridgeScheme.c_str(),bridgeMat.c_str(),double(br.mainSpan),double(br.girderDepth),br.piers.size(),br.pontoons.size(),br.trafficPassable?1:0);
+            }
+            tris+=br.structure.mesh.triangles();
+        }else if(!recipePath.empty()){
             if(!structure.empty()||street||!def.empty())
                 throw std::runtime_error("--recipe is mutually exclusive with --structure, --street, --building");
             auto recipe=readFunctionalBuildingRecipe(Json::parse(readFile(recipePath)),recipePath);
@@ -50,18 +105,69 @@ int main(int argc,char** argv){
                 recipe.width=size.width;recipe.height=size.height;recipe.depth=size.depth;
             }
             if(seedProvided)recipe.seed=seed;
+            if(footingDepth>0.f)recipe.footingDepth=footingDepth;
+            if(!signText.empty())recipe.facadeSign=signText;
+            if(detailArg=="strata"){recipe.detailMode=1;if(targetTris>0)recipe.targetTriangles=targetTris;}
             auto result=generateFunctionalBuilding(st,recipe,{},yaw);
             if(!result)throw std::runtime_error(result.error);
+            if(detailArg=="lod"||detailArg=="lod-pack"){
+                generateFunctionalBuildingVisualLods(st,recipe,result,{},yaw);
+                glb.addSemanticLods(result.building,"building-recipe");
+                std::printf("  embedded recipe LOD0=%zu",result.building.mesh.triangles());
+                for(const auto& lv:result.building.visualLods)std::printf(" LOD%u=%zu(%.0fpx)",lv.detailLevel,lv.mesh.triangles(),double(lv.maxPixels));
+                std::printf(" triangles\n");
+            }else{
+                glb.add(result.building.mesh,"building-recipe",&result.building);
+            }
             tris+=result.building.mesh.triangles();
-            glb.add(result.building.mesh,"building-recipe");glb.addLights(result.building.lights);
+            glb.addLights(result.building.lights);
             if(withGround)glb.add(ground(-8,-8,recipe.width+8,recipe.depth+8),"ground");
         }else if(!structure.empty()){
             if(sizeProvided&&(!std::isfinite(size.width)||!std::isfinite(size.height)||!std::isfinite(size.depth)||size.width<=0||size.height<=0||size.depth<=0))throw std::runtime_error("--size expects three positive finite dimensions");
-            auto r=dressStructure(st,structure,seed,{},yaw,size);
-            if(r.mesh.vertices.empty())throw std::runtime_error(
-                r.fitError.empty()?"Unknown building preset or invalid dimensions":r.fitError);
-            tris+=r.mesh.triangles();glb.add(r.mesh,structure);
-            if(withGround)glb.add(ground(r.mesh.boundsMin[0]-8,r.mesh.boundsMin[2]-8,r.mesh.boundsMax[0]+8,r.mesh.boundsMax[2]+8),"ground");
+            if(detailArg=="lod"){
+                // Export ONE unified .glb containing LOD0 + embedded extras.aiverseLods (shared PBR textures).
+                const BuildingGenerationOptions opts{BuildingDetailMode::Standard,0,footingDepth,winLight,signText};
+                auto r=dressStructure(st,structure,seed,{},yaw,size,opts);
+                if(r.mesh.vertices.empty())throw std::runtime_error(r.fitError.empty()?"Unknown building preset or invalid dimensions":r.fitError);
+                generateStructureVisualLods(st,structure,seed,{},yaw,size,r,opts);
+                tris+=r.mesh.triangles();
+                glb.addSemanticLods(r,structure);
+                std::printf("  embedded LOD0=%zu",r.mesh.triangles());
+                for(const auto& lv:r.visualLods)std::printf(" LOD%u=%zu(%.0fpx)",lv.detailLevel,lv.mesh.triangles(),double(lv.maxPixels));
+                std::printf(" triangles\n");
+                if(withGround)glb.add(ground(r.mesh.boundsMin[0]-8,r.mesh.boundsMin[2]-8,r.mesh.boundsMax[0]+8,r.mesh.boundsMax[2]+8),"ground");
+            }else if(detailArg=="lod-pack"){
+                // Export unified multi-LOD .glb (with extras.aiverseLods) as primary output PLUS standalone _lod0..3.glb files.
+                std::string stem=out;
+                if(stem.size()>4&&stem.substr(stem.size()-4)==".glb")stem=stem.substr(0,stem.size()-4);
+                const BuildingGenerationOptions baseOpts{BuildingDetailMode::Standard,0,footingDepth,winLight,signText};
+                auto base=dressStructure(st,structure,seed,{},yaw,size,baseOpts);
+                if(base.mesh.vertices.empty())throw std::runtime_error(base.fitError.empty()?"Unknown building preset or invalid dimensions":base.fitError);
+                generateStructureVisualLods(st,structure,seed,{},yaw,size,base,baseOpts);
+                tris=base.mesh.triangles();
+                glb.addSemanticLods(base,structure);
+                if(withGround)glb.add(ground(base.mesh.boundsMin[0]-8,base.mesh.boundsMin[2]-8,base.mesh.boundsMax[0]+8,base.mesh.boundsMax[2]+8),"ground");
+                const std::array<std::pair<const char*,BuildingDetailMode>,4> chain{{
+                    {"lod0",BuildingDetailMode::Standard},{"lod1",BuildingDetailMode::Lod1},
+                    {"lod2",BuildingDetailMode::Lod2},{"lod3",BuildingDetailMode::Lod3}
+                }};
+                for(const auto& [tag,mode]:chain){
+                    auto r=dressStructure(st,structure,seed,{},yaw,size,BuildingGenerationOptions{mode,0,footingDepth,winLight,signText});
+                    if(r.mesh.vertices.empty())throw std::runtime_error(r.fitError.empty()?"Unknown building preset or invalid dimensions":r.fitError);
+                    Glb lodGlb;lodGlb.add(r.mesh,structure+"_"+tag);
+                    if(withGround)lodGlb.add(ground(r.mesh.boundsMin[0]-8,r.mesh.boundsMin[2]-8,r.mesh.boundsMax[0]+8,r.mesh.boundsMax[2]+8),"ground");
+                    const std::string p=stem+"_"+tag+".glb";
+                    lodGlb.write(p);
+                    std::printf("%s: style '%s' [%s], %zu triangles\n",p.c_str(),st.id.c_str(),tag,r.mesh.triangles());
+                }
+            }else{
+                const BuildingGenerationOptions opts{parseDetail(detailArg),targetTris,footingDepth,winLight,signText};
+                auto r=dressStructure(st,structure,seed,{},yaw,size,opts);
+                if(r.mesh.vertices.empty())throw std::runtime_error(
+                    r.fitError.empty()?"Unknown building preset or invalid dimensions":r.fitError);
+                tris+=r.mesh.triangles();glb.add(r.mesh,structure);
+                if(withGround)glb.add(ground(r.mesh.boundsMin[0]-8,r.mesh.boundsMin[2]-8,r.mesh.boundsMax[0]+8,r.mesh.boundsMax[2]+8),"ground");
+            }
         }else if(!street){
             if(sizeProvided)throw std::runtime_error("--size requires --structure; enterable houses use --building");
             BuildingDef d;if(!def.empty())d=readBuildingDef(Json::parse(readFile(def)),def);else applyBuildingStyle(d,st);
