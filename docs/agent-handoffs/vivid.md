@@ -3238,3 +3238,12 @@ inspected and encoded to the video path recorded in the MotionWeave handoff.
 The current contact rule is flat-ground and ankle-based, not shoe-accurate.
 This is a preview only; Studio catalog publishing and other characters remain
 open.
+
+## Museum gallery stage (museum/vivid) — 2026-11-29
+
+Full-body reference figure, eye-layer gaze propagation, 12 procedural facial targets, deterministic
+idle performance, `buildPreview` and the shared `applyHumanCreatorEdit`; consumed by renderbench
+(`apps/renderbench/VividHumans.h`) for the museum's hall 6. SHAs, tests actually run (Linux CTest
+vivid_human_rig/appearance/figure/creator) and the Mac checklist are in
+[docs/handoffs/museum-vivid-2026-11-29.md](../handoffs/museum-vivid-2026-11-29.md). Not run: Metal
+GPU, `tools/vivid-validate.sh` (macOS only, and it switches the checkout), Creator GUI captures.

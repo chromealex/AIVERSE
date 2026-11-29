@@ -112,8 +112,10 @@ def build(hall, ctx):
     _panel(ctx, "vivid", SIGN[0], SIGN[1], SIGN[2], 2.4, 1.35, cu, 2.78, -half + 0.05, 0.0)
 
     # Key light above the arc centre (busts face it) and a cool rim light behind the busts.
-    ctx.light(cu, 2.35, cv + 0.2, color=(1.0, 0.9, 0.8), radius=4.8, intensity=2.6, light_id="vivid-key")
-    ctx.light(cu, 2.55, cv - 3.55, color=(0.72, 0.84, 1.0), radius=4.2, intensity=2.0, light_id="vivid-rim")
+    # Small baked cube shadows (the plinths only; the humans are dynamic): the 4 M texel point-shadow
+    # atlas is nearly full (64 px = 25 k texels per light, 128 px default = 98 k).
+    ctx.light(cu, 2.35, cv + 0.2, color=(1.0, 0.9, 0.8), radius=4.8, intensity=2.6, light_id="vivid-key")["shadowResolution"] = 64
+    ctx.light(cu, 2.55, cv - 3.55, color=(0.72, 0.84, 1.0), radius=4.2, intensity=2.0, light_id="vivid-rim")["shadowResolution"] = 48
 
     # Walkers: closed oval in the right half of the front area, two stops per lap.
     wu, wv = WALK_CENTRE

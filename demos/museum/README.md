@@ -13,7 +13,7 @@ TerraWeave meadow grass, lit by the sun through the oculus with volumetric shaft
 | Hall 3 | 4.5 m | dynamic GI: Cornell box, colour bleeding from the red and green walls |
 | Hall 4 | 6.75 m | glass and reflections: tinted glass on a mirror floor, mirror wall, chrome, SSR |
 | Hall 5 | 9 m | STRATA virtual geometry: three sculptures, 1.4 M triangles (GeometryScene, STRATA on); 38 m LOD gallery behind them |
-| Hall 6 | 1.125 m | animation area (12 x 12 m) and a 30 m shooting range lane with firing line and backstop |
+| Hall 6 | 1.125 m | animation area (12 x 12 m): VIVID digital humans — four portrait busts (skin, eyes, hair, idle face and expressions) and two walking figures (MotionWeave walk, IK feet, clip blending); a 30 m shooting range lane with firing line and backstop |
 | Dark room | 0 m | eye adaptation (auto exposure): dog-leg corridor off the atrium, dim exhibits, star ceiling |
 | Terrace | 11.25 m | view down into the atrium; a stair continues to the roof |
 | Roof | 15.4 m | roof deck with parapets around the drum and the oculus, sky, landscape to the horizon |

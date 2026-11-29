@@ -67,6 +67,13 @@ routes), Facial morph bindings (channel -> target, gain 0..4), Rig bone names, R
 (presentation-only node overlay), Skin weight authoring (per vertex + named bone), plus Identity.
 Viewport brush painting, scalp collision meshes and imported glTF/FBX/OBJ packages stay in `tools/vivid-creator`.
 
+## Native hosts (same document, no editor)
+A native presentation host applies the same transaction with `vivid::applyHumanCreatorEdit(workbench, edit)`
+and builds with `workbench.buildPreview(quality, figure?)`: a bust, or with a `HumanFigureOutfit` the
+full-body figure whose semantic skeleton the MotionWeave walk (`humanWalkPreviewClip`) and idle
+(`humanPreviewClip`) drive. `HumanIdleFace.h` adds blinks, saccades and an expression cycle. Example:
+renderbench recipe `"vivid"` (`apps/renderbench/VividHumans.h`, museum hall 6).
+
 ## Rules
 - DNA is presentation only: no gameplay authority, no ECS mutation, no MetaHuman/Unreal DNA files.
 - Keep the 52 channel order (`engine/character/vivid/Face.h`); address channels as `expressionRest.<index>`.

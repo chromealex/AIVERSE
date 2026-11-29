@@ -242,47 +242,43 @@ struct VividHumans {
         const render::float3 ahead=c+(e-c)*((s2-h.along[j])/std::max(1e-6f,h.along[j+1]-h.along[j]));
         const auto dir=ahead-pos;heading=std::atan2(dir.x,dir.z);
     }
-    // Walking schedule: segments between stops with 0.5 s blend ramps. Returns the distance walked
-    // this lap (drives the walk clip phase so stance feet stay planted), the walk weight and, when
-    // standing, the extra look yaw.
-    struct Motion {float distance=0,weight=1,look=0;float laps=0;};
+    // Walking schedule: the loop is cut at its stops (cyclic); each leg starts and ends at rest with
+    // 0.5 s linear speed ramps, then the figure stands (idle) and turns by the stop's look yaw.
+    // `distance` is along the loop, `walked` the total distance (drives the walk clip phase so stance
+    // feet stay planted), `weight` the walk clip weight.
+    struct Motion {float distance=0,walked=0,weight=1,look=0;};
     static Motion motionAt(const Human& h,float time) {
         constexpr float ramp=0.5f;
         Motion m;
-        if(h.stops.empty()){m.distance=time*h.speed;return m;}
-        float period=h.lapLength/h.speed;
-        for(const auto& s:h.stops)period+=s.seconds+ramp;
-        const float laps=std::floor(time/period);float t=time-laps*period;
-        m.laps=laps;
-        float start=0;              // distance where the current segment starts
-        for(size_t k=0;k<=h.stops.size();++k) {
-            const bool last=k==h.stops.size();
-            const float end=last?h.lapLength:h.stops[k].at*h.lapLength;
-            const float D=std::max(0.0f,end-start);
-            // the lap starts walking from rest only after a stop at 0; otherwise segment 0 continues the last
-            const bool fromRest=k>0||(!h.stops.empty()&&h.stops.front().at==0);
-            const bool toRest=!last;
-            const float rampIn=fromRest?ramp:0,rampOut=toRest?ramp:0;
-            const float walkTime=D/h.speed+(rampIn+rampOut)*0.5f;
-            if(t<walkTime) {
-                // distance(t) with smoothstep-free linear ramps of the speed
-                float d;
-                if(t<rampIn){m.weight=t/rampIn;d=0.5f*h.speed*t*m.weight;}
-                else if(t>walkTime-rampOut){const float r=walkTime-t;m.weight=r/rampOut;d=D-0.5f*h.speed*r*m.weight;}
-                else{m.weight=1;d=0.5f*h.speed*rampIn+h.speed*(t-rampIn);}
-                m.distance=start+d;return m;
-            }
-            t-=walkTime;
-            if(last)break;
+        if(h.stops.empty()){m.walked=time*h.speed;m.distance=std::fmod(m.walked,h.lapLength);return m;}
+        const size_t n=h.stops.size();
+        const auto leg=[&](size_t k){
+            float d=h.stops[(k+1)%n].at-h.stops[k].at;if(d<=0)d+=1;return d*h.lapLength;};
+        float period=0;
+        for(size_t k=0;k<n;++k)period+=h.stops[k].seconds+leg(k)/h.speed+ramp;
+        const float laps=std::floor(time/period);
+        float t=time-laps*period;
+        float walked=laps*h.lapLength;
+        for(size_t k=0;k<n;++k) {
             const Stop& s=h.stops[k];
-            if(t<s.seconds){
-                m.weight=0;m.distance=end;
+            const float at=s.at*h.lapLength;
+            if(t<s.seconds) {   // standing at stop k
+                m.weight=0;m.distance=at;m.walked=walked;
                 if(s.look){const float in=std::min(1.0f,t/1.2f),out=std::min(1.0f,(s.seconds-t)/1.2f);const float w=std::min(in,out);m.look=s.lookYaw*w*w*(3-2*w);}
                 return m;
             }
-            t-=s.seconds;start=end;
+            t-=s.seconds;
+            const float D=leg(k),walkTime=D/h.speed+ramp;
+            if(t<walkTime) {
+                float d;
+                if(t<ramp){m.weight=t/ramp;d=0.5f*h.speed*t*m.weight;}
+                else if(t>walkTime-ramp){const float r=walkTime-t;m.weight=r/ramp;d=D-0.5f*h.speed*r*m.weight;}
+                else{m.weight=1;d=0.5f*h.speed*ramp+h.speed*(t-ramp);}
+                m.distance=std::fmod(at+d,h.lapLength);m.walked=walked+d;return m;
+            }
+            t-=walkTime;walked+=D;
         }
-        m.distance=h.lapLength;m.weight=1;return m;
+        m.weight=0;m.distance=h.stops[0].at*h.lapLength;m.walked=walked;return m;
     }
     void update(Human& h,float time) {
         auto& m=*h.asset.head;
@@ -293,8 +289,7 @@ struct VividHumans {
             render::float3 pos;float heading;
             sample(h,motion.distance,pos,heading);
             render::sampleClip(h.bodyIdle,std::fmod(time+h.idle.seed*0.7f,h.bodyIdle.duration),h.pose);
-            const float walkMeters=motion.laps*h.lapLength+motion.distance;
-            const float clipTime=std::fmod(walkMeters/h.speed,h.walk.duration);
+            const float clipTime=std::fmod(motion.walked/h.speed,h.walk.duration);
             if(motion.weight>0)render::sampleClip(h.walk,clipTime,h.pose,motion.weight);
             if(h.root>=0)h.pose[size_t(h.root)].t=h.bind[size_t(h.root)].t;   // the path carries the travel
             world=render::mat4::translate({pos.x,h.floorY,pos.z})*render::mat4::rotateY(heading+motion.look)*h.model;

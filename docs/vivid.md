@@ -4,6 +4,24 @@ Status: DESIGN / staged implementation; created 2026-11-19.
 Owner / branch: VIVID agent, `feature/vivid-digital-humans`.
 Handoff log: [docs/agent-handoffs/vivid.md](agent-handoffs/vivid.md).
 
+## Museum gallery: full-body figure, idle performance, shared human_edit — 2026-11-29
+
+Branch `museum/vivid`, handoff [museum-vivid](handoffs/museum-vivid-2026-11-29.md).
+- `generateHumanFigure(dna, groom, material, outfit)` (HumanPreview.h): the procedural head, layered
+  eyes, facial morphs and groom on a semantic skeleton (`root > pelvis > spine_01..03 > neck_01 > head`,
+  `clavicle/upperarm/lowerarm/hand_l|r`, `thigh/calf/foot_l|r`, unrotated joints, rigid ellipsoid
+  body and clothing parts). `humanWalkPreviewClip` (MotionWeave `generateWalkCycle`, baked two-bone
+  IK stance) and `humanPreviewClip` (idle) drive it unchanged. Pipeline art, not a body scan.
+- Procedural eyes: iris and cornea are children of the eyeball, and `HumanRigBinding::compose` now
+  carries jaw/eye overlays to descendant nodes, so gaze visibly turns the iris (before, only the
+  sclera sphere rotated). Facial shapes: 12 targets (jaw, blinks that cover the eyeball, smile,
+  frown, inner brow up, brows down, eyes wide), deltas authored in world units of each part.
+- `HumanIdleFace.h`: deterministic blinks, saccades with fixations, an emotion/viseme cycle into
+  `FaceController`, and `humanBustIdleClip` (head turns, breathing) for busts.
+- `HumanCreatorWorkbench::buildPreview` returns the complete asset (rest channels baked, document
+  routes compiled); `applyHumanCreatorEdit` is the human_edit transaction shared by aiversemcp
+  (`apps/editor/core/HumanCreatorOps.cpp`) and native hosts (renderbench `VividHumans.h`).
+
 ## Generated walk preview on modular humans — 2026-11-23
 
 Creator can preview an external BVH walk with `--preview-bvh <path>`.
