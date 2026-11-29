@@ -84,6 +84,9 @@ void main() {
 )";
 
 inline const char* kTerrainFS =
+    // Fallback for callers that omit the define: GLSL ES treats an undefined
+    // identifier in #if as an error ("unexpected token after conditional expression").
+    "#ifndef TERRAIN_GL_NORMAL_ATLAS\n#define TERRAIN_GL_NORMAL_ATLAS 0\n#endif\n"
     AIVERSE_TERRAIN_GLSL_U0 AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_TRACE_AT("tex18")
     AIVERSE_GLSL_BAKED_TERRAIN("U3", "tex19", "tex20")
     // The built-in terrain owns tex13 (cliff albedo). Remap the shared L1
