@@ -52,10 +52,12 @@ echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) modes: $MODES"
 
 GEN=(); command -v ninja >/dev/null 2>&1 && GEN=(-G Ninja)
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then
-  cmake -S "$SRC" -B "$BUILD" "${GEN[@]}" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
+  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
     -DAIVERSE_BUILD_TESTS=ON || exit 1
 fi
-cmake --build "$BUILD" --config Release --target aiverse_renderbench aiverse_rt_reflections_params_test || exit 1
+cmake --build "$BUILD" --config Release --target aiverse_renderbench || exit 1
+# The test target exists only where glslang/Vulkan tests are configured (not on a plain macOS build).
+cmake --build "$BUILD" --config Release --target aiverse_rt_reflections_params_test >/dev/null 2>&1 || echo "(aiverse_rt_reflections_params_test not built here - skipped)"
 BENCH="$BUILD/aiverse_renderbench"; [ -x "$BENCH" ] || BENCH="$BUILD/Release/aiverse_renderbench"
 PARAMS="$BUILD/aiverse_rt_reflections_params_test"; [ -x "$PARAMS" ] || PARAMS="$BUILD/Release/aiverse_rt_reflections_params_test"
 "$PARAMS" 2>&1 | tail -1 || true
@@ -140,7 +142,7 @@ ok = bool(r.get("complete")) and (mode in ("off", "ssr") or bool(rt.get("traced"
 sys.exit(0 if ok else 1)
 PY
 done
-python3 - "$CAP" "${NAMES[@]}" <<'PY' 2>/dev/null || true
+python3 - "$CAP" ${NAMES[@]+"${NAMES[@]}"} <<'PY' 2>/dev/null || true
 import os, sys
 from PIL import Image
 cap, names = sys.argv[1], sys.argv[2:]

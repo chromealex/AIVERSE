@@ -71,7 +71,7 @@ static float rtrLightShadow(RTR_TRACE, constant RtrU& u, float3 p, float3 l, flo
 struct RtInstanceRef {
     float4 normalRow[3];
     float4 tint;
-    const device float* vertex; const device uint* index;
+    const device float* vtx; const device uint* idx;
     uint materialIndex; uint mask; uint firstIndex; uint indexCount;
     uint baseVertex; uint vertexStride; uint flags; uint reserved;
 };
@@ -84,23 +84,23 @@ struct RtVertexData { float3 n; float2 uv; float4 t; float4 c; };
 #define RTR_SCENE_ARGS RTR_TRACE_ARGS, lights, lightTex, gi, giTex, probes, probeAtlas, lumaData
 
 static uint rtrIndex(const device RtInstanceRef& r, uint prim, uint k) {
-    return r.index[r.firstIndex + prim * 3u + k];
+    return r.idx[r.firstIndex + prim * 3u + k];
 }
 static RtVertexData rtrFetch(const device RtInstanceRef& r, uint prim, float2 bc) {
     float3 w = float3(1.0f - bc.x - bc.y, bc.x, bc.y);
-    const device uint* vu = reinterpret_cast<const device uint*>(r.vertex);
+    const device uint* vu = reinterpret_cast<const device uint*>(r.vtx);
     uint strideWords = r.vertexStride / 4u;
     bool mesh = (r.flags & RT_INST_MESH) != 0u;
     RtVertexData d;
     d.n = float3(0.0f); d.uv = float2(0.0f); d.t = float4(0.0f); d.c = float4(0.0f);
     for (uint k = 0u; k < 3u; ++k) {
         uint base = (r.baseVertex + rtrIndex(r, prim, k)) * strideWords;
-        d.n += w[k] * float3(r.vertex[base + 3u], r.vertex[base + 4u], r.vertex[base + 5u]);
+        d.n += w[k] * float3(r.vtx[base + 3u], r.vtx[base + 4u], r.vtx[base + 5u]);
         if (mesh) {
             d.c += w[k] * unpack_unorm4x8_to_float(vu[base + 6u]);
         } else {
-            d.uv += w[k] * float2(r.vertex[base + 6u], r.vertex[base + 7u]);
-            d.t += w[k] * float4(r.vertex[base + 8u], r.vertex[base + 9u], r.vertex[base + 10u], r.vertex[base + 11u]);
+            d.uv += w[k] * float2(r.vtx[base + 6u], r.vtx[base + 7u]);
+            d.t += w[k] * float4(r.vtx[base + 8u], r.vtx[base + 9u], r.vtx[base + 10u], r.vtx[base + 11u]);
             d.c += w[k] * unpack_unorm4x8_to_float(vu[base + 12u]);
         }
     }
@@ -116,7 +116,7 @@ static float2 rtrUv(const device RtInstanceRef& r, uint prim, float2 bc) {
     float2 uv = float2(0.0f);
     for (uint k = 0u; k < 3u; ++k) {
         uint base = (r.baseVertex + rtrIndex(r, prim, k)) * strideWords;
-        uv += w[k] * float2(r.vertex[base + 6u], r.vertex[base + 7u]);
+        uv += w[k] * float2(r.vtx[base + 6u], r.vtx[base + 7u]);
     }
     return uv;
 }
