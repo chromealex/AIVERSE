@@ -14,6 +14,7 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/render-subsurface.json",
+    "docs/handoffs/subsurface-2026-11-29.md",
     "engine/assets/materials/subsurface-presets.json",
     "engine/character/vivid/HumanMaterials.cpp",
     "engine/render/GeometryScene.cpp",
