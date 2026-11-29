@@ -1,13 +1,14 @@
 # rt/dynamic-geometry — characters, morphs, terrain, trees, grass and custom renderers in the RT scene
 
-Branch `rt/dynamic-geometry` from `origin/main` 231397a96 (main had not moved at the final fetch). **Not merged
+Branch `rt/dynamic-geometry` from `origin/main` 231397a96; `origin/main` 9198f2c5f merged in and the full set rerun on the merged tree. **Not merged
 into main** (coordinator: the merge waits for the owner's confirmation; one squash commit per AGENTS.md).
 
 | Commit | What |
 |---|---|
 | `088199fa9` | Code + tests: RtDeform pose buffers, deforming BLAS refit in RtScene, budget, terrain chunks, foliage class, providers, RT table stride/material, Vulkan barrier |
 | `dca6b00f5` | Mirror test of a skinned figure (PRISMA), roadmap, feature policy, G1 status, PRISMA docs / skill. **Tested SHA** of the evidence |
-| this commit | MSL vector init fix in the deform kernel (MSL text only; the Vulkan binary path is unchanged), evidence, manifest, handoff |
+| `4c5d9730d` | MSL vector init fix in the deform kernel (MSL text only), evidence of `dca6b00f5`, manifest, handoff; after merging `origin/main` 9198f2c5f (`f36830ba6`, no conflicts). **Tested SHA** of the merged evidence |
+| this commit | merged evidence `docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.*` (exit 0, same results), manifest, handoff |
 
 User documentation: `docs/rt-dynamic-geometry.md` (what is traced, budgets, how to hook up a custom renderer).
 
@@ -83,7 +84,8 @@ User documentation: `docs/rt-dynamic-geometry.md` (what is traced, budgets, how 
 
 ## Tests really run (Linux x86_64, clang 18 Release, Mesa 25.2.8 lavapipe, Vulkan 1.4.318 software ray query)
 
-Evidence `docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.json` (exit 0, SHA `dca6b00f5`) + `.log.txt`:
+Evidence `docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.json` (exit 0, SHA `dca6b00f5`) + `.log.txt`, rerun on the
+tree merged with main: `docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.json` (exit 0, SHA `4c5d9730d`, identical numbers):
 - `rt_scene_contract` 144/144 (new `deformingContracts`: updatable flags, updater before build/refit, refit
   only on change, 2 refits per frame with 3 deferred then served, distance rate 9 refits = 8 near + 1 far,
   rebuild cadence, refused refit -> rebuild, updater refusal, no updater, foliage switch).
@@ -138,3 +140,12 @@ Android, GPU timings, the Mac quick gate.
 - LOD: deforming objects are traced at LOD 0 (the base mesh), as rigid ones.
 - Leaves: the reflection kernel in main already alpha-tests bit2 candidates (`rtrTrace` -> `rtAlphaTest`);
   further kernel work (shadow rays, AO, glass) is on `rt/shading-complete`, not here.
+
+## Next step
+
+- Owner confirmation, then the MAIN integrator squashes `rt/dynamic-geometry` into main (one commit). If
+  `rt/shading-complete` lands first: it also touches `RtScene.cpp` (ForceNoOpaque for transparent instances,
+  instance flags block), `RtReflections.cpp` and `CMakeLists.txt`; the overlap with this branch is small
+  (different hunks), resolve in this branch before the squash and rerun `/tmp/geo-evidence.sh`-equivalent set.
+- Mac run (above), then baked-clip GPU fixture and terrain splat sampling at hits if reflections of terrain
+  need the raster look.

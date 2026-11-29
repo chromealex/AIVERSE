@@ -7,14 +7,16 @@
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/devlog/systems.json",
-    "docs/prisma.md",
-    "docs/rt-dynamic-geometry.md",
     "docs/evidence/rt-dynamic-geometry-20261129/skinned-mirror-triptych.png",
     "docs/evidence/rt-dynamic-geometry-20261129/terrain-mirror-pair.png",
     "docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.json",
     "docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.log.txt",
+    "docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.json",
+    "docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.log.txt",
     "docs/features/rt-dynamic-geometry.json",
     "docs/handoffs/rt-dynamic-geometry-2026-11-29.md",
+    "docs/prisma.md",
+    "docs/rt-dynamic-geometry.md",
     "engine/gfx/vulkan/VkRayTracing.cpp",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
@@ -138,8 +140,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Recorded run on Linux lavapipe: rt_scene_contract, rt_dynamic_geometry_vulkan, rt_terrain_vulkan, every rt_* and *_vulkan test, RT-off SKIP 77, renderbench captures md5-identical to main.",
+      "note": "Recorded run on the tree merged with origin/main 9198f2c5f (SHA 4c5d9730d), Linux lavapipe: rt_scene_contract, rt_dynamic_geometry_vulkan, rt_terrain_vulkan, every rt_* and *_vulkan test (ctest 27/27), RT-off SKIP 77, renderbench captures md5-identical to main.",
       "evidence": [
+        "docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.json",
         "docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.json"
       ]
     },
@@ -176,6 +179,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.json"
+    "docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.json"
   ]
 }
