@@ -16,6 +16,7 @@ namespace aiverse::render::shaders {
 
 // GLSL: block / sampler names are parameters because each shader has its own slots.
 #define AIVERSE_GLSL_LIGHTS_AT(BLOCK, TEX) \
+    "#ifndef AIVERSE_LIGHT_SHADOW\n#define AIVERSE_LIGHT_SHADOW(p, l, d) 1.0\n#endif\n" \
     "layout(std140) uniform " BLOCK " { vec4 l_map; vec4 l_info; vec4 l_cloud; vec4 l_sky; vec4 l_env; vec4 l_pos[8]; vec4 l_col[8]; vec4 l_gridOrigin; vec4 l_gridSize; vec4 l_giPoint; vec4 l_giSun; vec4 l_giSky; vec4 l_spot[8]; };\n" \
     "uniform highp sampler2D " TEX ";\n" \
     "vec4 gridFetch(int i) { return texelFetch(" TEX ", ivec2(i % int(l_gridSize.w), i / int(l_gridSize.w)), 0); }\n" \
@@ -325,6 +326,7 @@ namespace aiverse::render::shaders {
     "        a *= a;\n" \
     "        vec3 L = d * inversesqrt(max(d2, 1e-6));\n" \
     "        if (l_spot[i].w > -1.5) { float sp = smoothstep(l_spot[i].w, l_col[i].w, dot(-L, l_spot[i].xyz)); a *= sp * sp; }\n" \
+    "        if (a > 0.0) a *= AIVERSE_LIGHT_SHADOW(wpos, L, sqrt(d2));   /* optional occlusion (RT hits); 1.0 in raster */\n" \
     "        float ndl = max(dot(n, L), 0.0);\n" \
     "        dd += l_col[i].rgb * (a * (ndl - 0.5) * 0.6);\n" \
     "        ds += l_col[i].rgb * (a * (ndl * pow(max(dot(n, normalize(L + V)), 0.0), shin) * (shin + 8.0) * 0.04));\n" \

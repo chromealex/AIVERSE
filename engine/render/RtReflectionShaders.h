@@ -26,6 +26,9 @@
 //   uniform block binding 16 (RtReflectionUniforms); TLAS binding 17; set 1: bindless texture table.
 #pragma once
 
+#include "GiDynamicShaders.h"
+#include "LightShaders.h"
+#include "ReflectionProbeShaders.h"
 #include "RtHitShading.h"
 
 #include <string>
@@ -46,17 +49,47 @@ struct Uniforms {
     float env[4];        // x = environment atlas bound, y = SSR accept threshold, z = normal bias, w = view bias
     float ssr[4];        // x = SSR hit image bound as the miss fallback (full mode with an authored SSR effect),
                          // y = bounces (1..4), z = bounce max roughness, w = minimum path throughput
-    float pad[4];
+    float lights[4];     // x = raster light block bound (LightShaders.h dynLight), y = dynamic GI overlay bound,
+                         // z = box reflection probes bound (ReflectionProbeShaders.h)
+    float fog[4];        // linear fog colour, w = density (the model shader's exponential fog, applied along the ray)
 };
-static_assert(sizeof(Uniforms) == 240, "RT reflection uniforms are std140 240 bytes");
+static_assert(sizeof(Uniforms) == 256, "RT reflection uniforms are std140 256 bytes");
 
 // Sampled / storage / buffer slots shared by both backends (Metal texture(n) / buffer(n)).
 constexpr int kOutReflection = 0, kOutAux = 1;
 constexpr int kTexDepth = 2, kTexGbuffer = 3, kTexSsrHit = 4, kTexEnvironment = 5;
 constexpr int kBufMaterials = 0, kBufInstances = 1;
+// Hit lighting (raster data, same functions): light block (LightUniforms) + light texture (static grid /
+// light map), dynamic GI overlay block (GiDynamicShaders.h U6) + atlas.
+constexpr int kBufLights = 2, kBufDynamicGi = 3, kTexLights = 6, kTexDynamicGi = 7;
+// Probe constants: Vulkan = tail of the dynamic GI buffer; Metal = own buffer(4). Probe atlas: Vulkan sampled
+// slot 0 (binding 4); Metal texture(8) (textures 0/1 are the storage outputs there).
+constexpr int kBufProbesMetal = 4, kTexProbeAtlasVulkan = 0, kTexProbeAtlasMetal = 8;
 // Vulkan accepts only TLAS slot 0 (binding 17); Metal slot 0 = [[buffer(10)]] is the texture table,
 // so the Metal kernel reads the TLAS from slot 1 = [[buffer(11)]].
 constexpr int kAccelSlotVulkan = 0, kAccelSlotMetal = 1;
+
+// The raster light / dynamic GI shader text with its uniform blocks moved to storage buffers and its
+// samplers to explicit compute bindings (the functions themselves are the raster ones, not copies).
+inline std::string rtReplaceOnce(std::string s, const std::string& from, const std::string& to) {
+    const size_t at = s.find(from);
+    return at == std::string::npos ? std::string() : s.replace(at, from.size(), to);
+}
+inline std::string rtHitLightingGlsl() {
+    std::string lights = rtReplaceOnce(AIVERSE_GLSL_LIGHTS_AT("RtLightBlock", "rtLightTex"),
+        "layout(std140) uniform RtLightBlock {", "layout(set = 0, binding = 14, std430) readonly buffer RtLightBlock {");
+    lights = rtReplaceOnce(lights, "uniform highp sampler2D rtLightTex;", "layout(set = 0, binding = 10) uniform highp sampler2D rtLightTex;");
+    std::string gi = rtReplaceOnce(AIVERSE_GLSL_DYNAMIC_GI_AT("rtGiTex"),
+        "layout(std140) uniform U6 {", "layout(set = 0, binding = 15, std430) readonly buffer RtGiBlock {");
+    gi = rtReplaceOnce(gi, "uniform highp sampler2D rtGiTex;", "layout(set = 0, binding = 11) uniform highp sampler2D rtGiTex;");
+    // Box reflection probes (museum/probes): their constants follow the dynamic GI block in the same storage
+    // buffer, the atlas is sampled slot 0 (binding 4); the probe functions are the model shader's.
+    gi = rtReplaceOnce(gi, "vec4 u_dynamicGiCascades[6]; };", "vec4 u_dynamicGiCascades[6]; vec4 u_reflectionProbe[25]; };");
+    const std::string probes = std::string("layout(set = 0, binding = 4) uniform highp sampler2D rtProbeAtlas;\n"
+                                           "#define REFLECTION_PROBE_ATLAS rtProbeAtlas\n") + AIVERSE_GLSL_REFLECTION_PROBES;
+    if (lights.empty() || gi.empty()) return {};
+    return lights + gi + probes;   // empty pieces make the kernel fail to compile (reported), never silently unlit
+}
 
 // Everything except main(): bindings, records, vertex fetch, traversal, sampling, hit shading.
 // Tests append their own main() (RT hit probes); glslKernel() appends the reflection main().
@@ -76,7 +109,7 @@ layout(set = 0, binding = 8) uniform sampler2D ssrHit;
 layout(set = 0, binding = 9) uniform sampler2D rtEnvironment;
 layout(set = 0, binding = 16, std140) uniform RtrU {
     mat4 invViewProj; vec4 eye; vec4 size; vec4 params0; vec4 params1;
-    vec4 sunDir; vec4 sunColor; vec4 skyColor; vec4 groundColor; vec4 env; vec4 pad0; vec4 pad1;
+    vec4 sunDir; vec4 sunColor; vec4 skyColor; vec4 groundColor; vec4 env; vec4 pad0; vec4 pad1; vec4 fog;
 } cb;
 layout(set = 0, binding = 17) uniform accelerationStructureEXT scene;
 layout(set = 1, binding = 0) uniform sampler2D aiverseTextureTable[AIVERSE_TEXTURE_TABLE_CAPACITY];
@@ -84,7 +117,15 @@ layout(set = 1, binding = 0) uniform sampler2D aiverseTextureTable[AIVERSE_TEXTU
 #define tex13 rtEnvironment
 #define u_environment vec4(cb.groundColor.w, cb.skyColor.w, 0.0, 0.0)
 #define RT_HIT_ENVIRONMENT 1
+// Point / spot lights, static light grid (baked shadows + indirect), light map: the raster dynLight
+// (LightShaders.h), its block read from a storage buffer (all vec4: std430 == std140). Optional shadow
+// ray for the per-pixel lights through the TLAS (shadowRays), hooked by AIVERSE_LIGHT_SHADOW.
+float rtrLightShadow(vec3 p, vec3 l, float d);
+#define AIVERSE_LIGHT_SHADOW(p, l, d) rtrLightShadow(p, l, d)
+#define DYNAMIC_GI 1
+#define AIVERSE_REFLECTION_PROBES 1
 )";
+    s += rtHitLightingGlsl();
     s += rt::kRtHitGlsl;
     s += R"(
 layout(set = 0, binding = 12, std430) readonly buffer RtMaterials { RtMaterial rtMaterials[]; };
@@ -211,6 +252,30 @@ vec3 rtrOct(vec2 e) {
     n.y += n.y >= 0.0 ? -t : t;
     return normalize(n);
 }
+float rtrLightShadow(vec3 p, vec3 l, float d) {
+    if (cb.params1.w < 0.5) return 1.0;
+    return rtrTrace(p + l * 0.02, l, max(d - 0.05, 0.0), 5u, true).hit ? 0.0 : 1.0;
+}
+// The model shader's local light terms at a hit: dynLight (point / spot lights, static grid with its baked
+// shadows and indirect, light map) as `col += diff * dd + (F0 + 0.15 (1 - rough)(1 - metallic)) * ds`, the
+// dynamic GI overlay as `col += diff * dynamicGiAt(P, n) * occlusion`, and dynLight's ambient visibility
+// (the grid's sky visibility) that scales the hemisphere / environment exactly as in the model shader.
+vec3 rtrLocalLights(RtSurface s, vec3 P, vec3 V, out float ambientVisibility) {
+    ambientVisibility = 1.0;
+    vec3 col = vec3(0.0);
+    vec3 diff = s.base * (1.0 - s.metallic);
+    if (cb.pad1.x > 0.5) {
+        vec3 dd, ds;
+        dynLight(P, s.normal, V, s.roughness, dd, ds, ambientVisibility, s.occlusion);
+        vec3 F0 = mix(vec3(0.04), s.base, s.metallic);
+        col += diff * dd + (F0 + 0.15 * (1.0 - s.roughness) * (1.0 - s.metallic)) * ds;
+    }
+    if (cb.pad1.y > 0.5) col += diff * dynamicGiAt(P, s.normal) * s.occlusion;
+    return col;
+}
+vec3 rtrFog(vec3 col, float t) {
+    return cb.fog.w > 0.0 ? mix(col, cb.fog.rgb, 1.0 - exp(-t * cb.fog.w)) : col;
+}
 vec3 rtrEnvironment(vec3 d, float rough) {
     float band = clamp(rough, 0.0, 1.0) * 3.0, lo = floor(band);
     return mix(environmentBand(d, lo), environmentBand(d, min(lo + 1.0, 3.0)), fract(band));
@@ -219,14 +284,19 @@ vec3 rtrEnvironment(vec3 d, float rough) {
 // and baked GI (one bounce, no recursion). V points from the hit to the ray origin.
 vec3 rtrShadeHit(RtSurface s, vec3 P, vec3 V, bool shadowRay) {
     vec3 n = s.normal;
+    // Local lights / GI first: dynLight's ambient visibility scales sky and ground as in the model shader.
+    float ambVis;
+    vec3 local = rtrLocalLights(s, P, V, ambVis);
+    vec3 skyC = cb.skyColor.rgb * ambVis, groundC = cb.groundColor.rgb * ambVis;
     vec3 L = normalize(cb.sunDir.xyz);
     float ndl = max(dot(n, L), 0.0), ndv = max(dot(n, V), 1e-4);
     float vis = 1.0;
     if (shadowRay && ndl > 0.0) vis = rtShadowVisibility(P + n * 0.02, L);
     vec3 sun = cb.sunColor.rgb * cb.sunDir.w;
     bool envOn = cb.env.x > 0.5;
-    vec3 amb = envOn ? environmentBand(n, 4.0) : mix(cb.groundColor.rgb, cb.skyColor.rgb, n.y * 0.5 + 0.5);
+    vec3 amb = envOn ? environmentBand(n, 4.0) : mix(groundC, skyC, n.y * 0.5 + 0.5);
     amb *= cb.sunColor.w;
+    if (envOn) amb *= ambVis;
     vec3 diff = s.base * (1.0 - s.metallic);
     vec3 F0 = mix(vec3(0.04), s.base, s.metallic);
     float rough = s.roughness;
@@ -244,11 +314,17 @@ vec3 rtrShadeHit(RtSurface s, vec3 P, vec3 V, bool shadowRay) {
     float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
     vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
     vec3 R = reflect(-V, n);
-    vec3 env = mix(mix(cb.groundColor.rgb, cb.skyColor.rgb, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, rough);
-    if (envOn) { env = rtrEnvironment(R, rough) * cb.sunColor.w; AB = environmentBrdf(ndv, rough, AB); }
+    vec3 env = mix(mix(groundC, skyC, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, rough);
+    if (envOn) { env = rtrEnvironment(R, rough) * cb.sunColor.w * ambVis; AB = environmentBrdf(ndv, rough, AB); }
+    // Box reflection probes at the hit (the model shader's env = mix(env, probe, coverage)).
+    if (cb.pad1.z > 0.5) {
+        float probeTotal;
+        vec3 probeSpec = reflectionProbeSpecular(P, R, rough, probeTotal);
+        if (probeTotal > 0.0) env = mix(env, probeSpec, probeTotal);
+    }
     vec3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis + env * (F0 * AB.x + AB.y) * s.occlusion;
     col += amb * s.occlusion * s.base * pow(1.0 - ndv, 3.0) * 0.25;   // the model shader's rim term
-    return col + s.emissive;
+    return col + local + s.emissive;
 }
 
 // Multi-bounce (bounces > 1): rtrShadeHit split into what a continuation ray cannot replace (sun diffuse +
@@ -257,14 +333,19 @@ vec3 rtrShadeHit(RtSurface s, vec3 P, vec3 V, bool shadowRay) {
 // bounces = 1 keeps calling rtrShadeHit (the stage-4 result, byte for byte).
 vec3 rtrShadeHitParts(RtSurface s, vec3 P, vec3 V, bool shadowRay, out vec3 envSpec, out vec3 Ws) {
     vec3 n = s.normal;
+    // Local lights / GI first: dynLight's ambient visibility scales sky and ground as in the model shader.
+    float ambVis;
+    vec3 local = rtrLocalLights(s, P, V, ambVis);
+    vec3 skyC = cb.skyColor.rgb * ambVis, groundC = cb.groundColor.rgb * ambVis;
     vec3 L = normalize(cb.sunDir.xyz);
     float ndl = max(dot(n, L), 0.0), ndv = max(dot(n, V), 1e-4);
     float vis = 1.0;
     if (shadowRay && ndl > 0.0) vis = rtShadowVisibility(P + n * 0.02, L);
     vec3 sun = cb.sunColor.rgb * cb.sunDir.w;
     bool envOn = cb.env.x > 0.5;
-    vec3 amb = envOn ? environmentBand(n, 4.0) : mix(cb.groundColor.rgb, cb.skyColor.rgb, n.y * 0.5 + 0.5);
+    vec3 amb = envOn ? environmentBand(n, 4.0) : mix(groundC, skyC, n.y * 0.5 + 0.5);
     amb *= cb.sunColor.w;
+    if (envOn) amb *= ambVis;
     vec3 diff = s.base * (1.0 - s.metallic);
     vec3 F0 = mix(vec3(0.04), s.base, s.metallic);
     float rough = s.roughness;
@@ -282,13 +363,19 @@ vec3 rtrShadeHitParts(RtSurface s, vec3 P, vec3 V, bool shadowRay, out vec3 envS
     float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
     vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
     vec3 R = reflect(-V, n);
-    vec3 env = mix(mix(cb.groundColor.rgb, cb.skyColor.rgb, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, rough);
-    if (envOn) { env = rtrEnvironment(R, rough) * cb.sunColor.w; AB = environmentBrdf(ndv, rough, AB); }
+    vec3 env = mix(mix(groundC, skyC, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, rough);
+    if (envOn) { env = rtrEnvironment(R, rough) * cb.sunColor.w * ambVis; AB = environmentBrdf(ndv, rough, AB); }
+    // Box reflection probes at the hit (the model shader's env = mix(env, probe, coverage)).
+    if (cb.pad1.z > 0.5) {
+        float probeTotal;
+        vec3 probeSpec = reflectionProbeSpecular(P, R, rough, probeTotal);
+        if (probeTotal > 0.0) env = mix(env, probeSpec, probeTotal);
+    }
     Ws = (F0 * AB.x + AB.y) * s.occlusion;
     envSpec = env * Ws;
     vec3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis;
     col += amb * s.occlusion * s.base * pow(1.0 - ndv, 3.0) * 0.25;
-    return col + s.emissive;
+    return col + local + s.emissive;
 }
 
 // Path from the first hit (surface sf at HP, reached along rd; dist = view distance + path length so far).
@@ -394,10 +481,10 @@ void main() {
                 RtSurface sf = rtEvaluateMaterial(m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0);
                 if (multi) {
                     float segs = 1.0;
-                    sum += rtrPath(p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs);
+                    sum += rtrFog(rtrPath(p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs), h.t);
                     segTotal += segs - 1.0;
                 } else {
-                    sum += rtrShadeHit(sf, HP, -R, cb.params1.w > 0.5);
+                    sum += rtrFog(rtrShadeHit(sf, HP, -R, cb.params1.w > 0.5), h.t);
                 }
                 hits += 1.0;
                 tSum += h.t;

@@ -6,6 +6,7 @@
 #include "RtScene.h"
 #include "RtMaterials.h"
 #include "RtReflections.h"
+#include "Lights.h"
 #include "../gfx/RayTracing.h"
 
 #include <algorithm>
@@ -317,6 +318,24 @@ bool Renderer3D::publishRayTracedReflections(PostProcess* post) {
     f.available = f.materials.valid() && f.instances.valid() && f.textures.valid();
     if (!f.available) f.reason = "RT tables empty";
     return publish(nullptr);
+}
+
+// Hit lighting (RtReflections.h): the same light block / texture the lit draws bind, and the dynamic GI
+// overlay of the model shaders, copied into the frame resources the post chain traces with.
+void Renderer3D::refreshRayTracedReflectionLights(PostProcess* post) {
+    if (!rtFrame_ || !rtFrame_->available || !post) return;
+    RtFrameResources& f = *rtFrame_;
+    LightUniforms lu{};
+    f.lights = lights.rayTracingSnapshot(lu, f.lightTexture);
+    std::memcpy(f.lightBlock.data(), &lu, sizeof lu);
+    f.dynamicGi = dynamicGiAtlas_.valid();
+    f.dynamicGiAtlas = dynamicGiAtlas_;
+    std::copy(dynamicGiUniforms_.begin(), dynamicGiUniforms_.end(), f.dynamicGiBlock.begin());
+    f.reflectionProbes = reflectionProbesBound();
+    f.probeAtlas = f.reflectionProbes ? probeAtlas_ : gfx::TextureHandle{};
+    static_assert(sizeof(probeUniforms_) == sizeof(f.probeBlock), "probe block = reflection_probe::packUniforms");
+    std::copy(probeUniforms_.begin(), probeUniforms_.end(), f.probeBlock.begin());
+    post->acceptRayTracing(f);
 }
 
 } // namespace aiverse::render

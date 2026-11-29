@@ -13,6 +13,9 @@
 // Device::useComputeBuffers before the dispatch.
 #pragma once
 
+#include "GiDynamicShaders.h"
+#include "LightShaders.h"
+#include "ReflectionProbeShaders.h"
 #include "RtHitShading.h"
 
 #include <string>
@@ -24,10 +27,17 @@ inline std::string mslKernel(uint32_t textureCapacity) {
                     "using namespace metal::raytracing;\n";
     s += "#define AIVERSE_TEXTURE_TABLE_CAPACITY " + std::to_string(textureCapacity) + "\n#define RT_HIT_ENVIRONMENT 1\n";
     s += rt::kRtHitMsl;
+    // Raster lighting at hits: the model shader's light block, dynamic GI overlay and box probes (same functions).
+    // The probe functions read only U1::reflectionProbe, so U1 here holds just the probe constants.
+    s += "#define DYNAMIC_GI 1\n#define AIVERSE_REFLECTION_PROBES 1\n";
+    s += AIVERSE_MSL_LIGHTS;
+    s += AIVERSE_MSL_DYNAMIC_GI;
+    s += "struct U1 { float4 reflectionProbe[25]; };\n";
+    s += AIVERSE_MSL_REFLECTION_PROBES;
     s += R"(
 struct RtrU {
     float4x4 invViewProj; float4 eye; float4 size; float4 params0; float4 params1;
-    float4 sunDir; float4 sunColor; float4 skyColor; float4 groundColor; float4 env; float4 pad0; float4 pad1;
+    float4 sunDir; float4 sunColor; float4 skyColor; float4 groundColor; float4 env; float4 pad0; float4 pad1; float4 fog;
 };
 // Same 112-byte record as RtInstance, read with Metal 3 GPU-address pointers (MTLBuffer.gpuAddress written by
 // the CPU into vertexAddress / indexAddress).
@@ -42,8 +52,10 @@ constant uint RT_INST_MESH = 2u;
 constant float RT_PI = 3.14159265359f;
 struct RtVertexData { float3 n; float2 uv; float4 t; float4 c; };
 #define RTR_SCENE instance_acceleration_structure tlas, const device RtMaterial* materials, \
-    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp
-#define RTR_SCENE_ARGS tlas, materials, instances, table, smp
+    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp, \
+    constant LightU& lights, texture2d<float> lightTex, constant GiDynamicU& gi, texture2d<float> giTex, \
+    constant U1& probes, texture2d<float> probeAtlas
+#define RTR_SCENE_ARGS tlas, materials, instances, table, smp, lights, lightTex, gi, giTex, probes, probeAtlas
 
 static uint rtrIndex(const device RtInstanceRef& r, uint prim, uint k) {
     return r.index[r.firstIndex + prim * 3u + k];
@@ -150,9 +162,31 @@ static float3 rtrOct(float2 e) {
     n.y += n.y >= 0.0f ? -t : t;
     return normalize(n);
 }
+// Same terms as the GLSL rtrLocalLights (model shader: dynLight dd/ds, dynamic GI, ambient visibility).
+// Per-pixel point lights are not shadowed by rays on Metal (dynLight cannot reach the TLAS); the static
+// grid keeps its baked cube shadows.
+static float3 rtrLocalLights(RTR_SCENE, constant RtrU& u, RtSurface s, float3 P, float3 V, thread float& ambientVisibility) {
+    ambientVisibility = 1.0f;
+    float3 col = float3(0.0f);
+    float3 diff = s.base * (1.0f - s.metallic);
+    if (u.pad1.x > 0.5f) {
+        float3 dd, ds;
+        dynLight(lights, lightTex, smp, P, s.normal, V, s.roughness, dd, ds, ambientVisibility, s.occlusion);
+        float3 F0 = mix(float3(0.04f), s.base, s.metallic);
+        col += diff * dd + (F0 + 0.15f * (1.0f - s.roughness) * (1.0f - s.metallic)) * ds;
+    }
+    if (u.pad1.y > 0.5f) col += diff * dynamicGiAt(giTex, gi, P, s.normal) * s.occlusion;
+    return col;
+}
+static float3 rtrFog(constant RtrU& u, float3 col, float t) {
+    return u.fog.w > 0.0f ? mix(col, u.fog.rgb, 1.0f - exp(-t * u.fog.w)) : col;
+}
 static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU& u, RtSurface s, float3 P, float3 V,
                           bool shadowRay) {
     float3 n = s.normal;
+    float ambVis;
+    float3 local = rtrLocalLights(RTR_SCENE_ARGS, u, s, P, V, ambVis);
+    float3 skyC = u.skyColor.rgb * ambVis, groundC = u.groundColor.rgb * ambVis;
     float3 L = normalize(u.sunDir.xyz);
     float ndl = max(dot(n, L), 0.0f), ndv = max(dot(n, V), 1e-4f);
     float vis = 1.0f;
@@ -161,8 +195,9 @@ static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU
     bool envOn = u.env.x > 0.5f;
     float4 envParams = float4(u.groundColor.w, u.skyColor.w, 0.0f, 0.0f);
     float3 amb = envOn ? environmentBand(environment, smp, envParams, n, 4.0f)
-                       : mix(u.groundColor.rgb, u.skyColor.rgb, n.y * 0.5f + 0.5f);
+                       : mix(groundC, skyC, n.y * 0.5f + 0.5f);
     amb *= u.sunColor.w;
+    if (envOn) amb *= ambVis;
     float3 diff = s.base * (1.0f - s.metallic);
     float3 F0 = mix(float3(0.04f), s.base, s.metallic);
     float rough = s.roughness;
@@ -180,21 +215,29 @@ static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU
     float a004 = min(r.x * r.x, exp2(-9.28f * ndv)) * r.x + r.y;
     float2 AB = float2(-1.04f, 1.04f) * a004 + r.zw;
     float3 R = reflect(-V, n);
-    float3 env = mix(mix(u.groundColor.rgb, u.skyColor.rgb, clamp(R.y * 0.5f + 0.5f, 0.0f, 1.0f)), amb, rough);
+    float3 env = mix(mix(groundC, skyC, clamp(R.y * 0.5f + 0.5f, 0.0f, 1.0f)), amb, rough);
     if (envOn) {
         float band = clamp(rough, 0.0f, 1.0f) * 3.0f, lo = floor(band);
         env = mix(environmentBand(environment, smp, envParams, R, lo),
-                  environmentBand(environment, smp, envParams, R, min(lo + 1.0f, 3.0f)), fract(band)) * u.sunColor.w;
+                  environmentBand(environment, smp, envParams, R, min(lo + 1.0f, 3.0f)), fract(band)) * u.sunColor.w * ambVis;
         AB = environmentBrdf(environment, smp, ndv, rough, AB);
+    }
+    if (u.pad1.z > 0.5f) {
+        float probeTotal;
+        float3 probeSpec = reflectionProbeSpecular(probes, probeAtlas, P, R, rough, probeTotal);
+        if (probeTotal > 0.0f) env = mix(env, probeSpec, probeTotal);
     }
     float3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis + env * (F0 * AB.x + AB.y) * s.occlusion;
     col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
-    return col + s.emissive;
+    return col + local + s.emissive;
 }
 // Multi-bounce (bounces > 1), same split and path as the GLSL kernel (rtrShadeHitParts / rtrPath).
 static float3 rtrShadeHitParts(RTR_SCENE, texture2d<float> environment, constant RtrU& u, RtSurface s, float3 P, float3 V,
                                bool shadowRay, thread float3& envSpec, thread float3& Ws) {
     float3 n = s.normal;
+    float ambVis;
+    float3 local = rtrLocalLights(RTR_SCENE_ARGS, u, s, P, V, ambVis);
+    float3 skyC = u.skyColor.rgb * ambVis, groundC = u.groundColor.rgb * ambVis;
     float3 L = normalize(u.sunDir.xyz);
     float ndl = max(dot(n, L), 0.0f), ndv = max(dot(n, V), 1e-4f);
     float vis = 1.0f;
@@ -203,8 +246,9 @@ static float3 rtrShadeHitParts(RTR_SCENE, texture2d<float> environment, constant
     bool envOn = u.env.x > 0.5f;
     float4 envParams = float4(u.groundColor.w, u.skyColor.w, 0.0f, 0.0f);
     float3 amb = envOn ? environmentBand(environment, smp, envParams, n, 4.0f)
-                       : mix(u.groundColor.rgb, u.skyColor.rgb, n.y * 0.5f + 0.5f);
+                       : mix(groundC, skyC, n.y * 0.5f + 0.5f);
     amb *= u.sunColor.w;
+    if (envOn) amb *= ambVis;
     float3 diff = s.base * (1.0f - s.metallic);
     float3 F0 = mix(float3(0.04f), s.base, s.metallic);
     float rough = s.roughness;
@@ -222,18 +266,23 @@ static float3 rtrShadeHitParts(RTR_SCENE, texture2d<float> environment, constant
     float a004 = min(r.x * r.x, exp2(-9.28f * ndv)) * r.x + r.y;
     float2 AB = float2(-1.04f, 1.04f) * a004 + r.zw;
     float3 R = reflect(-V, n);
-    float3 env = mix(mix(u.groundColor.rgb, u.skyColor.rgb, clamp(R.y * 0.5f + 0.5f, 0.0f, 1.0f)), amb, rough);
+    float3 env = mix(mix(groundC, skyC, clamp(R.y * 0.5f + 0.5f, 0.0f, 1.0f)), amb, rough);
     if (envOn) {
         float band = clamp(rough, 0.0f, 1.0f) * 3.0f, lo = floor(band);
         env = mix(environmentBand(environment, smp, envParams, R, lo),
-                  environmentBand(environment, smp, envParams, R, min(lo + 1.0f, 3.0f)), fract(band)) * u.sunColor.w;
+                  environmentBand(environment, smp, envParams, R, min(lo + 1.0f, 3.0f)), fract(band)) * u.sunColor.w * ambVis;
         AB = environmentBrdf(environment, smp, ndv, rough, AB);
+    }
+    if (u.pad1.z > 0.5f) {
+        float probeTotal;
+        float3 probeSpec = reflectionProbeSpecular(probes, probeAtlas, P, R, rough, probeTotal);
+        if (probeTotal > 0.0f) env = mix(env, probeSpec, probeTotal);
     }
     Ws = (F0 * AB.x + AB.y) * s.occlusion;
     envSpec = env * Ws;
     float3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis;
     col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
-    return col + s.emissive;
+    return col + local + s.emissive;
 }
 static float3 rtrPath(RTR_SCENE, texture2d<float> environment, constant RtrU& u, uint2 p, float sampleIndex,
                       RtSurface sf, uint flags, float3 HP, float3 rd, float dist, thread float& segments) {
@@ -282,6 +331,12 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                     texture2d<float> environment [[texture(5)]],
                     const device RtMaterial* materials [[buffer(0)]],
                     const device RtInstance* instances [[buffer(1)]],
+                    constant LightU& lights [[buffer(2)]],
+                    constant GiDynamicU& gi [[buffer(3)]],
+                    texture2d<float> lightTex [[texture(6)]],
+                    texture2d<float> giTex [[texture(7)]],
+                    constant U1& probes [[buffer(4)]],
+                    texture2d<float> probeAtlas [[texture(8)]],
                     constant RtrU& u [[buffer(8)]],
                     constant AiverseTextureTable& table [[buffer(10)]],
                     instance_acceleration_structure tlas [[buffer(11)]],
@@ -334,10 +389,10 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                 RtSurface sf = rtEvaluateMaterial(table, smp, m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0f);
                 if (multi) {
                     float segs = 1.0f;
-                    sum += rtrPath(RTR_SCENE_ARGS, environment, u, p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs);
+                    sum += rtrFog(u, rtrPath(RTR_SCENE_ARGS, environment, u, p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs), h.t);
                     segTotal += segs - 1.0f;
                 } else {
-                    sum += rtrShadeHit(RTR_SCENE_ARGS, environment, u, sf, HP, -R, u.params1.w > 0.5f);
+                    sum += rtrFog(u, rtrShadeHit(RTR_SCENE_ARGS, environment, u, sf, HP, -R, u.params1.w > 0.5f), h.t);
                 }
                 hits += 1.0f;
                 tSum += h.t;

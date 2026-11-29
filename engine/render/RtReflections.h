@@ -22,6 +22,7 @@
 #include "../gfx/Gfx.h"
 #include "RtMaterials.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -44,6 +45,17 @@ struct RtFrameResources {
     float sceneRayDistance = 64;                 // RtScene selection radius
     uint32_t instanceCount = 0, tableRows = 0;
     uint64_t tableRevision = 0;
+    // Hit lighting = the raster data of the frame: the light block of LightSystem::bind (LightUniforms,
+    // 136 floats) + its texture (static grid / light map), the dynamic GI overlay block (36 floats) + atlas.
+    bool lights = false, dynamicGi = false;
+    std::array<float, 136> lightBlock{};
+    gfx::TextureHandle lightTexture;
+    std::array<float, 36> dynamicGiBlock{};
+    gfx::TextureHandle dynamicGiAtlas;
+    // Box reflection probes (ReflectionProbes.h packUniforms layout, 25 vec4) + prefiltered atlas.
+    bool reflectionProbes = false;
+    std::array<float, 100> probeBlock{};
+    gfx::TextureHandle probeAtlas;
 };
 
 // RtScene records -> table draw objects (row = userId). Models: owner = Model*, Material* of the draw;
@@ -71,6 +83,7 @@ struct RtReflectionView {
     float sunDir[3] = {0.55f, 1, 0.35f}, sunIntensity = 1;
     float sunColor[3] = {1, 1, 1}, skyColor[3] = {0.5f, 0.6f, 0.7f}, groundColor[3] = {0.3f, 0.3f, 0.25f};   // linear
     float ambientScale = 1;
+    float fogColor[3] = {0, 0, 0}, fogDensity = 0;   // linear; the model shader's exponential fog along the ray
 };
 
 // Inputs read by the kernel; outputs are RGBA16F storage textures of view.width x view.height.
@@ -94,6 +107,7 @@ public:
 private:
     gfx::Device* dev_ = nullptr;
     gfx::ComputeHandle compute_;
+    gfx::BufferHandle lightBuffer_, giBuffer_, probeBuffer_;   // hit lighting blocks (always bound; zero = off)
     uint32_t capacity_ = 0;
     bool failed_ = false;
     std::string error_;

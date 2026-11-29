@@ -2348,6 +2348,7 @@ private:
     bool prepareRayTracedReflections(PostProcess* post);
     bool publishRayTracedReflections(PostProcess* post);   // true = a traced scene was published
     void releaseRayTracedReflections();
+    void refreshRayTracedReflectionLights(PostProcess* post);
     struct RtRegisteredObject { const Model* model = nullptr; const Mesh* mesh = nullptr; mat4 world; };
     std::unordered_map<uint64_t, RtRegisteredObject> rtRegistered_;
     float rtDistance_ = 64.0f;

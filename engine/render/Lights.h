@@ -176,7 +176,12 @@ public:
     void renderMap();            // Renderer3D::render, before the main pass (own render pass)
     // After setPipeline() of a lit pipeline: light uniforms + light map texture (+ the water
     // reflection texture for the lit shader).
-    void bind(int uniformSlot = 2, int textureSlot = 1, int reflectionSlot = -1);
+    // mapReflections=false: no light-map glossy reflection estimate (l_env.x = 0) for this bind (RT reflections).
+    void bind(int uniformSlot = 2, int textureSlot = 1, int reflectionSlot = -1, bool mapReflections = true);
+    // The same light block + light texture (static grid / light map / black) that bind() sets, for a
+    // consumer outside the raster pipelines (RT reflection hits, RtReflections.h). Same values as the
+    // frame's lit draws; false without a device.
+    bool rayTracingSnapshot(LightUniforms& uniforms, gfx::TextureHandle& texture);
 
     // Planar water reflection (Renderer3D::renderReflection): High tier only.
     void setLinearScene(bool on) { linearScene_ = on; }
@@ -253,6 +258,7 @@ private:
     gfx::TextureHandle staticGrid_;
     float4 gridOrigin_{},gridSize_{};
     LightUniforms u_{};
+    gfx::TextureHandle prepareUniforms();   // fills u_; returns the light texture bind() sets
     LightStats stats_;
     float nightGlow_ = 0;
     float3 unlitTint_{1, 1, 1};

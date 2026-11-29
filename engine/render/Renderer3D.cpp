@@ -2531,6 +2531,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         if (post_) displayDraws_.push_back([this](gfx::Device& d, gfx::TextureHandle, int w, int h) { drawRayTracingDebug(d, w, h); });
         else drawRayTracingDebug(*dev_, sw, sh);
     }
+    // RT reflections: the hit lighting is the frame's final raster light data (selected lights, light map
+    // rendered this frame, dynamic GI overlay); republish before the post chain resolves.
+    if (rtReflectionsFrame_ && post_) refreshRayTracedReflectionLights(post_);
 }
 
 

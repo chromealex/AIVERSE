@@ -2182,6 +2182,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     view.skyColor[i] = rtSrgbDecode(skyC[i]);
                     view.groundColor[i] = rtSrgbDecode(grC[i]);
                 }
+                {   // the model shader's fog (rtsDecodeScene(u_fog.rgb), density), applied along the reflected ray
+                    const float fogC[3] = {L.fogColor.x, L.fogColor.y, L.fogColor.z};
+                    for (int i = 0; i < 3; ++i) view.fogColor[i] = rtSrgbDecode(fogC[i]);
+                    view.fogDensity = std::isfinite(L.fogDensity) ? std::max(L.fogDensity, 0.0f) : 0.0f;
+                }
                 RtReflectionTargets targets;
                 targets.depth = depthTex; targets.surfaceGbuffer = surfaceGBuffer_; targets.ssrHit = ssrHit;
                 targets.reflection = v.reflection; targets.aux = v.aux;
@@ -2303,7 +2308,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 ExtraU c{};
                 fillExtra(c, w, h);
                 const float maxRough = view.maxRoughness;
-                put(c.p0, std::clamp(rte->get("intensity"), 0.0f, 1.0f), maxRough, maxRough * 0.75f, 0);
+                put(c.p0, std::clamp(rte->get("intensity"), 0.0f, 1.0f), maxRough, maxRough * 0.75f, view.fogDensity);
                 if (denoised) put(c.p1, 1.0f / float(w), 1.0f / float(h), 1.0f, 0);   // scene-size premultiplied image
                 else put(c.p1, 1.0f / float(plan.width), 1.0f / float(plan.height), 0, 0);
                 const int before = stats_.passes;

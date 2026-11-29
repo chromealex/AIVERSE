@@ -1,6 +1,7 @@
 // RT reflections stage 4: adapter RtScene -> material tables and the ray-query reflection kernel.
 #include "RtReflections.h"
 
+#include "Lights.h"
 #include "Model.h"
 #include "RtReflectionShaders.h"
 #include "RtReflectionShadersMetal.h"
@@ -9,8 +10,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <tuple>
 
 namespace aiverse::render {
+
+static_assert(sizeof(LightUniforms) == sizeof(float) * 136, "RtFrameResources::lightBlock mirrors LightUniforms");
 
 float rtSrgbDecode(float c) {
     c = std::max(c, 0.0f);
@@ -85,12 +89,26 @@ bool RtReflectionPass::init(gfx::Device& dev, uint32_t textureCapacity) {
     cd.textureTableCapacity = textureCapacity;
     compute_ = dev.createCompute(cd);
     if (!compute_.valid()) return fail("kernel unavailable: " + dev.lastError());
+    for (auto [buffer, bytes, label] : {std::tuple{&lightBuffer_, sizeof(float) * 136, "RT hit lights"},
+                                        // Vulkan: GI block + probe constants in one buffer (binding 15)
+                                        std::tuple{&giBuffer_, sizeof(float) * 136, "RT hit dynamic GI + probes"},
+                                        // Metal: probe constants in their own buffer(4)
+                                        std::tuple{&probeBuffer_, sizeof(float) * 100, "RT hit probes"}}) {
+        gfx::BufferDesc bd;
+        bd.type = gfx::BufferType::Storage;
+        bd.usage = gfx::Usage::Dynamic;
+        bd.size = bytes;
+        bd.label = label;
+        *buffer = dev.createBuffer(bd);
+        if (!buffer->valid()) { shutdown(); return fail(std::string(label) + " buffer: " + dev.lastError()); }
+    }
     error_.clear();
     return true;
 }
 
 void RtReflectionPass::shutdown() {
     if (dev_ && compute_.valid()) dev_->destroyCompute(compute_);
+    for (gfx::BufferHandle* b : {&lightBuffer_, &giBuffer_, &probeBuffer_}) { if (dev_ && b->valid()) dev_->destroyBuffer(*b); *b = {}; }
     compute_ = {};
     failed_ = false;
     capacity_ = 0;
@@ -127,6 +145,20 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
     u.ssr[1] = float(std::clamp(v.bounces, 1, 4));
     u.ssr[2] = std::clamp(v.bounceMaxRoughness, 0.0f, 1.0f);
     u.ssr[3] = std::max(v.minThroughput, 0.0f);
+    u.lights[0] = scene.lights && scene.lightTexture.valid() ? 1.0f : 0.0f;
+    u.lights[1] = scene.dynamicGi && scene.dynamicGiAtlas.valid() ? 1.0f : 0.0f;
+    u.lights[2] = scene.reflectionProbes && scene.probeAtlas.valid() ? 1.0f : 0.0f;
+    u.fog[0] = v.fogColor[0]; u.fog[1] = v.fogColor[1]; u.fog[2] = v.fogColor[2]; u.fog[3] = std::max(v.fogDensity, 0.0f);
+    {
+        static const std::array<float, 136> noLights{};
+        std::array<float, 136> gp{};
+        if (u.lights[1] > 0.5f) std::copy(scene.dynamicGiBlock.begin(), scene.dynamicGiBlock.end(), gp.begin());
+        if (u.lights[2] > 0.5f) std::copy(scene.probeBlock.begin(), scene.probeBlock.end(), gp.begin() + 36);
+        const auto& lb = u.lights[0] > 0.5f ? scene.lightBlock : noLights;
+        dev_->updateBuffer(lightBuffer_, lb.data(), sizeof(float) * lb.size(), 0);
+        dev_->updateBuffer(giBuffer_, gp.data(), sizeof(float) * gp.size(), 0);
+        dev_->updateBuffer(probeBuffer_, gp.data() + 36, sizeof(float) * 100, 0);
+    }
     const bool metal = dev_->info().backend == gfx::Backend::Metal;
     if (!dev_->beginCompute(compute_)) { error_ = "beginCompute: " + dev_->lastError(); return false; }
     bool ok = dev_->bindComputeStorageTexture(rtrefl::kOutReflection, t.reflection) &&
@@ -138,6 +170,13 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
         dev_->setComputeTexture(rtrefl::kTexEnvironment, scene.environment.valid() ? scene.environment : t.surfaceGbuffer);
         dev_->setComputeBuffer(rtrefl::kBufMaterials, scene.materials);
         dev_->setComputeBuffer(rtrefl::kBufInstances, scene.instances);
+        dev_->setComputeBuffer(rtrefl::kBufLights, lightBuffer_);
+        dev_->setComputeBuffer(rtrefl::kBufDynamicGi, giBuffer_);
+        dev_->setComputeTexture(rtrefl::kTexLights, u.lights[0] > 0.5f ? scene.lightTexture : t.surfaceGbuffer);
+        dev_->setComputeTexture(rtrefl::kTexDynamicGi, u.lights[1] > 0.5f ? scene.dynamicGiAtlas : t.surfaceGbuffer);
+        if (metal) dev_->setComputeBuffer(rtrefl::kBufProbesMetal, probeBuffer_);
+        dev_->setComputeTexture(metal ? rtrefl::kTexProbeAtlasMetal : rtrefl::kTexProbeAtlasVulkan,
+                                u.lights[2] > 0.5f ? scene.probeAtlas : t.surfaceGbuffer);
         dev_->setComputeUniforms(&u, sizeof u);
         ok = dev_->bindComputeTextureTable(scene.textures) &&
              dev_->bindComputeAccel(metal ? rtrefl::kAccelSlotMetal : rtrefl::kAccelSlotVulkan, scene.tlas) &&
