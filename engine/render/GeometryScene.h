@@ -118,6 +118,10 @@ public:
     // Before retiring a scene that a Renderer3D drew: drop that renderer's pointer-keyed
     // caches of every Model this scene owns (sources, HLOD proxies, STRATA aliases).
     void detachRenderer(Renderer3D& renderer) const;
+    // Worker-safe CPU step for loadPrepared: the upload preparation the load itself would do for a
+    // source that every instance draws through STRATA (no generated LOD chain), so it does not run on
+    // the owner thread. Leaves any other source untouched (HLOD, geometry policies, auto/LOD routes).
+    static void prepareStrataSourceOffThread(const Json& json,const std::string& file,Model& model);
     // Full Device idle proof is required at final teardown. Live reload
     // instead moves old resident Models/HLOD proxies into the ordered queue.
     void shutdown(gfx::Device& dev);

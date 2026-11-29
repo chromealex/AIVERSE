@@ -487,6 +487,31 @@ void GeometryScene::copyStrataConfigFrom(const GeometryScene& o) {
 
 void GeometryScene::loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget){if(!vertexBudget||vertexBudget>16000000)throw std::runtime_error("geometry scene: prepared vertex budget must be 1..16000000");loadImpl(dev,json,{},std::move(models),vertexBudget);}
 void GeometryScene::loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget,const FileReader& reader){if(!vertexBudget||vertexBudget>16000000)throw std::runtime_error("geometry scene: prepared vertex budget must be 1..16000000");loadImpl(dev,json,reader,std::move(models),vertexBudget);}
+void GeometryScene::prepareStrataSourceOffThread(const Json& json,const std::string& file,Model& model){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(model.uploadPrepared||!json.has("strata")||!json["strata"].getBool("enabled"))return;
+    if(const char* env=std::getenv("AIVERSE_STRATA");env&&(std::string(env)=="off"||std::string(env)=="0"))return;
+    if(json["hlod"].getBool("enabled"))return;
+    const bool selectAll=json["strata"].getStr("select","auto")=="all";
+    bool used=false;
+    for(const auto& i:json["instances"].items()){
+        if(i.getStr("model")!=file)continue;
+        used=true;
+        if(i.has("geometry"))return;                       // prepareGeometry must run before upload preparation
+        const bool forced=i.has("strata")&&i["strata"].type()==Json::Type::Bool;
+        if(forced&&!i["strata"].boolean())return;          // LOD route
+        if(!forced&&!selectAll)return;                     // auto: decided at load
+    }
+    if(!used)return;
+    // Same as loadImpl for STRATA-only sources: no generated LOD chain, rigid LOD pool policy.
+    model.batching.autoLod=false;
+    prepareModelUpload(model);
+    using Policy=Model::Batching::GeometryPoolPolicy;
+    if(model.batching.geometryPoolPolicy==Policy::Inherit)model.batching.geometryPoolPolicy=Policy::AllowRigidLods;
+#else
+    (void)json;(void)file;(void)model;
+#endif
+}
 void GeometryScene::detachRenderer(Renderer3D& renderer) const {
     for(const auto& [key,model]:models_){(void)key;renderer.invalidateModelCachesFor(model.get());}
     for(const auto& group:groups_)renderer.invalidateModelCachesFor(group.proxy.get());

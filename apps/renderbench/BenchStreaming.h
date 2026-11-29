@@ -220,7 +220,8 @@ struct BenchStreaming {
             cellReports[d.id] = {};
         }
         sources = table;
-        hooks.prepare = [table, r = root](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
+        auto geometry = std::make_shared<const Json>(geometryJson);   // immutable copy for workers
+        hooks.prepare = [table, geometry, r = root](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
             const auto t0 = Clock::now();
             const auto it = table->find(key);
             if(it == table->end()) { error = "unknown streamed resource " + key; return {}; }
@@ -229,7 +230,11 @@ struct BenchStreaming {
                 out->model = render::loadModel(it->second.path, reader(r, it->second.textureRoot));
                 render::prepareModelUpload(*out->model);       // CPU half of uploadModel, off the owner thread
             } else
-                for(const auto& f : it->second.geometryFiles) out->sources[f] = render::loadModel(f, reader(r));
+                for(const auto& f : it->second.geometryFiles) {
+                    auto m = render::loadModel(f, reader(r));
+                    render::GeometryScene::prepareStrataSourceOffThread(*geometry, f, *m);
+                    out->sources[f] = std::move(m);
+                }
             out->prepareMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
             return out;
         };
