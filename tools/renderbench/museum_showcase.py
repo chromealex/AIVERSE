@@ -498,7 +498,8 @@ def build(with_strata=True):
     worn_gold = wear_orm("worn_gold_orm", 0.16, 1.0, 17, 500)
     worn_mirror = wear_orm("worn_mirror_orm", 0.03, 1.0, 18, 350)
     arch, detail = Scene(), Scene()
-    lights, cameras, signs = [], [], []
+    lights, cameras, signs, mirrors = [], [], [], []
+    extra_cameras = []                       # appended last: earlier camera indices stay stable
 
     # Materials shared by both glTFs (each file keeps its own table).
     def M(s, key):
@@ -715,9 +716,21 @@ def build(with_strata=True):
                 detail.add(f"GlassBlock{k}", ms.rounded_box((s, s * 1.6, s), 0.05, 1, 2), M(detail, key), W(u, s * 0.8, v), yaw0 + 20 * k)
             detail.add("ChromeSphere", ms.sphere(0.6, 40, 20), M(detail, "chrome"), W(16.6, 0.6, -0.4), 0)
             detail.add("GoldSphere", ms.sphere(0.35, 32, 16), M(detail, "gold"), W(14.0, 0.35, 2.4), 0)
-            arch.add("MirrorWall", box(0.05, 3.0, 7.0), M(arch, "mirror"), W(ROOM_U1 - 0.05, 1.9, 0), yaw0)
+            # Honest mirror on the back wall: the engine's planar mirror (recipe "planarMirrors") draws the
+            # exact reflection on a 5.6 x 2.8 m rectangle at MIRROR_U. Behind it a polished panel (1 cm back:
+            # what shows when the mirror pass is skipped far away) and a steel frame 2 cm proud of the glass.
+            mw, mh, my = 5.6, 2.8, 1.9
+            mirror_u = ROOM_U1 - 0.06
+            arch.add("MirrorBacking", box(0.04, mh, mw), M(arch, "mirror"), W(mirror_u + 0.03, my, 0), yaw0)
+            for k, (fy0, fv, fs) in enumerate(((my - mh / 2 - 0.04, 0, (0.08, 0.08, mw + 0.16)), (my + mh / 2 + 0.04, 0, (0.08, 0.08, mw + 0.16)),
+                                               (my, -mw / 2 - 0.04, (0.08, mh, 0.08)), (my, mw / 2 + 0.04, (0.08, mh, 0.08)))):
+                arch.add(f"MirrorFrame{k}", box(*fs), M(arch, "steel"), W(ROOM_U1 - 0.04, fy0, fv), yaw0)
+            mirrors.append({"id": "hall4-wall", "center": [round(x, 4) for x in W(mirror_u, my, 0)],
+                            "normal": [round(-math.cos(th), 6), 0.0, round(-math.sin(th), 6)], "up": [0, 1, 0],
+                            "size": [mw, mh], "tint": [0.9, 0.9, 0.88], "resolutionScale": 0.75, "maxDistance": 16})
             lights += [dict(position=W(15.0, 3.5, 0), color=[0.95, 0.95, 1.0], radius=9, intensity=2.4)]
             cameras.append(dict(name="Hall4-Glass", eye=W(12.0, 1.3, -3.5), target=W(17.5, 0.8, 1.0), fovYDegrees=52))
+            extra_cameras.append(dict(name="Hall4-Mirror", eye=W(15.0, 1.65, 2.4), target=W(21.9, 1.4, -0.9), fovYDegrees=55))
 
         if name == "strata":
             for k, v in enumerate((-3.2, 0.0, 3.2)):
@@ -779,6 +792,7 @@ def build(with_strata=True):
                 dict(name="Terrace", eye=[-8.5, TOP + 1.9, 1.2], target=[0.0, 1.5, 0.0], fovYDegrees=62),
                 dict(name="Ramp", eye=[9.5 * math.cos(1.25 * math.pi), height_at(1.25 * math.pi) + 1.65, 9.5 * math.sin(1.25 * math.pi)],
                      target=[5.0, 6.5, 5.0], fovYDegrees=62)]
+    cameras += extra_cameras
 
     # --- dark room (eye adaptation): dog-leg corridor off the atrium floor, under the first turn ---
     room_marks.append(("darkroom", len(lights), len(arch.objects), len(detail.objects)))
@@ -909,7 +923,7 @@ def build(with_strata=True):
         (OUT / "strata.json").write_text(json.dumps(strata, indent=1))
         strata = dict(strata, triangles=counts)
 
-    return tris_arch, tris_detail, lights, cameras, strata, switches, halls, extra_models
+    return tris_arch, tris_detail, lights, cameras, strata, switches, halls, extra_models, mirrors
 
 
 def ground_snapshot():
@@ -942,7 +956,7 @@ def autopilot_route():
     return [[x, 0, z] for x, z in wp]
 
 
-def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra_models=()):
+def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra_models=(), mirrors=()):
     sun = [0.16, 1.0, 0.1]
     r = {
         "id": "aiverse-museum-v1",
@@ -955,6 +969,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         "fogDensity": 0.0016, "fogColor": [0.74, 0.8, 0.88],
         "cameras": cameras,
         "pointLights": [dict(l, intensity=round(l["intensity"] * LIGHT_SCALE, 3)) for l in lights],
+        # Exact planar reflections (engine PlanarMirror): one extra scene pass while a mirror is in view.
+        "planarMirrors": list(mirrors),
         "models": [
             {"path": "detail.gltf", "bake": False},
             {"id": "landscape", "path": "landscape.gltf", "bake": False},
@@ -1119,8 +1135,8 @@ def tour(cameras):
 if __name__ == "__main__":
     with_strata = WITH_STRATA
     OUT.mkdir(parents=True, exist_ok=True)
-    ta, td, lights, cameras, strata, switches, halls, extra_models = build(with_strata)
-    (OUT / "scene.json").write_text(json.dumps(recipe(ta, lights, cameras, with_strata, switches, halls, extra_models), indent=1))
+    ta, td, lights, cameras, strata, switches, halls, extra_models, mirrors = build(with_strata)
+    (OUT / "scene.json").write_text(json.dumps(recipe(ta, lights, cameras, with_strata, switches, halls, extra_models, mirrors), indent=1))
     (OUT / "tour.json").write_text(json.dumps(tour(cameras), indent=1))
     (OUT / "terra-ground.json").write_text(json.dumps(ground_snapshot()))
     print(f"museum: architecture {ta} triangles, detail {td}, lights {len(lights)}, cameras {len(cameras)}"

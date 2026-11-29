@@ -3505,7 +3505,7 @@ void Renderer3D::renderModels(int phase) {
         if (phase == 1 && !geometryMainView_) take = it.shadowRole != 2 && !blended && (it.vertexOverride.valid() || it.mat->shaderGraph || geometryBoxVisible(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax));
         // Reflection size cull (game.json "lod.reflectionCullPixels"): the
         // mirror is low-res and rippled, small rigid parts are not visible.
-        if (take && phase == 1 && !geometryMainView_ && reflectionCullPixels_ > 0.f && it.rigid &&
+        if (take && phase == 1 && !geometryMainView_ && !planarMirrorPass_ && reflectionCullPixels_ > 0.f && it.rigid &&
             it.joints < 0 && !it.vertexOverride.valid()) {
             const float diag = length(it.prim->boundsMax - it.prim->boundsMin);
             const float px = geometryErrorPixels(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax, diag,
@@ -3515,7 +3515,8 @@ void Renderer3D::renderModels(int phase) {
         // Kingston water: ground models must not cover the mirrored city.
         // This flat city puts the rainwater at y=.045. Fully submerged primitives
         // are omitted only from the reflection, retaining normal and shadow draws.
-        if (take && phase == 1 && !geometryMainView_) {
+        // Planar mirrors (any orientation) clip at their own plane instead.
+        if (take && phase == 1 && !geometryMainView_ && !planarMirrorPass_) {
             const auto center=(it.prim->boundsMin+it.prim->boundsMax)*.5f;
             const auto extent=(it.prim->boundsMax-it.prim->boundsMin)*.5f;
             const float top=it.world.transformPoint(center).y + std::abs(it.world.at(1,0))*extent.x + std::abs(it.world.at(1,1))*extent.y + std::abs(it.world.at(1,2))*extent.z;

@@ -307,6 +307,7 @@ void Renderer3D::shutdown() {
     lights.shutdown();
     lights.setTargetRetirement(nullptr);
     shutdownTrace();
+    shutdownPlanarMirrors();
     retireRenderTargets(shadowMap_);
     shadowMap_={};
     if(lineVB_.valid())dev_->destroyBuffer(lineVB_);
@@ -2315,6 +2316,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     hdrFrame_ = post_ && post_->linearScene();
     lights.setLinearScene(hdrFrame_);
     renderReflection();
+    renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
     debugMainDrawId_ = 0;
     const bool savedAuxiliary=auxiliaryModelPass_, savedProfiling=profiling_, savedDrawDebug=drawCallDebug_;
@@ -2440,6 +2442,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         // Read the first opaque pass while shading into a different target (no feedback).
         if (modelReflections_ && hdrFrame_ && traceActive()) { uploadFrameUniforms(false); renderModels(1); }
     }
+    drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
     bool any = false;
     for (auto& it : items_) {

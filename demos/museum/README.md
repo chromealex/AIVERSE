@@ -11,7 +11,7 @@ TerraWeave meadow grass, lit by the sun through the oculus with volumetric shaft
 | Hall 1 | 0 m | PBR materials: chrome, gold, brushed copper, lacquer, ceramic, walnut, steel, glass, emissive |
 | Hall 2 | 2.25 m | coloured point lights with baked shadows, neon strips |
 | Hall 3 | 4.5 m | dynamic GI: Cornell box, colour bleeding from the red and green walls |
-| Hall 4 | 6.75 m | glass and reflections: tinted glass on a mirror floor, mirror wall, chrome, SSR |
+| Hall 4 | 6.75 m | glass and reflections: tinted glass on a mirror floor (SSR), a true planar mirror on the back wall, chrome |
 | Hall 5 | 9 m | STRATA virtual geometry: three sculptures, 1.4 M triangles (GeometryScene, STRATA on); 38 m LOD gallery behind them |
 | Hall 6 | 1.125 m | animation area (12 x 12 m): VIVID digital humans — four portrait busts (skin, eyes, hair, idle face and expressions) and two walking figures (MotionWeave walk, IK feet, clip blending); a 30 m shooting range lane with firing line and backstop |
 | Dark room | 0 m | eye adaptation (auto exposure): dog-leg corridor off the atrium, dim exhibits, star ceiling |
@@ -112,6 +112,11 @@ sketchfab.com.
   `physics::stepCharacter` on a static Box3D mesh of the opaque architecture plus
   `render::CameraLook`; the window renders at the display's real pixel size. Recipes also accept
   `"geometryScene"` (GeometryScene with STRATA/HLOD) and per-model `"scale"`.
+- The mirror on the back wall of hall 4 is the engine's planar mirror (recipe `"planarMirrors"`,
+  `engine/render/PlanarMirror.h`): the hall is drawn once more from the camera reflected in the
+  mirror plane (clipped at the plane) into a 3/4-resolution target, only while the mirror is in view
+  and within 16 m; otherwise the polished panel behind it shows. Camera 8 `Hall4-Mirror` looks at it.
+  `run.command` regenerates the scene when the generator is newer than `scene/scene.json`.
 - Lighting: point lights in the static light grid with baked cube shadows (≤ 32 lights) instead of
   Luma. Luma's screen-space light buffer is capped at 32–64 k pixels (1/8 of 1080p), which looked
   pixelated and shimmered while moving; the grid is per-pixel at full resolution.
@@ -154,5 +159,7 @@ walked from the spawn around the sign and planter, up the ramp and into hall 2 (
 - The atrium shell, hall walls and ceilings use two-sided materials so they cast the sun shadow (the sun
   shadow pass culls back faces); the sun enters only through the oculus. STRATA sculptures are not in the
   baked point-shadow geometry, so they cast no point-light shadows.
+- The planar mirror does not show the PRISMA sky, particles or terrain/custom renderers (none in hall 4);
+  one mirror is rendered per frame.
 - Luma is not used: its screen buffer resolution is too low for close-up hero lighting.
 - Windows/Vulkan, Web and mobile are not checked; the only HUD is the time-of-day bar — the signs are the guide.

@@ -1,0 +1,171 @@
+{
+ "version": 1,
+ "strata": {
+  "enabled": true,
+  "select": "all",
+  "cooked": "strata/cooked",
+  "reflections": "main"
+ },
+ "instances": [
+  {
+   "id": "idol",
+   "model": "strata/idol.gltf",
+   "position": [
+    17.5,
+    9.8,
+    -3.2
+   ],
+   "rotation": [
+    0,
+    -25.0,
+    0
+   ],
+   "scale": [
+    1.25,
+    1.25,
+    1.25
+   ],
+   "strata": true
+  },
+  {
+   "id": "knot",
+   "model": "strata/knot.gltf",
+   "position": [
+    17.5,
+    9.8,
+    0.0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "strata": true
+  },
+  {
+   "id": "shell",
+   "model": "strata/shell.gltf",
+   "position": [
+    17.5,
+    9.8,
+    3.2
+   ],
+   "rotation": [
+    0,
+    25.0,
+    0
+   ],
+   "scale": [
+    1.6,
+    1.6,
+    1.6
+   ],
+   "strata": true
+  },
+  {
+   "id": "statue-strata-2m",
+   "model": "lod/statue.gltf",
+   "position": [
+    22.6,
+    9.22,
+    -1.7
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "strata": true
+  },
+  {
+   "id": "statue-strata-5m",
+   "model": "lod/statue.gltf",
+   "position": [
+    25.6,
+    9.22,
+    -1.7
+   ],
+   "rotation": [
+    0,
+    25.0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "strata": true
+  },
+  {
+   "id": "statue-strata-10m",
+   "model": "lod/statue.gltf",
+   "position": [
+    30.6,
+    9.22,
+    -1.7
+   ],
+   "rotation": [
+    0,
+    50.0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "strata": true
+  },
+  {
+   "id": "statue-strata-20m",
+   "model": "lod/statue.gltf",
+   "position": [
+    40.6,
+    9.22,
+    -1.7
+   ],
+   "rotation": [
+    0,
+    75.0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "strata": true
+  },
+  {
+   "id": "statue-strata-27.8m",
+   "model": "lod/statue.gltf",
+   "position": [
+    48.4,
+    9.22,
+    -1.7
+   ],
+   "rotation": [
+    0,
+    100.0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "strata": true
+  }
+ ]
+}
