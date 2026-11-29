@@ -1,0 +1,280 @@
+"""Museum textures: cast-concrete wall panels with real fixings, polished floor, wear decals, ground.
+
+Everything is anti-aliased (analytic shapes with a one-pixel soft edge, supersampled strokes) so
+mipmaps stay clean and close-ups (30 cm) hold up. Wear is not baked into tiling surfaces any more:
+floors stay clean and wear lives in alpha decals placed where people walk (thresholds, benches,
+the ramp walking line); see museum_arch.wear_decals.
+"""
+import math
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+import material_showcase as ms
+
+
+def _save(name, arr, mode=None):
+    ms.TEX.mkdir(parents=True, exist_ok=True)
+    data = np.clip(arr * 255 + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(data, mode).save(ms.TEX / name, optimize=False, compress_level=6)
+    return "textures/" + name
+
+
+def _resize(a, w, h):
+    """Bicubic resample of a periodic float field (keeps tiling, no blocky upsampling)."""
+    img = Image.fromarray(a.astype(np.float32), "F")
+    return np.asarray(img.resize((w, h), Image.BICUBIC), np.float32)
+
+
+def _noise(w, h, octaves, freq, persistence=0.55, aniso=(1.0, 1.0), base=1024):
+    return np.clip(_resize(ms.fbm(base, octaves, freq, persistence, aniso), w, h), 0, 1)
+
+
+def _smooth(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _normal(height_mm, mm_per_px):
+    """Tangent-space normal map from a height field in millimetres (periodic)."""
+    s = 1.0 / mm_per_px
+    dx = (np.roll(height_mm, -1, 1) - np.roll(height_mm, 1, 1)) * 0.5 * s
+    dy = (np.roll(height_mm, -1, 0) - np.roll(height_mm, 1, 0)) * 0.5 * s
+    n = np.stack([-dx, dy, np.ones_like(height_mm)], -1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    return n * 0.5 + 0.5
+
+
+def _blur(a, sigma):
+    """Periodic separable Gaussian blur (keeps the tile seamless)."""
+    r = max(1, int(math.ceil(sigma * 3)))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2); k /= k.sum()
+    out = np.zeros_like(a, dtype=np.float32)
+    for i, w in enumerate(k):
+        out += w * np.roll(a, i - r, 1)
+    a, out = out, np.zeros_like(out)
+    for i, w in enumerate(k):
+        out += w * np.roll(a, i - r, 0)
+    return out
+
+
+# ----------------------------------------------------------------------------------- walls
+
+TILE_U, TILE_V = 2.4, 1.8        # metres per tile: 2 x 2 cast panels of 1.2 x 0.9 m
+
+
+def concrete_panels(style="ties", name="blocks", w=2048, h=1536):
+    """Cast-concrete wall panels (2 x 2 per tile) with a regular fixing grid per panel.
+
+    ties  - light cast concrete, 3 x 2 cone tie holes per panel (12 mm deep cones, mortar plug,
+            faint staining halo and a short run-off streak under some holes);
+    dark  - charcoal panels, flush plugged ties (slight recess) on the same grid, water marks;
+    studs - trowelled microcement with domed chrome caps 60 mm in from each panel corner.
+    Returns (albedo, orm, normal) uris; the ORM red channel is real ambient occlusion."""
+    rng = np.random.default_rng({"ties": 77, "dark": 91, "studs": 53}[style])
+    mm = TILE_U * 1000 / w                                    # millimetres per pixel (~1.17)
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    xm, ym = x * mm, y * mm                                   # millimetres in the tile
+    pw, ph = 1200.0, 900.0
+    pu, pv = xm % pw, ym % ph                                 # position inside the panel (mm)
+    panel = (np.floor(xm / pw) + 2 * np.floor(ym / ph)).astype(int)
+    shade = (0.95 + 0.08 * rng.random(4))[panel]
+    cloud = _noise(w, h, 5, 2.5, 0.62)
+    blot = _noise(w, h, 4, 7, 0.6)
+    fine = _noise(w, h, 3, 60, 0.5, base=1024)
+    micro = _noise(w, h, 2, 220, 0.5, base=2048) if w >= 2048 else fine
+    # Panel joints: 8 mm V-groove (anti-aliased by the linear profile).
+    dj = np.minimum(np.minimum(pu, pw - pu), np.minimum(pv, ph - pv))
+    groove = np.clip(1 - dj / 4.0, 0, 1)                     # 1 in the joint, 0 beyond 4 mm
+    height = -3.0 * groove ** 1.5 + 0.06 * (micro - 0.5) + 0.25 * (fine - 0.5)
+    ao = 1 - 0.55 * groove
+    stain = np.zeros_like(x); metal = np.zeros_like(x); plug = np.zeros_like(x)
+    if style in ("ties", "dark"):
+        cols, rows = (150.0, 600.0, 1050.0), (225.0, 675.0)
+        for cx in cols:
+            for cy in rows:
+                d = np.hypot(pu - cx, pv - cy)
+                if style == "ties":
+                    ro, rb, depth = 16.0, 7.0, 12.0
+                    cone = np.clip((ro - d) / (ro - rb), 0, 1)       # 0 at the rim, 1 at the plug
+                    height += -depth * cone
+                    ao *= 1 - 0.65 * cone ** 1.3
+                    plug = np.maximum(plug, _smooth(rb + 0.8, rb - 0.8, d))
+                    halo = _smooth(45.0, 17.0, d) * 0.5
+                    # Short run-off streak below some holes (v grows downward in the texture).
+                    run = _smooth(14.0, 4.0, np.abs(pu - cx)) * _smooth(0, 20, pv - cy) * _smooth(160, 40, pv - cy)
+                    stain = np.maximum(stain, halo + 0.35 * run * (0.4 + 0.6 * fine))
+                else:
+                    r = 13.0
+                    disc = _smooth(r + 0.7, r - 0.7, d)
+                    height += -0.8 * disc
+                    ao *= 1 - 0.12 * _smooth(r + 1.5, r - 0.5, d) * (1 - _smooth(r - 0.5, r - 2.5, d))
+                    plug = np.maximum(plug, disc)
+                    stain = np.maximum(stain, _smooth(40.0, 14.0, d) * 0.35)
+    if style == "studs":
+        for cx in (60.0, pw - 60.0):
+            for cy in (60.0, ph - 60.0):
+                d = np.hypot(pu - cx, pv - cy)
+                r = 11.0
+                dome = np.sqrt(np.clip(1 - (d / r) ** 2, 0, 1))
+                height += 4.0 * dome
+                cap = _smooth(r + 0.7, r - 0.7, d)
+                metal = np.maximum(metal, cap)
+                ao *= 1 - 0.35 * _smooth(r + 5.0, r, d) * (1 - cap)         # contact shadow ring
+                stain = np.maximum(stain, _smooth(30.0, 12.0, d) * 0.25)
+    height = _blur(height, 0.6)                                # one-pixel anti-aliasing of edges
+    if style == "ties":
+        lin = 0.44 * shade * (0.82 + 0.26 * cloud - 0.18 * np.clip(blot - 0.55, 0, 1) + 0.05 * fine)
+        lin = lin * (1 - 0.18 * stain) * (1 - 0.25 * plug) + 0.02 * plug
+    elif style == "dark":
+        drip = _noise(w, h, 3, 5, 0.55, aniso=(1.0, 0.07))
+        lin = 0.07 * shade * (0.6 + 1.1 * cloud ** 2 + 0.3 * drip + 0.06 * fine)
+        lin = lin * (1 + 0.25 * plug) * (1 - 0.1 * stain)
+    else:
+        patch = np.clip((blot - 0.45) * 3.5, 0, 1) ** 1.5
+        speck = _smooth(0.6, 0.75, _noise(w, h, 3, 30))
+        lin = 0.30 * shade * (1.05 - 0.32 * patch - 0.12 * speck + 0.18 * cloud + 0.05 * fine)
+        lin = lin * (1 - 0.12 * stain)
+    lin = lin * (0.55 + 0.45 * ao) * (1 - 0.3 * groove)
+    rgb = np.stack([lin, lin * 0.99, lin * 0.97], -1)
+    rgb = rgb * (1 - metal[..., None]) + 0.82 * metal[..., None]
+    rough = np.clip(0.74 + 0.1 * fine + 0.08 * plug - 0.06 * stain, 0, 1)
+    if style == "studs":
+        rough = rough * 0.85
+    rough = rough * (1 - metal) + 0.18 * metal
+    ormap = np.stack([np.clip(ao, 0, 1), rough, metal], -1)
+    return (_save(f"{name}_albedo.png", ms.srgb(rgb)), _save(f"{name}_orm.png", ormap),
+            _save(f"{name}_normal.png", _normal(height, mm)))
+
+
+# ----------------------------------------------------------------------------------- floor
+
+FLOOR_TILE = 4.0                  # metres per floor tile (world-planar UVs: uv = xz / FLOOR_TILE)
+
+
+def polished_floor(size=2048):
+    """Polished concrete without baked wear: soft clouds, fine aggregate, smooth gloss variation.
+    Roughness stays in 0.17..0.32 so screen-space reflections never flip on/off in patches."""
+    big = _noise(size, size, 3, 2, base=1024)
+    mid = _noise(size, size, 4, 10, base=1024)
+    fine = ms.fbm(size, 3, 140)
+    agg = ms.fbm(size, 2, 320)
+    light = _smooth(0.66, 0.8, agg)
+    dark = _smooth(0.66, 0.8, 1 - agg)
+    lin = 0.072 + 0.03 * big + 0.018 * mid + 0.008 * fine + 0.016 * light - 0.01 * dark
+    rgb = np.stack([lin * 1.0, lin * 0.98, lin * 0.95], -1)
+    gloss = _noise(size, size, 3, 3, base=1024)
+    rough = np.clip(0.19 + 0.08 * gloss + 0.03 * fine + 0.02 * dark, 0.17, 0.32)
+    height = 0.15 * mid + 0.08 * fine - 0.12 * dark
+    mm = FLOOR_TILE * 1000 / size
+    return (_save("floor_albedo.png", ms.srgb(rgb)), _save("floor_orm.png", np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], -1)),
+            _save("floor_normal.png", _normal(height * 0.6, mm)))
+
+
+# ----------------------------------------------------------------------------------- wear
+
+def _strokes(w, h, rng, count, centers, length_px, width_px, angle_of, wrap_v=False, ss=3):
+    """Anti-aliased tapered strokes (scratches), drawn supersampled; returns float mask 0..1."""
+    W, H = w * ss, h * ss
+    img = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(img)
+    for _ in range(count):
+        cx, cy, spread = centers[rng.integers(len(centers))]
+        x = (cx + rng.normal(0, spread)) * W
+        y = (cy + rng.normal(0, spread)) * H
+        ang = angle_of(rng)
+        L = rng.uniform(*length_px) * ss
+        bend = rng.normal(0, 0.18)
+        peak = rng.uniform(0.35, 1.0)
+        wid = max(1, int(round(rng.uniform(*width_px) * ss)))
+        n = 10
+        pts = []
+        for k in range(n + 1):
+            t = k / n - 0.5
+            a = ang + bend * t
+            pts.append((x + math.cos(a) * L * t, y + math.sin(a) * L * t))
+        for k in range(n):                                       # taper: fade in, fade out
+            t = (k + 0.5) / n
+            val = int(255 * peak * math.sin(math.pi * t) ** 0.7)
+            offs = (0,) if not wrap_v else (-H, 0, H)
+            for o in offs:
+                d.line([(pts[k][0], pts[k][1] + o), (pts[k + 1][0], pts[k + 1][1] + o)], fill=val, width=wid)
+    img = img.filter(ImageFilter.GaussianBlur(ss * 0.35)).resize((w, h), Image.LANCZOS)
+    return np.asarray(img, np.float32) / 255
+
+
+def _smudges(w, h, rng, count, centers, ss=2):
+    """Soft dark rubber heel marks: short thick blurred strokes."""
+    W, H = w * ss, h * ss
+    img = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(img)
+    for _ in range(count):
+        cx, cy, spread = centers[rng.integers(len(centers))]
+        x, y = (cx + rng.normal(0, spread)) * W, (cy + rng.normal(0, spread)) * H
+        a = rng.random() * math.pi
+        L = rng.uniform(0.012, 0.035) * W
+        d.line([(x - math.cos(a) * L / 2, y - math.sin(a) * L / 2), (x + math.cos(a) * L / 2, y + math.sin(a) * L / 2)],
+               fill=int(rng.uniform(80, 200)), width=int(rng.uniform(0.004, 0.009) * W))
+    img = img.filter(ImageFilter.GaussianBlur(ss * 2.5)).resize((w, h), Image.LANCZOS)
+    return np.asarray(img, np.float32) / 255
+
+
+def scuff_decal(name="wear_scuff", size=1024, seed=5):
+    """Round wear patch for a threshold / bench / stair head: clustered scratches mostly along the
+    walking direction (texture v), a few heel marks, soft irregular edge. RGBA, straight alpha."""
+    rng = np.random.default_rng(seed)
+    y, x = (np.mgrid[0:size, 0:size].astype(np.float32) + 0.5) / size
+    edge = _noise(size, size, 3, 3, base=512)
+    r = np.hypot((x - 0.5) / 0.5, (y - 0.5) / 0.5)
+    mask = _smooth(1.0, 0.45, r + 0.45 * (edge - 0.5))
+    centers = [(0.5 + rng.normal(0, 0.12), 0.5 + rng.normal(0, 0.12), 0.12) for _ in range(5)]
+    along = lambda g: math.pi / 2 + g.normal(0, 0.35) if g.random() < 0.8 else g.random() * math.pi
+    s = _strokes(size, size, rng, 110, centers, (0.02 * size, 0.12 * size), (0.6, 1.4), along)
+    hair = _strokes(size, size, rng, 160, centers, (0.01 * size, 0.05 * size), (0.4, 0.8), along)
+    sm = _smudges(size, size, rng, 14, centers)
+    scratch = np.clip(s * 0.9 + hair * 0.45, 0, 1)
+    dull = 0.10 * mask * (0.5 + edge)                            # foot-traffic dulling haze
+    a = np.clip(mask * np.maximum(np.maximum(scratch * 0.75, sm * 0.45), dull), 0, 1)
+    col = np.where((sm * 0.45 > scratch * 0.75)[..., None], 0.035, 0.42)
+    col = np.broadcast_to(col, (size, size, 3)).copy()
+    col[..., 2] *= 0.96
+    return _save(f"{name}.png", np.concatenate([ms.srgb(col), a[..., None]], -1), "RGBA")
+
+
+def walkway_decal(name="wear_walkway", w=512, h=2048, seed=6):
+    """Strip along the ramp walking line (u across, v along; tiles in v): scratches and dulling
+    concentrated in the middle of the strip, fading out to both sides."""
+    rng = np.random.default_rng(seed)
+    u = (np.arange(w, dtype=np.float32) + 0.5) / w
+    across = _smooth(0.0, 0.35, u) * _smooth(1.0, 0.65, u)
+    var = _noise(w, h, 3, 4, base=512)
+    mask = across[None, :] * (0.55 + 0.45 * var)
+    centers = [(0.5, k / 8 + 0.0625, 0.08) for k in range(8)]
+    along = lambda g: math.pi / 2 + g.normal(0, 0.18)
+    s = _strokes(w, h, rng, 260, centers, (0.02 * h, 0.08 * h), (0.6, 1.3), along, wrap_v=True)
+    hair = _strokes(w, h, rng, 300, centers, (0.008 * h, 0.03 * h), (0.4, 0.8), along, wrap_v=True)
+    scratch = np.clip(s * 0.8 + hair * 0.4, 0, 1)
+    a = np.clip(mask * np.maximum(scratch * 0.7, 0.09 * var), 0, 1)
+    col = np.full((h, w, 3), 0.42, np.float32)
+    return _save(f"{name}.png", np.concatenate([ms.srgb(col), a[..., None]], -1), "RGBA")
+
+
+# ----------------------------------------------------------------------------------- outside
+
+def ground_tiles(size=1024):
+    """Meadow ground (tinted by vertex colour) and large plaza paving slabs."""
+    g1 = ms.fbm(size, 4, 6); g2 = ms.fbm(size, 3, 40); g3 = ms.fbm(size, 2, 150)
+    lin = 0.55 + 0.25 * g1 + 0.15 * g2 + 0.1 * g3
+    grass = _save("ground_albedo.png", ms.srgb(np.stack([lin * 0.9, lin, lin * 0.8], -1) * 0.45))
+    # Paving: 1.2 x 1.2 m slabs, 4 x 4 per 4.8 m tile, 5 mm joints.
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) * (4800.0 / size)
+    px, py = x % 1200, y % 1200
+    dj = np.minimum(np.minimum(px, 1200 - px), np.minimum(py, 1200 - py))
+    joint = _smooth(5.0, 1.0, dj)
+    slab = (np.floor(x / 1200) * 7 + np.floor(y / 1200) * 13) % 5
+    tone = 0.30 + 0.025 * slab + 0.05 * g1 + 0.03 * g3
+    tone = tone * (1 - 0.6 * joint)
+    pave = _save("paving_albedo.png", ms.srgb(np.stack([tone, tone * 0.97, tone * 0.92], -1)))
+    h = -2.5 * joint + 0.3 * g3
+    pn = _save("paving_normal.png", _normal(h, 4800.0 / size))
+    return grass, pave, pn
