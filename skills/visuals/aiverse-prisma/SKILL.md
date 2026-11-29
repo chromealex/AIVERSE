@@ -37,7 +37,11 @@ the display-referred scene at any uv. Details and limits: `docs/prisma.md` § St
 `rayDistance`, `shadowRays`, `samplesPerPixel`, `temporal`, `ssrAccept`. Needs HDR + a ray tracing device with
 bindless textures; elsewhere it reports why it is inactive and the frame is unchanged. Example and limits:
 `docs/prisma.md` ("Ray-traced reflections"), `docs/handoffs/rt-reflections-2026-11-29.md`; test on any scene with
-`tools/renderbench/rt_reflections.command <scene.json>`.
+`tools/renderbench/rt_reflections.command <scene.json>`. Reflections of reflections: `bounces` 1..4 (tier cap
+High 4 / Medium 2 / Low 1, `bounceMaxRoughness`); denoiser on by default (`denoise`, `denoiseIterations`,
+`historyFrames`, `fireflyClamp`): temporal with virtual-point reprojection + a-trous sized by the GGX lobe +
+depth/normal upsample, history per camera. Example `{"type":"rayTracedReflections","mode":"hybrid","bounces":2,
+"denoise":true}`; sweeps `rt_reflections.command "" denoise|bounces`; `docs/handoffs/rt-denoise-2026-11-29.md`.
 
 ## Native C++ integration
 
