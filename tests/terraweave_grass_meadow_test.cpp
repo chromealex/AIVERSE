@@ -130,7 +130,7 @@ int main() {
         // All three meadow species use three segments (5 main triangles).
         // Four basal leaves grow from each accepted root at this tier.
         assert(uint64_t(triangles(*a,0))*5==uint64_t(triangles(*stems,0))*9);
-        assert(a->materials.size()==1&&a->materials[0].vertexColors&&a->materials[0].castShadow&&a->materials[0].receiveShadow&&a->materials[0].thinTransmission>0.f);
+        assert(a->materials.size()==1&&a->materials[0].vertexColors&&a->materials[0].castShadow&&a->materials[0].receiveShadow&&a->materials[0].subsurface.preset=="grass"&&a->materials[0].subsurface.thinTransmission>0.f);
         assert(triangles(*a,0)<=uint64_t(q.maxBladesPerPatch)*meadowBladeTriangleBound(q.bladeSegments));
         float minY=1e9f,maxY=-1e9f;std::set<uint32_t> colours;
         for(const auto& v:a->vertices){minY=std::min(minY,v.pos.y);maxY=std::max(maxY,v.pos.y);colours.insert(v.color);}

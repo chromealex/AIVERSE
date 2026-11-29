@@ -24,3 +24,5 @@ Read `docs/lightbake.md`; probe GI `docs/probe-gi.md` (target mid-range Android 
 Runtime library: none. Workflow over the engine graphics tools.
 
 For UV-free imported or Modeling/CSG meshes, generate a world-space graph with `material_triplanar` (colour map, optional +Y tangent normal map and repeat length in metres). Save its returned material in the library with `material_set` and assign it to the exported or imported model with `material_apply`. See the triplanar section of `docs/shader-graph.md`.
+
+Material graphs may also drive the universal subsurface block (`docs/subsurface.md`): outputs `subsurfaceColor` (rgb scatter tint), `thickness` (red channel 0..1, scales the block thickness) and `transmission` (red channel 0..1, thin-sheet fraction). Without a `subsurface` block on the material they make a thin sheet; with one they override its values per pixel. Check on a back-lit screenshot.

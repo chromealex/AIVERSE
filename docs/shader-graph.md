@@ -211,3 +211,12 @@ In Studio's Material Library choose **New material**, then the **triplanar** pre
 The colour scale is fixed in world metres, including on rotated and nonuniformly scaled rigid models. Translating an object moves it through the projected texture. Each plane uses a right-handed basis for each face sign. The fourth power of the geometric normal weights blends the three samples. Normal detail uses the same bases and a neutral tangent normal preserves the geometric shading normal. Per fragment this costs three colour samples and optionally three linear normal samples. It needs no mesh UV or tangent stream.
 
 The MCP operation `material_triplanar {colorMap, normalMap?, repeatMetres?}` returns an ordinary material with an editable Shader Graph. Persist it with `material_set`, then apply it with `material_apply`. Existing authoring tools can inspect and edit the graph, and asset dependency tools discover the normal texture and colour texture through normal sampleTexture nodes.
+
+## Material subsurface outputs (2026-11-29)
+
+Material graphs may provide `outputs.subsurfaceColor` (rgb scatter tint), `outputs.thickness` (red channel,
+0..1 scale of the block thickness) and `outputs.transmission` (red channel, 0..1 thin-sheet fraction). They
+override the material's universal subsurface block per pixel ([subsurface.md](subsurface.md)); a material
+without a block gets a thin sheet. They exist only in the SUBSURFACE shader permutation, so graphs without
+them compile exactly as before.
+

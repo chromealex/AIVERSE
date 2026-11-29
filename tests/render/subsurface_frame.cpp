@@ -25,6 +25,7 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -423,10 +424,60 @@ int aiverseMain(int argc, char** argv) {
         for (const auto& name : subsurfacePresetNames()) {
             Material m = plain; m.baseColor = {0.8f, 0.8f, 0.8f, 1};
             m.subsurface = subsurfacePreset(name);
-            evidence("preset-" + name + "-sphere-backsun", host.shot(m, backSun, "sphere"));
+            // Volume presets are authored for small objects (centimetres); the test objects are about a metre,
+            // so thickness and mean free path are scaled together (same thickness / mfp look) to the object.
+            Material scaled = m;
+            if (scaled.subsurface.mode == SubsurfaceMode::Volume && scaled.subsurface.thickness > 0) {
+                const float k = 2.4f / scaled.subsurface.thickness;
+                scaled.subsurface.thickness *= k;
+                scaled.subsurface.mfp = scaled.subsurface.mfp * k;
+            }
+            evidence("preset-" + name + "-sphere-shadowed", host.shot(scaled, shadowed, "sphere"));
             evidence("preset-" + name + "-leaf-lamp", host.shot(m, lamp));
-            evidence("preset-" + name + "-box-shadowed", host.shot(m, shadowed, "box"));
+            evidence("preset-" + name + "-box-shadowed", host.shot(scaled, shadowed, "box"));
         }
+    // ---- relative cost on this device: 64 leaves, none vs foliage (AIVERSE_SSS_PERF=1, software GPU here)
+    if (std::getenv("AIVERSE_SSS_PERF")) {
+        Material leafMat = plain; leafMat.baseColor = {0.35f, 0.7f, 0.25f, 1};
+        Material sss = leafMat; sss.subsurface = subsurfacePreset("foliage");
+        for (const Material* m : {&leafMat, &sss, &leafMat, &sss}) {
+            auto model = leaf(*m);
+            uploadModel(*dev, *model);
+            Renderer3D r;
+            r.init(*dev);
+            r.setShadowQuality(ShadowQuality::Medium);
+            r.setMaterialQuality(MaterialQuality::High);
+            r.lights.setQuality(LightQuality::High);
+            r.lighting.sunDir = normalize(float3{0.2f, 0.4f, -1});
+            Camera cam; cam.target = {0, 0, 0}; cam.distance = 14; cam.fovY = 0.9f; cam.zNear = 0.1f; cam.zFar = 100;
+            constexpr int frames = 24, side = 256;
+            double total = 0;
+            for (int f = 0; f < frames + 4; ++f) {
+                const auto t0 = std::chrono::steady_clock::now();
+                dev->beginFrame(side, side);
+                r.beginScene(cam, side, side);
+                for (int k = 0; k < 4; ++k) {
+                    PointLight l; l.pos = {float(k % 2) * 6 - 3, 0.5f, -2}; l.radius = 6; l.intensity = 1.5f;
+                    r.lights.add(l);
+                }
+                for (int i = 0; i < 64; ++i) {
+                    ModelDraw d; d.model = model.get(); d.persistentId = uint64_t(100 + i);
+                    d.world = mat4::translate({float(i % 8) * 1.4f - 4.9f, float(i / 8) * 1.4f - 4.9f, float(i % 3) * 0.3f});
+                    r.drawModel(d);
+                }
+                gfx::PassDesc pass{};
+                r.render(pass);
+                dev->endPass();
+                dev->endFrame();
+                dev->waitForResourceIdle();
+                if (f >= 4) total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            }
+            std::printf("[subsurface] perf %s: %.2f ms/frame (64 leaves, 256x256, 4 lamps, %s)\n",
+                        m == &sss ? "foliage" : "none   ", total / frames, dev->info().name.c_str());
+            r.shutdown();
+            releaseModel(*dev, *model);
+        }
+    }
 #endif
     dev->waitForResourceIdle();
     dev.reset();

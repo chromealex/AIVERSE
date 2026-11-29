@@ -177,6 +177,7 @@ Imported materials keep their PBR values. Overrides per material name, `"*"` for
 | `color` | base colour factor `[r,g,b(,a)]` (linear) |
 | `metallic`, `roughness` | factors (multiplied with the metallic-roughness texture) |
 | `shadowDiffusion` | Extra received sun-shadow blur radius, 0..1 world units; default 0. Medium/High shadow tiers only; independent of roughness. |
+| `subsurface` | Universal subsurface / translucency block: a preset (`foliage`, `grass`, `skin`, `wax`, `marble`, `jade`, `snow`, `ice`, `cloth_thin`, `paper`, `lampshade`, `plastic`, `fruit`) or `{preset, mode, ...}`. Sun, lamps, light grid and ambient. MCP `material_subsurface_catalog` lists keys, ranges and presets; see [subsurface.md](subsurface.md). Replaces the five keys below when its mode is not `none`. |
 | `thinTransmission` | Direct diffuse transmission for thin PBR leaves/cloth, 0..1; default 0. Independent of artistic SSS. |
 | `sssStrength` | Artistic subsurface diffuse response, 0..1; default 0 (disabled). |
 | `sssColor` | Linear RGB scattering tint; default [1,1,1]. |
