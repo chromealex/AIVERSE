@@ -2,10 +2,21 @@
   <img src="docs/images/aiverse-logo-original.png" alt="AIVERSE" width="480">
 </p>
 
+<p align="center">
+  <img alt="Release 3.1.0" src="https://img.shields.io/badge/release-3.1.0-2ea44f">
+  <img alt="307 agent skills" src="https://img.shields.io/badge/agent%20skills-307-d97757">
+  <img alt="161 libraries" src="https://img.shields.io/badge/libraries-161-6a3de8">
+  <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
+</p>
+
+<p align="center">
+  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-chromealex.github.io%2FAIVERSE-2ea44f?style=for-the-badge"></a>
+</p>
+
 <h3 align="center">Eine Game-Engine für jedes Genre, in der ein KI-Agent das Spiel aus Daten baut, nicht aus Code</h3>
 
 <p align="center">
-  jedes Genre · vollständige RTS- und FPS-Module · 88 Mechanik-Bibliotheken · deterministische Simulation · ~190 MCP-Tools · 6 Plattformen
+  jedes Genre · vollständige RTS- und FPS-Module · 161 Mechanik-Bibliotheken · deterministische Simulation · ~190 MCP-Tools · 6 Plattformen
 </p>
 
 <p align="center">
@@ -33,26 +44,29 @@
 
 ---
 
-## Screenshots
+## 📸 Screenshots
 
 <p align="center">
-  <img src="docs/images/readme/sponza.jpg" alt="Sponza" width="860"><br>
-  <sub>Sponza: PBR, Schatten, Ambient Occlusion</sub>
+  <img src="docs/images/readme/alpine-valley.jpg" alt="Alpine valley: terrain, water and forest" width="860">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/sponza-light-shafts.png" alt="Sponza light shafts" width="860"><br>
-  <sub>Lichtstrahlen im Dunst: aus / an</sub>
+  <img src="docs/images/readme/sponza-night.jpg" alt="Sponza at night: PBR materials, particles and light" width="420">
+  <img src="docs/images/readme/planets-coasts.jpg" alt="Spherical planet with generated coastlines" width="420">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/city-roads.jpg" alt="City" width="860"><br>
-  <sub>Stadt, von einem Agenten mit den Skills <code>aiverse-roads</code> und <code>aiverse-city-blocks</code> gebaut: Spline-Straßen, Zebrastreifen, Blöcke</sub>
+  <img src="docs/images/readme/rts-fps-campaign.png" alt="Campaign encounter: RTS HUD and first-person view" width="420">
+  <img src="docs/images/readme/nereid-river.jpg" alt="River with reflections and fog" width="420">
+</p>
+
+<p align="center">
+  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the aiverse-roads and aiverse-city-blocks skills" width="860">
 </p>
 
 ---
 
-## Kurz gesagt
+## ✨ Kurz gesagt
 
 **AIVERSE** ist eine von Grund auf neu geschriebene C++20-Engine mit einem einzigen Ziel: Ein Spiel
 **jedes Genres** soll man **beschreiben** können, statt es von Null an zu programmieren.
@@ -70,7 +84,7 @@ Store-Builds erzeugt.
 
 ---
 
-## Warum es sie gibt
+## 💡 Warum es sie gibt
 
 Schwierig an einem Spiel ist nicht die Grafik. Schwierig ist, was darunter liegt: Bewegung, Kampf, KI,
 Netzwerk, Balancing, Progression. Universelle Engines liefern einen Renderer und überlassen Ihnen den Rest.
@@ -78,7 +92,7 @@ AIVERSE liefert die Mechaniken selbst – und macht das Spiel zu etwas, an dem e
 
 | Problem | Wie AIVERSE es löst |
 |---|---|
-| **Universelle Engines liefern kein Gameplay.** Unity, Unreal und Godot bieten Rendering und Physik; Wegfindung für Massen, Kampf mit Kombos und Paraden, Gegner-KI, Zugreihenfolge, Kartenregeln, Wirtschaft – das schreibt jedes Studio monatelang selbst. | Mechaniken sind die Bausteine der Engine: vollständige RTS- und FPS-Module plus 88 deterministische Bibliotheken für andere Genres. Sie werden mit Daten konfiguriert und, wenn das nicht reicht, mit Lua oder projekteigenem C++ erweitert. |
+| **Universelle Engines liefern kein Gameplay.** Unity, Unreal und Godot bieten Rendering und Physik; Wegfindung für Massen, Kampf mit Kombos und Paraden, Gegner-KI, Zugreihenfolge, Kartenregeln, Wirtschaft – das schreibt jedes Studio monatelang selbst. | Mechaniken sind die Bausteine der Engine: vollständige RTS- und FPS-Module plus 161 deterministische Bibliotheken für andere Genres. Sie werden mit Daten konfiguriert und, wenn das nicht reicht, mit Lua oder projekteigenem C++ erweitert. |
 | **Klassische Engines sind für KI-Agenten unpraktisch.** Binäre Szenen, alles über eine GUI, kein schnelles Feedback – der Agent arbeitet blind. | Ein Projekt besteht aus lesbaren Textdateien. ~190 MCP-Tools decken Karten, Regeln, Terrain, UI, Effekte, Beleuchtung und Builds ab. Der Agent prüft seine Arbeit selbst: Bot-Matches, Szenarien mit Bestanden/Durchgefallen-Prüfungen, Balancing-Matrizen, ein Regel-Linter mit „did you mean…“-Hinweisen, Screenshots. |
 | **Multiplayer heißt endlose Desyncs.** Ein einziges `float` genügt, damit ein Match zwischen iPhone und Android auseinanderläuft. | Die Simulation ist überall bitgenau identisch: Festkomma statt Gleitkomma, eigener Zufallsgenerator, Prüfsummen. Die CI vergleicht bei jedem Push Matches auf Linux x64/ARM64, Windows und macOS. Über das Netz gehen nur Befehle; es gibt Lockstep mit Rollback und einen Server mit Matchmaking und Entscheidungen anhand von Replays. |
 | **Mobile GPUs sind schwach, das Spiel soll trotzdem gut aussehen.** | Jede teure Funktion – Schatten, Partikel, Terrain, Post-Effekte – hat Qualitätsstufen und passt sich der GPU an, von alten Mali- und Adreno-Chips bis Apple Silicon. |
@@ -88,7 +102,7 @@ AIVERSE liefert die Mechaniken selbst – und macht das Spiel zu etwas, an dem e
 
 ---
 
-## Jedes Genre
+## 🧭 Jedes Genre
 
 Zwei Genres haben vollständige Engine-Module mit Editor, Bots und Vorlagen. Alles andere wird aus den
 Mechanik-Bibliotheken zusammengesetzt – jede deterministisch, getestet, mit Speichern/Wiederherstellen und
@@ -110,12 +124,12 @@ validierbarer Konfiguration.
 | **Rennspiele, Fahrzeuge** | `vehicle-controllers`: Autos (Drehmoment, Gänge, Traktion, Drift), Panzer, Hovercrafts, Flugzeuge, Sitze, Schadenszonen; Rennsitzung: Startaufstellung, Countdown, Checkpoints in Reihenfolge, Runden, Platzierungen, Falschfahrt, Renn-Bots; `race`-Block der Karte in jedem Projekt, gemeinsames HUD und Verfolgerkamera, 2 Vorlagen |
 | **Jedes Mobile-Spiel** | `aiverse::meta` und LiveOps, Tutorials, UI-Bildschirme, Store- und Werbe-Plugins |
 
-Sportspiele, Boote, Boxenstopps und Strafen stehen noch auf der [Roadmap](docs/genre-mechanics-roadmap.md). Vollständige
+Boote und Boxenstopps stehen noch auf der [Roadmap](docs/genre-mechanics-roadmap.md). Sportregeln sind bereits im Paket `sports-rules` enthalten. Vollständige
 Liste der Bibliotheken: [`libraries/catalog.json`](libraries/catalog.json) und [Genre-Pakete](docs/mechanics-packages.md).
 
 ---
 
-## Funktionsweise
+## ⚙️ Funktionsweise
 
 ```mermaid
 flowchart LR
@@ -150,7 +164,7 @@ hinzu, nie als Sonderfall für ein bestimmtes Spiel.
 
 ---
 
-## Umstieg von Unity
+## 🔁 Umstieg von Unity
 
 Richten Sie den Importer auf ein Unity-Projekt und erhalten Sie ein AIVERSE-Projekt. Assets, Szenen und Parameter werden automatisch übernommen; alles andere landet in einem Bericht, anhand dessen ein Agent die Portierung über MCP abschließt. Auch im Editor unter **Projekt → Engine-Projekt importieren** und per MCP mit `port_scan` / `port_import` / `port_report` / `port_resolve`.
 
@@ -175,7 +189,7 @@ Der Bericht markiert jedes Element als exakt, näherungsweise oder nicht überno
 
 ---
 
-## Fertige Vorlagen
+## 🎮 Fertige Vorlagen
 
 Jede Vorlage ist ein vollständig spielbares Spiel mit Bots. Im Editor öffnen und direkt loslegen.
 
@@ -193,7 +207,7 @@ Vorlagen sind Pakete des [Katalogs](https://chromealex.github.io/AIVERSE/catalog
 
 ---
 
-## Was drinsteckt
+## 🧩 Was drinsteckt
 
 <table>
 <tr>
@@ -202,7 +216,7 @@ Vorlagen sind Pakete des [Katalogs](https://chromealex.github.io/AIVERSE/catalog
 **Gameplay**
 - ECS-Simulation in Festkomma, Replays, Snapshots für Rollback
 - Genre-Module: RTS (Wirtschaft, Bau, Armeen, KI) und FPS (autoritativer Server, große Welten)
-- 88 Bibliotheken: Bewegung, Kampf, Waffen, Sinne, Dialoge, Züge, Karten, Rätsel, Runs, Rhythmus, Produktion
+- 161 Bibliotheken: Bewegung, Kampf, Waffen, Sinne, Dialoge, Züge, Karten, Rätsel, Runs, Rhythmus, Produktion
 - Wegfindung: A\*, HPA\*, Flow Fields, Navmesh, ORCA/RVO2
 - Terrain mit Steigungen und Sichtlinie, Karten bis 2048², kugelförmige Planeten
 - Trigger, Lua 5.4, native C++-Module
@@ -247,7 +261,7 @@ Vorlagen sind Pakete des [Katalogs](https://chromealex.github.io/AIVERSE/catalog
 
 ---
 
-## Schnellstart
+## 🚀 Schnellstart
 
 **1. Engine bauen** (macOS; benötigt Xcode und CMake):
 
@@ -293,7 +307,7 @@ Winterkarte, prüfe das Balancing von drei Fraktionen mit Bots und baue eine Web
 
 ---
 
-## Status
+## 📊 Status
 
 Die Engine wird aktiv weiterentwickelt. Bereits geprüft:
 
@@ -308,7 +322,7 @@ Details je Subsystem unter
 
 ---
 
-## Dokumentation
+## 📚 Dokumentation
 
 Die Referenzdokumente sind auf Englisch. Die Übersicht, der Spiel-Assistent, der Umstieg von Unity und die Genre-Pakete gibt es auch auf Deutsch.
 
@@ -327,7 +341,7 @@ Die Referenzdokumente sind auf Englisch. Die Übersicht, der Spiel-Assistent, de
 | [AGENTS.md](AGENTS.md) | Regeln für Agenten, die die Engine selbst ändern |
 | [Umstieg von Unity](docs/de/engine-import.md) | Szenen, Prefabs und Assets importieren, Logik mit einem Agenten portieren |
 
-## Lizenz
+## 📄 Lizenz
 
 [MIT](LICENSE). Drittanbieter-Bibliotheken liegen mit ihren eigenen Lizenzen in `third_party/` (unter anderem MIT, MIT-0, BSD, ISC, zlib, OFL, CC0 und CC-BY). Originale Assets kommerzieller Spiele sind nicht enthalten: Die Importer
 lesen sie aus Ihrer eigenen Kopie.

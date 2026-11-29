@@ -2,10 +2,21 @@
   <img src="docs/images/aiverse-logo-original.png" alt="AIVERSE" width="480">
 </p>
 
+<p align="center">
+  <img alt="Release 3.1.0" src="https://img.shields.io/badge/release-3.1.0-2ea44f">
+  <img alt="307 agent skills" src="https://img.shields.io/badge/agent%20skills-307-d97757">
+  <img alt="161 libraries" src="https://img.shields.io/badge/libraries-161-6a3de8">
+  <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
+</p>
+
+<p align="center">
+  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-chromealex.github.io%2FAIVERSE-2ea44f?style=for-the-badge"></a>
+</p>
+
 <h3 align="center">모든 장르를 위한 게임 엔진. AI 에이전트가 코드가 아닌 데이터로 게임을 만듭니다</h3>
 
 <p align="center">
-  모든 장르 · 완전한 RTS 및 FPS 모듈 · 88개 메커닉 라이브러리 · 결정론적 시뮬레이션 · 약 190개 MCP 도구 · 6개 플랫폼
+  모든 장르 · 완전한 RTS 및 FPS 모듈 · 161개 메커닉 라이브러리 · 결정론적 시뮬레이션 · 약 190개 MCP 도구 · 6개 플랫폼
 </p>
 
 <p align="center">
@@ -33,26 +44,29 @@
 
 ---
 
-## 스크린샷
+## 📸 스크린샷
 
 <p align="center">
-  <img src="docs/images/readme/sponza.jpg" alt="Sponza" width="860"><br>
-  <sub>Sponza: PBR, 그림자, 앰비언트 오클루전</sub>
+  <img src="docs/images/readme/alpine-valley.jpg" alt="Alpine valley: terrain, water and forest" width="860">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/sponza-light-shafts.png" alt="Sponza light shafts" width="860"><br>
-  <sub>안개 속 빛줄기: 끔 / 켬</sub>
+  <img src="docs/images/readme/sponza-night.jpg" alt="Sponza at night: PBR materials, particles and light" width="420">
+  <img src="docs/images/readme/planets-coasts.jpg" alt="Spherical planet with generated coastlines" width="420">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/city-roads.jpg" alt="City" width="860"><br>
-  <sub>에이전트가 <code>aiverse-roads</code>와 <code>aiverse-city-blocks</code> 스킬로 만든 도시: 스플라인 도로, 횡단보도, 블록</sub>
+  <img src="docs/images/readme/rts-fps-campaign.png" alt="Campaign encounter: RTS HUD and first-person view" width="420">
+  <img src="docs/images/readme/nereid-river.jpg" alt="River with reflections and fog" width="420">
+</p>
+
+<p align="center">
+  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the aiverse-roads and aiverse-city-blocks skills" width="860">
 </p>
 
 ---
 
-## 요약
+## ✨ 요약
 
 **AIVERSE**는 단 하나의 목표를 위해 처음부터 작성한 C++20 엔진입니다. **어떤 장르**의 게임이든
 처음부터 프로그래밍하지 않고 **설명하는 것**만으로 만들 수 있어야 한다는 것입니다.
@@ -67,7 +81,7 @@
 
 ---
 
-## 왜 필요한가
+## 💡 왜 필요한가
 
 게임 개발을 어렵게 만드는 것은 그래픽이 아닙니다. 어려운 것은 그 아래에 있는 이동, 전투, AI, 네트워크,
 밸런스, 성장 시스템입니다. 범용 엔진은 렌더러만 주고 나머지는 모두 개발자에게 맡깁니다. AIVERSE는
@@ -75,7 +89,7 @@
 
 | 문제 | AIVERSE의 해결 방식 |
 |---|---|
-| **범용 엔진은 게임플레이를 제공하지 않습니다.** Unity, Unreal, Godot는 렌더링과 물리를 제공하지만, 대규모 길찾기, 콤보와 패리가 있는 전투, 적 AI, 턴 순서, 카드 규칙, 경제는 모든 스튜디오가 몇 달씩 직접 작성합니다. | 메커닉이 곧 엔진의 구성 요소입니다. 완전한 RTS·FPS 모듈과 다른 장르를 위한 88개의 결정론적 라이브러리. 데이터로 설정하고, 부족하면 Lua나 프로젝트 자체 C++로 확장합니다. |
+| **범용 엔진은 게임플레이를 제공하지 않습니다.** Unity, Unreal, Godot는 렌더링과 물리를 제공하지만, 대규모 길찾기, 콤보와 패리가 있는 전투, 적 AI, 턴 순서, 카드 규칙, 경제는 모든 스튜디오가 몇 달씩 직접 작성합니다. | 메커닉이 곧 엔진의 구성 요소입니다. 완전한 RTS·FPS 모듈과 다른 장르를 위한 161개의 결정론적 라이브러리. 데이터로 설정하고, 부족하면 Lua나 프로젝트 자체 C++로 확장합니다. |
 | **기존 엔진은 AI 에이전트에게 불편합니다.** 바이너리 씬, 모든 것이 GUI를 거치고 빠른 피드백이 없어 에이전트는 눈을 감고 일합니다. | 프로젝트는 읽을 수 있는 텍스트 파일입니다. 약 190개의 MCP 도구가 맵, 규칙, 지형, UI, 이펙트, 조명, 빌드를 다룹니다. 에이전트는 결과를 스스로 검증합니다. 봇 대전, 합격/불합격 판정이 있는 시나리오, 밸런스 매트릭스, "did you mean…" 힌트를 주는 규칙 린터, 스크린샷. |
 | **멀티플레이는 끝없는 동기화 오류입니다.** `float` 하나만으로 iPhone과 Android의 경기가 어긋나기 시작합니다. | 시뮬레이션은 어디서나 비트 단위로 동일합니다. 부동소수점 대신 고정소수점, 자체 난수 생성기, 체크섬. CI가 푸시할 때마다 Linux x64/ARM64, Windows, macOS의 경기를 비교합니다. 네트워크로는 명령만 전송되며, 롤백 락스텝과 매치메이킹 및 리플레이 판정을 갖춘 서버가 있습니다. |
 | **모바일 GPU는 약하지만 게임은 아름다워야 합니다.** | 그림자, 파티클, 지형, 포스트 이펙트 등 비용이 큰 모든 기능에는 품질 단계가 있으며, 오래된 Mali와 Adreno부터 Apple Silicon까지 GPU에 맞춰 자동 조정됩니다. |
@@ -85,7 +99,7 @@
 
 ---
 
-## 모든 장르
+## 🧭 모든 장르
 
 두 장르에는 에디터, 봇, 템플릿을 갖춘 완전한 엔진 모듈이 있습니다. 나머지는 메커닉 라이브러리를 조합해
 만듭니다. 각 라이브러리는 결정론적이고 테스트되었으며, 저장/복원을 지원하고 검증 가능한 설정을 갖습니다.
@@ -106,12 +120,12 @@
 | **레이싱, 탈것** | `vehicle-controllers`: 자동차(토크, 기어, 접지력, 드리프트), 전차, 호버크래프트, 비행기, 좌석, 피해 구역; 레이스 세션: 출발 그리드, 카운트다운, 순서대로 통과하는 체크포인트, 랩, 순위, 역주행, 레이싱 봇; 모든 프로젝트에서 쓰는 맵 `race` 블록, 공통 HUD와 추격 카메라, 템플릿 2개 |
 | **모든 모바일 게임** | `aiverse::meta`와 LiveOps, 튜토리얼, UI 화면, 스토어와 광고 플러그인 |
 
-스포츠 게임, 보트, 피트 스톱과 페널티는 아직 [로드맵](docs/genre-mechanics-roadmap.md)에 있습니다. 전체 라이브러리 목록:
+보트와 피트 스톱은 아직 [로드맵](docs/genre-mechanics-roadmap.md)에 있습니다. 스포츠 규칙은 `sports-rules`로 제공됩니다. 전체 라이브러리 목록:
 [`libraries/catalog.json`](libraries/catalog.json) 및 [장르 패키지](docs/mechanics-packages.md).
 
 ---
 
-## 작동 방식
+## ⚙️ 작동 방식
 
 ```mermaid
 flowchart LR
@@ -145,7 +159,7 @@ flowchart LR
 
 ---
 
-## Unity에서 넘어오기
+## 🔁 Unity에서 넘어오기
 
 임포터에 Unity 프로젝트를 지정하면 AIVERSE 프로젝트가 만들어집니다. 에셋, 씬, 파라미터는 자동으로 옮겨지고, 나머지는 보고서에 정리되어 에이전트가 MCP로 이전을 마무리합니다. 에디터의 **프로젝트 → 엔진 프로젝트 가져오기**와 MCP `port_scan` / `port_import` / `port_report` / `port_resolve`로도 쓸 수 있습니다.
 
@@ -170,7 +184,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 ---
 
-## 바로 쓸 수 있는 템플릿
+## 🎮 바로 쓸 수 있는 템플릿
 
 모든 템플릿은 봇과 함께 완전히 플레이할 수 있는 게임입니다. 에디터에서 열고 바로 수정하면 됩니다.
 
@@ -188,7 +202,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 ---
 
-## 구성 요소
+## 🧩 구성 요소
 
 <table>
 <tr>
@@ -197,7 +211,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 **게임플레이**
 - 고정소수점 ECS 시뮬레이션, 리플레이, 롤백용 스냅샷
 - 장르 모듈: RTS(경제, 건설, 군대, AI)와 FPS(권한 서버, 대형 월드)
-- 88개 라이브러리: 이동, 전투, 무기, 감각, 대화, 턴, 카드, 퍼즐, 런, 리듬, 생산
+- 161개 라이브러리: 이동, 전투, 무기, 감각, 대화, 턴, 카드, 퍼즐, 런, 리듬, 생산
 - 길찾기: A\*, HPA\*, 플로우 필드, 내비메시, ORCA/RVO2
 - 경사와 시야를 고려한 지형, 최대 2048² 맵, 구형 행성
 - 트리거, Lua 5.4, 네이티브 C++ 모듈
@@ -242,7 +256,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 ---
 
-## 빠른 시작
+## 🚀 빠른 시작
 
 **1. 엔진 빌드** (macOS, Xcode와 CMake 필요):
 
@@ -288,7 +302,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 
 ---
 
-## 상태
+## 📊 상태
 
 엔진은 활발히 개발 중입니다. 검증된 항목:
 
@@ -303,7 +317,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 
 ---
 
-## 문서
+## 📚 문서
 
 참조 문서는 영어입니다. 개요, 게임 만들기 마법사, Unity에서 넘어오기, 장르 패키지는 한국어로도 제공됩니다.
 
@@ -322,7 +336,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [AGENTS.md](AGENTS.md) | 엔진 자체를 수정하는 에이전트를 위한 규칙 |
 | [Unity에서 넘어오기](docs/ko/engine-import.md) | 씬, 프리팹, 에셋 가져오기와 에이전트를 통한 로직 이전 |
 
-## 라이선스
+## 📄 라이선스
 
 [MIT](LICENSE). 서드파티 라이브러리는 각자의 라이선스와 함께 `third_party/`에 있습니다(MIT, MIT-0, BSD, ISC, zlib,
 OFL, CC0, CC-BY 등). 상용 게임의 원본 에셋은 포함되어 있지 않으며, 임포터는 사용자가 소유한 사본에서

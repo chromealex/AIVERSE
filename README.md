@@ -2,10 +2,21 @@
   <img src="docs/images/aiverse-logo-original.png" alt="AIVERSE" width="480">
 </p>
 
+<p align="center">
+  <img alt="Release 3.1.0" src="https://img.shields.io/badge/release-3.1.0-2ea44f">
+  <img alt="307 agent skills" src="https://img.shields.io/badge/agent%20skills-307-d97757">
+  <img alt="161 libraries" src="https://img.shields.io/badge/libraries-161-6a3de8">
+  <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
+</p>
+
+<p align="center">
+  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-chromealex.github.io%2FAIVERSE-2ea44f?style=for-the-badge"></a>
+</p>
+
 <h3 align="center">A game engine for any genre, where an AI agent builds the game from data, not code</h3>
 
 <p align="center">
-  any genre · full RTS and FPS modules · 88 mechanics libraries · deterministic simulation · ~190 MCP tools · 6 platforms
+  any genre · full RTS and FPS modules · 161 mechanics libraries · deterministic simulation · ~190 MCP tools · 6 platforms
 </p>
 
 <p align="center">
@@ -33,26 +44,29 @@
 
 ---
 
-## Screenshots
+## 📸 Screenshots
 
 <p align="center">
-  <img src="docs/images/readme/sponza.jpg" alt="Sponza" width="860"><br>
-  <sub>Sponza: PBR, shadows, ambient occlusion</sub>
+  <img src="docs/images/readme/alpine-valley.jpg" alt="Alpine valley: terrain, water and forest" width="860">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/sponza-light-shafts.png" alt="Sponza light shafts" width="860"><br>
-  <sub>Light shafts through haze: off / on</sub>
+  <img src="docs/images/readme/sponza-night.jpg" alt="Sponza at night: PBR materials, particles and light" width="420">
+  <img src="docs/images/readme/planets-coasts.jpg" alt="Spherical planet with generated coastlines" width="420">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/city-roads.jpg" alt="City" width="860"><br>
-  <sub>City built by an agent with the <code>aiverse-roads</code> and <code>aiverse-city-blocks</code> skills: spline roads, crossings, blocks</sub>
+  <img src="docs/images/readme/rts-fps-campaign.png" alt="Campaign encounter: RTS HUD and first-person view" width="420">
+  <img src="docs/images/readme/nereid-river.jpg" alt="River with reflections and fog" width="420">
+</p>
+
+<p align="center">
+  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the aiverse-roads and aiverse-city-blocks skills" width="860">
 </p>
 
 ---
 
-## In short
+## ✨ In short
 
 **AIVERSE** is a C++20 engine written from scratch for one goal: a game **of any genre** should be
 something you **describe**, not something you program from scratch.
@@ -69,7 +83,7 @@ balance, runs bot matches, looks at screenshots and ships store builds.
 
 ---
 
-## Why it exists
+## 💡 Why it exists
 
 Graphics are not what makes a game hard. The hard part is under the hood: movement, combat, AI,
 networking, balance, progression. General-purpose engines give you a renderer and leave all of that to
@@ -77,7 +91,7 @@ you. AIVERSE ships the mechanics themselves — and makes the game something an 
 
 | Problem | How AIVERSE solves it |
 |---|---|
-| **General-purpose engines don't ship gameplay.** Unity, Unreal and Godot give you a renderer and physics; pathfinding for crowds, combat with combos and parries, enemy AI, turn order, card rules, economy — every studio spends months writing them. | Mechanics are the engine's building blocks: full RTS and FPS modules plus 88 deterministic libraries for other genres. They are configured with data, and when that's not enough, extended with Lua or the project's own C++. |
+| **General-purpose engines don't ship gameplay.** Unity, Unreal and Godot give you a renderer and physics; pathfinding for crowds, combat with combos and parries, enemy AI, turn order, card rules, economy — every studio spends months writing them. | Mechanics are the engine's building blocks: full RTS and FPS modules plus 161 deterministic libraries for other genres. They are configured with data, and when that's not enough, extended with Lua or the project's own C++. |
 | **Classic engines are awkward for AI agents.** Binary scenes, everything through a GUI, no fast feedback — the agent works blind. | A project is readable text files. ~190 MCP tools cover maps, rules, terrain, UI, effects, lighting and builds. The agent checks its own work: bot matches, scenarios with pass/fail checks, balance matrices, a rules linter with "did you mean…" hints, screenshots. |
 | **Multiplayer means endless desyncs.** One `float` is enough for a match on an iPhone and an Android phone to drift apart. | The simulation is bit-identical everywhere: fixed-point instead of floats, its own RNG, checksums. CI compares matches across Linux x64/ARM64, Windows and macOS on every push. Only commands go over the network; there is rollback lockstep and a server with matchmaking and replay-based verdicts. |
 | **Mobile GPUs are weak, yet the game must look good.** | Every expensive feature — shadows, particles, terrain, post-effects — has quality tiers and adapts to the GPU, from old Mali and Adreno to Apple Silicon. |
@@ -87,7 +101,7 @@ you. AIVERSE ships the mechanics themselves — and makes the game something an 
 
 ---
 
-## Any genre
+## 🧭 Any genre
 
 Two genres have full engine modules with an editor, bots and templates. Everything else is assembled
 from the mechanics libraries — each one deterministic, tested, with save/restore and a validated config.
@@ -108,12 +122,12 @@ from the mechanics libraries — each one deterministic, tested, with save/resto
 | **Racing, vehicles** | `vehicle-controllers`: cars (torque, gears, traction, drift), tanks, hovercraft, planes, seats, damage zones; race session: grid, countdown, ordered checkpoints, laps, standings, wrong way, race bots; map `race` block in any project, shared HUD and chase camera, 2 templates |
 | **Any mobile game** | `aiverse::meta` and LiveOps, tutorials, UI screens, store and ads plugins |
 
-Sports games, boats, pit stops and penalties are still on the [roadmap](docs/genre-mechanics-roadmap.md). Full list of
+Boats and pit stops are still on the [roadmap](docs/genre-mechanics-roadmap.md); sports rules ship as `sports-rules`. Full list of
 libraries: [`libraries/catalog.json`](libraries/catalog.json) and [genre packages](docs/mechanics-packages.md).
 
 ---
 
-## How it works
+## ⚙️ How it works
 
 ```mermaid
 flowchart LR
@@ -148,7 +162,7 @@ never for one specific game.
 
 ---
 
-## Coming from Unity
+## 🔁 Coming from Unity
 
 Point the importer at a Unity project and get an AIVERSE project. Assets, scenes and parameters move over automatically; everything else lands in a report that an agent works through via MCP. Also available as **Project → Import engine project** in the editor and as MCP `port_scan` / `port_import` / `port_report` / `port_resolve`.
 
@@ -173,7 +187,7 @@ The report marks every item as exact, approximate or not transferred. Re-importi
 
 ---
 
-## Ready-made templates
+## 🎮 Ready-made templates
 
 Every template is a fully playable game with bots. Open it in the editor and start changing it.
 
@@ -191,7 +205,7 @@ Templates are packages of the [catalog](https://chromealex.github.io/AIVERSE/cat
 
 ---
 
-## What's inside
+## 🧩 What's inside
 
 <table>
 <tr>
@@ -200,7 +214,7 @@ Templates are packages of the [catalog](https://chromealex.github.io/AIVERSE/cat
 **Gameplay**
 - Fixed-point ECS simulation, replays, snapshots for rollback
 - Genre modules: RTS (economy, construction, armies, AI) and FPS (authoritative server, large worlds)
-- 88 libraries: movement, combat, weapons, senses, dialogue, turns, cards, puzzles, runs, rhythm, production
+- 161 libraries: movement, combat, weapons, senses, dialogue, turns, cards, puzzles, runs, rhythm, production
 - Pathfinding: A\*, HPA\*, flow fields, navmesh, ORCA/RVO2
 - Terrain with slopes and line of sight, maps up to 2048², spherical planets
 - Triggers, Lua 5.4, native C++ modules
@@ -245,7 +259,7 @@ Templates are packages of the [catalog](https://chromealex.github.io/AIVERSE/cat
 
 ---
 
-## Quick start
+## 🚀 Quick start
 
 **1. Build the engine** (macOS; requires Xcode and CMake):
 
@@ -291,7 +305,7 @@ the balance of three factions with bots and build a web version."*
 
 ---
 
-## Status
+## 📊 Status
 
 The engine is under active development. What has been verified:
 
@@ -306,7 +320,7 @@ Per-subsystem details are in
 
 ---
 
-## Documentation
+## 📚 Documentation
 
 Reference documents are in English. The overview, the game wizard, Unity migration and genre packages are also translated into every README language.
 
@@ -325,7 +339,7 @@ Reference documents are in English. The overview, the game wizard, Unity migrati
 | [AGENTS.md](AGENTS.md) | rules for agents that change the engine itself |
 | [Migrating from Unity](docs/engine-import.md) | importing scenes, prefabs and assets, then porting the logic with an agent |
 
-## License
+## 📄 License
 
 [MIT](LICENSE). Third-party libraries live in `third_party/` with their own licenses (MIT, MIT-0, BSD, ISC, zlib,
 OFL, CC0 and CC-BY, among others). Original assets of commercial games are not included: importers read them

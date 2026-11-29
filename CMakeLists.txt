@@ -5557,6 +5557,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             lighting_gpu_bridge
             lighting_gi_cascades
             lighting_gi_scrolling
+            gi_attention_claim
             lighting_luma_mobile_fallback
             lighting_model_gi_shader_contract
             lighting_terrain_gi_shader_contract)

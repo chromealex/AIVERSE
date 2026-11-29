@@ -2,10 +2,21 @@
   <img src="docs/images/aiverse-logo-original.png" alt="AIVERSE" width="480">
 </p>
 
+<p align="center">
+  <img alt="Release 3.1.0" src="https://img.shields.io/badge/release-3.1.0-2ea44f">
+  <img alt="307 agent skills" src="https://img.shields.io/badge/agent%20skills-307-d97757">
+  <img alt="161 libraries" src="https://img.shields.io/badge/libraries-161-6a3de8">
+  <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
+</p>
+
+<p align="center">
+  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-chromealex.github.io%2FAIVERSE-2ea44f?style=for-the-badge"></a>
+</p>
+
 <h3 align="center">Игровой движок для любого жанра, в котором игру собирает AI-агент — из данных, а не из кода</h3>
 
 <p align="center">
-  любой жанр · полные модули RTS и FPS · 88 библиотек механик · детерминированная симуляция · ~190 MCP-инструментов · 6 платформ
+  любой жанр · полные модули RTS и FPS · 161 библиотек механик · детерминированная симуляция · ~190 MCP-инструментов · 6 платформ
 </p>
 
 <p align="center">
@@ -33,26 +44,29 @@
 
 ---
 
-## Скриншоты
+## 📸 Скриншоты
 
 <p align="center">
-  <img src="docs/images/readme/sponza.jpg" alt="Sponza" width="860"><br>
-  <sub>Sponza: PBR, тени, ambient occlusion</sub>
+  <img src="docs/images/readme/alpine-valley.jpg" alt="Alpine valley: terrain, water and forest" width="860">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/sponza-light-shafts.png" alt="Sponza light shafts" width="860"><br>
-  <sub>Лучи света в дымке: выкл / вкл</sub>
+  <img src="docs/images/readme/sponza-night.jpg" alt="Sponza at night: PBR materials, particles and light" width="420">
+  <img src="docs/images/readme/planets-coasts.jpg" alt="Spherical planet with generated coastlines" width="420">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/city-roads.jpg" alt="City" width="860"><br>
-  <sub>Город, собранный агентом по навыкам <code>aiverse-roads</code> и <code>aiverse-city-blocks</code>: сплайновые дороги, переходы, кварталы</sub>
+  <img src="docs/images/readme/rts-fps-campaign.png" alt="Campaign encounter: RTS HUD and first-person view" width="420">
+  <img src="docs/images/readme/nereid-river.jpg" alt="River with reflections and fog" width="420">
+</p>
+
+<p align="center">
+  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the aiverse-roads and aiverse-city-blocks skills" width="860">
 </p>
 
 ---
 
-## Коротко
+## ✨ Коротко
 
 **AIVERSE** — движок на C++20, написанный с нуля под одну задачу: игру **любого жанра** должно быть
 можно **описать**, а не программировать с нуля.
@@ -68,7 +82,7 @@ MCP-сервер, через которые с проектом работает
 
 ---
 
-## Зачем он нужен
+## 💡 Зачем он нужен
 
 Сделать игру тяжело не из-за графики. Тяжело то, что под капотом: движение, бой, ИИ, сеть, баланс,
 прогрессия. Универсальные движки дают рендер, а всё это оставляют вам. AIVERSE даёт сами механики и
@@ -76,7 +90,7 @@ MCP-сервер, через которые с проектом работает
 
 | Проблема | Как её решает AIVERSE |
 |---|---|
-| **Универсальные движки не дают геймплея.** Unity, Unreal и Godot дают рендер и физику; поиск пути для толп, бой с комбо и парированием, ИИ противника, очерёдность ходов, правила карт, экономику каждая студия месяцами пишет сама. | Механики — строительные блоки движка: полные модули RTS и FPS плюс 88 детерминированных библиотек для остальных жанров. Настраиваются данными, а когда данных мало — расширяются Lua или собственным C++ проекта. |
+| **Универсальные движки не дают геймплея.** Unity, Unreal и Godot дают рендер и физику; поиск пути для толп, бой с комбо и парированием, ИИ противника, очерёдность ходов, правила карт, экономику каждая студия месяцами пишет сама. | Механики — строительные блоки движка: полные модули RTS и FPS плюс 161 детерминированных библиотек для остальных жанров. Настраиваются данными, а когда данных мало — расширяются Lua или собственным C++ проекта. |
 | **AI-агенту неудобно в классических движках.** Бинарные сцены, всё через GUI, нет быстрой обратной связи — агент работает вслепую. | Проект — читаемые текстовые файлы. ~190 MCP-инструментов: карты, правила, рельеф, UI, эффекты, свет, сборка. Агент сам проверяет результат: матчи ботов, сценарии с pass/fail, матрицы баланса, линтер правил с подсказками «did you mean…», скриншоты. |
 | **Мультиплеер = вечные рассинхроны.** Достаточно одного `float`, чтобы матч на iPhone и Android разошёлся. | Симуляция побитово одинакова везде: fixed-point вместо float, свой RNG, контрольные суммы. CI на каждом push сверяет матчи на Linux x64/ARM64, Windows и macOS. По сети идут только команды, есть lockstep с откатами, сервер с матчмейкингом и вердиктом по реплею. |
 | **Мобильные GPU слабые, а игра должна быть красивой.** | Каждая дорогая функция — тени, частицы, рельеф, постэффекты — имеет уровни качества и сама подстраивается под GPU: от старых Mali и Adreno до Apple Silicon. |
@@ -86,7 +100,7 @@ MCP-сервер, через которые с проектом работает
 
 ---
 
-## Любой жанр
+## 🧭 Любой жанр
 
 У двух жанров есть полные модули движка с редактором, ботами и шаблонами. Всё остальное собирается из
 библиотек механик — каждая детерминированная, покрыта тестами, с сохранением/восстановлением и
@@ -108,12 +122,12 @@ MCP-сервер, через которые с проектом работает
 | **Гонки, транспорт** | `vehicle-controllers`: машины (момент, передачи, сцепление, дрифт), танки, ховеры, самолёты, места, зоны повреждений; гоночная сессия: сетка, отсчёт, чекпоинты по порядку, круги, позиции, езда не туда, гоночные боты; блок `race` карты в любом проекте, общий HUD и камера за машиной, 2 шаблона |
 | **Любая мобильная игра** | `aiverse::meta` и LiveOps, обучение, экраны интерфейса, плагины сторов и рекламы |
 
-Спортивные игры, лодки, пит-стопы и штрафы пока в [плане](docs/genre-mechanics-roadmap.md). Полный список библиотек —
+Лодки и пит-стопы пока в [плане](docs/genre-mechanics-roadmap.md). Спортивные правила уже есть в пакете `sports-rules`. Полный список библиотек —
 [`libraries/catalog.json`](libraries/catalog.json) и [жанровые пакеты](docs/mechanics-packages.md).
 
 ---
 
-## Как это устроено
+## ⚙️ Как это устроено
 
 ```mermaid
 flowchart LR
@@ -148,7 +162,7 @@ flowchart LR
 
 ---
 
-## Переход с Unity
+## 🔁 Переход с Unity
 
 Укажите импортёру проект Unity — получите проект AIVERSE. Ассеты, сцены и параметры переносятся автоматически, остальное попадает в отчёт, по которому агент доделывает перенос через MCP. То же самое — **Проект → Импорт проекта движка** в редакторе и MCP `port_scan` / `port_import` / `port_report` / `port_resolve`.
 
@@ -173,7 +187,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 ---
 
-## Готовые шаблоны
+## 🎮 Готовые шаблоны
 
 Каждый шаблон — полностью играбельная игра с ботами. Её можно открыть в редакторе и сразу менять.
 
@@ -191,7 +205,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 ---
 
-## Что внутри
+## 🧩 Что внутри
 
 <table>
 <tr>
@@ -200,7 +214,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 **Геймплей**
 - ECS-симуляция на fixed-point, реплеи, снимки для откатов
 - Жанровые модули: RTS (экономика, стройка, армии, ИИ) и FPS (авторитетный сервер, большие миры)
-- 88 библиотек: движение, бой, оружие, органы чувств, диалоги, ходы, карты, головоломки, забеги, ритм, производство
+- 161 библиотек: движение, бой, оружие, органы чувств, диалоги, ходы, карты, головоломки, забеги, ритм, производство
 - Поиск пути: A\*, HPA\*, flow fields, navmesh, ORCA/RVO2
 - Рельеф с уклонами и линией видимости, карты до 2048², сферические планеты
 - Триггеры, Lua 5.4, нативные C++-модули
@@ -245,7 +259,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 ---
 
-## Быстрый старт
+## 🚀 Быстрый старт
 
 **1. Собрать движок** (macOS; нужны Xcode и CMake):
 
@@ -291,7 +305,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 
 ---
 
-## Статус
+## 📊 Статус
 
 Движок активно развивается. Что проверено:
 
@@ -306,7 +320,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 
 ---
 
-## Документация
+## 📚 Документация
 
 | | |
 |---|---|
@@ -323,7 +337,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [AGENTS.md](AGENTS.md) | правила для агентов, которые меняют сам движок |
 | [Переход с Unity](docs/ru/engine-import.md) | импорт сцен, префабов и ассетов, перенос логики агентом |
 
-## Лицензия
+## 📄 Лицензия
 
 [MIT](LICENSE). Сторонние библиотеки лежат в `third_party/` со своими лицензиями (в том числе MIT, MIT-0, BSD, ISC, zlib,
 OFL, CC0, CC-BY). Оригинальные ресурсы коммерческих игр в репозиторий не входят: импортёры читают
