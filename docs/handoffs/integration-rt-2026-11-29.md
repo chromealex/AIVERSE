@@ -12,7 +12,10 @@ main or feature. Source branches unchanged, nothing force-pushed.
 | 3 | `origin/rt/reflections` 36d05436c (contains rt/accel 9f354aae7 + rt/materials 3a6d88bd0) | merge commit (7 conflicts, below) |
 | 4 | `origin/main` aaf62b0c3 | "Already up to date" (rt/reflections already contained it) |
 | 5 | `0940fc754` | chain test, probe permutation compiles, optional museum RT mode, script options, evidence |
-| 6 | this commit | handoff + test evidence `docs/evidence/integration-rt-linux-vulkan-20261129.*` (tested SHA `0940fc754`) |
+| 6 | `3542eb0f8` | handoff + test evidence `docs/evidence/integration-rt-linux-vulkan-20261129.*` (tested SHA `0940fc754`) |
+| 7 | `origin/rt/denoise` 75c0fc24b -> `a41b9c7d4` | merge commit (2 conflicts, below); rt/denoise already contained rt/reflections |
+| 8 | `ce8d03f0d` | museum hall 4 pair with bounces 2 + denoise; **tested SHA** of `docs/evidence/integration-rt-denoise-linux-vulkan-20261129.*` |
+| 9 | this commit | handoff update |
 
 Other museum/* branches (shadows, mirror, geometry, walkui, trees, lod, range, streaming, vivid) were not merged
 by me. Some of their work is already in the feature branch, since it is the base.
@@ -113,19 +116,49 @@ rt/reflections:
 4. In the log, expect `[gfx] Metal ray tracing: Apple M3 ... (hardware, Apple9+)` and `rtReflections.traced: true`
    in the report. Send any `[postfx] rayTracedReflections inactive: ...`, `model pipeline: ...` or
    `[postfx] prisma ...` lines. Probes: `reflectionProbes` count and `[probes] ...` errors.
-5. ctest in that tree: `ctest -R "rt_|ssr_shader_compile|reflection_probes|prisma_new_effects"`. Then the merged-tree
+5. Bounces / denoiser: `RT_BOUNCES=2 RT_DENOISE=1 RT_PROFILE=full RT_CAMERA=3 tools/renderbench/rt_reflections.command <scene.json> hybrid`;
+   sweeps `tools/renderbench/rt_reflections.command "" denoise|bounces` (rt/denoise handoff). In the museum effect
+   add `"bounces": 2, "denoise": true` to the `rayTracedReflections` object.
+6. ctest in that tree: `ctest -R "rt_|ssr_shader_compile|reflection_probes|prisma_new_effects"`. Then the merged-tree
    quick gate before main.
 
-## Later: rt/denoise (in progress, not merged here)
+## rt/denoise merged (75c0fc24b)
 
-`git fetch && git checkout integration/rt-20261129 && git merge origin/rt/denoise`. Expected contact points:
-- `Prisma.cpp` RT block: `kRtTemporal` draw → denoiser.
-- `RtReflectionComposite.h`: the composite needs rgb + confidence.
-- `Prisma.h` `RtView`.
+Conflicts:
+- `CMakeLists.txt`: both test targets are kept, `rt_denoise_vulkan` and `rt_reflection_chain_vulkan`, with one
+  shared LABELS line. `RtDenoise.cpp` is in the aiverse_tests sources next to `Renderer3DMirror/Probes.cpp`.
+- `tools/renderbench/rt_reflections.command`: rt/denoise's run list (sweeps `denoise` / `bounces`, `RT_BOUNCES`,
+  `RT_DENOISE`, `RT_WARMUP`, `RT_SCENE_ARGS`) plus this branch's `RT_PROFILE` / `RT_CAMERA`.
 
-The interface is in `docs/handoffs/rt-reflections-2026-11-29.md` ("Interface for the denoiser"). After the merge,
-re-run the evidence script from this handoff's log (`docs/evidence/integration-rt-linux-vulkan-20261129.log.txt`
-lists the commands) and `rt_reflection_chain_vulkan`.
+The contact points auto-merged without conflicts. rt/denoise built on rt/reflections, and museum/ssr and
+museum/probes do not touch them:
+- the `kRtTemporal` call in `Prisma.cpp`, which is now the denoiser;
+- `RtReflectionComposite.h`;
+- `RtView` (`Prisma.h`).
+
+The museum/ssr kSsr anchors and the probe-aware E capture are unchanged. All tests below pass on the merged tree.
+
+`bounces=1 + denoise=false` reproduces the earlier frame:
+- RT capture scene, hybrid and full: md5 identical to the captures of the pre-merge integration binary (`0940fc754`).
+  Checked inside the evidence script.
+- Museum hall 4 hybrid: 199 of 230400 pixels differ, by at most 8/255. That is run-to-run noise of the museum scene
+  on lavapipe: two runs of the same binary differ in 267 pixels, max 8. The SSR + probes frame is byte-identical
+  run to run.
+
+Evidence `docs/evidence/integration-rt-denoise-linux-vulkan-20261129.*` (exit 0, SHA `ce8d03f0d`): everything
+from the earlier set, plus:
+- `rt_denoise_vulkan` 92/92;
+- `rt_reflections_params` 61/61;
+- `ctest '_vulkan$'` 24/24;
+- the chain test 27/27, unchanged;
+- probes GPU on GL and Vulkan ok;
+- the md5 check above;
+- museum hall 4: SSR + probes vs + RT hybrid, `bounces` 2 + `denoise` (mean path 1.296, 3 iterations).
+
+Captures: `docs/evidence/integration-rt-20261129/museum-hall4-floor-pair-bounces2-denoise.png` (left SSR + probes,
+right + RT). The second bounce adds reflections inside reflections (the glass case and sphere in the mirror wall),
+and the denoiser smooths the glossy sphere. The hit-lighting limit for closed, point-lit halls is unchanged
+(dark floor, bright walls).
 
 ## Limits
 

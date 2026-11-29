@@ -1,0 +1,10 @@
+{
+  "sha": "ce8d03f0d6bd1190548ff79353abf2625817b33d",
+  "argv": [
+    "/home/claude/rbi.sh",
+    "bash /tmp/int-evidence.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/integration-rt-denoise-linux-vulkan-20261129.log.txt",
+  "sha256": "7dfee0d62f44f42d5bf21520e982723a57861414778781b5d9a51dc8ef0157b5"
+}
