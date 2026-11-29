@@ -122,6 +122,10 @@ int main() {
         "#define AIVERSE_INST 1\n#define MATERIAL_PALETTE 1\n#define AIVERSE_Q 1\n",
         "#define AIVERSE_INST 1\n#define DYNAMIC_GI 1\n#define AIVERSE_Q 2\n",
         "#define AIVERSE_INST 1\n#define AIVERSE_Q 0\n",
+        // museum/probes: box reflection probe permutation (bit 21; atlas slot + U1 tail as ReflectionProbeShaders.h
+        // glslAtlasDeclaration / defines(14)), with and without the HDR environment.
+        "#define AIVERSE_INST 1\n#define AIVERSE_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT 14\nuniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n#define AIVERSE_Q 2\n",
+        "#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_MODEL_ENVIRONMENT 1\n#define AIVERSE_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT 14\nuniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n#define AIVERSE_Q 2\n",
     };
     for (const char* defines : variants) {
         std::string label = std::string("model G-buffer MRT ") + defines;
@@ -186,20 +190,20 @@ int main() {
     // ---- PRISMA SSR: depth-normal pass unchanged, G-buffer pass derived from it.
     const std::string vs = "layout(location = 0) in vec2 a_pos;\nout vec2 v_screen;\n"
                            "void main() { v_screen = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
-    check("PRISMA screenSpaceReflections (depth normal)", vs, prismaFs(prisma::kExtraHelpers, prisma::kSsr, 2));
+    check("PRISMA screenSpaceReflections (depth normal)", vs, prismaFs(std::string(prisma::kExtraHelpers) + prisma::kSsrHelpers, prisma::kSsr, 2));
     const std::string ssrG = gbuffer::prismaSsrBody(prisma::kSsr);
     require(!ssrG.empty() && count(ssrG, "TEX2(uv)") == 1 && ssrG.find("pxOctDecode") != std::string::npos,
             "PRISMA SSR G-buffer variant derived from kSsr");
     if (!ssrG.empty())
         check("PRISMA screenSpaceReflections (surface G-buffer)", vs,
-              prismaFs(std::string(prisma::kExtraHelpers) + gbuffer::kPrismaHelpers, ssrG, 3));
+              prismaFs(std::string(prisma::kExtraHelpers) + prisma::kSsrHelpers + gbuffer::kPrismaHelpers, ssrG, 3));
     require(gbuffer::prismaSsrBody("RETURN(vec4(0.0));").empty(), "SSR G-buffer variant refuses a body without anchors");
     // ---- rt/reflections PRISMA programs: SSR hit (derived), temporal, composite.
     {
         const std::string hit = rtrefl::ssrHitBody(ssrG);
         require(!hit.empty(), "PRISMA SSR hit body derived from the SSR G-buffer variant");
         if (!hit.empty()) check("PRISMA RT reflections SSR hit (hybrid)", vs,
-                                prismaFs(std::string(prisma::kExtraHelpers) + gbuffer::kPrismaHelpers, hit, 3));
+                                prismaFs(std::string(prisma::kExtraHelpers) + prisma::kSsrHelpers + gbuffer::kPrismaHelpers, hit, 3));
         check("PRISMA RT reflections temporal", vs, prismaFs(prisma::kExtraHelpers, rtrefl::kRtTemporal, 3));
         check("PRISMA RT reflections composite", vs, prismaFs(prisma::kExtraHelpers, rtrefl::kRtComposite, 7));
     }

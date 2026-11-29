@@ -698,6 +698,7 @@ struct Bench {
         movingPublished=movingFrame.size();movingFramesActive+=movingPublished!=0;
         luma.setDynamicLights(std::move(movingFrame));movingFrame={};
         luma.update(d);   // publishes outside any encoder; renderer.render() has not started
+    }
     // Scene key "rayTracing": {"scene": true, "debugView": "instance"} (or true); --rt-scene /
     // --rt-debug override it. Not available on the device: reported, never a silent fake.
     void configureRayTracing(gfx::Device& d) {

@@ -20,6 +20,7 @@ terra-ground.json. Needs numpy and Pillow; fonts come from third_party/fonts/int
 """
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -28,6 +29,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "museum")
 WITH_STRATA = "--no-strata" not in sys.argv[2:]
+# Optional hardware ray-traced reflections (PRISMA rayTracedReflections, hybrid: SSR first, rays where SSR
+# misses, then box probes / environment). Off by default; on with --rt or AIVERSE_MUSEUM_RT=1. Devices
+# without ray tracing report the effect inactive and render exactly the scene without it.
+WITH_RT = "--rt" in sys.argv[2:] or os.environ.get("AIVERSE_MUSEUM_RT", "") == "1"
 sys.argv = [sys.argv[0], str(OUT)]          # material_showcase reads its output folder from argv
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import material_showcase as ms               # noqa: E402  (shared textures and primitives)
@@ -1073,6 +1078,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
                 {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
                  "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.1, "roughness": 0.25},
+            ] + ([{"type": "rayTracedReflections", "mode": "hybrid"}] if WITH_RT else []) + [
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
                 {"type": "temporalResolve", "minQuality": "high", "historyWeight": 0.88},
                 {"type": "colorGrade", "contrast": 1.1, "saturation": 1.08, "temperature": 0.02},

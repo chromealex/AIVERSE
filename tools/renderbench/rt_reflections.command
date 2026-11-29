@@ -7,6 +7,7 @@
 #   tools/renderbench/rt_reflections.command <scene.json> full  one mode: off|ssr|hybrid|full
 #   RT_PREVIEW=30 tools/renderbench/rt_reflections.command <scene.json> hybrid   live window for 30 s
 #   RT_JSON='{"maxRoughness":0.7,"shadowRays":true}' ...       extra rayTracedReflections parameters
+#   RT_PROFILE=full ...                                         renderbench profile (museum scenes use full)
 # Modes rewrite only the scene's PRISMA effects (renderbench --rt-reflections): off = no SSR/RT,
 # ssr = screenSpaceReflections (surface G-buffer), hybrid = SSR + rayTracedReflections hybrid,
 # full = rayTracedReflections full. Captures + reports go to $OUT/captures (printed at the end);
@@ -52,7 +53,8 @@ fi
 
 status=0
 for mode in $MODES; do
-  ARGS=(--scene "$SCENE_IN" --camera 0 --rt-reflections "$mode")
+  ARGS=(--scene "$SCENE_IN" --camera "${RT_CAMERA:-0}" --rt-reflections "$mode")
+  [ -n "${RT_PROFILE:-}" ] && ARGS+=(--profile "$RT_PROFILE")
   [ -n "${RT_JSON:-}" ] && ARGS+=(--rt-reflections-json "$RT_JSON")
   if [ -n "${RT_PREVIEW:-}" ]; then
     AIVERSE_BENCH_QUICK=1 "$BENCH" "${ARGS[@]}" --preview-seconds "$RT_PREVIEW" --warmup 5 --samples 1 \
