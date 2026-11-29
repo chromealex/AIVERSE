@@ -59,11 +59,13 @@ int aiverseMain(int argc, char** argv) {
     ReflectionProbe probe; probe.id = "room"; probe.boxMin = {-5, 0, -5}; probe.boxMax = {5, 4, 5};
     probe.position = {0, 2, 0}; probe.resolution = 64; probe.blendDistance = 0.25f;
     int frame = 0; bool failed = false, finished = false;
+    std::string backend = "?";
     float3 withProbe{};
     platform::AppConfig cfg; cfg.title = "Reflection probes"; cfg.width = W; cfg.height = H; cfg.highDpi = false;
     platform::AppCallbacks cb;
     cb.init = [&](gfx::Device& d) {
         device = &d;
+        backend = d.info().name;
         if (!renderer.init(d)) { failed = true; return; }
         renderer.setMaterialQuality(MaterialQuality::High);
         renderer.lighting.fogDensity = 0;
@@ -129,6 +131,6 @@ int aiverseMain(int argc, char** argv) {
         renderer.shutdown();
     };
     platform::run(cfg, cb);
-    std::printf("reflection_probes gpu (%s): %s\n", device ? device->info().name.c_str() : "?", failed || !finished ? "FAILED" : "ok");
+    std::printf("reflection_probes gpu (%s): %s\n", backend.c_str(), failed || !finished ? "FAILED" : "ok");
     return failed || !finished ? 1 : 0;
 }
