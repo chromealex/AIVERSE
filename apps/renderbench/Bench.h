@@ -16,6 +16,10 @@
 #include "CameraTour.h"
 #include "WalkHost.h"
 #include "LodExhibit.h"
+#include "WalkBar.h"
+#include "WalkTimeOfDay.h"
+#include "WalkSwitches.h"
+#include "BenchStreaming.h"
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
 #include <chrono>
@@ -82,8 +86,196 @@ struct Bench {
     CameraTour tour; int tourShot=-1;
     render::float3 walkEye{0,0,0};
     WalkHost walk; Clock::time_point lastWalk{};
+    // --walk bottom bar (WalkBar.h): time-of-day presets (WalkTimeOfDay.h, keys 1-4) and host hooks.
+    WalkBar walkBar; WalkTimeOfDay timeOfDay; Clock::time_point lastBar{};
+    VolumetricLight baseVolume; PhysicalSkySettings baseSky; render::float3 clearColor{.1f,.15f,.23f};
+    // ---- HOOK (tree growth/death timeline, branch museum/trees, apps/renderbench/WalkTree.h) ----
+    // The tree owner calls registerTreeAge(setAge, stages, initialAge) once (after or before init):
+    // the bar then shows a "Дерево · Tree" group with an age slider 0..1 and one button per stage
+    // (label, age). Without a registration nothing is shown. No tree logic or collision lives here.
+    std::function<void(float)> treeAgeHook;
+    void registerTreeAge(std::function<void(float)> setAge,std::vector<std::pair<std::string,float>> stages={},float initialAge=1) {
+        treeAgeHook=std::move(setAge);
+        auto& g=walkBar.group("tree","Дерево · Tree");g.buttons.clear();g.visible=bool(treeAgeHook);
+        g.hasSlider=true;g.slider.label="";g.slider.min=0;g.slider.max=1;g.slider.value=std::clamp(initialAge,0.f,1.f);
+        g.slider.change=[this](float age){if(treeAgeHook)treeAgeHook(age);};
+        for(const auto& [label,age]:stages)
+            g.buttons.push_back({label,0,[this,age=std::clamp(age,0.f,1.f)]{if(auto* t=walkBar.find("tree")){t->slider.value=age;}if(treeAgeHook)treeAgeHook(age);},
+                                 [this,age=std::clamp(age,0.f,1.f)]{auto* t=walkBar.find("tree");return t&&std::abs(t->slider.value-age)<.005f;}});
+    }
+    // ---- end HOOK ----
+    // Light switches (WalkSwitches.h): the static grid keeps a CPU copy for runtime relighting.
+    WalkSwitches switches; StaticLightGrid lightGrid; size_t recipeLightBase=0;
+    std::vector<float> baseLightIntensity; bool switchToggled=false;
+    struct SwitchMaterial { Model* model; size_t index; float base; size_t owner; };
+    struct SwitchRocker { Model* model; std::vector<mat4>* world; int node; mat4 base; size_t owner; };
+    std::vector<SwitchMaterial> switchMaterials; std::vector<SwitchRocker> switchRockers;
+    std::vector<mat4> mainNodeWorld;   // main model per-node override (rockers), empty: bindWorld
+    void walkEvent(const platform::Event& e) {
+        using platform::EventType;
+        if(walk.enabled&&switches.targeted>=0&&!walk.autopilot) {
+            const bool key=e.type==EventType::KeyDown&&!e.repeat&&e.key==platform::Key::E&&!walk.flying;   // E flies up in fly mode
+            const bool click=e.type==EventType::MouseDown&&e.button==0&&platform::pointerLocked();
+            if(key||click){switches.toggle(switches.targeted);switchToggled=true;return;}
+        }
+        if(walk.enabled&&walkBar.event(e))return;
+        walk.event(e);
+    }
+    void initSwitches() {
+        switches.load(config["walk"],config["pointLights"],recipeLightBase,additions.lights.size());
+        if(switches.items.empty())return;
+        for(const auto& l:additions.lights)baseLightIntensity.push_back(l.intensity);
+        if(!lightGrid.texels.empty()){
+            const size_t records=lightGrid.indexLights(additions.lights);
+            report.set("walkSwitchGridRecords",Json::number(int64_t(records)));
+        }
+        struct Named { Model* model; std::vector<mat4>* world; std::string path, id; };
+        std::vector<Named> models{{model.get(),&mainNodeWorld,config.getStr("model"),"main"}};
+        for(auto& a:additions.assets)if(!a.animated)models.push_back({a.model.get(),&a.nodeOverride,a.path,a.id});
+        auto matches=[](const Named& n,const std::string& ref){
+            if(ref.empty())return true;
+            auto base=[](const std::string& p){const auto k=p.find_last_of('/');return k==std::string::npos?p:p.substr(k+1);};
+            return ref==n.id||ref==n.path||base(ref)==base(n.path);
+        };
+        size_t clones=0;
+        for(size_t k=0;k<switches.items.size();++k) {
+            const auto& sw=switches.items[k];
+            for(const auto& e:sw.emissive) {
+                bool found=false;
+                for(auto& n:models) {
+                    if(!matches(n,e.model))continue;
+                    auto* m=n.model;
+                    if(!e.node.empty()) {
+                        // Per-switch copies of the node's materials, so a material shared with other
+                        // rooms keeps glowing there. One copy per (switch, model, material).
+                        const int node=m->findNode(e.node);
+                        if(node<0||m->nodes[size_t(node)].mesh<0)continue;
+                        for(auto& prim:m->meshes[size_t(m->nodes[size_t(node)].mesh)].primitives) {
+                            if(prim.material<0||size_t(prim.material)>=m->materials.size())continue;
+                            const std::string copy=m->materials[size_t(prim.material)].name+"#switch:"+sw.id;
+                            int index=-1;for(size_t i=0;i<m->materials.size();++i)if(m->materials[i].name==copy)index=int(i);
+                            if(index<0){
+                                Material clone=m->materials[size_t(prim.material)];clone.name=copy;
+                                m->materials.push_back(clone);index=int(m->materials.size()-1);++clones;
+                                switchMaterials.push_back({m,size_t(index),clone.emissiveStrength,k});
+                            }
+                            prim.material=index;
+                        }
+                        m->markMaterialChanged();m->markGeometryChanged();found=true;
+                    } else for(size_t i=0;i<m->materials.size();++i)if(m->materials[i].name==e.material){
+                        switchMaterials.push_back({m,i,m->materials[i].emissiveStrength,k});found=true;}
+                }
+                if(!found)std::fprintf(stderr,"walk: switch %s: emissive %s %s not found\n",sw.id.c_str(),e.model.c_str(),(e.node.empty()?e.material:e.node).c_str());
+            }
+            if(!sw.rocker.empty()) {
+                bool found=false;
+                for(auto& n:models){
+                    const int node=n.model->findNode(sw.rocker);if(node<0)continue;
+                    if(n.world->size()!=n.model->nodes.size())*n.world=n.model->bindWorld;
+                    switchRockers.push_back({n.model,n.world,node,n.model->bindWorld.at(size_t(node)),k});found=true;break;
+                }
+                if(!found&&switches.items[k].rocker!="SwitchRocker_"+sw.id)std::fprintf(stderr,"walk: switch %s: rocker node %s not found\n",sw.id.c_str(),sw.rocker.c_str());
+            }
+        }
+        report.set("walkSwitchMaterialCopies",Json::number(int64_t(clones)));
+        report.set("walkSwitches",Json::number(int64_t(switches.items.size())));
+        applySwitches(true);
+    }
+    // Pushes switch levels to their owners: grid records, the dynamic light list, emissive materials, rockers.
+    void applySwitches(bool all) {
+        std::vector<uint32_t> changed;
+        for(size_t i=0;i<additions.lights.size()&&i<baseLightIntensity.size();++i) {
+            const float level=WalkSwitches::shaped(switches.lightLevel(i));
+            if(!all&&additions.lights[i].intensity==baseLightIntensity[i]*level)continue;
+            additions.lights[i].intensity=baseLightIntensity[i]*level;
+            if(!lightGrid.lightRecords.empty())lightGrid.setLightScale(i,{level,level,level},&changed);
+        }
+        if(!changed.empty()&&!renderer.lights.updateStaticLightGrid(lightGrid,changed))std::fprintf(stderr,"walk: static light grid update failed\n");
+        std::vector<Model*> touched;
+        for(const auto& m:switchMaterials) {
+            const auto& sw=switches.items[m.owner];
+            m.model->materials[m.index].emissiveStrength=m.base*(sw.emissiveOff+(1-sw.emissiveOff)*WalkSwitches::shaped(sw.level));
+            touched.push_back(m.model);
+        }
+        for(const auto& r:switchRockers) {
+            const auto& sw=switches.items[r.owner];
+            (*r.world)[size_t(r.node)]=r.base*mat4::rotateX(sw.rockerDegrees*(2*sw.level-1)*3.14159265f/180.f);
+        }
+        std::sort(touched.begin(),touched.end());touched.erase(std::unique(touched.begin(),touched.end()),touched.end());
+        for(auto* m:touched)m->markMaterialChanged();
+    }
+    void updateSwitches(gfx::Device& d,double dt,const Camera& camera) {
+        if(switches.items.empty())return;
+        const float3 eye=camera.eye(),ahead=camera.target-eye;
+        switches.pick(eye,dot(ahead,ahead)>1e-10f?normalize(ahead):float3{0,0,1});
+        if(switches.targeted>=0) {
+            const auto& sw=switches.items[size_t(switches.targeted)];
+            walkBar.hint=std::string(walk.flying?"Клик — свет":"E / клик — свет")+(sw.label.empty()?"":" · "+sw.label)+(sw.on?" (вкл.)":" (выкл.)")+
+                         "   "+(walk.flying?"Click: light":"E / click: light")+(sw.on?" (on)":" (off)");
+        } else walkBar.hint.clear();
+        if(switchToggled) {
+            switchToggled=false;
+            if(dynamicGi.enabled&&dynamicGi.lights.size()==additions.lights.size()) {
+                std::vector<float> scales(additions.lights.size());
+                for(size_t i=0;i<scales.size();++i)scales[i]=switches.lightLevel(i,true);
+                if(!dynamicGi.setLightScales(d,scales))std::fprintf(stderr,"walk: dynamic GI light update rejected\n");
+            }
+        }
+        if(switches.update(dt))applySwitches(false);
+    }
+    TimeOfDayState sceneTimeOfDay() const {
+        TimeOfDayState s;const auto& l=renderer.lighting;
+        s.sunDirection=normalize(l.sunDir);s.sunColor=l.sunColor;s.sunIntensity=l.sunIntensity;s.skyColor=l.skyColor;s.groundColor=l.groundColor;
+        s.fogColor=l.fogColor;s.clearColor=clearColor;s.nightGlow=renderer.lights.nightGlow();
+        s.skySunRadiance=baseSky.sunRadiance;s.skyCoverage=baseSky.coverage;s.skyHaze=baseSky.haze;
+        s.volumeDensity=baseVolume.density;s.volumeTint=baseVolume.tint;s.volumeAmbient=baseVolume.ambient;
+        s.gi=dynamicGi.enabled?dynamicGi.environment:GiEnvironmentLight{};
+        return s;
+    }
+    void applyTimeOfDay(const TimeOfDayState& s) {
+        auto& l=renderer.lighting;
+        l.sunDir=s.sunDirection;l.sunColor=s.sunColor;l.sunIntensity=s.sunIntensity;l.skyColor=s.skyColor;l.groundColor=s.groundColor;l.fogColor=s.fogColor;
+        renderer.lights.setNightGlow(s.nightGlow);clearColor=s.clearColor;
+        auto sky=baseSky;sky.sunRadiance=s.skySunRadiance;sky.coverage=s.skyCoverage;sky.haze=s.skyHaze;post.setPhysicalSky(sky);
+        auto volume=baseVolume;volume.density=s.volumeDensity;volume.tint=s.volumeTint;volume.ambient=s.volumeAmbient;screen.setVolumetricLight(volume);
+    }
+    void initWalkBar(gfx::Device& d) {
+        Json data=config["walk"]["timeOfDay"];
+        if(data.type()==Json::Type::String) {
+            std::string text;if(!platform::readContentFile(data.str(),text))throw std::runtime_error("walk.timeOfDay: cannot read "+data.str());
+            data=Json::parse(text);
+        }
+        timeOfDay.load(data,sceneTimeOfDay());
+        if(!timeOfDay.empty()) {
+            auto& g=walkBar.group("time","");
+            for(size_t i=0;i<timeOfDay.presets.size();++i) {
+                const auto& p=timeOfDay.presets[i];
+                g.buttons.push_back({p.label,p.key,[this,i]{timeOfDay.select(int(i));},[this,i]{return timeOfDay.target==int(i);}});
+            }
+            report.set("walkTimeOfDayPresets",Json::number(int64_t(timeOfDay.presets.size())));
+        }
+        walkBar.help="Клик — обзор мышью · WASD · Shift бег · Space прыжок · F полёт · 1-4 время суток · E — выключатель · Esc — отпустить мышь / выйти\n"
+                     "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: light switch · Esc: release / quit";
+#ifdef AIVERSE_BENCH_ENGINE_ASSETS
+        const std::string font=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
+#else
+        const std::string font="engine/fonts/ui.ttf";
+#endif
+        if(!walkBar.init(d,font))std::fprintf(stderr,"walk: control bar unavailable (%s); keys 1-4 still work\n",d.lastError().c_str());
+        if(timeOfDay.takeChange())applyTimeOfDay(timeOfDay.now);
+        timeOfDay.changed=false;
+    }
+    // Per frame before beginScene: advance the preset blend and push values to their owners.
+    void updateTimeOfDay(gfx::Device& d,double dt) {
+        if(timeOfDay.takeChange()&&dynamicGi.enabled&&timeOfDay.target>=0) {
+            auto gi=timeOfDay.presets[size_t(timeOfDay.target)].state.gi;
+            if(!dynamicGi.setEnvironment(d,gi))std::fprintf(stderr,"walk: dynamic GI environment rejected\n");
+        }
+        if(timeOfDay.update(dt))applyTimeOfDay(timeOfDay.now);
+    }
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
     LodExhibit lodExhibit;   // LOD gallery (recipe/museum hall data "lodExhibit")
+    BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
     std::vector<std::string> cameraNames;
@@ -169,8 +361,10 @@ struct Bench {
             const bool collectShadows=bakePointShadows&&options.readLightCache.empty();
             if(config.has("sunStudy")&&!collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
             if(collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
-            additions.load(d,config,warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
+            streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
+            additions.load(d,streaming.residentConfig(config),warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
             const size_t primaryLightCount=additions.lights.size();
+            recipeLightBase=primaryLightCount-std::min(primaryLightCount,config["pointLights"].size());
             if(config.has("staticPointBounce")&&!bakePointShadows&&options.profile!="low")throw std::runtime_error("staticPointBounce requires static point shadows");
             std::vector<StaticPointShadow> pointShadows;
             StaticDiffuseField diffuseField;
@@ -179,12 +373,16 @@ struct Bench {
                 const double requested=config["pointShadowResolution"].toDouble(128);
                 if(!std::isfinite(requested)||requested<16||requested>256||std::floor(requested)!=requested)throw std::runtime_error("pointShadowResolution must be an integer in 16..256");
                 const int resolution=int(requested);
-                if(additions.lights.size()*size_t(6*resolution*resolution+1)>4194304)throw std::runtime_error("point shadow maps exceed atlas budget");
-                std::fprintf(stderr,"Baking static point shadows: %zu triangles, %zu lights, %d pixels per face\n",additions.shadowGeometry.triangles.size(),additions.lights.size(),resolution);
+                std::vector<int> resolutions(additions.lights.size(),resolution);size_t shadowTexels=0;
+                for(size_t i=0;i<resolutions.size();++i){if(i<additions.shadowResolutions.size()&&additions.shadowResolutions[i]>0)resolutions[i]=additions.shadowResolutions[i];
+                    shadowTexels+=size_t(6*resolutions[i]*resolutions[i]+1);}
+                if(shadowTexels>4194304)throw std::runtime_error("point shadow maps exceed atlas budget: "+std::to_string(shadowTexels)+" > 4194304 texels");
+                std::fprintf(stderr,"Baking static point shadows: %zu triangles, %zu lights, %d pixels per face (default), %zu texels\n",additions.shadowGeometry.triangles.size(),additions.lights.size(),resolution,shadowTexels);
                 const auto shadowStart=Clock::now();
                 additions.shadowGeometry.build();
                 if(config.has("sunStudy"))report.set("sunStudy",studySun(additions.shadowGeometry,cameras.front(),float(width)/height,config["sunStudy"]));
-                for(const auto& light:additions.lights)pointShadows.push_back(additions.shadowGeometry.bake(light.pos,light.radius,resolution));
+                for(size_t i=0;i<additions.lights.size();++i)pointShadows.push_back(additions.shadowGeometry.bake(additions.lights[i].pos,additions.lights[i].radius,resolutions[i]));
+                report.set("staticPointShadowTexels",Json::number(int64_t(shadowTexels)));
                 report.set("staticPointShadowBakeMs",Json::number(ms(shadowStart,Clock::now())));
                 if(config.has("staticPointBounce")){
                     const auto& settings=config["staticPointBounce"];
@@ -247,6 +445,7 @@ struct Bench {
                     report.set("probeEnvironmentPrecombined",Json::fromBool(true));
                 }
                 if(!renderer.lights.setStaticLightGrid(grid))throw std::runtime_error("static light grid upload failed");
+                if(options.walk)lightGrid=std::move(grid);   // CPU copy: light switches rewrite single records
             }
             report.set("additions",additions.audit);
             report.set("sourcePointLights",Json::number(int64_t(primaryLightCount)));
@@ -268,9 +467,10 @@ struct Bench {
                 StaticShadowGeometry collision;appendShadowGeometry(collision,*model);
                 walk.initialize(config["walk"],collision,cameras.front().fovY);
                 walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
+                walkEye=walk.flyEye;
                 report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
             }
-            if(config.has("geometryScene")) {
+            if(config.has("geometryScene")&&!streaming.streamsGeometryScene) {
                 // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
                 std::string text;const auto file=config.getStr("geometryScene");
                 if(!platform::readContentFile(file,text))throw std::runtime_error("geometryScene: cannot read "+file);
@@ -280,10 +480,11 @@ struct Bench {
                 report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
                 report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
             }
-            lodExhibit.load(d,config,report);
+            lodExhibit.configure(config,report);
             if(lodExhibit.enabled){
                 renderer.setModelLodReportEnabled(true);
                 if(hasGeometryScene)geometryScene.setInstanceFrameReportEnabled(true);
+                streaming.instanceFrameReport=true;
                 walk.onKeyDown=[this](platform::Key k){if(k==platform::Key::L)lodExhibit.toggle();};
             }
             if(!uploadModel(d,*model))throw std::runtime_error("model upload failed: "+d.lastError());
@@ -361,6 +562,9 @@ struct Bench {
                 screen.setVolumetricLight(light);
             }
             post.setPhysicalSky(parsePhysicalSky(config["postfx"],Json()));
+            baseSky=post.physicalSky();baseVolume=screen.volumetricLight();
+            clearColor=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});
+            if(options.walk&&!walk.autopilot){initWalkBar(d);initSwitches();}
             post.setSettings(s);post.setQuality(options.profile=="low"?PrismaQuality::Low:PrismaQuality::High);
             report.set("schema",Json::number(int64_t(1)));report.set("engine",Json::string("AIVERSE"));
 #if defined(__aarch64__) || defined(__arm64__)
@@ -404,7 +608,13 @@ struct Bench {
         if(tags.size()>=3){if(ms(lastProgress,Clock::now())>30000)fail("GPU timer completion timeout");else std::this_thread::sleep_for(std::chrono::milliseconds(1));return;}
         const bool measuring=options.previewSeconds<=0&&view<int(cameras.size())&&frame>=options.warmup&&frame<options.warmup+options.samples;
         const int ci=std::min(view,int(cameras.size())-1);
-        const auto start=Clock::now();if(ownsFrame)d.beginFrame(width,height);const auto encodeStart=Clock::now();
+        const auto start=Clock::now();if(ownsFrame)d.beginFrame(width,height);
+        try {   // streaming residency inside the GPU frame, before any encoding; a new view starts complete
+            const auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
+            if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
+            else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
+        } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
+        const auto encodeStart=Clock::now();
         try {
             luma.update(d);
             if(animatedGeometry.enabled && (lightingPoseView!=view || lightingPoseFrame!=frame)) {
@@ -442,7 +652,9 @@ struct Bench {
         if(walk.enabled){
             const auto now=Clock::now();
             const double dt=lastWalk==Clock::time_point{}?0.0:ms(lastWalk,now)/1000.0;lastWalk=now;
+            updateTimeOfDay(d,dt);
             auto pose=walk.update(walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();
+            updateSwitches(d,dt,camera);
             if(walk.autopilotDone&&options.previewSeconds>float(previewTime)+0.05f)options.previewSeconds=float(previewTime)+0.05f; // finish: capture this view
         }
         post.setPhysicalSkyTime(options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?previewTime+options.tourStart:double(frame)/60.0);
@@ -457,16 +669,20 @@ struct Bench {
         lodExhibit.apply(renderer,cameraNames[size_t(ci)]);
         renderer.beginScene(screen.jittered(camera,width,height),width,height);
         if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
-        ModelDraw md;md.model=model.get();renderer.drawModel(md);
+        ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;renderer.drawModel(md);
         if(hasGeometryScene)geometryScene.draw(renderer);
+        streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);
         water.draw(renderer);
-        lodExhibit.draw(renderer);lodExhibit.overlay(renderer,camera,width,height);
+        lodExhibit.overlay(renderer,camera,width,height);
         additions.draw(renderer,animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f,options.profile!="low" && !luma.enabled);
-        auto pass=output;auto clear=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
+        auto pass=output;auto clear=clearColor;pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));renderer.resolvePrisma();
+        if(walk.enabled&&walkBar.ready) {   // UI after PRISMA: not post-processed, not in the TAA history
+            const auto now=Clock::now();walkBar.draw(lastBar==Clock::time_point{}?1.0/60.0:ms(lastBar,now)/1000.0);lastBar=now;
+        }
         try {luma.presented();} catch(const std::exception& e){fail(e.what());}
         if(hasGeometryScene&&geometryScene.pendingGpuRetirements()!=0)(void)geometryScene.collectRetired(d);
-        if(!measuring&&options.previewSeconds>0)lodExhibit.sample(renderer,hasGeometryScene?&geometryScene:nullptr,camera.eye(),previewTime);
+        if(!measuring&&options.previewSeconds>0)lodExhibit.sample(renderer,hasGeometryScene?&geometryScene:streaming.residentGeometryScene(),camera.eye(),previewTime);
         if(!report.has("renderSettings")) {
             Json settings=Json::object();settings.set("linearHdr",Json::fromBool(post.linearScene()));
             settings.set("physicalSkyRequested",Json::fromBool(post.physicalSky().enabled));
@@ -551,7 +767,7 @@ struct Bench {
             r.set("culledModelNodes",Json::number(int64_t(stats.culledNodes)));
             r.set("instancedModelDraws",Json::number(int64_t(stats.instancedDraws)));
             Json lods=Json::array();for(auto n:stats.lodNodes)lods.push(Json::number(int64_t(n)));r.set("modelLodNodes",lods);
-            if(lodExhibit.enabled)r.set("lodExhibit",lodExhibit.frame(renderer,hasGeometryScene?&geometryScene:nullptr));
+            if(lodExhibit.enabled)r.set("lodExhibit",lodExhibit.frame(renderer,hasGeometryScene?&geometryScene:streaming.residentGeometryScene()));
             r.set("postPasses",Json::number(int64_t(post.stats().passes+screen.passCount())));
             if(water.configuredSurfaces()) {
                 const auto& wd=water.scene().drawStats();const auto& ws=water.scene().stats();
@@ -601,13 +817,14 @@ struct Bench {
         if(!luma.shutdown(d))fail("Luma GPU idle teardown failed");
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
         if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}
+        streaming.shutdown(d);report.set("streaming",streaming.report());
         report.set("dynamicGiConvergenceMs",Json::number(dynamicGi.convergenceMs));
         report.set("gpuTimingSupported",Json::fromBool(gpuSupported));
         report.set("complete",Json::fromBool(done&&!failed));
         report.set("error",Json::string(error));report.set("frames",rows);
         std::ofstream f(options.output);f<<report.dump()<<"\n";if(!f)fail("cannot write report");
         if(model)releaseModel(d,*model);
-        lodExhibit.release(d);
+        walkBar.shutdown();
         water.shutdown(d);
         additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
     }

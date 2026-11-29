@@ -1,13 +1,14 @@
 // LOD gallery exhibit for renderbench recipes (museum hall 5, tools/renderbench/museum_rooms/lod_gallery.py):
 // rows of identical high-poly models with autoLOD chains (offline tools/models/autolod.py or the
-// renderer's runtime autoLOD), one without LOD for comparison, and STRATA copies drawn by the
-// recipe's GeometryScene. Presentation only: loads each asset once, draws one ModelDraw per object
-// (persistentId = object index + kIdBase) and reports, per frame, what the renderer selected:
-// Renderer3D::modelLodReport (levels, dithered transitions, main-camera triangles) and
-// GeometryScene::instanceFrames (STRATA cluster frontier). The LOD-levels view is the shared
-// renderer debug view (Renderer3D::kStudioDebugLodLevels); key L toggles it in --walk, cameras
-// listed in "levelsCameras" use it for stills. A small swatch legend is drawn in front of the camera.
-// Data: recipe "lodExhibit" or museum.halls[].data.lodExhibit.
+// renderer's runtime autoLOD), one without LOD for comparison, and STRATA copies in the recipe's
+// GeometryScene. The models themselves are ordinary recipe "models" entries with "instances"
+// (ModelInstances.h: one load, one ModelDraw with a persistentId per object), so they load eagerly
+// or stream with their hall's cell (BenchStreaming). This host only reports, per frame, what the
+// renderer selected for each object: Renderer3D::modelLodReport (levels, dithered transitions,
+// main-camera triangles) and GeometryScene::instanceFrames (STRATA cluster frontier). The LOD-levels
+// view is the shared renderer debug view (Renderer3D::kStudioDebugLodLevels): key L toggles it in
+// --walk, cameras listed in "levelsCameras" use it for stills; a swatch legend is drawn in front of
+// the camera. Data: recipe "lodExhibit" or museum.halls[].data.lodExhibit.
 #pragma once
 #include "engine/render/GeometryScene.h"
 #include "engine/render/Renderer3D.h"
@@ -25,13 +26,10 @@ namespace aiverse::bench {
 struct LodExhibit {
     static constexpr uint64_t kIdBase = 0x4C4F4400000000ull;   // "LOD" + object index
     struct Object {
-        std::string id, kind, column, path;
+        std::string id, kind, column, model;
         double distance = 0;
-        render::mat4 world;
-        const render::Model* model = nullptr;
         uint64_t persistentId = 0, sourceTriangles = 0;
     };
-    std::map<std::string,std::unique_ptr<render::Model>> models;
     std::vector<Object> objects;
     std::vector<std::string> strataIds, levelsCameras;
     Json assets = Json::object(), samples = Json::array();
@@ -45,60 +43,21 @@ struct LodExhibit {
             if (hall["data"].has("lodExhibit")) return &hall["data"]["lodExhibit"];
         return nullptr;
     }
-    static uint64_t nodeTriangles(const render::Model& m) {
-        uint64_t n = 0;
-        for (const auto& node : m.nodes) if (node.mesh >= 0)
-            for (const auto& p : m.meshes[size_t(node.mesh)].primitives) n += p.indexCount / 3;
-        return n;
-    }
-    // Triangles per LOD level (0 = base meshes, k = every node's lods[k-1], or its last level).
-    static Json chainTriangles(const render::Model& m) {
-        size_t levels = 0;
-        for (const auto& node : m.nodes) if (node.mesh >= 0) levels = std::max(levels, m.meshes[size_t(node.mesh)].lods.size());
-        Json out = Json::array();
-        for (size_t level = 0; level <= levels; ++level) {
-            uint64_t n = 0;
-            for (const auto& node : m.nodes) {
-                if (node.mesh < 0) continue;
-                const auto& base = m.meshes[size_t(node.mesh)];
-                int mesh = node.mesh;
-                if (level > 0 && !base.lods.empty()) mesh = base.lods[std::min(level, base.lods.size()) - 1].mesh;
-                for (const auto& p : m.meshes[size_t(mesh)].primitives) n += p.indexCount / 3;
-            }
-            out.push(Json::number(int64_t(n)));
-        }
-        return out;
-    }
-
-    void load(gfx::Device& d, const Json& config, Json& report) {
+    void configure(const Json& config, Json& report) {
         const Json* ex = find(config);
         if (!ex) return;
         source = ex->getStr("lodSource", "runtime");
         for (const auto& id : (*ex)["strataIds"].items()) strataIds.push_back(id.str());
         for (const auto& c : (*ex)["levelsCameras"].items()) levelsCameras.push_back(c.str());
-        constexpr float deg = 0.0174532925199433f;
+        const auto& tris = (*ex)["assetTriangles"];
         for (const auto& o : (*ex)["objects"].items()) {
             Object obj;
             obj.id = o.getStr("id"); obj.kind = o.getStr("kind"); obj.column = o.getStr("column");
-            obj.path = o.getStr("model"); obj.distance = o["distance"].toDouble(0);
-            const auto& p = o["position"];
-            if (!p.isArray() || p.size() != 3 || obj.path.empty()) throw std::runtime_error("lodExhibit: object needs model and position");
-            obj.world = render::mat4::translate({float(p[0].toDouble()), float(p[1].toDouble()), float(p[2].toDouble())}) *
-                        render::mat4::rotateY(float(o["yawDegrees"].toDouble(0)) * deg);
-            auto& model = models[obj.path];
-            if (!model) {
-                std::vector<std::string> warnings;
-                model = render::loadModel(obj.path, platform::readContentFile, &warnings);
-                for (const auto& w : warnings) std::fprintf(stderr, "lodExhibit %s: %s\n", obj.path.c_str(), w.c_str());
-                if (!render::uploadModel(d, *model)) throw std::runtime_error("lodExhibit: upload failed: " + obj.path);
-                Json a = Json::object();
-                a.set("triangles", Json::number(int64_t(nodeTriangles(*model))));
-                a.set("lodTriangles", chainTriangles(*model));   // after upload: includes runtime autoLOD
-                assets.set(obj.path, a);
-            }
-            obj.model = model.get();
-            obj.sourceTriangles = nodeTriangles(*model);
-            obj.persistentId = kIdBase + objects.size();
+            obj.model = o.getStr("modelId"); obj.distance = o["distance"].toDouble(0);
+            const double id = o["persistentId"].toDouble(0);
+            if (obj.id.empty() || !(id > 0)) throw std::runtime_error("lodExhibit: object needs id and persistentId");
+            obj.persistentId = uint64_t(id);
+            obj.sourceTriangles = uint64_t(tris[o.getStr("asset")].toDouble(0));
             objects.push_back(std::move(obj));
         }
         enabled = !objects.empty() || !strataIds.empty();
@@ -106,7 +65,8 @@ struct LodExhibit {
         r.set("objects", Json::number(int64_t(objects.size())));
         r.set("strataObjects", Json::number(int64_t(strataIds.size())));
         r.set("lodSource", Json::string(source));
-        r.set("assets", assets);
+        r.set("assetTriangles", tris);
+        if (ex->has("autolodReports")) r.set("autolodReports", (*ex)["autolodReports"]);
         report.set("lodExhibit", r);
     }
     void toggle() { levelsView = !levelsView; }
@@ -117,12 +77,6 @@ struct LodExhibit {
         const bool on = levelsView || cameraLevels;
         if (on) r.setStudioDebugMode(render::Renderer3D::kStudioDebugLodLevels);
         else if (r.studioDebugMode() == render::Renderer3D::kStudioDebugLodLevels) r.setStudioDebugMode(0);
-    }
-    void draw(render::Renderer3D& r) const {
-        for (const auto& o : objects) {
-            render::ModelDraw md; md.model = o.model; md.world = o.world; md.persistentId = o.persistentId;
-            r.drawModel(md);
-        }
     }
     // Swatch legend (LOD0..LOD4+) at the lower left of the view, while the levels view is on.
     void overlay(render::Renderer3D& r, const render::Camera& cam, int width, int height) const {
@@ -195,10 +149,6 @@ struct LodExhibit {
         s.set("levelsView", Json::fromBool(levelsView));
         s.set("objects", frame(r, scene));
         samples.push(std::move(s));
-    }
-    void release(gfx::Device& d) {
-        for (auto& [path, model] : models) if (model) render::releaseModel(d, *model);
-        models.clear(); objects.clear();
     }
 };
 }

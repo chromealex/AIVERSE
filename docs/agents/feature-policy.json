@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "game-ai-kit-skills": {"requires": [], "roadmap": {"system": "agents", "id": "game-ai-kit-skills"}, "api_paths": []},
     "impostor-mask-authoring": {"requires": [], "roadmap": {"system": "strata", "id": "impostor-mask-authoring"}, "api_paths": ["engine/render/ImpostorMaskBounds.h", "tools/modeling/SurfaceProxy.h"]},
     "terraweave-impostor-contour": {"requires": ["impostor-mask-authoring"], "roadmap": {"system": "terraweave", "id": "terraweave-impostor-contour"}, "api_paths": ["engine/render/TerraWeaveImpostorAtlas.h", "engine/render/TerraWeaveForestAdapter.h"]},
     "minimap-background-packaging": {

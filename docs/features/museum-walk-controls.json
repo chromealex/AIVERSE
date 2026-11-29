@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "id": "museum-walk-controls",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/SceneAssets.h",
+    "apps/renderbench/WalkBar.h",
+    "apps/renderbench/WalkHost.h",
+    "apps/renderbench/WalkSwitches.h",
+    "apps/renderbench/WalkTimeOfDay.h",
+    "apps/renderbench/main.cpp",
+    "demos/museum/README.md",
+    "demos/museum/run.command",
+    "demos/museum/time-of-day.json",
+    "docs/handoffs/museum-walkui-2026-11-29.md",
+    "engine/render/DynamicGiHost.h",
+    "engine/render/Lights.cpp",
+    "engine/render/Lights.h",
+    "engine/render/PhysicalSky.cpp",
+    "engine/render/PhysicalSkyShaders.h",
+    "engine/render/PrismaScreenLighting.cpp",
+    "engine/render/PrismaScreenLightingShaders.h",
+    "engine/render/Renderer3D.h",
+    "engine/render/StaticLightGrid.h",
+    "tests/render/StaticLightGrid.cpp",
+    "tests/render/WalkControls.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Code complete; compiled (main.cpp syntax, Lights/PhysicalSky/PrismaScreenLighting objects) and GLSL compiled on Mesa llvmpipe; renderbench not linked/run on Linux, Mac run pending.",
+      "evidence": [
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared engine APIs are genre-free (StaticLightGrid/LightSystem relighting, DynamicGiHost runtime environment/light scales, PostFrame::resolvedJitter); demo logic stays in apps/renderbench.",
+      "evidence": [
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "StaticLightGrid::indexLights/setLightScale, LightSystem::updateStaticLightGrid, DynamicGiHost::setEnvironment/setLightScales.",
+      "evidence": [
+        "engine/render/StaticLightGrid.h",
+        "engine/render/Lights.h",
+        "engine/render/DynamicGiHost.h"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Presentation-only renderbench demo controls; no authoring workflow to expose.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No editable editor state; renderbench demo host only.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio panel: renderbench demo window.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector-visible entity data.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Presentation state, not saved; data comes from scene.json/time-of-day.json.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Per-frame cost: one ImGui window; grid row re-upload only during 0.3 s fades; not measured.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux: compile checks only. Metal (Mac) is the target and is not run yet; Vulkan/Web/mobile not checked.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party dependency: ImGui (aiverse_imgui) is already linked into aiverse_runtime; the engine UI font ships in engine/assets. Renderbench --walk still needs -DAIVERSE_ENABLE_PHYSICS=ON.",
+      "evidence": [
+        "CMakeLists.txt",
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Windowed presentation feature; CPU parts covered by aiverse_walk_controls_test.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "demos/museum (time-of-day.json, walk.switches from the generator).",
+      "evidence": [
+        "demos/museum/README.md",
+        "demos/museum/time-of-day.json"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "aiverse_static_light_grid_test and aiverse_walk_controls_test pass on Linux (see handoff); Mac quick gate and the interactive walk not run.",
+      "evidence": [
+        "tests/render/StaticLightGrid.cpp",
+        "tests/render/WalkControls.cpp",
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with SHAs, tests and Mac checks.",
+      "evidence": [
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "README controls, data schemas in headers and handoff.",
+      "evidence": [
+        "demos/museum/README.md",
+        "docs/handoffs/museum-walkui-2026-11-29.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No captures yet: needs the Mac run.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

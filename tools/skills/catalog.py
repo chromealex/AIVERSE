@@ -192,8 +192,16 @@ WORKFLOWS=[
  ('aiverse-replica','Generic server-authoritative replication: schema, delta snapshots, interest, budget, prediction, clock','docs/replica.md'),
  ('aiverse-place-server','Server-authoritative place hosting: tickets, encrypted UDP, WebSocket gate, reconnect, bots','docs/replica.md'),
  ('aiverse-autolod','Static model LOD generation with meshoptimizer and LOD transitions in the renderer','docs/autolod.md'),
+ ('aiverse-qa-pass','QA of a built version: patch notes as test plan, preflight, build, read-only testers per instrument, merged evidence report','skills/workflow/aiverse-qa-pass/SKILL.md'),
+ ('aiverse-feature-critic','Adversarial review of a landed game feature: reached in game, rulings built, unread keys, checks that cannot fail, determinism, saves','skills/verification/aiverse-feature-critic/SKILL.md'),
+ ('aiverse-economy-model','Design-time seeded economy model on real analytics days: profiles, sweeps, targets with misses, owner rulings','tools/balance/economy_model.py'),
+ ('aiverse-store-kit','Store listing and art: fact sheet from the build, short and full description, captions, posters with a real capture pasted in, icon, feature graphic','tools/store/composite.py'),
 ]
 WORKFLOW_ALIASES={
+ 'aiverse-qa-pass':'qa test testing tester smoke release candidate build version patch notes changelog regression verdict evidence device emulator adb publisher handover тест тестирование тестировщик смоук релиз кандидат версия билд патчноуты изменения регресс проверка девайс эмулятор издатель',
+ 'aiverse-feature-critic':'review reviewer critic adversarial audit second opinion verify claims unreachable feature dead key lint checks cannot fail determinism save migration ревью ревьюер критик проверка аудит второе мнение недостижим ключ сценарий детерминизм сохранение',
+ 'aiverse-economy-model':'economy design model progression pacing curve prices rewards rewarded ads content length days sessions analytics cohort profiles sweep targets idle tycoon экономика модель прогрессия темп кривая цены награды реклама длина контента дни сессии аналитика когорт профили свип цели баланс',
+ 'aiverse-store-kit':'store listing google play app store aso description short description title captions alt text screenshots posters icon feature graphic marketing стор магазин листинг описание короткое заголовок подписи скриншоты постеры иконка баннер маркетинг',
  'aiverse-physical-sky':'небо неба небес облак дневно закат рассвет атмосфер sky skies daylight sunset sunrise cloud clouds skydome skybox panorama atmosphere',
  'aiverse-mcp-coverage':'mcp protocol server tools registry capabilities coverage audit tools/list tools/call introspection registration agents проверка скиллы инструменты мсп',
  'aiverse-warcraft3-import':'warcraft warcraft3 wc3 wc3x mpq w3x w3m mdx mdl blp map importer stormlib reforged варкрафт импорт карта архив',

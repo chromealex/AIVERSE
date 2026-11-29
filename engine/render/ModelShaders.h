@@ -523,9 +523,11 @@ void main() {
     }
 #if AIVERSE_HDR && AIVERSE_Q > 0
     if (u_trace2.w > 1.5 && m_uv1.y < 0.5 && rough < 0.8) {
-        float hit; vec3 reflected = ssrWater(v_wpos + n * 0.02, n, V, hit);
-        vec3 fresnel = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);
-        col += (reflected * fresnel - ambSpec * ao) * hit * (1.0 - rough) * (1.0 - rough);
+        // SSR replaces the environment/probe specular where it hits (same split-sum weight);
+        // a miss (hit 0) keeps ambSpec, rough lobes fade back to it.
+        float hit; vec3 reflected = ssrTrace(v_wpos + n * 0.02, n, V, rough, hit);
+        hit *= 1.0 - smoothstep(0.45, 0.8, rough);
+        col += (reflected * (F0 * AB.x + AB.y) - ambSpec) * ao * hit;
     }
 #endif
     col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;   // rim, keeps silhouettes readable from the RTS camera
@@ -1233,9 +1235,9 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     }
 #if AIVERSE_HDR && AIVERSE_Q > 0
     if (f.trace2.w > 1.5 && m.uv1.y < 0.5 && rough < 0.8) {
-        float hit; float3 reflected = ssrWater(f, tex11, s11, tex12, s12, in.wpos + n * 0.02, n, V, hit);
-        float3 fresnel = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);
-        col += (reflected * fresnel - ambSpec * ao) * hit * (1.0 - rough) * (1.0 - rough);
+        float hit; float3 reflected = ssrTrace(f, tex11, s11, tex12, s12, in.wpos + n * 0.02, n, V, rough, hit);
+        hit *= 1.0f - smoothstep(0.45f, 0.8f, rough);
+        col += (reflected * (F0 * AB.x + AB.y) - ambSpec) * ao * hit;
     }
 #endif
     col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;

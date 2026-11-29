@@ -250,6 +250,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             ecs_multiworld_test
             ecs_scene_load_coordinator_test
             ecs_scene_resource_pipeline_test
+            ecs_scene_streaming_cells_test
             ecs_shared_static_components_test
             ecs_prefab_static_catalog_test
             ecs_static_scene_integration_test
@@ -1364,6 +1365,12 @@ if(AIVERSE_VULKAN)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
         add_test(NAME lighting_vulkan_compute_shader COMMAND aiverse_lighting_vulkan_compute_shader)
         set_tests_properties(lighting_vulkan_compute_shader PROPERTIES LABELS "Lighting")
+        # Screen-space reflection shaders (forward water/model SSR, PRISMA pass): GLSL ES 3.00, GLSL 3.30
+        # and SPIR-V front ends, CPU only (no driver needed).
+        add_executable(aiverse_ssr_shader_compile_test tests/render/ssr_shader_compile.cpp)
+        target_link_libraries(aiverse_ssr_shader_compile_test PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME ssr_shader_compile COMMAND aiverse_ssr_shader_compile_test)
+        set_tests_properties(ssr_shader_compile PROPERTIES LABELS "Lighting;Prisma")
 
         # Real headless Vulkan VIVID ID/depth + async one-pixel RHI oracle.
         # No driver is a registered SKIP, not an invented GPU PASS.
@@ -3869,6 +3876,11 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     target_include_directories(aiverse_static_light_grid_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     aiverse_keep_test_asserts(aiverse_static_light_grid_test)
     add_test(NAME static_light_grid COMMAND aiverse_static_light_grid_test)
+    add_executable(aiverse_walk_controls_test tests/render/WalkControls.cpp)   # renderbench --walk time of day + light switches
+    target_include_directories(aiverse_walk_controls_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_walk_controls_test PRIVATE aiverse_engine)
+    aiverse_keep_test_asserts(aiverse_walk_controls_test)
+    add_test(NAME walk_controls COMMAND aiverse_walk_controls_test)
     add_executable(aiverse_camera_tour_test tests/render/CameraTour.cpp)
     target_link_libraries(aiverse_camera_tour_test PRIVATE aiverse_engine)
     aiverse_keep_test_asserts(aiverse_camera_tour_test)
@@ -3880,7 +3892,8 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE BENCH_REV OUTPUT_STRIP_TRAILING_WHITESPACE)
     add_executable(aiverse_renderbench apps/renderbench/main.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_renderbench PRIVATE aiverse_runtime)
-    target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_REVISION="${BENCH_REV}" AIVERSE_BENCH_BUILD="${CMAKE_BUILD_TYPE}")
+    target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_REVISION="${BENCH_REV}" AIVERSE_BENCH_BUILD="${CMAKE_BUILD_TYPE}"
+        AIVERSE_BENCH_ENGINE_ASSETS="${AIVERSE_ENGINE_ASSETS}")   # --walk control bar: engine UI font
     if(TARGET aiverse_physics)   # --walk: engine kinematic character over the scene geometry
         target_link_libraries(aiverse_renderbench PRIVATE AIVERSE::physics)
         target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_WALK=1)
@@ -3913,6 +3926,8 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     add_test(NAME tool_bot_sweep COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bots/test_sweep.py)
     add_test(NAME tool_determinism_diff COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/determinism/test_diff.py)
     add_test(NAME tool_screenshot_compare COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/visual/test_compare.py)
+    add_test(NAME tool_economy_model COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/balance/test_economy_model.py)
+    add_test(NAME tool_store_composite COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/store/test_composite.py)
     # Terminal build monitor: warnings/errors parser, pinned diagnostic UI and logs.
     add_test(NAME tool_aiverse_progress COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_aiverse_progress.py)
     set_tests_properties(tool_aiverse_progress PROPERTIES LABELS "TOOLS")
@@ -5147,6 +5162,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(aiverse_wind_rig_glsl_test PRIVATE aiverse_glslang aiverse_engine)
         add_test(NAME wind_rig_glsl COMMAND aiverse_wind_rig_glsl_test)
         set_tests_properties(wind_rig_glsl PROPERTIES LABELS "RENDER;WIND;SHADERS")
+        # Shared light GLSL (static light grid, baked point shadows) on GL 3.3, ES 3.00 and 4.50.
+        add_executable(aiverse_light_shaders_glsl_test tests/render/light_shaders_glsl_test.cpp)
+        target_include_directories(aiverse_light_shaders_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_light_shaders_glsl_test PRIVATE aiverse_glslang)
+        add_test(NAME light_shaders_glsl COMMAND aiverse_light_shaders_glsl_test)
+        set_tests_properties(light_shaders_glsl PROPERTIES LABELS "RENDER;LIGHTS;SHADERS")
     endif()
     add_executable(aiverse_terraweave_model_test tests/terraweave_model_test.cpp)
     target_link_libraries(aiverse_terraweave_model_test PRIVATE aiverse_models aiverse_zstd_dec)

@@ -5,6 +5,7 @@
 #include "engine/render/graph/ShaderGraph.h"
 #include <map>
 #include "ShadowGeometry.h"
+#include "ModelInstances.h"
 #include "engine/render/MeshOcclusionCache.h"
 #include <chrono>
 #include <fstream>
@@ -18,13 +19,17 @@ struct SceneAsset {
     Pose pose;
     std::vector<mat4> world;
     mat4 transform;
+    std::vector<ModelInstance> instances;   // entry "instances": several draws of one model
     bool animated=false,lightingCaster=true;
+    std::string path, id;             // recipe "path" and optional "id"
+    std::vector<mat4> nodeOverride;   // static asset: per-node world matrices replacing bindWorld (e.g. a flipped switch rocker)
 };
 struct SceneAssets {
     std::vector<SceneAsset> assets;
     float preparedSeconds=std::numeric_limits<float>::quiet_NaN();
     StaticShadowGeometry shadowGeometry;
     std::vector<PointLight> lights;
+    std::vector<int> shadowResolutions; // per light: baked cube shadow pixels per face, 0 = recipe default
     std::vector<size_t> lightOrder;
     Json audit=Json::array();
     static float3 vector3(const Json& j,float3 fallback={}) {
@@ -98,11 +103,12 @@ struct SceneAssets {
                 const std::string root=entry.getStr("textureRoot");
                 return !root.empty()&&platform::readContentFile(root+"/"+std::filesystem::path(file).filename().string(),bytes);
             };
-            SceneAsset a;a.model=loadModel(path,read,&problems);
+            SceneAsset a;a.path=path;a.id=entry.getStr("id");a.model=loadModel(path,read,&problems);
             // Optional uniform ("scale": 0.6) or per-axis ("scale": [x, y, z]) scale after the translation.
             const float3 scale=entry["scale"].isArray()?vector3(entry["scale"],{1,1,1}):
                 float3{float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1))};
             a.transform=mat4::translate(vector3(entry["translation"]))*mat4::scale(scale);
+            a.instances=parseModelInstances(entry,scale);
             std::string source;Json gltf;
             if(std::filesystem::path(path).extension()==".gltf"&&read(path,source))gltf=Json::parse(source);
             for(const auto& problem:problems) {
@@ -158,7 +164,7 @@ struct SceneAssets {
                     auto color=vector3(entry["lightColor"],definition.color);
                     l.color={srgb(color.x),srgb(color.y),srgb(color.z)};l.intensity=definition.intensity*float(entry["lightIntensityScale"].toDouble(1));
                     l.radius=definition.range>0?definition.range:float(entry["lightRadius"].toDouble(0.75));l.key=uint32_t(lights.size()+1);
-                    lights.push_back(l);
+                    lights.push_back(l);shadowResolutions.push_back(0);
                 }
             }
             Json item=Json::object();item.set("path",Json::string(path));item.set("animated",Json::fromBool(a.animated));
@@ -180,7 +186,10 @@ struct SceneAssets {
                 item.set("meshOcclusion",meshOcclusion(*a.model,entry["meshOcclusion"]));
             }
             // "bake": false — drawn only (e.g. a dark card closing a gap in the asset); not a light-cache input.
-            if(bakeShadows&&!a.animated&&entry.getBool("bake",true))appendShadowGeometry(shadowGeometry,*a.model,a.transform);
+            if(bakeShadows&&!a.animated&&entry.getBool("bake",true)){
+                if(a.instances.empty())appendShadowGeometry(shadowGeometry,*a.model,a.transform);
+                else for(const auto& i:a.instances)appendShadowGeometry(shadowGeometry,*a.model,i.world);
+            }
             a.lightingCaster=entry.getBool("bake",true);
             if(!uploadModel(d,*a.model,a.animated && (config.has("dynamicGI")||config.has("luma"))))throw std::runtime_error("addon upload failed: "+d.lastError());
             audit.push(item);assets.push_back(std::move(a));
@@ -197,7 +206,11 @@ struct SceneAssets {
                 throw std::runtime_error("recipe point light out of range");
             auto srgb=[](float value){return value<=.0031308f?12.92f*value:1.055f*std::pow(value,1.0f/2.4f)-.055f;};
             light.color={srgb(color.x),srgb(color.y),srgb(color.z)};light.key=uint32_t(lights.size()+1);
-            lights.push_back(light);
+            // Optional per-light baked shadow resolution: wide lights whose shadows fall on far walls need more.
+            const double shadowResolution=entry["shadowResolution"].toDouble(0);
+            if(shadowResolution!=0&&(!std::isfinite(shadowResolution)||shadowResolution<16||shadowResolution>256||std::floor(shadowResolution)!=shadowResolution))
+                throw std::runtime_error("point light shadowResolution must be an integer in 16..256");
+            lights.push_back(light);shadowResolutions.push_back(int(shadowResolution));
         }
         lightOrder.resize(lights.size());for(size_t i=0;i<lights.size();++i)lightOrder[i]=i;
     }
@@ -219,8 +232,10 @@ struct SceneAssets {
     void draw(Renderer3D& r,float seconds,bool lightEnabled) {
         prepareAnimation(seconds);
         for(auto& a:assets) {
+            if(!a.animated&&!a.instances.empty()){drawModelInstances(r,*a.model,a.transform,a.instances);continue;}
             ModelDraw md;md.model=a.model.get();md.world=a.transform;
             if(a.animated){md.nodeWorld=&a.world;md.pose=&a.pose;}
+            else if(a.nodeOverride.size()==a.model->nodes.size())md.nodeWorld=&a.nodeOverride;
             r.drawModel(md);
         }
         if(lightEnabled)for(size_t i=0;i<std::min(lightOrder.size(),LightSystem::kMaxLights);++i)r.lights.add(lights[lightOrder[i]]);

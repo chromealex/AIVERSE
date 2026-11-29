@@ -17,6 +17,11 @@ Rule: any visual change is looked at before it is called done. Compile-only chec
    changed pixel ratio, mean error, bounding box and a diff image (changes in red). Open the diff image and describe what changed in words.
 4. Phones: `device_list` -> `device_set {device, orientation, safeArea: true}` -> `view_screenshot {window: game}` on a small phone, a tall phone and a tablet.
 5. Quality levels: `AIVERSE_SHADOWS=off|low|medium|high`, `view_postfx {quality: low}` - weak devices must stay readable.
-6. Open every screenshot yourself before reporting; attach the important ones. Real engine renders only, no mockups.
+6. Reach it the way a player does: a screen previewed alone proves it exists, not that the game routes to it - start from the main menu (`play_start`, `play_command`).
+7. Anything about time (an effect, a timer, a popup arriving) needs a strip: the same camera and seed at several ticks (`AIVERSE_FAST_FORWARD` or repeated shots during play). A still cannot show that it arrived late.
+8. HUD and numbers: the value on screen equals the value in the simulation. Headless `scenario_run` and `match_run` prove rules and draw nothing.
+9. Grade against the work's layer: grey screens - is it there and does it route; layout - does it fit every device profile; art - does it match the reference image.
+10. Open every screenshot yourself before reporting; attach the important ones. Real engine renders only, no mockups. End the report with one line:
+    `Looked: OBSERVED - <what was on screen> (<shot path>)`, `Looked: NOT VERIFIED - <why>` or `Looked: N/A - <why nothing is visible>`. Data that lands on a screen is never N/A.
 
 Code: `tools/visual/compare.py` (tests `tools/visual/test_compare.py`, PPM and 8-bit PNG, no packages). No library target.

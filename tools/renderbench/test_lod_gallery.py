@@ -50,14 +50,14 @@ class LodGalleryTests(unittest.TestCase):
             root = Path(folder)
             counts = lg.write_assets(root)
             self.assertTrue((root / 'lod/statue_nolod.gltf.batching.json').exists())
-            objs = [{'id': 'a', 'model': 'lod/statue.gltf', 'source': 'lod/statue.gltf', 'kind': 'autolod'},
-                    {'id': 'b', 'model': 'lod/statue_nolod.gltf', 'source': 'lod/statue_nolod.gltf', 'kind': 'none'}]
-            (root / 'scene.json').write_text(json.dumps({'museum': {'halls': [{'id': 'lod_gallery', 'data': {'lodExhibit': {'objects': objs}}}]}}))
+            models = [{'id': 'lod-statue', 'path': 'lod/statue.gltf', 'lodGallery': {'source': 'lod/statue.gltf', 'kind': 'autolod'}},
+                      {'id': 'lod-statue_nolod', 'path': 'lod/statue_nolod.gltf', 'lodGallery': {'source': 'lod/statue_nolod.gltf', 'kind': 'none'}}]
+            (root / 'scene.json').write_text(json.dumps({'models': models, 'museum': {'halls': [{'id': 'lod_gallery', 'data': {'lodExhibit': {'objects': []}}}]}}))
             self.assertEqual(lg.autolod(root, os.environ['AUTOLOD_WORKER']), 0)
-            ex = lg.find_exhibit(json.loads((root / 'scene.json').read_text()))
-            self.assertEqual(ex['lodSource'], 'offline')
-            self.assertEqual(ex['objects'][0]['model'], 'lod/statue.lod.gltf')
-            self.assertEqual(ex['objects'][1]['model'], 'lod/statue_nolod.gltf')
+            scene = json.loads((root / 'scene.json').read_text())
+            self.assertEqual(lg.find_exhibit(scene)['lodSource'], 'offline')
+            self.assertEqual(scene['models'][0]['path'], 'lod/statue.lod.gltf')
+            self.assertEqual(scene['models'][1]['path'], 'lod/statue_nolod.gltf')
             lods = json.loads((root / 'lod/statue.lod.gltf').read_text())['meshes'][0]['extras']['rtsLods']
             self.assertGreaterEqual(len(lods), 2)
             self.assertGreater(counts['statue'], 100000)

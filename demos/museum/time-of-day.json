@@ -1,0 +1,44 @@
+{
+ "comment": "Museum --walk time-of-day presets (apps/renderbench/WalkTimeOfDay.h). Fields missing in a preset keep the scene recipe value. Day = the recipe's own lighting.",
+ "blendSeconds": 1.5,
+ "start": "day",
+ "presets": [
+  {
+   "id": "morning", "label": "Утро · Morning", "key": 1,
+   "sunDirection": [0.62, 0.62, 0.48], "sunColor": [1.0, 0.8, 0.6], "sunIntensity": 3.4,
+   "skyColor": [0.27, 0.29, 0.36], "groundColor": [0.07, 0.065, 0.06], "fogColor": [0.75, 0.72, 0.7],
+   "clearColor": [0.62, 0.66, 0.78], "nightGlow": 0,
+   "physicalSky": {"sunRadiance": 20, "coverage": 0.3},
+   "volumetricLight": {"density": 0.07, "tint": [1.0, 0.86, 0.7], "ambient": [0.02, 0.021, 0.026]},
+   "dynamicGI": {"sunColor": [1.0, 0.82, 0.64], "sunIntensity": 2.6, "skyColor": [0.5, 0.56, 0.7], "skyIntensity": 0.45}
+  },
+  {
+   "id": "day", "label": "День · Day", "key": 2,
+   "sunDirection": [0.16, 1.0, 0.1], "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 4.5,
+   "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.08, 0.075, 0.07],
+   "clearColor": [0.55, 0.68, 0.85], "nightGlow": 0,
+   "physicalSky": {"sunRadiance": 20, "coverage": 0.35},
+   "volumetricLight": {"density": 0.05, "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026]},
+   "dynamicGI": {"sunColor": [1.0, 0.93, 0.82], "sunIntensity": 3.2, "skyColor": [0.45, 0.55, 0.7], "skyIntensity": 0.5}
+  },
+  {
+   "id": "evening", "label": "Вечер · Evening", "key": 3,
+   "sunDirection": [-0.66, 0.5, -0.3], "sunColor": [1.0, 0.58, 0.32], "sunIntensity": 2.8,
+   "skyColor": [0.24, 0.2, 0.24], "groundColor": [0.06, 0.05, 0.045], "fogColor": [0.7, 0.55, 0.5],
+   "clearColor": [0.55, 0.42, 0.4], "nightGlow": 0.3,
+   "physicalSky": {"sunRadiance": 22, "coverage": 0.45},
+   "volumetricLight": {"density": 0.08, "tint": [1.0, 0.7, 0.45], "ambient": [0.022, 0.018, 0.02]},
+   "dynamicGI": {"sunColor": [1.0, 0.62, 0.38], "sunIntensity": 2.2, "skyColor": [0.5, 0.42, 0.5], "skyIntensity": 0.35}
+  },
+  {
+   "id": "night", "label": "Ночь · Night", "key": 4,
+   "comment": "Moon-level light from above; the LED slots, the point lights and emissive materials (nightGlow) carry the scene.",
+   "sunDirection": [0.3, 0.85, -0.42], "sunColor": [0.55, 0.66, 1.0], "sunIntensity": 0.12,
+   "skyColor": [0.025, 0.03, 0.05], "groundColor": [0.01, 0.01, 0.012], "fogColor": [0.04, 0.05, 0.08],
+   "clearColor": [0.01, 0.014, 0.03], "nightGlow": 1.0,
+   "physicalSky": {"sunRadiance": 20, "coverage": 0.25},
+   "volumetricLight": {"density": 0.03, "tint": [0.7, 0.8, 1.0], "ambient": [0.006, 0.007, 0.01]},
+   "dynamicGI": {"sunColor": [0.55, 0.66, 1.0], "sunIntensity": 0.08, "skyColor": [0.1, 0.12, 0.2], "skyIntensity": 0.04}
+  }
+ ]
+}

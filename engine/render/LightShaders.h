@@ -19,39 +19,75 @@ namespace aiverse::render::shaders {
     "layout(std140) uniform " BLOCK " { vec4 l_map; vec4 l_info; vec4 l_cloud; vec4 l_sky; vec4 l_env; vec4 l_pos[8]; vec4 l_col[8]; vec4 l_gridOrigin; vec4 l_gridSize; vec4 l_giPoint; vec4 l_giSun; vec4 l_giSky; vec4 l_spot[8]; };\n" \
     "uniform highp sampler2D " TEX ";\n" \
     "vec4 gridFetch(int i) { return texelFetch(" TEX ", ivec2(i % int(l_gridSize.w), i / int(l_gridSize.w)), 0); }\n" \
-    "float gridVisibility(int offset, vec3 direction, float distance, float ndl, int taps) {\n" \
+    "// Baked cube shadows (StaticPointShadows.h): per texel the hit distance and the hit plane normal.\n" \
+    "int gridCubeFace(vec3 v, out vec2 uv) {\n" \
+    "    vec3 a = abs(v); int face;\n" \
+    "    if (a.x >= a.y && a.x >= a.z) {face=v.x>0.0?0:1;uv=vec2(v.x>0.0?-v.z:v.z,v.y)/a.x;}\n" \
+    "    else if (a.y >= a.z) {face=v.y>0.0?2:3;uv=vec2(v.x,v.y>0.0?-v.z:v.z)/a.y;}\n" \
+    "    else {face=v.z>0.0?4:5;uv=vec2(v.z>0.0?v.x:-v.x,v.y)/a.z;}\n" \
+    "    return face;\n" \
+    "}\n" \
+    "// Unnormalised direction through face coordinates c (StaticShadowGeometry::cubeDirection).\n" \
+    "vec3 gridCubeRay(int face, vec2 c) {\n" \
+    "    if(face==0)return vec3(1,c.y,-c.x);\n" \
+    "    if(face==1)return vec3(-1,c.y,c.x);\n" \
+    "    if(face==2)return vec3(c.x,1,-c.y);\n" \
+    "    if(face==3)return vec3(c.x,-1,c.y);\n" \
+    "    if(face==4)return vec3(c.x,c.y,1);\n" \
+    "    return vec3(-c.x,c.y,-1);\n" \
+    "}\n" \
+    "// A filter texel past a face edge continues on the neighbouring face (no clamped, smeared seams).\n" \
+    "void gridCubeWrap(int resolution, inout int face, inout ivec2 pixel) {\n" \
+    "    if (pixel.x>=0 && pixel.y>=0 && pixel.x<resolution && pixel.y<resolution) return;\n" \
+    "    vec2 uv; face = gridCubeFace(gridCubeRay(face,(vec2(pixel)+0.5)*2.0/float(resolution)-1.0), uv);\n" \
+    "    pixel = clamp(ivec2(floor((uv*0.5+0.5)*float(resolution))), ivec2(0), ivec2(resolution-1));\n" \
+    "}\n" \
+    "// One cube texel compared with the receiver. The stored hit plane is extended to the receiver's ray\n" \
+    "// only when it is parallel to the receiver (the same surface or a parallel occluder): extending a\n" \
+    "// plane across a convex edge (a box top seen from its side face) cast the sawtooth self-shadow.\n" \
+    "float gridShadowCompare(int offset, int resolution, int face, ivec2 pixel, vec3 v, vec3 n, float distance, float bias) {\n" \
+    "    gridCubeWrap(resolution, face, pixel);\n" \
+    "    vec4 sampleDepth = gridFetch(offset+1+face*resolution*resolution+pixel.y*resolution+pixel.x);\n" \
+    "    float depth = sampleDepth.x;\n" \
+    "    vec3 ray = normalize(gridCubeRay(face,(vec2(pixel)+0.5)*2.0/float(resolution)-1.0));\n" \
+    "    float receiverPlane = dot(sampleDepth.yzw,v);\n" \
+    "    float samplePlane = dot(sampleDepth.yzw,ray);\n" \
+    "    if(abs(dot(sampleDepth.yzw,n))>0.8 && abs(receiverPlane)>0.01 && receiverPlane*samplePlane>0.0)\n" \
+    "        depth *= clamp(samplePlane/receiverPlane,0.5,2.0);\n" \
+    "    return distance-bias <= depth ? 1.0 : 0.0;\n" \
+    "}\n" \
+    "// Visibility of a receiver (direction = receiver - light, n = receiver normal) in a baked cube shadow.\n" \
+    "// Normal offset: the lookup point moves off the surface by about one texel footprint (more at grazing\n" \
+    "// light), which removes acne and convex-edge self-shadow without a large depth bias. Filter: tent PCF,\n" \
+    "// 3x3 bilinear taps = 4x4 texel compares weighted (1-f,1,1,f) per axis, continued across cube seams;\n" \
+    "// taps <= 1: plain bilinear PCF (2x2 compares).\n" \
+    "float gridVisibility(int offset, vec3 direction, vec3 n, float ndl, int taps) {\n" \
     "    if (offset <= 0) return 1.0;\n" \
     "    vec4 meta = gridFetch(offset);\n" \
     "    int resolution = int(meta.x);\n" \
-    "    vec3 v = direction / max(distance, 1e-6);\n" \
-    "    vec3 tangent = normalize(cross(v, abs(v.y) < 0.99 ? vec3(0,1,0) : vec3(1,0,0)));\n" \
-    "    vec3 bitangent = cross(v,tangent);\n" \
-    "    float bias = meta.y + distance * (1.0-ndl) / float(resolution);\n" \
-    "    float visible = 0.0;\n" \
-    "    for (int tap=0; tap<taps; ++tap) {\n" \
-    "        vec3 q = v + (tangent * ((tap%2)==0 ? -0.5 : 0.5) + bitangent * (tap<2 ? -0.5 : 0.5)) * (taps==1?0.0:2.0/float(resolution));\n" \
-    "        vec3 a = abs(q); vec2 uv; int face;\n" \
-    "        if (a.x >= a.y && a.x >= a.z) {face=q.x>0.0?0:1;uv=vec2(q.x>0.0?-q.z:q.z,q.y)/a.x;}\n" \
-    "        else if (a.y >= a.z) {face=q.y>0.0?2:3;uv=vec2(q.x,q.y>0.0?-q.z:q.z)/a.y;}\n" \
-    "        else {face=q.z>0.0?4:5;uv=vec2(q.z>0.0?q.x:-q.x,q.y)/a.z;}\n" \
-    "        ivec2 pixel = ivec2(clamp(floor((uv*0.5+0.5)*float(resolution)),vec2(0),vec2(float(resolution-1))));\n" \
-    "        vec4 sampleDepth = gridFetch(offset+1+face*resolution*resolution+pixel.y*resolution+pixel.x);\n" \
-    "        float depth = sampleDepth.x;\n" \
-    "        vec2 center = (vec2(pixel)+0.5)*2.0/float(resolution)-1.0;\n" \
-    "        vec3 ray;\n" \
-    "        if(face==0)ray=vec3(1,center.y,-center.x);\n" \
-    "        else if(face==1)ray=vec3(-1,center.y,center.x);\n" \
-    "        else if(face==2)ray=vec3(center.x,1,-center.y);\n" \
-    "        else if(face==3)ray=vec3(center.x,-1,center.y);\n" \
-    "        else if(face==4)ray=vec3(center.x,center.y,1);\n" \
-    "        else ray=vec3(-center.x,center.y,-1);\n" \
-    "        float receiverPlane = dot(sampleDepth.yzw,v);\n" \
-    "        float samplePlane = dot(sampleDepth.yzw,normalize(ray));\n" \
-    "        if(abs(receiverPlane)>0.01 && receiverPlane*samplePlane>0.0)\n" \
-    "            depth *= clamp(samplePlane/receiverPlane,0.5,2.0);\n" \
-    "        visible += distance-bias <= depth ? 1.0/float(taps) : 0.0;\n" \
+    "    float texel = 2.0 * length(direction) / float(resolution);\n" \
+    "    float sinL = sqrt(max(1.0-ndl*ndl,0.0));\n" \
+    "    vec3 p = direction + n * (texel * (0.5 + 1.5*sinL));\n" \
+    "    float distance = length(p);\n" \
+    "    vec3 v = p / max(distance, 1e-6);\n" \
+    "    float bias = meta.y + texel * 0.5 * (1.0-ndl);\n" \
+    "    vec2 uv; int face = gridCubeFace(v, uv);\n" \
+    "    vec2 t = (uv*0.5+0.5)*float(resolution)-0.5;\n" \
+    "    vec2 b = floor(t), f = t-b;\n" \
+    "    ivec2 base = ivec2(b);\n" \
+    "    if (taps <= 1) {\n" \
+    "        return mix(mix(gridShadowCompare(offset,resolution,face,base+ivec2(0,0),v,n,distance,bias),gridShadowCompare(offset,resolution,face,base+ivec2(1,0),v,n,distance,bias),f.x),\n" \
+    "                   mix(gridShadowCompare(offset,resolution,face,base+ivec2(0,1),v,n,distance,bias),gridShadowCompare(offset,resolution,face,base+ivec2(1,1),v,n,distance,bias),f.x),f.y);\n" \
     "    }\n" \
-    "    return visible;\n" \
+    "    float visible = 0.0;\n" \
+    "    for (int j=0; j<4; ++j) {\n" \
+    "        float wy = j==0 ? 1.0-f.y : (j==3 ? f.y : 1.0);\n" \
+    "        for (int i=0; i<4; ++i) {\n" \
+    "            float wx = i==0 ? 1.0-f.x : (i==3 ? f.x : 1.0);\n" \
+    "            visible += wx*wy*gridShadowCompare(offset,resolution,face,base+ivec2(i-1,j-1),v,n,distance,bias);\n" \
+    "        }\n" \
+    "    }\n" \
+    "    return visible/9.0;\n" \
     "}\n" \
     "float probePlaneVisible(vec4 plane, vec3 q, float distance) {\n" \
     "    float normal2=dot(plane.yzw,plane.yzw),ratio=dot(plane.yzw,q);\n" \
@@ -199,7 +235,7 @@ namespace aiverse::render::shaders {
     "            if(meta.z>0.5){diffuseOnly=1.0;emission=max(dot(gridFetch(int(meta.w)).xyz,-L),0.0);}\n" \
     "        }\n" \
     "        if(emission<=0.0)continue;\n" \
-    "        float visibility = gridVisibility(int(energy.w), -delta, sqrt(d2), ndl, 4);\n" \
+    "        float visibility = gridVisibility(int(energy.w), -delta, n, ndl, 4);\n" \
     "        if (visibility <= 0.0) continue;\n" \
     "        vec3 radiance = energy.rgb * l_giPoint.rgb * (a * a / (1.0 + d2)) * visibility * emission;\n" \
     "        vec3 H = L + V; H *= inversesqrt(max(dot(H,H),1e-6));\n" \
@@ -303,39 +339,75 @@ namespace aiverse::render::shaders {
 #define AIVERSE_MSL_LIGHTS \
     "struct LightU { float4 map; float4 info; float4 cloud; float4 sky; float4 env; float4 pos[8]; float4 col[8]; float4 gridOrigin; float4 gridSize; float4 giPoint; float4 giSun; float4 giSky; float4 spot[8]; };\n" \
     "static float4 gridFetch(texture2d<float> lm, int i, int width) { return lm.read(uint2(i % width, i / width)); }\n" \
-    "static float gridVisibility(texture2d<float> lm, int width, int offset, float3 direction, float distance, float ndl, int taps) {\n" \
+    "// Baked cube shadows (StaticPointShadows.h): per texel the hit distance and the hit plane normal.\n" \
+    "static int gridCubeFace(float3 v, thread float2& uv) {\n" \
+    "    float3 a = abs(v); int face;\n" \
+    "    if (a.x >= a.y && a.x >= a.z) {face=v.x>0.0?0:1;uv=float2(v.x>0.0?-v.z:v.z,v.y)/a.x;}\n" \
+    "    else if (a.y >= a.z) {face=v.y>0.0?2:3;uv=float2(v.x,v.y>0.0?-v.z:v.z)/a.y;}\n" \
+    "    else {face=v.z>0.0?4:5;uv=float2(v.z>0.0?v.x:-v.x,v.y)/a.z;}\n" \
+    "    return face;\n" \
+    "}\n" \
+    "// Unnormalised direction through face coordinates c (StaticShadowGeometry::cubeDirection).\n" \
+    "static float3 gridCubeRay(int face, float2 c) {\n" \
+    "    if(face==0)return float3(1,c.y,-c.x);\n" \
+    "    if(face==1)return float3(-1,c.y,c.x);\n" \
+    "    if(face==2)return float3(c.x,1,-c.y);\n" \
+    "    if(face==3)return float3(c.x,-1,c.y);\n" \
+    "    if(face==4)return float3(c.x,c.y,1);\n" \
+    "    return float3(-c.x,c.y,-1);\n" \
+    "}\n" \
+    "// A filter texel past a face edge continues on the neighbouring face (no clamped, smeared seams).\n" \
+    "static void gridCubeWrap(int resolution, thread int& face, thread int2& pixel) {\n" \
+    "    if (pixel.x>=0 && pixel.y>=0 && pixel.x<resolution && pixel.y<resolution) return;\n" \
+    "    float2 uv; face = gridCubeFace(gridCubeRay(face,(float2(pixel)+0.5)*2.0/float(resolution)-1.0), uv);\n" \
+    "    pixel = clamp(int2(floor((uv*0.5+0.5)*float(resolution))), int2(0), int2(resolution-1));\n" \
+    "}\n" \
+    "// One cube texel compared with the receiver. The stored hit plane is extended to the receiver's ray\n" \
+    "// only when it is parallel to the receiver (the same surface or a parallel occluder): extending a\n" \
+    "// plane across a convex edge (a box top seen from its side face) cast the sawtooth self-shadow.\n" \
+    "static float gridShadowCompare(texture2d<float> lm, int width, int offset, int resolution, int face, int2 pixel, float3 v, float3 n, float distance, float bias) {\n" \
+    "    gridCubeWrap(resolution, face, pixel);\n" \
+    "    float4 sampleDepth = gridFetch(lm,offset+1+face*resolution*resolution+pixel.y*resolution+pixel.x,width);\n" \
+    "    float depth = sampleDepth.x;\n" \
+    "    float3 ray = normalize(gridCubeRay(face,(float2(pixel)+0.5)*2.0/float(resolution)-1.0));\n" \
+    "    float receiverPlane = dot(sampleDepth.yzw,v);\n" \
+    "    float samplePlane = dot(sampleDepth.yzw,ray);\n" \
+    "    if(abs(dot(sampleDepth.yzw,n))>0.8 && abs(receiverPlane)>0.01 && receiverPlane*samplePlane>0.0)\n" \
+    "        depth *= clamp(samplePlane/receiverPlane,0.5,2.0);\n" \
+    "    return distance-bias <= depth ? 1.0 : 0.0;\n" \
+    "}\n" \
+    "// Visibility of a receiver (direction = receiver - light, n = receiver normal) in a baked cube shadow.\n" \
+    "// Normal offset: the lookup point moves off the surface by about one texel footprint (more at grazing\n" \
+    "// light), which removes acne and convex-edge self-shadow without a large depth bias. Filter: tent PCF,\n" \
+    "// 3x3 bilinear taps = 4x4 texel compares weighted (1-f,1,1,f) per axis, continued across cube seams;\n" \
+    "// taps <= 1: plain bilinear PCF (2x2 compares).\n" \
+    "static float gridVisibility(texture2d<float> lm, int width, int offset, float3 direction, float3 n, float ndl, int taps) {\n" \
     "    if (offset <= 0) return 1.0;\n" \
     "    float4 meta = gridFetch(lm,offset,width);\n" \
     "    int resolution = int(meta.x);\n" \
-    "    float3 v = direction / max(distance, 1e-6);\n" \
-    "    float3 tangent = normalize(cross(v, abs(v.y) < 0.99 ? float3(0,1,0) : float3(1,0,0)));\n" \
-    "    float3 bitangent = cross(v,tangent);\n" \
-    "    float bias = meta.y + distance * (1.0-ndl) / float(resolution);\n" \
-    "    float visible = 0.0;\n" \
-    "    for (int tap=0; tap<taps; ++tap) {\n" \
-    "        float3 q = v + (tangent * ((tap%2)==0 ? -0.5 : 0.5) + bitangent * (tap<2 ? -0.5 : 0.5)) * (taps==1?0.0:2.0/float(resolution));\n" \
-    "        float3 a = abs(q); float2 uv; int face;\n" \
-    "        if (a.x >= a.y && a.x >= a.z) {face=q.x>0.0?0:1;uv=float2(q.x>0.0?-q.z:q.z,q.y)/a.x;}\n" \
-    "        else if (a.y >= a.z) {face=q.y>0.0?2:3;uv=float2(q.x,q.y>0.0?-q.z:q.z)/a.y;}\n" \
-    "        else {face=q.z>0.0?4:5;uv=float2(q.z>0.0?q.x:-q.x,q.y)/a.z;}\n" \
-    "        int2 pixel = int2(clamp(floor((uv*0.5+0.5)*float(resolution)),float2(0),float2(float(resolution-1))));\n" \
-    "        float4 sampleDepth = gridFetch(lm,offset+1+face*resolution*resolution+pixel.y*resolution+pixel.x,width);\n" \
-    "        float depth = sampleDepth.x;\n" \
-    "        float2 center = (float2(pixel)+0.5)*2.0/float(resolution)-1.0;\n" \
-    "        float3 ray;\n" \
-    "        if(face==0)ray=float3(1,center.y,-center.x);\n" \
-    "        else if(face==1)ray=float3(-1,center.y,center.x);\n" \
-    "        else if(face==2)ray=float3(center.x,1,-center.y);\n" \
-    "        else if(face==3)ray=float3(center.x,-1,center.y);\n" \
-    "        else if(face==4)ray=float3(center.x,center.y,1);\n" \
-    "        else ray=float3(-center.x,center.y,-1);\n" \
-    "        float receiverPlane = dot(sampleDepth.yzw,v);\n" \
-    "        float samplePlane = dot(sampleDepth.yzw,normalize(ray));\n" \
-    "        if(abs(receiverPlane)>0.01 && receiverPlane*samplePlane>0.0)\n" \
-    "            depth *= clamp(samplePlane/receiverPlane,0.5,2.0);\n" \
-    "        visible += distance-bias <= depth ? 1.0/float(taps) : 0.0;\n" \
+    "    float texel = 2.0 * length(direction) / float(resolution);\n" \
+    "    float sinL = sqrt(max(1.0-ndl*ndl,0.0));\n" \
+    "    float3 p = direction + n * (texel * (0.5 + 1.5*sinL));\n" \
+    "    float distance = length(p);\n" \
+    "    float3 v = p / max(distance, 1e-6);\n" \
+    "    float bias = meta.y + texel * 0.5 * (1.0-ndl);\n" \
+    "    float2 uv; int face = gridCubeFace(v, uv);\n" \
+    "    float2 t = (uv*0.5+0.5)*float(resolution)-0.5;\n" \
+    "    float2 b = floor(t), f = t-b;\n" \
+    "    int2 base = int2(b);\n" \
+    "    if (taps <= 1) {\n" \
+    "        return mix(mix(gridShadowCompare(lm,width,offset,resolution,face,base+int2(0,0),v,n,distance,bias),gridShadowCompare(lm,width,offset,resolution,face,base+int2(1,0),v,n,distance,bias),f.x),\n" \
+    "                   mix(gridShadowCompare(lm,width,offset,resolution,face,base+int2(0,1),v,n,distance,bias),gridShadowCompare(lm,width,offset,resolution,face,base+int2(1,1),v,n,distance,bias),f.x),f.y);\n" \
     "    }\n" \
-    "    return visible;\n" \
+    "    float visible = 0.0;\n" \
+    "    for (int j=0; j<4; ++j) {\n" \
+    "        float wy = j==0 ? 1.0-f.y : (j==3 ? f.y : 1.0);\n" \
+    "        for (int i=0; i<4; ++i) {\n" \
+    "            float wx = i==0 ? 1.0-f.x : (i==3 ? f.x : 1.0);\n" \
+    "            visible += wx*wy*gridShadowCompare(lm,width,offset,resolution,face,base+int2(i-1,j-1),v,n,distance,bias);\n" \
+    "        }\n" \
+    "    }\n" \
+    "    return visible/9.0;\n" \
     "}\n" \
     "static float probePlaneVisible(float4 plane, float3 q, float distance) {\n" \
     "    float normal2=dot(plane.yzw,plane.yzw),ratio=dot(plane.yzw,q);\n" \
@@ -481,7 +553,7 @@ namespace aiverse::render::shaders {
     "            if(meta.z>0.5){diffuseOnly=1.0;emission=max(dot(gridFetch(lm,int(meta.w),int(l.gridSize.w)).xyz,-L),0.0);}\n" \
     "        }\n" \
     "        if(emission<=0.0)continue;\n" \
-    "        float visibility = gridVisibility(lm,int(l.gridSize.w),int(energy.w),-delta,sqrt(d2),ndl,4);\n" \
+    "        float visibility = gridVisibility(lm,int(l.gridSize.w),int(energy.w),-delta,n,ndl,4);\n" \
     "        if (visibility <= 0.0) continue;\n" \
     "        float3 radiance = energy.rgb * l.giPoint.rgb * (a * a / (1.0 + d2)) * visibility * emission;\n" \
     "        float3 H = L + V; H *= rsqrt(max(dot(H,H),1e-6));\n" \

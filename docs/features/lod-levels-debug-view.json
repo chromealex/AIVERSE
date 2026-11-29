@@ -5,7 +5,10 @@
   "changed_paths": [
     "apps/editor/windows/SceneWindow.cpp",
     "apps/renderbench/Bench.h",
+    "apps/renderbench/BenchStreaming.h",
     "apps/renderbench/LodExhibit.h",
+    "apps/renderbench/ModelInstances.h",
+    "apps/renderbench/SceneAssets.h",
     "apps/renderbench/WalkHost.h",
     "apps/studio-native/StudioNatureLayers.h",
     "apps/studio-web/src/components/SceneToolbar.tsx",

@@ -25,12 +25,18 @@ exec > >(tee -a "$OUT/museum-run.log" "$HERE/run.log") 2>&1
 if [ "$(git -C "$SRC" config --get core.sparseCheckout)" = true ]; then git -C "$SRC" sparse-checkout disable || exit 1; fi
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 
-# Regenerate when the generator (or a room content module) is newer than the scene; the TerraWeave
-# export (scene/terra) and the STRATA cook (scene/strata/cooked) are kept.
+# Regenerate when the generator (or a room content module) is newer than the scene, or when the scene
+# predates content streaming (no "streaming" block); scene/terra and scene/strata/cooked are kept.
 NEWER=""
 [ -f "$SCENE/scene.json" ] && NEWER="$(find "$SRC/tools/renderbench" \( -name 'museum_*.py' -o -path '*museum_rooms/*.py' -o -name material_showcase.py \) -newer "$SCENE/scene.json" | head -1)"
+[ -f "$SCENE/scene.json" ] && ! grep -q '"streaming"' "$SCENE/scene.json" && NEWER="${NEWER:-no streaming block}"
 if [ ! -f "$SCENE/scene.json" ] || [ -n "$NEWER" ]; then
   echo "--- generating the museum ${NEWER:+(changed: $NEWER)}"
+  python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
+elif [ "$SRC/tools/renderbench/museum_showcase.py" -nt "$SCENE/scene.json" ]; then
+  # A changed generator (materials, lights, shadow settings) must reach the scene; the STRATA cook
+  # (content-checked) and the TerraWeave export are kept.
+  echo "--- regenerating the museum (generator is newer than scene.json)"
   python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
 fi
 
@@ -90,6 +96,8 @@ if os.path.isdir(root):
     for g in grass:
         models.append({"id": "terra-grass-" + g, "path": "terra/" + g, "translation": offsets.get(g, [0, 0, 0]), "bake": False})
 s["models"] = models
+# --walk bottom bar: morning/day/evening/night presets (keys 1-4), kept in demos/museum/time-of-day.json.
+s.setdefault("walk", {}).setdefault("timeOfDay", "../time-of-day.json")
 json.dump(s, open(path, "w"), indent=1)
 PY
 

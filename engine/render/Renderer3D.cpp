@@ -814,9 +814,9 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     // 1/2 additionally permit the existing water/model SSR ray march.
     put3(f.trace2, camFwd_, ssrThisFrame_ && !forShadow ?
          (traceActive() ? (modelReflections_ ? 2.0f : 1.0f) : 0.25f) : 0.0f);
-    f.trace3[0] = 48.0f;    // SSR march distance (world)
-    f.trace3[1] = 0.6f;     // thickness: a ray passing further behind a surface is a miss (thin objects)
-    f.trace3[2] = 16.0f;    // steps (+4 refinement)
+    f.trace3[0] = ssrFrameDistance_;     // SSR march distance (world)
+    f.trace3[1] = ssrFrameThickness_;    // thickness: a ray passing further behind a surface is a miss (thin objects)
+    f.trace3[2] = float(ssrFrameSteps_); // equal screen steps (+6 bisections)
     f.trace3[3] = 0.08f;    // terrain shadow ray bias above the receiver (avoids self-shadowing on slopes)
     put3(f.sunColor, lighting.sunColor, 1);
     put3(f.skyColor, lighting.skyColor, lighting.tonemap ? 1.0f : 0.0f);   // w: tonemap switch of the lit shaders
@@ -2297,6 +2297,17 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
 
     // ---- main pass (left open for the caller's UI; with a post hook: the hook's scene target)
     post_ = post && post->active() ? post : nullptr;
+    // One recipe for both reflection paths: an authored PRISMA screenSpaceReflections effect also sets
+    // the ray of the forward (water/model) SSR; otherwise setScreenReflections() applies.
+    ssrFrameDistance_ = ssrDistance_; ssrFrameThickness_ = ssrThickness_; ssrFrameSteps_ = ssrSteps_;
+    if (float distance = 0.f, thickness = 0.f; post_) {
+        int steps = 0;
+        if (post_->screenReflectionRay(distance, thickness, steps)) {
+            if (std::isfinite(distance) && distance > 0.f) ssrFrameDistance_ = std::min(distance, 1000.f);
+            if (std::isfinite(thickness) && thickness > 0.f) ssrFrameThickness_ = std::min(thickness, 20.f);
+            if (steps > 0) ssrFrameSteps_ = std::clamp(steps, 4, 64);
+        }
+    }
     postOut_ = screenPass;
     const int sw = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), sh = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
     const gfx::PassDesc mainPass = post_ ? post_->scenePass(screenPass, sw, sh) : screenPass;

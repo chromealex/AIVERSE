@@ -1,0 +1,564 @@
+// Content streaming for renderbench recipes ("streaming" in scene.json): presentation only.
+//
+// Reuses the engine owners:
+//   scene::SceneResourceBackend  — async prepare on workers, publish at the owner barrier, retire on unpin
+//   scene::SceneStreamingCells   — distance / portal residency with hysteresis, dwell and velocity lookahead
+//   render::loadModel / uploadModel / releaseModel, render::GeometryScene::loadPrepared (STRATA sources
+//   decoded off-thread), GPU fences (Device::gpuSubmissionFence / gpuCompletedFence) for safe release.
+// The bench only maps recipe models / the recipe geometryScene to cells and draws what is resident.
+//
+// Recipe:
+//   "streaming": {"enabled": true, "lookaheadSeconds": 1.5, "publishPerFrame": 1, "cells": [
+//      {"id": "hall-1", "bounds": {"min": [x,y,z], "max": [x,y,z]},
+//       "portal": {"point": [x,y,z], "normal": [x,y,z]},            optional: seen only through this opening
+//       "prefetchDistance": 24, "unloadDistance": 32, "minResidentSeconds": 3,
+//       "models": ["<id of an entry in models>"], "geometryScene": false}]}   true: the recipe geometryScene
+// Streamed models are static and drawn only ("bake": false, no lights/animation/material overrides).
+// AIVERSE_STREAMING=off loads everything at start (A/B). Key G (walk): state beacons over each cell's
+// door (grey unloaded, amber loading, green resident, red failed), window title and a stderr table.
+#pragma once
+#include "engine/scene/SceneStreamingCells.h"
+#include "engine/render/GeometryScene.h"
+#include "engine/render/ModelResidentEstimate.h"
+#include "engine/render/Renderer3D.h"
+#include "engine/platform/Platform.h"
+#include "engine/data/Json.h"
+#include "ModelInstances.h"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace aiverse::bench {
+
+struct BenchStreaming {
+    using Clock = std::chrono::steady_clock;
+    struct Source {                       // immutable, shared with workers
+        std::string path, textureRoot;
+        bool geometry = false;
+        std::vector<std::string> geometryFiles;
+    };
+    struct Prepared {                     // worker -> owner payload
+        std::unique_ptr<render::Model> model;
+        std::map<std::string, std::unique_ptr<render::Model>> sources;
+        double prepareMs = 0;
+    };
+    struct Content {
+        std::string key, cell, id;
+        render::mat4 transform;
+        std::vector<ModelInstance> instances;   // entry "instances" (ModelInstances.h)
+        bool geometry = false;
+        uint64_t estimate = 0, bytes = 0, triangles = 0;
+        double prepareMs = 0, publishMs = 0;
+        std::unique_ptr<render::Model> model;
+        std::unique_ptr<render::GeometryScene> scene;
+    };
+    struct Retired {
+        std::string key;
+        std::unique_ptr<render::Model> model;
+        std::unique_ptr<render::GeometryScene> scene;
+        uint64_t fence = 0, bytes = 0;
+        bool started = false;
+        int polls = 0;
+    };
+    struct CellReport { uint64_t exposedWalk = 0, exposedFly = 0, peakBytes = 0; };
+
+    bool enabled = false, overlay = false, flying = false;
+    std::string root;
+    std::map<std::string, Content> content;            // by resource key
+    std::vector<Retired> retired;
+    std::set<std::string> streamedModelIds;
+    bool streamsGeometryScene = false;
+    Json geometryJson;
+    std::shared_ptr<const std::map<std::string, Source>> sources;
+    std::map<std::string, CellReport> cellReports;
+    Json events = Json::array();
+    float lookahead = 1.5f;
+    size_t publishPerFrame = 1;
+    uint64_t residentBytes = 0, peakBytes = 0, freedBytes = 0, eagerBytes = 0, fallbackIdleWaits = 0;
+    double maxPublishMs = 0;
+    Clock::time_point start = Clock::now(), lastUpdate{};
+    render::float3 lastEye{0, 0, 0}, velocity{0, 0, 0};
+    gfx::Device* device = nullptr;
+    render::Renderer3D* renderer = nullptr;
+    std::unique_ptr<render::Model> beacons[4];
+    std::string lastTitle;
+    double lastTitleAt = -1;
+    scene::SceneStreamingCells cells;
+    // Last member: its destructor may retire published keys through hooks that use the members above.
+    scene::SceneResourceBackend backend{{.stagingBytes = size_t(4) << 30, .residentBytes = size_t(8) << 30,
+                                         .maxConcurrent = 2, .maxEntries = 1024}};
+
+    static render::float3 v3(const Json& j, const char* what) {
+        if(!j.isArray() || j.size() != 3) throw std::runtime_error(std::string("streaming: ") + what + " needs [x, y, z]");
+        return {float(j[0].toDouble()), float(j[1].toDouble()), float(j[2].toDouble())};
+    }
+    static scene::StreamingVec3 sv(render::float3 v) { return {v.x, v.y, v.z}; }
+    double now() const { return std::chrono::duration<double>(Clock::now() - start).count(); }
+
+    // Content reads on workers: plain files under the recipe folder (platform::readContentFile is a
+    // main-thread API: hosted view, packs).
+    static render::FileReader reader(std::string root, std::string textureRoot = {}) {
+        return [root = std::move(root), textureRoot = std::move(textureRoot)](const std::string& file, std::string& out) {
+            auto read = [&](const std::filesystem::path& p) {
+                std::ifstream in(p, std::ios::binary);
+                if(!in) return false;
+                out.assign(std::istreambuf_iterator<char>(in), {});
+                return bool(in) || in.eof();
+            };
+            const std::filesystem::path path(file);
+            if(path.is_absolute() ? read(path) : read(std::filesystem::path(root) / path)) return true;
+            return !textureRoot.empty() && read(std::filesystem::path(root) / textureRoot / path.filename());
+        };
+    }
+    // Conservative size of a glTF on disk: json + buffers + decoded images (PNG: w*h*4 with mips).
+    static uint64_t estimateGltf(const std::string& root, const std::string& path) {
+        namespace fs = std::filesystem;
+        const fs::path file = fs::path(root) / path;
+        std::error_code ec;
+        uint64_t total = fs::file_size(file, ec);
+        if(ec) return 0;
+        if(file.extension() != ".gltf") return total * 2;
+        std::string text;
+        if(!reader(root)(path, text)) return total;
+        Json g;
+        try { g = Json::parse(text); } catch(...) { return total; }
+        const auto dir = fs::path(path).parent_path();
+        for(const auto& b : g["buffers"].items()) {
+            const auto uri = b.getStr("uri");
+            if(!uri.empty() && uri.rfind("data:", 0) != 0) total += fs::file_size(fs::path(root) / dir / uri, ec);
+        }
+        for(const auto& image : g["images"].items()) {
+            const auto uri = image.getStr("uri");
+            if(uri.empty() || uri.rfind("data:", 0) == 0) continue;
+            const fs::path p = fs::path(root) / dir / uri;
+            std::ifstream in(p, std::ios::binary);
+            unsigned char h[24]{};
+            if(in.read(reinterpret_cast<char*>(h), 24) && h[1] == 'P' && h[2] == 'N' && h[3] == 'G') {
+                const uint64_t w = (uint64_t(h[16]) << 24) | (h[17] << 16) | (h[18] << 8) | h[19];
+                const uint64_t hh = (uint64_t(h[20]) << 24) | (h[21] << 16) | (h[22] << 8) | h[23];
+                total += w * hh * 4 * 4 / 3;
+            } else total += fs::file_size(p, ec) * 8;
+        }
+        return total;
+    }
+
+    // Before SceneAssets::load: claim the streamed models / geometryScene. Returns false when off.
+    bool configure(const Json& config, const std::string& contentRoot) {
+        const auto& s = config["streaming"];
+        const char* env = std::getenv("AIVERSE_STREAMING");
+        if(!s.isObject() || !s.getBool("enabled", true) || (env && (std::string(env) == "off" || std::string(env) == "0")))
+            return false;
+        root = contentRoot;
+        lookahead = float(s["lookaheadSeconds"].toDouble(1.5));
+        const double perFrame = s["publishPerFrame"].toDouble(1);
+        if(!std::isfinite(lookahead) || lookahead < 0 || lookahead > 10 || perFrame < 1 || perFrame > 64)
+            throw std::runtime_error("streaming: lookaheadSeconds 0..10, publishPerFrame 1..64");
+        publishPerFrame = size_t(perFrame);
+        std::map<std::string, const Json*> models;
+        for(const auto& m : config["models"].items()) if(m.has("id")) models[m.getStr("id")] = &m;
+        auto table = std::make_shared<std::map<std::string, Source>>();
+        scene::SceneResourceHooks hooks;
+        for(const auto& c : s["cells"].items()) {
+            scene::StreamingCellDesc d;
+            d.id = c.getStr("id");
+            d.boundsMin = sv(v3(c["bounds"]["min"], "bounds.min"));
+            d.boundsMax = sv(v3(c["bounds"]["max"], "bounds.max"));
+            d.prefetchDistance = float(c["prefetchDistance"].toDouble(24));
+            d.unloadDistance = float(c["unloadDistance"].toDouble(32));
+            d.minResidentSeconds = float(c["minResidentSeconds"].toDouble(3));
+            if(c.has("portal")) {
+                d.portal.enabled = true;
+                d.portal.point = sv(v3(c["portal"]["point"], "portal.point"));
+                d.portal.normal = sv(v3(c["portal"]["normal"], "portal.normal"));
+                d.portal.enterMargin = float(c["portal"]["enterMargin"].toDouble(0.5));
+                d.portal.exitMargin = float(c["portal"]["exitMargin"].toDouble(1.5));
+            }
+            for(const auto& idJson : c["models"].items()) {
+                const auto id = idJson.str();
+                const auto it = models.find(id);
+                if(it == models.end()) throw std::runtime_error("streaming cell " + d.id + ": no model with id " + id);
+                const Json& e = *it->second;
+                for(const char* banned : {"lights", "animation", "materials", "materialGraphs", "meshOcclusion"})
+                    if(e.has(banned)) throw std::runtime_error("streaming: model " + id + " cannot stream with '" + banned + "'");
+                if(e.getBool("bake", true)) throw std::runtime_error("streaming: model " + id + " must be \"bake\": false (baked lighting is built at start)");
+                if(!streamedModelIds.insert(id).second) throw std::runtime_error("streaming: model " + id + " is in two cells");
+                Content item;
+                item.key = "model/" + id; item.cell = d.id; item.id = id;
+                const render::float3 scale = e["scale"].isArray() ? v3(e["scale"], "scale")
+                    : render::float3{float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1))};
+                item.transform = render::mat4::translate(e.has("translation") ? v3(e["translation"], "translation") : render::float3{}) * render::mat4::scale(scale);
+                item.instances = parseModelInstances(e, scale);
+                item.estimate = estimateGltf(root, e.getStr("path"));
+                (*table)[item.key] = Source{e.getStr("path"), e.getStr("textureRoot"), false, {}};
+                d.resources.push_back(item.key);
+                content[item.key] = std::move(item);
+            }
+            if(c.getBool("geometryScene", false)) {
+                if(streamsGeometryScene || !config.has("geometryScene")) throw std::runtime_error("streaming: geometryScene needs one cell and a recipe geometryScene");
+                std::string text;
+                if(!reader(root)(config.getStr("geometryScene"), text)) throw std::runtime_error("streaming: cannot read geometryScene");
+                geometryJson = Json::parse(text);
+                render::GeometryScene::validate(geometryJson);
+                Source src; src.geometry = true;
+                std::set<std::string> files;
+                for(const auto& i : geometryJson["instances"].items()) files.insert(i.getStr("model"));
+                Content item; item.key = "geometry/" + d.id; item.cell = d.id; item.id = config.getStr("geometryScene"); item.geometry = true;
+                for(const auto& f : files) { src.geometryFiles.push_back(f); item.estimate += estimateGltf(root, f); }
+                (*table)[item.key] = std::move(src);
+                d.resources.push_back(item.key);
+                content[item.key] = std::move(item);
+                streamsGeometryScene = true;
+            }
+            std::string error;
+            if(!cells.add(d, &error)) throw std::runtime_error(error);
+            cellReports[d.id] = {};
+        }
+        sources = table;
+        auto geometry = std::make_shared<const Json>(geometryJson);   // immutable copy for workers
+        hooks.prepare = [table, geometry, r = root](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
+            const auto t0 = Clock::now();
+            const auto it = table->find(key);
+            if(it == table->end()) { error = "unknown streamed resource " + key; return {}; }
+            auto out = std::make_shared<Prepared>();
+            if(!it->second.geometry) {
+                out->model = render::loadModel(it->second.path, reader(r, it->second.textureRoot));
+                render::prepareModelUpload(*out->model);       // CPU half of uploadModel, off the owner thread
+            } else
+                for(const auto& f : it->second.geometryFiles) {
+                    auto m = render::loadModel(f, reader(r));
+                    render::GeometryScene::prepareStrataSourceOffThread(*geometry, f, *m);
+                    out->sources[f] = std::move(m);
+                }
+            out->prepareMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+            return out;
+        };
+        hooks.publish = [this](const std::string& key, const scene::ScenePreparedResource& payload, std::string& error) {
+            return publish(key, payload, error);
+        };
+        hooks.retire = [this](const std::string& key) { retire(key); };
+        if(!backend.registerKind(scene::SceneResourceKind::Render, hooks)) throw std::runtime_error("streaming: backend hooks rejected");
+        for(auto& [key, item] : content) {
+            const size_t bytes = size_t(std::min<uint64_t>(item.estimate, size_t(2) << 30));
+            if(!backend.define(key, {scene::SceneResourceKind::Render, bytes, bytes, bytes}))
+                throw std::runtime_error("streaming: cannot define " + key);
+            eagerBytes += item.estimate;
+        }
+        enabled = !content.empty();
+        std::fprintf(stderr, "streaming: %zu cells, %zu streamed resources (~%.1f MB if all resident)\n",
+                     cells.cells().size(), content.size(), double(eagerBytes) / 1048576.0);
+        return enabled;
+    }
+    // The recipe without the streamed models (SceneAssets loads the rest at start).
+    Json residentConfig(const Json& config) const {
+        if(!enabled) return config;
+        Json copy = config, models = Json::array();
+        for(const auto& m : config["models"].items()) if(!streamedModelIds.count(m.getStr("id"))) models.push(m);
+        copy.set("models", models);
+        return copy;
+    }
+
+    // Per-instance GeometryScene report (LodExhibit) for a streamed geometryScene, applied on publish.
+    bool instanceFrameReport = false;
+    const render::GeometryScene* residentGeometryScene() const {
+        for(const auto& [key, item] : content) if(item.scene) return item.scene.get();
+        return nullptr;
+    }
+    bool publish(const std::string& key, const scene::ScenePreparedResource& payload, std::string& error) {
+        auto it = content.find(key);
+        auto prepared = std::static_pointer_cast<Prepared>(payload);
+        if(it == content.end() || !prepared || !device) { error = "streaming: no owner for " + key; return false; }
+        Content& item = it->second;
+        const auto t0 = Clock::now();
+        try {
+            if(!item.geometry) {
+                item.model = std::move(prepared->model);
+                item.triangles = 0;
+                for(const auto& n : item.model->nodes) if(n.mesh >= 0)
+                    for(const auto& p : item.model->meshes[size_t(n.mesh)].primitives) item.triangles += p.indexCount / 3;
+                if(!render::uploadModel(*device, *item.model)) { error = "upload failed: " + device->lastError(); item.model.reset(); return false; }
+                item.bytes = render::estimateModelResident(*item.model).knownBytes();
+            } else {
+                uint64_t bytes = 0, triangles = 0;
+                for(const auto& [f, m] : prepared->sources) {
+                    bytes += uint64_t(m->vertices.size()) * sizeof(render::ModelVertex) + uint64_t(m->indices.size()) * 4;
+                    triangles += m->indices.size() / 3;
+                    for(const auto& image : m->images) bytes += uint64_t(std::max(0, image.width)) * uint64_t(std::max(0, image.height)) * 4;
+                }
+                auto scene = std::make_unique<render::GeometryScene>();
+                scene->setInstanceFrameReportEnabled(instanceFrameReport);
+                scene->loadPrepared(*device, geometryJson, std::move(prepared->sources), 16000000, reader(root));
+                const auto& st = scene->stats();
+                item.bytes = bytes + st.strataPortableGpuIndexBytes + st.strataCompressedCpuIndexBytes;
+                item.triangles = triangles;
+                item.scene = std::move(scene);
+            }
+        } catch(const std::exception& e) { error = e.what(); item.model.reset(); item.scene.reset(); return false; }
+        item.prepareMs = prepared->prepareMs;
+        item.publishMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+        maxPublishMs = std::max(maxPublishMs, item.publishMs);
+        residentBytes += item.bytes;
+        peakBytes = std::max(peakBytes, residentBytes);
+        return true;
+    }
+    void retire(const std::string& key) {
+        auto it = content.find(key);
+        if(it == content.end()) return;
+        Content& item = it->second;
+        Retired r;
+        r.key = key; r.bytes = item.bytes;
+        if(renderer) {
+            if(item.model) renderer->invalidateModelCachesFor(item.model.get());
+            if(item.scene) item.scene->detachRenderer(*renderer);
+        }
+        r.model = std::move(item.model);
+        r.scene = std::move(item.scene);
+        // The content is no longer drawn from this frame on; this frame's fence covers every earlier use.
+        r.fence = device ? device->gpuSubmissionFence() : 0;
+        residentBytes -= std::min(residentBytes, item.bytes);
+        item.bytes = 0;
+        if(r.model || r.scene) retired.push_back(std::move(r));
+    }
+    // Free retired content once the GPU has finished every frame that drew it.
+    void collect(gfx::Device& d, bool final = false) {
+        const uint64_t completed = d.gpuCompletedFence();
+        bool idle = false;
+        for(auto it = retired.begin(); it != retired.end();) {
+            Retired& r = *it;
+            bool safe = r.fence && completed >= r.fence;
+            if(!safe && (!r.fence || final || ++r.polls > 600)) {   // no fences on this backend (or stuck): idle barrier
+                if(!idle) { idle = d.waitForResourceIdle(); ++fallbackIdleWaits; }
+                safe = idle || final;
+            }
+            if(!safe) { ++it; continue; }
+            if(r.scene) {
+                if(final || !r.fence) r.scene->shutdown(d);
+                else {
+                    if(!r.started) r.started = r.scene->deferredShutdownEligible() ? r.scene->beginDeferredShutdown(d)
+                                                                                    : r.scene->beginDeferredShutdownAfterFence(d, r.fence);
+                    if(!r.started || !r.scene->pollDeferredShutdown(d)) {
+                        if(++r.polls > 600) r.scene->shutdown(d); else { ++it; continue; }
+                    }
+                }
+                r.scene.reset();
+            }
+            if(r.model) { render::releaseModel(d, *r.model); r.model.reset(); }
+            freedBytes += r.bytes;
+            it = retired.erase(it);
+        }
+        for(auto& [key, item] : content) if(item.scene && item.scene->pendingGpuRetirements()) (void)item.scene->collectRetired(d);
+    }
+
+    // Frame start (inside the GPU frame, before any encoding): residency for the observer.
+    void update(gfx::Device& d, render::Renderer3D& r, render::float3 eye, bool isFlying) {
+        if(!enabled) return;
+        device = &d; renderer = &r; flying = isFlying;
+        collect(d);
+        const auto t = Clock::now();
+        if(lastUpdate != Clock::time_point{}) {
+            const float dt = std::chrono::duration<float>(t - lastUpdate).count();
+            if(dt > 1e-4f && dt < 0.5f) {
+                const render::float3 v = (eye - lastEye) * (1.0f / dt);
+                velocity = velocity * 0.8f + v * 0.2f;             // smoothed: ignore single-frame jumps
+            }
+        }
+        lastUpdate = t; lastEye = eye;
+        step(eye, publishPerFrame);
+    }
+    void step(render::float3 eye, size_t publishOps) {
+        scene::StreamingObserver o;
+        o.position = sv(eye); o.velocity = sv(velocity); o.lookaheadSeconds = lookahead;
+        const scene::StreamingObserver observers[1] = {o};
+        cells.update(backend, observers, now());
+        backend.update(2, publishOps, size_t(-1));
+        cells.update(backend, observers, now());
+        drainEvents(eye);
+        for(const auto& c : cells.cells()) {
+            uint64_t bytes = 0;
+            for(const auto& key : c.desc.resources) bytes += content[key].bytes;
+            auto& rep = cellReports[c.desc.id];
+            rep.peakBytes = std::max(rep.peakBytes, bytes);
+        }
+    }
+    // Block until everything wanted at `eye` is resident (stills, the walk spawn): no pop-in on frame 0.
+    void settle(gfx::Device& d, render::Renderer3D& r, render::float3 eye, double timeoutSeconds = 120) {
+        if(!enabled) return;
+        device = &d; renderer = &r;
+        lastEye = eye; velocity = {0, 0, 0};
+        const auto t0 = Clock::now();
+        do {
+            step(eye, 64);
+            if(cells.settled(backend) && backend.status().preparing == 0 && backend.status().prepared == 0) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        } while(std::chrono::duration<double>(Clock::now() - t0).count() < timeoutSeconds);
+        step(eye, 64);
+        Json e = Json::object();
+        e.set("t", Json::number(now(), 4)); e.set("kind", Json::string("settled"));
+        e.set("waitMs", Json::number(std::chrono::duration<double, std::milli>(Clock::now() - t0).count(), 3));
+        e.set("residentBytes", Json::number(int64_t(residentBytes)));
+        events.push(e);
+    }
+    void drainEvents(render::float3 eye) {
+        for(const auto& ev : cells.takeEvents()) {
+            const auto* c = cells.find(ev.cell);
+            Json e = Json::object();
+            e.set("t", Json::number(ev.time, 4));
+            e.set("kind", Json::string(scene::streamingEventName(ev.kind)));
+            e.set("cell", Json::string(ev.cell));
+            e.set("distance", Json::number(std::isfinite(ev.distance) ? double(ev.distance) : -1.0, 3));
+            Json p = Json::array(); for(float x : {eye.x, eye.y, eye.z}) p.push(Json::number(double(x), 3));
+            e.set("eye", p);
+            e.set("mode", Json::string(flying ? "fly" : "walk"));
+            uint64_t bytes = 0; double prep = 0, pub = 0;
+            if(c) for(const auto& key : c->desc.resources) { const auto& item = content[key]; bytes += item.bytes; prep = std::max(prep, item.prepareMs); pub += item.publishMs; }
+            if(ev.kind == scene::StreamingEventKind::Resident) {
+                e.set("loadMs", Json::number(ev.loadSeconds * 1000, 3));
+                e.set("prepareMs", Json::number(prep, 3));
+                e.set("publishMs", Json::number(pub, 3));
+                e.set("bytes", Json::number(int64_t(bytes)));
+            }
+            if(!ev.error.empty()) e.set("error", Json::string(ev.error));
+            e.set("residentBytes", Json::number(int64_t(residentBytes)));
+            events.push(e);
+            if(ev.kind == scene::StreamingEventKind::Resident)
+                std::fprintf(stderr, "streaming: %s resident in %.1f ms (prepare %.1f ms worker, publish %.1f ms), %.2f MB, %s\n",
+                             ev.cell.c_str(), ev.loadSeconds * 1000, prep, pub, double(bytes) / 1048576.0, flying ? "fly" : "walk");
+            else
+                std::fprintf(stderr, "streaming: %s %s at %.1f m%s%s\n", ev.cell.c_str(), scene::streamingEventName(ev.kind),
+                             std::isfinite(ev.distance) ? double(ev.distance) : -1.0, ev.error.empty() ? "" : ": ", ev.error.c_str());
+        }
+    }
+
+    // Exposure check (after the frame's camera is known): a cell that is not resident, not behind
+    // its portal and whose box is inside the view frustum may be visible (occlusion is ignored, so
+    // this over-counts). Walking must report 0.
+    void observeView(const render::Camera& camera, float aspect) {
+        if(!enabled) return;
+        const render::mat4 vp = camera.proj(aspect, false) * camera.view();
+        for(const auto& c : cells.cells()) {
+            if(c.state == scene::StreamingCellState::Resident || c.behindPortal) continue;
+            const auto& lo = c.desc.boundsMin; const auto& hi = c.desc.boundsMax;
+            int outside[6]{};
+            for(int i = 0; i < 8; ++i) {
+                const render::float4 p = vp * render::float4{i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z, 1};
+                outside[0] += p.x < -p.w; outside[1] += p.x > p.w; outside[2] += p.y < -p.w;
+                outside[3] += p.y > p.w; outside[4] += p.z < -p.w; outside[5] += p.w < 0.01f;
+            }
+            bool culled = false;
+            for(int k = 0; k < 6; ++k) culled |= outside[k] == 8;
+            if(culled) continue;
+            auto& rep = cellReports[c.desc.id];
+            ++(flying ? rep.exposedFly : rep.exposedWalk);
+        }
+    }
+
+    void draw(render::Renderer3D& r) {
+        if(!enabled) return;
+        for(auto& [key, item] : content) {
+            if(item.model) drawModelInstances(r, *item.model, item.transform, item.instances);
+            if(item.scene) item.scene->draw(r);
+        }
+        if(!overlay || !device) return;
+        if(!beacons[0]) {
+            const render::float3 colors[4] = {{0.35f, 0.35f, 0.38f}, {1.0f, 0.6f, 0.05f}, {0.1f, 1.0f, 0.25f}, {1.0f, 0.08f, 0.05f}};
+            for(int i = 0; i < 4; ++i) {
+                render::MeshBuilder mesh; mesh.box({0, 0, 0}, {0.35f, 0.35f, 0.35f});
+                render::Material m; m.baseColor = {0.02f, 0.02f, 0.02f, 1}; m.emissive = colors[i]; m.emissiveStrength = 12; m.castShadow = false;
+                beacons[i] = render::modelFromParts("streaming-beacon", {{"beacon", &mesh, m, render::mat4{}}});
+                if(!render::uploadModel(*device, *beacons[i])) { beacons[i].reset(); overlay = false; return; }
+            }
+        }
+        for(const auto& c : cells.cells()) {
+            const auto& d = c.desc;
+            const render::float3 at = d.portal.enabled
+                ? render::float3{d.portal.point.x + d.portal.normal.x * 0.4f, d.portal.point.y + 3.7f, d.portal.point.z + d.portal.normal.z * 0.4f}
+                : render::float3{(d.boundsMin.x + d.boundsMax.x) / 2, d.boundsMax.y + 0.5f, (d.boundsMin.z + d.boundsMax.z) / 2};
+            render::ModelDraw md; md.model = beacons[int(c.state)].get(); md.world = render::mat4::translate(at);
+            r.drawModel(md);
+        }
+        const double t = now();
+        if(t - lastTitleAt > 0.25) {
+            lastTitleAt = t;
+            std::string title = "G streaming |";
+            char buf[160];
+            for(const auto& c : cells.cells()) {
+                uint64_t bytes = 0; for(const auto& key : c.desc.resources) bytes += content[key].bytes;
+                std::snprintf(buf, sizeof buf, " %s %s %.1f MB |", c.desc.id.c_str(), scene::streamingStateName(c.state), double(bytes) / 1048576.0);
+                title += buf;
+            }
+            std::snprintf(buf, sizeof buf, " resident %.1f / %.1f MB, peak %.1f, freed %.1f", double(residentBytes) / 1048576.0,
+                          double(eagerBytes) / 1048576.0, double(peakBytes) / 1048576.0, double(freedBytes) / 1048576.0);
+            title += buf;
+            if(title != lastTitle) { platform::setTitle(title); lastTitle = title; }
+        }
+    }
+    void event(const platform::Event& e) {
+        if(!enabled || e.type != platform::EventType::KeyDown || e.repeat || e.key != platform::Key::G) return;
+        overlay = !overlay;
+        if(!overlay) { platform::setTitle("AIVERSE — museum"); lastTitle.clear(); return; }
+        std::fprintf(stderr, "streaming (G):\n");
+        for(const auto& c : cells.cells()) {
+            uint64_t bytes = 0; for(const auto& key : c.desc.resources) bytes += content[key].bytes;
+            std::fprintf(stderr, "  %-18s %-9s %7.2f MB  distance %6.1f  loads %u releases %u  last %.1f ms max %.1f ms\n",
+                         c.desc.id.c_str(), scene::streamingStateName(c.state), double(bytes) / 1048576.0,
+                         std::isfinite(c.distance) ? double(c.distance) : -1.0, c.loads, c.releases,
+                         c.lastLoadSeconds * 1000, c.maxLoadSeconds * 1000);
+        }
+    }
+
+    Json report() const {
+        Json out = Json::object();
+        out.set("enabled", Json::fromBool(enabled));
+        if(!enabled) return out;
+        Json list = Json::array();
+        for(const auto& c : cells.cells()) {
+            Json j = Json::object();
+            uint64_t bytes = 0, triangles = 0;
+            for(const auto& key : c.desc.resources) { const auto it = content.find(key); if(it != content.end()) { bytes += it->second.bytes; triangles += it->second.triangles; } }
+            const auto rep = cellReports.at(c.desc.id);
+            j.set("id", Json::string(c.desc.id));
+            j.set("state", Json::string(scene::streamingStateName(c.state)));
+            j.set("residentBytes", Json::number(int64_t(bytes)));
+            j.set("peakBytes", Json::number(int64_t(rep.peakBytes)));
+            j.set("triangles", Json::number(int64_t(triangles)));
+            j.set("loads", Json::number(int64_t(c.loads)));
+            j.set("releases", Json::number(int64_t(c.releases)));
+            j.set("failures", Json::number(int64_t(c.failures)));
+            j.set("lastLoadMs", Json::number(c.lastLoadSeconds * 1000, 3));
+            j.set("maxLoadMs", Json::number(c.maxLoadSeconds * 1000, 3));
+            j.set("exposedFramesWalking", Json::number(int64_t(rep.exposedWalk)));
+            j.set("exposedFramesFlying", Json::number(int64_t(rep.exposedFly)));
+            list.push(j);
+        }
+        out.set("cells", list);
+        out.set("residentBytes", Json::number(int64_t(residentBytes)));
+        out.set("peakResidentBytes", Json::number(int64_t(peakBytes)));
+        out.set("allResidentEstimateBytes", Json::number(int64_t(eagerBytes)));
+        out.set("freedBytes", Json::number(int64_t(freedBytes)));
+        out.set("pendingRetired", Json::number(int64_t(retired.size())));
+        out.set("idleFallbackWaits", Json::number(int64_t(fallbackIdleWaits)));
+        out.set("maxPublishMs", Json::number(maxPublishMs, 3));
+        out.set("bytesNote", Json::string("estimates: RGBA8 base mips + vertex/index streams (+ STRATA index sidecars), not driver VRAM"));
+        out.set("events", events);
+        return out;
+    }
+    void shutdown(gfx::Device& d) {
+        if(!enabled) return;
+        device = &d;
+        cells.releaseAll(backend, now());
+        drainEvents(lastEye);
+        collect(d, true);
+        for(auto& b : beacons) if(b) { render::releaseModel(d, *b); b.reset(); }
+        renderer = nullptr;
+    }
+};
+
+} // namespace aiverse::bench

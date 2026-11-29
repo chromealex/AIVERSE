@@ -298,6 +298,16 @@ class Scene:
         self.mat_index[name] = len(self.materials) - 1
         return self.mat_index[name]
 
+    def two_sided(self, mi):
+        """Copy of material mi with glTF doubleSided. The renderer culls back faces in the sun shadow pass
+        (closed meshes), so a one-sided shell - roof, ceilings, walls seen from outside - casts no sun
+        shadow and lets the sun into the rooms; two-sided shells occlude it from both sides."""
+        name = self.materials[mi]["name"] + "TwoSided"
+        if name not in self.mat_index:
+            self.materials.append(dict(self.materials[mi], name=name, doubleSided=True))
+            self.mat_index[name] = len(self.materials) - 1
+        return self.mat_index[name]
+
     def add(self, name, mesh, mi, t=(0, 0, 0), yaw=0.0):
         self.objects.append((name, mesh, mi, list(t), yaw))
 
@@ -517,10 +527,13 @@ def build(with_strata=True):
         return table[key]()
 
     # --- atrium architecture (museum_arch: shared angle grid, watertight, smooth normals) ---
+    # One-sided shell geometry: two-sided materials make it cast the sun shadow (only the oculus
+    # lets the sun in; before, the roof and hall ceilings were skipped by the sun shadow pass).
+    shell_m = lambda key: arch.two_sided(M(arch, key))
     arch.add("AtriumFloor", A.atrium_floor(), M(arch, "floor"))
-    arch.add("DrumWall", A.drum(), M(arch, "blocks"))
+    arch.add("DrumWall", A.drum(), shell_m("blocks"))
     slab, roof_deck, parapets = A.roof()
-    arch.add("RoofUnderside", slab, M(arch, "blocks"))
+    arch.add("RoofUnderside", slab, shell_m("blocks"))
     arch.add("RoofDeck", roof_deck, M(arch, "floor"))
     arch.add("RoofParapets", parapets, M(arch, "blocks"))
     r = A.ramp()
@@ -536,10 +549,6 @@ def build(with_strata=True):
         tag = f"{kind}{int(round(math.degrees(th)))}_{fy:g}"
         arch.add(f"Portal_{tag}", frame, M(arch, "frame"))
         arch.add(f"Threshold_{tag}", sill, M(arch, "stone"))
-    # Hall exteriors (two stacks: halls 1/3/5 at 0 rad, halls 2/4 at pi) seen from the roof.
-    for th, top in ((0.0, A.HALL_FLOORS[4] + ROOM_H + A.EXT_T), (math.pi, A.HALL_FLOORS[3] + ROOM_H + A.EXT_T)):
-        v = ROOM_V + A.EXT_T
-        arch.add(f"HallTower{int(math.degrees(th))}", A.exterior_shell(th, A.GROUND_Y - 0.03, top, -v, v, ROOM_U1 + A.EXT_T), M(arch, "blocksDark"))
     # Planter in the centre: stone rim, soil; the TerraWeave tree and grass stand on it.
     stone, soil = A.planter()
     arch.add("Planter", stone, M(arch, "stone"))
@@ -614,9 +623,9 @@ def build(with_strata=True):
         u1 = R_W + A.HALL_DEPTH[[h[0] for h in HALLS].index(name)]          # back wall (hall 5 is long)
         shell, fl, ce = A.hall_interior(th, fy, u1)
         wall_m = "blocksDark" if name in ("light", "strata") else ("white" if name == "gi" else "blocksStuds")
-        arch.add(f"Hall_{name}_Walls", shell, M(arch, wall_m))
+        arch.add(f"Hall_{name}_Walls", shell, shell_m(wall_m))
         arch.add(f"Hall_{name}_Floor", fl, M(arch, "mirror" if name == "glass" else ("white" if name == "gi" else "floor")))
-        arch.add(f"Hall_{name}_Ceiling", ce, M(arch, "white" if name == "gi" else "blocks"))
+        arch.add(f"Hall_{name}_Ceiling", ce, shell_m("white" if name == "gi" else "blocks"))
         # Sign on the atrium wall next to the door (+v side), facing the centre.
         a = th + (DOOR_W / 2 + 1.7) / R_OUT
         sign(name, [(R_OUT - 0.08) * math.cos(a), fy + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
@@ -665,7 +674,7 @@ def build(with_strata=True):
             arch.add("NeonStripBack", box(0.05, 0.08, 8.0), M(arch, "neonA"), W(ROOM_U1 - 0.04, 2.6, 0), yaw0)
             for color, (u, v) in zip(([1, 0.12, 0.08], [0.1, 1, 0.2], [0.15, 0.3, 1], [1, 0.6, 0.1], [0.9, 0.1, 1]),
                                      ((14.0, -3.8), (19.0, -3.8), (16.5, 0.0), (14.0, 3.8), (19.0, 3.8))):
-                lights.append(dict(position=W(u, 2.6, v), color=color, radius=8, intensity=5.0))
+                lights.append(dict(position=W(u, 2.6, v), color=color, radius=8, intensity=5.0, shadowResolution=192))
                 detail.add("Bulb", ms.sphere(0.07, 12, 6), detail.mat(f"Bulb{len(lights)}", (0.1, 0.1, 0.1), 0, 1,
                            emissive=color, strength=30), W(u, 2.6, v), 0)
             cameras.append(dict(name="Hall2-Luma", eye=W(12.0, 1.7, 0.0), target=W(18.0, 0.6, 0.0), fovYDegrees=55))
@@ -677,7 +686,7 @@ def build(with_strata=True):
             arch.add("TallBlock", box(1.6, 3.0, 1.6), M(arch, "white"), W(19.0, 1.5, -1.8), yaw0 + 18)
             arch.add("ShortBlock", box(1.6, 1.5, 1.6), M(arch, "white"), W(16.4, 0.75, 1.6), yaw0 - 17)
             detail.add("GiSphere", ms.sphere(0.55, 40, 20), M(detail, "ceramic"), W(15.0, 0.55, -2.0), 0)
-            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0))
+            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=192))
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
 
         if name == "glass":
@@ -700,9 +709,9 @@ def build(with_strata=True):
     room_marks.append(("anim", len(lights), len(arch.objects), len(detail.objects)))
     th6, fy6 = A.HALL_ANGLES[5], A.HALL_FLOORS[5]
     rw, rfl, rce, rfit = A.range_hall(th6, fy6)
-    arch.add("Hall_anim_Walls", rw, M(arch, "blocksStuds"))
+    arch.add("Hall_anim_Walls", rw, shell_m("blocksStuds"))
     arch.add("Hall_anim_Floor", rfl, M(arch, "floor"))
-    arch.add("Hall_anim_Ceiling", rce, M(arch, "blocks"))
+    arch.add("Hall_anim_Ceiling", rce, shell_m("blocks"))
     arch.add("Hall_anim_RangeFittings", rfit, M(arch, "blocksDark"))
     a = th6 + (DOOR_W / 2 + 1.7) / R_OUT
     sign("anim", [(R_OUT - 0.08) * math.cos(a), A.deck_height(a) + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
@@ -737,11 +746,15 @@ def build(with_strata=True):
     arch.add("WelcomeStand", box(0.12, 0.9, 0.12), M(arch, "dark"), [1.93, 0.45, 6.28], 0)
     a = math.pi - (DOOR_W / 2 + 1.7) / R_OUT
     sign("atrium", [(R_OUT - 0.08) * math.cos(a), TOP + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
-    lights += [dict(position=[0, 9.5, 0], color=[1.0, 0.95, 0.85], radius=14, intensity=2.0)]
+    # Baked cube shadow resolution per light (default pointShadowResolution 128): the central light throws
+    # the ramp's shadow 11 m onto the drum wall, the ramp uplights graze the wall, hall 2 and 3 are shadow
+    # showcases. Atlas budget 4 M texels (RGBA32F): 256 = 393 k, 192 = 221 k, 144 = 124 k, 128 = 98 k.
+    lights += [dict(position=[0, 9.5, 0], color=[1.0, 0.95, 0.85], radius=14, intensity=2.0, shadowResolution=256)]
     for k in range(4):                     # warm uplights in the planter rim and on the ramp
         a = TAU * (k + 0.25) / 4
         lights.append(dict(position=[5.2 * math.cos(a), 0.8, 5.2 * math.sin(a)], color=[1.0, 0.85, 0.65], radius=9, intensity=2.2))
-        lights.append(dict(position=[9.5 * math.cos(a), height_at(a + TAU) + 2.8, 9.5 * math.sin(a)], color=[1.0, 0.92, 0.8], radius=8, intensity=1.6))
+        lights.append(dict(position=[9.5 * math.cos(a), height_at(a + TAU) + 2.8, 9.5 * math.sin(a)], color=[1.0, 0.92, 0.8], radius=8, intensity=1.6,
+                           shadowResolution=144))
     cameras += [dict(name="Atrium", eye=[0.0, 1.6, 7.4], target=[0.0, 6.0, 0.0], fovYDegrees=66),
                 dict(name="Terrace", eye=[-8.5, TOP + 1.9, 1.2], target=[0.0, 1.5, 0.0], fovYDegrees=62),
                 dict(name="Ramp", eye=[9.5 * math.cos(1.25 * math.pi), height_at(1.25 * math.pi) + 1.65, 9.5 * math.sin(1.25 * math.pi)],
@@ -751,10 +764,10 @@ def build(with_strata=True):
     room_marks.append(("darkroom", len(lights), len(arch.objects), len(detail.objects)))
     th = A.DARK_THETA
     dw, dfl, dce, dshell = A.dark_room()
-    arch.add("DarkRoom_Walls", dw, M(arch, "blocksDark"))
+    arch.add("DarkRoom_Walls", dw, shell_m("blocksDark"))
     arch.add("DarkRoom_Floor", dfl, M(arch, "floor"))
-    arch.add("DarkRoom_Ceiling", dce, M(arch, "blocksDark"))
-    arch.add("DarkRoom_Shell", dshell, M(arch, "blocksDark"))
+    arch.add("DarkRoom_Ceiling", dce, shell_m("blocksDark"))
+    arch.add("DarkRoom_Shell", dshell, shell_m("blocksDark"))
     D = lambda u, y, v: to_world(u, y, v, th)
     yawd = -math.degrees(th)
     arch.add("DarkPlinth", ms.rounded_box((1.0, 0.9, 1.0), 0.03, 0.5, 1), M(arch, "stone"), D(16.0, 0.45, 7.5), yawd + 10)
@@ -845,6 +858,7 @@ def build(with_strata=True):
                          "emissive": [{"model": f, "node": n} for f, n in sorted(room_nodes.get(hall["id"], ()))], "on": True})
 
     tris_arch = arch.write(OUT / "museum.gltf")
+    split_detail_by_hall(detail)          # streaming: per-hall detail_<hall>.gltf, cells in STREAM_CELLS
     tris_detail = detail.write(OUT / "detail.gltf")
     # Surroundings: paved plaza and meadow hills to the horizon (draw-only, not collision).
     land = Scene()
@@ -912,7 +926,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         "model": "museum.gltf",
         "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 450,
         "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 4.5,
-        "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.08, 0.075, 0.07],
+        "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.14, 0.13, 0.12],
         "clearColor": [0.55, 0.68, 0.85],
         # Distance haze over the landscape (exp(-d * density)): ~3 % at 20 m, ~45 % at 360 m.
         "fogDensity": 0.0016, "fogColor": [0.74, 0.8, 0.88],
@@ -945,8 +959,10 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
                  "speedDown": 2.2, "compensation": 0.0, "centerWeight": 0.4, "centerRadius": 0.45,
                  "highlightRejection": 0.3},
-                {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 48, "thickness": 0.15,
-                 "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.12, "roughness": 0.4},
+                # One recipe for both SSR paths: this post pass (floors, sees alpha-blended glass) and the
+                # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
+                {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
+                 "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.1, "roughness": 0.25},
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
                 {"type": "temporalResolve", "minQuality": "high", "historyWeight": 0.88},
                 {"type": "colorGrade", "contrast": 1.1, "saturation": 1.08, "temperature": 0.02},
@@ -967,7 +983,94 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
     }
     if with_strata:
         r["geometryScene"] = "strata.json"
+    add_streaming(r, with_strata)
     return r
+
+
+# ----------------------------------------------------------------------------------- streaming
+
+STREAM_CELLS = []   # filled by split_detail_by_hall: (hall name, model id, file, bounds, portal)
+
+
+def hall_bounds(theta, fy):
+    """World AABB of a hall (door face at u = ROOM_U0 - 0.35, back wall at its real depth: hall 5 is
+    the 38 m LOD gallery)."""
+    i = next((k for k, (_, th, f) in enumerate(HALLS) if th == theta and f == fy), None)
+    u1, hv, hh = (R_W + A.HALL_DEPTH[i], A.HALL_HALF[i], A.HALL_HEIGHT[i]) if i is not None else (ROOM_U1, ROOM_V, ROOM_H)
+    pts = [to_world(u, y, v, theta) for u in (ROOM_U0 - 0.35, u1) for y in (fy, fy + hh) for v in (-hv, hv)]
+    return [round(min(p[k] for p in pts), 3) for k in range(3)], [round(max(p[k] for p in pts), 3) for k in range(3)]
+
+
+def _copy_object(dst, src, obj):
+    """Add one object of Scene `src` to Scene `dst` with its material and only the textures it uses."""
+    m = json.loads(json.dumps(src.materials[obj[2]]))
+    for slot in (m.get("pbrMetallicRoughness", {}), m):
+        for key in ("baseColorTexture", "metallicRoughnessTexture", "normalTexture", "emissiveTexture"):
+            if key in slot:
+                slot[key] = dict(slot[key], index=dst.tex(src.images[slot[key]["index"]])["index"])
+    if m["name"] not in dst.mat_index:
+        dst.materials.append(m); dst.mat_index[m["name"]] = len(dst.materials) - 1
+    dst.add(obj[0], obj[1], dst.mat_index[m["name"]], obj[3], obj[4])
+
+
+def split_detail_by_hall(detail):
+    """Move every detail object standing inside a hall into that hall's own glTF (streamed with the
+    hall); the rest (atrium: ramp glass, handrail LED) stays in detail.gltf, always resident, and
+    keeps only the materials and textures it still uses."""
+    for name, th, fy in HALLS:
+        lo, hi = hall_bounds(th, fy)
+        inside = lambda t: all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
+        part = Scene()
+        for obj in detail.objects:
+            if inside(obj[3]):
+                _copy_object(part, detail, obj)
+        if not part.objects:
+            continue
+        file = f"detail_{name}.gltf"
+        part.write(OUT / file)
+        door = to_world(ROOM_U0 - 0.35, fy, 0, th)
+        STREAM_CELLS.append((name, f"detail-{name}", file, (lo, hi), (door, to_world(-1, 0, 0, th))))
+    in_any_hall = lambda t: any(all(hall_bounds(th, fy)[0][k] - 0.05 <= t[k] <= hall_bounds(th, fy)[1][k] + 0.05 for k in range(3))
+                                for _, th, fy in HALLS)
+    rest = Scene()
+    for obj in detail.objects:
+        if not in_any_hall(obj[3]):
+            _copy_object(rest, detail, obj)
+    detail.images, detail.textures, detail.materials, detail.mat_index, detail.objects = \
+        rest.images, rest.textures, rest.materials, rest.mat_index, rest.objects
+
+
+def add_streaming(r, with_strata):
+    """Recipe "streaming" block (apps/renderbench/BenchStreaming.h): one cell per hall, seen only
+    through its door (portal plane). Distances are to the hall box; prefetch early enough that the
+    content is resident before it can be seen through the door from the ramp or the atrium."""
+    cells = []
+    for name, model_id, file, (lo, hi), (door, normal) in STREAM_CELLS:
+        r["models"].append({"id": model_id, "path": file, "bake": False})
+        cells.append({"id": f"hall-{name}", "bounds": {"min": lo, "max": hi},
+                      "portal": {"point": [round(x, 3) for x in door], "normal": [round(x, 3) for x in normal]},
+                      "prefetchDistance": 26, "unloadDistance": 34, "minResidentSeconds": 3, "models": [model_id]})
+    if with_strata:
+        th, fy = HALLS[4][1], HALLS[4][2]
+        cell = next((c for c in cells if c["id"] == "hall-strata"), None)
+        if cell is None:
+            lo, hi = hall_bounds(th, fy)
+            cell = {"id": "hall-strata", "bounds": {"min": lo, "max": hi},
+                    "portal": {"point": [round(x, 3) for x in to_world(ROOM_U0 - 0.35, fy, 0, th)],
+                               "normal": [round(x, 3) for x in to_world(-1, 0, 0, th)]},
+                    "minResidentSeconds": 3, "models": []}
+            cells.append(cell)
+        cell.update(geometryScene=True, prefetchDistance=30, unloadDistance=38)   # ~1.4 M triangles: start earlier
+    # Room modules' own models (museum_rooms/<id>.py data.streamModelIds, added with ctx.model) stream
+    # with their hall's cell.
+    names = {v: k for k, v in HALL_IDS.items()}
+    for hall in r["museum"]["halls"]:
+        ids = (hall.get("data") or {}).get("streamModelIds", [])
+        cell = next((c for c in cells if c["id"] == f"hall-{names.get(hall['id'], hall['id'])}"), None)
+        if ids and cell is not None:
+            cell["models"] += [i for i in ids if i not in cell["models"]]
+    if cells:
+        r["streaming"] = {"enabled": True, "lookaheadSeconds": 1.5, "publishPerFrame": 1, "cells": cells}
 
 
 def tour(cameras):

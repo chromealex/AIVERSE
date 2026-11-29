@@ -15,10 +15,12 @@ calls it after building the worker) writes `<name>.lod.gltf` and switches the sc
 then the renderer's runtime autoLOD (AIVERSE_RUNTIME_AUTOLOD, the same meshoptimizer) builds the
 chains at load. The statue without LOD has `<file>.batching.json {"autoLod": false}`.
 
-renderbench draws the objects through apps/renderbench/LodExhibit.h (data: museum.halls[].data
-.lodExhibit): one Model per asset, one ModelDraw with a persistentId per object, the renderer's
-dithered LOD transition, per-frame triangles/levels in the run JSON, key L = LOD-levels view
-(Renderer3D studio debug mode 10) with an on-screen legend. STRATA copies go into strata.json
+Every asset is one recipe model entry (ctx.model, id "lod-<asset>", "bake": false) with
+"instances" (apps/renderbench/ModelInstances.h): loaded once, one ModelDraw with a persistentId per
+object; it streams with hall 5's cell (data.streamModelIds, museum_showcase.add_streaming).
+apps/renderbench/LodExhibit.h (data.lodExhibit) reports per frame what the renderer selected
+(levels, dithered transitions, triangles) in the run JSON and toggles the LOD-levels view (key L,
+Renderer3D studio debug mode 10) with an on-screen legend. STRATA copies go into strata.json
 (data.strataInstances).
 
 Usage (standalone):  python3 lod_gallery.py autolod <scene-folder> --worker <aiverse_lod_simplify>
@@ -44,6 +46,7 @@ COLUMNS = [  # (id, asset, kind, v) — kind: none | autolod | strata
     ("ornament-autolod", "ornament", "autolod", 4.5),
 ]
 PLINTH = (0.8, 0.22, 0.8)
+PERSISTENT_ID_BASE = 0x4C4F440000          # "LOD" << 16: stable ModelDraw ids (exact in JSON doubles)
 # Renderer3D::lodDebugColor (linear) -> sRGB bytes for the legend sign.
 LOD_COLORS = [(0.10, 0.80, 0.20), (0.95, 0.85, 0.10), (1.00, 0.45, 0.05), (0.90, 0.08, 0.08), (0.75, 0.10, 0.85)]
 
@@ -349,7 +352,7 @@ def build(hall, ctx):
     counts = write_assets(Path(ctx.out))
     distances = plan_distances(depth)
     tex = Path(ctx.textures)
-    objects, strata_instances = [], []
+    objects, strata_instances, instances = [], [], {}
     for row, dist in enumerate(distances):
         u = OBSERVATION_U + dist
         for cid, asset, kind, v in COLUMNS:
@@ -362,8 +365,10 @@ def build(hall, ctx):
                 strata_instances.append({"id": oid, "model": "lod/statue.gltf", "position": pos,
                                          "rotation": [0, yaw, 0], "scale": [1, 1, 1], "strata": True})
             else:
-                objects.append({"id": oid, "model": f"lod/{asset}.gltf", "source": f"lod/{asset}.gltf", "kind": kind,
-                                "column": cid, "distance": dist, "position": pos, "yawDegrees": yaw})
+                pid = PERSISTENT_ID_BASE + len(objects) + 1
+                instances.setdefault(asset, []).append({"translation": pos, "yawDegrees": yaw, "persistentId": pid})
+                objects.append({"id": oid, "asset": asset, "modelId": f"lod-{asset}", "kind": kind, "column": cid,
+                                "distance": dist, "position": pos, "yawDegrees": yaw, "persistentId": pid})
         # Distance plate at the left wall, facing the observation line.
         png = tex / f"lod_dist_{row}.png"
         sign_png(png, f"{dist:g} м", [], (240, 200, 60), size=(600, 300))
@@ -371,6 +376,10 @@ def build(hall, ctx):
         ctx.add(f"RowLine_{row}", ctx.box(0.03, 0.006, 2 * half - 0.4), {"name": "LodRowLine", "color": (0.3, 0.3, 0.3),
                 "metal": 0.0, "rough": 0.8, "emissive": [0.6, 0.6, 0.65], "strength": 1.5}, u - 0.75, 0.003, 0.0, 0.0,
                 collide=False, emissive=True)
+    kinds = {asset: kind for _, asset, kind, _ in COLUMNS if kind != "strata"}   # statue: autolod (STRATA copies use strata.json)
+    for asset, inst in instances.items():
+        ctx.model({"id": f"lod-{asset}", "path": f"lod/{asset}.gltf", "bake": False, "instances": inst,
+                   "lodGallery": {"source": f"lod/{asset}.gltf", "kind": kinds[asset]}})
     # Observation line (yellow) and the signs.
     ctx.add("ObservationLine", ctx.box(0.06, 0.006, 2 * half - 0.4), {"name": "LodObservationLine", "color": (0.4, 0.3, 0.05),
             "metal": 0.0, "rough": 0.8, "emissive": [1.0, 0.75, 0.15], "strength": 3.0}, OBSERVATION_U, 0.003, 0.0, 0.0,
@@ -405,6 +414,7 @@ def build(hall, ctx):
             "toggleKey": "L",
         },
         "strataInstances": strata_instances,
+        "streamModelIds": [f"lod-{a}" for a in instances],
     }
 
 
@@ -427,22 +437,23 @@ def autolod(scene_dir, worker):
     if not ex:
         print("lod_gallery: no lodExhibit in scene.json"); return 0
     tool = REPO / "tools/models/autolod.py"
-    done = {}
-    for obj in ex["objects"]:
-        if obj["kind"] != "autolod":
+    reports, outputs = {}, []
+    for entry in scene.get("models", []):
+        info = entry.get("lodGallery")
+        if not info or info.get("kind") != "autolod":
             continue
-        src = obj["source"]
-        if src not in done:
-            out = src[:-len(".gltf")] + ".lod.gltf"
-            if not (scene_dir / out).exists() or (scene_dir / out).stat().st_mtime < (scene_dir / src).stat().st_mtime:
-                subprocess.run([sys.executable, str(tool), str(scene_dir / src), str(scene_dir / out), "--worker", str(worker)], check=True)
-            report = scene_dir / (out[:-len(".gltf")] + ".lods.json")
-            done[src] = (out, json.loads(report.read_text()) if report.exists() else None)
-        obj["model"] = done[src][0]
+        src = info["source"]
+        out = src[:-len(".gltf")] + ".lod.gltf"
+        if not (scene_dir / out).exists() or (scene_dir / out).stat().st_mtime < (scene_dir / src).stat().st_mtime:
+            subprocess.run([sys.executable, str(tool), str(scene_dir / src), str(scene_dir / out), "--worker", str(worker)], check=True)
+        report = scene_dir / (out[:-len(".gltf")] + ".lods.json")
+        reports[src] = json.loads(report.read_text()) if report.exists() else None
+        entry["path"] = out
+        outputs.append(out)
     ex["lodSource"] = "offline"
-    ex["autolodReports"] = {k: v[1] for k, v in done.items()}
+    ex["autolodReports"] = reports
     path.write_text(json.dumps(scene, indent=1))
-    print("lod_gallery: autoLOD chains ->", ", ".join(v[0] for v in done.values()))
+    print("lod_gallery: autoLOD chains ->", ", ".join(outputs))
     return 0
 
 
