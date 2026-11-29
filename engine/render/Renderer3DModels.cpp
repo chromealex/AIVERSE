@@ -1315,7 +1315,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
     const bool packetEligible = !customVertexStream && trackedModelCount_ == 0 &&
         staticRenderPacketsEnabled_ && !m->batching.independentShadowLod && !gpuPacketLod && !specialDraw &&
         staticRenderPacketDrawCandidate(d, activeDisplacement, bakedActive(),
-                                        lodDiagnosticsEnabled_, eligibility);
+                                        lodDiagnosticsEnabled_ || modelLodReportEnabled_, eligibility);
     const size_t packetStart = modelItems_.size();
     std::vector<int> packetSelectedMeshes;
     bool packetHasFade = false;
@@ -1442,6 +1442,17 @@ void Renderer3D::drawModel(const ModelDraw& d) {
     }
     if (packetEligible)
         packetSelectedMeshes.assign(m->nodes.size(), -1);
+    // Opt-in per-draw LOD report (index: entries may reallocate in this call).
+    size_t lodReportIndex = SIZE_MAX;
+    if (modelLodReportEnabled_ && d.persistentId != 0) {
+        for (size_t k = 0; k < modelLodReport_.size(); ++k)
+            if (modelLodReport_[k].persistentId == d.persistentId) { lodReportIndex = k; break; }
+        if (lodReportIndex == SIZE_MAX && modelLodReport_.size() < 4096) {
+            lodReportIndex = modelLodReport_.size();
+            modelLodReport_.push_back({});
+            modelLodReport_.back().persistentId = d.persistentId;
+        }
+    }
     for (int n : m->order) {
         if(d.nodeMask&&!(*d.nodeMask)[size_t(n)])continue;
         const Node& node = m->nodes[size_t(n)];
@@ -1609,6 +1620,14 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             packetHasFade |= lodBlend.incoming >= 0;
         }
         ++modelStats_.lodNodes[std::min<size_t>(level, 3)];
+        if (lodReportIndex != SIZE_MAX && nodeView) {
+            auto& entry = modelLodReport_[lodReportIndex];
+            ++entry.visibleNodes;
+            ++entry.levels[std::min<size_t>(level, 3)];
+            if (lodBlend.incoming >= 0) ++entry.transitions;
+            if (!baseMesh.lods.empty()) ++entry.withChain;
+            entry.maxChainLevels = std::max(entry.maxChainLevels, uint32_t(baseMesh.lods.size()));
+        }
         if (lodDiagnosticsEnabled_ && nodeView) {
             ++modelStats_.cameraLodNodes[std::min<size_t>(level, 3)];
             if (baseMesh.lods.empty()) ++modelStats_.cameraNoLodChains;
@@ -1724,6 +1743,8 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                 }
             }
             if(!shadowOnly&&lodBlend.incoming>=0){it.lodThreshold=lodBlend.progress;it.lodInvert=(part==0);}
+            it.lodTintLevel=d.debugLodLevel>=0.f?d.debugLodLevel:
+                float(level+(part==1&&!shadowOnly&&lodBlend.incoming>=0?1u:0u));
             it.firstIndex = p.firstIndex; it.indexCount = p.indexCount;
             // Restrict GPU LOD to a single compatible rigid primitive in each
             // of exactly two meshes. Complex materials and fading stay on CPU.
@@ -1780,6 +1801,8 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                 (bspCluster < 0 || meshIndex != node.mesh ||
                  m->bspVisibility->visible(bspCluster, originalPrimitive));
             it.inShadow = nodeShadow && it.castShadow && (shadowOnly||!separateShadow);
+            if (lodReportIndex != SIZE_MAX && it.inView && materialRole != 1 && shadowRole != 2)
+                modelLodReport_[lodReportIndex].cameraTriangles += p.indexCount / 3;
             it.joints = -1; it.baked = false; it.anim = anim; it.morph = -1;
             const bool skinnedPrim = node.skin >= 0 && !p.jointPalette.empty();
             if (skinnedPrim && canBake && node.skin == m->baked.skin) {
@@ -2041,10 +2064,12 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
                                    const float4& callColour, float* d,
                                    uint32_t instanceMaterial) const {
     const bool colourDraw = drawCallDebug_ && geometryMainView_ && (phase == 1 || phase == 2);
+    const bool lodColour = studioDebugMode_ == kStudioDebugLodLevels && geometryMainView_ && (phase == 1 || phase == 2);
+    const float3 lodRgb = lodColour ? lodDebugColor(x.lodTintLevel) : float3{1, 1, 1};
     std::memcpy(d, x.world.m, 16 * sizeof(float));
-    d[16] = colourDraw ? callColour.x : x.tint.x;
-    d[17] = colourDraw ? callColour.y : x.tint.y;
-    d[18] = colourDraw ? callColour.z : x.tint.z;
+    d[16] = colourDraw ? callColour.x : lodColour ? lodRgb.x : x.tint.x;
+    d[17] = colourDraw ? callColour.y : lodColour ? lodRgb.y : x.tint.y;
+    d[18] = colourDraw ? callColour.z : lodColour ? lodRgb.z : x.tint.z;
     d[19] = phase == 0 && (x.flags & kDrawKeepShadow) ? 1.f : x.tint.w;
     if (phase == 3) {
         d[20] = x.outline.x; d[21] = x.outline.y;

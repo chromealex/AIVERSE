@@ -334,6 +334,11 @@ struct ModelDraw {
     // certify visibility in every view (including shadow/reflection).
     const std::vector<uint8_t>* nodeMask = nullptr;
     uint32_t flashColor = 0; // 0 = legacy warm highlight, otherwise packed RGB8 + 1
+    // LOD-levels debug view (studio debug mode 10) only: the level this draw
+    // shows when another owner selected its detail (e.g. a STRATA cluster
+    // frontier, 0 = finest, fractional allowed). -1 = the renderer's own
+    // MeshDef::lods choice. Never changes geometry, LOD choice or batching.
+    float debugLodLevel = -1;
 };
 
 enum DrawFlags : uint32_t {
@@ -1361,8 +1366,15 @@ public:
     // One instanced batch is one colour. This does not change gameplay or simulation.
     void setDrawCallDebug(bool enabled) { drawCallDebug_ = enabled; }
     bool drawCallDebug() const { return drawCallDebug_; }
-    // Scene-only visualization. 0: shaded, 1: draw calls, 2..9: GPU material/geometry views.
+    // Scene-only visualization. 0: shaded, 1: draw calls, 2..9: GPU material/geometry views,
+    // 10 (kStudioDebugLodLevels): each model drawn in the colour of its selected LOD level
+    // (lodDebugColor; dithered LOD transitions show both colours), simply lit from the camera.
+    static constexpr int kStudioDebugLodLevels = 10;
+    static constexpr int kStudioDebugModeCount = 11;
     void setStudioDebugMode(int mode) { studioDebugMode_ = mode; drawCallDebug_ = mode == 1; }
+    // Shared LOD palette (linear RGB): 0 green, 1 yellow, 2 orange, 3 red, 4+ magenta;
+    // fractional levels blend neighbours. Used by the LOD-levels view and its legends.
+    static float3 lodDebugColor(float level);
     int studioDebugMode() const { return studioDebugMode_; }
     void setModelCullingEnabled(bool on) { modelCullingEnabled_ = on; }
     void setModelInstancingEnabled(bool on) { modelInstancingEnabled_ = on; }
@@ -1587,6 +1599,21 @@ public:
         std::array<uint64_t,4> levels{};
     };
     void setLodDebugTarget(uint64_t id) { lodDebugTarget_ = id; }
+    // Opt-in per-draw LOD report for every ModelDraw with a nonzero
+    // persistentId (main camera, reset at beginScene): visible nodes per
+    // selected level, nodes in a dithered transition and the triangles the
+    // main camera pass submits for that draw (both meshes while fading).
+    // Disables static render packet replay while on, like LOD diagnostics.
+    struct ModelLodReportEntry {
+        uint64_t persistentId = 0;
+        uint32_t visibleNodes = 0, transitions = 0, withChain = 0;
+        uint32_t maxChainLevels = 0;   // longest MeshDef::lods chain among the draw's nodes
+        std::array<uint32_t,4> levels{};
+        uint64_t cameraTriangles = 0;
+    };
+    void setModelLodReportEnabled(bool enabled) { modelLodReportEnabled_ = enabled; if (!enabled) modelLodReport_.clear(); }
+    bool modelLodReportEnabled() const { return modelLodReportEnabled_; }
+    const std::vector<ModelLodReportEntry>& modelLodReport() const { return modelLodReport_; }
     void setLodDiagnosticsEnabled(bool enabled) { lodDiagnosticsEnabled_ = enabled; }
     const LodDebugSample& lodDebugSample() const { return lodDebugSample_; }
     void setModelLodEnabled(bool enabled) { modelLodEnabled_=enabled; }
@@ -1738,6 +1765,7 @@ private:
         float4 anim;        // baked row A, row B, mix
         float dissolve, teamGlow;
         float lodThreshold=1; bool lodInvert=false;
+        float lodTintLevel=0; // LOD-levels debug view colour (selected or incoming level)
         float4 outline;
         int32_t morph;      // offset into morphData_ (sparse weights + channels + count), -1 = none
         int16_t lmPage = -1;  // baked lightmap page (anim = uv2 scale / offset), -1 = none
@@ -1983,6 +2011,8 @@ private:
     bool auxiliaryModelPass_ = false;
     bool profiling_=false,modelLodEnabled_=true;
     uint64_t lodDebugTarget_ = 0;
+    bool modelLodReportEnabled_ = false;
+    std::vector<ModelLodReportEntry> modelLodReport_;
     bool lodDiagnosticsEnabled_ = false;
     LodDebugSample lodDebugSample_;
     float modelLodFadeWidth_=.15f;

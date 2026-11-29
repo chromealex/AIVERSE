@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "id": "lod-levels-debug-view",
+  "owner": "render",
+  "changed_paths": [
+    "apps/editor/windows/SceneWindow.cpp",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/LodExhibit.h",
+    "apps/renderbench/WalkHost.h",
+    "apps/studio-native/StudioNatureLayers.h",
+    "apps/studio-web/src/components/SceneToolbar.tsx",
+    "demos/museum/run.command",
+    "docs/agent-handoffs/lod-levels-debug-view-initial.md",
+    "docs/autolod.md",
+    "docs/features/lod-levels-debug-view.json",
+    "docs/strata.md",
+    "engine/render/GeometryScene.cpp",
+    "engine/render/GeometryScene.h",
+    "engine/render/LodDebugPalette.h",
+    "engine/render/ModelShaders.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/StaticModelCachePolicy.h",
+    "engine/render/StrataDebugView.cpp",
+    "engine/render/StrataDebugView.h",
+    "skills/visuals/aiverse-autolod/SKILL.md",
+    "tests/render/ModelLodTransition.cpp",
+    "tests/render/strata_debug_view.cpp",
+    "tools/renderbench/museum_rooms/lod_gallery.py",
+    "tools/renderbench/museum_showcase.py",
+    "tools/renderbench/test_lod_gallery.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

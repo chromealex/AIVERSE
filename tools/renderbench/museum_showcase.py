@@ -866,6 +866,8 @@ def build(with_strata=True):
             counts[key] = n
             instances.append({"id": key, "model": f"strata/{key}.gltf", "position": to_world(17.5, fy + 0.8, v, th),
                               "rotation": [0, 25.0 * (len(instances) - 1), 0], "scale": [scale] * 3, "strata": True})
+        for hall in halls:                    # room modules may add STRATA copies (lod_gallery: data.strataInstances)
+            instances += (hall.get("data") or {}).get("strataInstances", [])
         strata = {"version": 1, "strata": {"enabled": True, "select": "all", "cooked": "strata/cooked"}, "instances": instances}
         (OUT / "strata.json").write_text(json.dumps(strata, indent=1))
         strata = dict(strata, triangles=counts)

@@ -209,4 +209,36 @@ void emitSelectedClusters(DebugSink& sink, const ModelAsset& asset, const Model&
     }
 }
 
+SelectionDepthSummary summarizeSelectionDepth(const ModelAsset& asset,
+                                              const std::vector<SelectedCluster>& selection) {
+    SelectionDepthSummary out;
+    std::vector<Hierarchy> hierarchies(asset.primitives.size());
+    std::vector<uint8_t> ready(asset.primitives.size(), 0);
+    double depthSum = 0, coarseSum = 0;
+    for (const auto& pick : selection) {
+        if (pick.primitive >= asset.primitives.size()) continue;
+        const auto& g = asset.primitives[pick.primitive].geometry;
+        auto& h = hierarchies[pick.primitive];
+        if (!ready[pick.primitive]) {
+            if (!buildHierarchy(g, h)) h = {};
+            ready[pick.primitive] = 1;
+        }
+        if (pick.node >= h.depth.size() || h.depth[pick.node] == invalidNode) continue;
+        const uint32_t depth = h.depth[pick.node];
+        const uint32_t coarse = h.maxDepth >= depth ? h.maxDepth - depth : 0;
+        out.minDepth = out.clusters ? std::min(out.minDepth, depth) : depth;
+        out.maxDepth = std::max(out.maxDepth, depth);
+        out.hierarchyDepth = std::max(out.hierarchyDepth, h.maxDepth);
+        out.maxCoarseness = std::max(out.maxCoarseness, coarse);
+        depthSum += depth;
+        coarseSum += coarse;
+        ++out.clusters;
+    }
+    if (out.clusters) {
+        out.meanDepth = depthSum / out.clusters;
+        out.meanCoarseness = coarseSum / out.clusters;
+    }
+    return out;
+}
+
 } // namespace aiverse::render::strata

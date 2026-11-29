@@ -15,6 +15,7 @@
 #include "engine/render/StaticPointBounce.h"
 #include "CameraTour.h"
 #include "WalkHost.h"
+#include "LodExhibit.h"
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
 #include <chrono>
@@ -82,6 +83,7 @@ struct Bench {
     render::float3 walkEye{0,0,0};
     WalkHost walk; Clock::time_point lastWalk{};
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
+    LodExhibit lodExhibit;   // LOD gallery (recipe/museum hall data "lodExhibit")
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
     std::vector<std::string> cameraNames;
@@ -278,6 +280,12 @@ struct Bench {
                 report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
                 report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
             }
+            lodExhibit.load(d,config,report);
+            if(lodExhibit.enabled){
+                renderer.setModelLodReportEnabled(true);
+                if(hasGeometryScene)geometryScene.setInstanceFrameReportEnabled(true);
+                walk.onKeyDown=[this](platform::Key k){if(k==platform::Key::L)lodExhibit.toggle();};
+            }
             if(!uploadModel(d,*model))throw std::runtime_error("model upload failed: "+d.lastError());
             report.set("primaryAlphaCoverageImages",Json::number(int64_t(std::count_if(model->images.begin(),model->images.end(),[](const Image& image){return image.alphaCoverageMipmaps;}))));
             report.set("loadAndUploadMs",Json::number(ms(start,Clock::now())));
@@ -446,16 +454,19 @@ struct Bench {
         water.updateUnderwater(post,waterDelta);
         previousWaterPreviewTime=previewTime;
         renderer.setPresentationTime(options.freezeTime);
+        lodExhibit.apply(renderer,cameraNames[size_t(ci)]);
         renderer.beginScene(screen.jittered(camera,width,height),width,height);
         if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         ModelDraw md;md.model=model.get();renderer.drawModel(md);
         if(hasGeometryScene)geometryScene.draw(renderer);
         water.draw(renderer);
+        lodExhibit.draw(renderer);lodExhibit.overlay(renderer,camera,width,height);
         additions.draw(renderer,animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f,options.profile!="low" && !luma.enabled);
         auto pass=output;auto clear=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));renderer.resolvePrisma();
         try {luma.presented();} catch(const std::exception& e){fail(e.what());}
         if(hasGeometryScene&&geometryScene.pendingGpuRetirements()!=0)(void)geometryScene.collectRetired(d);
+        if(!measuring&&options.previewSeconds>0)lodExhibit.sample(renderer,hasGeometryScene?&geometryScene:nullptr,camera.eye(),previewTime);
         if(!report.has("renderSettings")) {
             Json settings=Json::object();settings.set("linearHdr",Json::fromBool(post.linearScene()));
             settings.set("physicalSkyRequested",Json::fromBool(post.physicalSky().enabled));
@@ -540,6 +551,7 @@ struct Bench {
             r.set("culledModelNodes",Json::number(int64_t(stats.culledNodes)));
             r.set("instancedModelDraws",Json::number(int64_t(stats.instancedDraws)));
             Json lods=Json::array();for(auto n:stats.lodNodes)lods.push(Json::number(int64_t(n)));r.set("modelLodNodes",lods);
+            if(lodExhibit.enabled)r.set("lodExhibit",lodExhibit.frame(renderer,hasGeometryScene?&geometryScene:nullptr));
             r.set("postPasses",Json::number(int64_t(post.stats().passes+screen.passCount())));
             if(water.configuredSurfaces()) {
                 const auto& wd=water.scene().drawStats();const auto& ws=water.scene().stats();
@@ -585,6 +597,7 @@ struct Bench {
             w.set("maxFeetHeight",Json::number(double(walk.maxHeight)));w.set("autopilotDone",Json::fromBool(walk.autopilotDone));
             report.set("walk",w);
         }
+        if(lodExhibit.enabled&&report.has("lodExhibit")){Json ex=report["lodExhibit"];ex.set("timeline",lodExhibit.samples);report.set("lodExhibit",ex);}
         if(!luma.shutdown(d))fail("Luma GPU idle teardown failed");
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
         if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}
@@ -594,6 +607,7 @@ struct Bench {
         report.set("error",Json::string(error));report.set("frames",rows);
         std::ofstream f(options.output);f<<report.dump()<<"\n";if(!f)fail("cannot write report");
         if(model)releaseModel(d,*model);
+        lodExhibit.release(d);
         water.shutdown(d);
         additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
     }

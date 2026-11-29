@@ -1291,12 +1291,13 @@ private:
         }
         ui::toolbarDivider();
         // Studio visual diagnostics: actual built-in GPU shader views.
-        static const char* studioModes[] = {"Shaded", "Draw Calls", "Normals", "UV", "Depth", "Albedo", "Roughness", "Metallic", "Emissive", "World Position"};
+        static const char* studioModes[] = {"Shaded", "Draw Calls", "Normals", "UV", "Depth", "Albedo", "Roughness", "Metallic", "Emissive", "World Position", "LOD Levels"};
         ImGui::SetNextItemWidth(155.0f);
         if (ImGui::BeginCombo("##sceneVisualisation", studioModes[studioDebugMode_])) {
-            for (int i = 0; i < 10; ++i) {
+            for (int i = 0; i < Renderer3D::kStudioDebugModeCount; ++i) {
                 if (ImGui::Selectable(studioModes[i], studioDebugMode_ == i)) studioDebugMode_ = i;
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip(i == 1 ? "Цвет на GPU submission основного прохода моделей. Дороги с разными материалами и custom/decal passes могут не объединяться; тени считаются отдельно." :
+                                                         i == Renderer3D::kStudioDebugLodLevels ? "Цвет по выбранному LOD: 0 зелёный, 1 жёлтый, 2 оранжевый, 3 красный, 4+ фиолетовый; при плавном переходе видны оба цвета" :
                                                          i >= 2 ? "Диагностика моделей; terrain и callback renderers могут оставаться без раскраски" : "Обычный материал и освещение");
             }
             ImGui::EndCombo();
