@@ -416,7 +416,12 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             auto luminance=g.binary("dot3",input,g.color({.2126f,.7152f,.0722f}));
             color=mix(luminance,input,c(look.get(group+"saturation")));
             color=mul(color,c(std::exp2(look.get(group+"exposure"))));
-            if(!skin)color=mul(color,rgb("cloth.tintR","cloth.tintG","cloth.tintB"));
+            if(!skin) {
+                color=mul(color,rgb("cloth.tintR","cloth.tintG","cloth.tintB"));
+                // Fabric: sheen lobe (Charlie) + damped GGX instead of a plastic highlight.
+                m.shading=render::ShadingModel::Cloth;
+                m.humanProfile={value("cloth.sheen"),value("cloth.sheenRoughness")};
+            }
             if(skin) {
                 m.occlusionStrength=value("skin.cavity");
                 color=mix(g.color({.45f,.3f,.22f}),color,c(value("skin.texture")));
@@ -470,6 +475,10 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),mul(strands,c(value("hair.highlightStrength"))));
             alpha=g.scalarOp("clamp",mul(alpha,c(value("hair.coverage"))));
             if(m.alpha==render::AlphaMode::Mask)m.alphaCutoff=value("hair.cutoff");
+            // Anisotropic strand highlights along the vertex tangent (cards: orientMetaHumanCardTangents).
+            m.shading=render::ShadingModel::Hair;
+            // +2 on the strength: the shader cuts procedural strands into cards whose texture has no coverage.
+            m.humanProfile={value("hair.shine")+(value("hair.strandCoverage")>.5f?2.f:0.f),value("hair.shineWidth")};
         } else if(role=="lashes") {
             rough=value("lashes.roughness");
             alpha=g.scalarOp("clamp",mul(alpha,c(value("lashes.coverage"))));
@@ -488,12 +497,19 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             const auto iris=smooth(ir-.006f,ir+.006f,radius);
             const auto pupil=smooth(pr-.004f,pr+.004f,radius);
             const auto detail=g.binary("dot3",input,g.color({.2126f,.7152f,.0722f}));
-            const auto texture=mix(c(1),g.ternary("clampRange",mul(detail,c(10)),c(.15f),c(2.2f)),c(value("eyes.irisTexture")));
+            // Iris fibres: the texture's luminance around its mid grey (x2), not saturated (x10 clipped
+            // every exported iris map to one flat value).
+            const auto texture=mix(c(1),g.ternary("clampRange",mul(detail,c(2)),c(.15f),c(2.2f)),c(value("eyes.irisTexture")));
             color=mul(rgb("eyes.irisR","eyes.irisG","eyes.irisB"),texture);
             color=mul(color,sub(c(1),mul(smooth(ir-value("eyes.limbusWidth"),ir,radius),c(value("eyes.limbus")))));
             const float light=value("eyes.scleraLightness"),red=value("eyes.redness");
             color=mix(color,g.color({light,light*(1-.3f*red),light*(1-.4f*red)}),iris);
             color=mix(c(.003f),color,pupil);
+            // Painted iris/sclera (baked MetaHuman eye maps): the texture itself, sampled through the
+            // shader's corneal refraction offset, with a soft limbal ring.
+            const auto painted=mul(input,sub(c(1),mul(mul(smooth(ir-value("eyes.limbusWidth")*2.f,ir,radius),
+                                                          sub(c(1),smooth(ir,ir+value("eyes.limbusWidth")*2.f,radius))),c(value("eyes.limbus")*.6f))));
+            color=mix(color,painted,c(value("eyes.bakedIris")));
         }
         m.roughness=rough;
         m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),c(rough));

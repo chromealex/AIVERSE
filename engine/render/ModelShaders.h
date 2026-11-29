@@ -363,6 +363,17 @@ void main() {
     // SG_COLOR
     base.rgb *= v_tint.rgb;
 #if defined(ALPHAMASK)
+    if (m_uv1.y > 3.5 && m_uv1.y < 4.5 && m_uv1.z > 1.5) {
+        // VIVID hair cards exported without a coverage map: procedural strands across the card
+        // (object space, perpendicular to the strand tangent), broken up along the strand.
+        vec3 sn = normalize(v_nrm), st = normalize(v_tan.xyz);
+        vec3 sb = normalize(cross(sn, st) + vec3(1e-6));
+        float across = dot(v_opos, sb) * 650.0, along = dot(v_opos, st) * 35.0;
+        float cell = floor(across);
+        float h = fract(sin(cell * 12.9898 + floor(along + fract(sin(cell) * 43.7) * 3.0) * 78.233) * 43758.5453);
+        float strand = 1.0 - abs(fract(across) - 0.5) * 2.0;
+        base.a *= step(0.3, strand) * step(0.22, h);
+    }
     if (base.a < m_misc.x) discard;
     base.a = 1.0;
 #endif
@@ -462,6 +473,9 @@ void main() {
 #endif
     vec3 diff = base.rgb * (1.0 - metallic);
     vec3 F0 = mix(vec3(0.04), base.rgb, metallic);
+    // VIVID hair (4) and cloth (5): their own lobes below replace most of the plastic GGX lobe.
+    float vividSpec = m_uv1.y > 3.5 && m_uv1.y < 5.5 ? (m_uv1.y > 4.5 ? 0.45 : 0.25) : 1.0;
+    F0 *= vividSpec;
     vec3 H = normalize(L + V);
     float ndh = max(dot(n, H), 0.0);
 #if AIVERSE_Q == 0
@@ -541,8 +555,11 @@ void main() {
         col += (reflected * (F0 * AB.x + AB.y) - ambSpec) * ao * hit;
     }
 #endif
-    col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;   // rim, keeps silhouettes readable from the RTS camera
-    { col += diff * dd + (F0 + 0.15 * (1.0 - rough) * (1.0 - metallic)) * ds; }   // point lights + light reflections (Lights.h)
+    // Rim keeps silhouettes readable from the RTS camera. Not on VIVID humans (2..5): with normal maps the
+    // shading normal turns away from the viewer at folds and silhouettes (ndv -> 0) and the rim lit those
+    // pixels at full strength - bright dots along collars, seams and hems on light garments.
+    if (m_uv1.y < 1.5) col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;
+    { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds; }   // point lights + light reflections (Lights.h)
     // VIVID: opt-in multi-lobe approximation, shared by all model passes.
     // PBR/unlit materials retain exactly their former paths (0 / 1).
     if (m_uv1.y > 1.5 && m_uv1.y < 2.5) { // human skin
@@ -603,7 +620,28 @@ void main() {
         float primaryLobe = pow(ring, mix(16.0, 82.0, 1.0 - width));
         float secondaryLobe = pow(ring, mix(5.0, 22.0, 1.0 - width));
         float lobe = primaryLobe * 0.72 + secondaryLobe * 0.18;
-        col += sun * sh * base.rgb * lobe * clamp(m_uv1.z, 0.0, 1.0);
+        float hairStrength = clamp(m_uv1.z > 1.5 ? m_uv1.z - 2.0 : m_uv1.z, 0.0, 1.0);   // +2: procedural strand coverage
+        col += sun * sh * base.rgb * lobe * hairStrength;
+        // Kajiya-Kay / Marschner-style pair: a white R lobe shifted to the root, a pigment-coloured TRT
+        // lobe shifted to the tip; faded on the unlit side of the head (cheap self-shadowing).
+        vec3 t1 = normalize(strandT + n * 0.10), t2 = normalize(strandT - n * 0.14);
+        float s1 = sqrt(max(1.0 - dot(t1, H) * dot(t1, H), 0.0)), s2 = sqrt(max(1.0 - dot(t2, H) * dot(t2, H), 0.0));
+        float facing = smoothstep(-0.15, 0.35, dot(n, L));
+        vec3 hue = base.rgb / max(max(base.r, base.g), max(base.b, 1e-4));
+        vec3 hairLobes = vec3(pow(s1, mix(48.0, 220.0, 1.0 - width))) * 0.12 +
+                         mix(vec3(1.0), hue, 0.5) * pow(s2, mix(12.0, 48.0, 1.0 - width)) * 0.05;
+        col += sun * sh * facing * hairLobes * hairStrength;
+    } else if (m_uv1.y > 4.5 && m_uv1.y < 5.5) { // cloth: Charlie sheen, Ashikhmin visibility
+        float sheenRough = clamp(m_uv1.w, 0.07, 1.0);
+        float invA = 1.0 / (sheenRough * sheenRough);
+        float sin2h = max(1.0 - ndh * ndh, 0.0078125);
+        float sheenD = (2.0 + invA) * pow(sin2h, invA * 0.5) / 6.2831853;
+        float sheenV = 1.0 / (4.0 * (ndl + ndv - ndl * ndv) + 1e-4);
+        vec3 sheenColor = mix(base.rgb, vec3(1.0), 0.35) * clamp(m_uv1.z, 0.0, 1.0);
+        col += sun * sh * sheenColor * (sheenD * sheenV * ndl * 3.14159265);
+        // Ambient sheen from the interpolated (geometric) normal: smooth at folds, no normal-map dots.
+        float ndvGeo = clamp(abs(dot(normalize(v_nrm), V)), 0.0, 1.0);
+        col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
     if (m_uv1.y > 0.5 && m_uv1.y < 1.5) col = m_light.w > 0.5 ? base.rgb * (m_uv1.z + m_uv1.w * clamp(dot(normalize(v_nrm), m_light.xyz), 0.0, 1.0)) : base.rgb;
     uint flashRGB = uint(max(v_lod.w - 1.0, 0.0));
@@ -1092,6 +1130,16 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     // SG_COLOR
     base.rgb *= in.tint.rgb;
 #if defined(ALPHAMASK)
+    if (m.uv1.y > 3.5 && m.uv1.y < 4.5 && m.uv1.z > 1.5) {
+        // Same procedural strand coverage as GLSL (hair cards without a coverage map).
+        float3 sn = normalize(in.nrm), st = normalize(in.tan.xyz);
+        float3 sb = normalize(cross(sn, st) + float3(1e-6));
+        float across = dot(in.opos, sb) * 650.0, along = dot(in.opos, st) * 35.0;
+        float cell = floor(across);
+        float h = fract(sin(cell * 12.9898 + floor(along + fract(sin(cell) * 43.7) * 3.0) * 78.233) * 43758.5453);
+        float strand = 1.0 - abs(fract(across) - 0.5) * 2.0;
+        base.a *= step(0.3, strand) * step(0.22, h);
+    }
     if (base.a < m.misc.x) discard_fragment();
     base.a = 1.0;
 #endif
@@ -1184,6 +1232,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #endif
     float3 diff = base.rgb * (1.0 - metallic);
     float3 F0 = mix(float3(0.04), base.rgb, metallic);
+    float vividSpec = m.uv1.y > 3.5 && m.uv1.y < 5.5 ? (m.uv1.y > 4.5 ? 0.45 : 0.25) : 1.0;
+    F0 *= vividSpec;
     float3 H = normalize(L + V);
     float ndh = max(dot(n, H), 0.0);
 #if AIVERSE_Q == 0
@@ -1258,8 +1308,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         col += (reflected * (F0 * AB.x + AB.y) - ambSpec) * ao * hit;
     }
 #endif
-    col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;
-    { col += diff * dd + (F0 + 0.15 * (1.0 - rough) * (1.0 - metallic)) * ds; }
+    if (m.uv1.y < 1.5) col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;   // not on VIVID humans (GLSL note)
+    { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds; }
     // VIVID opt-in human BRDF lobes, matched to GLSL numerically.
     if (m.uv1.y > 1.5 && m.uv1.y < 2.5) {
         float scatter = clamp(m.uv1.z, 0.0, 1.0);
@@ -1317,7 +1367,25 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         float primaryLobe = pow(ring, mix(16.0, 82.0, 1.0 - width));
         float secondaryLobe = pow(ring, mix(5.0, 22.0, 1.0 - width));
         float lobe = primaryLobe * 0.72 + secondaryLobe * 0.18;
-        col += sun * sh * base.rgb * lobe * clamp(m.uv1.z, 0.0, 1.0);
+        float hairStrength = clamp(m.uv1.z > 1.5 ? m.uv1.z - 2.0 : m.uv1.z, 0.0, 1.0);   // +2: procedural strand coverage
+        col += sun * sh * base.rgb * lobe * hairStrength;
+        float3 t1 = normalize(strandT + n * 0.10), t2 = normalize(strandT - n * 0.14);
+        float s1 = sqrt(max(1.0 - dot(t1, H) * dot(t1, H), 0.0)), s2 = sqrt(max(1.0 - dot(t2, H) * dot(t2, H), 0.0));
+        float facing = smoothstep(-0.15, 0.35, dot(n, L));
+        float3 hue = base.rgb / max(max(base.r, base.g), max(base.b, 1e-4));
+        float3 hairLobes = float3(pow(s1, mix(48.0, 220.0, 1.0 - width))) * 0.12 +
+                           mix(float3(1.0), hue, 0.5) * pow(s2, mix(12.0, 48.0, 1.0 - width)) * 0.05;
+        col += sun * sh * facing * hairLobes * hairStrength;
+    } else if (m.uv1.y > 4.5 && m.uv1.y < 5.5) { // cloth: same Charlie sheen as GLSL
+        float sheenRough = clamp(m.uv1.w, 0.07, 1.0);
+        float invA = 1.0 / (sheenRough * sheenRough);
+        float sin2h = max(1.0 - ndh * ndh, 0.0078125);
+        float sheenD = (2.0 + invA) * pow(sin2h, invA * 0.5) / 6.2831853;
+        float sheenV = 1.0 / (4.0 * (ndl + ndv - ndl * ndv) + 1e-4);
+        float3 sheenColor = mix(base.rgb, float3(1.0), 0.35) * clamp(m.uv1.z, 0.0, 1.0);
+        col += sun * sh * sheenColor * (sheenD * sheenV * ndl * 3.14159265);
+        float ndvGeo = clamp(abs(dot(normalize(in.nrm), V)), 0.0, 1.0);
+        col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
     if (m.uv1.y > 0.5 && m.uv1.y < 1.5) col = m.light.w > 0.5 ? base.rgb * (m.uv1.z + m.uv1.w * clamp(dot(normalize(in.nrm), m.light.xyz), 0.0, 1.0)) : base.rgb;
     uint flashRGB = uint(max(in.lod.w - 1.0, 0.0));

@@ -48,12 +48,61 @@ MetaHumanReport adaptMetaHuman(const render::Model& m) {
         const auto l=lower(mat.name);std::string role;
         if(has(l,"head_shader")||has(l,"bodysynthesized")||has(l,"_body_")||has(l,"skin"))role="skin";
         else if(has(l,"eyeleft")||has(l,"eyeright"))role="eyes";
+        else if(std::regex_search(l,std::regex(R"((^|_)eye[lr]_baked)"))) {
+            // Baked eye map (iris + sclera painted, iris centred in texture space): VIVID's eye BRDF
+            // (corneal refraction, wet coat) over the painted texture.
+            role="eyes";
+            r.lookValues.emplace_back("eyes.bakedIris",1.f);
+            float radius=.16f;
+            if(mat.baseTex>=0&&std::size_t(mat.baseTex)<m.images.size()) {
+                // Iris radius from the map: rings of mean luminance around the centre; the edge is where
+                // it first climbs half-way from the iris to the sclera.
+                const auto& im=m.images[std::size_t(mat.baseTex)];
+                const std::vector<std::uint8_t>* px=!im.rgba.empty()?&im.rgba:im.sharedRgba.get();
+                if(px&&im.width>16&&im.height>16&&px->size()>=std::size_t(im.width)*std::size_t(im.height)*4) {
+                    constexpr int bins=64;double sum[bins]={},cnt[bins]={};
+                    for(int y=0;y<im.height;y+=2)for(int x=0;x<im.width;x+=2) {
+                        const double u=(x+.5)/im.width-.5,v=(y+.5)/im.height-.5,d=std::sqrt(u*u+v*v);
+                        const int b=int(d/.5*bins);if(b<0||b>=bins)continue;
+                        const auto* q=&(*px)[(std::size_t(y)*std::size_t(im.width)+std::size_t(x))*4];
+                        sum[b]+=.2126*q[0]+.7152*q[1]+.0722*q[2];cnt[b]+=1;
+                    }
+                    auto ring=[&](double a,double b){double s2=0,c2=0;for(int k=int(a*2*bins);k<int(b*2*bins)&&k<bins;++k){s2+=sum[k];c2+=cnt[k];}return c2>0?s2/c2:0;};
+                    const double iris=ring(.06,.11),sclera=ring(.24,.30);
+                    if(sclera>iris+8)for(int k=int(.11*2*bins);k<int(.24*2*bins);++k)
+                        if(cnt[k]>0&&sum[k]/cnt[k]>(iris+sclera)*.5){radius=float((k+.5)/bins*.5);break;}
+                }
+            }
+            // The graph and the refraction mask work in the transformed UV, the map's own space.
+            r.lookValues.emplace_back("eyes.irisUvScale",1.f);
+            r.lookValues.emplace_back("eyes.irisSize",std::clamp(radius,.08f,.19f));
+            r.lookValues.emplace_back("eyes.pupilSize",std::clamp(radius*.3f,.008f,.075f));
+            r.lookValues.emplace_back(std::regex_search(l,std::regex(R"((^|_)eyer_)"))?"eyes.rightU":"eyes.leftU",.5f);
+            r.lookValues.emplace_back("eyes.centerV",.5f);
+        }
         else if(has(l,"eyelashes"))role="lashes";
         else if(has(l,"eyeshell")||has(l,"eyeedge")||has(l,"saliva")||has(l,"cartilage")){r.hiddenMaterials.push_back(mat.name);continue;}
         else if(has(l,"teeth"))continue; // keeps its source PBR
-        else if((has(l,"hair")||has(l,"eyebrows")||has(l,"beard")||has(l,"mustache")||has(l,"fuzz"))&&!has(l,"coverage"))role="hair";
+        else if((has(l,"hair")||has(l,"eyebrows")||has(l,"beard")||has(l,"mustache")||has(l,"fuzz"))&&!has(l,"coverage")) {
+            role="hair";
+            // Baked card colour without any coverage (MetaHuman Creator 5 exports: opaque RGB atlas):
+            // VIVID cuts procedural strands into the cards instead of drawing solid sheets.
+            if(mat.baseTex>=0&&std::size_t(mat.baseTex)<m.images.size()) {
+                const auto& im=m.images[std::size_t(mat.baseTex)];
+                const std::vector<std::uint8_t>* px=!im.rgba.empty()?&im.rgba:im.sharedRgba.get();
+                if(px&&!px->empty()) {
+                    std::size_t transparent=0,n=0;
+                    for(std::size_t i=3;i<px->size();i+=4*61){++n;if((*px)[i]<200)++transparent;}
+                    if(n>0&&transparent*100<n&&std::none_of(r.lookValues.begin(),r.lookValues.end(),[](const auto& v){return v.first=="hair.strandCoverage";}))
+                        r.lookValues.emplace_back("hair.strandCoverage",1.f);
+                }
+            }
+        }
         else if(has(l,"coverage"))continue; // companion coverage cores stay source
-        else if(has(l,"cinematic")||has(l,"shirt")||has(l,"pants")||has(l,"slacks")||has(l,"shoe")||has(l,"top_")||has(l,"btm_")||has(l,"shs_"))role="cloth";
+        else if(has(l,"cinematic")||has(l,"shirt")||has(l,"pants")||has(l,"slacks")||has(l,"shoe")||has(l,"top_")||has(l,"btm_")||has(l,"shs_")||
+                has(l,"jacket")||has(l,"hoodie")||has(l,"coat")||has(l,"trouser")||has(l,"short")||has(l,"skirt")||has(l,"dress")||
+                has(l,"sock")||has(l,"boot")||has(l,"glove")||has(l,"outfit")||has(l,"techwear")||has(l,"tecwear")||l.rfind("mid_",0)==0)
+            role="cloth";   // MetaHuman Creator outfits (MID_*) and the classic cinematic garments
         if(!role.empty())r.materialRoles.emplace_back(mat.name,role);
         if(has(l,"head_shader"))++r.score;
     }
@@ -342,7 +391,74 @@ int hideMetaHumanMaterials(render::Model& m,const MetaHumanReport& r) {
 }
 
 Json MetaHumanReport::look() const {
-    HumanAppearance a;for(const auto& [k,v]:materialRoles)a.materials[k]=v;return a.toJson();
+    HumanAppearance a;for(const auto& [k,v]:materialRoles)a.materials[k]=v;
+    Json j=a.toJson();
+    for(const auto& [k,v]:lookValues)j.member("values").set(k,Json::number(double(v),6));
+    return j;
+}
+int orientMetaHumanCardTangents(render::Model& m) {
+    // Card primitives: meshes of card nodes (by node or mesh name).
+    std::set<std::pair<std::uint32_t,std::uint32_t>> done;
+    int cards=0;
+    render::float3 headCentre{};
+    {   // Head centre: the bound centre of the face meshes (bind pose), else the model's top.
+        render::float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f};bool any=false;
+        for(std::size_t i=0;i<m.nodes.size();++i){const auto& n=m.nodes[i];if(n.mesh<0||std::size_t(n.mesh)>=m.meshes.size())continue;
+            const auto& mesh=m.meshes[std::size_t(n.mesh)];if(!has(lower(mesh.name),"facemesh"))continue;
+            for(const auto& p:mesh.primitives)for(std::uint32_t v=p.firstVertex;v<p.firstVertex+p.vertexCount&&v<m.vertices.size();++v){
+                const auto q=m.vertices[v].pos;lo={std::min(lo.x,q.x),std::min(lo.y,q.y),std::min(lo.z,q.z)};hi={std::max(hi.x,q.x),std::max(hi.y,q.y),std::max(hi.z,q.z)};any=true;}}
+        if(any)headCentre=(lo+hi)*.5f;else headCentre={0,m.boundsMax.y*.93f,0};
+    }
+    for(std::size_t i=0;i<m.nodes.size();++i) {
+        const auto& n=m.nodes[i];
+        if(n.mesh<0||std::size_t(n.mesh)>=m.meshes.size())continue;
+        const auto& mesh=m.meshes[std::size_t(n.mesh)];
+        if(!cardName(n.name)&&!cardName(mesh.name))continue;
+        // Card vertices are in the node's mesh space; the head centre is in model (bind world) space.
+        const render::mat4 toMesh=i<m.bindWorld.size()?m.bindWorld[i].inverse():render::mat4{};
+        const render::float3 centre=toMesh.transformPoint(headCentre);
+        for(const auto& p:mesh.primitives) {
+            if(!done.insert({p.firstIndex,p.indexCount}).second)continue;
+            if(p.firstIndex+p.indexCount>m.indices.size()||p.vertexCount==0)continue;
+            // Connected components over shared vertices (union-find on local vertex ids).
+            std::vector<std::uint32_t> parent(p.vertexCount);
+            for(std::uint32_t k=0;k<p.vertexCount;++k)parent[k]=k;
+            auto find=[&](std::uint32_t x){while(parent[x]!=x){parent[x]=parent[parent[x]];x=parent[x];}return x;};
+            for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
+                std::uint32_t a=m.indices[p.firstIndex+t]-p.firstVertex,b=m.indices[p.firstIndex+t+1]-p.firstVertex,c=m.indices[p.firstIndex+t+2]-p.firstVertex;
+                if(a>=p.vertexCount||b>=p.vertexCount||c>=p.vertexCount)continue;
+                parent[find(a)]=find(b);parent[find(b)]=find(c);
+            }
+            std::map<std::uint32_t,std::vector<std::uint32_t>> groups;
+            for(std::uint32_t k=0;k<p.vertexCount;++k)groups[find(k)].push_back(k);
+            for(const auto& [root,members]:groups) {
+                if(members.size()<3)continue;
+                render::float3 mean{};
+                for(auto k:members)mean=mean+m.vertices[p.firstVertex+k].pos;
+                mean=mean*(1.f/float(members.size()));
+                // Principal axis by power iteration on the 3x3 covariance.
+                double cov[3][3]={};
+                for(auto k:members){const auto d=m.vertices[p.firstVertex+k].pos-mean;const double v[3]={d.x,d.y,d.z};
+                    for(int r=0;r<3;++r)for(int c=0;c<3;++c)cov[r][c]+=v[r]*v[c];}
+                double axis[3]={1,1,1};
+                for(int it=0;it<24;++it){double nx[3]={};for(int r=0;r<3;++r)for(int c=0;c<3;++c)nx[r]+=cov[r][c]*axis[c];
+                    const double l=std::sqrt(nx[0]*nx[0]+nx[1]*nx[1]+nx[2]*nx[2]);if(l<1e-30)break;for(int r=0;r<3;++r)axis[r]=nx[r]/l;}
+                render::float3 dir{float(axis[0]),float(axis[1]),float(axis[2])};
+                if(render::length(dir)<.5f)continue;
+                // Root -> tip: away from the head centre (roots sit on the scalp).
+                if(render::dot(dir,mean-centre)<0)dir=dir*-1.f;
+                for(auto k:members) {
+                    auto& v=m.vertices[p.firstVertex+k];
+                    render::float3 t=dir-v.nrm*render::dot(v.nrm,dir);
+                    if(render::length(t)<1e-4f)t=dir;
+                    t=render::normalize(t);
+                    v.tangent={t.x,t.y,t.z,1};
+                }
+                ++cards;
+            }
+        }
+    }
+    return cards;
 }
 Json MetaHumanReport::face() const {
     auto j=Json::object();j.set("version",Json::number(int64_t(1)));

@@ -4,6 +4,7 @@
 // Each complete rig receives the shared MotionWeave walk generator output;
 // partial head/groom roots receive matching pose tracks and root travel.
 #include "HumanPreviewAnimation.h"
+#include "engine/render/BvhWalkCycle.h"
 #include "engine/render/BvhWalkRetarget.h"
 #include "engine/render/WalkCycleGenerator.h"
 #include <array>
@@ -154,6 +155,163 @@ inline render::AnimClip humanWalkPreviewClip(const render::Model& model,
     if (stats.completeRigs == 0) throw std::invalid_argument("walk preview: no complete rig");
     if(report)*report=stats;
     return combined;
+}
+
+// Captured walk (BVH, MotionBuilder joint names such as the CMU conversions) retargeted to every rig of a
+// modular human package (UE / MetaHuman or semantic VIVID names): body, outfit and face skeletons.
+// The first complete rig is retargeted with render::retargetBvhWalkCycle; every other rig whose joints
+// share that rig's names and bind transforms receives the same keys (identical motion, no seams);
+// other complete rigs are retargeted on their own; partial rigs (head-only) copy by exact name.
+struct HumanMocapWalk {
+    render::AnimClip clip;
+    float strideLength = 0, speed = 0;     // model units per cycle / per second
+    int completeRigs = 0, copiedRigs = 0, partialRigs = 0, mappedBones = 0;
+    int firstFrame = 0, lastFrame = 0;
+    float maxStanceSlide = 0, loopMismatch = 0;
+};
+
+inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::BvhMotion& motion,
+                                     const render::BvhWalkCycleOptions& options = {}) {
+    using namespace render;
+    const auto baseName = [](std::string name) { const auto slash = name.rfind('/'); return slash == std::string::npos ? name : name.substr(slash + 1); };
+    const auto belongs = [&](int node, int root) {
+        for (int cursor = node; cursor >= 0; cursor = model.nodes[size_t(cursor)].parent) if (cursor == root) return true;
+        return false;
+    };
+    std::vector<int> roots;
+    for (size_t r = 0; r < model.nodes.size(); ++r) {
+        const auto rootName = humanBoneSemantic(model.nodes[r].name);
+        if (rootName == "root" || rootName.rfind("root.", 0) == 0) roots.push_back(int(r));
+    }
+    const auto findIn = [&](int root, std::initializer_list<const char*> names) {
+        for (const char* want : names)
+            for (size_t n = 0; n < model.nodes.size(); ++n)
+                if (belongs(int(n), root) && (baseName(model.nodes[n].name) == want || humanBoneSemantic(model.nodes[n].name) == want)) return int(n);
+        return -1;
+    };
+    struct RigBones { std::vector<BvhRetargetBone> bones; std::array<BvhWalkLeg, 2> legs; int pelvis = -1; bool complete = false; };
+    const auto rigBones = [&](int root) {
+        RigBones rig;
+        const int pelvis = findIn(root, {"pelvis", "Hips"});
+        const int chest = findIn(root, {"spine_05", "spine_03"});
+        const bool five = chest >= 0 && baseName(model.nodes[size_t(chest)].name) == "spine_05";
+        const int spineLow = findIn(root, {"spine_01"});
+        const int spineMid = five ? findIn(root, {"spine_03"}) : findIn(root, {"spine_02"});
+        const int neck = findIn(root, {"neck_01"}), neck2 = findIn(root, {"neck_02"}), head = findIn(root, {"head"});
+        int side[2][8];
+        const char* suffix[2] = {"_l", "_r"};
+        for (int s = 0; s < 2; ++s) {
+            const auto n = [&](const char* stem) { const std::string name = std::string(stem) + suffix[s]; return findIn(root, {name.c_str()}); };
+            const int values[8] = {n("clavicle"), n("upperarm"), n("lowerarm"), n("hand"), n("middle_01") >= 0 ? n("middle_01") : n("middle_metacarpal"),
+                                   n("thigh"), n("calf"), n("foot")};
+            std::copy(values, values + 8, side[s]);
+        }
+        const int ball[2] = {findIn(root, {"ball_l"}), findIn(root, {"ball_r"})};
+        rig.complete = pelvis >= 0 && side[0][5] >= 0 && side[0][6] >= 0 && side[0][7] >= 0 &&
+                       side[1][5] >= 0 && side[1][6] >= 0 && side[1][7] >= 0;
+        rig.pelvis = pelvis;
+        auto add = [&](const char* source, int target, const char* sourceAim, int targetAim) {
+            if (target < 0) return;
+            BvhRetargetBone b; b.source = source; b.target = target;
+            if (sourceAim && targetAim >= 0) { b.sourceAim = sourceAim; b.targetAim = targetAim; }
+            rig.bones.push_back(std::move(b));
+        };
+        if (pelvis >= 0) {
+            BvhRetargetBone b; b.source = "Hips"; b.target = pelvis;
+            if (chest >= 0) { b.sourceAim = "Spine1"; b.targetAim = chest; }
+            b.sourceSideL = "LeftUpLeg"; b.sourceSideR = "RightUpLeg"; b.targetSideL = side[0][5]; b.targetSideR = side[1][5];
+            rig.bones.push_back(std::move(b));
+        }
+        add("LowerBack", spineLow, "Spine", spineMid);
+        add("Spine", spineMid, "Spine1", chest);
+        if (chest >= 0) {
+            BvhRetargetBone b; b.source = "Spine1"; b.target = chest;
+            if (neck >= 0) { b.sourceAim = "Neck"; b.targetAim = neck; }
+            b.sourceSideL = "LeftArm"; b.sourceSideR = "RightArm"; b.targetSideL = side[0][1]; b.targetSideR = side[1][1];
+            rig.bones.push_back(std::move(b));
+        }
+        add("Neck", neck, "Neck1", neck2 >= 0 ? neck2 : head);
+        add("Neck1", neck2, "Head", head);
+        add("Head", head, nullptr, -1);
+        const char* names[2][8][2] = {
+            {{"LeftShoulder", "LeftArm"}, {"LeftArm", "LeftForeArm"}, {"LeftForeArm", "LeftHand"}, {"LeftHand", "LeftFingerBase"},
+             {nullptr, nullptr}, {"LeftUpLeg", "LeftLeg"}, {"LeftLeg", "LeftFoot"}, {"LeftFoot", "LeftToeBase"}},
+            {{"RightShoulder", "RightArm"}, {"RightArm", "RightForeArm"}, {"RightForeArm", "RightHand"}, {"RightHand", "RightFingerBase"},
+             {nullptr, nullptr}, {"RightUpLeg", "RightLeg"}, {"RightLeg", "RightFoot"}, {"RightFoot", "RightToeBase"}}};
+        const int aimOf[8] = {1, 2, 3, 4, -1, 6, 7, -2};
+        for (int s = 0; s < 2; ++s) {
+            for (int k = 0; k < 8; ++k) {
+                if (!names[s][k][0]) continue;
+                const int aim = aimOf[k] >= 0 ? side[s][aimOf[k]] : aimOf[k] == -2 ? ball[s] : -1;
+                add(names[s][k][0], side[s][k], names[s][k][1], aim);
+            }
+            add(s == 0 ? "LeftToeBase" : "RightToeBase", ball[s], nullptr, -1);
+            rig.legs[size_t(s)] = {side[s][5], side[s][6], side[s][7], ball[s], s == 0 ? "LeftFoot" : "RightFoot",
+                                   s == 0 ? "LeftToeBase" : "RightToeBase"};
+        }
+        return rig;
+    };
+    HumanMocapWalk out;
+    out.clip.name = options.name;
+    int reference = -1;
+    BvhWalkCycle cycle;
+    for (int r : roots) {
+        const RigBones rig = rigBones(r);
+        if (!rig.complete) continue;
+        cycle = retargetBvhWalkCycle(motion, model, r, rig.pelvis, rig.bones, rig.legs, options);
+        reference = r;
+        break;
+    }
+    if (reference < 0) throw std::invalid_argument("mocap walk: no complete rig");
+    out.strideLength = cycle.strideLength; out.speed = cycle.speed;
+    out.firstFrame = cycle.firstFrame; out.lastFrame = cycle.lastFrame;
+    out.maxStanceSlide = cycle.maxStanceSlide; out.loopMismatch = cycle.loopMismatch;
+    out.mappedBones = cycle.mappedBones;
+    out.clip.duration = cycle.clip.duration;
+    out.clip.channels = cycle.clip.channels;
+    out.completeRigs = 1;
+    const float3 referenceBase = model.nodes[size_t(reference)].t;
+    const auto sameBind = [&](int a, int b) {
+        const auto& x = model.nodes[size_t(a)]; const auto& y = model.nodes[size_t(b)];
+        return length(x.t - y.t) < 1e-4f * (1.f + length(x.t)) && std::fabs(std::fabs(dot(x.r, y.r)) - 1.f) < 1e-5f;
+    };
+    for (int r : roots) {
+        if (r == reference) continue;
+        // Exact-name copy when every channel's joint exists in this rig with the same bind transform.
+        std::vector<AnimChannel> copied;
+        bool all = true, any = false;
+        for (const auto& source : cycle.clip.channels) {
+            if (source.node == reference) {
+                AnimChannel root = source; root.node = r;
+                const float3 base = model.nodes[size_t(r)].t;
+                for (size_t k = 0; k + 2 < root.values.size(); k += 3) {
+                    root.values[k] += base.x - referenceBase.x; root.values[k + 1] += base.y - referenceBase.y; root.values[k + 2] += base.z - referenceBase.z;
+                }
+                copied.push_back(std::move(root));
+                continue;
+            }
+            const std::string name = baseName(model.nodes[size_t(source.node)].name);
+            int target = -1;
+            for (size_t n = 0; n < model.nodes.size(); ++n)
+                if (belongs(int(n), r) && baseName(model.nodes[n].name) == name) { target = int(n); break; }
+            if (target < 0 || !sameBind(target, source.node)) { all = false; continue; }
+            AnimChannel channel = source; channel.node = target;
+            copied.push_back(std::move(channel)); any = true;
+        }
+        const RigBones rig = rigBones(r);
+        if (!all && rig.complete) {
+            const BvhWalkCycle own = retargetBvhWalkCycle(motion, model, r, rig.pelvis, rig.bones, rig.legs, options);
+            if (std::fabs(own.clip.duration - cycle.clip.duration) > 1e-4f)
+                throw std::invalid_argument("mocap walk: rigs of one package found different cycles");
+            out.clip.channels.insert(out.clip.channels.end(), own.clip.channels.begin(), own.clip.channels.end());
+            ++out.completeRigs;
+            continue;
+        }
+        if (!any) continue;
+        out.clip.channels.insert(out.clip.channels.end(), std::make_move_iterator(copied.begin()), std::make_move_iterator(copied.end()));
+        if (all) ++out.copiedRigs; else ++out.partialRigs;
+    }
+    return out;
 }
 
 } // namespace aiverse::vivid

@@ -122,6 +122,15 @@ def metahuman_packages():
     return sorted(items, key=lambda e: (rank.get(e["name"], len(rank)), e["name"]))
 
 
+def mocap_clips():
+    """Captured walks (museum_mocap.py): $AIVERSE_MUSEUM_MOCAP/index.json -> [{"name", "file", ...}] that exist."""
+    folder = os.environ.get("AIVERSE_MUSEUM_MOCAP", "")
+    index = os.path.join(folder, "index.json") if folder else ""
+    if not index or not os.path.isfile(index):
+        return []
+    return [c for c in json.load(open(index)).get("clips", []) if os.path.isfile(c.get("file", ""))]
+
+
 def package_height(pkg):
     """Standing height in metres: index.json "height", else the largest POSITION max-y of the glTF/GLB."""
     if pkg.get("height"):
@@ -184,6 +193,11 @@ def build(hall, ctx):
     # Sign on the wall behind the arc, above the heads.
     half = hall["size"]["width"] / 2
     sign_lines = list(SIGN[1])
+    clips = mocap_clips()
+    if clips:
+        # The walkers move with real motion capture (credit required by the CMU database terms).
+        sign_lines[-1] = "Справа: походка — захват движения, ретаргет MotionWeave."
+        sign_lines.append("Походка: данные mocap.cs.cmu.edu (CMU, NSF EIA-0196217)")
     if packages:
         # Credit for the MetaHuman characters (Epic Games MetaHuman licence) on the hall's main sign.
         sign_lines.append("Персонажи MetaHuman © Epic Games, Inc.")
@@ -225,7 +239,10 @@ def build(hall, ctx):
             pkg = walkers[i % len(walkers)]
             entry = {"id": f"{hid}-{pkg['name']}", "kind": "imported", "package": pkg["model"], "materials": pkg.get("materials", ""),
                      "look": LOOKS.get(pkg["name"], {}), "seed": entry["seed"] + 1, "expressions": False,
-                     "floorY": hall["floorY"], "path": entry["path"], "fallback": entry}
+                     "floorY": hall["floorY"], "path": dict(entry["path"]), "fallback": entry}
+            if clips:   # captured walk (CMU mocap) retargeted by MotionWeave; the generated walk is its fallback
+                entry["path"]["mocap"] = clips[i % len(clips)]["file"]
+                entry["path"]["speed"] = 1.2
         humans.append(entry)
 
     ctx.camera("Hall6-VIVID-Portraits", (cu, 1.65, cv + 2.2), (cu, 1.35 if packages else 1.45, cv - 2.6), fov=50 if not packages else 58)

@@ -30,6 +30,8 @@ struct MetaHumanReport {
     std::vector<std::string> channelsFound,channelsMissing; // ARKit vs VIVID 52
     int facialJoints=0,correctiveJoints=0,skins=0,lodLevels=1;
     std::vector<std::string> notes;       // unsupported / partial features, plainly
+    // Look values measured from the package (baked eye maps: painted iris, iris centre and radius).
+    std::vector<std::pair<std::string,float>> lookValues;
     Json toJson() const;
     Json look() const;                    // HumanAppearance JSON with the roles
     Json face() const;                    // HumanFaceShape JSON with the meshes
@@ -71,6 +73,11 @@ int maskMetaHumanCards(render::Model& model,float cutoff=0.33f);
 // meshes except face and groom cards. Call on the CPU model before upload.
 // Returns the number of hidden body triangles.
 int cullMetaHumanBodyUnderClothing(render::Model& model,float radius=0.03f);
+// Strand direction for groom cards: every card (connected component of a card mesh primitive) gets
+// its principal (longest) axis as the vertex tangent, oriented root -> tip (away from the head
+// centre), so VIVID's anisotropic hair lobes run along the strands. Call before upload; returns the
+// number of cards oriented.
+int orientMetaHumanCardTangents(render::Model& model);
 // Make the report's hidden materials (eye shell/edge, saliva, cartilage)
 // fully transparent and shadowless; returns how many were hidden.
 int hideMetaHumanMaterials(render::Model& model,const MetaHumanReport& report);
