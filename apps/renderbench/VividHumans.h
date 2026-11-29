@@ -1,0 +1,272 @@
+// VIVID digital humans in renderbench recipes ("vivid"): presentation only, no simulation state.
+// Every human is authored like the Studio Human Creator / aiversemcp human_edit does it
+// (vivid::HumanCreatorWorkbench + applyHumanCreatorEdit: preset, then DNA keys) and built with
+// HumanCreatorWorkbench::buildPreview: a procedural bust ("bust") or the full-body figure ("figure").
+// Per frame, as a pure function of the bench clock (frame-stepped captures reproduce):
+//   body   - bust: humanBustIdleClip (head turns, breathing); figure: MotionWeave's shared walk
+//            generator (humanWalkPreviewClip: stance feet baked with two-bone IK) blended with the
+//            preview idle (humanPreviewClip: breathing, weight shift) along a closed path with stops
+//   face   - humanIdleFace (blinks, saccades, optional emotion / viseme cycle) -> FaceController
+//            -> HumanRigBinding (jaw, eyeballs with iris/cornea) + CpuActorStream sparse morphs
+//   groom  - the card model rigidly follows the head (no strand simulation here)
+// Recipe:
+//   "vivid": {"groomQuality": "low|medium|high", "humans": [{
+//      "id": "...", "kind": "bust" | "figure", "edit": {human_edit transaction},
+//      "seed": 1, "expressions": true, "expressionPeriod": 24,
+//      bust:   "head": [x,y,z] head centre or "base": [x,y,z] plinth top, "yawDegrees": a (model +Z = face), "headHeight": 0.235 m
+//      figure: "outfit": {"top":[r,g,b],"bottom":[..],"shoes":[..]}, "floorY": y,
+//              "path": {"points": [[x,z],...] closed loop, "speed": 1.2 m/s, "offset": seconds,
+//                       "stops": [{"at": 0..1 of the loop, "seconds": 4, "lookYawDegrees": a}]}}]}
+#pragma once
+#ifdef AIVERSE_BENCH_VIVID
+#include "engine/character/vivid/CpuActorStream.h"
+#include "engine/character/vivid/HumanCreatorWorkbench.h"
+#include "engine/character/vivid/HumanIdleFace.h"
+#include "engine/character/vivid/HumanWalkPreview.h"
+#endif
+#include "engine/data/Json.h"
+#include "engine/render/Renderer3D.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace aiverse::bench {
+struct VividHumans {
+#ifndef AIVERSE_BENCH_VIVID
+    Json audit=Json::array();
+    void load(gfx::Device&,const Json& config){if(config.has("vivid"))throw std::runtime_error("recipe \"vivid\" needs renderbench built with AIVERSE::vivid_human");}
+    void draw(render::Renderer3D&,float){}
+    void release(gfx::Device&){}
+#else
+    static constexpr float kTau=6.28318530718f;
+    struct Stop {float at=0,seconds=0,lookYaw=0;bool look=false;};
+    struct Human {
+        std::string id;
+        bool figure=false;
+        vivid::HumanPreviewAsset asset;
+        std::unique_ptr<vivid::CpuActorStream> stream;
+        vivid::FaceController face{0.06f};
+        vivid::HumanIdleFaceSettings idle;
+        render::AnimClip bodyIdle,walk;
+        render::Pose pose,bind;
+        std::vector<render::mat4> motion,facePose;
+        render::mat4 model;                                  // model space -> world (without path motion)
+        float scale=1,walkUnitsPerMeter=1,lastTime=-1;
+        int root=0;
+        // figure path: closed polyline (x, z) with cumulative lengths
+        std::vector<render::float3> path;std::vector<float> along;
+        float floorY=0,speed=1.2f,offset=0,lapLength=0;std::vector<Stop> stops;
+        render::float3 head{0,0,0};float yaw=0;
+    };
+    std::vector<std::unique_ptr<Human>> humans;
+    gfx::Device* device=nullptr;
+    Json audit=Json::array();
+
+    static render::float3 v3(const Json& j,render::float3 f){return j.isArray()&&j.size()==3?render::float3{float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())}:f;}
+
+    void load(gfx::Device& d,const Json& config) {
+        if(!config.has("vivid"))return;
+        device=&d;
+        const auto& v=config["vivid"];
+        const std::string q=v.getStr("groomQuality","medium");
+        const auto quality=q=="low"?vivid::GroomQuality::Low:q=="high"?vivid::GroomQuality::High:vivid::GroomQuality::Medium;
+        for(const auto& e:v["humans"].items()) {
+            auto h=std::make_unique<Human>();
+            h->id=e.getStr("id");h->figure=e.getStr("kind","bust")=="figure";
+            vivid::HumanCreatorWorkbench creator;
+            try{(void)vivid::applyHumanCreatorEdit(creator,e["edit"].isNull()?Json::object():e["edit"]);}
+            catch(const std::exception& ex){throw std::runtime_error("vivid "+h->id+": "+ex.what());}
+            vivid::HumanFigureOutfit outfit;
+            outfit.top=v3(e["outfit"]["top"],outfit.top);outfit.bottom=v3(e["outfit"]["bottom"],outfit.bottom);
+            outfit.shoes=v3(e["outfit"]["shoes"],outfit.shoes);
+            h->asset=creator.buildPreview(quality,h->figure?&outfit:nullptr,vivid::HumanMaterialQuality::High);
+            auto& m=*h->asset.head;
+            h->idle.seed=std::uint32_t(e.getInt("seed",1));h->idle.expressions=e.getBool("expressions",false);
+            h->idle.expressionPeriod=float(e["expressionPeriod"].toDouble(24));
+            if(!h->idle.valid())throw std::runtime_error("vivid "+h->id+": invalid expression settings");
+            render::bindPose(m,h->bind);
+            const float headHeight=1.8f*creator.dna().anatomy.headScale;
+            if(h->figure) {
+                const float stature=m.boundsMax.y-m.boundsMin.y;
+                h->scale=creator.dna().anatomy.heightMeters/stature;
+                h->walkUnitsPerMeter=1/h->scale;
+                const auto& p=e["path"];
+                h->speed=float(p["speed"].toDouble(1.2));h->offset=float(p["offset"].toDouble(0));
+                h->floorY=float(e["floorY"].toDouble(0));
+                if(!(h->speed>0.2f&&h->speed<3))throw std::runtime_error("vivid "+h->id+": path speed 0.2..3 m/s");
+                buildPath(*h,p);
+                render::WalkCycleSettings walk;walk.duration=float(p["cycleSeconds"].toDouble(1.1));
+                walk.rootSpeed=h->speed*h->walkUnitsPerMeter;
+                h->walk=vivid::humanWalkPreviewClip(m,walk);
+                h->bodyIdle=vivid::humanPreviewClip(m,0,true);
+                h->root=m.findNode("root");
+                h->model=render::mat4::scale({h->scale,h->scale,h->scale})*render::mat4::translate({0,-m.boundsMin.y,0});
+            } else {
+                h->scale=float(e["headHeight"].toDouble(0.235))/headHeight;
+                h->head=v3(e["head"],{0,0,0});
+                if(e.has("base")) {   // stand the bust on a plinth: the reference torso ends 1.84 + 0.75 * height/1.74 heads below
+                    const auto& an=creator.dna().anatomy;
+                    h->head=v3(e["base"],{0,0,0})+render::float3{0,(1.84f+0.75f*an.heightMeters/1.74f)*an.headScale*h->scale,0};
+                }
+                h->yaw=float(e["yawDegrees"].toDouble(0))*kTau/360;
+                h->bodyIdle=vivid::humanBustIdleClip(m,h->asset.rig.head,h->idle.seed);
+                h->model=render::mat4::translate(h->head)*render::mat4::rotateY(h->yaw)*render::mat4::scale({h->scale,h->scale,h->scale});
+            }
+            // GPU: head with a CPU facial morph stream (works on every backend), static groom cards.
+            const std::vector<render::ModelVertex> base=m.vertices;
+            if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
+            h->stream=std::make_unique<vivid::CpuActorStream>();
+            if(!h->stream->initialize(d,m,h->asset.facialShapes,base))
+                throw std::runtime_error("vivid "+h->id+": "+h->stream->lastError());
+            if(h->asset.hair&&!render::uploadModel(d,*h->asset.hair))throw std::runtime_error("vivid "+h->id+": groom upload failed");
+            Json a=Json::object();
+            a.set("id",Json::string(h->id));a.set("kind",Json::string(h->figure?"figure":"bust"));
+            a.set("vertices",Json::number(int64_t(base.size())));a.set("facialTargets",Json::number(int64_t(h->asset.facialShapes.targets())));
+            a.set("facialRoutes",Json::number(int64_t(h->asset.facialBinding.routes())));
+            a.set("hairTriangles",Json::number(int64_t(h->asset.groom.triangleCount())));
+            a.set("scale",Json::number(double(h->scale)));
+            if(h->figure){a.set("lapMeters",Json::number(double(h->lapLength)));a.set("walkClipChannels",Json::number(int64_t(h->walk.channels.size())));}
+            audit.push(a);
+            std::fprintf(stderr,"VIVID %s (%s): %zu vertices, %zu facial targets, %zu hair triangles\n",h->id.c_str(),
+                         h->figure?"figure":"bust",base.size(),h->asset.facialShapes.targets(),h->asset.groom.triangleCount());
+            humans.push_back(std::move(h));
+        }
+    }
+    static void buildPath(Human& h,const Json& p) {
+        std::vector<render::float3> pts;
+        for(const auto& q:p["points"].items())pts.push_back({float(q[0].toDouble()),0,float(q[1].toDouble())});
+        if(pts.size()<3)throw std::runtime_error("vivid "+h.id+": path needs >= 3 points");
+        // Closed Catmull-Rom loop, sampled densely: smooth turns for the walk.
+        const size_t n=pts.size();
+        for(size_t i=0;i<n;++i)for(int k=0;k<32;++k) {
+            const float t=float(k)/32;
+            const auto& p0=pts[(i+n-1)%n];const auto& p1=pts[i];const auto& p2=pts[(i+1)%n];const auto& p3=pts[(i+2)%n];
+            const float t2=t*t,t3=t2*t;
+            h.path.push_back((p1*2.0f+(p2-p0)*t+(p0*2.0f-p1*5.0f+p2*4.0f-p3)*t2+(p1*3.0f-p0-p2*3.0f+p3)*t3)*0.5f);
+        }
+        h.along.assign(h.path.size()+1,0);
+        for(size_t i=0;i<h.path.size();++i)h.along[i+1]=h.along[i]+render::length(h.path[(i+1)%h.path.size()]-h.path[i]);
+        h.lapLength=h.along.back();
+        for(const auto& s:p["stops"].items()) {
+            Stop stop;stop.at=float(s["at"].toDouble(0));stop.seconds=float(s["seconds"].toDouble(3));
+            stop.look=s.has("lookYawDegrees");stop.lookYaw=float(s["lookYawDegrees"].toDouble(0))*kTau/360;
+            if(!(stop.at>=0&&stop.at<1&&stop.seconds>=0&&stop.seconds<60))throw std::runtime_error("vivid "+h.id+": invalid stop");
+            h.stops.push_back(stop);
+        }
+        std::sort(h.stops.begin(),h.stops.end(),[](const Stop& a,const Stop& b){return a.at<b.at;});
+    }
+    // Position/tangent at distance s along the loop.
+    static void sample(const Human& h,float s,render::float3& pos,float& heading) {
+        s=std::fmod(s,h.lapLength);if(s<0)s+=h.lapLength;
+        const auto it=std::upper_bound(h.along.begin(),h.along.end(),s);
+        const size_t i=size_t(std::max<std::ptrdiff_t>(1,it-h.along.begin()))-1;
+        const auto& a=h.path[i%h.path.size()];const auto& b=h.path[(i+1)%h.path.size()];
+        const float seg=std::max(1e-6f,h.along[i+1]-h.along[i]);
+        pos=a+(b-a)*((s-h.along[i])/seg);
+        // Heading from a look-ahead chord: smoother than the segment direction.
+        const float s2=std::fmod(s+0.35f,h.lapLength);
+        const auto it2=std::upper_bound(h.along.begin(),h.along.end(),s2);
+        const size_t j=size_t(std::max<std::ptrdiff_t>(1,it2-h.along.begin()))-1;
+        const auto& c=h.path[j%h.path.size()];const auto& e=h.path[(j+1)%h.path.size()];
+        const render::float3 ahead=c+(e-c)*((s2-h.along[j])/std::max(1e-6f,h.along[j+1]-h.along[j]));
+        const auto dir=ahead-pos;heading=std::atan2(dir.x,dir.z);
+    }
+    // Walking schedule: segments between stops with 0.5 s blend ramps. Returns the distance walked
+    // this lap (drives the walk clip phase so stance feet stay planted), the walk weight and, when
+    // standing, the extra look yaw.
+    struct Motion {float distance=0,weight=1,look=0;float laps=0;};
+    static Motion motionAt(const Human& h,float time) {
+        constexpr float ramp=0.5f;
+        Motion m;
+        if(h.stops.empty()){m.distance=time*h.speed;return m;}
+        float period=h.lapLength/h.speed;
+        for(const auto& s:h.stops)period+=s.seconds+ramp;
+        const float laps=std::floor(time/period);float t=time-laps*period;
+        m.laps=laps;
+        float start=0;              // distance where the current segment starts
+        for(size_t k=0;k<=h.stops.size();++k) {
+            const bool last=k==h.stops.size();
+            const float end=last?h.lapLength:h.stops[k].at*h.lapLength;
+            const float D=std::max(0.0f,end-start);
+            // the lap starts walking from rest only after a stop at 0; otherwise segment 0 continues the last
+            const bool fromRest=k>0||(!h.stops.empty()&&h.stops.front().at==0);
+            const bool toRest=!last;
+            const float rampIn=fromRest?ramp:0,rampOut=toRest?ramp:0;
+            const float walkTime=D/h.speed+(rampIn+rampOut)*0.5f;
+            if(t<walkTime) {
+                // distance(t) with smoothstep-free linear ramps of the speed
+                float d;
+                if(t<rampIn){m.weight=t/rampIn;d=0.5f*h.speed*t*m.weight;}
+                else if(t>walkTime-rampOut){const float r=walkTime-t;m.weight=r/rampOut;d=D-0.5f*h.speed*r*m.weight;}
+                else{m.weight=1;d=0.5f*h.speed*rampIn+h.speed*(t-rampIn);}
+                m.distance=start+d;return m;
+            }
+            t-=walkTime;
+            if(last)break;
+            const Stop& s=h.stops[k];
+            if(t<s.seconds){
+                m.weight=0;m.distance=end;
+                if(s.look){const float in=std::min(1.0f,t/1.2f),out=std::min(1.0f,(s.seconds-t)/1.2f);const float w=std::min(in,out);m.look=s.lookYaw*w*w*(3-2*w);}
+                return m;
+            }
+            t-=s.seconds;start=end;
+        }
+        m.distance=h.lapLength;m.weight=1;return m;
+    }
+    void update(Human& h,float time) {
+        auto& m=*h.asset.head;
+        h.pose=h.bind;
+        render::mat4 world=h.model;
+        if(h.figure) {
+            const auto motion=motionAt(h,time+h.offset);
+            render::float3 pos;float heading;
+            sample(h,motion.distance,pos,heading);
+            render::sampleClip(h.bodyIdle,std::fmod(time+h.idle.seed*0.7f,h.bodyIdle.duration),h.pose);
+            const float walkMeters=motion.laps*h.lapLength+motion.distance;
+            const float clipTime=std::fmod(walkMeters/h.speed,h.walk.duration);
+            if(motion.weight>0)render::sampleClip(h.walk,clipTime,h.pose,motion.weight);
+            if(h.root>=0)h.pose[size_t(h.root)].t=h.bind[size_t(h.root)].t;   // the path carries the travel
+            world=render::mat4::translate({pos.x,h.floorY,pos.z})*render::mat4::rotateY(heading+motion.look)*h.model;
+        } else render::sampleClip(h.bodyIdle,std::fmod(time,h.bodyIdle.duration),h.pose);
+        render::worldMatrices(m,h.pose,h.motion);
+        h.facePose.resize(h.motion.size());
+        vivid::humanIdleFace(h.face,time,h.idle);
+        const float dt=time-h.lastTime;
+        if(h.lastTime<0||dt<0||dt>0.5f)h.face.snap();else h.face.advance(dt);
+        h.lastTime=time;
+        if(!h.asset.rig.compose(h.motion,h.facePose,h.face.frame()))h.facePose=h.motion;
+        (void)h.stream->dispatch(h.face.frame(),h.asset.facialBinding);
+        current=world;
+    }
+    render::mat4 current;
+    void draw(render::Renderer3D& renderer,float seconds) {
+        for(auto& hp:humans) {
+            auto& h=*hp;
+            update(h,std::max(0.0f,seconds));
+            render::ModelDraw md;md.model=h.asset.head.get();md.world=current;md.nodeWorld=&h.facePose;
+            (void)h.stream->attach(md);       // no override (bind face) if this frame's dispatch failed
+            renderer.drawModel(md);
+            if(h.asset.hair) {
+                render::ModelDraw hair;hair.model=h.asset.hair.get();
+                hair.world=current*vivid::humanRigidMatrix(h.facePose[size_t(h.asset.rig.head)]);
+                renderer.drawModel(hair);
+            }
+        }
+    }
+    void release(gfx::Device& d) {
+        if(humans.empty())return;
+        (void)d.waitForResourceIdle();
+        for(auto& h:humans) {
+            if(h->stream)(void)h->stream->shutdownAfterIdle();
+            if(h->asset.head)render::releaseModel(d,*h->asset.head);
+            if(h->asset.hair)render::releaseModel(d,*h->asset.hair);
+        }
+        humans.clear();
+    }
+#endif
+};
+}

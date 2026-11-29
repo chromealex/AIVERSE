@@ -427,16 +427,36 @@ class RoomContext:
         return e
 
 
+RECIPE_EXTRA = {}   # recipe keys contributed by room modules ({"recipe": {...}} in their returned dict)
+
+
 def run_room_module(hall_id, hall, ctx):
-    """Import tools/renderbench/museum_rooms/<hall_id>.py if present and call build(hall, ctx)."""
+    """Import tools/renderbench/museum_rooms/<hall_id>.py if present and call build(hall, ctx), then
+    every companion module museum_rooms/<hall_id>__<part>.py (sorted; a second owner's area of the
+    same hall). A companion's returned dict is stored as data[<part>]."""
     import importlib
+    data = None
     try:
         mod = importlib.import_module(f"museum_rooms.{hall_id}")
+        data = mod.build(hall, ctx) if hasattr(mod, "build") else None
+        if data and "recipe" in data:
+            data = dict(data)
+            RECIPE_EXTRA.update(data.pop("recipe"))
     except ModuleNotFoundError as e:
-        if e.name in (f"museum_rooms.{hall_id}", "museum_rooms"):
-            return None
-        raise
-    return mod.build(hall, ctx) if hasattr(mod, "build") else None
+        if e.name not in (f"museum_rooms.{hall_id}", "museum_rooms"):
+            raise
+    folder = Path(__file__).resolve().parent / "museum_rooms"
+    for path in sorted(folder.glob(f"{hall_id}__*.py")):
+        part = path.stem[len(hall_id) + 2:]
+        extra = importlib.import_module(f"museum_rooms.{path.stem}")
+        result = extra.build(hall, ctx) if hasattr(extra, "build") else None
+        if result and "recipe" in result:      # top-level renderbench recipe keys (e.g. "vivid")
+            result = dict(result)
+            RECIPE_EXTRA.update(result.pop("recipe"))
+        if result:
+            data = dict(data or {})
+            data[part] = result
+    return data
 
 
 # ----------------------------------------------------------------------------------- build
@@ -965,6 +985,10 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
     }
     if with_strata:
         r["geometryScene"] = "strata.json"
+    for key, value in RECIPE_EXTRA.items():
+        if key in r:
+            raise SystemExit(f"room module recipe key {key!r} collides with the museum recipe")
+        r[key] = value
     return r
 
 

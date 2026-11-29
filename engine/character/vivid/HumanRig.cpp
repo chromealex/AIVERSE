@@ -26,6 +26,8 @@ HumanRigBinding HumanRigBinding::compile(const render::Model& model,const HumanR
     for(int child:{b.jaw,b.leftEye,b.rightEye})
         if(child>=0&&(!descendant(model,child,b.head)||child==b.head))
             throw std::invalid_argument("VIVID HumanRig: facial joint outside head hierarchy");
+    b.parents.reserve(model.nodes.size());
+    for(const auto& node:model.nodes)b.parents.push_back(node.parent);
     return b;
 }
 bool HumanRigBinding::compose(std::span<const render::mat4> input,
@@ -73,6 +75,25 @@ bool HumanRigBinding::compose(std::span<const render::mat4> input,
         out[std::size_t(rightEye)]=input[std::size_t(rightEye)] *
             render::mat4::rotateY(std::clamp(horizontal,-1.f,1.f)*limit) *
             render::mat4::rotateX(std::clamp(-vertical,-1.f,1.f)*limit);
+    }
+    // Carry each joint's overlay (out * input^-1, applied in model space) to
+    // the nodes below it. The nearest overlaid ancestor wins; facial joints
+    // are disjoint (jaw and eyes are siblings under the head).
+    if(parents.size()==input.size()) {
+        const int joints[3]={jaw,leftEye,rightEye};
+        render::mat4 delta[3];
+        for(int k=0;k<3;++k)if(joints[k]>=0)
+            delta[k]=out[std::size_t(joints[k])]*input[std::size_t(joints[k])].inverse();
+        for(std::size_t n=0;n<input.size();++n) {
+            int cursor=parents[n];
+            for(std::size_t depth=0;cursor>=0&&depth<parents.size();++depth) {
+                if(cursor>=int(parents.size()))break;
+                int hit=-1;
+                for(int k=0;k<3;++k)if(joints[k]==cursor&&int(n)!=cursor)hit=k;
+                if(hit>=0){out[n]=delta[hit]*input[n];break;}
+                cursor=parents[std::size_t(cursor)];
+            }
+        }
     }
     return true;
 }

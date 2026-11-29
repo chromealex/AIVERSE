@@ -143,8 +143,8 @@ void test() {
         expect(iris.at(2,3)>eye.at(2,3)+eye.at(2,2) &&
                iris.at(2,3)<cornea.at(2,3)+cornea.at(2,2),
                "iris pupil must lie between opaque sclera and corneal shell");
-        expect(human.facialShapes.targets()==5 &&
-               human.facialBinding.routes()==5 &&
+        expect(human.facialShapes.targets()==12 &&
+               human.facialBinding.routes()==12 &&
                human.facialShapes.vertices()==human.head->vertices.size(),
                "facial morph routes incomplete");
         expect(human.head->materials.size()>10 &&

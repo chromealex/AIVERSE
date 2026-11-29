@@ -86,6 +86,11 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_vivid_human_import_tests PRIVATE aiverse_vivid_human aiverse_zstd_dec)
     add_test(NAME vivid_human_import COMMAND aiverse_vivid_human_import_tests)
 
+    add_executable(aiverse_vivid_human_figure_tests
+        ${PROJECT_SOURCE_DIR}/tests/vivid/human_figure.cpp)
+    target_link_libraries(aiverse_vivid_human_figure_tests PRIVATE aiverse_vivid_human aiverse_zstd_dec)
+    add_test(NAME vivid_human_figure COMMAND aiverse_vivid_human_figure_tests)
+
     add_executable(aiverse_vivid_human_creator_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_creator.cpp)
     target_link_libraries(aiverse_vivid_human_creator_tests PRIVATE aiverse_vivid_human aiverse_zstd_dec)

@@ -15,6 +15,7 @@
 #include "engine/render/StaticPointBounce.h"
 #include "CameraTour.h"
 #include "WalkHost.h"
+#include "VividHumans.h"
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
 #include <chrono>
@@ -81,6 +82,7 @@ struct Bench {
     CameraTour tour; int tourShot=-1;
     render::float3 walkEye{0,0,0};
     WalkHost walk; Clock::time_point lastWalk{};
+    VividHumans vivid;   // recipe "vivid": VIVID digital humans (VividHumans.h)
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
@@ -168,6 +170,7 @@ struct Bench {
             if(config.has("sunStudy")&&!collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
             if(collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
             additions.load(d,config,warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
+            vivid.load(d,config);
             const size_t primaryLightCount=additions.lights.size();
             if(config.has("staticPointBounce")&&!bakePointShadows&&options.profile!="low")throw std::runtime_error("staticPointBounce requires static point shadows");
             std::vector<StaticPointShadow> pointShadows;
@@ -247,6 +250,7 @@ struct Bench {
                 if(!renderer.lights.setStaticLightGrid(grid))throw std::runtime_error("static light grid upload failed");
             }
             report.set("additions",additions.audit);
+            if(vivid.audit.size())report.set("vivid",vivid.audit);
             report.set("sourcePointLights",Json::number(int64_t(primaryLightCount)));
             report.set("totalGridLights",Json::number(int64_t(additions.lights.size())));
             report.set("assetWarnings",warn);report.set("importNotes",notes);
@@ -451,7 +455,9 @@ struct Bench {
         ModelDraw md;md.model=model.get();renderer.drawModel(md);
         if(hasGeometryScene)geometryScene.draw(renderer);
         water.draw(renderer);
-        additions.draw(renderer,animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f,options.profile!="low" && !luma.enabled);
+        const float sceneSeconds=animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
+        additions.draw(renderer,sceneSeconds,options.profile!="low" && !luma.enabled);
+        vivid.draw(renderer,sceneSeconds);
         auto pass=output;auto clear=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));renderer.resolvePrisma();
         try {luma.presented();} catch(const std::exception& e){fail(e.what());}
@@ -595,7 +601,7 @@ struct Bench {
         std::ofstream f(options.output);f<<report.dump()<<"\n";if(!f)fail("cannot write report");
         if(model)releaseModel(d,*model);
         water.shutdown(d);
-        additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
+        vivid.release(d);additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
     }
 };
 }

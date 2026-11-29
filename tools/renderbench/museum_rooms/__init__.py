@@ -24,5 +24,10 @@ wall (u = 0, the drum's outer face) into the room, v to the right, y up from the
   ctx.arch (museum_arch module)
 The returned dict is stored as `museum.halls[i].data` in scene.json.
 
+A second owner of part of a hall adds a companion module `museum_rooms/<hall id>__<part>.py` with the
+same build(hall, ctx); it runs after `<hall id>.py` and its dict is stored as `data[<part>]`
+(e.g. range__vivid.py: VIVID portraits and walkers in the front area of hall 6). A "recipe" key in
+any returned dict holds top-level renderbench recipe keys (e.g. "vivid") merged into scene.json.
+
 Room ids: materials, light, gi, glass, lod_gallery (hall 5, 38 m deep), range (hall 6), darkroom.
 """
