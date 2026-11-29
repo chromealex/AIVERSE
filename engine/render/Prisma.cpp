@@ -16,6 +16,7 @@
 #include <set>
 #include "PrismaShaders.h"
 #include "PrismaShadersExtra.h"
+#include "SurfaceGBuffer.h"
 #include "third_party/smaa/AreaTex.h"
 #include "third_party/smaa/SearchTex.h"
 
@@ -1340,8 +1341,23 @@ gfx::PipelineHandle Prisma::program(Prog p) {
             {prisma::kFsrRcas, nullptr, 1, 0, "prisma fsr rcas"},
             {prisma::kHistogram, nullptr, 1, 0, "prisma exposure histogram"},
             {prisma::kHistogramResolve, nullptr, 1, 0, "prisma exposure histogram percentiles"},
+            // Body derived from the kSsr entry at build time (SurfaceGBuffer.h): tex2 = surface G-buffer.
+            {nullptr, nullptr, 7, 2, "prisma screen-space reflections (surface G-buffer)"},
         };
-        const XDef& d = xdefs[p - kAo];
+        XDef d = xdefs[p - kAo];
+        std::string extraHelpers;
+        static const std::string ssrGbufferBody = gbuffer::prismaSsrBody(xdefs[kSsr - kAo].body);
+        if (p == kSsrGbuffer) {
+            const XDef& depthSsr = xdefs[kSsr - kAo];
+            if (ssrGbufferBody.empty()) {
+                failed_[p] = true;
+                error_ = "prisma SSR surface G-buffer variant: kSsr anchors missing";
+                return {};
+            }
+            d.body = ssrGbufferBody.c_str();
+            extraHelpers = std::string(depthSsr.helpers ? depthSsr.helpers : "") + gbuffer::kPrismaHelpers;
+            d.helpers = extraHelpers.c_str();
+        }
         const std::string helpers = std::string(prisma::kExtraHelpers) + (d.helpers ? d.helpers : "");
         Built b = buildProgram(kExtraFields, sizeof(kExtraFields) / sizeof(kExtraFields[0]), d.tex, "",
                                helpers.c_str(), d.body, d.depth);
@@ -1672,8 +1688,23 @@ bool Prisma::smaaTextures() {
     return true;
 }
 
+bool Prisma::wantsSurfaceGBuffer() const {
+    if (!hdrFrame_) return false;
+    for (const PrismaEffect* e : settings_.activeAt(quality_))
+        if (e->type == PrismaType::ScreenSpaceReflections && e->get("intensity") > 0 && e->get("surfaceGBuffer") > 0.5f)
+            return true;
+    return false;
+}
+
+void Prisma::acceptSurfaceGBuffer(gfx::TextureHandle texture, int w, int h) {
+    surfaceGBuffer_ = texture.valid() && w > 0 && h > 0 ? texture : gfx::TextureHandle{};
+    surfaceGBufferW_ = surfaceGBuffer_.valid() ? w : 0;
+    surfaceGBufferH_ = surfaceGBuffer_.valid() ? h : 0;
+}
+
 gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     if(dev_)checkGpuDevice(*dev_);
+    surfaceGBuffer_ = {}; surfaceGBufferW_ = surfaceGBufferH_ = 0;   // only this frame's G-buffer is valid
     // A failed HDR allocation is not retried every frame for the same
     // size, but a new size gets a fresh attempt (quality changes and
     // init() forget all failures).
@@ -1958,6 +1989,10 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             r && r->get("intensity") > 0 && depthTex.valid() && scene.tex.valid() && program(kSsr).valid()) {
             const SsrPlan plan = ssrPlan(quality_);
             const Target reflected = target(set, kSsrOut, w, h);
+            // Surface G-buffer (opt-in, surfaceGBuffer = 1): same-size texture of THIS frame only.
+            const bool useGbuffer = r->get("surfaceGBuffer") > 0.5f && surfaceGBuffer_.valid() &&
+                                    surfaceGBufferW_ == w && surfaceGBufferH_ == h && program(kSsrGbuffer).valid();
+            stats_.ssrSurfaceGBuffer = useGbuffer;
             if (reflected.tex.valid()) {
                 ExtraU x{};
                 fillExtra(x, w, h);
@@ -1965,8 +2000,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     std::min(r->get("steps"), float(plan.maxSteps)));
                 put(x.p1, r->get("minNormalY"), r->get("fresnel"), r->get("edgeFade"), float(plan.refine));
                 put(x.p2, 1.0f / float(w), 1.0f / float(h), r->get("roughness"), 0);
+                const float roughCutoff = std::clamp(r->get("roughCutoff"), 0.05f, 1.0f);
+                put(x.p3, std::max(roughCutoff - 0.35f, 0.0f), roughCutoff, std::clamp(r->get("metallicBoost"), 0.0f, 1.0f), 1.0f);
                 const int before = stats_.passes;
-                draw(set, reflected, pipes_[kSsr], &x, sizeof x, {{0, scene.tex}, {1, depthTex}});
+                if (useGbuffer)
+                    draw(set, reflected, pipes_[kSsrGbuffer], &x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
+                else
+                    draw(set, reflected, pipes_[kSsr], &x, sizeof x, {{0, scene.tex}, {1, depthTex}});
                 if (stats_.passes > before) { scene = reflected; ssrEncoded = true; }
             }
         }

@@ -52,6 +52,7 @@ struct PrismaStats {
     bool temporalResolved = false, temporalJittered = false;
     bool externalUpscaled = false, spatialUpscaled = false;
     float jitterPixelX = 0, jitterPixelY = 0;
+    bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
 };
 
 // Per-frame, presentation-only environmental tint from a volume system.
@@ -438,6 +439,11 @@ public:
     // PostProcess
     bool active() const override;
     bool linearScene() const override { return hdrFrame_; }
+    // Shared surface G-buffer (SurfaceGBuffer.h): requested while an active screenSpaceReflections
+    // effect sets surfaceGBuffer = 1 on an HDR frame; then SSR takes normal/roughness/metallic from it
+    // (pixels without a model surface keep the depth-reconstructed normal).
+    bool wantsSurfaceGBuffer() const override;
+    void acceptSurfaceGBuffer(gfx::TextureHandle texture, int w, int h) override;
     bool hdrRequested() const;
     // Pure read-only requested/capability/last-frame diagnostic. No GPU
     // programs, textures, or temporal histories are allocated by this query.
@@ -559,7 +565,7 @@ private:
     };
     struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
-                kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kProgCount };
+                kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kSsrGbuffer, kProgCount };
     struct DlssView {
         uint64_t jitterSequence = 0;
         float jitterPixelsX = 0, jitterPixelsY = 0;
@@ -627,6 +633,8 @@ private:
     gfx::BufferHandle triangle_;
     gfx::TextureHandle black_;
     gfx::TextureHandle sceneDepthForMotion_;
+    gfx::TextureHandle surfaceGBuffer_;   // borrowed for this frame only (Renderer3D owns it)
+    int surfaceGBufferW_ = 0, surfaceGBufferH_ = 0;
     gfx::ShaderHandle shaders_[kProgCount];
     gfx::PipelineHandle pipes_[kProgCount];
     bool failed_[kProgCount] = {};

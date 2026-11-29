@@ -35,6 +35,10 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
     if(extended&&!supportsStorageUniformCompute(desc.storageUniformSlots)){
         error_="Vulkan: insufficient storage/uniform compute descriptors";return {};
     }
+    if(desc.textureTableCapacity&&((bufferOnly||extended)||!textureTableCaps().supported||
+       desc.textureTableCapacity>maxTableTextures_)){
+        error_="Vulkan: compute texture table needs the TextureResources layout and descriptor indexing";return {};
+    }
     if (!((bufferOnly||extended) ? compileComputeProgram(desc.glsl,spirv,&error_)
                      : rayQuery ? compileRayQueryComputeProgram(desc.glsl,spirv,error_)
                      : compileComputeProgram(desc.glsl,spirv,error_))) return {};
@@ -58,6 +62,8 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
         if (compute.layout) vkDestroyPipelineLayout(device_,compute.layout,nullptr);
         if (compute.descriptorLayout)
             vkDestroyDescriptorSetLayout(device_,compute.descriptorLayout,nullptr);
+        if (compute.tableLayout)
+            vkDestroyDescriptorSetLayout(device_,compute.tableLayout,nullptr);
         if (compute.shader) vkDestroyShaderModule(device_,compute.shader,nullptr);
     };
     std::array<VkDescriptorSetLayoutBinding,32> bindings{};
@@ -86,7 +92,17 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
     }
     auto pl=vkStruct<VkPipelineLayoutCreateInfo>(
         VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
-    pl.setLayoutCount=1;pl.pSetLayouts=&compute.descriptorLayout;
+    VkDescriptorSetLayout setLayouts[2]={compute.descriptorLayout,VK_NULL_HANDLE};
+    pl.setLayoutCount=1;pl.pSetLayouts=setLayouts;
+    if (desc.textureTableCapacity) {
+        compute.tableCapacity=desc.textureTableCapacity;
+        compute.tableLayout=createTextureTableLayout(desc.textureTableCapacity);
+        if (!compute.tableLayout) {
+            error_="Vulkan: compute texture table layout creation failed";
+            cleanup();return {};
+        }
+        setLayouts[1]=compute.tableLayout;pl.setLayoutCount=2;
+    }
     VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT,0,128};
     if (bufferOnly) { pl.pushConstantRangeCount=1;pl.pPushConstantRanges=&push; }
     if (vkCreatePipelineLayout(device_,&pl,nullptr,&compute.layout)!=VK_SUCCESS) {
@@ -121,6 +137,8 @@ void VulkanDevice::destroyCompute(ComputeHandle handle) {
         if (disposed.layout) vkDestroyPipelineLayout(device_,disposed.layout,nullptr);
         if (disposed.descriptorLayout)
             vkDestroyDescriptorSetLayout(device_,disposed.descriptorLayout,nullptr);
+        if (disposed.tableLayout)
+            vkDestroyDescriptorSetLayout(device_,disposed.tableLayout,nullptr);
         if (disposed.shader) vkDestroyShaderModule(device_,disposed.shader,nullptr);
     });
 }
@@ -132,6 +150,7 @@ bool VulkanDevice::beginCompute(ComputeHandle handle) {
         return false;
     }
     activeComputeId_=handle.id;
+    computeTable_=0;
     computeStateValid_=true;
     computeStorage_.fill({});
     computeSampled_.fill({});
@@ -214,6 +233,10 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     const VCompute* compute=computes_.get(activeComputeId_);
     if (!compute || ((compute->bufferPushConstants||compute->storageUniforms) && computeUniforms_.empty())) {
         error_="Vulkan: compute resource was destroyed";return false;
+    }
+    const VTextureTable* table=compute->tableCapacity?textureTables_.get(computeTable_):nullptr;
+    if (compute->tableCapacity && (!table || table->capacity!=compute->tableCapacity)) {
+        error_="Vulkan: compute pipeline declares a texture table but none is bound";return false;
     }
     if (!indirect.valid()&&((uint64_t(x)+63u)/64u>gpuProps_.limits.maxComputeWorkGroupCount[0] ||
         y>gpuProps_.limits.maxComputeWorkGroupCount[1])) {
@@ -380,6 +403,9 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,compute->pipeline);
     vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,
                             compute->layout,0,1,&set,0,nullptr);
+    if (table)
+        vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,
+                                compute->layout,1,1,&table->set,0,nullptr);
     if (compute->bufferPushConstants)
         vkCmdPushConstants(command,compute->layout,VK_SHADER_STAGE_COMPUTE_BIT,
             0,uint32_t(computeUniforms_.size()),computeUniforms_.data());
@@ -422,6 +448,7 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
 void VulkanDevice::endCompute() {
     activeComputeId_=0;
     computeAccel_={};
+    computeTable_=0;
     computeStateValid_=false;
     computeStorage_.fill({});
     computeSampled_.fill({});

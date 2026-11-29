@@ -46,6 +46,7 @@
 #include <unordered_map>
 
 namespace aiverse::render {
+namespace rt { struct RtDrawObject; }
 namespace strata {
     struct ModelAsset;
     class GpuMetadataScene;
@@ -169,6 +170,12 @@ public:
     virtual bool wantsSurfaceReceiverPass() const { return false; }
     virtual gfx::PassDesc surfaceReceiverPass(int,int) { return {}; }
     virtual void surfaceReceiverPublished(gfx::TextureHandle,int,int) {}
+    // Optional shared surface G-buffer (SurfaceGBuffer.h: oct normal, roughness, metallic) written by
+    // the opaque model pass as a second MRT colour. Requested per frame; without any request the
+    // renderer allocates nothing and keeps every shader and pass unchanged. Delivered after the
+    // opaque models and before resolve(); invalid handle = not written this frame.
+    virtual bool wantsSurfaceGBuffer() const { return false; }
+    virtual void acceptSurfaceGBuffer(gfx::TextureHandle, int, int) {}
     virtual gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) = 0;
     virtual void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) = 0;
     // Optional read-only presentation bridge for object motion vectors.
@@ -1325,6 +1332,25 @@ public:
     // reflections on water. On by default with High shadows; AIVERSE_TRACE=off|on overrides.
     void setTraceEnabled(bool on) { traceWanted_ = on; }
     void setModelReflectionsEnabled(bool on) { modelReflections_ = on; }
+    // ---- Shared surface G-buffer (SurfaceGBuffer.h, rt/materials stage 3). Requested by this flag
+    // (RT reflection pass, tools) or by the frame's PostProcess (PRISMA SSR surfaceGBuffer = 1).
+    // Written only for HDR post frames on devices with render-target (MRT) passes: the main pass is
+    // split around the opaque model draw (load colour/depth, clear the G-buffer). Released as soon as
+    // nobody requests it.
+    void setSurfaceGBufferRequested(bool on) { surfaceGBufferRequested_ = on; }
+    bool surfaceGBufferRequested() const { return surfaceGBufferRequested_; }
+    struct SurfaceGBufferStatus {
+        bool requested = false, written = false;
+        int width = 0, height = 0;
+        std::string reason;   // why a requested G-buffer was not written
+    };
+    // Valid after render() for the frame that wrote it (also handed to PostProcess::acceptSurfaceGBuffer).
+    gfx::TextureHandle surfaceGBuffer() const { return surfaceGBufferStatus_.written ? surfaceGBuffer_ : gfx::TextureHandle{}; }
+    const SurfaceGBufferStatus& surfaceGBufferStatus() const { return surfaceGBufferStatus_; }
+    // ---- RT materials adapter (RtMaterials.h): this frame's model draw objects (opaque and
+    // transparent, in view or not) as the TLAS would see them; object ids are the stable
+    // motion/persistent ids (items without one are skipped). Call after beginScene/submission.
+    void collectRtDrawObjects(std::vector<rt::RtDrawObject>& out) const;
     bool traceEnabled() const { return traceWanted_; }
     bool traceActive() const;                              // this frame: wanted, High shadows, height field bound
     static bool defaultTraceFor(const gfx::Device& dev, bool mobile);
@@ -1873,6 +1899,13 @@ private:
     std::deque<Mesh> meshSnapshots_;
     std::vector<ColorVertex> lines_, tris_;
     bool lumaMaterialCapture_=false,lumaSurfaceCapture_=false;
+    // Surface G-buffer (stage 3): texture, request and the MRT model pass in flight.
+    bool surfaceGBufferRequested_=false, surfaceGBufferPass_=false, surfaceGBufferBroken_=false;
+    gfx::TextureHandle surfaceGBuffer_{};
+    int surfaceGBufferW_=0, surfaceGBufferH_=0;
+    SurfaceGBufferStatus surfaceGBufferStatus_;
+    bool beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
+    void endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
     std::vector<CustomDraw> customMaterialReceiver_,customSurfaceReceiver_;
     std::vector<CustomDraw> custom_, customOpaque_, customShadow_;
     std::vector<FeedbackCustomDraw> customFeedback_;
@@ -2308,8 +2341,9 @@ private:
         uint32_t variant;
         std::shared_ptr<const graph::Program> graph;
         gfx::BlendMode blend = gfx::BlendMode::Opaque;
+        bool gbuffer = false;   // surface G-buffer MRT permutation (SurfaceGBuffer.h)
         bool operator==(const ModelShaderKey& other) const {
-            if (variant != other.variant || blend != other.blend) return false;
+            if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;
             // Material fragment and vertex shader source are backend-specific.

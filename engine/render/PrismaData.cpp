@@ -197,7 +197,11 @@ std::vector<PrismaTypeDef> buildCatalog() {
         num("minNormalY", 0.6f, -1, 1, "only surfaces whose world normal Y is at least this reflect (-1 = all)", "Мин. наклон (normal.y)"),
         num("fresnel", 0.8f, 0, 1, "0 = uniform reflection, 1 = physical Schlick fresnel (grazing angles reflect more)", "Френель"),
         num("edgeFade", 0.12f, 0.001f, 0.5f, "fade near screen edges, share of the screen", "Затухание у краёв"),
-        num("roughness", 0.0f, 0, 1, "blur of the reflection (cheap cone approximation)", "Шероховатость")}});
+        num("roughness", 0.0f, 0, 1, "blur of the reflection (cheap cone approximation)", "Шероховатость"),
+        num("surfaceGBuffer", 0.0f, 0, 1, "1 = read normal, roughness and metallic of model surfaces from the shared surface G-buffer "
+            "(requested from the opaque model pass only while on; other pixels keep the depth normal), 0 = depth normal only", "G-буфер поверхностей"),
+        num("roughCutoff", 0.8f, 0.05f, 1, "with the G-buffer: no reflection above this roughness, fading in from 0.35 below it", "Порог шероховатости"),
+        num("metallicBoost", 1.0f, 0, 1, "with the G-buffer: metals reflect at full intensity regardless of fresnel", "Усиление металла")}});
     c.push_back({T::LensFlare, "lensFlare", "Блики линзы и грязь",
         "Lens flare ghosts and halo from bright pixels (sun, lamps, explosions) with chromatic fringe, plus lens dirt "
         "that brightens flare and bloom (dirt texture or procedural smudges).", C::Heavy, kMed, {
