@@ -3292,6 +3292,14 @@
           "text": "В Studio можно открыть результаты проверки фичи, через MCP — запросить их для выбранной ревизии. На Linux ARM64 инструменты графов собраны и проверены. Готовность каждой фичи по-прежнему подтверждается её собственными проверками.",
           "textEn": "Studio displays feature checks, and MCP can query the report for a revision. Graph tools were built and tested on Linux ARM64. Each feature still needs its own verification.",
           "status": "in-progress"
+        },
+        {
+          "id": "game-ai-kit-skills",
+          "status": "in-progress",
+          "title": "Процесс игрового проекта: QA версии, критик фичи, модель экономики, стор",
+          "titleEn": "Game project process: version QA, feature critic, economy model, store kit",
+          "text": "Навыки QA-прогона версии и состязательного ревью фичи, правила замеров в балансе и визуальной проверке, модель экономики до билда и сборка стор-скриншотов с настоящим кадром игры.",
+          "textEn": "Skills for a version QA pass and adversarial feature review, measurement rules in balance and visual QA, a design-time economy model and store screenshots with a real game capture."
         }
       ]
     },

@@ -1,0 +1,10 @@
+{
+  "sha": "f2bb02b84c494103e0138c12e03d913840a051b3",
+  "argv": [
+    "bash",
+    "/tmp/gaik.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/game-ai-kit-skills-f2bb02b84.log.txt",
+  "sha256": "e67b01116d495e0c45be27fd8abc146fb65e8263cfba935520a6dcb678dcce44"
+}
