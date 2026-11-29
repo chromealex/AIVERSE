@@ -42,6 +42,11 @@ High 4 / Medium 2 / Low 1, `bounceMaxRoughness`); denoiser on by default (`denoi
 `historyFrames`, `fireflyClamp`): temporal with virtual-point reprojection + a-trous sized by the GGX lobe +
 depth/normal upsample, history per camera. Example `{"type":"rayTracedReflections","mode":"hybrid","bounces":2,
 "denoise":true}`; sweeps `rt_reflections.command "" denoise|bounces`; `docs/handoffs/rt-denoise-2026-11-29.md`.
+What is in the TLAS (`docs/rt-dynamic-geometry.md`): rigid models and meshes; skinned / morphed / baked /
+VIVID characters through compute pose buffers and BLAS refit (`renderer.setRayTracingRefitBudget(...)`); RTS
+terrain chunks (coarse LOD, vertex colour); trees (leaves alpha-tested); grass only with
+`renderer.setRayTracingFoliage(true)`; custom renderers through `addRayTracingSource` /
+`addRayTracingProvider`. Not traced: water, particles.
 
 ## Native C++ integration
 

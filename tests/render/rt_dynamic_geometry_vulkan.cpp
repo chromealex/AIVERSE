@@ -8,10 +8,15 @@
 //   E. tree: trunk opaque (bit0) hit, leaves alpha-tested (bit2, non-opaque BLAS), copies share BLAS;
 //      grass (kDrawRtFoliage) stays out unless setRayTracingFoliage(true);
 //   F. custom renderer provider: called once per scene while RT is on, its mesh-layout source
-//      (36-byte stride) is traced; nothing is called while RT is off.
+//      (36-byte stride) is traced; nothing is called while RT is off;
+//   G. PRISMA rayTracedReflections: a mirror reflects a skinned object BEHIND the camera; changing the
+//      pose changes the reflection (RT off: never visible). Captures written when a directory is given.
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/data/Json.h"
 #include "engine/render/Animation.h"
+#include "engine/render/Prisma.h"
+#include "engine/render/PrismaData.h"
 #include "engine/render/RtDeform.h"
 #include "engine/render/RtScene.h"
 
@@ -19,7 +24,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <memory>
+#include <string>
 #include <vector>
 
 using namespace aiverse;
@@ -162,7 +169,13 @@ std::vector<ModelVertex> readPose(gfx::Device& d, gfx::BufferHandle b, size_t co
 }
 } // namespace
 
-int aiverseMain(int, char**) {
+void writePpm(const std::string& path, const std::vector<uint8_t>& rgba, int w, int h) {
+    std::ofstream f(path, std::ios::binary);
+    f << "P6\n" << w << " " << h << "\n255\n";
+    for (int i = 0; i < w * h; ++i) f.write(reinterpret_cast<const char*>(&rgba[size_t(i) * 4]), 3);
+}
+
+int aiverseMain(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::string err;
     auto dev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
@@ -477,6 +490,76 @@ int aiverseMain(int, char**) {
         frame();
         CHECK(calls == 1 && scene->stats().instances == 0);
         d.destroyBuffer(vbuf); d.destroyBuffer(ibuf);
+    }
+
+    // ---------------- G. mirror reflects a skinned object behind the camera ----------------
+    if (d.textureTableCaps().supported) {
+        constexpr int GW = 96, GH = 64;
+        auto figure = makeQuad(true);
+        figure->materials[0].baseColor = {0.9f, 0.08f, 0.05f, 1};
+        figure->materials[0].roughness = 0.6f;
+        auto mirror = makeQuad(false);
+        mirror->materials[0].baseColor = {1, 1, 1, 1};
+        mirror->materials[0].metallic = 1;
+        mirror->materials[0].roughness = 0.04f;
+        CHECK(uploadModel(d, *figure) && uploadModel(d, *mirror));
+        Camera gc;   // eye (0, 1, 4) looking -z at the mirror (z = -4); the figure stands at z = +10 behind
+        gc.target = {0, 1, -4}; gc.distance = 8; gc.pitch = 0; gc.yaw = 0;
+        gc.minDistance = 0.1f; gc.zNear = 0.1f; gc.zFar = 100; gc.fovY = 1.0f;
+        const auto shot = [&](bool rt, float jointUp, std::vector<uint8_t>& image) {
+            Renderer3D r;
+            CHECK(r.init(d));
+            r.setShadowQuality(ShadowQuality::Off);
+            r.lighting.fogDensity = 0;
+            Prisma post;
+            CHECK(post.init(d));
+            post.setQuality(PrismaQuality::High);
+            std::string fx = R"([{"type":"bloom","threshold":64,"intensity":0.01})";
+            if (rt) fx += R"(,{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false,"denoise":false})";
+            fx += "]";
+            PrismaSettings ps = parsePrisma(Json::parse("{\"effects\":" + fx + "}"), Json());
+            ps.hdr = HdrMode::On;
+            post.setSettings(ps);
+            std::vector<mat4> pose = figure->bindWorld;
+            pose[2] = mat4::translate({jointUp, 0, 0});   // joint 1 pulls the right edge out: wider figure
+            for (int f = 0; f < 5; ++f) {
+                auto color = std::make_shared<std::vector<uint8_t>>();
+                if (f == 4) d.captureNextFrame([color](int, int, std::vector<uint8_t> px) { *color = std::move(px); });
+                d.beginFrame(GW, GH);
+                r.beginScene(gc, GW, GH);
+                ModelDraw m; m.model = mirror.get(); m.persistentId = 1; m.flags = kDrawStatic;
+                m.world = mat4::translate({0, 1, -4}) * mat4::scale({5, 3, 1});
+                r.drawModel(m);
+                ModelDraw fd; fd.model = figure.get(); fd.persistentId = 2; fd.nodeWorld = &pose;
+                fd.world = mat4::translate({0, 1, 10}) * mat4::scale({3, 3, 3});
+                r.drawModel(fd);
+                r.render(gfx::PassDesc{}, &post);
+                r.resolvePrisma();
+                d.endPass();
+                d.endFrame();
+                if (f == 4) { for (int k = 0; k < 4 && color->empty(); ++k) { d.beginFrame(GW, GH); d.endFrame(); } image = *color; }
+            }
+            if (rt) CHECK(r.rayTracingScene() && r.rayTracingScene()->stats().deformingInstances == 1);
+        };
+        const auto redPixels = [&](const std::vector<uint8_t>& px) {
+            int n = 0;
+            for (size_t i = 0; i + 3 < px.size(); i += 4) n += px[i] > 90 && px[i] > 2 * px[i + 1] && px[i] > 2 * px[i + 2];
+            return n;
+        };
+        std::vector<uint8_t> off, bind, lifted;
+        shot(false, 0.0f, off);
+        shot(true, 0.0f, bind);
+        shot(true, 1.0f, lifted);
+        const int rOff = redPixels(off), rBind = redPixels(bind), rLifted = redPixels(lifted);
+        std::printf("G: red pixels in the image: RT off %d, RT bind pose %d, RT stretched pose %d\n", rOff, rBind, rLifted);
+        CHECK(off.size() == size_t(GW * GH * 4) && bind.size() == off.size() && lifted.size() == off.size());
+        CHECK(rOff == 0 && rBind > 40 && rLifted > rBind + 20);   // the stretched pose enlarges the reflected figure
+        if (argc > 1 && !off.empty() && !bind.empty() && !lifted.empty()) {
+            const std::string dir = argv[1];
+            writePpm(dir + "/skinned-mirror-rt-off.ppm", off, GW, GH);
+            writePpm(dir + "/skinned-mirror-rt-bind.ppm", bind, GW, GH);
+            writePpm(dir + "/skinned-mirror-rt-lifted.ppm", lifted, GW, GH);
+        }
     }
 
     d.destroyCompute(kernel);
