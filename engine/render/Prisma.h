@@ -59,6 +59,11 @@ struct PrismaStats {
     bool rtReflections = false, rtHybrid = false, rtTemporal = false, rtSsrFallback = false;
     int rtWidth = 0, rtHeight = 0;
     uint32_t rtInstances = 0;
+    // Paths: effective bounces (authored, capped by the quality tier), samples per pixel, and the last
+    // measured (async aux readback, every 30 frames) mean ray segments per traced sample, rays per traced
+    // reflection pixel (x spp, x2 with shadow rays) and the share of reflection pixels that traced rays.
+    int rtBounces = 0, rtBouncesRequested = 0, rtSamplesPerPixel = 0;
+    float rtMeanPathLength = 0, rtRaysPerTracedPixel = 0, rtTracedShare = 0;
     std::string rtReason;             // why the effect did not run (empty when it ran)
 };
 
@@ -663,6 +668,12 @@ private:
         uint32_t frame = 0;
     };
     std::map<uint64_t, RtView> rtViews_;
+    struct RtPathStats {
+        bool pending = false, measured = false;
+        uint32_t frames = 0;
+        float meanPathLength = 0, raysPerTracedPixel = 0, tracedShare = 0;
+    };
+    std::shared_ptr<RtPathStats> rtPathStats_;
     bool rtFrameFresh_ = false;   // acceptRayTracing since the last resolve
     void releaseRtView(RtView& v);
     gfx::ShaderHandle shaders_[kProgCount];

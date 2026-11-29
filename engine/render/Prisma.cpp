@@ -2,6 +2,7 @@
 #include "PrismaCompositor.h"
 #include <array>
 #include "../gfx/GpuTier.h"
+#include "../bake/Half.h"
 #include "PrismaVolumes.h"
 #include "PrismaRhiExecutor.h"
 #include "PrismaCompositeTextureLayout.h"
@@ -2078,7 +2079,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 if (!rtPass_) rtPass_ = std::make_shared<RtReflectionPass>();
                 if (!rtPass_->init(dev, rf.textureCapacity)) return fail(rtPass_->lastError());
                 if (!program(kRtComposite).valid()) return fail("composite pipeline unavailable");
-                const RtReflectionPlan plan = rtReflectionPlan(*rte, w, h);
+                const RtReflectionPlan plan = rtReflectionPlan(*rte, w, h, quality_);
                 bool hybrid = plan.hybrid;
                 gfx::TextureHandle ssrHit;
                 // Hybrid: SSR first. Full mode with an authored SSR effect: SSR is the fallback where
@@ -2137,6 +2138,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 view.samplesPerPixel = plan.samplesPerPixel;
                 view.ssrAccept = std::clamp(rte->get("ssrAccept"), 0.0f, 1.0f);
                 view.ssrFallback = ssrFallback && ssrHit.valid();
+                view.bounces = plan.bounces;
+                view.bounceMaxRoughness = plan.bounceMaxRoughness;
                 view.frameIndex = v.frame;
                 const Lighting& L = f.lighting;
                 view.sunDir[0] = L.sunDir.x; view.sunDir[1] = L.sunDir.y; view.sunDir[2] = L.sunDir.z;
@@ -2152,6 +2155,43 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 targets.depth = depthTex; targets.surfaceGbuffer = surfaceGBuffer_; targets.ssrHit = ssrHit;
                 targets.reflection = v.reflection; targets.aux = v.aux;
                 if (!rtPass_->dispatch(rf, view, targets)) return fail(rtPass_->lastError());
+                // Measured path statistics (aux.w = ray segments per sample): async diagnostic readback of
+                // the aux image every 30 frames per Prisma, never waits on the GPU; the report shows the last one.
+                if (!rtPathStats_) rtPathStats_ = std::make_shared<RtPathStats>();
+                if (!rtPathStats_->pending && (rtPathStats_->frames++ % 30u) == 2u) {
+                    std::weak_ptr<RtPathStats> weak = rtPathStats_;
+                    const float shadowFactor = view.shadowRays ? 2.0f : 1.0f;
+                    const int spp = view.samplesPerPixel;
+                    rtPathStats_->pending = dev.readTextureAsync(v.aux, gfx::TextureReadbackDesc{},
+                        [weak, shadowFactor, spp](gfx::TextureReadbackResult r) {
+                            auto st = weak.lock();
+                            if (!st) return;
+                            st->pending = false;
+                            if (!r.success() || r.format != gfx::PixelFormat::RGBA16F) return;
+                            const size_t n = size_t(r.width) * size_t(r.height);
+                            if (r.pixels.size() < n * 8) return;
+                            double segments = 0;
+                            size_t traced = 0;
+                            for (size_t i = 0; i < n; ++i) {
+                                uint16_t wbits;
+                                std::memcpy(&wbits, r.pixels.data() + i * 8 + 6, 2);
+                                const float wv = bake::halfToFloat(wbits);
+                                if (wv > 0.5f) { segments += wv; ++traced; }
+                            }
+                            st->measured = true;
+                            st->tracedShare = float(double(traced) / double(n));
+                            st->meanPathLength = traced ? float(segments / double(traced)) : 0.0f;
+                            st->raysPerTracedPixel = st->meanPathLength * float(spp) * shadowFactor;
+                        });
+                }
+                stats_.rtBounces = plan.bounces;
+                stats_.rtBouncesRequested = plan.requestedBounces;
+                stats_.rtSamplesPerPixel = plan.samplesPerPixel;
+                if (rtPathStats_->measured) {
+                    stats_.rtMeanPathLength = rtPathStats_->meanPathLength;
+                    stats_.rtRaysPerTracedPixel = rtPathStats_->raysPerTracedPixel;
+                    stats_.rtTracedShare = rtPathStats_->tracedShare;
+                }
                 gfx::TextureHandle reflection = v.reflection;
                 bool temporal = false;
                 if (rte->get("temporal") > 0.5f && program(kRtTemporal).valid()) {

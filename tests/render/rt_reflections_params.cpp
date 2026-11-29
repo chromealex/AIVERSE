@@ -35,7 +35,7 @@ int aiverseMain(int, char**) {
         std::vector<std::string> names;
         for (const auto& p : def->params) names.push_back(p.name);
         for (const char* n : {"intensity", "mode", "resolutionScale", "maxRoughness", "rayDistance", "shadowRays",
-                              "samplesPerPixel", "temporal", "ssrAccept"})
+                              "samplesPerPixel", "temporal", "ssrAccept", "bounces", "bounceMaxRoughness"})
             CHECK(std::find(names.begin(), names.end(), std::string(n)) != names.end());
     }
     const PrismaEffect d = defaultPrismaEffect(PrismaType::RayTracedReflections);
@@ -65,6 +65,16 @@ int aiverseMain(int, char**) {
     PrismaEffect tiny = d; tiny.values[1] = 0.25f;   // resolutionScale (mode is a Text param: no float)
     const RtReflectionPlan small = rtReflectionPlan(tiny, 40, 30);
     CHECK(small.width == 16 && small.height == 16);
+    // bounces: default 1, capped per quality tier; bounceMaxRoughness 0 = maxRoughness.
+    CHECK(half.bounces == 1 && half.requestedBounces == 1 && half.bounceMaxRoughness == 0.5f);
+    {
+        const PrismaEffect b4 = parsePrismaEffect(Json::parse(R"({"type":"rayTracedReflections","bounces":4,"maxRoughness":0.3})"), false);
+        CHECK(rtReflectionPlan(b4, 64, 64).bounces == 4 && rtReflectionPlan(b4, 64, 64).bounceMaxRoughness == 0.3f);
+        CHECK(rtReflectionPlan(b4, 64, 64, PrismaQuality::Medium).bounces == 2 && rtReflectionPlan(b4, 64, 64, PrismaQuality::Low).bounces == 1);
+        const PrismaEffect b9 = parsePrismaEffect(Json::parse(R"({"type":"rayTracedReflections","bounces":9,"bounceMaxRoughness":0.2})"), false);
+        CHECK(rtReflectionPlan(b9, 64, 64).bounces == 4 && rtReflectionPlan(b9, 64, 64).bounceMaxRoughness == 0.2f);
+        CHECK(prismaEffectWork(b4, PrismaQuality::High).units > prismaEffectWork(d, PrismaQuality::High).units);
+    }
     const PrismaWork wHybrid = prismaEffectWork(d, PrismaQuality::High), wFull = prismaEffectWork(full, PrismaQuality::High);
     CHECK(wHybrid.units > 0 && wFull.units > wHybrid.units);
     CHECK(prismaEffectWork(d, PrismaQuality::Medium).units == 0);   // High tier by default
@@ -107,6 +117,7 @@ int aiverseMain(int, char**) {
     CHECK(has(msl, "#include <metal_raytracing>") && has(msl, "kernel void cs_main(") &&
           has(msl, "intersection_query<triangle_data, instancing>") && has(msl, "[[buffer(11)]]") &&
           has(msl, "constant AiverseTextureTable& table [[buffer(10)]]") && has(msl, "get_committed_user_instance_id"));
+    CHECK(has(msl, "static float3 rtrPath(") && has(msl, "rtrShadeHitParts(") && has(rtReflectionKernelGlsl(64), "vec3 rtrPath("));
     std::printf("rt_reflections_params: %d checks, %d failures\n", g_checks, g_errors);
     return g_errors ? 1 : 0;
 }

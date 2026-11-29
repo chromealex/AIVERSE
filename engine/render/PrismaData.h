@@ -159,9 +159,15 @@ AoPlan aoPlan(PrismaQuality tier);
 struct SsrPlan { int div = 1; int maxSteps = 32; int refine = 4; };
 SsrPlan ssrPlan(PrismaQuality tier);
 // Ray-traced reflections: reflection image at resolutionScale of the scene (quantized to 1/8 steps,
-// clamped 0.25..1, never below 16 px), "mode" text hybrid (default) / full.
-struct RtReflectionPlan { int width = 1, height = 1; bool hybrid = true; int samplesPerPixel = 1; };
-RtReflectionPlan rtReflectionPlan(const PrismaEffect& e, int sceneWidth, int sceneHeight);
+// clamped 0.25..1, never below 16 px), "mode" text hybrid (default) / full. bounces = authored bounces
+// capped by the quality tier (High 4, Medium 2, Low 1; QualityGovernor lowers the tier under load);
+// bounceMaxRoughness = authored value or maxRoughness when 0.
+struct RtReflectionPlan {
+    int width = 1, height = 1; bool hybrid = true; int samplesPerPixel = 1;
+    int bounces = 1, requestedBounces = 1; float bounceMaxRoughness = 0.5f;
+};
+RtReflectionPlan rtReflectionPlan(const PrismaEffect& e, int sceneWidth, int sceneHeight,
+                                  PrismaQuality tier = PrismaQuality::High);
 // Lens flare ghosts / anamorphic streaks / halation work at size / div.
 struct FlarePlan { int div = 4; int blurPasses = 1; };
 FlarePlan flarePlan(PrismaQuality tier);

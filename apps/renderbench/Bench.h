@@ -406,7 +406,10 @@ struct Bench {
         }
         if(mode=="hybrid"||mode=="full") {
             if(rt.isNull())rt=Json::parse(R"({"type":"rayTracedReflections"})");
-            if(!options.rtReflectionsJson.empty())for(const auto& [k,v]:Json::parse(options.rtReflectionsJson).members())rt.set(k,v);
+            if(!options.rtReflectionsJson.empty()){
+                const Json extra=Json::parse(options.rtReflectionsJson);   // keep alive while iterating its members
+                if(extra.isObject())for(const auto& [k,v]:extra.members())rt.set(k,v);
+            }
             rt.set("mode",Json::string(mode));effects.push(rt);
         }
         if(effects.size()==0)effects.push(Json::parse(R"({"type":"bloom","threshold":64.0,"intensity":0.05})"));   // keep the HDR post chain
@@ -421,6 +424,11 @@ struct Bench {
             r.set("temporal",Json::fromBool(ps.rtTemporal));r.set("width",Json::number(int64_t(ps.rtWidth)));
             r.set("height",Json::number(int64_t(ps.rtHeight)));r.set("instances",Json::number(int64_t(ps.rtInstances)));
             r.set("reason",Json::string(ps.rtReason));r.set("wanted",Json::fromBool(post.wantsRayTracedReflections()));
+            r.set("bounces",Json::number(int64_t(ps.rtBounces)));r.set("bouncesRequested",Json::number(int64_t(ps.rtBouncesRequested)));
+            r.set("samplesPerPixel",Json::number(int64_t(ps.rtSamplesPerPixel)));
+            r.set("meanPathLength",Json::number(double(ps.rtMeanPathLength)));
+            r.set("raysPerTracedPixel",Json::number(double(ps.rtRaysPerTracedPixel)));
+            r.set("tracedShare",Json::number(double(ps.rtTracedShare)));
             report.set("rtReflections",r);
         }
         const auto* scene=renderer.rayTracingScene();
