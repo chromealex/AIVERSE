@@ -173,6 +173,7 @@ void registerDataOps(Workspace& ws) {
             std::string cmd = "\"" + ws.buildTool + "\" --project \"" + ws.project.dir + "\" --engine \"" + ws.engineDir + "\" --target " + target +
                               " --estimate --out \"" + out.string() + "\" 2>&1";
 #if defined(_WIN32)
+            cmd = "\"" + cmd + "\"";   // cmd.exe strips the outer quotes of a command that starts with one
             FILE* pipe = _popen(cmd.c_str(), "r");
 #else
             FILE* pipe = popen(cmd.c_str(), "r");

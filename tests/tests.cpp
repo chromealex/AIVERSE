@@ -17693,6 +17693,48 @@ struct TempHome {
 std::string slurp(const std::filesystem::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
 } // namespace
 
+TEST(editor_ops_run_quoted_command_lines) {
+    // build_estimate and fx_import_unity start their command line with a quoted program; on Windows _popen runs
+    // cmd /c, which drops the first and last quote of such a line unless the whole line is wrapped once more
+    namespace fs = std::filesystem;
+    using namespace aiverse::editor;
+    TempHome home("quoted_cmd");
+    const fs::path game = home.dir / "My Game";
+    fs::create_directories(game / "maps");
+    fs::copy_file(fs::path(AIVERSE_TEMPLATES_DIR) / "skirmish/rules.json", game / "rules.json");
+    std::ofstream(game / "game.json") << R"({"name": "Quoted", "rules": "rules.json", "maps": []})";
+    Workspace ws;
+    ws.engineDir = AIVERSE_SOURCE_DIR;
+    std::string err;
+    CHECK(ws.openGame(game.string(), &err));
+    // stand-ins for aiversebuild (writes the size report into <--out>/<--target>) and Python (prints an empty import report)
+#if defined(_WIN32)
+    const fs::path tool = home.dir / "fake build.cmd", py = home.dir / "fake python.cmd";
+    std::ofstream(tool) << "@echo off\r\nmkdir \"%~9\\%~6\" 2>NUL\r\n>\"%~9\\%~6\\size-report.json\" echo {\"pack\": {\"packBytes\": 2048}, \"files\": []}\r\n";
+    std::ofstream(py) << "@echo off\r\necho {\"effects\": [], \"warnings\": []}\r\n";
+#else
+    const fs::path tool = home.dir / "fake build", py = home.dir / "fake python";
+    std::ofstream(tool) << "#!/bin/sh\nmkdir -p \"$9/$6\" && echo '{\"pack\": {\"packBytes\": 2048}, \"files\": []}' > \"$9/$6/size-report.json\"\n";
+    std::ofstream(py) << "#!/bin/sh\necho '{\"effects\": [], \"warnings\": []}'\n";
+    fs::permissions(tool, fs::perms::owner_all);
+    fs::permissions(py, fs::perms::owner_all);
+#endif
+    ws.buildTool = tool.string();
+    Json est = ws.call("build_estimate", Json::parse(R"({"target": "windows"})"));
+    CHECK(!est.has("error") && est["pack"].getInt("packBytes") == 2048);
+    if (est.has("error")) std::printf("  build_estimate: %s\n", est.getStr("error").c_str());
+
+    const char* oldPy = std::getenv("AIVERSE_PYTHON");
+    const std::string keepPy = oldPy ? oldPy : "";
+    TempHome::putEnv("AIVERSE_PYTHON", py.string().c_str());
+    Json p = Json::object();
+    p.set("source", Json::string(std::string(AIVERSE_SOURCE_DIR) + "/tests/data/unity_vfx/Assets/FX"));
+    Json imp = ws.call("fx_import_unity", p);
+    TempHome::putEnv("AIVERSE_PYTHON", oldPy ? keepPy.c_str() : nullptr);
+    CHECK(!imp.has("error") && imp.has("effects") && imp.has("engineCheck"));
+    if (imp.has("error")) std::printf("  fx_import_unity: %s\n", imp.getStr("error").c_str());
+}
+
 TEST(project_file_create_resolve_migrate) {
     namespace fs = std::filesystem;
     using namespace aiverse::editor;
