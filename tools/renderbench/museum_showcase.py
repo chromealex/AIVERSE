@@ -748,13 +748,13 @@ def build(with_strata=True):
     sign("atrium", [(R_OUT - 0.08) * math.cos(a), TOP + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
     # Baked cube shadow resolution per light (default pointShadowResolution 128): the central light throws
     # the ramp's shadow 11 m onto the drum wall, the ramp uplights graze the wall, hall 2 and 3 are shadow
-    # showcases. Atlas budget 4 M texels (RGBA32F): 256 = 393 k, 192 = 221 k, 160 = 154 k, 128 = 98 k.
+    # showcases. Atlas budget 4 M texels (RGBA32F): 256 = 393 k, 192 = 221 k, 144 = 124 k, 128 = 98 k.
     lights += [dict(position=[0, 9.5, 0], color=[1.0, 0.95, 0.85], radius=14, intensity=2.0, shadowResolution=256)]
     for k in range(4):                     # warm uplights in the planter rim and on the ramp
         a = TAU * (k + 0.25) / 4
         lights.append(dict(position=[5.2 * math.cos(a), 0.8, 5.2 * math.sin(a)], color=[1.0, 0.85, 0.65], radius=9, intensity=2.2))
         lights.append(dict(position=[9.5 * math.cos(a), height_at(a + TAU) + 2.8, 9.5 * math.sin(a)], color=[1.0, 0.92, 0.8], radius=8, intensity=1.6,
-                           shadowResolution=160))
+                           shadowResolution=144))
     cameras += [dict(name="Atrium", eye=[0.0, 1.6, 7.4], target=[0.0, 6.0, 0.0], fovYDegrees=66),
                 dict(name="Terrace", eye=[-8.5, TOP + 1.9, 1.2], target=[0.0, 1.5, 0.0], fovYDegrees=62),
                 dict(name="Ramp", eye=[9.5 * math.cos(1.25 * math.pi), height_at(1.25 * math.pi) + 1.65, 9.5 * math.sin(1.25 * math.pi)],
