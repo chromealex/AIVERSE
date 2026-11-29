@@ -371,12 +371,16 @@ struct Bench {
                 const double requested=config["pointShadowResolution"].toDouble(128);
                 if(!std::isfinite(requested)||requested<16||requested>256||std::floor(requested)!=requested)throw std::runtime_error("pointShadowResolution must be an integer in 16..256");
                 const int resolution=int(requested);
-                if(additions.lights.size()*size_t(6*resolution*resolution+1)>4194304)throw std::runtime_error("point shadow maps exceed atlas budget");
-                std::fprintf(stderr,"Baking static point shadows: %zu triangles, %zu lights, %d pixels per face\n",additions.shadowGeometry.triangles.size(),additions.lights.size(),resolution);
+                std::vector<int> resolutions(additions.lights.size(),resolution);size_t shadowTexels=0;
+                for(size_t i=0;i<resolutions.size();++i){if(i<additions.shadowResolutions.size()&&additions.shadowResolutions[i]>0)resolutions[i]=additions.shadowResolutions[i];
+                    shadowTexels+=size_t(6*resolutions[i]*resolutions[i]+1);}
+                if(shadowTexels>4194304)throw std::runtime_error("point shadow maps exceed atlas budget: "+std::to_string(shadowTexels)+" > 4194304 texels");
+                std::fprintf(stderr,"Baking static point shadows: %zu triangles, %zu lights, %d pixels per face (default), %zu texels\n",additions.shadowGeometry.triangles.size(),additions.lights.size(),resolution,shadowTexels);
                 const auto shadowStart=Clock::now();
                 additions.shadowGeometry.build();
                 if(config.has("sunStudy"))report.set("sunStudy",studySun(additions.shadowGeometry,cameras.front(),float(width)/height,config["sunStudy"]));
-                for(const auto& light:additions.lights)pointShadows.push_back(additions.shadowGeometry.bake(light.pos,light.radius,resolution));
+                for(size_t i=0;i<additions.lights.size();++i)pointShadows.push_back(additions.shadowGeometry.bake(additions.lights[i].pos,additions.lights[i].radius,resolutions[i]));
+                report.set("staticPointShadowTexels",Json::number(int64_t(shadowTexels)));
                 report.set("staticPointShadowBakeMs",Json::number(ms(shadowStart,Clock::now())));
                 if(config.has("staticPointBounce")){
                     const auto& settings=config["staticPointBounce"];
