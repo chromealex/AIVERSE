@@ -142,6 +142,35 @@ def walk_profile(up, down, route, start_y=0.0, step=0.1):
     return worst_step, worst_head, gaps, pts
 
 
+def light_grid_texels(recipe):
+    """Mirror of engine/render/StaticLightGrid.h build(): one texel per cell, two per light in each cell its
+    sphere touches, 1 + 6*res^2 (+1 for bounce emitters, counted) per shadowed light, 107 per GI probe cell.
+    The renderer throws "static shadow atlas budget exceeded" above 4194304."""
+    lights = recipe.get("pointLights") or recipe.get("lights") or []
+    gi = recipe.get("dynamicGI") or {}
+    if gi.get("dimensions"):
+        lo = np.array(gi["origin"], float); dims = gi["dimensions"]; cell = float(gi["spacing"])
+    else:
+        return 0, 4194304
+    cells = dims[0] * dims[1] * dims[2]
+    used = cells + cells * 107
+    for l in lights:
+        p, r = np.array(l["position"], float), float(l.get("radius", 0))
+        a = np.maximum(np.floor((p - r - lo) / cell).astype(int), 0)
+        b = np.minimum(np.floor((p + r - lo) / cell).astype(int), np.array(dims) - 1)
+        for x in range(a[0], b[0] + 1):
+            for y in range(a[1], b[1] + 1):
+                for z in range(a[2], b[2] + 1):
+                    mn = lo + np.array([x, y, z]) * cell
+                    q = np.clip(p, mn, mn + cell)
+                    if ((q - p) ** 2).sum() <= r * r:
+                        used += 2
+        res = l.get("shadowResolution", 128) if l.get("castShadows", True) else 0
+        if res:
+            used += 2 + 6 * res * res
+    return used, 4194304
+
+
 def main():
     scene = Path(sys.argv[1])
     plot = sys.argv[sys.argv.index("--plot") + 1] if "--plot" in sys.argv else None
@@ -188,6 +217,9 @@ def main():
     missing = len(under - rim)
     print(f"oculus seam: {len(under)} underside vertices on the rim circle, {missing} without a matching rim vertex")
     ok &= missing == 0 and len(under) > 0
+    used, budget = light_grid_texels(json.loads((scene / "scene.json").read_text()))
+    print(f"static light grid texels: {used} of {budget} (grid cells, light lists, point shadows, GI probes)")
+    ok &= used <= budget
     if plot:
         import matplotlib; matplotlib.use("Agg")
         import matplotlib.pyplot as plt
