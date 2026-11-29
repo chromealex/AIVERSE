@@ -105,7 +105,7 @@ if [ -f "$SCENE/strata.json" ] && [ ! -d "$SCENE/strata/cooked" ]; then
   AIVERSE_STRATA_COOK_OUT="$SCENE/strata/cooked.tmp" run_cam --camera 0 --warmup 2 --samples 1 --output "$CAP/cook.json"
   echo "exit $? cook"; mv "$SCENE/strata/cooked.tmp" "$SCENE/strata/cooked"; ls -la "$SCENE/strata/cooked"
 fi
-if [ "$MODE" = all ] || [ "$MODE" = stills ]; then
+if [ "$MODE" = all ] || [ "$MODE" = stills ] || [ "$MODE" = verify ]; then
   n=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
   for ((i=0;i<n;i++)); do
     echo "--- camera $i"
@@ -118,7 +118,7 @@ if [ "$MODE" = all ] || [ "$MODE" = stills ]; then
   cp "$CAP"/camera-*.json "$HERE/captures/" 2>/dev/null
   echo "STILLS DONE"
 fi
-if [ "$MODE" = diag ]; then
+if [ "$MODE" = diag ] || [ "$MODE" = verify ]; then
   # Shimmer diagnosis: 16 consecutive frames of a frozen camera per variant (one effect off each).
   D="$HERE/diag"; mkdir -p "$D"
   python3 - "$SCENE" "$D" <<'PY'
@@ -132,22 +132,27 @@ variants = {"base": lambda s: None, "noTaa": lambda s: drop(s, "temporalResolve"
 for name, f in variants.items():
     s = copy.deepcopy(base); f(s); json.dump(s, open(os.path.join(scene, f"diag-{name}.json"), "w"), indent=1)
 PY
-  for cam in 0 5; do for v in ${DIAG_VARIANTS:-base}; do
+  NCAM=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
+  CAMS="${DIAG_CAMS:-0 5}"; [ "$MODE" = verify ] && CAMS="$(seq 0 $((NCAM-1)) | tr '\n' ' ')"
+  for cam in $CAMS; do for v in ${DIAG_VARIANTS:-base}; do
     rm -rf "$D/$v-$cam"; mkdir -p "$D/$v-$cam"
     AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-$v.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 \
       --sequence "$D/$v-$cam" --output "$D/$v-$cam.json" >/dev/null 2>&1
     echo "diag $v cam $cam exit $? $(python3 "$SRC/tools/renderbench/temporal_noise.py" "$D/$v-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
   done; done
-  rm -rf "$D/move-5"; mkdir -p "$D/move-5"
-  AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-base.json" --profile full --camera 5 --warmup 120 --samples 40 --freeze-time 2 --motion-yaw 0.0004 \
-    --sequence "$D/move-5" --output "$D/move-5.json" >/dev/null 2>&1; echo "diag move exit $?"
+  for cam in $CAMS; do   # slow pan: flicker/strobing while the camera moves
+    rm -rf "$D/move-$cam"; mkdir -p "$D/move-$cam"
+    AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-base.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 --motion-yaw 0.0004 \
+      --sequence "$D/move-$cam" --output "$D/move-$cam.json" >/dev/null 2>&1
+    echo "diag move cam $cam exit $? $(python3 "$SRC/tools/renderbench/temporal_noise.py" "$D/move-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
+  done
 fi
-if [ "$MODE" = walktest ]; then   # autopilot: up the ramp into hall 2, report and capture
+if [ "$MODE" = walktest ] || [ "$MODE" = verify ]; then   # autopilot: up the ramp into hall 2, report and capture
   AIVERSE_WALK_AUTOPILOT=1 run_cam --walk --warmup 30 --samples 30 --output "$CAP/walktest.json" --capture "$CAP/walktest.ppm"
   echo "exit $? walktest"; mkdir -p "$HERE/captures"; cp "$CAP/walktest.json" "$HERE/captures/"
   sips -s format png "$CAP/walktest.ppm" --out "$HERE/captures/walktest.png" >/dev/null 2>&1
 fi
-if [ "$MODE" = video ]; then   # offline camera tour: fixed 1/30 s steps, every frame read back, then H.264
+if [ "$MODE" = video ] || [ "$MODE" = verify ]; then   # offline camera tour: fixed 1/30 s steps, every frame read back, then H.264
   V="$OUT/video"; rm -rf "$V/frames"; mkdir -p "$V/frames"
   echo "--- video: rendering the camera tour frame by frame into $V/frames"
   AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam --tour "$SCENE/tour.json" --warmup 120 --samples 30 --video "$V/frames" --video-fps 30 --output "$CAP/video.json"

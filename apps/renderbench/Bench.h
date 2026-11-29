@@ -297,6 +297,7 @@ struct Bench {
     int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0;
     bool sequencePending=false, ownsFrame=true;
     int videoFrames=0; // --video: frames written
+    std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
     uint64_t tag=0;
     gfx::GpuTimingRouter::Subscriber timingSubscriber=0;
     bool done=false,failed=false,gpuSupported=true,captureRequested=false,captured=false;
@@ -672,6 +673,7 @@ struct Bench {
         if(walk.enabled){
             const auto now=Clock::now();
             const double dt=lastWalk==Clock::time_point{}?0.0:ms(lastWalk,now)/1000.0;lastWalk=now;
+            if(dt>0)walkFrameMs.push_back(float(dt*1000.0)); // presentation pacing: hitches, not GPU cost
             updateTimeOfDay(d,dt);
             auto pose=walk.update(walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();
             updateSwitches(d,dt,camera);
@@ -850,6 +852,13 @@ struct Bench {
             w.set("feet",Json::parse("["+std::to_string(walk.state.position.x)+","+std::to_string(walk.state.position.y)+","+std::to_string(walk.state.position.z)+"]"));
             w.set("grounded",Json::fromBool(walk.state.grounded));
 #endif
+            if(!walkFrameMs.empty()) {   // pacing: p50/p95/p99/max and hitches over 25 / 50 ms
+                auto v=walkFrameMs;std::sort(v.begin(),v.end());auto q=[&](double f){return double(v[std::min(v.size()-1,size_t(f*double(v.size())))]);};
+                Json p=Json::object();p.set("frames",Json::number(int64_t(v.size())));p.set("p50Ms",Json::number(q(.5),3));p.set("p95Ms",Json::number(q(.95),3));
+                p.set("p99Ms",Json::number(q(.99),3));p.set("maxMs",Json::number(double(v.back()),3));
+                p.set("over25Ms",Json::number(int64_t(std::count_if(v.begin(),v.end(),[](float x){return x>25;}))));
+                p.set("over50Ms",Json::number(int64_t(std::count_if(v.begin(),v.end(),[](float x){return x>50;}))));w.set("framePacing",p);
+            }
             w.set("waypointsReached",Json::number(int64_t(walk.waypoint)));w.set("waypoints",Json::number(int64_t(walk.waypoints.size())));
             w.set("maxFeetHeight",Json::number(double(walk.maxHeight)));w.set("autopilotDone",Json::fromBool(walk.autopilotDone));
             report.set("walk",w);
