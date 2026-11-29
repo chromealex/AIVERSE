@@ -1364,6 +1364,12 @@ if(AIVERSE_VULKAN)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
         add_test(NAME lighting_vulkan_compute_shader COMMAND aiverse_lighting_vulkan_compute_shader)
         set_tests_properties(lighting_vulkan_compute_shader PROPERTIES LABELS "Lighting")
+        # Screen-space reflection shaders (forward water/model SSR, PRISMA pass): GLSL ES 3.00, GLSL 3.30
+        # and SPIR-V front ends, CPU only (no driver needed).
+        add_executable(aiverse_ssr_shader_compile_test tests/render/ssr_shader_compile.cpp)
+        target_link_libraries(aiverse_ssr_shader_compile_test PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME ssr_shader_compile COMMAND aiverse_ssr_shader_compile_test)
+        set_tests_properties(ssr_shader_compile PROPERTIES LABELS "Lighting;Prisma")
 
         # Real headless Vulkan VIVID ID/depth + async one-pixel RHI oracle.
         # No driver is a registered SKIP, not an invented GPU PASS.

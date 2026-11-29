@@ -857,7 +857,7 @@ def recipe(tris_arch, lights, cameras, with_strata):
         "model": "museum.gltf",
         "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 200,
         "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 4.5,
-        "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.08, 0.075, 0.07],
+        "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.14, 0.13, 0.12],
         "clearColor": [0.55, 0.68, 0.85],
         "cameras": cameras,
         "pointLights": [dict(l, intensity=round(l["intensity"] * LIGHT_SCALE, 3)) for l in lights],
@@ -882,8 +882,10 @@ def recipe(tris_arch, lights, cameras, with_strata):
             "physicalSky": {"enabled": True, "clouds": True, "godRays": False, "coverage": 0.35},
             "effects": [
                 {"type": "ambientOcclusion", "radius": 0.6, "intensity": 1.0, "power": 1.4},
-                {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 48, "thickness": 0.15,
-                 "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.12, "roughness": 0.4},
+                # One recipe for both SSR paths: this post pass (floors, sees alpha-blended glass) and the
+                # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
+                {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
+                 "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.1, "roughness": 0.25},
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
                 {"type": "temporalResolve", "minQuality": "high", "historyWeight": 0.88},
                 {"type": "colorGrade", "contrast": 1.1, "saturation": 1.08, "temperature": 0.02},

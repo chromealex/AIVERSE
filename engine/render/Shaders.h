@@ -98,11 +98,18 @@ namespace aiverse::render::shaders {
     "    return 1.0 - clamp(occ, 0.0, 1.0);\n" \
     "}\n"
 
-// Screen-space reflections on water (Renderer3D "trace" tier): the reflected view ray is marched in
-// world space and tested against the depth of the opaque scene (the main pass is split: opaque into
-// a colour + depth target, a depth-restoring blit, then water and the rest on top). A hit replaces the
-// planar reflection at that pixel (banks, cliffs and terrain that the mirrored pass skips); misses
-// keep the planar result. Needs the scene colour in COLOR and the scene depth in DEPTH.
+// Screen-space reflections (Renderer3D "trace" tier): water (ssrWater) and, with AIVERSE_MODEL_SSR,
+// glossy PBR models (ssrTrace with the material roughness). The main pass is split: opaque into a
+// colour + depth target, a depth-restoring blit, then the SSR receivers and the rest on top (no
+// feedback). The reflected ray is clipped to the viewport and marched in equal SCREEN steps
+// (u_trace3.z, at most 64, perspective-correct depth) from a per-pixel, per-frame offset that the
+// temporal resolve averages: no geometric slices. A hit is a crossing from in front of the depth
+// buffer to behind it, refined by 6 bisections and accepted when the ray is within u_trace3.y
+// (world thickness) behind that surface and in front of the start's tangent plane (no self hits on
+// convex objects or the floor the ray leaves). Rays that pass behind an object keep marching (no
+// stretched columns). Rough surfaces gather a cone footprint (5 rotated taps); HDR texels are
+// clamped. A miss returns hit = 0: the caller keeps its own environment, probe or planar result,
+// never black. u_trace3: x distance (world), y thickness (world), z steps (Renderer3D::setScreenReflections).
 #define AIVERSE_GLSL_SSR_AT(COLOR, DEPTH) \
     "uniform mediump sampler2D " COLOR ";\n" \
     "uniform highp sampler2D " DEPTH ";\n" \
@@ -111,110 +118,194 @@ namespace aiverse::render::shaders {
     "    vec4 w = u_invViewProj * vec4(uv * 2.0 - 1.0, z, 1.0);\n" \
     "    return w.xyz / w.w;\n" \
     "}\n" \
-    "// returns the reflected colour and writes the hit weight (0 = keep what you had)\n" \
-    "vec3 ssrWater(vec3 wpos, vec3 n, vec3 V, out float hit) {\n" \
+    "vec2 ssrTexUv(vec2 uv) { return u_shadow.x > 0.5 ? vec2(uv.x, 1.0 - uv.y) : uv; }\n" \
+    "vec3 ssrScene(vec2 uv, out bool sky) {\n" \
+    "    float d = texture(" DEPTH ", ssrTexUv(uv)).r;\n" \
+    "    sky = d >= 0.9999;\n" \
+    "    return ssrUnproject(uv, d);\n" \
+    "}\n" \
+    "float ssrRayDistance(float len, float t, float k0, float k1) { return len * t * k1 / max(mix(k0, k1, t), 1e-8); }\n" \
+    "vec3 ssrColor(vec2 uv) {\n" \
+    "    vec3 c = max(texture(" COLOR ", ssrTexUv(clamp(uv, vec2(0.0), vec2(1.0)))).rgb, vec3(0.0));\n" \
+    "    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n" \
+    "    return l > 32.0 ? c * (32.0 / l) : c;   // a lone HDR texel must not become a flickering speck\n" \
+    "}\n" \
+    "vec3 ssrTrace(vec3 wpos, vec3 n, vec3 V, float rough, out float hit) {\n" \
     "    hit = 0.0;\n" \
     "    if (u_trace2.w < 0.5) return vec3(0.0);\n" \
     "    vec3 R = reflect(-V, n);\n" \
-    "#ifndef AIVERSE_MODEL_SSR\n    if (R.y <= 0.01) return vec3(0.0);\n#endif\n" \
+    "#ifndef AIVERSE_MODEL_SSR\n" \
+    "    if (R.y <= 0.01) return vec3(0.0);\n" \
+    "#endif\n" \
     "    vec3 fwd = u_trace2.xyz;\n" \
-    "    int steps = int(u_trace3.z);\n" \
-    "    float d = 0.0, stepLen = u_trace3.x / float(steps) * 0.35, growth = 1.12;\n" \
-    "    float prevD = 0.0;\n" \
-    "    vec2 uv = vec2(0.0);\n" \
-    "    for (int i = 0; i < 24; ++i) {\n" \
-    "        if (i >= steps) break;\n" \
-    "        prevD = d; d += stepLen; stepLen *= growth;\n" \
-    "        vec3 p = wpos + R * d;\n" \
-    "        vec4 cp = u_viewProj * vec4(p, 1.0);\n" \
-    "        if (cp.w <= 0.0) break;\n" \
-    "        vec3 ndc = cp.xyz / cp.w;\n" \
-    "        uv = ndc.xy * 0.5 + 0.5;\n" \
-    "        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;\n" \
-    "        vec2 tuv = u_shadow.x > 0.5 ? vec2(uv.x, 1.0 - uv.y) : uv;\n" \
-    "        float sd = texture(" DEPTH ", tuv).r;\n" \
-    "        if (sd >= 0.9999) continue;\n" \
-    "        vec3 s = ssrUnproject(uv, sd);\n" \
-    "#ifndef AIVERSE_MODEL_SSR\n        if (s.y <= wpos.y + 0.02) continue;\n#endif\n" \
-    "        float dp = dot(p - u_camPos.xyz, fwd), ds = dot(s - u_camPos.xyz, fwd);\n" \
-    "        if (ds < dp) {\n" \
-    "            if (dp - ds > u_trace3.y + (d - prevD)) break;   /* the ray passed behind something thin: no hit */\n" \
-    "            // refine between the last miss and this hit\n" \
-    "            float lo = prevD, hi = d;\n" \
-    "            for (int k = 0; k < 4; ++k) {\n" \
-    "                float m = (lo + hi) * 0.5;\n" \
-    "                vec3 q = wpos + R * m;\n" \
-    "                vec4 cq = u_viewProj * vec4(q, 1.0);\n" \
-    "                vec2 quv = cq.xy / cq.w * 0.5 + 0.5;\n" \
-    "                vec2 qt = u_shadow.x > 0.5 ? vec2(quv.x, 1.0 - quv.y) : quv;\n" \
-    "                float qd = texture(" DEPTH ", qt).r;\n" \
-    "                vec3 qs = ssrUnproject(quv, qd);\n" \
-    "                if (dot(qs - u_camPos.xyz, fwd) < dot(q - u_camPos.xyz, fwd)) { hi = m; uv = quv; } else lo = m;\n" \
+    "    float len = u_trace3.x;\n" \
+    "    float rz = dot(R, fwd), z0 = dot(wpos - u_camPos.xyz, fwd);\n" \
+    "    if (rz < -1e-4) len = min(len, max(z0 - 0.05, 0.0) / -rz * 0.98);   // stop in front of the camera\n" \
+    "    if (len < 1e-3) return vec3(0.0);\n" \
+    "    vec4 c0 = u_viewProj * vec4(wpos, 1.0), c1 = u_viewProj * vec4(wpos + R * len, 1.0);\n" \
+    "    if (c0.w <= 1e-6 || c1.w <= 1e-6) return vec3(0.0);\n" \
+    "    float k0 = 1.0 / c0.w, k1 = 1.0 / c1.w;\n" \
+    "    vec2 s0 = c0.xy * k0 * 0.5 + 0.5, dir = c1.xy * k1 * 0.5 + 0.5 - s0;\n" \
+    "    float tEnd = 1.0;   // clip the screen segment to the viewport\n" \
+    "    if (dir.x > 1e-6) tEnd = min(tEnd, (1.0 - s0.x) / dir.x); else if (dir.x < -1e-6) tEnd = min(tEnd, -s0.x / dir.x);\n" \
+    "    if (dir.y > 1e-6) tEnd = min(tEnd, (1.0 - s0.y) / dir.y); else if (dir.y < -1e-6) tEnd = min(tEnd, -s0.y / dir.y);\n" \
+    "    vec2 size = vec2(textureSize(" DEPTH ", 0));\n" \
+    "    float spanPx = length(dir * size) * max(tEnd, 0.0);\n" \
+    "    if (spanPx < 2.0) return vec3(0.0);\n" \
+    "    float steps = clamp(ceil(spanPx * 0.5), 4.0, clamp(u_trace3.z, 4.0, 64.0));\n" \
+    "    float dt = tEnd / steps;\n" \
+    "    vec2 pix = floor(s0 * size);\n" \
+    "    float frame = mod(floor(u_camPos.w * 60.0), 64.0);\n" \
+    "    float jitter = fract(52.9829189 * fract(dot(pix + frame * 5.588238, vec2(0.06711056, 0.00583715))));\n" \
+    "    float prevT = 0.0, prevZ = z0;\n" \
+    "    bool front = true;    // the last sample was in front of the depth buffer: the next one behind it is a crossing\n" \
+    "    for (int i = 0; i < 64; ++i) {\n" \
+    "        if (float(i) >= steps) break;\n" \
+    "        float t = (float(i) + 1.0 - jitter) * dt;\n" \
+    "        vec3 p = wpos + R * ssrRayDistance(len, t, k0, k1);\n" \
+    "        float pz = dot(p - u_camPos.xyz, fwd);\n" \
+    "        bool sky;\n" \
+    "        vec3 s = ssrScene(s0 + dir * t, sky);\n" \
+    "#ifndef AIVERSE_MODEL_SSR\n" \
+    "        if (!sky && s.y <= wpos.y + 0.02) sky = true;   /* water: what lies under the surface is not reflected */\n" \
+    "#endif\n" \
+    "        float behind = pz - dot(s - u_camPos.xyz, fwd);\n" \
+    "        if (sky || behind <= 0.0) { front = true; prevT = t; prevZ = pz; continue; }\n" \
+    "        if (front) {\n" \
+    "            float lo = prevT, hi = t;\n" \
+    "            for (int k = 0; k < 6; ++k) {\n" \
+    "                float m = 0.5 * (lo + hi);\n" \
+    "                vec3 q = wpos + R * ssrRayDistance(len, m, k0, k1);\n" \
+    "                bool qs;\n" \
+    "                vec3 sq = ssrScene(s0 + dir * m, qs);\n" \
+    "                if (!qs && dot(q - sq, fwd) > 0.0) hi = m; else lo = m;\n" \
     "            }\n" \
-    "            vec2 e = min(uv, 1.0 - uv);\n" \
-    "            float edge = smoothstep(0.0, 0.12, min(e.x, e.y));\n" \
-    "            float range = 1.0 - smoothstep(0.6, 1.0, d / u_trace3.x);\n" \
-    "            hit = edge * range;\n" \
-    "            vec2 cuv = u_shadow.x > 0.5 ? vec2(uv.x, 1.0 - uv.y) : uv;\n" \
-    "            return texture(" COLOR ", cuv).rgb;\n" \
+    "            float dh = ssrRayDistance(len, hi, k0, k1);\n" \
+    "            vec3 qh = wpos + R * dh;\n" \
+    "            vec2 huv = s0 + dir * hi;\n" \
+    "            bool hs;\n" \
+    "            vec3 sh = ssrScene(huv, hs);\n" \
+    "            float gap = dot(qh - sh, fwd);\n" \
+    "            /* within the thickness, and in front of the tangent plane of the start: never the start surface itself */\n" \
+    "            if (!hs && gap < u_trace3.y + abs(pz - prevZ) * 0.03125 && dot(sh - wpos, n) > 0.002 + 0.001 * z0) {\n" \
+    "                vec2 e = min(huv, 1.0 - huv);\n" \
+    "                hit = smoothstep(0.0, 0.08, min(e.x, e.y)) * (1.0 - smoothstep(0.7, 1.0, dh / u_trace3.x));\n" \
+    "                vec3 col = ssrColor(huv);\n" \
+    "                float cone = rough * rough * dh * 0.5;   /* world radius of the glossy lobe at the hit */\n" \
+    "                if (cone > 1e-3) {\n" \
+    "                    vec3 side = normalize(cross(fwd, abs(fwd.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));\n" \
+    "                    vec4 cs = u_viewProj * vec4(qh + side * cone, 1.0);\n" \
+    "                    float rad = min(length(cs.xy / max(cs.w, 1e-6) * 0.5 + 0.5 - huv), 0.04);\n" \
+    "                    float a = jitter * 6.2831853;\n" \
+    "                    vec2 o1 = vec2(cos(a), sin(a)) * rad, o2 = vec2(-o1.y, o1.x);\n" \
+    "                    col = (col * 2.0 + ssrColor(huv + o1) + ssrColor(huv - o1) + ssrColor(huv + o2 * 0.5) + ssrColor(huv - o2 * 0.5)) / 6.0;\n" \
+    "                }\n" \
+    "                return col;\n" \
+    "            }\n" \
     "        }\n" \
+    "        front = false; prevT = t; prevZ = pz;\n" \
     "    }\n" \
     "    return vec3(0.0);\n" \
-    "}\n"
+    "}\n" \
+    "vec3 ssrWater(vec3 wpos, vec3 n, vec3 V, out float hit) { return ssrTrace(wpos, n, V, 0.0, hit); }\n"
 
 #define AIVERSE_MSL_SSR \
     "static float3 ssrUnproject(constant U1& f, float2 uv, float d01) {\n" \
     "    float z = (d01 - f.shadow.z) / f.shadow.y;\n" \
-    "    float4 w = f.invViewProj * float4(uv * 2.0 - 1.0, z, 1.0);\n" \
+    "    float4 w = f.invViewProj * float4(uv * 2.0f - 1.0f, z, 1.0f);\n" \
     "    return w.xyz / w.w;\n" \
     "}\n" \
-    "static float3 ssrWater(constant U1& f, texture2d<float> sc, sampler ss, depth2d<float> sdp, sampler sds, float3 wpos, float3 n, float3 V, thread float& hit) {\n" \
-    "    hit = 0.0;\n" \
-    "    if (f.trace2.w < 0.5) return float3(0.0);\n" \
+    "static float2 ssrTexUv(constant U1& f, float2 uv) { return f.shadow.x > 0.5f ? float2(uv.x, 1.0f - uv.y) : uv; }\n" \
+    "static float3 ssrScene(constant U1& f, depth2d<float> sdp, sampler sds, float2 uv, thread bool& sky) {\n" \
+    "    float d = sdp.sample(sds, ssrTexUv(f, uv));\n" \
+    "    sky = d >= 0.9999f;\n" \
+    "    return ssrUnproject(f, uv, d);\n" \
+    "}\n" \
+    "static float ssrRayDistance(float len, float t, float k0, float k1) { return len * t * k1 / max(mix(k0, k1, t), 1e-8f); }\n" \
+    "static float3 ssrColor(constant U1& f, texture2d<float> sc, sampler ss, float2 uv) {\n" \
+    "    float3 c = max(sc.sample(ss, ssrTexUv(f, clamp(uv, float2(0.0f), float2(1.0f)))).rgb, float3(0.0f));\n" \
+    "    float l = dot(c, float3(0.2126f, 0.7152f, 0.0722f));\n" \
+    "    return l > 32.0f ? c * (32.0f / l) : c;\n" \
+    "}\n" \
+    "static float3 ssrTrace(constant U1& f, texture2d<float> sc, sampler ss, depth2d<float> sdp, sampler sds, float3 wpos, float3 n, float3 V, float rough, thread float& hit) {\n" \
+    "    hit = 0.0f;\n" \
+    "    if (f.trace2.w < 0.5f) return float3(0.0f);\n" \
     "    float3 R = reflect(-V, n);\n" \
-    "#ifndef AIVERSE_MODEL_SSR\n    if (R.y <= 0.01) return float3(0.0);\n#endif\n" \
+    "#ifndef AIVERSE_MODEL_SSR\n" \
+    "    if (R.y <= 0.01f) return float3(0.0f);\n" \
+    "#endif\n" \
     "    float3 fwd = f.trace2.xyz;\n" \
-    "    int steps = int(f.trace3.z);\n" \
-    "    float d = 0.0, stepLen = f.trace3.x / float(steps) * 0.35, growth = 1.12;\n" \
-    "    float prevD = 0.0;\n" \
-    "    float2 uv = float2(0.0);\n" \
-    "    for (int i = 0; i < 24; ++i) {\n" \
-    "        if (i >= steps) break;\n" \
-    "        prevD = d; d += stepLen; stepLen *= growth;\n" \
-    "        float3 p = wpos + R * d;\n" \
-    "        float4 cp = f.viewProj * float4(p, 1.0);\n" \
-    "        if (cp.w <= 0.0) break;\n" \
-    "        float3 ndc = cp.xyz / cp.w;\n" \
-    "        uv = ndc.xy * 0.5 + 0.5;\n" \
-    "        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;\n" \
-    "        float2 tuv = f.shadow.x > 0.5 ? float2(uv.x, 1.0 - uv.y) : uv;\n" \
-    "        float sd = sdp.sample(sds, tuv);\n" \
-    "        if (sd >= 0.9999) continue;\n" \
-    "        float3 s = ssrUnproject(f, uv, sd);\n" \
-    "#ifndef AIVERSE_MODEL_SSR\n        if (s.y <= wpos.y + 0.02) continue;\n#endif\n" \
-    "        float dp = dot(p - f.camPos.xyz, fwd), ds = dot(s - f.camPos.xyz, fwd);\n" \
-    "        if (ds < dp) {\n" \
-    "            if (dp - ds > f.trace3.y + (d - prevD)) break;\n" \
-    "            float lo = prevD, hi = d;\n" \
-    "            for (int k = 0; k < 4; ++k) {\n" \
-    "                float m = (lo + hi) * 0.5;\n" \
-    "                float3 q = wpos + R * m;\n" \
-    "                float4 cq = f.viewProj * float4(q, 1.0);\n" \
-    "                float2 quv = cq.xy / cq.w * 0.5 + 0.5;\n" \
-    "                float2 qt = f.shadow.x > 0.5 ? float2(quv.x, 1.0 - quv.y) : quv;\n" \
-    "                float qd = sdp.sample(sds, qt);\n" \
-    "                float3 qs = ssrUnproject(f, quv, qd);\n" \
-    "                if (dot(qs - f.camPos.xyz, fwd) < dot(q - f.camPos.xyz, fwd)) { hi = m; uv = quv; } else lo = m;\n" \
+    "    float len = f.trace3.x;\n" \
+    "    float rz = dot(R, fwd), z0 = dot(wpos - f.camPos.xyz, fwd);\n" \
+    "    if (rz < -1e-4f) len = min(len, max(z0 - 0.05f, 0.0f) / -rz * 0.98f);\n" \
+    "    if (len < 1e-3f) return float3(0.0f);\n" \
+    "    float4 c0 = f.viewProj * float4(wpos, 1.0f), c1 = f.viewProj * float4(wpos + R * len, 1.0f);\n" \
+    "    if (c0.w <= 1e-6f || c1.w <= 1e-6f) return float3(0.0f);\n" \
+    "    float k0 = 1.0f / c0.w, k1 = 1.0f / c1.w;\n" \
+    "    float2 s0 = c0.xy * k0 * 0.5f + 0.5f, dir = c1.xy * k1 * 0.5f + 0.5f - s0;\n" \
+    "    float tEnd = 1.0f;\n" \
+    "    if (dir.x > 1e-6f) tEnd = min(tEnd, (1.0f - s0.x) / dir.x); else if (dir.x < -1e-6f) tEnd = min(tEnd, -s0.x / dir.x);\n" \
+    "    if (dir.y > 1e-6f) tEnd = min(tEnd, (1.0f - s0.y) / dir.y); else if (dir.y < -1e-6f) tEnd = min(tEnd, -s0.y / dir.y);\n" \
+    "    float2 size = float2(float(sdp.get_width()), float(sdp.get_height()));\n" \
+    "    float spanPx = length(dir * size) * max(tEnd, 0.0f);\n" \
+    "    if (spanPx < 2.0f) return float3(0.0f);\n" \
+    "    float steps = clamp(ceil(spanPx * 0.5f), 4.0f, clamp(f.trace3.z, 4.0f, 64.0f));\n" \
+    "    float dt = tEnd / steps;\n" \
+    "    float2 pix = floor(s0 * size);\n" \
+    "    float frame = fmod(floor(f.camPos.w * 60.0f), 64.0f);\n" \
+    "    float jitter = fract(52.9829189f * fract(dot(pix + frame * 5.588238f, float2(0.06711056f, 0.00583715f))));\n" \
+    "    float prevT = 0.0f, prevZ = z0;\n" \
+    "    bool front = true;\n" \
+    "    for (int i = 0; i < 64; ++i) {\n" \
+    "        if (float(i) >= steps) break;\n" \
+    "        float t = (float(i) + 1.0f - jitter) * dt;\n" \
+    "        float3 p = wpos + R * ssrRayDistance(len, t, k0, k1);\n" \
+    "        float pz = dot(p - f.camPos.xyz, fwd);\n" \
+    "        bool sky;\n" \
+    "        float3 s = ssrScene(f, sdp, sds, s0 + dir * t, sky);\n" \
+    "#ifndef AIVERSE_MODEL_SSR\n" \
+    "        if (!sky && s.y <= wpos.y + 0.02f) sky = true;\n" \
+    "#endif\n" \
+    "        float behind = pz - dot(s - f.camPos.xyz, fwd);\n" \
+    "        if (sky || behind <= 0.0f) { front = true; prevT = t; prevZ = pz; continue; }\n" \
+    "        if (front) {\n" \
+    "            float lo = prevT, hi = t;\n" \
+    "            for (int k = 0; k < 6; ++k) {\n" \
+    "                float m = 0.5f * (lo + hi);\n" \
+    "                float3 q = wpos + R * ssrRayDistance(len, m, k0, k1);\n" \
+    "                bool qs;\n" \
+    "                float3 sq = ssrScene(f, sdp, sds, s0 + dir * m, qs);\n" \
+    "                if (!qs && dot(q - sq, fwd) > 0.0f) hi = m; else lo = m;\n" \
     "            }\n" \
-    "            float2 e = min(uv, 1.0 - uv);\n" \
-    "            float edge = smoothstep(0.0, 0.12, min(e.x, e.y));\n" \
-    "            float range = 1.0 - smoothstep(0.6, 1.0, d / f.trace3.x);\n" \
-    "            hit = edge * range;\n" \
-    "            float2 cuv = f.shadow.x > 0.5 ? float2(uv.x, 1.0 - uv.y) : uv;\n" \
-    "            return sc.sample(ss, cuv).rgb;\n" \
+    "            float dh = ssrRayDistance(len, hi, k0, k1);\n" \
+    "            float3 qh = wpos + R * dh;\n" \
+    "            float2 huv = s0 + dir * hi;\n" \
+    "            bool hs;\n" \
+    "            float3 sh = ssrScene(f, sdp, sds, huv, hs);\n" \
+    "            float gap = dot(qh - sh, fwd);\n" \
+    "            if (!hs && gap < f.trace3.y + abs(pz - prevZ) * 0.03125f && dot(sh - wpos, n) > 0.002f + 0.001f * z0) {\n" \
+    "                float2 e = min(huv, 1.0f - huv);\n" \
+    "                hit = smoothstep(0.0f, 0.08f, min(e.x, e.y)) * (1.0f - smoothstep(0.7f, 1.0f, dh / f.trace3.x));\n" \
+    "                float3 col = ssrColor(f, sc, ss, huv);\n" \
+    "                float cone = rough * rough * dh * 0.5f;\n" \
+    "                if (cone > 1e-3f) {\n" \
+    "                    float3 side = normalize(cross(fwd, abs(fwd.y) < 0.99f ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f)));\n" \
+    "                    float4 cs = f.viewProj * float4(qh + side * cone, 1.0f);\n" \
+    "                    float rad = min(length(cs.xy / max(cs.w, 1e-6f) * 0.5f + 0.5f - huv), 0.04f);\n" \
+    "                    float a = jitter * 6.2831853f;\n" \
+    "                    float2 o1 = float2(cos(a), sin(a)) * rad, o2 = float2(-o1.y, o1.x);\n" \
+    "                    col = (col * 2.0f + ssrColor(f, sc, ss, huv + o1) + ssrColor(f, sc, ss, huv - o1) +\n" \
+    "                           ssrColor(f, sc, ss, huv + o2 * 0.5f) + ssrColor(f, sc, ss, huv - o2 * 0.5f)) / 6.0f;\n" \
+    "                }\n" \
+    "                return col;\n" \
+    "            }\n" \
     "        }\n" \
+    "        front = false; prevT = t; prevZ = pz;\n" \
     "    }\n" \
-    "    return float3(0.0);\n" \
+    "    return float3(0.0f);\n" \
+    "}\n" \
+    "static float3 ssrWater(constant U1& f, texture2d<float> sc, sampler ss, depth2d<float> sdp, sampler sds, float3 wpos, float3 n, float3 V, thread float& hit) {\n" \
+    "    return ssrTrace(f, sc, ss, sdp, sds, wpos, n, V, 0.0f, hit);\n" \
     "}\n"
 
 
