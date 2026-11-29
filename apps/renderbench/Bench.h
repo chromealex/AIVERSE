@@ -298,6 +298,9 @@ struct Bench {
             renderer.setMaterialQuality(materialQuality);
             report.set("materialQuality",Json::string(materialQuality==MaterialQuality::Low?"low":materialQuality==MaterialQuality::Medium?"medium":"high"));
             renderer.setTraceEnabled(options.profile=="full");renderer.setModelReflectionsEnabled(options.profile=="full");
+            // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
+            renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
+            report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
             renderer.lights.setQuality(luma.enabled||options.profile=="low"||(additions.lights.empty()&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
             // "look": presentation-only overrides applied after the light-cache key (sun/sky colours,
             // fog and runtime GI radiance are not bake inputs), so caches survive look tuning.
@@ -541,6 +544,13 @@ struct Bench {
             r.set("instancedModelDraws",Json::number(int64_t(stats.instancedDraws)));
             Json lods=Json::array();for(auto n:stats.lodNodes)lods.push(Json::number(int64_t(n)));r.set("modelLodNodes",lods);
             r.set("postPasses",Json::number(int64_t(post.stats().passes+screen.passCount())));
+            if(!renderer.planarMirrors().empty()) {
+                const auto& pm=renderer.planarMirrorStats();
+                r.set("planarMirrorActive",pm.active>=0?Json::string(renderer.planarMirrors()[size_t(pm.active)].id):Json());
+                r.set("planarMirrorCandidates",Json::number(int64_t(pm.candidates)));
+                r.set("planarMirrorPixels",Json::number(int64_t(pm.width)*pm.height));
+                r.set("planarMirrorCpuMs",Json::number(double(pm.ms),4));
+            }
             if(water.configuredSurfaces()) {
                 const auto& wd=water.scene().drawStats();const auto& ws=water.scene().stats();
                 r.set("nereidWaterDraws",Json::number(int64_t(wd.draws)));

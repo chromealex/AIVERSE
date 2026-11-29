@@ -47,3 +47,21 @@ arm64 OFF/ON/OFF measurement. Separate load/convergence from submitted CPU/GPU
 frames; background builds invalidate isolated performance claims. Experimental
 ICB stays OFF by default. Android/Vulkan hardware parity is unverified until an
 actual device run; shader compilation is not hardware acceptance.
+
+## Planar mirrors (exact reflections on any plane)
+
+For a real mirror (wall, ceiling, any orientation) use the engine's planar mirrors, not SSR or
+a glossy material: `Renderer3D::setPlanarMirrors(std::vector<PlanarMirror>)` with data from
+`planar_mirror::parse` (`engine/render/PlanarMirror.h`). Recipe/scene key `"planarMirrors"`:
+`[{ "id", "center": [x,y,z], "normal": [x,y,z] (reflecting side), "up": [0,1,0], "size": [w,h],
+"tint": [r,g,b] (reflectance, ~0.9), "resolutionScale": 0.25..1 (default 0.5), "maxDistance": m,
+"minScreenFraction" }]`. Each frame the most visible mirror gets one extra scene pass (opaque and
+translucent meshes/models, light glows) from the mirrored camera with an oblique near plane on
+the mirror, scissored to its screen box; mirrors behind the camera, off screen, too small or
+beyond `maxDistance` cost nothing. Put a backing panel (e.g. a polished PBR material) at least
+1 cm behind the rectangle and a frame proud of it: the panel shows whenever the pass is skipped.
+Not mirrored: custom renderers (terrain, sprites), SpectraFX particles, PRISMA sky (clear colour
+instead). Only one mirror per frame; water keeps its own horizontal path (`Renderer3DReflect.cpp`).
+Stats: `Renderer3D::planarMirrorStats()`; renderbench rows `planarMirror*`. Example:
+`tools/renderbench/museum_showcase.py` hall 4. Test: `aiverse_planar_mirror --unit` and
+`aiverse_planar_mirror <prefix>` (real backend). No MCP/Studio authoring yet.

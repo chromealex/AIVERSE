@@ -21,6 +21,7 @@
 #include "../gfx/Gfx.h"
 #include "../gfx/VirtualTextureFeedbackPass.h"
 #include "Lights.h"
+#include "PlanarMirror.h"
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
 #include "PrismaMotionTextureInput.h"
@@ -1605,6 +1606,11 @@ public:
     // projected pixels in the mirrored view. 0 = draw everything.
     void setReflectionCullPixels(float px) { reflectionCullPixels_=std::isfinite(px)?std::clamp(px,0.f,4096.f):0.f; }
     float reflectionCullPixels() const { return reflectionCullPixels_; }
+    // Planar mirrors (PlanarMirror.h, Renderer3DMirror.cpp): persistent scene data, any game.
+    // Each frame the most visible mirror gets one extra scene pass at its resolutionScale.
+    void setPlanarMirrors(std::vector<PlanarMirror> mirrors) { planarMirrors_=std::move(mirrors); }
+    const std::vector<PlanarMirror>& planarMirrors() const { return planarMirrors_; }
+    const PlanarMirrorStats& planarMirrorStats() const { return mirrorStats_; }
     float modelLodFadeWidth() const { return modelLodFadeWidth_; }
 
     // Native renderer hosts may choose different instancing/indirect/LOD
@@ -1788,6 +1794,11 @@ private:
 
     void renderReflection();        // water planar reflection (Renderer3DReflect.cpp, lighting agent)
     void renderSpotShadow();        // depth of the casters seen from the main spot light (same file)
+    // planar mirrors (Renderer3DMirror.cpp): reflection pass before the main pass, surface after the opaque scene
+    bool initPlanarMirrors();
+    void renderPlanarMirrors();
+    void drawPlanarMirrorSurface();
+    void shutdownPlanarMirrors();
     void computeShadowMatrix(const Camera3D& cam, float aspect);
     void uploadFrameUniforms(bool forShadow);
     // trace tier (Renderer3DTrace.cpp)
@@ -1875,6 +1886,15 @@ private:
     // Reset every beginScene; secondary elevations use SSR/environment only.
     bool reflectionPlaneValid_ = false;
     float reflectionPlaneY_ = 0.f;
+    // planar mirrors
+    std::vector<PlanarMirror> planarMirrors_;
+    PlanarMirrorStats mirrorStats_;
+    gfx::TextureHandle mirrorColor_{}, mirrorDepth_{};
+    int mirrorW_ = 0, mirrorH_ = 0;
+    bool mirrorLinear_ = false, mirrorReady_ = false, planarMirrorPass_ = false, mirrorInitTried_ = false;
+    gfx::ShaderHandle mirrorShader_{};
+    gfx::PipelineHandle mirrorPipe_{};
+    gfx::BufferHandle mirrorVB_{};
     gfx::TextureHandle modelEnvironment_{};
     float modelEnvironmentRotation_=0.f,modelEnvironmentIntensity_=1.f;
     bool modelReflections_ = false; // opt-in opaque PBR SSR; High trace + HDR only
