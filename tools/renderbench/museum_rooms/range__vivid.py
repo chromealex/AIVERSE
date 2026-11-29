@@ -142,7 +142,8 @@ def build(hall, ctx):
             fu, fv = u + 0.47 * math.sin(math.radians(face)), v + 0.47 * math.cos(math.radians(face))
             name = pkg["name"].capitalize()
             _panel(ctx, f"vivid_{pkg['name']}", f"{name} · MetaHuman",
-                   ["Кожа, глаза, волосы: материалы VIVID", "51 ARKit-канал: моргание, взгляд, мимика"],
+                   ["Кожа, глаза, волосы: материалы VIVID", "51 ARKit-канал: моргание, взгляд, мимика",
+                    "MetaHuman © Epic Games, Inc."],
                    (230, 170, 120), 0.40, 0.225, fu, 0.55, fv, face)
             stand = [round(x, 4) for x in ctx.local(u, PEDESTAL_H, v)]
             fallback = dict(common, kind="figure", edit=WALKERS[k % 2][1], outfit=WALKERS[k % 2][2], standOn=stand)
@@ -160,7 +161,11 @@ def build(hall, ctx):
 
     # Sign on the wall behind the arc, above the heads.
     half = hall["size"]["width"] / 2
-    _panel(ctx, "vivid", SIGN[0], SIGN[1], SIGN[2], 2.4, 1.35, cu, 2.78, -half + 0.05, 0.0)
+    sign_lines = list(SIGN[1])
+    if packages:
+        # Credit for the MetaHuman characters (Epic Games MetaHuman licence) on the hall's main sign.
+        sign_lines.append("Персонажи MetaHuman © Epic Games, Inc.")
+    _panel(ctx, "vivid", SIGN[0], sign_lines, SIGN[2], 2.4, 1.35, cu, 2.78, -half + 0.05, 0.0)
 
     # No new point lights (the museum is at the 32-light grid maximum). The hall's own front-left light
     # (range-0, u 6 / v -3 / 3 m) is moved over the arc centre, lower and nearer the faces, as the key

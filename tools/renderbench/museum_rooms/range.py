@@ -193,7 +193,11 @@ def build(hall, ctx):
     # Credits sign on the right wall near the counter.
     lines = []
     for wpn in WEAPONS:
-        lines.append(f"«{wpn['title']}» — {wpn['author']}")
+        # Long multi-author credits go on their own line under the title, so nothing is cut at the edge.
+        if len(wpn["title"]) + len(wpn["author"]) > 60:
+            lines += [f"«{wpn['title']}»", f"    {wpn['author']}"]
+        else:
+            lines.append(f"«{wpn['title']}» — {wpn['author']}")
     lines += ["Лицензия CC BY 4.0, модели с sketchfab.com.", "Мишени реагируют на место попадания:",
               "верх — падает, край — вращается, низ — качается."]
     uri = sign_png(ctx, "range_credits", "Зал 6 · Стрельбище", lines, (230, 120, 60), size=(1800, 900), small=40)
