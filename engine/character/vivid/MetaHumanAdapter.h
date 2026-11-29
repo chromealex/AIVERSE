@@ -36,6 +36,20 @@ struct MetaHumanReport {
 };
 MetaHumanReport adaptMetaHuman(const render::Model& model);
 
+struct HumanAppearance;
+// metahuman-to-glb companion material spec (mh_materials.json:
+// {materials:[{material_name, kind: skin|hair|cloth|..., face_slot?, params{...}}]}).
+// Adds the material roles it names to `look` (skin, hair, cloth, eyelashes ->
+// lashes, eye materials with params.eye_pole_uv -> eyes) and, for cloth, replaces
+// the UE packed region mask in the glTF colour slot with the authored uniform
+// diffuse_color_1 / roughness / metallic (the uniform-cloth fallback of
+// tools/vivid-dna-import/prepare_full_character.cjs). Unknown materials and
+// malformed entries are skipped. Returns the number of matched materials.
+int applyMetaHumanMaterialSpec(render::Model& model,const Json& spec,HumanAppearance& look);
+// Make the report's hidden materials (eye shell/edge, saliva, cartilage)
+// fully transparent and shadowless; returns how many were hidden.
+int hideMetaHumanMaterials(render::Model& model,const MetaHumanReport& report);
+
 // Presentation-only runtime drivers for a MetaHuman skeleton (NOT RigLogic):
 //  - "<bone>_half_<side>" joints follow half of their base joint's rotation;
 //  - "lowerarm_twist_0N_<side>" share the hand's roll (N/3);

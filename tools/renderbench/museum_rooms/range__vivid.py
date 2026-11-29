@@ -11,10 +11,18 @@ Front area: u 0..12, v -6..6, floor 1.125 m (hall-local y 0), door at u 0, v 0.
 Streaming: the humans follow hall 6's cell "hall-range" (museum_showcase.streamed_halls; the draw-only
 signs and plaques land in detail_range.gltf of the same cell).
 """
+import json
 import math
+import os
 
 import __main__ as show   # museum_showcase run as a script: its sign_texture() renders the panels
 
+PREFERRED = ("ada", "taro", "bo", "bruce")          # gallery order of local MetaHuman packages
+WALKER_PREFERRED = ("bruce", "taro", "bo", "ada")   # walkers: bodies that rig cleanly first
+PEDESTAL_H = 0.12                                   # MetaHumans stand on low round pedestals
+# Per-package VIVID look values (HumanAppearance keys; empty = the export's own look under VIVID BRDFs).
+LOOKS = {"ada": {"skin.roughness": 0.55, "eyes.tearFilm": 0.8}, "taro": {"skin.roughness": 0.6},
+         "bo": {"skin.roughness": 0.58}, "bruce": {"skin.roughness": 0.66, "hair.gray": 0.15}}
 ARC_CENTRE = (6.2, -1.7)          # (u, v): the key light hangs above it; busts face it
 ARC_RADIUS = 2.75
 ARC_ANGLES = (-51.0, -17.0, 17.0, 51.0)
@@ -73,6 +81,21 @@ SIGN = ("VIVID · цифровые люди",
         (230, 170, 120))
 
 
+def cylinder(radius, height, sides):
+    """Closed vertical cylinder centred at the origin (pedestal)."""
+    import museum_arch as A
+    m = A.Tris()
+    for i in range(sides):
+        a0, a1 = 2 * math.pi * i / sides, 2 * math.pi * (i + 1) / sides
+        p = lambda a, y: [radius * math.cos(a), y, radius * math.sin(a)]
+        n0, n1 = [math.cos(a0), 0, math.sin(a0)], [math.cos(a1), 0, math.sin(a1)]
+        h = height / 2
+        m.quad(p(a0, -h), p(a1, -h), p(a1, h), p(a0, h), (n0, n1, n1, n0))
+        m.tri([0, h, 0], p(a1, h), p(a0, h), [0, 1, 0])
+        m.tri([0, -h, 0], p(a0, -h), p(a1, -h), [0, -1, 0])
+    return m
+
+
 def _panel(ctx, name, title, lines, accent, w, h, u, y, v, yaw):
     uri = show.sign_texture(name, title, lines, accent)
     panel = ctx.Tris()
@@ -87,35 +110,74 @@ def _panel(ctx, name, title, lines, accent, w, h, u, y, v, yaw):
             yaw, collide=False)
 
 
+def metahuman_packages():
+    """Local MetaHuman packages prepared by tools/renderbench/museum_metahumans.py (never in the repository):
+    $AIVERSE_MUSEUM_METAHUMANS/index.json -> [{"name", "model", "materials"?}], ordered by PREFERRED then name."""
+    folder = os.environ.get("AIVERSE_MUSEUM_METAHUMANS", "")
+    index = os.path.join(folder, "index.json") if folder else ""
+    if not index or not os.path.isfile(index):
+        return []
+    items = [e for e in json.load(open(index)).get("packages", []) if os.path.isfile(e.get("model", ""))]
+    rank = {n: i for i, n in enumerate(PREFERRED)}
+    return sorted(items, key=lambda e: (rank.get(e["name"], len(rank)), e["name"]))
+
+
 def build(hall, ctx):
     humans, portraits = [], []
     cu, cv = ARC_CENTRE
+    packages = metahuman_packages()
     for k, (hid, title, caption, edit) in enumerate(PORTRAITS):
         a = math.radians(ARC_ANGLES[k])
         u, v = cu + ARC_RADIUS * math.sin(a), cv - ARC_RADIUS * math.cos(a)
         # Facing the arc centre: local +Z of the plinth / plaque points to (cu, cv).
         face = math.degrees(math.atan2(cu - u, cv - v))           # angle from +v towards +u
-        ctx.add(f"VividPlinth{k}", ctx.box(0.46, PLINTH_H, 0.46), "stone", u, PLINTH_H / 2, v, face)
-        ctx.add(f"VividSocle{k}", ctx.box(0.30, 0.035, 0.30), "dark", u, PLINTH_H + 0.0175, v, face, collide=False)
         fu, fv = u + 0.232 * math.sin(math.radians(face)), v + 0.232 * math.cos(math.radians(face))
-        _panel(ctx, f"vivid_{hid}", title, [caption], (230, 170, 120), 0.40, 0.225, fu, 1.0, fv, face)
-        base = ctx.local(u, PLINTH_H + 0.035, v)
         world_face = [ctx.local(cu, 0, cv)[i] - ctx.local(u, 0, v)[i] for i in (0, 2)]
         yaw = math.degrees(math.atan2(world_face[0], world_face[1]))   # renderbench: model +Z = face
-        humans.append({"id": hid, "kind": "bust", "edit": edit, "seed": edit["set"]["seed"], "expressions": True,
-                       "expressionPeriod": 22 + 3 * k, "base": [round(x, 4) for x in base], "yawDegrees": round(yaw, 3),
-                       "headHeight": 0.235})
+        common = {"seed": edit["set"]["seed"], "expressions": True, "expressionPeriod": 22 + 3 * k, "yawDegrees": round(yaw, 3)}
+        if k < len(packages):
+            # A MetaHuman standing on a low round pedestal; the procedural figure is its fallback.
+            pkg = packages[k]
+            ctx.add(f"VividPedestal{k}", cylinder(0.42, PEDESTAL_H, 32), "stone", u, PEDESTAL_H / 2, v, face)
+            fu, fv = u + 0.47 * math.sin(math.radians(face)), v + 0.47 * math.cos(math.radians(face))
+            name = pkg["name"].capitalize()
+            _panel(ctx, f"vivid_{pkg['name']}", f"{name} · MetaHuman",
+                   ["Кожа, глаза, волосы: материалы VIVID", "51 ARKit-канал: моргание, взгляд, мимика"],
+                   (230, 170, 120), 0.40, 0.225, fu, 0.55, fv, face)
+            stand = [round(x, 4) for x in ctx.local(u, PEDESTAL_H, v)]
+            fallback = dict(common, kind="figure", edit=WALKERS[k % 2][1], outfit=WALKERS[k % 2][2], standOn=stand)
+            humans.append(dict(common, id=f"mh-{pkg['name']}", kind="imported", package=pkg["model"],
+                               materials=pkg.get("materials", ""), look=LOOKS.get(pkg["name"], {}), standOn=stand,
+                               fallback=fallback))
+            portraits.append({"id": f"mh-{pkg['name']}", "package": pkg["name"], "u": round(u, 3), "v": round(v, 3)})
+            continue
+        ctx.add(f"VividPlinth{k}", ctx.box(0.46, PLINTH_H, 0.46), "stone", u, PLINTH_H / 2, v, face)
+        ctx.add(f"VividSocle{k}", ctx.box(0.30, 0.035, 0.30), "dark", u, PLINTH_H + 0.0175, v, face, collide=False)
+        _panel(ctx, f"vivid_{hid}", title, [caption], (230, 170, 120), 0.40, 0.225, fu, 1.0, fv, face)
+        base = ctx.local(u, PLINTH_H + 0.035, v)
+        humans.append(dict(common, id=hid, kind="bust", edit=edit, base=[round(x, 4) for x in base], headHeight=0.235))
         portraits.append({"id": hid, "u": round(u, 3), "v": round(v, 3)})
 
     # Sign on the wall behind the arc, above the heads.
     half = hall["size"]["width"] / 2
     _panel(ctx, "vivid", SIGN[0], SIGN[1], SIGN[2], 2.4, 1.35, cu, 2.78, -half + 0.05, 0.0)
 
-    # Key light above the arc centre (busts face it) and a cool rim light behind the busts.
-    # Small baked cube shadows (the plinths only; the humans are dynamic): the 4 M texel point-shadow
-    # atlas is nearly full (64 px = 25 k texels per light, 128 px default = 98 k).
-    ctx.light(cu, 2.35, cv + 0.2, color=(1.0, 0.9, 0.8), radius=4.8, intensity=2.6, light_id="vivid-key")["shadowResolution"] = 64
-    ctx.light(cu, 2.55, cv - 3.55, color=(0.72, 0.84, 1.0), radius=4.2, intensity=2.0, light_id="vivid-rim")["shadowResolution"] = 48
+    # No new point lights (the museum is at the 32-light grid maximum). The hall's own front-left light
+    # (range-0, u 6 / v -3 / 3 m) is moved over the arc centre, lower and nearer the faces, as the key
+    # light; the dark wall behind gets two vertical emissive light bars as a visible backlight.
+    key = ctx.local(cu, 2.45, cv + 0.25)
+    moved = None
+    for l in ctx._lights:
+        if l.get("room") == "range" and max(abs(x - y) for x, y in zip(l["position"], ctx.local(6.0, 3.0, -3.0))) < 1e-3:
+            l["position"] = [round(x, 4) for x in key]
+            l["color"] = [1.0, 0.92, 0.84]
+            l["radius"] = 6.5
+            moved = l
+            break
+    for side in (-1, 1):
+        bar = ctx.Tris()
+        bar.quad([-0.03, -0.9, 0], [0.03, -0.9, 0], [0.03, 0.9, 0], [-0.03, 0.9, 0], [0, 0, 1])
+        ctx.add(f"VividBacklightLed{'LR'[side > 0]}", bar, "led", cu + side * 1.55, 1.65, -half + 0.03, 0.0, collide=False, emissive=True)
 
     # Walkers: closed oval in the right half of the front area, two stops per lap.
     wu, wv = WALK_CENTRE
@@ -125,21 +187,30 @@ def build(hall, ctx):
         t = 2 * math.pi * i / 12
         p = ctx.local(wu + au * math.cos(t), 0, wv + av * math.sin(t))
         points.append([round(p[0], 4), round(p[2], 4)])
-    for hid, edit, outfit, phase in WALKERS:
-        humans.append({"id": hid, "kind": "figure", "edit": edit, "seed": edit["set"]["seed"], "outfit": outfit,
-                       "floorY": hall["floorY"], "expressions": False,
-                       "path": {"points": points, "speed": 1.15, "cycleSeconds": 1.1, "offset": round(phase * 22.0, 3),
-                                "stops": [{"at": 0.0, "seconds": 3.5, "lookYawDegrees": 70},
-                                          {"at": 0.5, "seconds": 3.5, "lookYawDegrees": -70}]}})
+    walkers = sorted(packages, key=lambda e: WALKER_PREFERRED.index(e["name"]) if e["name"] in WALKER_PREFERRED else 99)
+    for i, (hid, edit, outfit, phase) in enumerate(WALKERS):
+        entry = {"id": hid, "kind": "figure", "edit": edit, "seed": edit["set"]["seed"], "outfit": outfit,
+                 "floorY": hall["floorY"], "expressions": False,
+                 "path": {"points": points, "speed": 1.15, "cycleSeconds": 1.1, "offset": round(phase * 22.0, 3),
+                          "stops": [{"at": 0.0, "seconds": 3.5, "lookYawDegrees": 70},
+                                    {"at": 0.5, "seconds": 3.5, "lookYawDegrees": -70}]}}
+        if walkers:   # a MetaHuman walks the loop with the same path; the procedural figure is the fallback
+            pkg = walkers[i % len(walkers)]
+            entry = {"id": f"{hid}-{pkg['name']}", "kind": "imported", "package": pkg["model"], "materials": pkg.get("materials", ""),
+                     "look": LOOKS.get(pkg["name"], {}), "seed": entry["seed"] + 1, "expressions": False,
+                     "floorY": hall["floorY"], "path": entry["path"], "fallback": entry}
+        humans.append(entry)
 
-    ctx.camera("Hall6-VIVID-Portraits", (cu, 1.65, cv + 2.2), (cu, 1.45, cv - 2.6), fov=50)
-    ctx.camera("Hall6-VIVID-Lena", (cu + ARC_RADIUS * math.sin(math.radians(ARC_ANGLES[0])) * 0.55 + cu * 0.45,
-                                    1.6, cv - ARC_RADIUS * math.cos(math.radians(ARC_ANGLES[0])) * 0.55 + cv * 0.45),
-               (cu + ARC_RADIUS * math.sin(math.radians(ARC_ANGLES[0])), 1.55,
-                cv - ARC_RADIUS * math.cos(math.radians(ARC_ANGLES[0]))), fov=35)
+    ctx.camera("Hall6-VIVID-Portraits", (cu, 1.65, cv + 2.2), (cu, 1.35 if packages else 1.45, cv - 2.6), fov=50 if not packages else 58)
+    # Close-up of the first portrait (a MetaHuman's face is ~1.7 m up on its pedestal, a bust's ~1.6 m).
+    a0 = math.radians(ARC_ANGLES[0])
+    head_y = PEDESTAL_H + 1.58 if packages else 1.6
+    ctx.camera("Hall6-VIVID-Closeup", (cu + ARC_RADIUS * math.sin(a0) * 0.55 + cu * 0.45, head_y,
+                                       cv - ARC_RADIUS * math.cos(a0) * 0.55 + cv * 0.45),
+               (cu + ARC_RADIUS * math.sin(a0), head_y - 0.05, cv - ARC_RADIUS * math.cos(a0)), fov=35)
     ctx.camera("Hall6-VIVID-Walkers", (1.0, 1.65, -0.5), (wu, 1.0, wv), fov=55)
     # "recipe": top-level renderbench recipe keys (museum_showcase merges them into scene.json).
-    return {"portraits": portraits, "walkLoop": {"centre": list(WALK_CENTRE), "axes": list(WALK_AXES)},
-            "lights": ["range-vivid-key", "range-vivid-rim"],
+    return {"portraits": portraits, "metahumans": [p["name"] for p in packages], "walkLoop": {"centre": list(WALK_CENTRE), "axes": list(WALK_AXES)},
+            "keyLight": "moved hall light range-0" if moved else "hall light range-0 not found (unchanged)",
             "recipe": {"vivid": {"groomQuality": "high", "cardHalfWidthMeters": 0.009, "cell": "hall-range",
                                  "humans": humans}}}

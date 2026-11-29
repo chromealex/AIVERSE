@@ -79,6 +79,49 @@ Json MetaHumanReport::toJson() const {
     j.set("skins",Json::number(int64_t(skins)));j.set("lodLevels",Json::number(int64_t(lodLevels)));j.set("notes",arr(notes));
     return j;
 }
+int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance& look) {
+    if(!spec.isObject()||!spec["materials"].isArray())return 0;
+    int matched=0;
+    for(auto& mat:m.materials) {
+        std::string original=mat.name;
+        if(original.size()>15&&original.ends_with("__coverage_core"))original.resize(original.size()-15);
+        const Json* entry=nullptr;
+        for(const auto& e:spec["materials"].items())if(e["material_name"].isString()&&e.getStr("material_name")==original){entry=&e;break;}
+        if(!entry)continue;
+        ++matched;
+        const std::string kind=(*entry)["kind"].isString()?entry->getStr("kind"):"";
+        const auto& params=(*entry)["params"];
+        std::string role;
+        if(kind=="skin")role="skin";
+        else if(kind=="hair")role="hair";
+        else if(kind=="cloth")role="cloth";
+        else if((*entry)["face_slot"].isString()&&entry->getStr("face_slot")=="eyelashes")role="lashes";
+        else if(params.isObject()&&params.has("eye_pole_uv"))role="eyes";
+        if(!role.empty())look.materials[mat.name]=role;
+        if(kind=="cloth"&&params.isObject()) {
+            const auto& c=params["diffuse_color_1"];
+            bool ok=c.isArray()&&c.size()==4;
+            for(std::size_t i=0;ok&&i<4;++i)ok=c[i].isNumber()&&std::isfinite(c[i].toDouble());
+            if(ok&&params["roughness"].isNumber()&&std::isfinite(params["roughness"].toDouble())) {
+                mat.baseTex=-1;mat.mrTex=-1;
+                mat.baseColor={float(c[0].toDouble()),float(c[1].toDouble()),float(c[2].toDouble()),1};
+                mat.roughness=std::clamp(float(params["roughness"].toDouble()),0.02f,1.0f);
+                mat.metallic=std::clamp(float(params["metallic"].toDouble(0)),0.0f,1.0f);
+            }
+        }
+    }
+    return matched;
+}
+int hideMetaHumanMaterials(render::Model& m,const MetaHumanReport& r) {
+    int hidden=0;
+    for(auto& mat:m.materials)
+        if(std::find(r.hiddenMaterials.begin(),r.hiddenMaterials.end(),mat.name)!=r.hiddenMaterials.end()) {
+            mat.alpha=render::AlphaMode::Blend;mat.transparent=true;mat.baseColor.w=0;
+            mat.castShadow=false;mat.emissive={0,0,0};++hidden;
+        }
+    return hidden;
+}
+
 Json MetaHumanReport::look() const {
     HumanAppearance a;for(const auto& [k,v]:materialRoles)a.materials[k]=v;return a.toJson();
 }

@@ -8,6 +8,25 @@
 
 namespace aiverse::vivid {
 
+std::vector<MorphRoute> namedMorphRoutes(const render::Model& model) {
+    std::vector<MorphRoute> routes;
+    for (std::size_t n = 0; n < model.nodes.size(); ++n) {
+        const int meshIndex = model.nodes[n].mesh;
+        if (meshIndex < 0 || static_cast<std::size_t>(meshIndex) >= model.meshes.size()) continue;
+        const auto& mesh = model.meshes[static_cast<std::size_t>(meshIndex)];
+        int targets = 0;
+        for (const auto& primitive : mesh.primitives) targets = std::max(targets, primitive.morphTargets);
+        const std::size_t count = std::min({mesh.morphTargetNames.size(), std::size_t(targets),
+                                            std::size_t(render::kMaxMorphTargets)});
+        for (std::size_t k = 0; k < count; ++k) {
+            Channel channel{};
+            if (channelFromName(mesh.morphTargetNames[k], channel))
+                routes.push_back({channel, int(n), int(k), 1.0f});
+        }
+    }
+    return routes;
+}
+
 MorphBinding MorphBinding::compile(const render::Model& model, std::span<const MorphRoute> routes) {
     MorphBinding binding;
     binding.nodeCount_ = model.nodes.size();

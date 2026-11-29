@@ -1,32 +1,46 @@
 // VIVID digital humans in renderbench recipes ("vivid"): presentation only, no simulation state.
-// Every human is authored like the Studio Human Creator / aiversemcp human_edit does it
-// (vivid::HumanCreatorWorkbench + applyHumanCreatorEdit: preset, then DNA keys) and built with
-// HumanCreatorWorkbench::buildPreview: a procedural bust ("bust") or the full-body figure ("figure").
+// Kinds:
+//   "imported" - a MetaHuman (or other ARKit-blendshape) glTF/GLB export from a LOCAL package (never in the
+//                repository): render::loadModel, vivid::adaptMetaHuman (roles, hidden eye shells, ARKit
+//                coverage), the companion mh_materials.json (applyMetaHumanMaterialSpec), VIVID skin / eye /
+//                hair BRDFs (applyHumanAppearance with the recipe "look" values), buildMetaHumanRig /
+//                applyMetaHumanRig (half/twist joints, jaw and eyes from the ARKit channels), facial
+//                channels -> the mesh's ARKit morph targets (MorphBinding over namedMorphRoutes).
+//                Missing or unreadable package: the entry's "fallback" (procedural) is used and logged.
+//   "bust" / "figure" - VIVID's procedural reference (HumanCreatorWorkbench + applyHumanCreatorEdit, the
+//                human_edit transaction; buildPreview), CpuActorStream facial morphs, draped groom cards.
 // Per frame, as a pure function of the bench clock (frame-stepped captures reproduce):
-//   body   - bust: humanBustIdleClip (head turns, breathing); figure: MotionWeave's shared walk
-//            generator (humanWalkPreviewClip: stance feet baked with two-bone IK) blended with the
-//            preview idle (humanPreviewClip: breathing, weight shift) along a closed path with stops
+//   body   - walkers: MotionWeave's shared walk generator (humanWalkPreviewClip: stance feet baked with
+//            two-bone IK) blended with the preview idle (humanPreviewClip) along a closed path with stops;
+//            standing figures: the idle; busts: humanBustIdleClip
 //   face   - humanIdleFace (blinks, saccades, optional emotion / viseme cycle) -> FaceController
-//            -> HumanRigBinding (jaw, eyeballs with iris/cornea) + CpuActorStream sparse morphs
-//   groom  - the card model rigidly follows the head (no strand simulation here)
 // Streaming: with "cell": "<streaming cell id>" the humans follow that cell of BenchStreaming.h:
 // CPU assets are built on a worker when the cell starts loading, uploaded on the owner thread, drawn
 // while it is resident and released after the GPU fence of the last frame that drew them once it is
 // unloaded. Without streaming (or AIVERSE_STREAMING=off) they are built at load.
 // Recipe:
-//   "vivid": {"groomQuality": "low|medium|high", "cell": "hall-range", "humans": [{
-//      "id": "...", "kind": "bust" | "figure", "edit": {human_edit transaction},
-//      "seed": 1, "expressions": true, "expressionPeriod": 24,
-//      bust:   "head": [x,y,z] head centre or "base": [x,y,z] plinth top, "yawDegrees": a (model +Z = face), "headHeight": 0.235 m
-//      figure: "outfit": {"top":[r,g,b],"bottom":[..],"shoes":[..]}, "floorY": y,
-//              "path": {"points": [[x,z],...] closed loop, "speed": 1.2 m/s, "offset": seconds,
-//                       "stops": [{"at": 0..1 of the loop, "seconds": 4, "lookYawDegrees": a}]}}]}
+//   "vivid": {"groomQuality": "low|medium|high", "cardHalfWidthMeters": 0.006, "cell": "hall-range", "humans": [{
+//      "id": "...", "kind": "imported" | "bust" | "figure", "seed": 1, "expressions": true, "expressionPeriod": 24,
+//      imported: "package": "<.glb/.gltf, absolute or relative to the scene>", "materials": "<mh_materials.json>",
+//                "look": {HumanAppearance values}, "yawOffsetDegrees": 0, "fallback": {procedural entry}
+//      bust:     "edit": {human_edit}, "head": [x,y,z] or "base": [x,y,z] plinth top, "headHeight": 0.235 m
+//      figure:   "edit", "outfit": {"top":[r,g,b],"bottom":[..],"shoes":[..]}
+//      placement (figure / imported): "standOn": [x,y,z] feet, or "floorY" + "path": {"points": [[x,z],...]
+//                closed loop, "speed": 1.2 m/s, "offset": s, "cycleSeconds": 1.1,
+//                "stops": [{"at": 0..1, "seconds": 4, "lookYawDegrees": a}]}
+//      "yawDegrees": a (model +Z turned to a)
 #pragma once
 #ifdef AIVERSE_BENCH_VIVID
 #include "engine/character/vivid/CpuActorStream.h"
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
 #include "engine/character/vivid/HumanIdleFace.h"
 #include "engine/character/vivid/HumanWalkPreview.h"
+#include "engine/character/vivid/MetaHumanAdapter.h"
+#include "engine/character/vivid/MorphBinding.h"
+#include "engine/character/vivid/HumanAppearance.h"
+#include <filesystem>
+#include <fstream>
+#include <map>
 #endif
 #include "engine/data/Json.h"
 #include "engine/render/Renderer3D.h"
@@ -34,6 +48,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <future>
 #include <memory>
 #include <stdexcept>
@@ -45,31 +60,51 @@ struct VividHumans {
 #ifndef AIVERSE_BENCH_VIVID
     Json audit=Json::array();
     std::string cell;
-    void load(gfx::Device&,const Json& config,bool=false){if(config.has("vivid"))throw std::runtime_error("recipe \"vivid\" needs renderbench built with AIVERSE::vivid_human");}
+    int publications=0,releases=0;
+    uint64_t streamDraws=0,plainDraws=0;
+    void load(gfx::Device&,const Json& config,bool=false,const std::string& ={}){if(config.has("vivid"))throw std::runtime_error("recipe \"vivid\" needs renderbench built with AIVERSE::vivid_human");}
     void sync(gfx::Device&,bool,bool){}
     void draw(render::Renderer3D&,float){}
     void release(gfx::Device&){}
 #else
     static constexpr float kTau=6.28318530718f;
     struct Stop {float at=0,seconds=0,lookYaw=0;bool look=false;};
+    // One loaded package, shared by every human that uses it (per-human materials and poses).
+    struct Package {
+        std::string path;
+        std::unique_ptr<render::Model> model;      // pristine materials; upload once
+        vivid::MetaHumanReport report;
+        vivid::MetaHumanRig rig;
+        vivid::MorphBinding morphs;
+        Json spec;                                 // mh_materials.json (or null)
+        std::vector<int> roots;                    // semantic roots: the path carries their travel
+        float unitScale=1;                         // model units -> metres
+        bool uploaded=false;
+    };
     struct Human {
         std::string id;
-        bool figure=false;
+        bool figure=false,imported=false,walker=false;
+        // procedural
         vivid::HumanPreviewAsset asset;
         std::unique_ptr<vivid::CpuActorStream> stream;
+        std::vector<render::ModelVertex> base;     // bind vertices for the facial stream (until publish)
+        // imported
+        std::shared_ptr<Package> package;
+        std::vector<render::Material> materials;   // this human's VIVID look over the package materials
+        vivid::HumanAppearance look;
+        // common
         vivid::FaceController face{0.06f};
         vivid::HumanIdleFaceSettings idle;
         render::AnimClip bodyIdle,walk;
         render::Pose pose,bind;
         std::vector<render::mat4> motion,facePose;
-        render::mat4 model;                                  // model space -> world (without path motion)
+        render::mat4 model;                        // model space -> local placement (scale, feet on y = 0)
         float scale=1,walkUnitsPerMeter=1,lastTime=-1;
-        int root=0;
-        // figure path: closed polyline (x, z) with cumulative lengths
+        std::vector<int> roots;
         std::vector<render::float3> path;std::vector<float> along;
         float floorY=0,speed=1.2f,offset=0,lapLength=0;std::vector<Stop> stops;
-        render::float3 head{0,0,0};float yaw=0;
-        std::vector<render::ModelVertex> base;   // bind vertices for the facial stream (until publish)
+        render::float3 head{0,0,0},standOn{0,0,0};float yaw=0;
+        const render::Model& drawModel() const {return imported?*package->model:*asset.head;}
     };
     using Prepared=std::vector<std::unique_ptr<Human>>;
     std::vector<std::unique_ptr<Human>> humans;
@@ -77,104 +112,208 @@ struct VividHumans {
     std::vector<Retired> retired;
     std::future<Prepared> job;
     Json spec;
-    std::string cell;                     // streaming cell the humans follow ("" = always resident)
+    std::string cell,root;                // streaming cell the humans follow ("" = always resident), scene folder
     int publications=0,releases=0;
+    uint64_t streamDraws=0,plainDraws=0;
+    bool faceStream=[]{const char* e=std::getenv("AIVERSE_VIVID_FACE_STREAM");return !(e&&std::string(e)=="0");}();
     gfx::Device* device=nullptr;
     Json audit=Json::array();
 
     static render::float3 v3(const Json& j,render::float3 f){return j.isArray()&&j.size()==3?render::float3{float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())}:f;}
 
     // Recipe parse; builds now unless the humans follow a streaming cell (`streamed`).
-    void load(gfx::Device& d,const Json& config,bool streamed=false) {
+    void load(gfx::Device& d,const Json& config,bool streamed=false,const std::string& sceneRoot={}) {
         if(!config.has("vivid"))return;
         device=&d;
-        spec=config["vivid"];
+        spec=config["vivid"];root=sceneRoot;
         cell=spec.getStr("cell");
         if(!streamed)cell.clear();
-        if(cell.empty())publish(d,prepare(spec));
+        if(cell.empty())publish(d,prepare(spec,root));
     }
-    // CPU half (worker-safe): authoring transaction, procedural asset, clips, paths.
-    static Prepared prepare(const Json& v) {
+    // CPU half (worker-safe): packages, authoring transactions, procedural assets, clips, paths.
+    static Prepared prepare(const Json& v,const std::string& sceneRoot) {
         Prepared out;
-        const std::string q=v.getStr("groomQuality","medium");
-        const auto quality=q=="low"?vivid::GroomQuality::Low:q=="high"?vivid::GroomQuality::High:vivid::GroomQuality::Medium;
+        std::map<std::string,std::shared_ptr<Package>> packages;
         for(const auto& e:v["humans"].items()) {
-            auto h=std::make_unique<Human>();
-            h->id=e.getStr("id");h->figure=e.getStr("kind","bust")=="figure";
-            vivid::HumanCreatorWorkbench creator;
-            try{(void)vivid::applyHumanCreatorEdit(creator,e["edit"].isNull()?Json::object():e["edit"]);}
-            catch(const std::exception& ex){throw std::runtime_error("vivid "+h->id+": "+ex.what());}
-            vivid::HumanFigureOutfit outfit;
-            outfit.top=v3(e["outfit"]["top"],outfit.top);outfit.bottom=v3(e["outfit"]["bottom"],outfit.bottom);
-            outfit.shoes=v3(e["outfit"]["shoes"],outfit.shoes);
-            h->asset=creator.buildPreview(quality,h->figure?&outfit:nullptr,vivid::HumanMaterialQuality::High);
-            auto& m=*h->asset.head;
-            h->idle.seed=std::uint32_t(e.getInt("seed",1));h->idle.expressions=e.getBool("expressions",false);
-            h->idle.expressionPeriod=float(e["expressionPeriod"].toDouble(24));
-            if(!h->idle.valid())throw std::runtime_error("vivid "+h->id+": invalid expression settings");
-            render::bindPose(m,h->bind);
-            const float headHeight=1.8f*creator.dna().anatomy.headScale;
-            if(h->figure) {
-                const float stature=m.boundsMax.y-m.boundsMin.y;
-                h->scale=creator.dna().anatomy.heightMeters/stature;
-                h->walkUnitsPerMeter=1/h->scale;
-                const auto& p=e["path"];
-                h->speed=float(p["speed"].toDouble(1.2));h->offset=float(p["offset"].toDouble(0));
-                h->floorY=float(e["floorY"].toDouble(0));
-                if(!(h->speed>0.2f&&h->speed<3))throw std::runtime_error("vivid "+h->id+": path speed 0.2..3 m/s");
-                buildPath(*h,p);
-                render::WalkCycleSettings walk;walk.duration=float(p["cycleSeconds"].toDouble(1.1));
-                walk.rootSpeed=h->speed*h->walkUnitsPerMeter;
-                h->walk=vivid::humanWalkPreviewClip(m,walk);
-                h->bodyIdle=vivid::humanPreviewClip(m,0,true);
-                h->root=m.findNode("root");
-                h->model=render::mat4::scale({h->scale,h->scale,h->scale})*render::mat4::translate({0,-m.boundsMin.y,0});
-            } else {
-                h->scale=float(e["headHeight"].toDouble(0.235))/headHeight;
-                h->head=v3(e["head"],{0,0,0});
-                if(e.has("base")) {   // stand the bust on a plinth: the reference torso ends 1.84 + 0.75 * height/1.74 heads below
-                    const auto& an=creator.dna().anatomy;
-                    h->head=v3(e["base"],{0,0,0})+render::float3{0,(1.84f+0.75f*an.heightMeters/1.74f)*an.headScale*h->scale,0};
+            const std::string id=e.getStr("id");
+            if(e.getStr("kind")=="imported") {
+                try {out.push_back(prepareImported(v,e,sceneRoot,packages));continue;}
+                catch(const std::exception& ex) {
+                    std::fprintf(stderr,"VIVID %s: imported package unavailable (%s)%s\n",id.c_str(),ex.what(),
+                                 e.has("fallback")?" -> procedural fallback":" -> skipped");
+                    if(!e.has("fallback"))continue;
+                    Json f=e["fallback"];f.set("id",Json::string(id));
+                    out.push_back(prepareProcedural(v,f));
+                    continue;
                 }
-                h->yaw=float(e["yawDegrees"].toDouble(0))*kTau/360;
-                h->bodyIdle=vivid::humanBustIdleClip(m,h->asset.rig.head,h->idle.seed);
-                h->model=render::mat4::translate(h->head)*render::mat4::rotateY(h->yaw)*render::mat4::scale({h->scale,h->scale,h->scale});
             }
-            // Groom in real units for this head size, draped over the scalp (static cards).
-            vivid::GroomShape shape;shape.unitsPerMeter=1/h->scale;shape.drape=true;
-            shape.cardHalfWidthMeters=float(v["cardHalfWidthMeters"].toDouble(0.006));
-            h->asset.groom.generate(creator.dna(),quality,shape);
-            h->asset.hair=h->asset.groom.makeCardModel(creator.dna(),vivid::HumanMaterialQuality::High);
-            if(!h->asset.hair)throw std::runtime_error("vivid "+h->id+": groom cards failed");
-            h->base=m.vertices;
-            out.push_back(std::move(h));
+            out.push_back(prepareProcedural(v,e));
         }
         return out;
     }
-    // Owner-thread half: GPU upload, CPU facial morph stream (works on every backend), static groom.
+    static void commonSetup(Human& h,const Json& e) {
+        h.idle.seed=std::uint32_t(e.getInt("seed",1));h.idle.expressions=e.getBool("expressions",false);
+        h.idle.expressionPeriod=float(e["expressionPeriod"].toDouble(24));
+        if(!h.idle.valid())throw std::runtime_error("vivid "+h.id+": invalid expression settings");
+        h.walker=e.has("path");
+        h.yaw=float(e["yawDegrees"].toDouble(0))*kTau/360;
+        h.standOn=v3(e["standOn"],{0,0,0});
+        h.floorY=float(e["floorY"].toDouble(h.standOn.y));
+    }
+    // Walk clip from MotionWeave's generator at this human's path speed (model units / s).
+    static void setupWalk(Human& h,const render::Model& m,const Json& e) {
+        const auto& p=e["path"];
+        h.speed=float(p["speed"].toDouble(1.2));h.offset=float(p["offset"].toDouble(0));
+        if(!(h.speed>0.2f&&h.speed<3))throw std::runtime_error("vivid "+h.id+": path speed 0.2..3 m/s");
+        buildPath(h,p);
+        render::WalkCycleSettings walk;walk.duration=float(p["cycleSeconds"].toDouble(1.1));
+        walk.rootSpeed=h.speed*h.walkUnitsPerMeter;
+        h.walk=vivid::humanWalkPreviewClip(m,walk);
+    }
+    static std::vector<int> semanticRoots(const render::Model& m) {
+        std::vector<int> roots;
+        for(std::size_t n=0;n<m.nodes.size();++n){const auto s=vivid::humanBoneSemantic(m.nodes[n].name);if(s=="root"||s.rfind("root.",0)==0)roots.push_back(int(n));}
+        return roots;
+    }
+    static std::shared_ptr<Package> loadPackage(const std::string& file,const std::string& materialsFile) {
+        namespace fs=std::filesystem;
+        if(!fs::is_regular_file(file))throw std::runtime_error("no file "+file);
+        auto pkg=std::make_shared<Package>();
+        pkg->path=file;
+        const std::string dir=fs::path(file).parent_path().string()+"/";
+        std::vector<std::string> warnings;
+        pkg->model=render::loadModel(fs::path(file).filename().string(),[dir](const std::string& key,std::string& out){
+            std::ifstream in(fs::path(key).is_absolute()?fs::path(key):fs::path(dir)/key,std::ios::binary);
+            if(!in)return false;out.assign(std::istreambuf_iterator<char>(in),{});return true;},&warnings);
+        if(!pkg->model||pkg->model->vertices.empty())throw std::runtime_error("import failed: "+(warnings.empty()?std::string("no geometry"):warnings.back()));
+        auto& m=*pkg->model;
+        pkg->report=vivid::adaptMetaHuman(m);
+        if(!materialsFile.empty()&&fs::is_regular_file(materialsFile))pkg->spec=Json::parseFile(materialsFile);
+        pkg->rig=vivid::buildMetaHumanRig(m);                 // reads CPU morph deltas: before upload
+        pkg->morphs=vivid::MorphBinding::compile(m,vivid::namedMorphRoutes(m));
+        pkg->roots=semanticRoots(m);
+        const float height=m.boundsMax.y-m.boundsMin.y;
+        pkg->unitScale=height>20?0.01f:1.0f;                   // centimetre exports
+        render::prepareModelUpload(m);                          // CPU half of the upload, on the worker
+        std::fprintf(stderr,"VIVID package %s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %zu nodes, height %.2f m\n",
+                     file.c_str(),pkg->report.detected?"yes":"no",pkg->report.channelsFound.size(),pkg->morphs.routes(),
+                     int(pkg->report.hiddenMaterials.size()),m.nodes.size(),double(height*pkg->unitScale));
+        return pkg;
+    }
+    static std::unique_ptr<Human> prepareImported(const Json& v,const Json& e,const std::string& sceneRoot,
+                                                  std::map<std::string,std::shared_ptr<Package>>& packages) {
+        namespace fs=std::filesystem;
+        (void)v;
+        auto h=std::make_unique<Human>();
+        h->id=e.getStr("id");h->imported=true;h->figure=true;
+        auto resolve=[&](const std::string& p){if(p.empty())return p;const fs::path x(p);return x.is_absolute()?p:(fs::path(sceneRoot)/x).string();};
+        const std::string file=resolve(e.getStr("package"));
+        if(file.empty())throw std::runtime_error("no package path");
+        auto& pkg=packages[file];
+        if(!pkg)pkg=loadPackage(file,resolve(e.getStr("materials")));
+        h->package=pkg;
+        commonSetup(*h,e);
+        const auto& m=*pkg->model;
+        // This human's look: adapter roles + companion spec roles, then the recipe values; VIVID BRDFs.
+        render::Model work;work.materials=m.materials;   // the look only touches materials (no texture bake)
+        Json look=pkg->report.look();
+        if(e["look"].isObject())for(const auto& [k,val]:e["look"].members())look.member("values").set(k,val);
+        h->look=vivid::HumanAppearance::fromJson(look);
+        (void)vivid::applyMetaHumanMaterialSpec(work,pkg->spec,h->look);
+        vivid::applyHumanAppearance(work,h->look);
+        (void)vivid::hideMetaHumanMaterials(work,pkg->report);
+        h->materials=std::move(work.materials);
+        render::bindPose(m,h->bind);
+        h->roots=pkg->roots;
+        h->scale=pkg->unitScale;h->walkUnitsPerMeter=1/h->scale;
+        const float yawOffset=float(e["yawOffsetDegrees"].toDouble(0))*kTau/360;
+        h->model=render::mat4::rotateY(yawOffset)*render::mat4::scale({h->scale,h->scale,h->scale})*
+                 render::mat4::translate({0,-m.boundsMin.y,0});
+        h->bodyIdle=vivid::humanPreviewClip(m,h->walker?0:3,false);
+        if(h->walker)setupWalk(*h,m,e);
+        return h;
+    }
+    static std::unique_ptr<Human> prepareProcedural(const Json& v,const Json& e) {
+        const std::string q=v.getStr("groomQuality","medium");
+        const auto quality=q=="low"?vivid::GroomQuality::Low:q=="high"?vivid::GroomQuality::High:vivid::GroomQuality::Medium;
+        auto h=std::make_unique<Human>();
+        h->id=e.getStr("id");h->figure=e.getStr("kind","bust")=="figure";
+        vivid::HumanCreatorWorkbench creator;
+        try{(void)vivid::applyHumanCreatorEdit(creator,e["edit"].isNull()?Json::object():e["edit"]);}
+        catch(const std::exception& ex){throw std::runtime_error("vivid "+h->id+": "+ex.what());}
+        vivid::HumanFigureOutfit outfit;
+        outfit.top=v3(e["outfit"]["top"],outfit.top);outfit.bottom=v3(e["outfit"]["bottom"],outfit.bottom);
+        outfit.shoes=v3(e["outfit"]["shoes"],outfit.shoes);
+        h->asset=creator.buildPreview(quality,h->figure?&outfit:nullptr,vivid::HumanMaterialQuality::High);
+        auto& m=*h->asset.head;
+        commonSetup(*h,e);
+        render::bindPose(m,h->bind);
+        const float headHeight=1.8f*creator.dna().anatomy.headScale;
+        if(h->figure) {
+            const float stature=m.boundsMax.y-m.boundsMin.y;
+            h->scale=creator.dna().anatomy.heightMeters/stature;
+            h->walkUnitsPerMeter=1/h->scale;
+            h->bodyIdle=vivid::humanPreviewClip(m,0,true);
+            h->roots={m.findNode("root")};
+            h->model=render::mat4::scale({h->scale,h->scale,h->scale})*render::mat4::translate({0,-m.boundsMin.y,0});
+            if(h->walker)setupWalk(*h,m,e);
+        } else {
+            h->walker=false;
+            h->scale=float(e["headHeight"].toDouble(0.235))/headHeight;
+            h->head=v3(e["head"],{0,0,0});
+            if(e.has("base")) {   // stand the bust on a plinth: the reference torso ends 1.84 + 0.75 * height/1.74 heads below
+                const auto& an=creator.dna().anatomy;
+                h->head=v3(e["base"],{0,0,0})+render::float3{0,(1.84f+0.75f*an.heightMeters/1.74f)*an.headScale*h->scale,0};
+            }
+            h->bodyIdle=vivid::humanBustIdleClip(m,h->asset.rig.head,h->idle.seed);
+            h->model=render::mat4::translate(h->head)*render::mat4::rotateY(h->yaw)*render::mat4::scale({h->scale,h->scale,h->scale});
+        }
+        // Groom in real units for this head size, draped over the scalp (static cards).
+        vivid::GroomShape shape;shape.unitsPerMeter=1/h->scale;shape.drape=true;
+        shape.cardHalfWidthMeters=float(v["cardHalfWidthMeters"].toDouble(0.006));
+        h->asset.groom.generate(creator.dna(),quality,shape);
+        h->asset.hair=h->asset.groom.makeCardModel(creator.dna(),vivid::HumanMaterialQuality::High);
+        if(!h->asset.hair)throw std::runtime_error("vivid "+h->id+": groom cards failed");
+        h->base=m.vertices;
+        return h;
+    }
+    // Owner-thread half: GPU uploads (each package once), CPU facial morph stream for procedural heads.
     void publish(gfx::Device& d,Prepared prepared) {
         const bool firstAudit=audit.size()==0;
         for(auto& h:prepared) {
-            auto& m=*h->asset.head;
-            if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
-            h->stream=std::make_unique<vivid::CpuActorStream>();
-            if(!h->stream->initialize(d,m,h->asset.facialShapes,h->base))
-                throw std::runtime_error("vivid "+h->id+": "+h->stream->lastError());
-            h->base.clear();h->base.shrink_to_fit();
-            if(h->asset.hair&&!render::uploadModel(d,*h->asset.hair))throw std::runtime_error("vivid "+h->id+": groom upload failed");
-            if(firstAudit) {
-                Json a=Json::object();
-                a.set("id",Json::string(h->id));a.set("kind",Json::string(h->figure?"figure":"bust"));
-                a.set("vertices",Json::number(int64_t(m.vertices.size())));a.set("facialTargets",Json::number(int64_t(h->asset.facialShapes.targets())));
-                a.set("facialRoutes",Json::number(int64_t(h->asset.facialBinding.routes())));
+            Json a=Json::object();
+            a.set("id",Json::string(h->id));
+            if(h->imported) {
+                auto& pkg=*h->package;
+                if(!pkg.uploaded) {
+                    if(!render::uploadModel(d,*pkg.model))throw std::runtime_error("vivid "+h->id+": package upload failed: "+d.lastError());
+                    pkg.uploaded=true;
+                }
+                a.set("kind",Json::string("imported"));a.set("package",Json::string(pkg.path));
+                a.set("metaHuman",Json::fromBool(pkg.report.detected));
+                a.set("arkitChannels",Json::number(int64_t(pkg.report.channelsFound.size())));
+                a.set("morphRoutes",Json::number(int64_t(pkg.morphs.routes())));
+                a.set("hiddenMaterials",Json::number(int64_t(pkg.report.hiddenMaterials.size())));
+                a.set("materialSpec",Json::fromBool(pkg.spec.isObject()));
+            } else {
+                auto& m=*h->asset.head;
+                if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
+                h->stream=std::make_unique<vivid::CpuActorStream>();
+                if(!h->stream->initialize(d,m,h->asset.facialShapes,h->base))
+                    throw std::runtime_error("vivid "+h->id+": "+h->stream->lastError());
+                h->base.clear();h->base.shrink_to_fit();
+                if(h->asset.hair&&!render::uploadModel(d,*h->asset.hair))throw std::runtime_error("vivid "+h->id+": groom upload failed");
+                a.set("kind",Json::string(h->figure?"figure":"bust"));
+                a.set("facialTargets",Json::number(int64_t(h->asset.facialShapes.targets())));
                 a.set("hairTriangles",Json::number(int64_t(h->asset.groom.triangleCount())));
-                a.set("scale",Json::number(double(h->scale)));
-                if(!cell.empty())a.set("cell",Json::string(cell));
-                if(h->figure){a.set("lapMeters",Json::number(double(h->lapLength)));a.set("walkClipChannels",Json::number(int64_t(h->walk.channels.size())));}
+            }
+            a.set("walker",Json::fromBool(h->walker));
+            a.set("scale",Json::number(double(h->scale)));
+            if(!cell.empty())a.set("cell",Json::string(cell));
+            if(h->walker){a.set("lapMeters",Json::number(double(h->lapLength)));a.set("walkClipChannels",Json::number(int64_t(h->walk.channels.size())));}
+            if(firstAudit) {
                 audit.push(a);
-                std::fprintf(stderr,"VIVID %s (%s): %zu facial targets, %zu hair triangles%s%s\n",h->id.c_str(),
-                             h->figure?"figure":"bust",h->asset.facialShapes.targets(),h->asset.groom.triangleCount(),
-                             cell.empty()?"":", cell ",cell.c_str());
+                std::fprintf(stderr,"VIVID %s: %s%s%s\n",h->id.c_str(),a.dump().c_str(),cell.empty()?"":", cell ",cell.c_str());
             }
             humans.push_back(std::move(h));
         }
@@ -186,7 +325,7 @@ struct VividHumans {
         if(cell.empty())return;
         collect(d,false);
         if(wanted) {
-            if(humans.empty()&&!job.valid())job=std::async(std::launch::async,[v=spec]{return prepare(v);});
+            if(humans.empty()&&!job.valid())job=std::async(std::launch::async,[v=spec,r=root]{return prepare(v,r);});
             if(job.valid()&&(block||job.wait_for(std::chrono::seconds(0))==std::future_status::ready))publish(d,job.get());
         } else if(!humans.empty()) {
             // Not drawn from this frame on: this frame's fence covers every earlier use.
@@ -208,6 +347,8 @@ struct VividHumans {
         if(h.stream)(void)h.stream->shutdownAfterIdle();
         if(h.asset.head)render::releaseModel(d,*h.asset.head);
         if(h.asset.hair)render::releaseModel(d,*h.asset.hair);
+        if(h.package&&h.package.use_count()==1&&h.package->uploaded){render::releaseModel(d,*h.package->model);h.package->uploaded=false;}
+        h.package.reset();
     }
     static void buildPath(Human& h,const Json& p) {
         std::vector<render::float3> pts;
@@ -287,27 +428,41 @@ struct VividHumans {
         m.weight=0;m.distance=h.stops[0].at*h.lapLength;m.walked=walked;return m;
     }
     void update(Human& h,float time) {
-        auto& m=*h.asset.head;
+        const auto& m=h.drawModel();
         h.pose=h.bind;
-        render::mat4 world=h.model;
-        if(h.figure) {
+        render::mat4 world;
+        if(h.walker) {
             const auto motion=motionAt(h,time+h.offset);
             render::float3 pos;float heading;
             sample(h,motion.distance,pos,heading);
             render::sampleClip(h.bodyIdle,std::fmod(time+h.idle.seed*0.7f,h.bodyIdle.duration),h.pose);
             const float clipTime=std::fmod(motion.walked/h.speed,h.walk.duration);
             if(motion.weight>0)render::sampleClip(h.walk,clipTime,h.pose,motion.weight);
-            if(h.root>=0)h.pose[size_t(h.root)].t=h.bind[size_t(h.root)].t;   // the path carries the travel
+            for(int r:h.roots)if(r>=0)h.pose[size_t(r)].t=h.bind[size_t(r)].t;   // the path carries the travel
             world=render::mat4::translate({pos.x,h.floorY,pos.z})*render::mat4::rotateY(heading+motion.look)*h.model;
-        } else render::sampleClip(h.bodyIdle,std::fmod(time,h.bodyIdle.duration),h.pose);
-        render::worldMatrices(m,h.pose,h.motion);
-        h.facePose.resize(h.motion.size());
+        } else if(h.figure) {
+            render::sampleClip(h.bodyIdle,std::fmod(time+h.idle.seed*0.7f,h.bodyIdle.duration),h.pose);
+            world=render::mat4::translate(h.standOn)*render::mat4::rotateY(h.yaw)*h.model;
+        } else {
+            render::sampleClip(h.bodyIdle,std::fmod(time,h.bodyIdle.duration),h.pose);
+            world=h.model;
+        }
         vivid::humanIdleFace(h.face,time,h.idle);
         const float dt=time-h.lastTime;
         if(h.lastTime<0||dt<0||dt>0.5f)h.face.snap();else h.face.advance(dt);
         h.lastTime=time;
-        if(!h.asset.rig.compose(h.motion,h.facePose,h.face.frame()))h.facePose=h.motion;
-        (void)h.stream->dispatch(h.face.frame(),h.asset.facialBinding);
+        if(h.imported) {
+            // ARKit-named morph targets of the export; then the MetaHuman presentation drivers.
+            (void)h.package->morphs.apply(h.face.frame(),h.pose);
+            vivid::applyMetaHumanRig(h.package->rig,m,h.pose);
+            render::worldMatrices(m,h.pose,h.facePose);
+            try{vivid::applyHumanBody(m,h.look,h.facePose);}catch(const std::exception&){}
+        } else {
+            render::worldMatrices(m,h.pose,h.motion);
+            h.facePose.resize(h.motion.size());
+            if(!h.asset.rig.compose(h.motion,h.facePose,h.face.frame()))h.facePose=h.motion;
+            (void)h.stream->dispatch(h.face.frame(),h.asset.facialBinding);
+        }
         current=world;
     }
     render::mat4 current;
@@ -315,8 +470,10 @@ struct VividHumans {
         for(auto& hp:humans) {
             auto& h=*hp;
             update(h,std::max(0.0f,seconds));
-            render::ModelDraw md;md.model=h.asset.head.get();md.world=current;md.nodeWorld=&h.facePose;
-            (void)h.stream->attach(md);       // no override (bind face) if this frame's dispatch failed
+            render::ModelDraw md;md.model=&h.drawModel();md.world=current;md.nodeWorld=&h.facePose;
+            if(h.imported){md.pose=&h.pose;md.materials=&h.materials;renderer.drawModel(md);continue;}
+            // No override (bind face) if this frame's dispatch failed; AIVERSE_VIVID_FACE_STREAM=0 disables it (A/B).
+            if(faceStream&&h.stream->attach(md))++streamDraws;else ++plainDraws;
             renderer.drawModel(md);
             if(h.asset.hair) {
                 render::ModelDraw hair;hair.model=h.asset.hair.get();

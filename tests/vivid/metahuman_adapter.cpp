@@ -2,6 +2,7 @@
 // AIVERSE_METAHUMAN_SAMPLES lists glTF/GLB paths (';'-separated) — the
 // verification run on KINGSTON uses the local Ada / Bruce exports (not vendored).
 #include "engine/character/vivid/MetaHumanAdapter.h"
+#include "engine/data/Json.h"
 #include "engine/character/vivid/Face.h"
 #include "engine/character/vivid/HumanAppearance.h"
 #include "engine/character/vivid/HumanFaceShape.h"
@@ -48,6 +49,23 @@ int main(){
         vivid::applyMetaHumanRig(rig,s,pose);
         const float angle=2.f*std::acos(std::clamp(std::fabs(pose[6].r.w),0.f,1.f));
         check(std::fabs(angle-.5f)<1e-3f,"half joint must take half the base rotation");
+    }
+    {   // Companion material spec: roles and the uniform-cloth fallback; hidden eye shell.
+        render::Model c=m;c.materials[6].baseTex=3;
+        vivid::HumanAppearance look;
+        const auto spec=Json::parse(R"({"materials":[
+            {"material_name":"f_med_nrw_top_shirt_nrm_cinematic_lambert1","kind":"cloth","params":{"diffuse_color_1":[0.2,0.3,0.4,1],"roughness":0.7}},
+            {"material_name":"ada_facemesh_eyelashes_shader_shader","kind":"face","face_slot":"eyelashes","params":{}},
+            {"material_name":"ada_facemesh_eyeLeft_shader_shader","kind":"face","params":{"eye_pole_uv":[0.5,0.5]}},
+            {"material_name":"nope","kind":"skin"}]})");
+        check(vivid::applyMetaHumanMaterialSpec(c,spec,look)==3,"spec materials not matched");
+        check(look.materials.at("f_med_nrw_top_shirt_nrm_cinematic_lambert1")=="cloth"&&
+              look.materials.at("ada_facemesh_eyelashes_shader_shader")=="lashes"&&
+              look.materials.at("ada_facemesh_eyeLeft_shader_shader")=="eyes","spec roles");
+        check(c.materials[6].baseTex==-1&&std::fabs(c.materials[6].baseColor.y-0.3f)<1e-6f&&std::fabs(c.materials[6].roughness-0.7f)<1e-6f,
+              "cloth region mask not replaced by the authored colour");
+        check(vivid::hideMetaHumanMaterials(c,r)==1&&c.materials[2].baseColor.w==0&&!c.materials[2].castShadow,"eye shell not hidden");
+        check(vivid::applyMetaHumanMaterialSpec(c,Json::parse("[]"),look)==0,"malformed spec accepted");
     }
     render::Model plain;render::Node hips{};hips.name="Hips";plain.nodes.push_back(hips);render::MeshDef x;x.name="Body";plain.meshes.push_back(x);
     check(!vivid::adaptMetaHuman(plain).detected,"non-MetaHuman detected");

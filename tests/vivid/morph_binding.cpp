@@ -98,6 +98,22 @@ void checkFullPalette() {
           "last Model slot not written");
     reject(model,{{Channel::JawOpen,0,render::kMaxMorphTargets,1.f}});
 }
+void checkNamedRoutes() {
+    render::Model model;
+    render::Node node;node.mesh=0;model.nodes.push_back(node);
+    render::Node plain;model.nodes.push_back(plain);
+    render::MeshDef mesh;mesh.name="FaceMesh";
+    render::Primitive primitive;primitive.morphTargets=3;mesh.primitives.push_back(primitive);
+    mesh.morphTargetNames={"eyeBlinkLeft","notAChannel","jawOpen","mouthSmileLeft"};   // 4th has no data
+    model.meshes.push_back(mesh);
+    const auto routes=namedMorphRoutes(model);
+    check(routes.size()==2,"ARKit-named targets not routed (or unknown / dataless routed)");
+    check(routes[0].channel==Channel::EyeBlinkLeft&&routes[0].node==0&&routes[0].target==0&&
+          routes[1].channel==Channel::JawOpen&&routes[1].target==2,"named route mapping wrong");
+    FaceFrame frame{};frame.values[std::size_t(Channel::JawOpen)]=0.6f;
+    render::Pose pose;render::bindPose(model,pose);
+    check(MorphBinding::compile(model,routes).apply(frame,pose)&&near(pose[0].w[2],0.6f),"named route not applied");
+}
 } // namespace
 
 int main() {
@@ -105,6 +121,7 @@ int main() {
         checkCompile();
         checkApply();
         checkFullPalette();
+        checkNamedRoutes();
         std::cout << "VIVID morph binding PASS (compile validation, pose blending, atomic failure)\n";
         return 0;
     } catch (const std::exception& ex) {

@@ -363,7 +363,7 @@ struct Bench {
             if(collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
             streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
             additions.load(d,streaming.residentConfig(config),warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
-            vivid.load(d,config,streaming.enabled&&streaming.cells.find(config["vivid"].getStr("cell"))!=nullptr);   // follows its streaming cell when streaming is on
+            vivid.load(d,config,streaming.enabled&&streaming.cells.find(config["vivid"].getStr("cell"))!=nullptr,content.contentRoot);   // follows its streaming cell when streaming is on
             const size_t primaryLightCount=additions.lights.size();
             recipeLightBase=primaryLightCount-std::min(primaryLightCount,config["pointLights"].size());
             if(config.has("staticPointBounce")&&!bakePointShadows&&options.profile!="low")throw std::runtime_error("staticPointBounce requires static point shadows");
@@ -449,7 +449,6 @@ struct Bench {
                 if(options.walk)lightGrid=std::move(grid);   // CPU copy: light switches rewrite single records
             }
             report.set("additions",additions.audit);
-            if(vivid.audit.size())report.set("vivid",vivid.audit);
             report.set("sourcePointLights",Json::number(int64_t(primaryLightCount)));
             report.set("totalGridLights",Json::number(int64_t(additions.lights.size())));
             report.set("assetWarnings",warn);report.set("importNotes",notes);
@@ -815,6 +814,9 @@ struct Bench {
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
         if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}
         streaming.shutdown(d);report.set("streaming",streaming.report());
+        if(vivid.audit.size()){Json v=Json::object();v.set("humans",vivid.audit);v.set("facialStreamDraws",Json::number(int64_t(vivid.streamDraws)));
+            v.set("plainDraws",Json::number(int64_t(vivid.plainDraws)));v.set("publications",Json::number(int64_t(vivid.publications)));
+            v.set("releases",Json::number(int64_t(vivid.releases)));report.set("vivid",v);}
         report.set("dynamicGiConvergenceMs",Json::number(dynamicGi.convergenceMs));
         report.set("gpuTimingSupported",Json::fromBool(gpuSupported));
         report.set("complete",Json::fromBool(done&&!failed));

@@ -1,0 +1,172 @@
+{
+  "schema": 1,
+  "id": "museum-vivid-humans",
+  "owner": "motionweave",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/HumanCreatorOps.cpp",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/VividHumans.h",
+    "demos/museum/README.md",
+    "docs/agent-handoffs/vivid.md",
+    "docs/features/museum-vivid-humans.json",
+    "docs/handoffs/museum-vivid-2026-11-29.md",
+    "docs/vivid.md",
+    "engine/character/vivid/CMakeLists.txt",
+    "engine/character/vivid/HumanCreatorWorkbench.h",
+    "engine/character/vivid/HumanGroom.cpp",
+    "engine/character/vivid/HumanGroom.h",
+    "engine/character/vivid/HumanIdleFace.h",
+    "engine/character/vivid/HumanPreview.cpp",
+    "engine/character/vivid/HumanPreview.h",
+    "engine/character/vivid/HumanRig.cpp",
+    "engine/character/vivid/HumanRig.h",
+    "skills/editor/aiverse-human-creator/SKILL.md",
+    "tests/vivid/human_appearance.cpp",
+    "tests/vivid/human_figure.cpp",
+    "tools/renderbench/museum_rooms/__init__.py",
+    "tools/renderbench/museum_rooms/range__vivid.py",
+    "tools/renderbench/museum_showcase.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Code complete; VIVID engine changes compiled and tested on Linux (CTest vivid_human_*); renderbench host compiled only (-fsyntax-only, link pending on the shared host); no GPU run.",
+      "evidence": [
+        "docs/handoffs/museum-vivid-2026-11-29.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Genre-free VIVID presentation code (figure, idle face, groom shape, shared human_edit transaction) in engine/character/vivid; MotionWeave walk generator and Animation sampling reused; demo logic in apps/renderbench and tools/renderbench; no ECS/gameplay state.",
+      "evidence": [
+        "engine/character/vivid/HumanPreview.h",
+        "engine/character/vivid/HumanIdleFace.h",
+        "apps/renderbench/VividHumans.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "generateHumanFigure, HumanFigureOutfit, GroomShape, HumanIdleFace/humanBustIdleClip, HumanCreatorWorkbench::buildPreview, applyHumanCreatorEdit, humanRigidMatrix.",
+      "evidence": [
+        "engine/character/vivid/HumanPreview.h",
+        "engine/character/vivid/HumanCreatorWorkbench.h",
+        "engine/character/vivid/HumanGroom.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-human-creator documents the native host path (applyHumanCreatorEdit, buildPreview, figure, idle face).",
+      "evidence": [
+        "skills/editor/aiverse-human-creator/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "human_edit now calls the shared vivid::applyHumanCreatorEdit (same transaction); no new MCP tool. Built aiversemcp audit NOT run.",
+      "evidence": [
+        "apps/editor/core/HumanCreatorOps.cpp"
+      ]
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No new Studio panel: the gallery is a renderbench demo; Studio Human Creator documents are the same human_edit data.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No entity data.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Recipe JSON only (scene.json vivid block), no saved state.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph workflow.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Not measured: CPU facial morph stream per human per frame, 6 humans; Mac frame timing pending.",
+      "evidence": [
+        "docs/handoffs/museum-vivid-2026-11-29.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux CPU tests only; Metal/Vulkan/GL rendering not run.",
+      "evidence": [
+        "docs/handoffs/museum-vivid-2026-11-29.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "renderbench links aiverse_vivid_human when the target exists; no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Presentation only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Museum hall 6 module and renderbench recipe vivid block.",
+      "evidence": [
+        "tools/renderbench/museum_rooms/range__vivid.py"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "CTest vivid_human_rig/appearance/figure/creator passed on Linux (see handoff); evidence reports not recorded with tools/agents/evidence.py; Mac gate not run.",
+      "evidence": [
+        "docs/handoffs/museum-vivid-2026-11-29.md",
+        "tests/vivid/human_figure.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoff with SHAs, tests run and Mac checklist.",
+      "evidence": [
+        "docs/handoffs/museum-vivid-2026-11-29.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/vivid.md section, demos/museum/README.md.",
+      "evidence": [
+        "docs/vivid.md",
+        "demos/museum/README.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No real captures yet; Mac stills pending (geometry-only CPU previews are not publishing evidence).",
+      "evidence": [
+        "docs/handoffs/museum-vivid-2026-11-29.md"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-human-creator"
+    ],
+    "mcp_tools": [
+      "human_edit"
+    ],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

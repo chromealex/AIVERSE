@@ -41,4 +41,10 @@ private:
     std::vector<MorphRoute> routes_;
 };
 
+// Routes every morph target of the Model whose name is one of the 52 ARKit
+// channel names (e.g. an imported MetaHuman FaceMesh: "eyeBlinkLeft", ...)
+// to that channel with gain 1. Targets beyond kMaxMorphTargets, unknown
+// names and nodes without morph data are skipped. Feed to compile().
+std::vector<MorphRoute> namedMorphRoutes(const render::Model& model);
+
 } // namespace aiverse::vivid
