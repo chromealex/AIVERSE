@@ -99,7 +99,10 @@ struct SceneAssets {
                 return !root.empty()&&platform::readContentFile(root+"/"+std::filesystem::path(file).filename().string(),bytes);
             };
             SceneAsset a;a.model=loadModel(path,read,&problems);
-            a.transform=mat4::translate(vector3(entry["translation"]));
+            // Optional uniform ("scale": 0.6) or per-axis ("scale": [x, y, z]) scale after the translation.
+            const float3 scale=entry["scale"].isArray()?vector3(entry["scale"],{1,1,1}):
+                float3{float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1))};
+            a.transform=mat4::translate(vector3(entry["translation"]))*mat4::scale(scale);
             std::string source;Json gltf;
             if(std::filesystem::path(path).extension()==".gltf"&&read(path,source))gltf=Json::parse(source);
             for(const auto& problem:problems) {

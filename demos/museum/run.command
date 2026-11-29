@@ -1,0 +1,143 @@
+#!/bin/bash
+# AIVERSE museum: build renderbench (+ walking) and the TerraWeave exporter on KINGSTON, export the
+# atrium tree and grass, render every camera with Metal, then open the museum to walk around.
+#   ./run.command          build if needed, stills, then walk
+#   ./run.command walk     only walk        ./run.command stills   only stills
+#   ./run.command tour     camera tour      (a .mode file next to this script overrides the default)
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="$(cd "$HERE/../.." && pwd)"
+SCENE="$HERE/scene"
+MODE="${1:-all}"
+[ $# -eq 0 ] && [ -f "$HERE/.mode" ] && MODE="$(cat "$HERE/.mode")"
+
+K=""
+for v in "/Volumes/KINGSTON" "/Volumes/KINGSTON 1"; do
+  if [ -d "$v" ] && [ -w "$v" ]; then K="$v"; break; fi
+done
+if [ -z "$K" ]; then echo "KINGSTON is not mounted or not writable - stopping (no internal-disk fallback)."; read -r -p "Enter to close"; exit 1; fi
+OUT="$K/AIVERSE-builds/material-showcase"
+BUILD="$OUT/renderbench-release"
+CAP="$OUT/museum-captures"
+mkdir -p "$OUT" "$CAP" "$OUT/tmp"
+export TMPDIR="$OUT/tmp"
+exec > >(tee -a "$OUT/museum-run.log" "$HERE/run.log") 2>&1
+if [ "$(git -C "$SRC" config --get core.sparseCheckout)" = true ]; then git -C "$SRC" sparse-checkout disable || exit 1; fi
+echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
+
+if [ ! -f "$SCENE/scene.json" ]; then
+  echo "--- generating the museum"
+  python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
+fi
+
+echo "--- building aiverse_renderbench and aiverse_terraweave_vegetation"
+GEN=(); command -v ninja >/dev/null && GEN=(-G Ninja)
+# AIVERSE_ENABLE_PHYSICS: Box3D character controller for --walk (optional engine module, off by default).
+if [ ! -f "$BUILD/CMakeCache.txt" ] || ! grep -q '^AIVERSE_ENABLE_PHYSICS:BOOL=ON' "$BUILD/CMakeCache.txt"; then
+  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON || { echo "CONFIGURE FAILED"; exit 1; }
+fi
+cmake --build "$BUILD" --target aiverse_renderbench aiverse_terraweave_vegetation -j "$(sysctl -n hw.ncpu)" || { echo "BUILD FAILED"; exit 1; }
+BIN="$(find "$BUILD" -name aiverse_renderbench -type f -perm -111 | head -1)"
+VEG="$(find "$BUILD" -name aiverse_terraweave_vegetation -type f -perm -111 | head -1)"
+echo "binaries: $BIN $VEG"
+
+if [ ! -d "$SCENE/terra" ]; then
+  echo "--- TerraWeave: exporting the atrium tree and grass"
+  MAT="$(python3 "$SRC/tools/pkg/aiverse_pkg.py" fetch vegetation-pbr 2>>"$OUT/museum-run.log" | tail -1)"
+  echo "vegetation-pbr: $MAT"
+  EXPORT="$OUT/terra-export-$(date +%Y%m%d-%H%M%S)"
+  ARGS=(--out "$EXPORT" --catalog botanical --variants 1 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100 --ground "$SCENE/terra-ground.json")
+  [ -d "$MAT/textures" ] && ARGS+=(--materials "$MAT/textures")
+  "$VEG" "${ARGS[@]}" && cp -R "$EXPORT" "$SCENE/terra" || echo "TerraWeave export failed: the museum opens without the tree"
+fi
+python3 - "$SCENE" <<'PY'
+# Put the exported tree and grass into scene.json (largest oak-like broadleaf; all grass patches).
+import json, os, sys
+scene = sys.argv[1]; path = os.path.join(scene, "scene.json"); s = json.load(open(path))
+root = os.path.join(scene, "terra")
+models = [m for m in s["models"] if not m.get("id", "").startswith("terra")]
+if os.path.isdir(root):
+    files = sorted(f for f in os.listdir(root) if f.endswith((".gltf", ".glb")))
+    cat = {}
+    if os.path.exists(os.path.join(root, "catalog.json")):
+        cat = json.load(open(os.path.join(root, "catalog.json")))
+        print("terra catalog keys:", list(cat)[:12])
+    grass = [f for f in files if "grass" in f.lower()]
+    trees = [f for f in files if f not in grass]
+    pick = None
+    if True:
+        for entry in (cat.get("prototypes") or cat.get("trees") or []):
+            if isinstance(entry, dict) and str(entry.get("species", entry.get("kind", ""))).lower() in ("oak", "maple", "willow"):
+                pick = entry.get("file") or entry.get("model") or entry.get("path"); break
+    pick = pick or (trees[0] if trees else None)
+    print("terra files:", files[:40]); print("tree:", pick, "grass:", grass)
+    if pick:   # the mature oak is ~25 m wide: scale it to fit inside the ramp (radius 8 m)
+        models.append({"id": "terra-tree", "path": "terra/" + pick, "translation": [0, 0.3, 0], "scale": 0.58, "bake": False})
+    offsets = {e["file"]: [e.get("xCm", 0) / 100, 0, e.get("zCm", 0) / 100] for e in cat.get("grass", []) if isinstance(e, dict)}
+    for g in grass:
+        models.append({"id": "terra-grass-" + g, "path": "terra/" + g, "translation": offsets.get(g, [0, 0, 0]), "bake": False})
+s["models"] = models
+json.dump(s, open(path, "w"), indent=1)
+PY
+
+run_cam() { AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/scene.json" --profile full "$@"; }
+# STRATA builds its cluster hierarchy on first load (minutes for ~1.4 M triangles): cook it once
+# into scene/strata/cooked (strata.json "cooked"), later loads read it in well under a second.
+if [ -f "$SCENE/strata.json" ] && [ ! -d "$SCENE/strata/cooked" ]; then
+  echo "--- STRATA: cooking the cluster hierarchy once (a few minutes)"
+  mkdir -p "$SCENE/strata/cooked.tmp"
+  AIVERSE_STRATA_COOK_OUT="$SCENE/strata/cooked.tmp" run_cam --camera 0 --warmup 2 --samples 1 --output "$CAP/cook.json"
+  echo "exit $? cook"; mv "$SCENE/strata/cooked.tmp" "$SCENE/strata/cooked"; ls -la "$SCENE/strata/cooked"
+fi
+if [ "$MODE" = all ] || [ "$MODE" = stills ]; then
+  n=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
+  for ((i=0;i<n;i++)); do
+    echo "--- camera $i"
+    run_cam --camera "$i" --warmup 300 --samples 30 --output "$CAP/camera-$i.json" --capture "$CAP/camera-$i.ppm"
+    echo "exit $? camera $i"
+    mkdir -p "$HERE/captures"; sips -s format png "$CAP/camera-$i.ppm" --out "$HERE/captures/camera-$i.png" >/dev/null 2>&1; cp "$CAP/camera-$i.json" "$HERE/captures/" 2>/dev/null
+  done
+  mkdir -p "$HERE/captures"
+  for f in "$CAP"/camera-*.ppm; do sips -s format png "$f" --out "$HERE/captures/$(basename "${f%.ppm}").png" >/dev/null 2>&1; done
+  cp "$CAP"/camera-*.json "$HERE/captures/" 2>/dev/null
+  echo "STILLS DONE"
+fi
+if [ "$MODE" = diag ]; then
+  # Shimmer diagnosis: 16 consecutive frames of a frozen camera per variant (one effect off each).
+  D="$HERE/diag"; mkdir -p "$D"
+  python3 - "$SCENE" "$D" <<'PY'
+import json, os, sys, copy
+scene, out = sys.argv[1], sys.argv[2]; base = json.load(open(os.path.join(scene, "scene.json")))
+base["width"], base["height"] = 960, 540
+def drop(s, kind): s["postfx"]["effects"] = [e for e in s["postfx"]["effects"] if e["type"] != kind]
+variants = {"base": lambda s: None, "noTaa": lambda s: drop(s, "temporalResolve"), "noSsr": lambda s: drop(s, "screenSpaceReflections"),
+            "noAo": lambda s: drop(s, "ambientOcclusion"), "noVol": lambda s: s["volumetricLight"].update(enabled=False),
+            "noLuma": lambda s: s.pop("luma"), "noGi": lambda s: s.pop("dynamicGI")}
+for name, f in variants.items():
+    s = copy.deepcopy(base); f(s); json.dump(s, open(os.path.join(scene, f"diag-{name}.json"), "w"), indent=1)
+PY
+  for cam in 0 5; do for v in ${DIAG_VARIANTS:-base}; do
+    rm -rf "$D/$v-$cam"; mkdir -p "$D/$v-$cam"
+    AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-$v.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 \
+      --sequence "$D/$v-$cam" --output "$D/$v-$cam.json" >/dev/null 2>&1
+    echo "diag $v cam $cam exit $? $(python3 "$SRC/tools/renderbench/temporal_noise.py" "$D/$v-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
+  done; done
+  rm -rf "$D/move-5"; mkdir -p "$D/move-5"
+  AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-base.json" --profile full --camera 5 --warmup 120 --samples 40 --freeze-time 2 --motion-yaw 0.0004 \
+    --sequence "$D/move-5" --output "$D/move-5.json" >/dev/null 2>&1; echo "diag move exit $?"
+fi
+if [ "$MODE" = walktest ]; then   # autopilot: up the ramp into hall 2, report and capture
+  AIVERSE_WALK_AUTOPILOT=1 run_cam --walk --warmup 30 --samples 30 --output "$CAP/walktest.json" --capture "$CAP/walktest.ppm"
+  echo "exit $? walktest"; mkdir -p "$HERE/captures"; cp "$CAP/walktest.json" "$HERE/captures/"
+  sips -s format png "$CAP/walktest.ppm" --out "$HERE/captures/walktest.png" >/dev/null 2>&1
+fi
+if [ "$MODE" = tour ]; then
+  run_cam --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$CAP/tour.json"; echo "exit $? tour"
+fi
+if [ "$MODE" = all ] || [ "$MODE" = walk ]; then
+  echo "--- walk: click the window to capture the mouse; Esc releases it, Esc again quits"
+  run_cam --walk --warmup 60 --samples 30 --output "$CAP/walk.json"
+  echo "exit $? walk"
+fi
+echo "=== finished $(date)"

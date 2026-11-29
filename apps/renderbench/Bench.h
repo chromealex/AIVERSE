@@ -14,6 +14,8 @@
 #include "AnimatedLightingGeometry.h"
 #include "engine/render/StaticPointBounce.h"
 #include "CameraTour.h"
+#include "WalkHost.h"
+#include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
 #include <chrono>
 #include <fstream>
@@ -32,10 +34,12 @@ struct Options {
     std::string readLightCache,writeLightCache;
     std::string tourPath; float tourStart=0;
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
+    bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     static Options parse(int argc,char** argv) {
         Options o;
         for(int i=1;i<argc;++i) {
-            std::string k=argv[i];if(i+1>=argc)throw std::runtime_error("missing option value: "+k);
+            std::string k=argv[i];if(k=="--walk"){o.walk=true;continue;}
+            if(i+1>=argc)throw std::runtime_error("missing option value: "+k);
             std::string v=argv[++i];
             if(k=="--read-light-cache")o.readLightCache=v;else if(k=="--write-light-cache")o.writeLightCache=v;else if(k=="--scene")o.scene=v;else if(k=="--output")o.output=v;else if(k=="--profile")o.profile=v;
             else if(k=="--tour")o.tourPath=v;else if(k=="--tour-start")o.tourStart=std::stof(v);
@@ -46,6 +50,8 @@ struct Options {
             else throw std::runtime_error("unknown option: "+k);
         }
         if(!o.tourPath.empty())o.camera=0;
+        if(o.walk){if(!o.tourPath.empty()||!o.captureSequence.empty())throw std::runtime_error("--walk cannot be combined with --tour or --sequence");
+            if(o.camera<0)o.camera=0;o.previewSeconds=3600;o.motionSpeed=0;}
         if(!std::isfinite(o.tourStart)||o.tourStart<0)throw std::runtime_error("invalid tour start");
         if(!o.tourPath.empty()&&(!o.captureSequence.empty()||o.motionYaw!=0))throw std::runtime_error("tour cannot use frame-step validation motion or sequence capture");
         if(o.scene.empty()||o.warmup<1||o.samples<(std::getenv("AIVERSE_BENCH_QUICK")?1:30)||o.samples>100000||o.warmup>10000||o.camera < -1)throw std::runtime_error("require --scene; warmup 1..10000; samples 30..100000; camera >= 0 (or omit)");
@@ -73,6 +79,9 @@ struct Bench {
     int lightingPoseView=-1,lightingPoseFrame=-1;
     float lightingPoseSeconds=0;
     CameraTour tour; int tourShot=-1;
+    render::float3 walkEye{0,0,0};
+    WalkHost walk; Clock::time_point lastWalk{};
+    render::GeometryScene geometryScene; bool hasGeometryScene=false;
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
     std::vector<std::string> cameraNames;
@@ -110,6 +119,11 @@ struct Bench {
         return false;
     }
     void init(gfx::Device& d) {
+        if(options.walk) {   // high-DPI window: render every physical pixel instead of an upscaled image
+            width=std::max(64,platform::framebufferWidth());height=std::max(64,platform::framebufferHeight());
+            content.width=platform::windowWidth();content.height=platform::windowHeight();
+            content.fbWidth=width;content.fbHeight=height;content.scale=content.width>0?float(width)/content.width:1.f;
+        }
         platform::setHostedView(&content);
         if(!options.captureSequence.empty())d.setScreenReadable(true);
         try {
@@ -248,6 +262,22 @@ struct Bench {
                 const auto result=SceneAssets::meshOcclusion(*model,config["meshOcclusion"]);
                 for(const auto& [key,value]:result.members())report.set(key,value);
             }
+            if(options.walk){
+                StaticShadowGeometry collision;appendShadowGeometry(collision,*model);
+                walk.initialize(config["walk"],collision,cameras.front().fovY);
+                walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
+                report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
+            }
+            if(config.has("geometryScene")) {
+                // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
+                std::string text;const auto file=config.getStr("geometryScene");
+                if(!platform::readContentFile(file,text))throw std::runtime_error("geometryScene: cannot read "+file);
+                const auto geometryStart=Clock::now();
+                geometryScene.load(d,Json::parse(text),[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
+                hasGeometryScene=true;
+                report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
+                report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
+            }
             if(!uploadModel(d,*model))throw std::runtime_error("model upload failed: "+d.lastError());
             report.set("primaryAlphaCoverageImages",Json::number(int64_t(std::count_if(model->images.begin(),model->images.end(),[](const Image& image){return image.alphaCoverageMipmaps;}))));
             report.set("loadAndUploadMs",Json::number(ms(start,Clock::now())));
@@ -380,7 +410,7 @@ struct Bench {
                     luma.replaceGeometry(d,*animatedGeometry.scene,animatedGeometry.revision);
                 }
             }
-            if(!dynamicGi.update(d,cameras[size_t(ci)].eye())){if(ownsFrame)d.endFrame();return;}
+            if(!dynamicGi.update(d,walk.enabled?walkEye:cameras[size_t(ci)].eye())){if(ownsFrame)d.endFrame();return;}
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const uint64_t thisTag=++tag;
         bool timed=false;
@@ -401,6 +431,12 @@ struct Bench {
             pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;
             if(shot!=tourShot){screen.reset();additions.selectLights(camera.eye());tourShot=shot;}
         }
+        if(walk.enabled){
+            const auto now=Clock::now();
+            const double dt=lastWalk==Clock::time_point{}?0.0:ms(lastWalk,now)/1000.0;lastWalk=now;
+            auto pose=walk.update(walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();
+            if(walk.autopilotDone&&options.previewSeconds>float(previewTime)+0.05f)options.previewSeconds=float(previewTime)+0.05f; // finish: capture this view
+        }
         post.setPhysicalSkyTime(options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?previewTime+options.tourStart:double(frame)/60.0);
         renderer.setLodDiagnosticsEnabled(true);
         water.configure(config);
@@ -413,11 +449,13 @@ struct Bench {
         renderer.beginScene(screen.jittered(camera,width,height),width,height);
         if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         ModelDraw md;md.model=model.get();renderer.drawModel(md);
+        if(hasGeometryScene)geometryScene.draw(renderer);
         water.draw(renderer);
         additions.draw(renderer,animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f,options.profile!="low" && !luma.enabled);
         auto pass=output;auto clear=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));renderer.resolvePrisma();
         try {luma.presented();} catch(const std::exception& e){fail(e.what());}
+        if(hasGeometryScene&&geometryScene.pendingGpuRetirements()!=0)(void)geometryScene.collectRetired(d);
         if(!report.has("renderSettings")) {
             Json settings=Json::object();settings.set("linearHdr",Json::fromBool(post.linearScene()));
             settings.set("physicalSkyRequested",Json::fromBool(post.physicalSky().enabled));
@@ -537,8 +575,19 @@ struct Bench {
         if(animatedGeometry.enabled)report.set("lightingCadence",Json::string("pose held until GI converges; submitted-frame timings exclude convergence-only updates"));
         report.set("animatedLightingCasters",Json::fromBool(animatedGeometry.enabled));
         report.set("lumaComposedFrames",Json::number(int64_t(luma.composedFrames)));
+        if(walk.enabled){
+            Json w=Json::object();
+#ifdef AIVERSE_BENCH_WALK
+            w.set("feet",Json::parse("["+std::to_string(walk.state.position.x)+","+std::to_string(walk.state.position.y)+","+std::to_string(walk.state.position.z)+"]"));
+            w.set("grounded",Json::fromBool(walk.state.grounded));
+#endif
+            w.set("waypointsReached",Json::number(int64_t(walk.waypoint)));w.set("waypoints",Json::number(int64_t(walk.waypoints.size())));
+            w.set("maxFeetHeight",Json::number(double(walk.maxHeight)));w.set("autopilotDone",Json::fromBool(walk.autopilotDone));
+            report.set("walk",w);
+        }
         if(!luma.shutdown(d))fail("Luma GPU idle teardown failed");
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
+        if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}
         report.set("dynamicGiConvergenceMs",Json::number(dynamicGi.convergenceMs));
         report.set("gpuTimingSupported",Json::fromBool(gpuSupported));
         report.set("complete",Json::fromBool(done&&!failed));

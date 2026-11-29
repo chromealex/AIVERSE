@@ -1,0 +1,146 @@
+// First-person walking for renderbench scenes (--walk): presentation-only, no simulation state.
+// Reuses the engine's kinematic capsule (physics::stepCharacter on a static Box3D mesh built from
+// the scene's opaque triangles) and the first-person look (render::CameraLook).
+// Controls: click captures the mouse; WASD move, Shift run, Space jump, F toggles flying
+// (no collision; E/Q up/down), Esc releases the mouse, Esc again quits.
+#pragma once
+#include "engine/render/CameraBehavior.h"
+#include "engine/render/GiModelGeometry.h"
+#include "engine/platform/Platform.h"
+#include "engine/data/Json.h"
+#ifdef AIVERSE_BENCH_WALK
+#include "engine/physics/Character.h"
+#include "engine/physics/Scene.h"
+#endif
+#include <cmath>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace aiverse::bench {
+struct WalkHost {
+    bool enabled=false, flying=false;
+    float eyeHeight=1.65f;
+    render::CameraLook look;
+    render::float3 flyEye{0,1.65f,0};
+    bool keys[size_t(platform::Key::Count)]{};
+    double accumulator=0;
+    size_t collisionTriangles=0;
+    // Optional autopilot (verification): walk through xz waypoints, then report. Enabled by the host.
+    std::vector<render::float3> waypoints; size_t waypoint=0; bool autopilot=false, autopilotDone=false;
+    float maxHeight=0; int stuckSteps=0; size_t lastWaypoint=0;
+#ifdef AIVERSE_BENCH_WALK
+    std::unique_ptr<physics::Scene> world;
+    physics::CharacterParams params;
+    physics::CharacterState state;
+    physics::BodyHandle self=physics::kNoBody;
+#endif
+    static constexpr float kTau=6.28318530718f;
+
+    // `geometry`: world-space opaque triangles of every collidable model.
+    void initialize(const Json& settings,const render::StaticShadowGeometry& geometry,float fovYRadians) {
+#ifndef AIVERSE_BENCH_WALK
+        (void)settings;(void)geometry;(void)fovYRadians;
+        throw std::runtime_error("--walk needs renderbench built with the physics library (AIVERSE::physics)");
+#else
+        auto v3=[](const Json& j,render::float3 f){return j.isArray()&&j.size()==3?render::float3{float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())}:f;};
+        const auto start=v3(settings["start"],{0,0,0});
+        eyeHeight=float(settings["eyeHeight"].toDouble(1.65));
+        params.walkSpeed=float(settings["walkSpeed"].toDouble(3.2));
+        params.runSpeed=float(settings["runSpeed"].toDouble(6.5));
+        params.radius=float(settings["radius"].toDouble(0.3));
+        params.height=float(settings["height"].toDouble(1.8));
+        params.stepHeight=float(settings["stepHeight"].toDouble(0.35));
+        if(!physics::validParams(params))throw std::runtime_error("walk: invalid character parameters");
+        look.settings.fovY=fovYRadians;look.settings.zNear=0.05f;look.settings.zFar=400;
+        look.settings.sensitivity=float(settings["sensitivity"].toDouble(0.00035));
+        look.yaw=float(settings["yawDegrees"].toDouble(0))/360.0f;
+        physics::SceneConfig config;config.gravity={0,-9.81f,0};
+        world=std::make_unique<physics::Scene>(config);
+        physics::BodyDesc mesh;mesh.motion=physics::Motion::Static;mesh.shape=physics::ShapeKind::Mesh;
+        mesh.vertices.reserve(geometry.triangles.size()*3);mesh.indices.reserve(geometry.triangles.size()*3);
+        for(const auto& t:geometry.triangles) {
+            const render::float3 e1=t.b-t.a,e2=t.c-t.a,n=render::cross(e1,e2);
+            if(render::dot(n,n)<1e-12f)continue;               // degenerate: Box3D rejects it
+            for(const auto& p:{t.a,t.b,t.c}){mesh.indices.push_back(int32_t(mesh.vertices.size()));mesh.vertices.push_back({p.x,p.y,p.z});}
+        }
+        collisionTriangles=mesh.indices.size()/3;
+        if(collisionTriangles==0)throw std::runtime_error("walk: no collision geometry");
+        if(world->create(mesh)==physics::kNoBody)throw std::runtime_error("walk: collision mesh rejected");
+        state.position={start.x,start.y,start.z};
+        self=world->createCharacter(params,state.position);
+        flyEye={start.x,start.y+eyeHeight,start.z};
+        for(const auto& w:settings["autopilot"]["waypoints"].items())waypoints.push_back(v3(w,{0,0,0}));
+        enabled=true;
+#endif
+    }
+    void event(const platform::Event& e) {
+        if(!enabled)return;
+        using platform::EventType;
+        if(e.type==EventType::MouseDown&&!platform::pointerLocked()){platform::setPointerLock(true);return;}
+        if(e.type==EventType::MouseMove&&platform::pointerLocked()){look.motion(e.deltaX,e.deltaY);return;}
+        if(e.type==EventType::FocusLost){for(auto& k:keys)k=false;platform::setPointerLock(false);return;}
+        if(e.type!=EventType::KeyDown&&e.type!=EventType::KeyUp)return;
+        const auto k=size_t(e.key);if(k>=size_t(platform::Key::Count))return;
+        const bool down=e.type==EventType::KeyDown;
+        if(down&&!e.repeat&&e.key==platform::Key::Escape){
+            if(platform::pointerLocked())platform::setPointerLock(false);else platform::requestQuit();
+        }
+        if(down&&!e.repeat&&e.key==platform::Key::F)toggleFly();
+        keys[k]=down;
+    }
+    bool key(platform::Key k)const{return keys[size_t(k)];}
+    void toggleFly() {
+#ifdef AIVERSE_BENCH_WALK
+        if(!flying){flyEye={state.position.x,state.position.y+eyeHeight,state.position.z};flying=true;return;}
+        // Landing: put the capsule where the flying eye is; the next steps let it fall.
+        state.position={flyEye.x,flyEye.y-eyeHeight,flyEye.z};state.velocity={0,0,0};
+        world->moveCharacter(self,state,true);flying=false;
+#endif
+    }
+    // Advances in fixed 1/60 s steps and returns the eye camera.
+    render::Camera update(double dt) {
+        render::float3 eye=flyEye;
+#ifdef AIVERSE_BENCH_WALK
+        using platform::Key;
+        float mx=float(key(Key::D)||key(Key::Right))-float(key(Key::A)||key(Key::Left));
+        float mz=float(key(Key::W)||key(Key::Up))-float(key(Key::S)||key(Key::Down));
+        if(autopilot&&!flying) {
+            while(waypoint<waypoints.size()&&std::hypot(waypoints[waypoint].x-state.position.x,waypoints[waypoint].z-state.position.z)<0.5f)++waypoint;
+            if(waypoint!=lastWaypoint){lastWaypoint=waypoint;stuckSteps=0;}
+            if(++stuckSteps>900)autopilotDone=true;        // no progress for 15 s: stop and report
+            if(waypoint<waypoints.size()&&!autopilotDone) {
+                const auto& w=waypoints[waypoint];
+                look.yaw=std::atan2(w.x-state.position.x,w.z-state.position.z)/kTau;look.pitch=0;mx=0;mz=1;
+            } else {mz=0;autopilotDone=true;}
+        }
+        const bool run=key(Key::LeftShift)||key(Key::RightShift);
+        accumulator=std::min(accumulator+std::max(0.0,dt),0.25);
+        const float step=1.0f/60.0f;
+        while(accumulator>=step) {
+            accumulator-=step;
+            if(flying) {
+                const float yaw=look.yaw*kTau,pitch=look.pitch*kTau;
+                const render::float3 fwd{std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
+                const render::float3 right{-std::cos(yaw),0,std::sin(yaw)};
+                const float up=float(key(Key::E)||key(Key::Space))-float(key(Key::Q)||key(Key::LeftCtrl));
+                const float speed=(run?12.0f:5.0f)*step;
+                flyEye=flyEye+fwd*(mz*speed)+right*(mx*speed)+render::float3{0,up*speed,0};
+                continue;
+            }
+            physics::CharacterInput input;input.moveX=mx;input.moveZ=mz;input.run=run;input.jump=key(Key::Space);
+            input.yaw=look.yaw*kTau+kTau*0.5f;                   // character yaw 0 looks along -Z
+            physics::stepCharacter(world->world(),params,state,input,step,nullptr,self);
+            world->moveCharacter(self,state);
+            if(state.position.y<-50){state.position={0,1,0};state.velocity={0,0,0};world->moveCharacter(self,state,true);} // fell out
+        }
+        if(!flying)eye={state.position.x,state.position.y+eyeHeight,state.position.z};
+        maxHeight=std::max(maxHeight,state.position.y);
+#else
+        (void)dt;
+#endif
+        return look.camera(eye);
+    }
+};
+}
