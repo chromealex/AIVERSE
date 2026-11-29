@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "id": "lod-levels-debug-view",
+  "owner": "render",
+  "changed_paths": [
+    "apps/editor/windows/SceneWindow.cpp",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/BenchStreaming.h",
+    "apps/renderbench/LodExhibit.h",
+    "apps/renderbench/ModelInstances.h",
+    "apps/renderbench/SceneAssets.h",
+    "apps/renderbench/WalkHost.h",
+    "apps/studio-native/StudioNatureLayers.h",
+    "apps/studio-web/src/components/SceneToolbar.tsx",
+    "demos/museum/run.command",
+    "docs/agent-handoffs/lod-levels-debug-view-initial.md",
+    "docs/autolod.md",
+    "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera0.json",
+    "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera0.png",
+    "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera1.json",
+    "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera1.png",
+    "docs/features/lod-levels-debug-view.json",
+    "docs/handoffs/museum-lod-2026-11-29.md",
+    "docs/strata.md",
+    "engine/render/GeometryScene.cpp",
+    "engine/render/GeometryScene.h",
+    "engine/render/LodDebugPalette.h",
+    "engine/render/ModelShaders.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/StaticModelCachePolicy.h",
+    "engine/render/StrataDebugView.cpp",
+    "engine/render/StrataDebugView.h",
+    "skills/visuals/aiverse-autolod/SKILL.md",
+    "tests/render/ModelLodTransition.cpp",
+    "tests/render/strata_debug_view.cpp",
+    "tools/renderbench/museum_rooms/lod_gallery.py",
+    "tools/renderbench/museum_showcase.py",
+    "tools/renderbench/test_lod_gallery.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Partial (see handoff): Renderer3D LOD-levels view (mode 10), per-draw LOD report, GeometryScene STRATA instance report, renderbench LodExhibit; built and run on Linux llvmpipe; Metal/Vulkan shader variants not compiled here.",
+      "evidence": [
+        "docs/handoffs/museum-lod-2026-11-29.md",
+        "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera1.png"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Partial (see handoff): Renderer3D::kStudioDebugLodLevels, lodDebugColor, setModelLodReportEnabled/modelLodReport, ModelDraw::debugLodLevel, GeometryScene::setInstanceFrameReportEnabled/instanceFrames, strata::summarizeSelectionDepth.",
+      "evidence": [
+        "engine/render/Renderer3D.h",
+        "engine/render/GeometryScene.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Partial (see handoff): aiverse-autolod skill step 6 documents the view and reports.",
+      "evidence": [
+        "skills/visuals/aiverse-autolod/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Partial (see handoff): 'LOD levels' in editor SceneWindow and Studio web toolbar; Studio native accepts modelDebugMode 10. Editor/Studio not built or run here.",
+      "evidence": [
+        "apps/studio-web/src/components/SceneToolbar.tsx"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

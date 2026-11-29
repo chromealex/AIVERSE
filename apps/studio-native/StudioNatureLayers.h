@@ -55,7 +55,7 @@ struct StudioNatureLayers {
         if(input.has("modelDebugMode")){
             const auto& mode=input["modelDebugMode"];
             const double value=mode.toDouble(-1);
-            if(!mode.isNumber() || !(value>=0 && value<=9 && value==std::floor(value)))
+            if(!mode.isNumber() || !(value>=0 && value<=10 && value==std::floor(value)))
                 throw std::runtime_error("Invalid Scene model visualization");
             next.modelDebugMode=static_cast<unsigned char>(value);
         }

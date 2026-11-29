@@ -880,7 +880,12 @@ def build(with_strata=True):
             counts[key] = n
             instances.append({"id": key, "model": f"strata/{key}.gltf", "position": to_world(17.5, fy + 0.8, v, th),
                               "rotation": [0, 25.0 * (len(instances) - 1), 0], "scale": [scale] * 3, "strata": True})
-        strata = {"version": 1, "strata": {"enabled": True, "select": "all", "cooked": "strata/cooked"}, "instances": instances}
+        for hall in halls:                    # room modules may add STRATA copies (lod_gallery: data.strataInstances)
+            instances += (hall.get("data") or {}).get("strataInstances", [])
+        # reflections "main": no planar water here, so the frontier follows the main camera (the
+        # default forces the finest clusters whenever reflections are wanted: no visible STRATA LOD).
+        strata = {"version": 1, "strata": {"enabled": True, "select": "all", "cooked": "strata/cooked", "reflections": "main"},
+                  "instances": instances}
         (OUT / "strata.json").write_text(json.dumps(strata, indent=1))
         strata = dict(strata, triangles=counts)
 
@@ -991,8 +996,11 @@ STREAM_CELLS = []   # filled by split_detail_by_hall: (hall name, model id, file
 
 
 def hall_bounds(theta, fy):
-    """World AABB of a hall (door face at u = ROOM_U0 - 0.35, back wall at ROOM_U1)."""
-    pts = [to_world(u, y, v, theta) for u in (ROOM_U0 - 0.35, ROOM_U1) for y in (fy, fy + ROOM_H) for v in (-ROOM_V, ROOM_V)]
+    """World AABB of a hall (door face at u = ROOM_U0 - 0.35, back wall at its real depth: hall 5 is
+    the 38 m LOD gallery)."""
+    i = next((k for k, (_, th, f) in enumerate(HALLS) if th == theta and f == fy), None)
+    u1, hv, hh = (R_W + A.HALL_DEPTH[i], A.HALL_HALF[i], A.HALL_HEIGHT[i]) if i is not None else (ROOM_U1, ROOM_V, ROOM_H)
+    pts = [to_world(u, y, v, theta) for u in (ROOM_U0 - 0.35, u1) for y in (fy, fy + hh) for v in (-hv, hv)]
     return [round(min(p[k] for p in pts), 3) for k in range(3)], [round(max(p[k] for p in pts), 3) for k in range(3)]
 
 
@@ -1065,6 +1073,14 @@ def add_streaming(r, with_strata):
                     "minResidentSeconds": 3, "models": []}
             cells.append(cell)
         cell.update(geometryScene=True, prefetchDistance=30, unloadDistance=38)   # ~1.4 M triangles: start earlier
+    # Room modules' own models (museum_rooms/<id>.py data.streamModelIds, added with ctx.model) stream
+    # with their hall's cell.
+    names = {v: k for k, v in HALL_IDS.items()}
+    for hall in r["museum"]["halls"]:
+        ids = (hall.get("data") or {}).get("streamModelIds", [])
+        cell = next((c for c in cells if c["id"] == f"hall-{names.get(hall['id'], hall['id'])}"), None)
+        if ids and cell is not None:
+            cell["models"] += [i for i in ids if i not in cell["models"]]
     if cells:
         r["streaming"] = {"enabled": True, "lookaheadSeconds": 1.5, "publishPerFrame": 1, "cells": cells}
 

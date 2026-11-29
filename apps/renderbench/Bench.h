@@ -18,6 +18,7 @@
 #ifdef AIVERSE_BENCH_RANGE
 #include "WalkRange.h"   // hall 6 shooting range (walk mode)
 #endif
+#include "LodExhibit.h"
 #include "WalkBar.h"
 #include "WalkTimeOfDay.h"
 #include "WalkSwitches.h"
@@ -267,8 +268,8 @@ struct Bench {
             }
             report.set("walkTimeOfDayPresets",Json::number(int64_t(timeOfDay.presets.size())));
         }
-        walkBar.help="Клик — обзор мышью · WASD · Shift бег · Space прыжок · F полёт · 1-4 время суток · E — выключатель / оружие · T рост дерева, [ ] стадии · G стриминг · Esc — отпустить мышь / выйти\n"
-                     "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: switch / weapon · T: tree growth, [ ]: stages · G: streaming · Esc: release / quit";
+        walkBar.help="Клик — обзор мышью · WASD · Shift бег · Space прыжок · F полёт · 1-4 время суток · E — выключатель / оружие · T рост дерева, [ ] стадии · L уровни LOD · G стриминг · Esc — отпустить мышь / выйти\n"
+                     "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: switch / weapon · T: tree growth, [ ]: stages · L: LOD levels · G: streaming · Esc: release / quit";
 #ifdef AIVERSE_BENCH_ENGINE_ASSETS
         const std::string font=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
 #else
@@ -287,6 +288,7 @@ struct Bench {
         if(timeOfDay.update(dt))applyTimeOfDay(timeOfDay.now);
     }
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
+    LodExhibit lodExhibit;   // LOD gallery (recipe/museum hall data "lodExhibit")
     BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
@@ -500,6 +502,13 @@ struct Bench {
                 report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
                 report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
             }
+            lodExhibit.configure(config,report);
+            if(lodExhibit.enabled){
+                renderer.setModelLodReportEnabled(true);
+                if(hasGeometryScene)geometryScene.setInstanceFrameReportEnabled(true);
+                streaming.instanceFrameReport=true;
+                walk.onKeyDown=[this](platform::Key k){if(k==platform::Key::L)lodExhibit.toggle();};
+            }
             if(!uploadModel(d,*model))throw std::runtime_error("model upload failed: "+d.lastError());
             report.set("primaryAlphaCoverageImages",Json::number(int64_t(std::count_if(model->images.begin(),model->images.end(),[](const Image& image){return image.alphaCoverageMipmaps;}))));
             report.set("loadAndUploadMs",Json::number(ms(start,Clock::now())));
@@ -693,6 +702,7 @@ struct Bench {
         water.updateUnderwater(post,waterDelta);
         previousWaterPreviewTime=previewTime;
         renderer.setPresentationTime(options.freezeTime);
+        lodExhibit.apply(renderer,cameraNames[size_t(ci)]);
         renderer.beginScene(screen.jittered(camera,width,height),width,height);
         if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;renderer.drawModel(md);
@@ -702,6 +712,7 @@ struct Bench {
 #ifdef AIVERSE_BENCH_RANGE
         range.draw(renderer);
 #endif
+        lodExhibit.overlay(renderer,camera,width,height);
         additions.draw(renderer,animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f,options.profile!="low" && !luma.enabled);
         auto pass=output;auto clear=clearColor;pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));
@@ -714,6 +725,7 @@ struct Bench {
         }
         try {luma.presented();} catch(const std::exception& e){fail(e.what());}
         if(hasGeometryScene&&geometryScene.pendingGpuRetirements()!=0)(void)geometryScene.collectRetired(d);
+        if(!measuring&&options.previewSeconds>0)lodExhibit.sample(renderer,hasGeometryScene?&geometryScene:streaming.residentGeometryScene(),camera.eye(),previewTime);
         if(!report.has("renderSettings")) {
             Json settings=Json::object();settings.set("linearHdr",Json::fromBool(post.linearScene()));
             settings.set("physicalSkyRequested",Json::fromBool(post.physicalSky().enabled));
@@ -812,6 +824,7 @@ struct Bench {
             r.set("culledModelNodes",Json::number(int64_t(stats.culledNodes)));
             r.set("instancedModelDraws",Json::number(int64_t(stats.instancedDraws)));
             Json lods=Json::array();for(auto n:stats.lodNodes)lods.push(Json::number(int64_t(n)));r.set("modelLodNodes",lods);
+            if(lodExhibit.enabled)r.set("lodExhibit",lodExhibit.frame(renderer,hasGeometryScene?&geometryScene:streaming.residentGeometryScene()));
             r.set("postPasses",Json::number(int64_t(post.stats().passes+screen.passCount())));
             if(water.configuredSurfaces()) {
                 const auto& wd=water.scene().drawStats();const auto& ws=water.scene().stats();
@@ -869,6 +882,7 @@ struct Bench {
             report.set("range",range.report());
 #endif
         }
+        if(lodExhibit.enabled&&report.has("lodExhibit")){Json ex=report["lodExhibit"];ex.set("timeline",lodExhibit.samples);report.set("lodExhibit",ex);}
         if(!luma.shutdown(d))fail("Luma GPU idle teardown failed");
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
         if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}

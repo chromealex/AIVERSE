@@ -277,7 +277,23 @@ static void testColours() {
     assert(!validDebugViewOptions(bad));
 }
 
+static void testDepthSummary() {
+    // Root (depth 0) and two leaves (depth 1): coarseness = maxDepth - depth.
+    const ModelAsset asset = makeAsset();
+    SelectionDepthSummary leaves = summarizeSelectionDepth(asset, {{0, 1}, {0, 2}});
+    assert(leaves.clusters == 2 && leaves.minDepth == 1 && leaves.maxDepth == 1);
+    assert(leaves.hierarchyDepth == 1 && leaves.meanCoarseness == 0.0 && leaves.maxCoarseness == 0);
+    SelectionDepthSummary root = summarizeSelectionDepth(asset, {{0, 0}});
+    assert(root.clusters == 1 && root.meanCoarseness == 1.0 && root.maxCoarseness == 1 && root.meanDepth == 0.0);
+    SelectionDepthSummary mixed = summarizeSelectionDepth(asset, {{0, 0}, {0, 2}});
+    assert(mixed.clusters == 2 && std::fabs(mixed.meanCoarseness - 0.5) < 1e-12);
+    // Out-of-range picks are skipped, never counted.
+    SelectionDepthSummary bad = summarizeSelectionDepth(asset, {{3, 0}, {0, 99}});
+    assert(bad.clusters == 0 && bad.meanCoarseness == 0.0);
+}
+
 int main() {
+    testDepthSummary();
     testColours();
     testEmission();
     testSelectionCapture();

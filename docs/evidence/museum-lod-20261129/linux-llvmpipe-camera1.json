@@ -1,0 +1,1176 @@
+{
+ "complete": true,
+ "error": "",
+ "device": "GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5",
+ "revision": "v3.1.0-32-gf4933f1f8",
+ "profile": "baseline",
+ "lodExhibit": {
+  "objects": 25,
+  "strataObjects": 5,
+  "lodSource": "offline",
+  "assetTriangles": {
+   "statue": 164864,
+   "statue_nolod": 164864,
+   "vehicle": 93440,
+   "foliage": 104280,
+   "ornament": 171520
+  },
+  "autolodReports": {
+   "lod/statue.gltf": {
+    "generator": "meshoptimizer v1.3",
+    "sourceSha256": "21bf686bd153dfc28b08118ee0c53be801337893b89ddb2cdefc7ef105c616f8",
+    "meshes": [
+     {
+      "mesh": 0,
+      "levels": [
+       {
+        "triangles": 82432,
+        "relativeErrorEstimate": 8.495015208609402e-05,
+        "maxPixels": 256.0
+       },
+       {
+        "triangles": 41216,
+        "relativeErrorEstimate": 0.0002114298549713567,
+        "maxPixels": 128.0
+       },
+       {
+        "triangles": 20608,
+        "relativeErrorEstimate": 0.0007317124982364476,
+        "maxPixels": 64.0
+       }
+      ],
+      "sourceTriangles": 164864
+     }
+    ]
+   },
+   "lod/vehicle.gltf": {
+    "generator": "meshoptimizer v1.3",
+    "sourceSha256": "ee4971c602d6659729183da3e42d53513baa9e1e82063a37009adc34fcfc5736",
+    "meshes": [
+     {
+      "mesh": 0,
+      "levels": [
+       {
+        "triangles": 46720,
+        "relativeErrorEstimate": 0.0007323590689338744,
+        "maxPixels": 256.0
+       },
+       {
+        "triangles": 23360,
+        "relativeErrorEstimate": 0.0029020672664046288,
+        "maxPixels": 128.0
+       },
+       {
+        "triangles": 11680,
+        "relativeErrorEstimate": 0.00537920230999589,
+        "maxPixels": 64.0
+       }
+      ],
+      "sourceTriangles": 93440
+     }
+    ]
+   },
+   "lod/foliage.gltf": {
+    "generator": "meshoptimizer v1.3",
+    "sourceSha256": "17a3ad8e659d486a31bb93b1fb4152fbc34a9dbaae1a88ba71f2c643477777d4",
+    "meshes": [
+     {
+      "mesh": 0,
+      "levels": [
+       {
+        "triangles": 52140,
+        "relativeErrorEstimate": 0.003088155994191766,
+        "maxPixels": 161.90891941352862
+       },
+       {
+        "triangles": 26070,
+        "relativeErrorEstimate": 0.007805442903190851,
+        "maxPixels": 64.05786400610283
+       },
+       {
+        "triangles": 13520,
+        "relativeErrorEstimate": 0.019913602620363235,
+        "maxPixels": 25.10846528034613
+       }
+      ],
+      "sourceTriangles": 104280
+     }
+    ]
+   },
+   "lod/ornament.gltf": {
+    "generator": "meshoptimizer v1.3",
+    "sourceSha256": "c7179f30c04082cf101cf8c3fbefdf4c8ede17f30ab36c75259bd08a7785e44a",
+    "meshes": [
+     {
+      "mesh": 0,
+      "levels": [
+       {
+        "triangles": 85760,
+        "relativeErrorEstimate": 0.0001200306651298888,
+        "maxPixels": 256.0
+       },
+       {
+        "triangles": 42880,
+        "relativeErrorEstimate": 0.0002363848325330764,
+        "maxPixels": 128.0
+       },
+       {
+        "triangles": 21440,
+        "relativeErrorEstimate": 0.00048057615640573204,
+        "maxPixels": 64.0
+       }
+      ],
+      "sourceTriangles": 171520
+     }
+    ]
+   }
+  },
+  "timeline": []
+ },
+ "streaming": {
+  "enabled": true,
+  "cells": [
+   {
+    "id": "hall-materials",
+    "state": "unloaded",
+    "residentBytes": 0,
+    "peakBytes": 0,
+    "triangles": 0,
+    "loads": 0,
+    "releases": 0,
+    "failures": 0,
+    "lastLoadMs": 0,
+    "maxLoadMs": 0,
+    "exposedFramesWalking": 0,
+    "exposedFramesFlying": 0
+   },
+   {
+    "id": "hall-light",
+    "state": "unloaded",
+    "residentBytes": 0,
+    "peakBytes": 0,
+    "triangles": 0,
+    "loads": 0,
+    "releases": 0,
+    "failures": 0,
+    "lastLoadMs": 0,
+    "maxLoadMs": 0,
+    "exposedFramesWalking": 0,
+    "exposedFramesFlying": 0
+   },
+   {
+    "id": "hall-gi",
+    "state": "unloaded",
+    "residentBytes": 0,
+    "peakBytes": 0,
+    "triangles": 0,
+    "loads": 0,
+    "releases": 0,
+    "failures": 0,
+    "lastLoadMs": 0,
+    "maxLoadMs": 0,
+    "exposedFramesWalking": 0,
+    "exposedFramesFlying": 0
+   },
+   {
+    "id": "hall-glass",
+    "state": "unloaded",
+    "residentBytes": 0,
+    "peakBytes": 0,
+    "triangles": 0,
+    "loads": 0,
+    "releases": 0,
+    "failures": 0,
+    "lastLoadMs": 0,
+    "maxLoadMs": 0,
+    "exposedFramesWalking": 0,
+    "exposedFramesFlying": 0
+   },
+   {
+    "id": "hall-strata",
+    "state": "unloaded",
+    "residentBytes": 0,
+    "peakBytes": 73434390,
+    "triangles": 864002,
+    "loads": 1,
+    "releases": 1,
+    "failures": 0,
+    "lastLoadMs": 5376.828,
+    "maxLoadMs": 5376.828,
+    "exposedFramesWalking": 0,
+    "exposedFramesFlying": 0
+   }
+  ],
+  "residentBytes": 0,
+  "peakResidentBytes": 73434390,
+  "allResidentEstimateBytes": 77875424,
+  "freedBytes": 73434390,
+  "pendingRetired": 0,
+  "idleFallbackWaits": 1,
+  "maxPublishMs": 5168.987,
+  "bytesNote": "estimates: RGBA8 base mips + vertex/index streams (+ STRATA index sidecars), not driver VRAM",
+  "events": [
+   {
+    "t": 2.0722,
+    "kind": "requested",
+    "cell": "hall-strata",
+    "distance": 0,
+    "eye": [
+     20,
+     10.65,
+     0
+    ],
+    "mode": "walk",
+    "residentBytes": 0
+   },
+   {
+    "t": 7.449,
+    "kind": "resident",
+    "cell": "hall-strata",
+    "distance": 0,
+    "eye": [
+     20,
+     10.65,
+     0
+    ],
+    "mode": "walk",
+    "loadMs": 5376.828,
+    "prepareMs": 101.291,
+    "publishMs": 5198.503,
+    "bytes": 73434390,
+    "residentBytes": 73434390
+   },
+   {
+    "t": 7.4491,
+    "kind": "settled",
+    "waitMs": 5376.888,
+    "residentBytes": 73434390
+   },
+   {
+    "t": 26.3324,
+    "kind": "released",
+    "cell": "hall-strata",
+    "distance": 0,
+    "eye": [
+     20,
+     10.65,
+     0
+    ],
+    "mode": "walk",
+    "residentBytes": 0
+   }
+  ]
+ },
+ "frames": [
+  {
+   "camera": "Hall5-LOD-levels",
+   "sample": 0,
+   "cameraModelTriangles": 2273010,
+   "submittedModelTriangles": 3858755,
+   "lodExhibit": [
+    {
+     "id": "statue-nolod-2m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": false,
+     "triangles": 0
+    },
+    {
+     "id": "statue-autolod-2m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 164864
+    },
+    {
+     "id": "vehicle-autolod-2m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 93440
+    },
+    {
+     "id": "foliage-autolod-2m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 104280
+    },
+    {
+     "id": "ornament-autolod-2m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": false,
+     "triangles": 0
+    },
+    {
+     "id": "statue-nolod-5m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 0,
+     "triangles": 164864
+    },
+    {
+     "id": "statue-autolod-5m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 164864
+    },
+    {
+     "id": "vehicle-autolod-5m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 93440
+    },
+    {
+     "id": "foliage-autolod-5m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 104280
+    },
+    {
+     "id": "ornament-autolod-5m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": true,
+     "chainLevels": 3,
+     "triangles": 257280
+    },
+    {
+     "id": "statue-nolod-10m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 0,
+     "triangles": 164864
+    },
+    {
+     "id": "statue-autolod-10m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 1,
+     "levels": [
+      0,
+      1,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 82432
+    },
+    {
+     "id": "vehicle-autolod-10m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 1,
+     "levels": [
+      0,
+      1,
+      0,
+      0
+     ],
+     "transition": true,
+     "chainLevels": 3,
+     "triangles": 70080
+    },
+    {
+     "id": "foliage-autolod-10m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 1,
+     "levels": [
+      0,
+      1,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 52140
+    },
+    {
+     "id": "ornament-autolod-10m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 42880
+    },
+    {
+     "id": "statue-nolod-20m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 0,
+     "triangles": 164864
+    },
+    {
+     "id": "statue-autolod-20m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": true,
+     "chainLevels": 3,
+     "triangles": 61824
+    },
+    {
+     "id": "vehicle-autolod-20m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": true,
+     "chainLevels": 3,
+     "triangles": 35040
+    },
+    {
+     "id": "foliage-autolod-20m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 26070
+    },
+    {
+     "id": "ornament-autolod-20m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": true,
+     "level": 3,
+     "levels": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 21440
+    },
+    {
+     "id": "statue-nolod-27.8m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 0,
+     "triangles": 164864
+    },
+    {
+     "id": "statue-autolod-27.8m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 3,
+     "levels": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 20608
+    },
+    {
+     "id": "vehicle-autolod-27.8m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 3,
+     "levels": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 11680
+    },
+    {
+     "id": "foliage-autolod-27.8m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 26070
+    },
+    {
+     "id": "ornament-autolod-27.8m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": true,
+     "level": 3,
+     "levels": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 21440
+    },
+    {
+     "id": "statue-strata-2m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 64650,
+     "sourceTriangles": 164864,
+     "clusters": 358,
+     "level": 1.204,
+     "maxCoarseness": 3,
+     "minDepth": 2,
+     "maxDepth": 5,
+     "hierarchyDepth": 5
+    },
+    {
+     "id": "statue-strata-5m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 41360,
+     "sourceTriangles": 164864,
+     "clusters": 116,
+     "level": 2.026,
+     "maxCoarseness": 3,
+     "minDepth": 2,
+     "maxDepth": 4,
+     "hierarchyDepth": 5
+    },
+    {
+     "id": "statue-strata-10m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 24812,
+     "sourceTriangles": 164864,
+     "clusters": 34,
+     "level": 2.882,
+     "maxCoarseness": 4,
+     "minDepth": 1,
+     "maxDepth": 3,
+     "hierarchyDepth": 5
+    },
+    {
+     "id": "statue-strata-20m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 17318,
+     "sourceTriangles": 164864,
+     "clusters": 15,
+     "level": 3.533,
+     "maxCoarseness": 5,
+     "minDepth": 0,
+     "maxDepth": 2,
+     "hierarchyDepth": 5
+    },
+    {
+     "id": "statue-strata-27.8m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 7892,
+     "sourceTriangles": 164864,
+     "clusters": 3,
+     "level": 5,
+     "maxCoarseness": 5,
+     "minDepth": 0,
+     "maxDepth": 0,
+     "hierarchyDepth": 5
+    }
+   ]
+  },
+  {
+   "camera": "Hall5-LOD-levels",
+   "sample": 1,
+   "cameraModelTriangles": 2273010,
+   "submittedModelTriangles": 3858755,
+   "lodExhibit": [
+    {
+     "id": "statue-nolod-2m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": false,
+     "triangles": 0
+    },
+    {
+     "id": "statue-autolod-2m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 164864
+    },
+    {
+     "id": "vehicle-autolod-2m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 93440
+    },
+    {
+     "id": "foliage-autolod-2m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 104280
+    },
+    {
+     "id": "ornament-autolod-2m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": false,
+     "triangles": 0
+    },
+    {
+     "id": "statue-nolod-5m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 0,
+     "triangles": 164864
+    },
+    {
+     "id": "statue-autolod-5m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 164864
+    },
+    {
+     "id": "vehicle-autolod-5m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 93440
+    },
+    {
+     "id": "foliage-autolod-5m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 104280
+    },
+    {
+     "id": "ornament-autolod-5m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": true,
+     "chainLevels": 3,
+     "triangles": 257280
+    },
+    {
+     "id": "statue-nolod-10m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 0,
+     "triangles": 164864
+    },
+    {
+     "id": "statue-autolod-10m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 1,
+     "levels": [
+      0,
+      1,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 82432
+    },
+    {
+     "id": "vehicle-autolod-10m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 1,
+     "levels": [
+      0,
+      1,
+      0,
+      0
+     ],
+     "transition": true,
+     "chainLevels": 3,
+     "triangles": 70080
+    },
+    {
+     "id": "foliage-autolod-10m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 1,
+     "levels": [
+      0,
+      1,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 52140
+    },
+    {
+     "id": "ornament-autolod-10m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 42880
+    },
+    {
+     "id": "statue-nolod-20m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 0,
+     "triangles": 164864
+    },
+    {
+     "id": "statue-autolod-20m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": true,
+     "chainLevels": 3,
+     "triangles": 61824
+    },
+    {
+     "id": "vehicle-autolod-20m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": true,
+     "chainLevels": 3,
+     "triangles": 35040
+    },
+    {
+     "id": "foliage-autolod-20m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 26070
+    },
+    {
+     "id": "ornament-autolod-20m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": true,
+     "level": 3,
+     "levels": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 21440
+    },
+    {
+     "id": "statue-nolod-27.8m",
+     "kind": "none",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 0,
+     "levels": [
+      1,
+      0,
+      0,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 0,
+     "triangles": 164864
+    },
+    {
+     "id": "statue-autolod-27.8m",
+     "kind": "autolod",
+     "sourceTriangles": 164864,
+     "visible": true,
+     "level": 3,
+     "levels": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 20608
+    },
+    {
+     "id": "vehicle-autolod-27.8m",
+     "kind": "autolod",
+     "sourceTriangles": 93440,
+     "visible": true,
+     "level": 3,
+     "levels": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 11680
+    },
+    {
+     "id": "foliage-autolod-27.8m",
+     "kind": "autolod",
+     "sourceTriangles": 104280,
+     "visible": true,
+     "level": 2,
+     "levels": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 26070
+    },
+    {
+     "id": "ornament-autolod-27.8m",
+     "kind": "autolod",
+     "sourceTriangles": 171520,
+     "visible": true,
+     "level": 3,
+     "levels": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "transition": false,
+     "chainLevels": 3,
+     "triangles": 21440
+    },
+    {
+     "id": "statue-strata-2m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 64650,
+     "sourceTriangles": 164864,
+     "clusters": 358,
+     "level": 1.204,
+     "maxCoarseness": 3,
+     "minDepth": 2,
+     "maxDepth": 5,
+     "hierarchyDepth": 5
+    },
+    {
+     "id": "statue-strata-5m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 41360,
+     "sourceTriangles": 164864,
+     "clusters": 116,
+     "level": 2.026,
+     "maxCoarseness": 3,
+     "minDepth": 2,
+     "maxDepth": 4,
+     "hierarchyDepth": 5
+    },
+    {
+     "id": "statue-strata-10m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 24812,
+     "sourceTriangles": 164864,
+     "clusters": 34,
+     "level": 2.882,
+     "maxCoarseness": 4,
+     "minDepth": 1,
+     "maxDepth": 3,
+     "hierarchyDepth": 5
+    },
+    {
+     "id": "statue-strata-20m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 17318,
+     "sourceTriangles": 164864,
+     "clusters": 15,
+     "level": 3.533,
+     "maxCoarseness": 5,
+     "minDepth": 0,
+     "maxDepth": 2,
+     "hierarchyDepth": 5
+    },
+    {
+     "id": "statue-strata-27.8m",
+     "kind": "strata",
+     "strataRoute": true,
+     "triangles": 7892,
+     "sourceTriangles": 164864,
+     "clusters": 3,
+     "level": 5,
+     "maxCoarseness": 5,
+     "minDepth": 0,
+     "maxDepth": 0,
+     "hierarchyDepth": 5
+    }
+   ]
+  }
+ ]
+}

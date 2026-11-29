@@ -20,7 +20,7 @@ const TOOLS: Array<{ id: SceneTool; key: string; label: string; icon: typeof Han
   { id: 'scale', key: 'R', label: 'Scale', icon: Expand },
 ];
 export const SCENE_TOOL_KEYS: Record<string, SceneTool> = { q: 'view', w: 'move', e: 'rotate', r: 'scale' };
-const MODEL_VIEWS = ['Shaded','Draw calls','Normals','UV','Depth','Albedo','Roughness','Metallic','Emissive','World position'];
+const MODEL_VIEWS = ['Shaded','Draw calls','Normals','UV','Depth','Albedo','Roughness','Metallic','Emissive','World position','LOD levels'];
 const isModelView = (value:unknown):value is number => typeof value==='number' && Number.isInteger(value) && value>=0 && value<MODEL_VIEWS.length;
 function readSampling(value:unknown,min:number,max:number,fallback:number) {
   return typeof value==='number' && Number.isInteger(value) && value>=min && value<=max ? value : fallback;

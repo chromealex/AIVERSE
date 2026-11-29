@@ -44,14 +44,22 @@ fi
 echo "--- building aiverse_renderbench and aiverse_terraweave_vegetation"
 GEN=(); command -v ninja >/dev/null && GEN=(-G Ninja)
 # AIVERSE_ENABLE_PHYSICS: Box3D character controller for --walk (optional engine module, off by default).
-if [ ! -f "$BUILD/CMakeCache.txt" ] || ! grep -q '^AIVERSE_ENABLE_PHYSICS:BOOL=ON' "$BUILD/CMakeCache.txt"; then
+# AIVERSE_BUILD_AUTOLOD: the meshoptimizer worker aiverse_lod_simplify for the LOD gallery (hall 5).
+if [ ! -f "$BUILD/CMakeCache.txt" ] || ! grep -q '^AIVERSE_ENABLE_PHYSICS:BOOL=ON' "$BUILD/CMakeCache.txt" \
+   || ! grep -q '^AIVERSE_BUILD_AUTOLOD:BOOL=ON' "$BUILD/CMakeCache.txt"; then
   cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-    -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON || { echo "CONFIGURE FAILED"; exit 1; }
+    -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_AUTOLOD=ON || { echo "CONFIGURE FAILED"; exit 1; }
 fi
-cmake --build "$BUILD" --target aiverse_renderbench aiverse_terraweave_vegetation -j "$(sysctl -n hw.ncpu)" || { echo "BUILD FAILED"; exit 1; }
+cmake --build "$BUILD" --target aiverse_renderbench aiverse_terraweave_vegetation aiverse_lod_simplify -j "$(sysctl -n hw.ncpu)" || { echo "BUILD FAILED"; exit 1; }
 BIN="$(find "$BUILD" -name aiverse_renderbench -type f -perm -111 | head -1)"
 VEG="$(find "$BUILD" -name aiverse_terraweave_vegetation -type f -perm -111 | head -1)"
 echo "binaries: $BIN $VEG"
+# LOD gallery: offline autoLOD chains with the engine tool (tools/models/autolod.py); without them the
+# renderer's runtime autoLOD builds the chains at load.
+LODW="$(find "$BUILD" -name aiverse_lod_simplify -type f -perm -111 | head -1)"
+if [ -n "$LODW" ]; then
+  python3 "$SRC/tools/renderbench/museum_rooms/lod_gallery.py" autolod "$SCENE" --worker "$LODW" || echo "autoLOD step failed: runtime autoLOD is used"
+fi
 
 if [ ! -d "$SCENE/terra" ]; then
   echo "--- TerraWeave: exporting the atrium tree and grass"
@@ -113,6 +121,12 @@ if [ -f "$SCENE/strata.json" ] && [ ! -d "$SCENE/strata/cooked" ]; then
   mkdir -p "$SCENE/strata/cooked.tmp"
   AIVERSE_STRATA_COOK_OUT="$SCENE/strata/cooked.tmp" run_cam --camera 0 --warmup 2 --samples 1 --output "$CAP/cook.json"
   echo "exit $? cook"; mv "$SCENE/strata/cooked.tmp" "$SCENE/strata/cooked"; ls -la "$SCENE/strata/cooked"
+  touch "$SCENE/strata/cooked/.lod-gallery"
+elif [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]; then
+  # Older cook without the LOD gallery statue: cooked sources load, the missing one is built and added.
+  echo "--- STRATA: adding the LOD gallery statue to the cook"
+  AIVERSE_STRATA_COOK_OUT="$SCENE/strata/cooked" run_cam --camera 0 --warmup 2 --samples 1 --output "$CAP/cook-lod.json"
+  echo "exit $? cook-lod"; touch "$SCENE/strata/cooked/.lod-gallery"
 fi
 if [ "$MODE" = all ] || [ "$MODE" = stills ] || [ "$MODE" = verify ]; then
   n=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")

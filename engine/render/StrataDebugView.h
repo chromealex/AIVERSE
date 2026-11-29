@@ -104,4 +104,18 @@ void emitSelectedClusters(DebugSink& sink, const ModelAsset& asset,
                           const DebugViewOptions& options,
                           DebugDrawStats& stats);
 
+// Detail summary of one instance's published frontier, for LOD reports and
+// the renderer's LOD-levels view. `coarseness` of a cluster is its distance
+// from the finest level of its primitive's hierarchy (maxDepth - depth):
+// 0 = finest leaf, larger = coarser. Malformed hierarchies are skipped.
+struct SelectionDepthSummary {
+    uint32_t clusters = 0;
+    uint32_t minDepth = 0, maxDepth = 0;   // over selected clusters
+    uint32_t hierarchyDepth = 0;           // deepest level of any primitive
+    double meanDepth = 0, meanCoarseness = 0;
+    uint32_t maxCoarseness = 0;
+};
+SelectionDepthSummary summarizeSelectionDepth(const ModelAsset& asset,
+                                              const std::vector<SelectedCluster>& selection);
+
 } // namespace aiverse::render::strata

@@ -16,6 +16,7 @@
 #endif
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -36,6 +37,7 @@ struct WalkHost {
     std::vector<render::float3> waypoints; size_t waypoint=0; bool autopilot=false, autopilotDone=false;
     float maxHeight=0; int stuckSteps=0; size_t lastWaypoint=0;
     WalkTree tree; // growing/dying tree (WalkTree.h); its controls go into the shared bar (WalkBar.h)
+    std::function<void(platform::Key)> onKeyDown;   // host hook: extra keys (e.g. L = LOD levels view)
 #ifdef AIVERSE_BENCH_WALK
     std::unique_ptr<physics::Scene> world;
     physics::CharacterParams params;
@@ -105,6 +107,7 @@ struct WalkHost {
             if(platform::pointerLocked())platform::setPointerLock(false);else platform::requestQuit();
         }
         if(down&&!e.repeat&&e.key==platform::Key::F)toggleFly();
+        if(down&&!e.repeat&&onKeyDown)onKeyDown(e.key);
         keys[k]=down;
     }
     bool key(platform::Key k)const{return keys[size_t(k)];}
