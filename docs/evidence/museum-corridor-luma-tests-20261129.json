@@ -1,0 +1,13 @@
+{
+  "sha": "94237fe47c23252bdda0310989dd9610c62f2346",
+  "argv": [
+    "ctest",
+    "--test-dir",
+    "/home/claude/build-corridor",
+    "-R",
+    "lumaweave|luma_mobile|lighting_luma_vulkan"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-corridor-luma-tests-20261129.log.txt",
+  "sha256": "f8289a9a84e80446eece44d93974a20d809ed311efccc08c28d83982976e896a"
+}

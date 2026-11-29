@@ -79,9 +79,15 @@ public:
            !config.maxFastReferences ||config.maxFastReferences>kMaxCells*kMaxFastPerCell)
             throw std::invalid_argument("invalid LumaWeave cluster budget/volume");
 
-        struct Bucket {std::vector<uint32_t> indices;uint32_t total=0;bool overflow=false;};
+        // Flat per-cell counters and one (cell, light) list, then a stable
+        // counting sort: same lists and order as per-cell buckets, without
+        // thousands of small allocations per rebuild (moving lights rebuild
+        // every frame).
         const size_t n=size_t(config.nx)*size_t(config.ny)*size_t(config.nz);
-        std::vector<Bucket> buckets(n);
+        std::vector<uint32_t> totals(n,0),fastCounts(n,0);
+        std::vector<uint8_t> overflows(n,0);
+        std::vector<std::pair<uint32_t,uint32_t>> hits;   // accepted (cell, light), light order
+        hits.reserve(std::min<size_t>(config.maxFastReferences,sources.lights().size()*64));
         LumaClusterBuildStats stats;
         stats.clusters=n;
         stats.sources=sources.lights().size();
@@ -125,27 +131,28 @@ public:
                    dsquared>double(light.radius)*light.radius)continue;
                 const size_t linear=size_t(x)+size_t(config.nx)*
                                     (size_t(y)+size_t(config.ny)*size_t(z));
-                auto& b=buckets[linear];
-                ++b.total;
-                if(b.indices.size()<config.maxFastPerCell &&
+                ++totals[linear];
+                if(fastCounts[linear]<config.maxFastPerCell &&
                    used<config.maxFastReferences) {
-                    b.indices.push_back(id);
+                    hits.push_back({uint32_t(linear),id});
+                    ++fastCounts[linear];
                     ++used;
-                } else b.overflow=true;
+                } else overflows[linear]=1;
             }
         }
-        std::vector<Cell> next;
-        next.reserve(n);
-        std::vector<uint32_t> nextIndices;
-        nextIndices.reserve(used);
-        for(const auto& b:buckets) {
-            stats.maxCellLights=std::max<size_t>(stats.maxCellLights,b.total);
-            if(b.total)++stats.occupied;
-            if(b.overflow)++stats.overflows;
-            next.push_back({uint32_t(nextIndices.size()),uint32_t(b.indices.size()),
-                            b.total,b.overflow});
-            nextIndices.insert(nextIndices.end(),b.indices.begin(),b.indices.end());
+        std::vector<Cell> next(n);
+        uint32_t offset=0;
+        for(size_t c=0;c<n;++c) {
+            stats.maxCellLights=std::max<size_t>(stats.maxCellLights,totals[c]);
+            if(totals[c])++stats.occupied;
+            if(overflows[c])++stats.overflows;
+            next[c]={offset,fastCounts[c],totals[c],overflows[c]!=0};
+            offset+=fastCounts[c];
         }
+        std::vector<uint32_t> nextIndices(used);
+        std::vector<uint32_t> cursor(n);
+        for(size_t c=0;c<n;++c)cursor[c]=next[c].first;
+        for(const auto& [cell,id]:hits)nextIndices[cursor[cell]++]=id;
         stats.references=nextIndices.size();
         stats.bounded=bounded;
         if(buildGeneration_==std::numeric_limits<uint64_t>::max())

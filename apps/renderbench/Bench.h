@@ -703,7 +703,7 @@ struct Bench {
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const auto encodeStart=Clock::now();
         try {
-            luma.update(d);
+            luma.update(d,movingLights.count()==0);   // with moving lights: settled in publishMovingLights
             if(animatedGeometry.enabled && (lightingPoseView!=view || lightingPoseFrame!=frame)) {
                 lightingPoseView=view;lightingPoseFrame=frame;
                 lightingPoseSeconds=options.freezeTime>=0?options.freezeTime:

@@ -138,9 +138,14 @@ struct LumaHost {
         dynamicLights=std::move(next);dynamicDirty=true;
         return true;
     }
-    void update(gfx::Device& d) {
+    // settle=false: nothing to publish yet and the host calls update() again
+    // later this frame (after setDynamicLights), so the wait for the previous
+    // frame's Luma compute moves as late as possible and the CPU work in
+    // between overlaps the GPU.
+    void update(gfx::Device& d,bool settle=true) {
         if(!enabled)return;
         pipeline->pollGpu();
+        if(!settle && !dynamicDirty && published)return;
         // Wait only for ACTUALLY committed work, never a marker behind the
         // current uncommitted frame. This correctness-first host deliberately
         // serializes outstanding Luma compute rather than dropping moving views.

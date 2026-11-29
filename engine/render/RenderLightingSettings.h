@@ -15,7 +15,7 @@ inline Json renderLightingSettings(const Json& input) {
             if(!value.isString())throw std::invalid_argument("Lighting mode must be text");
             const auto mode=value.str();
             const bool valid=key=="indirect"?(mode=="off"||mode=="cpu"||mode=="auto"||mode=="gpu"):
-                key=="direct"?(mode=="legacy"||mode=="luma"):(mode=="balanced"||mode=="high"||mode=="ultra");
+                key=="direct"?(mode=="legacy"||mode=="luma"):(mode=="balanced"||mode=="high"||mode=="ultra"||mode=="exact");
             if(!valid)throw std::invalid_argument("Unsupported lighting mode: "+key);
         } else {
             if(!value.isNumber()||!std::isfinite(value.toDouble()))throw std::invalid_argument("Lighting value must be finite");
