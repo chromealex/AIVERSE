@@ -1,0 +1,141 @@
+# integration/rt-20261129 — museum SSR + reflection probes + hardware RT reflections in one branch
+
+Owner-approved integration branch. Base: fresh `origin/feature/material-showcase-20261129` 5cfe310d3. Not merged into
+main or feature. Source branches unchanged, nothing force-pushed.
+
+## Merge order
+
+| Step | Source | Result |
+|---|---|---|
+| 1 | `origin/museum/ssr` 25f9c1d32 | already contained in the feature branch ("Already up to date") |
+| 2 | `origin/museum/probes` 9b8838832 | merge commit (4 conflicts, below) |
+| 3 | `origin/rt/reflections` 36d05436c (contains rt/accel 9f354aae7 + rt/materials 3a6d88bd0) | merge commit (7 conflicts, below) |
+| 4 | `origin/main` aaf62b0c3 | "Already up to date" (rt/reflections already contained it) |
+| 5 | `0940fc754` | chain test, probe permutation compiles, optional museum RT mode, script options, evidence |
+| 6 | this commit | handoff + test evidence `docs/evidence/integration-rt-linux-vulkan-20261129.*` (tested SHA `0940fc754`) |
+
+Other museum/* branches (shadows, mirror, geometry, walkui, trees, lod, range, streaming, vivid) were not merged
+by me. Some of their work is already in the feature branch, since it is the base.
+
+## Conflicts and how they were resolved
+
+museum/probes:
+- `apps/renderbench/Bench.h`: kept the probes block ("reflectionProbes", AIVERSE_REFLECTION_PROBES=0, bake budget,
+  static only) and the feature branch's `lights.setQuality(... luma.composeWithStaticGrid ...)` line.
+- `docs/agents/lighting.md`, `docs/prisma.md`: both sections kept. `docs/devlog/systems.json`: both roadmap
+  entries kept as separate items, and the probe entry got `"id": "reflection-probes"`.
+
+rt/reflections:
+- `engine/render/ModelShaders.h`: the inline environment-band functions of the feature branch are byte-identical to
+  `AIVERSE_GLSL/MSL_ENVIRONMENT_BAND`, checked by comparing strings during the merge. Result: `#include
+  "ModelEnvironmentShaders.h"` + `#include "ReflectionProbeShaders.h"`, then the macro + `AIVERSE_*_REFLECTION_PROBES`.
+- `engine/render/Prisma.cpp` (SSR uniforms): `fillSsr` is used by both the SSR composite and the RT hybrid SSR hit
+  pass. It is identical to museum/ssr's values, with static jitter `p2.w = 0` and p3 added for the G-buffer variant.
+- `engine/render/Prisma.h`: `screenReflectionRay` (museum/ssr) + the G-buffer / RT hooks.
+- `engine/render/Renderer3D.cpp`: the trace uniforms keep museum/ssr's recipe (`ssrFrameDistance_/Thickness_/Steps_`)
+  and use `modelReflections()` (forward model SSR paused while RT runs). In `render()`, the probe bake and probe selection
+  come first, then the RT scene and its publication.
+- `engine/render/Renderer3D.h`: museum/ssr's `setScreenReflections` + the G-buffer / RT API.
+- `CMakeLists.txt` (aiverse_tests sources): `Renderer3DMirror.cpp`, `Renderer3DProbes.cpp` + `RtMaterials.cpp`,
+  `Renderer3DRayTracing.cpp`, `RtScene.cpp`, `RtReflections.cpp`.
+- `apps/renderbench/Bench.h`: walk options + RT options; `configureRayTracing(d)` before `lights.setQuality`; the
+  auto-merge had lost the closing brace of `publishMovingLights`, restored.
+
+## The junctions (checked)
+
+- **Hybrid SSR from the kSsr text.** museum/ssr rewrote `kSsr` (equal screen steps, bisection, confidence,
+  `kSsrHelpers`), but kept every anchor: rt/materials' `vec3 N = normalize(cross(ddx, ddy));` and the reflectance line,
+  and `kSsrHit`'s final `RETURN(vec4(mix(color.rgb, reflected, clamp(reflectance * fade, 0.0, 1.0)), color.a));`
+  and every `RETURN(color);`. The derived hit image now carries museum/ssr's hit confidence (`hitConf` in `fade`).
+  `kSsrHit` takes its helpers from the kSsr table entry, so `kSsrHelpers` comes with it. Hybrid really runs in hybrid
+  mode: `rt_reflections_vulkan` shows `rt 1 hybrid 1`, the museum hall 4 report shows `hybrid: True`, and no
+  "hybrid unavailable" reason appears. `rt_gbuffer_shader_compile` now compiles the SSR / SSR-G-buffer / SSR-hit
+  programs with `kSsrHelpers`.
+- **E capture before `col = … + ambSpec * ao;`.** In the merged `ModelShaders.h` (GLSL line 503, MSL line 1230)
+  this line follows museum/probes' `env = mix(env, probeSpec, probeTotal)` and
+  `ambSpec *= probeTotal > 0 ? mix(giOcc, 1, probeTotal) : giOcc`. So E includes the probe, and W includes the
+  probe-aware occlusion: `luma(ambSpec)/luma(env*W)` = `mix(giOcc, 1, probeTotal)`. The forward `ssrTrace` of
+  museum/ssr stays behind `u_trace2.w > 1.5`, which is 1 while RT runs.
+- **MRT 2/3, texture slots, U1.** The specular G-buffer adds only fragment outputs (locations / `[[color(2)]]`,
+  `[[color(3)]]`), no textures and no uniforms. The probe permutation (key bit 21) gets the atlas through
+  `modelUsedTextureSlots`, and its constants sit in the tail of U1, so nothing overlaps. Shader key `gbuffer = 0/1/2`
+  is independent of bit 21. Compiled: probe permutations, with and without the HDR environment, × surface MRT and
+  surface + specular MRT × GLSL ES 3.00 / 3.30 / SPIR-V (24 PASS lines). At run time the chain test draws the floor
+  with probe + 4-attachment MRT on Vulkan. MSL: structure only.
+- **Chain RT → SSR → box probe → global environment.** RT hit → RT. In hybrid, a confident SSR hit is taken
+  before tracing, and an SSR hit is also used where every ray missed. A pixel with no hit at all keeps E, which is the
+  box probe where the probe covers the pixel and the global environment elsewhere. New test `rt_reflection_chain_vulkan`
+  (static-only probe, dynamic panel only in the TLAS, RT ray distance 5 m):
+  - RT + probe: left red (RT hit), right green (RT miss → probe).
+  - probe only: green / green.
+  - RT only: red / blue (environment).
+  - neither: blue / blue.
+
+## Real runs (Linux, clang 18 Release, Mesa 25.2.8 lavapipe/llvmpipe, Vulkan 1.4.318 software ray query)
+
+`docs/evidence/integration-rt-linux-vulkan-20261129.json` (exit 0, tested SHA `0940fc754`) + `.log.txt`:
+- rt_scene_contract 104/104, rt_shader_compile PASS, rt_vulkan_accel 73/73, rt_renderer_vulkan 25/25,
+  rt_material_tables PASS, vulkan_texture_table PASS, rt_gbuffer_shader_compile PASS, rt_gbuffer_vulkan PASS,
+  vulkan_backend (aiverse_vulkan_tests) 0 errors, prisma_new_effects PASS, rt_reflections_params 32/32,
+  rt_reflections_vulkan 77/77, rt_reflection_chain_vulkan 27/27, ssr_shader_compile PASS, reflection_probes_unit ok.
+- `ctest -R '_vulkan$' -E strata`: 23/23. This covers every PRISMA / GI case of aiverse_hdr_vulkan, including
+  prisma_ssr_gbuffer_vulkan.
+- With `AIVERSE_VK_RAYTRACING=0`, the RT tests SKIP 77, and the backend, texture table and G-buffer tests pass.
+  With `AIVERSE_VK_NO_BINDLESS=1`, the reflections test SKIPs 77, and accel, renderer and G-buffer pass.
+- `aiverse_reflection_probes_gpu` (xvfb): GL (GLES 3.2 llvmpipe) ok and Vulkan ok. The floor shows the red probe
+  (0.839 0.043 0.059), and the blue hemisphere without probes.
+- RT capture scene (renderbench off / ssr / hybrid / full) and `--profile full`: traced.
+- Energy (rt_reflections_vulkan C): ratio 1.068 (limit 1.10; it was 1.018 on rt/reflections). The rasterized metal
+  sphere is darker after the museum shader changes (0.1712 vs 0.1862). The RT reflection is unchanged (0.1829).
+- Museum hall 4 floor (generated by `museum_showcase.py --no-strata`, camera looking down at the floor,
+  `--profile full`, 640x360, without MetaHumans / trees). SSR + 9 probes vs SSR + 9 probes + RT hybrid: traced,
+  hybrid, 367 TLAS instances, 320x180. Captures `docs/evidence/integration-rt-20261129/museum-hall4-floor-*.png|json`
+  (`museum-hall4-floor-pair.png`: left SSR + probes, right + RT).
+  **What it shows:** RT adds sharp, correct off-screen reflections (sphere, gold object, LED strips). But the RT
+  frame is much darker on the floor and brighter on the walls than SSR + probes. Ray hits are lit only by the
+  sun and the sky/ground hemisphere: no point lights, no Luma, no dynamic GI, no probe diffuse. In a closed, point-lit
+  hall the floor then reflects a dark ceiling, and the walls get outdoor hemisphere ambient. This is the main open
+  item for a museum RT mode (see Limits).
+
+## How to run on the Mac M3
+
+1. `git fetch && git checkout integration/rt-20261129`, KINGSTON mounted.
+2. Museum with RT (off by default): `AIVERSE_MUSEUM_RT=1 python3 tools/renderbench/museum_showcase.py <scene dir>`.
+   Use the `<scene dir>` that `demos/museum/run.command` uses (it prints it); `--rt` as the second argument works too.
+   Then `demos/museum/run.command stills` or `walk`. run.command regenerates the scene only when the generator is
+   newer than `scene.json`, so run the generator yourself with the variable. To return to the plain museum, run the
+   generator again without the variable.
+   Without regeneration, on any museum scene:
+   `RT_PROFILE=full RT_CAMERA=3 tools/renderbench/rt_reflections.command <scene dir>/scene.json`.
+   This gives off / ssr / hybrid / full for camera 3 (Hall4-Glass) in `/Volumes/KINGSTON/AIVERSE-builds/rt-reflections/captures`.
+3. Built-in RT scene: `tools/renderbench/rt_reflections.command`. Live window:
+   `RT_PREVIEW=30 RT_PROFILE=full tools/renderbench/rt_reflections.command <scene.json> hybrid`.
+4. In the log, expect `[gfx] Metal ray tracing: Apple M3 ... (hardware, Apple9+)` and `rtReflections.traced: true`
+   in the report. Send any `[postfx] rayTracedReflections inactive: ...`, `model pipeline: ...` or
+   `[postfx] prisma ...` lines. Probes: `reflectionProbes` count and `[probes] ...` errors.
+5. ctest in that tree: `ctest -R "rt_|ssr_shader_compile|reflection_probes|prisma_new_effects"`. Then the merged-tree
+   quick gate before main.
+
+## Later: rt/denoise (in progress, not merged here)
+
+`git fetch && git checkout integration/rt-20261129 && git merge origin/rt/denoise`. Expected contact points:
+- `Prisma.cpp` RT block: `kRtTemporal` draw → denoiser.
+- `RtReflectionComposite.h`: the composite needs rgb + confidence.
+- `Prisma.h` `RtView`.
+
+The interface is in `docs/handoffs/rt-reflections-2026-11-29.md` ("Interface for the denoiser"). After the merge,
+re-run the evidence script from this handoff's log (`docs/evidence/integration-rt-linux-vulkan-20261129.log.txt`
+lists the commands) and `rt_reflection_chain_vulkan`.
+
+## Limits
+
+- **Hit lighting in interiors:** sun + hemisphere/environment + emissive only. Not included at hits: point/spot
+  lights (museum light grid), Luma, dynamic GI, baked probe GI, box-probe diffuse. Visible in hall 4 (above).
+  Next step: at the hit, use `dynamicGiAt` (already in RtHitShading under DYNAMIC_GI) and the light grid (Lights.h)
+  for diffuse, and the reflection probe band 4 or the probe tile for ambient.
+- Transparent glass is not traced (mask 5); SSR / raster only.
+- Skinned VIVID figures, terrain and trees are not in the TLAS; hybrid keeps SSR hits for them.
+- Metal: nothing compiled (RT kernel MSL, the 4-output MRT rewrite with the probe permutation, PRISMA programs).
+  Probes on Metal were also checked only by museum/probes' own runs.
+- Not run here: `aiverse_tests`, Studio/MCP, Windows/Android, GPU timings, merged-tree Mac quick gate.
+  The museum capture here has no MetaHumans, trees or STRATA; run.command supplies them on the Mac.
