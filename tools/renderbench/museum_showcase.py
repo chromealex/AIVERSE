@@ -39,25 +39,18 @@ FONT_BOLD = _FONTS / "Inter-SemiBold.ttf"
 FONT_REG = _FONTS / "Inter-Regular.ttf"
 TAU = 2 * math.pi
 
-R_IN, R_OUT = 8.0, 11.0          # ramp band (parapet on R_IN, outer wall on R_OUT)
-RISE = 4.5                       # metres per turn
-TURNS = 2.5
-TOP = RISE * TURNS               # 11.25: terrace
-WALL_TOP = TOP + 3.75            # 15.0: roof
-OCULUS = 4.2
-SLAB = 0.4
-SEG = 60                         # segments per turn
+import museum_arch as A                      # noqa: E402  (architecture: drum, ramp, roof, rooms, landscape)
+import museum_textures as mt                 # noqa: E402  (wall panels, floor, wear decals, ground)
+
+R_IN, R_OUT, R_W = A.R_IN, A.R_OUT, A.R_W   # ramp band; drum inner / outer face
+RISE, TURNS, TOP = A.RISE, A.TURNS, A.TOP   # 4.5 m per turn, terrace at 11.25 m
+WALL_TOP, ROOF_TOP = A.WALL_TOP, A.ROOF_TOP # roof underside 15.0, walkable roof deck 15.4
+OCULUS = A.OCULUS
 LIGHT_SCALE = 0.35               # recipe intensities were tuned for Luma; the light grid is brighter
-DOOR_W, DOOR_H = 3.2, 3.2
-ROOM_U0, ROOM_U1, ROOM_V, ROOM_H = 11.0, 22.0, 5.5, 4.0
-
-
-# ----------------------------------------------------------------------------------- frames
-
-def to_world(u, y, v, theta):
-    """Hall-local (u outward, v across, y up) -> world for a hall facing angle theta."""
-    c, s = math.cos(theta), math.sin(theta)
-    return [u * c - v * s, y, u * s + v * c]
+DOOR_W, DOOR_H = A.DOOR_W, A.DOOR_H
+ROOM_U0, ROOM_U1, ROOM_V, ROOM_H = R_W, A.HALL_U1, A.HALL_V, A.HALL_H
+BLOCK_U, BLOCK_V = A.BLOCK_U, A.BLOCK_V
+Tris, box, to_world = A.Tris, A.box, A.to_world
 
 
 def yaw_quat(deg):
@@ -66,248 +59,49 @@ def yaw_quat(deg):
 
 
 def height_at(phi):
-    return RISE * phi / TAU
-
-
-# ----------------------------------------------------------------------------------- meshes
-
-class Tris(ms.Mesh):
-    """Free-form triangle soup with per-vertex normals and uvs (flat or smooth)."""
-    def quad(self, a, b, c, d, n, uv=((0, 0), (1, 0), (1, 1), (0, 1))):
-        base = len(self.p)
-        for p, t in zip((a, b, c, d), uv):
-            self.p.append(list(p)); self.n.append(list(n)); self.uv.append(list(t))
-        self.i += [base, base + 1, base + 2, base, base + 2, base + 3]
-
-
-def ring_wall(radius, y0, y1, a0, a1, inward=True, uv_scale=0.5):
-    m = Tris()
-    for k in range(SEG):
-        p0 = a0 + (a1 - a0) * k / SEG
-        p1 = a0 + (a1 - a0) * (k + 1) / SEG
-        n0 = [-math.cos(p0), 0, -math.sin(p0)] if inward else [math.cos(p0), 0, math.sin(p0)]
-        q = [[radius * math.cos(p0), y0, radius * math.sin(p0)], [radius * math.cos(p1), y0, radius * math.sin(p1)],
-             [radius * math.cos(p1), y1, radius * math.sin(p1)], [radius * math.cos(p0), y1, radius * math.sin(p0)]]
-        s0, s1 = p0 * radius * uv_scale, p1 * radius * uv_scale
-        m.quad(*q, n0, ((s0, -y0 * uv_scale), (s1, -y0 * uv_scale), (s1, -y1 * uv_scale), (s0, -y1 * uv_scale)))
-    return m
-
-
-def outer_wall(doors):
-    """Cylinder R_OUT facing inward, 0..WALL_TOP, with door holes: doors = [(theta, y0)]."""
-    m = Tris()
-    half = DOOR_W / 2 / R_OUT
-    n_seg = 144
-    for k in range(n_seg):
-        p0, p1 = TAU * k / n_seg, TAU * (k + 1) / n_seg
-        mid = (p0 + p1) / 2
-        holes = sorted((y0, y0 + DOOR_H) for th, y0 in doors
-                       if abs((mid - th + math.pi) % TAU - math.pi) < half)
-        spans, y = [], 0.0
-        for h0, h1 in holes:
-            if h0 > y: spans.append((y, h0))
-            y = max(y, h1)
-        if y < WALL_TOP: spans.append((y, WALL_TOP))
-        n = [-math.cos(mid), 0, -math.sin(mid)]
-        for y0, y1 in spans:
-            q = [[R_OUT * math.cos(p0), y0, R_OUT * math.sin(p0)], [R_OUT * math.cos(p1), y0, R_OUT * math.sin(p1)],
-                 [R_OUT * math.cos(p1), y1, R_OUT * math.sin(p1)], [R_OUT * math.cos(p0), y1, R_OUT * math.sin(p0)]]
-            s0, s1 = p0 * R_OUT / BLOCK_U, p1 * R_OUT / BLOCK_U
-            m.quad(*q, n, ((s0, -y0 / BLOCK_V), (s1, -y0 / BLOCK_V), (s1, -y1 / BLOCK_V), (s0, -y1 / BLOCK_V)))
-    return m
-
-
-def annulus(r0, r1, y, up=True, n_seg=96, uv_scale=0.5):
-    m = Tris()
-    for k in range(n_seg):
-        p0, p1 = TAU * k / n_seg, TAU * (k + 1) / n_seg
-        pts = [[r0 * math.cos(p0), y, r0 * math.sin(p0)], [r1 * math.cos(p0), y, r1 * math.sin(p0)],
-               [r1 * math.cos(p1), y, r1 * math.sin(p1)], [r0 * math.cos(p1), y, r0 * math.sin(p1)]]
-        m.quad(*pts, [0, 1 if up else -1, 0], [(p[0] * uv_scale, p[2] * uv_scale) for p in pts])
-    return m
-
-
-def ramp():
-    """Helical slab from phi=0 (floor) to the top, a flat terrace after it and a parapet."""
-    deck, under, kerb, glass, rail = Tris(), Tris(), Tris(), Tris(), Tris()
-    steps = int(SEG * TURNS)
-    terrace_steps = int(SEG * 0.45)
-    total = steps + terrace_steps
-    def h(k):
-        return height_at(TAU * min(k, steps) / SEG)
-    for k in range(total):
-        p0, p1 = TAU * k / SEG, TAU * (k + 1) / SEG
-        y0, y1 = h(k), h(k + 1)
-        c0, s0, c1, s1 = math.cos(p0), math.sin(p0), math.cos(p1), math.sin(p1)
-        # Deck (walkable top), slightly wider than the wall gap so the outer edge is sealed.
-        ro = R_OUT + 0.05
-        a, b = [R_IN * c0, y0, R_IN * s0], [ro * c0, y0, ro * s0]
-        c, d = [ro * c1, y1, ro * s1], [R_IN * c1, y1, R_IN * s1]
-        arc0, arc1 = p0 * 9.5 * 0.5, p1 * 9.5 * 0.5
-        deck.quad(a, d, c, b, [0, 1, 0], ((0, arc0), (0, arc1), (1.5, arc1), (1.5, arc0)))
-        # Underside and inner edge.
-        bu0, bu1 = p0 * 9.5 / BLOCK_U, p1 * 9.5 / BLOCK_U
-        if y0 > 0.01 or y1 > 0.01:
-            under.quad([R_IN * c0, y0 - SLAB, R_IN * s0], [ro * c0, y0 - SLAB, ro * s0],
-                       [ro * c1, y1 - SLAB, ro * s1], [R_IN * c1, y1 - SLAB, R_IN * s1], [0, -1, 0],
-                       ((bu0, 0), (bu0, 3 / BLOCK_V), (bu1, 3 / BLOCK_V), (bu1, 0)))
-            under.quad([R_IN * c0, y0 - SLAB, R_IN * s0], [R_IN * c1, y1 - SLAB, R_IN * s1],
-                       [R_IN * c1, y1, R_IN * s1], [R_IN * c0, y0, R_IN * s0], [-c0, 0, -s0],
-                       ((bu0, 0), (bu1, 0), (bu1, SLAB / BLOCK_V), (bu0, SLAB / BLOCK_V)))
-        # Railing: concrete kerb (0.12 m), clear glass panel, steel handrail on top. The kerb and the
-        # rail are opaque, so they stay in the walking collision; glass is not collidable.
-        kh, gh, rh = 0.12, 1.0, 1.06
-        ri, rp = R_IN - 0.02, R_IN + 0.14
-        def band(mesh, r, h0, h1, n_sign):
-            pts = [[r * c0, y0 + h0, r * s0], [r * c1, y1 + h0, r * s1], [r * c1, y1 + h1, r * s1], [r * c0, y0 + h1, r * s0]]
-            n = [n_sign * c0, 0, n_sign * s0]
-            mesh.quad(*(pts if n_sign < 0 else [pts[0], pts[3], pts[2], pts[1]]), n,
-                      ((bu0, h0 / BLOCK_V), (bu1, h0 / BLOCK_V), (bu1, h1 / BLOCK_V), (bu0, h1 / BLOCK_V)))
-        def cap(mesh, ra, rb, h):
-            mesh.quad([ra * c0, y0 + h, ra * s0], [ra * c1, y1 + h, ra * s1], [rb * c1, y1 + h, rb * s1], [rb * c0, y0 + h, rb * s0], [0, 1, 0])
-        band(kerb, ri, -SLAB, kh, -1); band(kerb, rp, 0, kh, 1); cap(kerb, ri, rp, kh)
-        gm = R_IN + 0.06
-        band(glass, gm, kh, gh, -1); band(glass, gm + 0.02, kh, gh, 1)
-        rr0, rr1 = R_IN + 0.0, R_IN + 0.12
-        band(rail, rr0, gh, rh, -1); band(rail, rr1, gh, rh, 1); cap(rail, rr0, rr1, rh)
-        rail.quad([rr0 * c0, y0 + gh, rr0 * s0], [rr1 * c0, y0 + gh, rr1 * s0], [rr1 * c1, y1 + gh, rr1 * s1], [rr0 * c1, y1 + gh, rr0 * s1], [0, -1, 0])
-    return deck, under, kerb, glass, rail
-
-
-def box(sx, sy, sz, uv=0.5):
-    """Plain cuboid (12 triangles): architecture must stay inside Luma's 8192 caster triangles."""
-    m = Tris(); x, y, z = sx / 2, sy / 2, sz / 2
-    P = lambda a, b, c: [a * x, b * y, c * z]
-    for n, q in (([1, 0, 0], (P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), P(1, -1, 1))),
-                 ([-1, 0, 0], (P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1), P(-1, -1, -1))),
-                 ([0, 1, 0], (P(-1, 1, -1), P(-1, 1, 1), P(1, 1, 1), P(1, 1, -1))),
-                 ([0, -1, 0], (P(-1, -1, 1), P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1))),
-                 ([0, 0, 1], (P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1))),
-                 ([0, 0, -1], (P(1, -1, -1), P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1)))):
-        w = [abs(q[1][k] - q[0][k]) for k in range(3)]; h = [abs(q[3][k] - q[0][k]) for k in range(3)]
-        m.quad(*q, n, ((0, 0), (max(w) * uv * 2, 0), (max(w) * uv * 2, max(h) * uv * 2), (0, max(h) * uv * 2)))
-    return m
-
-
-def hall_shell(theta, floor_y):
-    """Floor, ceiling, three walls and an end wall with the door, in world space."""
-    m, f, c = Tris(), Tris(), Tris()
-    u0, u1, v, h = ROOM_U0 - 0.35, ROOM_U1, ROOM_V, ROOM_H
-    W = lambda u, y, vv: to_world(u, y, vv, theta)
-    dirx = to_world(1, 0, 0, theta); dirz = to_world(0, 0, 1, theta)
-    neg = lambda a: [-a[0], -a[1], -a[2]]
-    f.quad(W(u0, floor_y, -v), W(u0, floor_y, v), W(u1, floor_y, v), W(u1, floor_y, -v), [0, 1, 0],
-           ((u0 * .5, -v * .5), (u0 * .5, v * .5), (u1 * .5, v * .5), (u1 * .5, -v * .5)))
-    c.quad(W(u0, floor_y + h, -v), W(u1, floor_y + h, -v), W(u1, floor_y + h, v), W(u0, floor_y + h, v), [0, -1, 0])
-    def wall_quad(a, b, cc, d, n, w, hh):
-        m.quad(a, b, cc, d, n, ((0, 0), (w / BLOCK_U, 0), (w / BLOCK_U, -hh / BLOCK_V), (0, -hh / BLOCK_V)))
-    y0, y1 = floor_y, floor_y + h
-    wall_quad(W(u1, y0, v), W(u1, y0, -v), W(u1, y1, -v), W(u1, y1, v), neg(dirx), 2 * v, h)       # back
-    wall_quad(W(u0, y0, v), W(u1, y0, v), W(u1, y1, v), W(u0, y1, v), neg(dirz), u1 - u0, h)       # side +v
-    wall_quad(W(u1, y0, -v), W(u0, y0, -v), W(u0, y1, -v), W(u1, y1, -v), dirz, u1 - u0, h)        # side -v
-    d = DOOR_W / 2
-    ue = ROOM_U0 + 0.02
-    for va, vb in ((-v, -d), (d, v)):                                                                # end wall
-        wall_quad(W(ue, y0, va), W(ue, y0, vb), W(ue, y1, vb), W(ue, y1, va), dirx, vb - va, h)
-    wall_quad(W(ue, y0 + DOOR_H, -d), W(ue, y0 + DOOR_H, d), W(ue, y1, d), W(ue, y1, -d), dirx, 2 * d, h - DOOR_H)
-    return m, f, c
-
-
-BLOCK_U, BLOCK_V = 2.4, 1.8      # metres covered by one tile: 2 x 2 cast panels of 1.2 x 0.9 m
-
-
-def concrete_blocks(tint=(1.0, 1.0, 1.0), name="blocks", style="ties", w=1024, h=768):
-    """Architectural concrete panels, 2 x 2 per tile (1.2 x 0.9 m each). Styles after the references:
-    ties   - light cloudy grey cast concrete, three tie holes along each vertical edge;
-    dark   - charcoal panels, soft lighter clouds and vertical water marks, no holes;
-    studs  - blotchy trowelled microcement with chrome stud caps near the panel corners."""
-    rng = np.random.default_rng({"ties": 77, "dark": 91, "studs": 53}[style])
-    y, x = np.mgrid[0:h, 0:w] / np.array([h, w])[:, None, None]
-    pu, pv = (x * 2) % 1.0, (y * 2) % 1.0
-    panel = (np.floor(x * 2) + 2 * np.floor(y * 2)).astype(int)
-    shade = (0.93 + 0.12 * rng.random(4))[panel]
-    def up(a):
-        return np.array(Image.fromarray((a * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)) / 255.0
-    cloud = up(ms.fbm(512, 5, 2.5, persistence=0.62))
-    blot = up(ms.fbm(512, 4, 7, persistence=0.6))
-    fine = up(ms.fbm(512, 3, 90))
-    pores = (up(ms.fbm(512, 2, 170)) > 0.8).astype(float)
-    metal = np.zeros_like(x)
-    if style == "ties":
-        lin = 0.46 * shade * (0.80 + 0.30 * cloud - 0.24 * np.clip(blot - 0.55, 0, 1) + 0.05 * fine) - 0.06 * pores
-    elif style == "dark":
-        drip = up(ms.fbm(512, 3, 5, aniso=(1.0, 0.07)))
-        lin = 0.07 * shade * (0.6 + 1.1 * cloud ** 2 + 0.3 * drip + 0.06 * fine)
-        pores *= 0.3
-    else:  # studs: blotchy trowel marks with sharp-ish patch edges
-        patch = np.clip((blot - 0.45) * 3.5, 0, 1) ** 1.5
-        speck = np.clip((up(ms.fbm(512, 3, 30)) - 0.55) * 6, 0, 1)
-        lin = 0.30 * shade * (1.05 - 0.38 * patch - 0.18 * speck + 0.18 * cloud + 0.05 * fine) - 0.04 * pores
-    jx = np.minimum(pu, 1 - pu) * (w / 2); jy = np.minimum(pv, 1 - pv) * (h / 2)
-    joint = np.clip((np.minimum(jx, jy) - 0.6) / 1.6, 0, 1)
-    hole, ring = np.ones_like(x), np.zeros_like(x)
-    pw, ph = w / 2, h / 2
-    if style == "ties":
-        for cx in (0.075, 0.925):
-            for cy in (0.17, 0.5, 0.83):
-                d = np.hypot((pu - cx) * pw, (pv - cy) * ph)
-                hole = np.minimum(hole, np.clip((d - 4.0) / 1.5, 0, 1))
-                ring = np.maximum(ring, np.clip(1 - np.abs(d - 7.0) / 2.5, 0, 1))
-    if style == "studs":
-        for cx in (0.05, 0.95):
-            for cy in (0.07, 0.93):
-                d = np.hypot((pu - cx) * pw, (pv - cy) * ph)
-                metal = np.maximum(metal, np.clip((6.5 - d) / 1.2, 0, 1))
-    lin = lin * (0.35 + 0.65 * joint) * (0.25 + 0.75 * hole) * (1 - 0.12 * ring)
-    rgb = np.stack([lin * tint[0], lin * tint[1] * 0.99, lin * tint[2] * 0.97], -1)
-    rgb = rgb * (1 - metal[..., None]) + 0.85 * metal[..., None]          # chrome caps
-    rough = np.clip(0.72 + 0.12 * fine + 0.1 * pores + 0.15 * (1 - hole), 0, 1) * (1 - metal) + 0.25 * metal
-    if style == "studs":
-        rough = rough * 0.85                                               # sealed microcement sheen
-    height = joint * 0.6 + hole * 0.4 - pores * 0.15 + fine * 0.05 + metal * 0.5
-    ms.TEX.mkdir(parents=True, exist_ok=True)
-    def save(fname, arr):
-        Image.fromarray(np.clip(arr * 255 + 0.5, 0, 255).astype(np.uint8)).save(ms.TEX / fname, optimize=True)
-        return "textures/" + fname
-    ormap = np.stack([np.ones_like(rough), rough, metal], -1)
-    return (save(f"{name}_albedo.png", ms.srgb(rgb)), save(f"{name}_orm.png", ormap),
-            save(f"{name}_normal.png", ms.normal_from_height(height, 4.0)))
+    """Walkable ramp height (flat landings in front of every hall)."""
+    return A.deck_height(phi)
 
 
 # ----------------------------------------------------------------------------------- wear
 
-def scratch_mask(w, h, seed, count, length=(0.02, 0.18), width=(1, 2), arcs=True, dents=0):
-    """Thin random scratches (and optional dents/chips) as a float mask 0..1, tiling-safe."""
+def scratch_mask(w, h, seed, count, length=(0.02, 0.18), width=(1, 2), arcs=True, dents=0, ss=3):
+    """Scratches (and optional dents/chips) as a float mask 0..1, tiling-safe and anti-aliased:
+    strokes are drawn supersampled (ss x), tapered at both ends, grouped in a few clusters that
+    share a direction (wear happens in places), then filtered down to the map size."""
     from PIL import ImageFilter
     rng = np.random.default_rng(seed)
-    img = Image.new("L", (w * 2, h * 2), 0)          # draw at 2x, wrap by folding the 4 quadrants
+    W, H = w * ss, h * ss
+    img = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(img)
+    clusters = [(rng.random(), rng.random(), rng.random() * math.pi, rng.uniform(0.08, 0.2)) for _ in range(max(1, count // 30))]
+    def wrapped(fn, x, y):
+        for ox in (-W, 0, W):
+            for oy in (-H, 0, H):
+                fn(x + ox, y + oy)
     for _ in range(count):
-        x, y = rng.random() * w + w / 2, rng.random() * h + h / 2
-        ang = rng.random() * math.pi if rng.random() < 0.6 else rng.normal(0.3, 0.25)   # many share a direction
-        L = rng.uniform(*length) * w
-        bend = rng.normal(0, 0.25) if arcs else 0
-        pts = []
-        for k in range(9):
-            t = k / 8 - 0.5
-            a = ang + bend * t
-            pts.append((x + math.cos(a) * L * t, y + math.sin(a) * L * t))
-        d.line(pts, fill=int(rng.uniform(90, 255)), width=int(rng.integers(width[0], width[1] + 1)))
+        cx, cy, cang, spread = clusters[rng.integers(len(clusters))]
+        x, y = ((cx + rng.normal(0, spread)) % 1) * W, ((cy + rng.normal(0, spread)) % 1) * H
+        ang = cang + rng.normal(0, 0.3)
+        L = rng.uniform(*length) * W
+        bend = rng.normal(0, 0.2) if arcs else 0
+        peak = rng.uniform(0.35, 1.0)
+        wid = max(1, int(round(rng.uniform(width[0], width[1]) * ss * 0.7)))
+        pts = [(math.cos(ang + bend * (k / 10 - .5)) * L * (k / 10 - .5), math.sin(ang + bend * (k / 10 - .5)) * L * (k / 10 - .5)) for k in range(11)]
+        def stroke(px, py):
+            for k in range(10):
+                val = int(255 * peak * math.sin(math.pi * (k + 0.5) / 10) ** 0.7)
+                d.line([(px + pts[k][0], py + pts[k][1]), (px + pts[k + 1][0], py + pts[k + 1][1])], fill=val, width=wid)
+        wrapped(stroke, x, y)
     for _ in range(dents):
-        x, y = rng.random() * w + w / 2, rng.random() * h + h / 2
-        r = rng.uniform(1.5, 6) * w / 1024
-        d.ellipse([x - r, y - r * rng.uniform(.5, 1), x + r, y + r], fill=int(rng.uniform(120, 255)))
-    img = img.filter(ImageFilter.GaussianBlur(0.6))
-    a = np.asarray(img, np.float32) / 255
-    out = a[h // 2:h // 2 + h, w // 2:w // 2 + w].copy()
-    out += np.roll(a[:h // 2 + 0, :], 0, 0)[:0].sum() if False else 0
-    # fold the margins back so scratches crossing the tile edge continue on the other side
-    full = np.zeros((h, w), np.float32)
-    for oy in (0, h):
-        for ox in (0, w):
-            full = np.maximum(full, np.roll(np.roll(a[oy:oy + h, ox:ox + w], -(h // 2) if oy == 0 else h // 2, 0),
-                                            -(w // 2) if ox == 0 else w // 2, 1))
-    return np.maximum(out, full)
+        cx, cy, _, spread = clusters[rng.integers(len(clusters))]
+        x, y = ((cx + rng.normal(0, spread)) % 1) * W, ((cy + rng.normal(0, spread)) % 1) * H
+        r = rng.uniform(1.5, 4) * W / 1024
+        e = rng.uniform(.5, 1)
+        val = int(rng.uniform(120, 230))
+        wrapped(lambda px, py: d.ellipse([px - r, py - r * e, px + r, py + r * e], fill=val), x, y)
+    img = img.filter(ImageFilter.GaussianBlur(ss * 0.4)).resize((w, h), Image.LANCZOS)
+    return np.asarray(img, np.float32) / 255
 
 
 def apply_wear(albedo=None, orm=None, normal=None, seed=1, count=300, rough_add=0.3, light=0.0, dark=0.0,
@@ -336,9 +130,11 @@ def apply_wear(albedo=None, orm=None, normal=None, seed=1, count=300, rough_add=
 def wear_orm(name, rough, metal, seed, count):
     """Shared ORM for untextured polished metals: base roughness plus fine scuffs."""
     ms.TEX.mkdir(parents=True, exist_ok=True)
-    arr = np.stack([np.ones((512, 512)), np.full((512, 512), rough), np.full((512, 512), metal)], -1)
+    n = 1024
+    arr = np.stack([np.ones((n, n)), np.full((n, n), rough), np.full((n, n), metal)], -1)
     Image.fromarray((arr * 255 + .5).astype(np.uint8)).save(ms.TEX / f"{name}.png")
-    apply_wear(orm=f"textures/{name}.png", seed=seed, count=count, rough_add=0.35, length=(0.01, 0.12), width=(1, 1))
+    # Fewer, finer scuffs than before (count / 4), in clusters rather than everywhere.
+    apply_wear(orm=f"textures/{name}.png", seed=seed, count=max(20, count // 4), rough_add=0.22, length=(0.01, 0.08), width=(0.6, 1.0))
     return f"textures/{name}.png"
 
 
@@ -484,7 +280,7 @@ class Scene:
         return {"index": self.images.index(uri)}
 
     def mat(self, name, color, metal, rough, alpha=1.0, albedo=None, ormt=None, normal=None, nscale=1.0,
-            emissive=None, strength=None, blend=False, emissive_tex=None):
+            emissive=None, strength=None, blend=False, emissive_tex=None, occlusion=False):
         if name in self.mat_index:
             return self.mat_index[name]
         m = {"name": name, "pbrMetallicRoughness": {"baseColorFactor": list(color) + [alpha],
@@ -492,6 +288,7 @@ class Scene:
         if albedo: m["pbrMetallicRoughness"]["baseColorTexture"] = self.tex(albedo)
         if ormt: m["pbrMetallicRoughness"]["metallicRoughnessTexture"] = self.tex(ormt)
         if normal: m["normalTexture"] = dict(self.tex(normal), scale=nscale)
+        if occlusion and ormt: m["occlusionTexture"] = dict(self.tex(ormt), strength=1.0)   # ORM red = AO
         if emissive:
             m["emissiveFactor"] = emissive
             if emissive_tex: m["emissiveTexture"] = self.tex(emissive_tex)
@@ -529,8 +326,10 @@ class Scene:
             na = push(n.tobytes(), len(n), "VEC3", 5126, 34962)
             ua = push(uv.tobytes(), len(uv), "VEC2", 5126, 34962)
             ia = push(idx.tobytes(), len(idx), "SCALAR", 5125, 34963)
-            meshes.append({"name": name, "primitives": [{"attributes": {"POSITION": pa, "NORMAL": na, "TEXCOORD_0": ua},
-                                                          "indices": ia, "material": mi}]})
+            attrs = {"POSITION": pa, "NORMAL": na, "TEXCOORD_0": ua}
+            if getattr(mesh, "c", None) and len(mesh.c) == len(mesh.p):           # optional vertex colour
+                attrs["COLOR_0"] = push(np.array(mesh.c, np.float32).tobytes(), len(mesh.c), "VEC4", 5126, 34962)
+            meshes.append({"name": name, "primitives": [{"attributes": attrs, "indices": ia, "material": mi}]})
             node = {"name": name, "mesh": len(meshes) - 1, "translation": t}
             if yaw: node["rotation"] = yaw_quat(yaw)
             nodes.append(node)
@@ -550,8 +349,101 @@ class Scene:
         return total
 
 
+# ----------------------------------------------------------------------------------- room hooks
+
+def hall_frame(hall_id, title, theta, floor_y, depth, half_width, height, door_w=DOOR_W, door_h=DOOR_H):
+    """Published description of a room (scene.json museum.halls[] and museum_rooms build(hall, ctx)).
+
+    Local frame: u forward from the hall's end wall (the drum's outer face, u = 0) into the room,
+    v to the right (looking forward), y up from the hall floor. world = origin + u*forward + v*right
+    + y*up. yawDegrees rotates a model's local +X onto forward (renderbench node/model yaw)."""
+    o = to_world(R_W, floor_y, 0.0, theta)
+    f = to_world(1, 0, 0, theta); r = to_world(0, 0, 1, theta)
+    rnd = lambda v: [round(x, 5) for x in v]
+    return {"id": hall_id, "title": title, "thetaDegrees": round(math.degrees(theta), 4), "origin": rnd(o),
+            "forward": rnd(f), "right": rnd(r), "up": [0, 1, 0], "yawDegrees": round(-math.degrees(theta), 4),
+            "floorY": round(floor_y, 5), "size": {"width": 2 * half_width, "depth": depth, "height": height},
+            "door": {"center": rnd(to_world(A.R_OUT, floor_y, 0.0, theta)), "width": door_w, "height": door_h}}
+
+
+class RoomContext:
+    """What a museum_rooms/<id>.py module may use to add content to its hall (see museum_rooms/__init__.py).
+
+    Coordinates passed to add/light/camera are hall-local (u, y, v); materials are a shared key
+    ("floor", "stone", "steel", "chrome", "gold", "wood", "led", "glass", ...) or a dict of
+    Scene.mat keyword arguments with a unique "name"."""
+
+    def __init__(self, hall, arch, detail, material_fn, lights, cameras, models, room_nodes):
+        self.hall, self._arch, self._detail, self._M = hall, arch, detail, material_fn
+        self._lights, self._cameras, self._models, self._nodes = lights, cameras, models, room_nodes
+        self.theta = math.radians(hall["thetaDegrees"])
+        self.out, self.textures = OUT, OUT / "textures"
+        self.ms, self.np, self.Tris, self.box, self.arch = ms, np, Tris, box, A
+
+    def local(self, u, y, v):
+        """Hall-local -> world position."""
+        return to_world(R_W + u, self.hall["floorY"] + y, v, self.theta)
+
+    def yaw(self, extra_degrees=0.0):
+        return self.hall["yawDegrees"] + extra_degrees
+
+    def material(self, key, collide=True):
+        scene = self._arch if collide else self._detail
+        if isinstance(key, dict):
+            kw = dict(key); name = kw.pop("name")
+            return scene.mat(name, kw.pop("color", (1, 1, 1)), kw.pop("metal", 0.0), kw.pop("rough", 0.5), **kw)
+        return self._M(scene, key)
+
+    def add(self, name, mesh, material, u=0.0, y=0.0, v=0.0, yaw=0.0, collide=True, emissive=False):
+        """Add a mesh: collide=True -> museum.gltf (walk collision + shadow caster), else detail.gltf.
+        emissive=True puts it under the room's light switch."""
+        scene = self._arch if collide else self._detail
+        full = f"{self.hall['id']}_{name}"
+        scene.add(full, mesh, self.material(material, collide), self.local(u, y, v), self.yaw(yaw))
+        if emissive:
+            self._nodes.setdefault(self.hall["id"], set()).add(("museum.gltf" if collide else "detail.gltf", full))
+        return full
+
+    def light(self, u, y, v, color=(1.0, 0.95, 0.88), radius=6.0, intensity=2.0, light_id=None):
+        """Point light (counts against the baked-shadow budget: keep the whole scene <= 32)."""
+        l = dict(position=self.local(u, y, v), color=list(color), radius=radius, intensity=intensity, room=self.hall["id"])
+        if light_id:
+            l["id"] = f"{self.hall['id']}-{light_id}"
+        self._lights.append(l)
+        return l
+
+    def camera(self, name, eye, target, fov=60):
+        """Still/tour camera from hall-local eye/target (u, y, v)."""
+        self._cameras.append(dict(name=name, eye=self.local(*eye), target=self.local(*target), fovYDegrees=fov))
+
+    def model(self, entry, u=0.0, y=0.0, v=0.0):
+        """Extra scene.json model entry (path relative to the scene folder), placed at hall-local
+        (u, y, v). renderbench model entries support only "translation" and "scale" (no rotation):
+        author the asset already facing the hall's forward axis (hall["forward"]) or bake the yaw.
+        Set "bake": False for draw-only or animated models (only museum.gltf collides)."""
+        e = dict(entry)
+        e.setdefault("translation", self.local(u, y, v))
+        self._models.append(e)
+        return e
+
+
+def run_room_module(hall_id, hall, ctx):
+    """Import tools/renderbench/museum_rooms/<hall_id>.py if present and call build(hall, ctx)."""
+    import importlib
+    try:
+        mod = importlib.import_module(f"museum_rooms.{hall_id}")
+    except ModuleNotFoundError as e:
+        if e.name in (f"museum_rooms.{hall_id}", "museum_rooms"):
+            return None
+        raise
+    return mod.build(hall, ctx) if hasattr(mod, "build") else None
+
+
 # ----------------------------------------------------------------------------------- build
 
+# Halls with themed content below: (name, theta, floor). Hall 6 (animation + range, A.HALL_*[5])
+# is a shell only; its content and the long LOD gallery of hall 5 come from museum_rooms/<id>.py.
+HALL_IDS = {"materials": "materials", "light": "light", "gi": "gi", "glass": "glass", "strata": "lod_gallery", "anim": "range"}
 HALLS = [  # (theta, floor) — one per half turn along the ramp
     ("materials", 0.0, 0.0),
     ("light", math.pi, RISE * 0.5),
@@ -562,16 +454,16 @@ HALLS = [  # (theta, floor) — one per half turn along the ramp
 
 
 def build(with_strata=True):
-    wood = ms.wood(); conc = ms.concrete(); plas = ms.plaster(); brush = ms.brushed()
-    blocks = concrete_blocks(); blocks_dark = concrete_blocks(name="blocks_dark", style="dark")
-    blocks_studs = concrete_blocks(name="blocks_studs", style="studs")
-    # Wear: nothing in a used museum is factory-new.
-    apply_wear(conc[0], conc[1], conc[2], seed=11, count=170, rough_add=0.32, light=0.06, depth=5, dents=40,
-               length=(0.02, 0.22))                                       # scuffed polished floor
-    apply_wear(wood[0], wood[1], wood[2], seed=12, count=260, rough_add=0.3, light=0.18, depth=5, dents=60)
-    apply_wear(None, brush[0], brush[1], seed=13, count=500, rough_add=0.25, depth=3, length=(0.01, 0.1), width=(1, 1))
-    for b, sd in ((blocks, 14), (blocks_dark, 15), (blocks_studs, 19)):                        # chipped arrises, pits, rubs
-        apply_wear(b[0], b[1], b[2], seed=sd, count=40, rough_add=0.1, dark=0.08, depth=2, dents=25, length=(0.01, 0.05), width=(1, 1))
+    wood = ms.wood(); plas = ms.plaster(); brush = ms.brushed()
+    conc = mt.polished_floor()                                   # clean polished concrete, 4 m tile
+    blocks = mt.concrete_panels("ties", "blocks")                # regular cone tie-hole grid
+    blocks_dark = mt.concrete_panels("dark", "blocks_dark")      # plugged ties
+    blocks_studs = mt.concrete_panels("studs", "blocks_studs")   # domed chrome caps
+    scuff, walkway = mt.scuff_decal(), mt.walkway_decal()        # wear lives in decals, placed where people walk
+    grass_tex, paving, paving_n = mt.ground_tiles()
+    # Light wear on handled things only: bench tops (few marks, clustered), brushed steel rail.
+    apply_wear(wood[0], wood[1], wood[2], seed=12, count=45, rough_add=0.2, light=0.08, depth=2, dents=8, length=(0.01, 0.08), width=(0.6, 1.2))
+    apply_wear(None, brush[0], brush[1], seed=13, count=120, rough_add=0.15, depth=1.5, length=(0.01, 0.08), width=(0.6, 1.0))
     worn_chrome = wear_orm("worn_chrome_orm", 0.05, 1.0, 16, 320)
     worn_gold = wear_orm("worn_gold_orm", 0.16, 1.0, 17, 500)
     worn_mirror = wear_orm("worn_mirror_orm", 0.03, 1.0, 18, 350)
@@ -582,11 +474,19 @@ def build(with_strata=True):
     def M(s, key):
         table = {
             "floor": lambda: s.mat("PolishedConcrete", (1, 1, 1), 0, 1, albedo=conc[0], ormt=conc[1], normal=conc[2], nscale=0.6),
+            "scuff": lambda: s.mat("WearScuff", (1, 1, 1), 0, 0.7, albedo=scuff, blend=True),
+            "walkway": lambda: s.mat("WearWalkway", (1, 1, 1), 0, 0.7, albedo=walkway, blend=True),
+            "frame": lambda: s.mat("DoorFrame", (0.11, 0.105, 0.1), 0.6, 0.38),
+            "meadow": lambda: s.mat("Meadow", (0.42, 0.5, 0.3), 0, 0.95, albedo=grass_tex),
+            "paving": lambda: s.mat("Paving", (1, 1, 1), 0, 0.8, albedo=paving, normal=paving_n, nscale=0.7),
+            "switch": lambda: s.mat("SwitchPlate", (0.86, 0.85, 0.82), 0, 0.35),
+            "star": lambda: s.mat("DarkRoomStar", (0.02, 0.02, 0.02), 0, 1, emissive=[0.75, 0.82, 1.0], strength=2.5),
+            "glow": lambda: s.mat("DarkRoomGlow", (0.02, 0.02, 0.02), 0, 1, emissive=[1.0, 0.55, 0.25], strength=1.2),
             "plaster": lambda: s.mat("Plaster", (1, 1, 1), 0, 1, albedo=plas[0], ormt=plas[1], normal=plas[2], nscale=0.5),
             "white": lambda: s.mat("GalleryWhite", (0.72, 0.71, 0.69), 0, 0.85),
-            "blocks": lambda: s.mat("ConcreteBlocks", (1, 1, 1), 0, 1, albedo=blocks[0], ormt=blocks[1], normal=blocks[2], nscale=0.8),
-            "blocksDark": lambda: s.mat("ConcreteBlocksDark", (1, 1, 1), 0, 1, albedo=blocks_dark[0], ormt=blocks_dark[1], normal=blocks_dark[2], nscale=0.8),
-            "blocksStuds": lambda: s.mat("ConcreteStuds", (1, 1, 1), 0, 1, albedo=blocks_studs[0], ormt=blocks_studs[1], normal=blocks_studs[2], nscale=0.8),
+            "blocks": lambda: s.mat("ConcreteBlocks", (1, 1, 1), 0, 1, albedo=blocks[0], ormt=blocks[1], normal=blocks[2], nscale=1.0, occlusion=True),
+            "blocksDark": lambda: s.mat("ConcreteBlocksDark", (1, 1, 1), 0, 1, albedo=blocks_dark[0], ormt=blocks_dark[1], normal=blocks_dark[2], nscale=1.0, occlusion=True),
+            "blocksStuds": lambda: s.mat("ConcreteStuds", (1, 1, 1), 0, 1, albedo=blocks_studs[0], ormt=blocks_studs[1], normal=blocks_studs[2], nscale=1.0, occlusion=True),
             "led": lambda: s.mat("LedStrip", (0.9, 0.9, 0.9), 0, 1, emissive=[1.0, 0.96, 0.9], strength=16),
             "railglass": lambda: s.mat("RailingGlass", (0.1, 0.16, 0.16), 0, 0.02, alpha=0.14, blend=True),
             "dark": lambda: s.mat("Charcoal", (0.05, 0.05, 0.055), 0, 0.7),
@@ -616,47 +516,54 @@ def build(with_strata=True):
         }
         return table[key]()
 
-    # --- atrium architecture ---
-    doors = [(th, y) for _, th, y in HALLS]
-    arch.add("AtriumFloor", annulus(0, R_OUT + 0.1, 0.0, True, 96, 0.5), M(arch, "floor"))
-    arch.add("OuterWall", outer_wall(doors), M(arch, "blocks"))
-    arch.add("Roof", annulus(OCULUS, R_OUT + 0.1, WALL_TOP, False, 96, 1 / BLOCK_U), M(arch, "blocks"))
-    arch.add("OculusRim", ring_wall(OCULUS, WALL_TOP, WALL_TOP + 0.9, 0, TAU, True, 1 / BLOCK_U), M(arch, "blocks"))
-    deck, under, kerb, rail_glass, rail = ramp()
-    arch.add("RampDeck", deck, M(arch, "floor"))
-    arch.add("RampUnder", under, M(arch, "blocks"))
-    arch.add("RampKerb", kerb, M(arch, "blocks"))
-    arch.add("RampRail", rail, M(arch, "steel"))
-    detail.add("RampGlass", rail_glass, M(detail, "railglass"))
+    # --- atrium architecture (museum_arch: shared angle grid, watertight, smooth normals) ---
+    arch.add("AtriumFloor", A.atrium_floor(), M(arch, "floor"))
+    arch.add("DrumWall", A.drum(), M(arch, "blocks"))
+    slab, roof_deck, parapets = A.roof()
+    arch.add("RoofUnderside", slab, M(arch, "blocks"))
+    arch.add("RoofDeck", roof_deck, M(arch, "floor"))
+    arch.add("RoofParapets", parapets, M(arch, "blocks"))
+    r = A.ramp()
+    arch.add("RampDeck", r["deck"], M(arch, "floor"))
+    arch.add("RoofStair", r["stair"], M(arch, "floor"))
+    arch.add("RampUnder", r["under"], M(arch, "blocks"))
+    arch.add("RampKerb", r["kerb"], M(arch, "blocks"))
+    arch.add("RampRail", r["rail"], M(arch, "steel"))
+    detail.add("RampGlass", r["glass"], M(detail, "railglass"))
+    detail.add("HandrailLed", r["led"], M(detail, "led"))
+    for th, fy, half, height, kind in A.doors():                 # clean reveals + thresholds
+        frame, sill = A.portal(th, fy, half, height)
+        tag = f"{kind}{int(round(math.degrees(th)))}_{fy:g}"
+        arch.add(f"Portal_{tag}", frame, M(arch, "frame"))
+        arch.add(f"Threshold_{tag}", sill, M(arch, "stone"))
+    # Hall exteriors (two stacks: halls 1/3/5 at 0 rad, halls 2/4 at pi) seen from the roof.
+    for th, top in ((0.0, A.HALL_FLOORS[4] + ROOM_H + A.EXT_T), (math.pi, A.HALL_FLOORS[3] + ROOM_H + A.EXT_T)):
+        v = ROOM_V + A.EXT_T
+        arch.add(f"HallTower{int(math.degrees(th))}", A.exterior_shell(th, A.GROUND_Y - 0.03, top, -v, v, ROOM_U1 + A.EXT_T), M(arch, "blocksDark"))
     # Planter in the centre: stone rim, soil; the TerraWeave tree and grass stand on it.
-    arch.add("PlanterRim", ring_wall(4.6, 0, 0.42, 0, TAU, False), M(arch, "stone"))
-    arch.add("PlanterRimInner", ring_wall(4.3, 0.3, 0.42, 0, TAU, True), M(arch, "stone"))
-    arch.add("PlanterTop", annulus(4.3, 4.6, 0.42, True, 72), M(arch, "stone"))
-    arch.add("PlanterSoil", annulus(0, 4.3, 0.3, True, 72), M(arch, "soil"))
-    # Vertical LED slots in the drum wall (between the doors) and a light line under the handrail.
+    stone, soil = A.planter()
+    arch.add("Planter", stone, M(arch, "stone"))
+    arch.add("PlanterSoil", soil, M(arch, "soil"))
+    # Vertical LED slots in the drum wall between the doors, broken where the ramp passes.
     for k in range(10):
         a = TAU * (k + 0.5) / 10 + 0.12
-        if min(abs((a - th + math.pi) % TAU - math.pi) for _, th, _ in HALLS) < 0.35:
+        if min(abs((a - th + math.pi) % TAU - math.pi) for th, *_ in A.doors()) < 0.35:
             continue
-        y0 = 0.4 + (k % 3) * 1.2
-        arch.add(f"DrumLed{k}", box(0.04, WALL_TOP - y0 - 0.6, 0.02), M(arch, "led"),
-                 [(R_OUT - 0.012) * math.cos(a), (WALL_TOP + y0 - 0.6) / 2, (R_OUT - 0.012) * math.sin(a)], -math.degrees(a) - 90)
-    handrail_led = Tris()
-    for k in range(int(SEG * TURNS) + int(SEG * 0.45)):
-        p0, p1 = TAU * k / SEG, TAU * (k + 1) / SEG
-        y0, y1 = height_at(min(p0, TAU * TURNS)) + 0.985, height_at(min(p1, TAU * TURNS)) + 0.985
-        r = R_IN + 0.125
-        handrail_led.quad([r * math.cos(p0), y0, r * math.sin(p0)], [r * math.cos(p0), y0 + 0.03, r * math.sin(p0)],
-                          [r * math.cos(p1), y1 + 0.03, r * math.sin(p1)], [r * math.cos(p1), y1, r * math.sin(p1)],
-                          [math.cos(p0), 0, math.sin(p0)])
-    detail.add("HandrailLed", handrail_led, M(detail, "led"))
+        for j, (y0, y1) in enumerate(A.drum_led_spans(a)):
+            detail.add(f"DrumLed{k}_{j}", box(0.04, y1 - y0, 0.02), M(detail, "led"),
+                       [(R_OUT - 0.012) * math.cos(a), (y0 + y1) / 2, (R_OUT - 0.012) * math.sin(a)], -math.degrees(a) - 90)
     # Benches around the planter.
+    benches = []
     for k in range(4):
         a = TAU * (k + 0.5) / 4
-        arch.add(f"Bench{k}", box(2.4, 0.45, 0.6), M(arch, "wood"), [6.2 * math.cos(a), 0.225, 6.2 * math.sin(a)],
-                 -math.degrees(a) - 90)
+        pos = [6.2 * math.cos(a), 0.225, 6.2 * math.sin(a)]
+        arch.add(f"Bench{k}", box(2.4, 0.45, 0.6), M(arch, "wood"), pos, -math.degrees(a) - 90)
+        benches.append((pos, a))
+    patches, walk_line = A.wear_decals(benches)
+    detail.add("WearPatches", patches, M(detail, "scuff"))
+    detail.add("WearWalkway", walk_line, M(detail, "walkway"))
 
-    # --- halls: shells, door jambs, lamps, signs, content ---
+    # --- halls: shells (door reveals come from museum_arch.portal), lamps, signs, content ---
     signs_text = {
         "materials": ("Зал 1 · Материалы PBR", ["glTF metal/roughness, карты нормалей и ORM.",
                       "Хром, золото, медь, лак, керамика, орех, сталь.", "Отражения моделей и SSR на полированном бетоне."], (230, 180, 90)),
@@ -666,10 +573,18 @@ def build(with_strata=True):
                "белые блоки — классический Cornell box."], (220, 70, 60)),
         "glass": ("Зал 4 · Стекло и отражения", ["Прозрачные материалы, френель,", "зеркала и экранные отражения (SSR).",
                   "Цветное стекло на зеркальном полу."], (90, 200, 210)),
-        "strata": ("Зал 5 · STRATA", ["Виртуальная геометрия: скульптуры", "по 0,3–0,6 млн треугольников.",
-                   "Кластеры выбираются по размеру на экране."], (180, 120, 255)),
+        "strata": ("Зал 5 · STRATA и LOD", ["Виртуальная геометрия: скульптуры", "по 0,3–0,6 млн треугольников; галерея",
+                   "LOD — объекты на расстоянии от 2 до 35 м."], (180, 120, 255)),
+        "anim": ("Зал 6 · Анимация и стрельбище", ["Анимированные персонажи,", "огневой рубеж и тир на 30 м",
+                 "с боковыми стенами и пулеуловителем."], (240, 140, 60)),
         "atrium": ("Атриум", ["Солнце через окулюс: объёмный свет.", "Дерево Arbor и трава TerraWeave.",
                    "Пандус ведёт к пяти залам и террасе."], (120, 200, 120)),
+        "darkroom": ("Тёмная комната", ["Адаптация глаза (автоэкспозиция):", "зайдите — через пару секунд",
+                     "глаза привыкнут и проявятся детали; на выходе свет ослепит."], (150, 150, 170)),
+        "roofexit": ("Выход на крышу", ["Лестница ведёт на кровлю над атриумом.", "Физическое небо, облака, солнце",
+                     "и окрестности до горизонта."], (120, 190, 240)),
+        "sky": ("Крыша · Небо", ["Физическое небо и облака PRISMA.", "Окулюс внизу: свет в атриум.",
+                "Вокруг — плато и холмы до горизонта."], (120, 190, 240)),
         "welcome": ("Музей AIVERSE", ["Клик — захват мыши, WASD — идти,", "Shift — бег, Space — прыжок,",
                     "F — полёт (E/Q вверх/вниз), Esc — выход."], (240, 240, 240)),
     }
@@ -693,17 +608,15 @@ def build(with_strata=True):
         # Panel normal +Z rotated by yaw a -> (sin a, 0, cos a); face the atrium axis: -(cos t, sin t).
         return math.degrees(math.atan2(-math.cos(theta), -math.sin(theta)))
 
+    room_marks = []                       # (room, first light, first arch object, first detail object)
     for name, th, fy in HALLS:
-        shell, fl, ce = hall_shell(th, fy)
+        room_marks.append((name, len(lights), len(arch.objects), len(detail.objects)))
+        u1 = R_W + A.HALL_DEPTH[[h[0] for h in HALLS].index(name)]          # back wall (hall 5 is long)
+        shell, fl, ce = A.hall_interior(th, fy, u1)
         wall_m = "blocksDark" if name in ("light", "strata") else ("white" if name == "gi" else "blocksStuds")
         arch.add(f"Hall_{name}_Walls", shell, M(arch, wall_m))
         arch.add(f"Hall_{name}_Floor", fl, M(arch, "mirror" if name == "glass" else ("white" if name == "gi" else "floor")))
         arch.add(f"Hall_{name}_Ceiling", ce, M(arch, "white" if name == "gi" else "blocks"))
-        for side in (-1, 1):
-            arch.add(f"Hall_{name}_Jamb{side}", box(0.5, DOOR_H + 0.2, 0.3), M(arch, "stone"),
-                     to_world(ROOM_U0 - 0.05, fy + (DOOR_H + 0.2) / 2, side * (DOOR_W / 2 + 0.15), th), -math.degrees(th))
-        arch.add(f"Hall_{name}_Lintel", box(0.5, 0.35, DOOR_W + 0.6), M(arch, "stone"),
-                 to_world(ROOM_U0 - 0.05, fy + DOOR_H + 0.15, 0, th), -math.degrees(th))
         # Sign on the atrium wall next to the door (+v side), facing the centre.
         a = th + (DOOR_W / 2 + 1.7) / R_OUT
         sign(name, [(R_OUT - 0.08) * math.cos(a), fy + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
@@ -711,10 +624,10 @@ def build(with_strata=True):
         # and broken vertical slots on the side walls. Emissive geometry; a few real lights wash the walls.
         yaw = -math.degrees(th)
         for v in (-2.2, 2.2):
-            arch.add(f"Hall_{name}_CeilLed{v}", box(ROOM_U1 - ROOM_U0 - 1.2, 0.02, 0.04), M(arch, "led"),
-                     to_world((ROOM_U0 + ROOM_U1) / 2 + 0.3, fy + ROOM_H - 0.012, v, th), yaw)
+            arch.add(f"Hall_{name}_CeilLed{v}", box(u1 - ROOM_U0 - 1.2, 0.02, 0.04), M(arch, "led"),
+                     to_world((ROOM_U0 + u1) / 2 + 0.3, fy + ROOM_H - 0.012, v, th), yaw)
             arch.add(f"Hall_{name}_BackLed{v}", box(0.02, ROOM_H - 0.05, 0.04), M(arch, "led"),
-                     to_world(ROOM_U1 - 0.012, fy + (ROOM_H - 0.05) / 2, v, th), yaw)
+                     to_world(u1 - 0.012, fy + (ROOM_H - 0.05) / 2, v, th), yaw)
         for k, (u, y0, y1) in enumerate(((13.0, 0.0, 2.1), (14.6, 1.3, 4.0), (17.4, 0.0, 4.0), (19.6, 0.6, 2.8), (21.0, 2.0, 4.0))):
             for side in (-1, 1):
                 if (k + (side > 0)) % 2 and k != 2:
@@ -783,7 +696,43 @@ def build(with_strata=True):
             lights += [dict(position=W(15.0, 3.6, 0), color=[1.0, 0.92, 0.84], radius=9, intensity=2.6)]
             cameras.append(dict(name="Hall5-STRATA", eye=W(12.4, 1.7, 0.0), target=W(17.5, 1.3, 0.0), fovYDegrees=60))
 
+    # --- hall 6: animation area + shooting range (shell, sign, base lighting; content: museum_rooms/range.py)
+    room_marks.append(("anim", len(lights), len(arch.objects), len(detail.objects)))
+    th6, fy6 = A.HALL_ANGLES[5], A.HALL_FLOORS[5]
+    rw, rfl, rce, rfit = A.range_hall(th6, fy6)
+    arch.add("Hall_anim_Walls", rw, M(arch, "blocksStuds"))
+    arch.add("Hall_anim_Floor", rfl, M(arch, "floor"))
+    arch.add("Hall_anim_Ceiling", rce, M(arch, "blocks"))
+    arch.add("Hall_anim_RangeFittings", rfit, M(arch, "blocksDark"))
+    a = th6 + (DOOR_W / 2 + 1.7) / R_OUT
+    sign("anim", [(R_OUT - 0.08) * math.cos(a), A.deck_height(a) + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
+    W6 = lambda u, y, v: to_world(R_W + u, fy6 + y, v, th6)
+    for v in (-3.5, 3.5):
+        arch.add(f"Hall_anim_CeilLed{v}", box(A.RANGE_FRONT - 1.2, 0.02, 0.04), M(arch, "led"), W6(A.RANGE_FRONT / 2, A.HALL_HEIGHT[5] - 0.012, v), -math.degrees(th6))
+    for v in (-1.6, 1.6):
+        arch.add(f"Hall_anim_LaneLed{v}", box(A.HALL_DEPTH[5] - A.RANGE_FRONT - 1.0, 0.02, 0.04), M(arch, "led"),
+                 W6((A.RANGE_FRONT + A.HALL_DEPTH[5]) / 2, A.HALL_HEIGHT[5] - 0.012, v), -math.degrees(th6))
+    lights += [dict(position=W6(6.0, 3.0, -3.0), color=[1.0, 0.95, 0.88], radius=8, intensity=2.4),
+               dict(position=W6(6.0, 3.0, 3.0), color=[1.0, 0.95, 0.88], radius=8, intensity=2.4)]
+    cam6 = dict(name="Hall6-Range", eye=W6(1.2, 1.65, -4.5), target=W6(30.0, 1.0, 0.0), fovYDegrees=60)   # appended last: keeps camera indices
+
+    # Hall exteriors: one shell per hall (raised halls get a bottom), columns under the long gallery.
+    ext_specs = [(th, fy, A.HALL_DEPTH[i], A.HALL_HALF[i], A.HALL_HEIGHT[i]) for i, (th, fy) in enumerate(zip(A.HALL_ANGLES, A.HALL_FLOORS))]
+    for i, (th, fy, depth, half, hh) in enumerate(ext_specs):
+        below = [f2 + h2 for t2, f2, _, _, h2 in ext_specs if abs(t2 - th) < 1e-6 and f2 < fy]
+        y0 = max(below) + A.EXT_T if below else A.GROUND_Y - 0.03        # sits on the shell below
+        arch.add(f"HallExterior{i + 1}", A.exterior_shell(th, y0, fy + hh + A.EXT_T, -(half + A.EXT_T), half + A.EXT_T,
+                                                           R_W + depth + A.EXT_T, bottom=y0 > 0.5), M(arch, "blocksDark"))
+    th5, fy5 = A.HALL_ANGLES[4], A.HALL_FLOORS[4]
+    under5 = A.HALL_FLOORS[2] + A.HALL_HEIGHT[2] + A.EXT_T              # underside of the gallery shell
+    for u in (25.5, 33.5, 41.5):                               # columns under the gallery overhang
+        for v in (-4.6, 4.6):
+            col_h = under5 - A.GROUND_Y
+            arch.add(f"GalleryColumn{u:g}_{v:g}", box(0.7, col_h, 0.7), M(arch, "blocksDark"),
+                     to_world(u, A.GROUND_Y + col_h / 2, v, th5), -math.degrees(th5))
+
     # Atrium signs and the terrace.
+    room_marks.append(("atrium", len(lights), len(arch.objects), len(detail.objects)))
     sign("welcome", [1.9, 1.55, 6.3], math.degrees(math.atan2(-1.9, 1.0)))   # beside the spawn, facing it
     arch.add("WelcomeStand", box(0.12, 0.9, 0.12), M(arch, "dark"), [1.93, 0.45, 6.28], 0)
     a = math.pi - (DOOR_W / 2 + 1.7) / R_OUT
@@ -798,8 +747,111 @@ def build(with_strata=True):
                 dict(name="Ramp", eye=[9.5 * math.cos(1.25 * math.pi), height_at(1.25 * math.pi) + 1.65, 9.5 * math.sin(1.25 * math.pi)],
                      target=[5.0, 6.5, 5.0], fovYDegrees=62)]
 
+    # --- dark room (eye adaptation): dog-leg corridor off the atrium floor, under the first turn ---
+    room_marks.append(("darkroom", len(lights), len(arch.objects), len(detail.objects)))
+    th = A.DARK_THETA
+    dw, dfl, dce, dshell = A.dark_room()
+    arch.add("DarkRoom_Walls", dw, M(arch, "blocksDark"))
+    arch.add("DarkRoom_Floor", dfl, M(arch, "floor"))
+    arch.add("DarkRoom_Ceiling", dce, M(arch, "blocksDark"))
+    arch.add("DarkRoom_Shell", dshell, M(arch, "blocksDark"))
+    D = lambda u, y, v: to_world(u, y, v, th)
+    yawd = -math.degrees(th)
+    arch.add("DarkPlinth", ms.rounded_box((1.0, 0.9, 1.0), 0.03, 0.5, 1), M(arch, "stone"), D(16.0, 0.45, 7.5), yawd + 10)
+    detail.add("DarkGoldSphere", ms.sphere(0.3, 40, 20), M(detail, "gold"), D(16.0, 1.2, 7.5), 0)
+    arch.add("DarkJade", ms.rounded_box((0.45,) * 3, 0.03, 1, 1), M(arch, "jade"), D(18.6, 0.225, 9.6), yawd + 30)
+    arch.add("DarkWood", ms.rounded_box((0.9, 1.6, 0.9), 0.04, 0.4, 1), M(arch, "wood"), D(13.4, 0.8, 9.8), yawd - 20)
+    detail.add("DarkGlowLine", box(6.4, 0.025, 0.02), M(detail, "glow"), D(16.0, 0.08, A.DARK_ROOM[3] - 0.012), yawd)
+    rng = np.random.default_rng(31)
+    stars = Tris()
+    for _ in range(90):                     # faint star field on the ceiling: visible once adapted
+        u, v = rng.uniform(12.3, 19.7), rng.uniform(4.3, 10.7)
+        c = D(u, A.DARK_ROOM_H - 0.004, v); e = rng.uniform(0.008, 0.02)
+        stars.quad([c[0] - e, c[1], c[2] - e], [c[0] + e, c[1], c[2] - e], [c[0] + e, c[1], c[2] + e], [c[0] - e, c[1], c[2] + e], [0, -1, 0])
+    detail.add("DarkStars", stars, M(detail, "star"))
+    lights += [dict(position=D(16.0, 2.7, 7.5), color=[1.0, 0.85, 0.65], radius=4.5, intensity=0.3),
+               dict(position=D(19.0, 2.6, 10.2), color=[0.6, 0.7, 1.0], radius=5.0, intensity=0.15)]
+    a = th + (A.DARK_DOOR_W / 2 + 1.7) / R_OUT
+    sign("darkroom", [(R_OUT - 0.08) * math.cos(a), 1.5, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
+    cameras.append(dict(name="DarkRoom", eye=D(12.8, 1.6, 4.6), target=D(17.0, 1.0, 8.6), fovYDegrees=60))
+
+    # --- roof: stair from the terrace, roof deck with parapets around the drum and the oculus ---
+    room_marks.append(("roof", len(lights), len(arch.objects), len(detail.objects)))
+    a = A.STAIR_START - 0.32
+    sign("roofexit", [(R_OUT - 0.08) * math.cos(a), TOP + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
+    a = A.STAIR_END + 0.42                              # on a stand on the roof, facing the stair head
+    sp = A.polar(8.4, a, ROOF_TOP + 1.25)
+    face = math.degrees(math.atan2(math.sin(a), -math.cos(a)))
+    sign("sky", sp, face)
+    arch.add("SkySignStand", box(0.12, 0.6, 0.12), M(arch, "dark"), A.polar(8.4, a, ROOF_TOP + 0.3), 0)
+    lights.append(dict(position=A.polar(9.6, (A.STAIR_START + A.hole_start()) / 2, A.top_line((A.STAIR_START + A.hole_start()) / 2) + 2.0),
+                       color=[1.0, 0.93, 0.82], radius=7, intensity=1.2))
+    a_eye = A.STAIR_END + 0.7
+    cameras += [dict(name="Roof", eye=A.polar(9.4, a_eye, ROOF_TOP + 1.65), target=A.polar(-80.0, a_eye - 0.5, ROOF_TOP + 6.0), fovYDegrees=70),
+                dict(name="RoofStair", eye=A.polar(9.6, A.STAIR_START - 0.55, TOP + 1.65),
+                     target=A.polar(9.4, A.STAIR_START + 0.35, TOP + 3.4), fovYDegrees=64),
+                dict(name="Landing-Hall3", eye=A.polar(9.6, 2 * math.pi - 0.75, height_at(2 * math.pi - 0.75) + 1.65),
+                     target=to_world(R_W + 0.5, RISE + 1.2, 0.0, 0.0), fovYDegrees=62),
+                dict(name="Door-Hall5", eye=A.polar(9.0, 4 * math.pi - 0.55, height_at(4 * math.pi - 0.55) + 1.65),
+                     target=to_world(R_OUT, 2 * RISE + 3.6, 0.0, 0.0), fovYDegrees=62),
+                dict(name="Oculus", eye=[2.5, ROOF_TOP + 1.65, 7.6], target=[-1.5, ROOF_TOP + 0.5, -2.0], fovYDegrees=66), cam6]
+    room_marks.append(("end", len(lights), len(arch.objects), len(detail.objects)))
+
+    # Every scene light and emissive node belongs to a room (switch data, room hooks).
+    emissive_words = ("Led", "Neon", "Softbox", "Bulb", "Stars", "Glow")
+    room_nodes = {}
+    for i, (room, l0, o0, d0) in enumerate(room_marks[:-1]):
+        _, l1, o1, d1 = room_marks[i + 1]
+        rid = HALL_IDS.get(room, room)
+        for l in lights[l0:l1]:
+            l.setdefault("room", rid)
+        room_nodes.setdefault(rid, set()).update(
+            (f, o[0]) for f, objs in (("museum.gltf", arch.objects[o0:o1]), ("detail.gltf", detail.objects[d0:d1]))
+            for o in objs if any(w in o[0] for w in emissive_words))
+
+    # --- halls published for content modules (museum_rooms/<id>.py) and for walk mode ---
+    halls = []
+    named = [(n, th, fy) for n, th, fy in HALLS] + [("anim", A.HALL_ANGLES[5], A.HALL_FLOORS[5])]
+    for i, (name, th, fy) in enumerate(named):
+        halls.append(hall_frame(HALL_IDS[name], signs_text[name][0], th, fy, A.HALL_DEPTH[i], A.HALL_HALF[i], A.HALL_HEIGHT[i]))
+    halls.append(dict(hall_frame("darkroom", signs_text["darkroom"][0], A.DARK_THETA, 0.0, A.DARK_ROOM[1] - R_W, A.DARK_ROOM[3], A.DARK_ROOM_H,
+                                 door_w=A.DARK_DOOR_W, door_h=A.DARK_DOOR_H), note="dog-leg corridor; room rectangle u 0.6..8.6, v 4..11 (local)"))
+    halls[5]["range"] = {"front": [0.0, A.RANGE_FRONT], "lane": [A.RANGE_FRONT, A.HALL_DEPTH[5]], "laneHalfWidth": A.RANGE_LANE_HALF,
+                         "firingLine": A.RANGE_FRONT + 0.4, "backstop": [A.HALL_DEPTH[5] - 2.5, A.HALL_DEPTH[5]]}
+    halls[4]["strataFront"] = {"u": [5.0, 8.0], "note": "STRATA plinths at u 6.1 (world u 17.5); LOD content from u 10 on"}
+    extra_models = []
+    for hall in halls:
+        ctx = RoomContext(hall, arch, detail, M, lights, cameras, extra_models, room_nodes)
+        data = run_room_module(hall["id"], hall, ctx)
+        if data:
+            hall["data"] = data
+
+    # --- light switches beside every room entrance (data for walk mode; geometry is draw-only) ---
+    per_room = {}
+    for l in lights:                                   # stable ids: <room>-<n-th light of the room>
+        room = l.setdefault("room", "atrium")
+        n = per_room[room] = per_room.get(room, -1) + 1
+        l.setdefault("id", f"{room}-{n}")
+    switches = []
+    for hall in halls:
+        th, fy, half = math.radians(hall["thetaDegrees"]), hall["floorY"], hall["door"]["width"] / 2
+        a = th - (half + 0.3) / R_OUT
+        pos = A.polar(R_OUT - 0.008, a, fy + 1.1)
+        yaw = facing_center_deg(a)
+        detail.add(f"Switch_{hall['id']}", box(0.086, 0.086, 0.012), M(detail, "switch"), pos, yaw)
+        detail.add(f"SwitchRocker_{hall['id']}", box(0.026, 0.048, 0.014), M(detail, "switch"), A.polar(R_OUT - 0.016, a, fy + 1.1), yaw)
+        switches.append({"id": hall["id"], "position": [round(x, 4) for x in pos], "normal": [round(-math.cos(a), 4), 0.0, round(-math.sin(a), 4)],
+                         "lights": [l["id"] for l in lights if l.get("room") == hall["id"]],
+                         "emissive": [{"model": f, "node": n} for f, n in sorted(room_nodes.get(hall["id"], ()))], "on": True})
+
     tris_arch = arch.write(OUT / "museum.gltf")
     tris_detail = detail.write(OUT / "detail.gltf")
+    # Surroundings: paved plaza and meadow hills to the horizon (draw-only, not collision).
+    land = Scene()
+    plaza, meadow = A.landscape()
+    land.add("Plaza", plaza, M(land, "paving"))
+    land.add("Meadow", meadow, M(land, "meadow"))
+    land.write(OUT / "landscape.gltf")
 
     strata = None
     if with_strata:
@@ -818,7 +870,7 @@ def build(with_strata=True):
         (OUT / "strata.json").write_text(json.dumps(strata, indent=1))
         strata = dict(strata, triangles=counts)
 
-    return tris_arch, tris_detail, lights, cameras, strata
+    return tris_arch, tris_detail, lights, cameras, strata, switches, halls, extra_models
 
 
 def ground_snapshot():
@@ -846,26 +898,30 @@ def autopilot_route():
     phi = -0.15
     while phi <= math.pi + 1e-6:
         wp.append([round(9.5 * math.cos(phi), 3), round(9.5 * math.sin(phi), 3)]); phi += 0.25
-    wp += [[-9.6, 0.15], [-12.5, 0.0], [-15.0, 0.0]]
+    # Into hall 2 over the flat landing; the last point stops short of the first pillar (u 14.5).
+    wp += [[-9.6, 0.15], [-12.5, 0.0], [-13.5, 0.0]]
     return [[x, 0, z] for x, z in wp]
 
 
-def recipe(tris_arch, lights, cameras, with_strata):
+def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra_models=()):
     sun = [0.16, 1.0, 0.1]
     r = {
         "id": "aiverse-museum-v1",
         "model": "museum.gltf",
-        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 200,
+        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 450,
         "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 4.5,
         "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.08, 0.075, 0.07],
         "clearColor": [0.55, 0.68, 0.85],
+        # Distance haze over the landscape (exp(-d * density)): ~3 % at 20 m, ~45 % at 360 m.
+        "fogDensity": 0.0016, "fogColor": [0.74, 0.8, 0.88],
         "cameras": cameras,
         "pointLights": [dict(l, intensity=round(l["intensity"] * LIGHT_SCALE, 3)) for l in lights],
         "models": [
             {"path": "detail.gltf", "bake": False},
+            {"id": "landscape", "path": "landscape.gltf", "bake": False},
             {"id": "terra-tree", "path": "terra/TREE_PLACEHOLDER.gltf", "translation": [0, 0.3, 0], "bake": False, "optional": True},
             {"id": "terra-grass", "path": "terra/GRASS_PLACEHOLDER.gltf", "translation": [0, 0, 0], "bake": False, "optional": True},
-        ],
+        ] + list(extra_models),
         # Per-pixel point lights with baked cube shadows (static museum): full resolution, no temporal
         # noise. Luma's screen-space light buffer is capped at 32-64 k pixels (1/8 of 1080p).
         "staticPointLightGrid": True, "staticPointShadows": True, "pointShadowResolution": 128,
@@ -882,6 +938,11 @@ def recipe(tris_arch, lights, cameras, with_strata):
             "physicalSky": {"enabled": True, "clouds": True, "godRays": False, "coverage": 0.35},
             "effects": [
                 {"type": "ambientOcclusion", "radius": 0.6, "intensity": 1.0, "power": 1.4},
+                # Eye adaptation (dark room): GPU metering runs only with AIVERSE_PRISMA_AUTO_EXPOSURE=1
+                # (run.command sets it for walk/tour); slow to adapt to the dark, faster back to light.
+                {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
+                 "speedDown": 2.2, "compensation": 0.0, "centerWeight": 0.4, "centerRadius": 0.45,
+                 "highlightRejection": 0.3},
                 {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 48, "thickness": 0.15,
                  "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.12, "roughness": 0.4},
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
@@ -894,8 +955,13 @@ def recipe(tris_arch, lights, cameras, with_strata):
         "materialQuality": "high",
         "walk": {"start": [0.0, 0.05, 7.2], "yawDegrees": 180, "eyeHeight": 1.65, "walkSpeed": 3.2, "runSpeed": 6.5,
                  # AIVERSE_WALK_AUTOPILOT=1 (run.command walktest): around the sign and the planter, up the ramp into hall 2.
-                 "autopilot": {"waypoints": autopilot_route()}},
-        "museum": {"architectureTriangles": tris_arch, "generator": "tools/renderbench/museum_showcase.py"},
+                 "autopilot": {"waypoints": autopilot_route()},
+                 # Light switches at every room entrance (interaction implemented by walk mode):
+                 # lights = pointLights[].id, emissive = glTF nodes (model file + node name) to dim.
+                 "switches": list(switches)},
+        "museum": {"architectureTriangles": tris_arch, "generator": "tools/renderbench/museum_showcase.py",
+                   # Room frames (see hall_frame) for content modules, walk mode and tools.
+                   "halls": list(halls)},
     }
     if with_strata:
         r["geometryScene"] = "strata.json"
@@ -904,15 +970,16 @@ def recipe(tris_arch, lights, cameras, with_strata):
 
 def tour(cameras):
     c = {x["name"]: {k: x[k] for k in ("eye", "target", "fovYDegrees")} for x in cameras}
-    order = ["Atrium", "Hall1-Materials", "Ramp", "Hall2-Luma", "Hall3-GI", "Hall4-Glass", "Hall5-STRATA", "Terrace", "Atrium"]
+    order = ["Atrium", "DarkRoom", "Hall1-Materials", "Ramp", "Hall2-Luma", "Landing-Hall3", "Hall3-GI", "Hall4-Glass",
+             "Hall5-STRATA", "Hall6-Range", "Terrace", "RoofStair", "Roof", "Oculus", "Atrium"]
     return {"shots": [{"from": c[a], "to": c[b], "duration": 6} for a, b in zip(order, order[1:])]}
 
 
 if __name__ == "__main__":
     with_strata = WITH_STRATA
     OUT.mkdir(parents=True, exist_ok=True)
-    ta, td, lights, cameras, strata = build(with_strata)
-    (OUT / "scene.json").write_text(json.dumps(recipe(ta, lights, cameras, with_strata), indent=1))
+    ta, td, lights, cameras, strata, switches, halls, extra_models = build(with_strata)
+    (OUT / "scene.json").write_text(json.dumps(recipe(ta, lights, cameras, with_strata, switches, halls, extra_models), indent=1))
     (OUT / "tour.json").write_text(json.dumps(tour(cameras), indent=1))
     (OUT / "terra-ground.json").write_text(json.dumps(ground_snapshot()))
     print(f"museum: architecture {ta} triangles, detail {td}, lights {len(lights)}, cameras {len(cameras)}"

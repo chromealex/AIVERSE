@@ -25,8 +25,12 @@ exec > >(tee -a "$OUT/museum-run.log" "$HERE/run.log") 2>&1
 if [ "$(git -C "$SRC" config --get core.sparseCheckout)" = true ]; then git -C "$SRC" sparse-checkout disable || exit 1; fi
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 
-if [ ! -f "$SCENE/scene.json" ]; then
-  echo "--- generating the museum"
+# Regenerate when the generator (or a room content module) is newer than the scene; the TerraWeave
+# export (scene/terra) and the STRATA cook (scene/strata/cooked) are kept.
+NEWER=""
+[ -f "$SCENE/scene.json" ] && NEWER="$(find "$SRC/tools/renderbench" \( -name 'museum_*.py' -o -path '*museum_rooms/*.py' -o -name material_showcase.py \) -newer "$SCENE/scene.json" | head -1)"
+if [ ! -f "$SCENE/scene.json" ] || [ -n "$NEWER" ]; then
+  echo "--- generating the museum ${NEWER:+(changed: $NEWER)}"
   python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
 fi
 
@@ -82,6 +86,8 @@ json.dump(s, open(path, "w"), indent=1)
 PY
 
 run_cam() { AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/scene.json" --profile full "$@"; }
+# Eye adaptation (postfx autoExposure) meters only with this flag; stills keep the fixed exposure.
+run_live() { AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam "$@"; }
 # STRATA builds its cluster hierarchy on first load (minutes for ~1.4 M triangles): cook it once
 # into scene/strata/cooked (strata.json "cooked"), later loads read it in well under a second.
 if [ -f "$SCENE/strata.json" ] && [ ! -d "$SCENE/strata/cooked" ]; then
@@ -133,11 +139,11 @@ if [ "$MODE" = walktest ]; then   # autopilot: up the ramp into hall 2, report a
   sips -s format png "$CAP/walktest.ppm" --out "$HERE/captures/walktest.png" >/dev/null 2>&1
 fi
 if [ "$MODE" = tour ]; then
-  run_cam --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$CAP/tour.json"; echo "exit $? tour"
+  run_live --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$CAP/tour.json"; echo "exit $? tour"
 fi
 if [ "$MODE" = all ] || [ "$MODE" = walk ]; then
   echo "--- walk: click the window to capture the mouse; Esc releases it, Esc again quits"
-  run_cam --walk --warmup 60 --samples 30 --output "$CAP/walk.json"
+  run_live --walk --warmup 60 --samples 30 --output "$CAP/walk.json"
   echo "exit $? walk"
 fi
 echo "=== finished $(date)"
