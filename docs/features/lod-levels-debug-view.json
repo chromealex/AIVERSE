@@ -15,7 +15,12 @@
     "demos/museum/run.command",
     "docs/agent-handoffs/lod-levels-debug-view-initial.md",
     "docs/autolod.md",
+    "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera0.json",
+    "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera0.png",
+    "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera1.json",
+    "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera1.png",
     "docs/features/lod-levels-debug-view.json",
+    "docs/handoffs/museum-lod-2026-11-29.md",
     "docs/strata.md",
     "engine/render/GeometryScene.cpp",
     "engine/render/GeometryScene.h",
@@ -43,8 +48,11 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Partial (see handoff): Renderer3D LOD-levels view (mode 10), per-draw LOD report, GeometryScene STRATA instance report, renderbench LodExhibit; built and run on Linux llvmpipe; Metal/Vulkan shader variants not compiled here.",
+      "evidence": [
+        "docs/handoffs/museum-lod-2026-11-29.md",
+        "docs/evidence/museum-lod-20261129/linux-llvmpipe-camera1.png"
+      ]
     },
     "architecture": {
       "status": "not_run",
@@ -53,13 +61,18 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Partial (see handoff): Renderer3D::kStudioDebugLodLevels, lodDebugColor, setModelLodReportEnabled/modelLodReport, ModelDraw::debugLodLevel, GeometryScene::setInstanceFrameReportEnabled/instanceFrames, strata::summarizeSelectionDepth.",
+      "evidence": [
+        "engine/render/Renderer3D.h",
+        "engine/render/GeometryScene.h"
+      ]
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Partial (see handoff): aiverse-autolod skill step 6 documents the view and reports.",
+      "evidence": [
+        "skills/visuals/aiverse-autolod/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
@@ -68,8 +81,10 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Partial (see handoff): 'LOD levels' in editor SceneWindow and Studio web toolbar; Studio native accepts modelDebugMode 10. Editor/Studio not built or run here.",
+      "evidence": [
+        "apps/studio-web/src/components/SceneToolbar.tsx"
+      ]
     },
     "inspector": {
       "status": "not_run",
