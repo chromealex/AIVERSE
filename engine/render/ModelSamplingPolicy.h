@@ -32,4 +32,14 @@ inline ModelSamplingPlan modelSamplingPlan(int slots,size_t sources,bool graph,
     }
     return plan;
 }
+// Texture slots a colour/shadow model permutation occupies (Renderer3D::modelPipeline sd.textureSlots):
+// the next one is the first free slot (reflection probe atlas, when < the device budget).
+inline int modelUsedTextureSlots(const ModelSamplingPlan& plan,size_t graphTextures,bool shadow,
+        bool dynamicGi,bool environment) {
+    int slots=plan.alphaR8 ? 16 : plan.virtualTexture ? plan.tableSlot+1 :
+        (plan.graph && graphTextures ? plan.graphSlot+int(graphTextures) : shadow ? 9 : 13);
+    slots=std::max(slots,dynamicGi ? plan.dynamicGiSlot+1 : 0);
+    if(environment)slots=std::max(slots,14);
+    return slots;
+}
 } // namespace aiverse::render

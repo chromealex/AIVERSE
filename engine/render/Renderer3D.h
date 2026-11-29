@@ -22,6 +22,7 @@
 #include "../gfx/VirtualTextureFeedbackPass.h"
 #include "Lights.h"
 #include "PlanarMirror.h"
+#include "ReflectionProbes.h"
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
 #include "PrismaMotionTextureInput.h"
@@ -1659,6 +1660,25 @@ public:
     void setPlanarMirrors(std::vector<PlanarMirror> mirrors) { planarMirrors_=std::move(mirrors); }
     const std::vector<PlanarMirror>& planarMirrors() const { return planarMirrors_; }
     const PlanarMirrorStats& planarMirrorStats() const { return mirrorStats_; }
+    // Local reflection probes (ReflectionProbes.h, Renderer3DProbes.cpp): persistent scene data, any
+    // game (map / recipe "reflectionProbes"). Invalid probes are dropped and reported in
+    // reflectionProbeStats().error. Baking runs inside render(), before the sun shadow pass, a few
+    // frames after the probes are set (so light maps and streamed models are in place):
+    // six cube faces per probe from its position, prefiltered into the shared GGX atlas.
+    // Glossy models inside a probe box then reflect the box-projected probe instead of the
+    // global environment / sky hemisphere when SSR misses.
+    void setReflectionProbes(std::vector<ReflectionProbe> probes);
+    const std::vector<ReflectionProbe>& reflectionProbes() const { return reflectionProbes_; }
+    // Re-capture every probe (time of day changed, lights switched, scene edited). Not per frame.
+    void rebakeReflectionProbes(int delayFrames = 1);
+    void setReflectionProbesEnabled(bool on) { reflectionProbesEnabled_ = on; }
+    bool reflectionProbesEnabled() const { return reflectionProbesEnabled_; }
+    // Probes baked per frame (0 = all pending at once). 1 spreads a rebake over several frames.
+    void setReflectionProbeBakeBudget(int perFrame) { probeBakeBudget_ = std::clamp(perFrame, 0, reflection_probe::kMaxProbes); }
+    // true: only models drawn with kDrawStatic are captured (characters, props in motion skipped).
+    // Skinned / morphing models are never captured.
+    void setReflectionProbeStaticOnly(bool on) { probeStaticOnly_ = on; }
+    const ReflectionProbeStats& reflectionProbeStats() const { return probeStats_; }
     float modelLodFadeWidth() const { return modelLodFadeWidth_; }
 
     // Native renderer hosts may choose different instancing/indirect/LOD
@@ -1848,6 +1868,16 @@ private:
     void renderPlanarMirrors();
     void drawPlanarMirrorSurface();
     void shutdownPlanarMirrors();
+    // reflection probes (Renderer3DProbes.cpp)
+    bool initReflectionProbePasses();
+    void bakeReflectionProbes(PostProcess* post); // render(): before the sun shadow pass
+    void bakeReflectionProbe(size_t index);
+    void updateActiveReflectionProbes();         // render(): after the bake, fills probeUniforms_
+    void shutdownReflectionProbes();
+    bool probeCaptureKeeps(float3 lo, float3 hi) const;
+    // Texture slot of the probe atlas for a colour model permutation, -1 = no probes for it.
+    int modelReflectionProbeSlot(int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
+    bool reflectionProbesBound() const { return reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0; }
     void computeShadowMatrix(const Camera3D& cam, float aspect);
     void uploadFrameUniforms(bool forShadow);
     // trace tier (Renderer3DTrace.cpp)
@@ -1935,6 +1965,24 @@ private:
     // Reset every beginScene; secondary elevations use SSR/environment only.
     bool reflectionPlaneValid_ = false;
     float reflectionPlaneY_ = 0.f;
+    // reflection probes
+    std::vector<ReflectionProbe> reflectionProbes_;
+    std::vector<uint8_t> probeBaked_, probeDirty_;
+    std::vector<int> probeTiles_, probeActive_;
+    gfx::TextureHandle probeAtlas_{};
+    std::array<gfx::TextureHandle, 6> probeFaces_{};
+    gfx::TextureHandle probeFaceDepth_{};
+    int probeFaceSize_ = 0;
+    bool probeFaceLinear_ = false;
+    gfx::ShaderHandle probeFilterShader_{};
+    gfx::PipelineHandle probeFilterPipe_{};
+    gfx::BufferHandle probeFilterVB_{};
+    bool probeInitTried_ = false, reflectionProbesEnabled_ = true, probeStaticOnly_ = false;
+    bool probeCaptureKeep_ = false, probeBakePass_ = false;
+    float3 probeCaptureMin_{}, probeCaptureMax_{};
+    int probeBakeBudget_ = 0, probeBakeDelay_ = 0;
+    std::array<float, reflection_probe::kUniformVec4 * 4> probeUniforms_{};
+    ReflectionProbeStats probeStats_;
     // planar mirrors
     std::vector<PlanarMirror> planarMirrors_;
     PlanarMirrorStats mirrorStats_;

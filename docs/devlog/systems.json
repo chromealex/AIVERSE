@@ -1301,6 +1301,13 @@
           "title": "Luma Exact: 1000 движущихся источников без шума (полное разрешение, все кандидаты кластера, тени по лучу) поверх запечённой сетки; коридор света в музее",
           "titleEn": "Luma Exact: 1000 moving lights without noise (full resolution, every cluster candidate, ray-traced shadows) over the baked grid; museum light corridor",
           "id": "luma-exact-moving-lights"
+        },
+        {
+          "status": "in-progress",
+          "date": "2026-11-29",
+          "title": "Локальные пробы отражений с box-проекцией: при промахе SSR пол отражает свой зал, а не небо; данные reflectionProbes, перезапекание после смены времени суток",
+          "titleEn": "Local box-projected reflection probes: on an SSR miss a floor reflects its own room instead of the sky; reflectionProbes data, rebake after a time-of-day change",
+          "id": "reflection-probes"
         }
       ],
       "taglineEn": "Lighting and global illumination",

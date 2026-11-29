@@ -40,6 +40,7 @@
 #include "Shaders.h"
 #include "BakedShaders.h"
 #include "GiDynamicShaders.h"
+#include "ReflectionProbeShaders.h"
 
 namespace aiverse::render::shaders {
 
@@ -47,7 +48,7 @@ namespace aiverse::render::shaders {
     "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
     "struct Inst { mat4 model; vec4 tint; vec4 team; vec4 draw; vec4 anim; vec4 lod; };\n" \
     "layout(std140) uniform U0 { Inst u_inst[AIVERSE_INST]; };\n" \
-    AIVERSE_GLSL_FRAME \
+    AIVERSE_GLSL_MODEL_FRAME \
     "layout(std140) uniform U2 { vec4 m_base; vec4 m_emissive; vec4 m_pbr; vec4 m_misc; vec4 m_uv0; vec4 m_uv1; vec4 m_light; vec4 m_reveal; vec4 m_revealAxis; vec4 m_eyeOptics; };\n" \
     "#if defined(SKINNED)\n" \
     "layout(std140) uniform U3 { vec4 u_joints[240]; };\n" \
@@ -221,6 +222,7 @@ vec2 environmentBrdf(float ndv,float rough,vec2 fallback) {
     return texture(tex13,vec2((1.0+clamp(ndv,0.0,1.0)*128.0)/130.0,(331.0+clamp(rough,0.0,1.0)*128.0)/460.0)).rg;
 }
 #endif
+)" AIVERSE_GLSL_REFLECTION_PROBES R"(
 #if defined(LIGHTMAP)
 uniform mediump sampler2D tex7;
 uniform mediump sampler2D tex8;
@@ -489,6 +491,12 @@ void main() {
     env=mix(environmentBand(R,lo),environmentBand(R,min(lo+1.0,3.0)),fract(band))*ambientVisibility;
     AB=environmentBrdf(ndv,rough,AB);
 #endif
+#if defined(AIVERSE_REFLECTION_PROBES)
+    // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
+    float probeTotal;
+    vec3 probeSpec = reflectionProbeSpecular(v_wpos, R, rough, probeTotal);
+    if (probeTotal > 0.0) env = mix(env, probeSpec, probeTotal);
+#endif
     vec3 ambSpec = env * (F0 * AB.x + AB.y);
 #endif
     vec3 direct = sun * ndl * sh;
@@ -496,7 +504,11 @@ void main() {
 #if defined(LIGHTMAP)
     if (giMode == 3) { amb = max(lm - sun * ndl * (1.0 - sh), min(lm, u_gi[3].rgb)); direct = vec3(0.0); }   // subtractive
 #endif
+#if defined(AIVERSE_REFLECTION_PROBES) && AIVERSE_Q > 0
+    ambSpec *= probeTotal > 0.0 ? mix(giOcc, 1.0, probeTotal) : giOcc;   // the probe saw its occluders
+#else
     ambSpec *= giOcc;
+#endif
     vec3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     // Add INDIRECT diffuse only: no extra sun, specular or baked base.
@@ -672,7 +684,7 @@ void main() {
     "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
     "struct Inst { float4x4 model; float4 tint; float4 team; float4 draw; float4 anim; float4 lod; };\n" \
     "struct MU0 { Inst inst[AIVERSE_INST]; };\n" \
-    AIVERSE_MSL_FRAME \
+    AIVERSE_MSL_MODEL_FRAME \
     "struct MU2 { float4 base; float4 emissive; float4 pbr; float4 misc; float4 uv0; float4 uv1; float4 light; float4 reveal; float4 revealAxis; float4 eyeOptics; };\n" \
     "struct MU3 { float4 v[240]; };\n" \
     "struct MU4 { float4 w[16]; float4 channel[16]; float4 info; float4 info2; };\n" \
@@ -921,6 +933,7 @@ static float2 environmentBrdf(texture2d<float> env,sampler smp,float ndv,float r
     return env.sample(smp,float2((1.0f+clamp(ndv,0.0f,1.0f)*128.0f)/130.0f,(331.0f+clamp(rough,0.0f,1.0f)*128.0f)/460.0f)).rg;
 }
 #endif
+)" AIVERSE_MSL_REFLECTION_PROBES R"(
 fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
                         constant U1& f [[buffer(2)]], constant MU2& sourceMaterial [[buffer(3)]],
                         constant LightU& lu [[buffer(6)]],
@@ -951,6 +964,9 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
                         GI_FARGS
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
                         , constant float4& environment [[buffer(7)]], texture2d<float> tex13 [[texture(13)]], sampler s13 [[sampler(13)]]
+#endif
+#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR)
+                        , texture2d<float> reflectionProbeAtlas [[texture(REFLECTION_PROBE_SLOT)]]
 #endif
 #if defined(VIRTUAL_ALPHA_MASK) && !defined(AIVERSE_ICB_PBR)
                         , texture2d<float> tex15 [[texture(15)]],
@@ -1211,6 +1227,12 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     env=mix(environmentBand(tex13,s13,environment,R,lo),environmentBand(tex13,s13,environment,R,min(lo+1.0f,3.0f)),fract(band))*ambientVisibility;
     AB=environmentBrdf(tex13,s13,ndv,rough,AB);
 #endif
+#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR)
+    // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
+    float probeTotal;
+    float3 probeSpec = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, rough, probeTotal);
+    if (probeTotal > 0.0) env = mix(env, probeSpec, probeTotal);
+#endif
     float3 ambSpec = env * (F0 * AB.x + AB.y);
 #endif
     float3 direct = sun * ndl * sh;
@@ -1218,7 +1240,11 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #if defined(LIGHTMAP)
     if (giMode == 3) { amb = max(lm - sun * ndl * (1.0 - sh), min(lm, gi.gi[3].rgb)); direct = float3(0.0); }
 #endif
+#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR) && AIVERSE_Q > 0
+    ambSpec *= probeTotal > 0.0 ? mix(giOcc, 1.0, probeTotal) : giOcc;   // the probe saw its occluders
+#else
     ambSpec *= giOcc;
+#endif
     float3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     col += diff * dynamicGiAt(DYNAMIC_GI_TEXTURE,dgi,in.wpos,n) * ao;

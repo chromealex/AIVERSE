@@ -1314,6 +1314,7 @@ set(AIVERSE_RUNTIME_SRC
     engine/render/QualityGovernor.cpp
     engine/render/Renderer3DReflect.cpp
     engine/render/Renderer3DMirror.cpp
+    engine/render/Renderer3DProbes.cpp
     engine/render/Renderer3DTrace.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
@@ -2110,7 +2111,7 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game_view)   # fog of war look parsing (view, no GPU)
     # view.entity_fx draw tests: the 3D renderer against a recording gfx::Device (no GPU; platform stubs in tests.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/Renderer3D.cpp engine/render/Renderer3DModels.cpp engine/render/Lights.cpp
-        engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp)
+        engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)   # agent-lightbake
     target_sources(aiverse_tests PRIVATE engine/ui/UiLua.cpp)    # UI Lua sandbox (no RmlUi)
@@ -4074,6 +4075,21 @@ endif()
 if(AIVERSE_BUILD_HDR_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_shadow_batches tests/render/shadow_batches.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_shadow_batches PRIVATE aiverse_runtime)
+endif()
+
+# Local reflection probes: GPU-free box projection, selection, packing and JSON in CTest.
+if(AIVERSE_BUILD_TESTS)
+    add_executable(aiverse_reflection_probes_test tests/render/reflection_probes.cpp)
+    target_include_directories(aiverse_reflection_probes_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_reflection_probes_test PRIVATE aiverse_engine)
+    add_test(NAME reflection_probes_unit COMMAND aiverse_reflection_probes_test)
+    set_tests_properties(reflection_probes_unit PROPERTIES LABELS "Renderer3D;Lighting" TIMEOUT 60)
+endif()
+# Real backend (window / Xvfb): `aiverse_reflection_probes_gpu <prefix>` bakes a probe and checks the floor pixels.
+if(AIVERSE_DESKTOP AND (AIVERSE_BUILD_HDR_TESTS OR AIVERSE_BUILD_TESTS))
+    add_executable(aiverse_reflection_probes_gpu tests/render/reflection_probes_gpu.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_include_directories(aiverse_reflection_probes_gpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_reflection_probes_gpu PRIVATE aiverse_runtime aiverse_game)
 endif()
 
 # Planar mirrors: GPU-free math/JSON in CTest; `aiverse_planar_mirror <prefix>` is the real-backend check.

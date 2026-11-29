@@ -1,0 +1,9 @@
+{
+  "sha": "8c8df38e71c9f5fb1fee5bbab73bebe02f496ceb",
+  "argv": [
+    "/home/claude/build-probes/aiverse_ssr_shader_compile_test"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/reflection-probes-shader-compile-linux.log.txt",
+  "sha256": "46a0ecb8761b757cc13e29fae78ac7ab62f889b9358a6fc09228831a18784e2f"
+}
