@@ -16,6 +16,8 @@
   "docs/evidence/rt-shading-complete-20261129/museum-hall4-ssao-rt.png",
   "docs/evidence/rt-shading-complete-20261129/rt-reflections-full-glass.json",
   "docs/evidence/rt-shading-complete-20261129/rt-reflections-q-ultra.json",
+  "docs/evidence/rt-shading-complete-final-linux-vulkan-20261129.json",
+  "docs/evidence/rt-shading-complete-final-linux-vulkan-20261129.log.txt",
   "docs/evidence/rt-shading-complete-linux-vulkan-20261129.json",
   "docs/evidence/rt-shading-complete-linux-vulkan-20261129.log.txt",
   "docs/features/rt-shading-complete.json",
@@ -150,7 +152,7 @@
    "status": "pass",
    "note": "Recorded run: full RT/PRISMA set + rt_shading_complete_vulkan + rt_quality_governor, ctest _vulkan, no-RT / no-bindless SKIP, flags-off md5 identical to main, probes GL + Vulkan; museum hall 4 with SSAO.",
    "evidence": [
-    "docs/evidence/rt-shading-complete-linux-vulkan-20261129.json",
+    "docs/evidence/rt-shading-complete-final-linux-vulkan-20261129.json",
     "docs/handoffs/rt-shading-complete-2026-11-29.md"
    ]
   },

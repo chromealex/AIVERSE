@@ -11,7 +11,10 @@ roadmap `render/rt-shading-complete` (in progress), `docs/capability-status.json
 | `094b15572` | docs (`docs/prisma.md`, PRISMA skill), roadmap, feature policy, manifest, G1, museum RT mode, captures |
 | `966adccb9` | merge `origin/main` 7003dfa3c (rt/dynamic-geometry): conflicts below; + test F (tree leaf with a hole) |
 | `d555d6945` | handoff, manifest (tested SHA) |
-| next commit | evidence of `d555d6945` |
+| `9904040f8` | evidence of `d555d6945` |
+| `8fda33be1` | merge `origin/main` 81a0cefe9 (Studio + MSVC string-limit guard; no conflicts) |
+| `3fbac5acf` | GLSL kernel raw string split under the MSVC 16380-byte limit (`tools/msvc/check_string_limits.py` 0) |
+| this commit | final evidence of `3fbac5acf`: `docs/evidence/rt-shading-complete-final-linux-vulkan-20261129.*`, exit 0 |
 
 ## Stage 1 — glass and transparent objects in reflections (plan stage 7)
 
