@@ -22,6 +22,8 @@
     "docs/evidence/subsurface-20261129/perf-llvmpipe-main.txt",
     "docs/evidence/subsurface-20261129/presets-gles3.png",
     "docs/evidence/subsurface-20261129/presets-vulkan.png",
+    "docs/evidence/subsurface-linux-gate-20261130.json",
+    "docs/evidence/subsurface-linux-gate-20261130.log.txt",
     "docs/features/render-subsurface.json",
     "docs/handoffs/subsurface-2026-11-29.md",
     "docs/models.md",
@@ -70,94 +72,147 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Material::subsurface block (wrap/thin/volume), effective resolution of old fields, SUBSURFACE permutation injected only for active blocks, shared GLSL/MSL core used by raster and RT hits, presets in data, glTF/Shader Graph/JSON inputs. Linux gate on e62fd36f2: 102 ctest PASS, former-main frames byte-identical.",
+      "evidence": [
+        "engine/render/Subsurface.h",
+        "engine/render/SubsurfaceShaders.h",
+        "docs/evidence/subsurface-linux-gate-20261130.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "One material-level block; features (TerraWeave Arbor/grass, VIVID skin, glTF) only fill fields or pick presets from engine/assets/materials/subsurface-presets.json. No genre or feature branches in the renderer; ModelShaders.h unchanged, text injected for the subsurface permutation.",
+      "evidence": [
+        "docs/subsurface.md",
+        "engine/render/MaterialSubsurface.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "render::Subsurface, subsurfacePreset, scaledSubsurface, applySubsurfaceJson, subsurfaceToJson, legacySubsurface, effectiveSubsurface, gpuPackSubsurface exercised by subsurface_tests (193 checks) in the gate.",
+      "evidence": [
+        "engine/render/Subsurface.h",
+        "tests/render/subsurface_tests.cpp",
+        "docs/evidence/subsurface-linux-gate-20261130.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-look (materials step) and aiverse-shader-graph (graph outputs) describe the block, presets and back-lit checks.",
+      "evidence": [
+        "skills/visuals/aiverse-look/SKILL.md",
+        "skills/visuals/aiverse-shader-graph/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "material_set/material_apply accept and validate the subsurface key; material_subsurface_catalog registered in the built aiversemcp (audit) and called over stdio (13 presets, 18 parameters).",
+      "evidence": [
+        "apps/editor/core/MaterialOps.cpp",
+        "docs/evidence/subsurface-linux-gate-20261130.json"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Studio web schema (subsurface.<field>, presets) node test passes in the gate; native studio.materialPatch subsurface validation and PBR preview tests compiled and run by hand on Linux (PASS). Native Studio window not exercised (no Studio build on Linux); needs the Mac Studio check.",
+      "evidence": [
+        "apps/studio-web/src/panels/materialSchema.ts",
+        "apps/studio-native/StudioSession.cpp",
+        "docs/evidence/subsurface-linux-gate-20261130.json",
+        "docs/handoffs/subsurface-2026-11-29.md"
+      ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "The block is edited in the Materials panel (studio.materialPatch, subsurface.<field>); a per-entity material inspector view of the block was not checked in a running Studio.",
+      "evidence": [
+        "apps/studio-web/src/panels/materialSchema.ts"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "materials.json / model view blocks / Modeling documents / glTF extras.aiverseSubsurface store the block; appearance_authoring and Studio preview tests read it back.",
+      "evidence": [
+        "engine/view/AppearanceAuthoringService.h",
+        "tools/modeling/Export.cpp",
+        "docs/evidence/subsurface-linux-gate-20261130.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Material Shader Graph outputs subsurfaceColor, thickness, transmission (compiled by subsurface_tests; injected only in the SUBSURFACE permutation).",
+      "evidence": [
+        "engine/render/graph/ShaderGraph.cpp",
+        "docs/shader-graph.md",
+        "docs/evidence/subsurface-linux-gate-20261130.json"
+      ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Relative cost on software rasterizers only (64 leaves 256x256, 4 lamps): GLES3 llvmpipe none 3.1 ms, foliage 4.4-5.4 ms, old thin field 4.0 ms; Vulkan lavapipe none 5.4 ms, foliage 45-49 ms vs old thin 44-49 ms on main too. Non-subsurface materials keep the former shader and 160-byte U2. No device numbers.",
+      "evidence": [
+        "docs/evidence/subsurface-20261129/perf-lavapipe-llvmpipe-branch.txt",
+        "docs/evidence/subsurface-20261129/perf-llvmpipe-main.txt"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Linux GLES3 (EGL llvmpipe) and Vulkan (lavapipe incl. ray query) PASS. Metal: MSL raster permutation and RT kernel text only, not compiled; Android/web untested.",
+      "evidence": [
+        "docs/evidence/subsurface-linux-gate-20261130.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new libraries; uses Json, glslang (tests) already in the tree.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CPU tests and offscreen GLES3/Vulkan renders run headless in the gate.",
+      "evidence": [
+        "docs/evidence/subsurface-linux-gate-20261130.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/subsurface.md gives library-material, C++ and glTF examples; preset comparison captures.",
+      "evidence": [
+        "docs/subsurface.md",
+        "docs/evidence/subsurface-20261129/presets-vulkan.png"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Gate log: 102 selected ctest (VIVID, TerraWeave, model/material, all *_vulkan, rt_*, subsurface) PASS; former-main frames byte-identical; MCP audit and call; Studio web schema; MSVC literal limits.",
+      "evidence": [
+        "docs/evidence/subsurface-linux-gate-20261130.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoffs with SHAs, tests and limits.",
+      "evidence": [
+        "docs/handoffs/subsurface-2026-11-29.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Model, parameters, presets, application, cost, RT, tests.",
+      "evidence": [
+        "docs/subsurface.md",
+        "docs/models.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Real captures in docs/evidence/subsurface-20261129 (Linux software GPUs); no devlog entry or web demo yet.",
+      "evidence": [
+        "docs/evidence/subsurface-20261129/cases-vulkan.png"
+      ]
     }
   },
   "integrations": {
@@ -177,5 +232,7 @@
       "studio.materialPatch"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/subsurface-linux-gate-20261130.json"
+  ]
 }
