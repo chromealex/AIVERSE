@@ -250,6 +250,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             ecs_multiworld_test
             ecs_scene_load_coordinator_test
             ecs_scene_resource_pipeline_test
+            ecs_scene_streaming_cells_test
             ecs_shared_static_components_test
             ecs_prefab_static_catalog_test
             ecs_static_scene_integration_test

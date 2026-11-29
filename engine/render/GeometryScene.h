@@ -112,6 +112,12 @@ public:
     // Procedural/offline callers may supply immutable CPU models instead of files.
     // Borrowed image handles must outlive the scene. GPU geometry is owned by the scene.
     void loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget=2000000);
+    // Streaming publication: sources decoded off-thread (loadModel on a worker) plus a
+    // reader for the rest (cooked STRATA, sources not prepared). Owner thread only.
+    void loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget,const FileReader& reader);
+    // Before retiring a scene that a Renderer3D drew: drop that renderer's pointer-keyed
+    // caches of every Model this scene owns (sources, HLOD proxies, STRATA aliases).
+    void detachRenderer(Renderer3D& renderer) const;
     // Full Device idle proof is required at final teardown. Live reload
     // instead moves old resident Models/HLOD proxies into the ordered queue.
     void shutdown(gfx::Device& dev);

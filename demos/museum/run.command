@@ -25,7 +25,8 @@ exec > >(tee -a "$OUT/museum-run.log" "$HERE/run.log") 2>&1
 if [ "$(git -C "$SRC" config --get core.sparseCheckout)" = true ]; then git -C "$SRC" sparse-checkout disable || exit 1; fi
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 
-if [ ! -f "$SCENE/scene.json" ]; then
+# Scenes generated before content streaming have no "streaming" block: regenerate (terra/ and strata/cooked stay).
+if [ ! -f "$SCENE/scene.json" ] || ! grep -q '"streaming"' "$SCENE/scene.json"; then
   echo "--- generating the museum"
   python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
 fi

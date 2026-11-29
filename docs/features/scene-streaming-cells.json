@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "id": "scene-streaming-cells",
+  "owner": "scene",
+  "changed_paths": [
+    "engine/scene/SceneStreamingCells.h",
+    "engine/render/GeometryScene.h",
+    "engine/render/GeometryScene.cpp",
+    "apps/renderbench/BenchStreaming.h",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/main.cpp",
+    "tests/ecs_scene_streaming_cells_test.cpp",
+    "CMakeLists.txt",
+    "tools/renderbench/museum_showcase.py",
+    "demos/museum/README.md",
+    "demos/museum/run.command",
+    "docs/scene-worlds.md",
+    "docs/handoffs/museum-streaming-2026-11-29.md",
+    "docs/features/scene-streaming-cells.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Policy implemented and unit-tested on Linux; renderbench host (museum halls) compiles (-fsyntax-only, GeometryScene.cpp object built) but was not linked or run here; Mac walk/fly check pending.",
+      "evidence": [
+        "engine/scene/SceneStreamingCells.h",
+        "apps/renderbench/BenchStreaming.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Policy only, in front of the existing SceneResourceBackend (worker prepare, owner publish, retire on unpin); no new loader/cache/solver; host-side presentation residency, no ECS state (like world::ChunkStreamer). GeometryScene gains loadPrepared(+reader) and detachRenderer, generic.",
+      "evidence": [
+        "engine/scene/SceneStreamingCells.h",
+        "engine/scene/SceneResourceBackend.h",
+        "engine/render/GeometryScene.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "scene::SceneStreamingCells add/update/releaseAll/settled/takeEvents; GeometryScene::loadPrepared(dev,json,models,budget,reader), detachRenderer.",
+      "evidence": [
+        "engine/scene/SceneStreamingCells.h",
+        "engine/render/GeometryScene.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "No skill yet: documented in docs/scene-worlds.md and the museum README; a skill entry is the next step once the Mac check passes.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Not editor-editable; recipe JSON authored by the generator.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Not editor-editable; renderbench-only host.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No ECS components.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Presentation residency is never saved (rebuilt from the observer).",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Load times, resident/peak/freed bytes and exposure frames are reported in the run JSON; not measured yet (Mac).",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux: unit test only. Metal (Mac) is the target for the museum check; other backends untested.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies; header-only on SceneResourceBackend.",
+      "evidence": [
+        "engine/scene/SceneStreamingCells.h"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Not simulation; the policy test runs headless.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Museum demo: one streaming cell per hall, STRATA hall streams its GeometryScene.",
+      "evidence": [
+        "demos/museum/README.md",
+        "tools/renderbench/museum_showcase.py"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "ecs_scene_streaming_cells_test and ecs_scene_resource_pipeline_test passed on Linux (Release, g++ 13); merged-tree Mac quick gate not run.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Handoff follows in the next commit.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "scene-worlds section, museum README streaming section.",
+      "evidence": [
+        "docs/scene-worlds.md",
+        "demos/museum/README.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Visible only in fly mode; captures pending on Mac.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

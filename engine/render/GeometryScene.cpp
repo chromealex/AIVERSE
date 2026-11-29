@@ -486,6 +486,13 @@ void GeometryScene::copyStrataConfigFrom(const GeometryScene& o) {
 }
 
 void GeometryScene::loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget){if(!vertexBudget||vertexBudget>16000000)throw std::runtime_error("geometry scene: prepared vertex budget must be 1..16000000");loadImpl(dev,json,{},std::move(models),vertexBudget);}
+void GeometryScene::loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget,const FileReader& reader){if(!vertexBudget||vertexBudget>16000000)throw std::runtime_error("geometry scene: prepared vertex budget must be 1..16000000");loadImpl(dev,json,reader,std::move(models),vertexBudget);}
+void GeometryScene::detachRenderer(Renderer3D& renderer) const {
+    for(const auto& [key,model]:models_){(void)key;renderer.invalidateModelCachesFor(model.get());}
+    for(const auto& group:groups_)renderer.invalidateModelCachesFor(group.proxy.get());
+    for(const auto& [instance,model]:strataPortableDrawModels_){(void)instance;renderer.invalidateModelCachesFor(model.get());}
+    for(const auto& [key,alias]:strataSharedAliases_){(void)key;renderer.invalidateModelCachesFor(alias.model.get());}
+}
 void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader& read,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget){
     validate(json);
     // A live HLOD/source refresh may happen while an older frame still
