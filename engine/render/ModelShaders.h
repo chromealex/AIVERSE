@@ -66,6 +66,9 @@ namespace aiverse::render::shaders {
 
 // Vertex deformation shared by the colour and shadow vertex shaders: morph, then skin.
 #define AIVERSE_GLSL_MODEL_DEFORM \
+    "// D3D11 (ANGLE/fxc) crashes the GPU process on v[i/4][i%4] with a dynamic i:\n" \
+    "// select the component explicitly instead.\n" \
+    "float aivVecPick(vec4 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }\n" \
     "#if defined(BAKED)\n" \
     "uniform highp sampler2D tex7;\n" \
     "vec4 boneRow(int row, int joint, int r) { return texelFetch(tex7, ivec2(joint * 3 + r, row), 0); }\n" \
@@ -79,8 +82,8 @@ namespace aiverse::render::shaders {
     "    int vid = gl_VertexID - int(u_morphInfo.y), cnt = int(u_morphInfo.z), nt = int(u_morphInfo.w), base = int(u_morphInfo.x);\n" \
     "    for (int k = 0; k < 64; ++k) {\n" \
     "        if (k >= int(u_morphInfo2.y)) break;\n" \
-    "        float wt = u_morphW[k / 4][k % 4];\n" \
-    "        int channel = int(u_morphChannel[k / 4][k % 4] + 0.5);\n" \
+    "        float wt = aivVecPick(u_morphW[k / 4], k % 4);\n" \
+    "        int channel = int(aivVecPick(u_morphChannel[k / 4], k % 4) + 0.5);\n" \
     "        if (channel < 0 || channel >= nt) continue;\n" \
     "        if (wt == 0.0) continue;\n" \
     "        int i = base + (channel * cnt + vid) * 2;\n" \
@@ -97,7 +100,7 @@ namespace aiverse::render::shaders {
     "#if defined(SKINNED)\n" \
     "        r0 += u_joints[slot * 3] * w[k]; r1 += u_joints[slot * 3 + 1] * w[k]; r2 += u_joints[slot * 3 + 2] * w[k];\n" \
     "#else\n" \
-    "        int joint = int(u_palette[slot / 4][slot % 4] + 0.5);\n" \
+    "        int joint = int(aivVecPick(u_palette[slot / 4], slot % 4) + 0.5);\n" \
     "        int ra = int(I.anim.x + 0.5), rb = int(I.anim.y + 0.5);\n" \
     "        r0 += mix(boneRow(ra, joint, 0), boneRow(rb, joint, 0), I.anim.z) * w[k];\n" \
     "        r1 += mix(boneRow(ra, joint, 1), boneRow(rb, joint, 1), I.anim.z) * w[k];\n" \

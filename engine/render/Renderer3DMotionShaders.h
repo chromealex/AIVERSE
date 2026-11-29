@@ -148,6 +148,9 @@ fragment float4 fs_main(VOut in [[stage_in]],
 // intentionally excluded. Only the vertex position is deformed; the velocity
 // overlay does not need normals/tangents or the original material pipeline.
 inline const char* kDeformedVS = R"(
+// D3D11 (ANGLE/fxc) crashes the GPU process on v[i/4][i%4] with a dynamic i:
+// select the component explicitly instead.
+float aivVecPick(vec4 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }
 layout(location=0) in vec3 a_pos;
 layout(location=5) in vec4 a_joints;
 layout(location=6) in vec4 a_weights;
@@ -171,7 +174,7 @@ vec4 deformPoint(vec4 p, bool previous) {
         int base = int(info.x), textureWidth = max(int(info2.x),1);
         for (int k=0; k<8; ++k) {
             if (k >= targets) break;
-            float weight = previous ? previousMorph[k/4][k%4] : currentMorph[k/4][k%4];
+            float weight = previous ? aivVecPick(previousMorph[k/4],k%4) : aivVecPick(currentMorph[k/4],k%4);
             if (weight == 0.0) continue;
             int index = base + (k * count + vid) * 2;
             p.xyz += weight * texelFetch(tex8,
@@ -269,6 +272,9 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
 // and current pose, with distinct clip rows/interpolation. The palette maps
 // primitive joint slots to global baked joint IDs as in ModelShaders.h.
 inline const char* kBakedVS = R"(
+// D3D11 (ANGLE/fxc) crashes the GPU process on v[i/4][i%4] with a dynamic i:
+// select the component explicitly instead.
+float aivVecPick(vec4 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }
 layout(location=0) in vec3 a_pos;
 layout(location=5) in vec4 a_joints;
 layout(location=6) in vec4 a_weights;
@@ -295,8 +301,8 @@ vec4 morphPoint(vec4 p, bool prior) {
     int width = max(int(morphInfo2.x),1);
     for (int k=0;k<8;++k) {
         if (k>=targets) break;
-        float w = prior ? previousMorph[k/4][k%4] :
-                          currentMorph[k/4][k%4];
+        float w = prior ? aivVecPick(previousMorph[k/4],k%4) :
+                          aivVecPick(currentMorph[k/4],k%4);
         if (w==0.0) continue;
         int index = base + (k*count+vertex)*2;
         p.xyz += w*texelFetch(tex8,ivec2(index%width,index/width),0).xyz;
@@ -311,7 +317,7 @@ vec4 bakedPoint(vec4 p, vec4 anim, bool prior) {
     for(int k=0;k<4;++k){
         if(weights[k]<=0.0)continue;
         int slot=int(a_joints[k]+0.5);
-        int joint=int(palette[slot/4][slot%4]+0.5);
+        int joint=int(aivVecPick(palette[slot/4],slot%4)+0.5);
         int ra=int(anim.x+0.5),rb=int(anim.y+0.5);
         r0 += mix(texelFetch(tex7,ivec2(joint*3,ra),0),
                   texelFetch(tex7,ivec2(joint*3,rb),0),anim.z)*weights[k];
