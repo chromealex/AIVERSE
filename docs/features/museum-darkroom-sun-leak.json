@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "id": "museum-darkroom-sun-leak",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "engine/render/Shaders.h",
+    "tests/render/sun_shadow_slope_glsl_test.cpp",
+    "docs/agents/lighting.md",
+    "docs/handoffs/museum-darkroom-2026-11-29.md",
+    "docs/features/museum-darkroom-sun-leak.json",
+    "docs/evidence/museum-darkroom-20261129/darkroom-before-gl.png",
+    "docs/evidence/museum-darkroom-20261129/darkroom-after-gl.png",
+    "docs/evidence/museum-darkroom-20261129/darkroom-before-gl-x12.png",
+    "docs/evidence/museum-darkroom-20261129/darkroom-after-gl-x12.png",
+    "docs/evidence/museum-darkroom-20261129/darkroom-nosun-nogi-gl-x12.png",
+    "docs/evidence/museum-darkroom-20261129/darkroom-noao-nogi-gl-x12.png",
+    "docs/evidence/museum-darkroom-20261129/terrace-before-after-gl.png",
+    "docs/evidence/museum-darkroom-20261129/landing-hall3-after-gl.png",
+    "docs/evidence/museum-darkroom-20261129/hall6-after-gl.png",
+    "docs/evidence/museum-darkroom-20261129/darkroom-metal-report.png"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Sun shadow receiver-plane depth gradient bounded to 2 m depth per metre in shadowAtSurface (GLSL and MSL twins); GL llvmpipe renders before/after.",
+      "evidence": [
+        "docs/handoffs/museum-darkroom-2026-11-29.md",
+        "engine/render/Shaders.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Fix in the shared sun shadow filter used by every lit/model shader; no museum or genre code in the engine.",
+      "evidence": [
+        "docs/handoffs/museum-darkroom-2026-11-29.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No new API: the bound lives in the shared sun shadow filter (AIVERSE_GLSL_SHADOW / AIVERSE_MSL_SHADOW) used by Renderer3D's lit and model shaders.",
+      "evidence": [
+        "engine/render/Shaders.h"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "No authoring workflow changes.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No editable state.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio UI.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector data.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No data format change.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "One length() and a compare per lit pixel with PCSS; no extra texture fetches.",
+      "evidence": [
+        "docs/handoffs/museum-darkroom-2026-11-29.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "GL (Mesa llvmpipe) rendered and glslang GL 3.3/ES 3.00/4.50 compiled; MSL not compiled (no Metal on Linux), Vulkan not rendered.",
+      "evidence": [
+        "docs/handoffs/museum-darkroom-2026-11-29.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies; the test links the vendored aiverse_glslang already used by light_shaders_glsl.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Rendering only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Museum demo dark room (demos/museum, camera DarkRoom).",
+      "evidence": [
+        "docs/handoffs/museum-darkroom-2026-11-29.md"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "ctest sun_shadow_slope_glsl and light_shaders_glsl passed locally on Linux (see handoff); no tools/agents/evidence.py report recorded; Mac quick gate not run.",
+      "evidence": [
+        "docs/handoffs/museum-darkroom-2026-11-29.md",
+        "tests/render/sun_shadow_slope_glsl_test.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoff committed.",
+      "evidence": [
+        "docs/handoffs/museum-darkroom-2026-11-29.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/agents/lighting.md section and handoff.",
+      "evidence": [
+        "docs/agents/lighting.md",
+        "docs/handoffs/museum-darkroom-2026-11-29.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Linux GL captures committed; Mac Metal stills/video pending.",
+      "evidence": [
+        "docs/evidence/museum-darkroom-20261129/darkroom-after-gl.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -131,3 +131,12 @@ the targets; `Renderer3DModels.cpp` skips the water-only reflection culls when
 `planarMirrorPass_`. Water reflection (`renderReflection`, `waterReflect` in LightShaders.h) is
 unchanged. Keep the clip-space x flip in the pass and `u = 1 - u` in both surface shaders in
 sync. Handoff: `docs/handoffs/museum-mirror-2026-11-29.md`.
+
+
+## Sun shadow receiver-plane slope bound (2026-11-29, branch museum/darkroom)
+
+`shadowAtSurface` (Shaders.h, GLSL and MSL twins) bounds the receiver-plane depth gradient to 2 m of
+light depth per metre across before the PCSS blocker search and filter use it. Unbounded, a wall almost
+parallel to a near-vertical sun extrapolated its plane above real casters and leaked the sun under closed
+roofs (museum dark room). Keep both twins in step; `tests/render/sun_shadow_slope_glsl_test.cpp` checks the
+bound and compiles the model FS. Handoff: `docs/handoffs/museum-darkroom-2026-11-29.md`.
