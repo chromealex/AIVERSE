@@ -3625,6 +3625,14 @@
         },
         {
           "status": "in-progress",
+          "id": "rt-dynamic-geometry",
+          "title": "RT-сцена: персонажи, морфы, террейн, деревья и свои рендереры",
+          "titleEn": "RT scene: characters, morphs, terrain, trees and custom renderers",
+          "text": "Скиннинг, морфы, запечённая анимация и потоки VIVID попадают в TLAS через буферы позы (compute) и BLAS с refit при смене позы (бюджет refit за кадр, реже вдали, пересборка после N refit); нормали и UV попадания из той же позы. Чанки террейна грубым LOD со стримингом, деревья (ствол непрозрачный, листва alpha-tested), трава по флагу rtFoliage, хук для любых своих рендереров.",
+          "textEn": "Skinning, morphs, baked animation and VIVID streams enter the TLAS through compute pose buffers and BLAS refit on pose change (refits per frame budget, lower rate far away, rebuild after N refits); hit normals and UVs from the same pose. Terrain chunks at a coarse LOD with streaming, trees (opaque trunk, alpha-tested leaves), grass behind rtFoliage, a hook for any custom renderer."
+        },
+        {
+          "status": "in-progress",
           "id": "rt-shading-complete",
           "title": "RT-отражения: стекло, свет в попадании, уровни качества",
           "titleEn": "RT reflections: glass, hit lighting, quality tiers",

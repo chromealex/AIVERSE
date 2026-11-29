@@ -1229,8 +1229,11 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         return;
     }
     const bool customVertexStream = overrideStatus == ModelVertexOverrideStatus::Ready;
-    // Ray tracing selection happens here, before any culling (RtScene.h).
-    if (rtScene_) collectRayTracingModel(d, customVertexStream);
+    // Ray tracing selection happens here, before any culling (RtScene.h). A compute vertex stream
+    // is traced only where the raster below accepts it (otherwise nothing of the draw is shown).
+    if (rtScene_ && (!customVertexStream || (dev_->info().backend == gfx::Backend::Metal &&
+                                             !(d.flags & kDrawStatic) && m->ib.valid() && !d.baked)))
+        collectRayTracingModel(d, customVertexStream);
     // Initial acceptance gate: only dedicated, dynamic Metal source geometry.
     // Never participate in shared/static/persistent GPU command generation.
     if (customVertexStream &&

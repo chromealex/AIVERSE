@@ -25,6 +25,9 @@ public:
     bool supported() const override { return dev_.info().rayTracing; }
     gfx::AccelerationStructureHandle createBlas(const gfx::BottomLevelAccelDesc& d) override { return dev_.createBottomLevelAccel(d); }
     gfx::AccelerationStructureHandle createTlas(const gfx::TopLevelAccelDesc& d) override { return dev_.createTopLevelAccel(d); }
+    bool refitBlas(gfx::AccelerationStructureHandle h, const gfx::BottomLevelAccelDesc& d) override {
+        return dev_.refitBottomLevelAccel(h, d);
+    }
     bool buildTlas(gfx::AccelerationStructureHandle h, const gfx::AccelInstance* in, uint32_t n, bool refit) override {
         return dev_.buildTopLevelAccel(h, in, n, refit);
     }
@@ -95,6 +98,20 @@ uint64_t RtScene::blasKey(const RtSourceItem& s) {
     return h ? h : 1;
 }
 
+// Deforming sources own their BLAS: keyed by the object and the SHAPE of the geometry (counts,
+// index range), not by the vertex buffer (pose buffers may be replaced without a shape change).
+uint64_t RtScene::deformingKey(const RtSourceItem& s, uint64_t objectId) {
+    const auto& g = s.geometry;
+    uint64_t h = 0x452821e638d01377ull;
+    h = mix(h, objectId);
+    h = mix(h, uint64_t(reinterpret_cast<uintptr_t>(s.owner)));
+    h = mix(h, s.ownerRevision);
+    h = mix(h, g.vertexCount); h = mix(h, g.vertexStride);
+    h = mix(h, g.indexBuffer.id); h = mix(h, g.indexOffset); h = mix(h, uint64_t(g.indexType)); h = mix(h, g.indexCount);
+    h = mix(h, g.opaque ? 3 : 4);
+    return h ? h : 2;
+}
+
 void RtScene::beginFrame() {
     sources_.clear();
 }
@@ -148,6 +165,9 @@ bool RtScene::build() {
     stats_.sources = 0; stats_.instances = 0;
     stats_.skippedDeformable = stats_.skippedInvalid = stats_.skippedPending = stats_.skippedCapacity = 0;
     stats_.skippedDistance = stats_.skippedDuplicate = stats_.skippedBudget = 0;
+    stats_.skippedFoliage = stats_.skippedPose = 0;
+    stats_.deformingInstances = 0;
+    stats_.blasRefitsThisFrame = stats_.refitsDeferred = stats_.deformRebuildsThisFrame = 0;
     stats_.blasBuiltThisFrame = 0; stats_.compactionsThisFrame = 0;
     if (!backend_ || !backend_->supported()) { stats_.topLevelValid = false; external_.clear(); return false; }
     collect();
@@ -164,6 +184,7 @@ bool RtScene::build() {
     const auto consider = [&](const RtSourceItem& s) {
         ++stats_.sources;
         if (s.deformable) { ++stats_.skippedDeformable; return; }
+        if (s.sourceClass == uint8_t(RtSourceClass::Foliage) && !settings_.foliage) { ++stats_.skippedFoliage; return; }
         if (!gfx::validateAccelTriangleGeometry(s.geometry)) { ++stats_.skippedInvalid; return; }
         Candidate c{&s, 0, 0.0f, uint32_t(candidates.size()), {}};
         const uint64_t ownerKey = mix(uint64_t(reinterpret_cast<uintptr_t>(s.owner)), s.primitive);
@@ -210,54 +231,129 @@ bool RtScene::build() {
                      [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
     if (candidates.size() > cap) { stats_.skippedCapacity += uint32_t(candidates.size() - cap); candidates.resize(cap); }
 
-    // 3. BLAS (cache; new builds throttled and budgeted, nearest objects first).
+    // 3. BLAS (cache; new builds throttled and budgeted, nearest objects first). Sources live in
+    // sources_ / external_ (owned here): the pose updater may rewrite their geometry in place.
     struct Selected { Candidate c; uint64_t key; };
     std::vector<Selected> selected;
     selected.reserve(candidates.size());
     uint64_t trianglesThisFrame = 0;
+    // Deforming objects whose pose changed: refit after the selection, under the refit budget.
+    struct Refit { size_t selected; float score; float distance; };
+    std::vector<Refit> refits;
+    const auto buildBudgetLeft = [&](uint64_t triangles) {
+        return stats_.blasBuiltThisFrame < settings_.maxBlasBuildsPerFrame &&
+               !(stats_.blasBuiltThisFrame && trianglesThisFrame + triangles > settings_.maxBlasTrianglesPerFrame);
+    };
+    // Creates (and charges) a BLAS; false = refused by the device or the budget.
+    const auto createEntry = [&](const RtSourceItem& s, BlasEntry& e, bool deforming) {
+        gfx::BottomLevelAccelDesc desc;
+        desc.geometries = &s.geometry;
+        desc.geometryCount = 1;
+        // Updatable BLAS are never compacted (RHI contract).
+        desc.flags = gfx::kAccelPreferFastTrace |
+                     (deforming ? gfx::kAccelAllowUpdate : settings_.compaction ? gfx::kAccelAllowCompaction : 0u);
+        desc.label = deforming ? "RtScene deforming BLAS" : "RtScene BLAS";
+        e.owner = s.owner;
+        e.createdFrame = e.lastUsedFrame = frame_;
+        e.deforming = deforming;
+        e.handle = backend_->createBlas(desc);
+        if (e.handle.valid()) {
+            gfx::AccelStructureInfo info;
+            const size_t bytes = backend_->info(e.handle, info) ? info.bytes : 0;
+            if (backend_->reserve(bytes)) {
+                e.chargedBytes = bytes;
+                stats_.blasBytes += bytes;
+            } else {   // over the presentation budget: do not keep it
+                ++stats_.budgetDenied;
+                retired_.retire(e.handle, backend_->submissionFence());
+                e.handle = {};
+            }
+            ++stats_.blasBuilds;
+            ++stats_.blasBuiltThisFrame;
+            trianglesThisFrame += s.geometry.indexCount / 3;
+        }
+        if (!e.handle.valid()) { e.failed = true; ++stats_.blasFailed; }
+        return e.handle.valid();
+    };
     for (auto& c : candidates) {
         const RtSourceItem& s = *c.source;
-        const uint64_t key = blasKey(s);
+        const bool deforming = s.deforming;
+        const uint64_t key = deforming ? deformingKey(s, c.objectId) : blasKey(s);
         auto it = cache_.find(key);
         if (it == cache_.end()) {
             const uint64_t triangles = s.geometry.indexCount / 3;
-            if (stats_.blasBuiltThisFrame >= settings_.maxBlasBuildsPerFrame ||
-                (stats_.blasBuiltThisFrame && trianglesThisFrame + triangles > settings_.maxBlasTrianglesPerFrame)) {
-                ++stats_.skippedPending; continue;
-            }
+            if (!buildBudgetLeft(triangles)) { ++stats_.skippedPending; continue; }
             if (settings_.maxBlasBytes && stats_.blasBytes >= settings_.maxBlasBytes) { ++stats_.skippedBudget; continue; }
-            gfx::BottomLevelAccelDesc desc;
-            desc.geometries = &s.geometry;
-            desc.geometryCount = 1;
-            desc.flags = gfx::kAccelPreferFastTrace | (settings_.compaction ? gfx::kAccelAllowCompaction : 0u);
-            desc.label = "RtScene BLAS";
-            BlasEntry e;
-            e.owner = s.owner;
-            e.createdFrame = e.lastUsedFrame = frame_;
-            e.handle = backend_->createBlas(desc);
-            if (e.handle.valid()) {
-                gfx::AccelStructureInfo info;
-                const size_t bytes = backend_->info(e.handle, info) ? info.bytes : 0;
-                if (backend_->reserve(bytes)) {
-                    e.chargedBytes = bytes;
-                    stats_.blasBytes += bytes;
-                } else {   // over the presentation budget: do not keep it
-                    ++stats_.budgetDenied;
-                    retired_.retire(e.handle, backend_->submissionFence());
-                    e.handle = {};
-                }
-                ++stats_.blasBuilds;
-                ++stats_.blasBuiltThisFrame;
-                trianglesThisFrame += triangles;
+            if (deforming) {   // the pose buffer must hold this frame's pose before the build reads it
+                if (!poseUpdater_ || !poseUpdater_(const_cast<RtSourceItem&>(s))) { ++stats_.skippedPose; continue; }
+                ++stats_.poseUpdates;
             }
-            if (!e.handle.valid()) { e.failed = true; ++stats_.blasFailed; }
+            BlasEntry e;
+            createEntry(s, e, deforming);
+            e.poseRevision = s.poseRevision;
+            e.lastPoseFrame = frame_;
             it = cache_.emplace(key, e).first;
+        } else if (deforming && !it->second.failed && (s.poseRevision == 0 || s.poseRevision != it->second.poseRevision)) {
+            // Changed pose: due every frame near the viewer, at a lower rate farther away.
+            const BlasEntry& e = it->second;
+            const float nearDistance = std::max(settings_.refitFullRateDistance, 1e-3f);
+            const uint32_t interval = std::clamp<uint32_t>(uint32_t(std::ceil(c.distance / nearDistance)), 1u,
+                                                           std::max(settings_.refitMaxInterval, 1u));
+            const float waited = float(frame_ - e.lastPoseFrame);
+            if (waited >= float(interval)) refits.push_back({selected.size(), waited / float(interval), c.distance});
         }
         BlasEntry& e = it->second;
         e.lastUsedFrame = frame_;
         if (e.failed) { ++stats_.skippedInvalid; continue; }
-        c.instance.blas = e.handle;
         selected.push_back({c, key});
+    }
+    // Refits: longest overdue (relative to the distance rate) first, then nearest.
+    std::stable_sort(refits.begin(), refits.end(), [](const Refit& a, const Refit& b) {
+        return a.score != b.score ? a.score > b.score : a.distance < b.distance;
+    });
+    bool blasRefit = false;
+    for (const Refit& r : refits) {
+        if (stats_.blasRefitsThisFrame + stats_.deformRebuildsThisFrame >= settings_.maxBlasRefitsPerFrame) {
+            ++stats_.refitsDeferred; continue;
+        }
+        const RtSourceItem& s = *selected[r.selected].c.source;
+        BlasEntry& e = cache_[selected[r.selected].key];
+        const bool rebuild = settings_.rebuildAfterRefits && e.refits >= settings_.rebuildAfterRefits;
+        if (rebuild && !buildBudgetLeft(s.geometry.indexCount / 3)) { ++stats_.refitsDeferred; continue; }
+        if (!poseUpdater_ || !poseUpdater_(const_cast<RtSourceItem&>(s))) { ++stats_.skippedPose; continue; }   // keeps the last pose
+        ++stats_.poseUpdates;
+        bool ok = false;
+        if (!rebuild) {
+            gfx::BottomLevelAccelDesc desc;
+            desc.geometries = &s.geometry;
+            desc.geometryCount = 1;
+            desc.flags = gfx::kAccelPreferFastTrace | gfx::kAccelAllowUpdate;
+            ok = backend_->refitBlas(e.handle, desc);
+            if (ok) { ++e.refits; ++stats_.blasRefits; ++stats_.blasRefitsThisFrame; }
+            else ++stats_.blasRefitFailed;
+        }
+        if (!ok) {   // periodic rebuild, or a refit the device refused: a fresh BLAS of the same pose
+            BlasEntry fresh;
+            retireBlas(e);
+            if (createEntry(s, fresh, true)) { ++stats_.deformRebuilds; ++stats_.deformRebuildsThisFrame; }
+            fresh.refits = 0;
+            e = fresh;
+        }
+        e.poseRevision = s.poseRevision;
+        e.lastPoseFrame = frame_;
+        e.lastUsedFrame = frame_;
+        blasRefit = true;
+    }
+    {
+        size_t kept = 0;
+        for (auto& sel : selected) {
+            const BlasEntry& e = cache_[sel.key];
+            if (e.failed || !e.handle.valid()) { ++stats_.skippedInvalid; continue; }
+            sel.c.instance.blas = e.handle;
+            if (e.deforming) ++stats_.deformingInstances;
+            selected[kept++] = sel;
+        }
+        selected.resize(kept);
     }
 
     // 4. Stable userIds: an object keeps its row while selected; released rows are reused.
@@ -314,6 +410,9 @@ bool RtScene::build() {
         std::memcpy(r.tint, s.tint, sizeof r.tint);
         r.vertexLayout = s.vertexLayout;
         r.doubleSided = s.doubleSided;
+        r.deforming = s.deforming;
+        r.meshRoughness = s.meshRoughness;
+        r.meshMetallic = s.meshMetallic;
         r.geometry = s.geometry;
         instances_.push_back(in);
         records_.push_back(r);
@@ -325,7 +424,7 @@ bool RtScene::build() {
         for (auto& [key, e] : cache_) {
             (void)key;
             if (stats_.compactionsThisFrame >= settings_.maxCompactionsPerFrame) break;
-            if (e.failed || e.compacted || !e.handle.valid() || e.createdFrame == frame_) continue;
+            if (e.failed || e.compacted || e.deforming || !e.handle.valid() || e.createdFrame == frame_) continue;
             gfx::AccelStructureInfo info;
             if (!backend_->info(e.handle, info)) continue;
             if (info.state == gfx::AccelState::Compacted) { e.compacted = true; continue; }
@@ -411,7 +510,8 @@ bool RtScene::build() {
         sameList = a.blas == b.blas && a.mask == b.mask && a.flags == b.flags && a.userId == b.userId;
         sameTransforms = sameTransforms && sameTransform(a, b);
     }
-    if (sameList && sameTransforms) {
+    // A refit / rebuilt deforming BLAS changes the bounds the TLAS holds: refit it at least.
+    if (sameList && sameTransforms && !blasRefit) {
         ++stats_.tlasUnchanged;
     } else {
         const bool refit = settings_.refit && sameList;

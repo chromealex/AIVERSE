@@ -11,6 +11,9 @@
 //      LumaWeaveClusters, handed to PRISMA through RtFrameResources::luma as LumaWeavePostProcess does): the
 //      reflected wall is lit (lumaPbrReflected) and dark again with lumaLights false. The LumaWeave screen pass
 //      itself is not run here (raster side not compared).
+//   F) tree from the RT scene publication (rt/dynamic-geometry: one model, opaque trunk primitive + alpha-tested
+//      leaf primitive -> leaf instance mask bit2, non-opaque BLAS) with a hole in the leaf texture: in the mirror the
+//      hole shows the wall and the leaf its colour, with the plain trace and with the glass candidate loop.
 //   E) quality tiers: the PRISMA report names the device ceiling / applied tier; fed GPU timings over the budget
 //      (Prisma::acceptViewGpuTiming, as the editor does with GpuTimingRouter) step the governor down, and at
 //      level 7 the effect is off with SSR in its place.
@@ -217,6 +220,33 @@ int aiverseMain(int, char**) {
     sc.cam.target = {0, 0.2f, -1.5f}; sc.cam.distance = 5.0f; sc.cam.pitch = 0.32f; sc.cam.yaw = 0;
     sc.cam.minDistance = 0.1f; sc.cam.zNear = 0.05f; sc.cam.zFar = 60; sc.cam.fovY = 1.0f;
     sc.opaque = {{floor.get(), mat4{}}, {wall.get(), mat4::translate({0, 2, -3})}};
+    // Tree: trunk (opaque bark) + leaf quad (alpha-tested, cutoff 0.5, 2x2 texture: left column alpha 0).
+    auto tree = std::make_unique<Model>();
+    {
+        tree->path = "rt-tree"; tree->batching.autoLod = false;
+        addQuad(*tree, {0, 0.25f, 0.05f}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 0.08f, 0.25f);   // trunk, y 0..0.5
+        addQuad(*tree, {0, 0.9f, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 0.8f, 0.4f);           // leaves, y 0.5..1.3
+        Primitive trunk; trunk.firstIndex = 0; trunk.indexCount = 6; trunk.firstVertex = 0; trunk.vertexCount = 4; trunk.material = 0;
+        trunk.boundsMin = {-0.08f, 0, 0}; trunk.boundsMax = {0.08f, 0.5f, 0.06f};
+        Primitive leaves; leaves.firstIndex = 6; leaves.indexCount = 6; leaves.firstVertex = 4; leaves.vertexCount = 4; leaves.material = 1;
+        leaves.boundsMin = {-0.8f, 0.5f, -0.01f}; leaves.boundsMax = {0.8f, 1.3f, 0.01f};
+        MeshDef mesh; mesh.name = "tree"; mesh.primitives = {trunk, leaves};
+        mesh.boundsMin = {-0.8f, 0, -0.01f}; mesh.boundsMax = {0.8f, 1.3f, 0.06f};
+        tree->meshes.push_back(std::move(mesh));
+        Node node; node.name = "tree"; node.mesh = 0;
+        tree->nodes.push_back(node);
+        Material bark; bark.baseColor = {0.35f, 0.2f, 0.1f, 1}; bark.roughness = 0.9f; bark.doubleSided = true;
+        Material leafM; leafM.baseColor = {1, 1, 1, 1}; leafM.roughness = 0.8f; leafM.doubleSided = true;
+        leafM.alpha = AlphaMode::Mask; leafM.alphaCutoff = 0.5f; leafM.baseTex = 0;
+        tree->materials = {bark, leafM};
+        Image img;
+        img.name = "leaf-2x2"; img.width = 2; img.height = 2; img.nearest = true; img.repeat = false;
+        img.rgba = {40, 200, 60, 0,   255, 220, 0, 255,
+                    40, 200, 60, 0,   255, 220, 0, 255};   // left column: hole; right column: yellow leaf
+        tree->images.push_back(img);
+        tree->finalize();
+    }
+    CHECK(uploadModel(d, *tree));
 
     // ---------------------------------------------------------------- A) glass cube in the mirror
     {
@@ -257,6 +287,23 @@ int aiverseMain(int, char**) {
         CHECK(hole.g > 1.5 * hole.r);            // the wall (green) through the hole
         CHECK(solid.r > 2.0 * hole.r);           // the quad's yellow where alpha passes
         CHECK(solid.g > 0.5 * solid.r && solid.b < 0.5 * solid.r);
+        sc.opaque.pop_back();
+    }
+    // ---------------------------------------------------------------- F) tree leaf with a hole (RtScene publication)
+    {
+        sc.transparent.clear();
+        sc.opaque.push_back({tree.get(), mat4::translate({0, 0, -1.5f})});
+        for (bool glassLoop : {false, true}) {
+            PrismaStats st;
+            const auto img = sc.render(rtFx(glassLoop ? R"(,"glass":true)" : ""), st);
+            const Rgb hole = sc.at(img, {-0.4f, -0.9f, -1.5f}), leafPx = sc.at(img, {0.4f, -0.9f, -1.5f});
+            std::printf("  F tree leaf (%s): rt %d, reflected hole %.4f %.4f %.4f, reflected leaf %.4f %.4f %.4f\n",
+                        glassLoop ? "glass candidate loop" : "plain trace", int(st.rtReflections), hole.r, hole.g, hole.b,
+                        leafPx.r, leafPx.g, leafPx.b);
+            CHECK(st.rtReflections);
+            CHECK(hole.g > 1.5 * hole.r);                 // the green wall through the hole
+            CHECK(leafPx.r > 2.0 * hole.r && leafPx.b < 0.5 * leafPx.r);   // yellow leaf where alpha passes
+        }
         sc.opaque.pop_back();
     }
     // ---------------------------------------------------------------- C/D) closed room: AO and LumaWeave at hits
@@ -353,7 +400,7 @@ int aiverseMain(int, char**) {
     }
     d.waitIdle();
     releaseModel(d, *rfloor); releaseModel(d, *back); releaseModel(d, *side); releaseModel(d, *ceiling); releaseModel(d, *crate);
-    releaseModel(d, *floor); releaseModel(d, *wall); releaseModel(d, *cube); releaseModel(d, *leaf);
+    releaseModel(d, *floor); releaseModel(d, *wall); releaseModel(d, *cube); releaseModel(d, *leaf); releaseModel(d, *tree);
     std::printf("rt_shading_complete_vulkan: %d checks, %d failures\n", g_checks, g_errors);
     return g_errors ? 1 : 0;
 }

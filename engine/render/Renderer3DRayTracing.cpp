@@ -4,6 +4,8 @@
 // ray-query debug view drawn over the final image. No genre/module checks (NO GENRE SPLIT).
 #include "Renderer3D.h"
 #include "RtScene.h"
+#include "RtDeform.h"
+#include "Animation.h"
 #include "RtMaterials.h"
 #include "RtReflections.h"
 #include "Lights.h"
@@ -22,12 +24,44 @@ namespace aiverse::render {
 bool Renderer3D::setRayTracingScene(bool enabled) {
     if (!enabled) {
         rtScene_.reset();   // structures are retired through the backend's deferred destruction
+        releaseRayTracingDeform();
         return true;
     }
     if (rtScene_) return true;
     if (!dev_ || !dev_->info().rayTracing) return false;
     rtScene_ = std::make_shared<RtScene>(makeDeviceRtBackend(*dev_));
+    // Deforming geometry: pose buffers written by compute, only for objects RtScene builds / refits.
+    if (dev_->supportsCompute()) {
+        rtDeform_ = std::make_shared<RtDeform>();
+        rtScene_->setPoseUpdater([this](RtSourceItem& item) { return updateRayTracingPose(item); });
+    }
     return true;
+}
+
+void Renderer3D::beginRayTracingFrame() {
+    rtScene_->beginFrame();
+    if (rtDeform_) rtDeform_->beginFrame();
+    rtPoseOrdinals_.clear();
+    rtProvidersCalled_ = false;
+}
+
+void Renderer3D::releaseRayTracingDeform() {
+    if (rtDeform_ && dev_) rtDeform_->releaseAll(*dev_);
+    rtDeform_.reset();
+}
+
+// RtScene pose updater: the object's pose buffer (created on first use) receives this frame's pose;
+// RtScene encodes the BLAS build / refit from it right after.
+bool Renderer3D::updateRayTracingPose(RtSourceItem& item) {
+    if (!rtDeform_ || !dev_) return false;
+    const RtDeformJob* job = rtDeform_->job(item.poseJob);
+    if (!job) return false;
+    const gfx::BufferHandle pose = rtDeform_->poseBuffer(*dev_, job->poseKey, job->bufferVertices);
+    if (!pose.valid()) return false;
+    item.geometry.vertexBuffer = pose;
+    item.geometry.vertexOffset = 0;
+    item.geometry.vertexCount = job->bufferVertices;
+    return rtDeform_->dispatch(*dev_, item.poseJob);
 }
 
 // Engine-wide switches for any host (client, editor, renderbench, tools), read once at init:
@@ -101,6 +135,123 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStrea
     const std::vector<mat4>& nodeWorld = d.nodeWorld && d.nodeWorld->size() == m.nodes.size() ? *d.nodeWorld : m.bindWorld;
     if (nodeWorld.size() != m.nodes.size()) return;
     const bool transparentDraw = d.tint.w < 0.99f || (d.flags & kDrawTransparent);
+    // Deforming draws get pose jobs (RtDeform) when compute ray tracing is available.
+    const bool canPose = rtDeform_ && rtDeform_->supported(*dev_);
+    const bool canBake = d.baked && m.baked.tex.valid();
+    const bool usePose = d.pose && d.pose->size() == m.nodes.size();
+    uint64_t poseKey = 0;
+    if (canPose) {
+        const uint64_t ordinal = d.persistentId ? d.persistentId : 0x8000000000000000ull | rtPoseOrdinals_[&m]++;
+        poseKey = rtMix(rtMix(uint64_t(reinterpret_cast<uintptr_t>(&m)), ordinal), m.geometryRevision);
+    }
+    // Pose stream source: the compute vertex stream (VIVID morphs; skinning still applies) or the model.
+    const gfx::BufferHandle poseSource = deformableStream ? d.vertexOverride : m.vb;
+    const uint64_t poseSourceOffset = deformableStream ? 0 : base;
+    const uint32_t poseVertices = deformableStream ? std::min(d.vertexOverrideCount, vertexCount) : vertexCount;
+    std::vector<mat4> palette;
+    // Fills the pose job of one deforming primitive (same inputs as the raster vertex shader:
+    // morphs, then joint palette or baked clips). On success the source is `deforming`.
+    const auto preparePose = [&](RtSourceItem& s, size_t n, const Primitive& p, bool skinned, gfx::BufferHandle source,
+                                 uint64_t sourceOffset, uint32_t bufferVertices, uint64_t key) {
+        const Node& node = m.nodes[n];
+        RtDeformJob job;
+        job.poseKey = key;
+        job.model = &m;
+        job.source = source;
+        job.sourceOffset = sourceOffset;
+        job.bufferVertices = bufferVertices;
+        job.firstVertex = p.vertexCount ? p.firstVertex : 0;
+        job.vertexCount = p.vertexCount ? p.vertexCount : bufferVertices;
+        if (uint64_t(job.firstVertex) + job.vertexCount > bufferVertices) return;
+        uint64_t revision = 0x3c6ef372fe94f82bull;
+        const auto hashFloats = [&](const float* f, size_t count) {
+            for (size_t i = 0; i < count; ++i) { uint32_t b; std::memcpy(&b, &f[i], 4); revision = rtMix(revision, b); }
+        };
+        float3 lo = p.boundsMin, hi = p.boundsMax;
+        bool worldIsModel = false;   // skinned vertices are in model space (glTF): instance = d.world
+        if (skinned && canBake && node.skin == m.baked.skin) {
+            job.mode |= kRtDeformBaked;
+            job.bakedTex = m.baked.tex;
+            const BakedSample& b = *d.baked;
+            job.bakedRowA = float(bakedRow(m, b.clipA, b.timeA, b.loopA));
+            job.bakedRowB = float(bakedRow(m, b.clipB, b.timeB, b.loopB));
+            job.bakedMix = std::clamp(b.mix, 0.0f, 1.0f);
+            float pal[80] = {};
+            for (size_t j = 0; j < p.jointPalette.size() && j < 80; ++j) pal[j] = float(p.jointPalette[j]);
+            job.params = rtDeform_->addParams(pal, 20);
+            const float rows[3] = {job.bakedRowA, job.bakedRowB, job.bakedMix};
+            hashFloats(rows, 3);
+            // Baked joint matrices live on the GPU: conservative bounds (bind pose, doubled).
+            const float3 c = (lo + hi) * 0.5f, e = (hi - lo) * 1.0f;
+            lo = c - e; hi = c + e;
+            worldIsModel = true;
+        } else if (skinned) {
+            job.mode |= kRtDeformSkin;
+            const std::vector<mat4>& world = d.nodeWorld && d.nodeWorld->size() == m.nodes.size() ? *d.nodeWorld : m.bindWorld;
+            paletteMatrices(m, m.skins[size_t(node.skin)], p, world, palette);
+            const size_t joints = std::min<size_t>(palette.size(), size_t(kMaxPaletteJoints));
+            std::vector<float> rows(joints * 12, 0.0f);
+            for (size_t j = 0; j < joints; ++j)
+                for (int r = 0; r < 3; ++r)
+                    for (int col = 0; col < 4; ++col) rows[j * 12 + size_t(r) * 4 + size_t(col)] = palette[j].at(r, col);
+            job.params = rtDeform_->addParams(rows.data(), uint32_t(joints * 3));
+            hashFloats(rows.data(), rows.size());
+            // Bounds of the posed primitive: bind bounds through every palette matrix.
+            float3 a{1e30f, 1e30f, 1e30f}, z{-1e30f, -1e30f, -1e30f};
+            for (size_t j = 0; j < joints; ++j)
+                for (int corner = 0; corner < 8; ++corner) {
+                    const float3 v = palette[j].transformPoint({corner & 1 ? hi.x : lo.x, corner & 2 ? hi.y : lo.y, corner & 4 ? hi.z : lo.z});
+                    a = {std::min(a.x, v.x), std::min(a.y, v.y), std::min(a.z, v.z)};
+                    z = {std::max(z.x, v.x), std::max(z.y, v.y), std::max(z.z, v.z)};
+                }
+            if (joints) { lo = a; hi = z; }
+            worldIsModel = true;
+        }
+        if (!deformableStream && p.morphTargets > 0 && p.morphTargets <= kMaxMorphTargets && m.morphTex.valid()) {
+            const float* weights = usePose ? (*d.pose)[n].w : node.weights;
+            float block[32 * 4] = {};   // 16 vec4 weights, 16 vec4 channel ids (ModelShaders.h U4)
+            uint32_t active = 0;
+            for (int channel = 0; channel < p.morphTargets; ++channel) {
+                const float w = weights[channel];
+                if (!std::isfinite(w) || w == 0.0f) continue;
+                block[active] = w;
+                block[64 + active] = float(channel);
+                ++active;
+            }
+            if (active) {
+                job.mode |= kRtDeformMorph;
+                job.morphParams = rtDeform_->addParams(block, 32);
+                job.morphTex = m.morphTex;
+                job.morphActive = active;
+                job.morphTexel = p.morphTexel;
+                job.morphFirstVertex = p.firstVertex;
+                job.morphVertexCount = p.vertexCount;
+                job.morphTargets = uint32_t(p.morphTargets);
+                job.morphTexWidth = uint32_t(std::max(m.morphTexWidth, 1));
+                hashFloats(block, 128);
+                // Morph deltas are unbounded on the CPU: widen the bind bounds by half their size.
+                const float3 e = (hi - lo) * 0.5f;
+                lo = lo - e; hi = hi + e;
+            }
+        }
+        if (deformableStream) revision = 0;   // the stream changes on the GPU: treat as changed every frame
+        else revision = rtMix(revision, job.mode);
+        s.poseJob = rtDeform_->addJob(job);
+        s.deforming = true;
+        s.deformable = false;
+        s.poseRevision = revision;
+        s.objectId = rtMix(key, n);   // the BLAS belongs to this object: never shared between copies
+        if (worldIsModel) std::memcpy(s.world, d.world.m, sizeof s.world);
+        s.boundsMin[0] = lo.x; s.boundsMin[1] = lo.y; s.boundsMin[2] = lo.z;
+        s.boundsMax[0] = hi.x; s.boundsMax[1] = hi.y; s.boundsMax[2] = hi.z;
+        // Placeholder geometry until the updater binds the pose buffer: an existing pose buffer keeps
+        // the record on the pose the BLAS was built from.
+        auto& g = s.geometry;
+        const gfx::BufferHandle pose = rtDeform_->existingPose(key, bufferVertices);
+        g.vertexBuffer = pose.valid() ? pose : source;
+        g.vertexOffset = pose.valid() ? 0 : sourceOffset;
+        g.vertexCount = bufferVertices;
+    };
     for (size_t n = 0; n < m.nodes.size(); ++n) {
         const Node& node = m.nodes[n];
         if (node.mesh < 0 || size_t(node.mesh) >= m.meshes.size()) continue;
@@ -125,7 +276,8 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStrea
             s.objectId = d.persistentId ? rtMix(d.persistentId, n) : 0;
             s.primitive = uint64_t(reinterpret_cast<uintptr_t>(&p));
             s.materialIndex = mi;
-            s.deformable = deformableStream || (node.skin >= 0 && !p.jointPalette.empty()) || p.morphTargets > 0;
+            const bool skinned = node.skin >= 0 && size_t(node.skin) < m.skins.size() && !p.jointPalette.empty();
+            s.deformable = deformableStream || skinned || p.morphTargets > 0;
             auto& g = s.geometry;
             g.vertexBuffer = m.vb;
             g.vertexStride = uint32_t(sizeof(ModelVertex));
@@ -148,6 +300,9 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStrea
             s.boundsMin[0] = p.boundsMin.x; s.boundsMin[1] = p.boundsMin.y; s.boundsMin[2] = p.boundsMin.z;
             s.boundsMax[0] = p.boundsMax.x; s.boundsMax[1] = p.boundsMax.y; s.boundsMax[2] = p.boundsMax.z;
             std::memcpy(s.world, world.m, sizeof s.world);
+            if (d.flags & kDrawRtFoliage) s.sourceClass = uint8_t(RtSourceClass::Foliage);
+            if (s.deformable && canPose && poseVertices && poseSource.valid())
+                preparePose(s, n, p, skinned, poseSource, poseSourceOffset, poseVertices, poseKey);
             if (transient) rtScene_->addExternal(s); else rtScene_->add(s);
         }
     }
@@ -186,7 +341,17 @@ void Renderer3D::updateRayTracingScene() {
     RtSceneSettings settings = scene.settings();
     settings.rayDistance = rtDistance_;
     settings.wholeScene = rtWholeScene_;
+    settings.foliage = rtFoliage_;
+    settings.maxBlasRefitsPerFrame = rtMaxRefits_;
+    settings.refitFullRateDistance = rtRefitDistance_;
+    settings.refitMaxInterval = rtRefitInterval_;
+    settings.rebuildAfterRefits = rtRebuildAfter_;
     scene.setSettings(settings);
+    // Custom renderers (terrain chunks, ...): their sources for this build.
+    if (!rtProvidersCalled_) {
+        rtProvidersCalled_ = true;   // sources_ are scene-scoped: once per beginScene
+        for (auto& [id, provider] : rtProviders_) { (void)id; provider(*this); }
+    }
     const float eye[3] = {camPos_.x, camPos_.y, camPos_.z};
     scene.setViewer(eye);
     // Models arrived through drawModel (before culling). Meshes: every drawMesh of this scene
@@ -209,6 +374,14 @@ void Renderer3D::updateRayTracingScene() {
     }
     const uint64_t failedBefore = scene.stats().blasFailed;
     const bool built = scene.build();
+    if (rtDeform_) {
+        // Pose buffers unused for longer than the BLAS eviction are retired.
+        rtDeform_->collect(*dev_, scene.stats().frames, settings.evictAfterFrames + 60);
+        if (rtDeform_->stats().failed) {
+            static uint64_t logged = 0;
+            if (logged++ < 8) std::fprintf(stderr, "[rt] pose update failed: %s\n", rtDeform_->lastError().c_str());
+        }
+    }
     if (scene.stats().blasFailed > failedBefore) {   // diagnostics: first failures, then rarely
         static uint64_t logged = 0;
         if (logged < 8 || logged % 1000 == 0)

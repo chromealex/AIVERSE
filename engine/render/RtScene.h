@@ -32,13 +32,23 @@
 //   * materialIndex / owner / primitive identify the material source (Model material index of
 //     the drawn Primitive after node/variant overrides). The table must be rebuilt whenever
 //     tableRevision() changes.
-//   * Skinned / morphed / baked-animation (VIVID) and vertex-override draws are NOT in the TLAS
-//     yet (stats().skippedDeformable). RHI support exists: Device::refitBottomLevelAccel on a
-//     BLAS built with kAccelAllowUpdate; the VIVID integration is a later stage.
+//   * Deforming geometry (skinning, morphs, baked animation, VIVID compute vertex streams):
+//     RtSourceItem::deforming. The BLAS belongs to the object (not to the mesh), is built with
+//     kAccelAllowUpdate from the pose buffer in geometry.vertexBuffer and refit in place when the
+//     pose changed. Before every build / refit RtScene calls the pose updater (setPoseUpdater),
+//     which writes the current pose into that buffer (Renderer3D: RtDeform compute pass), so the
+//     BLAS and the vertices read by hit shading are always the same pose. Refits are budgeted
+//     (maxBlasRefitsPerFrame, nearest / longest-waiting first, far objects at a lower rate) and
+//     the BLAS is rebuilt after rebuildAfterRefits refits (BVH quality). The record's geometry
+//     points at the pose buffer, never at the bind pose. Deformable draws without a pose path
+//     stay skipped (stats().skippedDeformable).
+//   * Source classes: RtSourceClass::Foliage (grass / small plants) is traced only when
+//     RtSceneSettings::foliage is on (default off: dense instances would bloat the TLAS).
 #pragma once
 #include "../gfx/Gfx.h"
 #include "PrismaGpuRetirement.h"
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -53,7 +63,14 @@ const char* rtDebugViewName(RtDebugView view);
 bool parseRtDebugView(std::string_view text, RtDebugView& out);
 
 // Vertex layouts the hit shader can read (RtHitShading.h / RtReflectionShaders.h).
+// Mesh: position, normal, RGBA8 colour at offsets 0 / 12 / 24 of any stride >= 28 (MeshVertex,
+// terrain chunk vertices and other custom layouts with that prefix).
 enum class RtVertexLayout : uint8_t { Model = 0, Mesh = 1 };
+
+// What a source is, for selection switches. General: always eligible. Foliage: grass, flowers and
+// other dense small plants, traced only with RtSceneSettings::foliage (trees are General: trunks
+// opaque, leaves alpha-tested).
+enum class RtSourceClass : uint8_t { General = 0, Foliage = 1 };
 
 // One drawn primitive / mesh of the frame. world: column-major object->world 4x4.
 struct RtSourceItem {
@@ -67,7 +84,18 @@ struct RtSourceItem {
     uint8_t mask = gfx::kAccelMaskOpaque;
     bool doubleSided = false;
     bool paletteBatch = false;
-    bool deformable = false;          // skinned / morphed / baked / vertex override: skipped
+    bool deformable = false;          // deforming geometry WITHOUT a pose buffer: skipped
+    // Deforming geometry with a pose buffer (geometry.vertexBuffer): per-object updatable BLAS,
+    // refit after the pose updater wrote the pose. poseRevision changes when the pose changed
+    // (0 = unknown: treated as changed every frame); poseJob is opaque data for the updater.
+    bool deforming = false;
+    uint64_t poseRevision = 0;
+    uint32_t poseJob = 0xFFFFFFFFu;
+    uint8_t sourceClass = 0;          // RtSourceClass
+    // Hit material of Mesh-layout sources (custom renderers): roughness / metallic of the lit
+    // vertex-colour material (< 0 = default 0.6 / 0). Material identity for the RT tables is
+    // `material` when set (one entry per distinct pointer), else the shared mesh material.
+    float meshRoughness = -1.0f, meshMetallic = -1.0f;
     // Hit shading (RT reflections): the material object the draw used (Material* of the drawn list,
     // identity for RtSceneTables; may be null for meshes) and the draw tint. vertexLayout tells the
     // hit shader how to read geometry.vertexBuffer (RtVertexLayout).
@@ -95,6 +123,8 @@ struct RtInstanceRecord {
     float tint[4] = {1, 1, 1, 1};
     uint8_t vertexLayout = 0;         // RtVertexLayout
     bool doubleSided = false;
+    bool deforming = false;           // geometry.vertexBuffer is the object's pose buffer
+    float meshRoughness = -1.0f, meshMetallic = -1.0f;
     gfx::AccelTriangleGeometry geometry;   // buffers + offsets the BLAS was built from
 };
 
@@ -112,6 +142,16 @@ struct RtSceneSettings {
     uint32_t evictAfterFrames = 240;              // unused BLAS are retired after this
     bool compaction = true;
     bool refit = true;
+    // Deforming geometry (per-object updatable BLAS). Refits per frame are capped; within
+    // refitFullRateDistance of the viewer a changed pose is refit every frame, beyond it every
+    // ceil(distance / refitFullRateDistance) frames (at most refitMaxInterval). After
+    // rebuildAfterRefits refits the BLAS is rebuilt (refit BVHs degrade as the pose drifts).
+    uint32_t maxBlasRefitsPerFrame = 32;
+    float refitFullRateDistance = 16.0f;
+    uint32_t refitMaxInterval = 8;
+    uint32_t rebuildAfterRefits = 120;
+    // RtSourceClass::Foliage sources (grass) are traced only when on.
+    bool foliage = false;
 };
 
 struct RtSceneStats {
@@ -119,6 +159,10 @@ struct RtSceneStats {
     uint32_t sources = 0, instances = 0;
     uint32_t skippedDeformable = 0, skippedInvalid = 0, skippedPending = 0, skippedCapacity = 0;
     uint32_t skippedDistance = 0, skippedDuplicate = 0, skippedBudget = 0;
+    uint32_t skippedFoliage = 0, skippedPose = 0;  // foliage off; pose updater refused
+    uint32_t deformingInstances = 0;              // instances with a per-object updatable BLAS
+    uint32_t blasRefitsThisFrame = 0, refitsDeferred = 0, deformRebuildsThisFrame = 0;
+    uint64_t blasRefits = 0, deformRebuilds = 0, poseUpdates = 0, blasRefitFailed = 0;
     uint32_t tableSize = 0;                       // highest userId + 1 (RtInstanceTable rows)
     uint32_t blasCached = 0, blasBuiltThisFrame = 0, compactionsThisFrame = 0;
     uint64_t blasBuilds = 0, blasEvicted = 0, blasFailed = 0, compactions = 0;
@@ -133,6 +177,8 @@ public:
     virtual ~RtAccelBackend() = default;
     virtual bool supported() const = 0;
     virtual gfx::AccelerationStructureHandle createBlas(const gfx::BottomLevelAccelDesc&) = 0;
+    // In-place update of a BLAS built with kAccelAllowUpdate (same shape). Default: unsupported.
+    virtual bool refitBlas(gfx::AccelerationStructureHandle, const gfx::BottomLevelAccelDesc&) { return false; }
     virtual gfx::AccelerationStructureHandle createTlas(const gfx::TopLevelAccelDesc&) = 0;
     virtual bool buildTlas(gfx::AccelerationStructureHandle, const gfx::AccelInstance*, uint32_t, bool refit) = 0;
     virtual bool compact(gfx::AccelerationStructureHandle) = 0;
@@ -165,6 +211,12 @@ public:
     // Camera position for the rayDistance selection (no viewer: distance is not applied).
     void setViewer(const float eye[3]) { for (int i = 0; i < 3; ++i) eye_[i] = eye[i]; haveViewer_ = true; }
     bool build();
+    // Writes the current pose of a deforming source into source.geometry.vertexBuffer (encoded
+    // in the frame, before the BLAS build / refit RtScene encodes right after). False = no pose
+    // this frame: a new object is skipped, an existing one keeps its last BLAS.
+    // The updater may replace geometry.vertexBuffer / vertexOffset (pose buffer created on demand).
+    using PoseUpdater = std::function<bool(RtSourceItem&)>;
+    void setPoseUpdater(PoseUpdater updater) { poseUpdater_ = std::move(updater); }
     // Asset unload: drop BLAS of this owner now (retired through the fence).
     void invalidateOwner(const void* owner);
     // Release every structure (shutdown). After a GPU idle wait the backend frees immediately.
@@ -188,8 +240,12 @@ private:
         uint64_t createdFrame = 0, lastUsedFrame = 0;
         uint32_t generation = 0;     // bumps on compaction (storage moved: TLAS must rebuild)
         bool failed = false, compacted = false;
+        bool deforming = false;      // per-object updatable BLAS
+        uint64_t poseRevision = 0, lastPoseFrame = 0;
+        uint32_t refits = 0;
         const void* owner = nullptr;
     };
+    static uint64_t deformingKey(const RtSourceItem& item, uint64_t objectId);
     void retireBlas(BlasEntry& e);
     void collect();
     std::unique_ptr<RtAccelBackend> backend_;
@@ -213,6 +269,7 @@ private:
     uint64_t frame_ = 0;
     RtSceneStats stats_;
     std::unique_ptr<RtDebugPass> debug_;
+    PoseUpdater poseUpdater_;
 };
 
 // Full-screen debug view of a scene TLAS (inline ray query compute + display blit).
