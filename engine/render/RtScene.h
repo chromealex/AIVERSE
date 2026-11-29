@@ -52,6 +52,9 @@ const char* rtDebugViewName(RtDebugView view);
 // "off", "instance", "distance", "mask", "primitive"; false for anything else.
 bool parseRtDebugView(std::string_view text, RtDebugView& out);
 
+// Vertex layouts the hit shader can read (RtHitShading.h / RtReflectionShaders.h).
+enum class RtVertexLayout : uint8_t { Model = 0, Mesh = 1 };
+
 // One drawn primitive / mesh of the frame. world: column-major object->world 4x4.
 struct RtSourceItem {
     const void* owner = nullptr;      // identity only (Model* / Mesh*), never dereferenced
@@ -65,6 +68,12 @@ struct RtSourceItem {
     bool doubleSided = false;
     bool paletteBatch = false;
     bool deformable = false;          // skinned / morphed / baked / vertex override: skipped
+    // Hit shading (RT reflections): the material object the draw used (Material* of the drawn list,
+    // identity for RtSceneTables; may be null for meshes) and the draw tint. vertexLayout tells the
+    // hit shader how to read geometry.vertexBuffer (RtVertexLayout).
+    const void* material = nullptr;
+    float tint[4] = {1, 1, 1, 1};
+    uint8_t vertexLayout = 0;         // RtVertexLayout::Model (60 B ModelVertex) / Mesh (28 B MeshVertex)
     // Object-space bounds of the geometry (distance selection). hasBounds=false: always in range.
     bool hasBounds = false;
     float boundsMin[3] = {0, 0, 0}, boundsMax[3] = {0, 0, 0};
@@ -81,6 +90,12 @@ struct RtInstanceRecord {
     bool paletteBatch = false;
     uint64_t blasKey = 0;
     float transform[12] = {};         // row-major 3x4 object->world
+    // Hit shading inputs copied from the source (valid for the frame that built this list).
+    const void* material = nullptr;   // Material* of the draw (null: mesh / unknown)
+    float tint[4] = {1, 1, 1, 1};
+    uint8_t vertexLayout = 0;         // RtVertexLayout
+    bool doubleSided = false;
+    gfx::AccelTriangleGeometry geometry;   // buffers + offsets the BLAS was built from
 };
 
 struct RtSceneSettings {

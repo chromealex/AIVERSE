@@ -366,6 +366,8 @@ public:
     bool accelInfo(AccelerationStructureHandle h, AccelStructureInfo& out) const override;
     RayTracingStats rayTracingStats() const override { return rtStats_; }
     bool bindComputeAccel(int slot, AccelerationStructureHandle tlas) override;
+    uint64_t bufferDeviceAddress(BufferHandle buffer) override;
+    bool useComputeBuffers(const BufferHandle*, uint32_t) override { return rayTracing_ && activeComputeId_ != 0; }
 
 private:
     // VkRayTracing.cpp

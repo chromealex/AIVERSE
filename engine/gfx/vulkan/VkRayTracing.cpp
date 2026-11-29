@@ -621,6 +621,16 @@ bool VulkanDevice::accelInfo(AccelerationStructureHandle h, AccelStructureInfo& 
     return true;
 }
 
+uint64_t VulkanDevice::bufferDeviceAddress(BufferHandle buffer) {
+    // Only ray tracing devices create buffers with SHADER_DEVICE_ADDRESS usage.
+    if (!rayTracing_ || !rt_.getBufferDeviceAddress) return 0;
+    const VBuffer* b = buffers_.get(buffer.id);
+    if (!b || b->versions.empty() ||
+        !(b->type == BufferType::Vertex || b->type == BufferType::Index || b->type == BufferType::Storage)) return 0;
+    const VkBuffer native = resolveBuffer(buffer.id, serial_);
+    return native ? uint64_t(bufferAddress(native)) : 0;
+}
+
 bool VulkanDevice::bindComputeAccel(int slot, AccelerationStructureHandle tlas) {
     const VCompute* compute = computes_.get(activeComputeId_);
     const VAccel* a = accels_.get(tlas.id);

@@ -199,9 +199,21 @@ RtInstanceGpu packInstance(const RtDrawObject& o, uint32_t materialIndex, const 
     const bool blended = o.transparent || (material.flags & kRtMatAlphaBlend) || o.tint.w < 0.99f;
     r.mask = blended ? kRtMaskTransparent : (material.flags & kRtMatAlphaTested) ? kRtMaskAlphaTested : kRtMaskOpaque;
     r.firstIndex = o.firstIndex; r.indexCount = o.indexCount; r.baseVertex = o.baseVertex;
-    r.vertexStride = 60;
-    r.flags = det < 0.0f ? 1u : 0u;   // bit0: mirrored (flip triangle winding at the hit)
+    r.vertexStride = o.meshVertices ? 28u : 60u;
+    r.flags = (det < 0.0f ? kRtInstMirrored : 0u) |   // bit0: mirrored (flip triangle winding at the hit)
+              (o.meshVertices ? kRtInstMeshVertices : 0u);
     return r;
+}
+
+void RtInstanceTable::vacate(uint32_t slot, uint64_t objectId) {
+    // A row is cleared only while this object still writes it: RtScene may hand a released row to a
+    // new object in the same frame, whose record must survive.
+    if (slot >= records_.size() || slot >= rowOwner_.size() || rowOwner_[slot] != objectId) return;
+    rowOwner_[slot] = 0;
+    records_[slot] = RtInstanceGpu{};
+    records_[slot].materialIndex = kRtNoSlot;
+    records_[slot].mask = 0;   // a stale TLAS entry can never hit it
+    slots_.markDirty(slot);
 }
 
 RtUpdateStats RtInstanceTable::update(std::span<const RtDrawObject> objects, const RtFences& f,
@@ -211,6 +223,11 @@ RtUpdateStats RtInstanceTable::update(std::span<const RtDrawObject> objects, con
     const uint64_t gen = ++generation_;
     for (const RtDrawObject& o : objects) {
         if (!o.objectId || (!source && (!o.model || !o.material))) { ++stats.rejected; continue; }
+        const bool external = o.row != kRtNoSlot;
+        const int mode = external ? 1 : 2;
+        if (external && o.row >= kRtMaxInstanceSlots) { ++stats.rejected; continue; }
+        if (mode_ && mode_ != mode) { ++stats.rejected; continue; }   // one table, one row source
+        mode_ = mode;
         auto [it, inserted] = byObject_.try_emplace(o.objectId);
         Entry& e = it->second;
         if (!inserted && e.seen == gen) { ++stats.rejected; continue; }   // duplicate id in one frame
@@ -222,18 +239,36 @@ RtUpdateStats RtInstanceTable::update(std::span<const RtDrawObject> objects, con
         // New reference first, then drop the old one: an unchanged material keeps its slot.
         const uint32_t material = materials_.acquire(key, src, f);
         if (!inserted) materials_.release(e.material, f);
-        if (material == kRtNoSlot) { ++stats.rejected; if (inserted) byObject_.erase(it); else { e.material = kRtNoSlot; } continue; }
+        if (material == kRtNoSlot) {
+            ++stats.rejected;
+            if (inserted) byObject_.erase(it); else e.material = kRtNoSlot;
+            continue;
+        }
         e.material = material;
         e.key = key;
+        bool fresh = inserted;
         if (inserted) {
-            e.slot = slots_.allocate(f);
-            if (e.slot == kRtNoSlot) { materials_.release(material, f); byObject_.erase(it); ++stats.rejected; continue; }
-            if (records_.size() <= e.slot) records_.resize(size_t(e.slot) + 1);
+            if (external) { e.slot = o.row; e.external = true; ++externalLive_; }
+            else {
+                e.slot = slots_.allocate(f);
+                if (e.slot == kRtNoSlot) { materials_.release(material, f); byObject_.erase(it); ++stats.rejected; continue; }
+            }
+        } else if (external && e.slot != o.row) {   // RtScene moved the object to another row
+            vacate(e.slot, o.objectId);
+            e.slot = o.row;
+            fresh = true;
         }
+        if (records_.size() <= e.slot) records_.resize(size_t(e.slot) + 1);
+        if (rowOwner_.size() <= e.slot) rowOwner_.resize(size_t(e.slot) + 1, 0);
+        if (rowOwner_[e.slot] != o.objectId) fresh = true;   // row taken over from a released object
+        rowOwner_[e.slot] = o.objectId;
         const RtInstanceGpu packed = packInstance(o, material, materials_.records()[material],
                                                   geometry ? geometry(o) : RtGeometryAddress{});
-        if (inserted) { records_[e.slot] = packed; ++stats.added; }
-        else if (std::memcmp(&records_[e.slot], &packed, sizeof packed) != 0) {
+        if (fresh) {
+            records_[e.slot] = packed;
+            slots_.markDirty(e.slot);
+            if (inserted) ++stats.added; else ++stats.changed;
+        } else if (std::memcmp(&records_[e.slot], &packed, sizeof packed) != 0) {
             records_[e.slot] = packed;
             slots_.markDirty(e.slot);
             ++stats.changed;
@@ -242,16 +277,15 @@ RtUpdateStats RtInstanceTable::update(std::span<const RtDrawObject> objects, con
     for (auto it = byObject_.begin(); it != byObject_.end();) {
         if (it->second.seen != gen) {
             materials_.release(it->second.material, f);
-            slots_.release(it->second.slot, f);
-            records_[it->second.slot] = RtInstanceGpu{};
-            records_[it->second.slot].materialIndex = kRtNoSlot;
-            records_[it->second.slot].mask = 0;   // a stale TLAS entry can never hit it
-            slots_.markDirty(it->second.slot);
+            vacate(it->second.slot, it->first);
+            if (it->second.external) --externalLive_;
+            else slots_.release(it->second.slot, f);
             it = byObject_.erase(it);
             ++stats.removed;
         } else ++it;
     }
-    stats.instances = slots_.live();
+    if (byObject_.empty()) mode_ = 0;
+    stats.instances = live();
     stats.materials = materials_.live();
     return stats;
 }
@@ -296,17 +330,6 @@ bool RtSceneTables::uploadTable(gfx::Device& dev, gfx::BufferHandle& buffer, siz
     return true;
 }
 
-uint32_t RtSceneTables::setTlasOrder(std::span<const uint64_t> ids) {
-    std::vector<uint32_t> next(ids.size(), kRtNoSlot);
-    uint32_t missing = 0;
-    for (size_t i = 0; i < ids.size(); ++i) {
-        next[i] = instances_.slotOf(ids[i]);
-        if (next[i] == kRtNoSlot) ++missing;
-    }
-    if (next != remap_) { remap_ = std::move(next); remapDirty_ = true; }
-    return missing;
-}
-
 bool RtSceneTables::upload(gfx::Device& dev, uint32_t textureTableCapacity) {
     memory_.uploadedBytesLastFrame = 0;
     if (gpuDevice_ && gpuDevice_ != &dev) { reason_ = "RT tables belong to another device"; return false; }
@@ -334,12 +357,6 @@ bool RtSceneTables::upload(gfx::Device& dev, uint32_t textureTableCapacity) {
         !uploadTable(dev, instanceBuffer_, instanceCapacityBytes_, inst.data(), sizeof(RtInstanceGpu), inst.size(),
                      instances_.takeDirtyRanges(), "RT instance table"))
         return false;
-    if (remapDirty_ && !remap_.empty()) {
-        if (!uploadTable(dev, remapBuffer_, remapCapacityBytes_, remap_.data(), sizeof(uint32_t), remap_.size(),
-                         {RtRange{0, uint32_t(remap_.size())}}, "RT TLAS order remap"))
-            return false;
-        remapDirty_ = false;
-    }
     memory_.materialBytes = materialCapacityBytes_;
     memory_.instanceBytes = instanceCapacityBytes_;
     memory_.textureTableEntries = tableCapacity_;
@@ -350,8 +367,6 @@ bool RtSceneTables::upload(gfx::Device& dev, uint32_t textureTableCapacity) {
 void RtSceneTables::releaseGpu(gfx::Device& dev) {
     if (materialBuffer_.valid()) dev.destroyBuffer(materialBuffer_);
     if (instanceBuffer_.valid()) dev.destroyBuffer(instanceBuffer_);
-    if (remapBuffer_.valid()) dev.destroyBuffer(remapBuffer_);
-    remapBuffer_ = {}; remapCapacityBytes_ = 0; remap_.clear(); remapDirty_ = false;
     if (textureTable_.valid()) dev.destroyTextureTable(textureTable_);
     materialBuffer_ = instanceBuffer_ = {};
     textureTable_ = {};

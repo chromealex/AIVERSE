@@ -3,21 +3,21 @@
 // reuse) plus an optional uploader to storage buffers and a bindless texture table (gfx::Device).
 //
 // ---- CONTRACT with rt/accel (TLAS / RtScene) ------------------------------------------------------
-//  * Records live in STABLE slots per object id (RtInstanceTable::slotOf), so a reordered TLAS
-//    rewrites nothing. rt/accel's RtScene (origin/rt/accel f1ce2651) publishes
-//    instanceCustomIndex (Vulkan, 24 bits) / userID (Metal) == TLAS position; the bridge is
-//    RtSceneTables::setTlasOrder(ids in TLAS order) -> remap buffer, shader row =
-//    remap[customIndex]. If the TLAS builder writes slotOf(objectId) as the custom index instead,
-//    rows are read directly and the remap is unnecessary.
-//  * Instance mask: bit0 opaque, bit1 transparent (alpha blended), bit2 alpha-tested (kRtMask*).
-//    RtInstanceGpu::mask holds the value to put in the TLAS instance.
-//  * Object ids and their order come from RtScene (rt/accel). Until it lands, the narrow adapter
-//    Renderer3D::collectRtDrawObjects() produces the same RtDrawObject list from the frame's model
-//    draw items (the list the opaque model pass draws); RtScene only has to emit RtDrawObject.
+//  * Rows: RtScene publishes a STABLE row per objectId as the TLAS instance custom index
+//    (RtInstanceRecord::userId == Vulkan instanceCustomIndex == Metal user_instance_id; rows may have
+//    holes, table size RtSceneStats::tableSize). RtDrawObject::row carries that row and the instance
+//    table writes the record exactly there: shaders read instances[customIndex] directly (no remap).
+//    Objects without a row (row == kRtNoSlot, CPU tests / custom users) get a table-owned stable slot
+//    (RtInstanceTable::slotOf); one table uses one of the two modes.
+//  * Instance mask: bit0 opaque, bit1 transparent (alpha blended), bit2 alpha-tested (kRtMask*), equal
+//    to gfx::kAccelMask*. RtInstanceGpu::mask holds the value put in the TLAS instance.
+//  * Object ids, rows and draw data come from RtScene::instances() (rtDrawObjectsFromScene in
+//    RtReflections.h): owner = Model* (or Mesh*), the Material* of the draw, tint, buffers and ranges.
 //  * Geometry for barycentric interpolation: RtInstanceGpu carries the vertex/index buffer device
-//    addresses (Vulkan buffer device address / Metal gpuAddress, filled by rt/accel through
-//    RtGeometryResolver) and element offsets (firstIndex, baseVertex). ModelVertex layout
-//    (60 bytes): position 0, normal 12, uv 24, tangent 32, colour 48. Indices are uint32.
+//    addresses (gfx::Device::bufferDeviceAddress: Vulkan buffer device address / Metal gpuAddress,
+//    through RtGeometryResolver) and element offsets (firstIndex, baseVertex). Layouts: ModelVertex
+//    (60 bytes: position 0, normal 12, uv 24, tangent 32, colour 48) or MeshVertex (28 bytes:
+//    position 0, normal 12, RGBA8 colour 24; RtInstanceGpu::flags bit1). Indices are uint32.
 //  * Material/texture tables: RtMaterialGpu[materialIndex]; texture indices address the bindless
 //    gfx texture table (kRtNoTexture = absent). Unavailable bindless tables => RT path disabled.
 // ----------------------------------------------------------------------------------------------------
@@ -26,6 +26,7 @@
 #include "../gfx/Gfx.h"
 #include "Math3D.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -100,7 +101,10 @@ struct RtDrawObject {
     bool transparent = false;                // drawn blended (alpha blend or kDrawTransparent)
     gfx::BufferHandle vertexBuffer, indexBuffer;
     uint32_t firstIndex = 0, indexCount = 0, baseVertex = 0;
+    uint32_t row = kRtNoSlot;                // RtScene userId (TLAS custom index); kRtNoSlot = table slot
+    bool meshVertices = false;               // 28-byte MeshVertex (Renderer3D meshes) instead of ModelVertex
 };
+constexpr uint32_t kRtInstMirrored = 1u, kRtInstMeshVertices = 2u;   // RtInstanceGpu::flags
 struct RtGeometryAddress { uint64_t vertex = 0, index = 0; };
 using RtGeometryResolver = std::function<RtGeometryAddress(const RtDrawObject&)>;
 
@@ -193,12 +197,16 @@ public:
     uint32_t slotOf(uint64_t objectId) const;
     const std::vector<RtInstanceGpu>& records() const { return records_; }
     std::vector<RtRange> takeDirtyRanges() { return slots_.takeDirtyRanges(); }
-    uint32_t live() const { return slots_.live(); }
-    uint32_t capacity() const { return slots_.capacity(); }
+    uint32_t live() const { return slots_.live() + externalLive_; }
+    uint32_t capacity() const { return std::max<uint32_t>(slots_.capacity(), uint32_t(records_.size())); }
 private:
-    struct Entry { uint32_t slot = kRtNoSlot; uint32_t material = kRtNoSlot; uint64_t seen = 0; RtMaterialKey key; };
+    struct Entry { uint32_t slot = kRtNoSlot; uint32_t material = kRtNoSlot; uint64_t seen = 0; RtMaterialKey key; bool external = false; };
+    void vacate(uint32_t slot, uint64_t objectId);
     RtMaterialTable& materials_;
     RtSlotAllocator slots_;
+    std::vector<uint64_t> rowOwner_;          // object id writing each row (0 = empty)
+    uint32_t externalLive_ = 0;
+    int mode_ = 0;                            // 0 unknown, 1 RtScene rows, 2 table slots
     std::unordered_map<uint64_t, Entry> byObject_;
     std::vector<RtInstanceGpu> records_;
     uint64_t generation_ = 0;
@@ -228,15 +236,6 @@ public:
     RtMaterialTable& materials() { return materials_; }
     RtTextureTable& textures() { return textures_; }
 
-    // ---- TLAS-order remap (rt/accel RtScene publishes userId == TLAS position). Given the object
-    // ids in TLAS order, remap()[userId] = RtInstanceTable slot (kRtNoSlot if unknown). Shaders read
-    // `instances[remap[customIndex]]`; when the TLAS builder writes slotOf(objectId) as the custom
-    // index directly, the remap is not needed. Rebuild when RtScene::tableRevision() changes.
-    // Returns the number of ids without a table slot.
-    uint32_t setTlasOrder(std::span<const uint64_t> objectIdsInTlasOrder);
-    const std::vector<uint32_t>& remap() const { return remap_; }
-    gfx::BufferHandle remapBuffer() const { return remapBuffer_; }
-
     // ---- GPU mirror. Requires textureTableCaps().supported; otherwise returns false with reason()
     // and the RT path must stay off. Call outside passes/encoders, inside a frame (uploads are queued
     // in order). Only dirty ranges are uploaded; buffers grow by doubling, old ones are destroyed
@@ -259,10 +258,8 @@ private:
     RtInstanceTable instances_;
     RtUpdateStats lastStats_;
     gfx::Device* gpuDevice_ = nullptr;
-    gfx::BufferHandle materialBuffer_, instanceBuffer_, remapBuffer_;
-    size_t materialCapacityBytes_ = 0, instanceCapacityBytes_ = 0, remapCapacityBytes_ = 0;
-    std::vector<uint32_t> remap_;
-    bool remapDirty_ = false;
+    gfx::BufferHandle materialBuffer_, instanceBuffer_;
+    size_t materialCapacityBytes_ = 0, instanceCapacityBytes_ = 0;
     gfx::TextureTableHandle textureTable_;
     uint32_t tableCapacity_ = 0;
     std::string reason_;

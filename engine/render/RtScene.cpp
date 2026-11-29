@@ -306,6 +306,11 @@ bool RtScene::build() {
         r.paletteBatch = s.paletteBatch;
         r.blasKey = sel.key;
         std::memcpy(r.transform, in.transform, sizeof r.transform);
+        r.material = s.material;
+        std::memcpy(r.tint, s.tint, sizeof r.tint);
+        r.vertexLayout = s.vertexLayout;
+        r.doubleSided = s.doubleSided;
+        r.geometry = s.geometry;
         instances_.push_back(in);
         records_.push_back(r);
     }
@@ -357,6 +362,7 @@ bool RtScene::build() {
         signature = mix(signature, r.userId);
         signature = mix(signature, uint64_t(uint32_t(r.materialIndex)) | (uint64_t(r.mask) << 32) | (uint64_t(r.paletteBatch) << 40));
         signature = mix(signature, r.blasKey);
+        signature = mix(signature, uint64_t(reinterpret_cast<uintptr_t>(r.material)));
     }
     if (signature != tableSignature_ || !tableRevision_) { tableSignature_ = signature; ++tableRevision_; }
 

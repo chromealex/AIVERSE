@@ -178,6 +178,24 @@ public:
     bool bindComputeAccel(int slot, AccelerationStructureHandle tlas) override {
         return rayTracing_.bind(compute_, slot, tlas);
     }
+    uint64_t bufferDeviceAddress(BufferHandle h) override {
+        if (@available(macOS 13.0, iOS 16.0, *)) {
+            auto* b = buffers_.get(h.id);
+            if (!b) return 0;
+            id<MTLBuffer> buffer = current(*b);   // Dynamic: the copy this frame reads
+            return buffer ? uint64_t(buffer.gpuAddress) : 0;
+        }
+        return 0;
+    }
+    bool useComputeBuffers(const BufferHandle* handles, uint32_t count) override {
+        if (!compute_ || (count && !handles)) return false;
+        for (uint32_t i = 0; i < count; ++i) {
+            auto* b = buffers_.get(handles[i].id);
+            if (!b) continue;
+            if (id<MTLBuffer> buffer = current(*b)) [compute_ useResource:buffer usage:MTLResourceUsageRead];
+        }
+        return true;
+    }
 
     const DeviceInfo& info() const override { return info_; }
     int maxFragmentTextureSlots() const override { return 32; }

@@ -1384,6 +1384,14 @@ public:
     // uniform accelerationStructureEXT`; only slot 0. Metal: [[buffer(10 + slot)]]
     // instance_acceleration_structure (slots 0..3); every instanced BLAS is made resident.
     virtual bool bindComputeAccel(int slot, AccelerationStructureHandle) { (void)slot; return false; }
+    // GPU address of the buffer contents this frame reads (Dynamic buffers: the current version),
+    // for hit shading that fetches vertices/indices through device addresses (RT reflections).
+    // Vulkan: vkGetBufferDeviceAddress (only on ray tracing devices, whose geometry/storage buffers
+    // carry SHADER_DEVICE_ADDRESS); Metal: MTLBuffer.gpuAddress (macOS 13 / iOS 16). 0 = unavailable.
+    virtual uint64_t bufferDeviceAddress(BufferHandle) { return 0; }
+    // Makes buffers that the active compute dispatch reads ONLY through device addresses resident
+    // (Metal useResource). Vulkan needs nothing (true). False = unsupported / no active compute.
+    virtual bool useComputeBuffers(const BufferHandle* buffers, uint32_t count) { (void)buffers; (void)count; return false; }
 
 protected:
     GpuAllocationBudget& transientGpuBudget(){

@@ -141,13 +141,39 @@ int main() {
     CHECK(tables.instances().slotOf(600) == s300);
     CHECK(tables.instances().capacity() == 5);
 
-    // rt/accel RtScene order (userId == TLAS position) -> stable slots via the remap.
+    // RtScene rows (userId == TLAS custom index, holes allowed): records land exactly at the row.
     {
-        const uint64_t order[] = {600, 100, 999, 500};
-        CHECK(tables.setTlasOrder(order) == 1);
-        const auto& remap = tables.remap();
-        CHECK(remap.size() == 4 && remap[0] == tables.instances().slotOf(600) && remap[1] == s100 &&
-              remap[2] == kRtNoSlot && remap[3] == tables.instances().slotOf(500));
+        RtSceneTables rows;
+        std::vector<RtDrawObject> f1 = {object(10, 0, 0), object(20, 1, 0), object(30, 0, 0)};
+        f1[0].row = 0; f1[1].row = 3; f1[2].row = 5;          // holes at 1, 2, 4
+        st = rows.update(f1, {1, 0});
+        CHECK(st.added == 3 && st.rejected == 0 && rows.instances().slotOf(20) == 3);
+        CHECK(rows.instances().records().size() == 6 && rows.instances().capacity() == 6);
+        CHECK(rows.instances().records()[1].mask == kRtMaskOpaque && rows.instances().records()[3].materialIndex != kRtNoSlot);
+        (void)rows.instances().takeDirtyRanges();
+        // Same rows next frame: nothing rewritten. Object 10 leaves; new object 40 reuses row 0 at
+        // once (RtScene owns reuse): the release must not clear the new record.
+        std::vector<RtDrawObject> f2 = {object(40, 1, 0), f1[1], f1[2]};
+        f2[0].row = 0;
+        st = rows.update(f2, {2, 1});
+        CHECK(st.removed == 1 && st.added == 1 && rows.instances().slotOf(40) == 0);
+        CHECK(rows.instances().records()[0].mask != 0 && rows.instances().records()[0].materialIndex != kRtNoSlot);
+        CHECK(rows.instances().slotOf(10) == kRtNoSlot);
+        // An object moved to another row: old row cleared, new row written.
+        std::vector<RtDrawObject> f3 = f2;
+        f3[2].row = 1;
+        st = rows.update(f3, {3, 2});
+        CHECK(rows.instances().slotOf(30) == 1 && rows.instances().records()[5].mask == 0 &&
+              rows.instances().records()[1].mask != 0);
+        // Mixing table slots into a row table is refused.
+        std::vector<RtDrawObject> mixed = f3;
+        mixed.push_back(object(50, 0, 0));
+        st = rows.update(mixed, {4, 3});
+        CHECK(st.rejected == 1 && rows.instances().slotOf(50) == kRtNoSlot);
+        // Mesh vertices: stride 28 and the flag.
+        RtDrawObject mesh = object(60, 0, 0); mesh.meshVertices = true;
+        const RtInstanceGpu packed = packInstance(mesh, 0, RtMaterialGpu{}, {});
+        CHECK(packed.vertexStride == 28 && (packed.flags & kRtInstMeshVertices));
     }
     // Rejections: zero id, duplicate id in one frame.
     std::vector<RtDrawObject> bad = more;
