@@ -382,3 +382,25 @@ native tests. Unlike previously noted limitations, **static ID
 namespace support is now implemented in source**, but not yet verified
 by native CTest. Cross-stream terrain seams, multi-platform GPU and
 complete FPS/RTS adoption still need additional validation.
+
+## Streaming cells — distance/portal residency over SceneResourceBackend (2026-11-29)
+
+Branch `museum/streaming`. `engine/scene/SceneStreamingCells.h` is the generic residency
+*policy* in front of the existing `SceneResourceBackend` (which already prepares on workers,
+publishes at the owner barrier and retires on the last unpin). It adds no loader, cache or GPU
+code of its own and never touches ECS: like `world::ChunkStreamer` it is host-side presentation
+residency, not simulation state.
+
+- A cell = world AABB + backend keys + `prefetchDistance < unloadDistance` (hysteresis band) +
+  `minResidentSeconds` (dwell, bounds churn) + `retrySeconds` after a failure.
+- Optional portal: the plane of the cell's only opening, normal towards viewers. Outside the box
+  and more than `exitMargin` behind the plane the cell is invisible (infinitely far); visible again
+  within `enterMargin`. Inside the box the distance is always 0.
+- Observers carry velocity and `lookaheadSeconds`: the predicted position also counts, so fast
+  movement prefetches earlier.
+- `update(backend, observers, now)` pins/unpins and reports `Requested / Resident(loadSeconds) /
+  Released / Failed` events; `settled(backend)` says all wanted keys are published or failed.
+- Test: `ecs_scene_streaming_cells_test` (prefetch, hysteresis, no thrash, dwell, lookahead, portal
+  plane hysteresis, keys shared by cells, failure + retry, cancel while preparing).
+- First host: renderbench recipe `"streaming"` (`apps/renderbench/BenchStreaming.h`), used by the
+  museum demo (one cell per hall). Handoff: `docs/handoffs/museum-streaming-2026-11-29.md`.

@@ -19,6 +19,8 @@ struct SceneAsset {
     std::vector<mat4> world;
     mat4 transform;
     bool animated=false,lightingCaster=true;
+    std::string path, id;             // recipe "path" and optional "id"
+    std::vector<mat4> nodeOverride;   // static asset: per-node world matrices replacing bindWorld (e.g. a flipped switch rocker)
 };
 struct SceneAssets {
     std::vector<SceneAsset> assets;
@@ -98,7 +100,7 @@ struct SceneAssets {
                 const std::string root=entry.getStr("textureRoot");
                 return !root.empty()&&platform::readContentFile(root+"/"+std::filesystem::path(file).filename().string(),bytes);
             };
-            SceneAsset a;a.model=loadModel(path,read,&problems);
+            SceneAsset a;a.path=path;a.id=entry.getStr("id");a.model=loadModel(path,read,&problems);
             // Optional uniform ("scale": 0.6) or per-axis ("scale": [x, y, z]) scale after the translation.
             const float3 scale=entry["scale"].isArray()?vector3(entry["scale"],{1,1,1}):
                 float3{float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1))};
@@ -221,6 +223,7 @@ struct SceneAssets {
         for(auto& a:assets) {
             ModelDraw md;md.model=a.model.get();md.world=a.transform;
             if(a.animated){md.nodeWorld=&a.world;md.pose=&a.pose;}
+            else if(a.nodeOverride.size()==a.model->nodes.size())md.nodeWorld=&a.nodeOverride;
             r.drawModel(md);
         }
         if(lightEnabled)for(size_t i=0;i<std::min(lightOrder.size(),LightSystem::kMaxLights);++i)r.lights.add(lights[lightOrder[i]]);

@@ -149,12 +149,21 @@ struct PostFrame { mat4 viewProj; float3 cameraPos; Lighting lighting; int width
                    // Ortho projection uses explicit -200..1000 clip bounds.
                    float depthNear = 0.5f, depthFar = 1000.0f;
                    bool orthographic = false;
+                   // NDC projection jitter that an earlier temporal resolve (PrismaScreenLighting legacy TAA)
+                   // already removed from the scene colour; viewProj still contains it, the scene depth too.
+                   // Passes that add new pixels after that resolve (physical sky) unjitter by it. {0,0}: none.
+                   float2 resolvedJitter{0, 0};
                  }; // sunShadow: empty when shadows are off
 class PostProcess {
 public:
     virtual ~PostProcess() = default;
     virtual bool active() const = 0;
     virtual bool linearScene() const { return false; }
+    // Optional authored ray of the screen-space reflections (world length, world thickness, screen
+    // steps): the renderer's forward water/model SSR then follows the same recipe as the post pass.
+    virtual bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const {
+        (void)maxDistance; (void)thickness; (void)steps; return false;
+    }
     // True only while the post chain is accumulating a reprojection-validated HDR history.
     // Shadow sample scrambling must never be enabled without a temporal resolve pass.
     virtual bool temporalShadowResolve() const { return false; }
@@ -1322,6 +1331,18 @@ public:
     // reflections on water. On by default with High shadows; AIVERSE_TRACE=off|on overrides.
     void setTraceEnabled(bool on) { traceWanted_ = on; }
     void setModelReflectionsEnabled(bool on) { modelReflections_ = on; }
+    // Ray of those screen-space reflections (water and glossy models, Shaders.h AIVERSE_*_SSR): length
+    // and thickness behind a surface in world units, screen steps 4..64. While the frame's PRISMA
+    // settings hold a "screenSpaceReflections" effect, its maxDistance/thickness/steps win (one
+    // recipe for both paths). Invalid values are ignored.
+    void setScreenReflections(float maxDistance, float thickness, int steps) {
+        if (std::isfinite(maxDistance) && maxDistance > 0.f) ssrDistance_ = std::min(maxDistance, 1000.f);
+        if (std::isfinite(thickness) && thickness > 0.f) ssrThickness_ = std::min(thickness, 20.f);
+        if (steps > 0) ssrSteps_ = std::clamp(steps, 4, 64);
+    }
+    float screenReflectionDistance() const { return ssrDistance_; }
+    float screenReflectionThickness() const { return ssrThickness_; }
+    int screenReflectionSteps() const { return ssrSteps_; }
     bool traceEnabled() const { return traceWanted_; }
     bool traceActive() const;                              // this frame: wanted, High shadows, height field bound
     static bool defaultTraceFor(const gfx::Device& dev, bool mobile);
@@ -1878,6 +1899,10 @@ private:
     gfx::TextureHandle modelEnvironment_{};
     float modelEnvironmentRotation_=0.f,modelEnvironmentIntensity_=1.f;
     bool modelReflections_ = false; // opt-in opaque PBR SSR; High trace + HDR only
+    float ssrDistance_ = 48.f, ssrThickness_ = 0.6f;   // screen-space reflection ray (setScreenReflections)
+    int ssrSteps_ = 32;
+    float ssrFrameDistance_ = 48.f, ssrFrameThickness_ = 0.6f;   // this frame (PRISMA effect or the above)
+    int ssrFrameSteps_ = 32;
     bool hdrFrame_ = false;
     HeightField heightField_;
     struct SceneTarget { int w = 0, h = 0; bool hdr = false; gfx::TextureHandle color, depth; uint64_t lastUse = 0; };

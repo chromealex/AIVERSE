@@ -1,0 +1,16 @@
+Validated 307 skills and isolated library mappings
+Skill routing, ownership and dependency validation passed
+0 error(s), 0 warning(s)
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 1.481s
+
+OK
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.301s
+
+OK
+9 README files checked, 0 problem(s)
+103 entries, 0 errors
+Feature gate: 1 manifest(s), 0 error(s)

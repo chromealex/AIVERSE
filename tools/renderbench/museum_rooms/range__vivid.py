@@ -8,6 +8,8 @@ VividHumans.h) from human_edit transactions — the same preset + DNA keys as th
 human_edit tool and the Studio Human Creator (vivid::applyHumanCreatorEdit).
 
 Front area: u 0..12, v -6..6, floor 1.125 m (hall-local y 0), door at u 0, v 0.
+Streaming: the humans follow hall 6's cell "hall-range" (museum_showcase.streamed_halls; the draw-only
+signs and plaques land in detail_range.gltf of the same cell).
 """
 import math
 
@@ -137,4 +139,4 @@ def build(hall, ctx):
     # "recipe": top-level renderbench recipe keys (museum_showcase merges them into scene.json).
     return {"portraits": portraits, "walkLoop": {"centre": list(WALK_CENTRE), "axes": list(WALK_AXES)},
             "lights": ["range-vivid-key", "range-vivid-rim"],
-            "recipe": {"vivid": {"groomQuality": "medium", "humans": humans}}}
+            "recipe": {"vivid": {"groomQuality": "medium", "cell": "hall-range", "humans": humans}}}

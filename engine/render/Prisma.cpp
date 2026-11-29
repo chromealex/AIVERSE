@@ -179,6 +179,18 @@ PrismaQuality Prisma::defaultQualityFor(const gfx::Device& dev, bool mobile) {
     return PrismaQuality::High;
 }
 
+bool Prisma::screenReflectionRay(float& maxDistance, float& thickness, int& steps) const {
+    for (const PrismaEffect* e : settings_.activeAt(quality_)) {
+        if (e->type != PrismaType::ScreenSpaceReflections || !(e->get("intensity") > 0.f)) continue;
+        maxDistance = e->get("maxDistance");
+        thickness = e->get("thickness");
+        const float s = e->get("steps");
+        steps = std::isfinite(s) ? int(s) : 0;
+        return true;
+    }
+    return false;
+}
+
 bool Prisma::init(gfx::Device& dev) {
     checkGpuDevice(dev);
     dev_ = &dev;
@@ -1331,7 +1343,7 @@ gfx::PipelineHandle Prisma::program(Prog p) {
         static const XDef xdefs[kProgCount - kAo] = {
             {prisma::kAo, nullptr, 1, 1, "prisma ambient occlusion"},
             {prisma::kAoApply, prisma::kAoApplyHelpers, 7, 4, "prisma ambient occlusion apply"},
-            {prisma::kSsr, nullptr, 3, 2, "prisma screen-space reflections"},
+            {prisma::kSsr, prisma::kSsrHelpers, 3, 2, "prisma screen-space reflections"},
             {prisma::kFlareGhost, prisma::kFlareHelpers, 1, 0, "prisma lens flare ghosts"},
             {prisma::kSmaaEdge, nullptr, 1, 0, "prisma smaa edges"},
             {prisma::kSmaaWeight, prisma::kSmaaWeightHelpers, 7, 0, "prisma smaa weights"},

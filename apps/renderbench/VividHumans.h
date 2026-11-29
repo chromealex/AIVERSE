@@ -9,8 +9,12 @@
 //   face   - humanIdleFace (blinks, saccades, optional emotion / viseme cycle) -> FaceController
 //            -> HumanRigBinding (jaw, eyeballs with iris/cornea) + CpuActorStream sparse morphs
 //   groom  - the card model rigidly follows the head (no strand simulation here)
+// Streaming: with "cell": "<streaming cell id>" the humans follow that cell of BenchStreaming.h:
+// CPU assets are built on a worker when the cell starts loading, uploaded on the owner thread, drawn
+// while it is resident and released after the GPU fence of the last frame that drew them once it is
+// unloaded. Without streaming (or AIVERSE_STREAMING=off) they are built at load.
 // Recipe:
-//   "vivid": {"groomQuality": "low|medium|high", "humans": [{
+//   "vivid": {"groomQuality": "low|medium|high", "cell": "hall-range", "humans": [{
 //      "id": "...", "kind": "bust" | "figure", "edit": {human_edit transaction},
 //      "seed": 1, "expressions": true, "expressionPeriod": 24,
 //      bust:   "head": [x,y,z] head centre or "base": [x,y,z] plinth top, "yawDegrees": a (model +Z = face), "headHeight": 0.235 m
@@ -28,7 +32,9 @@
 #include "engine/render/Renderer3D.h"
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -38,7 +44,9 @@ namespace aiverse::bench {
 struct VividHumans {
 #ifndef AIVERSE_BENCH_VIVID
     Json audit=Json::array();
-    void load(gfx::Device&,const Json& config){if(config.has("vivid"))throw std::runtime_error("recipe \"vivid\" needs renderbench built with AIVERSE::vivid_human");}
+    std::string cell;
+    void load(gfx::Device&,const Json& config,bool=false){if(config.has("vivid"))throw std::runtime_error("recipe \"vivid\" needs renderbench built with AIVERSE::vivid_human");}
+    void sync(gfx::Device&,bool,bool){}
     void draw(render::Renderer3D&,float){}
     void release(gfx::Device&){}
 #else
@@ -61,17 +69,33 @@ struct VividHumans {
         std::vector<render::float3> path;std::vector<float> along;
         float floorY=0,speed=1.2f,offset=0,lapLength=0;std::vector<Stop> stops;
         render::float3 head{0,0,0};float yaw=0;
+        std::vector<render::ModelVertex> base;   // bind vertices for the facial stream (until publish)
     };
+    using Prepared=std::vector<std::unique_ptr<Human>>;
     std::vector<std::unique_ptr<Human>> humans;
+    struct Retired {std::vector<std::unique_ptr<Human>> humans;uint64_t fence=0;int polls=0;};
+    std::vector<Retired> retired;
+    std::future<Prepared> job;
+    Json spec;
+    std::string cell;                     // streaming cell the humans follow ("" = always resident)
+    int publications=0,releases=0;
     gfx::Device* device=nullptr;
     Json audit=Json::array();
 
     static render::float3 v3(const Json& j,render::float3 f){return j.isArray()&&j.size()==3?render::float3{float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())}:f;}
 
-    void load(gfx::Device& d,const Json& config) {
+    // Recipe parse; builds now unless the humans follow a streaming cell (`streamed`).
+    void load(gfx::Device& d,const Json& config,bool streamed=false) {
         if(!config.has("vivid"))return;
         device=&d;
-        const auto& v=config["vivid"];
+        spec=config["vivid"];
+        cell=spec.getStr("cell");
+        if(!streamed)cell.clear();
+        if(cell.empty())publish(d,prepare(spec));
+    }
+    // CPU half (worker-safe): authoring transaction, procedural asset, clips, paths.
+    static Prepared prepare(const Json& v) {
+        Prepared out;
         const std::string q=v.getStr("groomQuality","medium");
         const auto quality=q=="low"?vivid::GroomQuality::Low:q=="high"?vivid::GroomQuality::High:vivid::GroomQuality::Medium;
         for(const auto& e:v["humans"].items()) {
@@ -116,25 +140,68 @@ struct VividHumans {
                 h->bodyIdle=vivid::humanBustIdleClip(m,h->asset.rig.head,h->idle.seed);
                 h->model=render::mat4::translate(h->head)*render::mat4::rotateY(h->yaw)*render::mat4::scale({h->scale,h->scale,h->scale});
             }
-            // GPU: head with a CPU facial morph stream (works on every backend), static groom cards.
-            const std::vector<render::ModelVertex> base=m.vertices;
+            h->base=m.vertices;
+            out.push_back(std::move(h));
+        }
+        return out;
+    }
+    // Owner-thread half: GPU upload, CPU facial morph stream (works on every backend), static groom.
+    void publish(gfx::Device& d,Prepared prepared) {
+        const bool firstAudit=audit.size()==0;
+        for(auto& h:prepared) {
+            auto& m=*h->asset.head;
             if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
             h->stream=std::make_unique<vivid::CpuActorStream>();
-            if(!h->stream->initialize(d,m,h->asset.facialShapes,base))
+            if(!h->stream->initialize(d,m,h->asset.facialShapes,h->base))
                 throw std::runtime_error("vivid "+h->id+": "+h->stream->lastError());
+            h->base.clear();h->base.shrink_to_fit();
             if(h->asset.hair&&!render::uploadModel(d,*h->asset.hair))throw std::runtime_error("vivid "+h->id+": groom upload failed");
-            Json a=Json::object();
-            a.set("id",Json::string(h->id));a.set("kind",Json::string(h->figure?"figure":"bust"));
-            a.set("vertices",Json::number(int64_t(base.size())));a.set("facialTargets",Json::number(int64_t(h->asset.facialShapes.targets())));
-            a.set("facialRoutes",Json::number(int64_t(h->asset.facialBinding.routes())));
-            a.set("hairTriangles",Json::number(int64_t(h->asset.groom.triangleCount())));
-            a.set("scale",Json::number(double(h->scale)));
-            if(h->figure){a.set("lapMeters",Json::number(double(h->lapLength)));a.set("walkClipChannels",Json::number(int64_t(h->walk.channels.size())));}
-            audit.push(a);
-            std::fprintf(stderr,"VIVID %s (%s): %zu vertices, %zu facial targets, %zu hair triangles\n",h->id.c_str(),
-                         h->figure?"figure":"bust",base.size(),h->asset.facialShapes.targets(),h->asset.groom.triangleCount());
+            if(firstAudit) {
+                Json a=Json::object();
+                a.set("id",Json::string(h->id));a.set("kind",Json::string(h->figure?"figure":"bust"));
+                a.set("vertices",Json::number(int64_t(m.vertices.size())));a.set("facialTargets",Json::number(int64_t(h->asset.facialShapes.targets())));
+                a.set("facialRoutes",Json::number(int64_t(h->asset.facialBinding.routes())));
+                a.set("hairTriangles",Json::number(int64_t(h->asset.groom.triangleCount())));
+                a.set("scale",Json::number(double(h->scale)));
+                if(!cell.empty())a.set("cell",Json::string(cell));
+                if(h->figure){a.set("lapMeters",Json::number(double(h->lapLength)));a.set("walkClipChannels",Json::number(int64_t(h->walk.channels.size())));}
+                audit.push(a);
+                std::fprintf(stderr,"VIVID %s (%s): %zu facial targets, %zu hair triangles%s%s\n",h->id.c_str(),
+                             h->figure?"figure":"bust",h->asset.facialShapes.targets(),h->asset.groom.triangleCount(),
+                             cell.empty()?"":", cell ",cell.c_str());
+            }
             humans.push_back(std::move(h));
         }
+        ++publications;
+    }
+    // Follow the streaming cell (frame start, owner thread): `wanted` = the cell is loading or
+    // resident; `block` = a settled view (stills, spawn) that must be complete on its first frame.
+    void sync(gfx::Device& d,bool wanted,bool block) {
+        if(cell.empty())return;
+        collect(d,false);
+        if(wanted) {
+            if(humans.empty()&&!job.valid())job=std::async(std::launch::async,[v=spec]{return prepare(v);});
+            if(job.valid()&&(block||job.wait_for(std::chrono::seconds(0))==std::future_status::ready))publish(d,job.get());
+        } else if(!humans.empty()) {
+            // Not drawn from this frame on: this frame's fence covers every earlier use.
+            Retired r;r.fence=d.gpuSubmissionFence();r.humans=std::move(humans);humans.clear();
+            retired.push_back(std::move(r));++releases;
+        }
+    }
+    void collect(gfx::Device& d,bool final) {
+        const uint64_t completed=d.gpuCompletedFence();
+        for(auto it=retired.begin();it!=retired.end();) {
+            bool safe=it->fence&&completed>=it->fence;
+            if(!safe&&(!it->fence||final||++it->polls>600))safe=d.waitForResourceIdle()||final;
+            if(!safe){++it;continue;}
+            for(auto& h:it->humans)releaseHuman(d,*h);
+            it=retired.erase(it);
+        }
+    }
+    static void releaseHuman(gfx::Device& d,Human& h) {
+        if(h.stream)(void)h.stream->shutdownAfterIdle();
+        if(h.asset.head)render::releaseModel(d,*h.asset.head);
+        if(h.asset.hair)render::releaseModel(d,*h.asset.hair);
     }
     static void buildPath(Human& h,const Json& p) {
         std::vector<render::float3> pts;
@@ -258,14 +325,10 @@ struct VividHumans {
         }
     }
     void release(gfx::Device& d) {
-        if(humans.empty())return;
-        (void)d.waitForResourceIdle();
-        for(auto& h:humans) {
-            if(h->stream)(void)h->stream->shutdownAfterIdle();
-            if(h->asset.head)render::releaseModel(d,*h->asset.head);
-            if(h->asset.hair)render::releaseModel(d,*h->asset.hair);
-        }
-        humans.clear();
+        if(job.valid())job.wait();
+        if(!humans.empty()){Retired r;r.humans=std::move(humans);humans.clear();retired.push_back(std::move(r));}
+        if(!retired.empty())(void)d.waitForResourceIdle();
+        collect(d,true);
     }
 #endif
 };

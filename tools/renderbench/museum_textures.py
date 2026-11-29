@@ -214,8 +214,8 @@ def _smudges(w, h, rng, count, centers, ss=2):
         a = rng.random() * math.pi
         L = rng.uniform(0.012, 0.035) * W
         d.line([(x - math.cos(a) * L / 2, y - math.sin(a) * L / 2), (x + math.cos(a) * L / 2, y + math.sin(a) * L / 2)],
-               fill=int(rng.uniform(80, 200)), width=int(rng.uniform(0.004, 0.009) * W))
-    img = img.filter(ImageFilter.GaussianBlur(ss * 2.5)).resize((w, h), Image.LANCZOS)
+               fill=int(rng.uniform(50, 150)), width=max(2, int(rng.uniform(0.002, 0.006) * W)))
+    img = img.filter(ImageFilter.GaussianBlur(ss * 5.0)).resize((w, h), Image.LANCZOS)
     return np.asarray(img, np.float32) / 255
 
 
@@ -231,11 +231,11 @@ def scuff_decal(name="wear_scuff", size=1024, seed=5):
     along = lambda g: math.pi / 2 + g.normal(0, 0.35) if g.random() < 0.8 else g.random() * math.pi
     s = _strokes(size, size, rng, 110, centers, (0.02 * size, 0.12 * size), (0.6, 1.4), along)
     hair = _strokes(size, size, rng, 160, centers, (0.01 * size, 0.05 * size), (0.4, 0.8), along)
-    sm = _smudges(size, size, rng, 14, centers)
+    sm = _smudges(size, size, rng, 9, centers)
     scratch = np.clip(s * 0.9 + hair * 0.45, 0, 1)
     dull = 0.10 * mask * (0.5 + edge)                            # foot-traffic dulling haze
-    a = np.clip(mask * np.maximum(np.maximum(scratch * 0.75, sm * 0.45), dull), 0, 1)
-    col = np.where((sm * 0.45 > scratch * 0.75)[..., None], 0.035, 0.42)
+    a = np.clip(mask * np.maximum(np.maximum(scratch * 0.75, sm * 0.35), dull), 0, 1)
+    col = np.where((sm * 0.35 > scratch * 0.75)[..., None], 0.035, 0.42)
     col = np.broadcast_to(col, (size, size, 3)).copy()
     col[..., 2] *= 0.96
     return _save(f"{name}.png", np.concatenate([ms.srgb(col), a[..., None]], -1), "RGBA")
@@ -249,7 +249,7 @@ def walkway_decal(name="wear_walkway", w=512, h=2048, seed=6):
     across = _smooth(0.0, 0.35, u) * _smooth(1.0, 0.65, u)
     var = _noise(w, h, 3, 4, base=512)
     mask = across[None, :] * (0.55 + 0.45 * var)
-    centers = [(0.5, k / 8 + 0.0625, 0.08) for k in range(8)]
+    centers = [(0.5, k / 8 + 0.0625, 0.16) for k in range(8)]
     along = lambda g: math.pi / 2 + g.normal(0, 0.18)
     s = _strokes(w, h, rng, 260, centers, (0.02 * h, 0.08 * h), (0.6, 1.3), along, wrap_v=True)
     hair = _strokes(w, h, rng, 300, centers, (0.008 * h, 0.03 * h), (0.4, 0.8), along, wrap_v=True)

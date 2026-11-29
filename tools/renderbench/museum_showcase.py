@@ -556,10 +556,6 @@ def build(with_strata=True):
         tag = f"{kind}{int(round(math.degrees(th)))}_{fy:g}"
         arch.add(f"Portal_{tag}", frame, M(arch, "frame"))
         arch.add(f"Threshold_{tag}", sill, M(arch, "stone"))
-    # Hall exteriors (two stacks: halls 1/3/5 at 0 rad, halls 2/4 at pi) seen from the roof.
-    for th, top in ((0.0, A.HALL_FLOORS[4] + ROOM_H + A.EXT_T), (math.pi, A.HALL_FLOORS[3] + ROOM_H + A.EXT_T)):
-        v = ROOM_V + A.EXT_T
-        arch.add(f"HallTower{int(math.degrees(th))}", A.exterior_shell(th, A.GROUND_Y - 0.03, top, -v, v, ROOM_U1 + A.EXT_T), M(arch, "blocksDark"))
     # Planter in the centre: stone rim, soil; the TerraWeave tree and grass stand on it.
     stone, soil = A.planter()
     arch.add("Planter", stone, M(arch, "stone"))
@@ -865,6 +861,7 @@ def build(with_strata=True):
                          "emissive": [{"model": f, "node": n} for f, n in sorted(room_nodes.get(hall["id"], ()))], "on": True})
 
     tris_arch = arch.write(OUT / "museum.gltf")
+    split_detail_by_hall(detail)          # streaming: per-hall detail_<hall>.gltf, cells in STREAM_CELLS
     tris_detail = detail.write(OUT / "detail.gltf")
     # Surroundings: paved plaza and meadow hills to the horizon (draw-only, not collision).
     land = Scene()
@@ -930,7 +927,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         "model": "museum.gltf",
         "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 450,
         "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 4.5,
-        "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.08, 0.075, 0.07],
+        "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.14, 0.13, 0.12],
         "clearColor": [0.55, 0.68, 0.85],
         # Distance haze over the landscape (exp(-d * density)): ~3 % at 20 m, ~45 % at 360 m.
         "fogDensity": 0.0016, "fogColor": [0.74, 0.8, 0.88],
@@ -963,8 +960,10 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
                  "speedDown": 2.2, "compensation": 0.0, "centerWeight": 0.4, "centerRadius": 0.45,
                  "highlightRejection": 0.3},
-                {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 48, "thickness": 0.15,
-                 "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.12, "roughness": 0.4},
+                # One recipe for both SSR paths: this post pass (floors, sees alpha-blended glass) and the
+                # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
+                {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
+                 "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.1, "roughness": 0.25},
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
                 {"type": "temporalResolve", "minQuality": "high", "historyWeight": 0.88},
                 {"type": "colorGrade", "contrast": 1.1, "saturation": 1.08, "temperature": 0.02},
@@ -989,7 +988,93 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         if key in r:
             raise SystemExit(f"room module recipe key {key!r} collides with the museum recipe")
         r[key] = value
+    add_streaming(r, with_strata)
     return r
+
+
+# ----------------------------------------------------------------------------------- streaming
+
+STREAM_CELLS = []   # filled by split_detail_by_hall: (hall name, model id, file, bounds, portal)
+
+
+def hall_bounds(theta, fy, u1=None, half=None, height=None):
+    """World AABB of a hall (door face at u = ROOM_U0 - 0.35, back wall at ROOM_U1); hall 6 passes its own
+    end, half width and height."""
+    u1, half, height = u1 or ROOM_U1, half or ROOM_V, height or ROOM_H
+    pts = [to_world(u, y, v, theta) for u in (ROOM_U0 - 0.35, u1) for y in (fy, fy + height) for v in (-half, half)]
+    return [round(min(p[k] for p in pts), 3) for k in range(3)], [round(max(p[k] for p in pts), 3) for k in range(3)]
+
+
+def _copy_object(dst, src, obj):
+    """Add one object of Scene `src` to Scene `dst` with its material and only the textures it uses."""
+    m = json.loads(json.dumps(src.materials[obj[2]]))
+    for slot in (m.get("pbrMetallicRoughness", {}), m):
+        for key in ("baseColorTexture", "metallicRoughnessTexture", "normalTexture", "emissiveTexture"):
+            if key in slot:
+                slot[key] = dict(slot[key], index=dst.tex(src.images[slot[key]["index"]])["index"])
+    if m["name"] not in dst.mat_index:
+        dst.materials.append(m); dst.mat_index[m["name"]] = len(dst.materials) - 1
+    dst.add(obj[0], obj[1], dst.mat_index[m["name"]], obj[3], obj[4])
+
+
+def streamed_halls():
+    """(name, theta, floor, bounds) of every hall with its own streaming cell: the five themed halls and
+    hall 6 ("range": animation front area + range lane; cell id hall-range, shared by its room modules)."""
+    out = [(name, th, fy, hall_bounds(th, fy)) for name, th, fy in HALLS]
+    th6, fy6 = A.HALL_ANGLES[5], A.HALL_FLOORS[5]
+    out.append(("range", th6, fy6, hall_bounds(th6, fy6, R_W + A.HALL_DEPTH[5], A.HALL_HALF[5], A.HALL_HEIGHT[5])))
+    return out
+
+
+def split_detail_by_hall(detail):
+    """Move every detail object standing inside a hall into that hall's own glTF (streamed with the
+    hall); the rest (atrium: ramp glass, handrail LED) stays in detail.gltf, always resident, and
+    keeps only the materials and textures it still uses."""
+    for name, th, fy, (lo, hi) in streamed_halls():
+        inside = lambda t: all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
+        part = Scene()
+        for obj in detail.objects:
+            if inside(obj[3]):
+                _copy_object(part, detail, obj)
+        if not part.objects:
+            continue
+        file = f"detail_{name}.gltf"
+        part.write(OUT / file)
+        door = to_world(ROOM_U0 - 0.35, fy, 0, th)
+        STREAM_CELLS.append((name, f"detail-{name}", file, (lo, hi), (door, to_world(-1, 0, 0, th))))
+    in_any_hall = lambda t: any(all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
+                                for _, _, _, (lo, hi) in streamed_halls())
+    rest = Scene()
+    for obj in detail.objects:
+        if not in_any_hall(obj[3]):
+            _copy_object(rest, detail, obj)
+    detail.images, detail.textures, detail.materials, detail.mat_index, detail.objects = \
+        rest.images, rest.textures, rest.materials, rest.mat_index, rest.objects
+
+
+def add_streaming(r, with_strata):
+    """Recipe "streaming" block (apps/renderbench/BenchStreaming.h): one cell per hall, seen only
+    through its door (portal plane). Distances are to the hall box; prefetch early enough that the
+    content is resident before it can be seen through the door from the ramp or the atrium."""
+    cells = []
+    for name, model_id, file, (lo, hi), (door, normal) in STREAM_CELLS:
+        r["models"].append({"id": model_id, "path": file, "bake": False})
+        cells.append({"id": f"hall-{name}", "bounds": {"min": lo, "max": hi},
+                      "portal": {"point": [round(x, 3) for x in door], "normal": [round(x, 3) for x in normal]},
+                      "prefetchDistance": 26, "unloadDistance": 34, "minResidentSeconds": 3, "models": [model_id]})
+    if with_strata:
+        th, fy = HALLS[4][1], HALLS[4][2]
+        cell = next((c for c in cells if c["id"] == "hall-strata"), None)
+        if cell is None:
+            lo, hi = hall_bounds(th, fy)
+            cell = {"id": "hall-strata", "bounds": {"min": lo, "max": hi},
+                    "portal": {"point": [round(x, 3) for x in to_world(ROOM_U0 - 0.35, fy, 0, th)],
+                               "normal": [round(x, 3) for x in to_world(-1, 0, 0, th)]},
+                    "minResidentSeconds": 3, "models": []}
+            cells.append(cell)
+        cell.update(geometryScene=True, prefetchDistance=30, unloadDistance=38)   # ~1.4 M triangles: start earlier
+    if cells:
+        r["streaming"] = {"enabled": True, "lookaheadSeconds": 1.5, "publishPerFrame": 1, "cells": cells}
 
 
 def tour(cameras):

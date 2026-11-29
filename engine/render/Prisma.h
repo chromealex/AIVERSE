@@ -438,6 +438,8 @@ public:
     // PostProcess
     bool active() const override;
     bool linearScene() const override { return hdrFrame_; }
+    // The authored "screenSpaceReflections" effect (enabled, intensity > 0) also tunes the forward SSR.
+    bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override;
     bool hdrRequested() const;
     // Pure read-only requested/capability/last-frame diagnostic. No GPU
     // programs, textures, or temporal histories are allocated by this query.
