@@ -141,6 +141,14 @@ int main() {
     CHECK(tables.instances().slotOf(600) == s300);
     CHECK(tables.instances().capacity() == 5);
 
+    // rt/accel RtScene order (userId == TLAS position) -> stable slots via the remap.
+    {
+        const uint64_t order[] = {600, 100, 999, 500};
+        CHECK(tables.setTlasOrder(order) == 1);
+        const auto& remap = tables.remap();
+        CHECK(remap.size() == 4 && remap[0] == tables.instances().slotOf(600) && remap[1] == s100 &&
+              remap[2] == kRtNoSlot && remap[3] == tables.instances().slotOf(500));
+    }
     // Rejections: zero id, duplicate id in one frame.
     std::vector<RtDrawObject> bad = more;
     bad.push_back(object(0, 0, 0));

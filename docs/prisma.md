@@ -4302,3 +4302,20 @@ Declare 1–12 named targets and one producer per target. A target's optional di
 SpectraFX additive emitters and trails accept `blendSpace:"display"`; the default is `linear`. Renderer3D replays prepared particle geometry after PRISMA tone mapping and before HUD, using original scene depth. PRISMA remains the only tone-map owner. Source alpha, fog and opaque occlusion remain active; display contributions do not feed HDR bloom/exposure or temporal effects. Other blend modes reject display space. GPU-only execution must reject this mode; ordinary graph routing uses CPU presentation.
 
 Actual Metal pixel cases and the three-scene Metal/WebGL example are retained under `docs/evidence/issues-additive-metal-20261127` and `docs/evidence/issues-material-effects-{metal,web}-20261127`. Windows/Vulkan and mobile hardware remain unverified. Main integration and publication are separate final steps. See `demos/material-effects` and `docs/particles.md`.
+
+## RT reflections, stages 2–3 — hit materials and shared surface G-buffer (2026-11-29, rt/materials)
+
+`screenSpaceReflections` gains three parameters: `surfaceGBuffer` (0 default, 1 = request the shared surface
+G-buffer), `roughCutoff` (0.8) and `metallicBoost` (1). With `surfaceGBuffer: 1` on an HDR frame,
+`Prisma::wantsSurfaceGBuffer()` asks Renderer3D for the G-buffer; the opaque model pass is then drawn in an MRT
+pass over the same scene colour/depth and also writes `SurfaceGBuffer.h` (RGBA16F: octahedral world normal,
+roughness, metallic; zero where no model surface). SSR uses that normal per pixel (depth reconstruction stays
+the fallback on terrain, lit meshes, sky), fades reflections out above `roughCutoff` and reflects metals at full
+intensity (`metallicBoost`). `PrismaStats::ssrSurfaceGBuffer` reports use. The G-buffer variant is derived from
+the current `kSsr` text at build time (`gbuffer::prismaSsrBody`), so the depth recipe exists once. Without the
+parameter nothing is allocated and model shader sources are byte-identical.
+
+Example: `"postfx": {"effects": [{"type": "screenSpaceReflections", "surfaceGBuffer": 1}]}`.
+Native consumers (stage 4 RT pass) call `Renderer3D::setSurfaceGBufferRequested(true)` and read
+`Renderer3D::surfaceGBuffer()`. RT hit materials (`RtMaterials.h`, `RtHitShading.h`) and bindless texture tables
+(`gfx::Device::createTextureTable`) are described in `docs/handoffs/rt-materials-2026-11-29.md`.

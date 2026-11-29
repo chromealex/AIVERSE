@@ -52,6 +52,9 @@ public:
     bool temporalShadowResolve() const override { return running_ && legacyTemporal_; }
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
+    // Shared surface G-buffer: forwarded to the wrapped Prisma (its SSR is the consumer).
+    bool wantsSurfaceGBuffer() const override { return post_ && post_->wantsSurfaceGBuffer(); }
+    void acceptSurfaceGBuffer(gfx::TextureHandle t, int w, int h) override { if (post_) post_->acceptSurfaceGBuffer(t, w, h); }
     bool running() const { return running_; }
     // In lighting-only mode, no second temporal history, jitter or resolver
     // is owned by this wrapper; Prisma performs the sole final resolve.

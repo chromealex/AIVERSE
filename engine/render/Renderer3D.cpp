@@ -313,6 +313,8 @@ void Renderer3D::shutdown() {
     lineVB_=triVB_={};
     retireRenderTargets(sceneSelectionMask_);
     sceneSelectionMask_={};
+    retireRenderTargets(surfaceGBuffer_);
+    surfaceGBuffer_={}; surfaceGBufferW_=surfaceGBufferH_=0; surfaceGBufferStatus_={};
     if (sceneSelectionTriangle_.valid()) dev_->destroyBuffer(sceneSelectionTriangle_);
     sceneSelectionTriangle_={};
     if (sceneSelectionPrimitiveMaskPipe_.valid())
@@ -930,6 +932,7 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     // Renderer-owned scene/render targets (NOT shared by Prisma).
     addTexture(shadowMap_,nullptr);
     addTexture(sceneSelectionMask_,nullptr);
+    addTexture(surfaceGBuffer_,nullptr);   // only while a surface G-buffer is requested
     addTexture(dummyDepth_,nullptr);
     addTexture(dummyHeight_,nullptr);
     addTexture(white_,nullptr);
@@ -2412,7 +2415,13 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // only the *first* main-camera opaque pass so a triangle is not counted
     // twice when the same visible surface is drawn for another target.
     const uint32_t opaqueStart = profile_.triangles[1];
+    // Shared surface G-buffer (SurfaceGBuffer.h): only on request, the opaque models move into an
+    // MRT pass over the same colour/depth (loaded), then the open pass resumes without clears.
+    const gfx::TextureHandle opaqueColor = capture ? sceneColor_ : mainPass.colorTarget;
+    const gfx::TextureHandle opaqueDepth = capture ? sceneDepth_ : mainPass.depthTarget;
+    const bool gbufferPass = beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     renderModels(1);
+    if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
     modelSubmissionMainEncoded_=true;
@@ -2610,6 +2619,72 @@ void Renderer3D::renderSelectionOutline(const gfx::PassDesc& mainPass,
     dev_->setTexture(0, sceneSelectionMask_);
     dev_->draw(3);
     ++drawCalls_;
+}
+
+
+// ---- Shared surface G-buffer (rt/materials stage 3, SurfaceGBuffer.h).
+bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h) {
+    SurfaceGBufferStatus& st = surfaceGBufferStatus_;
+    st = {};
+    st.requested = surfaceGBufferRequested_ || (post_ && post_->wantsSurfaceGBuffer());
+    if (!st.requested) {
+        // Nobody asks: no texture is kept (zero memory), no pass split, unchanged shaders.
+        if (surfaceGBuffer_.valid()) { retireRenderTargets(surfaceGBuffer_); surfaceGBuffer_ = {}; surfaceGBufferW_ = surfaceGBufferH_ = 0; }
+        return false;
+    }
+    auto refuse = [&](const char* why) { st.reason = why; if (post_) post_->acceptSurfaceGBuffer({}, 0, 0); return false; };
+    if (!hdrFrame_) return refuse("surface G-buffer needs an HDR (RGBA16F) post-process scene target");
+    if (surfaceGBufferBroken_) return refuse("surface G-buffer model pipeline unavailable (see modelError)");
+    if (!dev_->supportsRenderTargetPasses()) return refuse("device has no multi-target render passes");
+    if (!color.valid() || !depth.valid() || w <= 0 || h <= 0) return refuse("scene renders directly to the screen");
+    if (!surfaceGBuffer_.valid() || surfaceGBufferW_ != w || surfaceGBufferH_ != h) {
+        gfx::TextureDesc td;
+        td.width = w; td.height = h;
+        td.format = gfx::PixelFormat::RGBA16F;
+        td.renderTarget = true;
+        td.filter = gfx::Filter::Nearest;
+        td.label = "surface G-buffer (oct normal, roughness, metallic)";
+        const gfx::TextureHandle next = dev_->createTexture(td);
+        if (!next.valid()) return refuse("surface G-buffer allocation failed");
+        if (surfaceGBuffer_.valid()) retireRenderTargets(surfaceGBuffer_);
+        surfaceGBuffer_ = next; surfaceGBufferW_ = w; surfaceGBufferH_ = h;
+    }
+    gfx::RenderTargetPassDesc mrt;
+    mrt.colorCount = 2;
+    mrt.colors[0].texture = color; mrt.colors[0].clear = false;
+    mrt.colors[1].texture = surfaceGBuffer_; mrt.colors[1].clear = true;
+    mrt.depth.texture = depth; mrt.depth.clear = false;
+    dev_->endPass();
+    if (!dev_->beginRenderTargets(mrt)) {
+        // Failure leaves no pass open: resume the scene pass exactly as before (no clears).
+        gfx::PassDesc resume; resume.colorTarget = color; resume.depthTarget = depth;
+        resume.clearColorEnabled = false; resume.clearDepthEnabled = false;
+        dev_->beginPass(resume);
+        dev_->setViewport({0, 0, w, h});
+        uploadFrameUniforms(false);
+        bindShadowMap(0);
+        return refuse("multi-target pass rejected by the device");
+    }
+    dev_->setViewport({0, 0, w, h});
+    // A new render encoder starts without bindings (Metal): restore the frame state models read.
+    uploadFrameUniforms(false);
+    bindShadowMap(0);
+    surfaceGBufferPass_ = true;
+    return true;
+}
+
+void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h) {
+    surfaceGBufferPass_ = false;
+    dev_->endPass();
+    gfx::PassDesc resume; resume.colorTarget = color; resume.depthTarget = depth;
+    resume.clearColorEnabled = false; resume.clearDepthEnabled = false;
+    dev_->beginPass(resume);
+    dev_->setViewport({0, 0, w, h});
+    uploadFrameUniforms(false);
+    bindShadowMap(0);
+    surfaceGBufferStatus_.written = true;
+    surfaceGBufferStatus_.width = w; surfaceGBufferStatus_.height = h;
+    if (post_) post_->acceptSurfaceGBuffer(surfaceGBuffer_, w, h);
 }
 
 } // namespace aiverse::render

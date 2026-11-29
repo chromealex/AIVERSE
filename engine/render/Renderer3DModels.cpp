@@ -1,6 +1,7 @@
 // Renderer3D: models (PBR materials, GPU skinning, alpha modes) — shader permutations, culling,
 // sorting and the per-draw uniform blocks. See ModelShaders.h for the uniform layouts.
 #include "RtMaterials.h"
+#include "SurfaceGBuffer.h"
 #include "Renderer3D.h"
 #include "BspVisibility.h"
 #include "../gfx/GpuTier.h"
@@ -425,6 +426,7 @@ void Renderer3D::retireModelPrograms() {
     // Pending native compiler jobs own their own cancellation semantics.
     // They are never mistaken for completed shader handles.
     pendingModelPipes_.clear();
+    surfaceGBufferBroken_ = false;   // new shader generation: retry the MRT permutation
     pendingColorWarms_.clear(); // invalidated pipeline handles must not be polled
     failedColorWarms_.clear(); // failures belong to this retired pipeline generation
     modelPipes_.clear();
@@ -470,6 +472,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool twoSided = !outline && it.mat->doubleSided;
     const bool giPhase = phase == 1 || phase == 2;
     const bool surfaceCapture=lumaSurfaceCapture_ && giPhase;
+    // Surface G-buffer MRT permutation: only inside Renderer3D's split opaque model pass.
+    const bool gbufferMrt=surfaceGBufferPass_ && phase == 1;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
     const bool lightmap = giPhase && it.gi == 1, probes = giPhase && it.gi == 2;
     // tex13 is Shader Graph's first sampler; opt-in GI and graph materials
@@ -514,10 +518,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const ModelShaderKey skey{shaderKey, selectedGraph};
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt};
     const auto blendMode=blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -709,8 +713,19 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelError_ = "model virtual-texture shader insertion failed";
             return {};
         }
+        // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
+        // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
+        if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || !gbuffer::injectModelMsl(msl))) {
+            modelError_ = "surface G-buffer model shader injection failed";
+            ShaderEntry failedEntry;
+            failedEntry.failed = true;
+            modelShaders_.push_back({skey, failedEntry});
+            modelPipes_.push_back({pkey, {}});
+            return {};
+        }
         gfx::ShaderDesc sd;
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
+        sd.linearTarget = gbufferMrt;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
         // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
         sd.uniformSlots = dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment) ? 7 : (shadow ? 5 : 6);
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :
@@ -774,6 +789,12 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.colorWrite = false;
         }
         pd.label = shadow ? "model shadow" : outline ? "model outline" : depthAfter ? "model depth" : "model";
+        if (gbufferMrt) {
+            pd.colorFormat = gfx::PixelFormat::RGBA16F;
+            pd.colorAttachmentCount = 2;
+            pd.additionalColorFormats[0] = gfx::PixelFormat::RGBA16F;
+            pd.label = "model + surface G-buffer";
+        }
         if (warmingPipelines_) {
             auto job=dev_->createPipelineAsync(pd);
             if (!job(ph)) { pendingModelPipes_.push_back({pkey,std::move(job)}); warmingPending_=true; return {}; }
@@ -2104,6 +2125,9 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     const bool instanced = count > 1;
     gfx::PipelineHandle ph = modelPipeline(it, phase, instanced, gpuInstances, instancePalette);
+    // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
+    // from the next frame on instead of dropping models every frame.
+    if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) surfaceGBufferBroken_ = true;
     if (!ph.valid()) return false;
     if (!(ph == currentPipe_)) {
         dev_->setPipeline(ph); currentPipe_ = ph;
@@ -4005,7 +4029,7 @@ void Renderer3D::renderModels(int phase) {
         }
     }
     if (phase == 1 && geometryMainView_ && !auxiliaryModelPass_ &&
-        !drawCallDebug_ && gpuModelCommandsReady_) {
+        !drawCallDebug_ && gpuModelCommandsReady_ && !surfaceGBufferPass_) {
         for (auto& group : gpuEncodedBatches_) {
             if (group.items.size() < 2) continue;
             // A region/atlas revision may have swapped after compute
@@ -4614,6 +4638,7 @@ void Renderer3D::drawGeometryBatch(const uint32_t* items, uint32_t count, int ph
     for (auto [begin,length] : runs) { it.firstIndex = begin; it.indexCount = length; drawModelBatch(items,count,phase); }
     it.firstIndex = first; it.indexCount = indices;
 }
+
 // RT materials adapter (rt/materials stage 2): the frame's model items as TLAS draw objects. Only
 // geometry the BLAS can represent from its vertex buffer: rigid items or a per-instance deformed
 // vertex stream; GPU-skinned/morphed/baked items are skipped until rt/accel deforms them.

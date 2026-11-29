@@ -1764,6 +1764,9 @@ public:
             pipeline.desc.depthOnly || shaderAssets_->strict() ||
             device_.argumentBuffersSupport < MTLArgumentBuffersTier2) return;
         const auto& src = shader->source;
+        // Surface G-buffer MRT model permutation (SurfaceGBuffer.h): conventional draws only.
+        if (pipeline.desc.colorAttachmentCount > 1 ||
+            src.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos) return;
         if(src.find("#define DYNAMIC_GI 1")!=std::string::npos &&
            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos) return;
         if (src.find("#define AIVERSE_MODEL_SSR 1") == std::string::npos ||

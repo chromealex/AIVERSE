@@ -296,6 +296,17 @@ bool RtSceneTables::uploadTable(gfx::Device& dev, gfx::BufferHandle& buffer, siz
     return true;
 }
 
+uint32_t RtSceneTables::setTlasOrder(std::span<const uint64_t> ids) {
+    std::vector<uint32_t> next(ids.size(), kRtNoSlot);
+    uint32_t missing = 0;
+    for (size_t i = 0; i < ids.size(); ++i) {
+        next[i] = instances_.slotOf(ids[i]);
+        if (next[i] == kRtNoSlot) ++missing;
+    }
+    if (next != remap_) { remap_ = std::move(next); remapDirty_ = true; }
+    return missing;
+}
+
 bool RtSceneTables::upload(gfx::Device& dev, uint32_t textureTableCapacity) {
     memory_.uploadedBytesLastFrame = 0;
     if (gpuDevice_ && gpuDevice_ != &dev) { reason_ = "RT tables belong to another device"; return false; }
@@ -323,6 +334,12 @@ bool RtSceneTables::upload(gfx::Device& dev, uint32_t textureTableCapacity) {
         !uploadTable(dev, instanceBuffer_, instanceCapacityBytes_, inst.data(), sizeof(RtInstanceGpu), inst.size(),
                      instances_.takeDirtyRanges(), "RT instance table"))
         return false;
+    if (remapDirty_ && !remap_.empty()) {
+        if (!uploadTable(dev, remapBuffer_, remapCapacityBytes_, remap_.data(), sizeof(uint32_t), remap_.size(),
+                         {RtRange{0, uint32_t(remap_.size())}}, "RT TLAS order remap"))
+            return false;
+        remapDirty_ = false;
+    }
     memory_.materialBytes = materialCapacityBytes_;
     memory_.instanceBytes = instanceCapacityBytes_;
     memory_.textureTableEntries = tableCapacity_;
@@ -333,6 +350,8 @@ bool RtSceneTables::upload(gfx::Device& dev, uint32_t textureTableCapacity) {
 void RtSceneTables::releaseGpu(gfx::Device& dev) {
     if (materialBuffer_.valid()) dev.destroyBuffer(materialBuffer_);
     if (instanceBuffer_.valid()) dev.destroyBuffer(instanceBuffer_);
+    if (remapBuffer_.valid()) dev.destroyBuffer(remapBuffer_);
+    remapBuffer_ = {}; remapCapacityBytes_ = 0; remap_.clear(); remapDirty_ = false;
     if (textureTable_.valid()) dev.destroyTextureTable(textureTable_);
     materialBuffer_ = instanceBuffer_ = {};
     textureTable_ = {};
