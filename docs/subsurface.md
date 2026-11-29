@@ -122,14 +122,26 @@ previous main on GLES3 and Vulkan (`subsurface_frame` with `AIVERSE_SSS_BASELINE
 
 ## Ray tracing
 
-RT hit shading (`RtHitShading.h`) does not evaluate the block yet: it waits for `rt/shading-complete` in
-main (stage 4 of `docs/handoffs/subsurface-2026-11-29.md`).
+RT reflection hits evaluate the same block: `RtMaterialGpu` (176 bytes) carries the five rows after the PBR
+fields, `RtSurface::sss` holds them at the hit, and the hit shading (`RtHitShading.h`, `RtReflectionShaders.h`,
+`RtReflectionShadersMetal.h`) calls the shared core of `SubsurfaceShaders.h` (`AIVERSE_GLSL/MSL_SUBSURFACE_CORE`
+and `_LOCAL`, the functions the model shader uses):
+
+- sun: thin split with the far side's visibility from a shadow ray started below the surface (shadowRays on),
+  wrap + backlight; there is no sun shadow map at a hit, so `volume` uses the constant path thickness / 2;
+- local lights: `aiverseSssLocal` with the hit's light block (per-pixel lights or the static grid);
+- ambient: the far hemisphere / environment band for thin sheets.
+
+The thickness texture is not read at hits (constant thickness). Materials without a block have all-zero rows
+and skip the code (one branch per hit).
 
 ## Tests
 
 - `subsurface` (`aiverse_subsurface_tests <repo>`): presets, JSON, legacy packing, material resolution,
   batching keys, glTF extensions, graph outputs, injection anchors and every SUBSURFACE permutation compiled
   as GLSL ES 3.00, GLSL 3.30 and Vulkan SPIR-V. The MSL twin is checked as text (Metal compiler: Mac only).
+- `rt_material_tables` (ABI 176 B, rows), `rt_shader_compile` (RT kernel with the core).
 - `subsurface_frame_gles3`, `subsurface_frame_vulkan`: back-lit leaf in the tint colour, lamp behind the leaf
-  (per-pixel lights and static light grid), wax thin vs thick, former frames byte-identical.
+  (per-pixel lights and static light grid), wax thin vs thick, former frames byte-identical; on Vulkan with ray
+  query, a back-lit leaf seen in a ray-traced mirror floor glows like the leaf itself.
   `AIVERSE_SSS_EVIDENCE_DIR=<dir>` writes the preset comparison captures.

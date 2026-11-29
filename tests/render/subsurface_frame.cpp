@@ -274,6 +274,68 @@ void record(const std::string& name, const Frame& f) {
 void evidence(const std::string& name, const Frame& f) {
     if (!g_evidenceDir.empty() && valid(f)) writePpm(f, g_evidenceDir + "/" + g_backend + "-" + name + ".ppm");
 }
+#if defined(AIVERSE_HAS_SUBSURFACE_BLOCK)
+// Ray-traced reflections (Vulkan ray query): a mirror floor reflecting a leaf that has the sun behind it. The hit
+// shading (RtHitShading.h / RtReflectionShaders.h) evaluates the same subsurface core as the raster shader.
+// Returns the mean luminance of the floor rows (bottom third) or -1 when RT is unavailable.
+double rtFloorLuma(gfx::Device& dev, const Material& leafMat, bool rt) {
+    Material mirror; mirror.baseColor = {1, 1, 1, 1}; mirror.metallic = 1; mirror.roughness = 0.05f; mirror.doubleSided = true;
+    std::vector<ModelVertex> fv = {vtx({-3, 0, -3}, {0, 1, 0}, 0, 0, {1, 0, 0}), vtx({3, 0, -3}, {0, 1, 0}, 1, 0, {1, 0, 0}),
+                                   vtx({3, 0, 3}, {0, 1, 0}, 1, 1, {1, 0, 0}), vtx({-3, 0, 3}, {0, 1, 0}, 0, 1, {1, 0, 0})};
+    auto floor = meshModel(std::move(fv), {0, 2, 1, 0, 3, 2}, mirror, "mirror-floor");
+    auto leafModel = leaf(leafMat);
+    if (!uploadModel(dev, *floor) || !uploadModel(dev, *leafModel)) return -1;
+    Renderer3D r;
+    if (!r.init(dev)) return -1;
+    r.setShadowQuality(ShadowQuality::Off);
+    r.setMaterialQuality(MaterialQuality::High);
+    r.lighting.fogDensity = 0;
+    r.lighting.sunDir = normalize(float3{0, 0.25f, -1});
+    r.lighting.sunIntensity = 1.2f;
+    r.lighting.sunColor = {1, 1, 1};
+    r.lighting.skyColor = {0.03f, 0.03f, 0.035f};
+    r.lighting.groundColor = {0.02f, 0.02f, 0.02f};
+    Prisma post;
+    if (!post.init(dev)) return -1;
+    post.setQuality(PrismaQuality::High);
+    std::string fx = R"([{"type":"bloom","threshold":64,"intensity":0.01})";
+    if (rt) fx += R"(,{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false,"denoise":false})";
+    fx += "]";
+    PrismaSettings ps = parsePrisma(aiverse::Json::parse("{\"effects\":" + fx + "}"), aiverse::Json());
+    ps.hdr = HdrMode::On;
+    post.setSettings(ps);
+    Camera cam; cam.target = {0, 0.3f, -0.6f}; cam.distance = 4.0f; cam.pitch = 0.42f; cam.yaw = 0;
+    cam.minDistance = 0.1f; cam.zNear = 0.05f; cam.zFar = 60; cam.fovY = 0.9f;
+    Frame out;
+    for (int f = 0; f < 6; ++f) {
+        if (f == 5) dev.captureNextFrame([&out](int w, int h, std::vector<uint8_t> px) { out.width = w; out.height = h; out.rgba = std::move(px); });
+        dev.beginFrame(kSide, kSide);
+        r.beginScene(cam, kSide, kSide);
+        ModelDraw d; d.flags = kDrawStatic;
+        d.model = floor.get(); d.persistentId = 1; r.drawModel(d);
+        d.model = leafModel.get(); d.world = mat4::translate({0, 0.75f, -1.2f}) * mat4::scale({0.6f, 0.6f, 0.6f}); d.persistentId = 2; r.drawModel(d);
+        r.render(gfx::PassDesc{}, &post);
+        r.resolvePrisma();
+        dev.endPass();
+        dev.endFrame();
+    }
+    for (int k = 0; k < 4 && out.rgba.empty(); ++k) { dev.beginFrame(kSide, kSide); dev.endFrame(); }
+    const bool rtOn = post.stats().rtReflections;
+    dev.waitForResourceIdle();
+    post.shutdown();
+    r.shutdown();
+    releaseModel(dev, *floor); releaseModel(dev, *leafModel);
+    if (!valid(out) || (rt && !rtOn)) return -1;
+    if (!g_evidenceDir.empty()) writePpm(out, g_evidenceDir + "/" + g_backend + "-rt-" + (leafMat.subsurface.mode == SubsurfaceMode::None ? "opaque" : "foliage") + (rt ? "-rt" : "-raster") + ".ppm");
+    double sum = 0; int n = 0;
+    for (int y = kSide * 2 / 3; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x, ++n) {
+            const uint8_t* p = out.rgba.data() + (size_t(y) * kSide + size_t(x)) * 4;
+            sum += (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) / 255.0;
+        }
+    return sum / n;
+}
+#endif
 } // namespace
 
 int aiverseMain(int argc, char** argv) {
@@ -419,6 +481,17 @@ int aiverseMain(int argc, char** argv) {
         record("block-wax-thin-slab", thinSlab); record("block-wax-thick-slab", thickSlab);
         evidence("wax-thin-slab", thinSlab); evidence("wax-thick-slab", thickSlab);
     }
+    // ---- ray-traced reflection of a back-lit leaf (Vulkan ray query only)
+    if (vulkan && dev->info().rayTracing && dev->textureTableCaps().supported) {
+        Material opaqueLeaf = plain; opaqueLeaf.baseColor = {0.35f, 0.7f, 0.25f, 1};
+        Material sssLeaf = opaqueLeaf; sssLeaf.subsurface = subsurfacePreset("foliage");
+        const double rtOpaque = rtFloorLuma(*dev, opaqueLeaf, true), rtSss = rtFloorLuma(*dev, sssLeaf, true);
+        const double rasterOpaque = rtFloorLuma(*dev, opaqueLeaf, false), rasterSss = rtFloorLuma(*dev, sssLeaf, false);
+        std::printf("[subsurface] RT reflection floor: opaque %.4f, foliage %.4f; raster floor: opaque %.4f, foliage %.4f\n",
+                    rtOpaque, rtSss, rasterOpaque, rasterSss);
+        check(rtOpaque >= 0 && rtSss >= 0, "RT reflections ran");
+        check((rtSss - rtOpaque) > (rasterSss - rasterOpaque) + 0.004, "the back-lit leaf glows in its ray-traced reflection");
+    } else if (vulkan) std::printf("[subsurface] RT reflection case skipped: no ray query / texture table\n");
     // ---- preset comparison captures: sphere / leaf against the sun and against the lamp
     if (!g_evidenceDir.empty())
         for (const auto& name : subsurfacePresetNames()) {

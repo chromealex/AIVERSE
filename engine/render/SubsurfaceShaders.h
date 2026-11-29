@@ -48,40 +48,77 @@ inline bool insertBefore(std::string& source, const std::string& marker, const s
 // ---------------------------------------------------------------- GLSL
 inline const char* kGlslRows = "vec4 m_eyeOptics; vec4 m_sss0; vec4 m_sss1; vec4 m_sss2; vec4 m_sss3; vec4 m_sss4; };";
 
-inline const char* kGlslFunctions = R"(
-// ---- subsurface block (SubsurfaceShaders.h)
+// Shared GLSL core (raster SUBSURFACE permutation and RT hit shading, RtHitShading.h): the block rows
+// (Subsurface.h gpuPackSubsurface) as one struct, and every subsurface formula once.
+#define AIVERSE_GLSL_SUBSURFACE_CORE R"(
+// ---- subsurface block (SubsurfaceShaders.h): c0 color.rgb strength, c1 tint.rgb wrap,
+// c2 thickness/mfp.rgb thickness, c3 thin*255 falloff g ior, c4 backlight source channel flags
+struct AiverseSss { vec4 c0; vec4 c1; vec4 c2; vec4 c3; vec4 c4; };
 // Light that crossed the material towards the viewer: tint * phase * Fresnel loss.
-vec3 aiverseSssThrough(vec3 L, vec3 V, float ndv) {
-    vec3 through = m_sss1.rgb;
-    float g = m_sss3.z;
+vec3 aiverseSssThrough(AiverseSss s, vec3 L, vec3 V, float ndv) {
+    vec3 through = s.c1.rgb;
+    float g = s.c3.z;
     if (g != 0.0) {
         float c = dot(-L, V);
         float k = 1.0 + g * g - 2.0 * g * c;
         through *= min((1.0 - g * g) / (k * sqrt(k)), 16.0);
     }
-    if (m_sss3.w > 1.0001) {
-        float f0 = (m_sss3.w - 1.0) / (m_sss3.w + 1.0); f0 *= f0;
+    if (s.c3.w > 1.0001) {
+        float f0 = (s.c3.w - 1.0) / (s.c3.w + 1.0); f0 *= f0;
         through *= 1.0 - (f0 + (1.0 - f0) * pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0));
     }
     return through;
 }
+// Backlight lobe towards the far side of the light direction L.
+float aiverseSssBack(AiverseSss s, vec3 n, vec3 L) {
+    float wrap = clamp(s.c1.w, 0.0, 1.0);
+    return pow(max(dot(-n, L), 0.0), s.c3.y > 0.0 ? s.c3.y : mix(8.0, 2.0, wrap));
+}
+// Sun scatter (before diffuse * color * sun): wrapped diffuse past the terminator (shadowed by sh) plus the
+// backlight attenuated by `transmission` (volume path) and `through`.
+vec3 aiverseSssSunScatter(AiverseSss s, vec3 n, vec3 L, float ndl, float sh, float back, vec3 transmission, vec3 through) {
+    float wrap = clamp(s.c1.w, 0.0, 1.0);
+    float wrapped = max((dot(n, L) + wrap) / (1.0 + wrap), 0.0);
+    return (max(wrapped - ndl, 0.0) * sh + back * s.c4.x * transmission * through) * s.c0.w;
+}
 // Far-side response to one local light direction L (thin split + backlight lobe through `depth`).
-vec3 aiverseSssLobe(vec3 n, vec3 L, vec3 V, float thin, float depth, vec3 color) {
+vec3 aiverseSssLobe(AiverseSss s, vec3 n, vec3 L, vec3 V, float thin, float depth, vec3 color) {
     float backNdl = max(-dot(n, L), 0.0);
     if (backNdl <= 0.0) return vec3(0.0);
-    vec3 through = aiverseSssThrough(L, V, max(dot(n, V), 1e-4));
+    vec3 through = aiverseSssThrough(s, L, V, max(dot(n, V), 1e-4));
     vec3 r = vec3(thin * backNdl);
-    if (m_sss0.w > 0.0) {
-        float wrap = clamp(m_sss1.w, 0.0, 1.0);
-        float back = pow(backNdl, m_sss3.y > 0.0 ? m_sss3.y : mix(8.0, 2.0, wrap));
-        vec3 transmission = m_sss2.w > 0.0 ? exp(-m_sss2.rgb * depth / m_sss2.w) : vec3(1.0);
-        r += color * (back * m_sss4.x * m_sss0.w) * transmission;
+    if (s.c0.w > 0.0) {
+        float back = aiverseSssBack(s, n, L);
+        vec3 transmission = s.c2.w > 0.0 ? exp(-s.c2.rgb * depth / s.c2.w) : vec3(1.0);
+        r += color * (back * s.c4.x * s.c0.w) * transmission;
     }
     return r * through;
 }
-// Local lights behind the surface, with the conventions of dynLight (LightShaders.h): the static light grid
-// with its baked cube shadows when present, otherwise the per-pixel lights.
-vec3 aiverseSssLocal(vec3 wpos, vec3 n, vec3 V, float thin, float depth, vec3 color) {
+bool aiverseSssActive(AiverseSss s) { return s.c0.w > 0.0 || s.c3.x > 0.0; }
+float aiverseSssThin(AiverseSss s, float metallic) { return clamp(s.c3.x / 255.0, 0.0, 1.0) * (1.0 - metallic); }
+// Terms the block ADDS to an ordinary diffuse surface lit by the sun when no sun shadow map is available
+// (ray-traced hits): thin split of the sun, wrap + backlight with the constant path thickness / 2, ambient of the
+// far hemisphere. visFront / visBack: sun visibility of the lit / far side; ambBack: ambient around -n.
+vec3 aiverseSssSunAmbient(AiverseSss s, vec3 diff, float metallic, vec3 n, vec3 V, vec3 L, vec3 sun,
+                          float visFront, float visBack, vec3 amb, vec3 ambBack, float occlusion) {
+    float thin = aiverseSssThin(s, metallic);
+    float ndl = max(dot(n, L), 0.0), backNdl = max(-dot(n, L), 0.0), ndv = max(dot(n, V), 1e-4);
+    vec3 through = aiverseSssThrough(s, L, V, ndv);
+    vec3 col = diff * sun * (thin * (backNdl * visBack * through - vec3(ndl * visFront)));
+    if (s.c0.w > 0.0) {
+        float back = aiverseSssBack(s, n, L);
+        vec3 transmission = s.c2.w > 0.0 ? exp(-s.c2.rgb * 0.5) : vec3(1.0);
+        vec3 scatter = aiverseSssSunScatter(s, n, L, ndl, visFront, back * visBack, transmission, through);
+        col += diff * s.c0.rgb * sun * scatter * (mod(s.c4.w, 8.0) >= 4.0 ? occlusion : 1.0);
+    }
+    if (thin > 0.0 && mod(s.c4.w, 4.0) >= 2.0) col += diff * thin * (ambBack * through - amb) * occlusion;
+    return col;
+}
+)"
+// Local lights behind the surface with the conventions of dynLight (LightShaders.h): the static light grid with
+// its baked cube shadows when present, otherwise the per-pixel lights. Needs the light block declarations.
+#define AIVERSE_GLSL_SUBSURFACE_LOCAL R"(
+vec3 aiverseSssLocal(AiverseSss s, vec3 wpos, vec3 n, vec3 V, float thin, float depth, vec3 color) {
     vec3 sum = vec3(0.0);
     if (l_gridSize.x > 0.0) {
         vec3 cell = floor((wpos - l_gridOrigin.xyz) * l_gridOrigin.w);
@@ -106,7 +143,7 @@ vec3 aiverseSssLocal(vec3 wpos, vec3 n, vec3 V, float thin, float depth, vec3 co
             if (emission <= 0.0) continue;
             float visibility = gridVisibility(int(energy.w), -delta, -n, backNdl, 1);
             if (visibility <= 0.0) continue;
-            sum += energy.rgb * l_giPoint.rgb * ((a * a / (1.0 + d2)) * visibility * emission) * aiverseSssLobe(n, L, V, thin, depth, color);
+            sum += energy.rgb * l_giPoint.rgb * ((a * a / (1.0 + d2)) * visibility * emission) * aiverseSssLobe(s, n, L, V, thin, depth, color);
         }
         return sum;
     }
@@ -121,13 +158,16 @@ vec3 aiverseSssLocal(vec3 wpos, vec3 n, vec3 V, float thin, float depth, vec3 co
         if (l_spot[i].w > -1.5) { float sp = smoothstep(l_spot[i].w, l_col[i].w, dot(-L, l_spot[i].xyz)); a *= sp * sp; }
         if (a <= 0.0) continue;
         a *= AIVERSE_LIGHT_SHADOW(wpos, L, sqrt(d2));
-        sum += l_col[i].rgb * (a * 0.6) * aiverseSssLobe(n, L, V, thin, depth, color);
+        sum += l_col[i].rgb * (a * 0.6) * aiverseSssLobe(s, n, L, V, thin, depth, color);
     }
     return sum;
 }
-)";
+)"
+
+inline const char* kGlslFunctions = AIVERSE_GLSL_SUBSURFACE_CORE AIVERSE_GLSL_SUBSURFACE_LOCAL;
 
 inline const char* kGlslSurface = R"(    // Subsurface block inputs (Shader Graph outputs subsurfaceColor / thickness / transmission override them).
+    AiverseSss sss = AiverseSss(m_sss0, m_sss1, m_sss2, m_sss3, m_sss4);
     vec3 sss_color = m_sss0.rgb;
     float sss_transmission = clamp(m_sss3.x/255.0,0.0,1.0);
     float sss_thickness = 1.0;
@@ -147,16 +187,14 @@ inline const char* kGlslThinNew = R"(    float thin = (m_uv1.y > 0.5 && m_uv1.y 
 )";
 
 inline const char* kGlslDirectOld = "    if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;\n";
-inline const char* kGlslDirectNew = R"(    vec3 sss_through = aiverseSssThrough(L, V, ndv);
+inline const char* kGlslDirectNew = R"(    vec3 sss_through = aiverseSssThrough(sss, L, V, ndv);
     if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl*sss_through) * sh;
 )";
 
 inline const char* kGlslScatterStart = "    if (m_uv1.z > 0.0 && m_uv1.y < 0.5) {\n";
 inline const char* kGlslScatterEnd = "        col += diff * m_light.rgb * sun * scatter * ao;\n    }\n";
 inline const char* kGlslScatterNew = R"(    if (m_sss0.w > 0.0) {
-        float wrap = clamp(m_sss1.w, 0.0, 1.0);
-        float wrapped = max((dot(n, L) + wrap) / (1.0 + wrap), 0.0);
-        float back = pow(max(dot(-n, L), 0.0), m_sss3.y > 0.0 ? m_sss3.y : mix(8.0, 2.0, wrap));
+        float back = aiverseSssBack(sss, n, L);
         vec3 transmission = vec3(1.0);
         if (sssDepth > 0.0) {
             transmission = vec3(0.0);
@@ -175,10 +213,10 @@ inline const char* kGlslScatterNew = R"(    if (m_sss0.w > 0.0) {
                 }
             }
         }
-        vec3 scatter = (max(wrapped - ndl, 0.0) * sh + back * m_sss4.x * transmission * sss_through) * m_sss0.w;
+        vec3 scatter = aiverseSssSunScatter(sss, n, L, ndl, sh, back, transmission, sss_through);
         col += diff * sss_color * sun * scatter * (mod(m_sss4.w, 8.0) >= 4.0 ? ao : 1.0);
     }
-    if (mod(m_sss4.w, 2.0) >= 1.0) col += diff * aiverseSssLocal(v_wpos, n, V, thin, sssDepth * 0.5, sss_color);
+    if (mod(m_sss4.w, 2.0) >= 1.0) col += diff * aiverseSssLocal(sss, v_wpos, n, V, thin, sssDepth * 0.5, sss_color);
     if (thin > 0.0 && mod(m_sss4.w, 4.0) >= 2.0) {
         // Thin sheets: ambient light of the far hemisphere, split like the direct light.
         vec3 ambBack = mix(ground, sky, -n.y * 0.5 + 0.5);
@@ -218,36 +256,64 @@ inline bool injectGlsl(std::string& fs) {
 // ---------------------------------------------------------------- MSL (same expressions; rows passed explicitly)
 inline const char* kMslRows = "float4 eyeOptics; float4 sss0; float4 sss1; float4 sss2; float4 sss3; float4 sss4; };";
 
-inline const char* kMslFunctions = R"(
-// ---- subsurface block (SubsurfaceShaders.h)
-static float3 aiverseSssThrough(thread const MU2& m, float3 L, float3 V, float ndv) {
-    float3 through = m.sss1.rgb;
-    float g = m.sss3.z;
+#define AIVERSE_MSL_SUBSURFACE_CORE R"(
+// ---- subsurface block (SubsurfaceShaders.h), same formulas as AIVERSE_GLSL_SUBSURFACE_CORE
+struct AiverseSss { float4 c0; float4 c1; float4 c2; float4 c3; float4 c4; };
+static float3 aiverseSssThrough(AiverseSss s, float3 L, float3 V, float ndv) {
+    float3 through = s.c1.rgb;
+    float g = s.c3.z;
     if (g != 0.0f) {
         float c = dot(-L, V);
         float k = 1.0f + g * g - 2.0f * g * c;
         through *= min((1.0f - g * g) / (k * sqrt(k)), 16.0f);
     }
-    if (m.sss3.w > 1.0001f) {
-        float f0 = (m.sss3.w - 1.0f) / (m.sss3.w + 1.0f); f0 *= f0;
+    if (s.c3.w > 1.0001f) {
+        float f0 = (s.c3.w - 1.0f) / (s.c3.w + 1.0f); f0 *= f0;
         through *= 1.0f - (f0 + (1.0f - f0) * pow(1.0f - clamp(ndv, 0.0f, 1.0f), 5.0f));
     }
     return through;
 }
-static float3 aiverseSssLobe(thread const MU2& m, float3 n, float3 L, float3 V, float thin, float depth, float3 color) {
+static float aiverseSssBack(AiverseSss s, float3 n, float3 L) {
+    float wrap = clamp(s.c1.w, 0.0f, 1.0f);
+    return pow(max(dot(-n, L), 0.0f), s.c3.y > 0.0f ? s.c3.y : mix(8.0f, 2.0f, wrap));
+}
+static float3 aiverseSssSunScatter(AiverseSss s, float3 n, float3 L, float ndl, float sh, float back, float3 transmission, float3 through) {
+    float wrap = clamp(s.c1.w, 0.0f, 1.0f);
+    float wrapped = max((dot(n, L) + wrap) / (1.0f + wrap), 0.0f);
+    return (max(wrapped - ndl, 0.0f) * sh + back * s.c4.x * transmission * through) * s.c0.w;
+}
+static float3 aiverseSssLobe(AiverseSss s, float3 n, float3 L, float3 V, float thin, float depth, float3 color) {
     float backNdl = max(-dot(n, L), 0.0f);
     if (backNdl <= 0.0f) return float3(0.0f);
-    float3 through = aiverseSssThrough(m, L, V, max(dot(n, V), 1e-4f));
+    float3 through = aiverseSssThrough(s, L, V, max(dot(n, V), 1e-4f));
     float3 r = float3(thin * backNdl);
-    if (m.sss0.w > 0.0f) {
-        float wrap = clamp(m.sss1.w, 0.0f, 1.0f);
-        float back = pow(backNdl, m.sss3.y > 0.0f ? m.sss3.y : mix(8.0f, 2.0f, wrap));
-        float3 transmission = m.sss2.w > 0.0f ? exp(-m.sss2.rgb * depth / m.sss2.w) : float3(1.0f);
-        r += color * (back * m.sss4.x * m.sss0.w) * transmission;
+    if (s.c0.w > 0.0f) {
+        float back = aiverseSssBack(s, n, L);
+        float3 transmission = s.c2.w > 0.0f ? exp(-s.c2.rgb * depth / s.c2.w) : float3(1.0f);
+        r += color * (back * s.c4.x * s.c0.w) * transmission;
     }
     return r * through;
 }
-static float3 aiverseSssLocal(thread const MU2& m, constant LightU& l, texture2d<float> lm, float3 wpos, float3 n, float3 V,
+static bool aiverseSssActive(AiverseSss s) { return s.c0.w > 0.0f || s.c3.x > 0.0f; }
+static float aiverseSssThin(AiverseSss s, float metallic) { return clamp(s.c3.x / 255.0f, 0.0f, 1.0f) * (1.0f - metallic); }
+static float3 aiverseSssSunAmbient(AiverseSss s, float3 diff, float metallic, float3 n, float3 V, float3 L, float3 sun,
+                                   float visFront, float visBack, float3 amb, float3 ambBack, float occlusion) {
+    float thin = aiverseSssThin(s, metallic);
+    float ndl = max(dot(n, L), 0.0f), backNdl = max(-dot(n, L), 0.0f), ndv = max(dot(n, V), 1e-4f);
+    float3 through = aiverseSssThrough(s, L, V, ndv);
+    float3 col = diff * sun * (thin * (backNdl * visBack * through - float3(ndl * visFront)));
+    if (s.c0.w > 0.0f) {
+        float back = aiverseSssBack(s, n, L);
+        float3 transmission = s.c2.w > 0.0f ? exp(-s.c2.rgb * 0.5f) : float3(1.0f);
+        float3 scatter = aiverseSssSunScatter(s, n, L, ndl, visFront, back * visBack, transmission, through);
+        col += diff * s.c0.rgb * sun * scatter * (fmod(s.c4.w, 8.0f) >= 4.0f ? occlusion : 1.0f);
+    }
+    if (thin > 0.0f && fmod(s.c4.w, 4.0f) >= 2.0f) col += diff * thin * (ambBack * through - amb) * occlusion;
+    return col;
+}
+)"
+#define AIVERSE_MSL_SUBSURFACE_LOCAL R"(
+static float3 aiverseSssLocal(AiverseSss s, constant LightU& l, texture2d<float> lm, float3 wpos, float3 n, float3 V,
                               float thin, float depth, float3 color) {
     float3 sum = float3(0.0f);
     if (l.gridSize.x > 0.0f) {
@@ -274,7 +340,7 @@ static float3 aiverseSssLocal(thread const MU2& m, constant LightU& l, texture2d
             if (emission <= 0.0f) continue;
             float visibility = gridVisibility(lm, width, int(energy.w), -delta, -n, backNdl, 1);
             if (visibility <= 0.0f) continue;
-            sum += energy.rgb * l.giPoint.rgb * ((a * a / (1.0f + d2)) * visibility * emission) * aiverseSssLobe(m, n, L, V, thin, depth, color);
+            sum += energy.rgb * l.giPoint.rgb * ((a * a / (1.0f + d2)) * visibility * emission) * aiverseSssLobe(s, n, L, V, thin, depth, color);
         }
         return sum;
     }
@@ -288,13 +354,16 @@ static float3 aiverseSssLocal(thread const MU2& m, constant LightU& l, texture2d
         float3 L = d * rsqrt(max(d2, 1e-6f));
         if (l.spot[i].w > -1.5f) { float sp = smoothstep(l.spot[i].w, l.col[i].w, dot(-L, l.spot[i].xyz)); a *= sp * sp; }
         if (a <= 0.0f) continue;
-        sum += l.col[i].rgb * (a * 0.6f) * aiverseSssLobe(m, n, L, V, thin, depth, color);
+        sum += l.col[i].rgb * (a * 0.6f) * aiverseSssLobe(s, n, L, V, thin, depth, color);
     }
     return sum;
 }
-)";
+)"
+
+inline const char* kMslFunctions = AIVERSE_MSL_SUBSURFACE_CORE AIVERSE_MSL_SUBSURFACE_LOCAL;
 
 inline const char* kMslSurface = R"(    // Subsurface block inputs (Shader Graph outputs subsurfaceColor / thickness / transmission override them).
+    AiverseSss sss = {m.sss0, m.sss1, m.sss2, m.sss3, m.sss4};
     float3 sss_color = m.sss0.rgb;
     float sss_transmission = clamp(m.sss3.x/255.0f,0.0f,1.0f);
     float sss_thickness = 1.0f;
@@ -314,16 +383,14 @@ inline const char* kMslThinNew = R"(    float thin = (m.uv1.y > 0.5 && m.uv1.y <
 )";
 
 inline const char* kMslDirectOld = "    if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;\n";
-inline const char* kMslDirectNew = R"(    float3 sss_through = aiverseSssThrough(m, L, V, ndv);
+inline const char* kMslDirectNew = R"(    float3 sss_through = aiverseSssThrough(sss, L, V, ndv);
     if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl*sss_through) * sh;
 )";
 
 inline const char* kMslScatterStart = "    if (m.uv1.z > 0.0 && m.uv1.y < 0.5) {\n";
 inline const char* kMslScatterEnd = "        col += diff * m.light.rgb * sun * scatter * ao;\n    }\n";
 inline const char* kMslScatterNew = R"(    if (m.sss0.w > 0.0f) {
-        float wrap = clamp(m.sss1.w, 0.0f, 1.0f);
-        float wrapped = max((dot(n, L) + wrap) / (1.0f + wrap), 0.0f);
-        float back = pow(max(dot(-n, L), 0.0f), m.sss3.y > 0.0f ? m.sss3.y : mix(8.0f, 2.0f, wrap));
+        float back = aiverseSssBack(sss, n, L);
         float3 transmission = float3(1.0f);
         if (sssDepth > 0.0f) {
             transmission = float3(0.0f);
@@ -342,10 +409,10 @@ inline const char* kMslScatterNew = R"(    if (m.sss0.w > 0.0f) {
                 }
             }
         }
-        float3 scatter = (max(wrapped - ndl, 0.0f) * sh + back * m.sss4.x * transmission * sss_through) * m.sss0.w;
+        float3 scatter = aiverseSssSunScatter(sss, n, L, ndl, sh, back, transmission, sss_through);
         col += diff * sss_color * sun * scatter * (fmod(m.sss4.w, 8.0f) >= 4.0f ? ao : 1.0f);
     }
-    if (fmod(m.sss4.w, 2.0f) >= 1.0f) col += diff * aiverseSssLocal(m, lu, tex9, in.wpos, n, V, thin, sssDepth * 0.5f, sss_color);
+    if (fmod(m.sss4.w, 2.0f) >= 1.0f) col += diff * aiverseSssLocal(sss, lu, tex9, in.wpos, n, V, thin, sssDepth * 0.5f, sss_color);
     if (thin > 0.0f && fmod(m.sss4.w, 4.0f) >= 2.0f) {
         float3 ambBack = mix(ground, sky, -n.y * 0.5f + 0.5f);
 #if defined(AIVERSE_MODEL_ENVIRONMENT)

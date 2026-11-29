@@ -1427,12 +1427,13 @@ if(AIVERSE_VULKAN)
         set_tests_properties(rt_shader_compile PROPERTIES LABELS "Render")
         # Bindless texture tables (RT materials): descriptor indexing on the real driver, skip without one.
         add_executable(aiverse_vulkan_texture_table_test tests/render/vulkan_texture_table.cpp engine/render/RtMaterials.cpp)
-        target_link_libraries(aiverse_vulkan_texture_table_test PRIVATE aiverse_gfx_vulkan)
+        target_link_libraries(aiverse_vulkan_texture_table_test PRIVATE aiverse_gfx_vulkan aiverse_engine)   # Json: subsurface presets
         add_test(NAME vulkan_texture_table COMMAND aiverse_vulkan_texture_table_test)
         set_tests_properties(vulkan_texture_table PROPERTIES LABELS "Render;RT")
         # RT material/instance tables (CPU) and surface G-buffer / RT hit shader compile (vendored glslang).
         add_executable(aiverse_rt_material_tables_test tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp)
         target_include_directories(aiverse_rt_material_tables_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_rt_material_tables_test PRIVATE aiverse_engine)   # Json: subsurface presets (Subsurface.h)
         add_test(NAME rt_material_tables COMMAND aiverse_rt_material_tables_test)
         add_executable(aiverse_rt_gbuffer_shader_compile_test tests/render/rt_gbuffer_shader_compile.cpp)
         target_link_libraries(aiverse_rt_gbuffer_shader_compile_test PRIVATE aiverse_gfx_vulkan aiverse_glslang)

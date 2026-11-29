@@ -236,9 +236,9 @@ int aiverseMain(int argc, char** argv) {
         check(subsurface::injectMsl(m), "MSL injection anchors");
         check(g.find("human skin") != std::string::npos && g.find("transmitted * scatter * 0.12") == std::string::npos,
               "GLSL: skin branch kept, its scattering moved to the block");
-        check(m.find("transmitted * scatter * 0.12") == std::string::npos && m.find("aiverseSssLocal(m, lu, tex9") != std::string::npos,
+        check(m.find("transmitted * scatter * 0.12") == std::string::npos && m.find("aiverseSssLocal(sss, lu, tex9") != std::string::npos,
               "MSL: same structure (text check, Metal compiler not available here)");
-        for (const char* name : {"aiverseSssThrough", "aiverseSssLobe", "aiverseSssLocal", "sss_color", "sss_thickness", "sss_transmission"})
+        for (const char* name : {"aiverseSssThrough", "aiverseSssLobe", "aiverseSssLocal", "aiverseSssSunScatter", "AiverseSss", "sss_color", "sss_thickness", "sss_transmission"})
             check(g.find(name) != std::string::npos && m.find(name) != std::string::npos, std::string("GLSL/MSL twins define ") + name);
         std::string again = g;
         check(!subsurface::injectGlsl(again), "injection is not applied twice");

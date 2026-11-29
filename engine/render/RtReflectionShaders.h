@@ -160,6 +160,7 @@ float rtrLightShadow(vec3 p, vec3 l, float d);
 )";
     s += rtHitLightingGlsl();
     s += rt::kRtHitGlsl;
+    s += AIVERSE_GLSL_SUBSURFACE_LOCAL;   // subsurface lamps behind the hit (shared with the model shader)
     s += R"(
 layout(set = 0, binding = 12, std430) readonly buffer RtMaterials { RtMaterial rtMaterials[]; };
 layout(set = 0, binding = 13, std430) readonly buffer RtInstances { RtInstance rtInstances[]; };
@@ -350,6 +351,8 @@ vec3 rtrLocalLights(RtSurface s, vec3 P, vec3 V, out float ambientVisibility) {
         dynLight(P, s.normal, V, s.roughness, dd, ds, ambientVisibility, s.occlusion);
         vec3 F0 = mix(vec3(0.04), s.base, s.metallic);
         col += diff * dd + (F0 + 0.15 * (1.0 - s.roughness) * (1.0 - s.metallic)) * ds;
+        if (aiverseSssActive(s.sss) && mod(s.sss.c4.w, 2.0) >= 1.0)
+            col += diff * aiverseSssLocal(s.sss, P, s.normal, V, aiverseSssThin(s.sss, s.metallic), s.sss.c2.w * 0.5, s.sss.c0.rgb);
     }
     if (cb.pad1.y > 0.5) col += diff * dynamicGiAt(P, s.normal) * s.occlusion;
 #ifdef RT_LUMA
@@ -433,6 +436,16 @@ vec3 rtrEnvironment(vec3 d, float rough) {
     float band = clamp(rough, 0.0, 1.0) * 3.0, lo = floor(band);
     return mix(environmentBand(d, lo), environmentBand(d, min(lo + 1.0, 3.0)), fract(band));
 }
+// Subsurface block at a hit (SubsurfaceShaders.h core): thin split with the far side's sun visibility (shadow ray
+// from below the surface), wrap + backlight with the constant path, ambient of the far hemisphere.
+vec3 rtrSubsurface(RtSurface s, vec3 P, vec3 V, vec3 L, vec3 sun, float vis, bool shadowRay, bool envOn, vec3 amb,
+                   vec3 skyC, vec3 groundC, float ambVis) {
+    vec3 n = s.normal;
+    float visBack = 1.0;
+    if (shadowRay && dot(n, L) < 0.0) visBack = rtShadowVisibility(P - n * 0.02, L);
+    vec3 ambBack = envOn ? environmentBand(-n, 4.0) * cb.sunColor.w * ambVis : mix(groundC, skyC, -n.y * 0.5 + 0.5) * cb.sunColor.w;
+    return aiverseSssSunAmbient(s.sss, s.base * (1.0 - s.metallic), s.metallic, n, V, L, sun, vis, visBack, amb, ambBack, s.occlusion);
+}
 // Radiance towards the ray origin: the PBR model shader's terms without shadow maps, point lights
 // and baked GI (one bounce, no recursion). V points from the hit to the ray origin.
 vec3 rtrShadeHit(RtSurface s, vec3 P, vec3 V, bool shadowRay) {
@@ -477,6 +490,7 @@ vec3 rtrShadeHit(RtSurface s, vec3 P, vec3 V, bool shadowRay) {
     }
     vec3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis + env * (F0 * AB.x + AB.y) * s.occlusion;
     col += amb * s.occlusion * s.base * pow(1.0 - ndv, 3.0) * 0.25;   // the model shader's rim term
+    if (aiverseSssActive(s.sss)) col += rtrSubsurface(s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
     return col + local + s.emissive;
 }
 
@@ -528,6 +542,7 @@ vec3 rtrShadeHitParts(RtSurface s, vec3 P, vec3 V, bool shadowRay, out vec3 envS
     envSpec = env * Ws;
     vec3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis;
     col += amb * s.occlusion * s.base * pow(1.0 - ndv, 3.0) * 0.25;
+    if (aiverseSssActive(s.sss)) col += rtrSubsurface(s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
     return col + local + s.emissive;
 }
 

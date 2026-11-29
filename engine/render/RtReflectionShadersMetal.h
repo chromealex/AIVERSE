@@ -60,6 +60,7 @@ static float rtrLightShadow(RTR_TRACE, constant RtrU& u, float3 p, float3 l, flo
 #define AIVERSE_LIGHT_SHADOW(p, l, d) rtrLightShadow(RTR_TRACE_ARGS, rtrShadowU, p, l, d)
 )";
     s += AIVERSE_MSL_LIGHTS;
+    s += AIVERSE_MSL_SUBSURFACE_LOCAL;   // subsurface lamps behind the hit (shared with the model shader)
     s += AIVERSE_MSL_DYNAMIC_GI;
     s += "struct U1 { float4 reflectionProbe[25]; };\n";
     s += AIVERSE_MSL_REFLECTION_PROBES;
@@ -312,6 +313,8 @@ static float3 rtrLocalLights(RTR_SCENE, constant RtrU& u, RtSurface s, float3 P,
         dynLight(lights, lightTex, smp, P, s.normal, V, s.roughness, dd, ds, ambientVisibility, s.occlusion, RTR_TRACE_ARGS, u);
         float3 F0 = mix(float3(0.04f), s.base, s.metallic);
         col += diff * dd + (F0 + 0.15f * (1.0f - s.roughness) * (1.0f - s.metallic)) * ds;
+        if (aiverseSssActive(s.sss) && fmod(s.sss.c4.w, 2.0f) >= 1.0f)
+            col += diff * aiverseSssLocal(s.sss, lights, lightTex, P, s.normal, V, aiverseSssThin(s.sss, s.metallic), s.sss.c2.w * 0.5f, s.sss.c0.rgb);
     }
     if (u.pad1.y > 0.5f) col += diff * dynamicGiAt(giTex, gi, P, s.normal) * s.occlusion;
 #ifdef RT_LUMA
@@ -321,6 +324,18 @@ static float3 rtrLocalLights(RTR_SCENE, constant RtrU& u, RtSurface s, float3 P,
 }
 static float3 rtrFog(constant RtrU& u, float3 col, float t) {
     return u.fog.w > 0.0f ? mix(col, u.fog.rgb, 1.0f - exp(-t * u.fog.w)) : col;
+}
+)" R"(// Subsurface block at a hit, as the GLSL rtrSubsurface (SubsurfaceShaders.h core).
+static float3 rtrSubsurface(RTR_SCENE, texture2d<float> environment, constant RtrU& u, RtSurface s, float3 P, float3 V,
+                            float3 L, float3 sun, float vis, bool shadowRay, bool envOn, float3 amb, float3 skyC,
+                            float3 groundC, float ambVis) {
+    float3 n = s.normal;
+    float visBack = 1.0f;
+    if (shadowRay && dot(n, L) < 0.0f) visBack = rtrTrace(RTR_TRACE_ARGS, P - n * 0.02f, L, 1.0e4f, 5u, true).hit ? 0.0f : 1.0f;
+    float4 envParams = float4(u.groundColor.w, u.skyColor.w, 0.0f, 0.0f);
+    float3 ambBack = envOn ? environmentBand(environment, smp, envParams, -n, 4.0f) * u.sunColor.w * ambVis
+                           : mix(groundC, skyC, -n.y * 0.5f + 0.5f) * u.sunColor.w;
+    return aiverseSssSunAmbient(s.sss, s.base * (1.0f - s.metallic), s.metallic, n, V, L, sun, vis, visBack, amb, ambBack, s.occlusion);
 }
 static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU& u, RtSurface s, float3 P, float3 V,
                           bool shadowRay) {
@@ -370,6 +385,7 @@ static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU
     }
     float3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis + env * (F0 * AB.x + AB.y) * s.occlusion;
     col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
+    if (aiverseSssActive(s.sss)) col += rtrSubsurface(RTR_SCENE_ARGS, environment, u, s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
     return col + local + s.emissive;
 }
 )" R"(// Multi-bounce (bounces > 1), same split and path as the GLSL kernel (rtrShadeHitParts / rtrPath).
@@ -423,6 +439,7 @@ static float3 rtrShadeHitParts(RTR_SCENE, texture2d<float> environment, constant
     envSpec = env * Ws;
     float3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis;
     col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
+    if (aiverseSssActive(s.sss)) col += rtrSubsurface(RTR_SCENE_ARGS, environment, u, s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
     return col + local + s.emissive;
 }
 static float3 rtrPath(RTR_SCENE, texture2d<float> environment, constant RtrU& u, uint2 p, float sampleIndex,
