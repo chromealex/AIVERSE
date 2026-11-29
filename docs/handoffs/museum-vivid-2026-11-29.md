@@ -107,6 +107,33 @@ Area rules: AGENTS.md, docs/agents/motionweave.md (VIVID), engine/character/vivi
 - Groom simulation: the cards are static, rigidly attached to the head.
 - Walker collision with the visitor or each other: there is none. They share one loop, half a period apart.
 
+## MetaHuman stage (owner decision: MetaHuman, local packages only)
+- `VividHumans` adds the `"imported"` kind, built on the engine's MetaHuman path:
+  - `adaptMetaHuman`, which supplies material roles and hidden eye shells
+  - the `mh_materials.json` roles, plus the cloth fix in `applyMetaHumanMaterialSpec`
+  - VIVID BRDFs (`applyHumanAppearance` with per-package look values)
+  - `buildMetaHumanRig` / `applyMetaHumanRig`
+  - FaceController driving the export's ARKit morph targets (`MorphBinding` over `namedMorphRoutes`)
+  - `humanPreviewClip` for the idle and `humanWalkPreviewClip` for the walk
+  - one shared Model per package, with per-human materials.
+- A missing or unreadable package, or a walk rig that the generator rejects, switches that human to its procedural `fallback`, and the log says so.
+- `tools/renderbench/museum_metahumans.py`, called by run.command:
+  - It reads `demos/museum/assets-incoming/metahumans/<name>/<id>.glb`, which is gitignored and never committed.
+  - It decodes Draco with `decompress_draco.cjs` into `$OUT/metahumans` on KINGSTON, using node and npm tooling pinned to @gltf-transform 4.2.1 and draco3dgltf 1.5.7. It never writes into the repository.
+  - It writes `index.json`, and the generator reads it through `AIVERSE_MUSEUM_METAHUMANS`.
+- Gallery: 4 slots in the order Ada, Taro, Bo, Bruce, standing on 0.12 m pedestals. Walkers prefer Bruce, then Taro, then Bo, then Ada. Slots without a package keep the procedural busts.
+- **No new point lights.** Hall light `range-0` (u 6, v -3, 3 m) is moved over the arc centre (2.45 m) as the key light, and two emissive LED bars backlight the wall. The merged scene has 32 lights and a 4.07 M texel atlas, all from the integration branch.
+- **Finding:** procedural heads drawn with the `CpuActorStream` vertex override render NOTHING on Linux GL (llvmpipe, xvfb). The same heads render with the override off. The override is therefore off by default; `AIVERSE_VIVID_FACE_STREAM=1` turns it on. Metal is unverified. MetaHumans do not use the override: their face runs through Pose morph weights.
+- Linux runs of the real renderbench (xvfb, llvmpipe, `--profile low`, cameras Portraits / Closeup / Walkers) all complete.
+  - The packages were fakes: a non-MetaHuman glTF from the repo as "ada" and a corrupt GLB as "bo".
+  - Seen in the run: package load, the adapter report (not a MetaHuman, 0 ARKit), the procedural fallback for a corrupt package, the walk-rig rejection fallback, and all 6 humans publishing with the hall-range cell.
+  - **No real MetaHuman was available here, so the realistic path is NOT verified.**
+- On the Mac, check:
+  - Facing: the model's +Z is turned to the arc centre. If a package faces away, set `yawOffsetDegrees` for it in range__vivid.py.
+  - Units: a height of 20 or more is treated as centimetres.
+  - The ARKit 51/52 coverage line in the log.
+  - Walkers: if the walk generator rejects a MetaHuman rig, the log shows "walk preview: …" followed by the procedural fallback.
+
 ## Known limits (honest)
 - The VIVID humans in the repository are **procedural reference art**: ellipsoid heads, eyes and bodies. The look is a mannequin, not a scan.
   - The coordinator has asked for an investigation of a realistic licence-compatible source (Rocketbox, MIT). The plan was sent, and implementation is paused until confirmation.
@@ -114,10 +141,11 @@ Area rules: AGENTS.md, docs/agents/motionweave.md (VIVID), engine/character/vivi
 - Feet slide slightly on curves. While standing, the turn pivots the whole figure.
 
 ## What to check on the Mac
+0. MetaHumans: the four exports sit in `demos/museum/assets-incoming/metahumans/{ada,taro,bo,bruce}/`, and node must be installed. run.command decodes them before generating; the log shows `metahumans: <name>: ready` and `VIVID package …: MetaHuman yes, ARKit 51/52`.
 1. Run `cd demos/museum && ./run.command stills`. It regenerates the scene because the generator is newer and builds renderbench, which now links `aiverse_vivid_human`.
    - In the stderr log, expect `VIVID lena (bust): 12 facial targets, … cell hall-range` for 6 humans.
    - The `report.vivid` audit should list the same 6 humans.
-2. Cameras `Hall6-VIVID-Portraits`, `Hall6-VIVID-Lena` and `Hall6-VIVID-Walkers` are the last three in scene.json `cameras`. On them, check:
+2. Cameras `Hall6-VIVID-Portraits`, `Hall6-VIVID-Closeup` and `Hall6-VIVID-Walkers` are the last three in scene.json `cameras`. On them, check:
    - Busts are at eye level and face the arc centre.
    - Skin differs (light / very dark / medium / aged).
    - The irises turn with the saccades, and the blinks close.

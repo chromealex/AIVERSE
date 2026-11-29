@@ -115,7 +115,10 @@ struct VividHumans {
     std::string cell,root;                // streaming cell the humans follow ("" = always resident), scene folder
     int publications=0,releases=0;
     uint64_t streamDraws=0,plainDraws=0;
-    bool faceStream=[]{const char* e=std::getenv("AIVERSE_VIVID_FACE_STREAM");return !(e&&std::string(e)=="0");}();
+    // Procedural heads' CpuActorStream vertex override: OFF by default. On Linux GL (llvmpipe) a head drawn
+    // with the override renders nothing (with it off the same head renders); Metal is unverified here.
+    // AIVERSE_VIVID_FACE_STREAM=1 turns it on (blink/smile/brow morphs of the procedural heads).
+    bool faceStream=[]{const char* e=std::getenv("AIVERSE_VIVID_FACE_STREAM");return e&&std::string(e)=="1";}();
     gfx::Device* device=nullptr;
     Json audit=Json::array();
 
@@ -472,7 +475,7 @@ struct VividHumans {
             update(h,std::max(0.0f,seconds));
             render::ModelDraw md;md.model=&h.drawModel();md.world=current;md.nodeWorld=&h.facePose;
             if(h.imported){md.pose=&h.pose;md.materials=&h.materials;renderer.drawModel(md);continue;}
-            // No override (bind face) if this frame's dispatch failed; AIVERSE_VIVID_FACE_STREAM=0 disables it (A/B).
+            // No override (bind face) when disabled or if this frame's dispatch failed.
             if(faceStream&&h.stream->attach(md))++streamDraws;else ++plainDraws;
             renderer.drawModel(md);
             if(h.asset.hair) {
