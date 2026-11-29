@@ -267,6 +267,7 @@ struct Bench {
                 walk.initialize(config["walk"],collision,cameras.front().fovY);
                 walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
                 report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
+                walk.attach(d,config["walk"],additions);
             }
             if(config.has("geometryScene")) {
                 // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
@@ -526,6 +527,7 @@ struct Bench {
             };
             if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
         }
+        walk.overlay(width,height);
         d.endPass();if(ownsFrame)d.endFrame();const auto end=Clock::now();
         if(measuring){
             Json r=Json::object();r.set("camera",Json::string(cameraNames[size_t(ci)]));r.set("sample",Json::number(int64_t(frame-options.warmup)));
@@ -583,6 +585,7 @@ struct Bench {
 #endif
             w.set("waypointsReached",Json::number(int64_t(walk.waypoint)));w.set("waypoints",Json::number(int64_t(walk.waypoints.size())));
             w.set("maxFeetHeight",Json::number(double(walk.maxHeight)));w.set("autopilotDone",Json::fromBool(walk.autopilotDone));
+            if(walk.tree.enabled)w.set("tree",walk.tree.report());
             report.set("walk",w);
         }
         if(!luma.shutdown(d))fail("Luma GPU idle teardown failed");
@@ -595,7 +598,7 @@ struct Bench {
         std::ofstream f(options.output);f<<report.dump()<<"\n";if(!f)fail("cannot write report");
         if(model)releaseModel(d,*model);
         water.shutdown(d);
-        additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
+        walk.release(d);additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
     }
 };
 }

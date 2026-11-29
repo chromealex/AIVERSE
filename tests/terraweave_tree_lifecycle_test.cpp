@@ -3,6 +3,7 @@
 #include "engine/world/TerraWeaveTreeLimbColliders.h"
 #ifdef AIVERSE_TERRAWEAVE_TEST_WITH_PHYSICS
 #include "engine/world/TerraWeaveTreeCollidersBox3D.h"
+#include "engine/physics/Character.h"
 #endif
 #include <cassert>
 #include <cmath>
@@ -205,6 +206,31 @@ void limbColliders() {
     // A walker-height ray at the trunk is blocked.
     const auto trunkHit=scene.raycast({-3,1.2f,0},{6,0,0});
     assert(trunkHit.body!=aiverse::physics::kNoBody&&trunkHit.point.x<0);
+    // The walk host's kinematic character (physics::stepCharacter) walking at the
+    // trunk stops at its bark instead of passing through (museum scale and offset).
+    const auto walkInto=[&](bool withTree){
+        aiverse::physics::Scene world;
+        aiverse::physics::BodyDesc floor;floor.motion=aiverse::physics::Motion::Static;
+        floor.shape=aiverse::physics::ShapeKind::Box;floor.size={40,1,40};floor.position={0,-.5f,0};
+        assert(world.create(floor)!=aiverse::physics::kNoBody);
+        if(withTree)for(const auto& c:capsules)assert(world.create(makeTreeLimbBox3DBody(c,scale,origin))!=aiverse::physics::kNoBody);
+        aiverse::physics::CharacterParams params;params.radius=.3f;params.height=1.8f;
+        aiverse::physics::CharacterState state;state.position={0.05f,0,5};
+        const auto self=world.createCharacter(params,state.position);
+        float closest=1e9f;
+        for(int i=0;i<300;++i){   // 5 s toward -Z at walking speed, 5 cm off the trunk axis
+            aiverse::physics::CharacterInput input;input.moveZ=1;input.yaw=0;
+            aiverse::physics::stepCharacter(world.world(),params,state,input,1.f/60.f,nullptr,self);
+            world.moveCharacter(self,state);
+            closest=std::min(closest,std::hypot(state.position.x,state.position.z));
+        }
+        return closest;
+    };
+    // Trunk bark radius at the base: 48 cm * 0.58 = 0.28 m; walker radius 0.3 m.
+    const float blocked=walkInto(true),free=walkInto(false);
+    std::printf("terraweave_tree_lifecycle: walker's closest approach to the trunk axis %.2f m (without tree colliders %.2f m)\n",blocked,free);
+    assert(free<.1f);
+    assert(blocked>.5f);
     std::puts("terraweave_tree_lifecycle: Box3D limb capsules ok");
 #endif
 }
