@@ -37,6 +37,7 @@ struct Options {
     int warmup=90, samples=240, camera=-1;
     std::string readLightCache,writeLightCache;
     std::string tourPath; float tourStart=0;
+    std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     static Options parse(int argc,char** argv) {
@@ -50,10 +51,13 @@ struct Options {
             else if(k=="--capture")o.capture=v;else if(k=="--warmup")o.warmup=std::stoi(v);
             else if(k=="--preview-seconds")o.previewSeconds=std::stof(v);else if(k=="--motion-speed")o.motionSpeed=std::stof(v);
             else if(k=="--sequence")o.captureSequence=v;else if(k=="--motion-yaw")o.motionYaw=std::stof(v);else if(k=="--freeze-time")o.freezeTime=std::stof(v);
+            else if(k=="--video")o.videoDir=v;else if(k=="--video-fps")o.videoFps=std::stof(v);
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
             else throw std::runtime_error("unknown option: "+k);
         }
         if(!o.tourPath.empty())o.camera=0;
+        if(!o.videoDir.empty()&&(o.tourPath.empty()||o.walk))throw std::runtime_error("--video needs --tour (and no --walk)");
+        if(!std::isfinite(o.videoFps)||o.videoFps<1||o.videoFps>240)throw std::runtime_error("--video-fps must be 1..240");
         if(o.walk){if(!o.tourPath.empty()||!o.captureSequence.empty())throw std::runtime_error("--walk cannot be combined with --tour or --sequence");
             if(o.camera<0)o.camera=0;o.previewSeconds=3600;o.motionSpeed=0;}
         if(!std::isfinite(o.tourStart)||o.tourStart<0)throw std::runtime_error("invalid tour start");
@@ -282,6 +286,7 @@ struct Bench {
     std::function<void(gfx::Device::CaptureFn)> readOutput;
     int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0;
     bool sequencePending=false, ownsFrame=true;
+    int videoFrames=0; // --video: frames written
     uint64_t tag=0;
     gfx::GpuTimingRouter::Subscriber timingSubscriber=0;
     bool done=false,failed=false,gpuSupported=true,captureRequested=false,captured=false;
@@ -299,6 +304,7 @@ struct Bench {
         if(width<64||height<64||width>8192||height>8192)throw std::runtime_error("invalid resolution");
         content.contentRoot=std::filesystem::absolute(options.scene).parent_path().string();
         if(!options.captureSequence.empty())std::filesystem::create_directories(options.captureSequence);
+        if(!options.videoDir.empty())std::filesystem::create_directories(options.videoDir);
         content.width=float(width);content.height=float(height);content.fbWidth=width;content.fbHeight=height;
     }
     static float3 v3(const Json& j) { if(!j.isArray()||j.size()!=3)throw std::runtime_error("expected xyz vector");return {float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())}; }
@@ -317,7 +323,7 @@ struct Bench {
             content.fbWidth=width;content.fbHeight=height;content.scale=content.width>0?float(width)/content.width:1.f;
         }
         platform::setHostedView(&content);
-        if(!options.captureSequence.empty())d.setScreenReadable(true);
+        if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(true);
         try {
             for(size_t i=0;i<config["cameras"].size();++i) {
                 if(options.camera>=0&&int(i)!=options.camera)continue;
@@ -611,6 +617,7 @@ struct Bench {
             if(animatedGeometry.enabled && (lightingPoseView!=view || lightingPoseFrame!=frame)) {
                 lightingPoseView=view;lightingPoseFrame=frame;
                 lightingPoseSeconds=options.freezeTime>=0?options.freezeTime:
+                    !options.videoDir.empty()?float(std::max(0,frame-options.warmup)/double(options.videoFps)+options.tourStart):
                     options.previewSeconds>0?(previewStart==Clock::time_point{}?float(options.tourStart):float(ms(previewStart,Clock::now())/1000.0+options.tourStart)):
                     float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
                 additions.prepareAnimation(lightingPoseSeconds);
@@ -632,7 +639,8 @@ struct Bench {
         }
         if(frame==0&&view<int(cameras.size())){screen.reset();additions.selectLights(cameras[size_t(ci)].eye());}
         if(options.previewSeconds>0&&frame==options.warmup&&view<int(cameras.size()))previewStart=Clock::now();
-        const double previewTime=previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
+        const double previewTime=!options.videoDir.empty()?std::clamp(std::max(0,frame-options.warmup)/double(options.videoFps),0.0,double(options.previewSeconds)):
+            previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
         auto camera=cameras[size_t(ci)];
         camera.yaw+=options.previewSeconds>0?options.motionSpeed*float(previewTime):options.motionYaw*float(frame);
         if(!tour.shots.empty()){
@@ -722,6 +730,20 @@ struct Bench {
             };
             if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
         }
+        // --video: frame N is read back once; the clock holds at N (re-rendered, TAA keeps converging) until it is on disk.
+        if(!options.videoDir.empty()&&view<int(cameras.size())&&frame>=options.warmup&&!sequencePending&&videoFrames==frame-options.warmup) {
+            sequencePending=true;
+            char name[32];std::snprintf(name,sizeof name,"frame_%06d.ppm",videoFrames);
+            const auto path=std::filesystem::path(options.videoDir)/name;
+            auto cb=[this,path](int w,int h,std::vector<uint8_t> px){
+                if(w!=width||h!=height||px.size()!=size_t(w*h*4)){fail("invalid video frame");return;}
+                std::ofstream file(path,std::ios::binary);file<<"P6\n"<<w<<" "<<h<<"\n255\n";
+                for(size_t i=0;i<px.size();i+=4)file.write(reinterpret_cast<const char*>(px.data()+i),3);
+                if(!file)fail("cannot write video frame");
+                sequencePending=false;++videoFrames;
+            };
+            if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
+        }
         if(view>=int(cameras.size())&&!captureRequested&&!options.capture.empty()) {
             captureRequested=true;
             Json effects=Json::array();
@@ -767,7 +789,7 @@ struct Bench {
             rows.push(std::move(r));
         }
         if(view<int(cameras.size())) {
-            ++frame;
+            if(options.videoDir.empty()||frame<options.warmup||videoFrames>frame-options.warmup)++frame;
             if(options.previewSeconds>0 ? previewTime>=options.previewSeconds : frame==options.warmup+options.samples){++view;frame=0;}
         }
         else if((tags.empty()&&(options.capture.empty()||captured))||++drain>120) {
@@ -779,7 +801,8 @@ struct Bench {
     }
     void shutdown(gfx::Device& d) {
         if(!options.captureSequence.empty()&&(sequenceCaptures!=16||sequencePending))fail("incomplete validation sequence; increase samples");
-        if(!options.captureSequence.empty())d.setScreenReadable(false);
+        if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(false);
+        if(!options.videoDir.empty())report.set("videoFrames",Json::number(int64_t(videoFrames)));
         poll(d);
         if(timingSubscriber) {
             d.gpuTimingRouter().unsubscribe(timingSubscriber);

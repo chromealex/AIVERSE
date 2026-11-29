@@ -3,7 +3,8 @@
 # atrium tree and grass, render every camera with Metal, then open the museum to walk around.
 #   ./run.command          build if needed, stills, then walk
 #   ./run.command walk     only walk        ./run.command stills   only stills
-#   ./run.command tour     camera tour      (a .mode file next to this script overrides the default)
+#   ./run.command tour     camera tour      ./run.command video   tour rendered to an mp4
+#        (a .mode file next to this script overrides the default)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
@@ -145,6 +146,20 @@ if [ "$MODE" = walktest ]; then   # autopilot: up the ramp into hall 2, report a
   AIVERSE_WALK_AUTOPILOT=1 run_cam --walk --warmup 30 --samples 30 --output "$CAP/walktest.json" --capture "$CAP/walktest.ppm"
   echo "exit $? walktest"; mkdir -p "$HERE/captures"; cp "$CAP/walktest.json" "$HERE/captures/"
   sips -s format png "$CAP/walktest.ppm" --out "$HERE/captures/walktest.png" >/dev/null 2>&1
+fi
+if [ "$MODE" = video ]; then   # offline camera tour: fixed 1/30 s steps, every frame read back, then H.264
+  V="$OUT/video"; rm -rf "$V/frames"; mkdir -p "$V/frames"
+  echo "--- video: rendering the camera tour frame by frame into $V/frames"
+  AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam --tour "$SCENE/tour.json" --warmup 120 --samples 30 --video "$V/frames" --video-fps 30 --output "$CAP/video.json"
+  echo "exit $? video ($(ls "$V/frames" | wc -l | tr -d ' ') frames)"
+  FF="$(command -v ffmpeg || ls /opt/homebrew/bin/ffmpeg /usr/local/bin/ffmpeg 2>/dev/null | head -1)"
+  if [ -n "$FF" ]; then
+    "$FF" -y -loglevel error -framerate 30 -i "$V/frames/frame_%06d.ppm" -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -movflags +faststart "$V/museum-tour.tmp.mp4" \
+      && mv "$V/museum-tour.tmp.mp4" "$V/museum-tour.mp4" && mkdir -p "$HERE/captures" && cp "$V/museum-tour.mp4" "$HERE/captures/" && rm -rf "$V/frames" \
+      && echo "VIDEO DONE: $HERE/captures/museum-tour.mp4"
+  else
+    echo "VIDEO FRAMES READY (no ffmpeg on this Mac): $V/frames"
+  fi
 fi
 if [ "$MODE" = tour ]; then
   run_live --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$CAP/tour.json"; echo "exit $? tour"
