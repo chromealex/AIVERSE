@@ -175,11 +175,23 @@ bool VulkanDevice::pickDevice(std::string& error) {
         if (hasExtension(ex, name.c_str())) deviceExts.push_back(name.c_str());
     // The spec requires enabling VK_KHR_portability_subset when a device advertises it (MoltenVK).
     if (hasExtension(ex, "VK_KHR_portability_subset")) deviceExts.push_back("VK_KHR_portability_subset");
+    // Ray tracing (VkRayTracing.cpp): only when every extension and feature is present.
+    di.pNext = prepareRayTracing(ex, deviceExts);
     if (!deviceExts.empty()) {
         di.enabledExtensionCount = uint32_t(deviceExts.size());
         di.ppEnabledExtensionNames = deviceExts.data();
     }
-    if (vkCreateDevice(gpu_, &di, nullptr, &device_) != VK_SUCCESS) { error = "Vulkan: vkCreateDevice failed"; return false; }
+    VkResult created = vkCreateDevice(gpu_, &di, nullptr, &device_);
+    if (created != VK_SUCCESS && rayTracing_) {   // never lose the device because of ray tracing
+        std::fprintf(stderr, "[gfx] Vulkan: device creation with ray tracing failed (%d), retrying without\n", int(created));
+        rayTracing_ = false;
+        deviceExts.resize(rayTracingFirstExtension_);
+        di.enabledExtensionCount = uint32_t(deviceExts.size());
+        di.ppEnabledExtensionNames = deviceExts.empty() ? nullptr : deviceExts.data();
+        di.pNext = nullptr;
+        created = vkCreateDevice(gpu_, &di, nullptr, &device_);
+    }
+    if (created != VK_SUCCESS) { error = "Vulkan: vkCreateDevice failed"; return false; }
     if (!loadDeviceFunctions(device_)) {
         if (vkDestroyDevice) vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;
@@ -219,6 +231,7 @@ bool VulkanDevice::init(const VulkanWindow& window, std::string& error) {
     if (wantSurface && createPlatformSurface(instance_, window, &surface_) != VK_SUCCESS) { error = "Vulkan: surface creation failed"; return false; }
     if (!pickDevice(error)) return false;
     memory_.init(gpu_, device_);
+    finishRayTracing();
 
     info_.backend = Backend::Vulkan;
     info_.clipDepthZeroToOne = false;   // GL depth range, see translateGlsl
@@ -351,6 +364,7 @@ void VulkanDevice::destroyDeviceObjects() {
     for(auto& slot:slots_)completeTextureCaptures(slot,false);
     collectGarbage();
     shutdownCompute();
+    shutdownRayTracing();
     for (auto& read : textureReads_) {
         if (read.buffer) vkDestroyBuffer(device_, read.buffer, nullptr);
         memory_.release(read.alloc);

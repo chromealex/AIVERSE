@@ -472,6 +472,19 @@
         "engine/render/Renderer3D.h",
         "engine/fx/FxEffect.h"
       ]
+    },
+    "rt-accel": {
+      "requires": [],
+      "roadmap": {
+        "system": "render",
+        "id": "rt-accel"
+      },
+      "api_paths": [
+        "engine/gfx/Gfx.h",
+        "engine/gfx/RayTracing.h",
+        "engine/render/RtScene.h",
+        "engine/render/Renderer3D.h"
+      ]
     }
   },
   "claims": []

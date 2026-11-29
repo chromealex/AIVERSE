@@ -13,6 +13,7 @@
 #include "LumaHost.h"
 #include "AnimatedLightingGeometry.h"
 #include "engine/render/StaticPointBounce.h"
+#include "engine/render/RtScene.h"
 #include "CameraTour.h"
 #include "SunStudy.h"
 #include <chrono>
@@ -32,6 +33,9 @@ struct Options {
     std::string readLightCache,writeLightCache;
     std::string tourPath; float tourStart=0;
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
+    // Ray tracing (any scene): --rt-scene 1 builds the TLAS, --rt-debug <view> shows it
+    // (instance|distance|mask|primitive). Override the scene key "rayTracing".
+    std::string rtScene, rtDebug;
     static Options parse(int argc,char** argv) {
         Options o;
         for(int i=1;i<argc;++i) {
@@ -43,6 +47,7 @@ struct Options {
             else if(k=="--preview-seconds")o.previewSeconds=std::stof(v);else if(k=="--motion-speed")o.motionSpeed=std::stof(v);
             else if(k=="--sequence")o.captureSequence=v;else if(k=="--motion-yaw")o.motionYaw=std::stof(v);else if(k=="--freeze-time")o.freezeTime=std::stof(v);
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
+            else if(k=="--rt-scene")o.rtScene=v;else if(k=="--rt-debug")o.rtDebug=v;
             else throw std::runtime_error("unknown option: "+k);
         }
         if(!o.tourPath.empty())o.camera=0;
@@ -52,6 +57,9 @@ struct Options {
         if(o.profile!="baseline"&&o.profile!="hdr"&&o.profile!="low"&&o.profile!="full")throw std::runtime_error("profile: baseline, hdr, full or low");
         if(!std::isfinite(o.motionYaw)||!std::isfinite(o.freezeTime)||std::abs(o.motionYaw)>0.1f||o.freezeTime < -1)throw std::runtime_error("invalid validation motion/time");
         if(!o.captureSequence.empty()&&o.camera<0)throw std::runtime_error("sequence capture requires one --camera");
+        render::RtDebugView rtView;
+        if(!o.rtDebug.empty()&&!render::parseRtDebugView(o.rtDebug,rtView))throw std::runtime_error("--rt-debug: off, instance, distance, mask or primitive");
+        if(!o.rtScene.empty()&&o.rtScene!="0"&&o.rtScene!="1")throw std::runtime_error("--rt-scene: 0 or 1");
         if(!std::isfinite(o.previewSeconds)||o.previewSeconds<0||o.previewSeconds>3600||!std::isfinite(o.motionSpeed)||std::abs(o.motionSpeed)>1)throw std::runtime_error("invalid preview duration/speed");
         if(o.previewSeconds>0&&(!o.captureSequence.empty()||o.camera<0))throw std::runtime_error("preview requires one camera and no sequence readback");
         return o;
@@ -268,6 +276,7 @@ struct Bench {
             renderer.setMaterialQuality(materialQuality);
             report.set("materialQuality",Json::string(materialQuality==MaterialQuality::Low?"low":materialQuality==MaterialQuality::Medium?"medium":"high"));
             renderer.setTraceEnabled(options.profile=="full");renderer.setModelReflectionsEnabled(options.profile=="full");
+            configureRayTracing(d);
             renderer.lights.setQuality(luma.enabled||options.profile=="low"||(additions.lights.empty()&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
             // "look": presentation-only overrides applied after the light-cache key (sun/sky colours,
             // fog and runtime GI radiance are not bake inputs), so caches survive look tuning.
@@ -348,6 +357,44 @@ struct Bench {
         platform::setHostedView(nullptr);lastProgress=Clock::now();
     }
     void fail(std::string s) {failed=true;done=true;error=std::move(s);std::fprintf(stderr,"benchmark: %s\n",error.c_str());}
+    // Scene key "rayTracing": {"scene": true, "debugView": "instance"} (or true); --rt-scene /
+    // --rt-debug override it. Not available on the device: reported, never a silent fake.
+    void configureRayTracing(gfx::Device& d) {
+        const auto& rt=config["rayTracing"];
+        bool wantScene=rt.type()==Json::Type::Bool?rt.boolean(false):rt.getBool("scene",false);
+        std::string view=rt.isObject()?rt.getStr("debugView","off"):"off";
+        if(!options.rtScene.empty())wantScene=options.rtScene=="1";
+        if(!options.rtDebug.empty())view=options.rtDebug;
+        render::RtDebugView debugView=render::RtDebugView::Off;
+        if(!render::parseRtDebugView(view,debugView))throw std::runtime_error("rayTracing.debugView: off, instance, distance, mask or primitive");
+        if(debugView!=render::RtDebugView::Off)wantScene=true;
+        Json r=Json::object();
+        r.set("deviceSupported",Json::fromBool(d.info().rayTracing));
+        r.set("deviceHardware",Json::fromBool(d.info().rayTracingHardware));
+        r.set("requested",Json::fromBool(wantScene));
+        const bool on=wantScene&&renderer.setRayTracingScene(true);
+        if(on)renderer.setRayTracingDebugView(debugView);
+        r.set("enabled",Json::fromBool(on));
+        r.set("debugView",Json::string(on?render::rtDebugViewName(debugView):"off"));
+        if(wantScene&&!on)std::fprintf(stderr,"benchmark: rayTracing requested but %s has no ray tracing\n",d.info().name.c_str());
+        report.set("rayTracing",r);
+    }
+    void reportRayTracing(gfx::Device& d) {
+        const auto* scene=renderer.rayTracingScene();
+        if(!scene||!report.has("rayTracing"))return;
+        Json r=report["rayTracing"];
+        const auto& s=scene->stats();const auto g=d.rayTracingStats();
+        r.set("instances",Json::number(int64_t(s.instances)));r.set("sources",Json::number(int64_t(s.sources)));
+        r.set("skippedDeformable",Json::number(int64_t(s.skippedDeformable)));r.set("skippedInvalid",Json::number(int64_t(s.skippedInvalid)));
+        r.set("blasCached",Json::number(int64_t(s.blasCached)));r.set("blasBuilds",Json::number(int64_t(s.blasBuilds)));
+        r.set("blasFailed",Json::number(int64_t(s.blasFailed)));r.set("compactions",Json::number(int64_t(s.compactions)));
+        r.set("tlasBuilds",Json::number(int64_t(s.tlasBuilds)));r.set("tlasRefits",Json::number(int64_t(s.tlasRefits)));
+        r.set("tlasUnchanged",Json::number(int64_t(s.tlasUnchanged)));r.set("budgetDenied",Json::number(int64_t(s.budgetDenied)));
+        r.set("blasBytes",Json::number(int64_t(s.blasBytes)));r.set("tlasBytes",Json::number(int64_t(s.tlasBytes)));
+        r.set("deviceAccelBytes",Json::number(int64_t(g.accelBytes)));r.set("deviceScratchBytes",Json::number(int64_t(g.scratchBytes)));
+        r.set("deviceInstanceBytes",Json::number(int64_t(g.instanceBytes)));r.set("deviceRefusedBuilds",Json::number(int64_t(g.refusedBuilds)));
+        report.set("rayTracing",r);
+    }
     void poll(gfx::Device& d) {
         auto& timing=d.gpuTimingRouter();
         timing.poll(d);
@@ -445,7 +492,7 @@ struct Bench {
             settings.set("animationStepSeconds",Json::number(1.0/60.0));
             settings.set("lightAttenuation",Json::string(renderer.lights.staticPointLightsActive()?"3D finite-radius attenuation / (1 + distance squared); linear RGB; unshadowed":"RTS finite-radius approximation; not photometric glTF"));
             settings.set("staticPointLightGrid",Json::fromBool(renderer.lights.staticPointLightsActive()));
-            settings.set("pointLightBudget",Json::number(int64_t(options.profile=="low"?0:renderer.lights.staticPointLightsActive()?additions.lights.size():std::min(additions.lights.size(),LightSystem::kMaxLights))));settings.set("rayTracing",Json::fromBool(false));
+            settings.set("pointLightBudget",Json::number(int64_t(options.profile=="low"?0:renderer.lights.staticPointLightsActive()?additions.lights.size():std::min(additions.lights.size(),LightSystem::kMaxLights))));settings.set("rayTracing",Json::fromBool(renderer.rayTracingSceneEnabled()));
             settings.set("opaqueSceneCapture",Json::fromBool(renderer.ssrActive()));settings.set("ssr",Json::fromBool(renderer.ssrActive() && renderer.traceActive()));settings.set("dynamicResolution",Json::fromBool(false));
             settings.set("modelOptimization",config["modelOptimization"]);
             settings.set("validationMotionYawPerFrame",Json::number(double(options.motionYaw),8));
@@ -532,6 +579,7 @@ struct Bench {
             d.gpuTimingRouter().unsubscribe(timingSubscriber);
             timingSubscriber=0;
         }
+        reportRayTracing(d);
         if(animatedGeometry.scene)report.set("lightingSnapshotTriangles",Json::number(int64_t(animatedGeometry.scene->triangleCount())));
         report.set("lightingGeometryRevision",Json::number(int64_t(animatedGeometry.revision)));
         if(animatedGeometry.enabled)report.set("lightingCadence",Json::string("pose held until GI converges; submitted-frame timings exclude convergence-only updates"));

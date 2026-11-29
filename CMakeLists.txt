@@ -1296,6 +1296,8 @@ set(AIVERSE_RUNTIME_SRC
     engine/render/QualityGovernor.cpp
     engine/render/Renderer3DReflect.cpp
     engine/render/Renderer3DTrace.cpp
+    engine/render/Renderer3DRayTracing.cpp
+    engine/render/RtScene.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
 list(APPEND AIVERSE_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/PrismaScreenLighting.cpp)
@@ -1352,7 +1354,7 @@ if(AIVERSE_VULKAN)
     add_subdirectory(third_party/glslang)
     add_library(aiverse_gfx_vulkan STATIC engine/gfx/vulkan/VkApi.cpp engine/gfx/vulkan/VkShaderCompiler.cpp engine/gfx/vulkan/VkSurface.cpp
         engine/gfx/vulkan/GfxVulkan.cpp engine/gfx/vulkan/VkResources.cpp engine/gfx/vulkan/VkDraw.cpp
-        engine/gfx/vulkan/VkCompute.cpp)
+        engine/gfx/vulkan/VkCompute.cpp engine/gfx/vulkan/VkRayTracing.cpp)
     target_include_directories(aiverse_gfx_vulkan PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
     target_compile_definitions(aiverse_gfx_vulkan PUBLIC AIVERSE_WITH_VULKAN=1)
     target_link_libraries(aiverse_gfx_vulkan PRIVATE aiverse_glslang PUBLIC ${CMAKE_DL_LIBS})
@@ -1360,6 +1362,16 @@ if(AIVERSE_VULKAN)
         add_executable(aiverse_vulkan_tests tests/render/vulkan_tests.cpp)
         target_link_libraries(aiverse_vulkan_tests PRIVATE aiverse_gfx_vulkan)
         add_test(NAME vulkan_backend COMMAND aiverse_vulkan_tests)
+        # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
+        add_executable(aiverse_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
+        target_link_libraries(aiverse_rt_vulkan_accel_tests PRIVATE aiverse_gfx_vulkan)
+        add_test(NAME rt_vulkan_accel COMMAND aiverse_rt_vulkan_accel_tests)
+        set_tests_properties(rt_vulkan_accel PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
+        # GL_EXT_ray_query debug kernel -> SPIR-V 1.4 and the debug blit, CPU only (vendored glslang).
+        add_executable(aiverse_rt_shader_compile_tests tests/render/rt_shader_compile.cpp)
+        target_link_libraries(aiverse_rt_shader_compile_tests PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME rt_shader_compile COMMAND aiverse_rt_shader_compile_tests)
+        set_tests_properties(rt_shader_compile PROPERTIES LABELS "Render")
         add_executable(aiverse_lighting_vulkan_compute_shader tests/render/lighting_vulkan_compute_shader.cpp)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
         add_test(NAME lighting_vulkan_compute_shader COMMAND aiverse_lighting_vulkan_compute_shader)
@@ -1969,6 +1981,12 @@ endif()
 # Self-contained headless software device. Native consumers opt in explicitly.
 add_library(aiverse_gfx_cpu STATIC engine/gfx/cpu/GfxCpu.cpp)
 target_include_directories(aiverse_gfx_cpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+if(AIVERSE_BUILD_TESTS)   # ray tracing CPU contracts (instances, BLAS cache, masks, userId), no GPU
+    add_executable(aiverse_rt_scene_contract_tests tests/render/rt_scene_contract.cpp engine/render/RtScene.cpp)
+    target_link_libraries(aiverse_rt_scene_contract_tests PRIVATE aiverse_gfx_cpu)
+    add_test(NAME rt_scene_contract COMMAND aiverse_rt_scene_contract_tests)
+    set_tests_properties(rt_scene_contract PROPERTIES LABELS "Render")
+endif()
 if((AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_RENDER_SDK) AND AIVERSE_DESKTOP)
     add_library(aiverse_headless_model_frame STATIC engine/render/HeadlessModelFrame.cpp)
     target_link_libraries(aiverse_headless_model_frame PUBLIC aiverse_models PRIVATE aiverse_gfx_cpu aiverse_zstd_dec)
@@ -2085,7 +2103,8 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game_view)   # fog of war look parsing (view, no GPU)
     # view.entity_fx draw tests: the 3D renderer against a recording gfx::Device (no GPU; platform stubs in tests.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/Renderer3D.cpp engine/render/Renderer3DModels.cpp engine/render/Lights.cpp
-        engine/render/Renderer3DReflect.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp)
+        engine/render/Renderer3DReflect.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)   # agent-lightbake
     target_sources(aiverse_tests PRIVATE engine/ui/UiLua.cpp)    # UI Lua sandbox (no RmlUi)

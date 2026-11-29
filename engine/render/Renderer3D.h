@@ -53,6 +53,9 @@ namespace strata {
 }
 
 class GiMainGpuBridge;
+class RtScene;                          // hardware ray tracing scene (RtScene.h)
+enum class RtDebugView : uint8_t;       // RtScene.h
+struct RtSourceItem;                    // RtScene.h
 class GiMainCpuBridge; // optional per-scene CPU-bounced-light producer
 
 struct Mesh {
@@ -1331,6 +1334,22 @@ public:
     void bindTrace(int textureSlot);
     bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
 
+    // Hardware ray tracing scene (engine/render/RtScene.h). Off by default: no allocation and no
+    // GPU work. On: every frame the rigid opaque/transparent/alpha-tested model primitives and
+    // meshes this renderer draws become TLAS instances (BLAS cached per mesh). False when the
+    // device has no ray tracing (DeviceInfo::rayTracing) -- the scene then stays off.
+    bool setRayTracingScene(bool enabled);
+    bool rayTracingSceneEnabled() const { return rtScene_ != nullptr; }
+    // Diagnostic full-screen ray-query view of the TLAS (hit instance / distance / mask /
+    // primitive). Requires setRayTracingScene(true); Off restores normal output.
+    void setRayTracingDebugView(RtDebugView view) { rtDebugView_ = view; }
+    RtDebugView rayTracingDebugView() const { return rtDebugView_; }
+    // Scene of the last render(): TLAS, instance order and stable object ids (null when off).
+    const RtScene* rayTracingScene() const { return rtScene_.get(); }
+    // Extension point for geometry drawn by custom renderers (terrain chunks, voxel meshes):
+    // frame-scoped, after beginScene and before render(). Ignored while the scene is off.
+    void addRayTracingSource(const RtSourceItem& item);
+
     void setMaterialScheme(std::string scheme) { materialScheme_ = std::move(scheme); }
     const std::string& materialScheme() const { return materialScheme_; }
     void setMaterialQuality(MaterialQuality q);
@@ -2127,6 +2146,12 @@ private:
     ObjectMotionStats objectMotionStats_{};
     std::vector<MotionReactiveDraw> motionReactiveDraws_;
     std::vector<DisplayDraw> displayDraws_;
+    // Opt-in ray tracing scene (RtScene.cpp); null = off, zero cost.
+    std::shared_ptr<RtScene> rtScene_;
+    RtDebugView rtDebugView_{};
+    void updateRayTracingScene();
+    void applyRayTracingEnvironment();   // AIVERSE_RT_SCENE / AIVERSE_RT_DEBUG (any app, at init)
+    void drawRayTracingDebug(gfx::Device& dev, int width, int height);
     gfx::ShaderHandle objectMotionShader_;
     gfx::PipelineHandle objectMotionPipeline_;
     gfx::ShaderHandle objectMotionInstancedShader_;

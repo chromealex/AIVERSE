@@ -1571,3 +1571,30 @@ Latest handoff is
 Use the postfx panel or postfx_compositor_set with a validated named-target graph. For masked layers route a LENS texture camera through the consuming camera dependencies. See docs/prisma.md and examples/prisma/camera-glow.json. Verify the actual view report and GPU pixels.
 
 Use postfx_get gameVolumes or mapVolumes as the expected string for postfx_volumes_set. Submit the corresponding block with its volumes list. Map writes participate in Undo, while game scope saves the manifest.
+
+## Hardware ray tracing scene (rt-accel, RT reflections stages 0-1)
+
+Shared engine capability (NO GENRE SPLIT): `engine/gfx` + `engine/render`, no game/module checks.
+
+- Device: `gfx::DeviceInfo::rayTracing` / `rayTracingHardware` / `rayTracingLimits`
+  (`Device::supportsRayTracing()`). Metal: `supportsRaytracing`, hardware = Apple9 (M3/A17 Pro+).
+  Vulkan: `VK_KHR_acceleration_structure` + `VK_KHR_ray_query` (+ device address), enabled only when
+  present; `AIVERSE_VK_RAYTRACING=0` disables. GL/GLES/D3D/CPU: always false.
+- RHI (`engine/gfx/Gfx.h`, contract + CPU helpers `engine/gfx/RayTracing.h`):
+  `createBottomLevelAccel`, `createTopLevelAccel`, `buildTopLevelAccel(..., refit)`,
+  `compactBottomLevelAccel`, `destroyAccel` (deferred), `accelInfo`, `rayTracingStats`,
+  `bindComputeAccel` (Vulkan `VulkanComputeLayout::TextureResourcesRayQuery`, binding 17;
+  Metal `[[buffer(10)]]`).
+- Scene (`engine/render/RtScene.h`): `renderer.setRayTracingScene(true)`; every frame the rigid
+  model primitives and meshes the renderer draws become TLAS instances, plus
+  `renderer.addRayTracingSource(item)` from custom renderers (terrain). `rayTracingScene()->instances()`
+  is the instance order: `userId == index` (Vulkan instanceCustomIndex / Metal userID = row of
+  `RtInstanceTable`, built by rt/materials), stable `objectId`, mask bit0 opaque, bit1 transparent,
+  bit2 alpha-tested. Skinned/morphed draws are not traced yet (`stats().skippedDeformable`).
+- Debug view: `renderer.setRayTracingDebugView(RtDebugView::Instance|Distance|Mask|Primitive)`;
+  any host: `AIVERSE_RT_SCENE=1`, `AIVERSE_RT_DEBUG=instance`; renderbench: scene key
+  `"rayTracing": {"scene": true, "debugView": "instance"}` or `--rt-scene 1 --rt-debug instance`
+  (report `rayTracing` block). Off = zero cost.
+- Tests: `rt_scene_contract` (CPU), `rt_shader_compile` (GL_EXT_ray_query SPIR-V), `rt_vulkan_accel`
+  (real ray queries, lavapipe; SKIP 77 without RT). Metal kernel `RtDebugShadersMetal.h` compiles only
+  on a Mac. Handoff: `docs/handoffs/rt-accel-2026-11-29.md`.

@@ -1,4 +1,5 @@
 #include "Renderer3D.h"
+#include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
 #include "SelectionOutlineShaders.h"
@@ -155,6 +156,7 @@ bool Renderer3D::init(gfx::Device& dev) {
         throw;
     }
     if(!initialized)shutdown();
+    if(initialized)applyRayTracingEnvironment();
     return initialized;
 }
 
@@ -226,6 +228,7 @@ bool Renderer3D::requestPlanarReflectionColorReadback(
 void Renderer3D::shutdown() {
     if (!dev_) return;
     checkGpuDevice(*dev_);
+    rtScene_.reset();   // ray tracing scene: retire BLAS/TLAS before the device idle barrier
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
@@ -367,6 +370,7 @@ void Renderer3D::invalidateSharedMaterialState(
 
 void Renderer3D::invalidateModelCachesFor(const Model* model) {
     if (!model) return;
+    if (rtScene_) rtScene_->invalidateOwner(model);
     for(auto it=windDebugMaterials_.begin();it!=windDebugMaterials_.end();){
         if(it->first==model||it->second.model==model)it=windDebugMaterials_.erase(it);else ++it;
     }
@@ -2238,6 +2242,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // page-table and R8 alpha identity. Ineligible mixed/graph/deformed
     // materials still use the ordinary CPU renderer.
     prepareOcclusion();
+    // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
+    updateRayTracingScene();
     // ---- shadow pass
     if (quality_ != ShadowQuality::Off && shadowMap_.valid()) {
         gfx::PassDesc sp;
@@ -2458,6 +2464,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         ++drawCalls_;
     }
     if (sceneSelectionOutline_) renderSelectionOutline(mainPass, sw, sh);
+    // Ray tracing debug view: over the display image (after PRISMA), else over the scene.
+    if (rtScene_ && rtDebugView_ != RtDebugView::Off) {
+        if (post_) displayDraws_.push_back([this](gfx::Device& d, gfx::TextureHandle, int w, int h) { drawRayTracingDebug(d, w, h); });
+        else drawRayTracingDebug(*dev_, sw, sh);
+    }
 }
 
 

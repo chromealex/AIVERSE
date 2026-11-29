@@ -28,12 +28,18 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
     std::vector<uint32_t> spirv;
     const bool bufferOnly=desc.vulkanLayout==VulkanComputeLayout::BufferPushConstants;
     const bool extended=desc.vulkanLayout==VulkanComputeLayout::StorageUniforms;
+    const bool rayQuery=desc.vulkanLayout==VulkanComputeLayout::TextureResourcesRayQuery;
+    if(rayQuery&&!rayTracing_){
+        error_="Vulkan: ray query compute requires a device with ray tracing";return {};
+    }
     if(extended&&!supportsStorageUniformCompute(desc.storageUniformSlots)){
         error_="Vulkan: insufficient storage/uniform compute descriptors";return {};
     }
     if (!((bufferOnly||extended) ? compileComputeProgram(desc.glsl,spirv,&error_)
+                     : rayQuery ? compileRayQueryComputeProgram(desc.glsl,spirv,error_)
                      : compileComputeProgram(desc.glsl,spirv,error_))) return {};
     VCompute compute;
+    compute.rayQuery=rayQuery;
     compute.bufferPushConstants=bufferOnly;compute.storageUniforms=extended;
     compute.bufferBindings=extended?desc.storageUniformSlots:bufferOnly ? std::min(8u,std::min(
         gpuProps_.limits.maxPerStageDescriptorStorageBuffers,
@@ -64,6 +70,7 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
         bindings[12u+i]={12u+i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,
                          VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
     bindings[16]={16u,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
+    bindings[17]={17u,VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
     auto li=vkStruct<VkDescriptorSetLayoutCreateInfo>(
         VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
     if (bufferOnly||extended) {
@@ -71,7 +78,7 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
         for (uint32_t i=0;i<compute.bufferBindings;++i)
             bindings[i]={i,extended&&i==8?VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
     }
-    li.bindingCount=(bufferOnly||extended) ? compute.bufferBindings : 17u;
+    li.bindingCount=(bufferOnly||extended) ? compute.bufferBindings : rayQuery ? 18u : 17u;
     li.pBindings=bindings.data();
     if (vkCreateDescriptorSetLayout(device_,&li,nullptr,&compute.descriptorLayout)!=VK_SUCCESS) {
         error_="Vulkan: compute resource binding layout creation failed";
@@ -130,6 +137,7 @@ bool VulkanDevice::beginCompute(ComputeHandle handle) {
     computeSampled_.fill({});
     computeBuffers_.fill({});
     computeUniforms_.clear();
+    computeAccel_={};
     error_.clear();
     return true;
 }
@@ -220,18 +228,28 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
                     return false;
                 }
 
-    std::array<VkDescriptorPoolSize,4> poolSizes{{
+    VkAccelerationStructureKHR boundAccel=VK_NULL_HANDLE;
+    if(compute->rayQuery){
+        const VAccel* a=accels_.get(computeAccel_.id);
+        if(!a||!a->topLevel||!a->handle||!a->built){
+            error_="Vulkan: ray query compute requires a built TLAS (bindComputeAccel)";return false;
+        }
+        boundAccel=a->handle;
+    }
+    std::array<VkDescriptorPoolSize,5> poolSizes{{
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,4},
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,8},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,4},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1}
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},
+        {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1}
     }};
     auto poolInfo=vkStruct<VkDescriptorPoolCreateInfo>(
         VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
     poolInfo.maxSets=1;
     VkDescriptorPoolSize bufferPool{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,compute->bufferBindings};
     const VkDescriptorPoolSize extendedPool[2]={{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,compute->bufferBindings-1},{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1}};
-    poolInfo.poolSizeCount=compute->storageUniforms?2u:compute->bufferPushConstants ? 1u : uint32_t(poolSizes.size());
+    poolInfo.poolSizeCount=compute->storageUniforms?2u:compute->bufferPushConstants ? 1u :
+                           compute->rayQuery ? 5u : 4u;
     poolInfo.pPoolSizes=compute->storageUniforms?extendedPool:compute->bufferPushConstants ? &bufferPool : poolSizes.data();
     VkDescriptorPool pool=VK_NULL_HANDLE;
     if (vkCreateDescriptorPool(device_,&poolInfo,nullptr,&pool)!=VK_SUCCESS) {
@@ -251,7 +269,7 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     // VkWriteDescriptorSet pImageInfo/pBufferInfo pointers.
     std::array<VkDescriptorImageInfo,12> images{};
     std::array<VkDescriptorBufferInfo,33> buffers{};
-    std::array<VkWriteDescriptorSet,45> writes{};
+    std::array<VkWriteDescriptorSet,46> writes{};
     size_t writeCount=0;
     auto pushImage=[&](uint32_t binding,VkDescriptorType type,
                        VkDescriptorImageInfo* image) {
@@ -328,6 +346,15 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
         buffers[32]={uniformBuffer,0,VkDeviceSize(bytes)};
         pushBuffer(compute->storageUniforms?8u:16u,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,&buffers[32]);
     }
+    auto accelWrite=vkStruct<VkWriteDescriptorSetAccelerationStructureKHR>(
+        VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR);
+    if(boundAccel){
+        accelWrite.accelerationStructureCount=1;accelWrite.pAccelerationStructures=&boundAccel;
+        auto& w=writes[writeCount++];
+        w=vkStruct<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+        w.pNext=&accelWrite;w.dstSet=set;w.dstBinding=17;
+        w.descriptorType=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;w.descriptorCount=1;
+    }
     vkUpdateDescriptorSets(device_,uint32_t(writeCount),writes.data(),0,nullptr);
     VkCommandBuffer command=slots_[size_t(slot_)].main;
     for(const auto handle:computeStorage_) {
@@ -394,6 +421,7 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
 
 void VulkanDevice::endCompute() {
     activeComputeId_=0;
+    computeAccel_={};
     computeStateValid_=false;
     computeStorage_.fill({});
     computeSampled_.fill({});

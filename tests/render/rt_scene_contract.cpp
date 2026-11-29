@@ -1,0 +1,330 @@
+// CPU contracts of the ray tracing stage 0/1 (no GPU): device caps of non-RT backends, TLAS
+// instance packing for Vulkan and Metal, RtScene instance order / userId / masks, BLAS cache,
+// TLAS refit vs rebuild vs unchanged, eviction, compaction (storage generation forces a rebuild),
+// presentation budget, deformable exclusion and the debug view names.
+#include "engine/gfx/RayTracing.h"
+#include "engine/render/RtScene.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <vector>
+
+using namespace aiverse;
+using namespace aiverse::render;
+
+namespace {
+int g_errors = 0, g_checks = 0;
+#define CHECK(c) do { ++g_checks; if (!(c)) { ++g_errors; std::printf("FAILED %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+// Records every call; structures become Built once the "GPU" completed their fence.
+struct FakeBackend final : RtAccelBackend {
+    struct As { bool top = false; gfx::AccelState state = gfx::AccelState::Encoded; size_t bytes = 1000; uint64_t fence = 0; uint64_t prims = 0; };
+    std::map<uint32_t, As> live;
+    uint32_t next = 1;
+    uint64_t submitted = 1, completed = 0;
+    int blasCreates = 0, tlasCreates = 0, builds = 0, refits = 0, compactsEncoded = 0, destroyed = 0;
+    std::vector<gfx::AccelInstance> lastInstances;
+    size_t budgetLimit = 0, charged = 0;
+    bool rt = true;
+    bool supported() const override { return rt; }
+    gfx::AccelerationStructureHandle createBlas(const gfx::BottomLevelAccelDesc& d) override {
+        if (!gfx::validateBottomLevelAccelDesc(d)) return {};
+        ++blasCreates;
+        As a; a.fence = submitted; a.prims = d.geometries[0].indexCount / 3; a.bytes = 1000 + size_t(a.prims) * 10;
+        live[next] = a;
+        return {next++};
+    }
+    gfx::AccelerationStructureHandle createTlas(const gfx::TopLevelAccelDesc& d) override {
+        ++tlasCreates; As a; a.top = true; a.bytes = 64u * d.maxInstances; a.state = gfx::AccelState::Empty;
+        live[next] = a; return {next++};
+    }
+    bool buildTlas(gfx::AccelerationStructureHandle h, const gfx::AccelInstance* in, uint32_t n, bool refit) override {
+        auto it = live.find(h.id);
+        if (it == live.end() || !it->second.top) return false;
+        for (uint32_t i = 0; i < n; ++i) if (!live.count(in[i].blas.id) || !gfx::validateAccelInstance(in[i])) return false;
+        lastInstances.assign(in, in + n);
+        it->second.state = gfx::AccelState::Encoded; it->second.fence = submitted; it->second.prims = n;
+        (refit ? refits : builds)++;
+        return true;
+    }
+    bool compact(gfx::AccelerationStructureHandle h) override {
+        auto it = live.find(h.id);
+        if (it == live.end() || it->second.top || it->second.fence > completed || it->second.state == gfx::AccelState::Compacted) return false;
+        it->second.state = gfx::AccelState::Compacted; it->second.bytes /= 2; it->second.fence = submitted;
+        ++compactsEncoded; return true;
+    }
+    void destroy(gfx::AccelerationStructureHandle h) override { if (live.erase(h.id)) ++destroyed; }
+    bool info(gfx::AccelerationStructureHandle h, gfx::AccelStructureInfo& out) const override {
+        auto it = live.find(h.id);
+        if (it == live.end()) return false;
+        out.topLevel = it->second.top;
+        out.state = it->second.state == gfx::AccelState::Encoded && it->second.fence <= completed ? gfx::AccelState::Built : it->second.state;
+        out.bytes = it->second.bytes; out.primitives = it->second.prims; out.buildFence = it->second.fence;
+        return true;
+    }
+    uint64_t submissionFence() const override { return submitted; }
+    uint64_t completedFence() const override { return completed; }
+    bool reserve(size_t bytes) override {
+        if (budgetLimit && charged + bytes > budgetLimit) return false;
+        charged += bytes; return true;
+    }
+    void retire(size_t bytes, uint64_t) override { charged -= std::min(charged, bytes); }
+    // One GPU frame: the previous frame completes, a new one starts.
+    void frame() { completed = submitted; ++submitted; }
+};
+
+RtSourceItem source(const void* owner, uint64_t primitive, float x, uint32_t vb = 10, uint32_t ib = 11, uint32_t indexCount = 6) {
+    RtSourceItem s;
+    s.owner = owner;
+    s.ownerRevision = 1;
+    s.primitive = primitive;
+    s.materialIndex = int32_t(primitive);
+    s.geometry.vertexBuffer = {vb};
+    s.geometry.indexBuffer = {ib};
+    s.geometry.vertexStride = 60;
+    s.geometry.vertexCount = 4;
+    s.geometry.indexCount = indexCount;
+    s.world[12] = x;   // column-major translation
+    return s;
+}
+
+void packing() {
+    gfx::AccelInstance in;
+    in.transform[3] = 5; in.transform[7] = -2; in.transform[11] = 7;   // row-major translation
+    in.userId = 0x00ABCDEF; in.mask = gfx::kAccelMaskAlphaTested;
+    in.flags = gfx::kAccelInstanceCullDisable | gfx::kAccelInstanceForceNoOpaque;
+    in.blas = {3};
+    CHECK(gfx::validateAccelInstance(in));
+    const auto vk = gfx::packVulkanInstance(in, 0x1234567890ull);
+    CHECK((vk.customIndexAndMask & 0xFFFFFFu) == 0xABCDEFu);
+    CHECK((vk.customIndexAndMask >> 24) == gfx::kAccelMaskAlphaTested);
+    CHECK((vk.sbtOffsetAndFlags >> 24) == (gfx::kVkInstanceCullDisable | gfx::kVkInstanceForceNoOpaque));
+    CHECK(vk.blasAddress == 0x1234567890ull);
+    CHECK(vk.transform[3] == 5 && vk.transform[7] == -2 && vk.transform[11] == 7);
+    const auto mtl = gfx::packMetalInstance(in, 4);
+    CHECK(mtl.userID == 0xABCDEFu && mtl.mask == gfx::kAccelMaskAlphaTested && mtl.accelerationStructureIndex == 4);
+    CHECK(mtl.columns[3][0] == 5 && mtl.columns[3][1] == -2 && mtl.columns[3][2] == 7);   // column 3 = translation
+    CHECK(mtl.columns[0][0] == 1 && mtl.columns[1][1] == 1 && mtl.columns[2][2] == 1);
+    CHECK((mtl.options & gfx::kMtlInstanceDisableTriangleCulling) && (mtl.options & gfx::kMtlInstanceNonOpaque));
+    CHECK(mtl.options & gfx::kMtlInstanceTriangleFrontFacingWindingCCW);   // engine fronts are CCW
+    in.flags = gfx::kAccelInstanceFlipFacing;
+    CHECK(!(gfx::packMetalInstance(in, 0).options & gfx::kMtlInstanceTriangleFrontFacingWindingCCW));
+    in.userId = gfx::kAccelMaxUserId + 1;
+    CHECK(!gfx::validateAccelInstance(in));
+    in.userId = 0; in.flags = gfx::kAccelInstanceForceOpaque | gfx::kAccelInstanceForceNoOpaque;
+    CHECK(!gfx::validateAccelInstance(in));
+    in.flags = 0; in.transform[0] = NAN;
+    CHECK(!gfx::validateAccelInstance(in));
+    // column-major mat4 -> row-major 3x4
+    float m[16] = {1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 1}, t[12];
+    gfx::accelTransformFromColumnMajor(m, t);
+    CHECK(t[0] == 1 && t[1] == 4 && t[2] == 7 && t[3] == 10 && t[4] == 2 && t[7] == 11 && t[11] == 12);
+    float mirror[12] = {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    CHECK(gfx::accelTransformDeterminant(mirror) < 0);
+    // geometry validation
+    gfx::AccelTriangleGeometry g;
+    g.vertexBuffer = {1}; g.indexBuffer = {2}; g.vertexCount = 3; g.indexCount = 3;
+    CHECK(gfx::validateAccelTriangleGeometry(g));
+    g.indexCount = 4; CHECK(!gfx::validateAccelTriangleGeometry(g));
+    g.indexCount = 3; g.indexOffset = 2; CHECK(!gfx::validateAccelTriangleGeometry(g));
+    g.indexOffset = 0; g.positionFormat = gfx::VertexFormat::Float2; CHECK(!gfx::validateAccelTriangleGeometry(g));
+    std::printf("packing/validation: %d checks\n", g_checks);
+}
+
+void nonRtDevice() {
+    // A device that does not override the ray tracing calls (GL/GLES/D3D/CPU) refuses all of them.
+    auto cpu = gfx::createCpuDevice();
+    CHECK(cpu && !cpu->info().rayTracing && !cpu->info().rayTracingHardware && !cpu->supportsRayTracing());
+    if (!cpu) return;
+    gfx::AccelTriangleGeometry g; g.vertexBuffer = {1}; g.indexBuffer = {2}; g.vertexCount = 3; g.indexCount = 3;
+    gfx::BottomLevelAccelDesc d; d.geometries = &g; d.geometryCount = 1;
+    CHECK(!cpu->createBottomLevelAccel(d).valid());
+    gfx::TopLevelAccelDesc td; td.maxInstances = 4;
+    CHECK(!cpu->createTopLevelAccel(td).valid());
+    CHECK(!cpu->buildTopLevelAccel({1}, nullptr, 0, false));
+    CHECK(!cpu->bindComputeAccel(0, {1}));
+    gfx::AccelStructureInfo info;
+    CHECK(!cpu->accelInfo({1}, info));
+    CHECK(cpu->rayTracingStats().bottomLevelBuilds == 0);
+    // RtScene on a non-RT device: no work, no TLAS.
+    RtScene scene(makeDeviceRtBackend(*cpu));
+    scene.beginFrame();
+    scene.add(source(&g, 1, 0));
+    CHECK(!scene.build() && !scene.topLevel().valid() && scene.cachedBlas() == 0);
+}
+
+void sceneContracts() {
+    auto backendOwned = std::make_unique<FakeBackend>();
+    FakeBackend& b = *backendOwned;
+    RtSceneSettings settings;
+    settings.evictAfterFrames = 3;
+    settings.compaction = false;   // compaction is covered by compactionForcesRebuild()
+    RtScene scene(std::move(backendOwned), settings);
+    const int modelA = 0, modelB = 0;
+    // Frame 1: three instances of two meshes, one deformable, one alpha-tested, one transparent.
+    scene.beginFrame();
+    auto a0 = source(&modelA, 1, 0);
+    auto a1 = source(&modelA, 1, 5);           // same mesh, second draw: shares the BLAS
+    auto bAlpha = source(&modelB, 2, 9, 20, 21);
+    bAlpha.geometry.opaque = false; bAlpha.mask = gfx::kAccelMaskAlphaTested; bAlpha.doubleSided = true;
+    auto skinned = source(&modelB, 3, 0, 30, 31); skinned.deformable = true;
+    auto glass = source(&modelB, 4, 2, 40, 41); glass.mask = gfx::kAccelMaskTransparent;
+    for (const auto& s : {a0, a1, bAlpha, skinned, glass}) scene.add(s);
+    CHECK(scene.build());
+    CHECK(scene.topLevel().valid());
+    CHECK(scene.instances().size() == 4 && scene.stats().skippedDeformable == 1);
+    CHECK(b.blasCreates == 3 && b.tlasCreates == 1 && b.builds == 1 && b.refits == 0);
+    for (size_t i = 0; i < scene.instances().size(); ++i) {
+        CHECK(scene.instances()[i].userId == i);              // userId == TLAS order (RtInstanceTable row)
+        CHECK(b.lastInstances[i].userId == i);
+    }
+    CHECK(b.lastInstances[0].blas == b.lastInstances[1].blas);   // BLAS cached per mesh
+    CHECK(scene.instances()[0].mask == gfx::kAccelMaskOpaque);
+    CHECK(scene.instances()[2].mask == gfx::kAccelMaskAlphaTested && (scene.instances()[2].flags & gfx::kAccelInstanceCullDisable));
+    CHECK(scene.instances()[3].mask == gfx::kAccelMaskTransparent);
+    CHECK(scene.instances()[1].transform[3] == 5);            // row-major translation from column-major world
+    CHECK(scene.instances()[0].objectId != scene.instances()[1].objectId);   // distinct draws, distinct ids
+    const uint64_t firstIds[2] = {scene.instances()[0].objectId, scene.instances()[1].objectId};
+    const uint64_t rev1 = scene.tableRevision();
+
+    // Frame 2: identical: no BLAS build, no TLAS work, same ids and table revision.
+    b.frame();
+    scene.beginFrame();
+    for (const auto& s : {a0, a1, bAlpha, skinned, glass}) scene.add(s);
+    CHECK(scene.build());
+    CHECK(b.blasCreates == 3 && b.builds == 1 && b.refits == 0 && scene.stats().tlasUnchanged == 1);
+    CHECK(scene.instances()[0].objectId == firstIds[0] && scene.instances()[1].objectId == firstIds[1]);
+    CHECK(scene.tableRevision() == rev1);
+
+    // Frame 3: a moved instance: refit (same list), no BLAS build.
+    b.frame();
+    scene.beginFrame();
+    auto a1Moved = a1; a1Moved.world[12] = 6;
+    for (const auto& s : {a0, a1Moved, bAlpha, glass}) scene.add(s);
+    CHECK(scene.build());
+    CHECK(b.blasCreates == 3 && b.refits == 1 && b.builds == 1);
+    CHECK(b.lastInstances[1].transform[3] == 6);
+    CHECK(scene.tableRevision() == rev1);   // same owners/materials/masks: rt/materials table still valid
+
+    CHECK(b.compactsEncoded == 0);
+
+    // Frame 4: list changed (instance removed): full rebuild + new table revision.
+    b.frame();
+    scene.beginFrame();
+    for (const auto& s : {a0, glass}) scene.add(s);
+    CHECK(scene.build());
+    CHECK(b.builds == 2 && b.refits == 1 && scene.instances().size() == 2 && scene.tableRevision() != rev1);
+    CHECK(scene.instances()[1].userId == 1 && scene.instances()[1].mask == gfx::kAccelMaskTransparent);
+
+    // Eviction: bAlpha unused for > evictAfterFrames frames is retired, then destroyed after its fence.
+    for (int i = 0; i < 5; ++i) { b.frame(); scene.beginFrame(); scene.add(a0); scene.add(glass); scene.build(); }
+    CHECK(scene.cachedBlas() == 2 && scene.stats().blasEvicted >= 1 && b.destroyed >= 1);
+
+    // Geometry revision bump = new BLAS; invalidateOwner drops the owner's BLAS.
+    b.frame();
+    scene.beginFrame();
+    auto a0v2 = a0; a0v2.ownerRevision = 2;
+    scene.add(a0v2); scene.add(glass);
+    CHECK(scene.build() && b.blasCreates == 4);
+    CHECK(RtScene::blasKey(a0) != RtScene::blasKey(a0v2));
+    CHECK(scene.cachedBlas() == 3);   // a0 (rev 1, still within the eviction window), a0 rev 2, glass
+    scene.invalidateOwner(&modelA);
+    CHECK(scene.cachedBlas() == 1);   // only modelB's glass remains
+
+    // Capacity growth: 100 instances need a bigger TLAS (new TLAS object, full build).
+    b.frame();
+    scene.beginFrame();
+    for (int i = 0; i < 100; ++i) scene.add(source(&modelA, 1, float(i)));
+    CHECK(scene.build() && b.tlasCreates == 2 && scene.instances().size() == 100);
+    CHECK(scene.instances()[99].userId == 99);
+
+    // External sources (custom renderers) are consumed by the next build only.
+    b.frame();
+    scene.beginFrame();
+    scene.addExternal(source(&modelB, 9, 1, 50, 51));
+    CHECK(scene.build() && scene.instances().size() == 1);
+    b.frame();
+    scene.beginFrame();
+    CHECK(scene.build() && scene.instances().empty() && !scene.topLevel().valid());
+
+    // Release: every structure handed back for (deferred) destruction.
+    scene.releaseAll();
+    CHECK(b.live.empty());
+}
+
+void compactionForcesRebuild() {
+    auto owned = std::make_unique<FakeBackend>();
+    FakeBackend& b = *owned;
+    RtScene scene(std::move(owned));
+    int owner = 0;
+    const auto s = source(&owner, 1, 0);
+    scene.beginFrame(); scene.add(s);
+    CHECK(scene.build() && b.builds == 1 && b.compactsEncoded == 0);   // not compacted before completion
+    b.frame();
+    scene.beginFrame(); scene.add(s);
+    // The build completed: compacted copy encoded, BLAS storage moved -> full TLAS build, no refit.
+    CHECK(scene.build() && b.compactsEncoded == 1 && b.builds == 2 && b.refits == 0);
+    CHECK(scene.stats().compactions == 1 && scene.stats().blasBytes == 510);   // re-charged at the compacted size
+    b.frame();
+    scene.beginFrame(); scene.add(s);
+    CHECK(scene.build() && b.compactsEncoded == 1 && b.builds == 2 && scene.stats().tlasUnchanged == 1);
+}
+
+void budgetAndThrottle() {
+    auto owned = std::make_unique<FakeBackend>();
+    FakeBackend& b = *owned;
+    RtSceneSettings settings;
+    settings.maxBlasBuildsPerFrame = 2;
+    settings.compaction = false;
+    RtScene scene(std::move(owned), settings);
+    int owner = 0;
+    scene.beginFrame();
+    for (uint64_t p = 0; p < 5; ++p) scene.add(source(&owner, p, 0, uint32_t(100 + p), uint32_t(200 + p)));
+    CHECK(scene.build());
+    CHECK(b.blasCreates == 2 && scene.stats().skippedPending == 3 && scene.instances().size() == 2);
+    b.frame();
+    scene.beginFrame();
+    for (uint64_t p = 0; p < 5; ++p) scene.add(source(&owner, p, 0, uint32_t(100 + p), uint32_t(200 + p)));
+    CHECK(scene.build() && b.blasCreates == 4 && scene.instances().size() == 4);
+    CHECK(b.compactsEncoded == 0);
+    // Budget: a BLAS that does not fit is not kept (and not retried every frame).
+    auto owned2 = std::make_unique<FakeBackend>();
+    FakeBackend& c = *owned2;
+    c.budgetLimit = 1500;
+    RtScene limited(std::move(owned2));
+    limited.beginFrame();
+    limited.add(source(&owner, 1, 0, 1, 2, 6));       // 1020 bytes
+    limited.add(source(&owner, 2, 0, 3, 4, 300));     // 2000 bytes: denied
+    CHECK(limited.build());
+    CHECK(limited.stats().budgetDenied >= 1 && limited.instances().size() == 1);
+    c.frame();
+    limited.beginFrame();
+    limited.add(source(&owner, 1, 0, 1, 2, 6));
+    limited.add(source(&owner, 2, 0, 3, 4, 300));
+    CHECK(limited.build() && c.blasCreates == 2);     // the denied one is not rebuilt
+}
+
+void names() {
+    RtDebugView v = RtDebugView::Off;
+    CHECK(parseRtDebugView("distance", v) && v == RtDebugView::Distance);
+    CHECK(parseRtDebugView("instance", v) && v == RtDebugView::Instance);
+    CHECK(parseRtDebugView("mask", v) && v == RtDebugView::Mask);
+    CHECK(parseRtDebugView("primitive", v) && v == RtDebugView::Primitive);
+    CHECK(parseRtDebugView("off", v) && v == RtDebugView::Off);
+    CHECK(!parseRtDebugView("depth", v));
+    CHECK(std::strcmp(rtDebugViewName(RtDebugView::Mask), "mask") == 0);
+}
+} // namespace
+
+int main() {
+    packing();
+    nonRtDevice();
+    sceneContracts();
+    compactionForcesRebuild();
+    budgetAndThrottle();
+    names();
+    std::printf("rt_scene_contract: %d checks, %d failures\n", g_checks, g_errors);
+    return g_errors ? 1 : 0;
+}

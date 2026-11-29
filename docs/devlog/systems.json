@@ -3674,6 +3674,16 @@
           "text": "Аддитивные частицы и ленты могут складывать цвет в пространстве отображения.",
           "textEn": "Additive particles and ribbons can add color in display space.",
           "date": "2026-11-27"
+        },
+        {
+          "id": "rt-accel",
+          "status": "in-progress",
+          "title": "Аппаратная трассировка лучей: возможности и структуры ускорения",
+          "titleEn": "Hardware ray tracing: capability and acceleration structures",
+          "target": null,
+          "text": "Флаги RT у устройства (Metal, Vulkan ray query), BLAS/TLAS из того, что рисует рендерер, кэш BLAS, компакция, refit, отладочный вид ray query. Основа RT-отражений.",
+          "textEn": "Device ray tracing flags (Metal, Vulkan ray query), BLAS/TLAS from what the renderer draws, BLAS cache, compaction, refit and a ray-query debug view. Foundation for RT reflections.",
+          "date": "2026-11-29"
         }
       ]
     },

@@ -1,6 +1,7 @@
 // Metal backend (macOS, iOS). Compiled as Objective-C++ with ARC (-fobjc-arc).
 #include "../Gfx.h"
 #include "../ColorSpace.h"
+#include "../RayTracing.h"
 #include "MetalShaderAssets.h"
 
 #import <Metal/Metal.h>
@@ -109,6 +110,8 @@ MTLVertexFormat toMTL(VertexFormat f) {
     return MTLVertexFormatFloat3;
 }
 
+#include "MetalRayTracing.h"   // BLAS/TLAS, compaction, refit (uses Pool above)
+
 class MetalDevice final : public Device {
 public:
     explicit MetalDevice(CAMetalLayer* layer) : layer_(layer) {
@@ -123,6 +126,46 @@ public:
         info_.renderTargetFlipY = true;
         info_.name = std::string("Metal ") + device_.name.UTF8String;
         shaderAssets_=std::make_unique<MetalShaderAssets>(device_);
+        rayTracing_.init(device_, info_);   // DeviceInfo::rayTracing / rayTracingHardware
+    }
+
+    // ---- ray tracing (MetalRayTracing.h; verify on a Mac) ----
+    bool rayTracingEncodable() const { return rayTracing_.supported() && cmd_ && !enc_ && !compute_ && !gpuIcbEncoder_; }
+    AccelerationStructureHandle createBottomLevelAccel(const BottomLevelAccelDesc& desc) override {
+        if (!rayTracingEncodable()) { error_ = "Metal: BLAS builds need a frame, outside encoders, on a ray tracing device"; return {}; }
+        rayTracing_.collect(gpuCompletedFence());
+        return rayTracing_.createBottomLevel(cmd_, frame_, desc,
+            [this](BufferHandle h, size_t& size, bool& immutable) -> id<MTLBuffer> {
+                auto* b = buffers_.get(h.id);
+                if (!b) return nil;
+                size = b->size;
+                immutable = !b->snapshot;   // snapshot (indirect) buffers are not geometry
+                return current(*b);         // Dynamic: the copy this frame's draws read
+            }, error_);
+    }
+    AccelerationStructureHandle createTopLevelAccel(const TopLevelAccelDesc& desc) override {
+        return rayTracing_.createTopLevel(desc, error_);
+    }
+    bool buildTopLevelAccel(AccelerationStructureHandle tlas, const AccelInstance* instances,
+                            uint32_t count, bool refit) override {
+        if (!rayTracingEncodable()) { error_ = "Metal: TLAS builds need a frame, outside encoders"; return false; }
+        rayTracing_.collect(gpuCompletedFence());
+        return rayTracing_.buildTopLevel(cmd_, frame_, gpuCompletedFence(), tlas, instances, count, refit, error_);
+    }
+    bool compactBottomLevelAccel(AccelerationStructureHandle blas) override {
+        if (!rayTracingEncodable()) return false;
+        return rayTracing_.compact(cmd_, frame_, gpuCompletedFence(), blas);
+    }
+    void destroyAccel(AccelerationStructureHandle h) override {
+        // Objects stay retained until the frame encoding now (or the last one) completed.
+        rayTracing_.destroy(h, frame_);
+    }
+    bool accelInfo(AccelerationStructureHandle h, AccelStructureInfo& out) const override {
+        return rayTracing_.info(h, gpuCompletedFence(), out);
+    }
+    RayTracingStats rayTracingStats() const override { return rayTracing_.stats(); }
+    bool bindComputeAccel(int slot, AccelerationStructureHandle tlas) override {
+        return rayTracing_.bind(compute_, slot, tlas);
     }
 
     const DeviceInfo& info() const override { return info_; }
@@ -4004,6 +4047,7 @@ private:
     uint64_t lastCommittedGpuFrame_ = 0;
     id<MTLRenderCommandEncoder> enc_;
     id<MTLComputeCommandEncoder> compute_;
+    MetalRayTracing rayTracing_;
     bool computeDispatchSucceeded_=false;
     Pool<id<MTLComputePipelineState>> computes_;
     std::shared_ptr<std::atomic<bool>> gpuHealthy_=std::make_shared<std::atomic<bool>>(true);
