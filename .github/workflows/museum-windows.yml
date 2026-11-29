@@ -136,7 +136,8 @@ jobs:
           cd dist/AIVERSE-Museum-win64
           & .\aiverse_renderbench.exe --scene scene\scene.json --profile bogus 2>&1 | Select-Object -First 3
           if ($LASTEXITCODE -eq 0) { throw 'expected a profile error' }
-          "exit $LASTEXITCODE (expected: profile rejected before any window opens)"
+          "exit $LASTEXITCODE (expected: profile rejected before any window opens; the exe and its DLLs load)"
+          exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: AIVERSE-Museum-win64

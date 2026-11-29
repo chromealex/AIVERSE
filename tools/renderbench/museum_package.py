@@ -103,6 +103,31 @@ def notices(src: Path) -> str:
     return "\r\n".join("\r\n".join(out).splitlines()) + "\r\n"
 
 
+def prune_terra(scene: Path):
+    """The TerraWeave export has ten tree prototypes; the scene uses one tree and the grass patches.
+    Keep the glTFs scene.json refers to (models, walk.tree) and the files they reference."""
+    terra = scene / "terra"
+    if not terra.is_dir():
+        return
+    s = json.loads((scene / "scene.json").read_text(encoding="utf-8"))
+    used = {m["path"] for m in s.get("models", []) if str(m.get("path", "")).startswith("terra/")}
+    tree = s.get("walk", {}).get("tree", {}).get("asset", "")
+    if tree:
+        used.add(tree)
+    keep = {"catalog.json"}
+    for rel in used:
+        name = rel[len("terra/"):]
+        keep |= {name, name + ".batching.json"}
+        doc = json.loads((terra / name).read_text(encoding="utf-8"))
+        keep |= {e["uri"] for key in ("buffers", "images") for e in doc.get(key, []) if "uri" in e}
+    removed = 0
+    for f in sorted(terra.rglob("*")):
+        if f.is_file() and f.relative_to(terra).as_posix() not in keep:
+            removed += f.stat().st_size
+            f.unlink()
+    print(f"terra: kept {len(used)} glTFs, removed {removed / 1048576:.1f} MB of unused prototypes and textures")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", required=True)
@@ -127,6 +152,7 @@ def main():
     for bad in ("assets-incoming", "metahumans", "mocap"):
         if (scene / bad).exists():
             raise SystemExit(f"third-party folder {bad} in the scene: refusing to package")
+    prune_terra(scene)
     (out / "Run Museum.bat").write_bytes(launcher("walk", "--walk --warmup 60 --samples 30", "walk").encode("ascii"))
     (out / "Video Tour.bat").write_bytes(launcher("camera tour", "--tour scene\\tour.json --warmup 120 --samples 30", "tour").encode("ascii"))
     (out / "README.txt").write_bytes("\r\n".join(README.format(commit=args.commit).splitlines()).encode("utf-8") + b"\r\n")
