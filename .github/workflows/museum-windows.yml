@@ -98,9 +98,10 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
           & $dumpbin.FullName /nologo /dependents build/windows-msvc/Release/aiverse_renderbench.exe
-          $defs = Select-String -Path build/windows-msvc/aiverse_renderbench.vcxproj -Pattern 'AIVERSE_BENCH_WALK=1','AIVERSE_BENCH_RANGE=1','AIVERSE_BENCH_VIVID=1','AIVERSE_WITH_VULKAN=1' -SimpleMatch | ForEach-Object { $_.Pattern } | Sort-Object -Unique
+          $proj = Get-Content -Raw build/windows-msvc/aiverse_renderbench.vcxproj
+          $defs = @('AIVERSE_BENCH_WALK=1','AIVERSE_BENCH_RANGE=1','AIVERSE_BENCH_VIVID=1','AIVERSE_WITH_VULKAN=1') | Where-Object { $proj.Contains($_) }
           "compiled in: $($defs -join ', ')"
-          foreach ($d in 'AIVERSE_BENCH_WALK=1','AIVERSE_WITH_VULKAN=1') { if ($defs -notcontains $d) { throw "missing $d" } }
+          foreach ($d in 'AIVERSE_BENCH_WALK=1','AIVERSE_BENCH_RANGE=1','AIVERSE_BENCH_VIVID=1','AIVERSE_WITH_VULKAN=1') { if ($defs -notcontains $d) { throw "missing $d" } }
       - name: Wait for the scene artifact
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
