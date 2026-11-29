@@ -478,9 +478,12 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             m.shading=render::ShadingModel::Eye;
             m.humanProfile={value("eyes.corneaIor"),value("eyes.tearFilm")};
             const bool right=name.find("Right")!=std::string::npos || name.find("right")!=std::string::npos;
-            m.eyeOptics={value(right?"eyes.rightU":"eyes.leftU"),value("eyes.centerV"),value("eyes.irisSize"),value("eyes.depth")};
+            // irisUvScale: radius units per material-UV unit (exports whose iris texture is tiled by a
+            // KHR_texture_transform measure the iris in source-mesh UV: scale = 1 / uvScale).
+            const float uvScale=value("eyes.irisUvScale");
+            m.eyeOptics={value(right?"eyes.rightU":"eyes.leftU"),value("eyes.centerV"),value("eyes.irisSize")/uvScale,value("eyes.depth")};
             const auto center=g.add("constant",{},vector4(m.eyeOptics.x,m.eyeOptics.y,0,1));
-            const auto radius=g.scalarOp("length3",sub(uv,center));
+            const auto radius=mul(g.scalarOp("length3",sub(uv,center)),c(uvScale));
             const float ir=value("eyes.irisSize"),pr=value("eyes.pupilSize");
             const auto iris=smooth(ir-.006f,ir+.006f,radius);
             const auto pupil=smooth(pr-.004f,pr+.004f,radius);

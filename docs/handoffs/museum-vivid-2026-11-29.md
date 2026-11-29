@@ -134,6 +134,28 @@ Area rules: AGENTS.md, docs/agents/motionweave.md (VIVID), engine/character/vivi
   - The ARKit 51/52 coverage line in the log.
   - Walkers: if the walk generator rejects a MetaHuman rig, the log shows "walk preview: …" followed by the procedural fallback.
 
+## MetaHuman defect round (real packages, Linux xvfb renderbench)
+Packages tested: ada, taro, bo, bruce from `/mnt/user-data/uploads/KINGSTON/AIVERSE-builds/material-showcase/metahumans` (not committed).
+1. **Walk**: Bruce's outfit skeleton is rooted at `Root` (capital R), and `humanBoneSemantic` did not map it, so jacket, trousers and boots stayed in bind pose while only the hidden body skeleton walked.
+   - Fix: a `Root` → `root` alias (engine).
+   - Walk clip channels are now: Bruce 24 → 40 (2 complete rigs + face), Taro 72 (4 rigs), Ada 72, Bo 40.
+   - Walk settings: hipSwing 0.38, armSwing 0.42.
+2. **Shoes / cloth**: the glTF colour slot holds the UE packed region mask.
+   - Before: colour 1 was used uniformly, so bright blue shoes.
+   - Now: `applyMetaHumanMaterialSpec` bakes `mix(diffuse_color_1, diffuse_color_2, mask[mask_channel])` into a new image of the package model, exactly as the validated offline baker does.
+3. **Eyes**: the eye graph runs in the material's transformed UV (KHR_texture_transform ×4), while the spec's pole and radii are in mesh UV.
+   - Fix: pole transformed, plus `eyes.irisSize` / `pupilSize` from `iris_radius_out` / `pupil_radius_out`, iris colour from the spec.
+   - New appearance control `eyes.irisUvScale`, set to 1 / uvScale. Brown irises with pupils now show instead of white eyes.
+   - `HumanAppearance` now range-checks in float, so a JSON value of 0.2 against a 0.2f bound is accepted.
+   - A bad recipe look no longer drops the character: the look is ignored and logged.
+4. **Close-up camera**: it aims at the first portrait's face. Face height = pedestal + 0.935 × package height; height comes from index.json or the glTF bounds. The camera stands 1.2 m in front, fov 35.
+5. **Bruce jacket**: CPU skinning of every jacket primitive at bind is correct (max error 7 mm from 8-bit weights; no bad palette slots). The tearing came from the outfit skeleton staying in bind under an animated body (item 1). The xvfb close-ups show an intact jacket.
+A. **Hair**: groom cards are exported as unskinned nodes beside the skeleton.
+   - Fix: `bindMetaHumanGrooms` re-parents them to the face skin's head joint, keeping their bind. Cards attached per package: Ada 2, Taro 4, Bo 2, Bruce 4.
+   - Fix: `maskMetaHumanCards` turns blended cards into alpha-tested ones, for stability under TAA.
+Tests: CTest vivid_metahuman_adapter / human_appearance / human_figure / human_rig / human_creator / morph_binding pass. Renderbench `--profile low` runs under xvfb with the real packages: close-up, walkers at t = 7.0 and 7.35 s, Bruce torso.
+The full-gallery camera and `--profile hdr` were OOM-killed on this shared 8 GB host, so they are not shown.
+
 ## Known limits (honest)
 - The VIVID humans in the repository are **procedural reference art**: ellipsoid heads, eyes and bodies. The look is a mannequin, not a scan.
   - The coordinator has asked for an investigation of a realistic licence-compatible source (Rocketbox, MIT). The plan was sent, and implementation is paused until confirmation.

@@ -1,4 +1,5 @@
 #include "MetaHumanAdapter.h"
+#include "engine/render/Animation.h"
 #include "Face.h"
 #include "HumanAppearance.h"
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <set>
 #include <map>
 #include <cmath>
+#include <cstdint>
 
 namespace aiverse::vivid {
 namespace {
@@ -98,11 +100,74 @@ int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance
         else if((*entry)["face_slot"].isString()&&entry->getStr("face_slot")=="eyelashes")role="lashes";
         else if(params.isObject()&&params.has("eye_pole_uv"))role="eyes";
         if(!role.empty())look.materials[mat.name]=role;
+        if(role=="eyes") {
+            // Eye optics follow the export's iris pole and colour (VIVID eye graph centre / tint).
+            const auto& pole=params["eye_pole_uv"];
+            if(pole.isArray()&&pole.size()>=2&&pole[0].isNumber()&&pole[1].isNumber()) {
+                const bool right=mat.name.find("Right")!=std::string::npos||mat.name.find("right")!=std::string::npos;
+                // The eye graph works in the material's transformed UV (KHR_texture_transform: the
+                // iris texture spans 0..1 there); the spec's pole is in mesh UV.
+                const float u=float(pole[0].toDouble())*mat.uvScale.x+mat.uvOffset.x;
+                const float v=float(pole[1].toDouble())*mat.uvScale.y+mat.uvOffset.y;
+                look.values[right?"eyes.rightU":"eyes.leftU"]=std::clamp(u,0.0f,1.0f);
+                look.values["eyes.centerV"]=std::clamp(v,0.0f,1.0f);
+            }
+            const auto radius=[&](const char* key,float lo,float hi,const char* field) {
+                const auto& r=params[key];
+                if(r.isNumber()&&std::isfinite(r.toDouble()))look.values[field]=std::clamp(float(r.toDouble()),lo,hi);
+            };
+            radius("iris_radius_out",0.08f,0.19f,"eyes.irisSize");
+            // The spec's radii are in source-mesh UV; the graph runs in the transformed UV.
+            if(mat.uvScale.x>0.25f&&mat.uvScale.x<20.0f)look.values["eyes.irisUvScale"]=std::clamp(1.0f/mat.uvScale.x,0.05f,4.0f);
+            radius("pupil_radius_out",0.008f,0.075f,"eyes.pupilSize");
+            const auto& iris=params["iris_color"];
+            if(iris.isArray()&&iris.size()>=3&&iris[0].isNumber()&&iris[1].isNumber()&&iris[2].isNumber()) {
+                look.values["eyes.irisR"]=std::clamp(float(iris[0].toDouble()),0.0f,1.0f);
+                look.values["eyes.irisG"]=std::clamp(float(iris[1].toDouble()),0.0f,1.0f);
+                look.values["eyes.irisB"]=std::clamp(float(iris[2].toDouble()),0.0f,1.0f);
+            }
+        }
         if(kind=="cloth"&&params.isObject()) {
             const auto& c=params["diffuse_color_1"];
             bool ok=c.isArray()&&c.size()==4;
             for(std::size_t i=0;ok&&i<4;++i)ok=c[i].isNumber()&&std::isfinite(c[i].toDouble());
+            const auto& c2=params["diffuse_color_2"];
+            bool two=c2.isArray()&&c2.size()>=3;
+            for(std::size_t i=0;two&&i<3;++i)two=c2[i].isNumber()&&std::isfinite(c2[i].toDouble());
+            const std::string channelName=params["mask_channel"].isString()?params.getStr("mask_channel"):"r";
+            const int channel=channelName=="r"?0:channelName=="g"?1:channelName=="b"?2:channelName=="a"?3:-1;
+            if(ok&&two&&channel>=0&&mat.baseTex>=0&&std::size_t(mat.baseTex)<m.images.size()) {
+                // The colour slot holds the UE packed region mask: bake the authored colours into a new
+                // sRGB image (the shared material path of tools/vivid-dna-import/bake_materials.cjs).
+                const auto& mask=m.images[std::size_t(mat.baseTex)];
+                const std::vector<std::uint8_t>* pixels=!mask.rgba.empty()?&mask.rgba:mask.sharedRgba.get();
+                if(pixels&&mask.width>0&&mask.height>0&&pixels->size()>=std::size_t(mask.width)*std::size_t(mask.height)*4) {
+                    render::Image out;
+                    out.name=mask.name+"#vivid-cloth";out.width=mask.width;out.height=mask.height;
+                    out.repeat=mask.repeat;out.rgba.resize(pixels->size());
+                    const float a[3]={float(c[0].toDouble()),float(c[1].toDouble()),float(c[2].toDouble())};
+                    const float b[3]={float(c2[0].toDouble()),float(c2[1].toDouble()),float(c2[2].toDouble())};
+                    std::uint8_t table[3][256];
+                    for(int k=0;k<3;++k)for(int v=0;v<256;++v) {
+                        const float lin=std::clamp(a[k]+(b[k]-a[k])*float(v)/255.0f,0.0f,1.0f);
+                        const float srgb=lin<=0.0031308f?lin*12.92f:1.055f*std::pow(lin,1.0f/2.4f)-0.055f;
+                        table[k][v]=std::uint8_t(std::lround(std::clamp(srgb,0.0f,1.0f)*255.0f));
+                    }
+                    // mix(colour 1, colour 2, mask[mask_channel]) on the raw mask byte, exactly as the
+                    // validated offline baker (tools/vivid-dna-import/bake_materials.cjs) does.
+                    for(std::size_t i=0;i+3<pixels->size();i+=4) {
+                        const std::uint8_t f=(*pixels)[i+std::size_t(channel)];
+                        out.rgba[i]=table[0][f];out.rgba[i+1]=table[1][f];out.rgba[i+2]=table[2][f];out.rgba[i+3]=255;
+                    }
+                    m.images.push_back(std::move(out));
+                    mat.baseTex=int(m.images.size())-1;mat.mrTex=-1;mat.baseColor={1,1,1,1};
+                    mat.roughness=std::clamp(float(params["roughness"].toDouble(0.8)),0.02f,1.0f);
+                    mat.metallic=std::clamp(float(params["metallic"].toDouble(0)),0.0f,1.0f);
+                    continue;
+                }
+            }
             if(ok&&params["roughness"].isNumber()&&std::isfinite(params["roughness"].toDouble())) {
+                // No mask pixels (materials-only model): authored colour 1 as a uniform fallback.
                 mat.baseTex=-1;mat.mrTex=-1;
                 mat.baseColor={float(c[0].toDouble()),float(c[1].toDouble()),float(c[2].toDouble()),1};
                 mat.roughness=std::clamp(float(params["roughness"].toDouble()),0.02f,1.0f);
@@ -111,6 +176,58 @@ int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance
         }
     }
     return matched;
+}
+namespace {
+bool cardName(const std::string& name) {
+    const auto l=lower(name);
+    for(const char* k:{"cardsmesh","cardmesh","hair_","eyebrows","beard","mustache","goatee","eyelashes","peachfuzz","fuzz_"})
+        if(has(l,k))return true;
+    return false;
+}
+}
+int bindMetaHumanGrooms(render::Model& m) {
+    // Head joint of the face skin: the skin used by a FaceMesh node, else any "head" joint.
+    int head=-1;
+    for(const auto& n:m.nodes) {
+        if(n.mesh<0||n.skin<0||std::size_t(n.skin)>=m.skins.size()||std::size_t(n.mesh)>=m.meshes.size())continue;
+        if(!has(lower(m.meshes[std::size_t(n.mesh)].name),"facemesh"))continue;
+        for(int j:m.skins[std::size_t(n.skin)].joints)
+            if(j>=0&&std::size_t(j)<m.nodes.size()&&bone(m.nodes[std::size_t(j)].name)=="head"){head=j;break;}
+        if(head>=0)break;
+    }
+    if(head<0)for(std::size_t i=0;i<m.nodes.size();++i)if(bone(m.nodes[i].name)=="head"){head=int(i);break;}
+    if(head<0||m.bindWorld.size()!=m.nodes.size())return 0;
+    const auto underHead=[&](int n){
+        for(std::size_t guard=0;n>=0&&guard<m.nodes.size();++guard){if(bone(m.nodes[std::size_t(n)].name)=="head")return true;n=m.nodes[std::size_t(n)].parent;}
+        return false;};
+    const render::mat4 inverseHead=m.bindWorld[std::size_t(head)].inverse();
+    int attached=0;
+    for(std::size_t i=0;i<m.nodes.size();++i) {
+        auto& n=m.nodes[i];
+        if(n.mesh<0||n.skin>=0||int(i)==head||underHead(int(i)))continue;
+        const bool card=cardName(n.name)||(std::size_t(n.mesh)<m.meshes.size()&&cardName(m.meshes[std::size_t(n.mesh)].name));
+        if(!card)continue;
+        const render::mat4 local=inverseHead*m.bindWorld[i];
+        render::float3 sc{render::length(render::float3{local.at(0,0),local.at(1,0),local.at(2,0)}),
+                          render::length(render::float3{local.at(0,1),local.at(1,1),local.at(2,1)}),
+                          render::length(render::float3{local.at(0,2),local.at(1,2),local.at(2,2)})};
+        if(!(sc.x>1e-6f&&sc.y>1e-6f&&sc.z>1e-6f))continue;
+        render::mat4 rot=local;
+        for(int r=0;r<3;++r){rot.at(r,0)/=sc.x;rot.at(r,1)/=sc.y;rot.at(r,2)/=sc.z;}
+        rot.at(0,3)=rot.at(1,3)=rot.at(2,3)=0;
+        n.parent=head;n.t={local.at(0,3),local.at(1,3),local.at(2,3)};n.r=render::rotationOf(rot);n.s=sc;
+        ++attached;
+    }
+    if(attached)m.finalize();
+    return attached;
+}
+int maskMetaHumanCards(render::Model& m,float cutoff) {
+    int changed=0;
+    for(auto& mat:m.materials)
+        if(mat.alpha==render::AlphaMode::Blend&&cardName(mat.name)) {
+            mat.alpha=render::AlphaMode::Mask;mat.alphaCutoff=cutoff;mat.transparent=false;++changed;
+        }
+    return changed;
 }
 int hideMetaHumanMaterials(render::Model& m,const MetaHumanReport& r) {
     int hidden=0;
