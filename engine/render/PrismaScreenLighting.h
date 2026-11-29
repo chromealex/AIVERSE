@@ -55,6 +55,12 @@ public:
     // Shared surface G-buffer: forwarded to the wrapped Prisma (its SSR is the consumer).
     bool wantsSurfaceGBuffer() const override { return post_ && post_->wantsSurfaceGBuffer(); }
     void acceptSurfaceGBuffer(gfx::TextureHandle t, int w, int h) override { if (post_) post_->acceptSurfaceGBuffer(t, w, h); }
+    // RT reflections: forwarded to the wrapped Prisma (its composite is the consumer).
+    bool wantsRayTracedReflections() const override { return post_ && post_->wantsRayTracedReflections(); }
+    void acceptRayTracing(const RtFrameResources& f) override { if (post_) post_->acceptRayTracing(f); }
+    void acceptSpecularGBuffer(gfx::TextureHandle wt, gfx::TextureHandle env, int w, int h) override {
+        if (post_) post_->acceptSpecularGBuffer(wt, env, w, h);
+    }
     bool running() const { return running_; }
     // In lighting-only mode, no second temporal history, jitter or resolver
     // is owned by this wrapper; Prisma performs the sole final resolve.
