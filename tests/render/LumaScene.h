@@ -28,10 +28,14 @@ inline void drawLumaScene(HdrScene& s,gfx::Device& d,int w,int h) {
         }
         s.lumaSources.publish(std::move(lights));
         LumaClusterConfig config;config.origin={-4,-4,-4};config.nx=config.ny=config.nz=1;
+        // Cases 12-14 (Exact): a fitted, bounded grid (every source inside;
+        // receivers outside it get no light, no full-registry scan).
+        if(test>=12)config=lumaFitClusterConfig(s.lumaSources,1.0f);
         s.lumaClusters.rebuild(s.lumaSources,config);
+        if(test>=12 && !s.lumaClusters.bounded()) {std::fprintf(stderr,"Luma exact: grid not bounded FAIL\n");s.failed=true;return;}
         if(!s.luma->publishSources(s.lumaSources,s.lumaClusters)) {s.failed=true;return;}
         GiGpuBvh geometry;
-        if(test==6) {
+        if(test==6||test==13) {
             GiChunkedGeometryBuilder builder;
             builder.replace(1,{{{-8,-8,.5f},{8,-8,.5f},{8,8,.5f},0},
                                {{-8,-8,.5f},{8,8,.5f},{-8,8,.5f},0}},{{1,1,1}});
@@ -43,7 +47,14 @@ inline void drawLumaScene(HdrScene& s,gfx::Device& d,int w,int h) {
     auto& r=s.renderer;
     r.lighting.sunIntensity=0;r.lighting.skyColor={};r.lighting.groundColor={};
     r.lighting.tonemap=false;r.setTraceEnabled(false);r.setModelReflectionsEnabled(false);
-    r.lights.setQuality(test==4?LightQuality::High:LightQuality::Off);
+    r.lights.setQuality((test==4||test==14)?LightQuality::High:LightQuality::Off);
+    // Case 14: a baked static grid with a far, disjoint light stays active and
+    // Luma composes on top of it (setStaticGridComposition), adding its own sources.
+    if(test==14 && s.frame==0) {
+        PointLight far;far.pos={40,40,40};far.radius=1;far.color={1,1,1};far.intensity=1;
+        if(!r.lights.setStaticPointLights({far},2)){std::fprintf(stderr,"Luma 14: static grid FAIL\n");s.failed=true;return;}
+    }
+    s.luma->setStaticGridComposition(test==14);
     auto& m=s.probeBg->materials[0];m.shading=ShadingModel::Pbr;
     m.baseColor={1,1,1,1};m.metallic=(test==3||test==8)?1:0;m.roughness=1;
     // Case 9: PRISMA motion blur produces object velocity for a moving plane;
@@ -54,7 +65,7 @@ inline void drawLumaScene(HdrScene& s,gfx::Device& d,int w,int h) {
         R"({"hdr":"on","effects":[{"type":"motionBlur","intensity":0.0001,"maxPixels":0.01,"samples":2}]})"),Json()));
     s.post.setQuality(PrismaQuality::High);
     s.luma->setEnabled(test!=1);
-    s.luma->setQuality((test==5||test==8)?LumaWeaveQuality::High:LumaWeaveQuality::Balanced);
+    s.luma->setQuality(test>=12?LumaWeaveQuality::Exact:(test==5||test==8)?LumaWeaveQuality::High:LumaWeaveQuality::Balanced);
     r.beginScene(s.camera,w,h);
     if(test==4)r.lights.add({0,0,-1},2,{1,1,1},1); // behind surface: no direct contribution
     ModelDraw draw;draw.model=s.probeBg.get();
@@ -67,12 +78,16 @@ inline void drawLumaScene(HdrScene& s,gfx::Device& d,int w,int h) {
         if(test==4)stateOk &= stats.legacyConflict;
         if(test==5||test==8)stateOk &= stats.materialShaded;
         if(test==9)stateOk &= stats.objectVelocity;
+        // Exact: full view resolution, deterministic (samples 0), GGX receivers.
+        if(test>=12)stateOk &= stats.quality.downsample==1 && stats.quality.samples==0 &&
+                               stats.quality.width==uint32_t(w) && stats.materialShaded;
+        if(test==14)stateOk &= r.lights.staticPointLightsActive() && !stats.legacyConflict;
         // At N=L=V, radius=2, distance=1: attenuation=.28125.
         // Balanced Lambert reflectance = incident/pi. GGX roughness=1:
         // diffuse=(1-F0)/pi, specular=F0/(4*pi), F0=.04.
         // Case 10: d2 clamped to 1.2^2: (1-1.44/4)^2/(1+1.44) instead of .28125.
         const float atten=test==10?.4096f/2.44f:.28125f;
-        const float energy=((test==0||test==7||test==9||test==10||test==11)?1.0f:test==5?.97f:test==8?.25f:0.0f)*4*atten/3.14159265358979323846f;
+        const float energy=((test==0||test==7||test==9||test==10||test==11)?1.0f:(test==5||test==12||test==14)?.97f:test==8?.25f:0.0f)*4*atten/3.14159265358979323846f;
         auto encode=[](float v){return v<=.0031308f?12.92f*v:1.055f*std::pow(v,1/2.4f)-.055f;};
         const float3 expected={encode(energy),encode(energy*.5f),encode(energy*.25f)};
         const int flags=int(stats.composited)|int(stats.objectVelocity)<<1|
@@ -96,7 +111,7 @@ inline void drawLumaScene(HdrScene& s,gfx::Device& d,int w,int h) {
             std::printf("Luma GPU %d: RGB %.5f %.5f %.5f expected %.5f %.5f %.5f state=%d flags=%d %s\n",
                 test,actual[0],actual[1],actual[2],target[0],target[1],target[2],stateOk,flags,ok?"PASS":"FAIL");
             if(!ok)std::printf("Luma GPU %d device error: %s\n",test,lastError.c_str());
-            s.failed |= !ok;++s.probeIndex;s.frame=0;if(s.probeIndex==12)s.captured=true;
+            s.failed |= !ok;++s.probeIndex;s.frame=0;if(s.probeIndex==15)s.captured=true;
         };
         if(s.readOutput)s.readOutput(receive);else d.captureNextFrame(receive);
     }

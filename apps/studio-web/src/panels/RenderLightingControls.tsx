@@ -49,7 +49,7 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
       <StudioField label="Luma quality" htmlFor="render-quality">
         <StudioSelect id="render-quality" value={settings.quality} disabled={busy}
           onChange={event => void update({ quality: event.target.value as RenderLightingSettings['quality'] })}>
-          <option value="balanced">Balanced</option><option value="high">High</option><option value="ultra">Ultra</option>
+          <option value="balanced">Balanced</option><option value="high">High</option><option value="ultra">Ultra</option><option value="exact">Exact (no noise)</option>
         </StudioSelect>
       </StudioField>
       {([['probes','Probes per axis',4,16,1],['layers','Probe layers',2,8,1],

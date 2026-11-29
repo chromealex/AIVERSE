@@ -140,3 +140,13 @@ light depth per metre across before the PCSS blocker search and filter use it. U
 parallel to a near-vertical sun extrapolated its plane above real casters and leaked the sun under closed
 roofs (museum dark room). Keep both twins in step; `tests/render/sun_shadow_slope_glsl_test.cpp` checks the
 bound and compiles the model FS. Handoff: `docs/handoffs/museum-darkroom-2026-11-29.md`.
+
+## Luma Exact tier and light corridor (2026-11-29, branch museum/corridor)
+
+Many moving lights use Luma `quality:"exact"` (full resolution, all cluster candidates, per-light
+shadow rays for `castsShadows` sources, passthrough denoise) with a bounded fitted cluster grid
+(`lumaFitClusterConfig`, `cellSize.w = 1`). `compose:"staticGrid"` keeps the baked static grid and
+lets Luma add disjoint dynamic sources; `region` limits Luma shadow geometry. Keep the Exact
+branches of the four direct kernels (LumaWeaveVulkanShaders.h, LumaWeaveFullscreenMetalShader.h,
+LumaWeavePbrMetalShader.h) and the two denoise passthroughs in step. Moving light data:
+`LumaLightChoreography.h`. Handoff: `docs/handoffs/museum-corridor-2026-11-29.md`.

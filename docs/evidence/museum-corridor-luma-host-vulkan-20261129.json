@@ -1,0 +1,15 @@
+{
+  "sha": "c783a8a0905c6a3876e7872361c11307d1b278e2",
+  "argv": [
+    "xvfb-run",
+    "-a",
+    "python3",
+    "tests/render/lighting_luma_host.py",
+    "/home/claude/build-corridor/aiverse_renderbench",
+    "/home/claude/corridor-work/lumahost2",
+    "gpu"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-corridor-luma-host-vulkan-20261129.log.txt",
+  "sha256": "76ff13373c1ddc64eead4775fa9c7542d7c9699eab0118b8beb3561f00899f28"
+}

@@ -6,6 +6,10 @@
 // albedo by sampling the already-lighted HDR scene color.
 // Exclusivity: this wrapper refuses to add direct light if the original
 // LightSystem also contains dynamic lights or active static point direct light.
+// Explicit exception, setStaticGridComposition(true): the host guarantees that
+// the static grid's lights and Luma's sources are disjoint sets (e.g. a baked
+// museum grid plus a region of moving Luma lights); Luma then adds its own
+// sources on top of the grid-lit scene. Dynamic legacy lights still conflict.
 // Default Renderer3D/LightSystem behaviour is untouched until a host opts in.
 #pragma once
 #include "Renderer3D.h"
@@ -29,6 +33,7 @@ public:
         bool legacyConflict=false,materialMissing=false,gpuBusy=false;
         bool surfaceAvailable=false,materialShaded=false;
         bool objectVelocity=false; // PRISMA object velocity fed the temporal history
+        bool idle=false;           // eligible, but no published source: nothing to add
         LumaWeaveDecision quality{};
         LumaWeaveScreenMetal::Submission submission{};
         LumaWeaveScreenMetal::Completion lastGpuCompletion{};
@@ -42,7 +47,14 @@ public:
 
     bool initialize(gfx::Device& dev) {
         if(!shutdown())return false;
-        if(!producer_.initialize(dev,LumaWeaveQualityPolicy::settingsFor(LumaWeaveQuality::Ultra)))
+        // Ultra's history/sampling limits plus the Exact tier's full-resolution,
+        // full-candidate admission (each tier still caps itself in choose()).
+        auto limits=LumaWeaveQualityPolicy::settingsFor(LumaWeaveQuality::Ultra);
+        const auto exact=LumaWeaveQualityPolicy::settingsFor(LumaWeaveQuality::Exact);
+        limits.maxPixels=exact.maxPixels;
+        limits.maxCandidateEvaluations=exact.maxCandidateEvaluations;
+        limits.exact=true;
+        if(!producer_.initialize(dev,limits))
             return false;
         gfx::ShaderDesc sd;
         sd.msl=AIVERSE_MSL_LUMAWEAVE_HDR_COMPOSITE;
@@ -116,7 +128,7 @@ public:
         sceneToken_=materialToken_=surfaceToken_=0;frameCounter_=0;
         sourcesPublished_=geometryPublished_=enabled_=false;
         requestedQuality_=quality_=LumaWeaveQuality::Balanced;
-        adaptiveEnabled_=false;
+        adaptiveEnabled_=false;composeWithStaticGrid_=false;
         graphicsUse_.afterGpuIdle();
         frame_={};last_={};
         return true;
@@ -146,6 +158,9 @@ public:
     }
 
     bool ready() const{return dev_ && producer_.ready() && pipeline_.valid();}
+    // See the header: the host owns the disjointness of grid and Luma sources.
+    void setStaticGridComposition(bool on){composeWithStaticGrid_=on;}
+    bool staticGridComposition() const{return composeWithStaticGrid_;}
     void setEnabled(bool on){enabled_=on;}
     bool enabled() const{return enabled_;}
     void setQuality(LumaWeaveQuality q) {
@@ -163,6 +178,7 @@ public:
     LumaWeaveQuality quality() const{return quality_;}
     void setAdaptiveBudgetEnabled(bool on) {
         if(adaptiveEnabled_==on)return;
+        if(on && requestedQuality_==LumaWeaveQuality::Exact)return; // Exact never trades accuracy
         adaptiveEnabled_=on;
         if(!on) {
             quality_=requestedQuality_;
@@ -280,8 +296,7 @@ public:
     bool temporalShadowResolve() const override {return downstream_.temporalShadowResolve();}
 
     bool wantsMaterialReceiverPass() const override {
-        return frame_.eligible && !legacy_.count() &&
-               !legacy_.staticPointLightsActive() &&
+        return frame_.eligible && !legacyConflict() &&
                !(material_.valid() && materialToken_==sceneToken_);
     }
 
@@ -310,9 +325,7 @@ public:
 
     bool wantsSurfaceReceiverPass() const override {
         return frame_.eligible && producer_.pbrAvailable() &&
-               !legacy_.count() && !legacy_.staticPointLightsActive() &&
-               (quality_==LumaWeaveQuality::High ||
-                quality_==LumaWeaveQuality::Ultra) &&
+               !legacyConflict() && lumaWeavePbrTier(quality_) &&
                !(surface_.valid() && surfaceToken_==sceneToken_);
     }
 
@@ -373,7 +386,10 @@ public:
                                   scene_.colorTarget.valid() && scene_.depthTarget.valid() &&
                                   w>0 && h>0 && uint32_t(w)<=16384 && uint32_t(h)<=16384 &&
                                   sourcesPublished_ && geometryPublished_;
-        const bool depthReady=eligibleInputs &&
+        // No source at all (e.g. a light region outside the view): nothing to
+        // add, so no receiver passes, compute or composite this frame.
+        frame_.idle=eligibleInputs && producer_.sourceCount()==0;
+        const bool depthReady=eligibleInputs && !frame_.idle &&
             ((composeDepth_.valid() && depthWidth_==w && depthHeight_==h) ||
              makeComposeDepth(w,h));
         frame_.eligible=depthReady;
@@ -390,13 +406,15 @@ public:
             materialWidth_==uint32_t(viewWidth_) &&
             materialHeight_==uint32_t(viewHeight_);
         last_.materialMissing=!sameMaterial;
-        last_.legacyConflict=legacy_.count()!=0 || legacy_.staticPointLightsActive();
+        last_.legacyConflict=legacyConflict();
         last_.exclusive=!last_.legacyConflict;
+        if(frame_.idle && !last_.legacyConflict)last_.composited=true; // exact: zero contribution
         if(frame_.eligible && sameMaterial && !last_.legacyConflict &&
            &device==dev_ && int(frame.width)==viewWidth_ &&
            int(frame.height)==viewHeight_) {
             last_.quality=LumaWeaveQualityPolicy::choose(quality_,uint32_t(viewWidth_),
-                uint32_t(viewHeight_),producer_.sourceCount(),producer_.settings());
+                uint32_t(viewHeight_),producer_.sourceCount(),producer_.settings(),
+                producer_.worstCandidates(),producer_.worstShadowCasters());
             gfx::TextureHandle direct;
             bool shaded=false;
             const bool currentSurface=surface_.valid() && surfaceReceiverDepth_.valid() &&
@@ -405,8 +423,7 @@ public:
                 surfaceMaterialHeight_==uint32_t(viewHeight_);
             last_.surfaceAvailable=currentSurface;
             LumaWeaveScreenMetal::SurfaceInputs materialSurface;
-            if(currentSurface && producer_.pbrAvailable() &&
-               (quality_==LumaWeaveQuality::High || quality_==LumaWeaveQuality::Ultra)) {
+            if(currentSurface && producer_.pbrAvailable() && lumaWeavePbrTier(quality_)) {
                 materialSurface={material_,surface_,surfaceReceiverDepth_};
             }
             const auto& decision=last_.quality;
@@ -450,6 +467,10 @@ public:
     }
 
 private:
+    bool legacyConflict() const {
+        return legacy_.count()!=0 ||
+               (legacy_.staticPointLightsActive() && !composeWithStaticGrid_);
+    }
     bool ensureMaterialTarget(int w,int h) {
         if(!dev_ || w<=0 || h<=0)return false;
         if(materialTarget_.valid() && materialDepth_.valid() &&
@@ -579,6 +600,7 @@ private:
     LumaWeaveQuality requestedQuality_=LumaWeaveQuality::Balanced;
     LumaWeaveAdaptiveBudget adaptive_{};
     bool adaptiveEnabled_=false;
+    bool composeWithStaticGrid_=false;
     FrameStats frame_{},last_{};
 };
 

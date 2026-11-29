@@ -1,0 +1,37 @@
+Internal ctest changing into directory: /home/claude/build-corridor
+Test project /home/claude/build-corridor
+    Start 295: lighting_luma_vulkan
+1/6 Test #295: lighting_luma_vulkan .....................   Passed   31.73 sec
+    Start 456: lighting_lumaweave_clusters
+2/6 Test #456: lighting_lumaweave_clusters ..............   Passed    0.00 sec
+    Start 457: lighting_lumaweave_gpu_packet
+3/6 Test #457: lighting_lumaweave_gpu_packet ............   Passed    0.00 sec
+    Start 473: lighting_lumaweave_direct_reference
+4/6 Test #473: lighting_lumaweave_direct_reference ......   Passed    0.01 sec
+    Start 482: lighting_lighting_luma_mobile_fallback
+5/6 Test #482: lighting_lighting_luma_mobile_fallback ...   Passed    0.00 sec
+    Start 485: lighting_lumaweave_exact
+6/6 Test #485: lighting_lumaweave_exact .................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Label Time Summary:
+GPU         =  31.73 sec*proc (1 test)
+Lighting    =  31.75 sec*proc (6 tests)
+Vulkan      =  31.73 sec*proc (1 test)
+
+Total Test time (real) =  31.76 sec
+Native Luma host PASS: {'off': [0.0, 0.0, 0.0], 'on': [168.75, 119.1875, 74.1875], 'moving': [168.75, 119.1875, 74.1875]}
+museum: architecture 38995 triangles, detail 8530, lights 32, cameras 22 -> /home/claude/corridor-work/scene-ev2
+museum.gltf: 38995 triangles, bounds [-22.25  -0.05 -20.25] .. [70.5  17.39 53.65], degenerate 0
+detail.gltf: 8530 triangles, degenerate 80 (draw-only, informational)
+landscape.gltf: 3692 triangles, degenerate 0 (draw-only, informational)
+coplanar overlaps, floors (up): 0 cells
+coplanar overlaps, ceilings (down): 0 cells
+autopilot route: max step 0.017 m, min headroom 3.20 m, floor gaps 0, end height 2.250
+route to the roof: max step 0.173 m, min headroom 2.37 m, floor gaps 0, end height 15.400 (roof deck 15.4)
+route into the dark room: max step 0.000 m, min headroom 2.40 m, floor gaps 0
+route into the light corridor: max step 0.000 m, min headroom 3.00 m, floor gaps 0, end height 0.000
+oculus seam: 275 underside vertices on the rim circle, 0 without a matching rim vertex
+static light grid texels: 4057674 of 4194304 (grid cells, light lists, point shadows, GI probes)
+RESULT: OK

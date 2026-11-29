@@ -15,7 +15,7 @@
     "    LumaScreenParams current;\n" \
     "    float4x4 prevVP;\n" \
     "    float4 history;   // x=previousValid, y=historyBlend[0..0.95], z=normalDot threshold, w=depth delta threshold\n" \
-    "    float4 spatial;   // x=neighbor device depth delta, y=temporal RGB clamp delta, z=far-camera cut, w=object velocity bound\n" \
+    "    float4 spatial;   // x=neighbor device depth delta, y=temporal RGB clamp delta, z=far-camera cut (< 0: exact passthrough), w=object velocity bound\n" \
     "};\n" \
     "kernel void cs_main(\n" \
     "    uint i [[thread_position_in_grid]],\n" \
@@ -55,6 +55,12 @@
     "    float3 received=surfaceNormal.read(surfaceCoord).xyz;\n" \
     "    if(dot(received,received)>.25f)normal=normalize(received);\n" \
     "#endif\n" \
+    "    if(p.spatial.z<0.0f) {\n" \
+    "        // Exact (noise-free) input: no spatial blur, no temporal history.\n" \
+    "        filtered.write(float4(max(center.rgb,float3(0)),d),pixel);\n" \
+    "        normals.write(float4(normal,d),pixel);\n" \
+    "        return;\n" \
+    "    }\n" \
     "    const float sigma=max(p.spatial.x,1e-6f);\n" \
     "    float3 color=max(center.rgb,float3(0));\n" \
     "    float sum=1.0f;\n" \

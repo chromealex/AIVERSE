@@ -1,0 +1,13 @@
+museum: architecture 38995 triangles, detail 8530, lights 32, cameras 22 -> /home/claude/corridor-work/scene-ev
+museum.gltf: 38995 triangles, bounds [-22.25  -0.05 -20.25] .. [70.5  17.39 53.65], degenerate 0
+detail.gltf: 8530 triangles, degenerate 80 (draw-only, informational)
+landscape.gltf: 3692 triangles, degenerate 0 (draw-only, informational)
+coplanar overlaps, floors (up): 0 cells
+coplanar overlaps, ceilings (down): 0 cells
+autopilot route: max step 0.017 m, min headroom 3.20 m, floor gaps 0, end height 2.250
+route to the roof: max step 0.173 m, min headroom 2.37 m, floor gaps 0, end height 15.400 (roof deck 15.4)
+route into the dark room: max step 0.000 m, min headroom 2.40 m, floor gaps 0
+route into the light corridor: max step 0.000 m, min headroom 3.00 m, floor gaps 0, end height 0.000
+oculus seam: 275 underside vertices on the rim circle, 0 without a matching rim vertex
+static light grid texels: 4057674 of 4194304 (grid cells, light lists, point shadows, GI probes)
+RESULT: OK

@@ -156,6 +156,10 @@ public:
     void add(const PointLight& l);
     void add(float3 pos, float radius, float3 color, float intensity = 1) { add(PointLight{pos, radius, color, intensity}); }
     size_t count() const { return lights_.size(); }
+    // Glow sprite only (no light, not counted): e.g. the visible emitter of a
+    // light shaded by another owner (LumaWeave). Same look as PointLight::halo.
+    void addHalo(float3 pos, float size, float3 color, float alpha = 1);
+    size_t haloOnlyCount() const { return haloOnly_.size(); }
     const LightStats& stats() const { return stats_; }
     // Own GPU allocations only: light maps, spot/planar reflections,
     // static light atlas, owned light-vertex streaming buffers.
@@ -229,6 +233,7 @@ private:
     float mapX_ = 0, mapZ_ = 0, mapExtent_ = 64;      // what the map texture holds
     float3 focus_, camRight_{1, 0, 0}, camUp_{0, 1, 0};
     std::vector<PointLight> lights_;
+    std::vector<PointLight> haloOnly_;   // addHalo: glow sprites without light
     std::vector<PreparedFrame::Contact> contacts_;
     std::vector<uint8_t> perPixel_;
     std::vector<uint32_t> prevKeys_;   // per-pixel set of the last frame (sorted)

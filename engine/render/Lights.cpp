@@ -330,6 +330,7 @@ void LightSystem::shutdown() {
 void LightSystem::begin(const Camera& cam, float aspect) {
     contacts_.clear();
     lights_.clear();
+    haloOnly_.clear();
     decals_.clear();
     shadowLight_ = -1;
     reflReady_ = false;
@@ -398,6 +399,13 @@ void LightSystem::replayPrepared(const PreparedFrame& frame) {
 void LightSystem::add(const PointLight& l) {
     if (quality_ == LightQuality::Off || lights_.size() >= kMaxLights || l.radius <= 0.01f || l.intensity <= 0.0f) return;
     lights_.push_back(l);
+}
+
+void LightSystem::addHalo(float3 pos, float size, float3 color, float alpha) {
+    if (quality_ == LightQuality::Off || size <= 0 || alpha <= 0 || haloOnly_.size() >= 4096) return;
+    if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z) || !std::isfinite(size) || !std::isfinite(alpha)) return;
+    PointLight l; l.pos = pos; l.color = color; l.halo = size; l.haloAlpha = alpha;
+    haloOnly_.push_back(l);
 }
 
 bool LightSystem::prepareSpotShadow() {
@@ -627,7 +635,7 @@ void LightSystem::drawHalos(const mat4& viewProj, bool decals) {
     }
     if (!dev_ || quality_ == LightQuality::Off || !haloPipe_.valid()) return;
     halos_.clear();
-    for (const PointLight& l : lights_) {
+    for (const auto* list : {&lights_, &haloOnly_}) for (const PointLight& l : *list) {
         if (l.halo <= 0 || l.haloAlpha <= 0) continue;
         const float3 r = camRight_ * l.halo, u = camUp_ * l.halo;
         // colour in display space: keep the hue, cap the brightness

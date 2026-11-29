@@ -1,0 +1,83 @@
+{
+ "triples": 14,
+ "meanFlickerFraction": 0.019066048004850088,
+ "maxFlickerFraction": 0.02277006172839506,
+ "meanD2": 4.738443562610229,
+ "perTriple": [
+  {
+   "flickerFraction": 0.015657310956790123,
+   "flickerPixels": 32467,
+   "meanD2": 4.349998070987654
+  },
+  {
+   "flickerFraction": 0.020475983796296296,
+   "flickerPixels": 42459,
+   "meanD2": 4.476382137345679
+  },
+  {
+   "flickerFraction": 0.01783179012345679,
+   "flickerPixels": 36976,
+   "meanD2": 4.544488811728395
+  },
+  {
+   "flickerFraction": 0.018480420524691357,
+   "flickerPixels": 38321,
+   "meanD2": 4.671502218364197
+  },
+  {
+   "flickerFraction": 0.016824845679012344,
+   "flickerPixels": 34888,
+   "meanD2": 4.639324363425926
+  },
+  {
+   "flickerFraction": 0.016919849537037037,
+   "flickerPixels": 35085,
+   "meanD2": 4.663741319444444
+  },
+  {
+   "flickerFraction": 0.01943335262345679,
+   "flickerPixels": 40297,
+   "meanD2": 4.8296219135802465
+  },
+  {
+   "flickerFraction": 0.022155671296296295,
+   "flickerPixels": 45942,
+   "meanD2": 4.879431905864197
+  },
+  {
+   "flickerFraction": 0.01795042438271605,
+   "flickerPixels": 37222,
+   "meanD2": 4.764975887345679
+  },
+  {
+   "flickerFraction": 0.02277006172839506,
+   "flickerPixels": 47216,
+   "meanD2": 4.7899503279320985
+  },
+  {
+   "flickerFraction": 0.02066358024691358,
+   "flickerPixels": 42848,
+   "meanD2": 5.034015239197531
+  },
+  {
+   "flickerFraction": 0.020592689043209877,
+   "flickerPixels": 42701,
+   "meanD2": 4.8966570216049385
+  },
+  {
+   "flickerFraction": 0.018411940586419755,
+   "flickerPixels": 38179,
+   "meanD2": 4.835145640432099
+  },
+  {
+   "flickerFraction": 0.018756751543209875,
+   "flickerPixels": 38894,
+   "meanD2": 4.962975019290123
+  }
+ ],
+ "frames": 16,
+ "size": [
+  1920,
+  1080
+ ]
+}

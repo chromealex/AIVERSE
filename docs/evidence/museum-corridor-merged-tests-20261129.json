@@ -1,0 +1,11 @@
+{
+  "sha": "f8a0638ca802f42d72f4f4f9cfb762153daa162f",
+  "argv": [
+    "bash",
+    "-c",
+    "ctest --test-dir /home/claude/build-corridor -R 'lumaweave|luma_mobile|lighting_luma_vulkan' && AIVERSE_GFX=vulkan xvfb-run -a python3 tests/render/lighting_luma_host.py /home/claude/build-corridor/aiverse_renderbench /home/claude/corridor-work/lumahost3 gpu && cd tools/renderbench && python3 museum_showcase.py /home/claude/corridor-work/scene-ev2 --no-strata && python3 museum_check.py /home/claude/corridor-work/scene-ev2"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-corridor-merged-tests-20261129.log.txt",
+  "sha256": "b1ebc78b953ca0a75a4fa34635ced83f3d56428556406f039d74f95a93eeaec1"
+}

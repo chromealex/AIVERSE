@@ -163,6 +163,9 @@ void cellFor(vec3 world,out uint first,out uint count,out bool full) {
     ivec3 cell=ivec3(floor(grid));
     full=any(lessThan(cell,ivec3(0)))||any(greaterThanEqual(cell,ivec3(p.dims.xyz)));
     first=0u;count=0u;
+    // Bounded grid (cellSize.w = 1): it encloses every source's bounds, so
+    // no light reaches a receiver outside it (no full scan there).
+    if(full && p.cellSize.w>0.5){full=false;return;}
     if(!full) {
         uint id=uint(cell.x)+p.dims.x*(uint(cell.y)+p.dims.y*uint(cell.z));
         uvec4 entry=cellData[id];
@@ -246,6 +249,31 @@ void main() {
 #endif
     uint first,count;bool full;
     cellFor(world,first,count,full);
+    if(p.limits.w==0u) {
+        // Exact estimator (samples = 0): every candidate light is evaluated
+        // and shadow-casting ones trace their own ray. Deterministic, no
+        // light sampling noise and no temporal history needed.
+        vec3 exact=vec3(0.0);
+        for(uint j=0u;j<count;++j) {
+            uint id=full?j:candidate(first+j);
+            if(id>=p.limits.x)continue;
+            LumaLight l=lights[id];
+            vec3 c=LUMA_RADIANCE(l);
+            if(!(max(c.r,max(c.g,c.b))>0.0))continue;
+            if(l.settings.z>0.5 && p.control.x!=0u) {
+                vec3 start=world+normal*0.02;
+                vec3 ray=lumaLightPoint(l,start)-start;
+                float distance=length(ray);
+                if(distance>0.05) {
+                    float limit=distance-0.03;
+                    if(traceDistance(start,ray/distance,limit,p.control.x)<limit)continue;
+                }
+            }
+            exact+=c;
+        }
+        imageStore(outputImage,pixel,vec4(clamp(exact,vec3(0.0),vec3(65504.0)),d));
+        return;
+    }
     float totalWeight=0.0;
     for(uint j=0u;j<count;++j) {
         uint id=full?j:candidate(first+j);
@@ -301,7 +329,7 @@ layout(set=0,binding=16,std140) uniform Params {
     LumaScreenParams current;
     mat4 prevVP;
     vec4 history;   // previousValid, blend, normal dot, depth delta
-    vec4 spatial;   // neighbour depth delta, RGB clamp, camera cut, object velocity bound
+    vec4 spatial;   // neighbour depth delta, RGB clamp, camera cut (< 0: exact passthrough), object velocity bound
 };
 layout(set=0,binding=0,rgba16f) writeonly uniform image2D filtered;
 layout(set=0,binding=1,rgba16f) writeonly uniform image2D normals;
@@ -333,6 +361,12 @@ void main() {
     vec3 received=texelFetch(surfaceNormal,surfaceCoord,0).xyz;
     if(dot(received,received)>0.25)normal=normalize(received);
 #endif
+    if(spatial.z<0.0) {
+        // Exact (noise-free) input: no spatial blur, no temporal history.
+        imageStore(filtered,pixel,vec4(max(center.rgb,vec3(0.0)),d));
+        imageStore(normals,pixel,vec4(normal,d));
+        return;
+    }
     float sigma=max(spatial.x,1e-6);
     vec3 color=max(center.rgb,vec3(0.0));
     float sum=1.0;

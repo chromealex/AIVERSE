@@ -8,7 +8,7 @@ Checks museum.gltf (walk collision + shadow casters) and, for overlaps, detail.g
   * degenerate triangles (area < 1e-8 m^2: the walk drops them, Box3D rejects them);
   * coplanar overlapping floors/ceilings: two horizontal surfaces of museum.gltf facing the
     same way covering the same 4 cm cell within 8 mm of each other (z-fighting);
-  * a walk profile: floor height along the autopilot route and along the route to the roof,
+  * a walk profile: floor height along the autopilot route, the route to the roof and into the light corridor,
     max step (must stay below the 0.35 m step height) and minimum headroom (> 1.9 m);
   * the oculus rim / roof seam: every roof-underside vertex on the oculus circle is also a rim
     vertex (no T-junction cracks).
@@ -212,6 +212,12 @@ def main():
     st, hd, gaps, pts3 = walk_profile(up, down, dark)
     print(f"route into the dark room: max step {st:.3f} m, min headroom {hd:.2f} m, floor gaps {gaps}")
     ok &= st < 0.35 and hd > 1.9 and gaps == 0
+    if A.CORRIDOR_U1 > 0:                           # light corridor: atrium -> ramp foot -> hall 1 -> its back door -> far end
+        cor = [(0.0, 7.2)] + route[:6] + [(9.39, -1.42), (10.6, -0.3), (12.5, -0.8), (15.4, -3.5), (17.6, -3.5), (21.0, -0.4),
+                                          (A.CORRIDOR_U0 + 0.8, 0.0), (A.CORRIDOR_U1 - 0.5, 0.0)]
+        st, hd, gaps, pts4 = walk_profile(up, down, cor)
+        print(f"route into the light corridor: max step {st:.3f} m, min headroom {hd:.2f} m, floor gaps {gaps}, end height {pts4[-1][2]:.3f}")
+        ok &= st < 0.35 and hd > 1.9 and gaps == 0 and abs(pts4[-1][2]) < 1e-3
     rim = {tuple(np.round(v, 4)) for n, w, idx, _ in arch if n == "RoofParapets" for v in w if abs(math.hypot(v[0], v[2]) - A.OCULUS) < 1e-4 and abs(v[1] - A.WALL_TOP) < 1e-4}
     under = {tuple(np.round(v, 4)) for n, w, idx, _ in arch if n == "RoofUnderside" for v in w if abs(math.hypot(v[0], v[2]) - A.OCULUS) < 1e-4}
     missing = len(under - rim)

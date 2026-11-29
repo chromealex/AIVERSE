@@ -1,0 +1,205 @@
+{
+  "schema": 1,
+  "id": "luma-exact-moving-lights",
+  "owner": "lighting",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/renderbench/Bench.h",
+    "apps/studio-web/src/panels/RenderLightingControls.tsx",
+    "apps/studio-web/src/types.ts",
+    "demos/museum/README.md",
+    "docs/agent-handoffs/luma-exact-moving-lights-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/lighting.md",
+    "docs/devlog/systems.json",
+    "docs/features/luma-exact-moving-lights.json",
+    "docs/handoffs/museum-corridor-2026-11-29.md",
+    "docs/luma-native-lighting.md",
+    "engine/render/Lights.cpp",
+    "engine/render/Lights.h",
+    "engine/render/LumaHost.h",
+    "engine/render/LumaLightChoreography.h",
+    "engine/render/LumaWeaveClusters.h",
+    "engine/render/LumaWeaveDenoiseMetalShader.h",
+    "engine/render/LumaWeaveFullscreenMetalShader.h",
+    "engine/render/LumaWeaveGpuPacket.h",
+    "engine/render/LumaWeavePbrMetalShader.h",
+    "engine/render/LumaWeavePostProcess.h",
+    "engine/render/LumaWeaveQuality.h",
+    "engine/render/LumaWeaveScreenMetal.h",
+    "engine/render/LumaWeaveVulkanShaders.h",
+    "engine/render/RenderLightingSettings.h",
+    "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/render/LumaScene.h",
+    "tests/render/lumaweave_exact.cpp",
+    "tools/renderbench/flicker_d2.py",
+    "tools/renderbench/museum_arch.py",
+    "tools/renderbench/museum_check.py",
+    "tools/renderbench/museum_rooms/corridor.py",
+    "tools/renderbench/museum_showcase.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "LumaWeaveQuality::Exact (full resolution, all cluster candidates, per-light shadow rays, passthrough denoise) in GLSL+MSL kernels; bounded fitted clusters; static-grid composition; idle frames; LumaHost compose/region/cellSize; LumaLightChoreography; renderbench movingLights; museum corridor. Vulkan (lavapipe) pixels verified; MSL edited in step but not compiled here.",
+      "evidence": [
+        "engine/render/LumaWeaveQuality.h",
+        "engine/render/LumaWeaveVulkanShaders.h",
+        "engine/render/LumaLightChoreography.h",
+        "docs/evidence/museum-corridor-20261129/corridor-still-exact-vulkan-1080p.jpg"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Extends the existing Luma owner (no competing light system, no genre code); presentation only, no ECS authority. Static grid and Luma own disjoint light sets by explicit host contract (compose staticGrid).",
+      "evidence": [
+        "docs/luma-native-lighting.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "LumaHost settings quality exact / compose / region / cellSize; LumaWeavePostProcess::setStaticGridComposition; lumaFitClusterConfig; LumaLightChoreography::parse/evaluate; LightSystem::addHalo.",
+      "evidence": [
+        "engine/render/LumaHost.h",
+        "engine/render/LumaWeavePostProcess.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-lighting skill: 'Many moving lights (Luma Exact)' section.",
+      "evidence": [
+        "skills/visuals/aiverse-lighting/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "PARTIAL (not complete): renderLighting quality 'exact' accepted by the shared normalizer used by scene_render_lighting_get/set; the MCP registry audit binary was not run here. compose/region/movingLights are recipe-level (renderbench) only.",
+      "evidence": [
+        "engine/render/RenderLightingSettings.h"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "PARTIAL (not complete): Studio Lighting panel offers quality 'Exact (no noise)' (studio.renderLightingSet); Studio TypeScript not built or run here; no Studio authoring for movingLights.",
+      "evidence": [
+        "apps/studio-web/src/panels/RenderLightingControls.tsx"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "No new entity component; the Lighting panel's quality selector is the only UI. Inspector parity not reviewed.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "PARTIAL (not complete): renderLighting quality exact persists through the existing map field; movingLights persists in the renderbench recipe (scene.json). Save/reopen not exercised in Studio.",
+      "evidence": [
+        "engine/render/RenderLightingSettings.h",
+        "tools/renderbench/museum_rooms/corridor.py"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No authoring graph involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "PARTIAL (not complete): Measured here (x86 VM, shared CPU): per-frame CPU for 1000 lights = evaluate 0.06 ms + publish 0.04 ms + cluster rebuild 0.73 ms (was 3.2 ms before the allocation-free rebuild) + pack 0.09 ms; GPU buffers ~0.5 MB per frame. Cluster stats: 11368 cells, max 43 lights per cell, 0 overflows, mean 21 candidates and 3.9 shadow casters per corridor receiver. GPU frame time on Apple M-series NOT measured (no Metal here); lavapipe timings are not meaningful.",
+      "evidence": [
+        "docs/evidence/museum-corridor-20261129/corridor-exact-frames-0-5-10-15.jpg"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "PARTIAL (not complete): Vulkan (lavapipe) verified: GPU cases 12-14 and the native host; GL falls back to the legacy path (glows only) and was rendered. Metal: MSL edited in step with GLSL but NOT compiled or run (lighting_luma_gpu must be run on the Mac).",
+      "evidence": [
+        "docs/evidence/museum-corridor-20261129/corridor-gl-fallback-glows-only-540p.jpg"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party dependency.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "CPU contracts (clusters, admission, choreography) run headless in lighting_lumaweave_exact.",
+      "evidence": [
+        "tests/render/lumaweave_exact.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Museum light corridor (demos/museum, camera Corridor-Lights) uses 1000 moving Luma lights.",
+      "evidence": [
+        "tools/renderbench/museum_rooms/corridor.py",
+        "demos/museum/README.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "ctest lumaweave_* + lighting_luma_vulkan (cases 0-14) pass on lavapipe; native Luma host test passes on Vulkan and GL; museum_check RESULT OK with the corridor route. Metal tests not run. Re-run after merging the base branch (f8a0638ca): all pass.",
+      "evidence": [
+        "docs/evidence/museum-corridor-luma-tests-20261129b.log.txt",
+        "docs/evidence/museum-corridor-luma-host-vulkan-20261129.log.txt",
+        "docs/evidence/museum-corridor-scene-check-20261129.log.txt",
+        "docs/evidence/museum-corridor-merged-tests-20261129.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with SHAs, tests run and not run, measurements.",
+      "evidence": [
+        "docs/handoffs/museum-corridor-2026-11-29.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/luma-native-lighting.md, docs/agents/lighting.md, museum README.",
+      "evidence": [
+        "docs/luma-native-lighting.md",
+        "docs/agents/lighting.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "PARTIAL (not complete): Real lavapipe captures and flicker masks committed; no Metal captures and no web demo yet.",
+      "evidence": [
+        "docs/evidence/museum-corridor-20261129/corridor-still-exact-vulkan-1080p.jpg",
+        "docs/evidence/museum-corridor-20261129/flicker-mask-exact.png",
+        "docs/evidence/museum-corridor-20261129/flicker-mask-high-before.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-lighting"
+    ],
+    "mcp_tools": [
+      "scene_render_lighting_get",
+      "scene_render_lighting_set"
+    ],
+    "studio_panels": [
+      "lighting"
+    ],
+    "studio_methods": [
+      "studio.renderLighting",
+      "studio.renderLightingSet"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/museum-corridor-luma-tests-20261129b.json",
+    "docs/evidence/museum-corridor-luma-host-vulkan-20261129.json",
+    "docs/evidence/museum-corridor-scene-check-20261129.json",
+    "docs/evidence/museum-corridor-merged-tests-20261129.json"
+  ]
+}

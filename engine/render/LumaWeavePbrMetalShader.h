@@ -107,12 +107,38 @@
     "    const int3 cell=int3(floor(grid));\n" \
     "    bool full=any(cell<int3(0)) || any(cell>=int3(p.dims.xyz));\n" \
     "    LumaCell entry{0,0,0,0};\n" \
-    "    if(!full) {\n" \
+    "    // Bounded grid (cellSize.w = 1) encloses every source: none outside it.\n" \
+    "    if(full && p.cellSize.w>.5f)full=false;\n" \
+    "    else if(!full) {\n" \
     "        uint id=uint(cell.x)+p.dims.x*(uint(cell.y)+p.dims.y*uint(cell.z));\n" \
     "        entry=cells[id];\n" \
     "        full=(entry.flags&1u)!=0u;\n" \
     "    }\n" \
     "    const uint count=full?p.limits.x:entry.count;\n" \
+    "    if(p.limits.w==0u) {\n" \
+    "        // Exact estimator (samples = 0): every candidate, own shadow ray.\n" \
+    "        float3 exact=float3(0);\n" \
+    "        for(uint j=0;j<count;++j) {\n" \
+    "            const uint id=full?j:candidates[entry.first+j];\n" \
+    "            if(id>=p.limits.x)continue;\n" \
+    "            const LumaLight light=lights[id];\n" \
+    "            const float3 rgb=lumaPbrReflected(light,world,N,V,base,metallic,rough);\n" \
+    "            if(!(max(rgb.r,max(rgb.g,rgb.b))>0.0f))continue;\n" \
+    "            if(light.settings.z>.5f && p.control.x!=0u) {\n" \
+    "                const float3 origin=world+N*.02f;\n" \
+    "                const float3 ray=lumaLightPoint(light,origin)-origin;\n" \
+    "                const float distance=length(ray);\n" \
+    "                if(distance>.05f) {\n" \
+    "                    const float limit=distance-.03f;\n" \
+    "                    if(traceBvh(origin,ray/distance,limit,triangles,\n" \
+    "                                nodes,p.control.x).distance<limit)continue;\n" \
+    "                }\n" \
+    "            }\n" \
+    "            exact+=rgb;\n" \
+    "        }\n" \
+    "        output.write(float4(clamp(exact,float3(0),float3(65504)),sceneZ),pixel);\n" \
+    "        return;\n" \
+    "    }\n" \
     "    float totalWeight=0.0f;\n" \
     "    for(uint j=0;j<count;++j) {\n" \
     "        uint id=full?j:candidates[entry.first+j];\n" \
