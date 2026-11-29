@@ -22,6 +22,8 @@
 #include "LodExhibit.h"
 #include "WalkBar.h"
 #include "WalkTimeOfDay.h"
+#include <cstdlib>
+#include <cstring>
 #include "WalkSwitches.h"
 #include "BenchStreaming.h"
 #include "engine/render/GeometryScene.h"
@@ -283,11 +285,16 @@ struct Bench {
     }
     // Per frame before beginScene: advance the preset blend and push values to their owners.
     void updateTimeOfDay(gfx::Device& d,double dt) {
-        if(timeOfDay.takeChange()&&dynamicGi.enabled&&timeOfDay.target>=0) {
+        const bool selected=timeOfDay.takeChange();
+        if(selected&&dynamicGi.enabled&&timeOfDay.target>=0) {
             auto gi=timeOfDay.presets[size_t(timeOfDay.target)].state.gi;
             if(!dynamicGi.setEnvironment(d,gi))std::fprintf(stderr,"walk: dynamic GI environment rejected\n");
         }
-        if(timeOfDay.update(dt))applyTimeOfDay(timeOfDay.now);
+        const bool wasBlending=timeOfDay.blending();
+        const bool changedNow=timeOfDay.update(dt);
+        if(changedNow)applyTimeOfDay(timeOfDay.now);
+        // New light: capture the reflection probes again once the preset blend has settled.
+        if((changedNow&&wasBlending&&!timeOfDay.blending())||(selected&&!timeOfDay.blending()))renderer.rebakeReflectionProbes();
     }
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
     LodExhibit lodExhibit;   // LOD gallery (recipe/museum hall data "lodExhibit")
@@ -535,6 +542,17 @@ struct Bench {
             // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
             renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
             report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
+            // "reflectionProbes": local box-projected probes (engine ReflectionProbe) where SSR misses;
+            // off in the low profile and with AIVERSE_REFLECTION_PROBES=0 (before/after captures).
+            {
+                const char* probesEnv=std::getenv("AIVERSE_REFLECTION_PROBES");
+                const bool probesOff=options.profile=="low"||(probesEnv&&std::strcmp(probesEnv,"0")==0);
+                renderer.setReflectionProbes(probesOff?std::vector<ReflectionProbe>{}:reflection_probe::parse(config["reflectionProbes"]));
+                if(config["reflectionProbeBake"].has("perFrame"))renderer.setReflectionProbeBakeBudget(int(config["reflectionProbeBake"]["perFrame"].toDouble()));
+                renderer.setReflectionProbeStaticOnly(config["reflectionProbeBake"].getBool("staticOnly",false));
+                if(!renderer.reflectionProbeStats().error.empty())std::fprintf(stderr,"[probes] %s\n",renderer.reflectionProbeStats().error.c_str());
+                report.set("reflectionProbes",Json::number(int64_t(renderer.reflectionProbes().size())));
+            }
             renderer.lights.setQuality(luma.enabled||options.profile=="low"||(additions.lights.empty()&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
             // "look": presentation-only overrides applied after the light-cache key (sun/sky colours,
             // fog and runtime GI radiance are not bake inputs), so caches survive look tuning.
@@ -845,6 +863,14 @@ struct Bench {
                 r.set("planarMirrorCandidates",Json::number(int64_t(pm.candidates)));
                 r.set("planarMirrorPixels",Json::number(int64_t(pm.width)*pm.height));
                 r.set("planarMirrorCpuMs",Json::number(double(pm.ms),4));
+            }
+            if(!renderer.reflectionProbes().empty()) {
+                const auto& ps=renderer.reflectionProbeStats();
+                r.set("reflectionProbesBaked",Json::number(int64_t(ps.baked)));
+                r.set("reflectionProbesActive",Json::number(int64_t(ps.active)));
+                r.set("reflectionProbeBakes",Json::number(int64_t(ps.bakes)));
+                r.set("reflectionProbeBakeMs",Json::number(double(ps.lastBakeMs),3));
+                if(!ps.error.empty())r.set("reflectionProbeError",Json::string(ps.error));
             }
             if(water.configuredSurfaces()) {
                 const auto& wd=water.scene().drawStats();const auto& ws=water.scene().stats();

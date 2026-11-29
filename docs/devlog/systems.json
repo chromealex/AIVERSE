@@ -1294,6 +1294,12 @@
           "date": "2026-11-29",
           "title": "Честные плоские зеркала на любой плоскости (стены, потолки): отдельный проход с косой ближней плоскостью, данные planarMirrors",
           "titleEn": "Exact planar mirrors on any plane (walls, ceilings): a dedicated pass with an oblique near plane, planarMirrors data"
+        },
+        {
+          "status": "in-progress",
+          "date": "2026-11-29",
+          "title": "Локальные пробы отражений с box-проекцией: при промахе SSR пол отражает свой зал, а не небо; данные reflectionProbes, перезапекание после смены времени суток",
+          "titleEn": "Local box-projected reflection probes: on an SSR miss a floor reflects its own room instead of the sky; reflectionProbes data, rebake after a time-of-day change"
         }
       ],
       "taglineEn": "Lighting and global illumination",

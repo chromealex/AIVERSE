@@ -28,6 +28,8 @@ struct FrameUniforms {
     float invViewProj[16];
     float sunDir[4], sunColor[4], skyColor[4], groundColor[4], fog[4], camPos[4], shadow[4], quality[4];
     float trace0[4], trace1[4], trace2[4], trace3[4];   // Shaders.h: traced terrain shadows + SSR
+    // Read only by model shaders built with AIVERSE_REFLECTION_PROBES (ReflectionProbeShaders.h).
+    float reflectionProbe[reflection_probe::kUniformVec4 * 4];
 };
 void put3(float* d, float3 v, float w) { d[0] = v.x; d[1] = v.y; d[2] = v.z; d[3] = w; }
 } // namespace
@@ -308,6 +310,7 @@ void Renderer3D::shutdown() {
     lights.setTargetRetirement(nullptr);
     shutdownTrace();
     shutdownPlanarMirrors();
+    shutdownReflectionProbes();
     retireRenderTargets(shadowMap_);
     shadowMap_={};
     if(lineVB_.valid())dev_->destroyBuffer(lineVB_);
@@ -630,6 +633,20 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     computeShadowMatrix(shadowCamera, aspect);
     geometryShadowSize_=shadowSize_;
     lights.begin(cam, aspect);
+    // A probe bake this frame needs the models around the probes, not only those the camera sees.
+    probeCaptureKeep_ = false;
+    if (reflectionProbesEnabled_ && probeBakeDelay_ <= 0 && dev_) {
+        for (size_t i = 0; i < reflectionProbes_.size(); ++i) {
+            if (i >= probeDirty_.size() || !probeDirty_[i] || !reflectionProbes_[i].enabled) continue;
+            const ReflectionProbe& p = reflectionProbes_[i];
+            const float3 e = p.boxMax - p.boxMin;
+            const float m = std::max(std::max(e.x, e.y), e.z);
+            const float3 lo = p.boxMin - float3{m, m, m}, hi = p.boxMax + float3{m, m, m};
+            probeCaptureMin_ = probeCaptureKeep_ ? min3(probeCaptureMin_, lo) : lo;
+            probeCaptureMax_ = probeCaptureKeep_ ? max3(probeCaptureMax_, hi) : hi;
+            probeCaptureKeep_ = true;
+        }
+    }
 }
 
 void Renderer3D::discardSceneSubmission() noexcept {
@@ -852,6 +869,8 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     static const float tapsOverride = [] { const char* e = std::getenv("AIVERSE_SHADOW_TAPS"); return e ? float(std::atof(e)) : 0.0f; }();
     if (tapsOverride > 0) f.quality[0] = tapsOverride;   // testing: 1 = one bilinear compare, 4 = fixed 4 taps, 8.75 = fixed 8-tap disk
     f.quality[1] = quality_ == ShadowQuality::Off || forShadow ? 0.0f : lighting.shadowContactHardening ? 2.0f : 1.0f;
+    // Active reflection probes (count 0 while the probes themselves are captured: one bounce, no feedback).
+    if (!forShadow && !probeBakePass_) std::memcpy(f.reflectionProbe, probeUniforms_.data(), sizeof f.reflectionProbe);
     static const bool noSample = [] { const char* e = std::getenv("AIVERSE_SHADOW_SAMPLE"); return e && *e == '0'; }();
     if (noSample) f.quality[1] = 0.0f;   // testing: the shadow pass runs, the lit shaders do not read it
     dev_->setUniforms(1, &f, sizeof f);
@@ -2243,6 +2262,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // page-table and R8 alpha identity. Ineligible mixed/graph/deformed
     // materials still use the ordinary CPU renderer.
     prepareOcclusion();
+    // Reflection probes: capture pending ones (own sun shadow per probe, so before the main one),
+    // then choose the probes the model shaders see this frame.
+    bakeReflectionProbes(post);
+    updateActiveReflectionProbes();
     // ---- shadow pass
     if (quality_ != ShadowQuality::Off && shadowMap_.valid()) {
         gfx::PassDesc sp;

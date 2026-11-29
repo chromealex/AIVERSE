@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "id": "reflection-probes",
+  "owner": "rendering",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/GameClient.cpp",
+    "apps/renderbench/Bench.h",
+    "demos/museum/README.md",
+    "engine/render/ModelSamplingPolicy.h",
+    "engine/render/ModelShaders.h",
+    "engine/render/ReflectionProbeShaders.h",
+    "engine/render/ReflectionProbes.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/Renderer3DProbes.cpp",
+    "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/render/reflection_probes.cpp",
+    "tests/render/reflection_probes_gpu.cpp",
+    "tests/render/ssr_shader_compile.cpp",
+    "tools/renderbench/museum_showcase.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Engine probes implemented (data, bake, model shader path GLSL+MSL, renderbench + GameClient map hook). Linux GL/llvmpipe runs only; Metal/MSL not compiled here. See docs/handoffs/museum-probes-2026-11-29.md.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Shared engine code in engine/render (no genre/module checks); Renderer3D owns bake and binding; data via map/recipe \"reflectionProbes\". Pending integrator review.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Renderer3D::setReflectionProbes / rebakeReflectionProbes / setReflectionProbesEnabled / setReflectionProbeBakeBudget / setReflectionProbeStaticOnly / reflectionProbeStats; reflection_probe::parse/toJson/validate.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Section \"Local reflection probes\" added to skills/visuals/aiverse-lighting/SKILL.md.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "No MCP authoring yet (data-only via map/recipe JSON).",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "No Studio panel yet.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "No inspector yet.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "JSON parse/serialize (reflection_probe::parse/toJson) unit-tested; no Studio save path yet.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No authoring graph is involved; probes are scene data.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Bake only on load / rebake; llvmpipe 8 probes x 6 faces at 256 px: ~17 s (software rasterizer, not representative). Per pixel: <= 8 box tests, 2 bilinear taps per covering probe. No Mac numbers yet.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "GL ES 3 (llvmpipe) run on Linux; GLSL ES 3.00 / GLSL 3.30 / SPIR-V compile checked; Metal and real Vulkan/D3D not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "No new third-party dependency; uses existing RHI (fragment shaders only, no compute), CameraCaptureViews and Renderer3D passes.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Rendering-only feature, no simulation state.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Museum demo: tools/renderbench/museum_showcase.py reflection_probes() (one probe per hall, dark room, atrium).",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Ran on Linux: reflection_probes_unit, ssr_shader_compile (probe permutations + prefilter), renderbench museum captures on GL llvmpipe. Formal evidence reports not recorded yet.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "docs/handoffs/museum-probes-2026-11-29.md.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/agents/lighting.md section, docs/prisma.md Stage 99.2, demos/museum/README.md, aiverse-lighting skill.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Before/after GL captures in docs/evidence/museum-probes-20261129/; Metal captures and web demo pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-lighting"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

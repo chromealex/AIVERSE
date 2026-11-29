@@ -7,6 +7,7 @@
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/PrismaShadersExtra.h"
+#include "engine/render/ReflectionProbeShaders.h"
 #include "engine/render/Shaders.h"
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
@@ -76,6 +77,28 @@ int main() {
         for (auto& c : label) if (c == '\n') c = ' ';
         check(label, std::string(defines) + shaders::kModelVS, std::string(defines) + model);
     }
+    // Local reflection probes (ReflectionProbes.h): the atlas at the first free slot of the
+    // permutation, the U1 tail, with and without environment / dynamic GI / lightmap / skinning.
+    struct ProbeVariant { const char* defines; int slot; };
+    const ProbeVariant probeVariants[] = {
+        {"#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n", 13},
+        {"#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_Q 2\n", 13},
+        {"#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_MODEL_ENVIRONMENT 1\n#define AIVERSE_Q 2\n", 14},
+        {"#define AIVERSE_INST 16\n#define AIVERSE_Q 1\n", 13},
+        {"#define AIVERSE_INST 1\n#define DYNAMIC_GI 1\n#define AIVERSE_Q 2\n", 14},
+        {"#define AIVERSE_INST 1\n#define LIGHTMAP 1\n#define AIVERSE_GIQ 2\n#define AIVERSE_Q 2\n", 13},
+        {"#define AIVERSE_INST 1\n#define PROBES 1\n#define AIVERSE_GIQ 2\n#define AIVERSE_Q 2\n", 13},
+        {"#define AIVERSE_INST 1\n#define SKINNED 1\n#define NORMALMAP 1\n#define AIVERSE_Q 2\n", 13},
+    };
+    for (const auto& v : probeVariants) {
+        const std::string defines = std::string(v.defines) + reflection_probe::defines(v.slot);
+        std::string label = "model probes slot " + std::to_string(v.slot) + " " + v.defines;
+        for (auto& c : label) if (c == '\n') c = ' ';
+        check(label, defines + shaders::kModelVS, defines + reflection_probe::glslAtlasDeclaration(v.slot) + model);
+    }
+    require(model.find("#if defined(AIVERSE_REFLECTION_PROBES)") != std::string::npos, "GLSL probes only under the define");
+    // Probe prefilter (six faces -> one atlas tile), fragment shader on every backend.
+    check("reflection probe prefilter", reflection_probe::kPrefilterVS, reflection_probe::kPrefilterFS);
     // PRISMA screenSpaceReflections: ExtraU block, tex0 colour, tex1 depth (Prisma.cpp buildProgram).
     const char* fields[] = {"px", "p0", "p1", "p2", "p3", "vp0", "vp1", "vp2", "vp3", "ivp0", "ivp1", "ivp2", "ivp3", "cam"};
     std::string block = "layout(std140) uniform U0 {";

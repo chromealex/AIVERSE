@@ -65,3 +65,18 @@ instead). Only one mirror per frame; water keeps its own horizontal path (`Rende
 Stats: `Renderer3D::planarMirrorStats()`; renderbench rows `planarMirror*`. Example:
 `tools/renderbench/museum_showcase.py` hall 4. Test: `aiverse_planar_mirror --unit` and
 `aiverse_planar_mirror <prefix>` (real backend). No MCP/Studio authoring yet.
+
+## Local reflection probes (rooms, halls, corridors)
+
+When glossy floors or metals inside a room reflect the sky (SSR misses: camera looking down,
+reflected rays leave the screen), add box-projected reflection probes, not a brighter ground colour:
+map or recipe key `"reflectionProbes"`: `[{ "id", "boxMin": [x,y,z], "boxMax": [x,y,z] (the room),
+"position": [x,y,z] (capture point inside the box, default its centre; keep it out of exhibits),
+"blendDistance": m outside the box (default 0.5, covers door openings), "resolution": 16..512
+(face size, default 128), "intensity": 0..8, "enabled" }]`, at most 15 per scene, 8 bound per frame.
+Native: `Renderer3D::setReflectionProbes(reflection_probe::parse(json))`; after a time-of-day or light
+change call `rebakeReflectionProbes()` (never per frame); `setReflectionProbeBakeBudget(1)` spreads a
+rebake over frames; `reflectionProbeStats()` reports baked/active/bake ms/errors. Nested boxes: the
+smaller one wins. Diffuse ambient is not taken from probes. Not captured: terrain/custom renderers,
+particles, the PRISMA sky. Example: `tools/renderbench/museum_showcase.py` `reflection_probes()`.
+Tests: `reflection_probes_unit`, `ssr_shader_compile` (probe permutations). No MCP/Studio authoring yet.
