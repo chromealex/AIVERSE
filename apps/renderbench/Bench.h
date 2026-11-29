@@ -429,6 +429,9 @@ struct Bench {
             r.set("meanPathLength",Json::number(double(ps.rtMeanPathLength)));
             r.set("raysPerTracedPixel",Json::number(double(ps.rtRaysPerTracedPixel)));
             r.set("tracedShare",Json::number(double(ps.rtTracedShare)));
+            r.set("denoise",Json::fromBool(ps.rtDenoise));r.set("denoiseIterations",Json::number(int64_t(ps.rtDenoiseIterations)));
+            r.set("denoisePasses",Json::number(int64_t(ps.rtDenoisePasses)));r.set("historyReset",Json::fromBool(ps.rtHistoryReset));
+            r.set("denoiseReason",Json::string(ps.rtDenoiseReason));
             report.set("rtReflections",r);
         }
         const auto* scene=renderer.rayTracingScene();

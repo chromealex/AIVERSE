@@ -7,6 +7,14 @@
 #   tools/renderbench/rt_reflections.command <scene.json> full  one mode: off|ssr|hybrid|full
 #   RT_PREVIEW=30 tools/renderbench/rt_reflections.command <scene.json> hybrid   live window for 30 s
 #   RT_JSON='{"maxRoughness":0.7,"shadowRays":true}' ...       extra rayTracedReflections parameters
+#   RT_BOUNCES=2 RT_DENOISE=0 tools/renderbench/rt_reflections.command "" full   bounces / denoiser on|off
+#                                                               (merged into RT_JSON; "" = built-in scene)
+#   tools/renderbench/rt_reflections.command "" denoise         sweep, mode full: raw (no denoiser, no
+#                                                               temporal) / temporal only / denoiser;
+#                                                               built-in scene with a rough floor (0.35)
+#   tools/renderbench/rt_reflections.command "" bounces         sweep, mode full: bounces 1 / 2 / 3; built-in
+#                                                               scene with a mirror wall behind the objects
+#   RT_SCENE_ARGS="--floor-roughness 0.4 --mirror-wall"        built-in scene options (scene generator)
 # Modes rewrite only the scene's PRISMA effects (renderbench --rt-reflections): off = no SSR/RT,
 # ssr = screenSpaceReflections (surface G-buffer), hybrid = SSR + rayTracedReflections hybrid,
 # full = rayTracedReflections full. Captures + reports go to $OUT/captures (printed at the end);
@@ -45,47 +53,86 @@ BENCH="$BUILD/aiverse_renderbench"; [ -x "$BENCH" ] || BENCH="$BUILD/Release/aiv
 PARAMS="$BUILD/aiverse_rt_reflections_params_test"; [ -x "$PARAMS" ] || PARAMS="$BUILD/Release/aiverse_rt_reflections_params_test"
 "$PARAMS" 2>&1 | tail -1 || true
 
+# Runs: "name rtmode json". Sweeps (denoise / bounces) are mode full with per-run parameters.
+merge_json() {   # merge_json '<base json>' '<extra json>' -> merged object (RT_BOUNCES / RT_DENOISE applied last)
+  python3 - "$1" "$2" "${RT_BOUNCES:-}" "${RT_DENOISE:-}" <<'PY'
+import json, sys
+o = {}
+for t in sys.argv[1:3]:
+    if t.strip(): o.update(json.loads(t))
+if sys.argv[3]: o["bounces"] = int(sys.argv[3])
+if sys.argv[4]: o["denoise"] = sys.argv[4] not in ("0", "false", "off")
+print(json.dumps(o))
+PY
+}
+RUNS=()
+SCENE_ARGS="${RT_SCENE_ARGS:-}"
+case "$MODES" in
+  denoise)
+    [ -z "$SCENE_ARGS" ] && SCENE_ARGS="--floor-roughness 0.35"
+    RUNS=("full-raw full {\"denoise\":false,\"temporal\":false}" "full-temporal full {\"denoise\":false}"
+          "full-denoised full {\"denoise\":true}") ;;
+  bounces)
+    [ -z "$SCENE_ARGS" ] && SCENE_ARGS="--mirror-wall"
+    RUNS=("full-b1 full {\"bounces\":1}" "full-b2 full {\"bounces\":2}" "full-b3 full {\"bounces\":3}") ;;
+  *) for mode in $MODES; do RUNS+=("$mode $mode {}"); done ;;
+esac
 if [ -z "$SCENE_IN" ]; then   # built-in scene (procedural glTF, no external assets)
-  python3 "$SRC/tools/renderbench/rt_reflections_scene.py" "$OUT/scene" off >/dev/null || exit 1
+  # shellcheck disable=SC2086
+  python3 "$SRC/tools/renderbench/rt_reflections_scene.py" "$OUT/scene" off $SCENE_ARGS >/dev/null || exit 1
   SCENE_IN="$OUT/scene/scene-off.json"
 fi
 
 status=0
-for mode in $MODES; do
+NAMES=()
+for run in "${RUNS[@]}"; do
+  name="${run%% *}"; rest="${run#* }"; mode="${rest%% *}"; runJson="${rest#* }"
+  NAMES+=("$name")
   ARGS=(--scene "$SCENE_IN" --camera 0 --rt-reflections "$mode")
-  [ -n "${RT_JSON:-}" ] && ARGS+=(--rt-reflections-json "$RT_JSON")
+  JSON="$(merge_json "${RT_JSON:-}" "$runJson")"
+  # Sweep parameters win over RT_BOUNCES / RT_DENOISE for the swept key.
+  [ "$runJson" != "{}" ] && JSON="$(python3 -c 'import json,sys; a=json.loads(sys.argv[1]); a.update(json.loads(sys.argv[2])); print(json.dumps(a))' "$JSON" "$runJson")"
+  [ "$JSON" != "{}" ] && ARGS+=(--rt-reflections-json "$JSON")
   if [ -n "${RT_PREVIEW:-}" ]; then
     AIVERSE_BENCH_QUICK=1 "$BENCH" "${ARGS[@]}" --preview-seconds "$RT_PREVIEW" --warmup 5 --samples 1 \
-      --output "$CAP/rt-reflections-$mode.json" || status=1
+      --output "$CAP/rt-reflections-$name.json" || status=1
   else
-    AIVERSE_BENCH_QUICK=1 "$BENCH" "${ARGS[@]}" --warmup 12 --samples 3 \
-      --output "$CAP/rt-reflections-$mode.json" --capture "$CAP/rt-reflections-$mode.ppm" || status=1
-    if command -v sips >/dev/null 2>&1 && [ -f "$CAP/rt-reflections-$mode.ppm" ]; then
-      sips -s format png "$CAP/rt-reflections-$mode.ppm" --out "$CAP/rt-reflections-$mode.png" >/dev/null 2>&1 || true
+    AIVERSE_BENCH_QUICK=1 "$BENCH" "${ARGS[@]}" --warmup "${RT_WARMUP:-24}" --samples 3 \
+      --output "$CAP/rt-reflections-$name.json" --capture "$CAP/rt-reflections-$name.ppm" || status=1
+    if command -v sips >/dev/null 2>&1 && [ -f "$CAP/rt-reflections-$name.ppm" ]; then
+      sips -s format png "$CAP/rt-reflections-$name.ppm" --out "$CAP/rt-reflections-$name.png" >/dev/null 2>&1 || true
     fi
   fi
-  python3 - "$CAP/rt-reflections-$mode.json" "$mode" <<'PY' || status=1
+  python3 - "$CAP/rt-reflections-$name.json" "$mode" "$name" "$JSON" <<'PY' || status=1
 import json, sys
-r = json.load(open(sys.argv[1])); mode = sys.argv[2]
+r = json.load(open(sys.argv[1])); mode = sys.argv[2]; name = sys.argv[3]
 rt = r.get("rtReflections", {}); sc = r.get("rayTracing", {})
-print(f"{mode:6s} complete: {r.get('complete')} {r.get('error') or ''}| traced: {rt.get('traced')} hybrid: {rt.get('hybrid')}"
+print(f"{name:14s} {sys.argv[4]}\n    complete: {r.get('complete')} {r.get('error') or ''}| traced: {rt.get('traced')} hybrid: {rt.get('hybrid')}"
       f" temporal: {rt.get('temporal')} image: {rt.get('width')}x{rt.get('height')} instances: {rt.get('instances')}"
       f" reason: '{rt.get('reason', '')}' | TLAS instances: {sc.get('instances')} BLAS: {sc.get('blasCached')}")
+if mode in ("hybrid", "full"):
+    print(f"    bounces: {rt.get('bounces')}/{rt.get('bouncesRequested')} mean path: {rt.get('meanPathLength')}"
+          f" rays/traced px: {rt.get('raysPerTracedPixel')} traced share: {rt.get('tracedShare')}"
+          f" | denoise: {rt.get('denoise')} iterations: {rt.get('denoiseIterations')} passes: {rt.get('denoisePasses')}"
+          f" reason: '{rt.get('denoiseReason', '')}'")
 ok = bool(r.get("complete")) and (mode in ("off", "ssr") or bool(rt.get("traced")))
 sys.exit(0 if ok else 1)
 PY
 done
-python3 - "$CAP" <<'PY' 2>/dev/null || true
+python3 - "$CAP" "${NAMES[@]}" <<'PY' 2>/dev/null || true
 import os, sys
 from PIL import Image
-cap = sys.argv[1]
-ims = [Image.open(os.path.join(cap, f"rt-reflections-{m}.ppm")) for m in ("off", "ssr", "hybrid", "full")
-       if os.path.exists(os.path.join(cap, f"rt-reflections-{m}.ppm"))]
-if len(ims) == 4:
+cap, names = sys.argv[1], sys.argv[2:]
+ims = [Image.open(os.path.join(cap, f"rt-reflections-{n}.ppm")) for n in names
+       if os.path.exists(os.path.join(cap, f"rt-reflections-{n}.ppm"))]
+if len(ims) == len(names) and len(ims) > 1:
     w, h = ims[0].size
-    grid = Image.new("RGB", (w * 2, h * 2))
-    for i, im in enumerate(ims): grid.paste(im, ((i % 2) * w, (i // 2) * h))
-    grid.save(os.path.join(cap, "rt-reflections-grid.png")); print("grid:", os.path.join(cap, "rt-reflections-grid.png"))
+    cols = 2 if len(ims) == 4 else len(ims)
+    rows = (len(ims) + cols - 1) // cols
+    grid = Image.new("RGB", (w * cols, h * rows))
+    for i, im in enumerate(ims): grid.paste(im, ((i % cols) * w, (i // cols) * h))
+    out = os.path.join(cap, "rt-reflections-grid-" + "-".join(names) + ".png")
+    grid.save(out); print("grid:", out)
 PY
 echo "captures: $CAP"
 exit $status

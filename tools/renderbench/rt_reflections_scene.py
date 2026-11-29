@@ -2,6 +2,7 @@
 """Writes the renderbench scene of the RT reflections captures (rt/reflections, 2026-11-29).
 
     python3 tools/renderbench/rt_reflections_scene.py <out-dir> [off|ssr|hybrid|full] [--size WxH]
+        [--floor-roughness R] [--mirror-wall]
 
 Creates <out-dir>/{floor,cube,sphere,pillar}.glb (procedural, no external assets) and
 <out-dir>/scene-<mode>.json. The camera looks down at a polished metal floor; a yellow emissive
@@ -11,6 +12,9 @@ SSR shows only what is on screen. Modes differ only in the "postfx" block:
   ssr    : screenSpaceReflections (surface G-buffer normals)
   hybrid : screenSpaceReflections + rayTracedReflections mode hybrid
   full   : rayTracedReflections mode full
+--floor-roughness R : floor roughness (default 0.06; 0.3-0.45 shows the denoiser at work, rt/denoise)
+--mirror-wall       : a mirror wall behind the objects (roughness 0.02) facing the camera: with the
+                      metal floor it forms a mirror corner, reflections of reflections need "bounces" >= 2
 The same JSON block works in any scene (game / map "postfx" key), see
 docs/handoffs/rt-reflections-2026-11-29.md.
 """
@@ -116,10 +120,15 @@ def main():
     width, height = 640, 360
     if "--size" in sys.argv:
         width, height = (int(v) for v in sys.argv[sys.argv.index("--size") + 1].split("x"))
+    floor_rough = 0.06
+    if "--floor-roughness" in sys.argv:
+        floor_rough = float(sys.argv[sys.argv.index("--floor-roughness") + 1])
+    mirror_wall = "--mirror-wall" in sys.argv
     os.makedirs(out, exist_ok=True)
     plane = ([(-12, 0, -12), (12, 0, -12), (12, 0, 12), (-12, 0, 12)], [(0, 1, 0)] * 4,
              [(0, 0), (6, 0), (6, 6), (0, 6)], [0, 2, 1, 0, 3, 2])
-    glb(os.path.join(out, "floor.glb"), *plane, material("floor", (0.85, 0.86, 0.9), 1.0, 0.06))
+    glb(os.path.join(out, "floor.glb"), *plane, material("floor", (0.85, 0.86, 0.9), 1.0, floor_rough))
+    glb(os.path.join(out, "mirror.glb"), *box(12.0, 4.0, 0.1), material("mirror", (0.95, 0.95, 0.97), 1.0, 0.02))
     glb(os.path.join(out, "cube.glb"), *box(1.2, 1.2, 1.2), material("red", (0.85, 0.08, 0.06), 0.0, 0.55))
     glb(os.path.join(out, "sphere.glb"), *sphere(0.7), material("gold", (1.0, 0.76, 0.33), 1.0, 0.25))
     glb(os.path.join(out, "pillar.glb"), *box(0.5, 3.0, 0.5), material("teal", (0.1, 0.55, 0.6), 0.0, 0.7))
@@ -142,6 +151,8 @@ def main():
             "cameras": [{"name": "down", "eye": [0.0, 2.6, 3.4], "target": [0.0, 0.0, -1.2]}],
             "postfx": {"hdr": "on", "effects": POSTFX[mode]},
         }
+        if mirror_wall:
+            scene["models"].append({"path": "mirror.glb", "translation": [0.0, 2.0, -5.5]})
         with open(os.path.join(out, f"scene-{mode}.json"), "w") as f:
             json.dump(scene, f, indent=1)
     print(out)

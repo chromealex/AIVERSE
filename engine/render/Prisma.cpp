@@ -19,6 +19,7 @@
 #include "PrismaShadersExtra.h"
 #include "SurfaceGBuffer.h"
 #include "RtReflections.h"
+#include "RtDenoise.h"
 #include "RtReflectionComposite.h"
 #include "third_party/smaa/AreaTex.h"
 #include "third_party/smaa/SearchTex.h"
@@ -591,10 +592,13 @@ void Prisma::shutdown() {
     for (auto& [id, view] : rtViews_) {
         release(view.reflection); release(view.aux);
         for (auto& h : view.history) release(h);
+        view.denoise.forEach([&](gfx::TextureHandle& t) { release(t); });
     }
     rtViews_.clear();
     if (rtPass_) rtPass_->shutdown();
     rtPass_.reset();
+    if (rtDenoise_) rtDenoise_->shutdown();
+    rtDenoise_.reset();
     rtFrame_.reset(); rtFrameFresh_ = false;
     adaptiveViews_.clear();
     viewQualityPolicies_.clear();
@@ -1745,6 +1749,7 @@ void Prisma::acceptSpecularGBuffer(gfx::TextureHandle weight, gfx::TextureHandle
 void Prisma::releaseRtView(RtView& v) {
     retireTarget(v.reflection); retireTarget(v.aux);
     for (auto& t : v.history) retireTarget(t);
+    v.denoise.forEach([&](gfx::TextureHandle& t) { retireTarget(t); });
     v = RtView{};
 }
 
@@ -2124,6 +2129,18 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 }
                 const float3 moved = f.cameraPos - v.previousCameraPos;
                 if (!(dot(moved, moved) <= 144.0f)) v.valid = false;   // camera cut (same rule as the motion history)
+                // Camera forward (centre ray): a rotation jump above ~45 degrees in one frame is a cut too.
+                float3 forward{0, 0, -1};
+                {
+                    const float4 a = inverseViewProjFrame * float4{0, 0, zeroToOne > 0.5f ? 0.5f : 0.0f, 1};
+                    if (std::fabs(a.w) > 1e-12f) {
+                        const float3 pt{a.x / a.w, a.y / a.w, a.z / a.w};
+                        const float3 dv = pt - f.cameraPos;
+                        const float len = std::sqrt(dot(dv, dv));
+                        if (len > 1e-6f) forward = dv * (1.0f / len);
+                    }
+                }
+                if (v.valid && dot(forward, v.previousForward) < 0.7071f) v.valid = false;
                 RtReflectionView view;
                 std::memcpy(view.invViewProj, inverseViewProjFrame.m, sizeof view.invViewProj);
                 view.eye[0] = f.cameraPos.x; view.eye[1] = f.cameraPos.y; view.eye[2] = f.cameraPos.z;
@@ -2193,8 +2210,69 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     stats_.rtTracedShare = rtPathStats_->tracedShare;
                 }
                 gfx::TextureHandle reflection = v.reflection;
-                bool temporal = false;
-                if (rte->get("temporal") > 0.5f && program(kRtTemporal).valid()) {
+                bool temporal = false, denoised = false;
+                // ---- Denoiser (RtDenoise.h): temporal + a-trous + upsample; replaces kRtTemporal when on.
+                stats_.rtDenoiseReason.clear();
+                if (rte->get("denoise") > 0.5f) {
+                    const int iterCap = quality_ >= PrismaQuality::High ? 5 : quality_ == PrismaQuality::Medium ? 3 : 2;
+                    if (!rtDenoise_) rtDenoise_ = std::make_shared<RtDenoisePass>();
+                    if (!rtDenoise_->init(dev)) stats_.rtDenoiseReason = rtDenoise_->lastError();
+                    else {
+                        if (!RtDenoisePass::matches(v.denoise, plan.width, plan.height, w, h)) {
+                            v.denoise.forEach([&](gfx::TextureHandle& t) { retireTarget(t); });
+                            v.denoise = RtDenoiseImages{};
+                            v.denoiseValid = false;
+                        }
+                        if (!rtDenoise_->ensure(v.denoise, plan.width, plan.height, w, h)) {
+                            stats_.rtDenoiseReason = rtDenoise_->lastError();
+                            v.denoise.forEach([&](gfx::TextureHandle& t) { retireTarget(t); });
+                            v.denoise = RtDenoiseImages{};
+                        } else {
+                            RtDenoiseView dv;
+                            std::memcpy(dv.invViewProj, inverseViewProjFrame.m, sizeof dv.invViewProj);
+                            std::memcpy(dv.prevViewProj, v.previousViewProj.m, sizeof dv.prevViewProj);
+                            std::memcpy(dv.prevInvViewProj, v.previousInvViewProj.m, sizeof dv.prevInvViewProj);
+                            dv.eye[0] = f.cameraPos.x; dv.eye[1] = f.cameraPos.y; dv.eye[2] = f.cameraPos.z;
+                            dv.prevEye[0] = v.previousCameraPos.x; dv.prevEye[1] = v.previousCameraPos.y; dv.prevEye[2] = v.previousCameraPos.z;
+                            dv.flipY = view.flipY; dv.zeroToOne = view.zeroToOne;
+                            dv.width = plan.width; dv.height = plan.height; dv.sceneWidth = w; dv.sceneHeight = h;
+                            dv.historyValid = v.valid && v.denoiseValid;
+                            dv.temporal = rte->get("temporal") > 0.5f;
+                            dv.historyFrames = std::clamp(rte->get("historyFrames"), 1.0f, 128.0f);
+                            dv.fireflyClamp = std::max(rte->get("fireflyClamp"), 0.0f);
+                            dv.iterations = std::min(int(std::lround(std::clamp(rte->get("denoiseIterations"), 0.0f, 5.0f))), iterCap);
+                            dv.maxRoughness = view.maxRoughness;
+                            dv.mirrorRoughness = view.mirrorRoughness;
+                            dv.maxRadius = 8.0f * float(plan.width) / 320.0f + 8.0f;   // ~16 px at 320, ~32 at 960
+                            RtDenoiseInputs di;
+                            di.reflection = v.reflection; di.aux = v.aux; di.depth = depthTex; di.surfaceGbuffer = surfaceGBuffer_;
+                            RtDenoiseResult dr;
+                            stats_.rtHistoryReset = !dv.historyValid;
+                            if (rtDenoise_->run(dv, di, v.denoise, dr)) {
+                                reflection = dr.output;
+                                denoised = true;
+                                temporal = dv.temporal;
+                                v.denoiseValid = true;
+                                stats_.rtDenoiseIterations = dv.iterations;
+                                stats_.rtDenoisePasses = dr.passes;
+                            } else {
+                                stats_.rtDenoiseReason = rtDenoise_->lastError();
+                                v.denoiseValid = false;
+                            }
+                        }
+                    }
+                    if (!denoised && !stats_.rtDenoiseReason.empty()) {
+                        static std::string lastDenoise;
+                        if (lastDenoise != stats_.rtDenoiseReason) {
+                            lastDenoise = stats_.rtDenoiseReason;
+                            std::fprintf(stderr, "[postfx] rayTracedReflections denoiser inactive: %s\n", lastDenoise.c_str());
+                        }
+                    }
+                } else if (v.denoiseValid) {
+                    v.denoiseValid = false;   // history goes stale while off
+                }
+                stats_.rtDenoise = denoised;
+                if (!denoised && rte->get("temporal") > 0.5f && program(kRtTemporal).valid()) {
                     const int next = 1 - v.current;
                     ExtraU x{};
                     fillExtra(x, plan.width, plan.height);
@@ -2212,7 +2290,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 fillExtra(c, w, h);
                 const float maxRough = view.maxRoughness;
                 put(c.p0, std::clamp(rte->get("intensity"), 0.0f, 1.0f), maxRough, maxRough * 0.75f, 0);
-                put(c.p1, 1.0f / float(plan.width), 1.0f / float(plan.height), 0, 0);
+                if (denoised) put(c.p1, 1.0f / float(w), 1.0f / float(h), 1.0f, 0);   // scene-size premultiplied image
+                else put(c.p1, 1.0f / float(plan.width), 1.0f / float(plan.height), 0, 0);
                 const int before = stats_.passes;
                 draw(set, out, pipes_[kRtComposite], &c, sizeof c,
                      {{0, scene.tex}, {1, reflection}, {2, surfaceGBuffer_}, {3, specularWeight_},
@@ -2220,7 +2299,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 if (stats_.passes <= before) return fail("composite draw failed");
                 scene = out;
                 v.previousViewProj = f.viewProj;
+                v.previousInvViewProj = inverseViewProjFrame;
                 v.previousCameraPos = f.cameraPos;
+                v.previousForward = forward;
                 v.valid = true;
                 ++v.frame;
                 stats_.rtHybrid = hybrid;

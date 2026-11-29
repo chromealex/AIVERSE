@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include "RenderDeviceLifetime.h"
+#include "RtDenoise.h"
 #include <map>
 #include <memory>
 #include <string>
@@ -34,6 +35,7 @@
 
 namespace aiverse::render {
 class RtReflectionPass;   // RtReflections.h (ray-traced reflections kernel)
+class RtDenoisePass;      // RtDenoise.h (reflection denoiser)
 struct RtFrameResources; // RtReflections.h
 
 struct PrismaStats {
@@ -64,6 +66,11 @@ struct PrismaStats {
     // reflection pixel (x spp, x2 with shadow rays) and the share of reflection pixels that traced rays.
     int rtBounces = 0, rtBouncesRequested = 0, rtSamplesPerPixel = 0;
     float rtMeanPathLength = 0, rtRaysPerTracedPixel = 0, rtTracedShare = 0;
+    // Denoiser (RtDenoise.h): ran this frame, a-trous iterations used, dispatches, history reset this frame
+    // (first frame, camera cut / rotation jump, resize, failed frame), why it did not run.
+    bool rtDenoise = false, rtHistoryReset = false;
+    int rtDenoiseIterations = 0, rtDenoisePasses = 0;
+    std::string rtDenoiseReason;
     std::string rtReason;             // why the effect did not run (empty when it ran)
 };
 
@@ -663,10 +670,13 @@ private:
         gfx::TextureHandle reflection, aux, history[2];
         int width = 0, height = 0, current = 0;
         bool valid = false;
-        mat4 previousViewProj;
-        float3 previousCameraPos{};
+        mat4 previousViewProj, previousInvViewProj;
+        float3 previousCameraPos{}, previousForward{};
         uint32_t frame = 0;
+        RtDenoiseImages denoise;      // denoiser history + scratch (RtDenoise.h), allocated only while it runs
+        bool denoiseValid = false;    // the denoiser history holds the previous frame of this view
     };
+    std::shared_ptr<RtDenoisePass> rtDenoise_;
     std::map<uint64_t, RtView> rtViews_;
     struct RtPathStats {
         bool pending = false, measured = false;

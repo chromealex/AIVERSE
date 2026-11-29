@@ -10,6 +10,8 @@
 #include "engine/render/PrismaData.h"
 #include "engine/render/PrismaShadersExtra.h"
 #include "engine/render/RtReflectionComposite.h"
+#include "engine/render/RtDenoise.h"
+#include "engine/render/RtDenoiseShaders.h"
 #include "engine/render/RtReflections.h"
 #include "engine/render/SurfaceGBuffer.h"
 
@@ -35,7 +37,8 @@ int aiverseMain(int, char**) {
         std::vector<std::string> names;
         for (const auto& p : def->params) names.push_back(p.name);
         for (const char* n : {"intensity", "mode", "resolutionScale", "maxRoughness", "rayDistance", "shadowRays",
-                              "samplesPerPixel", "temporal", "ssrAccept", "bounces", "bounceMaxRoughness"})
+                              "samplesPerPixel", "temporal", "ssrAccept", "bounces", "bounceMaxRoughness",
+                              "denoise", "denoiseIterations", "historyFrames", "fireflyClamp"})
             CHECK(std::find(names.begin(), names.end(), std::string(n)) != names.end());
     }
     const PrismaEffect d = defaultPrismaEffect(PrismaType::RayTracedReflections);
@@ -75,6 +78,12 @@ int aiverseMain(int, char**) {
         CHECK(rtReflectionPlan(b9, 64, 64).bounces == 4 && rtReflectionPlan(b9, 64, 64).bounceMaxRoughness == 0.2f);
         CHECK(prismaEffectWork(b4, PrismaQuality::High).units > prismaEffectWork(d, PrismaQuality::High).units);
     }
+    {
+        const PrismaEffect noDn = parsePrismaEffect(Json::parse(R"({"type":"rayTracedReflections","denoise":false})"), false);
+        const PrismaEffect dn5 = parsePrismaEffect(Json::parse(R"({"type":"rayTracedReflections","denoiseIterations":5})"), false);
+        CHECK(prismaEffectWork(d, PrismaQuality::High).units > prismaEffectWork(noDn, PrismaQuality::High).units);
+        CHECK(prismaEffectWork(dn5, PrismaQuality::High).units > prismaEffectWork(d, PrismaQuality::High).units);
+    }
     const PrismaWork wHybrid = prismaEffectWork(d, PrismaQuality::High), wFull = prismaEffectWork(full, PrismaQuality::High);
     CHECK(wHybrid.units > 0 && wFull.units > wHybrid.units);
     CHECK(prismaEffectWork(d, PrismaQuality::Medium).units == 0);   // High tier by default
@@ -112,6 +121,39 @@ int aiverseMain(int, char**) {
         std::string noAnchor = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n}\n";
         CHECK(gbuffer::injectModelGlsl(noAnchor) && !gbuffer::injectSpecularGlsl(noAnchor));   // missing anchor reported
     }
+    // ---- denoiser: catalog defaults, JSON, three compute kernels -> SPIR-V, MSL structure (one body each)
+    CHECK(d.get("denoise") == 1.0f && d.get("denoiseIterations") == 3.0f && d.get("historyFrames") == 32.0f &&
+          d.get("fireflyClamp") == 4.0f && d.get("bounces") == 1.0f && d.get("bounceMaxRoughness") == 0.0f);
+    {
+        issues.clear();
+        const PrismaEffect dn = parsePrismaEffect(Json::parse(R"({"type":"rayTracedReflections","mode":"hybrid","bounces":2,"denoise":false,"denoiseIterations":5,"historyFrames":64,"fireflyClamp":0})"), false, &issues);
+        CHECK(issues.empty() && dn.get("denoise") == 0.0f && dn.get("denoiseIterations") == 5.0f && dn.get("historyFrames") == 64.0f &&
+              dn.get("fireflyClamp") == 0.0f && dn.get("bounces") == 2.0f);
+        const PrismaEffect again2 = parsePrismaEffect(prismaEffectJson(dn), true);
+        CHECK(again2.get("denoise") == 0.0f && again2.get("historyFrames") == 64.0f && again2.get("bounces") == 2.0f);
+        const PrismaEffect clampd = parsePrismaEffect(Json::parse(R"({"type":"rayTracedReflections","denoiseIterations":9,"historyFrames":0})"), false);
+        CHECK(clampd.get("denoiseIterations") == 5.0f && clampd.get("historyFrames") == 1.0f);
+    }
+    const std::pair<const char*, std::string> dnKernels[] = {
+        {"temporal", rtDenoiseTemporalGlsl()}, {"a-trous", rtDenoiseAtrousGlsl()}, {"upsample", rtDenoiseUpsampleGlsl()}};
+    for (const auto& [name, src] : dnKernels) {
+        std::vector<uint32_t> spirv;
+        std::string error;
+        const bool ok = gfx::vk::compileComputeProgram(src, spirv, error);
+        if (!ok) std::printf("denoiser %s: %s\n", name, error.c_str());
+        CHECK(ok && spirv.size() > 100);
+        std::printf("denoiser %s kernel: %zu SPIR-V words\n", name, spirv.size());
+    }
+    for (const std::string& m : {rtDenoiseTemporalMsl(), rtDenoiseAtrousMsl(), rtDenoiseUpsampleMsl()}) {
+        CHECK(has(m, "kernel void cs_main(") && has(m, "constant DnU& cb [[buffer(8)]]") && has(m, "[[texture(4)]]") &&
+              has(m, "#define vec4 float4") && has(m, "#define DN_FN static") && !has(m, "texelFetch") && !has(m, "imageStore"));
+    }
+    CHECK(has(rtDenoiseUpsampleMsl(), "depth2d<float> in2 [[texture(6)]]"));            // depth input = Metal depth texture
+    CHECK(has(rtDenoiseTemporalMsl(), "texture2d<float, access::write> out3 [[texture(3)]]"));
+    CHECK(!has(rtDenoiseTemporalMsl(), "[[texture(4)]],\n    texture2d<float> in0 [[texture(4)]]"));
+    CHECK(sizeof(rtdn::Uniforms) == 304);
+    // Composite: the denoised branch (p1.z) exists, the stage-4 upsample is kept for denoise off.
+    CHECK(has(rtrefl::kRtComposite, "if (p1.z > 0.5)") && has(rtrefl::kRtComposite, "exp(-abs(a.z - vd)"));
     // ---- MSL kernel (structure only; compiled on the Mac by Device::createCompute)
     const std::string msl = rtReflectionKernelMsl(4096);
     CHECK(has(msl, "#include <metal_raytracing>") && has(msl, "kernel void cs_main(") &&
