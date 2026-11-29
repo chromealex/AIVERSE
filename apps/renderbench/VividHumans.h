@@ -78,7 +78,7 @@ struct VividHumans {
         vivid::MorphBinding morphs;
         Json spec;                                 // mh_materials.json (or null)
         vivid::HumanAppearance specLook;           // roles and eye optics from the spec
-        int specMatches=0,groomsAttached=0,cardsMasked=0,bodyHidden=0;
+        int specMatches=0,groomsAttached=0,cardsMasked=0,bodyHidden=0,cardsOriented=0;
         std::vector<int> roots;                    // semantic roots: the path carries their travel
         float unitScale=1;                         // model units -> metres
         bool uploaded=false;
@@ -105,6 +105,8 @@ struct VividHumans {
         std::vector<int> roots;
         std::vector<render::float3> path;std::vector<float> along;
         float floorY=0,speed=1.2f,offset=0,lapLength=0;std::vector<Stop> stops;
+        float strideMeters=1.3f;                   // walk clip travel per cycle: the clip phase follows the distance walked
+        std::string sceneRoot;
         render::float3 head{0,0,0},standOn{0,0,0};float yaw=0;
         const render::Model& drawModel() const {return imported?*package->model:*asset.head;}
     };
@@ -174,7 +176,32 @@ struct VividHumans {
         render::WalkCycleSettings walk;walk.duration=float(p["cycleSeconds"].toDouble(1.1));
         walk.hipSwing=float(p["hipSwing"].toDouble(0.38));walk.armSwing=float(p["armSwing"].toDouble(0.42));
         walk.rootSpeed=h.speed*h.walkUnitsPerMeter;
+        // Captured walk (BVH, e.g. CMU mocap; path "mocap": file, absolute or relative to the scene folder):
+        // retargeted, looped, root travel per cycle = stride. Falls back to the generator if it is missing
+        // or the rig cannot take it, and says so.
+        const std::string mocap=p.getStr("mocap");
+        if(!mocap.empty()) {
+            try {
+                namespace fs=std::filesystem;
+                const fs::path file=fs::path(mocap).is_absolute()?fs::path(mocap):fs::path(h.sceneRoot)/mocap;
+                std::ifstream in(file,std::ios::binary);
+                if(!in)throw std::runtime_error("no file "+file.string());
+                const auto motion=render::parseBvhMotion(std::string(std::istreambuf_iterator<char>(in),{}));
+                render::BvhWalkCycleOptions options;options.name="mocap:"+file.filename().string();
+                const auto walkClip=vivid::humanMocapWalk(m,motion,options);
+                h.walk=walkClip.clip;h.strideMeters=walkClip.strideLength/h.walkUnitsPerMeter;
+                std::fprintf(stderr,"VIVID %s: mocap walk %s: frames %d..%d, cycle %.3f s, stride %.3f m (natural %.2f m/s, path %.2f m/s), "
+                             "%d bones, rigs %d retargeted + %d copied + %d partial, planted-ankle drift %.1f mm\n",
+                             h.id.c_str(),file.filename().string().c_str(),walkClip.firstFrame,walkClip.lastFrame,double(h.walk.duration),
+                             double(h.strideMeters),double(h.strideMeters/h.walk.duration),double(h.speed),walkClip.mappedBones,
+                             walkClip.completeRigs,walkClip.copiedRigs,walkClip.partialRigs,double(walkClip.maxStanceSlide/h.walkUnitsPerMeter*1000));
+                return;
+            } catch(const std::exception& ex) {
+                std::fprintf(stderr,"VIVID %s: mocap walk unavailable (%s); MotionWeave generator walk\n",h.id.c_str(),ex.what());
+            }
+        }
         h.walk=vivid::humanWalkPreviewClip(m,walk);
+        h.strideMeters=h.speed*h.walk.duration;
     }
     static std::vector<int> semanticRoots(const render::Model& m) {
         std::vector<int> roots;
@@ -201,6 +228,7 @@ struct VividHumans {
         pkg->groomsAttached=vivid::bindMetaHumanGrooms(m);    // unskinned hair / brow / beard cards follow the head
         pkg->cardsMasked=vivid::maskMetaHumanCards(m);         // stable alpha-tested cards (no per-frame sorting)
         pkg->bodyHidden=vivid::cullMetaHumanBodyUnderClothing(m); // body skin under garments cannot poke through
+        pkg->cardsOriented=vivid::orientMetaHumanCardTangents(m); // strand tangents for the anisotropic hair lobes
         pkg->rig=vivid::buildMetaHumanRig(m);                 // reads CPU morph deltas: before upload
         pkg->morphs=vivid::MorphBinding::compile(m,vivid::namedMorphRoutes(m));
         pkg->roots=semanticRoots(m);
@@ -224,6 +252,7 @@ struct VividHumans {
         auto& pkg=packages[file];
         if(!pkg)pkg=loadPackage(file,resolve(e.getStr("materials")));
         h->package=pkg;
+        h->sceneRoot=sceneRoot;
         commonSetup(*h,e);
         const auto& m=*pkg->model;
         // This human's look: adapter roles + companion spec roles, then the recipe values; VIVID BRDFs.
@@ -315,6 +344,7 @@ struct VividHumans {
                 a.set("materialSpec",Json::fromBool(pkg.spec.isObject()));a.set("specMaterials",Json::number(int64_t(pkg.specMatches)));
                 a.set("groomsAttached",Json::number(int64_t(pkg.groomsAttached)));a.set("cardsMasked",Json::number(int64_t(pkg.cardsMasked)));
                 a.set("bodyTrianglesHidden",Json::number(int64_t(pkg.bodyHidden)));
+                a.set("cardsOriented",Json::number(int64_t(pkg.cardsOriented)));
             } else {
                 auto& m=*h->asset.head;
                 if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
@@ -456,7 +486,7 @@ struct VividHumans {
             render::float3 pos;float heading;
             sample(h,motion.distance,pos,heading);
             render::sampleClip(h.bodyIdle,std::fmod(time+h.idle.seed*0.7f,h.bodyIdle.duration),h.pose);
-            const float clipTime=std::fmod(motion.walked/h.speed,h.walk.duration);
+            const float clipTime=std::fmod(motion.walked/h.strideMeters*h.walk.duration,h.walk.duration);
             if(motion.weight>0)render::sampleClip(h.walk,clipTime,h.pose,motion.weight);
             for(int r:h.roots)if(r>=0)h.pose[size_t(r)].t=h.bind[size_t(r)].t;   // the path carries the travel
             world=render::mat4::translate({pos.x,h.floorY,pos.z})*render::mat4::rotateY(heading+motion.look)*h.model;

@@ -44,6 +44,10 @@ if [ -d "$MH_IN" ]; then
     || echo "MetaHumans not prepared: the VIVID gallery uses procedural humans"
 fi
 export AIVERSE_MUSEUM_METAHUMANS="$MH_OUT"
+# Captured walks for the hall 6 walkers (CMU mocap, BVH; downloaded into the KINGSTON build folder, never
+# committed). Without them the walkers use MotionWeave's generated walk.
+"$PY" "$SRC/tools/renderbench/museum_mocap.py" "$OUT/mocap" || echo "mocap not prepared: generated walk"
+export AIVERSE_MUSEUM_MOCAP="$OUT/mocap"
 
 # Regenerate when the generator (or a room content module) is newer than the scene, or when the scene
 # predates content streaming (no "streaming" block); scene/terra and scene/strata/cooked are kept.
@@ -51,6 +55,7 @@ NEWER=""
 [ -f "$SCENE/scene.json" ] && NEWER="$(find "$SRC/tools/renderbench" \( -name 'museum_*.py' -o -path '*museum_rooms/*.py' -o -name material_showcase.py \) -newer "$SCENE/scene.json" | head -1)"
 [ -f "$SCENE/scene.json" ] && ! grep -q '"streaming"' "$SCENE/scene.json" && NEWER="${NEWER:-no streaming block}"
 [ -f "$SCENE/scene.json" ] && [ -f "$MH_OUT/index.json" ] && [ "$MH_OUT/index.json" -nt "$SCENE/scene.json" ] && NEWER="${NEWER:-MetaHuman packages}"
+[ -f "$SCENE/scene.json" ] && [ -f "$OUT/mocap/index.json" ] && [ "$OUT/mocap/index.json" -nt "$SCENE/scene.json" ] && NEWER="${NEWER:-mocap clips}"
 if [ ! -f "$SCENE/scene.json" ] || [ -n "$NEWER" ]; then
   echo "--- generating the museum ${NEWER:+(changed: $NEWER)}"
   "$PY" "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }

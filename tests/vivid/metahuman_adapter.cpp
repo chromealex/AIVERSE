@@ -103,6 +103,28 @@ int main(){
         check(c.meshes[0].primitives[0].indexCount==3&&c.meshes[1].primitives[0].indexCount==6&&c.meshes[2].primitives[0].indexCount==6,
               "culling touched exposed skin or the garment");
     }
+    {   // Baked eye maps (MetaHuman Creator 5 exports): eye role, painted iris, radius measured from the map;
+        // MID_* outfit pieces are cloth; groom cards get their long axis as the strand tangent.
+        render::Model e=m;
+        render::Image eye;eye.name="eye";eye.width=eye.height=64;eye.rgba.assign(64*64*4,0);
+        for(int y=0;y<64;++y)for(int x=0;x<64;++x){const float d=std::hypot((x+.5f)/64-.5f,(y+.5f)/64-.5f);
+            const uint8_t l=d<.04f?5:d<.15f?60:230;auto* q=&eye.rgba[size_t(y*64+x)*4];q[0]=q[1]=q[2]=l;q[3]=255;}
+        e.images.push_back(eye);
+        render::Material el;el.name="MI_EyeL_Baked_SKM_X_FaceMesh";el.baseTex=int(e.images.size())-1;e.materials.push_back(el);
+        render::Material jacket;jacket.name="MID_M_techwear_bodyShapeG_MH_Jacket_66";e.materials.push_back(jacket);
+        const auto er=vivid::adaptMetaHuman(e);
+        const auto elook=vivid::HumanAppearance::fromJson(er.look());
+        check(elook.materials.at("MI_EyeL_Baked_SKM_X_FaceMesh")=="eyes"&&elook.materials.at("MID_M_techwear_bodyShapeG_MH_Jacket_66")=="cloth","baked eye / outfit roles");
+        check(elook.get("eyes.bakedIris")==1.f&&std::fabs(elook.get("eyes.irisSize")-.15f)<.02f,"painted iris and its radius from the map");
+        render::Model card;render::Node rn;rn.name="root";card.nodes.push_back(rn);
+        render::MeshDef cm;cm.name="Hair_S_Short_CardsMesh_Group0_LOD0";render::Primitive cp;cp.firstVertex=0;cp.firstIndex=0;
+        for(int k=0;k<8;++k){render::ModelVertex v;v.pos={float(k&1)*0.004f,1.7f+float(k>>1)*0.02f,0.05f};v.nrm={0,0,1};card.vertices.push_back(v);}
+        for(uint32_t q=0;q<3;++q)for(uint32_t i:{0u,1u,2u,1u,3u,2u})card.indices.push_back(q*2+i);
+        cp.vertexCount=8;cp.indexCount=18;cm.primitives.push_back(cp);card.meshes.push_back(cm);
+        render::Node cn;cn.name="Hair_S_Short_CardsMesh_Group0_LOD0";cn.mesh=0;card.nodes.push_back(cn);
+        card.finalize();
+        check(vivid::orientMetaHumanCardTangents(card)==1&&std::fabs(card.vertices[0].tangent.y)>.99f,"card tangent along the strand");
+    }
     render::Model plain;render::Node hips{};hips.name="Hips";plain.nodes.push_back(hips);render::MeshDef x;x.name="Body";plain.meshes.push_back(x);
     check(!vivid::adaptMetaHuman(plain).detected,"non-MetaHuman detected");
     if(const char* list=std::getenv("AIVERSE_METAHUMAN_SAMPLES")) {

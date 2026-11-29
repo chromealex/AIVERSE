@@ -50,6 +50,14 @@ Agent draft from a text description ("пожилой рыбак, обветре�
 4. See the result: once the look is shown in Studio, `studio_character_snapshot {view: face|torso|full}` returns a PNG
    path of the Character Creator viewport (Studio must be running with this game). Open the PNG before you describe
    the result; if Studio does not answer, say that you could not see it.
+MetaHuman look values added for imported packages: `cloth.sheen` / `cloth.sheenRoughness` (fabric uses the
+Cloth shading model: Charlie sheen, damped GGX), `hair.shine` / `hair.shineWidth` (Kajiya-Kay style strand
+lobes along the card tangent from `orientMetaHumanCardTangents`), `hair.strandCoverage` (procedural strands
+on card atlases without coverage; set automatically for opaque baked atlases), `eyes.bakedIris` (painted
+iris/sclera map under the corneal refraction; set automatically for `MI_EyeL/R_Baked` maps with the iris
+radius measured from the map). A walking package takes a captured walk with `humanMocapWalk` (MotionWeave
+`retargetBvhWalkCycle`).
+
 MetaHuman exports: run `human_metahuman_check {path, save_look}` first — it detects the MetaHuman, assigns material
 roles and face meshes, reports ARKit coverage and lists unsupported parts; quote those notes, do not claim parity.
 The Presets tab can copy this request for you ("Запрос агенту"). Makeup is part of the look: `makeup.*` keys

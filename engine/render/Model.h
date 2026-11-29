@@ -30,7 +30,7 @@ class ModelTextureCache;
 struct GeometryData;
 struct GeometryPoolPage;
 
-enum class ShadingModel : uint8_t { Pbr, Unlit, Skin, Eye, Hair };
+enum class ShadingModel : uint8_t { Pbr, Unlit, Skin, Eye, Hair, Cloth };   // VIVID: 2..5 (U2 uv1.y)
 // Where the team (player) colour goes:
 //   Tint        whole material multiplied by the team colour (procedural shapes, simple models)
 //   Mask        team mask texture, red channel 1 = team colour

@@ -70,6 +70,10 @@ if(AIVERSE_BUILD_TESTS)
         ${PROJECT_SOURCE_DIR}/tests/vivid/metahuman_adapter.cpp)
     target_link_libraries(aiverse_vivid_metahuman_adapter_tests PRIVATE aiverse_vivid_human aiverse_zstd_dec)
     add_test(NAME vivid_metahuman_adapter COMMAND aiverse_vivid_metahuman_adapter_tests)
+    add_executable(aiverse_vivid_metahuman_gpu_limits_tests
+        ${PROJECT_SOURCE_DIR}/tests/vivid/metahuman_gpu_limits.cpp)
+    target_link_libraries(aiverse_vivid_metahuman_gpu_limits_tests PRIVATE aiverse_vivid_human aiverse_zstd_dec)
+    add_test(NAME vivid_metahuman_gpu_limits COMMAND aiverse_vivid_metahuman_gpu_limits_tests)
 
     add_executable(aiverse_vivid_human_lod_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_lod.cpp)
