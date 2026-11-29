@@ -46,6 +46,19 @@ int main(){
         assert(g.texels[size_t(offset+1+4*16*16+center)].x==shadow.distances[size_t(4*16*16+center)]);checked=true;
     }
     assert(checked);
+    {   // Per-light resolutions in one atlas (renderbench pointLights[].shadowResolution): each map keeps its own meta.
+        std::vector<PointLight> two(2);two[0].radius=10;two[1].pos={.5f,0,0};two[1].radius=10;
+        std::vector<StaticPointShadow> mixed{shadow,geometry.bake({.5f,0,0},10,32)};StaticLightGrid m;m.build(two,2,&mixed);
+        int seen=0;
+        for(int cell=0;cell<int(m.size.x*m.size.y*m.size.z)&&!seen;++cell)if(m.texels[size_t(cell)].y==2)for(int i=0;i<int(m.texels[size_t(cell)].y);++i){
+            const auto& energy=m.texels[size_t(int(m.texels[size_t(cell)].x)+2*i+1)];const auto& meta=m.texels[size_t(int(energy.w))];
+            const bool second=m.texels[size_t(int(m.texels[size_t(cell)].x)+2*i)].x==.5f;
+            assert(meta.x==(second?32:16));
+            assert(m.texels[size_t(int(energy.w)+1+4*(second?32*32:16*16)+(second?16*32+16:center))].x==mixed[second?1:0].distances[size_t(4*(second?32*32:16*16)+(second?16*32+16:center))]);
+            ++seen;
+        }
+        assert(seen==2);
+    }
     maps[0].distances.pop_back();rejected=false;try{g.build(one,2,&maps);}catch(const std::runtime_error&){rejected=true;}assert(rejected);
     StaticShadowGeometry room;
     auto corner=[](int face,float u,float v){auto d=StaticShadowGeometry::cubeDirection(face,u,v);return d*(2/std::max({std::abs(d.x),std::abs(d.y),std::abs(d.z)}));};

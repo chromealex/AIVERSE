@@ -501,6 +501,16 @@ class Scene:
         self.mat_index[name] = len(self.materials) - 1
         return self.mat_index[name]
 
+    def two_sided(self, mi):
+        """Copy of material mi with glTF doubleSided. The renderer culls back faces in the sun shadow pass
+        (closed meshes), so a one-sided shell - roof, ceilings, walls seen from outside - casts no sun
+        shadow and lets the sun into the rooms; two-sided shells occlude it from both sides."""
+        name = self.materials[mi]["name"] + "TwoSided"
+        if name not in self.mat_index:
+            self.materials.append(dict(self.materials[mi], name=name, doubleSided=True))
+            self.mat_index[name] = len(self.materials) - 1
+        return self.mat_index[name]
+
     def add(self, name, mesh, mi, t=(0, 0, 0), yaw=0.0):
         self.objects.append((name, mesh, mi, list(t), yaw))
 
@@ -619,9 +629,12 @@ def build(with_strata=True):
     # --- atrium architecture ---
     doors = [(th, y) for _, th, y in HALLS]
     arch.add("AtriumFloor", annulus(0, R_OUT + 0.1, 0.0, True, 96, 0.5), M(arch, "floor"))
-    arch.add("OuterWall", outer_wall(doors), M(arch, "blocks"))
-    arch.add("Roof", annulus(OCULUS, R_OUT + 0.1, WALL_TOP, False, 96, 1 / BLOCK_U), M(arch, "blocks"))
-    arch.add("OculusRim", ring_wall(OCULUS, WALL_TOP, WALL_TOP + 0.9, 0, TAU, True, 1 / BLOCK_U), M(arch, "blocks"))
+    # The shell is one-sided geometry: two-sided materials make it cast the sun shadow (only the oculus
+    # lets the sun in; before, the roof and the hall ceilings were skipped by the sun shadow pass).
+    shell_m = lambda key: arch.two_sided(M(arch, key))
+    arch.add("OuterWall", outer_wall(doors), shell_m("blocks"))
+    arch.add("Roof", annulus(OCULUS, R_OUT + 0.1, WALL_TOP, False, 96, 1 / BLOCK_U), shell_m("blocks"))
+    arch.add("OculusRim", ring_wall(OCULUS, WALL_TOP, WALL_TOP + 0.9, 0, TAU, True, 1 / BLOCK_U), shell_m("blocks"))
     deck, under, kerb, rail_glass, rail = ramp()
     arch.add("RampDeck", deck, M(arch, "floor"))
     arch.add("RampUnder", under, M(arch, "blocks"))
@@ -696,9 +709,9 @@ def build(with_strata=True):
     for name, th, fy in HALLS:
         shell, fl, ce = hall_shell(th, fy)
         wall_m = "blocksDark" if name in ("light", "strata") else ("white" if name == "gi" else "blocksStuds")
-        arch.add(f"Hall_{name}_Walls", shell, M(arch, wall_m))
+        arch.add(f"Hall_{name}_Walls", shell, shell_m(wall_m))
         arch.add(f"Hall_{name}_Floor", fl, M(arch, "mirror" if name == "glass" else ("white" if name == "gi" else "floor")))
-        arch.add(f"Hall_{name}_Ceiling", ce, M(arch, "white" if name == "gi" else "blocks"))
+        arch.add(f"Hall_{name}_Ceiling", ce, shell_m("white" if name == "gi" else "blocks"))
         for side in (-1, 1):
             arch.add(f"Hall_{name}_Jamb{side}", box(0.5, DOOR_H + 0.2, 0.3), M(arch, "stone"),
                      to_world(ROOM_U0 - 0.05, fy + (DOOR_H + 0.2) / 2, side * (DOOR_W / 2 + 0.15), th), -math.degrees(th))
@@ -752,7 +765,7 @@ def build(with_strata=True):
             arch.add("NeonStripBack", box(0.05, 0.08, 8.0), M(arch, "neonA"), W(ROOM_U1 - 0.04, 2.6, 0), yaw0)
             for color, (u, v) in zip(([1, 0.12, 0.08], [0.1, 1, 0.2], [0.15, 0.3, 1], [1, 0.6, 0.1], [0.9, 0.1, 1]),
                                      ((14.0, -3.8), (19.0, -3.8), (16.5, 0.0), (14.0, 3.8), (19.0, 3.8))):
-                lights.append(dict(position=W(u, 2.6, v), color=color, radius=8, intensity=5.0))
+                lights.append(dict(position=W(u, 2.6, v), color=color, radius=8, intensity=5.0, shadowResolution=192))
                 detail.add("Bulb", ms.sphere(0.07, 12, 6), detail.mat(f"Bulb{len(lights)}", (0.1, 0.1, 0.1), 0, 1,
                            emissive=color, strength=30), W(u, 2.6, v), 0)
             cameras.append(dict(name="Hall2-Luma", eye=W(12.0, 1.7, 0.0), target=W(18.0, 0.6, 0.0), fovYDegrees=55))
@@ -764,7 +777,7 @@ def build(with_strata=True):
             arch.add("TallBlock", box(1.6, 3.0, 1.6), M(arch, "white"), W(19.0, 1.5, -1.8), yaw0 + 18)
             arch.add("ShortBlock", box(1.6, 1.5, 1.6), M(arch, "white"), W(16.4, 0.75, 1.6), yaw0 - 17)
             detail.add("GiSphere", ms.sphere(0.55, 40, 20), M(detail, "ceramic"), W(15.0, 0.55, -2.0), 0)
-            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0))
+            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=192))
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
 
         if name == "glass":
@@ -788,11 +801,15 @@ def build(with_strata=True):
     arch.add("WelcomeStand", box(0.12, 0.9, 0.12), M(arch, "dark"), [1.93, 0.45, 6.28], 0)
     a = math.pi - (DOOR_W / 2 + 1.7) / R_OUT
     sign("atrium", [(R_OUT - 0.08) * math.cos(a), TOP + 1.75, (R_OUT - 0.08) * math.sin(a)], facing_center_deg(a))
-    lights += [dict(position=[0, 9.5, 0], color=[1.0, 0.95, 0.85], radius=14, intensity=2.0)]
+    # Baked cube shadow resolution per light (default pointShadowResolution 128): the central light throws
+    # the ramp's shadow 11 m onto the drum wall, the ramp uplights graze the wall, hall 2 and 3 are shadow
+    # showcases. Atlas budget 4 M texels (RGBA32F): 256 = 393 k, 192 = 221 k, 160 = 154 k, 128 = 98 k.
+    lights += [dict(position=[0, 9.5, 0], color=[1.0, 0.95, 0.85], radius=14, intensity=2.0, shadowResolution=256)]
     for k in range(4):                     # warm uplights in the planter rim and on the ramp
         a = TAU * (k + 0.25) / 4
         lights.append(dict(position=[5.2 * math.cos(a), 0.8, 5.2 * math.sin(a)], color=[1.0, 0.85, 0.65], radius=9, intensity=2.2))
-        lights.append(dict(position=[9.5 * math.cos(a), height_at(a + TAU) + 2.8, 9.5 * math.sin(a)], color=[1.0, 0.92, 0.8], radius=8, intensity=1.6))
+        lights.append(dict(position=[9.5 * math.cos(a), height_at(a + TAU) + 2.8, 9.5 * math.sin(a)], color=[1.0, 0.92, 0.8], radius=8, intensity=1.6,
+                           shadowResolution=160))
     cameras += [dict(name="Atrium", eye=[0.0, 1.6, 7.4], target=[0.0, 6.0, 0.0], fovYDegrees=66),
                 dict(name="Terrace", eye=[-8.5, TOP + 1.9, 1.2], target=[0.0, 1.5, 0.0], fovYDegrees=62),
                 dict(name="Ramp", eye=[9.5 * math.cos(1.25 * math.pi), height_at(1.25 * math.pi) + 1.65, 9.5 * math.sin(1.25 * math.pi)],

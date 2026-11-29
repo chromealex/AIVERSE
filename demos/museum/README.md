@@ -60,6 +60,11 @@ walked from the spawn around the sign and planter, up the ramp and into hall 2 (
 - Collision covers the opaque architecture only: props, the tree, glass panels and STRATA sculptures
   can be walked through (the railing kerb and handrail are solid).
 - Dynamic GI runs on the CPU backend (the GPU path fails on publication here).
-- Glass is alpha-blended (no refraction). Point-light shadows are baked cube maps (128 px).
+- Glass is alpha-blended (no refraction). Point-light shadows are baked cube maps (128 px; 256 for the
+  central atrium light, 192 in halls 2 and 3, 160 for the ramp uplights: `pointLights[].shadowResolution`),
+  filtered with a seam-continued tent PCF and a normal offset.
+- The atrium shell, hall walls and ceilings use two-sided materials so they cast the sun shadow (the sun
+  shadow pass culls back faces); the sun enters only through the oculus. STRATA sculptures are not in the
+  baked point-shadow geometry, so they cast no point-light shadows.
 - Luma is not used: its screen buffer resolution is too low for close-up hero lighting.
 - Windows/Vulkan, Web and mobile are not checked; no HUD — the signs are the guide.
