@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project and map import — Projects from other engines and Warcraft III maps | AIVERSE</title>
+<meta name="description" content="The project importer converts scenes, models and animations. The Warcraft III importer creates an AIVERSE map with terrain and places objects with resolved models.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="alternate" hreflang="en" href="../system-import.html">
+<link rel="alternate" hreflang="ru" href="../ru/system-import.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/system-import.html">
+<link rel="alternate" hreflang="ja" href="../ja/system-import.html">
+<link rel="alternate" hreflang="ko" href="../ko/system-import.html">
+<link rel="alternate" hreflang="es" href="../es/system-import.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/system-import.html">
+<link rel="alternate" hreflang="de" href="../de/system-import.html">
+<link rel="alternate" hreflang="fr" href="../fr/system-import.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=359049e83b">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="メインメニュー">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems" aria-current="page">システム</a>
+<a href="./#genres" data-nav="genres">ジャンル</a>
+<a href="roadmap.html" data-nav="roadmap">ロードマップ</a>
+<a href="releases.html" data-nav="releases">リリース</a>
+<a href="catalog.html" data-nav="catalog">カタログ</a>
+<a href="gallery.html" data-nav="gallery">ギャラリー</a>
+<a href="devlog.html" data-nav="devlog">開発ログ</a>
+<a href="docs.html" data-nav="docs">ドキュメント</a>
+</div>
+<details class="lang-menu"><summary aria-label="言語"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>JA</span></summary><ul><li><a href="../system-import.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/system-import.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/system-import.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/system-import.html" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../ko/system-import.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../es/system-import.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/system-import.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/system-import.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/system-import.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="./#core">エンジンのシステム</a> / Project and map import</p><div class="sp-title"><h1>Project and map import</h1></div><p class="sp-tag">Projects from other engines and Warcraft III maps</p><p class="sp-lead">The project importer converts scenes, models and animations. The Warcraft III importer creates an AIVERSE map with terrain and places objects with resolved models.</p><div class="actions"><a class="btn btn-ink" href="docs-engine-import.html">システムのドキュメント</a></div></section><section class="sp-sec" id="inc"><h2 class="h2">含まれるもの</h2><div class="grid sp-inc"><article class="card"><h3>Scenes and prefabs</h3><p>A scene becomes a map, a prefab an object type, component fields become data.</p></article><article class="card"><h3>Materials and shaders</h3><p>URP materials and Shader Graph become engine materials; textures are compressed per platform.</p></article><article class="card"><h3>Animation</h3><p>Clips, Mecanim controllers, layers and blend trees.</p></article><article class="card"><h3>Particles and UI</h3><p>ParticleSystem and VFX Graph into effects, uGUI screens into RmlUi, localization.</p></article><article class="card"><h3>World</h3><p>Terrain, spline roads and scene meshes.</p></article><article class="card"><h3>Report</h3><p>Every item is marked exact, approximate or not transferred. Re-importing keeps your edits.</p></article></div></section><section class="sp-sec"><h2 class="h2">できること</h2><ul class="sp-ena"><li>Move a mobile game from Unity and carry on here.</li><li>Hand C# logic to an agent to port into Lua or C++.</li><li>Import a Godot project with the same tool.</li><li>Open a Warcraft III map with terrain, units and doodads in your project.</li></ul></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">ロードマップ</h2><a href="roadmap.html#import">エンジンのロードマップ →</a></div><div class="rmt"><div class="rmt-bar"><div class="rmt-progress" role="img" aria-label="3 件中 2 件完了"><span style="width:67%"></span></div><span class="rmt-count mono">3 件中 2 件完了</span><span class="rmt-nav"><button type="button" class="rmt-btn" data-dir="-1" aria-label="戻る">←</button><button type="button" class="rmt-btn" data-dir="1" aria-label="進む">→</button></span></div><div class="rmt-scroll" tabindex="0"><ol class="rmt-list"><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">完了</span><time>2026年11月23日</time></div><h3>Reading Warcraft III maps</h3><p>The importer reads terrain heights, map metadata and placements from .w3m, .w3x and extracted maps. Studio can open the resulting heightfield.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">完了</span><time>2026年11月23日</time></div><h3>Warcraft III unit and doodad placement</h3><p>The importer resolves object IDs to models, registers types in project rules and places entities on the map. Unresolved placements appear in the report.</p></div></li><li class="rmt-item rm-planned is-now"><span class="rmt-now">現在</span><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">予定</span><time>日付未定</time></div><h3>Warcraft III gameplay rules, water, vegetation and pathing</h3><p>Port object behaviour and connect map data to the engine’s water, vegetation and navigation systems.</p></div></li></ol></div></div></section><section class="sp-sec sp-others"><p class="eyebrow">ほかのシステム</p><div class="chips"><a class="chip" href="system-navigation.html">Navigation and crowds</a><a class="chip" href="system-network.html">Networking and server</a><a class="chip" href="system-physics.html">Physics and cloth</a><a class="chip" href="system-ecs.html">ECS and simulation</a><a class="chip" href="system-shadergraph.html">Shader Graph</a><a class="chip" href="system-lightbake.html">Baked lighting</a><a class="chip" href="system-world.html">Roads and the city</a><a class="chip" href="system-planets.html">Planets and map generation</a><a class="chip" href="system-voxel.html">Voxel worlds</a><a class="chip" href="system-inputflow.html">InputFlow</a><a class="chip" href="system-ui.html">Game UI</a><a class="chip" href="system-audio.html">Audio</a><a class="chip" href="system-studio.html">Studio editor</a><a class="chip" href="system-agents.html">MCP and agent skills</a><a class="chip chip-ink" href="system-import.html">Project and map import</a><a class="chip" href="system-build.html">Builds and platforms</a><a class="chip" href="system-meta.html">Meta and LiveOps</a><a class="chip" href="system-gameplay.html">Genres and mechanics</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>サイト</span><a href="./">ホーム</a><a href="roadmap.html">ロードマップ</a><a href="releases.html">リリース</a><a href="catalog.html">カタログ</a><a href="devlog.html">開発ログ</a><a href="docs.html">ドキュメント</a></div>
+<div><span>コミュニティ</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small>AIVERSE、MIT ライセンス</small>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="../demo-player.js?v=39814628ef" defer></script></body>
+</html>

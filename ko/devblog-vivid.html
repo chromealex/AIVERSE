@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>개발 일지: VIVID | AIVERSE</title>
+<meta name="description" content="VIVID의 모든 단계를 스크린샷과 함께: 무엇을 검증했고 무엇은 아직인지.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="alternate" hreflang="en" href="../devblog-vivid.html">
+<link rel="alternate" hreflang="ru" href="../ru/devblog-vivid.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/devblog-vivid.html">
+<link rel="alternate" hreflang="ja" href="../ja/devblog-vivid.html">
+<link rel="alternate" hreflang="ko" href="../ko/devblog-vivid.html">
+<link rel="alternate" hreflang="es" href="../es/devblog-vivid.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/devblog-vivid.html">
+<link rel="alternate" hreflang="de" href="../de/devblog-vivid.html">
+<link rel="alternate" hreflang="fr" href="../fr/devblog-vivid.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=359049e83b">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="주 메뉴">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems">시스템</a>
+<a href="./#genres" data-nav="genres">장르</a>
+<a href="roadmap.html" data-nav="roadmap">로드맵</a>
+<a href="releases.html" data-nav="releases">릴리스</a>
+<a href="catalog.html" data-nav="catalog">카탈로그</a>
+<a href="gallery.html" data-nav="gallery">갤러리</a>
+<a href="devlog.html" data-nav="devlog" aria-current="page">개발 로그</a>
+<a href="docs.html" data-nav="docs">문서</a>
+</div>
+<details class="lang-menu"><summary aria-label="언어"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>KO</span></summary><ul><li><a href="../devblog-vivid.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/devblog-vivid.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/devblog-vivid.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/devblog-vivid.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/devblog-vivid.html" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../es/devblog-vivid.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/devblog-vivid.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/devblog-vivid.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/devblog-vivid.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="dl-hero"><div><p class="crumbs"><a href="./#systems">엔진 시스템</a> / <a href="system-vivid.html">VIVID</a> / 일지</p><h1>개발 일지: VIVID</h1><p>VIVID의 모든 단계를 스크린샷과 함께: 무엇을 검증했고 무엇은 아직인지.</p></div><div class="dl-stats"><div><strong>2</strong><span>단계</span></div><div><strong class="blog-stat-date">2026. 11. 22.</strong><span>최신</span></div></div></section><ol class="blog-list"><li class="blog-post" id="2026-11-22-vivid-creator-metahuman" data-sys="vivid"><time class="blog-date mono" datetime="2026-11-22">2026. 11. 22.</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">완료</span><span>main</span><span>638596b31</span></div><h2>Digital humans: Character Creator in Studio and a MetaHuman adapter</h2><p class="summary">A character appearance editor right in Studio — face blending, sculpting, skin, makeup, hair, body and outfit try-on — and an adapter that recognises MetaHuman exports with no Unreal at runtime.</p><div class="blog-media n3"><figure><a href="../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/metahuman-adapter.jpg" data-cap="MetaHuman adapter: Ada detected, 51 of 52 channels, 128 correctives driven by VIVID"><img src="../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/metahuman-adapter.jpg" alt="MetaHuman adapter: Ada detected, 51 of 52 channels, 128 correctives driven by VIVID" loading="lazy"></a><figcaption>MetaHuman adapter: Ada detected, 51 of 52 channels, 128 correctives driven by VIVID</figcaption></figure><figure><a href="../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/face-blend.jpg" data-cap="Per-part blending: only the nose pulled towards Broad"><img src="../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/face-blend.jpg" alt="Per-part blending: only the nose pulled towards Broad" loading="lazy"></a><figcaption>Per-part blending: only the nose pulled towards Broad</figcaption></figure><figure><a href="../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/expression.jpg" data-cap="Expression check: Laugh on ARKit channels"><img src="../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/expression.jpg" alt="Expression check: Laugh on ARKit channels" loading="lazy"></a><figcaption>Expression check: Laugh on ARKit channels</figcaption></figure></div><p>Character Creator has its own Character workspace. The face blends on an archetype circle, and single parts — nose, mouth, eyes, jaw — get their own handle and are picked with a click in the viewport. Sculpting works by dragging with a brush circle, skin, eye, hair and body sliders update the model live, and one shared history undoes with ⌘Z.</p><p>Makeup (lipstick, blush, eyeshadow, stubble) is layered on the skin texture and finds the lips, cheeks and eyelids from the face geometry. Clothing and hairstyles are tried on in the viewport without a build; the build adds LODs for skinned parts, shows a triangle budget and places the character in the game as a unit type in one click.</p><p>The MetaHuman adapter reads an ordinary glTF / GLB / FBX export: it recognises the UE5 skeleton and face meshes, assigns material roles, selects the face meshes and counts how many of the 52 ARKit facial channels the model has. *_half corrective joints and forearm twists, as well as the jaw and eyes, follow those channels when the morphs do not already move them. Draco-compressed GLB is decoded by an offline script.</p><dl class="facts-list"><div><dt>검증됨</dt><dd>Studio Mac build, CTest 9/9 PASS including vivid_metahuman_adapter on three real MetaHuman exports (Ada, Bruce, Draco-decoded Bruce) and vivid_human_lod; web tests 149/149. Screenshots are native Studio output without retouching.</dd></div><div><dt>제한 사항</dt><dd>Not full RigLogic: bulge, in/out, fwd/bck correctives stay in bind pose; groom is cards only; .dna is read only by the offline tool; the Ada export has no tongueOut channel. Makeup placement uses the nearest skin vertices; unusual UVs may need a manual tweak.</dd></div></dl></article></li><li class="blog-post" id="2026-11-21-vivid-adaptive-soft-shadows" data-sys="vivid"><time class="blog-date mono" datetime="2026-11-21">2026. 11. 21.</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">완료</span><span>main</span><span>864bd2d8c</span></div><h2>Digital humans: soft facial shadows with adaptive resolution</h2><p class="summary">Shadow map resolution follows the character&#x27;s size on screen, and the studio light gives a soft portrait shadow — no steps on the neck or ragged edge by the nose.</p><div class="blog-media n2"><figure><video src="../media/docs/devlog/media/2026-11-21-vivid-adaptive-soft-shadows/adaptive-soft-shadows.mp4" controls muted playsinline preload="metadata" aria-label="Head turn and blink: soft facial shadows, Metal"></video><figcaption>Head turn and blink: soft facial shadows, Metal</figcaption></figure><figure><a href="../media/docs/devlog/media/2026-11-21-vivid-adaptive-soft-shadows/turn.jpg" data-cap="Frame from the video: head turned, soft shadow under the cheekbone"><img src="../media/docs/devlog/media/2026-11-21-vivid-adaptive-soft-shadows/turn.jpg" alt="Frame from the video: head turned, soft shadow under the cheekbone" loading="lazy"></a><figcaption>Frame from the video: head turned, soft shadow under the cheekbone</figcaption></figure></div><p>A shared CPU AdaptiveShadowResolution policy picks a 1024, 2048 or 4096 shadow map from viewport height, camera distance and field of view and the share of the frame the character covers. It upgrades at 15% excess demand and downgrades only after 60 frames of low demand, so the resolution does not jump.</p><p>The VIVID portrait key light uses soft PCF instead of the general PCSS: an artistic facial filter, not a physically exact area light. Gameplay lighting and shaders are unchanged.</p><dl class="facts-list"><div><dt>검증됨</dt><dd>CTest adaptive_shadow_resolution: 1/1 PASS in Release with assertions; native VIVID Creator and Studio builds; video of 168 frames at 1500×920, 24 fps, 0 pipeline failures. Frames are native output without retouching.</dd></div><div><dt>제한 사항</dt><dd>The density estimate is conservative, not per pixel; these are not cascaded or virtual shadow maps. Lower resolution tiers at full body are not confirmed with this asset.</dd></div></dl></article></li></ol><p class="blog-first mono">첫 글: 2026. 11. 21.</p><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>사이트</span><a href="./">홈</a><a href="roadmap.html">로드맵</a><a href="releases.html">릴리스</a><a href="catalog.html">카탈로그</a><a href="devlog.html">개발 로그</a><a href="docs.html">문서</a></div>
+<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small>AIVERSE, MIT 라이선스</small>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .gal-grid a.gal-img, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="../demo-player.js?v=39814628ef" defer></script></body>
+</html>

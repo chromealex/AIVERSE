@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Devlog — AIVERSE</title>
+<meta name="description" content="Les nouveautés du moteur AIVERSE : images et notes pour chaque système — rendu, éclairage, effets, monde, réseau, éditeur.">
+<link rel="alternate" hreflang="en" href="../devlog.html">
+<link rel="alternate" hreflang="ru" href="../ru/devlog.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/devlog.html">
+<link rel="alternate" hreflang="ja" href="../ja/devlog.html">
+<link rel="alternate" hreflang="ko" href="../ko/devlog.html">
+<link rel="alternate" hreflang="es" href="../es/devlog.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/devlog.html">
+<link rel="alternate" hreflang="de" href="../de/devlog.html">
+<link rel="alternate" hreflang="fr" href="../fr/devlog.html">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=359049e83b">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menu principal">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems">Systèmes</a>
+<a href="./#genres" data-nav="genres">Genres</a>
+<a href="roadmap.html" data-nav="roadmap">Feuille de route</a>
+<a href="releases.html" data-nav="releases">Versions</a>
+<a href="catalog.html" data-nav="catalog">Catalogue</a>
+<a href="gallery.html" data-nav="gallery">Galerie</a>
+<a href="devlog.html" data-nav="devlog" aria-current="page">Devlog</a>
+<a href="docs.html" data-nav="docs">Docs</a>
+</div>
+<details class="lang-menu"><summary aria-label="Langue"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>FR</span></summary><ul><li><a href="../devlog.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/devlog.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/devlog.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/devlog.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/devlog.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../es/devlog.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/devlog.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/devlog.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/devlog.html" hreflang="fr" lang="fr" aria-current="true">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="dl-hero">
+<div>
+<p class="eyebrow">Devlog</p>
+<h1>Les nouveautés du moteur</h1>
+<p>Des images et de courtes notes pour chaque système : ce qui a été fait, un statut honnête et ce qui reste à vérifier.</p>
+</div>
+<div class="dl-stats" aria-live="polite">
+<div><strong id="stat-entries">—</strong><span>entrées</span></div>
+<div><strong id="stat-systems">—</strong><span>systèmes</span></div>
+<div><strong id="stat-date">—</strong><span>dernière</span></div>
+</div>
+</section>
+
+<div class="dl-layout">
+<aside class="dl-side" aria-label="Systèmes">
+<h2>Systèmes</h2>
+<div id="systems" style="display:contents"></div>
+</aside>
+
+<div class="dl-main">
+<div class="dl-filters" role="group" aria-label="Statut">
+<button class="filter" type="button" data-status="" aria-pressed="true">Tout</button>
+<button class="filter" type="button" data-status="done" aria-pressed="false">Terminé</button>
+<button class="filter" type="button" data-status="in-progress" aria-pressed="false">En cours</button>
+<button class="filter" type="button" data-status="experimental" aria-pressed="false">Expérimental</button>
+<label class="dl-search">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+<span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Rechercher dans les entrées</span>
+<input id="q" type="search" placeholder="Recherche : SSS, sondes, routes…">
+</label>
+</div>
+<div id="feed" aria-live="polite"><p class="empty">Chargement des entrées…</p></div>
+</div>
+</div>
+</main>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Image">
+<button type="button" id="lb-close" aria-label="Fermer">×</button>
+<img id="lb-img" alt="">
+<p id="lb-cap"></p>
+</div>
+
+<footer class="dark">
+<div class="wrap foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>Site</span><a href="./">Accueil</a><a href="roadmap.html">Feuille de route</a><a href="releases.html">Versions</a><a href="devlog.html">Devlog</a><a href="docs.html">Docs</a></div>
+<div><span>Communauté</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">AIVERSE, licence MIT</small>
+</div>
+</footer>
+<script src="../devlog.js?v=097499e9a7"></script>
+<script src="../demo-player.js?v=39814628ef" defer></script></body>
+</html>

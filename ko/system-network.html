@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Networking and server — Multiplayer without game code | AIVERSE</title>
+<meta name="description" content="Only commands travel over the network, the simulation is identical everywhere. Rollback lockstep, a server with matchmaking and a separate model for server-run worlds with physics.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="alternate" hreflang="en" href="../system-network.html">
+<link rel="alternate" hreflang="ru" href="../ru/system-network.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/system-network.html">
+<link rel="alternate" hreflang="ja" href="../ja/system-network.html">
+<link rel="alternate" hreflang="ko" href="../ko/system-network.html">
+<link rel="alternate" hreflang="es" href="../es/system-network.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/system-network.html">
+<link rel="alternate" hreflang="de" href="../de/system-network.html">
+<link rel="alternate" hreflang="fr" href="../fr/system-network.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=359049e83b">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="주 메뉴">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems" aria-current="page">시스템</a>
+<a href="./#genres" data-nav="genres">장르</a>
+<a href="roadmap.html" data-nav="roadmap">로드맵</a>
+<a href="releases.html" data-nav="releases">릴리스</a>
+<a href="catalog.html" data-nav="catalog">카탈로그</a>
+<a href="gallery.html" data-nav="gallery">갤러리</a>
+<a href="devlog.html" data-nav="devlog">개발 로그</a>
+<a href="docs.html" data-nav="docs">문서</a>
+</div>
+<details class="lang-menu"><summary aria-label="언어"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>KO</span></summary><ul><li><a href="../system-network.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/system-network.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/system-network.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/system-network.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/system-network.html" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../es/system-network.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/system-network.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/system-network.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/system-network.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="./#core">엔진 시스템</a> / Networking and server</p><div class="sp-title"><h1>Networking and server</h1></div><p class="sp-tag">Multiplayer without game code</p><p class="sp-lead">Only commands travel over the network, the simulation is identical everywhere. Rollback lockstep, a server with matchmaking and a separate model for server-run worlds with physics.</p><div class="actions"><a class="btn btn-ink" href="docs-battle-net.html">시스템 문서</a></div></section><section class="sp-sec" id="inc"><h2 class="h2">포함된 것</h2><div class="grid sp-inc"><article class="card"><h3>Rollback lockstep</h3><p>The client plays ahead with its own commands and on divergence restores a snapshot and re-simulates. A lagging player does not stall the rest.</p></article><article class="card"><h3>Dedicated server</h3><p>Rooms, Elo queues, bots to fill slots, checksum comparison, replays, reconnection and spectators.</p></article><article class="card"><h3>UDP and WebSocket</h3><p>Its own reliability layer over UDP on phones and PCs, WebSocket for HTML5.</p></article><article class="card"><h3>Mobile battles</h3><p>Encrypted UDP by ticket, network switches without a drop, hero prediction with smoothed corrections, resume from background.</p></article><article class="card"><h3>Replica</h3><p>The server simulates the world, clients get deltas of what is near them within a bandwidth budget.</p></article></div></section><section class="sp-sec"><h2 class="h2">할 수 있는 것</h2><ul class="sp-ena"><li>Make a networked game without writing networking code.</li><li>Run the server in Docker: it does not need the game content.</li><li>Let the server decide the outcome even when everyone left.</li></ul></section><section class="sp-sec sp-others"><p class="eyebrow">다른 시스템</p><div class="chips"><a class="chip" href="system-navigation.html">Navigation and crowds</a><a class="chip chip-ink" href="system-network.html">Networking and server</a><a class="chip" href="system-physics.html">Physics and cloth</a><a class="chip" href="system-ecs.html">ECS and simulation</a><a class="chip" href="system-shadergraph.html">Shader Graph</a><a class="chip" href="system-lightbake.html">Baked lighting</a><a class="chip" href="system-world.html">Roads and the city</a><a class="chip" href="system-planets.html">Planets and map generation</a><a class="chip" href="system-voxel.html">Voxel worlds</a><a class="chip" href="system-inputflow.html">InputFlow</a><a class="chip" href="system-ui.html">Game UI</a><a class="chip" href="system-audio.html">Audio</a><a class="chip" href="system-studio.html">Studio editor</a><a class="chip" href="system-agents.html">MCP and agent skills</a><a class="chip" href="system-import.html">Project and map import</a><a class="chip" href="system-build.html">Builds and platforms</a><a class="chip" href="system-meta.html">Meta and LiveOps</a><a class="chip" href="system-gameplay.html">Genres and mechanics</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>사이트</span><a href="./">홈</a><a href="roadmap.html">로드맵</a><a href="releases.html">릴리스</a><a href="catalog.html">카탈로그</a><a href="devlog.html">개발 로그</a><a href="docs.html">문서</a></div>
+<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small>AIVERSE, MIT 라이선스</small>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="../demo-player.js?v=39814628ef" defer></script></body>
+</html>

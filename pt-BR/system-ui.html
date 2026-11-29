@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game UI — Menus and HUD in HTML and CSS | AIVERSE</title>
+<meta name="description" content="Menus, the HUD, the minimap and pause are RmlUi documents in markup and styles, not code.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="alternate" hreflang="en" href="../system-ui.html">
+<link rel="alternate" hreflang="ru" href="../ru/system-ui.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/system-ui.html">
+<link rel="alternate" hreflang="ja" href="../ja/system-ui.html">
+<link rel="alternate" hreflang="ko" href="../ko/system-ui.html">
+<link rel="alternate" hreflang="es" href="../es/system-ui.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/system-ui.html">
+<link rel="alternate" hreflang="de" href="../de/system-ui.html">
+<link rel="alternate" hreflang="fr" href="../fr/system-ui.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=359049e83b">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menu principal">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems" aria-current="page">Sistemas</a>
+<a href="./#genres" data-nav="genres">Gêneros</a>
+<a href="roadmap.html" data-nav="roadmap">Roadmap</a>
+<a href="releases.html" data-nav="releases">Versões</a>
+<a href="catalog.html" data-nav="catalog">Catálogo</a>
+<a href="gallery.html" data-nav="gallery">Galeria</a>
+<a href="devlog.html" data-nav="devlog">Devlog</a>
+<a href="docs.html" data-nav="docs">Docs</a>
+</div>
+<details class="lang-menu"><summary aria-label="Idioma"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>PT</span></summary><ul><li><a href="../system-ui.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/system-ui.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/system-ui.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/system-ui.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/system-ui.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../es/system-ui.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/system-ui.html" hreflang="pt-BR" lang="pt-BR" aria-current="true">Português</a></li><li><a href="../de/system-ui.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/system-ui.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="./#core">Sistemas do motor</a> / Game UI</p><div class="sp-title"><h1>Game UI</h1></div><p class="sp-tag">Menus and HUD in HTML and CSS</p><p class="sp-lead">Menus, the HUD, the minimap and pause are RmlUi documents in markup and styles, not code.</p><div class="actions"><a class="btn btn-ink" href="https://github.com/chromealex/AIVERSE/blob/main/docs/ui-scripting.md">Artigo de desenvolvimento</a></div></section><figure class="sp-cover"><img src="../media/docs/devlog/media/systems/ui-mushrooms-hud.jpg" alt="The HUD of the Mushroom Battle template: score, timer, minimap and buttons in RmlUi"><figcaption>The HUD of the Mushroom Battle template: score, timer, minimap and buttons in RmlUi</figcaption></figure><section class="sp-sec" id="inc"><h2 class="h2">O que tem dentro</h2><div class="grid sp-inc"><article class="card"><h3>HTML and CSS</h3><p>.rml markup and .rcss styles; a game replaces any file with its own.</p></article><article class="card"><h3>Skins</h3><p>Colours, borders and fonts per game; a portrait layout for phones.</p></article><article class="card"><h3>Scale</h3><p>Sizes in dp, bigger buttons on touch screens.</p></article><article class="card"><h3>Languages</h3><p>Texts are keys, switching the language reloads the documents.</p></article><article class="card"><h3>On-screen keyboard</h3><p>Its own keyboard with layouts for input fields on phones.</p></article></div></section><section class="sp-sec"><h2 class="h2">O que permite fazer</h2><ul class="sp-ena"><li>Restyle a whole game with one stylesheet.</li><li>Translate a game into any language without touching markup.</li><li>Let an agent lay out screens like web pages.</li></ul></section><section class="sp-sec sp-others"><p class="eyebrow">Outros sistemas</p><div class="chips"><a class="chip" href="system-navigation.html">Navigation and crowds</a><a class="chip" href="system-network.html">Networking and server</a><a class="chip" href="system-physics.html">Physics and cloth</a><a class="chip" href="system-ecs.html">ECS and simulation</a><a class="chip" href="system-shadergraph.html">Shader Graph</a><a class="chip" href="system-lightbake.html">Baked lighting</a><a class="chip" href="system-world.html">Roads and the city</a><a class="chip" href="system-planets.html">Planets and map generation</a><a class="chip" href="system-voxel.html">Voxel worlds</a><a class="chip" href="system-inputflow.html">InputFlow</a><a class="chip chip-ink" href="system-ui.html">Game UI</a><a class="chip" href="system-audio.html">Audio</a><a class="chip" href="system-studio.html">Studio editor</a><a class="chip" href="system-agents.html">MCP and agent skills</a><a class="chip" href="system-import.html">Project and map import</a><a class="chip" href="system-build.html">Builds and platforms</a><a class="chip" href="system-meta.html">Meta and LiveOps</a><a class="chip" href="system-gameplay.html">Genres and mechanics</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>Site</span><a href="./">Início</a><a href="roadmap.html">Roadmap</a><a href="releases.html">Versões</a><a href="catalog.html">Catálogo</a><a href="devlog.html">Devlog</a><a href="docs.html">Docs</a></div>
+<div><span>Comunidade</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small>AIVERSE, licença MIT</small>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="../demo-player.js?v=39814628ef" defer></script></body>
+</html>

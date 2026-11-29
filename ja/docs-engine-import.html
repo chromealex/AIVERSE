@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Porting a project from another engine — AIVERSE</title>
+<meta name="description" content="Porting a project: what transfers exactly and what approximately.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="alternate" hreflang="en" href="../docs-engine-import.html">
+<link rel="alternate" hreflang="ru" href="../ru/docs-engine-import.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/docs-engine-import.html">
+<link rel="alternate" hreflang="ja" href="../ja/docs-engine-import.html">
+<link rel="alternate" hreflang="ko" href="../ko/docs-engine-import.html">
+<link rel="alternate" hreflang="es" href="../es/docs-engine-import.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/docs-engine-import.html">
+<link rel="alternate" hreflang="de" href="../de/docs-engine-import.html">
+<link rel="alternate" hreflang="fr" href="../fr/docs-engine-import.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=359049e83b">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="メインメニュー">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems">システム</a>
+<a href="./#genres" data-nav="genres">ジャンル</a>
+<a href="roadmap.html" data-nav="roadmap">ロードマップ</a>
+<a href="releases.html" data-nav="releases">リリース</a>
+<a href="catalog.html" data-nav="catalog">カタログ</a>
+<a href="gallery.html" data-nav="gallery">ギャラリー</a>
+<a href="devlog.html" data-nav="devlog">開発ログ</a>
+<a href="docs.html" data-nav="docs" aria-current="page">ドキュメント</a>
+</div>
+<details class="lang-menu"><summary aria-label="言語"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>JA</span></summary><ul><li><a href="../docs-engine-import.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/docs-engine-import.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/docs-engine-import.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/docs-engine-import.html" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../ko/docs-engine-import.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../es/docs-engine-import.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/docs-engine-import.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/docs-engine-import.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/docs-engine-import.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap docs-main">
+<div class="docs-layout"><nav class="docs-nav" aria-label="ドキュメント"><div class="ds-box"><input class="ds-input" type="search" placeholder="ドキュメントを検索  /" aria-label="ドキュメントを検索  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="docs-overview.html">Engine overview</a><a href="docs-engine-import.html" aria-current="page">Porting a project from another engine</a><a href="docs-warcraft3-import.html">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="docs-game-format.html">Game data format</a><a href="docs-packages.html">Packages and the catalog</a><a href="docs-scripting.html">Lua scripting</a><a href="docs-mechanics-packages.html">Mechanics packages</a><a href="docs-fps.html">FPS</a><a href="docs-meta-service.html">Meta service</a><a href="docs-battle-net.html">Hosted battles</a><a href="docs-editor-windows.html">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="docs-terraweave.html">TerraWeave</a><a href="docs-physis.html">PHYSIS</a><a href="docs-nereid.html">NEREID</a><a href="docs-strata.html">STRATA</a><a href="docs-lens.html">LENS</a><a href="docs-camera-behaviors.html">LENS: camera behaviours</a><a href="docs-prisma.html">PRISMA</a><a href="docs-spectrafx.html">SpectraFX</a><a href="docs-motionweave.html">MotionWeave</a><a href="docs-ui-model-view.html">3D models in UI</a><a href="docs-vivid-creator.html">VIVID: Character Creator and MetaHuman</a><a href="docs-dynamic-gi.html">LUMA: dynamic indirect light</a><a href="docs-lightbake.html">Light baking</a></div></nav><article class="doc" lang="en"><p class="doc-note">翻訳です。原文のほうが新しい場合があります：<a href="https://github.com/chromealex/AIVERSE/blob/main/docs/engine-import.md">原文</a>。</p><h1 id="他のエンジンのプロジェクトをインポートする">他のエンジンのプロジェクトをインポートする<a class="anchor" href="#他のエンジンのプロジェクトをインポートする" aria-label="#">#</a></h1>
+<p>実装は <code>agent-engine-import</code> にあります。元の仕様は <a href="https://github.com/chromealex/AIVERSE/blob/main/engine-import-spec.md">engine-import-spec.md</a> です。シミュレーションとテンプレートの チェックサムは変わっていません。これは動作するインポートの基盤であり、<strong>仕様のすべての段階を完了したものではありません</strong>。以下の対応範囲と 残作業は MAIN への引き継ぎの一部です。</p>
+<h2 id="cli-と中間データ">CLI と中間データ<a class="anchor" href="#cli-と中間データ" aria-label="#">#</a></h2>
+<p>Python 3.8+。Python パッケージは不要です。実行用ランチャーは <code>tools/importers/port/aiverse_port</code>（または下記の Python を明示する形）です：</p>
+<pre><code class="lang-sh"><span class="hl-fn">python3</span> tools/importers/port/aiverse_port.py scan /path/to/UnityProject
+<span class="hl-fn">python3</span> tools/importers/port/aiverse_port.py extract /path/to/UnityProject <span class="hl-opt">--out</span> /tmp/port.json
+<span class="hl-fn">python3</span> tools/importers/port/aiverse_port.py emit /tmp/port.json <span class="hl-opt">--out</span> /path/to/Imported
+<span class="hl-fn">python3</span> tools/importers/port/aiverse_port.py /path/to/UnityProject <span class="hl-opt">--out</span> /path/to/Imported <span class="hl-opt">--scale</span> 1 <span class="hl-opt">--mode</span> auto
+<span class="hl-fn">python3</span> tools/importers/port/aiverse_port.py report /path/to/Imported
+<span class="hl-fn">python3</span> tools/importers/port/aiverse_port.py item /path/to/Imported <span class="hl-opt">--id</span> ITEM_ID
+<span class="hl-fn">python3</span> tools/importers/port/aiverse_port.py resolve /path/to/Imported <span class="hl-opt">--id</span> ITEM_ID <span class="hl-opt">--how</span> lua <span class="hl-opt">--reason</span> <span class="hl-str">&#x27;Verified by scenario…&#x27;</span></code></pre>
+<p>どのコマンドも JSON を出力し、失敗時はステータス 2 で終了します。<code>scan</code> は何も書きません。入力と出力のフォルダは重なってはいけません。 同じ出力先への同時インポートは行わないでください。<code>extract</code> はソースのパス、完全なシリアライズ済みコンポーネント、フィールド、スクリプトの ソースコードとその使用箇所を記録します。<code>emit</code> はゲームのマニフェスト、ルール、マップ、<code>.aiverse</code>、コピーしたアセット、必要に応じて スプライト/タイル/オーディオ/エフェクト、<code>port.json</code>、JSON/Markdown のレポートを書き出します。コピーしたアセットを書き出す時点で <code>sourceRoot</code> が存在している必要があります。生成される <code>.rpakignore</code> は、スクリプトの中間インデックスとレポートを実行時パックから除外します。 マニフェストはインポートしたコンテンツに <code>external: true</code> を付け、aiversebuild はそれをリソースパックに引き継ぎます。</p>
+<p><code>--scale</code> は 1 メートルあたりのセル数、<code>--mode auto|2d|3d</code> はシーンの平面とカメラを選びます。Unity 3D は Z を反転し、Unity 2D は XY を地面に 投影します。Godot の Vector2 は XZ に対応付けます。マップ上の座標が正になるよう原点を移動します。所有者を勝手に推定はしません。Unity の明示的な <code>owner</code> フィールドだけを近似の警告付きで対応付けます。ソース側のプレイヤー番号は確認が必要です。</p>
+<p><code>lib/port/mapping.json</code> はフィールドの別名を定義します。<code>--mapping FILE</code> は対応する対象の別名を追加または上書きします。<code>fireRate</code> は 毎秒の発射数（クールダウンの逆数）として解釈され、近似であることが明示されます。エンジンの JSON のクールダウンと建設時間は<strong>秒</strong>であって、 シミュレーションの tick ではありません。推定したフィールドにはすべて出所、信頼度、出力先のパスが付きます。</p>
+<h3 id="再インポート">再インポート<a class="anchor" href="#再インポート" aria-label="#">#</a></h3>
+<p><code>.port-state.json</code> は生成したファイル/タイプのハッシュを保存します。編集済みのファイルや元からあったファイルは、エディターが <code>ported</code> マーカーを残していても保持されます。ルールはタイプ単位でマージされ、編集されたタイプはそのマーカーを失います。新しいタイプは引き続き追加 できます。ルールレベルの設定に対するユーザーの変更は保持されます。マップとバイナリファイルはファイル単位で保護されます。古くなった生成 ファイルは削除されません。状態マニフェストはインポーターが管理するので編集しないでください。</p>
+<p>解決済みの注記は、項目と関連するソースのエンティティ/スクリプトのフィンガープリントが変わらない間だけ再インポート後も残ります。ソースが 変わると、その項目は再び確認対象になります。</p>
+<h2 id="エディターと-mcp">エディターと MCP<a class="anchor" href="#エディターと-mcp" aria-label="#">#</a></h2>
+<p><strong>プロジェクト → エンジンプロジェクトをインポート</strong> を開くか、<code>editor_window {id:&quot;project_import&quot;, open:true}</code> を使います。ソースをスキャンし、 出力先/スケール/2D/3D を選んでインポートします。UI はインポーターをレンダースレッドの外で実行し、結果を開くこともできます。 <strong>AI への引き継ぎをコピー</strong> は明示的なタスクをコピーして Agent ウィンドウを開きますが、エージェントを起動したとは主張しません。</p>
+<p>現在のベースブランチには「ゲームを作る」ウィザードがありません。別ブランチ <code>agent-gamewizard</code> との統合は MAIN に委ねられ、無関係なブランチは マージしていません。</p>
+<p>登録されている操作（インポート設定は <code>options</code> の中に入れ子にすることもできます）：</p>
+<ul><li><code>port_scan {path}</code>：ソースの判別、シリアライズ方式の確認、アセット/シーン/スクリプトの一覧。</li><li><code>port_import {path,out,scale?,mode?,mapping?}</code>：抽出と書き出しを実行。</li><li><code>port_report {path?}</code>：出力先のレポートを読む（既定は開いているプロジェクト）。</li><li><code>port_item {path?,id}</code>：ソースの項目、コンポーネント、関連スクリプト、生成されたタイプ。</li><li><code>port_resolve {path?,id,how,reason}</code>：検証済みの作業を注記（<code>rules</code>、<code>lua</code>、<code>native</code>、<code>dropped</code>）。</li></ul>
+<p>MCP 経由のインポートは既存の VFX インポーターと同様に同期的で、大きなプロジェクトでは時間がかかることがあります。<code>AIVERSE_PYTHON</code> で インタープリターを選べます。コマンド引数に含まれる Windows シェルのメタ文字 <code>%</code>、<code>!</code>、引用符、改行は展開されず拒否されます。</p>
+<p>エージェントの作業手順：不足している項目を確認し、<code>rules_schema</code> を参照して、適切なメカニクスをまずデータで、次に Lua で、必要ならネイティブ モジュールで実装します。<code>scenario_run</code> とボット対戦で DPS、生産時間、移動速度を比較します。元の画面があればスクリーンショットを比較します。 検証済みの作業だけを解決済みにし、意図的に省いた挙動は説明します。C#/GDScript/Blueprint は機械的に翻訳も実行もされません。</p>
+<h2 id="対応範囲と仕様の残作業">対応範囲と仕様の残作業<a class="anchor" href="#対応範囲と仕様の残作業" aria-label="#">#</a></h2>
+<div class="table"><table><thead><tr><th>領域</th><th>実装済み</th><th>未対応</th></tr></thead><tbody><tr><td>Unity 共通コード</td><td>YAML、GUID 検索、ネストしたプレハブとバリアントを <code>lib/unity</code> に移動。互換インポートで VFX は引き続き動作</td><td>共通パーサーの既存のネスト制限は引き続き有効</td></tr><tr><td>Unity のシーン/タイプ</td><td>ワールド変換、シーンオブジェクト、プレハブのオーバーライド、スクリプトの使用状況とシリアライズ済みフィールド、ScriptableObject の候補、ビルドシーンの順序</td><td>変換のスケールをモデルの境界に反映、堅牢な意味的タイプのグループ化、プレイヤー/開始地点の推定</td></tr><tr><td>アセット/マテリアル</td><td>モデル/テクスチャ/オーディオと隣接する依存ファイルのパスを保持。PBR 係数と最初のマテリアルオーバーライド。モデルのスケールのメタデータ。既存の ImageMagick/ffmpeg アダプターで PSD/TIFF → PNG（任意）</td><td>マテリアルスロットの対応付け、パックされたマップ、インポート時の軸設定、アニメーションフレームの切り出し。画像変換ツールがない場合はレポートに記載</td></tr><tr><td>Unity 2D</td><td>アトラスからのスプライト切り出し、明示的な Tilemap セルをアトラス/固定レイヤーにベイク、正投影カメラ</td><td>RuleTile、変換/着色されたタイル、任意の Grid レイアウト、アニメーションタイル、スプライトのピボット/ソート</td></tr><tr><td>オーディオ/エフェクト</td><td>カメラ/マネージャーのループ音 → 対戦のプレイリスト。既存の VFX コンバーターは保護されたステージング経由で書き出す</td><td>ミキサーのルーティングと、エフェクトとイベントの意味的な紐付け</td></tr><tr><td>地形</td><td>不透明なベイク済みデータと Terrain コンポーネントはレポートに記載</td><td>TerrainData のハイトフィールド/スプラット/木/ディテールの変換は未実装</td></tr><tr><td>Godot</td><td>テキストのシーン/リソースの検出、外部アセット、単純な平行移動、エクスポートされた数値のオーバーライド、スクリプトのインデックス、メインシーンの順序</td><td>シーンの継承、変換の完全な合成、複数行の複雑な Variant のデコード、TileMap/GridMap の変換、アニメーションクリップ</td></tr><tr><td>Unreal</td><td>JSON の受け取り側と、エディター用 Python エクスポーター（読み込まれたアクター、リフレクションによる候補プロパティ、AssetExportTask によるメッシュ/テクスチャ/オーディオ）</td><td>エクスポーターは <strong>Unreal で実行されていない</strong>。ランドスケープ、Blueprint 変数の完全な列挙、グラフのエクスポートは未実装</td></tr><tr><td>エディター</td><td>独立したローカライズ済みインポートウィンドウ、メニュー項目、MCP、コピーできる AI への引き継ぎ</td><td>ウィザードとの統合、アセットのカテゴリ選択、エージェントの直接起動</td></tr></tbody></table></div>
+<p>Force Text でも未知の Unity ネイティブバイナリ <code>.asset</code>（ベイク済みライティング/NavMesh）が存在することがあります。それらは 1 つずつレポートに 記載されます。シーン/プレハブ/マテリアルのバイナリシリアライズは、Force Text を有効にする指示とともに拒否されます。<code>.uasset</code> を Unreal の外で 解析することはありません。</p>
+<p>Unreal 用のヘルパーは <code>tools/importers/unreal_export/export.py</code> です。Python プラグインを有効にした Unreal Editor 内で、新しい出力フォルダを 指定して <code>export_project(destination)</code> を呼び出します。API の参考： <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/AssetExportTask?application_version=5.6">AssetExportTask</a>、 <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.6">EditorActorSubsystem</a>。 現在読み込まれているレベルと <code>/Game</code> のアセットを書き出し、読み込まれていないレベルはたどりません。</p>
+<h2 id="検証2026-11-03">検証、2026-11-03<a class="anchor" href="#検証2026-11-03" aria-label="#">#</a></h2>
+<p><code>tests/data/port</code> の合成プロジェクトはオリジナルのテストデータです。Unreal の FBX は既存の手書きの CC0 ファイル <code>tests/data/models/cube.fbx</code> です。ダウンロードしたゲームのアセットはコミットしていません。</p>
+<ul><li>共通コードの移動後も、既存の VFX インポーターのテスト 34 件はすべて合格。</li><li>プロジェクトインポーターのテスト 15 件で、シリアライズの拒否、プレハブのオーバーライド、単位、保護された編集、冪等性（<code>port.json</code> の 再書き出しを含む）、ソース変更時の無効化、パスの安全性、スプライト/タイル、CLI による解決をカバー。<code>AIVERSE_PORT_HEADLESS</code> を使うと 5 つのプロジェクトすべてが実際のエンジンで読み込まれ、Unity の戦闘プロジェクトはプレイヤー 1 の勝利で終わります。</li><li>C++ テストスイート：5857 件のチェック。サンドボックス内でのみ起きる localhost リスナーの失敗が 1 件あり、そのテストはネットワーク サンドボックスの外で単独実行すると合格（27 件）。追加の MCP ブリッジテストも合格（5 件）。</li><li>この変更とは無関係な既存のコンパイラ警告：<code>engine/fx/FxEffect.cpp:1058</code> の未使用の <code>fb</code>。</li></ul>
+<p>公開されている RTS リポジトリ 2 つを <code>/tmp</code> にだけダウンロードしてインポートしました。<strong>生成されたマップはすべて <code>aiverse_headless --max-seconds 0</code> で個別に読み込み</strong>、最初/既定のマップだけではありません：</p>
+<div class="table"><table><thead><tr><th>ソース</th><th>リビジョン</th><th>結果</th><th>レポート</th></tr></thead><tbody><tr><td><a href="https://github.com/aydenspringer/Unity-FPS-RTS-System">Unity FPS RTS</a></td><td><code>df468f644e6aff145d2eb219dca87f99742ca81d</code></td><td>コピーしたアセット 509、タイプ候補 375、マップ 30。30/30 読み込み可</td><td>近似 486、欠落 1913。スクリプト、レンダリング/物理コンポーネント、不透明なベイク済みデータ、未対応のアセットは要確認</td></tr><tr><td><a href="https://github.com/lampe-games/godot-open-rts">Godot Open RTS</a></td><td><code>a628ad3bb6a9a903587a181a7ee3300dbf735e81</code></td><td>コピーしたアセット 388、タイプ候補 552、マップ 84。84/84 読み込み可</td><td>近似 638、欠落 2017。スクリプトのロジック、シーンの継承、埋め込みリソース、タイル/アニメーションのシステムは要確認</td></tr></tbody></table></div>
+<p>これらはインポート/読み込みの確認であって、<strong>1 対 1 で遊べる移植ではありません</strong>。候補の数を、再現に成功したゲームメカニクスとして示しては いけません。Unreal での実行、および Windows、Android、Web での実行は未検証のままです。</p>
+<p>独立したインポートフォームは macOS のネイティブエディターで確認しました。クリップボード/高速キー入力による自動入力では ImGui のテキストが 安定して入力されなかったため、クリック操作による完全なインポートは主張しません。同じ操作は C++ の MCP ブリッジと CLI で検証済みです。 macOS エディター/Metal はコンパイルできます。</p>
+<p>現在の master（<code>82c47120</code>）をマージした後、AppleClang でコンパイルできるよう <code>NativeBuild.cpp</code> の <code>std::filesystem::path</code> のループ 2 つを <code>const auto&amp;</code> に変更しました。共有ファイルへの最小限の互換性修正です。このブランチを統合・検証した後、MAIN はエディターのパッケージを 再公開してください。このブランチ自体はビルドを公開しません。</p>
+<p>master のマージと互換性修正の後の最終確認：</p>
+<ul><li>macOS エディター（Metal）、aiversemcp、aiverse_headless、aiverse_tests を正常に再ビルド。</li><li>ソケット制限のあるサンドボックスの外での C++ テストスイート全体：<strong>5930 件のチェック、失敗 0</strong>。</li><li>CTest：既存の VFX インポーターとプロジェクトインポーターのターゲットが合格（Python テスト 34 + 15 件）。</li><li>対象を絞った MCP ブリッジ：5 件。ネイティブエディターのビルド補助：42 件、すべて合格。</li><li><code>aiversemcp --no-editor</code> によるエンドツーエンドのインポートは、入れ子の <code>options</code> を受け付け、scale=2 を適用し、空白とアポストロフィを 含む出力パスを扱えます。</li><li><code>skirmish --seed 3</code>：青が 470 ゲーム秒で勝利。<code>mushrooms --seed 3</code>：赤が 92 秒で勝利。</li></ul><p class="doc-src"><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/engine-import.md">GitHub のソース: docs/engine-import.md</a></p></article><aside class="doc-toc" aria-label="このページの内容"><span>このページの内容</span><a class="toc-2" href="#cli-と中間データ">CLI と中間データ</a><a class="toc-3" href="#再インポート">再インポート</a><a class="toc-2" href="#エディターと-mcp">エディターと MCP</a><a class="toc-2" href="#対応範囲と仕様の残作業">対応範囲と仕様の残作業</a><a class="toc-2" href="#検証2026-11-03">検証、2026-11-03</a></aside></div>
+</main>
+
+<footer class="dark">
+<div class="wrap foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>サイト</span><a href="./">ホーム</a><a href="roadmap.html">ロードマップ</a><a href="releases.html">リリース</a><a href="catalog.html">カタログ</a><a href="devlog.html">開発ログ</a><a href="docs.html">ドキュメント</a></div>
+<div><span>コミュニティ</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small>AIVERSE、MIT ライセンス</small>
+</div>
+</footer>
+<script>window.DS_L={"none": "見つかりませんでした"};</script><script>
+(function(){var boxes=document.querySelectorAll('.ds-box');if(!boxes.length)return;var idx=null,loading=null,L=window.DS_L||{};
+function load(){if(idx)return Promise.resolve(idx);if(!loading)loading=fetch('docs-search.json').then(function(r){return r.json();}).then(function(d){idx=d.map(function(s){s.lt=(s.t+' '+s.h).toLowerCase();s.lx=s.x.toLowerCase();return s;});return idx;});return loading;}
+function esc(t){return t.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function mark(t,ws){var h=esc(t);ws.forEach(function(w){if(w.length<2)return;h=h.replace(new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'),'<mark>$1</mark>');});return h;}
+function snip(s,ws){var x=s.x,i=-1;ws.some(function(w){i=s.lx.indexOf(w);return i>=0;});if(i<0)return x.slice(0,140);var a=Math.max(0,i-60);return (a?'…':'')+x.slice(a,a+170)+(a+170<x.length?'…':'');}
+function search(q){var ws=q.toLowerCase().split(/\s+/).filter(Boolean);if(!ws.length)return [];var r=[];
+idx.forEach(function(s){var sc=0;for(var k=0;k<ws.length;k++){var w=ws[k],inT=s.lt.indexOf(w)>=0,inX=s.lx.indexOf(w)>=0;if(!inT&&!inX)return;sc+=inT?10:1;if(inX)sc+=Math.min(3,s.lx.split(w).length-1)*.2;}
+if(!s.h)sc-=.5;r.push([sc,s]);});r.sort(function(a,b){return b[0]-a[0];});return r.slice(0,14).map(function(x){return x[1];});}
+boxes.forEach(function(box){var inp=box.querySelector('.ds-input'),res=box.querySelector('.ds-results'),sel=-1;
+function render(){var q=inp.value.trim();if(!q){res.hidden=true;return;}load().then(function(){var ws=q.toLowerCase().split(/\s+/).filter(Boolean),hits=search(q);sel=-1;
+res.innerHTML=hits.length?hits.map(function(s){return '<a class="ds-hit" href="docs-'+s.p+'.html'+(s.a?'#'+s.a:'')+'"><strong>'+mark(s.t,ws)+(s.h?' <span>› '+mark(s.h,ws)+'</span>':'')+'</strong><em>'+mark(snip(s,ws),ws)+'</em></a>';}).join(''):'<p class="ds-none">'+esc(L.none||'')+'</p>';res.hidden=false;});}
+inp.addEventListener('input',render);inp.addEventListener('focus',function(){load();if(inp.value.trim())render();});
+inp.addEventListener('keydown',function(e){var hs=res.querySelectorAll('.ds-hit');if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!hs.length)return;sel=(sel+(e.key==='ArrowDown'?1:-1)+hs.length)%hs.length;hs.forEach(function(h,i){h.classList.toggle('on',i===sel);});hs[sel].scrollIntoView({block:'nearest'});}
+else if(e.key==='Enter'){var h=hs[sel>=0?sel:0];if(h){e.preventDefault();location.href=h.href;}}else if(e.key==='Escape'){res.hidden=true;inp.blur();}});
+document.addEventListener('click',function(e){if(!box.contains(e.target))res.hidden=true;});});
+document.addEventListener('keydown',function(e){if(e.key==='/'&&!/input|textarea/i.test((document.activeElement||{}).tagName||'')){e.preventDefault();boxes[0].querySelector('.ds-input').focus();}});})();
+</script>
+<script src="../demo-player.js?v=39814628ef" defer></script></body>
+</html>

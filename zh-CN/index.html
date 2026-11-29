@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIVERSE — 由 AI 智能体构建游戏的游戏引擎</title>
+<meta name="description" content="面向任意类型游戏的 C++20 引擎：游戏就是数据，AI 智能体通过 MCP 构建它。161 个玩法库、约 190 个 MCP 工具、6 个平台。">
+<meta property="og:title" content="AIVERSE — 游戏是描述出来的，而不是从零写出来的">
+<meta property="og:description" content="在这个引擎中，AI 智能体用数据构建游戏，并自行检查结果。">
+<meta property="og:image" content="../media/docs/images/readme/sponza.jpg">
+<link rel="alternate" hreflang="en" href="../index.html">
+<link rel="alternate" hreflang="ru" href="../ru/index.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/index.html">
+<link rel="alternate" hreflang="ja" href="../ja/index.html">
+<link rel="alternate" hreflang="ko" href="../ko/index.html">
+<link rel="alternate" hreflang="es" href="../es/index.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/index.html">
+<link rel="alternate" hreflang="de" href="../de/index.html">
+<link rel="alternate" hreflang="fr" href="../fr/index.html">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=359049e83b">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="主菜单">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems">系统</a>
+<a href="./#genres" data-nav="genres">类型</a>
+<a href="roadmap.html" data-nav="roadmap">路线图</a>
+<a href="releases.html" data-nav="releases">版本发布</a>
+<a href="catalog.html" data-nav="catalog">资源目录</a>
+<a href="gallery.html" data-nav="gallery">画廊</a>
+<a href="devlog.html" data-nav="devlog">开发日志</a>
+<a href="docs.html" data-nav="docs">文档</a>
+</div>
+<details class="lang-menu"><summary aria-label="语言"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ZH</span></summary><ul><li><a href="../index.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/index.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/index.html" hreflang="zh-CN" lang="zh-CN" aria-current="true">简体中文</a></li><li><a href="../ja/index.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/index.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../es/index.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/index.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/index.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/index.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main>
+<section class="hero wrap">
+<div class="chips">
+<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">确定性模拟</span><span class="chip chip-ink">MCP、智能体</span><a class="chip chip-link" href="releases.html">版本 3.1.0 →</a>
+</div>
+<h1>任意类型的游戏都是<span class="mark">描述</span>出来的，而不是从零写出来的</h1>
+<div class="hero-row">
+<p>AIVERSE 是这样一个引擎：游戏是一个数据文件夹，由 AI 智能体通过 MCP 构建——规则、关卡、界面、特效、平衡以及六个平台的构建。</p>
+<div class="actions">
+<a class="btn btn-ink" href="#start">做出第一个游戏</a>
+<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</div>
+<div class="hero-visual">
+<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="智能体在 AIVERSE 中搭建的城市，带有样条道路和街区" width="1280" height="800"></figure>
+<div class="console" aria-label="智能体会话示例">
+<div class="console-head"><span class="dot"></span>智能体、aiversemcp、示例会话</div>
+<div class="console-body">
+<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
+<div><b>›</b> map_generate <i>2 名玩家，128×128</i></div>
+<div><b>›</b> rules_lint <em>ok，0 个错误</em></div>
+<div><b>›</b> scenario_run <i>教程</i> <em>全部检查通过</em></div>
+<div><b>›</b> balance_matrix <i>机器人对局</i></div>
+<div><b>›</b> build_start <i>ios, android, web</i></div>
+</div>
+</div>
+<p class="shot-caption">智能体用 aiverse-roads 和 aiverse-city-blocks 技能搭建的城市</p>
+</div>
+</section>
+
+<section class="facts" aria-label="数据一览">
+<div class="wrap">
+<div class="fact"><strong>161</strong><span>个玩法库</span></div>
+<div class="fact"><strong>~190</strong><span>个 MCP 工具</span></div>
+<div class="fact"><strong>30+</strong><span>个可玩模板</span></div>
+<div class="fact"><strong>300+</strong><span>个智能体技能</span></div>
+<div class="fact"><strong>6</strong><span>个平台，一条命令</span></div>
+</div>
+</section>
+
+<section class="showcase" aria-labelledby="showcase-title">
+<figure><img src="../media/docs/devlog/media/showcase/2026-11-21-alpine-river.jpg" alt="Alpine Valley: a mountain river in real time">
+<figcaption><div class="wrap"><div><p class="eyebrow">引擎画面</p><h2 id="showcase-title">Alpine Valley: a mountain river in real time</h2><p>A low camera over the NEREID river: flow from the mountains, teal water depth, sandy banks and the TerraWeave conifer forest under the stock PhysicalSky. A real Metal frame from the editor, no UI.</p></div><div class="meta"><span class="meta-pair"><span>NEREID</span><span>2026年11月21日</span></span><a href="devlog.html#2026-11-21-nereid-turbidity">在开发日志中查看更多 →</a></div></div></figcaption></figure>
+</section>
+
+<section id="systems" class="section wrap" aria-labelledby="systems-title">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:48px">
+<div style="display:flex;flex-direction:column;gap:18px;max-width:760px">
+<p class="eyebrow">引擎系统</p>
+<h2 class="h2" id="systems-title">每个系统都是引擎中的引擎</h2>
+</div>
+<p style="margin:0;color:var(--muted);max-width:380px">彼此独立，各有自己的契约。组合起来即可构成任何游戏。</p>
+</div>
+<div class="sys-grid">
+<article class="sys-card" id="sys-terraweave"><figure><img src="../media/docs/devlog/media/systems/terraweave-river-forest.jpg" alt="TerraWeave: a river through forest, top view" loading="lazy"><figcaption>TerraWeave: a river through forest, top view</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-terraweave.html">TerraWeave</a></h3><a class="badge badge-ink" href="releases.html#v3.0.0" title="已在版本 3.0.0 中发布">自 3.0.0 起</a></div><p class="sys-tag">Procedural terrain and nature</p><p>Terrain, vegetation and rocks from rules and a seed: a generator of rounded rocks, boulders, slabs and rubble with three LODs and placement by height, slope and masks.</p><a class="sys-link" href="system-terraweave.html">系统与路线图 →</a></div></article>
+<article class="sys-card" id="sys-physis"><figure><img src="../media/docs/devlog/media/systems/physis-tornado.jpg" alt="PHYSIS: a tornado crossing the valley, raising dust and debris" loading="lazy"><figcaption>PHYSIS: a tornado crossing the valley, raising dust and debris</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-physis.html">PHYSIS</a></h3><a class="badge badge-ink" href="releases.html#v3.0.0" title="已在版本 3.0.0 中发布">自 3.0.0 起</a></div><p class="sys-tag">A living environment: wind, fire, earth</p><p>Nature fields in ECS: wind, fire, earthquakes and structural stress that react to each other.</p><a class="sys-link" href="system-physis.html">系统与路线图 →</a></div></article>
+<article class="sys-card" id="sys-nereid"><figure><img src="../media/docs/devlog/media/systems/nereid-alpine-river.jpg" alt="NEREID in Alpine River Valley: the river flows through a bend, turbidity and depth give the teal colour, foam along the shoreline" loading="lazy"><figcaption>NEREID in Alpine River Valley: the river flows through a bend, turbidity and depth give the teal colour, foam along the shoreline</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-nereid.html">NEREID</a></h3><a class="badge badge-ink" href="releases.html#v3.0.0" title="已在版本 3.0.0 中发布">自 3.0.0 起</a></div><p class="sys-tag">Water that behaves like water</p><p>Rivers, lakes and ocean, buoyancy and drag, splashes, waves and wakes.</p><a class="sys-link" href="system-nereid.html">系统与路线图 →</a></div></article>
+<article class="sys-card" id="sys-strata"><figure><img src="../media/docs/devlog/media/2026-11-21-strata-debug-view/strata-cluster.jpg" alt="STRATA: clusters selected in the frame, each in its own colour" loading="lazy"><figcaption>STRATA: clusters selected in the frame, each in its own colour</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-strata.html">STRATA</a></h3><a class="badge badge-ink" href="releases.html#v3.0.0" title="已在版本 3.0.0 中发布">自 3.0.0 起</a></div><p class="sys-tag">Virtualized geometry</p><p>Huge meshes without hand-made LODs: paged streaming, clusters with crack-free detail transitions and GPU culling on Metal and Vulkan.</p><a class="sys-link" href="system-strata.html">系统与路线图 →</a></div></article>
+<article class="sys-card" id="sys-lens"><figure><img src="../media/docs/devlog/media/systems/lens-sponza-arcade.jpg" alt="LENS: 35 mm f/1.4 lens focused at 4 m on the green curtain; the inset is a second camera on the same scene" loading="lazy"><figcaption>LENS: 35 mm f/1.4 lens focused at 4 m on the green curtain; the inset is a second camera on the same scene</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-lens.html">LENS</a></h3><a class="badge badge-ink" href="releases.html#v3.0.0" title="已在版本 3.0.0 中发布">自 3.0.0 起</a></div><p class="sys-tag">Cameras and cinematic frames</p><p>Camera scenes as data: several cameras, frame scheduling, image capture and authoring through MCP and Studio.</p><a class="sys-link" href="system-lens.html">系统与路线图 →</a></div></article>
+<article class="sys-card" id="sys-vivid"><figure><video src="../media/docs/devlog/media/2026-11-21-vivid-adaptive-soft-shadows/adaptive-soft-shadows.mp4" poster="../media/docs/devlog/media/systems/vivid-portrait.jpg" autoplay muted loop playsinline preload="none" aria-label="VIVID: portrait in studio light, native Metal frame"></video><figcaption>VIVID: portrait in studio light, native Metal frame</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-vivid.html">VIVID</a></h3><a class="badge badge-ink" href="releases.html#v3.0.0" title="已在版本 3.0.0 中发布">自 3.0.0 起</a></div><p class="sys-tag">Digital humans</p><p>Digital humans: a facial controller and GPU morphs on top of MotionWeave animation, the Character Creator appearance editor in Studio and an adapter for MetaHuman exports.</p><a class="sys-link" href="system-vivid.html">系统与路线图 →</a></div></article>
+<article class="sys-card" id="sys-lighting"><figure><img src="../media/docs/images/readme/sponza.jpg" alt="Sponza: PBR, shadows and ambient occlusion" loading="lazy"><figcaption>Sponza: PBR, shadows and ambient occlusion</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-lighting.html">LUMA lighting</a></h3><a class="badge badge-ink" href="releases.html#v2.0.0" title="已在版本 2.0.0 中发布">自 2.0.0 起</a></div><p class="sys-tag">Lighting and global illumination</p><p>Light as an entity component, GI probes, lightmap baking with the engine&#x27;s own path tracer and dynamic indirect lighting.</p><a class="sys-link" href="system-lighting.html">系统与路线图 →</a></div></article>
+<article class="sys-card" id="sys-prisma"><figure><img src="../media/docs/images/readme/sponza-light-shafts.png" alt="Light shafts through haze: off / on" loading="lazy"><figcaption>Light shafts through haze: off / on</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-prisma.html">PRISMA post-processing</a></h3><a class="badge badge-ink" href="releases.html#v3.0.0" title="已在版本 3.0.0 中发布">自 3.0.0 起</a></div><p class="sys-tag">Post-processing and atmosphere</p><p>HDR, exposure and tone mapping, bloom, DoF, motion blur, TAA, AO and reflections, lens effects, anti-aliasing and upscaling, colour grading and screen-space atmosphere with quality profiles.</p><a class="sys-link" href="system-prisma.html">系统与路线图 →</a></div></article>
+<article class="sys-card" id="sys-spectrafx"><figure><img src="../media/docs/devlog/media/2026-11-21-spectrafx-scenes/sponza-night.jpg" alt="SpectraFX: campfires, a portal, fireflies and fog in Sponza at night" loading="lazy"><figcaption>SpectraFX: campfires, a portal, fireflies and fog in Sponza at night</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-spectrafx.html">SpectraFX VFX</a></h3><a class="badge badge-ink" href="releases.html#v3.0.0" title="已在版本 3.0.0 中发布">自 3.0.0 起</a></div><p class="sys-tag">Particle effects</p><p>Particles, ribbons, smoke, fire and explosions from effect graphs, with CPU and GPU emitters and ECS event bindings.</p><a class="sys-link" href="system-spectrafx.html">系统与路线图 →</a></div></article>
+<article class="sys-card" id="sys-motionweave"><figure><video src="../media/docs/devlog/media/2026-11-22-motionweave-battle/battle.mp4" poster="../media/docs/devlog/media/2026-11-22-motionweave-battle/battle.jpg" autoplay muted loop playsinline preload="none" aria-label="MotionWeave: two ranks on one animation graph"></video><figcaption>MotionWeave: two ranks on one animation graph</figcaption></figure><div class="sys-body"><div class="sys-head"><h3><a href="system-motionweave.html">MotionWeave animation</a></h3><a class="badge badge-ink" href="releases.html#v3.0.0" title="已在版本 3.0.0 中发布">自 3.0.0 起</a></div><p class="sys-tag">Character animation</p><p>Animation graphs, retargeting between rigs, skeleton LODs and attachments.</p><a class="sys-link" href="system-motionweave.html">系统与路线图 →</a></div></article>
+</div>
+</section>
+
+<section id="core" class="section wrap" aria-labelledby="core-title">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:40px">
+<div style="display:flex;flex-direction:column;gap:18px;max-width:760px">
+<p class="eyebrow">引擎基础</p>
+<h2 class="h2" id="core-title">游戏赖以运行的一切</h2>
+</div>
+<p style="margin:0;color:var(--muted);max-width:380px">导航、网络、物理、音频、界面、构建，以及每个项目都会获得的其他大型系统。</p>
+</div>
+<div class="core-grid">
+<a class="core-card has-thumb" href="system-navigation.html" id="sys-navigation"><span class="core-thumb"><img src="../media/docs/devlog/media/systems/navigation-flow-field.jpg" alt="Flow field: a wave splits around a lake and joins again behind it" loading="lazy"></span><h3>Navigation and crowds</h3><p class="core-tag">Paths for one unit and for an army</p><p>A*, HPA*, a navigation mesh and flow fields in integer maths: the same result on every machine in a match.</p><div class="core-inc"><span>A* and HPA*</span><span>Navigation mesh</span><span>Hybrid mode</span><span>Flow fields</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card has-thumb" href="system-physics.html" id="sys-physics"><span class="core-thumb"><img src="../media/docs/devlog/media/systems/physics-cloth.jpg" alt="XPBD cloth: 256 flags of 10,000 triangles each, simulated on the CPU" loading="lazy"></span><h3>Physics and cloth</h3><p class="core-tag">Rigid bodies, a character and cloth</p><p>Box3D is opt-in: bodies, joints, a scene for an authoritative server and a character controller. Next to it, XPBD cloth for hundreds of objects.</p><div class="core-inc"><span>Box3D</span><span>Server scene</span><span>Character controller</span><span>XPBD cloth</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card has-thumb" href="system-lightbake.html" id="sys-lightbake"><span class="core-thumb"><img src="../media/docs/images/lightbake_after_baked.png" alt="Baked light: bounces on the walls and the ground" loading="lazy"></span><h3>Baked lighting</h3><p class="core-tag">Global illumination with no runtime cost</p><p>Its own path tracer bakes lightmaps for static objects and a probe grid for everything that moves.</p><div class="core-inc"><span>Lightmaps</span><span>Probes</span><span>Mixed mode</span><span>No needless rebakes</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card has-thumb" href="system-world.html" id="sys-world"><span class="core-thumb"><img src="../media/docs/images/readme/city-roads.jpg" alt="A city by an agent: spline roads, crossings, blocks" loading="lazy"></span><h3>Roads and the city</h3><p class="core-tag">Spline roads and living streets</p><p>A network of Bezier roads with junctions, bridges and tunnels, and on it cars, traffic lights and pedestrians.</p><div class="core-inc"><span>Spline roads</span><span>Bridges and tunnels</span><span>Look</span><span>Traffic</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card has-thumb" href="system-planets.html" id="sys-planets"><span class="core-thumb"><img src="../media/docs/devlog/media/2026-11-22-planets-nereid-sea/coast.jpg" alt="A planet coast: NEREID sea, TerraWeave trees" loading="lazy"></span><h3>Planets and map generation</h3><p class="core-tag">Spherical worlds and maps from a seed</p><p>Cube-sphere planets with orbits and a terrain generator: erosion, rivers, biomes and fair starting positions.</p><div class="core-inc"><span>Cube-sphere</span><span>Orbits</span><span>Terrain generator</span><span>Fair starts</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card has-thumb" href="system-ui.html" id="sys-ui"><span class="core-thumb"><img src="../media/docs/devlog/media/systems/ui-mushrooms-hud.jpg" alt="The HUD of the Mushroom Battle template: score, timer, minimap and buttons in RmlUi" loading="lazy"></span><h3>Game UI</h3><p class="core-tag">Menus and HUD in HTML and CSS</p><p>Menus, the HUD, the minimap and pause are RmlUi documents in markup and styles, not code.</p><div class="core-inc"><span>HTML and CSS</span><span>Skins</span><span>Scale</span><span>Languages</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-network.html" id="sys-network"><h3>Networking and server</h3><p class="core-tag">Multiplayer without game code</p><p>Only commands travel over the network, the simulation is identical everywhere. Rollback lockstep, a server with matchmaking and a separate model for server-run worlds with physics.</p><div class="core-inc"><span>Rollback lockstep</span><span>Dedicated server</span><span>UDP and WebSocket</span><span>Mobile battles</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-ecs.html" id="sys-ecs"><h3>ECS and simulation</h3><p class="core-tag">Bit-identical on every platform</p><p>A game is made of components and systems. The simulation runs on fixed-point with its own random generator and snapshots for rollback.</p><div class="core-inc"><span>Fixed-point</span><span>Snapshots and rollback</span><span>Scene hierarchy</span><span>Custom components</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-shadergraph.html" id="sys-shadergraph"><h3>Shader Graph</h3><p class="core-tag">Materials and effects from nodes</p><p>Graphs for materials, post-effects and particles. One graph produces GLSL and Metal shaders, the preview runs on the real renderer.</p><div class="core-inc"><span>Three kinds of graphs</span><span>103 operations</span><span>Safety</span><span>Preview</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-voxel.html" id="sys-voxel"><h3>Voxel worlds</h3><p class="core-tag">Blocks you can dig and build</p><p>A mutable world of 16×16×16 chunks: light, meshes, generation, fluids, mobs and network streaming.</p><div class="core-inc"><span>World</span><span>Light</span><span>Generation</span><span>Fluids and growth</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-inputflow.html" id="sys-inputflow"><h3>InputFlow</h3><p class="core-tag">Action-based input</p><p>Keyboard, mouse, touch and gamepads become game actions through contexts, modifiers and triggers.</p><div class="core-inc"><span>Actions and contexts</span><span>Triggers</span><span>All devices</span><span>Several players</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-audio.html" id="sys-audio"><h3>Audio</h3><p class="core-tag">3D sound and adaptive music</p><p>A mixer, sound banks from data, synthesis and layered music. Sounds are tied to game events.</p><div class="core-inc"><span>3D sound</span><span>Big battles</span><span>Music</span><span>Synthesis</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-studio.html" id="sys-studio"><h3>Studio editor</h3><p class="core-tag">An editor for a person and an agent</p><p>A Unity-style editor with a scene, an inspector and play testing. An agent edits the same project, and every action can be undone.</p><div class="core-inc"><span>Windows</span><span>Game and device simulator</span><span>Agent panel</span><span>Make a game wizard</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-agents.html" id="sys-agents"><h3>MCP and agent skills</h3><p class="core-tag">An agent makes the game</p><p>About 190 MCP tools and 238 skills: an agent edits maps, rules and lighting, runs bot matches and looks at screenshots.</p><div class="core-inc"><span>MCP tools</span><span>Skills</span><span>Self-checks</span><span>No compiler needed</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-import.html" id="sys-import"><h3>Project and map import</h3><p class="core-tag">Projects from other engines and Warcraft III maps</p><p>The project importer converts scenes, models and animations. The Warcraft III importer creates an AIVERSE map with terrain and places objects with resolved models.</p><div class="core-inc"><span>Scenes and prefabs</span><span>Materials and shaders</span><span>Animation</span><span>Particles and UI</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-build.html" id="sys-build"><h3>Builds and platforms</h3><p class="core-tag">One command, a store build</p><p>aiversebuild makes an .app, an Xcode project, Gradle/APK, web and an .exe, installs the build tools and draws the icons.</p><div class="core-inc"><span>Six platforms</span><span>Resource packs</span><span>Build tools</span><span>Icons and splash</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-meta.html" id="sys-meta"><h3>Meta and LiveOps</h3><p class="core-tag">Shop, quests and events from JSON</p><p>A ready meta layer for mobile games: currencies, shop, passes, daily rewards, clans, tournaments and events.</p><div class="core-inc"><span>Economy</span><span>Progression</span><span>Social</span><span>LiveOps</span></div><span class="sys-link">了解更多 →</span></a>
+<a class="core-card" href="system-gameplay.html" id="sys-gameplay"><h3>Genres and mechanics</h3><p class="core-tag">Mechanics for any genre</p><p>Deterministic mechanics packages any project plugs in: character movement, combat, weapons, items, vehicles, cards, puzzles, colonies and survival.</p><div class="core-inc"><span>Character movement</span><span>Combat and weapons</span><span>Items and progression</span><span>Vehicles and races</span></div><span class="sys-link">了解更多 →</span></a>
+</div>
+</section>
+
+<section id="roadmap" class="section wrap ln-sec"><div class="ln-head"><div><p class="eyebrow">路线图</p><h2 class="h2">各系统当前进展</h2></div><div class="ln-side"><p>每条线是一个系统，站点是其计划中的条目。点击某条线可查看详细路线图。</p><div class="ln-legend"><span><i class="lg-done"></i>已完成</span><span><i class="lg-cur"></i>现在</span><span><i class="lg-plan"></i>待完成</span></div></div></div><div class="ln-list"><a class="ln" href="roadmap.html#terraweave" style="--c:#2F6FB0;--x:55.53%"><span class="ln-n">TerraWeave<small>已完成 19/35</small><span class="ln-now-m">GPU, editor and performance verification</span></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="Core: terrain, biomes and vegetation"><i></i><span class="ln-l">Core: terrain, biomes and veg…</span></span><span class="ln-st ln-done" style="left:5.76%" title="8-view tree impostor atlas"><i></i></span><span class="ln-st ln-done" style="left:8.53%" title="Horizon: near/far terrain welding"><i></i></span><span class="ln-st ln-done" style="left:11.29%" title="Wind grid and LOD blending"><i></i></span><span class="ln-st ln-done" style="left:14.06%" title="Erosion, roots and plant lifecycle"><i></i></span><span class="ln-st ln-done" style="left:16.82%" title="Terrain edits feed dynamic GI"><i></i></span><span class="ln-st ln-done" style="left:19.59%" title="Planetary forest: linked MCP live and camera"><i></i></span><span class="ln-st ln-done" style="left:22.35%" title="Meadow grass species"><i></i></span><span class="ln-st ln-done" style="left:25.12%" title="Planetary forest: MCP authoring"><i></i></span><span class="ln-st ln-done" style="left:27.88%" title="Planetary forest: static collision and pending fall lifecycle"><i></i></span><span class="ln-st ln-done" style="left:30.65%" title="Planetary forest: ARBOR skeleton-derived collision"><i></i></span><span class="ln-st ln-done" style="left:33.41%" title="Planetary forest: physics host"><i></i></span><span class="ln-st ln-done" style="left:36.18%" title="Planetary forest: spent physical body retirement"><i></i></span><span class="ln-st ln-done" style="left:38.94%" title="Planetary forest: natural mortality fall"><i></i></span><span class="ln-st ln-done" style="left:41.71%" title="Planetary forest: physical pose interpolation"><i></i></span><span class="ln-st ln-done" style="left:44.47%" title="Planetary forest: authored ARBOR species"><i></i></span><span class="ln-st ln-done" style="left:47.24%" title="Planetary forest: fog-of-war visibility"><i></i></span><span class="ln-st ln-done" style="left:50.00%" title="Planetary forest: decay presentation and exact fall binding"><i></i></span><span class="ln-st ln-done" style="left:52.76%" title="Far tree silhouette geometry: bands and layer bounds"><i></i></span><span class="ln-st ln-cur" style="left:55.53%" title="GPU, editor and performance verification"><i></i><span class="ln-l ln-cur">GPU, editor and performance verification</span></span><span class="ln-st ln-cur" style="left:58.29%" title="TerraWeave Caverns"><i></i><span class="ln-l ln-plan">TerraWeave Caverns</span></span><span class="ln-st ln-cur" style="left:61.06%" title="Planetary forest: camera-prioritized live sampling"><i></i></span><span class="ln-st ln-cur" style="left:63.82%" title="Planetary forest: body selector and drag relocation"><i></i></span><span class="ln-st ln-cur" style="left:66.59%" title="Planetary forest: live terrain and active body sampling"><i></i></span><span class="ln-st ln-cur" style="left:69.35%" title="Planetary forest: texture refresh and storm presentation"><i></i></span><span class="ln-st ln-cur" style="left:72.12%" title="Planetary forest: PHYSIS wind and seasonal canopy"><i></i></span><span class="ln-st ln-cur" style="left:74.88%" title="Planetary forest: live mesh visualization"><i></i></span><span class="ln-st ln-cur" style="left:77.65%" title="Planetary forest: rendered ARBOR trees in Scene"><i></i></span><span class="ln-st ln-cur" style="left:80.41%" title="Planetary forest: Scene selection and relocation"><i></i></span><span class="ln-st ln-cur" style="left:83.18%" title="Planetary forest: completed-tick ECS diagnostics"><i></i></span><span class="ln-st ln-cur" style="left:85.94%" title="Planetary forest: native geometry diagnostics"><i></i></span><span class="ln-st ln-cur" style="left:88.71%" title="Planetary forest: placement editing and texture folder picker"><i></i></span><span class="ln-st ln-cur" style="left:91.47%" title="Planetary forest: direct Scene planting"><i></i></span><span class="ln-st ln-cur" style="left:94.24%" title="Planetary forest: Studio and Inspector"><i></i></span><span class="ln-st ln-plan" style="left:97.00%" title="Automatic streaming, tree collisions and a Studio generator panel"><i></i></span></span></a><a class="ln" href="roadmap.html#physis" style="--c:#3F8A55;--x:87.60%"><span class="ln-n">PHYSIS<small>已完成 9/11</small><span class="ln-now-m">Fire whirls, waterspouts, scoured ground</span></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="Environment core in ECS"><i></i><span class="ln-l">Environment core in ECS</span></span><span class="ln-st ln-done" style="left:12.40%" title="Wind and gravity forces for ECS receivers"><i></i></span><span class="ln-st ln-done" style="left:21.80%" title="Wind, storm and gravity fields from map config"><i></i></span><span class="ln-st ln-done" style="left:31.20%" title="Authoritative server reconciliation and command replay"><i></i></span><span class="ln-st ln-done" style="left:40.60%" title="Journal and recovery after a server restart"><i></i></span><span class="ln-st ln-done" style="left:50.00%" title="Hooking into TerraWeave, NEREID, vegetation, VFX and audio"><i></i></span><span class="ln-st ln-done" style="left:59.40%" title="Parallel grid updates and streaming for large worlds"><i></i></span><span class="ln-st ln-done" style="left:68.80%" title="Tornadoes"><i></i></span><span class="ln-st ln-done" style="left:78.20%" title="Build and tests in CI"><i></i></span><span class="ln-st ln-cur" style="left:87.60%" title="Fire whirls, waterspouts, scoured ground"><i></i><span class="ln-l ln-cur">Fire whirls, waterspouts, scoured ground</span></span><span class="ln-st ln-plan" style="left:97.00%" title="Realistic fire"><i></i><span class="ln-l ln-plan">Realistic fire</span></span></span></a><a class="ln" href="roadmap.html#nereid" style="--c:#1F8A9E;--x:87.60%"><span class="ln-n">NEREID<small>已完成 9/11</small><span class="ln-now-m">Ocean LOD acceptance for large worlds</span></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="Architecture and water data"><i></i><span class="ln-l">Architecture and water data</span></span><span class="ln-st ln-done" style="left:12.40%" title="Far-LOD foam"><i></i></span><span class="ln-st ln-done" style="left:21.80%" title="Tiled ocean ripples"><i></i></span><span class="ln-st ln-done" style="left:31.20%" title="Water and shoreline join"><i></i></span><span class="ln-st ln-done" style="left:40.60%" title="Erosion and a shared contract with TerraWeave"><i></i></span><span class="ln-st ln-done" style="left:50.00%" title="Regression gates"><i></i></span><span class="ln-st ln-done" style="left:59.40%" title="River grade and downhill current in the editor"><i></i></span><span class="ln-st ln-done" style="left:68.80%" title="GPU river flow and acceptance in Alpine River Valley"><i></i></span><span class="ln-st ln-done" style="left:78.20%" title="GCC 13 arm64 cascade build"><i></i></span><span class="ln-st ln-cur" style="left:87.60%" title="Ocean LOD acceptance for large worlds"><i></i><span class="ln-l ln-cur">Ocean LOD acceptance for large worlds</span></span><span class="ln-st ln-plan" style="left:97.00%" title="Moving legacy RTS water to NEREID"><i></i><span class="ln-l ln-plan">Moving legacy RTS water to NE…</span></span></span></a><a class="ln" href="roadmap.html#strata" style="--c:#7A4FB0;--x:81.33%"><span class="ln-n">STRATA<small>已完成 10/13</small><span class="ln-now-m">Acceptance on real Vulkan, GLES and WebGL hardware</span></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="Builder API and engine ownership"><i></i><span class="ln-l">Builder API and engine owners…</span></span><span class="ln-st ln-done" style="left:10.83%" title="Metal cluster selection matches the reference"><i></i></span><span class="ln-st ln-done" style="left:18.67%" title="Incremental index pages"><i></i></span><span class="ln-st ln-done" style="left:26.50%" title="Vulkan: GPU culling and indirect drawing"><i></i></span><span class="ln-st ln-done" style="left:34.33%" title="Crack-free LOD and temporal stability"><i></i></span><span class="ln-st ln-done" style="left:42.17%" title="Skill and asset analysis through MCP"><i></i></span><span class="ln-st ln-done" style="left:50.00%" title="Cluster and LOD visualization"><i></i></span><span class="ln-st ln-done" style="left:57.83%" title="Cooked hierarchy on disk"><i></i></span><span class="ln-st ln-done" style="left:65.67%" title="60 fps on a Galaxy A05s"><i></i></span><span class="ln-st ln-done" style="left:73.50%" title="Alpha-mask impostor authoring"><i></i></span><span class="ln-st ln-cur" style="left:81.33%" title="Acceptance on real Vulkan, GLES and WebGL hardware"><i></i><span class="ln-l ln-cur">Acceptance on real Vulkan, GLES and Web…</span></span><span class="ln-st ln-plan" style="left:89.17%" title="Native arm64 build and performance acceptance"><i></i><span class="ln-l ln-plan">Native arm64 build and perfor…</span></span><span class="ln-st ln-plan" style="left:97.00%" title="On by default"><i></i></span></span></a><a class="ln" href="roadmap.html#lens" style="--c:#B0562F;--x:82.54%"><span class="ln-n">LENS<small>已完成 11/14</small><span class="ln-now-m">Stereo and OpenXR</span></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="Camera modules on the MotionWeave base"><i></i><span class="ln-l">Camera modules on the MotionW…</span></span><span class="ln-st ln-done" style="left:10.23%" title="Skills and MCP camera authoring"><i></i></span><span class="ln-st ln-done" style="left:17.46%" title="Native validation on Metal"><i></i></span><span class="ln-st ln-done" style="left:24.69%" title="Scheduler, camera stack, director and split-screen"><i></i></span><span class="ln-st ln-done" style="left:31.92%" title="Physical lens and depth of field"><i></i></span><span class="ln-st ln-done" style="left:39.15%" title="HDR/EXR sequences, camera shake and rails"><i></i></span><span class="ln-st ln-done" style="left:46.38%" title="Per-camera PostFX and layers"><i></i></span><span class="ln-st ln-done" style="left:53.62%" title="Cubemaps, panoramas, mirrors and portals"><i></i></span><span class="ln-st ln-done" style="left:60.85%" title="Shared camera bodies and presets"><i></i></span><span class="ln-st ln-done" style="left:68.08%" title="Follow camera in ECS, presets in Studio and MCP, planet orbit"><i></i></span><span class="ln-st ln-done" style="left:75.31%" title="Same-frame view script camera"><i></i></span><span class="ln-st ln-cur" style="left:82.54%" title="Stereo and OpenXR"><i></i><span class="ln-l ln-cur">Stereo and OpenXR</span></span><span class="ln-st ln-cur" style="left:89.77%" title="Third-person camera for characters"><i></i><span class="ln-l ln-plan">Third-person camera for chara…</span></span><span class="ln-st ln-cur" style="left:97.00%" title="Cameras in HTML5 Studio"><i></i></span></span></a><a class="ln" href="roadmap.html#vivid" style="--c:#B0407A;--x:100.00%"><span class="ln-n">VIVID<small>已完成 9/9</small></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="Architecture and start of work"><i></i><span class="ln-l">Architecture and start of work</span></span><span class="ln-st ln-done" style="left:14.75%" title="Skin LOD transfer"><i></i></span><span class="ln-st ln-done" style="left:26.50%" title="Hair collisions"><i></i></span><span class="ln-st ln-done" style="left:38.25%" title="Studio appearance panel and character preview"><i></i></span><span class="ln-st ln-done" style="left:50.00%" title="Sockets and independent attachments"><i></i></span><span class="ln-st ln-done" style="left:61.75%" title="Adaptive soft shadows in portrait lighting"><i></i></span><span class="ln-st ln-done" style="left:73.50%" title="Merge into main"><i></i></span><span class="ln-st ln-done" style="left:85.25%" title="VIVID Creator: appearance editor"><i></i></span><span class="ln-st ln-done" style="left:97.00%" title="MetaHuman compatibility through an audited adapter"><i></i></span></span></a><a class="ln" href="roadmap.html#lighting" style="--c:#C08A1E;--x:78.20%"><span class="ln-n">LUMA lighting<small>已完成 8/11</small><span class="ln-now-m">Exact planar mirrors on any plane (walls, ceilings): a dedicated pass with an oblique near plane, planarMirrors data</span></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="GI probes and portable lighting caches"><i></i><span class="ln-l">GI probes and portable lighti…</span></span><span class="ln-st ln-done" style="left:12.40%" title="Lightmap and probe baking"><i></i></span><span class="ln-st ln-done" style="left:21.80%" title="Moment-based probe visibility"><i></i></span><span class="ln-st ln-done" style="left:31.20%" title="Luma on Metal with HDR materials"><i></i></span><span class="ln-st ln-done" style="left:40.60%" title="Lighting, entity components and MCP merged into main"><i></i></span><span class="ln-st ln-done" style="left:50.00%" title="Luma and dynamic GI on Vulkan and Android"><i></i></span><span class="ln-st ln-done" style="left:59.40%" title="GI cascades follow the camera"><i></i></span><span class="ln-st ln-done" style="left:68.80%" title="Baked lighting on Vulkan and Android"><i></i></span><span class="ln-st ln-cur" style="left:78.20%" title="Exact planar mirrors on any plane (walls, ceilings): a dedicated pass with an oblique near plane, planarMirrors data"><i></i><span class="ln-l ln-cur">Exact planar mirrors on any plane (wall…</span></span><span class="ln-st ln-cur" style="left:87.60%" title="Luma Exact: 1000 moving lights without noise (full resolution, every cluster candidate, ray-traced shadows) over the baked grid; museum light corridor"><i></i><span class="ln-l ln-plan">Luma Exact: 1000 moving light…</span></span><span class="ln-st ln-cur" style="left:97.00%" title="Local box-projected reflection probes: on an SSR miss a floor reflects its own room instead of the sky; reflectionProbes data, rebake after a time-of-day change"><i></i></span></span></a><a class="ln" href="roadmap.html#prisma" style="--c:#8A4B26;--x:97.00%"><span class="ln-n">PRISMA post-processing<small>已完成 9/10</small><span class="ln-now-m">DLSS: build and check the NGX adapter on Windows with RTX</span></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="Architecture and migration plan"><i></i><span class="ln-l">Architecture and migration pl…</span></span><span class="ln-st ln-done" style="left:13.44%" title="Bloom through the render graph"><i></i></span><span class="ln-st ln-done" style="left:23.89%" title="Velocity for instances and skinning"><i></i></span><span class="ln-st ln-done" style="left:34.33%" title="Robust HDR exposure and reset on cuts"><i></i></span><span class="ln-st ln-done" style="left:44.78%" title="Wind-driven fog banks and ground mist"><i></i></span><span class="ln-st ln-done" style="left:55.22%" title="Depth of field and motion blur out of experimental mode"><i></i></span><span class="ln-st ln-done" style="left:65.67%" title="AO, SSR, SMAA, FSR 1 and lens effects"><i></i></span><span class="ln-st ln-done" style="left:76.11%" title="Author pass chains and intermediate render textures"><i></i></span><span class="ln-st ln-done" style="left:86.56%" title="Discover native sky when authoring a map"><i></i></span><span class="ln-st ln-plan" style="left:97.00%" title="DLSS: build and check the NGX adapter on Windows with RTX"><i></i><span class="ln-l ln-plan">DLSS: build and check the NGX adapter o…</span></span></span></a><a class="ln" href="roadmap.html#spectrafx" style="--c:#C0392B;--x:88.45%"><span class="ln-n">SpectraFX VFX<small>已完成 10/12</small><span class="ln-now-m">Full GPU and CPU integration in production</span></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="Start of work on the effects system"><i></i><span class="ln-l">Start of work on the effects…</span></span><span class="ln-st ln-done" style="left:11.55%" title="The SpectraFX name, public C++ API and asset format"><i></i></span><span class="ln-st ln-done" style="left:20.09%" title="Shared batching across effects"><i></i></span><span class="ln-st ln-done" style="left:28.64%" title="Persistent particle attributes on GPU"><i></i></span><span class="ln-st ln-done" style="left:37.18%" title="GPU scatter-kill pipeline and a native ECS integration example"><i></i></span><span class="ln-st ln-done" style="left:45.73%" title="Graph v2 in the Inspector and a verified Metal lifecycle"><i></i></span><span class="ln-st ln-done" style="left:54.27%" title="Volumetric particles in game scenes and Studio"><i></i></span><span class="ln-st ln-done" style="left:62.82%" title="Fire and smoke effect for SpectraFX"><i></i></span><span class="ln-st ln-done" style="left:71.36%" title="Smoke trails from moving volume sources"><i></i></span><span class="ln-st ln-done" style="left:79.91%" title="Effect model shadows"><i></i></span><span class="ln-st ln-cur" style="left:88.45%" title="Full GPU and CPU integration in production"><i></i><span class="ln-l ln-cur">Full GPU and CPU integration in product…</span></span><span class="ln-st ln-plan" style="left:97.00%" title="Automatic hookup to RTS and FPS"><i></i><span class="ln-l ln-plan">Automatic hookup to RTS and F…</span></span></span></a><a class="ln" href="roadmap.html#motionweave" style="--c:#4B5E8A;--x:83.57%"><span class="ln-n">MotionWeave animation<small>已完成 6/8</small><span class="ln-now-m">Tests and visual verification</span></span><span class="ln-track"><span class="ln-rail"></span><span class="ln-st ln-done" style="left:3.00%" title="MotionWeave public name and API"><i></i><span class="ln-l">MotionWeave public name and A…</span></span><span class="ln-st ln-done" style="left:16.43%" title="Multithreaded model import"><i></i></span><span class="ln-st ln-done" style="left:29.86%" title="Presentation packet contract"><i></i></span><span class="ln-st ln-done" style="left:43.29%" title="Reimport from disk and file watching"><i></i></span><span class="ln-st ln-done" style="left:56.71%" title="Facial animation in Studio"><i></i></span><span class="ln-st ln-done" style="left:70.14%" title="CPU performance measurements"><i></i></span><span class="ln-st ln-cur" style="left:83.57%" title="Tests and visual verification"><i></i><span class="ln-l ln-cur">Tests and visual verification</span></span><span class="ln-st ln-cur" style="left:97.00%" title="Generate a walk cycle from a skeleton"><i></i><span class="ln-l ln-plan">Generate a walk cycle from a…</span></span></span></a></div><p class="ln-more"><a class="btn btn-line" href="roadmap.html">完整路线图 →</a></p></section>
+
+<section id="pillars" class="section wrap">
+<div class="pillars">
+<div class="pillars-head">
+<p class="eyebrow">引擎如何工作</p>
+<h2 class="h2">围绕一个游戏的三大支柱</h2>
+<img src="../favicon.svg" width="300" height="284" alt="AIVERSE 标志：围绕菱形的三条臂">
+</div>
+<div class="grid">
+<article class="card"><span class="tag">01 数据</span><h3 class="h3">项目就是文本</h3><p>game.json、rules.json、关卡、界面、音频和特效都是可读文件。没有二进制场景：人和智能体编辑的是同一份内容。</p></article>
+<article class="card"><span class="tag">02 玩法</span><h3 class="h3">玩法开箱即有</h3><p>军队、角色、载具与竞速、战斗、移动、潜行、对话、卡牌、解谜、经济——161 个确定性库，适用于任何项目。</p></article>
+<article class="card card-ink"><span class="tag">03 智能体</span><h3 class="h3">AI 检查自己的工作</h3><p>机器人对局、带检查的场景、平衡矩阵、规则检查器和截图：智能体看到结果，而不是盲目工作。</p></article>
+</div>
+</div>
+</section>
+
+<section class="sand">
+<div class="wrap section">
+<p class="eyebrow" style="margin-bottom:18px">从创意到商店</p>
+<h2 class="h2" style="max-width:820px;margin-bottom:56px">描述创意并指向一个美术文件夹，剩下的交给流水线</h2>
+<ol class="steps">
+<li><span class="n">1</span><strong>创意、美术、音乐</strong><span>只需要一段文字描述和素材。</span></li>
+<li><span class="n">2</span><strong>“制作游戏”向导</strong><span>或通过 MCP 的智能体：关卡、教程、元系统、商店、图标、启动画面。</span></li>
+<li><span class="n">3</span><strong>项目 = 数据</strong><span>game.json、rules.json、levels、ui、fx、audio。</span></li>
+<li><span class="n">4</span><strong>验证 ↺</strong><span>机器人玩通教程和每个关卡，发现的问题回到修复环节。</span></li>
+<li class="ink"><span class="n">5</span><strong>aiversebuild</strong><span>一条命令生成 .app、Xcode、Gradle/APK、web 和 .exe。</span></li>
+</ol>
+</div>
+</section>
+
+<section class="dark">
+<div class="wrap section split">
+<div style="display:flex;flex-direction:column;gap:24px">
+<p class="eyebrow">用数据代替代码</p>
+<h2 class="h2">对象就是描述</h2>
+<p style="margin:0;font-size:18px;color:var(--on-ink-2)">RTS 模板 skirmish 中的工人：采集金子和木材，建造五种建筑，用镐子战斗。没有一行 C++。</p>
+<p style="margin:8px 0 0;font-size:15px;color:var(--muted-dark)">数据不够用时，还有三级可以往上走：</p>
+<div class="ladder"><span>JSON 触发器</span><span class="arrow" aria-hidden="true">→</span><span>Lua 5.4</span><span class="arrow" aria-hidden="true">→</span><span class="hl">原生 C++</span></div>
+</div>
+<div class="code">
+<div class="code-head">templates/skirmish/rules.json</div>
+<pre><span class="a">"peasant"</span>: {
+  <span class="k">"health"</span>:  { <span class="k">"max"</span>: <span class="v">220</span>, <span class="k">"armorType"</span>: <span class="s">"light"</span> },
+  <span class="k">"move"</span>:    { <span class="k">"speed"</span>: <span class="v">2.4</span>, <span class="k">"radius"</span>: <span class="v">0.35</span> },
+  <span class="k">"sight"</span>:   <span class="v">7</span>,
+  <span class="k">"weapons"</span>: [{ <span class="k">"id"</span>: <span class="s">"pick"</span>, <span class="k">"range"</span>: <span class="v">0.5</span>, <span class="k">"damage"</span>: <span class="v">5</span>, <span class="k">"cooldown"</span>: <span class="v">1.5</span> }],
+  <span class="k">"cost"</span>:    { <span class="k">"gold"</span>: <span class="v">75</span>, <span class="k">"time"</span>: <span class="v">12</span>, <span class="k">"supply"</span>: <span class="v">1</span> },
+  <span class="k">"gather"</span>:  { <span class="k">"gold"</span>: { <span class="k">"carry"</span>: <span class="v">10</span>, <span class="k">"time"</span>: <span class="v">2.0</span> }, <span class="k">"wood"</span>: { <span class="k">"carry"</span>: <span class="v">10</span>, <span class="k">"time"</span>: <span class="v">3.0</span> } },
+  <span class="k">"builds"</span>:  [<span class="s">"townhall"</span>, <span class="s">"farm"</span>, <span class="s">"barracks"</span>, <span class="s">"workshop"</span>, <span class="s">"tower"</span>],
+  <span class="k">"view"</span>:    { <span class="k">"shape"</span>: <span class="s">"worker"</span>, <span class="k">"scale"</span>: <span class="v">0.8</span> }
+}</pre>
+</div>
+</div>
+</section>
+
+<section id="genres" class="section wrap">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:48px">
+<div style="display:flex;flex-direction:column;gap:18px;max-width:760px">
+<p class="eyebrow">游戏类型</p>
+<h2 class="h2">现成的玩法</h2>
+</div>
+<p style="margin:0;color:var(--muted);max-width:420px">玩法通过数据开启，可以自由组合。每个库都是确定性的、经过测试、可存档，并会校验自己的配置。</p>
+</div>
+<div class="grid genres">
+<article class="card genre"><div class="genre-top"><h3>军队、建筑、经济</h3></div><p>用数据定义单位和建筑，A*/HPA*/流场支持在最大 2048² 的地图上调度数千单位，资源、战争迷雾、阵营指挥官 AI。</p><code>26 个模板，aiverse-bots-commander</code></article>
+<article class="card genre"><div class="genre-top"><h3>角色与联网战斗</h3></div><p>带延迟补偿命中判定的权威服务器，最多 100 名玩家的大型流式世界，后坐力与弹道，机器人。</p><code>weapon-policies, match-rules</code></article>
+<article class="card genre"><div class="genre-top"><h3>载具与竞速</h3></div><p>带座位的轮式、履带、气垫和飞行载具；样条道路赛道、发车格、检查点、圈数、竞速机器人。</p><code>vehicle-controllers, aiverse-races</code></article>
+<article class="card genre"><div class="genre-top"><h3>近战</h3></div><p>命中框、连招与取消窗口、闪避无敌帧、招架、锁定。</p><code>combat-actions, melee-combat</code></article>
+<article class="card genre"><div class="genre-top"><h3>移动与世界</h3></div><p>土狼时间、跳跃缓冲、边缘攀附、梯子、游泳；能力门槛与无卡死证明。</p><code>character-locomotion, zone-graph</code></article>
+<article class="card genre"><div class="genre-top"><h3>感知与交互</h3></div><p>视野锥、听觉、怀疑与警报、伪装；搬运、投掷、绳索、门。</p><code>stealth-senses, physical-interactions</code></article>
+<article class="card genre"><div class="genre-top"><h3>剧情与演出</h3></div><p>带条件、关系和后果的对话，对话记录；时间轴、QTE、慢动作。</p><code>narrative-graphs, cinematic-gameplay</code></article>
+<article class="card genre"><div class="genre-top"><h3>回合、卡牌、隐藏信息</h3></div><p>先攻、行动点、反应；区域、优先级栈、战术网格。</p><code>turn-scheduler, card-runtime</code></article>
+<article class="card genre"><div class="genre-top"><h3>解谜、节奏、体育</h3></div><p>推箱子规则、撤销/重做与求解器、解谜虚拟机；节拍图；控球、传球、射门、比赛阶段。</p><code>grid-puzzles, rhythm-timing, sports-rules</code></article>
+<article class="card genre"><div class="genre-top"><h3>单局与战利品</h3></div><p>带种子的单局、遭遇预算、保底稀有掉落的掉落表。</p><code>run-graph, loot-tables</code></article>
+<article class="card genre"><div class="genre-top"><h3>大数值与生产</h3></div><p>精确的离线进度、多层转生、生产网络与物流。</p><code>big-numbers, offline-production</code></article>
+<article class="card genre"><div class="genre-top"><h3>手游元系统</h3></div><p>商店、货币、任务、通行证、体力、公会、锦标赛、宝箱——全部用 JSON 配置。</p><code>aiverse::meta, LiveOps</code></article>
+</div>
+<div class="card card-ink plugins" style="margin-top:20px">
+<span class="tag">你自己的玩法</span>
+<h3 class="h3">没有现成的玩法？AI 会为你的游戏编写插件</h3>
+<div class="plugins-cols">
+<div><h4>Lua</h4><p>脚本放在游戏文件夹中，并在 rules.json 中列出。它们在确定性模拟中运行（包括联网对局和回放），也可以只在玩家屏幕上运行。在编辑器中编辑，支持热重载，无需重新构建引擎。</p></div>
+<div><h4>C++</h4><p>位于 native/ 文件夹的游戏模块，拥有自己的组件、系统和引擎钩子。它们与游戏、编辑器和服务器一起在每个平台上构建，包括 iOS、Android 和 web。引擎源码保持不变。</p></div>
+</div>
+</div>
+</section>
+
+<section class="wrap" style="padding-bottom:120px">
+<div class="gallery">
+<div class="gpu wide">
+<h3 class="h3">即使在较弱的移动 GPU 上也很好看</h3>
+<p>阴影、粒子、地形和后期效果都有画质档位，并根据 GPU 自适应，从老款 Mali 和 Adreno 到 Apple Silicon。自研 RHI：Metal、GLES3/WebGL2、GL 3.3、Vulkan。</p>
+<div class="pills"><span>PBR</span><span>PRISMA 后期处理</span><span>SpectraFX</span><span>Shader Graph</span><span>体积云</span></div>
+<a href="devlog.html" style="font-weight:600">每个系统的画面都在开发日志中 →</a>
+</div>
+</div>
+</section>
+
+<section id="network" class="dark">
+<div class="wrap section">
+<div class="net-top">
+<div style="display:flex;flex-direction:column;gap:22px">
+<p class="eyebrow">网络、服务器与元系统</p>
+<h2 class="h2">在每个平台上逐位一致</h2>
+<p style="margin:0;font-size:18px;color:var(--on-ink-2)">用定点数代替浮点数，自带随机数和校验和：同一场对局在 iPhone、Android 手机和浏览器中得到相同的哈希。因此你可以选择适合游戏类型的网络模型，并托管自己的服务器。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;justify-content:center">
+<p class="mono" style="margin:0 0 6px;font-size:13px;color:var(--muted-dark)">一场对局，一个哈希</p>
+<div class="hashes">
+<div>iOS<span>= 哈希</span></div><div>Android<span>= 哈希</span></div><div>Web<span>= 哈希</span></div>
+<div>Windows<span>= 哈希</span></div><div>macOS<span>= 哈希</span></div><div>Linux x64 / ARM64<span>= 哈希</span></div>
+</div>
+</div>
+</div>
+<div class="grid net-cards">
+<article class="card"><span class="tag">网络，模型 1</span><h3>回滚锁步</h3><p>网络上只传输指令。带哈希校验的输入回滚、修正平滑、断线重连和中途加入。</p></article>
+<article class="card"><span class="tag">网络，模型 2</span><h3>权威服务器</h3><p>客户端加上决定一切的服务器：最多 100 名玩家的大型流式世界，机器人运行在服务器上。</p></article>
+<article class="card"><span class="tag">自托管</span><h3>你自己的对战服务器</h3><p>在你的机器上运行 aiverse_server：加密的 UDP 和 WebSocket、对局票据、服务器延迟测试、Elo 匹配、基于回放的裁决。</p></article>
+<article class="card meta"><span class="tag">元系统、LiveOps</span><h3>元系统服务</h3><p>商店、货币、任务、通行证、体力、排行榜、聊天、好友与公会、锦标赛——基于 JSON，自带后端和现成客户端。</p></article>
+</div>
+</div>
+</section>
+
+<section id="templates" class="section wrap">
+<div style="display:flex;flex-direction:column;gap:18px;margin-bottom:44px;max-width:760px">
+<p class="eyebrow">现成模板</p>
+<h2 class="h2">新游戏从一个能运行的游戏开始</h2>
+<p style="margin:0;font-size:18px;color:var(--text-2)">每个模板都是带机器人的完整可玩游戏。在编辑器中打开并修改即可。</p>
+</div>
+<div class="list">
+<div class="list-row"><h3>经典 RTS</h3><p>Iron and Gold, Iron Front, Starfall Sectors, Frost Crown, Four Ages, Amber Sands, Metal Tide</p></div>
+<div class="list-row"><h3>占领与驻军</h3><p>Mushroom Clash, Shroom Wars, Spore Lanes, Spell Bunkers, Border Rush, Clan Lands, Flag Sectors</p></div>
+<div class="list-row"><h3>小队、波次、生存</h3><p>Hold the Line, Last Colony, Lane Clash</p></div>
+<div class="list-row"><h3>经济与建造</h3><p>Hearth and Haul, Underlord</p></div>
+<div class="list-row"><h3>2D 与实验</h3><p>Crystal Dunes, Green Hills, Planets, Wildfire</p></div>
+<div class="list-row"><h3>FPS</h3><p>Crossfire Arena、Breach Protocol、Last Survivor（100 名玩家）、Aim Lab</p></div>
+</div>
+</section>
+
+<section class="sand">
+<div class="wrap" style="padding:100px 32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:48px">
+<div style="display:flex;flex-direction:column;gap:20px">
+<h2 style="font:600 36px/1.15 var(--display)">六个平台，一条命令。</h2>
+<p style="margin:0;font-size:17px;color:var(--text-2)">aiversebuild 会为构建签名，生成图标和启动画面，并且只打包游戏选用的插件。</p>
+<div class="platforms"><span>iOS</span><span>Android</span><span>Web</span><span>Windows</span><span>macOS</span><span>Linux</span></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px">
+<p class="eyebrow">商店与广告插件</p>
+<p style="margin:0;font-size:22px;line-height:1.7;font-weight:500">App Store, Google Play, RuStore, Yandex Games, Steam, Xsolla, AdMob, AppLovin, ironSource, Yandex Ads, AppMetrica, AppsFlyer, GameAnalytics, Push, Deeplinks</p>
+</div>
+</div>
+</section>
+
+<section id="start" class="section wrap">
+<h2 class="h2" style="margin-bottom:48px">快速开始</h2>
+<div class="start">
+<div><span class="tag">01 — 构建引擎</span>
+<pre>./studio_mac.command</pre>
+<span style="font-size:14px;color:var(--muted)">不想编译？<a href="releases.html">下载预构建的编辑器</a>。</span></div>
+<div><span class="tag">02 — 制作游戏</span><div class="box">在启动页点击 <strong>Make a game</strong>，或从模板创建项目。马上就能在 Game 窗口中与机器人对战。</div></div>
+<div><span class="tag">03 — 连接智能体</span><div class="box accent">编辑器的 <strong>Agent</strong> 窗口会显示现成的 aiversemcp 配置，把它粘贴到 Claude Code 或其他 MCP 客户端即可。如果你在修改 AIVERSE 引擎代码，请打开引擎根目录下的 <code>AGENTS.md</code> 并遵循其中链接的契约：连接 MCP 服务器 <code>aiverse</code> 并不会自动加载它们。</div></div>
+</div>
+</section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="cta">
+<h2>描述游戏。<br>剩下的都是<em>数据</em>。</h2>
+<div class="actions">
+<a class="btn btn-accent" href="#start">开始使用</a>
+<a class="btn btn-line-light" href="https://t.me/aiverseengine">Telegram</a>
+</div>
+</div>
+<div class="foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>引擎</span><a href="#pillars">功能</a><a href="#genres">类型</a><a href="#templates">模板</a></div>
+<div><span>开发者</span><a href="docs.html">文档</a><a href="devlog.html">开发日志</a><a href="roadmap.html">路线图</a><a href="releases.html">版本发布</a></div>
+<div><span>社区</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small>AIVERSE，MIT 许可证</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var map=[['systems','systems'],['core','systems'],['genres','genres'],['roadmap','roadmap']],links={};
+document.querySelectorAll('.menu a[data-nav]').forEach(function(a){links[a.dataset.nav]=a;});
+var secs=map.map(function(m){return [document.getElementById(m[0]),m[1]];}).filter(function(m){return m[0]&&links[m[1]];});if(!secs.length)return;
+function spy(){var y=innerHeight*.35,cur=null;secs.forEach(function(m){var r=m[0].getBoundingClientRect();if(r.top<=y&&r.bottom>y)cur=m[1];});
+Object.keys(links).forEach(function(k){if(k===cur)links[k].setAttribute('aria-current','page');else if(links[k].getAttribute('aria-current')==='page')links[k].removeAttribute('aria-current');});}
+addEventListener('scroll',spy,{passive:true});addEventListener('resize',spy);addEventListener('hashchange',function(){setTimeout(spy,50);});spy();})();
+</script><script src="../demo-player.js?v=39814628ef" defer></script></body>
+</html>
