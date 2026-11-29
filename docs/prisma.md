@@ -4316,6 +4316,30 @@ with the material roughness for glossy PBR models, `AIVERSE_MODEL_SSR`).
 Test: `ssr_shader_compile` (GLSL ES 3.00, GLSL 3.30, Vulkan SPIR-V front ends, CPU only).
 Handoff: `docs/handoffs/museum-ssr-2026-11-29.md`.
 
+### Stage 99.2 — firefly-free, stable SSR (2026-11-29)
+
+Bright emissive strips (LED bars, luma up to 32 after the clamp) and lit spheres left sparse
+white speckles and dust in polished floors, and the pattern changed every frame. Causes: the
+glossy cone sampled 5 taps rotated per pixel, so one tap landing on an HDR strip outweighed the
+other five (firefly); the PRISMA pass used white-noise ray jitter (`pxHash`) and both paths
+re-seeded the jitter every frame although `temporalResolve` is opt-in; hits at the thickness
+limit or grazing the receiver plane at sphere contacts were accepted or rejected per pixel
+(binary); the forward model path traced along the normal-mapped normal, so neighbouring floor
+pixels sent rays in pixel-scale different directions.
+
+- Colour at the hit is read with an energy-preserving 2x2 footprint (`ssrColorSoft`), so thin
+  bright lines are antialiased; the glossy lobe gathers 8 taps on a golden-angle spiral (radius
+  cap 3 % of the screen), each limited to twice the centre's luma (`ssrTapLimit`, PRISMA
+  `pxSsrTapLimit`): a lone hot tap no longer forms a speck. (A Karis 1/(1+luma) weighting was
+  tried first: it removed the LED strips' reflections entirely, because a thin strip always
+  shares its footprint with dark texels.)
+- Soft hit confidence: `hit *= (1 - smoothstep(0.5 t, t, gap)) * smoothstep(tol, 4 tol + 3 cm, plane)`
+  so uncertain hits fade to the fallback (environment/probe for models, scene colour for PRISMA).
+- Jitter: interleaved gradient noise, static per pixel in both paths (PRISMA `p2.w` = 0): a
+  per-frame pattern shimmers wherever the temporal neighbourhood clamp keeps the current frame.
+- Models trace along `normalize(mix(geometricNormal, n, 0.35))` and widen the cone by the
+  removed normal-map detail (`roughT`), GLSL and MSL in step.
+
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)
 
 SpectraGpuVolumeRenderer.h + SpectraVolumeRenderShaders.h consume current GpuGasGrid cells and solid mask directly, no CPU voxel readback. Compute uses existing TextureResources layout, separate RGBA16F storage output, matching opaque scene depth/color, inverse VP reconstruction and AABB clipping, camera-inside/ortho-compatible ray construction, trilinear fields, Beer-Lambert extinction, HDR temperature emission, ambient/sun Henyey-Greenstein scattering and bounded density self-shadowing, up to four explicit point lights. Bounds: 128 primary steps, 8 shadow steps, <=4,194,304 pixels; one volume per dispatch. Canonical Device ledger output (8 B/pixel) and fence retirement. PRISMA generic frame/view-scoped one-shot SceneHdrContributor callback after local fog before metering/bloom/tonemap; host owns renderer, no PRISMA volume shader or effect duplicate. HDR-capable native Metal/Vulkan only; no silent LDR fallback, no automatic host/Studio wiring yet, no scene shadow-map sampling, no unified overlapping media, no transparent-depth correctness or performance claims. Existing allocator fixture sources test HDR emission >1, opaque clipping, empty grid, allocation return and Vulkan shader compilation. CMake/CTest/shader/real GPU/visual acceptance NOT RUN. Next unified volume graph and Studio/scene host integration.

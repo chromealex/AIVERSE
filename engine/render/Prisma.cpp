@@ -23,14 +23,18 @@ namespace aiverse::render {
 
 namespace {
 
-// Depth of Field and Motion Blur are regular effects: they run whenever a
-// profile lists them (enabled, quality tier). Their environment variables
-// remain only as kill switches ("0"). The other runtime opt-ins
-// (temporal resolve, auto exposure, graph passes) still need "1".
+// Depth of Field, Motion Blur and Temporal Resolve are regular effects: they
+// run whenever a profile lists them (enabled, quality tier; temporal also
+// needs HDR High). Their environment variables remain only as kill switches
+// ("0"). Temporal resolve became a default because the final colour must be
+// resolved whenever anything (screen lighting noise, SSR, PCSS) varies per
+// frame. The other runtime opt-ins (jitter, upscale, auto exposure, graph
+// passes) still need "1".
 bool prismaOptIn(const char* key) {
     const char* flag = std::getenv(key);
     if (std::strcmp(key, "AIVERSE_PRISMA_DOF") == 0 ||
-        std::strcmp(key, "AIVERSE_PRISMA_MOTION_BLUR") == 0)
+        std::strcmp(key, "AIVERSE_PRISMA_MOTION_BLUR") == 0 ||
+        std::strcmp(key, "AIVERSE_PRISMA_TEMPORAL") == 0)
         return !(flag && std::strcmp(flag, "0") == 0);
     return flag && std::strcmp(flag, "1") == 0;
 }
@@ -864,15 +868,14 @@ std::pair<int,int> Prisma::temporalRenderSizeForOutput(int width,int height) {
         return {width,height};
     }
     const auto* effect=settings_.find(PrismaType::TemporalResolve);
-    const char* temporal=std::getenv("AIVERSE_PRISMA_TEMPORAL");
+    const bool temporal=prismaOptIn("AIVERSE_PRISMA_TEMPORAL");
     const char* upscale=std::getenv("AIVERSE_PRISMA_UPSCALE");
     const char* jitter=std::getenv("AIVERSE_PRISMA_JITTER");
     // History quotas must protect normal 1:1 temporal resolve too; Stage 42
     // can accumulate without jitter and without temporal upscaling.
     const bool temporalActive=effect && effect->enabled &&
         int(quality_)>=int(effect->minQuality) &&
-        temporal && std::strcmp(temporal,"1")==0 &&
-        effect->get("historyWeight")>0;
+        temporal && effect->get("historyWeight")>0;
     if (!temporalActive) {
         adaptiveViews_.erase(viewId_);
         adaptivePressure_.erase(viewId_);
@@ -1016,12 +1019,12 @@ std::pair<int,int> Prisma::temporalRenderSizeForOutput(int width,int height) {
 Camera Prisma::jitteredCamera(Camera camera, int width, int height) {
     if (width <= 0 || height <= 0) return camera;
     const auto* effect = settings_.find(PrismaType::TemporalResolve);
-    const char* temporal = std::getenv("AIVERSE_PRISMA_TEMPORAL");
+    const bool temporal = prismaOptIn("AIVERSE_PRISMA_TEMPORAL");
     const char* jitter = std::getenv("AIVERSE_PRISMA_JITTER");
     bool eligible = dev_ && dev_->gpuHealthy() &&
         enabled_ && settings_.enabled &&
         quality_ == PrismaQuality::High && hdrRequested() &&
-        temporal && std::strcmp(temporal,"1") == 0 &&
+        temporal &&
         jitter && std::strcmp(jitter,"1") == 0 &&
         effect && effect->enabled && int(quality_) >= int(effect->minQuality) &&
         effect->get("historyWeight") > 0 && effect->get("jitterPixels") > 0 &&
@@ -1192,13 +1195,12 @@ Prisma::RuntimeCapabilities Prisma::runtimeCapabilities() const {
     out.hdrRequested=hdrRequested();
     out.hdrEffectiveLastFrame=hdrFrame_ && stats_.width>0 && sceneReady_;
     const auto* effect=settings_.find(PrismaType::TemporalResolve);
-    const char* temporal=std::getenv("AIVERSE_PRISMA_TEMPORAL");
+    const bool temporal=prismaOptIn("AIVERSE_PRISMA_TEMPORAL");
     const char* jitter=std::getenv("AIVERSE_PRISMA_JITTER");
     const char* upscale=std::getenv("AIVERSE_PRISMA_UPSCALE");
     const char* adaptive=std::getenv("AIVERSE_PRISMA_ADAPTIVE");
     out.temporalRequested=effect && effect->enabled &&
-        temporal && std::strcmp(temporal,"1")==0 &&
-        effect->get("historyWeight")>0;
+        temporal && effect->get("historyWeight")>0;
     out.temporalPipelinePrepared=pipes_[kTemporalResolve].valid();
     out.velocityPipelinePrepared=pipes_[kMotionVectors].valid();
     out.temporalResolvedLastFrame=stats_.temporalResolved;
@@ -1976,7 +1978,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 put(x.p0, r->get("intensity"), r->get("maxDistance"), r->get("thickness"),
                     std::min(r->get("steps"), float(plan.maxSteps)));
                 put(x.p1, r->get("minNormalY"), r->get("fresnel"), r->get("edgeFade"), float(plan.refine));
-                put(x.p2, 1.0f / float(w), 1.0f / float(h), r->get("roughness"), 0);
+                // Static ray jitter (p2.w = 0): a per-frame pattern shimmers wherever the temporal
+                // neighbourhood clamp keeps the current frame (thin bright lines), even with TAA on.
+                put(x.p2, 1.0f / float(w), 1.0f / float(h), r->get("roughness"), 0.0f);
                 const int before = stats_.passes;
                 draw(set, reflected, pipes_[kSsr], &x, sizeof x, {{0, scene.tex}, {1, depthTex}});
                 if (stats_.passes > before) { scene = reflected; ssrEncoded = true; }
@@ -2243,15 +2247,14 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const PrismaEffect* motionEffect = find(PrismaType::MotionBlur);
     const PrismaEffect* temporalEffect = find(PrismaType::TemporalResolve);
 
-    const char* temporalFlag = std::getenv("AIVERSE_PRISMA_TEMPORAL");
+    const bool temporalFlag = prismaOptIn("AIVERSE_PRISMA_TEMPORAL");
     const bool motionRequested = hdrFrame_ && motionEffect &&
         prismaOptIn("AIVERSE_PRISMA_MOTION_BLUR") && motionEffect->get("intensity")>0 &&
         motionEffect->get("maxPixels")>0;
     const bool rejectedHistory = viewHistoryAdmissionRejected_.count(viewId_) != 0 ||
         (temporalViews_.count(viewId_) != 0 &&
          temporalViews_.at(viewId_).preflightRejected);
-    const bool temporalRequested = hdrFrame_ && temporalEffect && temporalFlag &&
-        std::strcmp(temporalFlag,"1")==0 && !rejectedHistory &&
+    const bool temporalRequested = hdrFrame_ && temporalEffect && temporalFlag && !rejectedHistory &&
         temporalEffect->get("historyWeight")>0;
     std::string dlssReason;
     const bool dlssWanted = !temporalRequested && dlssActive(&dlssReason);

@@ -1,5 +1,6 @@
 // Optional HDR screen-space diffuse bounce / volumetric lighting before Prisma tone mapping.
-// Owns legacy TAA only when canonical Prisma Temporal Resolve is NOT selected.
+// Owns legacy TAA (history only, never scene-camera jitter) only when canonical Prisma Temporal
+// Resolve is NOT selected.
 #pragma once
 #include "Prisma.h"
 #include "PrismaGpuRetirement.h"

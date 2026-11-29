@@ -6,6 +6,7 @@
 #include "engine/gfx/ColorSpace.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/render/ModelShaders.h"
+#include "engine/render/PrismaShaders.h"
 #include "engine/render/PrismaShadersExtra.h"
 #include "engine/render/Shaders.h"
 #include <glslang/Public/ResourceLimits.h>
@@ -60,9 +61,21 @@ int main() {
     require(lit.find("for (int i = 0; i < 64; ++i)") != std::string::npos, "SSR march allows 64 screen steps");
     require(lit.find("stepLen *= growth") == std::string::npos, "no geometric world steps (slices)");
     require(lit.find("vec3 rc = ssrWater") != std::string::npos, "water keeps ssrWater");
-    require(model.find("ssrTrace(v_wpos + n * 0.02, n, V, rough, hit)") != std::string::npos, "GLSL model SSR passes roughness");
-    require(std::string(shaders::kModelMSL).find("ssrTrace(f, tex11, s11, tex12, s12, in.wpos + n * 0.02, n, V, rough, hit)") != std::string::npos,
+    // Models trace along a softened normal and pass the widened roughness (GLSL and MSL in step).
+    require(model.find("ssrTrace(v_wpos + n * 0.02, nt, V, roughT, hit)") != std::string::npos, "GLSL model SSR passes roughness");
+    require(std::string(shaders::kModelMSL).find("ssrTrace(f, tex11, s11, tex12, s12, in.wpos + n * 0.02f, nt, V, roughT, hit)") != std::string::npos,
             "MSL model SSR passes roughness");
+    // Firefly suppression and stable jitter: 2x2 colour footprint, limited cone taps, soft hit confidence, no per-frame
+    // white-noise jitter in the forward path; the same in MSL and the PRISMA pass.
+    const std::string msl = shaders::kLitMSL, prismaSsr = prisma::kSsr, prismaHelpers = prisma::kSsrHelpers;
+    require(lit.find("ssrColorSoft(huv, px)") != std::string::npos && msl.find("ssrColorSoft(f, sc, ss, huv, px)") != std::string::npos,
+            "forward SSR reads a 2x2 footprint (GLSL + MSL)");
+    require(lit.find("smoothstep(tol, 4.0 * tol + 0.03, plane)") != std::string::npos &&
+            msl.find("smoothstep(tol, 4.0f * tol + 0.03f, plane)") != std::string::npos, "forward SSR fades uncertain hits (GLSL + MSL)");
+    require(lit.find("pix + frame") == std::string::npos && msl.find("pix + frame") == std::string::npos && lit.find("ssrTrace") != std::string::npos,
+            "forward SSR jitter is static (no per-frame shimmer)");
+    require(prismaHelpers.find("pxSsrTapLimit") != std::string::npos && prismaSsr.find("hitConf") != std::string::npos &&
+            prismaSsr.find("pxHash") == std::string::npos, "PRISMA SSR: tap limit, hit confidence, no white-noise jitter");
     check("lit (water SSR)", shaders::kLitVS, lit);
     const char* variants[] = {
         "#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n",
@@ -91,6 +104,21 @@ int main() {
         std::string(prisma::kExtraHelpers) + prisma::kSsrHelpers +
         "void main() {\n    vec2 s = v_screen;\n" + prisma::kSsr + "}\n";
     check("PRISMA screenSpaceReflections", vs, fs);
+    // PRISMA temporal resolve (TemporalUniforms block, tex0..tex4): native 1:1 reads the current
+    // frame at its texel centre (no per-phase bilinear unjitter blur).
+    const char* tfields[] = {"px", "p0", "sun", "inv0", "inv1", "inv2", "inv3", "prev0", "prev1", "prev2", "prev3", "jitter", "inputPx"};
+    std::string tblock = "layout(std140) uniform U0 {";
+    for (const char* f : tfields) tblock += std::string(" vec4 ") + f + ";";
+    tblock += " };\n";
+    std::string ttex;
+    for (int i = 0; i < 5; ++i) ttex += "uniform sampler2D tex" + std::to_string(i) + ";\n#define TEX" + std::to_string(i) + "(p) texture(tex" + std::to_string(i) + ", p)\n";
+    const std::string tfs = tblock + ttex + "in vec2 v_screen;\nout vec4 o_color;\n"
+        "#define TUV(p) (px.z > 0.5 ? vec2((p).x, 1.0 - (p).y) : (p))\n"
+        "#define RETURN(c) { o_color = (c); return; }\n#define PF_FN\n" +
+        std::string(prisma::kTemporalResolveHelpers) + "void main() {\n    vec2 s = v_screen;\n" + prisma::kTemporalResolve + "}\n";
+    require(std::string(prisma::kTemporalResolve).find("vec2 colorS=native?s:sampleS;") != std::string::npos,
+            "temporal resolve reads the native current texel (no bilinear unjitter)");
+    check("PRISMA temporalResolve", vs, tfs);
     glslang::FinalizeProcess();
     std::printf("ssr_shader_compile: %s\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
