@@ -531,7 +531,12 @@ void main() {
     if (u_trace2.w > 1.5 && m_uv1.y < 0.5 && rough < 0.8) {
         // SSR replaces the environment/probe specular where it hits (same split-sum weight);
         // a miss (hit 0) keeps ambSpec, rough lobes fade back to it.
-        float hit; vec3 reflected = ssrTrace(v_wpos + n * 0.02, n, V, rough, hit);
+        // Trace along a softened normal: pixel-scale normal-map detail would scatter neighbouring rays
+        // (speckled reflections); the removed detail widens the glossy cone instead.
+        vec3 ng = dot(shadowNormal, n) < 0.0 ? -shadowNormal : shadowNormal;
+        vec3 nt = normalize(mix(ng, n, 0.35));
+        float roughT = max(rough, min(2.0 * length(n - nt), 0.6));
+        float hit; vec3 reflected = ssrTrace(v_wpos + n * 0.02, nt, V, roughT, hit);
         hit *= 1.0 - smoothstep(0.45, 0.8, rough);
         col += (reflected * (F0 * AB.x + AB.y) - ambSpec) * ao * hit;
     }
@@ -1245,7 +1250,10 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     }
 #if AIVERSE_HDR && AIVERSE_Q > 0
     if (f.trace2.w > 1.5 && m.uv1.y < 0.5 && rough < 0.8) {
-        float hit; float3 reflected = ssrTrace(f, tex11, s11, tex12, s12, in.wpos + n * 0.02, n, V, rough, hit);
+        float3 ng = dot(shadowNormal, n) < 0.0f ? -shadowNormal : shadowNormal;
+        float3 nt = normalize(mix(ng, n, 0.35f));
+        float roughT = max(rough, min(2.0f * length(n - nt), 0.6f));
+        float hit; float3 reflected = ssrTrace(f, tex11, s11, tex12, s12, in.wpos + n * 0.02f, nt, V, roughT, hit);
         hit *= 1.0f - smoothstep(0.45f, 0.8f, rough);
         col += (reflected * (F0 * AB.x + AB.y) - ambSpec) * ao * hit;
     }

@@ -140,7 +140,8 @@ std::vector<PrismaTypeDef> buildCatalog() {
         // Optional Stage 61 transparency-safe sampling; zero preserves the
         // historical camera/object shutter blur output across all projects.
         num("reactiveTapRejection", 0.0f, 0.0f, 1.0f, "reject blur taps with differing translucent reactive coverage; 0 preserves legacy behavior", "Защита проб на прозрачных краях")}});
-    // Explicit opt-in only: this effect is inert without AIVERSE_PRISMA_TEMPORAL=1.
+    // Runs by default for HDR High when listed (AIVERSE_PRISMA_TEMPORAL=0 is a kill switch); jitter
+    // and upscaling stay opt-in (AIVERSE_PRISMA_JITTER=1 / AIVERSE_PRISMA_UPSCALE=1).
     // Native/volume users share the same data definition; no genre coupling.
     c.push_back({T::TemporalResolve, "temporalResolve", "Временная стабилизация",
         "HDR temporal color resolve with camera and object motion reprojection, neighborhood clipping, depth rejection and reactive coverage.",

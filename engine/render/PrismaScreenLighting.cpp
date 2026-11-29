@@ -7,11 +7,6 @@
 namespace aiverse::render {
 namespace {
 struct Uniforms { mat4 invVP, prevVP; float4 eye, prevEye, px, params, jitter; mat4 lightVP; float4 sun, sunColor, volume, ambient; };
-float halton(int index, int base) {
-    float value=0, fraction=1;
-    while(index>0){fraction/=float(base);value+=fraction*float(index%base);index/=base;}
-    return value;
-}
 struct Source { std::string glslVertex,glslFragment,msl; };
 Source shader(const char* body,bool sunShadow) {
     const std::string fields="mat4 invVP; mat4 prevVP; vec4 eye; vec4 prevEye; vec4 px; vec4 params; vec4 jitter; mat4 lightVP; vec4 sun; vec4 sunColor; vec4 volume; vec4 ambient;";
@@ -105,9 +100,12 @@ Camera PrismaScreenLighting::jittered(Camera c,int w,int h) {
         jitter_={};previousJitter_={}; // no legacy reprojection offsets in lighting-only passes
         return post_->jitteredCamera(c,w,h);
     }
-    if(enabled_&&post_&&post_->hdrRequested()&&post_->quality()==PostFxQuality::High&&w>0&&h>0) {
-        int index=(sequence_++%8)+1;c.jitter={2*(halton(index,2)-0.5f)/float(w),2*(halton(index,3)-0.5f)/float(h)};
-    }
+    // The legacy history only stabilises frame-varying lighting noise (PCSS rotation, volume
+    // noise). It never jitters the scene camera: its neighbourhood-clamped resolve cannot
+    // reconstruct sub-pixel geometry, so a Halton offset showed as whole-frame shimmer on
+    // textures, edges, foliage and the horizon. Sub-pixel jitter belongs to canonical
+    // Prisma Temporal Resolve only (Prisma::jitteredCamera).
+    (void)w;(void)h;
     jitter_={c.jitter.x*.5f,c.jitter.y*.5f};
     return c;
 }

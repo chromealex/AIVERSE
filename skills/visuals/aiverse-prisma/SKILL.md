@@ -78,9 +78,12 @@ Include `engine/render/PrismaRenderGraph.h` from native projects/tooling to decl
 The canonical engine path is `Prisma::resolve()`, **not** a second
 postprocessing implementation inside `PrismaScreenLighting`. The
 `temporalResolve` effect is in the normal `postfx.effects` catalog and
-shares quality profiles, Camera Volumes and data-only parsers. It is
-**inactive by default**, even when configured, until the native host sets
-`AIVERSE_PRISMA_TEMPORAL=1` and uses HDR + High quality.
+shares quality profiles, Camera Volumes and data-only parsers. Since
+2026-11-29 (Stage 99.3) it **runs by default** when configured, on HDR +
+High quality; `AIVERSE_PRISMA_TEMPORAL=0` is a kill switch (older notes
+below that say `=1` is required describe the earlier opt-in). Sub-pixel
+jitter (`AIVERSE_PRISMA_JITTER=1`) and upscaling remain opt-in; the legacy
+`PrismaScreenLighting` history never jitters the scene camera.
 
 Example authored game/map effect:
 

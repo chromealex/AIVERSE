@@ -446,6 +446,7 @@ PF_FN vec3 prismaHistoryExpand(vec3 c) {
 inline const char* kTemporalResolve = R"(
     vec2 sampleS=clamp(s+jitter.xy,px.xy*0.5,vec2(1.0)-px.xy*0.5);
     vec2 uv=TUV(sampleS);
+    bool jitteredFrame=abs(jitter.x)+abs(jitter.y)+abs(jitter.z)+abs(jitter.w)>0.0;
     vec3 current=prismaHistoryCompress(TEX0(uv).rgb);
     float depth=TEX3(uv).r;
     vec3 lo=current,hi=current;
@@ -499,6 +500,10 @@ inline const char* kTemporalResolve = R"(
                     vec4 previous=TEX1(TUV(q));
                     float err=abs(previous.a-expected);
                     float keep=1.0-smoothstep(sun.x*0.5,sun.x,err);
+                    // Jittered frames: a sub-pixel edge (LED strip, leaf, horizon) changes the
+                    // receiver between phases. A history depth inside the current 3x3 depth range
+                    // is the same surface set; the colour clamp below still rejects ghosts.
+                    if(jitteredFrame && previous.a>=nearDepth-sun.x*0.5 && previous.a<=farDepth+sun.x*0.5)keep=1.0;
                     float wx=x==0?1.0-fraction.x:fraction.x;
                     float wy=y==0?1.0-fraction.y:fraction.y;
                     float w=keep*wx*wy;
@@ -510,13 +515,22 @@ inline const char* kTemporalResolve = R"(
                     float currentLuma=dot(current,vec3(0.2126,0.7152,0.0722));
                     float oldLuma=dot(old,vec3(0.2126,0.7152,0.0722));
                     float relativeDelta=abs(oldLuma-currentLuma)/max(localSigma,0.015);
-                    float colorConfidence=1.0-sun.w*smoothstep(0.75,3.0,relativeDelta);
-                    float depthEdge=farDepth-nearDepth;
-                    float edgeConfidence=1.0-sun.w*0.8*
-                        smoothstep(sun.x*0.5,sun.x*4.0,depthEdge);
+                    // Jittered frames legitimately differ from the history by up to the local
+                    // contrast; the min/max clamp already rejects ghosts, so only large outliers
+                    // lower the confidence (otherwise sub-pixel texture detail kept the noisy
+                    // current frame and shimmered).
+                    float colorConfidence=1.0-sun.w*(jitteredFrame?smoothstep(2.0,5.0,relativeDelta):
+                                                                  smoothstep(0.75,3.0,relativeDelta));
                     // Filter out jitter-only movement when damping history.
                     vec2 physicalVelocity=velocity-(jitter.xy-jitter.zw);
                     float motionPixels=length(physicalVelocity/max(px.xy,vec2(0.000001)));
+                    // Depth edges distrust history only under real motion when jittered: a still
+                    // camera needs the history exactly at edges to average the jitter phases
+                    // (otherwise edges, thin bright lines and the horizon follow the jitter).
+                    float depthEdge=farDepth-nearDepth;
+                    float edgeConfidence=1.0-sun.w*0.8*
+                        smoothstep(sun.x*0.5,sun.x*4.0,depthEdge)*
+                        (jitteredFrame?clamp(motionPixels-0.25,0.0,1.0):1.0);
                     float reactive=sun.z>0.5?clamp(TEX4(uv).r,0.0,1.0):0.0;
                     float historyWeight=p0.z/(1.0+sun.y*motionPixels);
                     historyWeight*=1.0-reactive*p0.w;

@@ -102,13 +102,15 @@ namespace aiverse::render::shaders {
 // glossy PBR models (ssrTrace with the material roughness). The main pass is split: opaque into a
 // colour + depth target, a depth-restoring blit, then the SSR receivers and the rest on top (no
 // feedback). The reflected ray is clipped to the viewport and marched in equal SCREEN steps
-// (u_trace3.z, at most 64, perspective-correct depth) from a per-pixel, per-frame offset that the
-// temporal resolve averages: no geometric slices. A hit is a crossing from in front of the depth
+// (u_trace3.z, at most 64, perspective-correct depth) from a static per-pixel interleaved-gradient
+// offset (no white noise, no frame-to-frame shimmer when temporal resolve is off): no geometric slices. A hit is a crossing from in front of the depth
 // buffer to behind it, refined by 6 bisections and accepted when the ray is within u_trace3.y
 // (world thickness) behind that surface and in front of the start's tangent plane (no self hits on
 // convex objects or the floor the ray leaves). Rays that pass behind an object keep marching (no
-// stretched columns). Rough surfaces gather a cone footprint (5 rotated taps); HDR texels are
-// clamped. A miss returns hit = 0: the caller keeps its own environment, probe or planar result,
+// stretched columns). Uncertain hits (near the thickness limit, grazing the receiver plane at
+// contacts) fade out instead of speckling. Colour is read with a 2x2 footprint (antialiased thin
+// lines) and rough surfaces gather an 8-tap cone whose taps are limited to twice the centre's
+// luma, so one hot HDR texel (LED strip, highlight) is never a firefly; HDR texels are also clamped. A miss returns hit = 0: the caller keeps its own environment, probe or planar result,
 // never black. u_trace3: x distance (world), y thickness (world), z steps (Renderer3D::setScreenReflections).
 #define AIVERSE_GLSL_SSR_AT(COLOR, DEPTH) \
     "uniform mediump sampler2D " COLOR ";\n" \
@@ -130,6 +132,13 @@ namespace aiverse::render::shaders {
     "    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n" \
     "    return l > 32.0 ? c * (32.0 / l) : c;   // a lone HDR texel must not become a flickering speck\n" \
     "}\n" \
+    "float ssrLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }\n" \
+    "/* 2x2 footprint around the hit (energy preserving): thin bright lines are antialiased, not single-pixel speckles */\n" \
+    "vec3 ssrColorSoft(vec2 uv, vec2 px) {\n" \
+    "    return 0.25 * (ssrColor(uv + px) + ssrColor(uv - px) + ssrColor(uv + vec2(px.x, -px.y)) + ssrColor(uv + vec2(-px.x, px.y)));\n" \
+    "}\n" \
+    "/* a cone tap may not be much brighter than the lobe centre: one hot tap (LED strip, highlight) is not a firefly */\n" \
+    "vec3 ssrTapLimit(vec3 c, float lim) { float l = ssrLuma(c); return l > lim ? c * (lim / l) : c; }\n" \
     "vec3 ssrTrace(vec3 wpos, vec3 n, vec3 V, float rough, out float hit) {\n" \
     "    hit = 0.0;\n" \
     "    if (u_trace2.w < 0.5) return vec3(0.0);\n" \
@@ -155,8 +164,8 @@ namespace aiverse::render::shaders {
     "    float steps = clamp(ceil(spanPx * 0.5), 4.0, clamp(u_trace3.z, 4.0, 64.0));\n" \
     "    float dt = tEnd / steps;\n" \
     "    vec2 pix = floor(s0 * size);\n" \
-    "    float frame = mod(floor(u_camPos.w * 60.0), 64.0);\n" \
-    "    float jitter = fract(52.9829189 * fract(dot(pix + frame * 5.588238, vec2(0.06711056, 0.00583715))));\n" \
+    "    /* static interleaved-gradient offset: no white noise, no frame-to-frame shimmer without temporal resolve */\n" \
+    "    float jitter = fract(52.9829189 * fract(dot(pix, vec2(0.06711056, 0.00583715))));\n" \
     "    float prevT = 0.0, prevZ = z0;\n" \
     "    bool front = true;    // the last sample was in front of the depth buffer: the next one behind it is a crossing\n" \
     "    for (int i = 0; i < 64; ++i) {\n" \
@@ -186,19 +195,30 @@ namespace aiverse::render::shaders {
     "            bool hs;\n" \
     "            vec3 sh = ssrScene(huv, hs);\n" \
     "            float gap = dot(qh - sh, fwd);\n" \
+    "            float thick = u_trace3.y + abs(pz - prevZ) * 0.03125, plane = dot(sh - wpos, n), tol = 0.002 + 0.001 * z0;\n" \
     "            /* within the thickness, and in front of the tangent plane of the start: never the start surface itself */\n" \
-    "            if (!hs && gap < u_trace3.y + abs(pz - prevZ) * 0.03125 && dot(sh - wpos, n) > 0.002 + 0.001 * z0) {\n" \
+    "            if (!hs && gap < thick && plane > tol) {\n" \
     "                vec2 e = min(huv, 1.0 - huv);\n" \
     "                hit = smoothstep(0.0, 0.08, min(e.x, e.y)) * (1.0 - smoothstep(0.7, 1.0, dh / u_trace3.x));\n" \
-    "                vec3 col = ssrColor(huv);\n" \
+    "                /* uncertain hits (near the thickness limit, grazing the receiver plane at contacts) fade to the fallback instead of speckling */\n" \
+    "                hit *= (1.0 - smoothstep(0.5 * thick, thick, gap)) * smoothstep(tol, 4.0 * tol + 0.03, plane);\n" \
+    "                vec2 px = 0.75 / size;\n" \
+    "                vec3 col = ssrColorSoft(huv, px);\n" \
     "                float cone = rough * rough * dh * 0.5;   /* world radius of the glossy lobe at the hit */\n" \
     "                if (cone > 1e-3) {\n" \
     "                    vec3 side = normalize(cross(fwd, abs(fwd.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));\n" \
     "                    vec4 cs = u_viewProj * vec4(qh + side * cone, 1.0);\n" \
-    "                    float rad = min(length(cs.xy / max(cs.w, 1e-6) * 0.5 + 0.5 - huv), 0.04);\n" \
-    "                    float a = jitter * 6.2831853;\n" \
-    "                    vec2 o1 = vec2(cos(a), sin(a)) * rad, o2 = vec2(-o1.y, o1.x);\n" \
-    "                    col = (col * 2.0 + ssrColor(huv + o1) + ssrColor(huv - o1) + ssrColor(huv + o2 * 0.5) + ssrColor(huv - o2 * 0.5)) / 6.0;\n" \
+    "                    float rad = min(length(cs.xy / max(cs.w, 1e-6) * 0.5 + 0.5 - huv), 0.03);\n" \
+    "                    if (rad > 1.5 / size.x) {\n" \
+    "                        /* glossy lobe: 8 taps on a golden-angle spiral, each limited relative to the centre */\n" \
+    "                        float lim = max(2.0 * ssrLuma(col), 0.3), a = jitter * 6.2831853;\n" \
+    "                        vec3 acc = col * 2.0;\n" \
+    "                        for (int k = 0; k < 8; ++k) {\n" \
+    "                            float ang = a + float(k) * 2.3999632, r = rad * sqrt((float(k) + 0.5) / 8.0);\n" \
+    "                            acc += ssrTapLimit(ssrColor(huv + vec2(cos(ang), sin(ang)) * r), lim);\n" \
+    "                        }\n" \
+    "                        col = acc * 0.1;\n" \
+    "                    }\n" \
     "                }\n" \
     "                return col;\n" \
     "            }\n" \
@@ -227,6 +247,12 @@ namespace aiverse::render::shaders {
     "    float l = dot(c, float3(0.2126f, 0.7152f, 0.0722f));\n" \
     "    return l > 32.0f ? c * (32.0f / l) : c;\n" \
     "}\n" \
+    "static float ssrLuma(float3 c) { return dot(c, float3(0.2126f, 0.7152f, 0.0722f)); }\n" \
+    "static float3 ssrColorSoft(constant U1& f, texture2d<float> sc, sampler ss, float2 uv, float2 px) {\n" \
+    "    return 0.25f * (ssrColor(f, sc, ss, uv + px) + ssrColor(f, sc, ss, uv - px) +\n" \
+    "                    ssrColor(f, sc, ss, uv + float2(px.x, -px.y)) + ssrColor(f, sc, ss, uv + float2(-px.x, px.y)));\n" \
+    "}\n" \
+    "static float3 ssrTapLimit(float3 c, float lim) { float l = ssrLuma(c); return l > lim ? c * (lim / l) : c; }\n" \
     "static float3 ssrTrace(constant U1& f, texture2d<float> sc, sampler ss, depth2d<float> sdp, sampler sds, float3 wpos, float3 n, float3 V, float rough, thread float& hit) {\n" \
     "    hit = 0.0f;\n" \
     "    if (f.trace2.w < 0.5f) return float3(0.0f);\n" \
@@ -252,8 +278,7 @@ namespace aiverse::render::shaders {
     "    float steps = clamp(ceil(spanPx * 0.5f), 4.0f, clamp(f.trace3.z, 4.0f, 64.0f));\n" \
     "    float dt = tEnd / steps;\n" \
     "    float2 pix = floor(s0 * size);\n" \
-    "    float frame = fmod(floor(f.camPos.w * 60.0f), 64.0f);\n" \
-    "    float jitter = fract(52.9829189f * fract(dot(pix + frame * 5.588238f, float2(0.06711056f, 0.00583715f))));\n" \
+    "    float jitter = fract(52.9829189f * fract(dot(pix, float2(0.06711056f, 0.00583715f))));\n" \
     "    float prevT = 0.0f, prevZ = z0;\n" \
     "    bool front = true;\n" \
     "    for (int i = 0; i < 64; ++i) {\n" \
@@ -283,19 +308,27 @@ namespace aiverse::render::shaders {
     "            bool hs;\n" \
     "            float3 sh = ssrScene(f, sdp, sds, huv, hs);\n" \
     "            float gap = dot(qh - sh, fwd);\n" \
-    "            if (!hs && gap < f.trace3.y + abs(pz - prevZ) * 0.03125f && dot(sh - wpos, n) > 0.002f + 0.001f * z0) {\n" \
+    "            float thick = f.trace3.y + abs(pz - prevZ) * 0.03125f, plane = dot(sh - wpos, n), tol = 0.002f + 0.001f * z0;\n" \
+    "            if (!hs && gap < thick && plane > tol) {\n" \
     "                float2 e = min(huv, 1.0f - huv);\n" \
     "                hit = smoothstep(0.0f, 0.08f, min(e.x, e.y)) * (1.0f - smoothstep(0.7f, 1.0f, dh / f.trace3.x));\n" \
-    "                float3 col = ssrColor(f, sc, ss, huv);\n" \
+    "                hit *= (1.0f - smoothstep(0.5f * thick, thick, gap)) * smoothstep(tol, 4.0f * tol + 0.03f, plane);\n" \
+    "                float2 px = 0.75f / size;\n" \
+    "                float3 col = ssrColorSoft(f, sc, ss, huv, px);\n" \
     "                float cone = rough * rough * dh * 0.5f;\n" \
     "                if (cone > 1e-3f) {\n" \
     "                    float3 side = normalize(cross(fwd, abs(fwd.y) < 0.99f ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f)));\n" \
     "                    float4 cs = f.viewProj * float4(qh + side * cone, 1.0f);\n" \
-    "                    float rad = min(length(cs.xy / max(cs.w, 1e-6f) * 0.5f + 0.5f - huv), 0.04f);\n" \
-    "                    float a = jitter * 6.2831853f;\n" \
-    "                    float2 o1 = float2(cos(a), sin(a)) * rad, o2 = float2(-o1.y, o1.x);\n" \
-    "                    col = (col * 2.0f + ssrColor(f, sc, ss, huv + o1) + ssrColor(f, sc, ss, huv - o1) +\n" \
-    "                           ssrColor(f, sc, ss, huv + o2 * 0.5f) + ssrColor(f, sc, ss, huv - o2 * 0.5f)) / 6.0f;\n" \
+    "                    float rad = min(length(cs.xy / max(cs.w, 1e-6f) * 0.5f + 0.5f - huv), 0.03f);\n" \
+    "                    if (rad > 1.5f / size.x) {\n" \
+    "                        float lim = max(2.0f * ssrLuma(col), 0.3f), a = jitter * 6.2831853f;\n" \
+    "                        float3 acc = col * 2.0f;\n" \
+    "                        for (int k = 0; k < 8; ++k) {\n" \
+    "                            float ang = a + float(k) * 2.3999632f, r = rad * sqrt((float(k) + 0.5f) / 8.0f);\n" \
+    "                            acc += ssrTapLimit(ssrColor(f, sc, ss, huv + float2(cos(ang), sin(ang)) * r), lim);\n" \
+    "                        }\n" \
+    "                        col = acc * 0.1f;\n" \
+    "                    }\n" \
     "                }\n" \
     "                return col;\n" \
     "            }\n" \

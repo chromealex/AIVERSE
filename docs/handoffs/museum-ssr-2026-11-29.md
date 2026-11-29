@@ -1,3 +1,89 @@
+# Museum SSR + strobing fix — handoff 2026-11-29 (stage 2)
+
+Branch `museum/ssr` (worktree `/home/claude/wt-ssr`, build `/home/claude/build-ssr`, Linux x86_64,
+Release, `-DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_SPIRV_OPT=OFF`).
+Code commits **bd269e43a** (SSR fireflies, temporal default, no legacy scene jitter) and
+**44cde313d** (resolve before bloom, jitter-aware history, SSR tap floor); then merge of
+`origin/feature/material-showcase-20261129` (e2d597342, run.command/VIVID); this handoff follows.
+
+## 1. Pixelated / speckled floor reflections (LED strips, sphere contacts)
+Both SSR paths draw the museum floors: forward model SSR (`Shaders.h` `ssrTrace`, every PBR model
+with rough < 0.8 in `--profile full`) and, on top and much stronger, the PRISMA
+`screenSpaceReflections` pass (`kSsr`, recipe roughness 0.25, reflectance 0.9 x fresnel).
+Root causes: (a) the glossy cone took 5 taps rotated per pixel; one tap on an HDR strip (luma up
+to the 32 clamp) outweighed the rest -> white fireflies and the "dust" cloud around streaks;
+(b) PRISMA ray jitter was white noise (`pxHash`), both paths re-seeded it per frame although
+temporal resolve was off -> shimmer; (c) binary accept/reject at the thickness limit and at the
+receiver plane (sphere contacts) -> sparkle; (d) forward rays used the normal-mapped normal ->
+neighbouring pixels scattered.
+Fix (GLSL + MSL forward, PRISMA single source): 2x2 energy-preserving colour footprint;
+8-tap golden-angle cone with each tap limited to max(2 x centre luma, 0.3); soft hit confidence;
+static interleaved-gradient jitter; models trace along mix(geometric, mapped, 0.35) with the
+removed detail added to the cone roughness. A Karis 1/(1+luma) weighting was tried first and
+removed the strip reflections entirely (thin strip always shares the footprint with dark texels).
+
+Cyan blob at the left edge of camera 0 (f_hall1.png): the `NeonCube` exhibit (`NeonCyan`,
+emissive strength 14, with cyan point light materials-3 at (13.0, 0.45, 0.2)) cut by the frame
+edge plus its bloom. Intended exhibit, not a bug; not changed (reframe camera 0 if unwanted).
+
+## 2. Whole-frame strobing (coordinator request)
+- `PrismaScreenLighting::jittered()` no longer applies Halton jitter to the scene camera (legacy
+  history kept only for lighting noise).
+- `AIVERSE_PRISMA_TEMPORAL` is now a kill switch (`prismaOptIn`, like DoF/motion blur): an
+  authored `temporalResolve` runs by default on HDR High. Jitter/upscale remain opt-in.
+- Why T1+J1 was worse than T1: bloom, lens flare, streaks, halation, tilt-shift and sun shafts
+  read the UNRESOLVED jittered frame (they ran before the resolve) -> strobing halos. The resolve
+  block moved before them (after shutter blur and DoF). History is not sampled by later passes.
+- `kTemporalResolve` with jitter: history inside the current 3x3 depth range kept; depth-edge
+  distrust only under real motion; colour confidence only for big outliers.
+- PRISMA SSR jitter static (`p2.w = 0`).
+
+Flicker (coordinator metric, `/tmp/ssr-tools/flicker.py`: mean |a-2b+c| over 16 frames; GL
+llvmpipe under xvfb, 960x540, `--motion-yaw 0.0004` for move):
+
+| | cam 0 still | cam 0 move | cam 12 still | cam 12 move |
+|---|---|---|---|---|
+| before, default (legacy jitter) | 1.636 | 1.694 | 1.876 | 1.917 |
+| before, TEMPORAL=1 JITTER=1 | 1.941 | 1.950 | 1.628 | 1.649 |
+| after, default (temporal, no jitter) | **0.720** | **0.885** | **0.791** | 1.137 |
+| after, JITTER=1 | 0.876 | 1.048 | 0.978 | **1.105** |
+
+Flicker-pixel share (d2>12 and >1.5|c-a|), cam 0 still: 0.0095 -> 0.0001 (default).
+After the bloom reorder the T1+J1 residual is at geometric edges (sphere silhouettes, strip
+edges), not in halos; temporal without jitter stays the best default on this metric, so jitter
+remains opt-in. temporal_noise.py style mean frame difference, cam 0 1080p still+yaw (SSR change
+only, before the temporal work): full 0.944 -> 0.850.
+
+## Evidence
+- `docs/evidence/museum-ssr-20261129/`: `gl-before-after-c0.jpg` (final), `gl-before-after-c15.jpg`
+  and `gl-before-after-c0_right.jpg` (SSR stage 1 of this session, tap floor 1.0),
+  `vulkan-after-c15.jpg` (lavapipe, final), `gl-after-c0-full.jpg`.
+- Full frames: `/tmp/ssr-work/before/c0.png`, `c15.png`; `/tmp/ssr-work/after2/`, `final2/c0.ppm`,
+  `vk2/c15.ppm`; sequences `/tmp/ssr-work/f/*` (before_*, after_*, final_*).
+- Scene for tests: `/tmp/ssr-work/scene` (museum_showcase.py, strata.json disabled,
+  geometryScene/streaming/terra placeholders removed; Vulkan run also without `vivid`).
+
+## Tests really run
+- `ctest -R "prisma|ssr|camera_temporal|camera_hdr"`: 9/9 passed (ssr_shader_compile now also
+  compiles the PRISMA temporal resolve and checks GLSL/MSL source contracts, 48 PASS lines).
+- GL llvmpipe and Vulkan lavapipe 1080p stills cam 0/15 (`--profile full`, `AIVERSE_POSTFX=high`),
+  looked at. Vulkan with VIVID fails at load ("VIVID CPU actor: invalid vertex stream") with the
+  OLD binary too: pre-existing, not from this branch.
+
+## Not run
+- **Metal / MSL not compiled** (no Metal toolchain here). Check the renderbench log on the Mac for
+  model/lit/PRISMA SSR or temporal shader errors.
+- GPU HdrScene tests (`tests/render/HdrScene.h` legacy/temporal probes), merged-tree Mac quick
+  gate, Windows, Web, mobile. Default temporal now changes every HDR-High project that authors
+  `temporalResolve`: watch the Mac quick gate for expectations of the old opt-in.
+
+## Next
+Mac: `demos/museum/run.command stills` + walk, check reflections in halls 1/6, the strobing metric
+for cams 0/12 with and without `AIVERSE_PRISMA_JITTER=1`; if jitter is wanted by default, look at
+the edge residual (SMAA after TAA, history clamp at silhouettes).
+
+---
+
 # Museum SSR fix — handoff 2026-11-29
 
 Branch `museum/ssr` (worktree `/home/claude/wt-ssr`), based on `feature/material-showcase-20261129`
