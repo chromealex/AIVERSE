@@ -168,6 +168,9 @@ public:
     // True only while the post chain is accumulating a reprojection-validated HDR history.
     // Shadow sample scrambling must never be enabled without a temporal resolve pass.
     virtual bool temporalShadowResolve() const { return false; }
+    // True while the post chain resolves the final HDR colour temporally (canonical temporal resolve):
+    // stochastic screen-space terms (SSR ray offsets) may then vary per frame and be averaged.
+    virtual bool temporalColorResolve() const { return false; }
     virtual bool wantsMaterialReceiverPass() const { return false; }
     virtual gfx::PassDesc materialReceiverPass(int,int) { return {}; }
     virtual void materialReceiverPublished(gfx::TextureHandle,int,int) {}
@@ -1951,6 +1954,7 @@ private:
     int ssrSteps_ = 32;
     float ssrFrameDistance_ = 48.f, ssrFrameThickness_ = 0.6f;   // this frame (PRISMA effect or the above)
     int ssrFrameSteps_ = 32;
+    uint32_t ssrFrameSeed_ = 0;   // per-frame SSR ray-offset seed (temporal colour resolve only)
     bool hdrFrame_ = false;
     HeightField heightField_;
     struct SceneTarget { int w = 0, h = 0; bool hdr = false; gfx::TextureHandle color, depth; uint64_t lastUse = 0; };

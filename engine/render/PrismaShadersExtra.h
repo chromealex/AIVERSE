@@ -135,7 +135,8 @@ inline const char* kAoApply = R"(
 // reflected), TEX1 = device depth (transparent objects that write depth after blending included).
 // p0 = (intensity, maxDistance, thickness, steps)
 // p1 = (minNormalY, fresnel, edgeFade, refine steps)
-// p2 = (1/depth width, 1/depth height, roughness, jitter frame index: 0 = static pattern)
+// p2 = (1/depth width, 1/depth height, roughness, jitter frame index: 0 = static pattern, set
+// per frame only while the canonical temporal resolve averages it)
 // The ray is clipped in front of the camera and to the screen, then marched in equal screen steps
 // (perspective-correct) from a static per-pixel interleaved-gradient offset (no shimmer): no slices.
 // A hit is a crossing from in front of the depth buffer to behind it, refined by bisection and
@@ -180,8 +181,8 @@ inline const char* kSsr = R"(
     float cosTheta = clamp(dot(N, V), 0.0, 1.0);
     float schlick = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
     float reflectance = p0.x * mix(1.0, schlick, p1.y);
-    // Interleaved gradient noise (not white noise), static per pixel (p2.w = 0 from Prisma.cpp), so a
-    // still or slowly moving camera does not shimmer.
+    // Interleaved gradient noise (not white noise): static per pixel without temporal resolve
+    // (p2.w = 0, no shimmer), per frame with it so thin bright objects average smoothly.
     vec2 jp = floor(s / e) + vec2(p2.w * 5.588238, p2.w * 5.588238);
     float jitter = fract(52.9829189 * fract(dot(jp, vec2(0.06711056, 0.00583715))));
     P += N * (viewDist * 0.002);
@@ -245,7 +246,7 @@ inline const char* kSsr = R"(
                 hitD = length(H - P);
                 // Uncertain hits (near the thickness limit, grazing the receiver plane at contacts)
                 // fade to the scene colour instead of speckling.
-                hitConf = (1.0 - smoothstep(0.5 * thick, thick, gap)) * smoothstep(tol, 4.0 * tol + 0.03, plane);
+                hitConf = (1.0 - smoothstep(thick - 0.85 * p0.z, thick, gap)) * smoothstep(tol, 4.0 * tol + 0.03, plane);
                 break;
             }
         }

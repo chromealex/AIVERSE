@@ -4370,6 +4370,23 @@ Flicker (coordinator metric: mean |a-2b+c| over 16 frames, lower is better; GL l
 
 Handoff: `docs/handoffs/museum-ssr-2026-11-29.md`.
 
+### Stage 99.4 — glossy band of a thin emissive rail (2026-11-29)
+
+Metal report: on the terrace (camera `Terrace`) the polished parapet/floor showed a wide white
+band with checkerboard, stair-step edges, mistaken for a sunlit patch. It is the forward model
+SSR (`ssrTrace`) reflecting the parapet's HDR LED rail (switching off the sun or the PRISMA SSR
+pass did not remove it; switching off model SSR did). Causes: (1) the static ray offset made
+the detection of the thin rail a fixed per-pixel dither that the temporal resolve could not
+average; (2) a ray that passes BEHIND the thin rail was accepted at full weight up to the
+authored thickness (0.15 m + step slack), fattening the rail into a wide hard-edged band.
+- Per-frame ray offset only while the canonical temporal resolve runs
+  (`PostProcess::temporalColorResolve`, implemented by Prisma, forwarded by
+  PrismaScreenLighting/LumaWeave; Renderer3D puts the seed in `fract(trace3.z)`; PRISMA `p2.w`);
+  static otherwise.
+- Hit confidence fades from the bisection residual over 85 % of the authored thickness
+  (`1 - smoothstep(thick - 0.85 T, thick, gap)`), GLSL, MSL and PRISMA.
+The sun shadow (`shadowAtSurface` slope bound, 9fca01a02) is not involved.
+
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)
 
 SpectraGpuVolumeRenderer.h + SpectraVolumeRenderShaders.h consume current GpuGasGrid cells and solid mask directly, no CPU voxel readback. Compute uses existing TextureResources layout, separate RGBA16F storage output, matching opaque scene depth/color, inverse VP reconstruction and AABB clipping, camera-inside/ortho-compatible ray construction, trilinear fields, Beer-Lambert extinction, HDR temperature emission, ambient/sun Henyey-Greenstein scattering and bounded density self-shadowing, up to four explicit point lights. Bounds: 128 primary steps, 8 shadow steps, <=4,194,304 pixels; one volume per dispatch. Canonical Device ledger output (8 B/pixel) and fence retirement. PRISMA generic frame/view-scoped one-shot SceneHdrContributor callback after local fog before metering/bloom/tonemap; host owns renderer, no PRISMA volume shader or effect duplicate. HDR-capable native Metal/Vulkan only; no silent LDR fallback, no automatic host/Studio wiring yet, no scene shadow-map sampling, no unified overlapping media, no transparent-depth correctness or performance claims. Existing allocator fixture sources test HDR emission >1, opaque clipping, empty grid, allocation return and Vulkan shader compilation. CMake/CTest/shader/real GPU/visual acceptance NOT RUN. Next unified volume graph and Studio/scene host integration.

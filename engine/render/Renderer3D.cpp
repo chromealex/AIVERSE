@@ -817,7 +817,10 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
          (traceActive() ? (modelReflections_ ? 2.0f : 1.0f) : 0.25f) : 0.0f);
     f.trace3[0] = ssrFrameDistance_;     // SSR march distance (world)
     f.trace3[1] = ssrFrameThickness_;    // thickness: a ray passing further behind a surface is a miss (thin objects)
-    f.trace3[2] = float(ssrFrameSteps_); // equal screen steps (+6 bisections)
+    // equal screen steps (+6 bisections); the fraction carries the per-frame SSR ray-offset seed (1/64 units)
+    // when a temporal colour resolve averages it, else 0 (static pattern: no shimmer without history)
+    f.trace3[2] = float(ssrFrameSteps_) +
+        (post_ && post_->temporalColorResolve() ? float(ssrFrameSeed_++ % 64u) / 64.0f : 0.0f);
     f.trace3[3] = 0.08f;    // terrain shadow ray bias above the receiver (avoids self-shadowing on slopes)
     put3(f.sunColor, lighting.sunColor, 1);
     put3(f.skyColor, lighting.skyColor, lighting.tonemap ? 1.0f : 0.0f);   // w: tonemap switch of the lit shaders

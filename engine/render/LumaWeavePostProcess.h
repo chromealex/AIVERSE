@@ -294,6 +294,7 @@ public:
         return downstream_.screenReflectionRay(maxDistance,thickness,steps);
     }
     bool temporalShadowResolve() const override {return downstream_.temporalShadowResolve();}
+    bool temporalColorResolve() const override {return downstream_.temporalColorResolve();}
 
     bool wantsMaterialReceiverPass() const override {
         return frame_.eligible && !legacyConflict() &&

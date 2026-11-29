@@ -70,10 +70,15 @@ int main() {
     const std::string msl = shaders::kLitMSL, prismaSsr = prisma::kSsr, prismaHelpers = prisma::kSsrHelpers;
     require(lit.find("ssrColorSoft(huv, px)") != std::string::npos && msl.find("ssrColorSoft(f, sc, ss, huv, px)") != std::string::npos,
             "forward SSR reads a 2x2 footprint (GLSL + MSL)");
+    require(lit.find("smoothstep(thick - 0.85 * u_trace3.y, thick, gap)") != std::string::npos &&
+            msl.find("smoothstep(thick - 0.85f * f.trace3.y, thick, gap)") != std::string::npos &&
+            prismaSsr.find("smoothstep(thick - 0.85 * p0.z, thick, gap)") != std::string::npos,
+            "SSR: a ray passing behind a thin object fades over the authored thickness (GLSL, MSL, PRISMA)");
     require(lit.find("smoothstep(tol, 4.0 * tol + 0.03, plane)") != std::string::npos &&
             msl.find("smoothstep(tol, 4.0f * tol + 0.03f, plane)") != std::string::npos, "forward SSR fades uncertain hits (GLSL + MSL)");
-    require(lit.find("pix + frame") == std::string::npos && msl.find("pix + frame") == std::string::npos && lit.find("ssrTrace") != std::string::npos,
-            "forward SSR jitter is static (no per-frame shimmer)");
+    require(lit.find("float frame = fract(u_trace3.z) * 64.0;") != std::string::npos &&
+            msl.find("float frame = fract(f.trace3.z) * 64.0f;") != std::string::npos,
+            "forward SSR jitter seed comes only from the renderer (static without temporal resolve)");
     require(prismaHelpers.find("pxSsrTapLimit") != std::string::npos && prismaSsr.find("hitConf") != std::string::npos &&
             prismaSsr.find("pxHash") == std::string::npos, "PRISMA SSR: tap limit, hit confidence, no white-noise jitter");
     check("lit (water SSR)", shaders::kLitVS, lit);

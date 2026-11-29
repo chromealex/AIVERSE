@@ -1978,9 +1978,10 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 put(x.p0, r->get("intensity"), r->get("maxDistance"), r->get("thickness"),
                     std::min(r->get("steps"), float(plan.maxSteps)));
                 put(x.p1, r->get("minNormalY"), r->get("fresnel"), r->get("edgeFade"), float(plan.refine));
-                // Static ray jitter (p2.w = 0): a per-frame pattern shimmers wherever the temporal
-                // neighbourhood clamp keeps the current frame (thin bright lines), even with TAA on.
-                put(x.p2, 1.0f / float(w), 1.0f / float(h), r->get("roughness"), 0.0f);
+                // Ray jitter varies per frame only when the canonical temporal resolve averages it
+                // (thin bright objects then resolve to a smooth reflection); otherwise static.
+                put(x.p2, 1.0f / float(w), 1.0f / float(h), r->get("roughness"),
+                    canonicalTemporalRequested() ? float(frame_ % 64) : 0.0f);
                 const int before = stats_.passes;
                 draw(set, reflected, pipes_[kSsr], &x, sizeof x, {{0, scene.tex}, {1, depthTex}});
                 if (stats_.passes > before) { scene = reflected; ssrEncoded = true; }

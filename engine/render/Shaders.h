@@ -102,8 +102,9 @@ namespace aiverse::render::shaders {
 // glossy PBR models (ssrTrace with the material roughness). The main pass is split: opaque into a
 // colour + depth target, a depth-restoring blit, then the SSR receivers and the rest on top (no
 // feedback). The reflected ray is clipped to the viewport and marched in equal SCREEN steps
-// (u_trace3.z, at most 64, perspective-correct depth) from a static per-pixel interleaved-gradient
-// offset (no white noise, no frame-to-frame shimmer when temporal resolve is off): no geometric slices. A hit is a crossing from in front of the depth
+// (floor(u_trace3.z), at most 64, perspective-correct depth) from a per-pixel interleaved-gradient
+// offset: static without a temporal colour resolve (no shimmer), per frame with it (seed in
+// fract(u_trace3.z)) so thin bright objects average to a smooth reflection: no geometric slices. A hit is a crossing from in front of the depth
 // buffer to behind it, refined by 6 bisections and accepted when the ray is within u_trace3.y
 // (world thickness) behind that surface and in front of the start's tangent plane (no self hits on
 // convex objects or the floor the ray leaves). Rays that pass behind an object keep marching (no
@@ -161,11 +162,13 @@ namespace aiverse::render::shaders {
     "    vec2 size = vec2(textureSize(" DEPTH ", 0));\n" \
     "    float spanPx = length(dir * size) * max(tEnd, 0.0);\n" \
     "    if (spanPx < 2.0) return vec3(0.0);\n" \
-    "    float steps = clamp(ceil(spanPx * 0.5), 4.0, clamp(u_trace3.z, 4.0, 64.0));\n" \
+    "    float steps = clamp(ceil(spanPx * 0.5), 4.0, clamp(floor(u_trace3.z), 4.0, 64.0));\n" \
     "    float dt = tEnd / steps;\n" \
     "    vec2 pix = floor(s0 * size);\n" \
-    "    /* static interleaved-gradient offset: no white noise, no frame-to-frame shimmer without temporal resolve */\n" \
-    "    float jitter = fract(52.9829189 * fract(dot(pix, vec2(0.06711056, 0.00583715))));\n" \
+    "    /* interleaved-gradient offset: static without temporal resolve (no shimmer); with it, the seed in the */\n" \
+    "    /* fraction of u_trace3.z varies per frame so thin bright objects (LED rails) average to a smooth band */\n" \
+    "    float frame = fract(u_trace3.z) * 64.0;\n" \
+    "    float jitter = fract(52.9829189 * fract(dot(pix + frame * 5.588238, vec2(0.06711056, 0.00583715))));\n" \
     "    float prevT = 0.0, prevZ = z0;\n" \
     "    bool front = true;    // the last sample was in front of the depth buffer: the next one behind it is a crossing\n" \
     "    for (int i = 0; i < 64; ++i) {\n" \
@@ -200,8 +203,10 @@ namespace aiverse::render::shaders {
     "            if (!hs && gap < thick && plane > tol) {\n" \
     "                vec2 e = min(huv, 1.0 - huv);\n" \
     "                hit = smoothstep(0.0, 0.08, min(e.x, e.y)) * (1.0 - smoothstep(0.7, 1.0, dh / u_trace3.x));\n" \
-    "                /* uncertain hits (near the thickness limit, grazing the receiver plane at contacts) fade to the fallback instead of speckling */\n" \
-    "                hit *= (1.0 - smoothstep(0.5 * thick, thick, gap)) * smoothstep(tol, 4.0 * tol + 0.03, plane);\n" \
+    "                /* uncertain hits fade to the fallback instead of speckling: a ray that only passes BEHIND a thin */\n" \
+    "                /* object (gap beyond the bisection residual) fades over the authored thickness, so a thin bright */\n" \
+    "                /* rail is not fattened into a wide stippled band; grazing the receiver plane at contacts fades too */\n" \
+    "                hit *= (1.0 - smoothstep(thick - 0.85 * u_trace3.y, thick, gap)) * smoothstep(tol, 4.0 * tol + 0.03, plane);\n" \
     "                vec2 px = 0.75 / size;\n" \
     "                vec3 col = ssrColorSoft(huv, px);\n" \
     "                float cone = rough * rough * dh * 0.5;   /* world radius of the glossy lobe at the hit */\n" \
@@ -275,10 +280,11 @@ namespace aiverse::render::shaders {
     "    float2 size = float2(float(sdp.get_width()), float(sdp.get_height()));\n" \
     "    float spanPx = length(dir * size) * max(tEnd, 0.0f);\n" \
     "    if (spanPx < 2.0f) return float3(0.0f);\n" \
-    "    float steps = clamp(ceil(spanPx * 0.5f), 4.0f, clamp(f.trace3.z, 4.0f, 64.0f));\n" \
+    "    float steps = clamp(ceil(spanPx * 0.5f), 4.0f, clamp(floor(f.trace3.z), 4.0f, 64.0f));\n" \
     "    float dt = tEnd / steps;\n" \
     "    float2 pix = floor(s0 * size);\n" \
-    "    float jitter = fract(52.9829189f * fract(dot(pix, float2(0.06711056f, 0.00583715f))));\n" \
+    "    float frame = fract(f.trace3.z) * 64.0f;\n" \
+    "    float jitter = fract(52.9829189f * fract(dot(pix + frame * 5.588238f, float2(0.06711056f, 0.00583715f))));\n" \
     "    float prevT = 0.0f, prevZ = z0;\n" \
     "    bool front = true;\n" \
     "    for (int i = 0; i < 64; ++i) {\n" \
@@ -312,7 +318,7 @@ namespace aiverse::render::shaders {
     "            if (!hs && gap < thick && plane > tol) {\n" \
     "                float2 e = min(huv, 1.0f - huv);\n" \
     "                hit = smoothstep(0.0f, 0.08f, min(e.x, e.y)) * (1.0f - smoothstep(0.7f, 1.0f, dh / f.trace3.x));\n" \
-    "                hit *= (1.0f - smoothstep(0.5f * thick, thick, gap)) * smoothstep(tol, 4.0f * tol + 0.03f, plane);\n" \
+    "                hit *= (1.0f - smoothstep(thick - 0.85f * f.trace3.y, thick, gap)) * smoothstep(tol, 4.0f * tol + 0.03f, plane);\n" \
     "                float2 px = 0.75f / size;\n" \
     "                float3 col = ssrColorSoft(f, sc, ss, huv, px);\n" \
     "                float cone = rough * rough * dh * 0.5f;\n" \
