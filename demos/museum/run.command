@@ -25,10 +25,11 @@ exec > >(tee -a "$OUT/museum-run.log" "$HERE/run.log") 2>&1
 if [ "$(git -C "$SRC" config --get core.sparseCheckout)" = true ]; then git -C "$SRC" sparse-checkout disable || exit 1; fi
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 
-# Regenerate when the generator (or a room content module) is newer than the scene; the TerraWeave
-# export (scene/terra) and the STRATA cook (scene/strata/cooked) are kept.
+# Regenerate when the generator (or a room content module) is newer than the scene, or when the scene
+# predates content streaming (no "streaming" block); scene/terra and scene/strata/cooked are kept.
 NEWER=""
 [ -f "$SCENE/scene.json" ] && NEWER="$(find "$SRC/tools/renderbench" \( -name 'museum_*.py' -o -path '*museum_rooms/*.py' -o -name material_showcase.py \) -newer "$SCENE/scene.json" | head -1)"
+[ -f "$SCENE/scene.json" ] && ! grep -q '"streaming"' "$SCENE/scene.json" && NEWER="${NEWER:-no streaming block}"
 if [ ! -f "$SCENE/scene.json" ] || [ -n "$NEWER" ]; then
   echo "--- generating the museum ${NEWER:+(changed: $NEWER)}"
   python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }

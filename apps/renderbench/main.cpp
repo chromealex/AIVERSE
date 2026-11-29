@@ -8,7 +8,7 @@ int aiverseMain(int argc,char** argv) {
         aiverse::platform::AppCallbacks cb;
         cb.init=[&](aiverse::gfx::Device& d){device=&d;bench.init(d);};
         cb.frame=[&](aiverse::gfx::Device& d,double){bench.draw(d);if(bench.done)aiverse::platform::requestQuit();};
-        cb.event=[&](const aiverse::platform::Event& e){bench.walkEvent(e);};
+        cb.event=[&](const aiverse::platform::Event& e){bench.walkEvent(e);bench.streaming.event(e);};
         cb.shutdown=[&]{bench.shutdown(*device);};
         aiverse::platform::run(c,cb);return bench.failed?1:0;
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}

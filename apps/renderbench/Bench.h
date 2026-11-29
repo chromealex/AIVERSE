@@ -18,6 +18,7 @@
 #include "WalkBar.h"
 #include "WalkTimeOfDay.h"
 #include "WalkSwitches.h"
+#include "BenchStreaming.h"
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
 #include <chrono>
@@ -272,6 +273,7 @@ struct Bench {
         if(timeOfDay.update(dt))applyTimeOfDay(timeOfDay.now);
     }
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
+    BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
     std::vector<std::string> cameraNames;
@@ -357,7 +359,8 @@ struct Bench {
             const bool collectShadows=bakePointShadows&&options.readLightCache.empty();
             if(config.has("sunStudy")&&!collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
             if(collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
-            additions.load(d,config,warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
+            streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
+            additions.load(d,streaming.residentConfig(config),warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
             const size_t primaryLightCount=additions.lights.size();
             recipeLightBase=primaryLightCount-std::min(primaryLightCount,config["pointLights"].size());
             if(config.has("staticPointBounce")&&!bakePointShadows&&options.profile!="low")throw std::runtime_error("staticPointBounce requires static point shadows");
@@ -458,9 +461,10 @@ struct Bench {
                 StaticShadowGeometry collision;appendShadowGeometry(collision,*model);
                 walk.initialize(config["walk"],collision,cameras.front().fovY);
                 walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
+                walkEye=walk.flyEye;
                 report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
             }
-            if(config.has("geometryScene")) {
+            if(config.has("geometryScene")&&!streaming.streamsGeometryScene) {
                 // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
                 std::string text;const auto file=config.getStr("geometryScene");
                 if(!platform::readContentFile(file,text))throw std::runtime_error("geometryScene: cannot read "+file);
@@ -591,7 +595,13 @@ struct Bench {
         if(tags.size()>=3){if(ms(lastProgress,Clock::now())>30000)fail("GPU timer completion timeout");else std::this_thread::sleep_for(std::chrono::milliseconds(1));return;}
         const bool measuring=options.previewSeconds<=0&&view<int(cameras.size())&&frame>=options.warmup&&frame<options.warmup+options.samples;
         const int ci=std::min(view,int(cameras.size())-1);
-        const auto start=Clock::now();if(ownsFrame)d.beginFrame(width,height);const auto encodeStart=Clock::now();
+        const auto start=Clock::now();if(ownsFrame)d.beginFrame(width,height);
+        try {   // streaming residency inside the GPU frame, before any encoding; a new view starts complete
+            const auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
+            if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
+            else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
+        } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
+        const auto encodeStart=Clock::now();
         try {
             luma.update(d);
             if(animatedGeometry.enabled && (lightingPoseView!=view || lightingPoseFrame!=frame)) {
@@ -647,6 +657,7 @@ struct Bench {
         if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;renderer.drawModel(md);
         if(hasGeometryScene)geometryScene.draw(renderer);
+        streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);
         water.draw(renderer);
         additions.draw(renderer,animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f,options.profile!="low" && !luma.enabled);
         auto pass=output;auto clear=clearColor;pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
@@ -788,6 +799,7 @@ struct Bench {
         if(!luma.shutdown(d))fail("Luma GPU idle teardown failed");
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
         if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}
+        streaming.shutdown(d);report.set("streaming",streaming.report());
         report.set("dynamicGiConvergenceMs",Json::number(dynamicGi.convergenceMs));
         report.set("gpuTimingSupported",Json::fromBool(gpuSupported));
         report.set("complete",Json::fromBool(done&&!failed));

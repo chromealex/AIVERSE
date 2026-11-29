@@ -39,7 +39,7 @@ Double-click `run.command` (macOS, Metal). The first run configures a KINGSTON b
 (several minutes; later loads take under a second), renders the stills and opens the museum.
 
 Controls: click the window to capture the mouse · WASD walk · Shift run · Space jump ·
-F fly (E / Q up and down, F again to land) · Esc releases the mouse, Esc again quits.
+F fly (E / Q up and down, F again to land) · G streaming overlay · Esc releases the mouse, Esc again quits.
 
 Time of day: the bar at the bottom of the window has four buttons, **Утро · Morning**, **День · Day**,
 **Вечер · Evening**, **Ночь · Night**, also on keys **1 2 3 4** (keys work while the mouse is captured;
@@ -79,6 +79,26 @@ Modes (`./run.command <mode>` or a `.mode` file): `walk`, `stills`, `tour`, `wal
 - Lighting: point lights in the static light grid with baked cube shadows (≤ 32 lights) instead of
   Luma. Luma's screen-space light buffer is capped at 32–64 k pixels (1/8 of 1080p), which looked
   pixelated and shimmered while moving; the grid is per-pixel at full resolution.
+
+## Content streaming
+
+The halls are not loaded at start. Each hall is a streaming cell (`"streaming"` in `scene.json`,
+written by the generator): its high-poly detail (`detail_<hall>.gltf` with its textures) and, in
+hall 5, the whole STRATA GeometryScene are decoded on a worker when the visitor comes within
+26 m (30 m for STRATA) of the hall, published on the render thread, and freed (after the GPU
+finished with them) beyond 34 m (38 m). A hall is seen only through its door, so from behind the
+door's plane (another hall above or below) it counts as invisible and is released. Movement is
+predicted 1.5 s ahead. While walking the content is resident before the door comes into view; in
+fly mode (F) fly up out of the oculus or behind a hall to watch halls go and come back.
+
+G shows a beacon above every door (grey unloaded, amber loading, green resident, red failed), the
+per-hall state and megabytes in the window title, and prints a table to the terminal. The run
+report (`walk` / `walktest` JSON) has `streaming`: per-hall state, loads, load times, resident
+and peak bytes, frames in which a non-resident hall was inside the view frustum (walking must
+be 0), and every event. `AIVERSE_STREAMING=off` loads everything at start (A/B).
+
+Not streamed: the architecture (`museum.gltf`, incl. hall props such as plinths and the Cornell
+box): it is the collision mesh and the input of the baked point shadows, light grid and dynamic GI.
 
 ## Verified
 
