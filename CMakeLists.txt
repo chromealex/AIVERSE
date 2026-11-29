@@ -3869,6 +3869,11 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     target_include_directories(aiverse_static_light_grid_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     aiverse_keep_test_asserts(aiverse_static_light_grid_test)
     add_test(NAME static_light_grid COMMAND aiverse_static_light_grid_test)
+    add_executable(aiverse_walk_controls_test tests/render/WalkControls.cpp)   # renderbench --walk time of day + light switches
+    target_include_directories(aiverse_walk_controls_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_walk_controls_test PRIVATE aiverse_engine)
+    aiverse_keep_test_asserts(aiverse_walk_controls_test)
+    add_test(NAME walk_controls COMMAND aiverse_walk_controls_test)
     add_executable(aiverse_camera_tour_test tests/render/CameraTour.cpp)
     target_link_libraries(aiverse_camera_tour_test PRIVATE aiverse_engine)
     aiverse_keep_test_asserts(aiverse_camera_tour_test)
@@ -3880,7 +3885,8 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE BENCH_REV OUTPUT_STRIP_TRAILING_WHITESPACE)
     add_executable(aiverse_renderbench apps/renderbench/main.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_renderbench PRIVATE aiverse_runtime)
-    target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_REVISION="${BENCH_REV}" AIVERSE_BENCH_BUILD="${CMAKE_BUILD_TYPE}")
+    target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_REVISION="${BENCH_REV}" AIVERSE_BENCH_BUILD="${CMAKE_BUILD_TYPE}"
+        AIVERSE_BENCH_ENGINE_ASSETS="${AIVERSE_ENGINE_ASSETS}")   # --walk control bar: engine UI font
     if(TARGET aiverse_physics)   # --walk: engine kinematic character over the scene geometry
         target_link_libraries(aiverse_renderbench PRIVATE AIVERSE::physics)
         target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_WALK=1)

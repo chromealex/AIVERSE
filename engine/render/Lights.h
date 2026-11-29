@@ -116,6 +116,10 @@ public:
     // Optional baked opaque point shadows. Low/LDR keep the existing bounded dynamic path.
     bool setStaticPointLights(const std::vector<PointLight>& lights, float cellSize=2, const std::vector<StaticPointShadow>* shadows=nullptr, const StaticDiffuseField* diffuse=nullptr);
     bool setStaticLightGrid(const StaticLightGrid& grid);
+    // Re-uploads only the atlas rows holding `changedTexels` of a grid already passed to
+    // setStaticLightGrid (same layout), e.g. after StaticLightGrid::setLightScale. No rebake; baked
+    // shadows stay. Falls back to a full upload when the backend rejects region updates.
+    bool updateStaticLightGrid(const StaticLightGrid& grid, const std::vector<uint32_t>& changedTexels);
     void setIndirectQuality(IndirectQuality q) { indirectQuality_=q; }
     bool setStaticRadiance(float3 points, float3 sun, float3 sky);
     bool staticPointLightsActive() const { return staticGrid_.valid() && linearScene_ && (quality_ == LightQuality::High || (quality_ == LightQuality::Medium && indirectQuality_ == IndirectQuality::Mobile)); }

@@ -41,6 +41,24 @@ Double-click `run.command` (macOS, Metal). The first run configures a KINGSTON b
 Controls: click the window to capture the mouse · WASD walk · Shift run · Space jump ·
 F fly (E / Q up and down, F again to land) · Esc releases the mouse, Esc again quits.
 
+Time of day: the bar at the bottom of the window has four buttons, **Утро · Morning**, **День · Day**,
+**Вечер · Evening**, **Ночь · Night**, also on keys **1 2 3 4** (keys work while the mouse is captured;
+release the mouse with Esc to click the buttons — a click on the bar never starts mouse look). A switch
+blends in 1.5 s: sun direction, colour and intensity, sky/ground ambient, physical sky (it follows the
+sun; sun radiance and cloud coverage per preset), volumetric shafts (density and tint) and the dynamic
+GI sun/sky (re-traced after each switch, the light builds up again over a few seconds). At night a
+moon-level light from above remains; the LED slots, point lights and emissive materials
+(`nightGlow`) light the halls. Presets are data: `demos/museum/time-of-day.json`, referenced from
+`scene.json` `walk.timeOfDay` (`run.command` adds the reference; an inline object works too).
+
+Light switches: a switch plate beside every hall entrance. Look at it from up to 1.5 m (a dot marks
+the centre of the view while the mouse is captured) and the hint **E — свет** appears; **E** or a
+left click toggles it (in fly mode only the click, E flies up). The rocker flips, the room's point
+lights fade off/on in 0.3 s and its LED strips dim with them. Point lights stay in the static light
+grid with their baked shadows: only their radiance records are rewritten and re-uploaded
+(`StaticLightGrid::setLightScale`, `LightSystem::updateStaticLightGrid`). Dynamic GI re-traces the
+room's bounce after each toggle. Data: `scene.json` `walk.switches` (written by the generator).
+
 Modes (`./run.command <mode>` or a `.mode` file): `walk`, `stills`, `tour`, `walktest`
 (autopilot up the ramp into hall 2, reports the final position), `diag` (16-frame temporal noise).
 
@@ -76,4 +94,4 @@ walked from the spawn around the sign and planter, up the ramp and into hall 2 (
 - Dynamic GI runs on the CPU backend (the GPU path fails on publication here).
 - Glass is alpha-blended (no refraction). Point-light shadows are baked cube maps (128 px).
 - Luma is not used: its screen buffer resolution is too low for close-up hero lighting.
-- Windows/Vulkan, Web and mobile are not checked; no HUD — the signs are the guide.
+- Windows/Vulkan, Web and mobile are not checked; the only HUD is the time-of-day bar — the signs are the guide.
