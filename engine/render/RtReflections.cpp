@@ -1,0 +1,150 @@
+// RT reflections stage 4: adapter RtScene -> material tables and the ray-query reflection kernel.
+#include "RtReflections.h"
+
+#include "Model.h"
+#include "RtReflectionShaders.h"
+#include "RtReflectionShadersMetal.h"
+#include "RtScene.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace aiverse::render {
+
+float rtSrgbDecode(float c) {
+    c = std::max(c, 0.0f);
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+void rtDrawObjectsFromScene(const RtScene& scene, std::vector<rt::RtDrawObject>& out) {
+    out.clear();
+    const auto& records = scene.instances();
+    out.reserve(records.size());
+    for (const RtInstanceRecord& r : records) {
+        if (!r.objectId || r.userId >= rt::kRtMaxInstanceSlots) continue;
+        rt::RtDrawObject o;
+        o.objectId = r.objectId;
+        o.row = r.userId;
+        o.meshVertices = r.vertexLayout == uint8_t(RtVertexLayout::Mesh);
+        if (!o.meshVertices) {
+            o.model = static_cast<const Model*>(r.owner);
+            o.material = static_cast<const Material*>(r.material);
+            if (!o.model || !o.material) continue;
+            const bool own = r.materialIndex >= 0 && size_t(r.materialIndex) < o.model->materials.size() &&
+                             &o.model->materials[size_t(r.materialIndex)] == o.material;
+            o.materialIndex = own ? r.materialIndex : -1;   // overrides are keyed by the Material object
+        }
+        // Row-major 3x4 -> column-major 4x4 (mat4::m[c * 4 + r]).
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 4; ++col) o.world.m[col * 4 + row] = r.transform[row * 4 + col];
+        o.world.m[3] = o.world.m[7] = o.world.m[11] = 0.0f; o.world.m[15] = 1.0f;
+        o.tint = float4{r.tint[0], r.tint[1], r.tint[2], r.tint[3]};
+        o.transparent = (r.mask & gfx::kAccelMaskTransparent) != 0;
+        o.vertexBuffer = r.geometry.vertexBuffer;
+        o.indexBuffer = r.geometry.indexBuffer;
+        const uint32_t stride = std::max<uint32_t>(r.geometry.vertexStride, 1u);
+        o.baseVertex = uint32_t(r.geometry.vertexOffset / stride);
+        o.firstIndex = uint32_t(r.geometry.indexOffset / sizeof(uint32_t));
+        o.indexCount = r.geometry.indexCount;
+        out.push_back(o);
+    }
+}
+
+rt::RtMaterialSource rtDrawObjectMaterial(const rt::RtDrawObject& o) {
+    if (!o.meshVertices && o.model && o.material) return rt::materialSource(*o.model, *o.material);
+    // Renderer3D meshes: lit vertex-coloured surfaces; the draw tint is per instance.
+    rt::RtMaterialSource s;
+    s.constants.roughness = 0.6f;
+    s.constants.metallic = 0.0f;
+    s.constants.flags = rt::kRtMatVertexColors;
+    return s;
+}
+
+std::string rtReflectionKernelGlsl(uint32_t textureCapacity) { return rtrefl::glslKernel(textureCapacity); }
+std::string rtReflectionKernelMsl(uint32_t textureCapacity) { return rtrefl::mslKernel(textureCapacity); }
+
+bool RtReflectionPass::init(gfx::Device& dev, uint32_t textureCapacity) {
+    if (dev_ == &dev && capacity_ == textureCapacity && (compute_.valid() || failed_)) return compute_.valid();
+    shutdown();
+    dev_ = &dev;
+    capacity_ = textureCapacity;
+    const auto fail = [&](std::string why) { error_ = std::move(why); failed_ = true; return false; };
+    if (!dev.info().rayTracing) return fail("device has no ray tracing");
+    if (!dev.supportsCompute()) return fail("device has no compute");
+    const gfx::TextureTableCaps caps = dev.textureTableCaps();
+    if (!caps.supported) return fail(std::string("bindless texture tables unavailable: ") + (caps.reason ? caps.reason : ""));
+    if (!textureCapacity || textureCapacity > caps.maxTextures) return fail("texture table capacity out of range");
+    const std::string glsl = rtReflectionKernelGlsl(textureCapacity);
+    const std::string msl = rtReflectionKernelMsl(textureCapacity);
+    gfx::ComputeDesc cd;
+    cd.glsl = glsl.c_str();
+    cd.msl = msl.c_str();
+    cd.label = "RT reflections";
+    cd.vulkanLayout = gfx::VulkanComputeLayout::TextureResourcesRayQuery;
+    cd.textureTableCapacity = textureCapacity;
+    compute_ = dev.createCompute(cd);
+    if (!compute_.valid()) return fail("kernel unavailable: " + dev.lastError());
+    error_.clear();
+    return true;
+}
+
+void RtReflectionPass::shutdown() {
+    if (dev_ && compute_.valid()) dev_->destroyCompute(compute_);
+    compute_ = {};
+    failed_ = false;
+    capacity_ = 0;
+}
+
+bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectionView& v, const RtReflectionTargets& t) {
+    if (!dev_ || !compute_.valid()) { error_ = "kernel not initialized"; return false; }
+    if (!scene.available || !scene.tlas.valid() || !scene.materials.valid() || !scene.instances.valid() ||
+        !scene.textures.valid()) { error_ = "scene resources unavailable"; return false; }
+    if (!t.depth.valid() || !t.surfaceGbuffer.valid() || !t.reflection.valid() || !t.aux.valid() ||
+        v.width < 1 || v.height < 1 || v.sceneWidth < 1 || v.sceneHeight < 1) { error_ = "targets unavailable"; return false; }
+    rtrefl::Uniforms u{};
+    std::memcpy(u.invViewProj, v.invViewProj, sizeof u.invViewProj);
+    u.eye[0] = v.eye[0]; u.eye[1] = v.eye[1]; u.eye[2] = v.eye[2]; u.eye[3] = v.flipY ? 1.0f : 0.0f;
+    u.size[0] = float(v.width); u.size[1] = float(v.height); u.size[2] = float(v.sceneWidth); u.size[3] = float(v.sceneHeight);
+    u.params0[0] = v.maxRoughness; u.params0[1] = std::max(v.rayDistance, 0.01f);
+    u.params0[2] = float(v.frameIndex % 1024u); u.params0[3] = v.mirrorRoughness;
+    u.params1[0] = v.zeroToOne ? 1.0f : 0.0f; u.params1[1] = v.hybrid ? 0.0f : 1.0f;
+    u.params1[2] = float(std::clamp(v.samplesPerPixel, 1, 4)); u.params1[3] = v.shadowRays ? 1.0f : 0.0f;
+    const float len = std::sqrt(v.sunDir[0] * v.sunDir[0] + v.sunDir[1] * v.sunDir[1] + v.sunDir[2] * v.sunDir[2]);
+    for (int i = 0; i < 3; ++i) {
+        u.sunDir[i] = len > 0 ? v.sunDir[i] / len : (i == 1 ? 1.0f : 0.0f);
+        u.sunColor[i] = v.sunColor[i]; u.skyColor[i] = v.skyColor[i]; u.groundColor[i] = v.groundColor[i];
+    }
+    u.sunDir[3] = v.sunIntensity;
+    u.sunColor[3] = v.ambientScale;
+    u.skyColor[3] = scene.environmentIntensity;
+    u.groundColor[3] = scene.environmentRotation;
+    u.env[0] = scene.environment.valid() ? 1.0f : 0.0f;
+    u.env[1] = v.ssrAccept;
+    u.env[2] = 0.01f;     // constant normal offset (world units)
+    u.env[3] = 0.0015f;   // + per unit of view distance (depth precision grows with distance)
+    u.ssr[0] = (!v.hybrid && v.ssrFallback && t.ssrHit.valid()) ? 1.0f : 0.0f;
+    const bool metal = dev_->info().backend == gfx::Backend::Metal;
+    if (!dev_->beginCompute(compute_)) { error_ = "beginCompute: " + dev_->lastError(); return false; }
+    bool ok = dev_->bindComputeStorageTexture(rtrefl::kOutReflection, t.reflection) &&
+              dev_->bindComputeStorageTexture(rtrefl::kOutAux, t.aux);
+    if (ok) {
+        dev_->setComputeTexture(rtrefl::kTexDepth, t.depth);
+        dev_->setComputeTexture(rtrefl::kTexGbuffer, t.surfaceGbuffer);
+        dev_->setComputeTexture(rtrefl::kTexSsrHit, t.ssrHit.valid() ? t.ssrHit : t.surfaceGbuffer);
+        dev_->setComputeTexture(rtrefl::kTexEnvironment, scene.environment.valid() ? scene.environment : t.surfaceGbuffer);
+        dev_->setComputeBuffer(rtrefl::kBufMaterials, scene.materials);
+        dev_->setComputeBuffer(rtrefl::kBufInstances, scene.instances);
+        dev_->setComputeUniforms(&u, sizeof u);
+        ok = dev_->bindComputeTextureTable(scene.textures) &&
+             dev_->bindComputeAccel(metal ? rtrefl::kAccelSlotMetal : rtrefl::kAccelSlotVulkan, scene.tlas) &&
+             dev_->useComputeBuffers(scene.geometry.data(), uint32_t(scene.geometry.size()));
+    }
+    if (ok) ok = dev_->dispatchChecked(uint32_t(v.width), uint32_t(v.height));
+    if (!ok) error_ = "dispatch: " + dev_->lastError();
+    dev_->endCompute();
+    if (ok) ++dispatches_;
+    return ok;
+}
+
+} // namespace aiverse::render

@@ -1,0 +1,10 @@
+{
+  "sha": "65371aea8c88325bb47cc73c59cfd77721c2c2b6",
+  "argv": [
+    "/home/claude/rb.sh",
+    "bash /tmp/rt-evidence.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/rt-reflections-linux-vulkan-20261129.log.txt",
+  "sha256": "1d8583716f85250683c1d277638ec91f8cc3aa815ec58b0f5d71d80ebb535e18"
+}

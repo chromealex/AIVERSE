@@ -286,6 +286,17 @@ public:
     void acceptMotionReactiveMask(gfx::TextureHandle texture) override {
         downstream_.acceptMotionReactiveMask(texture);
     }
+    // Shared surface G-buffer (SurfaceGBuffer.h) belongs to the downstream PRISMA consumers.
+    bool wantsSurfaceGBuffer() const override {return downstream_.wantsSurfaceGBuffer();}
+    void acceptSurfaceGBuffer(gfx::TextureHandle texture,int w,int h) override {
+        downstream_.acceptSurfaceGBuffer(texture,w,h);
+    }
+    // RT reflections (RtReflections.h) are composited by the downstream PRISMA.
+    bool wantsRayTracedReflections() const override {return downstream_.wantsRayTracedReflections();}
+    void acceptRayTracing(const RtFrameResources& frame) override {downstream_.acceptRayTracing(frame);}
+    void acceptSpecularGBuffer(gfx::TextureHandle weight,gfx::TextureHandle environment,int w,int h) override {
+        downstream_.acceptSpecularGBuffer(weight,environment,w,h);
+    }
     void acceptMotionReactiveMask(MotionTextureInput input) override {
         downstream_.acceptMotionReactiveMask(input);
     }

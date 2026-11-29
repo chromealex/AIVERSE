@@ -1,0 +1,11 @@
+{
+  "sha": "1da9ecab68ef2c7fea2f8a8aadc07e766ab48515",
+  "argv": [
+    "bash",
+    "-c",
+    "set -e; B=/home/claude/build-rt; cd $B; echo \"== rt_scene_contract\"; ./aiverse_rt_scene_contract_tests; echo \"== rt_shader_compile\"; ./aiverse_rt_shader_compile_tests; echo \"== rt_vulkan_accel (lavapipe)\"; ./aiverse_rt_vulkan_accel_tests; echo \"== vulkan_backend regression\"; ./aiverse_vulkan_tests; echo \"== vulkan_backend, AIVERSE_VK_RAYTRACING=0\"; AIVERSE_VK_RAYTRACING=0 ./aiverse_vulkan_tests; echo \"== rt_vulkan_accel, AIVERSE_VK_RAYTRACING=0 (expect SKIP 77)\"; set +e; AIVERSE_VK_RAYTRACING=0 ./aiverse_rt_vulkan_accel_tests; s=$?; set -e; test $s -eq 77; echo \"== renderbench debug views (Vulkan lavapipe, xvfb)\"; cd /home/claude/wt-rt-accel; RT_BUILD=$B RT_OUT=/tmp/rt-accel-evidence xvfb-run -a -s \"-screen 0 1280x720x24\" tools/renderbench/rt_debug.command 2>&1 | grep -E \"^rt-|^===|captures\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/rt-accel-linux-vulkan-20261129.log.txt",
+  "sha256": "0df54ea4c3dd28f05785c6d332408a6f8940018a37b917478c9c45be5a44945d"
+}

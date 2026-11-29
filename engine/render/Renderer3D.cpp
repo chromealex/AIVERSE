@@ -1,5 +1,6 @@
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
+#include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
 #include "SelectionOutlineShaders.h"
@@ -158,6 +159,7 @@ bool Renderer3D::init(gfx::Device& dev) {
         throw;
     }
     if(!initialized)shutdown();
+    if(initialized)applyRayTracingEnvironment();
     return initialized;
 }
 
@@ -229,6 +231,8 @@ bool Renderer3D::requestPlanarReflectionColorReadback(
 void Renderer3D::shutdown() {
     if (!dev_) return;
     checkGpuDevice(*dev_);
+    releaseRayTracedReflections();   // RT material tables (deferred buffer destruction)
+    rtScene_.reset();   // ray tracing scene: retire BLAS/TLAS before the device idle barrier
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
@@ -318,6 +322,9 @@ void Renderer3D::shutdown() {
     lineVB_=triVB_={};
     retireRenderTargets(sceneSelectionMask_);
     sceneSelectionMask_={};
+    retireRenderTargets(surfaceGBuffer_);
+    surfaceGBuffer_={}; surfaceGBufferW_=surfaceGBufferH_=0; surfaceGBufferStatus_={};
+    for (auto& t : specularGBuffer_) { retireRenderTargets(t); t = {}; }
     if (sceneSelectionTriangle_.valid()) dev_->destroyBuffer(sceneSelectionTriangle_);
     sceneSelectionTriangle_={};
     if (sceneSelectionPrimitiveMaskPipe_.valid())
@@ -372,6 +379,9 @@ void Renderer3D::invalidateSharedMaterialState(
 
 void Renderer3D::invalidateModelCachesFor(const Model* model) {
     if (!model) return;
+    if (rtScene_) rtScene_->invalidateOwner(model);
+    for (auto it = rtRegistered_.begin(); it != rtRegistered_.end();)
+        it = it->second.model == model ? rtRegistered_.erase(it) : std::next(it);
     for(auto it=windDebugMaterials_.begin();it!=windDebugMaterials_.end();){
         if(it->first==model||it->second.model==model)it=windDebugMaterials_.erase(it);else ++it;
     }
@@ -612,6 +622,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
+    if (rtScene_) rtScene_->beginFrame();   // ray tracing sources of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
     modelDrawInvocation_=0; // frame-scoped Renderer3D source instance IDs
@@ -831,7 +842,7 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     // .25 = captured opaque depth/colour for NEREID optics only;
     // 1/2 additionally permit the existing water/model SSR ray march.
     put3(f.trace2, camFwd_, ssrThisFrame_ && !forShadow ?
-         (traceActive() ? (modelReflections_ ? 2.0f : 1.0f) : 0.25f) : 0.0f);
+         (traceActive() ? (modelReflections() ? 2.0f : 1.0f) : 0.25f) : 0.0f);
     f.trace3[0] = ssrFrameDistance_;     // SSR march distance (world)
     f.trace3[1] = ssrFrameThickness_;    // thickness: a ray passing further behind a surface is a miss (thin objects)
     f.trace3[2] = float(ssrFrameSteps_); // equal screen steps (+6 bisections)
@@ -952,6 +963,8 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     // Renderer-owned scene/render targets (NOT shared by Prisma).
     addTexture(shadowMap_,nullptr);
     addTexture(sceneSelectionMask_,nullptr);
+    addTexture(surfaceGBuffer_,nullptr);   // only while a surface G-buffer is requested
+    for (const auto& t : specularGBuffer_) addTexture(t,nullptr);   // RT reflections only
     addTexture(dummyDepth_,nullptr);
     addTexture(dummyHeight_,nullptr);
     addTexture(white_,nullptr);
@@ -2266,6 +2279,14 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // then choose the probes the model shaders see this frame.
     bakeReflectionProbes(post);
     updateActiveReflectionProbes();
+    // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
+    // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
+    const bool rtReflections = prepareRayTracedReflections(post);
+    updateRayTracingScene();
+    rtReflectionsFrame_ = rtReflections && publishRayTracedReflections(post);
+    // RT reflections replace the model's environment specular in the post composite: the forward
+    // model SSR (trace tier) would add a second reflection on the same pixels, so it pauses while
+    // the frame has a traced scene (water SSR keeps running).
     // ---- shadow pass
     if (quality_ != ShadowQuality::Off && shadowMap_.valid()) {
         gfx::PassDesc sp;
@@ -2384,7 +2405,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     auxiliaryModelPass_=savedAuxiliary; profiling_=savedProfiling; drawCallDebug_=savedDrawDebug;
     // NEREID refraction/contact foam needs opaque colour/depth at every
     // shadow tier. Trace quality controls ray marching, not water optics.
-    bool capture = modelReflections_ && hdrFrame_ && traceActive();
+    bool capture = modelReflections() && hdrFrame_ && traceActive();
     for (const auto& it : items_) {
         const bool nereidOptics=(it.flags & kDrawWaterSurface) &&
             (it.emissive>0.001f || it.color.x>0.001f || it.color.y>0.001f || it.color.z>0.001f);
@@ -2452,7 +2473,13 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // only the *first* main-camera opaque pass so a triangle is not counted
     // twice when the same visible surface is drawn for another target.
     const uint32_t opaqueStart = profile_.triangles[1];
+    // Shared surface G-buffer (SurfaceGBuffer.h): only on request, the opaque models move into an
+    // MRT pass over the same colour/depth (loaded), then the open pass resumes without clears.
+    const gfx::TextureHandle opaqueColor = capture ? sceneColor_ : mainPass.colorTarget;
+    const gfx::TextureHandle opaqueDepth = capture ? sceneDepth_ : mainPass.depthTarget;
+    const bool gbufferPass = beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     renderModels(1);
+    if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
     modelSubmissionMainEncoded_=true;
@@ -2463,7 +2490,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);
         // Read the first opaque pass while shading into a different target (no feedback).
-        if (modelReflections_ && hdrFrame_ && traceActive()) { uploadFrameUniforms(false); renderModels(1); }
+        if (modelReflections() && hdrFrame_ && traceActive()) { uploadFrameUniforms(false); renderModels(1); }
     }
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
@@ -2499,6 +2526,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         ++drawCalls_;
     }
     if (sceneSelectionOutline_) renderSelectionOutline(mainPass, sw, sh);
+    // Ray tracing debug view: over the display image (after PRISMA), else over the scene.
+    if (rtScene_ && rtDebugView_ != RtDebugView::Off) {
+        if (post_) displayDraws_.push_back([this](gfx::Device& d, gfx::TextureHandle, int w, int h) { drawRayTracingDebug(d, w, h); });
+        else drawRayTracingDebug(*dev_, sw, sh);
+    }
 }
 
 
@@ -2651,6 +2683,103 @@ void Renderer3D::renderSelectionOutline(const gfx::PassDesc& mainPass,
     dev_->setTexture(0, sceneSelectionMask_);
     dev_->draw(3);
     ++drawCalls_;
+}
+
+
+// ---- Shared surface G-buffer (rt/materials stage 3, SurfaceGBuffer.h).
+bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h) {
+    SurfaceGBufferStatus& st = surfaceGBufferStatus_;
+    st = {};
+    st.requested = surfaceGBufferRequested_ || (post_ && post_->wantsSurfaceGBuffer());
+    // RT reflections also need the specular G-buffer (W, E) of the same pass (SurfaceGBuffer.h).
+    const bool specular = post_ && post_->wantsRayTracedReflections();
+    st.requested = st.requested || specular;
+    if (!specular) for (auto& t : specularGBuffer_) if (t.valid()) { retireRenderTargets(t); t = {}; }
+    if (!st.requested) {
+        // Nobody asks: no texture is kept (zero memory), no pass split, unchanged shaders.
+        if (surfaceGBuffer_.valid()) { retireRenderTargets(surfaceGBuffer_); surfaceGBuffer_ = {}; surfaceGBufferW_ = surfaceGBufferH_ = 0; }
+        return false;
+    }
+    auto refuse = [&](const char* why) {
+        st.reason = why;
+        if (post_) { post_->acceptSurfaceGBuffer({}, 0, 0); if (specular) post_->acceptSpecularGBuffer({}, {}, 0, 0); }
+        return false;
+    };
+    if (!hdrFrame_) return refuse("surface G-buffer needs an HDR (RGBA16F) post-process scene target");
+    if (surfaceGBufferBroken_) return refuse("surface G-buffer model pipeline unavailable (see modelError)");
+    if (!dev_->supportsRenderTargetPasses()) return refuse("device has no multi-target render passes");
+    if (!color.valid() || !depth.valid() || w <= 0 || h <= 0) return refuse("scene renders directly to the screen");
+    if (!surfaceGBuffer_.valid() || surfaceGBufferW_ != w || surfaceGBufferH_ != h) {
+        gfx::TextureDesc td;
+        td.width = w; td.height = h;
+        td.format = gfx::PixelFormat::RGBA16F;
+        td.renderTarget = true;
+        td.filter = gfx::Filter::Nearest;
+        td.label = "surface G-buffer (oct normal, roughness, metallic)";
+        const gfx::TextureHandle next = dev_->createTexture(td);
+        if (!next.valid()) return refuse("surface G-buffer allocation failed");
+        if (surfaceGBuffer_.valid()) retireRenderTargets(surfaceGBuffer_);
+        surfaceGBuffer_ = next; surfaceGBufferW_ = w; surfaceGBufferH_ = h;
+        for (auto& t : specularGBuffer_) if (t.valid()) { retireRenderTargets(t); t = {}; }   // size follows
+    }
+    if (specular) {
+        static const char* labels[2] = {"specular G-buffer (split-sum weight W)", "specular G-buffer (environment specular E)"};
+        for (int i = 0; i < 2; ++i) {
+            if (specularGBuffer_[i].valid()) continue;
+            gfx::TextureDesc td;
+            td.width = w; td.height = h;
+            td.format = gfx::PixelFormat::RGBA16F;
+            td.renderTarget = true;
+            td.filter = gfx::Filter::Nearest;
+            td.label = labels[i];
+            specularGBuffer_[i] = dev_->createTexture(td);
+            if (!specularGBuffer_[i].valid()) return refuse("specular G-buffer allocation failed");
+        }
+    }
+    gfx::RenderTargetPassDesc mrt;
+    mrt.colorCount = specular ? 4 : 2;
+    mrt.colors[0].texture = color; mrt.colors[0].clear = false;
+    mrt.colors[1].texture = surfaceGBuffer_; mrt.colors[1].clear = true;
+    if (specular) {
+        mrt.colors[2].texture = specularGBuffer_[0]; mrt.colors[2].clear = true;
+        mrt.colors[3].texture = specularGBuffer_[1]; mrt.colors[3].clear = true;
+    }
+    mrt.depth.texture = depth; mrt.depth.clear = false;
+    dev_->endPass();
+    if (!dev_->beginRenderTargets(mrt)) {
+        // Failure leaves no pass open: resume the scene pass exactly as before (no clears).
+        gfx::PassDesc resume; resume.colorTarget = color; resume.depthTarget = depth;
+        resume.clearColorEnabled = false; resume.clearDepthEnabled = false;
+        dev_->beginPass(resume);
+        dev_->setViewport({0, 0, w, h});
+        uploadFrameUniforms(false);
+        bindShadowMap(0);
+        return refuse("multi-target pass rejected by the device");
+    }
+    dev_->setViewport({0, 0, w, h});
+    // A new render encoder starts without bindings (Metal): restore the frame state models read.
+    uploadFrameUniforms(false);
+    bindShadowMap(0);
+    surfaceGBufferPass_ = true;
+    specularGBufferPass_ = specular;
+    return true;
+}
+
+void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h) {
+    surfaceGBufferPass_ = false;
+    const bool specular = specularGBufferPass_;
+    specularGBufferPass_ = false;
+    dev_->endPass();
+    gfx::PassDesc resume; resume.colorTarget = color; resume.depthTarget = depth;
+    resume.clearColorEnabled = false; resume.clearDepthEnabled = false;
+    dev_->beginPass(resume);
+    dev_->setViewport({0, 0, w, h});
+    uploadFrameUniforms(false);
+    bindShadowMap(0);
+    surfaceGBufferStatus_.written = true;
+    surfaceGBufferStatus_.width = w; surfaceGBufferStatus_.height = h;
+    if (post_) post_->acceptSurfaceGBuffer(surfaceGBuffer_, w, h);
+    if (post_ && specular) post_->acceptSpecularGBuffer(specularGBuffer_[0], specularGBuffer_[1], w, h);
 }
 
 } // namespace aiverse::render

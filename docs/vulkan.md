@@ -96,6 +96,20 @@ replacements (offline `spirv-opt` experiments).
 - Every image rests in `SHADER_READ_ONLY_OPTIMAL`; passes and copies return it there. Barriers are
   conservative (full) for now.
 
+## Ray tracing (VK_KHR_ray_query)
+
+When the device has `VK_KHR_acceleration_structure`, `VK_KHR_ray_query`, `VK_KHR_deferred_host_operations`,
+`VK_KHR_buffer_device_address`, `VK_EXT_descriptor_indexing`, `VK_KHR_spirv_1_4` and
+`VK_KHR_shader_float_controls` with the `rayQuery`, `accelerationStructure` and `bufferDeviceAddress` features,
+the backend enables them (`engine/gfx/vulkan/VkRayTracing.cpp`) and reports `DeviceInfo::rayTracing`
+(`rayTracingHardware` = not a CPU device; lavapipe is software). Only then do geometry buffers carry
+`SHADER_DEVICE_ADDRESS | ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY` usage and buffer memory
+`VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT`; devices without ray tracing are unchanged. `AIVERSE_VK_RAYTRACING=0`
+keeps it off. If device creation with ray tracing fails it is retried without. BLAS/TLAS builds, compaction
+and TLAS refit are recorded in the frame command buffer outside render passes with explicit barriers;
+ray-query compute uses `VulkanComputeLayout::TextureResourcesRayQuery` (TLAS at binding 17, SPIR-V 1.4).
+Contract: `engine/gfx/RayTracing.h`; scene layer: `engine/render/RtScene.h`.
+
 ## Verification
 
 - `aiverse_vulkan_tests` (CTest `vulkan_backend`): an offscreen device checks orientation, viewport /

@@ -1,0 +1,107 @@
+// Hardware ray-traced reflections, stage 4 (rt/reflections): scene resources handed from Renderer3D
+// to the post chain, the draw-object adapter from RtScene to the material tables, and the ray-query
+// reflection kernel. The PRISMA effect `rayTracedReflections` (PrismaData.cpp) drives it; the
+// composite (stage 6) lives in PRISMA (PrismaShadersExtra.h kRtComposite).
+//
+// Frame flow (opt-in: an active rayTracedReflections effect, otherwise nothing below runs):
+//   Renderer3D::render
+//     -> PostProcess::wantsRayTracedReflections(): RtScene on (setRayTracingScene), surface G-buffer
+//        + specular G-buffer requested (MRT attachments 2/3 of the opaque model pass)
+//     -> RtScene::build (TLAS, stable rows), rtDrawObjectsFromScene -> RtSceneTables (rows = userId)
+//        upload (materials, instances, bindless textures)
+//     -> PostProcess::acceptRayTracing(RtFrameResources)   (available=false + reason otherwise)
+//   Prisma::resolve
+//     -> [hybrid] kSsrHit (SSR rgb + confidence, no composite)
+//     -> RtReflectionPass::dispatch (rays where SSR missed / everywhere in full mode)
+//     -> kRtTemporal (reprojected history, neighbourhood clamp)   -> kRtComposite (replaces the
+//        environment specular the model shader added: scene + (L_rt * W - E_spec) * w)
+// Genre-independent (NO GENRE SPLIT). Backends: Vulkan (GL_EXT_ray_query) and Metal (<metal_raytracing>);
+// GL / GLES / D3D / devices without ray tracing or bindless tables: unavailable with a reason.
+#pragma once
+
+#include "../gfx/Gfx.h"
+#include "RtMaterials.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace aiverse::render {
+
+class RtScene;
+
+// What Renderer3D publishes for the frame (valid until the next render()).
+struct RtFrameResources {
+    bool available = false;
+    std::string reason;                          // why unavailable (reported by PRISMA)
+    gfx::AccelerationStructureHandle tlas;
+    gfx::BufferHandle materials, instances;      // RtMaterialGpu[] / RtInstanceGpu[] (rows = TLAS custom index)
+    gfx::TextureTableHandle textures;
+    uint32_t textureCapacity = 0;
+    std::vector<gfx::BufferHandle> geometry;     // vertex/index buffers addressed by the records (Metal residency)
+    gfx::TextureHandle environment;              // Renderer3D::setModelEnvironment atlas (may be invalid)
+    float environmentRotation = 0, environmentIntensity = 1;
+    float sceneRayDistance = 64;                 // RtScene selection radius
+    uint32_t instanceCount = 0, tableRows = 0;
+    uint64_t tableRevision = 0;
+};
+
+// RtScene records -> table draw objects (row = userId). Models: owner = Model*, Material* of the draw;
+// meshes (RtVertexLayout::Mesh): vertex colour x tint, roughness 0.6.
+void rtDrawObjectsFromScene(const RtScene& scene, std::vector<rt::RtDrawObject>& out);
+rt::RtMaterialSource rtDrawObjectMaterial(const rt::RtDrawObject& object);
+
+// Per-dispatch camera / lighting (PRISMA fills it from PostFrame).
+struct RtReflectionView {
+    float invViewProj[16] = {};
+    float eye[3] = {0, 0, 0};
+    bool flipY = false;                          // texel row 0 = screen top (Metal)
+    bool zeroToOne = true;                       // clip depth [0, 1]
+    int width = 0, height = 0;                   // reflection image
+    int sceneWidth = 0, sceneHeight = 0;
+    float maxRoughness = 0.5f, rayDistance = 64, mirrorRoughness = 0.05f;
+    bool hybrid = true, shadowRays = false;
+    int samplesPerPixel = 1;
+    float ssrAccept = 0.9f;                      // hybrid: SSR confidence at or above -> no ray
+    bool ssrFallback = false;                    // full: ssrHit bound, used only where every ray missed
+    uint32_t frameIndex = 0;
+    float sunDir[3] = {0.55f, 1, 0.35f}, sunIntensity = 1;
+    float sunColor[3] = {1, 1, 1}, skyColor[3] = {0.5f, 0.6f, 0.7f}, groundColor[3] = {0.3f, 0.3f, 0.25f};   // linear
+    float ambientScale = 1;
+};
+
+// Inputs read by the kernel; outputs are RGBA16F storage textures of view.width x view.height.
+struct RtReflectionTargets {
+    gfx::TextureHandle depth, surfaceGbuffer, ssrHit;   // ssrHit only in hybrid mode
+    gfx::TextureHandle reflection, aux;
+};
+
+class RtReflectionPass {
+public:
+    ~RtReflectionPass() = default;
+    // Compiles the kernel for the table capacity (once). False with lastError() when ray query
+    // compute or bindless tables are unavailable on the device.
+    bool init(gfx::Device& dev, uint32_t textureCapacity);
+    void shutdown();
+    bool ready() const { return compute_.valid(); }
+    // Encodes the dispatch (inside a frame, outside passes).
+    bool dispatch(const RtFrameResources& scene, const RtReflectionView& view, const RtReflectionTargets& t);
+    const std::string& lastError() const { return error_; }
+    uint64_t dispatches() const { return dispatches_; }
+private:
+    gfx::Device* dev_ = nullptr;
+    gfx::ComputeHandle compute_;
+    uint32_t capacity_ = 0;
+    bool failed_ = false;
+    std::string error_;
+    uint64_t dispatches_ = 0;
+};
+
+// Shader sources (tests compile them): GLSL body for vk::compileRayQueryComputeProgram, MSL kernel.
+std::string rtReflectionKernelGlsl(uint32_t textureCapacity);
+std::string rtReflectionKernelMsl(uint32_t textureCapacity);
+
+// sRGB-authored lighting colour -> scene-linear (the model shader's rtsDecodeScene in HDR frames).
+float rtSrgbDecode(float c);
+
+} // namespace aiverse::render

@@ -345,8 +345,21 @@ bool compileProgram(const std::string& vertexBody, const std::string& fragmentBo
     return out.error.empty();
 }
 
+namespace {
+bool compileComputeBody(const std::string& glslBody, std::vector<uint32_t>& spirv,
+                        std::string& error, bool rayQuery);
+}
 bool compileComputeProgram(const std::string& glslBody,
                            std::vector<uint32_t>& spirv,std::string& error) {
+    return compileComputeBody(glslBody,spirv,error,false);
+}
+bool compileRayQueryComputeProgram(const std::string& glslBody,
+                                   std::vector<uint32_t>& spirv,std::string& error) {
+    return compileComputeBody(glslBody,spirv,error,true);
+}
+namespace {
+bool compileComputeBody(const std::string& glslBody, std::vector<uint32_t>& spirv,
+                        std::string& error, bool rayQuery) {
     spirv.clear();error.clear();
     if (glslBody.empty() || glslBody.size() > (size_t(1)<<20)) {
         error="compute shader source empty or exceeds 1MiB limit";
@@ -354,7 +367,9 @@ bool compileComputeProgram(const std::string& glslBody,
     }
     std::lock_guard<std::mutex> lock(g_mutex);
     std::call_once(g_init, [] { glslang::InitializeProcess(); });
-    std::string source="#version 450\n#define AIVERSE_VULKAN 1\n";
+    std::string source="#version 460\n#define AIVERSE_VULKAN 1\n";
+    if (!rayQuery) source="#version 450\n#define AIVERSE_VULKAN 1\n";
+    else source+="#extension GL_EXT_ray_query : require\n#define AIVERSE_RAY_QUERY 1\n";
     if (glslBody.find("local_size_x") == std::string::npos)
         source+="layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n";
     source+=glslBody;
@@ -364,9 +379,10 @@ bool compileComputeProgram(const std::string& glslBody,
     shader.setEnvInput(glslang::EShSourceGlsl,EShLangCompute,
                        glslang::EShClientVulkan,100);
     shader.setEnvClient(glslang::EShClientVulkan,glslang::EShTargetVulkan_1_1);
-    shader.setEnvTarget(glslang::EShTargetSpv,glslang::EShTargetSpv_1_3);
+    // Ray queries need SPIR-V 1.4 (VK_KHR_spirv_1_4 is enabled with ray tracing).
+    shader.setEnvTarget(glslang::EShTargetSpv,rayQuery?glslang::EShTargetSpv_1_4:glslang::EShTargetSpv_1_3);
     const EShMessages messages=EShMessages(EShMsgSpvRules|EShMsgVulkanRules);
-    if (!shader.parse(GetDefaultResources(),450,false,messages)) {
+    if (!shader.parse(GetDefaultResources(),rayQuery?460:450,false,messages)) {
         error=std::string("compute GLSL: ")+shader.getInfoLog();
         return false;
     }
@@ -387,6 +403,7 @@ bool compileComputeProgram(const std::string& glslBody,
     }
     return true;
 }
+} // namespace
 
 bool compileComputeProgram(const std::string& source,
                            std::vector<uint32_t>& spirv,

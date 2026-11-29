@@ -1,0 +1,175 @@
+{
+  "schema": 1,
+  "id": "rt-materials-gbuffer",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/rt-materials-20261129/prisma-ssr-vulkan-off-depth-gbuffer.png",
+    "docs/features/rt-materials-gbuffer.json",
+    "docs/handoffs/rt-materials-2026-11-29.md",
+    "docs/prisma.md",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/vulkan/GfxVulkan.cpp",
+    "engine/gfx/vulkan/VkCompute.cpp",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkTextureTable.cpp",
+    "engine/render/LumaWeavePostProcess.h",
+    "engine/render/ModelEnvironmentShaders.h",
+    "engine/render/ModelShaders.h",
+    "engine/render/Prisma.cpp",
+    "engine/render/Prisma.h",
+    "engine/render/PrismaData.cpp",
+    "engine/render/PrismaScreenLighting.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/RtHitShading.h",
+    "engine/render/RtMaterials.cpp",
+    "engine/render/RtMaterials.h",
+    "engine/render/SurfaceGBuffer.h",
+    "tests/render/PrismaEffectsScene.h",
+    "tests/render/rt_gbuffer_shader_compile.cpp",
+    "tests/render/rt_gbuffer_vulkan.cpp",
+    "tests/render/rt_material_tables.cpp",
+    "tests/render/vulkan_texture_table.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Stages 2-3 implemented; Vulkan runtime verified on lavapipe, Metal unverified.",
+      "evidence": [
+        "docs/handoffs/rt-materials-2026-11-29.md",
+        "engine/render/RtMaterials.cpp",
+        "engine/render/Renderer3D.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared engine/gfx + engine/render code, no genre checks; opt-in, request-free path unchanged.",
+      "evidence": [
+        "docs/handoffs/rt-materials-2026-11-29.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "RtSceneTables, Renderer3D surface G-buffer API, gfx texture tables.",
+      "evidence": [
+        "engine/render/RtMaterials.h",
+        "engine/render/Renderer3D.h",
+        "engine/gfx/Gfx.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "aiverse-prisma skill not yet updated for surfaceGBuffer; to do with stage 4.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "New SSR params flow through catalog-driven postfx_set; not run.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Post effects window is catalog-driven; not run.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector object; PRISMA effect params only.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "PRISMA JSON params (surfaceGBuffer, roughCutoff, metallicBoost) parsed by existing catalog; prisma_new_effects PASS.",
+      "evidence": [
+        "docs/handoffs/rt-materials-2026-11-29.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Shader Graph materials are baked to constants at hits (documented); no new graph domain.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No measurements; MRT bandwidth on M3 and table upload at scale pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "fail",
+      "note": "Vulkan (lavapipe) verified; Metal and GL runtime not verified.",
+      "evidence": [
+        "docs/handoffs/rt-materials-2026-11-29.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party dependencies (vendored glslang, Vulkan headers).",
+      "evidence": [
+        "docs/handoffs/rt-materials-2026-11-29.md"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Vulkan offscreen tests run headless.",
+      "evidence": [
+        "tests/render/rt_gbuffer_vulkan.cpp"
+      ]
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "No example scene yet (museum mode is wired by the owner).",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Real runs listed in the handoff (CPU, glslang, lavapipe GPU: all PASS); evidence.py report not recorded yet.",
+      "evidence": [
+        "tests/render/rt_material_tables.cpp",
+        "tests/render/vulkan_texture_table.cpp",
+        "tests/render/rt_gbuffer_shader_compile.cpp",
+        "tests/render/rt_gbuffer_vulkan.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoff with contract, runs and Mac steps.",
+      "evidence": [
+        "docs/handoffs/rt-materials-2026-11-29.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/prisma.md section + header contracts.",
+      "evidence": [
+        "docs/prisma.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Only a Vulkan capture; Mac captures and web demo pending.",
+      "evidence": [
+        "docs/evidence/rt-materials-20261129/prisma-ssr-vulkan-off-depth-gbuffer.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-prisma"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
