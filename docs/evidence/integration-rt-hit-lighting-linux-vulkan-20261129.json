@@ -1,0 +1,10 @@
+{
+  "sha": "6d72d86a16ae5b513150a7abd32ee342b1f268a2",
+  "argv": [
+    "/home/claude/rbi.sh",
+    "bash /tmp/int-evidence.sh && bash /tmp/int-energy.sh && ./aiverse_rt_hit_lighting_vulkan_test"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/integration-rt-hit-lighting-linux-vulkan-20261129.log.txt",
+  "sha256": "8eb265f6855fb6cdcf35536eb644c2bf075ad0b420600fb4c1e0d108e8f7a187"
+}

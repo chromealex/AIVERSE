@@ -160,12 +160,42 @@ right + RT). The second bounce adds reflections inside reflections (the glass ca
 and the denoiser smooths the glossy sphere. The hit-lighting limit for closed, point-lit halls is unchanged
 (dark floor, bright walls).
 
+## Hit lighting (6d72d86a1)
+
+Reflection hits are now shaded with the raster light data, through the same shader functions (no copies):
+- `LightShaders.h` `dynLight`: static light grid with baked cube shadows, or 8 per-pixel lights plus the ground
+  light map. Same block and texture as the lit draws (`Lights::rayTracingSnapshot`, refreshed at the end of
+  `render()` by `Renderer3D::refreshRayTracedReflectionLights`). Ambient visibility scales sky / ground /
+  environment as in the model shader.
+- Per-pixel point/spot lights take an optional TLAS shadow ray (`shadowRays`) through the new
+  `AIVERSE_LIGHT_SHADOW(p, l, d)` hook (1.0 in raster). The sun shadow ray uses the same switch.
+- `dynamicGiAt` (`GiDynamicShaders.h`) and box-probe specular `reflectionProbeSpecular` (`ReflectionProbeShaders.h`,
+  `env = mix(env, probe, coverage)`) at the hit.
+- Fog: along the reflected ray in the kernel, along the view ray in the composite (transmittance).
+- Raster models drop the light-map glossy "reflection" in RT frames, so it is not counted twice.
+- Bindings: Vulkan lights storage binding 14 + sampler 10, GI + probe constants binding 15 (136 floats),
+  GI atlas sampler 11, probe atlas sampler 4. Metal: buffers 2/3/4, textures 6/7/8.
+- Not at hits: LumaWeave clusters, per-object baked probe SH (vertex `PROBES`), box-probe diffuse (box probes
+  have no diffuse band by design, band 4 is global), SSAO. On Metal, point lights have no shadow rays.
+
+Energy:
+- New test `rt_hit_lighting_vulkan` (closed room, one point lamp, no sun, mirror floor). Reflected wall vs raster
+  wall: 0.948 with the static grid, 0.996 with per-pixel lights. 23/23.
+- Museum hall 4 (the floor is the metallic `Mirror` material), wall band above the floor/wall junction vs its mirror
+  image, SSAO off in both: RT 1.063, SSR + probes 1.156 (`/tmp/int-energy.sh`, in the evidence log). SSAO darkens
+  the raster wall and not the hit; that is the remaining gap with SSAO on (1.18).
+- `shadowRays` is required indoors. Without it the sun lights every hit and the reflected walls come out at 8.8x the
+  raster walls. museum_showcase.py RT mode now sets `"shadowRays": true`. The default stays off; bounces 1 with
+  denoise false is still md5-identical on the RT capture scene.
+
+Evidence `docs/evidence/integration-rt-hit-lighting-linux-vulkan-20261129.*` (exit 0, tree = `6d72d86a1`): the
+full set above plus `rt_hit_lighting_vulkan` and the energy check. `ctest '_vulkan$'` 25/25.
+Captures: `docs/evidence/integration-rt-20261129/museum-hall4-floor-pair-hitlighting.png` (left SSR + probes,
+right + RT hybrid, bounces 2, denoise, shadowRays). The floor now reflects lit walls and ceiling.
+
 ## Limits
 
-- **Hit lighting in interiors:** sun + hemisphere/environment + emissive only. Not included at hits: point/spot
-  lights (museum light grid), Luma, dynamic GI, baked probe GI, box-probe diffuse. Visible in hall 4 (above).
-  Next step: at the hit, use `dynamicGiAt` (already in RtHitShading under DYNAMIC_GI) and the light grid (Lights.h)
-  for diffuse, and the reflection probe band 4 or the probe tile for ambient.
+- **Hit lighting:** see above (no Luma clusters, per-object probe SH or SSAO at hits; `shadowRays` needed indoors).
 - Transparent glass is not traced (mask 5); SSR / raster only.
 - Skinned VIVID figures, terrain and trees are not in the TLAS; hybrid keeps SSR hits for them.
 - Metal: nothing compiled (RT kernel MSL, the 4-output MRT rewrite with the probe permutation, PRISMA programs).
