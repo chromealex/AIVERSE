@@ -1125,11 +1125,32 @@ def add_streaming(r, with_strata):
         r["streaming"] = {"enabled": True, "lookaheadSeconds": 1.5, "publishPerFrame": 1, "cells": cells}
 
 
-def tour(cameras):
-    c = {x["name"]: {k: x[k] for k in ("eye", "target", "fovYDegrees")} for x in cameras}
-    order = ["Atrium", "DarkRoom", "Hall1-Materials", "Ramp", "Hall2-Luma", "Landing-Hall3", "Hall3-GI", "Hall4-Glass",
-             "Hall5-STRATA", "Hall6-Range", "Terrace", "RoofStair", "Roof", "Oculus", "Atrium"]
-    return {"shots": [{"from": c[a], "to": c[b], "duration": 6} for a, b in zip(order, order[1:])]}
+TOUR_ORDER = ["Atrium", "Oculus", "DarkRoom", "Hall1-Materials", "Ramp", "Hall2-Luma", "Landing-Hall3", "Hall3-GI",
+              "Hall4-Glass", "*Mirror", "Door-Hall5", "Hall5-STRATA", "Hall5-LOD", "Hall6-Range", "Hall6-VIVID-Portraits",
+              "Hall6-VIVID-Closeup", "Hall6-VIVID-Walkers", "RoofStair", "Terrace", "Roof"]
+
+
+def tour(cameras, dolly=1.4, seconds=5.0):
+    """Promo tour: a slow dolly-in inside each room and a hard cut between rooms, so the camera never flies
+    through a wall (shots are independent; renderbench resets temporal history on every shot change)."""
+    by_name = {x["name"]: x for x in cameras}
+    names = []
+    for n in TOUR_ORDER:
+        if n.startswith("*"):
+            names += [x["name"] for x in cameras if n[1:] in x["name"] and x["name"] not in names]
+        elif n in by_name:
+            names.append(n)
+    shots = []
+    for n in names:
+        c = by_name[n]
+        eye, target = c["eye"], c["target"]
+        d = [t - e for e, t in zip(eye, target)]
+        length = max(1e-6, sum(v * v for v in d) ** 0.5)
+        step = min(dolly, 0.3 * length)
+        end = [e + v / length * step for e, v in zip(eye, d)]
+        pose = lambda p: {"eye": [round(v, 4) for v in p], "target": target, "fovYDegrees": c["fovYDegrees"]}
+        shots.append({"from": pose(eye), "to": pose(end), "duration": seconds + (2.0 if n in ("Roof", "Hall5-LOD") else 0.0)})
+    return {"shots": shots}
 
 
 if __name__ == "__main__":
