@@ -3,6 +3,15 @@
 Owner-approved integration branch. Base: fresh `origin/feature/material-showcase-20261129` 5cfe310d3. Not merged into
 main or feature. Source branches unchanged, nothing force-pushed.
 
+> **WARNING FOR ALL AGENTS (main):** this branch is integrated into main **without the Mac quick gate**. The owner
+> decided this ("чини и сливай всё в мейн", merge without the Mac check). Nothing Metal was compiled:
+> - the MSL RT reflection kernel with hit lighting;
+> - the MSL denoiser / temporal programs;
+> - the box-probe MSL permutations;
+> - the 4-output specular G-buffer rewrite.
+> The first Mac run (steps under "How to run on the Mac M3" plus the merged-tree quick gate) is required before the
+> 3.2.0 release. Treat any Metal pipeline error in these paths as a regression of this merge.
+
 ## Merge order
 
 | Step | Source | Result |
