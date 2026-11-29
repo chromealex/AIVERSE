@@ -1,7 +1,6 @@
 {
   "lang": "ru",
   "langName": "Русский",
-  "otherLabel": "EN",
   "navSystems": "Системы",
   "navGenres": "Жанры",
   "navNetwork": "Сеть",
@@ -191,5 +190,6 @@
     "Добавьте <code>README.md</code> и <code>preview.jpg</code> (настоящий кадр движка или сам ассет).",
     "Положите файлы в <code>files/</code>, до 2 ГБ. Владелец принимает pull request меткой <code>accept</code>: файлы становятся архивом релиза и в историю репозитория не попадают. Текстуры другого пакета не копируйте — укажите его в зависимостях.",
     "Запустите <code>python3 tools/catalog.py check</code> (0 ошибок) и откройте pull request."
-  ]
+  ],
+  "langMenu": "Язык"
 }

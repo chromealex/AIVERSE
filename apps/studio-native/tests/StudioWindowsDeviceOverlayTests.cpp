@@ -4,11 +4,34 @@
 #define NOMINMAX
 #endif
 #include "apps/studio-native/win/GameDeviceOverlay.h"
+#include "apps/studio-native/win/SurfaceFocus.h"
 #include "tests/TestCheck.h"
 
 int main() {
     using namespace aiverse::studio;
     auto host=[](){return CreateWindowExW(0,L"STATIC",nullptr,WS_POPUP,0,0,900,900,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);};
+    {
+        // A re-activated window gives keyboard focus back only to a visible surface it still hosts.
+        HWND window=host(),other=host();
+        auto child=[&](){return CreateWindowExW(0,L"STATIC",nullptr,WS_CHILD|WS_VISIBLE,0,0,64,64,window,nullptr,GetModuleHandleW(nullptr),nullptr);};
+        HWND scene=child(),web=child();
+        AIVERSE_TEST_CHECK(window && other && scene && web);
+        ShowWindow(window,SW_SHOWNOACTIVATE);
+        ShowWindow(other,SW_SHOWNOACTIVATE);
+        const HWND surfaces[]{scene};
+        AIVERSE_TEST_CHECK(surfaceFocus(window,scene,surfaces)==scene);
+        AIVERSE_TEST_CHECK(!surfaceFocus(window,web,surfaces)); // the web view's child is not a surface
+        AIVERSE_TEST_CHECK(!surfaceFocus(window,window,surfaces));
+        AIVERSE_TEST_CHECK(!surfaceFocus(window,nullptr,surfaces));
+        ShowWindow(scene,SW_HIDE);
+        AIVERSE_TEST_CHECK(!surfaceFocus(window,scene,surfaces));
+        ShowWindow(scene,SW_SHOWNA);
+        SetParent(scene,other); // the panel moved to a floating window
+        AIVERSE_TEST_CHECK(!surfaceFocus(window,scene,surfaces));
+        AIVERSE_TEST_CHECK(surfaceFocus(other,scene,surfaces)==scene);
+        DestroyWindow(window);
+        DestroyWindow(other);
+    }
     HWND dock=host(),floating=host();
     AIVERSE_TEST_CHECK(dock && floating);
     HWND game=CreateWindowExW(0,L"STATIC",nullptr,WS_CHILD|WS_CLIPCHILDREN,4,8,393,852,dock,nullptr,GetModuleHandleW(nullptr),nullptr);

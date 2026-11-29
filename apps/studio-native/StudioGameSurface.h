@@ -51,6 +51,7 @@ public:
     Json physisFieldEdit(const editor::Workspace& ws,const Json& request,bool apply);
     const World* localPhysisWorld() const;
     bool active() const { return actor_ || host_->active(); }
+    size_t retiredClients() const { return host_->pendingRetiredClients(); }
     const StudioGameDevice& deviceProfile() const { return profile_; }
     void captureNextFrame(gfx::Device::CaptureFn callback) { device_->captureNextFrame(std::move(callback)); }
     uint64_t runtimeEpoch() const { return runtimeEpoch_; }
@@ -71,6 +72,7 @@ private:
     std::deque<PlayerSample> playerSamples_;
     uint64_t playerSampleEpoch_ = 0;
     void samplePlayers();
+    void drainRetiredClients();
     Simulation* liveSimulation() const;
     bool paused() const;
     bool canControl() const;

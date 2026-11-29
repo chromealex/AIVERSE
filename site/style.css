@@ -351,6 +351,16 @@ a.chip-ink { color: var(--on-ink); }
 /* language switch */
 .lang-switch { font: 600 13px var(--mono); color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 10px 14px; min-height: 44px; display: inline-flex; align-items: center; }
 .lang-switch:hover { border-color: var(--ink); color: var(--ink); }
+.lang-menu { position: relative; }
+.lang-menu > summary { list-style: none; cursor: pointer; font: 600 13px var(--mono); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 10px 14px; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; user-select: none; }
+.lang-menu > summary::-webkit-details-marker { display: none; }
+.lang-menu > summary::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+.lang-menu[open] > summary::after { transform: translateY(1px) rotate(-135deg); }
+.lang-menu > summary:hover, .lang-menu[open] > summary { border-color: var(--ink); }
+.lang-menu ul { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; list-style: none; margin: 0; padding: 6px; min-width: 180px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(20, 18, 15, .14); display: flex; flex-direction: column; gap: 2px; }
+.lang-menu li a { display: block; padding: 9px 12px; border-radius: 9px; color: var(--ink); text-decoration: none; font-size: 15px; }
+.lang-menu li a:hover { background: var(--paper-2); }
+.lang-menu li a[aria-current="true"] { background: var(--accent); font-weight: 600; }
 
 /* documentation pages (docs.html, docs-<id>.html) */
 .docs-main { max-width: 1440px; }

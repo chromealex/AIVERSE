@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>開発ログ — AIVERSE</title>
+<meta name="description" content="AIVERSE エンジンの新着情報：レンダリング、ライティング、エフェクト、ワールド、ネットワーク、エディターなど各システムのフレームとメモ。">
+{{HREFLANGS}}
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Main menu">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="./#systems">Systems</a>
+<a href="./#genres">Genres</a>
+<a href="roadmap.html">Roadmap</a>
+<a href="releases.html">Releases</a>
+<a href="devlog.html" aria-current="page">Devlog</a>
+<a href="docs.html">Docs</a>
+</div>
+<a class="lang-switch" href="../ru/devlog.html" hreflang="ru" lang="ru">RU</a>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="dl-hero">
+<div>
+<p class="eyebrow">開発ログ</p>
+<h1>エンジンの新着情報</h1>
+<p>各システムのフレームと短いメモ：何をしたか、正直な状況、まだ検証していないこと。</p>
+</div>
+<div class="dl-stats" aria-live="polite">
+<div><strong id="stat-entries">—</strong><span>記事</span></div>
+<div><strong id="stat-systems">—</strong><span>システム</span></div>
+<div><strong id="stat-date">—</strong><span>最新</span></div>
+</div>
+</section>
+
+<div class="dl-layout">
+<aside class="dl-side" aria-label="システム">
+<h2>システム</h2>
+<div id="systems" style="display:contents"></div>
+</aside>
+
+<div class="dl-main">
+<div class="dl-filters" role="group" aria-label="状況">
+<button class="filter" type="button" data-status="" aria-pressed="true">すべて</button>
+<button class="filter" type="button" data-status="done" aria-pressed="false">完了</button>
+<button class="filter" type="button" data-status="in-progress" aria-pressed="false">進行中</button>
+<button class="filter" type="button" data-status="experimental" aria-pressed="false">実験的</button>
+<label class="dl-search">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+<span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">記事を検索</span>
+<input id="q" type="search" placeholder="検索：SSS、プローブ、道路…">
+</label>
+</div>
+<div id="feed" aria-live="polite"><p class="empty">記事を読み込み中…</p></div>
+</div>
+</div>
+</main>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="フレーム">
+<button type="button" id="lb-close" aria-label="閉じる">×</button>
+<img id="lb-img" alt="">
+<p id="lb-cap"></p>
+</div>
+
+<footer class="dark">
+<div class="wrap foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>サイト</span><a href="./">ホーム</a><a href="roadmap.html">ロードマップ</a><a href="releases.html">リリース</a><a href="devlog.html">開発ログ</a><a href="docs.html">ドキュメント</a></div>
+<div><span>コミュニティ</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">AIVERSE、MIT ライセンス</small>
+</div>
+</footer>
+<script src="../devlog.js"></script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开发日志 — AIVERSE</title>
+<meta name="description" content="AIVERSE 引擎的新动态：每个系统的画面和笔记——渲染、光照、特效、世界、网络、编辑器。">
+{{HREFLANGS}}
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Main menu">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="./#systems">Systems</a>
+<a href="./#genres">Genres</a>
+<a href="roadmap.html">Roadmap</a>
+<a href="releases.html">Releases</a>
+<a href="devlog.html" aria-current="page">Devlog</a>
+<a href="docs.html">Docs</a>
+</div>
+<a class="lang-switch" href="../ru/devlog.html" hreflang="ru" lang="ru">RU</a>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="dl-hero">
+<div>
+<p class="eyebrow">开发日志</p>
+<h1>引擎的新动态</h1>
+<p>每个系统的画面和简短笔记：做了什么、如实的状态，以及还有哪些尚未验证。</p>
+</div>
+<div class="dl-stats" aria-live="polite">
+<div><strong id="stat-entries">—</strong><span>条目</span></div>
+<div><strong id="stat-systems">—</strong><span>系统</span></div>
+<div><strong id="stat-date">—</strong><span>最新</span></div>
+</div>
+</section>
+
+<div class="dl-layout">
+<aside class="dl-side" aria-label="系统">
+<h2>系统</h2>
+<div id="systems" style="display:contents"></div>
+</aside>
+
+<div class="dl-main">
+<div class="dl-filters" role="group" aria-label="状态">
+<button class="filter" type="button" data-status="" aria-pressed="true">全部</button>
+<button class="filter" type="button" data-status="done" aria-pressed="false">已完成</button>
+<button class="filter" type="button" data-status="in-progress" aria-pressed="false">进行中</button>
+<button class="filter" type="button" data-status="experimental" aria-pressed="false">实验性</button>
+<label class="dl-search">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+<span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">搜索条目</span>
+<input id="q" type="search" placeholder="搜索：SSS、探针、道路…">
+</label>
+</div>
+<div id="feed" aria-live="polite"><p class="empty">正在加载条目…</p></div>
+</div>
+</div>
+</main>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="画面">
+<button type="button" id="lb-close" aria-label="关闭">×</button>
+<img id="lb-img" alt="">
+<p id="lb-cap"></p>
+</div>
+
+<footer class="dark">
+<div class="wrap foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>网站</span><a href="./">首页</a><a href="roadmap.html">路线图</a><a href="releases.html">版本发布</a><a href="devlog.html">开发日志</a><a href="docs.html">文档</a></div>
+<div><span>社区</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">AIVERSE，MIT 许可证</small>
+</div>
+</footer>
+<script src="../devlog.js"></script>
+</body>
+</html>
