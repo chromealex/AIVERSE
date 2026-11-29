@@ -248,7 +248,7 @@ export interface RuntimeAnimationRow {
   entityId:string;entity:number;climbing:boolean;attached:boolean;stanceFeet:number;steppingFeet:number;
   footError:number;penetration:number;bodyPosition:number[];surfaceNormal:number[];error:string;
 }
-export type StudioMethod = 'studio.textureReadback' | 'studio.panelInventory' | 'studio.animationRuntime' | 'studio.animationEditorState' | 'studio.importedClipPreview' | 'studio.sourceModelPreview' | 'studio.projectDirectory' | 'studio.placementGhost' | 'studio.gpuEmitterPreview' | 'studio.effectFilePreview' | 'studio.lightBakeJob' | 'studio.lightBakeDisplay' | 'studio.lightBakeAtlas' | 'studio.lightingPreview' | 'studio.cavernsPreview' | 'studio.buildingRecipes' | 'studio.buildingReadRecipe' | 'studio.buildingRegenerate' | 'studio.buildingStaleMaterials' | 'studio.buildingSurfacePreview' | 'studio.buildingPublishMaterial' | 'studio.buildingCatalog' | 'studio.buildingPreview' | 'studio.buildingPreviewView' | 'studio.buildingPreviewStop' | 'studio.buildingTextureProvenance' | 'studio.buildingGraphOverlay' | 'studio.buildingInspect' | 'studio.buildingGenerate' | 'studio.cavernsGraphInspect' | 'studio.planetSceneBody' | 'studio.planetForestMove' | 'studio.planetForestArm' | 'studio.planetForestPlant' | 'studio.planetForest' | 'studio.planetForestSet' | 'studio.physisNature' | 'studio.physisRemoteFields' | 'studio.physisFieldEdit' | 'studio.physisLive' | 'studio.planetForestLive' | 'studio.worldProcessDiagnostics' | 'studio.evolveState' | 'studio.evolveLayer' | 'studio.worldProcessAreaPreview' | 'studio.worldProcessGroupPivot' | 'studio.worldProcessAreaBatchResize' | 'studio.renderLighting' | 'studio.renderLightingSet' | 'studio.nereidFlow' | 'studio.nereidFlowSet' | 'studio.gameEntities' | 'studio.gameSelectEntity' | 'studio.gameInspect' | 'studio.gameDevices' | 'studio.gameDevice' | 'studio.gameControl' | 'studio.legacyCameraBookmarks' | 'studio.standalonePlay' | 'studio.networkPlay' | 'studio.gameStart' | 'studio.gameStop' | 'studio.scriptWatch' | 'studio.gameScriptLog' | 'studio.gameState' | 'studio.projectRule' | 'studio.project' | 'studio.newMap' | 'studio.openMap' | 'studio.saveAs' | 'studio.playerStartPick' | 'studio.areaPick' | 'studio.roadPick' | 'studio.mapRegions' | 'studio.selectedRoadSet' | 'studio.mapRegionName' | 'studio.mapArea' | 'studio.mapPlayer' | 'studio.mapProperties' | 'studio.mapPropertiesSet' | 'studio.hierarchyGroups' | 'studio.entityCatalog' | 'studio.entityCreate' | 'studio.entityDelete' | 'studio.entityDuplicate' | 'studio.snapshot' | 'studio.propertiesFor' | 'studio.inspect' | 'studio.componentCatalog' | 'studio.componentAdd' | 'studio.componentRemove' | 'studio.setProperties' | 'studio.entitiesDelete' | 'studio.entitiesDuplicate' | 'studio.entityFlags' | 'studio.assetPlace' | 'studio.rules' | 'studio.rulesSet' | 'studio.windowOpen' | 'studio.windowClose' | 'studio.windowBroadcast' | 'studio.windowTitle' | 'studio.buildFileTextureSize' | 'studio.buildFileExclusion' | 'studio.buildFileCompression' | 'studio.buildRemoveFileRule' | 'studio.buildSplitLimit' | 'studio.buildSplitMode' | 'studio.buildCompression' | 'studio.buildGameWindow' | 'studio.buildAtlasEnabled' | 'studio.buildAtlasFixSizes' | 'studio.buildAtlasPage' | 'studio.buildInfo' | 'studio.buildToolchain' | 'studio.openProjectStudio' | 'studio.buildNativeProject' | 'studio.installBuildTools' | 'studio.buildStart' | 'studio.buildLog' | 'studio.buildEstimate' | 'studio.buildReveal' | 'studio.entitiesAlign' | 'studio.history' | 'studio.historyJump' | 'studio.ops' | 'studio.op' | 'studio.agentInfo' | 'studio.sceneBrush' | 'studio.splineEdit' | 'studio.hub' | 'studio.hubTemplates' | 'studio.wizardDictation' | 'studio.wizardFetchArt' | 'studio.wizardArt' | 'studio.wizardCreate' | 'studio.wizardOptions' | 'studio.wizardPlan' | 'studio.hubForget' | 'studio.projectPort' | 'studio.portFolder' | 'studio.openImported' | 'studio.hubOpen' | 'studio.hubCreate' | 'studio.stats' | 'studio.gpuStats' | 'studio.keepPlayChanges' | 'studio.contextMenu' | 'studio.contextAction' | 'studio.extensions' | 'studio.extensionAction' | 'studio.extensionCreate' | 'studio.lensPreview' | 'studio.attachmentsPreview' | 'studio.attachmentsGet' | 'studio.attachmentsSet' | 'studio.agentStart' | 'studio.agentStop' | 'studio.agentReset' | 'studio.inputConflicts' | 'studio.inputGet' | 'studio.inputSet' | 'studio.assetAudit' | 'studio.tileAtlas' | 'studio.assetThumbnail' | 'studio.assetUsage' | 'studio.entityMove' | 'studio.select' | 'studio.setProperty' | 'studio.save' | 'studio.undo' | 'studio.redo' | 'studio.viewportRect' | 'studio.viewportInput' | 'studio.openProject' | 'studio.assets' | 'studio.assetByGuid' | 'studio.assetReferences' | 'studio.assetMetaPatch' | 'studio.assetFolderCreate' | 'studio.assetMovePreview' | 'studio.assetImportPreview' | 'studio.assetTransferCommit' | 'studio.lighting' | 'studio.lightingSet' | 'studio.lightAdd' | 'studio.lightUpdate' | 'studio.lightDelete' | 'studio.materials' | 'studio.materialPatch' | 'studio.materialCreate' | 'studio.materialPreview' | 'studio.shaderGraphs' | 'studio.shaderGraphGet' | 'studio.shaderGraphValidate' | 'studio.shaderGraphSave' | 'studio.shaderGraphCatalog' | 'studio.facialRigList' | 'studio.facialRigGet' | 'studio.facialRigValidate' | 'studio.facialRigSave' | 'studio.facialPreviewBind' | 'studio.facialPreviewControls' | 'studio.facialPreviewInfo' | 'studio.humanAppearanceInfo' | 'studio.humanAppearanceApply' | 'studio.humanAppearanceSave' | 'studio.humanAppearanceLoad' | 'studio.humanAppearanceList' | 'studio.humanAppearanceFromAsset' | 'studio.humanWardrobeFromAsset' | 'studio.humanPreviewAnimation' | 'studio.humanStudioLighting' | 'studio.humanFaceFitScan' | 'studio.humanHeadBodyImport' | 'studio.humanWardrobeInfo' | 'studio.humanCharacterBuild' | 'studio.humanCharacterBuildStatus' | 'studio.wind' | 'studio.windSet' | 'studio.humanAppearanceThumbnails' | 'studio.humanLookCapture' | 'studio.humanCamera' | 'studio.humanCompare' | 'studio.humanRuler' | 'studio.humanClipList' | 'studio.humanClipAdd' | 'studio.humanClipRemove' | 'studio.humanMakeupAlign' | 'studio.humanTryOn' | 'studio.humanPlaceInGame' | 'studio.humanPackageList' | 'studio.humanPackageExport' | 'studio.humanPackageImport' | 'studio.humanFacePick' | 'studio.humanSculpt' | 'studio.humanSculptStroke' | 'studio.humanSculptUndo' | 'studio.humanCreatorInfo' | 'studio.humanCreatorSet' | 'studio.humanCreatorPreset' | 'studio.humanCreatorUndo' | 'studio.humanCreatorRedo' | 'studio.humanCreatorRoute' | 'studio.humanCreatorRig' | 'studio.humanCreatorSkin' | 'studio.humanCreatorNew' | 'studio.humanCreatorSave' | 'studio.humanCreatorLoad' | 'studio.humanCreatorList' | 'studio.humanCreatorPreview' | 'studio.humanMetaHuman' | 'studio.gameProfile' | 'studio.gameRegions' | 'studio.gameEdit' | 'studio.projectHistory' | 'studio.projectHistoryStep' | 'studio.assetHistory' | 'studio.assetHistoryStep' | 'studio.agentHistoryStep' | 'studio.agentUndoAll' | 'studio.agentBatchPreview' | 'studio.agentBatchApply' | 'studio.previewPlayChanges' | 'studio.assetDependencyPage' | 'studio.assetDelete' | 'studio.assetRecoveryQuota' | 'studio.assetTrashBatchReview' | 'studio.assetTrashBatchApply' | 'studio.assetHistoryResetReview' | 'studio.assetHistoryResetApply' | 'studio.assetTrashList' | 'studio.assetTrashReview' | 'studio.assetTrashApply' | 'studio.spectraPackageChoose' | 'studio.spectraAssetCheck' | 'studio.spectraPreview' | 'studio.rulesDocument' | 'studio.rulesDocumentSave' | 'studio.materialsToFiles' | 'studio.shaderGraphPreview' | 'studio.materialPublicationRollbackPreview' | 'studio.materialPublicationRollbackEmpty' | 'studio.materialPublicationQuarantine' | 'studio.materialPublicationRestore' | 'studio.materialPublicationRetry' | 'studio.materialPublicationFinalize' | 'studio.materialPublicationRepair';
+export type StudioMethod = 'studio.textureReadback' | 'studio.panelInventory' | 'studio.animationRuntime' | 'studio.animationEditorState' | 'studio.importedClipPreview' | 'studio.sourceModelPreview' | 'studio.projectDirectory' | 'studio.placementGhost' | 'studio.gpuEmitterPreview' | 'studio.effectFilePreview' | 'studio.lightBakeJob' | 'studio.lightBakeDisplay' | 'studio.lightBakeAtlas' | 'studio.lightingPreview' | 'studio.cavernsPreview' | 'studio.buildingRecipes' | 'studio.buildingReadRecipe' | 'studio.buildingRegenerate' | 'studio.buildingStaleMaterials' | 'studio.buildingSurfacePreview' | 'studio.buildingPublishMaterial' | 'studio.buildingCatalog' | 'studio.buildingPreview' | 'studio.bridgePreview' | 'studio.buildingPreviewView' | 'studio.buildingPreviewStop' | 'studio.buildingTextureProvenance' | 'studio.buildingGraphOverlay' | 'studio.buildingInspect' | 'studio.buildingGenerate' | 'studio.bridgeGenerate' | 'studio.cavernsGraphInspect' | 'studio.planetSceneBody' | 'studio.planetForestMove' | 'studio.planetForestArm' | 'studio.planetForestPlant' | 'studio.planetForest' | 'studio.planetForestSet' | 'studio.physisNature' | 'studio.physisRemoteFields' | 'studio.physisFieldEdit' | 'studio.physisLive' | 'studio.planetForestLive' | 'studio.worldProcessDiagnostics' | 'studio.evolveState' | 'studio.evolveLayer' | 'studio.worldProcessAreaPreview' | 'studio.worldProcessGroupPivot' | 'studio.worldProcessAreaBatchResize' | 'studio.renderLighting' | 'studio.renderLightingSet' | 'studio.nereidFlow' | 'studio.nereidFlowSet' | 'studio.gameEntities' | 'studio.gameSelectEntity' | 'studio.gameInspect' | 'studio.gameDevices' | 'studio.gameDevice' | 'studio.gameControl' | 'studio.legacyCameraBookmarks' | 'studio.standalonePlay' | 'studio.networkPlay' | 'studio.gameStart' | 'studio.gameStop' | 'studio.scriptWatch' | 'studio.gameScriptLog' | 'studio.gameState' | 'studio.projectRule' | 'studio.project' | 'studio.newMap' | 'studio.openMap' | 'studio.saveAs' | 'studio.playerStartPick' | 'studio.areaPick' | 'studio.roadPick' | 'studio.mapRegions' | 'studio.selectedRoadSet' | 'studio.mapRegionName' | 'studio.mapArea' | 'studio.mapPlayer' | 'studio.mapProperties' | 'studio.mapPropertiesSet' | 'studio.hierarchyGroups' | 'studio.entityCatalog' | 'studio.entityCreate' | 'studio.entityDelete' | 'studio.entityDuplicate' | 'studio.snapshot' | 'studio.propertiesFor' | 'studio.inspect' | 'studio.componentCatalog' | 'studio.componentAdd' | 'studio.componentRemove' | 'studio.setProperties' | 'studio.entitiesDelete' | 'studio.entitiesDuplicate' | 'studio.entityFlags' | 'studio.assetPlace' | 'studio.rules' | 'studio.rulesSet' | 'studio.windowOpen' | 'studio.windowClose' | 'studio.windowBroadcast' | 'studio.windowTitle' | 'studio.buildFileTextureSize' | 'studio.buildFileExclusion' | 'studio.buildFileCompression' | 'studio.buildRemoveFileRule' | 'studio.buildSplitLimit' | 'studio.buildSplitMode' | 'studio.buildCompression' | 'studio.buildGameWindow' | 'studio.buildAtlasEnabled' | 'studio.buildAtlasFixSizes' | 'studio.buildAtlasPage' | 'studio.buildInfo' | 'studio.buildToolchain' | 'studio.openProjectStudio' | 'studio.buildNativeProject' | 'studio.installBuildTools' | 'studio.buildStart' | 'studio.buildLog' | 'studio.buildEstimate' | 'studio.buildReveal' | 'studio.entitiesAlign' | 'studio.history' | 'studio.historyJump' | 'studio.ops' | 'studio.op' | 'studio.agentInfo' | 'studio.sceneBrush' | 'studio.splineEdit' | 'studio.hub' | 'studio.hubTemplates' | 'studio.wizardDictation' | 'studio.wizardFetchArt' | 'studio.wizardArt' | 'studio.wizardCreate' | 'studio.wizardOptions' | 'studio.wizardPlan' | 'studio.hubForget' | 'studio.projectPort' | 'studio.portFolder' | 'studio.openImported' | 'studio.hubOpen' | 'studio.hubCreate' | 'studio.stats' | 'studio.gpuStats' | 'studio.keepPlayChanges' | 'studio.contextMenu' | 'studio.contextAction' | 'studio.extensions' | 'studio.extensionAction' | 'studio.extensionCreate' | 'studio.lensPreview' | 'studio.attachmentsPreview' | 'studio.attachmentsGet' | 'studio.attachmentsSet' | 'studio.agentStart' | 'studio.agentStop' | 'studio.agentReset' | 'studio.inputConflicts' | 'studio.inputGet' | 'studio.inputSet' | 'studio.assetAudit' | 'studio.tileAtlas' | 'studio.assetThumbnail' | 'studio.assetUsage' | 'studio.entityMove' | 'studio.select' | 'studio.setProperty' | 'studio.save' | 'studio.undo' | 'studio.redo' | 'studio.viewportRect' | 'studio.viewportInput' | 'studio.openProject' | 'studio.assets' | 'studio.assetByGuid' | 'studio.assetReferences' | 'studio.assetMetaPatch' | 'studio.assetFolderCreate' | 'studio.assetMovePreview' | 'studio.assetImportPreview' | 'studio.assetTransferCommit' | 'studio.lighting' | 'studio.lightingSet' | 'studio.lightAdd' | 'studio.lightUpdate' | 'studio.lightDelete' | 'studio.materials' | 'studio.materialPatch' | 'studio.materialCreate' | 'studio.materialPreview' | 'studio.shaderGraphs' | 'studio.shaderGraphGet' | 'studio.shaderGraphValidate' | 'studio.shaderGraphSave' | 'studio.shaderGraphCatalog' | 'studio.facialRigList' | 'studio.facialRigGet' | 'studio.facialRigValidate' | 'studio.facialRigSave' | 'studio.facialPreviewBind' | 'studio.facialPreviewControls' | 'studio.facialPreviewInfo' | 'studio.humanAppearanceInfo' | 'studio.humanAppearanceApply' | 'studio.humanAppearanceSave' | 'studio.humanAppearanceLoad' | 'studio.humanAppearanceList' | 'studio.humanAppearanceFromAsset' | 'studio.humanWardrobeFromAsset' | 'studio.humanPreviewAnimation' | 'studio.humanStudioLighting' | 'studio.humanFaceFitScan' | 'studio.humanHeadBodyImport' | 'studio.humanWardrobeInfo' | 'studio.humanCharacterBuild' | 'studio.humanCharacterBuildStatus' | 'studio.wind' | 'studio.windSet' | 'studio.humanAppearanceThumbnails' | 'studio.humanLookCapture' | 'studio.humanCamera' | 'studio.humanCompare' | 'studio.humanRuler' | 'studio.humanClipList' | 'studio.humanClipAdd' | 'studio.humanClipRemove' | 'studio.humanMakeupAlign' | 'studio.humanTryOn' | 'studio.humanPlaceInGame' | 'studio.humanPackageList' | 'studio.humanPackageExport' | 'studio.humanPackageImport' | 'studio.humanFacePick' | 'studio.humanSculpt' | 'studio.humanSculptStroke' | 'studio.humanSculptUndo' | 'studio.humanCreatorInfo' | 'studio.humanCreatorSet' | 'studio.humanCreatorPreset' | 'studio.humanCreatorUndo' | 'studio.humanCreatorRedo' | 'studio.humanCreatorRoute' | 'studio.humanCreatorRig' | 'studio.humanCreatorSkin' | 'studio.humanCreatorNew' | 'studio.humanCreatorSave' | 'studio.humanCreatorLoad' | 'studio.humanCreatorList' | 'studio.humanCreatorPreview' | 'studio.humanMetaHuman' | 'studio.gameProfile' | 'studio.gameRegions' | 'studio.gameEdit' | 'studio.projectHistory' | 'studio.projectHistoryStep' | 'studio.assetHistory' | 'studio.assetHistoryStep' | 'studio.agentHistoryStep' | 'studio.agentUndoAll' | 'studio.agentBatchPreview' | 'studio.agentBatchApply' | 'studio.previewPlayChanges' | 'studio.assetDependencyPage' | 'studio.assetDelete' | 'studio.assetRecoveryQuota' | 'studio.assetTrashBatchReview' | 'studio.assetTrashBatchApply' | 'studio.assetHistoryResetReview' | 'studio.assetHistoryResetApply' | 'studio.assetTrashList' | 'studio.assetTrashReview' | 'studio.assetTrashApply' | 'studio.spectraPackageChoose' | 'studio.spectraAssetCheck' | 'studio.spectraPreview' | 'studio.rulesDocument' | 'studio.rulesDocumentSave' | 'studio.materialsToFiles' | 'studio.shaderGraphPreview' | 'studio.materialPublicationRollbackPreview' | 'studio.materialPublicationRollbackEmpty' | 'studio.materialPublicationQuarantine' | 'studio.materialPublicationRestore' | 'studio.materialPublicationRetry' | 'studio.materialPublicationFinalize' | 'studio.materialPublicationRepair';
 export interface StudioSceneBrush { armed: boolean; kind: 'terrain' | 'sparse' | 'paint' | 'region' | 'tiles' | 'field' | 'objects' | 'road' | 'river' | 'caverns';
   sparseMode:'create'|'raise'|'lower'; chunkMetres:number; sparseChunks:number; depthCm:number;
   planet:boolean; layerNames?:string[]; terrainGrid:'auto'|'base'|'detail'; detailScale:number; targetHeight:number; pickHeight:boolean;
@@ -409,9 +409,13 @@ export interface HumanLookInfo {face:HumanFaceShape|null;faceSchema:{key:string;
 export interface StudioBuildingFunction { id: string; name: string; width: number; height: number; depth: number }
 export type StudioBuildingRoofProfile = 'flat'|'gable'|'shed'|'barrel'|'hip'|'dome'|'terrace'|'pagoda';
 export interface StudioBuildingStyle { id: string; name: string; setting: string; functions: StudioBuildingFunction[]; materials?: string[]; recommendedRoof?:StudioBuildingRoofProfile; surfaces?: Record<string,{pattern:string;seed:number;resolution?:number}> }
-export interface StudioBuildingCatalog { styles: StudioBuildingStyle[] }
+export interface StudioBridgeOption { id: string; name: string }
+export interface StudioBuildingCatalog { styles: StudioBuildingStyle[]; bridgeSchemes?: StudioBridgeOption[]; bridgeMaterials?: StudioBridgeOption[] }
 export interface StudioBuildingSurfacePreview { style:string; slot:string; resolution:number; maps:Array<{channel:string;label:string;url:string}> }
-export type StudioBuildingFeatureKind = 'large-gate' | 'small-gate' | 'personnel-door' | 'sliding-roof' | 'window' | 'stairs' | 'elevator';
+export type StudioBuildingFeatureKind = 'large-gate' | 'small-gate' | 'personnel-door' | 'sliding-roof' | 'window' | 'stairs' | 'elevator' | 'fire-escape' | 'ladder';
+export type StudioBuildingStairKind = 'switchback' | 'public-u' | 'straight' | 'spiral';
+export type StudioBuildingStairMaterial = 'rc' | 'steel' | 'timber' | 'stone';
+export type StudioBuildingElevatorShaft = 'open' | 'concrete' | 'steel-frame' | 'glass';
 export type StudioBuildingFeatureSide = 'front' | 'back' | 'left' | 'right';
 export interface StudioBuildingFeature {
   kind: StudioBuildingFeatureKind;
@@ -419,6 +423,12 @@ export interface StudioBuildingFeature {
   wallLine?:number; // -1 outer envelope; otherwise zero-based facade grid line
   balconyDepth?:number;
   balconySupport?:'cantilever'|'columns';
+  stairKind?:StudioBuildingStairKind;
+  stairMaterial?:StudioBuildingStairMaterial;
+  shaftKind?:StudioBuildingElevatorShaft;
+  safetyCage?:boolean;
+  roofAccess?:boolean;
+  landingDepth?:number;
   count: number;
   width: number;
   height: number;
@@ -432,6 +442,7 @@ export interface StudioBuildingFeature {
 }
 export type StudioBuildingRoomUse='lounge'|'bedroom'|'kitchen'|'office'|'meeting'|'workshop'|'storage'|'retail'|'circulation'|'empty';
 export interface StudioBuildingDamageZone {kind:'wall'|'window'|'roof';minimum:[number,number,number];maximum:[number,number,number]}
+export type StudioBuildingWindowLighting = 'day' | 'evening' | 'all';
 export interface StudioBuildingRequest {
   setting: string; style: string; function: string;
   width: number; height: number; depth: number; seed: number;
@@ -451,7 +462,47 @@ export interface StudioBuildingRequest {
   textureResolution?:128|256|512;
   uniqueAtlas?:boolean;
   generateVisualLods?:boolean;
+  detailMode?:'standard'|'strata';
+  targetTriangles?:number;
+  footingDepth?:number;
+  windowLighting?:StudioBuildingWindowLighting;
+  facadeSign?:string;
+  roofParapet?:boolean;
+  pgsExterior?:boolean;
   roofProfile?:StudioBuildingRoofProfile; roofRise?:number;
+}
+export type StudioBridgeScheme =
+  | 'beam' | 'continuous-beam' | 'cantilever' | 'frame' | 'frame-suspended'
+  | 'arch-under' | 'arch-through' | 'truss-deck' | 'truss-through'
+  | 'cable-stayed' | 'suspension' | 'combined'
+  | 'movable-bascule' | 'movable-lift' | 'movable-swing' | 'pontoon';
+export type StudioBridgeMaterial = 'steel' | 'rc-prestressed' | 'rc-precast' | 'stone' | 'timber';
+export interface StudioBridgeRequest {
+  style: string;
+  scheme: StudioBridgeScheme;
+  material: StudioBridgeMaterial;
+  length: number;
+  width: number;
+  deckHeight: number;
+  waterLevel: number;
+  footingDepth: number;
+  spans: number;
+  openFraction?: number;
+  liftClearance?: number;
+  sidewalks: boolean;
+  streetLamps: boolean;
+  seed: number;
+  detailMode?: 'standard' | 'strata';
+  targetTriangles?: number;
+  generateVisualLods?: boolean;
+  textureResolution?: 128 | 256 | 512;
+}
+export interface StudioBridgeGenerated {
+  path: string; guid: string; bytes: number; triangles: number;
+  scheme: string; material: string;
+  mainSpan: number; girderDepth: number; deckTopY: number;
+  clearNavigationHeight: number; trafficPassable: boolean;
+  piers: number; pontoons: number; visualLods: number;
 }
 export interface StudioBuildingPreview {
   seed: number; triangles: number; vertices: number; materials: number;
@@ -530,9 +581,11 @@ export interface StudioParams {
   'studio.buildingGraphOverlay': {sceneId:string;layers?:number};
   'studio.buildingInspect': StudioBuildingRequest & {routeQuery?:import('./graphs/buildingRoomTopology').BuildingRouteQuery};
   'studio.buildingPreview': StudioBuildingRequest;
+  'studio.bridgePreview': StudioBridgeRequest;
   'studio.buildingPreviewView': {token:string;yaw:number;pitch:number;zoom:number;panX:number;panY:number};
   'studio.buildingPreviewStop': {token:string};
   'studio.buildingGenerate': StudioBuildingRequest;
+  'studio.bridgeGenerate': StudioBridgeRequest;
   'studio.spectraPreview': {
     expectedProjectPath?:string;
     expectedGeneration?:number;
@@ -661,7 +714,7 @@ export interface StudioParams {
   'studio.entitiesDelete': { entityIds: string[] };
   'studio.entitiesDuplicate': { entityIds: string[] };
   'studio.entityFlags': { entityIds: string[]; hidden?: boolean; locked?: boolean };
-  'studio.assetPlace': { asset: string; x: number; z: number };
+  'studio.assetPlace': { asset: string; x?: number; z?: number; center?: boolean };
   'studio.rulesDocument': {section:'global'|'document'|'actorSimulation'|'actorMovement'|'actorLoadout'};
   'studio.rulesDocumentSave': {section:'global'|'document'|'actorSimulation'|'actorMovement'|'actorLoadout';projectPath:string;original:string;value:unknown};
   'studio.planetSceneBody': {body?:string;mapPath?:string;expectedRevision?:string};
@@ -852,9 +905,11 @@ export interface StudioResult {
   'studio.buildingGraphOverlay': {active:boolean};
   'studio.buildingInspect': StudioBuildingPreview;
   'studio.buildingPreview': {active:boolean;token:string;url:string};
+  'studio.bridgePreview': {active:boolean;token:string;url:string};
   'studio.buildingPreviewView': {active:boolean;token:string;url:string};
   'studio.buildingPreviewStop': {active:boolean};
   'studio.buildingGenerate': StudioBuildingGenerated;
+  'studio.bridgeGenerate': StudioBridgeGenerated;
   'studio.spectraPreview': StudioSpectraPreviewState;
   'studio.worldProcessAreaPreview': {ok?:boolean;stale?:boolean};
   'studio.worldProcessGroupPivot': {pivotXcm:number;pivotZcm:number;custom:boolean};

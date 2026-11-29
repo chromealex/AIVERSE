@@ -3306,6 +3306,10 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             reply.set("result",studioBuildingGenerate(ws_.engineDir,ws_.project.dir,params));
             return reply;
         }
+        if(method=="studio.bridgeGenerate") {
+            reply.set("result",studioBridgeGenerate(ws_.engineDir,ws_.project.dir,params));
+            return reply;
+        }
         if (method == "studio.hubTemplates") {   // StudioHost runs this off the UI thread; kept for other hosts
             reply.set("result",hubTemplatesJson(ws_.engineDir,params));
             return reply;
@@ -4772,14 +4776,37 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             const bool isFx=asset.rfind("spectrafx:",0)==0;
             const std::string fxName=isFx?asset.substr(10):std::string();
             if(isFx)requireStudioSpectraGraph(ws_,fxName);
-            for(const char* key:{"x","z"}){const double v=params[key].toDouble(NAN);if(!std::isfinite(v)||std::abs(v)>1000000)throw std::runtime_error("Drop position out of range");}
+            double px = 0.0, pz = 0.0;
+            if (params.getBool("center", false) && params["x"].isNull() && params["z"].isNull()) {
+                px = std::max(0.0, double(ws_.map.data.w) * 0.5);
+                pz = std::max(0.0, double(ws_.map.data.h) * 0.5);
+            } else {
+                px = params["x"].toDouble(NAN);
+                pz = params["z"].toDouble(NAN);
+                if (!std::isfinite(px) || std::abs(px) > 1000000 || !std::isfinite(pz) || std::abs(pz) > 1000000)
+                    throw std::runtime_error("Drop position out of range");
+            }
             std::string type;
             for(const char* candidate:{"prop","props","decor","decoration","scenery","doodad","static"})
                 if(ws_.project.rules.findType(candidate)>=0){type=candidate;break;}
             if(!isFx && type.empty() && !selected_.empty() && selected_.compare(0,7,"entity:")==0)
                 type=ws_.map.data.entities.at(size_t(indexFor(selected_))).type;
+            if(!isFx && type.empty()) {
+                Json args=Json::object();
+                args.set("path",str("types.prop"));
+                Json propDef=Json::object();
+                propDef.set("name",str("Prop"));
+                Json structure=Json::object();
+                Json fp=Json::array();fp.push(num(int64_t(1)));fp.push(num(int64_t(1)));
+                structure.set("footprint",std::move(fp));
+                propDef.set("structure",std::move(structure));
+                propDef.set("invulnerable",Json::fromBool(true));
+                args.set("value",std::move(propDef));
+                const Json added=ws_.call("rules_set",args,"studio");
+                if(!added.has("error") && ws_.project.rules.findType("prop")>=0) type="prop";
+            }
             if(type.empty())throw std::runtime_error(isFx?"VFX placement requires a neutral scenery type (prop)":"Add a scenery type (\"prop\") to rules.json, or select an entity whose type to use");
-            Json place=Json::object();place.set("type",str(type));place.set("x",params["x"]);place.set("z",params["z"]);place.set("owner",num(int64_t(0)));
+            Json place=Json::object();place.set("type",str(type));place.set("x",Json::number(px,3));place.set("z",Json::number(pz,3));place.set("owner",num(int64_t(0)));
             editor::MapDoc::CompoundEdit batch(ws_.map);
             try {
                 const Json placed=ws_.call("entity_place",place,"studio");

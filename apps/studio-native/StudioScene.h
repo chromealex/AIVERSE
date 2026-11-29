@@ -75,6 +75,10 @@ public:
     bool setBuildingPreview(std::unique_ptr<render::Model> model,
                             std::string* error=nullptr);
     bool hasBuildingPreview() const noexcept {return bool(buildingPreview_)&&buildingPreviewGpuReady_;}
+    // Stream document models into GPU memory while the Scene viewport is covered
+    // by the ProjectSplash overlay (never touches swapchain beginFrame/endFrame).
+    void preloadSceneModels(const editor::MapDoc& doc, bool fpsProject, float levelHeight,
+                            const std::string& projectPath, const Json& rules);
     void frame(int framebufferWidth, int framebufferHeight, const editor::MapDoc& doc,
                bool fpsProject, const std::string& selectedId,
                const std::string& previewName, const Json& previewFactors,
