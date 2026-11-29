@@ -7,6 +7,7 @@
     "apps/renderbench/Bench.h",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/rt-accel-lavapipe-debug-views.png",
     "docs/evidence/rt-accel-linux-vulkan-20261129.json",
     "docs/evidence/rt-accel-linux-vulkan-20261129.log.txt",
     "docs/features/rt-accel.json",
@@ -33,7 +34,8 @@
     "skills/visuals/aiverse-prisma/SKILL.md",
     "tests/render/rt_scene_contract.cpp",
     "tests/render/rt_shader_compile.cpp",
-    "tests/render/rt_vulkan_accel.cpp"
+    "tests/render/rt_vulkan_accel.cpp",
+    "tools/renderbench/rt_debug.command"
   ],
   "traits": {
     "editable": false,
@@ -127,10 +129,11 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Renderbench scene key rayTracing / --rt-debug documented in the handoff; no committed demo scene (owner wires the museum separately).",
+      "status": "pass",
+      "note": "tools/renderbench/rt_debug.command builds renderbench (KINGSTON on macOS) and renders any scene (or a built-in sculpt.glb smoke scene) with every debug view; ran on Linux/lavapipe, Mac run pending.",
       "evidence": [
-        "apps/renderbench/Bench.h"
+        "tools/renderbench/rt_debug.command",
+        "docs/evidence/rt-accel-lavapipe-debug-views.png"
       ]
     },
     "tests": {
