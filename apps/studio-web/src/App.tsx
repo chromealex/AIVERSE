@@ -564,7 +564,7 @@ export default function App() {
       { id: 'redo', label: 'Redo', shortcut: menuShortcut('Z', true), disabled: busy || !snapshot?.history.canRedo, onSelect: () => void historyAction('studio.redo') },
       { id: 'dup', label: selection.length > 1 ? 'Duplicate ' + selection.length + ' Objects' : 'Duplicate', shortcut: menuShortcut('D'), separator: true, disabled: busy || !selection.length,
         onSelect: () => entityAction('studio.entityDuplicate') },
-      { id: 'del', label: selection.length > 1 ? 'Delete ' + selection.length + ' Objects' : 'Delete', shortcut: '⌫', disabled: busy || !selection.length,
+      { id: 'del', label: selection.length > 1 ? 'Delete ' + selection.length + ' Objects' : 'Delete', shortcut: '⌫', danger: true, disabled: busy || !selection.length,
         onSelect: () => entityAction('studio.entityDelete') },
       { id: 'frame', label: 'Frame Selected', shortcut: 'F', disabled: !selectedEntity || !connected,
         onSelect: () => void invoke('studio.viewportInput', { kind: 'focus' }).catch(console.warn) },
@@ -616,13 +616,14 @@ export default function App() {
     for (const menu of menus) for (const item of menu.items()) {
       if (item.children || item.caption || item.id.startsWith('legacy-') || item.id.startsWith('panel-') || item.id.startsWith('ws-') || item.id === 'palette') continue;
       out.push({ id: 'menu:' + menu.id + ':' + item.id, kind: 'command', title: item.label, hint: menu.label,
-        shortcut: item.shortcut, disabled: item.disabled, run: item.onSelect });
+        shortcut: item.shortcut, disabled: item.disabled, destructive: item.danger, run: item.onSelect });
     }
     out.push({ id: 'cmd:refresh', kind: 'command', title: 'Refresh from engine', hint: 'Re-read the native document', run: () => void refresh() });
     out.push({ id: 'cmd:console', kind: 'command', title: 'Show Console', run: () => showPanel('console') });
     for (const id of WORKSPACES) out.push({ id: 'ws:' + id, kind: 'workspace', title: WORKSPACE_INFO[id].title + ' workspace',
       hint: WORKSPACE_INFO[id].purpose, shortcut: menuShortcut(WORKSPACE_INFO[id].key), run: () => switchWorkspace(id) });
-    for (const panel of STUDIO_PANELS) out.push({ id: 'panel:' + panel, kind: 'window', title: STUDIO_PANEL_TITLES[panel],
+    // Same order as the Window menu (by title): an empty palette query keeps entry order for ties.
+    for (const panel of [...STUDIO_PANELS].sort((x, y) => STUDIO_PANEL_TITLES[x].localeCompare(STUDIO_PANEL_TITLES[y]))) out.push({ id: 'panel:' + panel, kind: 'window', title: STUDIO_PANEL_TITLES[panel],
       hint: floatOwner(floating, panel) ? 'Floating window · focus' : panelStack(dock, panel) ? 'Open · focus' : 'Open in ' + WORKSPACE_INFO[workspace].title, run: () => showPanel(panel) });
     if (connected) for (const stack of dockStacks(dock)) if (stack.active) {
       const panel = stack.active;

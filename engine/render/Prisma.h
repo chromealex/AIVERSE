@@ -15,6 +15,7 @@
 #include <cmath>
 #include "RenderDeviceLifetime.h"
 #include "RtDenoise.h"
+#include "QualityGovernor.h"
 #include <map>
 #include <memory>
 #include <string>
@@ -71,6 +72,18 @@ struct PrismaStats {
     bool rtDenoise = false, rtHistoryReset = false;
     int rtDenoiseIterations = 0, rtDenoisePasses = 0;
     std::string rtDenoiseReason;
+    // rt/shading-complete: glass layers traced, AO rays at hits, LumaWeave lights shaded at hits (count).
+    bool rtGlass = false, rtHitAo = false;
+    uint32_t rtLumaLights = 0;
+    // Quality tiers (RtQualityGovernor): device ceiling and applied tier ("off" / "hybrid" / "full"), governor
+    // level (0 = authored .. 7 = off), level changes so far, smoothed view GPU ms it saw, the quality preset
+    // ("" = custom), the applied resolution scale / bounces / denoise iterations / max roughness / shadow rays.
+    std::string rtTierCeiling, rtTier, rtQualityPreset;
+    int rtGovernorLevel = 0, rtGovernorChanges = 0;
+    double rtGovernorGpuMs = 0;
+    float rtAppliedScale = 0, rtAppliedMaxRoughness = 0;
+    int rtAppliedIterations = 0;
+    bool rtAppliedShadowRays = false;
     std::string rtReason;             // why the effect did not run (empty when it ran)
 };
 
@@ -680,6 +693,16 @@ private:
     };
     std::shared_ptr<RtDenoisePass> rtDenoise_;
     std::map<uint64_t, RtView> rtViews_;
+    // Per-view RT quality governor (QualityGovernor.h): device tier ceiling + load steps from the view's
+    // completed GPU timings (acceptViewGpuTiming). Without timings it stays at the authored settings.
+    struct RtGovernorView {
+        RtQualityGovernor governor;
+        RtReflectionSettings authored{};
+        gfx::RayTracingTier ceiling = gfx::RayTracingTier::Full;
+        uint64_t lastSample = 0;
+        bool initialized = false;
+    };
+    std::map<uint64_t, RtGovernorView> rtGovernors_;
     struct RtPathStats {
         bool pending = false, measured = false;
         uint32_t frames = 0;

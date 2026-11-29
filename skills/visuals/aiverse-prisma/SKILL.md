@@ -47,6 +47,14 @@ VIVID characters through compute pose buffers and BLAS refit (`renderer.setRayTr
 terrain chunks (coarse LOD, vertex colour); trees (leaves alpha-tested); grass only with
 `renderer.setRayTracingFoliage(true)`; custom renderers through `addRayTracingSource` /
 `addRayTracingProvider`. Not traced: water, particles.
+Glass in reflections: `glass` (transparent objects as up to `glassLayers` layers with colour, alpha and Fresnel, then
+the opaque surface behind), alpha-tested cutouts are always tested; hits are lit by LumaWeave lights when LumaWeave
+runs (`lumaLights`), Metal lamps take shadow rays with `shadowRays`, `hitAo` darkens reflected corners like SSAO
+(pair it with `ambientOcclusion`). Quality: `"quality":"low|medium|high|ultra"` presets; device tier ceiling
+(Off/Hybrid/Full by `gfx::rayTracingTierFor`) and the load governor (`adaptive`, `gpuBudgetMs`, view GPU timings)
+step bounces -> denoiser -> resolution -> roughness/shadows -> full->hybrid -> SSR with hysteresis; report fields
+`tier`, `governorLevel`. Sweeps `rt_reflections.command "" glass|quality`; `docs/prisma.md` (rt/shading-complete),
+`docs/handoffs/rt-shading-complete-2026-11-29.md`.
 
 ## Native C++ integration
 

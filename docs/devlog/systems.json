@@ -3633,6 +3633,14 @@
         },
         {
           "status": "in-progress",
+          "id": "rt-shading-complete",
+          "title": "RT-отражения: стекло, свет в попадании, уровни качества",
+          "titleEn": "RT reflections: glass, hit lighting, quality tiers",
+          "text": "Стекло и прозрачные объекты в отражениях (до 4 слоёв: цвет, альфа, френель, затем непрозрачная поверхность), альфа-тест листвы; в точке попадания свет LumaWeave, теневые лучи ламп на Metal и AO по TLAS (согласовано с SSAO); ступени Off/Hybrid/Full по GPU, авто-ограничение по времени GPU с гистерезисом и пресеты quality low/medium/high/ultra.",
+          "textEn": "Glass and transparent objects in reflections (up to 4 layers: colour, alpha, Fresnel, then the opaque surface), foliage alpha test; at hits LumaWeave lights, Metal lamp shadow rays and TLAS AO (matched to SSAO); Off/Hybrid/Full tiers per GPU, GPU-time governor with hysteresis and quality presets low/medium/high/ultra."
+        },
+        {
+          "status": "in-progress",
           "id": "rt-materials-gbuffer",
           "title": "Аппаратные RT-отражения: материалы в точке попадания и общий G-буфер нормалей",
           "titleEn": "Hardware RT reflections: hit-point materials and shared surface normal G-buffer",

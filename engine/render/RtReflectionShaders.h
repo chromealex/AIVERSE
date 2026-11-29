@@ -28,6 +28,7 @@
 
 #include "GiDynamicShaders.h"
 #include "LightShaders.h"
+#include "LumaWeaveVulkanShaders.h"
 #include "ReflectionProbeShaders.h"
 #include "RtHitShading.h"
 
@@ -35,7 +36,7 @@
 
 namespace aiverse::render::rtrefl {
 
-// std140, mirrored by the GLSL / MSL block `RtrU` (mat4 + 11 vec4 = 240 bytes).
+// std140, mirrored by the GLSL / MSL block `RtrU` (mat4 + 15 vec4 = 304 bytes).
 struct Uniforms {
     float invViewProj[16];
     float eye[4];        // xyz camera, w = flip (1: texel row 0 = screen top, Metal)
@@ -52,8 +53,17 @@ struct Uniforms {
     float lights[4];     // x = raster light block bound (LightShaders.h dynLight), y = dynamic GI overlay bound,
                          // z = box reflection probes bound (ReflectionProbeShaders.h)
     float fog[4];        // linear fog colour, w = density (the model shader's exponential fog, applied along the ray)
+    // rt/shading-complete (all zero = the earlier kernel path, byte-identical frames):
+    float glass[4];      // x = glass on (transparent instances, mask bit1, traced as layers), y = layers (1..4),
+                         // z = transmission tint by the glass colour (0..1)
+    float ao[4];         // x = AO rays per hit (0 off, 1..2), y = radius (world units), z = strength
+    float luma[4];       // x = LumaWeave cluster lights at hits (light + cluster buffers bound), y = light count,
+                         // z = 1 bounded grid; w = clusters only (no full scan) when > 0.5
+    float lumaOrigin[4]; // LumaWeave cluster grid origin xyz
+    float lumaCell[4];   // cell size xyz, w = 1 bounded
+    float lumaDims[4];   // nx, ny, nz, cell count (as floats; exact below 2^24)
 };
-static_assert(sizeof(Uniforms) == 256, "RT reflection uniforms are std140 256 bytes");
+static_assert(sizeof(Uniforms) == 352, "RT reflection uniforms are std140 352 bytes");
 
 // Sampled / storage / buffer slots shared by both backends (Metal texture(n) / buffer(n)).
 constexpr int kOutReflection = 0, kOutAux = 1;
@@ -65,6 +75,8 @@ constexpr int kBufLights = 2, kBufDynamicGi = 3, kTexLights = 6, kTexDynamicGi =
 // Probe constants: Vulkan = tail of the dynamic GI buffer; Metal = own buffer(4). Probe atlas: Vulkan sampled
 // slot 0 (binding 4); Metal texture(8) (textures 0/1 are the storage outputs there).
 constexpr int kBufProbesMetal = 4, kTexProbeAtlasVulkan = 0, kTexProbeAtlasMetal = 8;
+// LumaWeave words at hits: Metal buffer(5); Vulkan = the tail of the dynamic GI buffer after the probes (float 136).
+constexpr int kBufLumaMetal = 5;
 // Vulkan accepts only TLAS slot 0 (binding 17); Metal slot 0 = [[buffer(10)]] is the texture table,
 // so the Metal kernel reads the TLAS from slot 1 = [[buffer(11)]].
 constexpr int kAccelSlotVulkan = 0, kAccelSlotMetal = 1;
@@ -75,6 +87,24 @@ inline std::string rtReplaceOnce(std::string s, const std::string& from, const s
     const size_t at = s.find(from);
     return at == std::string::npos ? std::string() : s.replace(at, from.size(), to);
 }
+// [from, to) of s (from included, to excluded); empty when an anchor is missing.
+inline std::string rtBetween(const std::string& s, const std::string& from, const std::string& to) {
+    const size_t a = s.find(from);
+    if (a == std::string::npos) return {};
+    const size_t b = s.find(to, a + from.size());
+    return b == std::string::npos ? std::string() : s.substr(a, b - a);
+}
+// LumaWeave lights at hits: the LumaWeave Vulkan shader text itself (struct LumaLight, lumaLightPoint,
+// lumaSourceRadius, directUnshadowed and the PBR-reflected lumaPbrReflected), without its buffers / main.
+// Empty when an anchor moved: the kernel then compiles without RT_LUMA and PRISMA reports it.
+inline std::string rtLumaGlsl() {
+    const std::string lights = AIVERSE_GLSL_LUMA_VK_LIGHTS, body = AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    const std::string light = rtBetween(lights, "struct LumaLight {", "struct Tri");
+    const std::string fns = rtBetween(lights, "// Kinds 0 point", "float importance(");
+    const std::string pbr = rtBetween(body, "vec3 lumaPbrReflected(", "#endif\nvoid main()");
+    if (light.empty() || fns.empty() || pbr.empty()) return {};
+    return "#define RT_LUMA 1\n" + light + fns + pbr;
+}
 inline std::string rtHitLightingGlsl() {
     std::string lights = rtReplaceOnce(AIVERSE_GLSL_LIGHTS_AT("RtLightBlock", "rtLightTex"),
         "layout(std140) uniform RtLightBlock {", "layout(set = 0, binding = 14, std430) readonly buffer RtLightBlock {");
@@ -84,11 +114,13 @@ inline std::string rtHitLightingGlsl() {
     gi = rtReplaceOnce(gi, "uniform highp sampler2D rtGiTex;", "layout(set = 0, binding = 11) uniform highp sampler2D rtGiTex;");
     // Box reflection probes (museum/probes): their constants follow the dynamic GI block in the same storage
     // buffer, the atlas is sampled slot 0 (binding 4); the probe functions are the model shader's.
-    gi = rtReplaceOnce(gi, "vec4 u_dynamicGiCascades[6]; };", "vec4 u_dynamicGiCascades[6]; vec4 u_reflectionProbe[25]; };");
+    // LumaWeave lights / clusters / candidates (rtLumaData, uvec4 words) follow the probes in the same buffer.
+    gi = rtReplaceOnce(gi, "vec4 u_dynamicGiCascades[6]; };",
+                       "vec4 u_dynamicGiCascades[6]; vec4 u_reflectionProbe[25]; uvec4 rtLumaData[]; };");
     const std::string probes = std::string("layout(set = 0, binding = 4) uniform highp sampler2D rtProbeAtlas;\n"
                                            "#define REFLECTION_PROBE_ATLAS rtProbeAtlas\n") + AIVERSE_GLSL_REFLECTION_PROBES;
     if (lights.empty() || gi.empty()) return {};
-    return lights + gi + probes;   // empty pieces make the kernel fail to compile (reported), never silently unlit
+    return lights + gi + probes + rtLumaGlsl();   // empty light / GI pieces make the kernel fail to compile (reported)
 }
 
 // Everything except main(): bindings, records, vertex fetch, traversal, sampling, hit shading.
@@ -110,6 +142,7 @@ layout(set = 0, binding = 9) uniform sampler2D rtEnvironment;
 layout(set = 0, binding = 16, std140) uniform RtrU {
     mat4 invViewProj; vec4 eye; vec4 size; vec4 params0; vec4 params1;
     vec4 sunDir; vec4 sunColor; vec4 skyColor; vec4 groundColor; vec4 env; vec4 pad0; vec4 pad1; vec4 fog;
+    vec4 glass; vec4 ao; vec4 luma; vec4 lumaOrigin; vec4 lumaCell; vec4 lumaDims;
 } cb;
 layout(set = 0, binding = 17) uniform accelerationStructureEXT scene;
 layout(set = 1, binding = 0) uniform sampler2D aiverseTextureTable[AIVERSE_TEXTURE_TABLE_CAPACITY];
@@ -215,6 +248,51 @@ float rtShadowVisibility(vec3 p, vec3 l) {
     return rtrTrace(p, l, 1.0e4, 5u, true).hit ? 0.0 : 1.0;
 }
 
+)" R"(// Glass (rt/shading-complete): transparent instances (mask bit1) are built non-opaque in the TLAS (RtScene
+// kAccelInstanceForceNoOpaque), so every one of their triangles reaches this candidate loop. Opaque instances
+// commit as usual (alpha-tested ones after rtAlphaTest); glass candidates are never committed: the nearest
+// RTR_GLASS_LAYERS of them in front of the final opaque hit are kept, sorted by distance.
+const uint RT_MASK_TRANSPARENT = 2u;
+struct RtrGlass { int count; float t[4]; uint custom[4]; uint prim[4]; vec2 bc[4]; bool front[4]; };
+RtrHit rtrTraceGlass(vec3 o, vec3 d, float tMax, int maxLayers, out RtrGlass g) {
+    g.count = 0;
+    for (int k = 0; k < 4; ++k) { g.t[k] = 0.0; g.custom[k] = 0u; g.prim[k] = 0u; g.bc[k] = vec2(0.0); g.front[k] = true; }
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, scene, gl_RayFlagsNoneEXT, 7u, o, 0.0, d, tMax);
+    while (rayQueryProceedEXT(q)) {
+        if (rayQueryGetIntersectionTypeEXT(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+        uint c = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
+        RtInstance inst = rtInstances[c];
+        if (inst.materialIndex == 0xFFFFFFFFu) continue;
+        RtMaterial m = rtMaterials[inst.materialIndex];
+        uint prim = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false));
+        vec2 bc = rayQueryGetIntersectionBarycentricsEXT(q, false);
+        if (!rtAlphaTest(m, inst, rtrUv(inst, prim, bc), 0.0)) continue;
+        if ((inst.mask & RT_MASK_TRANSPARENT) == 0u) { rayQueryConfirmIntersectionEXT(q); continue; }
+        float t = rayQueryGetIntersectionTEXT(q, false);
+        int n = g.count;
+        if (n >= maxLayers && t >= g.t[maxLayers - 1]) continue;
+        int k = min(n, maxLayers - 1);   // insertion slot; the farthest layer drops out when full
+        while (k > 0 && g.t[k - 1] > t) {
+            g.t[k] = g.t[k - 1]; g.custom[k] = g.custom[k - 1]; g.prim[k] = g.prim[k - 1];
+            g.bc[k] = g.bc[k - 1]; g.front[k] = g.front[k - 1];
+            --k;
+        }
+        g.t[k] = t; g.custom[k] = c; g.prim[k] = prim; g.bc[k] = bc;
+        g.front[k] = rayQueryGetIntersectionFrontFaceEXT(q, false);
+        g.count = min(n + 1, maxLayers);
+    }
+    RtrHit h;
+    h.hit = rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+    h.t = h.hit ? rayQueryGetIntersectionTEXT(q, true) : 0.0;
+    h.custom = h.hit ? uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)) : 0u;
+    h.prim = h.hit ? uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) : 0u;
+    h.bc = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
+    h.front = h.hit ? rayQueryGetIntersectionFrontFaceEXT(q, true) : true;
+    if (h.hit) while (g.count > 0 && g.t[g.count - 1] >= h.t) g.count -= 1;   // layers behind the opaque hit
+    return h;
+}
+
 // Interleaved gradient noise (Jimenez 2014) + R2 sequence offset per frame.
 float rtrIgn(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 vec2 rtrNoise(uvec2 p, float frame, float sampleIndex) {
@@ -260,6 +338,9 @@ float rtrLightShadow(vec3 p, vec3 l, float d) {
 // shadows and indirect, light map) as `col += diff * dd + (F0 + 0.15 (1 - rough)(1 - metallic)) * ds`, the
 // dynamic GI overlay as `col += diff * dynamicGiAt(P, n) * occlusion`, and dynLight's ambient visibility
 // (the grid's sky visibility) that scales the hemisphere / environment exactly as in the model shader.
+#ifdef RT_LUMA
+vec3 rtrLumaLights(RtSurface s, vec3 P, vec3 V);
+#endif
 vec3 rtrLocalLights(RtSurface s, vec3 P, vec3 V, out float ambientVisibility) {
     ambientVisibility = 1.0;
     vec3 col = vec3(0.0);
@@ -271,8 +352,80 @@ vec3 rtrLocalLights(RtSurface s, vec3 P, vec3 V, out float ambientVisibility) {
         col += diff * dd + (F0 + 0.15 * (1.0 - s.roughness) * (1.0 - s.metallic)) * ds;
     }
     if (cb.pad1.y > 0.5) col += diff * dynamicGiAt(P, s.normal) * s.occlusion;
+#ifdef RT_LUMA
+    if (cb.luma.x > 0.5) col += rtrLumaLights(s, P, V);
+#endif
     return col;
 }
+// RT ambient occlusion at a hit (hitAo): 1..2 cosine-distributed short rays through the TLAS around the hit
+// normal, the occluded share weighted by (1 - t / radius). The caller scales the hit radiance by it, as PRISMA's
+// SSAO scales the raster pixel (kAoApply: colour * ao), so a reflected corner darkens like the corner itself.
+float rtrHitAo(vec3 P, vec3 n, uvec2 p, float sampleIndex) {
+    int rays = clamp(int(cb.ao.x + 0.5), 0, 2);
+    if (rays == 0 || cb.ao.y <= 0.0) return 1.0;
+    vec3 up = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T = normalize(cross(up, n)), B = cross(n, T);
+    float occ = 0.0;
+    for (int k = 0; k < 2; ++k) {
+        if (k >= rays) break;
+        vec2 xi = rtrNoise(p, cb.params0.z, 17.0 + sampleIndex * 2.0 + float(k));
+        float r = sqrt(xi.x), phi = 2.0 * RT_PI * xi.y;
+        vec3 dir = normalize(T * (r * cos(phi)) + B * (r * sin(phi)) + n * sqrt(max(1.0 - xi.x, 0.0)));
+        RtrHit h = rtrTrace(P + n * 0.01, dir, cb.ao.y, 5u, false);
+        if (h.hit) occ += 1.0 - h.t / cb.ao.y;
+    }
+    return clamp(1.0 - cb.ao.z * occ / float(rays), 0.0, 1.0);
+}
+// LumaWeave lights at a hit (luma.x): the LumaWeave cluster grid of the frame (LumaWeaveClusters CSR: cell =
+// (first, count, total, flags bit0 = overflow -> all lights), candidates packed 4 per uvec4 after the cells) and its
+// PBR-reflected direct term (lumaPbrReflected, the LumaWeave High/Ultra receiver formula, exact estimator: every
+// candidate), shadow-casting lights through the TLAS with shadowRays. Data words in rtLumaData: lights (5 uvec4
+// each), cells, candidates.
+#ifdef RT_LUMA
+LumaLight rtrLumaLight(uint i) {
+    uint b = i * 5u;
+    LumaLight l;
+    l.positionRadius = uintBitsToFloat(rtLumaData[b]);
+    l.colorIntensity = uintBitsToFloat(rtLumaData[b + 1u]);
+    l.directionCone = uintBitsToFloat(rtLumaData[b + 2u]);
+    l.settings = uintBitsToFloat(rtLumaData[b + 3u]);
+    l.identity = rtLumaData[b + 4u];
+    return l;
+}
+vec3 rtrLumaLights(RtSurface s, vec3 P, vec3 V) {
+    uint lightCount = uint(cb.luma.y + 0.5);
+    if (cb.luma.x < 0.5 || lightCount == 0u) return vec3(0.0);
+    uint cellBase = lightCount * 5u, cellCount = uint(cb.lumaDims.w + 0.5);
+    ivec3 dims = ivec3(cb.lumaDims.xyz + 0.5);
+    ivec3 cell = ivec3(floor((P - cb.lumaOrigin.xyz) / cb.lumaCell.xyz));
+    bool outside = any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, dims));
+    uint first = 0u, count = lightCount;
+    bool scanAll = true;
+    if (outside) {
+        if (cb.lumaCell.w > 0.5) return vec3(0.0);   // bounded grid: no source reaches outside it
+    } else {
+        uvec4 e = rtLumaData[cellBase + uint(cell.x) + uint(dims.x) * (uint(cell.y) + uint(dims.y) * uint(cell.z))];
+        scanAll = (e.w & 1u) != 0u;
+        first = e.x; count = scanAll ? lightCount : e.y;
+    }
+    vec3 sum = vec3(0.0);
+    for (uint j = 0u; j < count; ++j) {
+        uint k = first + j;
+        uint id = scanAll ? j : rtLumaData[cellBase + cellCount + k / 4u][k % 4u];
+        if (id >= lightCount) continue;
+        LumaLight l = rtrLumaLight(id);
+        vec3 c = lumaPbrReflected(l, P, s.normal, V, s.base, s.metallic, s.roughness);
+        if (!(max(c.r, max(c.g, c.b)) > 0.0)) continue;
+        if (l.settings.z > 0.5) {
+            vec3 toLight = lumaLightPoint(l, P) - P;
+            float d = length(toLight);
+            if (d > 0.05) c *= rtrLightShadow(P + s.normal * 0.02, toLight / d, d);
+        }
+        sum += c;
+    }
+    return sum;
+}
+#endif
 vec3 rtrFog(vec3 col, float t) {
     return cb.fog.w > 0.0 ? mix(col, cb.fog.rgb, 1.0 - exp(-t * cb.fog.w)) : col;
 }
@@ -378,6 +531,47 @@ vec3 rtrShadeHitParts(RtSurface s, vec3 P, vec3 V, bool shadowRay, out vec3 envS
     return col + local + s.emissive;
 }
 
+)" R"(// Radiance of a ray that leaves the TLAS: the environment the model shader uses (atlas or hemisphere) and the
+// box probe at the origin, mirror lobe. Only for glass paths (without glass a miss keeps the raster specular).
+vec3 rtrMissRadiance(vec3 o, vec3 d) {
+    vec3 env = cb.env.x > 0.5 ? rtrEnvironment(d, 0.0) * cb.sunColor.w
+                              : mix(cb.groundColor.rgb, cb.skyColor.rgb, clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
+    if (cb.pad1.z > 0.5) {
+        float probeTotal;
+        vec3 probeSpec = reflectionProbeSpecular(o, d, 0.0, probeTotal);
+        if (probeTotal > 0.0) env = mix(env, probeSpec, probeTotal);
+    }
+    return env;
+}
+// Front-to-back over the glass layers of one ray (origin o, direction d), then `behind` (the opaque hit's
+// radiance, or the miss environment). Per layer, with the surface from the hit material (base colour x tint,
+// alpha = base alpha x tint alpha) and its split-sum specular weight Ws (Fresnel of the layer, F0 = 0.04 for
+// dielectrics, from rtrShadeHitParts):
+//   radiance += T * (alpha * body + envSpec)    body = direct + diffuse ambient + emissive; envSpec = the layer's
+//                                               own reflection (environment / probe) weighted by its Fresnel
+//   T *= (1 - alpha) * (1 - Ws) * mix(1, base, alpha * tint)
+// Ws <= 1 and alpha in [0, 1], so T never grows: energy is bounded by the opaque path.
+vec3 rtrGlassComposite(RtrGlass g, vec3 o, vec3 d, vec3 behind, bool shadow) {
+    vec3 sum = vec3(0.0), T = vec3(1.0);
+    for (int i = 0; i < 4; ++i) {
+        if (i >= g.count) break;
+        RtInstance inst = rtInstances[g.custom[i]];
+        RtMaterial m = rtMaterials[inst.materialIndex];
+        RtVertexData vd = rtrFetch(inst, g.prim[i], g.bc[i]);
+        vec3 P = o + d * g.t[i];
+        RtSurface s = rtEvaluateMaterial(m, inst, vd.uv, vd.n, vd.t, vd.c, g.front[i], 0.0);
+        if (dot(s.normal, d) > 0.0) s.normal = -s.normal;   // both interfaces of a solid face the ray
+        float a = clamp(s.alpha, 0.0, 1.0);
+        vec3 envSpec, Ws;
+        vec3 body = rtrShadeHitParts(s, P, -d, shadow, envSpec, Ws);
+        Ws = clamp(Ws, vec3(0.0), vec3(1.0));
+        sum += T * (a * body + envSpec);
+        T *= (1.0 - a) * (vec3(1.0) - Ws) * mix(vec3(1.0), s.base, a * clamp(cb.glass.z, 0.0, 1.0));
+        if (max(T.r, max(T.g, T.b)) < 1e-3) return sum;
+    }
+    return sum + T * behind;
+}
+
 // Path from the first hit (surface sf at HP, reached along rd; dist = view distance + path length so far).
 // At every hit: radiance += throughput * (direct + diffuse ambient + rim + emissive); when the path goes on
 // (segments left, a lit hit surface at most bounceMaxRoughness rough) the environment specular keeps the share
@@ -470,6 +664,42 @@ void main() {
                 if (i >= spp) break;
                 vec2 xi = rtrNoise(p, cb.params0.z, float(i));
                 vec3 R = rtrReflectDir(N, V, rough, xi, cb.params0.w);
+                if (cb.glass.x > 0.5) {
+                    // Glass: layers in front of the opaque hit (or of the environment), then the opaque path.
+                    RtrGlass gl;
+                    RtrHit h = rtrTraceGlass(origin, R, cb.params0.y, clamp(int(cb.glass.y + 0.5), 1, 4), gl);
+                    segTotal += 1.0;
+                    bool opaque = h.hit && rtInstances[h.custom].materialIndex != 0xFFFFFFFFu;
+                    if (!opaque && gl.count == 0) continue;
+                    vec3 behind;
+                    if (opaque) {
+                        RtInstance inst = rtInstances[h.custom];
+                        RtMaterial m = rtMaterials[inst.materialIndex];
+                        RtVertexData vd = rtrFetch(inst, h.prim, h.bc);
+                        vec3 HP = origin + R * h.t;
+                        RtSurface sf = rtEvaluateMaterial(m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0);
+                        if (multi) {
+                            float segs = 1.0;
+                            behind = rtrPath(p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs);
+                            segTotal += segs - 1.0;
+                        } else {
+                            behind = rtrShadeHit(sf, HP, -R, cb.params1.w > 0.5);
+                        }
+                        if (cb.ao.x > 0.5) behind *= rtrHitAo(HP, dot(sf.normal, R) > 0.0 ? -sf.normal : sf.normal, p, float(i));
+                    } else {
+                        behind = rtrMissRadiance(origin, R);
+                    }
+                    float tFront = gl.count > 0 ? gl.t[0] : h.t;
+                    if (gl.count > 0) {
+                        if (opaque) behind = rtrFog(behind, h.t - tFront);
+                        sum += rtrFog(rtrGlassComposite(gl, origin, R, behind, cb.params1.w > 0.5), tFront);
+                    } else {
+                        sum += rtrFog(behind, h.t);
+                    }
+                    hits += 1.0;
+                    tSum += tFront;
+                    continue;
+                }
                 RtrHit h = rtrTrace(origin, R, cb.params0.y, 5u, false);
                 segTotal += 1.0;
                 if (!h.hit) continue;
@@ -479,12 +709,15 @@ void main() {
                 RtVertexData vd = rtrFetch(inst, h.prim, h.bc);
                 vec3 HP = origin + R * h.t;
                 RtSurface sf = rtEvaluateMaterial(m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0);
+                float ao = cb.ao.x > 0.5 ? rtrHitAo(HP, dot(sf.normal, R) > 0.0 ? -sf.normal : sf.normal, p, float(i)) : 1.0;
                 if (multi) {
                     float segs = 1.0;
-                    sum += rtrFog(rtrPath(p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs), h.t);
+                    vec3 c = rtrPath(p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs);
+                    sum += rtrFog(cb.ao.x > 0.5 ? c * ao : c, h.t);
                     segTotal += segs - 1.0;
                 } else {
-                    sum += rtrFog(rtrShadeHit(sf, HP, -R, cb.params1.w > 0.5), h.t);
+                    vec3 c = rtrShadeHit(sf, HP, -R, cb.params1.w > 0.5);
+                    sum += rtrFog(cb.ao.x > 0.5 ? c * ao : c, h.t);
                 }
                 hits += 1.0;
                 tSum += h.t;

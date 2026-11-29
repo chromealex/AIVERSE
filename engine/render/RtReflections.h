@@ -24,12 +24,14 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace aiverse::render {
 
 class RtScene;
+struct LumaGpuInputPacket;
 
 // What Renderer3D publishes for the frame (valid until the next render()).
 struct RtFrameResources {
@@ -56,6 +58,9 @@ struct RtFrameResources {
     bool reflectionProbes = false;
     std::array<float, 100> probeBlock{};
     gfx::TextureHandle probeAtlas;
+    // LumaWeave lights of the frame (LumaWeavePostProcess::acceptRayTracing adds its published packet: lights,
+    // cluster cells, candidates); null without an active LumaWeave.
+    std::shared_ptr<const LumaGpuInputPacket> luma;
 };
 
 // RtScene records -> table draw objects (row = userId). Models: owner = Model*, Material* of the draw;
@@ -84,6 +89,15 @@ struct RtReflectionView {
     float sunColor[3] = {1, 1, 1}, skyColor[3] = {0.5f, 0.6f, 0.7f}, groundColor[3] = {0.3f, 0.3f, 0.25f};   // linear
     float ambientScale = 1;
     float fogColor[3] = {0, 0, 0}, fogDensity = 0;   // linear; the model shader's exponential fog along the ray
+    // Glass (rt/shading-complete): transparent instances (mask bit1) traced as up to glassLayers layers in
+    // front of the opaque hit (colour, alpha, Fresnel); off = the earlier kernel path (byte-identical).
+    bool glass = false;
+    int glassLayers = 4;
+    float glassTint = 1;                         // transmission tinted by the glass colour (0 = alpha only)
+    // Ambient occlusion at hits (hitAo): rays per hit (0 = off, 1..2), radius (world units), strength.
+    int hitAoRays = 0;
+    float hitAoRadius = 1, hitAoStrength = 0.5f;
+    bool lumaLights = true;                      // LumaWeave lights at hits when the frame carries them
 };
 
 // Inputs read by the kernel; outputs are RGBA16F storage textures of view.width x view.height.
@@ -108,6 +122,14 @@ private:
     gfx::Device* dev_ = nullptr;
     gfx::ComputeHandle compute_;
     gfx::BufferHandle lightBuffer_, giBuffer_, probeBuffer_;   // hit lighting blocks (always bound; zero = off)
+    gfx::BufferHandle lumaBuffer_;                             // Metal buffer(5): LumaWeave words (Vulkan: giBuffer_ tail)
+    std::vector<uint32_t> lumaWords_;
+public:
+    // Lights at hits of the last dispatch (LumaWeave), for the PRISMA report; 0 = none.
+    uint32_t lumaLightCount() const { return lumaLights_; }
+    bool lumaShaderAvailable() const;
+private:
+    uint32_t lumaLights_ = 0;
     uint32_t capacity_ = 0;
     bool failed_ = false;
     std::string error_;
