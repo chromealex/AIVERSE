@@ -1,3 +1,38 @@
+# Museum SSR — stage 3: terrace "sunlit band" (2026-11-29)
+
+Code commit **9d4e14a52**, then merge of `feature/material-showcase-20261129` c83794ed3 (VIVID round 4,
+no conflicts). Report: `/tmp/user-shots/floor-light-shadow-metal.png`, a white band with checkerboard
+edges at the foot of the curved parapet.
+
+Root cause (reproduced on GL llvmpipe, camera 6 `Terrace`): the forward model SSR (`ssrTrace`)
+reflects the parapet's HDR LED rail in the polished floor/parapet cap. The band stays with the sun at
+intensity 0 and with the PRISMA SSR pass off, and disappears with model SSR off; a debug build that
+outputs the hit position shows bright hits on the rail at under 1 m ray distance. Not the sun
+shadow (`shadowAtSurface` slope bound 9fca01a02) and not the temporal resolve. Two defects:
+(1) the static per-pixel ray offset turned the probabilistic detection of the thin rail into a fixed
+checkerboard dither that the temporal resolve cannot average; (2) a ray that passes behind the thin
+rail was accepted at full weight up to the authored thickness + step slack, so the rail became a
+wide hard-edged band.
+
+Fix: per-frame ray offset only while the canonical temporal resolve runs
+(`PostProcess::temporalColorResolve`; Renderer3D puts the seed in `fract(trace3.z)`; PRISMA `p2.w`),
+static otherwise; hit confidence fades from the bisection residual over 85 % of the thickness
+(GLSL, MSL, PRISMA). Tried and dropped: stopping the ray at contact crossings (no effect on the band).
+
+Evidence: `docs/evidence/museum-ssr-20261129/terrace-band-before-after.jpg` (1080p, 16 warmup frames:
+top before = merged feature 5cfe310d3, bottom after). Frames: `/tmp/ssr-work/m7w/c6.ppm` (before),
+`/tmp/ssr-work/m11w/c6.ppm` (after, merged tree).
+
+Flicker metric (mean |a-2b+c|, 960x540, 16 frames), before -> after: cam 0 still 0.735 -> 0.764,
+cam 0 move 0.897 -> 0.920, cam 6 still 0.667 -> 0.798 (the per-frame offset now varies on the band
+and the TAA averages it instead of freezing a checkerboard). Cam 6 move was not measured (the session
+restart stopped the batch).
+
+Tests: `ctest -R "prisma|ssr|camera_temporal|camera_hdr"` 9/9 passed on the merged tree
+(`ssr_shader_compile` 48 PASS lines incl. new contracts). Not run: Metal/MSL compile, Mac quick gate.
+
+---
+
 # Museum SSR + strobing fix — handoff 2026-11-29 (stage 2)
 
 Branch `museum/ssr` (worktree `/home/claude/wt-ssr`, build `/home/claude/build-ssr`, Linux x86_64,
