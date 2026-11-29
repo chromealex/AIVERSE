@@ -7,8 +7,7 @@ import type {
   StudioBuildingPreview, StudioBuildingGenerated,
   StudioBuildingFeature, StudioBuildingFeatureKind,
   StudioBuildingWindowLighting,
-  StudioBridgeOption, StudioBridgeScheme, StudioBridgeMaterial,
-  StudioBridgeRequest, StudioBridgeGenerated
+  StudioBridgeOption, StudioBridgeGenerated
 } from '../../types';
 import type { StudioPanel as PanelId } from '../../nestedDock';
 import {
@@ -17,6 +16,24 @@ import {
 } from '../../ui';
 import BuildingMaterialEditor from './BuildingMaterialEditor';
 import BuildingPlanPreview from './BuildingPlanPreview';
+import { BridgeGeneratorTab } from './BridgeGeneratorTab';
+import { BuildingPreviewViewport, type LivePreviewState } from './BuildingPreviewViewport';
+import {
+  asNumber,
+  BRIDGE_PRESETS,
+  BUILDING_STARTER_TEMPLATES,
+  buildBridgeRequest,
+  createDefaultBridgeDraft,
+  DEFAULT_BRIDGE_MATERIALS,
+  DEFAULT_BRIDGE_SCHEMES,
+  explainError as explain,
+  makeBuildingFeature as makeFeature,
+  PROPERTY_LABELS as propertyLabels,
+  settingLabel,
+  validateBridgeDraft,
+  type BridgeDraft
+} from './BuildingStarterTemplates';
+import { BuildingSurfacePreview, GraphFeatureEditor } from './BuildingSurfacePreview';
 import {BuildingLiveGraphMonitor} from '../../graphs/BuildingLiveGraphMonitor';
 import {BuildingMaterialDependenciesView} from '../../graphs/BuildingMaterialDependenciesView';
 import {BuildingStructureGraphView} from '../../graphs/BuildingStructureGraphView';
@@ -25,151 +42,7 @@ import type {BuildingCandidateTicket} from '../../graphs/buildingCandidateCaptur
 import type { MaterialLibrary } from '../materialSchema';
 import './BuildingGeneratorPanel.css';
 
-function BuildingSurfacePreview({style,visible,resolution,projectLoaded,onPublished}:{style:StudioBuildingStyle|undefined;visible:boolean;resolution:128|256|512;projectLoaded:boolean;onPublished:()=>void}){
-  const slots=Object.keys(style?.surfaces??{}).filter(slot=>!!style?.surfaces?.[slot]?.pattern);
-  const [selected,setSelected]=useState('');
-  const slot=slots.includes(selected)?selected:slots[0]??'';
-  const [result,setResult]=useState<import('../../types').StudioBuildingSurfacePreview|null>(null);
-  const [error,setError]=useState('');
-  const [busy,setBusy]=useState(false);
-  const styleId=style?.id??'';
-  const [name,setName]=useState('');
-  const [publishing,setPublishing]=useState(false);
-  const [published,setPublished]=useState('');
-  const defaultName=('building-'+styleId+'-'+slot+'-'+resolution).slice(0,64);
-  const publishName=name||defaultName;
-  const publish=async()=>{
-    if(publishing||!projectLoaded||!slot||!nativeConnected())return;
-    setPublishing(true);setError('');setPublished('');
-    try{
-      const result=await invoke('studio.buildingPublishMaterial',{style:styleId,slot,name:publishName,resolution});
-      setPublished(result.name+' · '+result.assets.length+' new textures');onPublished();
-      window.dispatchEvent(new Event('studio:assets-changed'));
-      void invoke('studio.windowBroadcast',{event:'ui.assetsChanged',payload:{path:result.path}}).catch(()=>{});
-    }catch(e){setError(explain(e));}finally{setPublishing(false);}
-  };
-  useEffect(()=>{
-    setResult(null);setError('');setBusy(false);
-    if(!visible||!styleId||!slot||!nativeConnected())return;
-    let alive=true;setBusy(true);
-    void invoke('studio.buildingSurfacePreview',{style:styleId,slot,resolution}).then(value=>{
-      if(!alive)return;
-      if(value.style!==styleId||value.slot!==slot||value.resolution!==resolution)throw Error('Texture preview identity mismatch');
-      setResult(value);
-    }).catch(e=>{if(alive)setError(explain(e));}).finally(()=>{if(alive)setBusy(false);});
-    return()=>{alive=false};
-  },[styleId,slot,visible,resolution]);
-  const current=result?.style===styleId&&result.slot===slot&&result.resolution===resolution?result:null;
-  return <StudioSection title="Generated PBR textures">
-    {!slot?<StudioEmptyState title="No procedural surface" description="This style has no procedural surface patterns."/>:<>
-      <StudioField label="Material slot" htmlFor="abg-surface-slot">
-        <StudioSelect id="abg-surface-slot" value={slot} onChange={e=>setSelected(e.target.value)}>
-          {slots.map(s=><option value={s} key={s}>{s} · {style?.surfaces?.[s]?.pattern}</option>)}
-        </StudioSelect>
-      </StudioField>
-      {busy&&<small>Generating native PBR maps…</small>}
-      {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
-      {current&&<div className="abg__surface-grid">
-        {current.maps.map(map=><figure key={map.channel}>
-          <img src={map.url} alt={map.label+' generated texture'} width={128} height={128}/>
-          <figcaption>{map.label}</figcaption>
-        </figure>)}
-      </div>}
-      <StudioField label="Reusable material name" htmlFor="abg-publish-material">
-        <StudioInput id="abg-publish-material" value={publishName} disabled={publishing} onChange={e=>setName(e.target.value)}/>
-      </StudioField>
-      <StudioButton disabled={!projectLoaded||publishing||!nativeConnected()||!/^[a-zA-Z0-9_-]{1,64}$/.test(publishName)} onClick={()=>void publish()}>
-        {publishing?'Publishing…':'Publish textures + material'}
-      </StudioButton>
-      {published&&<small>{published}</small>}
-      <small className="abg__note">Publishes the authored style slot, not a seed palette or project override. Existing names are never replaced.</small>
-      <small className="abg__note">Actual native style maps (including material cavity AO) · {resolution} × {resolution} · deterministic material seed. Base Color is neutral modulation of the authored tint. Imported project textures override corresponding channels; GLB embeds the generated PNGs for remaining channels.</small>
-    </>}
-  </StudioSection>;
-}
-
 type Candidate = { seed:number; batch:number; scope:string; recipe:StudioBuildingRequest; data?:StudioBuildingPreview; error?:string };
-const explain = (error:unknown) => error instanceof Error ? error.message : String(error);
-const settingLabel = (id:string) => ({
-  'medieval-fantasy':'Medieval Fantasy',
-  'dark-fantasy':'Dark Fantasy',
-  steampunk:'Steampunk',
-  cyberpunk:'Cyberpunk',
-  'scifi-space':'Sci-Fi / Space',
-  scifi:'Sci-Fi (original)',
-  'alien-civilization':'Alien Civilization',
-  'post-apocalypse':'Post-Apocalypse',
-  'industrial-steel':'Industrial Steel',
-  modern:'Modern / Contemporary',
-  'ancient-civilizations':'Ancient Civilizations',
-  'asian-historical':'Asian Historical',
-  solarpunk:'Solarpunk',
-  underwater:'Underwater',
-} as Record<string,string>)[id] ?? id;
-const asNumber = (raw:string) => raw.trim()==='' ? NaN : Number(raw);
-const makeFeature = (kind:StudioBuildingFeatureKind):StudioBuildingFeature => ({
-  kind, side:kind==='fire-escape'||kind==='ladder'?'right':'front', count:1,
-  width:kind==='large-gate'?5:kind==='small-gate'?2.7:kind==='sliding-roof'?5:kind==='window'?1.6:kind==='stairs'?2.6:kind==='elevator'?2:kind==='fire-escape'?1.2:kind==='ladder'?0.55:1.2,
-  height:kind==='large-gate'?4.5:kind==='small-gate'?2.9:kind==='sliding-roof'?0:kind==='window'?1.1:2.35,
-  depth:kind==='sliding-roof'?5:kind==='stairs'?6.6:kind==='elevator'?2.2:kind==='fire-escape'?1.35:0, open:0,
-  position:-1, positionZ:-1, spacing:0.35, floor:0, sill:0.9,
-  ...(kind==='stairs'?{stairKind:'switchback' as const,stairMaterial:'rc' as const}:{}),
-  ...(kind==='elevator'?{shaftKind:'concrete' as const}:{}),
-  ...(kind==='fire-escape'?{stairMaterial:'steel' as const,roofAccess:true}:{}),
-  ...(kind==='ladder'?{stairMaterial:'steel' as const,safetyCage:true,roofAccess:true}:{})
-});
-
-const DEFAULT_BRIDGE_SCHEMES: StudioBridgeOption[] = [
-  {id:'beam',name:'Beam (simply supported)'},
-  {id:'continuous-beam',name:'Continuous beam (haunched)'},
-  {id:'cantilever',name:'Cantilever (Gerber)'},
-  {id:'frame',name:'Rigid frame (slanted legs)'},
-  {id:'frame-suspended',name:'Frame-suspended'},
-  {id:'arch-under',name:'Arch under-deck (viaduct)'},
-  {id:'arch-through',name:'Arch through / tied-arch'},
-  {id:'truss-deck',name:'Deck truss (under-deck)'},
-  {id:'truss-through',name:'Through truss (over-deck)'},
-  {id:'cable-stayed',name:'Cable-stayed (pylons + fan)'},
-  {id:'suspension',name:'Suspension (catenary cables)'},
-  {id:'combined',name:'Combined (arch + truss + hangers)'},
-  {id:'movable-bascule',name:'Movable bascule (double-leaf)'},
-  {id:'movable-lift',name:'Movable vertical-lift'},
-  {id:'movable-swing',name:'Movable swing (central pivot)'},
-  {id:'pontoon',name:'Pontoon (floating NEREID)'}
-];
-const DEFAULT_BRIDGE_MATERIALS: StudioBridgeOption[] = [
-  {id:'steel',name:'Structural steel'},
-  {id:'rc-prestressed',name:'Prestressed concrete box'},
-  {id:'rc-precast',name:'Precast RC beams'},
-  {id:'stone',name:'Stone masonry'},
-  {id:'timber',name:'Timber trestle'}
-];
-const propertyLabels:Record<StudioBuildingFeatureKind,string> = {
-  'large-gate':'Large vehicle gates', 'small-gate':'Small gates',
-  'personnel-door':'Personnel entrances', 'sliding-roof':'Retractable roof',
-  'window':'Windows / glazing',
-  'stairs':'Blondel stairs (2a+b)', 'elevator':'Lift shaft / platform',
-  'fire-escape':'NYC exterior fire escape', 'ladder':'Exterior vertical ladder'
-};
-
-type GraphNumericField='width'|'height'|'depth'|'open'|'position'|'positionZ';
-function GraphFeatureEditor({feature,disabled,onApply}:{feature:StudioBuildingFeature;disabled:boolean;onApply:(patch:Partial<StudioBuildingFeature>)=>void}){
- const planar=['sliding-roof','stairs','elevator'].includes(feature.kind);
- const fields:GraphNumericField[]=['width',planar?'depth':'height','position',...(planar?['positionZ' as const]:[]),...(!['window','stairs','elevator'].includes(feature.kind)?['open' as const]:[])];
- const [draft,setDraft]=useState<Partial<Record<GraphNumericField,string>>>({});
- const valid=(key:GraphNumericField,value:number)=>Number.isFinite(value)&&(key==='open'?value>=0&&value<=1:key==='position'||key==='positionZ'?value===-1||value>=0:value>0)&&value<=160;
- const changes=Object.entries(draft) as [GraphNumericField,string][];
- const canApply=changes.length>0&&changes.every(([key,raw])=>valid(key,asNumber(raw)));
- return <div className="au-stack">
-  <strong>Edit source feature · {propertyLabels[feature.kind]}</strong>
-  <div className="abg__fields">{fields.map(key=><StudioField key={key} label={key} htmlFor={'graph-feature-'+key}>
-   <StudioInput id={'graph-feature-'+key} type="number" step={0.1} value={draft[key]??String(feature[key])} disabled={disabled}
-     onChange={e=>setDraft(old=>({...old,[key]:e.target.value}))}/>
-  </StudioField>)}</div>
-  <small>Apply changes to the owner recipe; regenerate the candidate to inspect the new geometry. Native validation remains authoritative.</small>
-  <StudioButton size="sm" disabled={disabled||!canApply} onClick={()=>onApply(Object.fromEntries(changes.map(([key,raw])=>[key,asNumber(raw)])))}>Apply feature draft</StudioButton>
- </div>;
-}
 
 export default function BuildingGeneratorPanel({
   snapshot, showPanel, commitSnapshot
@@ -194,23 +67,7 @@ export default function BuildingGeneratorPanel({
   const [pgsExterior,setPgsExterior]=useState(false);
   const [bridgeSchemes,setBridgeSchemes]=useState<StudioBridgeOption[]>(DEFAULT_BRIDGE_SCHEMES);
   const [bridgeMaterials,setBridgeMaterials]=useState<StudioBridgeOption[]>(DEFAULT_BRIDGE_MATERIALS);
-  const [bridgeStyle,setBridgeStyle]=useState('modern');
-  const [bridgeScheme,setBridgeScheme]=useState<StudioBridgeScheme>('cable-stayed');
-  const [bridgeMaterial,setBridgeMaterial]=useState<StudioBridgeMaterial>('steel');
-  const [bridgeLength,setBridgeLength]=useState('80');
-  const [bridgeWidth,setBridgeWidth]=useState('12');
-  const [bridgeDeckHeight,setBridgeDeckHeight]=useState('9.5');
-  const [bridgeWaterLevel,setBridgeWaterLevel]=useState('2.5');
-  const [bridgeFootingDepth,setBridgeFootingDepth]=useState('2');
-  const [bridgeSpans,setBridgeSpans]=useState('3');
-  const [bridgeOpenFraction,setBridgeOpenFraction]=useState('0');
-  const [bridgeLiftClearance,setBridgeLiftClearance]=useState('12');
-  const [bridgeSidewalks,setBridgeSidewalks]=useState(true);
-  const [bridgeStreetLamps,setBridgeStreetLamps]=useState(true);
-  const [bridgeSeed,setBridgeSeed]=useState('42');
-  const [bridgeDetailMode,setBridgeDetailMode]=useState<'standard'|'lod'|'strata'>('lod');
-  const [bridgeTargetTriangles,setBridgeTargetTriangles]=useState('120000');
-  const [bridgeTexRes,setBridgeTexRes]=useState<128|256|512>(256);
+  const [bridgeDraft,setBridgeDraft]=useState<BridgeDraft>(createDefaultBridgeDraft);
   const [savedBridge,setSavedBridge]=useState<StudioBridgeGenerated|null>(null);
   const [roofProfile,setRoofProfile]=useState<import('../../types').StudioBuildingRoofProfile>('flat');
   const [roofRise,setRoofRise]=useState('0');
@@ -256,7 +113,7 @@ export default function BuildingGeneratorPanel({
   const [savedRecipes,setSavedRecipes]=useState<string[]>([]);
   const [sourceRecipe,setSourceRecipe]=useState('');
   const [readingRecipe,setReadingRecipe]=useState(false);
-  const [livePreview,setLivePreview]=useState<{token:string;url:string;key:string}|null>(null);
+  const [livePreview,setLivePreview]=useState<LivePreviewState|null>(null);
   const previewToken=useRef('');
   const previewScope=useRef(0);
   const [viewCamera,setViewCamera]=useState({yaw:.65,pitch:.42,zoom:1,panX:0,panY:0});
@@ -264,7 +121,6 @@ export default function BuildingGeneratorPanel({
   const queuedCamera=useRef<typeof viewCamera|null>(null);
   const cameraInFlight=useRef(false);
   const [cameraBusy,setCameraBusy]=useState(false);
-  const dragView=useRef<{x:number;y:number;pan:boolean}|null>(null);
   const [previewBusy,setPreviewBusy]=useState(false);
   const candidateGate=useRef(new BuildingCandidateGate<StudioBuildingRequest>());
   const [page,setPage]=useState<'recipe'|'features'|'materials'|'bridges'|'graphs'|'runtime'>('recipe');
@@ -319,7 +175,8 @@ export default function BuildingGeneratorPanel({
         ?? value.styles.find(s=>s.functions.length>0) ?? value.styles[0];
       if(first){
         setSetting(first.setting);setStyle(first.id);setRole(first.functions[0]?.id ?? '');
-        setBridgeStyle(value.styles.find(s=>s.id==='modern')?.id ?? first.id);
+        const defaultBridgeStyle=value.styles.find(s=>s.id==='modern')?.id ?? first.id;
+        setBridgeDraft(old=>({...old,style:defaultBridgeStyle}));
         setMaterialBindings({});
       }
     }).catch(e=>{if(active)setError(explain(e));})
@@ -622,98 +479,29 @@ export default function BuildingGeneratorPanel({
     clearGenerated();setPage('recipe');
   };
   const applyPgsStarterTemplate=(id:string)=>{
-    if(busy||!id)return;
-    const pickStyle=(wanted:string)=>{
-      const found=styles.find(s=>s.id===wanted)??styles[0];
-      if(found){setSetting(found.setting);setStyle(found.id);}
-      return found;
-    };
-    setMaterialBindings({});setWalkableSetbacks(false);setCornerChamfers([0,0,0,0]);
-    setEditFloor(0);setRoomUses([]);setDamageZones([]);setFootprint([]);setFloorFootprints([]);
+    const tpl=BUILDING_STARTER_TEMPLATES[id];
+    if(busy||!tpl)return;
+    const foundStyle=styles.find(s=>s.id===tpl.styleId)??styles[0];
+    if(foundStyle){setSetting(foundStyle.setting);setStyle(foundStyle.id);}
+    setMaterialBindings({});setWalkableSetbacks(false);
+    setCornerChamfers(tpl.cornerChamfers??[0,0,0,0]);
+    setEditFloor(0);setRoomUses([]);setDamageZones([]);setFootprint([]);
+    setFloorFootprints(tpl.floorFootprints??[]);
     setWindowLighting('day');setRoofParapet(true);setRoofProfile('flat');setRoofRise('0');
-    if(id==='hotel-renaissance'){
-      pickStyle('modern');
-      setMode('preset');setRole('hotel-renaissance');setWidth('28');setHeight('17');setDepth('16');
-      setSeed('101');setFootingDepth('1.5');setFacadeSign('RENAISSANCE');
-      setStatus('Loaded template: Hotel Renaissance (diagrid glass facade + entrance canopy).');
-    }else if(id==='commercial-mall'){
-      pickStyle('modern');
-      setMode('preset');setRole('commercial-mall');setWidth('30');setHeight('12.5');setDepth('20');
-      setSeed('202');setFootingDepth('1.5');setFacadeSign('ТОРГОВЫЙ ЦЕНТР');
-      setStatus('Loaded template: Commercial Mall (rooftop steel truss sign + panoramic curtain glass).');
-    }else if(id==='police-station'){
-      pickStyle('modern');
-      setMode('features');setWidth('24');setHeight('8.2');setDepth('16');setSeed('107');
-      setFloors('2');setRoomsX('3');setRoomsZ('2');
-      setFloorFootprints([['111','111'],['110','111']]);
-      setInteriorProfile('office');setFurnitureDensity(2);setInteriorLighting(true);setInteriorDecor(true);
-      setPgsExterior(true);setFootingDepth('1.5');setFacadeSign('ПОЛИЦИЯ');
-      setFeatures([
-        {...makeFeature('personnel-door'),side:'front',floor:0,position:4,width:2,height:2.4,open:0.5},
-        {...makeFeature('small-gate'),side:'front',floor:0,position:20,width:3.4,height:2.8,open:0.35},
-        {...makeFeature('window'),side:'front',floor:0,count:2,position:12,width:2,height:1.5,sill:0.95,spacing:0.8},
-        {...makeFeature('window'),side:'front',floor:1,count:3,position:8,width:2.2,height:1.6,sill:0.9,spacing:1},
-        {...makeFeature('window'),side:'left',floor:1,count:2,position:8,width:1.8,height:1.5,sill:0.9,spacing:1.2},
-        {...makeFeature('stairs'),stairKind:'switchback',stairMaterial:'rc',position:4,positionZ:12,width:2.8,depth:6,landingDepth:1.25},
-        {...makeFeature('ladder'),side:'right',position:12,width:0.52,safetyCage:true,roofAccess:true}
-      ]);
-      setStatus('Loaded template: Police Precinct (L-shape + vehicle garage + rooftop terrace + switchback stairs).');
-    }else if(id==='hospital-clinic'){
-      pickStyle('modern');
-      setMode('features');setWidth('27');setHeight('11.4');setDepth('18');setSeed('209');
-      setFloors('3');setRoomsX('3');setRoomsZ('2');
-      setFloorFootprints([['101','111'],['101','111'],['000','111']]);
-      setInteriorProfile('office');setFurnitureDensity(2);setInteriorLighting(true);setInteriorDecor(true);
-      setPgsExterior(true);setFootingDepth('1.5');setFacadeSign('БОЛЬНИЦА');
-      setFeatures([
-        {...makeFeature('personnel-door'),side:'front',floor:0,position:4.5,width:2.2,height:2.5,open:0.5},
-        {...makeFeature('small-gate'),side:'front',floor:0,position:22.5,width:3,height:2.6,open:0.45},
-        {...makeFeature('window'),side:'front',floor:1,count:2,position:4.5,width:2.2,height:1.8,sill:0.85,spacing:0.9},
-        {...makeFeature('window'),side:'front',floor:1,count:2,position:22.5,width:2.2,height:1.8,sill:0.85,spacing:0.9},
-        {...makeFeature('window'),side:'back',floor:1,count:4,position:13.5,width:2.6,height:1.8,sill:0.85,spacing:1.1},
-        {...makeFeature('window'),side:'back',floor:2,count:4,position:13.5,width:2.6,height:1.8,sill:0.85,spacing:1.1},
-        {...makeFeature('stairs'),stairKind:'public-u',stairMaterial:'rc',position:4.5,positionZ:13.5,width:5,depth:6.6,landingDepth:1.9},
-        {...makeFeature('elevator'),shaftKind:'glass',position:22.5,positionZ:13.5,width:2.4,depth:2.4},
-        {...makeFeature('fire-escape'),side:'left',position:13.5,width:4.6,depth:1.4,roofAccess:true}
-      ]);
-      setStatus('Loaded template: Hospital Clinic (U-courtyard + ambulance bay + glass lift + public-U stairs).');
-    }else if(id==='tactical-hq'){
-      pickStyle('industrial-steel');
-      setMode('features');setWidth('22');setHeight('11.4');setDepth('16');setSeed('42');
-      setFloors('3');setRoomsX('2');setRoomsZ('2');
-      setFloorFootprints([['11','11'],['11','11'],['01','11']]);
-      setInteriorProfile('office');setFurnitureDensity(2);setInteriorLighting(true);setInteriorDecor(true);
-      setPgsExterior(true);setFootingDepth('1.2');setFacadeSign('ШТАБ');
-      setFeatures([
-        {...makeFeature('personnel-door'),side:'front',floor:0,position:5.5,width:2,height:2.5,open:0.45},
-        {...makeFeature('window'),side:'front',floor:0,count:2,position:16.5,width:2.2,height:1.6,sill:0.9,spacing:0.8},
-        {...makeFeature('window'),side:'front',floor:1,count:3,position:11,width:2.4,height:1.8,sill:0.85,spacing:1.2},
-        {...makeFeature('window'),side:'front',floor:2,count:2,position:16.5,width:2.2,height:1.7,sill:0.85,spacing:0.8},
-        {...makeFeature('window'),side:'left',floor:1,count:2,position:8,width:2,height:1.6,sill:0.85,spacing:1.4},
-        {...makeFeature('stairs'),stairKind:'public-u',stairMaterial:'steel',position:5.5,positionZ:12,width:4.8,depth:6.4,landingDepth:1.8},
-        {...makeFeature('elevator'),shaftKind:'steel-frame',position:16.5,positionZ:12,width:2.2,depth:2.2},
-        {...makeFeature('fire-escape'),side:'left',position:12,width:4.4,depth:1.4,roofAccess:true},
-        {...makeFeature('ladder'),side:'right',position:12,width:0.52,safetyCage:true,roofAccess:true}
-      ]);
-      setStatus('Loaded template: Headquarters (stepped industrial steel + fire escape + lift + rooftop terrace).');
-    }else if(id==='watchtower-spiral'){
-      pickStyle('medieval-fantasy');
-      setMode('features');setWidth('10');setHeight('16');setDepth('10');setSeed('42');
-      setFloors('4');setRoomsX('1');setRoomsZ('1');
-      setFloorFootprints([['1'],['1'],['1'],['1']]);
-      setCornerChamfers([2.9,2.9,2.9,2.9]);
-      setInteriorProfile('none');setFurnitureDensity(0);setInteriorLighting(false);setInteriorDecor(false);
-      setPgsExterior(true);setFootingDepth('1.5');setFacadeSign('');
-      setFeatures([
-        {...makeFeature('personnel-door'),side:'front',floor:0,position:5,width:1.4,height:2.3,open:0.5},
-        {...makeFeature('window'),side:'front',floor:1,position:5,width:1.4,height:1.4,sill:0.9},
-        {...makeFeature('window'),side:'front',floor:2,position:5,width:1.4,height:1.4,sill:0.9},
-        {...makeFeature('window'),side:'front',floor:3,position:5,width:1.4,height:1.4,sill:0.9},
-        {...makeFeature('stairs'),stairKind:'spiral',stairMaterial:'stone',position:5,positionZ:5,width:3.4,depth:3.4},
-        {...makeFeature('ladder'),side:'right',position:5,width:0.52,safetyCage:true,roofAccess:true}
-      ]);
-      setStatus('Loaded template: Stone Watchtower (octagonal masonry + spiral stone stairs + caged roof ladder).');
-    }else return;
+    setMode(tpl.mode);
+    if(tpl.role!==undefined)setRole(tpl.role);
+    setWidth(tpl.width);setHeight(tpl.height);setDepth(tpl.depth);
+    setSeed(tpl.seed);setFootingDepth(tpl.footingDepth);setFacadeSign(tpl.facadeSign);
+    if(tpl.floors!==undefined)setFloors(tpl.floors);
+    if(tpl.roomsX!==undefined)setRoomsX(tpl.roomsX);
+    if(tpl.roomsZ!==undefined)setRoomsZ(tpl.roomsZ);
+    if(tpl.interiorProfile!==undefined)setInteriorProfile(tpl.interiorProfile);
+    if(tpl.furnitureDensity!==undefined)setFurnitureDensity(tpl.furnitureDensity);
+    if(tpl.interiorLighting!==undefined)setInteriorLighting(tpl.interiorLighting);
+    if(tpl.interiorDecor!==undefined)setInteriorDecor(tpl.interiorDecor);
+    if(tpl.pgsExterior!==undefined)setPgsExterior(tpl.pgsExterior);
+    if(tpl.features)setFeatures(tpl.features);
+    setStatus(tpl.statusMessage);
     invalidateCandidates();setSaved(null);setThumbnail('');setPage('recipe');
   };
   const setFeature=<K extends keyof StudioBuildingFeature>(index:number,key:K,value:StudioBuildingFeature[K])=>{
@@ -969,109 +757,28 @@ export default function BuildingGeneratorPanel({
     finally{setBusy(false);}
   };
 
-  const bridgeIsMovable=bridgeScheme==='movable-bascule'||bridgeScheme==='movable-lift'||bridgeScheme==='movable-swing';
-  const bridgeRequest=():StudioBridgeRequest=>({
-    style:bridgeStyle||'modern',
-    scheme:bridgeScheme,
-    material:bridgeMaterial,
-    length:asNumber(bridgeLength),
-    width:asNumber(bridgeWidth),
-    deckHeight:asNumber(bridgeDeckHeight),
-    waterLevel:asNumber(bridgeWaterLevel),
-    footingDepth:asNumber(bridgeFootingDepth),
-    spans:Math.round(asNumber(bridgeSpans)),
-    openFraction:bridgeIsMovable?asNumber(bridgeOpenFraction):0,
-    liftClearance:bridgeScheme==='movable-lift'?asNumber(bridgeLiftClearance):12,
-    sidewalks:bridgeSidewalks,
-    streetLamps:bridgeStreetLamps,
-    seed:Math.round(asNumber(bridgeSeed)),
-    detailMode:bridgeDetailMode==='strata'?'strata':'standard',
-    targetTriangles:bridgeDetailMode==='strata'&&asNumber(bridgeTargetTriangles)>0?Math.round(asNumber(bridgeTargetTriangles)):undefined,
-    generateVisualLods:bridgeDetailMode==='lod'?true:undefined,
-    textureResolution:bridgeTexRes
-  });
-  const bridgeParameterError=useMemo(()=>{
-    const checks:Array<[string,string,number,number]>=[
-      ['Length',bridgeLength,12,320],
-      ['Width',bridgeWidth,4,36],
-      ['Deck height',bridgeDeckHeight,2.5,40],
-      ['Water level',bridgeWaterLevel,0,30],
-      ['Footing depth',bridgeFootingDepth,0,10],
-      ['Spans',bridgeSpans,0,12]
-    ];
-    for(const [label,raw,lo,hi] of checks){
-      const n=asNumber(raw);
-      if(!Number.isFinite(n)||n<lo||n>hi)return `${label} must be between ${lo} and ${hi}.`;
-    }
-    const sp=asNumber(bridgeSpans);
-    if(!Number.isInteger(sp))return 'Spans must be a whole number (0 = auto).';
-    if(bridgeIsMovable){
-      const of=asNumber(bridgeOpenFraction);
-      if(!Number.isFinite(of)||of<0||of>1)return 'Open fraction must be between 0 and 1.';
-    }
-    if(bridgeScheme==='movable-lift'){
-      const lc=asNumber(bridgeLiftClearance);
-      if(!Number.isFinite(lc)||lc<4||lc>30)return 'Lift clearance must be between 4 and 30 m.';
-    }
-    const s=asNumber(bridgeSeed);
-    if(!Number.isInteger(s)||s<0||s>2147483647)return 'Bridge seed must be an integer 0..2147483647.';
-    return '';
-  },[bridgeLength,bridgeWidth,bridgeDeckHeight,bridgeWaterLevel,bridgeFootingDepth,bridgeSpans,bridgeIsMovable,bridgeOpenFraction,bridgeScheme,bridgeLiftClearance,bridgeSeed]);
-  const bridgePreviewKey=useMemo(()=>'bridge:'+(snapshot?.project.path??'')+':'+JSON.stringify({
-    bridgeStyle,bridgeScheme,bridgeMaterial,bridgeLength,bridgeWidth,bridgeDeckHeight,bridgeWaterLevel,
-    bridgeFootingDepth,bridgeSpans,bridgeOpenFraction,bridgeLiftClearance,bridgeSidewalks,bridgeStreetLamps,
-    bridgeSeed,bridgeDetailMode,bridgeTargetTriangles,bridgeTexRes
-  }),[snapshot?.project.path,bridgeStyle,bridgeScheme,bridgeMaterial,bridgeLength,bridgeWidth,bridgeDeckHeight,bridgeWaterLevel,
-    bridgeFootingDepth,bridgeSpans,bridgeOpenFraction,bridgeLiftClearance,bridgeSidewalks,bridgeStreetLamps,
-    bridgeSeed,bridgeDetailMode,bridgeTargetTriangles,bridgeTexRes]);
-
+  const bridgeParameterError=useMemo(()=>validateBridgeDraft(bridgeDraft),[bridgeDraft]);
+  const bridgePreviewKey=useMemo(
+    ()=>'bridge:'+(snapshot?.project.path??'')+':'+JSON.stringify(bridgeDraft),
+    [snapshot?.project.path,bridgeDraft]
+  );
+  const patchBridgeDraft=(patch:Partial<BridgeDraft>)=>{
+    setBridgeDraft(old=>({...old,...patch}));
+    setSavedBridge(null);
+  };
   const applyBridgePreset=(id:string)=>{
-    if(busy)return;
+    const preset=BRIDGE_PRESETS.find(item=>item.id===id);
+    if(busy||!preset)return;
     setSavedBridge(null);setError('');
-    if(id==='cable-stayed'){
-      setBridgeStyle('modern');setBridgeScheme('cable-stayed');setBridgeMaterial('steel');
-      setBridgeLength('110');setBridgeWidth('14');setBridgeDeckHeight('11');setBridgeWaterLevel('3');
-      setBridgeFootingDepth('2.5');setBridgeSpans('3');setBridgeOpenFraction('0');
-      setBridgeSidewalks(true);setBridgeStreetLamps(true);
-      setStatus('Bridge preset: Cable-stayed 3-span highway bridge.');
-    }else if(id==='suspension'){
-      setBridgeStyle('modern');setBridgeScheme('suspension');setBridgeMaterial('steel');
-      setBridgeLength('160');setBridgeWidth('14');setBridgeDeckHeight('14');setBridgeWaterLevel('3.5');
-      setBridgeFootingDepth('3');setBridgeSpans('3');setBridgeOpenFraction('0');
-      setBridgeSidewalks(true);setBridgeStreetLamps(true);
-      setStatus('Bridge preset: Suspension bridge with catenary main cables.');
-    }else if(id==='stone-viaduct'){
-      setBridgeStyle('medieval-fantasy');setBridgeScheme('arch-under');setBridgeMaterial('stone');
-      setBridgeLength('72');setBridgeWidth('9');setBridgeDeckHeight('12');setBridgeWaterLevel('2');
-      setBridgeFootingDepth('2');setBridgeSpans('4');setBridgeOpenFraction('0');
-      setBridgeSidewalks(true);setBridgeStreetLamps(false);
-      setStatus('Bridge preset: Stone masonry arch viaduct.');
-    }else if(id==='bascule-open'){
-      setBridgeStyle('industrial-steel');setBridgeScheme('movable-bascule');setBridgeMaterial('steel');
-      setBridgeLength('76');setBridgeWidth('12');setBridgeDeckHeight('8.5');setBridgeWaterLevel('2.5');
-      setBridgeFootingDepth('2.5');setBridgeSpans('3');setBridgeOpenFraction('0.65');
-      setBridgeSidewalks(true);setBridgeStreetLamps(true);
-      setStatus('Bridge preset: Double-leaf movable bascule bridge (65% raised for navigation).');
-    }else if(id==='lift-open'){
-      setBridgeStyle('industrial-steel');setBridgeScheme('movable-lift');setBridgeMaterial('steel');
-      setBridgeLength('84');setBridgeWidth('12');setBridgeDeckHeight('8');setBridgeWaterLevel('2.5');
-      setBridgeFootingDepth('2.5');setBridgeSpans('3');setBridgeOpenFraction('0.75');setBridgeLiftClearance('14');
-      setBridgeSidewalks(true);setBridgeStreetLamps(true);
-      setStatus('Bridge preset: Vertical-lift steel bridge (75% raised).');
-    }else if(id==='pontoon'){
-      setBridgeStyle('industrial-steel');setBridgeScheme('pontoon');setBridgeMaterial('steel');
-      setBridgeLength('64');setBridgeWidth('8');setBridgeDeckHeight('4.2');setBridgeWaterLevel('2.8');
-      setBridgeFootingDepth('1.5');setBridgeSpans('0');setBridgeOpenFraction('0');
-      setBridgeSidewalks(true);setBridgeStreetLamps(false);
-      setStatus('Bridge preset: Floating pontoon bridge (NEREID buoyancy descriptors).');
-    }
+    setBridgeDraft(old=>({...old,...preset.patch}));
+    setStatus(preset.statusMessage);
   };
   const previewBridge3D=async()=>{
     if(bridgeParameterError||busy||previewBusy||cameraInFlight.current||!nativeConnected())return;
     const scope=previewScope.current;
     setPreviewBusy(true);setError('');
     try{
-      const reply=await invoke('studio.bridgePreview',bridgeRequest());
+      const reply=await invoke('studio.bridgePreview',buildBridgeRequest(bridgeDraft));
       if(!reply.active||!reply.url||!reply.token)throw Error('Native Bridge 3D preview unavailable');
       if(scope!==previewScope.current){void invoke('studio.buildingPreviewStop',{token:reply.token}).catch(()=>{});return;}
       previewToken.current=reply.token;
@@ -1085,7 +792,7 @@ export default function BuildingGeneratorPanel({
     if(bridgeParameterError||busy||!nativeConnected())return;
     setBusy(true);setError('');setStatus('');setSavedBridge(null);
     try{
-      const result=await invoke('studio.bridgeGenerate',bridgeRequest());
+      const result=await invoke('studio.bridgeGenerate',buildBridgeRequest(bridgeDraft));
       setSavedBridge(result);
       setStatus('New bridge GLB saved to Assets with persistent GUID.');
       window.dispatchEvent(new Event('studio:assets-changed'));
@@ -1125,46 +832,22 @@ export default function BuildingGeneratorPanel({
     finally{setBusy(false);}
   };
 
-  const renderInteractivePreview=(kind:'building'|'bridge')=>{
-    const expectedKey=kind==='bridge'?bridgePreviewKey:previewKey;
-    const isStale=livePreview&&livePreview.key!==expectedKey;
-    const canPreview=kind==='bridge'
-      ?(!bridgeParameterError&&!busy&&!previewBusy&&nativeConnected())
-      :(!parameterError&&!busy&&!previewBusy&&nativeConnected());
-    const triggerPreview=kind==='bridge'?previewBridge3D:previewNative3D;
-    const resetCam=kind==='bridge'?{yaw:.75,pitch:.38,zoom:1.15,panX:0,panY:0}:{yaw:.65,pitch:.42,zoom:1,panX:0,panY:0};
-    return <StudioSection title={kind==='bridge'?'Bridge 3D preview':'Building 3D preview'} className="abg__preview">
-      {livePreview?<><div className="abg__preview-frame"
-        onPointerDown={e=>{if(!previewBusy&&(e.button===0||e.button===1)){e.preventDefault();dragView.current={x:e.clientX,y:e.clientY,pan:e.shiftKey||e.button===1};e.currentTarget.setPointerCapture(e.pointerId);}}}
-        onPointerMove={e=>{
-          const start=dragView.current;if(!start||previewBusy)return;
-          const dx=e.clientX-start.x,dy=e.clientY-start.y;
-          dragView.current={x:e.clientX,y:e.clientY,pan:start.pan};
-          const v=desiredCamera.current;
-          if(start.pan)updatePreviewView({...v,panX:Math.max(-2,Math.min(2,v.panX-dx*.006*v.zoom)),panY:Math.max(-2,Math.min(2,v.panY+dy*.006*v.zoom))});
-          else updatePreviewView({...v,yaw:((v.yaw+dx*.012)%6.2831853),pitch:Math.max(-1.35,Math.min(1.35,v.pitch+dy*.012))});
-        }}
-        onWheel={e=>{const v=desiredCamera.current;updatePreviewView({...v,zoom:Math.max(.55,Math.min(2.5,v.zoom*Math.exp(e.deltaY*.0015)))});}}
-        onPointerCancel={()=>{dragView.current=null;}}
-        onLostPointerCapture={()=>{dragView.current=null;}}
-        onPointerUp={()=>{dragView.current=null;}}>
-        <img src={livePreview.url} alt={kind==='bridge'?'Native generated bridge preview':'Native generated building preview'} draggable={false}/>
-        {(previewBusy||cameraBusy)&&<span className="abg__preview-busy">Rendering…</span>}
-      </div>
-      <div className="abg__actions">
-        <StudioButton size="sm" disabled={previewBusy} onClick={()=>void updatePreviewView({...viewCamera,yaw:viewCamera.yaw-.4})}>Rotate left</StudioButton>
-        <StudioButton size="sm" disabled={previewBusy} onClick={()=>void updatePreviewView({...viewCamera,yaw:viewCamera.yaw+.4})}>Rotate right</StudioButton>
-        <StudioButton size="sm" disabled={previewBusy||viewCamera.zoom<=.55} onClick={()=>void updatePreviewView({...viewCamera,zoom:Math.max(.55,viewCamera.zoom*.8)})}>Zoom in</StudioButton>
-        <StudioButton size="sm" disabled={previewBusy||viewCamera.zoom>=2.5} onClick={()=>void updatePreviewView({...viewCamera,zoom:Math.min(2.5,viewCamera.zoom*1.25)})}>Zoom out</StudioButton>
-        <StudioButton size="sm" disabled={previewBusy} onClick={()=>void updatePreviewView(resetCam)}>Reset view</StudioButton>
-      </div>
-      {isStale&&<StudioAlert tone="warning">Parameters changed. Click Preview 3D to refresh the model.</StudioAlert>}
-      <small className="abg__note">Drag to orbit · Shift-drag or middle button to pan · wheel to zoom. Rendered independently of the Scene viewport.</small></>
-      :<StudioEmptyState title={kind==='bridge'?'Preview a bridge':'Preview a building'}
-        description="Render the current procedural mesh here without modifying the Scene."
-        action={<StudioButton disabled={!canPreview} onClick={()=>void triggerPreview()}>{kind==='bridge'?'Preview Bridge 3D':'Preview 3D'}</StudioButton>}/>}
-    </StudioSection>;
-  };
+  const renderInteractivePreview=(kind:'building'|'bridge')=>(
+    <BuildingPreviewViewport
+      kind={kind}
+      livePreview={livePreview}
+      expectedKey={kind==='bridge'?bridgePreviewKey:previewKey}
+      canPreview={kind==='bridge'
+        ?(!bridgeParameterError&&!busy&&!previewBusy&&nativeConnected())
+        :(!parameterError&&!busy&&!previewBusy&&nativeConnected())}
+      previewBusy={previewBusy}
+      cameraBusy={cameraBusy}
+      viewCamera={viewCamera}
+      desiredCameraRef={desiredCamera}
+      onUpdateCamera={next=>void updatePreviewView(next)}
+      onTriggerPreview={()=>void (kind==='bridge'?previewBridge3D():previewNative3D())}
+    />
+  );
 
   if(!projectLoaded)return <StudioPanel title="Building Generator" eyebrow="WORLD / PROCEDURAL">
     <StudioEmptyState title="Open a project" icon={<Building2 size={24}/>}
@@ -1795,145 +1478,22 @@ export default function BuildingGeneratorPanel({
         }}/>
       </StudioSection>
       </div>
-      <div className="abg__page au-stack" hidden={page!=='bridges'}>
-        <StudioSection title="Quick bridge presets">
-          <div className="abg__actions">
-            {[
-              ['cable-stayed','Cable-Stayed (3 spans)'],
-              ['suspension','Suspension (160 m)'],
-              ['stone-viaduct','Stone Arch Viaduct'],
-              ['bascule-open','Movable Bascule (65%)'],
-              ['lift-open','Vertical Lift (75%)'],
-              ['pontoon','Pontoon (NEREID)']
-            ].map(([id,label])=><StudioButton key={id} size="sm" variant="secondary" disabled={busy}
-              onClick={()=>applyBridgePreset(id)}>{label}</StudioButton>)}
-          </div>
-          <small className="abg__note">16 constructive bridge schemes × 5 material systems with NEREID river pier / pontoon descriptors and unified LOD0–LOD3 / STRATA support.</small>
-        </StudioSection>
-        <div className="abg__recipe-layout">
-          <div className="abg__recipe-controls au-stack">
-            <StudioSection title="Structural scheme & material">
-              <div className="abg__fields">
-                <StudioField label="Constructive scheme (16)" htmlFor="abg-bridge-scheme">
-                  <StudioSelect id="abg-bridge-scheme" value={bridgeScheme} disabled={busy}
-                    onChange={e=>{setBridgeScheme(e.target.value as StudioBridgeScheme);setSavedBridge(null);}}>
-                    {bridgeSchemes.map(opt=><option key={opt.id} value={opt.id}>{opt.name}</option>)}
-                  </StudioSelect>
-                </StudioField>
-                <StudioField label="Material system (5)" htmlFor="abg-bridge-material">
-                  <StudioSelect id="abg-bridge-material" value={bridgeMaterial} disabled={busy}
-                    onChange={e=>{setBridgeMaterial(e.target.value as StudioBridgeMaterial);setSavedBridge(null);}}>
-                    {bridgeMaterials.map(opt=><option key={opt.id} value={opt.id}>{opt.name}</option>)}
-                  </StudioSelect>
-                </StudioField>
-                <StudioField label="Architectural style" htmlFor="abg-bridge-style">
-                  <StudioSelect id="abg-bridge-style" value={bridgeStyle} disabled={busy||styles.length===0}
-                    onChange={e=>{setBridgeStyle(e.target.value);setSavedBridge(null);}}>
-                    {styles.map(item=><option key={item.id} value={item.id}>{item.name||item.id}</option>)}
-                  </StudioSelect>
-                </StudioField>
-                <StudioField label="Seed" htmlFor="abg-bridge-seed">
-                  <div className="abg__seed">
-                    <StudioInput id="abg-bridge-seed" type="number" min={0} max={2147483647} step={1} value={bridgeSeed} disabled={busy}
-                      onChange={e=>{setBridgeSeed(e.target.value);setSavedBridge(null);}}/>
-                    <StudioIconButton icon={<Dices size={16}/>} aria-label="Random bridge seed" disabled={busy}
-                      onClick={()=>{setBridgeSeed(String(Math.floor(Math.random()*999999)+1));setSavedBridge(null);}}/>
-                  </div>
-                </StudioField>
-              </div>
-            </StudioSection>
-            <StudioSection title="Engineering dimensions">
-              <div className="abg__dimensions">
-                <StudioField label="Length, m (12–320)" htmlFor="abg-bridge-length">
-                  <StudioInput id="abg-bridge-length" type="number" min={12} max={320} step={2} value={bridgeLength} disabled={busy}
-                    onChange={e=>{setBridgeLength(e.target.value);setSavedBridge(null);}}/>
-                </StudioField>
-                <StudioField label="Width, m (4–36)" htmlFor="abg-bridge-width">
-                  <StudioInput id="abg-bridge-width" type="number" min={4} max={36} step={0.5} value={bridgeWidth} disabled={busy}
-                    onChange={e=>{setBridgeWidth(e.target.value);setSavedBridge(null);}}/>
-                </StudioField>
-                <StudioField label="Deck height, m" htmlFor="abg-bridge-height">
-                  <StudioInput id="abg-bridge-height" type="number" min={2.5} max={40} step={0.5} value={bridgeDeckHeight} disabled={busy}
-                    onChange={e=>{setBridgeDeckHeight(e.target.value);setSavedBridge(null);}}/>
-                </StudioField>
-                <StudioField label="Spans (0 = auto)" htmlFor="abg-bridge-spans">
-                  <StudioInput id="abg-bridge-spans" type="number" min={0} max={12} step={1} value={bridgeSpans} disabled={busy}
-                    onChange={e=>{setBridgeSpans(e.target.value);setSavedBridge(null);}}/>
-                </StudioField>
-                <StudioField label="Water level, m" htmlFor="abg-bridge-water">
-                  <StudioInput id="abg-bridge-water" type="number" min={0} max={30} step={0.5} value={bridgeWaterLevel} disabled={busy}
-                    onChange={e=>{setBridgeWaterLevel(e.target.value);setSavedBridge(null);}}/>
-                </StudioField>
-                <StudioField label="Sub-bed footing, m" htmlFor="abg-bridge-footing">
-                  <StudioInput id="abg-bridge-footing" type="number" min={0} max={10} step={0.5} value={bridgeFootingDepth} disabled={busy}
-                    onChange={e=>{setBridgeFootingDepth(e.target.value);setSavedBridge(null);}}/>
-                </StudioField>
-              </div>
-              {bridgeIsMovable&&<div className="abg__fields">
-                <StudioField label="Movable span open fraction (0–1)" htmlFor="abg-bridge-open">
-                  <StudioInput id="abg-bridge-open" type="number" min={0} max={1} step={0.05} value={bridgeOpenFraction} disabled={busy}
-                    onChange={e=>{setBridgeOpenFraction(e.target.value);setSavedBridge(null);}}/>
-                </StudioField>
-                {bridgeScheme==='movable-lift'&&<StudioField label="Lift clearance, m (4–30)" htmlFor="abg-bridge-lift">
-                  <StudioInput id="abg-bridge-lift" type="number" min={4} max={30} step={1} value={bridgeLiftClearance} disabled={busy}
-                    onChange={e=>{setBridgeLiftClearance(e.target.value);setSavedBridge(null);}}/>
-                </StudioField>}
-              </div>}
-              <div className="abg__actions">
-                <label className="abg__note">
-                  <input type="checkbox" checked={bridgeSidewalks} disabled={busy}
-                    onChange={e=>{setBridgeSidewalks(e.target.checked);setSavedBridge(null);}}/>
-                  Sidewalks &amp; railings
-                </label>
-                <label className="abg__note">
-                  <input type="checkbox" checked={bridgeStreetLamps} disabled={busy}
-                    onChange={e=>{setBridgeStreetLamps(e.target.checked);setSavedBridge(null);}}/>
-                  Deck street lamps
-                </label>
-              </div>
-            </StudioSection>
-            <StudioSection title="Bridge LOD / STRATA & textures">
-              <div className="abg__fields">
-                <StudioField label="Geometry detail" htmlFor="abg-bridge-detail">
-                  <StudioSelect id="abg-bridge-detail" value={bridgeDetailMode} disabled={busy}
-                    onChange={e=>{setBridgeDetailMode(e.target.value as 'standard'|'lod'|'strata');setSavedBridge(null);}}>
-                    <option value="lod">Unified LOD0–LOD3 (.glb extras.aiverseLods)</option>
-                    <option value="standard">Standard LOD0</option>
-                    <option value="strata">STRATA High-Poly (adaptive budget)</option>
-                  </StudioSelect>
-                </StudioField>
-                {bridgeDetailMode==='strata'&&<StudioField label="STRATA target triangles" htmlFor="abg-bridge-tris">
-                  <StudioInput id="abg-bridge-tris" type="number" min={25000} max={2000000} step={25000} value={bridgeTargetTriangles} disabled={busy}
-                    onChange={e=>{setBridgeTargetTriangles(e.target.value);setSavedBridge(null);}}/>
-                </StudioField>}
-                <StudioField label="Texture resolution" htmlFor="abg-bridge-texres">
-                  <StudioSelect id="abg-bridge-texres" value={bridgeTexRes} disabled={busy}
-                    onChange={e=>{setBridgeTexRes(Number(e.target.value) as 128|256|512);setSavedBridge(null);}}>
-                    <option value={128}>128 × 128 · Compact</option>
-                    <option value={256}>256 × 256 · Standard</option>
-                    <option value={512}>512 × 512 · Detailed</option>
-                  </StudioSelect>
-                </StudioField>
-              </div>
-            </StudioSection>
-          </div>
-          {renderInteractivePreview('bridge')}
-        </div>
-        {savedBridge&&<StudioSection title="Generated bridge asset">
-          <div className="abg__saved">
-            <strong>{savedBridge.path}</strong>
-            <small>GUID: {savedBridge.guid}</small>
-            <small>{savedBridge.triangles.toLocaleString()} triangles · {(savedBridge.bytes/1024).toFixed(1)} KiB{savedBridge.visualLods>0?` · +${savedBridge.visualLods} semantic LODs`:''}</small>
-            <small>Main span: {savedBridge.mainSpan} m · Girder depth: {savedBridge.girderDepth} m · Piers: {savedBridge.piers}{savedBridge.pontoons>0?` · Pontoons: ${savedBridge.pontoons}`:''} · Nav clearance: {savedBridge.clearNavigationHeight} m · Road passable: {savedBridge.trafficPassable?'Yes':'No (open)'}</small>
-            <div className="abg__actions">
-              <StudioButton onClick={revealBridge}>Reveal in Assets</StudioButton>
-              <StudioButton variant="primary" disabled={busy} loading={busy} onClick={()=>void placeBridge()}>Place in Scene</StudioButton>
-              <StudioButton variant="secondary" disabled={busy||!snapshot?.selectedId?.startsWith('entity:')}
-                onClick={()=>void applyBridgeToSelected()}>Use on Selected Object</StudioButton>
-            </div>
-          </div>
-        </StudioSection>}
-      </div>
+      <BridgeGeneratorTab
+        hidden={page!=='bridges'}
+        busy={busy}
+        draft={bridgeDraft}
+        styles={styles}
+        schemes={bridgeSchemes}
+        materials={bridgeMaterials}
+        savedBridge={savedBridge}
+        hasSelectedEntity={Boolean(snapshot?.selectedId?.startsWith('entity:'))}
+        previewSlot={renderInteractivePreview('bridge')}
+        onPatchDraft={patchBridgeDraft}
+        onApplyPreset={applyBridgePreset}
+        onRevealBridge={revealBridge}
+        onPlaceBridge={()=>void placeBridge()}
+        onApplyBridgeToSelected={()=>void applyBridgeToSelected()}
+      />
       <div className="abg__page au-stack" hidden={page!=='graphs'}>
       {visibleVariants.length>0&&<StudioSection title="Variants">
         {visibleVariants.length>0&&<div className="abg__candidates" role="group" aria-label="Generated building candidates">
