@@ -21,6 +21,7 @@
 #include "RtHitShading.h"
 #include "RtReflectionShaders.h"   // rtBetween
 
+#include <cstdint>
 #include <string>
 
 namespace aiverse::render::rtrefl {
@@ -371,7 +372,7 @@ static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU
     col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
     return col + local + s.emissive;
 }
-// Multi-bounce (bounces > 1), same split and path as the GLSL kernel (rtrShadeHitParts / rtrPath).
+)" R"(// Multi-bounce (bounces > 1), same split and path as the GLSL kernel (rtrShadeHitParts / rtrPath).
 static float3 rtrShadeHitParts(RTR_SCENE, texture2d<float> environment, constant RtrU& u, RtSurface s, float3 P, float3 V,
                                bool shadowRay, thread float3& envSpec, thread float3& Ws) {
     float3 n = s.normal;

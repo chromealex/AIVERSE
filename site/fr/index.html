@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIVERSE — un moteur de jeu où un agent IA construit le jeu</title>
+<meta name="description" content="Un moteur C++20 pour des jeux de tous genres : un jeu, ce sont des données, un agent IA le construit via MCP. 161 bibliothèques de mécaniques, ~190 outils MCP, 6 plateformes.">
+<meta property="og:title" content="AIVERSE — les jeux se décrivent, ils ne s'écrivent pas de zéro">
+<meta property="og:description" content="Un moteur où un agent IA construit un jeu à partir de données et le vérifie lui-même.">
+<meta property="og:image" content="../media/docs/images/readme/sponza.jpg">
+{{HREFLANGS}}
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Main menu">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="#systems">Systems</a>
+<a href="#genres">Genres</a>
+<a href="roadmap.html">Roadmap</a>
+<a href="releases.html">Releases</a>
+<a href="devlog.html">Devlog</a>
+<a href="docs.html">Docs</a>
+</div>
+<a class="lang-switch" href="../ru/index.html" hreflang="ru" lang="ru">RU</a>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main>
+<section class="hero wrap">
+<div class="chips">
+<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">simulation déterministe</span><span class="chip chip-ink">MCP, agents</span><!--RELEASE_CHIP-->
+</div>
+<h1>Les jeux de tous genres se <span class="mark">décrivent</span>, ils ne s'écrivent pas de&nbsp;zéro</h1>
+<div class="hero-row">
+<p>AIVERSE est un moteur où un jeu est un dossier de données qu'un agent IA construit via MCP : règles, niveaux, UI, effets, équilibrage et builds pour six plateformes.</p>
+<div class="actions">
+<a class="btn btn-ink" href="#start">Créer votre premier jeu</a>
+<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</div>
+<div class="hero-visual">
+<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="Une ville avec des routes en splines et des quartiers construits par un agent dans AIVERSE" width="1280" height="800"></figure>
+<div class="console" aria-label="Exemple de session d'agent">
+<div class="console-head"><span class="dot"></span>agent, aiversemcp, session d'exemple</div>
+<div class="console-body">
+<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
+<div><b>›</b> map_generate <i>2 joueurs, 128×128</i></div>
+<div><b>›</b> rules_lint <em>ok, 0 erreur</em></div>
+<div><b>›</b> scenario_run <i>tutoriel</i> <em>toutes les vérifications passent</em></div>
+<div><b>›</b> balance_matrix <i>matchs de bots</i></div>
+<div><b>›</b> build_start <i>ios, android, web</i></div>
+</div>
+</div>
+<p class="shot-caption">Ville construite par un agent avec les skills aiverse-roads et aiverse-city-blocks</p>
+</div>
+</section>
+
+<section class="facts" aria-label="Chiffres">
+<div class="wrap">
+<div class="fact"><strong>161</strong><span>bibliothèques de mécaniques</span></div>
+<div class="fact"><strong>~190</strong><span>outils MCP</span></div>
+<div class="fact"><strong>30+</strong><span>modèles jouables</span></div>
+<div class="fact"><strong>300+</strong><span>skills d'agents</span></div>
+<div class="fact"><strong>6</strong><span>plateformes, une commande</span></div>
+</div>
+</section>
+
+<!--SHOWCASE-->
+
+<section id="systems" class="section wrap" aria-labelledby="systems-title">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:48px">
+<div style="display:flex;flex-direction:column;gap:18px;max-width:760px">
+<p class="eyebrow">Systèmes du moteur</p>
+<h2 class="h2" id="systems-title">Chaque système est un moteur dans le moteur</h2>
+</div>
+<p style="margin:0;color:var(--muted);max-width:380px">Indépendants, chacun avec son propre contrat. Assemblés pour former n'importe quel jeu.</p>
+</div>
+<div class="sys-grid">
+<!--SYSTEMS-->
+</div>
+</section>
+
+<section id="core" class="section wrap" aria-labelledby="core-title">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:40px">
+<div style="display:flex;flex-direction:column;gap:18px;max-width:760px">
+<p class="eyebrow">Fondations du moteur</p>
+<h2 class="h2" id="core-title">Tout ce sur quoi reposent les jeux</h2>
+</div>
+<p style="margin:0;color:var(--muted);max-width:380px">Navigation, réseau, physique, audio, UI, builds et les autres grands systèmes dont dispose chaque projet.</p>
+</div>
+<div class="core-grid">
+<!--CORE_SYSTEMS-->
+</div>
+</section>
+
+<!--ROADMAP_LINES-->
+
+<section id="pillars" class="section wrap">
+<div class="pillars">
+<div class="pillars-head">
+<p class="eyebrow">Comment fonctionne le moteur</p>
+<h2 class="h2">Trois piliers autour d'un jeu</h2>
+<img src="../favicon.svg" width="300" height="284" alt="Logo AIVERSE : trois bras autour d'un losange">
+</div>
+<div class="grid">
+<article class="card"><span class="tag">01 données</span><h3 class="h3">Un projet, c'est du texte</h3><p>game.json, rules.json, niveaux, UI, audio et effets sont des fichiers lisibles. Pas de scènes binaires : humains et agents éditent la même chose.</p></article>
+<article class="card"><span class="tag">02 mécaniques</span><h3 class="h3">Le gameplay est intégré</h3><p>Armées, personnages, véhicules et courses, combat, déplacement, infiltration, dialogues, cartes, puzzles, économie — 161 bibliothèques déterministes qui fonctionnent dans n'importe quel projet.</p></article>
+<article class="card card-ink"><span class="tag">03 agent</span><h3 class="h3">L'IA vérifie son propre travail</h3><p>Matchs de bots, scénarios avec vérifications, matrices d'équilibrage, linter de règles et captures : l'agent voit le résultat au lieu de travailler à l'aveugle.</p></article>
+</div>
+</div>
+</section>
+
+<section class="sand">
+<div class="wrap section">
+<p class="eyebrow" style="margin-bottom:18px">De l'idée au store</p>
+<h2 class="h2" style="max-width:820px;margin-bottom:56px">Décrivez l'idée et indiquez un dossier de graphismes — le pipeline fait le reste</h2>
+<ol class="steps">
+<li><span class="n">1</span><strong>Idée, graphismes, musique</strong><span>Une description textuelle et des assets suffisent.</span></li>
+<li><span class="n">2</span><strong>Assistant « Créer un jeu »</strong><span>Ou un agent via MCP : niveaux, tutoriel, méta, boutique, icône, écran de démarrage.</span></li>
+<li><span class="n">3</span><strong>Projet = données</strong><span>game.json, rules.json, niveaux, ui, fx, audio.</span></li>
+<li><span class="n">4</span><strong>Vérification ↺</strong><span>Des bots jouent le tutoriel et chaque niveau ; les constats repartent en corrections.</span></li>
+<li class="ink"><span class="n">5</span><strong>aiversebuild</strong><span>.app, Xcode, Gradle/APK, web et .exe en une commande.</span></li>
+</ol>
+</div>
+</section>
+
+<section class="dark">
+<div class="wrap section split">
+<div style="display:flex;flex-direction:column;gap:24px">
+<p class="eyebrow">Des données plutôt que du code</p>
+<h2 class="h2">Un objet est une description</h2>
+<p style="margin:0;font-size:18px;color:var(--on-ink-2)">L'ouvrier du modèle RTS skirmish : récolte or et bois, construit cinq bâtiments et se bat avec une pioche. Pas une ligne de C++.</p>
+<p style="margin:8px 0 0;font-size:15px;color:var(--muted-dark)">Quand les données ne suffisent pas, trois niveaux au-dessus :</p>
+<div class="ladder"><span>Déclencheurs JSON</span><span class="arrow" aria-hidden="true">→</span><span>Lua 5.4</span><span class="arrow" aria-hidden="true">→</span><span class="hl">C++ natif</span></div>
+</div>
+<div class="code">
+<div class="code-head">templates/skirmish/rules.json</div>
+<pre><span class="a">"peasant"</span>: {
+  <span class="k">"health"</span>:  { <span class="k">"max"</span>: <span class="v">220</span>, <span class="k">"armorType"</span>: <span class="s">"light"</span> },
+  <span class="k">"move"</span>:    { <span class="k">"speed"</span>: <span class="v">2.4</span>, <span class="k">"radius"</span>: <span class="v">0.35</span> },
+  <span class="k">"sight"</span>:   <span class="v">7</span>,
+  <span class="k">"weapons"</span>: [{ <span class="k">"id"</span>: <span class="s">"pick"</span>, <span class="k">"range"</span>: <span class="v">0.5</span>, <span class="k">"damage"</span>: <span class="v">5</span>, <span class="k">"cooldown"</span>: <span class="v">1.5</span> }],
+  <span class="k">"cost"</span>:    { <span class="k">"gold"</span>: <span class="v">75</span>, <span class="k">"time"</span>: <span class="v">12</span>, <span class="k">"supply"</span>: <span class="v">1</span> },
+  <span class="k">"gather"</span>:  { <span class="k">"gold"</span>: { <span class="k">"carry"</span>: <span class="v">10</span>, <span class="k">"time"</span>: <span class="v">2.0</span> }, <span class="k">"wood"</span>: { <span class="k">"carry"</span>: <span class="v">10</span>, <span class="k">"time"</span>: <span class="v">3.0</span> } },
+  <span class="k">"builds"</span>:  [<span class="s">"townhall"</span>, <span class="s">"farm"</span>, <span class="s">"barracks"</span>, <span class="s">"workshop"</span>, <span class="s">"tower"</span>],
+  <span class="k">"view"</span>:    { <span class="k">"shape"</span>: <span class="s">"worker"</span>, <span class="k">"scale"</span>: <span class="v">0.8</span> }
+}</pre>
+</div>
+</div>
+</section>
+
+<section id="genres" class="section wrap">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:48px">
+<div style="display:flex;flex-direction:column;gap:18px;max-width:760px">
+<p class="eyebrow">Genres</p>
+<h2 class="h2">Des mécaniques prêtes à l'emploi</h2>
+</div>
+<p style="margin:0;color:var(--muted);max-width:420px">Les mécaniques s'activent par les données et se combinent librement. Chaque bibliothèque est déterministe, testée, sauvegardable et valide sa propre configuration.</p>
+</div>
+<div class="grid genres">
+<article class="card genre"><div class="genre-top"><h3>Armées, bâtiments, économie</h3></div><p>Unités et bâtiments décrits en données, A*/HPA*/champs de flux pour des milliers d'unités sur des cartes jusqu'à 2048², ressources, brouillard de guerre, IA de commandant.</p><code>26 modèles, aiverse-bots-commander</code></article>
+<article class="card genre"><div class="genre-top"><h3>Personnages et combat en réseau</h3></div><p>Serveur autoritaire avec compensation de latence, grands mondes en streaming jusqu'à 100 joueurs, recul et balistique, bots.</p><code>weapon-policies, match-rules</code></article>
+<article class="card genre"><div class="genre-top"><h3>Véhicules et courses</h3></div><p>Véhicules à roues, chenillés, aéroglisseurs et volants avec sièges ; circuits sur routes en splines, grille de départ, checkpoints, tours, bots de course.</p><code>vehicle-controllers, aiverse-races</code></article>
+<article class="card genre"><div class="genre-top"><h3>Combat rapproché</h3></div><p>Hitbox, combos et fenêtres d'annulation, i-frames d'esquive, parade, verrouillage de cible.</p><code>combat-actions, melee-combat</code></article>
+<article class="card genre"><div class="genre-top"><h3>Déplacement et monde</h3></div><p>Coyote time, tampon de saut, rebords, échelles, nage ; portes de capacités et preuves d'absence de blocage.</p><code>character-locomotion, zone-graph</code></article>
+<article class="card genre"><div class="genre-top"><h3>Sens et interaction</h3></div><p>Cônes de vision, ouïe, soupçon et alertes, déguisements ; porter, lancer, cordes, portes.</p><code>stealth-senses, physical-interactions</code></article>
+<article class="card genre"><div class="genre-top"><h3>Narration et mise en scène</h3></div><p>Dialogues avec conditions, relations et conséquences, historique ; timelines, QTE, ralenti.</p><code>narrative-graphs, cinematic-gameplay</code></article>
+<article class="card genre"><div class="genre-top"><h3>Tours, cartes, information cachée</h3></div><p>Initiative, points d'action, réactions ; zones, pile de priorité, grille tactique.</p><code>turn-scheduler, card-runtime</code></article>
+<article class="card genre"><div class="genre-top"><h3>Puzzles, rythme, sport</h3></div><p>Règles de Sokoban, annuler/rétablir et un solveur, une VM de puzzle ; cartes de tempo ; possession du ballon, passes, tirs, périodes.</p><code>grid-puzzles, rhythm-timing, sports-rules</code></article>
+<article class="card genre"><div class="genre-top"><h3>Runs et butin</h3></div><p>Runs à graine, budgets de rencontres, tables de butin avec objet rare garanti.</p><code>run-graph, loot-tables</code></article>
+<article class="card genre"><div class="genre-top"><h3>Grands nombres et production</h3></div><p>Progression hors ligne exacte, prestige à plusieurs niveaux, réseaux de production et logistique.</p><code>big-numbers, offline-production</code></article>
+<article class="card genre"><div class="genre-top"><h3>Méta pour jeux mobiles</h3></div><p>Boutique, monnaies, quêtes, passes, énergie, clans, tournois, coffres — en JSON.</p><code>aiverse::meta, LiveOps</code></article>
+</div>
+<div class="card card-ink plugins" style="margin-top:20px">
+<span class="tag">votre propre mécanique</span>
+<h3 class="h3">Pas de mécanique toute faite ? L'IA écrit un plugin pour votre jeu</h3>
+<div class="plugins-cols">
+<div><h4>Lua</h4><p>Les scripts vivent dans le dossier du jeu et sont listés dans rules.json. Ils tournent dans la simulation déterministe — en réseau et dans les replays — ou seulement sur l'écran du joueur. Ils s'éditent dans l'éditeur avec rechargement à chaud, sans recompiler le moteur.</p></div>
+<div><h4>C++</h4><p>Des modules de jeu dans le dossier native/ avec leurs composants, systèmes et hooks moteur. Compilés avec le jeu, l'éditeur et le serveur sur chaque plateforme, iOS, Android et web compris. Les sources du moteur restent intactes.</p></div>
+</div>
+</div>
+</section>
+
+<section class="wrap" style="padding-bottom:120px">
+<div class="gallery">
+<div class="gpu wide">
+<h3 class="h3">Beau même sur un GPU mobile modeste</h3>
+<p>Ombres, particules, terrain et post-effets ont des niveaux de qualité et s'adaptent au GPU, des anciens Mali et Adreno à Apple Silicon. RHI maison : Metal, GLES3/WebGL2, GL 3.3, Vulkan.</p>
+<div class="pills"><span>PBR</span><span>post-traitement PRISMA</span><span>SpectraFX</span><span>Shader Graph</span><span>nuages volumétriques</span></div>
+<a href="devlog.html" style="font-weight:600">Des images de chaque système dans le devlog →</a>
+</div>
+</div>
+</section>
+
+<section id="network" class="dark">
+<div class="wrap section">
+<div class="net-top">
+<div style="display:flex;flex-direction:column;gap:22px">
+<p class="eyebrow">Réseau, serveur et méta</p>
+<h2 class="h2">Au bit près sur chaque&nbsp;plateforme</h2>
+<p style="margin:0;font-size:18px;color:var(--on-ink-2)">Virgule fixe au lieu de flottants, RNG et sommes de contrôle maison : le même match sur iPhone, sur Android et dans un navigateur donne le même hachage. Vous choisissez le modèle réseau adapté au genre — et hébergez votre propre serveur.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;justify-content:center">
+<p class="mono" style="margin:0 0 6px;font-size:13px;color:var(--muted-dark)">un match — un hachage</p>
+<div class="hashes">
+<div>iOS<span>= hash</span></div><div>Android<span>= hash</span></div><div>Web<span>= hash</span></div>
+<div>Windows<span>= hash</span></div><div>macOS<span>= hash</span></div><div>Linux x64 / ARM64<span>= hash</span></div>
+</div>
+</div>
+</div>
+<div class="grid net-cards">
+<article class="card"><span class="tag">réseau, modèle 1</span><h3>Rollback lockstep</h3><p>Seules les commandes passent par le réseau. Rollback des entrées avec vérification de hachage, lissage des corrections, reconnexion et arrivée en cours de partie.</p></article>
+<article class="card"><span class="tag">réseau, modèle 2</span><h3>Serveur autoritaire</h3><p>Un client et un serveur qui décide de tout : grands mondes en streaming jusqu'à 100 joueurs et bots côté serveur.</p></article>
+<article class="card"><span class="tag">auto-hébergé</span><h3>Votre propre serveur de combat</h3><p>aiverse_server sur votre machine : UDP et WebSocket chiffrés, tickets de match, pings des serveurs, matchmaking Elo, verdicts fondés sur les replays.</p></article>
+<article class="card meta"><span class="tag">méta, LiveOps</span><h3>Service méta</h3><p>Boutique, monnaies, quêtes, passes, énergie, classements, chat, amis et clans, tournois — en JSON, avec son propre backend et un client prêt.</p></article>
+</div>
+</div>
+</section>
+
+<section id="templates" class="section wrap">
+<div style="display:flex;flex-direction:column;gap:18px;margin-bottom:44px;max-width:760px">
+<p class="eyebrow">Modèles prêts à l'emploi</p>
+<h2 class="h2">Un nouveau jeu part d'un jeu qui fonctionne</h2>
+<p style="margin:0;font-size:18px;color:var(--text-2)">Chaque modèle est un jeu entièrement jouable avec des bots. Ouvrez-le dans l'éditeur et modifiez-le.</p>
+</div>
+<div class="list">
+<div class="list-row"><h3>RTS classiques</h3><p>Iron and Gold, Iron Front, Starfall Sectors, Frost Crown, Four Ages, Amber Sands, Metal Tide</p></div>
+<div class="list-row"><h3>Capture et garnisons</h3><p>Mushroom Clash, Shroom Wars, Spore Lanes, Spell Bunkers, Border Rush, Clan Lands, Flag Sectors</p></div>
+<div class="list-row"><h3>Escouades, vagues, survie</h3><p>Hold the Line, Last Colony, Lane Clash</p></div>
+<div class="list-row"><h3>Économie et construction</h3><p>Hearth and Haul, Underlord</p></div>
+<div class="list-row"><h3>2D et expériences</h3><p>Crystal Dunes, Green Hills, Planets, Wildfire</p></div>
+<div class="list-row"><h3>FPS</h3><p>Crossfire Arena, Breach Protocol, Last Survivor (100 joueurs), Aim Lab</p></div>
+</div>
+</section>
+
+<section class="sand">
+<div class="wrap" style="padding:100px 32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:48px">
+<div style="display:flex;flex-direction:column;gap:20px">
+<h2 style="font:600 36px/1.15 var(--display)">Six plateformes. Une commande.</h2>
+<p style="margin:0;font-size:17px;color:var(--text-2)">aiversebuild signe les builds, génère icônes et écrans de démarrage et n'embarque que les plugins choisis par le jeu.</p>
+<div class="platforms"><span>iOS</span><span>Android</span><span>Web</span><span>Windows</span><span>macOS</span><span>Linux</span></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px">
+<p class="eyebrow">Plugins de stores et de publicité</p>
+<p style="margin:0;font-size:22px;line-height:1.7;font-weight:500">App Store, Google Play, RuStore, Yandex Games, Steam, Xsolla, AdMob, AppLovin, ironSource, Yandex Ads, AppMetrica, AppsFlyer, GameAnalytics, Push, Deeplinks</p>
+</div>
+</div>
+</section>
+
+<section id="start" class="section wrap">
+<h2 class="h2" style="margin-bottom:48px">Démarrage rapide</h2>
+<div class="start">
+<div><span class="tag">01 — Compiler le moteur</span>
+<pre>./studio_mac.command</pre>
+<span style="font-size:14px;color:var(--muted)">Vous préférez ne pas compiler ? <a href="releases.html">Téléchargez un éditeur prêt</a>.</span></div>
+<div><span class="tag">02 — Créer un jeu</span><div class="box">Dans le hub, cliquez sur <strong>Créer un jeu</strong> ou créez un projet à partir d'un modèle. Jouez tout de suite contre des bots dans la fenêtre Game.</div></div>
+<div><span class="tag">03 — Connecter un agent</span><div class="box accent">La fenêtre <strong>Agent</strong> de l'éditeur affiche une configuration aiversemcp prête — collez-la dans Claude Code ou un autre client MCP. Si vous travaillez sur le code du moteur AIVERSE, ouvrez <code>AGENTS.md</code> à la racine du moteur et suivez les contrats qui y sont liés : la connexion au serveur MCP <code>aiverse</code> ne les charge pas automatiquement.</div></div>
+</div>
+</section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="cta">
+<h2>Décrivez le jeu.<br>Le reste, ce sont des <em>données</em>.</h2>
+<div class="actions">
+<a class="btn btn-accent" href="#start">Commencer</a>
+<a class="btn btn-line-light" href="https://t.me/aiverseengine">Telegram</a>
+</div>
+</div>
+<div class="foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>Moteur</span><a href="#pillars">Fonctionnalités</a><a href="#genres">Genres</a><a href="#templates">Modèles</a></div>
+<div><span>Développeurs</span><a href="docs.html">Docs</a><a href="devlog.html">Devlog</a><a href="roadmap.html">Feuille de route</a><a href="releases.html">Versions</a></div>
+<div><span>Communauté</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small>AIVERSE, licence MIT</small>
+</div>
+</div>
+</footer>
+</body>
+</html>

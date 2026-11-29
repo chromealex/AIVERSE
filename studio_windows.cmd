@@ -9,7 +9,8 @@ where node >nul 2>nul || (echo Node.js is missing: https://nodejs.org & exit /b 
 where cmake >nul 2>nul || (echo CMake is missing: https://cmake.org/download & exit /b 1)
 echo == web
 pushd apps\studio-web
-if not exist node_modules call npm install --no-audit --no-fund || (popd & echo WEB BUILD FAILED & exit /b 1)
+rem npm install only when package.json changed since the last install here (fast relaunch, works offline)
+fc /b package.json node_modules\.aiverse-package.json >nul 2>nul || (call npm install --no-package-lock --no-audit --no-fund && copy /y package.json node_modules\.aiverse-package.json >nul) || (popd & echo WEB BUILD FAILED & exit /b 1)
 call npx vite build || (popd & echo WEB BUILD FAILED & exit /b 1)
 popd
 echo == configure

@@ -380,7 +380,7 @@ void main() {
         n = normalize(t * tn.x + b * tn.y + n * tn.z);
     }
 #endif
-    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;
+)" R"(    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;
     vec3 emis = m_emissive.rgb;
 #if AIVERSE_Q >= 1
     vec4 mr = texture(tex2, v_uv);

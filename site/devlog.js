@@ -9,7 +9,14 @@
     en: { status: { 'done': 'Done', 'in-progress': 'In progress', 'experimental': 'Experimental' },
           months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
           open: 'Open frame: ', verified: 'Verified', limits: 'Limitations', more: 'Details', all: 'All systems',
-          none: 'No entries match these filters.', failed: 'Could not load devlog.json.', updated: 'MIT License, updated ' }
+          none: 'No entries match these filters.', failed: 'Could not load devlog.json.', updated: 'MIT License, updated ' },
+    'de': {"status": {"done": "Fertig", "in-progress": "In Arbeit", "experimental": "Experimentell"}, "months": ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"], "open": "Frame öffnen: ", "verified": "Geprüft", "limits": "Einschränkungen", "more": "Details", "all": "Alle Systeme", "none": "Keine Einträge mit diesen Filtern.", "failed": "devlog.json konnte nicht geladen werden.", "updated": "MIT-Lizenz, aktualisiert "},
+    'fr': {"status": {"done": "Terminé", "in-progress": "En cours", "experimental": "Expérimental"}, "months": ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"], "open": "Ouvrir l'image : ", "verified": "Vérifié", "limits": "Limites", "more": "Détails", "all": "Tous les systèmes", "none": "Aucune entrée ne correspond à ces filtres.", "failed": "Impossible de charger devlog.json.", "updated": "Licence MIT, mis à jour le "},
+    'es': {"status": {"done": "Hecho", "in-progress": "En curso", "experimental": "Experimental"}, "months": ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"], "open": "Abrir fotograma: ", "verified": "Verificado", "limits": "Limitaciones", "more": "Detalles", "all": "Todos los sistemas", "none": "Ninguna entrada coincide con estos filtros.", "failed": "No se pudo cargar devlog.json.", "updated": "Licencia MIT, actualizado el "},
+    'pt-BR': {"status": {"done": "Pronto", "in-progress": "Em andamento", "experimental": "Experimental"}, "months": ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"], "open": "Abrir quadro: ", "verified": "Verificado", "limits": "Limitações", "more": "Detalhes", "all": "Todos os sistemas", "none": "Nenhuma entrada corresponde a esses filtros.", "failed": "Não foi possível carregar devlog.json.", "updated": "Licença MIT, atualizado em "},
+    'ja': {"status": {"done": "完了", "in-progress": "進行中", "experimental": "実験的"}, "months": ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"], "open": "フレームを開く：", "verified": "検証済み", "limits": "制限", "more": "詳細", "all": "すべてのシステム", "none": "この条件に合う記事はありません。", "failed": "devlog.json を読み込めませんでした。", "updated": "MIT ライセンス、更新 ", "ym": "{y}年{M}"},
+    'ko': {"status": {"done": "완료", "in-progress": "진행 중", "experimental": "실험적"}, "months": ["1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월"], "open": "프레임 열기: ", "verified": "검증됨", "limits": "제한 사항", "more": "자세히", "all": "모든 시스템", "none": "조건에 맞는 글이 없습니다.", "failed": "devlog.json을 불러오지 못했습니다.", "updated": "MIT 라이선스, 업데이트 ", "ym": "{y}년 {M}"},
+    'zh-CN': {"status": {"done": "已完成", "in-progress": "进行中", "experimental": "实验性"}, "months": ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"], "open": "打开画面：", "verified": "已验证", "limits": "限制", "more": "详情", "all": "全部系统", "none": "没有符合筛选条件的条目。", "failed": "无法加载 devlog.json。", "updated": "MIT 许可证，更新于 ", "ym": "{y}年{M}"}
   };
   var L = I18N[document.documentElement.lang] || I18N.en;
   var STATUS = L.status;
@@ -108,7 +115,8 @@
       var m = e.date.slice(0, 7);
       if (m !== month) {
         month = m;
-        feed.appendChild(el('h2', { class: 'month', text: MONTHS[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4) }));
+        var mn = MONTHS[+m.slice(5, 7) - 1], yr = m.slice(0, 4);
+        feed.appendChild(el('h2', { class: 'month', text: L.ym ? L.ym.replace('{y}', yr).replace('{M}', mn) : mn + ' ' + yr }));
       }
       feed.appendChild(entry(e));
     });

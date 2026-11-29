@@ -1,7 +1,6 @@
 {
   "lang": "en",
   "langName": "English",
-  "otherLabel": "RU",
   "navSystems": "Systems",
   "navGenres": "Genres",
   "navNetwork": "Network",
@@ -191,5 +190,6 @@
     "Add <code>README.md</code> and a <code>preview.jpg</code> (a real engine frame or the asset itself).",
     "Put the files into <code>files/</code>, up to 2 GB. The owner accepts the pull request with the label <code>accept</code>: the files become a release archive and never enter the repository history. Textures of another package are not copied: depend on it.",
     "Run <code>python3 tools/catalog.py check</code> (0 errors) and open a pull request."
-  ]
+  ],
+  "langMenu": "Language"
 }

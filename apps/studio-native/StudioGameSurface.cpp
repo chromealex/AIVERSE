@@ -31,6 +31,7 @@
 #include "engine/world/PhysisNaturePresentation.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <stdexcept>
 
 namespace aiverse::studio {
@@ -52,11 +53,19 @@ void StudioGameSurface::start(const StudioGameLaunch& plan,const std::string& as
         actor_=client::HostedActorClient::open(*device_,plan.project,assets,plan.map.value_or(0));
         return;
     }
-    actor_.reset();
+    stop(); // the previous client must be released before the new one initialises its UI
     host_->start(*device_,plan.project,assets,lifetime_->lease(),plan.map,plan.localSeat);
     if (plan.camera) { const auto& c=*plan.camera; host_->setStartCamera(c[0],c[1],c[2],c[3],c[4]); }
 }
-void StudioGameSurface::stop() { actor_.reset();matchObserved_=false;runtimeDebugEdited_=false;++runtimeEpoch_;worldProcessDiagnostics_.reset(); host_->suspendInput();host_->stop();host_->collectGpuRetirements(); }
+void StudioGameSurface::stop() { actor_.reset();matchObserved_=false;runtimeDebugEdited_=false;++runtimeEpoch_;worldProcessDiagnostics_.reset(); host_->suspendInput();host_->stop();host_->collectGpuRetirements();drainRetiredClients(); }
+// Each GameClient's UiLayer owns the process-wide RmlUi instance, so two live clients corrupt it (a second
+// Rml::Shutdown at close faults). Studio stops outside a GPU frame, where the client gets no completion
+// fence and collectGpuRetirements never frees it: release it here after a real GPU idle instead.
+void StudioGameSurface::drainRetiredClients() {
+    if (!host_->pendingRetiredClients() || !host_->canShutdown() || !device_->waitForSubmittedGpuWork()) return;
+    try { host_->drainAfterGpuIdle(); }
+    catch (const std::exception& e) { std::fprintf(stderr,"[studio] hosted client retirement deferred: %s\n",e.what()); }
+}
 void StudioGameSurface::setDevice(const StudioGameDevice& profile) {
     (void)profile.profile();suspend();profile_=profile;
 }

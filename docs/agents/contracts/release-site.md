@@ -90,11 +90,18 @@ Extracted verbatim from the previous root AGENTS.md; original section numbering 
 - Не редактировать `gh-pages` вручную и не коммитить `build/site`. Workflow `site.yml` не
   установлен (только шаблон `tools/site/site-workflow.yml`): сайт публикует
   `python3 tools/site/build.py publish` после пуша в `main`, иначе он не обновится.
-- Сайт двуязычный: русский в корне, английский в `en/`. У каждого текстового поля записи и
-  системы есть английская пара с суффиксом `En` (`titleEn`, `summaryEn`, `bodyEn`, `verifiedEn`,
+- Языки сайта — те же девять, что у README (`SITE_LANGS` в `tools/site/render.py`): английский в корне,
+  остальные в папках `ru/`, `zh-CN/`, `ja/`, `ko/`, `es/`, `pt-BR/`, `de/`, `fr/`; в шапке — выпадающий
+  список языков, он ведёт на ту же страницу в другом языке. Данные пишутся по-русски, у каждого текстового
+  поля записи и системы есть английская пара с суффиксом `En` (`titleEn`, `summaryEn`, `bodyEn`, `verifiedEn`,
   `limitsEn`, `captionEn`; в `systems.json` — `nameEn`, `taglineEn`, `essenceEn`, `enablesEn`,
   `includes[].nameEn/textEn`, `roadmap[].titleEn/textEn`). Агент заполняет обе версии; без `En`
-  английская страница показывает русский текст. Строки интерфейса — `site/i18n/ru.json`, `en.json`.
+  английская страница показывает русский текст. Остальные языки берут поле со своим суффиксом
+  (`titleDe`, `titleJa`, `titleZhCN`, `titlePtBR`…), если оно есть, иначе английское. Статья системы —
+  `<id>.md` (русский), `<id>.en.md`, по желанию `<id>.<lang>.md`. Строки интерфейса — `site/i18n/<lang>.json`
+  (у каждого языка все ключи `en.json`); новый ключ добавляется во все девять файлов в одном коммите.
+  Главная и devlog — статические `site/index.html`, `site/devlog.html` и их копии в `site/<lang>/`;
+  правка текста там тоже идёт во все языки. Подписи devlog — словарь `I18N` в `site/devlog.js`.
 - Раздел «Документация» сайта — страницы из Markdown-документов репозитория по списку
   `site/docs.json` (разделы и страницы `{id, source, title, titleEn, lead, leadEn}`). Новый документ системы,
   который нужен разработчикам игр, агент добавляет туда сам; `build.py check` проверяет пути.
