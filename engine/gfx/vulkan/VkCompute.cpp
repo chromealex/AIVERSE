@@ -28,12 +28,22 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
     std::vector<uint32_t> spirv;
     const bool bufferOnly=desc.vulkanLayout==VulkanComputeLayout::BufferPushConstants;
     const bool extended=desc.vulkanLayout==VulkanComputeLayout::StorageUniforms;
+    const bool rayQuery=desc.vulkanLayout==VulkanComputeLayout::TextureResourcesRayQuery;
+    if(rayQuery&&!rayTracing_){
+        error_="Vulkan: ray query compute requires a device with ray tracing";return {};
+    }
     if(extended&&!supportsStorageUniformCompute(desc.storageUniformSlots)){
         error_="Vulkan: insufficient storage/uniform compute descriptors";return {};
     }
+    if(desc.textureTableCapacity&&((bufferOnly||extended)||!textureTableCaps().supported||
+       desc.textureTableCapacity>maxTableTextures_)){
+        error_="Vulkan: compute texture table needs the TextureResources layout and descriptor indexing";return {};
+    }
     if (!((bufferOnly||extended) ? compileComputeProgram(desc.glsl,spirv,&error_)
+                     : rayQuery ? compileRayQueryComputeProgram(desc.glsl,spirv,error_)
                      : compileComputeProgram(desc.glsl,spirv,error_))) return {};
     VCompute compute;
+    compute.rayQuery=rayQuery;
     compute.bufferPushConstants=bufferOnly;compute.storageUniforms=extended;
     compute.bufferBindings=extended?desc.storageUniformSlots:bufferOnly ? std::min(8u,std::min(
         gpuProps_.limits.maxPerStageDescriptorStorageBuffers,
@@ -52,6 +62,8 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
         if (compute.layout) vkDestroyPipelineLayout(device_,compute.layout,nullptr);
         if (compute.descriptorLayout)
             vkDestroyDescriptorSetLayout(device_,compute.descriptorLayout,nullptr);
+        if (compute.tableLayout)
+            vkDestroyDescriptorSetLayout(device_,compute.tableLayout,nullptr);
         if (compute.shader) vkDestroyShaderModule(device_,compute.shader,nullptr);
     };
     std::array<VkDescriptorSetLayoutBinding,32> bindings{};
@@ -64,6 +76,7 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
         bindings[12u+i]={12u+i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,
                          VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
     bindings[16]={16u,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
+    bindings[17]={17u,VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
     auto li=vkStruct<VkDescriptorSetLayoutCreateInfo>(
         VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
     if (bufferOnly||extended) {
@@ -71,7 +84,7 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
         for (uint32_t i=0;i<compute.bufferBindings;++i)
             bindings[i]={i,extended&&i==8?VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
     }
-    li.bindingCount=(bufferOnly||extended) ? compute.bufferBindings : 17u;
+    li.bindingCount=(bufferOnly||extended) ? compute.bufferBindings : rayQuery ? 18u : 17u;
     li.pBindings=bindings.data();
     if (vkCreateDescriptorSetLayout(device_,&li,nullptr,&compute.descriptorLayout)!=VK_SUCCESS) {
         error_="Vulkan: compute resource binding layout creation failed";
@@ -79,7 +92,17 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
     }
     auto pl=vkStruct<VkPipelineLayoutCreateInfo>(
         VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
-    pl.setLayoutCount=1;pl.pSetLayouts=&compute.descriptorLayout;
+    VkDescriptorSetLayout setLayouts[2]={compute.descriptorLayout,VK_NULL_HANDLE};
+    pl.setLayoutCount=1;pl.pSetLayouts=setLayouts;
+    if (desc.textureTableCapacity) {
+        compute.tableCapacity=desc.textureTableCapacity;
+        compute.tableLayout=createTextureTableLayout(desc.textureTableCapacity);
+        if (!compute.tableLayout) {
+            error_="Vulkan: compute texture table layout creation failed";
+            cleanup();return {};
+        }
+        setLayouts[1]=compute.tableLayout;pl.setLayoutCount=2;
+    }
     VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT,0,128};
     if (bufferOnly) { pl.pushConstantRangeCount=1;pl.pPushConstantRanges=&push; }
     if (vkCreatePipelineLayout(device_,&pl,nullptr,&compute.layout)!=VK_SUCCESS) {
@@ -114,6 +137,8 @@ void VulkanDevice::destroyCompute(ComputeHandle handle) {
         if (disposed.layout) vkDestroyPipelineLayout(device_,disposed.layout,nullptr);
         if (disposed.descriptorLayout)
             vkDestroyDescriptorSetLayout(device_,disposed.descriptorLayout,nullptr);
+        if (disposed.tableLayout)
+            vkDestroyDescriptorSetLayout(device_,disposed.tableLayout,nullptr);
         if (disposed.shader) vkDestroyShaderModule(device_,disposed.shader,nullptr);
     });
 }
@@ -125,11 +150,13 @@ bool VulkanDevice::beginCompute(ComputeHandle handle) {
         return false;
     }
     activeComputeId_=handle.id;
+    computeTable_=0;
     computeStateValid_=true;
     computeStorage_.fill({});
     computeSampled_.fill({});
     computeBuffers_.fill({});
     computeUniforms_.clear();
+    computeAccel_={};
     error_.clear();
     return true;
 }
@@ -207,6 +234,10 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     if (!compute || ((compute->bufferPushConstants||compute->storageUniforms) && computeUniforms_.empty())) {
         error_="Vulkan: compute resource was destroyed";return false;
     }
+    const VTextureTable* table=compute->tableCapacity?textureTables_.get(computeTable_):nullptr;
+    if (compute->tableCapacity && (!table || table->capacity!=compute->tableCapacity)) {
+        error_="Vulkan: compute pipeline declares a texture table but none is bound";return false;
+    }
     if (!indirect.valid()&&((uint64_t(x)+63u)/64u>gpuProps_.limits.maxComputeWorkGroupCount[0] ||
         y>gpuProps_.limits.maxComputeWorkGroupCount[1])) {
         error_="Vulkan: compute dispatch exceeds device workgroup count limit";
@@ -220,18 +251,28 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
                     return false;
                 }
 
-    std::array<VkDescriptorPoolSize,4> poolSizes{{
+    VkAccelerationStructureKHR boundAccel=VK_NULL_HANDLE;
+    if(compute->rayQuery){
+        const VAccel* a=accels_.get(computeAccel_.id);
+        if(!a||!a->topLevel||!a->handle||!a->built){
+            error_="Vulkan: ray query compute requires a built TLAS (bindComputeAccel)";return false;
+        }
+        boundAccel=a->handle;
+    }
+    std::array<VkDescriptorPoolSize,5> poolSizes{{
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,4},
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,8},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,4},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1}
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},
+        {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1}
     }};
     auto poolInfo=vkStruct<VkDescriptorPoolCreateInfo>(
         VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
     poolInfo.maxSets=1;
     VkDescriptorPoolSize bufferPool{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,compute->bufferBindings};
     const VkDescriptorPoolSize extendedPool[2]={{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,compute->bufferBindings-1},{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1}};
-    poolInfo.poolSizeCount=compute->storageUniforms?2u:compute->bufferPushConstants ? 1u : uint32_t(poolSizes.size());
+    poolInfo.poolSizeCount=compute->storageUniforms?2u:compute->bufferPushConstants ? 1u :
+                           compute->rayQuery ? 5u : 4u;
     poolInfo.pPoolSizes=compute->storageUniforms?extendedPool:compute->bufferPushConstants ? &bufferPool : poolSizes.data();
     VkDescriptorPool pool=VK_NULL_HANDLE;
     if (vkCreateDescriptorPool(device_,&poolInfo,nullptr,&pool)!=VK_SUCCESS) {
@@ -251,7 +292,7 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     // VkWriteDescriptorSet pImageInfo/pBufferInfo pointers.
     std::array<VkDescriptorImageInfo,12> images{};
     std::array<VkDescriptorBufferInfo,33> buffers{};
-    std::array<VkWriteDescriptorSet,45> writes{};
+    std::array<VkWriteDescriptorSet,46> writes{};
     size_t writeCount=0;
     auto pushImage=[&](uint32_t binding,VkDescriptorType type,
                        VkDescriptorImageInfo* image) {
@@ -328,6 +369,15 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
         buffers[32]={uniformBuffer,0,VkDeviceSize(bytes)};
         pushBuffer(compute->storageUniforms?8u:16u,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,&buffers[32]);
     }
+    auto accelWrite=vkStruct<VkWriteDescriptorSetAccelerationStructureKHR>(
+        VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR);
+    if(boundAccel){
+        accelWrite.accelerationStructureCount=1;accelWrite.pAccelerationStructures=&boundAccel;
+        auto& w=writes[writeCount++];
+        w=vkStruct<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+        w.pNext=&accelWrite;w.dstSet=set;w.dstBinding=17;
+        w.descriptorType=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;w.descriptorCount=1;
+    }
     vkUpdateDescriptorSets(device_,uint32_t(writeCount),writes.data(),0,nullptr);
     VkCommandBuffer command=slots_[size_t(slot_)].main;
     for(const auto handle:computeStorage_) {
@@ -353,6 +403,9 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,compute->pipeline);
     vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,
                             compute->layout,0,1,&set,0,nullptr);
+    if (table)
+        vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,
+                                compute->layout,1,1,&table->set,0,nullptr);
     if (compute->bufferPushConstants)
         vkCmdPushConstants(command,compute->layout,VK_SHADER_STAGE_COMPUTE_BIT,
             0,uint32_t(computeUniforms_.size()),computeUniforms_.data());
@@ -394,6 +447,8 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
 
 void VulkanDevice::endCompute() {
     activeComputeId_=0;
+    computeAccel_={};
+    computeTable_=0;
     computeStateValid_=false;
     computeStorage_.fill({});
     computeSampled_.fill({});

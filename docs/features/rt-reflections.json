@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "id": "rt-reflections",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/renderbench/Bench.h",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/rt-reflections-20261129/lavapipe-full.json",
+    "docs/evidence/rt-reflections-20261129/lavapipe-full.png",
+    "docs/evidence/rt-reflections-20261129/lavapipe-grid-off-ssr-hybrid-full.png",
+    "docs/evidence/rt-reflections-20261129/lavapipe-hybrid.json",
+    "docs/evidence/rt-reflections-20261129/lavapipe-hybrid.png",
+    "docs/evidence/rt-reflections-20261129/lavapipe-off.json",
+    "docs/evidence/rt-reflections-20261129/lavapipe-off.png",
+    "docs/evidence/rt-reflections-20261129/lavapipe-ssr.json",
+    "docs/evidence/rt-reflections-20261129/lavapipe-ssr.png",
+    "docs/evidence/rt-reflections-linux-vulkan-20261129.json",
+    "docs/evidence/rt-reflections-linux-vulkan-20261129.log.txt",
+    "docs/features/rt-reflections.json",
+    "docs/handoffs/rt-reflections-2026-11-29.md",
+    "docs/prisma.md",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/vulkan/GfxVulkan.cpp",
+    "engine/gfx/vulkan/VkCompute.cpp",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkRayTracing.cpp",
+    "engine/render/LumaWeavePostProcess.h",
+    "engine/render/Prisma.cpp",
+    "engine/render/Prisma.h",
+    "engine/render/PrismaData.cpp",
+    "engine/render/PrismaData.h",
+    "engine/render/PrismaScreenLighting.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/Renderer3DRayTracing.cpp",
+    "engine/render/RtMaterials.cpp",
+    "engine/render/RtMaterials.h",
+    "engine/render/RtReflectionComposite.h",
+    "engine/render/RtReflectionShaders.h",
+    "engine/render/RtReflectionShadersMetal.h",
+    "engine/render/RtReflections.cpp",
+    "engine/render/RtReflections.h",
+    "engine/render/RtScene.cpp",
+    "engine/render/RtScene.h",
+    "engine/render/SurfaceGBuffer.h",
+    "skills/visuals/aiverse-prisma/SKILL.md",
+    "tests/render/rt_gbuffer_shader_compile.cpp",
+    "tests/render/rt_gbuffer_vulkan.cpp",
+    "tests/render/rt_material_tables.cpp",
+    "tests/render/rt_reflections_params.cpp",
+    "tests/render/rt_reflections_vulkan.cpp",
+    "tools/renderbench/rt_reflections.command",
+    "tools/renderbench/rt_reflections_scene.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Integration of rt/accel + rt/materials (one row contract), stage 4 ray-query pass (hybrid/full, temporal) and stage 6 composite; Vulkan verified on lavapipe, Metal written but not compiled.",
+      "evidence": [
+        "docs/handoffs/rt-reflections-2026-11-29.md",
+        "engine/render/RtReflections.cpp",
+        "engine/render/Prisma.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared engine/gfx + engine/render + PRISMA code, no genre checks; opt-in, request-free path unchanged (byte-identical frame without RT).",
+      "evidence": [
+        "docs/handoffs/rt-reflections-2026-11-29.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "PostProcess::wantsRayTracedReflections/acceptRayTracing/acceptSpecularGBuffer, RtFrameResources, RtReflectionPass, Renderer3D::rayTracingDrawObjects, gfx::Device::bufferDeviceAddress/useComputeBuffers.",
+      "evidence": [
+        "engine/render/RtReflections.h",
+        "engine/render/Renderer3D.h",
+        "engine/gfx/Gfx.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-prisma skill documents rayTracedReflections.",
+      "evidence": [
+        "skills/visuals/aiverse-prisma/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Catalog-driven postfx_set/postfx_catalog pick up the new effect; not run.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Post effects window is catalog-driven (Text param mode, numbers, flags); not opened.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "PRISMA effect params only.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "PRISMA JSON effect (parse, defaults, invalid mode issue, JSON round trip) checked by rt_reflections_params.",
+      "evidence": [
+        "tests/render/rt_reflections_params.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Shader Graph materials use rt/materials baked constants at hits (documented).",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Only lavapipe (CPU) runs; no GPU timings. Cost model heuristic in prismaEffectWork.",
+      "evidence": [
+        "docs/handoffs/rt-reflections-2026-11-29.md"
+      ]
+    },
+    "platforms": {
+      "status": "fail",
+      "note": "Vulkan (lavapipe, software ray query) verified; Metal kernel/composite/MRT 4 attachments not compiled; GL/GLES/D3D: effect reported unavailable (by design).",
+      "evidence": [
+        "docs/handoffs/rt-reflections-2026-11-29.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party dependencies (vendored glslang extensions GL_EXT_buffer_reference/_uvec2).",
+      "evidence": [
+        "docs/handoffs/rt-reflections-2026-11-29.md"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Vulkan offscreen tests run headless.",
+      "evidence": [
+        "tests/render/rt_reflections_vulkan.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Procedural capture scene + renderbench --rt-reflections on any scene; museum mode is the owner's.",
+      "evidence": [
+        "tools/renderbench/rt_reflections_scene.py",
+        "tools/renderbench/rt_reflections.command"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Recorded run (exit 0) on the tested SHA: all RT/PRISMA tests, no-RT / no-bindless variants, renderbench captures.",
+      "evidence": [
+        "docs/evidence/rt-reflections-linux-vulkan-20261129.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoff with integration, API, keys, runs, Mac steps, junctions, denoiser interface.",
+      "evidence": [
+        "docs/handoffs/rt-reflections-2026-11-29.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/prisma.md section + header contracts.",
+      "evidence": [
+        "docs/prisma.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Lavapipe captures only; Mac captures and web demo pending.",
+      "evidence": [
+        "docs/evidence/rt-reflections-20261129/lavapipe-grid-off-ssr-hybrid-full.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-prisma"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/rt-reflections-linux-vulkan-20261129.json"
+  ]
+}

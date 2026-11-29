@@ -1,0 +1,10 @@
+{
+  "sha": "0940fc75412ffea799bc49ce26df9f9f4615449b",
+  "argv": [
+    "/home/claude/rbi.sh",
+    "bash /tmp/int-evidence.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/integration-rt-linux-vulkan-20261129.log.txt",
+  "sha256": "994db53a1bb2c31db73850d091040f2fa869e0117285d2153c14b07f64626610"
+}

@@ -31,6 +31,18 @@ NVIDIA NGX only with `AIVERSE_DLSS_SDK_DIR`, Windows + Vulkan). `autoExposure` h
 `dither`, `kuwahara`, plus `lens` and `realistic`; the postfx Shader Graph node `sceneColor` samples
 the display-referred scene at any uv. Details and limits: `docs/prisma.md` § Stage 99 (handoff `docs/handoffs/prisma-stage-99-new-effects.md`).
 
+**Ray-traced reflections** (`rayTracedReflections`, 2026-11-29): hardware rays through the Renderer3D TLAS
+(objects off screen too) from the surface G-buffer; replaces the environment specular the model shader added
+(no double count with SSR). `mode` `hybrid` (SSR first) or `full`, `resolutionScale`, `maxRoughness`,
+`rayDistance`, `shadowRays`, `samplesPerPixel`, `temporal`, `ssrAccept`. Needs HDR + a ray tracing device with
+bindless textures; elsewhere it reports why it is inactive and the frame is unchanged. Example and limits:
+`docs/prisma.md` ("Ray-traced reflections"), `docs/handoffs/rt-reflections-2026-11-29.md`; test on any scene with
+`tools/renderbench/rt_reflections.command <scene.json>`. Reflections of reflections: `bounces` 1..4 (tier cap
+High 4 / Medium 2 / Low 1, `bounceMaxRoughness`); denoiser on by default (`denoise`, `denoiseIterations`,
+`historyFrames`, `fireflyClamp`): temporal with virtual-point reprojection + a-trous sized by the GGX lobe +
+depth/normal upsample, history per camera. Example `{"type":"rayTracedReflections","mode":"hybrid","bounces":2,
+"denoise":true}`; sweeps `rt_reflections.command "" denoise|bounces`; `docs/handoffs/rt-denoise-2026-11-29.md`.
+
 ## Native C++ integration
 
 ```cpp
@@ -1574,3 +1586,36 @@ Latest handoff is
 Use the postfx panel or postfx_compositor_set with a validated named-target graph. For masked layers route a LENS texture camera through the consuming camera dependencies. See docs/prisma.md and examples/prisma/camera-glow.json. Verify the actual view report and GPU pixels.
 
 Use postfx_get gameVolumes or mapVolumes as the expected string for postfx_volumes_set. Submit the corresponding block with its volumes list. Map writes participate in Undo, while game scope saves the manifest.
+
+## Hardware ray tracing scene (rt-accel, RT reflections stages 0-1)
+
+Shared engine capability (NO GENRE SPLIT): `engine/gfx` + `engine/render`, no game/module checks.
+
+- Device: `gfx::DeviceInfo::rayTracing` / `rayTracingHardware` / `rayTracingLimits`
+  (`Device::supportsRayTracing()`). Metal: `supportsRaytracing`, hardware = Apple9 (M3/A17 Pro+).
+  Vulkan: `VK_KHR_acceleration_structure` + `VK_KHR_ray_query` (+ device address), enabled only when
+  present; `AIVERSE_VK_RAYTRACING=0` disables. GL/GLES/D3D/CPU: always false.
+- RHI (`engine/gfx/Gfx.h`, contract + CPU helpers `engine/gfx/RayTracing.h`):
+  `createBottomLevelAccel`, `createTopLevelAccel`, `buildTopLevelAccel(..., refit)`,
+  `compactBottomLevelAccel`, `destroyAccel` (deferred), `accelInfo`, `rayTracingStats`,
+  `bindComputeAccel` (Vulkan `VulkanComputeLayout::TextureResourcesRayQuery`, binding 17;
+  Metal `[[buffer(10)]]`).
+- Scene (`engine/render/RtScene.h`): `renderer.setRayTracingScene(true)`. Selection does NOT follow
+  the camera frustum: every rigid primitive submitted with `drawModel` (taken before culling), every
+  `drawMesh`, objects registered once with `renderer.registerRayTracingModel/Mesh(id, ..., world)`
+  (no draw needed) and `renderer.addRayTracingSource(item)` (terrain) within
+  `setRayTracingDistance(m)` (default 64 m) of the camera; `setRayTracingWholeScene(true)` traces
+  everything while it fits `maxInstances`, else nearest first. `rayTracingScene()->instances()`:
+  `userId` = STABLE row of `RtInstanceTable` (Vulkan instanceCustomIndex / Metal userID; rows can have
+  holes, `stats().tableSize`), stable `objectId`, mask bit0 opaque, bit1 transparent, bit2
+  alpha-tested. Skinned/morphed draws are not traced yet (`stats().skippedDeformable`); the RHI has
+  `refitBottomLevelAccel` for BLAS built with `kAccelAllowUpdate`.
+- Debug view: `renderer.setRayTracingDebugView(RtDebugView::Instance|Distance|Mask|Primitive)`;
+  any host: `AIVERSE_RT_SCENE=1`, `AIVERSE_RT_DEBUG=instance`, `AIVERSE_RT_DISTANCE=<m>`,
+  `AIVERSE_RT_WHOLE_SCENE=1`; renderbench: scene key `"rayTracing": {"scene": true,
+  "debugView": "instance", "rayDistance": 64, "wholeScene": false}` or `--rt-scene 1 --rt-debug instance`
+  (report `rayTracing` block). Off = zero cost.
+- Tests: `rt_scene_contract` (CPU), `rt_shader_compile` (GL_EXT_ray_query SPIR-V), `rt_vulkan_accel`
+  (real ray queries, BLAS refit, lavapipe; SKIP 77 without RT), `rt_renderer_vulkan` (Renderer3D:
+  object behind the camera / out of frustum hit by a backward ray, registered objects, stable rows). Metal kernel `RtDebugShadersMetal.h` compiles only
+  on a Mac. Handoff: `docs/handoffs/rt-accel-2026-11-29.md`.

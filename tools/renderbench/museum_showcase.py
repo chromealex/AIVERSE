@@ -20,6 +20,7 @@ terra-ground.json. Needs numpy and Pillow; fonts come from third_party/fonts/int
 """
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -28,6 +29,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "museum")
 WITH_STRATA = "--no-strata" not in sys.argv[2:]
+# Optional hardware ray-traced reflections (PRISMA rayTracedReflections, hybrid: SSR first, rays where SSR
+# misses, then box probes / environment). Off by default; on with --rt or AIVERSE_MUSEUM_RT=1. Devices
+# without ray tracing report the effect inactive and render exactly the scene without it.
+# shadowRays: the sun at reflection hits is occluded by a TLAS ray; without it every indoor hit is sunlit
+# (hall 4 floor: reflected walls ~9x the raster walls; with it 1.06x, lavapipe).
+WITH_RT = "--rt" in sys.argv[2:] or os.environ.get("AIVERSE_MUSEUM_RT", "") == "1"
 sys.argv = [sys.argv[0], str(OUT)]          # material_showcase reads its output folder from argv
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import material_showcase as ms               # noqa: E402  (shared textures and primitives)
@@ -989,6 +996,40 @@ def autopilot_route():
     return [[x, 0, z] for x, z in wp]
 
 
+def reflection_probes(halls):
+    """Engine reflection probes (ReflectionProbes.h): one box-projected probe per room, box = the room
+    (world AABB of the published hall frame; the 0.4 m door reveal towards the atrium included), the
+    capture point 2.5 m inside the door at 1.8 m, 256 px faces (thin LED strips stay continuous). Glossy floors then reflect their own hall where SSR
+    misses (camera looking down: the floor's reflected rays leave the top of the screen) instead of
+    the sky hemisphere. The atrium gets its own probe; the dark room uses its room rectangle."""
+    out = []
+    reveal = R_W - A.R_OUT
+
+    def frame_box(h, u0, u1, v0, v1, y0, y1, at):
+        o, f, r = h["origin"], h["forward"], h["right"]
+        pts = [[o[k] + u * f[k] + v * r[k] + (y if k == 1 else 0.0) for k in range(3)]
+               for u in (u0, u1) for v in (v0, v1) for y in (y0, y1)]
+        lo = [round(min(p[k] for p in pts), 3) for k in range(3)]
+        hi = [round(max(p[k] for p in pts), 3) for k in range(3)]
+        u, y, v = at
+        pos = [round(o[k] + u * f[k] + v * r[k] + (y if k == 1 else 0.0), 3) for k in range(3)]
+        return lo, hi, pos
+
+    for h in halls:
+        size = h["size"]
+        if h["id"] == "darkroom":     # dog-leg corridor + room: the room rectangle only (world u 12..20, v 4..11)
+            u0, u1, v0, v1 = (A.DARK_ROOM[0] - R_W, A.DARK_ROOM[1] - R_W, A.DARK_ROOM[2], A.DARK_ROOM[3])
+            lo, hi, pos = frame_box(h, u0, u1, v0, v1, 0.0, size["height"], ((u0 + u1) / 2, 1.6, (v0 + v1) / 2))
+        else:
+            half = size["width"] / 2
+            lo, hi, pos = frame_box(h, -reveal, size["depth"], -half, half, 0.0, size["height"], (2.5, 1.8, 0.0))
+        out.append({"id": "probe-" + h["id"], "boxMin": lo, "boxMax": hi, "position": pos,
+                    "blendDistance": 0.5, "resolution": 256})
+    out.append({"id": "probe-atrium", "boxMin": [-A.R_OUT, 0.0, -A.R_OUT], "boxMax": [A.R_OUT, A.WALL_TOP, A.R_OUT],
+                "position": [0.0, 2.0, -5.4], "blendDistance": 0.5, "resolution": 256})
+    return out
+
+
 def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra_models=(), mirrors=()):
     sun = [0.16, 1.0, 0.1]
     r = {
@@ -1004,6 +1045,10 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         "pointLights": [dict(l, intensity=round(l["intensity"] * LIGHT_SCALE, 3)) for l in lights],
         # Exact planar reflections (engine PlanarMirror): one extra scene pass while a mirror is in view.
         "planarMirrors": list(mirrors),
+        # Local box-projected reflection probes (engine ReflectionProbe), baked after load and after a
+        # time-of-day change: SSR misses fall back to the room instead of the sky hemisphere.
+        "reflectionProbes": reflection_probes(halls),
+        "reflectionProbeBake": {"perFrame": 0, "staticOnly": False},
         "models": [
             {"path": "detail.gltf", "bake": False},
             {"id": "landscape", "path": "landscape.gltf", "bake": False},
@@ -1035,6 +1080,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
                 {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
                  "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.1, "roughness": 0.25},
+            ] + ([{"type": "rayTracedReflections", "mode": "hybrid", "shadowRays": True}] if WITH_RT else []) + [
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
                 {"type": "temporalResolve", "minQuality": "high", "historyWeight": 0.88},
                 {"type": "colorGrade", "contrast": 1.1, "saturation": 1.08, "temperature": 0.02},

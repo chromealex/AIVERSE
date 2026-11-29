@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "id": "rt-accel",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/renderbench/Bench.h",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/rt-accel-lavapipe-debug-views.png",
+    "docs/evidence/rt-accel-linux-vulkan-20261129.json",
+    "docs/evidence/rt-accel-linux-vulkan-20261129.log.txt",
+    "docs/evidence/rt-accel-stage11-linux-vulkan-20261129.json",
+    "docs/evidence/rt-accel-stage11-linux-vulkan-20261129.log.txt",
+    "docs/features/rt-accel.json",
+    "docs/handoffs/rt-accel-2026-11-29.md",
+    "docs/vulkan.md",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/RayTracing.h",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/metal/MetalRayTracing.h",
+    "engine/gfx/vulkan/GfxVulkan.cpp",
+    "engine/gfx/vulkan/VkCompute.cpp",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkRayTracing.cpp",
+    "engine/gfx/vulkan/VkResources.cpp",
+    "engine/gfx/vulkan/VkShaderCompiler.cpp",
+    "engine/gfx/vulkan/VkShaderCompiler.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/Renderer3DRayTracing.cpp",
+    "engine/render/RtDebugShaders.h",
+    "engine/render/RtDebugShadersMetal.h",
+    "engine/render/RtScene.cpp",
+    "engine/render/RtScene.h",
+    "skills/visuals/aiverse-prisma/SKILL.md",
+    "tests/render/rt_renderer_vulkan.cpp",
+    "tests/render/rt_scene_contract.cpp",
+    "tests/render/rt_shader_compile.cpp",
+    "tests/render/rt_vulkan_accel.cpp",
+    "tools/renderbench/rt_debug.command"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stages 0-1 plus frustum-independent RT selection (rayDistance sphere / whole scene, drawModel before culling, registered objects, stable userIds) and RHI BLAS refit. Vulkan exercised on lavapipe (software RT); Metal NOT compiled or run (Mac M3 check pending), so not PASS.",
+      "evidence": [
+        "engine/gfx/vulkan/VkRayTracing.cpp",
+        "engine/gfx/metal/MetalRayTracing.h",
+        "engine/render/RtScene.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared RHI capability in engine/gfx (opt-in virtuals, refused on GL/GLES/D3D/CPU) and a genre-independent scene layer in engine/render fed by what Renderer3D draws; no genre/module checks; RtAccelBackend seam for CPU contract tests.",
+      "evidence": [
+        "engine/gfx/Gfx.h",
+        "engine/gfx/RayTracing.h",
+        "engine/render/RtScene.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Device::createBottomLevelAccel/createTopLevelAccel/buildTopLevelAccel/compactBottomLevelAccel/destroyAccel/accelInfo/rayTracingStats/bindComputeAccel; Renderer3D::setRayTracingScene/setRayTracingDebugView/rayTracingScene/addRayTracingSource. Exercised through the public API by rt_vulkan_accel (Vulkan) and rt_scene_contract (CPU). Stage 1.1: Renderer3D::setRayTracingDistance/setRayTracingWholeScene/registerRayTracingModel/registerRayTracingMesh/unregisterRayTracingObject, Device::refitBottomLevelAccel (rt_renderer_vulkan, rt_vulkan_accel).",
+      "evidence": [
+        "tests/render/rt_vulkan_accel.cpp",
+        "tests/render/rt_scene_contract.cpp",
+        "tests/render/rt_renderer_vulkan.cpp"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "PRISMA skill section 'Hardware ray tracing scene' documents caps, RHI, RtScene contract, debug view switches and tests.",
+      "evidence": [
+        "skills/visuals/aiverse-prisma/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Stage 0-1 adds no authored data or editor operation: the scene is a renderer runtime switch (API / env / renderbench flag). The RT reflections PRISMA effect (later stage) will carry MCP/Studio authoring.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No editable data in stages 0-1; Studio exposure comes with the rayTracedReflections PRISMA effect (stage 8 quality levels).",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No entity/component state; the TLAS is derived each frame from draws.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Derived GPU state only; nothing is saved. Renderbench scene key rayTracing is an existing benchmark config file.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain is involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Budgets: BLAS builds throttled (64 BLAS / 4M triangles per frame), BLAS cached and compacted, TLAS refit or skipped when unchanged, presentation GpuAllocationBudget charged. Measured only on lavapipe (software RT, CPU): not representative; Metal M3 GPU timings pending. Linux lavapipe, sculpt.glb 960x540, 60 samples: renderbench cpuEncodeMs median 0.206 ms (RT off) / 0.182 ms (scene on) / 0.210 ms (scene + instance debug view): no measurable CPU cost at 1 instance; BLAS 804,536 B, TLAS 11,296 B, device scratch 1,098,320 B.",
+      "evidence": [
+        "engine/render/RtScene.cpp",
+        "docs/evidence/rt-accel-linux-vulkan-20261129.json"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Vulkan: Linux lavapipe (llvmpipe, Mesa 25.2.8) PASS incl. real ray queries. Metal (macOS M3): not compiled here. Windows/Android Vulkan GPUs: not run. GL/GLES/D3D/CPU: report false and refuse (CPU device checked).",
+      "evidence": [
+        "tests/render/rt_vulkan_accel.cpp"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party code: Vulkan headers and glslang already vendored; Metal framework APIs (macOS 11/12, iOS 14/15) guarded with @available.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Rendering-only feature; headless simulation is unaffected (no simulation state).",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "tools/renderbench/rt_debug.command builds renderbench (KINGSTON on macOS) and renders any scene (or a built-in sculpt.glb smoke scene) with every debug view; ran on Linux/lavapipe, Mac run pending.",
+      "evidence": [
+        "tools/renderbench/rt_debug.command",
+        "docs/evidence/rt-accel-lavapipe-debug-views.png"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Linux x86_64 clang 18 Release, Mesa 25.2.8 lavapipe (software VK_KHR_ray_query), SHA 2f9797edb: rt_scene_contract 104/104, rt_shader_compile 0 failures, rt_vulkan_accel 73/73 (incl. BLAS refit), rt_renderer_vulkan 25/25 (Renderer3D: object behind the camera and out of frustum hit by a backward ray t=5, registered object, stable rows, BLAS reuse), vulkan_backend with and without RT, RT tests SKIP 77 with AIVERSE_VK_RAYTRACING=0, renderbench debug views. Metal, aiverse_tests and the Mac quick gate NOT RUN.",
+      "evidence": [
+        "docs/evidence/rt-accel-stage11-linux-vulkan-20261129.json",
+        "docs/evidence/rt-accel-stage11-linux-vulkan-20261129.log.txt",
+        "docs/evidence/rt-accel-linux-vulkan-20261129.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage 0-1 handoff: SHAs, real test commands/results, unverified Metal paths, Mac M3 steps, contract with rt/materials.",
+      "evidence": [
+        "docs/handoffs/rt-accel-2026-11-29.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Contract in engine/gfx/RayTracing.h and engine/render/RtScene.h; docs/vulkan.md ray tracing section.",
+      "evidence": [
+        "engine/gfx/RayTracing.h",
+        "engine/render/RtScene.h",
+        "docs/vulkan.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Linux lavapipe debug-view captures only (handoff); real Metal captures and the web demo come with the reflection stages.",
+      "evidence": [
+        "docs/evidence/rt-accel-lavapipe-debug-views.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-prisma"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/rt-accel-linux-vulkan-20261129.json",
+    "docs/evidence/rt-accel-stage11-linux-vulkan-20261129.json"
+  ]
+}

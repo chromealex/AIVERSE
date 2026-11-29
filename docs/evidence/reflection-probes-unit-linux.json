@@ -1,0 +1,9 @@
+{
+  "sha": "8c8df38e71c9f5fb1fee5bbab73bebe02f496ceb",
+  "argv": [
+    "/home/claude/build-probes/aiverse_reflection_probes_test"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/reflection-probes-unit-linux.log.txt",
+  "sha256": "874d957bfef3e278a382ea66964cc1de691d01979fb8676cf5b35365d49d23d6"
+}

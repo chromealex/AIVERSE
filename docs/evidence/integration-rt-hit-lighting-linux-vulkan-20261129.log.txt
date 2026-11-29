@@ -1,0 +1,606 @@
+# tree = 6d72d86a1 (built and run before the commit; no file changed in between)
+## /tmp/int-evidence.sh
+== ./aiverse_rt_scene_contract_tests
+packing/validation: 21 checks
+rt_scene_contract: 104 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_shader_compile_tests
+PASS rt debug compute [GL_EXT_ray_query -> SPIR-V 1.4]
+PASS rt debug compute targets SPIR-V >= 1.4
+PASS rt debug compute declares OpCapability RayQueryKHR
+PASS rt debug compute is rejected by the non-ray-query compiler
+PASS rt debug blit [GLSL ES 3.00]
+PASS rt debug blit [GLSL 3.30]
+PASS rt debug blit [Vulkan SPIR-V LDR]
+PASS rt debug blit [Vulkan SPIR-V HDR]
+PASS rt debug Metal kernel interface (texture 0, uniforms buffer 8, TLAS buffer 10, user_instance_id) [compile: Mac only]
+rt_shader_compile: 0 failures
+-- exit 0
+== ./aiverse_rt_vulkan_accel_tests
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+rayTracing=1 rayTracingHardware=0 maxInstances=16777215 maxTriangles=536870911 scratchAlign=8
+ray 0: hit=1 t=5.000 custom=7 instance=0 candidates=0
+ray 1: hit=1 t=3.000 custom=9 instance=1 candidates=1
+ray 2: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 3: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 4: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 5: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 6: hit=1 t=3.000 custom=9 instance=1 candidates=1
+compaction: no gain, 208 -> 208 bytes
+BLAS refit: t 6.000 after moving the vertices by -2
+RtScene: 2 instances, 2 BLAS cached, 416 BLAS bytes, 11296 TLAS bytes
+debug image: center 96,226,194 corner 17,26,54
+stats: live BLAS 0 TLAS 0, BLAS builds 7, TLAS builds 5 refits 3, compactions 0, refused 6
+rt_vulkan_accel: 73 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_renderer_vulkan_tests
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+frame 1: sources 3, instances 2, skippedDistance 1, BLAS cached 1, camera model triangles 2
+backward ray: hit=1 t=5.000 custom=1 (behind row 1)
+rt_renderer_vulkan: 25 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_material_tables_test
+rt_material_tables: PASS
+-- exit 0
+== ./aiverse_vulkan_texture_table_test
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318: texture tables supported (max 16384)
+sampled: idx7=(0.00 0.00 1.00) idx5=(0.00 0.00 1.00) idx6=(0.00 1.00 0.00)
+RtSceneTables on GPU: 6144 material bytes, 7168 instance bytes, table 256 entries, first upload 528 B
+vulkan_texture_table: PASS
+-- exit 0
+== ./aiverse_rt_gbuffer_shader_compile_test
+PASS model shaders still contain the shared environment lookups (ModelEnvironmentShaders.h)
+PASS model shader G-buffer anchors present
+PASS octahedral normal round trip (2000 directions)
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define ALPHAMASK 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 16 #define SKINNED 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define MATERIAL_PALETTE 1 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model G-buffer + specular MRT #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_REFLECTION_PROBES 1 #define REFLECTION_PROBE_SLOT 14 uniform highp sampler2D tex14; #define REFLECTION_PROBE_ATLAS tex14 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS G-buffer encodes the Shader Graph surface outputs
+PASS model G-buffer MRT + graph surface [GLSL ES 3.00 HDR]
+PASS model G-buffer MRT + graph surface [GLSL 3.30 HDR]
+PASS model G-buffer MRT + graph surface [Vulkan SPIR-V HDR]
+PASS MSL fs_main G-buffer rewrite
+PASS MSL: every fs_main return carries the G-buffer
+PASS MSL: entry point, output struct and encode placement
+PASS MSL: specular G-buffer outputs on every return, written after ambSpec
+NOTE MSL G-buffer permutation compiled only on macOS (check on Mac)
+PASS PRISMA screenSpaceReflections (depth normal) [GLSL ES 3.00 LDR]
+PASS PRISMA screenSpaceReflections (depth normal) [GLSL 3.30 LDR]
+PASS PRISMA screenSpaceReflections (depth normal) [Vulkan SPIR-V LDR]
+PASS PRISMA screenSpaceReflections (depth normal) [GLSL ES 3.00 HDR]
+PASS PRISMA screenSpaceReflections (depth normal) [GLSL 3.30 HDR]
+PASS PRISMA screenSpaceReflections (depth normal) [Vulkan SPIR-V HDR]
+PASS PRISMA SSR G-buffer variant derived from kSsr
+PASS PRISMA screenSpaceReflections (surface G-buffer) [GLSL ES 3.00 LDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [GLSL 3.30 LDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [Vulkan SPIR-V LDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [GLSL ES 3.00 HDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [GLSL 3.30 HDR]
+PASS PRISMA screenSpaceReflections (surface G-buffer) [Vulkan SPIR-V HDR]
+PASS SSR G-buffer variant refuses a body without anchors
+PASS PRISMA SSR hit body derived from the SSR G-buffer variant
+PASS PRISMA RT reflections SSR hit (hybrid) [GLSL ES 3.00 LDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [GLSL 3.30 LDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [Vulkan SPIR-V LDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [GLSL ES 3.00 HDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [GLSL 3.30 HDR]
+PASS PRISMA RT reflections SSR hit (hybrid) [Vulkan SPIR-V HDR]
+PASS PRISMA RT reflections temporal [GLSL ES 3.00 LDR]
+PASS PRISMA RT reflections temporal [GLSL 3.30 LDR]
+PASS PRISMA RT reflections temporal [Vulkan SPIR-V LDR]
+PASS PRISMA RT reflections temporal [GLSL ES 3.00 HDR]
+PASS PRISMA RT reflections temporal [GLSL 3.30 HDR]
+PASS PRISMA RT reflections temporal [Vulkan SPIR-V HDR]
+PASS PRISMA RT reflections composite [GLSL ES 3.00 LDR]
+PASS PRISMA RT reflections composite [GLSL 3.30 LDR]
+PASS PRISMA RT reflections composite [Vulkan SPIR-V LDR]
+PASS PRISMA RT reflections composite [GLSL ES 3.00 HDR]
+PASS PRISMA RT reflections composite [GLSL 3.30 HDR]
+PASS PRISMA RT reflections composite [Vulkan SPIR-V HDR]
+PASS RT hit shading fragment (base) [GLSL ES 3.00 LDR]
+PASS RT hit shading fragment (base) [GLSL 3.30 LDR]
+PASS RT hit shading fragment (base) [Vulkan SPIR-V LDR]
+PASS RT hit shading fragment (base) [GLSL ES 3.00 HDR]
+PASS RT hit shading fragment (base) [GLSL 3.30 HDR]
+PASS RT hit shading fragment (base) [Vulkan SPIR-V HDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [GLSL ES 3.00 LDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [GLSL 3.30 LDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [Vulkan SPIR-V LDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [GLSL ES 3.00 HDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [GLSL 3.30 HDR]
+PASS RT hit shading fragment #define RT_HIT_ENVIRONMENT 1 [Vulkan SPIR-V HDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [GLSL ES 3.00 LDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [GLSL 3.30 LDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [Vulkan SPIR-V LDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [GLSL ES 3.00 HDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [GLSL 3.30 HDR]
+PASS RT hit shading fragment #define DYNAMIC_GI 1 [Vulkan SPIR-V HDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [GLSL ES 3.00 LDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [GLSL 3.30 LDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [Vulkan SPIR-V LDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [GLSL ES 3.00 HDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [GLSL 3.30 HDR]
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [Vulkan SPIR-V HDR]
+PASS RT hit shading compute, bindless table [Vulkan SPIR-V]
+PASS MSL hit shading declarations (compile on Mac)
+rt_gbuffer_shader_compile: PASS
+-- exit 0
+== ./aiverse_rt_gbuffer_vulkan_test
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+requested: written=1 ssrGbuffer=1 reason='' readback=96x64
+centre: oct=(0.000 0.000) n=(0.000 0.000 1.000) rough=0.300 metal=0.700 | corner=(0.000 0.000 0.000 0.000)
+two consecutive plain frames: 7206 bytes differ (max 1)
+image with/without the G-buffer MRT pass: 7012 of 24576 bytes differ (max 1)
+rt_gbuffer_vulkan: PASS
+-- exit 0
+== ./aiverse_vulkan_tests
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+dynamic buffer versions: 12/12 frames match
+Vulkan backend: 0 errors
+-- exit 0
+== ./aiverse_prisma_new_effects_tests
+prisma_new_effects: PASS
+-- exit 0
+== ./aiverse_rt_reflections_params_test
+kernel capacity 64: 38056 SPIR-V words, RayQueryKHR 1, PhysicalStorageBuffer 1
+kernel capacity 4096: 38060 SPIR-V words, RayQueryKHR 1, PhysicalStorageBuffer 1
+denoiser temporal kernel: 7910 SPIR-V words
+denoiser a-trous kernel: 4402 SPIR-V words
+denoiser upsample kernel: 3384 SPIR-V words
+rt_reflections_params: 61 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_reflections_vulkan_test
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[postfx] rayTracedReflections inactive: no traced geometry yet
+[gfx] Vulkan ray tracing: disabled by AIVERSE_VK_RAYTRACING=0
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[postfx] rayTracedReflections inactive: device has no ray tracing
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+  ray 0: base (1.000 0.000 0.000) custom 0 t 4.000 uv (0.25 0.25) n.z 1.00 | texel (255 0 0)
+  ray 1: base (0.000 1.000 0.000) custom 0 t 4.000 uv (0.75 0.25) n.z 1.00 | texel (0 255 0)
+  ray 2: base (0.000 0.000 1.000) custom 0 t 4.000 uv (0.25 0.75) n.z 1.00 | texel (0 0 255)
+  ray 3: base (1.000 1.000 1.000) custom 0 t 4.000 uv (0.75 0.75) n.z 1.00 | texel (255 255 255)
+  [[{"type":"screenSpaceReflections","intensity":0.8}]] rt 0 hybrid 0 temporal 0 0x0 instances 0 reason '' gbuffer 0 ''
+  [[{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false}]] rt 1 hybrid 0 temporal 0 96x64 instances 2 reason '' gbuffer 1 ''
+  [[{"type":"screenSpaceReflections","intensity":0.8},{"type":"rayTracedReflections","mode":"hybrid","resolutionScale":0.5}]] rt 1 hybrid 1 temporal 1 48x32 instances 2 reason '' gbuffer 1 ''
+  [[{"type":"screenSpaceReflections","intensity":0.8},{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false}]] rt 1 hybrid 0 temporal 0 96x64 instances 2 reason '' gbuffer 1 ''
+  camera model triangles submitted (off run): 4
+  floor centre: off (151 173 198)  RT full (231 60 60)  RT hybrid (231 60 60)
+  red pixels: off 0, RT full 6144 of 6144
+  energy: cluster A 320 px mean 0.1712, cluster B 204 px mean 0.1829, ratio 1.068 (rows 19..63 gap 39+10)
+  no-RT device: rt 0 reason 'device has no ray tracing' report 'device has no ray tracing', frames 24576 / 24576 bytes
+rt_reflections_vulkan: 77 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_reflection_chain_vulkan_test
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[postfx] rayTracedReflections inactive: no traced geometry yet
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+  RT + probe left (0.90 0.24 0.29) red | right (0.25 0.88 0.48) green | rt 1 reason '' | probes baked 1 active 1
+  probe only left (0.25 0.88 0.48) green | right (0.25 0.88 0.48) green | rt 0 reason '' | probes baked 1 active 1
+  RT only    left (0.90 0.23 0.30) red | right (0.05 0.23 0.89) blue | rt 1 reason '' | probes baked 0 active 0
+  neither    left (0.05 0.23 0.89) blue | right (0.05 0.23 0.89) blue | rt 0 reason '' | probes baked 0 active 0
+rt_reflection_chain_vulkan: 27 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_denoise_vulkan_test
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[postfx] rayTracedReflections inactive: no traced geometry yet
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+  corridor: eye (0.00 1.57 1.24), segment advance 1.984, wall z -4.960
+  bounces 1: rt 1 bounces 1/1 centre (98 91 87) mean path 1.000 rays/px 1.000 traced share 1.000 reason ''
+  bounces 2: rt 1 bounces 2/2 centre (145 166 192) mean path 2.000 rays/px 2.000 traced share 1.000 reason ''
+  bounces 3: rt 1 bounces 3/3 centre (231 74 73) mean path 2.869 rays/px 2.869 traced share 1.000 reason ''
+  bounces 4: rt 1 bounces 4/4 centre (231 74 73) mean path 3.635 rays/px 3.635 traced share 1.000 reason ''
+  red pixels: bounces 1 0, 2 804, 3 1438, 4 1782 of 6144
+  furnace mean luminance: bounces 1 0.44542, 2 0.43832, 3 0.43128, 4 0.42430
+  F1 denoise 1 iterations 3 passes 4 reset 0 reason '' | half: denoise 1 passes 5 64x48
+  F1 temporal variance raw 0.023, denoised 6.68e-06 (x3438.3), half 7.7e-06 (x2983.6)
+  F1 spatial noise raw 0.1201, denoised 0.0009 (x136.5), half 0.0008 (x148.3)
+  F1 mean: 32-frame raw average 0.1436, raw frame 0.1437, denoised 0.1390 (-3.2 %), half 0.1395 (-2.9 %)
+  F1 RMSE vs the 32-frame average: raw frame 0.1607, denoised 0.0315, half 0.0305 (average's own noise ~0.0284)
+  F2 mirror: PSNR denoised vs raw 83.0 dB, edge energy 215.822 vs 215.823 (ratio 1.000), denoise 1
+  F3 old-place red pixels 368; still red after the move: frame+0 1, +1 1, +2 1
+  F5 moving camera: red pixels 1116 (static converged reference), trail (red only while moving) 79; mirror moving vs raw PSNR 52.6 dB, reset 0
+  F4 first frame (no traced scene yet)  view 0 128x96: denoise 0 reset 0 (expected 0) reason 'no traced geometry yet'
+  F4 first traced frame                 view 0 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 steady                             view 0 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 teleport                           view 0 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 steady                             view 0 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 back (teleport)                    view 0 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 rotation jump                      view 0 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 steady                             view 0 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 other view id                      view 7 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 view 7 steady                      view 7 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 view 0 again (same pose)           view 0 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 resize                             view 0 112x80: denoise 1 reset 1 (expected 1) reason ''
+  F4 steady                             view 0 112x80: denoise 1 reset 0 (expected 0) reason ''
+rt_denoise_vulkan: 92 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_hit_lighting_vulkan_test
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Static lights: max 1 per cell, 2048 x 6 atlas
+[postfx] rayTracedReflections inactive: no traced geometry yet
+Static lights: max 1 per cell, 2048 x 6 atlas
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+  wall pixel (48, 29), its mirror image (48, 42)
+  [static light grid] lamp on,  RT : wall 0.0817  reflection 0.0774  ratio 0.948 (rt 1 '')
+  [static light grid] lamp off, RT : wall 0.0002  reflection 0.0003
+  [static light grid] lamp on,  no RT: wall 0.0817  floor 0.0004
+  [per-pixel lights + light map] lamp on,  RT : wall 0.7312  reflection 0.7285  ratio 0.996 (rt 1 '')
+  [per-pixel lights + light map] lamp off, RT : wall 0.0002  reflection 0.0003
+  [per-pixel lights + light map] lamp on,  no RT: wall 0.7312  floor 0.9091
+rt_hit_lighting_vulkan: 23 checks, 0 failures
+-- exit 0
+== ./aiverse_ssr_shader_compile_test
+PASS lit (water SSR) [GLSL ES 3.00 LDR]
+PASS lit (water SSR) [GLSL 3.30 LDR]
+PASS lit (water SSR) [Vulkan SPIR-V LDR]
+PASS lit (water SSR) [GLSL ES 3.00 HDR]
+PASS lit (water SSR) [GLSL 3.30 HDR]
+PASS lit (water SSR) [Vulkan SPIR-V HDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model SSR #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model SSR #define AIVERSE_INST 16 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model SSR #define AIVERSE_INST 16 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model SSR #define AIVERSE_INST 16 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model SSR #define AIVERSE_INST 16 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model SSR #define AIVERSE_INST 16 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model SSR #define AIVERSE_INST 16 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 LDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 LDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V LDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL ES 3.00 HDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 0  [GLSL 3.30 HDR]
+PASS model SSR #define AIVERSE_INST 1 #define AIVERSE_Q 0  [Vulkan SPIR-V HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define NORMALMAP 1 #define AIVERSE_MODEL_ENVIRONMENT 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model probes slot 13 #define AIVERSE_INST 16 #define AIVERSE_Q 1  [GLSL ES 3.00 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 16 #define AIVERSE_Q 1  [GLSL 3.30 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 16 #define AIVERSE_Q 1  [Vulkan SPIR-V LDR]
+PASS model probes slot 13 #define AIVERSE_INST 16 #define AIVERSE_Q 1  [GLSL ES 3.00 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 16 #define AIVERSE_Q 1  [GLSL 3.30 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 16 #define AIVERSE_Q 1  [Vulkan SPIR-V HDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model probes slot 14 #define AIVERSE_INST 1 #define DYNAMIC_GI 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define LIGHTMAP 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define LIGHTMAP 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define LIGHTMAP 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define LIGHTMAP 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define LIGHTMAP 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define LIGHTMAP 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define PROBES 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define PROBES 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define PROBES 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define PROBES 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define PROBES 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define PROBES 1 #define AIVERSE_GIQ 2 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define SKINNED 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define SKINNED 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define SKINNED 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V LDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define SKINNED 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL ES 3.00 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define SKINNED 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [GLSL 3.30 HDR]
+PASS model probes slot 13 #define AIVERSE_INST 1 #define SKINNED 1 #define NORMALMAP 1 #define AIVERSE_Q 2  [Vulkan SPIR-V HDR]
+PASS reflection probe prefilter [GLSL ES 3.00 LDR]
+PASS reflection probe prefilter [GLSL 3.30 LDR]
+PASS reflection probe prefilter [Vulkan SPIR-V LDR]
+PASS reflection probe prefilter [GLSL ES 3.00 HDR]
+PASS reflection probe prefilter [GLSL 3.30 HDR]
+PASS reflection probe prefilter [Vulkan SPIR-V HDR]
+PASS PRISMA screenSpaceReflections [GLSL ES 3.00 LDR]
+PASS PRISMA screenSpaceReflections [GLSL 3.30 LDR]
+PASS PRISMA screenSpaceReflections [Vulkan SPIR-V LDR]
+PASS PRISMA screenSpaceReflections [GLSL ES 3.00 HDR]
+PASS PRISMA screenSpaceReflections [GLSL 3.30 HDR]
+PASS PRISMA screenSpaceReflections [Vulkan SPIR-V HDR]
+PASS PRISMA temporalResolve [GLSL ES 3.00 LDR]
+PASS PRISMA temporalResolve [GLSL 3.30 LDR]
+PASS PRISMA temporalResolve [Vulkan SPIR-V LDR]
+PASS PRISMA temporalResolve [GLSL ES 3.00 HDR]
+PASS PRISMA temporalResolve [GLSL 3.30 HDR]
+PASS PRISMA temporalResolve [Vulkan SPIR-V HDR]
+ssr_shader_compile: PASS
+-- exit 0
+== ./aiverse_reflection_probes_test
+reflection_probes unit: ok
+-- exit 0
+== ctest prisma_ssr_gbuffer_vulkan + every *_vulkan PRISMA/GI case (aiverse_hdr_vulkan)
+ 1/25 Test #127: rt_gbuffer_vulkan .....................   Passed    1.34 sec
+ 2/25 Test #129: rt_reflections_vulkan .................   Passed    9.36 sec
+ 3/25 Test #130: rt_denoise_vulkan .....................   Passed   33.44 sec
+ 4/25 Test #131: rt_reflection_chain_vulkan ............   Passed    5.40 sec
+ 5/25 Test #132: rt_hit_lighting_vulkan ................   Passed    8.29 sec
+ 6/25 Test #290: rt_renderer_vulkan ....................   Passed    1.15 sec
+ 7/25 Test #291: lighting_dynamic_gi_vulkan ............   Passed    3.28 sec
+ 8/25 Test #292: lighting_compute_gi_vulkan ............   Passed    3.18 sec
+ 9/25 Test #293: lighting_compute_gi_cascades_vulkan ...   Passed    4.37 sec
+10/25 Test #294: lighting_compute_gi_scroll_vulkan .....   Passed    3.89 sec
+11/25 Test #295: prisma_dof_vulkan .....................   Passed    6.81 sec
+12/25 Test #296: prisma_motion_vulkan ..................   Passed    6.31 sec
+13/25 Test #297: prisma_ao_vulkan ......................   Passed    3.19 sec
+14/25 Test #298: prisma_ssr_vulkan .....................   Passed    3.63 sec
+15/25 Test #299: prisma_ssr_gbuffer_vulkan .............   Passed    3.83 sec
+16/25 Test #300: prisma_flare_vulkan ...................   Passed    3.64 sec
+17/25 Test #301: prisma_smaa_vulkan ....................   Passed    3.18 sec
+18/25 Test #302: prisma_distort_vulkan .................   Passed    2.78 sec
+19/25 Test #303: prisma_streaks_vulkan .................   Passed    2.85 sec
+20/25 Test #304: prisma_halation_vulkan ................   Passed    2.82 sec
+21/25 Test #305: prisma_haze_vulkan ....................   Passed    2.93 sec
+22/25 Test #306: prisma_fsr_vulkan .....................   Passed    2.46 sec
+23/25 Test #307: prisma_histogram_vulkan ...............   Passed    3.07 sec
+24/25 Test #308: lighting_baked_vulkan .................   Passed    1.55 sec
+25/25 Test #309: lighting_luma_vulkan ..................   Passed   15.19 sec
+100% tests passed, 0 tests failed out of 25
+== AIVERSE_VK_RAYTRACING=0 (RT tests must SKIP 77, backend / texture tables / G-buffer pass)
+aiverse_rt_vulkan_accel_tests exit 77 (expect 77)
+aiverse_rt_renderer_vulkan_tests exit 77 (expect 77)
+aiverse_rt_reflections_vulkan_test exit 77 (expect 77)
+== ./aiverse_vulkan_tests
+[gfx] Vulkan ray tracing: disabled by AIVERSE_VK_RAYTRACING=0
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+dynamic buffer versions: 12/12 frames match
+Vulkan backend: 0 errors
+-- exit 0
+== ./aiverse_vulkan_texture_table_test
+[gfx] Vulkan ray tracing: disabled by AIVERSE_VK_RAYTRACING=0
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[gfx] Vulkan ray tracing: disabled by AIVERSE_VK_RAYTRACING=0
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318: texture tables supported (max 16384)
+sampled: idx7=(0.00 0.00 1.00) idx5=(0.00 0.00 1.00) idx6=(0.00 1.00 0.00)
+RtSceneTables on GPU: 6144 material bytes, 7168 instance bytes, table 256 entries, first upload 528 B
+vulkan_texture_table: PASS
+-- exit 0
+== ./aiverse_rt_gbuffer_vulkan_test
+[gfx] Vulkan ray tracing: disabled by AIVERSE_VK_RAYTRACING=0
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+requested: written=1 ssrGbuffer=1 reason='' readback=96x64
+centre: oct=(0.000 0.000) n=(0.000 0.000 1.000) rough=0.300 metal=0.700 | corner=(0.000 0.000 0.000 0.000)
+two consecutive plain frames: 7206 bytes differ (max 1)
+image with/without the G-buffer MRT pass: 7012 of 24576 bytes differ (max 1)
+rt_gbuffer_vulkan: PASS
+-- exit 0
+== AIVERSE_VK_NO_BINDLESS=1 (reflections SKIP 77; accel + G-buffer unaffected)
+rt_reflections_vulkan exit 77 (expect 77)
+== ./aiverse_rt_vulkan_accel_tests
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+rayTracing=1 rayTracingHardware=0 maxInstances=16777215 maxTriangles=536870911 scratchAlign=8
+ray 0: hit=1 t=5.000 custom=7 instance=0 candidates=0
+ray 1: hit=1 t=3.000 custom=9 instance=1 candidates=1
+ray 2: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 3: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 4: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 5: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 6: hit=1 t=3.000 custom=9 instance=1 candidates=1
+compaction: no gain, 208 -> 208 bytes
+BLAS refit: t 6.000 after moving the vertices by -2
+RtScene: 2 instances, 2 BLAS cached, 416 BLAS bytes, 11296 TLAS bytes
+debug image: center 96,226,194 corner 17,26,54
+stats: live BLAS 0 TLAS 0, BLAS builds 7, TLAS builds 5 refits 3, compactions 0, refused 6
+rt_vulkan_accel: 73 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_renderer_vulkan_tests
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+frame 1: sources 3, instances 2, skippedDistance 1, BLAS cached 1, camera model triangles 2
+backward ray: hit=1 t=5.000 custom=1 (behind row 1)
+rt_renderer_vulkan: 25 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_gbuffer_vulkan_test
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+requested: written=1 ssrGbuffer=1 reason='' readback=96x64
+centre: oct=(0.000 0.000) n=(0.000 0.000 1.000) rough=0.300 metal=0.700 | corner=(0.000 0.000 0.000 0.000)
+two consecutive plain frames: 7206 bytes differ (max 1)
+image with/without the G-buffer MRT pass: 7012 of 24576 bytes differ (max 1)
+rt_gbuffer_vulkan: PASS
+-- exit 0
+== renderbench captures (xvfb, Vulkan lavapipe): off / ssr / hybrid / full
+off complete True traced None hybrid None temporal None image None None instances None reason None TLAS None
+ssr complete True traced None hybrid None temporal None image None None instances None reason None TLAS None
+hybrid complete True traced True hybrid True temporal True image 320 180 instances 6 reason '' TLAS 6
+full complete True traced True hybrid False temporal True image 320 180 instances 6 reason '' TLAS 6
+== renderbench --profile full (PrismaScreenLighting wrapper forwards the RT hooks), mode full
+profile full: complete True traced True reason ''
+== bounces 1 + denoise false == pre-rt/denoise integration frame (captures of the 0940fc754 binary, /tmp/cmp/old-bench-*.ppm)
+hybrid bounces1/nodenoise d7a3fe8d2fabd006c14961717f3a9e10 vs before d7a3fe8d2fabd006c14961717f3a9e10 IDENTICAL
+full bounces1/nodenoise ed53617ee8ac0346b2af188975507d6c vs before ed53617ee8ac0346b2af188975507d6c IDENTICAL
+== reflection probes GPU: GL (GLES on llvmpipe) and Vulkan
+probe: floor mean rgb 0.839 0.043 0.059
+off: floor mean rgb 0.059 0.236 0.875
+reflection_probes gpu (GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5): ok
+probe: floor mean rgb 0.839 0.043 0.059
+off: floor mean rgb 0.059 0.236 0.875
+reflection_probes gpu (Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318): ok
+== museum hall 4 floor (lavapipe, --profile full, 640x360): SSR + probes vs SSR + probes + RT hybrid
+museum: architecture 38995 triangles, detail 8530, lights 32, cameras 22 -> /tmp/int-museum
+ssr complete True probes 9 rt None
+hybrid complete True probes 9 rt {'traced': True, 'hybrid': True, 'temporal': True, 'width': 320, 'height': 180, 'instances': 367, 'reason': '', 'wanted': True, 'bounces': 2, 'bouncesRequested': 2, 'samplesPerPixel': 1, 'meanPathLength': 1.296, 'raysPerTracedPixel': 2.591, 'tracedShare': 0.798, 'denoise': True, 'denoiseIterations': 3, 'denoisePasses': 5, 'historyReset': False, 'denoiseReason': ''}
+OVERALL exit 0
+## /tmp/int-energy.sh
+e-raster: junction row 100 wall 0.0229 reflection 0.0265 ratio 1.156
+e-rt: junction row 100 wall 0.0227 reflection 0.0242 ratio 1.063
+RT reflection of the wall within +-15% of the raster wall: True
+ENERGY exit 0
+## ./aiverse_rt_hit_lighting_vulkan_test
+  wall pixel (48, 29), its mirror image (48, 42)
+  [static light grid] lamp on,  RT : wall 0.0817  reflection 0.0774  ratio 0.948 (rt 1 '')
+  [static light grid] lamp off, RT : wall 0.0002  reflection 0.0003
+  [static light grid] lamp on,  no RT: wall 0.0817  floor 0.0004
+  [per-pixel lights + light map] lamp on,  RT : wall 0.7312  reflection 0.7285  ratio 0.996 (rt 1 '')
+  [per-pixel lights + light map] lamp off, RT : wall 0.0002  reflection 0.0003
+  [per-pixel lights + light map] lamp on,  no RT: wall 0.7312  floor 0.9091
+rt_hit_lighting_vulkan: 23 checks, 0 failures

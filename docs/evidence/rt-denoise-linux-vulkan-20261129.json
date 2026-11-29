@@ -1,0 +1,10 @@
+{
+  "sha": "8ca9781f84e44822d381946c0e0cbee8c00a5c78",
+  "argv": [
+    "bash",
+    "/tmp/dn-evidence.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/rt-denoise-linux-vulkan-20261129.log.txt",
+  "sha256": "96909e07481e0d2f69b61337e564d524c2d075e7c4d14f92834ad89734c04a25"
+}

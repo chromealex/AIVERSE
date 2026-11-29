@@ -117,6 +117,11 @@ sketchfab.com.
   `engine/render/PlanarMirror.h`): the hall is drawn once more from the camera reflected in the
   mirror plane (clipped at the plane) into a 3/4-resolution target, only while the mirror is in view
   and within 16 m; otherwise the polished panel behind it shows. Camera 8 `Hall4-Mirror` looks at it.
+- Every hall, the dark room and the atrium have a local reflection probe (recipe `"reflectionProbes"`,
+  `engine/render/ReflectionProbes.h`): box = the room, captured 2.5 m inside the door at 1.8 m a few
+  frames after load and again after a time-of-day change. Where SSR misses (looking down at a
+  floor: its reflected rays leave the top of the screen) glossy floors and metals reflect the box-
+  projected hall instead of the sky hemisphere. `AIVERSE_REFLECTION_PROBES=0` switches them off.
   `run.command` regenerates the scene when the generator is newer than `scene/scene.json`.
 - Lighting: point lights in the static light grid with baked cube shadows (≤ 32 lights) instead of
   Luma. Luma's screen-space light buffer is capped at 32–64 k pixels (1/8 of 1080p), which looked

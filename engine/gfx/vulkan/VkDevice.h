@@ -5,6 +5,7 @@
 #include "VkApi.h"
 #include "VkShaderCompiler.h"
 #include "VkScopeTiming.h"
+#include "../RayTracing.h"
 #include <deque>
 
 #include <array>
@@ -52,6 +53,9 @@ struct Allocation {
 class MemoryAllocator {
 public:
     void init(VkPhysicalDevice gpu, VkDevice device);
+    // Ray tracing devices: buffer (linear) memory is allocated with DEVICE_ADDRESS so geometry,
+    // scratch and AS storage buffers can be addressed. Set before the first allocation.
+    void setBufferDeviceAddress(bool on) { bufferDeviceAddress_ = on; }
     void shutdown();
     bool allocate(const VkMemoryRequirements& req, VkMemoryPropertyFlags want, bool linear, Allocation& out);
     void release(Allocation& a);
@@ -62,6 +66,7 @@ private:
     VkDevice device_ = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties props_{};
     std::vector<Block> blocks_;
+    bool bufferDeviceAddress_ = false;
 };
 
 struct VBuffer {
@@ -107,7 +112,55 @@ struct VCompute {
     VkDescriptorSetLayout descriptorLayout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     bool bufferPushConstants = false,storageUniforms=false;
+    bool rayQuery = false;            // TextureResourcesRayQuery: TLAS at binding 17
     uint32_t bufferBindings = 4;
+    // Opt-in bindless texture table at set = 1 (ComputeDesc::textureTableCapacity).
+    VkDescriptorSetLayout tableLayout = VK_NULL_HANDLE;
+    uint32_t tableCapacity = 0;
+};
+// Bindless sampled-texture table: one update-after-bind descriptor set (VkTextureTable.cpp).
+struct VTextureTable {
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    uint32_t capacity = 0;
+};
+
+// Acceleration structure (VkRayTracing.cpp). One native AS + its storage buffer; TLAS also own
+// their build/update scratch and a small ring of host-visible instance buffers.
+struct VAccel {
+    VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    Allocation alloc{};
+    VkDeviceAddress address = 0;
+    bool topLevel = false;
+    AccelState state = AccelState::Empty;
+    uint32_t flags = 0;
+    size_t bytes = 0, uncompactedBytes = 0, scratchBytes = 0;
+    uint64_t primitives = 0;
+    uint64_t buildSerial = 0;
+    size_t updateScratchBytes = 0;
+    std::vector<uint32_t> primitiveCounts;       // per geometry: refit must match
+    VkQueryPool compactQuery = VK_NULL_HANDLE;   // BLAS with kAccelAllowCompaction
+    // TLAS
+    uint32_t capacity = 0;
+    VkBuffer scratch = VK_NULL_HANDLE;
+    Allocation scratchAlloc{};
+    struct InstanceBuffer { VkBuffer buffer = VK_NULL_HANDLE; Allocation alloc{}; size_t bytes = 0; uint64_t serial = 0; };
+    std::vector<InstanceBuffer> instanceRing;
+    std::vector<VkDeviceAddress> lastBlasAddresses;   // refit only with identical BLAS storage
+    bool built = false;
+};
+
+struct RayTracingFns {
+    PFN_vkGetBufferDeviceAddressKHR getBufferDeviceAddress = nullptr;
+    PFN_vkCreateAccelerationStructureKHR createAccelerationStructure = nullptr;
+    PFN_vkDestroyAccelerationStructureKHR destroyAccelerationStructure = nullptr;
+    PFN_vkGetAccelerationStructureBuildSizesKHR getBuildSizes = nullptr;
+    PFN_vkCmdBuildAccelerationStructuresKHR cmdBuild = nullptr;
+    PFN_vkGetAccelerationStructureDeviceAddressKHR getAccelerationStructureAddress = nullptr;
+    PFN_vkCmdWriteAccelerationStructuresPropertiesKHR cmdWriteProperties = nullptr;
+    PFN_vkCmdCopyAccelerationStructureKHR cmdCopy = nullptr;
 };
 struct VTextureView { VkImageView native = VK_NULL_HANDLE; uint32_t parentId = 0; };
 struct VSampler { VkSampler native = VK_NULL_HANDLE; };
@@ -202,6 +255,12 @@ public:
     bool readBufferAsync(BufferHandle,size_t,BufferReadFn) override;
     bool readBufferRangeAsync(BufferHandle,size_t,size_t,BufferReadFn) override;
     void endCompute() override;
+    TextureTableCaps textureTableCaps() const override;
+    TextureTableHandle createTextureTable(uint32_t capacity,const char* label) override;
+    bool writeTextureTable(TextureTableHandle,uint32_t first,const TextureHandle* textures,uint32_t count) override;
+    void destroyTextureTable(TextureTableHandle) override;
+    bool bindComputeTextureTable(TextureTableHandle) override;
+    VkDescriptorSetLayout createTextureTableLayout(uint32_t capacity);
     bool supportsTextureViews() const override { return true; }
     bool supportsTextureDimension(TextureDimension d) const override {
         return d != TextureDimension::CubeArray || cubeArray_;
@@ -296,7 +355,51 @@ public:
     }
     bool drawIndexedGpuIndirect(BufferHandle arguments, size_t offset) override;
 
+    // Ray tracing (VkRayTracing.cpp): VK_KHR_acceleration_structure + VK_KHR_ray_query.
+    AccelerationStructureHandle createBottomLevelAccel(const BottomLevelAccelDesc& desc) override;
+    AccelerationStructureHandle createTopLevelAccel(const TopLevelAccelDesc& desc) override;
+    bool buildTopLevelAccel(AccelerationStructureHandle tlas, const AccelInstance* instances,
+                            uint32_t count, bool refit) override;
+    bool compactBottomLevelAccel(AccelerationStructureHandle blas) override;
+    bool refitBottomLevelAccel(AccelerationStructureHandle blas, const BottomLevelAccelDesc& desc) override;
+    void destroyAccel(AccelerationStructureHandle h) override;
+    bool accelInfo(AccelerationStructureHandle h, AccelStructureInfo& out) const override;
+    RayTracingStats rayTracingStats() const override { return rtStats_; }
+    bool bindComputeAccel(int slot, AccelerationStructureHandle tlas) override;
+    uint64_t bufferDeviceAddress(BufferHandle buffer) override;
+    bool useComputeBuffers(const BufferHandle*, uint32_t) override { return rayTracing_ && activeComputeId_ != 0; }
+
 private:
+    // VkRayTracing.cpp
+    // Before vkCreateDevice: when every required extension/feature is present (and
+    // AIVERSE_VK_RAYTRACING is not 0) appends the extensions and returns the feature chain.
+    const void* prepareRayTracing(const std::vector<VkExtensionProperties>& available,
+                                  std::vector<const char*>& extensions);
+    void finishRayTracing();   // after vkCreateDevice: functions, limits, DeviceInfo flags
+    void shutdownRayTracing(); // device teardown (after idle)
+    bool rayTracingReady(const char* what);
+    VkDeviceAddress bufferAddress(VkBuffer buffer) const;
+    bool ensureBlasScratch(size_t bytes);
+    bool blasGeometry(const BottomLevelAccelDesc& desc, std::vector<VkAccelerationStructureGeometryKHR>& geometries,
+                      std::vector<VkAccelerationStructureBuildRangeInfoKHR>& ranges,
+                      std::vector<uint32_t>& counts, uint64_t& triangles);
+    void accelBarrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkAccessFlags srcAccess,
+                      VkPipelineStageFlags dst, VkAccessFlags dstAccess);
+    void releaseAccelNative(VAccel& a);   // immediate; callers defer
+    bool rayTracing_ = false, rayTracingHardware_ = false;
+    size_t rayTracingFirstExtension_ = 0;   // deviceExts index of the first ray tracing extension
+    RayTracingFns rt_{};
+    VkPhysicalDeviceBufferDeviceAddressFeatures rtAddressFeatures_{};
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR rtAccelFeatures_{};
+    VkPhysicalDeviceRayQueryFeaturesKHR rtQueryFeatures_{};
+    VkPhysicalDeviceAccelerationStructurePropertiesKHR rtAccelProps_{};
+    Pool<VAccel> accels_;
+    VkBuffer blasScratch_ = VK_NULL_HANDLE;
+    Allocation blasScratchAlloc_{};
+    size_t blasScratchBytes_ = 0;
+    RayTracingStats rtStats_{};
+    AccelerationStructureHandle computeAccel_{};
+
     // Shared encoder of validated indexed-indirect draws (VkDraw.cpp).
     bool encodeIndexedIndirect(BufferHandle commands, size_t offset,
                                uint32_t drawCount, uint32_t stride);
@@ -394,6 +497,9 @@ private:
     bool cubeArray_ = false;
     bool computeQueue_ = false;
     bool samplerAnisotropy_ = false;
+    // VK_EXT_descriptor_indexing subset enabled at device creation (bindless texture tables).
+    bool descriptorIndexing_ = false;
+    uint32_t maxTableTextures_ = 0;
     bool healthy_ = true;
     VkInstance instance_ = VK_NULL_HANDLE;
     VkPhysicalDevice gpu_ = VK_NULL_HANDLE;
@@ -488,6 +594,8 @@ private:
     Pool<VShader> shaders_;
     Pool<VPipeline> pipelines_;
     Pool<VCompute> computes_;
+    Pool<VTextureTable> textureTables_;
+    uint32_t computeTable_ = 0;   // table bound to the active compute encoder
     struct PendingComputeRead {
         uint64_t serial=0;
         VkBuffer buffer=VK_NULL_HANDLE;

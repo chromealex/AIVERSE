@@ -35,6 +35,8 @@ inline const PrismaNewEffect* prismaNewEffect(const char* which) {
     static const PrismaNewEffect k[] = {
         {"ao", PrismaType::AmbientOcclusion, R"({"type":"ambientOcclusion","intensity":2,"radius":1.5})"},
         {"ssr", PrismaType::ScreenSpaceReflections, R"({"type":"screenSpaceReflections","intensity":1,"minNormalY":0.5,"fresnel":0})"},
+        // Same SSR with the shared surface G-buffer requested (SurfaceGBuffer.h; model pixels use its normals).
+        {"ssr_gbuffer", PrismaType::ScreenSpaceReflections, R"({"type":"screenSpaceReflections","intensity":1,"minNormalY":0.5,"fresnel":0,"surfaceGBuffer":1})"},
         {"flare", PrismaType::LensFlare, R"({"type":"lensFlare","intensity":1.5,"threshold":2,"dirt":0.6})"},
         {"smaa", PrismaType::Smaa, R"({"type":"smaa","threshold":0.05})"},
         {"distort", PrismaType::LensDistortion, R"({"type":"lensDistortion","distortion":0.5,"panini":0.5})"},

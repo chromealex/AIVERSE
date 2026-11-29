@@ -1,0 +1,128 @@
+== ./aiverse_rt_scene_contract_tests
+packing/validation: 21 checks
+rt_scene_contract: 104 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_shader_compile_tests
+PASS rt debug compute [GL_EXT_ray_query -> SPIR-V 1.4]
+PASS rt debug compute targets SPIR-V >= 1.4
+PASS rt debug compute declares OpCapability RayQueryKHR
+PASS rt debug compute is rejected by the non-ray-query compiler
+PASS rt debug blit [GLSL ES 3.00]
+PASS rt debug blit [GLSL 3.30]
+PASS rt debug blit [Vulkan SPIR-V LDR]
+PASS rt debug blit [Vulkan SPIR-V HDR]
+PASS rt debug Metal kernel interface (texture 0, uniforms buffer 8, TLAS buffer 10, user_instance_id) [compile: Mac only]
+rt_shader_compile: 0 failures
+-- exit 0
+== ./aiverse_rt_vulkan_accel_tests
+RtScene: 2 instances, 2 BLAS cached, 416 BLAS bytes, 11296 TLAS bytes
+debug image: center 96,226,194 corner 17,26,54
+stats: live BLAS 0 TLAS 0, BLAS builds 7, TLAS builds 5 refits 3, compactions 0, refused 6
+rt_vulkan_accel: 73 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_renderer_vulkan_tests
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+frame 1: sources 3, instances 2, skippedDistance 1, BLAS cached 1, camera model triangles 2
+backward ray: hit=1 t=5.000 custom=1 (behind row 1)
+rt_renderer_vulkan: 25 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_material_tables_test
+rt_material_tables: PASS
+-- exit 0
+== ./aiverse_vulkan_texture_table_test
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318: texture tables supported (max 16384)
+sampled: idx7=(0.00 0.00 1.00) idx5=(0.00 0.00 1.00) idx6=(0.00 1.00 0.00)
+RtSceneTables on GPU: 6144 material bytes, 7168 instance bytes, table 256 entries, first upload 528 B
+vulkan_texture_table: PASS
+-- exit 0
+== ./aiverse_rt_gbuffer_shader_compile_test
+PASS RT hit shading fragment #define RT_HIT_SHADOW_RAY 1 [Vulkan SPIR-V HDR]
+PASS RT hit shading compute, bindless table [Vulkan SPIR-V]
+PASS MSL hit shading declarations (compile on Mac)
+rt_gbuffer_shader_compile: PASS
+-- exit 0
+== ./aiverse_rt_gbuffer_vulkan_test
+centre: oct=(0.000 0.000) n=(0.000 0.000 1.000) rough=0.300 metal=0.700 | corner=(0.000 0.000 0.000 0.000)
+two consecutive plain frames: 7206 bytes differ (max 1)
+image with/without the G-buffer MRT pass: 7012 of 24576 bytes differ (max 1)
+rt_gbuffer_vulkan: PASS
+-- exit 0
+== ./aiverse_prisma_new_effects_tests
+prisma_new_effects: PASS
+-- exit 0
+== ./aiverse_rt_reflections_params_test
+kernel capacity 64: 17388 SPIR-V words, RayQueryKHR 1, PhysicalStorageBuffer 1
+kernel capacity 4096: 17392 SPIR-V words, RayQueryKHR 1, PhysicalStorageBuffer 1
+denoiser temporal kernel: 7910 SPIR-V words
+denoiser a-trous kernel: 4402 SPIR-V words
+denoiser upsample kernel: 3384 SPIR-V words
+rt_reflections_params: 61 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_reflections_vulkan_test
+  ray 2: base (0.000 0.000 1.000) custom 0 t 4.000 uv (0.25 0.75) n.z 1.00 | texel (0 0 255)
+  ray 3: base (1.000 1.000 1.000) custom 0 t 4.000 uv (0.75 0.75) n.z 1.00 | texel (255 255 255)
+  [[{"type":"screenSpaceReflections","intensity":0.8}]] rt 0 hybrid 0 temporal 0 0x0 instances 0 reason '' gbuffer 0 ''
+  [[{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false}]] rt 1 hybrid 0 temporal 0 96x64 instances 2 reason '' gbuffer 1 ''
+  [[{"type":"screenSpaceReflections","intensity":0.8},{"type":"rayTracedReflections","mode":"hybrid","resolutionScale":0.5}]] rt 1 hybrid 1 temporal 1 48x32 instances 2 reason '' gbuffer 1 ''
+  [[{"type":"screenSpaceReflections","intensity":0.8},{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false}]] rt 1 hybrid 0 temporal 0 96x64 instances 2 reason '' gbuffer 1 ''
+  camera model triangles submitted (off run): 4
+  floor centre: off (151 173 198)  RT full (231 60 60)  RT hybrid (231 60 60)
+  red pixels: off 0, RT full 6144 of 6144
+  energy: cluster A 312 px mean 0.1862, cluster B 204 px mean 0.1829, ratio 1.018 (rows 19..63 gap 39+10)
+  no-RT device: rt 0 reason 'device has no ray tracing' report 'device has no ray tracing', frames 24576 / 24576 bytes
+rt_reflections_vulkan: 77 checks, 0 failures
+-- exit 0
+== ./aiverse_rt_denoise_vulkan_test
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[postfx] rayTracedReflections inactive: no traced geometry yet
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+  corridor: eye (0.00 1.57 1.24), segment advance 1.984, wall z -4.960
+  bounces 1: rt 1 bounces 1/1 centre (98 91 87) mean path 1.000 rays/px 1.000 traced share 1.000 reason ''
+  bounces 2: rt 1 bounces 2/2 centre (145 166 192) mean path 2.000 rays/px 2.000 traced share 1.000 reason ''
+  bounces 3: rt 1 bounces 3/3 centre (231 74 73) mean path 2.869 rays/px 2.869 traced share 1.000 reason ''
+  bounces 4: rt 1 bounces 4/4 centre (231 74 73) mean path 3.635 rays/px 3.635 traced share 1.000 reason ''
+  red pixels: bounces 1 0, 2 804, 3 1438, 4 1782 of 6144
+  furnace mean luminance: bounces 1 0.44542, 2 0.43832, 3 0.43128, 4 0.42430
+  F1 denoise 1 iterations 3 passes 4 reset 0 reason '' | half: denoise 1 passes 5 64x48
+  F1 temporal variance raw 0.023, denoised 6.68e-06 (x3438.3), half 7.7e-06 (x2983.6)
+  F1 spatial noise raw 0.1201, denoised 0.0009 (x136.5), half 0.0008 (x148.3)
+  F1 mean: 32-frame raw average 0.1436, raw frame 0.1437, denoised 0.1390 (-3.2 %), half 0.1395 (-2.9 %)
+  F1 RMSE vs the 32-frame average: raw frame 0.1607, denoised 0.0315, half 0.0305 (average's own noise ~0.0284)
+  F2 mirror: PSNR denoised vs raw 83.0 dB, edge energy 215.822 vs 215.823 (ratio 1.000), denoise 1
+  F3 old-place red pixels 368; still red after the move: frame+0 1, +1 1, +2 1
+  F5 moving camera: red pixels 1116 (static converged reference), trail (red only while moving) 79; mirror moving vs raw PSNR 52.6 dB, reset 0
+  F4 first frame (no traced scene yet)  view 0 128x96: denoise 0 reset 0 (expected 0) reason 'no traced geometry yet'
+  F4 first traced frame                 view 0 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 steady                             view 0 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 teleport                           view 0 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 steady                             view 0 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 back (teleport)                    view 0 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 rotation jump                      view 0 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 steady                             view 0 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 other view id                      view 7 128x96: denoise 1 reset 1 (expected 1) reason ''
+  F4 view 7 steady                      view 7 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 view 0 again (same pose)           view 0 128x96: denoise 1 reset 0 (expected 0) reason ''
+  F4 resize                             view 0 112x80: denoise 1 reset 1 (expected 1) reason ''
+  F4 steady                             view 0 112x80: denoise 1 reset 0 (expected 0) reason ''
+rt_denoise_vulkan: 92 checks, 0 failures
+-- exit 0
+== ctest -R '_vulkan$' -E strata
+GPU         =  73.34 sec*proc (19 tests)
+Lighting    =  73.34 sec*proc (19 tests)
+Prisma      =  76.37 sec*proc (16 tests)
+RT          =  26.87 sec*proc (3 tests)
+Render      =  27.82 sec*proc (4 tests)
+Vulkan      =  73.34 sec*proc (19 tests)
+
+Total Test time (real) = 101.19 sec
+== AIVERSE_VK_RAYTRACING=0 (expect SKIP 77)
+rt_denoise_vulkan: SKIPPED (ray query 0, bindless 1)
+-- exit 77
+== AIVERSE_VK_NO_BINDLESS=1 (expect SKIP 77)
+rt_denoise_vulkan: SKIPPED (ray query 1, bindless 0)
+-- exit 77
+== bounces = 1, denoise off: renderbench frames vs the rt/reflections binary (65371aea8, build-refl)
+hybrid: old 7f5197c9102d16ddba9204e19ff53630 new 7f5197c9102d16ddba9204e19ff53630 IDENTICAL
+full: old 966e5ba8d24708f3a336186145ee8a52 new 966e5ba8d24708f3a336186145ee8a52 IDENTICAL
+== overall exit 0

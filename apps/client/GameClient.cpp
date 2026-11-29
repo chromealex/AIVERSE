@@ -602,6 +602,15 @@ void GameClient::configurePrisma(const Json& map) {
     for (const auto& issue : prismaWarnings)
         std::fprintf(stderr, "[prisma] %s\n", issue.c_str());
     prisma_.setQuality(hostPostQuality_.value_or(prismaBase_));
+    // Local reflection probes of the map (engine ReflectionProbes.h): baked by the renderer after load.
+    try {
+        r3d_.setReflectionProbes(render::reflection_probe::parse(map["reflectionProbes"]));
+    } catch (const std::exception& e) {
+        r3d_.setReflectionProbes({});
+        std::fprintf(stderr, "[probes] %s\n", e.what());
+    }
+    if (!r3d_.reflectionProbeStats().error.empty())
+        std::fprintf(stderr, "[probes] %s\n", r3d_.reflectionProbeStats().error.c_str());
 }
 
 std::vector<std::string> GameClient::matchFileList(bool replay) const {

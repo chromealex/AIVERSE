@@ -48,6 +48,8 @@ using SamplerHandle = Handle<struct SamplerTag>;
 using ShaderHandle = Handle<struct ShaderTag>;
 using ComputeHandle = Handle<struct ComputeTag>;
 using PipelineHandle = Handle<struct PipelineTag>;
+// Bindless sampled-texture table (Vulkan descriptor indexing / Metal tier-2 argument buffer).
+using TextureTableHandle = Handle<struct TextureTableTag>;
 
 enum class Backend { Metal, GLES3, GL33, Vulkan, Cpu, Direct3D9, Direct3D11 };
 // Pending != failed: a renderer must never infer GPU fence failure
@@ -588,14 +590,32 @@ struct ShaderDesc {
 // Vulkan shader resource ABI. Other backends keep their native slot contracts.
 // TextureResources: storage images 0..3, sampled images 4..11, buffers 12..15,
 // uniform buffer 16. BufferPushConstants: buffers 0..7, <=128 push bytes.
-enum class VulkanComputeLayout : uint8_t { TextureResources, BufferPushConstants, StorageUniforms };
+// TextureResourcesRayQuery: TextureResources + acceleration structure at binding 17, compiled
+// for SPIR-V 1.4 (GL_EXT_ray_query); only on devices with DeviceInfo::rayTracing.
+enum class VulkanComputeLayout : uint8_t { TextureResources, BufferPushConstants, StorageUniforms,
+                                           TextureResourcesRayQuery };
 struct ComputeDesc {
     const char* msl=nullptr;
     const char* glsl=nullptr;
     const char* label=nullptr;
     VulkanComputeLayout vulkanLayout=VulkanComputeLayout::TextureResources;
     uint32_t storageUniformSlots=19; // slots [0,N), binding 8 reserved for uniform block
+    // Opt-in bindless texture table (TextureResources layout only). 0 = none (unchanged layout).
+    // Vulkan: set = 1, binding = 0, `uniform sampler2D aiverseTextureTable[N]` (partially bound,
+    // update-after-bind, nonuniformEXT indexing). Metal: `constant AiverseTextureTable& [[buffer(10)]]`
+    // holding `array<texture2d<float>, N>` (tier-2 argument buffer, resource IDs). Must be
+    // <= textureTableCaps().maxTextures and equal to the capacity of the bound table.
+    uint32_t textureTableCapacity=0;
 };
+
+// Bindless texture tables. supported=false is a hard "unavailable": RT material shading
+// that needs per-hit texture access must stay disabled instead of degrading silently.
+struct TextureTableCaps {
+    bool supported = false;
+    uint32_t maxTextures = 0;   // per table
+    const char* reason = "backend has no bindless texture tables";
+};
+constexpr int kTextureTableMetalBufferSlot = 10;
 
 struct VertexAttr {
     uint32_t location = 0;
@@ -702,11 +722,114 @@ inline bool validateRenderTargetPassDesc(const RenderTargetPassDesc& desc) {
     return true;
 }
 
+// ---- Ray tracing (opt-in; see engine/gfx/RayTracing.h for the full contract and CPU helpers) ----
+// Acceleration structures + inline ray queries from compute. Absent on GL/GLES/D3D/CPU.
+using AccelerationStructureHandle = Handle<struct AccelerationStructureTag>;
+
+struct RayTracingLimits {
+    uint64_t maxInstances = 0;          // TLAS instances (0 = unknown)
+    uint64_t maxPrimitivesPerBlas = 0;  // triangles of one BLAS
+    uint64_t maxGeometriesPerBlas = 0;
+    uint32_t scratchAlignment = 0;      // build scratch offset alignment
+    bool compaction = false;            // BLAS compaction available
+    bool refit = false;                 // in-place TLAS/BLAS update available
+};
+
+constexpr uint32_t kAccelUserIdBits = 24;
+constexpr uint32_t kAccelMaxUserId = (1u << kAccelUserIdBits) - 1u;
+
+// Visibility mask bits of every TLAS instance (contract with rt/materials and the reflection
+// pass): a ray query passes the classes it wants to see as its cull mask.
+enum AccelInstanceMask : uint8_t {
+    kAccelMaskOpaque = 1u << 0,
+    kAccelMaskTransparent = 1u << 1,
+    kAccelMaskAlphaTested = 1u << 2,
+    kAccelMaskAll = 0xFFu,
+};
+
+enum AccelBuildFlags : uint32_t {
+    kAccelPreferFastTrace = 1u << 0,
+    kAccelPreferFastBuild = 1u << 1,
+    kAccelAllowUpdate = 1u << 2,      // may be refit in place later (TLAS; deforming BLAS)
+    kAccelAllowCompaction = 1u << 3,  // BLAS: compacted copy after the build completed
+};
+
+enum AccelInstanceFlags : uint8_t {
+    kAccelInstanceCullDisable = 1u << 0,    // double-sided material: no facing cull
+    kAccelInstanceFlipFacing = 1u << 1,     // mirrored (negative determinant) transform
+    kAccelInstanceForceOpaque = 1u << 2,
+    kAccelInstanceForceNoOpaque = 1u << 3,  // alpha-tested: candidate hits reach the shader
+};
+
+// One triangle geometry of a BLAS, read from buffers already on the GPU. Positions: Float3 at
+// vertexOffset + i * vertexStride, i < vertexCount. Index values are relative to vertex 0 of that
+// range. Vertex/Index/Storage buffers; for a Dynamic buffer the build reads the version this
+// frame's draws read (GlobalGeometryPool pages are Dynamic Storage). The BLAS copies the
+// geometry: later buffer updates need a new BLAS (or a refit, not in stage 1).
+// opaque=false marks alpha-tested geometry: the BLAS keeps no opaque flag for it.
+struct AccelTriangleGeometry {
+    BufferHandle vertexBuffer;
+    uint64_t vertexOffset = 0;
+    uint32_t vertexStride = 12;
+    uint32_t vertexCount = 0;
+    VertexFormat positionFormat = VertexFormat::Float3;   // only Float3
+    BufferHandle indexBuffer;
+    uint64_t indexOffset = 0;                             // bytes; multiple of the index size
+    IndexType indexType = IndexType::UInt32;
+    uint32_t indexCount = 0;                              // multiple of 3
+    bool opaque = true;
+};
+struct BottomLevelAccelDesc {
+    const AccelTriangleGeometry* geometries = nullptr;
+    uint32_t geometryCount = 0;
+    uint32_t flags = kAccelPreferFastTrace | kAccelAllowCompaction;
+    const char* label = nullptr;
+};
+struct TopLevelAccelDesc {
+    uint32_t maxInstances = 0;   // capacity; builds with more instances are refused
+    uint32_t flags = kAccelPreferFastTrace | kAccelAllowUpdate;
+    const char* label = nullptr;
+};
+// One TLAS instance. transform: row-major 3x4 object->world (rows 0..2 of the 4x4).
+// userId: 24 bits = Vulkan instanceCustomIndex / Metal userID (index into RtInstanceTable).
+struct AccelInstance {
+    float transform[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    uint32_t userId = 0;
+    uint8_t mask = kAccelMaskOpaque;
+    uint8_t flags = 0;
+    AccelerationStructureHandle blas;
+};
+enum class AccelState : uint8_t { Empty, Encoded, Built, Compacted, Failed };
+struct AccelStructureInfo {
+    bool topLevel = false;
+    AccelState state = AccelState::Empty;
+    size_t bytes = 0;          // current acceleration structure storage (after compaction: compacted)
+    size_t scratchBytes = 0;   // build scratch requirement (shared scratch is not owned per AS)
+    size_t uncompactedBytes = 0;
+    uint64_t primitives = 0;   // BLAS triangles / TLAS instances of the last build
+    uint64_t buildFence = 0;   // gpuSubmissionFence() of the last build/compaction
+};
+// Cumulative backend counters; byte gauges are point in time.
+struct RayTracingStats {
+    uint32_t liveBottomLevel = 0, liveTopLevel = 0;
+    uint64_t bottomLevelBuilds = 0, compactions = 0, topLevelBuilds = 0, topLevelRefits = 0;
+    uint64_t bottomLevelRefits = 0;
+    uint64_t refusedBuilds = 0;
+    size_t accelBytes = 0, scratchBytes = 0, instanceBytes = 0;
+};
+
 struct DeviceInfo {
     Backend backend = Backend::GLES3;
     bool clipDepthZeroToOne = false;
     bool renderTargetFlipY = false;  // texture v of a render target grows downward (Metal)
     std::string name;
+    // Ray tracing: acceleration structures + inline ray queries in compute are usable.
+    // rayTracingHardware: traversal runs on dedicated hardware (Metal Apple9+/M3+, Vulkan GPU
+    // device); false with rayTracing=true means a software/emulated implementation (lavapipe,
+    // Metal on M1/M2/AMD). Both false on GL/GLES/D3D/CPU.
+    bool rayTracing = false;
+    bool rayTracingHardware = false;
+    RayTracingLimits rayTracingLimits{};
 };
 
 struct Rect { int x = 0, y = 0, w = 0, h = 0; };
@@ -966,6 +1089,20 @@ public:
     virtual bool supportsGpuComputeIndirect() const {return false;}
     virtual bool dispatchGpuIndirect(BufferHandle,size_t=0){return false;}
     virtual void endCompute() {}
+    // ---- Bindless texture tables (opt-in; RT materials). Entries are sampled RGBA textures;
+    // an invalid handle clears the entry (Vulkan: partially bound, never read by the shader;
+    // Metal: zero resource ID). Write only entries that no submitted GPU work still reads
+    // (RtTextureTable defers slot reuse to gpuCompletedFence). Tables live until destroyed;
+    // destruction is deferred by the backend like other resources.
+    virtual TextureTableCaps textureTableCaps() const { return {}; }
+    virtual TextureTableHandle createTextureTable(uint32_t capacity, const char* label = nullptr) {
+        (void)capacity; (void)label; return {};
+    }
+    virtual bool writeTextureTable(TextureTableHandle, uint32_t first, const TextureHandle* textures,
+                                   uint32_t count) { (void)first; (void)textures; (void)count; return false; }
+    virtual void destroyTextureTable(TextureTableHandle) {}
+    // Active compute encoder whose ComputeDesc::textureTableCapacity matches the table.
+    virtual bool bindComputeTextureTable(TextureTableHandle) { return false; }
     // True only when the latest dispatch was successfully encoded; not GPU completion.
     virtual bool computeDispatchSucceeded() const { return false; }
     // Debug/readback only, between frames. Never used in normal simulation/rendering.
@@ -1213,6 +1350,48 @@ public:
                                      uint32_t drawCount, uint32_t stride = sizeof(DrawIndexedIndirectCommand)) {
         (void)commands; (void)offset; (void)drawCount; (void)stride; return false;
     }
+
+    // ---- Ray tracing (opt-in; contract in engine/gfx/RayTracing.h) ----
+    // All calls: device owner thread, inside a frame, outside render passes and compute
+    // encoders. Unsupported devices return invalid handles / false and do no work.
+    bool supportsRayTracing() const { return info().rayTracing; }
+    // Allocates and ENCODES the BLAS build in the current frame.
+    virtual AccelerationStructureHandle createBottomLevelAccel(const BottomLevelAccelDesc&) { return {}; }
+    // Allocates an empty TLAS with room for desc.maxInstances; build with buildTopLevelAccel.
+    virtual AccelerationStructureHandle createTopLevelAccel(const TopLevelAccelDesc&) { return {}; }
+    // Encodes a TLAS (re)build from instances. refit=true updates in place: only valid after a
+    // completed-or-encoded full build of the same instance count and BLAS list, with
+    // kAccelAllowUpdate; otherwise refused. Every instance BLAS must be live and built/encoded.
+    virtual bool buildTopLevelAccel(AccelerationStructureHandle, const AccelInstance*, uint32_t count,
+                                    bool refit) {
+        (void)count; (void)refit; return false;
+    }
+    // Refit (update) a BLAS built with kAccelAllowUpdate from the same description shape (same
+    // geometry count, index counts, index/vertex formats) after vertex positions changed, e.g. a
+    // skinned or morphed stream. Encoded in the frame like a build; the handle and storage stay
+    // (a TLAS referencing it must be refit/rebuilt afterwards). Updatable BLAS are not compacted.
+    virtual bool refitBottomLevelAccel(AccelerationStructureHandle, const BottomLevelAccelDesc&) { return false; }
+    // Encodes a compacted copy of a BLAS built with kAccelAllowCompaction once its build has
+    // completed on the GPU. False while pending, when already compacted or unsupported.
+    // The handle stays the same; TLAS built later reference the compacted copy.
+    virtual bool compactBottomLevelAccel(AccelerationStructureHandle) { return false; }
+    // Deferred: native storage is released after GPU frames that may reference it completed.
+    virtual void destroyAccel(AccelerationStructureHandle) {}
+    virtual bool accelInfo(AccelerationStructureHandle, AccelStructureInfo& out) const { (void)out; return false; }
+    virtual RayTracingStats rayTracingStats() const { return {}; }
+    // Binds a TLAS for the active compute dispatch (slot 0 = the scene TLAS). Vulkan: compute
+    // created with VulkanComputeLayout::TextureResourcesRayQuery, GLSL `layout(set=0,binding=17)
+    // uniform accelerationStructureEXT`; only slot 0. Metal: [[buffer(10 + slot)]]
+    // instance_acceleration_structure (slots 0..3); every instanced BLAS is made resident.
+    virtual bool bindComputeAccel(int slot, AccelerationStructureHandle) { (void)slot; return false; }
+    // GPU address of the buffer contents this frame reads (Dynamic buffers: the current version),
+    // for hit shading that fetches vertices/indices through device addresses (RT reflections).
+    // Vulkan: vkGetBufferDeviceAddress (only on ray tracing devices, whose geometry/storage buffers
+    // carry SHADER_DEVICE_ADDRESS); Metal: MTLBuffer.gpuAddress (macOS 13 / iOS 16). 0 = unavailable.
+    virtual uint64_t bufferDeviceAddress(BufferHandle) { return 0; }
+    // Makes buffers that the active compute dispatch reads ONLY through device addresses resident
+    // (Metal useResource). Vulkan needs nothing (true). False = unsupported / no active compute.
+    virtual bool useComputeBuffers(const BufferHandle* buffers, uint32_t count) { (void)buffers; (void)count; return false; }
 
 protected:
     GpuAllocationBudget& transientGpuBudget(){
