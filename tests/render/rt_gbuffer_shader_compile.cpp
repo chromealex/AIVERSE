@@ -11,6 +11,7 @@
 #include "engine/render/ModelShaders.h"
 #include "engine/render/PrismaShadersExtra.h"
 #include "engine/render/RtHitShading.h"
+#include "engine/render/RtReflectionComposite.h"
 #include "engine/render/SurfaceGBuffer.h"
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
@@ -132,6 +133,13 @@ int main() {
             std::printf("FAIL %s: G-buffer writes\n", label.c_str()); ++failures;
         }
         check(label, std::string(defines) + shaders::kModelVS, fs);
+        // rt/reflections: + specular G-buffer (MRT 2/3: split-sum weight W, environment specular E).
+        std::string spec = fs;
+        const bool specOk = gbuffer::injectSpecularGlsl(spec);
+        if (!specOk || count(spec, "o_rtSpecular = vec4(0.0);") != 1 || count(spec, "o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);") != 1) {
+            std::printf("FAIL %s: specular G-buffer injection\n", label.c_str()); ++failures;
+        } else check("model G-buffer + specular MRT " + label.substr(std::string("model G-buffer MRT ").size()),
+                     std::string(defines) + shaders::kModelVS, spec);
     }
     {   // A Shader Graph surface (replaces // SG_SURFACE) keeps the anchor order: encode after the graph.
         std::string fs = std::string("#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n") + shaders::kModelFS;
@@ -166,6 +174,12 @@ int main() {
                 count(msl, "struct AiverseGbufferOut") == 1 && count(msl, "aiverseGbuf_ = aiverseGbufferEncode(n, rough, metallic)") == 1 &&
                 msl.find("vertex ") != std::string::npos && msl.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos,
                 "MSL: entry point, output struct and encode placement");
+        std::string spec = msl;
+        const bool specOk = gbuffer::injectSpecularMsl(spec);
+        require(specOk && count(spec, "aiverseOut_.rtEnvSpecular = aiverseEnvSpec_; return aiverseOut_;") == returns &&
+                count(spec, "float4 rtEnvSpecular [[color(3)]]") == 1 && count(spec, "aiverseEnvSpec_ = float4(ambSpec * ao, 1.0);") == 1 &&
+                spec.find("aiverseEnvSpec_ = float4(ambSpec") > spec.find("float4 aiverseSpec_ = float4(0.0);"),
+                "MSL: specular G-buffer outputs on every return, written after ambSpec");
         std::printf("NOTE MSL G-buffer permutation compiled only on macOS (check on Mac)\n");
     }
 
@@ -180,6 +194,15 @@ int main() {
         check("PRISMA screenSpaceReflections (surface G-buffer)", vs,
               prismaFs(std::string(prisma::kExtraHelpers) + gbuffer::kPrismaHelpers, ssrG, 3));
     require(gbuffer::prismaSsrBody("RETURN(vec4(0.0));").empty(), "SSR G-buffer variant refuses a body without anchors");
+    // ---- rt/reflections PRISMA programs: SSR hit (derived), temporal, composite.
+    {
+        const std::string hit = rtrefl::ssrHitBody(ssrG);
+        require(!hit.empty(), "PRISMA SSR hit body derived from the SSR G-buffer variant");
+        if (!hit.empty()) check("PRISMA RT reflections SSR hit (hybrid)", vs,
+                                prismaFs(std::string(prisma::kExtraHelpers) + gbuffer::kPrismaHelpers, hit, 3));
+        check("PRISMA RT reflections temporal", vs, prismaFs(prisma::kExtraHelpers, rtrefl::kRtTemporal, 3));
+        check("PRISMA RT reflections composite", vs, prismaFs(prisma::kExtraHelpers, rtrefl::kRtComposite, 7));
+    }
 
     // ---- RT hit shading, fragment harness (GLSL ES 3.00 / 3.30 / SPIR-V).
     for (const char* defines : {"", "#define RT_HIT_ENVIRONMENT 1\n", "#define DYNAMIC_GI 1\n",
