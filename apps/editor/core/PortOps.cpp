@@ -1,4 +1,5 @@
 #include "PortOps.h"
+#include "ShellCommand.h"
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -42,7 +43,7 @@ Json runProjectPort(const std::string& engineDir, const std::string& operation, 
     // cmd.exe /c strips the first and last quote of a line that starts with one ("python" "x.py" ... "path"):
     // wrap the whole line once more so the quoted program and arguments survive
     cmd = "\"" + cmd + "\"";
-    FILE* pipe = _popen(cmd.c_str(), "r");
+    FILE* pipe = shellOpen(cmd);
 #else
     FILE* pipe = popen(cmd.c_str(), "r");
 #endif
@@ -51,7 +52,7 @@ Json runProjectPort(const std::string& engineDir, const std::string& operation, 
     char buffer[4096];
     while (size_t n = std::fread(buffer, 1, sizeof buffer, pipe)) output.append(buffer, n);
 #if defined(_WIN32)
-    int result = _pclose(pipe);
+    int result = shellClose(pipe);
 #else
     int result = pclose(pipe);
 #endif

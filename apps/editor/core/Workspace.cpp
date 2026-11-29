@@ -1,4 +1,5 @@
 #include "ModelingOps.h"
+#include "ShellCommand.h"
 #include "Workspace.h"
 #include "PhysisNatureCommandSchema.h"
 #include "StudioPlayTools.h"
@@ -571,7 +572,7 @@ void Workspace::startCommand(const std::string& command, const std::string& show
         std::ofstream lf(logFile);
         { std::lock_guard<std::mutex> lk(buildMutex_); lf << buildLog_; }
 #if defined(_WIN32)
-        FILE* p = _popen(cmd.c_str(), "r");
+        FILE* p = shellOpen(cmd);
 #else
         FILE* p = popen(cmd.c_str(), "r");
 #endif
@@ -591,7 +592,7 @@ void Workspace::startCommand(const std::string& command, const std::string& show
             }
             if (!line.empty()) { std::lock_guard<std::mutex> lk(buildMutex_); buildLog_ += lastSegment(line); lf << lastSegment(line); }
 #if defined(_WIN32)
-            int rc = _pclose(p);
+            int rc = shellClose(p);
 #else
             int rc = pclose(p);
             if (rc != -1 && WIFEXITED(rc)) rc = WEXITSTATUS(rc);
@@ -615,7 +616,7 @@ Json Workspace::toolchainCheck(const std::string& target) const {
     std::string cmd = shellQuote(buildTool) + " --check-toolchain " + target + " --json 2>&1";
 #if defined(_WIN32)
     cmd = "\"" + cmd + "\"";
-    FILE* p = _popen(cmd.c_str(), "r");
+    FILE* p = shellOpen(cmd);
 #else
     FILE* p = popen(cmd.c_str(), "r");
 #endif
@@ -624,7 +625,7 @@ Json Workspace::toolchainCheck(const std::string& target) const {
     char buf[1024];
     while (std::fgets(buf, sizeof buf, p)) out += buf;
 #if defined(_WIN32)
-    _pclose(p);
+    shellClose(p);
 #else
     pclose(p);
 #endif
