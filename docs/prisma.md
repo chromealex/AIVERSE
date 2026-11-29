@@ -4329,7 +4329,7 @@ pixels sent rays in pixel-scale different directions.
 
 - Colour at the hit is read with an energy-preserving 2x2 footprint (`ssrColorSoft`), so thin
   bright lines are antialiased; the glossy lobe gathers 8 taps on a golden-angle spiral (radius
-  cap 3 % of the screen), each limited to twice the centre's luma (`ssrTapLimit`, PRISMA
+  cap 3 % of the screen), each limited to twice the centre's luma, at least 0.3 (`ssrTapLimit`, PRISMA
   `pxSsrTapLimit`): a lone hot tap no longer forms a speck. (A Karis 1/(1+luma) weighting was
   tried first: it removed the LED strips' reflections entirely, because a thin strip always
   shares its footprint with dark texels.)
@@ -4339,6 +4339,36 @@ pixels sent rays in pixel-scale different directions.
   per-frame pattern shimmers wherever the temporal neighbourhood clamp keeps the current frame.
 - Models trace along `normalize(mix(geometricNormal, n, 0.35))` and widen the cone by the
   removed normal-map detail (`roughT`), GLSL and MSL in step.
+
+### Stage 99.3 — no strobing: temporal resolve by default, resolved bloom (2026-11-29)
+
+The museum strobed: the whole frame pulsed and fine edges, texture and the horizon shimmered.
+- `PrismaScreenLighting::jittered()` applied a Halton sub-pixel jitter to the scene camera on
+  every HDR High frame whenever canonical `temporalResolve` was not requested (it needed
+  `AIVERSE_PRISMA_TEMPORAL=1`). The legacy path now never jitters the scene camera; its history
+  only stabilises frame-varying lighting noise.
+- `temporalResolve` runs by default when authored, on HDR High (`prismaOptIn`:
+  `AIVERSE_PRISMA_TEMPORAL=0` is a kill switch). Jitter (`AIVERSE_PRISMA_JITTER=1`) and
+  upscaling stay opt-in.
+- Why full TAA (temporal + jitter) was noisier than temporal alone: bloom, lens flare, streaks,
+  halation, tilt-shift and sun shafts read `src` BEFORE the temporal resolve, i.e. the
+  unresolved jittered frame, so the halos of HDR LED strips followed the jitter. The resolve
+  now runs after shutter blur and DoF and before those passes.
+- `kTemporalResolve` with jitter: a history depth inside the current 3x3 depth range is kept
+  (sub-pixel edges change receiver between phases), depth edges lower the history weight only
+  under real motion, and only large luma outliers lower colour confidence.
+
+Flicker (coordinator metric: mean |a-2b+c| over 16 frames, lower is better; GL llvmpipe,
+960x540, museum cameras 0 and 12, still / `--motion-yaw 0.0004`):
+
+| | cam 0 still | cam 0 move | cam 12 still | cam 12 move |
+|---|---|---|---|---|
+| before, default (legacy jitter) | 1.636 | 1.694 | 1.876 | 1.917 |
+| before, TEMPORAL=1 JITTER=1 | 1.941 | 1.950 | 1.628 | 1.649 |
+| after, default (temporal, no jitter) | **0.720** | **0.885** | **0.791** | 1.137 |
+| after, JITTER=1 | 0.876 | 1.048 | 0.978 | **1.105** |
+
+Handoff: `docs/handoffs/museum-ssr-2026-11-29.md`.
 
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)
 

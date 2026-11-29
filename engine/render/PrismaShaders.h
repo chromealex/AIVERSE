@@ -445,15 +445,10 @@ PF_FN vec3 prismaHistoryExpand(vec3 c) {
 )";
 inline const char* kTemporalResolve = R"(
     vec2 sampleS=clamp(s+jitter.xy,px.xy*0.5,vec2(1.0)-px.xy*0.5);
-    // Native 1:1 resolve: read the current frame at its own texel centre. Each jittered texel
-    // already holds the scene sampled within this output pixel, so the history accumulates a
-    // supersampled pixel. Bilinear "unjittering" (sampling at s+jitter) blurred the current frame
-    // by a different amount on every Halton phase, so textures and edges pulsed frame to frame.
-    // Temporal upscaling (input smaller than output) still resamples the input at the jittered spot.
-    bool native=abs(inputPx.x-px.x)<px.x*0.001 && abs(inputPx.y-px.y)<px.y*0.001;
-    vec2 colorS=native?s:sampleS;
-    vec3 current=prismaHistoryCompress(TEX0(TUV(colorS)).rgb);
-    float depth=TEX3(TUV(colorS)).r;
+    vec2 uv=TUV(sampleS);
+    bool jitteredFrame=abs(jitter.x)+abs(jitter.y)+abs(jitter.z)+abs(jitter.w)>0.0;
+    vec3 current=prismaHistoryCompress(TEX0(uv).rgb);
+    float depth=TEX3(uv).r;
     vec3 lo=current,hi=current;
     vec3 neighborhoodSum=vec3(0.0);
     float meanLuma=0.0, meanLumaSq=0.0;
@@ -461,7 +456,7 @@ inline const char* kTemporalResolve = R"(
     for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x) {
         // Neighborhood classification is at NATIVE scene texel scale;
         // history taps below are at OUTPUT pixel scale.
-        vec2 q=TUV(clamp(colorS+vec2(float(x)*inputPx.x,float(y)*inputPx.y),
+        vec2 q=TUV(clamp(sampleS+vec2(float(x)*inputPx.x,float(y)*inputPx.y),
                          inputPx.xy*0.5,vec2(1.0)-inputPx.xy*0.5));
         vec3 c=prismaHistoryCompress(TEX0(q).rgb);
         lo=min(lo,c);hi=max(hi,c);
@@ -481,7 +476,7 @@ inline const char* kTemporalResolve = R"(
     current=clamp(current+(current-neighborhoodMean)*inputPx.z,lo,hi);
     vec3 resolved=current;
     if(p0.y>0.5 && depth<0.99999) {
-        vec2 velocity=TEX2(TUV(colorS)).rg;
+        vec2 velocity=TEX2(uv).rg;
         // Motion vectors are defined in jittered input projection space;
         // subtract the previous frame jitter to address stable history UVs.
         vec2 previousUv=sampleS-velocity-jitter.zw;
@@ -505,6 +500,10 @@ inline const char* kTemporalResolve = R"(
                     vec4 previous=TEX1(TUV(q));
                     float err=abs(previous.a-expected);
                     float keep=1.0-smoothstep(sun.x*0.5,sun.x,err);
+                    // Jittered frames: a sub-pixel edge (LED strip, leaf, horizon) changes the
+                    // receiver between phases. A history depth inside the current 3x3 depth range
+                    // is the same surface set; the colour clamp below still rejects ghosts.
+                    if(jitteredFrame && previous.a>=nearDepth-sun.x*0.5 && previous.a<=farDepth+sun.x*0.5)keep=1.0;
                     float wx=x==0?1.0-fraction.x:fraction.x;
                     float wy=y==0?1.0-fraction.y:fraction.y;
                     float w=keep*wx*wy;
@@ -520,16 +519,19 @@ inline const char* kTemporalResolve = R"(
                     // contrast; the min/max clamp already rejects ghosts, so only large outliers
                     // lower the confidence (otherwise sub-pixel texture detail kept the noisy
                     // current frame and shimmered).
-                    bool jittered=abs(jitter.x)+abs(jitter.y)+abs(jitter.z)+abs(jitter.w)>0.0;
-                    float colorConfidence=1.0-sun.w*(jittered?smoothstep(2.0,5.0,relativeDelta):
-                                                             smoothstep(0.75,3.0,relativeDelta));
-                    float depthEdge=farDepth-nearDepth;
-                    float edgeConfidence=1.0-sun.w*0.8*
-                        smoothstep(sun.x*0.5,sun.x*4.0,depthEdge);
+                    float colorConfidence=1.0-sun.w*(jitteredFrame?smoothstep(2.0,5.0,relativeDelta):
+                                                                  smoothstep(0.75,3.0,relativeDelta));
                     // Filter out jitter-only movement when damping history.
                     vec2 physicalVelocity=velocity-(jitter.xy-jitter.zw);
                     float motionPixels=length(physicalVelocity/max(px.xy,vec2(0.000001)));
-                    float reactive=sun.z>0.5?clamp(TEX4(TUV(colorS)).r,0.0,1.0):0.0;
+                    // Depth edges distrust history only under real motion when jittered: a still
+                    // camera needs the history exactly at edges to average the jitter phases
+                    // (otherwise edges, thin bright lines and the horizon follow the jitter).
+                    float depthEdge=farDepth-nearDepth;
+                    float edgeConfidence=1.0-sun.w*0.8*
+                        smoothstep(sun.x*0.5,sun.x*4.0,depthEdge)*
+                        (jitteredFrame?clamp(motionPixels-0.25,0.0,1.0):1.0);
+                    float reactive=sun.z>0.5?clamp(TEX4(uv).r,0.0,1.0):0.0;
                     float historyWeight=p0.z/(1.0+sun.y*motionPixels);
                     historyWeight*=1.0-reactive*p0.w;
                     historyWeight*=clamp(weightSum,0.0,1.0)*colorConfidence*edgeConfidence;

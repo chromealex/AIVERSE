@@ -104,8 +104,7 @@ int main() {
         std::string(prisma::kExtraHelpers) + prisma::kSsrHelpers +
         "void main() {\n    vec2 s = v_screen;\n" + prisma::kSsr + "}\n";
     check("PRISMA screenSpaceReflections", vs, fs);
-    // PRISMA temporal resolve (TemporalUniforms block, tex0..tex4): native 1:1 reads the current
-    // frame at its texel centre (no per-phase bilinear unjitter blur).
+    // PRISMA temporal resolve (TemporalUniforms block, tex0..tex4): jitter-aware history confidence.
     const char* tfields[] = {"px", "p0", "sun", "inv0", "inv1", "inv2", "inv3", "prev0", "prev1", "prev2", "prev3", "jitter", "inputPx"};
     std::string tblock = "layout(std140) uniform U0 {";
     for (const char* f : tfields) tblock += std::string(" vec4 ") + f + ";";
@@ -116,8 +115,8 @@ int main() {
         "#define TUV(p) (px.z > 0.5 ? vec2((p).x, 1.0 - (p).y) : (p))\n"
         "#define RETURN(c) { o_color = (c); return; }\n#define PF_FN\n" +
         std::string(prisma::kTemporalResolveHelpers) + "void main() {\n    vec2 s = v_screen;\n" + prisma::kTemporalResolve + "}\n";
-    require(std::string(prisma::kTemporalResolve).find("vec2 colorS=native?s:sampleS;") != std::string::npos,
-            "temporal resolve reads the native current texel (no bilinear unjitter)");
+    require(std::string(prisma::kTemporalResolve).find("jitteredFrame?clamp(motionPixels-0.25,0.0,1.0):1.0") != std::string::npos,
+            "temporal resolve keeps history at depth edges for a still jittered camera");
     check("PRISMA temporalResolve", vs, tfs);
     glslang::FinalizeProcess();
     std::printf("ssr_shader_compile: %s\n", failures ? "FAIL" : "PASS");

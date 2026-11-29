@@ -271,7 +271,7 @@ inline const char* kSsr = R"(
         vec2 rs = pxProject(HC + side * cone, vp0, vp1, vp2, vp3, cam.w).xy - pxProject(HC, vp0, vp1, vp2, vp3, cam.w).xy;
         float rad = min(length(rs), 0.03);
         if (rad > 1.5 * e.x) {
-            float lim = max(2.0 * pxLuma(reflected), 1.0);
+            float lim = max(2.0 * pxLuma(reflected), 0.3);
             vec3 acc = reflected * 2.0;
             float a = jitter * 6.2831853;
             for (int k = 0; k < 8; k++) {

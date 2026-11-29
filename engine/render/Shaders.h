@@ -211,7 +211,7 @@ namespace aiverse::render::shaders {
     "                    float rad = min(length(cs.xy / max(cs.w, 1e-6) * 0.5 + 0.5 - huv), 0.03);\n" \
     "                    if (rad > 1.5 / size.x) {\n" \
     "                        /* glossy lobe: 8 taps on a golden-angle spiral, each limited relative to the centre */\n" \
-    "                        float lim = max(2.0 * ssrLuma(col), 1.0), a = jitter * 6.2831853;\n" \
+    "                        float lim = max(2.0 * ssrLuma(col), 0.3), a = jitter * 6.2831853;\n" \
     "                        vec3 acc = col * 2.0;\n" \
     "                        for (int k = 0; k < 8; ++k) {\n" \
     "                            float ang = a + float(k) * 2.3999632, r = rad * sqrt((float(k) + 0.5) / 8.0);\n" \
@@ -321,7 +321,7 @@ namespace aiverse::render::shaders {
     "                    float4 cs = f.viewProj * float4(qh + side * cone, 1.0f);\n" \
     "                    float rad = min(length(cs.xy / max(cs.w, 1e-6f) * 0.5f + 0.5f - huv), 0.03f);\n" \
     "                    if (rad > 1.5f / size.x) {\n" \
-    "                        float lim = max(2.0f * ssrLuma(col), 1.0f), a = jitter * 6.2831853f;\n" \
+    "                        float lim = max(2.0f * ssrLuma(col), 0.3f), a = jitter * 6.2831853f;\n" \
     "                        float3 acc = col * 2.0f;\n" \
     "                        for (int k = 0; k < 8; ++k) {\n" \
     "                            float ang = a + float(k) * 2.3999632f, r = rad * sqrt((float(k) + 0.5f) / 8.0f);\n" \
