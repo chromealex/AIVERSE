@@ -104,9 +104,10 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Budgets: BLAS builds throttled (64 BLAS / 4M triangles per frame), BLAS cached and compacted, TLAS refit or skipped when unchanged, presentation GpuAllocationBudget charged. Measured only on lavapipe (software RT, CPU): not representative; Metal M3 GPU timings pending.",
+      "note": "Budgets: BLAS builds throttled (64 BLAS / 4M triangles per frame), BLAS cached and compacted, TLAS refit or skipped when unchanged, presentation GpuAllocationBudget charged. Measured only on lavapipe (software RT, CPU): not representative; Metal M3 GPU timings pending. Linux lavapipe, sculpt.glb 960x540, 60 samples: renderbench cpuEncodeMs median 0.206 ms (RT off) / 0.182 ms (scene on) / 0.210 ms (scene + instance debug view): no measurable CPU cost at 1 instance; BLAS 804,536 B, TLAS 11,296 B, device scratch 1,098,320 B.",
       "evidence": [
-        "engine/render/RtScene.cpp"
+        "engine/render/RtScene.cpp",
+        "docs/evidence/rt-accel-linux-vulkan-20261129.json"
       ]
     },
     "platforms": {
@@ -137,18 +138,19 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "rt_scene_contract, rt_shader_compile and rt_vulkan_accel pass on Linux (see handoff); provenance report recorded after the commit.",
+      "status": "pass",
+      "note": "Linux x86_64 clang Release, Mesa 25.2.8 lavapipe (VK_KHR_ray_query, software): rt_scene_contract 87/87, rt_shader_compile 9 PASS, rt_vulkan_accel 55/55 (real ray queries, refit, compaction, RtScene, debug image), vulkan_backend regression with and without ray tracing, rt_vulkan_accel SKIP 77 with AIVERSE_VK_RAYTRACING=0, renderbench debug views via rt_debug.command. Metal and aiverse_tests (Renderer3D recording device) NOT RUN.",
       "evidence": [
-        "tests/render/rt_scene_contract.cpp",
-        "tests/render/rt_shader_compile.cpp",
-        "tests/render/rt_vulkan_accel.cpp"
+        "docs/evidence/rt-accel-linux-vulkan-20261129.json",
+        "docs/evidence/rt-accel-linux-vulkan-20261129.log.txt"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Handoff docs/handoffs/rt-accel-2026-11-29.md is committed separately after this stage commit (exact SHA).",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage 0-1 handoff: SHAs, real test commands/results, unverified Metal paths, Mac M3 steps, contract with rt/materials.",
+      "evidence": [
+        "docs/handoffs/rt-accel-2026-11-29.md"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -162,7 +164,9 @@
     "publishing": {
       "status": "not_run",
       "note": "Linux lavapipe debug-view captures only (handoff); real Metal captures and the web demo come with the reflection stages.",
-      "evidence": []
+      "evidence": [
+        "docs/evidence/rt-accel-lavapipe-debug-views.png"
+      ]
     }
   },
   "integrations": {
@@ -173,5 +177,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/rt-accel-linux-vulkan-20261129.json"
+  ]
 }
