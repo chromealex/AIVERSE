@@ -1,0 +1,44 @@
+// Sun shadow receiver-plane slope bound (Shaders.h shadowAtSurface, GLSL and MSL twins).
+// A receiver almost parallel to the sun (a wall under a near-vertical sun) has an unbounded light-space depth
+// gradient; extrapolating it across the PCSS disk lifted taps above real casters and leaked the sun under a
+// closed roof (museum dark room, triangular bright bands on the walls). Checks that both twins bound the
+// gradient and that the model fragment shader still compiles as GL 3.3, GLSL ES 3.00 and 4.50 with it.
+// The MSL twin needs the Metal compiler (Mac); here it is checked only for the same bound.
+#include "glslang/Public/ShaderLang.h"
+#include "glslang/Public/ResourceLimits.h"
+#include "engine/gfx/ColorSpace.h"
+#include "engine/render/ModelShaders.h"
+#include "engine/render/Shaders.h"
+#include <cstdio>
+#include <string>
+static bool compile(const char* label, const std::string& src, int version, EProfile profile) {
+    glslang::TShader sh(EShLangFragment);
+    const char* s = src.c_str();
+    sh.setStrings(&s, 1);
+    const bool ok = sh.parse(GetDefaultResources(), version, profile, false, true, EShMsgDefault);
+    std::printf("%s: %s\n%s", label, ok ? "OK" : "FAILED", ok ? "" : sh.getInfoLog());
+    return ok;
+}
+static bool bounded(const char* label, const std::string& src, const char* clamp) {
+    const auto at = src.find("gradient = abs(det)");
+    const auto bound = src.find(clamp, at == std::string::npos ? 0 : at);
+    const auto use = src.find("dot(gradient", at == std::string::npos ? 0 : at);
+    const bool ok = at != std::string::npos && bound != std::string::npos && use != std::string::npos && bound < use;
+    std::printf("%s slope bound before first use: %s\n", label, ok ? "OK" : "FAILED");
+    return ok;
+}
+int main() {
+    using namespace aiverse::render::shaders;
+    bool ok = bounded("GLSL", AIVERSE_GLSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;");
+    ok = bounded("MSL", AIVERSE_MSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;") && ok;
+    glslang::InitializeProcess();
+    const std::string defs = "#define AIVERSE_INST 28\n#define AIVERSE_Q 2\n";
+    ok = compile("model FS GLSL 330 core", "#version 330 core\n" + aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS,
+                 330, ECoreProfile) && ok;
+    ok = compile("model FS GLSL ES 300", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
+                 aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS, 300, EEsProfile) && ok;
+    ok = compile("model FS GLSL 450", "#version 450\n" + aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS,
+                 450, ECoreProfile) && ok;
+    glslang::FinalizeProcess();
+    return ok ? 0 : 1;
+}

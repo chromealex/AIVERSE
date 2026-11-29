@@ -415,6 +415,16 @@ namespace aiverse::render::shaders {
     "#if defined(SKINNED) || defined(BAKED)\n" \
     "    if (u_quality.y < 1.5) gradient = vec2(0.0);\n" \
     "#endif\n" \
+    "    // Receiver-plane depth: a surface almost parallel to the sun (a wall under a near-vertical sun) has an\n" \
+    "    // unbounded light-space slope, and extrapolating that plane across the filter disk lifts taps above\n" \
+    "    // real casters (sun leaking under a roof as blotchy, triangular bands). Bound the slope to 2 m of\n" \
+    "    // depth per metre across; the normal offset above keeps such grazing receivers free of acne.\n" \
+    "    {\n" \
+    "        float slopeLimit = 2.0 * length(vec3(u_lightViewProj[0].z, u_lightViewProj[1].z, u_lightViewProj[2].z)) * u_shadow.y\n" \
+    "                         / max(0.5 * length(vec3(u_lightViewProj[0].x, u_lightViewProj[1].x, u_lightViewProj[2].x)), 1e-6);\n" \
+    "        float slope = length(gradient);\n" \
+    "        if (slope > slopeLimit) gradient *= slopeLimit / slope;\n" \
+    "    }\n" \
     "    if (outside) return 1.0;\n" \
     "    float r = u_quality.z;\n" \
     "    if (u_quality.x < 5.0) { // weak GPUs: fixed 4 taps, no blocker search\n" \
@@ -539,6 +549,12 @@ namespace aiverse::render::shaders {
     "#if defined(SKINNED) || defined(BAKED)\n" \
     "    if (f.quality.y < 1.5) gradient = float2(0.0);\n" \
     "#endif\n" \
+    "    {   // receiver-plane slope bound, as in the GLSL shadowAtSurface\n" \
+    "        float slopeLimit = 2.0 * length(float3(f.lightViewProj[0].z, f.lightViewProj[1].z, f.lightViewProj[2].z)) * f.shadow.y\n" \
+    "                         / max(0.5 * length(float3(f.lightViewProj[0].x, f.lightViewProj[1].x, f.lightViewProj[2].x)), 1e-6);\n" \
+    "        float slope = length(gradient);\n" \
+    "        if (slope > slopeLimit) gradient *= slopeLimit / slope;\n" \
+    "    }\n" \
     "    if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || d >= 1.0) return 1.0;\n" \
     "    float r = f.quality.z;\n" \
     "    if (f.quality.x < 0.9) return step(d, sunDepth(sm, uv));\n" \
