@@ -22,6 +22,15 @@ BUILD="$OUT/renderbench-release"
 CAP="$OUT/museum-captures"
 mkdir -p "$OUT" "$CAP" "$OUT/tmp"
 export TMPDIR="$OUT/tmp"
+# Python for the generators: the system python3 when it has numpy and Pillow, else a venv on KINGSTON.
+PY=python3
+if ! python3 -c "import numpy, PIL" >/dev/null 2>&1; then
+  VENV="$OUT/pyenv"
+  [ -x "$VENV/bin/python3" ] || python3 -m venv "$VENV" || { echo "python3 -m venv failed"; exit 1; }
+  "$VENV/bin/python3" -c "import numpy, PIL" >/dev/null 2>&1 || "$VENV/bin/python3" -m pip install -q numpy Pillow \
+    || { echo "could not install numpy and Pillow into $VENV"; exit 1; }
+  PY="$VENV/bin/python3"
+fi
 exec > >(tee -a "$OUT/museum-run.log" "$HERE/run.log") 2>&1
 if [ "$(git -C "$SRC" config --get core.sparseCheckout)" = true ]; then git -C "$SRC" sparse-checkout disable || exit 1; fi
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
@@ -31,7 +40,7 @@ echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 # without node) the gallery uses VIVID's procedural humans and says so.
 MH_IN="$HERE/assets-incoming/metahumans"; MH_OUT="$OUT/metahumans"
 if [ -d "$MH_IN" ]; then
-  python3 "$SRC/tools/renderbench/museum_metahumans.py" "$MH_IN" "$MH_OUT" --install-tooling \
+  "$PY" "$SRC/tools/renderbench/museum_metahumans.py" "$MH_IN" "$MH_OUT" --install-tooling \
     || echo "MetaHumans not prepared: the VIVID gallery uses procedural humans"
 fi
 export AIVERSE_MUSEUM_METAHUMANS="$MH_OUT"
@@ -44,12 +53,12 @@ NEWER=""
 [ -f "$SCENE/scene.json" ] && [ -f "$MH_OUT/index.json" ] && [ "$MH_OUT/index.json" -nt "$SCENE/scene.json" ] && NEWER="${NEWER:-MetaHuman packages}"
 if [ ! -f "$SCENE/scene.json" ] || [ -n "$NEWER" ]; then
   echo "--- generating the museum ${NEWER:+(changed: $NEWER)}"
-  python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
+  "$PY" "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
 elif [ "$SRC/tools/renderbench/museum_showcase.py" -nt "$SCENE/scene.json" ]; then
   # A changed generator (materials, lights, shadow settings) must reach the scene; the STRATA cook
   # (content-checked) and the TerraWeave export are kept.
   echo "--- regenerating the museum (generator is newer than scene.json)"
-  python3 "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
+  "$PY" "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
 fi
 
 echo "--- building aiverse_renderbench and aiverse_terraweave_vegetation"
@@ -69,19 +78,19 @@ echo "binaries: $BIN $VEG"
 # renderer's runtime autoLOD builds the chains at load.
 LODW="$(find "$BUILD" -name aiverse_lod_simplify -type f -perm -111 | head -1)"
 if [ -n "$LODW" ]; then
-  python3 "$SRC/tools/renderbench/museum_rooms/lod_gallery.py" autolod "$SCENE" --worker "$LODW" || echo "autoLOD step failed: runtime autoLOD is used"
+  "$PY" "$SRC/tools/renderbench/museum_rooms/lod_gallery.py" autolod "$SCENE" --worker "$LODW" || echo "autoLOD step failed: runtime autoLOD is used"
 fi
 
 if [ ! -d "$SCENE/terra" ]; then
   echo "--- TerraWeave: exporting the atrium tree and grass"
-  MAT="$(python3 "$SRC/tools/pkg/aiverse_pkg.py" fetch vegetation-pbr 2>>"$OUT/museum-run.log" | tail -1)"
+  MAT="$("$PY" "$SRC/tools/pkg/aiverse_pkg.py" fetch vegetation-pbr 2>>"$OUT/museum-run.log" | tail -1)"
   echo "vegetation-pbr: $MAT"
   EXPORT="$OUT/terra-export-$(date +%Y%m%d-%H%M%S)"
   ARGS=(--out "$EXPORT" --catalog botanical --variants 1 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100 --ground "$SCENE/terra-ground.json")
   [ -d "$MAT/textures" ] && ARGS+=(--materials "$MAT/textures")
   "$VEG" "${ARGS[@]}" && cp -R "$EXPORT" "$SCENE/terra" || echo "TerraWeave export failed: the museum opens without the tree"
 fi
-python3 - "$SCENE" "$SRC" <<'PY'
+"$PY" - "$SCENE" "$SRC" <<'PY'
 # Put the exported tree and grass into scene.json (largest oak-like broadleaf; all grass patches).
 import json, os, sys
 scene = sys.argv[1]; path = os.path.join(scene, "scene.json"); s = json.load(open(path))
@@ -140,7 +149,7 @@ elif [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]
   echo "exit $? cook-lod"; touch "$SCENE/strata/cooked/.lod-gallery"
 fi
 if [ "$MODE" = all ] || [ "$MODE" = stills ] || [ "$MODE" = verify ]; then
-  n=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
+  n=$("$PY" -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
   for ((i=0;i<n;i++)); do
     echo "--- camera $i"
     run_cam --camera "$i" --warmup 300 --samples 30 --output "$CAP/camera-$i.json" --capture "$CAP/camera-$i.ppm"
@@ -155,7 +164,7 @@ fi
 if [ "$MODE" = diag ] || [ "$MODE" = verify ]; then
   # Shimmer diagnosis: 16 consecutive frames of a frozen camera per variant (one effect off each).
   D="$HERE/diag"; mkdir -p "$D"
-  python3 - "$SCENE" "$D" <<'PY'
+  "$PY" - "$SCENE" "$D" <<'PY'
 import json, os, sys, copy
 scene, out = sys.argv[1], sys.argv[2]; base = json.load(open(os.path.join(scene, "scene.json")))
 base["width"], base["height"] = 960, 540
@@ -166,19 +175,19 @@ variants = {"base": lambda s: None, "noTaa": lambda s: drop(s, "temporalResolve"
 for name, f in variants.items():
     s = copy.deepcopy(base); f(s); json.dump(s, open(os.path.join(scene, f"diag-{name}.json"), "w"), indent=1)
 PY
-  NCAM=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
+  NCAM=$("$PY" -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
   CAMS="${DIAG_CAMS:-0 5}"; [ "$MODE" = verify ] && CAMS="$(seq 0 $((NCAM-1)) | tr '\n' ' ')"
   for cam in $CAMS; do for v in ${DIAG_VARIANTS:-base}; do
     rm -rf "$D/$v-$cam"; mkdir -p "$D/$v-$cam"
     AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-$v.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 \
       --sequence "$D/$v-$cam" --output "$D/$v-$cam.json" >/dev/null 2>&1
-    echo "diag $v cam $cam exit $? $(python3 "$SRC/tools/renderbench/temporal_noise.py" "$D/$v-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
+    echo "diag $v cam $cam exit $? $("$PY" "$SRC/tools/renderbench/temporal_noise.py" "$D/$v-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
   done; done
   for cam in $CAMS; do   # slow pan: flicker/strobing while the camera moves
     rm -rf "$D/move-$cam"; mkdir -p "$D/move-$cam"
     AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-base.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 --motion-yaw 0.0004 \
       --sequence "$D/move-$cam" --output "$D/move-$cam.json" >/dev/null 2>&1
-    echo "diag move cam $cam exit $? $(python3 "$SRC/tools/renderbench/temporal_noise.py" "$D/move-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
+    echo "diag move cam $cam exit $? $("$PY" "$SRC/tools/renderbench/temporal_noise.py" "$D/move-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
   done
 fi
 if [ "$MODE" = walktest ] || [ "$MODE" = verify ]; then   # autopilot: up the ramp into hall 2, report and capture
