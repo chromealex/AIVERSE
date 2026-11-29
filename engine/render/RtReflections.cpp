@@ -2,6 +2,7 @@
 #include "RtReflections.h"
 
 #include "Lights.h"
+#include "LumaWeaveGpuPacket.h"
 #include "Model.h"
 #include "RtReflectionShaders.h"
 #include "RtReflectionShadersMetal.h"
@@ -66,6 +67,20 @@ rt::RtMaterialSource rtDrawObjectMaterial(const rt::RtDrawObject& o) {
 }
 
 std::string rtReflectionKernelGlsl(uint32_t textureCapacity) { return rtrefl::glslKernel(textureCapacity); }
+bool RtReflectionPass::lumaShaderAvailable() const { return !rtrefl::rtLumaGlsl().empty(); }
+
+// LumaWeave packet -> data words (RtReflectionShaders.h rtrLumaLights): lights (LumaGpuLight, 20 words each),
+// cells (LumaGpuClusterEntry, 4 words), candidate indices padded to a multiple of 4.
+static void rtLumaWords(const LumaGpuInputPacket& p, std::vector<uint32_t>& w) {
+    static_assert(sizeof(LumaGpuLight) == 80 && sizeof(LumaGpuClusterEntry) == 16, "LumaWeave GPU records");
+    w.assign(p.lights.size() * 20 + p.cells.size() * 4 + (p.candidateIndices.size() + 3) / 4 * 4, 0u);
+    size_t o = 0;
+    if (!p.lights.empty()) std::memcpy(w.data(), p.lights.data(), p.lights.size() * 80);
+    o += p.lights.size() * 20;
+    if (!p.cells.empty()) std::memcpy(w.data() + o, p.cells.data(), p.cells.size() * 16);
+    o += p.cells.size() * 4;
+    if (!p.candidateIndices.empty()) std::memcpy(w.data() + o, p.candidateIndices.data(), p.candidateIndices.size() * 4);
+}
 std::string rtReflectionKernelMsl(uint32_t textureCapacity) { return rtrefl::mslKernel(textureCapacity); }
 
 bool RtReflectionPass::init(gfx::Device& dev, uint32_t textureCapacity) {
@@ -93,7 +108,9 @@ bool RtReflectionPass::init(gfx::Device& dev, uint32_t textureCapacity) {
                                         // Vulkan: GI block + probe constants in one buffer (binding 15)
                                         std::tuple{&giBuffer_, sizeof(float) * 136, "RT hit dynamic GI + probes"},
                                         // Metal: probe constants in their own buffer(4)
-                                        std::tuple{&probeBuffer_, sizeof(float) * 100, "RT hit probes"}}) {
+                                        std::tuple{&probeBuffer_, sizeof(float) * 100, "RT hit probes"},
+                                        // Metal: LumaWeave words (Dynamic buffers grow in updateBuffer)
+                                        std::tuple{&lumaBuffer_, size_t(64), "RT hit LumaWeave lights"}}) {
         gfx::BufferDesc bd;
         bd.type = gfx::BufferType::Storage;
         bd.usage = gfx::Usage::Dynamic;
@@ -108,7 +125,9 @@ bool RtReflectionPass::init(gfx::Device& dev, uint32_t textureCapacity) {
 
 void RtReflectionPass::shutdown() {
     if (dev_ && compute_.valid()) dev_->destroyCompute(compute_);
-    for (gfx::BufferHandle* b : {&lightBuffer_, &giBuffer_, &probeBuffer_}) { if (dev_ && b->valid()) dev_->destroyBuffer(*b); *b = {}; }
+    for (gfx::BufferHandle* b : {&lightBuffer_, &giBuffer_, &probeBuffer_, &lumaBuffer_}) { if (dev_ && b->valid()) dev_->destroyBuffer(*b); *b = {}; }
+    lumaWords_.clear();
+    lumaLights_ = 0;
     compute_ = {};
     failed_ = false;
     capacity_ = 0;
@@ -148,6 +167,27 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
     u.lights[0] = scene.lights && scene.lightTexture.valid() ? 1.0f : 0.0f;
     u.lights[1] = scene.dynamicGi && scene.dynamicGiAtlas.valid() ? 1.0f : 0.0f;
     u.lights[2] = scene.reflectionProbes && scene.probeAtlas.valid() ? 1.0f : 0.0f;
+    u.glass[0] = v.glass ? 1.0f : 0.0f;
+    u.glass[1] = float(std::clamp(v.glassLayers, 1, 4));
+    u.glass[2] = std::clamp(v.glassTint, 0.0f, 1.0f);
+    u.ao[0] = float(std::clamp(v.hitAoRays, 0, 2));
+    u.ao[1] = std::max(v.hitAoRadius, 0.0f);
+    u.ao[2] = std::clamp(v.hitAoStrength, 0.0f, 4.0f);
+    // LumaWeave lights (cluster grid + candidates of the frame's published packet).
+    const LumaGpuInputPacket* luma = v.lumaLights && scene.luma && !scene.luma->lights.empty() &&
+                                     !scene.luma->cells.empty() && lumaShaderAvailable() ? scene.luma.get() : nullptr;
+    lumaLights_ = luma ? uint32_t(luma->lights.size()) : 0u;
+    if (luma) {
+        const auto& g = luma->uniforms;
+        u.luma[0] = 1.0f; u.luma[1] = float(luma->lights.size()); u.luma[2] = g.cellSize.w;
+        u.lumaOrigin[0] = g.origin.x; u.lumaOrigin[1] = g.origin.y; u.lumaOrigin[2] = g.origin.z;
+        u.lumaCell[0] = g.cellSize.x; u.lumaCell[1] = g.cellSize.y; u.lumaCell[2] = g.cellSize.z; u.lumaCell[3] = g.cellSize.w;
+        u.lumaDims[0] = float(g.dims[0]); u.lumaDims[1] = float(g.dims[1]); u.lumaDims[2] = float(g.dims[2]);
+        u.lumaDims[3] = float(luma->cells.size());
+        rtLumaWords(*luma, lumaWords_);
+    } else {
+        lumaWords_.clear();
+    }
     u.fog[0] = v.fogColor[0]; u.fog[1] = v.fogColor[1]; u.fog[2] = v.fogColor[2]; u.fog[3] = std::max(v.fogDensity, 0.0f);
     {
         static const std::array<float, 136> noLights{};
@@ -158,6 +198,13 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
         dev_->updateBuffer(lightBuffer_, lb.data(), sizeof(float) * lb.size(), 0);
         dev_->updateBuffer(giBuffer_, gp.data(), sizeof(float) * gp.size(), 0);
         dev_->updateBuffer(probeBuffer_, gp.data() + 36, sizeof(float) * 100, 0);
+        // LumaWeave words: Vulkan = after the GI + probe block in the same buffer (binding 15, rtLumaData);
+        // Metal = buffer(5). Only written while LumaWeave lights are on (off: the buffer keeps its earlier size).
+        if (!lumaWords_.empty()) {
+            const size_t bytes = lumaWords_.size() * sizeof(uint32_t);
+            if (dev_->info().backend == gfx::Backend::Metal) dev_->updateBuffer(lumaBuffer_, lumaWords_.data(), bytes, 0);
+            else dev_->updateBuffer(giBuffer_, lumaWords_.data(), bytes, sizeof(float) * gp.size());
+        }
     }
     const bool metal = dev_->info().backend == gfx::Backend::Metal;
     if (!dev_->beginCompute(compute_)) { error_ = "beginCompute: " + dev_->lastError(); return false; }
@@ -175,6 +222,7 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
         dev_->setComputeTexture(rtrefl::kTexLights, u.lights[0] > 0.5f ? scene.lightTexture : t.surfaceGbuffer);
         dev_->setComputeTexture(rtrefl::kTexDynamicGi, u.lights[1] > 0.5f ? scene.dynamicGiAtlas : t.surfaceGbuffer);
         if (metal) dev_->setComputeBuffer(rtrefl::kBufProbesMetal, probeBuffer_);
+        if (metal) dev_->setComputeBuffer(rtrefl::kBufLumaMetal, lumaBuffer_);
         dev_->setComputeTexture(metal ? rtrefl::kTexProbeAtlasMetal : rtrefl::kTexProbeAtlasVulkan,
                                 u.lights[2] > 0.5f ? scene.probeAtlas : t.surfaceGbuffer);
         dev_->setComputeUniforms(&u, sizeof u);

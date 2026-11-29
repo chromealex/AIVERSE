@@ -18,6 +18,9 @@
 #include "LumaWeaveAdaptiveBudget.h"
 #include "LumaWeaveHdrCompositeShader.h"
 #include "LumaWeaveTextureRetirement.h"
+#include "LumaWeaveGpuPacket.h"
+#include "RtReflections.h"
+#include <memory>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -127,6 +130,7 @@ public:
         surfaceMaterialWidth_=surfaceMaterialHeight_=0;
         sceneToken_=materialToken_=surfaceToken_=0;frameCounter_=0;
         sourcesPublished_=geometryPublished_=enabled_=false;
+        rtPacket_.reset();
         requestedQuality_=quality_=LumaWeaveQuality::Balanced;
         adaptiveEnabled_=false;composeWithStaticGrid_=false;
         graphicsUse_.afterGpuIdle();
@@ -211,9 +215,10 @@ public:
         if(sourcesPublished_ && producer_.sourceRevision()==sources.revision() &&
            producer_.clusterGeneration()==clusters.buildGeneration())
             return true;
-        const auto packet=packLumaSources(sources,clusters);
-        if(!producer_.setSources(packet))return false;
+        auto packet=std::make_shared<LumaGpuInputPacket>(packLumaSources(sources,clusters));
+        if(!producer_.setSources(*packet))return false;
         sourcesPublished_=true;
+        rtPacket_=std::move(packet);   // the same lights / clusters for ray-traced reflection hits
         return true;
     }
     bool publishGeometry(const GiGpuBvh& bvh,uint64_t revision) {
@@ -293,7 +298,17 @@ public:
     }
     // RT reflections (RtReflections.h) are composited by the downstream PRISMA.
     bool wantsRayTracedReflections() const override {return downstream_.wantsRayTracedReflections();}
-    void acceptRayTracing(const RtFrameResources& frame) override {downstream_.acceptRayTracing(frame);}
+    // RT reflection hits are lit by the published LumaWeave lights too (RtReflectionShaders.h rtrLumaLights):
+    // the frame carries this view's packet while LumaWeave is on and has sources.
+    void acceptRayTracing(const RtFrameResources& frame) override {
+        if(!enabled_ || quality_==LumaWeaveQuality::Off || !sourcesPublished_ || !rtPacket_ || rtPacket_->lights.empty()) {
+            downstream_.acceptRayTracing(frame);
+            return;
+        }
+        RtFrameResources withLuma=frame;
+        withLuma.luma=rtPacket_;
+        downstream_.acceptRayTracing(withLuma);
+    }
     void acceptSpecularGBuffer(gfx::TextureHandle weight,gfx::TextureHandle environment,int w,int h) override {
         downstream_.acceptSpecularGBuffer(weight,environment,w,h);
     }
@@ -607,6 +622,7 @@ private:
     int viewWidth_=0,viewHeight_=0;
     uint64_t sceneToken_=0,materialToken_=0,surfaceToken_=0,frameCounter_=0,autoViewSerial_=0;
     bool enabled_=false,sourcesPublished_=false,geometryPublished_=false;
+    std::shared_ptr<const LumaGpuInputPacket> rtPacket_;
     LumaWeaveQuality quality_=LumaWeaveQuality::Balanced;
     LumaWeaveQuality requestedQuality_=LumaWeaveQuality::Balanced;
     LumaWeaveAdaptiveBudget adaptive_{};

@@ -1,5 +1,6 @@
 #include "QualityGovernor.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -76,6 +77,86 @@ bool QualityGovernor::update(double dt) {
     // a step back after a long smooth stretch (the heavy fight is over); each further one waits twice as long, so a
     // borderline device does not oscillate, yet a busy minute does not cost the rest of the session
     if (down_ > ups_ && fastTime_ >= kRecover * double(1 << std::min(ups_, 4)) && stepUp()) { sinceChange_ = 0; fastTime_ = 0; return true; }
+    return false;
+}
+
+} // namespace aiverse::render
+
+namespace aiverse::render {
+
+namespace {
+constexpr double kRtEma = 0.15;          // smoothing of the GPU time samples
+constexpr int kRtSlowSamples = 20;       // above budget this many samples -> one step down
+constexpr int kRtFastSamples = 120;      // below kRtFastShare of the budget this many -> one step up (x penalty)
+constexpr double kRtFastShare = 0.65;
+constexpr int kRtMinGap = 20;            // samples between two changes
+constexpr int kRtMaxPenalty = 64;          // a retried step up waits at most 120 x 64 samples
+} // namespace
+
+void RtQualityGovernor::reset(const RtReflectionSettings& authored, gfx::RayTracingTier ceiling) {
+    authored_ = authored;
+    ceiling_ = ceiling;
+    level_ = slow_ = fast_ = sinceChange_ = changes_ = 0;
+    upPenalty_ = 1;
+    lastUpLevel_ = -1;
+    ema_ = 0;
+    primed_ = locked_ = false;
+    applied_ = settingsAt(0);
+}
+
+RtReflectionSettings RtQualityGovernor::settingsAt(int level) const {
+    RtReflectionSettings s = authored_;
+    const auto q8 = [](float v) { return std::clamp(float(std::lround(v * 8.0f)) / 8.0f, 0.25f, 1.0f); };
+    s.resolutionScale = q8(s.resolutionScale);
+    if (ceiling_ != gfx::RayTracingTier::Full) s.full = false;
+    if (level >= 1) s.bounces = 1;
+    if (level >= 2) { s.denoiseIterations = std::min(s.denoiseIterations, 2); s.samplesPerPixel = 1; }
+    if (level >= 3) s.resolutionScale = std::max(0.25f, q8(s.resolutionScale * 0.75f));
+    if (level >= 4) { s.maxRoughness = std::min(s.maxRoughness, 0.35f); s.shadowRays = false; }
+    if (level >= 5) s.full = false;
+    if (level >= 6) s.resolutionScale = 0.25f;
+    return s;
+}
+
+gfx::RayTracingTier RtQualityGovernor::tier() const {
+    if (offAt(level_)) return gfx::RayTracingTier::Off;
+    return applied_.full ? gfx::RayTracingTier::Full : gfx::RayTracingTier::Hybrid;
+}
+
+bool RtQualityGovernor::apply(int level) {
+    level = std::clamp(level, 0, kLevels - 1);
+    if (level == level_) return false;
+    level_ = level;
+    applied_ = settingsAt(level);
+    slow_ = fast_ = sinceChange_ = 0;
+    ++changes_;
+    return true;
+}
+
+bool RtQualityGovernor::update(double gpuMs, double budgetMs) {
+    if (!(gpuMs > 0.0) || !(gpuMs < 1000.0) || !(budgetMs > 0.0)) return false;   // no valid sample
+    ema_ = primed_ ? ema_ + kRtEma * (gpuMs - ema_) : gpuMs;
+    primed_ = true;
+    ++sinceChange_;
+    if (locked_ || ceiling_ == gfx::RayTracingTier::Off) return false;
+    if (ema_ > budgetMs) { ++slow_; fast_ = 0; }
+    else if (ema_ < budgetMs * kRtFastShare) { ++fast_; slow_ = 0; }
+    else { slow_ = 0; fast_ = 0; }
+    if (sinceChange_ < kRtMinGap) return false;
+    if (slow_ >= kRtSlowSamples && level_ < kLevels - 1) {
+        // A step up that has to be taken back makes the next step up wait longer (no flicker between two levels).
+        if (lastUpLevel_ == level_) upPenalty_ = std::min(upPenalty_ * 2, kRtMaxPenalty);
+        int next = level_ + 1;
+        while (next < kLevels - 1 && settingsAt(next) == settingsAt(level_)) ++next;   // skip no-op steps
+        return apply(next);
+    }
+    if (fast_ >= kRtFastSamples * upPenalty_ && level_ > 0) {
+        int next = level_ - 1;
+        while (next > 0 && settingsAt(next) == settingsAt(level_) && !offAt(level_)) --next;
+        const bool changed = apply(next);
+        lastUpLevel_ = level_;
+        return changed;
+    }
     return false;
 }
 

@@ -2,7 +2,7 @@
 """Writes the renderbench scene of the RT reflections captures (rt/reflections, 2026-11-29).
 
     python3 tools/renderbench/rt_reflections_scene.py <out-dir> [off|ssr|hybrid|full] [--size WxH]
-        [--floor-roughness R] [--mirror-wall]
+        [--floor-roughness R] [--mirror-wall] [--glass]
 
 Creates <out-dir>/{floor,cube,sphere,pillar}.glb (procedural, no external assets) and
 <out-dir>/scene-<mode>.json. The camera looks down at a polished metal floor; a yellow emissive
@@ -15,6 +15,8 @@ SSR shows only what is on screen. Modes differ only in the "postfx" block:
 --floor-roughness R : floor roughness (default 0.06; 0.3-0.45 shows the denoiser at work, rt/denoise)
 --mirror-wall       : a mirror wall behind the objects (roughness 0.02) facing the camera: with the
                       metal floor it forms a mirror corner, reflections of reflections need "bounces" >= 2
+--glass             : a blue alpha-blended glass cube (alpha 0.35) between the camera and the pillar
+                      (rt/shading-complete): the floor reflects it through rayTracedReflections "glass": true
 The same JSON block works in any scene (game / map "postfx" key), see
 docs/handoffs/rt-reflections-2026-11-29.md.
 """
@@ -91,11 +93,13 @@ def sphere(r, rings=32, segs=64):
     return pos, nrm, uv, idx
 
 
-def material(name, color, metallic, roughness, emissive=None):
-    m = {"name": name, "pbrMetallicRoughness": {"baseColorFactor": list(color) + [1.0], "metallicFactor": metallic,
-                                                 "roughnessFactor": roughness}, "doubleSided": True}
+def material(name, color, metallic, roughness, emissive=None, alpha=None):
+    m = {"name": name, "pbrMetallicRoughness": {"baseColorFactor": list(color) + [1.0 if alpha is None else alpha],
+                                                 "metallicFactor": metallic, "roughnessFactor": roughness}, "doubleSided": True}
     if emissive:
         m["emissiveFactor"] = list(emissive)
+    if alpha is not None:
+        m["alphaMode"] = "BLEND"
     return m
 
 
@@ -124,6 +128,7 @@ def main():
     if "--floor-roughness" in sys.argv:
         floor_rough = float(sys.argv[sys.argv.index("--floor-roughness") + 1])
     mirror_wall = "--mirror-wall" in sys.argv
+    glass = "--glass" in sys.argv
     os.makedirs(out, exist_ok=True)
     plane = ([(-12, 0, -12), (12, 0, -12), (12, 0, 12), (-12, 0, 12)], [(0, 1, 0)] * 4,
              [(0, 0), (6, 0), (6, 6), (0, 6)], [0, 2, 1, 0, 3, 2])
@@ -132,6 +137,7 @@ def main():
     glb(os.path.join(out, "cube.glb"), *box(1.2, 1.2, 1.2), material("red", (0.85, 0.08, 0.06), 0.0, 0.55))
     glb(os.path.join(out, "sphere.glb"), *sphere(0.7), material("gold", (1.0, 0.76, 0.33), 1.0, 0.25))
     glb(os.path.join(out, "pillar.glb"), *box(0.5, 3.0, 0.5), material("teal", (0.1, 0.55, 0.6), 0.0, 0.7))
+    glb(os.path.join(out, "glass.glb"), *box(1.0, 1.0, 1.0), material("glass", (0.3, 0.6, 1.0), 0.0, 0.05, alpha=0.35))
     glb(os.path.join(out, "panel.glb"), *box(6.0, 0.2, 2.0), material("lamp", (1.0, 0.85, 0.2), 0.0, 1.0, emissive=(4.0, 3.2, 0.6)))
     for mode in modes:
         scene = {
@@ -153,6 +159,8 @@ def main():
         }
         if mirror_wall:
             scene["models"].append({"path": "mirror.glb", "translation": [0.0, 2.0, -5.5]})
+        if glass:
+            scene["models"].append({"path": "glass.glb", "translation": [0.1, 0.5, -2.2]})
         with open(os.path.join(out, f"scene-{mode}.json"), "w") as f:
             json.dump(scene, f, indent=1)
     print(out)

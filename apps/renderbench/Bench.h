@@ -766,6 +766,15 @@ struct Bench {
             r.set("denoise",Json::fromBool(ps.rtDenoise));r.set("denoiseIterations",Json::number(int64_t(ps.rtDenoiseIterations)));
             r.set("denoisePasses",Json::number(int64_t(ps.rtDenoisePasses)));r.set("historyReset",Json::fromBool(ps.rtHistoryReset));
             r.set("denoiseReason",Json::string(ps.rtDenoiseReason));
+            r.set("glass",Json::fromBool(ps.rtGlass));r.set("hitAo",Json::fromBool(ps.rtHitAo));
+            r.set("lumaLights",Json::number(int64_t(ps.rtLumaLights)));
+            r.set("tier",Json::string(ps.rtTier));r.set("tierCeiling",Json::string(ps.rtTierCeiling));
+            r.set("quality",Json::string(ps.rtQualityPreset));r.set("governorLevel",Json::number(int64_t(ps.rtGovernorLevel)));
+            r.set("governorChanges",Json::number(int64_t(ps.rtGovernorChanges)));r.set("governorGpuMs",Json::number(ps.rtGovernorGpuMs));
+            r.set("appliedResolutionScale",Json::number(double(ps.rtAppliedScale)));
+            r.set("appliedMaxRoughness",Json::number(double(ps.rtAppliedMaxRoughness)));
+            r.set("appliedDenoiseIterations",Json::number(int64_t(ps.rtAppliedIterations)));
+            r.set("appliedShadowRays",Json::fromBool(ps.rtAppliedShadowRays));
             report.set("rtReflections",r);
         }
         const auto* scene=renderer.rayTracingScene();

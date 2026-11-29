@@ -15,12 +15,24 @@
 
 #include "GiDynamicShaders.h"
 #include "LightShaders.h"
+#include "LumaWeaveMetalCommon.h"
+#include "LumaWeavePbrMetalShader.h"
 #include "ReflectionProbeShaders.h"
 #include "RtHitShading.h"
+#include "RtReflectionShaders.h"   // rtBetween
 
 #include <string>
 
 namespace aiverse::render::rtrefl {
+
+// LumaWeave lights at hits: AIVERSE_MSL_LUMAWEAVE_COMMON (struct LumaLight, lumaLightPoint, directUnshadowed) and
+// the PBR-reflected lumaPbrReflected of the LumaWeave Metal PBR kernel (its text, without buffers / kernel).
+inline std::string rtLumaMsl() {
+    const std::string pbrKernel = AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR;
+    const std::string pbr = rtBetween(pbrKernel, "static float3 lumaPbrReflected(", "kernel void cs_main(");
+    if (pbr.empty()) return {};
+    return std::string("#define RT_LUMA 1\n") + AIVERSE_MSL_LUMAWEAVE_COMMON + pbr;
+}
 
 inline std::string mslKernel(uint32_t textureCapacity) {
     std::string s = "#include <metal_stdlib>\n#include <metal_raytracing>\nusing namespace metal;\n"
@@ -30,15 +42,28 @@ inline std::string mslKernel(uint32_t textureCapacity) {
     // Raster lighting at hits: the model shader's light block, dynamic GI overlay and box probes (same functions).
     // The probe functions read only U1::reflectionProbe, so U1 here holds just the probe constants.
     s += "#define DYNAMIC_GI 1\n#define AIVERSE_REFLECTION_PROBES 1\n";
+    // Uniforms and traversal arguments first: the raster dynLight takes them through the light shadow hook
+    // (AIVERSE_LIGHT_SHADOW_PARAMS, LightShaders.h), so point / spot lights get TLAS shadow rays (shadowRays).
+    s += R"(
+// Traversal arguments (TLAS, records, texture table for alpha tests): what rtrTrace needs.
+#define RTR_TRACE instance_acceleration_structure tlas, const device RtMaterial* materials, \
+    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp
+#define RTR_TRACE_ARGS tlas, materials, instances, table, smp
+struct RtrU {
+    float4x4 invViewProj; float4 eye; float4 size; float4 params0; float4 params1;
+    float4 sunDir; float4 sunColor; float4 skyColor; float4 groundColor; float4 env; float4 pad0; float4 pad1; float4 fog;
+    float4 glass; float4 ao; float4 luma; float4 lumaOrigin; float4 lumaCell; float4 lumaDims;
+};
+static float rtrLightShadow(RTR_TRACE, constant RtrU& u, float3 p, float3 l, float d);
+#define AIVERSE_LIGHT_SHADOW_PARAMS , RTR_TRACE, constant RtrU& rtrShadowU
+#define AIVERSE_LIGHT_SHADOW(p, l, d) rtrLightShadow(RTR_TRACE_ARGS, rtrShadowU, p, l, d)
+)";
     s += AIVERSE_MSL_LIGHTS;
     s += AIVERSE_MSL_DYNAMIC_GI;
     s += "struct U1 { float4 reflectionProbe[25]; };\n";
     s += AIVERSE_MSL_REFLECTION_PROBES;
+    s += rtLumaMsl();
     s += R"(
-struct RtrU {
-    float4x4 invViewProj; float4 eye; float4 size; float4 params0; float4 params1;
-    float4 sunDir; float4 sunColor; float4 skyColor; float4 groundColor; float4 env; float4 pad0; float4 pad1; float4 fog;
-};
 // Same 112-byte record as RtInstance, read with Metal 3 GPU-address pointers (MTLBuffer.gpuAddress written by
 // the CPU into vertexAddress / indexAddress).
 struct RtInstanceRef {
@@ -51,11 +76,10 @@ struct RtInstanceRef {
 constant uint RT_INST_MESH = 2u;
 constant float RT_PI = 3.14159265359f;
 struct RtVertexData { float3 n; float2 uv; float4 t; float4 c; };
-#define RTR_SCENE instance_acceleration_structure tlas, const device RtMaterial* materials, \
-    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp, \
+#define RTR_SCENE RTR_TRACE, \
     constant LightU& lights, texture2d<float> lightTex, constant GiDynamicU& gi, texture2d<float> giTex, \
-    constant U1& probes, texture2d<float> probeAtlas
-#define RTR_SCENE_ARGS tlas, materials, instances, table, smp, lights, lightTex, gi, giTex, probes, probeAtlas
+    constant U1& probes, texture2d<float> probeAtlas, const device uint4* lumaData
+#define RTR_SCENE_ARGS RTR_TRACE_ARGS, lights, lightTex, gi, giTex, probes, probeAtlas, lumaData
 
 static uint rtrIndex(const device RtInstanceRef& r, uint prim, uint k) {
     return r.index[r.firstIndex + prim * 3u + k];
@@ -98,7 +122,7 @@ static const device RtInstanceRef& rtrRef(const device RtInstance* instances, ui
     return reinterpret_cast<const device RtInstanceRef*>(instances)[row];
 }
 struct RtrHit { bool hit; float t; uint custom; uint prim; float2 bc; bool front; };
-static RtrHit rtrTrace(RTR_SCENE, float3 o, float3 d, float tMax, uint mask, bool anyHit) {
+static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, bool anyHit) {
     ray r(o, d, 0.0f, tMax);
     intersection_params params;
     params.assume_geometry_type(geometry_type::triangle);
@@ -126,6 +150,56 @@ static RtrHit rtrTrace(RTR_SCENE, float3 o, float3 d, float tMax, uint mask, boo
     h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
     h.front = h.hit ? q.is_committed_triangle_front_facing() : true;
     return h;
+}
+// Glass (same contract as the GLSL rtrTraceGlass): transparent instances are non-opaque in the TLAS; opaque
+// candidates commit, glass candidates are kept as up to 4 layers sorted by distance, never committed.
+constant uint RT_MASK_TRANSPARENT = 2u;
+struct RtrGlass { int count; float t[4]; uint custom[4]; uint prim[4]; float2 bc[4]; bool front[4]; };
+static RtrHit rtrTraceGlass(RTR_TRACE, float3 o, float3 d, float tMax, int maxLayers, thread RtrGlass& g) {
+    g.count = 0;
+    for (int k = 0; k < 4; ++k) { g.t[k] = 0.0f; g.custom[k] = 0u; g.prim[k] = 0u; g.bc[k] = float2(0.0f); g.front[k] = true; }
+    ray r(o, d, 0.0f, tMax);
+    intersection_params params;
+    params.assume_geometry_type(geometry_type::triangle);
+    intersection_query<triangle_data, instancing> q;
+    q.reset(r, tlas, 7u, params);
+    while (q.next()) {
+        if (q.get_candidate_intersection_type() != intersection_type::triangle) continue;
+        uint row = q.get_candidate_user_instance_id();
+        RtInstance inst = instances[row];
+        if (inst.materialIndex == 0xFFFFFFFFu) continue;
+        RtMaterial m = materials[inst.materialIndex];
+        uint prim = q.get_candidate_primitive_id();
+        float2 bc = q.get_candidate_triangle_barycentric_coord();
+        if (!rtAlphaTest(table, smp, m, inst, rtrUv(rtrRef(instances, row), prim, bc), 0.0f)) continue;
+        if ((inst.mask & RT_MASK_TRANSPARENT) == 0u) { q.commit_triangle_intersection(); continue; }
+        float t = q.get_candidate_triangle_distance();
+        int n = g.count;
+        if (n >= maxLayers && t >= g.t[maxLayers - 1]) continue;
+        int k = min(n, maxLayers - 1);
+        while (k > 0 && g.t[k - 1] > t) {
+            g.t[k] = g.t[k - 1]; g.custom[k] = g.custom[k - 1]; g.prim[k] = g.prim[k - 1];
+            g.bc[k] = g.bc[k - 1]; g.front[k] = g.front[k - 1];
+            --k;
+        }
+        g.t[k] = t; g.custom[k] = row; g.prim[k] = prim; g.bc[k] = bc;
+        g.front[k] = q.is_candidate_triangle_front_facing();
+        g.count = min(n + 1, maxLayers);
+    }
+    RtrHit h;
+    h.hit = q.get_committed_intersection_type() == intersection_type::triangle;
+    h.t = h.hit ? q.get_committed_distance() : 0.0f;
+    h.custom = h.hit ? q.get_committed_user_instance_id() : 0u;
+    h.prim = h.hit ? q.get_committed_primitive_id() : 0u;
+    h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
+    h.front = h.hit ? q.is_committed_triangle_front_facing() : true;
+    if (h.hit) while (g.count > 0 && g.t[g.count - 1] >= h.t) g.count -= 1;
+    return h;
+}
+// Point / spot light shadow rays at hits (dynLight's AIVERSE_LIGHT_SHADOW hook), the GLSL rtrLightShadow.
+static float rtrLightShadow(RTR_TRACE, constant RtrU& u, float3 p, float3 l, float d) {
+    if (u.params1.w < 0.5f) return 1.0f;
+    return rtrTrace(RTR_TRACE_ARGS, p + l * 0.02f, l, max(d - 0.05f, 0.0f), 5u, true).hit ? 0.0f : 1.0f;
 }
 static float rtrIgn(float2 p) { return fract(52.9829189f * fract(dot(p, float2(0.06711056f, 0.00583715f)))); }
 static float2 rtrNoise(uint2 p, float frame, float sampleIndex) {
@@ -163,19 +237,85 @@ static float3 rtrOct(float2 e) {
     return normalize(n);
 }
 // Same terms as the GLSL rtrLocalLights (model shader: dynLight dd/ds, dynamic GI, ambient visibility).
-// Per-pixel point lights are not shadowed by rays on Metal (dynLight cannot reach the TLAS); the static
+// Per-pixel point / spot lights take TLAS shadow rays with shadowRays (AIVERSE_LIGHT_SHADOW hook); the static
 // grid keeps its baked cube shadows.
+// RT ambient occlusion at a hit (hitAo), as the GLSL rtrHitAo.
+static float rtrHitAo(RTR_TRACE, constant RtrU& u, float3 P, float3 n, uint2 p, float sampleIndex) {
+    int rays = clamp(int(u.ao.x + 0.5f), 0, 2);
+    if (rays == 0 || u.ao.y <= 0.0f) return 1.0f;
+    float3 up = abs(n.z) < 0.999f ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f);
+    float3 T = normalize(cross(up, n)), B = cross(n, T);
+    float occ = 0.0f;
+    for (int k = 0; k < 2; ++k) {
+        if (k >= rays) break;
+        float2 xi = rtrNoise(p, u.params0.z, 17.0f + sampleIndex * 2.0f + float(k));
+        float r = sqrt(xi.x), phi = 2.0f * RT_PI * xi.y;
+        float3 dir = normalize(T * (r * cos(phi)) + B * (r * sin(phi)) + n * sqrt(max(1.0f - xi.x, 0.0f)));
+        RtrHit h = rtrTrace(RTR_TRACE_ARGS, P + n * 0.01f, dir, u.ao.y, 5u, false);
+        if (h.hit) occ += 1.0f - h.t / u.ao.y;
+    }
+    return clamp(1.0f - u.ao.z * occ / float(rays), 0.0f, 1.0f);
+}
+#ifdef RT_LUMA
+// LumaWeave lights at a hit, as the GLSL rtrLumaLights (same data words, buffer(5)).
+static LumaLight rtrLumaLight(const device uint4* lumaData, uint i) {
+    uint b = i * 5u;
+    LumaLight l;
+    l.positionRadius = as_type<float4>(lumaData[b]);
+    l.colorIntensity = as_type<float4>(lumaData[b + 1u]);
+    l.directionCone = as_type<float4>(lumaData[b + 2u]);
+    l.settings = as_type<float4>(lumaData[b + 3u]);
+    l.identity = lumaData[b + 4u];
+    return l;
+}
+static float3 rtrLumaLights(RTR_SCENE, constant RtrU& u, RtSurface s, float3 P, float3 V) {
+    uint lightCount = uint(u.luma.y + 0.5f);
+    if (u.luma.x < 0.5f || lightCount == 0u) return float3(0.0f);
+    uint cellBase = lightCount * 5u, cellCount = uint(u.lumaDims.w + 0.5f);
+    int3 dims = int3(u.lumaDims.xyz + 0.5f);
+    int3 cell = int3(floor((P - u.lumaOrigin.xyz) / u.lumaCell.xyz));
+    bool outside = any(cell < int3(0)) || any(cell >= dims);
+    uint first = 0u, count = lightCount;
+    bool scanAll = true;
+    if (outside) {
+        if (u.lumaCell.w > 0.5f) return float3(0.0f);
+    } else {
+        uint4 e = lumaData[cellBase + uint(cell.x) + uint(dims.x) * (uint(cell.y) + uint(dims.y) * uint(cell.z))];
+        scanAll = (e.w & 1u) != 0u;
+        first = e.x; count = scanAll ? lightCount : e.y;
+    }
+    float3 sum = float3(0.0f);
+    for (uint j = 0u; j < count; ++j) {
+        uint k = first + j;
+        uint id = scanAll ? j : lumaData[cellBase + cellCount + k / 4u][k % 4u];
+        if (id >= lightCount) continue;
+        LumaLight l = rtrLumaLight(lumaData, id);
+        float3 c = lumaPbrReflected(l, P, s.normal, V, s.base, s.metallic, s.roughness);
+        if (!(max(c.r, max(c.g, c.b)) > 0.0f)) continue;
+        if (l.settings.z > 0.5f) {
+            float3 toLight = lumaLightPoint(l, P) - P;
+            float d = length(toLight);
+            if (d > 0.05f) c *= rtrLightShadow(RTR_TRACE_ARGS, u, P + s.normal * 0.02f, toLight / d, d);
+        }
+        sum += c;
+    }
+    return sum;
+}
+#endif
 static float3 rtrLocalLights(RTR_SCENE, constant RtrU& u, RtSurface s, float3 P, float3 V, thread float& ambientVisibility) {
     ambientVisibility = 1.0f;
     float3 col = float3(0.0f);
     float3 diff = s.base * (1.0f - s.metallic);
     if (u.pad1.x > 0.5f) {
         float3 dd, ds;
-        dynLight(lights, lightTex, smp, P, s.normal, V, s.roughness, dd, ds, ambientVisibility, s.occlusion);
+        dynLight(lights, lightTex, smp, P, s.normal, V, s.roughness, dd, ds, ambientVisibility, s.occlusion, RTR_TRACE_ARGS, u);
         float3 F0 = mix(float3(0.04f), s.base, s.metallic);
         col += diff * dd + (F0 + 0.15f * (1.0f - s.roughness) * (1.0f - s.metallic)) * ds;
     }
     if (u.pad1.y > 0.5f) col += diff * dynamicGiAt(giTex, gi, P, s.normal) * s.occlusion;
+#ifdef RT_LUMA
+    if (u.luma.x > 0.5f) col += rtrLumaLights(RTR_SCENE_ARGS, u, s, P, V);
+#endif
     return col;
 }
 static float3 rtrFog(constant RtrU& u, float3 col, float t) {
@@ -190,7 +330,7 @@ static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU
     float3 L = normalize(u.sunDir.xyz);
     float ndl = max(dot(n, L), 0.0f), ndv = max(dot(n, V), 1e-4f);
     float vis = 1.0f;
-    if (shadowRay && ndl > 0.0f) vis = rtrTrace(RTR_SCENE_ARGS, P + n * 0.02f, L, 1.0e4f, 5u, true).hit ? 0.0f : 1.0f;
+    if (shadowRay && ndl > 0.0f) vis = rtrTrace(RTR_TRACE_ARGS, P + n * 0.02f, L, 1.0e4f, 5u, true).hit ? 0.0f : 1.0f;
     float3 sun = u.sunColor.rgb * u.sunDir.w;
     bool envOn = u.env.x > 0.5f;
     float4 envParams = float4(u.groundColor.w, u.skyColor.w, 0.0f, 0.0f);
@@ -241,7 +381,7 @@ static float3 rtrShadeHitParts(RTR_SCENE, texture2d<float> environment, constant
     float3 L = normalize(u.sunDir.xyz);
     float ndl = max(dot(n, L), 0.0f), ndv = max(dot(n, V), 1e-4f);
     float vis = 1.0f;
-    if (shadowRay && ndl > 0.0f) vis = rtrTrace(RTR_SCENE_ARGS, P + n * 0.02f, L, 1.0e4f, 5u, true).hit ? 0.0f : 1.0f;
+    if (shadowRay && ndl > 0.0f) vis = rtrTrace(RTR_TRACE_ARGS, P + n * 0.02f, L, 1.0e4f, 5u, true).hit ? 0.0f : 1.0f;
     float3 sun = u.sunColor.rgb * u.sunDir.w;
     bool envOn = u.env.x > 0.5f;
     float4 envParams = float4(u.groundColor.w, u.skyColor.w, 0.0f, 0.0f);
@@ -303,7 +443,7 @@ static float3 rtrPath(RTR_SCENE, texture2d<float> environment, constant RtrU& u,
         float2 xi = rtrNoise(p, u.params0.z, sampleIndex + 4.0f * float(b));
         float3 R2 = rtrReflectDir(Nh, -rd, sf.roughness, xi, u.params0.w);
         float3 o2 = HP + Nh * (u.env.z + u.env.w * dist);
-        RtrHit h2 = rtrTrace(RTR_SCENE_ARGS, o2, R2, u.params0.y, 5u, false);
+        RtrHit h2 = rtrTrace(RTR_TRACE_ARGS, o2, R2, u.params0.y, 5u, false);
         segments += 1.0f;
         if (!h2.hit) return radiance + thr * envSpec;
         RtInstance inst2 = instances[h2.custom];
@@ -323,6 +463,41 @@ static float3 rtrPath(RTR_SCENE, texture2d<float> environment, constant RtrU& u,
     return radiance + thr * envSpec;
 }
 
+static float3 rtrMissRadiance(RTR_SCENE, texture2d<float> environment, constant RtrU& u, float3 o, float3 d) {
+    float3 env = mix(u.groundColor.rgb, u.skyColor.rgb, clamp(d.y * 0.5f + 0.5f, 0.0f, 1.0f));
+    if (u.env.x > 0.5f) {
+        float4 envParams = float4(u.groundColor.w, u.skyColor.w, 0.0f, 0.0f);
+        env = environmentBand(environment, smp, envParams, d, 0.0f) * u.sunColor.w;
+    }
+    if (u.pad1.z > 0.5f) {
+        float probeTotal;
+        float3 probeSpec = reflectionProbeSpecular(probes, probeAtlas, o, d, 0.0f, probeTotal);
+        if (probeTotal > 0.0f) env = mix(env, probeSpec, probeTotal);
+    }
+    return env;
+}
+static float3 rtrGlassComposite(RTR_SCENE, texture2d<float> environment, constant RtrU& u, thread const RtrGlass& g,
+                                float3 o, float3 d, float3 behind, bool shadow) {
+    float3 sum = float3(0.0f), T = float3(1.0f);
+    for (int i = 0; i < 4; ++i) {
+        if (i >= g.count) break;
+        RtInstance inst = instances[g.custom[i]];
+        RtMaterial m = materials[inst.materialIndex];
+        RtVertexData vd = rtrFetch(rtrRef(instances, g.custom[i]), g.prim[i], g.bc[i]);
+        float3 P = o + d * g.t[i];
+        RtSurface s = rtEvaluateMaterial(table, smp, m, inst, vd.uv, vd.n, vd.t, vd.c, g.front[i], 0.0f);
+        if (dot(s.normal, d) > 0.0f) s.normal = -s.normal;
+        float a = clamp(s.alpha, 0.0f, 1.0f);
+        float3 envSpec, Ws;
+        float3 body = rtrShadeHitParts(RTR_SCENE_ARGS, environment, u, s, P, -d, shadow, envSpec, Ws);
+        Ws = clamp(Ws, float3(0.0f), float3(1.0f));
+        sum += T * (a * body + envSpec);
+        T *= (1.0f - a) * (float3(1.0f) - Ws) * mix(float3(1.0f), s.base, a * clamp(u.glass.z, 0.0f, 1.0f));
+        if (max(T.r, max(T.g, T.b)) < 1e-3f) return sum;
+    }
+    return sum + T * behind;
+}
+
 kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]],
                     texture2d<float, access::write> outAux [[texture(1)]],
                     depth2d<float> sceneDepth [[texture(2)]],
@@ -336,6 +511,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                     texture2d<float> lightTex [[texture(6)]],
                     texture2d<float> giTex [[texture(7)]],
                     constant U1& probes [[buffer(4)]],
+                    const device uint4* lumaData [[buffer(5)]],
                     texture2d<float> probeAtlas [[texture(8)]],
                     constant RtrU& u [[buffer(8)]],
                     constant AiverseTextureTable& table [[buffer(10)]],
@@ -378,7 +554,42 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                 if (i >= spp) break;
                 float2 xi = rtrNoise(p, u.params0.z, float(i));
                 float3 R = rtrReflectDir(N, V, rough, xi, u.params0.w);
-                RtrHit h = rtrTrace(RTR_SCENE_ARGS, origin, R, u.params0.y, 5u, false);
+                if (u.glass.x > 0.5f) {
+                    RtrGlass gl;
+                    RtrHit h = rtrTraceGlass(RTR_TRACE_ARGS, origin, R, u.params0.y, clamp(int(u.glass.y + 0.5f), 1, 4), gl);
+                    segTotal += 1.0f;
+                    bool opaque = h.hit && instances[h.custom].materialIndex != 0xFFFFFFFFu;
+                    if (!opaque && gl.count == 0) continue;
+                    float3 behind;
+                    if (opaque) {
+                        RtInstance inst = instances[h.custom];
+                        RtMaterial m = materials[inst.materialIndex];
+                        RtVertexData vd = rtrFetch(rtrRef(instances, h.custom), h.prim, h.bc);
+                        float3 HP = origin + R * h.t;
+                        RtSurface sf = rtEvaluateMaterial(table, smp, m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0f);
+                        if (multi) {
+                            float segs = 1.0f;
+                            behind = rtrPath(RTR_SCENE_ARGS, environment, u, p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs);
+                            segTotal += segs - 1.0f;
+                        } else {
+                            behind = rtrShadeHit(RTR_SCENE_ARGS, environment, u, sf, HP, -R, u.params1.w > 0.5f);
+                        }
+                        if (u.ao.x > 0.5f) behind *= rtrHitAo(RTR_TRACE_ARGS, u, HP, dot(sf.normal, R) > 0.0f ? -sf.normal : sf.normal, p, float(i));
+                    } else {
+                        behind = rtrMissRadiance(RTR_SCENE_ARGS, environment, u, origin, R);
+                    }
+                    float tFront = gl.count > 0 ? gl.t[0] : h.t;
+                    if (gl.count > 0) {
+                        if (opaque) behind = rtrFog(u, behind, h.t - tFront);
+                        sum += rtrFog(u, rtrGlassComposite(RTR_SCENE_ARGS, environment, u, gl, origin, R, behind, u.params1.w > 0.5f), tFront);
+                    } else {
+                        sum += rtrFog(u, behind, h.t);
+                    }
+                    hits += 1.0f;
+                    tSum += tFront;
+                    continue;
+                }
+                RtrHit h = rtrTrace(RTR_TRACE_ARGS, origin, R, u.params0.y, 5u, false);
                 segTotal += 1.0f;
                 if (!h.hit) continue;
                 RtInstance inst = instances[h.custom];
@@ -387,12 +598,15 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                 RtVertexData vd = rtrFetch(rtrRef(instances, h.custom), h.prim, h.bc);
                 float3 HP = origin + R * h.t;
                 RtSurface sf = rtEvaluateMaterial(table, smp, m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0f);
+                float ao = u.ao.x > 0.5f ? rtrHitAo(RTR_TRACE_ARGS, u, HP, dot(sf.normal, R) > 0.0f ? -sf.normal : sf.normal, p, float(i)) : 1.0f;
                 if (multi) {
                     float segs = 1.0f;
-                    sum += rtrFog(u, rtrPath(RTR_SCENE_ARGS, environment, u, p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs), h.t);
+                    float3 c = rtrPath(RTR_SCENE_ARGS, environment, u, p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs);
+                    sum += rtrFog(u, u.ao.x > 0.5f ? c * ao : c, h.t);
                     segTotal += segs - 1.0f;
                 } else {
-                    sum += rtrFog(u, rtrShadeHit(RTR_SCENE_ARGS, environment, u, sf, HP, -R, u.params1.w > 0.5f), h.t);
+                    float3 c = rtrShadeHit(RTR_SCENE_ARGS, environment, u, sf, HP, -R, u.params1.w > 0.5f);
+                    sum += rtrFog(u, u.ao.x > 0.5f ? c * ao : c, h.t);
                 }
                 hits += 1.0f;
                 tSum += h.t;

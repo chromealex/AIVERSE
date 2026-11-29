@@ -230,7 +230,23 @@ std::vector<PrismaTypeDef> buildCatalog() {
         num("historyFrames", 32.0f, 1.0f, 128.0f, "maximum accumulated frames per pixel (longer = smoother on rough surfaces, slower "
             "to react; mirrors keep at most 4)", "Кадров истории"),
         num("fireflyClamp", 4.0f, 0.0f, 64.0f, "clamp a sample to this multiple of its neighbours' mean luminance before "
-            "accumulation (0 = off)", "Ограничение светлячков")}});
+            "accumulation (0 = off)", "Ограничение светлячков"),
+        flag("glass", false, "trace transparent (glass) objects on the reflected rays: up to glassLayers layers in front of the "
+             "opaque hit, each with its colour, alpha and Fresnel reflection, then the opaque surface behind them", "Стекло в отражениях"),
+        num("glassLayers", 4.0f, 1.0f, 4.0f, "glass layers per ray (a solid glass object is two: front and back face)", "Слоёв стекла"),
+        num("glassTint", 1.0f, 0.0f, 1.0f, "light through glass is tinted by its colour (0 = alpha blending only, as raster)", "Тонировка стекла"),
+        flag("hitAo", false, "ambient occlusion at ray hits: short rays through the scene darken reflected corners and contacts "
+             "like screen-space AO darkens the raster image (use with ambientOcclusion)", "AO в отражениях"),
+        num("hitAoRays", 1.0f, 1.0f, 2.0f, "AO rays per hit", "Лучей AO"),
+        num("hitAoRadius", 0.0f, 0.0f, 20.0f, "AO ray length in world units; 0 = the ambientOcclusion effect's radius (1 without it)", "Радиус AO"),
+        num("hitAoStrength", 0.5f, 0.0f, 4.0f, "AO strength at hits (0.5 matches ambientOcclusion intensity 1 in a lamp-lit room)", "Сила AO"),
+        flag("lumaLights", true, "with LumaWeave active: its clustered lights also light the ray hits", "Свет LumaWeave в отражениях"),
+        num("quality", 0.0f, 0.0f, 4.0f, "preset \"low\" | \"medium\" | \"high\" | \"ultra\" (JSON string; 0 custom, 1..4 in the editor): sets "
+            "mode, resolution, roughness, samples, bounces, denoiser, shadow rays, glass and AO; keys written next to it win", "Качество (0 своё, 1-4)"),
+        flag("adaptive", true, "quality governor: lowers bounces, denoiser, samples, resolution, roughness, shadow rays, then full -> "
+             "hybrid -> SSR while the view's completed GPU time stays over gpuBudgetMs, and gives steps back slowly (hysteresis)",
+             "Авто-качество"),
+        num("gpuBudgetMs", 16.7f, 1.0f, 200.0f, "GPU time budget of the view (ms) for the quality governor", "Бюджет GPU, мс")}});
     c.push_back({T::LensFlare, "lensFlare", "Блики линзы и грязь",
         "Lens flare ghosts and halo from bright pixels (sun, lamps, explosions) with chromatic fringe, plus lens dirt "
         "that brightens flare and bloom (dirt texture or procedural smudges).", C::Heavy, kMed, {
@@ -377,6 +393,45 @@ void sanitizePrismaSettings(PrismaSettings& settings) {
     }
 }
 
+namespace {
+struct RtQualityPreset {
+    const char* name; const char* mode; float scale, maxRough, spp, bounces, iterations; bool shadows, glass; float layers;
+    bool ao; float aoRays;
+};
+constexpr RtQualityPreset kRtQualityPresets[4] = {
+    {"low", "hybrid", 0.25f, 0.30f, 1, 1, 1, false, false, 1, false, 1},
+    {"medium", "hybrid", 0.5f, 0.40f, 1, 1, 2, false, true, 2, false, 1},
+    {"high", "hybrid", 0.5f, 0.50f, 1, 2, 3, true, true, 4, true, 1},
+    {"ultra", "full", 1.0f, 0.60f, 2, 3, 4, true, true, 4, true, 2},
+};
+} // namespace
+
+bool parseRtReflectionQuality(const std::string& name, int& level) {
+    if (name.empty() || name == "custom") { level = 0; return true; }
+    for (int i = 0; i < 4; ++i) if (name == kRtQualityPresets[i].name) { level = i + 1; return true; }
+    return false;
+}
+const char* rtReflectionQualityName(int level) { return level >= 1 && level <= 4 ? kRtQualityPresets[level - 1].name : ""; }
+void applyRtReflectionQuality(PrismaEffect& e, int level) {
+    if (e.type != PrismaType::RayTracedReflections) return;
+    const PrismaTypeDef& d = prismaType(PrismaType::RayTracedReflections);
+    const auto set = [&](const char* name, float v) {
+        int off = 0;
+        for (const auto& p : d.params) {
+            if (std::string_view(p.name) == name) { if (size_t(off) < e.values.size()) e.values[size_t(off)] = v; return; }
+            off += floatsOf(p);
+        }
+    };
+    set("quality", float(std::clamp(level, 0, 4)));
+    if (level < 1 || level > 4) return;
+    const RtQualityPreset& q = kRtQualityPresets[level - 1];
+    e.text = q.mode;
+    set("resolutionScale", q.scale); set("maxRoughness", q.maxRough); set("samplesPerPixel", q.spp);
+    set("bounces", q.bounces); set("denoiseIterations", q.iterations); set("denoise", 1.0f);
+    set("shadowRays", q.shadows ? 1.0f : 0.0f); set("glass", q.glass ? 1.0f : 0.0f); set("glassLayers", q.layers);
+    set("hitAo", q.ao ? 1.0f : 0.0f); set("hitAoRays", q.aoRays);
+}
+
 PrismaEffect parsePrismaEffect(const Json& j, bool strict, std::vector<std::string>* issues) {
     auto problem = [&](const std::string& m) {
         if (strict) throw std::runtime_error(m);
@@ -395,8 +450,18 @@ PrismaEffect parsePrismaEffect(const Json& j, bool strict, std::vector<std::stri
         try { const Json g = j.has("graph") ? j["graph"] : e.shaderGraph; graph::compile(g, "postfx"); e.shaderGraph = g; }
         catch (const std::exception& ex) { e.enabled = false; e.shaderGraph = {}; problem(ex.what()); }
     }
+    // rayTracedReflections "quality" preset first: the other keys of the object override it.
+    if (d->type == PrismaType::RayTracedReflections && j.has("quality")) {
+        const Json& q = j["quality"];
+        int level = 0;
+        if (q.isString() && parseRtReflectionQuality(q.str(), level)) applyRtReflectionQuality(e, level);
+        else if (q.isNumber() && std::isfinite(q.toDouble()) && q.toDouble() >= 0 && q.toDouble() <= 4)
+            applyRtReflectionQuality(e, int(std::lround(q.toDouble())));
+        else problem("postfx 'rayTracedReflections': quality must be \"low\", \"medium\", \"high\" or \"ultra\"");
+    }
     for (auto& [k, v] : j.members()) {
         if (k == "type" || (k == "graph" && d->type == PrismaType::ShaderGraph)) continue;
+        if (k == "quality" && d->type == PrismaType::RayTracedReflections) continue;
         if (k == "enabled") { e.enabled = v.boolean(true); continue; }
         if (k == "minQuality") {
             PrismaQuality q;
@@ -499,6 +564,8 @@ Json prismaEffectJson(const PrismaEffect& e) {
         if (p.kind == K::Text) { if (!e.text.empty()) j.set(p.name, Json::string(e.text)); }
         else if (!same) {
             if (p.kind == K::Bool) j.set(p.name, Json::fromBool(e.values[size_t(off)] > 0.5f));
+            else if (e.type == PrismaType::RayTracedReflections && std::string_view(p.name) == "quality")
+                j.set(p.name, Json::string(rtReflectionQualityName(int(std::lround(e.values[size_t(off)])))));
             else if (p.kind == K::Number) j.set(p.name, n3(e.values[size_t(off)]));
             else { Json a = Json::array(); for (int i = 0; i < 3; ++i) a.push(n3(e.values[size_t(off + i)])); j.set(p.name, a); }
         }
@@ -655,6 +722,8 @@ RtReflectionPlan rtReflectionPlan(const PrismaEffect& e, int sceneWidth, int sce
     const float maxRough = std::clamp(e.get("maxRoughness"), 0.05f, 1.0f);
     const float bmr = e.get("bounceMaxRoughness");
     p.bounceMaxRoughness = bmr > 0.0f ? std::clamp(bmr, 0.01f, 1.0f) : maxRough;
+    p.glass = e.get("glass") > 0.5f;
+    p.glassLayers = int(std::clamp<long>(std::lround(e.get("glassLayers")), 1L, 4L));
     return p;
 }
 
@@ -760,7 +829,12 @@ PrismaWork prismaEffectWork(const PrismaEffect& e, PrismaQuality tier, bool igno
         const float iters = float(std::min(int(std::lround(std::clamp(e.get("denoiseIterations"), 0.0f, 5.0f))), iterCap));
         const float dn = denoise ? s * s * (12.0f + 20.0f * iters) + (s < 0.999f ? 6.0f : 0.0f) : 0.0f;
         const int dnPasses = denoise ? 1 + int(iters) + (s < 0.999f ? 1 : 0) - 1 : 0;   // replaces kRtTemporal
-        return {s * s * spp * path * (full ? 24.0f : 12.0f) * (e.get("shadowRays") > 0.5f ? 1.5f : 1.0f) + 9.0f + (full ? 0.0f : 6.0f) + dn,
+        // Glass layers (candidate loop over every non-opaque triangle) ~+30 %; AO at hits: short rays, ~half a
+        // primary ray each (heuristics, not GPU timings).
+        const float glass = e.get("glass") > 0.5f ? 1.3f : 1.0f;
+        const float ao = e.get("hitAo") > 0.5f ? 1.0f + 0.5f * std::clamp(e.get("hitAoRays"), 1.0f, 2.0f) : 1.0f;
+        return {s * s * spp * path * (full ? 24.0f : 12.0f) * (e.get("shadowRays") > 0.5f ? 1.5f : 1.0f) * glass * ao +
+                    9.0f + (full ? 0.0f : 6.0f) + dn,
                 (full ? 3 : 4) + dnPasses};
     }
     case T::Bloom: {
