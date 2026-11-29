@@ -1700,7 +1700,12 @@ TerrainRenderer::prepareFrameVisible(
             std::to_string(tier)+"\n#define TERRAIN_DETAIL "+
             std::to_string(detailOn_?1:0)+"\n"+
             (dynamicGi?"#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1\n":"")+
-            (compactGi?"#define DYNAMIC_GI_TERRAIN_COMPACT 1\n":"");
+            (compactGi?"#define DYNAMIC_GI_TERRAIN_COMPACT 1\n":"")+
+            // Same define as pipeline(): GLSL ES (ANGLE / WebGL) rejects an undefined
+            // identifier in #if, so the staged build failed on every WebGL device.
+            "#define TERRAIN_GL_NORMAL_ATLAS "+
+            std::string(layerNormalAtlas_.valid() &&
+                dev_->info().backend==gfx::Backend::GL33?"1":"0")+"\n";
         const std::string vs=def+shaders::kTerrainVS;
         const std::string fs=def+shaders::kTerrainFS;
         const std::string msl=def+shaders::kTerrainMSL;
