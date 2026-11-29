@@ -29,7 +29,9 @@
     "docs/devlog/systems.json",
     "docs/agents/feature-policy.json",
     "docs/agent-handoffs/game-ai-kit-skills-initial.md",
-    "docs/features/game-ai-kit-skills.json"
+    "docs/features/game-ai-kit-skills.json",
+    "docs/evidence/game-ai-kit-skills-f2bb02b84.json",
+    "docs/evidence/game-ai-kit-skills-f2bb02b84.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -122,9 +124,11 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Evidence report recorded after the stage commit.",
-      "evidence": []
+      "status": "pass",
+      "note": "On f2bb02b84: catalog check (307 skills), routing test, strict skill audit, 11 economy model tests, 4 compositor tests, nine README files, site check and this manifest's gate all passed on Linux, Python 3.13. Mac quick gate on the merged tree is MAIN's and not run here.",
+      "evidence": [
+        "docs/evidence/game-ai-kit-skills-f2bb02b84.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -159,5 +163,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/game-ai-kit-skills-f2bb02b84.json"
+  ]
 }
