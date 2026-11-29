@@ -1,0 +1,11 @@
+{
+  "sha": "3ed00978695b470e9528cf8ae4248e265fea9273",
+  "argv": [
+    "bash",
+    "-c",
+    "cd tools/renderbench && python3 museum_showcase.py /home/claude/corridor-work/scene-ev --no-strata && python3 museum_check.py /home/claude/corridor-work/scene-ev"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/museum-corridor-scene-check-20261129.log.txt",
+  "sha256": "1cddf7fcbb4feab0ec2e2e5cdea068a70b342142f9bf2b7f138f1131bdbdfdb0"
+}
