@@ -47,6 +47,9 @@ public:
     Camera jittered(Camera camera, int w, int h);
     bool active() const override { return post_ && post_->active(); }
     bool linearScene() const override { return post_ && post_->linearScene(); }
+    bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override {
+        return post_ && post_->screenReflectionRay(maxDistance, thickness, steps);
+    }
     // Shadow PCSS temporal tap rotation is allowed only with this wrapper's
     // actual legacy history path. Canonical temporal does not inherit it.
     bool temporalShadowResolve() const override { return running_ && legacyTemporal_; }

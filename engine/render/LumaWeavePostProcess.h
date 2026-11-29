@@ -274,6 +274,9 @@ public:
         downstream_.acceptMotionReactiveMask(input);
     }
     bool linearScene() const override {return downstream_.linearScene();}
+    bool screenReflectionRay(float& maxDistance,float& thickness,int& steps) const override {
+        return downstream_.screenReflectionRay(maxDistance,thickness,steps);
+    }
     bool temporalShadowResolve() const override {return downstream_.temporalShadowResolve();}
 
     bool wantsMaterialReceiverPass() const override {
