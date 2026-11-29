@@ -1320,6 +1320,7 @@ set(AIVERSE_RUNTIME_SRC
     engine/render/Renderer3DRayTracing.cpp
     engine/render/RtScene.cpp
     engine/render/RtReflections.cpp
+    engine/render/RtDeform.cpp
     engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
@@ -1436,6 +1437,16 @@ if(AIVERSE_VULKAN)
         target_link_libraries(aiverse_rt_hit_lighting_vulkan_test PRIVATE aiverse_runtime)
         add_test(NAME rt_hit_lighting_vulkan COMMAND aiverse_rt_hit_lighting_vulkan_test)
         set_tests_properties(rt_hit_lighting_vulkan PROPERTIES SKIP_RETURN_CODE 77)
+        # RT dynamic geometry (skinning / morph pose buffers + BLAS refit, refit budget, trees, foliage
+        # switch, custom renderer providers) and terrain chunks in the TLAS + mirror over terrain.
+        add_executable(aiverse_rt_dynamic_geometry_vulkan_test tests/render/rt_dynamic_geometry_vulkan.cpp)
+        target_link_libraries(aiverse_rt_dynamic_geometry_vulkan_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_dynamic_geometry_vulkan COMMAND aiverse_rt_dynamic_geometry_vulkan_test)
+        set_tests_properties(rt_dynamic_geometry_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render;RT")
+        add_executable(aiverse_rt_terrain_vulkan_test tests/render/rt_terrain_vulkan.cpp)
+        target_link_libraries(aiverse_rt_terrain_vulkan_test PRIVATE aiverse_runtime aiverse_game_view)
+        add_test(NAME rt_terrain_vulkan COMMAND aiverse_rt_terrain_vulkan_test)
+        set_tests_properties(rt_terrain_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render;RT;Prisma")
         set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan rt_hit_lighting_vulkan PROPERTIES LABELS "Render;RT;Prisma")
         add_executable(aiverse_lighting_vulkan_compute_shader tests/render/lighting_vulkan_compute_shader.cpp)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
@@ -2175,7 +2186,7 @@ if(AIVERSE_BUILD_TESTS)
     # view.entity_fx draw tests: the 3D renderer against a recording gfx::Device (no GPU; platform stubs in tests.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/Renderer3D.cpp engine/render/Renderer3DModels.cpp engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)   # agent-lightbake
     target_sources(aiverse_tests PRIVATE engine/ui/UiLua.cpp)    # UI Lua sandbox (no RmlUi)

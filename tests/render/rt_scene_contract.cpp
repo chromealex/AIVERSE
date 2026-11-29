@@ -28,10 +28,19 @@ struct FakeBackend final : RtAccelBackend {
     std::vector<gfx::AccelInstance> lastInstances;
     size_t budgetLimit = 0, charged = 0;
     bool rt = true;
+    uint32_t lastBlasFlags = 0;
+    int blasRefits = 0;
+    bool refuseRefit = false;
     bool supported() const override { return rt; }
+    bool refitBlas(gfx::AccelerationStructureHandle h, const gfx::BottomLevelAccelDesc& d) override {
+        if (refuseRefit || !live.count(h.id) || !gfx::validateBottomLevelAccelDesc(d)) return false;
+        ++blasRefits; live[h.id].fence = submitted; live[h.id].state = gfx::AccelState::Encoded;
+        return true;
+    }
     gfx::AccelerationStructureHandle createBlas(const gfx::BottomLevelAccelDesc& d) override {
         if (!gfx::validateBottomLevelAccelDesc(d)) return {};
         ++blasCreates;
+        lastBlasFlags = d.flags;
         As a; a.fence = submitted; a.prims = d.geometries[0].indexCount / 3; a.bytes = 1000 + size_t(a.prims) * 10;
         live[next] = a;
         return {next++};
@@ -412,6 +421,114 @@ void distanceSelection() {
     CHECK(limited.instances()[0].transform[11] == 2);   // the nearer one got the budget
 }
 
+// Deforming sources (skinning / morph / VIVID streams): per-object updatable BLAS, pose updater
+// before every build / refit, refit only on pose change, budget, rebuild cadence, foliage switch.
+void deformingContracts() {
+    auto owned = std::make_unique<FakeBackend>();
+    FakeBackend& b = *owned;
+    RtSceneSettings settings;
+    settings.maxBlasRefitsPerFrame = 2;
+    settings.refitFullRateDistance = 1000.0f;
+    settings.rebuildAfterRefits = 3;
+    RtScene scene(std::move(owned), settings);
+    int updates = 0;
+    bool refuse = false;
+    scene.setPoseUpdater([&](RtSourceItem& s) {
+        if (refuse) return false;
+        ++updates;
+        s.geometry.vertexBuffer = {uint32_t(900 + s.poseJob)};   // the pose buffer replaces the placeholder
+        return true;
+    });
+    const int model = 0;
+    const auto skinned = [&](uint64_t id, uint64_t revision) {
+        RtSourceItem s = source(&model, 1, float(id));
+        s.objectId = id; s.deforming = true; s.poseRevision = revision; s.poseJob = uint32_t(id);
+        return s;
+    };
+    const float eye[3] = {0, 0, 0};
+    scene.setViewer(eye);
+    const auto frame = [&](uint64_t revision, int count) {
+        b.frame();
+        scene.beginFrame();
+        for (int i = 0; i < count; ++i) scene.add(skinned(uint64_t(i + 1), revision));
+        return scene.build();
+    };
+    CHECK(frame(1, 5));
+    CHECK(scene.instances().size() == 5 && scene.stats().deformingInstances == 5 && updates == 5);
+    CHECK(b.blasCreates == 5 && (b.lastBlasFlags & gfx::kAccelAllowUpdate) && !(b.lastBlasFlags & gfx::kAccelAllowCompaction));
+    CHECK(scene.instances()[0].deforming && scene.instances()[0].geometry.vertexBuffer.id >= 900);   // record = pose buffer
+    // Same pose: no update, no refit, TLAS untouched.
+    CHECK(frame(1, 5));
+    CHECK(updates == 5 && b.blasRefits == 0 && scene.stats().tlasUnchanged >= 1);
+    // New pose: 2 refits per frame (budget), 3 deferred; TLAS refit (bounds changed).
+    const uint64_t tlasRefits = scene.stats().tlasRefits;
+    CHECK(frame(2, 5));
+    CHECK(b.blasRefits == 2 && scene.stats().blasRefitsThisFrame == 2 && scene.stats().refitsDeferred == 3 && updates == 7);
+    CHECK(scene.stats().tlasRefits == tlasRefits + 1 && b.blasCreates == 5);
+    // Next frames: the deferred ones first (longest waiting), until everyone has the pose.
+    CHECK(frame(2, 5));
+    CHECK(frame(2, 5));
+    CHECK(b.blasRefits == 5 && scene.stats().refitsDeferred == 0 && updates == 10);
+    // Rebuild cadence: after 3 refits an object's BLAS is rebuilt (new handle -> TLAS full build).
+    for (uint64_t r = 3; r < 12; ++r) CHECK(frame(r, 5));
+    CHECK(scene.stats().deformRebuilds > 0 && b.blasCreates > 5);
+    // Device refuses a refit: rebuilt instead of keeping a stale BLAS.
+    settings.rebuildAfterRefits = 0;   // 0 = never rebuild on cadence
+    scene.setSettings(settings);
+    b.refuseRefit = true;
+    const uint64_t rebuilds = scene.stats().deformRebuilds;
+    CHECK(frame(20, 1));
+    CHECK(scene.stats().blasRefitFailed >= 1 && scene.stats().deformRebuilds == rebuilds + 1);
+    b.refuseRefit = false;
+    // Pose updater refuses: a new object is skipped, an existing one keeps its last BLAS.
+    refuse = true;
+    CHECK(frame(21, 2));
+    CHECK(scene.stats().skippedPose >= 1 && scene.instances().size() == 2);
+    b.frame();
+    scene.beginFrame();
+    scene.add(skinned(77, 1));
+    CHECK(scene.build() && scene.instances().empty() && scene.stats().skippedPose == 1);
+    refuse = false;
+    // No updater: deforming sources cannot be built.
+    RtScene noUpdater(std::make_unique<FakeBackend>());
+    noUpdater.beginFrame();
+    noUpdater.add(skinned(1, 1));
+    CHECK(noUpdater.build() && noUpdater.instances().empty() && noUpdater.stats().skippedPose == 1);
+    // Distance rate: far objects are refit every ceil(d / fullRateDistance) frames.
+    auto owned2 = std::make_unique<FakeBackend>();
+    FakeBackend& b2 = *owned2;
+    RtSceneSettings rate;
+    rate.refitFullRateDistance = 4.0f;
+    rate.refitMaxInterval = 8;
+    RtScene rated(std::move(owned2), rate);
+    rated.setPoseUpdater([](RtSourceItem&) { return true; });
+    rated.setViewer(eye);
+    const auto at = [&](uint64_t id, float x, uint64_t rev) {
+        RtSourceItem s = skinned(id, rev); s.world[12] = x; s.hasBounds = true; return s;
+    };
+    for (uint64_t f = 1; f <= 9; ++f) {
+        b2.frame();
+        rated.beginFrame();
+        rated.add(at(1, 1.0f, f));    // near: every frame
+        rated.add(at(2, 20.0f, f));   // ~20 m: every 5 frames
+        CHECK(rated.build());
+    }
+    std::printf("deforming: distance rate refits %d over 8 changed frames (near 8 + far 1)\n", b2.blasRefits);
+    CHECK(b2.blasRefits == 9);
+    // Foliage class: skipped unless settings.foliage.
+    auto owned3 = std::make_unique<FakeBackend>();
+    RtScene grass(std::move(owned3));
+    grass.beginFrame();
+    RtSourceItem blade = source(&model, 5, 0); blade.sourceClass = uint8_t(RtSourceClass::Foliage);
+    grass.add(blade);
+    CHECK(grass.build() && grass.instances().empty() && grass.stats().skippedFoliage == 1);
+    RtSceneSettings withFoliage; withFoliage.foliage = true;
+    grass.setSettings(withFoliage);
+    grass.beginFrame();
+    grass.add(blade);
+    CHECK(grass.build() && grass.instances().size() == 1 && grass.stats().skippedFoliage == 0);
+}
+
 void names() {
     RtDebugView v = RtDebugView::Off;
     CHECK(parseRtDebugView("distance", v) && v == RtDebugView::Distance);
@@ -431,6 +548,7 @@ int main() {
     compactionForcesRebuild();
     distanceSelection();
     budgetAndThrottle();
+    deformingContracts();
     names();
     std::printf("rt_scene_contract: %d checks, %d failures\n", g_checks, g_errors);
     return g_errors ? 1 : 0;

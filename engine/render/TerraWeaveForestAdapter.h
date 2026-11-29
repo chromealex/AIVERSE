@@ -465,6 +465,11 @@ public:
                     0x54eaa75eedc0de11ULL);
                 if (draw.persistentId == 0) draw.persistentId = 1;
                 draw.flags = render::kDrawStatic;
+                // Ray tracing: grass-habit flora is RtSourceClass::Foliage (traced only with
+                // Renderer3D::setRayTracingFoliage); trees and shrubs stay General.
+                if (const auto habit = rootProfiles_.find(batch.speciesId);
+                    habit != rootProfiles_.end() && habit->second.habit == PlantHabit::Grass)
+                    draw.flags |= render::kDrawRtFoliage;
                 // Merged trees: Terra's FloraView distance tier picks the
                 // whole-tree mesh (High=Full, Medium=Reduced, Low=Minimal).
                 // The renderer's projected-size metric is too conservative

@@ -103,6 +103,11 @@ struct RtDrawObject {
     uint32_t firstIndex = 0, indexCount = 0, baseVertex = 0;
     uint32_t row = kRtNoSlot;                // RtScene userId (TLAS custom index); kRtNoSlot = table slot
     bool meshVertices = false;               // 28-byte MeshVertex (Renderer3D meshes) instead of ModelVertex
+    // Bytes per vertex (0 = 28 for meshVertices, else 60). Mesh-layout sources of custom renderers
+    // may use a longer stride with the MeshVertex prefix (position, normal, RGBA8 colour).
+    uint32_t vertexStride = 0;
+    // Mesh-layout lit material (custom renderers): < 0 = defaults (roughness 0.6, metallic 0).
+    float meshRoughness = -1.0f, meshMetallic = -1.0f;
 };
 constexpr uint32_t kRtInstMirrored = 1u, kRtInstMeshVertices = 2u;   // RtInstanceGpu::flags
 struct RtGeometryAddress { uint64_t vertex = 0, index = 0; };

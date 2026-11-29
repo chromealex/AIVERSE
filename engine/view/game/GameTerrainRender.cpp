@@ -18,6 +18,7 @@
 #include "../../platform/Platform.h"
 #include "GameTerrainShaders.h"
 #include "GameTerrainSurface.h"
+#include "engine/render/RtScene.h"
 
 namespace aiverse::game {
 
@@ -1974,6 +1975,49 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         if(!preparedOnly) {
             ++stats_.drawn;
             stats_.triangles += l.indexCount / 3;
+        }
+    }
+    // Hardware ray tracing (RtScene, opt-in): every resident chunk, not only the visible ones, as a
+    // COARSE LOD (reflections of hills out of the frame), streamed with the chunk geometry. Hit
+    // material: the chunk vertex colours (cell-kind colours of the classic tier) lit with the
+    // terrain roughness; splat layers / normal maps are not sampled at hits (documented
+    // simplification). Zero work while the RT scene is off.
+    if (!preparedOnly && r.rayTracingSceneEnabled()) {
+        const int last = int(lodLevels_) - 1;
+        const int wanted = std::min(last, 2);   // CDLOD level 2: 4-cell steps
+        for (size_t ci = 0; ci < chunks_.size(); ++ci) {
+            Chunk& c = chunks_[ci];
+            if (!c.valid || c.lods.empty()) continue;
+            int k = -1;
+            for (int L = std::min(wanted, int(c.lods.size()) - 1); L <= last && L < int(c.lods.size()); ++L)
+                if (c.lods[size_t(L)].indexCount) { k = L; break; }
+            for (int L = std::min(wanted, int(c.lods.size()) - 1); k < 0 && L >= 0; --L)
+                if (c.lods[size_t(L)].indexCount) k = L;
+            if (k < 0) continue;
+            const Lod& l = c.lods[size_t(k)];
+            if (!l.vb.valid() || !l.ib.valid() || l.indexCount < 3 || !l.vertexCount) continue;
+            if (detailOn_ && size_t(k) < c.lastUse.size()) c.lastUse[size_t(k)] = frame_;   // keep the traced LOD resident
+            RtSourceItem src;
+            src.owner = this;
+            src.ownerRevision = c.geoHash;
+            src.objectId = (uint64_t(reinterpret_cast<uintptr_t>(this)) * 0x9E3779B97F4A7C15ull) ^ (uint64_t(ci) << 8) ^ 0x7e77a1u;
+            src.primitive = (uint64_t(l.vb.id) << 32) | l.ib.id;
+            auto& geo = src.geometry;
+            geo.vertexBuffer = l.vb;
+            geo.vertexStride = uint32_t(sizeof(TV));
+            geo.vertexCount = l.vertexCount;
+            geo.indexBuffer = l.ib;
+            geo.indexType = gfx::IndexType::UInt32;
+            geo.indexCount = l.indexCount - l.indexCount % 3;
+            src.mask = gfx::kAccelMaskOpaque;
+            src.vertexLayout = uint8_t(RtVertexLayout::Mesh);   // pos / normal / RGBA8 prefix of TV
+            src.material = &look_;                              // one RT material entry for this terrain
+            src.meshRoughness = look_.pbr ? look_.pbrRoughness : 0.9f;
+            src.meshMetallic = 0.0f;
+            src.hasBounds = true;
+            src.boundsMin[0] = c.bmin.x; src.boundsMin[1] = c.bmin.y; src.boundsMin[2] = c.bmin.z;
+            src.boundsMax[0] = c.bmax.x; src.boundsMax[1] = c.bmax.y; src.boundsMax[2] = c.bmax.z;
+            r.addRayTracingSource(src);   // world-space vertices: identity transform
         }
     }
     if(!preparedOnly)++frame_;

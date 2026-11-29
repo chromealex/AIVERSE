@@ -199,7 +199,7 @@ RtInstanceGpu packInstance(const RtDrawObject& o, uint32_t materialIndex, const 
     const bool blended = o.transparent || (material.flags & kRtMatAlphaBlend) || o.tint.w < 0.99f;
     r.mask = blended ? kRtMaskTransparent : (material.flags & kRtMatAlphaTested) ? kRtMaskAlphaTested : kRtMaskOpaque;
     r.firstIndex = o.firstIndex; r.indexCount = o.indexCount; r.baseVertex = o.baseVertex;
-    r.vertexStride = o.meshVertices ? 28u : 60u;
+    r.vertexStride = o.vertexStride ? o.vertexStride : o.meshVertices ? 28u : 60u;
     r.flags = (det < 0.0f ? kRtInstMirrored : 0u) |   // bit0: mirrored (flip triangle winding at the hit)
               (o.meshVertices ? kRtInstMeshVertices : 0u);
     return r;
