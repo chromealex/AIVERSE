@@ -233,6 +233,7 @@ void Renderer3D::shutdown() {
     checkGpuDevice(*dev_);
     releaseRayTracedReflections();   // RT material tables (deferred buffer destruction)
     rtScene_.reset();   // ray tracing scene: retire BLAS/TLAS before the device idle barrier
+    releaseRayTracingDeform();   // RT pose buffers (deferred destruction)
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
@@ -622,7 +623,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
-    if (rtScene_) rtScene_->beginFrame();   // ray tracing sources of this scene (drawModel, addRayTracingSource)
+    if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
     modelDrawInvocation_=0; // frame-scoped Renderer3D source instance IDs

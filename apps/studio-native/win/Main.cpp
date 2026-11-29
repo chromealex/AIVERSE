@@ -20,6 +20,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include "GameDeviceOverlay.h"
+#include "SurfaceFocus.h"
 #include <dwmapi.h>
 #include <objbase.h>
 #include <shellapi.h>
@@ -148,6 +149,7 @@ struct FloatPane {
     HWND hwnd = nullptr;
     Com<ICoreWebView2Controller> controller;
     Com<ICoreWebView2> web;
+    HWND focus = nullptr; // surface that had keyboard focus when the window was deactivated
     POINT press{};
     bool overMain = false;
     bool moved = false;
@@ -601,8 +603,14 @@ public:
             if (s->controller_) s->controller_->NotifyParentWindowPositionChanged();
             return 0;
         case WM_ACTIVATE:
-            if (LOWORD(wp) == WA_INACTIVE && s->core_) s->core_->gameSuspend();
+            if (LOWORD(wp) == WA_INACTIVE) {
+                s->focus_ = studio::surfaceFocus(h, GetFocus(), s->surfaces_);
+                if (s->core_) s->core_->gameSuspend();
+            }
             break;
+        case WM_SETFOCUS:
+            s->restoreFocus(h, s->focus_, s->controller_.p);
+            return 0;
         case WM_CLOSE:
             if (s->core_ && !s->core_->confirmClose()) return 0;
             s->closeAllFloats(); // reparent Scene/Game back before the owned windows are destroyed
@@ -769,6 +777,12 @@ public:
                          SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
         }
+        case WM_ACTIVATE:
+            if (LOWORD(wp) == WA_INACTIVE) pane->focus = studio::surfaceFocus(h, GetFocus(), s->surfaces_);
+            break;
+        case WM_SETFOCUS:
+            s->restoreFocus(h, pane->focus, pane->controller.p);
+            return 0;
         case WM_CLOSE:
             s->releaseSurfaces(h); // the GPU child must not die with this window
             DestroyWindow(h);
@@ -797,6 +811,12 @@ private:
         if (!target || !PostMessageW(target, kRunTask, 0, LPARAM(task))) delete task;
     }
     void later(std::function<void()> fn) { postTask(main_, std::move(fn)); }
+    // DefWindowProc focuses the frame itself on activation (not while minimized); hand focus on to the
+    // surface that had it, else to the web view, so keys work again after Alt+Tab.
+    void restoreFocus(HWND window, HWND remembered, ICoreWebView2Controller* controller) {
+        if (HWND surface = studio::surfaceFocus(window, remembered, surfaces_)) SetFocus(surface);
+        else if (controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    }
     void fatal(const std::string& message) {
         logLine("AIVERSE Studio: " + message);
         MessageBoxW(main_, widen(message).c_str(), L"AIVERSE Studio", MB_OK | MB_ICONERROR);
@@ -1434,6 +1454,7 @@ private:
     studio::GameDeviceOverlay gameChrome_;
     HWND main_ = nullptr;
     HWND surfaces_[int(studio::StudioSurface::Count)] = {}; // Scene, Game, FX
+    HWND focus_ = nullptr; // surface that had keyboard focus when the main window was deactivated
     Com<ICoreWebView2Controller> controller_;
     Com<ICoreWebView2> web_;
     std::unique_ptr<studio::StudioHost> core_;

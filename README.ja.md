@@ -2,10 +2,21 @@
   <img src="docs/images/aiverse-logo-original.png" alt="AIVERSE" width="480">
 </p>
 
+<p align="center">
+  <img alt="Release 3.1.0" src="https://img.shields.io/badge/release-3.1.0-2ea44f">
+  <img alt="307 agent skills" src="https://img.shields.io/badge/agent%20skills-307-d97757">
+  <img alt="161 libraries" src="https://img.shields.io/badge/libraries-161-6a3de8">
+  <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
+</p>
+
+<p align="center">
+  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-chromealex.github.io%2FAIVERSE-2ea44f?style=for-the-badge"></a>
+</p>
+
 <h3 align="center">あらゆるジャンルのためのゲームエンジン。AI エージェントがコードではなくデータでゲームを作る</h3>
 
 <p align="center">
-  あらゆるジャンル · 完全な RTS / FPS モジュール · 88 のメカニクスライブラリ · 決定論的シミュレーション · 約 190 の MCP ツール · 6 プラットフォーム
+  あらゆるジャンル · 完全な RTS / FPS モジュール · 161 のメカニクスライブラリ · 決定論的シミュレーション · 約 190 の MCP ツール · 6 プラットフォーム
 </p>
 
 <p align="center">
@@ -33,26 +44,29 @@
 
 ---
 
-## スクリーンショット
+## 📸 スクリーンショット
 
 <p align="center">
-  <img src="docs/images/readme/sponza.jpg" alt="Sponza" width="860"><br>
-  <sub>Sponza：PBR、影、アンビエントオクルージョン</sub>
+  <img src="docs/images/readme/museum-atrium.jpg" alt="AIVERSE museum atrium: GI, reflections, volumetric light and a tree" width="860">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/sponza-light-shafts.png" alt="Sponza light shafts" width="860"><br>
-  <sub>霧の中の光芒：オフ / オン</sub>
+  <img src="docs/images/readme/sponza-night.jpg" alt="Sponza at night: PBR materials, particles and light" width="420">
+  <img src="docs/images/readme/planets-coasts.jpg" alt="Spherical planet with generated coastlines" width="420">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/city-roads.jpg" alt="City" width="860"><br>
-  <sub>エージェントが <code>aiverse-roads</code> と <code>aiverse-city-blocks</code> スキルで作った街：スプライン道路、横断歩道、街区</sub>
+  <img src="docs/images/readme/rts-fps-campaign.png" alt="Campaign encounter: RTS HUD and first-person view" width="420">
+  <img src="docs/images/readme/nereid-river.jpg" alt="River with reflections and fog" width="420">
+</p>
+
+<p align="center">
+  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the aiverse-roads and aiverse-city-blocks skills" width="860">
 </p>
 
 ---
 
-## 概要
+## ✨ 概要
 
 **AIVERSE** は、ひとつの目的のためにゼロから書かれた C++20 エンジンです。**どんなジャンル**のゲームも、
 一からプログラミングするのではなく、**記述する**だけで作れるようにすること。
@@ -69,7 +83,7 @@
 
 ---
 
-## なぜ必要か
+## 💡 なぜ必要か
 
 ゲーム作りを難しくしているのはグラフィックではありません。難しいのはその下にあるもの、つまり移動、戦闘、AI、
 ネットワーク、バランス、成長要素です。汎用エンジンはレンダラーを提供し、残りはすべてあなた任せです。
@@ -77,7 +91,7 @@ AIVERSE はメカニクスそのものを提供し、エージェントがゲー
 
 | 課題 | AIVERSE の解決策 |
 |---|---|
-| **汎用エンジンはゲームプレイを提供しない。** Unity、Unreal、Godot はレンダリングと物理を提供しますが、大群の経路探索、コンボとパリィのある戦闘、敵 AI、ターン順、カードのルール、経済は、どのスタジオも数か月かけて自作しています。 | メカニクスがエンジンの構成要素です。完全な RTS / FPS モジュールに加え、他ジャンル向けの 88 の決定論的ライブラリ。データで設定し、足りなければ Lua やプロジェクト独自の C++ で拡張します。 |
+| **汎用エンジンはゲームプレイを提供しない。** Unity、Unreal、Godot はレンダリングと物理を提供しますが、大群の経路探索、コンボとパリィのある戦闘、敵 AI、ターン順、カードのルール、経済は、どのスタジオも数か月かけて自作しています。 | メカニクスがエンジンの構成要素です。完全な RTS / FPS モジュールに加え、他ジャンル向けの 161 の決定論的ライブラリ。データで設定し、足りなければ Lua やプロジェクト独自の C++ で拡張します。 |
 | **従来のエンジンは AI エージェントに向いていない。** バイナリのシーン、すべてが GUI 経由、素早いフィードバックがない。エージェントは手探りで作業することになります。 | プロジェクトは読めるテキストファイルです。約 190 の MCP ツールがマップ、ルール、地形、UI、エフェクト、ライティング、ビルドをカバー。エージェントは結果を自分で検証できます。ボット対戦、合否判定付きシナリオ、バランス表、「did you mean…」と提案するルールリンター、スクリーンショット。 |
 | **マルチプレイは同期ズレとの終わりなき戦い。** `float` がひとつあるだけで、iPhone と Android の対戦はずれていきます。 | シミュレーションはどこでもビット単位で同一です。浮動小数点ではなく固定小数点、独自の乱数生成器、チェックサム。CI はプッシュのたびに Linux x64/ARM64、Windows、macOS の対戦結果を照合します。ネットワークに流れるのはコマンドだけ。ロールバック付きロックステップと、マッチメイキングとリプレイ判定を備えたサーバーがあります。 |
 | **モバイル GPU は非力なのに、ゲームは美しくなければならない。** | 影、パーティクル、地形、ポストエフェクトなど、負荷の高い機能はすべて品質レベルを持ち、古い Mali や Adreno から Apple Silicon まで GPU に合わせて自動調整されます。 |
@@ -87,7 +101,7 @@ AIVERSE はメカニクスそのものを提供し、エージェントがゲー
 
 ---
 
-## あらゆるジャンル
+## 🧭 あらゆるジャンル
 
 2 つのジャンルには、エディター、ボット、テンプレートを備えた完全なエンジンモジュールがあります。それ以外は
 メカニクスライブラリを組み合わせて作ります。どのライブラリも決定論的でテスト済み、セーブ/復元に対応し、
@@ -109,12 +123,12 @@ AIVERSE はメカニクスそのものを提供し、エージェントがゲー
 | **レース、乗り物** | `vehicle-controllers`：車（トルク、ギア、トラクション、ドリフト）、戦車、ホバークラフト、飛行機、座席、ダメージゾーン；レースセッション：スターティンググリッド、カウントダウン、順番どおりのチェックポイント、周回、順位、逆走、レースボット；どのプロジェクトでも使えるマップの `race` ブロック、共通 HUD とチェイスカメラ、テンプレート 2 個 |
 | **あらゆるモバイルゲーム** | `aiverse::meta` と LiveOps、チュートリアル、UI 画面、ストアと広告のプラグイン |
 
-スポーツゲーム、ボート、ピットストップ、ペナルティはまだ[ロードマップ](docs/genre-mechanics-roadmap.md)上にあります。ライブラリの全一覧：
+ボートとピットストップはまだ[ロードマップ](docs/genre-mechanics-roadmap.md)上にあります。スポーツのルールは `sports-rules` で提供されています。ライブラリの全一覧：
 [`libraries/catalog.json`](libraries/catalog.json) と[ジャンルパッケージ](docs/mechanics-packages.md)。
 
 ---
 
-## 仕組み
+## ⚙️ 仕組み
 
 ```mermaid
 flowchart LR
@@ -148,7 +162,7 @@ flowchart LR
 
 ---
 
-## Unity からの移行
+## 🔁 Unity からの移行
 
 インポーターに Unity プロジェクトを指定すると、AIVERSE のプロジェクトができあがります。アセット、シーン、パラメーターは自動で移行され、それ以外はレポートにまとめられ、エージェントが MCP 経由で移行を仕上げます。エディターの **プロジェクト → エンジンプロジェクトをインポート**、MCP の `port_scan` / `port_import` / `port_report` / `port_resolve` からも使えます。
 
@@ -173,7 +187,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 ---
 
-## すぐに使えるテンプレート
+## 🎮 すぐに使えるテンプレート
 
 どのテンプレートもボット付きで完全にプレイ可能なゲームです。エディターで開いてすぐに改造できます。
 
@@ -191,7 +205,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 ---
 
-## 中身
+## 🧩 中身
 
 <table>
 <tr>
@@ -200,7 +214,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 **ゲームプレイ**
 - 固定小数点の ECS シミュレーション、リプレイ、ロールバック用スナップショット
 - ジャンルモジュール：RTS（経済、建設、軍勢、AI）と FPS（権威サーバー、大規模ワールド）
-- 88 のライブラリ：移動、戦闘、武器、知覚、会話、ターン、カード、パズル、ラン、リズム、生産
+- 161 のライブラリ：移動、戦闘、武器、知覚、会話、ターン、カード、パズル、ラン、リズム、生産
 - 経路探索：A\*、HPA\*、フローフィールド、ナビメッシュ、ORCA/RVO2
 - 傾斜と視線を考慮した地形、最大 2048² のマップ、球体の惑星
 - トリガー、Lua 5.4、ネイティブ C++ モジュール
@@ -245,7 +259,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 ---
 
-## クイックスタート
+## 🚀 クイックスタート
 
 **1. エンジンをビルドする**（macOS。Xcode と CMake が必要）：
 
@@ -291,7 +305,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 
 ---
 
-## ステータス
+## 📊 ステータス
 
 エンジンは活発に開発中です。検証済みの項目：
 
@@ -306,7 +320,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 
 ---
 
-## ドキュメント
+## 📚 ドキュメント
 
 リファレンス文書は英語です。概要、ゲーム作成ウィザード、Unity からの移行、ジャンルパッケージは日本語でも読めます。
 
@@ -325,7 +339,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [AGENTS.md](AGENTS.md) | エンジン本体を変更するエージェント向けのルール |
 | [Unity からの移行](docs/ja/engine-import.md) | シーン、プレハブ、アセットのインポートと、エージェントによるロジックの移植 |
 
-## ライセンス
+## 📄 ライセンス
 
 [MIT](LICENSE)。サードパーティのライブラリは `third_party/` にそれぞれのライセンスとともに置かれています
 （MIT、MIT-0、BSD、ISC、zlib、OFL、CC0、CC-BY など）。商用ゲームのオリジナルアセットは含まれていません。

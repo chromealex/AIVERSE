@@ -1,4 +1,33 @@
 cmake_minimum_required(VERSION 3.22)
+# Xcode refuses a deployment target below the minimum of its SDK, and then compiler detection
+# fails with "No CMAKE_C_COMPILER could be found". Presets and the packager ask for an old
+# target on purpose; keep it wherever the installed SDK still accepts it, raise it otherwise.
+if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(_aiverse_sdk "${CMAKE_OSX_SYSROOT}")
+    if(NOT _aiverse_sdk)
+        set(_aiverse_sdk macosx)
+        if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+            set(_aiverse_sdk iphoneos)
+        endif()
+    endif()
+    if(NOT IS_DIRECTORY "${_aiverse_sdk}")
+        execute_process(COMMAND xcrun --sdk "${_aiverse_sdk}" --show-sdk-path
+            OUTPUT_VARIABLE _aiverse_sdk OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    endif()
+    if(EXISTS "${_aiverse_sdk}/SDKSettings.json")
+        file(READ "${_aiverse_sdk}/SDKSettings.json" _aiverse_sdk_settings)
+        string(JSON _aiverse_sdk_platform ERROR_VARIABLE _aiverse_sdk_error
+            GET "${_aiverse_sdk_settings}" DefaultProperties PLATFORM_NAME)
+        if(NOT _aiverse_sdk_error)
+            string(JSON _aiverse_sdk_minimum ERROR_VARIABLE _aiverse_sdk_error
+                GET "${_aiverse_sdk_settings}" SupportedTargets "${_aiverse_sdk_platform}" MinimumDeploymentTarget)
+        endif()
+        if(NOT _aiverse_sdk_error AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS _aiverse_sdk_minimum)
+            message(STATUS "Deployment target ${CMAKE_OSX_DEPLOYMENT_TARGET} is below the minimum of ${_aiverse_sdk}; using ${_aiverse_sdk_minimum}")
+            set(CMAKE_OSX_DEPLOYMENT_TARGET "${_aiverse_sdk_minimum}" CACHE STRING "Minimum OS version the build runs on" FORCE)
+        endif()
+    endif()
+endif()
 project(AIVERSE VERSION 3.1.0 LANGUAGES C CXX)
 # Apple ld: the same static library listed twice in a link line is harmless (CMake repeats them for dependencies)
 if(APPLE)
@@ -1323,6 +1352,7 @@ set(AIVERSE_RUNTIME_SRC
     engine/render/Renderer3DRayTracing.cpp
     engine/render/RtScene.cpp
     engine/render/RtReflections.cpp
+    engine/render/RtDeform.cpp
     engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
@@ -1439,6 +1469,16 @@ if(AIVERSE_VULKAN)
         target_link_libraries(aiverse_rt_hit_lighting_vulkan_test PRIVATE aiverse_runtime)
         add_test(NAME rt_hit_lighting_vulkan COMMAND aiverse_rt_hit_lighting_vulkan_test)
         set_tests_properties(rt_hit_lighting_vulkan PROPERTIES SKIP_RETURN_CODE 77)
+        # RT dynamic geometry (skinning / morph pose buffers + BLAS refit, refit budget, trees, foliage
+        # switch, custom renderer providers) and terrain chunks in the TLAS + mirror over terrain.
+        add_executable(aiverse_rt_dynamic_geometry_vulkan_test tests/render/rt_dynamic_geometry_vulkan.cpp)
+        target_link_libraries(aiverse_rt_dynamic_geometry_vulkan_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_dynamic_geometry_vulkan COMMAND aiverse_rt_dynamic_geometry_vulkan_test)
+        set_tests_properties(rt_dynamic_geometry_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render;RT")
+        add_executable(aiverse_rt_terrain_vulkan_test tests/render/rt_terrain_vulkan.cpp)
+        target_link_libraries(aiverse_rt_terrain_vulkan_test PRIVATE aiverse_runtime aiverse_game_view)
+        add_test(NAME rt_terrain_vulkan COMMAND aiverse_rt_terrain_vulkan_test)
+        set_tests_properties(rt_terrain_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render;RT;Prisma")
         set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan rt_hit_lighting_vulkan PROPERTIES LABELS "Render;RT;Prisma")
         add_executable(aiverse_lighting_vulkan_compute_shader tests/render/lighting_vulkan_compute_shader.cpp)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
@@ -1537,7 +1577,12 @@ add_library(aiverse_runtime OBJECT ${AIVERSE_RUNTIME_SRC})
 # Packaged clients link an archive of the runtime objects. The linker extracts
 # only translation units needed by the client, while editor and test targets
 # keep the existing complete OBJECT runtime contract.
-add_library(aiverse_client_runtime STATIC $<TARGET_OBJECTS:aiverse_runtime>)
+# The Xcode generator creates no archive for a library that has only another target's objects,
+# so the archive gets one source of its own.
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aiverse_client_runtime_archive.cpp"
+    CONTENT "extern const char aiverseClientRuntimeArchive[] = \"aiverse_client_runtime\";\n")
+add_library(aiverse_client_runtime STATIC $<TARGET_OBJECTS:aiverse_runtime>
+    "${CMAKE_CURRENT_BINARY_DIR}/aiverse_client_runtime_archive.cpp")
 target_link_libraries(aiverse_client_runtime PUBLIC
     "$<TARGET_PROPERTY:aiverse_runtime,INTERFACE_LINK_LIBRARIES>")
 # The archive must carry every usage requirement of the runtime, not only its
@@ -2178,7 +2223,7 @@ if(AIVERSE_BUILD_TESTS)
     # view.entity_fx draw tests: the 3D renderer against a recording gfx::Device (no GPU; platform stubs in tests.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/Renderer3D.cpp engine/render/Renderer3DModels.cpp engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)   # agent-lightbake
     target_sources(aiverse_tests PRIVATE engine/ui/UiLua.cpp)    # UI Lua sandbox (no RmlUi)
@@ -4033,6 +4078,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     add_test(NAME skill_routing COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/skills/catalog_test.py)
     add_test(NAME skill_audit COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/skills/audit.py --strict)
     add_test(NAME genre_free_engine COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/genre/check_engine_genre_free.py ${CMAKE_CURRENT_SOURCE_DIR})   # NO GENRE SPLIT: no Rts/Fps names in engine code
+    add_test(NAME msvc_string_limits COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/msvc/check_string_limits.py ${CMAKE_CURRENT_SOURCE_DIR})   # C2026: no string literal piece over 16380 bytes
     # tools behind workflow skills (skills/ai/aiverse-bots-tune, verification/aiverse-determinism-triage, aiverse-visual-qa)
     add_test(NAME tool_bot_sweep COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bots/test_sweep.py)
     add_test(NAME tool_determinism_diff COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/determinism/test_diff.py)
@@ -5549,6 +5595,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             lighting_gpu_bridge
             lighting_gi_cascades
             lighting_gi_scrolling
+            gi_attention_claim
             lighting_luma_mobile_fallback
             lighting_model_gi_shader_contract
             lighting_terrain_gi_shader_contract)

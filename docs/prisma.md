@@ -4444,6 +4444,9 @@ hit (optional shadow ray). The composite **replaces** the environment specular t
 (environment specular radiance) written by the same opaque model pass as MRT attachments 2/3 (specular
 G-buffer, `SurfaceGBuffer.h`). Rays that miss keep the raster environment, so nothing is added twice.
 
+TLAS contents beyond rigid models (characters through pose buffers + BLAS refit, terrain chunks, trees and
+grass, custom renderers): `docs/rt-dynamic-geometry.md`.
+
 ```json
 "postfx": {"hdr": "on", "effects": [
   {"type": "screenSpaceReflections", "intensity": 1.0, "surfaceGBuffer": 1},

@@ -4,6 +4,7 @@
 #include "GiGpuChunkBvhCache.h"
 #include "GiGpuPagedBvhArena.h"
 #include "GiGpuResidencyPlanner.h"
+#include <functional>
 #include <algorithm>
 #include <array>
 #include <exception>
@@ -265,7 +266,7 @@ public:
         inFlight_.clear();pendingFence_=0;
         if(!pendingProbes())converged_=true;
     }
-    bool updateFrame(float3 focus,size_t maxProbes=32) {
+    bool updateFrame(float3 focus,size_t maxProbes=32,const std::function<float(float3)>& attention={}) {
         poll();
         if(!ready() || !scene_ || !geometryCurrent_ || !lightsCurrent_ || !environmentCurrent_ || blocked_ ||
            !canMutate(config_.scroll))return false;
@@ -276,7 +277,7 @@ public:
         // A clear submitted above shares this frame's fence and job-free
         // completion; the trace uses its own job buffer.
         auto& scheduler=levels_[size_t(level)];
-        auto jobs=scheduler.claim(std::min(maxProbes,GiGpuSmallScene::kMaxJobs),focus);
+        auto jobs=scheduler.claim(std::min(maxProbes,GiGpuSmallScene::kMaxJobs),focus,attention);
         if(jobs.empty())return false;
         auto atlasJobs=jobs;
         for(auto& job:atlasJobs)job.index+=offsets_[size_t(level)];

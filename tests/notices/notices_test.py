@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -109,6 +110,10 @@ aiverse_package_notices(game)
             run('cmake', '--build', str(build), '--target', 'game')
             target = build / ('game.app/Contents/Resources/THIRD_PARTY_NOTICES.txt' if platform in ('macos', 'ios') else 'THIRD_PARTY_NOTICES.txt')
             self.assertIn('fixture version one', target.read_text())
+            # make compares whole seconds (GNU Make 3.81 on macOS): a notice regenerated in the
+            # second the bundle copy was made does not look newer. Edit the license after it.
+            while int(time.time()) <= int(target.stat().st_mtime):
+                time.sleep(0.05)
             (source / 'LICENSE').write_text('fixture version two\n')
             run('cmake', '--build', str(build), '--target', 'game')
             self.assertIn('fixture version two', target.read_text())

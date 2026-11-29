@@ -58,6 +58,7 @@ namespace strata {
 
 class GiMainGpuBridge;
 class RtScene;                          // hardware ray tracing scene (RtScene.h)
+class RtDeform;                         // RT pose buffers of deforming geometry (RtDeform.h)
 enum class RtDebugView : uint8_t;       // RtScene.h
 struct RtSourceItem;                    // RtScene.h
 class GiMainCpuBridge; // optional per-scene CPU-bounced-light producer
@@ -395,6 +396,9 @@ enum DrawFlags : uint32_t {
     kDrawKeepShadow = 64, // preserve opaque shadow casting while the camera image fades
     kDrawWaterSurface = 256, // opt-in NEREID water shader at arbitrary world Y; not a genre flag
     kDrawNereidCascade = 512, // opt-in vertically flowing water; never a planar reflection source
+    // Ray tracing source class Foliage (grass, flowers, dense small plants): traced only with
+    // Renderer3D::setRayTracingFoliage(true). No effect on rasterization.
+    kDrawRtFoliage = 1024,
 };
 
 struct ModelRenderStats {
@@ -1435,6 +1439,27 @@ public:
     // stay alive (and uploaded) until unregistered; releasing a Model through
     // invalidateModelCachesFor drops its registrations.
     void registerRayTracingModel(uint64_t objectId, const Model* model, const mat4& world);
+    // Skinned / morphed / baked-animation draws and compute vertex streams (VIVID) are traced
+    // through per-object pose buffers (RtDeform, compute) and updatable BLAS refit when the pose
+    // changed. Budget: refits per frame, full rate within fullRateDistance (else every
+    // ceil(d / fullRateDistance) frames, at most maxInterval), rebuild after rebuildAfterRefits.
+    void setRayTracingRefitBudget(uint32_t maxRefitsPerFrame, float fullRateDistance = 16.0f,
+                                  uint32_t maxInterval = 8, uint32_t rebuildAfterRefits = 120) {
+        rtMaxRefits_ = maxRefitsPerFrame; rtRefitDistance_ = fullRateDistance;
+        rtRefitInterval_ = maxInterval; rtRebuildAfter_ = rebuildAfterRefits;
+    }
+    // Grass / small plants (kDrawRtFoliage draws, RtSourceClass::Foliage sources): off by default.
+    void setRayTracingFoliage(bool on) { rtFoliage_ = on; }
+    bool rayTracingFoliage() const { return rtFoliage_; }
+    // Custom renderers (terrain, voxel chunks, planets...): a provider is called once per frame,
+    // only while the RT scene is on, right before the TLAS build; it adds its sources with
+    // addRayTracingSource (frame-scoped). Registered once; removeRayTracingProvider before the
+    // provider's owner dies. Zero cost while RT is off. See docs/rt-dynamic-geometry.md.
+    using RtSourceProvider = std::function<void(Renderer3D&)>;
+    void addRayTracingProvider(uint64_t id, RtSourceProvider provider) { if (id && provider) rtProviders_[id] = std::move(provider); }
+    void removeRayTracingProvider(uint64_t id) { rtProviders_.erase(id); }
+    size_t rayTracingProviders() const { return rtProviders_.size(); }
+    const RtDeform* rayTracingDeform() const { return rtDeform_.get(); }
     void registerRayTracingMesh(uint64_t objectId, const Mesh* mesh, const mat4& world);
     void unregisterRayTracingObject(uint64_t objectId) { rtRegistered_.erase(objectId); }
     size_t rayTracingRegisteredObjects() const { return rtRegistered_.size(); }
@@ -2357,6 +2382,16 @@ private:
     std::unordered_map<uint64_t, RtRegisteredObject> rtRegistered_;
     float rtDistance_ = 64.0f;
     bool rtWholeScene_ = false;
+    bool rtFoliage_ = false;
+    uint32_t rtMaxRefits_ = 32, rtRefitInterval_ = 8, rtRebuildAfter_ = 120;
+    float rtRefitDistance_ = 16.0f;
+    std::shared_ptr<RtDeform> rtDeform_;                 // created with the RT scene
+    std::map<uint64_t, RtSourceProvider> rtProviders_;
+    bool rtProvidersCalled_ = false;                     // once per scene (render() may run twice)
+    std::unordered_map<const Model*, uint32_t> rtPoseOrdinals_;   // per frame: draws without persistentId
+    bool updateRayTracingPose(RtSourceItem& item);
+    void beginRayTracingFrame();        // beginScene: RT sources + pose jobs of this scene
+    void releaseRayTracingDeform();     // shutdown / scene off: pose buffers and the deform kernel
     void collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient = false);
     void collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint);
     void applyRayTracingEnvironment();   // AIVERSE_RT_SCENE / AIVERSE_RT_DEBUG (any app, at init)

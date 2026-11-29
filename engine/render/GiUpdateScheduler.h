@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -119,6 +120,13 @@ public:
     // a continuously changing near field from starving remote dirty cells.
     // All tie breaks are stable lattice indices, regardless of container iteration.
     std::vector<GiProbeTicket> claim(size_t budget, float3 focus) {
+        return claim(budget, focus, std::function<float(float3)>{});
+    }
+
+    // Attention-weighted claim. weight(position) is the probe's importance (any finite value; higher is
+    // first). Order: weight descending, then distance to focus, then lattice index. An empty function
+    // keeps the nearest-to-focus order of the overload above exactly.
+    std::vector<GiProbeTicket> claim(size_t budget, float3 focus, const std::function<float(float3)>& weight) {
         if (!finite(focus)) throw std::invalid_argument("nonfinite GI focus");
         std::vector<GiProbeTicket> result;
         if (budget == 0 || !configured()) return result;
@@ -133,9 +141,19 @@ public:
             const double dx = double(p.x) - focus.x, dy = double(p.y) - focus.y, dz = double(p.z) - focus.z;
             return dx * dx + dy * dy + dz * dz;
         };
+        std::vector<float> importance;
+        if (weight) {
+            importance.assign(slots_.size(), 0.0f);
+            for (const uint32_t id : candidates) {
+                const float w = weight(position(id));
+                importance[id] = std::isfinite(w) ? w : 0.0f;
+            }
+        }
         const auto closer = [&](uint32_t a, uint32_t b) {
             if (oldestFirst && slots_[a].revision != slots_[b].revision)
                 return slots_[a].revision < slots_[b].revision;
+            if (weight && importance[a] != importance[b])
+                return importance[a] > importance[b];
             const double da = distance2(a), db = distance2(b);
             return da == db ? a < b : da < db;
         };

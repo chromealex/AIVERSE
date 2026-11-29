@@ -38,21 +38,34 @@ def esc(text):
 
 
 ROOT_LANG = 'en'  # language served at the site root
+# Site languages in menu order: the same set as the README translations.
+SITE_LANGS = ('en', 'ru', 'zh-CN', 'ja', 'ko', 'es', 'pt-BR', 'de', 'fr')
+LANG_NAMES = {'en': 'English', 'ru': 'Русский', 'zh-CN': '简体中文', 'ja': '日本語', 'ko': '한국어',
+              'es': 'Español', 'pt-BR': 'Português', 'de': 'Deutsch', 'fr': 'Français'}
+
+
+def lang_suffix(lang):
+    """Key suffix of a translated data field: nameEn, nameDe, nameZhCN, namePtBR."""
+    head, _, tail = lang.partition('-')
+    return head.capitalize() + tail.upper()
 
 
 class Ctx:
     def __init__(self, lang, strings, langs):
         self.lang = lang
         self.T = strings
-        # The site root is English; every other language lives in its own folder (ru/).
+        # The site root is English; every other language lives in its own folder (ru/, de/, zh-CN/...).
         self.B = '' if lang == ROOT_LANG else '../'
-        self.other = 'ru' if lang == ROOT_LANG else ROOT_LANG
         self.langs = langs
         self.rel = {'released': set(), 'next': ''}
 
     def loc(self, obj, key):
-        if self.lang != 'ru':
-            v = obj.get(key + self.lang.capitalize())
+        # Data is written in Russian with English translations (key + "En"). Other languages use
+        # their own field when it exists and fall back to English, then to the original.
+        if self.lang == 'ru':
+            return obj.get(key)
+        for k in dict.fromkeys((key + lang_suffix(self.lang), key + 'En')):
+            v = obj.get(k)
             if v:
                 return v
         return obj.get(key)
@@ -60,12 +73,38 @@ class Ctx:
     def media(self, src):
         return f'{self.B}media/{src}'
 
-    def other_href(self, page):
-        return (f'{self.other}/{page}' if self.lang == ROOT_LANG else f'../{page}')
+    def lang_href(self, lang, page):
+        """Link from this language's copy of page to the same page in another language."""
+        target = page if lang == ROOT_LANG else f'{lang}/{page}'
+        return target if self.lang == ROOT_LANG else f'../{target}'
+
+    def hreflangs(self, page):
+        return '\n'.join(f'<link rel="alternate" hreflang="{l}" href="{self.lang_href(l, page)}">'
+                         for l in self.langs)
+
+    def lang_menu(self, page):
+        items = ''.join(
+            f'<li><a href="{self.lang_href(l, page)}" hreflang="{l}" lang="{l}"'
+            + (' aria-current="true"' if l == self.lang else '') + f'>{LANG_NAMES[l]}</a></li>'
+            for l in self.langs)
+        return (f'<details class="lang-menu"><summary aria-label="{esc(self.T.get("langMenu", "Language"))}">'
+                '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+                'aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9'
+                'c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg>'
+                f'<span>{esc(self.lang.split("-")[0].upper())}</span></summary><ul>{items}</ul></details>'
+                '<script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]")'
+                '.forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});'
+                'document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll('
+                '"details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>')
 
     def fmt_date(self, iso):
         y, m, d = iso.split('-')
-        return f'{int(d)}.{m}.{y}' if self.lang == 'ru' else f'{self.T["months"][int(m) - 1][:3]} {int(d)}, {y}'
+        if self.lang == 'ru':
+            return f'{int(d)}.{m}.{y}'
+        fmt = self.T.get('dateFmt')
+        if fmt:
+            return fmt.format(y=y, m=int(m), mm=m, d=int(d), M=self.T['months'][int(m) - 1])
+        return f'{self.T["months"][int(m) - 1][:3]} {int(d)}, {y}'
 
     def fmt_target(self, target):
         if not target:
@@ -84,8 +123,8 @@ def fill_tokens(text, ctx, page):
     for k, v in ctx.T.items():
         if isinstance(v, str):
             text = text.replace('{{' + k + '}}', v)
-    text = text.replace('{{B}}', ctx.B).replace('{{lang}}', ctx.lang).replace('{{otherLang}}', ctx.other)
-    return text.replace('{{OTHER_HREF}}', ctx.other_href(page))
+    text = text.replace('{{B}}', ctx.B).replace('{{lang}}', ctx.lang)
+    return text.replace('{{HREFLANGS}}', ctx.hreflangs(page)).replace('{{LANG_MENU}}', ctx.lang_menu(page))
 
 
 def render_page(layout, ctx, page, title, desc, content, nav=None, script='', main_class=''):

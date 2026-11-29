@@ -38,6 +38,12 @@ void rtDrawObjectsFromScene(const RtScene& scene, std::vector<rt::RtDrawObject>&
             const bool own = r.materialIndex >= 0 && size_t(r.materialIndex) < o.model->materials.size() &&
                              &o.model->materials[size_t(r.materialIndex)] == o.material;
             o.materialIndex = own ? r.materialIndex : -1;   // overrides are keyed by the Material object
+        } else {
+            // Custom renderers may give their mesh material an identity (one table entry per pointer);
+            // never dereferenced for mesh-layout sources.
+            o.material = static_cast<const Material*>(r.material);
+            o.meshRoughness = r.meshRoughness;
+            o.meshMetallic = r.meshMetallic;
         }
         // Row-major 3x4 -> column-major 4x4 (mat4::m[c * 4 + r]).
         for (int row = 0; row < 3; ++row)
@@ -48,6 +54,7 @@ void rtDrawObjectsFromScene(const RtScene& scene, std::vector<rt::RtDrawObject>&
         o.vertexBuffer = r.geometry.vertexBuffer;
         o.indexBuffer = r.geometry.indexBuffer;
         const uint32_t stride = std::max<uint32_t>(r.geometry.vertexStride, 1u);
+        if (o.meshVertices && r.geometry.vertexStride != 28u) o.vertexStride = r.geometry.vertexStride;
         o.baseVertex = uint32_t(r.geometry.vertexOffset / stride);
         o.firstIndex = uint32_t(r.geometry.indexOffset / sizeof(uint32_t));
         o.indexCount = r.geometry.indexCount;
@@ -59,8 +66,8 @@ rt::RtMaterialSource rtDrawObjectMaterial(const rt::RtDrawObject& o) {
     if (!o.meshVertices && o.model && o.material) return rt::materialSource(*o.model, *o.material);
     // Renderer3D meshes: lit vertex-coloured surfaces; the draw tint is per instance.
     rt::RtMaterialSource s;
-    s.constants.roughness = 0.6f;
-    s.constants.metallic = 0.0f;
+    s.constants.roughness = o.meshRoughness >= 0.0f ? std::min(o.meshRoughness, 1.0f) : 0.6f;
+    s.constants.metallic = o.meshMetallic >= 0.0f ? std::min(o.meshMetallic, 1.0f) : 0.0f;
     s.constants.flags = rt::kRtMatVertexColors;
     return s;
 }

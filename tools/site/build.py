@@ -185,7 +185,8 @@ def check_entry(path, systems):
 
 
 def feature_article(sid, fid, lang='ru'):
-    f = FEATURES / sid / (f'{fid}.en.md' if lang == 'en' else f'{fid}.md')
+    """The article in lang: <id>.md is Russian, <id>.en.md English, <id>.<lang>.md any other language."""
+    f = FEATURES / sid / (f'{fid}.md' if lang == 'ru' else f'{fid}.{lang}.md')
     return f if f.is_file() else None
 
 
@@ -430,9 +431,9 @@ def check_releases():
 
 from render import (Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
                     release_chip, releases_page, render_page, roadmap_page, showcase_html, system_page,
-                    systems_html, core_html, fill_tokens)
+                    systems_html, core_html, fill_tokens, SITE_LANGS)
 
-LANGS = ('ru', 'en')
+LANGS = SITE_LANGS
 DOCS_MANIFEST = SITE / 'docs.json'
 
 
@@ -615,7 +616,8 @@ def cmd_build(args):
             for it in s['includes']:
                 if not (it.get('id') and (it.get('article') or it.get('media'))):
                     continue
-                md = feature_article(s['id'], it['id'], lang) or feature_article(s['id'], it['id'])
+                md = (feature_article(s['id'], it['id'], lang) or feature_article(s['id'], it['id'], 'en')
+                      or feature_article(s['id'], it['id']))
                 body_html = ''
                 if md is not None:
                     text = md.read_text(encoding='utf-8')
@@ -638,7 +640,7 @@ def cmd_build(args):
                             return f'docs-{doc_pages[target]}.html{tail}'
                         return f'{manifest["repoBlob"]}/{target}{tail}'
                     body_html = Converter(link, image).convert(text)
-                    if lang == 'en' and md.name.endswith('.md') and not md.name.endswith('.en.md'):
+                    if lang != 'ru' and md.name == f'{it["id"]}.md':
                         body_html = f'<p class="doc-note">{esc(T["incRuOnly"])}</p>' + body_html
                 name = f'system-{s["id"]}-{it["id"]}.html'
                 (d / name).write_text(render_page(
