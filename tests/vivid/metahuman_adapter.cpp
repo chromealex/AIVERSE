@@ -67,6 +67,20 @@ int main(){
         check(vivid::hideMetaHumanMaterials(c,r)==1&&c.materials[2].baseColor.w==0&&!c.materials[2].castShadow,"eye shell not hidden");
         check(vivid::applyMetaHumanMaterialSpec(c,Json::parse("[]"),look)==0,"malformed spec accepted");
     }
+    {   // Unskinned groom cards attach to the head joint keeping their bind; blended cards become masked.
+        render::Model g;
+        auto add=[&](const char* name,int parent,render::float3 t){render::Node n;n.name=name;n.parent=parent;n.t=t;g.nodes.push_back(n);};
+        add("root",-1,{0,0,0});add("head",0,{0,1.6f,0});add("Hair_S_Casual_CardsMesh_Group0_LOD0",-1,{0.1f,1.7f,0});
+        add("Body",-1,{0,0,0});
+        render::MeshDef hm;hm.name="Hair_S_Casual_CardsMesh_Group0_LOD0";g.meshes.push_back(hm);g.nodes[2].mesh=0;
+        render::MeshDef bm;bm.name="Body";g.meshes.push_back(bm);g.nodes[3].mesh=1;
+        render::Material hair;hair.name="Hair_S_Casual_CardsMesh_Group0_LOD0_CardMat";hair.alpha=render::AlphaMode::Blend;g.materials.push_back(hair);
+        g.finalize();
+        check(vivid::bindMetaHumanGrooms(g)==1&&g.nodes[2].parent==1&&g.nodes[3].parent==-1,"hair card not attached to the head");
+        check(std::fabs(g.bindWorld[2].at(0,3)-0.1f)<1e-5f&&std::fabs(g.bindWorld[2].at(1,3)-1.7f)<1e-5f,"card bind moved");
+        check(vivid::bindMetaHumanGrooms(g)==0,"attached twice");
+        check(vivid::maskMetaHumanCards(g)==1&&g.materials[0].alpha==render::AlphaMode::Mask,"card not alpha-tested");
+    }
     render::Model plain;render::Node hips{};hips.name="Hips";plain.nodes.push_back(hips);render::MeshDef x;x.name="Body";plain.meshes.push_back(x);
     check(!vivid::adaptMetaHuman(plain).detected,"non-MetaHuman detected");
     if(const char* list=std::getenv("AIVERSE_METAHUMAN_SAMPLES")) {

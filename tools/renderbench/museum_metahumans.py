@@ -118,7 +118,12 @@ def main():
                     shutil.copy2(folder / side, dst_dir / side)
             for f in incoming.glob("LICENSE*"):
                 shutil.copy2(f, out / f.name)
-            entry = {"name": name, "model": str(dst), "source": str(src), "sha256": sha256(src)}
+            doc = gltf_json(dst)
+            ys = [doc["accessors"][p["attributes"]["POSITION"]].get("max", [0, 0, 0])[1]
+                  for m in doc.get("meshes", []) for p in m.get("primitives", []) if "POSITION" in p.get("attributes", {})]
+            height = max(ys) if ys else 0.0
+            entry = {"name": name, "model": str(dst), "source": str(src), "sha256": sha256(src),
+                     "height": round(height * (0.01 if height > 20 else 1.0), 3)}
             if (dst_dir / "mh_materials.json").is_file():
                 entry["materials"] = str(dst_dir / "mh_materials.json")
             packages.append(entry)

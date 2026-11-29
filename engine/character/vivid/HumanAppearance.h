@@ -34,7 +34,7 @@ inline constexpr AppearanceField appearanceFields[]={
  {"lashes.coverage","Eyelash coverage",0,1.5f,1},{"lashes.roughness","Eyelash roughness",.15f,1,.75f},
  {"eyes.corneaIor","Cornea refraction",1.f,1.5f,1.376f},
  {"eyes.tearFilm","Cornea wetness",0,1,.7f},{"eyes.depth","Iris optical depth",0,.03f,.012f},
- {"eyes.roughness","Eye surface roughness",.08f,.65f,.6f},{"eyes.irisSize","Iris radius (UV)",.08f,.19f,.14f},
+ {"eyes.roughness","Eye surface roughness",.08f,.65f,.6f},{"eyes.irisSize","Iris radius (UV)",.08f,.19f,.14f},{"eyes.irisUvScale","Iris UV scale (radius units per UV unit)",.05f,4,1},
  {"eyes.pupilSize","Pupil radius (UV)",.008f,.075f,.048f},
  {"eyes.irisR","Iris red",0,1,.176f},{"eyes.irisG","Iris green",0,1,.077f},{"eyes.irisB","Iris blue",0,1,.045f},
  {"eyes.irisTexture","Iris texture detail",0,1,.7f},{"eyes.limbus","Limbus darkness",0,1,.35f},
@@ -77,7 +77,8 @@ struct HumanAppearance {
   if(!j["values"].isObject()||!j["materials"].isObject()||j["materials"].size()>128)throw std::invalid_argument("Invalid appearance objects");
   for(const auto& [k,v]:j["values"].members()) {
    const auto f=std::find_if(std::begin(appearanceFields),std::end(appearanceFields),[&](const auto& f){return k==f.key;});
-   if(f==std::end(appearanceFields)||!v.isNumber()||!std::isfinite(v.toDouble())||v.toDouble()<f->min||v.toDouble()>f->max)
+   // Compared in float: the bounds are float literals (JSON 0.2 is 0.2f, not below it).
+   if(f==std::end(appearanceFields)||!v.isNumber()||!std::isfinite(v.toDouble())||float(v.toDouble())<f->min||float(v.toDouble())>f->max)
     throw std::invalid_argument("Invalid appearance control: "+k);
    a.values.emplace(k,float(v.toDouble()));
   }

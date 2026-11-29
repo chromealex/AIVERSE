@@ -122,6 +122,28 @@ def metahuman_packages():
     return sorted(items, key=lambda e: (rank.get(e["name"], len(rank)), e["name"]))
 
 
+def package_height(pkg):
+    """Standing height in metres: index.json "height", else the largest POSITION max-y of the glTF/GLB."""
+    if pkg.get("height"):
+        return float(pkg["height"])
+    try:
+        import struct
+        path = pkg["model"]
+        with open(path, "rb") as f:
+            if path.endswith(".glb"):
+                f.read(12)
+                size, _ = struct.unpack("<II", f.read(8))
+                doc = json.loads(f.read(size))
+            else:
+                doc = json.load(f)
+        ys = [a["max"][1] for m in doc.get("meshes", []) for p in m.get("primitives", [])
+              for a in [doc["accessors"][p["attributes"]["POSITION"]]] if "max" in a]
+        h = max(ys) if ys else 1.7
+        return h * 0.01 if h > 20 else h
+    except Exception:
+        return 1.7
+
+
 def build(hall, ctx):
     humans, portraits = [], []
     cu, cv = ARC_CENTRE
@@ -207,12 +229,14 @@ def build(hall, ctx):
         humans.append(entry)
 
     ctx.camera("Hall6-VIVID-Portraits", (cu, 1.65, cv + 2.2), (cu, 1.35 if packages else 1.45, cv - 2.6), fov=50 if not packages else 58)
-    # Close-up of the first portrait (a MetaHuman's face is ~1.7 m up on its pedestal, a bust's ~1.6 m).
+    # Close-up of the first portrait's face: a MetaHuman's eyes are ~0.935 of its height above its
+    # pedestal; a bust's at ~1.6 m. The camera stands 1.2 m in front, on the line to the arc centre.
     a0 = math.radians(ARC_ANGLES[0])
-    head_y = PEDESTAL_H + 1.58 if packages else 1.6
-    ctx.camera("Hall6-VIVID-Closeup", (cu + ARC_RADIUS * math.sin(a0) * 0.55 + cu * 0.45, head_y,
-                                       cv - ARC_RADIUS * math.cos(a0) * 0.55 + cv * 0.45),
-               (cu + ARC_RADIUS * math.sin(a0), head_y - 0.05, cv - ARC_RADIUS * math.cos(a0)), fov=35)
+    fu0, fv0 = cu + ARC_RADIUS * math.sin(a0), cv - ARC_RADIUS * math.cos(a0)
+    face_y = PEDESTAL_H + 0.935 * package_height(packages[0]) if packages else 1.6
+    du, dv = cu - fu0, cv - fv0
+    dist = math.hypot(du, dv)
+    ctx.camera("Hall6-VIVID-Closeup", (fu0 + du / dist * 1.2, face_y, fv0 + dv / dist * 1.2), (fu0, face_y - 0.03, fv0), fov=35)
     ctx.camera("Hall6-VIVID-Walkers", (1.0, 1.65, -0.5), (wu, 1.0, wv), fov=55)
     # "recipe": top-level renderbench recipe keys (museum_showcase merges them into scene.json).
     return {"portraits": portraits, "metahumans": [p["name"] for p in packages], "walkLoop": {"centre": list(WALK_CENTRE), "axes": list(WALK_AXES)},
