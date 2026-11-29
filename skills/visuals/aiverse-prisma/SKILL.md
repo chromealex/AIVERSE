@@ -31,6 +31,14 @@ NVIDIA NGX only with `AIVERSE_DLSS_SDK_DIR`, Windows + Vulkan). `autoExposure` h
 `dither`, `kuwahara`, plus `lens` and `realistic`; the postfx Shader Graph node `sceneColor` samples
 the display-referred scene at any uv. Details and limits: `docs/prisma.md` § Stage 99 (handoff `docs/handoffs/prisma-stage-99-new-effects.md`).
 
+**Ray-traced reflections** (`rayTracedReflections`, 2026-11-29): hardware rays through the Renderer3D TLAS
+(objects off screen too) from the surface G-buffer; replaces the environment specular the model shader added
+(no double count with SSR). `mode` `hybrid` (SSR first) or `full`, `resolutionScale`, `maxRoughness`,
+`rayDistance`, `shadowRays`, `samplesPerPixel`, `temporal`, `ssrAccept`. Needs HDR + a ray tracing device with
+bindless textures; elsewhere it reports why it is inactive and the frame is unchanged. Example and limits:
+`docs/prisma.md` ("Ray-traced reflections"), `docs/handoffs/rt-reflections-2026-11-29.md`; test on any scene with
+`tools/renderbench/rt_reflections.command <scene.json>`.
+
 ## Native C++ integration
 
 ```cpp

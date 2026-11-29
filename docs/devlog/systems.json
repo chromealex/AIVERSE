@@ -3589,6 +3589,14 @@
       "roadmap": [
         {
           "status": "in-progress",
+          "id": "rt-reflections",
+          "title": "Аппаратные RT-отражения: проход лучей и композит PRISMA",
+          "titleEn": "Hardware RT reflections: ray-query pass and PRISMA composite",
+          "text": "Эффект PRISMA rayTracedReflections: лучи из G-буфера через TLAS (объекты вне кадра тоже), материалы и текстуры в точке попадания, режимы hybrid (сначала SSR) и full, временная стабилизация, композит заменяет окружение спекуляра модели без двойного счёта. Vulkan ray query и Metal ray tracing.",
+          "textEn": "PRISMA rayTracedReflections: rays from the G-buffer through the TLAS (off-screen objects too), hit materials and textures, hybrid (SSR first) and full modes, temporal stabilization; the composite replaces the model's environment specular without double counting. Vulkan ray query and Metal ray tracing."
+        },
+        {
+          "status": "in-progress",
           "id": "rt-materials-gbuffer",
           "title": "Аппаратные RT-отражения: материалы в точке попадания и общий G-буфер нормалей",
           "titleEn": "Hardware RT reflections: hit-point materials and shared surface normal G-buffer",

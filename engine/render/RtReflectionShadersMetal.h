@@ -29,39 +29,40 @@ struct RtrU {
     float4x4 invViewProj; float4 eye; float4 size; float4 params0; float4 params1;
     float4 sunDir; float4 sunColor; float4 skyColor; float4 groundColor; float4 env; float4 pad0; float4 pad1;
 };
+// Same 112-byte record as RtInstance, read with Metal 3 GPU-address pointers (MTLBuffer.gpuAddress written by
+// the CPU into vertexAddress / indexAddress).
+struct RtInstanceRef {
+    float4 normalRow[3];
+    float4 tint;
+    const device float* vertex; const device uint* index;
+    uint materialIndex; uint mask; uint firstIndex; uint indexCount;
+    uint baseVertex; uint vertexStride; uint flags; uint reserved;
+};
 constant uint RT_INST_MESH = 2u;
 constant float RT_PI = 3.14159265359f;
 struct RtVertexData { float3 n; float2 uv; float4 t; float4 c; };
-struct RtrScene {
-    instance_acceleration_structure tlas;
-    const device RtMaterial* materials;
-    const device RtInstance* instances;
-    constant AiverseTextureTable* table;
-    texture2d<float> environment;
-    sampler smp;
-    constant RtrU* u;
-};
+#define RTR_SCENE instance_acceleration_structure tlas, const device RtMaterial* materials, \
+    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp
+#define RTR_SCENE_ARGS tlas, materials, instances, table, smp
 
-static uint rtrIndex(RtInstance inst, uint prim, uint k) {
-    const device uint* idx = reinterpret_cast<const device uint*>(inst.indexAddress);
-    return idx[inst.firstIndex + prim * 3u + k];
+static uint rtrIndex(const device RtInstanceRef& r, uint prim, uint k) {
+    return r.index[r.firstIndex + prim * 3u + k];
 }
-static RtVertexData rtrFetch(RtInstance inst, uint prim, float2 bc) {
+static RtVertexData rtrFetch(const device RtInstanceRef& r, uint prim, float2 bc) {
     float3 w = float3(1.0f - bc.x - bc.y, bc.x, bc.y);
-    const device float* vf = reinterpret_cast<const device float*>(inst.vertexAddress);
-    const device uint* vu = reinterpret_cast<const device uint*>(inst.vertexAddress);
-    uint strideWords = inst.vertexStride / 4u;
-    bool mesh = (inst.flags & RT_INST_MESH) != 0u;
+    const device uint* vu = reinterpret_cast<const device uint*>(r.vertex);
+    uint strideWords = r.vertexStride / 4u;
+    bool mesh = (r.flags & RT_INST_MESH) != 0u;
     RtVertexData d;
     d.n = float3(0.0f); d.uv = float2(0.0f); d.t = float4(0.0f); d.c = float4(0.0f);
     for (uint k = 0u; k < 3u; ++k) {
-        uint base = (inst.baseVertex + rtrIndex(inst, prim, k)) * strideWords;
-        d.n += w[k] * float3(vf[base + 3u], vf[base + 4u], vf[base + 5u]);
+        uint base = (r.baseVertex + rtrIndex(r, prim, k)) * strideWords;
+        d.n += w[k] * float3(r.vertex[base + 3u], r.vertex[base + 4u], r.vertex[base + 5u]);
         if (mesh) {
             d.c += w[k] * unpack_unorm4x8_to_float(vu[base + 6u]);
         } else {
-            d.uv += w[k] * float2(vf[base + 6u], vf[base + 7u]);
-            d.t += w[k] * float4(vf[base + 8u], vf[base + 9u], vf[base + 10u], vf[base + 11u]);
+            d.uv += w[k] * float2(r.vertex[base + 6u], r.vertex[base + 7u]);
+            d.t += w[k] * float4(r.vertex[base + 8u], r.vertex[base + 9u], r.vertex[base + 10u], r.vertex[base + 11u]);
             d.c += w[k] * unpack_unorm4x8_to_float(vu[base + 12u]);
         }
     }
@@ -70,34 +71,37 @@ static RtVertexData rtrFetch(RtInstance inst, uint prim, float2 bc) {
     d.t.w = d.t.w < 0.0f ? -1.0f : 1.0f;
     return d;
 }
-static float2 rtrUv(RtInstance inst, uint prim, float2 bc) {
-    if ((inst.flags & RT_INST_MESH) != 0u) return float2(0.0f);
+static float2 rtrUv(const device RtInstanceRef& r, uint prim, float2 bc) {
+    if ((r.flags & RT_INST_MESH) != 0u) return float2(0.0f);
     float3 w = float3(1.0f - bc.x - bc.y, bc.x, bc.y);
-    const device float* vf = reinterpret_cast<const device float*>(inst.vertexAddress);
-    uint strideWords = inst.vertexStride / 4u;
+    uint strideWords = r.vertexStride / 4u;
     float2 uv = float2(0.0f);
     for (uint k = 0u; k < 3u; ++k) {
-        uint base = (inst.baseVertex + rtrIndex(inst, prim, k)) * strideWords;
-        uv += w[k] * float2(vf[base + 6u], vf[base + 7u]);
+        uint base = (r.baseVertex + rtrIndex(r, prim, k)) * strideWords;
+        uv += w[k] * float2(r.vertex[base + 6u], r.vertex[base + 7u]);
     }
     return uv;
 }
+static const device RtInstanceRef& rtrRef(const device RtInstance* instances, uint row) {
+    return reinterpret_cast<const device RtInstanceRef*>(instances)[row];
+}
 struct RtrHit { bool hit; float t; uint custom; uint prim; float2 bc; bool front; };
-static RtrHit rtrTrace(thread const RtrScene& sc, float3 o, float3 d, float tMax, uint mask, bool anyHit) {
+static RtrHit rtrTrace(RTR_SCENE, float3 o, float3 d, float tMax, uint mask, bool anyHit) {
     ray r(o, d, 0.0f, tMax);
     intersection_params params;
     params.assume_geometry_type(geometry_type::triangle);
     params.accept_any_intersection(anyHit);
     intersection_query<triangle_data, instancing> q;
-    q.reset(r, sc.tlas, mask, params);
+    q.reset(r, tlas, mask, params);
     while (q.next()) {
         if (q.get_candidate_intersection_type() == intersection_type::triangle) {
-            RtInstance inst = sc.instances[q.get_candidate_user_instance_id()];
+            uint row = q.get_candidate_user_instance_id();
+            RtInstance inst = instances[row];
             bool accept = inst.materialIndex != 0xFFFFFFFFu;
             if (accept) {
-                RtMaterial m = sc.materials[inst.materialIndex];
+                RtMaterial m = materials[inst.materialIndex];
                 float2 bc = q.get_candidate_triangle_barycentric_coord();
-                accept = rtAlphaTest(*sc.table, sc.smp, m, inst, rtrUv(inst, q.get_candidate_primitive_id(), bc), 0.0f);
+                accept = rtAlphaTest(table, smp, m, inst, rtrUv(rtrRef(instances, row), q.get_candidate_primitive_id(), bc), 0.0f);
             }
             if (accept) q.commit_triangle_intersection();
         }
@@ -146,17 +150,17 @@ static float3 rtrOct(float2 e) {
     n.y += n.y >= 0.0f ? -t : t;
     return normalize(n);
 }
-static float3 rtrShadeHit(thread const RtrScene& sc, RtSurface s, float3 P, float3 V, bool shadowRay) {
-    constant RtrU& u = *sc.u;
+static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU& u, RtSurface s, float3 P, float3 V,
+                          bool shadowRay) {
     float3 n = s.normal;
     float3 L = normalize(u.sunDir.xyz);
     float ndl = max(dot(n, L), 0.0f), ndv = max(dot(n, V), 1e-4f);
     float vis = 1.0f;
-    if (shadowRay && ndl > 0.0f) vis = rtrTrace(sc, P + n * 0.02f, L, 1.0e4f, 5u, true).hit ? 0.0f : 1.0f;
+    if (shadowRay && ndl > 0.0f) vis = rtrTrace(RTR_SCENE_ARGS, P + n * 0.02f, L, 1.0e4f, 5u, true).hit ? 0.0f : 1.0f;
     float3 sun = u.sunColor.rgb * u.sunDir.w;
     bool envOn = u.env.x > 0.5f;
     float4 envParams = float4(u.groundColor.w, u.skyColor.w, 0.0f, 0.0f);
-    float3 amb = envOn ? environmentBand(sc.environment, sc.smp, envParams, n, 4.0f)
+    float3 amb = envOn ? environmentBand(environment, smp, envParams, n, 4.0f)
                        : mix(u.groundColor.rgb, u.skyColor.rgb, n.y * 0.5f + 0.5f);
     amb *= u.sunColor.w;
     float3 diff = s.base * (1.0f - s.metallic);
@@ -179,9 +183,9 @@ static float3 rtrShadeHit(thread const RtrScene& sc, RtSurface s, float3 P, floa
     float3 env = mix(mix(u.groundColor.rgb, u.skyColor.rgb, clamp(R.y * 0.5f + 0.5f, 0.0f, 1.0f)), amb, rough);
     if (envOn) {
         float band = clamp(rough, 0.0f, 1.0f) * 3.0f, lo = floor(band);
-        env = mix(environmentBand(sc.environment, sc.smp, envParams, R, lo),
-                  environmentBand(sc.environment, sc.smp, envParams, R, min(lo + 1.0f, 3.0f)), fract(band)) * u.sunColor.w;
-        AB = environmentBrdf(sc.environment, sc.smp, ndv, rough, AB);
+        env = mix(environmentBand(environment, smp, envParams, R, lo),
+                  environmentBand(environment, smp, envParams, R, min(lo + 1.0f, 3.0f)), fract(band)) * u.sunColor.w;
+        AB = environmentBrdf(environment, smp, ndv, rough, AB);
     }
     float3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis + env * (F0 * AB.x + AB.y) * s.occlusion;
     col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
@@ -202,7 +206,6 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                     uint2 p [[thread_position_in_grid]]) {
     if (p.x >= uint(u.size.x) || p.y >= uint(u.size.y)) return;
     constexpr sampler smp(coord::normalized, address::repeat, filter::linear, mip_filter::linear);
-    RtrScene sc{tlas, materials, instances, &table, environment, smp, &u};
     int2 full = int2(u.size.zw);
     int2 fp = clamp(int2((float2(p) + 0.5f) * u.size.zw / u.size.xy), int2(0), full - 1);
     float4 outR = float4(0.0f), outA = float4(0.0f);
@@ -236,15 +239,15 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                 if (i >= spp) break;
                 float2 xi = rtrNoise(p, u.params0.z, float(i));
                 float3 R = rtrReflectDir(N, V, rough, xi, u.params0.w);
-                RtrHit h = rtrTrace(sc, origin, R, u.params0.y, 5u, false);
+                RtrHit h = rtrTrace(RTR_SCENE_ARGS, origin, R, u.params0.y, 5u, false);
                 if (!h.hit) continue;
                 RtInstance inst = instances[h.custom];
                 if (inst.materialIndex == 0xFFFFFFFFu) continue;
                 RtMaterial m = materials[inst.materialIndex];
-                RtVertexData vd = rtrFetch(inst, h.prim, h.bc);
+                RtVertexData vd = rtrFetch(rtrRef(instances, h.custom), h.prim, h.bc);
                 float3 HP = origin + R * h.t;
                 RtSurface sf = rtEvaluateMaterial(table, smp, m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0f);
-                sum += rtrShadeHit(sc, sf, HP, -R, u.params1.w > 0.5f);
+                sum += rtrShadeHit(RTR_SCENE_ARGS, environment, u, sf, HP, -R, u.params1.w > 0.5f);
                 hits += 1.0f;
                 tSum += h.t;
             }

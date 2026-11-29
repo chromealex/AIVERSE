@@ -4319,3 +4319,35 @@ Example: `"postfx": {"effects": [{"type": "screenSpaceReflections", "surfaceGBuf
 Native consumers (stage 4 RT pass) call `Renderer3D::setSurfaceGBufferRequested(true)` and read
 `Renderer3D::surfaceGBuffer()`. RT hit materials (`RtMaterials.h`, `RtHitShading.h`) and bindless texture tables
 (`gfx::Device::createTextureTable`) are described in `docs/handoffs/rt-materials-2026-11-29.md`.
+
+## Ray-traced reflections — `rayTracedReflections` (2026-11-29, rt/reflections stages 4 + 6)
+
+Hardware ray-traced reflections from the surface G-buffer through the Renderer3D TLAS (`RtScene`: every
+drawn / registered rigid object within the ray distance, off screen too), hit materials and textures from the
+RT tables (`RtMaterials.h`, bindless), sun + environment/hemisphere + split-sum environment specular at the
+hit (optional shadow ray). The composite **replaces** the environment specular the model shader added:
+`scene + (L_rt * W - E) * confidence * fade(maxRoughness) * intensity`, with `W` (split-sum weight) and `E`
+(environment specular radiance) written by the same opaque model pass as MRT attachments 2/3 (specular
+G-buffer, `SurfaceGBuffer.h`). Rays that miss keep the raster environment, so nothing is added twice.
+
+```json
+"postfx": {"hdr": "on", "effects": [
+  {"type": "screenSpaceReflections", "intensity": 1.0, "surfaceGBuffer": 1},
+  {"type": "rayTracedReflections", "mode": "hybrid", "resolutionScale": 0.5, "maxRoughness": 0.5}
+]}
+```
+
+Parameters: `intensity` (1), `mode` `hybrid` (default: SSR hit image first, rays only where SSR confidence is
+below `ssrAccept` 0.9; rays that all miss keep an SSR hit for geometry that is not in the TLAS) or `full`
+(rays for every model pixel up to `maxRoughness`), `resolutionScale` (0.5; 1/8 steps), `maxRoughness` (0.5,
+smooth fade from 0.75 x), `rayDistance` (0 = `Renderer3D::setRayTracingDistance`, default 64 m),
+`shadowRays` (false), `samplesPerPixel` (1..4), `temporal` (true: depth reprojection + 3x3 clamp, history per
+view id like the temporal resolve), `ssrAccept` (0.9). High tier by default (Heavy). While it runs the SSR
+composite is skipped (in hybrid SSR only feeds the hit image). Requirements: HDR frame, a device with ray
+tracing and bindless textures (Vulkan `VK_KHR_ray_query` + descriptor indexing, Metal Apple GPU with
+`supportsRaytracing` + argument buffers tier 2); otherwise `wantsRayTracedReflections()` is false, nothing is
+allocated, the frame is byte-identical to the frame without the effect and the effect report gives the reason
+(e.g. `device has no ray tracing`). `PrismaStats::rtReflections / rtHybrid / rtTemporal / rtWidth / rtHeight /
+rtInstances / rtReason`. Renderbench: `--rt-reflections off|ssr|hybrid|full` on any scene;
+`tools/renderbench/rt_reflections.command`. Details, limits and the denoiser interface:
+`docs/handoffs/rt-reflections-2026-11-29.md`.

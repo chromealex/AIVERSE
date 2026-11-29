@@ -36,6 +36,10 @@ struct Options {
     // Ray tracing (any scene): --rt-scene 1 builds the TLAS, --rt-debug <view> shows it
     // (instance|distance|mask|primitive). Override the scene key "rayTracing".
     std::string rtScene, rtDebug;
+    // RT reflections on any scene: --rt-reflections off|ssr|hybrid|full rewrites the scene's PRISMA
+    // effects (adds/removes screenSpaceReflections / rayTracedReflections, keeps everything else);
+    // --rt-reflections-json '<effect object>' merges extra rayTracedReflections parameters.
+    std::string rtReflections, rtReflectionsJson;
     static Options parse(int argc,char** argv) {
         Options o;
         for(int i=1;i<argc;++i) {
@@ -48,6 +52,7 @@ struct Options {
             else if(k=="--sequence")o.captureSequence=v;else if(k=="--motion-yaw")o.motionYaw=std::stof(v);else if(k=="--freeze-time")o.freezeTime=std::stof(v);
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
             else if(k=="--rt-scene")o.rtScene=v;else if(k=="--rt-debug")o.rtDebug=v;
+            else if(k=="--rt-reflections")o.rtReflections=v;else if(k=="--rt-reflections-json")o.rtReflectionsJson=v;
             else throw std::runtime_error("unknown option: "+k);
         }
         if(!o.tourPath.empty())o.camera=0;
@@ -60,6 +65,8 @@ struct Options {
         render::RtDebugView rtView;
         if(!o.rtDebug.empty()&&!render::parseRtDebugView(o.rtDebug,rtView))throw std::runtime_error("--rt-debug: off, instance, distance, mask or primitive");
         if(!o.rtScene.empty()&&o.rtScene!="0"&&o.rtScene!="1")throw std::runtime_error("--rt-scene: 0 or 1");
+        if(!o.rtReflections.empty()&&o.rtReflections!="off"&&o.rtReflections!="ssr"&&o.rtReflections!="hybrid"&&o.rtReflections!="full")
+            throw std::runtime_error("--rt-reflections: off, ssr, hybrid or full");
         if(!std::isfinite(o.previewSeconds)||o.previewSeconds<0||o.previewSeconds>3600||!std::isfinite(o.motionSpeed)||std::abs(o.motionSpeed)>1)throw std::runtime_error("invalid preview duration/speed");
         if(o.previewSeconds>0&&(!o.captureSequence.empty()||o.camera<0))throw std::runtime_error("preview requires one camera and no sequence readback");
         return o;
@@ -312,6 +319,7 @@ struct Bench {
             PrismaSettings s;s.hdr=options.profile=="low"?HdrMode::Off:HdrMode::On;
             if(options.profile=="hdr"||options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25},{"type":"fxaa"}]})"),Json());
             if(options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25}]})"),Json());
+            if(!options.rtReflections.empty())applyRtReflectionsMode();
             if(options.profile!="low"&&config.has("postfx"))s=parsePrisma(config["postfx"],Json());
             // Screen bounce adds near-field light from visible surfaces; probe GI scenes opt in via look.screenBounce.
             screen.setDiffuseBounceEnabled(config["look"].getBool("screenBounce",!(bakePointShadows&&(config.has("staticPointBounce")||config.has("probeGI")))));
@@ -383,7 +391,38 @@ struct Bench {
         if(wantScene&&!on)std::fprintf(stderr,"benchmark: rayTracing requested but %s has no ray tracing\n",d.info().name.c_str());
         report.set("rayTracing",r);
     }
+    // --rt-reflections: the scene's "postfx" effects with SSR / RT reflections switched per mode (HDR on).
+    void applyRtReflectionsMode() {
+        Json postfx=config.has("postfx")&&config["postfx"].isObject()?config["postfx"]:Json::object();
+        Json effects=Json::array();Json ssr,rt;
+        for(const auto& e:postfx["effects"].items()) {
+            const std::string type=e.getStr("type");
+            if(type=="screenSpaceReflections")ssr=e;else if(type=="rayTracedReflections")rt=e;else effects.push(e);
+        }
+        const std::string mode=options.rtReflections;
+        if(mode=="ssr"||mode=="hybrid") {
+            if(ssr.isNull())ssr=Json::parse(R"({"type":"screenSpaceReflections","intensity":1.0})");
+            ssr.set("surfaceGBuffer",Json::number(1.0));effects.push(ssr);
+        }
+        if(mode=="hybrid"||mode=="full") {
+            if(rt.isNull())rt=Json::parse(R"({"type":"rayTracedReflections"})");
+            if(!options.rtReflectionsJson.empty())for(const auto& [k,v]:Json::parse(options.rtReflectionsJson).members())rt.set(k,v);
+            rt.set("mode",Json::string(mode));effects.push(rt);
+        }
+        if(effects.size()==0)effects.push(Json::parse(R"({"type":"bloom","threshold":64.0,"intensity":0.05})"));   // keep the HDR post chain
+        postfx.set("effects",effects);postfx.set("hdr",Json::string("on"));
+        config.set("postfx",postfx);
+    }
     void reportRayTracing(gfx::Device& d) {
+        // PRISMA rayTracedReflections (scene "postfx" effect): ran / why not, image size, mode.
+        if(post.settings().find(PrismaType::RayTracedReflections)){
+            const auto& ps=post.stats();Json r=Json::object();
+            r.set("traced",Json::fromBool(ps.rtReflections));r.set("hybrid",Json::fromBool(ps.rtHybrid));
+            r.set("temporal",Json::fromBool(ps.rtTemporal));r.set("width",Json::number(int64_t(ps.rtWidth)));
+            r.set("height",Json::number(int64_t(ps.rtHeight)));r.set("instances",Json::number(int64_t(ps.rtInstances)));
+            r.set("reason",Json::string(ps.rtReason));r.set("wanted",Json::fromBool(post.wantsRayTracedReflections()));
+            report.set("rtReflections",r);
+        }
         const auto* scene=renderer.rayTracingScene();
         if(!scene||!report.has("rayTracing"))return;
         Json r=report["rayTracing"];
