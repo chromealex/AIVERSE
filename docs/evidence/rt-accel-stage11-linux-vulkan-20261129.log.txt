@@ -1,0 +1,68 @@
+== rt_scene_contract
+packing/validation: 21 checks
+rt_scene_contract: 104 checks, 0 failures
+== rt_shader_compile
+PASS rt debug compute [GL_EXT_ray_query -> SPIR-V 1.4]
+PASS rt debug compute targets SPIR-V >= 1.4
+PASS rt debug compute declares OpCapability RayQueryKHR
+PASS rt debug compute is rejected by the non-ray-query compiler
+PASS rt debug blit [GLSL ES 3.00]
+PASS rt debug blit [GLSL 3.30]
+PASS rt debug blit [Vulkan SPIR-V LDR]
+PASS rt debug blit [Vulkan SPIR-V HDR]
+PASS rt debug Metal kernel interface (texture 0, uniforms buffer 8, TLAS buffer 10, user_instance_id) [compile: Mac only]
+rt_shader_compile: 0 failures
+== rt_vulkan_accel (lavapipe)
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+rayTracing=1 rayTracingHardware=0 maxInstances=16777215 maxTriangles=536870911 scratchAlign=8
+ray 0: hit=1 t=5.000 custom=7 instance=0 candidates=0
+ray 1: hit=1 t=3.000 custom=9 instance=1 candidates=1
+ray 2: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 3: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 4: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 5: hit=0 t=0.000 custom=0 instance=0 candidates=0
+ray 6: hit=1 t=3.000 custom=9 instance=1 candidates=1
+compaction: no gain, 208 -> 208 bytes
+BLAS refit: t 6.000 after moving the vertices by -2
+RtScene: 2 instances, 2 BLAS cached, 416 BLAS bytes, 11296 TLAS bytes
+debug image: center 96,226,194 corner 17,26,54
+stats: live BLAS 0 TLAS 0, BLAS builds 7, TLAS builds 5 refits 3, compactions 0, refused 6
+rt_vulkan_accel: 73 checks, 0 failures
+== rt_renderer_vulkan (Renderer3D, lavapipe)
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+frame 1: sources 3, instances 2, skippedDistance 1, BLAS cached 1, camera model triangles 2
+backward ray: hit=1 t=5.000 custom=1 (behind row 1)
+rt_renderer_vulkan: 25 checks, 0 failures
+== vulkan_backend regression
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+dynamic buffer versions: 12/12 frames match
+Vulkan backend: 0 errors
+== vulkan_backend, AIVERSE_VK_RAYTRACING=0
+[gfx] Vulkan ray tracing: disabled by AIVERSE_VK_RAYTRACING=0
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+dynamic buffer versions: 12/12 frames match
+Vulkan backend: 0 errors
+== rt tests, AIVERSE_VK_RAYTRACING=0 (expect SKIP 77)
+[gfx] Vulkan ray tracing: disabled by AIVERSE_VK_RAYTRACING=0
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+rayTracing=0 rayTracingHardware=0 maxInstances=0 maxTriangles=0 scratchAlign=0
+rt_vulkan_accel: SKIPPED (device has no VK_KHR_ray_query)
+[gfx] Vulkan ray tracing: disabled by AIVERSE_VK_RAYTRACING=0
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+rt_renderer_vulkan: SKIPPED (no VK_KHR_ray_query)
+== renderbench debug views (Vulkan lavapipe, xvfb)
+=== Sun Nov 29 17:45:33 MSK 2026 source 2f9797edb views: off instance distance mask primitive
+rt-off.json complete: True  | device RT: True hardware: False | enabled: True view: off | instances: 1 BLAS: 1 failed: 0 TLAS builds/refits/unchanged: 1 0 14
+rt-instance.json complete: True  | device RT: True hardware: False | enabled: True view: instance | instances: 1 BLAS: 1 failed: 0 TLAS builds/refits/unchanged: 1 0 14
+rt-distance.json complete: True  | device RT: True hardware: False | enabled: True view: distance | instances: 1 BLAS: 1 failed: 0 TLAS builds/refits/unchanged: 1 0 14
+rt-mask.json complete: True  | device RT: True hardware: False | enabled: True view: mask | instances: 1 BLAS: 1 failed: 0 TLAS builds/refits/unchanged: 1 0 14
+rt-primitive.json complete: True  | device RT: True hardware: False | enabled: True view: primitive | instances: 1 BLAS: 1 failed: 0 TLAS builds/refits/unchanged: 1 0 14
+captures and reports: /tmp/rt-accel-evidence2/captures
