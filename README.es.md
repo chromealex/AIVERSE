@@ -47,7 +47,7 @@
 ## 📸 Capturas
 
 <p align="center">
-  <img src="docs/images/readme/alpine-valley.jpg" alt="Alpine valley: terrain, water and forest" width="860">
+  <img src="docs/images/readme/museum-atrium.jpg" alt="AIVERSE museum atrium: GI, reflections, volumetric light and a tree" width="860">
 </p>
 
 <p align="center">
