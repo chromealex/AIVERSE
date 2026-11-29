@@ -40,6 +40,22 @@ as geometry LOD; adding triangles alone does not recover discarded needle alpha.
 Preserve authored compressed mips/nearest. Dynamic texture atlases must opt out
 before upload; do not patch only level0 of manual coverage chains.
 
+Natural broadleaf limbs: `botanicalArborMeshSettings` now sets
+`limbCurvaturePermille` (oak/maple/willow 850, birch 600, poplar 350) and 6+ curve
+rings: seeded kinks at every ~1.1 m growth node, a gravitropic belly with an
+upturned tip, kinked twigs and a gently wandering trunk inside the crown. It is a
+presentation curve over the unchanged integer skeleton; children, sprays, wind
+pivots and colliders all sample the same curve. 0 keeps the legacy chord.
+
+Growth and death of one hero tree: `treeProfileAtGrowth(preset, env, seed)`
+(monotonic height, fewer limbs and orders while young), `treeCanopyAtGrowth`,
+`treeDeadwoodAtAge` -> `ArborMeshSettings::deadwoodPermille` (`senescentTree`:
+twigs shed, limbs break into stubs, trunk snaps into a snag; branch indices stay
+stable). Live forests keep ForestEcology/setDeadTrees; do not apply both.
+Walkable trees: `TerraWeaveTreeLimbColliders.h` capsules along the visible trunk
+and limbs, `makeTreeLimbBox3DBody` for Box3D (forests keep one trunk capsule).
+Reference host: `apps/renderbench/WalkTree.h` (museum walk bar).
+
 ## Grass
 
 Use `engine/render/TerraWeaveGrassRender.h` over existing aggregate GrassPatch state.

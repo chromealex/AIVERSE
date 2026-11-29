@@ -9,6 +9,7 @@
 #include "engine/render/GiModelGeometry.h"
 #include "engine/platform/Platform.h"
 #include "engine/data/Json.h"
+#include "WalkTree.h"
 #ifdef AIVERSE_BENCH_WALK
 #include "engine/physics/Character.h"
 #include "engine/physics/Scene.h"
@@ -34,6 +35,7 @@ struct WalkHost {
     // Optional autopilot (verification): walk through xz waypoints, then report. Enabled by the host.
     std::vector<render::float3> waypoints; size_t waypoint=0; bool autopilot=false, autopilotDone=false;
     float maxHeight=0; int stuckSteps=0; size_t lastWaypoint=0;
+    WalkTree tree; // growing/dying tree (WalkTree.h); its controls go into the shared bar (WalkBar.h)
 #ifdef AIVERSE_BENCH_WALK
     std::unique_ptr<physics::Scene> world;
     physics::CharacterParams params;
@@ -79,8 +81,19 @@ struct WalkHost {
         enabled=true;
 #endif
     }
+    // Tree life cycle and the bottom bar; walk.tree in the recipe (WalkTree.h).
+    void attach(gfx::Device& d,const Json& settings,SceneAssets& assets) {
+        if(!enabled)return;
+#ifdef AIVERSE_BENCH_WALK
+        if(settings.has("tree"))tree.initialize(d,settings["tree"],assets,world.get());
+#else
+        if(settings.has("tree"))tree.initialize(d,settings["tree"],assets,nullptr);
+#endif
+    }
+    void release(gfx::Device& d){tree.release(d);}
     void event(const platform::Event& e) {
         if(!enabled)return;
+        if(tree.event(e))return;
         using platform::EventType;
         if(e.type==EventType::MouseDown&&!platform::pointerLocked()){platform::setPointerLock(true);return;}
         if(e.type==EventType::MouseMove&&platform::pointerLocked()){look.motion(e.deltaX,e.deltaY);return;}
@@ -106,6 +119,7 @@ struct WalkHost {
     // Advances in fixed 1/60 s steps and returns the eye camera.
     render::Camera update(double dt) {
         render::float3 eye=flyEye;
+        tree.update(dt);
 #ifdef AIVERSE_BENCH_WALK
         using platform::Key;
         float mx=float(key(Key::D)||key(Key::Right))-float(key(Key::A)||key(Key::Left));

@@ -267,8 +267,8 @@ struct Bench {
             }
             report.set("walkTimeOfDayPresets",Json::number(int64_t(timeOfDay.presets.size())));
         }
-        walkBar.help="Клик — обзор мышью · WASD · Shift бег · Space прыжок · F полёт · 1-4 время суток · E — выключатель · Esc — отпустить мышь / выйти\n"
-                     "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: light switch · Esc: release / quit";
+        walkBar.help="Клик — обзор мышью · WASD · Shift бег · Space прыжок · F полёт · 1-4 время суток · E — выключатель / оружие · T рост дерева, [ ] стадии · G стриминг · Esc — отпустить мышь / выйти\n"
+                     "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: switch / weapon · T: tree growth, [ ]: stages · G: streaming · Esc: release / quit";
 #ifdef AIVERSE_BENCH_ENGINE_ASSETS
         const std::string font=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
 #else
@@ -487,6 +487,8 @@ struct Bench {
 #ifdef AIVERSE_BENCH_RANGE
                 range.initialize(d,config);
 #endif
+                walk.attach(d,config["walk"],additions);
+                if(walk.tree.enabled)walkBar.extra=[this]{ImGui::Separator();walk.tree.drawControls();}; // tree timeline row
             }
             if(config.has("geometryScene")&&!streaming.streamsGeometryScene) {
                 // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
@@ -861,6 +863,7 @@ struct Bench {
             }
             w.set("waypointsReached",Json::number(int64_t(walk.waypoint)));w.set("waypoints",Json::number(int64_t(walk.waypoints.size())));
             w.set("maxFeetHeight",Json::number(double(walk.maxHeight)));w.set("autopilotDone",Json::fromBool(walk.autopilotDone));
+            if(walk.tree.enabled)w.set("tree",walk.tree.report());
             report.set("walk",w);
 #ifdef AIVERSE_BENCH_RANGE
             report.set("range",range.report());
@@ -881,7 +884,7 @@ struct Bench {
 #ifdef AIVERSE_BENCH_RANGE
         range.shutdown(d);
 #endif
-        additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
+        walk.release(d);additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);
     }
 };
 }

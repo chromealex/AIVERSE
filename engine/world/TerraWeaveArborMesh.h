@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/world/TerraWeaveArbor.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -39,6 +40,13 @@ struct ArborMeshSettings {
     bool organicRootFlare = false; // continuous seeded basal buttresses, not exposed-root simulation
     bool organicBranches = false; // shared curved wood/child/foliage attachment
     uint32_t curveSegments = 4; // 2..8 structural rings retained across independently selected LODs
+    // Opt-in natural broadleaf limbs (organicBranches + naturalBroadleaf): seeded
+    // kinks at every growth node, a gravitropic belly with an upturned
+    // (phototropic) tip and curved twigs. 0 keeps the legacy chord + shoulder.
+    uint32_t limbCurvaturePermille = 0; // 0..1000
+    // Opt-in senescence (see senescentTree): sheds twigs, breaks limbs, snags
+    // the trunk. Applied to the skeleton before meshing; 0 = living tree.
+    uint32_t deadwoodPermille = 0; // 0..1000
 };
 
 namespace arbor_detail {
@@ -63,13 +71,24 @@ struct BranchCurve {
     float sag=0;
     uint32_t rings=1;
     uint8_t spacing=0; // 0 uniform,1 scaffold shoulder,2 basal trunk
+    // Natural limbs: offsets at the growth nodes (ring steps k/kinkNodes),
+    // linearly interpolated between them, so each node is a visible kink.
+    uint32_t kinkNodes=0;
+    std::array<V3,13> kink{};
 };
 inline float curveRingT(const BranchCurve& c,float step) {
     return c.spacing==2?step*step*step:c.spacing==1?step*step:step;
 }
+inline V3 curveKink(const BranchCurve& c,float t) {
+    if(!c.kinkNodes)return {};
+    const float step=std::clamp(c.spacing==2?std::cbrt(t):c.spacing==1?std::sqrt(std::max(0.f,t)):t,0.f,1.f)*float(c.kinkNodes);
+    const uint32_t node=std::min(c.kinkNodes-1,uint32_t(step));
+    const float f=step-float(node);
+    return c.kink[node]*(1-f)+c.kink[node+1]*f;
+}
 inline V3 curvePoint(const BranchCurve& c,float t) {
     return c.start+c.delta*t+c.bend*(t*(1-t)*(1-t))+
-        V3{0,-c.sag*std::sin(3.14159265358979323846f*t),0};
+        V3{0,-c.sag*std::sin(3.14159265358979323846f*t),0}+curveKink(c,t);
 }
 inline V3 curveSample(const BranchCurve& c,float t) {
     t=std::clamp(t,0.f,1.f);
@@ -94,11 +113,16 @@ inline std::vector<BranchCurve> branchCurves(const TreeSkeleton& tree,const Arbo
         const auto axis=normalize(c.delta);
         const bool root=settings.organicRootFlare&&settings.trunkFlare&&b.parent<0;
         const bool curvedScaffold=settings.naturalBroadleaf&&b.parent>=0&&std::max(b.startRadiusCm,b.endRadiusCm)>=4;
+        const bool naturalLimb=settings.limbCurvaturePermille&&settings.naturalBroadleaf&&b.parent>=0&&len>1.f;
         c.rings=root?(settings.radialSegments>=6?10u:settings.radialSegments>=4?6u:3u):
             curvedScaffold?settings.curveSegments:
+            naturalLimb?std::clamp(uint32_t(len/90.f)+1u,2u,4u):
             settings.naturalBroadleaf&&b.parent>=0?1u:
             b.parent>=0?settings.curveSegments:settings.longitudinalSegments;
-        c.spacing=b.parent<0&&(settings.compactConifer||settings.naturalBroadleaf||root)?2:curvedScaffold?1:0;
+        c.spacing=b.parent<0&&(settings.compactConifer||settings.naturalBroadleaf||root)?2:curvedScaffold&&!naturalLimb?1:0;
+        // Natural limbs: one node per ~1.1 m of growth (uniform spacing), so a
+        // long limb never ends in one multi-metre straight pole.
+        if(naturalLimb&&curvedScaffold)c.rings=std::clamp(uint32_t(len/110.f)+1u,settings.curveSegments,12u);
         // The structural trunk axis stays straight. Root-skin burial changes
         // its surface, not the interior attachment/pivot coordinate system.
         if(settings.naturalConifer&&std::abs(axis.y)<.95f)c.sag=len*.12f;
@@ -116,6 +140,54 @@ inline std::vector<BranchCurve> branchCurves(const TreeSkeleton& tree,const Arbo
                 c.bend=(parentAxis-axis)*(len*shoulder);
                 const auto side=normalize(cross(axis,parentAxis));
                 c.bend=c.bend+side*(len*(float((h>>16)%201u)-100.f)*.0005f);
+            }
+            if(naturalLimb) {
+                // Growth is a sequence of annual shoots: every node turns the
+                // limb a little (random walk), gravity bows the long middle
+                // down and light lifts the tip back up. End point drift is
+                // bounded so the authored crown envelope survives.
+                const float strength=float(settings.limbCurvaturePermille)*.001f;
+                const uint32_t nodes=std::min<uint32_t>(12,c.rings);
+                const auto h=detail::mix64(tree.seed^uint64_t(i+1)*0x2545f4914f6cdd1dULL);
+                const V3 helper=std::abs(axis.y)<.9f?V3{0,1,0}:V3{1,0,0};
+                const V3 side=normalize(cross(axis,helper)),up=normalize(cross(side,axis));
+                const float horizontal=std::sqrt(std::max(0.f,1.f-axis.y*axis.y));
+                const float segment=len/float(nodes);
+                V3 drift{};
+                c.kinkNodes=nodes;
+                for(uint32_t k=1;k<=nodes;++k) {
+                    const uint64_t node=detail::mix64(h+uint64_t(k)*0x9e3779b97f4a7c15ULL);
+                    float a=(float(node%2001u)-1000.f)*.001f,bb=(float((node>>16)%2001u)-1000.f)*.0007f;
+                    // Every node turns: 4..12 degrees of new heading, accumulated.
+                    const float turn=std::sqrt(a*a+bb*bb);
+                    if(turn<.35f){const float f=.35f/std::max(turn,1e-3f);a=turn<1e-3f?.35f:a*f;bb*=f;}
+                    drift=drift+(side*a+up*bb)*(segment*.28f*strength);
+                    c.kink[k]=drift;
+                }
+                const V3 tipDrift=c.kink[nodes];
+                for(uint32_t k=1;k<=nodes;++k) {
+                    const float s=float(k)/float(nodes);
+                    // Keep 35% of the walk's tip drift; bow + upturn by orientation.
+                    c.kink[k]=c.kink[k]-tipDrift*(.65f*s)+
+                        V3{0,-len*.14f*strength*horizontal*std::sin(3.14159265f*s),0};
+                }
+            }
+        }
+        if(b.parent<0&&settings.limbCurvaturePermille&&settings.naturalBroadleaf&&len>1.f&&c.rings>=3) {
+            // A broadleaf trunk wanders gently inside the crown (lost leader,
+            // reaction wood); the buried foot and root flare stay vertical.
+            const float strength=float(settings.limbCurvaturePermille)*.001f;
+            const uint32_t nodes=std::min<uint32_t>(12,c.rings);
+            const auto h=detail::mix64(tree.seed^0x7f4a7c159e3779b9ULL);
+            V3 drift{};c.kinkNodes=nodes;
+            for(uint32_t k=1;k<=nodes;++k) {
+                const float s=float(k)/float(nodes);
+                const float t0=curveRingT(c,float(k-1)/float(nodes)),t1=curveRingT(c,s);
+                const uint64_t node=detail::mix64(h+uint64_t(k)*0x9e3779b97f4a7c15ULL);
+                const float a=(float(node%2001u)-1000.f)*.001f,bb=(float((node>>16)%2001u)-1000.f)*.001f;
+                const float above=std::clamp((t1-.18f)/.25f,0.f,1.f);
+                drift=drift+V3{a,0,bb}*(len*(t1-t0)*.16f*strength*above);
+                c.kink[k]=drift;
             }
         }
         curves.push_back(c);
@@ -150,9 +222,15 @@ inline void addLeafQuad(ArborMesh& mesh, V3 center, V3 side, float radius,
 }
 } // namespace arbor_detail
 
-inline ArborMesh buildArborMesh(const TreeSkeleton& tree,
+inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
                                ArborMeshSettings settings = {},
                                int32_t branchOnly = -1,bool outerLeafOnly = false) {
+    if(settings.limbCurvaturePermille>1000||settings.deadwoodPermille>1000||
+       (settings.limbCurvaturePermille&&!settings.organicBranches))
+        throw std::invalid_argument("TerraWeave Arbor limb curvature/deadwood");
+    TreeSkeleton senescent;
+    if(settings.deadwoodPermille)senescent=senescentTree(livingTree,settings.deadwoodPermille);
+    const TreeSkeleton& tree=settings.deadwoodPermille?senescent:livingTree;
     if (settings.radialSegments < 3 || settings.radialSegments > 16 ||
         settings.leafPlanes < 1 || settings.leafPlanes > 2 ||
         settings.sprayPairs < 1 || settings.sprayPairs > 12 ||
@@ -246,7 +324,8 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& tree,
                 lobes+=strength*std::pow(std::max(0.f,std::cos(angle-heading)),24.f);
             }
             const float radius=taper*(1.f+.35f*fade)+float(b.startRadiusCm)*2.6f*lobes*fade;
-            return start+delta*t+V3{0,y-delta.y*t,0}+
+            const V3 sway=curves.empty()?V3{}:curveKink(curves[branchIndex],t);
+            return start+delta*t+sway+V3{0,y-delta.y*t,0}+
                 (tangent*std::cos(angle)+bitangent*std::sin(angle))*radius;
         };
         const auto curvedSurface=[&](float t,float angle) {
