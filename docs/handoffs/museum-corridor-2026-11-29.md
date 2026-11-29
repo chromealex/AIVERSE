@@ -79,6 +79,8 @@ as possible); if CPU + GPU exceed 16.6 ms on the Mac, the next step is fenced mu
 - `museum_showcase.py --no-strata` + `museum_check.py`: RESULT OK.
 - renderbench museum stills/sequences (Vulkan lavapipe): images in `docs/evidence/museum-corridor-20261129/`;
   GL llvmpipe still (fallback: glows only).
+- After merging the base branch: ctest + Vulkan host test + generator/check re-run at f8a0638ca, all pass
+  (`docs/evidence/museum-corridor-merged-tests-20261129.*`).
 - The sequences were rendered at 94237fe47; the clusters rebuild change after it does not change lists/pixels.
 
 ## Not run

@@ -147,11 +147,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "ctest lumaweave_* + lighting_luma_vulkan (cases 0-14) pass on lavapipe; native Luma host test passes on Vulkan and GL; museum_check RESULT OK with the corridor route. Metal tests not run.",
+      "note": "ctest lumaweave_* + lighting_luma_vulkan (cases 0-14) pass on lavapipe; native Luma host test passes on Vulkan and GL; museum_check RESULT OK with the corridor route. Metal tests not run. Re-run after merging the base branch (f8a0638ca): all pass.",
       "evidence": [
         "docs/evidence/museum-corridor-luma-tests-20261129b.log.txt",
         "docs/evidence/museum-corridor-luma-host-vulkan-20261129.log.txt",
-        "docs/evidence/museum-corridor-scene-check-20261129.log.txt"
+        "docs/evidence/museum-corridor-scene-check-20261129.log.txt",
+        "docs/evidence/museum-corridor-merged-tests-20261129.log.txt"
       ]
     },
     "handoff": {
@@ -198,6 +199,7 @@
   "test_reports": [
     "docs/evidence/museum-corridor-luma-tests-20261129b.json",
     "docs/evidence/museum-corridor-luma-host-vulkan-20261129.json",
-    "docs/evidence/museum-corridor-scene-check-20261129.json"
+    "docs/evidence/museum-corridor-scene-check-20261129.json",
+    "docs/evidence/museum-corridor-merged-tests-20261129.json"
   ]
 }
