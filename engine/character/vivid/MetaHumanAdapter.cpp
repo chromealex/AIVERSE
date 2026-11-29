@@ -7,6 +7,8 @@
 #include <regex>
 #include <set>
 #include <map>
+#include <tuple>
+#include <vector>
 #include <cmath>
 #include <cstdint>
 
@@ -220,6 +222,106 @@ int bindMetaHumanGrooms(render::Model& m) {
     }
     if(attached)m.finalize();
     return attached;
+}
+int cullMetaHumanBodyUnderClothing(render::Model& m,float radius) {
+    if(!(radius>0)||m.bindWorld.size()!=m.nodes.size())return 0;
+    const auto skinMaterial=[&](int material,bool face){
+        if(material<0||std::size_t(material)>=m.materials.size())return false;
+        const auto l=lower(m.materials[std::size_t(material)].name);
+        return face?(has(l,"head_shader")||has(l,"face_skin")):(has(l,"bodysynthesized")||has(l,"body_baked"));
+    };
+    struct Part{int node;bool face;};
+    std::vector<Part> bodies;std::vector<int> garments;
+    for(std::size_t i=0;i<m.nodes.size();++i) {
+        const auto& n=m.nodes[i];
+        if(n.mesh<0||n.skin<0||std::size_t(n.mesh)>=m.meshes.size()||std::size_t(n.skin)>=m.skins.size())continue;
+        const auto& mesh=m.meshes[std::size_t(n.mesh)];
+        if(mesh.primitives.empty()||cardName(n.name)||cardName(mesh.name))continue;
+        // The face mesh reaches down the neck under collars and hoods: its skin is body too.
+        if(has(lower(mesh.name),"facemesh")){bodies.push_back({int(i),true});continue;}
+        bool body=true;
+        for(const auto& p:mesh.primitives)body=body&&skinMaterial(p.material,false);
+        if(body)bodies.push_back({int(i),false});else garments.push_back(int(i));
+    }
+    if(bodies.empty()||garments.empty())return 0;
+    // Bind-pose positions as the skinning produces them (model space): the node transform of a
+    // skinned mesh is not part of it.
+    std::vector<render::mat4> palette;
+    const auto skinned=[&](int node,const render::Primitive& p,std::uint32_t k,render::float3* normal) {
+        const auto& v=m.vertices[std::size_t(p.firstVertex+k)];
+        render::float3 pos{0,0,0},nrm{0,0,0};float total=0;
+        for(int e=0;e<4;++e) {
+            if(!v.weights[e]||v.joints[e]>=palette.size())continue;
+            const float w=float(v.weights[e]);total+=w;
+            pos=pos+palette[v.joints[e]].transformPoint(v.pos)*w;
+            nrm=nrm+palette[v.joints[e]].transformDir(v.nrm)*w;
+        }
+        if(total<=0){pos=m.bindWorld[std::size_t(node)].transformPoint(v.pos);nrm=m.bindWorld[std::size_t(node)].transformDir(v.nrm);total=1;}
+        if(normal)*normal=nrm*(1.0f/total);
+        return pos*(1.0f/total);
+    };
+    struct Point{render::float3 p,n;};
+    std::vector<Point> points;
+    const float cell=radius;
+    std::map<std::tuple<int,int,int>,std::vector<std::uint32_t>> grid;
+    const auto key=[&](render::float3 p){return std::tuple<int,int,int>{int(std::floor(p.x/cell)),int(std::floor(p.y/cell)),int(std::floor(p.z/cell))};};
+    for(int g:garments) {
+        const auto& node=m.nodes[std::size_t(g)];
+        for(const auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
+            render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
+            for(std::uint32_t k=0;k<p.vertexCount;++k) {
+                render::float3 n;const auto pos=skinned(g,p,k,&n);
+                const float ln=render::length(n);
+                if(!(ln>1e-6f))continue;
+                grid[key(pos)].push_back(std::uint32_t(points.size()));
+                points.push_back({pos,n*(1.0f/ln)});
+            }
+        }
+    }
+    const auto covered=[&](render::float3 p) {
+        const auto [cx,cy,cz]=key(p);
+        for(int dx=-1;dx<=1;++dx)for(int dy=-1;dy<=1;++dy)for(int dz=-1;dz<=1;++dz) {
+            const auto it=grid.find({cx+dx,cy+dy,cz+dz});
+            if(it==grid.end())continue;
+            for(auto i:it->second) {
+                const auto d=p-points[i].p;
+                if(render::dot(d,d)>radius*radius)continue;
+                const float along=render::dot(d,points[i].n);
+                if(along<0.002f)return true;                       // behind the garment surface
+                // Already poking out at bind (up to 1.5 cm in front) but right under this garment
+                // vertex (not beside a hem): it pokes through in motion too.
+                const auto side=d-points[i].n*along;
+                if(along<0.015f&&render::dot(side,side)<0.012f*0.012f)return true;
+            }
+        }
+        return false;
+    };
+    int hidden=0;
+    for(const auto& part:bodies) {
+        const auto& node=m.nodes[std::size_t(part.node)];
+        for(auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
+            if(!skinMaterial(p.material,part.face))continue;
+            render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
+            std::vector<std::uint32_t> keep;keep.reserve(p.indexCount);
+            std::map<std::uint32_t,bool> memo;
+            const auto test=[&](std::uint32_t index){
+                const auto it=memo.find(index);if(it!=memo.end())return it->second;
+                const bool c=covered(skinned(part.node,p,index-p.firstVertex,nullptr));memo[index]=c;return c;};
+            for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
+                const std::uint32_t a=m.indices[p.firstIndex+t],b2=m.indices[p.firstIndex+t+1],c=m.indices[p.firstIndex+t+2];
+                if(test(a)&&test(b2)&&test(c)){++hidden;continue;}
+                keep.insert(keep.end(),{a,b2,c});
+            }
+            if(keep.size()==p.indexCount)continue;
+            if(keep.empty()){const auto i0=m.indices[p.firstIndex];keep={i0,i0,i0};}   // never an empty draw
+            // Compact in place: the primitive keeps its index range start, with fewer triangles.
+            std::copy(keep.begin(),keep.end(),m.indices.begin()+std::ptrdiff_t(p.firstIndex));
+            for(std::size_t i=keep.size();i<p.indexCount;++i)m.indices[p.firstIndex+i]=keep.back();
+            p.indexCount=std::uint32_t(keep.size());
+        }
+    }
+    if(hidden)m.finalize();
+    return hidden;
 }
 int maskMetaHumanCards(render::Model& m,float cutoff) {
     int changed=0;

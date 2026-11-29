@@ -59,6 +59,18 @@ int bindMetaHumanGrooms(render::Model& model);
 // (cutoff `cutoff`): order-independent and stable frame to frame under TAA,
 // instead of per-frame re-sorted blending. Returns how many materials changed.
 int maskMetaHumanCards(render::Model& model,float cutoff=0.33f);
+// MetaHuman hides body regions under each garment with outfit masks that the
+// glTF exports do not carry; without them the skinned body pokes through cloth
+// in motion. Conservative replacement: a body-skin triangle is removed when all
+// three bind-pose vertices lie within `radius` of a garment vertex AND behind
+// that garment surface (opposite its normal), or up to 1.5 cm in front of it but
+// within 1.2 cm of the garment vertex sideways (already poking through at bind).
+// Positions are the skinned bind pose. Body = skinned meshes with a body-skin
+// material (BodySynthesized / Body_Baked) plus the skin primitives of the face
+// mesh (head_shader / Face_Skin: it reaches down the neck); garments = the other skinned
+// meshes except face and groom cards. Call on the CPU model before upload.
+// Returns the number of hidden body triangles.
+int cullMetaHumanBodyUnderClothing(render::Model& model,float radius=0.03f);
 // Make the report's hidden materials (eye shell/edge, saliva, cartilage)
 // fully transparent and shadowless; returns how many were hidden.
 int hideMetaHumanMaterials(render::Model& model,const MetaHumanReport& report);

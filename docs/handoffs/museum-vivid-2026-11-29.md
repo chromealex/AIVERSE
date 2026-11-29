@@ -156,6 +156,18 @@ A. **Hair**: groom cards are exported as unskinned nodes beside the skeleton.
 Tests: CTest vivid_metahuman_adapter / human_appearance / human_figure / human_rig / human_creator / morph_binding pass. Renderbench `--profile low` runs under xvfb with the real packages: close-up, walkers at t = 7.0 and 7.35 s, Bruce torso.
 The full-gallery camera and `--profile hdr` were OOM-killed on this shared 8 GB host, so they are not shown.
 
+## Round 3: body under clothing, sparkles
+- `cullMetaHumanBodyUnderClothing`:
+  - Removes body-skin triangles, and the face mesh's neck/shoulder skin, whose skinned bind-pose vertices are within 3 cm of a garment vertex and either behind its surface or up to 1.5 cm in front but directly under it.
+  - Triangles hidden: Ada 10746, Taro 6819, Bo 4598, Bruce 7848.
+  - Taro's orange shoulder patch was the face mesh's shoulder skin poking through the hoodie; it is gone.
+- Specular anti-aliasing (Kaplanyan-Hoffman normal-variance roughness widening) in the shared model shader, GLSL and MSL. GLSL was compiled and rendered on llvmpipe; MSL is NOT compiled here.
+- **The sparkles remain.**
+  - Ruled out: normal maps, low roughness (unchanged with cloth roughness 1 and normal strength 0), NaN / zero normals or tangents (none in the four packages), and the body (culled).
+  - They sit on collar, placket and hem edges.
+  - A tried normal-bend-toward-viewer did not change them and was reverted.
+  - Still open: needs a Metal capture with TAA.
+
 ## Known limits (honest)
 - The VIVID humans in the repository are **procedural reference art**: ellipsoid heads, eyes and bodies. The look is a mannequin, not a scan.
   - The coordinator has asked for an investigation of a realistic licence-compatible source (Rocketbox, MIT). The plan was sent, and implementation is paused until confirmation.

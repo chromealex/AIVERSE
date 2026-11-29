@@ -81,6 +81,28 @@ int main(){
         check(vivid::bindMetaHumanGrooms(g)==0,"attached twice");
         check(vivid::maskMetaHumanCards(g)==1&&g.materials[0].alpha==render::AlphaMode::Mask,"card not alpha-tested");
     }
+    {   // Body skin under a garment is culled; exposed skin and the garment stay.
+        render::Model c;
+        render::Node root;root.name="root";c.nodes.push_back(root);
+        auto quad=[&](const char* name,const char* material,float z,float x0) {
+            render::MeshDef mesh;mesh.name=name;render::Primitive p;
+            p.firstVertex=uint32_t(c.vertices.size());p.firstIndex=uint32_t(c.indices.size());
+            for(int k=0;k<4;++k){render::ModelVertex v;v.pos={x0+float(k&1)*0.02f,float(k>>1)*0.02f,z};v.nrm={0,0,1};c.vertices.push_back(v);}
+            for(uint32_t i:{0u,1u,2u,1u,3u,2u})c.indices.push_back(p.firstVertex+i);
+            p.vertexCount=4;p.indexCount=6;p.material=int(c.materials.size());
+            render::Material mat;mat.name=material;c.materials.push_back(mat);
+            mesh.primitives.push_back(p);c.meshes.push_back(mesh);
+            render::Node n;n.name=name;n.parent=0;n.mesh=int(c.meshes.size())-1;n.skin=0;c.nodes.push_back(n);
+        };
+        c.skins.resize(1);c.skins[0].joints={0};
+        quad("f_body","f_med_nrw_body_MI_BodySynthesized",0.0f,0.0f);      // under the shirt
+        quad("f_body_hand","f_med_nrw_body_MI_BodySynthesized",0.0f,0.5f); // exposed (no garment near)
+        quad("shirt","f_med_nrw_top_shirt_nrm_cinematic_lambert1",0.01f,0.0f);
+        c.finalize();
+        check(vivid::cullMetaHumanBodyUnderClothing(c)==2,"covered body triangles not culled");
+        check(c.meshes[0].primitives[0].indexCount==3&&c.meshes[1].primitives[0].indexCount==6&&c.meshes[2].primitives[0].indexCount==6,
+              "culling touched exposed skin or the garment");
+    }
     render::Model plain;render::Node hips{};hips.name="Hips";plain.nodes.push_back(hips);render::MeshDef x;x.name="Body";plain.meshes.push_back(x);
     check(!vivid::adaptMetaHuman(plain).detected,"non-MetaHuman detected");
     if(const char* list=std::getenv("AIVERSE_METAHUMAN_SAMPLES")) {

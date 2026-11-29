@@ -415,6 +415,12 @@ void main() {
 #endif
     ao *= mod(m_misc.w,8.0) > 1.5 ? (mod(m_misc.w,8.0) > 3.5 && !gl_FrontFacing ? v_col.r : v_col.a) : 1.0;   // +4: back-face AO in red
     rough = clamp(rough, 0.045, 1.0);
+    // Specular anti-aliasing (Kaplanyan & Hoffman 2016): widen GGX alpha^2 by the screen-space
+    // variance of the shading normal. Flat surfaces are unchanged; sub-pixel curvature (cloth
+    // seams, collars, normal-mapped weave) no longer sparkles or shimmers frame to frame.
+    { vec3 dnx = dFdx(n), dny = dFdy(n);
+      float a2 = rough*rough*rough*rough + min(0.5*(dot(dnx,dnx)+dot(dny,dny)), 0.18);
+      rough = sqrt(sqrt(clamp(a2, 0.0, 1.0))); }
     metallic = clamp(metallic, 0.0, 1.0);
 
     vec3 L = normalize(u_sunDir.xyz);
@@ -1128,6 +1134,10 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #endif
     ao *= fmod(m.misc.w,8.0f) > 1.5 ? (fmod(m.misc.w,8.0f) > 3.5 && !frontFacing ? in.col.r : in.col.a) : 1.0;   // +4: back-face AO in red
     rough = clamp(rough, 0.045, 1.0);
+    // Specular anti-aliasing (Kaplanyan & Hoffman 2016), as in the GLSL path.
+    { float3 dnx = dfdx(n), dny = dfdy(n);
+      float a2 = rough*rough*rough*rough + min(0.5f*(dot(dnx,dnx)+dot(dny,dny)), 0.18f);
+      rough = sqrt(sqrt(clamp(a2, 0.0f, 1.0f))); }
     metallic = clamp(metallic, 0.0, 1.0);
 
     float3 L = normalize(f.sunDir.xyz);

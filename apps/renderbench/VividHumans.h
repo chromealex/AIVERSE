@@ -78,7 +78,7 @@ struct VividHumans {
         vivid::MorphBinding morphs;
         Json spec;                                 // mh_materials.json (or null)
         vivid::HumanAppearance specLook;           // roles and eye optics from the spec
-        int specMatches=0,groomsAttached=0,cardsMasked=0;
+        int specMatches=0,groomsAttached=0,cardsMasked=0,bodyHidden=0;
         std::vector<int> roots;                    // semantic roots: the path carries their travel
         float unitScale=1;                         // model units -> metres
         bool uploaded=false;
@@ -200,6 +200,7 @@ struct VividHumans {
         pkg->specMatches=vivid::applyMetaHumanMaterialSpec(m,pkg->spec,pkg->specLook);
         pkg->groomsAttached=vivid::bindMetaHumanGrooms(m);    // unskinned hair / brow / beard cards follow the head
         pkg->cardsMasked=vivid::maskMetaHumanCards(m);         // stable alpha-tested cards (no per-frame sorting)
+        pkg->bodyHidden=vivid::cullMetaHumanBodyUnderClothing(m); // body skin under garments cannot poke through
         pkg->rig=vivid::buildMetaHumanRig(m);                 // reads CPU morph deltas: before upload
         pkg->morphs=vivid::MorphBinding::compile(m,vivid::namedMorphRoutes(m));
         pkg->roots=semanticRoots(m);
@@ -313,6 +314,7 @@ struct VividHumans {
                 a.set("hiddenMaterials",Json::number(int64_t(pkg.report.hiddenMaterials.size())));
                 a.set("materialSpec",Json::fromBool(pkg.spec.isObject()));a.set("specMaterials",Json::number(int64_t(pkg.specMatches)));
                 a.set("groomsAttached",Json::number(int64_t(pkg.groomsAttached)));a.set("cardsMasked",Json::number(int64_t(pkg.cardsMasked)));
+                a.set("bodyTrianglesHidden",Json::number(int64_t(pkg.bodyHidden)));
             } else {
                 auto& m=*h->asset.head;
                 if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
