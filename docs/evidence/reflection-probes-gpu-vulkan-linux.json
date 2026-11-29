@@ -1,0 +1,10 @@
+{
+  "sha": "8c8df38e71c9f5fb1fee5bbab73bebe02f496ceb",
+  "argv": [
+    "/home/claude/build-probes/aiverse_reflection_probes_gpu",
+    "/tmp/probe-ev-vk"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/reflection-probes-gpu-vulkan-linux.log.txt",
+  "sha256": "400bfd27e058edd037791c1f4030c0f412b8e9ded23fc6648f0da99c797bd6e6"
+}

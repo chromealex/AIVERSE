@@ -1,0 +1,7 @@
+[gfx] Vulkan experiments: gpuTiming=0 deps=wide depthStore=1
+[gfx] Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+probe: probes=1 baked=1 active=1 bakes=1 bake=21.91 ms atlas=130x264 error=''
+probe: floor mean rgb 0.839 0.043 0.059
+off: probes=0 baked=0 active=0 bakes=0 bake=0.00 ms atlas=0x0 error=''
+off: floor mean rgb 0.059 0.236 0.875
+reflection_probes gpu (Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318): ok

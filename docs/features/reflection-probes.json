@@ -7,6 +7,11 @@
     "apps/client/GameClient.cpp",
     "apps/renderbench/Bench.h",
     "demos/museum/README.md",
+    "docs/agent-handoffs/reflection-probes-initial.md",
+    "docs/agents/lighting.md",
+    "docs/devlog/systems.json",
+    "docs/handoffs/museum-probes-2026-11-29.md",
+    "docs/prisma.md",
     "engine/render/ModelSamplingPolicy.h",
     "engine/render/ModelShaders.h",
     "engine/render/ReflectionProbeShaders.h",
@@ -99,14 +104,21 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Ran on Linux: reflection_probes_unit, ssr_shader_compile (probe permutations + prefilter), renderbench museum captures on GL llvmpipe. Formal evidence reports not recorded yet.",
-      "evidence": []
+      "status": "pass",
+      "note": "Linux x86_64 clang Release at 8c8df38e: reflection_probes_unit, ssr_shader_compile (probe permutations GLSL ES 3.00 / GLSL 3.30 / SPIR-V + prefilter), aiverse_reflection_probes_gpu on GLES3 llvmpipe and Vulkan lavapipe (floor reflects the red ceiling through the probe, blue hemisphere without). Metal/MSL and the Mac quick gate NOT run.",
+      "evidence": [
+        "docs/evidence/reflection-probes-unit-linux.json",
+        "docs/evidence/reflection-probes-shader-compile-linux.json",
+        "docs/evidence/reflection-probes-gpu-gl-linux.json",
+        "docs/evidence/reflection-probes-gpu-vulkan-linux.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "docs/handoffs/museum-probes-2026-11-29.md.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoff with SHAs, real tests and Mac checks.",
+      "evidence": [
+        "docs/handoffs/museum-probes-2026-11-29.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -127,5 +139,10 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/reflection-probes-unit-linux.json",
+    "docs/evidence/reflection-probes-shader-compile-linux.json",
+    "docs/evidence/reflection-probes-gpu-gl-linux.json",
+    "docs/evidence/reflection-probes-gpu-vulkan-linux.json"
+  ]
 }

@@ -1,0 +1,7 @@
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+probe: probes=1 baked=1 active=1 bakes=1 bake=37.69 ms atlas=130x264 error=''
+probe: floor mean rgb 0.839 0.043 0.059
+off: probes=0 baked=0 active=0 bakes=0 bake=0.00 ms atlas=0x0 error=''
+off: floor mean rgb 0.059 0.236 0.875
+reflection_probes gpu (GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5): ok
