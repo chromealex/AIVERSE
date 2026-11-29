@@ -10,7 +10,8 @@ roadmap `render/rt-shading-complete` (in progress), `docs/capability-status.json
 | `66c3993c2` | stages 1-3 code + tests (one commit: the kernel, `RtReflections.*` and `Prisma.cpp` carry all three stages) |
 | `094b15572` | docs (`docs/prisma.md`, PRISMA skill), roadmap, feature policy, manifest, G1, museum RT mode, captures |
 | `966adccb9` | merge `origin/main` 7003dfa3c (rt/dynamic-geometry): conflicts below; + test F (tree leaf with a hole) |
-| this commit | handoff, evidence of the tested SHA (see "Real runs") |
+| `d555d6945` | handoff, manifest (tested SHA) |
+| next commit | evidence of `d555d6945` |
 
 ## Stage 1 — glass and transparent objects in reflections (plan stage 7)
 
@@ -84,8 +85,10 @@ non-opaque BLAS, which the glass loop alpha-tests before committing (test F).
 
 ## Real runs (Linux, clang 18 Release, Mesa 25.2.8 lavapipe, Vulkan 1.4.318 software ray query)
 
-Evidence `docs/evidence/rt-shading-complete-linux-vulkan-20261129.json` (+ `.log.txt`): see the SHA inside;
-before the merge the same set ran on `66c3993c2` (all green, below). New tests:
+Evidence `docs/evidence/rt-shading-complete-linux-vulkan-20261129.json` (+ `.log.txt`), **tested SHA `d555d6945`**
+(after the main merge), exit 0: everything below plus rt/dynamic-geometry's `rt_dynamic_geometry_vulkan` 105/105 and
+`rt_terrain_vulkan` 21/21, rt_scene_contract 144/144, rt_shading_complete_vulkan 57/57, `ctest '_vulkan$'` 28/28,
+flags-off md5 identical, museum hall 4 (numbers below). Before the merge the same set ran on `66c3993c2`. New tests:
 - `rt_shading_complete_vulkan`: A glass cube in the mirror — reflected red share 0.743 with glass vs 0.115 without,
   raster cube 0.681; the wall shows through (G 0.093 vs 0.412 without glass); a reflected wall without glass in
   front is identical with and without `glass`. B cutout hole shows the wall (0.061 0.411 0.068), solid half yellow.
@@ -107,7 +110,8 @@ before the merge the same set ran on `66c3993c2` (all green, below). New tests:
   as main 8aeca502f).
 - Museum hall 4 floor with SSAO on (`museum_showcase.py --no-strata`, 640x360, `--profile full`, hybrid,
   bounces 2, denoise, shadowRays), junction row from the RT frame without AO (row 103), wall band vs its mirror:
-  RT 1.142 -> RT + `hitAo` 1.047 (mean over rows 99..105: 1.092 -> 0.993); SSR + probes alone 1.211 / 1.162. The
+  RT 1.142 -> RT + `hitAo` 1.093 on `d555d6945` (mean over rows 99..105: 1.092 -> 1.041); on `66c3993c2` 1.047 /
+  0.993 (AO rays are noisy: 2 rays per hit, denoised). SSR + probes alone 1.211 / 1.162. The
   old per-frame-darkest-row metric gives 1.238 with AO because the reflected contact shadow becomes the darkest row.
   Captures `docs/evidence/rt-shading-complete-20261129/museum-hall4-ssao-*.png` (left raster, RT, RT + hitAo).
 - Captures: `grid-full-noglass-full-glass.png` (built-in scene with `--glass`: the blue glass cube appears in the
