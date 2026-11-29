@@ -1,0 +1,10 @@
+{
+  "sha": "dca6b00f56b15ec5e2b4a1fa9878e84eb77fa642",
+  "argv": [
+    "/home/claude/rbg.sh",
+    "bash /tmp/geo-evidence.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.log.txt",
+  "sha256": "65bec97204601369468e27fdc1dc72d39204dd72503abf6c724950c25758e9f6"
+}

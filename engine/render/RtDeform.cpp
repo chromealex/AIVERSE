@@ -130,7 +130,7 @@ kernel void cs_main(device uint* o [[buffer(0)]], device const float4* P [[buffe
         float4 jw = unpack_unorm4x8_to_float(w[14]);
         jw /= max(dot(jw, float4(1.0)), 1e-5);
         uint4 ji = uint4(w[13] & 255u, (w[13] >> 8u) & 255u, (w[13] >> 16u) & 255u, w[13] >> 24u);
-        float4 r0 = 0.0, r1 = 0.0, r2 = 0.0;
+        float4 r0 = float4(0.0), r1 = float4(0.0), r2 = float4(0.0);
         int ra = int(u.d.x + 0.5), rb = int(u.d.y + 0.5);
         for (uint q = 0u; q < 4u; ++q) {
             float wq = rtdPick(jw, q);
