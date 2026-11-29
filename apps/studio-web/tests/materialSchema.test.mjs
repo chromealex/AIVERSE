@@ -72,3 +72,16 @@ test('additive material modes can be selected and retained in a draft',()=>{
   assert.deepEqual(editablePatch({alpha:mode}),{alpha:mode});
  }
 });
+
+test('universal subsurface block: preset list and nested field reads',()=>{
+ const fields=materialFields({subsurface:{preset:'wax',thickness:.2,transmissionTint:[1,.5,.25],localLights:false}});
+ const get=key=>fields.find(f=>f.key===key);
+ assert.equal(get('subsurface.preset')?.value,'wax');
+ assert.equal(get('subsurface.thickness')?.value,.2);
+ assert.equal(get('subsurface.transmissionTint')?.value,'1,0.5,0.25');
+ assert.equal(get('subsurface.localLights')?.value,false);
+ assert.equal(get('subsurface.mode')?.value,'none');
+ assert.equal(materialFields({subsurface:'foliage'}).find(f=>f.key==='subsurface.preset')?.value,'foliage');
+ assert.ok(get('subsurface.preset')?.options?.some(o=>o.value==='lampshade'));
+ assert.deepEqual(editablePatch({'subsurface.strength':.4,'subsurface.mode':'volume'}),{'subsurface.strength':.4,'subsurface.mode':'volume'});
+});

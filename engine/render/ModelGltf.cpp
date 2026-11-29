@@ -11,6 +11,7 @@
 // required and skipped otherwise.
 #include "Model.h"
 #include "LightmapUv.h"
+#include "Subsurface.h"
 #include "../data/Json.h"
 
 #include <algorithm>
@@ -328,6 +329,79 @@ private:
         return texMap_[size_t(t)];
     }
 
+    // KHR_materials_diffuse_transmission, KHR_materials_volume, the diffuse part of KHR_materials_transmission
+    // and extras.aiverseSubsurface -> the universal subsurface block (Subsurface.h, docs/subsurface.md).
+    void loadSubsurface(const Json& j, Material& m) {
+        const Json& ext = j["extensions"];
+        const Json& diffuse = ext["KHR_materials_diffuse_transmission"];
+        const Json& volume = ext["KHR_materials_volume"];
+        const Json& specular = ext["KHR_materials_transmission"];
+        Subsurface s;
+        float through = 0;
+        float3 tint{1, 1, 1};
+        if (diffuse.isObject()) {
+            through = float(num(diffuse["diffuseTransmissionFactor"], 0));
+            if (const Json& c = diffuse["diffuseTransmissionColorFactor"]; c.size() == 3)
+                tint = {float(num(c[0], 1)), float(num(c[1], 1)), float(num(c[2], 1))};
+            if (diffuse.has("diffuseTransmissionTexture") || diffuse.has("diffuseTransmissionColorTexture"))
+                warn("material '" + m.name + "': diffuse transmission textures use their factors only");
+        }
+        if (specular.isObject()) {
+            // Rough specular transmission scatters like a diffuse sheet; the refracted (glass) part has no
+            // equivalent in the raster model path and is dropped.
+            const float factor = float(num(specular["transmissionFactor"], 0));
+            const float diffusePart = factor * std::clamp(m.roughness, 0.0f, 1.0f);
+            through = std::max(through, diffusePart);
+            if (factor > 0) warn("material '" + m.name + "': KHR_materials_transmission imported as diffuse transmission " +
+                                 std::to_string(diffusePart) + " (no refraction)");
+            if (specular.has("transmissionTexture")) warn("material '" + m.name + "': transmissionTexture uses its factor only");
+        }
+        through = std::isfinite(through) ? std::clamp(through, 0.0f, 1.0f) : 0.0f;
+        const bool thick = volume.isObject() && num(volume["thicknessFactor"], 0) > 0;
+        if (through > 0 && thick) {
+            s.mode = SubsurfaceMode::Volume;
+            s.strength = through;
+            s.backlight = 1;
+            s.wrap = 0.3f;
+            s.thickness = std::clamp(float(num(volume["thicknessFactor"], 0)), 0.0f, 100.0f);
+            const float distance = float(num(volume["attenuationDistance"], 0));
+            float3 color{1, 1, 1};
+            if (const Json& c = volume["attenuationColor"]; c.size() == 3)
+                color = {float(num(c[0], 1)), float(num(c[1], 1)), float(num(c[2], 1))};
+            // Beer-Lambert: transmitted colour c after distance d -> mean free path d / -ln(c) per channel.
+            auto mfp = [&](float c) {
+                if (!(distance > 0) || !std::isfinite(distance)) return 10.0f;
+                c = std::clamp(c, 1e-4f, 1.0f);
+                return c >= 0.9999f ? 10.0f : std::clamp(distance / -std::log(c), 1e-4f, 10.0f);
+            };
+            s.mfp = {mfp(color.x), mfp(color.y), mfp(color.z)};
+            s.color = color;
+            s.transmissionTint = tint;
+            if (const Json& t = volume["thicknessTexture"]; t.isObject()) { s.thicknessTex = texRef(t, m); s.thicknessChannel = 1; }
+        } else if (through > 0) {
+            s.mode = SubsurfaceMode::Thin;
+            s.thinTransmission = through;
+            s.transmissionTint = tint;
+        }
+        if (const Json& extra = j["extras"]["aiverseSubsurface"]; !extra.isNull()) {
+            Json fields = extra;
+            if (fields.isObject() && fields.has("thicknessTexture")) {
+                const int tex = texRef(fields["thicknessTexture"], m);
+                if (tex >= 0) s.thicknessTex = tex;
+                fields.erase("thicknessTexture");
+            }
+            const int thicknessTex = s.thicknessTex;
+            applySubsurfaceJson(s, fields, [&](const std::string& message) { warn("material '" + m.name + "': " + message); });
+            if (s.thicknessTex < 0) s.thicknessTex = thicknessTex;
+        }
+        if (s.thicknessTex >= 0 && s.thicknessTex != m.occlusionTex && s.thicknessTex != m.mrTex && m.occlusionTex >= 0) {
+            warn("material '" + m.name + "': thickness texture differs from the occlusion and metallic-roughness images "
+                 "while an occlusion texture is set; thickness uses its factor only");
+            s.thicknessTex = -1;
+        }
+        m.subsurface = s;
+    }
+
     void loadMaterials() {
         const auto& mats = doc_["materials"].items();
         for (size_t i = 0; i < mats.size(); ++i) {
@@ -365,6 +439,7 @@ private:
                 fail("aiverseThinTransmission must be 0..1");
             const Json& ext = j["extensions"];
             if (ext.has("KHR_materials_unlit")) m.shading = ShadingModel::Unlit;
+            loadSubsurface(j, m);
             m.emissiveStrength = float(num(ext["KHR_materials_emissive_strength"]["emissiveStrength"], 1));
             // Optional portable fallback + native layered eye, versioned and bounded.
             if (const Json& eye=j["extras"]["aiverseEye"]; eye.isObject()) {

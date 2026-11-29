@@ -3736,6 +3736,16 @@
           "text": "Флаги RT у устройства (Metal, Vulkan ray query), BLAS/TLAS из того, что рисует рендерер, кэш BLAS, компакция, refit, отладочный вид ray query. Основа RT-отражений.",
           "textEn": "Device ray tracing flags (Metal, Vulkan ray query), BLAS/TLAS from what the renderer draws, BLAS cache, compaction, refit and a ray-query debug view. Foundation for RT reflections.",
           "date": "2026-11-29"
+        },
+        {
+          "id": "render-subsurface",
+          "status": "in-progress",
+          "title": "Универсальное подповерхностное рассеяние и просвечивание материала",
+          "titleEn": "Universal subsurface scattering and translucency for any material",
+          "target": null,
+          "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов.",
+          "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials.",
+          "date": "2026-11-29"
         }
       ]
     },

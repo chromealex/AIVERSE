@@ -1,4 +1,5 @@
 #include "Modeling.h"
+#include "engine/render/Subsurface.h"
 #include "tools/branding/BrandImage.h"
 #include <bit>
 #include <cstring>
@@ -156,6 +157,8 @@ std::string exportGlb(const Model &m, const Json& assetExtras) {
         j.set("emissiveFactor", floats({mt.emissive.x, mt.emissive.y, mt.emissive.z}));
         j.set("doubleSided", Json::fromBool(mt.doubleSided));
         if(mt.thinTransmission>0){auto extras=Json::object();extras.set("aiverseThinTransmission",Json::number(double(mt.thinTransmission),8));j.set("extras",extras);}
+        // Universal subsurface block (thickness textures are not exported; the factor is).
+        if(mt.subsurface.mode!=render::SubsurfaceMode::None)j.member("extras").set("aiverseSubsurface",render::subsurfaceToJson(mt.subsurface));
         if (alphaBlended(mt.alpha))
             j.set("alphaMode", Json::string("BLEND"));
         if(mt.alpha==AlphaMode::Additive || mt.alpha==AlphaMode::AdditiveUnweighted)

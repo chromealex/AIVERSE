@@ -1,3 +1,4 @@
+#include "engine/render/Subsurface.h"
 #include "StudioMapBlocks.h"
 #include "engine/platform/EnhancedInputPresets.h"
 #include "StudioHierarchyGroups.h"
@@ -3958,10 +3959,36 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 if (!library[name].isObject())
                     throw std::runtime_error("Only existing library materials can be edited");
                 Json validatedPatch = Json::object();
+                Json subsurfacePatch = Json::object();
                 // Runtime materials.json stores project-relative texture paths.
                 // The HTML5 picker sends immutable GUIDs; resolve/validate them
                 // at the native trust boundary, never accept an arbitrary path.
                 for(const auto& [key,value]:patch.members()) {
+                    if (key.rfind("subsurface.",0)==0) {
+                        // Universal subsurface block (engine/render/Subsurface.h): one field per Studio key,
+                        // validated by the engine parser; textures are not editable from Studio.
+                        if (!studioSubsurfaceKey(key)) throw std::runtime_error("Unsupported subsurface field: "+key);
+                        const std::string field=key.substr(11);
+                        if (field=="preset" && value.isString() && value.str().empty()) {
+                            subsurfacePatch.set(field,Json()); // clear the preset reference
+                            continue;
+                        }
+                        Json fieldValue=value;
+                        if ((field=="color"||field=="transmissionTint"||field=="mfp") && value.isString()) {
+                            const auto rgb=parseStudioRgb(value.str(),field=="mfp"?10.0:4.0);
+                            if(!rgb)throw std::runtime_error("Subsurface "+field+" requires three values r,g,b");
+                            fieldValue=Json::array();
+                            for(double channel:*rgb)fieldValue.push(Json::number(channel,6));
+                        }
+                        Json probe=Json::object();
+                        probe.set(field,fieldValue);
+                        std::string problem;
+                        render::Subsurface block;
+                        render::applySubsurfaceJson(block,probe,[&](const std::string& m){if(problem.empty())problem=m;});
+                        if(!problem.empty())throw std::runtime_error(problem);
+                        subsurfacePatch.set(field,fieldValue);
+                        continue;
+                    }
                     if (key=="sssColor") {
                         if(!value.isString())throw std::runtime_error("SSS color must be linear RGB");
                         const auto rgb=parseStudioSssColor(value.str());
@@ -3998,6 +4025,16 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                         if (!validStudioMaterialBoolean(key))
                             throw std::runtime_error("Unsupported material boolean: "+key);
                     } else throw std::runtime_error("Unsupported material value type: "+key);
+                }
+                if (subsurfacePatch.size()) {
+                    const Json& current=library[name]["subsurface"];
+                    Json merged=current.isObject() ? current : Json::object();
+                    if (current.isString() && current.str()!="none") merged.set("preset",current);
+                    for(const auto& [field,fieldValue]:subsurfacePatch.members()) {
+                        if(fieldValue.isNull())merged.erase(field);
+                        else merged.set(field,fieldValue);
+                    }
+                    validatedPatch.set("subsurface",std::move(merged));
                 }
                 Json request=Json::object();
                 request.set("name",str(name));

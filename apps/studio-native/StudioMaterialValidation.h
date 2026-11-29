@@ -22,6 +22,24 @@ inline std::optional<std::array<double,3>> parseStudioSssColor(std::string_view 
         if(!std::isfinite(channel) || channel<0 || channel>1) return std::nullopt;
     return color;
 }
+// "r,g,b" linear colour for the subsurface block (tints may exceed 1, Subsurface.h catalog bounds them).
+inline std::optional<std::array<double,3>> parseStudioRgb(std::string_view text,double maximum) {
+    std::istringstream input{std::string(text)};
+    std::array<double,3> color{};
+    char comma=0;
+    if(!(input>>color[0]) || !(input>>comma) || comma!=',' ||
+       !(input>>color[1]) || !(input>>comma) || comma!=',' ||
+       !(input>>color[2])) return std::nullopt;
+    input>>std::ws;
+    if(!input.eof()) return std::nullopt;
+    for(double channel:color)
+        if(!std::isfinite(channel) || channel<0 || channel>maximum) return std::nullopt;
+    return color;
+}
+// Flat Studio keys "subsurface.<field>" edit the material's "subsurface" block (no texture paths from Studio).
+inline bool studioSubsurfaceKey(std::string_view key) {
+    return key.substr(0,11)=="subsurface." && key!="subsurface.thicknessMap";
+}
 inline std::optional<std::array<double,2>> parseStudioUvPair(std::string_view text){
     std::istringstream input{std::string(text)};
     std::array<double,2> value{};

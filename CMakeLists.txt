@@ -4764,6 +4764,27 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "macos")
         LABELS "TERRAWEAVE;MetalGPU;RHI;Renderer3D")
 endif()
 
+# Universal subsurface block (docs/subsurface.md) through the production Renderer3D on the real Linux GLES3
+# (EGL pbuffer) and Vulkan offscreen devices: back-lit leaf, point lamp behind, wax thickness, former frames.
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_VULKAN)
+    add_executable(aiverse_subsurface_frame tests/render/subsurface_frame.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_include_directories(aiverse_subsurface_frame PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_subsurface_frame PRIVATE aiverse_runtime EGL GLESv2)
+    add_test(NAME subsurface_frame_gles3 COMMAND aiverse_subsurface_frame gles3)
+    add_test(NAME subsurface_frame_vulkan COMMAND aiverse_subsurface_frame vulkan)
+    set_tests_properties(subsurface_frame_gles3 subsurface_frame_vulkan PROPERTIES
+        LABELS "Render;Material;GPU;LinuxGPU" SKIP_RETURN_CODE 77 TIMEOUT 300 RUN_SERIAL TRUE)
+endif()
+# Subsurface block on the CPU: presets, JSON, legacy packing, glTF extensions, graph outputs and every SUBSURFACE
+# shader permutation compiled as GLSL ES 3.00 / 3.30 / Vulkan SPIR-V (MSL twin checked as text).
+if(AIVERSE_BUILD_TESTS AND AIVERSE_VULKAN AND TARGET aiverse_glslang)
+    add_executable(aiverse_subsurface_tests tests/render/subsurface_tests.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_include_directories(aiverse_subsurface_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_subsurface_tests PRIVATE aiverse_runtime aiverse_glslang)
+    add_test(NAME subsurface COMMAND aiverse_subsurface_tests ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(subsurface PROPERTIES LABELS "Render;Material;SHADERS" TIMEOUT 300)
+endif()
+
 # Linux forest parity gate: exercise the REAL Vulkan offscreen and GLES3
 # EGL-pbuffer RHI, not just Vulkan shader translation or CMake compilation.
 # These use the same production Renderer3D and ArborForestAdapter as Metal.

@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "id": "render-subsurface",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/MaterialOps.cpp",
+    "apps/editor/core/MaterialOps.h",
+    "apps/studio-native/StudioMaterialValidation.h",
+    "apps/studio-native/StudioPbrMaterialPreview.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-web/src/panels/materialSchema.ts",
+    "apps/studio-web/tests/materialSchema.test.mjs",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/features/render-subsurface.json",
+    "engine/assets/materials/subsurface-presets.json",
+    "engine/character/vivid/HumanMaterials.cpp",
+    "engine/render/GeometryScene.cpp",
+    "engine/render/GpuMaterialState.h",
+    "engine/render/MaterialSubsurface.h",
+    "engine/render/Model.h",
+    "engine/render/ModelGltf.cpp",
+    "engine/render/ModelMerge.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/Subsurface.h",
+    "engine/render/SubsurfaceBlock.h",
+    "engine/render/SubsurfacePresetsData.h",
+    "engine/render/SubsurfaceShaders.h",
+    "engine/render/TerraWeaveGrassRender.h",
+    "engine/render/TerraWeaveModelAdapter.h",
+    "engine/render/graph/ShaderGraph.cpp",
+    "engine/view/AppearanceAuthoringService.h",
+    "tests/render/subsurface_frame.cpp",
+    "tests/render/subsurface_tests.cpp",
+    "tools/modeling/Document.cpp",
+    "tools/modeling/Export.cpp",
+    "tools/render/gen_subsurface_presets.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
