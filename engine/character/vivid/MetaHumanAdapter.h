@@ -40,12 +40,25 @@ struct HumanAppearance;
 // metahuman-to-glb companion material spec (mh_materials.json:
 // {materials:[{material_name, kind: skin|hair|cloth|..., face_slot?, params{...}}]}).
 // Adds the material roles it names to `look` (skin, hair, cloth, eyelashes ->
-// lashes, eye materials with params.eye_pole_uv -> eyes) and, for cloth, replaces
-// the UE packed region mask in the glTF colour slot with the authored uniform
-// diffuse_color_1 / roughness / metallic (the uniform-cloth fallback of
-// tools/vivid-dna-import/prepare_full_character.cjs). Unknown materials and
+// lashes, eye materials with params.eye_pole_uv -> eyes; their pole, iris and
+// pupil radii and iris colour become the look's eye optics, in the material's
+// transformed UV). For cloth, the UE packed
+// region mask in the glTF colour slot is baked into a new sRGB image
+// mix(diffuse_color_1, diffuse_color_2, mask[mask_channel]) when the model still
+// holds the mask pixels (as tools/vivid-dna-import/bake_materials.cjs does
+// offline); otherwise colour 1 is used uniformly. Unknown materials and
 // malformed entries are skipped. Returns the number of matched materials.
 int applyMetaHumanMaterialSpec(render::Model& model,const Json& spec,HumanAppearance& look);
+// Groom cards exported as UNSKINNED meshes beside the skeleton (hair, eyebrows,
+// beard, mustache, lashes, peach fuzz) are re-parented to the head joint of the
+// face skin, keeping their bind world transform, so they follow the animated
+// head like the face. Nodes already under a head joint are left alone.
+// Re-finalizes the Model; returns how many card nodes were attached.
+int bindMetaHumanGrooms(render::Model& model);
+// Alpha-blended groom cards (hair, brows, beard, lashes) become alpha-tested
+// (cutoff `cutoff`): order-independent and stable frame to frame under TAA,
+// instead of per-frame re-sorted blending. Returns how many materials changed.
+int maskMetaHumanCards(render::Model& model,float cutoff=0.33f);
 // Make the report's hidden materials (eye shell/edge, saliva, cartilage)
 // fully transparent and shadowless; returns how many were hidden.
 int hideMetaHumanMaterials(render::Model& model,const MetaHumanReport& report);

@@ -77,6 +77,8 @@ struct VividHumans {
         vivid::MetaHumanRig rig;
         vivid::MorphBinding morphs;
         Json spec;                                 // mh_materials.json (or null)
+        vivid::HumanAppearance specLook;           // roles and eye optics from the spec
+        int specMatches=0,groomsAttached=0,cardsMasked=0;
         std::vector<int> roots;                    // semantic roots: the path carries their travel
         float unitScale=1;                         // model units -> metres
         bool uploaded=false;
@@ -170,6 +172,7 @@ struct VividHumans {
         if(!(h.speed>0.2f&&h.speed<3))throw std::runtime_error("vivid "+h.id+": path speed 0.2..3 m/s");
         buildPath(h,p);
         render::WalkCycleSettings walk;walk.duration=float(p["cycleSeconds"].toDouble(1.1));
+        walk.hipSwing=float(p["hipSwing"].toDouble(0.38));walk.armSwing=float(p["armSwing"].toDouble(0.42));
         walk.rootSpeed=h.speed*h.walkUnitsPerMeter;
         h.walk=vivid::humanWalkPreviewClip(m,walk);
     }
@@ -192,6 +195,11 @@ struct VividHumans {
         auto& m=*pkg->model;
         pkg->report=vivid::adaptMetaHuman(m);
         if(!materialsFile.empty()&&fs::is_regular_file(materialsFile))pkg->spec=Json::parseFile(materialsFile);
+        // Companion spec once per package: roles / eye optics into specLook, cloth region masks baked
+        // into new images of the shared model (needs the CPU pixels: before prepare/upload).
+        pkg->specMatches=vivid::applyMetaHumanMaterialSpec(m,pkg->spec,pkg->specLook);
+        pkg->groomsAttached=vivid::bindMetaHumanGrooms(m);    // unskinned hair / brow / beard cards follow the head
+        pkg->cardsMasked=vivid::maskMetaHumanCards(m);         // stable alpha-tested cards (no per-frame sorting)
         pkg->rig=vivid::buildMetaHumanRig(m);                 // reads CPU morph deltas: before upload
         pkg->morphs=vivid::MorphBinding::compile(m,vivid::namedMorphRoutes(m));
         pkg->roots=semanticRoots(m);
@@ -220,9 +228,15 @@ struct VividHumans {
         // This human's look: adapter roles + companion spec roles, then the recipe values; VIVID BRDFs.
         render::Model work;work.materials=m.materials;   // the look only touches materials (no texture bake)
         Json look=pkg->report.look();
+        for(const auto& [k,role]:pkg->specLook.materials)look.member("materials").set(k,Json::string(role));
+        for(const auto& [k,val]:pkg->specLook.values)look.member("values").set(k,Json::number(double(val),6));
+        Json base=look;
         if(e["look"].isObject())for(const auto& [k,val]:e["look"].members())look.member("values").set(k,val);
-        h->look=vivid::HumanAppearance::fromJson(look);
-        (void)vivid::applyMetaHumanMaterialSpec(work,pkg->spec,h->look);
+        try{h->look=vivid::HumanAppearance::fromJson(look);}
+        catch(const std::exception& ex){   // a bad recipe value never costs the character
+            std::fprintf(stderr,"VIVID %s: recipe look ignored (%s)\n",h->id.c_str(),ex.what());
+            h->look=vivid::HumanAppearance::fromJson(base);
+        }
         vivid::applyHumanAppearance(work,h->look);
         (void)vivid::hideMetaHumanMaterials(work,pkg->report);
         h->materials=std::move(work.materials);
@@ -297,7 +311,8 @@ struct VividHumans {
                 a.set("arkitChannels",Json::number(int64_t(pkg.report.channelsFound.size())));
                 a.set("morphRoutes",Json::number(int64_t(pkg.morphs.routes())));
                 a.set("hiddenMaterials",Json::number(int64_t(pkg.report.hiddenMaterials.size())));
-                a.set("materialSpec",Json::fromBool(pkg.spec.isObject()));
+                a.set("materialSpec",Json::fromBool(pkg.spec.isObject()));a.set("specMaterials",Json::number(int64_t(pkg.specMatches)));
+                a.set("groomsAttached",Json::number(int64_t(pkg.groomsAttached)));a.set("cardsMasked",Json::number(int64_t(pkg.cardsMasked)));
             } else {
                 auto& m=*h->asset.head;
                 if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
