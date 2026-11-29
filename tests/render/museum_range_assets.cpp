@@ -70,6 +70,38 @@ static bool probe(const std::string& path) {
         std::printf(" clip %-36s %.3f s, %zu channels, joints [%.3f %.3f %.3f] .. [%.3f %.3f %.3f]\n", clip.name.c_str(),
                     clip.duration, clip.channels.size(), lo.x, lo.y, lo.z, hi.x, hi.y, hi.z);
     }
+    if (!m->clips.empty() && !m->skins.empty() && !m->vertices.empty()) {
+        // Skinned mesh bounds in model space at the first clip's t=0, and the front-most vertex
+        // of every mesh (a pistol's muzzle when the asset faces +Z).
+        bindPose(*m, pose); sampleClip(m->clips.front(), 0, pose); worldMatrices(*m, pose, world);
+        for (size_t ni = 0; ni < m->nodes.size(); ++ni) {
+            const auto& node = m->nodes[ni];
+            if (node.mesh < 0 || node.skin < 0) continue;
+            const auto& skin = m->skins[size_t(node.skin)];
+            for (const auto& p : m->meshes[size_t(node.mesh)].primitives) {
+                float3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}, front{0, 0, -1e9f};
+                for (uint32_t v = p.firstVertex; v < p.firstVertex + p.vertexCount; ++v) {
+                    const auto& mv = m->vertices[v];
+                    float3 acc{0, 0, 0}; float wsum = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        const float w = mv.weights[k] / 255.f;
+                        if (w <= 0 || mv.joints[k] >= p.jointPalette.size()) continue;
+                        const int joint = p.jointPalette[mv.joints[k]];
+                        const int jn = skin.joints[size_t(joint)];
+                        acc = acc + (world[size_t(jn)] * skin.inverseBind[size_t(joint)]).transformPoint(mv.pos) * w;
+                        wsum += w;
+                    }
+                    if (wsum <= 0) continue;
+                    acc = acc * (1.f / wsum);
+                    lo = min3(lo, acc); hi = max3(hi, acc);
+                    if (acc.z > front.z) front = acc;
+                }
+                std::printf(" skinned %s @clip0: [%.3f %.3f %.3f] .. [%.3f %.3f %.3f] front-most [%.3f %.3f %.3f] palette0 joint %s\n",
+                            m->meshes[size_t(node.mesh)].name.c_str(), lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, front.x, front.y, front.z,
+                            p.jointPalette.empty() ? "-" : m->nodes[size_t(skin.joints[p.jointPalette[0]])].name.c_str());
+            }
+        }
+    }
     if (!m->clips.empty()) {   // joint positions in the first clip at t=0 (where the hands are)
         bindPose(*m, pose); sampleClip(m->clips.front(), 0, pose); worldMatrices(*m, pose, world);
         for (size_t i = 0; i < m->nodes.size(); ++i) {

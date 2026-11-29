@@ -15,6 +15,7 @@
 #pragma once
 #include "WalkHall.h"
 #include "WalkHost.h"
+#include "WalkRangeContent.h"
 #include "engine/audio/Audio.h"
 #include "engine/fx/FxEffect.h"
 #include "engine/fx/ParticleSystem.h"
@@ -225,8 +226,25 @@ struct WalkRange {
         wp.viewRotation = HallSpace::vec(view["rotationDegrees"], {0, 0, 0});
         wp.viewScale = float(view["scale"].toDouble(w["scale"].toDouble(1)));
         wp.standScale = float(w["stand"]["scale"].toDouble(w["scale"].toDouble(1)));
-        if (const std::string node = w["muzzle"].getStr("node"); !node.empty()) wp.muzzleNode = m.findNode(node);
-        wp.muzzleOffset = HallSpace::vec(w["muzzle"]["offset"], {0, 0, 0});
+        // Spec-gloss materials import as factor approximations (roughness 0): data can correct them.
+        for (const auto& [name, o] : w["materials"].members())
+            for (auto& mat : m.materials)
+                if (mat.name == name) {
+                    mat.roughness = float(o["roughness"].toDouble(mat.roughness));
+                    mat.metallic = float(o["metallic"].toDouble(mat.metallic));
+                }
+        m.markMaterialChanged();
+        const Json& muzzle = w["muzzle"];
+        if (const std::string node = muzzle.getStr("node"); !node.empty()) wp.muzzleNode = m.findNode(node);
+        wp.muzzleOffset = HallSpace::vec(muzzle["offset"], {0, 0, 0});
+        if (wp.muzzleNode >= 0 && muzzle.has("point")) {
+            // Model-space muzzle at t = 0 of the idle clip -> offset in the node's frame (follows the slide).
+            render::Pose p0; std::vector<render::mat4> w0;
+            render::bindPose(m, p0);
+            if (wp.idle >= 0) render::sampleClip(m.clips[size_t(wp.idle)], 0, p0);
+            render::worldMatrices(m, p0, w0);
+            wp.muzzleOffset = w0[size_t(wp.muzzleNode)].inverse().transformPoint(HallSpace::vec(muzzle["point"]));
+        }
         // On the counter: hall position + yaw, then the asset's own rotation/offset to lie flat.
         const Json& st = w["stand"];
         const render::float3 pos = hall.point(HallSpace::vec(st["position"]));
@@ -321,47 +339,16 @@ struct WalkRange {
                 for (const auto& e : errors) std::fprintf(stderr, "range fx %s: %s\n", name, e.c_str());
             return particles.define(name, def);
         };
-        fxMuzzle = define("range_muzzle", R"({"emitters":[
-            {"texture":"builtin:soft","blend":"additive","burst":1,"life":0.05,"speed":0,"size":[0.16,0.22],
-             "color":[[0,"#fff2c8ff"],[1,"#ff9a3000"]]},
-            {"texture":"builtin:spark","blend":"additive","align":"velocity","stretch":0.03,"burst":7,"life":[0.04,0.09],
-             "speed":[4,9],"spread":14,"size":[0.02,0.05],"color":[[0,"#ffe6a0ff"],[1,"#ff802000"]]},
-            {"texture":"builtin:smoke","blend":"alpha","burst":2,"life":[0.5,0.9],"speed":[0.2,0.5],"spread":25,
-             "size":[0.05,0.16],"color":[[0,"#c8c8c838"],[1,"#a0a0a000"]]}]})");
-        fxSparks = define("range_sparks", R"({"emitters":[
-            {"texture":"builtin:spark","blend":"additive","align":"velocity","stretch":0.05,"burst":14,"life":[0.12,0.35],
-             "speed":[3,8],"spread":70,"gravity":[0,-9,0],"size":[0.025,0.06],"color":[[0,"#fff4d0ff"],[1,"#ffa04000"]]},
-            {"texture":"builtin:soft","blend":"additive","burst":1,"life":0.06,"speed":0,"size":0.25,
-             "color":[[0,"#fff0d0a0"],[1,"#ffc08000"]]}]})");
-        fxDust = define("range_dust", R"({"emitters":[
-            {"texture":"builtin:smoke","blend":"alpha","burst":5,"life":[0.6,1.2],"speed":[0.4,1.2],"spread":50,
-             "gravity":[0,-0.5,0],"size":[0.08,0.25],"color":[[0,"#7a6a58a0"],[1,"#6a5a4800"]]},
-            {"texture":"builtin:spark","blend":"additive","align":"velocity","stretch":0.03,"burst":4,"life":[0.08,0.2],
-             "speed":[2,5],"spread":60,"gravity":[0,-9,0],"size":[0.015,0.035],"color":[[0,"#ffd8a0ff"],[1,"#ff904000"]]}]})");
+        fxMuzzle = define("range_muzzle", range_content::kMuzzleFx);
+        fxSparks = define("range_sparks", range_content::kSparksFx);
+        fxDust = define("range_dust", range_content::kDustFx);
         particlesReady = true;
     }
 
     void initSound() {
         try {
             sound.init();
-            const char* bank = R"({"sounds":{
-              "range_shot":{"synth":[{"wave":"noise","duration":0.22,"attack":0.001,"release":0.2,"volume":0.9,"lowpass":5200},
-                                     {"wave":"sine","freq":[140,48],"duration":0.16,"attack":0.001,"release":0.14,"volume":0.8},
-                                     {"wave":"noise","duration":0.5,"attack":0.02,"release":0.45,"volume":0.25,"lowpass":900,"delay":0.03}],
-                            "maxInstances":6,"spatial":false},
-              "range_ting":{"synth":[{"wave":"sine","freq":[1880,1820],"duration":0.6,"attack":0.001,"release":0.55,"volume":0.45},
-                                     {"wave":"sine","freq":[2930,2890],"duration":0.4,"attack":0.001,"release":0.35,"volume":0.2}],
-                            "maxInstances":6,"minDistance":4,"maxDistance":60},
-              "range_thud":{"synth":[{"wave":"noise","duration":0.12,"attack":0.001,"release":0.1,"volume":0.5,"lowpass":700}],
-                            "maxInstances":6,"minDistance":4,"maxDistance":60},
-              "range_dry":{"synth":[{"wave":"square","freq":[2400,1800],"duration":0.025,"attack":0.001,"release":0.02,"volume":0.3}],
-                           "spatial":false},
-              "range_pickup":{"synth":[{"wave":"noise","duration":0.06,"attack":0.001,"release":0.05,"volume":0.35,"lowpass":3000},
-                                       {"wave":"square","freq":[900,700],"duration":0.03,"volume":0.15,"delay":0.05}],"spatial":false},
-              "range_reload":{"synth":[{"wave":"square","freq":[1500,1100],"duration":0.03,"volume":0.25},
-                                       {"wave":"noise","duration":0.05,"volume":0.3,"lowpass":2500,"delay":0.45},
-                                       {"wave":"square","freq":[1300,900],"duration":0.04,"volume":0.3,"delay":1.25}],"spatial":false}
-            }})";
+            const char* bank = range_content::kSoundBank;
             std::string err;
             soundReady = sound.loadBank(Json::parse(bank), [](const std::string&, std::string&) { return false; }, &err);
             if (!soundReady) std::fprintf(stderr, "range: audio bank: %s\n", err.c_str());

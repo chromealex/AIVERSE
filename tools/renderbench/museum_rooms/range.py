@@ -37,6 +37,16 @@ WEAPONS = [
                   "fire": "Armature|FPS_Pistol_Fire", "reload": "Armature|FPS_Pistol_Reload_full",
                   "reloadPartial": "Armature|FPS_Pistol_Reload_easy"},
         "magazine": 10, "reserve": 60, "fireIntervalSeconds": 0.16, "reloadSeconds": 1.65,
+        # Measured with aiverse_museum_range_assets (engine importer): metres, the rig looks along
+        # model +Z from Head_Cam_014 at (0, 0.216, 0); the pistol's muzzle is at (-0.045, 0.108, 0.52)
+        # at t = 0 of the idle clip, on the slide bone Rif_059.
+        "view": {"offset": [0.0, -0.216, 0.0], "rotationDegrees": [0.0, 180.0, 0.0], "scale": 1.0},
+        "muzzle": {"node": "Rif_059", "point": [-0.045, 0.108, 0.52]},
+        # Specular-glossiness materials import as factors (roughness 0): give them plausible values.
+        "materials": {"arms": {"roughness": 0.62, "metallic": 0.0}, "Material": {"roughness": 0.4, "metallic": 0.55}},
+        # On the counter: the pistol alone (arm bones collapsed), lying on its side, muzzle downrange.
+        "standHideNodes": ["Arm_L", "Arm_R", "IK_Hand", "IK_PoleTrgt"],
+        "standPose": {"rotationDegrees": [0.0, 0.0, 90.0], "offset": [0.0525, 0.102, -0.416]},
         "author": "Cransh (animations), bumstrum (FP Arms), raimeiyonke (pistol)",
         "licence": "CC BY 4.0",
         "sourceUrl": "https://sketchfab.com/3d-models/fps-pistol-animations-0d7a343dcb6f401197a73c91aee93f6d",
@@ -46,6 +56,8 @@ WEAPONS = [
         "title": "T77 Handgun",
         "role": "display",
         "model": f"{ASSETS}/t77_handgun.glb",
+        # Upright, barrel +Z, bounds x -0.092..0.016, y -0.182..0.065, z -0.131..0.167: lay it on its side.
+        "standPose": {"rotationDegrees": [0.0, 0.0, 90.0], "offset": [-0.0585, 0.092, -0.018]},
         "author": "4d_Bob", "licence": "CC BY 4.0",
         "sourceUrl": "https://sketchfab.com/3d-models/t77-handgun-7e6a5ffc9deb4994a4092ccdba85c965",
     },
@@ -54,7 +66,10 @@ WEAPONS = [
         "title": "AKM",
         "role": "display",
         "model": f"{ASSETS}/akm.glb",
-        "hideNodes": [".001"],                 # the file holds two copies: show one on the counter
+        # The file holds two copies; ".002" already lies flat (x -0.456..-0.189, y 0..0.072, z -0.592..0.424,
+        # muzzle +Z). Show that one, across the counter.
+        "hideNodes": [".001"],
+        "standPose": {"rotationDegrees": [0.0, 0.0, 0.0], "offset": [0.3225, 0.0, 0.084]},
         "author": "suspensy", "licence": "CC BY 4.0",
         "sourceUrl": "https://sketchfab.com/3d-models/akm-8a83e9522dab46c09ba45986eeb34aeb",
     },
@@ -133,7 +148,8 @@ def build(hall, ctx):
 
     # Counter: rubber mats where the weapons lie; key plaque on the shooter side.
     top = counter_h + 0.002
-    mats = [(-0.9, 0.42, 0.3), (0.05, 0.42, 0.3), (1.25, 0.95, 0.34)]   # v centre, length along v, depth along u
+    # (v centre, length along v, depth along u): pistols point downrange, the AKM lies across.
+    mats = [(0.05, 0.3, 0.44), (-0.75, 0.3, 0.44), (1.25, 1.12, 0.34)]
     cu = (counter_u0 + counter_u1) / 2
     for k, (v, lv, du) in enumerate(mats):
         ctx.add(f"WeaponMat{k}", ctx.box(du, 0.006, lv), {"name": "RangeMatRubber", "color": (0.03, 0.03, 0.032), "rough": 0.85},
@@ -190,7 +206,9 @@ def build(hall, ctx):
     weapons = []
     for k, wpn in enumerate(WEAPONS):
         w = dict(wpn)
-        w["stand"] = {"position": mat_pos(k), "yawDegrees": 90.0 if wpn["id"] != "akm" else 0.0}
+        pose = w.pop("standPose", {})
+        w["stand"] = {"position": mat_pos(k), "yawDegrees": 90.0 if wpn["id"] == "akm" else 0.0,
+                      "rotationDegrees": pose.get("rotationDegrees", [0, 0, 0]), "offset": pose.get("offset", [0, 0, 0])}
         weapons.append(w)
 
     stand = mat_pos(0)

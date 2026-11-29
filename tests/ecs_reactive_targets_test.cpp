@@ -108,7 +108,7 @@ static void knockDownAndReset() {
     CHECK(e && e->reaction == lg::ReactiveTargetReaction::KnockDown);
     CHECK(e && e->score == 7);   // distance ~0.153 m from the ring centre, 0.05 m rings
     CHECK(r.session().shots == 1 && r.session().hits == 1 && r.session().knockdowns == 1);
-    r.step(60);
+    r.step(25);   // falls in ~19 ticks, then lies for resetTicks (30)
     CHECK(r.plate(r.ids.target).phase == lg::ReactiveTargetPhase::Down);
     CHECK(r.plate(r.ids.target).pitch == r.plate(r.ids.target).fallAngle);
     // A down plate is not hittable: the shot passes (the host sees a miss / backstop).

@@ -1105,6 +1105,11 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_impact_marks_test tests/render/impact_marks_test.cpp)
     target_link_libraries(aiverse_impact_marks_test PRIVATE aiverse_models)
     add_test(NAME impact_marks COMMAND aiverse_impact_marks_test)
+    if(TARGET aiverse_fx AND TARGET aiverse_audio)
+        add_executable(aiverse_museum_range_content_test tests/render/museum_range_content_test.cpp)
+        target_link_libraries(aiverse_museum_range_content_test PRIVATE aiverse_fx aiverse_audio)
+        add_test(NAME museum_range_content COMMAND aiverse_museum_range_content_test)
+    endif()
 endif()
 
 # MotionWeave persistent host workers (no worker startup in simulation).

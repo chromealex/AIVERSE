@@ -62,8 +62,12 @@ static void mannequin() {
                 if (!(v >= p.firstVertex && v < p.firstVertex + p.vertexCount)) return;
             }
         }
-    // Bind pose standing on the floor: soles at ~0, head top near 1.75 m.
-    CHECK(std::abs(m.boundsMin.y) < 0.02f);
+    // Soles 8 cm under the ankles (the clips plant ankles at kAnkleHeight, so soles touch the floor);
+    // head top near 1.75 m.
+    {
+        Pose bind; std::vector<mat4> bw; bindPose(m, bind); worldMatrices(m, bind, bw);
+        CHECK(std::abs(m.boundsMin.y - (pos(bw[size_t(b.foot[0])]).y - hu::kAnkleHeight)) < 0.005f);
+    }
     CHECK(m.boundsMax.y > 1.65f && m.boundsMax.y < 1.9f);
     // Rigid parts follow the pose: the head mesh rides the animated head bone in the walk.
     Pose pose; std::vector<mat4> world;
