@@ -3,9 +3,34 @@
   "id": "reactive-targets-range",
   "owner": "gameplay-ecs",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/WalkHall.h",
     "apps/renderbench/WalkRange.h",
+    "apps/renderbench/WalkRangeContent.h",
+    "demos/museum/.gitignore",
+    "demos/museum/README.md",
+    "demos/museum/packages/museum-range-weapons/README.md",
+    "demos/museum/packages/museum-range-weapons/aiverse.package.json",
+    "docs/agent-handoffs/reactive-targets-range-initial.md",
+    "docs/features/reactive-targets-range.json",
+    "docs/handoffs/museum-range-2026-11-29.md",
+    "engine/animation/LocomotionPresentation.h",
     "engine/mechanics/EcsReactiveTargets.h",
-    "tests/ecs_reactive_targets_test.cpp"
+    "engine/render/ImpactMarks.h",
+    "engine/render/ProceduralHumanoid.h",
+    "engine/render/ProceduralMesh.h",
+    "libraries/catalog.json",
+    "skills/catalog.json",
+    "skills/gameplay/aiverse-ecs-reactive-targets/SKILL.md",
+    "tests/animation/HumanoidLocomotionFixture.h",
+    "tests/animation/locomotion_presentation.cpp",
+    "tests/ecs_reactive_targets_test.cpp",
+    "tests/render/impact_marks_test.cpp",
+    "tests/render/museum_range_assets.cpp",
+    "tests/render/museum_range_content_test.cpp",
+    "tools/renderbench/museum_rooms/range.py",
+    "tools/renderbench/museum_showcase.py"
   ],
   "traits": {
     "editable": false,
@@ -16,63 +41,75 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Implemented; Linux unit tests pass (see handoff); renderbench visual/interactive check on Mac not run, so not claimed.",
+      "evidence": [
+        "docs/handoffs/museum-range-2026-11-29.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Genre-neutral engine/mechanics library reusing hitscan resolution, WeaponState/Reload/cadence; host adapter in apps/renderbench only.",
+      "evidence": [
+        "engine/mechanics/EcsReactiveTargets.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Header library AIVERSE::lib_ecs_reactive_targets (catalog id ecs-reactive-targets).",
+      "evidence": [
+        "libraries/catalog.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "skills/gameplay/aiverse-ecs-reactive-targets/SKILL.md, registered in skills/catalog.json.",
+      "evidence": [
+        "skills/gameplay/aiverse-ecs-reactive-targets/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No MCP tools for reactive targets yet (gap).",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No Studio panel yet (gap).",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No inspector integration yet.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Components are POD ECS state; no persistent schema registration yet.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not applicable to graphs yet.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Not measured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Linux unit tests run; Mac Metal renderbench NOT RUN.",
+      "evidence": [
+        "docs/handoffs/museum-range-2026-11-29.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Depends on ecs-hitscan-resolution, ecs-timed-mechanics, aiverse_world; renderbench adds aiverse_fx/aiverse_audio when present.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
       "status": "not_run",
@@ -106,7 +143,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-ecs-reactive-targets"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
