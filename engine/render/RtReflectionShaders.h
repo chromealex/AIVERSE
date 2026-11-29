@@ -16,7 +16,8 @@
 // Outputs (RGBA16F storage images, same texel grid as the scene target):
 //   image0: rgb = reflected radiance (scene-linear), a = confidence [0, 1]
 //   image1: x = hit distance (world units, 0 = miss / no ray, -1 = SSR only), y = roughness,
-//           z = view distance of the source texel (bilateral upsample), w = 1 when a ray was traced.
+//           z = view distance of the source texel (bilateral upsample), w = ray segments per sample when
+//           rays were traced (1 with bounces = 1; 1..4 with more bounces), 0 = no ray.
 // Interface for a denoiser (stage 5): image1.x / y and the history in Prisma (rtViews_).
 //
 // Bindings (VulkanComputeLayout::TextureResourcesRayQuery + texture table):
@@ -43,7 +44,8 @@ struct Uniforms {
     float skyColor[4];   // linear rgb, w = environment intensity
     float groundColor[4];// linear rgb, w = environment rotation
     float env[4];        // x = environment atlas bound, y = SSR accept threshold, z = normal bias, w = view bias
-    float ssr[4];        // x = SSR hit image bound as the miss fallback (full mode with an authored SSR effect)
+    float ssr[4];        // x = SSR hit image bound as the miss fallback (full mode with an authored SSR effect),
+                         // y = bounces (1..4), z = bounce max roughness, w = minimum path throughput
     float pad[4];
 };
 static_assert(sizeof(Uniforms) == 240, "RT reflection uniforms are std140 240 bytes");
@@ -249,6 +251,94 @@ vec3 rtrShadeHit(RtSurface s, vec3 P, vec3 V, bool shadowRay) {
     return col + s.emissive;
 }
 
+// Multi-bounce (bounces > 1): rtrShadeHit split into what a continuation ray cannot replace (sun diffuse +
+// sun lobe, diffuse ambient, rim, emissive: returned) and the split-sum environment specular
+// envSpec = env * Ws with Ws = (F0 A + B) * occlusion, the share a continuation ray replaces.
+// bounces = 1 keeps calling rtrShadeHit (the stage-4 result, byte for byte).
+vec3 rtrShadeHitParts(RtSurface s, vec3 P, vec3 V, bool shadowRay, out vec3 envSpec, out vec3 Ws) {
+    vec3 n = s.normal;
+    vec3 L = normalize(cb.sunDir.xyz);
+    float ndl = max(dot(n, L), 0.0), ndv = max(dot(n, V), 1e-4);
+    float vis = 1.0;
+    if (shadowRay && ndl > 0.0) vis = rtShadowVisibility(P + n * 0.02, L);
+    vec3 sun = cb.sunColor.rgb * cb.sunDir.w;
+    bool envOn = cb.env.x > 0.5;
+    vec3 amb = envOn ? environmentBand(n, 4.0) : mix(cb.groundColor.rgb, cb.skyColor.rgb, n.y * 0.5 + 0.5);
+    amb *= cb.sunColor.w;
+    vec3 diff = s.base * (1.0 - s.metallic);
+    vec3 F0 = mix(vec3(0.04), s.base, s.metallic);
+    float rough = s.roughness;
+    vec3 H = normalize(L + V);
+    float ndh = max(dot(n, H), 0.0);
+    float a = rough * rough, a2 = a * a;
+    float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / (RT_PI * dd * dd);
+    float k = (rough + 1.0) * (rough + 1.0) * 0.125;
+    float gv = 0.25 / ((ndl * (1.0 - k) + k) * (ndv * (1.0 - k) + k));
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);
+    vec3 spec = D * gv * F * ndl * RT_PI;
+    vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022), c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    vec4 r = rough * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
+    vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
+    vec3 R = reflect(-V, n);
+    vec3 env = mix(mix(cb.groundColor.rgb, cb.skyColor.rgb, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, rough);
+    if (envOn) { env = rtrEnvironment(R, rough) * cb.sunColor.w; AB = environmentBrdf(ndv, rough, AB); }
+    Ws = (F0 * AB.x + AB.y) * s.occlusion;
+    envSpec = env * Ws;
+    vec3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis;
+    col += amb * s.occlusion * s.base * pow(1.0 - ndv, 3.0) * 0.25;
+    return col + s.emissive;
+}
+
+// Path from the first hit (surface sf at HP, reached along rd; dist = view distance + path length so far).
+// At every hit: radiance += throughput * (direct + diffuse ambient + rim + emissive); when the path goes on
+// (segments left, a lit hit surface at most bounceMaxRoughness rough) the environment specular keeps the share
+// 1 - wc and a new ray (mirror below the mirror roughness, else GGX VNDF with its own noise dimension) replaces
+// the share wc = 1 - smoothstep(0.75 bmr, bmr, roughness): throughput *= Ws * wc (split-sum F of the hit
+// material x roughness fade, never above 1 -> energy cannot grow with the bounce count). Miss / last segment /
+// throughput below the minimum: the environment specular of the surface (what bounces = 1 shows there).
+vec3 rtrPath(uvec2 p, float sampleIndex, RtSurface sf0, uint flags0, vec3 HP0, vec3 rd0, float dist0, out float segments) {
+    int bounces = clamp(int(cb.pad0.y + 0.5), 1, 4);
+    float bmr = cb.pad0.z;
+    bool shadow = cb.params1.w > 0.5;
+    RtSurface sf = sf0;
+    uint flags = flags0;
+    vec3 HP = HP0, rd = rd0, radiance = vec3(0.0), thr = vec3(1.0);
+    float dist = dist0;
+    segments = 1.0;
+    for (int b = 1; b < 4; ++b) {
+        vec3 envSpec, Ws;
+        radiance += thr * rtrShadeHitParts(sf, HP, -rd, shadow, envSpec, Ws);
+        float wc = 0.0;
+        if (b < bounces && (flags & RT_MAT_UNLIT) == 0u && sf.roughness <= bmr)
+            wc = 1.0 - smoothstep(bmr * 0.75, bmr, sf.roughness);
+        vec3 thrNext = thr * Ws * wc;
+        if (wc <= 0.0 || max(thrNext.r, max(thrNext.g, thrNext.b)) < cb.pad0.w) return radiance + thr * envSpec;
+        vec3 Nh = dot(sf.normal, rd) > 0.0 ? -sf.normal : sf.normal;
+        vec2 xi = rtrNoise(p, cb.params0.z, sampleIndex + 4.0 * float(b));
+        vec3 R2 = rtrReflectDir(Nh, -rd, sf.roughness, xi, cb.params0.w);
+        vec3 o2 = HP + Nh * (cb.env.z + cb.env.w * dist);
+        RtrHit h2 = rtrTrace(o2, R2, cb.params0.y, 5u, false);
+        segments += 1.0;
+        if (!h2.hit) return radiance + thr * envSpec;
+        RtInstance inst2 = rtInstances[h2.custom];
+        if (inst2.materialIndex == 0xFFFFFFFFu) return radiance + thr * envSpec;
+        radiance += thr * envSpec * (1.0 - wc);
+        RtMaterial m2 = rtMaterials[inst2.materialIndex];
+        RtVertexData vd = rtrFetch(inst2, h2.prim, h2.bc);
+        HP = o2 + R2 * h2.t;
+        dist += h2.t;
+        rd = R2;
+        sf = rtEvaluateMaterial(m2, inst2, vd.uv, vd.n, vd.t, vd.c, h2.front, 0.0);
+        flags = m2.flags;
+        thr = thrNext;
+    }
+    vec3 envSpec, Ws;
+    radiance += thr * rtrShadeHitParts(sf, HP, -rd, shadow, envSpec, Ws);
+    return radiance + thr * envSpec;
+}
+
 )";
     return s;
 }
@@ -287,12 +377,14 @@ void main() {
             vec3 origin = P + N * (cb.env.z + cb.env.w * viewDist);
             int spp = clamp(int(cb.params1.z + 0.5), 1, 4);
             vec3 sum = vec3(0.0);
-            float hits = 0.0, tSum = 0.0;
+            float hits = 0.0, tSum = 0.0, segTotal = 0.0;
+            bool multi = cb.pad0.y > 1.5;
             for (int i = 0; i < 4; ++i) {
                 if (i >= spp) break;
                 vec2 xi = rtrNoise(p, cb.params0.z, float(i));
                 vec3 R = rtrReflectDir(N, V, rough, xi, cb.params0.w);
                 RtrHit h = rtrTrace(origin, R, cb.params0.y, 5u, false);
+                segTotal += 1.0;
                 if (!h.hit) continue;
                 RtInstance inst = rtInstances[h.custom];
                 if (inst.materialIndex == 0xFFFFFFFFu) continue;
@@ -300,7 +392,13 @@ void main() {
                 RtVertexData vd = rtrFetch(inst, h.prim, h.bc);
                 vec3 HP = origin + R * h.t;
                 RtSurface sf = rtEvaluateMaterial(m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0);
-                sum += rtrShadeHit(sf, HP, -R, cb.params1.w > 0.5);
+                if (multi) {
+                    float segs = 1.0;
+                    sum += rtrPath(p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs);
+                    segTotal += segs - 1.0;
+                } else {
+                    sum += rtrShadeHit(sf, HP, -R, cb.params1.w > 0.5);
+                }
                 hits += 1.0;
                 tSum += h.t;
             }
@@ -316,7 +414,8 @@ void main() {
                 outR = vec4(ssr.rgb, ssr.a);
                 outA.x = -1.0;
             }
-            outA.w = 1.0;
+            // w: ray segments per sample (1 = one bounce; PRISMA reports the mean path length).
+            outA.w = multi ? segTotal / float(spp) : 1.0;
         }
     }
     imageStore(outReflection, ivec2(p), outR);

@@ -58,7 +58,8 @@ inline const char* kRtTemporal = R"(
 // ---- kRtComposite (scene resolution). TEX0 = scene colour, TEX1 = reflection (temporal output),
 // TEX2 = surface G-buffer, TEX3 = specular weight W, TEX4 = environment specular E, TEX5 = depth,
 // TEX6 = reflection aux (x hit distance, y roughness, z view distance).
-// p0 = (intensity, maxRoughness, roughness fade start, -)  p1 = (1/reflection w, 1/reflection h, -, -)
+// p0 = (intensity, maxRoughness, roughness fade start, -)
+// p1 = (1/reflection w, 1/reflection h, denoised: 1 = TEX1 is the scene-size premultiplied denoiser output, -)
 inline const char* kRtComposite = R"(
     vec2 uv = TUV(s);
     vec4 color = TEX0(uv);
@@ -70,12 +71,20 @@ inline const char* kRtComposite = R"(
     if (d >= 0.99999) RETURN(color);
     vec3 P = pxWorld(s, d, ivp0, ivp1, ivp2, ivp3, cam.w);
     float vd = length(P - cam.xyz);
+    vec3 rgb = vec3(0.0);
+    float conf = 0.0, wsum = 0.0;
+    if (p1.z > 0.5) {
+        // Denoised (RtDenoise.h): scene-size premultiplied rgb + confidence, already upsampled.
+        vec4 r = TEX1(uv);
+        if (r.a <= 1e-4) RETURN(color);
+        rgb = r.rgb;   // premultiplied: rgb / conf below is the hit radiance
+        conf = r.a;
+        wsum = 1.0;
+    } else {
     // Depth-aware 2x2 upsample from the reflection image (view distance in aux.z).
     vec2 t = s / p1.xy - vec2(0.5);
     vec2 f = fract(t);
     vec2 base = (floor(t) + vec2(0.5)) * p1.xy;
-    vec3 rgb = vec3(0.0);
-    float conf = 0.0, wsum = 0.0;
     for (int j = 0; j < 2; j++) {
         for (int i = 0; i < 2; i++) {
             vec2 q = clamp(base + vec2(float(i), float(j)) * p1.xy, vec2(0.0), vec2(1.0));
@@ -87,6 +96,7 @@ inline const char* kRtComposite = R"(
             conf += r.a * w;
             wsum += w;
         }
+    }
     }
     if (conf <= 1e-4) RETURN(color);
     rgb /= conf;

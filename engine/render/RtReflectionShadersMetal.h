@@ -191,6 +191,88 @@ static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU
     col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
     return col + s.emissive;
 }
+// Multi-bounce (bounces > 1), same split and path as the GLSL kernel (rtrShadeHitParts / rtrPath).
+static float3 rtrShadeHitParts(RTR_SCENE, texture2d<float> environment, constant RtrU& u, RtSurface s, float3 P, float3 V,
+                               bool shadowRay, thread float3& envSpec, thread float3& Ws) {
+    float3 n = s.normal;
+    float3 L = normalize(u.sunDir.xyz);
+    float ndl = max(dot(n, L), 0.0f), ndv = max(dot(n, V), 1e-4f);
+    float vis = 1.0f;
+    if (shadowRay && ndl > 0.0f) vis = rtrTrace(RTR_SCENE_ARGS, P + n * 0.02f, L, 1.0e4f, 5u, true).hit ? 0.0f : 1.0f;
+    float3 sun = u.sunColor.rgb * u.sunDir.w;
+    bool envOn = u.env.x > 0.5f;
+    float4 envParams = float4(u.groundColor.w, u.skyColor.w, 0.0f, 0.0f);
+    float3 amb = envOn ? environmentBand(environment, smp, envParams, n, 4.0f)
+                       : mix(u.groundColor.rgb, u.skyColor.rgb, n.y * 0.5f + 0.5f);
+    amb *= u.sunColor.w;
+    float3 diff = s.base * (1.0f - s.metallic);
+    float3 F0 = mix(float3(0.04f), s.base, s.metallic);
+    float rough = s.roughness;
+    float3 H = normalize(L + V);
+    float ndh = max(dot(n, H), 0.0f);
+    float a = rough * rough, a2 = a * a;
+    float dd = ndh * ndh * (a2 - 1.0f) + 1.0f;
+    float D = a2 / (RT_PI * dd * dd);
+    float k = (rough + 1.0f) * (rough + 1.0f) * 0.125f;
+    float gv = 0.25f / ((ndl * (1.0f - k) + k) * (ndv * (1.0f - k) + k));
+    float3 F = F0 + (1.0f - F0) * pow(1.0f - max(dot(L, H), 0.0f), 5.0f);
+    float3 spec = D * gv * F * ndl * RT_PI;
+    float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f), c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
+    float4 r = rough * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28f * ndv)) * r.x + r.y;
+    float2 AB = float2(-1.04f, 1.04f) * a004 + r.zw;
+    float3 R = reflect(-V, n);
+    float3 env = mix(mix(u.groundColor.rgb, u.skyColor.rgb, clamp(R.y * 0.5f + 0.5f, 0.0f, 1.0f)), amb, rough);
+    if (envOn) {
+        float band = clamp(rough, 0.0f, 1.0f) * 3.0f, lo = floor(band);
+        env = mix(environmentBand(environment, smp, envParams, R, lo),
+                  environmentBand(environment, smp, envParams, R, min(lo + 1.0f, 3.0f)), fract(band)) * u.sunColor.w;
+        AB = environmentBrdf(environment, smp, ndv, rough, AB);
+    }
+    Ws = (F0 * AB.x + AB.y) * s.occlusion;
+    envSpec = env * Ws;
+    float3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis;
+    col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
+    return col + s.emissive;
+}
+static float3 rtrPath(RTR_SCENE, texture2d<float> environment, constant RtrU& u, uint2 p, float sampleIndex,
+                      RtSurface sf, uint flags, float3 HP, float3 rd, float dist, thread float& segments) {
+    int bounces = clamp(int(u.pad0.y + 0.5f), 1, 4);
+    float bmr = u.pad0.z;
+    bool shadow = u.params1.w > 0.5f;
+    float3 radiance = float3(0.0f), thr = float3(1.0f);
+    segments = 1.0f;
+    for (int b = 1; b < 4; ++b) {
+        float3 envSpec, Ws;
+        radiance += thr * rtrShadeHitParts(RTR_SCENE_ARGS, environment, u, sf, HP, -rd, shadow, envSpec, Ws);
+        float wc = 0.0f;
+        if (b < bounces && (flags & RT_MAT_UNLIT) == 0u && sf.roughness <= bmr)
+            wc = 1.0f - smoothstep(bmr * 0.75f, bmr, sf.roughness);
+        float3 thrNext = thr * Ws * wc;
+        if (wc <= 0.0f || max(thrNext.r, max(thrNext.g, thrNext.b)) < u.pad0.w) return radiance + thr * envSpec;
+        float3 Nh = dot(sf.normal, rd) > 0.0f ? -sf.normal : sf.normal;
+        float2 xi = rtrNoise(p, u.params0.z, sampleIndex + 4.0f * float(b));
+        float3 R2 = rtrReflectDir(Nh, -rd, sf.roughness, xi, u.params0.w);
+        float3 o2 = HP + Nh * (u.env.z + u.env.w * dist);
+        RtrHit h2 = rtrTrace(RTR_SCENE_ARGS, o2, R2, u.params0.y, 5u, false);
+        segments += 1.0f;
+        if (!h2.hit) return radiance + thr * envSpec;
+        RtInstance inst2 = instances[h2.custom];
+        if (inst2.materialIndex == 0xFFFFFFFFu) return radiance + thr * envSpec;
+        radiance += thr * envSpec * (1.0f - wc);
+        RtMaterial m2 = materials[inst2.materialIndex];
+        RtVertexData vd = rtrFetch(rtrRef(instances, h2.custom), h2.prim, h2.bc);
+        HP = o2 + R2 * h2.t;
+        dist += h2.t;
+        rd = R2;
+        sf = rtEvaluateMaterial(table, smp, m2, inst2, vd.uv, vd.n, vd.t, vd.c, h2.front, 0.0f);
+        flags = m2.flags;
+        thr = thrNext;
+    }
+    float3 envSpec, Ws;
+    radiance += thr * rtrShadeHitParts(RTR_SCENE_ARGS, environment, u, sf, HP, -rd, shadow, envSpec, Ws);
+    return radiance + thr * envSpec;
+}
 
 kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]],
                     texture2d<float, access::write> outAux [[texture(1)]],
@@ -235,12 +317,14 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
             float3 origin = P + N * (u.env.z + u.env.w * viewDist);
             int spp = clamp(int(u.params1.z + 0.5f), 1, 4);
             float3 sum = float3(0.0f);
-            float hits = 0.0f, tSum = 0.0f;
+            float hits = 0.0f, tSum = 0.0f, segTotal = 0.0f;
+            bool multi = u.pad0.y > 1.5f;
             for (int i = 0; i < 4; ++i) {
                 if (i >= spp) break;
                 float2 xi = rtrNoise(p, u.params0.z, float(i));
                 float3 R = rtrReflectDir(N, V, rough, xi, u.params0.w);
                 RtrHit h = rtrTrace(RTR_SCENE_ARGS, origin, R, u.params0.y, 5u, false);
+                segTotal += 1.0f;
                 if (!h.hit) continue;
                 RtInstance inst = instances[h.custom];
                 if (inst.materialIndex == 0xFFFFFFFFu) continue;
@@ -248,7 +332,13 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                 RtVertexData vd = rtrFetch(rtrRef(instances, h.custom), h.prim, h.bc);
                 float3 HP = origin + R * h.t;
                 RtSurface sf = rtEvaluateMaterial(table, smp, m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0f);
-                sum += rtrShadeHit(RTR_SCENE_ARGS, environment, u, sf, HP, -R, u.params1.w > 0.5f);
+                if (multi) {
+                    float segs = 1.0f;
+                    sum += rtrPath(RTR_SCENE_ARGS, environment, u, p, float(i), sf, m.flags, HP, R, viewDist + h.t, segs);
+                    segTotal += segs - 1.0f;
+                } else {
+                    sum += rtrShadeHit(RTR_SCENE_ARGS, environment, u, sf, HP, -R, u.params1.w > 0.5f);
+                }
                 hits += 1.0f;
                 tSum += h.t;
             }
@@ -259,7 +349,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                 outR = float4(ssr.rgb, ssr.a);
                 outA.x = -1.0f;
             }
-            outA.w = 1.0f;
+            outA.w = multi ? segTotal / float(spp) : 1.0f;
         }
     }
     outReflection.write(outR, p);

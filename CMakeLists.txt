@@ -1320,6 +1320,7 @@ set(AIVERSE_RUNTIME_SRC
     engine/render/Renderer3DRayTracing.cpp
     engine/render/RtScene.cpp
     engine/render/RtReflections.cpp
+    engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
 list(APPEND AIVERSE_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/PrismaScreenLighting.cpp)
@@ -1421,12 +1422,16 @@ if(AIVERSE_VULKAN)
         target_link_libraries(aiverse_rt_reflections_vulkan_test PRIVATE aiverse_runtime)
         add_test(NAME rt_reflections_vulkan COMMAND aiverse_rt_reflections_vulkan_test)
         set_tests_properties(rt_reflections_vulkan PROPERTIES SKIP_RETURN_CODE 77)
+        add_executable(aiverse_rt_denoise_vulkan_test tests/render/rt_denoise_vulkan.cpp)
+        target_link_libraries(aiverse_rt_denoise_vulkan_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_denoise_vulkan COMMAND aiverse_rt_denoise_vulkan_test)
+        set_tests_properties(rt_denoise_vulkan PROPERTIES SKIP_RETURN_CODE 77)
         # Reflection chain RT -> box probe -> environment on one mirror floor (integration/rt-20261129).
         add_executable(aiverse_rt_reflection_chain_vulkan_test tests/render/rt_reflection_chain_vulkan.cpp)
         target_link_libraries(aiverse_rt_reflection_chain_vulkan_test PRIVATE aiverse_runtime)
         add_test(NAME rt_reflection_chain_vulkan COMMAND aiverse_rt_reflection_chain_vulkan_test)
         set_tests_properties(rt_reflection_chain_vulkan PROPERTIES SKIP_RETURN_CODE 77)
-        set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan PROPERTIES LABELS "Render;RT;Prisma")
+        set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan PROPERTIES LABELS "Render;RT;Prisma")
         add_executable(aiverse_lighting_vulkan_compute_shader tests/render/lighting_vulkan_compute_shader.cpp)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
         add_test(NAME lighting_vulkan_compute_shader COMMAND aiverse_lighting_vulkan_compute_shader)
@@ -2165,7 +2170,7 @@ if(AIVERSE_BUILD_TESTS)
     # view.entity_fx draw tests: the 3D renderer against a recording gfx::Device (no GPU; platform stubs in tests.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/Renderer3D.cpp engine/render/Renderer3DModels.cpp engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)   # agent-lightbake
     target_sources(aiverse_tests PRIVATE engine/ui/UiLua.cpp)    # UI Lua sandbox (no RmlUi)

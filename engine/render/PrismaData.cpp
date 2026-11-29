@@ -217,7 +217,20 @@ std::vector<PrismaTypeDef> buildCatalog() {
         flag("shadowRays", false, "trace a sun shadow ray at every hit (reflected shadows; one more ray per hit)", "Теневые лучи"),
         num("samplesPerPixel", 1.0f, 1.0f, 4.0f, "rays per reflection pixel (GGX importance sampled, jittered per frame)", "Лучей на пиксель"),
         flag("temporal", true, "reproject and accumulate the previous frames (depth reprojection, neighbourhood clamp)", "Временное накопление"),
-        num("ssrAccept", 0.9f, 0.0f, 1.0f, "hybrid: SSR hits at or above this confidence are kept without a ray", "Порог SSR (hybrid)")}});
+        num("ssrAccept", 0.9f, 0.0f, 1.0f, "hybrid: SSR hits at or above this confidence are kept without a ray", "Порог SSR (hybrid)"),
+        num("bounces", 1.0f, 1.0f, 4.0f, "ray segments per path: 1 = the reflection only; more = reflections of reflections on smooth hit "
+            "surfaces (mirror corridors); capped per quality tier (High 4, Medium 2, Low 1)", "Отскоков"),
+        num("bounceMaxRoughness", 0.0f, 0.0f, 1.0f, "a path continues only from hit surfaces at most this rough (0 = maxRoughness)",
+            "Макс. шероховатость отскока"),
+        flag("denoise", true, "reflection denoiser: temporal accumulation (surface + virtual-point reprojection, history rejection, "
+             "variance clipping), a-trous filter sized by the GGX lobe, depth/normal-aware upsample; off = the minimal temporal "
+             "clamp of `temporal`", "Шумодав"),
+        num("denoiseIterations", 3.0f, 0.0f, 5.0f, "a-trous passes (steps 1, 2, 4, ...); 0 = temporal only; capped per quality tier "
+            "(High 5, Medium 3, Low 2)", "Итераций шумодава"),
+        num("historyFrames", 32.0f, 1.0f, 128.0f, "maximum accumulated frames per pixel (longer = smoother on rough surfaces, slower "
+            "to react; mirrors keep at most 4)", "Кадров истории"),
+        num("fireflyClamp", 4.0f, 0.0f, 64.0f, "clamp a sample to this multiple of its neighbours' mean luminance before "
+            "accumulation (0 = off)", "Ограничение светлячков")}});
     c.push_back({T::LensFlare, "lensFlare", "Блики линзы и грязь",
         "Lens flare ghosts and halo from bright pixels (sun, lamps, explosions) with chromatic fringe, plus lens dirt "
         "that brightens flare and bloom (dirt texture or procedural smudges).", C::Heavy, kMed, {
@@ -628,7 +641,7 @@ AoPlan aoPlan(PrismaQuality t) {
     if (t == PrismaQuality::Medium) return {2, 3, 4};
     return {2, 2, 3};
 }
-RtReflectionPlan rtReflectionPlan(const PrismaEffect& e, int sceneWidth, int sceneHeight) {
+RtReflectionPlan rtReflectionPlan(const PrismaEffect& e, int sceneWidth, int sceneHeight, PrismaQuality tier) {
     RtReflectionPlan p;
     float scale = std::clamp(e.get("resolutionScale"), 0.25f, 1.0f);
     scale = std::round(scale * 8.0f) / 8.0f;
@@ -636,6 +649,12 @@ RtReflectionPlan rtReflectionPlan(const PrismaEffect& e, int sceneWidth, int sce
     p.height = std::max(std::min(16, std::max(sceneHeight, 1)), int(std::lround(float(sceneHeight) * scale)));
     p.hybrid = e.text != "full";
     p.samplesPerPixel = int(std::clamp<long>(std::lround(e.get("samplesPerPixel")), 1L, 4L));
+    p.requestedBounces = int(std::clamp<long>(std::lround(e.get("bounces")), 1L, 4L));
+    const int cap = tier >= PrismaQuality::High ? 4 : tier == PrismaQuality::Medium ? 2 : 1;
+    p.bounces = std::min(p.requestedBounces, cap);
+    const float maxRough = std::clamp(e.get("maxRoughness"), 0.05f, 1.0f);
+    const float bmr = e.get("bounceMaxRoughness");
+    p.bounceMaxRoughness = bmr > 0.0f ? std::clamp(bmr, 0.01f, 1.0f) : maxRough;
     return p;
 }
 
@@ -731,7 +750,18 @@ PrismaWork prismaEffectWork(const PrismaEffect& e, PrismaQuality tier, bool igno
         const float s = std::clamp(e.get("resolutionScale"), 0.25f, 1.0f);
         const float spp = std::clamp(e.get("samplesPerPixel"), 1.0f, 4.0f);
         const bool full = e.text == "full";
-        return {s * s * spp * (full ? 24.0f : 12.0f) * (e.get("shadowRays") > 0.5f ? 1.5f : 1.0f) + 9.0f + (full ? 0.0f : 6.0f), full ? 3 : 4};
+        // Extra bounces continue only from smooth hits: ~60 % of a primary ray each (heuristic).
+        const RtReflectionPlan plan = rtReflectionPlan(e, 1, 1, tier);
+        const float path = 1.0f + 0.6f * float(plan.bounces - 1);
+        // Denoiser (heuristic, cache-friendly neighbour reads count ~1/4): temporal ~12, a-trous ~20 per
+        // iteration at the reflection size, + the scene-size upsample when resolutionScale < 1.
+        const bool denoise = e.get("denoise") > 0.5f;
+        const int iterCap = tier >= PrismaQuality::High ? 5 : tier == PrismaQuality::Medium ? 3 : 2;
+        const float iters = float(std::min(int(std::lround(std::clamp(e.get("denoiseIterations"), 0.0f, 5.0f))), iterCap));
+        const float dn = denoise ? s * s * (12.0f + 20.0f * iters) + (s < 0.999f ? 6.0f : 0.0f) : 0.0f;
+        const int dnPasses = denoise ? 1 + int(iters) + (s < 0.999f ? 1 : 0) - 1 : 0;   // replaces kRtTemporal
+        return {s * s * spp * path * (full ? 24.0f : 12.0f) * (e.get("shadowRays") > 0.5f ? 1.5f : 1.0f) + 9.0f + (full ? 0.0f : 6.0f) + dn,
+                (full ? 3 : 4) + dnPasses};
     }
     case T::Bloom: {
         const BloomPlan b = bloomPlan(tier);

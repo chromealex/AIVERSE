@@ -124,6 +124,9 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
     u.env[2] = 0.01f;     // constant normal offset (world units)
     u.env[3] = 0.0015f;   // + per unit of view distance (depth precision grows with distance)
     u.ssr[0] = (!v.hybrid && v.ssrFallback && t.ssrHit.valid()) ? 1.0f : 0.0f;
+    u.ssr[1] = float(std::clamp(v.bounces, 1, 4));
+    u.ssr[2] = std::clamp(v.bounceMaxRoughness, 0.0f, 1.0f);
+    u.ssr[3] = std::max(v.minThroughput, 0.0f);
     const bool metal = dev_->info().backend == gfx::Backend::Metal;
     if (!dev_->beginCompute(compute_)) { error_ = "beginCompute: " + dev_->lastError(); return false; }
     bool ok = dev_->bindComputeStorageTexture(rtrefl::kOutReflection, t.reflection) &&

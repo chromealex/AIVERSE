@@ -4448,3 +4448,38 @@ allocated, the frame is byte-identical to the frame without the effect and the e
 rtInstances / rtReason`. Renderbench: `--rt-reflections off|ssr|hybrid|full` on any scene;
 `tools/renderbench/rt_reflections.command`. Details, limits and the denoiser interface:
 `docs/handoffs/rt-reflections-2026-11-29.md`.
+
+### Bounces and denoiser (2026-11-29, rt/denoise)
+
+`bounces` (1..4, default 1): a reflection ray that hits a smooth lit surface (roughness at most
+`bounceMaxRoughness`, 0 = `maxRoughness`) continues — mirror ray below roughness 0.05, else GGX VNDF with its
+own noise dimension. At every hit the path keeps direct sun, diffuse ambient, rim and emissive; the hit's
+split-sum environment specular keeps the share `1 - wc` and the continuation replaces the share
+`wc = 1 - smoothstep(0.75 bmr, bmr, roughness)`; throughput `*= (F0 A + B) * occlusion * wc` (never above 1,
+so energy cannot grow with the bounce count), early exit below 0.02, a miss / the last segment ends in that
+environment specular. Capped per quality tier: High 4, Medium 2, Low 1 (`QualityGovernor` lowers the tier).
+`bounces: 1` is byte-for-byte the stage-4 result. Measured: `PrismaStats::rtBounces / rtMeanPathLength /
+rtRaysPerTracedPixel / rtTracedShare` (async readback of the aux image every 30 frames).
+
+Denoiser (`denoise`, default true; `RtDenoise.h`, compute on Vulkan and Metal, no ML), between the ray pass
+and the composite, per view (history per camera through `CameraPostFxPool`):
+1. temporal: firefly clamp (`fireflyClamp` x the neighbours' mean luminance, 0 = off), reprojection by the
+   virtual reflected point (surface + view ray x hit distance) and by the surface (very rough surfaces),
+   rejection by reflector plane distance / normal / roughness / off screen (disocclusion, moved objects), YCoCg
+   variance clipping, history length per pixel up to `historyFrames` (32; mirrors keep none);
+2. `denoiseIterations` (3, 0..5, tier cap 5/3/2) a-trous passes, edge-stopping on plane / normal / roughness /
+   luminance variance, spatial radius = the GGX lobe footprint on screen (roughness, hit distance); mirrors
+   pass through;
+3. depth- and normal-aware upsample to the scene size when `resolutionScale < 1`.
+History reset: first frame, camera cut (> 12 units) or a turn above 45° in one frame, resize, failed frame,
+denoiser off. `denoise: false` keeps the stage-4 minimal temporal clamp (`temporal`); `denoise` with
+`temporal: false` is spatial only. Stats `rtDenoise / rtDenoiseIterations / rtDenoisePasses / rtHistoryReset /
+rtDenoiseReason`; renderbench report `rtReflections.{bounces, meanPathLength, denoise, ...}`.
+
+```json
+{"type": "rayTracedReflections", "mode": "hybrid", "bounces": 2, "denoise": true,
+ "denoiseIterations": 3, "historyFrames": 32, "fireflyClamp": 4}
+```
+
+Sweeps: `tools/renderbench/rt_reflections.command "" denoise` / `"" bounces`, `RT_BOUNCES=2 RT_DENOISE=0 ...`.
+Details, tests and limits: `docs/handoffs/rt-denoise-2026-11-29.md`.
