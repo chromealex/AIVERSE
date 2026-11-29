@@ -436,11 +436,16 @@ int aiverseMain(int argc, char** argv) {
             evidence("preset-" + name + "-leaf-lamp", host.shot(m, lamp));
             evidence("preset-" + name + "-box-shadowed", host.shot(scaled, shadowed, "box"));
         }
+#endif
     // ---- relative cost on this device: 64 leaves, none vs foliage (AIVERSE_SSS_PERF=1, software GPU here)
     if (std::getenv("AIVERSE_SSS_PERF")) {
         Material leafMat = plain; leafMat.baseColor = {0.35f, 0.7f, 0.25f, 1};
-        Material sss = leafMat; sss.subsurface = subsurfacePreset("foliage");
-        for (const Material* m : {&leafMat, &sss, &leafMat, &sss}) {
+        Material sss = leafMat;
+#if defined(AIVERSE_HAS_SUBSURFACE_BLOCK)
+        sss.subsurface = subsurfacePreset("foliage");
+#endif
+        Material legacy = leafMat; legacy.thinTransmission = 0.35f;   // former field, same permutation path now
+        for (const Material* m : {&leafMat, &sss, &legacy, &leafMat, &sss, &legacy}) {
             auto model = leaf(*m);
             uploadModel(*dev, *model);
             Renderer3D r;
@@ -456,7 +461,7 @@ int aiverseMain(int argc, char** argv) {
                 const auto t0 = std::chrono::steady_clock::now();
                 dev->beginFrame(side, side);
                 r.beginScene(cam, side, side);
-                for (int k = 0; k < 4; ++k) {
+                for (int k = 0; k < (std::getenv("AIVERSE_SSS_PERF_NOLAMPS") ? 0 : 4); ++k) {
                     PointLight l; l.pos = {float(k % 2) * 6 - 3, 0.5f, -2}; l.radius = 6; l.intensity = 1.5f;
                     r.lights.add(l);
                 }
@@ -470,15 +475,16 @@ int aiverseMain(int argc, char** argv) {
                 dev->endPass();
                 dev->endFrame();
                 dev->waitForResourceIdle();
-                if (f >= 4) total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                if (std::getenv("AIVERSE_SSS_PERF_TRACE")) std::printf("  frame %d: %.2f ms\n", f, ms);
+                if (f >= 4) total += ms;
             }
             std::printf("[subsurface] perf %s: %.2f ms/frame (64 leaves, 256x256, 4 lamps, %s)\n",
-                        m == &sss ? "foliage" : "none   ", total / frames, dev->info().name.c_str());
+                        m == &sss ? "foliage" : m == &legacy ? "thin(old field)" : "none   ", total / frames, dev->info().name.c_str());
             r.shutdown();
             releaseModel(*dev, *model);
         }
     }
-#endif
     dev->waitForResourceIdle();
     dev.reset();
     std::printf("[subsurface] %s: %d checks, %d failures\n", g_backend.c_str(), g_checks, g_failures);

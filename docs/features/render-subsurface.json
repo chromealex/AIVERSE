@@ -17,6 +17,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/subsurface-20261129/cases-gles3.png",
     "docs/evidence/subsurface-20261129/cases-vulkan.png",
+    "docs/evidence/subsurface-20261129/perf-lavapipe-llvmpipe-branch.txt",
+    "docs/evidence/subsurface-20261129/perf-llvmpipe-main.txt",
     "docs/evidence/subsurface-20261129/presets-gles3.png",
     "docs/evidence/subsurface-20261129/presets-vulkan.png",
     "docs/features/render-subsurface.json",
