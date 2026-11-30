@@ -20,6 +20,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include "GameDeviceOverlay.h"
+#include "PrimaryButton.h"
 #include "SurfaceFocus.h"
 #include <dwmapi.h>
 #include <objbase.h>
@@ -471,7 +472,7 @@ public:
     Json windowRequest(const std::string& method, const Json& params) override {
         Json result = Json::object();
         // A caption-less frame ignores WM_NCLBUTTONDOWN HTCAPTION. SC_MOVE / SC_SIZE still run the system loop while the button is down.
-        const bool buttonDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        const bool buttonDown = studio::primaryButtonDown();
         if (method == "studio.windowDrag") {
             if (!buttonDown) return result;
             ReleaseCapture();
@@ -990,7 +991,7 @@ private:
     // frame itself and asks the page to measure while the button is still down.
     void stepSize() {
         if (!size_.on || size_.busy || !IsWindow(main_)) return;
-        if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) { size_.on = false; return; }
+        if (!studio::primaryButtonDown()) { size_.on = false; return; }
         POINT now{};
         GetCursorPos(&now);
         RECT next = size_.start;

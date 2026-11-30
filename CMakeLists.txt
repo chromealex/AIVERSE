@@ -1956,7 +1956,7 @@ endif()
 if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and aiversemcp.
     add_library(aiverse_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
-    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp
+    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/ShellCommand.cpp
     apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
     apps/editor/core/ToolchainOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_game aiverse_pack) # Studio history uses shared SHA-256
@@ -1968,6 +1968,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/PrismaOps.cpp)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LightBakeOps.cpp)   # lightbake_* ops (agent-lightbake)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/HumanCreatorOps.cpp)   # human_* ops (VIVID Human Creator)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingBridgeOps.cpp) # building_* and bridge_* ops
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_vivid_human)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_bake)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/NativeBuild.cpp apps/editor/core/NativeBuildOps.cpp)   # per-project editor build with the project's C++ modules
@@ -2362,6 +2363,11 @@ if(AIVERSE_BUILD_TESTS)
         add_executable(aiverse_editor_scene_rotation_tests tests/editor/scene_rotation_tests.cpp)
         target_link_libraries(aiverse_editor_scene_rotation_tests PRIVATE aiverse_editor_core)
         add_test(NAME editor_scene_rotation COMMAND aiverse_editor_scene_rotation_tests)
+        if(WIN32)   # Studio's shell commands: no console window, exit codes, output, quoting
+            add_executable(aiverse_editor_shell_command_tests tests/editor/shell_command_tests.cpp)
+            target_link_libraries(aiverse_editor_shell_command_tests PRIVATE aiverse_editor_core)
+            add_test(NAME editor_shell_command COMMAND aiverse_editor_shell_command_tests)
+        endif()
         # Review fixes 2026-11-21: agent-link handshake/token/line-cap and Lua inspector sandbox.
         add_executable(aiverse_editor_agent_link_tests tests/editor/agent_link_tests.cpp)
         target_link_libraries(aiverse_editor_agent_link_tests PRIVATE aiverse_editor_core)
@@ -3369,6 +3375,12 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_library_building_style_tests tests/libraries/building_style_tests.cpp)
     target_link_libraries(aiverse_library_building_style_tests PRIVATE AIVERSE::lib_building_style)
     add_test(NAME library_building_style COMMAND aiverse_library_building_style_tests ${PROJECT_SOURCE_DIR})
+    add_executable(aiverse_library_bridge_generator_tests tests/libraries/bridge_generator_tests.cpp)
+    target_link_libraries(aiverse_library_bridge_generator_tests PRIVATE AIVERSE::lib_building_style)
+    add_test(NAME library_bridge_generator COMMAND aiverse_library_bridge_generator_tests ${PROJECT_SOURCE_DIR})
+    add_executable(aiverse_bridge_world_integration_tests tests/libraries/bridge_world_integration_tests.cpp)
+    target_link_libraries(aiverse_bridge_world_integration_tests PRIVATE aiverse_roads aiverse_roads_view)
+    add_test(NAME bridge_world_integration COMMAND aiverse_bridge_world_integration_tests)
 endif()
 # Runtime generation uses the SAME header-only CPU library in packaged games.
 # This targeted test has no Studio, renderer, modelviewer or filesystem runtime dependency.

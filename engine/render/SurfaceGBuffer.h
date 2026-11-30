@@ -260,7 +260,8 @@ inline bool injectSpecularMsl(std::string& msl) {
 
 // ---- PRISMA screenSpaceReflections with the G-buffer (TEX2). The depth-reconstructed normal stays
 // the fallback per pixel (z < valid min); the G-buffer adds per-pixel roughness fade and metallic.
-// p3 = (roughFadeStart, roughCutoff, metallic weight, 1). Built from the CURRENT kSsr text so the
+// p3 = (roughFadeStart, roughCutoff, metallic weight, 1; 0 = model pixels already reflected by the forward
+// model SSR this frame: skipped). Built from the CURRENT kSsr text so the
 // recipe of the depth path is never duplicated. Empty string: anchors missing (variant disabled).
 inline const char* kSsrNormalAnchor = "vec3 N = normalize(cross(ddx, ddy));";
 inline const char* kSsrReflectanceAnchor = "float reflectance = p0.x * mix(1.0, schlick, p1.y);";
@@ -272,7 +273,9 @@ inline std::string prismaSsrBody(const std::string& ssr) {
         "\n    vec4 pxG = TEX2(uv);\n"
         "    bool pxGValid = pxG.z > 0.02;\n"
         "    if (pxGValid) N = pxOctDecode(pxG.xy);\n"
-        "    if (pxGValid && pxG.z >= p3.y) RETURN(color);");
+        "    if (pxGValid && pxG.z >= p3.y) RETURN(color);\n"
+        // p3.w < 0.5: the renderer's forward model SSR already reflected every model pixel this frame.
+        "    if (pxGValid && p3.w < 0.5) RETURN(color);");
     const size_t r = body.find(kSsrReflectanceAnchor);
     if (r == std::string::npos) return {};
     body.insert(r + std::string(kSsrReflectanceAnchor).size(),

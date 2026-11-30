@@ -1,6 +1,7 @@
 // Particle effect operations for agents (see FxOps.h). Paths are confined to the open game's fx/
 // folder; the Unity importer only reads the given source and writes into the game.
 #include "FxOps.h"
+#include "ShellCommand.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -169,7 +170,7 @@ std::string shellQuote(const std::string& s) {
 std::string runCommand(const std::string& cmd, int& rc) {
 #if defined(_WIN32)
     // cmd.exe strips the outer quotes of a command that starts with one
-    FILE* pipe = _popen(("\"" + cmd + "\"").c_str(), "r");
+    FILE* pipe = shellOpen("\"" + cmd + "\"");
 #else
     FILE* pipe = popen(cmd.c_str(), "r");
 #endif
@@ -178,7 +179,7 @@ std::string runCommand(const std::string& cmd, int& rc) {
     char buf[4096];
     while (size_t n = std::fread(buf, 1, sizeof buf, pipe)) out.append(buf, n);
 #if defined(_WIN32)
-    rc = _pclose(pipe);
+    rc = shellClose(pipe);
 #else
     rc = pclose(pipe);
 #endif

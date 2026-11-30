@@ -473,8 +473,10 @@ def roof():
     flat_sector(slab, OCULUS, HOLE_R, hs, hs + (he - hs) % TAU, WALL_TOP, up=False, uv=lambda p: planar_uv(p, BLOCK_U))
     flat_sector(slab, OCULUS, R_OUT, he, he + (hs - he) % TAU, WALL_TOP, up=False, uv=lambda p: planar_uv(p, BLOCK_U))
     # Walkable deck: ring from the rim to the parapet, minus the upstand + opening sector.
-    flat_sector(deck, OCULUS + RIM_T, R_OUT, he, he + (hu - he) % TAU, ROOF_TOP)
-    flat_sector(deck, OCULUS + RIM_T, HOLE_R - HOLE_UP_T, hu, hu + (he - hu) % TAU, ROOF_TOP)
+    # Deck UVs: one texture over the whole roof (museum_textures.roof_deck, ROOF_TILE 24 m: its puddles do not repeat).
+    deck_uv = lambda p: (p[0] / 24.0 + 0.5, p[2] / 24.0 + 0.5)
+    flat_sector(deck, OCULUS + RIM_T, R_OUT, he, he + (hu - he) % TAU, ROOF_TOP, uv=deck_uv)
+    flat_sector(deck, OCULUS + RIM_T, HOLE_R - HOLE_UP_T, hu, hu + (he - hu) % TAU, ROOF_TOP, uv=deck_uv)
     # Oculus rim: inner face (sky side) from the underside to the parapet top, cap, roof-side face.
     cyl_face(par, OCULUS, 0.0, TAU, WALL_TOP, PARAPET, inward=True)
     flat_sector(par, OCULUS, OCULUS + RIM_T, 0.0, TAU, PARAPET, uv=lambda p: planar_uv(p, BLOCK_U))

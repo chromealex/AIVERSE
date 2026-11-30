@@ -162,6 +162,10 @@ struct PostFrame { mat4 viewProj; float3 cameraPos; Lighting lighting; int width
                    // already removed from the scene colour; viewProj still contains it, the scene depth too.
                    // Passes that add new pixels after that resolve (physical sky) unjitter by it. {0,0}: none.
                    float2 resolvedJitter{0, 0};
+                   // The forward model SSR (Shaders.h ssrTrace, Renderer3D modelReflections) already traced the
+                   // opaque PBR model pixels of this frame with their own roughness and split-sum weight: a
+                   // screen-space reflection pass must not add a second reflection on them.
+                   bool forwardModelReflections = false;
                  }; // sunShadow: empty when shadows are off
 class PostProcess {
 public:

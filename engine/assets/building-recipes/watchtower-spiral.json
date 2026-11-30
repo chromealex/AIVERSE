@@ -1,0 +1,77 @@
+{
+  "width": 10,
+  "height": 16.0,
+  "depth": 10,
+  "seed": 42,
+  "floors": 4,
+  "roomsX": 1,
+  "roomsZ": 1,
+  "floorFootprints": [
+    ["1"],
+    ["1"],
+    ["1"],
+    ["1"]
+  ],
+  "cornerChamfers": [2.9, 2.9, 2.9, 2.9],
+  "roofProfile": "flat",
+  "roofRise": 0,
+  "interiorProfile": "none",
+  "pgsExterior": true,
+  "roofParapet": true,
+  "footingDepth": 1.5,
+  "features": [
+    {
+      "kind": "personnel-door",
+      "side": "front",
+      "floor": 0,
+      "position": 5.0,
+      "width": 1.4,
+      "height": 2.3,
+      "open": 0.5
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 1,
+      "position": 5.0,
+      "width": 1.4,
+      "height": 1.4,
+      "sill": 0.9
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 2,
+      "position": 5.0,
+      "width": 1.4,
+      "height": 1.4,
+      "sill": 0.9
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 3,
+      "position": 5.0,
+      "width": 1.4,
+      "height": 1.4,
+      "sill": 0.9
+    },
+    {
+      "kind": "stairs",
+      "stairKind": "spiral",
+      "stairMaterial": "stone",
+      "position": 5.0,
+      "positionZ": 5.0,
+      "width": 3.4,
+      "depth": 3.4
+    },
+    {
+      "kind": "ladder",
+      "side": "right",
+      "position": 5.0,
+      "width": 0.52,
+      "safetyCage": true,
+      "roofAccess": true
+    }
+  ]
+}

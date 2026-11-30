@@ -67,6 +67,33 @@ struct Glb{
     }
     int generatedTexture(const StyleMaterial& source,int channel){
         if(activeAtlas[size_t(channel)]>=0)return activeAtlas[size_t(channel)];
+        if(!source.signText.empty()){
+            const std::string key="sign:"+source.signText+":"+
+                std::to_string(source.surfaceSeed)+":"+std::to_string(channel);
+            if(auto it=cachedTextures.find(key);it!=cachedTextures.end())
+                return it->second;
+            const auto generated=generateBuildingSignSurface(
+                source.signText,source.surfaceSeed,
+                static_cast<BuildingSurfaceChannel>(channel),512,128);
+            const auto bytes=aiverse::building::encodeBuildingPngRgba(
+                generated.rgba,generated.width,generated.height);
+            while(bin.size()%4)bin.push_back(0);
+            const size_t off=bin.size();
+            bin.insert(bin.end(),bytes.begin(),bytes.end());
+            sep(views);
+            views+="{\"buffer\":0,\"byteOffset\":"+
+                std::to_string(off)+",\"byteLength\":"+
+                std::to_string(bytes.size())+"}";
+            const int viewId=nView++;
+            const int id=int(cachedTextures.size());
+            sep(images);
+            images+="{\"bufferView\":"+std::to_string(viewId)+
+                    ",\"mimeType\":\"image/png\"}";
+            sep(textures);
+            textures+="{\"source\":"+std::to_string(id)+"}";
+            cachedTextures.emplace(key,id);
+            return id;
+        }
         if(source.surfacePattern.empty())return -1;
         const std::string key="surface:"+source.id+":"+
             source.surfacePattern+":"+
@@ -191,8 +218,20 @@ struct Glb{
         auto bounds=",\"min\":["+num(m.boundsMin[0])+","+num(m.boundsMin[1])+","+num(m.boundsMin[2])+"],\"max\":["+num(m.boundsMax[0])+","+num(m.boundsMax[1])+","+num(m.boundsMax[2])+"]";
         int p=accessor(view(pos.data(),pos.size()*4,34962),5126,m.vertices.size(),"VEC3",bounds),n=accessor(view(nrm.data(),nrm.size()*4,34962),5126,m.vertices.size(),"VEC3"),t=accessor(view(uv.data(),uv.size()*4,34962),5126,m.vertices.size(),"VEC2");
         std::vector<int> mats;
-        if(sharedMaterials){if(sharedMaterials->size()!=m.materials.size())throw std::invalid_argument("LOD palette mismatch");mats=*sharedMaterials;}
-        else for(const auto& mt:m.materials)mats.push_back(material(mt));
+        if(sharedMaterials){
+            if(sharedMaterials->size()!=m.materials.size())throw std::invalid_argument("LOD palette mismatch");
+            mats=*sharedMaterials;
+        }else{
+            // Only emit glTF materials & procedural PBR PNGs actually referenced by non-empty geometry primitives!
+            mats.assign(m.materials.size(),-1);
+        }
+        auto resolveMat=[&](int materialId)->int{
+            if(materialId<0||size_t(materialId)>=mats.size())
+                throw std::invalid_argument("Invalid GLB primitive");
+            if(mats[size_t(materialId)]<0)
+                mats[size_t(materialId)]=material(m.materials[size_t(materialId)]);
+            return mats[size_t(materialId)];
+        };
         auto emit=[&](const std::string& nodeName,const auto& parts){
             std::string prims;
             for(const auto& [materialId,indices]:parts){
@@ -200,8 +239,9 @@ struct Glb{
                 if(materialId<0||size_t(materialId)>=mats.size()||indices.size()%3)
                     throw std::invalid_argument("Invalid GLB primitive");
                 for(auto index:indices)if(index>=m.vertices.size())throw std::invalid_argument("GLB index out of range");
+                const int gltfMat=resolveMat(materialId);
                 int i=accessor(view(indices.data(),indices.size()*4,34963),5125,indices.size(),"SCALAR");sep(prims);
-                prims+="{\"attributes\":{\"POSITION\":"+std::to_string(p)+",\"NORMAL\":"+std::to_string(n)+",\"TEXCOORD_0\":"+std::to_string(t)+"},\"indices\":"+std::to_string(i)+",\"material\":"+std::to_string(mats[size_t(materialId)])+"}";
+                prims+="{\"attributes\":{\"POSITION\":"+std::to_string(p)+",\"NORMAL\":"+std::to_string(n)+",\"TEXCOORD_0\":"+std::to_string(t)+"},\"indices\":"+std::to_string(i)+",\"material\":"+std::to_string(gltfMat)+"}";
             }
             if(prims.empty())return;
             sep(meshes);meshes+="{\"name\":"+quoted(nodeName)+",\"primitives\":["+prims+"]"+extras+"}";
@@ -240,8 +280,17 @@ struct Glb{
                 ",\"maxPixels\":"+num(level.maxPixels)+"}";
             previous=level.maxPixels;triangles=mesh.triangles();lastDetail=level.detailLevel;
         }
-        std::vector<int> palette;
-        for(const auto& m:base.materials)palette.push_back(material(m));
+        std::vector<uint8_t> used(base.materials.size(),0);
+        auto markUsed=[&](const StyledMesh& sm){
+            for(const auto& part:sm.parts)
+                if(!part.indices.empty()&&part.material>=0&&size_t(part.material)<used.size())
+                    used[size_t(part.material)]=1;
+        };
+        markUsed(base);
+        for(const auto& level:building.visualLods)markUsed(level.mesh);
+        std::vector<int> palette(base.materials.size(),-1);
+        for(size_t mi=0;mi<base.materials.size();++mi)
+            if(used[mi])palette[mi]=material(base.materials[mi]);
         const auto extra=levels.empty()?std::string{}:
             ",\"extras\":{\"aiverseLods\":["+levels+"]}";
         add(base,name,nullptr,&palette,true,extra);

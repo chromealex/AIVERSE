@@ -1,4 +1,5 @@
 #include "ModelingOps.h"
+#include "ShellCommand.h"
 #include "Workspace.h"
 #include "PhysisNatureCommandSchema.h"
 #include "StudioPlayTools.h"
@@ -30,6 +31,7 @@ namespace aiverse::editor { void registerPhysisOps(Workspace&); }
 #include "PostFxOps.h"
 #include "LightBakeOps.h"   // agent-lightbake
 #include "HumanCreatorOps.h"   // VIVID human_* ops
+#include "BuildingBridgeOps.h" // ARCHON building_* and bridge_* ops
 #include "PlanetOps.h"
 #include "OverlayOps.h"
 #include "FieldOps.h"
@@ -425,7 +427,7 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 // ================================================================= workspace
 
 void registerLensOps(Workspace& ws);
-Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); registerModelingOps(*this); registerAnimationOps(*this); registerShaderGraphOps(*this); registerFpsOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerGraphOps(*this);
+Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); registerModelingOps(*this); registerAnimationOps(*this); registerShaderGraphOps(*this); registerFpsOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this);
 #ifdef AIVERSE_BATTLE_OPS
     registerBattleNetOps(*this);
 #endif
@@ -571,7 +573,7 @@ void Workspace::startCommand(const std::string& command, const std::string& show
         std::ofstream lf(logFile);
         { std::lock_guard<std::mutex> lk(buildMutex_); lf << buildLog_; }
 #if defined(_WIN32)
-        FILE* p = _popen(cmd.c_str(), "r");
+        FILE* p = shellOpen(cmd);
 #else
         FILE* p = popen(cmd.c_str(), "r");
 #endif
@@ -591,7 +593,7 @@ void Workspace::startCommand(const std::string& command, const std::string& show
             }
             if (!line.empty()) { std::lock_guard<std::mutex> lk(buildMutex_); buildLog_ += lastSegment(line); lf << lastSegment(line); }
 #if defined(_WIN32)
-            int rc = _pclose(p);
+            int rc = shellClose(p);
 #else
             int rc = pclose(p);
             if (rc != -1 && WIFEXITED(rc)) rc = WEXITSTATUS(rc);
@@ -615,7 +617,7 @@ Json Workspace::toolchainCheck(const std::string& target) const {
     std::string cmd = shellQuote(buildTool) + " --check-toolchain " + target + " --json 2>&1";
 #if defined(_WIN32)
     cmd = "\"" + cmd + "\"";
-    FILE* p = _popen(cmd.c_str(), "r");
+    FILE* p = shellOpen(cmd);
 #else
     FILE* p = popen(cmd.c_str(), "r");
 #endif
@@ -624,7 +626,7 @@ Json Workspace::toolchainCheck(const std::string& target) const {
     char buf[1024];
     while (std::fgets(buf, sizeof buf, p)) out += buf;
 #if defined(_WIN32)
-    _pclose(p);
+    shellClose(p);
 #else
     pclose(p);
 #endif

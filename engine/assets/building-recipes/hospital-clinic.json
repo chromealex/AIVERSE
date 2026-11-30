@@ -1,0 +1,114 @@
+{
+  "width": 27,
+  "height": 11.4,
+  "depth": 18,
+  "seed": 209,
+  "floors": 3,
+  "roomsX": 3,
+  "roomsZ": 2,
+  "floorFootprints": [
+    ["101", "111"],
+    ["101", "111"],
+    ["000", "111"]
+  ],
+  "roofProfile": "flat",
+  "roofRise": 0,
+  "interiorProfile": "office",
+  "furnitureDensity": 2,
+  "interiorLighting": true,
+  "interiorDecor": true,
+  "pgsExterior": true,
+  "roofParapet": true,
+  "facadeSign": "БОЛЬНИЦА",
+  "footingDepth": 0.0,
+  "features": [
+    {
+      "kind": "personnel-door",
+      "side": "front",
+      "floor": 0,
+      "position": 4.5,
+      "width": 2.2,
+      "height": 2.5,
+      "open": 0.5
+    },
+    {
+      "kind": "small-gate",
+      "side": "front",
+      "floor": 0,
+      "position": 22.5,
+      "width": 3.0,
+      "height": 2.6,
+      "open": 0.45
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 1,
+      "count": 2,
+      "position": 4.5,
+      "width": 2.2,
+      "height": 1.8,
+      "sill": 0.85,
+      "spacing": 0.9
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 1,
+      "count": 2,
+      "position": 22.5,
+      "width": 2.2,
+      "height": 1.8,
+      "sill": 0.85,
+      "spacing": 0.9
+    },
+    {
+      "kind": "window",
+      "side": "back",
+      "floor": 1,
+      "count": 4,
+      "position": 13.5,
+      "width": 2.6,
+      "height": 1.8,
+      "sill": 0.85,
+      "spacing": 1.1
+    },
+    {
+      "kind": "window",
+      "side": "back",
+      "floor": 2,
+      "count": 4,
+      "position": 13.5,
+      "width": 2.6,
+      "height": 1.8,
+      "sill": 0.85,
+      "spacing": 1.1
+    },
+    {
+      "kind": "stairs",
+      "stairKind": "public-u",
+      "stairMaterial": "rc",
+      "position": 4.5,
+      "positionZ": 13.5,
+      "width": 5.0,
+      "depth": 6.6,
+      "landingDepth": 1.9
+    },
+    {
+      "kind": "elevator",
+      "shaftKind": "glass",
+      "position": 22.5,
+      "positionZ": 13.5,
+      "width": 2.4,
+      "depth": 2.4
+    },
+    {
+      "kind": "fire-escape",
+      "side": "left",
+      "position": 13.5,
+      "width": 4.6,
+      "depth": 1.4,
+      "roofAccess": true
+    }
+  ]
+}

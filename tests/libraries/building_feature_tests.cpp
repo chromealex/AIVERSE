@@ -373,6 +373,67 @@ int main(int argc,char** argv){
         CHECK(!sameGeometry(vertical.building,modernVertical.building));
         CHECK(vertical.building.boxes==modernVertical.building.boxes);
         CHECK(vertical.graph.rooms.size()==modernVertical.graph.rooms.size());
+        // Stage 2 tactical enterable buildings with ARCHON structural exterior + Blondel Public-U/Spiral stairs + fire escape + caged ladder.
+        {
+            const auto med=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/medieval-fantasy.json")));
+            const auto hqRec=readFunctionalBuildingRecipe(Json::parse(readFile(
+                root+"/engine/assets/building-recipes/tactical-hq-fire-escape.json")));
+            auto hqBuilt=generateFunctionalBuilding(modern,hqRec);
+            CHECK(hqBuilt);
+            CHECK(hqBuilt.building.mesh.boundsMin[1]<-1.1f); // 1.2m sub-grade footing skirt for TerraWeave slopes!
+            CHECK(hqBuilt.building.mesh.boundsMin[0]<-1.3f); // left-side exterior NYC fire escape extends past x=0!
+            CHECK(hqBuilt.building.mesh.boundsMax[0]>22.2f); // right-side exterior caged ladder extends past x=22!
+            CHECK(hqBuilt.graph.stairs.size()==5&&hqBuilt.graph.exteriorAccess.size()==4);
+            generateFunctionalBuildingVisualLods(modern,hqRec,hqBuilt);
+            CHECK(!hqBuilt.building.visualLods.empty());
+
+            const auto twRec=readFunctionalBuildingRecipe(Json::parse(readFile(
+                root+"/engine/assets/building-recipes/watchtower-spiral.json")));
+            auto twBuilt=generateFunctionalBuilding(med,twRec);
+            CHECK(twBuilt);
+            CHECK(twRec.facadeSign.empty());
+            CHECK(twBuilt.graph.footprintPolygon.size()==8); // octagonal stone tower
+            CHECK(twBuilt.building.mesh.boundsMin[1]<-1.4f); // 1.5m sub-grade footing!
+            CHECK(twBuilt.graph.stairs.size()==3&&twBuilt.graph.exteriorAccess.size()==1);
+            for(const auto& sm:twBuilt.graph.stairs)CHECK(sm.kind==BuildingStairKind::Spiral);
+
+            // QA regression: ALL 4 tactical enterable recipes across styles verify Blondel law, interior
+            // stair railings, 1.10m flat-roof safety parapets with open climb gates, and Cyrillic signage.
+            const auto ind=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/industrial-steel.json")));
+            for(const char* recFile:{"tactical-hq-fire-escape.json","police-station.json","hospital-clinic.json","watchtower-spiral.json"}){
+                const auto rec=readFunctionalBuildingRecipe(Json::parse(readFile(root+"/engine/assets/building-recipes/"+recFile)));
+                for(const BuildingStyle* stPtr:{&modern,&med,&ind}){
+                    auto built=generateFunctionalBuilding(*stPtr,rec);
+                    CHECK(built&&!built.graph.stairs.empty());
+                    for(const auto& sm:built.graph.stairs){
+                        CHECK(sm.riser>=0.130f&&sm.riser<=0.201f);
+                        CHECK(sm.tread>=0.240f&&sm.tread<=0.340f);
+                        CHECK(sm.blondelSum>=0.575f&&sm.blondelSum<=0.670f);
+                    }
+                    size_t railings=0,parapets=0;
+                    for(const auto& s:built.graph.solids){
+                        if(s.part==BuildingGraphPart::StairRailing)++railings;
+                        if(s.part==BuildingGraphPart::Trim&&s.y0>=rec.height-0.02f&&std::abs((s.y1-s.y0)-1.10f)<0.05f)++parapets;
+                    }
+                    CHECK(railings>0&&parapets>=4);
+                    // Roof climb landings must have an open gate carved through the 1.10m safety parapet!
+                    for(const auto& ea:built.graph.exteriorAccess){
+                        if(ea.exitY>=rec.height-0.1f){
+                            const float probeX=std::clamp(ea.exitX,0.05f,rec.width-0.05f);
+                            const float probeZ=std::clamp(ea.exitZ,0.05f,rec.depth-0.05f);
+                            CHECK(!collisionAt(built.building,probeX,rec.height+0.55f,probeZ));
+                        }
+                    }
+                    bool hasSign=false;
+                    for(const auto& m:built.building.mesh.materials)if(!m.signText.empty())hasSign=true;
+                    CHECK(hasSign==!rec.facadeSign.empty());
+                    generateFunctionalBuildingVisualLods(*stPtr,rec,built);
+                    CHECK(!built.building.visualLods.empty());
+                    for(const auto& lv:built.building.visualLods)
+                        CHECK(lv.mesh.materials==built.building.mesh.materials);
+                }
+            }
+        }
         std::puts("building functional-feature tests passed");
         return 0;
     }catch(const std::exception& e){

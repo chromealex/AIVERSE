@@ -270,7 +270,11 @@ inline const char* kSsr = R"(
         vec3 side = normalize(cross(V, abs(V.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
         vec3 HC = P + R * hitD;
         vec2 rs = pxProject(HC + side * cone, vp0, vp1, vp2, vp3, cam.w).xy - pxProject(HC, vp0, vp1, vp2, vp3, cam.w).xy;
-        float rad = min(length(rs), 0.03);
+        float radFull = length(rs);
+        float rad = min(radFull, 0.03);
+        // A lobe wider than the 8-tap footprint cannot be resolved in screen space: fade toward the
+        // scene colour (its prefiltered probe / environment specular) instead of a sharp copy.
+        if (radFull > 0.03) fade *= (0.03 / radFull) * (0.03 / radFull);
         if (rad > 1.5 * e.x) {
             float lim = max(2.0 * pxLuma(reflected), 0.3);
             vec3 acc = reflected * 2.0;

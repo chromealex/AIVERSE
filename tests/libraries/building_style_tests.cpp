@@ -76,7 +76,7 @@ int main(int argc,char** argv){
         // The setting now changes the primary architectural geometry.
         // Compare actual position streams rather than colours or triangle counts alone.
         {
-            const char* ids[]={"medieval-fantasy","dark-fantasy","steampunk","cyberpunk","scifi-space","alien-civilization","post-apocalypse","modern","ancient-civilizations","asian-historical","solarpunk","underwater"};
+            const char* ids[]={"medieval-fantasy","dark-fantasy","steampunk","cyberpunk","scifi-space","alien-civilization","post-apocalypse","industrial-steel","modern","ancient-civilizations","asian-historical","solarpunk","underwater"};
             std::vector<std::vector<float>> fingerprints;
             for(auto id:ids){
                 const auto style=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/"+id+".json")),id);
@@ -137,13 +137,17 @@ int main(int argc,char** argv){
         BuildingDef tiny;tiny.width=6_fx;tiny.depth=6_fx;auto before=tiny;CHECK(!applyBuildingStyle(tiny,st));CHECK(tiny==before);
         // Determinism and variation.
         auto a=dressBuilding(d,st,7),b=dressBuilding(d,st,7);
-        // Exercise the real GLB serializer without an Assets resolver: the
-        // original style must produce all four embedded PNGs per material.
+        // Exercise the real GLB serializer without an Assets resolver: every referenced
+        // material must produce all four embedded PNGs while unused style materials are pruned.
         buildingExport::Glb glb;glb.add(a,"procedural-textured-building");
         const auto images=Json::parse("["+glb.images+"]");
         const auto materials=Json::parse("["+glb.materials+"]");
         const auto views=Json::parse("["+glb.views+"]");
-        CHECK(images.size()==a.materials.size()*kBuildingSurfaceChannels.size()&&materials.size()==a.materials.size());
+        std::vector<uint8_t> usedFlags(a.materials.size(),0);
+        for(const auto& part:a.parts)if(!part.indices.empty()&&part.material>=0&&size_t(part.material)<usedFlags.size())usedFlags[size_t(part.material)]=1;
+        size_t usedCount=0;for(auto f:usedFlags)usedCount+=f;
+        CHECK(usedCount>0&&usedCount<=a.materials.size());
+        CHECK(images.size()==usedCount*kBuildingSurfaceChannels.size()&&materials.size()==usedCount);
         for(const auto& image:images.items()){
             CHECK(image.getStr("mimeType")=="image/png");
             const auto off=views[size_t(image.getInt("bufferView"))].getInt("byteOffset");
@@ -379,6 +383,144 @@ int main(int argc,char** argv){
                             StructureSize{12,10,999}})
             CHECK(dressStructure(st,"factory",1,{},0,bad).mesh.vertices.empty());
         CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","structure":{"hull":"m","dark":"m"},"structures":{"x":{"massing":"orb"}}})","style.structures.x.massing: expected"));
+        CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","foundation":{"kind":"hover"}})","style.foundation.kind: expected pad, plinth, slab, piles or none"));
+        CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","portal":{"kind":"airlock"}})","style.portal.kind: expected shutter, timber-arch, storefront, industrial or scrap"));
+        CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","engineering":{"system":"magic"}})","style.engineering.system: expected"));
+        CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","engineering":{"columnGrid":[8,4]}})","style.engineering.columnGrid: expected"));
+        CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","window":{"arch":"triangular"}})","style.window.arch: expected none, round or pointed"));
+        CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","window":{"mullions":[2,9]}})","style.window.mullions: expected integer 1..4"));
+        CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","facade":{"jetty":1.5}})","style.facade: facade parameters outside supported bounds"));
+        CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","roofStyle":{"eaveOverhang":3.0}})","style.roofStyle: roofStyle parameters outside supported bounds"));
+
+        // Architectural Grammar v2 + ARCHON Engineering Core + STRATA/LOD detail profiles:
+        // verify medieval-fantasy, modern (rc-frame), industrial-steel (steel-frame), and post-apocalypse (scrap-frame).
+        for(const char* styleId:{"medieval-fantasy","modern","industrial-steel","post-apocalypse"}){
+            const auto v2=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/"+styleId+".json")),styleId);
+            CHECK(v2.foundation.kind!=FoundationKind::Pad&&!v2.foundation.beacons);
+            CHECK(v2.portal.kind!=PortalKind::Shutter);
+            for(const char* role:{"residence","hall","watchtower","workshop"}){
+                const auto unsized=dressStructure(v2,role,42);
+                CHECK(!unsized.mesh.vertices.empty()&&unsized.mesh.triangles()<20000);
+                for(const auto& gp:unsized.gates)for(const auto& colBox:unsized.boxes)
+                    CHECK(!(gp.x>colBox.min.x&&gp.x<colBox.max.x&&gp.z>colBox.min.z&&gp.z<colBox.max.z));
+                const StructureSize target{18.f,12.f,14.f};
+                for(uint32_t turn:{0u,1u}){
+                    const auto fitted=dressStructure(v2,role,42,{},turn,target);
+                    if(fitted.mesh.vertices.empty())std::fprintf(stderr,"v2 fit fail style=%s role=%s turn=%u err=%s\n",styleId,role,turn,fitted.fitError.c_str());
+                    CHECK(!fitted.mesh.vertices.empty()&&fitted.mesh.triangles()<20000);
+                    const float exp[3]={turn%2?target.depth:target.width,target.height,turn%2?target.width:target.depth};
+                    for(int axis=0;axis<3;++axis){
+                        CHECK(std::abs(fitted.mesh.boundsMin[axis])<0.002f);
+                        CHECK(std::abs(fitted.mesh.boundsMax[axis]-exp[axis])<0.002f);
+                    }
+                    for(const auto& bx:fitted.boxes){
+                        auto bb=box(bx,0.f);
+                        for(int axis=0;axis<3;++axis)
+                            CHECK(bb.lo[axis]>=-0.002f&&bb.hi[axis]<=exp[axis]+0.002f);
+                    }
+                }
+            }
+            // Semantic LOD chain must monotonically reduce triangles while keeping identical collision.
+            const auto lod0=dressStructure(v2,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingDetailMode::Standard);
+            const auto lod1=dressStructure(v2,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingDetailMode::Lod1);
+            const auto lod2=dressStructure(v2,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingDetailMode::Lod2);
+            const auto lod3=dressStructure(v2,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingDetailMode::Lod3);
+            CHECK(lod0.boxes==lod1.boxes&&lod0.boxes==lod2.boxes&&lod0.boxes==lod3.boxes);
+            CHECK(lod0.mesh.triangles()>=lod1.mesh.triangles()&&lod1.mesh.triangles()>lod2.mesh.triangles()&&lod2.mesh.triangles()>lod3.mesh.triangles()&&lod3.mesh.triangles()>0);
+        }
+        // STRATA high-poly mode: genuine 3D roof tiles, 3D stone courses, 3D corrugated ribs,
+        // adaptive targetTriangles budget, unified semantic LODs (extras.aiverseLods), and TerraWeave footingDepth.
+        {
+            const auto med=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/medieval-fantasy.json")),"medieval-fantasy");
+            const auto medStrata=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingDetailMode::Strata);
+            const auto medStd=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingDetailMode::Standard);
+            CHECK(medStrata.mesh.triangles()>medStd.mesh.triangles()*4&&medStrata.mesh.triangles()>80000);
+            CHECK(medStrata.boxes==medStd.boxes);
+            // Adaptive STRATA targetTriangles scaling (low budget < default < high budget > 200k).
+            const auto medLow=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingGenerationOptions{BuildingDetailMode::Strata,35000u,0.f});
+            const auto medHigh=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingGenerationOptions{BuildingDetailMode::Strata,360000u,0.f});
+            CHECK(medLow.mesh.triangles()>medStd.mesh.triangles()&&medLow.mesh.triangles()<medStrata.mesh.triangles());
+            CHECK(medHigh.mesh.triangles()>medStrata.mesh.triangles()*2&&medHigh.mesh.triangles()>200000);
+            // Unified semantic LOD chain embedded into StyledStructure::visualLods.
+            auto medLod=medStd;
+            generateStructureVisualLods(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},medLod);
+            CHECK(medLod.visualLods.size()>=2);
+            size_t prevT=medLod.mesh.triangles();
+            for(const auto& lv:medLod.visualLods){
+                CHECK(lv.mesh.triangles()>0&&lv.mesh.triangles()<prevT&&lv.mesh.materials==medLod.mesh.materials);
+                prevT=lv.mesh.triangles();
+            }
+            // Sub-grade foundation footingDepth extends below y=0 while preserving exact above-ground height!
+            const auto medSlope=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingGenerationOptions{BuildingDetailMode::Standard,0u,1.8f});
+            CHECK(!medSlope.mesh.vertices.empty());
+            CHECK(std::abs(medSlope.mesh.boundsMin[1]-(-1.8f))<0.02f);
+            CHECK(std::abs(medSlope.mesh.boundsMax[1]-12.0f)<0.02f);
+            const auto ind=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/industrial-steel.json")),"industrial-steel");
+            const auto indStrata=dressStructure(ind,"warehouse",42,{},0,StructureSize{24.f,11.f,18.f},BuildingDetailMode::Strata);
+            const auto indStd=dressStructure(ind,"warehouse",42,{},0,StructureSize{24.f,11.f,18.f},BuildingDetailMode::Standard);
+            CHECK(indStrata.mesh.triangles()>indStd.mesh.triangles()*2&&indStrata.mesh.triangles()>25000);
+        }
+
+        // QA regression suite: WindowLightingMode::Day zero lit-glass, hollow solid wall inward normals,
+        // hotel-renaissance & commercial-mall signage + LOD palettes, chimney/stovepipe ground reach & footings.
+        {
+            const auto mod=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/modern.json")),"modern");
+            const auto pa=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/post-apocalypse.json")),"post-apocalypse");
+            const auto med=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/medieval-fantasy.json")),"medieval-fantasy");
+
+            auto countMaterialTris=[](const StyledMesh& mesh,int matIdx)->size_t{
+                size_t total=0;
+                for(const auto& p:mesh.parts)if(p.material==matIdx)total+=p.indices.size()/3;
+                return total;
+            };
+            // (a) WindowLightingMode::Day emits ZERO lit-glass (st.window.lit) triangles; AllLit emits > 0.
+            for(const auto& [stRef,role]:std::vector<std::pair<const BuildingStyle*,const char*>>{
+                {&pa,"residence"},{&pa,"hall"},{&mod,"residence"},{&mod,"hotel-renaissance"},{&mod,"commercial-mall"}
+            }){
+                CHECK(stRef->window.lit>=0);
+                const auto dayM=dressStructure(*stRef,role,42,{},0,{},BuildingGenerationOptions{BuildingDetailMode::Standard,0u,0.f,WindowLightingMode::Day,""});
+                const auto allM=dressStructure(*stRef,role,42,{},0,{},BuildingGenerationOptions{BuildingDetailMode::Standard,0u,0.f,WindowLightingMode::AllLit,""});
+                CHECK(!dayM.mesh.vertices.empty()&&!allM.mesh.vertices.empty());
+                CHECK(countMaterialTris(dayM.mesh,stRef->window.lit)==0);
+                CHECK(countMaterialTris(allM.mesh,stRef->window.lit)>0);
+            }
+            // (b) Hollow solid exterior walls emit inward-facing normals on all 4 sides (no back-face see-through interiors).
+            for(const auto& [stRef,role]:std::vector<std::pair<const BuildingStyle*,const char*>>{
+                {&mod,"residence"},{&mod,"hotel-renaissance"},{&mod,"commercial-mall"},{&med,"residence"},{&pa,"residence"}
+            }){
+                const auto r=dressStructure(*stRef,role,42);
+                CHECK(!r.mesh.vertices.empty());
+                const float cx=(r.mesh.boundsMin[0]+r.mesh.boundsMax[0])*0.5f;
+                const float cz=(r.mesh.boundsMin[2]+r.mesh.boundsMax[2])*0.5f;
+                int inPX=0,inNX=0,inPZ=0,inNZ=0;
+                for(const auto& v:r.mesh.vertices){
+                    if(v.pos[0]<cx&&v.pos[0]>r.mesh.boundsMin[0]+0.15f&&v.nrm[0]>0.9f)++inPX;
+                    if(v.pos[0]>cx&&v.pos[0]<r.mesh.boundsMax[0]-0.15f&&v.nrm[0]<-0.9f)++inNX;
+                    if(v.pos[2]<cz&&v.pos[2]>r.mesh.boundsMin[2]+0.15f&&v.nrm[2]>0.9f)++inPZ;
+                    if(v.pos[2]>cz&&v.pos[2]<r.mesh.boundsMax[2]-0.15f&&v.nrm[2]<-0.9f)++inNZ;
+                }
+                CHECK(inPX>0&&inNX>0&&inPZ>0&&inNZ>0);
+            }
+            // (c) hotel-renaissance & commercial-mall generate cleanly with signage, < 20k tris in Standard, and valid LODs.
+            for(const char* role:{"hotel-renaissance","commercial-mall"}){
+                const BuildingGenerationOptions opts{BuildingDetailMode::Standard,0u,0.f,WindowLightingMode::Day,"ГРАНД / GRAND 24"};
+                auto s=dressStructure(mod,role,42,{},0,{},opts);
+                CHECK(!s.mesh.vertices.empty()&&s.mesh.triangles()>2000&&s.mesh.triangles()<20000);
+                bool hasSignMat=false;
+                for(const auto& m:s.mesh.materials)if(!m.signText.empty())hasSignMat=true;
+                CHECK(hasSignMat);
+                generateStructureVisualLods(mod,role,42,{},0,{},s,opts);
+                CHECK(s.visualLods.size()>=2);
+                size_t prev=s.mesh.triangles();
+                for(const auto& lv:s.visualLods){
+                    CHECK(lv.mesh.triangles()>0&&lv.mesh.triangles()<prev&&lv.mesh.materials==s.mesh.materials);
+                    prev=lv.mesh.triangles();
+                }
+                buildingExport::Glb glb;
+                glb.addSemanticLods(s,role);
+                CHECK(!glb.bin.empty()&&glb.nMesh>=3);
+            }
+        }
 
         CHECK(fails(R"({"id":"x","materials":{"m":{}},"shell":"m","interior":"m","roof":"m","structures":{"a":{}}})","style.structures: needs the structure materials block"));
         std::printf("building-style: sci-fi house %zu triangles, %zu materials\n",a.triangles(),a.parts.size());

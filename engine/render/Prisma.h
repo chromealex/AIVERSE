@@ -58,6 +58,7 @@ struct PrismaStats {
     bool externalUpscaled = false, spatialUpscaled = false;
     float jitterPixelX = 0, jitterPixelY = 0;
     bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
+    bool ssrSkipsModelPixels = false; // ... and left the model pixels to the forward model SSR (PostFrame)
     // rayTracedReflections (RtReflections.h) this frame: traced = kernel dispatched + composite drawn.
     bool rtReflections = false, rtHybrid = false, rtTemporal = false, rtSsrFallback = false;
     int rtWidth = 0, rtHeight = 0;

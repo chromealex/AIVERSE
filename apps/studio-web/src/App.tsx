@@ -1,6 +1,6 @@
 import { useLuaMenu } from './panels/useLuaMenu';
 import { extensionWindowFor } from './panels/agentLogic';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { revealProjectAsset } from './assetNavigation';
 import { menuShortcut, shortcutKey } from './keyboard';
 import { ChevronDown, Search, Settings2 } from 'lucide-react';
@@ -144,6 +144,29 @@ export default function App() {
   useEffect(() => { if (error === 'Project is loading') setError(''); }, [error]);
   useEffect(() => { resetLive(); }, [game?.active,game?.epoch]); // live refs belong to one session
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsRef = useRef<HTMLElement>(null);
+  const settingsToggleRef = useRef<HTMLButtonElement>(null);
+  // Close the settings popover like other Studio popovers: Escape or a pointer down outside it.
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (settingsRef.current?.contains(target) || settingsToggleRef.current?.contains(target)) return;
+      setSettingsOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (settingsRef.current?.contains(document.activeElement)) settingsToggleRef.current?.focus();
+      setSettingsOpen(false);
+    };
+    window.addEventListener('pointerdown', outside);
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('pointerdown', outside);
+      window.removeEventListener('keydown', escape);
+    };
+  }, [settingsOpen]);
   const [tourOpen, setTourOpen] = useState(() => !tourSeen());
   const [hubOpen, setHubOpen] = useState(false);
   const [uiScale, setUiScale] = useState<number>(() => {
@@ -696,7 +719,7 @@ export default function App() {
       <SceneLoadingStrip state={loading}/>
       <div className="title-actions">
         <LayoutMenu workspace={workspace} dock={dock} onApply={setDock} onError={setError}/>
-        <button className="icon-button" aria-label="Editor settings" title="Editor settings"
+        <button ref={settingsToggleRef} className="icon-button" aria-label="Editor settings" title="Editor settings"
           aria-expanded={settingsOpen} onClick={() => setSettingsOpen(v => !v)}><Settings2 size={17}/></button>
       {windowsHost && <div className="window-controls">
         <button type="button" aria-label="Minimize" onClick={() => nativeWindowAction('studio.windowMinimize')}>–</button>
@@ -706,7 +729,7 @@ export default function App() {
       </div>
       </div>
     </header>
-    {settingsOpen && <section className="studio-editor-settings" aria-label="Editor settings">
+    {settingsOpen && <section ref={settingsRef} className="studio-editor-settings" aria-label="Editor settings">
       <strong>Editor settings</strong>
       <label>UI scale <output>{Math.round(uiScale * 100)}%</output>
         <input type="range" min="75" max="200" step="5" value={Math.round(uiScale * 100)}

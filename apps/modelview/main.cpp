@@ -111,6 +111,13 @@ struct Viewer {
     float lodFadeWidth=.15f;
     ShadowQuality shadowQuality=ShadowQuality::High;
     bool native = false;
+    bool keepGround = false; // --keep-ground: anchor model y=0 to viewer ground (sub-grade footings plunge below y=0)
+    bool showGround = true;  // [G] toggle ground plane visibility
+    bool walkMode = false;   // [F] toggle Orbit <-> FPS Walk-Through camera (WASD + drag look + Q/E + R=1.7m)
+    float3 walkPos{0.f, 1.70f, -12.f};
+    float walkYaw = 3.14159265f, walkPitch = 0.04f;
+    float modelHalfDepth = 8.f;
+    bool keyW = false, keyS = false, keyA = false, keyD = false, keyUp = false, keyDown = false, keyShift = false, keyAlt = false;
     bool merge = true;   // static batching of parts that share a material (--no-merge: as authored)
     bool providerMode=false; // --provider uses the genre-free owner for static raw files
     float seek = -1, height = 0, spacing = 2.2f, distance = 0, yawDeg = 25, pitchDeg = 32;
@@ -324,8 +331,10 @@ struct Viewer {
                     s = 2.0f / big;
                     log.push_back(path + ": shown at " + std::to_string(s) + "x (native size " + std::to_string(big) + " units; --native to keep it)");
                 }
-                in.fix = mat4::translate({x, 0, 0}) * mat4::scale({s, s, s}) * mat4::translate({-(mn.x + mx.x) * 0.5f, -mn.y, -(mn.z + mx.z) * 0.5f});
-                maxH = std::max(maxH, (mx.y - mn.y) * s);
+                const float yShift = keepGround ? 0.0f : -mn.y;
+                in.fix = mat4::translate({x, 0, 0}) * mat4::scale({s, s, s}) * mat4::translate({-(mn.x + mx.x) * 0.5f, yShift, -(mn.z + mx.z) * 0.5f});
+                maxH = std::max(maxH, (mx.y - (keepGround ? 0.0f : mn.y)) * s);
+                modelHalfDepth = std::max(modelHalfDepth, (mx.z - mn.z) * 0.5f * s);
                 in.anim.setModel(&m);
                 std::string want = clip.empty() ? clipAll : clip;
                 in.clip = want.empty() ? (m.clips.empty() ? -1 : 0) : m.findClip(want);
@@ -351,6 +360,7 @@ struct Viewer {
         cam.yaw = yawDeg * 3.14159265f / 180.0f;
         cam.pitch = pitchDeg * 3.14159265f / 180.0f;
         cam.minDistance = 1;
+        if (walkMode) resetWalkToFront();
     }
 
     // ModelView is an actual file-backed authoring host. It never stores
@@ -900,6 +910,26 @@ struct Viewer {
         }
         d.beginFrame(platform::framebufferWidth(), platform::framebufferHeight());
         gui.newFrame(dt);
+        if (walkMode) {
+            const float fdt = float(std::clamp(dt, 0.0, 0.1));
+            const quat rot = quat::axisAngle({0, 1, 0}, walkYaw) * quat::axisAngle({1, 0, 0}, walkPitch);
+            const float3 fwd = normalize(rot.rotate({0, 0, -1}));
+            const float3 rgt = normalize(rot.rotate({1, 0, 0}));
+            const float spd = keyShift ? 12.0f : (keyAlt ? 1.5f : 4.5f);
+            float3 delta{0, 0, 0};
+            if (keyW) delta += fwd;
+            if (keyS) delta += -fwd;
+            if (keyD) delta += rgt;
+            if (keyA) delta += -rgt;
+            if (keyUp) delta.y += 1.0f;
+            if (keyDown) delta.y -= 1.0f;
+            if (length(delta) > 1e-4f) walkPos += normalize(delta) * (spd * fdt);
+            cam.zNear = 0.08f;
+            cam.setPose(walkPos, rot);
+        } else {
+            cam.usePose = false;
+            cam.zNear = 0.5f;
+        }
         gfx::TextureHandle portrait = gallery ? gallery->portrait(time) : gfx::TextureHandle{}; // before the scene pass
         r3d.beginScene(cam, d.framebufferWidth(), d.framebufferHeight());
         // All graphics-visible borrowed models must stay pinned until
@@ -958,7 +988,7 @@ struct Viewer {
             }
         }
         if (gallery) { gallery->update(time); gallery->draw(r3d, time); }
-        else r3d.drawMesh(ground, mat4{}, {1, 1, 1, 1}, kDrawNoCastShadow, 0.05f);
+        else if (showGround) r3d.drawMesh(ground, mat4{}, {1, 1, 1, 1}, kDrawNoCastShadow, 0.05f);
         for (auto& in : inst) {
             if (!in.model) continue;
             // Pre-evaluated before the independent child graph sync.
@@ -1045,10 +1075,28 @@ struct Viewer {
         childPackets.clear();
         attachmentPackets.clear();
         ImGui::SetNextWindowPos(ImVec2(8, 8));
-        ImGui::SetNextWindowBgAlpha(0.55f);
-        ImGui::Begin("info", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs);
+        ImGui::SetNextWindowBgAlpha(0.72f);
+        ImGui::Begin("info", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing);
         static const char* q[] = {"low", "medium", "high"};
-        ImGui::Text("materials: %s   draw calls: %u", q[int(r3d.materialQuality())], r3d.drawCalls());
+        // Clickable camera mode & walk-through toolbar (works with both mouse click AND hotkeys!)
+        if (ImGui::Button(walkMode ? "[F] Mode: FPS WALK (click for Orbit)" : "[F] Mode: ORBIT (click for FPS Walk)")) {
+            toggleWalkMode();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("[R] Front Door 1.7m")) resetWalkToFront();
+        ImGui::SameLine();
+        if (ImGui::Button("[I] Step Inside")) resetWalkInside();
+        ImGui::SameLine();
+        if (ImGui::Button(showGround ? "[G] Ground: ON" : "[G] Ground: OFF")) showGround = !showGround;
+        ImGui::Text("materials: %s   draw calls: %u   mode: %s",
+            q[int(r3d.materialQuality())], r3d.drawCalls(),
+            walkMode ? "FPS WALK" : "ORBIT");
+        if (walkMode) {
+            ImGui::Text("pos: (%.1f, %.2f, %.1f)  |  WASD/Arrows walk  |  Drag mouse look  |  E/Q up/dn  |  Shift fast  |  Alt slow",
+                walkPos.x, walkPos.y, walkPos.z);
+        } else {
+            ImGui::TextUnformatted("Drag orbit  |  Wheel zoom  |  Press W/A/S/D or [F] to walk inside  |  [I] teleport inside  |  [R] front door");
+        }
         for (auto& in : inst)
             if (in.model) {
                 ImGui::Text("%s  %s", in.path.c_str(), in.clip >= 0 ? in.model->clips[size_t(in.clip)].name.c_str() : "(bind pose)");
@@ -1218,25 +1266,96 @@ struct Viewer {
         d.endFrame();
     }
 
+    void resetWalkToFront() {
+        walkMode = true;
+        walkPos = {0.f, 1.70f, -(modelHalfDepth + 4.5f)};
+        walkYaw = 3.14159265f;
+        walkPitch = 0.03f;
+    }
+
+    void resetWalkInside() {
+        walkMode = true;
+        // Teleport right inside ground-floor lobby at human eye height (1.70 m) facing the interior & stairs!
+        walkPos = {0.f, 1.70f, -std::max(1.2f, modelHalfDepth * 0.45f)};
+        walkYaw = 3.14159265f;
+        walkPitch = 0.02f;
+    }
+
+    void toggleWalkMode() {
+        if (!walkMode) {
+            walkPos = cam.eye();
+            const float3 dir = normalize(cam.target - walkPos);
+            walkPitch = std::asin(std::clamp(dir.y, -0.99f, 0.99f));
+            walkYaw = std::atan2(-dir.x, -dir.z);
+            walkMode = true;
+        } else {
+            const quat rot = quat::axisAngle({0, 1, 0}, walkYaw) * quat::axisAngle({1, 0, 0}, walkPitch);
+            const float3 fwd = normalize(rot.rotate({0, 0, -1}));
+            cam.usePose = false;
+            cam.distance = std::max(4.0f, std::min(cam.distance, 30.0f));
+            cam.target = walkPos + fwd * cam.distance;
+            cam.pitch = std::clamp(-walkPitch, 0.05f, 1.5f);
+            cam.yaw = std::atan2(-fwd.x, -fwd.z);
+            walkMode = false;
+        }
+    }
+
     void event(const platform::Event& e) {
-        if (gui.handleEvent(e)) return;
         using platform::EventType;
+        using platform::Key;
+        const bool isKey = (e.type == EventType::KeyDown || e.type == EventType::KeyUp);
+        const bool imguiConsumed = gui.handleEvent(e);
+        if (!isKey && imguiConsumed) return;
+        if (isKey && ImGui::GetIO().WantTextInput) return;
         if (e.type == EventType::MouseDown) { dragging = true; lastX = e.x; lastY = e.y; }
         else if (e.type == EventType::MouseUp) dragging = false;
         else if (e.type == EventType::MouseMove && dragging) {
-            cam.yaw -= (e.x - lastX) * 0.01f;
-            cam.pitch = std::clamp(cam.pitch + (e.y - lastY) * 0.01f, 0.05f, 1.5f);
+            const float dx = e.x - lastX, dy = e.y - lastY;
+            if (walkMode) {
+                walkYaw -= dx * 0.0055f;
+                walkPitch = std::clamp(walkPitch - dy * 0.0055f, -1.46f, 1.46f);
+            } else {
+                cam.yaw -= dx * 0.01f;
+                cam.pitch = std::clamp(cam.pitch + dy * 0.01f, 0.05f, 1.5f);
+            }
             lastX = e.x; lastY = e.y;
-        } else if (e.type == EventType::MouseWheel) cam.distance = std::clamp(cam.distance * (e.wheelY > 0 ? 0.9f : 1.1f), 1.0f, 200.0f);
-        else if (e.type == EventType::KeyDown) {
-            using platform::Key;
-            if (e.key == Key::Space) for (auto& in : inst) if (in.model && !in.model->clips.empty()) { in.clip = (in.clip + 1) % int(in.model->clips.size()); play(in); }
-            if (e.key == Key::Q) r3d.setMaterialQuality(MaterialQuality((int(r3d.materialQuality()) + 1) % 3));
-            if (e.key == Key::V) variant = variant + 1 >= 4 ? -1 : variant + 1;
-            if (e.key == Key::P) paused = !paused;
-            if (e.key == Key::T) {
-                static const float3 teams[] = {{0.85f, 0.05f, 0.04f}, {0.04f, 0.2f, 0.9f}, {0.06f, 0.64f, 0.09f}, {0.94f, 0.64f, 0.02f}};
-                teamIdx = (teamIdx + 1) % 4; team = teams[teamIdx];
+        } else if (e.type == EventType::MouseWheel) {
+            if (walkMode) {
+                const quat rot = quat::axisAngle({0, 1, 0}, walkYaw) * quat::axisAngle({1, 0, 0}, walkPitch);
+                walkPos += normalize(rot.rotate({0, 0, -1})) * (e.wheelY > 0 ? 1.2f : -1.2f);
+            } else {
+                cam.distance = std::clamp(cam.distance * (e.wheelY > 0 ? 0.9f : 1.1f), 1.0f, 200.0f);
+            }
+        } else if (isKey) {
+            const bool down = (e.type == EventType::KeyDown);
+            const bool isMoveKey = (e.key == Key::W || e.key == Key::S || e.key == Key::A || e.key == Key::D ||
+                                    e.key == Key::Up || e.key == Key::Down || e.key == Key::Left || e.key == Key::Right);
+            // Pressing WASD or Arrow keys immediately switches from Orbit into FPS Walk-Through so walking always works!
+            if (down && isMoveKey && !walkMode) toggleWalkMode();
+            if (e.key == Key::W || e.key == Key::Up) keyW = down;
+            if (e.key == Key::S || e.key == Key::Down) keyS = down;
+            if (e.key == Key::A || e.key == Key::Left) keyA = down;
+            if (e.key == Key::D || e.key == Key::Right) keyD = down;
+            if (e.key == Key::E) keyUp = down;
+            if (e.key == Key::Q && walkMode) keyDown = down;
+            if (e.key == Key::C && walkMode) keyDown = down;
+            if (e.key == Key::Space && walkMode) keyUp = down;
+            if (e.key == Key::LeftShift || e.key == Key::RightShift) keyShift = down;
+            if (e.key == Key::LeftAlt || e.key == Key::RightAlt) keyAlt = down;
+            if (down && !e.repeat) {
+                if (e.key == Key::F) toggleWalkMode();
+                else if (e.key == Key::G) showGround = !showGround;
+                else if (e.key == Key::R) resetWalkToFront();
+                else if (e.key == Key::I) resetWalkInside();
+                else if (e.key == Key::Space && !walkMode) for (auto& in : inst) if (in.model && !in.model->clips.empty()) { in.clip = (in.clip + 1) % int(in.model->clips.size()); play(in); }
+                else if (e.key == Key::Q && !walkMode) r3d.setMaterialQuality(MaterialQuality((int(r3d.materialQuality()) + 1) % 3));
+                else if (e.key == Key::M) r3d.setMaterialQuality(MaterialQuality((int(r3d.materialQuality()) + 1) % 3));
+                else if (e.key == Key::V) variant = variant + 1 >= 4 ? -1 : variant + 1;
+                else if (e.key == Key::P) paused = !paused;
+                else if (e.key == Key::T) {
+                    static const float3 teams[] = {{0.85f, 0.05f, 0.04f}, {0.04f, 0.2f, 0.9f}, {0.06f, 0.64f, 0.09f}, {0.94f, 0.64f, 0.02f}};
+                    teamIdx = (teamIdx + 1) % 4; team = teams[teamIdx];
+                }
             }
         }
     }
@@ -1399,6 +1518,8 @@ int aiverseMain(int argc, char** argv) {
         else if (a == "--spacing") v.spacing = std::stof(next());
         else if (a == "--distance") v.distance = std::stof(next());
         else if (a == "--native") v.native = true;
+        else if (a == "--keep-ground") v.keepGround = true;
+        else if (a == "--walk") v.walkMode = true;
         else if (a == "--no-merge") v.merge = false;
         else if (a == "--provider") v.providerMode = true;
         else if (a == "--watch-model-files")v.watchModelFiles=true;

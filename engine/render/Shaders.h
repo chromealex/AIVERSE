@@ -213,7 +213,11 @@ namespace aiverse::render::shaders {
     "                if (cone > 1e-3) {\n" \
     "                    vec3 side = normalize(cross(fwd, abs(fwd.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));\n" \
     "                    vec4 cs = u_viewProj * vec4(qh + side * cone, 1.0);\n" \
-    "                    float rad = min(length(cs.xy / max(cs.w, 1e-6) * 0.5 + 0.5 - huv), 0.03);\n" \
+    "                    /* the lobe wider than the 8-tap footprint (3 % of the screen) cannot be resolved here: */\n" \
+    "                    /* the hit fades to the caller's prefiltered probe / environment, so a rough wall never */\n" \
+    "                    /* shows a sharp, readable copy of a bright sign (energy outside the footprint) */\n" \
+    "                    float radFull = length(cs.xy / max(cs.w, 1e-6) * 0.5 + 0.5 - huv), rad = min(radFull, 0.03);\n" \
+    "                    if (radFull > 0.03) hit *= (0.03 / radFull) * (0.03 / radFull);\n" \
     "                    if (rad > 1.5 / size.x) {\n" \
     "                        /* glossy lobe: 8 taps on a golden-angle spiral, each limited relative to the centre */\n" \
     "                        float lim = max(2.0 * ssrLuma(col), 0.3), a = jitter * 6.2831853;\n" \
@@ -325,7 +329,8 @@ namespace aiverse::render::shaders {
     "                if (cone > 1e-3f) {\n" \
     "                    float3 side = normalize(cross(fwd, abs(fwd.y) < 0.99f ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f)));\n" \
     "                    float4 cs = f.viewProj * float4(qh + side * cone, 1.0f);\n" \
-    "                    float rad = min(length(cs.xy / max(cs.w, 1e-6f) * 0.5f + 0.5f - huv), 0.03f);\n" \
+    "                    float radFull = length(cs.xy / max(cs.w, 1e-6f) * 0.5f + 0.5f - huv), rad = min(radFull, 0.03f);\n" \
+    "                    if (radFull > 0.03f) hit *= (0.03f / radFull) * (0.03f / radFull);   /* GLSL twin: unresolvable lobe -> probe */\n" \
     "                    if (rad > 1.5f / size.x) {\n" \
     "                        float lim = max(2.0f * ssrLuma(col), 0.3f), a = jitter * 6.2831853f;\n" \
     "                        float3 acc = col * 2.0f;\n" \

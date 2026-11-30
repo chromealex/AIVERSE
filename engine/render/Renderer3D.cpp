@@ -2237,6 +2237,7 @@ void Renderer3D::resolvePrisma() {
                 lightViewProj_,
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
+    f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
     section("post");
     post->resolve(*dev_, postOut_, f);
     section("display");
@@ -2516,8 +2517,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // MRT pass over the same colour/depth (loaded), then the open pass resumes without clears.
     const gfx::TextureHandle opaqueColor = capture ? sceneColor_ : mainPass.colorTarget;
     const gfx::TextureHandle opaqueDepth = capture ? sceneDepth_ : mainPass.depthTarget;
+    // With the forward model SSR the opaque models are drawn twice (capture, then shaded with SSR into the
+    // main target): the G-buffer belongs to the second, final pass - the one PRISMA reads. Written into the
+    // capture target instead, Metal showed an upside-down copy of the room over the frame (museum hall 6).
+    const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
     section("main.gbufferModels");
-    const bool gbufferPass = beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
+    const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     renderModels(1);
     section("main.afterModels");
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
@@ -2532,7 +2537,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);
         // Read the first opaque pass while shading into a different target (no feedback).
-        if (modelReflections() && hdrFrame_ && traceActive()) { uploadFrameUniforms(false); renderModels(1); }
+        if (forwardSsrShade) {
+            const bool shadedGbuffer = beginSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
+            uploadFrameUniforms(false); renderModels(1);
+            if (shadedGbuffer) endSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
+        }
     }
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top

@@ -28,6 +28,7 @@ inline const char* kindName(BuildingConnectionKind kind){
         case BuildingConnectionKind::Passage:return "passage";
         case BuildingConnectionKind::Stair:return "stair";
         case BuildingConnectionKind::Elevator:return "elevator";
+        case BuildingConnectionKind::Ladder:return "ladder";
     }
     throw std::runtime_error("Invalid room connection kind");
 }

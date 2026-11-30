@@ -1,4 +1,5 @@
 #include "PackageTool.h"
+#include "ShellCommand.h"
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -36,7 +37,7 @@ Json runPythonJsonTool(const std::string& engineDir, const std::string& relative
     for (const auto& a : args) cmd += " " + quote(a);
 #if defined(_WIN32)
     cmd = "\"" + cmd + " 2>NUL\"";
-    FILE* pipe = _popen(cmd.c_str(), "r");
+    FILE* pipe = shellOpen(cmd);
 #else
     cmd += " 2>/dev/null";
     FILE* pipe = popen(cmd.c_str(), "r");
@@ -46,7 +47,7 @@ Json runPythonJsonTool(const std::string& engineDir, const std::string& relative
     char buffer[4096];
     while (size_t n = std::fread(buffer, 1, sizeof buffer, pipe)) output.append(buffer, n);
 #if defined(_WIN32)
-    _pclose(pipe);
+    shellClose(pipe);
 #else
     pclose(pipe);
 #endif
