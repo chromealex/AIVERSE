@@ -52,6 +52,7 @@
     "engine/render/Model.h",
     "engine/render/ModelGltf.cpp",
     "engine/render/ModelMerge.cpp",
+    "engine/render/ModelVirtualTextureFallback.h",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
     "skills/catalog.json",
@@ -82,7 +83,7 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Model-owned periodic resident RGBA8 height texture at tex13 only when free; no new resource owner, mesh or persistent points. Depth/texture admission and batching preserve base fallback; existing 112-byte U6 reused.",
+      "note": "Model-owned periodic resident RGBA8 height texture at tex13 only when free; no new resource owner, mesh or persistent points. Depth/texture admission and batching preserve base fallback; existing 112-byte U6 reused. Height chart excluded from reduced VT fallback; actual RHI linear RGBA8 dimensions checked before the draw.",
       "evidence": []
     },
     "native_api": {
@@ -127,7 +128,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "GLSL/MSL height source wired for guarded Metal/Vulkan/GL33/GLES3. Static reconstruction verified 11 unique Stage 12 anchors; negative seam wrap arithmetic checked over 198268 cell/size pairs in JS. Native compilation and hardware parity NOT RUN.",
+      "note": "Guarded Metal/Vulkan/GL33/GLES3 height source. Reconstructed 37 source substitution anchors (11 new); 198268 periodic wrap arithmetic pairs checked in JS. Exact GLSL height helper (6531 bytes, FNV-1a 3274497050) compiled in isolated Mesa llvmpipe fragment harness at GLSL 330 core and GLSL ES 300. Full integrated shader/engine compilation and hardware parity NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -147,7 +148,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Added macro_analytic source fixtures for explicit height admission, U6, batching, shader source and optional GLSL ES/GL33/Vulkan compilation. Static checks only; executable C++/GPU tests NOT RUN.",
+      "note": "Added macro_analytic fixtures for height admission, U6, batching and shader variants. Source reconstruction and isolated GLSL helper compilation succeeded; full executable C++/CTest, integrated shaders and native GPU tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
