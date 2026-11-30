@@ -33,8 +33,9 @@ struct alignas(16) AnalyticGpuParams {
     float grain[4]{}; // cell, minDiameter, maxDiameter, height limit
     float shape[4]{}; // minAspect, density, depthZeroToOne, reserved
     float view[4]{};  // unit toward-camera direction, orthographic flag
+    float pigment[4]{}; // grainMix, grainTint, reserved, reserved
 };
-static_assert(sizeof(AnalyticGpuParams)==96&&alignof(AnalyticGpuParams)==16);
+static_assert(sizeof(AnalyticGpuParams)==112&&alignof(AnalyticGpuParams)==16);
 
 inline bool packAnalyticGpu(const MaterialProfile& p,float3 towardCamera,
                             bool orthographic,bool depthZeroToOne,
@@ -54,6 +55,7 @@ inline bool packAnalyticGpu(const MaterialProfile& p,float3 towardCamera,
     q.shape[0]=p.grain.minAspect;q.shape[1]=p.density;q.shape[2]=depthZeroToOne?1.f:0.f;
     q.view[0]=towardCamera.x;q.view[1]=towardCamera.y;q.view[2]=towardCamera.z;
     q.view[3]=orthographic?1.f:0.f;
+    q.pigment[0]=p.appearance.grainMix;q.pigment[1]=p.appearance.grainTint;
     out=q;return true;
 }
 
@@ -69,6 +71,10 @@ struct AnalyticHit {
     float3 normal{0,0,1};
     float visibility=0;
     int32_t cellU=0,cellV=0;
+    // Grain-centre-relative projected coordinates, in metres. The physical
+    // pigment is evaluated here, not at the original chart's absolute UV.
+    float2 localMetres{};
+    float localFootprintMetres=0;
 };
 
 inline float analyticRandom(uint32_t seed,int32_t u,int32_t v,uint32_t ch) {
@@ -115,7 +121,11 @@ inline AnalyticHit intersectAnalyticGrains(const MaterialProfile& p,const Analyt
         const float3 l=q+d*t;
         const float3 n=normalize(float3{l.x/radius,l.y/rv,l.z/h});
         if(n.z<0)continue;
-        best={true,t,normalize(lerp(float3{0,0,1},n,fade)),fade,x,y};
+        // Use the unblended analytical normal for the footprint estimate;
+        // the base footprint is enlarged at glancing hits on the grain.
+        const float localFootprint=fp*cell/std::max(.05f,dot(n,s.toward));
+        best={true,t,normalize(lerp(float3{0,0,1},n,fade)),fade,x,y,
+              {l.x*radius*cell,l.y*rv*cell},localFootprint};
     }
     return best;
 }
