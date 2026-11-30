@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroScreenResolve.h"
+#include "engine/render/MacroRasterSampling.h"
 #include <array>
 #include <limits>
 #include <cassert>
@@ -16,6 +17,27 @@ static ScreenSurfaceVertex vertex(float3 p,float2 uv,float4 clip){
 }
 
 int main(){
+    RasterSamplingPlan raster;
+    assert(planRasterSampling(1280,720,4,maxRasterSampleBudget,raster));
+    assert(raster.samplesPerAxis==4&&raster.renderWidth==5120&&raster.renderHeight==2880&&
+           raster.sampleCount==14745600&&!raster.budgetLimited&&raster.matches(5120,2880,1280,720));
+    assert(planRasterSampling(1920,1080,4,maxRasterSampleBudget,raster));
+    assert(raster.samplesPerAxis==2&&raster.sampleCount==8294400&&raster.budgetLimited);
+    assert(planRasterSampling(3840,2160,2,maxRasterSampleBudget,raster));
+    assert(!raster.active()&&raster.budgetLimited&&raster.renderWidth==3840);
+    assert(planRasterSampling(8193,1,4,maxRasterSampleBudget,raster)&&!raster.active());
+    assert(planRasterSampling(5,3,2,60,raster)&&raster.sampleCount==60&&raster.matches(10,6,5,3));
+    assert(!raster.matches(10,6,6,3));
+    assert(planRasterSampling(5,3,4,59,raster)&&!raster.active()&&raster.budgetLimited);
+    assert(planRasterSampling(5,3,4,0,raster)&&!raster.active());
+    assert(planRasterSampling(UINT32_MAX,UINT32_MAX,4,maxRasterSampleBudget,raster)&&
+           raster.renderWidth==UINT32_MAX&&raster.renderHeight==UINT32_MAX&&!raster.active());
+    assert(!planRasterSampling(0,1,2,1,raster)&&raster.outputWidth==UINT32_MAX);
+    assert(!planRasterSampling(10,10,3,1000,raster));
+    assert(!planRasterSampling(10,10,2,maxRasterSampleBudget+1,raster));
+    assert(rasterSamplingRateFromString("2")==2&&rasterSamplingRateFromString("4")==4);
+    assert(rasterSamplingRateFromString(nullptr)==1&&rasterSamplingRateFromString("")==1&&
+           rasterSamplingRateFromString("16")==1&&rasterSamplingRateFromString("3")==1);
     ScreenConfig c;c.width=3840;c.height=2160;
     ScreenGrid grid;
     assert(makeScreenGrid(c,grid)&&grid.sampleCount==33177600ULL&&grid.samplesPerAxis==2);
