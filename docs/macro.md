@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 15B opt-in whole-view raster sampling baseline through Renderer3D/PRISMA; local tiled producer and native acceptance pending.
+Status: Stage 15C1 sparse tile scheduling and rectangular CPU/GPU resolve; live tile visibility/scene consumption and native acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -841,6 +841,41 @@ produce local transient tiles, and does not establish explicit STRATA
 microgeometry parity or temporal flicker elimination. The next local
 producer must preserve exact frontmost sample identities and use the
 existing tile resolve without forcing whole-view supersampling.
+
+## Stage 15C1 — sparse local screen tiles
+
+MacroScreenTiles.h schedules host-supplied potentially visible tile demands.
+The fixed 32x32 pixel lattice is aligned to the native output viewport; edge
+tiles are clipped. At most 65536 demands and 2048 selected jobs, bounded
+sample budget, no full-frame scan or point allocation. Duplicate demands
+merge max priority and rate; sort by descending priority then tile ID.
+Choose 4x4 or 2x2 samples per pixel for the whole tile, downgrade to 2x2
+if needed, otherwise retain native rendering. A demand is not visibility
+proof; the existing renderer must still provide exact frontmost samples.
+
+Use makeTileScreenGrid to construct an O(1) full-viewport logical descriptor
+for the tile rate (not full-resolution storage). screenTilePixelId and
+screenTileSampleId map local tile row/lane to the exact global pixel/sample.
+Every record belongs to the current view/frame and matching rate; global
+sample IDs from different rates must not be interchanged. Use
+resolveScreenTilePixelAt as the CPU reference.
+
+GpuScreenEvaluator::dispatchResolveTile uses the SAME resolve pipeline,
+borrowed buffers, device-generation lease and shared per-view budget as
+dispatchResolve. GpuScreenResolveParams grows to 32 bytes: rowPixels=0 for
+the existing contiguous range; positive for a clipped tile row width,
+plus viewportHeight and reserved zeros. Metal/Vulkan compute calculate the
+actual global pixel from local row and column, then perform the existing
+site/owner/eligibility/depth validation. Each complete 32x32 tile has at
+most 16384 input records (80 bytes each) and 1024 output records (48 bytes
+each). Keep the original samples and mask for exact selected depths; no
+scalar mixed-depth write. Submission metadata includes rowPixels and
+viewportWidth. All input/output storage remains host-owned to its fence.
+
+The planner and tile resolve consumer are implemented. They are NOT yet
+connected to a live Renderer3D/STRATA tile demand or exact-visibility
+producer. No live local colour composite, GPU timing or native parity
+claim. Stage 15B whole-view raster baseline remains separately available.
 
 ## Verification
 
