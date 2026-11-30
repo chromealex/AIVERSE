@@ -51,6 +51,8 @@ struct Patch {
     float3 origin{};
     float3 axisU{1,0,0}, axisV{0,0,-1};
     GrainProfile profile{};
+    // Extra signed relief allowance supplied by a normal/height tile owner.
+    float maxSurfaceDisplacementMetres = 0;
 };
 
 // Stable logical identity is (surfaceId, seed, absolute cellU, absolute cellV).
