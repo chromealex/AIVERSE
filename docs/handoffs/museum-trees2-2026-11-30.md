@@ -92,3 +92,9 @@ Linux cloud (clang 18, Release, `/home/claude/build-trees2`), before the build r
 - Open: sprout stage is large (size floor 25% from shared `plantAppearance`; age 6 ≈ 2.3 m at museum
   scale 0.58); no bark-peel geometry (dead bark = silver-grey tint + rough/deep normal); trunk-top break
   blends linearly over ~10 ticks (reads as a fast shrink).
+- Windows CI: run 46380156590 on `museum/windows-trees` at aa1fcc1bb — completed success
+  (`aiverse_renderbench.exe` built with MSVC; only C4456/C4244 shadowing/conversion warnings in
+  TerraWeaveArborMesh.h:398/516/527 and TerraWeaveModelAdapter.h:235). Compile check only, nothing run.
+- Next: when `get_device_info` shows mac-studio-local, copy `/mnt/user-data/outputs/trees2-1.job` to
+  `/Volumes/KINGSTON/aiverse-buildq/req/trees2-1.job`, read `done/trees2-1.{status,log}`, stage and inspect
+  `<BD>-run/strip-stages.png`, `strip-grow.png`, `strip-die.png`, `shots/probe-*.png`.
