@@ -38,6 +38,7 @@
     "skills/visuals/aiverse-macro/SKILL.md",
     "tests/render/macro.cpp",
     "tests/render/macro_gpu_screen.cpp",
+    "tests/render/macro_gpu_screen_native.cpp",
     "tests/render/macro_material.cpp",
     "tests/render/macro_scene.cpp",
     "tests/render/macro_screen.cpp",
@@ -123,7 +124,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "macro_gpu_screen CPU/recording-RHI test source covers ABI, depth, tier, malformed inputs, dispatch/fence/budget failures and ownership. No executable tests or real shaders run.",
+      "note": "CPU/recording-RHI coverage plus opt-in native Metal/Vulkan parity fixture planned. No executable tests run.",
       "evidence": []
     },
     "handoff": {
