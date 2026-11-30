@@ -20,6 +20,7 @@ public:
     std::map<uint32_t,TextureDesc> textures;
     std::set<uint32_t> buffers,shaders,pipelines;
     std::vector<GeometryClipmapDrawUniforms> draws;
+    std::vector<std::pair<uint32_t,uint32_t>> drawRanges;
     GeometryClipmapDrawUniforms current{};
     uint64_t writes=0,drawsCount=0,idleWaits=0,bufferCreates=0;
     const DeviceInfo& info()const override{return info_;}
@@ -82,8 +83,8 @@ public:
     }
     void draw(uint32_t,uint32_t)override{throw std::runtime_error("unexpected nonindexed draw");}
     void drawIndexed(uint32_t count,uint32_t first,int32_t base,uint32_t instances)override{
-        require(pass&&count&&count%3==0&&!first&&!base&&instances==1,"indexed draw");
-        draws.push_back(current);++drawsCount;
+        require(pass&&count&&count%3==0&&first%3==0&&!base&&instances==1,"indexed draw");
+        draws.push_back(current);drawRanges.emplace_back(first,count);++drawsCount;
     }
 };
 struct Fixture {
@@ -139,6 +140,35 @@ void testGpuOwner(){
     require(d.draws.size()==6&&r.stats().drawCalls==6,"one draw per ring per pass");
     for(size_t i=0;i<3;++i)
         require(std::memcmp(&d.draws[i],&d.draws[i+3],sizeof(GeometryClipmapDrawUniforms))==0,"identical main and depth uniforms");
+    require(r.blockTemplates()!=nullptr,"immutable block metadata");
+    GeometryClipmapMaskedPlan mask;
+    mask.window=a->window;mask.coverageVersion=1;mask.tileSpanCm=400;
+    mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
+    mask.blocks={{0,1,0,0},{0,2,0,0},{0,4,0,0}};
+    auto broad=identity();broad[0]=broad[5]=0.01f;broad[10]=0;broad[14]=0.5f;
+    const auto& mesh=*r.blockTemplates();
+    const auto blocks=mesh.blocks(aPlan.levels[0].topology);
+    const auto first=blocks[1].firstIndex;
+    const auto count=blocks[2].firstIndex+blocks[2].indexCount-first;
+    const auto oldDraws=d.drawRanges.size();
+    d.beginPass({});
+    require(r.drawMasked(d,a,mask,broad,{}),"masked opaque draw");
+    require(r.drawMasked(d,a,mask,broad,{},GeometryClipmapGpuPass::DepthOnly),"masked depth draw");
+    require(d.drawRanges.size()==oldDraws+4&&
+            d.drawRanges[oldDraws]==std::pair{first,count}&&
+            d.drawRanges[oldDraws+1]==std::pair{blocks[4].firstIndex,blocks[4].indexCount}&&
+            d.drawRanges[oldDraws+2]==d.drawRanges[oldDraws]&&
+            d.drawRanges[oldDraws+3]==d.drawRanges[oldDraws+1],"matching immutable masked ranges");
+    require(d.draws[oldDraws].atlas[3]==0,"masked morph disabled for seam certificate");
+    const auto previousDraws=d.drawRanges.size();
+    broad[12]=5;
+    require(r.drawMasked(d,a,mask,broad,{})&&d.drawRanges.size()==previousDraws,
+            "offscreen masked blocks omitted");
+    require(r.stats().blocksOmitted>=3&&d.bufferCreates==6&&d.writes==3,
+            "mask and culling do not update geometry or atlas");
+    auto duplicate=mask;duplicate.blocks.insert(duplicate.blocks.begin(),duplicate.blocks.front());
+    require(!r.drawMasked(d,a,duplicate,broad,{}),"duplicate block rejected");
+    d.endPass();
     auto b=r.prepare(d,pages,2,bPlan);
     require(b&&d.textures.size()==2,"independent camera atlas");
     require(!r.prepare(d,pages,3,cPlan),"bounded pool defers rather than overwrite");
