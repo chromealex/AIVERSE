@@ -1,0 +1,74 @@
+// Pass-independent clipmap vertex inputs. All passes use the same height
+// atlas, per-level uniforms and spatial morph; only their VP matrix differs.
+#pragma once
+#include "engine/render/GeometryClipmapHeightCache.h"
+#include <cmath>
+
+namespace aiverse::render {
+
+struct GeometryClipmapRenderOriginCm {
+    int64_t x=0,y=0,z=0;
+};
+struct alignas(16) GeometryClipmapDrawUniforms {
+    std::array<float,16> viewProjection{};
+    std::array<float,4> level{}; // rebased X,Z, spacing metres, slice
+    std::array<float,4> atlas{}; // fine texel origin X,Z, side, morph width in cells
+    std::array<float,4> parent{}; // fine-cell offset into parent, parent texel origin
+    std::array<float,4> options{}; // vertical origin metres, base RGB
+};
+static_assert(sizeof(GeometryClipmapDrawUniforms)==128);
+
+inline GeometryClipmapDrawUniforms makeGeometryClipmapDrawUniforms(
+        const GeometryClipmapPlan& p,uint32_t i,const std::array<float,16>& vp,
+        GeometryClipmapRenderOriginCm origin,
+        float morphCells=2.f,std::array<float,3> colour={0.28f,0.36f,0.19f}) {
+    validateGeometryClipmapHeightPlan(p,kGeometryClipmapLimitCm);
+    if(i>=p.count || !std::isfinite(morphCells) || morphCells<0 ||
+       morphCells>float(p.quarterCells-1) ||
+       origin.x< -kGeometryClipmapLimitCm || origin.x>kGeometryClipmapLimitCm ||
+       origin.z< -kGeometryClipmapLimitCm || origin.z>kGeometryClipmapLimitCm ||
+       origin.y<INT32_MIN || origin.y>INT32_MAX ||
+       !std::all_of(vp.begin(),vp.end(),[](float f){return std::isfinite(f);}) ||
+       !std::all_of(colour.begin(),colour.end(),[](float f){return std::isfinite(f)&&f>=0&&f<=1;}))
+        throw std::invalid_argument("GeometryClipmap invalid draw parameters");
+    const auto& l=p.levels[i];
+    const uint32_t n=4*p.quarterCells+1;
+    GeometryClipmapDrawUniforms u;
+    u.viewProjection=vp;
+    // Subtract in integer cm before conversion, never pass absolute X/Z floats.
+    u.level={float(l.originXcm-origin.x)*0.01f,float(l.originZcm-origin.z)*0.01f,
+             float(l.spacingCm)*0.01f,float(i)};
+    u.atlas={float(geometryClipmapHeightTexel(l.originXcm,l.spacingCm,n)),
+             float(geometryClipmapHeightTexel(l.originZcm,l.spacingCm,n)),
+             float(n),0};
+    u.options={float(origin.y)*0.01f,colour[0],colour[1],colour[2]};
+    if(i+1<p.count) {
+        const auto& parent=p.levels[i+1];
+        const int64_t dx=l.originXcm-parent.originXcm,dz=l.originZcm-parent.originZcm;
+        if(dx<0||dz<0||dx+l.extentCm>parent.extentCm||dz+l.extentCm>parent.extentCm||
+           dx%l.spacingCm||dz%l.spacingCm)
+            throw std::invalid_argument("GeometryClipmap invalid parent coverage");
+        u.parent={float(dx/l.spacingCm),float(dz/l.spacingCm),
+                  float(geometryClipmapHeightTexel(parent.originXcm,parent.spacingCm,n)),
+                  float(geometryClipmapHeightTexel(parent.originZcm,parent.spacingCm,n))};
+        u.atlas[3]=morphCells;
+    }
+    return u;
+}
+
+// CPU reference for the same two coarse triangles used by the regular grid:
+// (a,c,b), (a,d,c). Do not use bilinear interpolation; it would disagree
+// with a coarse planar triangle on non-planar height cells.
+inline float geometryClipmapCoarseHeight(float a,float b,float c,float d,float x,float z) {
+    return x>=z ? a+(b-a)*x+(c-b)*z : a+(d-a)*z+(c-d)*x;
+}
+inline float geometryClipmapMorphWeight(uint32_t x,uint32_t z,uint32_t side,float width) {
+    if(side<2||x>=side||z>=side||!std::isfinite(width)||width<0)
+        throw std::invalid_argument("GeometryClipmap invalid morph sample");
+    if(width==0)return 0;
+    const auto edge=std::min({x,z,side-1-x,side-1-z});
+    const float t=std::clamp(float(edge)/width,0.f,1.f);
+    return 1.f-t*t*(3.f-2.f*t);
+}
+
+} // namespace aiverse::render
