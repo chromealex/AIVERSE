@@ -674,6 +674,33 @@ struct BenchStreaming {
             rep.peakBytes = std::max(rep.peakBytes, bytes);
         }
     }
+    // Every published model is uploaded and warmed (geometry scenes have no owner-thread slices).
+    bool uploadsDone() const {
+        for(const auto& [key, item] : content)
+            if(!item.geometry && item.model && item.stage != Content::Stage::Complete && item.stage != Content::Stage::None) return false;
+        return true;
+    }
+    // settle() one frame at a time (a loading screen keeps presenting between the calls): decisions, publishes
+    // and sliced uploads for at most about `budgetMs` of owner time. True once everything wanted at `eye` is
+    // resident; then the first settle() of the walk returns at once. A single publish is not split (a large
+    // STRATA scene publishes in one call).
+    bool settleStep(gfx::Device& d, render::Renderer3D& r, render::float3 eye, double budgetMs = 12) {
+        if(!enabled) return true;
+        device = &d; renderer = &r;
+        lastEye = eye; velocity = {0, 0, 0};
+        if(stalls) stalls->startupFrame = true;
+        const auto t0 = Clock::now();
+        step(eye, 1);
+        while(!uploadsDone() && std::chrono::duration<double, std::milli>(Clock::now() - t0).count() < budgetMs &&
+              pump(budgetMs, uploadBudgetBytes) > 0) {}
+        return cells.settled(backend) && backend.status().preparing == 0 && backend.status().prepared == 0 && uploadsDone();
+    }
+    // Share of the cells wanted at the observer that are complete (loading screen progress).
+    float settledShare() const {
+        size_t wanted = 0, complete = 0;
+        for(const auto& c : cells.cells()) if(c.wanted) { ++wanted; complete += cellComplete(c) ? 1 : 0; }
+        return wanted ? float(complete) / float(wanted) : 1.0f;
+    }
     // Block until everything wanted at `eye` is resident (stills, the walk spawn): no pop-in on frame 0.
     // The timeout covers a STRATA source rebuilt on the worker (cook missing or stale: minutes).
     void settle(gfx::Device& d, render::Renderer3D& r, render::float3 eye, double timeoutSeconds = 1800) {
@@ -683,11 +710,6 @@ struct BenchStreaming {
         const auto t0 = Clock::now();
         double nextNote = 10;
         if(stalls) stalls->startupFrame = true;
-        auto uploadsDone = [&] {
-            for(const auto& [key, item] : content)
-                if(!item.geometry && item.model && item.stage != Content::Stage::Complete && item.stage != Content::Stage::None) return false;
-            return true;
-        };
         do {
             step(eye, 64);
             while(!uploadsDone() && pump(1e9, uint64_t(1) << 40) > 0) {}

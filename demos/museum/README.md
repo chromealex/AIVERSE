@@ -39,6 +39,18 @@ Double-click `run.command` (macOS, Metal). The first run configures a KINGSTON b
 `aiverse_terraweave_vegetation`, exports the tree and grass, cooks the STRATA hierarchy once
 (several minutes; later loads take under a second), renders the stills and opens the museum.
 
+Loading: the window opens on the engine loading screen from its first frame — the AIVERSE logo on a
+dark background, the title, the stage of the real loading work (scene, exhibits, shadows, lighting,
+light grid, halls, textures, then streaming the halls, the VIVID characters and the shaders) and a thin
+progress bar that follows it. Heavy steps run on worker threads or a slice per frame, so the window keeps
+presenting; the last step renders the hall behind the screen until no shader is compiled any more, then
+the logo fades out over 0.8 s into the first walking frames. It is the engine's shared screen
+(`engine/splash`, `splash::Boot`, the same as packaged games; `apps/renderbench/BenchSplash.h`):
+`scene.json` `walk.splash` changes or replaces it (game.json `"splash"` format, `false` = none),
+`walk.title` sets the subtitle. `--splash full|loading|off` (or `AIVERSE_SPLASH`) overrides; `--capture`
+and the walk autopilot only wait for loading, and stills, tours, sequences and video never show it.
+`--splash-frames DIR` saves the frames of the screen and its fade (PPM, <= 960 px wide).
+
 Controls: click the window to capture the mouse · WASD walk · Shift run · Space jump ·
 F fly (E / Q up and down, F again to land) · G streaming overlay · Esc releases the mouse, Esc again quits.
 

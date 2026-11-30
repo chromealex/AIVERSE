@@ -72,6 +72,8 @@ struct VividHumans {
     void load(gfx::Device&,const Json& config,bool=false,const std::string& ={}){if(config.has("vivid"))throw std::runtime_error("recipe \"vivid\" needs renderbench built with AIVERSE::vivid_human");}
     void sync(gfx::Device&,bool,bool){}
     double prepareMs=0;
+    bool ready() const {return true;}
+    float readiness() const {return 1;}
     void draw(render::Renderer3D&,float){}
     void release(gfx::Device&){}
 #else
@@ -474,6 +476,13 @@ struct VividHumans {
             }
             humans.push_back(std::move(h));
         }
+    }
+    // Streamed humans are prepared and published (a loading screen calls sync(d, true, false) until this holds).
+    bool ready() const {return cell.empty()||(!job.valid()&&pending.empty()&&!humans.empty());}
+    float readiness() const {
+        if(cell.empty())return 1;
+        const size_t total=std::max<size_t>(1,spec["humans"].size());
+        return std::min(1.0f,(job.valid()?0.0f:0.3f)+0.7f*float(humans.size())/float(total));
     }
     // Follow the streaming cell (frame start, owner thread): `wanted` = the cell is loading or
     // resident; `block` = a settled view (stills, spawn) that must be complete on its first frame.
