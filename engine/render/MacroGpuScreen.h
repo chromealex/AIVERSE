@@ -1,7 +1,7 @@
 #pragma once
 // Meshless screen-point compute. The renderer owns the already visible
 // LOD0/STRATA surface and all borrowed storage, shading and depth composition.
-#include "MacroScreen.h"
+#include "MacroScreenResolve.h"
 #include "RenderDeviceLifetime.h"
 #include <cstddef>
 #include <cstdint>
@@ -65,8 +65,21 @@ struct GpuScreenSubmission {
     bool valid()const{return fence&&count&&points.valid();}
 };
 
-// Explicit owner of one compute pipeline only. No allocation of a full point
-// cloud and no synchronous readback. Host stages exact frontmost sample
+struct alignas(16) GpuScreenResolveParams {
+    uint32_t pixelCount=0,samplesPerPixel=0,firstPixel=0,reserved=0;
+};
+static_assert(sizeof(GpuScreenResolveParams)==16&&alignof(GpuScreenResolveParams)==16);
+bool makeGpuScreenResolveParams(const ScreenGrid& grid,uint64_t firstPixel,
+                               uint32_t pixelCount,GpuScreenResolveParams& out);
+struct GpuScreenResolveSubmission {
+    uint64_t fence=0,firstPixel=0;
+    uint32_t pixelCount=0,samplesPerPixel=0;
+    gfx::BufferHandle pixels{};
+    bool valid()const{return fence&&pixelCount&&validPixelResolveCount(samplesPerPixel)&&pixels.valid();}
+};
+
+// Explicit owner of optional point and coverage compute pipelines. No allocation
+// of a full point cloud and no synchronous readback. Host stages exact frontmost sample
 // records, owns Storage buffers, orders consumers and retains them to fence.
 // Use one shared budget per view; failures never authorize suppressing base.
 class GpuScreenEvaluator {
@@ -76,16 +89,26 @@ public:
     GpuScreenEvaluator& operator=(const GpuScreenEvaluator&)=delete;
     ~GpuScreenEvaluator();
     bool init(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
+    bool initResolve(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
     // Within a GPU frame and outside render/compute passes. A successful
     // return means encoded, not completed or visible. Output only on success.
     bool dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& worldToClip,
                   uint64_t firstSample,uint32_t count,gfx::BufferHandle surfaces,
                   gfx::BufferHandle points,GpuScreenBudget& budget,GpuScreenSubmission& out);
+    // Input is pixel-major exact groups (screenPixelSampleId maps to the
+    // existing global grid); every group contains 1/4/16 fully published
+    // base samples. Never resolve a partial pixel or invent coverage from
+    // a coarse stride. Output is a colour/coverage/depth-range record;
+    // mixed depth requires the original samples and selectedMask.
+    bool dispatchResolve(gfx::Device& dev,const ScreenGrid& grid,uint64_t firstPixel,
+                         uint32_t pixelCount,gfx::BufferHandle samples,
+                         gfx::BufferHandle pixels,GpuScreenBudget& budget,
+                         GpuScreenResolveSubmission& out);
     // At a safe frame boundary after callers drop queued references. Does not
     // destroy borrowed buffers. False requires retaining owner and retrying.
     bool shutdown(gfx::Device& dev);
 private:
-    gfx::ComputeHandle pipeline_{};
+    gfx::ComputeHandle pipeline_{},resolvePipeline_{};
     RenderDeviceLifetime::Lease lease_;
 };
 
