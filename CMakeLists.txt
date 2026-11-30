@@ -3153,6 +3153,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_terraweave_review_fixes_test PRIVATE
         aiverse_world aiverse_models aiverse_zstd_dec AIVERSE::lib_nereid_water)
     add_test(NAME terraweave_review_fixes COMMAND aiverse_terraweave_review_fixes_test)
+
+    # Header-only, platform-independent geometry clipmap topology and plans.
+    add_executable(aiverse_geometry_clipmap_test tests/geometry_clipmap_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap COMMAND aiverse_geometry_clipmap_test)
+    set_tests_properties(geometry_clipmap PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
     # Real NativeModule instantiated by GameCore, exercising GameSave and COW.
     add_executable(aiverse_ecs_native_rts_integration_test tests/ecs_native_rts_integration_test.cpp)
     target_link_libraries(aiverse_ecs_native_rts_integration_test PRIVATE aiverse_game)
