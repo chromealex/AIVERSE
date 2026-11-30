@@ -1092,8 +1092,10 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                  "speedDown": 2.2, "compensation": 0.0, "centerWeight": 0.4, "centerRadius": 0.45,
                  "highlightRejection": 0.3,
                  # Night, the dark room and a hall with its lights off stay dark: above darkEV the eye takes
-                 # only 40 % of each further stop (PRISMA partial dark adaptation).
-                 "darkAdaptation": 0.6, "darkEV": 1.0},
+                 # only 40 % of each further stop (PRISMA partial dark adaptation). Measured on Metal
+                 # (2026-11-30): a lit hall meters at about +3.6 EV (hall 6 portraits: x12.6 over EV 0), so
+                 # the pivot sits just below it and lit halls keep almost their exposure.
+                 "darkAdaptation": 0.6, "darkEV": 3.0},
                 # One recipe for both SSR paths: this post pass (floors, sees alpha-blended glass) and the
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
                 # Physically based (owner: "almost every surface is a mirror"): the surface G-buffer gives each
