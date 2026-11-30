@@ -25,7 +25,8 @@ float random01(uint64_t key, uint64_t channel) {
     return float(mix(key ^ mix(channel)) >> 40) * (1.f / 16777216.f);
 }
 bool validView(const ViewConfig& v) {
-    if (!finite(v.cameraPosition) || !unit(v.cameraForward) ||
+    if (uint8_t(v.maxDetail)>uint8_t(DetailLevel::Macro3) ||
+        !finite(v.cameraPosition) || !unit(v.cameraForward) ||
         !finite(v.pixelScale) || v.pixelScale <= 0 ||
         !finite(v.nearDepth) || v.nearDepth <= 0 ||
         !finite(v.pointPixels) || !finite(v.surfelPixels) || !finite(v.meshPixels) ||
@@ -71,9 +72,10 @@ bool outside(const ViewConfig& v, const Bounds& b) {
            plane(2,1,!v.clipDepthZeroToOne) || plane(2,-1,true);
 }
 Representation choose(const ViewConfig& v, double pixels) {
-    if (pixels >= v.meshPixels) return Representation::Mesh;
-    if (pixels >= v.surfelPixels) return Representation::Surfel;
-    if (pixels >= v.pointPixels) return Representation::Point;
+    if (v.maxDetail==DetailLevel::Macro3 && pixels >= v.meshPixels) return Representation::Mesh;
+    if ((v.maxDetail==DetailLevel::Macro3||v.maxDetail==DetailLevel::Macro2) &&
+        pixels >= v.surfelPixels) return Representation::Surfel;
+    if (v.maxDetail!=DetailLevel::Base && pixels >= v.pointPixels) return Representation::Point;
     return Representation::Aggregate;
 }
 double pixels(const ViewConfig& v, double diameter, double depth) {
