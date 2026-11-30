@@ -712,7 +712,7 @@ target_link_libraries(aiverse_models PUBLIC aiverse_engine PRIVATE aiverse_zstd_
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
 # No runtime render path until the RHI integration and parity gates land.
-add_library(aiverse_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroSurface.cpp)
+add_library(aiverse_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp)
 add_library(AIVERSE::macro ALIAS aiverse_macro)
 target_include_directories(aiverse_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_macro PUBLIC cxx_std_20)
@@ -729,6 +729,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_macro_scene_tests PRIVATE aiverse_macro)
     add_test(NAME macro_scene COMMAND aiverse_macro_scene_tests)
     set_tests_properties(macro_scene PROPERTIES LABELS "MACRO;Renderer3D;CPU")
+    add_executable(aiverse_macro_virtual_points_tests tests/render/macro_virtual_points.cpp)
+    target_link_libraries(aiverse_macro_virtual_points_tests PRIVATE aiverse_macro)
+    add_test(NAME macro_virtual_points COMMAND aiverse_macro_virtual_points_tests)
+    set_tests_properties(macro_virtual_points PROPERTIES LABELS "MACRO;Renderer3D;CPU")
 endif()
 
 # Programmable presentation animation graphs reuse the existing model sampler and IK.
