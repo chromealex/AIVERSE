@@ -70,6 +70,33 @@ inline ScreenDemandProjection projectScreenDemand(const mat4& clipFromLocal,
     out=r;return ScreenDemandProjection::Bounded;
 }
 
+// Crop the CURRENT full-view clip coordinates after the existing vertex
+// shader computes them. This preserves z/w, projection jitter, the camera
+// ray, selected source LOD and all world-space shading inputs. A future
+// renderer-owned tile pass must replay all occluders, not only MACRO draws.
+struct ScreenTileRasterView {
+    ScreenTile tile{};
+    uint32_t rasterWidth=0,rasterHeight=0;
+    float4 scaleBias{}; // clip x *= x, y *= y, then add z*w and w*w respectively
+};
+inline bool makeScreenTileRasterView(const ScreenGrid& grid,const ScreenTile& tile,
+                                      ScreenTileRasterView& out) {
+    if(!validScreenTile(grid,tile))return false;
+    ScreenTileRasterView q;
+    q.tile=tile;
+    q.rasterWidth=tile.width*tile.samplesPerAxis;
+    q.rasterHeight=tile.height*tile.samplesPerAxis;
+    q.scaleBias={float(double(grid.width)/tile.width),float(double(grid.height)/tile.height),
+        float((double(grid.width)-2.*tile.x-tile.width)/tile.width),
+        float((double(tile.height)-grid.height+2.*tile.y)/tile.height)};
+    out=q;return true;
+}
+inline float4 tileRasterClip(const ScreenTileRasterView& view,float4 clip) noexcept {
+    return {float(double(view.scaleBias.x)*clip.x+double(view.scaleBias.z)*clip.w),
+            float(double(view.scaleBias.y)*clip.y+double(view.scaleBias.w)*clip.w),
+            clip.z,clip.w};
+}
+
 constexpr uint32_t maxScreenDemandVisits=262144;
 struct ScreenDemandStats {
     uint32_t projected=0,outside=0,invalid=0,uniqueTiles=0,visitedTiles=0;
