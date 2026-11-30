@@ -394,10 +394,10 @@ inline ArborMesh buildArborMeshImpl(const TreeSkeleton& livingTree,
                 // Snapped trunk top: closes into a jagged, splintered crown.
                 const float w=std::clamp(70.f/std::max(1.f,length*kv),.02f,.35f);
                 const float tip=std::clamp((local-(1-w))/w,0.f,1.f);
-                radius*=1.f-.8f*breakage*tip*tip*(3-2*tip);
+                radius*=1.f-.45f*breakage*tip*tip*(3-2*tip);
                 const float phase=float(detail::mix64(tree.seed^0x5eedULL)%6283u)*.001f;
                 const float jag=.5f+.3f*std::sin(3.f*angle+phase)+.2f*std::sin(7.f*angle+2.f*phase);
-                splinter=normalize(delta)*(std::max(r0,r1)*1.3f*breakage*tip*tip*jag);
+                splinter=normalize(delta)*(std::max(r0,r1)*1.6f*breakage*tip*tip*jag);
             }
             const V3 sway=curves.empty()?V3{}:curveKink(curves[branchIndex],t);
             return start+delta*t+sway+splinter+V3{0,y-delta.y*t,0}+

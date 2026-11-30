@@ -54,7 +54,7 @@ inline ArborLifeState arborLifeStateAt(const TreePreset& preset,const PlantEnvir
 // Tint headroom: tints are stored as RGBA8 multipliers divided by these, and
 // the host multiplies the bark/leaf material base colour by them once, so a
 // green leaf texture can still turn yellow (red > 1) through vertex colour.
-inline constexpr float kArborBarkTintHeadroom[3]={1.7f,1.7f,1.7f};
+inline constexpr float kArborBarkTintHeadroom[3]={2.0f,2.0f,2.0f};
 inline constexpr float kArborLeafTintHeadroom[3]={2.6f,1.15f,1.0f};
 
 struct ArborBranchLife {
@@ -242,7 +242,7 @@ inline ArborGrowthView arborGrowthView(const ArborLifePlan& plan,const ArborLife
     }
     // Bark tints: young shoots smooth olive-grey, mature brown (texture),
     // old darker, dead wood weathered silver-grey (per branch as it dies).
-    const Rgb youngBark{.96f,1.10f,.86f},matureBark{1,1,1},oldBark{.88f,.86f,.84f},deadBark{1.18f,1.36f,1.62f};
+    const Rgb youngBark{.96f,1.10f,.86f},matureBark{1,1,1},oldBark{.88f,.86f,.84f},deadBark{1.30f,1.62f,1.98f};
     const float globalDead=clamp01((dead-300)/600);
     for(size_t i=0;i<n;++i) {
         const auto& life=plan.branches[i];
