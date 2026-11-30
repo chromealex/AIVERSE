@@ -2256,6 +2256,67 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     d[35] = float(x.flashColor); // RGB8 + 1 is exactly representable in float32.
 }
 
+bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
+        const macro::SelectedOpaqueCommand& command) {
+    if(!dev_||!macroTileActiveViewEpoch_||ctx.key.viewEpoch!=macroTileActiveViewEpoch_||
+       ctx.key.fence!=dev_->gpuSubmissionFence()||!ctx.key.valid()||
+       ctx.key.viewportWidth!=uint32_t(sceneW_)||ctx.key.viewportHeight!=uint32_t(sceneH_)||
+       !macroSelectedCommands_.complete()||!hdrFrame_||!dev_->gpuHealthy()||
+       !macro::validSelectedOpaqueCommand(command)||command.kind==macro::SelectedOpaqueKind::Mesh||
+       command.kind==macro::SelectedOpaqueKind::GpuIcb||command.instancePalette||
+       command.sourceSlot>=modelItems_.size())return false;
+    const auto& it=modelItems_[command.sourceSlot];
+    // Initial production binder is deliberately limited to exact built-in
+    // rigid model PBR state. A missing ordinary blocker rejects the tile.
+    if(!it.model||!it.mat||!it.prim||!it.rigid||it.joints>=0||it.baked||it.morph>=0||
+       it.displacedVertexSource||it.vertexOverride.valid()||it.paletteMaterials||
+       it.materialRole||it.lodThreshold<1.f||it.lodInvert||it.gi||
+       it.mat->shaderGraph||it.mat->transparent||it.tint.w<.99f||
+       alphaBlended(it.mat->alpha)||transparentItem(it.flags)||(it.flags&kDrawActorReveal)||
+       command.vertex!=it.model->vb||command.index!=it.model->ib)return false;
+    const bool native=ctx.phase==macro::TileReplayPhase::NativeCentre;
+    const bool base=ctx.phase==macro::TileReplayPhase::Base;
+    if(!native&&!base&&ctx.phase!=macro::TileReplayPhase::Candidate)return false;
+    if(ctx.key.samplesPerAxis!=2&&ctx.key.samplesPerAxis!=4)return false;
+    const uint32_t rate=native?1u:ctx.key.samplesPerAxis;
+    macro::ScreenGrid grid;
+    macro::ScreenTile tile;
+    macro::ScreenTileRasterView raster;
+    if(!macro::makeTileScreenGrid(ctx.key.viewportWidth,ctx.key.viewportHeight,rate,clipDepthZeroToOne(),grid)||
+       !macro::makeScreenTile(grid.width,grid.height,ctx.key.tileId,rate,tile)||
+       !macro::makeScreenTileRasterView(grid,tile,raster)||
+       ctx.raster.tile.id!=tile.id||ctx.raster.tile.samplesPerAxis!=rate||
+       ctx.raster.tile.x!=tile.x||ctx.raster.tile.y!=tile.y||
+       ctx.raster.rasterWidth!=raster.rasterWidth||ctx.raster.rasterHeight!=raster.rasterHeight)return false;
+    const auto backend=dev_->info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+    macro::TileModelUniforms u;
+    u.crop[0]=raster.scaleBias.x;u.crop[1]=raster.scaleBias.y;
+    u.crop[2]=raster.scaleBias.z;u.crop[3]=raster.scaleBias.w;
+    u.screen[0]=float(tile.x);
+    u.screen[1]=float(backend==gfx::Backend::Metal?tile.y:grid.height-tile.y-tile.height);
+    u.screen[2]=1.f/float(rate);
+    u.owner[0]=float(command.owner&65535u);u.owner[1]=float(command.owner>>16u);
+    u.owner[2]=command.macroMode>=2?1.f:0.f;
+    const auto pass=native?macro::TileModelPass::NativeCentre:
+        base?macro::TileModelPass::Base:macro::TileModelPass::Candidate;
+    const int mode=base&&command.macroMode>=2?
+        (macro::appearanceEnabled(it.mat->macro)?1:0):command.macroMode;
+    // The existing binder uses the original full-view U1, including
+    // projection, camera, lights, material textures and shadow map.
+    // The crop is a separate U7, applied only at the vertex output.
+    currentPipe_={};lastItem_=nullptr;
+    uint8_t applied=0;
+    const uint32_t slot=command.sourceSlot;
+    if(!drawModelBatch(&slot,1,1,false,false,false,&applied,&u,uint8_t(pass),mode)||
+       applied!=mode){currentPipe_={};lastItem_=nullptr;return false;}
+    const auto seed=ssrFrameSeed_;
+    uploadFrameUniforms(false);ssrFrameSeed_=seed;
+    bindShadowMap(0);
+    currentPipe_={};lastItem_=nullptr;
+    return dev_->gpuHealthy();
+}
+
 void Renderer3D::recordMacroSelectedModel(uint32_t sourceSlot,int phase,
         macro::SelectedOpaqueCommand command) {
     if(phase!=1||!geometryMainView_||auxiliaryModelPass_||modelSubmissionMainEncoded_||
