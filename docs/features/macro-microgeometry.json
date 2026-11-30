@@ -30,6 +30,7 @@
     "docs/handoffs/macro-stage15b-raster-sampling-2026-11-30.md",
     "docs/handoffs/macro-stage15c1-local-tiles-2026-11-30.md",
     "docs/handoffs/macro-stage15c2a-renderer-demands-2026-11-30.md",
+    "docs/handoffs/macro-stage15c2b-tile-capture-2026-11-30.md",
     "docs/macro.md",
     "docs/prisma.md",
     "engine/render/GpuMaterialState.h",
@@ -62,6 +63,8 @@
     "engine/render/MacroScreenTiles.h",
     "engine/render/MacroSurface.cpp",
     "engine/render/MacroSurface.h",
+    "engine/render/MacroTileCapture.h",
+    "engine/render/MacroTileCaptureShaders.h",
     "engine/render/MacroVirtualPoints.cpp",
     "engine/render/MacroVirtualPoints.h",
     "engine/render/Model.cpp",
@@ -100,12 +103,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 15C2a in progress: collect bounded conservative tile demands from encoded Renderer3D MACRO geometry draws, then reuse the existing sparse plan; exact frontmost sample production and scene composition pending.",
+      "note": "Stage 15C2a in progress: collect bounded conservative tile demands from encoded Renderer3D MACRO geometry draws, then reuse the existing sparse plan; exact frontmost sample production and scene composition pending. Stage 15C2b: planned GPU gather of borrowed exact raster tile colour/provenance attachments into stamped resolve records, no new render target owner.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Stage 15C2a plans frame-local demand collection, actual admitted depth permutation, conservative projected source bounds (not visibility proof), bounded unique tiles and visits, no repeated ECS/geometry traversal or second owner.",
+      "note": "Stage 15C2a plans frame-local demand collection, actual admitted depth permutation, conservative projected source bounds (not visibility proof), bounded unique tiles and visits, no repeated ECS/geometry traversal or second owner. Stage 15C2b: validate paired view/fence/tile capture identity and preserve same-ray producer responsibility; gather via existing GPU Screen lease/budget.",
       "evidence": []
     },
     "native_api": {
