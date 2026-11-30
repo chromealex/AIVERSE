@@ -28,6 +28,27 @@ constexpr std::string_view materialModeName(MaterialMode mode) noexcept {
     return "invalid";
 }
 
+// Optional synthetic high-frequency colour. BaseColor remains the material's
+// low-frequency reference; defaults preserve legacy appearance. All scales
+// are physical metres in canonical material/chart or grain-local space.
+struct AppearanceProfile {
+    float strength=0.f;            // 0..1, bounded linear-albedo contrast
+    float chroma=0.25f;             // 0 achromatic, 1 independent RGB variation
+    float firstScaleMetres=.002f;   // coarsest procedural colour band
+    float minScaleMetres=1e-7f;      // authored minimum meaningful detail scale
+    float persistence=.75f;         // amplitude ratio between octave bands
+    uint8_t maxOctaves=16;           // independent of macro1/2/3 naming
+    bool operator==(const AppearanceProfile&) const = default;
+};
+
+inline bool validAppearanceProfile(const AppearanceProfile& p) noexcept {
+    const auto unit=[](float v){return std::isfinite(v)&&v>=0&&v<=1;};
+    return unit(p.strength)&&unit(p.chroma)&&unit(p.persistence)&&
+        std::isfinite(p.firstScaleMetres)&&std::isfinite(p.minScaleMetres)&&
+        p.minScaleMetres>=1e-12f&&p.firstScaleMetres>=p.minScaleMetres&&
+        p.firstScaleMetres<=1e3f&&p.maxOctaves>=1&&p.maxOctaves<=24;
+}
+
 struct MaterialProfile {
     MaterialMode mode = MaterialMode::Off; // unchanged rendering by default
     uint8_t maxDetail = 3;                  // macro1..macro3
@@ -38,6 +59,7 @@ struct MaterialProfile {
     int heightTex = -1; // existing Model::images index, only for NormalHeight
     GrainProfile grain{};
     float density = 1.f; // granular coverage, not authoritative mass
+    AppearanceProfile appearance{};
 };
 
 inline bool validGrainProfile(const GrainProfile& p) noexcept {
@@ -60,7 +82,7 @@ inline bool validMaterialProfile(const MaterialProfile& p) noexcept {
         std::isfinite(p.maxDisplacementMetres) && p.maxDisplacementMetres>0 &&
         p.maxDisplacementMetres<=10.f &&
         (p.mode==MaterialMode::NormalHeight ? p.heightTex>=0 : p.heightTex==-1) &&
-        validGrainProfile(p.grain) && std::isfinite(p.density) && p.density>=0 && p.density<=1;
+        validGrainProfile(p.grain) && validAppearanceProfile(p.appearance) && std::isfinite(p.density) && p.density>=0 && p.density<=1;
 }
 
 } // namespace aiverse::render::macro
