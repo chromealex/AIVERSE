@@ -164,18 +164,22 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
             complete=false;return {};
         }
         const float h=composite?std::min(baseH,total-z):baseH;
-        if(h<=1e-6f)continue;
+        if(h<=1e-6f||z+h<=0)continue;
         const float radius=.5f*(p.grain.minDiameter+
             (p.grain.maxDiameter-p.grain.minDiameter)*analyticRandom(seed,x,y,3))/cell;
         const float rv=radius*(p.grain.minAspect+(1.f-p.grain.minAspect)*analyticRandom(seed,x,y,4));
         if(radius<=1e-6f||rv<=1e-6f)continue;
-        const float3 q{-cx/radius,-cy/rv,-z/h},d{s.toward.x/radius,s.toward.y/rv,s.toward.z/h};
+        const float originRay=z/s.toward.z;
+        if(originRay>=s.maxRayCells)continue;
+        const float3 q{(s.toward.x*originRay-cx)/radius,(s.toward.y*originRay-cy)/rv,0},
+                     d{s.toward.x/radius,s.toward.y/rv,s.toward.z/h};
         const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
         if(!finite(disc)||disc<0||a<=0)continue;
-        const float t=(-b+std::sqrt(disc))/a;
+        const float localT=(-b+std::sqrt(disc))/a;
+        const float t=originRay+localT;
         if(!finite(t)||t<=std::max(best.rayCells,substrateRayCells)||t>=s.maxRayCells)continue;
         if(composite&&t*s.toward.z>total*(1.f+1e-6f))continue;
-        const float3 l=q+d*t;
+        const float3 l=q+d*localT;
         const float3 n=normalize(float3{l.x/radius,l.y/rv,l.z/h});
         if(n.z<0)continue;
         // Use the unblended analytical normal for the footprint estimate;
