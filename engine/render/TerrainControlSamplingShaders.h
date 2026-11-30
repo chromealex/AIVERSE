@@ -14,11 +14,18 @@ uint terrainControlWord(vec4 encoded) {
     uvec4 b=uvec4(floor(clamp(encoded,0.0,1.0)*255.0+0.5));
     return b.x|(b.y<<8u)|(b.z<<16u)|(b.w<<24u);
 }
+int terrainControlFloorDivScalar(int a,int b) {
+    return a>=0?a/b:-1-((-1-a)/b);
+}
+ivec2 terrainControlCellFloorDiv(ivec2 a,int b) {
+    return ivec2(terrainControlFloorDivScalar(a.x,b),terrainControlFloorDivScalar(a.y,b));
+}
+ivec2 terrainControlCellMod(ivec2 a,int b) {return a-terrainControlCellFloorDiv(a,b)*b;}
 uint terrainControlRead(highp sampler2D map,ivec2 cell,ivec2 origin,int side,uint outsideWord) {
     ivec2 delta=cell-origin;
     if(any(lessThan(delta,ivec2(0)))||any(greaterThanEqual(delta,ivec2(side))))
         return outsideWord;
-    ivec2 texel=((cell%side)+side)%side;
+    ivec2 texel=terrainControlCellMod(cell,side);
     return terrainControlWord(texelFetch(map,texel,0));
 }
 TerrainControlDecoded terrainControlDecode(uint w) {
@@ -110,10 +117,17 @@ static uint terrainControlWord(float4 encoded) {
     uint4 b=uint4(floor(clamp(encoded,0.0,1.0)*255.0+0.5));
     return b.x|(b.y<<8u)|(b.z<<16u)|(b.w<<24u);
 }
+static int terrainControlFloorDivScalar(int a,int b) {
+    return a>=0?a/b:-1-((-1-a)/b);
+}
+static int2 terrainControlCellFloorDiv(int2 a,int b) {
+    return int2(terrainControlFloorDivScalar(a.x,b),terrainControlFloorDivScalar(a.y,b));
+}
+static int2 terrainControlCellMod(int2 a,int b) {return a-terrainControlCellFloorDiv(a,b)*b;}
 static uint terrainControlRead(texture2d<float,access::read> map,int2 cell,int2 origin,int side,uint outsideWord) {
     int2 delta=cell-origin;
     if(any(delta<int2(0))||any(delta>=int2(side)))return outsideWord;
-    int2 texel=((cell%side)+side)%side;
+    int2 texel=terrainControlCellMod(cell,side);
     return terrainControlWord(map.read(uint2(texel),0));
 }
 static TerrainControlDecoded terrainControlDecode(uint w) {
