@@ -13,6 +13,7 @@
     "docs/handoffs/macro-stage03-detail-levels-2026-11-30.md",
     "docs/handoffs/macro-stage04-normal-material-2026-11-30.md",
     "docs/handoffs/macro-stage05-scene-surface-2026-11-30.md",
+    "docs/handoffs/macro-stage06-render-model-2026-11-30.md",
     "docs/macro.md",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
@@ -20,15 +21,20 @@
     "engine/render/MacroMaterialBlock.h",
     "engine/render/MacroNormal.cpp",
     "engine/render/MacroNormal.h",
+    "engine/render/MacroRenderModel.cpp",
+    "engine/render/MacroRenderModel.h",
     "engine/render/MacroSurface.cpp",
     "engine/render/MacroSurface.h",
     "engine/render/Model.h",
     "engine/render/ModelGltf.cpp",
     "engine/render/ModelMerge.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
     "skills/catalog.json",
     "skills/visuals/aiverse-macro/SKILL.md",
     "tests/render/macro.cpp",
     "tests/render/macro_material.cpp",
+    "tests/render/macro_render_model.cpp",
     "tests/render/macro_scene.cpp",
     "tools/skills/catalog.py"
   ],
@@ -41,7 +47,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU scene planner and bounded indexed relief/granular candidate generation committed. RHI rendering, cache, real charts and transitions pending.",
+      "note": "Stage 06: opt-in whole-quad Macro3 PBR replacement, CPU preparation and explicit GPU model ownership in progress. No production parity yet.",
       "evidence": []
     },
     "architecture": {
