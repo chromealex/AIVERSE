@@ -45,10 +45,7 @@ public:
             atlas.mipLevels != disk.mipLevels ||
             atlas.virtualLayers != disk.virtualLayers ||
             atlas.physicalPageSize != disk.pageSize ||
-            // Disk pages are RGBA8 bytes; an sRGB atlas only changes how the
-            // sampler decodes them (base colour pages match an sRGB tex1).
-            (atlas.physicalFormat != PixelFormat::RGBA8 &&
-             atlas.physicalFormat != PixelFormat::RGBA8_sRGB)) {
+            atlas.physicalFormat != PixelFormat::RGBA8) {
             error_ = "virtual atlas and disk-page configuration do not match";
             return false;
         }

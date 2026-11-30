@@ -8,6 +8,7 @@
 //     "terrain": {"seed", "baseHeightCm", "reliefCm", "basePeriodCm", "octaves"},       // engine heightAtCm
 //     "peaks": [{"xCm","zCm","radiusXcm","radiusZcm","heightCm","shearPermille","morphology"}],  // TerraWeaveAlpine
 //     "blendM": 600,                       // authored rim -> mountains transition width
+//     "terrainTiles": {"cellM": 512, "resolution": 129, "extentM": 3072},   // detailed ground (engine patches + LOD)
 //     "terraweaveForest": {...}, "terraweaveHorizon": {...}                       // engine manifest blocks
 //   }
 //
@@ -20,6 +21,12 @@
 #include "engine/world/TerraWeaveHorizonManifest.h"
 #include "engine/world/TerraWeaveAlpine.h"
 #include "engine/world/TerraWeaveExclusions.h"
+#include "engine/world/TerraWeaveEarthworks.h"
+#include "engine/world/TerraWeaveTerrainPatch.h"
+#include "engine/render/TerraWeaveTerrainPatchRender.h"
+#include "engine/render/TerraWeaveTerrainLod.h"
+#include <atomic>
+#include <future>
 #include "engine/data/Json.h"
 #include "engine/render/Renderer3D.h"
 #include <chrono>
@@ -41,6 +48,12 @@ struct BenchTerra {
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> horizon;
     bool forestUploaded = false;
     std::shared_ptr<const terraweave::HorizonSurfaceSources> surface;   // what Horizon bakes from (diagnostics)
+    // Detailed ground: engine Earthworks patches (bakeEarthworksTerrainPatch -> makeEarthworksTerrainModel ->
+    // appendTerrainPatchLods, the aiverse_terraweave_landscape recipe) baked on a worker, uploaded a few per frame.
+    struct Tile { std::unique_ptr<render::Model> model; render::mat4 world; bool uploaded = false; };
+    std::future<std::vector<Tile>> tilesJob;
+    std::vector<Tile> tiles;
+    size_t tilesUploaded = 0;
     std::optional<std::chrono::steady_clock::time_point> started;
     bool horizonLogged = false, forestLogged = false, timeoutLogged = false;
 
@@ -87,18 +100,28 @@ struct BenchTerra {
             auto s = std::make_shared<terraweave::HorizonSurfaceSources>();
             s->heightAtCm = height;
             const double ownR = land->ownedRadiusM() * 100.0;
-            s->ownsNearTerrainRect = [ownR](int64_t x0, int64_t z0, int64_t x1, int64_t z1) {
-                const double ax = double(std::max(std::llabs(x0), std::llabs(x1))), az = double(std::max(std::llabs(z0), std::llabs(z1)));
-                return ownR > 0 && std::hypot(ax, az) < ownR;   // every corner inside the authored ground
+            // Near ground owned by the host: the authored disc, or the whole detailed tile square when "terrainTiles".
+            const Json& tt = t["terrainTiles"];
+            const int64_t half = tt.isObject() ? int64_t(tt.getInt("extentM", 3072)) * 100 : 0;
+            s->ownsNearTerrainRect = [ownR, half](int64_t x0, int64_t z0, int64_t x1, int64_t z1) {
+                const int64_t ax = std::max(std::llabs(x0), std::llabs(x1)), az = std::max(std::llabs(z0), std::llabs(z1));
+                return (half > 0 && ax <= half && az <= half) || (ownR > 0 && std::hypot(double(ax), double(az)) < ownR);
             };
-            s->nearGroundHeightAtCm = [land](int64_t x, int64_t z) -> std::optional<int32_t> {
-                if(!land->inside(x, z)) return std::nullopt;
+            s->nearGroundHeightAtCm = [land, half](int64_t x, int64_t z) -> std::optional<int32_t> {
+                if(!(half > 0 && std::llabs(x) <= half && std::llabs(z) <= half) && !land->inside(x, z)) return std::nullopt;
                 return land->heightCm(x, z);
             };
             surface = s;
             horizon->setSurfaceSources(std::move(s));
         }
-        enabled = forest || horizon;
+        if(const Json& tt = t["terrainTiles"]; tt.isObject()) {
+            const int cellM = int(tt.getInt("cellM", 512)), res = int(tt.getInt("resolution", 129)), extentM = int(tt.getInt("extentM", 3072));
+            if(cellM < 64 || cellM > 4096 || extentM < cellM || extentM / cellM > 16 || (res - 1) < 8 || ((res - 1) & (res - 2)) || res > 129)
+                throw std::runtime_error("terra.terrainTiles: cellM 64..4096, extentM/cellM <= 16, resolution 2^k+1 <= 129");
+            tilesJob = std::async(std::launch::async, [land, cellM, res, extentM] { return bakeTiles(*land, cellM, res, extentM); });
+            enabled = true;
+        }
+        enabled = enabled || forest || horizon;
         if(enabled) std::fprintf(stderr, "[terra] forest %s, horizon %s, %zu peaks, authored ground %.0f m\n",
                                  forest ? "on" : "off", horizon ? "on" : "off", land->peaks.size(), land->ownedRadiusM());
     }
@@ -115,6 +138,15 @@ struct BenchTerra {
             }
         }
         if(horizon) horizon->update(d, cam);
+        if(tilesJob.valid() && tilesJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            tiles = tilesJob.get();
+            std::fprintf(stderr, "[terra] %zu terrain tiles baked\n", tiles.size());
+        }
+        for(int budget = 6; budget > 0 && tilesUploaded < tiles.size(); --budget) {   // ~6 tiles of 16k vertices a frame
+            auto& t = tiles[tilesUploaded++];
+            if(!render::uploadModel(d, *t.model)) throw std::runtime_error("terra: terrain tile upload failed");
+            t.uploaded = true;
+        }
         if(!started) started = std::chrono::steady_clock::now();
         const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - *started).count();
         if(horizon && !horizonLogged && horizon->ready()) { horizonLogged = true; std::fprintf(stderr, "[terra] horizon ready after %.1f s\n", t); }
@@ -131,6 +163,7 @@ struct BenchTerra {
 
     void draw(render::Renderer3D& r) const {
         if(!enabled) return;
+        for(const auto& t : tiles) if(t.uploaded) { render::ModelDraw md; md.model = t.model.get(); md.world = t.world; r.drawModel(md); }
         if(forest && forestUploaded) forest->submit(r, {});
         if(horizon && horizon->ready()) horizon->submit(r, {});
     }
@@ -138,6 +171,9 @@ struct BenchTerra {
     void release(gfx::Device& d) {
         if(forest) { forest->shutdownAsync(); if(forestUploaded) forest->releaseModels(d); }
         if(horizon) horizon->shutdown(d);
+        if(tilesJob.valid()) tilesJob.wait();
+        for(auto& t : tiles) if(t.uploaded) render::releaseModel(d, *t.model);
+        tiles.clear(); tilesUploaded = 0;
         forest.reset(); horizon.reset(); forestUploaded = false; enabled = false;
     }
 
@@ -168,6 +204,87 @@ private:
             return int32_t(std::llround((double(polar(own, a)) * (1 - s) + far * s) * 100.0));
         }
     };
+
+    // Worker: one engine terrain patch per cell of the square around the origin. Inside the authored ground the
+    // patch sinks below the authored mesh (which owns those metres) and rises to it at the rim; vertex colours
+    // from height and slope (meadow, forest floor, rock on steep faces, snow on the high range).
+    static std::vector<Tile> bakeTiles(const Land& land, int cellM, int res, int extentM) {
+        const double own = land.ownedRadiusM();
+        const auto ground = [&land, own](int64_t x, int64_t z) {
+            const double r = std::hypot(double(x), double(z)) * 0.01;
+            const double sink = own > 0 ? 600.0 * (1.0 - std::clamp((r - (own - 6.0)) / 6.0, 0.0, 1.0)) : 0.0;
+            return land.heightCm(x, z) - int32_t(sink);
+        };
+        const int n = extentM / cellM;
+        std::vector<std::pair<int, int>> cells;
+        for(int cz = -n; cz < n; ++cz) for(int cx = -n; cx < n; ++cx) cells.push_back({cx, cz});
+        std::sort(cells.begin(), cells.end(), [](auto a, auto b) {   // nearest first: they upload first
+            return std::hypot(a.first + 0.5, a.second + 0.5) < std::hypot(b.first + 0.5, b.second + 0.5); });
+        std::vector<Tile> out(cells.size());
+        std::atomic<size_t> next{0};
+        auto work = [&] {
+            terraweave::EarthworksLayer earth(50, ground);   // per worker: the layer caches edits, none here
+            for(size_t k; (k = next.fetch_add(1)) < cells.size();) {
+                const auto [cx, cz] = cells[k];
+                const auto patch = terraweave::bakeEarthworksTerrainPatch(earth, {cx, 0, cz}, cellM, uint32_t(res));
+                auto model = terraweave::makeEarthworksTerrainModel(patch, nullptr, 1.0f / 8.0f);
+                if(!model) continue;
+                weld(*model, double(cellM) / (res - 1), uint32_t(res));
+                model->path = "terraweave/terra-ground";
+                model->materials[0].name = "TerraGround";
+                model->materials[0].baseColor = {1, 1, 1, 1};
+                model->materials[0].roughness = 0.92f;
+                const int64_t ox = int64_t(cx) * cellM * 100, oz = int64_t(cz) * cellM * 100;
+                for(auto& v : model->vertices) {
+                    const int64_t wx = ox + int64_t(std::llround(v.pos.x * 100)), wz = oz + int64_t(std::llround(v.pos.z * 100));
+                    const float dx = float(ground(wx + 200, wz) - ground(wx - 200, wz)) * 0.0025f;
+                    const float dz = float(ground(wx, wz + 200) - ground(wx, wz - 200)) * 0.0025f;
+                    v.nrm = render::normalize(render::float3{-dx, 1, -dz});
+                    v.color = groundColour(v.pos.y, std::sqrt(dx * dx + dz * dz), wx, wz);
+                }
+                render::generateTangents(model->vertices, model->indices, 0, uint32_t(model->indices.size()));
+                terraweave::appendTerrainPatchLods(*model, patch);
+                out[k].model = std::move(model);
+                out[k].world = render::mat4::translate({float(cx * cellM), 0.0f, float(cz * cellM)});
+            }
+        };
+        std::vector<std::thread> pool;
+        for(unsigned i = 1; i < std::max(2u, std::min(8u, std::thread::hardware_concurrency())); ++i) pool.emplace_back(work);
+        work();
+        for(auto& t : pool) t.join();
+        out.erase(std::remove_if(out.begin(), out.end(), [](const Tile& t) { return !t.model; }), out.end());
+        return out;
+    }
+    // makeEarthworksTerrainModel emits three vertices per triangle (the collision triangles); share one vertex per
+    // grid point (16.6k instead of 98k for a 129 patch). appendTerrainPatchLods maps vertices to the same grid.
+    static void weld(render::Model& m, double step, uint32_t res) {
+        std::vector<uint32_t> map(size_t(res) * res, UINT32_MAX);
+        std::vector<render::ModelVertex> verts;
+        verts.reserve(map.size());
+        for(auto& i : m.indices) {
+            const auto& v = m.vertices[i];
+            const auto gx = uint32_t(std::llround(v.pos.x / step)), gz = uint32_t(std::llround(v.pos.z / step));
+            auto& slot = map[size_t(std::min(gz, res - 1)) * res + std::min(gx, res - 1)];
+            if(slot == UINT32_MAX) { slot = uint32_t(verts.size()); verts.push_back(v); }
+            i = slot;
+        }
+        m.vertices = std::move(verts);
+        auto& prim = m.meshes[0].primitives[0];
+        prim.firstVertex = 0; prim.vertexCount = uint32_t(m.vertices.size());
+    }
+    static uint32_t groundColour(float y, float slope, int64_t x, int64_t z) {
+        auto hash = [](int64_t a, int64_t b) { uint64_t h = uint64_t(a) * 0x9E3779B97F4A7C15ULL ^ uint64_t(b) * 0xC2B2AE3D27D4EB4FULL;
+                                               h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ULL; h ^= h >> 32; return float(h & 0xffff) / 65535.0f; };
+        const float n = 0.85f + 0.3f * hash(x / 700, z / 700) + 0.1f * hash(x / 90, z / 90);
+        auto mix = [](render::float3 a, render::float3 b, float t) { t = std::clamp(t, 0.0f, 1.0f); return a + (b - a) * t; };
+        render::float3 c = mix({0.16f, 0.25f, 0.08f}, {0.09f, 0.15f, 0.06f}, (y - 40.0f) / 160.0f);      // meadow -> forest floor
+        c = mix(c, {0.20f, 0.21f, 0.15f}, (y - 520.0f) / 160.0f);                                       // alpine grass
+        c = mix(c, {0.30f, 0.28f, 0.25f}, (slope - 0.55f) / 0.35f);                                    // rock faces
+        c = mix(c, {0.82f, 0.84f, 0.88f}, (y - 760.0f) / 90.0f * std::clamp(1.4f - slope, 0.0f, 1.0f)); // snow, not on cliffs
+        c = c * n;
+        auto b = [](float v) { return uint32_t(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+        return b(c.x) | (b(c.y) << 8) | (b(c.z) << 16) | 0xff000000u;
+    }
 };
 
 }  // namespace aiverse::bench

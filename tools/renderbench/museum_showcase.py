@@ -548,6 +548,8 @@ def terra_recipe():
         "nearGround": dict(file="terra-near.bin", **TERRA_NEAR),
         "terrain": {"seed": 31, "baseHeightCm": 0, "reliefCm": 5500, "basePeriodCm": 90000, "octaves": 7},
         "peaks": peaks, "blendM": 700,
+        # Detailed ground (engine terrain patches + LOD): 4 m grid out to 3 km, then Horizon to ~6 km.
+        "terrainTiles": {"cellM": 512, "resolution": 129, "extentM": 3072},
         "terraweaveForest": {
             "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": -100000,
             "spacingCm": 520, "densityPermille": 800, "chunkSizeCm": 6400, "radiusChunks": 4, "maxResidentChunks": 96,
@@ -558,7 +560,7 @@ def terra_recipe():
             "botanicalTextures": "terra/textures", "species": species},
         "terraweaveHorizon": {
             "terrainSeed": 31, "biomeSeed": 32, "seaLevelCm": -100000, "quality": "high",
-            "closeForestEndCm": 25000, "terrainBeginCm": 30000, "presentationQuality": "desktop"},
+            "closeForestEndCm": 25000, "terrainBeginCm": 300000, "terrainResolution": 96, "presentationQuality": "desktop"},
     }
 
 

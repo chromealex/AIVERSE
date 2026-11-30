@@ -143,8 +143,9 @@ public:
         archive_ = archive;
         materials_ = std::move(materials);
         streamer_ = std::make_unique<gfx::VirtualTextureFileStreamer>(device);
+        // Linear RGBA8 atlas holding the source bytes, like the model's base colour texture: the model shader
+        // decodes base colour itself (an sRGB atlas decoded it twice: terra-4, dark red teak).
         auto atlas = archive.streamConfig(settings.physicalPages);
-        atlas.physicalFormat = gfx::PixelFormat::RGBA8_sRGB;   // base colour: decoded like the regular texture
         if (!streamer_->initialize(atlas, archive.diskConfig(), 16)) return fail(streamer_->lastError());
         for (int layer = 0; layer < archive.virtualLayers; ++layer)   // coarse fallback stays resident
             if (!streamer_->requestPage({archive.mipLevels - 1, 0, 0, layer}, true).valid())
