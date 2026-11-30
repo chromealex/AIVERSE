@@ -1120,6 +1120,7 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
     const auto disable=[&](int image){if(image>=0&&size_t(image)<cutoutThreshold.size())cutoutThreshold[size_t(image)]=-1;};
     for(const auto& material:m.materials) {
         for(int image:{material.mrTex,material.normalTex,material.occlusionTex,material.emissiveTex,material.teamTex})disable(image);
+        if(material.macro.mode==macro::MaterialMode::NormalHeight)disable(material.macro.heightTex);
         if(material.alpha!=AlphaMode::Mask)disable(material.baseTex);
         for(int image:material.graphTextures)disable(image);
         if(material.alpha==AlphaMode::Mask&&material.baseTex>=0&&size_t(material.baseTex)<cutoutThreshold.size()&&
