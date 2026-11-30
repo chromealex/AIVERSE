@@ -5,15 +5,19 @@
   "changed_paths": [
     "CMakeLists.txt",
     "apps/renderbench/Bench.h",
+    "apps/renderbench/BenchStreaming.h",
+    "apps/renderbench/ModelInstances.h",
     "apps/renderbench/SceneAssets.h",
     "apps/renderbench/WalkBar.h",
     "apps/renderbench/WalkHost.h",
+    "apps/renderbench/WalkSwitchBindings.h",
     "apps/renderbench/WalkSwitches.h",
     "apps/renderbench/WalkTimeOfDay.h",
     "apps/renderbench/main.cpp",
     "demos/museum/README.md",
     "demos/museum/run.command",
     "demos/museum/time-of-day.json",
+    "docs/handoffs/museum-switches-stream-2026-11-30.md",
     "docs/handoffs/museum-walkui-2026-11-29.md",
     "engine/render/DynamicGiHost.h",
     "engine/render/Lights.cpp",
@@ -25,7 +29,8 @@
     "engine/render/Renderer3D.h",
     "engine/render/StaticLightGrid.h",
     "tests/render/StaticLightGrid.cpp",
-    "tests/render/WalkControls.cpp"
+    "tests/render/WalkControls.cpp",
+    "tools/renderbench/museum_showcase.py"
   ],
   "traits": {
     "editable": false,

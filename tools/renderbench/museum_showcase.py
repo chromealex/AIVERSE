@@ -934,7 +934,11 @@ def build(with_strata=True):
                          "emissive": [{"model": f, "node": n} for f, n in sorted(room_nodes.get(hall["id"], ()))], "on": True})
 
     tris_arch = arch.write(OUT / "museum.gltf")
-    split_detail_by_hall(detail)          # streaming: per-hall detail_<hall>.gltf, cells in STREAM_CELLS
+    moved = split_detail_by_hall(detail)  # streaming: per-hall detail_<hall>.gltf, cells in STREAM_CELLS
+    for sw in switches:                   # emissive nodes moved with their hall: name the streamed model id
+        for e in sw["emissive"]:
+            if e.get("model") == "detail.gltf" and e.get("node") in moved:
+                e["model"] = moved[e["node"]]
     tris_detail = detail.write(OUT / "detail.gltf")
     # Surroundings: paved plaza and meadow hills to the horizon (draw-only, not collision).
     land = Scene()
@@ -1158,13 +1162,15 @@ def range_hall_bounds():
 def split_detail_by_hall(detail):
     """Move every detail object standing inside a hall into that hall's own glTF (streamed with the
     hall); the rest (atrium: ramp glass, handrail LED) stays in detail.gltf, always resident, and
-    keeps only the materials and textures it still uses. Hall 6 ("range": posts, mats, signs of
+    keeps only the materials and textures it still uses. Returns {node name: streamed model id} so
+    switch emissive references name the model that really holds the node. Hall 6 ("range": posts, mats, signs of
     museum_rooms/range.py) gets its own cell too; its weapons stream with it (WalkRange::stream)."""
     halls = [(name, hall_bounds(th, fy), th, fy) for name, th, fy in HALLS]
     halls.append(("range", range_hall_bounds(), A.HALL_ANGLES[5], A.HALL_FLOORS[5]))
     clo, chi = A.corridor_bounds(0.05)
     clo[0] = round(A.CORRIDOR_U0, 3)        # from the doorway's outer face: hall 1's switch stays in hall 1
     halls.append(("corridor", (clo, chi), A.CORRIDOR_THETA, 0.0))
+    moved = {}                              # node name -> streamed model id ("detail-<hall>")
     for name, (lo, hi), th, fy in halls:
         inside = lambda t: all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
         part = Scene()
@@ -1175,6 +1181,7 @@ def split_detail_by_hall(detail):
             continue
         file = f"detail_{name}.gltf"
         part.write(OUT / file)
+        moved.update((obj[0], f"detail-{name}") for obj in part.objects)
         door = to_world(ROOM_U0 - 0.35, fy, 0, th) if name != "corridor" else to_world(A.CORRIDOR_U0, 0.0, 0.0, th)
         STREAM_CELLS.append((name, f"detail-{name}", file, (lo, hi), (door, to_world(-1, 0, 0, th))))
     in_any_hall = lambda t: any(all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3)) for _, (lo, hi), _, _ in halls)
@@ -1184,6 +1191,7 @@ def split_detail_by_hall(detail):
             _copy_object(rest, detail, obj)
     detail.images, detail.textures, detail.materials, detail.mat_index, detail.objects = \
         rest.images, rest.textures, rest.materials, rest.mat_index, rest.objects
+    return moved
 
 
 def add_streaming(r, with_strata):
