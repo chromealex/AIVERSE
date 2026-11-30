@@ -633,6 +633,10 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     modelSubmitted_.clear();
     modelSubmissionTruncated_=false;
     modelSubmissionMainEncoded_=false;
+    // Explicit diagnostic/native-size opt-in for existing hosts. No local
+    // scene composition is enabled; never change resolution or depth here.
+    if(const char* demand=std::getenv("AIVERSE_MACRO_TILE_DEMANDS");demand&&std::strcmp(demand,"1")==0)
+        beginMacroTileDemandCollection();
     lodDebugSample_ = {}; // selected instance is tracked per viewport beginScene
     modelLodReport_.clear(); // per-draw LOD report is per beginScene too
     // ModelItem pointers are valid only within this scene; never reuse their
