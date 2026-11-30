@@ -1,4 +1,8 @@
-#include "engine/render/GeometryClipmapGpuRenderer.h"
+#include "engine/render/TerrainControlVirtualFeedback.h"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <thread>
 #include <cstring>
 #include <iostream>
 #include <map>
@@ -23,7 +27,10 @@ public:
     std::vector<std::pair<uint32_t,uint32_t>> drawRanges;
     GeometryClipmapDrawUniforms current{};
     TerrainControlPbrUniforms materialUniforms{};
-    std::array<TextureHandle,7> boundTextures{};
+    std::array<TextureHandle,13> boundTextures{};
+    TerrainControlVirtualUniforms virtualUniforms{};
+    TextureReadFn pendingFeedback;
+    uint64_t feedbackTargets=0;
     uint64_t materialUniformWrites=0;
     uint64_t writes=0,drawsCount=0,idleWaits=0,bufferCreates=0;
     uint64_t failBufferAt=0;
@@ -73,7 +80,7 @@ public:
     }
     void destroyTexture(TextureHandle h)override{textures.erase(h.id);}
     ShaderHandle createShader(const ShaderDesc& d)override{
-        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7),"shader sources");
+        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==13),"shader sources");
         shaders.insert(next);return {next++};
     }
     void destroyShader(ShaderHandle h)override{shaders.erase(h.id);}
@@ -87,6 +94,27 @@ public:
     void beginFrame(int,int)override{}
     void endFrame()override{fence=0;}
     void beginPass(const PassDesc&)override{pass=true;}
+    bool supportsRenderTargetPasses()const override{return true;}
+    bool beginRenderTargets(const RenderTargetPassDesc& desc)override{
+        if(pass||!validateRenderTargetPassDesc(desc)||desc.colorCount!=1||!desc.depth.texture.valid()||
+           !textures.contains(desc.colors[0].texture.id)||!textures.contains(desc.depth.texture.id))return false;
+        const auto& color=textures.at(desc.colors[0].texture.id);
+        const auto& depth=textures.at(desc.depth.texture.id);
+        require(color.format==PixelFormat::RGBA8&&depth.format==PixelFormat::Depth&&
+                color.sampleCount==1&&depth.sampleCount==1,"linear depth-tested feedback target");
+        pass=true;++feedbackTargets;return true;
+    }
+    bool readTextureAsync(TextureHandle h,TextureReadbackDesc,TextureReadFn cb)override{
+        if(pass||pendingFeedback||!textures.contains(h.id)||!cb)return false;
+        pendingFeedback=std::move(cb);return true;
+    }
+    void completeFeedback(VirtualPageKey key){
+        require(bool(pendingFeedback),"accepted async feedback");
+        TextureReadbackResult image;image.width=image.height=8;image.format=PixelFormat::RGBA8;
+        const uint32_t word=encodeVirtualTextureFeedback(key);
+        for(int p=0;p<64;++p)for(int b=0;b<4;++b)image.pixels.push_back(uint8_t(word>>(8*b)));
+        auto cb=std::move(pendingFeedback);pendingFeedback={};cb(std::move(image));
+    }
     void endPass()override{pass=false;}
     void setViewport(const Rect&)override{}
     void setScissor(const Rect&)override{}
@@ -100,6 +128,7 @@ public:
     void setUniforms(int slot,const void* bytes,size_t size)override{
         require(pass,"uniform in pass");
         if(slot==2){require(size==sizeof materialUniforms,"material U2 ABI");std::memcpy(&materialUniforms,bytes,size);++materialUniformWrites;}
+        else if(slot==3){require(size==sizeof virtualUniforms,"VT U3 ABI");std::memcpy(&virtualUniforms,bytes,size);}
         else {require(slot==0&&size==sizeof current,"uniform ABI");std::memcpy(&current,bytes,size);}
     }
     void draw(uint32_t,uint32_t)override{throw std::runtime_error("unexpected nonindexed draw");}
@@ -359,11 +388,112 @@ void testPbrOwner(){
     require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::DepthOnly)&&
             r.stats().pbrDraws==before+2,"depth retains original geometry path");
     d.endPass();
+    // Real canonical streamers and disk worker, with only GPU execution
+    // and the async page-ID image supplied by this mock Device.
+    {
+        struct Files {
+            std::filesystem::path root=std::filesystem::temp_directory_path()/
+                ("aiverse_terrain_vt_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+            ~Files(){std::error_code ec;std::filesystem::remove_all(root,ec);}
+            void page(size_t channel,VirtualPageKey key){
+                const auto p=root/std::to_string(channel)/VirtualTextureDiskQueue::relativePath(key);
+                std::filesystem::create_directories(p.parent_path());
+                std::ofstream out(p,std::ios::binary);
+                const std::array<char,64> bytes{};
+                out.write(bytes.data(),std::streamsize(bytes.size()));
+                require(bool(out),"write canonical terrain VT page");
+            }
+        } files;
+        auto va=std::make_shared<TerrainControlVirtualAssets>();
+        va->retain=std::make_shared<int>(1);
+        uint64_t virtualReadFence=0;bool permitPump=true;
+        va->markUsed=[&](Device& dev,uint64_t fence){
+            if(&dev!=&d||fence!=dev.gpuSubmissionFence())return false;
+            virtualReadFence=std::max(virtualReadFence,fence);return true;
+        };
+        va->canPump=[&](Device& dev){return permitPump&&&dev==&d&&dev.gpuCompletedFence()>=virtualReadFence;};
+        VirtualTextureStreamConfig cfg;
+        cfg.tilesX=cfg.tilesY=2;cfg.mipLevels=2;cfg.virtualLayers=2;
+        cfg.physicalPages=10;cfg.physicalPageSize=4;cfg.indexedMipTable=true;
+        for(size_t channel=0;channel<3;++channel){
+            for(int layer=0;layer<2;++layer){
+                files.page(channel,{1,0,0,layer});
+                for(int z=0;z<2;++z)for(int x=0;x<2;++x)files.page(channel,{0,x,z,layer});
+            }
+            VirtualDiskPageConfig disk;disk.assetRoot=files.root/std::to_string(channel);
+            disk.tilesX=disk.tilesY=2;disk.mipLevels=2;disk.virtualLayers=2;disk.pageSize=4;
+            auto& domain=va->domains[channel];
+            domain.stream=std::make_shared<VirtualTextureFileStreamer>(d);
+            domain.gutterPixels=1;domain.linearRepeatPagesCertified=true;
+            require(domain.stream->initialize(cfg,disk),"canonical terrain domain initialize");
+        }
+        va->resolved={{"terrain-pbr/soil",{0,0,0}},{"terrain-pbr/rock",{1,-1,1}}};
+        auto vtAssets=std::make_shared<TerrainControlPbrAssets>(*assets);
+        vtAssets->textureMode=TerrainControlTextureMode::Auto;vtAssets->virtualAssets=va;
+        auto vtMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,vtAssets,origin);
+        require(vtMaterial&&vtMaterial->virtualTexture&&
+                vtMaterial->virtualTexture->uniforms.layers[17]==std::array<int32_t,4>{1,-1,1,0},
+                "stable slot resolves independent virtual and direct layers");
+        require(r.preparePbr(view,vtMaterial,origin,true),"both VT variants preflight");
+        d.beginPass({});
+        const auto beforeVirtual=r.stats().virtualDraws;
+        require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
+                    green,vtMaterial,bindSun)&&r.stats().virtualDraws==beforeVirtual+2,
+                "same virtual PBR on masked lattice and transition");
+        for(size_t c=0;c<3;++c){
+            require(d.boundTextures[7+c*2]==va->domains[c].stream->physicalAtlas()&&
+                    d.boundTextures[8+c*2]==va->domains[c].stream->indexedMipPageTableTexture(),
+                    "canonical physical atlas and indexed table slots");
+        }
+        d.endPass();
+        struct SessionGuard {
+            MockDevice& d;TerrainControlVirtualFeedbackSession session;
+            ~SessionGuard(){d.pass=false;d.fence=0;d.completed=UINT64_MAX;(void)session.shutdown(d);}
+        } guard{d};
+        TerrainControlFeedbackSettings settings;settings.width=settings.height=8;
+        require(guard.session.initialize(d,vtMaterial->virtualTexture,1,settings),"canonical feedback session");
+        require(guard.session.captureNext(r,view,vtMaterial,broad,origin,16,16,sharedMask)&&
+                guard.session.nextCapture()==1&&r.stats().feedbackDraws==2&&d.feedbackTargets==1,
+                "exact masked and seam draws submitted to feedback target");
+        require(d.virtualUniforms.feedback==std::array<int32_t,4>{0,0,0,0}&&
+                d.virtualUniforms.feedbackScale[0]==0.5f&&d.virtualUniforms.feedbackScale[1]==0.5f,
+                "feedback domain and derivative scale");
+        d.completeFeedback({0,1,0,0}); // synthetic GPU completion, real decoder
+        require(!guard.session.updateStreaming(),"owner fence protects live VT atlas");
+        d.completed=1;d.fence=2;
+        permitPump=false;require(!guard.session.updateStreaming(),"host can refuse mutation barrier");
+        permitPump=true;
+        require(guard.session.updateStreaming()&&guard.session.stats().submittedRequests>0,
+                "decoded GPU feedback dispatches through existing prefetch planner");
+        auto& stream=*va->domains[0].stream;
+        for(int attempt=0;attempt<500&&!stream.exactResidentPage({0,1,0,0});++attempt){
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            require(guard.session.updateStreaming(),"canonical disk-to-GPU pump");
+        }
+        require(stream.exactResidentPage({0,1,0,0})&&stream.exactResidentPage({1,0,0,0}),
+                "requested detail and pinned coarse page resident through canonical streamer");
+        d.fence=0;d.completed=2;
+        require(guard.session.shutdown(d),"feedback target fence and budget release");
+        const auto epoch=stream.resourceEpoch();stream.shutdown();
+        require(stream.resourceEpoch()!=epoch&&!terrainControlVirtualCurrent(vtMaterial->virtualTexture),
+                "old capture rejected after stream reinitialization boundary");
+        d.fence=3;
+        require(r.preparePbr(view,vtMaterial,origin,true),"Auto permits direct fallback");
+        d.beginPass({});
+        const auto count=r.stats().virtualDraws;
+        require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
+                    green,vtMaterial,bindSun)&&r.stats().virtualDraws==count,
+                "invalid VT domain keeps complete direct-array color path");
+        d.endPass();
+        d.fence=0;d.completed=3;
+        vtMaterial.reset();vtAssets.reset();va.reset();
+    }
+    d.fence=4;
     const TerrainControlEdit edit{{-1,-1},word,packTerrainControl({0,0,0,0,3,false})};
     control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
     require(!r.preparePbr(view,material,origin),"stale control material publication rejected");
     second.reset();material.reset();atlas.reset();sharedMask.reset();view.reset();
-    d.fence=0;d.completed=1;
+    d.fence=0;d.completed=4;
     require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d),"explicit PBR/phase/atlas shutdown");
     d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
     d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
