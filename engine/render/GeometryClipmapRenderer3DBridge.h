@@ -51,7 +51,11 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
     for(uint32_t i=0;i<view->window.plan.count;++i)
-        (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,0,colour);
+        (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,
+                                              mask->morphCells,colour,mask->tileSpanCm);
+    // Resolve every resource before registering draws and allowing the
+    // caller to suppress fallback tiles. A rejected upload keeps fallback.
+    if(!owner->prepareMasked(view,mask))return false;
     renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour](gfx::Device& d){
         owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
                          GeometryClipmapGpuPass::Colour,colour);
