@@ -626,7 +626,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
     macroTileDemandCollector_.clear(); // never carry another view's demands
-    macroSelectedCommands_.clear();
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
@@ -679,7 +679,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();
-    macroSelectedCommands_.clear();
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
@@ -2567,7 +2567,15 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
                     viewProj_,clipDepthZeroToOne(),plan,macroSelectedCommands_.commands(),
                     {mainPass.clearColor[0],mainPass.clearColor[1],mainPass.clearColor[2],mainPass.clearColor[3]}};
                 dev_->endPass();
-                macroPass(*dev_,context); // producer must close its own encoders
+                {
+                    macroTileActiveViewEpoch_=epoch;
+                    struct ResetMacroEpoch {
+                        uint64_t& value;
+                        ~ResetMacroEpoch(){value=0;}
+                    } resetMacroEpoch{macroTileActiveViewEpoch_};
+                    macroPass(*dev_,context); // producer must close its own encoders
+                }
+                currentPipe_={};lastItem_=nullptr;
                 auto resume=mainPass;
                 resume.clearColorEnabled=false;resume.clearDepthEnabled=false;
                 dev_->beginPass(resume);dev_->setViewport({0,0,sw,sh});
