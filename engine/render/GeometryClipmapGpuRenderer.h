@@ -5,7 +5,7 @@
 #include "engine/render/GeometryClipmapGpuShaders.h"
 #include "engine/render/GeometryClipmapHeightRhi.h"
 #include "engine/render/GeometryClipmapFarControlShaders.h"
-#include "engine/render/TerrainControlPbrBinding.h"
+#include "engine/render/TerrainControlDisplacement.h"
 #include <cassert>
 #include <memory>
 #include <string>
@@ -20,6 +20,7 @@ struct GeometryClipmapGpuStats {
     uint64_t blockTests=0,blocksOmitted=0;
     uint64_t transitionBytes=0,transitionUploads=0,transitionDraws=0;
     uint64_t pbrDraws=0,virtualDraws=0,feedbackDraws=0,farControlDraws=0;
+    uint64_t displacementUploads=0,displacementDraws=0;
 };
 
 // A capture can retain this immutable token but cannot edit the backing atlas.
@@ -28,6 +29,7 @@ struct GeometryClipmapGpuStats {
 struct GeometryClipmapGpuView {
     GeometryClipmapHeightWindow window;
     uint64_t observerId=0;
+    GeometryClipmapDisplacementLease displacement;
 };
 using GeometryClipmapGpuLease=std::shared_ptr<const GeometryClipmapGpuView>;
 
@@ -155,12 +157,14 @@ public:
     // use. At capacity, return no lease rather than stall or reuse live memory.
     GeometryClipmapGpuLease prepare(gfx::Device& d,GeometryClipmapHeightPages& pages,
             uint64_t observerId,const GeometryClipmapPlan& plan,
-            size_t maxTexels=kGeometryClipmapMaxHeightTexels) {
+            size_t maxTexels=kGeometryClipmapMaxHeightTexels,
+            const GeometryClipmapDisplacementLease& displacement={}) {
         if(!usable(d)||!observerId||!d.canUpdateSharedBuffers())return defer();
         if(plan.count!=settings_.levels||plan.quarterCells!=settings_.quarterCells||
            plan.levels[0].spacingCm!=settings_.baseSpacingCm)
             throw std::invalid_argument("GeometryClipmap GPU plan/config mismatch");
         validateGeometryClipmapHeightPlan(plan,pages.worldLimitCm());
+        if(displacement&&!geometryClipmapDisplacementCurrent(displacement,plan,observerId))return defer();
         if(source_ && source_!=&pages)
             throw std::invalid_argument("GeometryClipmap GPU renderer belongs to another world cache");
         source_=&pages;sourceIdentity_=pages.sourceIdentity();
@@ -169,7 +173,8 @@ public:
            gfx::Device::PipelineColorWarmStatus::Ready)return defer();
         for(auto& slot:slots_)
             if(slot.view && slot.view->observerId==observerId &&
-               slot.window && slot.window->plan==plan && slot.window->stamp==stamp)
+               slot.window && slot.window->plan==plan && slot.window->stamp==stamp&&
+               slot.view->displacement==displacement)
                 return slot.view;
         const auto completed=d.gpuCompletedFence();
         Slot* chosen=nullptr;
@@ -180,15 +185,22 @@ public:
             // Keep scrolling history where possible. A fresh slot may need
             // a full initial fill; don't allocate it if the texel budget fails.
             const int score=slot.window&&slot.observerId==observerId&&
+                !displacement&&(!slot.view||!slot.view->displacement)&&
                 pages.canReuse(slot.window->stamp)?3:slot.texture.valid()?2:1;
             if(score>best){best=score;chosen=&slot;}
         }
         if(!chosen)return defer();
         auto& slot=*chosen;
-        auto batch=prepareGeometryClipmapHeights(pages,plan,slot.window,maxTexels);
+        // Displacement is plan/material dependent. Never reuse a
+        // height-only scroll delta over displaced contents, or vice versa.
+        const bool fullRefresh=displacement||(slot.view&&slot.view->displacement);
+        auto batch=prepareGeometryClipmapHeights(pages,plan,
+            fullRefresh?std::optional<GeometryClipmapHeightWindow>{}:slot.window,maxTexels);
         if(!batch)return defer();
+        if(displacement&&!combineGeometryClipmapDisplacement(*batch,*displacement))return defer();
+        batch->before=slot.window; // publication CAS, even after full rebuild
         auto next=std::make_shared<const GeometryClipmapGpuView>(
-            GeometryClipmapGpuView{batch->after,observerId});
+            GeometryClipmapGpuView{batch->after,observerId,displacement});
         const auto fence=d.gpuSubmissionFence();
         if(!slot.texture.valid()) {
             const auto desc=geometryClipmapHeightTextureDesc(settings_);
@@ -213,6 +225,7 @@ public:
         slot.observerId=observerId;slot.view=std::move(next);
         stats_.uploadBytes+=batch->metres.size()*sizeof(float);
         stats_.uploadRectangles+=batch->uploads.size();
+        if(displacement)++stats_.displacementUploads;
         return slot.view;
     }
 
@@ -223,6 +236,8 @@ public:
                     GeometryClipmapRenderOriginCm origin,bool transition=false) {
         if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||!owns(view)||
            !terrainControlPbrMatches(material,origin,view->observerId)||
+           (view->displacement&&(transition||view->displacement->material.lock()!=material||
+             !geometryClipmapDisplacementCurrent(view->displacement,view->window.plan,view->observerId)))||
            !material->atlas->window.source||
            material->atlas->window.source->stamp()!=material->atlas->window.stamp||
            device_->maxFragmentTextureSlots()<7||
@@ -255,6 +270,8 @@ public:
             bool transition=false) {
         if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||!owns(view)||
            !terrainControlPbrMatches(material,origin,view->observerId)||
+           (view->displacement&&(transition||view->displacement->material.lock()!=material||
+             !geometryClipmapDisplacementCurrent(view->displacement,view->window.plan,view->observerId)))||
            !material->virtualTexture||!material->atlas->window.source||
            material->atlas->window.source->stamp()!=material->atlas->window.stamp||
            !terrainControlVirtualCurrent(material->virtualTexture))return false;
@@ -281,13 +298,15 @@ public:
             return false;
         if(pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly&&
            pass!=GeometryClipmapGpuPass::VirtualFeedback)return false;
+        if(view->displacement&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+           (!material||view->displacement->material.lock()!=material))return false;
         const auto& p=view->window.plan;
         // Validate ALL uniforms/topologies before encoding the first draw.
         std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
         for(uint32_t i=0;i<p.count;++i) {
             const auto variant=static_cast<uint32_t>(p.levels[i].topology);
             if(variant>=index_.size()||!index_[variant].valid())return false;
-            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,morphCells,colour);
+            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,view->displacement?0.f:morphCells,colour);
         }
         const bool feedback=pass==GeometryClipmapGpuPass::VirtualFeedback;
         const bool pbr=bool(material)&&!feedback;
@@ -335,7 +354,7 @@ public:
             d.setIndexBuffer(index_[variant]);
             d.setUniforms(0,&uniforms[i],sizeof uniforms[i]);
             d.drawIndexed(counts_[variant]);
-            ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;stats_.triangles+=counts_[variant]/3;
+            ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;stats_.triangles+=counts_[variant]/3;
         }
         return d.gpuHealthy(); // encode status, not GPU execution proof
     }
@@ -352,7 +371,8 @@ public:
            !std::isfinite(mask.morphCells)||mask.morphCells<0||
            mask.morphCells>float(settings_.quarterCells-1)||
            (mask.transition.empty()!=mask.transition.vertices.empty())||
-           (!mask.transition.empty()&&mask.morphCells!=0.f))return false;
+           (!mask.transition.empty()&&mask.morphCells!=0.f)||
+           (view->displacement&&(!mask.transition.empty()||mask.tileSpanCm!=view->displacement->terrainTileSpanCm)))return false;
         const auto& p=view->window.plan;
         std::optional<std::pair<uint32_t,uint32_t>> previous;
         for(const auto& draw:mask.blocks) {
@@ -451,10 +471,13 @@ public:
                !transitionColourPipeline_.valid()||!transitionDepthPipeline_.valid())
                 return false; // no partial lattice draw without its replacement
         }
+        if(view->displacement&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+           (!material||view->displacement->material.lock()!=material))return false;
         const auto& p=view->window.plan;
         std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
         for(uint32_t i=0;i<p.count;++i)
-            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,mask.morphCells,colour,mask.tileSpanCm);
+            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,
+                view->displacement?0.f:mask.morphCells,colour,mask.tileSpanCm);
         const bool feedback=pass==GeometryClipmapGpuPass::VirtualFeedback;
         const bool pbr=bool(material)&&!feedback;
         const bool far=material&&bool(material->farControl);
@@ -508,7 +531,11 @@ public:
             size_t firstVisible=end,lastVisible=end;
             for(size_t i=begin;i<end;++i) {
                 ++stats_.blockTests;
-                const auto& item=mask.blocks[i];
+                auto item=mask.blocks[i];
+                if(view->displacement) {
+                    const int32_t expand=int32_t(std::ceil(view->displacement->maxOffsetMetres*100.f))+2;
+                    item.minHeightCm-=expand;item.maxHeightCm+=expand;
+                }
                 if(geometryClipmapBlockVisible(l,blocks[item.block],item,vp,origin,d.info().clipDepthZeroToOne)) {
                     if(firstVisible==end)firstVisible=i;
                     lastVisible=i;
@@ -527,7 +554,7 @@ public:
                     boundLevel=level;
                 }
                 d.drawIndexed(count,first.firstIndex);
-                ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;stats_.triangles+=count/3;
+                ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;stats_.triangles+=count/3;
             }
             begin=end;
         }
@@ -550,7 +577,7 @@ public:
             d.setUniforms(0,&u,sizeof u);
             const uint32_t count=uint32_t(mask.transition.indices.size());
             d.drawIndexed(count);
-            ++stats_.drawCalls;++stats_.transitionDraws;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;stats_.triangles+=count/3;
+            ++stats_.drawCalls;++stats_.transitionDraws;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;stats_.triangles+=count/3;
         }
         return d.gpuHealthy();
     }
