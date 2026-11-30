@@ -13,7 +13,8 @@ namespace aiverse::render::macro {
 
 constexpr uint32_t maxSelectedOpaqueCommands=65536;
 enum class SelectedOpaqueKind : uint8_t {
-    Mesh, ModelDirect, ModelCanonical, CpuMdi, GpuIndirect, StrataIndirect, GpuIcb
+    Mesh, ModelDirect, ModelCanonical, CpuMdi, GpuIndirect, StrataIndirect, GpuIcb,
+    CustomOpaque
 };
 enum class SelectedOpaqueBlocker : uint32_t {
     CustomOpaque=1u<<0, Mirror=1u<<1, Outline=1u<<2,
@@ -21,9 +22,14 @@ enum class SelectedOpaqueBlocker : uint32_t {
     InvalidCommand=1u<<5, Truncated=1u<<6
 };
 constexpr uint32_t selectedOpaqueOwner(bool mesh,uint32_t sourceSlot) noexcept {
-    // Zero is background. Distinct mesh/model source slots; no wrapping.
-    return sourceSlot<0x7fffffffu?
+    // Zero is background. Disjoint view-local model, custom, and mesh
+    // namespaces. Source slots, not draw ordinals, identify a surface.
+    return sourceSlot<0x3fffffffu?
         ((mesh?0x80000000u:0u)|(sourceSlot+1u)):0u;
+}
+
+constexpr uint32_t selectedCustomOpaqueOwner(uint32_t sourceSlot) noexcept {
+    return sourceSlot<0x3fffffffu?(0x40000000u|(sourceSlot+1u)):0u;
 }
 
 struct SelectedOpaqueCommand {
@@ -41,6 +47,7 @@ struct SelectedOpaqueCommand {
     uint32_t gpuDrawCount=0,gpuStride=0,icbToken=0;
     uint8_t macroMode=0; // actual bound colour/depth permutation (0..4)
     bool instancePalette=false;
+    uint32_t customOrdinal=0; // binding record within ONE custom source
     bool gpuSelected()const noexcept {
         return kind==SelectedOpaqueKind::GpuIndirect||
                kind==SelectedOpaqueKind::StrataIndirect||kind==SelectedOpaqueKind::GpuIcb;
@@ -48,9 +55,15 @@ struct SelectedOpaqueCommand {
 };
 
 inline bool validSelectedOpaqueCommand(const SelectedOpaqueCommand& c) noexcept {
-    if(!c.owner||c.owner!=selectedOpaqueOwner(c.kind==SelectedOpaqueKind::Mesh,c.sourceSlot)||
-       !c.pipeline.valid()||!c.vertex.valid()||!c.index.valid()||c.macroMode>4)return false;
+    const bool custom=c.kind==SelectedOpaqueKind::CustomOpaque;
+    const auto owner=custom?selectedCustomOpaqueOwner(c.sourceSlot):
+        selectedOpaqueOwner(c.kind==SelectedOpaqueKind::Mesh,c.sourceSlot);
+    if(!c.owner||c.owner!=owner||!c.pipeline.valid()||!c.vertex.valid()||!c.index.valid()||
+       c.macroMode>4||(!custom&&c.customOrdinal))return false;
+    if(custom&&(c.customOrdinal>=maxSelectedOpaqueCommands||c.cpu.instanceCount!=1||
+       c.instanceOrdinal||c.cpu.firstInstance||c.instancePalette||c.macroMode))return false;
     switch(c.kind){
+    case SelectedOpaqueKind::CustomOpaque:
     case SelectedOpaqueKind::Mesh:
     case SelectedOpaqueKind::ModelDirect:
     case SelectedOpaqueKind::ModelCanonical:
@@ -150,6 +163,7 @@ bool replaySelectedOpaqueCommands(gfx::Device& dev,
         dev.setVertexBuffer(c.vertex);dev.setIndexBuffer(c.index);
         bool encoded=true;
         switch(c.kind){
+        case SelectedOpaqueKind::CustomOpaque:
         case SelectedOpaqueKind::Mesh:
         case SelectedOpaqueKind::ModelDirect:
             dev.drawIndexed(c.cpu.indexCount,c.cpu.firstIndex,c.cpu.baseVertex,1);break;
