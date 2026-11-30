@@ -1017,6 +1017,13 @@ struct Bench {
             const render::float3 foot=(h->figure||h->imported)?h->standOn:h->head-render::float3{0,.93f*kHeight,0};
             {const render::float3 d=foot-eye;if(dot(d,d)>30.f*30.f)continue;}
             const auto rig=vivid::humanStudioPointLights(*vividStudio,foot,kHeight,h->yaw);
+            {   // the rig's reach (every light's sphere) out of the view frustum: it lights nothing visible, and any
+                // published Luma source makes the frame pay the receiver passes and the Luma compute (perf 2026-11-30)
+                render::float3 lo=foot,hi=foot;
+                for(const auto& r:rig){lo={std::min(lo.x,r.position.x-r.radius),std::min(lo.y,r.position.y-r.radius),std::min(lo.z,r.position.z-r.radius)};
+                                       hi={std::max(hi.x,r.position.x+r.radius),std::max(hi.y,r.position.y+r.radius),std::max(hi.z,r.position.z+r.radius)};}
+                if(!VividHumans::boxInView(camera.proj(float(width)/float(height),false)*camera.view(),lo,hi))continue;
+            }
             for(const auto& r:rig){
                 LumaLight l;l.key=(uint64_t(kVividStudioNamespace)<<32)|uint64_t(index++);
                 l.position=r.position;l.color=r.color;l.radius=r.radius;l.intensity=r.intensity*level;l.castsShadows=false;
