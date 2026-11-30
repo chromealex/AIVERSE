@@ -8,7 +8,7 @@ inline constexpr const char* kGeometryClipmapVS=R"GLSL(
 layout(location=0) in vec2 a_grid;
 layout(std140) uniform U0 {
     mat4 u_vp;
-    vec4 u_level;
+    ivec4 u_level;
     vec4 u_atlas;
     vec4 u_parent;
     vec4 u_options;
@@ -35,7 +35,7 @@ void main() {
         float coarse=f.x>=f.y ? a+(b-a)*f.x+(c-b)*f.y : a+(d-a)*f.y+(c-d)*f.x;
         h=mix(h,coarse,1.0-smoothstep(0.0,u_atlas.w,float(edge)));
     }
-    vec2 xz=u_level.xy+a_grid*u_level.z;
+    vec2 xz=vec2(u_level.xy+grid*u_level.z)*0.01;
     v_position=vec3(xz.x,h-u_options.x,xz.y);
     gl_Position=u_vp*vec4(v_position,1.0);
 }
@@ -44,7 +44,7 @@ void main() {
 inline constexpr const char* kGeometryClipmapFS=R"GLSL(
 layout(std140) uniform U0 {
     mat4 u_vp;
-    vec4 u_level;
+    ivec4 u_level;
     vec4 u_atlas;
     vec4 u_parent;
     vec4 u_options;
@@ -66,7 +66,7 @@ inline constexpr const char* kGeometryClipmapMSL=R"MSL(
 using namespace metal;
 struct U0 {
     float4x4 vp;
-    float4 level;
+    int4 level;
     float4 atlas;
     float4 parent;
     float4 options;
@@ -95,7 +95,7 @@ vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]],
         float coarse=f.x>=f.y ? a+(b-a)*f.x+(c-b)*f.y : a+(d-a)*f.y+(c-d)*f.x;
         h=mix(h,coarse,1.0-smoothstep(0.0,u.atlas.w,float(edge)));
     }
-    float2 xz=u.level.xy+in.grid*u.level.z;
+    float2 xz=float2(u.level.xy+grid*u.level.z)*0.01;
     VOut o;
     o.world=float3(xz.x,h-u.options.x,xz.y);
     o.position=u.vp*float4(o.world,1.0);
