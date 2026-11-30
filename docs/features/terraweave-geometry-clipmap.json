@@ -9,26 +9,34 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage3.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage3a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage4.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage4b.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
     "docs/terrain/geometry-clipmap.md",
     "engine/render/GeometryClipmap.h",
+    "engine/render/GeometryClipmapBlocks.h",
     "engine/render/GeometryClipmapCoverage.h",
     "engine/render/GeometryClipmapDrawData.h",
     "engine/render/GeometryClipmapGpuRenderer.h",
     "engine/render/GeometryClipmapGpuShaders.h",
     "engine/render/GeometryClipmapHeightCache.h",
     "engine/render/GeometryClipmapHeightRhi.h",
+    "engine/render/GeometryClipmapMaskedCoverage.h",
     "engine/render/GeometryClipmapRenderer3DBridge.h",
+    "engine/render/TerraWeaveClipmapTileCertificate.h",
+    "engine/render/TerraWeaveTerrainPatchRender.h",
     "engine/world/TerraWeaveClipmapHeightSource.h",
     "engine/world/TerraWeaveClipmapHybrid.h",
+    "engine/world/TerraWeaveSparseTerrainAuthoring.h",
     "engine/world/TerraWeaveTerrainRuntime.h",
     "skills/world/aiverse-terraweave/SKILL.md",
     "tests/geometry_clipmap_coverage_test.cpp",
     "tests/geometry_clipmap_gpu_test.cpp",
     "tests/geometry_clipmap_height_test.cpp",
-    "tests/geometry_clipmap_test.cpp"
+    "tests/geometry_clipmap_masked_test.cpp",
+    "tests/geometry_clipmap_test.cpp",
+    "tests/terraweave_review_fixes_test.cpp"
   ],
   "traits": {
     "editable": true,
@@ -39,22 +47,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages 1–4 source: topology, height cache, diagnostic GPU path and conservative whole-tile hybrid routing. Interior masked coverage and production integration pending.",
+      "note": "Stage 4b source: immutable masked clipmap blocks, per-pass frustum trimming, actual visual tile certificates and native sparse/certified-group diagnostic routing. Transition strips for incompatible boundaries and production materials/pass parity remain pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One Earthworks authority; source identity, atlas lease, per-view exact coverage and guarded visual suppression. Protected surfaces keep their existing owners.",
+      "note": "One Earthworks authority; protected interior tiles, whole-tile coverage and exposed-seam checks; existing GPU leases and per-view fallback. Masked morph disabled until transition stage.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Hybrid coverage and TerraWeave diagnostic adapter authored; actual compilation NOT RUN.",
+      "note": "Block/mask planner and actual resident/sparse coverage bridge authored; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing TerraWeave skill extended through stage 4; catalog check NOT RUN.",
+      "note": "Existing TerraWeave skill extended through stage 4b; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -84,12 +92,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Exact triangle/draw counters for Auto policy; no measured CPU or GPU timing. Interior masking and native integration pending.",
+      "note": "Immutable index range reuse, bounded block planner and frustum trimming authored. Per-patch certificate and per-view planning costs not measured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Portable source authored; backend compilation and real GPU acceptance NOT RUN.",
+      "note": "Portable RHI/CPU source authored; backend compilation and real GPU acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -109,17 +117,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Independent JS checks: 25 topology cost variants, 693408 triangles, 80 boundary profiles in stage 4. Native C++/CTest/hardware NOT RUN.",
+      "note": "Independent JS stage 4b geometry oracle: 25 variants, 693408 triangles, 87787 blocks, 162 camera/grid cases, 45900 tile boundary checks. Native C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1–4 handoffs recorded; feature not ready.",
+      "note": "Stages 1–4b handoffs committed; production feature pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 4 coverage, seam, fallback and source identity contracts documented.",
+      "note": "Stage 4b APIs, ownership, culling, certificate and transition limits documented.",
       "evidence": []
     },
     "publishing": {
