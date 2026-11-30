@@ -6,15 +6,21 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage1.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage2.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage3a.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
     "docs/terrain/geometry-clipmap.md",
     "engine/render/GeometryClipmap.h",
+    "engine/render/GeometryClipmapDrawData.h",
+    "engine/render/GeometryClipmapGpuRenderer.h",
+    "engine/render/GeometryClipmapGpuShaders.h",
     "engine/render/GeometryClipmapHeightCache.h",
     "engine/render/GeometryClipmapHeightRhi.h",
+    "engine/render/GeometryClipmapRenderer3DBridge.h",
     "engine/world/TerraWeaveClipmapHeightSource.h",
     "skills/world/aiverse-terraweave/SKILL.md",
+    "tests/geometry_clipmap_gpu_test.cpp",
     "tests/geometry_clipmap_height_test.cpp",
     "tests/geometry_clipmap_test.cpp"
   ],
@@ -27,22 +33,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2 height page cache, toroidal update planning, Earthworks and RHI upload adapters authored. Runtime resource owner, shader draw, hybrid backend and material control maps pending.",
+      "note": "Stage 3a immutable GPU mesh, height atlas owner, diagnostic vertex displacement and opaque/sun depth callbacks authored. Production terrain PBR, other passes, hybrid backend, temporal transitions and authoring pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One Earthworks source, world page cache shared across observers, per-observer atlas; runtime resource lifetime and fallback integration unverified.",
+      "note": "One Earthworks source, immutable world geometry and bounded GPU atlas leases per view; existing scene/physics default unchanged. Runtime lifetime and routing verification pending.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Stage 1 and 2 native C++ API authored; compilation and runtime not run.",
+      "note": "Stage 1 through 3a C++ APIs authored; native build and integration NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing TerraWeave skill extended through stage 2; catalog check NOT RUN.",
+      "note": "Existing TerraWeave skill extended through stage 3a; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -72,12 +78,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded cache and incremental upload planning authored. Default atlas payload 135200 bytes calculated; no measured CPU or GPU performance.",
+      "note": "Fixed geometry buffers, bounded atlas owner and fence-gated reuse authored. No measured CPU/GPU performance.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Portable RHI array descriptor and checked updates authored; all backend GPU checks NOT RUN.",
+      "note": "GLSL/MSL and portable RHI authored; shader compilation and GPU checks NOT RUN. Unsupported devices must retain fallback.",
       "evidence": []
     },
     "dependencies": {
@@ -97,17 +103,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Independent JS checks passed 25 topology variants and 60 toroidal mirror cases. C++ build and CTest NOT RUN.",
+      "note": "Independent JS checks passed 25 topology variants, 60 toroidal mirror cases and 273240 seam samples. C++ and mock RHI CTest NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 1 and 2 handoffs committed; full feature pending.",
+      "note": "Stage 1, 2 and 3a handoffs committed; production integration pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 1/2 native API, ownership and fallback documented; full feature pending.",
+      "note": "Native API, resource leases, shader ABI and diagnostic limits documented; full feature pending.",
       "evidence": []
     },
     "publishing": {
