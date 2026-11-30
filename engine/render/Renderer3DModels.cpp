@@ -4379,13 +4379,14 @@ void Renderer3D::renderModels(int phase) {
                 ++gpuIcbExecuteFailed_;
                 continue;
             }
-            for(const uint32_t idx:group.items){
+            for(size_t member=0;member<group.items.size();++member){
+                const uint32_t idx=group.items[member];
                 if(macroSelectedCommands_.active()){
                     const auto& item=modelItems_[idx];
                     macro::SelectedOpaqueCommand cmd;
                     cmd.kind=macro::SelectedOpaqueKind::GpuIcb;cmd.pipeline=currentPipe_;
                     cmd.vertex=item.vertexOverride.valid()?item.vertexOverride:item.model->vb;cmd.index=item.model->ib;
-                    cmd.icbToken=group.token;
+                    cmd.icbToken=group.token;cmd.instanceOrdinal=uint32_t(member);
                     recordMacroSelectedModel(idx,phase,cmd);
                 }
                 recordModelSubmission(modelItems_[idx],phase,
