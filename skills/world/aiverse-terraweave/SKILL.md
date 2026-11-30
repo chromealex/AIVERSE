@@ -1535,3 +1535,21 @@ physics/collision and does not change global replacement rosters. It cannot
 yet render arbitrary excluded holes inside rings, and production PBR,
 GI/RT/motion/capture parity and automatic roster generation are pending.
 See docs/terrain/geometry-clipmap.md. Coverage/height CTest authored, NOT RUN.
+
+## Geometry clipmap masked blocks (stage 4b)
+
+Reuse GeometryClipmapBlockTemplates and planGeometryClipmapMaskedCoverage;
+never create a competing geometry buffer per camera or tile. A mask can
+suppress only complete regular terrain cells with exact original triangle
+area and compatible exposed visual profiles. Missing/incompatible/flat/
+clipped/STRATA/authored regions retain their original owners. Masked draws
+use unmorphed heights; do not apply the full-ring spatial morph to a mask.
+drawMasked reuses the same five GPU index buffers and atlas lease, trimming
+runs with per-pass block bounds. Use extractTerraWeaveClipmapCoverage only
+with authoritative complete sparse occupancy and at the current owner
+barrier. For native diagnostic submission use
+drawTerraWeaveSparseMaskedClipmapDiagnostic or the explicit-roster variant.
+Certified Caverns groups need explicit host proof of current rims/volumes
+and pass ownership; never suppress clipped terrain. Source validation,
+C++/hardware acceptance, mismatched-boundary transition strips and
+production PBR/pass parity remain pending. See docs/terrain/geometry-clipmap.md.
