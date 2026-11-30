@@ -32,6 +32,7 @@
 #include "PrismaRhiExecutor.h" // opt-in per-view graph GPU context
 #include "PrismaGpuRetirement.h"
 #include "PrismaAdaptiveResolution.h"
+#include "MacroRasterSampling.h"
 #include "Renderer3D.h"
 
 namespace aiverse::render {
@@ -42,6 +43,8 @@ struct RtFrameResources; // RtReflections.h
 struct PrismaStats {
     int passes = 0, effects = 0, width = 0, height = 0;
     int outputWidth = 0, outputHeight = 0;
+    uint32_t macroRasterSamplesPerAxis=1;
+    bool macroRasterResolved=false,macroRasterBudgetLimited=false;
     bool temporalUpscaled = false;
     bool reactiveUsed = false;
     bool temporalFallback = false;
@@ -442,6 +445,19 @@ public:
     // The default is unchanged. Upscaling requires temporalResolve, HDR/High,
     // an explicit renderScale < 1 and AIVERSE_PRISMA_UPSCALE=1.
     std::pair<int,int> renderSizeForOutput(int width, int height);
+    // Opt-in native presentation request. Zero uses AIVERSE_MACRO_SSAA
+    // (2 or 4 samples per axis), 1 disables. Existing temporal/upscale
+    // owners take priority; sample and target budgets can lower the rate.
+    bool setMacroRasterSampling(uint32_t samplesPerAxis,
+            uint64_t sampleBudget=macro::maxRasterSampleBudget) noexcept {
+        if((samplesPerAxis!=0&&samplesPerAxis!=1&&samplesPerAxis!=2&&samplesPerAxis!=4)||
+           sampleBudget>macro::maxRasterSampleBudget)return false;
+        macroRasterRequested_=samplesPerAxis;macroRasterBudget_=sampleBudget;
+        return true;
+    }
+    bool macroRasterSamplingActive() const noexcept {
+        return macroRasterPlan_.active()&&macroRasterView_==viewId_;
+    }
     void resetAutoExposure(uint64_t id);
     // Camera cut/teleport: stop motion blur on the next rendered frame.
     void resetMotionHistory(uint64_t id);
@@ -610,7 +626,7 @@ private:
     struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
                 kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kSsrGbuffer,
-                kSsrHit, kRtTemporal, kRtComposite, kProgCount };
+                kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kProgCount };
     struct DlssView {
         uint64_t jitterSequence = 0;
         float jitterPixelsX = 0, jitterPixelsY = 0;
@@ -630,6 +646,8 @@ private:
     Sized& sized(int w, int h);
     void destroySized(Sized& s);
     bool preflightUpscale(int outputW, int outputH, int renderW, int renderH);
+    bool preflightMacroRaster(const macro::RasterSamplingPlan& plan);
+    bool macroRasterCompatible() const;
     std::pair<int,int> temporalRenderSizeForOutput(int width, int height);
     void collectCompletedSizes(uint64_t completedGpuFence);
     gfx::PipelineHandle program(Prog p);
@@ -765,6 +783,10 @@ private:
     // Host-declared full output size, needed for offscreen targets whose RHI
     // metadata may be unavailable. Updated by renderSizeForOutput each frame.
     std::map<uint64_t, std::pair<int,int>> requestedOutputSizes_;
+    uint32_t macroRasterRequested_=0;
+    uint64_t macroRasterBudget_=macro::maxRasterSampleBudget,macroRasterView_=0;
+    macro::RasterSamplingPlan macroRasterPlan_{};
+    bool macroRasterSceneReady_=false;
     CameraInputs compositorInputs_{};
     uint64_t compositorInputFence_ = 0, compositorInputView_ = 0;
     uint64_t viewId_ = 0;
