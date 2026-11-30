@@ -87,22 +87,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 15A in progress: explicit exact sample ownership, coverage and bounded CPU/GPU pixel resolve; live scene visibility producer and render target integration pending.",
+      "note": "Stage 15A exact screen-sample coverage resolve implemented in CPU and Metal/Vulkan compute sources, through existing GpuScreenEvaluator; live Renderer3D/STRATA visibility producer and render-target composition pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Stage 15A plans per-pixel complete 1/4/16 sample groups using existing ScreenGrid and GpuScreenEvaluator, owner/depth checks, exact sample mask and linear colour resolve; no inferred mixed depth publication.",
+      "note": "Complete 1/4/16 sample groups; 80-byte sample records stamped with separate base/candidate global site IDs, surface owner, source eligibility, scene-linear colours/depths. 48-byte output retains exact selection/coverage masks and depth range; no mixed depth averaging. Host retains inputs and owns buffers to fence.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "intersectCompositeRelief, compositeGrainWindow, intersectAnalyticGrainsAnchored, packCompositeReliefGpu and injectCompositeReliefShaders. Existing 112-byte U6 and tex13; shape.w is total displacement bound. Full native compile NOT RUN.",
+      "note": "screenPixelSampleId, resolveScreenPixelAt, ScreenResolveSample, ScreenResolvedPixel, GpuScreenEvaluator::initResolve/dispatchResolve; 16-byte resolve params with viewport width. Full native compile NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Stage 14 recipe updated in existing aiverse-macro skill; catalog check/generate/audit NOT RUN.",
+      "note": "Stage 15A contract documented in existing aiverse-macro skill; catalog check/generate/audit NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -132,12 +132,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "At most 64 grain candidates and 64 continuous texel cells per covered fragment. Footprint-filtered sweep reduces avoidable candidate rejection; isolated synthetic mathematical check admitted 63338/200000 windows versus 22619/200000 before. This is not a GPU benchmark. Actual GPU timing pending.",
+      "note": "Shared existing view budget and max 65536 sample records per batch; at most 16 lanes per pixel; bounded compute dispatch without persistent cloud or owned storage allocation. Actual GPU timings and memory acceptance pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Composite GLSL/MSL string reconstruction: all 11 new insertion anchors unique, existing height insertion also verified. This is source-level validation; Stage 14 integrated shader compile and native Metal/Vulkan parity NOT RUN.",
+      "note": "Isolated GLSL compute kernel 2981 bytes FNV-1a 4280867411; Mesa llvmpipe GL 4.5 compilation and execution with binding-only adaptation (Vulkan descriptor set and push constants -> OpenGL SSBO/UBO). 268 pixel groups matched reference, including UINT32_MAX site. Metal/Vulkan RHI/device acceptance and full engine compile NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -157,17 +157,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 14 isolated C++ window harness: 200000 window checks and 3503776 swept candidate containment samples PASS. Stage 14b synthetic double-precision JS check: 200000 envelopes, zero containment/bound failures; 63338 admitted versus 22619 previously. Added repository regression for visible grains when substrate fully fades. CMake/CTest and native GPU tests NOT RUN.",
+      "note": "Isolated exact C++ resolve core 5120 bytes FNV-1a 1259839004 compiled with clang++ C++20 warnings-as-errors; 65554 coverage masks and 1048642 lanes plus incomplete group transaction checks PASS. Adapted Mesa compute 268 groups PASS. Added repository grid, ownership, stale/cross-site, eligibility, mixed-depth and optional native parity fixtures; repository CTest NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 14 and 14b handoffs record source changes, isolated mathematical checks and open device gates.",
+      "note": "Stage 15A handoff records code, parallel branch reconciliation, isolated C++/software compute evidence and remaining live integration gates.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 14/14b composite displacement, footprint-filtered candidate budget, shading and fallback policy documented in docs/macro.md and skill.",
+      "note": "Stage 15A sample ABI, checked resolve, shared budget and conservative depth contract documented in docs/macro.md and skill.",
       "evidence": []
     },
     "publishing": {
