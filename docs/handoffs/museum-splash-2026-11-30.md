@@ -60,3 +60,34 @@ Known limit (not this branch's area): the hall-strata STRATA publish is one 4.1 
 long frame — the screen holds still for that time instead of a black window. Splitting it is STRATA work.
 
 Next: read `splash-1`, look at the frames, fix what they show, record evidence in the manifest.
+
+## Stage 1 — Mac evidence (queue job `splash-1`, tested SHA `3af2ea7107c06be6cb50c68e7944728914f1bf16`)
+
+`/Volumes/KINGSTON/aiverse-buildq/done/splash-1.log` (status 0), outputs `/Volumes/KINGSTON/aiverse-buildq/out/splash-1/`.
+Mac Studio M3 Ultra, Metal, museum scene of `.worktrees/buildq-integ`, `--profile full`, walk autopilot.
+
+- Build `aiverse_renderbench` + tests: exit 0 (158 s). `ctest -R splash_(boot_steps|choice)`: 2/2 passed.
+- Walk with the screen (`--splash full --splash-frames`): exit 0, report complete. Frames
+  `docs/evidence/renderbench-loading-screen/00001_000115ms_load_s0_p000.png` (first captured frame, 115 ms: dark
+  background, title, stage text, bar; the logo layers fade in) and `00311_003561ms_load_s2_p039.png` (3.6 s, shadow
+  bake on the worker, 39 %, full AIVERSE logo). The window presented ~60 fps through steps 0-6.
+- Step owner times / frames (walk with screen): scene 19 ms / 53 frames (model decoded on a worker), exhibits
+  333 ms / 12, shadows 0.2 ms / 402 (bake on a worker, ~6.7 s wall), lighting 693 ms / 1, light grid 8 ms / 9,
+  halls 612 ms / 1, textures 436 ms / 5, warm-up 2153 ms / 2069 frames.
+- `--splash off`: exit 0, the old path (frame 1 blocked 7022 ms in `vivid.sync`). Still capture (no `--walk`): exit 0,
+  `still.ppm` written, no screen.
+- Problems found (fixed in stage 2): the bar stood at 87 % for ~25 s — the VIVID worker preparation had no
+  progress and the real-frame warm-up never went quiet (30 s cap); the autopilot walked on under the screen;
+  two 7.2 s / 6.6 s `render` frames at the end of the warm-up / start of the fade (not in `--splash off`).
+- Windows CI run 46398176834 (SHA `974102d3f`): build + package green, `scene/engine/branding/splash_*.png` in the
+  package, smoke exit 1 as expected; warning C4456 (`end` in `SceneAssets::load`) fixed in `3af2ea710`.
+
+## Stage 2 — perf merge, real progress, shorter warm-up (SHA `bfe6a6d1049b895315c3bdda72a67249b3ef6264`)
+
+Merged `origin/museum/perf` (`18c4e4169`: MetaHuman packages load in parallel on workers, GPU pass timeline);
+perf's init changes ported into the step functions. VIVID prepare progress (package milestones, humans) and
+texture-slice publication drive the "Персонажи" share; "Шейдеры n / N" counts `Renderer3D::gpuWarmStats`
+jobs (models, additions and VIVID humans warmed); real-frame warm-up "Прогрев кадра" capped at 8 s with a log of
+what each frame still builds; autopilot held under the screen; weights by wall time (2,2,6,1,1,1,2,12).
+User reports to verify with `splash-2`: bar stalls on characters / shaders; pink screen after loading.
+Tests: syntax check only at this SHA; Mac job `splash-2` queued: NOT RUN yet.
