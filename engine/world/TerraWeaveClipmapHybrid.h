@@ -55,6 +55,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
        terrain.soilRevision()!=stamp.revision||terrain.surfaceEpoch()||
        terrain.pendingTiles()!=0||!terrain.surfaceGroupReady())
         return fallback();
+    if(view->displacement&&view->displacement->terrainTileSpanCm!=int64_t(terrain.terrainCellSizeMetres())*100)
+        return fallback();
     auto route=render::planGeometryClipmapCoverage(view->window,stamp,coverageVersion,
         int64_t(terrain.terrainCellSizeMetres())*100,roster,
         [&](int64_t x,int64_t z){return terrain.clipmapHeightSource().sampleHeightCm(x,z);},settings);
