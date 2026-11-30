@@ -3219,7 +3219,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
 
     add_executable(aiverse_geometry_clipmap_gpu_test tests/geometry_clipmap_gpu_test.cpp)
     target_include_directories(aiverse_geometry_clipmap_gpu_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(aiverse_geometry_clipmap_gpu_test PRIVATE Threads::Threads)
+    target_link_libraries(aiverse_geometry_clipmap_gpu_test PRIVATE Threads::Threads aiverse_macro)
     add_test(NAME geometry_clipmap_gpu_contract COMMAND aiverse_geometry_clipmap_gpu_test)
     set_tests_properties(geometry_clipmap_gpu_contract PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
 
