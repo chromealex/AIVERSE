@@ -126,6 +126,13 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normal","tileMetres":[1,1],"maxDetail":2.5})"),-1,p));
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normalHeight","tileMetres":[1,1]})"),-1,p));
 
+    MaterialProfile appearance;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":0.6,"chroma":0.3,"firstScaleMetres":0.002,"minScaleMetres":0.0000001,"persistence":0.9,"maxOctaves":20}})"),-1,appearance));
+    assert(near(appearance.appearance.strength,.6f)&&appearance.appearance.maxOctaves==20);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"maxOctaves":25}})"),-1,appearance));
+    assert(appearance.appearance.maxOctaves==20);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":1.1}})"),-1,appearance));
+
     std::vector<std::string> warnings;
     auto model=importMaterial(R"({"normalTexture":{"index":0},"extras":{"aiverseMacro":{"version":1,"mode":"normal","tileMetres":[0.2,0.2]}}})",warnings);
     assert(model&&model->materials[0].macro.mode==MaterialMode::Normal);
