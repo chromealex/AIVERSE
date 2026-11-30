@@ -286,6 +286,13 @@ int main(){
     assert(collector.begin(96,96,2,9));
     assert(collector.add(identity,{-1,-1,.5f},{1,1,.5f},true,3,4));
     assert(collector.stats().visitedTiles==9&&collector.stats().uniqueTiles==2&&collector.stats().truncated);
+    assert(collector.begin(96,96));
+    for(uint32_t region=0;region<maxScreenDemandRegions;++region)
+        assert(collector.add(identity,{2,0,.2f},{3,.1f,.5f},true,1,2));
+    assert(collector.stats().outside==maxScreenDemandRegions&&!collector.stats().regionBudgetLimited);
+    assert(collector.add(identity,centre,centre,true,3,4));
+    assert(collector.stats().regionBudgetLimited&&collector.stats().truncated&&
+           collector.stats().uniqueTiles==0&&collector.stats().projected==0);
     collector.clear();
     assert(!collector.active()&&!collector.plan(20480,2,tilePlan));
 
