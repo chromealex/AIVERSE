@@ -30,6 +30,21 @@ inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const M
     return height->tex;
 }
 
+// Metadata alone cannot prove the format of a native texture. The real
+// Device must confirm the linear RGBA8 level-zero extent before tracing.
+inline gfx::TextureHandle residentHeightReliefTexture(const gfx::Device& dev,
+        const Model& model,const Material& m) {
+    const auto height=resolvedHeightReliefTexture(model,m);
+    if(!height.valid())return {};
+    const auto* image=resolveMaterialImageIndex(model,m.macro.heightTex);
+    const auto* normal=resolveMaterialImage(model,m,&Material::normalTex);
+    gfx::TextureInfo hi{},ni{};
+    if(!image||!normal||!dev.textureInfo(height,hi)||!dev.textureInfo(normal->tex,ni)||
+       hi.format!=gfx::PixelFormat::RGBA8||hi.width!=image->width||hi.height!=image->height||
+       ni.width!=hi.width||ni.height!=hi.height)return {};
+    return height;
+}
+
 inline bool packHeightReliefGpu(const MaterialProfile& p,float3 towardCamera,
         bool orthographic,bool depthZeroToOne,AnalyticGpuParams& out) noexcept {
     if(!heightReliefProfileEnabled(p)||!std::isfinite(towardCamera.x)||
