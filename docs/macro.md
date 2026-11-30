@@ -987,6 +987,40 @@ native centre provenance, and same-ray base/candidate colour. Mixed-owner
 edge composition and per-sample depth, SSR/GI/temporal consistency and
 real-scene GPU acceptance remain separate gates.
 
+### Stage 15C3b — cropped native-centre raster producer
+
+`MacroTileReplay.h` adds `replayMacroTile`, a bounded renderer-side
+producer of three real render-target passes: native centre at clipped
+native tile size (one metadata output and scratch depth); base at 2x/4x
+(two MRT outputs and scratch depth); candidate at the same sample rate
+and projection (two MRT outputs and cleared scratch depth). The actual
+draw callback binds its compatible shaders and replays the original
+selected geometry and all ordinary occluders with stable surface-owner
+tokens. Native/base clear metadata explicitly represents background;
+candidate clear means missing, not a hit. It then encodes capture,
+checked resolve and guarded HDR composition. A failed/incomplete replay
+does not encode composition. No pass opens on invalid keys, aliasing,
+incompatible extents or insufficient shared budgets.
+
+The native centre metadata may now be tile-local RGBA32F: at most
+32 x 32 texels (16 KiB logical colour storage), including clipped edges.
+Its row orientation is explicit and independent of the full scene;
+legacy full-view centre metadata remains supported with the scene row
+orientation. The producer uses the existing tile crop at rate 1 for
+the native centre, not one of the rate-2/4 subsamples. The scene colour
+is borrowed and scene depth is read-only. Scratch resources and the
+evaluator remain host-owned; reuse only after real completion or proven
+ordered reuse, including on partial failure. Raster sites and passes
+are separately bounded from the capture/resolve/composite compute
+budget. These limits are not measurements of GPU time or triangle cost.
+
+The generic replay endpoint now creates real MRT passes, but the
+production Renderer3D selected-command replay and its PBR metadata
+permutations are **not yet attached**. No automatically enabled
+scene producer, mixed-owner edge or silhouette change, depth replacement,
+STRATA parity or temporal performance claim. Do not supply approximate
+geometry or omit an occluder to enable this path. See Stage 15C3b handoff.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
