@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 06B meshless deep-zoom and screen point reference; no production renderer.
+Status: Stage 07 meshless screen GPU evaluator source; renderer integration and device acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -364,6 +364,45 @@ Pending: actual renderer visibility/material/UV handoff from LOD0/STRATA,
 GPU execution, per-material quality gating in the pass, analytic depth,
 coverage and temporal stability, device benchmarks and real captures.
 
+## Stage 07: bounded GPU screen evaluation
+
+`MacroGpuScreen.h/.cpp` adds a meshless Metal/Vulkan compute reference
+using the existing RHI. The producer owns visible base-surface samples
+from the actual LOD0/STRATA view. Each site has position/base depth,
+geometric normal, tangent frame, sampled tangent normal, bounded relief,
+position derivatives, material UV and material tier cap. A zero cap marks
+an ineligible/occluded site. No new Model or geometry buffers.
+
+`GpuScreenEvaluator` owns one compute pipeline only. It accepts a borrowed
+storage-buffer batch of at most 65,536 samples, with one shared view budget
+for samples and dispatch attempts. No full-resolution point array is
+allocated by MACRO. The host chooses smaller batches as needed, retains
+the input/output buffers to their GPU completion fence, and orders producer,
+compute and consumer. Both Metal and Vulkan kernels evaluate displaced
+centres, projected depth, shading normals, point half-footprints, UV and
+effective tier. Invalid sites write zero tier. Material normal and height
+samples are provided by the existing renderer/texture owner; this kernel
+does not fetch material textures itself.
+
+Input/output record sizes are 96/80 bytes, so a maximal batch needs
+11,534,336 bytes (11 MiB) of borrowed logical storage; this is capacity
+arithmetic, not a measured total VRAM figure. A 64-bit screen grid can
+describe up to 2^32 sites while each dispatch uses a bounded 32-bit slice.
+The host supplies a camera-relative frame and exact projection. CPU
+reference packing and evaluation are provided for parity checks. Explicit
+device generation and GPU fence checks reject stale/unsupported work.
+Failed encode attempts are charged to the view budget; caller must retain
+borrowed buffers until safe even on failure. Shutdown requires the real
+resource-idle barrier and never destroys caller-owned buffers.
+
+No actual GPU timing, hardware execution, renderer visibility capture or
+point raster/analytic composition is claimed. The output is a point
+candidate, not permission to discard base coverage. Next: connect the
+existing renderer's visible LOD0/STRATA surface and material evaluation,
+resolve displaced depth and coverage without a separate mesh, and validate
+on real Metal/Vulkan. Production should avoid unnecessary full-screen
+intermediate buffers and fuse evaluation where feasible.
+
 ## Owners and milestones
 
 - MACRO: read-only material microgeometry, virtual page selection, render
@@ -386,16 +425,12 @@ mobile/web fallback, examples, real device captures and performance evidence.
 
 ## Verification
 
-Focused CPU tests on a compatible configured KINGSTON build:
+Focused CPU/recording-RHI tests on a compatible configured KINGSTON build:
 ```sh
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests aiverse_macro_screen_tests
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen) --output-on-failure
+cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests aiverse_macro_screen_tests aiverse_macro_gpu_screen_tests
+ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen|gpu_screen)$' --output-on-failure
 python3 tools/skills/catalog.py check
 ```
-Tests not run in this stage. No GPU/backend/frame or merged-tree gate has run.
-See docs/features/macro-microgeometry.json for evidence status.
- --output-on-failure
-python3 tools/skills/catalog.py check
-```
-Tests not run in this stage. No GPU/backend/frame or merged-tree gate has run.
+Tests not run in this stage. Recording-RHI tests are not hardware shader
+execution. No real GPU/frame or merged-tree gate has run.
 See docs/features/macro-microgeometry.json for evidence status.
