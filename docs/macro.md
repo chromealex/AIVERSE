@@ -1059,6 +1059,54 @@ custom occluders/ICB remain pending. A compatible binder must preserve
 the complete selected material/deformation/alpha state; no scene parity
 is claimed from the CPU recording test.
 
+### Stage 15C3c2 — opt-in renderer-owned local PBR path
+
+`Renderer3D::enableMacroLocalTiles(sampleBudget,maxJobs)` registers the
+existing opaque callback for one view; call after beginScene. The
+experimental environment flag `AIVERSE_MACRO_LOCAL_TILES=1` registers it
+automatically before render when PRISMA is active. The renderer must
+have a live RenderDeviceLifetime lease. Default rendering stays unchanged.
+
+`MacroTileModelShaders.h` adds separate native-centre, base and candidate
+model shader permutations, cached by phase and original MACRO mode.
+U7 contains the vertex clip crop, original physical screen-site mapping
+and exact owner words. Original full-view projection and shading inputs
+remain intact. Native uses the recorded main-pass MACRO mode and outputs
+metadata; base disables analytical depth while retaining eligible chart
+appearance; candidate uses the recorded analytical mode and publishes
+ready only on a complete hit. Non-MACRO candidate draws still participate
+in depth tests but are not selected. Unsupported shader/state combinations
+fail the scratch tile, never fall back to incomplete raster coverage.
+
+The first automatic binder supports compatible built-in rigid model
+materials, direct/instanced source members, CPU MDI, GPU single indirect
+and STRATA packets. It reuses existing material/uniform binding and
+requires checked graphics pipeline and indexed encode status. New
+Metal/Vulkan RHI paths accept single-sample homogeneous RGBA32F scratch
+attachments; Metal's mixed-MRT policy is not relaxed. Vulkan validates
+the narrowly allowed RGBA16F render+storage target usage. All scratch
+colour and metadata are FP32; the existing PRISMA scene is FP16.
+
+The renderer-owned `TileScratchPool` has eight slots, each with seven
+local textures and two record buffers; a maximum-size slot needs about
+2.38 MiB logical storage, eight about 19.03 MiB, excluding driver padding
+and depth-format differences. Every acquisition, including partial
+allocation or encoding failure, is retained until its real completion
+fence; no same-submission scratch reuse or runtime waits. Exhausted slots
+or budgets retain the native pixel path. Resident-memory accounting
+includes scratch handles. Shutdown requires confirmed GPU idle.
+
+This is an experimental, source-integrated path, not acceptance on real
+Metal/Vulkan. Ordinary Mesh/TerraWeave custom opaque, ICB, palette,
+deformed/graph/VT/GI/SSR/MRT or other incompatible scenes must still
+retain their native frame. The native-centre provenance is a same-view
+replay, not an independently proven equality check against the actual
+native depth attachment. Mixed-owner edges, silhouette expansion,
+temporal stability, broad scene support and real-device validation are
+remaining work. Inspect `macroLocalTileStats()` and
+`macroOpaqueReplayBlockers()`; encoded means CPU-side submission, not
+actual completed or visible output.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
