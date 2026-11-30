@@ -29,6 +29,8 @@ struct SceneAssets {
     std::vector<SceneAsset> assets;
     float preparedSeconds=std::numeric_limits<float>::quiet_NaN();
     StaticShadowGeometry shadowGeometry;
+    StaticShadowGeometry collisionGeometry;   // collectCollision (--walk): static "bake"/"collide" models
+    bool collectCollision=false;
     std::vector<PointLight> lights;
     std::vector<int> shadowResolutions; // per light: baked cube shadow pixels per face, 0 = recipe default
     std::vector<size_t> lightOrder;
@@ -196,10 +198,17 @@ struct SceneAssets {
             }
             // "bake": false — drawn only (e.g. a dark card closing a gap in the asset); not a light-cache input.
             if(bakeShadows&&!a.animated&&entry.getBool("bake",true)){
+                std::vector<bool> casts;for(const auto& m:a.model->materials)casts.push_back(m.castShadow);   // drawn as authored
+                if(streamedEntry(config,entry.getStr("id")))dropEmissiveCasters(*a.model);   // AIVERSE_STREAMING=off: same casters
                 if(a.instances.empty())appendShadowGeometry(shadowGeometry,*a.model,a.transform);
                 else for(const auto& i:a.instances)appendShadowGeometry(shadowGeometry,*a.model,i.world);
+                for(size_t m=0;m<casts.size();++m)a.model->materials[m].castShadow=casts[m];
             }
             a.lightingCaster=entry.getBool("bake",true);
+            if(collectCollision&&!a.animated&&entry.getBool("collide",a.lightingCaster)){   // StreamedStaticGeometry.h rule
+                if(a.instances.empty())appendCollisionGeometry(collisionGeometry,*a.model,a.transform);
+                else for(const auto& i:a.instances)appendCollisionGeometry(collisionGeometry,*a.model,i.world);
+            }
             if(!uploadModel(d,*a.model,a.animated && (config.has("dynamicGI")||config.has("luma"))))throw std::runtime_error("addon upload failed: "+d.lastError());
             audit.push(item);assets.push_back(std::move(a));
         }

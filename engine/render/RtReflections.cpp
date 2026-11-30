@@ -15,7 +15,7 @@
 
 namespace aiverse::render {
 
-static_assert(sizeof(LightUniforms) == sizeof(float) * 136, "RtFrameResources::lightBlock mirrors LightUniforms");
+static_assert(sizeof(LightUniforms) == sizeof(float) * 332, "RtFrameResources::lightBlock mirrors LightUniforms");
 
 float rtSrgbDecode(float c) {
     c = std::max(c, 0.0f);
@@ -111,7 +111,7 @@ bool RtReflectionPass::init(gfx::Device& dev, uint32_t textureCapacity) {
     cd.textureTableCapacity = textureCapacity;
     compute_ = dev.createCompute(cd);
     if (!compute_.valid()) return fail("kernel unavailable: " + dev.lastError());
-    for (auto [buffer, bytes, label] : {std::tuple{&lightBuffer_, sizeof(float) * 136, "RT hit lights"},
+    for (auto [buffer, bytes, label] : {std::tuple{&lightBuffer_, sizeof(LightUniforms), "RT hit lights"},
                                         // Vulkan: GI block + probe constants in one buffer (binding 15)
                                         std::tuple{&giBuffer_, sizeof(float) * 136, "RT hit dynamic GI + probes"},
                                         // Metal: probe constants in their own buffer(4)
@@ -220,7 +220,7 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
     }
     u.fog[0] = v.fogColor[0]; u.fog[1] = v.fogColor[1]; u.fog[2] = v.fogColor[2]; u.fog[3] = std::max(v.fogDensity, 0.0f);
     {
-        static const std::array<float, 136> noLights{};
+        static const std::array<float, 332> noLights{};
         std::array<float, 136> gp{};
         if (u.lights[1] > 0.5f) std::copy(scene.dynamicGiBlock.begin(), scene.dynamicGiBlock.end(), gp.begin());
         if (u.lights[2] > 0.5f) std::copy(scene.probeBlock.begin(), scene.probeBlock.end(), gp.begin() + 36);

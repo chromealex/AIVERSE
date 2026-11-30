@@ -611,6 +611,7 @@ gfx::TextureHandle LightSystem::prepareUniforms() {
     const float4 zero{};
     std::memcpy(u_.gridOrigin,grid?&gridOrigin_:&zero,sizeof(float4));
     std::memcpy(u_.gridSize,grid?&gridSize_:&zero,sizeof(float4));
+    interior_volume::pack(interiorVolumes_,u_.interiorInfo,u_.interior);
     return grid ? staticGrid_ : useMap ? map_ : black_;
 }
 

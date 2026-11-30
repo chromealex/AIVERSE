@@ -2031,6 +2031,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const float seed = float(frame_ % 61) * 0.173f;
 
     // Atmosphere contributes to the HDR scene before exposure, motion and temporal resolve.
+    dev.setGpuPassLabel("post.sky");
     if(skySettings_.enabled&&hdrFrame_) {
         const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if(skyEpoch_<0)skyEpoch_=now;
@@ -2041,6 +2042,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             scene=skyTarget;++stats_.passes;++stats_.effects;
         } else if(!sky_.lastError().empty())error_=sky_.lastError();
     }
+    dev.setGpuPassLabel("post.fog");
     if(fogSettings_.enabled&&hdrFrame_) {
         const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if(fogEpoch_<0)fogEpoch_=now;
@@ -2053,6 +2055,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
 
     // SpectraFX (or another world-space radiance owner) contributes before
     // exposure/bloom/tonemap. PRISMA only schedules and validates the output.
+    dev.setGpuPassLabel("post.spectra");
     if(contribution&&hdrFrame_){
         const auto result=contribution(dev,f,scene.tex,depthFor(set,w,h));
         gfx::TextureInfo info{};
@@ -2062,11 +2065,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }else error_="External HDR scene contribution rejected; retaining scene color";
     }
 
+    dev.setGpuPassLabel("post.compositor");
     if (settings_.compositor) {
         scene = runCompositor(set, scene, *settings_.compositor, compositorInputs, flip, effectReport.compositorPasses);
         if (effectReport.compositorPasses) ++stats_.effects;
     }
 
+    dev.setGpuPassLabel("post.ssao_ssr");
     // ---- 2026-11-22: screen-space AO and reflections change scene radiance, so they
     // run before exposure metering, motion blur, DoF and bloom. Depth is sampled
     // (the scene pass has ended); every pass attaches its own scratch depth.
@@ -2523,6 +2528,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         resetAutoExposure(viewId_);
     }
 
+    dev.setGpuPassLabel("post.exposure");
     // ---- Stage 23: GPU-only HDR eye adaptation (linear scene -> log luminance
     // pyramid -> 1x1 exposure ping-pong). The 1x1 multiplier is applied in
     // composite BEFORE tone mapping; never post-process UI/HUD.
@@ -2733,6 +2739,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         resetAutoExposure(viewId_);
     }
 
+    dev.setGpuPassLabel("post.velocity_motion");
     // ---- Stage 42: one camera/object velocity pass feeds both HDR temporal
     // reconstruction and shutter blur. Temporal history is keyed by viewId,
     // not shared by same-resolution Scene/Game cameras.
@@ -2861,6 +2868,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 motionEffect->get("reactiveTapRejection") > 0.001f;
         }
     }
+    dev.setGpuPassLabel("post.dof");
     // ---- Depth of Field: camera-linear focus plane (metricFocus)
     // while preserving the existing device-depth result for old profiles.
     // The scene depth texture must NEVER be attached for depth writes while
@@ -2926,6 +2934,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
     }
 
+    dev.setGpuPassLabel("post.fxaa");
     // ---- FXAA: the composite reads the anti-aliased image instead of the scene
     const PrismaEffect* smaaEffect = find(PrismaType::Smaa);
     const bool smaaWanted = smaaEffect && program(kSmaaEdge).valid() && program(kSmaaWeight).valid() &&
@@ -2997,6 +3006,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         } // valid SDR FXAA attachments only
     }
 
+    dev.setGpuPassLabel("post.temporal");
     // Native-output temporal reconstruction runs after shutter blur and DoF
     // but BEFORE bloom, lens flare/streaks/halation, tilt-shift and sun
     // shafts: those read `src`, and reading the unresolved (jittered, noisy)
@@ -3097,6 +3107,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
     }
 
+    dev.setGpuPassLabel("post.bloom");
     // ---- bloom: prefilter -> dual-filter down chain -> up chain
     gfx::TextureHandle bloomTex;
     float bloomNorm = 1;
@@ -3326,6 +3337,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
     }
 
+    dev.setGpuPassLabel("post.lens");
     // ---- 2026-11-22: lens flare ghosts, anamorphic streaks, halation. Each takes its own
     // bright pass of the current image and is added in the final composite (HDR: before
     // tone mapping), so lens dirt can modulate flare and bloom together.
@@ -3401,6 +3413,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
     }
 
+    dev.setGpuPassLabel("post.tiltShift");
     // ---- tilt-shift: downsample + one separable gaussian (H, V)
     gfx::TextureHandle tiltTex;
     const PrismaEffect* tilt = find(PrismaType::TiltShift);
@@ -3486,6 +3499,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
     }
 
+    dev.setGpuPassLabel("post.sunShafts");
     // ---- sun shafts: from the sun on screen, or (top-down RTS cameras rarely see the sun) from a point
     // just past the screen edge in the direction the sunlight comes from
     gfx::TextureHandle shaftTex;
@@ -3591,6 +3605,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
     }
 
+    dev.setGpuPassLabel("post.upscaler");
     // ---- External temporal upscaler (dlss effect). Runs instead of the canonical
     // temporal resolve; on any failure the composite presents the jittered internal
     // image unjittered (graphFrame.zw) at the bilinear upscale, like the TAA fallback.
@@ -3665,6 +3680,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     motionView.objectVelocity={};
     motionView.reactiveMask={};
 
+    dev.setGpuPassLabel("post.composite");
     // ---- composite into the caller's pass (left open)
     CompositeU u{};
     const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();

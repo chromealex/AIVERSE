@@ -30,7 +30,7 @@ struct BenchSplash {
     bool textReady=false, active=false;
     Clock::time_point origin=Clock::now();
     std::string framesDir;      // --splash-frames
-    int frameNo=0, captured=0;
+    int frameNo=0, captured=0, after=0;   // after: walking frames captured after the fade
     bool capturePending=false, readable=false;
 
     static splash::Boot::Mode mode(const Options& o) {
@@ -126,21 +126,24 @@ struct BenchSplash {
 
     void frame(gfx::Device& d,Bench& bench,double dt) {
         const bool booting=boot.booting();
+        const char* phase=boot.loading()?"load":boot.fading()?"fade":"walk";
         boot.frame(d,dt);
-        if(booting)captureFrame(d);
+        // loading: every 8th frame; the fade: every frame; then 180 walking frames, every 3rd
+        if(booting)captureFrame(d,phase,boot.loading()?8:1);
+        else if(after<180){++after;captureFrame(d,phase,3);}
         else if(readable&&!capturePending){d.setScreenReadable(false);readable=false;}
         if(!boot.booting()&&textReady){text.shutdown();textReady=false;}   // faded out: the overlay is gone
         (void)bench;
     }
     // --splash-frames: one frame at a time (a single capture slot), downscaled to <= 960 px wide; the file name
     // carries the frame number, milliseconds since start, the boot phase, the step and the shown progress.
-    void captureFrame(gfx::Device& d) {
+    void captureFrame(gfx::Device& d,const char* phase,int every) {
         ++frameNo;
-        if(framesDir.empty()||capturePending||captured>=600)return;
+        if(framesDir.empty()||capturePending||captured>=900||frameNo%every!=0)return;
         capturePending=true;
         char name[160];
         std::snprintf(name,sizeof name,"%05d_%06dms_%s_s%d_p%03d.ppm",frameNo,int(ms(origin,Clock::now())),
-                      boot.loading()?"load":"fade",boot.step(),int(std::round(boot.shownProgress()*100.f)));
+                      phase,boot.step(),int(std::round(boot.shownProgress()*100.f)));
         const auto path=std::filesystem::path(framesDir)/name;
         d.captureNextFrame([this,path](int w,int h,std::vector<uint8_t> px){
             capturePending=false;

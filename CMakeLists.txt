@@ -4055,6 +4055,11 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     target_include_directories(aiverse_static_light_grid_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     aiverse_keep_test_asserts(aiverse_static_light_grid_test)
     add_test(NAME static_light_grid COMMAND aiverse_static_light_grid_test)
+    add_executable(aiverse_interior_volumes_test tests/render/InteriorVolumes.cpp)   # occluded hemisphere ambient
+    target_include_directories(aiverse_interior_volumes_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_interior_volumes_test PRIVATE aiverse_engine)
+    aiverse_keep_test_asserts(aiverse_interior_volumes_test)
+    add_test(NAME interior_volumes COMMAND aiverse_interior_volumes_test)
     add_executable(aiverse_walk_controls_test tests/render/WalkControls.cpp)   # renderbench --walk time of day + light switches
     target_include_directories(aiverse_walk_controls_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_walk_controls_test PRIVATE aiverse_engine aiverse_models)   # WalkSwitchBindings: render::Model

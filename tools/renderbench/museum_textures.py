@@ -154,7 +154,8 @@ FLOOR_TILE = 4.0                  # metres per floor tile (world-planar UVs: uv 
 
 def polished_floor(size=2048):
     """Polished concrete without baked wear: soft clouds, fine aggregate, smooth gloss variation.
-    Roughness stays in 0.17..0.32 so screen-space reflections never flip on/off in patches."""
+    Roughness stays in 0.30..0.42 (real polished concrete: a soft sheen, not a mirror) and never crosses
+    a reflection cut-off in patches."""
     big = _noise(size, size, 3, 2, base=1024)
     mid = _noise(size, size, 4, 10, base=1024)
     fine = ms.fbm(size, 3, 140)
@@ -164,7 +165,7 @@ def polished_floor(size=2048):
     lin = 0.072 + 0.03 * big + 0.018 * mid + 0.008 * fine + 0.016 * light - 0.01 * dark
     rgb = np.stack([lin * 1.0, lin * 0.98, lin * 0.95], -1)
     gloss = _noise(size, size, 3, 3, base=1024)
-    rough = np.clip(0.19 + 0.08 * gloss + 0.03 * fine + 0.02 * dark, 0.17, 0.32)
+    rough = np.clip(0.31 + 0.08 * gloss + 0.03 * fine + 0.02 * dark, 0.3, 0.42)
     height = 0.15 * mid + 0.08 * fine - 0.12 * dark
     mm = FLOOR_TILE * 1000 / size
     return (_save("floor_albedo.png", ms.srgb(rgb)), _save("floor_orm.png", np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], -1)),
