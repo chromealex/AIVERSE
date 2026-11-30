@@ -2,7 +2,7 @@
 #undef NDEBUG
 #endif
 // CPU oracle and recording RHI. This test never executes the GPU shaders.
-#include "engine/render/MacroGpuScreen.h"
+#include "engine/render/MacroTileReplay.h"
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -17,7 +17,7 @@ using namespace aiverse::render::macro;
 namespace {
 bool near(float a,float b){return std::abs(a-b)<1e-6f;}
 
-class RecordingDevice final:public gfx::Device {
+class RecordingDevice:public gfx::Device {
 public:
     gfx::DeviceInfo meta{gfx::Backend::Metal,true,false,"MACRO recording"};
     std::string error;
@@ -189,6 +189,134 @@ void recordingTileResolve(gfx::Backend backend){
     assert(evaluator.shutdown(dev)&&dev.destroyed==1&&dev.buffers.size()==2);
     dev.destroyBuffer(src);dev.destroyBuffer(dst);
 }
+// Records the actual encoder boundaries, descriptors and compute order.
+// It does not execute raster or compute shaders.
+class ReplayDevice final:public RecordingDevice {
+public:
+    enum Kind { Capture, Resolve, Composite };
+    std::map<uint32_t,gfx::TextureInfo> textures;
+    std::map<uint32_t,Kind> kinds;
+    std::vector<gfx::RenderTargetPassDesc> passes;
+    std::vector<Kind> operations;
+    gfx::Rect viewport{};
+    GpuTileCaptureParams tileParams{};
+    Kind kind=Capture;
+    bool rasterOpen=false;
+    uint32_t closedPasses=0;
+    bool supportsStorageTexture(gfx::PixelFormat f,gfx::TextureDimension d)const override{
+        return f==gfx::PixelFormat::RGBA16F&&d==gfx::TextureDimension::Texture2D;
+    }
+    bool supportsRenderTargetPasses()const override{return true;}
+    gfx::TextureHandle createTexture(const gfx::TextureDesc& d)override{
+        const gfx::TextureHandle h{next++};textures[h.id]={d.width,d.height,d.format};return h;
+    }
+    bool textureInfo(gfx::TextureHandle h,gfx::TextureInfo& out)const override{
+        const auto i=textures.find(h.id);if(i==textures.end())return false;
+        out=i->second;return true;
+    }
+    void destroyTexture(gfx::TextureHandle h)override{textures.erase(h.id);}
+    gfx::ComputeHandle createCompute(const gfx::ComputeDesc& d)override{
+        const std::string label=d.label;
+        const Kind k=label.find("composition")!=std::string::npos?Composite:
+            label.find("capture")!=std::string::npos?Capture:Resolve;
+        assert(d.vulkanLayout==(k==Resolve?gfx::VulkanComputeLayout::BufferPushConstants:
+            gfx::VulkanComputeLayout::TextureResources));
+        const gfx::ComputeHandle h{next++};kinds[h.id]=k;++created;return h;
+    }
+    bool beginCompute(gfx::ComputeHandle h)override{
+        assert(!rasterOpen);kind=kinds.at(h.id);return RecordingDevice::beginCompute(h);
+    }
+    void setComputeTexture(int slot,gfx::TextureHandle h)override{
+        assert(open&&slot>=0&&slot<8&&textures.count(h.id));
+    }
+    bool bindComputeStorageTexture(int slot,gfx::TextureHandle h)override{
+        assert(open&&kind==Composite&&slot==0&&textures.count(h.id));return true;
+    }
+    void setComputeUniforms(const void* data,size_t n)override{
+        if(kind==Resolve){RecordingDevice::setComputeUniforms(data,n);return;}
+        assert(open&&n==sizeof(tileParams));std::memcpy(&tileParams,data,n);
+    }
+    bool dispatchChecked(uint32_t x,uint32_t y=1)override{
+        assert(open&&!rasterOpen&&y==1);
+        operations.push_back(kind);
+        if(kind==Resolve)return RecordingDevice::dispatchChecked(x,y);
+        const uint32_t pixels=tileParams.tile[0]*tileParams.tile[1];
+        assert(x==(kind==Capture?pixels*tileParams.tile[2]*tileParams.tile[2]:pixels));
+        ++dispatches;return allowDispatch;
+    }
+    bool beginRenderTargets(const gfx::RenderTargetPassDesc& p)override{
+        assert(!open&&!rasterOpen&&gfx::validateRenderTargetPassDesc(p));
+        rasterOpen=true;passes.push_back(p);return true;
+    }
+    void endPass()override{assert(rasterOpen&&!open);rasterOpen=false;++closedPasses;}
+    void setViewport(const gfx::Rect& r)override{assert(rasterOpen);viewport=r;}
+};
+
+void recordingReplay(gfx::Backend backend){
+    ReplayDevice dev;dev.meta.backend=backend;
+    RenderDeviceLifetime life(dev);
+    GpuScreenEvaluator evaluator;
+    assert(evaluator.initTileCapture(dev,life.lease())&&evaluator.initResolve(dev,life.lease())&&
+           evaluator.initTileComposition(dev,life.lease()));
+    ScreenGrid grid;ScreenTile tile;
+    assert(makeTileScreenGrid(65,67,4,true,grid)&&makeScreenTile(65,67,8,4,tile));
+    const auto texture=[&](uint32_t w,uint32_t h,gfx::PixelFormat format){
+        gfx::TextureDesc d;d.width=int(w);d.height=int(h);d.format=format;d.renderTarget=true;
+        return dev.createTexture(d);
+    };
+    const auto scene=texture(65,67,gfx::PixelFormat::RGBA16F);
+    const auto depth=texture(65,67,gfx::PixelFormat::Depth);
+    TileReplayResources r;
+    r.nativeMetadata=texture(1,3,gfx::PixelFormat::RGBA32F);
+    r.nativeDepth=texture(1,3,gfx::PixelFormat::Depth);
+    r.baseColor=texture(4,12,gfx::PixelFormat::RGBA16F);
+    r.candidateColor=texture(4,12,gfx::PixelFormat::RGBA16F);
+    r.baseMetadata=texture(4,12,gfx::PixelFormat::RGBA32F);
+    r.candidateMetadata=texture(4,12,gfx::PixelFormat::RGBA32F);
+    r.sampleDepth=texture(4,12,gfx::PixelFormat::Depth);
+    gfx::BufferDesc d;d.type=gfx::BufferType::Storage;d.size=48*sizeof(ScreenResolveSample);
+    r.samples=dev.createBuffer(d);d.size=3*sizeof(ScreenResolvedPixel);r.pixels=dev.createBuffer(d);
+    r.sceneRowZeroTop=false;r.metadataRowZeroTop=true;r.sampleRowZeroTop=false;
+    const TileCaptureKey key{dev.fence,42,65,67,8,4};
+    const float clear[4]={.25f,.5f,.75f,1.f};
+    constexpr uint64_t cost=99;
+    TileReplayBudget raster{cost,3};GpuScreenBudget compute{cost,3};
+    uint32_t callbacks=0;
+    const auto draw=[&](gfx::Device&,const TileReplayContext& ctx){
+        assert(ctx.key==key&&dev.rasterOpen&&ctx.raster.tile.id==8);
+        const bool centre=ctx.phase==TileReplayPhase::NativeCentre;
+        assert(ctx.raster.tile.samplesPerAxis==(centre?1u:4u));
+        assert(dev.viewport.w==(centre?1:4)&&dev.viewport.h==(centre?3:12));
+        ++callbacks;return true;
+    };
+    auto wrong=r;wrong.baseMetadata=wrong.candidateMetadata;
+    assert(!replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,wrong,clear,raster,compute,draw));
+    auto stale=key;stale.fence++;
+    assert(!replayMacroTile(dev,evaluator,grid,tile,stale,scene,depth,r,clear,raster,compute,draw));
+    TileReplayBudget shortRaster{cost-1,3};
+    assert(!replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,r,clear,shortRaster,compute,draw));
+    assert(!callbacks&&dev.passes.empty()&&dev.operations.empty()&&raster.remainingRasterSites==cost);
+    const auto failBase=[&](gfx::Device&,const TileReplayContext& ctx){return ctx.phase==TileReplayPhase::NativeCentre;};
+    TileReplayBudget failRaster{cost,3};
+    assert(!replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,r,clear,failRaster,compute,failBase));
+    assert(failRaster.remainingPasses==1&&failRaster.remainingRasterSites==48&&
+           dev.passes.size()==2&&dev.closedPasses==2&&!dev.rasterOpen&&dev.operations.empty());
+    assert(compute.remainingSamples==cost&&compute.remainingDispatches==3);
+    dev.passes.clear();dev.closedPasses=0;
+    assert(replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,r,clear,raster,compute,draw));
+    assert(callbacks==3&&dev.passes.size()==3&&dev.closedPasses==3&&!dev.rasterOpen&&!dev.open);
+    assert(!raster.remainingRasterSites&&!raster.remainingPasses&&!compute.remainingSamples&&!compute.remainingDispatches);
+    assert((dev.operations==std::vector<ReplayDevice::Kind>{ReplayDevice::Capture,ReplayDevice::Resolve,ReplayDevice::Composite}));
+    assert(dev.passes[0].colors[0].texture==r.nativeMetadata&&dev.passes[0].colors[0].clearColor[3]==1);
+    assert(dev.passes[1].colors[0].texture==r.baseColor&&dev.passes[1].colors[1].clearColor[0]==1);
+    assert(dev.passes[2].colors[0].texture==r.candidateColor&&dev.passes[2].colors[1].clearColor[3]==0);
+    assert(dev.tileParams.tile[3]==6); // bottom-up scene, top-down local metadata
+    float4 metadata{};
+    assert(tileReplayMetadata(0xfedcba98u,.25f,TileReplayPhase::Base,true,metadata)&&
+           metadata.x==.25f&&metadata.y==47768.f&&metadata.z==65244.f&&metadata.w==2.f);
+    assert(!tileReplayMetadata(0,.25f,TileReplayPhase::Base,true,metadata));
+    assert(evaluator.shutdown(dev)&&dev.destroyed==3&&dev.textures.size()==9&&dev.buffers.size()==2);
+}
 } // namespace
 
 int main(){
@@ -234,5 +362,6 @@ int main(){
     recording(gfx::Backend::Metal);recording(gfx::Backend::Vulkan);
     recordingResolve(gfx::Backend::Metal);recordingResolve(gfx::Backend::Vulkan);
     recordingTileResolve(gfx::Backend::Metal);recordingTileResolve(gfx::Backend::Vulkan);
+    recordingReplay(gfx::Backend::Metal);recordingReplay(gfx::Backend::Vulkan);
     return 0;
 }
