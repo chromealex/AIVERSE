@@ -20,6 +20,12 @@ consume owner revisions rather than recreating their state. Renderer3D owns
 submission and shading; reuse STRATA, RHI, material/Shader Graph and LENS.
 No genre gates. Do not assign each cosmetic grain an Entity.
 
+Canonical detail ladder, from finest to coarsest: macro3 -> macro2 -> macro1
+-> lod0 -> lod1 -> ... (or macro3 -> macro2 -> macro1 -> strata).
+macro1 is the first microgeometry level above base; macro3 is the finest.
+Use Region::detailLevel() and detailLevelName(); keep logical tier separate
+from backend representation and the existing base mesh LOD/STRATA owner.
+
 Run macro_reference and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
