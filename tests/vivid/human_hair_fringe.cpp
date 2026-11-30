@@ -99,7 +99,7 @@ void skinProfile() {
 }
 
 void shaderParity() {
-    const std::string glsl = std::string(render::kModelFS), msl = std::string(render::kModelMSL);
+    const std::string glsl = std::string(render::shaders::kModelFS), msl = std::string(render::shaders::kModelMSL);
     // The SUBSURFACE permutation still finds its anchors in the VIVID-edited model shader (skin scattering).
     std::string fs = glsl, ms = msl;
     req(render::subsurface::injectGlsl(fs) && render::subsurface::injectMsl(ms), "subsurface injection anchors intact");
@@ -144,7 +144,8 @@ void idleAlive() {
     // The original idle is unchanged when the alive options are off.
     HumanIdleFaceSettings old; old.seed = 11;
     FaceController c; req(humanIdleFace(c, 1.7f, old), "old idle"); c.snap();
-    req(c.frame().value(Channel::EyeBlinkLeft) > 0.95f && c.frame().value(Channel::BrowInnerUp) == 0, "legacy blink timing kept");
+    req(std::fabs(c.frame().value(Channel::EyeBlinkLeft) - humanIdleBlink(1.7f + humanIdleHash(11, 991u) * 6.0f)) < 1e-6f &&
+        c.frame().value(Channel::BrowInnerUp) == 0, "legacy blink timing kept");
     HumanIdleFaceSettings bad = s; bad.lidRest = 0.9f; req(!bad.valid(), "lid rest bounded");
 }
 } // namespace
