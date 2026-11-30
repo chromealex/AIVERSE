@@ -64,5 +64,19 @@ const {bakeMaterials,linear,srgb}=require('./bake_materials.cjs');
  assert.ok(red(.5,.5)<12,'pupil must remain dark');
  assert.ok(red(.58,.5)-red(.42,.5)>40,'B radial mask must not erase authored R fibers');
  assert.equal(eye.getExtras().aiverseEye.version,1);assert.equal(eye.getExtras().aiverseEye.ior,1.376);
+ // UE 5.7 companion form: hair coverage by params.alpha_stem (textures/<stem>.png), lash card material
+ // named only by face_slot, bare UE texture names (no file) ignored.
+ fs.mkdirSync(path.join(dir,'textures'),{recursive:true});
+ await sharp(source,{raw:{width:2,height:1,channels:4}}).png().toFile(path.join(dir,'textures','Card_Attribute.png'));
+ const stemDoc=new Document();const stemHair=stemDoc.createMaterial('Hair_CardMat'),stemLash=stemDoc.createMaterial('Face.001_LashMat');
+ await bakeMaterials(stemDoc,{materials:[
+  {material_name:'Hair_CardMat',kind:'hair',params:{alpha_channel:'r',alpha_stem:'Card_Attribute',ignore_gltf_map:true,roughness:.55},textures:{alpha:'Card_RootUVSeedCoverage'}},
+  {material_name:'Face.001_LashMat',kind:'face_accessory',face_slot:'eyelashes',params:{base_color:[.05,.04,.03,1],roughness:.55},textures:{alpha:'textures/Card_Attribute.png'}}
+ ]},dir,sharp);
+ assert.equal([...await sharp(stemHair.getBaseColorTexture().getImage()).raw().toBuffer()][7],128,'stem coverage R -> alpha');
+ assert.equal(stemLash.getAlphaMode(),'BLEND');assert.ok(stemLash.getBaseColorTexture(),'face_slot eyelashes baked');
+ await assert.rejects(()=>bakeMaterials(new Document(),{materials:[]},dir,sharp).then(()=>{const d=new Document();d.createMaterial('h');
+  return bakeMaterials(d,{materials:[{material_name:'h',kind:'hair',params:{alpha_stem:'../x'},textures:{}}]},dir,sharp);}),/Coverage texture missing/);
+ console.log('PASS: 5.7 alpha_stem coverage, face_slot lashes, unsafe stem rejected');
  console.log('PASS: fractional red coverage, blended lashes, shared masked hair core, cloth linear-sRGB colours, unsafe path rejection, iris contrast and matte eyelid cartilage');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -126,8 +126,12 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
    material.setBaseColorFactor([1,1,1,1]).setMetallicFactor(p.metallic||0)
     .setRoughnessFactor(p.roughness).setMetallicRoughnessTexture(null);
    mode='cloth mask + authored colours + available detail/macro/AO';
-  } else if(spec.kind==='hair'||/eyelashes/.test(material.getName())) {
-   const source=spec.kind==='hair'?await read(t.alpha_r||t.alpha):await read(t.alpha||t.basecolor);
+  } else if(spec.kind==='hair'||spec.face_slot==='eyelashes'||/eyelashes/.test(material.getName())) {
+   // UE 5.7 companion specs name the coverage atlas by stem (params.alpha_stem, textures/<stem>.png) and
+   // flag the GLB colour map as a low-resolution stand-in (ignore_gltf_map); 5.6 specs list textures.
+   const stem=typeof p.alpha_stem==='string'&&/^[\w.-]+$/.test(p.alpha_stem)?'textures/'+p.alpha_stem+'.png':null;
+   const named=x=>typeof x==='string'&&/\.png$/i.test(x)?x:null;   // bare UE names are not files
+   const source=spec.kind==='hair'?await read(named(t.alpha_r)||named(t.alpha)||stem):await read(named(t.alpha)||named(t.basecolor)||stem);
    if(!source)throw Error('Coverage texture missing: '+material.getName());
    w=source.width;h=source.height;output=Buffer.alloc(w*h*4);
    // Some exported coverage PNGs carry white RGB and the actual mask in A.
