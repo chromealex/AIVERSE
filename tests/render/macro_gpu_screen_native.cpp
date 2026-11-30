@@ -6,7 +6,7 @@
 #if defined(AIVERSE_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
-#include <array>
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -14,6 +14,7 @@
 #include <cstring>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace aiverse;
@@ -29,7 +30,8 @@ bool equalRow(const float* a,const float* b) {
     return true;
 }
 bool equalPoint(const GpuScreenPoint& a,const GpuScreenPoint& b) {
-    return equalRow(a.positionDepth,b.positionDepth)&&equalRow(a.normalDetail,b.normalDetail)&&
+    return a.normalDetail[3]==b.normalDetail[3]&&
+           equalRow(a.positionDepth,b.positionDepth)&&equalRow(a.normalDetail,b.normalDetail)&&
            equalRow(a.halfAxisX,b.halfAxisX)&&equalRow(a.halfAxisY,b.halfAxisY)&&
            equalRow(a.uvBaseDepth,b.uvBaseDepth);
 }
@@ -52,7 +54,7 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         s.dPositionDy={0,.002f,0};
         s.uv={.01f*float(i),.3f};
         s.bitangent={0,i%2?-1.f:1.f,0};
-        assert(packGpuScreenSurface(s,{.6f,0,.8f},.005f*float(i%3),
+        assert(packGpuScreenSurface(s,{0,.6f,.8f},.005f*float(i%3),
                  static_cast<DetailLevel>(1+i%3),input[i]));
     }
     // Hidden site, malformed tangent frame, out-of-frustum centre.
