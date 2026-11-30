@@ -1,0 +1,32 @@
+#pragma once
+// Conservative scene-linear colour composition. Native scene depth is never
+// written. A native centre owner is required even for uniform subsamples:
+// a thin ordinary occluder can cover the centre but miss every subsite.
+#include "MacroTileCapture.h"
+
+namespace aiverse::render::macro {
+
+// Only complete, fully covered, single-source-owner pixels with at least
+// one accepted MACRO lane can replace a native pixel. Edge/mixed-owner
+// resolve remains available to a future multisample depth-aware consumer.
+// The first record must come from the same checked capture as the resolve.
+// Native metadata is actual centre-ray provenance, not derived from tile
+// samples. It uses the same RGBA32F encoding as the base raster attachment.
+inline bool selectTileCompositeColor(const ScreenResolvedPixel& resolved,
+        const ScreenResolveSample& first,const TileRasterSample& native,
+        uint32_t rate,uint32_t expectedFirstSite) noexcept {
+    if(rate!=2&&rate!=4)return false;
+    const uint32_t lanes=rate*rate, all=(1u<<lanes)-1u;
+    if(resolved.masks[3]!=lanes||resolved.masks[1]!=all||
+       !resolved.masks[0]||(resolved.masks[0]&~all)||
+       (resolved.masks[2]&(pixelResolveComplete|pixelResolveUniformOwner))!=
+           (pixelResolveComplete|pixelResolveUniformOwner)||
+       (resolved.masks[2]&~7u)||!validResolveColor(resolved.color))return false;
+    if(!validResolveBase(first)||!(first.sites[2]&resolveSiteStamped)||
+       first.sites[0]!=expectedFirstSite||!first.owners[0]||first.owners[1])return false;
+    uint32_t owner=0;
+    return native.metadata[3]==2.f&&validResolveDepth(native.metadata[0])&&
+           decodeTileOwner(native.metadata,owner)&&owner==first.owners[0];
+}
+
+} // namespace aiverse::render::macro
