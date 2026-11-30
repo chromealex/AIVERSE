@@ -1572,3 +1572,19 @@ prepareMasked before suppressing terrain. Transition allocations are
 bounded, charged to the shared Device budget and guarded by fences and
 capture leases. Native and hardware acceptance NOT RUN. See
 docs/terrain/geometry-clipmap.md.
+
+## Terrain Control Map (stage 5a)
+
+Use engine/world/TerrainControlMap.h for opt-in fixed-spacing material
+authoring: stable 32-slot material palette, 32-bit words, expected-stamp
+transactions, dirty bounds and versioned snapshots. Keep soil elevation,
+collision and Caverns ownership separate. Never mip-filter packed IDs.
+TerrainControlMapRhi.h and TerrainControlAtlasPool.h provide dedicated
+linear RGBA8 nearest one-mip toroidal windows and fence/lease-safe partial
+uploads. On missing/failed publication keep an explicit material fallback.
+Resolve existing terrain-pbr assets using TerrainControlMaterial.h, not a
+second asset registry; use TerrainControlSamplingShaders.h for direct-array
+height blend/detiling and rebased gradients. Production Clipmap PBR/VT
+binding, phase table, Studio/MCP and actual persistence remain pending.
+Native terrain_control_map CTest authored, NOT RUN. See
+docs/terrain/geometry-clipmap.md.
