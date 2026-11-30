@@ -12,7 +12,7 @@
 #include "Model.h"
 #include "LightmapUv.h"
 #include "Subsurface.h"
-#include "MacroMaterial.h"
+#include "MacroNormalBake.h"
 #include "../data/Json.h"
 
 #include <algorithm>
@@ -429,6 +429,37 @@ private:
             return;
         }
         m.macro=profile;
+        if(profile.mode==macro::MaterialMode::Normal&&profile.maxDetail>=2){
+            // The engine applies one common transformed UV chart to PBR
+            // maps. Reject independently transformed/nonperiodic normals.
+            const auto& normalInfo=j["normalTexture"];
+            const double index=normalInfo["index"].toDouble(-1);
+            const auto& textures=doc_["textures"].items();
+            const auto& coord=normalInfo["texCoord"];
+            bool periodic=normalInfo.isObject()&&normalInfo["index"].isNumber()&&
+                index>=0&&index<double(textures.size())&&index==std::floor(index)&&
+                (!normalInfo.has("texCoord")||(coord.isNumber()&&coord.toDouble(-1)==0))&&
+                !normalInfo.has("extensions");
+            if(periodic){
+                const auto& texture=textures[size_t(index)];
+                if(texture.has("sampler")){
+                    const auto& samplers=doc_["samplers"].items();
+                    const auto& sid=texture["sampler"];
+                    const double s=sid.toDouble(-1);
+                    periodic=sid.isNumber()&&s>=0&&s<double(samplers.size())&&s==std::floor(s);
+                    if(periodic){
+                        const auto& sampler=samplers[size_t(s)];
+                        periodic=sampler.isObject()&&
+                            (!sampler.has("wrapS")||(sampler["wrapS"].isNumber()&&sampler["wrapS"].toDouble()==10497))&&
+                            (!sampler.has("wrapT")||(sampler["wrapT"].isNumber()&&sampler["wrapT"].toDouble()==10497));
+                    }
+                }
+            }
+            if(!periodic)
+                warn("material '"+m.name+"': MACRO normal bake requires a common periodic TEXCOORD_0 chart");
+            else if(!macro::prepareNormalReliefImage(*model_,m,&error))
+                warn("material '"+m.name+"': "+error+"; retaining ordinary normal shading");
+        }
     }
 
     void loadMaterials() {
