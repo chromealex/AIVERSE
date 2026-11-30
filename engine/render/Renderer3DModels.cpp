@@ -541,7 +541,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // The existing Model owns and retires the image; no per-draw upload.
     const bool macroHeight=macroDepthEligible&&!reflectionProbesBound()&&
         dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots&&
-        macro::resolvedHeightReliefTexture(*it.model,*it.mat).valid();
+        macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat).valid();
     const uint8_t macroAppearance=macroHeight?3:macroAnalytic?2:
         (macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
     if(macroApplied)*macroApplied=macroAppearance;
@@ -2273,9 +2273,25 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     uint8_t macroApplied=0;
     gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch);
+    // Resolve every depth input before changing the bound pipeline. A
+    // resource or camera failure follows the same safe fallback as a shader failure.
+    macro::AnalyticGpuParams macroDepthParams{};
+    gfx::TextureHandle macroHeightTexture;
+    bool macroDepthReady=true;
+    if(ph.valid()&&macroApplied>=2){
+        const auto cameraView=cam_.view();
+        const float3 toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
+        if(macroApplied==3){
+            macroHeightTexture=macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat);
+            macroDepthReady=macroHeightTexture.valid()&&
+                macro::packHeightReliefGpu(it.mat->macro,toward,cam_.ortho,clipDepthZeroToOne(),macroDepthParams);
+        }else{
+            macroDepthReady=macro::packAnalyticGpu(it.mat->macro,toward,cam_.ortho,clipDepthZeroToOne(),macroDepthParams);
+        }
+    }
     // A missing optional analytical depth shader retries colour-only, then
     // the original base route. Never lose source coverage on shader failure.
-    if(!ph.valid()&&macroApplied>=2)
+    if(macroApplied>=2&&(!ph.valid()||!macroDepthReady))
         ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,false);
     if(!ph.valid()&&macroApplied)
         ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,false,&macroApplied);
@@ -2293,15 +2309,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // changed the texture/uniform state. Always refresh this opt-in borrow.
     const Material& mt = *it.mat;
     if(macroApplied>=2){
-        macro::AnalyticGpuParams params;
-        const auto cameraView=cam_.view();
-        const float3 toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
-        if(macroApplied==3){
-            const auto height=macro::resolvedHeightReliefTexture(*it.model,mt);
-            if(!height.valid()||!macro::packHeightReliefGpu(mt.macro,toward,cam_.ortho,clipDepthZeroToOne(),params))return false;
-            dev_->setTexture(macro::heightReliefTextureSlot,height);
-        }else if(!macro::packAnalyticGpu(mt.macro,toward,cam_.ortho,clipDepthZeroToOne(),params))return false;
-        dev_->setUniforms(6,&params,sizeof(params));
+        if(macroApplied==3)dev_->setTexture(macro::heightReliefTextureSlot,macroHeightTexture);
+        dev_->setUniforms(6,&macroDepthParams,sizeof(macroDepthParams));
     }else if(macroApplied==1){
         macro::AppearanceGpuParams params;
         // UVs are the material chart; identical instances intentionally share
