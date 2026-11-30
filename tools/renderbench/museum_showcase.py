@@ -1046,7 +1046,7 @@ def build(with_strata=True):
                      target=to_world(R_OUT, 2 * RISE + 3.6, 0.0, 0.0), fovYDegrees=62),
                 dict(name="Oculus", eye=[2.5, ROOF_TOP + 1.65, 7.6], target=[-1.5, ROOF_TOP + 0.5, -2.0], fovYDegrees=66), cam6]
     # Review: the deck at a grazing angle towards the ranges (puddle reflections, masked planar mirror).
-    extra_cameras.append(dict(name="Roof-Puddles", eye=A.polar(10.6, a_eye + 1.4, ROOF_TOP + 1.2),
+    cameras.append(dict(name="Roof-Puddles", eye=A.polar(10.6, a_eye + 1.4, ROOF_TOP + 1.2),
                               target=A.polar(-60.0, a_eye + 1.4, ROOF_TOP + 4.0), fovYDegrees=62))
     room_marks.append(("end", len(lights), len(arch.objects), len(detail.objects)))
 
