@@ -1,5 +1,5 @@
 #include "MacroAppearance.h"
-#include "MacroAppearanceShared.h"
+#include "MacroAnalytic.h"
 #include <algorithm>
 #include <cmath>
 
@@ -38,10 +38,8 @@ float channel(float base,double delta){
     return float(double(base)+std::min(double(base),1.0-double(base))*std::clamp(delta,-1.0,1.0));
 }
 
-} // namespace
-
-bool evaluateAppearance(const MaterialProfile& profile,const AppearanceSample& s,
-                        AppearanceResult& out){
+bool evaluateField(const MaterialProfile& profile,const AppearanceSample& s,
+                   uint32_t seed,AppearanceResult& out){
     if(!validMaterialProfile(profile)||!unit(s.baseLinear.x)||!unit(s.baseLinear.y)||
        !unit(s.baseLinear.z)||!unit(s.mask)||!std::isfinite(s.uMetres)||
        !std::isfinite(s.vMetres)||!std::isfinite(s.footprintMetres)||s.footprintMetres<0||
@@ -57,7 +55,6 @@ bool evaluateAppearance(const MaterialProfile& profile,const AppearanceSample& s
         normalizer+=amplitude;amplitude*=p.persistence;scale*=.5;
     }
     double sums[3]{};
-    const uint32_t seed=appearanceSeed(profile.grain.seed,s.domainKey);
     scale=p.firstScaleMetres;amplitude=1;
     for(uint32_t i=0;i<p.maxOctaves&&scale>=p.minScaleMetres;++i){
         // Keep only frequencies the footprint can resolve. A smooth fade
@@ -81,5 +78,46 @@ bool evaluateAppearance(const MaterialProfile& profile,const AppearanceSample& s
                      channel(s.baseLinear.y,sums[1]*gain),
                      channel(s.baseLinear.z,sums[2]*gain)};
     out=next;return true;
+}
+} // namespace
+
+bool evaluateAppearance(const MaterialProfile& profile,const AppearanceSample& s,
+                        AppearanceResult& out){
+    return evaluateField(profile,s,appearanceSeed(profile.grain.seed,s.domainKey),out);
+}
+
+bool evaluateGrainAppearance(const MaterialProfile& profile,const AppearanceSample& s,
+                             const AnalyticHit& hit,AppearanceResult& out){
+    AppearanceResult chart;
+    const uint32_t parent=appearanceSeed(profile.grain.seed,s.domainKey);
+    if(!evaluateField(profile,s,parent,chart))return false;
+    const auto& p=profile.appearance;
+    if(!hit.hit||!analyticSurfaceEnabled(profile)||!appearanceEnabled(profile)||
+       s.detail!=DetailLevel::Macro3||s.mask==0||p.grainMix==0){
+        out=chart;return true;
+    }
+    if(!unit(hit.visibility)||!std::isfinite(hit.localMetres.x)||
+       !std::isfinite(hit.localMetres.y)||!std::isfinite(hit.localFootprintMetres)||
+       hit.localFootprintMetres<0)return false;
+    if(hit.visibility==0){out=chart;return true;}
+    const uint32_t seed=grainAppearanceSeed(parent,hit.cellU,hit.cellV);
+    AppearanceResult local;
+    local.baseLinear=s.baseLinear;
+    if(p.grainTint<1.f){
+        auto localSample=s;
+        localSample.uMetres=hit.localMetres.x;localSample.vMetres=hit.localMetres.y;
+        localSample.footprintMetres=hit.localFootprintMetres;
+        if(!evaluateField(profile,localSample,seed,local))return false;
+    }
+    const double mono=hashValue(seed,0,0,0);
+    const auto pigment=[&](float base,uint32_t ch){
+        return channel(base,blend(mono,hashValue(seed,0,0,ch),p.chroma)*p.strength*s.mask);
+    };
+    const float3 tinted{pigment(s.baseLinear.x,1),pigment(s.baseLinear.y,2),pigment(s.baseLinear.z,3)};
+    const auto grain=lerp(local.baseLinear,tinted,p.grainTint);
+    chart.baseLinear=lerp(chart.baseLinear,grain,p.grainMix*hit.visibility);
+    chart.evaluatedBands+=local.evaluatedBands;
+    chart.precisionLimited|=local.precisionLimited;
+    out=chart;return true;
 }
 } // namespace aiverse::render::macro
