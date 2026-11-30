@@ -93,13 +93,6 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     // Bound the swept candidate rectangle BEFORE casting or tracing.
     // The full substrate is retained on exhaustion, never a partial winner.
     float total=shape.w/grain.x;
-    float limit=min(maxRay,total/dir.z);
-    vec2 travel=dir.xy*limit;
-    if(!macroFinite2(travel)||max(abs(travel.x),abs(travel.y))>64.0)return result;
-    lo=ivec2(floor(min(frac,frac+travel)-0.5));
-    hi=ivec2(floor(max(frac,frac+travel)+0.5));
-    ivec2 span=hi-lo+ivec2(1);
-    if(span.x*span.y>64)return result;
     ivec2 heightSize=textureSize(heightTex,0);
     if(heightSize.x<2||heightSize.y<2||heightSize.x>512||heightSize.y>512)return result;
     vec2 heightLattice=uv*vec2(heightSize);
@@ -108,6 +101,15 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     float chartFp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625);
     float heightFade=1.0-smoothstep(0.25,1.0,chartFp*max(pitchInv.x,pitchInv.y));
+    // Limit work to the faded height envelope plus the visible grain radius.
+    float reachable=min(total,total*heightFade+baseH);
+    float limit=min(maxRay,reachable/dir.z);
+    vec2 travel=dir.xy*limit;
+    if(!macroFinite2(travel)||max(abs(travel.x),abs(travel.y))>64.0)return result;
+    lo=ivec2(floor(min(frac,frac+travel)-0.5));
+    hi=ivec2(floor(max(frac,frac+travel)+0.5));
+    ivec2 span=hi-lo+ivec2(1);
+    if(span.x*span.y>64)return result;
 #endif
     vec3 bestN=vec3(0.0,0.0,1.0);
     ivec2 bestCell=ivec2(0);
@@ -295,13 +297,6 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     // Bound the swept candidate rectangle BEFORE casting or tracing.
     // The full substrate is retained on exhaustion, never a partial winner.
     float total=shape.w/grain.x;
-    float limit=min(maxRay,total/dir.z);
-    float2 travel=dir.xy*limit;
-    if(!macroFinite2(travel)||max(abs(travel.x),abs(travel.y))>64.0f)return result;
-    lo=int2(floor(min(frac,frac+travel)-0.5f));
-    hi=int2(floor(max(frac,frac+travel)+0.5f));
-    int2 span=hi-lo+int2(1);
-    if(span.x*span.y>64)return result;
     int2 heightSize=int2(heightTex.get_width(),heightTex.get_height());
     if(heightSize.x<2||heightSize.y<2||heightSize.x>512||heightSize.y>512)return result;
     float2 heightLattice=uv*float2(heightSize);
@@ -310,6 +305,15 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float chartFp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625f);
     float heightFade=1.0f-smoothstep(0.25f,1.0f,chartFp*max(pitchInv.x,pitchInv.y));
+    // Limit work to the faded height envelope plus the visible grain radius.
+    float reachable=min(total,total*heightFade+baseH);
+    float limit=min(maxRay,reachable/dir.z);
+    float2 travel=dir.xy*limit;
+    if(!macroFinite2(travel)||max(abs(travel.x),abs(travel.y))>64.0f)return result;
+    lo=int2(floor(min(frac,frac+travel)-0.5f));
+    hi=int2(floor(max(frac,frac+travel)+0.5f));
+    int2 span=hi-lo+int2(1);
+    if(span.x*span.y>64)return result;
 #endif
     float3 bestN=float3(0.0f,0.0f,1.0f);
     int2 bestCell=int2(0);
