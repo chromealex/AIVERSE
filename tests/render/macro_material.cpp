@@ -229,6 +229,13 @@ int main(){
     assert(prepareMaterialRelief(*model,model->materials[0],result)&&result.explicitHeight);
     assert(near(result.heights[0],model->materials[0].macro.maxDisplacementMetres));
     assert(mergeStaticPrimitives(*model,{}).reason=="MACRO surface identity");
+    model=importMaterial(R"({"normalTexture":{"index":0},"extras":{"aiverseMacro":{"version":1,"mode":"granular","tileMetres":[0.2,0.2]}}})",warnings);
+    assert(model&&model->materials[0].macro.mode==MaterialMode::Granular);
+    const auto& importedGrains=model->materials[0];
+    assert(importedGrains.macro.heightTex==-1&&importedGrains.macroDerivedHeightTex>=0);
+    assert(model->images[size_t(importedGrains.macroDerivedHeightTex)].macroNormalRelief);
+    assert(analyticSurfaceEnabled(importedGrains.macro)&&heightReliefMaterialEnabled(importedGrains));
+
     model=importMaterial(R"({"extras":{"aiverseMacro":{"version":1,"mode":"normal","tileMetres":[0.2,0.2]}}})",warnings);
     assert(model&&model->materials[0].macro.mode==MaterialMode::Off&&!warnings.empty());
     assert(!prepareMaterialRelief(*model,model->materials[0],result));
