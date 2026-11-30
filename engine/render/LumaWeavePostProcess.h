@@ -316,6 +316,12 @@ public:
         downstream_.acceptMotionReactiveMask(input);
     }
     bool linearScene() const override {return downstream_.linearScene();}
+    void requestMacroTileComposition(bool enabled) override {
+        downstream_.requestMacroTileComposition(enabled);
+    }
+    gfx::TextureHandle macroTileCompositionTarget() const override {
+        return downstream_.macroTileCompositionTarget();
+    }
     bool screenReflectionRay(float& maxDistance,float& thickness,int& steps) const override {
         return downstream_.screenReflectionRay(maxDistance,thickness,steps);
     }
