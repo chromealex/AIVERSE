@@ -9,6 +9,7 @@
 // to that SAME command buffer. Outside this case use confirmedOutput().
 // Mutations/resizing/destruction are refused while a batch is in flight.
 #pragma once
+#include <cstdlib>
 #include "LumaWeaveGpuPacket.h"
 #include "LumaWeaveFullscreenMetalShader.h"
 #include "LumaWeavePbrMetalShader.h"
@@ -116,7 +117,11 @@ public:
                 luma_vk::kDenoisePbr,"LumaWeave GGX surface-normal temporal resolve"});
             if(!pbrDenoise.valid()){dev.destroyCompute(pbr);pbr={};}
         }
-        dev_=&dev;vulkan_=backend==gfx::Backend::Vulkan;direct_=direct;denoise_=denoise;
+        dev_=&dev;vulkan_=backend==gfx::Backend::Vulkan;
+        // Metal: one queue, tracked resources, command buffers retain what they bind. GPU work therefore
+        // runs in submission order and a later frame's dispatch may read the slot an earlier, still
+        // running dispatch writes: the CPU need not wait for it (AIVERSE_LUMA_QUEUE_ORDERED=0: the old wait).
+        {const char* q=std::getenv("AIVERSE_LUMA_QUEUE_ORDERED");queueOrdered_=backend==gfx::Backend::Metal&&!(q&&*q=='0');}direct_=direct;denoise_=denoise;
         pbr_=pbr;pbrDenoise_=pbrDenoise;settings_=settings;
         const uint32_t marker=kMarker;
         marker_=allocate(sizeof marker,&marker);
@@ -501,7 +506,12 @@ public:
 
     Completion poll() {
         Completion result;
-        if(pending_ && pendingFence_ && dev_->gpuCompletedFence()>=pendingFence_) {
+        // Queue-ordered backend (Metal): a submitted dispatch is complete for every LATER GPU command (same
+        // queue, hazard tracked), so it becomes the confirmed history now instead of when the CPU sees its
+        // fence. Without this the host waited for the GPU every frame with moving lights (CPU/GPU serialized).
+        // Only after its own frame was submitted (pendingFence_ < next fence), never within that frame.
+        const bool queueDone=queueOrdered_ && pending_ && pendingFence_ && dev_->gpuSubmissionFence()>pendingFence_;
+        if(pending_ && pendingFence_ && (queueDone || dev_->gpuCompletedFence()>=pendingFence_)) {
             pending_->success.store(dev_->gpuHealthy(),std::memory_order_release);
             pending_->ready.store(true,std::memory_order_release);
         }
@@ -583,7 +593,7 @@ private:
     }
 
     gfx::Device* dev_=nullptr;
-    bool vulkan_=false;
+    bool vulkan_=false,queueOrdered_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
     gfx::TextureHandle raw_{},filtered_[2]{},normalDepth_[2]{};
     gfx::BufferHandle marker_{},lightBuffer_{},clusterBuffer_{},

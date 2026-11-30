@@ -491,6 +491,12 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // Surface G-buffer MRT permutation: only inside Renderer3D's split opaque model pass.
     const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : 1) : 0;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
+    if(!warmingPipelines_ && giPhase) {   // pass variants rendered once are warmed for every later model
+        warmVariants_.materialCapture |= lumaMaterialCapture_ && !lumaSurfaceCapture_;
+        warmVariants_.surfaceCapture |= lumaSurfaceCapture_;
+        warmVariants_.surfaceGBuffer |= gbufferMrt != 0;
+        warmVariants_.specularGBuffer |= gbufferMrt == 2;
+    }
     const bool lightmap = giPhase && it.gi == 1, probes = giPhase && it.gi == 2;
     // Subsurface block (Subsurface.h): its own permutation, injected into the colour passes only.
     const uint8_t subsurface = giPhase && !materialCapture && subsurfaceShaderActive(*it.mat) ? 1 : 0;
@@ -895,6 +901,23 @@ Renderer3D::warmModelPipelinesChecked(
         }
     };
     const auto& mats = materials ? *materials : model.materials;
+    // Pass contexts (PipelineWarmVariants): the renderer's flags are set as inside that pass, restored after.
+    const bool savedMaterial=lumaMaterialCapture_,savedSurface=lumaSurfaceCapture_,savedMrt=surfaceGBufferPass_,savedSpecular=specularGBufferPass_;
+    struct Restore { Renderer3D& r; bool m,s,g,sp; ~Restore(){r.lumaMaterialCapture_=m;r.lumaSurfaceCapture_=s;r.surfaceGBufferPass_=g;r.specularGBufferPass_=sp;r.warmProbeVariant_=false;} }
+        restore{*this,savedMaterial,savedSurface,savedMrt,savedSpecular};
+    struct Context { bool material, surface, mrt, specular, probes; };
+    std::vector<Context> contexts;
+    const bool probesConfigured = reflectionProbesEnabled_ && !reflectionProbes_.empty() && matQuality_ != MaterialQuality::Low;
+    for (bool probes : {false, true}) {
+        if (probes && !probesConfigured) continue;
+        contexts.push_back({savedMaterial, savedSurface, savedMrt, savedSpecular, probes});
+        if (warmVariants_.surfaceGBuffer) contexts.push_back({false, false, true, false, probes});
+        if (warmVariants_.specularGBuffer) contexts.push_back({false, false, true, true, probes});
+    }
+    if (warmVariants_.materialCapture) contexts.push_back({true, false, false, false, false});
+    if (warmVariants_.surfaceCapture) contexts.push_back({false, true, false, false, false});
+    for (const auto& c : contexts) {
+    lumaMaterialCapture_=c.material;lumaSurfaceCapture_=c.surface;surfaceGBufferPass_=c.mrt;specularGBufferPass_=c.specular;warmProbeVariant_=c.probes;
     bool lod = false, palette = false;
     for (const auto& mesh : model.meshes) {
         lod |= !mesh.lods.empty();
@@ -921,6 +944,7 @@ Renderer3D::warmModelPipelinesChecked(
             }
         }
     }
+    }   // contexts
     return warmingFailed_ ? PipelineWarmStatus::Failed :
            warmingPending_ ? PipelineWarmStatus::Pending :
                              PipelineWarmStatus::Ready;

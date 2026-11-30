@@ -15,6 +15,9 @@
 #include "../data/Json.h"
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
+#include <vector>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -271,9 +274,43 @@ private:
     }
 
     // One Model image per glTF texture (image + sampler). Decoded images are cached.
+    // Embedded images (bufferView / data URI: no reader callback involved) decode in parallel on worker
+    // threads; the result is identical to the sequential path (same decoder, same bytes). External files
+    // keep the sequential path (the caller's reader need not be thread-safe).
+    void decodeEmbeddedParallel(std::map<int, Image>& decoded) {
+        std::vector<int> sources;
+        for (const auto& t : doc_["textures"].items()) {
+            const int src = inum(t["source"]);
+            if (src < 0 || std::find(sources.begin(), sources.end(), src) != sources.end()) continue;
+            const Json& im = doc_["images"][size_t(src)];
+            if (im.has("bufferView") || im.getStr("uri").rfind("data:", 0) == 0) sources.push_back(src);
+        }
+        if (sources.size() < 2) return;
+        struct Slot { Image img; std::string bytes; bool ok = false, bytesOk = false; };
+        std::vector<Slot> slots(sources.size());
+        for (size_t i = 0; i < sources.size(); ++i) {   // bytes on this thread (buffer views / base64)
+            const Json& im = doc_["images"][size_t(sources[i])];
+            const std::string uri = im.getStr("uri");
+            slots[i].img.name = uri.empty() ? "#" + std::to_string(sources[i]) : uri;
+            if (im.has("bufferView")) { View v = view(inum(im["bufferView"])); slots[i].bytes.assign(reinterpret_cast<const char*>(v.p), v.len); slots[i].bytesOk = true; }
+            else { const size_t comma = uri.find(','); slots[i].bytesOk = comma != std::string::npos && base64(uri, comma + 1, slots[i].bytes); }
+        }
+        std::atomic<size_t> next{0};
+        const unsigned workers = std::max(1u, std::min<unsigned>(unsigned(sources.size()), std::min(8u, std::thread::hardware_concurrency())));
+        auto run = [&] { for (size_t i; (i = next.fetch_add(1)) < slots.size();) if (slots[i].bytesOk) slots[i].ok = decodeImage(slots[i].bytes, slots[i].img); };
+        std::vector<std::thread> pool;
+        for (unsigned w = 1; w < workers; ++w) pool.emplace_back(run);
+        run();
+        for (auto& t : pool) t.join();
+        for (size_t i = 0; i < sources.size(); ++i) {
+            if (slots[i].ok) decoded.emplace(sources[i], std::move(slots[i].img));
+            // failures fall through to the sequential path, which reports them exactly as before
+        }
+    }
     void loadTextures() {
         const auto& texs = doc_["textures"].items();
         std::map<int, Image> decoded;
+        decodeEmbeddedParallel(decoded);
         for (size_t i = 0; i < texs.size(); ++i) {
             const Json& t = texs[i];
             int src = inum(t["source"]);

@@ -1703,10 +1703,17 @@ public:
     }
 
     // ---------- shaders / pipelines ----------
+    // AIVERSE_METAL_SOURCE_SALT=<text> (diagnostic): a comment line before every render shader source, so the
+    // OS Metal compiler cache and packaged libraries miss as on a machine that never ran this build (cold launch
+    // measurement without deleting system caches).
+    static const std::string& sourceSalt() {
+        static const std::string salt=[]{const char* e=std::getenv("AIVERSE_METAL_SOURCE_SALT");return e&&*e?std::string("// salt ")+e+"\n":std::string();}();
+        return salt;
+    }
     ShaderHandle createShader(const ShaderDesc& d) override {
         if (!d.msl) { error_ = "shader has no MSL source"; return {}; }
         NSError* err = nil;
-        const auto source=colorShaderPrefix(true,d.linearTarget)+d.msl;
+        const auto source=sourceSalt()+colorShaderPrefix(true,d.linearTarget)+d.msl;
         id<MTLLibrary> lib=shaderAssets_->library(source);
         if(!lib && !shaderAssets_->strict()) lib=[device_ newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()] options:nil error:&err];
         if (!lib) {
@@ -1745,7 +1752,7 @@ public:
         auto result=cached;
         if (start) {
         result->value.source=d.msl; result->value.linear=d.linearTarget;
-        const auto text=colorShaderPrefix(true,d.linearTarget)+d.msl;
+        const auto text=sourceSalt()+colorShaderPrefix(true,d.linearTarget)+d.msl;
         id<MTLLibrary> precompiled=shaderAssets_->library(text);
         if(precompiled) {
             result->value.vs=[precompiled newFunctionWithName:@"vs_main"];
@@ -1935,6 +1942,7 @@ public:
             p.state = [device_ newRenderPipelineStateWithDescriptor:pd options:shaderAssets_->options() reflection:nil error:&err];
         }
         if (!p.state) { ++*shaderAssets_->failureCounter(); error_ = std::string("pipeline: ") + (err ? err.localizedDescription.UTF8String : "?"); std::fprintf(stderr,"[metal-assets] pipeline failed: %s\n",error_.c_str()); if(shaderAssets_->strict())MetalShaderAssets::requiredFailure("pipeline archive miss"); return {}; }
+        shaderAssets_->remember(pd);   // runtime pipeline cache (background; no-op with a packaged archive)
         MTLDepthStencilDescriptor* dd = [MTLDepthStencilDescriptor new];
         dd.depthCompareFunction = d.depthTest ? MTLCompareFunctionLessEqual : MTLCompareFunctionAlways;
         dd.depthWriteEnabled = d.depthWrite ? YES : NO;
@@ -1990,10 +1998,11 @@ public:
             }
             result->done.store(true,std::memory_order_release);
         }];
-        return [this,result](PipelineHandle& out) {
+        return [this,result,pd](PipelineHandle& out) {
             if (!result->done.load(std::memory_order_acquire)) return false;
             if (!result->error.empty()) { error_=result->error; out={}; return true; }
             if (!result->published.valid()) {
+                shaderAssets_->remember(pd);
                 prepareIcbPbrPipeline(result->value, shaders_.get(result->value.desc.shader.id));
                 result->published = {pipelines_.add(std::move(result->value))};
             }

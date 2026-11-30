@@ -7,6 +7,7 @@
 #pragma once
 #include "Geometry.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <array>
 #include <array>
@@ -718,6 +719,18 @@ public:
     // must retain its last-good Model/Material/AnimationGraph publication.
     PipelineWarmStatus warmModelPipelinesChecked(
         const Model& model,const std::vector<Material>* materials=nullptr);
+    // Pass variants warmModelPipelinesChecked compiles besides the current state: a model shader is a
+    // different program inside the LumaWeave material / surface receiver passes, the surface G-buffer MRT
+    // pass (with or without the specular targets) and with reflection probes bound. Without them those
+    // programs compiled synchronously at first use (seconds of a frame, museum 2026-11-30). Variants seen
+    // in a rendered frame are added automatically; reflectionProbes follows setReflectionProbes. A host
+    // that knows its passes up front (loading screen) sets them before warming.
+    struct PipelineWarmVariants {
+        bool materialCapture = false, surfaceCapture = false, surfaceGBuffer = false, specularGBuffer = false;
+        bool operator==(const PipelineWarmVariants&) const = default;
+    };
+    void setPipelineWarmVariants(const PipelineWarmVariants& v) { warmVariants_ = v; }
+    const PipelineWarmVariants& pipelineWarmVariants() const { return warmVariants_; }
     // Poll only jobs already staged by a previous candidate. This lets
     // editor hot-reload hold the last-good appearance without reimporting
     // scratch Models/textures every time a GPU compiler is still Pending.
@@ -997,6 +1010,18 @@ public:
     // With a post hook: ends the scene pass, runs the effects into screenPass (left open). No-op otherwise.
     // Call after everything that belongs to the 3D scene (particles), before UI.
     void resolvePrisma(); // canonical image processing resolve; leaves UI pass open
+    // Frame sections (render .. resolvePrisma): the GPU pass label (Device::setGpuPassLabel) and the CPU
+    // time of each section. A frame whose render + resolve CPU time exceeds AIVERSE_RENDER_SLOW_MS (default
+    // 100) prints its section breakdown to stderr ("[render] slow frame ..."); last frame: renderSections().
+    struct RenderSection { const char* name = ""; double ms = 0; };
+    const std::vector<RenderSection>& renderSections() const { return renderSections_; }
+    void section(const char* name);
+private:
+    void closeSections();
+    std::vector<RenderSection> renderSections_;
+    const char* sectionName_ = nullptr;
+    std::chrono::steady_clock::time_point sectionStart_{};
+public:
     // One-shot consumer of real main depth, after its writer ends, only on
     // the offscreen post-process path. Callback must finish any compute pass.
     using SceneDepthConsumer=std::function<void(gfx::Device&,gfx::TextureHandle,const mat4&,float3)>;
@@ -2003,7 +2028,7 @@ private:
     bool probeCaptureKeeps(float3 lo, float3 hi) const;
     // Texture slot of the probe atlas for a colour model permutation, -1 = no probes for it.
     int modelReflectionProbeSlot(int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
-    bool reflectionProbesBound() const { return reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0; }
+    bool reflectionProbesBound() const { return (reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0) || warmProbeVariant_; }
     void computeShadowMatrix(const Camera3D& cam, float aspect);
     void uploadFrameUniforms(bool forShadow);
     // trace tier (Renderer3DTrace.cpp)
@@ -2053,6 +2078,8 @@ private:
     std::deque<Mesh> meshSnapshots_;
     std::vector<ColorVertex> lines_, tris_;
     bool lumaMaterialCapture_=false,lumaSurfaceCapture_=false;
+    PipelineWarmVariants warmVariants_{};
+    bool warmProbeVariant_=false;                  // warm-up only: model programs as if probes were bound
     // Surface G-buffer (stage 3): texture, request and the MRT model pass in flight.
     bool surfaceGBufferRequested_=false, surfaceGBufferPass_=false, surfaceGBufferBroken_=false;
     bool specularGBufferPass_=false;               // MRT 2/3: RT composite specular weight + env specular

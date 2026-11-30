@@ -4,11 +4,15 @@
 #import <Foundation/Foundation.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <cstdlib>
+#include <cctype>
+#include <cstdio>
 #include <atomic>
 #include <memory>
 #include <cstdio>
 #include <map>
 #include <string>
+#include <mutex>
+#include <dispatch/dispatch.h>
 
 namespace aiverse::gfx {
 // Build-time capture and packaged Metal IR / GPU binaries. No render-thread pool mutation here.
@@ -58,14 +62,90 @@ public:
             }
         }
         if(strict_ && !archive_) requiredFailure("pipeline archive missing or incompatible");
+        if(!archive_ && archiveOutput_.empty() && !strict_)openRuntimeCache();
+    }
+    // ---- Runtime pipeline cache (no packaged pipelines.metallib): a per-device / per-OS binary archive in
+    // ~/Library/Caches/AIVERSE/metal (AIVERSE_METAL_SHADER_CACHE=<dir>, =off disables). Every render pipeline
+    // is created with it attached (a hit skips the GPU back-end compile); pipelines are added to it on a
+    // background queue AFTER the frame thread created them (first launch pays nothing extra on its thread),
+    // and the archive is written when that queue goes idle and at shutdown. An unreadable / incompatible
+    // archive (new OS, driver) is replaced by an empty one.
+    std::string runtimeCachePath_;
+    dispatch_queue_t cacheQueue_=nullptr;
+    std::shared_ptr<std::atomic<int>> cachePending_=std::make_shared<std::atomic<int>>(0);
+    std::shared_ptr<std::atomic<int>> cacheAdded_=std::make_shared<std::atomic<int>>(0);
+    std::shared_ptr<std::mutex> cacheWrite_=std::make_shared<std::mutex>();
+    bool runtimeCacheLoaded_=false;
+    void openRuntimeCache() {
+        if(@available(macOS 11.0,iOS 14.0,*)) {
+            std::string dir;
+            if(const char* e=std::getenv("AIVERSE_METAL_SHADER_CACHE")){if(std::string(e)=="off")return;dir=e;}
+            if(dir.empty()) {
+                NSArray<NSString*>* caches=NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES);
+                if(!caches.count)return;
+                dir=std::string(caches.firstObject.UTF8String)+"/AIVERSE/metal";
+            }
+            [[NSFileManager defaultManager] createDirectoryAtPath:ns(dir) withIntermediateDirectories:YES attributes:nil error:nil];
+            std::string tag=std::string(device_.name.UTF8String)+"-"+std::string([NSProcessInfo processInfo].operatingSystemVersionString.UTF8String);
+            for(auto& c:tag)if(!std::isalnum(static_cast<unsigned char>(c)))c='_';
+            runtimeCachePath_=dir+"/pipelines-"+tag+".binarchive";
+            NSError* error=nil;
+            MTLBinaryArchiveDescriptor* desc=[MTLBinaryArchiveDescriptor new];
+            if([[NSFileManager defaultManager] fileExistsAtPath:ns(runtimeCachePath_)]) {
+                desc.url=[NSURL fileURLWithPath:ns(runtimeCachePath_)];
+                archive_=[device_ newBinaryArchiveWithDescriptor:desc error:&error];
+                runtimeCacheLoaded_=archive_!=nil;
+                if(!archive_){std::fprintf(stderr,"[metal-assets] runtime pipeline cache unreadable, rebuilt: %s\n",error.localizedDescription.UTF8String);
+                    [[NSFileManager defaultManager] removeItemAtPath:ns(runtimeCachePath_) error:nil];}
+            }
+            if(!archive_){desc.url=nil;error=nil;archive_=[device_ newBinaryArchiveWithDescriptor:desc error:&error];}
+            if(!archive_){runtimeCachePath_.clear();return;}
+            cacheQueue_=dispatch_queue_create("aiverse.metal.pipeline-cache",dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,QOS_CLASS_UTILITY,0));
+            std::fprintf(stderr,"[metal-assets] runtime pipeline cache %s: %s\n",runtimeCacheLoaded_?"loaded":"new",runtimeCachePath_.c_str());
+        }
+    }
+    static void writeRuntimeCache(id<MTLBinaryArchive> archive,const std::string& path,std::mutex& lock) {
+        if(@available(macOS 11.0,iOS 14.0,*)) {
+            std::lock_guard<std::mutex> guard(lock);
+            const std::string tmp=path+".tmp";
+            NSError* error=nil;
+            if(![archive serializeToURL:[NSURL fileURLWithPath:ns(tmp)] error:&error]) {
+                std::fprintf(stderr,"[metal-assets] runtime pipeline cache write failed: %s\n",error.localizedDescription.UTF8String);
+                return;
+            }
+            std::rename(tmp.c_str(),path.c_str());
+        }
+    }
+    // After the caller created the pipeline from `desc`: record it in the runtime cache in the background.
+    void remember(MTLRenderPipelineDescriptor* desc) {
+        if(!cacheQueue_||!desc)return;
+        if(@available(macOS 11.0,iOS 14.0,*)) {
+            MTLRenderPipelineDescriptor* copy=[desc copy];
+            copy.binaryArchives=nil;
+            id<MTLBinaryArchive> archive=archive_;const std::string path=runtimeCachePath_;
+            auto pending=cachePending_;auto added=cacheAdded_;auto lock=cacheWrite_;
+            pending->fetch_add(1);
+            dispatch_async(cacheQueue_,^{
+                NSError* error=nil;
+                if([archive addRenderPipelineFunctionsWithDescriptor:copy error:&error])added->fetch_add(1);
+                if(pending->fetch_sub(1)==1 && added->exchange(0)>0)writeRuntimeCache(archive,path,*lock);
+            });
+        }
     }
     ~MetalShaderAssets() {
+        if(cacheQueue_) {   // finish the background additions (bounded wait), then write once more
+            dispatch_semaphore_t done=dispatch_semaphore_create(0);
+            dispatch_async(cacheQueue_,^{dispatch_semaphore_signal(done);});
+            dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,int64_t(10)*NSEC_PER_SEC));
+            if(cacheAdded_->exchange(0)>0)writeRuntimeCache(archive_,runtimeCachePath_,*cacheWrite_);
+        }
         if(@available(macOS 11.0,iOS 14.0,*)) if(archive_ && !archiveOutput_.empty()) {
             NSError* error=nil;
             if(![archive_ serializeToURL:[NSURL fileURLWithPath:ns(archiveOutput_)] error:&error])
                 std::fprintf(stderr,"[metal-assets] archive export failed: %s\n",error.localizedDescription.UTF8String);
         }
-        std::fprintf(stderr,"[metal-assets] libraries=%zu sourceMisses=%zu pipelines=%zu pipelineFailures=%zu archive=%d strict=%d\n",hits_,misses_,pipelines_,failures_->load(),archive_?1:0,strict_?1:0);
+        std::fprintf(stderr,"[metal-assets] libraries=%zu sourceMisses=%zu pipelines=%zu pipelineFailures=%zu archive=%d strict=%d runtimeCache=%s\n",hits_,misses_,pipelines_,failures_->load(),archive_?1:0,strict_?1:0,
+                     runtimeCachePath_.empty()?"off":runtimeCacheLoaded_?"loaded":"new");
     }
     auto failureCounter() const { return failures_; }
     bool strict() const { return strict_; }

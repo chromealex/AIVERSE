@@ -387,9 +387,10 @@ struct Bench {
         StaticDiffuseField diffuseField;
         std::atomic<size_t> baked{0};size_t bakeTotal=1;
         render::ModelUploadSlices slices;bool uploaded=false;
-        int warmPhase=0,warmFrames=0,quietFrames=0,shadersLeft=0,shadersPeak=0;Clock::time_point warmStart,origin=Clock::now();
+        int warmPhase=0,warmFrames=0,quietFrames=0,shadersLeft=0,shadersPeak=0;Clock::time_point warmStart;
         gfx::Device::PipelineBuildStats warmStats{};
         double stepMs[16]{};int stepFrames[16]{};
+        double stepBegin[16]{},stepEnd[16]{};   // wall clock, seconds since process start
         // Worker jobs last: destroyed (joined) first, while the state they write is still alive.
         std::future<std::pair<std::unique_ptr<Model>,std::vector<std::string>>> modelJob;
         std::future<void> bakeJob;
@@ -397,6 +398,8 @@ struct Bench {
     };
     std::unique_ptr<InitState> initState;
     bool splashWarmUp=false;   // the warm-up step runs (the loading screen hides it); off: frame 0 settles as before
+    int interactiveDraws=0;
+    double firstInteractiveSeconds=-1;   // process start .. first walking frame drawn (startup metric)
     bool prewarming=false;     // draw() behind the loading screen: no walking, kept out of the stall histogram
     static constexpr int kInitSteps=8;
     // Share of each step in the bar: about its wall time on the museum (Mac, first launch, splash-1 run).
@@ -452,6 +455,7 @@ struct Bench {
             if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(true);
         }
         const auto t0=Clock::now();
+        if(!initState->stepFrames[i])initState->stepBegin[i]=secondsSinceProcessStart();
         bool finished=true;
         const bool hosted=i<kInitSteps-1;   // the warm-up step draws frames: no hosted view around it
         if(hosted)platform::setHostedView(&content);
@@ -471,10 +475,13 @@ struct Bench {
         auto& st=*initState;
         st.stepMs[i]+=ms(t0,Clock::now());++st.stepFrames[i];
         if(finished||done){
-            std::fprintf(stderr,"[init] step %d %s: %.1f ms owner time in %d frame%s\n",i,initLabel(i).c_str(),st.stepMs[i],st.stepFrames[i],st.stepFrames[i]==1?"":"s");
+            st.stepEnd[i]=secondsSinceProcessStart();
+            std::fprintf(stderr,"[init] step %d %s: %.1f ms owner time in %d frame%s, wall %.2f s (+%.2f .. +%.2f s since process start)\n",i,initLabel(i).c_str(),st.stepMs[i],st.stepFrames[i],st.stepFrames[i]==1?"":"s",
+                         st.stepEnd[i]-st.stepBegin[i],st.stepBegin[i],st.stepEnd[i]);
             if(i==kInitSteps-1||done){
                 Json steps=Json::array();
-                for(int k=0;k<kInitSteps;++k){Json s=Json::object();s.set("label",Json::string(initLabel(k)));s.set("ownerMs",Json::number(st.stepMs[k],3));s.set("frames",Json::number(int64_t(st.stepFrames[k])));steps.push(s);}
+                for(int k=0;k<kInitSteps;++k){Json s=Json::object();s.set("label",Json::string(initLabel(k)));s.set("ownerMs",Json::number(st.stepMs[k],3));s.set("frames",Json::number(int64_t(st.stepFrames[k])));
+                    s.set("wallSeconds",Json::number(st.stepEnd[k]-st.stepBegin[k],3));s.set("beginSeconds",Json::number(st.stepBegin[k],3));s.set("endSeconds",Json::number(st.stepEnd[k],3));steps.push(s);}
                 report.set("initSteps",steps);
                 if(!done)initState.reset();
                 lastProgress=Clock::now();
@@ -530,15 +537,44 @@ struct Bench {
         if(options.profile!="low"&&(!options.readLightCache.empty()||!options.writeLightCache.empty())&&!config.getBool("staticPointLightGrid",false))throw std::runtime_error("light cache requires staticPointLightGrid");
         if(config.has("dynamicGI") && (config.has("probeGI")||config.has("staticPointBounce")))
             throw std::runtime_error("dynamicGI cannot duplicate baked probeGI/staticPointBounce sources");
+        autoLightCache();   // the baked light grid of an unchanged scene comes from disk (no point-shadow bake)
         st.collectShadows=st.bakePointShadows&&options.readLightCache.empty();
         if(config.has("sunStudy")&&!st.collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
         if(st.collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
         stalls.configure(options.walk);gpuPasses.configure();
-        streaming.stalls=&stalls;vivid.stalls=&stalls;
+        streaming.stalls=&stalls;vivid.stalls=&stalls;vivid.renderer=&renderer;
         streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
         vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
         st.resident=streaming.residentConfig(config);
         return true;
+    }
+    // Automatic light cache (walk / stills without --read/--write-light-cache; AIVERSE_LIGHT_CACHE=off disables):
+    // <scene>/.cache/lightgrid-<key>.avgic, key = the light recipe (lightCacheKey) + name, size and mtime of
+    // every scene geometry file (top level and terra/), so a regenerated museum bakes again. Present: read
+    // (the static point-shadow / bounce bake is skipped); absent: baked as before and written atomically.
+    void autoLightCache() {
+        if(!options.readLightCache.empty()||!options.writeLightCache.empty()||options.profile=="low")return;
+        if(!config.getBool("staticPointLightGrid",false)||config.has("sunStudy"))return;
+        if(const char* e=std::getenv("AIVERSE_LIGHT_CACHE");e&&std::string(e)=="off")return;
+        namespace fs=std::filesystem;
+        Hasher h;h.str(std::to_string(lightCacheKey(config)));
+        std::vector<std::string> rows;
+        for(const char* sub:{"","terra"}) {
+            std::error_code ec;const fs::path dir=fs::path(content.contentRoot)/sub;
+            for(const auto& e:fs::directory_iterator(dir,ec)) {
+                const auto ext=e.path().extension().string();
+                if(ext!=".gltf"&&ext!=".bin"&&ext!=".glb")continue;
+                std::error_code e2;const auto size=e.file_size(e2);const auto time=e.last_write_time(e2).time_since_epoch().count();
+                rows.push_back(std::string(sub)+"/"+e.path().filename().string()+":"+std::to_string((unsigned long long)size)+":"+std::to_string((long long)time));
+            }
+        }
+        std::sort(rows.begin(),rows.end());for(const auto& r:rows)h.str(r);
+        char name[64];std::snprintf(name,sizeof name,"lightgrid-%016llx.avgic",(unsigned long long)h.value());
+        const fs::path dir=fs::path(content.contentRoot)/".cache";
+        std::error_code ec;fs::create_directories(dir,ec);
+        if(fs::exists(dir/name,ec)){options.readLightCache=(fs::path(".cache")/name).string();std::fprintf(stderr,"light cache: %s (bake skipped)\n",name);}
+        else if(!ec){options.writeLightCache=(dir/name).string();std::fprintf(stderr,"light cache: %s missing, baking and writing it\n",name);}
+        report.set("lightCacheAuto",Json::string(name));
     }
     // Step 1: the resident scene models ("models"), one per call, then the VIVID recipe and the light counts.
     bool initExhibits(gfx::Device& d) {
@@ -620,6 +656,9 @@ struct Bench {
     }
     // Step 3: animated lighting geometry, moving lights, Luma and dynamic GI (GPU resources).
     void initLighting(gfx::Device& d) {
+        // Without the point-shadow bake (light cache hit, no static shadows) the occlusion BVH was never built:
+        // dynamic GI / Luma trace it, so build it here (the bake job builds it otherwise).
+        if(!initState->collectShadows&&(config.has("dynamicGI")||config.has("luma")))additions.shadowGeometry.build();
         if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
         movingLights=LumaLightChoreography::parse(config["movingLights"]);
 #ifdef AIVERSE_BENCH_VIVID
@@ -669,7 +708,10 @@ struct Bench {
                 report.set("lightAtlasBytes",Json::number(int64_t(grid.texels.size()*sizeof(float4))));
                 if(!options.writeLightCache.empty()){
                     if(std::filesystem::exists(options.writeLightCache))throw std::runtime_error("light cache output already exists");
-                    auto bytes=encodeLightGrid(grid,lightKey);std::ofstream file(options.writeLightCache,std::ios::binary);file.write(bytes.data(),std::streamsize(bytes.size()));if(!file)throw std::runtime_error("cannot write light cache");
+                    auto bytes=encodeLightGrid(grid,lightKey);const std::string tmp=options.writeLightCache+".tmp";   // atomic: never a partial cache
+                    {std::ofstream file(tmp,std::ios::binary);file.write(bytes.data(),std::streamsize(bytes.size()));if(!file)throw std::runtime_error("cannot write light cache");}
+                    std::error_code ec;std::filesystem::rename(tmp,options.writeLightCache,ec);if(ec)throw std::runtime_error("cannot write light cache: "+ec.message());
+                    std::fprintf(stderr,"light cache written: %s\n",options.writeLightCache.c_str());
                 }
                 if(config["probeGI"].getStr("quality","high")=="mobile"){
                     const auto& gi=config["probeGI"];grid.combineEnvironment(SceneAssets::vector3(gi["sun"],{}),SceneAssets::vector3(gi["sky"],{}));
@@ -892,45 +934,50 @@ struct Bench {
     bool warmUp(gfx::Device& d) {
         auto& st=*initState;
         if(!splashWarmUp)return true;
-        if(st.warmPhase==0) {   // streaming cells around the spawn, a slice per frame
+        if(st.warmPhase==0) {
             {auto scope=stalls.scope("init.settle");if(!streaming.settleStep(d,renderer,walkEye))return false;}
-            std::fprintf(stderr,"[init] warm-up: streaming settled at %.1f s\n",ms(st.origin,Clock::now())/1000.0);
-            st.warmPhase=1;
+            st.warmPhase=1;std::fprintf(stderr,"[init] warm-up: halls around the spawn settled at +%.2f s\n",secondsSinceProcessStart());
         }
-        if(st.warmPhase==1) {   // VIVID humans of a wanted cell: prepared on workers, published a slice per frame
+        if(st.warmPhase==1) {
             if(!vivid.cell.empty()) {
                 const auto* c=streaming.cells.find(vivid.cell);
                 if(c&&c->state!=scene::StreamingCellState::Unloaded&&!vivid.ready()){vivid.sync(d,true,false);return false;}
             }
-            std::fprintf(stderr,"[init] warm-up: characters ready at %.1f s\n",ms(st.origin,Clock::now())/1000.0);
             st.warmPhase=2;st.warmStart=Clock::now();st.warmStats=d.pipelineBuildStats();
+            {   // the pass variants this recipe renders (Luma receivers, SSR surface G-buffer): compiled now, not at first use
+                auto v=renderer.pipelineWarmVariants();
+                if(config.has("luma")&&luma.enabled){v.materialCapture=true;v.surfaceCapture=true;}
+                for(const auto& e:config["postfx"]["effects"].items())if(e.getStr("type")=="screenSpaceReflections"&&e["surfaceGBuffer"].toDouble(0)>0)v.surfaceGBuffer=true;
+                renderer.setPipelineWarmVariants(v);
+            }
+            std::fprintf(stderr,"[init] warm-up: VIVID humans ready at +%.2f s\n",secondsSinceProcessStart());
         }
-        if(st.warmPhase==2) {   // pipelines of every resident model and human (asynchronous compiler jobs)
+        if(st.warmPhase==2) {   // pipelines of the resident models (asynchronous compiler jobs)
             if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();
             bool pending=renderer.warmModelPipelinesChecked(*model)==Renderer3D::PipelineWarmStatus::Pending;
             for(const auto& a:additions.assets)pending|=renderer.warmModelPipelinesChecked(*a.model)==Renderer3D::PipelineWarmStatus::Pending;
-            pending|=vivid.warmPipelines(renderer);
-            const auto w=renderer.gpuWarmStats();
-            st.shadersLeft=int(w.shaderJobs+w.pipelineJobs+w.colorVariants);st.shadersPeak=std::max(st.shadersPeak,st.shadersLeft);
-            if(++st.warmFrames%60==0)std::fprintf(stderr,"[init] warm-up: %d of %d pipeline jobs left, %.1f s\n",st.shadersLeft,st.shadersPeak,ms(st.warmStart,Clock::now())/1000.0);
-            if(pending&&ms(st.warmStart,Clock::now())<15000)return false;
-            if(pending)std::fprintf(stderr,"[init] warm-up: %d pipeline jobs still compiling after 15 s: the renderer finishes them\n",st.shadersLeft);
-            std::fprintf(stderr,"[init] warm-up: pipelines ready at %.1f s (%d jobs)\n",ms(st.origin,Clock::now())/1000.0,st.shadersPeak);
-            st.warmPhase=3;st.warmStart=Clock::now();st.warmFrames=0;st.shadersLeft=0;
+            {   // compiler jobs left / most seen: the "Шейдеры n / N" label and the bar
+                const auto w=renderer.gpuWarmStats();
+                st.shadersLeft=int(w.shaderJobs+w.pipelineJobs+w.colorVariants);st.shadersPeak=std::max(st.shadersPeak,st.shadersLeft);
+            }
+            if(pending&&ms(st.warmStart,Clock::now())<20000)return false;
+            std::fprintf(stderr,"[init] warm-up: model pipelines %s at +%.2f s (%.0f ms)\n",pending?"STILL PENDING (20 s limit)":"ready",secondsSinceProcessStart(),ms(st.warmStart,Clock::now()));
+            st.warmPhase=3;st.warmStart=Clock::now();st.shadersLeft=0;
         }
-        // Real frames under the loading screen (pass targets, post chains, first-use variants) until nothing new
-        // is built for 8 frames. The autopilot holds still meanwhile (it starts with the first visible frame).
+        // A real frame under the loading screen; the autopilot holds still (it starts with the first visible frame).
         const bool autopilot=walk.autopilot;walk.autopilot=false;
         prewarming=true;draw(d);prewarming=false;
         walk.autopilot=autopilot;
         ++st.warmFrames;
         const auto now=d.pipelineBuildStats();
+        const uint64_t prevShaders=st.warmStats.shaders,prevPipelines=st.warmStats.pipelines;
         const bool quiet=now.shaders==st.warmStats.shaders&&now.pipelines==st.warmStats.pipelines&&!renderer.hasPendingModelPipelineJobs();
-        if(!quiet&&st.warmFrames>1)std::fprintf(stderr,"[init] warm-up frame %d: %llu shaders, %llu pipelines built\n",st.warmFrames,
-            (unsigned long long)(now.shaders-st.warmStats.shaders),(unsigned long long)(now.pipelines-st.warmStats.pipelines));
         st.quietFrames=quiet?st.quietFrames+1:0;st.warmStats=now;
+        if(st.warmFrames<=3||st.warmFrames%100==0)std::fprintf(stderr,"[init] warm-up frame %d at +%.2f s (quiet %d, pending jobs %d)\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames,int(renderer.hasPendingModelPipelineJobs()));
+        if(!quiet&&st.warmFrames>1)std::fprintf(stderr,"[init] warm-up frame %d: %llu shaders, %llu pipelines built\n",st.warmFrames,
+            (unsigned long long)(now.shaders-prevShaders),(unsigned long long)(now.pipelines-prevPipelines));
         if((st.warmFrames>=12&&st.quietFrames>=8)||ms(st.warmStart,Clock::now())>8000) {
-            std::fprintf(stderr,"[init] warm-up: %d frames, %s at %.1f s\n",st.warmFrames,st.quietFrames>=8?"quiet":"time cap",ms(st.origin,Clock::now())/1000.0);
+            std::fprintf(stderr,"[init] warm-up: %d real frames, done at +%.2f s%s\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames>=8?"":" (8 s limit)");
             walkFrameMs.clear();lastWalk={};   // the walk's pacing starts with the first visible frame
             return true;
         }
@@ -1140,6 +1187,10 @@ struct Bench {
         if(done)return;
         stalls.beginDraw();
         if(prewarming)stalls.startupFrame=true;   // under the loading screen: not a walking frame
+        else if(firstInteractiveSeconds<0&&walk.enabled&&++interactiveDraws==2){   // the first walking frame was drawn and presented
+            firstInteractiveSeconds=secondsSinceProcessStart();
+            std::fprintf(stderr,"[startup] first interactive walk frame at +%.2f s since process start\n",firstInteractiveSeconds);
+            report.set("firstInteractiveSeconds",Json::number(firstInteractiveSeconds,3));}
         struct EndDraw{Bench& b;gfx::Device& d;~EndDraw(){   // every return path: device-thread shader / pipeline builds of this frame
             const auto now=d.pipelineBuildStats();const auto& was=b.lastPipelineStats;
             const double ms=(now.shaderMs-was.shaderMs)+(now.pipelineMs-was.pipelineMs);
@@ -1169,7 +1220,7 @@ struct Bench {
                 if(!c)throw std::runtime_error("vivid: no streaming cell "+vivid.cell);
                 auto scope=stalls.scope("vivid.sync");
                 // A walk never blocks on the humans' worker preparation (seconds of MetaHuman package decode): they are
-                // published one per frame when ready (a loading screen waits for them first); stills block (complete view).
+                // published one per frame when ready (the loading screen waits for them first); stills block (complete view).
                 vivid.sync(d,c->state!=scene::StreamingCellState::Unloaded,frame==0&&view<int(cameras.size())&&!walk.enabled);
             }
 #ifdef AIVERSE_BENCH_RANGE
@@ -1470,7 +1521,12 @@ struct Bench {
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
         if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}
         streaming.shutdown(d);report.set("streaming",streaming.report());
-        stalls.beginDraw();report.set("frameStalls",stalls.report());report.set("gpuPasses",gpuPasses.report());   // closes the last interval
+        stalls.beginDraw();report.set("frameStalls",stalls.report());report.set("gpuPasses",gpuPasses.report());
+        {const auto pb=d.pipelineBuildStats();Json b=Json::object();   // device-thread shader / pipeline creation of the whole run
+         b.set("shaders",Json::number(int64_t(pb.shaders)));b.set("pipelines",Json::number(int64_t(pb.pipelines)));
+         b.set("asyncShaders",Json::number(int64_t(pb.asyncShaders)));b.set("shaderMs",Json::number(pb.shaderMs,3));
+         b.set("pipelineMs",Json::number(pb.pipelineMs,3));report.set("pipelineBuild",b);}
+        report.set("vividPrepareMs",Json::number(vivid.prepareMs,3));   // closes the last interval
         if(vivid.audit.size()){Json v=Json::object();v.set("humans",vivid.audit);v.set("facialStreamDraws",Json::number(int64_t(vivid.streamDraws)));
             v.set("plainDraws",Json::number(int64_t(vivid.plainDraws)));v.set("publications",Json::number(int64_t(vivid.publications)));
             v.set("releases",Json::number(int64_t(vivid.releases)));report.set("vivid",v);}
