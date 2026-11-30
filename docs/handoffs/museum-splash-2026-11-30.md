@@ -143,3 +143,16 @@ internal disk full; `gate-main-1` failed the same minute); resubmitted as `a-spl
 libraries packaged into `<content>/engine/metal`; renderbench resolves them under `<scene>/engine` or
 `AIVERSE_BENCH_ENGINE_DIR`. Queue rule from the user: one app launch per job (the cold first launch only).
 `a-splash-5`: the cold launch + capture + compile; next job: one cold launch with the packaged libraries.
+
+## Handoff to the coordinator (stop point, SHA after this commit; code at `6a0b73cf8`)
+
+1. State: renderbench --walk uses engine splash::Boot (Hooks stepUntil/stepProgress/overlayFades), 8 init steps, warm-up (halls / characters / shaders / first frames) with real n/N progress; merged museum/perf 936f0d9 (main + shine) — perf's Bench.h step functions kept.
+2. Fixed: «Персонажи» hang (pending pipeline jobs now polled in the character phase, 45 s cap) — d1e6c2c4f.
+3. Packaged Metal IR: tools/metal/precompile.py --libraries-only/--client-args/--env; renderbench reads <scene>/engine/metal or AIVERSE_BENCH_ENGINE_DIR (be7314f2d).
+4. a-splash-5 (one cold launch, runtime source compiles, salt): first interactive +95.9 s; 940 libraries captured/compiled (37 MB) into out/splash-5/content/engine/metal.
+5. Queued, not yet read: a-splash-6 (one cold launch with the packaged IR, same salt; binary from be7314f) -> done/a-splash-6.log, out/splash-6/.
+6. Open: one VIVID pipeline job (mh-bo / mh-bruce) never leaves Pending on a cold launch; 7-34 s synchronous `render` frames at first use on cold launches (variants not warmed) — perf area.
+7. Open: Mac system disk full ("No space left on device") breaks git fetch and the Metal runtime pipeline cache writes.
+8. Open: museum package / run.command do not yet run the precompile step; the feature manifest checks are still not_run.
+9. Pink screen: not reproduced in any captured frame (fade/walk frames are correct); long first-use frames are the likely visible symptom.
+10. Rules kept: no commits to main; queue jobs have timeouts; from now one app launch per job.
