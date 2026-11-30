@@ -522,7 +522,8 @@ struct VividHumans {
                     // published anyway (its remaining programs compile at first draw, as before).
                     if(renderer->hasPendingModelPipelineJobs())(void)renderer->pollPendingModelPipelineJobs();
                     if(warmSince==std::chrono::steady_clock::time_point{})warmSince=std::chrono::steady_clock::now();
-                    const auto status=renderer->warmModelPipelinesChecked(h->drawModel(),&h->materials);
+                    render::Renderer3D::PipelineWarmForms forms;forms.instanced=forms.fades=forms.outline=forms.receiverPasses=false;   // a person: one skinned draw
+                    const auto status=renderer->warmModelPipelinesChecked(h->drawModel(),&h->materials,forms);
                     if(status==render::Renderer3D::PipelineWarmStatus::Pending&&std::chrono::steady_clock::now()-warmSince<std::chrono::seconds(10)){
                         if(stalls)stalls->add("vivid.warm",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count(),h->id+" pipelines compiling");
                         break;

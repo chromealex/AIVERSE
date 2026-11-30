@@ -859,8 +859,12 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
 }
 
 Renderer3D::PipelineWarmStatus
+Renderer3D::warmModelPipelinesChecked(const Model& model,const std::vector<Material>* materials) {
+    return warmModelPipelinesChecked(model,materials,PipelineWarmForms{});
+}
+Renderer3D::PipelineWarmStatus
 Renderer3D::warmModelPipelinesChecked(
-        const Model& model,const std::vector<Material>* materials) {
+        const Model& model,const std::vector<Material>* materials,const PipelineWarmForms& forms) {
     if(dev_)checkGpuDevice(*dev_);
     warmingPipelines_=true;
     // Shader/pipeline jobs or user-authored graph generation may throw;
@@ -914,8 +918,8 @@ Renderer3D::warmModelPipelinesChecked(
         if (warmVariants_.surfaceGBuffer) contexts.push_back({false, false, true, false, probes});
         if (warmVariants_.specularGBuffer) contexts.push_back({false, false, true, true, probes});
     }
-    if (warmVariants_.materialCapture) contexts.push_back({true, false, false, false, false});
-    if (warmVariants_.surfaceCapture) contexts.push_back({false, true, false, false, false});
+    if (warmVariants_.materialCapture && forms.receiverPasses) contexts.push_back({true, false, false, false, false});
+    if (warmVariants_.surfaceCapture && forms.receiverPasses) contexts.push_back({false, true, false, false, false});
     for (const auto& c : contexts) {
     lumaMaterialCapture_=c.material;lumaSurfaceCapture_=c.surface;surfaceGBufferPass_=c.mrt;specularGBufferPass_=c.specular;warmProbeVariant_=c.probes;
     bool lod = false, palette = false;
@@ -927,17 +931,21 @@ Renderer3D::warmModelPipelinesChecked(
         ModelItem item{}; item.model=&model; item.mat=&material; item.tint={1,1,1,1}; item.joints=model.skins.empty()?-1:0; item.morph=-1;
         for (int skin=0; skin<(model.baked.tex.valid()?2:1); ++skin) {
             item.baked=skin!=0; if(item.baked)item.joints=-1;
-            for (int fade=0; fade<(lod?2:1); ++fade) {
+            for (int fade=0; fade<(lod&&forms.fades?2:1); ++fade) {
                 item.lodThreshold=fade?.5f:1.0f;
                 for (bool instanced : {false,true}) for(int phase : {0,1}) {
+                    if(instanced && !forms.instanced) continue;
                     item.paletteMaterials=nullptr; item.tint.w=1;
                     warm(item,phase,instanced);
                     // Fading passengers/roofs changes blend state, but should not compile during movement.
                     if(phase==1){
-                        item.tint.w=.5f;warm(item,phase,instanced);
-                        item.flags=kDrawFadeDepth;warm(item,phase,instanced);
-                        item.tint.w=1;item.flags=0;
-                        warm(item,3,instanced);warm(item,4,instanced);
+                        if(forms.fades){
+                            item.tint.w=.5f;warm(item,phase,instanced);
+                            item.flags=kDrawFadeDepth;warm(item,phase,instanced);
+                            item.tint.w=1;item.flags=0;
+                        }
+                        if(forms.outline)warm(item,3,instanced);
+                        warm(item,4,instanced);
                     }
                     if(phase==1 && palette){item.paletteMaterials=&mats;warm(item,phase,instanced);}
                 }

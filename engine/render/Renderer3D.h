@@ -717,8 +717,16 @@ public:
     // Strict authoring preflight distinguishes an asynchronous GPU compiler
     // still working from a rejected shader/pipeline. A rejected appearance
     // must retain its last-good Model/Material/AnimationGraph publication.
+    // Which draw forms of the model to compile (defaults: every form the renderer can draw it in). A host
+    // that draws a model one way only (a skinned character: not instanced, never LOD-faded or outlined, not
+    // in the LumaWeave receiver passes) cuts its variant count (and first-launch compile time) several-fold.
+    struct PipelineWarmForms {
+        bool instanced = true, fades = true, outline = true, receiverPasses = true;
+    };
     PipelineWarmStatus warmModelPipelinesChecked(
         const Model& model,const std::vector<Material>* materials=nullptr);
+    PipelineWarmStatus warmModelPipelinesChecked(
+        const Model& model,const std::vector<Material>* materials,const PipelineWarmForms& forms);
     // Pass variants warmModelPipelinesChecked compiles besides the current state: a model shader is a
     // different program inside the LumaWeave material / surface receiver passes, the surface G-buffer MRT
     // pass (with or without the specular targets) and with reflection probes bound. Without them those
