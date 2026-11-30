@@ -388,6 +388,7 @@ struct Bench {
         std::atomic<size_t> baked{0};size_t bakeTotal=1;
         render::ModelUploadSlices slices;bool uploaded=false;
         int warmPhase=0,warmFrames=0,quietFrames=0;Clock::time_point warmStart;
+        size_t warmPendingLast=~size_t(0);Clock::time_point warmProgressAt;   // stuck-job detection (no progress)
         gfx::Device::PipelineBuildStats warmStats{};
         double stepMs[16]{};int stepFrames[16]{};
         double stepBegin[16]{},stepEnd[16]{};   // wall clock, seconds since process start
@@ -958,16 +959,28 @@ struct Bench {
             if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();
             bool pending=renderer.warmModelPipelinesChecked(*model)==Renderer3D::PipelineWarmStatus::Pending;
             for(const auto& a:additions.assets)pending|=renderer.warmModelPipelinesChecked(*a.model)==Renderer3D::PipelineWarmStatus::Pending;
-            if(pending&&ms(st.warmStart,Clock::now())<20000)return false;
+            // Pending compiler jobs (shaders + pipelines + colour variants): wait while they make progress; a job
+            // that has not moved for 4 s (seen: one job never completing, 2026-11-30) no longer holds the screen.
+            const auto ws=renderer.gpuWarmStats();const size_t pendingJobs=ws.shaderJobs+ws.pipelineJobs+ws.colorVariants;
+            if(pendingJobs!=st.warmPendingLast){st.warmPendingLast=pendingJobs;st.warmProgressAt=Clock::now();}
+            const bool stalled=ms(st.warmProgressAt,Clock::now())>4000;
+            if(pending&&!stalled&&ms(st.warmStart,Clock::now())<20000)return false;
+            if(pending)std::fprintf(stderr,"[init] warm-up: pending compiler jobs: %zu shaders, %zu pipelines, %zu colour variants%s\n",
+                                    ws.shaderJobs,ws.pipelineJobs,ws.colorVariants,stalled?" (no progress for 4 s)":"");
             std::fprintf(stderr,"[init] warm-up: model pipelines %s at +%.2f s (%.0f ms)\n",pending?"STILL PENDING (20 s limit)":"ready",secondsSinceProcessStart(),ms(st.warmStart,Clock::now()));
             st.warmPhase=3;st.warmStart=Clock::now();
         }
+        if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();   // advance async compiles
         prewarming=true;draw(d);prewarming=false;   // a real frame under the loading screen
         ++st.warmFrames;
         const auto now=d.pipelineBuildStats();
-        const bool quiet=now.shaders==st.warmStats.shaders&&now.pipelines==st.warmStats.pipelines&&!renderer.hasPendingModelPipelineJobs();
+        const auto ws=renderer.gpuWarmStats();const size_t pendingJobs=ws.shaderJobs+ws.pipelineJobs+ws.colorVariants;
+        if(pendingJobs!=st.warmPendingLast){st.warmPendingLast=pendingJobs;st.warmProgressAt=Clock::now();}
+        // Quiet: nothing compiled this frame and no job pending, or the pending ones have not moved for 4 s.
+        const bool quiet=now.shaders==st.warmStats.shaders&&now.pipelines==st.warmStats.pipelines&&
+                         (!renderer.hasPendingModelPipelineJobs()||ms(st.warmProgressAt,Clock::now())>4000);
         st.quietFrames=quiet?st.quietFrames+1:0;st.warmStats=now;
-        if(st.warmFrames<=3||st.warmFrames%100==0)std::fprintf(stderr,"[init] warm-up frame %d at +%.2f s (quiet %d, pending jobs %d)\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames,int(renderer.hasPendingModelPipelineJobs()));
+        if(st.warmFrames<=3||st.warmFrames%100==0)std::fprintf(stderr,"[init] warm-up frame %d at +%.2f s (quiet %d, pending: %zu shaders, %zu pipelines, %zu colour variants)\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames,ws.shaderJobs,ws.pipelineJobs,ws.colorVariants);
         if((st.warmFrames>=12&&st.quietFrames>=8)||ms(st.warmStart,Clock::now())>30000) {
             std::fprintf(stderr,"[init] warm-up: %d real frames, done at +%.2f s%s\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames>=8?"":" (30 s limit)");
             walkFrameMs.clear();lastWalk={};   // the walk's pacing starts with the first visible frame

@@ -133,7 +133,7 @@ public:
     void remember(MTLRenderPipelineDescriptor* desc) {
         // A descriptor without a vertex function makes the whole archive fail to serialize ("missing 'vertex'
         // stage in pipeline no. N", queue Mac 2026-11-30): such pipelines are not cached.
-        if(!cacheQueue_||!desc||!desc.vertexFunction)return;
+        if(!cacheQueue_||!desc||!desc.vertexFunction||!desc.fragmentFunction||desc.supportIndirectCommandBuffers)return;   // also depth-only / ICB
         if(@available(macOS 11.0,iOS 14.0,*)) {
             MTLRenderPipelineDescriptor* copy=[desc copy];
             copy.binaryArchives=nil;

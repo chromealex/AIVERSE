@@ -42,7 +42,7 @@ def main():
     env = dict(os.environ, AIVERSE_METAL_SOURCE_CAPTURE=str(sources), AIVERSE_BENCH_EXIT_AFTER_LOAD="1", AIVERSE_WALK_AUTOPILOT="1",
                AIVERSE_PRISMA_TEMPORAL="1", AIVERSE_PRISMA_AUTO_EXPOSURE="1")
     command = [str(args.bench.resolve()), "--scene", str(scene / "scene.json"), "--profile", "full", "--walk",
-               "--warmup", "2", "--samples", "1", "--output", str(log.with_suffix(".json"))]
+               "--warmup", "2", "--samples", "30", "--output", str(log.with_suffix(".json"))]
     start = time.time()
     try:
         with log.open("w") as out:
