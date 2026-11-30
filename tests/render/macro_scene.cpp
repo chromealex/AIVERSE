@@ -193,6 +193,22 @@ int main(){
     cr.maxCells=64;cr.footprintMetres=-1;
     assert(intersectCompositeRelief(cp,ct,cr).substrateStatus==ReliefRayStatus::Invalid);
 
+    // At a footprint larger than the fine height texel but smaller than
+    // a grain, the substrate is fully faded. The authored cap is large,
+    // yet only the visible grain radius should contribute to the sweep.
+    NormalHeightTile fineTile;
+    fineTile.width=512;fineTile.height=2;
+    fineTile.heights.assign(1024,.006f);fineTile.normals.resize(1024,{0,0,1});
+    ReliefRay filtered;
+    filtered.toward={.6f,0,.8f};
+    filtered.u=(double(g0.x)*cp.grain.cellMetres-.6*.0004/.8)/cp.tileMetresU;
+    filtered.v=double(g0.y)*cp.grain.cellMetres/cp.tileMetresV;
+    filtered.footprintMetres=.00009;
+    const auto visibleGrain=intersectCompositeRelief(cp,fineTile,filtered);
+    assert(visibleGrain.substrateStatus==ReliefRayStatus::Miss&&!visibleGrain.grainBudgetLimited);
+    assert(visibleGrain.surface==CompositeSurface::Grain&&visibleGrain.grain.cellU==-2&&visibleGrain.grain.cellV==3);
+    assert(std::abs(visibleGrain.rayMetres-.0005)<1e-7);
+
     GrainCandidateWindow win;
     assert(compositeGrainWindow({.2f,.7f},{-3.1f,2.4f},win));
     assert(win.minU==-4&&win.maxU==0&&win.minV==0&&win.maxV==3);
