@@ -588,6 +588,18 @@ void testDisplacementOwner(){
     auto displaced=prepareGeometryClipmapDisplacement(plan,1,material,heights,settings);
     require(displaced&&displaced->maxOffsetMetres>0&&displaced->maxOffsetMetres<=0.25f,
             "nonzero bounded material displacement");
+    // A forged displacement at an ownership seam must fail before
+    // changing even one canonical height or GPU texel.
+    auto invalid=*displaced;
+    const auto& l0=plan.levels[0];const uint32_t n=4*plan.quarterCells+1;
+    const auto tx0=geometryClipmapHeightTexel(l0.originXcm,l0.spacingCm,n);
+    const auto tz0=geometryClipmapHeightTexel(l0.originZcm,l0.spacingCm,n);
+    invalid.metres[size_t(tz0)*n+tx0]=invalid.maxOffsetMetres;
+    auto canonicalBatch=prepareGeometryClipmapHeights(pages,plan);
+    require(bool(canonicalBatch),"canonical full batch");
+    const auto originalHeights=canonicalBatch->metres;
+    require(!combineGeometryClipmapDisplacement(*canonicalBatch,invalid)&&canonicalBatch->metres==originalHeights,
+            "nonzero seam displacement rejected atomically");
     auto plain=r.prepare(d,pages,1,plan);
     require(bool(plain),"canonical atlas lease");
     const auto before=d.writes;
@@ -620,15 +632,31 @@ void testDisplacementOwner(){
             d.boundTextures[0]==combined,"shadow uses identical displaced atlas");
     for(const auto& u:d.draws)require(u.atlas[3]==0,"spatial morph disabled on displaced path");
     d.endPass();
-    size_t visited=0;bool elevated=false;
+    struct MacroCompatibleVertex {
+        std::array<float,3> position{},normal{};
+        std::array<float,4> tangent{},clip{};
+        std::array<float,2> uv{};
+    };
+    size_t visited=0;bool elevated=false,projected=false;
     auto stats=visitGeometryClipmapSurfaceTriangles(r,pages,view,{},0.f,{262144},
         [&](const GeometryClipmapSurfaceTriangle& t){
             ++visited;const auto n=geometryClipmapSurfaceNormal(t);
             require(n[1]>0&&std::abs(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]-1.0)<1e-10,"surface source normal");
             for(const auto& v:t.vertices)elevated|=v.heightMetres>1.f;
+            if(!projected){
+                const std::array<std::array<float,2>,3> uv{{{0,0},{0,1},{1,0}}};
+                MacroCompatibleVertex vertices[3]{};
+                require(geometryClipmapProjectedTriangle(t,{},broad,uv,vertices)&&
+                        vertices[0].tangent[3]==-1.f&&vertices[0].normal[1]>0&&vertices[0].clip[3]==1.f,
+                        "existing MACRO screen vertex-compatible projection");
+                require(vertices[1].uv==uv[1],"caller-owned actual UV chart");
+                auto behind=broad;behind[15]=-1.f;
+                require(!geometryClipmapProjectedTriangle(t,{},behind,uv,vertices),"eye-plane clipping required");
+                projected=true;
+            }
             return true;
         });
-    require(stats.complete&&stats.triangles==visited&&visited==geometryClipmapTriangleCount(plan)&&elevated,
+    require(stats.complete&&stats.triangles==visited&&visited==geometryClipmapTriangleCount(plan)&&elevated&&projected,
             "meshless source traverses actual displaced triangle set");
     auto refused=visitGeometryClipmapSurfaceTriangles(r,pages,view,{},0.f,{1},
         [](const auto&){throw std::runtime_error("budget must refuse before callbacks");return true;});
