@@ -28,42 +28,43 @@ struct Params {
 };
 Point invalidPoint() {
     Point o;
-    o.positionDepth=vec4(0.0);o.normalDetail=vec4(0.0);
-    o.halfAxisX=vec4(0.0);o.halfAxisY=vec4(0.0);o.uvBaseDepth=vec4(0.0);
+    o.positionDepth=vec4(0.0f);o.normalDetail=vec4(0.0f);
+    o.halfAxisX=vec4(0.0f);o.halfAxisY=vec4(0.0f);o.uvBaseDepth=vec4(0.0f);
     return o;
 }
-bool unitVector(vec3 n) {return abs(dot(n,n)-1.0)<0.001;}
+bool unitVector(vec3 n) {return abs(dot(n,n)-1.0f)<0.001f;}
 Point evaluatePoint(Surface s,Params p,uint id) {
     Point o=invalidPoint();
     if(!finite4(s.positionDepth)||!finite4(s.normalHeight)||
        !finite4(s.tangentSign)||!finite4(s.mappedNormalDetail)||
        !finite4(s.dxU)||!finite4(s.dyV))return o;
     float cap=s.mappedNormalDetail.w;
-    if((cap!=1.0&&cap!=2.0&&cap!=3.0)||
-       s.positionDepth.w<0.0||s.positionDepth.w>1.0||
-       abs(s.normalHeight.w)>10.0||abs(s.tangentSign.w)!=1.0)return o;
+    if((cap!=1.0f&&cap!=2.0f&&cap!=3.0f)||
+       s.positionDepth.w<0.0f||s.positionDepth.w>1.0f||
+       abs(s.normalHeight.w)>10.0f||abs(s.tangentSign.w)!=1.0f)return o;
     vec3 n=s.normalHeight.xyz,t=s.tangentSign.xyz,m=s.mappedNormalDetail.xyz;
-    if(!unitVector(n)||!unitVector(t)||!unitVector(m)||m.z<0.0||
-       abs(dot(n,t))>0.001)return o;
+    if(!unitVector(n)||!unitVector(t)||!unitVector(m)||m.z<0.0f||
+       abs(dot(n,t))>0.001f)return o;
     vec3 bitangent=cross(n,t)*s.tangentSign.w;
+    if(!unitVector(bitangent)||abs(dot(n,bitangent))>0.001f||abs(dot(t,bitangent))>0.001f)return o;
     vec3 pos=s.positionDepth.xyz+n*s.normalHeight.w;
-    vec4 clip=p.worldToClip*vec4(pos,1.0);
-    if(!finite4(clip)||clip.w<=0.0||abs(clip.x)>clip.w||abs(clip.y)>clip.w)return o;
+    vec4 clip=p.worldToClip*vec4(pos,1.0f);
+    if(!finite4(clip)||clip.w<=0.0f||abs(clip.x)>clip.w||abs(clip.y)>clip.w)return o;
     float depth=clip.z/clip.w;
-    if(depth>1.0||depth<(p.zeroToOne!=0u?0.0:-1.0))return o;
-    if(p.zeroToOne==0u)depth=depth*0.5+0.5;
+    if(depth>1.0f||depth<(p.zeroToOne!=0u?0.0f:-1.0f))return o;
+    if(p.zeroToOne==0u)depth=depth*0.5f+0.5f;
     uint sampleId=p.firstSample+id;
     uint x=sampleId%p.columns,y=sampleId/p.columns;
-    float hx=0.5/float(p.samplesPerAxis),hy=hx;
+    float hx=0.5f/float(p.samplesPerAxis),hy=hx;
     if(p.stridePixels>1u){
-        hx=float(min(p.stridePixels,p.width-x*p.stridePixels))*0.5;
-        hy=float(min(p.stridePixels,p.height-y*p.stridePixels))*0.5;
+        hx=float(min(p.stridePixels,p.width-x*p.stridePixels))*0.5f;
+        hy=float(min(p.stridePixels,p.height-y*p.stridePixels))*0.5f;
     }
     o.positionDepth=vec4(pos,depth);
     o.normalDetail=vec4(normalize(t*m.x+bitangent*m.y+n*m.z),min(float(p.detail),cap));
-    o.halfAxisX=vec4(s.dxU.xyz*hx,0.0);
-    o.halfAxisY=vec4(s.dyV.xyz*hy,0.0);
-    o.uvBaseDepth=vec4(s.dxU.w,s.dyV.w,s.positionDepth.w,0.0);
+    o.halfAxisX=vec4(s.dxU.xyz*hx,0.0f);
+    o.halfAxisY=vec4(s.dyV.xyz*hy,0.0f);
+    o.uvBaseDepth=vec4(s.dxU.w,s.dyV.w,s.positionDepth.w,0.0f);
     if(!finite4(o.positionDepth)||!finite4(o.normalDetail)||
        !finite4(o.halfAxisX)||!finite4(o.halfAxisY))return invalidPoint();
     return o;
@@ -93,42 +94,43 @@ struct Params {
 };
 Point invalidPoint() {
     Point o;
-    o.positionDepth=vec4(0.0);o.normalDetail=vec4(0.0);
-    o.halfAxisX=vec4(0.0);o.halfAxisY=vec4(0.0);o.uvBaseDepth=vec4(0.0);
+    o.positionDepth=vec4(0.0f);o.normalDetail=vec4(0.0f);
+    o.halfAxisX=vec4(0.0f);o.halfAxisY=vec4(0.0f);o.uvBaseDepth=vec4(0.0f);
     return o;
 }
-bool unitVector(vec3 n) {return abs(dot(n,n)-1.0)<0.001;}
+bool unitVector(vec3 n) {return abs(dot(n,n)-1.0f)<0.001f;}
 Point evaluatePoint(Surface s,Params p,uint id) {
     Point o=invalidPoint();
     if(!finite4(s.positionDepth)||!finite4(s.normalHeight)||
        !finite4(s.tangentSign)||!finite4(s.mappedNormalDetail)||
        !finite4(s.dxU)||!finite4(s.dyV))return o;
     float cap=s.mappedNormalDetail.w;
-    if((cap!=1.0&&cap!=2.0&&cap!=3.0)||
-       s.positionDepth.w<0.0||s.positionDepth.w>1.0||
-       abs(s.normalHeight.w)>10.0||abs(s.tangentSign.w)!=1.0)return o;
+    if((cap!=1.0f&&cap!=2.0f&&cap!=3.0f)||
+       s.positionDepth.w<0.0f||s.positionDepth.w>1.0f||
+       abs(s.normalHeight.w)>10.0f||abs(s.tangentSign.w)!=1.0f)return o;
     vec3 n=s.normalHeight.xyz,t=s.tangentSign.xyz,m=s.mappedNormalDetail.xyz;
-    if(!unitVector(n)||!unitVector(t)||!unitVector(m)||m.z<0.0||
-       abs(dot(n,t))>0.001)return o;
+    if(!unitVector(n)||!unitVector(t)||!unitVector(m)||m.z<0.0f||
+       abs(dot(n,t))>0.001f)return o;
     vec3 bitangent=cross(n,t)*s.tangentSign.w;
+    if(!unitVector(bitangent)||abs(dot(n,bitangent))>0.001f||abs(dot(t,bitangent))>0.001f)return o;
     vec3 pos=s.positionDepth.xyz+n*s.normalHeight.w;
-    vec4 clip=p.worldToClip*vec4(pos,1.0);
-    if(!finite4(clip)||clip.w<=0.0||abs(clip.x)>clip.w||abs(clip.y)>clip.w)return o;
+    vec4 clip=p.worldToClip*vec4(pos,1.0f);
+    if(!finite4(clip)||clip.w<=0.0f||abs(clip.x)>clip.w||abs(clip.y)>clip.w)return o;
     float depth=clip.z/clip.w;
-    if(depth>1.0||depth<(p.zeroToOne!=0u?0.0:-1.0))return o;
-    if(p.zeroToOne==0u)depth=depth*0.5+0.5;
+    if(depth>1.0f||depth<(p.zeroToOne!=0u?0.0f:-1.0f))return o;
+    if(p.zeroToOne==0u)depth=depth*0.5f+0.5f;
     uint sampleId=p.firstSample+id;
     uint x=sampleId%p.columns,y=sampleId/p.columns;
-    float hx=0.5/float(p.samplesPerAxis),hy=hx;
+    float hx=0.5f/float(p.samplesPerAxis),hy=hx;
     if(p.stridePixels>1u){
-        hx=float(min(p.stridePixels,p.width-x*p.stridePixels))*0.5;
-        hy=float(min(p.stridePixels,p.height-y*p.stridePixels))*0.5;
+        hx=float(min(p.stridePixels,p.width-x*p.stridePixels))*0.5f;
+        hy=float(min(p.stridePixels,p.height-y*p.stridePixels))*0.5f;
     }
     o.positionDepth=vec4(pos,depth);
     o.normalDetail=vec4(normalize(t*m.x+bitangent*m.y+n*m.z),min(float(p.detail),cap));
-    o.halfAxisX=vec4(s.dxU.xyz*hx,0.0);
-    o.halfAxisY=vec4(s.dyV.xyz*hy,0.0);
-    o.uvBaseDepth=vec4(s.dxU.w,s.dyV.w,s.positionDepth.w,0.0);
+    o.halfAxisX=vec4(s.dxU.xyz*hx,0.0f);
+    o.halfAxisY=vec4(s.dyV.xyz*hy,0.0f);
+    o.uvBaseDepth=vec4(s.dxU.w,s.dyV.w,s.positionDepth.w,0.0f);
     if(!finite4(o.positionDepth)||!finite4(o.normalDetail)||
        !finite4(o.halfAxisX)||!finite4(o.halfAxisY))return invalidPoint();
     return o;
