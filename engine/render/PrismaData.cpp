@@ -104,6 +104,8 @@ std::vector<PrismaTypeDef> buildCatalog() {
         num("highlightSoftnessEV", 2.0f, 0.1f, 8.0f, "smooth log2 luminance transition before full highlight rejection", "Мягкость выбросов, EV"),
         // Stage 58: camera-local cinematic lock. A valid exposure history
         // is held without GPU metering; a cold/cut camera seeds once first.
+        // 2026-11-30: metering cadence. 1 keeps a meter every frame; adaptation stays time-based.
+        num("meterInterval", 1.0f, 1.0f, 8.0f, "measure scene luminance every N frames; between meters the last adapted exposure is reused", "Замер раз в N кадров"),
         flag("freezeExposure", false, "hold last valid per-camera exposure; initialize after camera cuts", "Зафиксировать экспозицию"),
         // Optional circular screen-space metering region. These authored
         // settings are resolved by the existing camera volume/profile stack.

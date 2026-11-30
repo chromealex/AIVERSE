@@ -958,7 +958,7 @@ struct Bench {
                     if(k!="sun"&&k!="sky"&&k!="points")throw std::runtime_error("look.probeGI accepts sun, sky, points");
                     gi.set(k,v);}
                 view.set("probeGI",gi);}
-            else if(key=="sunColor"||key=="sunIntensity"||key=="skyColor"||key=="groundColor"||key=="fogDensity"||key=="fogColor"||key=="screenBounce"||key=="shadowSoftness"||key=="shadowMapSize"||key=="sunDirection"||key=="sunShadowCascade"||key=="sunShadowCascadeSize")view.set(key,value);
+            else if(key=="sunColor"||key=="sunIntensity"||key=="skyColor"||key=="groundColor"||key=="fogDensity"||key=="fogColor"||key=="screenBounce"||key=="shadowSoftness"||key=="shadowMapSize"||key=="sunDirection"||key=="sunShadowCascade"||key=="sunShadowCascadeSize"||key=="sunShadowCascadeRefresh")view.set(key,value);
             else if(key=="lod"||key=="culling"){if(value.type()!=Json::Type::Bool)throw std::runtime_error("look "+key+" must be a boolean");}
             else throw std::runtime_error("look: unknown key "+key);
         }
@@ -985,6 +985,9 @@ struct Bench {
             const double radius=view["sunShadowCascade"].toDouble(),size=view["sunShadowCascadeSize"].toDouble(4096);
             if(!std::isfinite(radius)||radius<0||radius>20000)throw std::runtime_error("look sunShadowCascade must be 0..20000 m");
             if(size!=2048&&size!=4096&&size!=8192)throw std::runtime_error("look sunShadowCascadeSize must be 2048, 4096 or 8192");
+            const double refresh=view["sunShadowCascadeRefresh"].toDouble(1);
+            if(!(refresh>=1&&refresh<=16))throw std::runtime_error("look sunShadowCascadeRefresh must be 1..16 frames");
+            renderer.setSunShadowCascadeRefresh(int(refresh));
             if(!renderer.setSunShadowCascade(float(radius),int(size)))
                 std::fprintf(stderr,"[bench] sun shadow cascade unavailable on this device\n");}
         PrismaSettings s;s.hdr=options.profile=="low"?HdrMode::Off:HdrMode::On;

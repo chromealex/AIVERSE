@@ -1290,7 +1290,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                             # (the dark room looked foggy, not dark).
                             "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02,
                             "ambientStart": 30},
-        "look": {"shadowSoftness": 0.35, "shadowMapSize": 4096, "sunShadowCascade": 1000},
+        # Far sun cascade re-rendered every 4th frame (speed-1: the far pass cost ~1.3 ms a frame in the atrium).
+        "look": {"shadowSoftness": 0.35, "shadowMapSize": 4096, "sunShadowCascade": 1000, "sunShadowCascadeRefresh": 4},
         "postfx": {
             "hdr": "on",
             "physicalSky": {"enabled": True, "clouds": True, "godRays": False, "coverage": 0.35},
@@ -1307,7 +1308,9 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                  # only 40 % of each further stop (PRISMA partial dark adaptation). Measured on Metal
                  # (2026-11-30): a lit hall meters at about +3.6 EV (hall 6 portraits: x12.6 over EV 0), so
                  # the pivot sits just below it and lit halls keep almost their exposure.
-                 "darkAdaptation": 0.6, "darkEV": 3.0},
+                 "darkAdaptation": 0.6, "darkEV": 3.0,
+                 # speed-1 (walk, Metal): the luminance pyramid was ~4.5 ms a frame; meter every 2nd frame.
+                 "meterInterval": 2},
                 # One recipe for both SSR paths: this post pass (floors, sees alpha-blended glass) and the
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
                 # Physically based (owner: "almost every surface is a mirror"): the surface G-buffer gives each

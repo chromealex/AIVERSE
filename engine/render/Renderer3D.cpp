@@ -320,7 +320,7 @@ void Renderer3D::shutdown() {
     retireRenderTargets(shadowMap_);
     shadowMap_={};
     retireRenderTargets(farShadowMap_);
-    farShadowMap_={}; farShadowSize_=0; farShadowActive_=farShadowRendered_=false;
+    farShadowMap_={}; farShadowSize_=0; farShadowActive_=farRenderThisFrame_=farSampleValid_=false;
     if(lineVB_.valid())dev_->destroyBuffer(lineVB_);
     if(triVB_.valid())dev_->destroyBuffer(triVB_);
     lineVB_=triVB_={};
@@ -646,7 +646,6 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     geometryStats_ = {}; profile_ = {}; geometryMainView_ = true;
     Camera shadowCamera = cam; shadowCamera.jitter = {};
     computeShadowMatrix(shadowCamera, aspect);
-    farShadowRendered_=false;
     computeFarShadowMatrix(shadowCamera);
     geometryShadowSize_=shadowSize_;
     lights.begin(cam, aspect);
@@ -725,7 +724,7 @@ void Renderer3D::computeShadowMatrix(const Camera& cam, float aspect) {
 
 bool Renderer3D::setSunShadowCascade(float farRadius, int size) {
     if (!std::isfinite(farRadius) || farRadius <= 0.0f) {
-        farShadowRadius_ = 0.0f; farShadowActive_ = farShadowRendered_ = false;
+        farShadowRadius_ = 0.0f; farShadowActive_ = farRenderThisFrame_ = farSampleValid_ = false;
         return true;
     }
     if (!dev_ || dev_->maxFragmentTextureSlots() <= kSunFarShadowSlot) return false;
@@ -743,7 +742,9 @@ bool Renderer3D::setSunShadowCascade(float farRadius, int size) {
         retireRenderTargets(farShadowMap_);
         farShadowMap_ = replacement;
         farShadowSize_ = size;
+        farSampleValid_ = false;
     }
+    if (std::min(farRadius, 20000.0f) != farShadowRadius_) farSampleValid_ = false;
     farShadowRadius_ = std::min(farRadius, 20000.0f);
     return true;
 }
@@ -751,7 +752,7 @@ bool Renderer3D::setSunShadowCascade(float farRadius, int size) {
 // The far cascade covers a square of 2 * radius around a point half a radius ahead of the eye
 // (flattened view direction), so the map spends its texels where the camera looks.
 void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
-    farShadowActive_ = false;
+    farShadowActive_ = farRenderThisFrame_ = false;
     if (farShadowRadius_ <= 0.0f || !farShadowMap_.valid() || farShadowSize_ <= 0 || !dev_ ||
         quality_ == ShadowQuality::Off || cam.ortho) return;   // independent of setShadowBounds (the near map)
     const float R = farShadowRadius_;
@@ -783,10 +784,12 @@ void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
     farShadowTexelWorld_ = texel;
     farShadowDepthRange_ = std::max(zf - zn, 1.0f);
     farShadowActive_ = true;
+    farRenderThisFrame_ = !farSampleValid_ || dot(L, farSampleSunDir_) < 0.99999f ||
+                          ++farFramesSince_ >= farRefreshFrames_;
 }
 
 void Renderer3D::renderFarSunShadow() {
-    if (!farShadowActive_ || !farShadowMap_.valid() || quality_ == ShadowQuality::Off) return;
+    if (!farShadowActive_ || !farRenderThisFrame_ || !farShadowMap_.valid() || quality_ == ShadowQuality::Off) return;
     const mat4 savedLVP = lightViewProj_;
     const bool savedAux = auxiliaryModelPass_;
     lightViewProj_ = farLightViewProj_;
@@ -817,7 +820,12 @@ void Renderer3D::renderFarSunShadow() {
     farShadowPass_ = false;
     lightViewProj_ = savedLVP;
     geometryShadowSize_ = shadowSize_;
-    farShadowRendered_ = true;
+    farSampleViewProj_ = farLightViewProj_;
+    farSampleTexel_ = farShadowTexelWorld_;
+    farSampleDepthRange_ = farShadowDepthRange_;
+    farSampleSunDir_ = normalize(lighting.sunDir);
+    farSampleValid_ = true;
+    farFramesSince_ = 0;
 }
 
 void Renderer3D::drawMeshSnapshot(const Mesh& mesh,const mat4& model,float4 color,
@@ -989,12 +997,12 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     // Active reflection probes (count 0 while the probes themselves are captured: one bounce, no feedback).
     if (!forShadow && !probeBakePass_) std::memcpy(f.reflectionProbe, probeUniforms_.data(), sizeof f.reflectionProbe);
     {   // far sun cascade: x on, y depth bias, z filter radius (far uv), w normal offset (world)
-        std::memcpy(f.sunFarViewProj, farLightViewProj_.m, sizeof f.sunFarViewProj);
-        const bool far = farShadowActive_ && farShadowRendered_ && !forShadow && !probeBakePass_ &&
+        std::memcpy(f.sunFarViewProj, farSampleViewProj_.m, sizeof f.sunFarViewProj);
+        const bool far = farShadowActive_ && farSampleValid_ && !forShadow && !probeBakePass_ &&
                          quality_ != ShadowQuality::Off && f.quality[1] > 0.0f;
-        const float texel = farShadowTexelWorld_, extent = texel * float(std::max(farShadowSize_, 1));
+        const float texel = farSampleTexel_, extent = texel * float(std::max(farShadowSize_, 1));
         f.sunFar[0] = far ? 1.0f : 0.0f;
-        f.sunFar[1] = 1.5f * texel / farShadowDepthRange_;
+        f.sunFar[1] = 1.5f * texel / farSampleDepthRange_;
         f.sunFar[2] = std::clamp(lighting.shadowSoftness, texel * 1.5f, texel * 3.0f) / std::max(extent, 1.0f);
         f.sunFar[3] = texel * 1.5f;
     }

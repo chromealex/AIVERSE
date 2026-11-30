@@ -618,6 +618,11 @@ public:
     bool sunShadowCascadeActive() const { return farShadowActive_; }
     const mat4& farLightViewProj() const { return farLightViewProj_; }
     int farShadowMapSize() const { return farShadowSize_; }
+    // Re-render the far map every N frames (1 = every frame). Between renders the shaders keep
+    // reading the last map with the matrix it was drawn with; a sun direction change re-renders
+    // at once. Far casters move little on screen, so 2..4 hides most of the pass cost.
+    void setSunShadowCascadeRefresh(int frames) { farRefreshFrames_ = std::clamp(frames, 1, 16); }
+    int sunShadowCascadeRefresh() const { return farRefreshFrames_; }
     static constexpr int kSunFarShadowSlot = 24;
     ShadowQuality shadowQuality() const { return quality_; }
     // Mobile GPUs: Medium / High filter the sun shadow with a fixed 8 / 12-tap disk instead of the
@@ -2106,8 +2111,12 @@ private:
     gfx::TextureHandle farShadowMap_;   // far sun cascade (setSunShadowCascade), slot kSunFarShadowSlot
     int farShadowSize_ = 0;
     float farShadowRadius_ = 0.0f, farShadowTexelWorld_ = 1.0f, farShadowDepthRange_ = 1.0f;
-    bool farShadowActive_ = false, farShadowRendered_ = false;
-    mat4 farLightViewProj_;
+    bool farShadowActive_ = false, farRenderThisFrame_ = false, farSampleValid_ = false;
+    int farRefreshFrames_ = 1, farFramesSince_ = 0;
+    mat4 farLightViewProj_;   // fitted this frame (caster culling, the next far render)
+    mat4 farSampleViewProj_;  // the matrix the far map was last rendered with (what the shaders read)
+    float farSampleTexel_ = 1.0f, farSampleDepthRange_ = 1.0f;
+    float3 farSampleSunDir_{};
     bool hasShadowBounds_ = false;
     float3 shadowBoundsMin_{}, shadowBoundsMax_{};
     ShadowQuality quality_ = ShadowQuality::Medium;

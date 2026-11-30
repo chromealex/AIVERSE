@@ -2601,6 +2601,15 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     }
     const bool histogramRequested = autoRequested && autoEffect->get("histogram") > 0.5f;
     bool histogramEncoded = false;
+    // meterInterval N > 1: measure every Nth frame and keep the last adapted exposure between
+    // meters. The adaptation time step spans the skipped frames, so speed in seconds is unchanged.
+    if (!automaticExposure.valid() && autoRequested) {
+        const int interval = std::clamp(int(autoEffect->get("meterInterval") + 0.5f), 1, 8);
+        if (auto it = exposureViews_.find(viewId_); interval > 1 && it != exposureViews_.end() &&
+            it->second.valid && it->second.history[it->second.current].valid() &&
+            ++it->second.skipped < interval)
+            automaticExposure = it->second.history[it->second.current];
+    }
     if (!automaticExposure.valid() && autoRequested &&
         program(kExposureLog).valid() &&
         program(kExposureReduce).valid() && program(kExposureAdapt).valid()) {
@@ -2610,15 +2619,20 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         int pw = w, ph = h;
         bool valid = source.valid();
         for (int level = 0; valid && (pw > 1 || ph > 1) && level < 15; ++level) {
-            const int nextW = std::max(1, (pw + 1) / 2);
-            const int nextH = std::max(1, (ph + 1) / 2);
+            // 4:1 per axis where the source allows it: the four taps sit one source texel from the
+            // block centre, so each bilinear fetch averages a 2x2 quad and one pass covers 4x4 texels
+            // (half the passes of a 2:1 pyramid; each tiny pass costs a render-pass round trip).
+            // The luminance pass takes log2 of those 2x2 radiance means (a metering-only bias).
+            const int fx = pw >= 4 ? 4 : 2, fy = ph >= 4 ? 4 : 2;
+            const int nextW = std::max(1, (pw + fx - 1) / fx);
+            const int nextH = std::max(1, (ph + fy - 1) / fy);
             const Target mip = target(set, kExposureMip + level, nextW, nextH);
             if (!mip.tex.valid() || !depthFor(set, nextW, nextH).valid()) {
                 valid = false;
                 break;
             }
             ExposureMeterU measure{};
-            put(measure.px, 1.0f / float(pw), 1.0f / float(ph), flip, 0);
+            put(measure.px, float(fx / 2) / float(pw), float(fy / 2) / float(ph), flip, 0);
             if (level == 0) {
                 put(measure.p0, autoEffect->get("centerWeight"),
                     autoEffect->get("centerRadius"),
@@ -2733,6 +2747,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             exposureView.current = nextIndex;
             exposureView.valid = true;
             exposureView.time = timeNow;
+            exposureView.skipped = 0;
             automaticExposure = nextExposure;
             exposureRegionMeteredThisFrame = regionRequested;
         } else {

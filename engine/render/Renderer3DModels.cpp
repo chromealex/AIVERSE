@@ -1281,7 +1281,7 @@ bool Renderer3D::applyWindRig(const ModelDraw& d) {
 
 bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const {
     return modelBoxVisible(lightViewProj_ * world, mn, mx) ||
-           (farShadowActive_ && modelBoxVisible(farLightViewProj_ * world, mn, mx));
+           (farRenderThisFrame_ && modelBoxVisible(farLightViewProj_ * world, mn, mx));
 }
 
 void Renderer3D::drawModel(const ModelDraw& d) {
@@ -3632,7 +3632,7 @@ void Renderer3D::renderModels(int phase) {
         const bool blended = alphaBlended(it.mat->alpha) || it.tint.w < 0.99f || transparentItem(it.flags);
         bool visible = it.inView, shadow = it.inShadow;
         // The far sun cascade widens submit-time caster culling: each sun pass re-culls to its own map.
-        if ((auxiliaryModelPass_ || (phase == 0 && farShadowActive_)) && it.rigid && modelCullingEnabled_) {
+        if ((auxiliaryModelPass_ || (phase == 0 && farRenderThisFrame_)) && it.rigid && modelCullingEnabled_) {
             visible = modelBoxVisible(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax);
             shadow = it.castShadow && modelBoxVisible(lightViewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax);
         }

@@ -590,6 +590,7 @@ private:
         int current = 0;
         bool valid = false;
         double time = 0;
+        int skipped = 0;   // frames since the last meter (AutoExposure meterInterval)
     };
     struct TemporalView {
         gfx::TextureHandle history[2]; // RGBA16F: HDR RGB + previous hardware depth in A

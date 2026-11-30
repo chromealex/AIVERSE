@@ -856,7 +856,7 @@ unmerged until expressly instructed otherwise.
 ## Stage 58 — cinematic exposure lock and per-camera area metering
 
 The existing `PrismaType::AutoExposure` GPU owner now supports
-optional `freezeExposure` and circular `meterRegionEnabled`.
+optional `freezeExposure` and circular `meterRegionEnabled`. `meterInterval` N (1..8) meters every Nth frame (the 4:1 luminance pyramid already halves the passes); use 2 when the meter shows up in GPU pass timings.
 Both default to FALSE; old JSON, color order and existing
 `AIVERSE_PRISMA_AUTO_EXPOSURE=1`/HDR quality gates remain
 unchanged. Newly appended catalog fields:
