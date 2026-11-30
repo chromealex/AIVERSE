@@ -126,7 +126,7 @@ inline bool compositeGrainWindow(float2 frac,float2 displacement,GrainCandidateW
 // sampling no partially evaluated candidate set may escape.
 template<class Anchor>
 inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,const AnalyticSample& s,
-        bool composite,float substrateRayCells,Anchor&& anchor,bool& complete) {
+        bool composite,float substrateRayCells,float substrateFade,Anchor&& anchor,bool& complete) {
     complete=true;
     AnalyticHit best;
     const auto finite=[](float v){return std::isfinite(v);};
@@ -147,7 +147,12 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
     GrainCandidateWindow window;
     const float total=p.maxDisplacementMetres/cell;
     if(composite){
-        const float limit=std::min(s.maxRayCells,total/s.toward.z);
+        if(!finite(substrateFade)||substrateFade<0.f||substrateFade>1.f){complete=false;return {};}
+        // Bound by the actually visible height envelope, not the unfaded
+        // authored displacement cap. At unresolved height texels, grains
+        // still need only their own short ray interval.
+        const float reachable=std::min(total,total*substrateFade+baseH);
+        const float limit=std::min(s.maxRayCells,reachable/s.toward.z);
         if(!compositeGrainWindow({fu,fv},{s.toward.x*limit,s.toward.y*limit},window)){
             complete=false;return {};
         }
@@ -192,7 +197,7 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
 }
 inline AnalyticHit intersectAnalyticGrains(const MaterialProfile& p,const AnalyticSample& s) {
     bool complete=true;
-    return intersectAnalyticGrainsAnchored(p,s,false,0,
+    return intersectAnalyticGrainsAnchored(p,s,false,0,0,
         [](int32_t,int32_t,float,float,float& z){z=0;return true;},complete);
 }
 
