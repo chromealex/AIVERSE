@@ -1,0 +1,299 @@
+#pragma once
+#include "MacroAnalytic.h"
+#include "MacroAppearanceShaders.h"
+#include "SurfaceGBuffer.h"
+
+namespace aiverse::render::macro {
+inline constexpr const char* kAnalyticGlsl=R"GLSL(
+struct MacroRayHit {
+    vec3 position;
+    vec3 normal;
+    vec2 uv;
+    float depth;
+};
+float macroRandom(uint seed,ivec2 cell,uint channel) {
+    uint h=macroMix32(seed^macroMix32(uint(cell.x))^
+           macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
+    return float(h>>8u)*(1.0/16777215.0);
+}
+MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
+    vec3 dx,vec3 dy,vec2 ux,vec2 uy,vec3 eye,bool front,
+    float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
+    vec4 shape,vec4 view) {
+    MacroRayHit result;
+    result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;
+    if(!front||!macroFinite3(position)||!macroFinite3(normal)||
+       !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
+       !macroFinite2(ux)||!macroFinite2(uy))return result;
+    // Infer physical chart axes from screen derivatives. Only a locally
+    // orthogonal, metrically calibrated chart is admitted by this reference.
+    vec2 mx=ux*metric.xy,my=uy*metric.xy;
+    float jac=mx.x*my.y-mx.y*my.x;
+    float denom=max(length(mx)*length(my),1e-30);
+    if(abs(jac)<denom*1e-4)return result;
+    vec3 U=(dx*my.y-dy*mx.y)/jac,V=(dy*mx.x-dx*my.x)/jac;
+    if(!macroFinite3(U)||!macroFinite3(V)||
+       abs(dot(U,U)-1.0)>0.02||abs(dot(V,V)-1.0)>0.02||abs(dot(U,V))>0.02)return result;
+    U=normalize(U);
+    V=normalize(V-U*dot(U,V));
+    vec3 N=normalize(cross(U,V));
+    if(dot(N,normal)<0.0)N=-N;
+    if(dot(N,normal)<0.995)return result;
+    vec3 toward=eye-position;
+    float maxRay=1e6;
+    if(view.w>0.5)toward=view.xyz;
+    else {
+        float distance=length(toward);
+        if(distance<=0.0||distance>1e20)return result;
+        toward=toward/distance;
+        maxRay=distance/grain.x;
+    }
+    vec3 dir=vec3(dot(toward,U),dot(toward,V),dot(toward,N));
+    if(!macroFinite3(dir)||dir.z<0.6)return result;
+    vec2 lattice=(uv*metric.xy)/grain.x;
+    if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0)return result;
+    float fp=max(max(length(mx),length(my))/grain.x,
+        max(abs(lattice.x),abs(lattice.y))*0.0000002384185791015625);
+    fp=max(fp,1e-8);
+    float fade=smoothstep(2.0,8.0,grain.z/grain.x/fp);
+    float h=grain.w/grain.x*fade;
+    if(h<=1e-6)return result;
+    vec2 floored=floor(lattice),frac=lattice-floored;
+    ivec2 origin=ivec2(floored);
+    float best=0.0;
+    vec3 bestN=vec3(0.0,0.0,1.0);
+    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+        ivec2 c=origin+ivec2(x,y);
+        if(shape.y<1.0&&macroRandom(keys.x,c,0u)>=shape.y)continue;
+        vec2 centre=vec2(float(x),float(y))+vec2(0.35)+0.3*
+            vec2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u))-frac;
+        float ru=0.5*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
+        float rv=ru*mix(shape.x,1.0,macroRandom(keys.x,c,4u));
+        if(ru<=1e-6||rv<=1e-6)continue;
+        vec3 radii=vec3(ru,rv,h);
+        vec3 q=vec3(-centre,0.0)/radii,d=dir/radii;
+        float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0;
+        float disc=b*b-a*c0;
+        if(disc<0.0||a<=0.0)continue;
+        float t=(-b+sqrt(disc))/a;
+        if(!(t>best&&t<maxRay))continue;
+        vec3 n=normalize((q+d*t)/radii);
+        if(!macroFinite3(n)||n.z<0.0)continue;
+        best=t;bestN=normalize(mix(vec3(0.0,0.0,1.0),n,fade));
+    }
+    if(best<=0.0)return result;
+    vec3 offset=toward*(best*grain.x);
+    vec3 hitPosition=position+offset;
+    vec4 clip=viewProj*vec4(hitPosition,1.0);
+    if(!macroFinite3(clip.xyz)||!(clip.w>0.0))return result;
+    float depth=clip.z/clip.w;
+    if(shape.z<0.5)depth=depth*0.5+0.5;
+    // Standard (near=0, far=1) depth only. Never remove base coverage.
+    if(!(depth>=0.0&&depth<=baseDepth))return result;
+    result.position=hitPosition;
+    result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
+    result.uv=uv+vec2(dot(offset,U),dot(offset,V))/metric.xy;
+    result.depth=depth;
+    return result;
+}
+// Rotate the existing normal-map result from the source normal's frame
+// onto the analytical grain normal. This preserves the source normal map
+// instead of applying its slope a second time.
+vec3 macroRotateNormal(vec3 mapped,vec3 source,vec3 grainNormal) {
+    vec3 k=cross(source,grainNormal);
+    return normalize(mapped+cross(k,mapped)+cross(k,cross(k,mapped))/
+        max(1.0+dot(source,grainNormal),0.01));
+}
+)GLSL";
+inline constexpr const char* kAnalyticMsl=R"MSL(
+struct MacroRayHit {
+    float3 position;
+    float3 normal;
+    float2 uv;
+    float depth;
+};
+float macroRandom(uint seed,int2 cell,uint channel) {
+    uint h=macroMix32(seed^macroMix32(uint(cell.x))^
+           macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
+    return float(h>>8u)*(1.0f/16777215.0f);
+}
+MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
+    float3 dx,float3 dy,float2 ux,float2 uy,float3 eye,bool front,
+    float baseDepth,float4x4 viewProj,float4 metric,uint4 keys,float4 grain,
+    float4 shape,float4 view) {
+    MacroRayHit result;
+    result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;
+    if(!front||!macroFinite3(position)||!macroFinite3(normal)||
+       !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
+       !macroFinite2(ux)||!macroFinite2(uy))return result;
+    // Infer physical chart axes from screen derivatives. Only a locally
+    // orthogonal, metrically calibrated chart is admitted by this reference.
+    float2 mx=ux*metric.xy,my=uy*metric.xy;
+    float jac=mx.x*my.y-mx.y*my.x;
+    float denom=max(length(mx)*length(my),1e-30f);
+    if(abs(jac)<denom*1e-4f)return result;
+    float3 U=(dx*my.y-dy*mx.y)/jac,V=(dy*mx.x-dx*my.x)/jac;
+    if(!macroFinite3(U)||!macroFinite3(V)||
+       abs(dot(U,U)-1.0f)>0.02f||abs(dot(V,V)-1.0f)>0.02f||abs(dot(U,V))>0.02f)return result;
+    U=normalize(U);
+    V=normalize(V-U*dot(U,V));
+    float3 N=normalize(cross(U,V));
+    if(dot(N,normal)<0.0f)N=-N;
+    if(dot(N,normal)<0.995f)return result;
+    float3 toward=eye-position;
+    float maxRay=1e6f;
+    if(view.w>0.5f)toward=view.xyz;
+    else {
+        float distance=length(toward);
+        if(distance<=0.0f||distance>1e20f)return result;
+        toward=toward/distance;
+        maxRay=distance/grain.x;
+    }
+    float3 dir=float3(dot(toward,U),dot(toward,V),dot(toward,N));
+    if(!macroFinite3(dir)||dir.z<0.6f)return result;
+    float2 lattice=(uv*metric.xy)/grain.x;
+    if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0f)return result;
+    float fp=max(max(length(mx),length(my))/grain.x,
+        max(abs(lattice.x),abs(lattice.y))*0.0000002384185791015625f);
+    fp=max(fp,1e-8f);
+    float fade=smoothstep(2.0f,8.0f,grain.z/grain.x/fp);
+    float h=grain.w/grain.x*fade;
+    if(h<=1e-6f)return result;
+    float2 floored=floor(lattice),frac=lattice-floored;
+    int2 origin=int2(floored);
+    float best=0.0f;
+    float3 bestN=float3(0.0f,0.0f,1.0f);
+    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+        int2 c=origin+int2(x,y);
+        if(shape.y<1.0f&&macroRandom(keys.x,c,0u)>=shape.y)continue;
+        float2 centre=float2(float(x),float(y))+float2(0.35f)+0.3f*
+            float2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u))-frac;
+        float ru=0.5f*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
+        float rv=ru*mix(shape.x,1.0f,macroRandom(keys.x,c,4u));
+        if(ru<=1e-6f||rv<=1e-6f)continue;
+        float3 radii=float3(ru,rv,h);
+        float3 q=float3(-centre,0.0f)/radii,d=dir/radii;
+        float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0f;
+        float disc=b*b-a*c0;
+        if(disc<0.0f||a<=0.0f)continue;
+        float t=(-b+sqrt(disc))/a;
+        if(!(t>best&&t<maxRay))continue;
+        float3 n=normalize((q+d*t)/radii);
+        if(!macroFinite3(n)||n.z<0.0f)continue;
+        best=t;bestN=normalize(mix(float3(0.0f,0.0f,1.0f),n,fade));
+    }
+    if(best<=0.0f)return result;
+    float3 offset=toward*(best*grain.x);
+    float3 hitPosition=position+offset;
+    float4 clip=viewProj*float4(hitPosition,1.0f);
+    if(!macroFinite3(clip.xyz)||!(clip.w>0.0f))return result;
+    float depth=clip.z/clip.w;
+    if(shape.z<0.5f)depth=depth*0.5f+0.5f;
+    // Standard (near=0, far=1) depth only. Never remove base coverage.
+    if(!(depth>=0.0f&&depth<=baseDepth))return result;
+    result.position=hitPosition;
+    result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
+    result.uv=uv+float2(dot(offset,U),dot(offset,V))/metric.xy;
+    result.depth=depth;
+    return result;
+}
+// Rotate the existing normal-map result from the source normal's frame
+// onto the analytical grain normal. This preserves the source normal map
+// instead of applying its slope a second time.
+float3 macroRotateNormal(float3 mapped,float3 source,float3 grainNormal) {
+    float3 k=cross(source,grainNormal);
+    return normalize(mapped+cross(k,mapped)+cross(k,cross(k,mapped))/
+        max(1.0f+dot(source,grainNormal),0.01f));
+}
+)MSL";
+
+inline void replaceAnalyticTail(std::string& text,size_t from,std::string_view old,
+                                std::string_view next) {
+    while((from=text.find(old,from))!=std::string::npos){
+        text.replace(from,old.size(),next);from+=next.size();
+    }
+}
+
+// Rewrite every fragment return (including conditional early returns) to
+// publish the initialized base depth or the valid analytical hit depth.
+// This variant is mutually exclusive with the separate MRT return ABI.
+inline bool analyticMslDepthOutput(std::string& m) {
+    constexpr std::string_view entry="fragment float4 fs_main(";
+    const auto at=m.find(entry);
+    if(at==std::string::npos)return false;
+    const auto open=m.find(") {",at);
+    if(open==std::string::npos)return false;
+    const auto end=gbuffer::detail::matchingBrace(m,open+2);
+    if(end==std::string::npos)return false;
+    std::string body=m.substr(open+3,end-open-3),out;
+    out.reserve(body.size()+2048);
+    out+="\n    float macroDepth = in.pos.z;\n";
+    for(size_t i=0;i<body.size();){
+        if(body.compare(i,2,"//")==0){
+            auto e=body.find('\n',i);if(e==std::string::npos)e=body.size();
+            out.append(body,i,e-i);i=e;continue;
+        }
+        if(body.compare(i,2,"/*")==0){
+            auto e=body.find("*/",i+2);if(e==std::string::npos)return false;
+            e+=2;out.append(body,i,e-i);i=e;continue;
+        }
+        if(body.compare(i,6,"return")==0&&
+           (i==0||!gbuffer::detail::identifierChar(body[i-1]))&&
+           (i+6==body.size()||!gbuffer::detail::identifierChar(body[i+6]))){
+            const auto semi=body.find(';',i+6);
+            if(semi==std::string::npos)return false;
+            auto expr=body.substr(i+6,semi-i-6);
+            if(expr.find_first_not_of(" \t\r\n")==std::string::npos)return false;
+            out+="{ MacroAnalyticOut macroOut; macroOut.color = ("+expr+
+                "); macroOut.depth = macroDepth; return macroOut; }";
+            i=semi+1;continue;
+        }
+        out+=body[i++];
+    }
+    m.replace(open+3,end-open-3,out);
+    m.replace(at,entry.size(),"fragment MacroAnalyticOut fs_main(");
+    m.insert(at,"struct MacroAnalyticOut { float4 color [[color(0)]]; float depth [[depth(any)]]; };\n");
+    return true;
+}
+
+inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
+    if(fs.find("macroTraceGrains")!=std::string::npos||msl.find("macroTraceGrains")!=std::string::npos)return false;
+    std::string g=fs,m=msl;
+    if(!injectAppearanceShaders(g,m))return false;
+    if(!replaceAppearanceAnchor(g,"uvec4 macro_keys; };",
+           "uvec4 macro_keys; vec4 macro_grain; vec4 macro_shape; vec4 macro_view; };")||
+       !replaceAppearanceAnchor(m,"uint4 keys; };",
+           "uint4 keys; float4 grain,shape,view; };")||
+       !replaceAppearanceAnchor(g,"void main() {",std::string(kAnalyticGlsl)+"\nvoid main() {\n    gl_FragDepth = gl_FragCoord.z;")||
+       !replaceAppearanceAnchor(m,"fragment float4 fs_main(",std::string(kAnalyticMsl)+"\nfragment float4 fs_main("))return false;
+    // Evaluate source derivatives BEFORE substituting the hit UV/position.
+    constexpr std::string_view ga="    vec2 opticalUv = v_uv;";
+    constexpr std::string_view ma="    float2 opticalUv = in.uv;";
+    const auto gp=g.find(ga),mp=m.find(ma);
+    if(gp==std::string::npos||mp==std::string::npos)return false;
+    replaceAnalyticTail(g,gp,"v_wpos","macroHit.position");
+    replaceAnalyticTail(g,gp,"v_uv","macroHit.uv");
+    replaceAnalyticTail(m,mp,"in.wpos","macroHit.position");
+    replaceAnalyticTail(m,mp,"in.uv","macroHit.uv");
+    g.insert(gp,R"GLSL(    MacroRayHit macroHit = macroTraceGrains(v_wpos,normalize(v_nrm),v_uv,
+        dFdx(v_wpos),dFdy(v_wpos),dFdx(v_uv),dFdy(v_uv),u_camPos.xyz,gl_FrontFacing,
+        gl_FragCoord.z,u_viewProj,macro_metric,macro_keys,macro_grain,macro_shape,macro_view);
+    gl_FragDepth = macroHit.depth;
+)GLSL");
+    m.insert(mp,R"MSL(    MacroRayHit macroHit = macroTraceGrains(in.wpos,normalize(in.nrm),in.uv,
+        dfdx(in.wpos),dfdy(in.wpos),dfdx(in.uv),dfdy(in.uv),f.camPos.xyz,frontFacing,
+        in.pos.z,f.viewProj,macroAppearance.metric,macroAppearance.keys,
+        macroAppearance.grain,macroAppearance.shape,macroAppearance.view);
+    macroDepth = macroHit.depth;
+)MSL");
+    // The original normal-map evaluation remains intact. Move it onto the
+    // analytic normal only for front faces; base misses are identity.
+    if(!replaceAppearanceAnchor(g,"    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;",
+        "    if(gl_FrontFacing) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;")||
+       !replaceAppearanceAnchor(m,"    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;",
+        "    if(frontFacing) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;")||
+       !analyticMslDepthOutput(m))return false;
+    fs.swap(g);msl.swap(m);return true;
+}
+
+} // namespace aiverse::render::macro
