@@ -15,9 +15,12 @@
     "docs/handoffs/macro-stage05-scene-surface-2026-11-30.md",
     "docs/handoffs/macro-stage06-meshless-points-2026-11-30.md",
     "docs/handoffs/macro-stage06-screen-points-2026-11-30.md",
+    "docs/handoffs/macro-stage07-gpu-screen-2026-11-30.md",
     "docs/macro.md",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
+    "engine/render/MacroGpuScreen.cpp",
+    "engine/render/MacroGpuScreen.h",
     "engine/render/MacroMaterial.h",
     "engine/render/MacroMaterialBlock.h",
     "engine/render/MacroNormal.cpp",
@@ -34,6 +37,7 @@
     "skills/catalog.json",
     "skills/visuals/aiverse-macro/SKILL.md",
     "tests/render/macro.cpp",
+    "tests/render/macro_gpu_screen.cpp",
     "tests/render/macro_material.cpp",
     "tests/render/macro_scene.cpp",
     "tests/render/macro_screen.cpp",
@@ -49,7 +53,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU meshless grain hierarchy and screen-resolution sampling from selected base triangles committed. No replacement Model or mesh. Actual renderer visibility capture and GPU draw/resolve pending.",
+      "note": "Stage 07: tile-based Metal/Vulkan compute for visible base surface samples in progress. No extra meshes; Renderer3D visibility producer and raster/analytic composition still pending.",
       "evidence": []
     },
     "architecture": {
