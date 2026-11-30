@@ -5,14 +5,14 @@ inline constexpr const char* kScreenResolveMetal=R"MSL(#include <metal_stdlib>
 using namespace metal;
 struct ResolveSample {
     float4 baseColor,candidateColor,depths;
-    uint4 owners;
+    uint4 owners,sites;
 };
 struct ResolvedPixel {
     float4 color,depthRange;
     uint4 masks;
 };
 struct ResolveParams {
-    uint pixelCount,samplesPerPixel,firstPixel,reserved;
+    uint pixelCount,samplesPerPixel,firstPixel,viewportWidth;
 };
 
 bool resolveColorValid(float4 c) {
@@ -26,19 +26,28 @@ ResolvedPixel invalidResolvedPixel() {
     q.color=float4(0.0f);q.depthRange=float4(0.0f);q.masks=uint4(0u);
     return q;
 }
-ResolvedPixel resolvePixel(device const ResolveSample* samples,uint pixel,uint count) {
+ResolvedPixel resolvePixel(device const ResolveSample* samples,uint pixel,ResolveParams p) {
     ResolvedPixel q=invalidResolvedPixel();
-    if(count!=1u&&count!=4u&&count!=16u)return q;
+    uint count=p.samplesPerPixel;
+    if((count!=1u&&count!=4u&&count!=16u)||p.viewportWidth==0u)return q;
+    uint rate=count==16u?4u:(count==4u?2u:1u);
+    uint px=p.firstPixel+pixel;
     uint base=pixel*count;
     float weight=1.0f/float(count),nearest=1.0f,farthest=0.0f;
     uint flags=5u; // complete + uniform owner
     uint2 firstOwner=samples[base].owners.xy;
     for(uint i=0u;i<count;++i){
         ResolveSample s=samples[base+i];
+        uint x=(px%p.viewportWidth)*rate+i%rate;
+        uint y=(px/p.viewportWidth)*rate+i/rate;
+        uint expected=y*(p.viewportWidth*rate)+x;
         bool covered=s.owners.x!=0u||s.owners.y!=0u;
+        if((s.sites.z&2u)==0u||(s.sites.z&~3u)!=0u||s.sites.w!=0u||
+           s.sites.x!=expected||(!covered&&(s.sites.z&1u)!=0u))return invalidResolvedPixel();
         if(s.depths.z!=1.0f||!resolveColorValid(s.baseColor)||
            !resolveDepthValid(s.depths.x)||(!covered&&s.depths.x!=1.0f))return invalidResolvedPixel();
-        bool selected=covered&&s.owners.x==s.owners.z&&s.owners.y==s.owners.w&&
+        bool selected=covered&&(s.sites.z&1u)!=0u&&s.sites.y==expected&&
+            s.owners.x==s.owners.z&&s.owners.y==s.owners.w&&
             s.depths.w==1.0f&&resolveColorValid(s.candidateColor)&&
             resolveDepthValid(s.depths.y)&&s.depths.y<=s.depths.x;
         if(selected){q.masks.x|=1u<<i;q.depthRange.w+=weight;}
@@ -58,21 +67,21 @@ kernel void cs_main(device const ResolveSample* samples [[buffer(0)]],
                     constant ResolveParams& p [[buffer(8)]],
                     uint id [[thread_position_in_grid]]) {
     if(id>=p.pixelCount)return;
-    pixels[id]=resolvePixel(samples,id,p.samplesPerPixel);
+    pixels[id]=resolvePixel(samples,id,p);
 }
 )MSL";
 inline constexpr const char* kScreenResolveVulkan=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 struct ResolveSample {
     vec4 baseColor,candidateColor,depths;
-    uvec4 owners;
+    uvec4 owners,sites;
 };
 struct ResolvedPixel {
     vec4 color,depthRange;
     uvec4 masks;
 };
 struct ResolveParams {
-    uint pixelCount,samplesPerPixel,firstPixel,reserved;
+    uint pixelCount,samplesPerPixel,firstPixel,viewportWidth;
 };
 layout(std430,set=0,binding=0) readonly buffer SampleRecords {ResolveSample data[];} samples;
 layout(std430,set=0,binding=1) writeonly buffer PixelRecords {ResolvedPixel data[];} pixels;
@@ -89,19 +98,28 @@ ResolvedPixel invalidResolvedPixel() {
     q.color=vec4(0.0);q.depthRange=vec4(0.0);q.masks=uvec4(0u);
     return q;
 }
-ResolvedPixel resolvePixel(uint pixel,uint count) {
+ResolvedPixel resolvePixel(uint pixel,ResolveParams p) {
     ResolvedPixel q=invalidResolvedPixel();
-    if(count!=1u&&count!=4u&&count!=16u)return q;
+    uint count=p.samplesPerPixel;
+    if((count!=1u&&count!=4u&&count!=16u)||p.viewportWidth==0u)return q;
+    uint rate=count==16u?4u:(count==4u?2u:1u);
+    uint px=p.firstPixel+pixel;
     uint base=pixel*count;
     float weight=1.0/float(count),nearest=1.0,farthest=0.0;
     uint flags=5u; // complete + uniform owner
     uvec2 firstOwner=samples.data[base].owners.xy;
     for(uint i=0u;i<count;++i){
         ResolveSample s=samples.data[base+i];
+        uint x=(px%p.viewportWidth)*rate+i%rate;
+        uint y=(px/p.viewportWidth)*rate+i/rate;
+        uint expected=y*(p.viewportWidth*rate)+x;
         bool covered=s.owners.x!=0u||s.owners.y!=0u;
+        if((s.sites.z&2u)==0u||(s.sites.z&~3u)!=0u||s.sites.w!=0u||
+           s.sites.x!=expected||(!covered&&(s.sites.z&1u)!=0u))return invalidResolvedPixel();
         if(s.depths.z!=1.0||!resolveColorValid(s.baseColor)||
            !resolveDepthValid(s.depths.x)||(!covered&&s.depths.x!=1.0))return invalidResolvedPixel();
-        bool selected=covered&&s.owners.x==s.owners.z&&s.owners.y==s.owners.w&&
+        bool selected=covered&&(s.sites.z&1u)!=0u&&s.sites.y==expected&&
+            s.owners.x==s.owners.z&&s.owners.y==s.owners.w&&
             s.depths.w==1.0&&resolveColorValid(s.candidateColor)&&
             resolveDepthValid(s.depths.y)&&s.depths.y<=s.depths.x;
         if(selected){q.masks.x|=1u<<i;q.depthRange.w+=weight;}
@@ -119,7 +137,7 @@ ResolvedPixel resolvePixel(uint pixel,uint count) {
 void main(){
     uint id=gl_GlobalInvocationID.x;
     if(id>=args.p.pixelCount)return;
-    pixels.data[id]=resolvePixel(id,args.p.samplesPerPixel);
+    pixels.data[id]=resolvePixel(id,args.p);
 }
 )GLSL";
 } // namespace aiverse::render::macro
