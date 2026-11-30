@@ -1,7 +1,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "engine/render/MacroAnalyticShaders.h"
+#include "engine/render/MacroReliefShaders.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
 #if defined(AIVERSE_MACRO_GLSLANG)
@@ -99,6 +99,56 @@ int main(){
     assert(!equivalentGpuMaterial(model,m,model,n));
     assert(gpuMaterialStateHash(model,m)!=gpuMaterialStateHash(model,n));
 
+    // Stage 12 uses the existing Model image and an independent depth permutation.
+    Material relief;
+    relief.macro.mode=MaterialMode::NormalHeight;
+    relief.macro.heightTex=1;relief.normalTex=0;
+    relief.macro.tileMetresU=.04f;relief.macro.tileMetresV=.08f;
+    relief.macro.maxDisplacementMetres=.002f;relief.macro.maxDetail=2;
+    assert(heightReliefProfileEnabled(relief.macro)&&fusedMacroEnabled(relief.macro));
+    assert(!appearanceEnabled(relief.macro)&&!analyticSurfaceEnabled(relief.macro));
+    assert(!packAnalyticGpu(relief.macro,{0,0,1},true,true,params));
+    assert(packHeightReliefGpu(relief.macro,{0,0,1},true,true,params));
+    assert(sizeof(params)==112&&params.grain[3]==.002f&&params.grain[0]==0&&params.pigment[0]==0);
+    assert(params.appearance.metric[0]==.04f&&params.appearance.metric[1]==.08f&&params.appearance.keys[2]==2);
+    assert(params.shape[2]==1&&params.view[3]==1);
+    assert(!packHeightReliefGpu(relief.macro,{0,0,2},false,false,params));
+    relief.macro.appearance.strength=.4f;
+    assert(packHeightReliefGpu(relief.macro,{0,0,1},false,false,params));
+    assert(params.appearance.detail[0]==.4f&&params.view[3]==0&&params.shape[2]==0);
+    relief.macro.appearance.strength=0;
+
+    Model reliefModel;reliefModel.images.resize(3);
+    auto& normal=reliefModel.images[0];auto& height=reliefModel.images[1];
+    normal.width=height.width=32;normal.height=height.height=64;
+    normal.tex={101};height.tex={102};
+    assert(resolvedHeightReliefTexture(reliefModel,relief)==height.tex);
+    assert(heightReliefTextureSlot==13&&heightReliefTextureSlots==14&&heightReliefMaxCells==64);
+    height.repeat=false;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.repeat=true;
+    height.nearest=true;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.nearest=false;
+    height.gpuNormalXY=true;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.gpuNormalXY=false;
+    height.gpuCompressed=true;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.gpuCompressed=false;
+    height.importedLinearRadiance=true;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.importedLinearRadiance=false;
+    height.virtualFallbackMaxDimension=8;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.virtualFallbackMaxDimension=0;
+    height.borrowedTexture=true;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());
+    height.textureLease=std::make_shared<int>(0);assert(resolvedHeightReliefTexture(reliefModel,relief)==height.tex);
+    height.borrowedTexture=false;height.textureLease.reset();
+    height.height=32;assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.height=64;
+    height.tex={};assert(!resolvedHeightReliefTexture(reliefModel,relief).valid());height.tex={102};
+    reliefModel.images[2]=height;reliefModel.images[2].tex={103};
+    Material otherRelief=relief;otherRelief.macro.heightTex=2;
+    assert(!equivalentGpuMaterial(reliefModel,relief,reliefModel,otherRelief));
+    assert(gpuMaterialStateHash(reliefModel,relief)!=gpuMaterialStateHash(reliefModel,otherRelief));
+    otherRelief=relief;
+    assert(equivalentGpuMaterial(reliefModel,relief,reliefModel,otherRelief));
+    assert(gpuMaterialStateHash(reliefModel,relief)==gpuMaterialStateHash(reliefModel,otherRelief));
+    otherRelief.macro.maxDisplacementMetres*=.5f;
+    assert(!equivalentGpuMaterial(reliefModel,relief,reliefModel,otherRelief));
+    assert(gpuMaterialStateHash(reliefModel,relief)!=gpuMaterialStateHash(reliefModel,otherRelief));
+    assert(!equivalentGpuIcbPbrPipelineMaterial(relief,relief));
+    otherRelief=relief;otherRelief.macro.maxDetail=1;
+    assert(!heightReliefProfileEnabled(otherRelief.macro)&&!resolvedHeightReliefTexture(reliefModel,otherRelief).valid());
+
     const std::string original=shaders::kModelFS,originalMsl=shaders::kModelMSL;
     std::string fs=original,msl=originalMsl;
     assert(injectAnalyticShaders(fs,msl));
@@ -126,6 +176,29 @@ int main(){
     assert(msl.find("macroOut.depth = macroDepth")!=std::string::npos);
     assert(msl.find("float macroDepth = in.pos.z;")!=std::string::npos);
     assert(msl.find("macroHit.uv2")==std::string::npos&&fs.find("macroHit.uv2")==std::string::npos);
+    std::string heightFs=original,heightMsl=originalMsl;
+    assert(injectHeightReliefShaders(heightFs,heightMsl));
+    assert(heightFs.find("MacroRayHit macroHit = macroTraceHeight(")!=std::string::npos);
+    assert(heightMsl.find("MacroRayHit macroHit = macroTraceHeight(")!=std::string::npos);
+    assert(heightFs.find("MacroRayHit macroHit = macroTraceGrains(")==std::string::npos);
+    assert(heightMsl.find("MacroRayHit macroHit = macroTraceGrains(")==std::string::npos);
+    assert(heightFs.find("texelFetch(heightTex,p,0)")!=std::string::npos);
+    assert(heightMsl.find("heightTex.read(uint2(p),0)")!=std::string::npos);
+    assert(heightFs.find("if(!complete||!(best>0.0)")!=std::string::npos);
+    assert(heightMsl.find("if(!complete||!(best>0.0f)")!=std::string::npos);
+    assert(heightFs.find("for(int i=0;i<64;++i)")!=std::string::npos);
+    assert(heightMsl.find("for(int i=0;i<64;++i)")!=std::string::npos);
+    assert(heightFs.find("gl_FragDepth = macroHit.depth;")!=std::string::npos);
+    assert(heightMsl.find("macroOut.depth = macroDepth")!=std::string::npos);
+    assert(heightFs.find("if(macroHit.hit) n=macroRotateNormal")==std::string::npos);
+    assert(heightMsl.find("if(macroHit.hit) n=macroRotateNormal")==std::string::npos);
+    assert(heightFs.find("base.rgb = macroRefineAlbedo(base.rgb,macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
+    assert(heightMsl.find("base.rgb = macroRefineAlbedo(base.rgb,macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
+    auto heightCopy=heightFs,heightMetalCopy=heightMsl;
+    assert(!injectHeightReliefShaders(heightCopy,heightMetalCopy)&&heightCopy==heightFs&&heightMetalCopy==heightMsl);
+    std::string badHeight=original,badHeightMetal="invalid";
+    assert(!injectHeightReliefShaders(badHeight,badHeightMetal)&&badHeight==original&&badHeightMetal=="invalid");
+
     auto duplicate=fs,duplicateMsl=msl;
     assert(!injectAnalyticShaders(duplicate,duplicateMsl)&&duplicate==fs&&duplicateMsl==msl);
     std::string bad=original,badMsl="invalid";
@@ -145,6 +218,15 @@ int main(){
         const bool ok=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,spv);
         if(!ok)std::fprintf(stderr,"%s\n",spv.error.c_str());
         assert(ok);
+        fragment=defs+original;metal=defs+originalMsl;
+        assert(injectHeightReliefShaders(fragment,metal));
+        assert(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
+                               gfx::colorShaderPrefix(hdr,false)+fragment,300,EEsProfile));
+        assert(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(hdr,false)+fragment,330,ECoreProfile));
+        gfx::vk::SpirvProgram heightSpv;
+        const bool heightOk=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,heightSpv);
+        if(!heightOk)std::fprintf(stderr,"%s\n",heightSpv.error.c_str());
+        assert(heightOk);
     }
     glslang::FinalizeProcess();
     std::puts("MACRO analytic GLSL compile fixtures completed");
