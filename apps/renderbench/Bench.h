@@ -536,8 +536,17 @@ struct Bench {
                 std::string text;const auto file=config.getStr("geometryScene");
                 if(!platform::readContentFile(file,text))throw std::runtime_error("geometryScene: cannot read "+file);
                 const auto geometryStart=Clock::now();
-                geometryScene.load(d,Json::parse(text),[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
+                const Json geometryJson=Json::parse(text);
+                // AIVERSE_STRATA_COOK_REFRESH=1: rewrite a missing / stale STRATA cook (as streaming does).
+                if(const char* refresh=std::getenv("AIVERSE_STRATA_COOK_REFRESH");refresh&&std::string(refresh)=="1"&&!geometryJson["strata"].getStr("cooked").empty())
+                    geometryScene.setStrataCookWriteDirectory((std::filesystem::path(content.contentRoot)/geometryJson["strata"].getStr("cooked")).string());
+                geometryScene.load(d,geometryJson,[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
                 hasGeometryScene=true;
+                {
+                    const Json strataLoad=BenchStreaming::strataLoadReport(geometryScene,0);
+                    BenchStreaming::printStrataLoad("geometryScene",strataLoad);
+                    report.set("geometrySceneStrata",strataLoad);
+                }
                 report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
                 report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
             }

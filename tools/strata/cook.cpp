@@ -4,9 +4,13 @@
 // At run time the scene loads these instead of building (strata.cooked).
 //
 //   aiverse_strata_cook --project <dir> --scene <scene.json> [--out <dir>]
+//   aiverse_strata_cook --project <dir> --scene <scene.json> --check
 //
 // --out defaults to <project>/<strata.cooked of the scene> (or strata-cooked).
-// Exit code 0 only when every model was cooked.
+// Sources already cooked with the current key are kept (read, not rebuilt).
+// --check only reads: per source loaded / missing / stale (which key fields
+// differ) and the time the rebuild would take; nothing is built or written.
+// Exit code 0 only when every model was cooked (with --check: is current).
 #include "engine/data/Json.h"
 #include "engine/render/Model.h"
 #include "engine/render/StrataCooked.h"
@@ -25,10 +29,13 @@ namespace fs = std::filesystem;
 
 int main(int argc, char** argv) {
     std::string project, scene, out;
-    for (int a = 1; a + 1 < argc; a += 2) {
-        if (!std::strcmp(argv[a], "--project")) project = argv[a + 1];
-        else if (!std::strcmp(argv[a], "--scene")) scene = argv[a + 1];
-        else if (!std::strcmp(argv[a], "--out")) out = argv[a + 1];
+    bool check = false;
+    for (int a = 1; a < argc; ++a) {
+        if (!std::strcmp(argv[a], "--check")) { check = true; continue; }
+        if (a + 1 >= argc) break;
+        if (!std::strcmp(argv[a], "--project")) project = argv[++a];
+        else if (!std::strcmp(argv[a], "--scene")) scene = argv[++a];
+        else if (!std::strcmp(argv[a], "--out")) out = argv[++a];
     }
     if (project.empty() || scene.empty()) {
         std::fprintf(stderr, "usage: aiverse_strata_cook --project <dir> --scene <scene.json> [--out <dir>]\n");
@@ -54,7 +61,15 @@ int main(int argc, char** argv) {
     staging.setAllowPreparedRootLods(true);
     staging.setTolerateSourceSeamDefects(true);
     strata::CookIo io;
-    io.writeDirectory = out;
+    const std::string outDir = out;
+    io.read = [outDir](const std::string& name, std::string& bytes) {
+        std::ifstream in(fs::path(outDir) / name, std::ios::binary);
+        if (!in) return false;
+        std::stringstream s; s << in.rdbuf(); bytes = s.str(); return true;
+    };
+    io.readLocation = out + "/";
+    if (!check) io.writeDirectory = out;
+    io.log = [](const std::string& line) { std::printf("  %s\n", line.c_str()); std::fflush(stdout); };
     staging.setCookIo(io);
     for (const auto& file : files) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -62,11 +77,32 @@ int main(int argc, char** argv) {
         std::unique_ptr<Model> m;
         try { m = loadModel(file, read, &warnings); }
         catch (const std::exception& e) { std::printf("%s: load failed: %s\n", file.c_str(), e.what()); ++bad; continue; }
-        // Exactly the preparation GeometryScene does before staging.
-        prepareModelUpload(*m);
+        // Exactly the preparation GeometryScene does for a STRATA-only source
+        // (no generated LOD chain): the same prepared geometry, the same key.
+        strata::prepareStrataOnlySource(*m);
         const auto t1 = std::chrono::steady_clock::now();
-        const uint32_t before = staging.stats().cookedWrittenSources;
-        const bool ok = staging.stage(file, *m) && staging.stats().cookedWrittenSources > before;
+        if (check) {
+            // Read-only: key + header, no build.
+            const auto key = strata::cookKey(*m, {}, true, true);
+            std::string bytes, why;
+            const auto path = fs::path(out) / strata::cookedFilename(file);
+            std::ifstream in(path, std::ios::binary);
+            std::stringstream ss; if (in) ss << in.rdbuf(); bytes = ss.str();
+            strata::CookFileInfo info;
+            if (!in) { std::printf("%s: MISSING %s\n", file.c_str(), path.string().c_str()); ++bad; continue; }
+            if (!strata::peekCookedAsset(bytes, info, &why)) { std::printf("%s: REJECTED %s: %s\n", file.c_str(), path.string().c_str(), why.c_str()); ++bad; continue; }
+            if (info.key.signature == key.signature) {
+                std::printf("%s: CURRENT %s (format %u, cook built in %.1f s)\n", file.c_str(), path.filename().string().c_str(), info.version, double(info.buildMs) / 1000.0);
+                continue;
+            }
+            std::printf("%s: STALE %s: %s\n", file.c_str(), path.filename().string().c_str(),
+                info.hasKey ? ("changed " + strata::cookKeyDifference(key, info.key)).c_str() : "signature differs (format 1 file)");
+            ++bad;
+            continue;
+        }
+        const uint32_t before = staging.stats().cookedWrittenSources + staging.stats().cookedLoadedSources;
+        const bool ok = staging.stage(file, *m) &&
+            staging.stats().cookedWrittenSources + staging.stats().cookedLoadedSources > before;
         const auto t2 = std::chrono::steady_clock::now();
         size_t tris = 0;
         for (const auto& n : m->nodes) if (n.mesh >= 0) for (const auto& p : m->meshes[size_t(n.mesh)].primitives) tris += p.indexCount / 3;
@@ -79,6 +115,7 @@ int main(int argc, char** argv) {
             cooked.filename().string().c_str(), ok ? double(fs::file_size(cooked, ec)) / 1048576.0 : 0.0);
         if (!ok) ++bad;
     }
+    if (check) return bad ? 1 : 0;
     for (const auto& w : staging.warnings()) std::printf("  warning: %s\n", w.c_str());
     // Index-page archives for disk streaming (Metal/Vulkan incremental residency).
     std::vector<std::string> failures;

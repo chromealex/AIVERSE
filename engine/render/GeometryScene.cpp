@@ -484,35 +484,101 @@ void GeometryScene::copyStrataConfigFrom(const GeometryScene& o) {
     strataStreamingUploadBudgetBytes_=o.strataStreamingUploadBudgetBytes_;
     strataStreamingFrameUploadBudgetBytes_=o.strataStreamingFrameUploadBudgetBytes_;
     strataDiskPageDirectory_=o.strataDiskPageDirectory_;
+    strataCookWriteDir_=o.strataCookWriteDir_;
     strataDropArchivedCpuIndicesEnabled_=o.strataDropArchivedCpuIndicesEnabled_;
 }
 
 void GeometryScene::loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget){if(!vertexBudget||vertexBudget>16000000)throw std::runtime_error("geometry scene: prepared vertex budget must be 1..16000000");loadImpl(dev,json,{},std::move(models),vertexBudget);}
 void GeometryScene::loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget,const FileReader& reader){if(!vertexBudget||vertexBudget>16000000)throw std::runtime_error("geometry scene: prepared vertex budget must be 1..16000000");loadImpl(dev,json,reader,std::move(models),vertexBudget);}
-void GeometryScene::prepareStrataSourceOffThread(const Json& json,const std::string& file,Model& model){
+void GeometryScene::loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget,const FileReader& reader,
+                                 std::shared_ptr<strata::SceneStaging> prestaged){
+    if(!vertexBudget||vertexBudget>16000000)throw std::runtime_error("geometry scene: prepared vertex budget must be 1..16000000");
+    strataPrestaged_=std::move(prestaged);
+    loadImpl(dev,json,reader,std::move(models),vertexBudget);
+}
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
-    if(model.uploadPrepared||!json.has("strata")||!json["strata"].getBool("enabled"))return;
-    if(const char* env=std::getenv("AIVERSE_STRATA");env&&(std::string(env)=="off"||std::string(env)=="0"))return;
-    if(json["hlod"].getBool("enabled"))return;
+namespace {
+// One configuration for loadImpl and the worker: flags, cooked folder, write
+// directory and log, so both compute the same cook key and read the same file.
+void configureSceneStaging(strata::SceneStaging& staging,const Json& json,const FileReader& read,
+                           const std::string& hostWriteDirectory,bool portable=true){
+    staging.setAllowPreparedRootLods(portable);
+    staging.setTolerateSourceSeamDefects(portable);
+    strata::CookIo io;
+    const std::string dir=json["strata"].getStr("cooked");
+    if(!dir.empty()&&read){
+        io.read=[read,dir](const std::string& name,std::string& bytes){return read(dir+"/"+name,bytes);};
+        io.readLocation=dir+"/";
+    }
+    io.writeDirectory=hostWriteDirectory;
+    if(const char* out=std::getenv("AIVERSE_STRATA_COOK_OUT");out&&*out)io.writeDirectory=out;
+    // Cook progress goes to stderr as it happens: a stale cook means minutes of build.
+    io.log=[](const std::string& line){std::fprintf(stderr,"%s\n",line.c_str());};
+    staging.setCookIo(std::move(io));
+}
+bool strataEnabledByScene(const Json& json){
+    if(!json.has("strata")||!json["strata"].getBool("enabled"))return false;
+    const char* env=std::getenv("AIVERSE_STRATA");
+    return !(env&&(std::string(env)=="off"||std::string(env)=="0"));
+}
+}
+#endif
+bool GeometryScene::prepareStrataSourceOffThread(const Json& json,const std::string& file,Model& model){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(model.uploadPrepared||!strataEnabledByScene(json))return false;
+    if(json["hlod"].getBool("enabled"))return false;
     const bool selectAll=json["strata"].getStr("select","auto")=="all";
     bool used=false;
     for(const auto& i:json["instances"].items()){
         if(i.getStr("model")!=file)continue;
         used=true;
-        if(i.has("geometry"))return;                       // prepareGeometry must run before upload preparation
+        if(i.has("geometry"))return false;                 // prepareGeometry must run before upload preparation
         const bool forced=i.has("strata")&&i["strata"].type()==Json::Type::Bool;
-        if(forced&&!i["strata"].boolean())return;          // LOD route
-        if(!forced&&!selectAll)return;                     // auto: decided at load
+        if(forced&&!i["strata"].boolean())return false;    // LOD route
+        if(!forced&&!selectAll)return false;               // auto: decided at load
     }
-    if(!used)return;
+    if(!used)return false;
     // Same as loadImpl for STRATA-only sources: no generated LOD chain, rigid LOD pool policy.
-    model.batching.autoLod=false;
-    prepareModelUpload(model);
-    using Policy=Model::Batching::GeometryPoolPolicy;
-    if(model.batching.geometryPoolPolicy==Policy::Inherit)model.batching.geometryPoolPolicy=Policy::AllowRigidLods;
+    strata::prepareStrataOnlySource(model);
+    return true;
 #else
     (void)json;(void)file;(void)model;
+    return false;
 #endif
+}
+std::shared_ptr<strata::SceneStaging> GeometryScene::stageStrataSourcesOffThread(
+    const Json& json,const std::map<std::string,std::unique_ptr<Model>>& models,
+    const FileReader& reader,const std::string& cookWriteDirectory){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!strataEnabledByScene(json)||json["hlod"].getBool("enabled"))return {};
+    std::shared_ptr<strata::SceneStaging> staging;
+    for(const auto& [file,model]:models){
+        if(!model||!model->uploadPrepared)continue;
+        // Exactly the sources prepareStrataSourceOffThread prepares: every instance STRATA.
+        const bool selectAll=json["strata"].getStr("select","auto")=="all";
+        bool eligible=false;
+        for(const auto& i:json["instances"].items()){
+            if(i.getStr("model")!=file)continue;
+            const bool forced=i.has("strata")&&i["strata"].type()==Json::Type::Bool;
+            eligible=!i.has("geometry")&&(forced?i["strata"].boolean():selectAll);
+            if(!eligible)break;
+        }
+        if(!eligible)continue;
+        if(!staging){staging=std::make_shared<strata::SceneStaging>();configureSceneStaging(*staging,json,reader,cookWriteDirectory);}
+        staging->stage(file,*model);
+    }
+    return staging;
+#else
+    (void)json;(void)models;(void)reader;(void)cookWriteDirectory;
+    return {};
+#endif
+}
+const std::vector<strata::CookRecord>& GeometryScene::strataCookRecords() const {
+    static const std::vector<strata::CookRecord> none;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(strataStaging_)return strataStaging_->cookRecords();
+#endif
+    return none;
 }
 void GeometryScene::detachRenderer(Renderer3D& renderer) const {
     for(const auto& [key,model]:models_){(void)key;renderer.invalidateModelCachesFor(model.get());}
@@ -521,6 +587,9 @@ void GeometryScene::detachRenderer(Renderer3D& renderer) const {
     for(const auto& [key,alias]:strataSharedAliases_){(void)key;renderer.invalidateModelCachesFor(alias.model.get());}
 }
 void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader& read,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget){
+    const auto loadStart=std::chrono::steady_clock::now();
+    auto prestagedIn=std::move(strataPrestaged_); // loadPrepared(..., prestaged); one load only
+    (void)prestagedIn;
     validate(json);
     // A live HLOD/source refresh may happen while an older frame still
     // references its old geometry. Do NOT call blocking shutdown here.
@@ -657,27 +726,17 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
             // CPU vertex streams. Surface/HLOD proxies retain legacy ownership
             // and are never duplicated here. This path does NOT draw Strata.
             const auto stageStart=std::chrono::steady_clock::now();
-            strataStaging_ = std::make_shared<strata::SceneStaging>();
-            if (strataPortableRenderingEnabled_) {
-                strataStaging_->setAllowPreparedRootLods(true);
-                strataStaging_->setTolerateSourceSeamDefects(true);
-            }
-            // Cooked STRATA (StrataCooked.h): load the hierarchy built at
-            // cook time instead of building it now. AIVERSE_STRATA_COOK_OUT
-            // (a folder) makes this load the cook pass: every source built
-            // here is written there, to be shipped as strata.cooked.
-            {
-                strata::CookIo io;
-                if (!strataCookedDir_.empty() && read) {
-                    const std::string dir = strataCookedDir_;
-                    io.read = [read, dir](const std::string& name, std::string& bytes) {
-                        return read(dir + "/" + name, bytes);
-                    };
-                }
-                if (const char* out = std::getenv("AIVERSE_STRATA_COOK_OUT"); out && *out)
-                    io.writeDirectory = out;
-                strataStaging_->setCookIo(std::move(io));
-            }
+            // A staging built on a worker (stageStrataSourcesOffThread) carries the
+            // cooked reads / builds already done; stage() below skips its sources.
+            const bool prestaged=prestagedIn && strataPortableRenderingEnabled_;
+            strataStaging_ = prestaged ? std::move(prestagedIn) : std::make_shared<strata::SceneStaging>();
+            stats_.strataPrestagedSources=prestaged ? strataStaging_->stats().stagedSources : 0;
+            if (!prestaged)
+                configureSceneStaging(*strataStaging_,json,read,strataCookWriteDir_,strataPortableRenderingEnabled_);
+            // Cooked STRATA (StrataCooked.h): configureSceneStaging reads the hierarchy
+            // built at cook time instead of building it now. AIVERSE_STRATA_COOK_OUT (a
+            // folder) or setStrataCookWriteDirectory makes this load write every source
+            // it builds there, to be shipped as strata.cooked.
             std::set<const Model*> usedSources;
             for (const auto& instance : instances_)
                 if (!strataLodSources.count(instance.model))
@@ -698,6 +757,8 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
             stats_.strataCookedSources=strataStaging_->stats().cookedLoadedSources;
             stats_.strataCookWrittenSources=strataStaging_->stats().cookedWrittenSources;
             stats_.strataCookStaleSources=strataStaging_->stats().cookedStaleSources;
+            stats_.strataCookMissingSources=strataStaging_->stats().cookedMissingSources;
+            stats_.strataCookRejectedSources=strataStaging_->stats().cookedRejectedSources;
             stats_.strataCookedLoadMs=strataStaging_->stats().cookedLoadMs;
             stats_.strataBuildMs=strataStaging_->stats().buildMs;
             stats_.strataStageMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-stageStart).count());
@@ -721,7 +782,10 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
         }
 #endif
         if(hlod_&&!instances_.empty()){std::vector<size_t> ids(instances_.size());std::iota(ids.begin(),ids.end(),0);buildGroup(dev,std::move(ids));}
+        const auto uploadStart=std::chrono::steady_clock::now();
         for(auto& [k,m]:models_)if(!uploadModel(dev,*m)||!m->vb.valid()||!m->ib.valid())throw std::runtime_error("geometry scene: source GPU upload failed");
+        stats_.strataSourceUploadMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-uploadStart).count());
+        const auto portableStart=std::chrono::steady_clock::now();
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
         if (strataPortableRenderingEnabled_ && strataStaging_) {
             // Budget zero preserves the original Stage 14 eager path. A
@@ -924,6 +988,8 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 }
             }
         }
+        (void)portableStart;
+        stats_.strataPortableStageMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-portableStart).count());
         {
             const auto shared=strata::deviceIndexBudgetStats(dev);
             stats_.strataDeviceReservedIndexBytes=shared.reservedBytes;
@@ -977,6 +1043,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
         }
         for(auto& g:groups_)if(g.proxy)g.cache.prepare(*g.proxy,mat4{});
         stats_.instances=uint32_t(instances_.size());stats_.groups=uint32_t(groups_.size());
+        stats_.strataLoadMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-loadStart).count());
     }catch(...){
         // A failed/partially uploaded new source or HLOD proxy is still a
         // GPU lifetime owner; defer it behind a real completion marker.

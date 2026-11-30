@@ -50,14 +50,17 @@ mkdir -p "$OUT/tmp" "$CAP"
 export TMPDIR="$OUT/tmp"
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) modes: $MODES"
 
-GEN=(); command -v ninja >/dev/null 2>&1 && GEN=(-G Ninja)
+# Ninja when installed (also Homebrew's, often not in PATH of a .command); an existing tree keeps
+# its generator. Builds run on every core (plain `cmake --build` with Make is serial).
+NINJA="$(command -v ninja 2>/dev/null || ls /opt/homebrew/bin/ninja /usr/local/bin/ninja 2>/dev/null | head -1)"
+GEN=(); [ -n "$NINJA" ] && GEN=(-G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA")
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then
   cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
     -DAIVERSE_BUILD_TESTS=ON || exit 1
 fi
-cmake --build "$BUILD" --config Release --target aiverse_renderbench || exit 1
+cmake --build "$BUILD" --config Release --target aiverse_renderbench --parallel || exit 1
 # The test target exists only where glslang/Vulkan tests are configured (not on a plain macOS build).
-cmake --build "$BUILD" --config Release --target aiverse_rt_reflections_params_test >/dev/null 2>&1 || echo "(aiverse_rt_reflections_params_test not built here - skipped)"
+cmake --build "$BUILD" --config Release --target aiverse_rt_reflections_params_test --parallel >/dev/null 2>&1 || echo "(aiverse_rt_reflections_params_test not built here - skipped)"
 BENCH="$BUILD/aiverse_renderbench"; [ -x "$BENCH" ] || BENCH="$BUILD/Release/aiverse_renderbench"
 PARAMS="$BUILD/aiverse_rt_reflections_params_test"; [ -x "$PARAMS" ] || PARAMS="$BUILD/Release/aiverse_rt_reflections_params_test"
 "$PARAMS" 2>&1 | tail -1 || true
@@ -102,6 +105,9 @@ if [ -z "$SCENE_IN" ]; then   # built-in scene (procedural glTF, no external ass
   SCENE_IN="$OUT/scene/scene-off.json"
 fi
 
+# A museum-like scene with a STRATA cook (strata.json "cooked"): rewrite a missing / stale cook once
+# instead of rebuilding the cluster hierarchy on every run (renderbench logs "STRATA cook ...").
+export AIVERSE_STRATA_COOK_REFRESH="${AIVERSE_STRATA_COOK_REFRESH:-1}"
 status=0
 NAMES=()
 for run in "${RUNS[@]}"; do
@@ -138,6 +144,11 @@ if mode in ("hybrid", "full"):
     print(f"    glass: {rt.get('glass')} hitAo: {rt.get('hitAo')} luma lights: {rt.get('lumaLights')}"
           f" | quality: '{rt.get('quality', '')}' tier: {rt.get('tier')} (ceiling {rt.get('tierCeiling')})"
           f" governor level: {rt.get('governorLevel')} scale: {rt.get('appliedResolutionScale')}")
+st = (r.get("streaming") or {}).get("strata") or r.get("geometrySceneStrata")
+if st:
+    print(f"    STRATA load: cooked {st['loaded']} loaded / {st['missing']} missing / {st['stale']} stale, {st['rebuilt']} rebuilt,"
+          f" {st['written']} written | worker {st['workerStageMs'] / 1000:.2f} s (build {st['buildMs'] / 1000:.1f} s)"
+          f" | owner {st['ownerLoadMs'] / 1000:.2f} s")
 ok = bool(r.get("complete")) and (mode in ("off", "ssr") or bool(rt.get("traced")))
 sys.exit(0 if ok else 1)
 PY
