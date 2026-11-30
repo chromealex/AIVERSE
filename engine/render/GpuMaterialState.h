@@ -14,7 +14,7 @@ inline float gpuPackThinSss(float thinTransmission, float sssThickness) {
 }
 }
 #include "Model.h"
-#include "MacroAnalytic.h"
+#include "MacroReliefGpu.h"
 #include "MaterialSubsurface.h"
 #include <tuple>
 #include <bit>
@@ -51,6 +51,8 @@ inline bool equivalentGpuMaterial(const Model& ma, const Material& a,
     for(auto slot:{&Material::baseTex,&Material::mrTex,&Material::normalTex,
                    &Material::occlusionTex,&Material::emissiveTex,&Material::teamTex})
         if(resolvedMaterialTexture(ma,a,slot)!=resolvedMaterialTexture(mb,b,slot))return false;
+    if(!macro::equivalentHeightReliefProfile(a.macro,b.macro)||
+       macro::resolvedHeightReliefTexture(ma,a)!=macro::resolvedHeightReliefTexture(mb,b))return false;
     // A reduced VT base image can have a different full-resolution R8 mask.
     if(resolvedMaterialAlphaCoverage(ma,a)!=resolvedMaterialAlphaCoverage(mb,b))return false;
     if(a.shaderGraph)
@@ -92,6 +94,12 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
         u(0x4d4143524f47454fULL);u(g.seed);
         for(float v:{g.cellMetres,g.minDiameter,g.maxDiameter,g.maxHeight,g.minAspect,
                      p.density,p.tileMetresU,p.tileMetresV,p.maxDisplacementMetres})f(v);
+    }
+    if(macro::heightReliefProfileEnabled(m.macro)){
+        const auto& p=m.macro;
+        u(0x4d4143524f484754ULL);u(p.maxDetail);
+        f(p.tileMetresU);f(p.tileMetresV);f(p.maxDisplacementMetres);
+        u(macro::resolvedHeightReliefTexture(model,m).id);
     }
     u(uint32_t(m.shading)); u(uint32_t(m.alpha)); f(m.alphaCutoff);
     for (bool b : {m.doubleSided, m.vertexOcclusion, m.backOcclusion,
