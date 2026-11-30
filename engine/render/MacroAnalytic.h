@@ -25,7 +25,7 @@ inline bool equivalentAnalyticSurface(const MaterialProfile& a,const MaterialPro
 // The continuous height permutation has its own admission and texture binding.
 // This profile-only predicate also prevents unsupported ICB/material batching.
 inline bool heightReliefProfileEnabled(const MaterialProfile& p) noexcept {
-    return (p.mode==MaterialMode::NormalHeight||p.mode==MaterialMode::Normal)&&
+    return (p.mode==MaterialMode::NormalHeight||p.mode==MaterialMode::Normal||p.mode==MaterialMode::Granular)&&
            p.maxDetail>=2&&validMaterialProfile(p);
 }
 inline bool equivalentHeightReliefProfile(const MaterialProfile& a,const MaterialProfile& b) noexcept {
@@ -42,7 +42,7 @@ inline bool fusedMacroEnabled(const MaterialProfile& p) noexcept {
 struct alignas(16) AnalyticGpuParams {
     AppearanceGpuParams appearance;
     float grain[4]{}; // granular: cell, minDiameter, maxDiameter, height limit; relief: [0] derived RG16 flag, [3] bound
-    float shape[4]{}; // minAspect, density, depthZeroToOne, reserved
+    float shape[4]{}; // minAspect, density, depthZeroToOne, combined displacement bound in metres
     float view[4]{};  // unit toward-camera direction, orthographic flag
     float pigment[4]{}; // grainMix, grainTint, reserved, reserved
 };
@@ -98,7 +98,36 @@ inline float analyticSmooth(float a,float b,float v) {
 // CPU numerical reference of the live shader's bounded local ellipsoid
 // intersections. Returns a base miss on unsupported angle/precision/size.
 // Candidate IDs are material lattice cells, not pixels or source triangles.
-inline AnalyticHit intersectAnalyticGrains(const MaterialProfile& p,const AnalyticSample& s) {
+constexpr uint32_t maxCompositeGrainCandidates=64;
+struct GrainCandidateWindow {
+    int32_t minU=-1,maxU=1,minV=-1,maxV=1;
+};
+// Cover the entire swept positive ray interval plus the maximum grain
+// radius (<= .5 cell). Reject the whole window before any integer cast
+// or candidate evaluation when it cannot fit the fixed budget.
+inline bool compositeGrainWindow(float2 frac,float2 displacement,GrainCandidateWindow& out) {
+    if(!std::isfinite(frac.x)||!std::isfinite(frac.y)||
+       frac.x<0||frac.x>=1||frac.y<0||frac.y>=1||
+       !std::isfinite(displacement.x)||!std::isfinite(displacement.y)||
+       std::abs(displacement.x)>64.f||std::abs(displacement.y)>64.f)return false;
+    const float eu=frac.x+displacement.x,ev=frac.y+displacement.y;
+    GrainCandidateWindow q{int32_t(std::floor(std::min(frac.x,eu)-.5f)),
+        int32_t(std::floor(std::max(frac.x,eu)+.5f)),
+        int32_t(std::floor(std::min(frac.y,ev)-.5f)),
+        int32_t(std::floor(std::max(frac.y,ev)+.5f))};
+    const uint32_t count=uint32_t(q.maxU-q.minU+1)*uint32_t(q.maxV-q.minV+1);
+    if(count>maxCompositeGrainCandidates)return false;
+    out=q;return true;
+}
+
+// Same ellipsoid and stable cell identity for standalone and anchored
+// grains. The callback receives the canonical cell and within-cell jitter;
+// returns the signed substrate centre height in cell units. On incomplete
+// sampling no partially evaluated candidate set may escape.
+template<class Anchor>
+inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,const AnalyticSample& s,
+        bool composite,float substrateRayCells,Anchor&& anchor,bool& complete) {
+    complete=true;
     AnalyticHit best;
     const auto finite=[](float v){return std::isfinite(v);};
     if(!analyticSurfaceEnabled(p)||!finite(s.lattice.x)||!finite(s.lattice.y)||
@@ -110,25 +139,42 @@ inline AnalyticHit intersectAnalyticGrains(const MaterialProfile& p,const Analyt
     const float fp=std::max({s.footprintCells,
         std::max(std::abs(s.lattice.x),std::abs(s.lattice.y))*0.0000002384185791015625f,1e-8f});
     const float fade=analyticSmooth(2.f,8.f,p.grain.maxDiameter/cell/fp);
-    const float h=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
-    if(h<=1e-6f)return best;
+    const float baseH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
+    if(baseH<=1e-6f)return best;
     const int32_t iu=int32_t(std::floor(s.lattice.x)),iv=int32_t(std::floor(s.lattice.y));
     const float fu=s.lattice.x-float(iu),fv=s.lattice.y-float(iv);
     const uint32_t seed=appearanceSeed(p.grain.seed,0);
-    for(int32_t v=-1;v<=1;++v)for(int32_t u=-1;u<=1;++u){
+    GrainCandidateWindow window;
+    const float total=p.maxDisplacementMetres/cell;
+    if(composite){
+        const float limit=std::min(s.maxRayCells,total/s.toward.z);
+        if(!compositeGrainWindow({fu,fv},{s.toward.x*limit,s.toward.y*limit},window)){
+            complete=false;return {};
+        }
+    }
+    for(int32_t v=window.minV;v<=window.maxV;++v)
+    for(int32_t u=window.minU;u<=window.maxU;++u){
         const int32_t x=iu+u,y=iv+v;
         if(p.density<1.f&&analyticRandom(seed,x,y,0)>=p.density)continue;
-        const float cx=float(u)+.35f+.3f*analyticRandom(seed,x,y,1)-fu;
-        const float cy=float(v)+.35f+.3f*analyticRandom(seed,x,y,2)-fv;
+        const float jx=.35f+.3f*analyticRandom(seed,x,y,1);
+        const float jy=.35f+.3f*analyticRandom(seed,x,y,2);
+        const float cx=float(u)+jx-fu,cy=float(v)+jy-fv;
+        float z=0;
+        if(composite&&(!anchor(x,y,jx,jy,z)||!finite(z)||std::abs(z)>total)){
+            complete=false;return {};
+        }
+        const float h=composite?std::min(baseH,total-z):baseH;
+        if(h<=1e-6f)continue;
         const float radius=.5f*(p.grain.minDiameter+
             (p.grain.maxDiameter-p.grain.minDiameter)*analyticRandom(seed,x,y,3))/cell;
         const float rv=radius*(p.grain.minAspect+(1.f-p.grain.minAspect)*analyticRandom(seed,x,y,4));
         if(radius<=1e-6f||rv<=1e-6f)continue;
-        const float3 q{-cx/radius,-cy/rv,0},d{s.toward.x/radius,s.toward.y/rv,s.toward.z/h};
+        const float3 q{-cx/radius,-cy/rv,-z/h},d{s.toward.x/radius,s.toward.y/rv,s.toward.z/h};
         const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
         if(!finite(disc)||disc<0||a<=0)continue;
         const float t=(-b+std::sqrt(disc))/a;
-        if(!finite(t)||t<=best.rayCells||t>=s.maxRayCells)continue;
+        if(!finite(t)||t<=std::max(best.rayCells,substrateRayCells)||t>=s.maxRayCells)continue;
+        if(composite&&t*s.toward.z>total*(1.f+1e-6f))continue;
         const float3 l=q+d*t;
         const float3 n=normalize(float3{l.x/radius,l.y/rv,l.z/h});
         if(n.z<0)continue;
@@ -139,6 +185,11 @@ inline AnalyticHit intersectAnalyticGrains(const MaterialProfile& p,const Analyt
               {l.x*radius*cell,l.y*rv*cell},localFootprint};
     }
     return best;
+}
+inline AnalyticHit intersectAnalyticGrains(const MaterialProfile& p,const AnalyticSample& s) {
+    bool complete=true;
+    return intersectAnalyticGrainsAnchored(p,s,false,0,
+        [](int32_t,int32_t,float,float,float& z){z=0;return true;},complete);
 }
 
 } // namespace aiverse::render::macro
