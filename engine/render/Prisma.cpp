@@ -644,6 +644,7 @@ void Prisma::shutdown() {
     viewDimensions_.clear();
     requestedOutputSizes_.clear();
     macroRasterPlan_={};macroRasterSceneReady_=false;
+    macroTileCompositionRequested_=false;macroTileCompositionTarget_={};
     for (auto& [p, l] : luts_) release(l.tex);
     luts_.clear();
     for(auto& [path,t]:graphTextures_)release(t);
