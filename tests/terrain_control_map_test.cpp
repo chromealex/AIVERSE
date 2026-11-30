@@ -2,7 +2,7 @@
 #include "engine/render/TerrainControlMaterial.h"
 #include "engine/render/TerrainControlSamplingShaders.h"
 #include "engine/render/TerrainControlPbrBinding.h"
-#include "engine/render/GeometryClipmapVirtualShaders.h"
+#include "engine/render/GeometryClipmapFarControlShaders.h"
 #include <iostream>
 #include <map>
 #include <set>
@@ -329,9 +329,142 @@ void testVirtualContracts(){
                 "color and feedback share detile taps");
     }
 }
+struct FarMirror {
+    uint32_t levels;
+    std::vector<uint8_t> bytes;
+    explicit FarMirror(uint32_t n):levels(n),bytes(size_t(128)*128*n*4){}
+    bool write(TerrainControlFarPage p,std::span<const uint8_t> data) {
+        const auto x=terrainControlMod(p.page.x,4)*32;
+        const auto y=p.level*128+terrainControlMod(p.page.z,4)*32;
+        for(uint32_t z=0;z<32;++z)
+            std::copy_n(data.data()+size_t(z)*128,128,bytes.data()+(size_t(y+z)*128+x)*4);
+        return true;
+    }
+    uint32_t read(const TerrainControlFarWindow& w,TerrainControlCell c) const {
+        const auto a=terrainControlFarAddress(w,c);
+        if(!a)return w.source->defaultWord();
+        std::array<uint8_t,4> encoded{};
+        std::copy_n(bytes.data()+(size_t(a->y)*128+a->x)*4,4,encoded.begin());
+        return terrainControlWord(encoded);
+    }
+};
+void testFarPages(){
+    TerrainControlMap map(100,palette(),soil());
+    const uint32_t grass=packTerrainControl({31,31,255,15,7,true});
+    std::vector<TerrainControlEdit> paint;
+    const auto set=[&](int32_t x,int32_t z,uint32_t word){paint.push_back({{x,z},soil(),word});};
+    set(-12,-19,rock());
+    set(90,-80,rock());set(91,-80,rock());set(90,-79,rock());
+    set(100,-80,rock());set(101,-80,rock()); // tie against default
+    set(104,-80,rock());set(105,-80,rock());set(104,-79,grass);set(105,-79,grass);
+    for(int z=0;z<3;++z)for(int x=0;x<3;++x)set(200+x,200+z,grass);
+    map.apply(paint,map.stamp());
+    auto window=planTerrainControlFarWindow(map,0,0,3);
+    std::optional<TerrainControlFarWindow> publication;
+    FarMirror mirror(3);
+    auto sink=[&](auto page,auto bytes){return mirror.write(page,bytes);};
+    auto initial=prepareTerrainControlFarBatch(map,window,publication);
+    require(initial&&initial->pages.size()==48&&initial->bytes.size()==48*4096,
+            "complete 3-level categorical page atlas");
+    require(publishTerrainControlFarBatch(map,*initial,publication,sink),"initial far pages");
+    require(terrainControlFarAddress(window,{-12,-19})->page.level==0&&
+            mirror.read(window,{-12,-19})==rock(),"exact negative-coordinate page");
+    require(terrainControlFarAddress(window,{90,-80})->page.level==1&&
+            mirror.read(window,{90,-80})==rock()&&mirror.read(window,{91,-79})==rock(),
+            "dominant full packed word in 2x2 coarse cell");
+    require(mirror.read(window,{100,-80})==soil(),"default wins area tie");
+    require(mirror.read(window,{105,-79})==std::min(grass,rock()),"stable non-default tie");
+    require(terrainControlFarAddress(window,{200,200})->page.level==2&&
+            mirror.read(window,{203,203})==grass,"direct 4x4 source aggregation");
+    require(!terrainControlFarAddress(window,{256,256})&&mirror.read(window,{256,256})==soil(),
+            "explicit default beyond configured extent");
+    const auto u=terrainControlFarUniforms(window,map);
+    require(u.range[0]==3&&u.windows[0]==std::array<int32_t,4>{-2,-2,1,0}&&
+            u.windows[2]==std::array<int32_t,4>{-2,-2,4,256},"GPU page-window ABI");
+    auto idle=prepareTerrainControlFarBatch(map,window,publication,{0,0,0});
+    require(idle&&idle->bytes.empty()&&idle->examinedOverrides==0,"unchanged far window no work");
+    auto scrolled=planTerrainControlFarWindow(map,3200,0,3);
+    require(!prepareTerrainControlFarBatch(map,scrolled,publication,{3,1000,1000}),"entering-page budget refusal");
+    auto scroll=prepareTerrainControlFarBatch(map,scrolled,publication,{4,1000,1000});
+    require(scroll&&scroll->pages.size()==4&&scroll->bytes.size()==16384,"only four entering pages");
+    require(publishTerrainControlFarBatch(map,*scroll,publication,sink),"scroll far pages");
+    FarMirror full(3);auto fresh=prepareTerrainControlFarBatch(map,scrolled);
+    std::optional<TerrainControlFarWindow> fullPublication;
+    require(fresh&&publishTerrainControlFarBatch(map,*fresh,fullPublication,
+             [&](auto page,auto bytes){return full.write(page,bytes);})&&full.bytes==mirror.bytes,
+            "scroll exactly matches complete rebuilt atlas");
+    const TerrainControlEdit edit{{-12,-19},rock(),grass};
+    map.apply(std::span<const TerrainControlEdit>(&edit,1),map.stamp());
+    scrolled=planTerrainControlFarWindow(map,3200,0,3);
+    auto dirty=prepareTerrainControlFarBatch(map,scrolled,publication);
+    require(dirty&&dirty->pages.size()==3,"edit invalidates one ancestor page at each level");
+    auto invalid=*dirty;invalid.pages.pop_back();invalid.bytes.resize(invalid.pages.size()*4096);
+    reject([&]{publishTerrainControlFarBatch(map,invalid,publication,sink);},"incomplete far page batch");
+    require(!publishTerrainControlFarBatch(map,*dirty,publication,[](auto,auto){return false;})&&
+            !publication,"failed partial upload invalidates whole publication");
+    auto recovered=prepareTerrainControlFarBatch(map,scrolled,publication);
+    require(recovered&&recovered->pages.size()==48&&
+            publishTerrainControlFarBatch(map,*recovered,publication,sink)&&
+            mirror.read(scrolled,{-12,-19})==grass,"complete recovery after failed page transfer");
+    auto saved=map.snapshot();map.restore(saved);
+    const auto restored=planTerrainControlFarWindow(map,3200,0,3);
+    require(prepareTerrainControlFarBatch(map,restored,publication)->pages.size()==48,
+            "rollback epoch invalidates all far pages");
+    require(!prepareTerrainControlFarBatch(map,restored,publication,{48,10000,0}),"histogram memory budget");
+    require(!prepareTerrainControlFarBatch(map,restored,publication,{48,1,10000}),"source traversal budget");
+    auto outer=planTerrainControlFarWindow(map,999999999,-999999999,24);
+    require(validTerrainControlFarWindow(outer,map)&&
+            terrainControlFarAddress(outer,{-10000000,9999999}).has_value(),"full signed world coverage");
+}
+struct FarFixture {
+    MockDevice d;TerrainControlFarPool pool{3,2};
+    ~FarFixture(){d.fence=0;d.completed=UINT64_MAX;(void)pool.shutdown(d);}
+};
+void testFarPool(){
+    TerrainControlMap map(100,palette(),soil());
+    FarFixture f;auto& d=f.d;auto& pool=f.pool;d.fence=1;
+    auto a=pool.prepare(d,map,1,0,0);
+    require(a&&pool.owns(a)&&pool.stats().uploadedPages==48,"initial far atlas lease");
+    auto same=pool.prepare(d,map,1,100,0,{0,0,0});
+    require(same==a&&d.writes==48,"same page windows reuse publication");
+    auto b=pool.prepare(d,map,2,3200,0);
+    require(b&&pool.stats().resident==2&&pool.textureForDraw(d,a).valid(),"second observer and actual read fence");
+    a.reset();same.reset();d.fence=2;d.completed=0;
+    require(!pool.prepare(d,map,1,3200,0),"live GPU and CPU readers block reuse");
+    d.completed=1;
+    auto next=pool.prepare(d,map,1,3200,0);
+    require(next&&pool.owns(b)&&pool.stats().uploadedPages==100,"completed slot scrolls four pages");
+    next.reset();d.fence=3;d.completed=2;d.failUpload=true;
+    require(!pool.prepare(d,map,1,6400,0)&&pool.owns(b),"failed far transfer preserves other observer");
+    d.fence=4;d.completed=3;d.failUpload=false;
+    auto recovered=pool.prepare(d,map,1,6400,0);
+    require(recovered&&pool.stats().uploadedPages==148,"invalidated slot full recovery");
+    recovered.reset();d.fence=0;d.completed=4;
+    require(!pool.shutdown(d),"far capture retains resources");
+    b.reset();
+    require(pool.shutdown(d)&&d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,
+            "far pool budget released");
+}
+void testFarShaders(){
+    for(bool seam:{false,true})for(int kind=0;kind<3;++kind){
+        const bool vt=kind==1,feedback=kind==2;
+        const auto s=shaders::geometryClipmapFarControlShaderSource(seam,vt,feedback);
+        const auto slot=std::to_string(vt?13:7);
+        require(s.fragment.find("sampler2D tex"+slot+";")!=std::string::npos&&
+                s.metal.find("[[texture("+slot+")]]")!=std::string::npos&&
+                s.fragment.find("uniform U4")!=std::string::npos&&
+                s.metal.find("farControl [[buffer(5)]]")!=std::string::npos,
+                "same far control slot and U4 in each variant");
+        require(s.fragment.find("terrainControlReadFar(tex2,tex"+slot)!=std::string::npos&&
+                s.metal.find("terrainControlReadFar(tex2,tex"+slot)!=std::string::npos&&
+                s.fragment.find("texelFetch(farMap,texel,0)")!=std::string::npos&&
+                s.metal.find("farMap.read(uint2(texel),0)")!=std::string::npos,
+                "categorical exact fetch in color and feedback");
+    }
+}
 } // namespace
 int main(){
-    try{testCodec();testMap();testBatches();testPool();testMaterial();testPhaseTable();testVirtualContracts();
+    try{testCodec();testMap();testBatches();testPool();testMaterial();testPhaseTable();testVirtualContracts();testFarPages();testFarPool();testFarShaders();
         std::cout<<"Terrain control map, palette and atlas mock RHI PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"Terrain control map FAIL: "<<e.what()<<'\n';return 1;}
 }
