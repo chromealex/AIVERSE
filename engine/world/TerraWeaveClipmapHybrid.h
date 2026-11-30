@@ -31,13 +31,12 @@ enum class TerraWeaveClipmapDiagnosticResult:uint8_t {
 // submit the complete ordinary runtime draw. A GPU execution failure after
 // callbacks have been registered is a diagnostic frame failure, not a
 // successful production fallback. The production renderer remains unchanged.
-template<class Sample>
-TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
+inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
         TerrainMutationCoordinator& terrain,render::Renderer3D& renderer,
         const std::shared_ptr<render::GeometryClipmapGpuRenderer>& gpu,
         const render::GeometryClipmapGpuLease& view,
         render::GeometryClipmapHeightStamp stamp,uint64_t coverageVersion,
-        std::span<const render::GeometryClipmapCoverageTile> roster,Sample&& sample,
+        std::span<const render::GeometryClipmapCoverageTile> roster,
         TerraWeaveClipmapDiagnosticScope scope={},
         render::GeometryClipmapRouteSettings settings={},
         TerrainPatchRenderOriginCm origin={},
@@ -48,11 +47,13 @@ TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
     };
     if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||!scope.opaqueAndSunOnly||
        !gpu||!gpu->owns(view)||gpu->colourFormat()!=mainPassFormat||
+       gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
        terrain.soilRevision()!=stamp.revision||terrain.surfaceEpoch()||
        terrain.pendingTiles()!=0||!terrain.surfaceGroupReady())
         return fallback();
     auto route=render::planGeometryClipmapCoverage(view->window,stamp,coverageVersion,
-        int64_t(terrain.terrainCellSizeMetres())*100,roster,std::forward<Sample>(sample),settings);
+        int64_t(terrain.terrainCellSizeMetres())*100,roster,
+        [&](int64_t x,int64_t z){return terrain.clipmapHeightSource().sampleHeightCm(x,z);},settings);
     if(!route.selected())return fallback();
     std::vector<world::Cell> suppress;
     suppress.reserve(route.suppressed.size());
