@@ -359,6 +359,16 @@ struct Bench {
         width=int(config.getInt("width",1280));height=int(config.getInt("height",720));
         if(width<64||height<64||width>8192||height>8192)throw std::runtime_error("invalid resolution");
         content.contentRoot=std::filesystem::absolute(options.scene).parent_path().string();
+        {   // Packaged Metal IR libraries (tools/metal/precompile.py --libraries-only): "engine/metal/<sha>.metallib"
+            // resolves under <scene>/engine (or AIVERSE_BENCH_ENGINE_DIR), so no shader compiles from source at
+            // start. Set before the device exists (its pipeline archive is read at creation).
+            std::error_code ec;const char* dir=std::getenv("AIVERSE_BENCH_ENGINE_DIR");
+            const auto engine=dir&&*dir?std::filesystem::path(dir):std::filesystem::path(content.contentRoot)/"engine";
+            if(platform::engineAssetsDir().empty()&&std::filesystem::is_directory(engine/"metal",ec)){
+                platform::setEngineAssetsDir(engine.string());
+                std::fprintf(stderr,"[renderbench] packaged Metal libraries: %s\n",(engine/"metal").string().c_str());
+            }
+        }
         if(!options.captureSequence.empty())std::filesystem::create_directories(options.captureSequence);
         if(!options.videoDir.empty())std::filesystem::create_directories(options.videoDir);
         content.width=float(width);content.height=float(height);content.fbWidth=width;content.fbHeight=height;

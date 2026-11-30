@@ -22,6 +22,7 @@
     "engine/splash/SplashBoot.cpp",
     "engine/splash/SplashBoot.h",
     "tests/splash/boot_steps.cpp",
+    "tools/metal/precompile.py",
     "tools/renderbench/museum_terra.py"
   ],
   "traits": {
