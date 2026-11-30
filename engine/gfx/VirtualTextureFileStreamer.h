@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <map>
 #include <string>
 #include <utility>
@@ -31,7 +32,7 @@ public:
                                             bool, const std::string&)>;
     explicit VirtualTextureFileStreamer(Device& device,
                                         TextureStreamConfig gpuUploadBudget = {})
-        : atlas_(device, gpuUploadBudget) {}
+        : device_(&device), atlas_(device, gpuUploadBudget) {}
     ~VirtualTextureFileStreamer() { shutdown(); }
     VirtualTextureFileStreamer(const VirtualTextureFileStreamer&) = delete;
     VirtualTextureFileStreamer& operator=(const VirtualTextureFileStreamer&) = delete;
@@ -40,6 +41,9 @@ public:
                     VirtualDiskPageConfig disk,
                     size_t maxBufferedDiskPages = 8) {
         shutdown();
+        if(resourceEpoch_==std::numeric_limits<uint64_t>::max()) {
+            error_="virtual file streamer resource generation exhausted";return false;
+        }
         if (maxBufferedDiskPages < 1 || maxBufferedDiskPages > 128 ||
             atlas.tilesX != disk.tilesX || atlas.tilesY != disk.tilesY ||
             atlas.mipLevels != disk.mipLevels ||
@@ -197,6 +201,9 @@ public:
     }
 
     void shutdown() {
+        // Invalidate captured domain bindings even if a backend later reuses
+        // the same numeric texture handles. Saturate rather than wrap.
+        if(resourceEpoch_!=std::numeric_limits<uint64_t>::max())++resourceEpoch_;
         // Join I/O worker before freeing its result state and the GPU atlas.
         disk_.shutdown();
         buffered_.clear();
@@ -209,6 +216,8 @@ public:
 
     bool ready() const { return initialized_ && atlas_.ready(); }
     const VirtualTextureStreamer& atlasStreamer() const { return atlas_; }
+    const Device* device() const noexcept {return device_;}
+    uint64_t resourceEpoch() const noexcept {return resourceEpoch_;}
     TextureHandle indexedMipPageTableTexture() const {
         return ready() ? atlas_.indexedMipPageTableTexture() : TextureHandle{};
     }
@@ -268,6 +277,8 @@ private:
         bool ok = false;
         std::string error;
     };
+    Device* device_=nullptr;
+    uint64_t resourceEpoch_=0;
     VirtualTextureStreamer atlas_;
     VirtualTextureDiskQueue disk_;
     std::map<VirtualPageKey,uint64_t> active_;

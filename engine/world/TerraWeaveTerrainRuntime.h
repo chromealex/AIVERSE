@@ -102,6 +102,14 @@ public:
     size_t pendingTiles()const{return pending_.size();}
     size_t residentTiles()const{return residents_.size();}
     uint64_t soilRevision()const{return earth_.revision();}
+    const EarthworksLayer& clipmapHeightSource()const noexcept{return earth_;}
+    const TerrainPatchResident* clipmapResident(world::Cell cell)const noexcept {
+        const auto it=residents_.find(cell);
+        return it==residents_.end()?nullptr:&it->second;
+    }
+    bool clipmapSurfaceGroupEligible()const noexcept {
+        return !surfaceEpoch_||(!surfaceGroupCells_.empty()&&surfaceGroupReady());
+    }
     int32_t terrainCellSizeMetres()const{return cellSizeMetres_;}
     std::vector<world::Cell> residentCells()const{
         std::vector<world::Cell> cells;
@@ -302,9 +310,17 @@ public:
                     notified=std::move(visual);
                 }else{
                     auto baked=bakeEarthworksTerrainPatch(earth_,tile,cellSizeMetres_,resolution_);
+                    bool regularSourcePreserved=true;
                     if(surfaceTransform_){
                         const auto soilRevision=baked.sourceRevision;
+                        // Only the certified group may mix clipmap with cave
+                        // geometry. Verify uncut transformed samples against
+                        // the original authoritative patch, not an epoch alone.
+                        const auto sourceHeights=surfaceGroupCells_.empty()?
+                            std::vector<int32_t>{}:baked.heightsCm;
                         baked=surfaceTransform_(std::move(baked));
+                        regularSourcePreserved=!surfaceGroupCells_.empty()&&!baked.clippedSurface&&
+                            baked.heightsCm==sourceHeights;
                         if(baked.cell!=tile||baked.sourceRevision!=soilRevision||baked.surfaceEpoch!=surfaceEpoch_||
                            baked.presentationOnly||baked.resolution!=resolution_||baked.cellSizeMetres!=cellSizeMetres_||!validTerrainPatchTopology(baked))
                             throw std::logic_error("TerraWeave invalid surface transform result");
@@ -314,7 +330,7 @@ public:
                             device,spatial,colliders_,patch,ids(tile),
                             material,uvScale,visual?&*visual:nullptr,
                             visual?spec->second.neighborResolution:
-                                   std::array<uint32_t,4>{})){
+                                   std::array<uint32_t,4>{},regularSourcePreserved)){
                         if(created)residents_.erase(slot);
                         break; // GPU budget exhausted; retry a later frame
                     }
@@ -394,6 +410,45 @@ public:
         for(const auto& [cell,patch]:residents_){
             (void)cell;patch.submit(renderer,origin);
         }
+        grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
+    }
+
+    // Read-only validation for the opt-in geometry clipmap diagnostic host.
+    // Collision, physics pinning, patch listeners and grass are unchanged.
+    // Never hide a pending/stale, cave-cut, coarse/flat or missing tile.
+    bool canSuppressClipmapPresentation(std::span<const world::Cell> cells,
+                                        uint64_t revision,
+                                        bool allowCertifiedSurfaceGroup=false)const {
+        if(cells.empty()||revision!=earth_.revision()||
+           (surfaceEpoch_&&(!allowCertifiedSurfaceGroup||!clipmapSurfaceGroupEligible()))||
+           !surfaceGroupReady()||!pending_.empty()||!deferred_.empty()||
+           !std::is_sorted(cells.begin(),cells.end())||
+           std::adjacent_find(cells.begin(),cells.end())!=cells.end())
+            return false;
+        for(const auto& cell:cells) {
+            const auto it=residents_.find(cell);
+            if(it==residents_.end()||cell.y!=0||!it->second.resident()||
+               it->second.surfaceEpoch()!=surfaceEpoch_||!it->second.surfaceHoles().empty()||
+               it->second.visualResolution()<=2||it->second.revision()!=revision||
+               it->second.clipmapCertificate().kind!=render::GeometryClipmapSurfaceKind::Heightfield)
+                return false;
+        }
+        return true;
+    }
+
+    // Only the hybrid diagnostic bridge may call this after obtaining a
+    // complete per-view clipmap certificate and registering its draw.
+    // Deliberately throws on a stale certificate rather than creating a
+    // second terrain draw. Call at the same owner-thread scene barrier.
+    void drawClipmapFallback(render::Renderer3D& renderer,
+              TerrainPatchRenderOriginCm origin,
+              std::span<const world::Cell> suppressed,uint64_t revision,
+              bool allowCertifiedSurfaceGroup=false)const {
+        if(!canSuppressClipmapPresentation(suppressed,revision,allowCertifiedSurfaceGroup))
+            throw std::logic_error("TerraWeave stale clipmap presentation selection");
+        for(const auto& [cell,patch]:residents_)
+            if(!std::binary_search(suppressed.begin(),suppressed.end(),cell))
+                patch.submit(renderer,origin);
         grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
     }
 

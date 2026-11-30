@@ -7,6 +7,7 @@
 //  - forest canopy index never throws on an overcrowded bucket;
 //  - forest ecology cursor / first-seen tick are stable across recruitment.
 #include "engine/world/TerraWeaveTerrainRuntime.h"
+#include "engine/world/TerraWeaveClipmapHybrid.h"
 #include "engine/world/GiTerraWeaveResidentBridge.h"
 #include "engine/world/TerraWeaveForestEcology.h"
 #include "engine/render/TerraWeaveHorizonWindPatch.h"
@@ -298,6 +299,45 @@ void terrainTilesFeedDynamicGi() {
     CHECK(gi.committedCount()==0 && target.scene->chunkCount()==0);
 }
 
+void clipmapRosterUsesActualResidentGeometry() {
+    EarthworksLayer earth(100,[](int64_t x,int64_t z){return int32_t((x+z)/100);});
+    TerrainMutationCoordinator terrain(earth,kTileMetres,3);
+    SparseTerrainAuthoring occupancy(earth,kTileMetres);
+    const world::Cell a{0,0,0},missing{-1,0,0};
+    CHECK(occupancy.ensure(100,100));
+    CHECK(occupancy.ensure(-100,100));
+    Device device;
+    world::SpatialWorld spatial;
+    const std::vector<world::Cell> visible{a};
+    CHECK(terrain.publishVisible(device,spatial,visible,1,ids)==1);
+    const auto count=spatial.colliders().size();
+    CHECK(terrain.canSuppressClipmapPresentation(visible,earth.revision()));
+    const render::GeometryClipmapHeightStamp stamp{1,earth.revision()};
+    const render::GeometryClipmapHeightWindow window{
+        render::planGeometryClipmap({4,2,100},0,0),stamp};
+    const auto roster=extractTerraWeaveClipmapCoverage(terrain,occupancy,window,stamp);
+    CHECK(roster.has_value());
+    const auto lookup=[&](world::Cell cell)->const render::GeometryClipmapCoverageTile&{
+        const auto it=std::find_if(roster->begin(),roster->end(),[&](const auto& t){
+            return t.key.x==cell.x&&t.key.z==cell.z;
+        });
+        if(it==roster->end())throw std::runtime_error("missing clipmap roster tile");
+        return *it;
+    };
+    const auto& actual=lookup(a);
+    CHECK(actual.ready&&actual.kind==render::GeometryClipmapSurfaceKind::Heightfield);
+    CHECK(actual.triangles==8&&actual.edges[0].size()==3);
+    CHECK(!lookup(missing).ready&&lookup(missing).kind==render::GeometryClipmapSurfaceKind::Unknown);
+    const world::Cell empty{-1,0,-1};
+    CHECK(lookup(empty).ready&&lookup(empty).kind==render::GeometryClipmapSurfaceKind::Empty);
+    EarthworksLayer other(100,[](int64_t,int64_t){return 0;});
+    SparseTerrainAuthoring foreign(other,kTileMetres);
+    CHECK(!extractTerraWeaveClipmapCoverage(terrain,foreign,window,stamp));
+    CHECK(spatial.colliders().size()==count);
+    terrain.shutdown(device,spatial);
+    CHECK(spatial.colliders().empty());
+}
+
 int main() {
     try {
         residentTileRequeuedAfterBriefAbsence();
@@ -307,6 +347,7 @@ int main() {
         canopyBucketOvercrowdingDoesNotThrow();
         ecologyFirstSeenAndCursor();
         terrainTilesFeedDynamicGi();
+        clipmapRosterUsesActualResidentGeometry();
     } catch(const std::exception& e) {
         std::printf("TerraWeave review fixes: FAIL %s\n",e.what());
         return 1;

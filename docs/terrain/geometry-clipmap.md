@@ -1,0 +1,973 @@
+# Geometry Clipmap — TerraWeave presentation
+
+Status: stage 6a source implemented: diagnostic hybrid clipmap geometry,
+near/far categorical material controls, direct/VT PBR and feedback,
+bounded material-height displacement of the existing lattice, and
+read-only selected triangle source for MACRO integration. Production
+asset/scene/pass parity, actual MACRO raster integration, temporal
+transitions and native GPU acceptance remain pending.
+
+## Ownership
+
+`engine/render/GeometryClipmap.h` is a C++20, graphics-backend-independent
+presentation primitive for sampled X/Z heightfields. It owns neither heights
+nor simulation, and does not include TerraWeave, a game module, ECS or RHI.
+TerraWeave/Earthworks remains the authority for terrain; the existing fixed
+collision, cave cuts, navmesh, GI geometry and soil revision contracts remain
+intact. Each LENS observer can calculate a separate clipmap plan and reuse the
+same templates. A future host must keep camera-dependent presentation strictly
+separate from gameplay residency.
+
+## Native API
+
+- `GeometryClipmapSettings`: quarterCells (power of two, 4..64), 1..16
+  levels, base sample spacing in integer centimetres.
+- `GeometryClipmapTemplates(q)`: one immutable integer X/Z lattice and five
+  index variants. Upload once per device/configuration in the future RHI host.
+  `vertices()` and `indices(topology)` borrow spans valid for the template lifetime.
+  The caller must keep templates alive; no GPU resource ownership is implied.
+- `planGeometryClipmap(settings, cameraXcm, cameraZcm)`: allocation-free,
+  per-observer plan with absolute world centimetres and topology IDs.
+  Throws for invalid configurations or coverage outside +/-1e9 cm.
+  Consume `active()` only from a valid plan returned by this function.
+
+```cpp
+#include "engine/render/GeometryClipmap.h"
+
+using namespace aiverse::render;
+const GeometryClipmapSettings settings{16, 8, 100};
+const GeometryClipmapTemplates templates(settings.quarterCells);
+const auto cameraA = planGeometryClipmap(settings, 0, 0);
+const auto cameraB = planGeometryClipmap(settings, -4200, 9876);
+// These are descriptors, not draw calls. Use each level's origin and spacing,
+// shared lattice and selected index variant for a future heightfield shader.
+for (const auto& level : cameraA.active()) {
+    const auto vertices = templates.vertices();
+    const auto indices = templates.indices(level.topology);
+    // vertex X/Z world cm = level.origin + integer lattice * level.spacingCm.
+}
+```
+
+## Geometry and seam contract
+
+Each level is a 4q-by-4q square with a 2q-by-2q inner hole except level 0.
+The sample step doubles outward. The centre snaps down to a multiple of
+twice the level step; relative to its coarser neighbour, the finer centre
+is offset by either zero or one coarse sample per axis. The ring hole is
+selected from four possible offsets, so the union is gap-free in X/Z.
+
+Odd outer-border vertices are removed from the indexed topology; degenerate
+triangles are discarded. The remaining fine boundary segments exactly match
+coarse hole segments, without skirts. A future height sampler must use the
+same world-space sample at every shared edge vertex (including residency
+fallback) to retain the seam in three dimensions. These are topological
+seams, not a temporal geomorph or proof of GPU height parity.
+
+Default q=16: 4,225 shared lattice vertices, eight level descriptors, five
+precomputed index variants. The level plan has fixed capacity 16 and does
+not allocate. No measured frame-time or draw-call improvement is claimed.
+A ring is presently one indexed mesh, not a spatially culled group of tiles.
+
+## Integration roadmap
+
+1. **Stage 1:** immutable topology, signed-centimetre snapping and per-camera
+   planning, plus CPU test source.
+2. Stage 2: revisioned GPU height/control cache from the canonical Earthworks
+   snapshot; dirty-page uploads, signed coordinates and missing-page policy.
+3. Stage 3: RHI vertex displacement and draw integration, conservative bounds,
+   height parity, temporal LOD morph and shadow/depth/secondary camera parity.
+4. Stage 4: hybrid backend selection with existing adaptive terrain, one-quad
+   flat patches, cave rims and STRATA. Never draw two representations of the
+   same ground. Exclude clipped/non-heightfield topology from the regular path.
+5. Subsequent stages: material palettes, detiling, displacement and MACRO,
+   optional NEREID and planet adapters, LENS/Studio and performance acceptance.
+   Existing scene owners retain their responsibilities.
+
+The algorithm here is independently authored; no Terrain3D source or
+Godot dependency was copied. Geometry clipmaps are a general published
+terrain technique. The reference project is
+https://github.com/TokisanGames/Terrain3D.
+
+## Verification
+
+`aiverse_geometry_clipmap_test` / CTest `geometry_clipmap` checks winding,
+area, index ranges, manifold edges, exact world-space seam intervals, all
+ring offsets, signed coordinates, invalid inputs and independent camera plans.
+
+Native C++ build and CTest: NOT RUN at stage 1. An independent JavaScript
+translation was executed during implementation, covering all 25 combinations
+of five supported quarter sizes and five index variants for winding, area,
+manifold edges and boundary intervals. This is not native test evidence.
+At stage 1 there was no GPU path or visual acceptance.
+
+## Stage 2: world height cache and observer atlas
+
+`engine/render/GeometryClipmapHeightCache.h` owns a bounded LRU of 16x16
+world-aligned sample pages keyed by spacing and signed page X/Z. Samples are
+lazy and use the read-only canonical sampler. There is one page cache per
+world; it does not depend on camera position. All cameras with matching sample
+spacing can share pages. No gameplay or persistence state is stored in this
+cache. No default height is fabricated if sampling fails.
+
+`GeometryClipmapHeightStamp{epoch,revision}` identifies the stable world
+snapshot. The host supplies a unique, never-reused epoch on restore/rollback
+(including equal numeric revisions), base changes and world replacement. It
+calls `advance` at a source barrier; sampling and uploads are owner-thread
+operations against the same immutable snapshot. The cache keeps one complete
+delta transition. An older view or missing delta triggers a full refresh;
+a same-epoch revision rewind is rejected. Partial invalidation evicts
+intersecting pages conservatively.
+
+`prepareGeometryClipmapHeights` constructs a transactional batch against
+the last successfully published per-observer window. Each level has a
+(4q+1)^2 toroidal R32F slice in metres. The physical texel coordinate is
+positiveMod(worldCm / spacingCm, side). Common samples remain in place when
+the origin snaps. Only newly entering or dirty samples are uploaded. Wrapped
+rectangles are split into physical non-overlapping rectangles. The current
+planner scans a bounded mask on changed levels, does not scan unchanged levels,
+and samples only the selected cells. Incremental-mask CPU cost, page-cache
+miss cost and float precision at extreme elevations remain to be measured.
+
+`publishGeometryClipmapHeights` validates the batch and publishes the new
+window only after every transfer succeeds. A partial failure clears the
+window; the existing renderer must remain the fallback until a complete
+refresh succeeds. If the texel budget is insufficient, preparation returns
+nullopt without changing the prior publication. Old publication may be used
+only while its world stamp and coverage remain suitable; otherwise use fallback.
+
+`engine/world/TerraWeaveClipmapHeightSource.h` binds Earthworks without
+duplicating heights or changing soil. It validates ordered contiguous edit
+revisions, expands dirty bounds conservatively by the source grid spacing
+for bilinear sampling, and leaves a safe world-edge margin.
+
+`engine/render/GeometryClipmapHeightRhi.h` specifies one nearest-sampled,
+single-mip R32F Texture2DArray (one slice per level). It accepts a dedicated
+host-owned texture and invokes checked Device::updateTextureRegion uploads.
+Default q=16, levels=8: 135,200 payload bytes (about 132 KiB), excluding
+backend overhead. This is a calculation, not measured GPU allocation.
+The caller must prove exclusive write access: no pending GPU use or captured
+reader, no active render pass, same dedicated texture/window pairing. On a
+new texture clear the window before a full upload. The existing Device
+allocation-budget/retirement owner must manage resource creation and lifetime.
+There is not yet a production atlas owner, lease/ping-pong rotation, upload
+scheduler or actual vertex shader draw. Unsupported backends retain fallback.
+
+`aiverse_geometry_clipmap_height_test` / CTest `geometry_clipmap_height`:
+source coverage of shared pages, scrolling, negative coordinates, dirty edits,
+budget deferral, failure recovery, epoch reset, Earthworks interpolation and
+RHI descriptor validation. No compiled native or hardware GPU test yet.
+
+## Stage 3a: immutable GPU geometry and diagnostic rendering
+
+The existing RHI owns all graphics operations. No native backend calls and
+no new scene or physics authority. `GeometryClipmapGpuRenderer` creates one
+immutable Float2 lattice VB and five UInt32 IBs per world/configuration,
+once on the graphics owner thread inside a recording frame before passes.
+It charges their logical allocation to the existing Device shared
+GpuAllocationBudget. The same buffers are reused by all prepared views.
+The current diagnostic path issues one indexed draw per active ring.
+
+The bounded atlas pool (default 6, maximum 32 slots) allocates only when
+needed. `prepare(device, worldPages, observerId, plan, maxTexels)` returns
+an immutable `GeometryClipmapGpuLease` or no lease. Identical current
+observer/window/stamp can reuse a slot without writing. Otherwise the slot
+must have no outstanding CPU/capture leases AND its last GPU submission
+fence must have completed. Every upload attempt and draw records the
+actual Device GPU fence. A failed transfer invalidates the slot window.
+No CPU frame count, waits or forced eviction in prepare/draw. When there
+are no safe slots or the allocation/upload budget denies the operation,
+the caller must use its existing fallback. The host retains the atlas
+owner until all captures and submitted GPU work are complete.
+
+The resource lifetime API is explicit: initialize while recording but
+outside passes; prepare before passes; draw inside the host pass; shutdown
+between frames. `shutdown(device)` is nonblocking and refuses to destroy
+resources if any lease survives or the GPU fence is incomplete.
+`shutdown(device,true)` permits the existing idle barrier only at explicit
+shutdown. Failed partial initialization is not silently retried; call
+shutdown before reinitializing. A Device without a real GPU submission
+timeline, R32F/2D-array support or valid shaders/pipelines stays unsupported.
+The caller must keep the same world cache alive for the owner's lifetime.
+Settings/format changes use a separately retired owner, not a hot overwrite.
+
+`GeometryClipmapDrawData.h` defines the 128-byte GLSL std140/MSL uniform ABI.
+Keep X/Z in signed rebased integer centimetres through vertex addition, then
+convert to metres so shared seam positions agree. The texture addresses use
+global modulo origins and local integer lattice coordinates. Heights use
+nearest R32F texelFetch/read (no implicit mip filtering). The optional
+outer transition band blends to the exact planar triangles of the next
+coarser heightfield. Shared outer edge vertices coincide with coarse samples,
+and the coarse inner boundary is outside its own morph band. This is spatial
+geomorphing, not yet temporal snap-transition smoothing or velocity parity.
+
+`GeometryClipmapGpuShaders.h` supplies shared vertex code for both colour
+and depth-only variants, in GLSL and MSL. The diagnostic colour uses a
+geometric derivative normal and simple fixed light. It is not a production
+PBR shader. The requested colour target is RGBA8/RGBA8_sRGB/RGBA16F; current
+pipelines are single-sample. Depth-only uses the same geometry and a
+pass-specific VP. Real shader compilation, depth coverage, HDR display and
+native backend parity still need tests. No D3D/CPU shader fallback claimed.
+
+`GeometryClipmapRenderer3DBridge.h` registers opt-in diagnostic draws through
+existing Renderer3D::drawCustomOpaque and drawCustomShadow. The callbacks
+hold owner and atlas leases, and use the actual main/light matrices at
+execution. Call after beginScene, once the atlas is prepared, with the
+correct host rebase origin and main-pass target format. Use a dedicated
+heightfield-only diagnostic scene with no overlapping legacy terrain.
+Registration is not a GPU draw success signal. The bridge does not
+automatically disable existing terrain; it does not yet cover reflection,
+spot shadow, GI receivers, RT, motion vectors or production capture replay.
+Do not enable it as the default terrain renderer.
+
+Stage 3b must integrate real shared terrain material/light/shadow receiving,
+conservative bounds/culling, pass parity, temporal snap transitions and
+hybrid fallback with the existing scene owner. Preserve the authoritative
+Earthworks/collider residency and Caverns exact cut topology.
+
+CPU source tests: `geometry_clipmap_gpu_contract` is a mock-RHI contract
+test for buffer reuse, atlas upload, bounded fences/leases, failed transfers,
+main/depth uniform equality and explicit shutdown. It is NOT a hardware test.
+Independent JS integer seam/morph oracle ran 270 configurations and
+273240 boundary samples; all passed. Native C++/CTest, real GLSL/MSL
+compilation, renderer integration, visual/hardware acceptance: NOT RUN.
+
+## Stage 3: GPU topology, height displacement and atlas leases
+
+`GeometryClipmapDrawData.h` defines a 128-byte std140/MSL uniform ABI.
+Rebased X/Z remains in signed integer centimetres through shader addition,
+then converts to float metres, so shared LOD vertices use identical integer
+positions. Spatial morph in a narrow outer band samples the actual coarse
+triangle plane (not a bilinear surface); the parent inner edge is unmorphed.
+This is spatial LOD morph, not a fully validated temporal snap crossfade.
+
+`GeometryClipmapGpuShaders.h` provides GLSL/MSL vertex lookup using nearest
+integer reads of the toroidal R32F array; the diagnostic colour and depth-only
+passes share the vertex code. Colour is a simple diagnostic light, not
+production PBR or shadow receiving.
+
+`GeometryClipmapGpuRenderer.h` owns six immutable geometry buffers, two
+pipelines and a bounded pool of dedicated observer atlases (1..32 slots).
+Use a single owner per world/cache/config; initialize before a render pass
+inside a frame with a valid GPU submission fence. `prepare` returns an
+immutable shared lease only after complete upload publication. Exact view
+snapshots may be reused while in flight; mutable reuse requires both no
+external lease and confirmed gpuCompletedFence. Memory is charged to the
+existing Device allocation budget. Pool exhaustion or upload failure returns
+no lease; keep the existing terrain fallback. No automatic idle waits.
+`draw` takes the same lease and pass-specific VP; it records use against the
+current fence. `shutdown` must succeed between frames before Device/owner
+destruction, after all capture leases expire; explicit idle is shutdown-only.
+
+`GeometryClipmapRenderer3DBridge.h` registers diagnostic opaque and sun
+shadow callbacks through the canonical Renderer3D API. The host supplies
+the correct target format and origin. This does not disable existing
+terrain, provide all LENS capture/PRISMA motion/GI/RT receiver paths, or
+prove production visual parity. Do not enable by default.
+
+`geometry_clipmap_gpu_contract` is a mock-RHI CPU test source, not a
+hardware GPU test. Independent JS oracle checked 270 camera/configuration
+combinations and 273,240 seam samples. Native build, CTest, shader compile
+and GPU acceptance NOT RUN.
+
+## Stage 4: hybrid whole-tile coverage routing
+
+`GeometryClipmapCoverage.h` owns the pure CPU policy. The candidate must
+cover a complete rectangle aligned to existing terrain cells, not fractions
+of cells. The host supplies an explicit current-revision roster including
+every cell in the rectangle and its one-cell exterior collar, with actual
+visual boundary profiles for occupied adjacent fallback tiles. An absent
+cell is not assumed empty. Only ready regular heightfield tiles may be
+suppressed. Flat quads, authored meshes, Caverns, STRATA and empty tiles
+inside the rectangle reject the whole candidate. Their existing owners
+stay unchanged. Exterior protected tiles may coexist if their actual
+piecewise-linear boundary and corner heights match; the native diagnostic
+runtime is more conservative and rejects any active Caverns surface epoch.
+
+The seam validator compares the complete union of breakpoints, in signed
+integer centimetres, with the canonical outer boundary sampled from the
+height source. A finer collinear edge is allowed; an omitted kink or a
+one-centimetre mismatch is rejected. This is a geometric profile certificate,
+not yet a proof of native floating-point rasterization parity. Host-supplied
+profiles must come from the actual displayed fallback mesh after edge
+stitching, not solely from collision or an independently sampled height map.
+
+Disabled/Auto/PreferClipmap modes affect presentation only. Auto compares
+exact clipmap index counts and draw count with the host's fallback geometry
+counters and configurable cost ratios. PreferClipmap bypasses only cost
+checks. There is no measured frame-time feedback yet. A rejected route has
+no suppressed cells; it must retain the ordinary fallback.
+
+`TerraWeaveClipmapHybrid.h` provides a native opt-in diagnostic entry point
+`drawTerraWeaveClipmapDiagnostic` using the existing Renderer3D callbacks
+and `TerrainMutationCoordinator` visual filter. The scope must explicitly
+allow a diagnostic scene, exclusive terrain ownership and opaque/sun depth
+passes only. It validates the GPU lease, format, terrain revision and
+source identity, and obtains boundary samples directly from that
+Earthworks instance. The runtime validates selected resident patches and
+retains ordinary submission for all unsuppressed tiles and grass. It does
+not change colliders, global replacement rosters, navmesh or other observers.
+Current suppression is conservative: each suppressed resident revision must
+exactly match the current soil revision, so unrelated soil changes can
+defer the clipmap. A failed GPU draw after registration is a diagnostic
+frame failure, not production fallback success.
+
+Page caches created by makeEarthworksClipmapHeightPages carry the process-local
+borrowed Earthworks identity. The native adapter checks it before advancing
+the cache or routing a view. Keep the Earthworks instance, cache and renderer
+owner alive; source identity is not persistence and does not replace epochs.
+
+Limitations: no automatic production switch, no per-ring internal exclusions,
+no automatic coverage roster/visual edge extraction, no full-pass parity,
+no measured performance or visual acceptance. Stage 4 does not complete
+the production hybrid backend. The ordinary renderer remains the default.
+
+Test source: geometry_clipmap_coverage and updated geometry_clipmap_height.
+Independent JS checks covered 25 topology counts and 80 boundary profile
+cases. No native build/CTest or GPU execution in this stage.
+
+## Stage 4b: masked block coverage and native roster extraction
+
+`GeometryClipmapBlocks.h` partitions the exact five canonical index variants
+into immutable two-by-two sample-cell ranges. No triangles are retessellated
+or duplicated. Blocks retain actual local bounds, index offsets/counts and
+twice their X/Z area. The GPU owner uploads the reordered five index buffers
+once; the full-ring path still uses the identical oriented triangle set.
+The CPU metadata/indices remain resident for coverage planning.
+
+`GeometryClipmapMaskedCoverage.h` assigns a block to a terrain tile only
+when every triangle lies completely inside that tile. A tile is selected
+only when the non-overlapping original triangle area equals its complete
+area and the actual outer boundary segments form complete profiles.
+A partially covered tile, absent/unknown/stale occupancy, flat quad,
+clipped/volume geometry, STRATA or authored mesh cannot be suppressed.
+Explicitly empty tiles are not drawn. Protected interior tiles can stay
+with their existing renderer while independent eligible neighbors use
+clipmap. Exposed cardinal boundaries must have exactly matching piecewise
+linear height profiles, including all breakpoints; diagonal contacts check
+corner height. Monotonic elimination rechecks neighbors when a candidate
+returns to fallback. Arbitrary triangle cuts crossing a tile boundary and
+incompatible profiles still retain fallback; no synthetic skirt, overlapping
+transition strip or partial-tile draw is fabricated.
+
+Each selected block records the min/max of actual canonical vertex heights.
+Masked draws use morph width zero to keep these certificates exact; normal
+full-ring draws retain stage-3 spatial morph. Seam compatibility is a CPU
+geometric certificate, not a proof of native floating-point rasterization.
+A later transition/morph stage must preserve these exact ownership rules.
+
+`GeometryClipmapGpuRenderer::drawMasked` uses the existing atlas leases,
+immutable VB/IB and pass-specific VP. Consecutive selected index ranges are
+coalesced; homogeneous AABB tests independently trim invisible leading and
+trailing blocks from each run (GL or zero-to-one depth convention).
+Invisible blocks between visible blocks may still be submitted deliberately
+to avoid raising the planned draw-call count. No new GPU allocations or
+geometry uploads are made in the callback. Counters track block tests and
+actual omitted blocks. Planner CPU work and atlas use remain bounded by
+settings; default maxBlocks is 16384, hard max 262144. Native performance
+has not been measured. Auto uses exact selected index counts and maximum
+unculled contiguous run counts versus logical fallback geometry counters.
+
+`TerraWeaveClipmapTileCertificate.h` captures the actual TerrainPatch visual
+triangulation before CPU geometry is discarded. Regular grid winding,
+coordinates and heights are checked; existing stitched edge samples are
+retained. A real single quad is protected. A clipped patch is never a
+clipmap candidate; its intact actual triangle-edge chains can certify
+adjacent terrain if they form an unambiguous integer-centimetre profile.
+Regular grid verification adds work at patch publication (not measured).
+The existing TerrainPatchResident stores the compact certificate and swaps
+it only when the corresponding model commits, without replacing collision.
+
+`extractTerraWeaveClipmapCoverage` derives occupied/empty/unknown cells
+from the actual SparseTerrainAuthoring and resident patch state, including
+the exterior collar. Only use the borrowed edge spans at the same owner
+barrier. The host must explicitly prove the sparse roster is the complete
+ground occupancy authority (no hidden external owner); an occupied but
+unloaded tile is unknown, never empty. Foreign Earthworks identity or
+tile sizes reject extraction. External STRATA/mesh owners can supply an
+explicit roster instead.
+
+`drawTerraWeaveMaskedClipmapDiagnostic` and
+`drawTerraWeaveSparseMaskedClipmapDiagnostic` opt into the existing
+Renderer3D opaque/sun depth hooks and guarded per-view fallback filter.
+Active cave surface groups are allowed only after existing certified group
+publication is ready and the host explicitly proves matching cave volumes,
+rims and exclusive pass ownership. The runtime verifies uncut transformed
+heights against the original Earthworks patch, checks the regular grid
+certificate, and never suppresses clipped/flat/foreign tiles. A non-group
+surface epoch remains incompatible. Physics, collision/navmesh residency,
+grass and global scene replacement rosters remain unchanged.
+
+Default renderer selection is unchanged. No production PBR, shadow
+receiving, GI/RT/motion/capture parity, temporal masked morph or generated
+transition strips for mismatched profiles yet. A post-registration GPU
+failure is a diagnostic frame failure, not a verified runtime fallback.
+Native test/visual acceptance and performance measurement remain required.
+
+Tests: geometry_clipmap_masked, geometry_clipmap_gpu_contract, and
+terraweave_review_fixes (native roster extraction source). Independent JS
+checks: 25 variants, 693408 triangles, 87787 blocks, 162 camera/grid cases
+and 45900 complete tile boundary interval checks. Native build, CTest and
+hardware GPU NOT RUN.
+
+## Stage 4c: bounded seam replacement and masked spatial geomorph
+
+`GeometryClipmapSeamTransition.h` adds optional seam correction via
+GeometryClipmapTransitionSettings. It is disabled by default; callers opt
+in with settings.transition.enabled=true. For every exposed side, both
+the canonical clipmap profile and actual fallback mesh profile must be
+complete and current. Their corner heights must agree exactly. Correction
+checks the union of profile knots and rejects differences greater than
+maxHeightDeltaCm (default 200). Unknown, malformed or excessively different
+profiles retain the original terrain route. No skirt or vertical wall is
+introduced to hide a crack.
+
+`planGeometryClipmapMaskedCoverage` replaces complete affected two-cell
+blocks, not their surrounding terrain. Every existing exterior triangle
+edge is split at all interior target-profile breakpoints. The actual
+fallback edge height is assigned to those points; all unchanged vertices
+retain their canonical height. Multiple corrected edges on one triangle
+are subdivided while preserving winding and exact signed X/Z area. All
+triangles of the replaced block are omitted from the immutable GPU draw
+ranges. Thus one selected tile owns its complete area exactly once.
+Non-integer interpolated target heights are represented as float metres
+for rendering; agreement with native fallback rasterization still needs
+actual backend validation. Incompatible corners, protected/unloaded
+surfaces, and arbitrary partially intersected cells are not replaced.
+Transition budget exhaustion rejects the candidate mask atomically.
+The output includes replacement geometry, transition block count, actual
+triangles and the additional logical draw. maxTransitionTriangles defaults
+to 65536, with hard limit 262144. This is bounded CPU-generated geometry;
+no claim that it is faster than the original terrain renderer is made.
+
+The extended shared draw U0 has 144 bytes and includes integer tile span
+and phase. When transition.morphCells is positive, a compatible mask
+uses the existing coarse-triangle spatial morph with a smooth weight
+that falls to zero at every terrain-cell boundary. Vertices coincident
+with the parent lattice remain pinned. GLSL and MSL implement the same
+formula; conservative block bounds include the morphed height and a
+rounding margin. CPU-generated transition meshes use exact unmorphed
+atlas heights at their adjoining lattice. Therefore the planner disables
+morph for the entire selected mask when any replacement strip is required.
+This is a deliberate conservative limitation, not temporal snap
+continuity or a completed transition between two camera plans.
+
+`GeometryClipmapGpuRenderer::prepareMasked` is an owner-thread pre-pass
+operation. It lazily prepares transition colour/depth pipelines and
+publishes immutable transition VB/IB allocations into a bounded pool
+(the same slot count as the atlas pool), charged to the existing Device
+allocation budget. Exact unchanged meshes can reuse their buffers;
+a live CPU capture lease prevents replacing the mask identity, and
+GPU completion is required before releasing/reallocating buffers.
+Partial allocation remains fenced and unpublished. The draw method
+refuses a mask with missing transition buffers before encoding any
+lattice draws. Transition coordinates reconstruct exact integer world
+centimetres from two float parts before origin subtraction in GLSL/MSL.
+Both diagnostic colour and sun depth use the same immutable mesh.
+Renderer3D registers both callbacks only after preparation succeeds,
+so pre-pass allocation failure leaves fallback submission intact.
+A later GPU execution failure is still a diagnostic frame failure.
+Explicit shutdown must wait for capture release and GPU completion.
+Counters expose transition reserved bytes, successful uploads and draws.
+
+Native regression source extends geometry_clipmap_masked and
+geometry_clipmap_gpu_contract with corrected profile knots, exact area,
+corner/delta/budget refusal, pinned morph, immutable transition leases,
+allocation failure and colour/depth command parity. Independent JS
+oracle executed 400 triangle subdivision cases (2200 triangles, 1800
+inserted knots) and 360 profile correction-cap cases. This is mathematical
+verification, not compiled C++ or GPU execution. Native compilation,
+CTest and real GPU/visual acceptance remain NOT RUN.
+
+The default renderer and authoritative Earthworks/Caverns/collision
+state are unchanged. Remaining work includes production PBR/control
+maps, real camera/pass/receiver integration, simultaneous morph with
+CPU/GPU seam replacements, temporal snap continuity, and actual QA.
+
+## Stage 5a: independent terrain material control map
+
+`engine/world/TerrainControlMap.h` is a presentation-authoring data owner,
+not terrain elevation or collision. Existing legacy splat data is unchanged.
+The opt-in map uses fixed integer-centimetre spacing (10..100000 cm), signed
+world grid cells, one immutable material palette and a sparse set of
+non-default overrides (hard limit 1048576). Stable slots 0..31 refer to
+existing material asset identifiers; physical texture-array layer numbers
+are resolved separately. The packed schema 1 layout is:
+
+| Bits | Field |
+|---|---|
+| 0..4 | base palette slot |
+| 5..9 | overlay palette slot |
+| 10..17 | overlay weight 0..255 |
+| 18..21 | rotation, 16 steps per turn |
+| 22..24 | scale, half-octave steps; code 3 neutral |
+| 25 | noDetile |
+| 26..31 | reserved, must be zero |
+
+Each word is converted explicitly to four little-endian bytes. The GPU
+control texture is linear RGBA8, nearest, one mip; do not filter categorical
+IDs or reinterpret a float as a packed control word. No hole, nav or collision
+flags are introduced in this material map. Unknown palette slots and reserved
+bits reject edits. Both slots must resolve even for zero blend. `apply`
+validates expected epoch/revision, old values, duplicate cells and palette
+references before staging nodes and committing. No-op edits preserve revision.
+Change records support undo/replay and a conservative dirty rectangle. Snapshot
+schema 1 includes palette, spacing, default word, sorted overrides and revision;
+restore validates configuration and increments a transient epoch, even on a
+same-revision restore. This is an in-memory native snapshot, not yet integrated
+with a project save format, networking or Studio brush UI.
+
+`TerrainControlMapRhi.h` implements a fixed-resolution toroidal camera-local
+window, independent of geometry LOD. Overlapping world cells retain physical
+texel positions; camera scroll and the last known complete edit transaction
+produce checked partial uploads. Unknown history/epoch refreshes the whole
+window. Budget refusal leaves publication untouched; transfer failure invalidates
+it. Outside the window, shader lookup returns an explicitly supplied fallback
+word; a production far-material policy and occupancy-independent streamed
+control pages are future work. No missing-page material is silently invented.
+
+`TerrainControlAtlasPool.h` allocates dedicated single-mip RGBA8 2D textures
+through the existing Device and shared allocation budget. Bounded slots (1..32)
+hold immutable per-observer leases. Reuse for writes requires no external CPU
+lease and actual GPU completion. `textureForDraw` records every use against
+the current submission fence; never use untracked raw handles. Explicit shutdown
+must occur before source/device destruction and after leases/fences complete.
+Default 256-square logical atlas payload is 262144 bytes per slot, not measured
+driver memory. No allocations or waits are done inside shader sampling.
+
+`TerrainControlMaterial.h` validates existing live Texture2DArray metadata and
+maps each stable material asset to independently resolved layers for packed
+base RGB/AO, normal RGB/roughness and scalar height. Base color is either sRGB
+decoded by the RHI or already linear; normal and height data must be linear.
+The existing texture asset/streaming owner retains the resources; this adapter
+does not load files, own material textures or create a new VT page table.
+The palette supports the existing terrain-pbr packed maps when their assets
+have been resolved by the host. Missing/ambiguous assets, invalid layers or
+unsupported format/dimension bindings fail closed.
+
+The numerical helpers provide monotone height-weighted blending (preserve
+paint endpoints, equal heights and zero contrast), 16 rotations, eight scale
+codes (frequency = 2^((code-3)/2)), double-precision world UV phase at the
+integer rebased origin, absolute 4-repeat patch identity and stable uint32 hash.
+`TerrainControlSamplingShaders.h` supplies matching GLSL/MSL functions for
+exact control decoding/nearest fetch, direct-array base/normal/roughness/AO/
+height reads with explicit UV gradients, smooth four-anchor detiling, random
+quarter-turn and inverse normal rotation, and height-weighted material blend.
+The host supplies repeat samplers, resolved layer indices, rebased UV phase
+and continuous gradients. It must also apply inverse authored UV rotation to
+the sampled normal before converting to the world tangent frame. The normal
+from detiling is expressed in the authored UV frame. Keep local UV/patch
+arithmetic in signed-int representable ranges; far terrain needs its own
+presentation policy. This is shared sampling code, not a compiled or bound
+production shader.
+
+Stage 5b will wire the atlas and material palette into GeometryClipmap's
+main and transition colour shaders, including a GPU-accessible rebased
+UV phase table, shared TerrainPbrShaders GGX lighting, correct normal frame,
+receiving shadows and later GI/RT/motion/capture parity. Reuse canonical
+VirtualTextureSampling helpers for virtual layers instead of creating a
+second page table. Studio/MCP, actual project persistence and texture asset
+loading remain pending. Existing renderer remains default.
+
+Native test source: terrain_control_map (format, edit/undo/restore, partial
+atlas transfers, mock GPU leases, palette, height weights and UV phase).
+Independent JS oracle: 1572864 codec combinations including normalized
+RGBA8 round-trip; 40 toroidal cases and 3365371 updated texels; 20480 height
+weight samples and 1024 UV rebase axes. These are mathematical checks,
+not actual C++ or GPU execution. Native compilation, CTest, GLSL/MSL
+compilation, catalog check, Metal/Vulkan/GL/GLES captures NOT RUN.
+
+## Stage 5b: direct-array terrain PBR draws
+
+`TerrainControlPbrBinding.h` adds a per-view material publication and a
+bounded UV phase-table pool. The table contains 384 x 32 RGBA32F texels:
+three texels for every slot/rotation/scale combination, storing two UV
+gradient rows, fractional phase, and signed detile patch coordinates split
+into exact float-representable 16-bit parts. The table key is the integer
+render origin and the palette repeat distances, not camera position or
+geometry LOD. Identical keys reuse a publication. Each slot reserves
+196608 logical bytes via the existing Device ledger; actual driver memory
+is unmeasured. As with the height/control atlas, writes require a real
+completion fence and no external reader lease. Allocation or transfer
+failure returns no publication. Shutdown is explicit and fence/lease-safe.
+
+The host provides a `TerrainControlPbrAssets` publication from its existing
+asset system. It contains resolved direct-array layers, a resource lifetime
+token and a markUsed callback recording actual GPU submission fences on
+the asset owner. A token alone is not a GPU fence. The host certifies the
+actual repeat samplers and that the referenced material texture content is
+immutable for the publication. This does not introduce a second texture
+loader or asset cache. Unresolved slots, invalid array metadata or sampler
+ownership fail closed.
+
+`prepareTerrainControlPbr` validates the current control atlas stamp,
+resolves the palette, and prepares the UV phase table. U2 is a 576-byte
+std140/MSL block of 32 stable-slot layer/repeat records and control window,
+integer-origin, fallback-word and blending/mip parameters. The frame
+publication retains control atlas, phase atlas and material asset leases.
+Preflight verifies the observer and render origin against the geometry
+lease and rejects stale source stamps. Before every actual GPU read the
+material binding pins its three texture arrays and the control/phase
+textures against the current submission fence.
+
+`GeometryClipmapPbrShaders.h` composes the existing regular and transition
+vertex code with a shared direct-array color fragment implementation.
+Slots: tex0 = canonical Renderer3D sun shadow, tex1 = geometry height
+array (vertex-only in regular geometry), tex2 = nearest RGBA8 control,
+tex3 = base/AO array, tex4 = normal/roughness array, tex5 = scalar material
+height array, tex6 = nearest RGBA32F phase table. U0 geometry, U1 canonical
+sun frame, U2 material. Seven declared texture slots, three uniform
+slots. No extra textures are bound in the original depth pass.
+
+The fragment reads the fixed-resolution world cell; outside the local
+control atlas it uses the authored default word. The palette uses the
+same control word for base and overlay sampling. Explicit UV gradients
+support deterministic detiling and inverse authored and detile rotation
+of tangent-space normals. The mixed normal is transformed through a
+world-XZ projected tangent frame derived from the actual surface.
+Single-material endpoints avoid sampling the unused layer. Height contrast
+affects material weights only; it does not modify authoritative height
+or displace geometry.
+
+For distant/subpixel material detail, smoothly blend to the coarsest
+declared mip sampled at a fixed UV, neutral normal, and reduced detail.
+Fully near and fully far fragments avoid the unused branch's texture
+reads. The local-UV extent guard (1024..2048 repeats) avoids unsafe
+precision at extreme relative coordinates; it is origin-relative and
+not a final world-streaming/far-material solution. Outside-window painted
+data is not yet streamed; only the explicit default is shown.
+
+Lighting reuses TerrainPbrShaders dielectric GGX, canonical shadowAt,
+the existing scene HDR/LDR encode/tone helpers and scene fog. The
+Renderer3D bindCustomSunFrame hook binds U1 plus the sun shadow without
+overwriting the custom material/height slots with the point-light ABI.
+The optional color path works for whole clipmap, masked lattice and
+transition replacement geometry. The original depth path is unchanged.
+TerrainControlPbrLease is an optional argument on existing diagnostic
+submission and TerraWeave hybrid draw entry points. Requested material
+variants and leases are preflighted before fallback suppression.
+A post-registration GPU or asset pin failure is still a diagnostic
+frame failure, not production acceptance.
+
+The host still supplies the material arrays/asset publication and
+control authoring map. There is no automatic production renderer switch,
+local-light/GI/RT/motion/capture/spot-shadow parity, full project asset
+loader, VT sampling/feedback, far-control page streaming or Studio
+painter yet. Next stage 5c: adapt the canonical VirtualTextureSampling
+and existing streamer/feedback contracts, then stage 6 displacement/MACRO.
+The independent JS numeric oracle checked 24576 phase entries, 245040
+local UV samples within the defined detail range (maximum error about
+0.000171 texture periods), 4096 inverse rotation cases and 36 far-fade
+cases. Extended native test sources terrain_control_map and
+geometry_clipmap_gpu_contract; native C++/CTest, shader compilation,
+catalog and actual Metal/Vulkan/GL/GLES acceptance NOT RUN.
+
+## Stage 5c: virtual material domains and GPU visibility feedback
+
+`TerrainControlVirtualBinding.h` resolves the same stable 32-slot material
+palette into three borrowed canonical VirtualTextureFileStreamer domains:
+base RGB/AO, normal RGB/roughness and scalar material height. Each slot
+can use independent virtual layer IDs; -1 retains the corresponding direct
+Texture2DArray layer. Direct arrays are always retained as fallback data.
+The current file-backed archive format is linear RGBA8, so the asset owner
+must certify that base color has been converted to linear and that page
+gutters were authored for repeat wrap. Do not mix sRGB bytes with linear
+fallback colors. The adapter requires ready indexed page tables, square
+power-of-two mip-zero grids (at most 2048 per axis), a complete mip
+pyramid, <=16 logical layers per domain, a positive integer gutter and
+live Device texture metadata matching the streamer's configuration.
+The conservative square-grid constraint keeps the canonical sample and
+feedback page addressing identical at every mip. Up to 32 palette slots
+may share logical layers or retain direct channels.
+
+The canonical file streamer exposes its Device identity and a saturating
+resource epoch that changes at shutdown/reinitialization. Domain views
+retain a host asset lifetime token and validate the actual resource
+epoch/handles before use. The owner must implement markUsed with the real
+submission fence and canPump with the shared mutation barrier for every
+consumer of the streamers. No competing host may mutate or destroy those
+resources while live GPU commands read them. Retaining a shared_ptr is
+not proof of GPU completion. No new texture residency, page table, file
+worker, or asset loader is introduced.
+
+TerrainControlPbrAssets.textureMode selects Direct (unchanged default),
+Auto (virtual if the domain, slot budget and warmed pipeline are usable,
+otherwise complete direct-array color) or Virtual (require a compatible
+virtual publication/pipeline before suppressing the ordinary terrain).
+Even in Virtual mode, individual unmapped/missing pages sample the
+matching direct material channel. The optional material publication
+retains a virtual-domain view. Existing PBR binding slots 0..6 remain
+unchanged; virtual color uses slots 7..12 for three physical atlas/table
+pairs and a 640-byte U3 with slot layers, domain topology, logical
+texture dimensions, gutter, mip bias and feedback selection. Unsupported
+fragment texture budgets do not force VT.
+
+`GeometryClipmapVirtualShaders.h` composes the existing regular/seam
+vertex geometry and shared terrain PBR fragment with the canonical
+gfx::kVirtualTextureGLSL/MSL trilinear helpers. Each weighted detile tap
+uses the same transformed UV and analytic gradients in the color and
+feedback variants. Addressing is Repeat in the virtual domain and
+edge-safe in the physical page; parent fallback and mip selection are
+the existing VT implementation. Direct-array fallback is currently
+evaluated for each material tap before the canonical virtual lookup;
+actual sampling cost is not measured. The coarse detail fade continues
+to use the direct material mips. The original shadow depth geometry
+path remains unchanged.
+
+`TerrainControlVirtualFeedbackSession` owns one bounded canonical
+VirtualTextureFeedbackPass per channel and observer, not a second
+feedback renderer. Each has linear single-sample RGBA8 IDs and a depth
+attachment. A 48-accepted-capture cycle covers three channels, two
+material choices, four detile anchors and lower/upper virtual mip
+endpoints. Invalid/zero-weight taps produce the canonical zero ID.
+Fragment derivatives are rescaled from the feedback viewport to the
+main view pixel grid. The feedback shader is not tone-mapped or HDR.
+Feedback repeats the selected full/masked/seam geometry with the same
+VP, origin and spatial morph. Other scene occluders are not replayed,
+so requests can be conservative and excess; this is not full-scene
+visibility parity. Each call captures at most one domain. Busy targets
+refuse without advancing the schedule. The host can pass an optional
+TerrainControlFeedbackCapture to the existing Renderer3D and TerraWeave
+diagnostic bridge. Feedback capture failure does not alter color
+submission; ordinary terrain suppression still requires preflight.
+
+The session uses the existing pass's asynchronous readback decoder,
+prefetch planner and updateStreaming to dispatch missing pages and pump
+the existing file-backed streamer. It checks matching domains and
+owner-granted mutation barriers. No synchronous readback or GPU waits
+are used in normal capture/pump. Logical feedback color/depth target
+storage is charged to the Device budget; default 256x144 x 8 bytes x
+three domains = 884736 bytes, excluding driver/readback overhead.
+Explicit shutdown checks the real completion fence before releasing
+feedback targets; canonical readback shutdown invalidates late callbacks.
+The streamers remain host-owned. A conservative owner fence policy can
+delay streaming under sustained GPU-in-flight load; no throughput claim.
+
+Remaining: far painted controls beyond the fixed-resolution local atlas
+still use the authored default word. A separate categorical page policy
+must preserve packed IDs rather than average/filter words as colors.
+Implement this with revisioned nearest control pages and bounded
+residency, not ordinary filtered material VT. Production asset import,
+host scheduling, scene-wide occlusion feedback, all GI/RT/motion/capture/
+spot-shadow parity, editor/MCP/persistence and temporal snap continuity
+remain pending. Default terrain stays unchanged.
+
+Verification: independent JavaScript checked the actual fetched shader
+splice anchors and six extra slots, 48 unique feedback choices and 37324
+virtual-page/feedback parity cases with signed/wrapped UV and detile
+taps. Existing terrain_control_map and geometry_clipmap_gpu_contract
+test sources extended, including canonical file streamers and synthetic
+async GPU readback routed to the real disk worker/prefetch path.
+Native C++/CTest, GLSL/MSL compilation and real Metal/Vulkan/GL/GLES
+acceptance NOT RUN.
+
+## Stage 5d: categorical far control residency
+
+`TerrainControlMap::visitOverrides` is read-only deterministic iteration at
+the source owner-thread barrier. No second authored material map, collision
+authority, physics system, or material VT disk cache is introduced.
+
+`TerrainControlFarPages.h` defines a bounded multi-resolution presentation
+window in source control cells, independent of geometry tessellation.
+Each level contains 4x4 world-aligned pages of 32x32 words; texel stride
+is 2^level source cells. Floor division is signed, including across zero.
+Each successive centered window encloses the previous one. There are
+1..24 configured levels (default 16). `terrainControlFarRequiredLevels`
+computes the smallest sufficient count for a host-supplied inclusive world
+cell rectangle; `terrainControlFarCovers` checks extent. The host chooses
+the pool size and may intentionally cap its coverage.
+
+Level zero copies exact source cells. Coarse texels count ALL exact source
+cells covered by that texel, including implicit default cells; they choose
+the most frequent entire original packed word. Equal area prefers the
+default, otherwise the numerically lowest packed word among tied candidates.
+Reduction is directly from the source overrides, NOT recursive reduction
+of already reduced representatives. Thus base/overlay IDs, blend, rotation,
+scale and noDetile are always a legal original word. No averaging,
+interpolating, sRGB conversion, hardware mip filtering or material-VT
+page sampling is used for control words. This intentionally loses fine
+paint regions/variations that do not dominate a coarse cell; it is not
+coverage-weighted multilayer blending or temporal transition smoothing.
+
+The far atlas is a single linear nearest RGBA8 Texture2D, width 128,
+height 128*levels, explicit mip count 1. Each level occupies a 128-square
+band, pages wrapped by their signed page coordinates modulo four.
+A physical page stores 4096 bytes. No extra page-table texture or new RHI
+backend is needed. Default 16-level logical payload is 1048576 bytes per
+slot; 24 levels cost 1572864 bytes. Budget includes logical bytes, not
+driver memory. The near exact-resolution control window takes precedence.
+Outside it the shader picks the finest published covering far level;
+outside the configured far extent (or valid world-cell range) it uses
+the explicitly authored default word. No automatic far coverage disk I/O
+is implied.
+
+`prepareTerrainControlFarBatch` prepares all entering pages and pages
+intersecting a known complete last edit rectangle. A missed revision,
+restore epoch, source/layout change or failed previous upload requires
+complete regeneration. Exact unchanged windows have no CPU/GPU page work.
+Each batch is preflighted for the page count, source override traversal
+and sparse histogram entry budgets before any transfer. The current
+implementation traverses source overrides once and checks each changed
+level (bounded, but not a spatially indexed incremental histogram);
+default work cap 16 Mi visits, 262144 histogram entries. Large/dense
+scenes can defer and need a later measured optimization. The uploader
+validates complete dirty-page order, data length and packed/palette
+validity. Each changed page is uploaded via checked RHI region updates;
+a failure invalidates the slot publication. Partial successful updates
+are never exposed as a new snapshot.
+
+`TerrainControlFarPool` owns the dedicated textures through the existing
+Device budget, with bounded 1..32 slots (default six) and immutable
+observer leases. It prefers a safe slot with the fewest changed pages.
+Reuse for mutation requires no external CPU lease and actual GPU
+completion. Every draw pins the slot fence. Explicit shutdown is
+required before Device/source destruction. No implicit GPU waits in
+normal frames; budget/transfer failure returns no far lease.
+
+`prepareTerrainControlPbr` optionally accepts farOwner and farControl.
+Both must be provided together, refer to the same current source,
+stamp and observer as the near atlas, and fit device limits. The lease
+retains both atlases, and the draw pins each actual GPU read. Requested
+far controls may not silently degrade to near-only due to stale resources.
+Auto material VT can still fall back to direct arrays under slot pressure
+while preserving far control lookup. Direct/feedback with far use eight
+texture slots (far tex7); VT color uses fourteen (far tex13). U4 is a
+400-byte block of level page origins, strides, atlas Y offsets and valid
+cell range. Existing U0/U1/U2/U3 contracts and depth geometry remain
+unchanged. Near/far lookup shares portable signed integer floor/mod
+helpers in GLSL/MSL, avoiding negative-operand shader remainder
+ambiguity. All full/masked/seam PBR and feedback variants use the exact
+same far publication and read packed words by texelFetch/read only.
+Existing non-far shader variants retain their original texture budgets.
+
+This is opt-in native presentation infrastructure; the host still
+prepares the far lease at its actual frame barrier and passes it through
+the existing material/diagnostic route. No production default switch,
+automatic Studio brush wiring, project serialization, disk-backed control
+paging, full-pass parity, geometry displacement/MACRO or temporal LOD
+crossfade yet. Native compilation and actual visual/raster seam and
+performance acceptance remain required.
+
+Verification: extended terrain_control_map and geometry_clipmap_gpu_contract
+test sources for dense reduction, negative coordinates, dirty ancestor
+pages, scroll, restore, budget refusal, failed transfer recovery, GPU
+leases and all direct/VT/feedback variants. Executed independent JS
+reference: 24 window frames (5 full rebuilds, 19 partial/idle), 734
+uploaded pages, 1572864 categorical texels compared against dense exact
+source-cell counts, 384 signed address cases, 253 nesting cases and 6
+actual shader splice-anchor variants. These are mathematical/source
+composition checks, not native C++ execution or shader compilation.
+Native CTest and Metal/Vulkan/GL/GLES acceptance NOT RUN.
+
+## Stage 6a: metric material displacement and meshless surface source
+
+The separate branch feature/macro-microgeometry-20261130 already owns
+MACRO material profiles, normal-derived relief, virtual points,
+screen-driven samples, analytical/appearance shading and tile capture
+and replay. Do not copy those implementations into TerraWeave. This
+stage adds only the existing terrain surface and material-height inputs
+that the eventual shared MACRO path needs. No merge of the other branch
+or actual MACRO shader/point draw integration is performed here.
+
+`TerrainControlDisplacement.h` adds optional presentation-only material
+height relief. The existing texture asset owner supplies immutable
+linear UNORM8 scalar height mip chains for each populated stable palette
+slot, certified to describe the same retained TerrainControlPbrAssets
+publication. Per-material signed amplitude is 0..10 metres. The adapter
+does not read back a GPU texture, reimport assets or create a competing
+texture cache. All populated palette slots need height data, including
+zero-amplitude slots used in a height-blended pair. Dimensions are
+bounded to 8192, full mip chains to 1x1, total referenced red-channel
+payload to 64 MiB (conservative sum of referenced sizes). The production
+asset decoder and normal-derived MACRO height integration remain external.
+
+At each lattice sample, the existing control word determines stable
+base/overlay IDs, paint blend, rotation, scale and noDetile. Reuse
+terrainControlUvTransform, terrainControlDetileHash and
+terrainControlHeightBlend. CPU reference bilinear repeat/trilinear mip
+sampling uses exact world-centimetre coordinates and double UV phase;
+lattice spacing determines texture footprint and mip. The signed
+height offset is (2*h-1)*amplitude, faded between four and two grid
+samples per texture repeat. Blend offsets using bounded material
+height contrast. This is vertex-scale displacement, not subpixel
+microgeometry or a claim of exact fragment/vertex filtering parity.
+VT material pages remain a fragment detail source; displacement uses
+the certified resident CPU height mip chain, never unresident VT
+geometry. Existing PBR normal maps are not yet compensated for their
+overlap with geometric slope detail.
+
+The snapshot is in the existing plan's physical toroidal R32F atlas
+order, one bounded float delta per lattice sample. Keep outer LOD
+edges, inner ring/hole edges, every existing ownership tile boundary,
+and the near-control window edge pinned to canonical height. Smooth
+fade into the interior over configured 1..8 lattice cells (default
+two). No displacement outside the near exact-control window.
+Validate all topology, source/observer/material identity, vertex work
+budget, finite bounded offsets and exact seam pins before combining.
+A zero-offset or refused snapshot leaves the caller on the ordinary
+height path. No new vertex/index buffers, collision changes, ECS
+authority, navmesh or authoritative Earthworks modifications.
+
+`GeometryClipmapGpuRenderer::prepare` accepts an optional immutable
+GeometryClipmapDisplacementLease. Its material identity is weak to avoid
+pinning every near/far/phase slot through internal geometry-cache slots;
+the color/feedback callback retains its actual material publication.
+Same plan, source stamp, observer and displacement identity can reuse
+the immutable GPU lease. A displaced snapshot is plan dependent.
+Any new displaced upload or reuse of a formerly displaced slot for
+ordinary heights forces a complete canonical atlas refresh; do not
+reuse a height-only scroll delta over displaced contents. Combine only
+after the full canonical batch is validated. Existing Device budget
+and lease/fence barriers govern the same texture slots. Additional
+CPU snapshot and full-upload cost are not measured.
+
+All regular color, sun depth and VT feedback draws consume the exact
+same combined atlas. No vertex shader variants or new GPU textures are
+required. Spatial morph is disabled on displaced views in ALL passes
+because interpolation could otherwise invalidate pinned ownership seams.
+A masked route with corrected CPU transition triangles is rejected until
+their adjoining geometry can share displacement; tile span must match
+the pinning contract. Block culling bounds expand conservatively by the
+maximum signed offset plus rounding margin. The existing whole/masked
+diagnostic bridge preflights the exact material and source before
+suppressing ordinary terrain. Missing/stale/mismatched publication
+keeps ordinary terrain. As before, post-registration GPU failure is a
+diagnostic frame failure, not production acceptance.
+
+`GeometryClipmapSurfaceSource.h` is a read-only CPU reference bridge
+to the existing MACRO screen surface contract, not another mesh owner.
+visitGeometryClipmapSurfaceTriangles checks actual GPU owner, height-cache
+identity and current canonical stamp; it visits exactly the full or
+selected immutable index ranges and actual replacement triangles. It
+refuses a morphing lattice (displaced leases always use zero morph),
+foreign or stale views and overbudget visits before the first callback.
+Vertices use the same float heights as the combined atlas; the normal
+is derived from the actual triangle geometry. No persistent point/mesh
+allocation and no visibility inference. The generic
+geometryClipmapProjectedTriangle adapter fills the existing
+macro::ScreenSurfaceVertex-compatible position, normal, tangent,
+UV and homogeneous clip members without importing MACRO's separate
+implementation. It requires the caller's actual consistent material
+UV chart and rejects eye-plane-clipped triangles; handedness matches
+terrain's X/Z tangent frame. The future integration must use canonical
+MACRO sampleProjectedTriangle/makeScreenPoint and actual frontmost GPU
+scene replay, including all ordinary/STRATA/terrain occluders. It must
+resolve mixed/detiled controls per sample, not assume a single material
+per triangle. CPU projection is not a GPU raster/occlusion certificate.
+
+Tests: existing geometry_clipmap_gpu_contract mock source extended with
+actual combined R32F upload payloads, pinned boundaries, invalid seam
+refusal, matching material, same color/depth resource, zero morph,
+selected triangle/projection contract, fence-safe canonical restoration.
+Independent JS reference checked 216 nested plans, 1613664 lattice
+vertices, 1014209 pinned vertices, 599435 nonzero candidate vertices,
+50976 shared ring vertices, 2160 periodic sample comparisons and
+62208 bounded blend cases. This is mathematical verification only;
+native C++, CTest, catalog, shader/GPU compilation, real Metal and
+visual/performance acceptance NOT RUN.
+
+Next: Stage 6b integrate the shared MACRO screen-driven sample source,
+material profile/normal-derived relief and tile-demand/replay with the
+existing MACRO branch. Do not create a separate authored micro mesh.
+Adaptive subdivision, simultaneous corrected seam displacement,
+temporal snap continuity and macro/submicron local-coordinate precision,
+production asset import and scene/full-pass integration remain pending.

@@ -3205,6 +3205,39 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_terraweave_review_fixes_test PRIVATE
         aiverse_world aiverse_models aiverse_zstd_dec AIVERSE::lib_nereid_water)
     add_test(NAME terraweave_review_fixes COMMAND aiverse_terraweave_review_fixes_test)
+
+    # Header-only, platform-independent geometry clipmap topology and plans.
+    add_executable(aiverse_geometry_clipmap_test tests/geometry_clipmap_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap COMMAND aiverse_geometry_clipmap_test)
+    set_tests_properties(geometry_clipmap PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_geometry_clipmap_height_test tests/geometry_clipmap_height_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_height_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_height COMMAND aiverse_geometry_clipmap_height_test)
+    set_tests_properties(geometry_clipmap_height PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
+
+    add_executable(aiverse_geometry_clipmap_gpu_test tests/geometry_clipmap_gpu_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_gpu_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_geometry_clipmap_gpu_test PRIVATE Threads::Threads)
+    add_test(NAME geometry_clipmap_gpu_contract COMMAND aiverse_geometry_clipmap_gpu_test)
+    set_tests_properties(geometry_clipmap_gpu_contract PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
+
+    add_executable(aiverse_geometry_clipmap_coverage_test tests/geometry_clipmap_coverage_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_coverage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_coverage COMMAND aiverse_geometry_clipmap_coverage_test)
+    set_tests_properties(geometry_clipmap_coverage PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_geometry_clipmap_masked_test tests/geometry_clipmap_masked_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_masked_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_masked COMMAND aiverse_geometry_clipmap_masked_test)
+    set_tests_properties(geometry_clipmap_masked PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_terrain_control_map_test tests/terrain_control_map_test.cpp)
+    target_include_directories(aiverse_terrain_control_map_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_terrain_control_map_test PRIVATE Threads::Threads)
+    add_test(NAME terrain_control_map COMMAND aiverse_terrain_control_map_test)
+    set_tests_properties(terrain_control_map PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
     # Real NativeModule instantiated by GameCore, exercising GameSave and COW.
     add_executable(aiverse_ecs_native_rts_integration_test tests/ecs_native_rts_integration_test.cpp)
     target_link_libraries(aiverse_ecs_native_rts_integration_test PRIVATE aiverse_game)

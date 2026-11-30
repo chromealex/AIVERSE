@@ -1,0 +1,795 @@
+// Opt-in RHI clipmap geometry and bounded, fence-safe atlas owner.
+// No backend-specific API calls, no ownership of terrain or the graphics device.
+#pragma once
+#include "engine/render/GeometryClipmapMaskedCoverage.h"
+#include "engine/render/GeometryClipmapGpuShaders.h"
+#include "engine/render/GeometryClipmapHeightRhi.h"
+#include "engine/render/GeometryClipmapFarControlShaders.h"
+#include "engine/render/TerrainControlDisplacement.h"
+#include <cassert>
+#include <memory>
+#include <string>
+
+namespace aiverse::render {
+
+enum class GeometryClipmapGpuPass { Colour, DepthOnly, VirtualFeedback };
+struct GeometryClipmapGpuStats {
+    uint64_t immutableBufferBytes=0, atlasBytes=0, uploadBytes=0;
+    uint64_t uploadRectangles=0, drawCalls=0, triangles=0, deferred=0;
+    uint32_t residentAtlases=0;
+    uint64_t blockTests=0,blocksOmitted=0;
+    uint64_t transitionBytes=0,transitionUploads=0,transitionDraws=0;
+    uint64_t pbrDraws=0,virtualDraws=0,feedbackDraws=0,farControlDraws=0;
+    uint64_t displacementUploads=0,displacementDraws=0;
+};
+
+// A capture can retain this immutable token but cannot edit the backing atlas.
+// The same owner must execute every draw that uses the token, so every read
+// is associated with the actual current GPU submission fence.
+struct GeometryClipmapGpuView {
+    GeometryClipmapHeightWindow window;
+    uint64_t observerId=0;
+    GeometryClipmapDisplacementLease displacement;
+};
+using GeometryClipmapGpuLease=std::shared_ptr<const GeometryClipmapGpuView>;
+
+class GeometryClipmapGpuRenderer final {
+    struct Slot {
+        gfx::TextureHandle texture{};
+        std::optional<GeometryClipmapHeightWindow> window;
+        GeometryClipmapGpuLease view;
+        uint64_t fence=0,observerId=0;
+        size_t bytes=0;
+    };
+    struct TransitionSlot {
+        gfx::BufferHandle vertex{},index{};
+        std::shared_ptr<const GeometryClipmapMaskedPlan> mask;
+        uint64_t fence=0;
+        size_t bytes=0;
+    };
+public:
+    explicit GeometryClipmapGpuRenderer(GeometryClipmapSettings settings={},uint32_t capacity=6)
+        : settings_(settings) {
+        validateGeometryClipmapSettings(settings_);
+        if(!capacity||capacity>32)
+            throw std::invalid_argument("GeometryClipmap GPU atlas capacity");
+        slots_.resize(capacity);transitionSlots_.resize(capacity);
+    }
+    GeometryClipmapGpuRenderer(const GeometryClipmapGpuRenderer&)=delete;
+    GeometryClipmapGpuRenderer& operator=(const GeometryClipmapGpuRenderer&)=delete;
+    // GPU handles never implicitly outlive their Device or a capture callback.
+    // The host must successfully shut down on the graphics owner thread.
+    ~GeometryClipmapGpuRenderer() {assert(!device_ && "GeometryClipmap explicit shutdown required");}
+
+    const GeometryClipmapSettings& settings() const noexcept {return settings_;}
+    const GeometryClipmapGpuStats& stats() const noexcept {return stats_;}
+    bool initialized() const noexcept {return ready_;}
+    gfx::PixelFormat colourFormat() const noexcept {return colourFormat_;}
+    const void* sourceIdentity()const noexcept{return sourceIdentity_;}
+    bool ownsHeightSource(const GeometryClipmapHeightPages& pages)const noexcept{return source_==&pages;}
+    const GeometryClipmapBlockTemplates* blockTemplates()const noexcept{return ready_?blockTemplates_.get():nullptr;}
+    bool owns(const GeometryClipmapGpuLease& view) const noexcept {
+        if(!view||!ready_)return false;
+        return std::any_of(slots_.begin(),slots_.end(),[&](const auto& slot){
+            return slot.view==view&&slot.window&&*slot.window==view->window&&slot.texture.valid();
+        });
+    }
+
+    // Inside a recording frame but before any render pass. Failed partial
+    // initialization retains its allocations until safe explicit shutdown.
+    // No implicit retry, GPU idle wait or backend-specific resource escape.
+    bool initialize(gfx::Device& d,gfx::PixelFormat format=gfx::PixelFormat::RGBA8) {
+        if(device_)return device_==&d && ready_ && colourFormat_==format;
+        const auto fence=d.gpuSubmissionFence();
+        if(!fence||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||
+           !d.supports(gfx::PixelFormat::R32F)||
+           !d.supportsTextureDimension(gfx::TextureDimension::Texture2DArray)||
+           (format!=gfx::PixelFormat::RGBA8&&format!=gfx::PixelFormat::RGBA8_sRGB&&
+            format!=gfx::PixelFormat::RGBA16F)||!d.supports(format))
+            return false;
+        auto topology=std::make_unique<GeometryClipmapBlockTemplates>(settings_.quarterCells);
+        std::vector<std::array<float,2>> verts;
+        const uint32_t side=4*settings_.quarterCells+1;
+        verts.reserve(size_t(side)*side);
+        for(uint32_t i=0;i<side*side;++i) {
+            const auto v=topology->vertex(i);
+            verts.push_back({float(v.x),float(v.z)});
+        }
+        size_t bytes=verts.size()*sizeof(verts[0]);
+        for(uint32_t i=0;i<5;++i)
+            bytes+=topology->indices(static_cast<GeometryClipmapTopology>(i)).size_bytes();
+        auto budget=d.acquireGpuAllocationBudget();
+        if(!budget||!budget->reserve(bytes))return false;
+        budget_=std::move(budget);meshCharge_=bytes;device_=&d;
+        colourFormat_=format;lastFence_=fence;
+        gfx::BufferDesc bd{};
+        bd.type=gfx::BufferType::Vertex;
+        bd.usage=gfx::Usage::Immutable;
+        bd.size=verts.size()*sizeof(verts[0]);bd.data=verts.data();
+        bd.label="GeometryClipmap immutable lattice";
+        vertex_=d.createBuffer(bd);
+        if(!vertex_.valid())return false;
+        bd.type=gfx::BufferType::Index;bd.label="GeometryClipmap immutable topology";
+        for(uint32_t i=0;i<5;++i) {
+            const auto idx=topology->indices(static_cast<GeometryClipmapTopology>(i));
+            bd.size=idx.size_bytes();bd.data=idx.data();
+            index_[i]=d.createBuffer(bd);
+            counts_[i]=uint32_t(idx.size());
+            if(!index_[i].valid())return false;
+        }
+        blockTemplates_=std::move(topology);
+        stats_.immutableBufferBytes=bytes;
+        gfx::ShaderDesc sd{};
+        sd.glslVertex=shaders::kGeometryClipmapVS;
+        sd.glslFragment=shaders::kGeometryClipmapFS;
+        sd.msl=shaders::kGeometryClipmapMSL;
+        sd.textureSlots=1;sd.uniformSlots=1;sd.label="GeometryClipmap surface";
+        sd.linearTarget=format==gfx::PixelFormat::RGBA16F;
+        colourShader_=d.createShader(sd);
+        if(!colourShader_.valid())return false;
+        depthSource_=std::string("#define AIVERSE_CLIPMAP_DEPTH_ONLY 1\n")+shaders::kGeometryClipmapMSL;
+        sd.glslFragment=shaders::kGeometryClipmapDepthFS;
+        sd.msl=depthSource_.c_str();sd.label="GeometryClipmap depth";
+        sd.linearTarget=false;
+        depthShader_=d.createShader(sd);
+        if(!depthShader_.valid())return false;
+        gfx::PipelineDesc pd{};
+        pd.shader=colourShader_;pd.attrCount=1;
+        pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
+        pd.stride=sizeof(std::array<float,2>);
+        pd.indexType=gfx::IndexType::UInt32;
+        // Diagnostic geometry uses both sides, independent of backend winding.
+        // Production raster policy can tighten culling after parity testing.
+        pd.cull=gfx::CullMode::None;
+        pd.colorFormat=format;pd.label="GeometryClipmap surface";
+        colourPipeline_=d.createPipeline(pd);
+        if(!colourPipeline_.valid())return false;
+        pd.shader=depthShader_;pd.colorWrite=false;pd.depthOnly=true;
+        pd.colorFormat=gfx::PixelFormat::RGBA8;pd.label="GeometryClipmap depth";
+        depthPipeline_=d.createPipeline(pd);
+        ready_=depthPipeline_.valid();
+        return ready_;
+    }
+
+    // One world cache per renderer/config; pass the same world source on all
+    // calls. A new source or rollback must change its presentation epoch.
+    // Exact already-published snapshots may be shared even while in flight.
+    // Dirty uploads only mutate slots with no capture leases AND completed GPU
+    // use. At capacity, return no lease rather than stall or reuse live memory.
+    GeometryClipmapGpuLease prepare(gfx::Device& d,GeometryClipmapHeightPages& pages,
+            uint64_t observerId,const GeometryClipmapPlan& plan,
+            size_t maxTexels=kGeometryClipmapMaxHeightTexels,
+            const GeometryClipmapDisplacementLease& displacement={}) {
+        if(!usable(d)||!observerId||!d.canUpdateSharedBuffers())return defer();
+        if(plan.count!=settings_.levels||plan.quarterCells!=settings_.quarterCells||
+           plan.levels[0].spacingCm!=settings_.baseSpacingCm)
+            throw std::invalid_argument("GeometryClipmap GPU plan/config mismatch");
+        validateGeometryClipmapHeightPlan(plan,pages.worldLimitCm());
+        if(displacement&&!geometryClipmapDisplacementCurrent(displacement,plan,observerId))return defer();
+        if(source_ && source_!=&pages)
+            throw std::invalid_argument("GeometryClipmap GPU renderer belongs to another world cache");
+        source_=&pages;sourceIdentity_=pages.sourceIdentity();
+        const auto stamp=pages.stamp();
+        if(d.warmPipelineColorStatus(colourPipeline_,colourFormat_)!=
+           gfx::Device::PipelineColorWarmStatus::Ready)return defer();
+        for(auto& slot:slots_)
+            if(slot.view && slot.view->observerId==observerId &&
+               slot.window && slot.window->plan==plan && slot.window->stamp==stamp&&
+               slot.view->displacement==displacement)
+                return slot.view;
+        const auto completed=d.gpuCompletedFence();
+        Slot* chosen=nullptr;
+        int best=-1;
+        for(auto& slot:slots_) {
+            if(slot.view&&slot.view.use_count()>1)continue;
+            if(slot.fence&&slot.fence>completed)continue;
+            // Keep scrolling history where possible. A fresh slot may need
+            // a full initial fill; don't allocate it if the texel budget fails.
+            const int score=slot.window&&slot.observerId==observerId&&
+                !displacement&&(!slot.view||!slot.view->displacement)&&
+                pages.canReuse(slot.window->stamp)?3:slot.texture.valid()?2:1;
+            if(score>best){best=score;chosen=&slot;}
+        }
+        if(!chosen)return defer();
+        auto& slot=*chosen;
+        // Displacement is plan/material dependent. Never reuse a
+        // height-only scroll delta over displaced contents, or vice versa.
+        const bool fullRefresh=displacement||(slot.view&&slot.view->displacement);
+        auto batch=prepareGeometryClipmapHeights(pages,plan,
+            fullRefresh?std::optional<GeometryClipmapHeightWindow>{}:slot.window,maxTexels);
+        if(!batch)return defer();
+        if(displacement&&!combineGeometryClipmapDisplacement(*batch,*displacement))return defer();
+        batch->before=slot.window; // publication CAS, even after full rebuild
+        auto next=std::make_shared<const GeometryClipmapGpuView>(
+            GeometryClipmapGpuView{batch->after,observerId,displacement});
+        const auto fence=d.gpuSubmissionFence();
+        if(!slot.texture.valid()) {
+            const auto desc=geometryClipmapHeightTextureDesc(settings_);
+            const size_t bytes=size_t(desc.width)*desc.height*desc.arrayLayers*sizeof(float);
+            if(!budget_->reserve(bytes))return defer();
+            try {slot.texture=d.createTexture(desc);}
+            catch(...) {budget_->retire(bytes,0);throw;}
+            if(!slot.texture.valid()){budget_->retire(bytes,0);return defer();}
+            slot.bytes=bytes;stats_.atlasBytes+=bytes;++stats_.residentAtlases;
+            slot.fence=fence;lastFence_=std::max(lastFence_,fence);
+        }
+        slot.view.reset();
+        // Track transfers even on partial failure; successful submission
+        // does not imply completion. Do not retain an invalid publication.
+        slot.fence=fence;lastFence_=std::max(lastFence_,fence);
+        bool ok=false;
+        try {
+            ok=publishGeometryClipmapHeightTexture(d,slot.texture,settings_,pages,
+                                                   *batch,slot.window,true);
+        } catch(...) {slot.window.reset();throw;}
+        if(!ok||!d.gpuHealthy()){slot.window.reset();return defer();}
+        slot.observerId=observerId;slot.view=std::move(next);
+        stats_.uploadBytes+=batch->metres.size()*sizeof(float);
+        stats_.uploadRectangles+=batch->uploads.size();
+        if(displacement)++stats_.displacementUploads;
+        return slot.view;
+    }
+
+    // Preflight material resources and all requested color variants BEFORE
+    // registering callbacks/suppressing fallback. Source revision is checked
+    // at this barrier; a captured immutable frame may replay its old lease.
+    bool preparePbr(const GeometryClipmapGpuLease& view,const TerrainControlPbrLease& material,
+                    GeometryClipmapRenderOriginCm origin,bool transition=false) {
+        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||!owns(view)||
+           !terrainControlPbrMatches(material,origin,view->observerId)||
+           (view->displacement&&(transition||view->displacement->material.lock()!=material||
+             !geometryClipmapDisplacementCurrent(view->displacement,view->window.plan,view->observerId)))||
+           !material->atlas->window.source||
+           material->atlas->window.source->stamp()!=material->atlas->window.stamp||
+           device_->maxFragmentTextureSlots()<7||
+           device_->maxUniformBytes()<sizeof(TerrainControlPbrUniforms))
+            return false;
+        auto& d=*device_;
+        const bool far=bool(material->farControl);
+        const size_t variant=far?2:0;
+        if(d.maxFragmentTextureSlots()<(far?8:7))return false;
+        pbrReady_[variant]=ensurePbrPipeline(d,false,far)&&
+            d.warmPipelineColorStatus(pbrPipelines_[variant],colourFormat_)==gfx::Device::PipelineColorWarmStatus::Ready;
+        if(!pbrReady_[variant])return false;
+        if(transition) {
+            pbrReady_[variant+1]=ensurePbrPipeline(d,true,far)&&
+                d.warmPipelineColorStatus(pbrPipelines_[variant+1],colourFormat_)==gfx::Device::PipelineColorWarmStatus::Ready;
+            if(!pbrReady_[variant+1])return false;
+        }
+        if(!pinTerrainControlPbr(d,material))return false;
+        if(material->virtualTexture) {
+            const bool vt=prepareVirtualVariants(d,transition,false,far)&&pinTerrainControlVirtual(d,material->virtualTexture);
+            if(!vt&&material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
+        }else if(material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
+        return true;
+    }
+
+    // Prepare the exact same geometry and a linear RGBA8 feedback variant
+    // outside a pass. Never compile/allocate inside the feedback callback.
+    bool prepareVirtualFeedback(const GeometryClipmapGpuLease& view,
+            const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
+            bool transition=false) {
+        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||!owns(view)||
+           !terrainControlPbrMatches(material,origin,view->observerId)||
+           (view->displacement&&(transition||view->displacement->material.lock()!=material||
+             !geometryClipmapDisplacementCurrent(view->displacement,view->window.plan,view->observerId)))||
+           !material->virtualTexture||!material->atlas->window.source||
+           material->atlas->window.source->stamp()!=material->atlas->window.stamp||
+           !terrainControlVirtualCurrent(material->virtualTexture))return false;
+        auto& d=*device_;
+        return prepareVirtualVariants(d,transition,true,bool(material->farControl))&&bool(pinTerrainControlPbr(d,material))&&
+               pinTerrainControlVirtual(d,material->virtualTexture);
+    }
+
+    // Borrowed lease pins the atlas and its immutable window across captures.
+    // The caller supplies the pass-specific matrix in the same rebased
+    // coordinate system and matching target format/sample count (currently 1).
+    // No allocations, uploads or GPU waits inside the draw callback.
+    bool draw(gfx::Device& d,const GeometryClipmapGpuLease& view,
+            const std::array<float,16>& vp,GeometryClipmapRenderOriginCm origin,
+            GeometryClipmapGpuPass pass=GeometryClipmapGpuPass::Colour,
+            float morphCells=2.f,std::array<float,3> colour={0.28f,0.36f,0.19f},
+            const TerrainControlPbrLease& material={},const std::function<void()>& bindSunFrame={},
+            const TerrainControlFeedbackSelection* feedbackSelection=nullptr) {
+        if(!usable(d)||!view)return false;
+        Slot* slot=nullptr;
+        for(auto& candidate:slots_)
+            if(candidate.view==view){slot=&candidate;break;}
+        if(!slot||!slot->texture.valid()||!slot->window||*slot->window!=view->window)
+            return false;
+        if(pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+           pass!=GeometryClipmapGpuPass::VirtualFeedback)return false;
+        if(view->displacement&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+           (!material||view->displacement->material.lock()!=material))return false;
+        const auto& p=view->window.plan;
+        // Validate ALL uniforms/topologies before encoding the first draw.
+        std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
+        for(uint32_t i=0;i<p.count;++i) {
+            const auto variant=static_cast<uint32_t>(p.levels[i].topology);
+            if(variant>=index_.size()||!index_[variant].valid())return false;
+            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,view->displacement?0.f:morphCells,colour);
+        }
+        const bool feedback=pass==GeometryClipmapGpuPass::VirtualFeedback;
+        const bool pbr=bool(material)&&!feedback;
+        const bool far=material&&bool(material->farControl);
+        const size_t variant=far?2:0;
+        if(feedback!=bool(feedbackSelection)||((feedback||pbr)&&
+           !terrainControlPbrMatches(material,origin,view->observerId)))return false;
+        bool virtualColor=false;
+        std::optional<TerrainControlPbrDrawTextures> materialTextures;
+        std::optional<TerrainControlVirtualUniforms> feedbackUniforms;
+        if(feedback) {
+            if(!material||!feedbackReady_[variant])
+                return false;
+            feedbackUniforms=terrainControlFeedbackUniforms(material->virtualTexture,*feedbackSelection);
+            if(!feedbackUniforms||!pinTerrainControlVirtual(d,material->virtualTexture))return false;
+        }
+        if(pbr) {
+            if(pass!=GeometryClipmapGpuPass::Colour||!bindSunFrame||!pbrReady_[variant])
+                return false;
+            virtualColor=material->virtualTexture&&virtualReady_[variant]&&
+                         pinTerrainControlVirtual(d,material->virtualTexture);
+            if(!virtualColor&&material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
+        }
+        if(pbr||feedback) {
+            materialTextures=pinTerrainControlPbr(d,material);
+            if(!materialTextures)return false;
+        }
+        const auto fence=d.gpuSubmissionFence();
+        slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
+        d.setPipeline(feedback?feedbackPipelines_[variant]:pbr?(virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant]):
+            pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_);
+        d.setVertexBuffer(vertex_);
+        if(pbr||feedback) {
+            if(pbr)bindSunFrame();
+            bindTerrainControlPbr(d,*material,*materialTextures,virtualColor);
+            if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
+            if(feedback) {
+                d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
+                d.setTexture(0,slot->texture); // reserved slot, not sampled
+            }
+            d.setTexture(1,slot->texture);
+        }else d.setTexture(0,slot->texture);
+        for(uint32_t i=0;i<p.count;++i) {
+            const auto variant=static_cast<uint32_t>(p.levels[i].topology);
+            d.setIndexBuffer(index_[variant]);
+            d.setUniforms(0,&uniforms[i],sizeof uniforms[i]);
+            d.drawIndexed(counts_[variant]);
+            ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;stats_.triangles+=counts_[variant]/3;
+        }
+        return d.gpuHealthy(); // encode status, not GPU execution proof
+    }
+
+    // Validate the immutable range selection before scene submission. The
+    // planner/host is responsible for matching this mask to its suppressed
+    // terrain cells and the canonical sample snapshot. Not a public wire ABI.
+    bool ownsMasked(const GeometryClipmapGpuLease& view,
+                    const GeometryClipmapMaskedPlan& mask)const {
+        if(!owns(view)||!blockTemplates_||!mask.selected()||mask.window!=view->window||
+           (mask.blocks.empty()&&mask.transition.empty())||
+           mask.suppressed.empty()||!mask.coverageVersion||
+           mask.tileSpanCm<=0||mask.tileSpanCm>409600||
+           !std::isfinite(mask.morphCells)||mask.morphCells<0||
+           mask.morphCells>float(settings_.quarterCells-1)||
+           (mask.transition.empty()!=mask.transition.vertices.empty())||
+           (!mask.transition.empty()&&mask.morphCells!=0.f)||
+           (view->displacement&&(!mask.transition.empty()||mask.tileSpanCm!=view->displacement->terrainTileSpanCm)))return false;
+        const auto& p=view->window.plan;
+        std::optional<std::pair<uint32_t,uint32_t>> previous;
+        for(const auto& draw:mask.blocks) {
+            if(draw.level>=p.count||draw.minHeightCm>draw.maxHeightCm||
+               !clipmap_coverage_detail::validHeight(draw.minHeightCm)||
+               !clipmap_coverage_detail::validHeight(draw.maxHeightCm)||
+               draw.block>=blockTemplates_->blocks(p.levels[draw.level].topology).size())
+                return false;
+            const auto key=std::pair{draw.level,draw.block};
+            if(previous&&*previous>=key)return false;
+            previous=key;
+        }
+        return true;
+    }
+
+    // Called at the same owner-thread pre-pass barrier as prepare().
+    // Transition meshes are immutable snapshots. A bounded slot owns a
+    // CPU mask lease and its GPU allocation, so captured callbacks and
+    // GPU-in-flight work cannot be overwritten. No allocations in draws.
+    // The mask must not be modified after publication.
+    bool prepareMasked(const GeometryClipmapGpuLease& view,
+                       const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask) {
+        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||
+           !mask||!ownsMasked(view,*mask))return false;
+        if(mask->transition.empty())return true;
+        auto& d=*device_;
+        if(!validTransitionMesh(mask->transition)||!ensureTransitionPipelines(d)||
+           d.warmPipelineColorStatus(transitionColourPipeline_,colourFormat_)!=
+             gfx::Device::PipelineColorWarmStatus::Ready) {
+            ++stats_.deferred;return false;
+        }
+        for(auto& slot:transitionSlots_) {
+            if(slot.mask==mask)return true;
+            // Identical immutable geometry can retain its GPU allocation;
+            // replacing the CPU mask identity must not invalidate a reader.
+            if(slot.mask&&slot.mask.use_count()==1&&slot.mask->transition==mask->transition) {
+                slot.mask=mask;return true;
+            }
+        }
+        TransitionSlot* chosen=nullptr;
+        const auto completed=d.gpuCompletedFence();
+        for(auto& slot:transitionSlots_) {
+            if(slot.mask&&slot.mask.use_count()>1)continue;
+            if(slot.fence&&slot.fence>completed)continue;
+            if(!chosen||!slot.bytes){chosen=&slot;if(!slot.bytes)break;}
+        }
+        if(!chosen){++stats_.deferred;return false;}
+        auto& slot=*chosen;
+        releaseTransitionSlot(d,slot);
+        const auto& mesh=mask->transition;
+        const size_t vbBytes=mesh.vertices.size()*sizeof(GeometryClipmapTransitionVertex);
+        const size_t ibBytes=mesh.indices.size()*sizeof(uint32_t);
+        const size_t bytes=vbBytes+ibBytes;
+        if(!budget_->reserve(bytes)){++stats_.deferred;return false;}
+        slot.bytes=bytes;stats_.transitionBytes+=bytes;
+        slot.fence=d.gpuSubmissionFence();lastFence_=std::max(lastFence_,slot.fence);
+        gfx::BufferDesc bd{};
+        bd.type=gfx::BufferType::Vertex;bd.usage=gfx::Usage::Immutable;
+        bd.size=vbBytes;bd.data=mesh.vertices.data();bd.label="GeometryClipmap transition vertices";
+        slot.vertex=d.createBuffer(bd);
+        if(!slot.vertex.valid()){++stats_.deferred;return false;}
+        bd.type=gfx::BufferType::Index;bd.size=ibBytes;bd.data=mesh.indices.data();
+        bd.label="GeometryClipmap transition indices";
+        slot.index=d.createBuffer(bd);
+        if(!slot.index.valid()||!d.gpuHealthy()){++stats_.deferred;return false;}
+        slot.mask=mask;++stats_.transitionUploads;
+        return true;
+    }
+
+    // Same immutable VB/IB and atlas as the full path, no new uploads.
+    // Masked spatial morph is pinned at tile boundaries; transition meshes
+    // currently use unmorphed lattice heights. Coalesce each
+    // contiguous run; trim invisible leading/trailing blocks independently
+    // for the active view/light matrix. Interior invisible blocks may remain
+    // in the run deliberately to avoid increasing the draw-call count.
+    bool drawMasked(gfx::Device& d,const GeometryClipmapGpuLease& view,
+            const GeometryClipmapMaskedPlan& mask,
+            const std::array<float,16>& vp,GeometryClipmapRenderOriginCm origin,
+            GeometryClipmapGpuPass pass=GeometryClipmapGpuPass::Colour,
+            std::array<float,3> colour={0.28f,0.36f,0.19f},
+            const TerrainControlPbrLease& material={},const std::function<void()>& bindSunFrame={},
+            const TerrainControlFeedbackSelection* feedbackSelection=nullptr) {
+        if(!usable(d)||!ownsMasked(view,mask)||
+           (pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+            pass!=GeometryClipmapGpuPass::VirtualFeedback))
+            return false;
+        Slot* slot=nullptr;
+        for(auto& candidate:slots_)if(candidate.view==view){slot=&candidate;break;}
+        if(!slot)return false;
+        TransitionSlot* transition=nullptr;
+        if(!mask.transition.empty()) {
+            for(auto& candidate:transitionSlots_)if(candidate.mask.get()==&mask) {
+                transition=&candidate;break;
+            }
+            if(!transition||!transition->vertex.valid()||!transition->index.valid()||
+               !transitionColourPipeline_.valid()||!transitionDepthPipeline_.valid())
+                return false; // no partial lattice draw without its replacement
+        }
+        if(view->displacement&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+           (!material||view->displacement->material.lock()!=material))return false;
+        const auto& p=view->window.plan;
+        std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
+        for(uint32_t i=0;i<p.count;++i)
+            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,
+                view->displacement?0.f:mask.morphCells,colour,mask.tileSpanCm);
+        const bool feedback=pass==GeometryClipmapGpuPass::VirtualFeedback;
+        const bool pbr=bool(material)&&!feedback;
+        const bool far=material&&bool(material->farControl);
+        const size_t variant=far?2:0;
+        if(feedback!=bool(feedbackSelection)||((feedback||pbr)&&
+           !terrainControlPbrMatches(material,origin,view->observerId)))return false;
+        bool virtualColor=false;
+        std::optional<TerrainControlPbrDrawTextures> materialTextures;
+        std::optional<TerrainControlVirtualUniforms> feedbackUniforms;
+        if(feedback) {
+            if(!material||!feedbackReady_[variant]||(transition&&!feedbackReady_[variant+1]))
+                return false;
+            feedbackUniforms=terrainControlFeedbackUniforms(material->virtualTexture,*feedbackSelection);
+            if(!feedbackUniforms||!pinTerrainControlVirtual(d,material->virtualTexture))return false;
+        }
+        if(pbr) {
+            if(pass!=GeometryClipmapGpuPass::Colour||!bindSunFrame||!pbrReady_[variant]||(transition&&!pbrReady_[variant+1]))
+                return false;
+            virtualColor=material->virtualTexture&&virtualReady_[variant]&&(!transition||virtualReady_[variant+1])&&
+                         pinTerrainControlVirtual(d,material->virtualTexture);
+            if(!virtualColor&&material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
+        }
+        if(pbr||feedback) {
+            materialTextures=pinTerrainControlPbr(d,material);
+            if(!materialTextures)return false;
+        }
+        const auto fence=d.gpuSubmissionFence();
+        slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
+        if(transition)transition->fence=std::max(transition->fence,fence);
+        d.setPipeline(feedback?feedbackPipelines_[variant]:pbr?(virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant]):
+            pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_);
+        d.setVertexBuffer(vertex_);
+        if(pbr||feedback) {
+            if(pbr)bindSunFrame();
+            bindTerrainControlPbr(d,*material,*materialTextures,virtualColor);
+            if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
+            if(feedback) {
+                d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
+                d.setTexture(0,slot->texture); // reserved slot, not sampled
+            }
+            d.setTexture(1,slot->texture);
+        }else d.setTexture(0,slot->texture);
+        uint32_t boundLevel=std::numeric_limits<uint32_t>::max();
+        for(size_t begin=0;begin<mask.blocks.size();) {
+            size_t end=begin+1;
+            const uint32_t level=mask.blocks[begin].level;
+            while(end<mask.blocks.size()&&mask.blocks[end].level==level&&
+                  mask.blocks[end].block==mask.blocks[end-1].block+1)++end;
+            const auto& l=p.levels[level];
+            const auto blocks=blockTemplates_->blocks(l.topology);
+            size_t firstVisible=end,lastVisible=end;
+            for(size_t i=begin;i<end;++i) {
+                ++stats_.blockTests;
+                auto item=mask.blocks[i];
+                if(view->displacement) {
+                    const int32_t expand=int32_t(std::ceil(view->displacement->maxOffsetMetres*100.f))+2;
+                    item.minHeightCm-=expand;item.maxHeightCm+=expand;
+                }
+                if(geometryClipmapBlockVisible(l,blocks[item.block],item,vp,origin,d.info().clipDepthZeroToOne)) {
+                    if(firstVisible==end)firstVisible=i;
+                    lastVisible=i;
+                }
+            }
+            if(firstVisible==end)stats_.blocksOmitted+=end-begin;
+            else {
+                stats_.blocksOmitted+=(firstVisible-begin)+(end-1-lastVisible);
+                const auto& first=blocks[mask.blocks[firstVisible].block];
+                const auto& last=blocks[mask.blocks[lastVisible].block];
+                const uint32_t count=last.firstIndex+last.indexCount-first.firstIndex;
+                if(boundLevel!=level) {
+                    const auto variant=static_cast<uint32_t>(l.topology);
+                    d.setIndexBuffer(index_[variant]);
+                    d.setUniforms(0,&uniforms[level],sizeof uniforms[level]);
+                    boundLevel=level;
+                }
+                d.drawIndexed(count,first.firstIndex);
+                ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;stats_.triangles+=count/3;
+            }
+            begin=end;
+        }
+        if(transition) {
+            auto u=makeGeometryClipmapDrawUniforms(p,0,vp,origin,0,colour);
+            u.level[0]=int32_t(origin.x);u.level[1]=int32_t(origin.z);
+            d.setPipeline(feedback?feedbackPipelines_[variant+1]:pbr?(virtualColor?virtualPipelines_[variant+1]:pbrPipelines_[variant+1]):
+                          pass==GeometryClipmapGpuPass::Colour?transitionColourPipeline_:transitionDepthPipeline_);
+            if(pbr||feedback) {
+                if(pbr)bindSunFrame();
+                bindTerrainControlPbr(d,*material,*materialTextures,virtualColor);
+                if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
+                if(feedback) {
+                    d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
+                    d.setTexture(0,slot->texture);
+                }
+                d.setTexture(1,slot->texture);
+            }
+            d.setVertexBuffer(transition->vertex);d.setIndexBuffer(transition->index);
+            d.setUniforms(0,&u,sizeof u);
+            const uint32_t count=uint32_t(mask.transition.indices.size());
+            d.drawIndexed(count);
+            ++stats_.drawCalls;++stats_.transitionDraws;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;stats_.triangles+=count/3;
+        }
+        return d.gpuHealthy();
+    }
+
+    // Between frames. A nonblocking release is possible once all recorded
+    // use is completed. Explicit allowIdle is for host shutdown only.
+    // A surviving capture lease always blocks destruction, even after idle.
+    bool shutdown(gfx::Device& d,bool allowIdle=false) {
+        if(!device_)return true;
+        if(device_!=&d||d.gpuSubmissionFence())return false;
+        for(const auto& slot:slots_)if(slot.view&&slot.view.use_count()>1)return false;
+        for(const auto& slot:transitionSlots_)if(slot.mask&&slot.mask.use_count()>1)return false;
+        if(lastFence_>d.gpuCompletedFence()&&(!allowIdle||!d.waitForResourceIdle()))return false;
+        for(auto& slot:slots_) {
+            if(slot.texture.valid())d.destroyTexture(slot.texture);
+            if(slot.bytes)budget_->retire(slot.bytes,0);
+            slot={};
+        }
+        for(auto& slot:transitionSlots_)releaseTransitionSlot(d,slot);
+        for(auto& p:pbrPipelines_)if(p.valid())d.destroyPipeline(p);
+        for(auto& shader:pbrShaders_)if(shader.valid())d.destroyShader(shader);
+        pbrPipelines_={};pbrShaders_={};pbrAttempted_={};pbrReady_={};pbrSources_={};
+        for(auto& p:virtualPipelines_)if(p.valid())d.destroyPipeline(p);
+        for(auto& p:feedbackPipelines_)if(p.valid())d.destroyPipeline(p);
+        for(auto& sh:virtualShaders_)if(sh.valid())d.destroyShader(sh);
+        for(auto& sh:feedbackShaders_)if(sh.valid())d.destroyShader(sh);
+        virtualPipelines_={};feedbackPipelines_={};virtualShaders_={};feedbackShaders_={};
+        virtualAttempted_={};feedbackAttempted_={};virtualSources_={};feedbackSources_={};
+        virtualReady_={};feedbackReady_={};
+        if(transitionColourPipeline_.valid())d.destroyPipeline(transitionColourPipeline_);
+        if(transitionDepthPipeline_.valid())d.destroyPipeline(transitionDepthPipeline_);
+        if(transitionColourShader_.valid())d.destroyShader(transitionColourShader_);
+        if(transitionDepthShader_.valid())d.destroyShader(transitionDepthShader_);
+        transitionColourPipeline_={};transitionDepthPipeline_={};
+        transitionColourShader_={};transitionDepthShader_={};
+        transitionAttempted_=false;transitionDepthSource_.clear();
+        if(colourPipeline_.valid())d.destroyPipeline(colourPipeline_);
+        if(depthPipeline_.valid())d.destroyPipeline(depthPipeline_);
+        if(colourShader_.valid())d.destroyShader(colourShader_);
+        if(depthShader_.valid())d.destroyShader(depthShader_);
+        if(vertex_.valid())d.destroyBuffer(vertex_);
+        for(auto& handle:index_)if(handle.valid())d.destroyBuffer(handle);
+        if(meshCharge_)budget_->retire(meshCharge_,0);
+        budget_.reset();meshCharge_=0;lastFence_=0;
+        colourPipeline_={};depthPipeline_={};colourShader_={};depthShader_={};
+        vertex_={};index_={};counts_={};source_=nullptr;sourceIdentity_=nullptr;device_=nullptr;ready_=false;
+        stats_={};depthSource_.clear();blockTemplates_.reset();
+        return true;
+    }
+private:
+    static bool validTransitionMesh(const GeometryClipmapTransitionMesh& mesh) {
+        if(mesh.indices.empty()||mesh.indices.size()%3||mesh.indices.size()/3>262144||
+           mesh.vertices.empty()||mesh.vertices.size()>mesh.indices.size())return false;
+        const auto part=[](float v,float limit){
+            return std::isfinite(v)&&std::abs(v)<=limit&&std::trunc(v)==v;
+        };
+        for(const auto& v:mesh.vertices) {
+            if(!part(v.xHigh,15259.f)||!part(v.zHigh,15259.f)||
+               !part(v.xLow,65535.f)||!part(v.zLow,65535.f)||
+               !std::isfinite(v.heightMetres)||std::abs(v.heightMetres)>10000.f||
+               !std::isfinite(v.padding))return false;
+            const int64_t x=int64_t(v.xHigh)*65536+int64_t(v.xLow);
+            const int64_t z=int64_t(v.zHigh)*65536+int64_t(v.zLow);
+            if(x< -kGeometryClipmapLimitCm||x>kGeometryClipmapLimitCm||
+               z< -kGeometryClipmapLimitCm||z>kGeometryClipmapLimitCm)return false;
+        }
+        return std::all_of(mesh.indices.begin(),mesh.indices.end(),[&](uint32_t i){
+            return i<mesh.vertices.size();
+        });
+    }
+    void releaseTransitionSlot(gfx::Device& d,TransitionSlot& slot) {
+        if(slot.vertex.valid())d.destroyBuffer(slot.vertex);
+        if(slot.index.valid())d.destroyBuffer(slot.index);
+        if(slot.bytes){budget_->retire(slot.bytes,0);stats_.transitionBytes-=slot.bytes;}
+        slot={};
+    }
+    bool ensureTransitionPipelines(gfx::Device& d) {
+        if(transitionAttempted_)return transitionColourPipeline_.valid()&&transitionDepthPipeline_.valid();
+        transitionAttempted_=true;
+        lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
+        gfx::ShaderDesc sd{};
+        sd.glslVertex=shaders::kGeometryClipmapTransitionVS;
+        sd.glslFragment=shaders::kGeometryClipmapFS;
+        sd.msl=shaders::kGeometryClipmapTransitionMSL;
+        sd.textureSlots=0;sd.uniformSlots=1;sd.label="GeometryClipmap transition surface";
+        sd.linearTarget=colourFormat_==gfx::PixelFormat::RGBA16F;
+        transitionColourShader_=d.createShader(sd);
+        if(!transitionColourShader_.valid())return false;
+        transitionDepthSource_=std::string("#define AIVERSE_CLIPMAP_DEPTH_ONLY 1\n")+
+            shaders::kGeometryClipmapTransitionMSL;
+        sd.glslFragment=shaders::kGeometryClipmapDepthFS;
+        sd.msl=transitionDepthSource_.c_str();sd.label="GeometryClipmap transition depth";
+        sd.linearTarget=false;
+        transitionDepthShader_=d.createShader(sd);
+        if(!transitionDepthShader_.valid())return false;
+        gfx::PipelineDesc pd{};
+        pd.shader=transitionColourShader_;pd.attrCount=2;
+        pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
+        pd.attrs[1]={1,gfx::VertexFormat::Float2,16};
+        pd.stride=sizeof(GeometryClipmapTransitionVertex);
+        pd.indexType=gfx::IndexType::UInt32;pd.cull=gfx::CullMode::None;
+        pd.colorFormat=colourFormat_;pd.label="GeometryClipmap transition surface";
+        transitionColourPipeline_=d.createPipeline(pd);
+        if(!transitionColourPipeline_.valid())return false;
+        pd.shader=transitionDepthShader_;pd.colorWrite=false;pd.depthOnly=true;
+        pd.colorFormat=gfx::PixelFormat::RGBA8;pd.label="GeometryClipmap transition depth";
+        transitionDepthPipeline_=d.createPipeline(pd);
+        return transitionDepthPipeline_.valid();
+    }
+    bool ensurePbrPipeline(gfx::Device& d,bool transition,bool far) {
+        const size_t i=(far?2:0)+(transition?1:0);
+        if(pbrAttempted_[i])return pbrPipelines_[i].valid();
+        pbrAttempted_[i]=true;
+        lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
+        auto& source=pbrSources_[i];source=far?shaders::geometryClipmapFarControlShaderSource(transition):
+                                                shaders::geometryClipmapPbrShaderSource(transition);
+        gfx::ShaderDesc sd{};
+        sd.glslVertex=source.vertex.c_str();sd.glslFragment=source.fragment.c_str();
+        sd.msl=source.metal.c_str();sd.textureSlots=far?8:7;sd.uniformSlots=far?5:3;
+        sd.label=transition?"GeometryClipmap PBR seam":"GeometryClipmap PBR surface";
+        sd.linearTarget=colourFormat_==gfx::PixelFormat::RGBA16F;
+        pbrShaders_[i]=d.createShader(sd);if(!pbrShaders_[i].valid())return false;
+        gfx::PipelineDesc pd{};pd.shader=pbrShaders_[i];pd.indexType=gfx::IndexType::UInt32;
+        pd.cull=gfx::CullMode::None;pd.colorFormat=colourFormat_;pd.label=sd.label;
+        if(transition) {
+            pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
+            pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
+        }else {
+            pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
+            pd.stride=sizeof(std::array<float,2>);
+        }
+        pbrPipelines_[i]=d.createPipeline(pd);return pbrPipelines_[i].valid();
+    }
+    bool prepareVirtualVariants(gfx::Device& d,bool transition,bool feedback,bool far) {
+        if(d.maxFragmentTextureSlots()<(feedback?7:kTerrainControlVirtualTextureSlots)+(far?1:0)||
+           d.maxUniformBytes()<sizeof(TerrainControlVirtualUniforms))return false;
+        auto& pipelines=feedback?feedbackPipelines_:virtualPipelines_;
+        auto& ready=feedback?feedbackReady_:virtualReady_;
+        const auto format=feedback?gfx::PixelFormat::RGBA8:colourFormat_;
+        const size_t i=far?2:0;
+        ready[i]=ensureVirtualPipeline(d,false,feedback,far)&&
+            d.warmPipelineColorStatus(pipelines[i],format)==gfx::Device::PipelineColorWarmStatus::Ready;
+        if(!ready[i])return false;
+        if(!transition)return true;
+        ready[i+1]=ensureVirtualPipeline(d,true,feedback,far)&&
+            d.warmPipelineColorStatus(pipelines[i+1],format)==gfx::Device::PipelineColorWarmStatus::Ready;
+        return ready[i+1];
+    }
+    bool ensureVirtualPipeline(gfx::Device& d,bool transition,bool feedback,bool far) {
+        const size_t i=(far?2:0)+(transition?1:0);
+        auto& attempted=feedback?feedbackAttempted_:virtualAttempted_;
+        auto& pipelines=feedback?feedbackPipelines_:virtualPipelines_;
+        auto& shaders=feedback?feedbackShaders_:virtualShaders_;
+        auto& sources=feedback?feedbackSources_:virtualSources_;
+        if(attempted[i])return pipelines[i].valid();
+        attempted[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
+        auto& source=sources[i];source=far?shaders::geometryClipmapFarControlShaderSource(transition,!feedback,feedback):
+                                            shaders::geometryClipmapVirtualShaderSource(transition,feedback);
+        gfx::ShaderDesc sd{};
+        sd.glslVertex=source.vertex.c_str();sd.glslFragment=source.fragment.c_str();sd.msl=source.metal.c_str();
+        sd.textureSlots=(feedback?7:kTerrainControlVirtualTextureSlots)+(far?1:0);sd.uniformSlots=far?5:4;
+        sd.label=feedback?"GeometryClipmap VT feedback":"GeometryClipmap VT PBR";
+        sd.linearTarget=!feedback&&colourFormat_==gfx::PixelFormat::RGBA16F;
+        shaders[i]=d.createShader(sd);if(!shaders[i].valid())return false;
+        gfx::PipelineDesc pd=feedback?gfx::virtualTextureFeedbackPipelineDesc(shaders[i],true):gfx::PipelineDesc{};
+        pd.shader=shaders[i];pd.indexType=gfx::IndexType::UInt32;pd.cull=gfx::CullMode::None;
+        pd.colorFormat=feedback?gfx::PixelFormat::RGBA8:colourFormat_;pd.label=sd.label;
+        if(transition) {
+            pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
+            pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
+        }else {
+            pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
+            pd.stride=sizeof(std::array<float,2>);
+        }
+        pipelines[i]=d.createPipeline(pd);return pipelines[i].valid();
+    }
+    bool usable(gfx::Device& d)const {
+        return ready_&&device_==&d&&d.gpuHealthy()&&d.gpuSubmissionFence()!=0;
+    }
+    GeometryClipmapGpuLease defer(){++stats_.deferred;return {};}
+    GeometryClipmapSettings settings_;
+    std::unique_ptr<GeometryClipmapBlockTemplates> blockTemplates_;
+    gfx::Device* device_=nullptr;
+    GeometryClipmapHeightPages* source_=nullptr;
+    const void* sourceIdentity_=nullptr;
+    std::shared_ptr<gfx::GpuAllocationBudget> budget_;
+    gfx::PixelFormat colourFormat_=gfx::PixelFormat::RGBA8;
+    gfx::BufferHandle vertex_{};
+    std::array<gfx::BufferHandle,5> index_{};
+    std::array<uint32_t,5> counts_{};
+    gfx::ShaderHandle colourShader_{},depthShader_{};
+    gfx::PipelineHandle colourPipeline_{},depthPipeline_{};
+    std::string depthSource_;
+    std::vector<Slot> slots_;
+    std::vector<TransitionSlot> transitionSlots_;
+    gfx::ShaderHandle transitionColourShader_{},transitionDepthShader_{};
+    gfx::PipelineHandle transitionColourPipeline_{},transitionDepthPipeline_{};
+    std::string transitionDepthSource_;
+    bool transitionAttempted_=false;
+    std::array<gfx::ShaderHandle,4> pbrShaders_{};
+    std::array<gfx::PipelineHandle,4> pbrPipelines_{};
+    std::array<bool,4> pbrAttempted_{},pbrReady_{};
+    std::array<shaders::GeometryClipmapPbrShaderSource,4> pbrSources_{};
+    std::array<gfx::ShaderHandle,4> virtualShaders_{},feedbackShaders_{};
+    std::array<gfx::PipelineHandle,4> virtualPipelines_{},feedbackPipelines_{};
+    std::array<bool,4> virtualAttempted_{},feedbackAttempted_{},virtualReady_{},feedbackReady_{};
+    std::array<shaders::GeometryClipmapPbrShaderSource,4> virtualSources_{},feedbackSources_{};
+    size_t meshCharge_=0;
+    uint64_t lastFence_=0;
+    bool ready_=false;
+    GeometryClipmapGpuStats stats_{};
+};
+
+} // namespace aiverse::render

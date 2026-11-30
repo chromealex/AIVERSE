@@ -1,0 +1,717 @@
+#include "engine/render/TerrainControlVirtualFeedback.h"
+#include "engine/render/GeometryClipmapSurfaceSource.h"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+#include <cstring>
+#include <iostream>
+#include <map>
+#include <set>
+
+using namespace aiverse::render;
+using namespace aiverse::gfx;
+
+namespace {
+void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
+
+class MockDevice final:public Device {
+public:
+    DeviceInfo info_{};
+    std::string error_;
+    uint32_t next=1;
+    uint64_t fence=0,completed=0;
+    bool pass=false,failNext=false,healthy=true;
+    std::map<uint32_t,TextureDesc> textures;
+    std::map<uint32_t,std::vector<float>> heightPayloads;
+    std::set<uint32_t> buffers,shaders,pipelines;
+    std::vector<GeometryClipmapDrawUniforms> draws;
+    std::vector<std::pair<uint32_t,uint32_t>> drawRanges;
+    GeometryClipmapDrawUniforms current{};
+    TerrainControlPbrUniforms materialUniforms{};
+    std::array<TextureHandle,14> boundTextures{};
+    TerrainControlFarUniforms farUniforms{};
+    int textureSlotLimit=16;
+    TerrainControlVirtualUniforms virtualUniforms{};
+    TextureReadFn pendingFeedback;
+    uint64_t feedbackTargets=0;
+    uint64_t materialUniformWrites=0;
+    uint64_t writes=0,drawsCount=0,idleWaits=0,bufferCreates=0;
+    uint64_t failBufferAt=0;
+    const DeviceInfo& info()const override{return info_;}
+    const std::string& lastError()const override{return error_;}
+    bool gpuHealthy()const override{return healthy;}
+    uint64_t gpuSubmissionFence()const override{return fence;}
+    uint64_t gpuCompletedFence()const override{return completed;}
+    bool waitForResourceIdle()override{++idleWaits;return false;}
+    bool canUpdateSharedBuffers()const override{return fence&&!pass;}
+    bool supports(PixelFormat)const override{return true;}
+    int maxFragmentTextureSlots()const override{return textureSlotLimit;}
+    bool supportsTextureDimension(TextureDimension)const override{return true;}
+    BufferHandle createBuffer(const BufferDesc& d)override{
+        require(!pass&&d.data&&d.size&&d.usage==Usage::Immutable,"immutable buffer creation");
+        ++bufferCreates;if(bufferCreates==failBufferAt)return {};
+        buffers.insert(next);return {next++};
+    }
+    void updateBuffer(BufferHandle,const void*,size_t,size_t)override{throw std::runtime_error("unexpected mesh update");}
+    void destroyBuffer(BufferHandle h)override{buffers.erase(h.id);}
+    TextureHandle createTexture(const TextureDesc& d)override{
+        require(!pass&&validateTextureDesc(d)==TextureDescError::None,"valid texture format");
+        textures.emplace(next,d);return {next++};
+    }
+    bool textureInfo(TextureHandle h,TextureInfo& out)const override{
+        auto it=textures.find(h.id);if(it==textures.end())return false;
+        out={it->second.width,it->second.height,it->second.format};return true;
+    }
+    std::vector<TextureResourceInfo> textureResources()const override{
+        std::vector<TextureResourceInfo> out;
+        for(const auto& [id,desc]:textures){
+            TextureResourceInfo info{};info.handle={id};info.dimension=desc.dimension;info.format=desc.format;
+            info.width=desc.width;info.height=desc.height;info.depth=desc.depth;
+            info.arrayLayers=desc.arrayLayers;info.mipLevels=desc.mipLevels;info.sampleCount=desc.sampleCount;
+            info.renderTarget=desc.renderTarget;info.storage=desc.storage;out.push_back(info);
+        }
+        return out;
+    }
+    void updateTexture(TextureHandle,int,int,int,int,const void*,int)override{throw std::runtime_error("unchecked upload");}
+    bool updateTextureRegion(TextureHandle h,const TextureUploadDesc& u)override{
+        auto it=textures.find(h.id);
+        require(!pass&&it!=textures.end()&&u.data&&u.arrayLayer>=0&&u.arrayLayer<it->second.arrayLayers&&
+            u.x>=0&&u.y>=0&&u.width>0&&u.height>0&&u.x+u.width<=it->second.width&&
+            u.y+u.height<=it->second.height&&u.rowPitchBytes==u.width*int(uncompressedTexturePixelBytes(it->second.format)),"checked texture transfer");
+        ++writes;
+        if(failNext){failNext=false;return false;}
+        if(it->second.format==PixelFormat::R32F&&it->second.dimension==TextureDimension::Texture2DArray){
+            const auto& desc=it->second;
+            auto& data=heightPayloads[h.id];data.resize(size_t(desc.width)*desc.height*desc.arrayLayers);
+            const auto* src=static_cast<const float*>(u.data);
+            for(int y=0;y<u.height;++y)
+                std::copy_n(src+size_t(y)*u.width,u.width,
+                    data.data()+(size_t(u.arrayLayer)*desc.height+u.y+y)*desc.width+u.x);
+        }
+        return true;
+    }
+    void destroyTexture(TextureHandle h)override{textures.erase(h.id);heightPayloads.erase(h.id);}
+    ShaderHandle createShader(const ShaderDesc& d)override{
+        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==8||
+                 d.textureSlots==13||d.textureSlots==14),"shader sources");
+        shaders.insert(next);return {next++};
+    }
+    void destroyShader(ShaderHandle h)override{shaders.erase(h.id);}
+    PipelineHandle createPipeline(const PipelineDesc& d)override{
+        require(shaders.contains(d.shader.id)&&d.indexType==IndexType::UInt32&&
+                ((d.stride==8&&d.attrCount==1)||(d.stride==24&&d.attrCount==2))&&
+                d.depthTest&&d.depthWrite,"pipeline layout");
+        pipelines.insert(next);return {next++};
+    }
+    void destroyPipeline(PipelineHandle h)override{pipelines.erase(h.id);}
+    void beginFrame(int,int)override{}
+    void endFrame()override{fence=0;}
+    void beginPass(const PassDesc&)override{pass=true;}
+    bool supportsRenderTargetPasses()const override{return true;}
+    bool beginRenderTargets(const RenderTargetPassDesc& desc)override{
+        if(pass||!validateRenderTargetPassDesc(desc)||desc.colorCount!=1||!desc.depth.texture.valid()||
+           !textures.contains(desc.colors[0].texture.id)||!textures.contains(desc.depth.texture.id))return false;
+        const auto& color=textures.at(desc.colors[0].texture.id);
+        const auto& depth=textures.at(desc.depth.texture.id);
+        require(color.format==PixelFormat::RGBA8&&depth.format==PixelFormat::Depth&&
+                color.sampleCount==1&&depth.sampleCount==1,"linear depth-tested feedback target");
+        pass=true;++feedbackTargets;return true;
+    }
+    bool readTextureAsync(TextureHandle h,TextureReadbackDesc,TextureReadFn cb)override{
+        if(pass||pendingFeedback||!textures.contains(h.id)||!cb)return false;
+        pendingFeedback=std::move(cb);return true;
+    }
+    void completeFeedback(VirtualPageKey key){
+        require(bool(pendingFeedback),"accepted async feedback");
+        TextureReadbackResult image;image.width=image.height=8;image.format=PixelFormat::RGBA8;
+        const uint32_t word=encodeVirtualTextureFeedback(key);
+        for(int p=0;p<64;++p)for(int b=0;b<4;++b)image.pixels.push_back(uint8_t(word>>(8*b)));
+        auto cb=std::move(pendingFeedback);pendingFeedback={};cb(std::move(image));
+    }
+    void endPass()override{pass=false;}
+    void setViewport(const Rect&)override{}
+    void setScissor(const Rect&)override{}
+    void setPipeline(PipelineHandle h)override{require(pass&&pipelines.contains(h.id),"live pipeline");}
+    void setVertexBuffer(BufferHandle h,size_t)override{require(pass&&buffers.contains(h.id),"live vertex buffer");}
+    void setIndexBuffer(BufferHandle h,size_t)override{require(pass&&buffers.contains(h.id),"live index buffer");}
+    void setTexture(int slot,TextureHandle h)override{
+        require(pass&&slot>=0&&slot<int(boundTextures.size())&&textures.contains(h.id),"live draw texture");
+        boundTextures[size_t(slot)]=h;
+    }
+    void setUniforms(int slot,const void* bytes,size_t size)override{
+        require(pass,"uniform in pass");
+        if(slot==2){require(size==sizeof materialUniforms,"material U2 ABI");std::memcpy(&materialUniforms,bytes,size);++materialUniformWrites;}
+        else if(slot==3){require(size==sizeof virtualUniforms,"VT U3 ABI");std::memcpy(&virtualUniforms,bytes,size);}
+        else if(slot==4){require(size==sizeof farUniforms,"far control U4 ABI");std::memcpy(&farUniforms,bytes,size);}
+        else {require(slot==0&&size==sizeof current,"uniform ABI");std::memcpy(&current,bytes,size);}
+    }
+    void draw(uint32_t,uint32_t)override{throw std::runtime_error("unexpected nonindexed draw");}
+    void drawIndexed(uint32_t count,uint32_t first,int32_t base,uint32_t instances)override{
+        require(pass&&count&&count%3==0&&first%3==0&&!base&&instances==1,"indexed draw");
+        draws.push_back(current);drawRanges.emplace_back(first,count);++drawsCount;
+    }
+};
+struct Fixture {
+    MockDevice d;
+    GeometryClipmapGpuRenderer owner{{4,3,50},2};
+    ~Fixture(){d.pass=false;d.fence=0;d.completed=UINT64_MAX;(void)owner.shutdown(d);}
+};
+
+std::array<float,16> identity(){return {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};}
+
+void testDrawUniforms(){
+    const GeometryClipmapSettings s{4,5,73};
+    const auto p=planGeometryClipmap(s,-93001,12663);
+    const GeometryClipmapRenderOriginCm origin{-93000,100,12600};
+    for(uint32_t i=0;i<p.count;++i){
+        auto u=makeGeometryClipmapDrawUniforms(p,i,identity(),origin);
+        require(u.level[0]==p.levels[i].originXcm-origin.x&&u.level[1]==p.levels[i].originZcm-origin.z&&
+                u.level[2]==p.levels[i].spacingCm&&u.level[3]==int32_t(i),"integer rebasing");
+        require(u.atlas[3]==(i+1<p.count?2.f:0.f),"morph parent presence");
+        if(i+1<p.count){
+            const auto v=makeGeometryClipmapDrawUniforms(p,i+1,identity(),origin);
+            require(u.level[0]==v.level[0]+int32_t(u.parent[0])*u.level[2]&&
+                    u.level[1]==v.level[1]+int32_t(u.parent[1])*u.level[2],"shared integer world point");
+        }
+    }
+    require(geometryClipmapCoarseHeight(0,10,40,20,0.5f,0.5f)==20.f,"triangular diagonal interpolation");
+    require(geometryClipmapCoarseHeight(0,10,40,20,0.5f,0)==5.f,"coarse edge interpolation");
+    require(geometryClipmapMorphWeight(0,8,17,2)==1.f&&
+            geometryClipmapMorphWeight(1,8,17,2)==0.5f&&
+            geometryClipmapMorphWeight(2,8,17,2)==0.f&&
+            geometryClipmapMorphWeight(3,8,17,2)==0.f,"spatial morph and inner ring protection");
+}
+
+void testGpuOwner(){
+    Fixture f;
+    auto& d=f.d;auto& r=f.owner;
+    GeometryClipmapHeightPages pages([](int64_t x,int64_t z){return int32_t(x/10+z/10);},64);
+    pages.advance({1,1});
+    auto aPlan=planGeometryClipmap(r.settings(),0,0);
+    auto bPlan=planGeometryClipmap(r.settings(),100,0);
+    auto cPlan=planGeometryClipmap(r.settings(),200,0);
+    require(!r.initialize(d),"no frame fence");
+    d.fence=1;
+    require(r.initialize(d)&&d.bufferCreates==6,"one immutable lattice and five index buffers");
+    auto a=r.prepare(d,pages,1,aPlan);
+    require(a&&r.owns(a)&&d.writes==3&&d.textures.size()==1,"initial atlas");
+    auto repeated=r.prepare(d,pages,1,aPlan,0);
+    require(repeated==a&&d.writes==3,"unchanged observer shares existing lease");
+    d.beginPass({});
+    require(r.draw(d,a,identity(),{},GeometryClipmapGpuPass::Colour),"main draw");
+    require(r.draw(d,a,identity(),{},GeometryClipmapGpuPass::DepthOnly),"depth draw");
+    d.endPass();
+    require(d.draws.size()==6&&r.stats().drawCalls==6,"one draw per ring per pass");
+    for(size_t i=0;i<3;++i)
+        require(std::memcmp(&d.draws[i],&d.draws[i+3],sizeof(GeometryClipmapDrawUniforms))==0,"identical main and depth uniforms");
+    require(r.blockTemplates()!=nullptr,"immutable block metadata");
+    GeometryClipmapMaskedPlan mask;
+    mask.window=a->window;mask.coverageVersion=1;mask.tileSpanCm=400;
+    mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
+    mask.blocks={{0,1,0,0},{0,2,0,0},{0,4,0,0}};
+    mask.morphCells=2.f;
+    auto broad=identity();broad[0]=broad[5]=0.01f;broad[10]=0;broad[14]=0.5f;
+    const auto& mesh=*r.blockTemplates();
+    const auto blocks=mesh.blocks(aPlan.levels[0].topology);
+    const auto first=blocks[1].firstIndex;
+    const auto count=blocks[2].firstIndex+blocks[2].indexCount-first;
+    const auto oldDraws=d.drawRanges.size();
+    d.beginPass({});
+    require(r.drawMasked(d,a,mask,broad,{}),"masked opaque draw");
+    require(r.drawMasked(d,a,mask,broad,{},GeometryClipmapGpuPass::DepthOnly),"masked depth draw");
+    require(d.drawRanges.size()==oldDraws+4&&
+            d.drawRanges[oldDraws]==std::pair{first,count}&&
+            d.drawRanges[oldDraws+1]==std::pair{blocks[4].firstIndex,blocks[4].indexCount}&&
+            d.drawRanges[oldDraws+2]==d.drawRanges[oldDraws]&&
+            d.drawRanges[oldDraws+3]==d.drawRanges[oldDraws+1],"matching immutable masked ranges");
+    require(d.draws[oldDraws].atlas[3]==2.f&&d.draws[oldDraws].mask[0]==400,
+            "masked morph uses pinned tile phase");
+    const auto previousDraws=d.drawRanges.size();
+    broad[12]=5;
+    require(r.drawMasked(d,a,mask,broad,{})&&d.drawRanges.size()==previousDraws,
+            "offscreen masked blocks omitted");
+    require(r.stats().blocksOmitted>=3&&d.bufferCreates==6&&d.writes==3,
+            "mask and culling do not update geometry or atlas");
+    auto duplicate=mask;duplicate.blocks.insert(duplicate.blocks.begin(),duplicate.blocks.front());
+    require(!r.drawMasked(d,a,duplicate,broad,{}),"duplicate block rejected");
+    d.endPass();
+    auto b=r.prepare(d,pages,2,bPlan);
+    require(b&&d.textures.size()==2,"independent camera atlas");
+    require(!r.prepare(d,pages,3,cPlan),"bounded pool defers rather than overwrite");
+    a.reset();repeated.reset();
+    d.fence=2;d.completed=0;
+    require(!r.prepare(d,pages,1,cPlan),"GPU in flight protects released lease");
+    d.completed=1;
+    auto c=r.prepare(d,pages,1,cPlan);
+    require(c&&r.owns(c)&&r.owns(b)&&d.bufferCreates==6,"safe scrolling atlas reuse");
+    require(d.idleWaits==0,"no implicit idle waits");
+    c.reset();d.completed=2;d.fence=3;
+    d.failNext=true;
+    auto failed=r.prepare(d,pages,1,aPlan);
+    require(!failed&&r.owns(b),"failed partial transfer cannot publish or affect other camera");
+    d.completed=3;d.fence=4;
+    auto recovered=r.prepare(d,pages,1,aPlan);
+    require(recovered&&r.owns(recovered),"full recovery after failed upload");
+    recovered.reset();d.fence=0;d.completed=4;
+    require(!r.shutdown(d),"captured view blocks shutdown even after GPU completion");
+    b.reset();
+    require(r.shutdown(d)&&d.buffers.empty()&&d.textures.empty()&&d.pipelines.empty()&&d.shaders.empty(),"complete explicit release");
+    require(d.acquireGpuAllocationBudget()->stats().charged()==0&&d.idleWaits==0,"allocation budget released");
+}
+
+void testTransitionGpuOwner(){
+    Fixture f;
+    auto& d=f.d;auto& r=f.owner;
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 25;},64);
+    pages.advance({1,1});
+    d.fence=1;
+    require(r.initialize(d),"transition fixture initialize");
+    auto view=r.prepare(d,pages,1,planGeometryClipmap(r.settings(),0,0));
+    require(bool(view),"transition fixture view");
+    auto makeMask=[&](float height) {
+        GeometryClipmapMaskedPlan mask;
+        mask.window=view->window;mask.coverageVersion=1;mask.tileSpanCm=400;
+        mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
+        mask.transition.vertices={geometryClipmapTransitionVertex({0,0,height}),
+            geometryClipmapTransitionVertex({0,100,height}),
+            geometryClipmapTransitionVertex({100,0,height})};
+        mask.transition.indices={0,1,2};
+        mask.transitionBlocks=1;mask.clipmapTriangles=1;mask.clipmapDrawCalls=1;
+        return std::make_shared<const GeometryClipmapMaskedPlan>(std::move(mask));
+    };
+    auto a=makeMask(0.25f);
+    d.beginPass({});
+    require(!r.drawMasked(d,view,*a,identity(),{})&&d.draws.empty(),"no draw before complete transition upload");
+    require(!r.prepareMasked(view,a),"no transition allocation inside pass");
+    d.endPass();
+    require(r.prepareMasked(view,a)&&d.bufferCreates==8&&r.stats().transitionUploads==1,
+            "immutable seam VB/IB publication");
+    require(r.prepareMasked(view,a)&&d.bufferCreates==8,"same transition lease reuses buffers");
+    d.beginPass({});
+    require(r.drawMasked(d,view,*a,identity(),{-100,0,100}),"transition color draw");
+    require(r.drawMasked(d,view,*a,identity(),{-100,0,100},GeometryClipmapGpuPass::DepthOnly),
+            "transition depth draw");
+    d.endPass();
+    require(d.drawRanges.size()==2&&d.drawRanges[0]==std::pair{0u,3u}&&d.drawRanges[1]==d.drawRanges[0]&&
+            d.draws[0].level[0]==-100&&d.draws[0].level[1]==100&&
+            std::memcmp(&d.draws[0],&d.draws[1],sizeof(GeometryClipmapDrawUniforms))==0,
+            "same transition geometry and integer origin in both passes");
+    auto b=makeMask(0.5f),c=makeMask(0.75f);
+    require(r.prepareMasked(view,b)&&d.bufferCreates==10,"second immutable transition slot");
+    require(!r.prepareMasked(view,c),"CPU leases protect bounded transition slots");
+    a.reset();d.fence=2;d.completed=0;
+    require(!r.prepareMasked(view,c),"in-flight GPU fence protects released transition slot");
+    d.completed=1;
+    require(r.prepareMasked(view,c)&&d.bufferCreates==12,"completed slot may be replaced");
+    c.reset();d.fence=3;d.completed=2;
+    auto failed=makeMask(1.f);d.failBufferAt=d.bufferCreates+2;
+    require(!r.prepareMasked(view,failed),"partial transition buffer allocation rejected");
+    d.beginPass({});
+    const auto count=d.draws.size();
+    require(!r.drawMasked(d,view,*failed,identity(),{})&&d.draws.size()==count,
+            "failed allocation cannot expose partial terrain");
+    d.endPass();
+    d.fence=4;d.completed=3;
+    require(r.prepareMasked(view,failed),"partial allocation safely reclaimed after fence");
+    failed.reset();view.reset();
+    d.fence=0;d.completed=4;
+    require(!r.shutdown(d),"transition capture lease blocks shutdown");
+    b.reset();
+    require(r.shutdown(d)&&d.buffers.empty()&&d.textures.empty()&&d.pipelines.empty()&&d.shaders.empty(),
+            "all transition allocations released after fence and lease");
+    require(d.acquireGpuAllocationBudget()->stats().charged()==0&&d.idleWaits==0,
+            "transition budget released without idle waits");
+}
+
+struct PbrFixture {
+    Fixture geometry;
+    std::shared_ptr<TerrainControlAtlasPool> atlas=std::make_shared<TerrainControlAtlasPool>(8,2);
+    std::shared_ptr<TerrainControlPhasePool> phase=std::make_shared<TerrainControlPhasePool>(2);
+    std::shared_ptr<TerrainControlFarPool> far=std::make_shared<TerrainControlFarPool>(3,2);
+    ~PbrFixture(){
+        auto& d=geometry.d;d.pass=false;d.fence=0;d.completed=UINT64_MAX;
+        (void)atlas->shutdown(d);(void)phase->shutdown(d);(void)far->shutdown(d);
+    }
+};
+void testPbrOwner(){
+    using namespace aiverse::terrain;
+    TerrainMaterialPalette palette;
+    palette[0]=TerrainMaterialSlot{"terrain-pbr/soil",100};
+    palette[17]=TerrainMaterialSlot{"terrain-pbr/rock",37};
+    const auto word=packTerrainControl({0,17,100,7,5,false});
+    TerrainControlMap control(100,palette,word);
+    PbrFixture f;auto& d=f.geometry.d;auto& r=f.geometry.owner;
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 25;},64);
+    pages.advance({1,1});
+    d.fence=1;
+    require(r.initialize(d),"PBR geometry initialization");
+    auto view=r.prepare(d,pages,1,planGeometryClipmap(r.settings(),-1,-1));
+    auto atlas=f.atlas->prepare(d,control,1,-1,-1);
+    require(view&&atlas,"height and control atlases");
+    auto assets=std::make_shared<TerrainControlPbrAssets>();
+    TextureDesc desc{};desc.width=desc.height=8;desc.dimension=TextureDimension::Texture2DArray;
+    desc.arrayLayers=2;desc.mipLevels=4;desc.repeat=true;desc.format=PixelFormat::RGBA8_sRGB;
+    assets->arrays.baseAo=d.createTexture(desc);
+    desc.format=PixelFormat::RGBA8;assets->arrays.normalRoughness=d.createTexture(desc);
+    desc.format=PixelFormat::R8;assets->arrays.height=d.createTexture(desc);
+    assets->resolved={{"terrain-pbr/soil",{0,0,0}},{"terrain-pbr/rock",{1,1,1}}};
+    assets->retain=std::make_shared<int>(1);
+    bool allowPin=true;uint64_t lastAssetFence=0;
+    assets->markUsed=[&](Device& device,uint64_t fence){
+        if(!allowPin||&device!=&d||fence!=d.gpuSubmissionFence())return false;
+        lastAssetFence=std::max(lastAssetFence,fence);return true;
+    };
+    const GeometryClipmapRenderOriginCm origin{-51,0,-103};
+    require(!prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin),"sampler ownership certificate required");
+    assets->repeatSamplingCertified=true;
+    auto material=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin);
+    require(material&&material->uniforms.origin==std::array<int32_t,4>{-1,-2,49,97}&&
+            material->uniforms.flags[0]==word&&material->uniforms.palette[17][0]==1.f,
+            "exact negative-origin phase and stable material binding");
+    auto second=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin);
+    require(second&&second->phase==material->phase,"unchanged phase atlas reused");
+    allowPin=false;
+    require(!r.preparePbr(view,material,origin),"asset fence preflight rejects");
+    allowPin=true;
+    require(!r.preparePbr(view,material,{0,0,0}),"foreign render origin rejected");
+    require(r.preparePbr(view,material,origin,true)&&lastAssetFence==1,"both PBR variants preflight");
+
+    GeometryClipmapMaskedPlan mask;mask.window=view->window;mask.coverageVersion=1;mask.tileSpanCm=400;
+    mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
+    mask.blocks={{0,0,25,25}};
+    mask.transition.vertices={geometryClipmapTransitionVertex({0,0,0.25f}),
+        geometryClipmapTransitionVertex({0,100,0.25f}),geometryClipmapTransitionVertex({100,0,0.25f})};
+    mask.transition.indices={0,1,2};
+    auto sharedMask=std::make_shared<const GeometryClipmapMaskedPlan>(std::move(mask));
+    require(r.prepareMasked(view,sharedMask),"seam geometry preflight");
+    TextureDesc shadowDesc{};shadowDesc.width=shadowDesc.height=16;
+    shadowDesc.format=PixelFormat::Depth;shadowDesc.renderTarget=true;shadowDesc.mipLevels=1;
+    const auto shadow=d.createTexture(shadowDesc);
+    const auto bindSun=[&]{d.setTexture(0,shadow);};
+    auto broad=identity();broad[0]=broad[5]=0.01f;broad[10]=0;broad[14]=0.5f;
+    const auto green=std::array<float,3>{0.28f,0.36f,0.19f};
+    d.beginPass({});
+    require(r.draw(d,view,broad,origin,GeometryClipmapGpuPass::Colour,0,green,material,bindSun),
+            "full PBR draw");
+    require(d.boundTextures[0]==shadow&&d.boundTextures[1].valid()&&
+            d.boundTextures[2].valid()&&d.boundTextures[3]==assets->arrays.baseAo&&
+            d.boundTextures[4]==assets->arrays.normalRoughness&&d.boundTextures[5]==assets->arrays.height&&
+            d.boundTextures[6].valid()&&d.materialUniformWrites==1,"PBR resource slots do not collide");
+    const auto before=r.stats().pbrDraws;
+    require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,green,material,bindSun)&&
+            r.stats().pbrDraws==before+2,"same material on masked lattice and seam");
+    require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::DepthOnly)&&
+            r.stats().pbrDraws==before+2,"depth retains original geometry path");
+    d.endPass();
+    auto far=f.far->prepare(d,control,1,-1,-1);
+    require(far&&far->window.stamp==atlas->window.stamp,"current far/near control publication");
+    auto foreignFar=f.far->prepare(d,control,2,-1,-1);
+    require(foreignFar&&!prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin,2.f,f.far,foreignFar),
+            "foreign observer far control rejected");
+    foreignFar.reset();
+    auto farMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin,2.f,f.far,far);
+    require(farMaterial&&farMaterial->farControl==far&&r.preparePbr(view,farMaterial,origin,true),
+            "direct PBR far variants prepared");
+    d.beginPass({});
+    const auto farBefore=r.stats().farControlDraws;
+    require(r.draw(d,view,broad,origin,GeometryClipmapGpuPass::Colour,0,green,farMaterial,bindSun)&&
+            r.stats().farControlDraws==farBefore+view->window.plan.count,"full far control color route");
+    require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,green,farMaterial,bindSun)&&
+            r.stats().farControlDraws==farBefore+view->window.plan.count+2,
+            "far controls retained in masked lattice and seam");
+    require(d.boundTextures[7].valid()&&d.farUniforms.range[0]==3&&
+            d.farUniforms.windows[0]==far->uniforms.windows[0],"direct far texture and U4");
+    d.endPass();
+    // Real canonical streamers and disk worker, with only GPU execution
+    // and the async page-ID image supplied by this mock Device.
+    {
+        struct Files {
+            std::filesystem::path root=std::filesystem::temp_directory_path()/
+                ("aiverse_terrain_vt_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+            ~Files(){std::error_code ec;std::filesystem::remove_all(root,ec);}
+            void page(size_t channel,VirtualPageKey key){
+                const auto p=root/std::to_string(channel)/VirtualTextureDiskQueue::relativePath(key);
+                std::filesystem::create_directories(p.parent_path());
+                std::ofstream out(p,std::ios::binary);
+                const std::array<char,64> bytes{};
+                out.write(bytes.data(),std::streamsize(bytes.size()));
+                require(bool(out),"write canonical terrain VT page");
+            }
+        } files;
+        auto va=std::make_shared<TerrainControlVirtualAssets>();
+        va->retain=std::make_shared<int>(1);
+        uint64_t virtualReadFence=0;bool permitPump=true;
+        va->markUsed=[&](Device& dev,uint64_t fence){
+            if(&dev!=&d||fence!=dev.gpuSubmissionFence())return false;
+            virtualReadFence=std::max(virtualReadFence,fence);return true;
+        };
+        va->canPump=[&](Device& dev){return permitPump&&&dev==&d&&dev.gpuCompletedFence()>=virtualReadFence;};
+        VirtualTextureStreamConfig cfg;
+        cfg.tilesX=cfg.tilesY=2;cfg.mipLevels=2;cfg.virtualLayers=2;
+        cfg.physicalPages=10;cfg.physicalPageSize=4;cfg.indexedMipTable=true;
+        for(size_t channel=0;channel<3;++channel){
+            for(int layer=0;layer<2;++layer){
+                files.page(channel,{1,0,0,layer});
+                for(int z=0;z<2;++z)for(int x=0;x<2;++x)files.page(channel,{0,x,z,layer});
+            }
+            VirtualDiskPageConfig disk;disk.assetRoot=files.root/std::to_string(channel);
+            disk.tilesX=disk.tilesY=2;disk.mipLevels=2;disk.virtualLayers=2;disk.pageSize=4;
+            auto& domain=va->domains[channel];
+            domain.stream=std::make_shared<VirtualTextureFileStreamer>(d);
+            domain.gutterPixels=1;domain.linearRepeatPagesCertified=true;
+            require(domain.stream->initialize(cfg,disk),"canonical terrain domain initialize");
+        }
+        va->resolved={{"terrain-pbr/soil",{0,0,0}},{"terrain-pbr/rock",{1,-1,1}}};
+        auto vtAssets=std::make_shared<TerrainControlPbrAssets>(*assets);
+        vtAssets->textureMode=TerrainControlTextureMode::Auto;vtAssets->virtualAssets=va;
+        d.textureSlotLimit=13;
+        auto limited=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,vtAssets,origin,2.f,f.far,far);
+        require(limited&&limited->farControl&&!limited->virtualTexture,"Auto preserves far controls under slot pressure");
+        auto forced=std::make_shared<TerrainControlPbrAssets>(*vtAssets);
+        forced->textureMode=TerrainControlTextureMode::Virtual;
+        require(!prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,forced,origin,2.f,f.far,far),
+                "explicit VT requires 14 slots with far control");
+        limited.reset();forced.reset();d.textureSlotLimit=16;
+        auto vtMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,vtAssets,origin,2.f,f.far,far);
+        require(vtMaterial&&vtMaterial->virtualTexture&&
+                vtMaterial->virtualTexture->uniforms.layers[17]==std::array<int32_t,4>{1,-1,1,0},
+                "stable slot resolves independent virtual and direct layers");
+        require(r.preparePbr(view,vtMaterial,origin,true),"both VT variants preflight");
+        d.beginPass({});
+        const auto beforeVirtual=r.stats().virtualDraws;
+        require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
+                    green,vtMaterial,bindSun)&&r.stats().virtualDraws==beforeVirtual+2,
+                "same virtual PBR on masked lattice and transition");
+        require(d.boundTextures[13].valid()&&d.farUniforms.range[0]==3,"VT far control slot 13");
+        for(size_t c=0;c<3;++c){
+            require(d.boundTextures[7+c*2]==va->domains[c].stream->physicalAtlas()&&
+                    d.boundTextures[8+c*2]==va->domains[c].stream->indexedMipPageTableTexture(),
+                    "canonical physical atlas and indexed table slots");
+        }
+        d.endPass();
+        struct SessionGuard {
+            MockDevice& d;TerrainControlVirtualFeedbackSession session;
+            ~SessionGuard(){d.pass=false;d.fence=0;d.completed=UINT64_MAX;(void)session.shutdown(d);}
+        } guard{d};
+        TerrainControlFeedbackSettings settings;settings.width=settings.height=8;
+        require(guard.session.initialize(d,vtMaterial->virtualTexture,1,settings),"canonical feedback session");
+        require(guard.session.captureNext(r,view,vtMaterial,broad,origin,16,16,sharedMask)&&
+                guard.session.nextCapture()==1&&r.stats().feedbackDraws==2&&d.feedbackTargets==1,
+                "exact masked and seam draws submitted to feedback target");
+        require(d.virtualUniforms.feedback==std::array<int32_t,4>{0,0,0,0}&&
+                d.virtualUniforms.feedbackScale[0]==0.5f&&d.virtualUniforms.feedbackScale[1]==0.5f,
+                "feedback domain and derivative scale");
+        require(d.boundTextures[7]==d.boundTextures[13]&&d.farUniforms.range[0]==3,
+                "feedback reads the same far control publication");
+        d.completeFeedback({0,1,0,0}); // synthetic GPU completion, real decoder
+        require(!guard.session.updateStreaming(),"owner fence protects live VT atlas");
+        d.completed=1;d.fence=2;
+        permitPump=false;require(!guard.session.updateStreaming(),"host can refuse mutation barrier");
+        permitPump=true;
+        require(guard.session.updateStreaming()&&guard.session.stats().submittedRequests>0,
+                "decoded GPU feedback dispatches through existing prefetch planner");
+        auto& stream=*va->domains[0].stream;
+        for(int attempt=0;attempt<500&&!stream.exactResidentPage({0,1,0,0});++attempt){
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            require(guard.session.updateStreaming(),"canonical disk-to-GPU pump");
+        }
+        require(stream.exactResidentPage({0,1,0,0})&&stream.exactResidentPage({1,0,0,0}),
+                "requested detail and pinned coarse page resident through canonical streamer");
+        d.fence=0;d.completed=2;
+        require(guard.session.shutdown(d),"feedback target fence and budget release");
+        const auto epoch=stream.resourceEpoch();stream.shutdown();
+        require(stream.resourceEpoch()!=epoch&&!terrainControlVirtualCurrent(vtMaterial->virtualTexture),
+                "old capture rejected after stream reinitialization boundary");
+        d.fence=3;
+        require(r.preparePbr(view,vtMaterial,origin,true),"Auto permits direct fallback");
+        d.beginPass({});
+        const auto count=r.stats().virtualDraws;
+        require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
+                    green,vtMaterial,bindSun)&&r.stats().virtualDraws==count,
+                "invalid VT domain keeps complete direct-array color path");
+        require(d.boundTextures[7]==d.boundTextures[13],"Auto fallback keeps far control lookup");
+        d.endPass();
+        d.fence=0;d.completed=3;
+        vtMaterial.reset();vtAssets.reset();va.reset();
+    }
+    d.fence=4;
+    const TerrainControlEdit edit{{-1,-1},word,packTerrainControl({0,0,0,0,3,false})};
+    control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
+    require(!r.preparePbr(view,material,origin)&&!r.preparePbr(view,farMaterial,origin),
+            "stale near/far material publication rejected");
+    second.reset();material.reset();farMaterial.reset();far.reset();atlas.reset();sharedMask.reset();view.reset();
+    d.fence=0;d.completed=4;
+    require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),
+            "explicit PBR/phase/near/far atlas shutdown");
+    d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
+    d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
+    require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no owned GPU budget leak");
+}
+
+void testDisplacementOwner(){
+    using namespace aiverse::terrain;
+    TerrainMaterialPalette palette;
+    palette[0]=TerrainMaterialSlot{"terrain-pbr/soil",800};
+    palette[17]=TerrainMaterialSlot{"terrain-pbr/rock",1600};
+    const auto word=packTerrainControl({0,0,0,0,3,true});
+    TerrainControlMap control(100,palette,word);
+    PbrFixture f;auto& d=f.geometry.d;auto& r=f.geometry.owner;
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 100;},64);
+    pages.advance({1,1});
+    d.fence=1;
+    require(r.initialize(d),"displacement geometry initialization");
+    const auto plan=planGeometryClipmap(r.settings(),0,0);
+    auto atlas=f.atlas->prepare(d,control,1,0,0);
+    auto assets=std::make_shared<TerrainControlPbrAssets>();
+    TextureDesc desc{};desc.width=desc.height=4;desc.dimension=TextureDimension::Texture2DArray;
+    desc.arrayLayers=2;desc.mipLevels=3;desc.repeat=true;desc.format=PixelFormat::RGBA8_sRGB;
+    assets->arrays.baseAo=d.createTexture(desc);
+    desc.format=PixelFormat::RGBA8;assets->arrays.normalRoughness=d.createTexture(desc);
+    desc.format=PixelFormat::R8;assets->arrays.height=d.createTexture(desc);
+    assets->resolved={{"terrain-pbr/soil",{0,0,0}},{"terrain-pbr/rock",{1,1,1}}};
+    assets->retain=std::make_shared<int>(1);
+    assets->markUsed=[&](Device& dev,uint64_t fence){return &dev==&d&&fence==d.gpuSubmissionFence();};
+    assets->repeatSamplingCertified=true;
+    auto material=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,{});
+    require(bool(material),"displacement material publication");
+    auto heights=std::make_shared<TerrainDisplacementAssets>();
+    heights->materialAssets=assets;heights->linearHeightSourceCertified=true;
+    for(uint32_t slot:{0u,17u}){
+        auto& m=heights->slots[slot];m.amplitudeMetres=slot==0?0.25f:0.1f;
+        for(uint32_t n:{4u,2u,1u})
+            m.mips.push_back({n,n,std::make_shared<const std::vector<uint8_t>>(size_t(n)*n,uint8_t(slot==0?255:0))});
+    }
+    TerrainDisplacementSettings settings;settings.terrainTileSpanCm=400;settings.seamFadeCells=1;
+    auto limited=settings;limited.maxVertices=1;
+    require(!prepareGeometryClipmapDisplacement(plan,1,material,heights,limited),"vertex work budget");
+    auto displaced=prepareGeometryClipmapDisplacement(plan,1,material,heights,settings);
+    require(displaced&&displaced->maxOffsetMetres>0&&displaced->maxOffsetMetres<=0.25f,
+            "nonzero bounded material displacement");
+    // A forged displacement at an ownership seam must fail before
+    // changing even one canonical height or GPU texel.
+    auto invalid=*displaced;
+    const auto& l0=plan.levels[0];const uint32_t n=4*plan.quarterCells+1;
+    const auto tx0=geometryClipmapHeightTexel(l0.originXcm,l0.spacingCm,n);
+    const auto tz0=geometryClipmapHeightTexel(l0.originZcm,l0.spacingCm,n);
+    invalid.metres[size_t(tz0)*n+tx0]=invalid.maxOffsetMetres;
+    auto canonicalBatch=prepareGeometryClipmapHeights(pages,plan);
+    require(bool(canonicalBatch),"canonical full batch");
+    const auto originalHeights=canonicalBatch->metres;
+    require(!combineGeometryClipmapDisplacement(*canonicalBatch,invalid)&&canonicalBatch->metres==originalHeights,
+            "nonzero seam displacement rejected atomically");
+    auto plain=r.prepare(d,pages,1,plan);
+    require(bool(plain),"canonical atlas lease");
+    const auto before=d.writes;
+    auto view=r.prepare(d,pages,1,plan,kGeometryClipmapMaxHeightTexels,displaced);
+    require(view&&view!=plain&&view->displacement==displaced&&d.writes==before+plan.count&&
+            r.stats().displacementUploads==1,"displaced publication does not alias canonical atlas");
+    auto repeat=r.prepare(d,pages,1,plan,0,displaced);
+    require(repeat==view&&d.writes==before+plan.count,"same immutable displaced snapshot reused");
+    require(r.preparePbr(view,material,{}),"matching material preflight");
+    require(!r.preparePbr(view,material,{},true),"corrected seam material route remains fallback");
+    auto broad=identity();broad[0]=broad[5]=0.01f;broad[10]=0;broad[14]=0.5f;
+    const auto green=std::array<float,3>{0.28f,0.36f,0.19f};
+    TextureDesc sd{};sd.width=sd.height=16;sd.format=PixelFormat::Depth;sd.renderTarget=true;sd.mipLevels=1;
+    const auto shadow=d.createTexture(sd);
+    const auto bindSun=[&]{d.setTexture(0,shadow);};
+    d.beginPass({});
+    require(!r.draw(d,view,broad,{}),"cannot draw displaced color without matched material");
+    require(r.draw(d,view,broad,{},GeometryClipmapGpuPass::Colour,2.f,green,material,bindSun),
+            "displaced color draw");
+    const auto combined=d.boundTextures[1];
+    const auto& payload=d.heightPayloads.at(combined.id);
+    require(payload.size()==displaced->metres.size(),"actual combined GPU upload");
+    bool changed=false;
+    for(size_t i=0;i<payload.size();++i){
+        require(payload[i]==1.f+displaced->metres[i],"same canonical plus material height");
+        changed|=payload[i]!=1.f;
+    }
+    require(changed,"displacement affects actual geometry payload");
+    require(r.draw(d,view,broad,{},GeometryClipmapGpuPass::DepthOnly,2.f)&&
+            d.boundTextures[0]==combined,"shadow uses identical displaced atlas");
+    for(const auto& u:d.draws)require(u.atlas[3]==0,"spatial morph disabled on displaced path");
+    d.endPass();
+    struct MacroCompatibleVertex {
+        std::array<float,3> position{},normal{};
+        std::array<float,4> tangent{},clip{};
+        std::array<float,2> uv{};
+    };
+    size_t visited=0;bool elevated=false,projected=false;
+    auto stats=visitGeometryClipmapSurfaceTriangles(r,pages,view,{},0.f,{262144},
+        [&](const GeometryClipmapSurfaceTriangle& t){
+            ++visited;const auto n=geometryClipmapSurfaceNormal(t);
+            require(n[1]>0&&std::abs(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]-1.0)<1e-10,"surface source normal");
+            for(const auto& v:t.vertices)elevated|=v.heightMetres>1.f;
+            if(!projected){
+                const std::array<std::array<float,2>,3> uv{{{0,0},{0,1},{1,0}}};
+                MacroCompatibleVertex vertices[3]{};
+                require(geometryClipmapProjectedTriangle(t,{},broad,uv,vertices)&&
+                        vertices[0].tangent[3]==-1.f&&vertices[0].normal[1]>0&&vertices[0].clip[3]==1.f,
+                        "existing MACRO screen vertex-compatible projection");
+                require(vertices[1].uv==uv[1],"caller-owned actual UV chart");
+                auto behind=broad;behind[15]=-1.f;
+                require(!geometryClipmapProjectedTriangle(t,{},behind,uv,vertices),"eye-plane clipping required");
+                projected=true;
+            }
+            return true;
+        });
+    require(stats.complete&&stats.triangles==visited&&visited==geometryClipmapTriangleCount(plan)&&elevated&&projected,
+            "meshless source traverses actual displaced triangle set");
+    auto refused=visitGeometryClipmapSurfaceTriangles(r,pages,view,{},0.f,{1},
+        [](const auto&){throw std::runtime_error("budget must refuse before callbacks");return true;});
+    require(!refused.complete&&!refused.triangles,"atomic surface traversal budget refusal");
+    const uint32_t side=4*plan.quarterCells+1;
+    for(uint32_t level=0;level<plan.count;++level){
+        const auto& l=plan.levels[level];
+        for(uint32_t z=0;z<side;++z)for(uint32_t x=0;x<side;++x){
+            const auto wx=l.originXcm+x*l.spacingCm,wz=l.originZcm+z*l.spacingCm;
+            const auto tx=geometryClipmapHeightTexel(wx,l.spacingCm,side),tz=geometryClipmapHeightTexel(wz,l.spacingCm,side);
+            const auto h=displaced->metres[(size_t(level)*side+tz)*side+tx];
+            if(!terrain_displacement_detail::latticeSeamDistance(plan,level,x,z)||
+               wx%settings.terrainTileSpanCm==0||wz%settings.terrainTileSpanCm==0)
+                require(h==0.f,"all ring and tile boundary samples pinned");
+        }
+    }
+    GeometryClipmapMaskedPlan mask;
+    mask.window=view->window;mask.coverageVersion=1;mask.tileSpanCm=400;
+    mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
+    mask.blocks={{0,0,100,100}};
+    auto sharedMask=std::make_shared<const GeometryClipmapMaskedPlan>(mask);
+    require(r.ownsMasked(view,*sharedMask),"compatible lattice-only mask");
+    auto maskStats=visitGeometryClipmapSurfaceTriangles(r,pages,view,sharedMask,0.f,{262144},
+        [](const auto&){return true;});
+    require(maskStats.complete&&maskStats.triangles==r.blockTemplates()->blocks(plan.levels[0].topology)[0].indexCount/3,
+            "only actual selected block triangles visited");
+    mask.tileSpanCm=800;
+    require(!r.ownsMasked(view,mask),"different tile pinning span refused");
+    mask.tileSpanCm=400;
+    mask.transition.vertices={geometryClipmapTransitionVertex({0,0,1}),geometryClipmapTransitionVertex({0,100,1}),
+                              geometryClipmapTransitionVertex({100,0,1})};
+    mask.transition.indices={0,1,2};
+    require(!r.ownsMasked(view,mask),"displacement plus CPU seam replacement not admitted");
+    repeat.reset();view.reset();sharedMask.reset();
+    d.fence=2;d.completed=0;
+    require(!r.prepare(d,pages,2,plan),"in-flight displaced slot cannot be overwritten");
+    d.completed=1;
+    auto restored=r.prepare(d,pages,2,plan);
+    require(restored&&!restored->displacement,"restore canonical height path in reused displaced slot");
+    d.beginPass({});
+    require(r.draw(d,restored,broad,{},GeometryClipmapGpuPass::DepthOnly,0.f),"restored canonical depth draw");
+    const auto& restoredData=d.heightPayloads.at(d.boundTextures[0].id);
+    require(std::all_of(restoredData.begin(),restoredData.end(),[](float h){return h==1.f;}),
+            "full refresh removes previous displacement");
+    d.endPass();
+    plain.reset();restored.reset();displaced.reset();material.reset();atlas.reset();
+    d.fence=0;d.completed=2;
+    require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),"release displacement resources");
+    d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
+    d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
+    require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no displaced GPU budget leak");
+}
+}
+
+int main(){
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
+}

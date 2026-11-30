@@ -4,6 +4,7 @@
 // The caller, never an async worker, owns Device and ECS tick barriers.
 #pragma once
 #include "engine/world/TerraWeaveTerrainPatch.h"
+#include "engine/render/TerraWeaveClipmapTileCertificate.h"
 #include "engine/render/Model.h"
 #include "engine/render/Renderer3D.h"
 #include <algorithm>
@@ -156,6 +157,7 @@ public:
     uint64_t surfaceEpoch()const{return surfaceEpoch_;}
     const std::vector<RectCm>& surfaceHoles()const{return surfaceHoles_;}
     uint32_t visualResolution() const {return visualResolution_;}
+    const TerraWeaveClipmapTileCertificate& clipmapCertificate()const noexcept{return clipmapCertificate_;}
     const std::array<uint32_t,4>& neighborResolution() const {
         return neighborResolution_;
     }
@@ -178,7 +180,8 @@ public:
                  const render::Model* materialSource=nullptr,
                  float uvScale=0.05f,
                  const TerrainPatch* adaptiveVisual=nullptr,
-                 std::array<uint32_t,4> neighbors={}) {
+                 std::array<uint32_t,4> neighbors={},
+                 bool regularSourcePreserved=true) {
         if(resident_ && !(patch.cell==cell_))
             throw std::invalid_argument("TerraWeave resident owns a different tile");
         if(patch.presentationOnly)
@@ -195,6 +198,7 @@ public:
         if(model_ && (adaptiveVisual||surfaceEpoch_||patch.surfaceEpoch) && !device.waitForResourceIdle())
             return false;
         const TerrainPatch& visual=adaptiveVisual?*adaptiveVisual:patch;
+        auto certificate=makeTerraWeaveClipmapTileCertificate(visual,regularSourcePreserved);
         auto candidate=makeEarthworksTerrainModel(
             visual,materialSource,uvScale);
         if(candidate){
@@ -246,6 +250,7 @@ public:
         neighborResolution_=adaptiveVisual?neighbors:std::array<uint32_t,4>{};
         revision_=patch.sourceRevision;
         surfaceEpoch_=patch.surfaceEpoch;surfaceHoles_.swap(nextHoles);
+        clipmapCertificate_=std::move(certificate);
         return true;
     }
 
@@ -264,6 +269,7 @@ public:
            neighbors==neighborResolution_)return true;
         // This must be called at a graphics owner PRE-RENDER boundary.
         if(!device.waitForResourceIdle())return false;
+        auto certificate=makeTerraWeaveClipmapTileCertificate(visual);
         auto candidate=makeEarthworksTerrainModel(visual,materialSource,uvScale);
         render::prepareModelUpload(*candidate);
         if(!render::uploadModel(device,*candidate) ||
@@ -275,6 +281,7 @@ public:
         model_=std::move(candidate);
         visualResolution_=visual.resolution;
         neighborResolution_=neighbors;
+        clipmapCertificate_=std::move(certificate);
         return true;
     }
 
@@ -310,7 +317,7 @@ public:
         revision_=0;surfaceEpoch_=0;surfaceHoles_.clear();
         cellSizeMetres_=0;
         visualResolution_=0;
-        neighborResolution_={};
+        neighborResolution_={};clipmapCertificate_={};
         return undelivered;
     }
 private:
@@ -320,6 +327,7 @@ private:
     int32_t cellSizeMetres_=0;
     uint64_t revision_=0,surfaceEpoch_=0;
     std::vector<RectCm> surfaceHoles_;
+    TerraWeaveClipmapTileCertificate clipmapCertificate_;
     uint32_t visualResolution_=0;
     std::array<uint32_t,4> neighborResolution_{};
     std::vector<TerrainPatchDirtyRegion> dirty_;
