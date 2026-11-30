@@ -71,7 +71,8 @@ inline bool configureModelVirtualFallback(
         const auto idx = int(imageIndex);
         if (material.mrTex == idx || material.normalTex == idx ||
             material.occlusionTex == idx || material.emissiveTex == idx ||
-            material.teamTex == idx)
+            material.teamTex == idx ||
+            (material.macro.mode==macro::MaterialMode::NormalHeight&&material.macro.heightTex==idx))
             return fail("image also supplies a non-base material texture");
         for (int graphIndex : material.graphTextures)
             if (graphIndex == idx)
