@@ -14,6 +14,7 @@ signs and plaques land in detail_range.gltf of the same cell).
 import json
 import math
 import os
+import sys
 
 import __main__ as show   # museum_showcase run as a script: its sign_texture() renders the panels
 
@@ -110,16 +111,59 @@ def _panel(ctx, name, title, lines, accent, w, h, u, y, v, yaw):
             yaw, collide=False)
 
 
-def metahuman_packages():
-    """Local MetaHuman packages prepared by tools/renderbench/museum_metahumans.py (never in the repository):
-    $AIVERSE_MUSEUM_METAHUMANS/index.json -> [{"name", "model", "materials"?}], ordered by PREFERRED then name."""
+def _scene_path(path, base, scene):
+    """A package / clip path from an index.json: relative paths are relative to the index's folder.
+    Returns (absolute path, path written into scene.json): relative to the scene folder when the file lies
+    inside it (a packaged scene finds it after unzip; VividHumans.h resolves relative paths against the
+    scene folder), else absolute (local runs that keep the assets outside the scene, e.g. on KINGSTON)."""
+    if not path:
+        return "", ""
+    full = os.path.abspath(path if os.path.isabs(path) else os.path.join(base, path))
+    if scene:
+        root = os.path.abspath(scene)
+        if os.path.commonpath([full, root]) == root:
+            return full, os.path.relpath(full, root).replace(os.sep, "/")
+    return full, full
+
+
+def metahuman_packages(scene=""):
+    """MetaHuman packages prepared by tools/renderbench/museum_metahumans.py (never in the repository; a
+    packaged build carries them inside its scene folder): $AIVERSE_MUSEUM_METAHUMANS/index.json ->
+    [{"name", "model", "materials"?}], ordered by PREFERRED then name. "model" / "materials" come back in
+    scene form (see _scene_path), "modelFile" is the absolute file."""
     folder = os.environ.get("AIVERSE_MUSEUM_METAHUMANS", "")
     index = os.path.join(folder, "index.json") if folder else ""
     if not index or not os.path.isfile(index):
         return []
-    items = [e for e in json.load(open(index)).get("packages", []) if os.path.isfile(e.get("model", ""))]
+    base = os.path.dirname(os.path.abspath(index))
+    items = []
+    for e in json.load(open(index)).get("packages", []):
+        full, rel = _scene_path(e.get("model", ""), base, scene)
+        if not full or not os.path.isfile(full):
+            continue
+        e = dict(e, model=rel, modelFile=full)
+        if e.get("materials"):
+            mfull, mrel = _scene_path(e["materials"], base, scene)
+            e["materials"] = mrel if os.path.isfile(mfull) else ""
+        items.append(e)
     rank = {n: i for i, n in enumerate(PREFERRED)}
     return sorted(items, key=lambda e: (rank.get(e["name"], len(rank)), e["name"]))
+
+
+def mocap_clips(scene=""):
+    """Captured walks (museum_mocap.py): $AIVERSE_MUSEUM_MOCAP/index.json -> [{"name", "file", ...}] that
+    exist; "file" in scene form (see _scene_path)."""
+    folder = os.environ.get("AIVERSE_MUSEUM_MOCAP", "")
+    index = os.path.join(folder, "index.json") if folder else ""
+    if not index or not os.path.isfile(index):
+        return []
+    base = os.path.dirname(os.path.abspath(index))
+    clips = []
+    for c in json.load(open(index)).get("clips", []):
+        full, rel = _scene_path(c.get("file", ""), base, scene)
+        if full and os.path.isfile(full):
+            clips.append(dict(c, file=rel))
+    return clips
 
 
 def package_height(pkg):
@@ -128,7 +172,7 @@ def package_height(pkg):
         return float(pkg["height"])
     try:
         import struct
-        path = pkg["model"]
+        path = pkg.get("modelFile", pkg["model"])
         with open(path, "rb") as f:
             if path.endswith(".glb"):
                 f.read(12)
@@ -147,7 +191,10 @@ def package_height(pkg):
 def build(hall, ctx):
     humans, portraits = [], []
     cu, cv = ARC_CENTRE
-    packages = metahuman_packages()
+    packages = metahuman_packages(str(ctx.out))
+    if not packages:
+        print("museum: no MetaHuman packages (AIVERSE_MUSEUM_METAHUMANS unset or empty): "
+              "hall 6 portraits use VIVID procedural humans", file=sys.stderr)
     for k, (hid, title, caption, edit) in enumerate(PORTRAITS):
         a = math.radians(ARC_ANGLES[k])
         u, v = cu + ARC_RADIUS * math.sin(a), cv - ARC_RADIUS * math.cos(a)
@@ -156,7 +203,9 @@ def build(hall, ctx):
         fu, fv = u + 0.232 * math.sin(math.radians(face)), v + 0.232 * math.cos(math.radians(face))
         world_face = [ctx.local(cu, 0, cv)[i] - ctx.local(u, 0, v)[i] for i in (0, 2)]
         yaw = math.degrees(math.atan2(world_face[0], world_face[1]))   # renderbench: model +Z = face
-        common = {"seed": edit["set"]["seed"], "expressions": True, "expressionPeriod": 22 + 3 * k, "yawDegrees": round(yaw, 3)}
+        common = {"seed": edit["set"]["seed"], "expressions": True, "expressionPeriod": 22 + 3 * k,
+                  # Museum faces stay calm: mild emotions at a third, alive idle (blinks, gaze, small drift).
+                  "expressionIntensity": 0.3, "subtleExpressions": True, "microMotion": 1.0, "lidRest": 0.12, "yawDegrees": round(yaw, 3)}
         if k < len(packages):
             # A MetaHuman standing on a low round pedestal; the procedural figure is its fallback.
             pkg = packages[k]
@@ -184,6 +233,14 @@ def build(hall, ctx):
     # Sign on the wall behind the arc, above the heads.
     half = hall["size"]["width"] / 2
     sign_lines = list(SIGN[1])
+    clips = mocap_clips(str(ctx.out))
+    if not clips:
+        print("museum: no mocap clips (AIVERSE_MUSEUM_MOCAP unset or empty): "
+              "hall 6 walkers use the MotionWeave generated walk", file=sys.stderr)
+    if clips:
+        # The walkers move with real motion capture (credit required by the CMU database terms).
+        sign_lines[-1] = "Справа: походка — захват движения, ретаргет MotionWeave."
+        sign_lines.append("Походка: данные mocap.cs.cmu.edu (CMU, NSF EIA-0196217)")
     if packages:
         # Credit for the MetaHuman characters (Epic Games MetaHuman licence) on the hall's main sign.
         sign_lines.append("Персонажи MetaHuman © Epic Games, Inc.")
@@ -225,7 +282,13 @@ def build(hall, ctx):
             pkg = walkers[i % len(walkers)]
             entry = {"id": f"{hid}-{pkg['name']}", "kind": "imported", "package": pkg["model"], "materials": pkg.get("materials", ""),
                      "look": LOOKS.get(pkg["name"], {}), "seed": entry["seed"] + 1, "expressions": False,
-                     "floorY": hall["floorY"], "path": entry["path"], "fallback": entry}
+                     "floorY": hall["floorY"], "path": dict(entry["path"]), "fallback": entry}
+            if clips:   # captured walk (CMU mocap) retargeted by MotionWeave; the generated walk is its fallback
+                entry["path"]["mocap"] = clips[i % len(clips)]["file"]
+                # One pace for both walkers (they share the loop half a period apart): the captures' own
+                # pace on these bodies is 1.21-1.33 m/s (35_05 1.30, 16_15 1.21 on Bruce), so the recorded
+                # cadence changes by < 5 %; planted feet are held by MotionWeave's stance lock on the turns.
+                entry["path"]["speed"] = 1.25
         humans.append(entry)
 
     ctx.camera("Hall6-VIVID-Portraits", (cu, 1.65, cv + 2.2), (cu, 1.35 if packages else 1.45, cv - 2.6), fov=50 if not packages else 58)

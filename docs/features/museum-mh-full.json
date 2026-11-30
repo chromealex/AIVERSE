@@ -1,0 +1,170 @@
+{
+ "schema": 1,
+ "id": "museum-mh-full",
+ "owner": "motionweave",
+ "changed_paths": [
+  "apps/renderbench/VividHumans.h",
+  "demos/museum/run.command",
+  "docs/agents/motionweave.md",
+  "docs/features/museum-mh-full.json",
+  "docs/handoffs/museum-mh-full-2026-11-30.md",
+  "docs/vivid.md",
+  "engine/character/vivid/HumanWalkPreview.h",
+  "engine/character/vivid/MetaHumanAdapter.cpp",
+  "engine/character/vivid/MetaHumanAdapter.h",
+  "engine/render/BvhWalkCycle.h",
+  "skills/editor/aiverse-human-creator/SKILL.md",
+  "tests/animation/bvh_walk_cycle.cpp",
+  "tests/vivid/metahuman_adapter.cpp",
+  "tools/renderbench/museum_assets.py",
+  "tools/renderbench/museum_metahuman_maps.json",
+  "tools/renderbench/museum_metahumans.py",
+  "tools/renderbench/museum_mocap.py",
+  "tools/renderbench/museum_rooms/range__vivid.py",
+  "tools/renderbench/museum_vivid_closeups.py",
+  "tools/renderbench/test_museum_outfit_overlay.py",
+  "tools/renderbench/ue_export_outfit.py",
+  "tools/vivid-dna-import/bake_materials.cjs",
+  "tools/vivid-dna-import/package_metahuman.cjs",
+  "tools/vivid-dna-import/test_bake_materials.cjs"
+ ],
+ "traits": {
+  "editable": false,
+  "simulation": false,
+  "visible": true,
+  "runtime": true
+ },
+ "checks": {
+  "implementation": {
+   "status": "not_run",
+   "note": "Museum MetaHumans reuse Studio's package step (bake_materials/attach_grooms/repair_morph_normals) over the pinned companion source maps; runtime duplicates skipped for baked packages. Renders: see handoff.",
+   "evidence": [
+    "docs/handoffs/museum-mh-full-2026-11-30.md"
+   ]
+  },
+  "architecture": {
+   "status": "pass",
+   "note": "One package step shared with Studio's Ada package (tools/vivid-dna-import); VividHumans reads the HumanImportManifest/appearance roles; runtime cloth bake, card re-mask, fringe twins and ivory tint remain only as fallbacks for raw GLBs. No new engine subsystem.",
+   "evidence": [
+    "tools/vivid-dna-import/package_metahuman.cjs",
+    "apps/renderbench/VividHumans.h"
+   ]
+  },
+  "native_api": {
+   "status": "pass",
+   "note": "applyMetaHumanMaterialSpec(..., baked). BvhWalkCycleOptions::cycles/stanceWindowSeconds, BvhWalkCycle::stance/keyTime/cycles, bvhWalkStanceAt, BvhWalkStanceLock; HumanMocapWalk::stance/legs/cycles.",
+   "evidence": [
+    "engine/character/vivid/MetaHumanAdapter.h",
+    "engine/render/BvhWalkCycle.h"
+   ]
+  },
+  "skill": {
+   "status": "pass",
+   "note": "aiverse-human-creator: companion maps are required; package_metahuman.cjs.",
+   "evidence": [
+    "skills/editor/aiverse-human-creator/SKILL.md"
+   ]
+  },
+  "mcp": {
+   "status": "not_applicable",
+   "note": "Offline data step; human_metahuman_check unchanged.",
+   "evidence": []
+  },
+  "studio": {
+   "status": "not_applicable",
+   "note": "Studio already used this baker (prepare_full_character.cjs); no UI change.",
+   "evidence": []
+  },
+  "inspector": {
+   "status": "not_applicable",
+   "note": "No entity data.",
+   "evidence": []
+  },
+  "persistence": {
+   "status": "pass",
+   "note": "Package files manifest.json (HumanImportManifest v1) + appearance.json + provenance.json.",
+   "evidence": [
+    "tools/vivid-dna-import/package_metahuman.cjs"
+   ]
+  },
+  "graphs": {
+   "status": "not_applicable",
+   "note": "No graph workflow.",
+   "evidence": []
+  },
+  "performance": {
+   "status": "not_run",
+   "note": "Bo/Bruce hair coverage now 4096^2 atlases (was 25 KB stand-ins): more texture memory; not timed.",
+   "evidence": [
+    "docs/handoffs/museum-mh-full-2026-11-30.md"
+   ]
+  },
+  "platforms": {
+   "status": "not_run",
+   "note": "Mac Metal renders queued via the KINGSTON build queue; see handoff for what actually ran.",
+   "evidence": [
+    "docs/handoffs/museum-mh-full-2026-11-30.md"
+   ]
+  },
+  "dependencies": {
+   "status": "pass",
+   "note": "Offline only: node + @gltf-transform 4.2.1, draco3dgltf 1.5.7, sharp 0.34.5 (already used by tools/vivid-dna-import); companion maps fetched at a pinned commit with SHA-256, never committed.",
+   "evidence": [
+    "tools/renderbench/museum_metahuman_maps.json"
+   ]
+  },
+  "headless": {
+   "status": "not_applicable",
+   "note": "Presentation only.",
+   "evidence": []
+  },
+  "examples": {
+   "status": "pass",
+   "note": "Museum hall 6 (run.command --fetch-maps, CI museum_assets.py).",
+   "evidence": [
+    "demos/museum/run.command"
+   ]
+  },
+  "tests": {
+   "status": "not_run",
+   "note": "Node: test_bake_materials (new 5.7 stem case), test_attach_grooms, test_repair_morph_normals PASS on Linux; C++ vivid_metahuman_adapter baked case compiled on Linux, run queued on Mac (see handoff). Stage 2026-11-30 PC: test_bake_materials (cloth layer stack + glTF colour calibration case) and test_museum_outfit_overlay PASS on Linux; Bruce package with the UE techwear overlay baked end-to-end on Linux (museum_metahumans.py, 42 s). Stage B walk: motionweave_bvh_walk_cycle source (new two-cycle loop, stance data, run-time stance lock cases) compiled as one TU and PASS on Linux (diagnostic runner with a minimal Model::finalize); CTest target NOT RUN (Mac).",
+   "evidence": [
+    "tools/vivid-dna-import/test_bake_materials.cjs",
+    "tests/vivid/metahuman_adapter.cpp",
+    "docs/handoffs/museum-mh-full-2026-11-30.md",
+    "tools/renderbench/test_museum_outfit_overlay.py",
+    "tests/animation/bvh_walk_cycle.cpp"
+   ]
+  },
+  "handoff": {
+   "status": "pass",
+   "note": "Handoff with SHAs, comparison, tests, images, gaps.",
+   "evidence": [
+    "docs/handoffs/museum-mh-full-2026-11-30.md"
+   ]
+  },
+  "documentation": {
+   "status": "pass",
+   "note": "docs/vivid.md note, skill.",
+   "evidence": [
+    "docs/vivid.md"
+   ]
+  },
+  "publishing": {
+   "status": "not_run",
+   "note": "Museum integrator publishes after the Mac gate.",
+   "evidence": [
+    "docs/handoffs/museum-mh-full-2026-11-30.md"
+   ]
+  }
+ },
+ "integrations": {
+  "skills": [
+   "aiverse-human-creator"
+  ],
+  "mcp_tools": [],
+  "studio_panels": [],
+  "studio_methods": []
+ },
+ "test_reports": []
+}

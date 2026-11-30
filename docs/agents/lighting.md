@@ -190,3 +190,40 @@ The CPU helper `evaluatePhysicalSkyCelestial` is the single source of the sky fr
 moon direction for shader uniforms and hosts. Latest handoff:
 docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 
+
+## Streamed casters, smooth baked PCF, interior volumes, physical SSR (2026-11-30, branch museum/shadows-stream)
+
+- **Streamed static geometry** (`apps/renderbench/StreamedStaticGeometry.h`): a streamed recipe model with
+  `"bake": true` (or `"collide": true`) is read once on the CPU at start (no GPU upload) so the baked point
+  shadows, bounce / probe fields, dynamic GI and Luma occlusion and the walk collision include it; drawing still
+  follows its cell. Light-emitting materials of streamed content are not baked occluders (`dropEmissiveCasters`,
+  `ShadowGeometry.h`: a bulb around its own light). `AIVERSE_STREAMING=off` builds the same casters / collision
+  (`SceneAssets::collectCollision`). Collision takes every rigid triangle (glass blocks collide).
+- **Baked cube shadow filter** (`LightShaders.h` `gridVisibility`, GLSL + MSL twins): `taps >= 6` is a 6x6-compare
+  separable cubic B-spline PCF over 1.5 texels (C2 in the sub-texel position, static, no noise); `gridLight`
+  uses it. `keyLight` keeps the tent (4), subsurface the bilinear (1). Keep both twins in step.
+- **Interior volumes** (`engine/render/InteriorVolumes.h`, `LightSystem::setInteriorVolumes`, recipe key
+  `"interiorVolumes"`): turned boxes where the hemisphere ambient (sky / ground colours, model environment band)
+  is occluded (`skyVisibility`), let in again near a doorway on surfaces facing it. `interiorSky` multiplies
+  `ambientVisibility` in `dynLight` / `dynamicLightAmbient` (GLSL + MSL). Light block (U2 / U4) grew by
+  `interiorInfo` + 48 vec4 (`LightUniforms` 332 floats; `RtReflections` mirrors it). Indirect GI / grid light is
+  unchanged. CPU twin + test: `tests/render/InteriorVolumes.cpp`; museum_check.py has a Python twin.
+- **PRISMA SSR with the surface G-buffer** (`SurfaceGBuffer.h` `prismaSsrBody`): the glossy cone uses the pixel's
+  own roughness (`max(recipe roughness, G-buffer roughness)`). The museum recipe now uses `surfaceGBuffer: 1`,
+  `fresnel: 1`, `roughCutoff: 0.7` (physical Schlick from F0, metals full, rough surfaces none).
+- **VIVID studio rig in scenes** (`vivid::humanStudioPointLights`, `HumanStudioLighting.h`): the Look Lab presets
+  as world point lights per person; renderbench recipe `vivid.studioLighting` publishes them as Luma sources
+  (`Bench::publishVividStudioLights`). Handoff: `docs/handoffs/museum-shadows-stream-2026-11-30.md`.
+
+## Museum shine: probe normalization, SSR footprint, dark adaptation (2026-11-30, branch museum/shine)
+
+- **Reflection probe normalization** (`ModelShaders.h`, GLSL + MSL): inside a probe the specular is scaled by
+  luma(amb + dd + sun * ndl * sh + dynamic GI) / luma(probe band 3 around n), clamped to [0, 1] (as UE's
+  reflection captures): a room whose lights are off, a dark corner or a wall lit only by emissive panels no
+  longer mirrors the bright room the probe captured. RT hit shading (`RtReflectionShaders.h`) is unchanged.
+- **SSR footprint fade** (`Shaders.h` ssrTrace GLSL + MSL, PRISMA `kSsr`): a glossy lobe wider than the 8-tap
+  footprint (3 % of the screen) fades by (0.03 / radius)^2 to the probe / environment.
+- **One SSR per pixel**: PRISMA SSR reads the surface G-buffer by default and skips model pixels the forward
+  model SSR already traced (`PostFrame::forwardModelReflections`).
+- **Partial dark adaptation**: PRISMA `autoExposure.darkAdaptation` / `darkEV`; museum recipe 0.6 / +3 EV
+  (lit halls meter at about +3.6 EV on Metal). Handoff: `docs/handoffs/museum-shine-2026-11-30.md`.

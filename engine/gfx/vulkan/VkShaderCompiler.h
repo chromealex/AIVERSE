@@ -28,6 +28,9 @@ struct SpirvProgram {
 // Folder for the on-disk program cache (created when missing); empty disables it. Entries are keyed by the
 // GLSL, the target, the optimizer setting and kSpirvCacheVersion (bump when translation/compiler output changes).
 void setShaderCacheDir(const std::string& dir);
+// Identifier of this build of the GLSL translator / compiler (hex of its compile date and time): the
+// desktop default cache keeps programs per translator build.
+std::string shaderTranslatorBuildId();
 // Compiles and links both stages (varyings get matching locations by name). Thread-safe.
 bool compileProgram(const std::string& vertexBody, const std::string& fragmentBody, bool linearTarget, SpirvProgram& out);
 // Explicit Vulkan compute shader: caller writes GLSL 4.50 body with

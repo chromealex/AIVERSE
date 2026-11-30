@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <utility>
 
 namespace aiverse::gfx::vk {
@@ -310,6 +311,65 @@ bool VulkanDevice::pickDevice(std::string& error) {
     return true;
 }
 
+// Persistent driver pipeline cache: a VkPipelineCache serialised to <cacheDir_>/pipelines-<vendor>-<device>.bin
+// at teardown and handed back to vkCreatePipelineCache at the next start when its header (vendor, device,
+// pipelineCacheUUID: driver version) matches this GPU. A foreign or truncated file is ignored, never fatal.
+void VulkanDevice::createPipelineCache() {
+    std::vector<char> data;
+    if (!cacheDir_.empty()) {
+        char name[64];
+        std::snprintf(name, sizeof name, "/pipelines-%04x-%04x.bin", gpuProps_.vendorID, gpuProps_.deviceID);
+        pipelineCachePath_ = cacheDir_ + name;
+        if (std::FILE* f = std::fopen(pipelineCachePath_.c_str(), "rb")) {
+            std::fseek(f, 0, SEEK_END);
+            const long size = std::ftell(f);
+            std::fseek(f, 0, SEEK_SET);
+            if (size > 32 && size < (long(512) << 20)) {
+                data.resize(size_t(size));
+                if (std::fread(data.data(), 1, data.size(), f) != data.size()) data.clear();
+            }
+            std::fclose(f);
+        }
+        // VkPipelineCacheHeaderVersionOne: length, version, vendorID, deviceID, pipelineCacheUUID[16].
+        if (data.size() >= 32) {
+            uint32_t h[4];
+            std::memcpy(h, data.data(), sizeof h);
+            if (h[0] < 32 || h[1] != 1u || h[2] != gpuProps_.vendorID || h[3] != gpuProps_.deviceID ||
+                std::memcmp(data.data() + 16, gpuProps_.pipelineCacheUUID, VK_UUID_SIZE) != 0) {
+                std::fprintf(stderr, "[gfx] Vulkan pipeline cache %s: other GPU or driver, rebuilt\n", pipelineCachePath_.c_str());
+                data.clear();
+            }
+        } else data.clear();
+    }
+    auto pc = vkStruct<VkPipelineCacheCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
+    pc.initialDataSize = data.size();
+    pc.pInitialData = data.empty() ? nullptr : data.data();
+    if (vkCreatePipelineCache(device_, &pc, nullptr, &pipelineCache_) != VK_SUCCESS && !data.empty()) {
+        pc.initialDataSize = 0; pc.pInitialData = nullptr;   // the driver refused the blob: start empty
+        data.clear();
+        vkCreatePipelineCache(device_, &pc, nullptr, &pipelineCache_);
+    }
+    buildStats_.cacheBytesLoaded = data.size();
+    if (!data.empty())
+        std::fprintf(stderr, "[gfx] Vulkan pipeline cache: %.1f KB from %s\n", double(data.size()) / 1024.0, pipelineCachePath_.c_str());
+}
+
+void VulkanDevice::savePipelineCache() {
+    if (pipelineCachePath_.empty() || !pipelineCache_ || !healthy_) return;
+    size_t size = 0;
+    if (vkGetPipelineCacheData(device_, pipelineCache_, &size, nullptr) != VK_SUCCESS || size < 32) return;
+    std::vector<char> data(size);
+    if (vkGetPipelineCacheData(device_, pipelineCache_, &size, data.data()) != VK_SUCCESS) return;
+    data.resize(size);
+    const std::string tmp = pipelineCachePath_ + ".tmp";
+    std::FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    const bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    if (std::fclose(f) != 0 || !ok) { std::remove(tmp.c_str()); return; }
+    std::remove(pipelineCachePath_.c_str());   // Windows rename does not replace
+    if (std::rename(tmp.c_str(), pipelineCachePath_.c_str()) != 0) std::remove(tmp.c_str());
+}
+
 bool VulkanDevice::init(const VulkanWindow& window, std::string& error) {
     window_ = window;
     if (!loadLoader()) { error = "Vulkan: loader not found"; return false; }
@@ -326,8 +386,7 @@ bool VulkanDevice::init(const VulkanWindow& window, std::string& error) {
     info_.name = std::string("Vulkan ") + gpuProps_.deviceName + " / " + std::to_string(VK_API_VERSION_MAJOR(gpuProps_.apiVersion)) + "." +
                  std::to_string(VK_API_VERSION_MINOR(gpuProps_.apiVersion)) + "." + std::to_string(VK_API_VERSION_PATCH(gpuProps_.apiVersion));
 
-    auto pc = vkStruct<VkPipelineCacheCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
-    vkCreatePipelineCache(device_, &pc, nullptr, &pipelineCache_);
+    createPipelineCache();
     std::vector<VkDescriptorSetLayoutBinding> b;
     for (int i = 0; i < kUniformSlots; ++i)
         b.push_back({uint32_t(i), VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
@@ -498,6 +557,7 @@ void VulkanDevice::destroyDeviceObjects() {
     }
     vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
     vkDestroyDescriptorSetLayout(device_, setLayout_, nullptr);
+    savePipelineCache();
     vkDestroyPipelineCache(device_, pipelineCache_, nullptr);
     memory_.shutdown();
     vkDestroyDevice(device_, nullptr);
@@ -1374,9 +1434,40 @@ void VulkanDevice::endFrame() {
 
 namespace aiverse::gfx {
 
+namespace {
+// Per-user cache folder for windowed desktop devices (the first launch compiles every GLSL program
+// and builds every pipeline; later launches load both): AIVERSE_VK_CACHE_DIR (or "off"), else
+// %LOCALAPPDATA%\AIVERSE\vk-cache on Windows, $XDG_CACHE_HOME/aiverse/vk-cache or ~/.cache/aiverse/vk-cache.
+// The SPIR-V entries live in a sub-folder named after the shader translator build, so a changed
+// translator never reads programs it did not write.
+std::string defaultVulkanCacheDir() {
+    if (const char* e = std::getenv("AIVERSE_VK_CACHE_DIR"); e && *e)
+        return std::string(e) == "off" || std::string(e) == "0" ? std::string() : std::string(e);
+#ifdef _WIN32
+    if (const char* l = std::getenv("LOCALAPPDATA"); l && *l) return std::string(l) + "\\AIVERSE\\vk-cache";
+#else
+    if (const char* x = std::getenv("XDG_CACHE_HOME"); x && *x) return std::string(x) + "/aiverse/vk-cache";
+    if (const char* h = std::getenv("HOME"); h && *h) return std::string(h) + "/.cache/aiverse/vk-cache";
+#endif
+    return {};
+}
+}
+
 std::unique_ptr<Device> createVulkanDevice(const VulkanWindow& window, std::string* error) {
     auto d = std::make_unique<vk::VulkanDevice>();
-    if (!window.shaderCacheDir.empty()) vk::setShaderCacheDir(window.shaderCacheDir);
+    std::string cacheDir = window.shaderCacheDir;
+    const bool desktopDefault = cacheDir.empty() && window.kind != VulkanWindow::Kind::None &&
+                                window.kind != VulkanWindow::Kind::Android;
+    if (desktopDefault) cacheDir = defaultVulkanCacheDir();
+    if (!cacheDir.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(cacheDir, ec);
+        if (ec) cacheDir.clear();
+    }
+    if (!cacheDir.empty()) {
+        d->setPipelineCacheDirectory(cacheDir);
+        vk::setShaderCacheDir(desktopDefault ? cacheDir + "/spv-" + vk::shaderTranslatorBuildId() : cacheDir);
+    }
     std::string err;
     if (!d->init(window, err)) { if (error) *error = err; return nullptr; }
     return d;

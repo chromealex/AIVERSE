@@ -36,7 +36,7 @@ inline bool equivalentGpuMaterial(const Model& ma, const Material& a,
     auto state = [](const Material& m) {
         return std::tie(m.shading, m.alpha, m.alphaCutoff, m.doubleSided,
             m.vertexOcclusion, m.backOcclusion, m.vertexColors,
-            m.castShadow, m.receiveShadow, m.transparent,
+            m.castShadow, m.receiveShadow, m.transparent, m.coverageFringe,
             m.team, m.teamStrength, m.normalScale, m.occlusionStrength,
             m.baseColor.x, m.baseColor.y, m.baseColor.z, m.baseColor.w,
             m.metallic, m.roughness, m.emissive.x, m.emissive.y,
@@ -81,7 +81,7 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
     }
     u(uint32_t(m.shading)); u(uint32_t(m.alpha)); f(m.alphaCutoff);
     for (bool b : {m.doubleSided, m.vertexOcclusion, m.backOcclusion,
-                   m.vertexColors, m.castShadow, m.receiveShadow, m.transparent}) u(b);
+                   m.vertexColors, m.castShadow, m.receiveShadow, m.transparent, m.coverageFringe}) u(b);
     u(uint32_t(m.team)); f(m.teamStrength);
     f(m.normalScale); f(m.occlusionStrength);
     f(m.baseColor.x); f(m.baseColor.y); f(m.baseColor.z); f(m.baseColor.w);

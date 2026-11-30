@@ -414,7 +414,7 @@ class RoomContext:
         return self._M(scene, key)
 
     def add(self, name, mesh, material, u=0.0, y=0.0, v=0.0, yaw=0.0, collide=True, emissive=False):
-        """Add a mesh: collide=True -> museum.gltf (walk collision + shadow caster), else detail.gltf.
+        """Add a mesh: collide=True -> museum.gltf (walk collision + shadow caster), else detail.gltf (inside a hall: its streamed detail_<hall>.gltf, also a caster and collider; emissive surfaces never cast).
         emissive=True puts it under the room's light switch."""
         scene = self._arch if collide else self._detail
         full = f"{self.hall['id']}_{name}"
@@ -439,7 +439,8 @@ class RoomContext:
         """Extra scene.json model entry (path relative to the scene folder), placed at hall-local
         (u, y, v). renderbench model entries support only "translation" and "scale" (no rotation):
         author the asset already facing the hall's forward axis (hall["forward"]) or bake the yaw.
-        Set "bake": False for draw-only or animated models (only museum.gltf collides)."""
+        Set "bake": False for draw-only or animated models (museum.gltf and the halls' streamed detail
+        cells collide)."""
         e = dict(entry)
         e.setdefault("translation", self.local(u, y, v))
         self._models.append(e)
@@ -500,6 +501,7 @@ def build(with_strata=True):
     blocks_studs = mt.concrete_panels("studs", "blocks_studs")   # domed chrome caps
     scuff, walkway = mt.scuff_decal(), mt.walkway_decal()        # wear lives in decals, placed where people walk
     grass_tex, paving, paving_n = mt.ground_tiles()
+    roof_tex = mt.roof_deck()                                   # dry roof concrete with a few rain puddles
     # Light wear on handled things only: bench tops (few marks, clustered), brushed steel rail.
     apply_wear(wood[0], wood[1], wood[2], seed=12, count=45, rough_add=0.2, light=0.08, depth=2, dents=8, length=(0.01, 0.08), width=(0.6, 1.2))
     apply_wear(None, brush[0], brush[1], seed=13, count=120, rough_add=0.15, depth=1.5, length=(0.01, 0.08), width=(0.6, 1.0))
@@ -518,6 +520,7 @@ def build(with_strata=True):
             "walkway": lambda: s.mat("WearWalkway", (1, 1, 1), 0, 0.7, albedo=walkway, blend=True),
             "frame": lambda: s.mat("DoorFrame", (0.11, 0.105, 0.1), 0.6, 0.38),
             "meadow": lambda: s.mat("Meadow", (0.42, 0.5, 0.3), 0, 0.95, albedo=grass_tex),
+            "roof": lambda: s.mat("RoofConcrete", (1, 1, 1), 0, 1, albedo=roof_tex[0], ormt=roof_tex[1], normal=roof_tex[2], nscale=1.0),
             "paving": lambda: s.mat("Paving", (1, 1, 1), 0, 0.8, albedo=paving, normal=paving_n, nscale=0.7),
             "switch": lambda: s.mat("SwitchPlate", (0.86, 0.85, 0.82), 0, 0.35),
             "star": lambda: s.mat("DarkRoomStar", (0.02, 0.02, 0.02), 0, 1, emissive=[0.75, 0.82, 1.0], strength=2.5),
@@ -564,7 +567,7 @@ def build(with_strata=True):
     arch.add("DrumWall", A.drum(), shell_m("blocks"))
     slab, roof_deck, parapets = A.roof()
     arch.add("RoofUnderside", slab, shell_m("blocks"))
-    arch.add("RoofDeck", roof_deck, M(arch, "floor"))
+    arch.add("RoofDeck", roof_deck, M(arch, "roof"))
     arch.add("RoofParapets", parapets, M(arch, "blocks"))
     r = A.ramp()
     arch.add("RampDeck", r["deck"], M(arch, "floor"))
@@ -657,7 +660,8 @@ def build(with_strata=True):
         shell, fl, ce = A.hall_interior(th, fy, u1, back_door=back)
         wall_m = "blocksDark" if name in ("light", "strata") else ("white" if name == "gi" else "blocksStuds")
         arch.add(f"Hall_{name}_Walls", shell, shell_m(wall_m))
-        arch.add(f"Hall_{name}_Floor", fl, M(arch, "mirror" if name == "glass" else ("white" if name == "gi" else "floor")))
+        # Owner 2026-11-30: no mirror floors (hall 4 too: its wall mirror and glass carry the reflections).
+        arch.add(f"Hall_{name}_Floor", fl, M(arch, "white" if name == "gi" else "floor"))
         arch.add(f"Hall_{name}_Ceiling", ce, shell_m("white" if name == "gi" else "blocks"))
         # Sign on the atrium wall next to the door (+v side), facing the centre.
         a = th + (DOOR_W / 2 + 1.7) / R_OUT
@@ -719,7 +723,9 @@ def build(with_strata=True):
             arch.add("TallBlock", box(1.6, 3.0, 1.6), M(arch, "white"), W(19.0, 1.5, -1.8), yaw0 + 18)
             arch.add("ShortBlock", box(1.6, 1.5, 1.6), M(arch, "white"), W(16.4, 0.75, 1.6), yaw0 - 17)
             detail.add("GiSphere", ms.sphere(0.55, 40, 20), M(detail, "ceramic"), W(15.0, 0.55, -2.0), 0)
-            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=160))
+            # 208 px faces: the tall block's shadow falls far across the red wall (grazing, magnified
+            # texels); the static light grid budget (museum_check.py) still holds.
+            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=208))
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
 
         if name == "glass":
@@ -934,7 +940,11 @@ def build(with_strata=True):
                          "emissive": [{"model": f, "node": n} for f, n in sorted(room_nodes.get(hall["id"], ()))], "on": True})
 
     tris_arch = arch.write(OUT / "museum.gltf")
-    split_detail_by_hall(detail)          # streaming: per-hall detail_<hall>.gltf, cells in STREAM_CELLS
+    moved = split_detail_by_hall(detail)  # streaming: per-hall detail_<hall>.gltf, cells in STREAM_CELLS
+    for sw in switches:                   # emissive nodes moved with their hall: name the streamed model id
+        for e in sw["emissive"]:
+            if e.get("model") == "detail.gltf" and e.get("node") in moved:
+                e["model"] = moved[e["node"]]
     tris_detail = detail.write(OUT / "detail.gltf")
     # Surroundings: paved plaza and meadow hills to the horizon (draw-only, not collision).
     land = Scene()
@@ -969,16 +979,22 @@ def build(with_strata=True):
 
 
 def ground_snapshot():
-    """Authoring snapshot for aiverse_terraweave_vegetation: a flat 9 x 9 m bed at y = 0.30."""
-    step, cols = 50, 19                       # cm
+    """Authoring snapshot for aiverse_terraweave_vegetation: a flat 9 x 9 m bed at y = 0.30.
+    The grass must stay inside the planter (soil radius 4.30 m, see museum_arch.planter): blade roots
+    spread up to the tuft radius (24 cm) from a tuft centre and the tips sweep and lean up to ~35 cm
+    outwards, and the cover field is interpolated bilinearly between grid points. So tuft centres end
+    at `edge` (cover 0 beyond it on a 25 cm grid; interpolation adds up to one step)."""
+    step, cols = 25, 37                       # cm
     origin = -450
+    soil, tuft, sweep = 430, 24, 35
+    edge = soil - tuft - sweep - step - 10    # 336 cm: last grid point with non-zero cover
     heights, cover = [], []
     for r in range(cols):
         for c in range(cols):
             x, z = origin + c * step, origin + r * step
             heights.append(30)
             d = math.hypot(x, z)
-            cover.append(0 if d > 415 else (1000 if d > 70 else 300))
+            cover.append(0 if d > edge else (1000 if d > 70 else 300))
     patches = []
     for px in range(3):
         for pz in range(3):
@@ -1027,8 +1043,14 @@ def reflection_probes(halls):
             lo, hi, pos = frame_box(h, -reveal, size["depth"], -half, half, 0.0, size["height"], (2.5, 1.8, 0.0))
         out.append({"id": "probe-" + h["id"], "boxMin": lo, "boxMax": hi, "position": pos,
                     "blendDistance": 0.5, "resolution": 256})
+    # Roof deck: its own probe (the sky of a probe is the clear colour, PhysicalSky is not captured): the
+    # puddles reflect the sky and the parapets instead of the constant hemisphere colour.
+    out.append({"id": "probe-roof", "boxMin": [-A.R_OUT - 0.5, A.ROOF_TOP - 0.05, -A.R_OUT - 0.5],
+                "boxMax": [A.R_OUT + 0.5, A.ROOF_TOP + 40.0, A.R_OUT + 0.5],
+                "position": [0.0, round(A.ROOF_TOP + 1.7, 3), -7.6], "blendDistance": 0.3, "resolution": 256})
+    # blendDistance 0.3: the roof deck (0.4 m above the box) must not reflect the atrium interior.
     out.append({"id": "probe-atrium", "boxMin": [-A.R_OUT, 0.0, -A.R_OUT], "boxMax": [A.R_OUT, A.WALL_TOP, A.R_OUT],
-                "position": [0.0, 2.0, -5.4], "blendDistance": 0.5, "resolution": 256})
+                "position": [0.0, 2.0, -5.4], "blendDistance": 0.3, "resolution": 256})
     return out
 
 
@@ -1066,7 +1088,11 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                       "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 3.2,
                       "skyColor": [0.45, 0.55, 0.7], "skyIntensity": 0.5},
         "volumetricLight": {"enabled": True, "density": 0.05, "anisotropy": 0.65, "maxDistance": 45, "steps": 28,
-                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02},
+                            # ambientStart 30: the sky-lit haze is aerial perspective over the landscape; inside a
+                            # room (all under 30 m deep from the eye) it was a grey veil that eye adaptation lifted
+                            # (the dark room looked foggy, not dark).
+                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02,
+                            "ambientStart": 30},
         "look": {"shadowSoftness": 0.35, "shadowMapSize": 4096},
         "postfx": {
             "hdr": "on",
@@ -1077,11 +1103,22 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 # (run.command sets it for walk/tour); slow to adapt to the dark, faster back to light.
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
                  "speedDown": 2.2, "compensation": 0.0, "centerWeight": 0.4, "centerRadius": 0.45,
-                 "highlightRejection": 0.3},
+                 "highlightRejection": 0.3,
+                 # Night, the dark room and a hall with its lights off stay dark: above darkEV the eye takes
+                 # only 40 % of each further stop (PRISMA partial dark adaptation). Measured on Metal
+                 # (2026-11-30): a lit hall meters at about +3.6 EV (hall 6 portraits: x12.6 over EV 0), so
+                 # the pivot sits just below it and lit halls keep almost their exposure.
+                 "darkAdaptation": 0.6, "darkEV": 3.0},
                 # One recipe for both SSR paths: this post pass (floors, sees alpha-blended glass) and the
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
+                # Physically based (owner: "almost every surface is a mirror"): the surface G-buffer gives each
+                # pixel its own roughness / metallic - full Schlick fresnel from F0 (a dielectric floor reflects
+                # ~4 % head-on, more at grazing angles), metals tinted at full strength, roughness-dependent blur
+                # (floor 0.3..0.42 -> soft) and fade (none above roughCutoff). The recipe roughness is the floor
+                # of the blur only.
                 {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
-                 "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.1, "roughness": 0.25},
+                 "minNormalY": 0.6, "intensity": 1.0, "fresnel": 1.0, "edgeFade": 0.1, "roughness": 0.08,
+                 "surfaceGBuffer": 1, "roughCutoff": 0.7},
             ] + ([{"type": "rayTracedReflections", "mode": "hybrid", "shadowRays": True, "glass": True, "hitAo": True,
                    # The governor reads the whole frame time; the museum frame alone exceeds its default budget
                    # at 1080p, so it would switch RT off in --walk. RT itself costs ~1 ms on M3 (cost sweep).
@@ -1112,6 +1149,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
             raise SystemExit(f"room module recipe key {key!r} collides with the museum recipe")
         r[key] = value
     add_streaming(r, with_strata)
+    r["interiorVolumes"] = interior_volumes()
     return r
 
 
@@ -1152,13 +1190,15 @@ def range_hall_bounds():
 def split_detail_by_hall(detail):
     """Move every detail object standing inside a hall into that hall's own glTF (streamed with the
     hall); the rest (atrium: ramp glass, handrail LED) stays in detail.gltf, always resident, and
-    keeps only the materials and textures it still uses. Hall 6 ("range": posts, mats, signs of
+    keeps only the materials and textures it still uses. Returns {node name: streamed model id} so
+    switch emissive references name the model that really holds the node. Hall 6 ("range": posts, mats, signs of
     museum_rooms/range.py) gets its own cell too; its weapons stream with it (WalkRange::stream)."""
     halls = [(name, hall_bounds(th, fy), th, fy) for name, th, fy in HALLS]
     halls.append(("range", range_hall_bounds(), A.HALL_ANGLES[5], A.HALL_FLOORS[5]))
     clo, chi = A.corridor_bounds(0.05)
     clo[0] = round(A.CORRIDOR_U0, 3)        # from the doorway's outer face: hall 1's switch stays in hall 1
     halls.append(("corridor", (clo, chi), A.CORRIDOR_THETA, 0.0))
+    moved = {}                              # node name -> streamed model id ("detail-<hall>")
     for name, (lo, hi), th, fy in halls:
         inside = lambda t: all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
         part = Scene()
@@ -1169,6 +1209,7 @@ def split_detail_by_hall(detail):
             continue
         file = f"detail_{name}.gltf"
         part.write(OUT / file)
+        moved.update((obj[0], f"detail-{name}") for obj in part.objects)
         door = to_world(ROOM_U0 - 0.35, fy, 0, th) if name != "corridor" else to_world(A.CORRIDOR_U0, 0.0, 0.0, th)
         STREAM_CELLS.append((name, f"detail-{name}", file, (lo, hi), (door, to_world(-1, 0, 0, th))))
     in_any_hall = lambda t: any(all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3)) for _, (lo, hi), _, _ in halls)
@@ -1178,6 +1219,42 @@ def split_detail_by_hall(detail):
             _copy_object(rest, detail, obj)
     detail.images, detail.textures, detail.materials, detail.mat_index, detail.objects = \
         rest.images, rest.textures, rest.materials, rest.mat_index, rest.objects
+    return moved
+
+
+def _interior(theta, u0, u1, v0, v1, y0, y1, door, radius, sky):
+    """One renderer interior volume (engine/render/InteriorVolumes.h) over the hall-local box u0..u1, v0..v1,
+    y0..y1 (walls and slabs included), doorway at hall-local `door` (u, y, v)."""
+    c = to_world((u0 + u1) / 2, (y0 + y1) / 2, (v0 + v1) / 2, theta)
+    return {"center": [round(x, 3) for x in c], "halfSize": [round((u1 - u0) / 2, 3), round((y1 - y0) / 2, 3), round((v1 - v0) / 2, 3)],
+            "yawDegrees": round(math.degrees(theta), 4), "skyVisibility": sky, "blend": 0.25,
+            "portal": {"point": [round(x, 3) for x in to_world(door[0], door[1], door[2], theta)], "radius": radius}}
+
+
+def interior_volumes():
+    """Rooms that see no open sky: the renderer's hemisphere ambient is occluded inside them (owner: a hall with
+    its lights off was evenly lit, the dark room was not dark) and let in again near the doorway. Indirect light
+    of the dynamic GI and the baked grid is unchanged. Boxes take the walls and slabs (0.25 m) but stop at the
+    door face, so the atrium side of the drum is untouched."""
+    wall = 0.25
+    out = []
+    for i, (name, th, fy) in enumerate(HALLS + [("anim", A.HALL_ANGLES[5], A.HALL_FLOORS[5])]):
+        u1, hv, hh = R_W + A.HALL_DEPTH[i], A.HALL_HALF[i], A.HALL_HEIGHT[i]
+        door = (ROOM_U0 - 0.35, fy + DOOR_H * 0.5, 0.0)
+        out.append(_interior(th, ROOM_U0 - 0.2, u1 + wall, -hv - wall, hv + wall, fy - wall, fy + hh + wall, door, 5.0, 0.02))
+    # Light corridor behind hall 1 (own door in hall 1's back wall): closed, lit by its moving lights.
+    lo, hi = A.corridor_bounds(0.05)
+    out.append(_interior(A.CORRIDOR_THETA, A.CORRIDOR_U0, hi[0] + wall, lo[2] - wall, hi[2] + wall, lo[1] - wall, hi[1] + wall,
+                         (A.CORRIDOR_U0, 1.5, 0.0), 3.0, 0.02))
+    # Dark room (eye adaptation): the dog-leg corridor and the room, no sky at all; a short reach at the door.
+    th = A.DARK_THETA
+    au0, au1, av0, av1 = A.DARK_A
+    bu0, bu1, bv0, bv1 = A.DARK_B
+    ru0, ru1, rv0, rv1 = A.DARK_ROOM
+    door = (au0, A.DARK_DOOR_H * 0.5, 0.0)
+    out.append(_interior(th, au0 + 0.15, max(au1, bu1) + wall, av0 - wall, bv1, -wall, A.DARK_H + wall, door, 2.0, 0.0))
+    out.append(_interior(th, ru0 - wall, ru1 + wall, rv0 - wall, rv1 + wall, -wall, A.DARK_ROOM_H + wall, door, 2.0, 0.0))
+    return out
 
 
 def add_streaming(r, with_strata):
@@ -1186,10 +1263,19 @@ def add_streaming(r, with_strata):
     content is resident before it can be seen through the door from the ramp or the atrium."""
     cells = []
     for name, model_id, file, (lo, hi), (door, normal) in STREAM_CELLS:
-        r["models"].append({"id": model_id, "path": file, "bake": False})
+        # "bake": the hall's exhibits cast the baked point shadows, occlude GI and collide in walk mode
+        # (renderbench reads their CPU geometry once at start: apps/renderbench/StreamedStaticGeometry.h);
+        # drawing still streams with the cell. Lamp bulbs / LEDs / lit signs (emissive) are not casters.
+        r["models"].append({"id": model_id, "path": file, "bake": True})
+        # releaseBehind false: the portal plane only gates requests; a resident hall is released by box
+        # distance alone (the halls are stacked on shared door planes: stepping or turning near a plane
+        # must never release and re-publish one). releaseDelaySeconds: the release condition holds 6 s
+        # without a break first (no churn while walking along a threshold).
         cells.append({"id": f"hall-{name}", "bounds": {"min": lo, "max": hi},
-                      "portal": {"point": [round(x, 3) for x in door], "normal": [round(x, 3) for x in normal]},
-                      "prefetchDistance": 26, "unloadDistance": 34, "minResidentSeconds": 3, "models": [model_id]})
+                      "portal": {"point": [round(x, 3) for x in door], "normal": [round(x, 3) for x in normal],
+                                 "releaseBehind": False},
+                      "prefetchDistance": 26, "unloadDistance": 34, "minResidentSeconds": 3,
+                      "releaseDelaySeconds": 6, "models": [model_id]})
     if with_strata:
         th, fy = HALLS[4][1], HALLS[4][2]
         cell = next((c for c in cells if c["id"] == "hall-strata"), None)
@@ -1198,9 +1284,12 @@ def add_streaming(r, with_strata):
             cell = {"id": "hall-strata", "bounds": {"min": lo, "max": hi},
                     "portal": {"point": [round(x, 3) for x in to_world(ROOM_U0 - 0.35, fy, 0, th)],
                                "normal": [round(x, 3) for x in to_world(-1, 0, 0, th)]},
-                    "minResidentSeconds": 3, "models": []}
+                    "minResidentSeconds": 3, "releaseDelaySeconds": 6, "models": []}
             cells.append(cell)
         cell.update(geometryScene=True, prefetchDistance=30, unloadDistance=38)   # ~1.4 M triangles: start earlier
+        # The halls are stacked on one door plane: from hall 1 or 3 (below) this hall is behind its
+        # portal. Keep it resident by distance there instead of releasing and publishing it again.
+        cell["portal"]["releaseBehind"] = False
     # Room modules' own models (museum_rooms/<id>.py data.streamModelIds, added with ctx.model) stream
     # with their hall's cell.
     names = {v: k for k, v in HALL_IDS.items()}
@@ -1210,7 +1299,9 @@ def add_streaming(r, with_strata):
         if ids and cell is not None:
             cell["models"] += [i for i in ids if i not in cell["models"]]
     if cells:
-        r["streaming"] = {"enabled": True, "lookaheadSeconds": 1.5, "publishPerFrame": 1, "cells": cells}
+        # Owner thread per frame: one publish, sliced uploads up to 8 MB / 2 ms (BenchStreaming.h).
+        r["streaming"] = {"enabled": True, "lookaheadSeconds": 1.5, "publishPerFrame": 1,
+                          "uploadBudgetMB": 8, "ownerBudgetMs": 2, "cells": cells}
 
 
 TOUR_ORDER = ["Atrium", "Oculus", "DarkRoom", "Hall1-Materials", "Ramp", "Hall2-Luma", "Landing-Hall3", "Hall3-GI",

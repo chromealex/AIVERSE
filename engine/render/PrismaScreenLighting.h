@@ -54,6 +54,7 @@ public:
     // Shadow PCSS temporal tap rotation is allowed only with this wrapper's
     // actual legacy history path. Canonical temporal does not inherit it.
     bool temporalShadowResolve() const override { return running_ && legacyTemporal_; }
+    bool temporalColorResolve() const override { return post_ && post_->temporalColorResolve(); }
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     // Shared surface G-buffer: forwarded to the wrapped Prisma (its SSR is the consumer).

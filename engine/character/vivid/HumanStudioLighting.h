@@ -54,6 +54,33 @@ inline void applyHumanStudioLighting(render::Renderer3D& renderer,const HumanStu
  renderer.lights.setQuality(render::LightQuality::High);
  for(size_t i=0;i<p.lights.size();++i){auto light=p.lights[i];light.pos=foot+rotate(light.pos)*height;light.radius*=height;light.intensity*=settings.gain;light.key=uint32_t(0x564900+i);renderer.lights.add(light);}
 }
+// The same rig for a scene that cannot hand its sun and classic point lights to one person (a museum hall
+// with a baked light grid, several people): world point lights per person, published by the host as
+// dynamic (Luma) sources. The directional key becomes a broad soft point light keyDistance x height from
+// the head along keyDirection; every light is scaled so that its irradiance at the head matches the studio
+// rig (window^2 / (1 + d^2) falloff of the grid / Luma lights). yawRadians turns the rig with the person
+// (model +Z = face), on top of settings.rotation. Index 0 = key, 1..3 = the preset's lights.
+struct HumanStudioPointLight {render::float3 position,color;float intensity=0,radius=1,sourceRadius=0;};
+inline std::array<HumanStudioPointLight,4> humanStudioPointLights(const HumanStudioLighting& settings,render::float3 foot,
+                                                                  float height,float yawRadians,float keyDistance=1.6f){
+ const auto& p=settings.rig();const float h=std::max(.01f,height),a=settings.rotation*.01745329252f+yawRadians;
+ auto rotate=[&](render::float3 v){return render::float3{std::cos(a)*v.x+std::sin(a)*v.z,v.y,-std::sin(a)*v.x+std::cos(a)*v.z};};
+ const render::float3 head=foot+render::float3{0,.93f*h,0};
+ auto match=[&](HumanStudioPointLight& l,float atHead){   // same irradiance at the head under window^2/(1+d^2)
+  const render::float3 d=l.position-head;const float d2=render::dot(d,d),w=1-std::min(d2/(l.radius*l.radius),.99f);
+  l.intensity=atHead*(1+d2)/(w*w);};
+ std::array<HumanStudioPointLight,4> out{};
+ out[0].position=head+render::normalize(rotate(p.keyDirection))*(keyDistance*h);out[0].color=p.keyColor;
+ out[0].radius=2.5f*keyDistance*h;out[0].sourceRadius=.25f*h;match(out[0],p.key*settings.gain);
+ for(size_t i=0;i<p.lights.size();++i){
+  auto& l=out[i+1];const auto& s=p.lights[i];
+  l.position=foot+rotate(s.pos)*h;l.color=s.color;l.radius=s.radius*h;l.sourceRadius=.12f*h;
+  const render::float3 d=l.position-head;const float d2=render::dot(d,d),r2=l.radius*l.radius;
+  const float raster=d2<r2?(1-d2/r2)*(1-d2/r2):0;   // the studio's classic point light at the head
+  match(l,s.intensity*settings.gain*raster);
+ }
+ return out;
+}
 // Call once per presented view after lighting setup. Coverage includes the
 // renderer fitting margin and the diagonal of our fixed character-stage box.
 inline void updateHumanStudioShadows(render::Renderer3D& renderer,

@@ -449,7 +449,7 @@ void main() {
     vec3 diffuse = clamp(material.rgb, 0.0, 1.0) * (1.0 - clamp(material.a, 0.0, 1.0));
     if (u_options.w < 0.5 && all(lessThanEqual(diffuse, vec3(0.0)))) return;
     ivec2 size = textureSize(tex0, 0);
-    vec2 uv = texUv * vec2(size) - 0.5;
+    vec2 uv = v_uv * vec2(size) - 0.5;   // direct light texels follow the projected uv (MSL twin)
     ivec2 base = ivec2(floor(uv));
     vec2 f = fract(uv);
     vec3 accumulated = vec3(0.0);

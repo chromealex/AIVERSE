@@ -1,0 +1,99 @@
+{
+ "_comment": "Companion source maps of the museum MetaHumans (textures the GLBs do not embed: teeth, cavity, hair/brow/beard coverage atlases, lash coverage, cloth AO/detail). Fetched by tools/renderbench/museum_metahumans.py from the pinned commit, every file SHA-256 checked; never committed. Converter tooling MIT (c) 2026 smorchj; MetaHuman content (c) Epic Games, Inc.",
+ "repository": "creategamecharacters/metahuman-to-glb",
+ "commit": "5faa13fbfccefb3a194943433f6dd42ef6195d00",
+ "url": "https://raw.githubusercontent.com/{repository}/{commit}/{path}/{file}",
+ "characters": {
+  "ada": {
+   "path": "docs/characters/ada",
+   "files": {
+    "textures/BodyBaseColor.png": "1615cbaaed557703d033795b3ba643b9557e2e57b8bf6dd6e4273837d3fcefa6",
+    "textures/Eyebrows_M_Thin_CardsAtlas_Attribute.png": "f48e46fa9036e66d3a1ee5dc0284979cb1f4223eb49c4b437f10007fa4c8d223",
+    "textures/Eyebrows_M_Thin_CardsAtlas_Tangent.png": "ae0f7e568b3f567e9a9f858a8dc65f10fbdb8ad09b3dbf1aa31b426fc563108f",
+    "textures/Eyelashes_L_SlightCurl_Coverage.png": "2d0314305151853947b960e916a67bbfb8173761c9c6744d98b285e384ba2057",
+    "textures/FaceCavity_MAIN.png": "77e4593edc6540204bfbb9936201a0194f0e8b3c618287359fbbe4dd1b71f9f2",
+    "textures/FaceColor_MAIN.png": "1bd64f72a3f5b8215b445bea55c6120f72fc937aff0558c9abceb3254b111b51",
+    "textures/FaceNormal_MAIN.png": "2402de05436d8d7d794c89e1403d4a705fd00556ff16502c30ead0ae9fcf6c17",
+    "textures/FaceRoughness_MAIN.png": "0e1eb0690076973b6a598a95ad9852317fd723938cca054dd544f1a19393e1d3",
+    "textures/Hair_S_Coil_CardsAtlas_Attribute.png": "f92a92551dbaa9c9bf34b30545456604cae559f7ec84ad040f54abd542784341",
+    "textures/Hair_S_Coil_CardsAtlas_Tangent.png": "c4e33ef7083d7d952a1966dcf167afc025ed4e33b5c26ab50c7c1e6632ec9f48",
+    "textures/T_Iris_A_M.png": "566b231154d2ec85c1c4e94d4c7028418a94af60bf701b98d0d53e8a94d0e32c",
+    "textures/T_Teeth_BaseColor_Baked.png": "18406eb073f27ec9423986e6d3e79b5350b0b60c9b53176e8c16c170ebb0aa6a",
+    "textures/T_Teeth_Normal_Baked.png": "ddd2ead49f3eaf26dd34bf104999edb0994ba1ec45dfe30c7083c641b792ef8e",
+    "textures/T_Teeth_Specular_Baked.png": "e950fdb4fc114eadaafdccea867030ec7ee14fd8aaf13b71fcb97842c91e5077",
+    "textures/T_Teeth_mouthOcc.png": "0541c5e5a1f2901cf99bfdf373bddfa9f7dd0c28ea9ca76e0d252d7e3e08afa6",
+    "textures/btm_slacks_AO.png": "10fd6d834f2014996ee57523a6ebd0ecdbf51a039bf89b00330be44f2592d397",
+    "textures/btm_slacks_Mask.png": "18fd6d5f694a2f9229e6d3f08c1c5ee77ce6424ca5475ccb3ffedf8aef49d7ed",
+    "textures/btm_slacks_N.png": "b58636cfaf49d0902f2900292ed7affeb82ee135e90cb4858712dcf2377ceaa8",
+    "textures/f_top_shirt_AO.png": "5f698c62539a7f8c184d8febebdc69bd90fe2ee61593001da06b3831013abebc",
+    "textures/f_top_shirt_Mask.png": "0d29e21b681ab2943829516dbaf584452e14ed7675ba464c4103b035eb22ebc9",
+    "textures/f_top_shirt_N.png": "6284c6ae07651deb4651ea5acafe2a32f94b3df0d41d43b0f9b8792afc5a8bd7",
+    "textures/female_body_cavity_map.png": "2f44619bccdc87b9e81fd04ab3a2400c7bb4d6ab0190dbb8ac2efa4efb42bf1e",
+    "textures/female_body_normal_map.png": "3841c110c5450534395e91d5b9cd1003cc4fdebb14a54345bf6450f4106429f1",
+    "textures/female_body_roughness_map.png": "6dc277ac7171be615c76ca0ffe7a721b2f0692c07b51120a0e28824da4c685ad",
+    "textures/macro_heather_04_Vertical.png": "396b7b2d3458f21e3b58374bf0944416a9926d734ce691f5fcc7f016f779c76d",
+    "textures/micro_weave_denim_diffuse.png": "8a95c763dda892f2187dc6e62fcf77e0fb993f5736d62d2029096532e9cba48e",
+    "textures/shs_flats_AO.png": "bc131a74b4d50c4dcf09f851b0720889622ecc3e805ff195708b99f79bac7e1a",
+    "textures/shs_flats_Mask.png": "b619b1cfe1eb487180a7d2d75db08a06d72ee786476430b4c0ec50fb81ec2f74",
+    "textures/shs_flats_N.png": "98111184ee9123a56fb165b9e7c48c8e846a11dec0c236a37411e671210c16ce"
+   }
+  },
+  "taro": {
+   "path": "docs/characters/taro",
+   "files": {
+    "textures/BodyBaseColor.png": "38a139f05f1a0f368d291528db4bdd0cdcff2e09dbbbd7bd20f2b9d5e835e5f8",
+    "textures/Eyebrows_L_Scraggly_CardsAtlas_Attribute.png": "9e05b75b2e83dc8bf2ed75cb25c577b3c308c02e50a2ad94f7e58b15ef04e618",
+    "textures/Eyebrows_L_Scraggly_CardsAtlas_Tangent.png": "afa87f22c938b7ec0fb47ad01dd0b9d8d85f3e0ecee29b056302518b7441af9d",
+    "textures/Eyelashes_S_Sparse_Coverage.png": "3687a143a53a52a6e27ef8891dc3cedc18d70dd6fa863010b81ab8c678061d91",
+    "textures/FaceCavity_MAIN.png": "711582874484628c2ba03ebfe2e766ebad7bd1ce615947dd0a37b93352f8f882",
+    "textures/FaceColor_MAIN.png": "1c7b75249d5b5f13bd5392f2d062fa3fb4c02831939e3a28604fdac3ea01eb18",
+    "textures/FaceNormal_MAIN.png": "f9b94ba1e17c47a4910b6c8b2317fc858c97480c4d1b4a89425411c0fb9fc1b7",
+    "textures/FaceRoughness_MAIN.png": "0e1eb0690076973b6a598a95ad9852317fd723938cca054dd544f1a19393e1d3",
+    "textures/Goatee_S_ChinStrap_CardsAtlas_Attribute.png": "b75d39d83aff439eaffdadcd5201b2fc94d11bb46a6bce2ef4411f844dc2ec2c",
+    "textures/Goatee_S_ChinStrap_CardsAtlas_Tangent.png": "d9de9e14138d4f7fdd09664198db3addda6cea02bfb98deef3e82e6434ec678a",
+    "textures/Hair_M_SideSweptFringe_CardsAtlas_Attribute.png": "7d303be7529dbf586285b060422c6208289c17f610908f774c999f084873936b",
+    "textures/Hair_M_SideSweptFringe_CardsAtlas_Tangent.png": "cf5a98399301ebc71fec4dd8467389ca5095a778c2845b47cafb7622d49d431a",
+    "textures/Mustache_L_Wavy_CardsAtlas_Attribute.png": "b75d39d83aff439eaffdadcd5201b2fc94d11bb46a6bce2ef4411f844dc2ec2c",
+    "textures/Mustache_L_Wavy_CardsAtlas_Tangent.png": "d9de9e14138d4f7fdd09664198db3addda6cea02bfb98deef3e82e6434ec678a",
+    "textures/T_Iris_A_H.png": "dd8b6e2e903a8ba60e428d27eb01f097257e797b066aca2f37ed4703ca1b96ae",
+    "textures/T_Teeth_BaseColor_Baked.png": "18406eb073f27ec9423986e6d3e79b5350b0b60c9b53176e8c16c170ebb0aa6a",
+    "textures/T_Teeth_Normal_Baked.png": "ddd2ead49f3eaf26dd34bf104999edb0994ba1ec45dfe30c7083c641b792ef8e",
+    "textures/T_Teeth_Specular_Baked.png": "e950fdb4fc114eadaafdccea867030ec7ee14fd8aaf13b71fcb97842c91e5077",
+    "textures/T_Teeth_mouthOcc.png": "0541c5e5a1f2901cf99bfdf373bddfa9f7dd0c28ea9ca76e0d252d7e3e08afa6",
+    "textures/btm_jeans_nrm_AO.png": "8aa1de47fda13e30d5bd3a3ca04a2e2d607289dc60c836573070ac2c49b4b501",
+    "textures/btm_jeans_nrm_Mask.png": "9cbc1b31925d9ea5daaf494c08c08b0c4c09e37cbd1e595418de3defb3e4387a",
+    "textures/btm_jeans_nrm_N.png": "33d81647935248b68fad95f4bb6fff90e81fee1285cca12307e9a7cf8f5033f7",
+    "textures/btm_jeans_nrm_roughness_mask.png": "d1e0b89a2178495253ce571ab5f7471c6e0d9c50c2f020b05511c01b023912e7",
+    "textures/macro_heather_04.png": "fcd71d96227cfc7b06471f7b4eff855993ec5301361f9536470de49958cf764a",
+    "textures/male_body_cavity_map.png": "02b4e62d236f23b27e83d47d8cc53399850d9685de210a3731616e2c85f4d7c2",
+    "textures/male_body_normal_map.png": "a76c0c5c4c87f4a8c9aeeef3a5ae50feefd2e7f3bc857699a30b494fe067f94c",
+    "textures/male_body_roughness_map.png": "6dc277ac7171be615c76ca0ffe7a721b2f0692c07b51120a0e28824da4c685ad",
+    "textures/micro_doubleKnit_front_AOHCA_M.png": "689018024d2ffcf42e5deea5ae0b56e4343094749e0f82dc3662784bcb1852af",
+    "textures/shs_runningshoes_AO.png": "9258d2366751768d206b53ddd0f59608348fa5eee23babe7df27efef0fc5de84",
+    "textures/shs_runningshoes_Mask.png": "bb764fb7daf4194a8b62cb0177992b852f0b253dbb3d458a919876bb3f2cce17",
+    "textures/shs_runningshoes_N.png": "c2c3f802976f52996f6dd311e13b66b0824e71c2156d6dfbc01bbc420d9e8be7",
+    "textures/top_hoodie_AO.png": "f8a0884467c1b852158528e9606cbd615952d5493d9b96cbffbc8c030e90ade9",
+    "textures/top_hoodie_Mask.png": "e760940501a005e400c61709a23d6183bb94a9ae990a742109d409f2ef929c9c",
+    "textures/top_hoodie_N.png": "9b1fc1daa89872b4cdd4cc28e8dc0adeaaf4e7ea001c88dd5f3af188a39baa46"
+   }
+  },
+  "bo": {
+   "path": "docs/5.7/characters/bo",
+   "files": {
+    "textures/Eyebrows_M_Wide_CardsAtlas_Attribute.png": "c248e48a8f092349b511eda2838c0b4cfe639fa00af807d157ee7ada92f44043",
+    "textures/Hair_S_SideSweptFringe_CardsAtlas_Attribute.png": "83c6fb3f88ef302f5a74dd3558681f97a23d27229bf5d91ff3de6ec0d5d4136d",
+    "textures/T_Eyelashes_S_Sparse_Coverage.png": "245a88bacfde8178d7e87788a040fc48e52350c9a3b8fdf2722fe5c8d395d63b"
+   }
+  },
+  "bruce": {
+   "path": "docs/5.7/characters/bruce",
+   "files": {
+    "textures/Beard_M_MuttonChops_CardsAtlas_Attribute.png": "08d19e31b5fe13bdea72858c3e9e7677dbff8c851408b7f7c999c282d7dbda13",
+    "textures/Eyebrows_M_FlatThick_CardsAtlas_Attribute.png": "cfe60915a02cf8321fabf20b017e826df1bebefe3ff5ccb3d6024a9e4a957e9f",
+    "textures/Hair_S_Casual_CardsAtlas_Attribute.png": "71dc3e62849213ff363d2f34bf15915cff0eee3932a44567e7bae091452f0c43",
+    "textures/Mustache_S_Horseshoe_CardsAtlas_Attribute.png": "5651ba88cd45e805ecf2eb695a743f254b72d529b6f47d61654a6861f033b082",
+    "textures/T_Eyelashes_S_Sparse_Coverage.png": "245a88bacfde8178d7e87788a040fc48e52350c9a3b8fdf2722fe5c8d395d63b"
+   }
+  }
+ }
+}

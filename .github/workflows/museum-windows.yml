@@ -1,0 +1,178 @@
+name: Museum Windows test build
+
+# Walkable museum demo (demos/museum) as a downloadable Windows x64 folder: renderbench --walk on
+# Vulkan (OpenGL fallback), the generated scene with the TerraWeave tree/grass, offline autoLOD chains
+# and the STRATA cook. A TEST build uploaded as a workflow artifact only: no site, no builds branch.
+# Licensed third-party content (owner decision 2026-11-30; credited on the museum plaques and in
+# THIRD-PARTY-NOTICES.txt) goes into the package, never into git: the MetaHumans (and the Sketchfab
+# weapons when uploaded) come from the private DRAFT release museum-assets-2026-11-30
+# (tools/renderbench/museum_assets_release.sh uploads them; museum_assets.py verifies the SHA-256 and lays
+# them out in the scene), the CMU walk captures from museum_mocap.py (pinned SHA-256). A missing asset is
+# logged and the museum keeps its procedural fallback for it.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['museum/windows-*']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: museum-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  # CPU-only content steps (no GPU on the runners): scene generator, offline autoLOD, TerraWeave export.
+  scene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write   # draft releases are listed / downloadable only with write access (read-only use here)
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: .github/workflows/museum-windows.yml }
+      - name: Dependencies
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build ccache
+          python -m pip install -q numpy Pillow
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: museum-scene-ccache-${{ github.sha }}
+          restore-keys: museum-scene-ccache-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.aiverse/packages/vegetation-pbr
+          key: museum-vegetation-pbr-1.0.0
+      - name: Build aiverse_terraweave_vegetation and aiverse_lod_simplify
+        run: |
+          cmake -S . -B build/scene -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_AUTOLOD=ON \
+            -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_FETCH_TEMPLATES=OFF -DAIVERSE_ASSIMP=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build/scene --target aiverse_terraweave_vegetation aiverse_lod_simplify --parallel 4
+          ccache -s
+      - name: Third-party inputs (draft release museum-assets-2026-11-30) and CMU mocap
+        env: { GH_TOKEN: '${{ github.token }}', ASSETS_TAG: museum-assets-2026-11-30 }
+        run: |
+          DL="$RUNNER_TEMP/museum-assets"; mkdir -p "$DL" out/scene
+          ID="$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq ".[] | select(.tag_name==\"$ASSETS_TAG\") | .id" | head -1 || true)"
+          if [ -n "$ID" ]; then
+            gh api "repos/${{ github.repository }}/releases/$ID/assets?per_page=100" --jq '.[] | "\(.id) \(.name) \(.size)"' > "$DL/list.txt"
+            cat "$DL/list.txt"
+            while read -r AID NAME SIZE; do
+              case "$NAME" in *.zip|*.sha256|SHA256SUMS) ;; *) continue ;; esac
+              gh api -H "Accept: application/octet-stream" "repos/${{ github.repository }}/releases/assets/$AID" > "$DL/$NAME"
+              echo "downloaded $NAME ($(stat -c %s "$DL/$NAME") of $SIZE bytes)"
+            done < "$DL/list.txt"
+            rm "$DL/list.txt"
+          else
+            echo "::warning::release $ASSETS_TAG not found (or not visible to this token): no MetaHumans / weapons, procedural fallbacks"
+          fi
+          python tools/renderbench/museum_assets.py "$DL" out/scene | tee "$DL/exports.sh"
+          sed -n 's/^export //p' "$DL/exports.sh" >> "$GITHUB_ENV"
+          python tools/renderbench/museum_mocap.py out/scene/mocap
+          echo "AIVERSE_MUSEUM_MOCAP=$PWD/out/scene/mocap" >> "$GITHUB_ENV"
+          rm -rf "$DL"
+      - name: Generate the museum scene
+        run: |
+          echo "metahumans: ${AIVERSE_MUSEUM_METAHUMANS:-none}  weapons: ${AIVERSE_MUSEUM_WEAPONS:-none}  mocap: $AIVERSE_MUSEUM_MOCAP"
+          python tools/renderbench/museum_showcase.py out/scene
+          if grep -q '"/home/\|"/tmp/' out/scene/scene.json; then echo "absolute paths in scene.json"; grep -o '"/[^"]*"' out/scene/scene.json | head; exit 1; fi
+      - name: Offline autoLOD chains (LOD gallery)
+        run: python tools/renderbench/museum_rooms/lod_gallery.py autolod out/scene --worker build/scene/aiverse_lod_simplify
+      - name: TerraWeave tree and grass export
+        run: |
+          MAT="$(python tools/pkg/aiverse_pkg.py fetch vegetation-pbr | tail -1)"
+          echo "vegetation-pbr: $MAT"
+          ARGS=(--out out/terra --catalog botanical --variants 1 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100 --ground out/scene/terra-ground.json)
+          [ -d "$MAT/textures" ] && ARGS+=(--materials "$MAT/textures")
+          build/scene/aiverse_terraweave_vegetation "${ARGS[@]}"
+          cp -R out/terra out/scene/terra
+      - name: Put the export, time of day and walk font into scene.json
+        run: |
+          cp demos/museum/time-of-day.json out/scene/time-of-day.json
+          mkdir -p out/scene/fonts && cp engine/assets/fonts/ui.ttf out/scene/fonts/ui.ttf
+          python tools/renderbench/museum_terra.py out/scene . --time-of-day time-of-day.json --font fonts/ui.ttf
+          for d in out/scene out/scene/metahumans out/scene/mocap out/scene/weapons; do [ -d "$d" ] && du -sh "$d"; done; true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: museum-scene
+          path: out/scene
+          retention-days: 3
+          compression-level: 1   # GLBs and textures are compressed already
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      CL: /MP   # cl.exe compiles the files of one project in parallel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Configure (windows-msvc preset + museum options)
+        run: >
+          cmake --preset windows-msvc -DAIVERSE_FETCH_TEMPLATES=OFF -DAIVERSE_ASSIMP=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF
+          -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_AUTOLOD=ON -DAIVERSE_VULKAN=ON
+      - name: Build aiverse_renderbench and aiverse_strata_cook
+        run: cmake --build build/windows-msvc --config Release --target aiverse_renderbench aiverse_strata_cook --parallel 4 -- /p:UseMultiToolTask=true /nologo /v:minimal
+      - name: Check the walk / range / VIVID features are compiled in
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          & $dumpbin.FullName /nologo /dependents build/windows-msvc/Release/aiverse_renderbench.exe
+          $proj = Get-Content -Raw build/windows-msvc/aiverse_renderbench.vcxproj
+          $defs = @('AIVERSE_BENCH_WALK=1','AIVERSE_BENCH_RANGE=1','AIVERSE_BENCH_VIVID=1','AIVERSE_WITH_VULKAN=1') | Where-Object { $proj.Contains($_) }
+          "compiled in: $($defs -join ', ')"
+          foreach ($d in 'AIVERSE_BENCH_WALK=1','AIVERSE_BENCH_RANGE=1','AIVERSE_BENCH_VIVID=1','AIVERSE_WITH_VULKAN=1') { if ($defs -notcontains $d) { throw "missing $d" } }
+      - name: Wait for the scene artifact
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for ($i = 0; $i -lt 90; $i++) {
+            $names = gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts[].name'
+            if ($names -contains 'museum-scene') { "scene artifact ready"; exit 0 }
+            $state = gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs" --jq '.jobs[] | select(.name=="scene") | .conclusion'
+            if ($state -and $state -ne 'success') { throw "scene job finished: $state" }
+            Start-Sleep -Seconds 20
+          }
+          throw 'scene artifact did not appear in 30 minutes'
+      - uses: actions/download-artifact@v4
+        with: { name: museum-scene, path: out/scene }
+      - name: STRATA cook (cluster hierarchy, CPU, same MSVC build as the exe)
+        run: ./build/windows-msvc/Release/aiverse_strata_cook.exe --project out/scene --scene strata.json
+      - name: Assemble AIVERSE-Museum-win64
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          "MSVC runtime: $($crt.FullName)"
+          $dlls = @(Get-ChildItem "$($crt.FullName)\*.dll" | ForEach-Object { '--dll'; $_.FullName })
+          $dlls += @(Get-ChildItem build/windows-msvc/Release/*.dll -ErrorAction SilentlyContinue | ForEach-Object { '--dll'; $_.FullName })
+          python tools/renderbench/museum_package.py --exe build/windows-msvc/Release/aiverse_renderbench.exe --scene out/scene `
+            --out dist/AIVERSE-Museum-win64 --commit $("${{ github.sha }}".Substring(0, 9)) @dlls
+          Get-ChildItem dist/AIVERSE-Museum-win64 | Format-Table Name, Length
+          Get-ChildItem dist/AIVERSE-Museum-win64/scene/strata/cooked | Format-Table Name, Length
+      - name: Smoke check (no GPU here; option parsing and scene load errors only)
+        shell: pwsh
+        run: |
+          cd dist/AIVERSE-Museum-win64
+          & .\aiverse_renderbench.exe --scene scene\scene.json --profile bogus 2>&1 | Select-Object -First 3
+          if ($LASTEXITCODE -eq 0) { throw 'expected a profile error' }
+          "exit $LASTEXITCODE (expected: profile rejected before any window opens; the exe and its DLLs load)"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIVERSE-Museum-win64
+          path: dist
+          retention-days: 14
+          compression-level: 6

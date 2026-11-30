@@ -21,6 +21,35 @@ capture; arms use the existing A-pose-aware procedural tracks to avoid
 incompatible shoulder/wrist orientations. This preview is not yet a polished
 loop or a terrain-aware foot-contact solution.
 
+## Captured walk cycle with root motion (`BvhWalkCycle.h`)
+
+`render::retargetBvhWalkCycle(motion, model, root, pelvis, bones, legs, options)` turns a captured
+BVH walk (with a rest/T-pose first frame, as in the MotionBuilder-friendly CMU conversion) into a
+looping clip for any humanoid. The caller names the bones (`BvhRetargetBone`: source joint, target
+node, the joint each bone aims at, optional left/right side pair for pelvis and chest):
+
+- **Rest alignment.** Each target bone is turned so its bind direction matches the source rest
+  pose before any motion is applied, so A-pose or relaxed-arm targets receive T-pose-relative arm
+  motion correctly (no raised arms). Target world rotation = source world rotation relative to its
+  rest pose × alignment × target bind, turned about the vertical so the clip walks along the
+  target's forward axis (from its hips).
+- **Cycle.** The most similar pair of frames one gait period apart (joint rotations, hip height and
+  vertical speed) delimits the loop; the residual is spread over the cycle so the last key equals
+  the first.
+- **Root motion.** The root travels in a straight line at the cycle's mean speed (`strideLength`
+  per cycle); sway, surge and bob stay on the pelvis. A host that moves the character by
+  `strideLength` per cycle (clip phase = distance walked / stride) keeps planted feet planted.
+- **Ground and stance lock.** The lowest contact joint (ankles, balls) is kept at its bind height
+  per frame; while a source foot is planted (slow and low) the target ankle is held with
+  `solveTwoBoneIK`, keeping the foot's world orientation. `maxStanceSlide` reports what remains.
+
+VIVID's `humanMocapWalk(model, motion)` maps MotionBuilder joint names to UE / MetaHuman names,
+retargets the first complete rig of a modular package and copies the keys by name to every other
+rig with the same bind (outfit skeleton, face skeleton), so body, garments and head never separate.
+The museum walkers use CMU trials 16_15 and 02_01 (`tools/renderbench/museum_mocap.py`; downloaded,
+SHA-256 pinned, never committed; credit on the hall 6 sign). `tests/animation/bvh_walk_cycle.cpp`
+checks the cycle, loop, heading, arm alignment, ground and knee direction on a synthetic capture.
+
 ## Generated walk cycle (prototype)
 
 `render::generateWalkCycle(model, rig, settings)` in

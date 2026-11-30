@@ -2112,3 +2112,24 @@ ARKit channels (assertion). The original `bruce.glb` is Draco-compressed and is 
   Draco GLB: offline `tools/vivid-dna-import/decompress_draco.cjs` (the importer error points to it); the real
   `bruce.glb` decodes and is part of the adapter verification samples.
 
+
+## Museum MetaHuman shading round (museum/vivid3) — 2026-11-30
+
+Imported (MetaHuman) skin now uses `ShadingModel::Skin` with the universal subsurface block (`render::Subsurface`
+preset `skin`, volume mode, mean free path in metres from `skin.scatterMm` / melanin / haemoglobin); hair cards
+get Marschner R/TRT/TT + Kajiya-Kay lobes on the sun and the dominant point/grid light, blended card fringes
+(`HumanHairFringe.h`, `Material::coverageFringe`), attribute-atlas decoding and procedural lashes; eyes get a
+dome-shaped refraction depth, sclera vessels and occlusion, environment reflection and a corneal caustic; teeth a
+baked cavity occlusion (`HumanMouth.h`); the idle face natural blinks, micro-saccades, lid rest and mild additive
+moods. SHAs, tests actually run, flicker measurements and the gap list:
+[docs/handoffs/museum-vivid-shading-2026-11-30.md](handoffs/museum-vivid-shading-2026-11-30.md). Not run: Metal.
+
+## Museum MetaHumans through Studio's package step (museum/mh-full) — 2026-11-30
+The museum loaded metahuman-to-glb GLBs WITHOUT the companion `textures/` the exports keep outside the GLB
+(teeth colour/normal/mouth occlusion, face/body cavity, hair/brow/beard coverage atlases, lash coverage, cloth
+AO/detail): white mouths, solid card hair on Bo/Bruce (25 KB `_BC_baked` stand-ins), 1×1 lashes. Studio's Ada
+package had them through `tools/vivid-dna-import/prepare_full_character.cjs` + `bake_materials.cjs`.
+`package_metahuman.cjs` runs the same baker in source units (UE names kept); the museum fetches the maps pinned
+by SHA-256 (`tools/renderbench/museum_metahuman_maps.json`) and VividHumans reads the package's
+HumanImportManifest + appearance roles, skipping the runtime duplicates (cloth bake, card re-mask, fringe twins,
+ivory tint) for baked packages. Handoff [museum-mh-full](handoffs/museum-mh-full-2026-11-30.md).

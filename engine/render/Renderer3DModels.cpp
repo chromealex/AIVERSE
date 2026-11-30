@@ -53,11 +53,14 @@ inline MaterialUniforms packGpuPbrMaterialU2(const Material& mt,bool linearEmiss
         mu.emissive[0] = mt.emissive.x * mt.emissiveStrength; mu.emissive[1] = mt.emissive.y * mt.emissiveStrength; mu.emissive[2] = mt.emissive.z * mt.emissiveStrength;
         mu.emissive[3] = std::isfinite(mt.shadowDiffusion) ? std::clamp(mt.shadowDiffusion, 0.0f, 1.0f) : 0.0f;
         mu.pbr[0] = mt.metallic; mu.pbr[1] = mt.roughness; mu.pbr[2] = mt.normalScale; mu.pbr[3] = mt.occlusionStrength;
-        mu.misc[0] = mt.alpha == AlphaMode::Mask ? mt.alphaCutoff : 0.0f;
+        // Negative = coverage fringe: a blended material that draws only the soft coverage below its
+        // cutoff (the alpha-tested twin owns the rest; hair cards, vivid::addHumanHairFringes).
+        mu.misc[0] = mt.alpha == AlphaMode::Mask ? mt.alphaCutoff :
+            (mt.alpha == AlphaMode::Blend && mt.coverageFringe && mt.alphaCutoff > 0.0f ? -std::min(mt.alphaCutoff, 1.0f) : 0.0f);
         mu.misc[1] = float(int(mt.team)); mu.misc[2] = mt.teamStrength; mu.misc[3] = (mt.vertexColors ? 1.0f : 0.0f) + (mt.vertexOcclusion ? 2.0f : 0.0f) + (mt.vertexOcclusion && mt.backOcclusion ? 4.0f : 0.0f) + (linearEmissive?8.0f:0.0f) + (linearBaseColor?16.0f:0.0f)+(bc5Normal?32.0f:0.0f);
         mu.uv0[0] = mt.uvOffset.x; mu.uv0[1] = mt.uvOffset.y; mu.uv0[2] = mt.uvScale.x; mu.uv0[3] = mt.uvScale.y;
         mu.uv1[0] = mt.uvRotation;
-        mu.uv1[1] = float(int(mt.shading));  // 0 PBR, 1 Unlit, 2 Skin, 3 Eye, 4 Hair (VIVID)
+        mu.uv1[1] = float(int(mt.shading));  // 0 PBR, 1 Unlit, 2 Skin, 3 Eye, 4 Hair, 5 Cloth (VIVID)
         const bool humanShading = mt.shading != ShadingModel::Pbr && mt.shading != ShadingModel::Unlit;
         mu.uv1[2] = mt.shading == ShadingModel::Pbr ? std::clamp(mt.sssStrength, 0.0f, 1.0f) :
             humanShading ? mt.humanProfile.x : mt.fixedShade.x;
@@ -646,8 +649,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
                         macros+="#define SG_TEXEL"+index+"(x,y) "+(metal?"tex"+slot+".read(uint2(uint(x),uint(y)))":"texelFetch(tex"+slot+",ivec2(x,y),0)")+"\n";
                     }
                     if(metal) {
-                        const auto f=source.find("fragment ");
-                        const auto at=source.find(") {",f);
+                        // The entry point starts a line ("fragment float4 fs_main("): a bare "fragment " also
+                        // matches comments, and the parameter list would then be appended to a helper inserted
+                        // before the entry (the subsurface block's aiverseSssThrough: Metal compile error).
+                        const auto f=source.find("\nfragment ");
+                        const auto at=f==std::string::npos?f:source.find(") {",f);
                         // Direct Metal graph parameters are not valid in a
                         // GPU-encoded ICB. Its fragment instead reads the
                         // same resources from IcbPbrTextures [[buffer(8)]].

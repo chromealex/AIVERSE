@@ -260,7 +260,8 @@ inline bool injectSpecularMsl(std::string& msl) {
 
 // ---- PRISMA screenSpaceReflections with the G-buffer (TEX2). The depth-reconstructed normal stays
 // the fallback per pixel (z < valid min); the G-buffer adds per-pixel roughness fade and metallic.
-// p3 = (roughFadeStart, roughCutoff, metallic weight, 1). Built from the CURRENT kSsr text so the
+// p3 = (roughFadeStart, roughCutoff, metallic weight, 1; 0 = model pixels already reflected by the forward
+// model SSR this frame: skipped). Built from the CURRENT kSsr text so the
 // recipe of the depth path is never duplicated. Empty string: anchors missing (variant disabled).
 inline const char* kSsrNormalAnchor = "vec3 N = normalize(cross(ddx, ddy));";
 inline const char* kSsrReflectanceAnchor = "float reflectance = p0.x * mix(1.0, schlick, p1.y);";
@@ -272,11 +273,21 @@ inline std::string prismaSsrBody(const std::string& ssr) {
         "\n    vec4 pxG = TEX2(uv);\n"
         "    bool pxGValid = pxG.z > 0.02;\n"
         "    if (pxGValid) N = pxOctDecode(pxG.xy);\n"
-        "    if (pxGValid && pxG.z >= p3.y) RETURN(color);");
+        "    if (pxGValid && pxG.z >= p3.y) RETURN(color);\n"
+        // p3.w < 0.5: the renderer's forward model SSR already reflected every model pixel this frame.
+        "    if (pxGValid && p3.w < 0.5) RETURN(color);");
     const size_t r = body.find(kSsrReflectanceAnchor);
     if (r == std::string::npos) return {};
     body.insert(r + std::string(kSsrReflectanceAnchor).size(),
-        "\n    if (pxGValid) reflectance = mix(reflectance, p0.x, pxG.w * p3.z) * (1.0 - smoothstep(p3.x, p3.y, pxG.z));");
+        "\n    if (pxGValid) reflectance = mix(reflectance, p0.x, pxG.w * p3.z) * (1.0 - smoothstep(p3.x, p3.y, pxG.z));"
+        // Glossy blur from the surface's own roughness (the recipe roughness is the floor): a polished
+        // floor (0.3..0.4) reflects blurred, a mirror stays sharp.
+        "\n    float pxConeR = pxGValid ? max(p2.z, pxG.z) : p2.z;");
+    const size_t cone = body.find("float cone = p2.z * p2.z * hitD * 0.5;", r);
+    const size_t fadeAt = body.find("fade *= 1.0 - 0.5 * p2.z;", r);
+    if (cone == std::string::npos || fadeAt == std::string::npos) return {};
+    body.replace(fadeAt, std::string("fade *= 1.0 - 0.5 * p2.z;").size(), "fade *= 1.0 - 0.5 * pxConeR;");
+    body.replace(cone, std::string("float cone = p2.z * p2.z * hitD * 0.5;").size(), "float cone = pxConeR * pxConeR * hitD * 0.5;");
     return body;
 }
 

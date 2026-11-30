@@ -58,6 +58,7 @@ struct PrismaStats {
     bool externalUpscaled = false, spatialUpscaled = false;
     float jitterPixelX = 0, jitterPixelY = 0;
     bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
+    bool ssrSkipsModelPixels = false; // ... and left the model pixels to the forward model SSR (PostFrame)
     // rayTracedReflections (RtReflections.h) this frame: traced = kernel dispatched + composite drawn.
     bool rtReflections = false, rtHybrid = false, rtTemporal = false, rtSsrFallback = false;
     int rtWidth = 0, rtHeight = 0;
@@ -476,6 +477,7 @@ public:
     bool linearScene() const override { return hdrFrame_; }
     // The authored "screenSpaceReflections" effect (enabled, intensity > 0) also tunes the forward SSR.
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override;
+    bool temporalColorResolve() const override { return canonicalTemporalRequested(); }
     // Shared surface G-buffer (SurfaceGBuffer.h): requested while an active screenSpaceReflections
     // effect sets surfaceGBuffer = 1 on an HDR frame; then SSR takes normal/roughness/metallic from it
     // (pixels without a model surface keep the depth-reconstructed normal).

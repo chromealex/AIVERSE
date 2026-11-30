@@ -19,6 +19,11 @@ done
 if [ -z "$K" ]; then echo "KINGSTON is not mounted or not writable - stopping (no internal-disk fallback)."; read -r -p "Enter to close"; exit 1; fi
 OUT="$K/AIVERSE-builds/material-showcase"
 BUILD="$OUT/renderbench-release"
+# One build tree per source checkout: a tree configured from another worktree would "build" that other
+# source and leave a stale binary here.
+if [ -f "$BUILD/CMakeCache.txt" ] && ! grep -qx "CMAKE_HOME_DIRECTORY:INTERNAL=$SRC" "$BUILD/CMakeCache.txt"; then
+  BUILD="$OUT/renderbench-$(basename "$SRC")"
+fi
 CAP="$OUT/museum-captures"
 mkdir -p "$OUT" "$CAP" "$OUT/tmp"
 export TMPDIR="$OUT/tmp"
@@ -35,15 +40,44 @@ exec > >(tee -a "$OUT/museum-run.log" "$HERE/run.log") 2>&1
 if [ "$(git -C "$SRC" config --get core.sparseCheckout)" = true ]; then git -C "$SRC" sparse-checkout disable || exit 1; fi
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 
-# Local MetaHuman exports for hall 6 (VIVID gallery; gitignored, never committed): Draco is decoded into
-# the KINGSTON build folder; the generator reads $AIVERSE_MUSEUM_METAHUMANS/index.json. Without them (or
-# without node) the gallery uses VIVID's procedural humans and says so.
+# Local MetaHuman exports for hall 6 (VIVID gallery; gitignored, never committed): Studio's package step
+# (pinned companion source maps fetched from metahuman-to-glb, SHA-256 checked; baked into the KINGSTON
+# build folder); the generator reads $AIVERSE_MUSEUM_METAHUMANS/index.json. Without them (or without node)
+# the gallery uses VIVID's procedural humans and says so.
 MH_IN="$HERE/assets-incoming/metahumans"; MH_OUT="$OUT/metahumans"
 if [ -d "$MH_IN" ]; then
-  "$PY" "$SRC/tools/renderbench/museum_metahumans.py" "$MH_IN" "$MH_OUT" --install-tooling \
+  "$PY" "$SRC/tools/renderbench/museum_metahumans.py" "$MH_IN" "$MH_OUT" --install-tooling --fetch-maps \
     || echo "MetaHumans not prepared: the VIVID gallery uses procedural humans"
 fi
 export AIVERSE_MUSEUM_METAHUMANS="$MH_OUT"
+# Captured walks for the hall 6 walkers (CMU mocap, BVH; downloaded into the KINGSTON build folder, never
+# committed). Without them the walkers use MotionWeave's generated walk.
+"$PY" "$SRC/tools/renderbench/museum_mocap.py" "$OUT/mocap" || echo "mocap not prepared: generated walk"
+export AIVERSE_MUSEUM_MOCAP="$OUT/mocap"
+# Hall 6 weapons (Sketchfab, CC BY 4.0; gitignored, never committed). The scene carries them in scene/weapons,
+# the same layout as the Windows package (museum_assets.py). Source, first complete one wins:
+# $AIVERSE_MUSEUM_WEAPONS_SOURCE, this checkout's assets-incoming, any other worktree's, the KINGSTON copy
+# of an earlier run. The KINGSTON copy is what scene/weapons links to, so any worktree / queue checkout finds it.
+WEAPON_FILES=(fps_pistol_animations.glb t77_handgun.glb akm.glb)
+has_weapons() { [ -n "$1" ] || return 1; for f in "${WEAPON_FILES[@]}"; do [ -s "$1/$f" ] || return 1; done; }
+WSRC=""
+while IFS= read -r c; do has_weapons "$c" && { WSRC="$c"; break; }; done < <(
+  printf '%s\n' "${AIVERSE_MUSEUM_WEAPONS_SOURCE:-}" "$HERE/assets-incoming"
+  git -C "$SRC" worktree list --porcelain 2>/dev/null | sed -n 's|^worktree \(.*\)$|\1/demos/museum/assets-incoming|p'
+  printf '%s\n' "$OUT/weapons")
+if [ -n "$WSRC" ]; then
+  mkdir -p "$OUT/weapons" "$SCENE/weapons"
+  for f in "${WEAPON_FILES[@]}"; do
+    if [ "$WSRC" != "$OUT/weapons" ] && { [ ! -f "$OUT/weapons/$f" ] || [ "$WSRC/$f" -nt "$OUT/weapons/$f" ]; }; then
+      cp -p "$WSRC/$f" "$OUT/weapons/$f" || { echo "cannot copy $f to $OUT/weapons"; exit 1; }
+    fi
+    ln -sfn "$OUT/weapons/$f" "$SCENE/weapons/$f"
+  done
+  export AIVERSE_MUSEUM_WEAPONS=weapons
+  echo "range weapons: $WSRC -> scene/weapons"
+else
+  echo "range weapons: not found (${WEAPON_FILES[*]}; set AIVERSE_MUSEUM_WEAPONS_SOURCE): the range has no weapons"
+fi
 
 # Regenerate when the generator (or a room content module) is newer than the scene, or when the scene
 # predates content streaming (no "streaming" block); scene/terra and scene/strata/cooked are kept.
@@ -51,6 +85,9 @@ NEWER=""
 [ -f "$SCENE/scene.json" ] && NEWER="$(find "$SRC/tools/renderbench" \( -name 'museum_*.py' -o -path '*museum_rooms/*.py' -o -name material_showcase.py \) -newer "$SCENE/scene.json" | head -1)"
 [ -f "$SCENE/scene.json" ] && ! grep -q '"streaming"' "$SCENE/scene.json" && NEWER="${NEWER:-no streaming block}"
 [ -f "$SCENE/scene.json" ] && [ -f "$MH_OUT/index.json" ] && [ "$MH_OUT/index.json" -nt "$SCENE/scene.json" ] && NEWER="${NEWER:-MetaHuman packages}"
+[ -f "$SCENE/scene.json" ] && [ -f "$OUT/mocap/index.json" ] && [ "$OUT/mocap/index.json" -nt "$SCENE/scene.json" ] && NEWER="${NEWER:-mocap clips}"
+# weapons found now, but the scene still names the old ../assets-incoming paths: point it at scene/weapons
+[ -f "$SCENE/scene.json" ] && [ -n "$WSRC" ] && ! grep -q '"weapons/akm.glb"' "$SCENE/scene.json" && NEWER="${NEWER:-range weapons}"
 if [ ! -f "$SCENE/scene.json" ] || [ -n "$NEWER" ]; then
   echo "--- generating the museum ${NEWER:+(changed: $NEWER)}"
   "$PY" "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
@@ -93,46 +130,8 @@ if [ ! -d "$SCENE/terra" ]; then
   [ -d "$MAT/textures" ] && ARGS+=(--materials "$MAT/textures")
   "$VEG" "${ARGS[@]}" && cp -R "$EXPORT" "$SCENE/terra" || echo "TerraWeave export failed: the museum opens without the tree"
 fi
-"$PY" - "$SCENE" "$SRC" <<'PY'
-# Put the exported tree and grass into scene.json (largest oak-like broadleaf; all grass patches).
-import json, os, sys
-scene = sys.argv[1]; path = os.path.join(scene, "scene.json"); s = json.load(open(path))
-root = os.path.join(scene, "terra")
-models = [m for m in s["models"] if not m.get("id", "").startswith("terra")]
-if os.path.isdir(root):
-    files = sorted(f for f in os.listdir(root) if f.endswith((".gltf", ".glb")))
-    cat = {}
-    if os.path.exists(os.path.join(root, "catalog.json")):
-        cat = json.load(open(os.path.join(root, "catalog.json")))
-        print("terra catalog keys:", list(cat)[:12])
-    grass = [f for f in files if "grass" in f.lower()]
-    trees = [f for f in files if f not in grass]
-    pick = None
-    if True:
-        for entry in (cat.get("prototypes") or cat.get("trees") or []):
-            if isinstance(entry, dict) and str(entry.get("species", entry.get("kind", ""))).lower() in ("oak", "maple", "willow"):
-                pick = entry.get("file") or entry.get("model") or entry.get("path"); break
-    pick = pick or (trees[0] if trees else None)
-    print("terra files:", files[:40]); print("tree:", pick, "grass:", grass)
-    if pick:   # the mature oak is ~25 m wide: scale it to fit inside the ramp (radius 8 m)
-        models.append({"id": "terra-tree", "path": "terra/" + pick, "translation": [0, 0.3, 0], "scale": 0.58, "bake": False})
-        # Walk mode: the same oak grows, ages and dies from the bottom bar (apps/renderbench/WalkTree.h);
-        # its trunk and low limbs collide. Seed and species come from the exporter catalog.
-        entry = next((e for e in (cat.get("trees") or []) if isinstance(e, dict) and e.get("file") == pick), {})
-        s.setdefault("walk", {})["tree"] = {"asset": "terra/" + pick, "preset": str(entry.get("kind", "oak")),
-            "seed": str(entry.get("seed", "2718")), "scale": 0.58, "translation": [0, 0.3, 0],
-            "matureTicks": 100, "lifespanTicks": 400, "maxAgeTicks": 500, "ageTicks": 100, "steps": 28,
-            "ticksPerSecond": 25, "collider": {"minRadiusCm": 4, "maxLowestPointCm": 1200}}
-    offsets = {e["file"]: [e.get("xCm", 0) / 100, 0, e.get("zCm", 0) / 100] for e in cat.get("grass", []) if isinstance(e, dict)}
-    for g in grass:
-        models.append({"id": "terra-grass-" + g, "path": "terra/" + g, "translation": offsets.get(g, [0, 0, 0]), "bake": False})
-s["models"] = models
-# --walk bottom bar: morning/day/evening/night presets (keys 1-4), kept in demos/museum/time-of-day.json.
-s.setdefault("walk", {}).setdefault("timeOfDay", "../time-of-day.json")
-font = os.path.join(sys.argv[2], "engine", "assets", "fonts", "ui.ttf")   # Latin + Cyrillic for the walk bar
-if os.path.exists(font): s.setdefault("walk", {})["font"] = font
-json.dump(s, open(path, "w"), indent=1)
-PY
+# Put the exported tree and grass into scene.json; walk.timeOfDay and the walk-bar font.
+"$PY" "$SRC/tools/renderbench/museum_terra.py" "$SCENE" "$SRC"
 
 # AIVERSE_STRATA_COOK_REFRESH=1: a STRATA source whose cook is missing or stale (the log says which key
 # field changed) is built once on the streaming worker and its cook rewritten into scene/strata/cooked,

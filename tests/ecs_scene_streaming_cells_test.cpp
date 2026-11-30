@@ -226,6 +226,82 @@ static void testCancelWhileLoading() {
     AIVERSE_TEST_CHECK(cells.settled(f.backend));
 }
 
+// releaseBehind = false: the plane blocks requests, but a resident cell behind it is released
+// only by box distance (stacked halls sharing one door plane do not churn).
+static void testPortalHold() {
+    Fixture f;
+    sc::SceneStreamingCells cells;
+    auto d = cell("a", 20, 30, {"hall/a"});
+    d.boundsMin.y = 5; d.boundsMax.y = 9;
+    d.portal.enabled = true;
+    d.portal.point = {20, 5, 0};
+    d.portal.normal = {-1, 0, 0};
+    d.portal.releaseBehind = false;
+    d.minResidentSeconds = 0;
+    AIVERSE_TEST_CHECK(cells.add(d));
+    frame(f, cells, 15, 0);                // in front: resident
+    AIVERSE_TEST_CHECK(cells.find("a")->state == sc::StreamingCellState::Resident);
+    frame(f, cells, 25, 1);                // under the hall, behind the plane: kept
+    AIVERSE_TEST_CHECK(cells.find("a")->wanted && cells.find("a")->behindPortal && f.retired["hall/a"] == 0);
+    frame(f, cells, 46, 2);                // 16+ m from the box (unload 15): released
+    AIVERSE_TEST_CHECK(!cells.find("a")->wanted && f.retired["hall/a"] == 1);
+    frame(f, cells, 25, 3);                // behind the plane again: not requested
+    AIVERSE_TEST_CHECK(!cells.find("a")->wanted);
+    frame(f, cells, 18, 4);                // in front: requested
+    AIVERSE_TEST_CHECK(cells.find("a")->state == sc::StreamingCellState::Resident && f.published["hall/a"] == 2);
+}
+
+// The dwell time starts when the cell is resident: a load slower than minResidentSeconds
+// is not released the moment it completes.
+static void testDwellFromResident() {
+    Fixture f;
+    sc::SceneStreamingCells cells;
+    AIVERSE_TEST_CHECK(cells.add(cell("a", 20, 30, {"hall/a"})));   // minResidentSeconds 1
+    auto near = at(12);
+    cells.update(f.backend, near, 0);      // requested at t=0, not yet prepared
+    AIVERSE_TEST_CHECK(cells.find("a")->state == sc::StreamingCellState::Loading);
+    f.pump();
+    cells.update(f.backend, near, 40);     // resident only at t=40 (a 40 s publish)
+    AIVERSE_TEST_CHECK(cells.find("a")->state == sc::StreamingCellState::Resident);
+    frame(f, cells, -20, 40.5);            // far, 0.5 s after residency: kept
+    AIVERSE_TEST_CHECK(cells.find("a")->wanted);
+    frame(f, cells, -20, 41.1);
+    AIVERSE_TEST_CHECK(!cells.find("a")->wanted);
+}
+
+// releaseDelaySeconds: an observer that dips beyond unloadDistance (a turn, a lookahead spike, a
+// walk along the threshold) and comes back inside the delay never releases the cell; only an
+// unbroken stretch beyond the threshold does. Each such dip is counted as releasesAvoided.
+static void testReleaseDelay() {
+    Fixture f;
+    sc::SceneStreamingCells cells;
+    auto d = cell("a", 20, 30, {"hall/a"});
+    d.minResidentSeconds = 0;
+    d.releaseDelaySeconds = 2;
+    AIVERSE_TEST_CHECK(cells.add(d));
+    frame(f, cells, 12, 0);                       // 8 m: requested and resident
+    AIVERSE_TEST_CHECK(cells.find("a")->state == sc::StreamingCellState::Resident && f.published["hall/a"] == 1);
+    double t = 0;
+    for(int i = 0; i < 200; ++i) {                // 200 frames: alternate 1.5 s beyond / 0.1 s inside
+        t += 0.1;
+        const bool beyond = (i % 16) < 15;
+        frame(f, cells, beyond ? 4.f : 12.f, t);  // 4: 16 m > unload 15; 12: 8 m
+        AIVERSE_TEST_CHECK(cells.find("a")->wanted);
+    }
+    AIVERSE_TEST_CHECK(f.published["hall/a"] == 1 && f.retired["hall/a"] == 0 && cells.find("a")->releases == 0);
+    AIVERSE_TEST_CHECK(cells.find("a")->releasesAvoided >= 10);
+    frame(f, cells, 12, t += 0.05);               // back inside: the current stretch ends
+    frame(f, cells, 4, t + 0.1);                  // now beyond without a break
+    frame(f, cells, 4, t + 2.0);
+    AIVERSE_TEST_CHECK(cells.find("a")->wanted);
+    frame(f, cells, 4, t + 2.2);
+    AIVERSE_TEST_CHECK(!cells.find("a")->wanted && f.retired["hall/a"] == 1);
+    std::string error;
+    auto bad = cell("b", 20, 30, {"hall/b"});
+    bad.releaseDelaySeconds = -1;
+    AIVERSE_TEST_CHECK(!cells.add(bad, &error));
+}
+
 int main() {
     try {
         testValidation();
@@ -233,11 +309,14 @@ int main() {
         testNoThrash();
         testLookahead();
         testPortal();
+        testPortalHold();
+        testDwellFromResident();
+        testReleaseDelay();
         testSharedAndFailure();
         testCancelWhileLoading();
     } catch(const std::exception& e) {
         std::cerr << e.what() << "\n";
         return 1;
     }
-    std::cout << "PASS scene streaming cells: prefetch, hysteresis, dwell, lookahead, portal, shared keys, failure, cancel\n";
+    std::cout << "PASS scene streaming cells: prefetch, hysteresis, dwell, lookahead, portal, portal hold, dwell from resident, release delay, shared keys, failure, cancel\n";
 }

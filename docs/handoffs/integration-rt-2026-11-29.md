@@ -1,7 +1,7 @@
 # integration/rt-20261129 — museum SSR + reflection probes + hardware RT reflections in one branch
 
-Owner-approved integration branch. Base: fresh `origin/feature/material-showcase-20261129` 5cfe310d3. Not merged into
-main or feature. Source branches unchanged, nothing force-pushed.
+**In main: `8aeca502f`** (squash of `bc1571907`, pushed 2026-11-29 without force; main merged back as
+`5b4862e25`). Owner-approved integration branch. Base: fresh `origin/feature/material-showcase-20261129` 5cfe310d3.  Source branches unchanged, nothing force-pushed.
 
 > **WARNING FOR ALL AGENTS (main):** this branch is integrated into main **without the Mac quick gate**. The owner
 > decided this ("чини и сливай всё в мейн", merge without the Mac check). Nothing Metal was compiled:
@@ -201,6 +201,17 @@ Evidence `docs/evidence/integration-rt-hit-lighting-linux-vulkan-20261129.*` (ex
 full set above plus `rt_hit_lighting_vulkan` and the energy check. `ctest '_vulkan$'` 25/25.
 Captures: `docs/evidence/integration-rt-20261129/museum-hall4-floor-pair-hitlighting.png` (left SSR + probes,
 right + RT hybrid, bounces 2, denoise, shadowRays). The floor now reflects lit walls and ceiling.
+
+## Integration into main (8aeca502f)
+
+- `origin/main` (`aaf62b0c3`) was already contained in the branch, so there were no conflicts and the tests above
+  apply to the main tree. The tree of `8aeca502f` is identical to `bc1571907`.
+- Squash, per the AGENTS.md rule "one final commit per branch, never a regular merge commit". The coordinator had
+  asked for a regular merge commit; AGENTS.md takes precedence. The stage history stays on this branch.
+- `tools/agents/check_feature.py --ready` is not green for rt-*/reflection-probes. Reasons: platforms/macOS `fail`,
+  publishing `not_run`, and the tested trees differ from HEAD. The owner accepted this ("лить без проверки на Mac").
+- Next (Mac, before 3.2.0): steps 1-6 under "How to run on the Mac M3", then the merged-tree quick gate on main.
+  Then record macOS evidence in docs/features/rt-*.json and reflection-probes.json.
 
 ## Limits
 

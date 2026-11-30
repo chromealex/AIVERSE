@@ -4370,7 +4370,24 @@ Flicker (coordinator metric: mean |a-2b+c| over 16 frames, lower is better; GL l
 
 Handoff: `docs/handoffs/museum-ssr-2026-11-29.md`.
 
-### Stage 99.2 — SSR miss falls back to a local reflection probe (2026-11-29)
+### Stage 99.4 — glossy band of a thin emissive rail (2026-11-29)
+
+Metal report: on the terrace (camera `Terrace`) the polished parapet/floor showed a wide white
+band with checkerboard, stair-step edges, mistaken for a sunlit patch. It is the forward model
+SSR (`ssrTrace`) reflecting the parapet's HDR LED rail (switching off the sun or the PRISMA SSR
+pass did not remove it; switching off model SSR did). Causes: (1) the static ray offset made
+the detection of the thin rail a fixed per-pixel dither that the temporal resolve could not
+average; (2) a ray that passes BEHIND the thin rail was accepted at full weight up to the
+authored thickness (0.15 m + step slack), fattening the rail into a wide hard-edged band.
+- Per-frame ray offset only while the canonical temporal resolve runs
+  (`PostProcess::temporalColorResolve`, implemented by Prisma, forwarded by
+  PrismaScreenLighting/LumaWeave; Renderer3D puts the seed in `fract(trace3.z)`; PRISMA `p2.w`);
+  static otherwise.
+- Hit confidence fades from the bisection residual over 85 % of the authored thickness
+  (`1 - smoothstep(thick - 0.85 T, thick, gap)`), GLSL, MSL and PRISMA.
+The sun shadow (`shadowAtSurface` slope bound, 9fca01a02) is not involved.
+
+### Stage 99.5 — SSR miss falls back to a local reflection probe (2026-11-29)
 
 Where the forward model SSR misses, `ambSpec` now comes from the box-projected local reflection
 probe of the room when the pixel lies in a probe box (`Renderer3D::setReflectionProbes`, map/recipe
@@ -4380,6 +4397,37 @@ which already contains that `ambSpec`, so both SSR paths improve without a chang
 The probe is captured with the same lit model shaders into the scene's linear format (no PRISMA, no
 exposure), so SSR hit and probe are in the same units; the blend weight is unchanged. Handoff:
 `docs/handoffs/museum-probes-2026-11-29.md`; rendering notes in `docs/agents/lighting.md`.
+
+### Stage 99.6 — SSR blur from the surface's own roughness (2026-11-30)
+
+Owner report (Windows / Vulkan): "almost every surface is a mirror" — the museum's PRISMA
+`screenSpaceReflections` pass ran without the surface G-buffer, so every floor (normal.y >= 0.6)
+reflected with one recipe roughness (0.25) and `intensity` 0.9 x a 0.8-weighted fresnel, whatever its
+material. With `surfaceGBuffer: 1` the pass already took F0 / metallic / the roughness cut-off from the
+G-buffer; now its glossy cone also uses the pixel's roughness (`max(recipe roughness, G-buffer
+roughness)`, `SurfaceGBuffer.h prismaSsrBody`, the single GLSL/MSL source of `kSsrGbuffer`, also feeding the
+RT hybrid `kSsrHit`). The museum recipe moved to `surfaceGBuffer: 1`, `fresnel: 1`, `intensity: 1`,
+`roughness: 0.08`, `roughCutoff: 0.7`, and its polished concrete to roughness 0.30..0.42. RT reflections
+and probes already weight by the material's split-sum. Handoff:
+`docs/handoffs/museum-shadows-stream-2026-11-30.md`.
+
+### Stage 99.7 — museum "everything is wet": SSR footprint, one SSR per pixel, probe normalization, partial dark adaptation (2026-11-30)
+
+Metal A/B on the museum (renderbench, `AIVERSE_MODEL_SSR=0`, `AIVERSE_REFLECTION_PROBES=0`, recipe effects removed):
+floors and pedestals were reflected by BOTH the forward model SSR and the PRISMA pass (the latter without the
+G-buffer, i.e. one glossy recipe material for every upward-facing pixel, cloth and skin included); rough
+(0.75) concrete showed a readable mirrored sign because the 8-tap glossy cone is clamped to 3 % of the
+screen; matte walls looked like wet metal at night because the box probe holds lamps / emissive panels that
+light nothing diffusely. Changes (shared engine, GLSL + MSL kept in step):
+- `screenSpaceReflections.surfaceGBuffer` defaults to 1 (explicit 0 keeps the depth-normal path).
+- `PostFrame::forwardModelReflections`: when Renderer3D's forward model SSR traced the opaque models, the
+  G-buffer SSR leaves model pixels to it (`p3.w = 0`, `PrismaStats::ssrSkipsModelPixels`).
+- SSR lobe wider than the tap footprint: forward `ssrTrace` (Shaders.h) and `kSsr` fade the hit by
+  (0.03 / lobe radius)^2, handing rough reflections to the prefiltered probe / environment.
+- `autoExposure.darkAdaptation` / `darkEV` (kExposureAdapt): above darkEV only (1 - darkAdaptation) of
+  each further stop is applied; 0 = the old full adaptation.
+Probe normalization lives in the model shaders (ModelShaders.h, `docs/agents/lighting.md`). Handoff:
+`docs/handoffs/museum-shine-2026-11-30.md`.
 
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)
 

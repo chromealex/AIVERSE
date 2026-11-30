@@ -4,6 +4,7 @@
 #include "engine/render/Subsurface.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -421,8 +422,27 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             auto luminance=g.binary("dot3",input,g.color({.2126f,.7152f,.0722f}));
             color=mix(luminance,input,c(look.get(group+"saturation")));
             color=mul(color,c(std::exp2(look.get(group+"exposure"))));
-            if(!skin)color=mul(color,rgb("cloth.tintR","cloth.tintG","cloth.tintB"));
+            if(!skin) {
+                color=mul(color,rgb("cloth.tintR","cloth.tintG","cloth.tintB"));
+                // Fabric: sheen lobe (Charlie) + damped GGX instead of a plastic highlight.
+                m.shading=render::ShadingModel::Cloth;
+                m.humanProfile={value("cloth.sheen"),value("cloth.sheenRoughness")};
+            }
             if(skin) {
+                // VIVID skin BRDF (dual specular, F0 0.028) and the universal subsurface block for scattering:
+                // preset "skin" scaled by the look, in volume mode so thin parts (ears, nostrils, lids) transmit
+                // light with Beer-Lambert per channel. Mean free path in real units: the preset's red path
+                // scaled by skin.scatterMm; melanin (epidermis) shortens green / blue, haemoglobin (dermis)
+                // absorbs green / blue.
+                // Baked (portable) looks stay PBR; the subsurface block is plain material data and stays.
+                if(!bakeSize){m.shading=render::ShadingModel::Skin;m.humanProfile={value("skin.scatter"),value("skin.wetness")};}
+                auto sss=render::scaledSubsurface(render::subsurfacePreset("skin"),value("skin.scatter"));
+                const float k=value("skin.scatterMm")/(1000.f*std::max(sss.mfp.x,1e-6f)),mel=value("skin.melanin"),hb=value("skin.hemoglobin");
+                sss.mfp={sss.mfp.x*k,sss.mfp.y*k*(1-.35f*mel)*(1-.3f*hb),sss.mfp.z*k*(1-.5f*mel)*(1-.15f*hb)};
+                sss.thickness=value("skin.transmission");
+                if(sss.thickness>0)sss.mode=render::SubsurfaceMode::Volume;
+                if(const char* dbg=std::getenv("AIVERSE_DEBUG_SSS")){if(dbg[0]=='l')sss.localLights=false;if(dbg[0]=='n')sss.mode=render::SubsurfaceMode::None;if(dbg[0]=='b')sss.backlight=0;}
+                m.subsurface=sss;
                 m.occlusionStrength=value("skin.cavity");
                 color=mix(g.color({.45f,.3f,.22f}),color,c(value("skin.texture")));
                 color=add(mul(sub(color,c(.18f)),c(value("skin.contrast"))),c(.18f));
@@ -461,7 +481,11 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             // Prepared companion atlas stores linear root position and strand seed
             // in sRGB-encoded R/G, coverage in A. No arbitrary UV-root guess.
             m.baseColor={1,1,1,m.baseColor.w};
-            const auto root=g.scalarOp("red",input),seed=g.scalarOp("green",input);
+            // MetaHuman attribute atlas (R = A = coverage, G = card depth, B = strand seed): no root channel;
+            // the depth darkens strands deep in the card (cheap self-shadowing / occlusion).
+            const bool atlas=value("hair.attributeAtlas")>.5f;
+            const auto root=atlas?c(1):g.scalarOp("red",input);
+            const auto seed=g.scalarOp(atlas?"blue":"green",input);
             const float mel=value("hair.melanin"),red=value("hair.redness");
             const auto pigment=g.color({std::exp(-4.6f*mel),std::exp(-6.f*mel)*(1-.55f*red),std::exp(-7.f*mel)*(1-.75f*red)});
             color=mul(pigment,rgb("hair.dyeR","hair.dyeG","hair.dyeB"));
@@ -473,11 +497,23 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),tips);
             const auto strands=g.binary("step",c(1.00001f-value("hair.highlights")),g.scalarOp("fract",mul(seed,c(7.13f))));
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),mul(strands,c(value("hair.highlightStrength"))));
+            if(atlas)color=mul(color,add(c(1.f-value("hair.depthShade")),mul(g.scalarOp("green",input),c(value("hair.depthShade")))));
             alpha=g.scalarOp("clamp",mul(alpha,c(value("hair.coverage"))));
             if(m.alpha==render::AlphaMode::Mask)m.alphaCutoff=value("hair.cutoff");
+            // Anisotropic strand highlights along the vertex tangent (cards: orientMetaHumanCardTangents).
+            m.shading=render::ShadingModel::Hair;
+            // +2 on the strength: the shader cuts procedural strands into cards whose texture has no coverage.
+            m.humanProfile={value("hair.shine")+(value("hair.strandCoverage")>.5f?2.f:0.f),value("hair.shineWidth")};
         } else if(role=="lashes") {
             rough=value("lashes.roughness");
             alpha=g.scalarOp("clamp",mul(alpha,c(value("lashes.coverage"))));
+            // Lashes are strands: hair lobes; an alpha-tested core (the package step masks lash cards) whose
+            // soft edge is the fringe twin (HumanHairFringe.h). +4: procedural lashes for cards without coverage.
+            if(!bakeSize) {
+                m.shading=render::ShadingModel::Hair;
+                m.humanProfile={.2f+(value("lashes.procedural")>.5f?4.f:0.f),.6f};
+            }
+            if(m.alpha==render::AlphaMode::Mask)m.alphaCutoff=value("lashes.cutoff");
         } else if(role=="eyes") {
             rough=value("eyes.roughness");
             m.shading=render::ShadingModel::Eye;
@@ -493,12 +529,19 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             const auto iris=smooth(ir-.006f,ir+.006f,radius);
             const auto pupil=smooth(pr-.004f,pr+.004f,radius);
             const auto detail=g.binary("dot3",input,g.color({.2126f,.7152f,.0722f}));
-            const auto texture=mix(c(1),g.ternary("clampRange",mul(detail,c(10)),c(.15f),c(2.2f)),c(value("eyes.irisTexture")));
+            // Iris fibres: the texture's luminance around its mid grey (x2), not saturated (x10 clipped
+            // every exported iris map to one flat value).
+            const auto texture=mix(c(1),g.ternary("clampRange",mul(detail,c(2)),c(.15f),c(2.2f)),c(value("eyes.irisTexture")));
             color=mul(rgb("eyes.irisR","eyes.irisG","eyes.irisB"),texture);
             color=mul(color,sub(c(1),mul(smooth(ir-value("eyes.limbusWidth"),ir,radius),c(value("eyes.limbus")))));
             const float light=value("eyes.scleraLightness"),red=value("eyes.redness");
             color=mix(color,g.color({light,light*(1-.3f*red),light*(1-.4f*red)}),iris);
             color=mix(c(.003f),color,pupil);
+            // Painted iris/sclera (baked MetaHuman eye maps): the texture itself, sampled through the
+            // shader's corneal refraction offset, with a soft limbal ring.
+            const auto painted=mul(input,sub(c(1),mul(mul(smooth(ir-value("eyes.limbusWidth")*2.f,ir,radius),
+                                                          sub(c(1),smooth(ir,ir+value("eyes.limbusWidth")*2.f,radius))),c(value("eyes.limbus")*.6f))));
+            color=mix(color,painted,c(value("eyes.bakedIris")));
         }
         m.roughness=rough;
         m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),c(rough));

@@ -846,7 +846,10 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
          (traceActive() ? (modelReflections() ? 2.0f : 1.0f) : 0.25f) : 0.0f);
     f.trace3[0] = ssrFrameDistance_;     // SSR march distance (world)
     f.trace3[1] = ssrFrameThickness_;    // thickness: a ray passing further behind a surface is a miss (thin objects)
-    f.trace3[2] = float(ssrFrameSteps_); // equal screen steps (+6 bisections)
+    // equal screen steps (+6 bisections); the fraction carries the per-frame SSR ray-offset seed (1/64 units)
+    // when a temporal colour resolve averages it, else 0 (static pattern: no shimmer without history)
+    f.trace3[2] = float(ssrFrameSteps_) +
+        (post_ && post_->temporalColorResolve() ? float(ssrFrameSeed_++ % 64u) / 64.0f : 0.0f);
     f.trace3[3] = 0.08f;    // terrain shadow ray bias above the receiver (avoids self-shadowing on slopes)
     put3(f.sunColor, lighting.sunColor, 1);
     put3(f.skyColor, lighting.skyColor, lighting.tonemap ? 1.0f : 0.0f);   // w: tonemap switch of the lit shaders
@@ -2232,6 +2235,7 @@ void Renderer3D::resolvePrisma() {
                 lightViewProj_,
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
+    f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
     post->resolve(*dev_, postOut_, f);
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
@@ -2478,7 +2482,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // MRT pass over the same colour/depth (loaded), then the open pass resumes without clears.
     const gfx::TextureHandle opaqueColor = capture ? sceneColor_ : mainPass.colorTarget;
     const gfx::TextureHandle opaqueDepth = capture ? sceneDepth_ : mainPass.depthTarget;
-    const bool gbufferPass = beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
+    // With the forward model SSR the opaque models are drawn twice (capture, then shaded with SSR into the
+    // main target): the G-buffer belongs to the second, final pass - the one PRISMA reads. Written into the
+    // capture target instead, Metal showed an upside-down copy of the room over the frame (museum hall 6).
+    const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
+    const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     renderModels(1);
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
@@ -2491,7 +2499,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);
         // Read the first opaque pass while shading into a different target (no feedback).
-        if (modelReflections() && hdrFrame_ && traceActive()) { uploadFrameUniforms(false); renderModels(1); }
+        if (forwardSsrShade) {
+            const bool shadedGbuffer = beginSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
+            uploadFrameUniforms(false); renderModels(1);
+            if (shadedGbuffer) endSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
+        }
     }
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top

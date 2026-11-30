@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <unordered_map>
+#include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -35,6 +37,7 @@ struct WalkHost {
     size_t collisionTriangles=0;
     // Optional autopilot (verification): walk through xz waypoints, then report. Enabled by the host.
     std::vector<render::float3> waypoints; size_t waypoint=0; bool autopilot=false, autopilotDone=false;
+    double sweepLeft=0,sweepTotal=1;float sweepYaw0=0;uint64_t sweepFrames=0;   // AIVERSE_WALK_AUTOPILOT_SWEEP
     float maxHeight=0; int stuckSteps=0; size_t lastWaypoint=0;
     WalkTree tree; // growing/dying tree (WalkTree.h); its controls go into the shared bar (WalkBar.h)
     std::function<void(platform::Key)> onKeyDown;   // host hook: extra keys (e.g. L = LOD levels view)
@@ -64,31 +67,42 @@ struct WalkHost {
         look.settings.fovY=fovYRadians;look.settings.zNear=0.05f;look.settings.zFar=400;
         look.settings.sensitivity=float(settings["sensitivity"].toDouble(0.00035));
         look.yaw=float(settings["yawDegrees"].toDouble(0))/360.0f;
+        look.pitch=float(settings["pitchDegrees"].toDouble(0))/360.0f;
         physics::SceneConfig config;config.gravity={0,-9.81f,0};
         world=std::make_unique<physics::Scene>(config);
-        // Static collision in chunks: one Box3D mesh holds at most 65536 vertices / 131072 triangles
-        // (physics::Scene limits), and these triangles are unshared (3 vertices each), so a large level
-        // (the museum: ~40k triangles) is split into several static mesh bodies.
-        constexpr size_t kChunkTriangles=20000;
+        // The physics scene caps one static mesh at 65536 vertices / 131072 triangles, so the collision
+        // geometry is welded (shared corners) and split into as many static mesh bodies as needed.
+        constexpr size_t kChunkVertices=60000,kChunkTriangles=120000;
         physics::BodyDesc mesh;
-        auto resetChunk=[&]{mesh=physics::BodyDesc{};mesh.motion=physics::Motion::Static;mesh.shape=physics::ShapeKind::Mesh;
-            mesh.vertices.reserve(kChunkTriangles*3);mesh.indices.reserve(kChunkTriangles*3);};
-        size_t chunks=0;
-        auto flushChunk=[&]{
+        std::unordered_map<uint64_t,int32_t> weld;
+        size_t bodies=0;collisionTriangles=0;
+        const auto reset=[&]{mesh=physics::BodyDesc{};mesh.motion=physics::Motion::Static;mesh.shape=physics::ShapeKind::Mesh;weld.clear();};
+        const auto flush=[&]{
             if(mesh.indices.empty())return;
-            if(world->create(mesh)==physics::kNoBody)throw std::runtime_error("walk: collision mesh rejected (chunk "+std::to_string(chunks)+")");
-            ++chunks;resetChunk();
+            if(world->create(mesh)==physics::kNoBody)
+                throw std::runtime_error("walk: collision mesh rejected ("+std::to_string(mesh.vertices.size())+" vertices, "+
+                                         std::to_string(mesh.indices.size()/3)+" triangles)");
+            ++bodies;reset();
         };
-        resetChunk();collisionTriangles=0;
+        const auto key=[](const render::float3& p){   // 1 mm grid: identical corners from adjacent triangles weld
+            const auto q=[](float v){return uint64_t(int64_t(std::llround(double(v)*1000.0))&0x1FFFFF);};
+            return q(p.x)|(q(p.y)<<21)|(q(p.z)<<42);
+        };
+        reset();
         for(const auto& t:geometry.triangles) {
             const render::float3 e1=t.b-t.a,e2=t.c-t.a,n=render::cross(e1,e2);
             if(render::dot(n,n)<1e-12f)continue;               // degenerate: Box3D rejects it
-            for(const auto& p:{t.a,t.b,t.c}){mesh.indices.push_back(int32_t(mesh.vertices.size()));mesh.vertices.push_back({p.x,p.y,p.z});}
+            if(mesh.vertices.size()+3>kChunkVertices||mesh.indices.size()/3+1>kChunkTriangles)flush();
+            for(const auto& p:{t.a,t.b,t.c}) {
+                const auto [it,added]=weld.try_emplace(key(p),int32_t(mesh.vertices.size()));
+                if(added)mesh.vertices.push_back({p.x,p.y,p.z});
+                mesh.indices.push_back(it->second);
+            }
             ++collisionTriangles;
-            if(mesh.indices.size()/3>=kChunkTriangles)flushChunk();
         }
+        flush();
         if(collisionTriangles==0)throw std::runtime_error("walk: no collision geometry");
-        flushChunk();
+        std::fprintf(stderr,"walk: collision %zu triangles in %zu static mesh bodies\n",collisionTriangles,bodies);
         state.position={start.x,start.y,start.z};
         self=world->createCharacter(params,state.position);
         flyEye={start.x,start.y+eyeHeight,start.z};previousEye=flyEye;
@@ -142,9 +156,19 @@ struct WalkHost {
         float mz=float(key(Key::W)||key(Key::Up))-float(key(Key::S)||key(Key::Down));
         if(autopilot&&!flying) {
             while(waypoint<waypoints.size()&&std::hypot(waypoints[waypoint].x-state.position.x,waypoints[waypoint].z-state.position.z)<0.5f)++waypoint;
-            if(waypoint!=lastWaypoint){lastWaypoint=waypoint;stuckSteps=0;}
-            if(++stuckSteps>900)autopilotDone=true;        // no progress for 15 s: stop and report
-            if(waypoint<waypoints.size()&&!autopilotDone) {
+            if(waypoint!=lastWaypoint){
+                lastWaypoint=waypoint;stuckSteps=0;
+                // AIVERSE_WALK_AUTOPILOT_SWEEP=<seconds>: at every waypoint stand and turn a full circle
+                // (stall check: camera turns must not publish / release or compile anything).
+                static const double sweep=[]{const char* e=std::getenv("AIVERSE_WALK_AUTOPILOT_SWEEP");return e?std::atof(e):0.0;}();
+                if(sweep>0){sweepLeft=sweep;sweepTotal=sweep;sweepYaw0=look.yaw;}
+            }
+            if(sweepLeft>0&&!autopilotDone) {                // fixed 1/60 s per update in autopilot
+                sweepLeft-=1.0/60.0;++sweepFrames;
+                look.yaw=float(sweepYaw0+(1.0-std::max(0.0,sweepLeft)/sweepTotal));look.pitch=0;mx=0;mz=0;
+            } else if(++stuckSteps>900)autopilotDone=true;  // no progress for 15 s: stop and report
+            if(sweepLeft>0&&!autopilotDone) {}
+            else if(waypoint<waypoints.size()&&!autopilotDone) {
                 const auto& w=waypoints[waypoint];
                 look.yaw=std::atan2(w.x-state.position.x,w.z-state.position.z)/kTau;look.pitch=0;mx=0;mz=1;
             } else {mz=0;autopilotDone=true;}

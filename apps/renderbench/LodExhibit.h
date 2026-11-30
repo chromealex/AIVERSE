@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <vector>
 
 namespace aiverse::bench {
 struct LodExhibit {
@@ -100,7 +101,7 @@ struct LodExhibit {
         }
     }
     // Per-frame LOD state of every exhibit object (call after the scene was drawn).
-    Json frame(const render::Renderer3D& r, const render::GeometryScene* scene) const {
+    Json frame(const render::Renderer3D& r, const std::vector<const render::GeometryScene*>& scenes) const {
         Json out = Json::array();
         const auto& report = r.modelLodReport();
         for (const auto& o : objects) {
@@ -122,7 +123,7 @@ struct LodExhibit {
             } else j.set("triangles", Json::number(int64_t(0)));
             out.push(std::move(j));
         }
-        if (scene) for (const auto& f : scene->instanceFrames()) {
+        for (const auto* scene : scenes) if (scene) for (const auto& f : scene->instanceFrames()) {
             if (std::find(strataIds.begin(), strataIds.end(), f.id) == strataIds.end()) continue;
             Json j = Json::object();
             j.set("id", Json::string(f.id)); j.set("kind", Json::string("strata"));
@@ -140,14 +141,14 @@ struct LodExhibit {
         return out;
     }
     // Walk / tour / preview: a bounded timeline (every 30th frame) instead of per-frame rows.
-    void sample(const render::Renderer3D& r, const render::GeometryScene* scene, render::float3 eye, double seconds) {
+    void sample(const render::Renderer3D& r, const std::vector<const render::GeometryScene*>& scenes, render::float3 eye, double seconds) {
         if (!enabled || (sampleFrame++ % 30) != 0 || samples.size() >= 2000) return;
         Json s = Json::object();
         s.set("seconds", Json::number(seconds, 3));
         Json e = Json::array(); for (float v : {eye.x, eye.y, eye.z}) e.push(Json::number(double(v), 3));
         s.set("eye", e);
         s.set("levelsView", Json::fromBool(levelsView));
-        s.set("objects", frame(r, scene));
+        s.set("objects", frame(r, scenes));
         samples.push(std::move(s));
     }
 };

@@ -47,7 +47,20 @@ upturned tip, kinked twigs and a gently wandering trunk inside the crown. It is 
 presentation curve over the unchanged integer skeleton; children, sprays, wind
 pivots and colliders all sample the same curve. 0 keeps the legacy chord.
 
-Growth and death of one hero tree: `treeProfileAtGrowth(preset, env, seed)`
+Continuous life of one hero tree (preferred for anything that animates age):
+`planArborLife(preset.profile, seed)` uses the MATURE skeleton as the one topology for
+the whole life; `arborLifeStateAt(preset, env)` -> `arborGrowthView(plan, state)` gives
+each branch's visible fraction of its mature curve (born when the parent tip passes,
+extends, thickens, sheds from the tip, snaps; most scaffold limbs stay as stubs, the
+trunk top breaks), leaf scale/colour (turn and drop one by one) and bark tints
+(young olive, brown, dead silver-grey, moss; materials x `kArbor*TintHeadroom`).
+`buildArborGrowthMesh` has an identical layout for every state, so
+`engine/render/TerraWeaveArborLifeModel.h` (`makeArborLifeKeys`, `blendArborLifeKeys`,
+`ArborLifeResident`: one dynamic VB) blends keys per frame with no popping;
+`arborBarkSurface` gives normal/roughness per age; `treeLimbCapsules(view, ...)`
+gives colliders of the current pose. Broadleaf (naturalBroadleaf) only.
+
+Discrete stage recipes (offline stills): `treeProfileAtGrowth(preset, env, seed)`
 (monotonic height, fewer limbs and orders while young), `treeCanopyAtGrowth`,
 `treeDeadwoodAtAge` -> `ArborMeshSettings::deadwoodPermille` (`senescentTree`:
 twigs shed, limbs break into stubs, trunk snaps into a snag; branch indices stay

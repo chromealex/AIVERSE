@@ -30,6 +30,8 @@ struct MetaHumanReport {
     std::vector<std::string> channelsFound,channelsMissing; // ARKit vs VIVID 52
     int facialJoints=0,correctiveJoints=0,skins=0,lodLevels=1;
     std::vector<std::string> notes;       // unsupported / partial features, plainly
+    // Look values measured from the package (baked eye maps: painted iris, iris centre and radius).
+    std::vector<std::pair<std::string,float>> lookValues;
     Json toJson() const;
     Json look() const;                    // HumanAppearance JSON with the roles
     Json face() const;                    // HumanFaceShape JSON with the meshes
@@ -48,7 +50,10 @@ struct HumanAppearance;
 // holds the mask pixels (as tools/vivid-dna-import/bake_materials.cjs does
 // offline); otherwise colour 1 is used uniformly. Unknown materials and
 // malformed entries are skipped. Returns the number of matched materials.
-int applyMetaHumanMaterialSpec(render::Model& model,const Json& spec,HumanAppearance& look);
+// `baked`: the model is the output of the offline package step (tools/vivid-dna-import/package_metahuman.cjs,
+// the same baker as Studio's packages): cloth colours, coverage and iris are already in its images, so
+// only the roles and eye optics are taken (painted iris: eyes.bakedIris, pole in mesh UV).
+int applyMetaHumanMaterialSpec(render::Model& model,const Json& spec,HumanAppearance& look,bool baked=false);
 // Groom cards exported as UNSKINNED meshes beside the skeleton (hair, eyebrows,
 // beard, mustache, lashes, peach fuzz) are re-parented to the head joint of the
 // face skin, keeping their bind world transform, so they follow the animated
@@ -64,13 +69,32 @@ int maskMetaHumanCards(render::Model& model,float cutoff=0.33f);
 // in motion. Conservative replacement: a body-skin triangle is removed when all
 // three bind-pose vertices lie within `radius` of a garment vertex AND behind
 // that garment surface (opposite its normal), or up to 1.5 cm in front of it but
-// within 1.2 cm of the garment vertex sideways (already poking through at bind).
+// within 1.2 cm of the garment vertex sideways (already poking through at bind),
+// AND it is enclosed: of rays over its outward hemisphere (at the vertex and 2.5 cm
+// up and down the surface from it), cosine-weighted, less than `visibleFraction` escapes the
+// garments within 40 cm. Skin seen through an open collar, neckline, sleeve or hem
+// opening is therefore kept, with a margin; skin under the cloth that only leaks
+// grazing rays along the gap is hidden.
 // Positions are the skinned bind pose. Body = skinned meshes with a body-skin
 // material (BodySynthesized / Body_Baked) plus the skin primitives of the face
 // mesh (head_shader / Face_Skin: it reaches down the neck); garments = the other skinned
 // meshes except face and groom cards. Call on the CPU model before upload.
 // Returns the number of hidden body triangles.
-int cullMetaHumanBodyUnderClothing(render::Model& model,float radius=0.03f);
+int cullMetaHumanBodyUnderClothing(render::Model& model,float radius=0.03f,float visibleFraction=0.05f);
+// Strand direction for groom cards: every card (connected component of a card mesh primitive) gets
+// its principal (longest) axis as the vertex tangent, oriented root -> tip (away from the head
+// centre), so VIVID's anisotropic hair lobes run along the strands. Call before upload; returns the
+// number of cards oriented.
+int orientMetaHumanCardTangents(render::Model& model);
+// Some MetaHuman Creator exports (seen on garments and bodies of "baked" packages) carry skin weights
+// that jump between unrelated joints from one vertex to the next (a third of all edges change more
+// than half their weight; clean meshes: < 1 %). Linear-blend skinning then tears such a garment as
+// soon as a joint leaves the bind pose. A mesh is repaired when more than 8 % of its edges jump:
+// weights are diffused over the mesh welded across all its primitives (the joint-palette split cuts
+// a garment into several; seams between them must get identical weights), and the four strongest
+// joints that every primitive sharing a position can address are kept (palettes unchanged, so no
+// draw changes). Call before upload; returns the repaired primitives.
+int repairMetaHumanSkinWeights(render::Model& model,int iterations=6);
 // Make the report's hidden materials (eye shell/edge, saliva, cartilage)
 // fully transparent and shadowless; returns how many were hidden.
 int hideMetaHumanMaterials(render::Model& model,const MetaHumanReport& report);

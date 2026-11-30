@@ -404,3 +404,9 @@ residency, not simulation state.
   plane hysteresis, keys shared by cells, failure + retry, cancel while preparing).
 - First host: renderbench recipe `"streaming"` (`apps/renderbench/BenchStreaming.h`), used by the
   museum demo (one cell per hall). Handoff: `docs/handoffs/museum-streaming-2026-11-29.md`.
+- Time hysteresis (2026-11-30, `museum/strata-stream`): `releaseDelaySeconds` — the release condition
+  (beyond `unloadDistance`, after the dwell) must hold without a break this long; each dip that ends
+  earlier counts in `releasesAvoided`. `portal.releaseBehind = false` makes the portal plane gate only
+  requests (stacked halls sharing a door plane). Together they stop the release / re-publish churn the
+  museum showed when the walker turned or stepped near a door plane (`released at -1.0 m` = behind the
+  portal). Test `testReleaseDelay`.

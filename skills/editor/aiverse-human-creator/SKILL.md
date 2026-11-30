@@ -50,8 +50,28 @@ Agent draft from a text description ("пожилой рыбак, обветре�
 4. See the result: once the look is shown in Studio, `studio_character_snapshot {view: face|torso|full}` returns a PNG
    path of the Character Creator viewport (Studio must be running with this game). Open the PNG before you describe
    the result; if Studio does not answer, say that you could not see it.
+MetaHuman look values added for imported packages: `cloth.sheen` / `cloth.sheenRoughness` (fabric uses the
+Cloth shading model: Charlie sheen, damped GGX), `hair.shine` / `hair.shineWidth` (Kajiya-Kay style strand
+lobes along the card tangent from `orientMetaHumanCardTangents`), `hair.strandCoverage` (procedural strands
+on card atlases without coverage; set automatically for opaque baked atlases), `eyes.bakedIris` (painted
+iris/sclera map under the corneal refraction; set automatically for `MI_EyeL/R_Baked` maps with the iris
+radius measured from the map). A walking package takes a captured walk with `humanMocapWalk` (MotionWeave
+`retargetBvhWalkCycle`).
+Skin of imported heads scatters through the universal subsurface block (`render::Subsurface`, preset `skin`
+in volume mode; do not add a parallel SSS): `skin.scatter`, `skin.scatterMm` (red mean free path, mm),
+`skin.melanin` / `skin.hemoglobin` (shorten green / blue), `skin.transmission` (thickness that still passes
+light, m). Cards: `hair.attributeAtlas` (R = A coverage, G depth, B seed; detected), `hair.depthShade`,
+`lashes.procedural` (lash cards without coverage; detected), `lashes.cutoff`. Alpha-tested cards get a blended
+soft-edge twin (`HumanHairFringe.h`), teeth a baked cavity occlusion (`HumanMouth.h`).
+
 MetaHuman exports: run `human_metahuman_check {path, save_look}` first — it detects the MetaHuman, assigns material
 roles and face meshes, reports ARKit coverage and lists unsupported parts; quote those notes, do not claim parity.
+metahuman-to-glb exports leave textures OUTSIDE the GLB (teeth colour/normal/mouth occlusion, cavity, hair /
+brow / beard coverage atlases, lash coverage, cloth AO/detail): without them mouths render white and cards
+solid. Always run the package step with those maps: `node tools/vivid-dna-import/package_metahuman.cjs
+<tooling> <source.glb> mh_materials.json <dir holding textures/> <new-out>` (source units, UE names kept; the
+same `bake_materials.cjs` as Studio's `prepare_full_character.cjs`). The museum fetches the maps pinned by
+SHA-256 (`tools/renderbench/museum_metahuman_maps.json`, `museum_metahumans.py --fetch-maps`).
 The Presets tab can copy this request for you ("Запрос агенту"). Makeup is part of the look: `makeup.*` keys
 (lips, blush, shadow, stubble with colour, position and size in skin UV).
 
@@ -71,7 +91,10 @@ Viewport brush painting, scalp collision meshes and imported glTF/FBX/OBJ packag
 A native presentation host applies the same transaction with `vivid::applyHumanCreatorEdit(workbench, edit)`
 and builds with `workbench.buildPreview(quality, figure?)`: a bust, or with a `HumanFigureOutfit` the
 full-body figure whose semantic skeleton the MotionWeave walk (`humanWalkPreviewClip`) and idle
-(`humanPreviewClip`) drive. `HumanIdleFace.h` adds blinks, saccades and an expression cycle. Example:
+(`humanPreviewClip`) drive. `HumanIdleFace.h` adds blinks, saccades and an expression cycle;
+`microMotion` / `lidRest` / `subtle` make it alive and calm (natural blink timing, micro-saccades, lids that
+follow the gaze, small brow / mouth drift, mild additive mood - recipe keys `microMotion`, `lidRest`,
+`expressionIntensity`, `subtleExpressions`). Example:
 renderbench recipe `"vivid"` (`apps/renderbench/VividHumans.h`, museum hall 6).
 
 ## Rules

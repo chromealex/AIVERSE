@@ -22,9 +22,17 @@ struct HumanIdleFaceSettings {
     bool expressions=false;          // cycle emotions and a short "talk" phrase
     float expressionPeriod=24.0f;    // seconds per full cycle, 12..120
     float expressionIntensity=0.85f; // 0..1
+    // "Alive" idle (0 = the original fixed blink / saccade idle): natural blink timing (hashed intervals,
+    // double and partial blinks, fast close / slow open), micro-saccades, lids that follow the gaze and a
+    // relaxed upper-lid rest, plus slow small brow / mouth / cheek drift and breathing on the jaw.
+    float microMotion=0.0f;          // 0..1 amplitude of the drift
+    float lidRest=0.0f;              // 0..0.4 resting upper-lid lowering (0.1-0.15: relaxed, no stare)
+    bool subtle=false;               // expression cycle only uses mild emotions (no surprise / anger / fear)
     bool valid() const noexcept {
         return std::isfinite(expressionPeriod)&&expressionPeriod>=12&&expressionPeriod<=120&&
-               std::isfinite(expressionIntensity)&&expressionIntensity>=0&&expressionIntensity<=1;
+               std::isfinite(expressionIntensity)&&expressionIntensity>=0&&expressionIntensity<=1&&
+               std::isfinite(microMotion)&&microMotion>=0&&microMotion<=1&&
+               std::isfinite(lidRest)&&lidRest>=0&&lidRest<=0.4f;
     }
 };
 
@@ -58,6 +66,53 @@ inline std::array<float,2> humanIdleGaze(float time,std::uint32_t seed) noexcept
     return {from[0]+(to[0]-from[0])*e,from[1]+(to[1]-from[1])*e};
 }
 
+// Natural blinks (Bentivoglio et al. 1997 timing): intervals 2.2-6.4 s from the seed, ~15 % double blinks,
+// ~12 % partial ones; the lid closes in 75 ms, holds 30 ms and opens in 190 ms. 0 open .. 1 closed.
+inline float humanIdleNaturalBlink(float time,std::uint32_t seed) noexcept {
+    if(!std::isfinite(time)||time<0)return 0;
+    constexpr std::uint32_t kCount=64;
+    const auto interval=[&](std::uint32_t k){return 2.2f+4.2f*humanIdleHash(seed,5000u+k);};
+    float total=0;for(std::uint32_t k=0;k<kCount;++k)total+=interval(k);
+    float t=std::fmod(time+humanIdleHash(seed,4999u)*3.0f,total),start=0;
+    std::uint32_t k=0;
+    for(;k+1<kCount;++k){if(t<start+interval(k))break;start+=interval(k);}
+    const float kind=humanIdleHash(seed,6000u+k),amp=kind<0.12f?0.55f+0.3f*humanIdleHash(seed,6100u+k):1.0f;
+    const auto shape=[](float x){
+        if(x<0)return 0.0f;
+        if(x<0.075f){const float a=x/0.075f;return a*a*(3-2*a);}
+        if(x<0.105f)return 1.0f;
+        if(x<0.295f){const float a=(x-0.105f)/0.19f;return 1.0f-a*a*(3-2*a);}
+        return 0.0f;
+    };
+    float b=shape(t-start)*amp;
+    if(kind>0.85f)b=std::max(b,shape(t-start-0.36f));   // double blink
+    return b;
+}
+// Slow smooth drift in -1..1 (three incommensurate sines, phases from the seed): idle micro-expression.
+inline float humanIdleDrift(float time,std::uint32_t seed,std::uint32_t channel) noexcept {
+    float v=0;
+    for(std::uint32_t i=0;i<3;++i){
+        const float f=(0.045f+0.11f*humanIdleHash(seed,7000u+channel*8u+i))*float(i+1);
+        v+=std::sin(6.2831853f*f*time+6.2831853f*humanIdleHash(seed,7100u+channel*8u+i))/float(i+1);
+    }
+    return std::clamp(v/1.6f,-1.0f,1.0f);
+}
+
+// Mild museum mood ("subtle"): happy / sad weights of the expression cycle, blended ADDITIVELY with the idle
+// drift in the Tracking layer (an Emotion-layer channel would replace the drift and step at the ramp start).
+inline std::array<float,2> humanIdleMildMood(float time,const HumanIdleFaceSettings& s) noexcept {
+    if(!s.expressions)return {0,0};
+    const float p=std::fmod(time+humanIdleHash(s.seed,7u)*s.expressionPeriod,s.expressionPeriod)/s.expressionPeriod;
+    const auto window=[&](float a,float b){
+        const float ramp=1.5f/s.expressionPeriod;   // slower than the full cycle: 1.5 s in and out
+        const float up=std::clamp((p-a)/ramp,0.0f,1.0f),down=std::clamp((b-p)/ramp,0.0f,1.0f);
+        const float w=std::min(up,down);return w*w*(3-2*w);
+    };
+    const float wa=window(0.22f,0.42f)*s.expressionIntensity,wb=window(0.58f,0.74f)*s.expressionIntensity;
+    // Two of the seed's moods are happy, one sad, one a calm hold.
+    switch(s.seed%4u){case 0:return {wa,wb*0.6f};case 1:return {wb,wa};case 2:return {wa+wb,0};default:return {0,wa*0.8f};}
+}
+
 // Writes blink and gaze into the Tracking layer, the expression cycle into
 // the Emotion and Speech layers. The caller then advances/snaps the
 // controller and feeds frame() to the shape binding and HumanRigBinding.
@@ -65,11 +120,22 @@ inline bool humanIdleFace(FaceController& face,float time,const HumanIdleFaceSet
     if(!s.valid()||!std::isfinite(time))return false;
     time=std::max(0.0f,time);
     const float phase=humanIdleHash(s.seed,991u)*6.0f;
-    const float blink=humanIdleBlink(time+phase);
+    const bool alive=s.microMotion>0||s.lidRest>0;
+    auto gaze=s.saccades?humanIdleGaze(time,s.seed):std::array<float,2>{0,0};
+    if(alive&&s.saccades) {
+        // Micro-saccades: ~0.4 s steps of a few hundredths of the gaze range inside a fixation.
+        const float step=time/0.43f;const auto i=std::uint32_t(step);
+        const float e=std::clamp((step-float(i))*0.43f/0.03f,0.0f,1.0f),w=e*e*(3-2*e);
+        for(int a=0;a<2;++a){
+            const float from=humanIdleHash(s.seed,8000u+i*2u+std::uint32_t(a))-0.5f,to=humanIdleHash(s.seed,8000u+(i+1u)*2u+std::uint32_t(a))-0.5f;
+            gaze[std::size_t(a)]+=0.05f*(a?0.6f:1.0f)*(from+(to-from)*w);
+        }
+    }
+    const float h=gaze[0],v=gaze[1];
+    float blink=alive?humanIdleNaturalBlink(time,s.seed):humanIdleBlink(time+phase);
+    if(alive)blink=std::clamp(s.lidRest+0.45f*std::max(0.0f,-v)+(1.0f-s.lidRest)*blink,0.0f,1.0f);   // lids follow a downward gaze
     face.set(Layer::Tracking,Channel::EyeBlinkLeft,blink);
     face.set(Layer::Tracking,Channel::EyeBlinkRight,blink);
-    const auto gaze=s.saccades?humanIdleGaze(time,s.seed):std::array<float,2>{0,0};
-    const float h=gaze[0],v=gaze[1];
     face.set(Layer::Tracking,Channel::EyeLookInLeft,std::max(0.0f,h));
     face.set(Layer::Tracking,Channel::EyeLookOutRight,std::max(0.0f,h));
     face.set(Layer::Tracking,Channel::EyeLookOutLeft,std::max(0.0f,-h));
@@ -79,10 +145,35 @@ inline bool humanIdleFace(FaceController& face,float time,const HumanIdleFaceSet
     // Looking down also lowers the lids a little (no lid-gaze rig yet).
     face.set(Layer::Tracking,Channel::EyeLookDownLeft,std::max(0.0f,-v));
     face.set(Layer::Tracking,Channel::EyeLookDownRight,std::max(0.0f,-v));
-    if(!s.expressions){face.clear(Layer::Emotion);face.clear(Layer::Speech);return true;}
+    if(s.microMotion>0||s.subtle) {
+        const float a=s.microMotion,t=time;
+        const auto d=[&](std::uint32_t c){return humanIdleDrift(t,s.seed,c);};
+        const float brow=d(1),side=d(2),mouth=d(3),press=d(4);
+        const auto mood=s.subtle?humanIdleMildMood(time,s):std::array<float,2>{0,0};
+        const float happy=mood[0],sad=mood[1];
+        face.set(Layer::Tracking,Channel::MouthFrownLeft,0.8f*sad);
+        face.set(Layer::Tracking,Channel::MouthFrownRight,0.8f*sad);
+        face.set(Layer::Tracking,Channel::BrowInnerUp,a*std::max(0.0f,0.035f+0.045f*brow)+0.75f*sad);
+        face.set(Layer::Tracking,Channel::BrowOuterUpLeft,a*0.03f*std::max(0.0f,brow+0.3f*side));
+        face.set(Layer::Tracking,Channel::BrowOuterUpRight,a*0.03f*std::max(0.0f,brow-0.3f*side));
+        face.set(Layer::Tracking,Channel::BrowDownLeft,a*0.035f*std::max(0.0f,-brow));
+        face.set(Layer::Tracking,Channel::BrowDownRight,a*0.035f*std::max(0.0f,-brow));
+        face.set(Layer::Tracking,Channel::MouthSmileLeft,a*std::max(0.0f,0.03f+0.025f*mouth+0.01f*side)+0.9f*happy);
+        face.set(Layer::Tracking,Channel::MouthSmileRight,a*std::max(0.0f,0.03f+0.025f*mouth-0.01f*side)+0.9f*happy);
+        face.set(Layer::Tracking,Channel::CheekSquintLeft,a*0.025f*std::max(0.0f,mouth)+0.4f*happy);
+        face.set(Layer::Tracking,Channel::CheekSquintRight,a*0.025f*std::max(0.0f,mouth)+0.4f*happy);
+        face.set(Layer::Tracking,Channel::MouthPressLeft,a*0.05f*std::max(0.0f,press));
+        face.set(Layer::Tracking,Channel::MouthPressRight,a*0.05f*std::max(0.0f,press));
+        // Breathing through slightly parted lips (4.2 s), never a gape.
+        face.set(Layer::Tracking,Channel::JawOpen,a*(0.012f+0.012f*(0.5f-0.5f*std::cos(6.2831853f*t/4.2f))));
+    }
+    // Subtle faces: mood already blended above; no emotion overrides, no silent "talking".
+    if(!s.expressions||s.subtle){face.clear(Layer::Emotion);face.clear(Layer::Speech);return true;}
     // Cycle (fractions of the period): neutral, A, neutral, B, neutral, talk,
     // neutral; A/B rotate with the seed so a gallery is not in lockstep.
     static constexpr Emotion kOrder[]={Emotion::Happy,Emotion::Surprise,Emotion::Sad,Emotion::Angry,Emotion::Happy};
+    static constexpr Emotion kMild[]={Emotion::Happy,Emotion::Sad,Emotion::Happy,Emotion::Neutral,Emotion::Happy};
+    const auto* order=s.subtle?kMild:kOrder;
     const std::uint32_t pick=s.seed%4u;
     const float p=std::fmod(time+humanIdleHash(s.seed,7u)*s.expressionPeriod,s.expressionPeriod)/s.expressionPeriod;
     const auto window=[&](float a,float b){            // 0..1 with 0.5 s ramps
@@ -91,8 +182,8 @@ inline bool humanIdleFace(FaceController& face,float time,const HumanIdleFaceSet
         const float w=std::min(up,down);return w*w*(3-2*w);
     };
     const float wa=window(0.22f,0.42f),wb=window(0.52f,0.66f),wt=window(0.74f,0.90f);
-    if(wa>0)face.setEmotion(kOrder[pick],wa*s.expressionIntensity);
-    else if(wb>0)face.setEmotion(kOrder[pick+1u],wb*s.expressionIntensity);
+    if(wa>0)face.setEmotion(order[pick],wa*s.expressionIntensity);
+    else if(wb>0)face.setEmotion(order[pick+1u],wb*s.expressionIntensity);
     else face.setEmotion(Emotion::Neutral);
     if(wt>0) {
         // A phrase of visemes at ~7 per second with short closures.
