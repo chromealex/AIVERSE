@@ -1,7 +1,7 @@
 #pragma once
 // Meshless screen-point compute. The renderer owns the already visible
 // LOD0/STRATA surface and all borrowed storage, shading and depth composition.
-#include "MacroTileCapture.h"
+#include "MacroTileComposition.h"
 #include "RenderDeviceLifetime.h"
 #include <cstddef>
 #include <cstdint>
@@ -79,6 +79,8 @@ struct GpuScreenResolveSubmission {
     uint32_t pixelCount=0,samplesPerPixel=0;
     gfx::BufferHandle pixels{};
     uint32_t rowPixels=0,viewportWidth=0; // tile row width, or 0 for contiguous range
+    TileCaptureKey captureKey{}; // published only by checked captured resolve
+    gfx::BufferHandle captureSamples{}; // exact source records, retained by host
     bool valid()const{return fence&&pixelCount&&validPixelResolveCount(samplesPerPixel)&&pixels.valid();}
 };
 
@@ -93,6 +95,16 @@ struct GpuTileRasterCapture {
     gfx::TextureHandle color{},metadata{};
     // Producer must publish actual single-sample mip0 2D tile attachments.
     // Orientation is explicit for both captures (readback is not involved).
+    bool rowZeroTop=true;
+};
+// Actual native opaque target and matching full-view centre metadata. Both
+// are mip0 single-sample 2D textures in the SAME physical row orientation.
+// Colour is existing scene-linear RGBA16F with storage usage, never a new
+// empty allocation. Native metadata must be depth tested against ALL opaque
+// occluders and use the exact same owner namespace as tile attachments.
+struct GpuNativeTileTarget {
+    TileCaptureKey key{};
+    gfx::TextureHandle sceneColor{},nativeMetadata{};
     bool rowZeroTop=true;
 };
 struct GpuTileCaptureSubmission {
@@ -115,6 +127,7 @@ public:
     bool init(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
     bool initResolve(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
     bool initTileCapture(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
+    bool initTileComposition(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
     // Within a GPU frame and outside render/compute passes. A successful
     // return means encoded, not completed or visible. Output only on success.
     bool dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& worldToClip,
@@ -149,6 +162,15 @@ public:
     bool dispatchCapturedTileResolve(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
             const TileCaptureKey& current,const GpuTileCaptureSubmission& captured,
             gfx::BufferHandle pixels,GpuScreenBudget& budget,GpuScreenResolveSubmission& out);
+    // Optional in-place opaque HDR colour composition, outside all passes.
+    // Requires exact current captured resolve and native centre provenance.
+    // Ineligible pixels receive no store. No depth write, no aliasing sampled
+    // scene colour, no readback. Host retains all resources and must compose
+    // before transparent/overlay passes and post processing.
+    // Charges one budget sample per native pixel plus one dispatch attempt.
+    bool dispatchTileComposition(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
+            const GpuNativeTileTarget& target,const GpuScreenResolveSubmission& resolved,
+            GpuScreenBudget& budget);
     // At a safe frame boundary after callers drop queued references. Does not
     // destroy borrowed buffers. False requires retaining owner and retrying.
     bool shutdown(gfx::Device& dev);
@@ -156,7 +178,7 @@ private:
     bool dispatchResolveParams(gfx::Device& dev,const GpuScreenResolveParams& params,
                                gfx::BufferHandle samples,gfx::BufferHandle pixels,
                                GpuScreenBudget& budget,GpuScreenResolveSubmission& out);
-    gfx::ComputeHandle pipeline_{},resolvePipeline_{},capturePipeline_{};
+    gfx::ComputeHandle pipeline_{},resolvePipeline_{},capturePipeline_{},compositePipeline_{};
     RenderDeviceLifetime::Lease lease_;
 };
 
