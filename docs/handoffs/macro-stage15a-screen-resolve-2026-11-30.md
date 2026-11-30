@@ -56,6 +56,18 @@ resolve core (5120 bytes, FNV-1a 1259839004) and GLSL compute source
   including global site ID 4294967295. Exact masks and reference colours/
   depth ranges matched, including rejected wrong sites and incomplete groups.
   This is software OpenGL execution, NOT native Metal/Vulkan RHI parity.
+- Independent second isolated harness at the same stamped ABI commit:
+  the exact full resolve header excerpt (6874 bytes, FNV-1a 4188089387)
+  compiled with clang++ C++20, -Wall -Wextra -Werror -O2, with a minimal
+  isolated grid-location stub. PASS 12288 deterministic pixel groups
+  (4096 each for 1/4/16 lanes), 9424 malformed or incomplete groups
+  rejected transactionally. All expected masks, depth ranges and linear
+  colours matched. The corresponding adapted GLSL compute kernel
+  executed on Mesa llvmpipe GL 4.5: all 12288 output records matched the
+  48-byte CPU outputs byte-for-byte; an excess workgroup left output
+  guard bytes unchanged. Recorded in manifest commit
+  8a00c89515856da002baaff3659fe21d6b54db74. These checks are isolated,
+  not full engine or native Metal/Vulkan verification.
 - Full checkout unavailable: git ls-remote failed DNS for github.com.
   Full repository C++/CTest, native Metal/Vulkan, catalog check, feature
   audit, integrated scene captures and measured performance NOT RUN.
