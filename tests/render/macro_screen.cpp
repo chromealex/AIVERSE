@@ -113,8 +113,13 @@ int main(){
     c.detail=DetailLevel::Macro1;assert(makeScreenGrid(c,grid)&&grid.stridePixels==2);
     assert(!screenPixelSampleId(grid,0,0,id));
 
+    c.detail=DetailLevel::Macro3;assert(makeScreenGrid(c,grid)&&grid.samplesPerAxis==2);
     std::array<ScreenResolveSample,4> samples{};
-    for(auto& site:samples){
+    for(uint32_t lane=0;lane<samples.size();++lane){
+        auto& site=samples[lane];
+        assert(screenPixelSampleId(grid,7,lane,id));
+        site.sites[0]=site.sites[1]=uint32_t(id);
+        site.sites[2]=resolveSiteStamped|resolveSiteBaseEligible;
         site.depths[0]=.6f;site.depths[2]=1.f;
         site.baseColor[0]=2.f;site.baseColor[3]=1.f;site.owners[0]=7;site.owners[1]=9;
         site.depths[1]=.4f;site.depths[3]=1.f;
@@ -124,6 +129,7 @@ int main(){
     samples[1].owners[3]=8; // occluder/stale surface identity
     samples[2].depths[1]=.8f; // farther than the exact base site
     samples[3].owners[0]=samples[3].owners[1]=0; // clear/background
+    samples[3].sites[2]=resolveSiteStamped;
     samples[3].depths[0]=1.f;samples[3].baseColor[0]=0.f;
     samples[3].baseColor[2]=2.f;
     ScreenResolvedPixel pixel;
@@ -132,7 +138,19 @@ int main(){
     assert(near(pixel.color[0],1)&&near(pixel.color[1],1)&&near(pixel.color[2],.5)&&near(pixel.color[3],1));
     assert(near(pixel.depthRange[0],.4)&&near(pixel.depthRange[1],1)&&
            near(pixel.depthRange[2],.75)&&near(pixel.depthRange[3],.25));
+    assert(resolveScreenPixelAt(grid,7,samples,pixel)&&pixel.masks[0]==1);
     const auto previous=pixel;
+    assert(!resolveScreenPixelAt(grid,8,samples,pixel)&&pixel.masks[0]==previous.masks[0]);
+    samples[0].sites[1]=samples[1].sites[0]; // same owner, wrong ray
+    assert(resolveScreenPixelAt(grid,7,samples,pixel)&&pixel.masks[0]==0);
+    samples[0].sites[1]=samples[0].sites[0];
+    samples[0].sites[2]=resolveSiteStamped; // ordinary non-MACRO surface
+    assert(resolveScreenPixelAt(grid,7,samples,pixel)&&pixel.masks[0]==0);
+    samples[0].sites[2]=resolveSiteStamped|resolveSiteBaseEligible;
+    samples[0].sites[2]&=~resolveSiteStamped;
+    assert(!resolveScreenPixelAt(grid,7,samples,pixel));
+    samples[0].sites[2]|=resolveSiteStamped;
+    assert(resolveScreenPixelAt(grid,7,samples,pixel)&&pixel.masks[0]==1);
     samples[3].depths[2]=0;
     assert(!resolveScreenPixel(samples,pixel)&&pixel.masks[0]==previous.masks[0]&&pixel.color[2]==previous.color[2]);
     assert(!resolveScreenPixel(std::span<const ScreenResolveSample>(samples.data(),3),pixel));
