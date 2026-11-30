@@ -1044,7 +1044,10 @@ struct Bench {
                          (!renderer.hasPendingModelPipelineJobs()||ms(st.warmProgressAt,Clock::now())>4000);
         st.quietFrames=quiet?st.quietFrames+1:0;st.warmStats=now;
         if(st.warmFrames<=3||st.warmFrames%100==0)std::fprintf(stderr,"[init] warm-up frame %d at +%.2f s (quiet %d, pending: %zu shaders, %zu pipelines, %zu colour variants)\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames,ws.shaderJobs,ws.pipelineJobs,ws.colorVariants);
-        if((st.warmFrames>=12&&st.quietFrames>=8)||ms(st.warmStart,Clock::now())>30000) {
+        // Dynamic GI converges here too: until its first convergence draw() presents nothing (the window would
+        // show a frozen, half-faded loading screen for seconds after the fade, look-1 2026-11-30).
+        const bool giReady=!dynamicGi.enabled||dynamicGi.converged;
+        if((st.warmFrames>=12&&st.quietFrames>=8&&giReady)||ms(st.warmStart,Clock::now())>30000) {
             std::fprintf(stderr,"[init] warm-up: %d real frames, done at +%.2f s%s\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames>=8?"":" (30 s limit)");
             walkFrameMs.clear();lastWalk={};   // the walk's pacing starts with the first visible frame
             // AIVERSE_BENCH_EXIT_AFTER_LOAD=1 (package preparation, run.command "prepare"): the loading screen did
@@ -1344,7 +1347,8 @@ struct Bench {
                 }
             }
             auto giScope=stalls.scope("gi.update");
-            if(!dynamicGi.update(d,walk.enabled?walkEye:cameras[size_t(ci)].eye())){if(ownsFrame)d.endFrame();return;}
+            // Walk: until dynamic GI has converged the frame is drawn without it (offline runs wait, as before).
+            if(!dynamicGi.update(d,walk.enabled?walkEye:cameras[size_t(ci)].eye())&&!options.walk){if(ownsFrame)d.endFrame();return;}
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const uint64_t thisTag=++tag;
         bool timed=false;
@@ -1394,7 +1398,8 @@ struct Bench {
         auto submitScope=stalls.scopePtr("scene.submit");   // beginScene .. draws
         {auto s=stalls.scope("scene.submit/beginScene");
         renderer.beginScene(screen.jittered(camera,width,height),width,height);}
-        if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
+        if(options.walk&&dynamicGi.enabled&&!dynamicGi.converged&&!dynamicGi.relighting)renderer.clearDynamicGiOverlay();
+        else if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         {auto s=stalls.scope("scene.submit/model");
         ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;renderer.drawModel(md);}
         {auto s=stalls.scope("scene.submit/geometryScene");
