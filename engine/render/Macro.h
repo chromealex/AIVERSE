@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <span>
 #include <vector>
 
 namespace aiverse::render::macro {
@@ -106,5 +107,40 @@ struct ViewPlan {
 // frustum rejection; no temporal history or occlusion claims at this stage.
 bool planView(const Patch& patch, const ViewConfig& view, ViewPlan& out,
               std::string* error = nullptr);
+
+// Scene-level planning keeps all patches under one per-pass budget.
+// Source charts must be disjoint; overlap/seam ownership remains with the host.
+constexpr uint32_t maxScenePatches = 65536;
+struct ScenePatch {
+    Patch patch;
+    DetailLevel maxDetail = DetailLevel::Macro3;
+    // False when source relief, geometry mapping or backend path is unavailable.
+    bool ready = true;
+};
+
+enum class PatchRoute : uint8_t { Planned, BaseUnavailable, BaseDisabled, BaseBudget };
+struct PatchSelection {
+    PatchRoute route = PatchRoute::BaseUnavailable;
+    uint32_t firstRegion = 0, regionCount = 0;
+    uint64_t explicitGrains = 0, aggregateGrains = 0, culledGrains = 0;
+    uint32_t visitedNodes = 0;
+};
+
+struct ScenePlan {
+    // One entry per input, in input order. For an implicit base route the
+    // ENTIRE patch remains with the existing mesh; no region slot is needed.
+    std::vector<PatchSelection> patches;
+    std::vector<Region> regions;
+    uint64_t virtualGrains = 0, explicitGrains = 0, aggregateGrains = 0, culledGrains = 0;
+    uint32_t visitedNodes = 0;
+    bool budgetLimited = false;
+};
+
+// Validate all inputs before publishing. Process nearest root bounds first;
+// stable canonical tie break. Node, terminal region and explicit-cell counts
+// share ViewConfig's hard limits across all patches. Root validation/sorting
+// is independently bounded by maxScenePatches. No actual draws.
+bool planScene(std::span<const ScenePatch> patches, const ViewConfig& view,
+               ScenePlan& out, std::string* error = nullptr);
 
 } // namespace aiverse::render::macro
