@@ -1,4 +1,5 @@
 #include "MacroGpuScreen.h"
+#include "MacroScreenResolveShaders.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -238,10 +239,26 @@ bool evaluateGpuScreenPoint(const GpuScreenParams& p,uint32_t i,const GpuScreenS
     out=next;return true;
 }
 
-GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid());}
+bool makeGpuScreenResolveParams(const ScreenGrid& grid,uint64_t firstPixel,
+        uint32_t count,GpuScreenResolveParams& out){
+    if(!count||firstPixel>std::numeric_limits<uint32_t>::max()||
+       uint64_t(count)-1>std::numeric_limits<uint32_t>::max()-firstPixel)return false;
+    uint64_t a=0,b=0;
+    if(!screenPixelSampleId(grid,firstPixel,0,a))return false;
+    const uint32_t rate=grid.samplesPerAxis*grid.samplesPerAxis;
+    if(!validPixelResolveCount(rate)||count>maxGpuScreenBatchSamples/rate||
+       !screenPixelSampleId(grid,firstPixel+count-1,rate-1,b))return false;
+    GpuScreenResolveParams p;
+    p.pixelCount=count;p.samplesPerPixel=rate;p.firstPixel=uint32_t(firstPixel);
+    out=p;return true;
+}
+
+GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid()&&!resolvePipeline_.valid());}
 bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if(pipeline_.valid())return lease_.validFor(dev)&&lease_.generation()==lease.generation();
+    if((pipeline_.valid()||resolvePipeline_.valid())&&
+       (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
+    if(pipeline_.valid())return true;
     const auto backend=dev.info().backend;
     if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
     const bool vk=backend==gfx::Backend::Vulkan;
@@ -249,6 +266,19 @@ bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease
         "MACRO meshless screen point evaluation",gfx::VulkanComputeLayout::BufferPushConstants});
     if(!pipeline.valid())return false;
     pipeline_=pipeline;lease_=std::move(lease);return true;
+}
+bool GpuScreenEvaluator::initResolve(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
+    if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
+    if((pipeline_.valid()||resolvePipeline_.valid())&&
+       (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
+    if(resolvePipeline_.valid())return true;
+    const auto backend=dev.info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+    const bool vk=backend==gfx::Backend::Vulkan;
+    const auto pipeline=dev.createCompute({vk?nullptr:kScreenResolveMetal,vk?kScreenResolveVulkan:nullptr,
+        "MACRO exact screen coverage resolve",gfx::VulkanComputeLayout::BufferPushConstants});
+    if(!pipeline.valid())return false;
+    resolvePipeline_=pipeline;lease_=std::move(lease);return true;
 }
 bool GpuScreenEvaluator::dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& matrix,
         uint64_t first,uint32_t count,gfx::BufferHandle surfaces,gfx::BufferHandle points,
@@ -274,9 +304,35 @@ bool GpuScreenEvaluator::dispatch(gfx::Device& dev,const ScreenGrid& grid,const 
     if(!dev.dispatchChecked(count)||!dev.gpuHealthy())return false;
     out={fence,first,count,points};return true;
 }
+bool GpuScreenEvaluator::dispatchResolve(gfx::Device& dev,const ScreenGrid& grid,
+        uint64_t firstPixel,uint32_t count,gfx::BufferHandle samples,gfx::BufferHandle pixels,
+        GpuScreenBudget& budget,GpuScreenResolveSubmission& out){
+    GpuScreenResolveParams params;
+    if(!resolvePipeline_.valid()||!lease_.validFor(dev)||!dev.gpuHealthy()||
+       !budget.remainingDispatches||!samples.valid()||!pixels.valid()||samples==pixels||
+       !makeGpuScreenResolveParams(grid,firstPixel,count,params))return false;
+    const uint64_t sampleCount=uint64_t(count)*params.samplesPerPixel;
+    if(sampleCount>budget.remainingSamples)return false;
+    const uint64_t fence=dev.gpuSubmissionFence();
+    if(!fence)return false;
+    gfx::BufferInfo src,dst;
+    if(!dev.bufferInfo(samples,src)||!dev.bufferInfo(pixels,dst)||
+       src.logicalBytes<size_t(sampleCount)*sizeof(ScreenResolveSample)||
+       dst.logicalBytes<size_t(count)*sizeof(ScreenResolvedPixel))return false;
+    // Budget charges actual samples, including attempts which fail encoding.
+    --budget.remainingDispatches;budget.remainingSamples-=sampleCount;
+    if(!dev.beginCompute(resolvePipeline_))return false;
+    struct End {gfx::Device& dev;~End(){dev.endCompute();}} end{dev};
+    dev.setComputeBuffer(0,samples);dev.setComputeBuffer(1,pixels);
+    dev.setComputeUniforms(&params,sizeof(params));
+    if(!dev.dispatchChecked(count)||!dev.gpuHealthy())return false;
+    out={fence,firstPixel,count,params.samplesPerPixel,pixels};return true;
+}
 bool GpuScreenEvaluator::shutdown(gfx::Device& dev){
-    if(!pipeline_.valid())return true;
+    if(!pipeline_.valid()&&!resolvePipeline_.valid())return true;
     if(!lease_.validFor(dev)||!dev.waitForResourceIdle())return false;
-    dev.destroyCompute(pipeline_);pipeline_={};lease_={};return true;
+    if(pipeline_.valid())dev.destroyCompute(pipeline_);
+    if(resolvePipeline_.valid())dev.destroyCompute(resolvePipeline_);
+    pipeline_={};resolvePipeline_={};lease_={};return true;
 }
 } // namespace aiverse::render::macro
