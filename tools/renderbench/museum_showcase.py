@@ -740,7 +740,7 @@ def build(with_strata=True):
             HALL_LUMA_BLOCKS.append({"namespace": 31, "switch": "gi", "cell": "hall-gi", "region": region,
                 "groups": [{"type": "pulse", "from": [round(x, 3) for x in W(u_a, ROOM_H - 0.06, v)],
                             "to": [round(x, 3) for x in W(u_b, ROOM_H - 0.06, v)], "count": 14, "floor": 1.0,
-                            "waveSpeed": 0.0, "radius": 7.0, "intensity": 0.16, "sourceRadius": 0.03,
+                            "waveSpeed": 0.0, "radius": 8.0, "intensity": 0.9, "sourceRadius": 0.03,
                             "shadows": True, "colors": [[1.0, 0.95, 0.88]]} for v in (-2.2, 2.2)]})
             HALL_LUMA_REGIONS.append(region)
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))

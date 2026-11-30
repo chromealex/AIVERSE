@@ -106,8 +106,13 @@ namespace aiverse::render::shaders {
     "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
     "        for (int j=0; j<6; ++j) {\n" \
     "            if (wy[j] <= 0.0) continue;\n" \
-    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0)\n" \
-    "                visible += wx[i]*wy[j]*gridShadowCompare(offset,resolution,face,ivec2(floor(t+(vec2(float(i-2),float(j-2))-f)*spread+0.5)),v,n,distance,bias);\n" \
+    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0) {\n" \
+    "                if (spread <= 1.0) { visible += wx[i]*wy[j]*gridShadowCompare(offset,resolution,face,base+ivec2(i-2,j-2),v,n,distance,bias); continue; }\n" \
+    "                // widened taps fall between texels: bilinear PCF per tap (no blocky penumbra)\n" \
+    "                vec2 q = t+(vec2(float(i-2),float(j-2))-f)*spread; vec2 qb = floor(q), qf = q-qb; ivec2 qi = ivec2(qb);\n" \
+    "                visible += wx[i]*wy[j]*mix(mix(gridShadowCompare(offset,resolution,face,qi,v,n,distance,bias),gridShadowCompare(offset,resolution,face,qi+ivec2(1,0),v,n,distance,bias),qf.x),\n" \
+    "                                           mix(gridShadowCompare(offset,resolution,face,qi+ivec2(0,1),v,n,distance,bias),gridShadowCompare(offset,resolution,face,qi+ivec2(1,1),v,n,distance,bias),qf.x),qf.y);\n" \
+    "            }\n" \
     "        }\n" \
     "        return visible/max(sx*sy,1e-6);\n" \
     "    }\n" \
@@ -515,8 +520,12 @@ namespace aiverse::render::shaders {
     "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
     "        for (int j=0; j<6; ++j) {\n" \
     "            if (wy[j] <= 0.0) continue;\n" \
-    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0)\n" \
-    "                visible += wx[i]*wy[j]*gridShadowCompare(lm,width,offset,resolution,face,int2(floor(t+(float2(float(i-2),float(j-2))-f)*spread+0.5)),v,n,distance,bias);\n" \
+    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0) {\n" \
+    "                if (spread <= 1.0) { visible += wx[i]*wy[j]*gridShadowCompare(lm,width,offset,resolution,face,base+int2(i-2,j-2),v,n,distance,bias); continue; }\n" \
+    "                float2 q = t+(float2(float(i-2),float(j-2))-f)*spread; float2 qb = floor(q), qf = q-qb; int2 qi = int2(qb);   // bilinear tap (GLSL twin)\n" \
+    "                visible += wx[i]*wy[j]*mix(mix(gridShadowCompare(lm,width,offset,resolution,face,qi,v,n,distance,bias),gridShadowCompare(lm,width,offset,resolution,face,qi+int2(1,0),v,n,distance,bias),qf.x),\n" \
+    "                                           mix(gridShadowCompare(lm,width,offset,resolution,face,qi+int2(0,1),v,n,distance,bias),gridShadowCompare(lm,width,offset,resolution,face,qi+int2(1,1),v,n,distance,bias),qf.x),qf.y);\n" \
+    "            }\n" \
     "        }\n" \
     "        return visible/max(sx*sy,1e-6);\n" \
     "    }\n" \
