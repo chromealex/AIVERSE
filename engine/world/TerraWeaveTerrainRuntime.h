@@ -102,6 +102,7 @@ public:
     size_t pendingTiles()const{return pending_.size();}
     size_t residentTiles()const{return residents_.size();}
     uint64_t soilRevision()const{return earth_.revision();}
+    const EarthworksLayer& clipmapHeightSource()const noexcept{return earth_;}
     int32_t terrainCellSizeMetres()const{return cellSizeMetres_;}
     std::vector<world::Cell> residentCells()const{
         std::vector<world::Cell> cells;
