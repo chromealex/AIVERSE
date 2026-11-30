@@ -62,6 +62,23 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
             !field("maxDiameter",p.grain.maxDiameter)||!field("maxHeight",p.grain.maxHeight)||
             !field("minAspect",p.grain.minAspect))return fail("invalid MACRO grain parameters");
     }
+    if(j.has("appearance")){
+        const auto& a=j["appearance"];
+        if(!a.isObject())return fail("MACRO appearance must be an object");
+        const auto field=[&](const char* name,float& dst){return !a.has(name)||readFloat(a[name],dst);};
+        if(!field("strength",p.appearance.strength)||!field("chroma",p.appearance.chroma)||
+           !field("firstScaleMetres",p.appearance.firstScaleMetres)||
+           !field("minScaleMetres",p.appearance.minScaleMetres)||
+           !field("persistence",p.appearance.persistence))
+            return fail("invalid MACRO appearance parameters");
+        if(a.has("maxOctaves")){
+            const auto& level=a["maxOctaves"];
+            const double v=level.toDouble(-1);
+            if(!level.isNumber()||!std::isfinite(v)||v<1||v>24||v!=std::floor(v))
+                return fail("MACRO maxOctaves must be an integer from 1 to 24");
+            p.appearance.maxOctaves=uint8_t(v);
+        }
+    }
     if(p.mode==MaterialMode::NormalHeight)p.heightTex=heightImage;
     else if(j.has("heightTexture"))return fail("heightTexture requires normalHeight mode");
     if(!validMaterialProfile(p))return fail("MACRO profile outside physical bounds or missing height texture");
