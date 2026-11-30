@@ -29,9 +29,9 @@ bool validView(const ViewConfig& v) {
         !finite(v.cameraPosition) || !unit(v.cameraForward) ||
         !finite(v.pixelScale) || v.pixelScale <= 0 ||
         !finite(v.nearDepth) || v.nearDepth <= 0 ||
-        !finite(v.pointPixels) || !finite(v.surfelPixels) || !finite(v.meshPixels) ||
+        !finite(v.pointPixels) || !finite(v.surfelPixels) || !finite(v.analyticPixels) ||
         v.pointPixels <= 0 || v.pointPixels >= v.surfelPixels ||
-        v.surfelPixels >= v.meshPixels || !v.maxVisitedNodes ||
+        v.surfelPixels >= v.analyticPixels || !v.maxVisitedNodes ||
         v.maxVisitedNodes > maxPlanNodes || !v.maxRegions ||
         v.maxRegions > maxPlanNodes ||
         v.maxExplicitGrains > uint64_t(maxSideCells)*maxSideCells) return false;
@@ -72,7 +72,7 @@ bool outside(const ViewConfig& v, const Bounds& b) {
            plane(2,1,!v.clipDepthZeroToOne) || plane(2,-1,true);
 }
 Representation choose(const ViewConfig& v, double pixels) {
-    if (v.maxDetail==DetailLevel::Macro3 && pixels >= v.meshPixels) return Representation::Mesh;
+    if (v.maxDetail==DetailLevel::Macro3 && pixels >= v.analyticPixels) return Representation::Analytic;
     if ((v.maxDetail==DetailLevel::Macro3||v.maxDetail==DetailLevel::Macro2) &&
         pixels >= v.surfelPixels) return Representation::Surfel;
     if (v.maxDetail!=DetailLevel::Base && pixels >= v.pointPixels) return Representation::Point;
