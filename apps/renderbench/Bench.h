@@ -958,7 +958,7 @@ struct Bench {
                     if(k!="sun"&&k!="sky"&&k!="points")throw std::runtime_error("look.probeGI accepts sun, sky, points");
                     gi.set(k,v);}
                 view.set("probeGI",gi);}
-            else if(key=="sunColor"||key=="sunIntensity"||key=="skyColor"||key=="groundColor"||key=="fogDensity"||key=="fogColor"||key=="screenBounce"||key=="shadowSoftness"||key=="shadowMapSize"||key=="sunDirection")view.set(key,value);
+            else if(key=="sunColor"||key=="sunIntensity"||key=="skyColor"||key=="groundColor"||key=="fogDensity"||key=="fogColor"||key=="screenBounce"||key=="shadowSoftness"||key=="shadowMapSize"||key=="sunDirection"||key=="sunShadowCascade"||key=="sunShadowCascadeSize")view.set(key,value);
             else if(key=="lod"||key=="culling"){if(value.type()!=Json::Type::Bool)throw std::runtime_error("look "+key+" must be a boolean");}
             else throw std::runtime_error("look: unknown key "+key);
         }
@@ -981,6 +981,12 @@ struct Bench {
         if(view.has("shadowMapSize")&&options.profile!="low"){const double size=view["shadowMapSize"].toDouble();
             if(size!=2048&&size!=4096&&size!=8192)throw std::runtime_error("look shadowMapSize must be 2048, 4096 or 8192");
             if(!renderer.setShadowMapSize(int(size)))throw std::runtime_error("shadow map allocation failed");}
+        if(view.has("sunShadowCascade")&&options.profile!="low"){   // far sun cascade radius (m), Renderer3D::setSunShadowCascade
+            const double radius=view["sunShadowCascade"].toDouble(),size=view["sunShadowCascadeSize"].toDouble(4096);
+            if(!std::isfinite(radius)||radius<0||radius>20000)throw std::runtime_error("look sunShadowCascade must be 0..20000 m");
+            if(size!=2048&&size!=4096&&size!=8192)throw std::runtime_error("look sunShadowCascadeSize must be 2048, 4096 or 8192");
+            if(!renderer.setSunShadowCascade(float(radius),int(size)))
+                std::fprintf(stderr,"[bench] sun shadow cascade unavailable on this device\n");}
         PrismaSettings s;s.hdr=options.profile=="low"?HdrMode::Off:HdrMode::On;
         if(options.profile=="hdr"||options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25},{"type":"fxaa"}]})"),Json());
         if(options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25}]})"),Json());
@@ -1511,7 +1517,7 @@ struct Bench {
             settings.set("nereidSurfaces",Json::number(int64_t(water.configuredSurfaces())));
             settings.set("waterUsesRendererClock",Json::fromBool(water.configuredSurfaces()!=0));
             settings.set("shadows",Json::string(options.profile=="low"?"low":"high"));
-            settings.set("shadowResolution",Json::number(int64_t(renderer.shadowMapSize())));
+            settings.set("shadowResolution",Json::number(int64_t(renderer.shadowMapSize())));settings.set("sunShadowCascadeRadius",Json::number(double(renderer.sunShadowCascadeRadius())));settings.set("sunShadowCascadeSize",Json::number(int64_t(renderer.farShadowMapSize())));
             settings.set("shadowPcfSamples",Json::number(int64_t(options.profile=="low"?4:16)));
             settings.set("materials",Json::string(options.profile=="low"?"medium":"high"));
             settings.set("bloomFxaa",Json::fromBool(options.profile=="hdr"));

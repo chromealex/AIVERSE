@@ -3782,6 +3782,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
             if (resources.virtualMaterials.empty()) {
                 [pipeline->icbPbrEncoder setArgumentBuffer:resources.pbrArgs offset:0];
                 for (int slot : pbrSlots) bindPbrSlot(slot);
+                if (icbFragmentTextures_[24]) bindPbrSlot(24,false);   // far sun cascade
                 // Atlas uses s1; page table uses read(). Never encode
                 // unused argument indices 27/29.
                 if (virtualSampling) { bindPbrSlot(13,false); bindPbrSlot(14,false); }
@@ -3812,6 +3813,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                     for (int slot : pbrSlots)
                         if (!(perCommandPbr && slot>=1 && slot<=6))
                             bindPbrSlot(slot);
+                    if (icbFragmentTextures_[24]) bindPbrSlot(24,false);   // far sun cascade
                     if (perCommandPbr) {
                         for (int j=0;j<6;++j) {
                             const auto texture=resource.pbrTextures[size_t(j)];
@@ -3973,6 +3975,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                                          atIndex:NSUInteger(slot * 2 + 1)];
             };
             for (int slot : pbrSlots) bindPbrSlot(slot);
+            if (icbFragmentTextures_[24]) bindPbrSlot(24,false);   // far sun cascade
             if (virtualSampling) { bindPbrSlot(13,false); bindPbrSlot(14,false); }
             if (alphaCoverage) bindPbrSlot(15);
         }

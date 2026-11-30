@@ -1279,6 +1279,11 @@ bool Renderer3D::applyWindRig(const ModelDraw& d) {
     return true;
 }
 
+bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const {
+    return modelBoxVisible(lightViewProj_ * world, mn, mx) ||
+           (farShadowActive_ && modelBoxVisible(farLightViewProj_ * world, mn, mx));
+}
+
 void Renderer3D::drawModel(const ModelDraw& d) {
     ProfileTimer timer(profiling_?&profile_.submitMs:nullptr);
     const Model* m = d.model;
@@ -1396,7 +1401,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
     const float3 margin{offset,offset,offset};
     const bool inView = customVertexStream || unboundedDisplacement || (cache?modelBoxVisible(viewProj_,cache->min,cache->max):modelBoxVisible(viewProj_ * d.world, c - e - margin, c + e + margin));
     const bool inShadow = quality_ != ShadowQuality::Off && !(d.flags & kDrawNoCastShadow) && (d.tint.w >= 0.99f || (d.flags & kDrawKeepShadow)) && d.dissolve <= 0 &&
-                          (customVertexStream || unboundedDisplacement || (cache?modelBoxVisible(lightViewProj_,cache->min,cache->max):modelBoxVisible(lightViewProj_ * d.world, c - e - margin, c + e + margin)));
+                          (customVertexStream || unboundedDisplacement || (cache?sunCasterVisible(mat4::identity(),cache->min,cache->max):sunCasterVisible(d.world, c - e - margin, c + e + margin)));
     if (!inView && !inShadow) {
         // A reflection probe bake this frame (Renderer3DProbes.cpp) re-culls rigid parts per cube face.
         if (!probeCaptureKeep_ || customVertexStream || unboundedDisplacement) return;
@@ -1486,7 +1491,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                     if (modelCullingEnabled_) {
                         st.inView = inView && modelBoxVisible(viewProj_ * xf,
                                                               mesh.boundsMin, mesh.boundsMax);
-                        st.inShadow = inShadow && modelBoxVisible(lightViewProj_ * xf,
+                        st.inShadow = inShadow && sunCasterVisible(xf,
                                                                    mesh.boundsMin, mesh.boundsMax);
                     }
                     ModelLodBlend lod{node.mesh};
@@ -1643,7 +1648,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         bool nodeView = inView, nodeShadow = inShadow;
         if (rigid && modelCullingEnabled_) {
             nodeView = inView && modelBoxVisible(viewProj_ * nodeWorld, baseMesh.boundsMin-margin, baseMesh.boundsMax+margin);
-            nodeShadow = inShadow && modelBoxVisible(lightViewProj_ * nodeWorld, baseMesh.boundsMin-margin, baseMesh.boundsMax+margin);
+            nodeShadow = inShadow && sunCasterVisible(nodeWorld, baseMesh.boundsMin-margin, baseMesh.boundsMax+margin);
             if (!nodeView && !nodeShadow) ++modelStats_.culledNodes; // retained for later mirror/spot frusta
         }
         int meshIndex = node.mesh; size_t level = 0;
@@ -3626,9 +3631,15 @@ void Renderer3D::renderModels(int phase) {
         const ModelItem& it = modelItems_[i];
         const bool blended = alphaBlended(it.mat->alpha) || it.tint.w < 0.99f || transparentItem(it.flags);
         bool visible = it.inView, shadow = it.inShadow;
-        if (auxiliaryModelPass_ && it.rigid && modelCullingEnabled_) {
+        // The far sun cascade widens submit-time caster culling: each sun pass re-culls to its own map.
+        if ((auxiliaryModelPass_ || (phase == 0 && farShadowActive_)) && it.rigid && modelCullingEnabled_) {
             visible = modelBoxVisible(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax);
             shadow = it.castShadow && modelBoxVisible(lightViewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax);
+        }
+        if (shadow && farShadowPass_) {   // far cascade: casters under ~3 far texels add cost, not shadow
+            const float3 e = it.prim->boundsMax - it.prim->boundsMin;
+            const float scale = length(float3{it.world.m[0], it.world.m[1], it.world.m[2]});
+            if (length(e) * scale < farShadowTexelWorld_ * 3.0f) shadow = false;
         }
         bool take = phase == 0 ? shadow : phase == 3 ? visible && it.outline.w > 0 : phase == 4 ? visible && transparentItem(it.flags) :
                     visible && (phase == 2) == blended;

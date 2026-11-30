@@ -511,7 +511,7 @@ void main() {
     // VIVID skin / eye / hair wrap light past the terminator: their shadow is looked up there too (the
     // former 1.0 lit back-facing skin and hair through walls and roofs by the sun).
     bool vividWrap = m_uv1.y > 1.5 && m_uv1.y < 4.5;
-    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && v_draw.x > 0.5) ? min(shadowAtSurface(v_wpos, shadowNormal, m_emissive.w), terrainShadow(v_wpos)) : 1.0;
+    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && v_draw.x > 0.5) ? min(shadowCascadeAt(v_wpos, shadowNormal, m_emissive.w), terrainShadow(v_wpos)) : 1.0;
     sh *= cloudShade(v_wpos);
     vec3 sun = rtsDecodeScene(u_sunColor.rgb) * u_sunDir.w;
     vec3 sky = rtsDecodeScene(u_skyColor.rgb), ground = rtsDecodeScene(u_groundColor.rgb);
@@ -1020,6 +1020,7 @@ struct IcbPbrTextures {
     sampler s11 [[id(23)]];
     depth2d<float> tex12 [[id(24)]];
     sampler s12 [[id(25)]];
+    depth2d<float> tex24 [[id(48)]];   // far sun cascade (Renderer3D::kSunFarShadowSlot)
 #if defined(DYNAMIC_GI)
     texture2d<float> tex13 [[id(26)]];
 #endif
@@ -1097,7 +1098,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
                         texture2d<float> tex9 [[texture(9)]], sampler s9 [[sampler(9)]],
                         texture2d<float> tex10 [[texture(10)]], sampler s10 [[sampler(10)]],
                         texture2d<float> tex11 [[texture(11)]], sampler s11 [[sampler(11)]],
-                        depth2d<float> tex12 [[texture(12)]], sampler s12 [[sampler(12)]]
+                        depth2d<float> tex12 [[texture(12)]], sampler s12 [[sampler(12)]],
+                        depth2d<float> tex24 [[texture(24)]]
 #endif
 #if defined(DYNAMIC_GI)
                         , constant GiDynamicU& dgi [[buffer(DYNAMIC_GI_BUFFER)]]
@@ -1123,6 +1125,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #define s15 icbTextures.s15
 #endif
 #define tex0 icbTextures.tex0
+#define tex24 icbTextures.tex24
 #define s0 icbTextures.s0
 #define tex1 icbTextures.tex1
 #define s1 icbTextures.s1
@@ -1366,7 +1369,7 @@ inline const char* kModelMSLPart2 =
     float backNdl = max(-dot(n,L),0.0);
     if(thin>0.0 && dot(shadowNormal,L)<0.0) shadowNormal=-shadowNormal;
     bool vividWrap = m.uv1.y > 1.5 && m.uv1.y < 4.5;   // GLSL notes
-    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && in.draw.x > 0.5) ? min(shadowAtSurface(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w), terrainShadow(f, tex10, s10, in.wpos)) : 1.0;
+    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && in.draw.x > 0.5) ? min(shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24), terrainShadow(f, tex10, s10, in.wpos)) : 1.0;
     sh *= cloudShade(lu, in.wpos);
     float3 sun = rtsDecodeScene(f.sunColor.rgb) * f.sunDir.w;
     float3 sky = rtsDecodeScene(f.skyColor.rgb), ground = rtsDecodeScene(f.groundColor.rgb);

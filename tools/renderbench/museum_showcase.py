@@ -1290,7 +1290,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                             # (the dark room looked foggy, not dark).
                             "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02,
                             "ambientStart": 30},
-        "look": {"shadowSoftness": 0.35, "shadowMapSize": 4096},
+        "look": {"shadowSoftness": 0.35, "shadowMapSize": 4096, "sunShadowCascade": 1000},
         "postfx": {
             "hdr": "on",
             "physicalSky": {"enabled": True, "clouds": True, "godRays": False, "coverage": 0.35},

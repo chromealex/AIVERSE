@@ -607,6 +607,18 @@ public:
         return quality_!=ShadowQuality::High ||
                (shadowMap_.valid() && shadowSize_==size);
     }
+    // Far sun shadow cascade: a second orthographic depth map of radius farRadius (metres) centred
+    // ahead of the eye. Model and lit-mesh shaders read it where the main map does not reach, so
+    // forests, buildings and slopes keep cast shadows out to farRadius. 0 = off (default). Needs
+    // kSunFarShadowSlot + 1 fragment texture slots (Metal, Vulkan); elsewhere it stays off.
+    // Returns false when the device cannot hold it or the depth target could not be created.
+    bool setSunShadowCascade(float farRadius, int size = 4096);
+    float sunShadowCascadeRadius() const { return farShadowRadius_; }
+    // True between beginScene and the end of the frame when the far map is fitted this frame.
+    bool sunShadowCascadeActive() const { return farShadowActive_; }
+    const mat4& farLightViewProj() const { return farLightViewProj_; }
+    int farShadowMapSize() const { return farShadowSize_; }
+    static constexpr int kSunFarShadowSlot = 24;
     ShadowQuality shadowQuality() const { return quality_; }
     // Mobile GPUs: Medium / High filter the sun shadow with a fixed 8 / 12-tap disk instead of the
     // 64 / 128-tap stable disk (4 fetches each); the blocker search stays. Set by touch-device hosts.
@@ -2051,6 +2063,10 @@ private:
     int modelReflectionProbeSlot(int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
     bool reflectionProbesBound() const { return (reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0) || warmProbeVariant_; }
     void computeShadowMatrix(const Camera3D& cam, float aspect);
+    void computeFarShadowMatrix(const Camera3D& cam);
+    void renderFarSunShadow();
+    // Sun caster culling: the main map or, when active, the far cascade sees the box.
+    bool sunCasterVisible(const mat4& world, float3 mn, float3 mx) const;
     void uploadFrameUniforms(bool forShadow);
     // trace tier (Renderer3DTrace.cpp)
     bool initTrace();
@@ -2087,6 +2103,11 @@ private:
     int highShadowSize_ = 2048;
     float shadowTexelWorld_ = 0.05f;   // world size of one shadow-map texel
     float shadowExtent_ = 50.0f;       // world size covered by the shadow map
+    gfx::TextureHandle farShadowMap_;   // far sun cascade (setSunShadowCascade), slot kSunFarShadowSlot
+    int farShadowSize_ = 0;
+    float farShadowRadius_ = 0.0f, farShadowTexelWorld_ = 1.0f, farShadowDepthRange_ = 1.0f;
+    bool farShadowActive_ = false, farShadowRendered_ = false;
+    mat4 farLightViewProj_;
     bool hasShadowBounds_ = false;
     float3 shadowBoundsMin_{}, shadowBoundsMax_{};
     ShadowQuality quality_ = ShadowQuality::Medium;
@@ -2288,6 +2309,7 @@ private:
     bool gpuAuthoredDrawEnabled_ = true;
     bool modelCullingEnabled_ = true, modelInstancingEnabled_ = true;
     bool auxiliaryModelPass_ = false;
+    bool farShadowPass_ = false;   // renderFarSunShadow: skip casters smaller than a few far texels
     bool profiling_=false,modelLodEnabled_=true;
     uint64_t lodDebugTarget_ = 0;
     bool modelLodReportEnabled_ = false;

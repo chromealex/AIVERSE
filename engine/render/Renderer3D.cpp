@@ -29,6 +29,7 @@ struct FrameUniforms {
     float invViewProj[16];
     float sunDir[4], sunColor[4], skyColor[4], groundColor[4], fog[4], camPos[4], shadow[4], quality[4];
     float trace0[4], trace1[4], trace2[4], trace3[4];   // Shaders.h: traced terrain shadows + SSR
+    float sunFarViewProj[16], sunFar[4];   // Shaders.h: far sun cascade (setSunShadowCascade)
     // Read only by model shaders built with AIVERSE_REFLECTION_PROBES (ReflectionProbeShaders.h).
     float reflectionProbe[reflection_probe::kUniformVec4 * 4];
 };
@@ -318,6 +319,8 @@ void Renderer3D::shutdown() {
     shutdownReflectionProbes();
     retireRenderTargets(shadowMap_);
     shadowMap_={};
+    retireRenderTargets(farShadowMap_);
+    farShadowMap_={}; farShadowSize_=0; farShadowActive_=farShadowRendered_=false;
     if(lineVB_.valid())dev_->destroyBuffer(lineVB_);
     if(triVB_.valid())dev_->destroyBuffer(triVB_);
     lineVB_=triVB_={};
@@ -643,6 +646,8 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     geometryStats_ = {}; profile_ = {}; geometryMainView_ = true;
     Camera shadowCamera = cam; shadowCamera.jitter = {};
     computeShadowMatrix(shadowCamera, aspect);
+    farShadowRendered_=false;
+    computeFarShadowMatrix(shadowCamera);
     geometryShadowSize_=shadowSize_;
     lights.begin(cam, aspect);
     // A probe bake this frame needs the models around the probes, not only those the camera sees.
@@ -716,6 +721,103 @@ void Renderer3D::computeShadowMatrix(const Camera& cam, float aspect) {
     mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
                             -maxZ - 40.0f, -minZ + 10.0f, dev_->info().clipDepthZeroToOne);
     lightViewProj_ = proj * view;
+}
+
+bool Renderer3D::setSunShadowCascade(float farRadius, int size) {
+    if (!std::isfinite(farRadius) || farRadius <= 0.0f) {
+        farShadowRadius_ = 0.0f; farShadowActive_ = farShadowRendered_ = false;
+        return true;
+    }
+    if (!dev_ || dev_->maxFragmentTextureSlots() <= kSunFarShadowSlot) return false;
+    size = std::clamp(size, 512, 8192);
+    if (!farShadowMap_.valid() || farShadowSize_ != size) {
+        gfx::TextureDesc td;
+        td.width = td.height = size;
+        td.format = gfx::PixelFormat::Depth;
+        td.renderTarget = true;
+        td.compare = false;
+        td.filter = gfx::Filter::Nearest;
+        td.label = "sun shadow far cascade";
+        auto replacement = dev_->createTexture(td);
+        if (!replacement.valid()) return false;
+        retireRenderTargets(farShadowMap_);
+        farShadowMap_ = replacement;
+        farShadowSize_ = size;
+    }
+    farShadowRadius_ = std::min(farRadius, 20000.0f);
+    return true;
+}
+
+// The far cascade covers a square of 2 * radius around a point half a radius ahead of the eye
+// (flattened view direction), so the map spends its texels where the camera looks.
+void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
+    farShadowActive_ = false;
+    if (farShadowRadius_ <= 0.0f || !farShadowMap_.valid() || farShadowSize_ <= 0 || !dev_ ||
+        quality_ == ShadowQuality::Off || cam.ortho) return;   // independent of setShadowBounds (the near map)
+    const float R = farShadowRadius_;
+    const float3 eye = cam.eye();
+    float3 fwd = cam.target - eye;
+    fwd.y = 0.0f;
+    const float fl = length(fwd);
+    fwd = fl > 1e-4f ? fwd * (1.0f / fl) : float3{0, 0, 1};
+    const float3 center = eye + fwd * (R * 0.5f);
+    const float halfH = std::max(R * 0.35f, 150.0f);
+    const float3 L = normalize(lighting.sunDir);
+    const float3 up = std::fabs(L.y) > 0.99f ? float3{0, 0, 1} : float3{0, 1, 0};
+    const mat4 view = mat4::lookAt(center + L * 60.0f, center, up);
+    float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f, minZ = 1e30f, maxZ = -1e30f;
+    for (int i = 0; i < 8; ++i) {
+        const float3 c = center + float3{(i & 1) ? R : -R, (i & 2) ? halfH : -halfH, (i & 4) ? R : -R};
+        const float3 p = view.transformPoint(c);
+        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
+        minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
+    }
+    const float size = std::max(maxX - minX, maxY - minY) + 2.0f;
+    const float texel = size / float(farShadowSize_);
+    const float cx = std::floor((minX + maxX) * 0.5f / texel) * texel, cy = std::floor((minY + maxY) * 0.5f / texel) * texel;
+    const float zn = -maxZ - 600.0f, zf = -minZ + 10.0f;   // casters up to 600 m towards the sun
+    const mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
+                                  zn, zf, dev_->info().clipDepthZeroToOne);
+    farLightViewProj_ = proj * view;
+    farShadowTexelWorld_ = texel;
+    farShadowDepthRange_ = std::max(zf - zn, 1.0f);
+    farShadowActive_ = true;
+}
+
+void Renderer3D::renderFarSunShadow() {
+    if (!farShadowActive_ || !farShadowMap_.valid() || quality_ == ShadowQuality::Off) return;
+    const mat4 savedLVP = lightViewProj_;
+    const bool savedAux = auxiliaryModelPass_;
+    lightViewProj_ = farLightViewProj_;
+    geometryShadowSize_ = farShadowSize_;
+    farShadowPass_ = true;
+    gfx::PassDesc sp;
+    sp.depthTarget = farShadowMap_;
+    sp.clearColorEnabled = false;
+    sp.clearDepthEnabled = true;
+    dev_->beginPass(sp);
+    dev_->setViewport({0, 0, farShadowSize_, farShadowSize_});
+    dev_->setPipeline(shadowPipe_);
+    uploadFrameUniforms(true);
+    for (auto& it : items_) {
+        if (it.flags & (kDrawNoCastShadow | kDrawUnlit) || it.color.w < 0.99f) continue;
+        DrawUniforms u{};
+        std::memcpy(u.model, it.model.m, sizeof u.model);
+        dev_->setUniforms(0, &u, sizeof u);
+        dev_->setVertexBuffer(it.mesh->vb);
+        dev_->setIndexBuffer(it.mesh->ib);
+        dev_->drawIndexed(it.mesh->indexCount);
+        ++drawCalls_;
+    }
+    auxiliaryModelPass_ = true;   // per-item re-cull against the far frustum, no Strata sun packets
+    renderModels(0);
+    auxiliaryModelPass_ = savedAux;
+    dev_->endPass();
+    farShadowPass_ = false;
+    lightViewProj_ = savedLVP;
+    geometryShadowSize_ = shadowSize_;
+    farShadowRendered_ = true;
 }
 
 void Renderer3D::drawMeshSnapshot(const Mesh& mesh,const mat4& model,float4 color,
@@ -886,12 +988,26 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     f.quality[1] = quality_ == ShadowQuality::Off || forShadow ? 0.0f : lighting.shadowContactHardening ? 2.0f : 1.0f;
     // Active reflection probes (count 0 while the probes themselves are captured: one bounce, no feedback).
     if (!forShadow && !probeBakePass_) std::memcpy(f.reflectionProbe, probeUniforms_.data(), sizeof f.reflectionProbe);
+    {   // far sun cascade: x on, y depth bias, z filter radius (far uv), w normal offset (world)
+        std::memcpy(f.sunFarViewProj, farLightViewProj_.m, sizeof f.sunFarViewProj);
+        const bool far = farShadowActive_ && farShadowRendered_ && !forShadow && !probeBakePass_ &&
+                         quality_ != ShadowQuality::Off && f.quality[1] > 0.0f;
+        const float texel = farShadowTexelWorld_, extent = texel * float(std::max(farShadowSize_, 1));
+        f.sunFar[0] = far ? 1.0f : 0.0f;
+        f.sunFar[1] = 1.5f * texel / farShadowDepthRange_;
+        f.sunFar[2] = std::clamp(lighting.shadowSoftness, texel * 1.5f, texel * 3.0f) / std::max(extent, 1.0f);
+        f.sunFar[3] = texel * 1.5f;
+    }
     static const bool noSample = [] { const char* e = std::getenv("AIVERSE_SHADOW_SAMPLE"); return e && *e == '0'; }();
     if (noSample) f.quality[1] = 0.0f;   // testing: the shadow pass runs, the lit shaders do not read it
     dev_->setUniforms(1, &f, sizeof f);
 }
 
 void Renderer3D::bindShadowMap(int slot) {
+    // Far cascade slot: always bound on devices that have it (the near map stands in while the
+    // cascade is off; the shaders read it only when U1.sunFar.x is set).
+    if (shadowMap_.valid() && dev_->maxFragmentTextureSlots() > kSunFarShadowSlot)
+        dev_->setTexture(kSunFarShadowSlot, farShadowMap_.valid() ? farShadowMap_ : shadowMap_);
     if (!hwShadowCompare_ || !shadowMap_.valid()) { dev_->setTexture(slot, shadowMap_); return; }
     if (!shadowCompareSampler_.valid()) {
         gfx::SamplerDesc sd;
@@ -2343,6 +2459,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         for (auto& fn : customShadow_) fn(*dev_);
         dev_->endPass();
     }
+    section("shadow.sunFar");
+    renderFarSunShadow();
 
     section("shadow.spot");
     renderSpotShadow();   // High: the main spot light's shadow map (Renderer3DReflect.cpp)
