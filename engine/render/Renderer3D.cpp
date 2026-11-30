@@ -1,3 +1,5 @@
+#include <utility>
+#include <atomic>
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
 #include "RtScene.h"
@@ -624,6 +626,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
     macroTileDemandCollector_.clear(); // never carry another view's demands
+    macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
@@ -675,6 +678,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();
+    macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
     modelStats_={};geometryStats_={};
@@ -2366,6 +2370,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     postOut_ = screenPass;
     const int sw = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), sh = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
+    if(post_)post_->requestMacroTileComposition(bool(macroOpaqueTilePass_)&&!drawCallDebug_&&studioDebugMode_==0);
     const gfx::PassDesc mainPass = post_ ? post_->scenePass(screenPass, sw, sh) : screenPass;
     resolvedDepthSource_=post_?mainPass.depthTarget:gfx::TextureHandle{};
     hdrFrame_ = post_ && post_->linearScene();
@@ -2512,6 +2517,32 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }
     }
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
+    // Close only the actual final opaque pass. Never touch a swapchain/LDR
+    // target, a shadow/SSR capture, or the whole-view SSAA path. The post
+    // owner must explicitly publish this same storage-capable scene texture.
+    auto macroPass=std::move(macroOpaqueTilePass_);macroOpaqueTilePass_={};
+    const uint64_t macroBudget=std::exchange(macroOpaqueTileSampleBudget_,0);
+    const uint32_t macroJobs=std::exchange(macroOpaqueTileMaxJobs_,0);
+    if(macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
+       mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+       post_->macroTileCompositionTarget()==mainPass.colorTarget){
+        macro::ScreenTilePlan plan;
+        const uint64_t fence=dev_->gpuSubmissionFence();
+        if(fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,macroJobs,plan)&&
+           plan.width==uint32_t(sw)&&plan.height==uint32_t(sh)&&!plan.tiles.empty()){
+            static std::atomic<uint64_t> nextMacroViewEpoch{1};
+            const uint64_t epoch=nextMacroViewEpoch.fetch_add(1,std::memory_order_relaxed);
+            if(epoch){
+                const MacroOpaqueTileContext context{fence,epoch,mainPass.colorTarget,mainPass.depthTarget,
+                    viewProj_,clipDepthZeroToOne(),plan};
+                dev_->endPass();
+                macroPass(*dev_,context); // producer must close its own encoders
+                auto resume=mainPass;
+                resume.clearColorEnabled=false;resume.clearDepthEnabled=false;
+                dev_->beginPass(resume);dev_->setViewport({0,0,sw,sh});
+            }
+        }
+    }
     // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
     bool any = false;
     for (auto& it : items_) {
