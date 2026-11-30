@@ -249,7 +249,7 @@ bool makeGpuScreenResolveParams(const ScreenGrid& grid,uint64_t firstPixel,
     if(!validPixelResolveCount(rate)||count>maxGpuScreenBatchSamples/rate||
        !screenPixelSampleId(grid,firstPixel+count-1,rate-1,b))return false;
     GpuScreenResolveParams p;
-    p.pixelCount=count;p.samplesPerPixel=rate;p.firstPixel=uint32_t(firstPixel);
+    p.pixelCount=count;p.samplesPerPixel=rate;p.firstPixel=uint32_t(firstPixel);p.viewportWidth=grid.width;
     out=p;return true;
 }
 
