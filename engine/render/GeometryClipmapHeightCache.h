@@ -77,6 +77,8 @@ public:
                 throw std::invalid_argument("GeometryClipmap edits without new revision");
             return;
         }
+        if(stamp_ && next.epoch==stamp_->epoch && next.revision<stamp_->revision)
+            throw std::invalid_argument("GeometryClipmap rollback requires a new epoch");
         const bool incremental=stamp_ && delta && delta->from==*stamp_ &&
             next.epoch==stamp_->epoch && next.revision>stamp_->revision &&
             delta->dirty.size()<=256;
@@ -278,6 +280,19 @@ bool publishGeometryClipmapHeights(GeometryClipmapHeightPages& pages,
         const GeometryClipmapHeightBatch& batch,
         std::optional<GeometryClipmapHeightWindow>& window,Upload&& upload) {
     if(window!=batch.before || pages.stamp()!=batch.after.stamp) return false;
+    const auto& plan=batch.after.plan;
+    validateGeometryClipmapHeightPlan(plan,pages.worldLimitCm());
+    const uint32_t n=4*plan.quarterCells+1;
+    size_t cursor=0;
+    for(const auto& r:batch.uploads) {
+        if(r.layer>=plan.count || !r.width || !r.height || r.width>n || r.height>n ||
+           r.x>n-r.width || r.z>n-r.height || r.firstTexel!=cursor ||
+           size_t(r.width)*r.height>batch.metres.size()-cursor)
+            throw std::invalid_argument("GeometryClipmap malformed height batch");
+        cursor+=size_t(r.width)*r.height;
+    }
+    if(cursor!=batch.metres.size())
+        throw std::invalid_argument("GeometryClipmap malformed height payload");
     try {
         for(const auto& r:batch.uploads) {
             const size_t count=size_t(r.width)*r.height;
