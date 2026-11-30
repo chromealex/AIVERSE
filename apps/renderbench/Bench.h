@@ -500,6 +500,7 @@ struct Bench {
         if(options.profile!="low"&&(!options.readLightCache.empty()||!options.writeLightCache.empty())&&!config.getBool("staticPointLightGrid",false))throw std::runtime_error("light cache requires staticPointLightGrid");
         if(config.has("dynamicGI") && (config.has("probeGI")||config.has("staticPointBounce")))
             throw std::runtime_error("dynamicGI cannot duplicate baked probeGI/staticPointBounce sources");
+        autoLightCache();   // the baked light grid of an unchanged scene comes from disk (no point-shadow bake)
         st.collectShadows=st.bakePointShadows&&options.readLightCache.empty();
         if(config.has("sunStudy")&&!st.collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
         if(st.collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
@@ -509,6 +510,34 @@ struct Bench {
         vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
         st.resident=streaming.residentConfig(config);
         return true;
+    }
+    // Automatic light cache (walk / stills without --read/--write-light-cache; AIVERSE_LIGHT_CACHE=off disables):
+    // <scene>/.cache/lightgrid-<key>.avgic, key = the light recipe (lightCacheKey) + name, size and mtime of
+    // every scene geometry file (top level and terra/), so a regenerated museum bakes again. Present: read
+    // (the static point-shadow / bounce bake is skipped); absent: baked as before and written atomically.
+    void autoLightCache() {
+        if(!options.readLightCache.empty()||!options.writeLightCache.empty()||options.profile=="low")return;
+        if(!config.getBool("staticPointLightGrid",false)||config.has("sunStudy"))return;
+        if(const char* e=std::getenv("AIVERSE_LIGHT_CACHE");e&&std::string(e)=="off")return;
+        namespace fs=std::filesystem;
+        Hasher h;h.str(std::to_string(lightCacheKey(config)));
+        std::vector<std::string> rows;
+        for(const char* sub:{"","terra"}) {
+            std::error_code ec;const fs::path dir=fs::path(content.contentRoot)/sub;
+            for(const auto& e:fs::directory_iterator(dir,ec)) {
+                const auto ext=e.path().extension().string();
+                if(ext!=".gltf"&&ext!=".bin"&&ext!=".glb")continue;
+                std::error_code e2;const auto size=e.file_size(e2);const auto time=e.last_write_time(e2).time_since_epoch().count();
+                rows.push_back(std::string(sub)+"/"+e.path().filename().string()+":"+std::to_string(size)+":"+std::to_string(time));
+            }
+        }
+        std::sort(rows.begin(),rows.end());for(const auto& r:rows)h.str(r);
+        char name[64];std::snprintf(name,sizeof name,"lightgrid-%016llx.avgic",(unsigned long long)h.value());
+        const fs::path dir=fs::path(content.contentRoot)/".cache";
+        std::error_code ec;fs::create_directories(dir,ec);
+        if(fs::exists(dir/name,ec)){options.readLightCache=(fs::path(".cache")/name).string();std::fprintf(stderr,"light cache: %s (bake skipped)\n",name);}
+        else if(!ec){options.writeLightCache=(dir/name).string();std::fprintf(stderr,"light cache: %s missing, baking and writing it\n",name);}
+        report.set("lightCacheAuto",Json::string(name));
     }
     // Step 1: the resident scene models ("models"), one per call, then the VIVID recipe and the light counts.
     bool initExhibits(gfx::Device& d) {
@@ -587,6 +616,9 @@ struct Bench {
     }
     // Step 3: animated lighting geometry, moving lights, Luma and dynamic GI (GPU resources).
     void initLighting(gfx::Device& d) {
+        // Without the point-shadow bake (light cache hit, no static shadows) the occlusion BVH was never built:
+        // dynamic GI / Luma trace it, so build it here (the bake job builds it otherwise).
+        if(!initState->collectShadows&&(config.has("dynamicGI")||config.has("luma")))additions.shadowGeometry.build();
         if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
         movingLights=LumaLightChoreography::parse(config["movingLights"]);
         // movingLights without a luma block: glows only (renderbench diag "noLuma" variant).
@@ -629,7 +661,10 @@ struct Bench {
                 report.set("lightAtlasBytes",Json::number(int64_t(grid.texels.size()*sizeof(float4))));
                 if(!options.writeLightCache.empty()){
                     if(std::filesystem::exists(options.writeLightCache))throw std::runtime_error("light cache output already exists");
-                    auto bytes=encodeLightGrid(grid,lightKey);std::ofstream file(options.writeLightCache,std::ios::binary);file.write(bytes.data(),std::streamsize(bytes.size()));if(!file)throw std::runtime_error("cannot write light cache");
+                    auto bytes=encodeLightGrid(grid,lightKey);const std::string tmp=options.writeLightCache+".tmp";   // atomic: never a partial cache
+                    {std::ofstream file(tmp,std::ios::binary);file.write(bytes.data(),std::streamsize(bytes.size()));if(!file)throw std::runtime_error("cannot write light cache");}
+                    std::error_code ec;std::filesystem::rename(tmp,options.writeLightCache,ec);if(ec)throw std::runtime_error("cannot write light cache: "+ec.message());
+                    std::fprintf(stderr,"light cache written: %s\n",options.writeLightCache.c_str());
                 }
                 if(config["probeGI"].getStr("quality","high")=="mobile"){
                     const auto& gi=config["probeGI"];grid.combineEnvironment(SceneAssets::vector3(gi["sun"],{}),SceneAssets::vector3(gi["sky"],{}));
