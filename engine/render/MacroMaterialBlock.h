@@ -13,6 +13,7 @@ struct GrainProfile {
     float maxDiameter = .00045f;
     float maxHeight = .0002f;
     float minAspect = .65f;
+    bool operator==(const GrainProfile&) const = default;
 };
 
 enum class MaterialMode : uint8_t { Off, Normal, NormalHeight, Granular };
