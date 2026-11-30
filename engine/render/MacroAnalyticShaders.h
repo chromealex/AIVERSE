@@ -10,6 +10,7 @@ struct MacroRayHit {
     vec3 normal;
     vec2 uv;
     float depth;
+    bool hit;
 };
 float macroRandom(uint seed,ivec2 cell,uint channel) {
     uint h=macroMix32(seed^macroMix32(uint(cell.x))^
@@ -21,7 +22,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
     vec4 shape,vec4 view) {
     MacroRayHit result;
-    result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;
+    result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
        !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
        !macroFinite2(ux)||!macroFinite2(uy))return result;
@@ -85,7 +86,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec3 offset=toward*(best*grain.x);
     vec3 hitPosition=position+offset;
     vec4 clip=viewProj*vec4(hitPosition,1.0);
-    if(!macroFinite3(clip.xyz)||!(clip.w>0.0))return result;
+    if(!macroFinite3(clip.xyz)||isnan(clip.w)||isinf(clip.w)||!(clip.w>0.0))return result;
     float depth=clip.z/clip.w;
     if(shape.z<0.5)depth=depth*0.5+0.5;
     // Standard (near=0, far=1) depth only. Never remove base coverage.
@@ -93,7 +94,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     result.position=hitPosition;
     result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
     result.uv=uv+vec2(dot(offset,U),dot(offset,V))/metric.xy;
-    result.depth=depth;
+    result.depth=depth;result.hit=true;
     return result;
 }
 // Rotate the existing normal-map result from the source normal's frame
@@ -111,6 +112,7 @@ struct MacroRayHit {
     float3 normal;
     float2 uv;
     float depth;
+    bool hit;
 };
 float macroRandom(uint seed,int2 cell,uint channel) {
     uint h=macroMix32(seed^macroMix32(uint(cell.x))^
@@ -122,7 +124,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float baseDepth,float4x4 viewProj,float4 metric,uint4 keys,float4 grain,
     float4 shape,float4 view) {
     MacroRayHit result;
-    result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;
+    result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
        !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
        !macroFinite2(ux)||!macroFinite2(uy))return result;
@@ -186,7 +188,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float3 offset=toward*(best*grain.x);
     float3 hitPosition=position+offset;
     float4 clip=viewProj*float4(hitPosition,1.0f);
-    if(!macroFinite3(clip.xyz)||!(clip.w>0.0f))return result;
+    if(!macroFinite3(clip.xyz)||!isfinite(clip.w)||!(clip.w>0.0f))return result;
     float depth=clip.z/clip.w;
     if(shape.z<0.5f)depth=depth*0.5f+0.5f;
     // Standard (near=0, far=1) depth only. Never remove base coverage.
@@ -194,7 +196,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     result.position=hitPosition;
     result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
     result.uv=uv+float2(dot(offset,U),dot(offset,V))/metric.xy;
-    result.depth=depth;
+    result.depth=depth;result.hit=true;
     return result;
 }
 // Rotate the existing normal-map result from the source normal's frame
@@ -293,9 +295,9 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     // The original normal-map evaluation remains intact. Move it onto the
     // analytic normal only for front faces; base misses are identity.
     if(!replaceAppearanceAnchor(g,"    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;",
-        "    if(gl_FrontFacing) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;")||
+        "    if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;")||
        !replaceAppearanceAnchor(m,"    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;",
-        "    if(frontFacing) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;")||
+        "    if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;")||
        !analyticMslDepthOutput(m))return false;
     fs.swap(g);msl.swap(m);return true;
 }
