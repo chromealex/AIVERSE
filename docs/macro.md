@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 05 CPU scene planning and surface geometry candidates, in progress. This is not a production renderer.
+Status: Stage 06 meshless analytical cells and deep-zoom virtual points, CPU reference; no production renderer.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -29,7 +29,7 @@ Do not place independent grains twice on shared chart or tile boundaries.
 
 Select representation from projected grain size, view and quality budget:
 aggregate base material -> procedural normal/height detail -> point/surfel
--> instanced or analytic microgeometry. Per-pass LOD, hysteresis and a stable
+-> analytic microgeometry. Per-pass LOD, hysteresis and a stable
 spatial transition avoid frame-to-frame popping. These transitions are planned,
 not present in Stage 1. Near detail uses the source PBR evaluation plus grain
 variation; conserve coverage and approximate reflectance/roughness as detail
@@ -54,8 +54,7 @@ that ownership rather than introducing a competing material system.
 
 Canonical public names, closest/highest detail first:
 
-- macro3: finest explicit microgeometry (initial reference intent: Mesh;
-  actual implementation may use analytical grain volumes or micro-meshes).
+- macro3: finest explicit microgeometry (Analytic: ray/volume or analytical surface intersection, with independently refined virtual points). No micro-mesh.
 - macro2: intermediate detail (initial reference intent: Surfel).
 - macro1: first explicit microgeometry tier above the base (initial intent: Point).
 - lod0, lod1, lod2, ...: the existing ordinary mesh LODs, unchanged.
@@ -77,7 +76,7 @@ macro3 >= 8; macro2 >= 2 and < 8; macro1 >= 0.5 and < 2;
 below 0.5 return to the selected base route. Thresholds are configurable,
 not measured defaults. Logical tier names are stable, higher macro number
 means finer detail; do not infer draw topology from the tier number.
-Representation (Mesh/Surfel/Point/Aggregate) is a separate internal execution
+Representation (Analytic/Surfel/Point/Aggregate) is a separate internal execution
 choice. Backends may use equivalent validated techniques; quality/budget/
 residency limitations may choose a coarser tier or base. No fixed world-distance
 switch; independent views, projection, physical grain size, hysteresis and
@@ -109,7 +108,7 @@ surface discontinuities, render-origin precision and patch lifetime.
 `planView` accepts per-pass matrix, camera, projection scale and budgets.
 It returns disjoint quadtree regions, not draw calls. Each grain belongs to a
 culled, aggregate or explicit region; each explicit region uses Point, Surfel
-or Mesh. Aggregate retains the source material. Defaults .5, 2, 8 pixels are
+or Analytic. Aggregate retains the source material. Defaults .5, 2, 8 pixels are
 starting thresholds, not profiled quality settings. A conservative bounding
 sphere determines visibility and projected size; refinement is bounded by
 node, region and explicit-grain limits. Unrefined regions fall back to aggregate.
@@ -155,8 +154,7 @@ color space, transforms, mip/residency, material boundaries and UV seams.
 No camera/world-origin-dependent random seeds or automatic per-frame texture classification.
 
 Select an aggregate BRDF/base-surface response for subpixel grains, point/surfel
-representations for resolvable grains, and analytic volumes or instanced shared
-micro-meshes for close-up grains. Use projected physical diameter, per-view
+representations for resolvable grains, and analytic volumes or implicit surfaces for close-up grains. Use projected physical diameter, per-view
 hysteresis, filtered stochastic transitions and global GPU time/memory/primitive
 budgets. Preserve coverage, energy and depth across LODs; the base surface
 continues to provide substrate, silhouette and collision, but must not duplicate
@@ -237,7 +235,7 @@ The per-material tier cap limits macro1..macro3, not base LOD/STRATA.
 Static merging and palette batching decline opted-in materials pending a
 canonical chart remap. Existing rendering remains unchanged otherwise.
 
-Production work still required: actual relief tessellation/micro-mesh and
+Production work still required: actual analytical relief intersection and
 splat/surfel draw paths, mesh/terrain/planet chart adapter, cache/streaming,
 scene-wide budgets, view transitions, GPU generation, residual normal
 shading/coverage, Studio/MCP and real device verification. The current
@@ -263,21 +261,64 @@ A scene plan is metadata only; it cannot authorize replacing the base draw.
 - SurfaceUv: post-transform periodic UV origin and derivatives supplied by
   the chart owner. The metric check permits rotation/reflection but rejects
   scale mismatch and skew. The owner must use coherent UV mapping at seams.
-- buildReliefMesh: actual indexed Macro3 relief mesh data with signed height,
-  geometry normal, original tangent normal, and repeat-rebased UV. Vertices
-  share exact same-resolution boundary samples within a patch; repartition
-  requires coherent chart coordinates. Winding is outward after mapping
-  through surfaceToWorld. Coarser normal relief tiers are still base fallback.
+- buildReliefCells: meshless analytical cell descriptors with four signed
+  corner heights, centre tangent normal and periodic UV. Adjacent cells share
+  canonical boundary samples. No vertices, indices or tessellation.
 - buildGranularRegion: actual explicit candidate records for macro1..3, stable
   density, seed and texture UV sampled at the grain centre; height and normal
   come from the normal/height tile. No per-grain ECS state.
-- SurfaceBudget bounds per-call vertices, indices and candidate cells before
-  allocation; the caller must decrement one additional geometry budget over
-  all expansions in a view. Failure leaves output unchanged.
+- SurfaceBudget bounds per-call relief cells and grain candidates before
+  allocation; the caller must decrement one additional expansion budget over
+  all selected regions in a view. Failure leaves output unchanged.
 
 No RHI buffer creation, draw submission, arbitrary curved-chart extraction,
 residual normal shading, mixed-resolution stitching or GPU transition parity
 yet. Do not remove the ordinary base draw using these CPU candidates.
+
+## Stage 06: owner-mandated meshless deep zoom
+
+MACRO never creates its own Model, vertex/index mesh, triangle topology or
+per-grain ECS entity. The original LOD/STRATA surface remains the substrate.
+A temporary indexed ModelDraw experiment was withdrawn; historical commits
+and handoffs are retained but are superseded by this contract.
+
+Keep screen sample density and physical refinement depth independent:
+- MACRO1: point splats; MACRO2: oriented surfels; MACRO3: analytical
+  ellipsoid/height-cell intersections with depth and normal evaluation.
+- A screen-driven renderer should evaluate visible surface samples, not
+  materialize the full world point cloud. Normal-map texels are input data,
+  not the upper bound on the number of sampling sites.
+- Inside MACRO3, virtual grain surface pages may refine hierarchically even
+  when a single grain covers the whole screen. Stable grain-local coordinates
+  and a physical minimum detail scale bound meaningful refinement.
+
+MacroVirtualPoints.h/.cpp implements a CPU reference for a rotated ellipsoid
+grain. Six cube-sphere charts have an implicit quadtree each; PointCell IDs
+store face, depth and two integer coordinates, with the parent grain identity
+supplied by the host. A point is generated on demand with double-precision
+grain-centre-relative position and analytic normal. No global point array or
+mesh is generated. Depth 10 describes 6,291,456 possible sampling sites;
+depth 24 describes 1,688,849,860,263,936 logical sites. These are address-space
+sizes, not simultaneously rendered or stored points. Physical detail below
+the authored minimum spacing is not claimed to be real material structure.
+
+planVirtualPoints performs conservative sphere-frustum rejection and best-first
+projected-footprint refinement. It keeps a bounded adaptive frontier, stops
+at target pixel size, minimum physical spacing, maxDepth or shared caller
+budgets. Default per-call limits are 65,536 frontier cells and 262,144 node
+visits, configurable under explicit hard caps. Each face has an independent
+chart; adjacent-level samples are not identical, so production transitions
+and screen coverage need verification. No occlusion, GPU dispatch, point
+splat raster, analytic depth, residual shading or actual visual proof yet.
+An ellipsoid is only a reference grain; crystal/microcrack detail needs
+material-authored procedural shape fields at meaningful physical scales.
+
+Future GPU work: per-view screen tiles, stable virtual page keys, screen-space
+binning/Hi-Z, analytic ray hits and point splats generated in compute or from
+invocation IDs. Bound candidates, samples, bytes and time per camera and
+preserve the base depth/coverage when any backend cannot complete the work.
+Do not allocate a mesh per region or replace the source ModelDraw with another
+Model.
 
 ## Owners and milestones
 
@@ -292,7 +333,7 @@ yet. Do not remove the ordinary base draw using these CPU candidates.
 
 Stage 2: shared scene/view budgets, GPU packing and deterministic generator,
 actual draw path (CPU fallback, Metal and Vulkan first; no pretend draws).
-Stage 3: depth-correct analytic surfels, micro-mesh instancing, point splats,
+Stage 3: depth-correct analytic surfels, analytic grain intersection, point splats,
 material shading, shadows, transition/coverage conservation and anti-aliasing.
 Stage 4: surface binding (mesh/terrain/planet), asset persistence and ECS-derived
 revision/dirty regions, GRANULAR/TerraWeave/PHYSIS/NEREID/SpectraFX adapters.
@@ -301,17 +342,11 @@ mobile/web fallback, examples, real device captures and performance evidence.
 
 ## Verification
 
-Focused CTests: `macro_reference`, `macro_material`, `macro_scene`. On macOS reuse a compatible build directory
-on KINGSTON; configure the branch with tests enabled, then:
+Focused CPU tests on a compatible configured KINGSTON build:
 ```sh
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests --config Release
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene) --output-on-failure
+cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests
+ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points)$' --output-on-failure
 python3 tools/skills/catalog.py check
 ```
-The branch is not ready for main; no GPU/backend/frame or merged-tree gate has run.
-See docs/features/macro-microgeometry.json for evidence status.
- --output-on-failure
-python3 tools/skills/catalog.py check
-```
-The branch is not ready for main; no GPU/backend/frame or merged-tree gate has run.
+Tests not run in this stage. No GPU/backend/frame or merged-tree gate has run.
 See docs/features/macro-microgeometry.json for evidence status.
