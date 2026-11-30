@@ -529,7 +529,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // fragment on locally metric rigid granular charts. MRT, RT and baked
     // receiver parity are separate acceptance gates. Colour-only fallback
     // can still run there under its original admission policy.
-    const bool macroAnalytic=macroEligible&&allowMacroAnalytic&&it.rigid&&
+    const bool macroBaseSurface=it.nodeIndex<it.model->nodes.size()&&
+        it.model->nodes[it.nodeIndex].mesh==int(it.meshIndex);
+    const bool macroAnalytic=macroEligible&&allowMacroAnalytic&&it.rigid&&macroBaseSurface&&
         !materialPalette&&!gbufferMrt&&!rtReflectionsFrame_&&!lightmap&&!probes&&
         !(it.flags&kDrawActorReveal)&&it.dissolve<=0&&
         (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan||
@@ -2246,8 +2248,24 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         }
     }
     const bool instanced = count > 1;
+    // A cross-model MDI/instance batch may share material state but have
+    // different geometry/LOD/flags. Admit depth changes only when every
+    // member satisfies the same conservative rigid base-surface contract.
+    bool analyticBatch=true;
+    if(phase==1&&macro::analyticSurfaceEnabled(it.mat->macro)){
+        for(uint32_t n=0;n<count;++n){
+            const auto& x=modelItems_[items[n]];
+            if(!x.rigid||!x.model||x.nodeIndex>=x.model->nodes.size()||
+               x.model->nodes[x.nodeIndex].mesh!=int(x.meshIndex)||
+               x.joints>=0||x.baked||x.morph>=0||x.vertexOverride.valid()||
+               x.paletteMaterials||x.lodThreshold<1||x.lodInvert||x.gi||
+               x.dissolve>0||(x.flags&kDrawActorReveal)){
+                analyticBatch=false;break;
+            }
+        }
+    }
     uint8_t macroApplied=0;
-    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied);
+    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch);
     // A missing optional analytical depth shader retries colour-only, then
     // the original base route. Never lose source coverage on shader failure.
     if(!ph.valid()&&macroApplied==2)
