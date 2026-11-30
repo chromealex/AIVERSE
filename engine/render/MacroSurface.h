@@ -50,6 +50,18 @@ bool buildReliefMesh(const Patch& patch,const MaterialProfile& profile,
                      const Region& region,const SurfaceBudget& budget,
                      ReliefMesh& out,std::string* error=nullptr);
 
+// Material-independent granular sampling API; UV is supplied by the
+// canonical chart owner. Grain local Y follows the reconstructed relief.
+bool configureGranularPatch(const MaterialProfile& profile,Patch& patch);
+enum class GrainSampleStatus : uint8_t { Invalid, Absent, Present };
+struct MaterialGrainSample {
+    Grain grain;
+    float3 tangentNormal{0,0,1};
+};
+GrainSampleStatus sampleMaterialGrain(const MaterialProfile& profile,
+        const Patch& patch,uint32_t u,uint32_t v,const NormalHeightTile& tile,
+        float2 uv,MaterialGrainSample& out);
+
 struct SurfaceGrain {
     Grain grain;
     float3 textureNormal{0,0,1};
