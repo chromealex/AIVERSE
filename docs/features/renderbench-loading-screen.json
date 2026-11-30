@@ -3,6 +3,7 @@
   "id": "renderbench-loading-screen",
   "owner": "splash",
   "changed_paths": [
+    ".github/workflows/museum-windows.yml",
     "CMakeLists.txt",
     "apps/renderbench/Bench.h",
     "apps/renderbench/BenchSplash.h",
