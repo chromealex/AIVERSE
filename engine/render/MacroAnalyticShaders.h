@@ -11,6 +11,8 @@ struct MacroRayHit {
     vec2 uv;
     float depth;
     bool hit;
+    bool grainHit,traceComplete;
+    float rayMetres;
     ivec2 grainCell;
     vec2 localMetric;
     float localFootprint, visibility;
@@ -20,14 +22,28 @@ float macroRandom(uint seed,ivec2 cell,uint channel) {
            macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
     return float(h>>8u)*(1.0/16777215.0);
 }
+#if defined(AIVERSE_MACRO_COMPOSITE)
+bool macroAnchorHeight(highp sampler2D heightTex,vec2 uv,ivec2 size,float bound,out float height);
+#endif
 MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec3 dx,vec3 dy,vec2 ux,vec2 uy,vec3 eye,bool front,
     float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
-    vec4 shape,vec4 view) {
+    vec4 shape,vec4 view
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    ,highp sampler2D heightTex,MacroRayHit substrate
+#endif
+    ) {
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
+    result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    if(!substrate.traceComplete)return substrate;
+#endif
     result.grainCell=ivec2(0);result.localMetric=vec2(0.0);
     result.localFootprint=0.0;result.visibility=0.0;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    result=substrate;
+#endif
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
        !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
        !macroFinite2(ux)||!macroFinite2(uy))return result;
@@ -62,39 +78,77 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
         max(abs(lattice.x),abs(lattice.y))*0.0000002384185791015625);
     fp=max(fp,1e-8);
     float fade=smoothstep(2.0,8.0,grain.z/grain.x/fp);
-    float h=grain.w/grain.x*fade;
-    if(h<=1e-6)return result;
+    float baseH=grain.w/grain.x*fade;
+    if(baseH<=1e-6)return result;
     vec2 floored=floor(lattice),frac=lattice-floored;
     ivec2 origin=ivec2(floored);
-    float best=0.0;
+    float best=result.rayMetres/grain.x;
+    bool found=false;
+    ivec2 lo=ivec2(-1),hi=ivec2(1);
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    // Bound the swept candidate rectangle BEFORE casting or tracing.
+    // The full substrate is retained on exhaustion, never a partial winner.
+    float total=shape.w/grain.x;
+    float limit=min(maxRay,total/dir.z);
+    vec2 travel=dir.xy*limit;
+    if(!macroFinite2(travel)||max(abs(travel.x),abs(travel.y))>64.0)return result;
+    lo=ivec2(floor(min(frac,frac+travel)-0.5));
+    hi=ivec2(floor(max(frac,frac+travel)+0.5));
+    ivec2 span=hi-lo+ivec2(1);
+    if(span.x*span.y>64)return result;
+    ivec2 heightSize=textureSize(heightTex,0);
+    if(heightSize.x<2||heightSize.y<2||heightSize.x>512||heightSize.y>512)return result;
+    vec2 heightLattice=uv*vec2(heightSize);
+    if(!macroFinite2(heightLattice)||max(abs(heightLattice.x),abs(heightLattice.y))>=1048576.0)return result;
+    vec2 pitchInv=vec2(heightSize)/metric.xy;
+    float chartFp=max(max(length(mx),length(my)),
+        max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625);
+    float heightFade=1.0-smoothstep(0.25,1.0,chartFp*max(pitchInv.x,pitchInv.y));
+#endif
     vec3 bestN=vec3(0.0,0.0,1.0);
     ivec2 bestCell=ivec2(0);
     vec2 bestLocal=vec2(0.0);
     float bestFootprint=0.0;
-    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+    for(int y=lo.y;y<=hi.y;++y)for(int x=lo.x;x<=hi.x;++x){
         ivec2 c=origin+ivec2(x,y);
         if(shape.y<1.0&&macroRandom(keys.x,c,0u)>=shape.y)continue;
-        vec2 centre=vec2(float(x),float(y))+vec2(0.35)+0.3*
-            vec2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u))-frac;
+        vec2 jitter=vec2(0.35)+0.3*
+            vec2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u));
+        vec2 centre=vec2(float(x),float(y))+jitter-frac;
+        float z=0.0,h=baseH;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        if(heightFade>0.0){
+            float height=0.0;
+            // Stable canonical grain centre, never based on screen sample ID.
+            vec2 centreUv=(vec2(c)+jitter)*grain.x/metric.xy;
+            if(!macroAnchorHeight(heightTex,centreUv,heightSize,shape.w,height))return result;
+            z=clamp(height*heightFade/grain.x,-total,total);
+        }
+        h=min(baseH,total-z);
+        if(h<=1e-6)continue;
+#endif
         float ru=0.5*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
         float rv=ru*mix(shape.x,1.0,macroRandom(keys.x,c,4u));
         if(ru<=1e-6||rv<=1e-6)continue;
         vec3 radii=vec3(ru,rv,h);
-        vec3 q=vec3(-centre,0.0)/radii,d=dir/radii;
+        vec3 q=vec3(-centre,-z)/radii,d=dir/radii;
         float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0;
         float disc=b*b-a*c0;
         if(disc<0.0||a<=0.0)continue;
         float t=(-b+sqrt(disc))/a;
         if(!(t>best&&t<maxRay))continue;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        if(t*dir.z>total*1.000001)continue;
+#endif
         vec3 l=q+d*t;
         vec3 n=normalize(l/radii);
         if(!macroFinite3(n)||n.z<0.0)continue;
-        best=t;bestN=normalize(mix(vec3(0.0,0.0,1.0),n,fade));
+        found=true;best=t;bestN=normalize(mix(vec3(0.0,0.0,1.0),n,fade));
         bestCell=c;
         bestLocal=l.xy*radii.xy*grain.x;
         bestFootprint=fp*grain.x/max(0.05,dot(n,dir));
     }
-    if(best<=0.0)return result;
+    if(!found)return result;
     vec3 offset=toward*(best*grain.x);
     vec3 hitPosition=position+offset;
     vec4 clip=viewProj*vec4(hitPosition,1.0);
@@ -106,7 +160,8 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     result.position=hitPosition;
     result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
     result.uv=uv+vec2(dot(offset,U),dot(offset,V))/metric.xy;
-    result.depth=depth;result.hit=true;
+    result.depth=depth;result.hit=true;result.grainHit=true;
+    result.rayMetres=best*grain.x;
     result.grainCell=bestCell;result.localMetric=bestLocal;
     result.localFootprint=bestFootprint;result.visibility=fade;
     return result;
@@ -125,7 +180,7 @@ vec3 macroRotateNormal(vec3 mapped,vec3 source,vec3 grainNormal) {
 vec3 macroGrainAlbedo(vec3 base,MacroRayHit hit,vec2 du,vec2 dv,
     vec4 metric,vec4 detail,uvec4 keys,vec4 pigment) {
     vec3 chart=macroRefineAlbedo(base,hit.uv,du,dv,metric,detail,keys);
-    if(!hit.hit||detail.x<=0.0||pigment.x<=0.0||!macroFinite3(base)||
+    if(!hit.grainHit||detail.x<=0.0||pigment.x<=0.0||!macroFinite3(base)||
        min(base.x,min(base.y,base.z))<0.0||
        max(base.x,max(base.y,base.z))>1.0||
        !macroFinite2(hit.localMetric))return chart;
@@ -151,6 +206,8 @@ struct MacroRayHit {
     float2 uv;
     float depth;
     bool hit;
+    bool grainHit,traceComplete;
+    float rayMetres;
     int2 grainCell;
     float2 localMetric;
     float localFootprint, visibility;
@@ -160,14 +217,28 @@ float macroRandom(uint seed,int2 cell,uint channel) {
            macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
     return float(h>>8u)*(1.0f/16777215.0f);
 }
+#if defined(AIVERSE_MACRO_COMPOSITE)
+bool macroAnchorHeight(texture2d<float> heightTex,float2 uv,int2 size,float bound,thread float& height);
+#endif
 MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float3 dx,float3 dy,float2 ux,float2 uy,float3 eye,bool front,
     float baseDepth,float4x4 viewProj,float4 metric,uint4 keys,float4 grain,
-    float4 shape,float4 view) {
+    float4 shape,float4 view
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    ,texture2d<float> heightTex,MacroRayHit substrate
+#endif
+    ) {
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
+    result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0f;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    if(!substrate.traceComplete)return substrate;
+#endif
     result.grainCell=int2(0);result.localMetric=float2(0.0f);
     result.localFootprint=0.0f;result.visibility=0.0f;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    result=substrate;
+#endif
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
        !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
        !macroFinite2(ux)||!macroFinite2(uy))return result;
@@ -202,39 +273,77 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
         max(abs(lattice.x),abs(lattice.y))*0.0000002384185791015625f);
     fp=max(fp,1e-8f);
     float fade=smoothstep(2.0f,8.0f,grain.z/grain.x/fp);
-    float h=grain.w/grain.x*fade;
-    if(h<=1e-6f)return result;
+    float baseH=grain.w/grain.x*fade;
+    if(baseH<=1e-6f)return result;
     float2 floored=floor(lattice),frac=lattice-floored;
     int2 origin=int2(floored);
-    float best=0.0f;
+    float best=result.rayMetres/grain.x;
+    bool found=false;
+    int2 lo=int2(-1),hi=int2(1);
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    // Bound the swept candidate rectangle BEFORE casting or tracing.
+    // The full substrate is retained on exhaustion, never a partial winner.
+    float total=shape.w/grain.x;
+    float limit=min(maxRay,total/dir.z);
+    float2 travel=dir.xy*limit;
+    if(!macroFinite2(travel)||max(abs(travel.x),abs(travel.y))>64.0f)return result;
+    lo=int2(floor(min(frac,frac+travel)-0.5f));
+    hi=int2(floor(max(frac,frac+travel)+0.5f));
+    int2 span=hi-lo+int2(1);
+    if(span.x*span.y>64)return result;
+    int2 heightSize=int2(heightTex.get_width(),heightTex.get_height());
+    if(heightSize.x<2||heightSize.y<2||heightSize.x>512||heightSize.y>512)return result;
+    float2 heightLattice=uv*float2(heightSize);
+    if(!macroFinite2(heightLattice)||max(abs(heightLattice.x),abs(heightLattice.y))>=1048576.0f)return result;
+    float2 pitchInv=float2(heightSize)/metric.xy;
+    float chartFp=max(max(length(mx),length(my)),
+        max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625f);
+    float heightFade=1.0f-smoothstep(0.25f,1.0f,chartFp*max(pitchInv.x,pitchInv.y));
+#endif
     float3 bestN=float3(0.0f,0.0f,1.0f);
     int2 bestCell=int2(0);
     float2 bestLocal=float2(0.0f);
     float bestFootprint=0.0f;
-    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+    for(int y=lo.y;y<=hi.y;++y)for(int x=lo.x;x<=hi.x;++x){
         int2 c=origin+int2(x,y);
         if(shape.y<1.0f&&macroRandom(keys.x,c,0u)>=shape.y)continue;
-        float2 centre=float2(float(x),float(y))+float2(0.35f)+0.3f*
-            float2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u))-frac;
+        float2 jitter=float2(0.35f)+0.3f*
+            float2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u));
+        float2 centre=float2(float(x),float(y))+jitter-frac;
+        float z=0.0f,h=baseH;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        if(heightFade>0.0f){
+            float height=0.0f;
+            // Stable canonical grain centre, never based on screen sample ID.
+            float2 centreUv=(float2(c)+jitter)*grain.x/metric.xy;
+            if(!macroAnchorHeight(heightTex,centreUv,heightSize,shape.w,height))return result;
+            z=clamp(height*heightFade/grain.x,-total,total);
+        }
+        h=min(baseH,total-z);
+        if(h<=1e-6f)continue;
+#endif
         float ru=0.5f*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
         float rv=ru*mix(shape.x,1.0f,macroRandom(keys.x,c,4u));
         if(ru<=1e-6f||rv<=1e-6f)continue;
         float3 radii=float3(ru,rv,h);
-        float3 q=float3(-centre,0.0f)/radii,d=dir/radii;
+        float3 q=float3(-centre,-z)/radii,d=dir/radii;
         float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0f;
         float disc=b*b-a*c0;
         if(disc<0.0f||a<=0.0f)continue;
         float t=(-b+sqrt(disc))/a;
         if(!(t>best&&t<maxRay))continue;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        if(t*dir.z>total*1.000001f)continue;
+#endif
         float3 l=q+d*t;
         float3 n=normalize(l/radii);
         if(!macroFinite3(n)||n.z<0.0f)continue;
-        best=t;bestN=normalize(mix(float3(0.0f,0.0f,1.0f),n,fade));
+        found=true;best=t;bestN=normalize(mix(float3(0.0f,0.0f,1.0f),n,fade));
         bestCell=c;
         bestLocal=l.xy*radii.xy*grain.x;
         bestFootprint=fp*grain.x/max(0.05f,dot(n,dir));
     }
-    if(best<=0.0f)return result;
+    if(!found)return result;
     float3 offset=toward*(best*grain.x);
     float3 hitPosition=position+offset;
     float4 clip=viewProj*float4(hitPosition,1.0f);
@@ -246,7 +355,8 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     result.position=hitPosition;
     result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
     result.uv=uv+float2(dot(offset,U),dot(offset,V))/metric.xy;
-    result.depth=depth;result.hit=true;
+    result.depth=depth;result.hit=true;result.grainHit=true;
+    result.rayMetres=best*grain.x;
     result.grainCell=bestCell;result.localMetric=bestLocal;
     result.localFootprint=bestFootprint;result.visibility=fade;
     return result;
@@ -265,7 +375,7 @@ float3 macroRotateNormal(float3 mapped,float3 source,float3 grainNormal) {
 float3 macroGrainAlbedo(float3 base,MacroRayHit hit,float2 du,float2 dv,
     float4 metric,float4 detail,uint4 keys,float4 pigment) {
     float3 chart=macroRefineAlbedo(base,hit.uv,du,dv,metric,detail,keys);
-    if(!hit.hit||detail.x<=0.0f||pigment.x<=0.0f||!macroFinite3(base)||
+    if(!hit.grainHit||detail.x<=0.0f||pigment.x<=0.0f||!macroFinite3(base)||
        min(base.x,min(base.y,base.z))<0.0f||
        max(base.x,max(base.y,base.z))>1.0f||
        !macroFinite2(hit.localMetric))return chart;
