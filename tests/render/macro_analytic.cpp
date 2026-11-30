@@ -1,7 +1,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "engine/render/MacroReliefShaders.h"
+#include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
 #if defined(AIVERSE_MACRO_GLSLANG)
@@ -172,6 +172,22 @@ int main(){
     auto legacyNormal=derivedRelief;legacyNormal.macroDerivedHeightTex=-1;
     assert(!fusedMacroMaterialEnabled(legacyNormal));
     assert(!resolvedHeightReliefTexture(reliefModel,legacyNormal).valid());
+    Material composite=derivedRelief;composite.macro.mode=MaterialMode::Granular;
+    composite.macro.maxDetail=3;
+    assert(analyticSurfaceEnabled(composite.macro)&&heightReliefMaterialEnabled(composite));
+    assert(resolvedHeightReliefTexture(reliefModel,composite).id==103);
+    assert(packCompositeReliefGpu(composite.macro,{0,0,1},true,true,params));
+    assert(sizeof(params)==112&&params.grain[0]==composite.macro.grain.cellMetres&&
+           params.grain[3]==composite.macro.grain.maxHeight&&params.shape[3]==composite.macro.maxDisplacementMetres);
+    assert(!packCompositeReliefGpu(derivedRelief.macro,{0,0,1},true,true,params));
+    assert(!equivalentGpuMaterial(reliefModel,composite,reliefModel,derivedRelief));
+    auto noSubstrate=composite;noSubstrate.macroDerivedHeightTex=-1;
+    assert(!equivalentGpuMaterial(reliefModel,composite,reliefModel,noSubstrate));
+    assert(gpuMaterialStateHash(reliefModel,composite)!=gpuMaterialStateHash(reliefModel,noSubstrate));
+    assert(!resolvedHeightReliefTexture(reliefModel,noSubstrate).valid());
+    composite.macro.maxDetail=2;
+    assert(!analyticSurfaceEnabled(composite.macro)&&heightReliefMaterialEnabled(composite));
+    assert(packHeightReliefGpu(composite.macro,{0,0,1},true,true,params)&&params.grain[0]==1);
     derivedRelief.normalScale=.5f;
     assert(!resolvedHeightReliefTexture(reliefModel,derivedRelief).valid());
 
@@ -216,8 +232,8 @@ int main(){
     assert(heightFs.find("macroHeightTexel(heightTex,cell,size,bound,relief.x)")!=std::string::npos);
     assert(heightMsl.find("macroHeightTexel(heightTex,cell,size,bound,relief.x)")!=std::string::npos);
     assert(heightMsl.find("heightTex.read(uint2(p),0)")!=std::string::npos);
-    assert(heightFs.find("if(!complete||!(best>0.0)")!=std::string::npos);
-    assert(heightMsl.find("if(!complete||!(best>0.0f)")!=std::string::npos);
+    assert(heightFs.find("if(!complete){result.traceComplete=false;return result;}")!=std::string::npos);
+    assert(heightMsl.find("if(!complete){result.traceComplete=false;return result;}")!=std::string::npos);
     assert(heightFs.find("for(int i=0;i<64;++i)")!=std::string::npos);
     assert(heightMsl.find("for(int i=0;i<64;++i)")!=std::string::npos);
     assert(heightFs.find("gl_FragDepth = macroHit.depth;")!=std::string::npos);
@@ -230,6 +246,26 @@ int main(){
     assert(!injectHeightReliefShaders(heightCopy,heightMetalCopy)&&heightCopy==heightFs&&heightMetalCopy==heightMsl);
     std::string badHeight=original,badHeightMetal="invalid";
     assert(!injectHeightReliefShaders(badHeight,badHeightMetal)&&badHeight==original&&badHeightMetal=="invalid");
+
+    std::string compositeFs=original,compositeMsl=originalMsl;
+    assert(injectCompositeReliefShaders(compositeFs,compositeMsl));
+    for(const auto* source:{&compositeFs,&compositeMsl}){
+        assert(source->find("#define AIVERSE_MACRO_COMPOSITE 1")!=std::string::npos);
+        assert(source->find("MacroRayHit macroHit = macroTraceComposite(")!=std::string::npos);
+        assert(source->find("if(!substrate.traceComplete)return substrate;")!=std::string::npos);
+        assert(source->find("if(span.x*span.y>64)return result;")!=std::string::npos);
+        assert(source->find("float best=result.rayMetres/grain.x;")!=std::string::npos);
+        assert(source->find("h=min(baseH,total-z);")!=std::string::npos);
+        assert(source->find("float t=originRay+localT;")!=std::string::npos);
+        assert(source->find("if(macroHit.grainHit) n=macroRotateNormal")!=std::string::npos);
+        assert(source->find("if(macroHit.hit) n=macroRotateNormal")==std::string::npos);
+        assert(source->find("if(!hit.grainHit||detail.x")!=std::string::npos);
+    }
+    auto compositeCopy=compositeFs,compositeMetalCopy=compositeMsl;
+    assert(!injectCompositeReliefShaders(compositeCopy,compositeMetalCopy)&&
+           compositeCopy==compositeFs&&compositeMetalCopy==compositeMsl);
+    std::string badCombined=original,badCombinedMetal="invalid";
+    assert(!injectCompositeReliefShaders(badCombined,badCombinedMetal)&&badCombined==original&&badCombinedMetal=="invalid");
 
     auto duplicate=fs,duplicateMsl=msl;
     assert(!injectAnalyticShaders(duplicate,duplicateMsl)&&duplicate==fs&&duplicateMsl==msl);
@@ -259,6 +295,15 @@ int main(){
         const bool heightOk=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,heightSpv);
         if(!heightOk)std::fprintf(stderr,"%s\n",heightSpv.error.c_str());
         assert(heightOk);
+        fragment=defs+original;metal=defs+originalMsl;
+        assert(injectCompositeReliefShaders(fragment,metal));
+        assert(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
+                               gfx::colorShaderPrefix(hdr,false)+fragment,300,EEsProfile));
+        assert(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(hdr,false)+fragment,330,ECoreProfile));
+        gfx::vk::SpirvProgram compositeSpv;
+        const bool compositeOk=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,compositeSpv);
+        if(!compositeOk)std::fprintf(stderr,"%s\n",compositeSpv.error.c_str());
+        assert(compositeOk);
     }
     glslang::FinalizeProcess();
     std::puts("MACRO analytic GLSL compile fixtures completed");
