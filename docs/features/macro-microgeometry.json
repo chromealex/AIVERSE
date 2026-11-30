@@ -29,6 +29,7 @@
     "docs/handoffs/macro-stage15a-screen-resolve-2026-11-30.md",
     "docs/handoffs/macro-stage15b-raster-sampling-2026-11-30.md",
     "docs/macro.md",
+    "docs/prisma.md",
     "engine/render/GpuMaterialState.h",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
@@ -93,22 +94,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 15B in progress: explicit bounded whole-view raster supersampling baseline using the existing Renderer3D/PRISMA scene target owner; local tiled producer remains pending.",
+      "note": "Stage 15B opt-in whole-view integer raster sampling through existing Prisma::renderSizeForOutput and scene owner, exact HDR box resolve before display composite. Local stamped SSBO tile producer and native rendering acceptance remain pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Stage 15B plans true independent raster samples at integer 2x/4x internal extent, linear HDR box resolve before display composite, native depth retained at source resolution and preflight with sample limits; no parallel scene owner or temporal history.",
+      "note": "One existing Renderer3D rasterization at larger integer extent; ordinary geometry shares the same depth tests at each site. PRISMA owns preflight, colour resolve and retirement. Source depth retained, never averaged or written to lower-resolution depth. Competing temporal/upscale or unsupported scene effects rejected.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "screenPixelSampleId, resolveScreenPixelAt, ScreenResolveSample, ScreenResolvedPixel, GpuScreenEvaluator::initResolve/dispatchResolve; 16-byte resolve params with viewport width. Full native compile NOT RUN.",
+      "note": "MacroRasterSampling.h planRasterSampling and RasterSamplingPlan; Prisma::setMacroRasterSampling, macroRasterSamplingActive and diagnostics in PrismaStats; AIVERSE_MACRO_SSAA=2/4 opt-in. Full native compile NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Stage 15A contract documented in existing aiverse-macro skill; catalog check/generate/audit NOT RUN.",
+      "note": "Stage 15B opt-in and constraints documented in existing aiverse-macro skill; catalog check/generate/audit NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -138,12 +139,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Shared existing view budget and max 65536 sample records per batch; at most 16 lanes per pixel; bounded compute dispatch without persistent cloud or owned storage allocation. Actual GPU timings and memory acceptance pending.",
+      "note": "Integer 4/2/1 rate selected with hard 8192-axis and 16,777,216 raster-site caps. Whole-view baseline can be expensive; caps do not guarantee total VRAM or frame time. No measured native performance.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Isolated GLSL compute kernel 2981 bytes FNV-1a 4280867411; Mesa llvmpipe GL 4.5 compilation and execution with binding-only adaptation (Vulkan descriptor set and push constants -> OpenGL SSBO/UBO). 268 pixel groups matched reference, including UINT32_MAX site. Metal/Vulkan RHI/device acceptance and full engine compile NOT RUN. Independent additional Mesa run on the stamped 80-byte sample ABI matched all 12288 CPU pixel records byte-for-byte, including 9424 rejected incomplete/malformed groups and an excess workgroup guard.",
+      "note": "Isolated exact GLSL box body 307 bytes FNV-1a 1676503449 compiled and executed on Mesa llvmpipe GL 4.5 with GLSL 330 core fragment harness; 135280 HDR RGBA pixel groups matched exactly for 2x/4x, both target orientations and odd extents. Integrated renderer/PRISMA and hardware Metal/Vulkan/GL33 NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -163,17 +164,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Isolated exact C++ resolve core 5120 bytes FNV-1a 1259839004 compiled with clang++ C++20 warnings-as-errors; 65554 coverage masks and 1048642 lanes plus incomplete group transaction checks PASS. Adapted Mesa compute 268 groups PASS. Added repository grid, ownership, stale/cross-site, eligibility, mixed-depth and optional native parity fixtures; repository CTest NOT RUN. Independent exact resolve header excerpt (6874 bytes FNV-1a 4188089387) compiled with clang++ C++20 warnings-as-errors using a minimal isolated grid location stub: 12288 deterministic groups (4096 each for 1/4/16 lanes), 9424 incomplete/malformed groups rejected transactionally; all expected masks, depth ranges and linear colors matched. The corresponding adapted GLSL readback matched every output byte.",
+      "note": "Exact MacroRasterSampling.h (1894 bytes FNV-1a 1425580800) compiled with clang++ C++20 warnings-as-errors; 200000 deterministic plan checks plus invalid/maximum integer extents PASS. Isolated GLSL box resolve 135280 pixel groups PASS. Added macro_screen planner fixtures. Full repository CTest and scene acceptance NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 15A handoff records code, parallel branch reconciliation, isolated C++/software compute evidence and remaining live integration gates.",
+      "note": "Stage 15B handoff records code, isolated evidence, main ancestry check, whole-view design decision and local tiled producer blockers.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 15A sample ABI, checked resolve, shared budget and conservative depth contract documented in docs/macro.md and skill.",
+      "note": "Stage 15B native/env request, budgets, compatibility, colour/depth ownership and limitations documented in docs/macro.md, docs/prisma.md and registered skill.",
       "evidence": []
     },
     "publishing": {
