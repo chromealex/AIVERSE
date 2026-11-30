@@ -5,9 +5,11 @@ launchers and a README. Used by .github/workflows/museum-windows.yml; a test bui
     museum_package.py --exe <aiverse_renderbench.exe> --scene <generated scene folder> --out <AIVERSE-Museum-win64>
                       [--dll <file>]... [--source <repo root>]
 
-The scene folder is produced by museum_showcase.py + TerraWeave export + museum_terra.py + STRATA cook.
-Third-party assets (MetaHumans, Sketchfab weapons, CMU mocap) are never copied: the scene uses the museum's
-procedural fallbacks. vulkan-1.dll comes with the GPU driver and is not shipped.
+The scene folder is produced by museum_assets.py + museum_mocap.py + museum_showcase.py + TerraWeave export +
+museum_terra.py + STRATA cook. Licensed third-party inputs that the scene carries (owner decision 2026-11-30:
+scene/metahumans - MetaHuman (c) Epic Games, Inc.; scene/mocap - CMU Graphics Lab Motion Capture Database;
+scene/weapons - Sketchfab models, CC BY 4.0) are packaged with their credits in THIRD-PARTY-NOTICES.txt and
+the README; the package size report lists them. vulkan-1.dll comes with the GPU driver and is not shipped.
 """
 import argparse
 import json
@@ -79,18 +81,54 @@ L                  LOD levels overlay (LOD gallery)
 G                  content streaming overlay
 Esc                release the mouse; Esc again quits
 
-Not included (third-party content that is not in the AIVERSE repository)
-------------------------------------------------------------------------
-- MetaHuman characters: hall 6 shows VIVID's procedural digital humans instead.
-- CMU motion capture: the walkers use MotionWeave's generated walk.
-- Sketchfab weapon models: the shooting range has no weapons to pick up (targets, scoreboard
-  and signs are there; the log lists the missing models).
-
+{thirdparty}
 Licences: THIRD-PARTY-NOTICES.txt.
 """
 
 
-def notices(src: Path) -> str:
+MH_CREDIT = "MetaHuman (c) Epic Games, Inc."
+MH_TERMS = ("MetaHuman characters created with Epic Games' MetaHuman tools. Since Unreal Engine 5.6 the "
+            "MetaHuman licence allows using MetaHuman characters in any engine; they are included in this "
+            "application only and are credited in hall 6 of the museum.")
+CMU_TERMS = ("The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with "
+             "funding from NSF EIA-0196217. BVH conversion by B. Hahne (cgspeed.com). Licence: free to use; may be "
+             "included in commercially-sold products, but may not be resold directly, even in converted form.")
+
+
+def third_party(scene: Path):
+    """What licensed third-party content the packaged scene really carries: (metahumans, clips, weapons)."""
+    def index(path, key):
+        try:
+            return json.loads(path.read_text(encoding="utf-8")).get(key, [])
+        except (OSError, ValueError):
+            return []
+    mh = [p for p in index(scene / "metahumans" / "index.json", "packages") if (scene / "metahumans" / p["model"]).is_file()]
+    clips = [c for c in index(scene / "mocap" / "index.json", "clips") if (scene / "mocap" / Path(c["file"]).name).is_file()]
+    weapons = []
+    try:
+        s = json.loads((scene / "scene.json").read_text(encoding="utf-8"))
+        for hall in s.get("museum", {}).get("halls", []):
+            for w in ((hall.get("data") or {}).get("range") or {}).get("weapons", []):
+                if (scene / w.get("model", "")).is_file():
+                    weapons.append(w)
+    except (OSError, ValueError):
+        pass
+    return mh, clips, weapons
+
+
+def third_party_readme(scene: Path) -> str:
+    mh, clips, weapons = third_party(scene)
+    lines = ["Third-party content in this build", "---------------------------------"]
+    lines.append(f"- MetaHuman characters ({', '.join(p['name'] for p in mh)}): {MH_CREDIT}" if mh else
+                 "- MetaHuman characters: not included; hall 6 shows VIVID's procedural digital humans.")
+    lines.append(f"- Walk motion capture ({len(clips)} CMU trials): mocap.cs.cmu.edu (NSF EIA-0196217)" if clips else
+                 "- CMU motion capture: not included; the walkers use MotionWeave's generated walk.")
+    lines.append(f"- Weapon models ({len(weapons)}, Sketchfab, CC BY 4.0): " + "; ".join(f"{w['title']} by {w['author']}" for w in weapons)
+                 if weapons else "- Sketchfab weapon models: not included; the shooting range has no weapons to pick up.")
+    return "\n".join(lines) + "\n"
+
+
+def notices(src: Path, scene: Path = None) -> str:
     data = json.loads((src / "third_party" / "notices.json").read_text(encoding="utf-8"))
     out = ["Third-party notices for the AIVERSE museum build", ""]
     for e in data.get("entries", []):
@@ -103,6 +141,18 @@ def notices(src: Path) -> str:
     ui = src / "engine" / "assets" / "fonts" / "LICENSE-ui.txt"
     if ui.is_file():
         out += ["=" * 72, "engine/assets/fonts/ui.ttf", "=" * 72, ui.read_text(encoding="utf-8", errors="replace").strip(), ""]
+    if scene is not None:
+        mh, clips, weapons = third_party(scene)
+        if mh:
+            out += ["=" * 72, "MetaHuman characters (scene/metahumans: " + ", ".join(p["name"] for p in mh) + ")", "=" * 72,
+                    MH_CREDIT, MH_TERMS, ""]
+        if clips:
+            out += ["=" * 72, "CMU Graphics Lab Motion Capture Database (scene/mocap)", "=" * 72, CMU_TERMS,
+                    *[f"  {c['name']}: {c.get('subject', '')} - {c.get('source', '')}" for c in clips], ""]
+        if weapons:
+            out += ["=" * 72, "Weapon models (scene/weapons), Creative Commons Attribution 4.0 International", "=" * 72,
+                    "https://creativecommons.org/licenses/by/4.0/ - changes: posed, scaled, some nodes hidden and material roughness/metalness set at load; geometry and textures unchanged.",
+                    *[f"  \"{w['title']}\" by {w['author']} ({w.get('licence', 'CC BY 4.0')}): {w.get('sourceUrl', '')}" for w in weapons], ""]
     return "\r\n".join("\r\n".join(out).splitlines()) + "\r\n"
 
 
@@ -151,15 +201,26 @@ def main():
         shutil.copy2(dll, out / Path(dll).name)
     scene = out / "scene"
     shutil.copytree(args.scene, scene, ignore=shutil.ignore_patterns("cooked.tmp", "diag-*.json", "*.ppm"))
-    # Never ship third-party content even if a local run left it next to the scene.
-    for bad in ("assets-incoming", "metahumans", "mocap"):
-        if (scene / bad).exists():
-            raise SystemExit(f"third-party folder {bad} in the scene: refusing to package")
+    for tooling in scene.rglob("tooling"):   # node decoder packages of a local MetaHuman preparation
+        if tooling.is_dir():
+            shutil.rmtree(tooling)
     prune_terra(scene)
     (out / "Run Museum.bat").write_bytes(launcher("walk", "--walk --warmup 60 --samples 30", "walk").encode("ascii"))
     (out / "Video Tour.bat").write_bytes(launcher("camera tour", "--tour scene\\tour.json --warmup 120 --samples 30", "tour").encode("ascii"))
-    (out / "README.txt").write_bytes("\r\n".join(README.format(commit=args.commit).splitlines()).encode("utf-8") + b"\r\n")
-    (out / "THIRD-PARTY-NOTICES.txt").write_bytes(notices(src).encode("utf-8"))
+    (out / "README.txt").write_bytes("\r\n".join(README.format(commit=args.commit, thirdparty=third_party_readme(scene)).splitlines()).encode("utf-8") + b"\r\n")
+    (out / "THIRD-PARTY-NOTICES.txt").write_bytes(notices(src, scene).encode("utf-8"))
+    size_report(out)
+
+
+def size_report(out: Path):
+    """Sizes of the package's parts (scene sub-folders listed separately: the third-party ones show here)."""
+    def size(p):
+        return p.stat().st_size if p.is_file() else sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+    parts = [(f.name, size(f)) for f in out.iterdir() if f.name != "scene"]
+    parts += [("scene/" + f.name, size(f)) for f in (out / "scene").iterdir()]
+    print("package size report (MB):")
+    for name, n in sorted(parts, key=lambda x: -x[1])[:24]:
+        print(f"  {n / 1048576:9.1f}  {name}")
     total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"package {out}: {sum(1 for f in out.rglob('*') if f.is_file())} files, {total / 1048576:.1f} MB")
 

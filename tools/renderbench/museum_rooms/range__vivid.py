@@ -111,25 +111,59 @@ def _panel(ctx, name, title, lines, accent, w, h, u, y, v, yaw):
             yaw, collide=False)
 
 
-def metahuman_packages():
-    """Local MetaHuman packages prepared by tools/renderbench/museum_metahumans.py (never in the repository):
-    $AIVERSE_MUSEUM_METAHUMANS/index.json -> [{"name", "model", "materials"?}], ordered by PREFERRED then name."""
+def _scene_path(path, base, scene):
+    """A package / clip path from an index.json: relative paths are relative to the index's folder.
+    Returns (absolute path, path written into scene.json): relative to the scene folder when the file lies
+    inside it (a packaged scene finds it after unzip; VividHumans.h resolves relative paths against the
+    scene folder), else absolute (local runs that keep the assets outside the scene, e.g. on KINGSTON)."""
+    if not path:
+        return "", ""
+    full = os.path.abspath(path if os.path.isabs(path) else os.path.join(base, path))
+    if scene:
+        root = os.path.abspath(scene)
+        if os.path.commonpath([full, root]) == root:
+            return full, os.path.relpath(full, root).replace(os.sep, "/")
+    return full, full
+
+
+def metahuman_packages(scene=""):
+    """MetaHuman packages prepared by tools/renderbench/museum_metahumans.py (never in the repository; a
+    packaged build carries them inside its scene folder): $AIVERSE_MUSEUM_METAHUMANS/index.json ->
+    [{"name", "model", "materials"?}], ordered by PREFERRED then name. "model" / "materials" come back in
+    scene form (see _scene_path), "modelFile" is the absolute file."""
     folder = os.environ.get("AIVERSE_MUSEUM_METAHUMANS", "")
     index = os.path.join(folder, "index.json") if folder else ""
     if not index or not os.path.isfile(index):
         return []
-    items = [e for e in json.load(open(index)).get("packages", []) if os.path.isfile(e.get("model", ""))]
+    base = os.path.dirname(os.path.abspath(index))
+    items = []
+    for e in json.load(open(index)).get("packages", []):
+        full, rel = _scene_path(e.get("model", ""), base, scene)
+        if not full or not os.path.isfile(full):
+            continue
+        e = dict(e, model=rel, modelFile=full)
+        if e.get("materials"):
+            mfull, mrel = _scene_path(e["materials"], base, scene)
+            e["materials"] = mrel if os.path.isfile(mfull) else ""
+        items.append(e)
     rank = {n: i for i, n in enumerate(PREFERRED)}
     return sorted(items, key=lambda e: (rank.get(e["name"], len(rank)), e["name"]))
 
 
-def mocap_clips():
-    """Captured walks (museum_mocap.py): $AIVERSE_MUSEUM_MOCAP/index.json -> [{"name", "file", ...}] that exist."""
+def mocap_clips(scene=""):
+    """Captured walks (museum_mocap.py): $AIVERSE_MUSEUM_MOCAP/index.json -> [{"name", "file", ...}] that
+    exist; "file" in scene form (see _scene_path)."""
     folder = os.environ.get("AIVERSE_MUSEUM_MOCAP", "")
     index = os.path.join(folder, "index.json") if folder else ""
     if not index or not os.path.isfile(index):
         return []
-    return [c for c in json.load(open(index)).get("clips", []) if os.path.isfile(c.get("file", ""))]
+    base = os.path.dirname(os.path.abspath(index))
+    clips = []
+    for c in json.load(open(index)).get("clips", []):
+        full, rel = _scene_path(c.get("file", ""), base, scene)
+        if full and os.path.isfile(full):
+            clips.append(dict(c, file=rel))
+    return clips
 
 
 def package_height(pkg):
@@ -138,7 +172,7 @@ def package_height(pkg):
         return float(pkg["height"])
     try:
         import struct
-        path = pkg["model"]
+        path = pkg.get("modelFile", pkg["model"])
         with open(path, "rb") as f:
             if path.endswith(".glb"):
                 f.read(12)
@@ -157,7 +191,7 @@ def package_height(pkg):
 def build(hall, ctx):
     humans, portraits = [], []
     cu, cv = ARC_CENTRE
-    packages = metahuman_packages()
+    packages = metahuman_packages(str(ctx.out))
     if not packages:
         print("museum: no MetaHuman packages (AIVERSE_MUSEUM_METAHUMANS unset or empty): "
               "hall 6 portraits use VIVID procedural humans", file=sys.stderr)
@@ -199,7 +233,7 @@ def build(hall, ctx):
     # Sign on the wall behind the arc, above the heads.
     half = hall["size"]["width"] / 2
     sign_lines = list(SIGN[1])
-    clips = mocap_clips()
+    clips = mocap_clips(str(ctx.out))
     if not clips:
         print("museum: no mocap clips (AIVERSE_MUSEUM_MOCAP unset or empty): "
               "hall 6 walkers use the MotionWeave generated walk", file=sys.stderr)

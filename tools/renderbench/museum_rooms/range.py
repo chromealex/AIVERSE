@@ -17,6 +17,7 @@ hall floor, z = u, origin at the hall origin. S is right-handed; the reactive ta
 -Z, towards the shooters.
 """
 import math
+import os
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -26,7 +27,9 @@ FONTS = REPO / "third_party/fonts/inter"
 
 # Weapons: third-party CC BY 4.0 models from Sketchfab. Not in the engine repository: on the Mac
 # they sit in demos/museum/assets-incoming/ (gitignored; package draft in demos/museum/packages/).
-ASSETS = "../assets-incoming"
+# AIVERSE_MUSEUM_WEAPONS: their folder relative to the scene folder (a packaged build keeps them in
+# scene/weapons, .github/workflows/museum-windows.yml); default ../assets-incoming (demos/museum/scene).
+ASSETS = os.environ.get("AIVERSE_MUSEUM_WEAPONS", "").strip().rstrip("/\\") or "../assets-incoming"
 WEAPONS = [
     {
         "id": "xd-sub-compact",
