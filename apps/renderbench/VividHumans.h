@@ -264,6 +264,8 @@ struct VividHumans {
         if(!fs::is_regular_file(file))throw std::runtime_error("no file "+file);
         auto pkg=std::make_shared<Package>();
         pkg->path=file;
+        using TClock=std::chrono::steady_clock;const auto tLoad=TClock::now();
+        auto msSince=[](TClock::time_point t){return std::chrono::duration<double,std::milli>(TClock::now()-t).count();};
         const std::string dir=fs::path(file).parent_path().string()+"/";
         std::vector<std::string> warnings;
         pkg->model=render::loadModel(fs::path(file).filename().string(),[dir](const std::string& key,std::string& out){
@@ -271,6 +273,7 @@ struct VividHumans {
             if(!in)return false;out.assign(std::istreambuf_iterator<char>(in),{});return true;},&warnings);
         if(!pkg->model||pkg->model->vertices.empty())throw std::runtime_error("import failed: "+(warnings.empty()?std::string("no geometry"):warnings.back()));
         auto& m=*pkg->model;
+        const double importMs=msSince(tLoad);const auto tAdapt=TClock::now();
         pkg->report=vivid::adaptMetaHuman(m);
         if(!materialsFile.empty()&&fs::is_regular_file(materialsFile))pkg->spec=Json::parseFile(materialsFile);
         // Baked package (tools/vivid-dna-import/package_metahuman.cjs: Studio's baker over the companion
@@ -303,13 +306,17 @@ struct VividHumans {
                 std::string l=mat.name;for(auto& c:l)c=char(std::tolower((unsigned char)c));
                 return l.find("teeth")!=std::string::npos;},mouth);
         }
+        const double adaptMs=msSince(tAdapt);const auto tRig=TClock::now();
         pkg->rig=vivid::buildMetaHumanRig(m);                 // reads CPU morph deltas: before upload
         pkg->follow=vivid::HumanRigFollow::build(m);
         pkg->morphs=vivid::MorphBinding::compile(m,vivid::namedMorphRoutes(m));
         pkg->roots=semanticRoots(m);
         const float height=m.boundsMax.y-m.boundsMin.y;
         pkg->unitScale=height>20?0.01f:1.0f;                   // centimetre exports
+        const double rigMs=msSince(tRig);const auto tPrep=TClock::now();
         render::prepareModelUpload(m);                          // CPU half of the upload, on the worker
+        std::fprintf(stderr,"VIVID package timing %s: import (glTF + image decode) %.0f ms, adapt / spec / cards / mouth %.0f ms, rig / morphs %.0f ms, upload prep %.0f ms, %zu images\n",
+                     fs::path(file).parent_path().filename().string().c_str(),importMs,adaptMs,rigMs,msSince(tPrep),m.images.size());
         std::fprintf(stderr,"VIVID package %s%s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %d card fringes, %d mouth vertices, %zu nodes, height %.2f m\n",
                      file.c_str(),pkg->baked?" (baked)":" (raw)",pkg->report.detected?"yes":"no",pkg->report.channelsFound.size(),pkg->morphs.routes(),
                      int(pkg->report.hiddenMaterials.size()),pkg->cardFringes,pkg->mouthVertices,m.nodes.size(),double(height*pkg->unitScale));
