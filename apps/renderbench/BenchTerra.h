@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -39,6 +40,8 @@ struct BenchTerra {
     std::unique_ptr<terraweave::TerraWeaveForestScene> forest;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> horizon;
     bool forestUploaded = false;
+    std::optional<std::chrono::steady_clock::time_point> started;
+    bool horizonLogged = false, forestLogged = false, timeoutLogged = false;
 
     // CPU, owner thread, before the first update. read: content file reader of the scene.
     void configure(const Json& config, const std::function<bool(const std::string&, std::string&)>& read) {
@@ -108,23 +111,17 @@ struct BenchTerra {
             }
         }
         if(horizon) horizon->update(d, cam);
-    }
-
-    // Stills: a view starts complete (Horizon region baked and uploaded, forest chunks around the eye published).
-    void settle(gfx::Device& d, render::float3 eye, double maxSeconds = 30.0) {
-        if(!enabled) return;
-        const auto t0 = std::chrono::steady_clock::now();
-        for(;;) {
-            update(d, eye);
-            const bool forestDone = !forest || forest->stats().preparing == 0;
-            const bool horizonDone = !horizon || (horizon->ready() && horizon->runtimeStats().preparing == 0);
-            const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            if((forestDone && horizonDone && s > 0.05) || s > maxSeconds) {
-                std::fprintf(stderr, "[terra] settled in %.2f s (forest %zu trees, horizon %s)\n", s,
-                             forest ? forest->stats().instances : size_t(0), horizon && horizon->ready() ? "ready" : "not ready");
-                return;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if(!started) started = std::chrono::steady_clock::now();
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - *started).count();
+        if(horizon && !horizonLogged && horizon->ready()) { horizonLogged = true; std::fprintf(stderr, "[terra] horizon ready after %.1f s\n", t); }
+        if(forest && !forestLogged && forest->stats().instances > 0) {
+            forestLogged = true; std::fprintf(stderr, "[terra] forest: %zu trees after %.1f s\n", forest->stats().instances, t); }
+        if(!timeoutLogged && t > 60 && (!horizonLogged || !forestLogged)) {
+            timeoutLogged = true;
+            std::fprintf(stderr, "[terra] after 60 s: horizon %s (preparing %zu), forest %zu trees (preparing %zu, chunks %zu)\n",
+                         horizon && horizon->ready() ? "ready" : "not ready", horizon ? horizon->runtimeStats().preparing : size_t(0),
+                         forest ? forest->stats().instances : size_t(0), forest ? forest->stats().preparing : size_t(0),
+                         forest ? forest->stats().chunks : size_t(0));
         }
     }
 

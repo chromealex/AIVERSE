@@ -1358,7 +1358,7 @@ struct Bench {
             if(vt.ready()){auto scope=stalls.scope("vt.pages");vt.update();}
 #ifdef AIVERSE_BENCH_TERRA
             if(terra.enabled){auto scope=stalls.scope("terra.update");
-                if(frame==0&&view<int(cameras.size())&&!walk.enabled)terra.settle(d,streamEye);else terra.update(d,streamEye);}
+                terra.update(d,streamEye);}   // async: Horizon bakes and forest chunks publish over frames (uploads need frame boundaries)
 #endif   // visible pages from last feedback -> disk -> atlas
             if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
             else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
