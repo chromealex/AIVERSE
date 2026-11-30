@@ -1,7 +1,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "engine/render/MacroScreenTiles.h"
+#include "engine/render/MacroScreenDemand.h"
 #include "engine/render/MacroRasterSampling.h"
 #include <array>
 #include <limits>
@@ -252,5 +252,64 @@ int main(){
     ScreenTile lastTile;
     assert(makeScreenTile(grid.width,grid.height,262143,4,lastTile));
     assert(screenTileSampleId(grid,lastTile,1023,15,id)&&id==4294967295ULL);
+    // Projection of the actual selected source bounds, not a visibility
+    // proof. Homogeneous frustum rejection and eye-plane fallback.
+    const auto identity=mat4::identity();
+    ScreenDemandRect rect;
+    assert(projectScreenDemand(identity,{-.25f,-.5f,.2f},{.25f,.5f,.5f},128,96,true,rect)==ScreenDemandProjection::Bounded);
+    assert(rect.left==47&&rect.right==81&&rect.top==23&&rect.bottom==73);
+    assert(projectScreenDemand(identity,{2,0,.2f},{3,.1f,.5f},128,96,true,rect)==ScreenDemandProjection::Outside);
+    assert(rect.left==47&&rect.right==81);
+    assert(projectScreenDemand(identity,{0,0,-.8f},{.2f,.2f,-.2f},128,96,true,rect)==ScreenDemandProjection::Outside);
+    assert(projectScreenDemand(identity,{0,0,-.8f},{.2f,.2f,-.2f},128,96,false,rect)==ScreenDemandProjection::Bounded);
+    auto eye=identity;eye.at(3,3)=0;eye.at(3,2)=1;
+    assert(projectScreenDemand(eye,{-.1f,-.1f,-1},{.1f,.1f,1},128,96,true,rect)==ScreenDemandProjection::Bounded);
+    assert(rect.left==0&&rect.top==0&&rect.right==128&&rect.bottom==96);
+    auto bad=identity;bad.at(0,0)=std::numeric_limits<float>::quiet_NaN();
+    assert(projectScreenDemand(bad,{0,0,0},{1,1,1},128,96,true,rect)==ScreenDemandProjection::Invalid);
+    assert(rect.right==128&&rect.bottom==96);
+    ScreenDemandCollector collector;
+    assert(!collector.plan(16384,4,tilePlan));
+    assert(collector.begin(96,96,2,3));
+    const float3 centre{0,0,.5f},corner{-.7f,.7f,.5f};
+    assert(collector.add(identity,centre,centre,true,2,2));
+    assert(collector.add(identity,centre,centre,true,3,4));
+    assert(collector.add(identity,corner,corner,true,2,2));
+    assert(collector.add(identity,{-1,-1,.5f},{1,1,.5f},true,3,4));
+    const auto& demandStats=collector.stats();
+    assert(demandStats.uniqueTiles==2&&demandStats.visitedTiles==3&&
+           demandStats.projected==4&&demandStats.skippedRegions==1&&demandStats.truncated);
+    assert(!collector.begin(0,96)&&collector.stats().uniqueTiles==2);
+    assert(collector.plan(20480,2,tilePlan)&&tilePlan.budgetLimited&&tilePlan.tiles.size()==2);
+    assert(tilePlan.tiles[0].id==4&&tilePlan.tiles[0].samplesPerAxis==4&&
+           tilePlan.tiles[1].id==0&&tilePlan.tiles[1].samplesPerAxis==2);
+    assert(collector.begin(96,96,2,9));
+    assert(collector.add(identity,{-1,-1,.5f},{1,1,.5f},true,3,4));
+    assert(collector.stats().visitedTiles==9&&collector.stats().uniqueTiles==2&&collector.stats().truncated);
+    collector.clear();
+    assert(!collector.active()&&!collector.plan(20480,2,tilePlan));
+
+    // The local tile raster projection preserves the original z/w and
+    // maps every pixel-centre/lane ray into the matching cropped viewport.
+    for(uint32_t rate:{2u,4u}){
+        assert(makeTileScreenGrid(65,67,rate,true,grid));
+        for(uint32_t tileId:{0u,4u,8u}){
+            ScreenTile tile;assert(makeScreenTile(65,67,tileId,rate,tile));
+            ScreenTileRasterView rasterView;
+            assert(makeScreenTileRasterView(grid,tile,rasterView));
+            assert(rasterView.rasterWidth==tile.width*rate&&rasterView.rasterHeight==tile.height*rate);
+            for(uint32_t p=0;p<tile.pixelCount();++p)for(uint32_t lane=0;lane<rate*rate;++lane){
+                assert(screenTileSampleId(grid,tile,p,lane,id)&&screenLocation(grid,id,location));
+                const float4 clip{float((2.*location.x/grid.width-1.)*2.),
+                                  float((1.-2.*location.y/grid.height)*2.),.75f,2.f};
+                const auto local=tileRasterClip(rasterView,clip);
+                assert(local.z==clip.z&&local.w==clip.w);
+                const double x=(double(local.x)/local.w+1.)*.5*rasterView.rasterWidth;
+                const double y=(1.-double(local.y)/local.w)*.5*rasterView.rasterHeight;
+                assert(near(x,double(p%tile.width*rate+lane%rate)+.5,2e-5));
+                assert(near(y,double(p/tile.width*rate+lane/rate)+.5,2e-5));
+            }
+        }
+    }
     return 0;
 }
