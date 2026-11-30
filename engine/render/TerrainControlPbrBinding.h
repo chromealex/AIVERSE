@@ -3,6 +3,7 @@
 #pragma once
 #include "engine/render/TerrainControlAtlasPool.h"
 #include "engine/render/TerrainControlMaterial.h"
+#include "engine/render/TerrainControlVirtualBinding.h"
 #include "engine/render/GeometryClipmapDrawData.h"
 #include <functional>
 #include <limits>
@@ -141,6 +142,8 @@ struct TerrainControlPbrAssets {
     std::shared_ptr<const void> retain;
     std::function<bool(gfx::Device&,uint64_t)> markUsed;
     bool repeatSamplingCertified=false; // actual array samplers, not a guess
+    TerrainControlTextureMode textureMode=TerrainControlTextureMode::Direct;
+    std::shared_ptr<const TerrainControlVirtualAssets> virtualAssets;
 };
 struct alignas(16) TerrainControlPbrUniforms {
     std::array<std::array<float,4>,32> palette{};
@@ -159,6 +162,7 @@ struct TerrainControlPbrView {
     std::shared_ptr<const TerrainControlPbrAssets> assets;
     GeometryClipmapRenderOriginCm renderOrigin{};
     TerrainControlPbrUniforms uniforms{};
+    TerrainControlVirtualLease virtualTexture;
 };
 using TerrainControlPbrLease=std::shared_ptr<const TerrainControlPbrView>;
 
@@ -176,12 +180,19 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
     const auto resources=d.textureResources();
     const auto palette=resolveTerrainControlPalette(source.palette(),assets->resolved,assets->arrays,resources);
     if(!palette)return {};
+    if(assets->textureMode!=TerrainControlTextureMode::Direct&&assets->textureMode!=TerrainControlTextureMode::Auto&&
+       assets->textureMode!=TerrainControlTextureMode::Virtual)return {};
+    TerrainControlVirtualLease virtualTexture;
+    if(assets->textureMode!=TerrainControlTextureMode::Direct) {
+        virtualTexture=prepareTerrainControlVirtual(d,source.palette(),assets->virtualAssets,resources);
+        if(!virtualTexture&&assets->textureMode==TerrainControlTextureMode::Virtual)return {};
+    }
     const auto phaseKey=terrainControlPhaseKey(source.palette(),origin);
     const auto phase=phaseOwner->prepare(d,phaseKey);
     if(!phase)return {};
     TerrainControlPbrView out;
     out.atlasOwner=atlasOwner;out.atlas=atlas;out.phaseOwner=phaseOwner;out.phase=phase;
-    out.assets=assets;out.renderOrigin=origin;
+    out.assets=assets;out.renderOrigin=origin;out.virtualTexture=std::move(virtualTexture);
     auto& u=out.uniforms;
     for(size_t i=0;i<32;++i)u.palette[i]=palette->slots[i].values;
     const auto& w=atlas->window;
