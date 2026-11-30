@@ -7,7 +7,10 @@ namespace aiverse::render::macro {
 inline constexpr const char* kHeightReliefGlsl=R"GLSL(
 uniform highp sampler2D tex13;
 float macroHeightTexel(highp sampler2D heightTex,ivec2 cell,ivec2 size,float bound) {
-    ivec2 p=((cell%size)+size)%size;
+    // Traversal starts in [-1,size) and advances at most 64 cells;
+    // bias into the nonnegative range before % (negative GLSL operands
+    // have undefined results on some shader profiles).
+    ivec2 p=(cell+size*64)%size;
     return (texelFetch(heightTex,p,0).r*2.0-1.0)*bound;
 }
 
@@ -147,7 +150,10 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
 )GLSL";
 inline constexpr const char* kHeightReliefMsl=R"MSL(
 float macroHeightTexel(texture2d<float> heightTex,int2 cell,int2 size,float bound) {
-    int2 p=((cell%size)+size)%size;
+    // Traversal starts in [-1,size) and advances at most 64 cells;
+    // bias into the nonnegative range before % (negative GLSL operands
+    // have undefined results on some shader profiles).
+    int2 p=(cell+size*64)%size;
     return (heightTex.read(uint2(p),0).r*2.0f-1.0f)*bound;
 }
 
