@@ -38,6 +38,9 @@
 #include <map>
 #include <stdexcept>
 #include <thread>
+#include <atomic>
+#include <future>
+#include "engine/render/ModelUploadSlices.h"
 
 namespace aiverse::bench {
 using namespace render;
@@ -52,6 +55,9 @@ struct Options {
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
+    // --walk loading screen (BenchSplash.h): --splash full|loading|off (default: full for the walk, loading with
+    // --capture or the autopilot, off elsewhere); --splash-frames DIR saves the frames of the screen and its fade.
+    std::string splash, splashFrames;
     // Ray tracing (any scene): --rt-scene 1 builds the TLAS, --rt-debug <view> shows it
     // (instance|distance|mask|primitive). Override the scene key "rayTracing".
     // --rt-debug reflection (rt/phantoms): the scene's rayTracedReflections effect shows, in every reflected
@@ -75,6 +81,8 @@ struct Options {
             else if(k=="--preview-seconds")o.previewSeconds=std::stof(v);else if(k=="--motion-speed")o.motionSpeed=std::stof(v);
             else if(k=="--sequence")o.captureSequence=v;else if(k=="--motion-yaw")o.motionYaw=std::stof(v);else if(k=="--freeze-time")o.freezeTime=std::stof(v);
             else if(k=="--video")o.videoDir=v;else if(k=="--video-fps")o.videoFps=std::stof(v);
+            else if(k=="--splash"){if(v!="full"&&v!="loading"&&v!="off")throw std::runtime_error("--splash: full, loading or off");o.splash=v;}
+            else if(k=="--splash-frames")o.splashFrames=v;
             else if(k=="--gfx"){if(v!="gl"&&v!="vulkan")throw std::runtime_error("--gfx: gl or vulkan");o.gfx=v;}
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
             else if(k=="--rt-scene")o.rtScene=v;else if(k=="--rt-debug")o.rtDebug=v;
@@ -330,15 +338,116 @@ struct Bench {
         if(j.isArray())for(const auto& value:j.items())if(secondaryUv(value))return true;
         return false;
     }
-    void init(gfx::Device& d) {
-        if(options.walk) {   // high-DPI window: render every physical pixel instead of an upscaled image
-            width=std::max(64,platform::framebufferWidth());height=std::max(64,platform::framebufferHeight());
-            content.width=platform::windowWidth();content.height=platform::windowHeight();
-            content.fbWidth=width;content.fbHeight=height;content.scale=content.width>0?float(width)/content.width:1.f;
+    // ---- Startup in steps (renderbench --walk shows the engine loading screen meanwhile) ----
+    // The work of init() is split into kInitSteps steps. A step returns false while it is not finished (work
+    // on a worker thread, models or textures one slice per frame) and is called again next frame, so the window
+    // keeps presenting; splash::Boot (BenchSplash.h) draws the AIVERSE screen around them and fills the bar
+    // from initWeight / initStepProgress. Without the screen (stills, tours, sequences, video, benchmarks)
+    // init() runs the same steps back to back, as before; only the warm-up step is skipped there.
+    struct InitState {
+        Json warn=Json::array(),notes=Json::array(),resident;
+        bool unusedSecondaryUv=false,bakePointShadows=false,collectShadows=false,started=false;
+        Clock::time_point start;
+        size_t nextAsset=0,primaryLightCount=0;
+        std::vector<StaticPointShadow> pointShadows;
+        StaticDiffuseField diffuseField;
+        std::atomic<size_t> baked{0};size_t bakeTotal=1;
+        render::ModelUploadSlices slices;bool uploaded=false;
+        int warmPhase=0,warmFrames=0,quietFrames=0;Clock::time_point warmStart;
+        gfx::Device::PipelineBuildStats warmStats{};
+        double stepMs[16]{};int stepFrames[16]{};
+        // Worker jobs last: destroyed (joined) first, while the state they write is still alive.
+        std::future<std::pair<std::unique_ptr<Model>,std::vector<std::string>>> modelJob;
+        std::future<void> bakeJob;
+        std::future<StaticLightGrid> gridJob;
+    };
+    std::unique_ptr<InitState> initState;
+    bool splashWarmUp=false;   // the warm-up step runs (the loading screen hides it); off: frame 0 settles as before
+    bool prewarming=false;     // draw() behind the loading screen: no walking, kept out of the stall histogram
+    static constexpr int kInitSteps=8;
+    static float initWeight(int i) { static const float w[kInitSteps]={3,3,4,1,2,1,3,5};return i>=0&&i<kInitSteps?w[i]:1.f; }
+    std::string initLabel(int i) const {
+        static const char* names[kInitSteps]={"Загрузка сцены · Scene","Экспонаты · Exhibits","Тени · Shadows","Свет · Lighting",
+            "Сетка света · Light grid","Залы и коллизии · Halls","Текстуры · Textures","Шейдеры · Shaders"};
+        if(i==kInitSteps-1&&initState){
+            if(initState->warmPhase==0)return "Стриминг залов · Streaming the halls";
+            if(initState->warmPhase==1)return "Персонажи · Characters";
         }
-        platform::setHostedView(&content);
-        if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(true);
+        if(i>=kInitSteps)return "Готово · Ready";
+        return names[std::clamp(i,0,kInitSteps-1)];
+    }
+    // Finished share of a step that is still running (real counters: baked lights, models, uploaded bytes, cells).
+    float initStepProgress(int i) const {
+        if(!initState)return 0;
+        const auto& st=*initState;
+        switch(i){
+        case 1:{const size_t n=st.resident["models"].size();return n?float(st.nextAsset)/float(n):0.f;}
+        case 2:return float(st.baked.load())/float(std::max<size_t>(1,st.bakeTotal));
+        case 6:{if(!model||st.uploaded)return st.uploaded?1.f:0.f;uint64_t total=0;for(const auto& img:model->images)total+=render::ModelUploadSlices::imageBytes(img);
+                return total?std::min(.95f,float(double(st.slices.uploadedBytes)/double(total))):0.f;}
+        case 7:{if(st.warmPhase==0)return .45f*streaming.settledShare();
+                if(st.warmPhase==1)return .45f+.25f*vivid.readiness();
+                return .7f+.3f*std::min(1.f,float(st.warmFrames)/40.f);}
+        default:return 0;
+        }
+    }
+    void init(gfx::Device& d) {
+        for(int i=0;i<kInitSteps;++i)while(!initStep(d,i))std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    static bool readSceneFile(const std::string& root,const std::string& path,std::string& out) {   // worker-safe (no platform state)
+        auto read=[&out](const std::filesystem::path& p){std::ifstream f(p,std::ios::binary);if(!f)return false;
+            out.assign(std::istreambuf_iterator<char>(f),std::istreambuf_iterator<char>());return true;};
+        const std::filesystem::path p(path);
+        if(!p.is_absolute()&&read(std::filesystem::path(root)/p))return true;
+        return read(p);
+    }
+    bool initStep(gfx::Device& d,int i) {
+        if(done)return true;   // an earlier step failed: the rest is skipped, the host quits
+        if(!initState){
+            initState=std::make_unique<InitState>();
+            if(options.walk) {   // high-DPI window: render every physical pixel instead of an upscaled image
+                width=std::max(64,platform::framebufferWidth());height=std::max(64,platform::framebufferHeight());
+                content.width=platform::windowWidth();content.height=platform::windowHeight();
+                content.fbWidth=width;content.fbHeight=height;content.scale=content.width>0?float(width)/content.width:1.f;
+            }
+            if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(true);
+        }
+        const auto t0=Clock::now();
+        bool finished=true;
+        const bool hosted=i<kInitSteps-1;   // the warm-up step draws frames: no hosted view around it
+        if(hosted)platform::setHostedView(&content);
         try {
+            switch(i){
+            case 0:finished=initScene(d);break;
+            case 1:finished=initExhibits(d);break;
+            case 2:finished=initShadows();break;
+            case 3:initLighting(d);break;
+            case 4:finished=initLightGrid();break;
+            case 5:initHalls(d);break;
+            case 6:finished=initUpload(d);break;
+            default:finished=warmUp(d);break;
+            }
+        } catch(const std::exception& e) {fail(e.what());}
+        if(hosted)platform::setHostedView(nullptr);
+        auto& st=*initState;
+        st.stepMs[i]+=ms(t0,Clock::now());++st.stepFrames[i];
+        if(finished||done){
+            std::fprintf(stderr,"[init] step %d %s: %.1f ms owner time in %d frame%s\n",i,initLabel(i).c_str(),st.stepMs[i],st.stepFrames[i],st.stepFrames[i]==1?"":"s");
+            if(i==kInitSteps-1||done){
+                Json steps=Json::array();
+                for(int k=0;k<kInitSteps;++k){Json s=Json::object();s.set("label",Json::string(initLabel(k)));s.set("ownerMs",Json::number(st.stepMs[k],3));s.set("frames",Json::number(int64_t(st.stepFrames[k])));steps.push(s);}
+                report.set("initSteps",steps);
+                if(!done)initState.reset();
+                lastProgress=Clock::now();
+            }
+        }
+        return finished||done;
+    }
+    // Step 0: cameras, renderer, PRISMA; the main model is read and decoded on a worker.
+    bool initScene(gfx::Device& d) {
+        auto& st=*initState;
+        if(!st.started) {
+            st.started=true;
             for(size_t i=0;i<config["cameras"].size();++i) {
                 if(options.camera>=0&&int(i)!=options.camera)continue;
                 auto& j=config["cameras"][i];Camera c;c.target=v3(j["target"]);auto delta=v3(j["eye"])-c.target;
@@ -353,57 +462,83 @@ struct Bench {
             post.setImageLoader([](const std::string& path,int& w,int& h,std::vector<uint8_t>& rgba){ // postfx LUT images
                 std::string bytes;Image image;if(!platform::readContentFile(path,bytes)||!decodeImage(bytes,image))return false;
                 w=image.width;h=image.height;rgba=std::move(image.rgba);return true;});
-            bool unusedSecondaryUv=false;
             const auto path=config.getStr("model");
             if(std::filesystem::path(path).extension()==".gltf") {
                 std::string text;
-                if(platform::readContentFile(path,text))unusedSecondaryUv=!secondaryUv(Json::parse(text)["materials"]);
+                if(platform::readContentFile(path,text))st.unusedSecondaryUv=!secondaryUv(Json::parse(text)["materials"]);
             }
-            report.set("unusedSecondaryUvVerified",Json::fromBool(unusedSecondaryUv));
-            std::vector<std::string> warnings;
-            const auto start=Clock::now();model=loadModel(config.getStr("model"),platform::readContentFile,&warnings);
-            Json warn=Json::array(),notes=Json::array();
-            for(auto& w:warnings) {
-                // Explicit benchmark cameras/lighting replace these imported nodes; keep the audit trail.
-                const bool replaced=w.ends_with("cameras are ignored")||w.ends_with("cameras and lights are ignored")||w.ends_with("extension KHR_lights_punctual is ignored")||(unusedSecondaryUv&&w.ends_with("TEXCOORD_1 is ignored"));
-                (replaced?notes:warn).push(Json::string(w));std::fprintf(stderr,"asset %s: %s\n",replaced?"note":"warning",w.c_str());
-            }
-            const float normalScale=float(config["mainNormalScale"].toDouble(1));
-            if(!std::isfinite(normalScale)||normalScale<0||normalScale>2)throw std::runtime_error("mainNormalScale must be in 0..2");
-            for(auto& material:model->materials)material.normalScale*=normalScale;
-            additions.applyGraphs(*model,config["materialGraphs"]);
-            const bool bakePointShadows=(config.getBool("staticPointShadows",false)||config.has("probeGI"))&&options.profile!="low";
-            if(options.profile!="low"&&(!options.readLightCache.empty()||!options.writeLightCache.empty())&&!config.getBool("staticPointLightGrid",false))throw std::runtime_error("light cache requires staticPointLightGrid");
-            if(config.has("dynamicGI") && (config.has("probeGI")||config.has("staticPointBounce")))
-                throw std::runtime_error("dynamicGI cannot duplicate baked probeGI/staticPointBounce sources");
-            const bool collectShadows=bakePointShadows&&options.readLightCache.empty();
-            if(config.has("sunStudy")&&!collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
-            if(collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
-            stalls.configure(options.walk);
-            streaming.stalls=&stalls;vivid.stalls=&stalls;
-            streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
-            vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
-            additions.load(d,streaming.residentConfig(config),warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
-            vivid.load(d,config,streaming.enabled&&streaming.cells.find(config["vivid"].getStr("cell"))!=nullptr,content.contentRoot);   // follows its streaming cell when streaming is on
-            const size_t primaryLightCount=additions.lights.size();
-            recipeLightBase=primaryLightCount-std::min(primaryLightCount,config["pointLights"].size());
-            if(config.has("staticPointBounce")&&!bakePointShadows&&options.profile!="low")throw std::runtime_error("staticPointBounce requires static point shadows");
-            std::vector<StaticPointShadow> pointShadows;
-            StaticDiffuseField diffuseField;
-            if(collectShadows){
-                if(!config.getBool("staticPointLightGrid",false)||additions.lights.size()>32)throw std::runtime_error("static point shadows require a grid and at most 32 lights");
-                const double requested=config["pointShadowResolution"].toDouble(128);
-                if(!std::isfinite(requested)||requested<16||requested>256||std::floor(requested)!=requested)throw std::runtime_error("pointShadowResolution must be an integer in 16..256");
-                const int resolution=int(requested);
-                std::vector<int> resolutions(additions.lights.size(),resolution);size_t shadowTexels=0;
-                for(size_t i=0;i<resolutions.size();++i){if(i<additions.shadowResolutions.size()&&additions.shadowResolutions[i]>0)resolutions[i]=additions.shadowResolutions[i];
-                    shadowTexels+=size_t(6*resolutions[i]*resolutions[i]+1);}
-                if(shadowTexels>4194304)throw std::runtime_error("point shadow maps exceed atlas budget: "+std::to_string(shadowTexels)+" > 4194304 texels");
-                std::fprintf(stderr,"Baking static point shadows: %zu triangles, %zu lights, %d pixels per face (default), %zu texels\n",additions.shadowGeometry.triangles.size(),additions.lights.size(),resolution,shadowTexels);
+            report.set("unusedSecondaryUvVerified",Json::fromBool(st.unusedSecondaryUv));
+            st.start=Clock::now();
+            st.modelJob=std::async(std::launch::async,[path,root=content.contentRoot]{
+                std::vector<std::string> warnings;
+                auto m=loadModel(path,[root](const std::string& p,std::string& out){return readSceneFile(root,p,out);},&warnings);
+                return std::make_pair(std::move(m),std::move(warnings));});
+            return false;
+        }
+        if(st.modelJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;
+        auto loaded=st.modelJob.get();model=std::move(loaded.first);
+        if(!model)throw std::runtime_error("cannot load "+config.getStr("model"));
+        for(auto& w:loaded.second) {
+            // Explicit benchmark cameras/lighting replace these imported nodes; keep the audit trail.
+            const bool replaced=w.ends_with("cameras are ignored")||w.ends_with("cameras and lights are ignored")||w.ends_with("extension KHR_lights_punctual is ignored")||(st.unusedSecondaryUv&&w.ends_with("TEXCOORD_1 is ignored"));
+            (replaced?st.notes:st.warn).push(Json::string(w));std::fprintf(stderr,"asset %s: %s\n",replaced?"note":"warning",w.c_str());
+        }
+        const float normalScale=float(config["mainNormalScale"].toDouble(1));
+        if(!std::isfinite(normalScale)||normalScale<0||normalScale>2)throw std::runtime_error("mainNormalScale must be in 0..2");
+        for(auto& material:model->materials)material.normalScale*=normalScale;
+        additions.applyGraphs(*model,config["materialGraphs"]);
+        st.bakePointShadows=(config.getBool("staticPointShadows",false)||config.has("probeGI"))&&options.profile!="low";
+        if(options.profile!="low"&&(!options.readLightCache.empty()||!options.writeLightCache.empty())&&!config.getBool("staticPointLightGrid",false))throw std::runtime_error("light cache requires staticPointLightGrid");
+        if(config.has("dynamicGI") && (config.has("probeGI")||config.has("staticPointBounce")))
+            throw std::runtime_error("dynamicGI cannot duplicate baked probeGI/staticPointBounce sources");
+        st.collectShadows=st.bakePointShadows&&options.readLightCache.empty();
+        if(config.has("sunStudy")&&!st.collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
+        if(st.collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
+        stalls.configure(options.walk);
+        streaming.stalls=&stalls;vivid.stalls=&stalls;
+        streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
+        vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
+        st.resident=streaming.residentConfig(config);
+        return true;
+    }
+    // Step 1: the resident scene models ("models"), one per call, then the VIVID recipe and the light counts.
+    bool initExhibits(gfx::Device& d) {
+        auto& st=*initState;
+        const bool bakeInputs=st.collectShadows || config.has("dynamicGI") || config.has("luma");
+        const size_t count=st.resident["models"].size();
+        if(st.nextAsset<count||count==0) {
+            additions.load(d,st.resident,st.warn,st.notes,bakeInputs,st.nextAsset,1);
+            ++st.nextAsset;
+            if(st.nextAsset<count)return false;
+        }
+        vivid.load(d,config,streaming.enabled&&streaming.cells.find(config["vivid"].getStr("cell"))!=nullptr,content.contentRoot);   // follows its streaming cell when streaming is on
+        st.primaryLightCount=additions.lights.size();
+        recipeLightBase=st.primaryLightCount-std::min(st.primaryLightCount,config["pointLights"].size());
+        if(config.has("staticPointBounce")&&!st.bakePointShadows&&options.profile!="low")throw std::runtime_error("staticPointBounce requires static point shadows");
+        return true;
+    }
+    // Step 2: static point shadows, bounce and probe GI, baked on a worker (CPU only: shadow geometry, lights).
+    bool initShadows() {
+        auto& st=*initState;
+        if(!st.collectShadows)return true;
+        if(!st.bakeJob.valid()) {
+            if(!config.getBool("staticPointLightGrid",false)||additions.lights.size()>32)throw std::runtime_error("static point shadows require a grid and at most 32 lights");
+            const double requested=config["pointShadowResolution"].toDouble(128);
+            if(!std::isfinite(requested)||requested<16||requested>256||std::floor(requested)!=requested)throw std::runtime_error("pointShadowResolution must be an integer in 16..256");
+            const int resolution=int(requested);
+            std::vector<int> resolutions(additions.lights.size(),resolution);size_t shadowTexels=0;
+            for(size_t i=0;i<resolutions.size();++i){if(i<additions.shadowResolutions.size()&&additions.shadowResolutions[i]>0)resolutions[i]=additions.shadowResolutions[i];
+                shadowTexels+=size_t(6*resolutions[i]*resolutions[i]+1);}
+            if(shadowTexels>4194304)throw std::runtime_error("point shadow maps exceed atlas budget: "+std::to_string(shadowTexels)+" > 4194304 texels");
+            std::fprintf(stderr,"Baking static point shadows: %zu triangles, %zu lights, %d pixels per face (default), %zu texels\n",additions.shadowGeometry.triangles.size(),additions.lights.size(),resolution,shadowTexels);
+            st.bakeTotal=additions.lights.size()+1+(config.has("staticPointBounce")?2:0)+(config.has("probeGI")?2:0);
+            // The owner thread only draws the loading screen meanwhile: nothing else touches these.
+            st.bakeJob=std::async(std::launch::async,[this,resolutions,shadowTexels]{
+                auto& s=*initState;
                 const auto shadowStart=Clock::now();
-                additions.shadowGeometry.build();
+                additions.shadowGeometry.build();++s.baked;
                 if(config.has("sunStudy"))report.set("sunStudy",studySun(additions.shadowGeometry,cameras.front(),float(width)/height,config["sunStudy"]));
-                for(size_t i=0;i<additions.lights.size();++i)pointShadows.push_back(additions.shadowGeometry.bake(additions.lights[i].pos,additions.lights[i].radius,resolutions[i]));
+                for(size_t i=0;i<additions.lights.size();++i){s.pointShadows.push_back(additions.shadowGeometry.bake(additions.lights[i].pos,additions.lights[i].radius,resolutions[i]));++s.baked;}
                 report.set("staticPointShadowTexels",Json::number(int64_t(shadowTexels)));
                 report.set("staticPointShadowBakeMs",Json::number(ms(shadowStart,Clock::now())));
                 if(config.has("staticPointBounce")){
@@ -411,60 +546,77 @@ struct Bench {
                     const double samples=settings["samples"].toDouble(16);
                     if(!std::isfinite(samples)||samples<4||samples>32||samples!=std::floor(samples))throw std::runtime_error("bounce samples must be an integer in 4..32");
                     const auto bounceStart=Clock::now();
-                    auto bounce=bakePointBounce(additions.shadowGeometry,additions.lights,int(samples),float(settings["radius"].toDouble(5)),float(settings["strength"].toDouble(1)));
-                    diffuseField=bakeDiffuseField(additions.shadowGeometry,additions.lights,bounce,float(settings["spacing"].toDouble(2)));
-                    report.set("staticDiffuseProbes",Json::number(int64_t(diffuseField.probes.size())));
+                    auto bounce=bakePointBounce(additions.shadowGeometry,additions.lights,int(samples),float(settings["radius"].toDouble(5)),float(settings["strength"].toDouble(1)));++s.baked;
+                    s.diffuseField=bakeDiffuseField(additions.shadowGeometry,additions.lights,bounce,float(settings["spacing"].toDouble(2)));++s.baked;
+                    report.set("staticDiffuseProbes",Json::number(int64_t(s.diffuseField.probes.size())));
                     report.set("staticBounceSources",Json::number(int64_t(bounce.size())));
                     report.set("staticBounceBakeMs",Json::number(ms(bounceStart,Clock::now())));
                     std::fprintf(stderr,"Static bounce: %zu surface emitters\n",bounce.size());
                 }
                 if(config.has("probeGI")){
                     const auto& gi=config["probeGI"];const auto bakeStart=Clock::now();
-                    if(diffuseField.probes.empty())diffuseField=makeDiffuseVolume(additions.shadowGeometry,model->boundsMin,model->boundsMax,float(gi["spacing"].toDouble(3)));
+                    if(s.diffuseField.probes.empty())s.diffuseField=makeDiffuseVolume(additions.shadowGeometry,model->boundsMin,model->boundsMax,float(gi["spacing"].toDouble(3)));
+                    ++s.baked;
                     double samples=gi["samples"].toDouble(32);
                     if(samples!=std::floor(samples)||samples<16||samples>128)throw std::runtime_error("probeGI samples must be 16..128");
                     double bounces=gi["bounces"].toDouble(1);
                     if(bounces!=std::floor(bounces)||bounces<1||bounces>4)throw std::runtime_error("probeGI bounces must be 1..4");
                     const auto skyBounce=gi.getStr("skyBounce","bake");
                     if(skyBounce!="bake"&&skyBounce!="runtime")throw std::runtime_error("probeGI skyBounce must be bake or runtime");
-                    bakeProbeEnvironment(additions.shadowGeometry,diffuseField,v3(config["sunDirection"]),int(samples),float(gi["distance"].toDouble(50)),int(bounces),skyBounce=="runtime");
+                    bakeProbeEnvironment(additions.shadowGeometry,s.diffuseField,v3(config["sunDirection"]),int(samples),float(gi["distance"].toDouble(50)),int(bounces),skyBounce=="runtime");
+                    ++s.baked;
                     report.set("environmentProbeBakeMs",Json::number(ms(bakeStart,Clock::now())));
-                    report.set("staticDiffuseProbes",Json::number(int64_t(diffuseField.probes.size())));
+                    report.set("staticDiffuseProbes",Json::number(int64_t(s.diffuseField.probes.size())));
                 }
-                report.set("staticPointShadowMaps",Json::number(int64_t(pointShadows.size())));
-            }
-            if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
-            movingLights=LumaLightChoreography::parse(config["movingLights"]);
-            // movingLights without a luma block: glows only (renderbench diag "noLuma" variant).
-            if(config.has("luma")) {
-                // compose "staticGrid": the baked grid keeps the scene lights, Luma
-                // shades only its dynamic sources (disjoint sets, see LumaHost.h).
-                const bool composeGrid=config["luma"].getStr("compose","exclusive")=="staticGrid";
-                if(!composeGrid&&(config.getBool("staticPointLightGrid",false)||config.has("staticPointBounce")||config.has("probeGI")))
-                    throw std::runtime_error("luma cannot duplicate baked/static direct ownership");
-                luma.initialize(d,config["luma"],options.profile=="full"?static_cast<PostProcess&>(screen):static_cast<PostProcess&>(post),
-                    renderer.lights,additions.shadowGeometry,additions.lights,options.profile!="low");
-                report.set("lumaBackend",Json::string(luma.enabled?"gpu":"legacy"));
-                report.set("lumaFallback",Json::string(luma.fallback));
-                report.set("lumaSources",Json::number(int64_t(luma.composeWithStaticGrid?movingLights.count():additions.lights.size())));
-                report.set("lumaCompose",Json::string(luma.composeWithStaticGrid?"staticGrid":"exclusive"));
-                report.set("lumaShadowTriangles",Json::number(int64_t(luma.geometry.triangles.size())));
-                report.set("movingLights",Json::number(int64_t(movingLights.count())));
-            }
-            if(config.has("dynamicGI")) {
-                dynamicGi.initialize(d,config["dynamicGI"],std::move(additions.shadowGeometry),additions.lights);
-                report.set("dynamicGiBackend",Json::string(dynamicGi.useGpu?"gpu":"cpu"));
-                report.set("dynamicGiFallback",Json::string(dynamicGi.fallback));
-                report.set("dynamicGiTriangles",Json::number(int64_t(dynamicGi.scene->triangleCount())));
-            }
-            additions.shadowGeometry=StaticShadowGeometry{};
-            if(config.getBool("staticPointLightGrid",false)&&options.profile!="low"){
+                report.set("staticPointShadowMaps",Json::number(int64_t(s.pointShadows.size())));
+            });
+            return false;
+        }
+        if(st.bakeJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;
+        st.bakeJob.get();   // rethrows a bake error
+        return true;
+    }
+    // Step 3: animated lighting geometry, moving lights, Luma and dynamic GI (GPU resources).
+    void initLighting(gfx::Device& d) {
+        if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
+        movingLights=LumaLightChoreography::parse(config["movingLights"]);
+        // movingLights without a luma block: glows only (renderbench diag "noLuma" variant).
+        if(config.has("luma")) {
+            // compose "staticGrid": the baked grid keeps the scene lights, Luma
+            // shades only its dynamic sources (disjoint sets, see LumaHost.h).
+            const bool composeGrid=config["luma"].getStr("compose","exclusive")=="staticGrid";
+            if(!composeGrid&&(config.getBool("staticPointLightGrid",false)||config.has("staticPointBounce")||config.has("probeGI")))
+                throw std::runtime_error("luma cannot duplicate baked/static direct ownership");
+            luma.initialize(d,config["luma"],options.profile=="full"?static_cast<PostProcess&>(screen):static_cast<PostProcess&>(post),
+                renderer.lights,additions.shadowGeometry,additions.lights,options.profile!="low");
+            report.set("lumaBackend",Json::string(luma.enabled?"gpu":"legacy"));
+            report.set("lumaFallback",Json::string(luma.fallback));
+            report.set("lumaSources",Json::number(int64_t(luma.composeWithStaticGrid?movingLights.count():additions.lights.size())));
+            report.set("lumaCompose",Json::string(luma.composeWithStaticGrid?"staticGrid":"exclusive"));
+            report.set("lumaShadowTriangles",Json::number(int64_t(luma.geometry.triangles.size())));
+            report.set("movingLights",Json::number(int64_t(movingLights.count())));
+        }
+        if(config.has("dynamicGI")) {
+            dynamicGi.initialize(d,config["dynamicGI"],std::move(additions.shadowGeometry),additions.lights);
+            report.set("dynamicGiBackend",Json::string(dynamicGi.useGpu?"gpu":"cpu"));
+            report.set("dynamicGiFallback",Json::string(dynamicGi.fallback));
+            report.set("dynamicGiTriangles",Json::number(int64_t(dynamicGi.scene->triangleCount())));
+        }
+        additions.shadowGeometry=StaticShadowGeometry{};
+    }
+    // Step 4: the static light grid, read from the cache or built on a worker; uploaded on the owner thread.
+    bool initLightGrid() {
+        auto& st=*initState;
+        if(!config.getBool("staticPointLightGrid",false)||options.profile=="low")return true;
+        if(!st.gridJob.valid()) {
+            std::string cached;
+            if(!options.readLightCache.empty()&&!platform::readContentFile(options.readLightCache,cached))throw std::runtime_error("cannot read light cache");
+            st.gridJob=std::async(std::launch::async,[this,cached=std::move(cached)]{
+                auto& s=*initState;
                 const uint64_t lightKey=lightCacheKey(config);
                 StaticLightGrid grid;
-                if(!options.readLightCache.empty()){
-                    std::string bytes;if(!platform::readContentFile(options.readLightCache,bytes))throw std::runtime_error("cannot read light cache");
-                    grid=decodeLightGrid(bytes,lightKey);report.set("lightCacheLoaded",Json::fromBool(true));
-                }else grid.build(additions.lights,float(config["staticLightCellSize"].toDouble(2)),pointShadows.empty()?nullptr:&pointShadows,diffuseField.probes.empty()?nullptr:&diffuseField);
+                if(!options.readLightCache.empty()){grid=decodeLightGrid(cached,lightKey);report.set("lightCacheLoaded",Json::fromBool(true));}
+                else grid.build(additions.lights,float(config["staticLightCellSize"].toDouble(2)),s.pointShadows.empty()?nullptr:&s.pointShadows,s.diffuseField.probes.empty()?nullptr:&s.diffuseField);
                 report.set("lightAtlasBytes",Json::number(int64_t(grid.texels.size()*sizeof(float4))));
                 if(!options.writeLightCache.empty()){
                     if(std::filesystem::exists(options.writeLightCache))throw std::runtime_error("light cache output already exists");
@@ -474,184 +626,238 @@ struct Bench {
                     const auto& gi=config["probeGI"];grid.combineEnvironment(SceneAssets::vector3(gi["sun"],{}),SceneAssets::vector3(gi["sky"],{}));
                     report.set("probeEnvironmentPrecombined",Json::fromBool(true));
                 }
-                if(!renderer.lights.setStaticLightGrid(grid))throw std::runtime_error("static light grid upload failed");
-                if(options.walk)lightGrid=std::move(grid);   // CPU copy: light switches rewrite single records
-            }
-            report.set("additions",additions.audit);
-            report.set("sourcePointLights",Json::number(int64_t(primaryLightCount)));
-            report.set("totalGridLights",Json::number(int64_t(additions.lights.size())));
-            report.set("assetWarnings",warn);report.set("importNotes",notes);
-            report.set("vertices",Json::number(int64_t(model->vertices.size())));report.set("indices",Json::number(int64_t(model->indices.size())));
-            uint64_t triangles=0;
-            for(const auto& node:model->nodes)if(node.mesh>=0)for(const auto& primitive:model->meshes[size_t(node.mesh)].primitives)triangles+=primitive.indexCount/3;
-            for(const auto& entry:additions.audit.items())triangles+=uint64_t(entry["triangles"].integer());
-            report.set("sceneTriangles",Json::number(int64_t(triangles)));
-            report.set("materials",Json::number(int64_t(model->materials.size())));report.set("textures",Json::number(int64_t(model->images.size())));
-            auto bounds=[](float3 v){Json j=Json::array();j.push(Json::number(double(v.x)));j.push(Json::number(double(v.y)));j.push(Json::number(double(v.z)));return j;};
-            report.set("boundsMin",bounds(model->boundsMin));report.set("boundsMax",bounds(model->boundsMax));
-            if(config.has("meshOcclusion")){
-                const auto result=SceneAssets::meshOcclusion(*model,config["meshOcclusion"]);
-                for(const auto& [key,value]:result.members())report.set(key,value);
-            }
-            if(options.walk){
-                StaticShadowGeometry collision;appendShadowGeometry(collision,*model);
-                walk.initialize(config["walk"],collision,cameras.front().fovY);
-                walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
-                walkEye=walk.flyEye;
-                report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
+                return grid;
+            });
+            return false;
+        }
+        if(st.gridJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;
+        StaticLightGrid grid=st.gridJob.get();
+        if(!renderer.lights.setStaticLightGrid(grid))throw std::runtime_error("static light grid upload failed");
+        if(options.walk)lightGrid=std::move(grid);   // CPU copy: light switches rewrite single records
+        return true;
+    }
+    // Step 5: scene report, walk collision and controls, hall 6 range, static geometryScene, LOD gallery.
+    void initHalls(gfx::Device& d) {
+        auto& st=*initState;
+        report.set("additions",additions.audit);
+        report.set("sourcePointLights",Json::number(int64_t(st.primaryLightCount)));
+        report.set("totalGridLights",Json::number(int64_t(additions.lights.size())));
+        report.set("assetWarnings",st.warn);report.set("importNotes",st.notes);
+        report.set("vertices",Json::number(int64_t(model->vertices.size())));report.set("indices",Json::number(int64_t(model->indices.size())));
+        uint64_t triangles=0;
+        for(const auto& node:model->nodes)if(node.mesh>=0)for(const auto& primitive:model->meshes[size_t(node.mesh)].primitives)triangles+=primitive.indexCount/3;
+        for(const auto& entry:additions.audit.items())triangles+=uint64_t(entry["triangles"].integer());
+        report.set("sceneTriangles",Json::number(int64_t(triangles)));
+        report.set("materials",Json::number(int64_t(model->materials.size())));report.set("textures",Json::number(int64_t(model->images.size())));
+        auto bounds=[](float3 v){Json j=Json::array();j.push(Json::number(double(v.x)));j.push(Json::number(double(v.y)));j.push(Json::number(double(v.z)));return j;};
+        report.set("boundsMin",bounds(model->boundsMin));report.set("boundsMax",bounds(model->boundsMax));
+        if(config.has("meshOcclusion")){
+            const auto result=SceneAssets::meshOcclusion(*model,config["meshOcclusion"]);
+            for(const auto& [key,value]:result.members())report.set(key,value);
+        }
+        if(options.walk){
+            StaticShadowGeometry collision;appendShadowGeometry(collision,*model);
+            walk.initialize(config["walk"],collision,cameras.front().fovY);
+            walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
+            walkEye=walk.flyEye;
+            report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
 #ifdef AIVERSE_BENCH_RANGE
-                range.initialize(d,config,content.contentRoot);
-                range.stalls=&stalls;range.uploadBudgetBytes=streaming.uploadBudgetBytes;
+            range.initialize(d,config,content.contentRoot);
+            range.stalls=&stalls;range.uploadBudgetBytes=streaming.uploadBudgetBytes;
 #endif
-                walk.attach(d,config["walk"],additions);
-                if(walk.tree.enabled)walkBar.extra=[this]{ImGui::Separator();walk.tree.drawControls();}; // tree timeline row
-            }
-            if(config.has("geometryScene")&&!streaming.streamsGeometryScene) {
-                // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
-                std::string text;const auto file=config.getStr("geometryScene");
-                if(!platform::readContentFile(file,text))throw std::runtime_error("geometryScene: cannot read "+file);
-                const auto geometryStart=Clock::now();
-                const Json geometryJson=Json::parse(text);
-                // AIVERSE_STRATA_COOK_REFRESH=1: rewrite a missing / stale STRATA cook (as streaming does).
-                if(const char* refresh=std::getenv("AIVERSE_STRATA_COOK_REFRESH");refresh&&std::string(refresh)=="1"&&!geometryJson["strata"].getStr("cooked").empty())
-                    geometryScene.setStrataCookWriteDirectory((std::filesystem::path(content.contentRoot)/geometryJson["strata"].getStr("cooked")).string());
-                geometryScene.setStrataContentDirectory(content.contentRoot);   // strata.streaming.diskPages
-                geometryScene.load(d,geometryJson,[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
-                hasGeometryScene=true;
-                {
-                    const Json strataLoad=BenchStreaming::strataLoadReport(geometryScene,0);
-                    BenchStreaming::printStrataLoad("geometryScene",strataLoad);
-                    report.set("geometrySceneStrata",strataLoad);
-                }
-                report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
-                report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
-            }
-            lodExhibit.configure(config,report);
-            if(lodExhibit.enabled){
-                renderer.setModelLodReportEnabled(true);
-                if(hasGeometryScene)geometryScene.setInstanceFrameReportEnabled(true);
-                streaming.instanceFrameReport=true;
-                walk.onKeyDown=[this](platform::Key k){if(k==platform::Key::L)lodExhibit.toggle();};
-            }
-            if(!uploadModel(d,*model))throw std::runtime_error("model upload failed: "+d.lastError());
-            report.set("primaryAlphaCoverageImages",Json::number(int64_t(std::count_if(model->images.begin(),model->images.end(),[](const Image& image){return image.alphaCoverageMipmaps;}))));
-            report.set("loadAndUploadMs",Json::number(ms(start,Clock::now())));
-            const auto& optim=config["modelOptimization"];
-            renderer.setLodDiagnosticsEnabled(true);
-            renderer.setModelLodEnabled(config["look"].getBool("lod",optim.getBool("lod",true)));   // look.lod/culling: draw-only
-            renderer.setModelCullingEnabled(config["look"].getBool("culling",optim.getBool("culling",true)));
-            renderer.setModelInstancingEnabled(optim.getBool("instancing",true));
-            renderer.setShadowQuality(options.profile=="low"?ShadowQuality::Low:ShadowQuality::High);
-            auto materialQuality=options.profile=="low"?MaterialQuality::Medium:MaterialQuality::High;
-            if(config.has("materialQuality")) {
-                const auto quality=config.getStr("materialQuality");
-                if(quality=="low")materialQuality=MaterialQuality::Low;
-                else if(quality=="medium")materialQuality=MaterialQuality::Medium;
-                else if(quality=="high")materialQuality=MaterialQuality::High;
-                else throw std::runtime_error("materialQuality requires low|medium|high");
-            }
-            renderer.setMaterialQuality(materialQuality);
-            report.set("materialQuality",Json::string(materialQuality==MaterialQuality::Low?"low":materialQuality==MaterialQuality::Medium?"medium":"high"));
-            renderer.setTraceEnabled(options.profile=="full");renderer.setModelReflectionsEnabled(options.profile=="full");
-            // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
-            renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
-            report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
-            // "reflectionProbes": local box-projected probes (engine ReflectionProbe) where SSR misses;
-            // off in the low profile and with AIVERSE_REFLECTION_PROBES=0 (before/after captures).
+            walk.attach(d,config["walk"],additions);
+            if(walk.tree.enabled)walkBar.extra=[this]{ImGui::Separator();walk.tree.drawControls();}; // tree timeline row
+        }
+        if(config.has("geometryScene")&&!streaming.streamsGeometryScene) {
+            // Static GeometryScene (HLOD / STRATA opt-in from its own JSON), drawn with the main model.
+            std::string text;const auto file=config.getStr("geometryScene");
+            if(!platform::readContentFile(file,text))throw std::runtime_error("geometryScene: cannot read "+file);
+            const auto geometryStart=Clock::now();
+            const Json geometryJson=Json::parse(text);
+            // AIVERSE_STRATA_COOK_REFRESH=1: rewrite a missing / stale STRATA cook (as streaming does).
+            if(const char* refresh=std::getenv("AIVERSE_STRATA_COOK_REFRESH");refresh&&std::string(refresh)=="1"&&!geometryJson["strata"].getStr("cooked").empty())
+                geometryScene.setStrataCookWriteDirectory((std::filesystem::path(content.contentRoot)/geometryJson["strata"].getStr("cooked")).string());
+            geometryScene.setStrataContentDirectory(content.contentRoot);   // strata.streaming.diskPages
+            geometryScene.load(d,geometryJson,[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
+            hasGeometryScene=true;
             {
-                const char* probesEnv=std::getenv("AIVERSE_REFLECTION_PROBES");
-                const bool probesOff=options.profile=="low"||(probesEnv&&std::strcmp(probesEnv,"0")==0);
-                renderer.setReflectionProbes(probesOff?std::vector<ReflectionProbe>{}:reflection_probe::parse(config["reflectionProbes"]));
-                if(config["reflectionProbeBake"].has("perFrame"))renderer.setReflectionProbeBakeBudget(int(config["reflectionProbeBake"]["perFrame"].toDouble()));
-                renderer.setReflectionProbeStaticOnly(config["reflectionProbeBake"].getBool("staticOnly",false));
-                if(!renderer.reflectionProbeStats().error.empty())std::fprintf(stderr,"[probes] %s\n",renderer.reflectionProbeStats().error.c_str());
-                report.set("reflectionProbes",Json::number(int64_t(renderer.reflectionProbes().size())));
+                const Json strataLoad=BenchStreaming::strataLoadReport(geometryScene,0);
+                BenchStreaming::printStrataLoad("geometryScene",strataLoad);
+                report.set("geometrySceneStrata",strataLoad);
             }
-            configureRayTracing(d);
-            renderer.lights.setQuality((luma.enabled&&!luma.composeWithStaticGrid)||options.profile=="low"||(additions.lights.empty()&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
-            // "look": presentation-only overrides applied after the light-cache key (sun/sky colours,
-            // fog and runtime GI radiance are not bake inputs), so caches survive look tuning.
-            Json view=config;
-            for(const auto& [key,value]:config["look"].members()){
-                if(key=="probeGI"){Json gi=view["probeGI"];for(const auto& [k,v]:value.members()){
-                        if(k!="sun"&&k!="sky"&&k!="points")throw std::runtime_error("look.probeGI accepts sun, sky, points");
-                        gi.set(k,v);}
-                    view.set("probeGI",gi);}
-                else if(key=="sunColor"||key=="sunIntensity"||key=="skyColor"||key=="groundColor"||key=="fogDensity"||key=="fogColor"||key=="screenBounce"||key=="shadowSoftness"||key=="shadowMapSize"||key=="sunDirection")view.set(key,value);
-                else if(key=="lod"||key=="culling"){if(value.type()!=Json::Type::Bool)throw std::runtime_error("look "+key+" must be a boolean");}
-                else throw std::runtime_error("look: unknown key "+key);
-            }
-            const auto& gi=view["probeGI"];
-            const auto giQuality=gi.getStr("quality","high");
-            if(giQuality!="off"&&giQuality!="mobile"&&giQuality!="high")throw std::runtime_error("probeGI quality must be off, mobile or high");
-            renderer.lights.setIndirectQuality(giQuality=="off"?IndirectQuality::Off:giQuality=="mobile"?IndirectQuality::Mobile:IndirectQuality::High);
-            if(!renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),SceneAssets::vector3(gi["sun"],{}),SceneAssets::vector3(gi["sky"],{})))throw std::runtime_error("invalid probeGI radiance");
-            if(report.getBool("probeEnvironmentPrecombined",false))renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),{1,1,1},{});
-            renderer.setShadowBounds(model->boundsMin,model->boundsMax);
-            renderer.lighting.sunDir=v3(view.has("sunDirection")?view["sunDirection"]:config["sunDirection"]);   // direct sun may differ from explicit indirect settings
-            renderer.lighting.sunColor=v3(view["sunColor"]);
-            renderer.lighting.sunIntensity=float(view["sunIntensity"].toDouble());
-            renderer.lighting.skyColor=v3(view["skyColor"]);renderer.lighting.groundColor=v3(view["groundColor"]);
-            renderer.lighting.fogDensity=float(view["fogDensity"].toDouble(0));
-            if(view.has("fogColor"))renderer.lighting.fogColor=v3(view["fogColor"]);
-            if(view.has("shadowSoftness")){const float soft=float(view["shadowSoftness"].toDouble());
-                if(!std::isfinite(soft)||soft<0||soft>2)throw std::runtime_error("look shadowSoftness must be 0..2");
-                renderer.lighting.shadowSoftness=soft;}
-            if(view.has("shadowMapSize")&&options.profile!="low"){const double size=view["shadowMapSize"].toDouble();
-                if(size!=2048&&size!=4096&&size!=8192)throw std::runtime_error("look shadowMapSize must be 2048, 4096 or 8192");
-                if(!renderer.setShadowMapSize(int(size)))throw std::runtime_error("shadow map allocation failed");}
-            PrismaSettings s;s.hdr=options.profile=="low"?HdrMode::Off:HdrMode::On;
-            if(options.profile=="hdr"||options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25},{"type":"fxaa"}]})"),Json());
-            if(options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25}]})"),Json());
-            if(!options.rtReflections.empty())applyRtReflectionsMode();
-            if(options.rtDebugReflection)applyRtReflectionDebug();
-            if(options.profile!="low"&&config.has("postfx"))s=parsePrisma(config["postfx"],Json());
-            // Screen bounce adds near-field light from visible surfaces; probe GI scenes opt in via look.screenBounce.
-            screen.setDiffuseBounceEnabled(config["look"].getBool("screenBounce",!(bakePointShadows&&(config.has("staticPointBounce")||config.has("probeGI")))));
-            if(dynamicGi.enabled)screen.setDiffuseBounceEnabled(false);
-            screen.setEnabled(options.profile=="full");
-            if(config.has("volumetricLight")){
-                const auto& v=config["volumetricLight"];VolumetricLight light;light.enabled=v.getBool("enabled",true);
-                light.density=float(v["density"].toDouble(light.density));light.anisotropy=float(v["anisotropy"].toDouble(light.anisotropy));
-                light.maxDistance=float(v["maxDistance"].toDouble(light.maxDistance));light.steps=int(v["steps"].toDouble(light.steps));
-                light.tint=SceneAssets::vector3(v["tint"],light.tint);
-                light.ambient=SceneAssets::vector3(v["ambient"],light.ambient);
-                light.ambientDensity=float(v["ambientDensity"].toDouble(0));light.ambientStart=float(v["ambientStart"].toDouble(0));
-                if(!std::isfinite(light.ambientDensity)||light.ambientDensity<0||light.ambientDensity>1||!std::isfinite(light.ambientStart)||light.ambientStart<0||
-                   light.ambient.x<0||light.ambient.y<0||light.ambient.z<0)throw std::runtime_error("volumetricLight: ambient >= 0, ambientDensity 0..1, ambientStart >= 0");
-                if(!std::isfinite(light.density)||light.density<0||light.density>1||!std::isfinite(light.anisotropy)||std::abs(light.anisotropy)>.95f||
-                   !std::isfinite(light.maxDistance)||light.maxDistance<=0||light.maxDistance>1000||light.steps<4||light.steps>32||light.tint.x<0||light.tint.y<0||light.tint.z<0)
-                    throw std::runtime_error("volumetricLight: density 0..1, anisotropy -.95...95, maxDistance 0..1000, steps 4..32, tint >= 0");
-                screen.setVolumetricLight(light);
-            }
-            post.setPhysicalSky(parsePhysicalSky(config["postfx"],Json()));
-            baseSky=post.physicalSky();baseVolume=screen.volumetricLight();
-            clearColor=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});
-            if(options.walk){if(!walk.autopilot)initWalkBar(d);initSwitches();}   // autopilot: switches bound (not toggled)
-            post.setSettings(s);post.setQuality(options.profile=="low"?PrismaQuality::Low:PrismaQuality::High);
-            report.set("schema",Json::number(int64_t(1)));report.set("engine",Json::string("AIVERSE"));
+            report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
+            report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
+        }
+        lodExhibit.configure(config,report);
+        if(lodExhibit.enabled){
+            renderer.setModelLodReportEnabled(true);
+            if(hasGeometryScene)geometryScene.setInstanceFrameReportEnabled(true);
+            streaming.instanceFrameReport=true;
+            walk.onKeyDown=[this](platform::Key k){if(k==platform::Key::L)lodExhibit.toggle();};
+        }
+    }
+    // Step 6: the main model's textures a slice per call (walk), then its buffers and the renderer settings.
+    bool initUpload(gfx::Device& d) {
+        auto& st=*initState;
+        if(!st.uploaded) {
+            if(splashWarmUp&&!st.slices.step(d,*model,uint64_t(96)<<20))return false;   // ~96 MB of textures per frame
+            if(!uploadModel(d,*model))throw std::runtime_error("model upload failed: "+d.lastError());
+            st.uploaded=true;
+            if(splashWarmUp)return false;   // the settings below next frame
+        }
+        report.set("primaryAlphaCoverageImages",Json::number(int64_t(std::count_if(model->images.begin(),model->images.end(),[](const Image& image){return image.alphaCoverageMipmaps;}))));
+        report.set("loadAndUploadMs",Json::number(ms(st.start,Clock::now())));
+        const auto& optim=config["modelOptimization"];
+        renderer.setLodDiagnosticsEnabled(true);
+        renderer.setModelLodEnabled(config["look"].getBool("lod",optim.getBool("lod",true)));   // look.lod/culling: draw-only
+        renderer.setModelCullingEnabled(config["look"].getBool("culling",optim.getBool("culling",true)));
+        renderer.setModelInstancingEnabled(optim.getBool("instancing",true));
+        renderer.setShadowQuality(options.profile=="low"?ShadowQuality::Low:ShadowQuality::High);
+        auto materialQuality=options.profile=="low"?MaterialQuality::Medium:MaterialQuality::High;
+        if(config.has("materialQuality")) {
+            const auto quality=config.getStr("materialQuality");
+            if(quality=="low")materialQuality=MaterialQuality::Low;
+            else if(quality=="medium")materialQuality=MaterialQuality::Medium;
+            else if(quality=="high")materialQuality=MaterialQuality::High;
+            else throw std::runtime_error("materialQuality requires low|medium|high");
+        }
+        renderer.setMaterialQuality(materialQuality);
+        report.set("materialQuality",Json::string(materialQuality==MaterialQuality::Low?"low":materialQuality==MaterialQuality::Medium?"medium":"high"));
+        renderer.setTraceEnabled(options.profile=="full");renderer.setModelReflectionsEnabled(options.profile=="full");
+        // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
+        renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
+        report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
+        // "reflectionProbes": local box-projected probes (engine ReflectionProbe) where SSR misses;
+        // off in the low profile and with AIVERSE_REFLECTION_PROBES=0 (before/after captures).
+        {
+            const char* probesEnv=std::getenv("AIVERSE_REFLECTION_PROBES");
+            const bool probesOff=options.profile=="low"||(probesEnv&&std::strcmp(probesEnv,"0")==0);
+            renderer.setReflectionProbes(probesOff?std::vector<ReflectionProbe>{}:reflection_probe::parse(config["reflectionProbes"]));
+            if(config["reflectionProbeBake"].has("perFrame"))renderer.setReflectionProbeBakeBudget(int(config["reflectionProbeBake"]["perFrame"].toDouble()));
+            renderer.setReflectionProbeStaticOnly(config["reflectionProbeBake"].getBool("staticOnly",false));
+            if(!renderer.reflectionProbeStats().error.empty())std::fprintf(stderr,"[probes] %s\n",renderer.reflectionProbeStats().error.c_str());
+            report.set("reflectionProbes",Json::number(int64_t(renderer.reflectionProbes().size())));
+        }
+        configureRayTracing(d);
+        renderer.lights.setQuality((luma.enabled&&!luma.composeWithStaticGrid)||options.profile=="low"||(additions.lights.empty()&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
+        // "look": presentation-only overrides applied after the light-cache key (sun/sky colours,
+        // fog and runtime GI radiance are not bake inputs), so caches survive look tuning.
+        Json view=config;
+        for(const auto& [key,value]:config["look"].members()){
+            if(key=="probeGI"){Json gi=view["probeGI"];for(const auto& [k,v]:value.members()){
+                    if(k!="sun"&&k!="sky"&&k!="points")throw std::runtime_error("look.probeGI accepts sun, sky, points");
+                    gi.set(k,v);}
+                view.set("probeGI",gi);}
+            else if(key=="sunColor"||key=="sunIntensity"||key=="skyColor"||key=="groundColor"||key=="fogDensity"||key=="fogColor"||key=="screenBounce"||key=="shadowSoftness"||key=="shadowMapSize"||key=="sunDirection")view.set(key,value);
+            else if(key=="lod"||key=="culling"){if(value.type()!=Json::Type::Bool)throw std::runtime_error("look "+key+" must be a boolean");}
+            else throw std::runtime_error("look: unknown key "+key);
+        }
+        const auto& gi=view["probeGI"];
+        const auto giQuality=gi.getStr("quality","high");
+        if(giQuality!="off"&&giQuality!="mobile"&&giQuality!="high")throw std::runtime_error("probeGI quality must be off, mobile or high");
+        renderer.lights.setIndirectQuality(giQuality=="off"?IndirectQuality::Off:giQuality=="mobile"?IndirectQuality::Mobile:IndirectQuality::High);
+        if(!renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),SceneAssets::vector3(gi["sun"],{}),SceneAssets::vector3(gi["sky"],{})))throw std::runtime_error("invalid probeGI radiance");
+        if(report.getBool("probeEnvironmentPrecombined",false))renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),{1,1,1},{});
+        renderer.setShadowBounds(model->boundsMin,model->boundsMax);
+        renderer.lighting.sunDir=v3(view.has("sunDirection")?view["sunDirection"]:config["sunDirection"]);   // direct sun may differ from explicit indirect settings
+        renderer.lighting.sunColor=v3(view["sunColor"]);
+        renderer.lighting.sunIntensity=float(view["sunIntensity"].toDouble());
+        renderer.lighting.skyColor=v3(view["skyColor"]);renderer.lighting.groundColor=v3(view["groundColor"]);
+        renderer.lighting.fogDensity=float(view["fogDensity"].toDouble(0));
+        if(view.has("fogColor"))renderer.lighting.fogColor=v3(view["fogColor"]);
+        if(view.has("shadowSoftness")){const float soft=float(view["shadowSoftness"].toDouble());
+            if(!std::isfinite(soft)||soft<0||soft>2)throw std::runtime_error("look shadowSoftness must be 0..2");
+            renderer.lighting.shadowSoftness=soft;}
+        if(view.has("shadowMapSize")&&options.profile!="low"){const double size=view["shadowMapSize"].toDouble();
+            if(size!=2048&&size!=4096&&size!=8192)throw std::runtime_error("look shadowMapSize must be 2048, 4096 or 8192");
+            if(!renderer.setShadowMapSize(int(size)))throw std::runtime_error("shadow map allocation failed");}
+        PrismaSettings s;s.hdr=options.profile=="low"?HdrMode::Off:HdrMode::On;
+        if(options.profile=="hdr"||options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25},{"type":"fxaa"}]})"),Json());
+        if(options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25}]})"),Json());
+        if(!options.rtReflections.empty())applyRtReflectionsMode();
+        if(options.rtDebugReflection)applyRtReflectionDebug();
+        if(options.profile!="low"&&config.has("postfx"))s=parsePrisma(config["postfx"],Json());
+        // Screen bounce adds near-field light from visible surfaces; probe GI scenes opt in via look.screenBounce.
+        screen.setDiffuseBounceEnabled(config["look"].getBool("screenBounce",!(st.bakePointShadows&&(config.has("staticPointBounce")||config.has("probeGI")))));
+        if(dynamicGi.enabled)screen.setDiffuseBounceEnabled(false);
+        screen.setEnabled(options.profile=="full");
+        if(config.has("volumetricLight")){
+            const auto& v=config["volumetricLight"];VolumetricLight light;light.enabled=v.getBool("enabled",true);
+            light.density=float(v["density"].toDouble(light.density));light.anisotropy=float(v["anisotropy"].toDouble(light.anisotropy));
+            light.maxDistance=float(v["maxDistance"].toDouble(light.maxDistance));light.steps=int(v["steps"].toDouble(light.steps));
+            light.tint=SceneAssets::vector3(v["tint"],light.tint);
+            light.ambient=SceneAssets::vector3(v["ambient"],light.ambient);
+            light.ambientDensity=float(v["ambientDensity"].toDouble(0));light.ambientStart=float(v["ambientStart"].toDouble(0));
+            if(!std::isfinite(light.ambientDensity)||light.ambientDensity<0||light.ambientDensity>1||!std::isfinite(light.ambientStart)||light.ambientStart<0||
+               light.ambient.x<0||light.ambient.y<0||light.ambient.z<0)throw std::runtime_error("volumetricLight: ambient >= 0, ambientDensity 0..1, ambientStart >= 0");
+            if(!std::isfinite(light.density)||light.density<0||light.density>1||!std::isfinite(light.anisotropy)||std::abs(light.anisotropy)>.95f||
+               !std::isfinite(light.maxDistance)||light.maxDistance<=0||light.maxDistance>1000||light.steps<4||light.steps>32||light.tint.x<0||light.tint.y<0||light.tint.z<0)
+                throw std::runtime_error("volumetricLight: density 0..1, anisotropy -.95...95, maxDistance 0..1000, steps 4..32, tint >= 0");
+            screen.setVolumetricLight(light);
+        }
+        post.setPhysicalSky(parsePhysicalSky(config["postfx"],Json()));
+        baseSky=post.physicalSky();baseVolume=screen.volumetricLight();
+        clearColor=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});
+        if(options.walk){if(!walk.autopilot)initWalkBar(d);initSwitches();}   // autopilot: switches bound (not toggled)
+        post.setSettings(s);post.setQuality(options.profile=="low"?PrismaQuality::Low:PrismaQuality::High);
+        report.set("schema",Json::number(int64_t(1)));report.set("engine",Json::string("AIVERSE"));
 #if defined(__aarch64__) || defined(__arm64__)
-            report.set("binaryArchitecture",Json::string("arm64"));
+        report.set("binaryArchitecture",Json::string("arm64"));
 #elif defined(__x86_64__) || defined(_M_X64)
-            report.set("binaryArchitecture",Json::string("x86_64"));
+        report.set("binaryArchitecture",Json::string("x86_64"));
 #else
-            report.set("binaryArchitecture",Json::string("other"));
+        report.set("binaryArchitecture",Json::string("other"));
 #endif
-            report.set("revision",Json::string(AIVERSE_BENCH_REVISION));report.set("build",Json::string(AIVERSE_BENCH_BUILD));
-            std::string hardware=d.info().name;
-            if(auto slash=hardware.find(" / ");slash!=std::string::npos)hardware.resize(slash);
-            if(auto space=hardware.find(' ');space!=std::string::npos)hardware=hardware.substr(space+1);
-            report.set("hardware",Json::string(hardware));
-            report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":
-                d.info().backend==gfx::Backend::Vulkan?"Vulkan timestamps around the frame command buffer":"GL_TIME_ELAPSED; may include CPU submission gaps"));
-            report.set("device",Json::string(d.info().name));report.set("profile",Json::string(options.profile));
-            report.set("scene",config);report.set("warmupPerCamera",Json::number(int64_t(options.warmup)));
-            report.set("samplesPerCamera",Json::number(int64_t(options.samples)));
-            report.set("presentation",Json::string(readOutput?"offscreen GL; no swap":"platform window; refresh pacing may cap throughput"));
-            std::printf("AIVERSE render benchmark: %s, %zu cameras, %d x %d\n",d.info().name.c_str(),cameras.size(),width,height);
-            std::printf("%s\n",report.dump().c_str());std::fflush(stdout);
-        } catch(const std::exception& e) {fail(e.what());}
-        platform::setHostedView(nullptr);lastProgress=Clock::now();
+        report.set("revision",Json::string(AIVERSE_BENCH_REVISION));report.set("build",Json::string(AIVERSE_BENCH_BUILD));
+        std::string hardware=d.info().name;
+        if(auto slash=hardware.find(" / ");slash!=std::string::npos)hardware.resize(slash);
+        if(auto space=hardware.find(' ');space!=std::string::npos)hardware=hardware.substr(space+1);
+        report.set("hardware",Json::string(hardware));
+        report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":
+            d.info().backend==gfx::Backend::Vulkan?"Vulkan timestamps around the frame command buffer":"GL_TIME_ELAPSED; may include CPU submission gaps"));
+        report.set("device",Json::string(d.info().name));report.set("profile",Json::string(options.profile));
+        report.set("scene",config);report.set("warmupPerCamera",Json::number(int64_t(options.warmup)));
+        report.set("samplesPerCamera",Json::number(int64_t(options.samples)));
+        report.set("presentation",Json::string(readOutput?"offscreen GL; no swap":"platform window; refresh pacing may cap throughput"));
+        std::printf("AIVERSE render benchmark: %s, %zu cameras, %d x %d\n",d.info().name.c_str(),cameras.size(),width,height);
+        std::printf("%s\n",report.dump().c_str());std::fflush(stdout);
+        return true;
+    }
+    // Step 7 (loading screen only): everything the first walking frames need, done behind the screen so the
+    // fade shows a converged, hitch-free view: the streaming cells around the spawn (settle() a slice per
+    // frame), the VIVID humans of a wanted cell, the pipelines of every resident model, then real frames of
+    // the scene (drawn under the screen) until no shader or pipeline is built for 8 frames in a row.
+    bool warmUp(gfx::Device& d) {
+        auto& st=*initState;
+        if(!splashWarmUp)return true;
+        if(st.warmPhase==0) {
+            {auto scope=stalls.scope("init.settle");if(!streaming.settleStep(d,renderer,walkEye))return false;}
+            st.warmPhase=1;
+        }
+        if(st.warmPhase==1) {
+            if(!vivid.cell.empty()) {
+                const auto* c=streaming.cells.find(vivid.cell);
+                if(c&&c->state!=scene::StreamingCellState::Unloaded&&!vivid.ready()){vivid.sync(d,true,false);return false;}
+            }
+            st.warmPhase=2;st.warmStart=Clock::now();st.warmStats=d.pipelineBuildStats();
+        }
+        if(st.warmPhase==2) {   // pipelines of the resident models (asynchronous compiler jobs)
+            if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();
+            bool pending=renderer.warmModelPipelinesChecked(*model)==Renderer3D::PipelineWarmStatus::Pending;
+            for(const auto& a:additions.assets)pending|=renderer.warmModelPipelinesChecked(*a.model)==Renderer3D::PipelineWarmStatus::Pending;
+            if(pending&&ms(st.warmStart,Clock::now())<20000)return false;
+            st.warmPhase=3;st.warmStart=Clock::now();
+        }
+        prewarming=true;draw(d);prewarming=false;   // a real frame under the loading screen
+        ++st.warmFrames;
+        const auto now=d.pipelineBuildStats();
+        const bool quiet=now.shaders==st.warmStats.shaders&&now.pipelines==st.warmStats.pipelines&&!renderer.hasPendingModelPipelineJobs();
+        st.quietFrames=quiet?st.quietFrames+1:0;st.warmStats=now;
+        if((st.warmFrames>=12&&st.quietFrames>=8)||ms(st.warmStart,Clock::now())>30000) {
+            walkFrameMs.clear();lastWalk={};   // the walk's pacing starts with the first visible frame
+            return true;
+        }
+        return false;
     }
     void fail(std::string s) {failed=true;done=true;error=std::move(s);std::fprintf(stderr,"benchmark: %s\n",error.c_str());}
     // Moving Luma lights for this frame: a pure function of the frame clock
@@ -824,6 +1030,7 @@ struct Bench {
     void draw(gfx::Device& d) {
         if(done)return;
         stalls.beginDraw();
+        if(prewarming)stalls.startupFrame=true;   // under the loading screen: not a walking frame
         struct EndDraw{Bench& b;gfx::Device& d;~EndDraw(){   // every return path: device-thread shader / pipeline builds of this frame
             const auto now=d.pipelineBuildStats();const auto& was=b.lastPipelineStats;
             const double ms=(now.shaderMs-was.shaderMs)+(now.pipelineMs-was.pipelineMs);
@@ -904,13 +1111,13 @@ struct Bench {
         if(walk.enabled){
             const auto now=Clock::now();
             const double dt=lastWalk==Clock::time_point{}?0.0:ms(lastWalk,now)/1000.0;lastWalk=now;
-            if(dt>0)walkFrameMs.push_back(float(dt*1000.0)); // presentation pacing: hitches, not GPU cost
+            if(dt>0&&!prewarming)walkFrameMs.push_back(float(dt*1000.0)); // presentation pacing: hitches, not GPU cost
             {auto scope=stalls.scope("walk.timeOfDay");updateTimeOfDay(d,dt);}
             {auto scope=stalls.scope("walk.update");
-            auto pose=walk.update(walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();}
+            auto pose=walk.update(prewarming?0.0:walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();}
             {auto scope=stalls.scope("walk.switches");updateSwitches(d,dt,camera);}   // light grid / GI records on a toggle
 #ifdef AIVERSE_BENCH_RANGE
-            {auto scope=stalls.scope("range.update");range.update(float(walk.autopilot?1.0/60.0:dt),camera,walk);}
+            {auto scope=stalls.scope("range.update");range.update(float(prewarming?0.0:walk.autopilot?1.0/60.0:dt),camera,walk);}
 #endif
             if(walk.autopilotDone&&options.previewSeconds>float(previewTime)+0.05f)options.previewSeconds=float(previewTime)+0.05f; // finish: capture this view
         }
@@ -1091,6 +1298,7 @@ struct Bench {
         if(!post.lastError().empty())fail(post.lastError());
     }
     void shutdown(gfx::Device& d) {
+        initState.reset();   // closed while loading: joins the worker steps before their inputs go away
         if(!options.captureSequence.empty()&&(sequenceCaptures!=16||sequencePending))fail("incomplete validation sequence; increase samples");
         if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(false);
         if(!options.videoDir.empty())report.set("videoFrames",Json::number(int64_t(videoFrames)));
