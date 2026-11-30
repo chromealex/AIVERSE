@@ -2564,7 +2564,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             const uint64_t epoch=nextMacroViewEpoch.fetch_add(1,std::memory_order_relaxed);
             if(epoch){
                 const MacroOpaqueTileContext context{fence,epoch,mainPass.colorTarget,mainPass.depthTarget,
-                    viewProj_,clipDepthZeroToOne(),plan,macroSelectedCommands_.commands()};
+                    viewProj_,clipDepthZeroToOne(),plan,macroSelectedCommands_.commands(),
+                    {mainPass.clearColor[0],mainPass.clearColor[1],mainPass.clearColor[2],mainPass.clearColor[3]}};
                 dev_->endPass();
                 macroPass(*dev_,context); // producer must close its own encoders
                 auto resume=mainPass;
