@@ -439,7 +439,7 @@ inline const Image* resolveMaterialImage(const Model& model,const Material& mate
     if(channel>=6)return nullptr;
     const auto* pin=material.proceduralGraphPins?&(*material.proceduralGraphPins)[channel]:nullptr;
     const auto* image=resolveMaterialImageIndex(model,material.*slot,pin);
-    return image&&image->gpuNormalXY&&slot!=&Material::normalTex?nullptr:image;
+    return image&&(image->macroNormalRelief||(image->gpuNormalXY&&slot!=&Material::normalTex))?nullptr:image;
 }
 inline bool resolvedLinearColor(const Model& model,const Material& material,int Material::* slot) noexcept {
     const auto* image=resolveMaterialImage(model,material,slot);
@@ -465,7 +465,7 @@ inline gfx::TextureHandle resolvedMaterialTexture(const Model& model,const Mater
 inline gfx::TextureHandle resolvedGraphSourceTexture(const Model& model,const Material& material,
         size_t slot,gfx::TextureHandle fallback={}) noexcept {
     const auto* image=slot<4?resolveMaterialImageIndex(model,material.graphTextures[slot],&material.graphSourcePins[slot]):nullptr;
-    if(image&&image->gpuNormalXY)return fallback;
+    if(image&&(image->gpuNormalXY||image->macroNormalRelief))return fallback;
     if(image&&material.shaderGraph&&(material.shaderGraph->linearRadianceSlots&(1u<<slot))&&
        !(image->proceduralLinearRadiance||image->importedLinearRadiance))return fallback;
     return image&&image->tex.valid()?image->tex:fallback;
