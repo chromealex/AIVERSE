@@ -4,7 +4,7 @@
 // motion, spot-shadow or capture replay parity. Host must explicitly
 // certify its diagnostic scope and matching main-pass format.
 #pragma once
-#include "engine/render/GeometryClipmapGpuRenderer.h"
+#include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/Renderer3D.h"
 
 namespace aiverse::render {
@@ -22,13 +22,17 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
         gfx::PixelFormat mainPassFormat,
         bool castSunShadow=true,float morphCells=2.f,
         std::array<float,3> colour={0.28f,0.36f,0.19f},
-        const TerrainControlPbrLease& material={}) {
+        const TerrainControlPbrLease& material={},
+        TerrainControlFeedbackCapture feedback={}) {
     if(!owner||!owner->owns(view)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
     for(uint32_t i=0;i<view->window.plan.count;++i)
         (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,morphCells,colour);
     if(material&&!owner->preparePbr(view,material,origin))return false;
+    if(feedback.session&&material&&material->virtualTexture)
+        (void)feedback.session->captureNext(*owner,view,material,vp,origin,
+            feedback.sceneWidth,feedback.sceneHeight,{},morphCells);
     // Keep both the owner and atlas lease alive through frame callback
     // execution. Do not retain these callbacks beyond Renderer3D's lifetime.
     renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d) {
@@ -51,7 +55,8 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
         const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask,
         GeometryClipmapRenderOriginCm origin,gfx::PixelFormat mainPassFormat,
         bool castSunShadow=true,std::array<float,3> colour={0.28f,0.36f,0.19f},
-        const TerrainControlPbrLease& material={}) {
+        const TerrainControlPbrLease& material={},
+        TerrainControlFeedbackCapture feedback={}) {
     if(!owner||!mask||!owner->ownsMasked(view,*mask)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -62,6 +67,9 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     // caller to suppress fallback tiles. A rejected upload keeps fallback.
     if(!owner->prepareMasked(view,mask))return false;
     if(material&&!owner->preparePbr(view,material,origin,!mask->transition.empty()))return false;
+    if(feedback.session&&material&&material->virtualTexture)
+        (void)feedback.session->captureNext(*owner,view,material,vp,origin,
+            feedback.sceneWidth,feedback.sceneHeight,mask);
     renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d){
         owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
                          GeometryClipmapGpuPass::Colour,colour,material,
