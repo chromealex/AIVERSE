@@ -54,16 +54,16 @@ that ownership rather than introducing a competing material system.
 
 Canonical public names, closest/highest detail first:
 
-- macro1: finest explicit microgeometry (initial reference intent: Mesh;
+- macro3: finest explicit microgeometry (initial reference intent: Mesh;
   actual implementation may use analytical grain volumes or micro-meshes).
 - macro2: intermediate detail (initial reference intent: Surfel).
-- macro3: coarsest explicit microgeometry (initial reference intent: Point).
+- macro1: first explicit microgeometry tier above the base (initial intent: Point).
 - lod0, lod1, lod2, ...: the existing ordinary mesh LODs, unchanged.
 - strata: the alternative base mesh route with independently selected virtual
   geometry clusters, not an additional fixed LOD index.
 
-The ordinary ladder is macro1 -> macro2 -> macro3 -> lod0 -> lod1 -> ...
-The virtualized ladder is macro1 -> macro2 -> macro3 -> strata.
+The ordinary ladder is macro3 -> macro2 -> macro1 -> lod0 -> lod1 -> ...
+The virtualized ladder is macro3 -> macro2 -> macro1 -> strata.
 MACRO is an overlay of logical detail on the selected source surface, not a
 second independent whole-object LOD system. The base route (ordinary LOD or
 STRATA) still supplies the substrate and canonical surface mapping when MACRO
@@ -73,9 +73,9 @@ with lod0: it means the current base route retains responsibility, which may
 be lod0, any other lodN, or strata.
 
 The initial reference thresholds use projected grain diameter in pixels:
-macro1 >= 8; macro2 >= 2 and < 8; macro3 >= 0.5 and < 2;
+macro3 >= 8; macro2 >= 2 and < 8; macro1 >= 0.5 and < 2;
 below 0.5 return to the selected base route. Thresholds are configurable,
-not measured defaults. Logical tier names are stable, lower macro number
+not measured defaults. Logical tier names are stable, higher macro number
 means finer detail; do not infer draw topology from the tier number.
 Representation (Mesh/Surfel/Point/Aggregate) is a separate internal execution
 choice. Backends may use equivalent validated techniques; quality/budget/
@@ -84,7 +84,7 @@ switch; independent views, projection, physical grain size, hysteresis and
 coverage-preserving transitions determine the eventual production choice.
 
 Expose the effective macro tier and base route separately in diagnostics
-and Studio (e.g. macro2 + lod0, macro1 + strata, lod2, strata). A future
+and Studio (e.g. macro2 + lod0, macro3 + strata, lod2, strata). A future
 authored tier extension must define its order explicitly and preserve existing
 IDs. Do not repurpose existing LOD or STRATA metadata or add a competing mesh
 LOD owner. Base-only and unsupported materials preserve legacy behavior.
