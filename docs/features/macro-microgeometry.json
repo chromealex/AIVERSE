@@ -49,7 +49,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Meshless analytic tier/relief cells and deep-zoom grain surface point hierarchy committed. Temporary indexed Model replacement withdrawn. Production GPU rendering and surface ownership adapters pending.",
+      "note": "CPU meshless grain hierarchy and screen-resolution sampling from selected base triangles committed. No replacement Model or mesh. Actual renderer visibility capture and GPU draw/resolve pending.",
       "evidence": []
     },
     "architecture": {
@@ -59,7 +59,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "buildReliefCells, pointShape, sampleVirtualPoint, planVirtualPoints and virtualPointCount reference APIs committed; compile verification pending.",
+      "note": "MacroScreen.h adds makeScreenGrid, screenLocation, sampleProjectedTriangle and makeScreenPoint; MacroVirtualPoints provides optional local refinement. Compile verification pending.",
       "evidence": []
     },
     "skill": {
@@ -119,17 +119,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Added macro_virtual_points CTest source for deep zoom, deterministic virtual IDs, frustum and limits; no executable tests run.",
+      "note": "macro_screen CTest source covers 4K/8K sample counts, perspective interpolation, shared edges and extreme zoom. Executable tests not run.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 06 meshless/deep-zoom handoff records source and test SHA; acceptance pending.",
+      "note": "Stage 06B handoff records source and test SHA; acceptance pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Meshless owner contract and deep-zoom reference documented; historical indexed experiment superseded.",
+      "note": "Stage 06B resolution-scaled point density, quality policy and limits documented.",
       "evidence": []
     },
     "publishing": {
