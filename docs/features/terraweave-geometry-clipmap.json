@@ -13,10 +13,12 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage4c.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage5a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage5b.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage5c.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
     "docs/terrain/geometry-clipmap.md",
+    "engine/gfx/VirtualTextureFileStreamer.h",
     "engine/render/GeometryClipmap.h",
     "engine/render/GeometryClipmapBlocks.h",
     "engine/render/GeometryClipmapCoverage.h",
@@ -29,6 +31,7 @@
     "engine/render/GeometryClipmapPbrShaders.h",
     "engine/render/GeometryClipmapRenderer3DBridge.h",
     "engine/render/GeometryClipmapSeamTransition.h",
+    "engine/render/GeometryClipmapVirtualShaders.h",
     "engine/render/Renderer3D.h",
     "engine/render/TerraWeaveClipmapTileCertificate.h",
     "engine/render/TerraWeaveTerrainPatchRender.h",
@@ -37,6 +40,8 @@
     "engine/render/TerrainControlMaterial.h",
     "engine/render/TerrainControlPbrBinding.h",
     "engine/render/TerrainControlSamplingShaders.h",
+    "engine/render/TerrainControlVirtualBinding.h",
+    "engine/render/TerrainControlVirtualFeedback.h",
     "engine/world/TerraWeaveClipmapHeightSource.h",
     "engine/world/TerraWeaveClipmapHybrid.h",
     "engine/world/TerraWeaveSparseTerrainAuthoring.h",
@@ -60,22 +65,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5b source: direct-array PBR color for regular, masked and transition clipmap geometry, stable material leases, UV phase table, shared GGX and sun-shadow receiving. VT/production pass parity remain pending.",
+      "note": "Stage 5c source: optional three-domain indexed material VT PBR, Direct/Auto/Virtual routing, canonical per-view asynchronous terrain feedback and file-streamer dispatch. Far categorical control pages and production scene/pass parity pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One independent control map and existing texture asset ownership; bounded phase/control/height leases, native Renderer3D callbacks and preflight before diagnostic fallback suppression.",
+      "note": "One independent control map and canonical VT page tables, file worker, prefetch and residency owners. Stable per-channel material IDs, device/epoch validation, real GPU use and host mutation barriers.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Direct-array material publication, phase table owner and optional PBR render entry points authored; native compilation NOT RUN.",
+      "note": "VT material publication, color/feedback variants and optional canonical feedback session on existing native bridge authored; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing TerraWeave skill extended through stage 5b; catalog check NOT RUN.",
+      "note": "Existing TerraWeave skill extended through stage 5c; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -95,7 +100,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Versioned control-map snapshot/restore native API authored; project persistence integration pending.",
+      "note": "Versioned control-map snapshot/restore native API authored; project persistence and far categorical page streaming pending.",
       "evidence": []
     },
     "graphs": {
@@ -105,7 +110,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded phase-table reuse, no unused near/far branch samples at endpoints; actual CPU/GPU performance NOT measured.",
+      "note": "Bounded feedback targets/captures and canonical streaming budgets; actual sampling and GPU/CPU cost NOT measured.",
       "evidence": []
     },
     "platforms": {
@@ -130,17 +135,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 5b independent JS: 24576 phase entries, 245040 local UV samples, 4096 inverse rotation and 36 far-fade cases. Extended native mock RHI and phase tests; C++/CTest/hardware NOT RUN.",
+      "note": "Stage 5c independent JS: actual shader splice anchors, 48 feedback choices and 37324 wrapped virtual-page/feedback addressing cases. Native mock RHI/file worker tests authored; C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1–5b handoffs recorded; production feature pending.",
+      "note": "Stages 1–5c handoffs committed; production feature pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 5b PBR slots, UV phase, ownership, far default and production limits documented.",
+      "note": "Stage 5c VT bindings, epoch/device ownership, feedback scheduling and far control limitations documented.",
       "evidence": []
     },
     "publishing": {
