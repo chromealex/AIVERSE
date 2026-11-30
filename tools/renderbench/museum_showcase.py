@@ -530,8 +530,10 @@ def terra_recipe():
     peaks = []
     # Engine limits per massif (TerraWeaveAlpine): radius <= 1 km, height <= 1 km. Three layered ranges, 28 massifs
     # (budget 32): foothill ridges 1.0-2 km, middle range 2-3.5 km, high range 3.5-5.6 km behind them.
-    for k, (d0, d1, h0, h1, r0, r1) in enumerate([(1000, 2000, 140, 340, 380, 750)] * 8 + [(2000, 3500, 330, 650, 550, 900)] * 10
-                                                 + [(3500, 5600, 600, 980, 750, 1000)] * 10):
+    # Closer and higher than terra-5 (the roof saw only a forest wall): foothills from 700 m, the main range inside
+    # the detailed 3 km ground, the high range behind it in the Horizon haze.
+    for k, (d0, d1, h0, h1, r0, r1) in enumerate([(700, 1400, 180, 420, 380, 700)] * 8 + [(1400, 2800, 450, 850, 550, 950)] * 12
+                                                 + [(2800, 5200, 750, 990, 750, 1000)] * 8):
         a = TAU * rng.random()
         d = rng.uniform(d0, d1)
         peaks.append({"xCm": int(math.cos(a) * d * 100), "zCm": int(math.sin(a) * d * 100),
@@ -553,14 +555,15 @@ def terra_recipe():
         "terraweaveForest": {
             "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": -100000,
             "spacingCm": 520, "densityPermille": 800, "chunkSizeCm": 6400, "radiusChunks": 4, "maxResidentChunks": 96,
-            "highRangeCm": 3500, "mediumRangeCm": 9000, "lowRangeCm": 14000, "cullRangeCm": 25000,
+            "highRangeCm": 4000, "mediumRangeCm": 12000, "lowRangeCm": 22000, "cullRangeCm": 45000,
             "farDensityPermille": 650, "impostorBlendWidthCm": 3000, "treeGeometry": "merged",
             # The museum, its plaza and the dark-room / light-corridor wings stay clear.
-            "exclusions": [[-9000, -9000, 9000, 9000]],
+            # A clearing of meadow around the museum: the roof looks over it to the forest and the ranges.
+            "exclusions": [[-20000, -20000, 20000, 20000]],
             "botanicalTextures": "terra/textures", "species": species},
         "terraweaveHorizon": {
             "terrainSeed": 31, "biomeSeed": 32, "seaLevelCm": -100000, "quality": "high",
-            "closeForestEndCm": 25000, "terrainBeginCm": 300000, "terrainResolution": 96, "presentationQuality": "desktop"},
+            "closeForestEndCm": 45000, "terrainBeginCm": 300000, "terrainResolution": 96, "presentationQuality": "desktop"},
     }
 
 
