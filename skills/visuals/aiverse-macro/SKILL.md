@@ -130,6 +130,19 @@ fall back to normal PBR, never render-thread bake or readback. The existing
 normal map still supplies shading once. Granular composition, live graph
 rebake, device depth parity and multisample coverage are pending.
 
+Stage 14: granular materials may prepare the same normal-derived chart
+as normal-only materials. Use intersectCompositeRelief and
+MacroCompositeShaders.h (PBR mode 4). Anchor each deterministic grain at
+the footprint-filtered substrate height; clamp its radius to the total
+signed displacement budget. Traverse the swept positive ray rectangle
+expanded by the grain radius, at most 64 candidate cells. Select the
+nearest complete positive hit, never add depth. Incomplete substrate
+trace uses base; incomplete grain search uses complete substrate.
+Only grain winners apply grain-local pigment and ellipsoid normal
+rotation. Reuse tex13, the 112-byte U6 and existing Model resource owner.
+No tilted grain axes, new mesh, persistent cloud, signed recession,
+multisample visibility or real GPU parity claim.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
