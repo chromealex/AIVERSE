@@ -4,6 +4,7 @@
 #include "engine/character/vivid/HumanHairFringe.h"
 #include "engine/character/vivid/HumanAppearance.h"
 #include "engine/character/vivid/HumanIdleFace.h"
+#include "engine/character/vivid/HumanMouth.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/MaterialSubsurface.h"
@@ -78,7 +79,7 @@ void cardTextures() {
 
 void skinProfile() {
     render::Model m;
-    render::Material s; s.name = "face_skin"; render::Material l; l.name = "lashes"; l.alpha = render::AlphaMode::Blend;
+    render::Material s; s.name = "face_skin"; render::Material l; l.name = "lashes"; l.alpha = render::AlphaMode::Mask;
     m.materials = {s, l};
     HumanAppearance look; look.materials["face_skin"] = "skin"; look.materials["lashes"] = "lashes";
     applyHumanAppearance(m, look);
@@ -99,7 +100,7 @@ void skinProfile() {
 }
 
 void shaderParity() {
-    const std::string glsl = std::string(render::kModelFS), msl = std::string(render::kModelMSL);
+    const std::string glsl = std::string(render::shaders::kModelFS), msl = std::string(render::shaders::kModelMSL);
     // The SUBSURFACE permutation still finds its anchors in the VIVID-edited model shader (skin scattering).
     std::string fs = glsl, ms = msl;
     req(render::subsurface::injectGlsl(fs) && render::subsurface::injectMsl(ms), "subsurface injection anchors intact");
@@ -108,6 +109,20 @@ void shaderParity() {
         req(glsl.find(key) != std::string::npos, "GLSL model shader lacks a VIVID term");
         req(msl.find(mslKey) != std::string::npos, "MSL model shader lacks a VIVID term (GLSL/MSL out of step)");
     }
+}
+
+void mouth() {
+    auto m = cardModel();
+    m.materials[1].name = "head_teeth_shader"; m.materials[1].alpha = render::AlphaMode::Opaque; m.materials[1].roughness = 0.2f;
+    for (int i = 4; i < 8; ++i) m.vertices[std::size_t(i)].pos.z = -0.01f * float(i - 4);   // incisor at z 0, back -3 cm
+    const int n = occludeHumanMouth(m, [](const render::Material& x) { return x.name.find("teeth") != std::string::npos; });
+    req(n == 4, "teeth vertices occluded");
+    const auto ao = [&](int i) { return float(m.vertices[std::size_t(i)].color >> 24) / 255.0f; };
+    req((m.vertices[7].color & 0xffu) < (m.vertices[4].color & 0xffu), "direct light darkened toward the back");
+    req(ao(4) > 0.5f && ao(4) < 0.6f && ao(7) < ao(5) && ao(7) < 0.3f, "cavity occlusion: front shaded, back dark");
+    req(m.vertices[0].color == 0xffffffffu, "skin vertices untouched");
+    const auto& t = m.materials[1];
+    req(t.vertexOcclusion && t.roughness >= 0.45f && t.baseColor.z < t.baseColor.x, "teeth: AO, ivory, rougher");
 }
 
 void idleAlive() {
@@ -144,14 +159,15 @@ void idleAlive() {
     // The original idle is unchanged when the alive options are off.
     HumanIdleFaceSettings old; old.seed = 11;
     FaceController c; req(humanIdleFace(c, 1.7f, old), "old idle"); c.snap();
-    req(c.frame().value(Channel::EyeBlinkLeft) > 0.95f && c.frame().value(Channel::BrowInnerUp) == 0, "legacy blink timing kept");
+    req(std::fabs(c.frame().value(Channel::EyeBlinkLeft) - humanIdleBlink(1.7f + humanIdleHash(11, 991u) * 6.0f)) < 1e-6f &&
+        c.frame().value(Channel::BrowInnerUp) == 0, "legacy blink timing kept");
     HumanIdleFaceSettings bad = s; bad.lidRest = 0.9f; req(!bad.valid(), "lid rest bounded");
 }
 } // namespace
 
 int main() {
     try {
-        fringes(); cardTextures(); skinProfile(); shaderParity(); idleAlive();
+        fringes(); cardTextures(); skinProfile(); shaderParity(); mouth(); idleAlive();
     } catch (const std::exception& ex) {
         std::fprintf(stderr, "vivid_human_hair_fringe FAILED: %s\n", ex.what());
         return 1;

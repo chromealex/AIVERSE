@@ -57,6 +57,12 @@ on card atlases without coverage; set automatically for opaque baked atlases), `
 iris/sclera map under the corneal refraction; set automatically for `MI_EyeL/R_Baked` maps with the iris
 radius measured from the map). A walking package takes a captured walk with `humanMocapWalk` (MotionWeave
 `retargetBvhWalkCycle`).
+Skin of imported heads scatters through the universal subsurface block (`render::Subsurface`, preset `skin`
+in volume mode; do not add a parallel SSS): `skin.scatter`, `skin.scatterMm` (red mean free path, mm),
+`skin.melanin` / `skin.hemoglobin` (shorten green / blue), `skin.transmission` (thickness that still passes
+light, m). Cards: `hair.attributeAtlas` (R = A coverage, G depth, B seed; detected), `hair.depthShade`,
+`lashes.procedural` (lash cards without coverage; detected), `lashes.cutoff`. Alpha-tested cards get a blended
+soft-edge twin (`HumanHairFringe.h`), teeth a baked cavity occlusion (`HumanMouth.h`).
 
 MetaHuman exports: run `human_metahuman_check {path, save_look}` first — it detects the MetaHuman, assigns material
 roles and face meshes, reports ARKit coverage and lists unsupported parts; quote those notes, do not claim parity.
@@ -79,7 +85,10 @@ Viewport brush painting, scalp collision meshes and imported glTF/FBX/OBJ packag
 A native presentation host applies the same transaction with `vivid::applyHumanCreatorEdit(workbench, edit)`
 and builds with `workbench.buildPreview(quality, figure?)`: a bust, or with a `HumanFigureOutfit` the
 full-body figure whose semantic skeleton the MotionWeave walk (`humanWalkPreviewClip`) and idle
-(`humanPreviewClip`) drive. `HumanIdleFace.h` adds blinks, saccades and an expression cycle. Example:
+(`humanPreviewClip`) drive. `HumanIdleFace.h` adds blinks, saccades and an expression cycle;
+`microMotion` / `lidRest` / `subtle` make it alive and calm (natural blink timing, micro-saccades, lids that
+follow the gaze, small brow / mouth drift, mild additive mood - recipe keys `microMotion`, `lidRest`,
+`expressionIntensity`, `subtleExpressions`). Example:
 renderbench recipe `"vivid"` (`apps/renderbench/VividHumans.h`, museum hall 6).
 
 ## Rules

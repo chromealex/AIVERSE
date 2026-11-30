@@ -4,6 +4,7 @@
 #include "engine/render/Subsurface.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -433,13 +434,14 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 // light with Beer-Lambert per channel. Mean free path in real units: the preset's red path
                 // scaled by skin.scatterMm; melanin (epidermis) shortens green / blue, haemoglobin (dermis)
                 // absorbs green / blue.
-                m.shading=render::ShadingModel::Skin;
-                m.humanProfile={value("skin.scatter"),value("skin.wetness")};
+                // Baked (portable) looks stay PBR; the subsurface block is plain material data and stays.
+                if(!bakeSize){m.shading=render::ShadingModel::Skin;m.humanProfile={value("skin.scatter"),value("skin.wetness")};}
                 auto sss=render::scaledSubsurface(render::subsurfacePreset("skin"),value("skin.scatter"));
                 const float k=value("skin.scatterMm")/(1000.f*std::max(sss.mfp.x,1e-6f)),mel=value("skin.melanin"),hb=value("skin.hemoglobin");
                 sss.mfp={sss.mfp.x*k,sss.mfp.y*k*(1-.35f*mel)*(1-.3f*hb),sss.mfp.z*k*(1-.5f*mel)*(1-.15f*hb)};
                 sss.thickness=value("skin.transmission");
                 if(sss.thickness>0)sss.mode=render::SubsurfaceMode::Volume;
+                if(const char* dbg=std::getenv("AIVERSE_DEBUG_SSS")){if(dbg[0]=='l')sss.localLights=false;if(dbg[0]=='n')sss.mode=render::SubsurfaceMode::None;if(dbg[0]=='b')sss.backlight=0;}
                 m.subsurface=sss;
                 m.occlusionStrength=value("skin.cavity");
                 color=mix(g.color({.45f,.3f,.22f}),color,c(value("skin.texture")));
@@ -505,12 +507,13 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
         } else if(role=="lashes") {
             rough=value("lashes.roughness");
             alpha=g.scalarOp("clamp",mul(alpha,c(value("lashes.coverage"))));
-            // Lashes are strands: hair lobes, alpha-tested core (stable, depth-written) whose soft edge is the
-            // fringe twin (HumanHairFringe.h). +4: procedural lashes for lash cards without coverage.
-            m.shading=render::ShadingModel::Hair;
-            m.humanProfile={.2f+(value("lashes.procedural")>.5f?4.f:0.f),.6f};
-            m.alpha=render::AlphaMode::Mask;m.alphaCutoff=value("lashes.cutoff");m.transparent=false;
-            m.doubleSided=true;
+            // Lashes are strands: hair lobes; an alpha-tested core (the package step masks lash cards) whose
+            // soft edge is the fringe twin (HumanHairFringe.h). +4: procedural lashes for cards without coverage.
+            if(!bakeSize) {
+                m.shading=render::ShadingModel::Hair;
+                m.humanProfile={.2f+(value("lashes.procedural")>.5f?4.f:0.f),.6f};
+            }
+            if(m.alpha==render::AlphaMode::Mask)m.alphaCutoff=value("lashes.cutoff");
         } else if(role=="eyes") {
             rough=value("eyes.roughness");
             m.shading=render::ShadingModel::Eye;

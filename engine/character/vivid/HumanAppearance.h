@@ -56,7 +56,7 @@ inline constexpr AppearanceField appearanceFields[]={
  {"skin.transmission","Transmitted thickness (m)",0,.05f,.012f},
  // Card textures: attribute atlas (R = A = coverage, G = card depth, B = strand seed) and its depth shading.
  {"hair.attributeAtlas","Card colour texture is a coverage/depth/seed attribute atlas",0,1,0},
- {"hair.depthShade","Self-shadowing from the card depth",0,1,.45f},
+ {"hair.depthShade","Self-shadowing from the card depth",0,1,.3f},
  {"lashes.procedural","Procedural lashes on lash cards without coverage",0,1,0},
  {"lashes.cutoff","Eyelash dense-core threshold",.1f,.9f,.45f},
  {"body.height","Height scale",.8f,1.2f,1},{"body.width","Body width",.8f,1.2f,1},

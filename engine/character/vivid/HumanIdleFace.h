@@ -98,6 +98,21 @@ inline float humanIdleDrift(float time,std::uint32_t seed,std::uint32_t channel)
     return std::clamp(v/1.6f,-1.0f,1.0f);
 }
 
+// Mild museum mood ("subtle"): happy / sad weights of the expression cycle, blended ADDITIVELY with the idle
+// drift in the Tracking layer (an Emotion-layer channel would replace the drift and step at the ramp start).
+inline std::array<float,2> humanIdleMildMood(float time,const HumanIdleFaceSettings& s) noexcept {
+    if(!s.expressions)return {0,0};
+    const float p=std::fmod(time+humanIdleHash(s.seed,7u)*s.expressionPeriod,s.expressionPeriod)/s.expressionPeriod;
+    const auto window=[&](float a,float b){
+        const float ramp=1.5f/s.expressionPeriod;   // slower than the full cycle: 1.5 s in and out
+        const float up=std::clamp((p-a)/ramp,0.0f,1.0f),down=std::clamp((b-p)/ramp,0.0f,1.0f);
+        const float w=std::min(up,down);return w*w*(3-2*w);
+    };
+    const float wa=window(0.22f,0.42f)*s.expressionIntensity,wb=window(0.58f,0.74f)*s.expressionIntensity;
+    // Two of the seed's moods are happy, one sad, one a calm hold.
+    switch(s.seed%4u){case 0:return {wa,wb*0.6f};case 1:return {wb,wa};case 2:return {wa+wb,0};default:return {0,wa*0.8f};}
+}
+
 // Writes blink and gaze into the Tracking layer, the expression cycle into
 // the Emotion and Speech layers. The caller then advances/snaps the
 // controller and feeds frame() to the shape binding and HumanRigBinding.
@@ -130,25 +145,30 @@ inline bool humanIdleFace(FaceController& face,float time,const HumanIdleFaceSet
     // Looking down also lowers the lids a little (no lid-gaze rig yet).
     face.set(Layer::Tracking,Channel::EyeLookDownLeft,std::max(0.0f,-v));
     face.set(Layer::Tracking,Channel::EyeLookDownRight,std::max(0.0f,-v));
-    if(s.microMotion>0) {
+    if(s.microMotion>0||s.subtle) {
         const float a=s.microMotion,t=time;
         const auto d=[&](std::uint32_t c){return humanIdleDrift(t,s.seed,c);};
         const float brow=d(1),side=d(2),mouth=d(3),press=d(4);
-        face.set(Layer::Tracking,Channel::BrowInnerUp,a*std::max(0.0f,0.035f+0.045f*brow));
+        const auto mood=s.subtle?humanIdleMildMood(time,s):std::array<float,2>{0,0};
+        const float happy=mood[0],sad=mood[1];
+        face.set(Layer::Tracking,Channel::MouthFrownLeft,0.8f*sad);
+        face.set(Layer::Tracking,Channel::MouthFrownRight,0.8f*sad);
+        face.set(Layer::Tracking,Channel::BrowInnerUp,a*std::max(0.0f,0.035f+0.045f*brow)+0.75f*sad);
         face.set(Layer::Tracking,Channel::BrowOuterUpLeft,a*0.03f*std::max(0.0f,brow+0.3f*side));
         face.set(Layer::Tracking,Channel::BrowOuterUpRight,a*0.03f*std::max(0.0f,brow-0.3f*side));
         face.set(Layer::Tracking,Channel::BrowDownLeft,a*0.035f*std::max(0.0f,-brow));
         face.set(Layer::Tracking,Channel::BrowDownRight,a*0.035f*std::max(0.0f,-brow));
-        face.set(Layer::Tracking,Channel::MouthSmileLeft,a*std::max(0.0f,0.03f+0.025f*mouth+0.01f*side));
-        face.set(Layer::Tracking,Channel::MouthSmileRight,a*std::max(0.0f,0.03f+0.025f*mouth-0.01f*side));
-        face.set(Layer::Tracking,Channel::CheekSquintLeft,a*0.025f*std::max(0.0f,mouth));
-        face.set(Layer::Tracking,Channel::CheekSquintRight,a*0.025f*std::max(0.0f,mouth));
+        face.set(Layer::Tracking,Channel::MouthSmileLeft,a*std::max(0.0f,0.03f+0.025f*mouth+0.01f*side)+0.9f*happy);
+        face.set(Layer::Tracking,Channel::MouthSmileRight,a*std::max(0.0f,0.03f+0.025f*mouth-0.01f*side)+0.9f*happy);
+        face.set(Layer::Tracking,Channel::CheekSquintLeft,a*0.025f*std::max(0.0f,mouth)+0.4f*happy);
+        face.set(Layer::Tracking,Channel::CheekSquintRight,a*0.025f*std::max(0.0f,mouth)+0.4f*happy);
         face.set(Layer::Tracking,Channel::MouthPressLeft,a*0.05f*std::max(0.0f,press));
         face.set(Layer::Tracking,Channel::MouthPressRight,a*0.05f*std::max(0.0f,press));
         // Breathing through slightly parted lips (4.2 s), never a gape.
         face.set(Layer::Tracking,Channel::JawOpen,a*(0.012f+0.012f*(0.5f-0.5f*std::cos(6.2831853f*t/4.2f))));
     }
-    if(!s.expressions){face.clear(Layer::Emotion);face.clear(Layer::Speech);return true;}
+    // Subtle faces: mood already blended above; no emotion overrides, no silent "talking".
+    if(!s.expressions||s.subtle){face.clear(Layer::Emotion);face.clear(Layer::Speech);return true;}
     // Cycle (fractions of the period): neutral, A, neutral, B, neutral, talk,
     // neutral; A/B rotate with the seed so a gallery is not in lockstep.
     static constexpr Emotion kOrder[]={Emotion::Happy,Emotion::Surprise,Emotion::Sad,Emotion::Angry,Emotion::Happy};

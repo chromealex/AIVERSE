@@ -894,11 +894,12 @@ void test() {
         const std::string msl=render::shaders::kModelMSL;
         for(const auto& shader:{glsl,msl}) {
             expect(shader.find("coatFresnel")!=std::string::npos &&
-                   shader.find("primaryLobe")!=std::string::npos &&
-                   shader.find("secondaryLobe")!=std::string::npos,
+                   shader.find("vividHair(")!=std::string::npos &&       // R / TRT / TT strand lobes
+                   shader.find("vividHairDiffuse(")!=std::string::npos,
                    "VIVID corneal Fresnel or secondary hair BRDF missing");
-            expect(shader.find("primaryLobe * 0.72 + secondaryLobe * 0.18")
-                       !=std::string::npos,
+            // Shared hair contract (both backends): R 0.16 white, TRT 0.07 pigment, TT 0.45 forward.
+            expect(shader.find("pow(s1, e1) * 0.16")!=std::string::npos && shader.find("pow(s2, e2) * 0.07")!=std::string::npos &&
+                   shader.find("* 0.45")!=std::string::npos,
                    "VIVID hair lobe weights differ from shared contract");
         }
         expect(glsl.find("m_uv1.z")!=std::string::npos &&
