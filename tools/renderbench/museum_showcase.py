@@ -721,12 +721,12 @@ def build(with_strata=True):
         # Panel normal +Z rotated by yaw a -> (sin a, 0, cos a); face the atrium axis: -(cos t, sin t).
         return math.degrees(math.atan2(-math.cos(theta), -math.sin(theta)))
 
-    def veneer_wall(th, fy, ua, ub, v_wall, gap=0.006, thick=0.025, leaves=4):
+    def veneer_wall(th, fy, ua, ub, v_wall, gap=0.008, thick=0.025, leaves=4):
         """Floor-to-ceiling teak leaves (0.6 m) on the hall wall at local v = v_wall, with shadow gaps
         (owner reference 2026-11-30). Each leaf maps one whole leaf of the veneer texture (no vertical
         repeat); neighbours take different leaves, every other one mirrored like a slip-matched set."""
         m = Tris(); pw = mt.VENEER_PANEL_W; hgt = ROOM_H - 0.012
-        n = int((ub - ua) // pw); u0 = (ua + ub) / 2 + n * pw / 2      # centred run, leaf 0 at the high-u end
+        n = int(round((ub - ua) / pw)); u0 = (ua + ub) / 2 + n * pw / 2  # centred run, leaf 0 at the high-u end
         vf = v_wall - 0.004 - thick                                       # front face; the room is at v < vf
         P = lambda u, y, v: to_world(u, fy + y, v, th)
         N = lambda nu, nv: to_world(nu, 0, nv, th)
@@ -776,14 +776,16 @@ def build(with_strata=True):
             for side in (-1, 1):
                 if (k + (side > 0)) % 2 and k != 2:
                     continue                                           # staggered, not mirrored
-                if name == "materials" and side > 0 and 14.0 < u < 20.0:
+                if name == "materials" and side > 0 and 13.2 < u < 19.2:
                     continue                                           # wood-panelled section of that wall
                 arch.add(f"Hall_{name}_WallLed{k}{side}", box(0.04, y1 - y0, 0.02), M(arch, "led"),
                          to_world(u, fy + (y0 + y1) / 2, side * (ROOM_V - 0.012), th), yaw)
         if name == "materials":
-            # One feature section (owner 2026-11-30: wood only where it looks good, not whole walls): eight
-            # leaves opposite the sphere plinth, concrete with its LED slots continues on both sides.
-            arch.add("Hall_materials_WoodWall", veneer_wall(th, fy, 14.59, 19.41, ROOM_V), M(arch, "veneer"))
+            # One feature section (owner 2026-11-30: wood only where it looks good, and matched to the concrete):
+            # it starts and ends on the cast-panel joints (1.2 m grid, u = 11 x 1.2 .. 16 x 1.2), two 0.6 m leaves
+            # per concrete panel so every second leaf seam continues a concrete joint, and the 8 mm shadow gaps
+            # are the width of the concrete V-grooves. Concrete with its LED slots continues on both sides.
+            arch.add("Hall_materials_WoodWall", veneer_wall(th, fy, 11 * 1.2, 16 * 1.2, ROOM_V), M(arch, "veneer"))
         if name not in ("light", "gi"):
             for v in (-1, 1):
                 off = 1.6 if (name == "materials" and v > 0) else 0.5    # off the teak section: a wash, not a hot spot
