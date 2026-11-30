@@ -11,6 +11,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage4.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage4b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage4c.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage5a.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -28,16 +29,22 @@
     "engine/render/GeometryClipmapSeamTransition.h",
     "engine/render/TerraWeaveClipmapTileCertificate.h",
     "engine/render/TerraWeaveTerrainPatchRender.h",
+    "engine/render/TerrainControlAtlasPool.h",
+    "engine/render/TerrainControlMapRhi.h",
+    "engine/render/TerrainControlMaterial.h",
+    "engine/render/TerrainControlSamplingShaders.h",
     "engine/world/TerraWeaveClipmapHeightSource.h",
     "engine/world/TerraWeaveClipmapHybrid.h",
     "engine/world/TerraWeaveSparseTerrainAuthoring.h",
     "engine/world/TerraWeaveTerrainRuntime.h",
+    "engine/world/TerrainControlMap.h",
     "skills/world/aiverse-terraweave/SKILL.md",
     "tests/geometry_clipmap_coverage_test.cpp",
     "tests/geometry_clipmap_gpu_test.cpp",
     "tests/geometry_clipmap_height_test.cpp",
     "tests/geometry_clipmap_masked_test.cpp",
     "tests/geometry_clipmap_test.cpp",
+    "tests/terrain_control_map_test.cpp",
     "tests/terraweave_review_fixes_test.cpp"
   ],
   "traits": {
@@ -49,27 +56,27 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 4c source: bounded seam-replacement blocks, immutable transition GPU pool and compatible-mask pinned spatial morph. Temporal snap, simultaneous transition morph and production PBR/pass parity remain pending.",
+      "note": "Stage 5a: packed sparse terrain control authoring, fixed-resolution dirty RHI atlas, fenced leases, stable direct-array palette and GLSL/MSL sampling helpers. Production PBR/VT draw, Studio/MCP and actual persistence pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One Earthworks authority; protected original tiles, exact whole-cell area, equal corners and bounded exposed seam correction; immutable fenced resources and per-view fallback.",
+      "note": "One independent material control source, separate from Earthworks and geometry LOD; stable asset slot mapping to existing texture resources, shared Device budget and per-observer atlas leases.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Seam correction, spatial morph settings and pre-pass transition GPU publication authored; native compilation NOT RUN.",
+      "note": "32-bit control data, snapshot/undo transactions, GPU atlas and material sampling API authored; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing TerraWeave skill extended through stage 4c; catalog check NOT RUN.",
+      "note": "Existing TerraWeave skill extended through stage 5a; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending settings and diagnostics on canonical tools.",
+      "note": "Pending settings, painting and diagnostics on canonical tools.",
       "evidence": []
     },
     "studio": {
@@ -84,7 +91,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending project settings format; stage 1 changes no persisted data.",
+      "note": "Versioned control-map snapshot/restore native API authored; project persistence integration pending.",
       "evidence": []
     },
     "graphs": {
@@ -94,7 +101,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded transition allocation, same-mesh reuse and immutable block ranges; actual CPU/GPU performance NOT measured.",
+      "note": "4-byte words, bounded sparse authoring and incremental atlas uploads; no measured CPU or GPU performance.",
       "evidence": []
     },
     "platforms": {
@@ -119,17 +126,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 4c independent JS: 400 subdivisions (2200 triangles, 1800 knots), 360 profile cap cases. Native C++/CTest/hardware NOT RUN.",
+      "note": "Stage 5a independent JS: 1572864 codec combinations, 40 atlas cases (3365371 texels), 20480 blend samples, 1024 UV axes and 1680 detile seam cases. Native C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1–4c handoffs committed; production feature pending.",
+      "note": "Stages 1–5a handoffs recorded; production feature pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 4c seam replacement, morph, ownership, budget and acceptance limits documented.",
+      "note": "Stage 5a schema, authoring, atlas lifetime and sampling contracts documented.",
       "evidence": []
     },
     "publishing": {
