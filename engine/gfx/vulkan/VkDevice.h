@@ -560,6 +560,7 @@ private:
     void collectScopeTiming(FrameSlot& s,bool completed);
     void pollScopeTimings();
     std::deque<GpuTiming> completedFrameTimings_;
+    static uint64_t gpuWaitTimeoutNs();
     void collectFrameTiming(FrameSlot& s,bool completed);
     std::vector<VkImageView> swapViews_;
     VkDescriptorSetLayout rotLayout_ = VK_NULL_HANDLE;

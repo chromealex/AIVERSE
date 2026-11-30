@@ -18,7 +18,15 @@
 //  F) the RT quality governor gets GPU time without a host feed: Prisma's own whole-frame timer through the
 //     device's GpuTimingRouter (Vulkan timestamps; Metal command-buffer GPUStartTime / GPUEndTime);
 //  G) hybrid seam: a tall box whose reflection is partly SSR (short SSR rays) and partly RT; the row-mean
-//     luminance of the reflected face has no step (max adjacent-row jump <= 6 % of its mean) and matches full.
+//     luminance of the reflected face has no step (max adjacent-row jump <= 6 % of its mean) and matches full;
+//  H) material zoo (the M3 GPU fault of museum hall 1): many materials and textures (sRGB / linear / normal / ORM /
+//     emissive / alpha-tested / blended / unlit / vertex colours / subsurface presets / per-instance overrides /
+//     mirrored) traced with glass, hit AO, shadow rays and 2 bounces; the device stays healthy, every TLAS row has a
+//     record (RtInstanceTable::reserveRows) and the kernel bounds (rtrRecordOk) skip rows without one.
+//     Run with AIVERSE_VK_VALIDATION=1 AIVERSE_VK_ROBUST=1 for the validation layer / robustBufferAccess2;
+//  I) TLAS = raster (phantom geometry in the museum mirrors): a draw faded to zero opacity, a hidden material (alpha
+//     blended at zero opacity, VIVID / MetaHuman eye shells) and a short override list (the raster keeps the
+//     model's materials) -- only what the raster shows is traced.
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/data/Json.h"
@@ -29,6 +37,7 @@
 #include "engine/render/RtReflectionShaders.h"
 #include "engine/render/RtReflections.h"
 #include "engine/render/RtScene.h"
+#include "engine/render/Subsurface.h"
 
 #include <algorithm>
 #include <array>
@@ -305,6 +314,8 @@ int aiverseMain(int, char**) {
         const gfx::BufferHandle out = d.createBuffer(ob);
         if (kernel.valid() && scene) {
             rtrefl::Uniforms u{};
+            u.glass[3] = float(tables.instances().records().size());   // table bounds (rtrRecordOk)
+            u.ao[3] = float(tables.materials().records().size());
             d.beginFrame(W, H);
             CHECK(d.beginCompute(kernel));
             d.setComputeBuffer(rtrefl::kBufMaterials, tables.materialBuffer());
@@ -676,6 +687,119 @@ int aiverseMain(int, char**) {
         CHECK(mean > 0 && jump <= 0.06 * mean);
         CHECK(diff <= 0.10);
         releaseModel(d, *pillar);
+    }
+
+    // ================================================================ H) material zoo under every hit feature
+    {
+        // CPU: rows of the TLAS without an object record read an empty record, never past the table.
+        {
+            rt::RtSceneTables t;
+            t.instances().reserveRows(5);
+            const auto& rec = t.instances().records();
+            CHECK(rec.size() == 5 && rec[4].materialIndex == rt::kRtNoSlot && rec[4].mask == 0 && rec[4].vertexAddress == 0);
+        }
+        auto zooModel = makeBox({0.3f, 0.3f, 0.3f}, Material{}, "rt-zoo-box");
+        const auto image = [&](const char* name, uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool linear) {
+            Image img;
+            img.name = name; img.width = 4; img.height = 4; img.repeat = true; img.nearest = linear;
+            for (int i = 0; i < 16; ++i) img.rgba.insert(img.rgba.end(), {uint8_t(r ^ (i * 13)), g, uint8_t(b + i), uint8_t(i % 3 ? a : 40)});
+            zooModel->images.push_back(img);
+            return int(zooModel->images.size()) - 1;
+        };
+        const int base = image("zoo-base", 200, 60, 40, 255, false), nrm = image("zoo-normal", 128, 128, 255, 255, true);
+        const int orm = image("zoo-orm", 255, 140, 30, 255, true), emi = image("zoo-emissive", 40, 200, 90, 255, false);
+        const int mask = image("zoo-mask", 90, 90, 220, 255, false);
+        std::vector<Material> zoo;
+        { Material m; m.baseTex = base; m.normalTex = nrm; m.mrTex = orm; m.occlusionTex = orm; zoo.push_back(m); }
+        { Material m; m.baseTex = base; m.emissiveTex = emi; m.emissive = {1, 1, 1}; m.emissiveStrength = 2; zoo.push_back(m); }
+        { Material m; m.baseTex = mask; m.alpha = AlphaMode::Mask; m.alphaCutoff = 0.5f; m.doubleSided = true; zoo.push_back(m); }
+        { Material m; m.baseColor = {0.3f, 0.6f, 1.0f, 0.35f}; m.alpha = AlphaMode::Blend; m.roughness = 0.05f; zoo.push_back(m); }
+        { Material m; m.baseColor = {1, 0.9f, 0.2f, 1}; m.shading = ShadingModel::Unlit; zoo.push_back(m); }
+        { Material m; m.vertexColors = true; m.metallic = 1; m.roughness = 0.2f; zoo.push_back(m); }
+        for (const auto& name : subsurfacePresetNames()) {
+            Material m; m.baseColor = {0.8f, 0.5f, 0.4f, 1};
+            if (subsurfacePreset(name, m.subsurface)) zoo.push_back(m);
+            if (zoo.size() >= 12) break;
+        }
+        zooModel->materials = {zoo[0]};   // one material: each instance replaces it with a one-entry override
+        zooModel->finalize();
+        CHECK(uploadModel(d, *zooModel));
+        std::vector<std::vector<Material>> overrides;
+        for (size_t i = 0; i < zoo.size(); ++i) overrides.push_back({zoo[i]});
+        Renderer3D r;
+        CHECK(r.init(d));
+        setupRenderer(r);
+        r.lighting.sunDir = normalize(float3{0.4f, 1.0f, 0.3f});
+        Prisma post;
+        CHECK(post.init(d));
+        post.setQuality(PrismaQuality::High);
+        post.setSettings(settingsFrom(R"([{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"glass":true,"hitAo":true,"shadowRays":true,"bounces":2,"adaptive":false}])"));
+        Camera cam;
+        cam.target = {0, 0.3f, -3}; cam.distance = 4; cam.pitch = 0.45f; cam.yaw = 0;
+        cam.minDistance = 0.1f; cam.zNear = 0.1f; cam.zFar = 200; cam.fovY = 1.1f;
+        const Shot shot = renderFrames(d, r, post, cam, 4, [&]() {
+            ModelDraw f; f.model = floor.get(); f.persistentId = 81; r.drawModel(f);
+            for (size_t i = 0; i < overrides.size(); ++i) {
+                ModelDraw b; b.model = zooModel.get(); b.materials = &overrides[i];
+                const float x = (float(i % 6) - 2.5f) * 0.8f, z = -2.4f - float(i / 6) * 0.9f;
+                b.world = mat4::translate({x, 0.35f, z}) * (i % 4 == 3 ? mat4::scale({-1, 1, 1}) : mat4{});
+                b.persistentId = 90 + i;
+                r.drawModel(b);
+            }
+        });
+        dumpShot(shot, "material-zoo");
+        int lit = 0;
+        for (size_t i = 0; i + 3 < shot.rgba.size(); i += 4) lit += shot.rgba[i] + shot.rgba[i + 1] + shot.rgba[i + 2] > 30;
+        std::printf("  material zoo: %zu materials, rt %d instances %u reason '%s', healthy %d, lit pixels %d\n", zoo.size(),
+                    int(shot.stats.rtReflections), shot.stats.rtInstances, shot.stats.rtReason.c_str(), int(d.gpuHealthy()), lit);
+        CHECK(zoo.size() >= 10 && shot.stats.rtReflections && shot.stats.rtReason.empty() && d.gpuHealthy());
+        CHECK(shot.stats.rtInstances == 1 + zoo.size() && lit > W * H / 2);
+        d.waitIdle();
+        post.shutdown();
+        r.shutdown();
+        releaseModel(d, *zooModel);
+    }
+
+    // ================================================================ I) TLAS holds what the raster draws
+    {
+        Material shown; shown.baseColor = {0.8f, 0.2f, 0.2f, 1};
+        Material hidden = shown; hidden.alpha = AlphaMode::Blend; hidden.transparent = true; hidden.baseColor.w = 0;
+        auto visibleBox = makeBox({0.3f, 0.3f, 0.3f}, shown, "rt-tlas-visible");
+        auto hiddenBox = makeBox({0.3f, 0.3f, 0.3f}, hidden, "rt-tlas-hidden-material");
+        CHECK(uploadModel(d, *visibleBox) && uploadModel(d, *hiddenBox));
+        // A short override list is ignored by the raster (needs >= the model's material count): the RT copy must
+        // keep the model's visible material too, i.e. a hidden override does not hide it from the TLAS.
+        auto twoMat = makeBox({0.3f, 0.3f, 0.3f}, shown, "rt-tlas-two-materials");
+        twoMat->materials.push_back(shown);
+        twoMat->finalize();
+        CHECK(uploadModel(d, *twoMat));
+        const std::vector<Material> shortOverride{hidden};
+        Renderer3D r;
+        CHECK(r.init(d));
+        setupRenderer(r);
+        Prisma post;
+        CHECK(post.init(d));
+        post.setQuality(PrismaQuality::High);
+        post.setSettings(settingsFrom(R"([{"type":"rayTracedReflections","mode":"full","glass":true,"adaptive":false}])"));
+        Camera cam;
+        cam.target = {0, 0.3f, -3}; cam.distance = 4; cam.pitch = 0.45f; cam.yaw = 0;
+        cam.minDistance = 0.1f; cam.zNear = 0.1f; cam.zFar = 200;
+        const Shot shot = renderFrames(d, r, post, cam, 3, [&]() {
+            ModelDraw f; f.model = floor.get(); f.persistentId = 101; r.drawModel(f);
+            ModelDraw a; a.model = visibleBox.get(); a.world = mat4::translate({-1, 0.3f, -3}); a.persistentId = 102; r.drawModel(a);
+            ModelDraw faded; faded.model = visibleBox.get(); faded.world = mat4::translate({0, 0.3f, -3});
+            faded.tint = {1, 1, 1, 0}; faded.persistentId = 103; r.drawModel(faded);
+            ModelDraw h; h.model = hiddenBox.get(); h.world = mat4::translate({1, 0.3f, -3}); h.persistentId = 104; r.drawModel(h);
+            ModelDraw o; o.model = twoMat.get(); o.materials = &shortOverride; o.world = mat4::translate({0, 0.3f, -4});
+            o.persistentId = 105; r.drawModel(o);
+        });
+        std::printf("  TLAS = raster: %u instances (floor, visible box, override box; faded and hidden-material boxes out)\n",
+                    shot.stats.rtInstances);
+        CHECK(shot.stats.rtReflections && shot.stats.rtInstances == 3);
+        d.waitIdle();
+        post.shutdown();
+        r.shutdown();
+        releaseModel(d, *visibleBox); releaseModel(d, *hiddenBox); releaseModel(d, *twoMat);
     }
 
     d.waitIdle();

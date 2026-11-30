@@ -45,6 +45,7 @@
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
     "engine/render/Renderer3DRayTracing.cpp",
+    "engine/render/RtDenoiseShaders.h",
     "engine/render/RtMaterials.cpp",
     "engine/render/RtMaterials.h",
     "engine/render/RtReflectionComposite.h",

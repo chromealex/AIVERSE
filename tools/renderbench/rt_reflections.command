@@ -22,6 +22,13 @@
 #                                                               with a glass cube (--glass)
 #   tools/renderbench/rt_reflections.command "" quality         sweep: quality low / medium / high / ultra
 #                                                               (mode from the preset), built-in scene with --glass
+#   RT_PROFILE=full RT_CAMERA=8 tools/renderbench/rt_reflections.command <scene.json> cost
+#                                                               cost sweep (rt/fixes-m3): ssr only, then RT_COST_MODE
+#                                                               (default hybrid) with the scene's own RT block, and that
+#                                                               block minus one feature at a time (hit AO, shadow rays,
+#                                                               glass, denoiser 1 iteration / off, scale 0.35, bounces 1);
+#                                                               prints the GPU ms of each and the saving vs the full set.
+#                                                               "adaptive": false in every run (no governor steps)
 # Modes rewrite only the scene's PRISMA effects (renderbench --rt-reflections): off = no SSR/RT,
 # ssr = screenSpaceReflections (surface G-buffer), hybrid = SSR + rayTracedReflections hybrid,
 # full = rayTracedReflections full. Captures + reports go to $OUT/captures (printed at the end);
@@ -90,6 +97,12 @@ case "$MODES" in
   glass)
     [ -z "$SCENE_ARGS" ] && SCENE_ARGS="--glass"
     RUNS=("full-noglass full {\"glass\":false}" "full-glass full {\"glass\":true}") ;;
+  cost)
+    CM="${RT_COST_MODE:-hybrid}"
+    RUNS=("cost-ssr ssr {}" "cost-all $CM {\"adaptive\":false}" "cost-no-hitao $CM {\"adaptive\":false,\"hitAo\":false}"
+          "cost-no-shadowrays $CM {\"adaptive\":false,\"shadowRays\":false}" "cost-no-glass $CM {\"adaptive\":false,\"glass\":false}"
+          "cost-denoise1 $CM {\"adaptive\":false,\"denoiseIterations\":1}" "cost-no-denoise $CM {\"adaptive\":false,\"denoise\":false}"
+          "cost-scale035 $CM {\"adaptive\":false,\"resolutionScale\":0.35}" "cost-bounces1 $CM {\"adaptive\":false,\"bounces\":1}") ;;
   quality)
     [ -z "$SCENE_ARGS" ] && SCENE_ARGS="--glass"
     RUNS=("q-low hybrid {\"quality\":\"low\"}" "q-medium hybrid {\"quality\":\"medium\"}"
@@ -157,5 +170,28 @@ if len(ims) == len(names) and len(ims) > 1:
     out = os.path.join(cap, "rt-reflections-grid-" + "-".join(names) + ".png")
     grid.save(out); print("grid:", out)
 PY
+if [ "$MODES" = cost ]; then   # GPU ms per run of the cost sweep (mean of the measured frames)
+  python3 - "$CAP" ${NAMES[@]+"${NAMES[@]}"} <<'PY' || true
+import json, os, sys
+cap, names = sys.argv[1], sys.argv[2:]
+ms = {}
+for n in names:
+    try:
+        r = json.load(open(os.path.join(cap, f"rt-reflections-{n}.json")))
+        v = [f["gpuMs"] for f in r.get("frames", []) if isinstance(f.get("gpuMs"), (int, float))]
+        ms[n] = sum(v) / len(v) if v else None
+    except Exception:
+        ms[n] = None
+base = ms.get("cost-all")
+print("cost sweep (GPU ms per frame):")
+for n in names:
+    v = ms[n]
+    if v is None: print(f"  {n:20s} -"); continue
+    d = f"  saves {base - v:7.2f} ms" if base and n not in ("cost-all", "cost-ssr") else ""
+    print(f"  {n:20s} {v:8.2f}{d}")
+if base and ms.get("cost-ssr") is not None:
+    print(f"  RT cost over SSR: {base - ms['cost-ssr']:.2f} ms")
+PY
+fi
 echo "captures: $CAP"
 exit $status

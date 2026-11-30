@@ -47,9 +47,10 @@ inline std::string mslKernel(uint32_t textureCapacity) {
     // (AIVERSE_LIGHT_SHADOW_PARAMS, LightShaders.h), so point / spot lights get TLAS shadow rays (shadowRays).
     s += R"(
 // Traversal arguments (TLAS, records, texture table for alpha tests): what rtrTrace needs.
+// rtrBounds = (rows of the instance table, records of the material table): rtrRecordOk.
 #define RTR_TRACE instance_acceleration_structure tlas, const device RtMaterial* materials, \
-    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp
-#define RTR_TRACE_ARGS tlas, materials, instances, table, smp
+    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp, uint2 rtrBounds
+#define RTR_TRACE_ARGS tlas, materials, instances, table, smp, rtrBounds
 struct RtrU {
     float4x4 invViewProj; float4 eye; float4 size; float4 params0; float4 params1;
     float4 sunDir; float4 sunColor; float4 skyColor; float4 groundColor; float4 env; float4 pad0; float4 pad1; float4 fog;
@@ -123,6 +124,14 @@ static float2 rtrUv(const device RtInstanceRef& r, uint prim, float2 bc) {
 static const device RtInstanceRef& rtrRef(const device RtInstance* instances, uint row) {
     return reinterpret_cast<const device RtInstanceRef*>(instances)[row];
 }
+// Bounds of a hit record (the GLSL rtrRecordOk): row inside the instance table, material inside the material
+// table, resolved addresses, stride, primitive inside its index range. Records the kernel cannot read are not traced.
+static bool rtrRecordOk(uint2 bounds, const device RtInstance* instances, uint row, uint prim) {
+    if (row >= bounds.x) return false;
+    const device RtInstanceRef& r = rtrRef(instances, row);
+    return r.materialIndex < bounds.y && r.vtx != nullptr && r.idx != nullptr && r.vertexStride >= 28u &&
+           prim < r.indexCount / 3u;
+}
 // Front face from the triangle's winding (the GLSL rtrFrontFace). is_*_triangle_front_facing() is not used: it
 // depends on the intersector winding (default clockwise) combined with the instance option
 // TriangleFrontFacingWindingCCW (gfx::metalInstanceOptions), and on Apple M3 it reported the outside of engine (CCW)
@@ -151,9 +160,9 @@ static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, boo
     while (q.next()) {
         if (q.get_candidate_intersection_type() == intersection_type::triangle) {
             uint row = q.get_candidate_user_instance_id();
-            RtInstance inst = instances[row];
-            bool accept = inst.materialIndex != 0xFFFFFFFFu;
+            bool accept = rtrRecordOk(rtrBounds, instances, row, q.get_candidate_primitive_id());
             if (accept) {
+                RtInstance inst = instances[row];
                 RtMaterial m = materials[inst.materialIndex];
                 float2 bc = q.get_candidate_triangle_barycentric_coord();
                 accept = rtAlphaTest(table, smp, m, inst, rtrUv(rtrRef(instances, row), q.get_candidate_primitive_id(), bc), 0.0f);
@@ -167,6 +176,7 @@ static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, boo
     h.custom = h.hit ? q.get_committed_user_instance_id() : 0u;
     h.prim = h.hit ? q.get_committed_primitive_id() : 0u;
     h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
+    if (h.hit && !rtrRecordOk(rtrBounds, instances, h.custom, h.prim)) h.hit = false;   // opaque instance without a record
     h.front = h.hit && !anyHit ? rtrFrontFace(rtrRef(instances, h.custom), h.prim, d) : true;   // shadow rays need no facing
     return h;
 }
@@ -185,10 +195,10 @@ static RtrHit rtrTraceGlass(RTR_TRACE, float3 o, float3 d, float tMax, int maxLa
     while (q.next()) {
         if (q.get_candidate_intersection_type() != intersection_type::triangle) continue;
         uint row = q.get_candidate_user_instance_id();
-        RtInstance inst = instances[row];
-        if (inst.materialIndex == 0xFFFFFFFFu) continue;
-        RtMaterial m = materials[inst.materialIndex];
         uint prim = q.get_candidate_primitive_id();
+        if (!rtrRecordOk(rtrBounds, instances, row, prim)) continue;
+        RtInstance inst = instances[row];
+        RtMaterial m = materials[inst.materialIndex];
         float2 bc = q.get_candidate_triangle_barycentric_coord();
         if (!rtAlphaTest(table, smp, m, inst, rtrUv(rtrRef(instances, row), prim, bc), 0.0f)) continue;
         if ((inst.mask & RT_MASK_TRANSPARENT) == 0u) { q.commit_triangle_intersection(); continue; }
@@ -211,6 +221,7 @@ static RtrHit rtrTraceGlass(RTR_TRACE, float3 o, float3 d, float tMax, int maxLa
     h.custom = h.hit ? q.get_committed_user_instance_id() : 0u;
     h.prim = h.hit ? q.get_committed_primitive_id() : 0u;
     h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
+    if (h.hit && !rtrRecordOk(rtrBounds, instances, h.custom, h.prim)) h.hit = false;
     h.front = h.hit ? rtrFrontFace(rtrRef(instances, h.custom), h.prim, d) : true;
     if (h.hit) while (g.count > 0 && g.t[g.count - 1] >= h.t) g.count -= 1;
     return h;
@@ -299,9 +310,13 @@ static float3 rtrLumaLights(RTR_SCENE, constant RtrU& u, RtSurface s, float3 P, 
     if (outside) {
         if (u.lumaCell.w > 0.5f) return float3(0.0f);
     } else {
-        uint4 e = lumaData[cellBase + uint(cell.x) + uint(dims.x) * (uint(cell.y) + uint(dims.y) * uint(cell.z))];
+        uint ci = uint(cell.x) + uint(dims.x) * (uint(cell.y) + uint(dims.y) * uint(cell.z));
+        if (ci >= cellCount) return float3(0.0f);   // grid and packet disagree: no lights
+        uint4 e = lumaData[cellBase + ci];
         scanAll = (e.w & 1u) != 0u;
-        first = e.x; count = scanAll ? lightCount : e.y;
+        // A cell never lists more candidates than there are lights: bounds the loop even on a bad packet (an
+        // unbounded count from words past the buffer hung / faulted the M3, rt/fixes-m3).
+        first = e.x; count = scanAll ? lightCount : min(e.y, lightCount);
     }
     float3 sum = float3(0.0f);
     for (uint j = 0u; j < count; ++j) {
@@ -554,6 +569,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                     uint2 p [[thread_position_in_grid]]) {
     if (p.x >= uint(u.size.x) || p.y >= uint(u.size.y)) return;
     constexpr sampler smp(coord::normalized, address::repeat, filter::linear, mip_filter::linear);
+    const uint2 rtrBounds = uint2(uint(u.glass.w), uint(u.ao.w));   // table bounds for rtrRecordOk
     int2 full = int2(u.size.zw);
     int2 fp = clamp(int2((float2(p) + 0.5f) * u.size.zw / u.size.xy), int2(0), full - 1);
     float4 outR = float4(0.0f), outA = float4(0.0f);

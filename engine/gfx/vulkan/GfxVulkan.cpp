@@ -153,6 +153,11 @@ bool VulkanDevice::pickDevice(std::string& error) {
     cubeArray_ = have.imageCubeArray;
     enable.samplerAnisotropy = have.samplerAnisotropy;
     samplerAnisotropy_ = have.samplerAnisotropy;
+    // AIVERSE_VK_ROBUST=1 (debugging GPU faults, rt/fixes-m3): robustBufferAccess, plus VK_EXT_robustness2
+    // robustBufferAccess2 below when the device has it. Off by default (cost); buffer device address reads
+    // (RT hit records) are not covered by either -- the kernels bound those themselves (rtrRecordOk).
+    const bool robust = envOn("AIVERSE_VK_ROBUST");
+    if (robust) enable.robustBufferAccess = have.robustBufferAccess;
     const float priority = 1.0f;
     auto qi = vkStruct<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
     qi.queueFamilyIndex = queueFamily_;
@@ -229,6 +234,24 @@ bool VulkanDevice::pickDevice(std::string& error) {
     const void* rayTracingChain = prepareRayTracing(ex, deviceExts);
     indexing.pNext = const_cast<void*>(rayTracingChain);
     di.pNext = descriptorIndexing_ ? static_cast<const void*>(&indexing) : rayTracingChain;
+    auto robustness2 = vkStruct<VkPhysicalDeviceRobustness2FeaturesEXT>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT);
+    if (robust && have.robustBufferAccess && hasExtension(ex, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME)) {
+        if (auto features2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(
+                vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceFeatures2"))) {
+            auto query = vkStruct<VkPhysicalDeviceRobustness2FeaturesEXT>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT);
+            auto f2 = vkStruct<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+            f2.pNext = &query;
+            features2(gpu_, &f2);
+            if (query.robustBufferAccess2) {
+                robustness2.robustBufferAccess2 = VK_TRUE;
+                robustness2.pNext = const_cast<void*>(di.pNext);
+                di.pNext = &robustness2;
+                deviceExts.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
+            }
+        }
+    }
+    if (robust) std::fprintf(stderr, "[gfx] Vulkan: robustBufferAccess %d, robustBufferAccess2 %d\n",
+                             int(enable.robustBufferAccess), int(robustness2.robustBufferAccess2));
     if (!deviceExts.empty()) {
         di.enabledExtensionCount = uint32_t(deviceExts.size());
         di.ppEnabledExtensionNames = deviceExts.data();
@@ -713,10 +736,22 @@ void VulkanDevice::abandonRetirementTokenAfterIdle(uint64_t token) {
     retirementFences_.erase(it);
 }
 
+// Bounded fence waits (rt/fixes-m3): a hung GPU must not block the process forever. AIVERSE_VK_GPU_WAIT_SECONDS
+// (default 120 s: software rasterizers are slow); a timeout marks the device unhealthy like a lost device.
+uint64_t VulkanDevice::gpuWaitTimeoutNs() {
+    static const uint64_t ns = [] {
+        const char* e = std::getenv("AIVERSE_VK_GPU_WAIT_SECONDS");
+        const double v = e ? std::atof(e) : 0.0;
+        return uint64_t((v > 0.0 ? v : 120.0) * 1e9);
+    }();
+    return ns;
+}
+
 void VulkanDevice::prepareSlot() {
     if(!healthy_)return;
     FrameSlot& s = slots_[size_t(slot_)];
-    const VkResult waited=vkWaitForFences(device_,1,&s.fence,VK_TRUE,UINT64_MAX);
+    const VkResult waited=vkWaitForFences(device_,1,&s.fence,VK_TRUE,gpuWaitTimeoutNs());
+    if(waited==VK_TIMEOUT)std::fprintf(stderr,"[gfx] Vulkan: frame fence wait timed out (GPU hung?), device marked unhealthy\n");
     if(waited!=VK_SUCCESS){healthy_=false;collectScopeTiming(s,false);collectFrameTiming(s,false);return;}
     collectScopeTiming(s,true);
     collectFrameTiming(s,true);
@@ -1318,7 +1353,7 @@ void VulkanDevice::endFrame() {
         swapAcquired_ = false;
     }
     if (!offscreenFrame_ && capture_) {
-        const bool captureOk=submitResult==VK_SUCCESS&&vkWaitForFences(device_, 1, &s.fence, VK_TRUE, UINT64_MAX)==VK_SUCCESS&&readAlloc.mapped;
+        const bool captureOk=submitResult==VK_SUCCESS&&vkWaitForFences(device_, 1, &s.fence, VK_TRUE, gpuWaitTimeoutNs())==VK_SUCCESS&&readAlloc.mapped;
         std::vector<uint8_t> px(captureOk?size_t(cw)*size_t(ch)*4:0);
         const size_t row = size_t(cw) * 4;
         const auto* src = static_cast<const uint8_t*>(readAlloc.mapped);
