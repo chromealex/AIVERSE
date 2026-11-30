@@ -13,6 +13,7 @@ struct ResolvedPixel {
 };
 struct ResolveParams {
     uint pixelCount,samplesPerPixel,firstPixel,viewportWidth;
+    uint rowPixels,viewportHeight,reserved0,reserved1;
 };
 
 bool resolveColorValid(float4 c) {
@@ -29,9 +30,19 @@ ResolvedPixel invalidResolvedPixel() {
 ResolvedPixel resolvePixel(device const ResolveSample* samples,uint pixel,ResolveParams p) {
     ResolvedPixel q=invalidResolvedPixel();
     uint count=p.samplesPerPixel;
-    if((count!=1u&&count!=4u&&count!=16u)||p.viewportWidth==0u)return q;
+    if((count!=1u&&count!=4u&&count!=16u)||p.viewportWidth==0u||
+       p.viewportWidth>16384u||p.viewportHeight==0u||p.viewportHeight>16384u||
+       p.reserved0!=0u||p.reserved1!=0u||p.pixelCount==0u||p.pixelCount>65536u/count)return q;
     uint rate=count==16u?4u:(count==4u?2u:1u);
+    uint extent=p.viewportWidth*p.viewportHeight;
+    if(p.firstPixel>=extent)return q;
     uint px=p.firstPixel+pixel;
+    if(p.rowPixels!=0u){
+        if(p.rowPixels>32u||p.pixelCount%p.rowPixels!=0u||
+           p.firstPixel%p.viewportWidth+p.rowPixels>p.viewportWidth||
+           p.firstPixel/p.viewportWidth+p.pixelCount/p.rowPixels>p.viewportHeight)return q;
+        px=p.firstPixel+(pixel/p.rowPixels)*p.viewportWidth+pixel%p.rowPixels;
+    }else if(p.pixelCount>extent-p.firstPixel)return q;
     uint base=pixel*count;
     float weight=1.0f/float(count),nearest=1.0f,farthest=0.0f;
     uint flags=5u; // complete + uniform owner
@@ -82,6 +93,7 @@ struct ResolvedPixel {
 };
 struct ResolveParams {
     uint pixelCount,samplesPerPixel,firstPixel,viewportWidth;
+    uint rowPixels,viewportHeight,reserved0,reserved1;
 };
 layout(std430,set=0,binding=0) readonly buffer SampleRecords {ResolveSample data[];} samples;
 layout(std430,set=0,binding=1) writeonly buffer PixelRecords {ResolvedPixel data[];} pixels;
@@ -101,9 +113,19 @@ ResolvedPixel invalidResolvedPixel() {
 ResolvedPixel resolvePixel(uint pixel,ResolveParams p) {
     ResolvedPixel q=invalidResolvedPixel();
     uint count=p.samplesPerPixel;
-    if((count!=1u&&count!=4u&&count!=16u)||p.viewportWidth==0u)return q;
+    if((count!=1u&&count!=4u&&count!=16u)||p.viewportWidth==0u||
+       p.viewportWidth>16384u||p.viewportHeight==0u||p.viewportHeight>16384u||
+       p.reserved0!=0u||p.reserved1!=0u||p.pixelCount==0u||p.pixelCount>65536u/count)return q;
     uint rate=count==16u?4u:(count==4u?2u:1u);
+    uint extent=p.viewportWidth*p.viewportHeight;
+    if(p.firstPixel>=extent)return q;
     uint px=p.firstPixel+pixel;
+    if(p.rowPixels!=0u){
+        if(p.rowPixels>32u||p.pixelCount%p.rowPixels!=0u||
+           p.firstPixel%p.viewportWidth+p.rowPixels>p.viewportWidth||
+           p.firstPixel/p.viewportWidth+p.pixelCount/p.rowPixels>p.viewportHeight)return q;
+        px=p.firstPixel+(pixel/p.rowPixels)*p.viewportWidth+pixel%p.rowPixels;
+    }else if(p.pixelCount>extent-p.firstPixel)return q;
     uint base=pixel*count;
     float weight=1.0/float(count),nearest=1.0,farthest=0.0;
     uint flags=5u; // complete + uniform owner
