@@ -12,6 +12,7 @@ layout(std140) uniform U0 {
     vec4 u_atlas;
     vec4 u_parent;
     vec4 u_options;
+    ivec4 u_mask;
 };
 uniform highp sampler2DArray tex0;
 out highp vec3 v_position;
@@ -24,6 +25,12 @@ void main() {
     float h=sampleHeight(grid,ivec2(u_atlas.xy),layer,side);
     int edge=min(min(grid.x,grid.y),min(side-1-grid.x,side-1-grid.y));
     if(u_atlas.w>0.0 && float(edge)<u_atlas.w) {
+        float weight=1.0-smoothstep(0.0,u_atlas.w,float(edge));
+        if(u_mask.x>0) {
+            ivec2 phase=(u_mask.yz+grid*u_level.z)%u_mask.x;
+            int distance=min(min(phase.x,phase.y),min(u_mask.x-phase.x,u_mask.x-phase.y));
+            weight*=smoothstep(0.0,float(u_level.z)*u_atlas.w,float(distance));
+        }
         ivec2 p=grid+ivec2(u_parent.xy);
         ivec2 cell=p/2;
         vec2 f=vec2(p%2)*0.5;
@@ -33,7 +40,8 @@ void main() {
         float c=sampleHeight(cell+ivec2(1,1),base,layer+1,side);
         float d=sampleHeight(cell+ivec2(0,1),base,layer+1,side);
         float coarse=f.x>=f.y ? a+(b-a)*f.x+(c-b)*f.y : a+(d-a)*f.y+(c-d)*f.x;
-        h=mix(h,coarse,1.0-smoothstep(0.0,u_atlas.w,float(edge)));
+        if(weight>0.0 && any(notEqual(p%2,ivec2(0))))
+            h=clamp(h+(coarse-h)*weight,min(h,coarse),max(h,coarse));
     }
     vec2 xz=vec2(u_level.xy+grid*u_level.z)*0.01;
     v_position=vec3(xz.x,h-u_options.x,xz.y);
@@ -48,6 +56,7 @@ layout(std140) uniform U0 {
     vec4 u_atlas;
     vec4 u_parent;
     vec4 u_options;
+    ivec4 u_mask;
 };
 in highp vec3 v_position;
 layout(location=0) out vec4 o_colour;
@@ -70,6 +79,7 @@ struct U0 {
     float4 atlas;
     float4 parent;
     float4 options;
+    int4 mask;
 };
 struct VIn { float2 grid [[attribute(0)]]; };
 struct VOut { float4 position [[position]]; float3 world; };
@@ -84,6 +94,12 @@ vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]],
     float h=sampleHeight(tex0,grid,int2(u.atlas.xy),layer,side);
     int edge=min(min(grid.x,grid.y),min(side-1-grid.x,side-1-grid.y));
     if(u.atlas.w>0.0 && float(edge)<u.atlas.w) {
+        float weight=1.0-smoothstep(0.0,u.atlas.w,float(edge));
+        if(u.mask.x>0) {
+            int2 phase=(u.mask.yz+grid*u.level.z)%u.mask.x;
+            int distance=min(min(phase.x,phase.y),min(u.mask.x-phase.x,u.mask.x-phase.y));
+            weight*=smoothstep(0.0,float(u.level.z)*u.atlas.w,float(distance));
+        }
         int2 p=grid+int2(u.parent.xy);
         int2 cell=p/2;
         float2 f=float2(p%2)*0.5;
@@ -93,7 +109,8 @@ vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]],
         float c=sampleHeight(tex0,cell+int2(1,1),base,layer+1,side);
         float d=sampleHeight(tex0,cell+int2(0,1),base,layer+1,side);
         float coarse=f.x>=f.y ? a+(b-a)*f.x+(c-b)*f.y : a+(d-a)*f.y+(c-d)*f.x;
-        h=mix(h,coarse,1.0-smoothstep(0.0,u.atlas.w,float(edge)));
+        if(weight>0.0 && any(p%2!=int2(0)))
+            h=clamp(h+(coarse-h)*weight,min(h,coarse),max(h,coarse));
     }
     float2 xz=float2(u.level.xy+grid*u.level.z)*0.01;
     VOut o;
