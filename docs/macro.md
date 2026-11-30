@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 1 CPU reference source, in progress. This is not a production renderer.
+Status: Stage 04 CPU reference and normal-first material import, in progress. This is not a production renderer.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -170,6 +170,78 @@ Keep texture sampling and graph bindings in the existing renderer/texture
 residency owners. Start with rigid meshes and terrain; skinned/deforming meshes,
 planet chart seams, runtime material changes and physical ECS-driven dirty
 regions require explicit acceptance cases.
+
+## Stage 04: normal-first material reference
+
+Material-driven MACRO is opt-in. The normal map is the primary orientation
+and relief source; the existing material, texture transform, normalScale,
+texture residency and graph pin ownership are unchanged. No unique geometry
+can be inferred from normal data alone: metric scale and a maximum signed
+relief range must be authored. Three modes:
+
+- normal (default when opted in): reconstruct a periodic height field
+  from tangent-space normals by least-squares integration of slopes.
+- normalHeight: use explicit linear height R as signed displacement,
+  mapped from [0,1] to [-maxDisplacementMetres,+maxDisplacementMetres].
+  The normal remains the orientation source.
+- granular: normal-driven height plus canonical seeded grain samples,
+  physical grain sizes and deterministic density. Does not simulate mass.
+
+In glTF/GLB, the existing Material owns the optional block:
+```json
+{
+  "normalTexture": {"index": 0},
+  "extras": {
+    "aiverseMacro": {
+      "version": 1,
+      "mode": "normal",
+      "tileMetres": [0.25, 0.25],
+      "maxDisplacementMetres": 0.003,
+      "maxDetail": 3
+    }
+  }
+}
+```
+
+For normalHeight, add heightTexture: {"index": 1} inside aiverseMacro
+and use the same material UV channel and transform. For granular, add
+density (0..1) and grain {seed,cellMetres,minDiameter,maxDiameter,maxHeight,
+minAspect}; seed accepts an unsigned decimal string or integer.
+Off or absent metadata retains the original rendering. Invalid extras,
+missing normal texture or missing required height texture warn and leave
+MACRO disabled. This is native glTF import support; general material
+document round-trip/export/shared profile registry are pending.
+
+Native reference: MacroMaterialBlock.h stores material data,
+MacroNormal.h provides buildNormalHeightTile and sampleNormalHeight,
+MacroMaterial.h provides parseMaterialProfile, prepareMaterialRelief,
+materialViewConfig, configureGranularPatch and sampleMaterialGrain.
+The normal integration uses a bounded periodic finite-difference Poisson
+solve with conjugate gradients and a zero-mean height convention. It accepts
+already decoded linear RGBA8 tangent maps (including decoded BC5 XY), from
+2x2 to 512x512, with explicit metric repeat extents. Maximum displacement
+scales reconstructed relief uniformly; the original orientation is retained.
+Mean slope/DC height cannot be recovered, and a nonintegrable normal field
+is fitted approximately. A failed solve preserves the output. The reference
+requires repeating tiles, matching normal/height dimensions and CPU source
+pixels; no per-frame texture readback. The caller must bake before upload
+evicts source pixels, using the existing image owner. No automatic bake/cache
+or live material graph evaluation is wired yet. Real asset import should
+choose a suitable mip or offline resolution for larger maps and cache by
+texture generation, metric, UV convention and profile.
+
+Granular patch bounds include signed relief magnitude; grain hashes remain
+stable under rebase and camera changes. The host supplies canonical UV at
+the grain centre. Density deterministically removes candidates, not ECS mass.
+The per-material tier cap limits macro1..macro3, not base LOD/STRATA.
+Static merging and palette batching decline opted-in materials pending a
+canonical chart remap. Existing rendering remains unchanged otherwise.
+
+Production work still required: actual relief tessellation/micro-mesh and
+splat/surfel draw paths, mesh/terrain/planet chart adapter, cache/streaming,
+scene-wide budgets, view transitions, GPU generation, residual normal
+shading/coverage, Studio/MCP and real device verification. The current
+stage implements CPU APIs and import data, not a visible renderer.
 
 ## Owners and milestones
 
