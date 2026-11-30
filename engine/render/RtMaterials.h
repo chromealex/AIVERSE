@@ -18,7 +18,7 @@
 //    through RtGeometryResolver) and element offsets (firstIndex, baseVertex). Layouts: ModelVertex
 //    (60 bytes: position 0, normal 12, uv 24, tangent 32, colour 48) or MeshVertex (28 bytes:
 //    position 0, normal 12, RGBA8 colour 24; RtInstanceGpu::flags bit1). Indices are uint32.
-//  * Material/texture tables: RtMaterialGpu[materialIndex]; texture indices address the bindless
+//  * Material/texture tables: RtMaterialGpu[materialIndex] (176 B, subsurface rows last); texture indices address the bindless
 //    gfx texture table (kRtNoTexture = absent). Unavailable bindless tables => RT path disabled.
 // ----------------------------------------------------------------------------------------------------
 #pragma once
@@ -64,8 +64,11 @@ struct alignas(16) RtMaterialGpu {
     float uvRotation = 0;
     uint32_t flags = 0;
     uint32_t reserved[2] = {0, 0};
+    // Universal subsurface block rows (Subsurface.h gpuPackSubsurface, the same five rows as the model
+    // shader's U2); all zero = no subsurface. Read by the shared SubsurfaceShaders.h core at hits.
+    float subsurface[5][4] = {};
 };
-static_assert(sizeof(RtMaterialGpu) == 96, "RtMaterialGpu ABI");
+static_assert(sizeof(RtMaterialGpu) == 176, "RtMaterialGpu ABI");
 
 struct alignas(16) RtInstanceGpu {
     float normalRow[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};   // inverse-transpose rows; w unused

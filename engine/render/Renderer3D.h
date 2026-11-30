@@ -2530,8 +2530,10 @@ private:
         std::shared_ptr<const graph::Program> graph;
         gfx::BlendMode blend = gfx::BlendMode::Opaque;
         uint8_t gbuffer = 0;    // MRT permutation: 1 surface G-buffer, 2 + specular G-buffer (SurfaceGBuffer.h)
+        uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
         bool operator==(const ModelShaderKey& other) const {
-            if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer) return false;
+            if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
+                subsurface != other.subsurface) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;
             // Material fragment and vertex shader source are backend-specific.

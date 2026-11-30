@@ -3633,6 +3633,14 @@
         },
         {
           "status": "in-progress",
+          "id": "rt-shading-complete",
+          "title": "RT-отражения: стекло, свет в попадании, уровни качества",
+          "titleEn": "RT reflections: glass, hit lighting, quality tiers",
+          "text": "Стекло и прозрачные объекты в отражениях (до 4 слоёв: цвет, альфа, френель, затем непрозрачная поверхность), альфа-тест листвы; в точке попадания свет LumaWeave, теневые лучи ламп на Metal и AO по TLAS (согласовано с SSAO); ступени Off/Hybrid/Full по GPU, авто-ограничение по времени GPU с гистерезисом и пресеты quality low/medium/high/ultra.",
+          "textEn": "Glass and transparent objects in reflections (up to 4 layers: colour, alpha, Fresnel, then the opaque surface), foliage alpha test; at hits LumaWeave lights, Metal lamp shadow rays and TLAS AO (matched to SSAO); Off/Hybrid/Full tiers per GPU, GPU-time governor with hysteresis and quality presets low/medium/high/ultra."
+        },
+        {
+          "status": "in-progress",
           "id": "rt-materials-gbuffer",
           "title": "Аппаратные RT-отражения: материалы в точке попадания и общий G-буфер нормалей",
           "titleEn": "Hardware RT reflections: hit-point materials and shared surface normal G-buffer",
@@ -3735,6 +3743,16 @@
           "target": null,
           "text": "Флаги RT у устройства (Metal, Vulkan ray query), BLAS/TLAS из того, что рисует рендерер, кэш BLAS, компакция, refit, отладочный вид ray query. Основа RT-отражений.",
           "textEn": "Device ray tracing flags (Metal, Vulkan ray query), BLAS/TLAS from what the renderer draws, BLAS cache, compaction, refit and a ray-query debug view. Foundation for RT reflections.",
+          "date": "2026-11-29"
+        },
+        {
+          "id": "render-subsurface",
+          "status": "in-progress",
+          "title": "Универсальное подповерхностное рассеяние и просвечивание материала",
+          "titleEn": "Universal subsurface scattering and translucency for any material",
+          "target": null,
+          "text": "Один блок материала (wrap / тонкий лист / объём) с пресетами в данных: листва, трава, кожа, воск, мрамор, нефрит, снег, лёд, ткань, бумага, абажуры, пластик, фрукты. Солнце, лампы, сетка света, окружение; glTF и Shader Graph; без затрат для остальных материалов.",
+          "textEn": "One material block (wrap / thin sheet / volume) with data presets: foliage, grass, skin, wax, marble, jade, snow, ice, cloth, paper, lampshades, plastic, fruit. Sun, lamps, light grid, ambient; glTF and Shader Graph; zero cost for other materials.",
           "date": "2026-11-29"
         }
       ]

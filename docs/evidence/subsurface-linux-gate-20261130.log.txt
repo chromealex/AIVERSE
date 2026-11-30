@@ -1,0 +1,316 @@
+== git: e62fd36f212c3aae1121dd37becc60b7c24ccca8
+== selected tests: 101
+Test project /home/claude/build-rtmat
+        Start  31: model_batching_policy
+  1/102 Test  #31: model_batching_policy ..........................   Passed    0.01 sec
+        Start  45: animation_humanoid_retarget
+  2/102 Test  #45: animation_humanoid_retarget ....................   Passed    0.01 sec
+        Start  49: animation_humanoid_profile
+  3/102 Test  #49: animation_humanoid_profile .....................   Passed    0.01 sec
+        Start  71: view_portrait_appearance_api
+  4/102 Test  #71: view_portrait_appearance_api ...................   Passed    0.00 sec
+        Start  74: view_appearance_packet
+  5/102 Test  #74: view_appearance_packet .........................   Passed    0.01 sec
+        Start  77: view_appearance_authoring
+  6/102 Test  #77: view_appearance_authoring ......................   Passed    0.03 sec
+        Start  78: view_appearance_registry
+  7/102 Test  #78: view_appearance_registry .......................   Passed    0.02 sec
+        Start  79: view_appearance_choice
+  8/102 Test  #79: view_appearance_choice .........................   Passed    0.03 sec
+        Start  80: view_appearance_prepared
+  9/102 Test  #80: view_appearance_prepared .......................   Passed    0.03 sec
+        Start 121: vulkan_backend
+ 10/102 Test #121: vulkan_backend .................................   Passed    0.56 sec
+        Start 122: rt_vulkan_accel
+ 11/102 Test #122: rt_vulkan_accel ................................   Passed    0.54 sec
+        Start 123: rt_shader_compile
+ 12/102 Test #123: rt_shader_compile ..............................   Passed    0.32 sec
+        Start 124: vulkan_texture_table
+ 13/102 Test #124: vulkan_texture_table ...........................   Passed    0.23 sec
+        Start 125: rt_material_tables
+ 14/102 Test #125: rt_material_tables .............................   Passed    0.00 sec
+        Start 126: rt_gbuffer_shader_compile
+ 15/102 Test #126: rt_gbuffer_shader_compile ......................   Passed    2.41 sec
+        Start 127: rt_gbuffer_vulkan
+ 16/102 Test #127: rt_gbuffer_vulkan ..............................   Passed    1.42 sec
+        Start 128: rt_reflections_params
+ 17/102 Test #128: rt_reflections_params ..........................   Passed    0.33 sec
+        Start 129: rt_reflections_vulkan
+ 18/102 Test #129: rt_reflections_vulkan ..........................   Passed   18.24 sec
+        Start 130: rt_denoise_vulkan
+ 19/102 Test #130: rt_denoise_vulkan ..............................   Passed   83.15 sec
+        Start 131: rt_reflection_chain_vulkan
+ 20/102 Test #131: rt_reflection_chain_vulkan .....................   Passed   10.00 sec
+        Start 132: rt_hit_lighting_vulkan
+ 21/102 Test #132: rt_hit_lighting_vulkan .........................   Passed   16.79 sec
+        Start 133: rt_quality_governor
+ 22/102 Test #133: rt_quality_governor ............................   Passed    0.01 sec
+        Start 134: rt_shading_complete_vulkan
+ 23/102 Test #134: rt_shading_complete_vulkan .....................   Passed   49.57 sec
+        Start 135: rt_dynamic_geometry_vulkan
+ 24/102 Test #135: rt_dynamic_geometry_vulkan .....................   Passed   11.51 sec
+        Start 136: rt_terrain_vulkan
+ 25/102 Test #136: rt_terrain_vulkan ..............................   Passed    5.82 sec
+        Start 137: lighting_vulkan_compute_shader
+ 26/102 Test #137: lighting_vulkan_compute_shader .................   Passed    0.19 sec
+        Start 138: ssr_shader_compile
+ 27/102 Test #138: ssr_shader_compile .............................   Passed    1.58 sec
+        Start 139: vivid_vulkan_sculpt_id
+ 28/102 Test #139: vivid_vulkan_sculpt_id .........................   Passed    0.24 sec
+        Start 140: vivid_gles_sculpt_id
+ 29/102 Test #140: vivid_gles_sculpt_id ...........................   Passed    0.10 sec
+        Start 143: rt_scene_contract
+ 30/102 Test #143: rt_scene_contract ..............................   Passed    0.00 sec
+        Start 144: render_cpu_device
+ 31/102 Test #144: render_cpu_device ..............................   Passed    0.01 sec
+        Start 168: camera_model_snapshot
+ 32/102 Test #168: camera_model_snapshot ..........................   Passed    0.01 sec
+        Start 292: shader_graph
+ 33/102 Test #292: shader_graph ...................................   Passed    0.01 sec
+        Start 294: rt_renderer_vulkan
+ 34/102 Test #294: rt_renderer_vulkan .............................   Passed    1.07 sec
+        Start 295: lighting_dynamic_gi_vulkan
+ 35/102 Test #295: lighting_dynamic_gi_vulkan .....................   Passed    2.98 sec
+        Start 296: lighting_compute_gi_vulkan
+ 36/102 Test #296: lighting_compute_gi_vulkan .....................   Passed    2.94 sec
+        Start 297: lighting_compute_gi_cascades_vulkan
+ 37/102 Test #297: lighting_compute_gi_cascades_vulkan ............   Passed    3.98 sec
+        Start 298: lighting_compute_gi_scroll_vulkan
+ 38/102 Test #298: lighting_compute_gi_scroll_vulkan ..............   Passed    3.49 sec
+        Start 299: prisma_dof_vulkan
+ 39/102 Test #299: prisma_dof_vulkan ..............................   Passed    6.12 sec
+        Start 300: prisma_motion_vulkan
+ 40/102 Test #300: prisma_motion_vulkan ...........................   Passed    5.97 sec
+        Start 301: prisma_ao_vulkan
+ 41/102 Test #301: prisma_ao_vulkan ...............................   Passed    3.15 sec
+        Start 302: prisma_ssr_vulkan
+ 42/102 Test #302: prisma_ssr_vulkan ..............................   Passed    3.26 sec
+        Start 303: prisma_ssr_gbuffer_vulkan
+ 43/102 Test #303: prisma_ssr_gbuffer_vulkan ......................   Passed    3.51 sec
+        Start 304: prisma_flare_vulkan
+ 44/102 Test #304: prisma_flare_vulkan ............................   Passed    3.23 sec
+        Start 305: prisma_smaa_vulkan
+ 45/102 Test #305: prisma_smaa_vulkan .............................   Passed    2.97 sec
+        Start 306: prisma_distort_vulkan
+ 46/102 Test #306: prisma_distort_vulkan ..........................   Passed    2.89 sec
+        Start 307: prisma_streaks_vulkan
+ 47/102 Test #307: prisma_streaks_vulkan ..........................   Passed    2.86 sec
+        Start 308: prisma_halation_vulkan
+ 48/102 Test #308: prisma_halation_vulkan .........................   Passed    2.95 sec
+        Start 309: prisma_haze_vulkan
+ 49/102 Test #309: prisma_haze_vulkan .............................   Passed    2.75 sec
+        Start 310: prisma_fsr_vulkan
+ 50/102 Test #310: prisma_fsr_vulkan ..............................   Passed    2.42 sec
+        Start 311: prisma_histogram_vulkan
+ 51/102 Test #311: prisma_histogram_vulkan ........................   Passed    3.07 sec
+        Start 312: lighting_baked_vulkan
+ 52/102 Test #312: lighting_baked_vulkan ..........................   Passed    1.36 sec
+        Start 313: lighting_luma_vulkan
+ 53/102 Test #313: lighting_luma_vulkan ...........................   Passed   14.31 sec
+        Start 315: modeling_authoring
+ 54/102 Test #315: modeling_authoring .............................   Passed    0.21 sec
+        Start 320: strata_model_adapter
+ 55/102 Test #320: strata_model_adapter ...........................   Passed    0.03 sec
+        Start 326: strata_vulkan_compile
+ 56/102 Test #326: strata_vulkan_compile ..........................   Passed    0.23 sec
+        Start 327: strata_vulkan_kernel
+ 57/102 Test #327: strata_vulkan_kernel ...........................   Passed    0.24 sec
+        Start 353: reflection_probes_unit
+ 58/102 Test #353: reflection_probes_unit .........................   Passed    0.00 sec
+        Start 355: material_batches_unit
+ 59/102 Test #355: material_batches_unit ..........................   Passed    0.01 sec
+        Start 378: gpu_icb_material_contract
+ 60/102 Test #378: gpu_icb_material_contract ......................   Passed    0.00 sec
+        Start 388: subsurface_frame_gles3
+ 61/102 Test #388: subsurface_frame_gles3 .........................   Passed    8.71 sec
+        Start 389: subsurface_frame_vulkan
+ 62/102 Test #389: subsurface_frame_vulkan ........................   Passed   25.53 sec
+        Start 390: subsurface
+ 63/102 Test #390: subsurface .....................................   Passed    2.57 sec
+        Start 391: terraweave_vulkan_forest
+ 64/102 Test #391: terraweave_vulkan_forest .......................   Passed    2.06 sec
+        Start 392: terraweave_gles3_forest
+ 65/102 Test #392: terraweave_gles3_forest ........................   Passed    2.51 sec
+        Start 398: spectrafx_vulkan_allocator
+ 66/102 Test #398: spectrafx_vulkan_allocator .....................   Passed    5.21 sec
+        Start 445: terraweave_arbor
+ 67/102 Test #445: terraweave_arbor ...............................   Passed    0.02 sec
+        Start 446: terraweave_flora
+ 68/102 Test #446: terraweave_flora ...............................   Passed    0.01 sec
+        Start 449: light_shaders_glsl
+ 69/102 Test #449: light_shaders_glsl .............................   Passed    0.18 sec
+        Start 450: sun_shadow_slope_glsl
+ 70/102 Test #450: sun_shadow_slope_glsl ..........................   Passed    0.20 sec
+        Start 451: terraweave_model
+ 71/102 Test #451: terraweave_model ...............................   Passed    3.21 sec
+        Start 452: terraweave_grass_meadow
+ 72/102 Test #452: terraweave_grass_meadow ........................   Passed    0.17 sec
+        Start 457: terraweave_forest_scene
+ 73/102 Test #457: terraweave_forest_scene ........................   Passed    1.16 sec
+        Start 483: lighting_lighting_gles_admission
+ 74/102 Test #483: lighting_lighting_gles_admission ...............   Passed    0.00 sec
+        Start 493: lighting_model_vt_shader_injection
+ 75/102 Test #493: lighting_model_vt_shader_injection .............   Passed    0.00 sec
+        Start 508: lighting_lighting_model_gi_shader_contract
+ 76/102 Test #508: lighting_lighting_model_gi_shader_contract .....   Passed    0.00 sec
+        Start 509: lighting_lighting_terrain_gi_shader_contract
+ 77/102 Test #509: lighting_lighting_terrain_gi_shader_contract ...   Passed    0.00 sec
+        Start 515: lighting_model_geometry
+ 78/102 Test #515: lighting_model_geometry ........................   Passed    0.02 sec
+        Start 517: studio_vulkan_panel
+ 79/102 Test #517: studio_vulkan_panel ............................   Passed    0.86 sec
+        Start 518: vivid_human_wardrobe
+ 80/102 Test #518: vivid_human_wardrobe ...........................   Passed    0.09 sec
+        Start 519: vivid_face_shape
+ 81/102 Test #519: vivid_face_shape ...............................   Passed    0.02 sec
+        Start 542: vulkan_scope_timing
+ 82/102 Test #542: vulkan_scope_timing ............................   Passed    0.00 sec
+        Start 545: texture_graph_materialized_dispatch
+ 83/102 Test #545: texture_graph_materialized_dispatch ............   Passed    0.00 sec
+        Start 550: view_live_appearance_material_target
+ 84/102 Test #550: view_live_appearance_material_target ...........   Passed    0.00 sec
+        Start 583: vivid_human_rig
+ 85/102 Test #583: vivid_human_rig ................................   Passed    0.02 sec
+        Start 584: vivid_metahuman_adapter
+ 86/102 Test #584: vivid_metahuman_adapter ........................   Passed    0.02 sec
+        Start 585: vivid_human_lod
+ 87/102 Test #585: vivid_human_lod ................................   Passed    0.01 sec
+        Start 586: vivid_human_appearance
+ 88/102 Test #586: vivid_human_appearance .........................   Passed    0.14 sec
+        Start 587: vivid_human_import
+ 89/102 Test #587: vivid_human_import .............................   Passed    0.03 sec
+        Start 588: vivid_human_figure
+ 90/102 Test #588: vivid_human_figure .............................   Passed    0.08 sec
+        Start 589: vivid_human_creator
+ 91/102 Test #589: vivid_human_creator ............................   Passed    0.01 sec
+        Start 590: vivid_human_dna
+ 92/102 Test #590: vivid_human_dna ................................   Passed    0.01 sec
+        Start 591: vivid_face
+ 93/102 Test #591: vivid_face .....................................   Passed    0.00 sec
+        Start 592: vivid_sparse_morph
+ 94/102 Test #592: vivid_sparse_morph .............................   Passed    0.00 sec
+        Start 593: vivid_shape_binding
+ 95/102 Test #593: vivid_shape_binding ............................   Passed    0.01 sec
+        Start 594: vivid_gpu_contract
+ 96/102 Test #594: vivid_gpu_contract .............................   Passed    0.00 sec
+        Start 595: vivid_motionweave_bridge
+ 97/102 Test #595: vivid_motionweave_bridge .......................   Passed    0.03 sec
+        Start 596: vivid_human_retirement
+ 98/102 Test #596: vivid_human_retirement .........................   Passed    0.02 sec
+        Start 597: vivid_cpu_actor
+ 99/102 Test #597: vivid_cpu_actor ................................   Passed    0.01 sec
+        Start 598: vivid_actor_retirement
+100/102 Test #598: vivid_actor_retirement .........................   Passed    0.01 sec
+        Start 599: vivid_vertex_override
+101/102 Test #599: vivid_vertex_override ..........................   Passed    0.01 sec
+        Start 600: vivid_morph_binding
+102/102 Test #600: vivid_morph_binding ............................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 102
+
+Label Time Summary:
+EDITOR           =   0.86 sec*proc (1 test)
+GPU              = 109.29 sec*proc (22 tests)
+LIGHTS           =   0.38 sec*proc (2 tests)
+Lighting         =  76.00 sec*proc (27 tests)
+LinuxGPU         =  38.82 sec*proc (4 tests)
+Material         =  36.81 sec*proc (3 tests)
+Prisma           = 234.48 sec*proc (25 tests)
+RENDER           =   0.38 sec*proc (2 tests)
+RHI              =   9.78 sec*proc (3 tests)
+RT               = 199.49 sec*proc (13 tests)
+Render           = 238.24 sec*proc (20 tests)
+Renderer3D       =   4.59 sec*proc (4 tests)
+SHADERS          =   2.95 sec*proc (3 tests)
+SpectraFX        =   5.21 sec*proc (1 test)
+TERRAWEAVE       =   4.58 sec*proc (2 tests)
+TEXTURE_GRAPH    =   0.01 sec*proc (1 test)
+Vulkan           =  75.05 sec*proc (20 tests)
+VulkanGPU        =   5.21 sec*proc (1 test)
+
+Total Test time (real) = 332.23 sec
+== former main frames (baseline captured from origin/main ba614af6a build)
+Static lights: max 1 per cell, 2048 x 2 atlas
+Static lights: max 1 per cell, 2048 x 2 atlas
+Static lights: max 1 per cell, 2048 x 2 atlas
+[subsurface] backend=gles3 device=GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5
+[subsurface] none-leaf-backsun vs former main: max delta 0, changed pixels 0
+[subsurface] none-leaf-frontsun vs former main: max delta 0, changed pixels 0
+[subsurface] none-leaf-lamp vs former main: max delta 0, changed pixels 0
+[subsurface] none-sphere-frontsun vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-thin-backsun vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-thin-lamp vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-wrap-sphere-frontsun vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-wrap-sphere-backsun vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-volume-slab-shadowed vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-combined-sphere-backsun vs former main: max delta 0, changed pixels 0
+[subsurface] skin-sphere-frontsun (VIVID skin via the block) vs former main: max delta 0, changed pixels 0
+[subsurface] skin-sphere-backsun (VIVID skin via the block) vs former main: max delta 0, changed pixels 0
+[subsurface] explicit legacy-equivalent thin block vs thinTransmission: max delta 0
+[subsurface] back-lit leaf: opaque (0.020 0.020 0.024) tinted (0.424 0.278 0.106)
+[subsurface] leaf + lamp behind: opaque 0.3789, foliage preset 0.8598
+[subsurface] grid lamp in front of the opaque leaf: 0.7482
+[subsurface] leaf + lamp behind (static light grid): opaque 0.0056, foliage preset 0.7493
+[subsurface] wax transmission: 0.1 m slab +0.7146, 0.8 m slab +0.0567
+[subsurface] gles3: 36 checks, 0 failures
+PASS [subsurface] gles3
+Static lights: max 1 per cell, 2048 x 2 atlas
+Static lights: max 1 per cell, 2048 x 2 atlas
+Static lights: max 1 per cell, 2048 x 2 atlas
+[postfx] rayTracedReflections inactive: no traced geometry yet
+[subsurface] backend=vulkan device=Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+[subsurface] none-leaf-backsun vs former main: max delta 0, changed pixels 0
+[subsurface] none-leaf-frontsun vs former main: max delta 0, changed pixels 0
+[subsurface] none-leaf-lamp vs former main: max delta 0, changed pixels 0
+[subsurface] none-sphere-frontsun vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-thin-backsun vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-thin-lamp vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-wrap-sphere-frontsun vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-wrap-sphere-backsun vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-volume-slab-shadowed vs former main: max delta 0, changed pixels 0
+[subsurface] legacy-combined-sphere-backsun vs former main: max delta 0, changed pixels 0
+[subsurface] skin-sphere-frontsun (VIVID skin via the block) vs former main: max delta 0, changed pixels 0
+[subsurface] skin-sphere-backsun (VIVID skin via the block) vs former main: max delta 0, changed pixels 0
+[subsurface] explicit legacy-equivalent thin block vs thinTransmission: max delta 0
+[subsurface] back-lit leaf: opaque (0.020 0.020 0.024) tinted (0.424 0.278 0.106)
+[subsurface] leaf + lamp behind: opaque 0.3792, foliage preset 0.8596
+[subsurface] grid lamp in front of the opaque leaf: 0.7481
+[subsurface] leaf + lamp behind (static light grid): opaque 0.0065, foliage preset 0.7493
+[subsurface] wax transmission: 0.1 m slab +0.7114, 0.8 m slab +0.0546
+[subsurface] RT reflection floor: opaque 0.0078, foliage 0.0592; raster floor: opaque 0.0080, foliage 0.0080
+[subsurface] vulkan: 38 checks, 0 failures
+PASS [subsurface] vulkan
+== MCP registry audit
+registered=491, required_families=18
+PASS core: open_game, map_validate
+PASS scene: scene_entity_list, scene_component_set
+PASS camera: lens_scene_get, lens_camera_set
+PASS animation: animation_graph_list, animation_graph_set
+PASS terrain: terrain_sculpt, terrain_material, terraweave_meadow_get, terraweave_meadow_set
+PASS planet_forest: planet_forest_get, planet_forest_set, planet_forest_plant, planet_forest_move, planet_forest_remove
+PASS lighting: light_list, scene_light_create, lightbake_get, lightbake_set, lightbake_bake, lightbake_status
+PASS physis: physis_get, physis_set
+PASS spectrafx: fx_graph_list, fx_graph_set
+PASS postfx: postfx_get
+PASS geometry: geometry_catalog, strata_capabilities
+PASS human: human_schema, human_create
+PASS building: building_graph_diagnostics
+PASS graphs: graph_catalog, graph_list, graph_get, graph_node_catalog, graph_validate, graph_edit, graph_save, graph_diagnostics, graph_dependencies, graph_property_schema, graph_asset_dependencies, graph_runtime_capabilities, graph_runtime_probe, graph_live_snapshot, graph_live_watch, graph_live_profile, graph_gpu_profile, graph_debug_session, texture_graph_catalog, texture_graph_list, texture_graph_get, texture_graph_validate, texture_graph_set, texture_graph_preview, texture_graph_bake, texture_graph_templates, texture_graph_bake_set, texture_graph_cache, texture_graph_publications_get, texture_graph_publication_finalize, texture_graph_publication_quarantine, texture_graph_quarantine_get, texture_graph_quarantine_restore, texture_graph_publication_resume, texture_graph_material_variant, texture_graph_gpu_preview
+PASS mcp: mcp_registry, feature_readiness_get, feature_readiness_query, feature_readiness_status_get, feature_readiness_refresh
+PASS simulation: simulation_budget_plan
+PASS studio_planet_view: studio_planet_forest_live, studio_planet_scene_get, studio_planet_scene_body_set, studio_planet_scene_camera_set
+PASS studio_assets: studio_asset_history, studio_asset_catalog, studio_asset_meta_patch, studio_asset_folder_create, studio_asset_dependencies, studio_asset_recovery_storage, studio_asset_trash_list, studio_asset_trash_restore_review, studio_asset_trash_restore, studio_asset_delete, studio_asset_recovery_quota_set, studio_asset_trash_cleanup_review, studio_asset_move_preview, studio_asset_move_commit, studio_agent_history_list, studio_agent_history_step, studio_agent_batch_preview, studio_agent_batch_apply, studio_history_capabilities, studio_owner_history, studio_owner_history_step, studio_save_documents, studio_asset_history_reset_review
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+FEATURE {"declared_status": "not_run", "id": "render-subsurface", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["material_apply", "material_set", "material_subsurface_catalog"]}
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+== MCP call material_subsurface_catalog
+material_subsurface_catalog: ok, 13 presets, 18 parameters
+== Studio web material schema
+# pass 12
+# fail 0
+== MSVC string limits
+msvc string limits: 0 oversized pieces
+== preset header in sync
+up to date: engine/render/SubsurfacePresetsData.h
+GATE PASS

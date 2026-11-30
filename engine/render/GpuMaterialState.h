@@ -14,6 +14,7 @@ inline float gpuPackThinSss(float thinTransmission, float sssThickness) {
 }
 }
 #include "Model.h"
+#include "MaterialSubsurface.h"
 #include <tuple>
 #include <bit>
 #include <string_view>
@@ -45,7 +46,7 @@ inline bool equivalentGpuMaterial(const Model& ma, const Material& a,
             m.thinTransmission, m.shadowDiffusion, m.fixedShade.x, m.fixedShade.y,
             m.sssStrength, m.sssColor.x, m.sssColor.y, m.sssColor.z, m.sssScale, m.sssThickness, m.humanProfile.x, m.humanProfile.y, m.eyeOptics.x, m.eyeOptics.y, m.eyeOptics.z, m.eyeOptics.w);
     };
-    if (state(a) != state(b)||resolvedLinearEmissive(ma,a)!=resolvedLinearEmissive(mb,b)||resolvedLinearBaseColor(ma,a)!=resolvedLinearBaseColor(mb,b)||resolvedBc5Normal(ma,a)!=resolvedBc5Normal(mb,b)) return false;
+    if (state(a) != state(b)||a.subsurface!=b.subsurface||(a.subsurface.thicknessTex>=0&&resolvedSubsurfaceThicknessTexture(ma,a)!=resolvedSubsurfaceThicknessTexture(mb,b))||resolvedLinearEmissive(ma,a)!=resolvedLinearEmissive(mb,b)||resolvedLinearBaseColor(ma,a)!=resolvedLinearBaseColor(mb,b)||resolvedBc5Normal(ma,a)!=resolvedBc5Normal(mb,b)) return false;
     for(auto slot:{&Material::baseTex,&Material::mrTex,&Material::normalTex,
                    &Material::occlusionTex,&Material::emissiveTex,&Material::teamTex})
         if(resolvedMaterialTexture(ma,a,slot)!=resolvedMaterialTexture(mb,b,slot))return false;
@@ -94,6 +95,18 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
     f(m.sssThickness);
     f(m.humanProfile.x); f(m.humanProfile.y);
     f(m.eyeOptics.x); f(m.eyeOptics.y); f(m.eyeOptics.z); f(m.eyeOptics.w);
+    {
+        const auto& s = m.subsurface;
+        u(uint32_t(s.mode));
+        if (s.mode != SubsurfaceMode::None) {
+            for (float v : {s.color.x, s.color.y, s.color.z, s.mfp.x, s.mfp.y, s.mfp.z, s.strength, s.backlight,
+                            s.backlightFalloff, s.wrap, s.thinTransmission, s.transmissionTint.x,
+                            s.transmissionTint.y, s.transmissionTint.z, s.thickness, s.anisotropy, s.ior}) f(v);
+            u(uint64_t(int64_t(s.thicknessTex))); u(s.thicknessChannel);
+            u((s.localLights ? 1u : 0u) | (s.ambientTransmission ? 2u : 0u) | (s.occlusionAffectsScatter ? 4u : 0u));
+            if (s.thicknessTex >= 0) u(resolvedSubsurfaceThicknessTexture(model, m).id);
+        }
+    }
     for(auto slot:{&Material::baseTex,&Material::mrTex,&Material::normalTex,
                    &Material::occlusionTex,&Material::emissiveTex,&Material::teamTex})
         u(resolvedMaterialTexture(model,m,slot).id);

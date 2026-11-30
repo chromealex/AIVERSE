@@ -65,6 +65,17 @@ int main() {
         AIVERSE_TEST_CHECK(studioPbrPreviewMaterial(reloaded["fabric"],"fabric").sssColor.y==.4f);
     }
     std::filesystem::remove_all(folder);
+    // Universal subsurface block in the preview and in the shared material checks.
+    {
+        const auto wax=studioPbrPreviewMaterial(Json::parse(R"({"subsurface":{"preset":"wax","thickness":0.2,"thicknessMap":"t.png"}})"),"wax");
+        AIVERSE_TEST_CHECK(wax.subsurface.mode==render::SubsurfaceMode::Volume && wax.subsurface.thickness==.2f && wax.subsurface.thicknessTex<0);
+        AIVERSE_TEST_CHECK(studioPbrPreviewMaterial(Json::parse(R"({"subsurface":"foliage"})"),"leaf").subsurface.preset=="foliage");
+        AIVERSE_TEST_CHECK(editor::checkMaterial(Json::parse(R"({"subsurface":{"preset":"jade","anisotropy":0.3,"thicknessMap":"t.png"}})")).empty());
+        AIVERSE_TEST_CHECK(!editor::checkMaterial(Json::parse(R"({"subsurface":{"anisotropy":3}})")).empty());
+        AIVERSE_TEST_CHECK(!editor::checkMaterial(Json::parse(R"({"subsurface":"velvet"})")).empty());
+        const Json catalog=editor::subsurfaceCatalogJson();
+        AIVERSE_TEST_CHECK(catalog["presets"].has("lampshade") && catalog["parameters"].size()>=17);
+    }
     std::cout<<"Studio PBR material adapter PASS\n";
     return 0;
 }

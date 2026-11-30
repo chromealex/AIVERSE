@@ -1430,12 +1430,13 @@ if(AIVERSE_VULKAN)
         set_tests_properties(rt_shader_compile PROPERTIES LABELS "Render")
         # Bindless texture tables (RT materials): descriptor indexing on the real driver, skip without one.
         add_executable(aiverse_vulkan_texture_table_test tests/render/vulkan_texture_table.cpp engine/render/RtMaterials.cpp)
-        target_link_libraries(aiverse_vulkan_texture_table_test PRIVATE aiverse_gfx_vulkan)
+        target_link_libraries(aiverse_vulkan_texture_table_test PRIVATE aiverse_gfx_vulkan aiverse_engine)   # Json: subsurface presets
         add_test(NAME vulkan_texture_table COMMAND aiverse_vulkan_texture_table_test)
         set_tests_properties(vulkan_texture_table PROPERTIES LABELS "Render;RT")
         # RT material/instance tables (CPU) and surface G-buffer / RT hit shader compile (vendored glslang).
         add_executable(aiverse_rt_material_tables_test tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp)
         target_include_directories(aiverse_rt_material_tables_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_rt_material_tables_test PRIVATE aiverse_engine)   # Json: subsurface presets (Subsurface.h)
         add_test(NAME rt_material_tables COMMAND aiverse_rt_material_tables_test)
         add_executable(aiverse_rt_gbuffer_shader_compile_test tests/render/rt_gbuffer_shader_compile.cpp)
         target_link_libraries(aiverse_rt_gbuffer_shader_compile_test PRIVATE aiverse_gfx_vulkan aiverse_glslang)
@@ -1469,6 +1470,13 @@ if(AIVERSE_VULKAN)
         target_link_libraries(aiverse_rt_hit_lighting_vulkan_test PRIVATE aiverse_runtime)
         add_test(NAME rt_hit_lighting_vulkan COMMAND aiverse_rt_hit_lighting_vulkan_test)
         set_tests_properties(rt_hit_lighting_vulkan PROPERTIES SKIP_RETURN_CODE 77)
+        add_executable(aiverse_rt_quality_governor_test tests/render/rt_quality_governor.cpp)
+        target_link_libraries(aiverse_rt_quality_governor_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_quality_governor COMMAND aiverse_rt_quality_governor_test)
+        add_executable(aiverse_rt_shading_complete_vulkan_test tests/render/rt_shading_complete_vulkan.cpp)
+        target_link_libraries(aiverse_rt_shading_complete_vulkan_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_shading_complete_vulkan COMMAND aiverse_rt_shading_complete_vulkan_test)
+        set_tests_properties(rt_shading_complete_vulkan PROPERTIES SKIP_RETURN_CODE 77)
         # RT dynamic geometry (skinning / morph pose buffers + BLAS refit, refit budget, trees, foliage
         # switch, custom renderer providers) and terrain chunks in the TLAS + mirror over terrain.
         add_executable(aiverse_rt_dynamic_geometry_vulkan_test tests/render/rt_dynamic_geometry_vulkan.cpp)
@@ -1479,7 +1487,7 @@ if(AIVERSE_VULKAN)
         target_link_libraries(aiverse_rt_terrain_vulkan_test PRIVATE aiverse_runtime aiverse_game_view)
         add_test(NAME rt_terrain_vulkan COMMAND aiverse_rt_terrain_vulkan_test)
         set_tests_properties(rt_terrain_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render;RT;Prisma")
-        set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan rt_hit_lighting_vulkan PROPERTIES LABELS "Render;RT;Prisma")
+        set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan rt_hit_lighting_vulkan rt_shading_complete_vulkan rt_quality_governor PROPERTIES LABELS "Render;RT;Prisma")
         add_executable(aiverse_lighting_vulkan_compute_shader tests/render/lighting_vulkan_compute_shader.cpp)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
         add_test(NAME lighting_vulkan_compute_shader COMMAND aiverse_lighting_vulkan_compute_shader)
@@ -4799,6 +4807,27 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "macos")
         COMMAND aiverse_terraweave_metal_forest_test)
     set_tests_properties(terraweave_metal_forest PROPERTIES
         LABELS "TERRAWEAVE;MetalGPU;RHI;Renderer3D")
+endif()
+
+# Universal subsurface block (docs/subsurface.md) through the production Renderer3D on the real Linux GLES3
+# (EGL pbuffer) and Vulkan offscreen devices: back-lit leaf, point lamp behind, wax thickness, former frames.
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_VULKAN)
+    add_executable(aiverse_subsurface_frame tests/render/subsurface_frame.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_include_directories(aiverse_subsurface_frame PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_subsurface_frame PRIVATE aiverse_runtime EGL GLESv2)
+    add_test(NAME subsurface_frame_gles3 COMMAND aiverse_subsurface_frame gles3)
+    add_test(NAME subsurface_frame_vulkan COMMAND aiverse_subsurface_frame vulkan)
+    set_tests_properties(subsurface_frame_gles3 subsurface_frame_vulkan PROPERTIES
+        LABELS "Render;Material;GPU;LinuxGPU" SKIP_RETURN_CODE 77 TIMEOUT 300 RUN_SERIAL TRUE)
+endif()
+# Subsurface block on the CPU: presets, JSON, legacy packing, glTF extensions, graph outputs and every SUBSURFACE
+# shader permutation compiled as GLSL ES 3.00 / 3.30 / Vulkan SPIR-V (MSL twin checked as text).
+if(AIVERSE_BUILD_TESTS AND AIVERSE_VULKAN AND TARGET aiverse_glslang)
+    add_executable(aiverse_subsurface_tests tests/render/subsurface_tests.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_include_directories(aiverse_subsurface_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_subsurface_tests PRIVATE aiverse_runtime aiverse_glslang)
+    add_test(NAME subsurface COMMAND aiverse_subsurface_tests ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(subsurface PROPERTIES LABELS "Render;Material;SHADERS" TIMEOUT 300)
 endif()
 
 # Linux forest parity gate: exercise the REAL Vulkan offscreen and GLES3

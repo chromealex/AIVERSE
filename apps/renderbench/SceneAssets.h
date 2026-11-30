@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/render/Subsurface.h"
 #include "engine/render/Animation.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/data/Json.h"
@@ -134,6 +135,10 @@ struct SceneAssets {
                 if(override.has("baseTexture"))m.baseTex=image("baseTexture",false);
                 if(override.has("normalTexture"))m.normalTex=image("normalTexture",false);
                 if(override.has("roughnessTexture")){m.mrTex=image("roughnessTexture",true);m.roughness=1;}
+                // Universal subsurface block (docs/subsurface.md): a preset name or a block object.
+                if(override.has("subsurface")&&!applySubsurfaceJson(m.subsurface,override["subsurface"],
+                       [&](const std::string& w){throw std::runtime_error("material "+name+": subsurface: "+w);}))
+                    throw std::runtime_error("material "+name+": invalid subsurface");
             }
             applyGraphs(*a.model,entry["materialGraphs"]);
             std::string animation=entry.getStr("animation");

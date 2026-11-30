@@ -1,5 +1,6 @@
 // RT material/instance tables (rt/materials stage 2). See RtMaterials.h for the rt/accel contract.
 #include "RtMaterials.h"
+#include "MaterialSubsurface.h"
 
 #include "Model.h"
 
@@ -118,6 +119,11 @@ RtMaterialSource materialSource(const Model& model, const Material& m) {
     s.ormTex = resolvedMaterialTexture(model, m, &Material::mrTex);
     s.emissiveTex = resolvedMaterialTexture(model, m, &Material::emissiveTex);
     c.flags = flags;
+    // Subsurface: the material's effective block (old fields included), constant thickness at hits.
+    if (subsurfaceShaderActive(m)) {
+        const auto rows = gpuPackSubsurface(effectiveSubsurface(m), 0);
+        std::memcpy(c.subsurface, rows.v, sizeof c.subsurface);
+    }
     return s;
 }
 

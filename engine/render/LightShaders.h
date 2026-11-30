@@ -378,7 +378,11 @@ namespace aiverse::render::shaders {
 
 // MSL: the block and the texture are function arguments (buffer / texture indices are chosen in
 // each fragment function's signature).
+// Optional point/spot light occlusion for ray-traced hits (RtReflectionShadersMetal.h): a consumer defines
+// AIVERSE_LIGHT_SHADOW_PARAMS (extra dynLight parameters, starting with a comma) and AIVERSE_LIGHT_SHADOW(p, l, d)
+// (an expression over those parameters) before the text; raster shaders get 1.0 and no extra parameters.
 #define AIVERSE_MSL_LIGHTS \
+    "#ifndef AIVERSE_LIGHT_SHADOW\n#define AIVERSE_LIGHT_SHADOW(p, l, d) 1.0\n#define AIVERSE_LIGHT_SHADOW_PARAMS\n#endif\n" \
     "struct LightU { float4 map; float4 info; float4 cloud; float4 sky; float4 env; float4 pos[8]; float4 col[8]; float4 gridOrigin; float4 gridSize; float4 giPoint; float4 giSun; float4 giSky; float4 spot[8]; };\n" \
     "static float4 gridFetch(texture2d<float> lm, int i, int width) { return lm.read(uint2(i % width, i / width)); }\n" \
     "// Baked cube shadows (StaticPointShadows.h): per texel the hit distance and the hit plane normal.\n" \
@@ -653,7 +657,7 @@ namespace aiverse::render::shaders {
     "    return max(c, float3(0.0));\n" \
     "}\n" \
     "static float3 dynamicLightAmbient(constant LightU& l,texture2d<float> lm,sampler ls,float3 wpos,float3 n,float3 V,float specK,thread float& visibility){visibility=1.0;if(l.gridSize.x>0.0){float3 dd,ds;gridLight(l,lm,wpos,n,V,0.5,dd,ds,visibility);return dd+ds*specK;}return dynamicLight(l,lm,ls,wpos,n,V,specK);}\n" \
-    "static void dynLight(constant LightU& l, texture2d<float> lm, sampler ls, float3 wpos, float3 n, float3 V, float rough, thread float3& dd, thread float3& ds, thread float& ambientVisibility, float indirectOcclusion) {\n" \
+    "static void dynLight(constant LightU& l, texture2d<float> lm, sampler ls, float3 wpos, float3 n, float3 V, float rough, thread float3& dd, thread float3& ds, thread float& ambientVisibility, float indirectOcclusion AIVERSE_LIGHT_SHADOW_PARAMS) {\n" \
     "    ambientVisibility=1.0; if (l.gridSize.x > 0.0) { gridLight(l,lm,wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); return; }\n" \
     "    dd = float3(0.0); ds = float3(0.0);\n" \
     "    float gloss = 1.0 - rough;\n" \
@@ -681,6 +685,7 @@ namespace aiverse::render::shaders {
     "        a *= a;\n" \
     "        float3 L = d * rsqrt(max(d2, 1e-6));\n" \
     "        if (l.spot[i].w > -1.5) { float sp = smoothstep(l.spot[i].w, l.col[i].w, dot(-L, l.spot[i].xyz)); a *= sp * sp; }\n" \
+    "        if (a > 0.0) a *= AIVERSE_LIGHT_SHADOW(wpos, L, sqrt(d2));   /* optional occlusion (RT hits); 1.0 in raster */\n" \
     "        float ndl = max(dot(n, L), 0.0);\n" \
     "        dd += l.col[i].rgb * (a * (ndl - 0.5) * 0.6);\n" \
     "        ds += l.col[i].rgb * (a * (ndl * pow(max(dot(n, normalize(L + V)), 0.0), shin) * (shin + 8.0) * 0.04));\n" \

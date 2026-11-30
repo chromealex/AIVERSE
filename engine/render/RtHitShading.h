@@ -17,16 +17,20 @@
 //         sampler; define AIVERSE_TEXTURE_TABLE_CAPACITY before the include.
 //   Optional shadow ray: define RT_HIT_SHADOW_RAY and provide `float rtShadowVisibility(vec3 p, vec3 l)`
 //   (ray query against the TLAS) before the include; otherwise the sun is unshadowed (flag in docs).
-// Record layouts mirror RtMaterials.h (RtMaterialGpu 96 B, RtInstanceGpu 112 B, std430).
+// Record layouts mirror RtMaterials.h (RtMaterialGpu 176 B, RtInstanceGpu 112 B, std430).
+// Subsurface: the shared core of SubsurfaceShaders.h (the model shader's formulas, not a copy); RtSurface::sss
+// carries the material's block rows, aiverseSssSunAmbient adds its sun / ambient terms at a hit.
 #pragma once
 
 #include "GiDynamicShaders.h"
 #include "ModelEnvironmentShaders.h"
+#include "SubsurfaceShaders.h"
 
 namespace aiverse::render::rt {
 
 inline const char* kRtHitGlsl =
     "\n#if defined(RT_HIT_ENVIRONMENT)\n" AIVERSE_GLSL_ENVIRONMENT_BAND "#endif\n"
+    AIVERSE_GLSL_SUBSURFACE_CORE
     R"(
 struct RtMaterial {
     vec4 baseColor;
@@ -35,6 +39,7 @@ struct RtMaterial {
     uint baseTex; uint normalTex; uint ormTex; uint emissiveTex;
     vec2 uvOffset; vec2 uvScale;
     float uvRotation; uint flags; uint reserved0; uint reserved1;
+    vec4 subsurface[5];
 };
 struct RtInstance {
     vec4 normalRow[3];
@@ -47,7 +52,7 @@ const uint RT_NO_TEXTURE = 0xFFFFFFFFu;
 const uint RT_MAT_DOUBLE_SIDED = 1u, RT_MAT_ALPHA_TESTED = 2u, RT_MAT_UNLIT = 8u, RT_MAT_VERTEX_COLORS = 32u,
            RT_MAT_LINEAR_BASE = 64u, RT_MAT_LINEAR_EMISSIVE = 128u, RT_MAT_TWO_CHANNEL_NORMAL = 256u;
 
-struct RtSurface { vec3 base; float alpha; vec3 normal; float metallic; float roughness; vec3 emissive; float occlusion; };
+struct RtSurface { vec3 base; float alpha; vec3 normal; float metallic; float roughness; vec3 emissive; float occlusion; AiverseSss sss; };
 struct RtHitLight {
     vec3 sunDir; float sunIntensity;      // towards the sun, normalized; scene-referred linear
     vec3 sunColor; float ambientScale;
@@ -112,7 +117,8 @@ RtSurface rtEvaluateMaterial(RtMaterial m, RtInstance inst, vec2 uv0, vec3 objec
         vec3 e = RT_TEXTURE_LOD(m.emissiveTex, uv, lod).rgb;
         s.emissive *= (m.flags & RT_MAT_LINEAR_EMISSIVE) != 0u ? max(e, vec3(0.0)) : rtSrgbToLinear(e);
     }
-    if ((m.flags & RT_MAT_UNLIT) != 0u) { s.emissive += s.base; s.base = vec3(0.0); }
+    s.sss = AiverseSss(m.subsurface[0], m.subsurface[1], m.subsurface[2], m.subsurface[3], m.subsurface[4]);
+    if ((m.flags & RT_MAT_UNLIT) != 0u) { s.emissive += s.base; s.base = vec3(0.0); s.sss.c0.w = 0.0; s.sss.c3.x = 0.0; }
     return s;
 }
 // Radiance leaving the hit towards the ray origin. Diffuse-dominant: the reflected ray carries no
@@ -132,6 +138,11 @@ vec3 rtShadeHit(RtSurface s, vec3 P, vec3 V, RtHitLight light) {
     vec3 diff = s.base * (1.0 - s.metallic);
     vec3 F0 = mix(vec3(0.04), s.base, s.metallic);
     vec3 col = diff * (light.sunColor * light.sunIntensity * ndl * vis + amb * s.occlusion);
+    if (aiverseSssActive(s.sss)) {
+        vec3 ambBack = mix(light.groundColor, light.skyColor, -n.y * 0.5 + 0.5) * light.ambientScale;
+        col += aiverseSssSunAmbient(s.sss, diff, s.metallic, n, V, light.sunDir, light.sunColor * light.sunIntensity,
+                                    vis, 1.0, amb, ambBack, s.occlusion);
+    }
 #if defined(DYNAMIC_GI)
     col += diff * dynamicGiAt(P, n) * s.occlusion;
 #endif
@@ -144,6 +155,7 @@ vec3 rtShadeHit(RtSurface s, vec3 P, vec3 V, RtHitLight light) {
 
 inline const char* kRtHitMsl =
     "\n#if defined(RT_HIT_ENVIRONMENT)\n" AIVERSE_MSL_ENVIRONMENT_BAND "#endif\n"
+    AIVERSE_MSL_SUBSURFACE_CORE
     R"(
 #ifndef AIVERSE_TEXTURE_TABLE_CAPACITY
 #define AIVERSE_TEXTURE_TABLE_CAPACITY 4096
@@ -156,6 +168,7 @@ struct RtMaterial {
     uint baseTex; uint normalTex; uint ormTex; uint emissiveTex;
     float2 uvOffset; float2 uvScale;
     float uvRotation; uint flags; uint reserved0; uint reserved1;
+    float4 subsurface[5];
 };
 struct RtInstance {
     float4 normalRow[3];
@@ -167,7 +180,7 @@ struct RtInstance {
 constant uint RT_NO_TEXTURE = 0xFFFFFFFFu;
 constant uint RT_MAT_DOUBLE_SIDED = 1u, RT_MAT_ALPHA_TESTED = 2u, RT_MAT_UNLIT = 8u, RT_MAT_VERTEX_COLORS = 32u,
               RT_MAT_LINEAR_BASE = 64u, RT_MAT_LINEAR_EMISSIVE = 128u, RT_MAT_TWO_CHANNEL_NORMAL = 256u;
-struct RtSurface { float3 base; float alpha; float3 normal; float metallic; float roughness; float3 emissive; float occlusion; };
+struct RtSurface { float3 base; float alpha; float3 normal; float metallic; float roughness; float3 emissive; float occlusion; AiverseSss sss; };
 struct RtHitLight {
     float3 sunDir; float sunIntensity;
     float3 sunColor; float ambientScale;
@@ -230,7 +243,8 @@ static RtSurface rtEvaluateMaterial(constant AiverseTextureTable& table, sampler
         float3 e = rtTexture(table, smp, m.emissiveTex, uv, lod).rgb;
         s.emissive *= (m.flags & RT_MAT_LINEAR_EMISSIVE) != 0u ? max(e, float3(0.0f)) : rtSrgbToLinear(e);
     }
-    if ((m.flags & RT_MAT_UNLIT) != 0u) { s.emissive += s.base; s.base = float3(0.0f); }
+    s.sss = {m.subsurface[0], m.subsurface[1], m.subsurface[2], m.subsurface[3], m.subsurface[4]};
+    if ((m.flags & RT_MAT_UNLIT) != 0u) { s.emissive += s.base; s.base = float3(0.0f); s.sss.c0.w = 0.0f; s.sss.c3.x = 0.0f; }
     return s;
 }
 // Environment / dynamic GI inputs are passed by the caller (MSL has no global resources):
@@ -244,6 +258,11 @@ static float3 rtShadeHit(RtSurface s, float3 P, float3 V, RtHitLight light, floa
     float3 F0 = mix(float3(0.04f), s.base, s.metallic);
     float3 col = diff * (light.sunColor * light.sunIntensity * ndl * sunVisibility + amb * s.occlusion) +
                  diff * dynamicGi * s.occlusion;
+    if (aiverseSssActive(s.sss)) {
+        float3 ambBack = mix(light.groundColor, light.skyColor, -n.y * 0.5f + 0.5f) * light.ambientScale;
+        col += aiverseSssSunAmbient(s.sss, diff, s.metallic, n, V, light.sunDir, light.sunColor * light.sunIntensity,
+                                    sunVisibility, 1.0f, amb, ambBack, s.occlusion);
+    }
     float3 R = reflect(-V, n);
     float3 env = mix(mix(light.groundColor, light.skyColor, clamp(R.y * 0.5f + 0.5f, 0.0f, 1.0f)), amb, s.roughness);
     col += env * F0 * s.occlusion;

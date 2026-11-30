@@ -50,6 +50,16 @@ int main() {
     AIVERSE_TEST_CHECK(material.sssColor.y==0.4f);
     AIVERSE_TEST_CHECK(material.team==render::TeamMode::Tint);
     AIVERSE_TEST_CHECK(warnings.empty());
+    {   // Universal subsurface block from library JSON: preset + overrides + thickness map.
+        render::Material candle;
+        const Json lib=Json::parse(R"({"wax":{"subsurface":{"preset":"wax","thickness":0.05,"thicknessMap":"t/wax.png"}}})");
+        AppearanceAuthoringService::applyMaterial(candle,lib,Json::string("wax"),
+            [&](const std::string& path){return path=="t/wax.png"?3:-1;},warn);
+        AIVERSE_TEST_CHECK(candle.subsurface.mode==render::SubsurfaceMode::Volume);
+        AIVERSE_TEST_CHECK(candle.subsurface.preset=="wax" && candle.subsurface.thickness==0.05f);
+        AIVERSE_TEST_CHECK(candle.subsurface.thicknessTex==3);
+        AIVERSE_TEST_CHECK(warnings.empty());
+    }
     const auto missing=AppearanceAuthoringService::resolveMaterial(
         library,Json::string("not_found"),warn);
     AIVERSE_TEST_CHECK(missing.isObject());

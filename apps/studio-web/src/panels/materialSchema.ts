@@ -8,8 +8,13 @@ export const MATERIAL_EDIT_KEYS=[
   'metallic','roughness','thinTransmission','shadowDiffusion','sssStrength','sssScale','sssThickness','sssColor','cutoff','teamStrength','occlusionStrength',
   'emissiveStrength','normalScale','uvScale','uvOffset','doubleSided','unlit','castShadow',
   'receiveShadow','vertexColors','alpha','team','description',
-  'texture','normalMap','emissiveMap','teamMask','metallicRoughnessMap','occlusionMap'
+  'texture','normalMap','emissiveMap','teamMask','metallicRoughnessMap','occlusionMap',
+  'subsurface.preset','subsurface.mode','subsurface.strength','subsurface.thinTransmission','subsurface.transmissionTint',
+  'subsurface.color','subsurface.wrap','subsurface.backlight','subsurface.thickness','subsurface.mfp',
+  'subsurface.anisotropy','subsurface.ior','subsurface.localLights','subsurface.ambientTransmission'
 ] as const;
+// Presets of engine/assets/materials/subsurface-presets.json (MCP material_subsurface_catalog lists their values).
+export const SUBSURFACE_PRESETS=['foliage','grass','skin','wax','marble','jade','snow','ice','cloth_thin','paper','lampshade','plastic','fruit'] as const;
 export type MaterialKey=typeof MATERIAL_EDIT_KEYS[number];
 export const MATERIAL_PRESETS=['matte','metal','glass','triplanar'] as const;
 export type MaterialPreset=typeof MATERIAL_PRESETS[number];
@@ -56,17 +61,51 @@ const fields:Array<Omit<MaterialField,'value'|'editable'>>=[
  {key:'emissiveMap',label:'Emission map',type:'asset',assetKinds:['image']},
  {key:'teamMask',label:'Team mask',type:'asset',assetKinds:['image']},
  {key:'metallicRoughnessMap',label:'Metallic / roughness map',type:'asset',assetKinds:['image']},
- {key:'occlusionMap',label:'Occlusion map',type:'asset',assetKinds:['image']}
+ {key:'occlusionMap',label:'Occlusion map',type:'asset',assetKinds:['image']},
+ // Universal subsurface block (docs/subsurface.md): any material, any feature.
+ {key:'subsurface.preset',label:'Subsurface preset',type:'text',
+  options:[{label:'(none)',value:''},...SUBSURFACE_PRESETS.map(p=>({label:p,value:p}))],
+  description:'Starting values from the preset catalog; the fields below override them.'},
+ {key:'subsurface.mode',label:'Subsurface mode',type:'text',
+  options:[{label:'None',value:'none'},{label:'Wrap',value:'wrap'},{label:'Thin sheet',value:'thin'},{label:'Volume',value:'volume'}]},
+ {key:'subsurface.strength',label:'Subsurface strength',type:'number',min:0,max:4,step:.01,description:'Wrapped diffuse scattering.'},
+ {key:'subsurface.thinTransmission',label:'Transmission (thin)',type:'number',min:0,max:1,step:.01,
+  description:'Fraction of diffuse light leaving through the far side (leaves, paper, cloth).'},
+ {key:'subsurface.transmissionTint',label:'Transmission tint (linear RGB)',type:'text',description:'r,g,b from 0 to 4.'},
+ {key:'subsurface.color',label:'Scatter color (linear RGB)',type:'text',description:'r,g,b from 0 to 4.'},
+ {key:'subsurface.wrap',label:'Wrap width',type:'number',min:0,max:1,step:.01},
+ {key:'subsurface.backlight',label:'Backlight',type:'number',min:0,max:8,step:.01,description:'Backlight amount relative to strength.'},
+ {key:'subsurface.thickness',label:'Thickness (world units)',type:'number',min:0,max:100,step:.005,
+  description:'Volume: maximum light path through the object; also the path for lamps.'},
+ {key:'subsurface.mfp',label:'Mean free path (world units)',type:'number',min:.0001,max:10,step:.001,
+  description:'Shorter paths absorb more light in volume mode.'},
+ {key:'subsurface.anisotropy',label:'Forward scattering (g)',type:'number',min:-.95,max:.95,step:.01},
+ {key:'subsurface.ior',label:'IOR (Fresnel loss)',type:'number',min:1,max:3,step:.01},
+ {key:'subsurface.localLights',label:'Lamps shine through',type:'boolean'},
+ {key:'subsurface.ambientTransmission',label:'Sky light through thin sheets',type:'boolean'}
 ];
 const defaults:Record<MaterialKey,FieldValue>={
  metallic:0,roughness:1,thinTransmission:0,shadowDiffusion:0,sssStrength:0,sssScale:.5,sssThickness:0,sssColor:'1,1,1',cutoff:.5,teamStrength:1,occlusionStrength:1,
  emissiveStrength:0,normalScale:1,uvScale:'1,1',uvOffset:'0,0',doubleSided:false,unlit:false,castShadow:true,
  receiveShadow:true,vertexColors:false,alpha:'opaque',team:'none',description:'',
- texture:'',normalMap:'',emissiveMap:'',teamMask:'',metallicRoughnessMap:'',occlusionMap:''
+ texture:'',normalMap:'',emissiveMap:'',teamMask:'',metallicRoughnessMap:'',occlusionMap:'',
+ 'subsurface.preset':'','subsurface.mode':'none','subsurface.strength':0,'subsurface.thinTransmission':0,
+ 'subsurface.transmissionTint':'1,1,1','subsurface.color':'1,1,1','subsurface.wrap':.5,'subsurface.backlight':0,
+ 'subsurface.thickness':0,'subsurface.mfp':.1,'subsurface.anisotropy':0,'subsurface.ior':1,
+ 'subsurface.localLights':true,'subsurface.ambientTransmission':true
 };
+// "subsurface.<field>" reads the nested block (a bare preset name means {preset}).
+function subsurfaceValue(material:MaterialData,key:string):unknown{
+ if(!key.startsWith('subsurface.'))return material[key];
+ const raw=material.subsurface, field=key.slice(11);
+ const block:Record<string,unknown>=typeof raw==='string'?{preset:raw}:(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw as Record<string,unknown>:{});
+ const value=block[field];
+ return Array.isArray(value)?value.join(','):value;
+}
 export function materialFields(material:MaterialData,patch:MaterialPatch={}):MaterialField[]{
  return fields.map(field=>{
-  const source=(field.key==='sssColor'||field.key==='uvScale'||field.key==='uvOffset')&&Array.isArray(material[field.key])
+  const source=field.key.startsWith('subsurface.') ? subsurfaceValue(material,field.key) :
+   (field.key==='sssColor'||field.key==='uvScale'||field.key==='uvOffset')&&Array.isArray(material[field.key])
    ? (material[field.key] as unknown[]).join(',') : material[field.key];
   const expected=field.type==='text'||field.type==='asset'?'string':field.type;
   const valid=typeof source===expected&&(typeof source!=='number'||Number.isFinite(source));

@@ -3,6 +3,9 @@
 // ranges, deferred slot reuse behind GPU fences, shared bindless texture slots and the conversion
 // from engine PBR / graph materials.
 #include "engine/render/RtMaterials.h"
+#include "engine/render/Subsurface.h"
+#include <cmath>
+#include <cstring>
 #include "engine/render/Model.h"
 
 #include <cmath>
@@ -27,7 +30,7 @@ size_t dirtyRecords(const std::vector<RtRange>& ranges) {
 
 int main() {
     // ---- ABI: field offsets mirrored by RtHitShading.h (std430 / MSL).
-    CHECK(sizeof(RtMaterialGpu) == 96 && alignof(RtMaterialGpu) == 16);
+    CHECK(sizeof(RtMaterialGpu) == 176 && alignof(RtMaterialGpu) == 16 && offsetof(RtMaterialGpu, subsurface) == 96);
     CHECK(offsetof(RtMaterialGpu, emissive) == 16 && offsetof(RtMaterialGpu, alphaCutoff) == 28);
     CHECK(offsetof(RtMaterialGpu, metallic) == 32 && offsetof(RtMaterialGpu, baseTex) == 48);
     CHECK(offsetof(RtMaterialGpu, uvOffset) == 64 && offsetof(RtMaterialGpu, uvRotation) == 80 && offsetof(RtMaterialGpu, flags) == 84);
@@ -56,6 +59,19 @@ int main() {
     graphMat.graphTextures[0] = 1;
     graphMat.shading = ShadingModel::Unlit;
 
+    {   // Subsurface rows: the same five rows as the model shader (Subsurface.h), zero without a block.
+        Material leaf; leaf.subsurface = subsurfacePreset("foliage");
+        const auto rows = gpuPackSubsurface(leaf.subsurface);
+        const RtMaterialSource sl = materialSource(model, leaf);
+        CHECK(std::memcmp(sl.constants.subsurface, rows.v, sizeof rows.v) == 0 && sl.constants.subsurface[3][0] > 0);
+        Material legacy; legacy.thinTransmission = 0.35f;
+        CHECK(materialSource(model, legacy).constants.subsurface[3][0] == std::round(0.35f * 255.0f));
+        Material plain;
+        const RtMaterialSource sp = materialSource(model, plain);
+        bool zero = true;
+        for (auto& row : sp.constants.subsurface) for (float v : row) zero = zero && v == 0.0f;
+        CHECK(zero);
+    }
     const RtMaterialSource s0 = materialSource(model, stone);
     CHECK(s0.baseTex.id == 11 && s0.normalTex.id == 12 && s0.ormTex.id == 13 && !s0.emissiveTex.valid());
     CHECK(std::fabs(s0.constants.emissive[0] - 2.0f) < 1e-6f && std::fabs(s0.constants.emissive[1] - 1.0f) < 1e-6f);

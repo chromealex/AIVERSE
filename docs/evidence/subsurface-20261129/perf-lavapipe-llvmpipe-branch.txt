@@ -1,0 +1,16 @@
+[subsurface] backend=vulkan device=Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318
+[subsurface] perf none   : 5.38 ms/frame (64 leaves, 256x256, 4 lamps, Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318)
+[subsurface] perf foliage: 49.16 ms/frame (64 leaves, 256x256, 4 lamps, Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318)
+[subsurface] perf thin(old field): 46.05 ms/frame (64 leaves, 256x256, 4 lamps, Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318)
+[subsurface] perf none   : 5.67 ms/frame (64 leaves, 256x256, 4 lamps, Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318)
+[subsurface] perf foliage: 45.02 ms/frame (64 leaves, 256x256, 4 lamps, Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318)
+[subsurface] perf thin(old field): 46.28 ms/frame (64 leaves, 256x256, 4 lamps, Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318)
+[subsurface] vulkan: 24 checks, 0 failures
+[subsurface] backend=gles3 device=GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5
+[subsurface] perf none   : 3.14 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf foliage: 5.43 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf thin(old field): 4.03 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf none   : 3.09 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf foliage: 4.37 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf thin(old field): 4.04 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] gles3: 24 checks, 0 failures

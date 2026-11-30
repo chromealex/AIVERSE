@@ -14,6 +14,7 @@
 #include <stdexcept>
 
 #include "engine/render/Model.h"
+#include "engine/render/Subsurface.h"
 #include "engine/render/TextureBcEncode.h"
 #include "engine/render/TextureBcGpu.h"
 #include "engine/render/DdsTexture.h"
@@ -154,7 +155,11 @@ Json patternSchema() {
 }
 
 const char* kMaterialDoc =
-    "Material keys: color [r,g,b(,a)] linear 0..1, metallic 0..1, roughness 0..1, thinTransmission 0..1, shadowDiffusion 0..1 world units, sssStrength 0..1, sssScale 0..1, sssThickness 0..1 world units (0 = artistic backlight), sssColor [r,g,b] linear 0..1, emissive [r,g,b], emissiveStrength, "
+    "Material keys: color [r,g,b(,a)] linear 0..1, metallic 0..1, roughness 0..1, thinTransmission 0..1, shadowDiffusion 0..1 world units, sssStrength 0..1, sssScale 0..1, sssThickness 0..1 world units (0 = artistic backlight), sssColor [r,g,b] linear 0..1 (older keys; prefer subsurface), "
+    "subsurface: a preset name (foliage, grass, skin, wax, marble, jade, snow, ice, cloth_thin, paper, lampshade, plastic, fruit) or "
+    "{preset, mode none|wrap|thin|volume, color [r,g,b], mfp metres or [r,g,b], strength, backlight, backlightFalloff, wrap, thinTransmission, "
+    "transmissionTint [r,g,b], thickness metres, thicknessMap (texture path), thicknessChannel r|g|b|a, anisotropy -0.95..0.95, ior 1..3, "
+    "localLights, ambientTransmission, occlusionAffectsScatter} (material_subsurface_catalog lists ranges and presets), emissive [r,g,b], emissiveStrength, "
     "alpha opaque|mask|blend|additive|additive-unweighted, cutoff, doubleSided, unlit, castShadow, receiveShadow, vertexColors, team tint|mask|alpha|vertex|none, "
     "teamStrength, texture / normalMap / emissiveMap / teamMask (PNG/JPEG/TGA/KTX2 paths in the game folder, e.g. made by texture_generate), "
     "metallicRoughnessMap (glTF layout: G roughness, B metallic) / occlusionMap (R) with occlusionStrength, normalScale, "
@@ -166,7 +171,7 @@ const std::vector<std::string>& materialKeys() {
     static const std::vector<std::string> keys = {"shaderGraph", "color", "metallic", "roughness", "thinTransmission", "shadowDiffusion", "sssStrength", "sssScale", "sssThickness", "sssColor", "emissive", "emissiveStrength", "alpha", "cutoff",
                                                   "doubleSided", "unlit", "castShadow", "receiveShadow", "vertexColors", "team", "teamStrength",
                                                   "teamMask", "texture", "normalMap", "emissiveMap", "uvScale", "base", "use", "replace", "description",
-                                                  "metallicRoughnessMap", "occlusionMap", "occlusionStrength", "normalScale", "uvOffset"};
+                                                  "metallicRoughnessMap", "occlusionMap", "occlusionStrength", "normalScale", "uvOffset", "subsurface"};
     return keys;
 }
 
@@ -197,8 +202,46 @@ std::vector<std::string> checkMaterial(const Json& m) {
             out.push_back("team must be tint, mask, alpha, vertex or none");
         if ((k == "uvScale" || k == "uvOffset") && (!v.isArray() || v.size() != 2)) out.push_back(k + " must be [u, v]");
         if (k == "occlusionStrength" && (!v.isNumber() || v.toDouble() < 0 || v.toDouble() > 1)) out.push_back(k + " must be a number 0..1");
+        if (k == "subsurface") {
+            // Same parser as the engine (Subsurface.h); textures are only checked for being strings here.
+            Json fields = v;
+            if (fields.isObject() && fields.has("thicknessMap")) {
+                if (!fields["thicknessMap"].isString()) out.push_back("subsurface: thicknessMap must be a texture path");
+                fields.erase("thicknessMap");
+            }
+            render::Subsurface block;
+            render::applySubsurfaceJson(block, fields, [&](const std::string& message) { out.push_back(message); });
+        }
     }
     return out;
+}
+
+Json subsurfaceCatalogJson() {
+    Json parameters = Json::array();
+    for (const auto& p : render::subsurfaceParameters()) {
+        Json e = Json::object();
+        e.set("key", Json::string(p.key));
+        e.set("type", Json::string(p.type));
+        if (std::string(p.type) == "number" || std::string(p.type) == "color") {
+            e.set("min", Json::number(double(p.min), 4));
+            e.set("max", Json::number(double(p.max), 4));
+            e.set("default", Json::number(double(p.def), 4));
+        }
+        if (std::string(p.type) == "bool") e.set("default", Json::fromBool(p.def > 0.5f));
+        e.set("description", Json::string(p.description));
+        parameters.push(e);
+    }
+    Json presets = Json::object();
+    for (const auto& name : render::subsurfacePresetNames()) {
+        Json entry = render::subsurfaceToJson(render::subsurfacePreset(name));
+        entry.set("description", Json::string(render::subsurfacePresetCatalog()["presets"][name].getStr("description")));
+        presets.set(name, entry);
+    }
+    Json r = Json::object();
+    r.set("parameters", parameters);
+    r.set("presets", presets);
+    r.set("modes", Json::parse(R"(["none","wrap","thin","volume"])"));
+    return r;
 }
 
 namespace {
@@ -718,6 +761,16 @@ void registerMaterialOps(Workspace& ws) {
             result.set("material", render::graph::makeTriplanarMaterial(
                 p.getStr("colorMap"), p.getStr("normalMap"), p["repeatMetres"].toDouble(1)));
             return result;
+        });
+
+    add("material_subsurface_catalog",
+        "Subsurface / translucency parameters of the universal material block (key, type, range, default) and the data presets "
+        "(engine/assets/materials/subsurface-presets.json). Use them in a material's \"subsurface\" key with material_set or material_apply.",
+        R"({"properties": {}})", [](const Json&) {
+            Json r = okJson();
+            const Json catalog = subsurfaceCatalogJson();
+            for (const auto& [k, v] : catalog.members()) r.set(k, v);
+            return r;
         });
 
     add("material_get", "One library material, flattened with its \"base\" chain.",

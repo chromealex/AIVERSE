@@ -41,5 +41,13 @@ int main(){
   AIVERSE_TEST_CHECK(!validStudioMaterialText("alpha","transparent"));
   AIVERSE_TEST_CHECK(validStudioMaterialText("team","tint"));
   AIVERSE_TEST_CHECK(!validStudioMaterialText("base","../x"));
+  // Universal subsurface block: flat "subsurface.<field>" keys, never a texture path.
+  AIVERSE_TEST_CHECK(studioSubsurfaceKey("subsurface.thinTransmission"));
+  AIVERSE_TEST_CHECK(studioSubsurfaceKey("subsurface.preset"));
+  AIVERSE_TEST_CHECK(!studioSubsurfaceKey("subsurface.thicknessMap"));
+  AIVERSE_TEST_CHECK(!studioSubsurfaceKey("sssStrength"));
+  AIVERSE_TEST_CHECK(parseStudioRgb("1,0.5,2.5",4).has_value());
+  AIVERSE_TEST_CHECK(!parseStudioRgb("1,0.5,5",4).has_value());
+  AIVERSE_TEST_CHECK(!parseStudioRgb("1,0.5",4).has_value());
   std::cout<<"Studio material validation PASS\n";
 }

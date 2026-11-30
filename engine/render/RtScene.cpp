@@ -390,6 +390,10 @@ bool RtScene::build() {
         in.mask = s.mask ? s.mask : uint8_t(gfx::kAccelMaskOpaque);
         in.flags = 0;
         if (s.doubleSided) in.flags |= gfx::kAccelInstanceCullDisable;
+        // Transparent (glass) instances are non-opaque: their triangles reach the ray query candidate loop, which
+        // keeps them as glass layers instead of committing them (rt/shading-complete). Rays without bit1 in their
+        // mask (opaque / alpha-tested reflections, shadows) never see them.
+        if (in.mask & gfx::kAccelMaskTransparent) in.flags |= gfx::kAccelInstanceForceNoOpaque;
         if (gfx::accelTransformDeterminant(in.transform) < 0) in.flags |= gfx::kAccelInstanceFlipFacing;
         RtInstanceRecord r;
         r.userId = in.userId;

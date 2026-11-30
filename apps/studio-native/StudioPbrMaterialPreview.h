@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/render/Model.h"
 #include "engine/data/Json.h"
+#include "engine/render/Subsurface.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -53,6 +54,11 @@ inline render::Material studioPbrPreviewMaterial(const Json& resolved,
     out.castShadow=resolved.getBool("castShadow",true);
     out.receiveShadow=resolved.getBool("receiveShadow",true);
     if(resolved.getBool("unlit",false))out.shading=render::ShadingModel::Unlit;
+    if(resolved.has("subsurface")) {
+        Json block=resolved["subsurface"];
+        if(block.isObject())block.erase("thicknessMap"); // image maps are not evaluated here (below)
+        render::applySubsurfaceJson(out.subsurface,block);
+    }
     // Image maps, shader graphs, overrides and UV transforms are NOT
     // evaluated in this self-contained geometric preview.
     return out;

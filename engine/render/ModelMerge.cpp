@@ -37,7 +37,7 @@ bool paletteStateEqual(const Material& a, const Material& b) {
             m.fixedLight.x, m.fixedLight.y, m.fixedLight.z, m.fixedLight.w, m.thinTransmission, m.shadowDiffusion, m.fixedShade.x, m.fixedShade.y,
             m.sssStrength, m.sssColor.x, m.sssColor.y, m.sssColor.z, m.sssScale, m.sssThickness, m.humanProfile.x, m.humanProfile.y, m.eyeOptics.x, m.eyeOptics.y, m.eyeOptics.z, m.eyeOptics.w);
     };
-    return state(a) == state(b);
+    return state(a) == state(b) && a.subsurface == b.subsurface;
 }
 }
 

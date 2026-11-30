@@ -7,6 +7,8 @@
 #include "../gfx/GpuTier.h"
 #include "ModelMerge.h"
 #include "GpuMaterialState.h"
+#include "MaterialSubsurface.h"
+#include "SubsurfaceShaders.h"
 #include "ModelShaders.h"
 #include "ModelVirtualTextureSampling.h"
 #include "ModelSamplingPolicy.h"
@@ -87,6 +89,16 @@ inline ModelMaterialUniforms packModelMaterialU2(const Material& mt,bool linearE
     mu.eyeOptics[0]=mt.eyeOptics.x;mu.eyeOptics[1]=mt.eyeOptics.y;
     mu.eyeOptics[2]=mt.eyeOptics.z;mu.eyeOptics[3]=mt.eyeOptics.w;
     return mu;
+}
+// SUBSURFACE permutation (SubsurfaceShaders.h): the regular rows plus the five block rows of Subsurface.h.
+// Only materials with an active block upload them; every other draw keeps the 40-float block above.
+struct ModelSubsurfaceUniforms : ModelMaterialUniforms { float sss[5][4]; };
+static_assert(sizeof(ModelSubsurfaceUniforms) == 60u*sizeof(float));
+inline void packModelSubsurfaceRows(ModelSubsurfaceUniforms& mu, const Material& mt) {
+    const Subsurface s = effectiveSubsurface(mt);
+    const auto rows = gpuPackSubsurface(s, subsurfaceThicknessSource(mt, s));
+    std::memcpy(mu.sss, rows.v, sizeof(mu.sss));
+    if (subsurfaceThicknessInOcclusionSlot(mt, s)) mu.pbr[3] = 0;   // tex4 holds thickness, not occlusion
 }
 inline std::array<gfx::TextureHandle,4> gpuGraphSourceTextures(
     const Model& model, const Material& material,
@@ -482,6 +494,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : 1) : 0;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
     const bool lightmap = giPhase && it.gi == 1, probes = giPhase && it.gi == 2;
+    // Subsurface block (Subsurface.h): its own permutation, injected into the colour passes only.
+    const uint8_t subsurface = giPhase && !materialCapture && subsurfaceShaderActive(*it.mat) ? 1 : 0;
     // tex13 is Shader Graph's first sampler; opt-in GI and graph materials
     // move to tex14+ when GI occupies tex13. GPU-driven ICB uses a separate ABI.
     const bool dynamicGi = giPhase &&
@@ -526,10 +540,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt};
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt, subsurface};
     const auto blendMode=blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt, subsurface};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -611,6 +625,15 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             rename(fs,"uniform U6 {","uniform U7 {");
             rename(fs,"tex13","tex"+std::to_string(dynamicGiTextureSlot));
         }
+        // Before the graph: its subsurface outputs assign the variables this injection declares.
+        if (subsurface && (!subsurface::injectGlslVertex(vs) || !subsurface::injectGlsl(fs) || !subsurface::injectMsl(msl))) {
+            modelError_ = "subsurface model shader injection failed";
+            ShaderEntry failedEntry;
+            failedEntry.failed = true;
+            modelShaders_.push_back({skey, failedEntry});
+            modelPipes_.push_back({pkey, {}});
+            return {};
+        }
         if (graph) {
             auto replace = [](std::string& source,const std::string& marker,const std::string& text) {
                 const auto at=source.find(marker);if(at!=std::string::npos)source.replace(at,marker.size(),text);
@@ -679,6 +702,12 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
                         if(key=="normal") surface+="n="+it->second+".xyz/max(length("+it->second+".xyz),0.00001);\n";
                         else if(key=="occlusion") surface+="ao=clamp("+it->second+".r,0.0,1.0);\n";
                         else surface+=(key=="roughness"?"rough":key=="emission"?"emis":"metallic")+std::string(" = ")+it->second+(key=="emission"?".rgb;\n":".r;\n");
+                    }
+                    // Subsurface outputs exist only in the SUBSURFACE permutation (SubsurfaceShaders.h).
+                    if(subsurface) {
+                        if(auto it=graph->outputs.find("subsurfaceColor");it!=graph->outputs.end())surface+="sss_color=max("+it->second+".rgb,"+v3+"(0.0));\n";
+                        if(auto it=graph->outputs.find("thickness");it!=graph->outputs.end())surface+="sss_thickness=clamp("+it->second+".r,0.0,1.0);\n";
+                        if(auto it=graph->outputs.find("transmission");it!=graph->outputs.end())surface+="sss_transmission=clamp("+it->second+".r,0.0,1.0);\n";
                     }
                     replace(source,"// SG_SURFACE",surface);
                 }
@@ -2275,7 +2304,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     const bool actorRevealChanged = lastItem_ &&
         ((lastItem_->flags ^ it.flags) & kDrawActorReveal) != 0;
     if (materialStateChanged || actorRevealChanged) {
-        ModelMaterialUniforms mu=packModelMaterialU2(mt,resolvedLinearEmissive(*it.model,mt),resolvedLinearBaseColor(*it.model,mt),resolvedBc5Normal(*it.model,mt));
+        ModelSubsurfaceUniforms mu{};
+        static_cast<ModelMaterialUniforms&>(mu)=packModelMaterialU2(mt,resolvedLinearEmissive(*it.model,mt),resolvedLinearBaseColor(*it.model,mt),resolvedBc5Normal(*it.model,mt));
+        const bool subsurfaceRows = subsurfaceShaderActive(mt);
+        if (subsurfaceRows) packModelSubsurfaceRows(mu, mt);
         if (phase != 0 && geometryMainView_ && (it.flags & kDrawActorReveal) && actorReveal.w > 0) {
             mu.reveal[0]=actorReveal.x;mu.reveal[1]=actorReveal.y;mu.reveal[2]=actorReveal.z;mu.reveal[3]=actorReveal.w;
             const float3 centre{actorReveal.x,actorReveal.y,actorReveal.z};
@@ -2283,7 +2315,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             mu.revealAxis[0]=axis.x;mu.revealAxis[1]=axis.y;mu.revealAxis[2]=axis.z;
             mu.revealAxis[3]=cam_.ortho ? 0.f : 1.f/std::max(.01f,length(cam_.eye()-centre));
         }
-        dev_->setUniforms(2, &mu, sizeof mu);
+        dev_->setUniforms(2, &mu, subsurfaceRows ? sizeof(ModelSubsurfaceUniforms) : sizeof(ModelMaterialUniforms));
     }
     if (materialStateChanged || newModel) {
         const int graphTextureSlot=sampling.graphSlot;
@@ -2300,7 +2332,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(phase!=0){
             dev_->setTexture(2,tex(&Material::mrTex,white_));
             dev_->setTexture(3,tex(&Material::normalTex,flatNormal_));
-            dev_->setTexture(4,tex(&Material::occlusionTex,white_));
+            dev_->setTexture(4,subsurfaceThicknessInOcclusionSlot(mt,mt.subsurface)
+                ? resolvedSubsurfaceThicknessTexture(*it.model,mt,white_) : tex(&Material::occlusionTex,white_));
             dev_->setTexture(5,tex(&Material::emissiveTex,white_));
             dev_->setTexture(6,tex(&Material::teamTex,black_));
         }
@@ -2819,6 +2852,8 @@ void Renderer3D::prepareGpuModelDraws() {
             it.joints >= 0 || it.morph >= 0 || it.baked || it.vertexOverride.valid() ||
             // VIVID human shading (skin/eye/hair) uses the regular U2 with eyeOptics.
             (it.mat->shading != ShadingModel::Pbr && it.mat->shading != ShadingModel::Unlit) ||
+            // Subsurface rows (U2 rows 11..15) and the SUBSURFACE permutation stay on regular draws.
+            subsurfaceShaderActive(*it.mat) ||
             it.gi != 0 || it.materialRole || it.shadowRole || it.paletteMaterials ||
             // Current GPU compute only does frustum culling; do not bypass
             // the CPU occlusion pipeline for geometry requiring its tests.

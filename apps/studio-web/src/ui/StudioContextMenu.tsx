@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import './StudioContextMenu.css';
+import { closeOnWindowFocusLoss } from './focusLoss';
 
 export interface StudioMenuItem {
   id: string;
@@ -36,7 +37,9 @@ function moveMenuFocus(event: React.KeyboardEvent<HTMLDivElement>) {
 
 /**
  * Shared right-click menu for every Studio panel. Positioned at the pointer and
- * kept inside the window; closes on outside click, Escape, scroll or blur.
+ * kept inside the window; closes on outside click, Escape, scroll or when the
+ * window loses focus for good (a blur followed by focus within the grace period,
+ * as UI Automation Invoke / Narrator delivers, keeps the menu open: issue #240).
  * Arrow keys move focus, Enter activates.
  * `anchor` is the button that opened the menu: a press on it does not count as outside.
  */
@@ -65,12 +68,12 @@ export function StudioContextMenu({ x, y, items, onClose, label = 'Context menu'
     const wheel = (event: WheelEvent) => { if (!menuElement(event.target)) onClose(); };
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('keydown', key);
-    window.addEventListener('blur', onClose);
+    const stopFocusLoss = closeOnWindowFocusLoss(window, onClose);
     window.addEventListener('wheel', wheel, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', down, true);
       window.removeEventListener('keydown', key);
-      window.removeEventListener('blur', onClose);
+      stopFocusLoss();
       window.removeEventListener('wheel', wheel);
     };
   }, [onClose, anchor]);
