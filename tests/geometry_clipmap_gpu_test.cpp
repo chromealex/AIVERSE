@@ -22,6 +22,9 @@ public:
     std::vector<GeometryClipmapDrawUniforms> draws;
     std::vector<std::pair<uint32_t,uint32_t>> drawRanges;
     GeometryClipmapDrawUniforms current{};
+    TerrainControlPbrUniforms materialUniforms{};
+    std::array<TextureHandle,7> boundTextures{};
+    uint64_t materialUniformWrites=0;
     uint64_t writes=0,drawsCount=0,idleWaits=0,bufferCreates=0;
     uint64_t failBufferAt=0;
     const DeviceInfo& info()const override{return info_;}
@@ -41,26 +44,36 @@ public:
     void updateBuffer(BufferHandle,const void*,size_t,size_t)override{throw std::runtime_error("unexpected mesh update");}
     void destroyBuffer(BufferHandle h)override{buffers.erase(h.id);}
     TextureHandle createTexture(const TextureDesc& d)override{
-        require(!pass&&d.dimension==TextureDimension::Texture2DArray&&d.format==PixelFormat::R32F,"height atlas format");
+        require(!pass&&validateTextureDesc(d)==TextureDescError::None,"valid texture format");
         textures.emplace(next,d);return {next++};
     }
     bool textureInfo(TextureHandle h,TextureInfo& out)const override{
         auto it=textures.find(h.id);if(it==textures.end())return false;
         out={it->second.width,it->second.height,it->second.format};return true;
     }
+    std::vector<TextureResourceInfo> textureResources()const override{
+        std::vector<TextureResourceInfo> out;
+        for(const auto& [id,desc]:textures){
+            TextureResourceInfo info{};info.handle={id};info.dimension=desc.dimension;info.format=desc.format;
+            info.width=desc.width;info.height=desc.height;info.depth=desc.depth;
+            info.arrayLayers=desc.arrayLayers;info.mipLevels=desc.mipLevels;info.sampleCount=desc.sampleCount;
+            info.renderTarget=desc.renderTarget;info.storage=desc.storage;out.push_back(info);
+        }
+        return out;
+    }
     void updateTexture(TextureHandle,int,int,int,int,const void*,int)override{throw std::runtime_error("unchecked upload");}
     bool updateTextureRegion(TextureHandle h,const TextureUploadDesc& u)override{
         auto it=textures.find(h.id);
         require(!pass&&it!=textures.end()&&u.data&&u.arrayLayer>=0&&u.arrayLayer<it->second.arrayLayers&&
             u.x>=0&&u.y>=0&&u.width>0&&u.height>0&&u.x+u.width<=it->second.width&&
-            u.y+u.height<=it->second.height&&u.rowPitchBytes==u.width*int(sizeof(float)),"checked texture transfer");
+            u.y+u.height<=it->second.height&&u.rowPitchBytes==u.width*int(uncompressedTexturePixelBytes(it->second.format)),"checked texture transfer");
         ++writes;
         if(failNext){failNext=false;return false;}
         return true;
     }
     void destroyTexture(TextureHandle h)override{textures.erase(h.id);}
     ShaderHandle createShader(const ShaderDesc& d)override{
-        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1),"shader sources");
+        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7),"shader sources");
         shaders.insert(next);return {next++};
     }
     void destroyShader(ShaderHandle h)override{shaders.erase(h.id);}
@@ -80,9 +93,14 @@ public:
     void setPipeline(PipelineHandle h)override{require(pass&&pipelines.contains(h.id),"live pipeline");}
     void setVertexBuffer(BufferHandle h,size_t)override{require(pass&&buffers.contains(h.id),"live vertex buffer");}
     void setIndexBuffer(BufferHandle h,size_t)override{require(pass&&buffers.contains(h.id),"live index buffer");}
-    void setTexture(int slot,TextureHandle h)override{require(pass&&slot==0&&textures.contains(h.id),"live height atlas");}
+    void setTexture(int slot,TextureHandle h)override{
+        require(pass&&slot>=0&&slot<int(boundTextures.size())&&textures.contains(h.id),"live draw texture");
+        boundTextures[size_t(slot)]=h;
+    }
     void setUniforms(int slot,const void* bytes,size_t size)override{
-        require(pass&&slot==0&&size==sizeof current,"uniform ABI");std::memcpy(&current,bytes,size);
+        require(pass,"uniform in pass");
+        if(slot==2){require(size==sizeof materialUniforms,"material U2 ABI");std::memcpy(&materialUniforms,bytes,size);++materialUniformWrites;}
+        else {require(slot==0&&size==sizeof current,"uniform ABI");std::memcpy(&current,bytes,size);}
     }
     void draw(uint32_t,uint32_t)override{throw std::runtime_error("unexpected nonindexed draw");}
     void drawIndexed(uint32_t count,uint32_t first,int32_t base,uint32_t instances)override{
@@ -261,9 +279,99 @@ void testTransitionGpuOwner(){
     require(d.acquireGpuAllocationBudget()->stats().charged()==0&&d.idleWaits==0,
             "transition budget released without idle waits");
 }
+
+struct PbrFixture {
+    Fixture geometry;
+    std::shared_ptr<TerrainControlAtlasPool> atlas=std::make_shared<TerrainControlAtlasPool>(8,2);
+    std::shared_ptr<TerrainControlPhasePool> phase=std::make_shared<TerrainControlPhasePool>(2);
+    ~PbrFixture(){
+        auto& d=geometry.d;d.pass=false;d.fence=0;d.completed=UINT64_MAX;
+        (void)atlas->shutdown(d);(void)phase->shutdown(d);
+    }
+};
+void testPbrOwner(){
+    using namespace aiverse::terrain;
+    TerrainMaterialPalette palette;
+    palette[0]=TerrainMaterialSlot{"terrain-pbr/soil",100};
+    palette[17]=TerrainMaterialSlot{"terrain-pbr/rock",37};
+    const auto word=packTerrainControl({0,17,100,7,5,false});
+    TerrainControlMap control(100,palette,word);
+    PbrFixture f;auto& d=f.geometry.d;auto& r=f.geometry.owner;
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 25;},64);
+    pages.advance({1,1});
+    d.fence=1;
+    require(r.initialize(d),"PBR geometry initialization");
+    auto view=r.prepare(d,pages,1,planGeometryClipmap(r.settings(),-1,-1));
+    auto atlas=f.atlas->prepare(d,control,1,-1,-1);
+    require(view&&atlas,"height and control atlases");
+    auto assets=std::make_shared<TerrainControlPbrAssets>();
+    TextureDesc desc{};desc.width=desc.height=8;desc.dimension=TextureDimension::Texture2DArray;
+    desc.arrayLayers=2;desc.mipLevels=4;desc.repeat=true;desc.format=PixelFormat::RGBA8_sRGB;
+    assets->arrays.baseAo=d.createTexture(desc);
+    desc.format=PixelFormat::RGBA8;assets->arrays.normalRoughness=d.createTexture(desc);
+    desc.format=PixelFormat::R8;assets->arrays.height=d.createTexture(desc);
+    assets->resolved={{"terrain-pbr/soil",{0,0,0}},{"terrain-pbr/rock",{1,1,1}}};
+    assets->retain=std::make_shared<int>(1);
+    bool allowPin=true;uint64_t lastAssetFence=0;
+    assets->markUsed=[&](Device& device,uint64_t fence){
+        if(!allowPin||&device!=&d||fence!=d.gpuSubmissionFence())return false;
+        lastAssetFence=std::max(lastAssetFence,fence);return true;
+    };
+    const GeometryClipmapRenderOriginCm origin{-51,0,-103};
+    require(!prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin),"sampler ownership certificate required");
+    assets->repeatSamplingCertified=true;
+    auto material=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin);
+    require(material&&material->uniforms.origin==std::array<int32_t,4>{-1,-2,49,97}&&
+            material->uniforms.flags[0]==word&&material->uniforms.palette[17][0]==1.f,
+            "exact negative-origin phase and stable material binding");
+    auto second=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin);
+    require(second&&second->phase==material->phase,"unchanged phase atlas reused");
+    allowPin=false;
+    require(!r.preparePbr(view,material,origin),"asset fence preflight rejects");
+    allowPin=true;
+    require(!r.preparePbr(view,material,{0,0,0}),"foreign render origin rejected");
+    require(r.preparePbr(view,material,origin,true)&&lastAssetFence==1,"both PBR variants preflight");
+
+    GeometryClipmapMaskedPlan mask;mask.window=view->window;mask.coverageVersion=1;mask.tileSpanCm=400;
+    mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
+    mask.blocks={{0,0,25,25}};
+    mask.transition.vertices={geometryClipmapTransitionVertex({0,0,0.25f}),
+        geometryClipmapTransitionVertex({0,100,0.25f}),geometryClipmapTransitionVertex({100,0,0.25f})};
+    mask.transition.indices={0,1,2};
+    auto sharedMask=std::make_shared<const GeometryClipmapMaskedPlan>(std::move(mask));
+    require(r.prepareMasked(view,sharedMask),"seam geometry preflight");
+    TextureDesc shadowDesc{};shadowDesc.width=shadowDesc.height=16;
+    shadowDesc.format=PixelFormat::Depth;shadowDesc.renderTarget=true;shadowDesc.mipLevels=1;
+    const auto shadow=d.createTexture(shadowDesc);
+    const auto bindSun=[&]{d.setTexture(0,shadow);};
+    auto broad=identity();broad[0]=broad[5]=0.01f;broad[10]=0;broad[14]=0.5f;
+    const auto green=std::array<float,3>{0.28f,0.36f,0.19f};
+    d.beginPass({});
+    require(r.draw(d,view,broad,origin,GeometryClipmapGpuPass::Colour,0,green,material,bindSun),
+            "full PBR draw");
+    require(d.boundTextures[0]==shadow&&d.boundTextures[1].valid()&&
+            d.boundTextures[2].valid()&&d.boundTextures[3]==assets->arrays.baseAo&&
+            d.boundTextures[4]==assets->arrays.normalRoughness&&d.boundTextures[5]==assets->arrays.height&&
+            d.boundTextures[6].valid()&&d.materialUniformWrites==1,"PBR resource slots do not collide");
+    const auto before=r.stats().pbrDraws;
+    require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,green,material,bindSun)&&
+            r.stats().pbrDraws==before+2,"same material on masked lattice and seam");
+    require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::DepthOnly)&&
+            r.stats().pbrDraws==before+2,"depth retains original geometry path");
+    d.endPass();
+    const TerrainControlEdit edit{{-1,-1},word,packTerrainControl({0,0,0,0,3,false})};
+    control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
+    require(!r.preparePbr(view,material,origin),"stale control material publication rejected");
+    second.reset();material.reset();atlas.reset();sharedMask.reset();view.reset();
+    d.fence=0;d.completed=1;
+    require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d),"explicit PBR/phase/atlas shutdown");
+    d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
+    d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
+    require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no owned GPU budget leak");
+}
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
