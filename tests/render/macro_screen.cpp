@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroScreenDemand.h"
+#include "engine/render/MacroTileComposition.h"
 #include "engine/render/MacroRasterSampling.h"
 #include <array>
 #include <limits>
@@ -317,6 +318,52 @@ int main(){
                 assert(near(y,double(p/tile.width*rate+lane/rate)+.5,2e-5));
             }
         }
+    }
+    // Native centre provenance is required even for uniform tile subsites.
+    // In particular a thin non-MACRO occluder can miss the entire lattice.
+    for(uint32_t rate:{2u,4u}){
+        ScreenTile t;assert(makeTileScreenGrid(65,67,rate,true,grid));
+        assert(makeScreenTile(65,67,8,rate,t));
+        const uint32_t n=rate*rate;
+        std::vector<ScreenResolveSample> samples(n);
+        TileRasterSample base{{2.f,1.f,.5f,1.f},{.75f,65535.f,1234.f,2.f}};
+        TileRasterSample candidate{{4.f,2.f,1.f,1.f},{.5f,65535.f,1234.f,1.f}};
+        for(uint32_t lane=0;lane<n;++lane)
+            assert(packTileRasterSample(grid,t,0,lane,base,candidate,samples[lane]));
+        ScreenResolvedPixel q;
+        assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
+        const auto first=samples.front();
+        const uint32_t site=first.sites[0];
+        assert(selectTileCompositeColor(q,first,base,rate,site));
+        assert(!selectTileCompositeColor(q,first,base,rate,site+1));
+        auto native=base;native.metadata[3]=1.f;
+        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        native=base;native.metadata[2]+=1.f;
+        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        native=base;native.metadata[1]=.5f;
+        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        native=base;native.metadata[0]=std::numeric_limits<float>::quiet_NaN();
+        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        auto rejected=q;rejected.masks[0]=0;
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        rejected=q;rejected.masks[2]&=~pixelResolveUniformOwner;
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        rejected=q;rejected.masks[1]&=~1u;
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        rejected=q;rejected.color[1]=std::numeric_limits<float>::infinity();
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        rejected=q;rejected.masks[2]&=~pixelResolveComplete;
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        // Partial candidate coverage on one owner is legal; native depth
+        // is not synthesized from this mixed-depth colour.
+        samples.back().depths[3]=0.f;
+        assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
+        assert((q.masks[2]&pixelResolveUniformDepth)==0);
+        assert(selectTileCompositeColor(q,first,base,rate,site));
+        // A different frontmost owner at a subsample rejects composition.
+        samples.back().owners[0]^=1u;
+        assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
+        assert(!selectTileCompositeColor(q,first,base,rate,site));
     }
     return 0;
 }
