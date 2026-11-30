@@ -49,6 +49,7 @@
 #include "engine/data/Json.h"
 #include "engine/render/Renderer3D.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <chrono>
 #include <cstdio>
@@ -114,6 +115,11 @@ struct VividHumans {
         std::vector<render::float3> path;std::vector<float> along;
         float floorY=0,speed=1.2f,offset=0,lapLength=0;std::vector<Stop> stops;
         float strideMeters=1.3f;                   // walk clip travel per cycle: the clip phase follows the distance walked
+        // Captured walk: planted-foot weights of the reference rig's legs; the stance lock holds those feet
+        // in world space while the path turns (render::BvhWalkStanceLock, MotionWeave's two-bone IK).
+        std::array<std::vector<float>,2> stance;float stanceKey=0;
+        std::array<render::BvhWalkLeg,2> walkLegs;
+        render::BvhWalkStanceLock stanceLock;
         std::string sceneRoot;
         render::float3 head{0,0,0},standOn{0,0,0};float yaw=0;
         const render::Model& drawModel() const {return imported?*package->model:*asset.head;}
@@ -202,11 +208,12 @@ struct VividHumans {
                 render::BvhWalkCycleOptions options;options.name="mocap:"+file.filename().string();
                 const auto walkClip=vivid::humanMocapWalk(m,motion,options);
                 h.walk=walkClip.clip;h.strideMeters=walkClip.strideLength/h.walkUnitsPerMeter;
+                h.stance=walkClip.stance;h.stanceKey=walkClip.keyTime;h.walkLegs=walkClip.legs;h.stanceLock.reset();
                 // "matchMocapSpeed": walk the path at the capture's own pace (cadence as recorded), bounded.
                 if(p.getBool("matchMocapSpeed",false))h.speed=std::clamp(h.strideMeters/h.walk.duration,0.9f,1.45f);
-                std::fprintf(stderr,"VIVID %s: mocap walk %s: frames %d..%d, cycle %.3f s, stride %.3f m (natural %.2f m/s, path %.2f m/s), "
+                std::fprintf(stderr,"VIVID %s: mocap walk %s: frames %d..%d (%d gait cycles), loop %.3f s, stride %.3f m (natural %.2f m/s, path %.2f m/s), "
                              "%d bones, rigs %d retargeted + %d copied + %d followed, planted-ankle drift %.1f mm, trunk %+.1f deg, gaze %+.1f deg (cycle %+.1f..%+.1f)\n",
-                             h.id.c_str(),file.filename().string().c_str(),walkClip.firstFrame,walkClip.lastFrame,double(h.walk.duration),
+                             h.id.c_str(),file.filename().string().c_str(),walkClip.firstFrame,walkClip.lastFrame,walkClip.cycles,double(h.walk.duration),
                              double(h.strideMeters),double(h.strideMeters/h.walk.duration),double(h.speed),walkClip.mappedBones,
                              walkClip.completeRigs,walkClip.copiedRigs,walkClip.partialRigs,double(walkClip.maxStanceSlide/h.walkUnitsPerMeter*1000),
                              double(walkClip.trunkLeanCorrection),double(walkClip.gazeCorrection),double(walkClip.gazePitchMin),double(walkClip.gazePitchMax));
@@ -558,6 +565,12 @@ struct VividHumans {
             if(motion.weight>0)render::sampleClip(h.walk,clipTime,h.pose,motion.weight);
             for(int r:h.roots)if(r>=0)h.pose[size_t(r)].t=h.bind[size_t(r)].t;   // the path carries the travel
             world=render::mat4::translate({pos.x,h.floorY,pos.z})*render::mat4::rotateY(heading+motion.look)*h.model;
+            // Planted feet keep their world position while the path turns or the pace differs from the capture.
+            if(motion.weight>0&&!h.stance[0].empty()) {
+                const std::array<float,2> planted{render::bvhWalkStanceAt(h.stance,h.stanceKey,h.walk.duration,0,clipTime)*motion.weight,
+                                                  render::bvhWalkStanceAt(h.stance,h.stanceKey,h.walk.duration,1,clipTime)*motion.weight};
+                (void)h.stanceLock.apply(m,h.pose,world,h.walkLegs,planted);
+            } else h.stanceLock.reset();
         } else if(h.figure) {
             render::sampleClip(h.bodyIdle,std::fmod(time+h.idle.seed*0.7f,h.bodyIdle.duration),h.pose);
             world=render::mat4::translate(h.standOn)*render::mat4::rotateY(h.yaw)*h.model;

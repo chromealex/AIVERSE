@@ -236,6 +236,9 @@ struct HumanRigFollow {
 // The first complete rig is retargeted with render::retargetBvhWalkCycle; every other rig whose joints
 // share that rig's names and bind transforms receives the same keys (identical motion, no seams);
 // other complete rigs are retargeted on their own; partial rigs (head-only) copy by exact name.
+// Loops span two captured gait cycles when the capture is long enough (options.cycles == 1 asks for
+// that default; another value is used as given), else one. `stance` / `legs` describe the planted feet
+// of the reference rig so a host that turns the character can hold them in world space.
 struct HumanMocapWalk {
     render::AnimClip clip;
     float strideLength = 0, speed = 0;     // model units per cycle / per second
@@ -243,6 +246,10 @@ struct HumanMocapWalk {
     int firstFrame = 0, lastFrame = 0;
     float maxStanceSlide = 0, loopMismatch = 0;
     float trunkLeanCorrection = 0, gazeCorrection = 0, gazePitchMin = 0, gazePitchMax = 0;   // degrees
+    int cycles = 1;                        // gait cycles per loop
+    float keyTime = 0;                     // stance key spacing, seconds
+    std::array<std::vector<float>, 2> stance;      // planted weight per key, legs[0] (left) / legs[1]
+    std::array<render::BvhWalkLeg, 2> legs;        // reference rig: hip / knee / ankle / ball nodes
 };
 
 inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::BvhMotion& motion,
@@ -341,7 +348,12 @@ inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::B
         if (levelled.head < 0) levelled.head = findIn(r, {"head"});
         if (levelled.meanRelative.empty())
             for (const char* c : {"clavicle_l", "clavicle_r"}) if (const int n = findIn(r, {c}); n >= 0) levelled.meanRelative.push_back(n);
-        cycle = retargetBvhWalkCycle(motion, model, r, rig.pelvis, rig.bones, rig.legs, levelled);
+        if (options.cycles == 1) {
+            levelled.cycles = 2;
+            try { cycle = retargetBvhWalkCycle(motion, model, r, rig.pelvis, rig.bones, rig.legs, levelled); }
+            catch (const std::invalid_argument&) { levelled.cycles = 1; cycle = retargetBvhWalkCycle(motion, model, r, rig.pelvis, rig.bones, rig.legs, levelled); }
+        } else cycle = retargetBvhWalkCycle(motion, model, r, rig.pelvis, rig.bones, rig.legs, levelled);
+        out.legs = rig.legs;
         reference = r;
         break;
     }
@@ -352,6 +364,7 @@ inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::B
     out.trunkLeanCorrection = cycle.trunkLeanCorrection; out.gazeCorrection = cycle.gazeCorrection;
     out.gazePitchMin = cycle.gazePitchMin; out.gazePitchMax = cycle.gazePitchMax;
     out.mappedBones = cycle.mappedBones;
+    out.cycles = cycle.cycles; out.keyTime = cycle.keyTime; out.stance = cycle.stance;
     out.clip.duration = cycle.clip.duration;
     out.clip.channels = cycle.clip.channels;
     out.completeRigs = 1;

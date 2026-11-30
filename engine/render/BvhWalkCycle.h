@@ -9,15 +9,19 @@
 //    receives T-pose-relative arm motion correctly instead of raised arms.
 //  * Motion: target world rotation = sourceWorld(f) * sourceRest^-1 * alignment * targetBind, turned
 //    about the vertical so that the clip travels along the target's forward axis.
-//  * Cycle: the most similar pair of frames one gait cycle apart (legs, arms, hip height) delimits the
-//    loop; the remaining joint mismatch is distributed over the cycle so the last key equals the first.
+//  * Cycle: the most similar pair of frames `cycles` gait cycles apart (legs, arms, hip height) delimits
+//    the loop; the remaining joint mismatch is distributed over the loop so the last key equals the first.
+//    Several captured cycles per loop keep the natural step-to-step variation (one cycle repeated reads
+//    as mechanical).
 //  * Root motion: the root node travels in a straight line at the cycle's mean speed (strideLength per
 //    cycle), the residual (sway, surge, bob) stays on the pelvis, so a host that moves the character
 //    at strideLength / duration keeps the captured stance feet where they were planted.
 //  * Ground: per frame the lowest contact joint (ankles / balls) is put back at its bind height.
 //  * Stance lock: while a source foot is planted (slow and low), the target ankle is held at one
 //    position with two-bone IK (smoothly blended in and out), removing the remaining slide caused by
-//    proportion differences between the performer and the target.
+//    proportion differences between the performer and the target. The per-key stance weights are kept
+//    in the result (BvhWalkCycle::stance) so a host that turns or slows the root at run time can hold
+//    the planted feet in world space with the same two-bone IK.
 #include "Animation.h"
 #include "BvhWalkRetarget.h"
 #include <algorithm>
@@ -41,7 +45,8 @@ struct BvhRetargetBone {
 struct BvhWalkLeg { int hip = -1, knee = -1, ankle = -1, ball = -1; std::string sourceAnkle, sourceBall; };
 
 struct BvhWalkCycleOptions {
-    float minCycleSeconds = 0.8f, maxCycleSeconds = 1.6f;
+    float minCycleSeconds = 0.8f, maxCycleSeconds = 1.6f;   // one gait cycle (two steps)
+    int cycles = 1;                  // gait cycles per loop (1..4); throws if the capture is too short
     bool lockStanceFeet = true;
     // Posture levelling (optional, -1 = off). A capture's rest/T-pose frame rarely matches the
     // performer's neutral head and trunk carriage: deltas from it can leave the target leaning or
@@ -56,6 +61,7 @@ struct BvhWalkCycleOptions {
     std::vector<int> meanRelative;
     float trunkLeanDegrees = 3.f, gazePitchDegrees = 0.f;
     float stanceSpeed = 0.35f;       // source ankle speed below this (target leg lengths / s) = planted
+    float stanceWindowSeconds = 0.025f;   // velocity / smoothing window of the stance detection
     std::string name = "mocap_walk";
 };
 
@@ -69,7 +75,25 @@ struct BvhWalkCycle {
     float trunkLeanCorrection = 0, gazeCorrection = 0;   // degrees applied by posture levelling
     float gazePitchMin = 0, gazePitchMax = 0;            // head pitch over the cycle after levelling, degrees
     int mappedBones = 0;
+    int cycles = 1;                  // gait cycles in the loop
+    float keyTime = 0;               // key spacing (seconds): key k is at k * keyTime
+    // Planted weight per key (0..1) of legs[0] / legs[1], keys 0..N (the last equals the first).
+    std::array<std::vector<float>, 2> stance;
 };
+
+// Stance weight of one leg at clip time t (cyclic, linear between keys k * keyTime); 0 without data.
+inline float bvhWalkStanceAt(const std::array<std::vector<float>, 2>& stance, float keyTime, float duration, int leg, float t) {
+    const auto& w = stance[size_t(leg & 1)];
+    if (w.size() < 2 || !(keyTime > 0) || !(duration > 0) || !std::isfinite(t)) return 0;
+    t = std::fmod(t, duration); if (t < 0) t += duration;
+    const float f = t / keyTime;
+    const size_t k = std::min(size_t(f), w.size() - 2);
+    const float a = std::clamp(f - float(k), 0.f, 1.f);
+    return w[k] + (w[k + 1] - w[k]) * a;
+}
+inline float bvhWalkStanceAt(const BvhWalkCycle& cycle, int leg, float t) {
+    return bvhWalkStanceAt(cycle.stance, cycle.keyTime, cycle.clip.duration, leg, t);
+}
 
 namespace bvhcycle_detail {
 inline quat inv(quat q) { return {-q.x, -q.y, -q.z, q.w}; }
@@ -142,6 +166,7 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     const auto validNode = [&](int n) { return n >= 0 && size_t(n) < nodeCount; };
     if (motion.frames.size() < 8 || !(motion.frameTime > 0)) throw std::invalid_argument("BVH walk: too few frames");
     if (!validNode(root) || !validNode(pelvis)) throw std::invalid_argument("BVH walk: missing root or pelvis");
+    if (options.cycles < 1 || options.cycles > 4) throw std::invalid_argument("BVH walk: cycles must be 1..4");
     for (const auto& leg : legs)
         if (!validNode(leg.hip) || !validNode(leg.knee) || !validNode(leg.ankle) || motion.find(leg.sourceAnkle) < 0)
             throw std::invalid_argument("BVH walk: incomplete leg");
@@ -239,23 +264,39 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     // Cycle search: frame 0 is the rest pose, so the walk starts at frame 1.
     std::vector<int> compare;
     for (const auto& m : maps) if (m.source != sourceHip) compare.push_back(m.source);
-    const int minLen = std::max(4, int(std::lround(options.minCycleSeconds / motion.frameTime)));
-    const int maxLen = int(std::lround(options.maxCycleSeconds / motion.frameTime));
     const float hipHeightWeight = 4.f / sourceLeg;
+    // Best pair (a, b) with b - a in [minLen, maxLen]; returns false when none walks far enough.
+    const auto search = [&](int minLen, int maxLen, float minTravel, float& best, int& bestA, int& bestB) {
+        best = 1e30f; bestA = bestB = -1;
+        for (int a = 1; a + minLen < int(frameCount); ++a)
+            for (int b = a + minLen; b <= std::min(int(frameCount) - 1, a + maxLen); ++b) {
+                float d = 0;
+                for (int j : compare) d += angleBetween(localOf(size_t(a), j), localOf(size_t(b), j));
+                d += std::fabs(src[size_t(a)].pos[size_t(sourceHip)].y - src[size_t(b)].pos[size_t(sourceHip)].y) * hipHeightWeight;
+                const float va = src[size_t(a + 1)].pos[size_t(sourceHip)].y - src[size_t(a - 1)].pos[size_t(sourceHip)].y;
+                const float vb = src[size_t(std::min<int>(b + 1, int(frameCount) - 1))].pos[size_t(sourceHip)].y -
+                                 src[size_t(b - 1)].pos[size_t(sourceHip)].y;
+                d += std::fabs(va - vb) * hipHeightWeight * 4.f;
+                float3 travel = src[size_t(b)].pos[size_t(sourceHip)] - src[size_t(a)].pos[size_t(sourceHip)]; travel.y = 0;
+                if (length(travel) < minTravel) continue;   // not walking
+                if (d < best) { best = d; bestA = a; bestB = b; }
+            }
+        return bestA >= 0;
+    };
+    // One gait cycle first: its period P; a multi-cycle loop then spans `cycles` x P (+-10 %), so it
+    // can only close on whole cycles, never on a half step that happens to fall in a wide window.
     float best = 1e30f; int bestA = -1, bestB = -1;
-    for (int a = 1; a + minLen < int(frameCount); ++a)
-        for (int b = a + minLen; b <= std::min(int(frameCount) - 1, a + maxLen); ++b) {
-            float d = 0;
-            for (int j : compare) d += angleBetween(localOf(size_t(a), j), localOf(size_t(b), j));
-            d += std::fabs(src[size_t(a)].pos[size_t(sourceHip)].y - src[size_t(b)].pos[size_t(sourceHip)].y) * hipHeightWeight;
-            const float va = src[size_t(a + 1)].pos[size_t(sourceHip)].y - src[size_t(a - 1)].pos[size_t(sourceHip)].y;
-            const float vb = src[size_t(std::min<int>(b + 1, int(frameCount) - 1))].pos[size_t(sourceHip)].y -
-                             src[size_t(b - 1)].pos[size_t(sourceHip)].y;
-            d += std::fabs(va - vb) * hipHeightWeight * 4.f;
-            float3 travel = src[size_t(b)].pos[size_t(sourceHip)] - src[size_t(a)].pos[size_t(sourceHip)]; travel.y = 0;
-            if (length(travel) < sourceLeg * 0.5f) continue;   // not walking
-            if (d < best) { best = d; bestA = a; bestB = b; }
-        }
+    {
+        const int minLen = std::max(4, int(std::lround(options.minCycleSeconds / motion.frameTime)));
+        const int maxLen = int(std::lround(options.maxCycleSeconds / motion.frameTime));
+        search(minLen, maxLen, sourceLeg * 0.5f, best, bestA, bestB);
+    }
+    if (bestA >= 0 && options.cycles > 1) {
+        const float period = float(bestB - bestA) * float(options.cycles);
+        const int minLen = int(std::floor(period * 0.9f)), maxLen = int(std::ceil(period * 1.1f));
+        if (!search(minLen, maxLen, sourceLeg * 0.5f * float(options.cycles), best, bestA, bestB))
+            throw std::invalid_argument("BVH walk: capture too short for the requested cycles");
+    }
     if (bestA < 0) throw std::invalid_argument("BVH walk: no gait cycle found");
     const int A = bestA, B = bestB, N = B - A;
     float3 travelSource = src[size_t(B)].pos[size_t(sourceHip)] - src[size_t(A)].pos[size_t(sourceHip)]; travelSource.y = 0;
@@ -267,6 +308,8 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     out.firstFrame = A; out.lastFrame = B; out.strideLength = stride;
     out.loopMismatch = best;
     out.mappedBones = int(maps.size());
+    out.cycles = options.cycles;
+    out.keyTime = motion.frameTime;
     AnimClip& clip = out.clip;
     clip.name = options.name;
     clip.duration = float(N) * motion.frameTime;
@@ -438,6 +481,11 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     }
 
     // Stance detection on the source ankles (speed in leg lengths per second, height near its minimum).
+    // Marker noise at capture rates (120 Hz) makes a one-frame velocity flicker: the speed is taken over
+    // +-stanceWindow seconds, the weight is smoothed over the same window (cyclic) and planted runs
+    // separated by a gap shorter than 2 windows are joined, so one stance is one plant (no re-anchoring
+    // mid-stance, no ticking foot).
+    const int win = std::max(1, int(std::lround(options.stanceWindowSeconds / motion.frameTime)));
     std::array<std::vector<float>, 2> stanceWeight;
     for (int side = 0; side < 2; ++side) {
         const int sa = motion.find(legs[size_t(side)].sourceAnkle);
@@ -445,17 +493,44 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
         w.assign(size_t(N + 1), 0.f);
         float low = 1e30f;
         for (int k = 0; k <= N; ++k) low = std::min(low, src[size_t(A + k)].pos[size_t(sa)].y);
-        for (int k = 0; k <= N; ++k) {
+        std::vector<float> raw(size_t(N), 0.f);
+        for (int k = 0; k < N; ++k) {
             const size_t f = size_t(A + k);
-            const size_t f0 = f > 1 ? f - 1 : f, f1 = std::min(f + 1, frameCount - 1);
+            const size_t f0 = f > size_t(win) ? f - size_t(win) : 1, f1 = std::min(f + size_t(win), frameCount - 1);
             float3 v = (src[f1].pos[size_t(sa)] - src[f0].pos[size_t(sa)]) * (1.f / (float(f1 - f0) * motion.frameTime));
             v.y = 0;
             const float speed = length(v) / sourceLeg;
             const float height = (src[f].pos[size_t(sa)].y - low) / sourceLeg;
             const float s = std::clamp((options.stanceSpeed - speed) / (options.stanceSpeed * 0.5f), 0.f, 1.f);
             const float h = std::clamp((0.12f - height) / 0.06f, 0.f, 1.f);
-            w[size_t(k)] = s * h;
+            raw[size_t(k)] = s * h;
         }
+        // Join planted runs split by short gaps (cyclic).
+        std::vector<char> on(static_cast<size_t>(N), 0);
+        for (int k = 0; k < N; ++k) on[size_t(k)] = raw[size_t(k)] >= 0.5f;
+        const auto firstOn = std::find(on.begin(), on.end(), char(1));
+        if (firstOn != on.end() && std::find(on.begin(), on.end(), char(0)) != on.end()) {
+            const int s0 = int(firstOn - on.begin());
+            for (int i = 0; i < N;) {
+                if (on[size_t((s0 + i) % N)]) { ++i; continue; }
+                int len = 0;
+                while (len < N && !on[size_t((s0 + i + len) % N)]) ++len;
+                if (len <= 2 * win)
+                    for (int o = 0; o < len; ++o) { const size_t k = size_t((s0 + i + o) % N); raw[k] = std::max(raw[k], 0.5f); }
+                i += len;
+            }
+        }
+        for (int k = 0; k < N; ++k) {   // cyclic box smoothing over +-win keys
+            float sum = 0;
+            for (int o = -win; o <= win; ++o) sum += raw[size_t(((k + o) % N + N) % N)];
+            w[size_t(k)] = sum / float(2 * win + 1);
+        }
+        w[size_t(N)] = w[0];
+    }
+
+    for (int side = 0; side < 2; ++side) {
+        out.stance[size_t(side)] = stanceWeight[size_t(side)];
+        out.stance[size_t(side)][size_t(N)] = out.stance[size_t(side)][0];   // cyclic
     }
 
     // Keys.
@@ -569,5 +644,63 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     }
     return out;
 }
+
+// Run-time stance lock for a walk cycle played along a path that turns (or a root that moves differently
+// from the captured straight line): while a leg's stance weight is up, its ankle keeps the world position
+// it had when the foot was planted, held with the same two-bone IK the cycle uses (solveTwoBoneIK), so
+// planted feet stop skating sideways on curves. The correction is capped (maxOffset, world units): past it
+// the anchor follows the foot, so a large turn reads as a small pivot instead of a stretched leg.
+// Presentation only: no simulation state; call reset() after a teleport or when the clip changes.
+struct BvhWalkStanceLock {
+    float maxOffset = 0.06f;         // world units
+    float plantAt = 0.5f, releaseAt = 0.05f;
+    std::array<bool, 2> planted{};
+    std::array<float3, 2> anchor{};
+    void reset() { planted = {}; anchor = {}; }
+    // `pose`: model-space pose of `model` (already sampled); `modelToWorld`: its placement this frame;
+    // `weight[leg]`: stance weight (bvhWalkStanceAt x walk blend weight). Returns the largest horizontal
+    // correction applied this frame (world units).
+    float apply(const Model& model, Pose& pose, const mat4& modelToWorld, const std::array<BvhWalkLeg, 2>& legs,
+                const std::array<float, 2>& weight) {
+        using namespace bvhcycle_detail;
+        const auto valid = [&](int n) { return n >= 0 && size_t(n) < model.nodes.size() && size_t(n) < pose.size(); };
+        std::vector<mat4> world; worldMatrices(model, pose, world);
+        const mat4 toModel = modelToWorld.inverse();
+        float largest = 0;
+        for (int side = 0; side < 2; ++side) {
+            const BvhWalkLeg& leg = legs[size_t(side)];
+            if (!valid(leg.hip) || !valid(leg.knee) || !valid(leg.ankle)) continue;
+            const float w = std::clamp(std::isfinite(weight[size_t(side)]) ? weight[size_t(side)] : 0.f, 0.f, 1.f);
+            const float3 ankleWorld = modelToWorld.transformPoint(world[size_t(leg.ankle)].transformPoint({}));
+            if (w <= releaseAt) { planted[size_t(side)] = false; continue; }
+            if (!planted[size_t(side)]) {
+                if (w < plantAt) continue;
+                planted[size_t(side)] = true; anchor[size_t(side)] = ankleWorld;
+            }
+            float3 d = anchor[size_t(side)] - ankleWorld; d.y = 0;
+            const float len = length(d);
+            if (len > maxOffset) {   // drag the anchor along: bounded correction
+                d = d * (maxOffset / len);
+                anchor[size_t(side)] = ankleWorld + d;
+            }
+            largest = std::max(largest, length(d) * w);
+            if (length(d) < 1e-6f) continue;
+            const float3 target = toModel.transformPoint(ankleWorld + d);
+            const float3 hip = world[size_t(leg.hip)].transformPoint({}), knee = world[size_t(leg.knee)].transformPoint({});
+            const float3 ankle = world[size_t(leg.ankle)].transformPoint({});
+            float3 bend = knee - (hip + ankle) * 0.5f;
+            const float legLength = length(knee - hip) + length(ankle - knee);
+            if (length(bend) < 1e-5f * (1.f + legLength)) bend = toModel.transformDir({0, 0, 1});
+            const float3 pole = knee + normalize(bend) * legLength;
+            const quat ankleQ = rotationOf(world[size_t(leg.ankle)]);
+            solveTwoBoneIK(model, pose, world, leg.hip, leg.knee, leg.ankle, target, pole, w);
+            const int parent = model.nodes[size_t(leg.ankle)].parent;
+            worldMatrices(model, pose, world);
+            if (valid(parent)) pose[size_t(leg.ankle)].r = qnormalize(inv(rotationOf(world[size_t(parent)])) * ankleQ);   // foot keeps its world orientation
+            worldMatrices(model, pose, world);
+        }
+        return largest;
+    }
+};
 
 } // namespace aiverse::render
