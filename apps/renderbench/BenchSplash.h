@@ -131,6 +131,8 @@ struct BenchSplash {
         // loading: every 8th frame; the fade: every frame; then 180 walking frames, every 3rd
         if(booting)captureFrame(d,phase,boot.loading()?8:1);
         else if(after<180){++after;captureFrame(d,phase,3);}
+        // AIVERSE_SPLASH_FRAMES_EVERY=<n>: keep recording the whole walk, every n-th frame (visual review of a tour).
+        else if(static const int walkEvery=[]{const char* e=std::getenv("AIVERSE_SPLASH_FRAMES_EVERY");return e?std::max(0,std::atoi(e)):0;}();walkEvery>0)captureFrame(d,phase,walkEvery);
         else if(readable&&!capturePending){d.setScreenReadable(false);readable=false;}
         if(!boot.booting()&&textReady){text.shutdown();textReady=false;}   // faded out: the overlay is gone
         (void)bench;
