@@ -37,5 +37,7 @@ void saveMaterialLibrary(Workspace& ws, const Json& lib, const std::string& what
 const std::vector<std::string>& materialKeys();
 // Problems of one material definition ("unknown key 'colour'", "metallic must be 0..1").
 std::vector<std::string> checkMaterial(const Json& m);
+// Subsurface parameter catalog and presets (engine/render/Subsurface.h) for MCP and Studio panels.
+Json subsurfaceCatalogJson();
 
 } // namespace aiverse::editor

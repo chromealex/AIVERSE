@@ -284,6 +284,7 @@ void Prisma::retireView(uint64_t id) {
         releaseRtView(it->second);
         rtViews_.erase(it);
     }
+    rtGovernors_.erase(id);
     requestedOutputSizes_.erase(id);
     adaptiveViews_.erase(id);
     viewQualityPolicies_.erase(id);
@@ -310,6 +311,7 @@ size_t Prisma::retireUnregisteredViews(
     append(viewManualExposure_);
     append(temporalViews_);
     append(rtViews_);
+    append(rtGovernors_);
     append(adaptiveViews_);
     append(viewQualityPolicies_);
     append(viewHistoryAdmissionRejected_);
@@ -611,6 +613,7 @@ void Prisma::shutdown() {
         view.denoise.forEach([&](gfx::TextureHandle& t) { release(t); });
     }
     rtViews_.clear();
+    rtGovernors_.clear();
     if (rtPass_) rtPass_->shutdown();
     rtPass_.reset();
     if (rtDenoise_) rtDenoise_->shutdown();
@@ -1742,6 +1745,8 @@ bool Prisma::smaaTextures() {
 bool Prisma::wantsRayTracedReflections() const {
     if (!dev_ || !enabled_ || !settings_.enabled || !dev_->info().rayTracing || !dev_->textureTableCaps().supported) return false;
     if (!hdrRequested()) return false;
+    // Device tier ceiling Off (weak mobile GPU): no TLAS, no specular G-buffer, SSR / raster as without the effect.
+    if (gfx::rayTracingTierFor(dev_->info().name, true, true) == gfx::RayTracingTier::Off) return false;
     for (const PrismaEffect* e : settings_.activeAt(quality_))
         if (e->type == PrismaType::RayTracedReflections && e->get("intensity") > 0) return true;
     return false;
@@ -2085,10 +2090,74 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         if (const PrismaEffect* rte = find(PrismaType::RayTracedReflections); rte && rte->get("intensity") > 0) {
             stats_.rtReason.clear();
             const auto fail = [&](std::string why) { stats_.rtReason = std::move(why); return false; };
+            // ---- Quality tiers (RtQualityGovernor): device ceiling (gfx::rayTracingTierFor) + load steps from this
+            // view's completed GPU timings. The governed copy of the effect replaces the authored one below; at
+            // level 0 on a Full device it is the authored effect (same plan, same frame).
+            PrismaEffect governed = *rte;
+            bool governorOff = false;
+            {
+                RtGovernorView& gv = rtGovernors_[viewId_];
+                const gfx::RayTracingTier ceiling =
+                    gfx::rayTracingTierFor(dev.info().name, dev.info().rayTracing, dev.textureTableCaps().supported);
+                RtReflectionSettings authored;
+                authored.full = rte->text == "full";
+                authored.resolutionScale = std::clamp(rte->get("resolutionScale"), 0.25f, 1.0f);
+                authored.bounces = int(std::clamp<long>(std::lround(rte->get("bounces")), 1L, 4L));
+                authored.denoiseIterations = int(std::lround(std::clamp(rte->get("denoiseIterations"), 0.0f, 5.0f)));
+                authored.samplesPerPixel = int(std::clamp<long>(std::lround(rte->get("samplesPerPixel")), 1L, 4L));
+                authored.maxRoughness = std::clamp(rte->get("maxRoughness"), 0.05f, 1.0f);
+                authored.shadowRays = rte->get("shadowRays") > 0.5f;
+                if (!gv.initialized || !(gv.authored == authored) || gv.ceiling != ceiling) {
+                    gv.governor.reset(authored, ceiling);
+                    gv.authored = authored;
+                    gv.ceiling = ceiling;
+                    gv.initialized = true;
+                }
+                if (rte->get("adaptive") > 0.5f) {
+                    if (auto t = scopedGpuTimings_.find(viewId_); t != scopedGpuTimings_.end() && t->second.sampleSequence != gv.lastSample) {
+                        gv.lastSample = t->second.sampleSequence;
+                        gv.governor.update(t->second.lastGpuMs, std::max(rte->get("gpuBudgetMs"), 1.0f));
+                    }
+                } else if (gv.governor.level() != 0) {
+                    gv.governor.reset(authored, ceiling);
+                }
+                const RtReflectionSettings& a = gv.governor.applied();
+                const auto set = [&](const char* name, float value) {
+                    const PrismaTypeDef& td = prismaType(PrismaType::RayTracedReflections);
+                    int off = 0;
+                    for (const auto& p : td.params) {
+                        if (std::string_view(p.name) == name) { governed.values[size_t(off)] = value; return; }
+                        off += p.kind == PrismaParamKind::Color ? 3 : p.kind == PrismaParamKind::Text ? 0 : 1;
+                    }
+                };
+                if (!(a == authored)) {   // only a changed level rewrites the effect
+                    governed.text = a.full ? "full" : "hybrid";
+                    set("resolutionScale", a.resolutionScale);
+                    set("bounces", float(a.bounces));
+                    set("denoiseIterations", float(a.denoiseIterations));
+                    set("samplesPerPixel", float(a.samplesPerPixel));
+                    set("maxRoughness", a.maxRoughness);
+                    set("shadowRays", a.shadowRays ? 1.0f : 0.0f);
+                }
+                governorOff = gv.governor.tier() == gfx::RayTracingTier::Off;
+                stats_.rtTierCeiling = gfx::rayTracingTierName(ceiling);
+                stats_.rtTier = gfx::rayTracingTierName(gv.governor.tier());
+                stats_.rtGovernorLevel = gv.governor.level();
+                stats_.rtGovernorChanges = gv.governor.changes();
+                stats_.rtGovernorGpuMs = gv.governor.smoothedMs();
+                stats_.rtQualityPreset = rtReflectionQualityName(int(std::lround(rte->get("quality"))));
+                stats_.rtAppliedScale = a.resolutionScale;
+                stats_.rtAppliedMaxRoughness = a.maxRoughness;
+                stats_.rtAppliedIterations = a.denoiseIterations;
+                stats_.rtAppliedShadowRays = a.shadowRays;
+            }
+            rte = &governed;
             const auto encode = [&]() -> bool {
                 if (!hdrFrame_) return fail("needs an HDR frame");
                 if (!dev.info().rayTracing) return fail("device has no ray tracing");
                 if (!dev.textureTableCaps().supported) return fail("bindless texture tables unavailable");
+                if (governorOff) return fail(stats_.rtTierCeiling == "off" ? "quality tier off on this device (SSR / raster)"
+                                                                          : "quality governor stepped down to off (SSR / raster)");
                 if (!rtFrameFresh_ || !rtFrame_) return fail("no ray tracing scene published this frame (Renderer3D::render with this post chain)");
                 const RtFrameResources& rf = *rtFrame_;
                 stats_.rtInstances = rf.instanceCount;
@@ -2174,6 +2243,21 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 view.ssrFallback = ssrFallback && ssrHit.valid();
                 view.bounces = plan.bounces;
                 view.bounceMaxRoughness = plan.bounceMaxRoughness;
+                view.glass = plan.glass;
+                view.glassLayers = plan.glassLayers;
+                view.glassTint = std::clamp(rte->get("glassTint"), 0.0f, 1.0f);
+                // AO at hits: radius 0 = the scene's ambientOcclusion radius (the raster SSAO it stands in for), else 1.
+                if (rte->get("hitAo") > 0.5f) {
+                    view.hitAoRays = int(std::lround(std::clamp(rte->get("hitAoRays"), 1.0f, 2.0f)));
+                    float radius = rte->get("hitAoRadius");
+                    if (!(radius > 0.0f)) {
+                        const PrismaEffect* ssao = find(PrismaType::AmbientOcclusion);
+                        radius = ssao && ssao->get("intensity") > 0 ? ssao->get("radius") : 1.0f;
+                    }
+                    view.hitAoRadius = radius;
+                    view.hitAoStrength = std::clamp(rte->get("hitAoStrength"), 0.0f, 4.0f);
+                }
+                view.lumaLights = rte->get("lumaLights") > 0.5f;
                 view.frameIndex = v.frame;
                 const Lighting& L = f.lighting;
                 view.sunDir[0] = L.sunDir.x; view.sunDir[1] = L.sunDir.y; view.sunDir[2] = L.sunDir.z;
@@ -2194,6 +2278,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 targets.depth = depthTex; targets.surfaceGbuffer = surfaceGBuffer_; targets.ssrHit = ssrHit;
                 targets.reflection = v.reflection; targets.aux = v.aux;
                 if (!rtPass_->dispatch(rf, view, targets)) return fail(rtPass_->lastError());
+                stats_.rtGlass = view.glass;
+                stats_.rtHitAo = view.hitAoRays > 0;
+                stats_.rtLumaLights = rtPass_->lumaLightCount();
                 // Measured path statistics (aux.w = ray segments per sample): async diagnostic readback of
                 // the aux image every 30 frames per Prisma, never waits on the GPU; the report shows the last one.
                 if (!rtPathStats_) rtPathStats_ = std::make_shared<RtPathStats>();

@@ -1,6 +1,7 @@
 #include <map>
 #include "HumanMaterials.h"
 #include "HumanAppearance.h"
+#include "engine/render/Subsurface.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -277,6 +278,10 @@ render::Material humanMaterial(HumanSurface surface,const HumanDNA& dna,
             ?skinGraph(dna.skin):compactSkinGraph(dna.skin,quality);
         m.shading=render::ShadingModel::Skin;
         m.humanProfile={dna.skin.scatteringMm/6.0f,dna.skin.wetness};
+        // Skin scattering: the universal subsurface block, preset "skin" (engine/assets/materials/
+        // subsurface-presets.json) scaled by the authored scattering distance.
+        m.subsurface=render::scaledSubsurface(render::subsurfacePreset("skin"),
+            std::clamp(dna.skin.scatteringMm/6.0f,0.0f,1.0f));
         m.roughness=std::clamp(dna.skin.roughness-dna.skin.oiliness*0.23f,0.04f,1.0f);
         break;
     case HumanSurface::Iris:

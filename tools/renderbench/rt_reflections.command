@@ -16,6 +16,12 @@
 #   tools/renderbench/rt_reflections.command "" bounces         sweep, mode full: bounces 1 / 2 / 3; built-in
 #                                                               scene with a mirror wall behind the objects
 #   RT_SCENE_ARGS="--floor-roughness 0.4 --mirror-wall"        built-in scene options (scene generator)
+#   RT_QUALITY=low|medium|high|ultra RT_GLASS=1 RT_HIT_AO=1 ...  preset / glass layers / AO at hits (rt/shading-complete,
+#                                                               merged into RT_JSON like RT_BOUNCES)
+#   tools/renderbench/rt_reflections.command "" glass           sweep, mode full: glass off / on; built-in scene
+#                                                               with a glass cube (--glass)
+#   tools/renderbench/rt_reflections.command "" quality         sweep: quality low / medium / high / ultra
+#                                                               (mode from the preset), built-in scene with --glass
 # Modes rewrite only the scene's PRISMA effects (renderbench --rt-reflections): off = no SSR/RT,
 # ssr = screenSpaceReflections (surface G-buffer), hybrid = SSR + rayTracedReflections hybrid,
 # full = rayTracedReflections full. Captures + reports go to $OUT/captures (printed at the end);
@@ -46,23 +52,28 @@ echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) modes: $MODES"
 
 GEN=(); command -v ninja >/dev/null 2>&1 && GEN=(-G Ninja)
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then
-  cmake -S "$SRC" -B "$BUILD" "${GEN[@]}" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
+  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
     -DAIVERSE_BUILD_TESTS=ON || exit 1
 fi
-cmake --build "$BUILD" --config Release --target aiverse_renderbench aiverse_rt_reflections_params_test || exit 1
+cmake --build "$BUILD" --config Release --target aiverse_renderbench || exit 1
+# The test target exists only where glslang/Vulkan tests are configured (not on a plain macOS build).
+cmake --build "$BUILD" --config Release --target aiverse_rt_reflections_params_test >/dev/null 2>&1 || echo "(aiverse_rt_reflections_params_test not built here - skipped)"
 BENCH="$BUILD/aiverse_renderbench"; [ -x "$BENCH" ] || BENCH="$BUILD/Release/aiverse_renderbench"
 PARAMS="$BUILD/aiverse_rt_reflections_params_test"; [ -x "$PARAMS" ] || PARAMS="$BUILD/Release/aiverse_rt_reflections_params_test"
 "$PARAMS" 2>&1 | tail -1 || true
 
 # Runs: "name rtmode json". Sweeps (denoise / bounces) are mode full with per-run parameters.
 merge_json() {   # merge_json '<base json>' '<extra json>' -> merged object (RT_BOUNCES / RT_DENOISE applied last)
-  python3 - "$1" "$2" "${RT_BOUNCES:-}" "${RT_DENOISE:-}" <<'PY'
+  python3 - "$1" "$2" "${RT_BOUNCES:-}" "${RT_DENOISE:-}" "${RT_QUALITY:-}" "${RT_GLASS:-}" "${RT_HIT_AO:-}" <<'PY'
 import json, sys
 o = {}
 for t in sys.argv[1:3]:
     if t.strip(): o.update(json.loads(t))
 if sys.argv[3]: o["bounces"] = int(sys.argv[3])
 if sys.argv[4]: o["denoise"] = sys.argv[4] not in ("0", "false", "off")
+if sys.argv[5]: o["quality"] = sys.argv[5]
+if sys.argv[6]: o["glass"] = sys.argv[6] not in ("0", "false", "off")
+if sys.argv[7]: o["hitAo"] = sys.argv[7] not in ("0", "false", "off")
 print(json.dumps(o))
 PY
 }
@@ -76,6 +87,13 @@ case "$MODES" in
   bounces)
     [ -z "$SCENE_ARGS" ] && SCENE_ARGS="--mirror-wall"
     RUNS=("full-b1 full {\"bounces\":1}" "full-b2 full {\"bounces\":2}" "full-b3 full {\"bounces\":3}") ;;
+  glass)
+    [ -z "$SCENE_ARGS" ] && SCENE_ARGS="--glass"
+    RUNS=("full-noglass full {\"glass\":false}" "full-glass full {\"glass\":true}") ;;
+  quality)
+    [ -z "$SCENE_ARGS" ] && SCENE_ARGS="--glass"
+    RUNS=("q-low hybrid {\"quality\":\"low\"}" "q-medium hybrid {\"quality\":\"medium\"}"
+          "q-high hybrid {\"quality\":\"high\"}" "q-ultra full {\"quality\":\"ultra\"}") ;;
   *) for mode in $MODES; do RUNS+=("$mode $mode {}"); done ;;
 esac
 if [ -z "$SCENE_IN" ]; then   # built-in scene (procedural glTF, no external assets)
@@ -117,11 +135,14 @@ if mode in ("hybrid", "full"):
           f" rays/traced px: {rt.get('raysPerTracedPixel')} traced share: {rt.get('tracedShare')}"
           f" | denoise: {rt.get('denoise')} iterations: {rt.get('denoiseIterations')} passes: {rt.get('denoisePasses')}"
           f" reason: '{rt.get('denoiseReason', '')}'")
+    print(f"    glass: {rt.get('glass')} hitAo: {rt.get('hitAo')} luma lights: {rt.get('lumaLights')}"
+          f" | quality: '{rt.get('quality', '')}' tier: {rt.get('tier')} (ceiling {rt.get('tierCeiling')})"
+          f" governor level: {rt.get('governorLevel')} scale: {rt.get('appliedResolutionScale')}")
 ok = bool(r.get("complete")) and (mode in ("off", "ssr") or bool(rt.get("traced")))
 sys.exit(0 if ok else 1)
 PY
 done
-python3 - "$CAP" "${NAMES[@]}" <<'PY' 2>/dev/null || true
+python3 - "$CAP" ${NAMES[@]+"${NAMES[@]}"} <<'PY' 2>/dev/null || true
 import os, sys
 from PIL import Image
 cap, names = sys.argv[1], sys.argv[2:]

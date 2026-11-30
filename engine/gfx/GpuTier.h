@@ -15,4 +15,24 @@ inline bool isWeakMobileGpu(const std::string& name) {
     return false;
 }
 
+// Mobile GPU families (phones / tablets): ray tracing there runs at most as the hybrid tier.
+inline bool isMobileGpu(const std::string& name) {
+    for (const char* mobile : {"Adreno", "Mali", "PowerVR", "Xclipse", "Immortalis", "Apple A"})
+        if (name.find(mobile) != std::string::npos) return true;
+    return false;
+}
+
+// Ray-traced reflection tiers (PRISMA rayTracedReflections, RtQualityGovernor): Off = SSR / raster only,
+// Hybrid = SSR first and rays where it misses, Full = rays for every eligible pixel.
+// Ceiling per device: no ray tracing or no bindless tables, or a weak mobile GPU -> Off; another mobile GPU
+// -> Hybrid; everything else -> Full.
+enum class RayTracingTier : int { Off = 0, Hybrid = 1, Full = 2 };
+inline RayTracingTier rayTracingTierFor(const std::string& name, bool rayTracing, bool bindlessTables) {
+    if (!rayTracing || !bindlessTables || isWeakMobileGpu(name)) return RayTracingTier::Off;
+    return isMobileGpu(name) ? RayTracingTier::Hybrid : RayTracingTier::Full;
+}
+inline const char* rayTracingTierName(RayTracingTier t) {
+    return t == RayTracingTier::Full ? "full" : t == RayTracingTier::Hybrid ? "hybrid" : "off";
+}
+
 } // namespace aiverse::gfx

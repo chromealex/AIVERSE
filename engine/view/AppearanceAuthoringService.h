@@ -7,6 +7,7 @@
 #include "../render/AnimationAsset.h"
 #include "../render/AnimationGraph.h"
 #include "../render/graph/ShaderGraph.h"
+#include "../render/Subsurface.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -160,6 +161,10 @@ public:
             mt.uvScale={num(uv[0],1),num(uv[1],1)};
         if(const Json& uv=o["uvOffset"];uv.size()==2)
             mt.uvOffset={num(uv[0],0),num(uv[1],0)};
+        // Universal subsurface block: a preset name or {"preset", ...overrides} (docs/subsurface.md).
+        if(o.has("subsurface"))
+            render::applySubsurfaceJson(mt.subsurface,o["subsurface"],warn,
+                [&](const std::string& path){return texture(path);});
     }
 
     static std::shared_ptr<const render::AnimationGraph> compileGraph(

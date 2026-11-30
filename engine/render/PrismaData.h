@@ -165,9 +165,17 @@ SsrPlan ssrPlan(PrismaQuality tier);
 struct RtReflectionPlan {
     int width = 1, height = 1; bool hybrid = true; int samplesPerPixel = 1;
     int bounces = 1, requestedBounces = 1; float bounceMaxRoughness = 0.5f;
+    bool glass = false; int glassLayers = 4;     // transparent layers on the reflected rays (rt/shading-complete)
 };
 RtReflectionPlan rtReflectionPlan(const PrismaEffect& e, int sceneWidth, int sceneHeight,
                                   PrismaQuality tier = PrismaQuality::High);
+// rayTracedReflections quality presets (`"quality": "low|medium|high|ultra"`, stored as the number 1..4, 0 = custom):
+// a preset sets mode, resolutionScale, maxRoughness, samplesPerPixel, bounces, denoiseIterations, shadowRays, glass,
+// glassLayers, hitAo, hitAoRays; keys written next to it in the same JSON object win. Native code calls
+// applyRtReflectionQuality on an effect (all preset keys). Names: "" (custom), "low", "medium", "high", "ultra".
+bool parseRtReflectionQuality(const std::string& name, int& level);
+const char* rtReflectionQualityName(int level);
+void applyRtReflectionQuality(PrismaEffect& e, int level);
 // Lens flare ghosts / anamorphic streaks / halation work at size / div.
 struct FlarePlan { int div = 4; int blurPasses = 1; };
 FlarePlan flarePlan(PrismaQuality tier);

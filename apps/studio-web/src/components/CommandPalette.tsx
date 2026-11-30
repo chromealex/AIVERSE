@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, Box, Command, Folder, LayoutGrid, Search } from 'lucide-react';
-import { searchCommands, type CommandEntry, type CommandKind } from '../commandSearch';
+import { defaultActiveIndex, enterTarget, searchCommands, type CommandEntry, type CommandKind } from '../commandSearch';
 import './CommandPalette.css';
 
 const RECENT_KEY = 'aiverse.studio.palette.recent';
@@ -19,17 +19,20 @@ export default function CommandPalette({ entries, onClose, initial = '' }: {
 }) {
   const [query, setQuery] = useState(initial);
   const [recent, setRecent] = useState(readRecent);
-  const [active, setActive] = useState(0);
+  // Row the user moved to (arrows / pointer) for this query; otherwise the safe default row.
+  const [pick, setPick] = useState<{ query: string; index: number; key: boolean } | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
   const groups = useMemo(() => searchCommands(entries, query, recent), [entries, query, recent]);
   const flat = groups.flatMap(g => g.items);
+  const picked = pick !== null && pick.query === query;
+  const active = picked ? Math.min(pick.index, flat.length - 1) : defaultActiveIndex(flat, query);
+  const setActive = (index: number, key = true) => setPick({ query, index, key });
   useEffect(() => {
     const previous = document.activeElement;
     input.current?.focus();
     return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
   }, []);
-  useEffect(() => { setActive(0); }, [query]);
   useEffect(() => {
     list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [active]);
@@ -56,9 +59,9 @@ export default function CommandPalette({ entries, onClose, initial = '' }: {
           }
         }
         if (event.key === 'Escape') { event.preventDefault(); onClose(); }
-        else if (event.key === 'ArrowDown') { event.preventDefault(); setActive(a => Math.min(flat.length - 1, a + 1)); }
-        else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(a => Math.max(0, a - 1)); }
-        else if (event.key === 'Enter' && event.target === input.current) { event.preventDefault(); run(flat[active]); }
+        else if (event.key === 'ArrowDown') { event.preventDefault(); setActive(Math.min(flat.length - 1, active + 1)); }
+        else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(Math.max(0, active - 1)); }
+        else if (event.key === 'Enter' && event.target === input.current) { event.preventDefault(); run(enterTarget(flat, active, query, picked && pick.key)); }
       }}>
       <div className="command-palette__search">
         <Search size={17} aria-hidden="true"/>
@@ -80,7 +83,7 @@ export default function CommandPalette({ entries, onClose, initial = '' }: {
             const Icon = KIND_ICONS[entry.kind];
             return <div key={entry.id} id={'cmd-' + entry.id} role="option" aria-selected={i === active} aria-disabled={entry.disabled}
               data-active={i === active} className={'command-palette__item' + (entry.disabled ? ' is-disabled' : '')}
-              onMouseMove={() => setActive(i)} onClick={() => run(entry)}>
+              onMouseMove={() => { if (i !== active) setActive(i, false); }} onClick={() => run(entry)}>
               <span className="command-palette__icon" aria-hidden="true"><Icon size={15}/></span>
               <span className="command-palette__text"><b>{entry.title}</b>{entry.hint && <small>{entry.hint}</small>}</span>
               {entry.legacy && <span className="command-palette__legacy">legacy</span>}

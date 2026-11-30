@@ -4,7 +4,7 @@ import { WORKSPACES, WORKSPACE_INFO, workspaceDockTree, legacyWorkspace, readWor
 import { dockStacks, panelStack, STUDIO_PANELS, STUDIO_PANEL_TITLES } from '../src/nestedDock.ts';
 import { windowPanelGroups, PANEL_WINDOW_GROUP } from '../src/windowGroups.ts';
 import { LEGACY_WINDOWS_NOT_MIGRATED } from '../src/legacyWindows.ts';
-import { fuzzyScore, parseQuery, searchCommands } from '../src/commandSearch.ts';
+import { defaultActiveIndex, enterTarget, fuzzyScore, parseQuery, searchCommands } from '../src/commandSearch.ts';
 
 function memory() { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), m }; }
 
@@ -53,6 +53,48 @@ test('fuzzy search ranks prefix and word starts first', () => {
   assert.deepEqual(searchCommands(entries, '').map(g => g.kind), ['command', 'window'], 'entities/assets need a query');
   assert.deepEqual(searchCommands(entries, '@bar').flatMap(g => g.items.map(i => i.id)), ['e1']);
   assert.deepEqual(searchCommands(entries, '', ['e1']).find(g => g.kind === 'entity').items[0].id, 'e1');
+});
+
+test('Ctrl+K, Enter on an empty query never runs a destructive command (#236)', () => {
+  let deleted = 0;
+  const run = () => {};
+  // File / Edit leaf commands with a selection, in menu order, as App.tsx builds them.
+  const entries = [
+    { id: 'menu:file:open', kind: 'command', title: 'Open Project…', run },
+    { id: 'menu:file:saveas', kind: 'command', title: 'Save As…', run },
+    { id: 'menu:edit:undo', kind: 'command', title: 'Undo', disabled: true, run },
+    { id: 'menu:edit:dup', kind: 'command', title: 'Duplicate', run },
+    { id: 'menu:edit:del', kind: 'command', title: 'Delete', destructive: true, run: () => { deleted += 1; } },
+    { id: 'menu:edit:frameAll', kind: 'command', title: 'Frame All', run },
+  ];
+  const flatOf = (query, recent = []) => searchCommands(entries, query, recent).flatMap(g => g.items);
+  // Empty query: ties keep menu order (alphabetical would put Delete first); disabled rows sink.
+  assert.deepEqual(flatOf('').map(e => e.title), ['Open Project…', 'Save As…', 'Duplicate', 'Delete', 'Frame All', 'Undo']);
+  for (const query of ['', '>', '> ']) {
+    const flat = flatOf(query);
+    const active = defaultActiveIndex(flat, query);
+    assert.equal(flat[active].destructive, undefined, 'preselected row is not destructive for ' + JSON.stringify(query));
+    enterTarget(flat, active, query, false)?.run();
+  }
+  // Even when Delete is the most recent palette command and so first in the list.
+  const recentFlat = flatOf('', ['menu:edit:del']);
+  assert.equal(recentFlat[0].id, 'menu:edit:del');
+  const active = defaultActiveIndex(recentFlat, '');
+  assert.notEqual(recentFlat[active].id, 'menu:edit:del');
+  assert.equal(enterTarget(recentFlat, 0, '', false), undefined, 'a destructive row as default does not run');
+  assert.equal(deleted, 0);
+  // Only commands that are all destructive or disabled: nothing is preselected.
+  assert.equal(defaultActiveIndex([entries[4], entries[2]], ''), -1);
+  assert.equal(enterTarget([entries[4]], -1, '', false), undefined);
+  // An explicit arrow-key pick, or a typed query, still runs Delete.
+  assert.equal(enterTarget(recentFlat, 0, '', true).id, 'menu:edit:del');
+  const typed = flatOf('dele');
+  assert.equal(typed[defaultActiveIndex(typed, 'dele')].id, 'menu:edit:del');
+  assert.equal(enterTarget(typed, 0, 'dele', false).id, 'menu:edit:del');
+  // With text, ties still sort by title.
+  const tie = [{ id: 'b', kind: 'command', title: 'Frame B', run }, { id: 'a', kind: 'command', title: 'Frame A', run }];
+  assert.deepEqual(searchCommands(tie, 'frame')[0].items.map(e => e.id), ['a', 'b']);
+  assert.deepEqual(searchCommands(tie, '')[0].items.map(e => e.id), ['b', 'a']);
 });
 
 test('the Windows filter lists every panel while general search stays compact', () => {

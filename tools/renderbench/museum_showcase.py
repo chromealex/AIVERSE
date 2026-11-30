@@ -34,6 +34,8 @@ WITH_STRATA = "--no-strata" not in sys.argv[2:]
 # without ray tracing report the effect inactive and render exactly the scene without it.
 # shadowRays: the sun at reflection hits is occluded by a TLAS ray; without it every indoor hit is sunlit
 # (hall 4 floor: reflected walls ~9x the raster walls; with it 1.06x, lavapipe).
+# glass: the glass cases / panes appear in the floor reflections (rt/shading-complete); hitAo: reflected walls are
+# darkened at contacts like the SSAO-darkened raster walls (hall 4 with SSAO: 1.14 -> 1.05, lavapipe).
 WITH_RT = "--rt" in sys.argv[2:] or os.environ.get("AIVERSE_MUSEUM_RT", "") == "1"
 sys.argv = [sys.argv[0], str(OUT)]          # material_showcase reads its output folder from argv
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1080,7 +1082,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
                 {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
                  "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.1, "roughness": 0.25},
-            ] + ([{"type": "rayTracedReflections", "mode": "hybrid", "shadowRays": True}] if WITH_RT else []) + [
+            ] + ([{"type": "rayTracedReflections", "mode": "hybrid", "shadowRays": True, "glass": True, "hitAo": True}]
+                 if WITH_RT else []) + [
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
                 {"type": "temporalResolve", "minQuality": "high", "historyWeight": 0.88},
                 {"type": "colorGrade", "contrast": 1.1, "saturation": 1.08, "temperature": 0.02},

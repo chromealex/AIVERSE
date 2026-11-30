@@ -86,6 +86,12 @@ void test() {
         expect(std::string(render::shaders::kModelFS).find("human skin")!=std::string::npos &&
                std::string(render::shaders::kModelMSL).find("human BRDF lobes")!=std::string::npos,
                "GLSL/Metal human BRDF source missing");
+        // Skin scattering is the universal subsurface block (preset "skin" scaled by scatteringMm / 6).
+        expect(mat.skin.subsurface.preset=="skin" &&
+               mat.skin.subsurface.mode==render::SubsurfaceMode::Wrap &&
+               std::abs(mat.skin.subsurface.strength-0.65f*std::clamp(dna.skin.scatteringMm/6.0f,0.0f,1.0f))<1e-5f &&
+               mat.iris.subsurface.mode==render::SubsurfaceMode::None,
+               "VIVID skin does not use the universal subsurface block");
         render::Model modelA,modelB;
         const auto original=mat.skin;
         auto adjusted=original;

@@ -1,0 +1,6 @@
+[subsurface] perf none   : 3.32 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf foliage: 3.03 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf thin(old field): 3.99 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf none   : 2.73 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf foliage: 3.31 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)
+[subsurface] perf thin(old field): 4.19 ms/frame (64 leaves, 256x256, 4 lamps, GLES3 llvmpipe (LLVM 20.1.2, 256 bits) / OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5)

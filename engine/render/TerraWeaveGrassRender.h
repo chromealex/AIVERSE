@@ -5,6 +5,7 @@
 #include "engine/world/TerraWeaveGrassCover.h"
 #include "engine/world/TerraWeaveGrassSpecies.h"
 #include "engine/render/Model.h"
+#include "engine/render/Subsurface.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/TerraWeaveVertexWind.h"
 #include <algorithm>
@@ -138,7 +139,7 @@ inline std::unique_ptr<render::Model> makeMeadowGrassPatchModel(
     grass.doubleSided=true;
     grass.vertexColors=true;
     grass.castShadow=true;
-    grass.thinTransmission=.42f;
+    grass.subsurface=render::subsurfacePreset("grass"); // engine/assets/materials/subsurface-presets.json
     grass.shadowDiffusion=.08f;
     if(sway)grass.shaderGraph=canopyWindGraph();
     model->materials.push_back(grass);

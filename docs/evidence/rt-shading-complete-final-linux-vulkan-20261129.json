@@ -1,0 +1,10 @@
+{
+  "sha": "3fbac5acfbaa7dfb6d4bcce0b2d045d190d328aa",
+  "argv": [
+    "/home/claude/rbs.sh",
+    "bash /home/claude/shade/final.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/rt-shading-complete-final-linux-vulkan-20261129.log.txt",
+  "sha256": "f6eee3ef355312781c9b8cfecdc4bda2f75b62821e16cc7ea720ee4e5a609fe0"
+}

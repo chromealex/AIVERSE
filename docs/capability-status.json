@@ -946,7 +946,7 @@
     {
       "id": "G1",
       "area": "Отражения: SSR, боксовые пробы, аппаратные RT-отражения",
-      "scope": "PRISMA screenSpaceReflections на G-буфере поверхностей, боксовые reflection probes, rayTracedReflections (hybrid/full, ray query Vulkan + Metal, отскоки, денойзер) с освещением в точке попадания из растровых данных (light grid / per-pixel lights, dynamic GI, пробы, туман); цепочка RT -> SSR -> проба -> окружение; в TLAS скиннинг/морфы/запечённая анимация/VIVID (буферы позы + refit BLAS), чанки террейна, деревья (листва alpha-tested), трава по флагу rtFoliage, хук своих рендереров",
+      "scope": "PRISMA screenSpaceReflections на G-буфере поверхностей, боксовые reflection probes, rayTracedReflections (hybrid/full, ray query Vulkan + Metal, отскоки, денойзер) с освещением в точке попадания из растровых данных (light grid / per-pixel lights, dynamic GI, пробы, туман, теневые лучи ламп, LumaWeave, AO по TLAS); стекло до 4 слоёв и альфа-тест в отражениях; ступени Off/Hybrid/Full по GPU, авто-ограничение по времени GPU, пресеты quality; цепочка RT -> SSR -> проба -> окружение; в TLAS скиннинг/морфы/запечённая анимация/VIVID (буферы позы + refit BLAS), чанки террейна, деревья (листва alpha-tested), трава по флагу rtFoliage, хук своих рендереров",
       "acceptance": "Отражения совпадают по яркости с растровыми объектами в пределах ±15 %, на устройствах без RT кадр тот же, что без эффекта; проверено на Vulkan и Metal",
       "status": "partial",
       "libraries": [],
@@ -960,9 +960,11 @@
         "rt_terrain_vulkan",
         "rt_gbuffer_vulkan",
         "ssr_shader_compile",
-        "reflection_probes_unit"
+        "reflection_probes_unit",
+        "rt_shading_complete_vulkan",
+        "rt_quality_governor"
       ],
-      "gameReady": "В main с интеграцией integration/rt-20261129 (museum/ssr, museum/probes, rt/accel, rt/materials, rt/reflections, rt/denoise, освещение в точке попадания). Проверено только на Linux lavapipe (Vulkan, программный ray query). MSL (RT-ядро, денойзер, пробы, 4-выходной G-буфер) не компилировался: нужен первый прогон на Mac до релиза. Нет в попаданиях: кластеры LumaWeave, SH проб на объект, SSAO; в помещениях нужен shadowRays. rt/dynamic-geometry: персонажи (скиннинг, морфы, baked, VIVID), террейн RTS (грубый LOD, цвет вершин), деревья и трава (rtFoliage) в TLAS, проверено на lavapipe; MSL-ядро поз не компилировалось; baked-клипы и поток VIVID (только Metal) без GPU-теста.",
+      "gameReady": "В main с интеграцией integration/rt-20261129 (museum/ssr, museum/probes, rt/accel, rt/materials, rt/reflections, rt/denoise, освещение в точке попадания). Проверено только на Linux lavapipe (Vulkan, программный ray query). MSL (RT-ядро, денойзер, пробы, 4-выходной G-буфер) не компилировался: нужен первый прогон на Mac до релиза. Нет в попаданиях: SH проб на объект, локальный туман PRISMA; в помещениях нужен shadowRays. rt/shading-complete (ветка): стекло и прозрачные в отражениях (до 4 слоёв), альфа-тест, свет LumaWeave и AO в попадании (музей зал 4 с SSAO: RT/растр 1.05), теневые лучи ламп на Metal, ступени качества с гистерезисом и пресеты; MSL не компилировался; LumaWeave в попадании проверен пакетом без экранного прохода LumaWeave. rt/dynamic-geometry: персонажи (скиннинг, морфы, baked, VIVID), террейн RTS (грубый LOD, цвет вершин), деревья и трава (rtFoliage) в TLAS, проверено на lavapipe; MSL-ядро поз не компилировалось; baked-клипы и поток VIVID (только Metal) без GPU-теста.",
       "code": [
         "engine/render/RtReflections.h",
         "engine/render/RtReflectionShaders.h",
@@ -971,7 +973,36 @@
         "engine/render/RtDenoise.h",
         "engine/render/RtScene.h",
         "engine/render/RtDeform.h",
-        "engine/render/ReflectionProbes.h"
+        "engine/render/ReflectionProbes.h",
+        "engine/render/QualityGovernor.h",
+        "engine/gfx/GpuTier.h"
+      ]
+    },
+    {
+      "id": "G2",
+      "area": "Подповерхностное рассеяние и просвечивание материала (универсальный блок)",
+      "scope": "Блок subsurface в любом материале: режимы wrap / thin / volume, цвет, длина свободного пробега RGB, пропускание, оттенок, толщина и карта толщины, фазовая функция g, ior, лампы и сетка света, окружение и GI; пресеты в данных (foliage, grass, skin, wax, marble, jade, snow, ice, cloth_thin, paper, lampshade, plastic, fruit); glTF KHR_materials_diffuse_transmission / volume / transmission и extras.aiverseSubsurface; выходы Shader Graph subsurfaceColor / thickness / transmission; MCP material_subsurface_catalog, поля Studio; тот же код в RT-отражениях",
+      "acceptance": "Лист против солнца и против лампы светится цветом transmissionTint; толстый воск пропускает меньше тонкого; материалы без блока и старые поля дают кадр байт-в-байт как раньше; кожа VIVID через пресет skin без изменения кадра; GL и Vulkan; MSL синхронно",
+      "status": "partial",
+      "libraries": [],
+      "tests": [
+        "subsurface",
+        "subsurface_frame_gles3",
+        "subsurface_frame_vulkan",
+        "rt_material_tables",
+        "rt_shader_compile",
+        "vivid_human_appearance",
+        "terraweave_grass_meadow",
+        "view_appearance_authoring"
+      ],
+      "gameReady": "Ветка render/subsurface (не в main). Проверено на Linux: GLES3 llvmpipe и Vulkan lavapipe (включая RT ray query), прежние кадры байт-в-байт с main. MSL (растр и RT) не компилировался: нужен прогон на Mac. Карта толщины только через слот occlusion/MR; в RT толщина постоянная; производительность измерена только на программных растеризаторах.",
+      "code": [
+        "engine/render/SubsurfaceBlock.h",
+        "engine/render/Subsurface.h",
+        "engine/render/MaterialSubsurface.h",
+        "engine/render/SubsurfaceShaders.h",
+        "engine/assets/materials/subsurface-presets.json",
+        "engine/render/RtHitShading.h"
       ]
     }
   ],

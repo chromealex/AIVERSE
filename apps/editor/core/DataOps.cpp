@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -169,10 +170,15 @@ void registerDataOps(Workspace& ws) {
         [&ws](const Json& p) {
             if (ws.project.dir.empty()) throw std::runtime_error("no game is open (open_game)");
             const std::string target = p.getStr("target");
+            // the target goes unquoted into a shell command line: accept only the platforms in the schema
+            static const char* const kTargets[] = {"macos", "ios", "android", "web", "windows", "linux"};
+            if (std::find(std::begin(kTargets), std::end(kTargets), target) == std::end(kTargets))
+                throw std::runtime_error("'target' must be one of macos, ios, android, web, windows, linux (got '" + target + "')");
             const fs::path out = fs::path(ws.project.dir) / "Builds" / ".temp" / "estimate";   // hidden: not a finished build
             std::string cmd = "\"" + ws.buildTool + "\" --project \"" + ws.project.dir + "\" --engine \"" + ws.engineDir + "\" --target " + target +
                               " --estimate --out \"" + out.string() + "\" 2>&1";
 #if defined(_WIN32)
+            cmd = "\"" + cmd + "\"";   // cmd.exe strips the outer quotes of a command that starts with one
             FILE* pipe = _popen(cmd.c_str(), "r");
 #else
             FILE* pipe = popen(cmd.c_str(), "r");

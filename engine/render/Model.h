@@ -18,6 +18,7 @@
 #include "Math3D.h"
 #include "MaterialTechnique.h"
 #include "MaterialBlend.h"
+#include "SubsurfaceBlock.h"
 #include "TextureCodec.h"
 #include "GpuOwnedMemory.h"
 #include "graph/ShaderGraph.h"
@@ -74,6 +75,9 @@ struct Material {
     float3 sssColor{1, 1, 1};             // linear scattering tint
     float sssScale = 0.5f;                // wrap width and backlight falloff, [0,1]
     float sssThickness = 0;               // max transmitted path in world units; 0 keeps artistic backlight
+    // Universal subsurface / translucency block (Subsurface.h, docs/subsurface.md). mode None: the five
+    // fields above still apply as before (legacySubsurface); any other mode replaces them.
+    Subsurface subsurface;
     // Opt-in human BRDF parameters. Pbr/Unlit ignore these fields.
     // Skin: scattering/wetness; Eye: corneal IOR/tear film;
     // Hair: anisotropy/specular width.

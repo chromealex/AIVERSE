@@ -1,0 +1,9 @@
+{
+  "sha": "e62fd36f212c3aae1121dd37becc60b7c24ccca8",
+  "argv": [
+    "/home/claude/sss-gate.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/subsurface-linux-gate-20261130.log.txt",
+  "sha256": "7f0e6ffa605e75dd5a068de0839f7f8cf65c3b6de601f6fcf2b2ea77cda44318"
+}
