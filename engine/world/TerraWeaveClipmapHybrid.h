@@ -14,6 +14,8 @@ struct TerraWeaveClipmapDiagnosticScope {
     bool diagnosticScene=false;
     bool exclusiveTerrainPresentation=false;
     bool opaqueAndSunOnly=false; // no GI/RT/motion/capture/spot receiver requirements
+    bool certifiedSurfaceGroup=false; // host has also published matching cave volumes/rims
+    bool sparseOccupancyComplete=false; // this authoring roster covers ALL ground owners
 };
 
 enum class TerraWeaveClipmapDiagnosticResult:uint8_t {
@@ -68,6 +70,116 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
+}
+
+// Derive the actual current coverage of the existing sparse authoring
+// owner. Borrowed boundary spans are valid ONLY until the next terrain
+// mutation/publication. Never cache this roster across scene barriers.
+// Absence from the authoritative occupancy roster is empty only when
+// the host explicitly proves there is no other ground owner.
+inline std::optional<std::vector<render::GeometryClipmapCoverageTile>>
+extractTerraWeaveClipmapCoverage(const TerrainMutationCoordinator& terrain,
+        const SparseTerrainAuthoring& authoring,const render::GeometryClipmapHeightWindow& window,
+        render::GeometryClipmapHeightStamp stamp,uint32_t maxRoster=65536) {
+    using namespace render;
+    if(&authoring.heightSource()!=&terrain.clipmapHeightSource()||
+       authoring.chunkSizeMetres()!=terrain.terrainCellSizeMetres()||
+       !stamp.epoch||stamp!=window.stamp||stamp.revision!=terrain.soilRevision()||
+       !terrain.clipmapSurfaceGroupEligible()||!maxRoster||maxRoster>65536)
+        return std::nullopt;
+    validateGeometryClipmapHeightPlan(window.plan,kGeometryClipmapLimitCm);
+    const auto& outer=window.plan.levels[window.plan.count-1];
+    const int64_t span=int64_t(authoring.chunkSizeMetres())*100;
+    const int64_t x0=geometryClipmapFloorDiv(outer.originXcm,span)-1;
+    const int64_t z0=geometryClipmapFloorDiv(outer.originZcm,span)-1;
+    const int64_t x1=geometryClipmapFloorDiv(outer.originXcm+outer.extentCm-1,span)+1;
+    const int64_t z1=geometryClipmapFloorDiv(outer.originZcm+outer.extentCm-1,span)+1;
+    const uint64_t count=uint64_t(x1-x0+1)*uint64_t(z1-z0+1);
+    if(count>maxRoster)return std::nullopt;
+    std::vector<GeometryClipmapCoverageTile> out;
+    out.reserve(size_t(count));
+    for(int64_t x=x0;x<=x1;++x)for(int64_t z=z0;z<=z1;++z) {
+        GeometryClipmapCoverageTile t;
+        t.key={int32_t(x),int32_t(z)};t.stamp=stamp;
+        const world::Cell cell{t.key.x,0,t.key.z};
+        const auto* resident=terrain.clipmapResident(cell);
+        const bool occupied=authoring.contains(cell);
+        if(!occupied&&!resident) {
+            t.kind=GeometryClipmapSurfaceKind::Empty;t.ready=true;
+        }else if(occupied&&resident&&resident->resident()&&
+                 resident->revision()==stamp.revision&&resident->surfaceEpoch()==terrain.surfaceEpoch()) {
+            const auto& cert=resident->clipmapCertificate();
+            t.kind=cert.kind;t.ready=true;t.triangles=cert.triangles;t.drawCalls=cert.drawCalls;
+            for(size_t side=0;side<4;++side)t.edges[side]=cert.edges[side];
+        }
+        // Occupied but missing/stale, or an unexpected resident in an
+        // unoccupied authored cell: leave Unknown/unready, not Empty.
+        out.push_back(t);
+    }
+    return out;
+}
+
+// Same per-view ownership barrier as the stage-4 whole-rectangle route.
+// The block mask can leave protected tiles inside any ring. A certified
+// Caverns group is allowed only with an explicit host proof that its rim
+// and volume presentation is current and remains owned by Caverns.
+inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
+        TerrainMutationCoordinator& terrain,render::Renderer3D& renderer,
+        const std::shared_ptr<render::GeometryClipmapGpuRenderer>& gpu,
+        const render::GeometryClipmapGpuLease& view,
+        render::GeometryClipmapHeightStamp stamp,uint64_t coverageVersion,
+        std::span<const render::GeometryClipmapCoverageTile> roster,
+        TerraWeaveClipmapDiagnosticScope scope={},
+        render::GeometryClipmapMaskedSettings settings={},
+        TerrainPatchRenderOriginCm origin={},
+        gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8) {
+    const auto fallback=[&] {
+        terrain.draw(renderer,origin);
+        return TerraWeaveClipmapDiagnosticResult::Fallback;
+    };
+    if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||!scope.opaqueAndSunOnly||
+       !gpu||!gpu->owns(view)||!gpu->blockTemplates()||gpu->colourFormat()!=mainPassFormat||
+       gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
+       terrain.soilRevision()!=stamp.revision||terrain.pendingTiles()!=0||
+       !terrain.clipmapSurfaceGroupEligible()||
+       (terrain.surfaceEpoch()&&!scope.certifiedSurfaceGroup))
+        return fallback();
+    auto route=render::planGeometryClipmapMaskedCoverage(*gpu->blockTemplates(),
+        view->window,stamp,coverageVersion,int64_t(terrain.terrainCellSizeMetres())*100,
+        roster,[&](int64_t x,int64_t z){return terrain.clipmapHeightSource().sampleHeightCm(x,z);},
+        settings);
+    if(!route.selected())return fallback();
+    std::vector<world::Cell> suppress;
+    suppress.reserve(route.suppressed.size());
+    for(const auto& key:route.suppressed)suppress.push_back({key.x,0,key.z});
+    if(!terrain.canSuppressClipmapPresentation(suppress,stamp.revision,scope.certifiedSurfaceGroup))
+        return fallback();
+    const auto mask=std::make_shared<const render::GeometryClipmapMaskedPlan>(std::move(route));
+    if(!render::submitGeometryClipmapMaskedDiagnostic(renderer,gpu,view,mask,
+            {origin.x,origin.y,origin.z},mainPassFormat,true))
+        return fallback();
+    terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision,scope.certifiedSurfaceGroup);
+    return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
+}
+
+inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveSparseMaskedClipmapDiagnostic(
+        TerrainMutationCoordinator& terrain,const SparseTerrainAuthoring& authoring,
+        render::Renderer3D& renderer,
+        const std::shared_ptr<render::GeometryClipmapGpuRenderer>& gpu,
+        const render::GeometryClipmapGpuLease& view,
+        render::GeometryClipmapHeightStamp stamp,uint64_t coverageVersion,
+        TerraWeaveClipmapDiagnosticScope scope={},
+        render::GeometryClipmapMaskedSettings settings={},
+        TerrainPatchRenderOriginCm origin={},
+        gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8) {
+    if(scope.diagnosticScene&&scope.exclusiveTerrainPresentation&&scope.opaqueAndSunOnly&&
+       scope.sparseOccupancyComplete&&gpu&&gpu->owns(view)) {
+        auto roster=extractTerraWeaveClipmapCoverage(terrain,authoring,view->window,stamp);
+        if(roster)return drawTerraWeaveMaskedClipmapDiagnostic(terrain,renderer,gpu,view,
+            stamp,coverageVersion,*roster,scope,settings,origin,mainPassFormat);
+    }
+    terrain.draw(renderer,origin);
+    return TerraWeaveClipmapDiagnosticResult::Fallback;
 }
 
 } // namespace aiverse::terraweave
