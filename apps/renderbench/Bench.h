@@ -870,7 +870,7 @@ struct Bench {
          renderer.setModelReflectionsEnabled(options.profile=="full"&&!(m&&std::strcmp(m,"0")==0)&&(forced||config.getBool("modelReflections",true)));}
         // Walk mode: a model shader/pipeline first needed while walking compiles asynchronously (its draws wait a
         // few frames) instead of freezing the frame for seconds on a cold Metal compile (Renderer3D).
-        renderer.setAsyncPipelineCompiles(options.walk);d.setAsyncPipelineVariants(options.walk);
+        renderer.setAsyncPipelineCompiles(options.walk);d.setAsyncPipelineVariants(options.walk);luma.tolerateMissedCompose=options.walk;
         // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
         renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
         report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
@@ -1593,7 +1593,7 @@ struct Bench {
         report.set("lightingGeometryRevision",Json::number(int64_t(animatedGeometry.revision)));
         if(animatedGeometry.enabled)report.set("lightingCadence",Json::string("pose held until GI converges; submitted-frame timings exclude convergence-only updates"));
         report.set("animatedLightingCasters",Json::fromBool(animatedGeometry.enabled));
-        report.set("lumaComposedFrames",Json::number(int64_t(luma.composedFrames)));
+        report.set("lumaComposedFrames",Json::number(int64_t(luma.composedFrames)));report.set("lumaMissedComposeFrames",Json::number(int64_t(luma.missedComposeFrames)));
         report.set("movingLightFramesActive",Json::number(int64_t(movingFramesActive)));
         report.set("lumaClusterMaxCellLights",Json::number(int64_t(luma.clusterStats.maxCellLights)));
         report.set("lumaClusterOverflows",Json::number(int64_t(luma.clusterStats.overflows)));

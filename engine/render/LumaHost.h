@@ -178,9 +178,15 @@ struct LumaHost {
             published=true;
         }
     }
+    // Interactive hosts (pipelines compiled asynchronously on first use): a frame whose Luma receiver pipeline is
+    // still compiling is drawn without Luma and counted, instead of ending the program.
+    bool tolerateMissedCompose=false;size_t missedComposeFrames=0;
     void presented() {
         if(!enabled)return;
-        if(!pipeline->stats().composited)throw std::runtime_error("Luma did not compose the requested view");
+        if(!pipeline->stats().composited){
+            if(!tolerateMissedCompose)throw std::runtime_error("Luma did not compose the requested view");
+            ++missedComposeFrames;return;
+        }
         ++composedFrames;
     }
     bool shutdown(gfx::Device& d) {
