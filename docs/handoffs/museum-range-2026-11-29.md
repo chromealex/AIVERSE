@@ -161,5 +161,13 @@ Evidence: single-TU `g++ -fsyntax-only` of `apps/renderbench/main.cpp` with `AIV
 (no WALK: Box3D headers) passes; `bash -n demos/museum/run.command` passes. Windows CI and the Mac
 walk run: see the report / next entries. NOT RUN yet: Mac build and walk (Mac not connected).
 
-Next: Mac queue job — build, walk autopilot or camera into hall 6, expect
+Windows CI run 46380019477 (branch museum/windows-range at 6e1d4992c): success; MSVC build with
+`AIVERSE_BENCH_WALK/RANGE/VIVID/WITH_VULKAN`, museum-weapons.zip SHA-256 ok, `weapons 3/3` in
+`out/scene/weapons`, scene.json names `weapons/<file>.glb`, package `scene/weapons` 226.8 MB, smoke exit 1
+as expected. No GPU there: the walk itself (weapon import at runtime) is not exercised by CI.
+Generator check (Linux, stand-in files, `AIVERSE_MUSEUM_WEAPONS=weapons ... --no-strata`): scene.json
+names `weapons/akm.glb`, `weapons/fps_pistol_animations.glb`, `weapons/t77_handgun.glb`.
+
+Next: Mac queue job (prepared as `range-weapons-1.job`: build, fresh scene with weapons linked into
+scene/weapons, walk start behind the counter, capture) — expect
 `range: 3 weapon(s) resident` and a capture of the counter.
