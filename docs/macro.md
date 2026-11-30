@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 11 continuous normal-relief ray oracle and stable PBR texture gradients; native and visual acceptance pending.
+Status: Stage 12 explicit-height GPU relief shader and guarded ordinary PBR routing; native and visual acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -644,6 +644,38 @@ The continuous height oracle is CPU reference only: a runtime baked-height
 resource owned by the texture pipeline, GPU ray/coverage integration, signed
 recession/silhouette handling, multiple screen samples, STRATA/auxiliary
 parity and device verification remain pending.
+
+## Stage 12 — GPU explicit height relief
+
+`normalHeight` materials with Macro2/3 may use a separate analytic depth
+permutation (macroAppearance=3). Reuse the existing model-owned height
+texture (linear RGBA8 red channel, periodic chart, 2..512 texels per axis,
+matching the normal texture, resident full-resolution level zero).
+The existing RHI owns its lifetime. Slot tex13 is borrowed only if free;
+no additional mesh, allocation, readback or per-frame normal integration.
+A missing/unsupported resource, camera/pipeline failure or ineligible
+draw retries appearance-only then base PBR. The 112-byte U6 is unchanged,
+using grain.w for the maximum signed height in metres.
+
+`MacroReliefShaders.h` traverses at most 64 periodic bilinear texel cells
+per covered fragment and chooses the nearest positive root of the local
+quadratic before the eye. Traversal exhaustion returns the original
+surface. Source chart derivatives, footprint fade and depth tests are
+shared in spirit with the CPU reference; float shader precision is more
+conservative than the double oracle. Negative relief does not recess base
+depth or alter silhouette. Shading uses the authored normal map at the
+hit UV, not an extra rotation by the geometric height gradient. PBR map
+sampling uses the stable pre-hit derivatives and widened hit footprint.
+No grain pigment for the continuous-only permutation.
+
+The renderer admits only rigid opaque metric base-surface main-view draws
+on Metal/Vulkan/GL33/GLES3, excluding conflicting slots, reflection
+probes, graph/VT/GI/environment and unsupported depth/MRT permutations.
+Height texture identity and metric parameters participate in batching;
+the unsupported GPU ICB path is excluded. Device compilation and depth
+parity remain unverified. Automatic normal-derived GPU bake and
+composition with granular hits, multisample resolve, silhouette/auxiliary
+passes, STRATA parity and Studio/MCP remain pending.
 
 ## Verification
 
