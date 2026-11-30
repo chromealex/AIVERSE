@@ -119,7 +119,9 @@ struct WalkTree {
             for(auto& image:model.images){if(image.tex.valid())image.borrowedTexture=true;image.rgba.clear();}
         }
         auto& bark=model.materials[0];auto& leaf=model.materials[1];
-        bark.vertexColors=leaf.vertexColors=true;
+        // COLOR_0 carries the age tint here: a borrowed material with baked vertex/back-face AO
+        // (MeshOcclusion) would read the tint as occlusion, so those flags are cleared.
+        for(auto* m:{&bark,&leaf}){m->vertexColors=true;m->vertexOcclusion=false;m->backOcclusion=false;}
         for(int c=0;c<3;++c) {
             (&bark.baseColor.x)[c]*=terraweave::kArborBarkTintHeadroom[c];
             (&leaf.baseColor.x)[c]*=terraweave::kArborLeafTintHeadroom[c];
