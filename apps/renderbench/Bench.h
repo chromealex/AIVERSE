@@ -437,9 +437,9 @@ struct Bench {
         case 2:return float(st.baked.load())/float(std::max<size_t>(1,st.bakeTotal));
         case 6:{if(!model||st.uploaded)return st.uploaded?1.f:0.f;uint64_t total=0;for(const auto& img:model->images)total+=render::ModelUploadSlices::imageBytes(img);
                 return total?std::min(.95f,float(double(st.slices.uploadedBytes)/double(total))):0.f;}
-        case 7:{if(st.warmPhase==0)return .05f*streaming.residentShare()+.15f*std::max(streaming.settledShare(),
+        case 7:{if(st.warmPhase==0)return .05f*streaming.residentShare()+.2f*std::max(streaming.settledShare(),
                     st.shadersDone+st.shadersLeft>0?float(st.shadersDone)/float(st.shadersDone+st.shadersLeft):0.f);
-                if(st.warmPhase==1)return .2f+.5f*vivid.readiness();
+                if(st.warmPhase==1)return .25f+.45f*vivid.readiness();
                 if(st.warmPhase==2)return .7f+.2f*(st.shadersDone+st.shadersLeft>0?float(st.shadersDone)/float(st.shadersDone+st.shadersLeft):0.f);
                 return .9f+.1f*std::min(1.f,float(st.warmFrames)/12.f);}
         default:return 0;
