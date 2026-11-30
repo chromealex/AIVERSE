@@ -721,8 +721,13 @@ TextureHandle VulkanDevice::createTexture(const TextureDesc& d) {
         error_ = "Vulkan: R/RG render targets require matching pipeline color formats";
         return {};
     }
+    // Explicit, single-sample, one-level HDR scene image may be both
+    // colour attachment and compute storage. Keep other combined usages
+    // rejected until their own native format/usage contract is validated.
+    const bool hdrStorageTarget=d.storage&&d.renderTarget&&
+        d.format==PixelFormat::RGBA16F&&d.dimension==TextureDimension::Texture2D;
     if (d.storage && (!supportsStorageTexture(d.format,d.dimension) ||
-                      d.sampleCount!=1 || d.renderTarget || d.mipmaps ||
+                      d.sampleCount!=1 || (d.renderTarget&&!hdrStorageTarget) || d.mipmaps ||
                       d.compare || d.mipLevels>1 || d.levelCount>1)) {
         error_ = "Vulkan: unsupported storage image format, dimensions or usage";
         return {};
@@ -800,6 +805,16 @@ TextureHandle VulkanDevice::createTexture(const TextureDesc& d) {
                          VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     else if (d.renderTarget) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (d.storage) usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+    if(hdrStorageTarget||(d.renderTarget&&d.format==PixelFormat::RGBA32F)){
+        VkImageFormatProperties props{};
+        if(vkGetPhysicalDeviceImageFormatProperties(gpu_,t.vkFormat,VK_IMAGE_TYPE_2D,
+               VK_IMAGE_TILING_OPTIMAL,usage,0,&props)!=VK_SUCCESS||
+           d.dimension!=TextureDimension::Texture2D||d.sampleCount!=1||
+           uint32_t(d.width)>props.maxExtent.width||uint32_t(d.height)>props.maxExtent.height||
+           uint32_t(t.levels)>props.maxMipLevels||!(props.sampleCounts&VK_SAMPLE_COUNT_1_BIT)){
+            error_="Vulkan: unsupported exact float colour/storage target usage";return {};
+        }
+    }
     if (t.samples > 1) {
         // Multisampled images are transient render targets, not sampled RHI
         // textures. A matching single-sample resolve target is sampled later.
