@@ -148,6 +148,10 @@ int main(){
         assert(std::abs(decodeDerivedRelief(uint8_t(code>>8),uint8_t(code),bound)-h)<=bound/32767.f*.501f+1e-10f);
     }
 
+    for(uint32_t code=1;code<=65535;++code){
+        const auto h=decodeDerivedRelief(uint8_t(code>>8),uint8_t(code&255),bound);
+        assert(encodeDerivedRelief(h,bound)==code);
+    }
     Model bakedModel;
     bakedModel.images.resize(1);
     bakedModel.images[0].width=32;bakedModel.images[0].height=16;
@@ -191,6 +195,22 @@ int main(){
     stale=baked;stale.macro.maxDetail=1;
     assert(!heightReliefMaterialEnabled(stale));
     assert(!prepareNormalReliefImage(bakedModel,stale,&bakeError)&&!bakeError.empty());
+    assert(bakedModel.findImage(bakedModel.images[1].name)==-1);
+    Material badBinding;badBinding.baseTex=1;badBinding.normalTex=1;badBinding.graphTextures[0]=1;
+    assert(!resolveMaterialImage(bakedModel,badBinding,&Material::baseTex));
+    assert(!resolveMaterialImage(bakedModel,badBinding,&Material::normalTex));
+    assert(!resolvedGraphSourceTexture(bakedModel,badBinding,0).valid());
+
+    Model limited;limited.images.resize(1);limited.images[0].width=limited.images[0].height=2;
+    limited.images[0].rgba=flat(2,2);
+    Material tiny;tiny.normalTex=0;tiny.macro.mode=MaterialMode::Normal;
+    for(uint32_t i=0;i<maxDerivedReliefImages;++i){
+        tiny.normalScale=float(i)*.1f;
+        assert(prepareNormalReliefImage(limited,tiny));
+    }
+    tiny.normalScale=4.f;
+    assert(!prepareNormalReliefImage(limited,tiny)&&tiny.macroDerivedHeightTex==-1);
+    assert(limited.images.size()==size_t(maxDerivedReliefImages)+1);
 
     std::vector<std::string> warnings;
     auto model=importMaterial(R"({"normalTexture":{"index":0},"extras":{"aiverseMacro":{"version":1,"mode":"normal","tileMetres":[0.2,0.2]}}})",warnings);
