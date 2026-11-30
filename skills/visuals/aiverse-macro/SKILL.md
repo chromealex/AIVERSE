@@ -13,7 +13,8 @@ Use engine/render/Macro.h and the in-tree AIVERSE::macro target.
 Supply stable surface IDs, absolute lattice cell origins, immutable profiles
 and tangent frames relative to the owning render origin. Use sampleGrain
 for reference samples and planView for bounded per-pass region selection.
-The host owns the scene budget; regions are disjoint and aggregate fallback
+Use planScene for shared per-view root/node/region/cell budgets; the host owns
+expansion and GPU budgets. Regions are disjoint and aggregate fallback
 must retain base surface coverage. MACRO never modifies ECS gameplay state.
 Use GRANULAR for authoritative loose solids and TerraWeave for canonical soil;
 consume owner revisions rather than recreating their state. Renderer3D owns
