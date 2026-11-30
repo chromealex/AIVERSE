@@ -5,7 +5,7 @@
 // certify its diagnostic scope and matching main-pass format.
 #pragma once
 #include "engine/render/TerrainControlVirtualFeedback.h"
-#include "engine/render/Renderer3D.h"
+#include "engine/render/GeometryClipmapMacroReplay.h"
 
 namespace aiverse::render {
 
@@ -36,7 +36,8 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
             feedback.sceneWidth,feedback.sceneHeight,{},morphCells);
     // Keep both the owner and atlas lease alive through frame callback
     // execution. Do not retain these callbacks beyond Renderer3D's lifetime.
-    renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d) {
+    if(!registerGeometryClipmapMacroReplay(renderer,owner,view,{},material,origin,morphCells,colour))
+        renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d) {
         owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
                     GeometryClipmapGpuPass::Colour,morphCells,colour,material,
                     [&renderer]{renderer.bindCustomSunFrame();});
@@ -72,7 +73,8 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     if(feedback.session&&material&&material->virtualTexture)
         (void)feedback.session->captureNext(*owner,view,material,vp,origin,
             feedback.sceneWidth,feedback.sceneHeight,mask);
-    renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d){
+    if(!registerGeometryClipmapMacroReplay(renderer,owner,view,mask,material,origin,mask->morphCells,colour))
+        renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d){
         owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
                          GeometryClipmapGpuPass::Colour,colour,material,
                          [&renderer]{renderer.bindCustomSunFrame();});
