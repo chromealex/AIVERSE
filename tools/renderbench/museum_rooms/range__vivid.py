@@ -165,7 +165,9 @@ def build(hall, ctx):
         fu, fv = u + 0.232 * math.sin(math.radians(face)), v + 0.232 * math.cos(math.radians(face))
         world_face = [ctx.local(cu, 0, cv)[i] - ctx.local(u, 0, v)[i] for i in (0, 2)]
         yaw = math.degrees(math.atan2(world_face[0], world_face[1]))   # renderbench: model +Z = face
-        common = {"seed": edit["set"]["seed"], "expressions": True, "expressionPeriod": 22 + 3 * k, "yawDegrees": round(yaw, 3)}
+        common = {"seed": edit["set"]["seed"], "expressions": True, "expressionPeriod": 22 + 3 * k,
+                  # Museum faces stay calm: mild emotions at a third, alive idle (blinks, gaze, small drift).
+                  "expressionIntensity": 0.3, "subtleExpressions": True, "microMotion": 1.0, "lidRest": 0.12, "yawDegrees": round(yaw, 3)}
         if k < len(packages):
             # A MetaHuman standing on a low round pedestal; the procedural figure is its fallback.
             pkg = packages[k]

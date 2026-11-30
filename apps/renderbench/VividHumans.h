@@ -34,6 +34,7 @@
 #include "engine/character/vivid/CpuActorStream.h"
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
 #include "engine/character/vivid/HumanIdleFace.h"
+#include "engine/character/vivid/HumanHairFringe.h"
 #include "engine/character/vivid/HumanWalkPreview.h"
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/character/vivid/MorphBinding.h"
@@ -78,6 +79,7 @@ struct VividHumans {
         vivid::MorphBinding morphs;
         Json spec;                                 // mh_materials.json (or null)
         vivid::HumanAppearance specLook;           // roles and eye optics from the spec
+        int cardFringes=0;                         // blended soft-edge twins of the alpha-tested cards
         int specMatches=0,groomsAttached=0,cardsMasked=0,bodyHidden=0,cardsOriented=0;
         std::vector<int> roots;                    // semantic roots: the path carries their travel
         float unitScale=1;                         // model units -> metres
@@ -161,6 +163,10 @@ struct VividHumans {
     static void commonSetup(Human& h,const Json& e) {
         h.idle.seed=std::uint32_t(e.getInt("seed",1));h.idle.expressions=e.getBool("expressions",false);
         h.idle.expressionPeriod=float(e["expressionPeriod"].toDouble(24));
+        // Alive idle (natural blinks, micro-saccades, lid rest, small brow / mouth drift) unless switched off;
+        // "expressionIntensity" / "subtleExpressions" keep the emotion cycle mild.
+        h.idle.microMotion=float(e["microMotion"].toDouble(1));h.idle.lidRest=float(e["lidRest"].toDouble(0.12));
+        h.idle.expressionIntensity=float(e["expressionIntensity"].toDouble(0.85));h.idle.subtle=e.getBool("subtleExpressions",false);
         if(!h.idle.valid())throw std::runtime_error("vivid "+h.id+": invalid expression settings");
         h.walker=e.has("path");
         h.yaw=float(e["yawDegrees"].toDouble(0))*kTau/360;
@@ -229,16 +235,33 @@ struct VividHumans {
         pkg->cardsMasked=vivid::maskMetaHumanCards(m);         // stable alpha-tested cards (no per-frame sorting)
         pkg->bodyHidden=vivid::cullMetaHumanBodyUnderClothing(m); // body skin under garments cannot poke through
         pkg->cardsOriented=vivid::orientMetaHumanCardTangents(m); // strand tangents for the anisotropic hair lobes
+        prepareCardFringes(*pkg);
         pkg->rig=vivid::buildMetaHumanRig(m);                 // reads CPU morph deltas: before upload
         pkg->morphs=vivid::MorphBinding::compile(m,vivid::namedMorphRoutes(m));
         pkg->roots=semanticRoots(m);
         const float height=m.boundsMax.y-m.boundsMin.y;
         pkg->unitScale=height>20?0.01f:1.0f;                   // centimetre exports
         render::prepareModelUpload(m);                          // CPU half of the upload, on the worker
-        std::fprintf(stderr,"VIVID package %s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %zu nodes, height %.2f m\n",
+        std::fprintf(stderr,"VIVID package %s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %d card fringes, %zu nodes, height %.2f m\n",
                      file.c_str(),pkg->report.detected?"yes":"no",pkg->report.channelsFound.size(),pkg->morphs.routes(),
-                     int(pkg->report.hiddenMaterials.size()),m.nodes.size(),double(height*pkg->unitScale));
+                     int(pkg->report.hiddenMaterials.size()),pkg->cardFringes,m.nodes.size(),double(height*pkg->unitScale));
         return pkg;
+    }
+    // Hair / brow / beard / lash cards (adapter + spec roles): texture facts into the package look, then a
+    // blended soft-edge twin per card primitive (HumanHairFringe.h), armed per look in prepareImported.
+    static void prepareCardFringes(Package& pkg) {
+        auto& m=*pkg.model;
+        std::map<std::string,std::string> roles(pkg.report.materialRoles.begin(),pkg.report.materialRoles.end());
+        for(const auto& [k,role]:pkg.specLook.materials)roles[k]=role;
+        const auto role=[&](const std::string& name){const auto it=roles.find(name);return it==roles.end()?std::string():it->second;};
+        for(const auto& mat:m.materials) {
+            const auto r=role(mat.name);
+            if(r!="hair"&&r!="lashes")continue;
+            const auto t=vivid::inspectHumanCardTexture(m,mat);
+            if(r=="hair"&&t.attributeAtlas)pkg.specLook.values["hair.attributeAtlas"]=1;
+            if(r=="lashes"&&t.known&&t.opaque)pkg.specLook.values["lashes.procedural"]=1;
+        }
+        pkg.cardFringes=vivid::addHumanHairFringes(m,[&](const render::Material& mat){const auto r=role(mat.name);return r=="hair"||r=="lashes";});
     }
     static std::unique_ptr<Human> prepareImported(const Json& v,const Json& e,const std::string& sceneRoot,
                                                   std::map<std::string,std::shared_ptr<Package>>& packages) {
@@ -269,6 +292,7 @@ struct VividHumans {
         }
         vivid::applyHumanAppearance(work,h->look);
         (void)vivid::hideMetaHumanMaterials(work,pkg->report);
+        (void)vivid::syncHumanHairFringes(work.materials);   // soft card edges follow this human's look
         h->materials=std::move(work.materials);
         render::bindPose(m,h->bind);
         h->roots=pkg->roots;

@@ -49,7 +49,10 @@ inline MaterialUniforms packGpuPbrMaterialU2(const Material& mt,bool linearEmiss
         mu.emissive[0] = mt.emissive.x * mt.emissiveStrength; mu.emissive[1] = mt.emissive.y * mt.emissiveStrength; mu.emissive[2] = mt.emissive.z * mt.emissiveStrength;
         mu.emissive[3] = std::isfinite(mt.shadowDiffusion) ? std::clamp(mt.shadowDiffusion, 0.0f, 1.0f) : 0.0f;
         mu.pbr[0] = mt.metallic; mu.pbr[1] = mt.roughness; mu.pbr[2] = mt.normalScale; mu.pbr[3] = mt.occlusionStrength;
-        mu.misc[0] = mt.alpha == AlphaMode::Mask ? mt.alphaCutoff : 0.0f;
+        // Negative = coverage fringe: a blended material that draws only the soft coverage below its
+        // cutoff (the alpha-tested twin owns the rest; hair cards, vivid::addHumanHairFringes).
+        mu.misc[0] = mt.alpha == AlphaMode::Mask ? mt.alphaCutoff :
+            (mt.alpha == AlphaMode::Blend && mt.coverageFringe && mt.alphaCutoff > 0.0f ? -std::min(mt.alphaCutoff, 1.0f) : 0.0f);
         mu.misc[1] = float(int(mt.team)); mu.misc[2] = mt.teamStrength; mu.misc[3] = (mt.vertexColors ? 1.0f : 0.0f) + (mt.vertexOcclusion ? 2.0f : 0.0f) + (mt.vertexOcclusion && mt.backOcclusion ? 4.0f : 0.0f) + (linearEmissive?8.0f:0.0f) + (linearBaseColor?16.0f:0.0f)+(bc5Normal?32.0f:0.0f);
         mu.uv0[0] = mt.uvOffset.x; mu.uv0[1] = mt.uvOffset.y; mu.uv0[2] = mt.uvScale.x; mu.uv0[3] = mt.uvScale.y;
         mu.uv1[0] = mt.uvRotation;
@@ -59,9 +62,11 @@ inline MaterialUniforms packGpuPbrMaterialU2(const Material& mt,bool linearEmiss
             humanShading ? mt.humanProfile.x : mt.fixedShade.x;
         mu.uv1[3] = mt.shading == ShadingModel::Pbr ? std::clamp(mt.sssScale, 0.0f, 1.0f) :
             humanShading ? mt.humanProfile.y : mt.fixedShade.y;
-        mu.light[0] = mt.shading == ShadingModel::Pbr ? mt.sssColor.x : mt.fixedLight.x;
-        mu.light[1] = mt.shading == ShadingModel::Pbr ? mt.sssColor.y : mt.fixedLight.y;
-        mu.light[2] = mt.shading == ShadingModel::Pbr ? mt.sssColor.z : mt.fixedLight.z;
+        // VIVID skin reads sssColor as its diffusion profile: mean free path per channel in mm.
+        const bool sssProfile = mt.shading == ShadingModel::Pbr || mt.shading == ShadingModel::Skin;
+        mu.light[0] = sssProfile ? mt.sssColor.x : mt.fixedLight.x;
+        mu.light[1] = sssProfile ? mt.sssColor.y : mt.fixedLight.y;
+        mu.light[2] = sssProfile ? mt.sssColor.z : mt.fixedLight.z;
         // PBR light.w packs two independent features: integer part = thin
         // transmission quantised to 1/255, fraction = SSS max transmitted
         // world depth in [0,1) (0 keeps the artistic backlight).

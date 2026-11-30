@@ -423,6 +423,14 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 m.humanProfile={value("cloth.sheen"),value("cloth.sheenRoughness")};
             }
             if(skin) {
+                // Skin BRDF with the diffusion profile (model shader, GLSL/MSL): per-channel mean free path in
+                // mm (Jensen et al. 2001 ratios; melanin absorbs in the epidermis and shortens green/blue,
+                // haemoglobin absorbs green/blue in the dermis), shadow-map transmission through thin parts.
+                m.shading=render::ShadingModel::Skin;
+                m.humanProfile={value("skin.scatter"),value("skin.wetness")};
+                const float red=value("skin.scatterMm"),mel=value("skin.melanin"),hb=value("skin.hemoglobin");
+                m.sssColor={red,red*.3725f*(1-.35f*mel)*(1-.3f*hb),red*.1853f*(1-.5f*mel)*(1-.15f*hb)};
+                m.sssThickness=value("skin.transmission");
                 m.occlusionStrength=value("skin.cavity");
                 color=mix(g.color({.45f,.3f,.22f}),color,c(value("skin.texture")));
                 color=add(mul(sub(color,c(.18f)),c(value("skin.contrast"))),c(.18f));
@@ -461,7 +469,11 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             // Prepared companion atlas stores linear root position and strand seed
             // in sRGB-encoded R/G, coverage in A. No arbitrary UV-root guess.
             m.baseColor={1,1,1,m.baseColor.w};
-            const auto root=g.scalarOp("red",input),seed=g.scalarOp("green",input);
+            // MetaHuman attribute atlas (R = A = coverage, G = card depth, B = strand seed): no root channel;
+            // the depth darkens strands deep in the card (cheap self-shadowing / occlusion).
+            const bool atlas=value("hair.attributeAtlas")>.5f;
+            const auto root=atlas?c(1):g.scalarOp("red",input);
+            const auto seed=g.scalarOp(atlas?"blue":"green",input);
             const float mel=value("hair.melanin"),red=value("hair.redness");
             const auto pigment=g.color({std::exp(-4.6f*mel),std::exp(-6.f*mel)*(1-.55f*red),std::exp(-7.f*mel)*(1-.75f*red)});
             color=mul(pigment,rgb("hair.dyeR","hair.dyeG","hair.dyeB"));
@@ -473,6 +485,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),tips);
             const auto strands=g.binary("step",c(1.00001f-value("hair.highlights")),g.scalarOp("fract",mul(seed,c(7.13f))));
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),mul(strands,c(value("hair.highlightStrength"))));
+            if(atlas)color=mul(color,add(c(1.f-value("hair.depthShade")),mul(g.scalarOp("green",input),c(value("hair.depthShade")))));
             alpha=g.scalarOp("clamp",mul(alpha,c(value("hair.coverage"))));
             if(m.alpha==render::AlphaMode::Mask)m.alphaCutoff=value("hair.cutoff");
             // Anisotropic strand highlights along the vertex tangent (cards: orientMetaHumanCardTangents).
@@ -482,6 +495,12 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
         } else if(role=="lashes") {
             rough=value("lashes.roughness");
             alpha=g.scalarOp("clamp",mul(alpha,c(value("lashes.coverage"))));
+            // Lashes are strands: hair lobes, alpha-tested core (stable, depth-written) whose soft edge is the
+            // fringe twin (HumanHairFringe.h). +4: procedural lashes for lash cards without coverage.
+            m.shading=render::ShadingModel::Hair;
+            m.humanProfile={.2f+(value("lashes.procedural")>.5f?4.f:0.f),.6f};
+            m.alpha=render::AlphaMode::Mask;m.alphaCutoff=value("lashes.cutoff");m.transparent=false;
+            m.doubleSided=true;
         } else if(role=="eyes") {
             rough=value("eyes.roughness");
             m.shading=render::ShadingModel::Eye;

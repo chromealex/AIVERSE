@@ -330,6 +330,46 @@ namespace aiverse::render::shaders {
     "        ds += l_col[i].rgb * (a * (ndl * pow(max(dot(n, normalize(L + V)), 0.0), shin) * (shin + 8.0) * 0.04));\n" \
     "    }\n" \
     "    dd = max(dd, vec3(0.0));\n" \
+    "}\n" \
+    "/* Dominant (key) light at a point for shading models that need a light DIRECTION, not only the */\n" \
+    "/* summed irradiance (VIVID skin wrap / hair strand lobes): radiance-weighted mean direction of the */\n" \
+    "/* grid or classic point lights, shadowed like gridLight; lights behind the surface count too (back */\n" \
+    "/* light for transmission). Returns the summed radiance without the cosine; keyL = unit direction. */\n" \
+    "vec3 keyLight(vec3 wpos, vec3 n, out vec3 keyL) {\n" \
+    "    vec3 sum = vec3(0.0), dir = vec3(0.0); keyL = n;\n" \
+    "    if (l_gridSize.x > 0.0) {\n" \
+    "        vec3 cell = floor((wpos - l_gridOrigin.xyz) * l_gridOrigin.w);\n" \
+    "        if (cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x >= l_gridSize.x || cell.y >= l_gridSize.y || cell.z >= l_gridSize.z) return sum;\n" \
+    "        vec4 header = gridFetch(int(cell.x + l_gridSize.x * (cell.y + l_gridSize.y * cell.z)));\n" \
+    "        for (int i = 0; i < int(header.y); ++i) {\n" \
+    "            vec4 source = gridFetch(int(header.x) + i * 2);\n" \
+    "            vec3 delta = source.xyz - wpos;\n" \
+    "            float d2 = dot(delta, delta);\n" \
+    "            if (d2 >= source.w * source.w) continue;\n" \
+    "            vec3 L = delta * inversesqrt(max(d2, 1e-6));\n" \
+    "            float a = 1.0 - d2 / (source.w * source.w);\n" \
+    "            vec4 energy = gridFetch(int(header.x) + i * 2 + 1);\n" \
+    "            float emission = 1.0;\n" \
+    "            if(energy.w>0.0){ vec4 meta = gridFetch(int(energy.w)); if(meta.z>0.5) emission=max(dot(gridFetch(int(meta.w)).xyz,-L),0.0); }\n" \
+    "            if(emission<=0.0)continue;\n" \
+    "            float ndl = dot(n, L);\n" \
+    "            float visibility = gridVisibility(int(energy.w), -delta, ndl < 0.0 ? -n : n, max(abs(ndl), 0.05), 4);\n" \
+    "            vec3 radiance = energy.rgb * l_giPoint.rgb * (a * a / (1.0 + d2)) * visibility * emission;\n" \
+    "            sum += radiance; dir += L * dot(radiance, vec3(0.2126, 0.7152, 0.0722));\n" \
+    "        }\n" \
+    "    } else {\n" \
+    "        for (int i = 0; i < 8; ++i) {\n" \
+    "            if (i >= int(l_info.x)) break;\n" \
+    "            vec3 d = l_pos[i].xyz - wpos;\n" \
+    "            float d2 = dot(d, d);\n" \
+    "            float a = clamp(1.0 - d2 / (l_pos[i].w * l_pos[i].w), 0.0, 1.0); a *= a;\n" \
+    "            vec3 L = d * inversesqrt(max(d2, 1e-6));\n" \
+    "            if (l_spot[i].w > -1.5) { float sp = smoothstep(l_spot[i].w, l_col[i].w, dot(-L, l_spot[i].xyz)); a *= sp * sp; }\n" \
+    "            sum += l_col[i].rgb * a; dir += L * dot(l_col[i].rgb * a, vec3(0.2126, 0.7152, 0.0722));\n" \
+    "        }\n" \
+    "    }\n" \
+    "    if (dot(dir, dir) > 1e-12) keyL = normalize(dir);\n" \
+    "    return sum;\n" \
     "}\n"
 
 #define AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_LIGHTS_AT("U2", "tex1")
@@ -644,6 +684,44 @@ namespace aiverse::render::shaders {
     "        ds += l.col[i].rgb * (a * (ndl * pow(max(dot(n, normalize(L + V)), 0.0), shin) * (shin + 8.0) * 0.04));\n" \
     "    }\n" \
     "    dd = max(dd, float3(0.0));\n" \
+    "}\n" \
+    "/* Dominant (key) light, same as the GLSL keyLight: radiance-weighted direction, back lights included. */\n" \
+    "static float3 keyLight(constant LightU& l, texture2d<float> lm, float3 wpos, float3 n, thread float3& keyL) {\n" \
+    "    float3 sum = float3(0.0), dir = float3(0.0); keyL = n;\n" \
+    "    if (l.gridSize.x > 0.0) {\n" \
+    "        float3 cell = floor((wpos - l.gridOrigin.xyz) * l.gridOrigin.w);\n" \
+    "        if (cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x >= l.gridSize.x || cell.y >= l.gridSize.y || cell.z >= l.gridSize.z) return sum;\n" \
+    "        int width = int(l.gridSize.w);\n" \
+    "        float4 header = gridFetch(lm,int(cell.x + l.gridSize.x * (cell.y + l.gridSize.y * cell.z)),width);\n" \
+    "        for (int i = 0; i < int(header.y); ++i) {\n" \
+    "            float4 source = gridFetch(lm,int(header.x)+i*2,width);\n" \
+    "            float3 delta = source.xyz - wpos;\n" \
+    "            float d2 = dot(delta, delta);\n" \
+    "            if (d2 >= source.w * source.w) continue;\n" \
+    "            float3 L = delta * rsqrt(max(d2, 1e-6));\n" \
+    "            float a = 1.0 - d2 / (source.w * source.w);\n" \
+    "            float4 energy = gridFetch(lm,int(header.x)+i*2+1,width);\n" \
+    "            float emission = 1.0;\n" \
+    "            if(energy.w>0.0){ float4 meta = gridFetch(lm,int(energy.w),width); if(meta.z>0.5) emission=max(dot(gridFetch(lm,int(meta.w),width).xyz,-L),0.0); }\n" \
+    "            if(emission<=0.0)continue;\n" \
+    "            float ndl = dot(n, L);\n" \
+    "            float visibility = gridVisibility(lm,width,int(energy.w),-delta,ndl < 0.0 ? -n : n,max(abs(ndl),0.05),4);\n" \
+    "            float3 radiance = energy.rgb * l.giPoint.rgb * (a * a / (1.0 + d2)) * visibility * emission;\n" \
+    "            sum += radiance; dir += L * dot(radiance, float3(0.2126, 0.7152, 0.0722));\n" \
+    "        }\n" \
+    "    } else {\n" \
+    "        for (int i = 0; i < 8; ++i) {\n" \
+    "            if (i >= int(l.info.x)) break;\n" \
+    "            float3 d = l.pos[i].xyz - wpos;\n" \
+    "            float d2 = dot(d, d);\n" \
+    "            float a = clamp(1.0 - d2 / (l.pos[i].w * l.pos[i].w), 0.0, 1.0); a *= a;\n" \
+    "            float3 L = d * rsqrt(max(d2, 1e-6));\n" \
+    "            if (l.spot[i].w > -1.5) { float sp = smoothstep(l.spot[i].w, l.col[i].w, dot(-L, l.spot[i].xyz)); a *= sp * sp; }\n" \
+    "            sum += l.col[i].rgb * a; dir += L * dot(l.col[i].rgb * a, float3(0.2126, 0.7152, 0.0722));\n" \
+    "        }\n" \
+    "    }\n" \
+    "    if (dot(dir, dir) > 1e-12) keyL = normalize(dir);\n" \
+    "    return sum;\n" \
     "}\n"
 
 // Planar water reflection (lit shader only; REFL = reflection texture rendered mirrored and flipped
