@@ -12,6 +12,7 @@
     "docs/handoffs/macro-stage02-material-contract-2026-11-30.md",
     "docs/handoffs/macro-stage03-detail-levels-2026-11-30.md",
     "docs/handoffs/macro-stage04-normal-material-2026-11-30.md",
+    "docs/handoffs/macro-stage05-scene-surface-2026-11-30.md",
     "docs/macro.md",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
@@ -19,6 +20,8 @@
     "engine/render/MacroMaterialBlock.h",
     "engine/render/MacroNormal.cpp",
     "engine/render/MacroNormal.h",
+    "engine/render/MacroSurface.cpp",
+    "engine/render/MacroSurface.h",
     "engine/render/Model.h",
     "engine/render/ModelGltf.cpp",
     "engine/render/ModelMerge.cpp",
@@ -26,6 +29,7 @@
     "skills/visuals/aiverse-macro/SKILL.md",
     "tests/render/macro.cpp",
     "tests/render/macro_material.cpp",
+    "tests/render/macro_scene.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -37,7 +41,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 04 source: normal-first Material block, versioned glTF extras, bounded periodic height reconstruction, explicit height and normal-driven grain samples, tier caps. Actual RHI draw path pending.",
+      "note": "Stage 05 scene budget and bounded CPU surface geometry candidates in progress; actual renderer submission pending.",
       "evidence": []
     },
     "architecture": {
