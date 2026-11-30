@@ -10,7 +10,7 @@
 #include "MaterialSubsurface.h"
 #include "SubsurfaceShaders.h"
 #include "ModelShaders.h"
-#include "MacroAnalyticShaders.h"
+#include "MacroReliefShaders.h"
 #include "ModelVirtualTextureSampling.h"
 #include "ModelSamplingPolicy.h"
 #include "Animation.h"
@@ -531,13 +531,18 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // can still run there under its original admission policy.
     const bool macroBaseSurface=it.nodeIndex<it.model->nodes.size()&&
         it.model->nodes[it.nodeIndex].mesh==int(it.meshIndex);
-    const bool macroAnalytic=macroEligible&&allowMacroAnalytic&&it.rigid&&macroBaseSurface&&
+    const bool macroDepthEligible=macroEligible&&allowMacroAnalytic&&it.rigid&&macroBaseSurface&&
         !materialPalette&&!gbufferMrt&&!rtReflectionsFrame_&&!lightmap&&!probes&&
         !(it.flags&kDrawActorReveal)&&it.dissolve<=0&&
         (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan||
-         dev_->info().backend==gfx::Backend::GL33||dev_->info().backend==gfx::Backend::GLES3)&&
-        macro::analyticSurfaceEnabled(it.mat->macro);
-    const uint8_t macroAppearance=macroAnalytic?2:
+         dev_->info().backend==gfx::Backend::GL33||dev_->info().backend==gfx::Backend::GLES3);
+    const bool macroAnalytic=macroDepthEligible&&macro::analyticSurfaceEnabled(it.mat->macro);
+    // Height uses spare tex13 only in the non-probe ordinary PBR permutation.
+    // The existing Model owns and retires the image; no per-draw upload.
+    const bool macroHeight=macroDepthEligible&&!reflectionProbesBound()&&
+        dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots&&
+        macro::resolvedHeightReliefTexture(*it.model,*it.mat).valid();
+    const uint8_t macroAppearance=macroHeight?3:macroAnalytic?2:
         (macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
     if(macroApplied)*macroApplied=macroAppearance;
     if(environment&&(candidateGraph||availableVirtual||dynamicGi||lightmap||probes||materialCapture||matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<14)){
@@ -783,7 +788,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         }
         // Inject before MRT rewriting; the existing surface G-buffer still
         // receives the ordinary PBR normal/roughness and the refined colour.
-        if((macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl))||
+        if((macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl))||
+           (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl))||
            (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl))){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});
@@ -811,6 +817,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             graphTextureSlot+int(graph->textures.size()) : shadow ? 9 : 13);
         sd.textureSlots=std::max(sd.textureSlots,dynamicGi ? dynamicGiTextureSlot+1 : 0);
         if(environment)sd.textureSlots=std::max(sd.textureSlots,14);
+        if(macroAppearance==3)sd.textureSlots=std::max(sd.textureSlots,macro::heightReliefTextureSlots);
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
         sd.label = shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
@@ -2252,7 +2259,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // different geometry/LOD/flags. Admit depth changes only when every
     // member satisfies the same conservative rigid base-surface contract.
     bool analyticBatch=true;
-    if(phase==1&&macro::analyticSurfaceEnabled(it.mat->macro)){
+    if(phase==1&&(macro::analyticSurfaceEnabled(it.mat->macro)||macro::heightReliefProfileEnabled(it.mat->macro))){
         for(uint32_t n=0;n<count;++n){
             const auto& x=modelItems_[items[n]];
             if(!x.rigid||!x.model||x.nodeIndex>=x.model->nodes.size()||
@@ -2268,7 +2275,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch);
     // A missing optional analytical depth shader retries colour-only, then
     // the original base route. Never lose source coverage on shader failure.
-    if(!ph.valid()&&macroApplied==2)
+    if(!ph.valid()&&macroApplied>=2)
         ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,false);
     if(!ph.valid()&&macroApplied)
         ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,false,&macroApplied);
@@ -2285,11 +2292,15 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // Even if the model pipeline is already bound, another pass may have
     // changed the texture/uniform state. Always refresh this opt-in borrow.
     const Material& mt = *it.mat;
-    if(macroApplied==2){
+    if(macroApplied>=2){
         macro::AnalyticGpuParams params;
         const auto cameraView=cam_.view();
         const float3 toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
-        if(!macro::packAnalyticGpu(mt.macro,toward,cam_.ortho,clipDepthZeroToOne(),params))return false;
+        if(macroApplied==3){
+            const auto height=macro::resolvedHeightReliefTexture(*it.model,mt);
+            if(!height.valid()||!macro::packHeightReliefGpu(mt.macro,toward,cam_.ortho,clipDepthZeroToOne(),params))return false;
+            dev_->setTexture(macro::heightReliefTextureSlot,height);
+        }else if(!macro::packAnalyticGpu(mt.macro,toward,cam_.ortho,clipDepthZeroToOne(),params))return false;
         dev_->setUniforms(6,&params,sizeof(params));
     }else if(macroApplied==1){
         macro::AppearanceGpuParams params;
