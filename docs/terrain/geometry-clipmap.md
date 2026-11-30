@@ -1,11 +1,10 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 6a source implemented: diagnostic hybrid clipmap geometry,
-near/far categorical material controls, direct/VT PBR and feedback,
-bounded material-height displacement of the existing lattice, and
-read-only selected triangle source for MACRO integration. Production
-asset/scene/pass parity, actual MACRO raster integration, temporal
-transitions and native GPU acceptance remain pending.
+Status: stage 6b source integrated on integration/terraweave-macro-20261130:
+TerraWeave clipmap plus canonical MACRO histories, per-slot material profiles,
+normal-derived relief and screen-candidate reference, opt-in GPU procedural
+albedo. Actual native MACRO terrain point/analytic depth/replay, production
+scene/pass parity and hardware acceptance remain pending.
 
 ## Ownership
 
@@ -971,3 +970,98 @@ existing MACRO branch. Do not create a separate authored micro mesh.
 Adaptive subdivision, simultaneous corrected seam displacement,
 temporal snap continuity and macro/submicron local-coordinate precision,
 production asset import and scene/full-pass integration remain pending.
+
+## Stage 6b: canonical MACRO integration
+
+The isolated integration branch combines the actual MACRO implementation
+at bba314355cd7e0f4b2c716ac166838b8e4fba093 and the TerraWeave clipmap
+implementation at 3c8786c83463b05063d8c95a9959c278883232ea in a two-parent
+merge commit 126c8bdfd1c8b752626b63ce60d2555932161af6.
+The common ancestor is aa9a389d2ba9c6621df6f8abe200630080fcb143.
+All 59 TerraWeave changed paths were reconciled against the pinned MACRO
+tree. Four common-file insertions (CMakeLists, feature policy, devlog,
+Renderer3D.h) were retained alongside the MACRO changes. No change was
+made to either source branch or main. Further feature work on this
+integration must not assume either source branch has stopped advancing.
+
+TerrainControlMacroProfiles.h maps each optional stable terrain palette
+slot to the canonical macro::MaterialProfile, stable asset/chart domain
+key and optional immutable macro::NormalHeightTile. The existing
+material owner supplies these resources, with metric repeat matched to
+the terrain palette. bakeTerrainMacroRelief delegates to the canonical
+normal integration/explicit-height implementation at asset/import time;
+never solve a height tile on the frame/render thread. No duplicated
+profile schema, normal solver, grain generator, or persistent cloud.
+The host asset importer still needs to publish these profiles and baked
+tiles automatically.
+
+TerrainControlPbrAssets optionally retains a TerrainControlMacroPalette.
+prepareTerrainControlPbr validates matching assets/metric and prepares
+optional per-slot appearance parameters using macro::packAppearanceGpu.
+View detail cap 0 disables MACRO; 1..3 caps the material profiles.
+U5 is a 1552-byte uniform block (32 canonical 48-byte records and one
+16-byte chart offset). Procedural colour uses a fixed world X/Z chart,
+not wrapped material UV or camera-seeded randomness. Texture rotation
+and detiling still use the existing material path. The stable chart
+offset is relative to the current render origin; the canonical float
+precision floor fades unresolvable far-chart detail. This is not a
+submicron-precision world chart rebase system.
+
+GeometryClipmapMacroShaders.h composes the canonical macroRefineAlbedo
+GLSL/MSL function with the existing direct/VT PBR color fragments,
+including near/far and regular/transition variants. Only the canonical
+single-model U6 declaration is adapted to the terrain's per-slot U5
+binding (MSL buffer 6). No duplicate noise algorithm, texture slots,
+vertex geometry or fragment depth override. Apply appearance before
+the existing material blend/coarse fade and lighting. The actual
+GeometryClipmapGpuRenderer prepares, warms and binds these optional
+color variants and records macroAppearanceDraws. No change to depth
+or VT page feedback, and no new macro geometry buffer. Ordinary
+material publications keep their original shader permutations.
+Actual GLSL/MSL compilation and GPU visual acceptance remain open.
+
+TerrainControlMacroSampling.h is a bounded CPU reference adapter.
+makeTerrainMacroScreenGrid delegates to canonical ScreenGrid and
+makeScreenGrid, with actual target width/height, sample budget and
+profile/view detail cap. Defaults remain Macro1 one site per 2x2
+pixels, Macro2 one site/pixel, Macro3 2x2 sites/pixel. These are sample
+sites, not a second topology or a proof of GPU visible points.
+
+sampleTerrainMacroCandidate consumes a current geometry/material lease
+and an actual selected triangle from GeometryClipmapSurfaceSource.
+It projects through the original view, uses the canonical screen
+location and perspective triangle sampler, and resolves the actual
+near-control word at the interpolated position. The caller supplies
+actual linear base/normal/height texture samples from the same material
+asset publication. Mixed base/overlay fields and four detile anchors
+use the existing control transforms/hash/height-blend; inverse
+detile/authored rotations recover the terrain tangent frame. The
+canonical normal/height tile sampler, appearance evaluator and
+makeScreenPoint produce one ephemeral candidate with its screen
+footprint. Do not treat mixed/detiled materials as one texture UV.
+Reference sampling refuses far/unsupported routes. Base already
+displaced by stage 6a receives no second signed material-height offset.
+For a single granular flat chart at neutral rotation/scale, no detile,
+and no base displacement, the existing composite relief ray and grain
+appearance routines can generate an analytic candidate. Unsupported
+charts retain the bounded continuous candidate; native analytic depth
+or frontmost visibility is not certified. Per-sample CPU projection
+does not account for all ordinary scene occluders and is not an
+authorization to draw a new point or change scene depth.
+
+MACRO's actual selected-command replay currently blocks custom
+opaque/terrain submissions. This stage does not bypass that guard,
+register an incomplete replay, or claim a native terrain screen tile
+composition. Next stage 6c: supply exact custom opaque clipmap replay
+commands/provenance and native per-sample material/normal/relief
+variants to the canonical MACRO raster scheduler. Then validate real
+point/surfel/analytic coverage, shared depth, GI/SSR/temporal handling,
+asset import, large-world/submicron precision and performance.
+
+Verification: eight actual shader splice-anchor variants, canonical
+appearance function retained and no injected fragment depth, and 945
+independent viewport/tier/budget arithmetic cases. Extended native
+geometry_clipmap_gpu_contract source to link aiverse_macro and test
+canonical bake, grid, mixed material candidates, shader composition,
+U5 binding and unchanged depth. Native C++/CTest, shader compilation,
+catalog and real GPU acceptance NOT RUN (container GitHub DNS failure).
