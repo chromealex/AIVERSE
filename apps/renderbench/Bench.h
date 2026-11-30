@@ -387,7 +387,7 @@ struct Bench {
         StaticDiffuseField diffuseField;
         std::atomic<size_t> baked{0};size_t bakeTotal=1;
         render::ModelUploadSlices slices;bool uploaded=false;
-        int warmPhase=0,warmFrames=0,quietFrames=0,shadersLeft=0,shadersDone=0,shadersSeen=-1;Clock::time_point warmStart;
+        int warmPhase=0,warmFrames=0,quietFrames=0,shadersLeft=0,shadersDone=0,shadersSeen=-1;bool variantsSet=false;Clock::time_point warmStart;
         gfx::Device::PipelineBuildStats warmStats{};
         double stepMs[16]{};int stepFrames[16]{};
         double stepBegin[16]{},stepEnd[16]{};   // wall clock, seconds since process start
@@ -938,18 +938,25 @@ struct Bench {
             {auto scope=stalls.scope("init.settle");if(!streaming.settleStep(d,renderer,walkEye))return false;}
             st.warmPhase=1;std::fprintf(stderr,"[init] warm-up: halls around the spawn settled at +%.2f s\n",secondsSinceProcessStart());
         }
-        if(st.warmPhase==1) {
-            if(!vivid.cell.empty()) {
-                const auto* c=streaming.cells.find(vivid.cell);
-                if(c&&c->state!=scene::StreamingCellState::Unloaded&&!vivid.ready()){vivid.sync(d,true,false);return false;}
-            }
-            st.warmPhase=2;st.warmStart=Clock::now();st.warmStats=d.pipelineBuildStats();
-            {   // the pass variants this recipe renders (Luma receivers, SSR surface G-buffer): compiled now, not at first use
+        if(st.warmPhase==1) {   // VIVID humans of a wanted cell: prepared on workers, uploaded and warmed a slice per frame
+            if(!st.variantsSet) {   // the pass variants this recipe renders (Luma receivers, SSR surface G-buffer): compiled
+                st.variantsSet=true;st.warmStart=Clock::now();   // now (humans included), not at first use
                 auto v=renderer.pipelineWarmVariants();
                 if(config.has("luma")&&luma.enabled){v.materialCapture=true;v.surfaceCapture=true;}
                 for(const auto& e:config["postfx"]["effects"].items())if(e.getStr("type")=="screenSpaceReflections"&&e["surfaceGBuffer"].toDouble(0)>0)v.surfaceGBuffer=true;
                 renderer.setPipelineWarmVariants(v);
             }
+            // VividHumans::sync publishes a human only once its pipelines are no longer Pending; nothing draws
+            // under the screen in this phase, so the asynchronous compiler jobs are polled here (without it the
+            // humans waited forever: "Персонажи" hung at 82-89 %).
+            if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();
+            if(!vivid.cell.empty()) {
+                const auto* c=streaming.cells.find(vivid.cell);
+                const bool waiting=c&&c->state!=scene::StreamingCellState::Unloaded&&!vivid.ready();
+                if(waiting&&ms(st.warmStart,Clock::now())<45000){vivid.sync(d,true,false);return false;}
+                if(waiting)std::fprintf(stderr,"[init] warm-up: VIVID humans not ready after 45 s: they publish while walking\n");
+            }
+            st.warmPhase=2;st.warmStart=Clock::now();st.warmStats=d.pipelineBuildStats();
             std::fprintf(stderr,"[init] warm-up: VIVID humans ready at +%.2f s\n",secondsSinceProcessStart());
         }
         if(st.warmPhase==2) {   // pipelines of the resident models (asynchronous compiler jobs)
