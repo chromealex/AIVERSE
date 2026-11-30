@@ -42,6 +42,16 @@ TerrainControlSurface clipmapMaterial(uint slot,TerrainControlDecoded c,vec2 p,v
     float extent=max(abs(uv.x),abs(uv.y));
     float footprint=max(length(gx),length(gy));
     float farWeight=max(smoothstep(1024.0,2048.0,extent),smoothstep(1.0,4.0,footprint));
+    TerrainControlSurface s;
+    if(farWeight<1.0) {
+        s=terrainControlSampleMaterial(tex3,tex4,tex5,layers,anchor,uv,gx,gy,slot,c.noDetile);
+        vec2 axis=normalize(rows.xy);
+        // rows = [cos,-sin; sin,cos]. Undo authored UV rotation on the
+        // sampled tangent XY before mixing materials in the world frame.
+        s.normal.xy=vec2(axis.x*s.normal.x-axis.y*s.normal.y,
+                        axis.y*s.normal.x+axis.x*s.normal.y);
+        if(farWeight<=0.0)return s;
+    }
     TerrainControlSurface farSurface;
     vec4 a=textureLod(tex3,vec3(0.5,0.5,layers.x),u_materialParams.y);
     vec4 n=textureLod(tex4,vec3(0.5,0.5,layers.y),u_materialParams.z);
@@ -49,12 +59,6 @@ TerrainControlSurface clipmapMaterial(uint slot,TerrainControlDecoded c,vec2 p,v
     farSurface.height=textureLod(tex5,vec3(0.5,0.5,layers.z),u_materialParams.w).r;
     farSurface.normal=vec3(0.0,0.0,1.0);
     if(farWeight>=1.0)return farSurface;
-    TerrainControlSurface s=terrainControlSampleMaterial(tex3,tex4,tex5,layers,anchor,uv,gx,gy,slot,c.noDetile);
-    vec2 axis=normalize(rows.xy);
-    // rows = [cos,-sin; sin,cos]. Undo authored UV rotation on the
-    // sampled tangent XY before mixing materials in the world frame.
-    s.normal.xy=vec2(axis.x*s.normal.x-axis.y*s.normal.y,
-                    axis.y*s.normal.x+axis.x*s.normal.y);
     s.base=mix(s.base,farSurface.base,farWeight);s.ao=mix(s.ao,farSurface.ao,farWeight);
     s.roughness=mix(s.roughness,farSurface.roughness,farWeight);
     s.height=mix(s.height,farSurface.height,farWeight);
@@ -118,6 +122,14 @@ static TerrainControlSurface clipmapMaterial(constant U2& u,uint slot,TerrainCon
     float extent=max(abs(uv.x),abs(uv.y));
     float footprint=max(length(gx),length(gy));
     float farWeight=max(smoothstep(1024.0,2048.0,extent),smoothstep(1.0,4.0,footprint));
+    TerrainControlSurface s;
+    if(farWeight<1.0) {
+        s=terrainControlSampleMaterial(tex3,tex4,tex5,repeatSampler,layers,anchor,uv,gx,gy,slot,c.noDetile);
+        float2 axis=normalize(rows.xy);
+        s.normal.xy=float2(axis.x*s.normal.x-axis.y*s.normal.y,
+                          axis.y*s.normal.x+axis.x*s.normal.y);
+        if(farWeight<=0.0)return s;
+    }
     TerrainControlSurface farSurface;
     float4 a=tex3.sample(repeatSampler,float2(0.5),uint(layers.x),level(u.materialParams.y));
     float4 n=tex4.sample(repeatSampler,float2(0.5),uint(layers.y),level(u.materialParams.z));
@@ -125,10 +137,6 @@ static TerrainControlSurface clipmapMaterial(constant U2& u,uint slot,TerrainCon
     farSurface.height=tex5.sample(repeatSampler,float2(0.5),uint(layers.z),level(u.materialParams.w)).r;
     farSurface.normal=float3(0.0,0.0,1.0);
     if(farWeight>=1.0)return farSurface;
-    TerrainControlSurface s=terrainControlSampleMaterial(tex3,tex4,tex5,repeatSampler,layers,anchor,uv,gx,gy,slot,c.noDetile);
-    float2 axis=normalize(rows.xy);
-    s.normal.xy=float2(axis.x*s.normal.x-axis.y*s.normal.y,
-                      axis.y*s.normal.x+axis.x*s.normal.y);
     s.base=mix(s.base,farSurface.base,farWeight);s.ao=mix(s.ao,farSurface.ao,farWeight);
     s.roughness=mix(s.roughness,farSurface.roughness,farWeight);
     s.height=mix(s.height,farSurface.height,farWeight);
