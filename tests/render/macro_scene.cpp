@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroSurface.h"
+#include "engine/render/MacroReliefRay.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -65,6 +66,67 @@ int main(){
     tile.heights.resize(16);tile.normals.resize(16,{0,0,1});
     for(uint32_t y=0;y<4;++y)for(uint32_t x=0;x<4;++x)
         tile.heights[y*4+x]=(x==1||x==2)?.001f:-.001f;
+    // Exact periodic bilinear ray oracle. Positive relief may advance depth;
+    // negative relief and unresolved texels retain the base raster.
+    ReliefRay ray;ray.u=.375;ray.v=.375;
+    ReliefRayHit rh;
+    assert(intersectContinuousRelief(profile,tile,ray,rh)==ReliefRayStatus::Hit);
+    assert(near(float(rh.rayMetres),.001f)&&rh.visitedCells==1&&rh.visibility==1);
+    assert(near(rh.geometricNormal.z,1)&&near(rh.geometricNormal.x,0));
+    ray.u=-.625;ray.v=2.375;
+    ReliefRayHit periodicHit;
+    assert(intersectContinuousRelief(profile,tile,ray,periodicHit)==ReliefRayStatus::Hit);
+    assert(periodicHit.rayMetres==rh.rayMetres&&periodicHit.u==rh.u&&periodicHit.v==rh.v);
+    ray.u=.125;
+    assert(intersectContinuousRelief(profile,tile,ray,rh)==ReliefRayStatus::Miss);
+    ray.u=.3125;
+    assert(intersectContinuousRelief(profile,tile,ray,rh)==ReliefRayStatus::Hit);
+    assert(near(float(rh.rayMetres),.0005f)&&near(rh.geometricNormal.x,-.2f/std::sqrt(1.04f)));
+    ray.toward={.6f,0,.8f};
+    assert(intersectContinuousRelief(profile,tile,ray,rh)==ReliefRayStatus::Hit);
+    assert(near(float(rh.rayMetres),.0005f/(.8f-.6f*.2f)));
+    ray.toward={-.6f,0,.8f};
+    assert(intersectContinuousRelief(profile,tile,ray,rh)==ReliefRayStatus::Hit);
+    assert(near(float(rh.rayMetres),.0005f/(.8f+.6f*.2f)));
+    ray.toward={0,0,1};ray.u=.375;
+    ray.footprintMetres=.005;
+    assert(intersectContinuousRelief(profile,tile,ray,rh)==ReliefRayStatus::Hit);
+    assert(rh.visibility>0&&rh.visibility<1&&near(float(rh.rayMetres),.001f*rh.visibility));
+    ray.footprintMetres=.02;
+    assert(intersectContinuousRelief(profile,tile,ray,rh)==ReliefRayStatus::Miss);
+    ray.footprintMetres=0;ray.maxRayMetres=double(tile.heights[1]);
+    assert(intersectContinuousRelief(profile,tile,ray,rh)==ReliefRayStatus::Miss);
+    ray.maxRayMetres=1e6;
+    auto capped=profile;capped.maxDetail=1;
+    assert(intersectContinuousRelief(capped,tile,ray,rh)==ReliefRayStatus::Miss);
+    auto longRay=profile;longRay.maxDisplacementMetres=.02f;
+    ray.toward={.6f,0,.8f};ray.maxCells=1;
+    rh.rayMetres=7;
+    assert(intersectContinuousRelief(longRay,tile,ray,rh)==ReliefRayStatus::BudgetLimited&&rh.rayMetres==7);
+    ray.maxCells=64;
+    assert(intersectContinuousRelief(longRay,tile,ray,rh)==ReliefRayStatus::Hit);
+    ray.toward={0,0,2};rh.rayMetres=7;
+    assert(intersectContinuousRelief(profile,tile,ray,rh)==ReliefRayStatus::Invalid&&rh.rayMetres==7);
+    ray.toward={0,0,1};
+    auto invalidTile=tile;invalidTile.heights[5]=std::numeric_limits<float>::quiet_NaN();
+    assert(intersectContinuousRelief(profile,invalidTile,ray,rh)==ReliefRayStatus::Invalid&&rh.rayMetres==7);
+
+    // Nonzero bilinear mixed term: h(t)=.05+.1*(2*dir.x*t)^2.
+    MaterialProfile quadratic=profile;
+    quadratic.tileMetresU=quadratic.tileMetresV=1;quadratic.maxDisplacementMetres=.2f;
+    NormalHeightTile qt;qt.width=qt.height=2;
+    qt.heights={.05f,.05f,.05f,.15f};qt.normals.resize(4,{0,0,1});
+    ReliefRay qr;qr.u=qr.v=.25;qr.toward={std::sqrt(.18f),std::sqrt(.18f),.8f};
+    assert(intersectContinuousRelief(quadratic,qt,qr,rh)==ReliefRayStatus::Hit);
+    const double qa=.1*4*double(qr.toward.x)*qr.toward.y;
+    const double expected=.1/(.8+std::sqrt(.64-4*qa*.05));
+    assert(std::abs(rh.rayMetres-expected)<1e-6);
+    double root=0;
+    assert(relief_ray_detail::lastRoot(1,-1,.1875,0,1,1,root)&&std::abs(root-.75)<1e-12);
+    assert(relief_ray_detail::lastRoot(1,-1,.1875,0,1,.75,root)&&std::abs(root-.25)<1e-12);
+    // Explicit height shares the same geometry oracle, with its source contract.
+    quadratic.mode=MaterialMode::NormalHeight;quadratic.heightTex=0;qt.explicitHeight=true;
+    assert(intersectContinuousRelief(quadratic,qt,qr,rh)==ReliefRayStatus::Hit);
     Patch p=patch(55,4,0);
     assert(configureReliefPatch(profile,tile,p));
     assert(near(p.profile.cellMetres,.01f));
