@@ -3619,8 +3619,8 @@
           "id": "macro-microgeometry",
           "title": "MACRO: виртуальная микрогеометрия материалов",
           "titleEn": "MACRO: virtual material microgeometry",
-          "text": "Детерминированные зёрна, иерархический экранный LOD, бюджеты и привязка к поверхности; затем реальный RHI-рендер Metal/Vulkan, материалы, Studio и интеграция с GRANULAR и TerraWeave.",
-          "textEn": "Deterministic grains, hierarchical screen-space LOD, budgets and surface attachment; then actual Metal/Vulkan RHI rendering, materials, Studio and GRANULAR/TerraWeave integration."
+          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 11: CPU-эталон непрерывного рельефа из normal/height и устойчивые градиенты PBR; GPU-привязка рельефа, многосэмпловое покрытие, реальные Metal/Vulkan кадры, Studio и интеграция с GRANULAR/TerraWeave ещё не подтверждены.",
+          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 11: continuous normal/height relief CPU oracle and stable PBR gradients; GPU relief binding, multisample coverage, real Metal/Vulkan captures, Studio and GRANULAR/TerraWeave integration remain unverified."
         },
         {
           "status": "in-progress",
