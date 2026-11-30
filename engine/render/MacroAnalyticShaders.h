@@ -125,22 +125,25 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
             z=clamp(height*heightFade/grain.x,-total,total);
         }
         h=min(baseH,total-z);
-        if(h<=1e-6)continue;
+        if(h<=1e-6||z+h<=0.0)continue;
 #endif
         float ru=0.5*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
         float rv=ru*mix(shape.x,1.0,macroRandom(keys.x,c,4u));
         if(ru<=1e-6||rv<=1e-6)continue;
         vec3 radii=vec3(ru,rv,h);
-        vec3 q=vec3(-centre,-z)/radii,d=dir/radii;
+        float originRay=z/dir.z;
+        if(originRay>=maxRay)continue;
+        vec3 q=vec3(dir.xy*originRay-centre,0.0)/radii,d=dir/radii;
         float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0;
         float disc=b*b-a*c0;
         if(disc<0.0||a<=0.0)continue;
-        float t=(-b+sqrt(disc))/a;
+        float localT=(-b+sqrt(disc))/a;
+        float t=originRay+localT;
         if(!(t>best&&t<maxRay))continue;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(t*dir.z>total*1.000001)continue;
 #endif
-        vec3 l=q+d*t;
+        vec3 l=q+d*localT;
         vec3 n=normalize(l/radii);
         if(!macroFinite3(n)||n.z<0.0)continue;
         found=true;best=t;bestN=normalize(mix(vec3(0.0,0.0,1.0),n,fade));
@@ -320,22 +323,25 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
             z=clamp(height*heightFade/grain.x,-total,total);
         }
         h=min(baseH,total-z);
-        if(h<=1e-6f)continue;
+        if(h<=1e-6f||z+h<=0.0f)continue;
 #endif
         float ru=0.5f*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
         float rv=ru*mix(shape.x,1.0f,macroRandom(keys.x,c,4u));
         if(ru<=1e-6f||rv<=1e-6f)continue;
         float3 radii=float3(ru,rv,h);
-        float3 q=float3(-centre,-z)/radii,d=dir/radii;
+        float originRay=z/dir.z;
+        if(originRay>=maxRay)continue;
+        float3 q=float3(dir.xy*originRay-centre,0.0f)/radii,d=dir/radii;
         float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0f;
         float disc=b*b-a*c0;
         if(disc<0.0f||a<=0.0f)continue;
-        float t=(-b+sqrt(disc))/a;
+        float localT=(-b+sqrt(disc))/a;
+        float t=originRay+localT;
         if(!(t>best&&t<maxRay))continue;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(t*dir.z>total*1.000001f)continue;
 #endif
-        float3 l=q+d*t;
+        float3 l=q+d*localT;
         float3 n=normalize(l/radii);
         if(!macroFinite3(n)||n.z<0.0f)continue;
         found=true;best=t;bestN=normalize(mix(float3(0.0f,0.0f,1.0f),n,fade));
