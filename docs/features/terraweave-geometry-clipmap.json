@@ -22,92 +22,92 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Stage 1 topology and camera-plan source committed; revisioned GPU height cache, runtime draw, hybrid selection and authoring are pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Stage 1 uses separate presentation descriptors; TerraWeave/Earthworks remains authoritative. Runtime ownership and resource lifetime integration not yet verified.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "GeometryClipmapTemplates and planGeometryClipmap authored; native compilation and engine integration pending.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Existing aiverse-terraweave skill extended; catalog check not run.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Pending settings and diagnostics on canonical tools.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Pending actual Studio integration and visual acceptance.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Pending feature settings/diagnostics in Studio.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Pending project settings format; stage 1 changes no persisted data.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Pending assessment of material graph and displacement integration.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Fixed-capacity camera plan and reusable topology implemented; no frame time, draw, memory or GPU measurements.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Portable C++ source only; all native builds and RHI platforms unverified.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "No new dependencies in stage 1; full feature dependency verification pending.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Simulation unchanged; dedicated C++ CPU test source authored, not run.",
       "evidence": []
     },
     "examples": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Native API usage documented; runnable host/demo pending.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Independent JS topology check passed 25 variants; actual C++ compilation, CTest, native acceptance and evidence collector NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Stage 1 handoff committed; subsequent stages pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Stage 1 API and seam contract documented; complete feature docs pending.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "note": "Not ready: no actual GPU visual or web acceptance.",
       "evidence": []
     }
   },
