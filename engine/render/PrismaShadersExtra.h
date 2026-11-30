@@ -34,6 +34,21 @@ PF_FN float pxHash(vec2 p) {
 PF_FN float pxLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 )";
 
+// MACRO view-wide raster baseline: px.z = render-target Y orientation,
+// p0.xy = integer output extent, p0.z = exact integer rate (2 or 4).
+// Integer reads, not bilinear/approximate downsample. The full scene has
+// already been shaded/depth-tested at every high-resolution sample site.
+inline const char* kMacroBoxResolve = R"(
+    vec2 pixel = clamp(floor(TUV(s)*p0.xy),vec2(0.0),p0.xy-vec2(1.0));
+    vec2 origin = pixel*p0.z;
+    vec4 sum = vec4(0.0);
+    int rate = int(p0.z);
+    for(int y=0;y<4;++y)for(int x=0;x<4;++x) {
+        if(x<rate&&y<rate)sum+=FETCH0(origin+vec2(float(x),float(y)));
+    }
+    RETURN(sum/(p0.z*p0.z));
+)";
+
 // ---- Ambient occlusion buffer (size / div). TEX0 = scene device depth (full size).
 // p0 = (radius world, intensity, bias, power)
 // p1 = (directions, steps, maxDistance, maxPixels)
