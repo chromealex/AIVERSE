@@ -563,6 +563,10 @@ public:
     // Canonical history has sole ownership. The optional older
     // PrismaScreenLighting wrapper MUST skip its separate TAA when true.
     bool canonicalTemporalRequested() const;
+    void requestMacroTileComposition(bool enabled) override {
+        macroTileCompositionRequested_=enabled;macroTileCompositionTarget_={};
+    }
+    gfx::TextureHandle macroTileCompositionTarget() const override {return macroTileCompositionTarget_;}
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     bool wantsObjectMotionVectors() const override;
@@ -578,7 +582,9 @@ public:
     const std::string& lastError() const { return error_; }
 
 private:
-    struct Target { gfx::TextureHandle tex; int w = 0, h = 0; gfx::PixelFormat format = gfx::PixelFormat::RGBA8; };
+    struct Target { gfx::TextureHandle tex; int w = 0, h = 0; gfx::PixelFormat format = gfx::PixelFormat::RGBA8;
+        bool macroStorageAttempted=false,macroStorage=false;
+    };
     struct Sized {                         // targets for one output size (editor: Scene + Game views)
         int w = 0, h = 0;
         uint64_t lastUse = 0;
@@ -787,6 +793,8 @@ private:
     uint64_t macroRasterBudget_=macro::maxRasterSampleBudget,macroRasterView_=0;
     macro::RasterSamplingPlan macroRasterPlan_{};
     bool macroRasterSceneReady_=false;
+    bool macroTileCompositionRequested_=false;
+    gfx::TextureHandle macroTileCompositionTarget_{};
     CameraInputs compositorInputs_{};
     uint64_t compositorInputFence_ = 0, compositorInputView_ = 0;
     uint64_t viewId_ = 0;
