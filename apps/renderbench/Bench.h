@@ -22,6 +22,7 @@
 #include "engine/character/vivid/HumanStudioLighting.h"
 #endif
 #include <optional>
+#include <cctype>
 #ifdef AIVERSE_BENCH_RANGE
 #include "WalkRange.h"   // hall 6 shooting range (walk mode)
 #endif
@@ -56,7 +57,7 @@ struct Options {
     std::string tourPath; float tourStart=0;
     std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
-    std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
+    std::string captureSequence, captureEach; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // Ray tracing (any scene): --rt-scene 1 builds the TLAS, --rt-debug <view> shows it
     // (instance|distance|mask|primitive). Override the scene key "rayTracing".
@@ -80,7 +81,7 @@ struct Options {
             else if(k=="--capture")o.capture=v;else if(k=="--warmup")o.warmup=std::stoi(v);
             else if(k=="--preview-seconds")o.previewSeconds=std::stof(v);else if(k=="--motion-speed")o.motionSpeed=std::stof(v);
             else if(k=="--sequence")o.captureSequence=v;else if(k=="--motion-yaw")o.motionYaw=std::stof(v);else if(k=="--freeze-time")o.freezeTime=std::stof(v);
-            else if(k=="--video")o.videoDir=v;else if(k=="--video-fps")o.videoFps=std::stof(v);
+            else if(k=="--capture-each")o.captureEach=v;else if(k=="--video")o.videoDir=v;else if(k=="--video-fps")o.videoFps=std::stof(v);
             else if(k=="--gfx"){if(v!="gl"&&v!="vulkan")throw std::runtime_error("--gfx: gl or vulkan");o.gfx=v;}
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
             else if(k=="--rt-scene")o.rtScene=v;else if(k=="--rt-debug")o.rtDebug=v;
@@ -329,7 +330,9 @@ struct Bench {
     std::map<uint64_t,size_t> tags;
     gfx::PassDesc output;
     std::function<void(gfx::Device::CaptureFn)> readOutput;
-    int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0;
+    int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0,timeOfDayView=-1;
+    bool eachPending=false;std::vector<std::string> cameraTimeOfDay;std::string appliedTimeOfDay;
+    std::optional<TimeOfDayState> startState;
     bool sequencePending=false, ownsFrame=true;
     int videoFrames=0; // --video: frames written
     std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
@@ -371,7 +374,8 @@ struct Bench {
             content.fbWidth=width;content.fbHeight=height;content.scale=content.width>0?float(width)/content.width:1.f;
         }
         platform::setHostedView(&content);
-        if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(true);
+        if(!options.captureSequence.empty()||!options.videoDir.empty()||!options.captureEach.empty())d.setScreenReadable(true);
+        if(!options.captureEach.empty())std::filesystem::create_directories(options.captureEach);
         try {
             for(size_t i=0;i<config["cameras"].size();++i) {
                 if(options.camera>=0&&int(i)!=options.camera)continue;
@@ -381,6 +385,7 @@ struct Bench {
                 c.fovY=float(j["fovYDegrees"].toDouble(config["fovYDegrees"].toDouble(60)))*3.14159265f/180;
                 c.zNear=float(config["near"].toDouble(.1));c.zFar=float(config["far"].toDouble(200));
                 cameras.push_back(c);cameraNames.push_back(j.getStr("name"));
+                cameraTimeOfDay.push_back(j.getStr("timeOfDay"));   // optional walk.timeOfDay preset for this view
             }
             if(cameras.empty())throw std::runtime_error("no selected cameras");
             if(!renderer.init(d)||!post.init(d)||(options.profile=="full"&&!screen.init(d,post)))throw std::runtime_error(d.lastError());
@@ -935,6 +940,18 @@ struct Bench {
         if(tags.size()>=3){if(ms(lastProgress,Clock::now())>30000)fail("GPU timer completion timeout");else std::this_thread::sleep_for(std::chrono::milliseconds(1));return;}
         const bool measuring=options.previewSeconds<=0&&view<int(cameras.size())&&frame>=options.warmup&&frame<options.warmup+options.samples;
         const int ci=std::min(view,int(cameras.size())-1);
+        // cameras[].timeOfDay: the view starts in that walk.timeOfDay preset (several presets in one run).
+        if(frame==0&&view<int(cameras.size())&&view!=timeOfDayView&&!options.walk){
+            timeOfDayView=view;const auto& want=cameraTimeOfDay[size_t(view)];
+            if(want!=appliedTimeOfDay){
+                if(!startState){startState=sceneTimeOfDay();}
+                if(want.empty()){applyTimeOfDay(*startState);
+                    if(dynamicGi.enabled&&!dynamicGi.setEnvironment(d,startState->gi))std::fprintf(stderr,"time of day: dynamic GI environment rejected\n");
+                    renderer.rebakeReflectionProbes();}
+                else startTimeOfDay(d,want);
+                appliedTimeOfDay=want;
+            }
+        }
         const auto start=Clock::now();if(ownsFrame)d.beginFrame(width,height);
         try {   // streaming residency inside the GPU frame, before any encoding; a new view starts complete
             // A tour streams around its own camera (last frame's pose; the start pose before the first).
@@ -1090,6 +1107,20 @@ struct Bench {
             report.set("renderSettings",settings);
         }
         const auto encodeEnd=Clock::now();
+        // --capture-each <dir>: the last sample of every view to <dir>/<index>-<camera name>.ppm (one launch, many stills).
+        if(measuring&&!options.captureEach.empty()&&frame==options.warmup+options.samples-1&&!eachPending) {
+            eachPending=true;
+            std::string name=cameraNames[size_t(ci)];for(char& c:name)if(!std::isalnum(static_cast<unsigned char>(c))&&c!='-'&&c!='_')c='_';
+            const auto path=std::filesystem::path(options.captureEach)/(std::to_string(ci)+"-"+name+".ppm");
+            auto cb=[this,path](int w,int h,std::vector<uint8_t> px){
+                if(w!=width||h!=height||px.size()!=size_t(w*h*4)){fail("invalid capture");return;}
+                std::ofstream file(path,std::ios::binary);file<<"P6\n"<<w<<" "<<h<<"\n255\n";
+                for(size_t i=0;i<px.size();i+=4)file.write(reinterpret_cast<const char*>(px.data()+i),3);
+                if(!file)fail("cannot write capture");
+                eachPending=false;
+            };
+            if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
+        }
         if(measuring&&!options.captureSequence.empty()&&!sequencePending&&sequenceCaptures<16) {
             sequencePending=true;
             const auto path=std::filesystem::path(options.captureSequence)/(std::to_string(ci)+"-"+std::to_string(sequenceCaptures)+".ppm");
@@ -1180,7 +1211,7 @@ struct Bench {
             if(options.videoDir.empty()||frame<options.warmup||videoFrames>frame-options.warmup)++frame;
             if(options.previewSeconds>0 ? previewTime>=options.previewSeconds : frame==options.warmup+options.samples){++view;frame=0;}
         }
-        else if((tags.empty()&&(options.capture.empty()||captured))||++drain>120) {
+        else if((tags.empty()&&(options.capture.empty()||captured)&&!eachPending)||++drain>120) {
             if(!tags.empty()||(!options.capture.empty()&&!captured))fail("GPU/capture completion timeout");else done=true;
         }
         if(!renderer.modelError().empty())fail(renderer.modelError());
