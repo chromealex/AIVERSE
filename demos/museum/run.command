@@ -19,6 +19,11 @@ done
 if [ -z "$K" ]; then echo "KINGSTON is not mounted or not writable - stopping (no internal-disk fallback)."; read -r -p "Enter to close"; exit 1; fi
 OUT="$K/AIVERSE-builds/material-showcase"
 BUILD="$OUT/renderbench-release"
+# One build tree per source checkout: a tree configured from another worktree would "build" that other
+# source and leave a stale binary here.
+if [ -f "$BUILD/CMakeCache.txt" ] && ! grep -qx "CMAKE_HOME_DIRECTORY:INTERNAL=$SRC" "$BUILD/CMakeCache.txt"; then
+  BUILD="$OUT/renderbench-$(basename "$SRC")"
+fi
 CAP="$OUT/museum-captures"
 mkdir -p "$OUT" "$CAP" "$OUT/tmp"
 export TMPDIR="$OUT/tmp"
