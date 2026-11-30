@@ -60,6 +60,20 @@ position were checked via RGBA8 output (quantized tolerance), not the
 engine depth attachment. This is software shader-kernel evidence, not
 real Metal/Vulkan execution, full PBR shader, scene capture or CTest.
 
+Additional independent isolated checks at f79abfd1da5d80fa4eb38c28988bebc45367a143:
+- Exact C++ codec helpers (FNV-1a 1489644674) and weak generation helper
+  (79464108) compiled using clang++ -std=c++20 -Wall -Wextra -Werror -O2.
+  PASS: 458745 RG16 round trips and float shader-equivalent decode cases,
+  across 65535 codes and seven displacement bounds (1e-12 to 10 metres).
+  Weak generation identity survived CPU eviction and rejected replacement.
+- Exact macroHeightTexel GLSL snippet (FNV-1a 3236683621) compiled, linked
+  and rendered in EGL surfaceless Mesa llvmpipe GL330 and GLES300. Each
+  profile passed 8 exact derived codes and 8 authored red codes within
+  one re-encoded RG16 LSB, including negative periodic coordinates.
+  The initial strict authored assertion differed by one code from float
+  rounding; the test tolerance was corrected, not the shader.
+These are temporary isolated harnesses, not full engine tests.
+
 Full checkout unavailable (github.com DNS failed in local container).
 Native build, repository CTest, actual Metal/Vulkan draw, catalog
 generate/check, performance, CI and merged-tree Mac quick gate NOT RUN.
