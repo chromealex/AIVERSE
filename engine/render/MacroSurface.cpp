@@ -101,53 +101,43 @@ GrainSampleStatus sampleMaterialGrain(const MaterialProfile& profile,
     return GrainSampleStatus::Present;
 }
 
-bool buildReliefMesh(const Patch& p,const MaterialProfile& profile,
-                     const NormalHeightTile& tile,const SurfaceUv& mapping,
-                     const Region& region,const SurfaceBudget& budget,
-                     ReliefMesh& out,std::string* error) {
+bool buildReliefCells(const Patch& p,const MaterialProfile& profile,
+                      const NormalHeightTile& tile,const SurfaceUv& mapping,
+                      const Region& region,const SurfaceBudget& budget,
+                      std::vector<ReliefCell>& out,std::string* error) {
     const auto fail=[&](const char* why){if(error)*error=why;return false;};
     const float pitch=reliefCellMetres(profile,tile);
+    const auto detail=region.detailLevel();
     if(!validatePatch(p)||!(pitch>0)||p.profile.cellMetres!=pitch||
        p.profile.maxHeight!=0||p.profile.maxDiameter!=pitch||
        p.maxSurfaceDisplacementMetres<profile.maxDisplacementMetres||
        !validateSurfaceUv(profile,mapping)||!regionValid(p,region)||
-       region.detailLevel()!=DetailLevel::Macro3||profile.maxDetail<3)
-        return fail("invalid MACRO relief mesh source or tier");
-    const uint64_t stride=uint64_t(region.side)+1;
-    const uint64_t verts=stride*stride,indices=region.grainCount()*6;
-    if(verts>budget.maxVertices||indices>budget.maxIndices||
-       verts>hardCandidates||indices>uint64_t(hardCandidates)*6)
-        return fail("MACRO relief mesh budget exhausted");
-
-    ReliefMesh mesh;
-    mesh.vertices.reserve(size_t(verts));mesh.indices.reserve(size_t(indices));
-    const auto first=mapped(mapping,double(region.u)*pitch,double(region.v)*pitch);
-    const auto firstWrapped=UvDouble{first.u-std::floor(first.u),first.v-std::floor(first.v)};
-    for(uint32_t y=0;y<=region.side;++y)for(uint32_t x=0;x<=region.side;++x){
-        const double u=double(region.u+x)*pitch,v=double(region.v+y)*pitch;
-        ReliefSample centre,left,right,down,up;
-        if(!boundedSample(p,tile,mapping,u,v,centre)||
-           !boundedSample(p,tile,mapping,u-pitch,v,left)||
-           !boundedSample(p,tile,mapping,u+pitch,v,right)||
-           !boundedSample(p,tile,mapping,u,v-pitch,down)||
-           !boundedSample(p,tile,mapping,u,v+pitch,up))
-            return fail("invalid MACRO relief sample");
-        const float3 geometry=normalize(float3{(left.heightMetres-right.heightMetres)/(2*pitch),
-                                               1,
-                                               (down.heightMetres-up.heightMetres)/(2*pitch)});
-        const double du=double(x)*pitch,dv=double(y)*pitch;
-        const float2 uv{float(firstWrapped.u+du*mapping.uPerU+dv*mapping.uPerV),
-                        float(firstWrapped.v+du*mapping.vPerU+dv*mapping.vPerV)};
-        mesh.vertices.push_back({{float(u),centre.heightMetres,float(v)},
-                                 geometry,centre.tangentNormal,uv});
-    }
-    const uint32_t row=region.side+1;
+       detail==DetailLevel::Base||detail==DetailLevel::Invalid||
+       uint8_t(detail)>profile.maxDetail)
+        return fail("invalid MACRO relief cell source or tier");
+    const uint64_t count=region.grainCount();
+    if(count>budget.maxReliefCells||count>hardCandidates)
+        return fail("MACRO relief cell budget exhausted");
+    std::vector<ReliefCell> cells;cells.reserve(size_t(count));
     for(uint32_t y=0;y<region.side;++y)for(uint32_t x=0;x<region.side;++x){
-        const uint32_t a=y*row+x,b=a+1,c=a+row,d=c+1;
-        // U cross V points along the patch surface normal in world space.
-        mesh.indices.insert(mesh.indices.end(),{a,b,c,b,d,c});
+        ReliefCell cell;cell.u=region.u+x;cell.v=region.v+y;
+        for(uint32_t i=0;i<4;++i){
+            ReliefSample sample;
+            const double u=double(cell.u+(i&1))*pitch;
+            const double v=double(cell.v+(i>>1))*pitch;
+            if(!boundedSample(p,tile,mapping,u,v,sample))
+                return fail("invalid MACRO relief corner sample");
+            cell.heights[i]=sample.heightMetres;
+        }
+        const double u=(double(cell.u)+.5)*pitch,v=(double(cell.v)+.5)*pitch;
+        ReliefSample centre;
+        if(!boundedSample(p,tile,mapping,u,v,centre))
+            return fail("invalid MACRO relief centre sample");
+        cell.textureNormal=centre.tangentNormal;
+        cell.uvCentre=periodic(mapped(mapping,u,v));
+        cells.push_back(cell);
     }
-    out=std::move(mesh);if(error)error->clear();return true;
+    out=std::move(cells);if(error)error->clear();return true;
 }
 
 bool buildGranularRegion(const Patch& p,const MaterialProfile& profile,
