@@ -417,3 +417,52 @@ def _blur_aniso(a, sx, sy):
             acc += w * np.roll(out, i - r, axis)
         out = acc
     return out
+
+
+def _blur_fft(a, sx, sy):
+    """Periodic anisotropic Gaussian blur through the FFT (seamless, fast for large sigmas)."""
+    h, w = a.shape
+    fy = np.fft.fftfreq(h)[:, None]; fx = np.fft.fftfreq(w)[None, :]
+    k = np.exp(-2 * (math.pi ** 2) * ((fx * sx) ** 2 + (fy * sy) ** 2))
+    return np.real(np.fft.ifft2(np.fft.fft2(a) * k)).astype(np.float32)
+
+
+def wood_tileable(name="teak_tile", size=2048, tile_m=1.0, seed=37):
+    """Seamless quarter-sawn teak for furniture (plinths, benches, blocks): near-parallel growth rings with
+    uneven spacing and contrast, a slow periodic wander, ray flecks, pores and fibres; one tile per `tile_m`
+    metres (~0.5 mm per pixel), grain along U. Everything is periodic (integer ring count, FFT blurs), so
+    boxes of any size tile without seams or stretching (owner 2026-11-30: "wood stretched in places")."""
+    rng = np.random.default_rng(seed)
+    mm = tile_m * 1000 / size
+    lin = lambda c: (np.array(c, np.float32) / 255.0) ** 2.2
+    early, late = lin((184, 124, 72)), lin((120, 70, 35))
+    y = np.arange(size, dtype=np.float32)[:, None] / size           # across the grain (V)
+    x = np.arange(size, dtype=np.float32)[None, :] / size           # along the grain (U)
+    rings = 80                                                       # ~12 mm average on a 1 m tile
+    # Uneven spacing: a periodic warp of the across-grain coordinate (growth years of different width).
+    yw = y.copy()
+    for k in (1, 2, 3, 5, 7):
+        yw = yw + rng.uniform(0.002, 0.006) / k * np.sin(2 * math.pi * (k * y + rng.random()))
+    # Slow along-grain wander, a fraction of a ring to two rings, still periodic.
+    wander = np.zeros((size, size), np.float32)
+    for kx, ky, amp in ((1, 1, 1.6), (1, 2, 0.8), (2, 1, 0.5), (3, 2, 0.2)):
+        wander += amp * np.sin(2 * math.pi * (kx * x + ky * y + rng.random()))
+    ring = yw * rings + wander
+    t = ring % 1.0
+    year = np.floor(ring).astype(np.int64) % rings
+    strength = (0.35 + 0.65 * rng.random(rings) ** 1.5)[year]       # some years barely show, some are bold
+    lw = _smooth(0.6, 0.88, t) * (1.0 - _smooth(0.95, 1.0, t)) * strength
+    dots = (rng.random((size, size)) < 0.010 * (1.3 - lw)).astype(np.float32)
+    pores = np.clip(_blur_fft(dots, 7.0, 0.5) * 9.0, 0, 1) * 0.45      # short streaks along U
+    fib = _blur_fft(rng.standard_normal((size, size)).astype(np.float32), 30.0, 0.8)
+    fib = np.clip(fib / (np.abs(fib).max() / 3 + 1e-6), -1, 1)
+    fleck = np.clip(_blur_fft((rng.random((size, size)) < 0.0012).astype(np.float32), 5.0, 2.0) * 40, 0, 1) * 0.3
+    tone = _blur_fft(rng.standard_normal((size, size)).astype(np.float32), 220, 60); tone /= np.abs(tone).max() + 1e-6
+    band = _blur_fft(rng.standard_normal((size, size)).astype(np.float32), 600, 25); band /= np.abs(band).max() + 1e-6
+    c = early[None, None, :] * (1 - lw[..., None]) + late[None, None, :] * lw[..., None]
+    c = c * (1.0 + 0.10 * tone + 0.10 * band + 0.06 * fib + 0.12 * fleck)[..., None] * (1 - 0.5 * pores[..., None])
+    hgt = 0.08 * lw - 0.2 * pores + 0.03 * fib + 0.02 * fleck
+    rough = np.clip(0.68 - 0.04 * lw + 0.2 * pores + 0.03 * tone, 0.6, 0.9)
+    occ = 1.0 - 0.18 * pores
+    orm = np.stack([occ, rough, np.zeros_like(rough)], -1)
+    return (_save(f"{name}_albedo.png", ms.srgb(c)), _save(f"{name}_orm.png", orm), _save(f"{name}_normal.png", _normal(hgt, mm)))

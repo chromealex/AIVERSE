@@ -577,6 +577,7 @@ def build(with_strata=True):
     grass_tex, paving, paving_n = mt.ground_tiles()
     roof_tex = mt.roof_deck()                                   # dry roof concrete with a few rain puddles
     veneer = mt.wood_veneer()                                   # teak veneer leaves for the wood-panelled wall (own RNG)
+    teak = mt.wood_tileable()                                   # seamless teak for furniture, 1 tile per metre (own RNG)
     # Light wear on handled things only: bench tops (few marks, clustered), brushed steel rail.
     apply_wear(wood[0], wood[1], wood[2], seed=12, count=45, rough_add=0.2, light=0.08, depth=2, dents=8, length=(0.01, 0.08), width=(0.6, 1.2))
     apply_wear(None, brush[0], brush[1], seed=13, count=120, rough_add=0.15, depth=1.5, length=(0.01, 0.08), width=(0.6, 1.0))
@@ -609,7 +610,9 @@ def build(with_strata=True):
             "railglass": lambda: s.mat("RailingGlass", (0.1, 0.16, 0.16), 0, 0.02, alpha=0.14, blend=True),
             "dark": lambda: s.mat("Charcoal", (0.05, 0.05, 0.055), 0, 0.7),
             "veneer": lambda: s.mat("TeakVeneer", (1, 1, 1), 0, 1, albedo=veneer[0], ormt=veneer[1], normal=veneer[2], nscale=1.0, occlusion=True),
-            "wood": lambda: s.mat("Walnut", (1, 1, 1), 0, 1, albedo=wood[0], ormt=wood[1], normal=wood[2], nscale=0.8),
+            # Furniture teak (plinth, benches, blocks): the seamless tile at 1 per metre on every face, matching the
+            # veneer wall instead of the old 5-plank texture stretched over 2.9 m (owner 2026-11-30: "stretched").
+            "wood": lambda: s.mat("Teak", (1, 1, 1), 0, 1, albedo=teak[0], ormt=teak[1], normal=teak[2], nscale=1.0, occlusion=True),
             "steel": lambda: s.mat("BrushedSteel", (0.78, 0.78, 0.79), 1, 1, ormt=brush[0], normal=brush[1], nscale=0.6),
             "chrome": lambda: s.mat("Chrome", (0.95, 0.95, 0.95), 1, 1, ormt=worn_chrome),
             "gold": lambda: s.mat("PolishedGold", (1.0, 0.766, 0.336), 1, 1, ormt=worn_gold),
@@ -750,11 +753,15 @@ def build(with_strata=True):
             # Viewer faces +v: their right is -u, so texture u runs from the high-u edge to the low-u one.
             face([P(hi, y0, vf), P(lo, y0, vf), P(lo, y1, vf), P(hi, y1, vf)], N(0, -1),
                  ((s0, 1), (s1, 1), (s1, 0), (s0, 0)))
-            e = (s0, 0), (s0 + 0.0005, 0), (s0 + 0.0005, 1), (s0, 1)       # edges: a thin strip of the leaf
+            # Edges keep the leaf's scale (owner 2026-11-30: no stretched texture): the 25 mm sides take a 25 mm
+            # strip of the leaf at full height, top and bottom a 25 mm band across it.
+            du = (thick / pw) / leaves * (1 if s1 > s0 else -1)
+            dv = thick / hgt
+            e = (s0, 1), (s0 + du, 1), (s0 + du, 0), (s0, 0)
             for uu, nu in ((hi, 1), (lo, -1)):
                 face([P(uu, y0, vf), P(uu, y0, v_wall), P(uu, y1, v_wall), P(uu, y1, vf)], N(nu, 0), e)
-            face([P(hi, y1, vf), P(lo, y1, vf), P(lo, y1, v_wall), P(hi, y1, v_wall)], [0, 1, 0], e)
-            face([P(hi, y0, vf), P(lo, y0, vf), P(lo, y0, v_wall), P(hi, y0, v_wall)], [0, -1, 0], e)
+            face([P(hi, y1, vf), P(lo, y1, vf), P(lo, y1, v_wall), P(hi, y1, v_wall)], [0, 1, 0], ((s0, 0), (s1, 0), (s1, dv), (s0, dv)))
+            face([P(hi, y0, vf), P(lo, y0, vf), P(lo, y0, v_wall), P(hi, y0, v_wall)], [0, -1, 0], ((s0, 1), (s1, 1), (s1, 1 - dv), (s0, 1 - dv)))
         return m
 
     room_marks = []                       # (room, first light, first arch object, first detail object)
@@ -801,12 +808,12 @@ def build(with_strata=True):
         yaw0 = -math.degrees(th)
 
         if name == "materials":
-            arch.add("Plinth", ms.rounded_box((1.5, 0.55, 5.6), 0.05, 0.35, 1), M(arch, "wood"), W(16.5, 0.275, 0), yaw0)
+            arch.add("Plinth", ms.rounded_box((1.5, 0.55, 5.6), 0.05, 1.0, 1), M(arch, "wood"), W(16.5, 0.275, 0), yaw0)
             for k, key in enumerate(["chrome", "gold", "copper", "lacquer", "ceramic"]):
                 detail.add(f"Sphere_{key}", ms.sphere(0.38, 40, 20), M(detail, key), W(16.5, 0.55 + 0.38, -2.1 + 1.05 * k), 0)
             arch.add("SteelCube", ms.rounded_box((0.85,) * 3, 0.05, 1, 1), M(arch, "steel"), W(13.6, 0.425, -2.6), yaw0 + 28)
             arch.add("JadeCube", ms.rounded_box((0.5,) * 3, 0.04, 1, 1), M(arch, "jade"), W(13.2, 0.25, 2.8), yaw0 + 40)
-            arch.add("WoodBlock", ms.rounded_box((1.3,) * 3, 0.06, 0.4, 1), M(arch, "wood"), W(20.4, 0.65, 3.6), yaw0 - 12)
+            arch.add("WoodBlock", ms.rounded_box((1.3,) * 3, 0.06, 1.0, 1), M(arch, "wood"), W(20.4, 0.65, 3.6), yaw0 - 12)
             arch.add("RubberBlock", ms.rounded_box((0.8,) * 3, 0.06, 1, 1), M(arch, "rubber"), W(20.4, 1.7, 3.6), yaw0 + 17)
             detail.add("GlassCube", ms.rounded_box((0.95,) * 3, 0.06, 1, 2), M(detail, "glass"), W(14.3, 0.475, 1.2), yaw0 + 24)
             detail.add("NeonCube", ms.rounded_box((0.42,) * 3, 0.04, 1, 2), M(detail, "neonC"), W(13.0, 0.21, 0.2), yaw0 + 12)
@@ -959,7 +966,7 @@ def build(with_strata=True):
     arch.add("DarkPlinth", ms.rounded_box((1.0, 0.9, 1.0), 0.03, 0.5, 1), M(arch, "stone"), D(16.0, 0.45, 7.5), yawd + 10)
     detail.add("DarkGoldSphere", ms.sphere(0.3, 40, 20), M(detail, "gold"), D(16.0, 1.2, 7.5), 0)
     arch.add("DarkJade", ms.rounded_box((0.45,) * 3, 0.03, 1, 1), M(arch, "jade"), D(18.6, 0.225, 9.6), yawd + 30)
-    arch.add("DarkWood", ms.rounded_box((0.9, 1.6, 0.9), 0.04, 0.4, 1), M(arch, "wood"), D(13.4, 0.8, 9.8), yawd - 20)
+    arch.add("DarkWood", ms.rounded_box((0.9, 1.6, 0.9), 0.04, 1.0, 1), M(arch, "wood"), D(13.4, 0.8, 9.8), yawd - 20)
     detail.add("DarkGlowLine", box(6.4, 0.025, 0.02), M(detail, "glow"), D(16.0, 0.08, A.DARK_ROOM[3] - 0.012), yawd)
     rng = np.random.default_rng(31)
     stars = Tris()
