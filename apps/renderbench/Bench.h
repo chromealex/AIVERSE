@@ -243,12 +243,27 @@ struct Bench {
         auto sky=baseSky;sky.sunRadiance=s.skySunRadiance;sky.coverage=s.skyCoverage;sky.haze=s.skyHaze;post.setPhysicalSky(sky);
         auto volume=baseVolume;volume.density=s.volumeDensity;volume.tint=s.volumeTint;volume.ambient=s.volumeAmbient;screen.setVolumetricLight(volume);
     }
-    void initWalkBar(gfx::Device& d) {
+    Json timeOfDayData() const {
         Json data=config["walk"]["timeOfDay"];
         if(data.type()==Json::Type::String) {
             std::string text;if(!platform::readContentFile(data.str(),text))throw std::runtime_error("walk.timeOfDay: cannot read "+data.str());
             data=Json::parse(text);
         }
+        return data;
+    }
+    void startTimeOfDay(gfx::Device& d,const std::string& id) {
+        timeOfDay.load(timeOfDayData(),sceneTimeOfDay());
+        int index=-1;for(size_t i=0;i<timeOfDay.presets.size();++i)if(timeOfDay.presets[i].id==id)index=int(i);
+        if(index<0)throw std::runtime_error("AIVERSE_BENCH_TIME_OF_DAY: no walk.timeOfDay preset "+id);
+        const auto& state=timeOfDay.presets[size_t(index)].state;
+        timeOfDay.now=timeOfDay.from=state;timeOfDay.current=timeOfDay.target=index;timeOfDay.changed=false;
+        applyTimeOfDay(state);
+        if(dynamicGi.enabled&&!dynamicGi.setEnvironment(d,state.gi))std::fprintf(stderr,"time of day: dynamic GI environment rejected\n");
+        renderer.rebakeReflectionProbes();
+        report.set("timeOfDay",Json::string(id));
+    }
+    void initWalkBar(gfx::Device& d) {
+        Json data=timeOfDayData();
         timeOfDay.load(data,sceneTimeOfDay());
         if(!timeOfDay.empty()) {
             auto& g=walkBar.group("time","");
@@ -552,7 +567,9 @@ struct Bench {
             }
             renderer.setMaterialQuality(materialQuality);
             report.set("materialQuality",Json::string(materialQuality==MaterialQuality::Low?"low":materialQuality==MaterialQuality::Medium?"medium":"high"));
-            renderer.setTraceEnabled(options.profile=="full");renderer.setModelReflectionsEnabled(options.profile=="full");
+            renderer.setTraceEnabled(options.profile=="full");
+            // AIVERSE_MODEL_SSR=0: the forward model SSR off (before/after captures; PRISMA's SSR pass is the recipe's).
+            {const char* m=std::getenv("AIVERSE_MODEL_SSR");renderer.setModelReflectionsEnabled(options.profile=="full"&&!(m&&std::strcmp(m,"0")==0));}
             // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
             renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
             report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
@@ -628,6 +645,9 @@ struct Bench {
             baseSky=post.physicalSky();baseVolume=screen.volumetricLight();
             clearColor=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});
             if(options.walk){if(!walk.autopilot)initWalkBar(d);initSwitches();}   // autopilot: switches bound (not toggled)
+            // AIVERSE_BENCH_TIME_OF_DAY=<preset id> (stills, autopilot): start in that walk.timeOfDay preset at once,
+            // the same values keys 1-4 give in --walk (Night captures without a person at the keyboard).
+            if(const char* tod=std::getenv("AIVERSE_BENCH_TIME_OF_DAY");tod&&*tod&&(!options.walk||walk.autopilot))startTimeOfDay(d,tod);
             post.setSettings(s);post.setQuality(options.profile=="low"?PrismaQuality::Low:PrismaQuality::High);
             report.set("schema",Json::number(int64_t(1)));report.set("engine",Json::string("AIVERSE"));
 #if defined(__aarch64__) || defined(__arm64__)
