@@ -70,3 +70,25 @@ Linux cloud (clang 18, Release, `/home/claude/build-trees2`), before the build r
 - Linear key blending between keys ~10 ticks apart during the trunk break: continuous but the break reads as
   a quick shrink, not a falling piece (no fallen-limb physics).
 - Wind on the walk tree: still static. Feature manifest/roadmap not created (museum branch, coordinator).
+
+## Stage 2 (2026-11-30, second agent): review, AO-flag fix, pushes, Mac job prepared
+- Reviewed 760dccbfd / 78ac0858a against the owner's three complaints: one topology for the whole
+  life (keys throw on any layout difference), per-frame blend into one Dynamic VB, snag with 12 scaffold
+  stubs in 7 of 8 directions (no "Г"), per-branch/per-leaf tints + `arborBarkSurface` per age.
+- Fix (commit after fc65d210f, see `git log`): `WalkTree` enabled vertexColors on the borrowed exported
+  materials but left `vertexOcclusion`/`backOcclusion` from the asset's MeshOcclusion bake, so the shader
+  would have read the age tint as AO (back faces: tint red as AO). Cleared for the life model.
+- `WalkHost`: optional `walk.pitchDegrees` (initial look pitch; default 0 = unchanged) for tree captures.
+- Branch was never pushed before (the earlier "Mac job trees-1" could not have built it). Now pushed to
+  `museum/trees2` and `museum/windows-trees` (Windows CI compile check).
+- Evidence (cloud, no new build): re-ran the previous agent's `/home/claude/build-trees2/aiverse_terraweave_tree_life_test`
+  binary (built 10:12 MSK, i.e. before the 78ac0858a tint tweak): exit 0, same numbers as above, dead trunk
+  bark blue multiplier 1.98. clang++ -fsyntax-only of apps/renderbench/main.cpp (walk + physics defines) and
+  tests/terraweave_tree_life_test.cpp: no errors.
+- Mac job `trees2-1.job` (in /mnt/user-data/outputs): builds renderbench + 3 tree tests, runs them, renders
+  8 stage stills (ages 6/25/55/100/320/380/440/500) from the walk start with pitch 17, two smooth sequences
+  (growth 30..35 step 0.5, death 455..465 step 1) with a per-step pixel-change metric, walk autopilot to hall 2
+  and a probe walking into the trunk at ages 100 and 500. Not yet submitted: the Mac was not connected.
+- Open: sprout stage is large (size floor 25% from shared `plantAppearance`; age 6 ≈ 2.3 m at museum
+  scale 0.58); no bark-peel geometry (dead bark = silver-grey tint + rough/deep normal); trunk-top break
+  blends linearly over ~10 ticks (reads as a fast shrink).

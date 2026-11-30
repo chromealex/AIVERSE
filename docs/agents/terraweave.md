@@ -452,3 +452,5 @@ Keep separate per-stage handoffs and distinguish visual geometry from physics.
 - Do not regenerate per-age trees with `treeProfileAtGrowth` for animated hosts: branch counts differ
   between ages and swaps pop. The stage recipes remain for offline stills.
 - Handoff `docs/handoffs/museum-trees2-2026-11-30.md`; test `terraweave_tree_life`.
+- Hosts that borrow exported materials for a life model must clear `vertexOcclusion`/`backOcclusion`
+  (COLOR_0 is the age tint, not baked AO). `walk.pitchDegrees` sets the initial walk look pitch.

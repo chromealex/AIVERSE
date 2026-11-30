@@ -66,6 +66,7 @@ struct WalkHost {
         look.settings.fovY=fovYRadians;look.settings.zNear=0.05f;look.settings.zFar=400;
         look.settings.sensitivity=float(settings["sensitivity"].toDouble(0.00035));
         look.yaw=float(settings["yawDegrees"].toDouble(0))/360.0f;
+        look.pitch=float(settings["pitchDegrees"].toDouble(0))/360.0f;
         physics::SceneConfig config;config.gravity={0,-9.81f,0};
         world=std::make_unique<physics::Scene>(config);
         // The physics scene caps one static mesh at 65536 vertices / 131072 triangles, so the collision
