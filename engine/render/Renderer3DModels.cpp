@@ -11,6 +11,8 @@
 #include "SubsurfaceShaders.h"
 #include "ModelShaders.h"
 #include "MacroCompositeShaders.h"
+#include "MacroTileModelShaders.h"
+#include "MacroTileReplay.h"
 #include "ModelVirtualTextureSampling.h"
 #include "ModelSamplingPolicy.h"
 #include "Animation.h"
@@ -475,8 +477,13 @@ void Renderer3D::setMaterialQuality(MaterialQuality q) {
 
 gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bool instanced,
                                               bool gpuInstances, bool instancePalette,
-                                              bool allowMacroAppearance, uint8_t* macroApplied, bool allowMacroAnalytic) {
+                                              bool allowMacroAppearance, uint8_t* macroApplied, bool allowMacroAnalytic,
+                                              uint8_t tilePass,int forcedMacroMode) {
     if(macroApplied)*macroApplied=0;
+    const auto tilePhase=static_cast<macro::TileModelPass>(tilePass);
+    const bool tileReplay=tilePass!=0;
+    if(tileReplay&&(!macro::validTileModelPass(tilePhase)||phase!=1||instanced||gpuInstances||instancePalette||
+       forcedMacroMode<0||forcedMacroMode>4))return {};
     const bool shadow = phase == 0, outline = phase == 3, depthAfter = phase == 4;
     const bool maskPass = outline && selectionMaskPass_;
     const bool skinned = it.joints >= 0, baked = it.baked, morph = it.morph >= 0;
@@ -542,8 +549,21 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool macroHeight=macroDepthEligible&&!reflectionProbesBound()&&
         dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots&&
         macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat).valid();
-    const uint8_t macroAppearance=macroHeight?(macroAnalytic?4:3):macroAnalytic?2:
+    uint8_t macroAppearance=macroHeight?(macroAnalytic?4:3):macroAnalytic?2:
         (macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
+    if(tileReplay){
+        // No conflicting uniform/MRT ABI and no re-evaluation of the
+        // main pass's chosen analytical mode. Replay failure is fatal
+        // to the scratch tile, never to the ordinary scene.
+        if(gbufferMrt||materialCapture||materialPalette||lodFade||blend||
+           graph||candidateGraph||availableVirtual||dynamicGi||environment||
+           lightmap||probes||subsurface||rtReflectionsFrame_||
+           (it.flags&kDrawActorReveal))return {};
+        if(forcedMacroMode>=2&&uint8_t(forcedMacroMode)!=macroAppearance)return {};
+        if(forcedMacroMode==1&&(!macroEligible||!macro::appearanceEnabled(it.mat->macro)))return {};
+        if(tilePhase==macro::TileModelPass::Base&&forcedMacroMode>=2)return {};
+        macroAppearance=uint8_t(forcedMacroMode);
+    }
     if(macroApplied)*macroApplied=macroAppearance;
     if(environment&&(candidateGraph||availableVirtual||dynamicGi||lightmap||probes||materialCapture||matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<14)){
         modelError_="model HDR environment conflicts with graph/VT/GI or material tier";return {};
@@ -571,10 +591,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt, subsurface, macroAppearance};
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt, subsurface, macroAppearance,tilePass};
     const auto blendMode=blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt, subsurface, macroAppearance};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt, subsurface, macroAppearance,tilePass};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -808,11 +828,19 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelPipes_.push_back({pkey, {}});
             return {};
         }
+        if(tileReplay&&!macro::injectTileModelShaders(vs,fs,msl,tilePhase,macroAppearance)){
+            modelError_="MACRO tile model shader injection failed";
+            ShaderEntry failedEntry;failedEntry.failed=true;
+            modelShaders_.push_back({skey,failedEntry});
+            modelPipes_.push_back({pkey,{}});
+            return {};
+        }
         gfx::ShaderDesc sd;
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
-        sd.linearTarget = gbufferMrt;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
+        sd.linearTarget = gbufferMrt||tileReplay;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
         // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
         sd.uniformSlots = dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment||macroAppearance) ? 7 : (shadow ? 5 : 6);
+        if(tileReplay)sd.uniformSlots=8;
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :
             (graph && !graph->textures.empty() ?
             graphTextureSlot+int(graph->textures.size()) : shadow ? 9 : 13);
@@ -820,7 +848,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(environment)sd.textureSlots=std::max(sd.textureSlots,14);
         if(macroAppearance>=3)sd.textureSlots=std::max(sd.textureSlots,macro::heightReliefTextureSlots);
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
-        sd.label = shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
+        sd.label = tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
         if (warmingPipelines_) e.job=dev_->createShaderAsync(sd);
         else e.shader = dev_->createShader(sd);
@@ -883,6 +911,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.additionalColorFormats[1] = gfx::PixelFormat::RGBA16F;   // specular weight W (RT composite)
             pd.additionalColorFormats[2] = gfx::PixelFormat::RGBA16F;   // environment specular E
             pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : "model + surface G-buffer";
+        }
+        if(tileReplay){
+            pd.colorFormat=tilePhase==macro::TileModelPass::NativeCentre?
+                gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;
+            pd.colorAttachmentCount=tilePhase==macro::TileModelPass::NativeCentre?1:2;
+            pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
+            pd.label="MACRO tile model";
         }
         if (warmingPipelines_) {
             auto job=dev_->createPipelineAsync(pd);
@@ -2250,8 +2285,10 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
 
 bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                                 int phase, bool submit, bool gpuInstances,
-                                bool instancePalette,uint8_t* appliedMacro) {
+                                bool instancePalette,uint8_t* appliedMacro,
+                                const macro::TileModelUniforms* tileUniforms,uint8_t tilePass,int forcedMacroMode) {
     if(appliedMacro)*appliedMacro=0;
+    if(tilePass&&(!tileUniforms||submit||count!=1||phase!=1||gpuInstances||instancePalette))return false;
     const bool tracePreparation = !submit && std::getenv("AIVERSE_ICB_PROFILE") != nullptr;
     const auto prepStart = tracePreparation ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const ModelItem& it = modelItems_[items[0]];
@@ -2301,7 +2338,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         }
     }
     uint8_t macroApplied=0;
-    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch);
+    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch,tilePass,forcedMacroMode);
     // Resolve every depth input before changing the bound pipeline. A
     // resource or camera failure follows the same safe fallback as a shader failure.
     macro::AnalyticGpuParams macroDepthParams{};
@@ -2322,10 +2359,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     // A missing optional analytical depth shader retries colour-only, then
     // the original base route. Never lose source coverage on shader failure.
-    if(macroApplied>=2&&(!ph.valid()||!macroDepthReady))
-        ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,false);
-    if(!ph.valid()&&macroApplied)
-        ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,false,&macroApplied);
+    if(tilePass){
+        if(!ph.valid()||!macroDepthReady||macroApplied!=forcedMacroMode)return false;
+    }else{
+        if(macroApplied>=2&&(!ph.valid()||!macroDepthReady))
+            ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,false);
+        if(!ph.valid()&&macroApplied)
+            ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,false,&macroApplied);
+    }
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
     // from the next frame on instead of dropping models every frame.
     if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) surfaceGBufferBroken_ = true;
@@ -2339,6 +2380,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // Even if the model pipeline is already bound, another pass may have
     // changed the texture/uniform state. Always refresh this opt-in borrow.
     const Material& mt = *it.mat;
+    if(tilePass)dev_->setUniforms(7,tileUniforms,sizeof(*tileUniforms));
     if(macroApplied>=2){
         if(macroApplied>=3)dev_->setTexture(macro::heightReliefTextureSlot,macroHeightTexture);
         dev_->setUniforms(6,&macroDepthParams,sizeof(macroDepthParams));
