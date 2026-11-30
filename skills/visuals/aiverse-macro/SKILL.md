@@ -175,6 +175,17 @@ dispatchResolveTile shares the existing lease/budget and compute pipeline
 samples and masks for depth; no full-frame point storage. Actual
 Renderer3D/STRATA visibility producer and live composition remain pending.
 
+Stage 15C2a: enable Renderer3D::beginMacroTileDemandCollection after
+beginScene (or AIVERSE_MACRO_TILE_DEMANDS=1) for native-size views. Actual
+encoded main opaque MACRO depth draws contribute conservative projected
+source bounds; indirect commands can still emit zero triangles. No
+visibility inference from bounds. MacroScreenDemand.h bounds projected
+regions, tile visits and unique demand storage, then planMacroTiles uses
+the existing scheduler. Respect truncation. makeScreenTileRasterView
+preserves the full-view camera ray and clip z/w under local raster crop;
+the eventual tile pass must replay all relevant occluders. This stage
+does not yet produce exact frontmost samples or modify scene targets.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
