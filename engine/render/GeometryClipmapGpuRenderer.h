@@ -16,6 +16,7 @@ struct GeometryClipmapGpuStats {
     uint64_t uploadRectangles=0, drawCalls=0, triangles=0, deferred=0;
     uint32_t residentAtlases=0;
     uint64_t blockTests=0,blocksOmitted=0;
+    uint64_t transitionBytes=0,transitionUploads=0,transitionDraws=0;
 };
 
 // A capture can retain this immutable token but cannot edit the backing atlas.
@@ -35,13 +36,19 @@ class GeometryClipmapGpuRenderer final {
         uint64_t fence=0,observerId=0;
         size_t bytes=0;
     };
+    struct TransitionSlot {
+        gfx::BufferHandle vertex{},index{};
+        std::shared_ptr<const GeometryClipmapMaskedPlan> mask;
+        uint64_t fence=0;
+        size_t bytes=0;
+    };
 public:
     explicit GeometryClipmapGpuRenderer(GeometryClipmapSettings settings={},uint32_t capacity=6)
         : settings_(settings) {
         validateGeometryClipmapSettings(settings_);
         if(!capacity||capacity>32)
             throw std::invalid_argument("GeometryClipmap GPU atlas capacity");
-        slots_.resize(capacity);
+        slots_.resize(capacity);transitionSlots_.resize(capacity);
     }
     GeometryClipmapGpuRenderer(const GeometryClipmapGpuRenderer&)=delete;
     GeometryClipmapGpuRenderer& operator=(const GeometryClipmapGpuRenderer&)=delete;
@@ -250,7 +257,13 @@ public:
     bool ownsMasked(const GeometryClipmapGpuLease& view,
                     const GeometryClipmapMaskedPlan& mask)const {
         if(!owns(view)||!blockTemplates_||!mask.selected()||mask.window!=view->window||
-           mask.blocks.empty()||mask.suppressed.empty()||!mask.coverageVersion)return false;
+           (mask.blocks.empty()&&mask.transition.empty())||
+           mask.suppressed.empty()||!mask.coverageVersion||
+           mask.tileSpanCm<=0||mask.tileSpanCm>409600||
+           !std::isfinite(mask.morphCells)||mask.morphCells<0||
+           mask.morphCells>float(settings_.quarterCells-1)||
+           (mask.transition.empty()!=mask.transition.vertices.empty())||
+           (!mask.transition.empty()&&mask.morphCells!=0.f))return false;
         const auto& p=view->window.plan;
         std::optional<std::pair<uint32_t,uint32_t>> previous;
         for(const auto& draw:mask.blocks) {
@@ -266,8 +279,63 @@ public:
         return true;
     }
 
+    // Called at the same owner-thread pre-pass barrier as prepare().
+    // Transition meshes are immutable snapshots. A bounded slot owns a
+    // CPU mask lease and its GPU allocation, so captured callbacks and
+    // GPU-in-flight work cannot be overwritten. No allocations in draws.
+    // The mask must not be modified after publication.
+    bool prepareMasked(const GeometryClipmapGpuLease& view,
+                       const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask) {
+        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||
+           !mask||!ownsMasked(view,*mask))return false;
+        if(mask->transition.empty())return true;
+        auto& d=*device_;
+        if(!validTransitionMesh(mask->transition)||!ensureTransitionPipelines(d)||
+           d.warmPipelineColorStatus(transitionColourPipeline_,colourFormat_)!=
+             gfx::Device::PipelineColorWarmStatus::Ready) {
+            ++stats_.deferred;return false;
+        }
+        for(auto& slot:transitionSlots_) {
+            if(slot.mask==mask)return true;
+            // Identical immutable geometry can retain its GPU allocation;
+            // replacing the CPU mask identity must not invalidate a reader.
+            if(slot.mask&&slot.mask.use_count()==1&&slot.mask->transition==mask->transition) {
+                slot.mask=mask;return true;
+            }
+        }
+        TransitionSlot* chosen=nullptr;
+        const auto completed=d.gpuCompletedFence();
+        for(auto& slot:transitionSlots_) {
+            if(slot.mask&&slot.mask.use_count()>1)continue;
+            if(slot.fence&&slot.fence>completed)continue;
+            if(!chosen||!slot.bytes){chosen=&slot;if(!slot.bytes)break;}
+        }
+        if(!chosen){++stats_.deferred;return false;}
+        auto& slot=*chosen;
+        releaseTransitionSlot(d,slot);
+        const auto& mesh=mask->transition;
+        const size_t vbBytes=mesh.vertices.size()*sizeof(GeometryClipmapTransitionVertex);
+        const size_t ibBytes=mesh.indices.size()*sizeof(uint32_t);
+        const size_t bytes=vbBytes+ibBytes;
+        if(!budget_->reserve(bytes)){++stats_.deferred;return false;}
+        slot.bytes=bytes;stats_.transitionBytes+=bytes;
+        slot.fence=d.gpuSubmissionFence();lastFence_=std::max(lastFence_,slot.fence);
+        gfx::BufferDesc bd{};
+        bd.type=gfx::BufferType::Vertex;bd.usage=gfx::Usage::Immutable;
+        bd.size=vbBytes;bd.data=mesh.vertices.data();bd.label="GeometryClipmap transition vertices";
+        slot.vertex=d.createBuffer(bd);
+        if(!slot.vertex.valid()){++stats_.deferred;return false;}
+        bd.type=gfx::BufferType::Index;bd.size=ibBytes;bd.data=mesh.indices.data();
+        bd.label="GeometryClipmap transition indices";
+        slot.index=d.createBuffer(bd);
+        if(!slot.index.valid()||!d.gpuHealthy()){++stats_.deferred;return false;}
+        slot.mask=mask;++stats_.transitionUploads;
+        return true;
+    }
+
     // Same immutable VB/IB and atlas as the full path, no new uploads.
-    // Masked seams are certified without spatial morph. Coalesce each
+    // Masked spatial morph is pinned at tile boundaries; transition meshes
+    // currently use unmorphed lattice heights. Coalesce each
     // contiguous run; trim invisible leading/trailing blocks independently
     // for the active view/light matrix. Interior invisible blocks may remain
     // in the run deliberately to avoid increasing the draw-call count.
@@ -282,12 +350,22 @@ public:
         Slot* slot=nullptr;
         for(auto& candidate:slots_)if(candidate.view==view){slot=&candidate;break;}
         if(!slot)return false;
+        TransitionSlot* transition=nullptr;
+        if(!mask.transition.empty()) {
+            for(auto& candidate:transitionSlots_)if(candidate.mask.get()==&mask) {
+                transition=&candidate;break;
+            }
+            if(!transition||!transition->vertex.valid()||!transition->index.valid()||
+               !transitionColourPipeline_.valid()||!transitionDepthPipeline_.valid())
+                return false; // no partial lattice draw without its replacement
+        }
         const auto& p=view->window.plan;
         std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
         for(uint32_t i=0;i<p.count;++i)
-            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,0,colour);
+            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,mask.morphCells,colour,mask.tileSpanCm);
         const auto fence=d.gpuSubmissionFence();
         slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
+        if(transition)transition->fence=std::max(transition->fence,fence);
         d.setPipeline(pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_);
         d.setVertexBuffer(vertex_);d.setTexture(0,slot->texture);
         uint32_t boundLevel=std::numeric_limits<uint32_t>::max();
@@ -324,6 +402,17 @@ public:
             }
             begin=end;
         }
+        if(transition) {
+            auto u=makeGeometryClipmapDrawUniforms(p,0,vp,origin,0,colour);
+            u.level[0]=int32_t(origin.x);u.level[1]=int32_t(origin.z);
+            d.setPipeline(pass==GeometryClipmapGpuPass::Colour?
+                          transitionColourPipeline_:transitionDepthPipeline_);
+            d.setVertexBuffer(transition->vertex);d.setIndexBuffer(transition->index);
+            d.setUniforms(0,&u,sizeof u);
+            const uint32_t count=uint32_t(mask.transition.indices.size());
+            d.drawIndexed(count);
+            ++stats_.drawCalls;++stats_.transitionDraws;stats_.triangles+=count/3;
+        }
         return d.gpuHealthy();
     }
 
@@ -334,12 +423,21 @@ public:
         if(!device_)return true;
         if(device_!=&d||d.gpuSubmissionFence())return false;
         for(const auto& slot:slots_)if(slot.view&&slot.view.use_count()>1)return false;
+        for(const auto& slot:transitionSlots_)if(slot.mask&&slot.mask.use_count()>1)return false;
         if(lastFence_>d.gpuCompletedFence()&&(!allowIdle||!d.waitForResourceIdle()))return false;
         for(auto& slot:slots_) {
             if(slot.texture.valid())d.destroyTexture(slot.texture);
             if(slot.bytes)budget_->retire(slot.bytes,0);
             slot={};
         }
+        for(auto& slot:transitionSlots_)releaseTransitionSlot(d,slot);
+        if(transitionColourPipeline_.valid())d.destroyPipeline(transitionColourPipeline_);
+        if(transitionDepthPipeline_.valid())d.destroyPipeline(transitionDepthPipeline_);
+        if(transitionColourShader_.valid())d.destroyShader(transitionColourShader_);
+        if(transitionDepthShader_.valid())d.destroyShader(transitionDepthShader_);
+        transitionColourPipeline_={};transitionDepthPipeline_={};
+        transitionColourShader_={};transitionDepthShader_={};
+        transitionAttempted_=false;transitionDepthSource_.clear();
         if(colourPipeline_.valid())d.destroyPipeline(colourPipeline_);
         if(depthPipeline_.valid())d.destroyPipeline(depthPipeline_);
         if(colourShader_.valid())d.destroyShader(colourShader_);
@@ -354,6 +452,65 @@ public:
         return true;
     }
 private:
+    static bool validTransitionMesh(const GeometryClipmapTransitionMesh& mesh) {
+        if(mesh.indices.empty()||mesh.indices.size()%3||mesh.indices.size()/3>262144||
+           mesh.vertices.empty()||mesh.vertices.size()>mesh.indices.size())return false;
+        const auto part=[](float v,float limit){
+            return std::isfinite(v)&&std::abs(v)<=limit&&std::trunc(v)==v;
+        };
+        for(const auto& v:mesh.vertices) {
+            if(!part(v.xHigh,15259.f)||!part(v.zHigh,15259.f)||
+               !part(v.xLow,65535.f)||!part(v.zLow,65535.f)||
+               !std::isfinite(v.heightMetres)||std::abs(v.heightMetres)>10000.f||
+               !std::isfinite(v.padding))return false;
+            const int64_t x=int64_t(v.xHigh)*65536+int64_t(v.xLow);
+            const int64_t z=int64_t(v.zHigh)*65536+int64_t(v.zLow);
+            if(x< -kGeometryClipmapLimitCm||x>kGeometryClipmapLimitCm||
+               z< -kGeometryClipmapLimitCm||z>kGeometryClipmapLimitCm)return false;
+        }
+        return std::all_of(mesh.indices.begin(),mesh.indices.end(),[&](uint32_t i){
+            return i<mesh.vertices.size();
+        });
+    }
+    void releaseTransitionSlot(gfx::Device& d,TransitionSlot& slot) {
+        if(slot.vertex.valid())d.destroyBuffer(slot.vertex);
+        if(slot.index.valid())d.destroyBuffer(slot.index);
+        if(slot.bytes){budget_->retire(slot.bytes,0);stats_.transitionBytes-=slot.bytes;}
+        slot={};
+    }
+    bool ensureTransitionPipelines(gfx::Device& d) {
+        if(transitionAttempted_)return transitionColourPipeline_.valid()&&transitionDepthPipeline_.valid();
+        transitionAttempted_=true;
+        lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
+        gfx::ShaderDesc sd{};
+        sd.glslVertex=shaders::kGeometryClipmapTransitionVS;
+        sd.glslFragment=shaders::kGeometryClipmapFS;
+        sd.msl=shaders::kGeometryClipmapTransitionMSL;
+        sd.textureSlots=0;sd.uniformSlots=1;sd.label="GeometryClipmap transition surface";
+        sd.linearTarget=colourFormat_==gfx::PixelFormat::RGBA16F;
+        transitionColourShader_=d.createShader(sd);
+        if(!transitionColourShader_.valid())return false;
+        transitionDepthSource_=std::string("#define AIVERSE_CLIPMAP_DEPTH_ONLY 1\n")+
+            shaders::kGeometryClipmapTransitionMSL;
+        sd.glslFragment=shaders::kGeometryClipmapDepthFS;
+        sd.msl=transitionDepthSource_.c_str();sd.label="GeometryClipmap transition depth";
+        sd.linearTarget=false;
+        transitionDepthShader_=d.createShader(sd);
+        if(!transitionDepthShader_.valid())return false;
+        gfx::PipelineDesc pd{};
+        pd.shader=transitionColourShader_;pd.attrCount=2;
+        pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
+        pd.attrs[1]={1,gfx::VertexFormat::Float2,16};
+        pd.stride=sizeof(GeometryClipmapTransitionVertex);
+        pd.indexType=gfx::IndexType::UInt32;pd.cull=gfx::CullMode::None;
+        pd.colorFormat=colourFormat_;pd.label="GeometryClipmap transition surface";
+        transitionColourPipeline_=d.createPipeline(pd);
+        if(!transitionColourPipeline_.valid())return false;
+        pd.shader=transitionDepthShader_;pd.colorWrite=false;pd.depthOnly=true;
+        pd.colorFormat=gfx::PixelFormat::RGBA8;pd.label="GeometryClipmap transition depth";
+        transitionDepthPipeline_=d.createPipeline(pd);
+        return transitionDepthPipeline_.valid();
+    }
     bool usable(gfx::Device& d)const {
         return ready_&&device_==&d&&d.gpuHealthy()&&d.gpuSubmissionFence()!=0;
     }
@@ -372,6 +529,11 @@ private:
     gfx::PipelineHandle colourPipeline_{},depthPipeline_{};
     std::string depthSource_;
     std::vector<Slot> slots_;
+    std::vector<TransitionSlot> transitionSlots_;
+    gfx::ShaderHandle transitionColourShader_{},transitionDepthShader_{};
+    gfx::PipelineHandle transitionColourPipeline_{},transitionDepthPipeline_{};
+    std::string transitionDepthSource_;
+    bool transitionAttempted_=false;
     size_t meshCharge_=0;
     uint64_t lastFence_=0;
     bool ready_=false;
