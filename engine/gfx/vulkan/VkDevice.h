@@ -10,6 +10,8 @@
 
 #include <array>
 #include <functional>
+#include <future>
+#include <memory>
 #include <map>
 #include <string>
 #include <vector>
@@ -296,9 +298,23 @@ public:
     void destroySampler(SamplerHandle h) override;
     bool bindTextureView(int slot, TextureViewHandle view, SamplerHandle sampler = {}) override;
     ShaderHandle createShader(const ShaderDesc& d) override;
+    // GLSL -> SPIR-V on a worker thread (compileProgram is thread-safe); the job's poll on the device
+    // thread creates the modules. Renderer3D::warmModelPipelinesChecked uses it at load / publish.
+    ShaderJob createShaderAsync(const ShaderDesc& d) override;
     void destroyShader(ShaderHandle h) override;
     PipelineHandle createPipeline(const PipelineDesc& d) override;
     void destroyPipeline(PipelineHandle h) override;
+    // Colour-target warm-up (RGBA16F = the HDR scene passes): builds the pipeline's variants for every
+    // HDR / RGBA16F pass configuration this device has drawn so far, so a material that first appears
+    // on a camera turn does not build its VkPipeline (and the HDR SPIR-V) inside the frame.
+    PipelineColorWarmStatus warmPipelineColorStatus(PipelineHandle h, PixelFormat format) override;
+    bool warmPipelineColor(PipelineHandle h, PixelFormat format) override {
+        return warmPipelineColorStatus(h, format) != PipelineColorWarmStatus::Pending;
+    }
+    PipelineBuildStats pipelineBuildStats() const override { return buildStats_; }
+    // Persistent VkPipelineCache + SPIR-V program cache folder (createVulkanDevice sets a per-user
+    // default for windowed desktop devices; AIVERSE_VK_CACHE_DIR overrides, "off" disables).
+    void setPipelineCacheDirectory(const std::string& dir) { cacheDir_ = dir; }
     bool copyColor(TextureHandle from, TextureHandle to) override;
     bool readTextureAsync(TextureHandle, TextureReadbackDesc, TextureReadFn) override;
     bool gpuHealthy() const override { return healthy_; }
@@ -519,6 +535,19 @@ private:
     bool swapchainExt_ = false, surfaceInstance_ = false;
     MemoryAllocator memory_;
     VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
+    std::string cacheDir_, pipelineCachePath_;
+    PipelineBuildStats buildStats_;
+    void createPipelineCache();     // init: from <cacheDir_>/pipelines-<vendor>-<device>.bin when it matches this GPU
+    void savePipelineCache();       // teardown, before vkDestroyPipelineCache
+    struct PassConfig {
+        std::array<VkFormat, kMaxRenderTargetColors> formats{};
+        VkFormat depth = VK_FORMAT_UNDEFINED;
+        bool hdr = false;
+        int colors = 1, samples = 1;
+        uint32_t resolveMask = 0;
+        bool operator==(const PassConfig&) const = default;
+    };
+    std::vector<PassConfig> passConfigs_;   // distinct pass configurations seen by setPipeline (capped)
     VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     int textureSlots_ = kMaxTextureSlots;

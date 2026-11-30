@@ -23,6 +23,8 @@
 #include "engine/render/Animation.h"
 #include "engine/render/ImpactMarks.h"
 #include "engine/render/ProceduralMesh.h"
+#include "engine/render/ModelUploadSlices.h"
+#include "FrameStalls.h"
 #include "engine/render/Renderer3D.h"
 #include <array>
 #include <future>
@@ -222,20 +224,48 @@ struct WalkRange {
                 return out;
             });
         }
-        if (weaponsRequested && !weaponsResident && weaponImport.valid() &&
+        if (weaponsRequested && !weaponsResident && !weaponsImported && weaponImport.valid() &&
             weaponImport.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            for (auto& wp : weaponImport.get()) {
-                if (!wp.model) { error += std::string(error.empty() ? "" : "; ") + wp.id + ": " + wp.error; continue; }
-                if (!render::uploadModel(d, *wp.model)) { error += "; " + wp.id + ": upload failed: " + d.lastError(); continue; }
-                weapons.push_back(std::move(wp));
+            uploading = weaponImport.get();
+            weaponsImported = true;
+        }
+        // Owner thread: one weapon per frame, its textures in slices of uploadBudgetBytes, then its buffers.
+        if (weaponsImported && !weaponsResident) {
+            const auto t0 = std::chrono::steady_clock::now();
+            if (!uploading.empty()) {
+                auto& wp = uploading.front();
+                const std::string id = wp.id;
+                bool done = true;
+                if (!wp.model) error += std::string(error.empty() ? "" : "; ") + wp.id + ": " + wp.error;
+                else if (!uploadSlices.step(d, *wp.model, uploadBudgetBytes)) done = false;
+                else if (!render::uploadModel(d, *wp.model)) {
+                    error += "; " + wp.id + ": upload failed: " + d.lastError();
+                    pendingRelease.push_back({std::move(wp.model), d.gpuSubmissionFence()});   // partial textures, never drawn
+                } else weapons.push_back(std::move(wp));
+                if (stalls) stalls->add("range.upload", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+                                        id);
+                if (done) { uploading.erase(uploading.begin()); uploadSlices = {}; }
             }
-            for (size_t i = 0; i < weapons.size(); ++i)
-                if (weapons[i].role == "held") { heldWeapon = int(i); break; }
-            weaponsResident = true;
-            std::fprintf(stderr, "range: %zu weapon(s) resident (import %.0f ms)%s%s\n", weapons.size(), weaponImportMs,
-                         error.empty() ? "" : "; ", error.c_str());
+            if (uploading.empty()) {
+                for (size_t i = 0; i < weapons.size(); ++i)
+                    if (weapons[i].role == "held") { heldWeapon = int(i); break; }
+                weaponsResident = true;
+                std::fprintf(stderr, "range: %zu weapon(s) resident (import %.0f ms on a worker, upload over frames)%s%s\n", weapons.size(),
+                             weaponImportMs, error.empty() ? "" : "; ", error.c_str());
+            }
+        }
+        for (auto it = pendingRelease.begin(); it != pendingRelease.end();) {
+            if (it->second && d.gpuCompletedFence() < it->second) { ++it; continue; }
+            render::releaseModel(d, *it->first);
+            it = pendingRelease.erase(it);
         }
     }
+    std::vector<Weapon> uploading;                 // imported, waiting for their sliced upload
+    render::ModelUploadSlices uploadSlices;
+    std::vector<std::pair<std::unique_ptr<render::Model>, uint64_t>> pendingRelease;
+    bool weaponsImported = false;
+    uint64_t uploadBudgetBytes = uint64_t(8) << 20;
+    FrameStalls* stalls = nullptr;
 
     // CPU only (worker thread): import, material fixes, clip lookup, muzzle and stand poses.
     Weapon importWeapon(const Json& w) const {
@@ -301,6 +331,7 @@ struct WalkRange {
             render::worldMatrices(m, idlePose, wp.standWorld);
         } else render::worldMatrices(m, wp.pose, wp.standWorld);
         collapse(wp.standWorld, wp.standHidden);
+        render::prepareModelUpload(m);   // CPU half of uploadModel (LOD chain, batches) here, not on the owner thread
         return wp;
     }
     // Hidden nodes: zero scale about their own origin (skinned vertices on them collapse too).
@@ -718,6 +749,9 @@ struct WalkRange {
         if (soundReady || sound.running()) sound.shutdown();
         for (auto& p : plates) render::releaseModel(d, *p.model);
         for (auto& wp : weapons) render::releaseModel(d, *wp.model);
+        for (auto& wp : uploading) if (wp.model) render::releaseModel(d, *wp.model);   // partly uploaded, never drawn
+        for (auto& [model, fence] : pendingRelease) render::releaseModel(d, *model);
+        uploading.clear(); pendingRelease.clear();
         for (auto* m : {&markModel, &segOn, &segOff, &crossModel, &hitModel, &killModel}) if (*m) render::releaseModel(d, **m);
         plates.clear(); weapons.clear();
         enabled = false;

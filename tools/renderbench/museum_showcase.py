@@ -1201,9 +1201,15 @@ def add_streaming(r, with_strata):
     cells = []
     for name, model_id, file, (lo, hi), (door, normal) in STREAM_CELLS:
         r["models"].append({"id": model_id, "path": file, "bake": False})
+        # releaseBehind false: the portal plane only gates requests; a resident hall is released by box
+        # distance alone (the halls are stacked on shared door planes: stepping or turning near a plane
+        # must never release and re-publish one). releaseDelaySeconds: the release condition holds 6 s
+        # without a break first (no churn while walking along a threshold).
         cells.append({"id": f"hall-{name}", "bounds": {"min": lo, "max": hi},
-                      "portal": {"point": [round(x, 3) for x in door], "normal": [round(x, 3) for x in normal]},
-                      "prefetchDistance": 26, "unloadDistance": 34, "minResidentSeconds": 3, "models": [model_id]})
+                      "portal": {"point": [round(x, 3) for x in door], "normal": [round(x, 3) for x in normal],
+                                 "releaseBehind": False},
+                      "prefetchDistance": 26, "unloadDistance": 34, "minResidentSeconds": 3,
+                      "releaseDelaySeconds": 6, "models": [model_id]})
     if with_strata:
         th, fy = HALLS[4][1], HALLS[4][2]
         cell = next((c for c in cells if c["id"] == "hall-strata"), None)
@@ -1212,7 +1218,7 @@ def add_streaming(r, with_strata):
             cell = {"id": "hall-strata", "bounds": {"min": lo, "max": hi},
                     "portal": {"point": [round(x, 3) for x in to_world(ROOM_U0 - 0.35, fy, 0, th)],
                                "normal": [round(x, 3) for x in to_world(-1, 0, 0, th)]},
-                    "minResidentSeconds": 3, "models": []}
+                    "minResidentSeconds": 3, "releaseDelaySeconds": 6, "models": []}
             cells.append(cell)
         cell.update(geometryScene=True, prefetchDistance=30, unloadDistance=38)   # ~1.4 M triangles: start earlier
         # The halls are stacked on one door plane: from hall 1 or 3 (below) this hall is behind its
@@ -1227,7 +1233,9 @@ def add_streaming(r, with_strata):
         if ids and cell is not None:
             cell["models"] += [i for i in ids if i not in cell["models"]]
     if cells:
-        r["streaming"] = {"enabled": True, "lookaheadSeconds": 1.5, "publishPerFrame": 1, "cells": cells}
+        # Owner thread per frame: one publish, sliced uploads up to 8 MB / 2 ms (BenchStreaming.h).
+        r["streaming"] = {"enabled": True, "lookaheadSeconds": 1.5, "publishPerFrame": 1,
+                          "uploadBudgetMB": 8, "ownerBudgetMs": 2, "cells": cells}
 
 
 TOUR_ORDER = ["Atrium", "Oculus", "DarkRoom", "Hall1-Materials", "Ramp", "Hall2-Luma", "Landing-Hall3", "Hall3-GI",

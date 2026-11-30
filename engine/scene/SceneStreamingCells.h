@@ -19,6 +19,10 @@
 // portal.releaseBehind = false the plane only stops requests: a resident cell
 // behind it stays until its box is farther than unloadDistance (cells that are
 // expensive to publish again, e.g. stacked halls sharing one door plane).
+// releaseDelaySeconds: the release condition must hold without a break for
+// this long before the keys are unpinned (time hysteresis: a camera turn, a
+// head bob or a lookahead spike across a threshold never releases and
+// re-requests a cell; 0 = release at once, the earlier behaviour).
 //
 // Host-side presentation residency only, like world::ChunkStreamer: never
 // ECS/simulation state, never deterministic. All calls on the owner thread.
@@ -54,6 +58,7 @@ struct StreamingCellDesc {
     float unloadDistance = 24;
     float minResidentSeconds = 2;
     float retrySeconds = 5;      // after a failed load
+    float releaseDelaySeconds = 0;  // release condition held continuously this long (time hysteresis)
     StreamingPortal portal;
     std::vector<std::string> resources;   // SceneResourceBackend keys (defined by the host)
 };
@@ -103,6 +108,8 @@ struct StreamingCellStatus {
     float distance = std::numeric_limits<float>::infinity();
     float boxDistance = std::numeric_limits<float>::infinity();   // nearest observer to the box, portal ignored
     double requestedAt = 0, residentAt = 0, failedAt = -1e30;
+    double releaseSince = -1;   // first time of the current unbroken release condition, -1 = not met
+    uint32_t releasesAvoided = 0;   // release conditions that ended inside releaseDelaySeconds
     uint32_t loads = 0, releases = 0, failures = 0;
     double lastLoadSeconds = 0, maxLoadSeconds = 0;
 };
@@ -121,13 +128,13 @@ public:
         const float values[] = {desc.boundsMin.x, desc.boundsMin.y, desc.boundsMin.z,
                                 desc.boundsMax.x, desc.boundsMax.y, desc.boundsMax.z,
                                 desc.prefetchDistance, desc.unloadDistance,
-                                desc.minResidentSeconds, desc.retrySeconds};
+                                desc.minResidentSeconds, desc.retrySeconds, desc.releaseDelaySeconds};
         for(float v : values) if(!std::isfinite(v)) return fail("nonfinite value");
         if(desc.boundsMin.x > desc.boundsMax.x || desc.boundsMin.y > desc.boundsMax.y ||
            desc.boundsMin.z > desc.boundsMax.z) return fail("bounds min > max");
         if(desc.prefetchDistance < 0 || desc.unloadDistance <= desc.prefetchDistance)
             return fail("need 0 <= prefetchDistance < unloadDistance");
-        if(desc.minResidentSeconds < 0 || desc.retrySeconds < 0) return fail("negative time");
+        if(desc.minResidentSeconds < 0 || desc.retrySeconds < 0 || desc.releaseDelaySeconds < 0) return fail("negative time");
         if(desc.resources.empty()) return fail("no resources");
         for(const auto& key : desc.resources)
             if(!SceneAsset::validKey(key)) return fail("invalid resource key");
@@ -167,9 +174,19 @@ public:
                 const float releaseDistance = cell.desc.portal.enabled && !cell.desc.portal.releaseBehind
                     ? cell.boxDistance : cell.distance;
                 const double since = cell.state == StreamingCellState::Resident ? cell.residentAt : cell.requestedAt;
-                if(releaseDistance > cell.desc.unloadDistance && now - since >= cell.desc.minResidentSeconds)
-                    release(backend, cell, now);
+                if(releaseDistance > cell.desc.unloadDistance) {
+                    if(cell.releaseSince < 0) cell.releaseSince = now;
+                    if(now - since >= cell.desc.minResidentSeconds &&
+                       now - cell.releaseSince >= cell.desc.releaseDelaySeconds) {
+                        cell.releaseSince = -1;
+                        release(backend, cell, now);
+                    }
+                } else if(cell.releaseSince >= 0) {
+                    cell.releaseSince = -1;
+                    ++cell.releasesAvoided;
+                }
             }
+            if(!cell.wanted) cell.releaseSince = -1;
         }
     }
     // Release everything (shutdown, or switching streaming off).

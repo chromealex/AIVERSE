@@ -1366,3 +1366,31 @@ Leave PR #34 Draft pending Vulkan, recycling, full CI
 and controlled A/B/A timing measurements.
 
 
+
+
+## Museum streaming stalls — sliced uploads, warm-up, persistent Vulkan caches (2026-11-30)
+
+Branch `museum/strata-stream`. Rules unchanged: no `gfx::Device` call on a worker; publication,
+GPU upload and retirement stay on the owner thread. What moved:
+
+- `engine/render/ModelUploadSlices.h`: resumable per-frame texture upload of a CPU-prepared Model
+  (`step(device, model, budgetBytes)`, at least one image per call) through `uploadStandaloneImage`;
+  `uploadModel` afterwards creates the buffers and the images it keeps for itself (shared cache,
+  VT fallback, graph, alpha-masked base images whose coverage threshold it derives). A Model
+  abandoned half way is released with `releaseModel` after its fence. Hosts: renderbench
+  `BenchStreaming` (streamed halls), `VividHumans` (MetaHuman packages), `WalkRange` (weapons).
+- CPU halves on workers: `prepareModelUpload` for range weapons, VIVID hair cards and procedural
+  heads (the head keeps it on the owner only with `AIVERSE_VIVID_FACE_STREAM=1`).
+- Retirement in those hosts never waits for idle while fences work: a fence that has not passed
+  keeps the content (logged after 600 frames), `waitForResourceIdle` only without fences or at shutdown.
+- `Device::pipelineBuildStats()`: device-thread shader / pipeline-variant build counts and ms
+  (Vulkan implements it; others report zeros) for hitch attribution.
+- Vulkan: `createShaderAsync` compiles GLSL on a worker (thread-safe `compileProgram`), the poll
+  creates the modules; `warmPipelineColorStatus(h, RGBA16F)` builds the variants for every HDR /
+  RGBA16F pass configuration drawn so far (was a no-op: variants and the HDR SPIR-V were built at the
+  first draw). Windowed desktop devices get a per-user cache folder (`AIVERSE_VK_CACHE_DIR`, `off`;
+  default `%LOCALAPPDATA%\AIVERSE\vk-cache`, `$XDG_CACHE_HOME/aiverse/vk-cache` or
+  `~/.cache/aiverse/vk-cache`) holding the SPIR-V program cache (per translator build) and the
+  `VkPipelineCache` (`pipelines-<vendor>-<device>.bin`, header checked against the GPU and driver,
+  saved at teardown).
+Handoff: `docs/handoffs/museum-strata-stream-stalls-2026-11-30.md`.

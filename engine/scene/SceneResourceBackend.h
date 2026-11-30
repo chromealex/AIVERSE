@@ -77,6 +77,10 @@ public:
     SceneResourceBackend(const SceneResourceBackend&) = delete;
     SceneResourceBackend& operator=(const SceneResourceBackend&) = delete;
 
+    // Worker preparations running at once (each is one std::async job). Owner thread, any time:
+    // jobs already running finish; a lower limit only stops new starts.
+    void setMaxConcurrent(size_t n) { limits_.maxConcurrent = n ? n : 1; }
+    size_t maxConcurrent() const { return limits_.maxConcurrent; }
     bool registerKind(SceneResourceKind kind, SceneResourceHooks hooks) {
         if(!hooks.prepare || !hooks.publish || !hooks.retire ||
            kinds_.contains(kind)) return false;

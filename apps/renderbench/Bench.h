@@ -28,6 +28,7 @@
 #include <cstring>
 #include "WalkSwitches.h"
 #include "BenchStreaming.h"
+#include "FrameStalls.h"
 #include "WalkSwitchBindings.h"
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
@@ -298,6 +299,8 @@ struct Bench {
     bool sequencePending=false, ownsFrame=true;
     int videoFrames=0; // --video: frames written
     std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
+    FrameStalls stalls;             // --walk (or AIVERSE_FRAME_STALLS=1): frames > 25 ms with their owner-thread breakdown
+    gfx::Device::PipelineBuildStats lastPipelineStats{};
     uint64_t tag=0;
     gfx::GpuTimingRouter::Subscriber timingSubscriber=0;
     bool done=false,failed=false,gpuSupported=true,captureRequested=false,captured=false;
@@ -376,7 +379,10 @@ struct Bench {
             const bool collectShadows=bakePointShadows&&options.readLightCache.empty();
             if(config.has("sunStudy")&&!collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
             if(collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
+            stalls.configure(options.walk);
+            streaming.stalls=&stalls;vivid.stalls=&stalls;
             streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
+            vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
             additions.load(d,streaming.residentConfig(config),warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
             vivid.load(d,config,streaming.enabled&&streaming.cells.find(config["vivid"].getStr("cell"))!=nullptr,content.contentRoot);   // follows its streaming cell when streaming is on
             const size_t primaryLightCount=additions.lights.size();
@@ -495,6 +501,7 @@ struct Bench {
                 report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
 #ifdef AIVERSE_BENCH_RANGE
                 range.initialize(d,config);
+                range.stalls=&stalls;range.uploadBudgetBytes=streaming.uploadBudgetBytes;
 #endif
                 walk.attach(d,config["walk"],additions);
                 if(walk.tree.enabled)walkBar.extra=[this]{ImGui::Separator();walk.tree.drawControls();}; // tree timeline row
@@ -816,6 +823,15 @@ struct Bench {
     }
     void draw(gfx::Device& d) {
         if(done)return;
+        stalls.beginDraw();
+        struct EndDraw{Bench& b;gfx::Device& d;~EndDraw(){   // every return path: device-thread shader / pipeline builds of this frame
+            const auto now=d.pipelineBuildStats();const auto& was=b.lastPipelineStats;
+            const double ms=(now.shaderMs-was.shaderMs)+(now.pipelineMs-was.pipelineMs);
+            if(now.shaders!=was.shaders||now.pipelines!=was.pipelines){
+                char note[96];std::snprintf(note,sizeof note,"%llu shaders, %llu pipeline variants on the device thread",
+                    (unsigned long long)(now.shaders-was.shaders),(unsigned long long)(now.pipelines-was.pipelines));
+                b.stalls.add("gpu/pipelineBuild",ms,note);}   // nested: inside the scope that drew / warmed
+            b.lastPipelineStats=now;b.stalls.endDraw();}} endDraw{*this,d};
         poll(d);
         // Match the native three-frame timing queue. Explicit Luma/animated GI
         // synchronization is accounted separately from ordinary submission.
@@ -827,11 +843,13 @@ struct Bench {
             // A tour streams around its own camera (last frame's pose; the start pose before the first).
             auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
             if(!walk.enabled&&!tour.shots.empty()){int shot=0;streamEye=haveTourEye?tourEye:tour.sample(options.tourStart,shot).eye();}
+            if(frame<2&&view<int(cameras.size()))stalls.startupFrame=true;   // view start: settle, first submissions
             if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
             else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
             if(!vivid.cell.empty()) {   // VIVID humans follow their cell (VividHumans.h)
                 const auto* c=streaming.cells.find(vivid.cell);
                 if(!c)throw std::runtime_error("vivid: no streaming cell "+vivid.cell);
+                auto scope=stalls.scope("vivid.sync");
                 vivid.sync(d,c->state!=scene::StreamingCellState::Unloaded,frame==0&&view<int(cameras.size()));
             }
 #ifdef AIVERSE_BENCH_RANGE
@@ -839,25 +857,28 @@ struct Bench {
                 bool wanted=!streaming.enabled;
                 bool hasCell=false;
                 for(const auto& c:streaming.cells.cells())if(c.desc.id=="hall-range"){hasCell=true;wanted=wanted||c.wanted;}
+                auto scope=stalls.scope("range.stream");
                 range.stream(d,wanted||!hasCell);
             }
 #endif
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const auto encodeStart=Clock::now();
         try {
-            luma.update(d,movingLights.count()==0);   // with moving lights: settled in publishMovingLights
+            {auto scope=stalls.scope("luma.update");luma.update(d,movingLights.count()==0);}   // with moving lights: settled in publishMovingLights
             if(animatedGeometry.enabled && (lightingPoseView!=view || lightingPoseFrame!=frame)) {
                 lightingPoseView=view;lightingPoseFrame=frame;
                 lightingPoseSeconds=options.freezeTime>=0?options.freezeTime:
                     !options.videoDir.empty()?float(std::max(0,frame-options.warmup)/double(options.videoFps)+options.tourStart):
                     options.previewSeconds>0?(previewStart==Clock::time_point{}?float(options.tourStart):float(ms(previewStart,Clock::now())/1000.0+options.tourStart)):
                     float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
+                auto scope=stalls.scope("gi.animatedGeometry");
                 additions.prepareAnimation(lightingPoseSeconds);
                 if(animatedGeometry.update(additions,lightingPoseSeconds)) {
                     dynamicGi.replaceGeometry(d,animatedGeometry.scene,animatedGeometry.revision);
                     luma.replaceGeometry(d,*animatedGeometry.scene,animatedGeometry.revision);
                 }
             }
+            auto giScope=stalls.scope("gi.update");
             if(!dynamicGi.update(d,walk.enabled?walkEye:cameras[size_t(ci)].eye())){if(ownsFrame)d.endFrame();return;}
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const uint64_t thisTag=++tag;
@@ -884,11 +905,12 @@ struct Bench {
             const auto now=Clock::now();
             const double dt=lastWalk==Clock::time_point{}?0.0:ms(lastWalk,now)/1000.0;lastWalk=now;
             if(dt>0)walkFrameMs.push_back(float(dt*1000.0)); // presentation pacing: hitches, not GPU cost
-            updateTimeOfDay(d,dt);
-            auto pose=walk.update(walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();
-            updateSwitches(d,dt,camera);
+            {auto scope=stalls.scope("walk.timeOfDay");updateTimeOfDay(d,dt);}
+            {auto scope=stalls.scope("walk.update");
+            auto pose=walk.update(walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();}
+            {auto scope=stalls.scope("walk.switches");updateSwitches(d,dt,camera);}   // light grid / GI records on a toggle
 #ifdef AIVERSE_BENCH_RANGE
-            range.update(float(walk.autopilot?1.0/60.0:dt),camera,walk);
+            {auto scope=stalls.scope("range.update");range.update(float(walk.autopilot?1.0/60.0:dt),camera,walk);}
 #endif
             if(walk.autopilotDone&&options.previewSeconds>float(previewTime)+0.05f)options.previewSeconds=float(previewTime)+0.05f; // finish: capture this view
         }
@@ -902,6 +924,7 @@ struct Bench {
         previousWaterPreviewTime=previewTime;
         renderer.setPresentationTime(options.freezeTime);
         lodExhibit.apply(renderer,cameraNames[size_t(ci)]);
+        auto submitScope=stalls.scopePtr("scene.submit");   // beginScene .. draws
         renderer.beginScene(screen.jittered(camera,width,height),width,height);
         if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;renderer.drawModel(md);
@@ -916,12 +939,15 @@ struct Bench {
         additions.draw(renderer,sceneSeconds,options.profile!="low" && !luma.enabled);
         try {publishMovingLights(d,camera,sceneSeconds);} catch(const std::exception& e){fail(e.what());if(ownsFrame)d.endFrame();return;}
         vivid.draw(renderer,sceneSeconds);
+        submitScope.reset();
+        auto renderScope=stalls.scopePtr("render");   // encode: culling, passes, RT, post
         auto pass=output;auto clear=clearColor;pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));
 #ifdef AIVERSE_BENCH_RANGE
         range.drawEffects(renderer);   // particles into the open scene pass, before post resolves it
 #endif
         renderer.resolvePrisma();
+        renderScope.reset();
         if(walk.enabled&&walkBar.ready) {   // UI after PRISMA: not post-processed, not in the TAA history
             const auto now=Clock::now();walkBar.draw(lastBar==Clock::time_point{}?1.0/60.0:ms(lastBar,now)/1000.0);lastBar=now;
         }
@@ -1113,6 +1139,7 @@ struct Bench {
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
         if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}
         streaming.shutdown(d);report.set("streaming",streaming.report());
+        stalls.beginDraw();report.set("frameStalls",stalls.report());   // closes the last interval
         if(vivid.audit.size()){Json v=Json::object();v.set("humans",vivid.audit);v.set("facialStreamDraws",Json::number(int64_t(vivid.streamDraws)));
             v.set("plainDraws",Json::number(int64_t(vivid.plainDraws)));v.set("publications",Json::number(int64_t(vivid.publications)));
             v.set("releases",Json::number(int64_t(vivid.releases)));report.set("vivid",v);}
