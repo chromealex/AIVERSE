@@ -1021,6 +1021,44 @@ scene producer, mixed-owner edge or silhouette change, depth replacement,
 STRATA parity or temporal performance claim. Do not supply approximate
 geometry or omit an occluder to enable this path. See Stage 15C3b handoff.
 
+### Stage 15C3c1 — exact selected opaque geometry replay
+
+Renderer3D now arms a bounded `SelectedOpaqueCommands` inventory only
+for a registered MACRO callback with the actual negotiated HDR target.
+The ledger captures the encoded main-opaque mesh/model commands, including
+ordinary occluders, direct and instanced members, the original CPU MDI
+command ranges and firstInstance, GPU-authored single arguments and STRATA
+packet buffers/count/stride. GPU ICB records its group token and member
+identity but is not yet a replayable material path. A source slot is a
+frame-local renderer item, not a draw ordinal; repeated CPU cluster ranges
+retain the same owner. Model and mesh owner namespaces are disjoint.
+
+The existing opaque boundary seals the ledger and passes the borrowed
+command span plus actual scene-linear clear colour to the callback.
+Custom opaque callbacks, mirror surfaces, legacy outlines, SSR scene
+capture, surface MRT, invalid records or ledger truncation conservatively
+suppress the callback rather than publishing an incomplete scene. This
+does not change native rendering. The source ledger resets every view.
+
+`replaySelectedMacroTile` performs the three existing local raster passes
+using `replaySelectedOpaqueCommands`: a compatible material binder
+provides per-source state and phase-specific shaders, and the helper
+issues the actual indexed RHI calls without reselecting LOD. CPU
+instanced/MDI members are replayed individually with their own uniform
+state, preserving exact index/baseVertex addressing. GPU-selected packets
+are reused as borrowed GPU arguments, never read back or reconstructed.
+Unsupported ICB, missing GPU capabilities, invalid buffer ranges and
+insufficient geometry budget fail preflight. Charge worst-case indirect
+command count independently of raster sites and compute; all three
+phases must fit before opening scratch passes.
+
+This is geometry submission infrastructure, not an automatically enabled
+production PBR/provenance binder. Actual phase shader permutations,
+renderer-owned scratch allocation and retirement, and support for
+custom occluders/ICB remain pending. A compatible binder must preserve
+the complete selected material/deformation/alpha state; no scene parity
+is claimed from the CPU recording test.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
