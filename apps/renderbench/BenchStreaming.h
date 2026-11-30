@@ -562,7 +562,6 @@ struct BenchStreaming {
             if(ev.kind == scene::StreamingEventKind::Resident)
                 std::fprintf(stderr, "streaming: %s resident in %.1f ms (prepare %.1f ms worker, publish %.1f ms), %.2f MB, %s\n",
                              ev.cell.c_str(), ev.loadSeconds * 1000, prep, pub, double(bytes) / 1048576.0, flying ? "fly" : "walk");
-            else
             else if(!std::isfinite(ev.distance))   // behind the cell's portal plane: not a distance
                 std::fprintf(stderr, "streaming: %s %s (behind its portal, eye %.1f %.1f %.1f)%s%s\n", ev.cell.c_str(),
                              scene::streamingEventName(ev.kind), double(eye.x), double(eye.y), double(eye.z),
