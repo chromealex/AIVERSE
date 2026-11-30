@@ -14,6 +14,7 @@
     "docs/handoffs/macro-stage04-normal-material-2026-11-30.md",
     "docs/handoffs/macro-stage05-scene-surface-2026-11-30.md",
     "docs/handoffs/macro-stage06-meshless-points-2026-11-30.md",
+    "docs/handoffs/macro-stage06-screen-points-2026-11-30.md",
     "docs/macro.md",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
@@ -21,6 +22,8 @@
     "engine/render/MacroMaterialBlock.h",
     "engine/render/MacroNormal.cpp",
     "engine/render/MacroNormal.h",
+    "engine/render/MacroScreen.cpp",
+    "engine/render/MacroScreen.h",
     "engine/render/MacroSurface.cpp",
     "engine/render/MacroSurface.h",
     "engine/render/MacroVirtualPoints.cpp",
@@ -33,6 +36,7 @@
     "tests/render/macro.cpp",
     "tests/render/macro_material.cpp",
     "tests/render/macro_scene.cpp",
+    "tests/render/macro_screen.cpp",
     "tests/render/macro_virtual_points.cpp",
     "tools/skills/catalog.py"
   ],
@@ -45,12 +49,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Owner requires meshless microgeometry, including extreme close-ups. Indexed replacement withdrawn. Analytic relief cells and virtual grain surface point hierarchy in progress; no production GPU path.",
+      "note": "Stage 06 owner correction: no derived meshes; screen-resolution-driven virtual point sampling from selected base geometry, with normal/height lookup and analytic representations. CPU reference in progress, GPU submission pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Shared view limits, explicit implicit-base routes, metric SurfaceUv and separate expansion budget; source chart and Renderer3D submission ownership preserved.",
+      "note": "MACRO consumes visible LOD0/STRATA surface samples. Point count scales with actual render target and configurable sample density, not mesh triangle or normal texel count. No separate Model/VB/IB.",
       "evidence": []
     },
     "native_api": {
