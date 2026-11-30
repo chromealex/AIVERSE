@@ -210,6 +210,10 @@ float3 macroRotateNormal(float3 mapped,float3 source,float3 grainNormal) {
 inline void replaceAnalyticTail(std::string& text,size_t from,std::string_view old,
                                 std::string_view next) {
     while((from=text.find(old,from))!=std::string::npos){
+        // Keep v_uv2 / in.uv2 (lightmap varyings) distinct from primary UV.
+        if(from+old.size()<text.size()&&gbuffer::detail::identifierChar(text[from+old.size()])){
+            from+=old.size();continue;
+        }
         text.replace(from,old.size(),next);from+=next.size();
     }
 }
