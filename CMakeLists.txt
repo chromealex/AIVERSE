@@ -3174,6 +3174,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(aiverse_geometry_clipmap_coverage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME geometry_clipmap_coverage COMMAND aiverse_geometry_clipmap_coverage_test)
     set_tests_properties(geometry_clipmap_coverage PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
+
+    add_executable(aiverse_geometry_clipmap_masked_test tests/geometry_clipmap_masked_test.cpp)
+    target_include_directories(aiverse_geometry_clipmap_masked_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME geometry_clipmap_masked COMMAND aiverse_geometry_clipmap_masked_test)
+    set_tests_properties(geometry_clipmap_masked PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
     # Real NativeModule instantiated by GameCore, exercising GameSave and COW.
     add_executable(aiverse_ecs_native_rts_integration_test tests/ecs_native_rts_integration_test.cpp)
     target_link_libraries(aiverse_ecs_native_rts_integration_test PRIVATE aiverse_game)
