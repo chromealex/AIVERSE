@@ -28,6 +28,7 @@
 #include "PrismaMotionTextureInput.h"
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
+#include "MacroScreenDemand.h"
 #include "ModelVirtualTextureSampling.h"
 #include "GpuMaterialResourceTable.h"
 #include "ModelStaticEligibility.h"
@@ -1508,6 +1509,23 @@ public:
     struct GeometryStats { uint32_t clustersTested=0, clustersCulled=0, coarseClusters=0, occluded=0, occluderTriangles=0; };
     const GeometryStats& geometryStats() const { return geometryStats_; }
     bool clipDepthZeroToOne() const { return dev_&&dev_->info().clipDepthZeroToOne; }
+    // Opt-in once per beginScene, before render(). The dimensions are the
+    // actual current scene viewport, not a second render target. Intended
+    // for native-size local tile planning (do not combine with whole-view SSAA).
+    // Only encoded MACRO depth draws contribute; bounds are conservative
+    // demand, NOT frontmost coverage or permission to write colour/depth.
+    bool beginMacroTileDemandCollection(
+            uint32_t demandCap=macro::maxScreenTileDemands,
+            uint32_t visitCap=macro::maxScreenDemandVisits) {
+        if(!dev_||modelSubmissionMainEncoded_||sceneW_<=0||sceneH_<=0)return false;
+        return macroTileDemandCollector_.begin(uint32_t(sceneW_),uint32_t(sceneH_),demandCap,visitCap);
+    }
+    const macro::ScreenDemandStats& macroTileDemandStats()const noexcept {
+        return macroTileDemandCollector_.stats();
+    }
+    bool planMacroTiles(uint64_t sampleBudget,uint32_t maxJobs,macro::ScreenTilePlan& out)const {
+        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out);
+    }
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
     uint32_t drawCalls() const { return drawCalls_; }
@@ -1963,9 +1981,10 @@ private:
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
+    void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
-                        bool instancePalette = false);
+                        bool instancePalette = false,uint8_t* appliedMacro=nullptr);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
@@ -2445,6 +2464,7 @@ private:
     std::vector<ModelSubmittedPrimitive> modelSubmitted_;
     bool modelSubmissionTruncated_=false;
     bool modelSubmissionMainEncoded_=false;
+    macro::ScreenDemandCollector macroTileDemandCollector_;
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
     // reflection and outline. All containers are cleared at beginScene(),
