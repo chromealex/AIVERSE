@@ -50,6 +50,51 @@ Studio authoring, import and Shader Graph integration. Current Material in
 engine/render/Model.h owns baseTex, mrTex, normalTex and UV transform; extend
 that ownership rather than introducing a competing material system.
 
+## Unified detail ladder (Stage 03 naming contract)
+
+Canonical public names, closest/highest detail first:
+
+- macro1: finest explicit microgeometry (initial reference intent: Mesh;
+  actual implementation may use analytical grain volumes or micro-meshes).
+- macro2: intermediate detail (initial reference intent: Surfel).
+- macro3: coarsest explicit microgeometry (initial reference intent: Point).
+- lod0, lod1, lod2, ...: the existing ordinary mesh LODs, unchanged.
+- strata: the alternative base mesh route with independently selected virtual
+  geometry clusters, not an additional fixed LOD index.
+
+The ordinary ladder is macro1 -> macro2 -> macro3 -> lod0 -> lod1 -> ...
+The virtualized ladder is macro1 -> macro2 -> macro3 -> strata.
+MACRO is an overlay of logical detail on the selected source surface, not a
+second independent whole-object LOD system. The base route (ordinary LOD or
+STRATA) still supplies the substrate and canonical surface mapping when MACRO
+is active. STRATA may select mixed cluster levels while MACRO independently
+selects mixed detail per surface patch/material/view. Do not equate Aggregate
+with lod0: it means the current base route retains responsibility, which may
+be lod0, any other lodN, or strata.
+
+The initial reference thresholds use projected grain diameter in pixels:
+macro1 >= 8; macro2 >= 2 and < 8; macro3 >= 0.5 and < 2;
+below 0.5 return to the selected base route. Thresholds are configurable,
+not measured defaults. Logical tier names are stable, lower macro number
+means finer detail; do not infer draw topology from the tier number.
+Representation (Mesh/Surfel/Point/Aggregate) is a separate internal execution
+choice. Backends may use equivalent validated techniques; quality/budget/
+residency limitations may choose a coarser tier or base. No fixed world-distance
+switch; independent views, projection, physical grain size, hysteresis and
+coverage-preserving transitions determine the eventual production choice.
+
+Expose the effective macro tier and base route separately in diagnostics
+and Studio (e.g. macro2 + lod0, macro1 + strata, lod2, strata). A future
+authored tier extension must define its order explicitly and preserve existing
+IDs. Do not repurpose existing LOD or STRATA metadata or add a competing mesh
+LOD owner. Base-only and unsupported materials preserve legacy behavior.
+
+Stage 03 reference API maps Representation to DetailLevel (Base, Macro1,
+Macro2, Macro3); detailLevelName returns canonical lower-case labels. "base"
+is a neutral internal routing label, not a new artist-authored mesh LOD.
+Actual base route integration, tier transitions and render diagnostics are
+still pending.
+
 ## Stage 1 native API
 
 `#include "engine/render/Macro.h"`, target `AIVERSE::macro` (in-tree).
