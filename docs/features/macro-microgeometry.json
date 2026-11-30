@@ -28,6 +28,7 @@
     "docs/handoffs/macro-stage14b-visible-grain-budget-2026-11-30.md",
     "docs/handoffs/macro-stage15a-screen-resolve-2026-11-30.md",
     "docs/handoffs/macro-stage15b-raster-sampling-2026-11-30.md",
+    "docs/handoffs/macro-stage15c1-local-tiles-2026-11-30.md",
     "docs/macro.md",
     "docs/prisma.md",
     "engine/render/GpuMaterialState.h",
@@ -56,6 +57,7 @@
     "engine/render/MacroScreen.h",
     "engine/render/MacroScreenResolve.h",
     "engine/render/MacroScreenResolveShaders.h",
+    "engine/render/MacroScreenTiles.h",
     "engine/render/MacroSurface.cpp",
     "engine/render/MacroSurface.h",
     "engine/render/MacroVirtualPoints.cpp",
@@ -95,12 +97,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 15B opt-in whole-view integer raster sampling through existing Prisma::renderSizeForOutput and scene owner, exact HDR box resolve before display composite. Local stamped SSBO tile producer and native rendering acceptance remain pending.",
+      "note": "Stage 15C1 in progress: sparse adaptive tile plan and rectangular stamped resolve in existing GPU Screen; live visibility producer/scene integration pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One existing Renderer3D rasterization at larger integer extent; ordinary geometry shares the same depth tests at each site. PRISMA owns preflight, colour resolve and retirement. Source depth retained, never averaged or written to lower-resolution depth. Competing temporal/upscale or unsupported scene effects rejected.",
+      "note": "Stage 15C1 plans bounded sparse demands, stable clipped tile IDs, whole-tile 4/16-sample admission, exact global sample addresses and one existing CPU/GPU resolver. No full-frame cloud, no mixed-depth publication.",
       "evidence": []
     },
     "native_api": {
