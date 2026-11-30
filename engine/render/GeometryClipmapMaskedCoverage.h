@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/render/GeometryClipmapBlocks.h"
 #include "engine/render/GeometryClipmapCoverage.h"
+#include "engine/render/GeometryClipmapSeamTransition.h"
 #include <deque>
 #include <limits>
 
@@ -11,6 +12,7 @@ namespace aiverse::render {
 struct GeometryClipmapMaskedSettings {
     GeometryClipmapRouteSettings route{};
     uint32_t maxBlocks=16384; // cap planner work across all levels
+    GeometryClipmapTransitionSettings transition{};
 };
 struct GeometryClipmapMaskedPlan {
     GeometryClipmapHeightWindow window{};
@@ -19,6 +21,9 @@ struct GeometryClipmapMaskedPlan {
     GeometryClipmapRouteReason reason=GeometryClipmapRouteReason::Disabled;
     std::vector<GeometryClipmapTileKey> suppressed;
     std::vector<GeometryClipmapBlockDraw> blocks;
+    GeometryClipmapTransitionMesh transition;
+    float morphCells=0.f;
+    uint64_t transitionBlocks=0;
     uint64_t fallbackTriangles=0,fallbackDrawCalls=0,clipmapTriangles=0,clipmapDrawCalls=0;
     bool selected()const noexcept{return reason==GeometryClipmapRouteReason::Selected;}
 };
@@ -30,6 +35,7 @@ using Profiles=std::array<Profile,4>;
 struct Candidate {
     std::vector<GeometryClipmapBlockDraw> blocks;
     Profiles profiles;
+    clipmap_transition_detail::Edges corrections{};
     uint64_t area2=0;
     bool selected=false;
 };
@@ -111,11 +117,85 @@ inline bool cornerMatches(const Candidate& c,const GeometryClipmapCoverageTile& 
     return (dz<0?own.front().heightCm:own.back().heightCm)==
            (dz<0?edge.back().heightCm:edge.front().heightCm);
 }
+
+// Replace the complete affected block, including its non-edge triangles.
+// Unchanged edges keep the same morphed vertex positions as the GPU lattice.
+// Only original exterior triangle edges may gain knots; area is preserved.
+template<class Sample>
+bool emitTransitionBlock(GeometryClipmapTransitionMesh& out,const Candidate& candidate,
+        GeometryClipmapTileKey key,int64_t span,const GeometryClipmapPlan& p,
+        const GeometryClipmapBlockTemplates& mesh,const GeometryClipmapBlockDraw& draw,
+        const GeometryClipmapTransitionSettings& settings,Sample& sample) {
+    using namespace clipmap_transition_detail;
+    const auto& l=p.levels[draw.level];
+    const auto& block=mesh.blocks(l.topology)[draw.block];
+    const int64_t x0=int64_t(key.x)*span,z0=int64_t(key.z)*span,x1=x0+span,z1=z0+span;
+    auto edgeOf=[&](GeometryClipmapSeamPoint a,GeometryClipmapSeamPoint b,size_t side) {
+        return side==0?a.x==x0&&b.x==x0:side==1?a.x==x1&&b.x==x1:
+               side==2?a.z==z0&&b.z==z0:a.z==z1&&b.z==z1;
+    };
+    auto vertex=[&](GeometryClipmapVertex v) {
+        GeometryClipmapSeamPoint point{l.originXcm+v.x*l.spacingCm,l.originZcm+v.z*l.spacingCm,
+            maskedVertexHeight(p,draw.level,v,span,settings.morphCells,sample)};
+        for(size_t side=0;side<4;++side) {
+            const auto target=candidate.corrections[side];
+            if(target.empty()||!edgeOf(point,point,side))continue;
+            const auto h=profileHeightCm(target,side<2?point.z:point.x);
+            if(!h)throw std::logic_error("GeometryClipmap correction outside profile");
+            point.heightMetres=float(*h)*0.01f;
+        }
+        return point;
+    };
+    const auto indices=mesh.indices(l.topology).subspan(block.firstIndex,block.indexCount);
+    std::vector<std::array<GeometryClipmapSeamPoint,3>> split;
+    for(size_t k=0;k<indices.size();k+=3) {
+        const std::array<GeometryClipmapSeamPoint,3> original{
+            vertex(mesh.vertex(indices[k])),vertex(mesh.vertex(indices[k+1])),
+            vertex(mesh.vertex(indices[k+2]))};
+        std::array<std::vector<GeometryClipmapSeamPoint>,3> inserted;
+        for(size_t e=0;e<3;++e) {
+            const auto& a=original[e];const auto& b=original[(e+1)%3];
+            for(size_t side=0;side<4;++side) {
+                const auto target=candidate.corrections[side];
+                if(target.empty()||!edgeOf(a,b,side))continue;
+                const int64_t u=side<2?a.z:a.x,v=side<2?b.z:b.x;
+                const int64_t lo=std::min(u,v),hi=std::max(u,v);
+                for(const auto& knot:target)if(knot.alongCm>lo&&knot.alongCm<hi)
+                    inserted[e].push_back({side<2?a.x:knot.alongCm,
+                         side<2?knot.alongCm:a.z,heightMetres(knot.heightCm)});
+                if(u>v)std::reverse(inserted[e].begin(),inserted[e].end());
+                break; // a nonzero edge cannot lie on two tile sides
+            }
+        }
+        const size_t used=out.indices.size()/3;
+        if(used>=settings.maxTransitionTriangles||
+           !splitTriangle(original,inserted,split,settings.maxTransitionTriangles-used))
+            return false;
+        int64_t area=0;
+        for(const auto& t:split) {
+            area+=area2(t[0],t[1],t[2]);
+            for(const auto& v:t) {
+                out.indices.push_back(uint32_t(out.vertices.size()));
+                out.vertices.push_back(geometryClipmapTransitionVertex(v));
+            }
+        }
+        if(area!=area2(original[0],original[1],original[2]))
+            throw std::logic_error("GeometryClipmap transition area mismatch");
+    }
+    return true;
+}
+inline bool touchesCorrection(const Candidate& c,GeometryClipmapTileKey key,int64_t span,
+        const GeometryClipmapLevel& l,const GeometryClipmapBlock& b) {
+    const int64_t x0=int64_t(key.x)*span,z0=int64_t(key.z)*span;
+    return (!c.corrections[0].empty()&&l.originXcm+b.minX*l.spacingCm==x0)||
+           (!c.corrections[1].empty()&&l.originXcm+b.maxX*l.spacingCm==x0+span)||
+           (!c.corrections[2].empty()&&l.originZcm+b.minZ*l.spacingCm==z0)||
+           (!c.corrections[3].empty()&&l.originZcm+b.maxZ*l.spacingCm==z0+span);
+}
 } // namespace clipmap_mask_detail
 
-// Geometry uses morph width ZERO here. Unmorphed shared ring vertices still
-// coincide; seam profiles and block bounds then refer to exactly the same
-// world samples. Do not mix this certificate with spatially morphed draws.
+// Optional masked spatial morph is pinned at every tile boundary; transition
+// replacements use the identical morph reference for their interior vertices.
 template<class Sample>
 GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
         const GeometryClipmapBlockTemplates& mesh,
@@ -128,7 +208,7 @@ GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
     GeometryClipmapMaskedPlan out;
     out.window=window;out.coverageVersion=coverageVersion;out.tileSpanCm=tileSpanCm;
     const auto reject=[&](GeometryClipmapRouteReason reason){
-        out.reason=reason;out.blocks.clear();out.suppressed.clear();return out;
+        out.reason=reason;out.blocks.clear();out.suppressed.clear();out.transition={};out.transitionBlocks=0;return out;
     };
     const auto& s=settings.route;
     if(s.mode==GeometryClipmapRouteMode::Disabled)return out;
@@ -142,6 +222,11 @@ GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
     if(!current.epoch||current!=window.stamp)return reject(GeometryClipmapRouteReason::StaleHeight);
     const auto& p=window.plan;
     validateGeometryClipmapHeightPlan(p,kGeometryClipmapLimitCm);
+    const auto& tr=settings.transition;
+    if(!std::isfinite(tr.morphCells)||tr.morphCells<0||tr.morphCells>float(p.quarterCells-1)||
+       tr.maxHeightDeltaCm<0||tr.maxHeightDeltaCm>100000||!tr.maxTransitionTriangles||
+       tr.maxTransitionTriangles>262144)throw std::invalid_argument("GeometryClipmap transition settings");
+    out.morphCells=tr.morphCells;
     if(mesh.quarterCells()!=p.quarterCells)throw std::invalid_argument("GeometryClipmap masked templates mismatch");
     const std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     size_t work=0;
@@ -195,7 +280,7 @@ GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
     while(!queue.empty()) {
         const auto key=queue.front();queue.pop_front();
         auto& c=candidates.at(key);if(!c.selected)continue;
-        bool valid=true;
+        bool valid=true;c.corrections={};
         for(size_t i=0;i<neighbours.size()&&valid;++i) {
             const auto [dx,dz]=neighbours[i];
             const GeometryClipmapTileKey neighbor{key.x+dx,key.z+dz};
@@ -208,6 +293,10 @@ GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
             if(i<4) {
                 const int64_t lo=int64_t(i<2?key.z:key.x)*tileSpanCm;
                 valid=equalProfiles(c.profiles[i],t.edges[i^1],lo,lo+tileSpanCm);
+                if(!valid&&tr.enabled&&clipmap_transition_detail::compatibleCorrection(
+                        c.profiles[i],t.edges[i^1],lo,lo+tileSpanCm,tr.maxHeightDeltaCm)) {
+                    c.corrections[i]=t.edges[i^1];valid=true;
+                }
             }else valid=cornerMatches(c,t,key,dx,dz,tileSpanCm);
         }
         if(!valid) {
@@ -219,32 +308,44 @@ GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
             }
         }
     }
-    // Cache vertex heights while computing precise unmorphed AABBs.
+    // Cache canonical vertex heights; morphed bounds include rounding margin.
     const size_t vertexCount=size_t(4*p.quarterCells+1)*(4*p.quarterCells+1);
-    struct LevelHeights {std::vector<int32_t> values;std::vector<uint8_t> valid;};
+    struct LevelHeights {std::vector<int32_t> values;std::vector<float> morphed;std::vector<uint8_t> valid;};
     std::array<LevelHeights,kGeometryClipmapMaxLevels> heights;
     for(auto& [key,c]:candidates)if(c.selected) {
         const auto& t=*lookup.at(key);
         out.suppressed.push_back(key);out.fallbackTriangles+=t.triangles;out.fallbackDrawCalls+=t.drawCalls;
         for(auto d:c.blocks) {
             const auto& l=p.levels[d.level];const auto& b=mesh.blocks(l.topology)[d.block];
+            if(touchesCorrection(c,key,tileSpanCm,l,b)) {
+                if(!emitTransitionBlock(out.transition,c,key,tileSpanCm,p,mesh,d,tr,sample))
+                    return reject(GeometryClipmapRouteReason::Cost);
+                ++out.transitionBlocks;continue;
+            }
             auto& cache=heights[d.level];
-            if(cache.values.empty()){cache.values.resize(vertexCount);cache.valid.resize(vertexCount);}
+            if(cache.values.empty()){cache.values.resize(vertexCount);cache.morphed.resize(vertexCount);cache.valid.resize(vertexCount);}
             d.minHeightCm=std::numeric_limits<int32_t>::max();d.maxHeightCm=std::numeric_limits<int32_t>::min();
             for(auto idx:mesh.indices(l.topology).subspan(b.firstIndex,b.indexCount)) {
                 if(!cache.valid[idx]) {
                     const auto v=mesh.vertex(idx);
                     const int64_t h=sample(l.originXcm+v.x*l.spacingCm,l.originZcm+v.z*l.spacingCm);
                     if(!validHeight(h))return reject(GeometryClipmapRouteReason::BoundaryMismatch);
-                    cache.values[idx]=int32_t(h);cache.valid[idx]=1;
+                    cache.values[idx]=int32_t(h);
+                    cache.morphed[idx]=clipmap_transition_detail::maskedVertexHeight(p,d.level,v,tileSpanCm,tr.morphCells,sample);
+                    cache.valid[idx]=1;
                 }
                 d.minHeightCm=std::min(d.minHeightCm,cache.values[idx]);
                 d.maxHeightCm=std::max(d.maxHeightCm,cache.values[idx]);
+                if(tr.morphCells>0) {
+                    const double h=double(cache.morphed[idx])*100.0;
+                    d.minHeightCm=std::min(d.minHeightCm,int32_t(std::max(-1000000.0,std::floor(h)-2.0)));
+                    d.maxHeightCm=std::max(d.maxHeightCm,int32_t(std::min(1000000.0,std::ceil(h)+2.0)));
+                }
             }
             out.blocks.push_back(d);out.clipmapTriangles+=b.indexCount/3;
         }
     }
-    if(out.blocks.empty())return reject(GeometryClipmapRouteReason::BoundaryMismatch);
+    if(out.blocks.empty()&&out.transition.empty())return reject(GeometryClipmapRouteReason::BoundaryMismatch);
     std::sort(out.blocks.begin(),out.blocks.end(),[](const auto& a,const auto& b){
         return std::pair{a.level,a.block}<std::pair{b.level,b.block};
     });
@@ -255,6 +356,7 @@ GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
         if(b.level!=prevLevel||b.block!=prevBlock+1)++out.clipmapDrawCalls;
         prevLevel=b.level;prevBlock=b.block;
     }
+    if(!out.transition.empty()){out.clipmapTriangles+=out.transition.indices.size()/3;++out.clipmapDrawCalls;}
     if(s.mode==GeometryClipmapRouteMode::Auto&&
        (out.clipmapTriangles*1000>out.fallbackTriangles*s.maxTrianglePermille||
         out.clipmapDrawCalls*1000>out.fallbackDrawCalls*s.maxDrawPermille))
