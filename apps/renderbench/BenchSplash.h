@@ -132,13 +132,14 @@ struct BenchSplash {
         if(booting)captureFrame(d,phase,boot.loading()?8:1);
         else if(after<180){++after;captureFrame(d,phase,3);}
         // AIVERSE_SPLASH_FRAMES_EVERY=<n>: keep recording the whole walk, every n-th frame (visual review of a tour).
-        else if(static const int walkEvery=[]{const char* e=std::getenv("AIVERSE_SPLASH_FRAMES_EVERY");return e?std::max(0,std::atoi(e)):0;}();walkEvery>0)captureFrame(d,phase,walkEvery);
+        else if(walkEvery()>0)captureFrame(d,phase,walkEvery());
         else if(readable&&!capturePending){d.setScreenReadable(false);readable=false;}
         if(!boot.booting()&&textReady){text.shutdown();textReady=false;}   // faded out: the overlay is gone
         (void)bench;
     }
     // --splash-frames: one frame at a time (a single capture slot), downscaled to <= 960 px wide; the file name
     // carries the frame number, milliseconds since start, the boot phase, the step and the shown progress.
+    static int walkEvery(){static const int n=[]{const char* e=std::getenv("AIVERSE_SPLASH_FRAMES_EVERY");return e?std::max(0,std::atoi(e)):0;}();return n;}
     void captureFrame(gfx::Device& d,const char* phase,int every) {
         ++frameNo;
         if(framesDir.empty()||capturePending||captured>=900||frameNo%every!=0)return;
