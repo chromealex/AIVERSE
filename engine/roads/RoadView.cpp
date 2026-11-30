@@ -1,4 +1,5 @@
 #include "RoadView.h"
+#include "RoadBridgeAdapter.h"
 #include "RoadKit.h"
 #include "engine/render/FailedModelUpload.h"
 #include "engine/view/TriangleFacing.h"
@@ -612,7 +613,7 @@ private:
         }
         const auto worn = [&](float s) { return inTunnel(s) || wearAt(s) > 0.0f || narrowAt(s) < 0.999f; };
         markings(t, g, fs, s0, s1, worn);
-        pillars(t, g, fs, s0, s1);
+        pillars(ei, t, g, fs, s0, s1);
         portals(t, g, fs, s0, s1);
         propsOf(ei, t, g, fs, s0, s1, worn);
         shelters(t, g, fs);
@@ -1336,9 +1337,30 @@ private:
         }
     }
 
-    void pillars(const RoadTypeDef& t, const RoadEdgeGeom& g, int fs, float s0, float s1) {
+    void pillars(int ei, const RoadTypeDef& t, const RoadEdgeGeom& g, int fs, float s0, float s1) {
         Bare bare(bare_);
         const float cwl = f(t.carriageway(-fs)), cwr = f(t.carriageway(fs));
+        const RoadEdge& edge = N_.edges[size_t(ei)];
+        if (edge.bridge.hasScheme()) {
+            const float deckW = (f(t.halfWidth(-fs)) + f(t.halfWidth(fs))) * cm_;
+            for (auto& sp : g.spans) {
+                if (sp.tunnel) continue;
+                const float a = std::max(s0, f(sp.s0)), b = std::min(s1, f(sp.s1));
+                if (b - a < 0.5f) continue;
+                const Pt mid = sample(g, (a + b) * 0.5f);
+                const float deckH = std::max(2.6f, (mid.y - gnd(mid.c.x, mid.c.z)) * cm_);
+                emitRoadBridgeSpanGeometry(
+                    edge, a, b, cm_, cwl, cwr, deckW, deckH,
+                    [&](float s) {
+                        const Pt P = sample(g, s);
+                        return RoadBridgeSamplePt{P.c, P.t, P.n, P.y};
+                    },
+                    [&](int mat, float3 pa, float3 pb, float3 pc, float2 ua, float2 ub, float2 uc, float3 hint) {
+                        tri(mat, pa, pb, pc, ua, ub, uc, hint);
+                    });
+            }
+            return;
+        }
         for (auto& sp : g.spans) {
             if (sp.tunnel) continue;
             const float a = std::max(s0, f(sp.s0)), b = std::min(s1, f(sp.s1));

@@ -74,4 +74,42 @@ inline std::vector<TreeLimbCapsule> treeLimbCapsules(const TreeSkeleton& livingT
     return out;
 }
 
+// Capsules of a continuous life pose (ArborGrowthView): the visible part of
+// every reference curve with the view's radii. Unborn wood (visible 0 or thin
+// radius) and shed/broken-off wood get no capsule, so colliders follow the
+// current age exactly. Units: reference-skeleton centimetres (multiply by the
+// host's size scale).
+inline std::vector<TreeLimbCapsule> treeLimbCapsules(const ArborGrowthView& growth,
+        const ArborMeshSettings& mesh,const TreeLimbColliderSettings& settings={}) {
+    if(settings.minRadiusCm<1||settings.radiusPermille<100||settings.radiusPermille>2000||
+       settings.maxCapsules<1||settings.maxCapsules>65536)
+        throw std::invalid_argument("TerraWeave limb collider settings");
+    arbor_detail::validateGrowthView(growth,mesh);
+    using namespace arbor_detail;
+    const TreeSkeleton& tree=*growth.reference;
+    const auto curves=branchCurves(tree,mesh);
+    std::vector<TreeLimbCapsule> out;
+    const float scale=float(settings.radiusPermille)*.001f;
+    for(size_t i=0;i<tree.branches.size();++i) {
+        const auto& b=tree.branches[i];
+        if(b.parent<0&&!settings.includeTrunk)continue;
+        const float dx=float(b.x1-b.x0),dy=float(b.y1-b.y0),dz=float(b.z1-b.z0);
+        const float k=growth.visible[i];
+        if((dx*dx+dy*dy+dz*dz)*k*k<1.f)continue;                 // unborn or shed wood
+        const float r0=growth.startRadius[i],r1=growth.endRadius[i];
+        if(std::max(r0,r1)*scale<float(settings.minRadiusCm))continue;
+        const uint32_t rings=curves[i].rings;
+        for(uint32_t ring=0;ring<rings;++ring) {
+            const float u0=curveRingT(curves[i],float(ring)/float(rings)),u1=curveRingT(curves[i],float(ring+1)/float(rings));
+            const float r=(r0*(1-u1)+r1*u1)*scale;
+            if(r<float(settings.minRadiusCm))break;
+            const V3 p=curveSample(curves[i],u0*k),q=curveSample(curves[i],u1*k);
+            if(std::min(p.y,q.y)>float(settings.maxLowestPointCm))continue;
+            if(out.size()>=settings.maxCapsules)throw std::length_error("TerraWeave limb collider budget");
+            out.push_back({p.x,p.y,p.z,q.x,q.y,q.z,r,int32_t(i)});
+        }
+    }
+    return out;
+}
+
 } // namespace aiverse::terraweave

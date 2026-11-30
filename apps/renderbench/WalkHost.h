@@ -37,6 +37,7 @@ struct WalkHost {
     size_t collisionTriangles=0;
     // Optional autopilot (verification): walk through xz waypoints, then report. Enabled by the host.
     std::vector<render::float3> waypoints; size_t waypoint=0; bool autopilot=false, autopilotDone=false;
+    double sweepLeft=0,sweepTotal=1;float sweepYaw0=0;uint64_t sweepFrames=0;   // AIVERSE_WALK_AUTOPILOT_SWEEP
     float maxHeight=0; int stuckSteps=0; size_t lastWaypoint=0;
     WalkTree tree; // growing/dying tree (WalkTree.h); its controls go into the shared bar (WalkBar.h)
     std::function<void(platform::Key)> onKeyDown;   // host hook: extra keys (e.g. L = LOD levels view)
@@ -66,6 +67,7 @@ struct WalkHost {
         look.settings.fovY=fovYRadians;look.settings.zNear=0.05f;look.settings.zFar=400;
         look.settings.sensitivity=float(settings["sensitivity"].toDouble(0.00035));
         look.yaw=float(settings["yawDegrees"].toDouble(0))/360.0f;
+        look.pitch=float(settings["pitchDegrees"].toDouble(0))/360.0f;
         physics::SceneConfig config;config.gravity={0,-9.81f,0};
         world=std::make_unique<physics::Scene>(config);
         // The physics scene caps one static mesh at 65536 vertices / 131072 triangles, so the collision
@@ -154,9 +156,19 @@ struct WalkHost {
         float mz=float(key(Key::W)||key(Key::Up))-float(key(Key::S)||key(Key::Down));
         if(autopilot&&!flying) {
             while(waypoint<waypoints.size()&&std::hypot(waypoints[waypoint].x-state.position.x,waypoints[waypoint].z-state.position.z)<0.5f)++waypoint;
-            if(waypoint!=lastWaypoint){lastWaypoint=waypoint;stuckSteps=0;}
-            if(++stuckSteps>900)autopilotDone=true;        // no progress for 15 s: stop and report
-            if(waypoint<waypoints.size()&&!autopilotDone) {
+            if(waypoint!=lastWaypoint){
+                lastWaypoint=waypoint;stuckSteps=0;
+                // AIVERSE_WALK_AUTOPILOT_SWEEP=<seconds>: at every waypoint stand and turn a full circle
+                // (stall check: camera turns must not publish / release or compile anything).
+                static const double sweep=[]{const char* e=std::getenv("AIVERSE_WALK_AUTOPILOT_SWEEP");return e?std::atof(e):0.0;}();
+                if(sweep>0){sweepLeft=sweep;sweepTotal=sweep;sweepYaw0=look.yaw;}
+            }
+            if(sweepLeft>0&&!autopilotDone) {                // fixed 1/60 s per update in autopilot
+                sweepLeft-=1.0/60.0;++sweepFrames;
+                look.yaw=float(sweepYaw0+(1.0-std::max(0.0,sweepLeft)/sweepTotal));look.pitch=0;mx=0;mz=0;
+            } else if(++stuckSteps>900)autopilotDone=true;  // no progress for 15 s: stop and report
+            if(sweepLeft>0&&!autopilotDone) {}
+            else if(waypoint<waypoints.size()&&!autopilotDone) {
                 const auto& w=waypoints[waypoint];
                 look.yaw=std::atan2(w.x-state.position.x,w.z-state.position.z)/kTau;look.pitch=0;mx=0;mz=1;
             } else {mz=0;autopilotDone=true;}

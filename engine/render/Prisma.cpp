@@ -2497,6 +2497,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             if (reflected.tex.valid()) {
                 ExtraU x{};
                 fillSsr(x, *r);
+                // p3.w = 0: the forward model SSR already reflected the model pixels (PostFrame); the
+                // G-buffer variant then leaves every model pixel to it (no double reflection, no mirror
+                // on skin / cloth) and reflects only what the forward pass cannot (non-model surfaces).
+                if (useGbuffer && f.forwardModelReflections) x.p3[3] = 0.0f;
+                stats_.ssrSkipsModelPixels = useGbuffer && f.forwardModelReflections;
                 const int before = stats_.passes;
                 if (useGbuffer)
                     draw(set, reflected, pipes_[kSsrGbuffer], &x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
@@ -2709,7 +2714,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 ? std::clamp(float(timeNow - exposureView.time), 0.0f, 0.1f)
                 : 0.0f;
             SimpleU adapt{};
-            put(adapt.px, 1, 1, flip, 0);
+            // px.xy: partial dark adaptation (kExposureAdapt); darkAdaptation 0 = the old full adaptation.
+            put(adapt.px, autoEffect->get("darkAdaptation"), autoEffect->get("darkEV"), flip, 0);
             put(adapt.p0, dt, autoEffect->get("speedUp"),
                 autoEffect->get("speedDown"), exposureView.valid ? 1.0f : 0.0f);
             put(adapt.sun, autoEffect->get("keyValue"),

@@ -28,7 +28,9 @@ FONTS = REPO / "third_party/fonts/inter"
 # Weapons: third-party CC BY 4.0 models from Sketchfab. Not in the engine repository: on the Mac
 # they sit in demos/museum/assets-incoming/ (gitignored; package draft in demos/museum/packages/).
 # AIVERSE_MUSEUM_WEAPONS: their folder relative to the scene folder (a packaged build keeps them in
-# scene/weapons, .github/workflows/museum-windows.yml); default ../assets-incoming (demos/museum/scene).
+# scene/weapons, .github/workflows/museum-windows.yml; demos/museum/run.command links them into
+# scene/weapons too and sets "weapons"); default ../assets-incoming (demos/museum/scene). Renderbench reads
+# them relative to the scene folder on its streaming worker (WalkRange::importWeapon).
 ASSETS = os.environ.get("AIVERSE_MUSEUM_WEAPONS", "").strip().rstrip("/\\") or "../assets-incoming"
 WEAPONS = [
     {

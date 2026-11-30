@@ -123,17 +123,19 @@ def concrete_panels(style="ties", name="blocks", w=2048, h=1536):
                 ao *= 1 - 0.35 * _smooth(r + 5.0, r, d) * (1 - cap)         # contact shadow ring
                 stain = np.maximum(stain, _smooth(30.0, 12.0, d) * 0.25)
     height = _blur(height, 0.6)                                # one-pixel anti-aliasing of edges
+    # Owner (2026-11-30): "everything is covered in dirt" - the cloud / blot terms read as dark stains on every
+    # wall once the eye adapts. Cast concrete varies softly: about +-8 % here (was +-25..45 %).
     if style == "ties":
-        lin = 0.44 * shade * (0.82 + 0.26 * cloud - 0.18 * np.clip(blot - 0.55, 0, 1) + 0.05 * fine)
+        lin = 0.44 * shade * (0.89 + 0.12 * cloud - 0.08 * np.clip(blot - 0.55, 0, 1) + 0.05 * fine)
         lin = lin * (1 - 0.18 * stain) * (1 - 0.25 * plug) + 0.02 * plug
     elif style == "dark":
         drip = _noise(w, h, 3, 5, 0.55, aniso=(1.0, 0.07))
-        lin = 0.07 * shade * (0.6 + 1.1 * cloud ** 2 + 0.3 * drip + 0.06 * fine)
+        lin = 0.07 * shade * (0.8 + 0.3 * cloud + 0.12 * drip + 0.06 * fine)
         lin = lin * (1 + 0.25 * plug) * (1 - 0.1 * stain)
     else:
         patch = np.clip((blot - 0.45) * 3.5, 0, 1) ** 1.5
         speck = _smooth(0.6, 0.75, _noise(w, h, 3, 30))
-        lin = 0.30 * shade * (1.05 - 0.32 * patch - 0.12 * speck + 0.18 * cloud + 0.05 * fine)
+        lin = 0.30 * shade * (1.0 - 0.14 * patch - 0.08 * speck + 0.08 * cloud + 0.05 * fine)
         lin = lin * (1 - 0.12 * stain)
     lin = lin * (0.55 + 0.45 * ao) * (1 - 0.3 * groove)
     rgb = np.stack([lin, lin * 0.99, lin * 0.97], -1)
@@ -154,7 +156,8 @@ FLOOR_TILE = 4.0                  # metres per floor tile (world-planar UVs: uv 
 
 def polished_floor(size=2048):
     """Polished concrete without baked wear: soft clouds, fine aggregate, smooth gloss variation.
-    Roughness stays in 0.17..0.32 so screen-space reflections never flip on/off in patches."""
+    Roughness stays in 0.42..0.56 (owner 2026-11-30: "floors almost a mirror" - honed concrete / stone: a
+    blurred, dim sheen, never a readable image) and never crosses a reflection cut-off in patches."""
     big = _noise(size, size, 3, 2, base=1024)
     mid = _noise(size, size, 4, 10, base=1024)
     fine = ms.fbm(size, 3, 140)
@@ -164,7 +167,7 @@ def polished_floor(size=2048):
     lin = 0.072 + 0.03 * big + 0.018 * mid + 0.008 * fine + 0.016 * light - 0.01 * dark
     rgb = np.stack([lin * 1.0, lin * 0.98, lin * 0.95], -1)
     gloss = _noise(size, size, 3, 3, base=1024)
-    rough = np.clip(0.19 + 0.08 * gloss + 0.03 * fine + 0.02 * dark, 0.17, 0.32)
+    rough = np.clip(0.44 + 0.08 * gloss + 0.03 * fine + 0.02 * dark, 0.42, 0.56)
     height = 0.15 * mid + 0.08 * fine - 0.12 * dark
     mm = FLOOR_TILE * 1000 / size
     return (_save("floor_albedo.png", ms.srgb(rgb)), _save("floor_orm.png", np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], -1)),
@@ -257,6 +260,49 @@ def walkway_decal(name="wear_walkway", w=512, h=2048, seed=6):
     a = np.clip(mask * np.maximum(scratch * 0.7, 0.09 * var), 0, 1)
     col = np.full((h, w, 3), 0.42, np.float32)
     return _save(f"{name}.png", np.concatenate([ms.srgb(col), a[..., None]], -1), "RGBA")
+
+
+# ----------------------------------------------------------------------------------- roof
+
+ROOF_TILE = 24.0                  # metres: one texture over the whole roof deck (puddles do not repeat)
+
+
+def roof_deck(size=2048, seed=21):
+    """Weathered, dry roof concrete (matte, roughness 0.82..0.92) with a few rain puddles: in a puddle the
+    concrete is darker (wet albedo), the surface is a flat water film (roughness 0.05, flat normal) and
+    reflects the sky; a damp rim (roughness ~0.45) around each. Deck UVs: world xz / ROOF_TILE + 0.5."""
+    rng = np.random.default_rng(seed)
+    big = _noise(size, size, 3, 3, base=1024)
+    mid = _noise(size, size, 4, 24, base=1024)
+    fine = ms.fbm(size, 3, 220)
+    lin = 0.16 * (0.9 + 0.12 * big + 0.06 * mid + 0.04 * fine)
+    rough = np.clip(0.86 + 0.05 * fine - 0.03 * big, 0.82, 0.92)
+    height = 0.25 * mid + 0.12 * fine                          # mm: coarse broom finish
+    # Puddles: a handful of shallow low spots on the deck ring (radius 4.8..10.6 m from the centre).
+    m_per_px = ROOF_TILE / size
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    wx, wz = (xx + 0.5) * m_per_px - ROOF_TILE / 2, (yy + 0.5) * m_per_px - ROOF_TILE / 2
+    wob = _noise(size, size, 3, 18, base=1024) - 0.5
+    depth = np.full((size, size), -10.0, np.float32)
+    for k in range(9):
+        a = rng.uniform(0, 2 * math.pi); r = rng.uniform(5.6, 9.8)
+        cx, cz = r * math.cos(a), r * math.sin(a)
+        rx, rz = rng.uniform(0.6, 1.6), rng.uniform(0.4, 1.1)
+        t = rng.uniform(0, math.pi)
+        du, dv = wx - cx, wz - cz
+        u, v = du * math.cos(t) + dv * math.sin(t), -du * math.sin(t) + dv * math.cos(t)
+        d = np.sqrt((u / rx) ** 2 + (v / rz) ** 2) + 0.35 * wob
+        depth = np.maximum(depth, 1.0 - d)
+    water = _smooth(0.0, 0.06, depth)                          # the water film
+    damp = _smooth(-0.25, 0.0, depth)                          # wet rim around it
+    lin = lin * (1 - 0.45 * damp)                              # wet concrete is darker
+    rough = rough * (1 - damp) + 0.45 * damp
+    rough = rough * (1 - water) + 0.05 * water
+    height = height * (1 - water) + float(height.mean()) * water   # flat water surface
+    rgb = np.stack([lin, lin * 0.985, lin * 0.96], -1)
+    orm = np.stack([np.ones_like(rough), np.clip(rough, 0, 1), np.zeros_like(rough)], -1)
+    mm = ROOF_TILE * 1000 / size
+    return (_save("roof_albedo.png", ms.srgb(rgb)), _save("roof_orm.png", orm), _save("roof_normal.png", _normal(height, mm)))
 
 
 # ----------------------------------------------------------------------------------- outside

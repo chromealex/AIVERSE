@@ -3801,6 +3801,18 @@ void StudioScene::readMapOutput() {
     if(device_->captureTexture(captureColor_,captureOutput_->callback))captureOutput_->callback={};
 }
 
+void StudioScene::preloadSceneModels(const editor::MapDoc& doc, bool fpsProject, float levelHeight,
+                                     const std::string& projectPath, const Json& rules) {
+    if (doc.data.planet()) {
+        loadProgress_ = {0, 0, {}};
+        modelsPending_ = false;
+        return;
+    }
+    proxies_ = studioDocumentProxies(doc, fpsProject, levelHeight);
+    sceneCacheValid_ = false;
+    syncDocumentModels(doc, projectPath, rules, proxies_);
+    nextFileCheck_ = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+}
 void StudioScene::frame(int framebufferWidth, int framebufferHeight, const editor::MapDoc& doc,
                              bool fpsProject, const std::string& selectedId,
                              const std::string& previewName, const Json& previewFactors,

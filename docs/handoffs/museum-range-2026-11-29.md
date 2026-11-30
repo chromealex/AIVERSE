@@ -135,3 +135,39 @@ gate, `check_feature.py --ready` (manifest is partial: MCP/Studio not implemente
    (also the key plaque and credits sign).
 6. Sounds play (device) and are not too loud; recoil feels modest.
 7. Merged-tree Mac quick gate before main.
+
+## 2026-11-30 — weapons missing in walk mode («Оружия нет»), branch museum/range-weapons
+
+Root cause: `WalkRange::stream` (since f0ec1cf29, weapons stream with cell `hall-range`) imports the
+GLBs on a worker *after* `Bench::init`. `Bench::init` sets `platform::setHostedView(&content)` (content
+root = scene folder) and clears it at its end, so the worker's `platform::readContentFile` resolved
+`../assets-incoming/<file>` (Mac) / `weapons/<file>` (Windows package) against the app's own content
+root (`<exe>/content` or `content`) and then the CWD: every weapon was "unavailable", only the mats
+(static `detail_range.gltf`) showed. The same happens with streaming off (`stream(d, true)` is also
+called from `draw`). Windows package: affected the same way (launcher CWD = package root, files in
+`scene\weapons`). Before f0ec1cf29 the import ran inside init and resolved correctly.
+
+Fix (6e1d4992c):
+- `apps/renderbench/WalkRange.h`: `initialize(d, config, sceneRoot)`; the worker import reads with
+  `BenchStreaming::reader(sceneRoot)` (the worker-safe reader all other streamed content uses);
+  the error names the folder. `apps/renderbench/Bench.h` passes `content.contentRoot`.
+- `demos/museum/run.command`: finds the three GLBs (`$AIVERSE_MUSEUM_WEAPONS_SOURCE`, this checkout's
+  `assets-incoming`, any git worktree's, the KINGSTON copy), keeps a copy in
+  `$OUT/weapons` (KINGSTON), links them into `scene/weapons`, exports `AIVERSE_MUSEUM_WEAPONS=weapons`
+  (same layout as the Windows package) and regenerates a scene still naming `../assets-incoming`.
+- `tools/renderbench/museum_rooms/range.py`: comment only.
+
+Evidence: single-TU `g++ -fsyntax-only` of `apps/renderbench/main.cpp` with `AIVERSE_BENCH_RANGE=1`
+(no WALK: Box3D headers) passes; `bash -n demos/museum/run.command` passes. Windows CI and the Mac
+walk run: see the report / next entries. NOT RUN yet: Mac build and walk (Mac not connected).
+
+Windows CI run 46380019477 (branch museum/windows-range at 6e1d4992c): success; MSVC build with
+`AIVERSE_BENCH_WALK/RANGE/VIVID/WITH_VULKAN`, museum-weapons.zip SHA-256 ok, `weapons 3/3` in
+`out/scene/weapons`, scene.json names `weapons/<file>.glb`, package `scene/weapons` 226.8 MB, smoke exit 1
+as expected. No GPU there: the walk itself (weapon import at runtime) is not exercised by CI.
+Generator check (Linux, stand-in files, `AIVERSE_MUSEUM_WEAPONS=weapons ... --no-strata`): scene.json
+names `weapons/akm.glb`, `weapons/fps_pistol_animations.glb`, `weapons/t77_handgun.glb`.
+
+Next: Mac queue job (prepared as `range-weapons-1.job`: build, fresh scene with weapons linked into
+scene/weapons, walk start behind the counter, capture) — expect
+`range: 3 weapon(s) resident` and a capture of the counter.

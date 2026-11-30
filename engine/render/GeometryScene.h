@@ -333,6 +333,11 @@ public:
     // Metal/Vulkan incremental streaming + an active index budget.
     // A missing/stale archive keeps the affected source on Legacy. GLES
     // uses its existing CPU/immutable index path instead.
+    // Filesystem folder the scene's content paths are relative to (the FileReader root). With it,
+    // "strata.streaming.diskPages" opens the cook's .strataidx archives in <dir>/<strata.cooked>.
+    void setStrataContentDirectory(std::string directory) { strataContentDirectory_=std::move(directory); }
+    // True when the last load took strata.streaming (cluster index paging) from the scene JSON.
+    bool strataJsonPaging() const { return strataJsonPaging_; }
     void setStrataDiskPageDirectory(std::string directory) {
         strataDiskPageDirectory_=std::move(directory);
     }
@@ -468,6 +473,8 @@ private:
     uint64_t rejectedFailedStageLoads_=0;
     std::map<std::string,std::unique_ptr<Model>> models_;
     std::shared_ptr<strata::SceneStaging> strataStaging_; // null unless explicitly staged
+    std::string strataContentDirectory_;
+    bool strataJsonPaging_=false;
     std::shared_ptr<strata::GpuMetadataScene> strataGpuMetadata_;
     std::shared_ptr<strata::GpuClusterCulling> strataGpuCulling_;
     // Sources live until scene shutdown; aliases live until the following

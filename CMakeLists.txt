@@ -1956,7 +1956,7 @@ endif()
 if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and aiversemcp.
     add_library(aiverse_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
-    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp
+    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/ShellCommand.cpp
     apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
     apps/editor/core/ToolchainOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_game aiverse_pack) # Studio history uses shared SHA-256
@@ -1968,6 +1968,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/PrismaOps.cpp)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LightBakeOps.cpp)   # lightbake_* ops (agent-lightbake)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/HumanCreatorOps.cpp)   # human_* ops (VIVID Human Creator)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingBridgeOps.cpp) # building_* and bridge_* ops
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_vivid_human)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_bake)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/NativeBuild.cpp apps/editor/core/NativeBuildOps.cpp)   # per-project editor build with the project's C++ modules
@@ -2362,6 +2363,11 @@ if(AIVERSE_BUILD_TESTS)
         add_executable(aiverse_editor_scene_rotation_tests tests/editor/scene_rotation_tests.cpp)
         target_link_libraries(aiverse_editor_scene_rotation_tests PRIVATE aiverse_editor_core)
         add_test(NAME editor_scene_rotation COMMAND aiverse_editor_scene_rotation_tests)
+        if(WIN32)   # Studio's shell commands: no console window, exit codes, output, quoting
+            add_executable(aiverse_editor_shell_command_tests tests/editor/shell_command_tests.cpp)
+            target_link_libraries(aiverse_editor_shell_command_tests PRIVATE aiverse_editor_core)
+            add_test(NAME editor_shell_command COMMAND aiverse_editor_shell_command_tests)
+        endif()
         # Review fixes 2026-11-21: agent-link handshake/token/line-cap and Lua inspector sandbox.
         add_executable(aiverse_editor_agent_link_tests tests/editor/agent_link_tests.cpp)
         target_link_libraries(aiverse_editor_agent_link_tests PRIVATE aiverse_editor_core)
@@ -3365,6 +3371,12 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_library_building_style_tests tests/libraries/building_style_tests.cpp)
     target_link_libraries(aiverse_library_building_style_tests PRIVATE AIVERSE::lib_building_style)
     add_test(NAME library_building_style COMMAND aiverse_library_building_style_tests ${PROJECT_SOURCE_DIR})
+    add_executable(aiverse_library_bridge_generator_tests tests/libraries/bridge_generator_tests.cpp)
+    target_link_libraries(aiverse_library_bridge_generator_tests PRIVATE AIVERSE::lib_building_style)
+    add_test(NAME library_bridge_generator COMMAND aiverse_library_bridge_generator_tests ${PROJECT_SOURCE_DIR})
+    add_executable(aiverse_bridge_world_integration_tests tests/libraries/bridge_world_integration_tests.cpp)
+    target_link_libraries(aiverse_bridge_world_integration_tests PRIVATE aiverse_roads aiverse_roads_view)
+    add_test(NAME bridge_world_integration COMMAND aiverse_bridge_world_integration_tests)
 endif()
 # Runtime generation uses the SAME header-only CPU library in packaged games.
 # This targeted test has no Studio, renderer, modelviewer or filesystem runtime dependency.
@@ -4051,6 +4063,11 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     target_include_directories(aiverse_static_light_grid_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     aiverse_keep_test_asserts(aiverse_static_light_grid_test)
     add_test(NAME static_light_grid COMMAND aiverse_static_light_grid_test)
+    add_executable(aiverse_interior_volumes_test tests/render/InteriorVolumes.cpp)   # occluded hemisphere ambient
+    target_include_directories(aiverse_interior_volumes_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_interior_volumes_test PRIVATE aiverse_engine)
+    aiverse_keep_test_asserts(aiverse_interior_volumes_test)
+    add_test(NAME interior_volumes COMMAND aiverse_interior_volumes_test)
     add_executable(aiverse_walk_controls_test tests/render/WalkControls.cpp)   # renderbench --walk time of day + light switches
     target_include_directories(aiverse_walk_controls_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_walk_controls_test PRIVATE aiverse_engine aiverse_models)   # WalkSwitchBindings: render::Model
@@ -5446,6 +5463,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_terraweave_tree_lifecycle_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec)
     aiverse_keep_test_asserts(aiverse_terraweave_tree_lifecycle_test)
     add_test(NAME terraweave_tree_lifecycle COMMAND aiverse_terraweave_tree_lifecycle_test)
+    # Continuous tree life: one topology, blended age keys, natural snag, tints, pose colliders.
+    add_executable(aiverse_terraweave_tree_life_test tests/terraweave_tree_life_test.cpp)
+    target_link_libraries(aiverse_terraweave_tree_life_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec)
+    aiverse_keep_test_asserts(aiverse_terraweave_tree_life_test)
+    add_test(NAME terraweave_tree_life COMMAND aiverse_terraweave_tree_life_test)
     if(TARGET aiverse_physics)
         add_executable(aiverse_terraweave_tree_lifecycle_physics_test tests/terraweave_tree_lifecycle_test.cpp)
         target_compile_definitions(aiverse_terraweave_tree_lifecycle_physics_test PRIVATE AIVERSE_TERRAWEAVE_TEST_WITH_PHYSICS=1)

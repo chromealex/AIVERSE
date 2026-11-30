@@ -243,6 +243,15 @@ void exchangeSpirv(uint64_t key, SpirvProgram& p) {
 // ---- on-disk program cache ----
 constexpr uint32_t kSpirvCacheVersion = 1;
 std::string g_cacheDir;
+std::string shaderTranslatorBuildId() {
+    const char* stamp = __DATE__ " " __TIME__;
+    uint64_t h = 1469598103934665603ull;
+    for (const char* c = stamp; *c; ++c) { h ^= uint8_t(*c); h *= 1099511628211ull; }
+    h ^= kSpirvCacheVersion;
+    char out[20];
+    std::snprintf(out, sizeof out, "%016llx", static_cast<unsigned long long>(h));
+    return out;
+}
 void setShaderCacheDir(const std::string& dir) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_cacheDir = dir;

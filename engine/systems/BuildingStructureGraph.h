@@ -13,10 +13,68 @@
 namespace aiverse::lib::systems {
 
 enum class BuildingFeatureKind : uint8_t {
-    LargeGate, SmallGate, PersonnelDoor, SlidingRoof, Window, Stairs, Elevator
+    LargeGate, SmallGate, PersonnelDoor, SlidingRoof, Window, Stairs, Elevator, FireEscape, Ladder
 };
 enum class BuildingFeatureSide : uint8_t { Front, Back, Left, Right };
 enum class BuildingBalconySupport : uint8_t { Cantilever, Columns };
+enum class BuildingStairKind : uint8_t { Switchback = 0, PublicU = 1, Straight = 2, Spiral = 3 };
+enum class BuildingStairMaterial : uint8_t { Concrete = 0, Steel = 1, Timber = 2, Stone = 3 };
+enum class BuildingElevatorShaftKind : uint8_t { Open = 0, Concrete = 1, SteelFrame = 2, Glass = 3 };
+inline const char* buildingStairKindName(BuildingStairKind k){
+    constexpr const char* n[]={"switchback","public-u","straight","spiral"};
+    return uint8_t(k)<4?n[uint8_t(k)]:"unknown";
+}
+inline const char* buildingStairMaterialName(BuildingStairMaterial m){
+    constexpr const char* n[]={"rc","steel","timber","stone"};
+    return uint8_t(m)<4?n[uint8_t(m)]:"unknown";
+}
+inline const char* buildingElevatorShaftName(BuildingElevatorShaftKind s){
+    constexpr const char* n[]={"open","concrete","steel-frame","glass"};
+    return uint8_t(s)<4?n[uint8_t(s)]:"unknown";
+}
+struct BlondelStairSolution {
+    int totalSteps=0;       // total risers for one full storey climb
+    float riser=0.15f;      // a: riser height in metres (comfort 0.145..0.175m)
+    float tread=0.30f;      // b: tread going in metres (comfort 0.27..0.32m)
+    float blondelSum=0.60f; // 2*a + b (ARCHON ergonomic target 0.60..0.64m)
+    float runLength=0.f;    // horizontal going per flight
+};
+// Exact Blondel ergonomic stair solver (2a + b = 600..640 mm, comfort default a=150mm, b=300mm).
+inline BlondelStairSolution solveBlondelStair(float climb,bool twoFlights,float maxFlightRun,bool utility=false){
+    BlondelStairSolution out;
+    if(climb<=0.1f)return out;
+    const float targetRiser=utility?0.172f:0.150f;
+    const float maxRiser=utility?0.200f:0.180f;
+    const float minTread=utility?0.240f:0.260f;
+    const float maxTread=utility?0.300f:0.320f;
+    const float blondelTarget=utility?0.610f:0.615f;
+    int n=std::max(twoFlights?6:4,int(std::round(climb/targetRiser)));
+    if(twoFlights&&(n&1))++n;
+    while(climb/float(n)>maxRiser+0.0005f)n+=(twoFlights?2:1);
+    // If maxFlightRun is tight (e.g. tall legacy test storey), prefer slightly steeper riser within <=maxRiser
+    // so tread going stays comfortably >= minTread and 2a+b stays in Blondel's band.
+    const auto flightSteps=[&](int total){return twoFlights?(total+1)/2:total;};
+    if(maxFlightRun>0.5f){
+        while(n>(twoFlights?6:4)){
+            const float curRun=maxFlightRun/float(flightSteps(n));
+            if(curRun>=minTread)break;
+            const int smaller=n-(twoFlights?2:1);
+            if(climb/float(smaller)>maxRiser+0.0005f)break;
+            n=smaller;
+        }
+    }
+    out.totalSteps=n;
+    out.riser=climb/float(n);
+    float idealTread=std::clamp(blondelTarget-2.f*out.riser,minTread,maxTread);
+    if(maxFlightRun>0.5f){
+        const float fitTread=maxFlightRun/float(flightSteps(n));
+        if(fitTread<idealTread)idealTread=std::max(0.24f,fitTread);
+    }
+    out.tread=idealTread;
+    out.blondelSum=2.f*out.riser+out.tread;
+    out.runLength=float(flightSteps(n))*out.tread;
+    return out;
+}
 struct BuildingFeature {
     BuildingFeatureKind kind=BuildingFeatureKind::PersonnelDoor;
     BuildingFeatureSide side=BuildingFeatureSide::Front;
@@ -34,6 +92,13 @@ struct BuildingFeature {
     // Optional deck projecting from an upper personnel door into an empty grid cell.
     float balconyDepth=0.f;
     BuildingBalconySupport balconySupport=BuildingBalconySupport::Cantilever;
+    // ARCHON vertical circulation & tactical exterior climb options (append-only defaults).
+    BuildingStairKind stairKind=BuildingStairKind::Switchback;
+    BuildingStairMaterial stairMaterial=BuildingStairMaterial::Concrete;
+    BuildingElevatorShaftKind shaftKind=BuildingElevatorShaftKind::Open;
+    bool safetyCage=true;
+    bool roofAccess=true;
+    float landingDepth=0.f; // 0 = automatic ARCHON landing (1.2m residential, 1.8m public-u)
 };
 enum class FunctionalRoofProfile : uint8_t { Flat, Gable, Shed, Barrel, Hip, Dome, Terrace, Pagoda };
 enum class BuildingInteriorProfile : uint8_t { None, Residential, Office, Industrial, Commercial, Mixed };
@@ -87,6 +152,13 @@ struct FunctionalBuildingRecipe {
     bool interiorLighting=false,interiorDecor=false;
     std::vector<BuildingRoomUseOverride> roomUses;
     std::vector<BuildingDamageZone> damageZones;
+    // Opt-in ARCHON structural exterior shell dressing, sub-grade foundation skirt & STRATA detail scaling.
+    bool pgsExterior=false;
+    float footingDepth=0.f;
+    uint8_t detailMode=0; // 0=standard, 1=strata
+    uint32_t targetTriangles=0;
+    std::string facadeSign;
+    bool roofParapet=false;
 };
 inline const BuildingRoomUseOverride* functionalRoomOverride(const FunctionalBuildingRecipe& r,uint32_t floor,uint32_t x,uint32_t z){
     for(const auto& edit:r.roomUses)if(edit.floor==floor&&edit.x==x&&edit.z==z)return &edit;
@@ -137,7 +209,8 @@ inline float functionalRoofFraction(FunctionalRoofProfile profile,float x,float 
 }
 enum class BuildingGraphPart : uint8_t {
     Floor, Wall, Trim, DoorLeaf, Roof, RoofPanel, WindowPane, Partition,
-    StairTread, StairLanding, ElevatorPlatform, ElevatorGuide
+    StairTread, StairLanding, ElevatorPlatform, ElevatorGuide,
+    StairStringer, StairRailing, LadderRail, LadderRung, ShaftWall
 };
 struct BuildingGraphSolid {
     BuildingGraphPart part=BuildingGraphPart::Wall;
@@ -166,7 +239,7 @@ inline float buildingSocketWallPlane(const BuildingGraphSocket& s,float W,float 
     return s.side==BuildingFeatureSide::Back?D:s.side==BuildingFeatureSide::Right?W:0.f;
 }
 struct BuildingGraphRoom {std::string id;uint32_t floor=0,x=0,z=0;float x0=0,y0=0,z0=0,x1=0,y1=0,z1=0;};
-enum class BuildingConnectionKind : uint8_t { Passage, Stair, Elevator };
+enum class BuildingConnectionKind : uint8_t { Passage, Stair, Elevator, Ladder };
 struct BuildingGraphConnection {std::string id,from,to;uint32_t floor=0;float x=0,y=0,z=0,width=1.2f,height=2.2f;
     BuildingConnectionKind kind=BuildingConnectionKind::Passage;
 };
@@ -187,6 +260,25 @@ struct BuildingFurnitureSocket {std::string id,furnitureId,roomId;uint32_t floor
 struct BuildingGraphInteriorLight {std::string id,roomId;uint32_t floor;float x,y,z,ceiling;std::array<float,3> color;float intensity,range;};
 struct BuildingGraphDecor {std::string id,roomId;uint32_t floor;float x0,y0,z0,x1,y1,z1;};
 struct BuildingRemovedDamage {uint32_t zone=0;BuildingGraphSolid solid;};
+struct BuildingStairMetrics {
+    uint32_t featureIndex=0,floor=0;
+    BuildingStairKind kind=BuildingStairKind::Switchback;
+    BuildingStairMaterial material=BuildingStairMaterial::Concrete;
+    int totalSteps=0;
+    float riser=0.15f,tread=0.30f,blondelSum=0.60f,landingDepth=1.2f;
+    float centerX=0.f,centerZ=0.f,radius=0.f,bottomY=0.f,topY=0.f;
+    float wellX0=0.f,wellZ0=0.f,wellX1=0.f,wellZ1=0.f;
+};
+struct BuildingExteriorAccess {
+    std::string id;
+    BuildingFeatureKind kind=BuildingFeatureKind::FireEscape;
+    BuildingFeatureSide side=BuildingFeatureSide::Front;
+    uint32_t featureIndex=0,floorFrom=0,floorTo=1;
+    float entryX=0.f,entryY=0.f,entryZ=0.f;
+    float exitX=0.f,exitY=0.f,exitZ=0.f;
+    float width=1.f;
+    bool safetyCage=false;
+};
 struct BuildingStructureGraph {
     std::vector<BuildingGraphSolid> solids;
     std::vector<BuildingGraphSocket> sockets;
@@ -206,6 +298,8 @@ struct BuildingStructureGraph {
     std::vector<BuildingGraphInteriorLight> interiorLights;
     std::vector<BuildingGraphDecor> interiorDecor;
     std::vector<BuildingRemovedDamage> removedDamage;
+    std::vector<BuildingStairMetrics> stairs;
+    std::vector<BuildingExteriorAccess> exteriorAccess;
     explicit operator bool() const noexcept {return error.empty();}
 };
 inline const char* buildingFeatureName(BuildingFeatureKind kind) {
@@ -217,6 +311,8 @@ inline const char* buildingFeatureName(BuildingFeatureKind kind) {
       case BuildingFeatureKind::Window:return "window";
       case BuildingFeatureKind::Stairs:return "stairs";
       case BuildingFeatureKind::Elevator:return "elevator";
+      case BuildingFeatureKind::FireEscape:return "fire-escape";
+      case BuildingFeatureKind::Ladder:return "ladder";
     }
     return "unknown";
 }
@@ -322,20 +418,40 @@ inline std::string validateFunctionalRecipe(const FunctionalBuildingRecipe& reci
     const float storey=(functionalCoreHeight(recipe)-0.52f)/float(recipe.floors);
     if(storey<2.8f||recipe.width/float(recipe.roomsX)<2.5f||recipe.depth/float(recipe.roomsZ)<2.5f)
         return "Storey or room dimensions too small";
-    uint32_t roofs=0,portals=0,verticals=0;
+    uint32_t roofs=0,portals=0,verticals=0,exteriorClimbs=0;
     for(const auto& f:recipe.features){
         if(!finite(f.width)||!finite(f.height)||!finite(f.depth)||!finite(f.open)||
-           !finite(f.position)||!finite(f.positionZ)||!finite(f.spacing)||
-           f.open<0||f.open>1||f.count<1||f.count>8||
+           !finite(f.position)||!finite(f.positionZ)||!finite(f.spacing)||!finite(f.landingDepth)||
+           f.open<0||f.open>1||f.count<1||f.count>8||f.landingDepth<0.f||f.landingDepth>4.f||
            (f.position<0.f&&f.position!=-1.f)||
            (f.positionZ<0.f&&f.positionZ!=-1.f)||
            f.spacing<0.35f||f.spacing>8.f)
             return "Invalid feature count, placement, spacing or open fraction";
-        const bool wallFeature=f.kind!=BuildingFeatureKind::SlidingRoof&&f.kind!=BuildingFeatureKind::Stairs&&f.kind!=BuildingFeatureKind::Elevator;
+        const bool isExteriorClimb=f.kind==BuildingFeatureKind::FireEscape||f.kind==BuildingFeatureKind::Ladder;
+        const bool wallFeature=f.kind!=BuildingFeatureKind::SlidingRoof&&f.kind!=BuildingFeatureKind::Stairs&&f.kind!=BuildingFeatureKind::Elevator&&!isExteriorClimb;
         const int lineCount=int((f.side==BuildingFeatureSide::Front||f.side==BuildingFeatureSide::Back)?recipe.roomsZ:recipe.roomsX);
         if(uint8_t(f.side)>uint8_t(BuildingFeatureSide::Right)||f.wallLine<-1||f.wallLine>lineCount||
            (!wallFeature&&f.wallLine!=-1))
             return "Invalid facade grid line";
+        if(isExteriorClimb){
+            if(++exteriorClimbs>8||f.count!=1)return "Exterior fire escapes and ladders require count=1 (max 8)";
+            const float wallLen=(f.side==BuildingFeatureSide::Front||f.side==BuildingFeatureSide::Back)?recipe.width:recipe.depth;
+            if(f.kind==BuildingFeatureKind::FireEscape){
+                if(recipe.floors<2&&!f.roofAccess)return "Fire escape requires 2+ floors or roofAccess";
+                const float fw=f.width>0.f?f.width:3.8f;
+                const float fd=f.depth>0.f?f.depth:1.35f;
+                if(fw<2.6f||fw>wallLen-1.2f||fd<1.0f||fd>2.2f)
+                    return "Fire escape requires width 2.6..(wall-1.2)m and depth 1.0..2.2m";
+                if(f.position>=0.f&&(f.position-fw*0.5f<0.4f||f.position+fw*0.5f>wallLen-0.4f))
+                    return "Fire escape extends beyond exterior wall";
+            }else{
+                const float lw=f.width>0.f?f.width:0.50f;
+                if(lw<0.36f||lw>0.90f)return "Vertical ladder width must be 0.36..0.90m";
+                if(f.position>=0.f&&(f.position-lw*0.5f<0.4f||f.position+lw*0.5f>wallLen-0.4f))
+                    return "Vertical ladder extends beyond exterior wall";
+            }
+            continue;
+        }
         if(!finite(f.balconyDepth)||f.balconyDepth<0.f||uint8_t(f.balconySupport)>uint8_t(BuildingBalconySupport::Columns))
             return "Invalid balcony depth or support";
         if(f.balconyDepth>0.f&&
@@ -359,19 +475,31 @@ inline std::string validateFunctionalRecipe(const FunctionalBuildingRecipe& reci
             continue;
         }
         if(f.kind==BuildingFeatureKind::Stairs||f.kind==BuildingFeatureKind::Elevator){
-            if(++verticals>2||recipe.floors<2||f.count!=1||f.floor!=0)
-                return "Vertical cores require 2+ floors, start at floor 0 and have count=1 (max 2)";
+            if(++verticals>4||recipe.floors<2||f.count!=1||f.floor!=0)
+                return "Vertical cores require 2+ floors, start at floor 0 and have count=1 (max 4)";
             if(f.kind==BuildingFeatureKind::Stairs){
-                if(f.width<2.4f||f.depth<5.6f)
-                    return "Switchback stairs require at least 2.4m width and 5.6m depth";
-                const float storey=(functionalCoreHeight(recipe)-0.52f)/float(recipe.floors);
-                // Switchback: two flights, maximum 0.18m rise and minimum
-                // 0.24m run per tread, plus a 0.9m turning landing.
                 const float climb=storey+0.24f;
-                const int perFlight=int(std::ceil(climb/0.18f+0.0001f)+1)/2;
-                if(storey>8.5f||
-                   f.depth<0.9f+float(perFlight)*0.24f)
-                    return "Stair well too short for <=0.18m risers and >=0.24m treads";
+                if(storey>8.5f)return "Storey height exceeds maximum safe stair climb (8.5m)";
+                if(f.stairKind==BuildingStairKind::Spiral){
+                    if(f.width<2.1f||f.depth<2.1f)
+                        return "Spiral stairs require at least 2.1 by 2.1 metres";
+                }else if(f.stairKind==BuildingStairKind::Straight){
+                    const int nSteps=int(std::ceil(climb/0.18f+0.0001f));
+                    const float minLand=(climb>3.2f)?1.0f:0.f;
+                    if(f.width<1.1f||f.depth<minLand+float(nSteps)*0.24f)
+                        return "Straight stair well too narrow or too short for safe Blondel pitch";
+                }else if(f.stairKind==BuildingStairKind::PublicU){
+                    const float land=f.landingDepth>0.f?std::max(1.4f,f.landingDepth):1.8f;
+                    const int perFlight=int(std::ceil(climb/0.18f+0.0001f)+1)/2;
+                    if(f.width<3.8f||f.depth<land+float(perFlight)*0.24f)
+                        return "Public U-stairs require >=3.8m width and enough depth for rest gallery + Blondel flights";
+                }else{
+                    if(f.width<2.4f||f.depth<5.6f)
+                        return "Switchback stairs require at least 2.4m width and 5.6m depth";
+                    const int perFlight=int(std::ceil(climb/0.18f+0.0001f)+1)/2;
+                    if(f.depth<0.9f+float(perFlight)*0.24f)
+                        return "Stair well too short for <=0.18m risers and >=0.24m treads";
+                }
             }else if(f.width<1.4f||f.depth<1.4f)
                 return "Lift platform requires at least 1.4 by 1.4 metres";
             if(f.width>recipe.width/float(recipe.roomsX)-0.7f||
@@ -447,7 +575,8 @@ inline bool apply(BuildingStructureGraph& graph,const FunctionalBuildingRecipe& 
     graph.footprintPolygon=trim(rectangle(0,0,W,D));
     // Preserve all aperture motion envelopes, even when the initial pose is open.
     for(const auto& s:graph.sockets){
-        if(s.kind==BuildingFeatureKind::Stairs||s.kind==BuildingFeatureKind::Elevator)continue;
+        if(s.kind==BuildingFeatureKind::Stairs||s.kind==BuildingFeatureKind::Elevator||
+           s.kind==BuildingFeatureKind::FireEscape||s.kind==BuildingFeatureKind::Ladder)continue;
         const bool alongX=s.side==BuildingFeatureSide::Front||s.side==BuildingFeatureSide::Back;
         const float center=alongX?s.x:s.z;
         const float startCut=s.side==BuildingFeatureSide::Front?cuts[0]:s.side==BuildingFeatureSide::Back?cuts[3]:
@@ -495,7 +624,8 @@ inline bool apply(BuildingStructureGraph& graph,const FunctionalBuildingRecipe& 
     for(size_t i=0;i<4;++i)if(cuts[i]>0){
         const auto p=planes[i];
         const auto band=clip(graph.footprintPolygon,-p[0],-p[1],-(p[2]+.36f*1.41421356f));
-        BuildingGraphSolid wall;wall.part=BuildingGraphPart::Wall;wall.y0=.24f;wall.y1=r.height;
+        BuildingGraphSolid wall;wall.part=BuildingGraphPart::Wall;wall.y0=.24f;
+        wall.y1=(r.roofProfile==FunctionalRoofProfile::Flat&&r.roofParapet)?(r.height+1.10f):r.height;
         append(wall,band);
     }
     if(graph.solids.size()>20000){graph.error="Chamfer physical strip budget exceeded";return false;}
@@ -765,11 +895,21 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
     const BuildingFeature* roof=nullptr;
     uint32_t roofIndex=0;
     struct VerticalCore {BuildingFeatureKind kind;uint32_t feature;
-        float x0,z0,x1,z1;uint32_t roomX,roomZ;};
+        float x0,z0,x1,z1;uint32_t roomX,roomZ;
+        BuildingStairKind stairKind=BuildingStairKind::Switchback;
+        BuildingStairMaterial stairMaterial=BuildingStairMaterial::Concrete;
+        BuildingElevatorShaftKind shaftKind=BuildingElevatorShaftKind::Open;
+        float landingDepth=0.f;};
     std::vector<VerticalCore> cores;
+    struct ExteriorClimbSpec {uint32_t feature;BuildingFeature value;};
+    std::vector<ExteriorClimbSpec> exteriorClimbs;
     for(uint32_t i=0;i<recipe.features.size();++i){
         const auto& f=recipe.features[i];
         if(f.kind==BuildingFeatureKind::SlidingRoof){roof=&f;roofIndex=i;continue;}
+        if(f.kind==BuildingFeatureKind::FireEscape||f.kind==BuildingFeatureKind::Ladder){
+            exteriorClimbs.push_back({i,f});
+            continue;
+        }
         if(f.kind==BuildingFeatureKind::Stairs||f.kind==BuildingFeatureKind::Elevator){
             // Unspecified cores use the first available room cell, not the
             // building centre where a partition intersection may be located.
@@ -810,7 +950,7 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
                     graph.error="Vertical cores overlap or lack separating supports";
                     return graph;
                 }
-            cores.push_back({f.kind,i,x0,z0,x1,z1,ix,iz});
+            cores.push_back({f.kind,i,x0,z0,x1,z1,ix,iz,f.stairKind,f.stairMaterial,f.shaftKind,f.landingDepth});
             continue;
         }
         const uint32_t side=uint32_t(f.side);
@@ -1067,10 +1207,10 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
             if(!occupiedCell(int(x)-1,int(z),f)||!occupiedCell(int(x),int(z),f))continue;
             const float at=float(x)*cellW,mid=(float(z)+0.5f)*cellD;
             const float a=mid-0.6f,c=mid+0.6f;
-            solid(BuildingGraphPart::Partition,at-0.12f,bottom,float(z)*cellD,
-                  at+0.12f,ceiling,a);
-            solid(BuildingGraphPart::Partition,at-0.12f,bottom,c,
-                  at+0.12f,ceiling,float(z+1)*cellD);
+            const float zStart=float(z)*cellD+((!occupiedCell(int(x)-1,int(z)-1,f)||!occupiedCell(int(x),int(z)-1,f))?wall:0.f);
+            const float zEnd=float(z+1)*cellD-((!occupiedCell(int(x)-1,int(z)+1,f)||!occupiedCell(int(x),int(z)+1,f))?wall:0.f);
+            if(a>zStart+0.02f)solid(BuildingGraphPart::Partition,at-0.12f,bottom,zStart,at+0.12f,ceiling,a);
+            if(zEnd>c+0.02f)solid(BuildingGraphPart::Partition,at-0.12f,bottom,c,at+0.12f,ceiling,zEnd);
             solid(BuildingGraphPart::Partition,at-0.12f,lintel,a,
                   at+0.12f,ceiling,c);
             graph.connections.push_back({"passage/x/"+std::to_string(f)+"/"+
@@ -1081,10 +1221,10 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
             if(!occupiedCell(int(x),int(z)-1,f)||!occupiedCell(int(x),int(z),f))continue;
             const float at=float(z)*cellD,mid=(float(x)+0.5f)*cellW;
             const float a=mid-0.6f,c=mid+0.6f;
-            solid(BuildingGraphPart::Partition,float(x)*cellW,bottom,at-0.12f,
-                  a,ceiling,at+0.12f);
-            solid(BuildingGraphPart::Partition,c,bottom,at-0.12f,
-                  float(x+1)*cellW,ceiling,at+0.12f);
+            const float xStart=float(x)*cellW+((!occupiedCell(int(x)-1,int(z)-1,f)||!occupiedCell(int(x)-1,int(z),f))?wall:0.f);
+            const float xEnd=float(x+1)*cellW-((!occupiedCell(int(x)+1,int(z)-1,f)||!occupiedCell(int(x)+1,int(z),f))?wall:0.f);
+            if(a>xStart+0.02f)solid(BuildingGraphPart::Partition,xStart,bottom,at-0.12f,a,ceiling,at+0.12f);
+            if(xEnd>c+0.02f)solid(BuildingGraphPart::Partition,c,bottom,at-0.12f,xEnd,ceiling,at+0.12f);
             solid(BuildingGraphPart::Partition,a,lintel,at-0.12f,
                   c,ceiling,at+0.12f);
             graph.connections.push_back({"passage/z/"+std::to_string(f)+"/"+
@@ -1190,6 +1330,27 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
                 for(const float z:{core.z0+0.12f,core.z1-0.12f})
                     solid(BuildingGraphPart::ElevatorGuide,x-e,floorTop,z-e,
                           x+e,H-roofThickness,z+e,core.feature);
+            if(core.shaftKind!=BuildingElevatorShaftKind::Open){
+                // Enclosed concrete / steel-frame / panoramic glass elevator shaft
+                // leaving a clear landing doorway on the front (-Z) face of every floor!
+                const float stW=core.shaftKind==BuildingElevatorShaftKind::Concrete?0.18f:0.10f;
+                const float topY=H-roofThickness;
+                // Left, right, and back shaft walls (full height).
+                solid(BuildingGraphPart::ShaftWall,core.x0-stW,floorTop,core.z0-stW,core.x0,topY,core.z1+stW,core.feature);
+                solid(BuildingGraphPart::ShaftWall,core.x1,floorTop,core.z0-stW,core.x1+stW,topY,core.z1+stW,core.feature);
+                solid(BuildingGraphPart::ShaftWall,core.x0,floorTop,core.z1,core.x1,topY,core.z1+stW,core.feature);
+                // Front wall with landing portal openings on every floor.
+                const float doorW=std::clamp((core.x1-core.x0)*0.68f,0.95f,1.6f);
+                const float dx0=cx-doorW*0.5f,dx1=cx+doorW*0.5f;
+                for(uint32_t fl=0;fl<recipe.floors;++fl){
+                    const float fy0=floorTop+storey*float(fl)+(fl?slabThick:0.f);
+                    const float fy1=(fl+1<recipe.floors)?(floorTop+storey*float(fl+1)+slabThick):topY;
+                    const float dTop=std::min(fy0+2.20f,fy1-0.12f);
+                    if(dx0>core.x0+0.02f)solid(BuildingGraphPart::ShaftWall,core.x0,fy0,core.z0-stW,dx0,fy1,core.z0,core.feature);
+                    if(core.x1>dx1+0.02f)solid(BuildingGraphPart::ShaftWall,dx1,fy0,core.z0-stW,core.x1,fy1,core.z0,core.feature);
+                    if(fy1>dTop+0.02f)solid(BuildingGraphPart::ShaftWall,dx0,dTop,core.z0-stW,dx1,fy1,core.z0,core.feature);
+                }
+            }
         }
         for(uint32_t floor=0;floor+1<recipe.floors;++floor){
             const float bottom=floorTop+storey*float(floor)+(floor?slabThick:0.f);
@@ -1206,40 +1367,317 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
                 core.kind,BuildingFeatureSide::Front,core.feature,floor,cx,bottom,cz,
                 core.x1-core.x0,climb,core.z1-core.z0,0.f});
             if(core.kind==BuildingFeatureKind::Elevator){
-                // ONE cabin floor at the initial station. It must not make
-                // a fixed blocking slab on EVERY upper storey. Moving the
-                // platform and doors is a separate authoritative runtime
-                // mechanism, not simulated by the static geometry recipe.
                 if(floor==0)solid(BuildingGraphPart::ElevatorPlatform,
                     core.x0,bottom,core.z0,core.x1,bottom+0.18f,core.z1,core.feature);
                 continue;
             }
-            const float mid=bottom+climb*0.5f;
-            const float lane=(core.x1-core.x0-0.18f)*0.5f;
-            const float halfRun=core.z1-core.z0-0.9f;
-            const int steps=std::max(8,int(std::ceil(climb/0.18f)));
-            const int perFlight=(steps+1)/2;
-            const float rise=climb/float(2*perFlight);
-            for(int j=0;j<perFlight;++j){
-                const float z0=core.z0+halfRun*float(j)/float(perFlight);
-                const float z1=core.z0+halfRun*float(j+1)/float(perFlight);
-                const float y0=bottom+rise*float(j),y1=bottom+rise*float(j+1);
-                solid(BuildingGraphPart::StairTread,core.x0,y0,z0,
-                      core.x0+lane,y1,z1,core.feature);
-                // Return flight climbs towards -Z after the turn landing.
-                const float back0=core.z0+halfRun*float(perFlight-j-1)/float(perFlight);
-                const float back1=core.z0+halfRun*float(perFlight-j)/float(perFlight);
-                const float by0=mid+rise*float(j),by1=mid+rise*float(j+1);
-                solid(BuildingGraphPart::StairTread,core.x1-lane,by0,back0,
-                      core.x1,by1,back1,core.feature);
+            const float wellW=core.x1-core.x0,wellD=core.z1-core.z0;
+            if(core.stairKind==BuildingStairKind::Spiral){
+                // Spiral staircase (винтовая лестница для башен): Blondel treads along walk-line r = 2/3 R!
+                const float outerR=std::min(wellW,wellD)*0.48f;
+                const float walkR=std::max(0.55f,outerR*0.67f);
+                const float colR=std::clamp(outerR*0.18f,0.14f,0.32f);
+                const auto bSol=solveBlondelStair(climb,false,0.f,false);
+                const float dTheta=std::clamp(bSol.tread/walkR,0.16f,0.38f);
+                // Central newel support column.
+                solid(BuildingGraphPart::StairStringer,cx-colR,bottom,cz-colR,cx+colR,next+0.95f,cz+colR,core.feature);
+                for(int j=0;j<bSol.totalSteps;++j){
+                    const float aMid=float(j)*dTheta;
+                    const float y0=bottom+bSol.riser*float(j),y1=bottom+bSol.riser*float(j+1);
+                    const float rMid=(colR+outerR)*0.5f;
+                    const float tx=cx+std::cos(aMid)*rMid,tz=cz+std::sin(aMid)*rMid;
+                    const float halfStep=std::clamp((outerR-colR)*0.48f,0.22f,0.90f);
+                    const float halfTread=std::max(0.14f,bSol.tread*0.52f);
+                    const float ca=std::abs(std::cos(aMid)),sa=std::abs(std::sin(aMid));
+                    const float hx=std::max(0.16f,ca*halfStep+sa*halfTread);
+                    const float hz=std::max(0.16f,sa*halfStep+ca*halfTread);
+                    solid(BuildingGraphPart::StairTread,std::max(core.x0,tx-hx),y0,std::max(core.z0,tz-hz),
+                          std::min(core.x1,tx+hx),y1,std::min(core.z1,tz+hz),core.feature);
+                    if((j%2)==0){
+                        const float rx=cx+std::cos(aMid)*(outerR-0.05f),rz=cz+std::sin(aMid)*(outerR-0.05f);
+                        solid(BuildingGraphPart::StairRailing,rx-0.03f,y1,rz-0.03f,rx+0.03f,y1+0.95f,rz+0.03f,core.feature);
+                    }
+                }
+                graph.stairs.push_back({core.feature,floor,core.stairKind,core.stairMaterial,
+                    bSol.totalSteps,bSol.riser,bSol.tread,bSol.blondelSum,0.f,cx,cz,outerR,bottom,next,
+                    core.x0,core.z0,core.x1,core.z1});
+            }else if(core.stairKind==BuildingStairKind::Straight){
+                // Single straight flight with optional intermediate rest landing on tall storeys (>3.2m).
+                const bool hasMid=(climb>3.2f);
+                const float landD=hasMid?(core.landingDepth>0.f?core.landingDepth:1.20f):0.f;
+                const float runAvail=std::max(1.2f,wellD-landD);
+                const auto bSol=solveBlondelStair(climb,hasMid,hasMid?runAvail*0.5f:runAvail,false);
+                const int firstHalf=hasMid?(bSol.totalSteps/2):bSol.totalSteps;
+                const float stepRun=runAvail/float(bSol.totalSteps);
+                float zCur=core.z0;
+                for(int j=0;j<bSol.totalSteps;++j){
+                    if(hasMid&&j==firstHalf){
+                        const float midY=bottom+bSol.riser*float(firstHalf);
+                        solid(BuildingGraphPart::StairLanding,core.x0,midY-0.16f,zCur,core.x1,midY,zCur+landD,core.feature);
+                        zCur+=landD;
+                    }
+                    const float y0=bottom+bSol.riser*float(j),y1=bottom+bSol.riser*float(j+1);
+                    solid(BuildingGraphPart::StairTread,core.x0+0.06f,y0,zCur,core.x1-0.06f,y1,zCur+stepRun,core.feature);
+                    zCur+=stepRun;
+                }
+                // Side guard railings along straight flight.
+                solid(BuildingGraphPart::StairRailing,core.x0,bottom+0.90f,core.z0,core.x0+0.06f,next+0.95f,core.z1,core.feature);
+                solid(BuildingGraphPart::StairRailing,core.x1-0.06f,bottom+0.90f,core.z0,core.x1,next+0.95f,core.z1,core.feature);
+                graph.stairs.push_back({core.feature,floor,core.stairKind,core.stairMaterial,
+                    bSol.totalSteps,bSol.riser,bSol.tread,bSol.blondelSum,landD,cx,cz,0.f,bottom,next,
+                    core.x0,core.z0,core.x1,core.z1});
+            }else if(core.stairKind==BuildingStairKind::PublicU){
+                // Grand public / hotel / hospital split-return П-staircase:
+                // wide central flight -> spacious inter-floor rest gallery -> twin symmetric upper return flights!
+                const float landD=core.landingDepth>0.f?std::clamp(core.landingDepth,1.4f,wellD*0.42f):std::clamp(wellD*0.26f,1.65f,2.6f);
+                const float halfRun=std::max(1.2f,wellD-landD);
+                const auto bSol=solveBlondelStair(climb,true,halfRun,false);
+                const int perFlight=bSol.totalSteps/2;
+                const float mid=bottom+climb*0.5f;
+                const float centerW=std::clamp(wellW*0.38f,1.5f,2.8f);
+                const float sideW=std::max(1.05f,(wellW-centerW-0.36f)*0.5f);
+                const float runStep=halfRun/float(perFlight);
+                for(int j=0;j<perFlight;++j){
+                    const float z0=core.z0+runStep*float(j),z1=core.z0+runStep*float(j+1);
+                    const float y0=bottom+bSol.riser*float(j),y1=bottom+bSol.riser*float(j+1);
+                    // Wide central ascending flight (+Z).
+                    solid(BuildingGraphPart::StairTread,cx-centerW*0.5f,y0,z0,cx+centerW*0.5f,y1,z1,core.feature);
+                    // Twin symmetric upper return flights (-Z) flanking the central atrium!
+                    const float bz0=core.z0+runStep*float(perFlight-j-1),bz1=core.z0+runStep*float(perFlight-j);
+                    const float by0=mid+bSol.riser*float(j),by1=mid+bSol.riser*float(j+1);
+                    solid(BuildingGraphPart::StairTread,core.x0,by0,bz0,core.x0+sideW,by1,bz1,core.feature);
+                    solid(BuildingGraphPart::StairTread,core.x1-sideW,by0,bz0,core.x1,by1,bz1,core.feature);
+                }
+                // Spacious full-width inter-floor rest gallery / mezzanine landing!
+                solid(BuildingGraphPart::StairLanding,core.x0,mid-0.18f,core.z1-landD,core.x1,mid,core.z1,core.feature);
+                // Guardrails framing the spacious rest gallery & twin return flights.
+                solid(BuildingGraphPart::StairRailing,core.x0+sideW,mid,core.z1-landD,core.x0+sideW+0.07f,mid+1.02f,core.z1-landD+0.07f,core.feature);
+                solid(BuildingGraphPart::StairRailing,core.x1-sideW-0.07f,mid,core.z1-landD,core.x1-sideW,mid+1.02f,core.z1-landD+0.07f,core.feature);
+                solid(BuildingGraphPart::StairRailing,core.x0,mid,core.z1-0.07f,core.x1,mid+1.02f,core.z1,core.feature);
+                // Upper floor slab-opening guardrails along 3 sides (leaving z=core.z0 stair exit open!).
+                solid(BuildingGraphPart::StairRailing,core.x0,next,core.z1-0.07f,core.x1,next+1.05f,core.z1,core.feature);
+                solid(BuildingGraphPart::StairRailing,core.x0,next,core.z0,core.x0+0.07f,next+1.05f,core.z1,core.feature);
+                solid(BuildingGraphPart::StairRailing,core.x1-0.07f,next,core.z0,core.x1,next+1.05f,core.z1,core.feature);
+                graph.stairs.push_back({core.feature,floor,core.stairKind,core.stairMaterial,
+                    bSol.totalSteps,bSol.riser,bSol.tread,bSol.blondelSum,landD,cx,cz,0.f,bottom,next,
+                    core.x0,core.z0,core.x1,core.z1});
+            }else{
+                // Classical civil 2-flight switchback staircase solved by Blondel's formula (2a + b = 600..640mm)!
+                const float landD=core.landingDepth>0.f?std::clamp(core.landingDepth,0.9f,wellD*0.38f):(wellD>=7.0f?1.25f:0.90f);
+                const float mid=bottom+climb*0.5f;
+                const float lane=(core.x1-core.x0-0.18f)*0.5f;
+                const float halfRun=std::max(1.2f,wellD-landD);
+                const auto bSol=solveBlondelStair(climb,true,halfRun,false);
+                const int perFlight=bSol.totalSteps/2;
+                const float rise=bSol.riser;
+                const float runSpan=std::min(halfRun,std::max(float(perFlight)*bSol.tread,halfRun*0.86f));
+                for(int j=0;j<perFlight;++j){
+                    const float z0=core.z0+runSpan*float(j)/float(perFlight);
+                    const float z1=core.z0+runSpan*float(j+1)/float(perFlight);
+                    const float y0=bottom+rise*float(j),y1=bottom+rise*float(j+1);
+                    solid(BuildingGraphPart::StairTread,core.x0,y0,z0,
+                          core.x0+lane,y1,z1,core.feature);
+                    const float back0=core.z0+runSpan*float(perFlight-j-1)/float(perFlight);
+                    const float back1=core.z0+runSpan*float(perFlight-j)/float(perFlight);
+                    const float by0=mid+rise*float(j),by1=mid+rise*float(j+1);
+                    solid(BuildingGraphPart::StairTread,core.x1-lane,by0,back0,
+                          core.x1,by1,back1,core.feature);
+                }
+                solid(BuildingGraphPart::StairLanding,core.x0,mid-0.14f,
+                      core.z1-landD,core.x1,mid,core.z1,core.feature);
+                // Landing back safety guardrail + upper-floor stairwell opening perimeter guardrails (leaving top exit open!).
+                solid(BuildingGraphPart::StairRailing,core.x0,mid,core.z1-0.07f,core.x1,mid+1.02f,core.z1,core.feature);
+                solid(BuildingGraphPart::StairRailing,core.x0,next,core.z1-0.07f,core.x1,next+1.05f,core.z1,core.feature);
+                solid(BuildingGraphPart::StairRailing,core.x0,next,core.z0,core.x0+0.07f,next+1.05f,core.z1,core.feature);
+                solid(BuildingGraphPart::StairRailing,core.x1-0.07f,next,core.z0,core.x1,next+1.05f,core.z1,core.feature);
+                graph.stairs.push_back({core.feature,floor,core.stairKind,core.stairMaterial,
+                    bSol.totalSteps,rise,runSpan/float(perFlight),2.f*rise+runSpan/float(perFlight),landD,cx,cz,0.f,bottom,next,
+                    core.x0,core.z0,core.x1,core.z1});
             }
-            solid(BuildingGraphPart::StairLanding,core.x0,mid-0.14f,
-                  core.z1-0.9f,core.x1,mid,core.z1,core.feature);
+        }
+    }
+    // Exterior tactical climbs: NYC-style steel fire escapes & vertical caged ladders!
+    for(const auto& ec:exteriorClimbs){
+        const auto& f=ec.value;
+        const int side=int(f.side);
+        const float wallLen=(side<2)?W:D;
+        auto extBox=[&](BuildingGraphPart part,float u0,float y0,float n0,float u1,float y1,float n1){
+            // Side local frame: u along wall [0..wallLen], n outward > 0 from outer wall plane!
+            switch(side){
+                case 0:solid(part,u0,y0,-n1,u1,y1,-n0,ec.feature);break;        // Front (-Z)
+                case 1:solid(part,u0,y0,D+n0,u1,y1,D+n1,ec.feature);break;      // Back (+Z)
+                case 2:solid(part,-n1,y0,u0,-n0,y1,u1,ec.feature);break;        // Left (-X)
+                default:solid(part,W+n0,y0,u0,W+n1,y1,u1,ec.feature);break;     // Right (+X)
+            }
+        };
+        auto extPt=[&](float u,float y,float n)->std::array<float,3>{
+            switch(side){
+                case 0:return {u,y,-n};
+                case 1:return {u,y,D+n};
+                case 2:return {-n,y,u};
+                default:return {W+n,y,u};
+            }
+        };
+        if(f.kind==BuildingFeatureKind::FireEscape){
+            const float fw=f.width>0.f?f.width:4.2f;
+            const float fd=f.depth>0.f?f.depth:1.35f;
+            const float uc=f.position>=0.f?f.position:wallLen*0.5f;
+            const float u0=uc-fw*0.5f,u1=uc+fw*0.5f;
+            const uint32_t topLevel=f.roofAccess?recipe.floors:(recipe.floors-1);
+            const float railH=1.05f;
+            // Ground access socket.
+            {
+                const auto gp=extPt(u0+0.6f,0.f,fd*0.55f);
+                graph.sockets.push_back({"fire-escape/"+std::to_string(ec.feature)+"/0",
+                    BuildingFeatureKind::FireEscape,f.side,ec.feature,0,gp[0],gp[1],gp[2],fw,0.f,fd,1.f,-1.f,0,0.f});
+            }
+            for(uint32_t fl=0;fl<topLevel;++fl){
+                const float yBot=(fl==0)?0.f:(floorTop+storey*float(fl)+slabThick);
+                const float yTop=(fl+1==recipe.floors)?H:(floorTop+storey*float(fl+1)+slabThick);
+                const float climb=yTop-yBot;
+                // Cantilevered steel grate balcony at yTop!
+                extBox(BuildingGraphPart::StairLanding,u0,yTop-0.12f,0.02f,u1,yTop,fd);
+                // Guardrails around outer balcony perimeter (front + two ends).
+                extBox(BuildingGraphPart::StairRailing,u0,yTop,fd-0.06f,u1,yTop+railH,fd);
+                extBox(BuildingGraphPart::StairRailing,u0,yTop,0.02f,u0+0.06f,yTop+railH,fd);
+                extBox(BuildingGraphPart::StairRailing,u1-0.06f,yTop,0.02f,u1,yTop+railH,fd);
+                // Zig-zag steel stair flight from yBot to yTop (Blondel utility pitch a~172mm, b~265mm).
+                const float flightRun=std::max(1.4f,fw-1.4f);
+                const auto bSol=solveBlondelStair(climb,false,flightRun,true);
+                const bool goRight=((fl%2)==0);
+                const float runU0=goRight?(u0+0.70f):(u1-0.70f);
+                const float runU1=goRight?(u1-0.70f):(u0+0.70f);
+                const float stairN0=0.22f,stairN1=fd-0.14f;
+                for(int j=0;j<bSol.totalSteps;++j){
+                    const float t0=float(j)/float(bSol.totalSteps),t1=float(j+1)/float(bSol.totalSteps);
+                    const float suA=runU0+(runU1-runU0)*t0,suB=runU0+(runU1-runU0)*t1;
+                    const float sy0=yBot+bSol.riser*float(j),sy1=yBot+bSol.riser*float(j+1);
+                    extBox(BuildingGraphPart::StairTread,std::min(suA,suB),sy0,stairN0,std::max(suA,suB),sy1,stairN1);
+                }
+                const auto p0=extPt(runU0,yBot,fd*0.55f),p1=extPt(runU1,yTop,fd*0.55f);
+                graph.sockets.push_back({"fire-escape/"+std::to_string(ec.feature)+"/"+std::to_string(fl+1),
+                    BuildingFeatureKind::FireEscape,f.side,ec.feature,fl+1,p1[0],p1[1],p1[2],fw,climb,fd,1.f,-1.f,fl+1,yTop});
+                graph.exteriorAccess.push_back({"fire-escape/"+std::to_string(ec.feature)+"/"+std::to_string(fl),
+                    BuildingFeatureKind::FireEscape,f.side,ec.feature,fl,fl+1,p0[0],p0[1],p0[2],p1[0],p1[1],p1[2],stairN1-stairN0,false});
+                graph.stairs.push_back({ec.feature,fl,BuildingStairKind::Straight,BuildingStairMaterial::Steel,
+                    bSol.totalSteps,bSol.riser,bSol.tread,bSol.blondelSum,0.70f,p0[0],p0[2],0.f,yBot,yTop});
+            }
+        }else{
+            // Vertical steel tactical ladder (приставная лестница с шагом перекладин 300 мм + защитная клетка).
+            const float lw=f.width>0.f?f.width:0.52f;
+            const float uc=f.position>=0.f?f.position:wallLen*0.5f;
+            const float topY=f.roofAccess?H:(floorTop+storey*float(std::max(1u,recipe.floors-1))+slabThick);
+            const float nRail=0.22f,rThick=0.05f;
+            // Twin vertical side rails rising +1.05m above top landing as gooseneck grab rails!
+            extBox(BuildingGraphPart::LadderRail,uc-lw*0.5f,0.f,nRail,uc-lw*0.5f+rThick,topY+1.05f,nRail+rThick);
+            extBox(BuildingGraphPart::LadderRail,uc+lw*0.5f-rThick,0.f,nRail,uc+lw*0.5f,topY+1.05f,nRail+rThick);
+            // Horizontal steel rungs strictly every 300 mm (0.30 m) per PGS/OSHA standard!
+            const int nRungs=std::max(3,int(std::floor(topY/0.30f)));
+            for(int ri=1;ri<=nRungs;++ri){
+                const float ry=float(ri)*0.30f;
+                if(ry>topY+0.02f)break;
+                extBox(BuildingGraphPart::LadderRung,uc-lw*0.5f+rThick,ry-0.02f,nRail+0.005f,uc+lw*0.5f-rThick,ry+0.02f,nRail+0.045f);
+            }
+            // Optional safety cage hoops above 2.4m (защитная клетка).
+            if(f.safetyCage&&topY>3.0f){
+                const float cageR=0.38f;
+                for(float cy=2.45f;cy<topY+0.95f;cy+=1.20f){
+                    extBox(BuildingGraphPart::StairRailing,uc-cageR,cy,nRail+0.04f,uc+cageR,cy+0.045f,nRail+0.04f+cageR*2.f);
+                }
+                for(float sx:{-cageR,0.f,cageR}){
+                    const float sn=(sx==0.f)?(nRail+cageR*2.f):(nRail+cageR);
+                    extBox(BuildingGraphPart::StairRailing,uc+sx-0.02f,2.45f,sn-0.02f,uc+sx+0.02f,topY+0.95f,sn+0.02f);
+                }
+            }
+            const auto bPt=extPt(uc,0.f,nRail+0.25f),tPt=extPt(uc,topY,nRail+0.25f);
+            graph.sockets.push_back({"ladder/"+std::to_string(ec.feature)+"/bottom",
+                BuildingFeatureKind::Ladder,f.side,ec.feature,0,bPt[0],bPt[1],bPt[2],lw,topY,0.4f,1.f,-1.f,0,0.f});
+            graph.sockets.push_back({"ladder/"+std::to_string(ec.feature)+"/top",
+                BuildingFeatureKind::Ladder,f.side,ec.feature,1,tPt[0],tPt[1],tPt[2],lw,topY,0.4f,1.f,-1.f,recipe.floors,topY});
+            graph.exteriorAccess.push_back({"ladder/"+std::to_string(ec.feature),
+                BuildingFeatureKind::Ladder,f.side,ec.feature,0,recipe.floors,bPt[0],bPt[1],bPt[2],tPt[0],tPt[1],tPt[2],lw,f.safetyCage});
         }
     }
     const float roofBase=H-roofThickness;
     if(!roof){
         footprintSlab(BuildingGraphPart::Roof,roofBase,H,recipe.floors-1);
+        // ARCHON flat-roof 1.10m safety parapet whenever flat roof is accessible (roofParapet, pgsExterior or roofAccess climbs),
+        // covering BOTH rectangular and shaped/stepped roofs & terraces, and automatically carving clean walk-through gates
+        // right where exterior fire-escapes or ladders land!
+        bool hasRoofClimb=false;
+        for(const auto& ec:exteriorClimbs)if(ec.value.roofAccess)hasRoofClimb=true;
+        if(recipe.roofProfile==FunctionalRoofProfile::Flat&&(recipe.roofParapet||recipe.pgsExterior||hasRoofClimb)){
+            const float pH=1.10f,pT=0.26f;
+            auto climbGaps=[&](int edgeSide,float edgeLen){
+                std::vector<std::pair<float,float>> gaps;
+                for(const auto& ec:exteriorClimbs){
+                    if(!ec.value.roofAccess||int(ec.value.side)!=edgeSide)continue;
+                    const float uc=ec.value.position>=0.f?ec.value.position:edgeLen*0.5f;
+                    const float fw=ec.value.width>0.f?ec.value.width:4.2f;
+                    const float gHalf=(ec.value.kind==BuildingFeatureKind::FireEscape)?std::max(0.95f,fw*0.5f-0.35f):0.55f;
+                    gaps.push_back({std::max(pT,uc-gHalf),std::min(edgeLen-pT,uc+gHalf)});
+                }
+                std::sort(gaps.begin(),gaps.end());
+                return gaps;
+            };
+            if(!shaped){
+                auto emitParapetEdge=[&](int edgeSide,float edgeLen){
+                    const auto gaps=climbGaps(edgeSide,edgeLen);
+                    float cur=0.f;
+                    auto addSeg=[&](float a,float b){
+                        if(b-a<0.10f)return;
+                        switch(edgeSide){
+                            case 0:solid(BuildingGraphPart::Trim,a,H,0.f,b,H+pH,pT);break;           // Front (-Z)
+                            case 1:solid(BuildingGraphPart::Trim,a,H,D-pT,b,H+pH,D);break;           // Back (+Z)
+                            case 2:solid(BuildingGraphPart::Trim,0.f,H,a,pT,H+pH,b);break;           // Left (-X)
+                            default:solid(BuildingGraphPart::Trim,W-pT,H,a,W,H+pH,b);break;          // Right (+X)
+                        }
+                    };
+                    for(const auto& gp:gaps){
+                        if(gp.first>cur)addSeg(cur,gp.first);
+                        cur=std::max(cur,gp.second);
+                    }
+                    addSeg(cur,edgeLen);
+                };
+                emitParapetEdge(0,W);
+                emitParapetEdge(1,W);
+                emitParapetEdge(2,D);
+                emitParapetEdge(3,D);
+            }else{
+                // Shaped / stepped buildings (L-shape, U-courtyard, setbacks): emit 1.10m safety parapets around
+                // every exposed roof and terrace edge while still carving exterior climb gates on outer edges!
+                const float cW=W/float(recipe.roomsX),cD=D/float(recipe.roomsZ);
+                for(uint32_t fl=0;fl<recipe.floors;++fl){
+                    const float rY=(fl+1==recipe.floors)?H:(floorTop+storey*float(fl+1)+slabThick);
+                    const bool isTop=(fl+1==recipe.floors);
+                    for(uint32_t rz=0;rz<recipe.roomsZ;++rz)for(uint32_t rx=0;rx<recipe.roomsX;++rx){
+                        if(!occupiedCell(int(rx),int(rz),fl))continue;
+                        if(!isTop&&occupiedCell(int(rx),int(rz),fl+1))continue; // covered by storey above
+                        const float x0=float(rx)*cW,x1=float(rx+1)*cW,z0=float(rz)*cD,z1=float(rz+1)*cD;
+                        auto emitCellEdge=[&](int edgeSide,float a,float b,bool onOuter,float edgeLen,auto&& placeFn){
+                            if(!onOuter){placeFn(a,b);return;}
+                            const auto gaps=climbGaps(edgeSide,edgeLen);
+                            float cur=a;
+                            for(const auto& gp:gaps){
+                                const float ga=std::max(a,gp.first),gb=std::min(b,gp.second);
+                                if(gb<=ga)continue;
+                                if(ga>cur+0.10f)placeFn(cur,ga);
+                                cur=std::max(cur,gb);
+                            }
+                            if(b>cur+0.10f)placeFn(cur,b);
+                        };
+                        if(!occupiedCell(int(rx),int(rz)-1,fl))
+                            emitCellEdge(0,x0,x1,rz==0,W,[&](float a,float b){solid(BuildingGraphPart::Trim,a,rY,z0,b,rY+pH,z0+pT);});
+                        if(!occupiedCell(int(rx),int(rz)+1,fl))
+                            emitCellEdge(1,x0,x1,rz+1==recipe.roomsZ,W,[&](float a,float b){solid(BuildingGraphPart::Trim,a,rY,z1-pT,b,rY+pH,z1);});
+                        if(!occupiedCell(int(rx)-1,int(rz),fl))
+                            emitCellEdge(2,z0,z1,rx==0,D,[&](float a,float b){solid(BuildingGraphPart::Trim,x0,rY,a,x0+pT,rY+pH,b);});
+                        if(!occupiedCell(int(rx)+1,int(rz),fl))
+                            emitCellEdge(3,z0,z1,rx+1==recipe.roomsX,D,[&](float a,float b){solid(BuildingGraphPart::Trim,x1-pT,rY,a,x1,rY+pH,b);});
+                    }
+                }
+            }
+        }
         const auto profile=recipe.roofProfile;
         if(shaped&&profile!=FunctionalRoofProfile::Flat){
             // Cover the top occupied mask by disjoint maximal rectangles.

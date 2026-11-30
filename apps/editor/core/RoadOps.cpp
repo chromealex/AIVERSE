@@ -523,9 +523,11 @@ void registerRoadOps(Workspace& ws) {
         });
     add("road_edge_set",
         "Change a road edge: 'edge' id; 'type'; 'c1' / 'c2' ([x, z] or [x, z, height]) to bend it, 'straight': true to "
-        "straighten; 'y1' / 'y2' heights of the control points; 'reversed'.",
+        "straighten; 'y1' / 'y2' heights of the control points; 'reversed'; 'bridge': {\"scheme\", \"material\", \"spans\", "
+        "\"open\", \"waterLevel\"} (or null to clear) to assign any of the 16 ARCHON bridge schemes.",
         R"({"properties": {"edge": {"type": "integer"}, "type": {"type": "string"}, "c1": {"type": "array"}, "c2": {"type": "array"},
-            "straight": {"type": "boolean"}, "y1": {"type": "number"}, "y2": {"type": "number"}, "reversed": {"type": "boolean"}}, "required": ["edge"]})",
+            "straight": {"type": "boolean"}, "y1": {"type": "number"}, "y2": {"type": "number"}, "reversed": {"type": "boolean"},
+            "bridge": {"type": ["object", "null"]}}, "required": ["edge"]})",
         [w, commit](const Json& p) {
             needProject(*w);
             const auto T = roads::types(*w);
@@ -551,6 +553,20 @@ void registerRoadOps(Workspace& ws) {
             if (p.has("y1")) e.y1 = p.getFx("y1");
             if (p.has("y2")) e.y2 = p.getFx("y2");
             if (p.has("reversed")) e.reversed = p.getBool("reversed");
+            if (p.has("bridge")) {
+                const Json& br = p["bridge"];
+                if (br.isNull()) {
+                    e.bridge = RoadBridgeDef{};
+                } else if (br.isObject()) {
+                    if (br.has("scheme")) e.bridge.scheme = br.getStr("scheme");
+                    if (br.has("material")) e.bridge.material = br.getStr("material", "steel");
+                    if (br.has("spans")) e.bridge.spans = uint32_t(std::clamp<int64_t>(br.getInt("spans", 0), 0, 12));
+                    if (br.has("open")) e.bridge.openFraction = fxClamp(br.getFx("open"), Fixed{}, Fixed::fromInt(1));
+                    if (br.has("waterLevel")) e.bridge.waterLevel = fxMax(Fixed{}, br.getFx("waterLevel"));
+                } else {
+                    throw std::runtime_error("bridge must be an object or null");
+                }
+            }
             commit(n, T, "Дорога " + std::to_string(e.id));
             return summary(n, T, buildRoadGeometry(n, T));
         });

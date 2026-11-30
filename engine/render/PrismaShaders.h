@@ -283,11 +283,14 @@ inline const char* kExposureReduce = R"(
 
 // TEX0: 1x1 mean log2(luminance); TEX1: previous 1x1 exposure factor.
 // p0=(deltaSeconds, speedUp, speedDown, historyValid).
-// sun=(keyValue, minEV, maxEV, compensationEV).
+// sun=(keyValue, minEV, maxEV, compensationEV); px.xy=(darkAdaptation, darkEV): above darkEV only
+// (1 - darkAdaptation) of each further stop is applied (night and dark rooms stay dark).
 inline const char* kExposureAdapt = R"(
     vec2 weighted = TEX0(vec2(0.5)).rg;
     float logL = weighted.x / max(weighted.y,0.0000001);
-    float ev = clamp(log2(max(sun.x,0.0001))-logL+sun.w,sun.y,sun.z);
+    float ev = log2(max(sun.x,0.0001))-logL+sun.w;
+    if (ev > px.y) ev = px.y + (ev - px.y) * (1.0 - clamp(px.x,0.0,1.0));
+    ev = clamp(ev,sun.y,sun.z);
     float target = exp2(ev);
     float previous = max(TEX1(vec2(0.5)).r,0.0001);
     float rate = target > previous ? p0.y : p0.z;

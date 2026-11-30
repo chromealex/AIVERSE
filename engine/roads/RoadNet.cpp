@@ -217,6 +217,17 @@ RoadNetwork parseRoadNetwork(const Json& j, const std::vector<RoadTypeDef>& type
             e.bays.push_back(bay);
         }
         }
+        if (v.has("bridge") && !v["bridge"].isNull()) {
+            const Json& br = v["bridge"];
+            if (!br.isObject()) throw std::runtime_error(where + ".bridge: expected object");
+            e.bridge.scheme = br.getStr("scheme", "");
+            e.bridge.material = br.getStr("material", "steel");
+            const int64_t sp = br.getInt("spans", 0);
+            if (sp < 0 || sp > 12) throw std::runtime_error(where + ".bridge.spans: expected 0..12");
+            e.bridge.spans = uint32_t(sp);
+            e.bridge.openFraction = fxClamp(br.getFx("open", Fixed{}), Fixed{}, Fixed::fromInt(1));
+            e.bridge.waterLevel = fxMax(Fixed{}, br.getFx("waterLevel", Fixed::fromRatio(11, 5)));
+        }
         n.edges.push_back(e);
     }
     for (size_t i = 0; i < n.edges.size(); ++i)
@@ -298,6 +309,15 @@ Json roadNetworkToJson(const RoadNetwork& n) {
             }
             if (a.size()) v.set("stops", a);
             if (pk.size()) v.set("parking", pk);
+        }
+        if (e.bridge.hasScheme()) {
+            Json br = Json::object();
+            br.set("scheme", Json::string(e.bridge.scheme));
+            if (e.bridge.material != "steel") br.set("material", Json::string(e.bridge.material));
+            if (e.bridge.spans > 0) br.set("spans", Json::number(int64_t(e.bridge.spans)));
+            if (e.bridge.openFraction.raw > 0) br.set("open", Json::number(e.bridge.openFraction));
+            if (e.bridge.waterLevel != Fixed::fromRatio(11, 5)) br.set("waterLevel", Json::number(e.bridge.waterLevel));
+            v.set("bridge", br);
         }
         edges.push(v);
     }
@@ -949,11 +969,17 @@ Json roadDecks(const RoadNetwork& n, const std::vector<RoadTypeDef>& types, cons
         const RoadTypeDef& t = types[size_t(n.edges[i].typeIndex)];
         int k = 0;
         for (auto& sp : g.spans) {
+            // Open movable drawbridges are not drivable decks (vehicles must stop before the lifted/swung span).
+            if (!sp.tunnel && !n.edges[i].bridge.passable()) { ++k; continue; }
             // the deck reaches a little past the span onto the ground, so cars drive up onto it
             const Fixed s0 = fxMax(sp.s0 - Fixed::fromInt(2), Fixed{}), s1 = fxMin(sp.s1 + Fixed::fromInt(2), g.length);
             Json d = Json::object();
             d.set("id", Json::string("road_" + std::to_string(n.edges[i].id) + "_" + std::to_string(k++)));
             d.set("width", Json::number((t.carriageway(1) + t.carriageway(-1)) + Fixed::fromRatio(1, 2)));
+            if (!sp.tunnel && n.edges[i].bridge.hasScheme()) {
+                d.set("bridgeScheme", Json::string(n.edges[i].bridge.scheme));
+                d.set("bridgeMaterial", Json::string(n.edges[i].bridge.material));
+            }
             Json path = Json::array();
             Fixed last = Fixed::fromInt(-1000);
             auto add = [&](const RoadSample& r) {

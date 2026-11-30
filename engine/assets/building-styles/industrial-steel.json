@@ -1,0 +1,329 @@
+{
+  "id": "industrial-steel",
+  "name": "Industrial Steel Frame · ARCHON 6m I-beam grid, roof trusses and corrugated cladding",
+  "materials": {
+    "hull": {
+      "color": [0.46, 0.5, 0.54],
+      "metallic": 0.42,
+      "roughness": 0.52,
+      "surfacePattern": "corrugated",
+      "surfaceSeed": 7101,
+      "uvScale": [0.95, 0.95],
+      "normalScale": 0.95,
+      "occlusionStrength": 1
+    },
+    "steel": {
+      "color": [0.22, 0.25, 0.29],
+      "metallic": 0.78,
+      "roughness": 0.42,
+      "surfacePattern": "metal",
+      "surfaceSeed": 7102,
+      "uvScale": [1.0, 1.0],
+      "normalScale": 0.65,
+      "occlusionStrength": 1
+    },
+    "plate": {
+      "color": [0.34, 0.38, 0.43],
+      "metallic": 0.58,
+      "roughness": 0.48,
+      "surfacePattern": "corrugated",
+      "surfaceSeed": 7103,
+      "uvScale": [1.0, 1.0],
+      "normalScale": 0.9,
+      "occlusionStrength": 1
+    },
+    "concrete": {
+      "color": [0.48, 0.48, 0.46],
+      "metallic": 0.04,
+      "roughness": 0.86,
+      "surfacePattern": "concrete",
+      "surfaceSeed": 7104,
+      "uvScale": [0.75, 0.75],
+      "normalScale": 0.85,
+      "occlusionStrength": 1
+    },
+    "safety": {
+      "color": [0.76, 0.54, 0.1],
+      "metallic": 0.14,
+      "roughness": 0.58,
+      "surfacePattern": "paint",
+      "surfaceSeed": 7105,
+      "uvScale": [2, 2],
+      "normalScale": 0.5,
+      "occlusionStrength": 1
+    },
+    "trim": {
+      "color": [0.16, 0.18, 0.2],
+      "metallic": 0.72,
+      "roughness": 0.44,
+      "surfacePattern": "metal",
+      "surfaceSeed": 7106,
+      "uvScale": [2, 2],
+      "normalScale": 0.6,
+      "occlusionStrength": 1
+    },
+    "inside": {
+      "color": [0.42, 0.44, 0.46],
+      "metallic": 0.08,
+      "roughness": 0.82,
+      "surfacePattern": "concrete",
+      "surfaceSeed": 7107,
+      "uvScale": [0.8, 0.8],
+      "normalScale": 0.65,
+      "occlusionStrength": 1
+    },
+    "deck": {
+      "color": [0.3, 0.34, 0.39],
+      "metallic": 0.55,
+      "roughness": 0.5,
+      "surfacePattern": "corrugated",
+      "surfaceSeed": 7108,
+      "uvScale": [1.0, 1.0],
+      "normalScale": 0.95,
+      "occlusionStrength": 1
+    },
+    "glass": {
+      "color": [0.14, 0.21, 0.26],
+      "metallic": 0.18,
+      "roughness": 0.14,
+      "surfacePattern": "glass",
+      "surfaceSeed": 7109,
+      "uvScale": [2, 2],
+      "normalScale": 0.4,
+      "occlusionStrength": 1
+    },
+    "glassLit": {
+      "color": [0.58, 0.62, 0.55],
+      "metallic": 0.1,
+      "roughness": 0.18,
+      "surfacePattern": "glass",
+      "surfaceSeed": 7110,
+      "uvScale": [2, 2],
+      "normalScale": 0.4,
+      "occlusionStrength": 1,
+      "emissive": [0.88, 0.92, 0.78],
+      "emissiveStrength": 1.25
+    },
+    "accent": {
+      "color": [0.64, 0.24, 0.14],
+      "metallic": 0.3,
+      "roughness": 0.55,
+      "surfacePattern": "paint",
+      "surfaceSeed": 7111,
+      "uvScale": [2, 2],
+      "normalScale": 0.6,
+      "occlusionStrength": 1
+    },
+    "light": {
+      "color": [0.75, 0.78, 0.72],
+      "metallic": 0.1,
+      "roughness": 0.3,
+      "surfacePattern": "ceramic",
+      "surfaceSeed": 7112,
+      "uvScale": [2, 2],
+      "normalScale": 0.4,
+      "occlusionStrength": 1,
+      "emissive": [0.95, 0.96, 0.82],
+      "emissiveStrength": 1.8
+    }
+  },
+  "palettes": [
+    {
+      "hull": [0.46, 0.5, 0.54],
+      "steel": [0.22, 0.25, 0.29],
+      "deck": [0.3, 0.34, 0.39],
+      "accent": [0.64, 0.24, 0.14]
+    },
+    {
+      "hull": [0.55, 0.56, 0.54],
+      "steel": [0.28, 0.2, 0.16],
+      "deck": [0.26, 0.28, 0.3],
+      "accent": [0.76, 0.54, 0.1]
+    },
+    {
+      "hull": [0.36, 0.42, 0.46],
+      "steel": [0.18, 0.21, 0.24],
+      "deck": [0.38, 0.39, 0.4],
+      "accent": [0.18, 0.46, 0.36]
+    }
+  ],
+  "proportions": {
+    "window": [2.2, 1.1, 2.4, 3.2],
+    "door": [3.2, 3.4],
+    "floorHeight": 4.2,
+    "floors": [1, 3]
+  },
+  "shell": "hull",
+  "interior": "inside",
+  "roof": "deck",
+  "foundation": {
+    "kind": "slab",
+    "material": "concrete",
+    "capMaterial": "trim",
+    "beamMaterial": "concrete",
+    "height": 0.45,
+    "out": 0.28,
+    "pileRadius": 0.3
+  },
+  "portal": {
+    "kind": "industrial",
+    "frame": "steel",
+    "leaf": "plate",
+    "canopy": "steel",
+    "steps": "concrete",
+    "accent": "safety",
+    "porchDepth": 1.2,
+    "hasPorch": true,
+    "hasSteps": true
+  },
+  "engineering": {
+    "system": "steel-frame",
+    "columnGrid": [5.5, 6.5],
+    "beamSpanRatio": 12.0,
+    "trussSpanRatio": 9.0,
+    "columnBaseSize": 0.42,
+    "cantileverStep": 0.0,
+    "corrugatedCladding": true,
+    "crossBracing": true,
+    "exposedTrusses": true,
+    "frameMaterial": "steel",
+    "secondaryMaterial": "trim",
+    "claddingMaterial": "plate"
+  },
+  "facade": {
+    "groundMaterial": "hull",
+    "upperMaterial": "hull"
+  },
+  "roofStyle": {
+    "eaveOverhang": 0.48,
+    "gableOverhang": 0.38,
+    "thickness": 0.22,
+    "trimMaterial": "steel",
+    "gableMaterial": "hull",
+    "bargeboard": true,
+    "ridgeBeam": true,
+    "rafterTails": false,
+    "gableTimber": false,
+    "chimney": false,
+    "dormers": false,
+    "parapet": true,
+    "parapetHeight": 0.65,
+    "parapetMaterial": "hull",
+    "copingMaterial": "steel"
+  },
+  "window": {
+    "frame": "steel",
+    "glass": "glass",
+    "lit": "glassLit",
+    "litChance": 0.4,
+    "width": 0.11,
+    "depth": 0.15,
+    "recess": 0.12,
+    "sillDepth": 0.05,
+    "mullions": [4, 2],
+    "shutters": false,
+    "arch": "none"
+  },
+  "structure": {
+    "hull": "hull",
+    "plate": "plate",
+    "dark": "trim",
+    "pad": "concrete",
+    "window": "glass"
+  },
+  "structures": {
+    "warehouse": {
+      "size": [24, 18],
+      "height": [7.5, 9.0],
+      "massing": "bastion",
+      "taper": 0,
+      "chamfer": 0.1,
+      "roofRise": 2.4,
+      "bands": 2,
+      "door": {"width": 0.18, "height": 0.56, "count": 2},
+      "pad": 0.45,
+      "body": "gable",
+      "facadeBay": 6.0,
+      "facadeStorey": 4.2,
+      "glazingFraction": 0.72,
+      "profileRoofScale": 0.85
+    },
+    "workshop": {
+      "size": [18, 12],
+      "height": [6.5, 8.0],
+      "massing": "bastion",
+      "taper": 0,
+      "chamfer": 0.1,
+      "roofRise": 1.8,
+      "bands": 2,
+      "door": {"width": 0.22, "height": 0.6, "count": 1},
+      "pad": 0.45,
+      "body": "shed",
+      "facadeBay": 6.0,
+      "facadeStorey": 3.8,
+      "glazingFraction": 0.68,
+      "profileRoofScale": 0.75
+    },
+    "residence": {
+      "size": [18, 12],
+      "height": [7.0, 8.5],
+      "massing": "bastion",
+      "taper": 0,
+      "chamfer": 0.1,
+      "roofRise": 2.0,
+      "bands": 2,
+      "door": {"width": 0.2, "height": 0.52, "count": 1},
+      "pad": 0.45,
+      "body": "gable",
+      "facadeBay": 6.0,
+      "facadeStorey": 3.8,
+      "glazingFraction": 0.72,
+      "profileRoofScale": 0.82
+    },
+    "hall": {
+      "size": [24, 24],
+      "height": [8.5, 10.5],
+      "massing": "bastion",
+      "taper": 0,
+      "chamfer": 0.1,
+      "roofRise": 2.8,
+      "bands": 2,
+      "door": {"width": 0.18, "height": 0.52, "count": 2},
+      "pad": 0.45,
+      "body": "gable",
+      "facadeBay": 6.0,
+      "facadeStorey": 4.4,
+      "glazingFraction": 0.74,
+      "profileRoofScale": 0.9
+    },
+    "watchtower": {
+      "size": [12, 12],
+      "height": [10.0, 13.0],
+      "massing": "bastion",
+      "taper": 0,
+      "chamfer": 0.1,
+      "roofRise": 0.6,
+      "bands": 3,
+      "door": {"width": 0.24, "height": 0.28, "count": 1},
+      "pad": 0.9,
+      "body": "flat",
+      "facadeBay": 6.0,
+      "facadeStorey": 3.6,
+      "glazingFraction": 0.65,
+      "profileRoofScale": 0.6,
+      "foundationKind": "piles"
+    }
+  },
+  "interiorGrammar": {
+    "form": "ribbed",
+    "support": "column",
+    "fixture": "strip",
+    "decor": "gauge",
+    "finish": "inside",
+    "frame": "steel",
+    "accent": "safety",
+    "emitter": "light",
+    "lightTint": [0.95, 0.96, 0.88],
+    "lightGain": 1.0
+  }
+}

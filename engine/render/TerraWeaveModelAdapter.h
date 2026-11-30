@@ -16,19 +16,9 @@
 
 namespace aiverse::terraweave {
 
-// vertexOwners (optional): one structural-branch index per model vertex for
-// hierarchical wind rigs (TerraWeaveArborWind.h); -1 where a tier's skeleton
-// differs from the High-detail one.
-inline std::unique_ptr<render::Model> makeArborModel(
-        const TreeProfile& profile, uint64_t seed,
-        ArborMeshSettings meshSettings = {},
-        std::vector<int32_t>* vertexOwners = nullptr) {
-    if (vertexOwners) vertexOwners->clear();
-    auto model = std::make_unique<render::Model>();
-    model->path = "terraweave/arbor/" + std::to_string(profile.speciesId) + "/" +
-                  std::to_string(seed);
-    model->batching.independentShadowLod = true; // native authored tiers drive the camera independently
-    model->batching.autoLod = false; // explicit generated geometric LOD meshes
+namespace arbor_model_detail {
+inline void addArborMaterials(render::Model& m, const ArborMeshSettings& meshSettings) {
+    auto* model=&m;
     render::Material bark;
     bark.name = "TerraWeave Bark";
     bark.baseColor = {0.31f, 0.18f, 0.11f, 1.0f};
@@ -44,85 +34,93 @@ inline std::unique_ptr<render::Model> makeArborModel(
     foliage.alpha = render::AlphaMode::Opaque;
     model->materials.push_back(bark);
     model->materials.push_back(foliage);
-
-    for (TreeLOD tier : {TreeLOD::High, TreeLOD::Medium, TreeLOD::Low}) {
-        auto tierSettings=meshSettings;
-        if(meshSettings.naturalConifer||meshSettings.naturalBroadleaf) {
-            tierSettings.longitudinalSegments=tier==TreeLOD::High?meshSettings.longitudinalSegments:tier==TreeLOD::Medium?3u:1u;
-            tierSettings.radialSegments=tier==TreeLOD::High?meshSettings.radialSegments:tier==TreeLOD::Medium?4u:3u;
-            tierSettings.sprayPairs=tier==TreeLOD::High?meshSettings.sprayPairs:tier==TreeLOD::Medium?std::max(2u,meshSettings.sprayPairs/2):2u;
-        }
-        if(meshSettings.naturalBroadleaf) {
-            tierSettings.radialSegments=tier==TreeLOD::High?8u:tier==TreeLOD::Medium?5u:3u;
-            tierSettings.sprayPairs=tier==TreeLOD::High?3u:tier==TreeLOD::Medium?2u:1u;
-            tierSettings.longitudinalSegments=tier==TreeLOD::High?4u:tier==TreeLOD::Medium?2u:1u;
-            tierSettings.leafPlanes=tier==TreeLOD::Low?1u:2u;
-        }
-        if(meshSettings.compactConifer) {
-            tierSettings.doubleSidedLeaves=false; // material already draws both sides
-            tierSettings.longitudinalSegments=tier==TreeLOD::High?3u:tier==TreeLOD::Medium?2u:1u;
-            tierSettings.radialSegments=tier==TreeLOD::High?6u:tier==TreeLOD::Medium?4u:3u;
-            tierSettings.sprayPairs=tier==TreeLOD::High?4u:tier==TreeLOD::Medium?3u:1u;
-            tierSettings.leafPlanes=tier==TreeLOD::Low?1u:2u;
-        }
-        const bool sharedSkeleton=meshSettings.naturalConifer||meshSettings.naturalBroadleaf||tier==TreeLOD::High;
-        const ArborMesh geometry = buildArborMesh(generateTree(profile, seed,
-            (meshSettings.naturalConifer||meshSettings.naturalBroadleaf)?TreeLOD::High:tier), tierSettings);
-        const uint32_t baseVertex = static_cast<uint32_t>(model->vertices.size());
-        const uint32_t baseIndex = static_cast<uint32_t>(model->indices.size());
-        uint32_t barkVertices = 0;
-        bool leavesStarted = false;
-        for (const ArborVertex& v : geometry.vertices) {
-            if (v.material > 1 || (leavesStarted && v.material == 0))
-                throw std::logic_error("TerraWeave Arbor vertex material ordering");
-            if (v.material == 0) ++barkVertices;
-            else leavesStarted = true;
-            render::ModelVertex vertex;
-            // Render coordinates are metres. Generator data is in centimetres.
-            vertex.pos = {v.x * 0.01f, v.y * 0.01f, v.z * 0.01f};
-            vertex.nrm = {v.nx, v.ny, v.nz};
-            vertex.uv = {v.u, v.v};
-            model->vertices.push_back(vertex);
-            if (vertexOwners) vertexOwners->push_back(sharedSkeleton ? v.owner : -1);
-        }
-        uint32_t barkIndexCount = 0;
-        bool foundLeafIndex = false;
-        for (uint32_t index : geometry.indices) {
-            if (index >= geometry.vertices.size())
-                throw std::logic_error("TerraWeave Arbor invalid mesh index");
-            const uint8_t mat = geometry.vertices[index].material;
-            if (mat == 1) foundLeafIndex = true;
-            else if (foundLeafIndex)
-                throw std::logic_error("TerraWeave Arbor mixed index materials");
-            if (!foundLeafIndex) ++barkIndexCount;
-            model->indices.push_back(baseVertex + index);
-        }
-        render::MeshDef mesh;
-        mesh.name = tier == TreeLOD::High ? "Arbor LOD0" :
-                    tier == TreeLOD::Medium ? "Arbor LOD1" : "Arbor LOD2";
-        if (barkIndexCount) {
-            render::Primitive primitive;
-            primitive.material = 0;
-            primitive.firstVertex = baseVertex;
-            primitive.vertexCount = barkVertices;
-            primitive.firstIndex = baseIndex;
-            primitive.indexCount = barkIndexCount;
-            mesh.primitives.push_back(primitive);
-        }
-        const uint32_t leafCount = static_cast<uint32_t>(geometry.indices.size()) -
-                                   barkIndexCount;
-        if (leafCount) {
-            render::Primitive primitive;
-            primitive.material = 1;
-            primitive.firstVertex = baseVertex + barkVertices;
-            primitive.vertexCount = static_cast<uint32_t>(geometry.vertices.size()) -
-                                    barkVertices;
-            primitive.firstIndex = baseIndex + barkIndexCount;
-            primitive.indexCount = leafCount;
-            mesh.primitives.push_back(primitive);
-        }
-        model->meshes.push_back(std::move(mesh));
+}
+// Per-tier tessellation of one Arbor model (shared by every Arbor model kind).
+inline ArborMeshSettings arborTierSettings(const ArborMeshSettings& meshSettings, TreeLOD tier) {
+    auto tierSettings=meshSettings;
+    if(meshSettings.naturalConifer||meshSettings.naturalBroadleaf) {
+        tierSettings.longitudinalSegments=tier==TreeLOD::High?meshSettings.longitudinalSegments:tier==TreeLOD::Medium?3u:1u;
+        tierSettings.radialSegments=tier==TreeLOD::High?meshSettings.radialSegments:tier==TreeLOD::Medium?4u:3u;
+        tierSettings.sprayPairs=tier==TreeLOD::High?meshSettings.sprayPairs:tier==TreeLOD::Medium?std::max(2u,meshSettings.sprayPairs/2):2u;
     }
+    if(meshSettings.naturalBroadleaf) {
+        tierSettings.radialSegments=tier==TreeLOD::High?8u:tier==TreeLOD::Medium?5u:3u;
+        tierSettings.sprayPairs=tier==TreeLOD::High?3u:tier==TreeLOD::Medium?2u:1u;
+        tierSettings.longitudinalSegments=tier==TreeLOD::High?4u:tier==TreeLOD::Medium?2u:1u;
+        tierSettings.leafPlanes=tier==TreeLOD::Low?1u:2u;
+    }
+    if(meshSettings.compactConifer) {
+        tierSettings.doubleSidedLeaves=false; // material already draws both sides
+        tierSettings.longitudinalSegments=tier==TreeLOD::High?3u:tier==TreeLOD::Medium?2u:1u;
+        tierSettings.radialSegments=tier==TreeLOD::High?6u:tier==TreeLOD::Medium?4u:3u;
+        tierSettings.sprayPairs=tier==TreeLOD::High?4u:tier==TreeLOD::Medium?3u:1u;
+        tierSettings.leafPlanes=tier==TreeLOD::Low?1u:2u;
+    }
+    return tierSettings;
+}
+// Appends one tier's geometry as a mesh (bark primitive, then leaves).
+inline void appendArborTier(render::Model& m, const ArborMesh& geometry, TreeLOD tier,
+                            bool sharedSkeleton, std::vector<int32_t>* vertexOwners,
+                            float positionScale = 0.01f) {
+    auto* model=&m;
+    const uint32_t baseVertex = static_cast<uint32_t>(model->vertices.size());
+    const uint32_t baseIndex = static_cast<uint32_t>(model->indices.size());
+    uint32_t barkVertices = 0;
+    bool leavesStarted = false;
+    for (const ArborVertex& v : geometry.vertices) {
+        if (v.material > 1 || (leavesStarted && v.material == 0))
+            throw std::logic_error("TerraWeave Arbor vertex material ordering");
+        if (v.material == 0) ++barkVertices;
+        else leavesStarted = true;
+        render::ModelVertex vertex;
+        // Render coordinates are metres. Generator data is in centimetres.
+        vertex.pos = {v.x * positionScale, v.y * positionScale, v.z * positionScale};
+        vertex.color = v.color;
+        vertex.nrm = {v.nx, v.ny, v.nz};
+        vertex.uv = {v.u, v.v};
+        model->vertices.push_back(vertex);
+        if (vertexOwners) vertexOwners->push_back(sharedSkeleton ? v.owner : -1);
+    }
+    uint32_t barkIndexCount = 0;
+    bool foundLeafIndex = false;
+    for (uint32_t index : geometry.indices) {
+        if (index >= geometry.vertices.size())
+            throw std::logic_error("TerraWeave Arbor invalid mesh index");
+        const uint8_t mat = geometry.vertices[index].material;
+        if (mat == 1) foundLeafIndex = true;
+        else if (foundLeafIndex)
+            throw std::logic_error("TerraWeave Arbor mixed index materials");
+        if (!foundLeafIndex) ++barkIndexCount;
+        model->indices.push_back(baseVertex + index);
+    }
+    render::MeshDef mesh;
+    mesh.name = tier == TreeLOD::High ? "Arbor LOD0" :
+                tier == TreeLOD::Medium ? "Arbor LOD1" : "Arbor LOD2";
+    if (barkIndexCount) {
+        render::Primitive primitive;
+        primitive.material = 0;
+        primitive.firstVertex = baseVertex;
+        primitive.vertexCount = barkVertices;
+        primitive.firstIndex = baseIndex;
+        primitive.indexCount = barkIndexCount;
+        mesh.primitives.push_back(primitive);
+    }
+    const uint32_t leafCount = static_cast<uint32_t>(geometry.indices.size()) -
+                               barkIndexCount;
+    if (leafCount) {
+        render::Primitive primitive;
+        primitive.material = 1;
+        primitive.firstVertex = baseVertex + barkVertices;
+        primitive.vertexCount = static_cast<uint32_t>(geometry.vertices.size()) -
+                                barkVertices;
+        primitive.firstIndex = baseIndex + barkIndexCount;
+        primitive.indexCount = leafCount;
+        mesh.primitives.push_back(primitive);
+    }
+    model->meshes.push_back(std::move(mesh));
+}
+inline void finishArborModel(render::Model& m, const ArborMeshSettings& meshSettings) {
+    auto* model=&m;
     // Renderer3D uses screen-size LOD selection with its existing fade policy.
     // Future billboard atlas should be added as LOD3, not a naked empty mesh.
     if(meshSettings.naturalBroadleaf)model->meshes[0].lods={{1,180.f},{2,64.f}};
@@ -134,6 +132,32 @@ inline std::unique_ptr<render::Model> makeArborModel(
     model->nodes.push_back(std::move(node));
     render::generateTangents(model->vertices,model->indices,0,uint32_t(model->indices.size()));
     model->finalize();
+}
+} // namespace arbor_model_detail
+
+// vertexOwners (optional): one structural-branch index per model vertex for
+// hierarchical wind rigs (TerraWeaveArborWind.h); -1 where a tier's skeleton
+// differs from the High-detail one.
+inline std::unique_ptr<render::Model> makeArborModel(
+        const TreeProfile& profile, uint64_t seed,
+        ArborMeshSettings meshSettings = {},
+        std::vector<int32_t>* vertexOwners = nullptr) {
+    if (vertexOwners) vertexOwners->clear();
+    auto model = std::make_unique<render::Model>();
+    model->path = "terraweave/arbor/" + std::to_string(profile.speciesId) + "/" +
+                  std::to_string(seed);
+    model->batching.independentShadowLod = true; // native authored tiers drive the camera independently
+    model->batching.autoLod = false; // explicit generated geometric LOD meshes
+    arbor_model_detail::addArborMaterials(*model, meshSettings);
+
+    for (TreeLOD tier : {TreeLOD::High, TreeLOD::Medium, TreeLOD::Low}) {
+        const auto tierSettings=arbor_model_detail::arborTierSettings(meshSettings, tier);
+        const bool sharedSkeleton=meshSettings.naturalConifer||meshSettings.naturalBroadleaf||tier==TreeLOD::High;
+        const ArborMesh geometry = buildArborMesh(generateTree(profile, seed,
+            (meshSettings.naturalConifer||meshSettings.naturalBroadleaf)?TreeLOD::High:tier), tierSettings);
+        arbor_model_detail::appendArborTier(*model, geometry, tier, sharedSkeleton, vertexOwners);
+    }
+    arbor_model_detail::finishArborModel(*model, meshSettings);
     return model;
 }
 

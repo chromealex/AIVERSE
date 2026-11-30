@@ -1,0 +1,94 @@
+{
+  "width": 24,
+  "height": 8.2,
+  "depth": 16,
+  "seed": 107,
+  "floors": 2,
+  "roomsX": 3,
+  "roomsZ": 2,
+  "floorFootprints": [
+    ["111", "111"],
+    ["110", "111"]
+  ],
+  "roofProfile": "flat",
+  "roofRise": 0,
+  "interiorProfile": "office",
+  "furnitureDensity": 2,
+  "interiorLighting": true,
+  "interiorDecor": true,
+  "pgsExterior": true,
+  "roofParapet": true,
+  "facadeSign": "ПОЛИЦИЯ",
+  "footingDepth": 0.0,
+  "features": [
+    {
+      "kind": "personnel-door",
+      "side": "front",
+      "floor": 0,
+      "position": 4.0,
+      "width": 2.0,
+      "height": 2.4,
+      "open": 0.5
+    },
+    {
+      "kind": "small-gate",
+      "side": "front",
+      "floor": 0,
+      "position": 20.0,
+      "width": 3.4,
+      "height": 2.8,
+      "open": 0.35
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 0,
+      "count": 2,
+      "position": 12.0,
+      "width": 2.0,
+      "height": 1.5,
+      "sill": 0.95,
+      "spacing": 0.8
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 1,
+      "count": 3,
+      "position": 8.0,
+      "width": 2.2,
+      "height": 1.6,
+      "sill": 0.9,
+      "spacing": 1.0
+    },
+    {
+      "kind": "window",
+      "side": "left",
+      "floor": 1,
+      "count": 2,
+      "position": 8.0,
+      "width": 1.8,
+      "height": 1.5,
+      "sill": 0.9,
+      "spacing": 1.2
+    },
+    {
+      "kind": "stairs",
+      "stairKind": "switchback",
+      "stairMaterial": "rc",
+      "position": 4.0,
+      "positionZ": 12.0,
+      "width": 2.8,
+      "depth": 6.0,
+      "landingDepth": 1.25
+    },
+    {
+      "kind": "ladder",
+      "side": "right",
+      "position": 12.0,
+      "width": 0.52,
+      "safetyCage": true,
+      "roofAccess": true
+    }
+  ]
+}

@@ -48,6 +48,8 @@
 #endif
 #include "engine/data/Json.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/ModelUploadSlices.h"
+#include "FrameStalls.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -91,6 +93,7 @@ struct VividHumans {
         float unitScale=1;                         // model units -> metres
         bool baked=false;                          // offline package step ran (manifest.json + appearance.json)
         bool uploaded=false;
+        render::ModelUploadSlices slices;          // owner: texture upload spread over frames before uploadModel
     };
     struct Human {
         std::string id;
@@ -136,7 +139,14 @@ struct VividHumans {
     // Procedural heads' CpuActorStream vertex override: OFF by default. On Linux GL (llvmpipe) a head drawn
     // with the override renders nothing (with it off the same head renders); Metal is unverified here.
     // AIVERSE_VIVID_FACE_STREAM=1 turns it on (blink/smile/brow morphs of the procedural heads).
-    bool faceStream=[]{const char* e=std::getenv("AIVERSE_VIVID_FACE_STREAM");return e&&std::string(e)=="1";}();
+    static bool faceStreamEnabled(){const char* e=std::getenv("AIVERSE_VIVID_FACE_STREAM");return e&&std::string(e)=="1";}
+    bool faceStream=faceStreamEnabled();
+    // Streamed publication (sync): humans prepared on the worker wait here and are published one per
+    // frame; an imported package's textures go up in slices of uploadBudgetBytes first.
+    Prepared pending;
+    bool firstWave=true;
+    uint64_t uploadBudgetBytes=uint64_t(8)<<20;
+    FrameStalls* stalls=nullptr;
     gfx::Device* device=nullptr;
     Json audit=Json::array();
 
@@ -149,7 +159,7 @@ struct VividHumans {
         spec=config["vivid"];root=sceneRoot;
         cell=spec.getStr("cell");
         if(!streamed)cell.clear();
-        if(cell.empty())publish(d,prepare(spec,root));
+        if(cell.empty()){publish(d,prepare(spec,root));++publications;firstWave=false;}
     }
     // CPU half (worker-safe): packages, authoring transactions, procedural assets, clips, paths.
     static Prepared prepare(const Json& v,const std::string& sceneRoot) {
@@ -387,12 +397,17 @@ struct VividHumans {
         h->asset.groom.generate(creator.dna(),quality,shape);
         h->asset.hair=h->asset.groom.makeCardModel(creator.dna(),vivid::HumanMaterialQuality::High);
         if(!h->asset.hair)throw std::runtime_error("vivid "+h->id+": groom cards failed");
+        // CPU half of the uploads here on the worker (LOD chain, batches), not in publish on the owner thread.
+        // The head keeps it for publish when the facial stream is on: the stream's base vertices must be
+        // the exact uploaded vertex order, which publish captures before uploadModel prepares the head.
+        if(h->asset.hair)render::prepareModelUpload(*h->asset.hair);
+        if(!faceStreamEnabled())render::prepareModelUpload(m);
         h->base=m.vertices;
         return h;
     }
     // Owner-thread half: GPU uploads (each package once), CPU facial morph stream for procedural heads.
     void publish(gfx::Device& d,Prepared prepared) {
-        const bool firstAudit=audit.size()==0;
+        const bool firstAudit=firstWave;
         for(auto& h:prepared) {
             Json a=Json::object();
             a.set("id",Json::string(h->id));
@@ -442,7 +457,6 @@ struct VividHumans {
             }
             humans.push_back(std::move(h));
         }
-        ++publications;
     }
     // Follow the streaming cell (frame start, owner thread): `wanted` = the cell is loading or
     // resident; `block` = a settled view (stills, spawn) that must be complete on its first frame.
@@ -450,11 +464,32 @@ struct VividHumans {
         if(cell.empty())return;
         collect(d,false);
         if(wanted) {
-            if(humans.empty()&&!job.valid())job=std::async(std::launch::async,[v=spec,r=root]{return prepare(v,r);});
-            if(job.valid()&&(block||job.wait_for(std::chrono::seconds(0))==std::future_status::ready))publish(d,job.get());
-        } else if(!humans.empty()) {
-            // Not drawn from this frame on: this frame's fence covers every earlier use.
+            if(humans.empty()&&pending.empty()&&!job.valid())job=std::async(std::launch::async,[v=spec,r=root]{return prepare(v,r);});
+            if(job.valid()&&(block||job.wait_for(std::chrono::seconds(0))==std::future_status::ready))pending=job.get();
+            while(!pending.empty()) {
+                const auto t0=std::chrono::steady_clock::now();
+                auto& h=pending.front();
+                char note[160];
+                if(h->imported&&!h->package->uploaded&&!block&&!h->package->slices.step(d,*h->package->model,uploadBudgetBytes)) {
+                    std::snprintf(note,sizeof note,"%s package slice %u (%.1f MB so far)",h->id.c_str(),h->package->slices.steps,
+                                  double(h->package->slices.uploadedBytes)/1048576.0);
+                    if(stalls)stalls->add("vivid.upload",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count(),note);
+                    break;                                   // next slice next frame
+                }
+                Prepared one;one.push_back(std::move(h));pending.erase(pending.begin());
+                const std::string id=one.front()->id;
+                publish(d,std::move(one));
+                std::snprintf(note,sizeof note,"%s published",id.c_str());
+                if(stalls)stalls->add("vivid.publish",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count(),note);
+                if(pending.empty()){++publications;firstWave=false;}
+                if(!block)break;                             // one human per frame
+            }
+        } else if(!humans.empty()||!pending.empty()) {
+            // Not drawn from this frame on: this frame's fence covers every earlier use (pending humans
+            // were never drawn; a package may hold the textures of its first slices).
             Retired r;r.fence=d.gpuSubmissionFence();r.humans=std::move(humans);humans.clear();
+            for(auto& h:pending)r.humans.push_back(std::move(h));
+            pending.clear();
             retired.push_back(std::move(r));++releases;
         }
     }
@@ -462,7 +497,8 @@ struct VividHumans {
         const uint64_t completed=d.gpuCompletedFence();
         for(auto it=retired.begin();it!=retired.end();) {
             bool safe=it->fence&&completed>=it->fence;
-            if(!safe&&(!it->fence||final||++it->polls>600))safe=d.waitForResourceIdle()||final;
+            // Idle barrier only without fences or at shutdown: a pending fence keeps the humans alive.
+            if(!safe&&(!it->fence||final))safe=d.waitForResourceIdle()||final;
             if(!safe){++it;continue;}
             for(auto& h:it->humans)releaseHuman(d,*h);
             it=retired.erase(it);
@@ -472,7 +508,8 @@ struct VividHumans {
         if(h.stream)(void)h.stream->shutdownAfterIdle();
         if(h.asset.head)render::releaseModel(d,*h.asset.head);
         if(h.asset.hair)render::releaseModel(d,*h.asset.hair);
-        if(h.package&&h.package.use_count()==1&&h.package->uploaded){render::releaseModel(d,*h.package->model);h.package->uploaded=false;}
+        if(h.package&&h.package.use_count()==1&&(h.package->uploaded||h.package->slices.uploadedImages)){
+            render::releaseModel(d,*h.package->model);h.package->uploaded=false;h.package->slices={};}
         h.package.reset();
     }
     static void buildPath(Human& h,const Json& p) {
@@ -618,7 +655,8 @@ struct VividHumans {
     }
     void release(gfx::Device& d) {
         if(job.valid())job.wait();
-        if(!humans.empty()){Retired r;r.humans=std::move(humans);humans.clear();retired.push_back(std::move(r));}
+        if(!humans.empty()||!pending.empty()){Retired r;r.humans=std::move(humans);humans.clear();
+            for(auto& h:pending)r.humans.push_back(std::move(h));pending.clear();retired.push_back(std::move(r));}
         if(!retired.empty())(void)d.waitForResourceIdle();
         collect(d,true);
     }

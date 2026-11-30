@@ -2,6 +2,7 @@
 // (lang/*.json, audio.json, tilesets, fx, ui/*.rml, ...) and the map's per-cell territory layer.
 // Engine code is out of reach on purpose: paths are confined to the open game's folder.
 #include "DataOps.h"
+#include "ShellCommand.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -179,7 +180,7 @@ void registerDataOps(Workspace& ws) {
                               " --estimate --out \"" + out.string() + "\" 2>&1";
 #if defined(_WIN32)
             cmd = "\"" + cmd + "\"";   // cmd.exe strips the outer quotes of a command that starts with one
-            FILE* pipe = _popen(cmd.c_str(), "r");
+            FILE* pipe = shellOpen(cmd);
 #else
             FILE* pipe = popen(cmd.c_str(), "r");
 #endif
@@ -187,7 +188,7 @@ void registerDataOps(Workspace& ws) {
             std::string log; char buf[512];
             while (std::fgets(buf, sizeof buf, pipe)) log += buf;
 #if defined(_WIN32)
-            int rc = _pclose(pipe);
+            int rc = shellClose(pipe);
 #else
             int rc = pclose(pipe);
 #endif

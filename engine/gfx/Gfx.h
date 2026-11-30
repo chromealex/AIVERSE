@@ -1007,6 +1007,17 @@ public:
                                             : PipelineColorWarmStatus::Pending;
     }
     virtual void destroyPipeline(PipelineHandle h) = 0;
+    // CPU time the device thread spent creating shader programs and pipeline (render-pass /
+    // colour-format) variants, cumulative since device creation. Hosts diff it per frame to
+    // attribute hitches (a variant built at its first draw). Backends that do not measure
+    // report zeros. Worker-side compilation of asynchronous jobs is not included.
+    struct PipelineBuildStats {
+        uint64_t shaders = 0, pipelines = 0;      // created on the device thread
+        uint64_t asyncShaders = 0, warmedVariants = 0;
+        double shaderMs = 0, pipelineMs = 0;
+        uint64_t cacheBytesLoaded = 0;            // persistent driver pipeline cache read at start
+    };
+    virtual PipelineBuildStats pipelineBuildStats() const { return {}; }
     virtual const std::string& lastError() const = 0;
     // Formats the GPU samples natively (block-compressed ones vary by GPU and API).
     virtual bool supports(PixelFormat f) const { return f == PixelFormat::RGBA8 || f == PixelFormat::R8 || f == PixelFormat::Depth || f == PixelFormat::RGBA32F; }

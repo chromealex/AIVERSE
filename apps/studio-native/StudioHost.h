@@ -201,6 +201,7 @@ private:
         char regionBorderLetter=0;
         int erosionHighlight=-2;
         bool fps = false;
+        bool preloadOnly = false;
         std::string selected, project, hover, geometryFile;
         float levelHeight = 1.5f;
         std::set<std::string> selection, hidden, locked;
@@ -213,6 +214,7 @@ private:
     // Results of the last finished Scene frame, consumed by the UI thread.
     struct FrameOutputs {
         std::string error, lightingStatus;
+        bool preloadOnly = false;
         StudioScene::LoadProgress load;
         StudioScene::CameraState camera;
         std::vector<std::string> thumbnails; // Assets panel model thumbnails finished since the last frame
@@ -226,7 +228,7 @@ private:
     Json textureGraphGpu(editor::Workspace& ws,const Json& params);
     void tickTextureGraph(const std::string& project);
     void tickFx();                     // UI thread: independent native FX surface
-    void tickScene();                  // UI thread: snapshot inputs, kick the render thread, publish results
+    void tickScene(bool preloadOnly = false); // UI thread: snapshot inputs, kick the render thread, publish results
     void renderSceneFrame();           // render thread: one map frame
     void publishSceneFrame(const FrameOutputs& out);
     void failScene(const std::string& message);

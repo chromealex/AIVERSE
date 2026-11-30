@@ -577,7 +577,20 @@ void main() {
     // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
     float probeTotal;
     vec3 probeSpec = reflectionProbeSpecular(v_wpos, R, rough, probeTotal);
-    if (probeTotal > 0.0) env = mix(env, probeSpec, probeTotal);
+    if (probeTotal > 0.0) {
+        // Normalization by the local diffuse light (as UE's reflection captures): the probe keeps the room as
+        // it was at bake time - its lamps, emissive panels and strips, the sun through the door - while this
+        // pixel may be in a dark corner, a room whose lights were switched off, or lit by emissive surfaces
+        // that only the probe sees. Its specular is scaled by (light arriving here) / (light the probe holds
+        // around n), never brightened: matte walls stop looking like wet metal.
+        float probeN; vec3 probeDiffuse = reflectionProbeSpecular(v_wpos, n, 1.0, probeN);
+        vec3 hereE = amb + dd + sun * ndl * sh;
+#if defined(DYNAMIC_GI)
+        hereE += dynamicGiAt(v_wpos, n);
+#endif
+        probeSpec *= clamp(luma(hereE) / max(luma(probeDiffuse), 1e-4), 0.0, 1.0);
+        env = mix(env, probeSpec, probeTotal);
+    }
 #endif
     vec3 ambSpec = env * (F0 * AB.x + AB.y);
 #endif
@@ -1417,7 +1430,16 @@ inline const char* kModelMSLPart2 =
     // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
     float probeTotal;
     float3 probeSpec = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, rough, probeTotal);
-    if (probeTotal > 0.0) env = mix(env, probeSpec, probeTotal);
+    if (probeTotal > 0.0) {
+        // GLSL twin: probe specular normalized by the local diffuse light, never brightened.
+        float probeN; float3 probeDiffuse = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, n, 1.0, probeN);
+        float3 hereE = amb + dd + sun * ndl * sh;
+#if defined(DYNAMIC_GI)
+        hereE += dynamicGiAt(DYNAMIC_GI_TEXTURE,dgi,in.wpos,n);
+#endif
+        probeSpec *= clamp(luma(hereE) / max(luma(probeDiffuse), 1e-4), 0.0, 1.0);
+        env = mix(env, probeSpec, probeTotal);
+    }
 #endif
     float3 ambSpec = env * (F0 * AB.x + AB.y);
 #endif

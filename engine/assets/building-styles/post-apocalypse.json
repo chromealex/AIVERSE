@@ -4,36 +4,36 @@
   "materials": {
     "hull": {
       "color": [
-        0.35,
-        0.32,
-        0.27
+        0.38,
+        0.34,
+        0.29
       ],
-      "metallic": 0.35,
-      "roughness": 0.62,
-      "surfacePattern": "rust",
+      "metallic": 0.45,
+      "roughness": 0.66,
+      "surfacePattern": "corrugated",
       "surfaceSeed": 4200,
       "uvScale": [
-        2,
-        2
+        0.95,
+        0.95
       ],
-      "normalScale": 0.75,
+      "normalScale": 0.95,
       "occlusionStrength": 1
     },
     "plate": {
       "color": [
-        0.38,
-        0.23,
-        0.16
+        0.42,
+        0.26,
+        0.18
       ],
-      "metallic": 0.35,
-      "roughness": 0.62,
-      "surfacePattern": "metal",
+      "metallic": 0.42,
+      "roughness": 0.68,
+      "surfacePattern": "corrugated",
       "surfaceSeed": 4201,
       "uvScale": [
-        2,
-        2
+        0.95,
+        0.95
       ],
-      "normalScale": 0.75,
+      "normalScale": 0.9,
       "occlusionStrength": 1
     },
     "rust": {
@@ -47,8 +47,8 @@
       "surfacePattern": "rust",
       "surfaceSeed": 152,
       "uvScale": [
-        2,
-        2
+        1.0,
+        1.0
       ],
       "normalScale": 0.65,
       "occlusionStrength": 1
@@ -64,8 +64,8 @@
       "surfacePattern": "wood",
       "surfaceSeed": 4203,
       "uvScale": [
-        2,
-        2
+        0.65,
+        0.65
       ],
       "normalScale": 0.75,
       "occlusionStrength": 1
@@ -123,19 +123,19 @@
     },
     "deck": {
       "color": [
-        0.38,
-        0.23,
-        0.16
+        0.36,
+        0.22,
+        0.15
       ],
-      "metallic": 0.35,
-      "roughness": 0.62,
-      "surfacePattern": "concrete",
+      "metallic": 0.42,
+      "roughness": 0.72,
+      "surfacePattern": "corrugated",
       "surfaceSeed": 4205,
       "uvScale": [
-        2,
-        2
+        0.95,
+        0.95
       ],
-      "normalScale": 0.75,
+      "normalScale": 0.95,
       "occlusionStrength": 1
     },
     "hazardY": {
@@ -191,12 +191,12 @@
     },
     "glassLit": {
       "color": [
-        0.19,
-        0.26,
-        0.29
+        0.52,
+        0.34,
+        0.15
       ],
-      "metallic": 0.12,
-      "roughness": 0.2,
+      "metallic": 0.08,
+      "roughness": 0.28,
       "surfacePattern": "glass",
       "surfaceSeed": 154,
       "uvScale": [
@@ -206,11 +206,11 @@
       "normalScale": 0.65,
       "occlusionStrength": 1,
       "emissive": [
-        0.22,
-        0.35,
-        0.45
+        0.95,
+        0.58,
+        0.18
       ],
-      "emissiveStrength": 1.5
+      "emissiveStrength": 1.25
     },
     "warn": {
       "color": [
@@ -450,6 +450,46 @@
   "shell": "seam",
   "interior": "inside",
   "roof": "deck",
+  "foundation": {
+    "kind": "piles",
+    "material": "pipe",
+    "capMaterial": "trim",
+    "beamMaterial": "trim",
+    "height": 0.92,
+    "out": 0.14,
+    "pileRadius": 0.22
+  },
+  "portal": {
+    "kind": "scrap",
+    "frame": "trim",
+    "leaf": "plate",
+    "canopy": "deck",
+    "steps": "trim",
+    "accent": "pipe",
+    "porchDepth": 1.1,
+    "hasPorch": true,
+    "hasSteps": true
+  },
+  "engineering": {
+    "system": "scrap-frame",
+    "columnGrid": [3.5, 5.0],
+    "beamSpanRatio": 11.0,
+    "columnBaseSize": 0.28,
+    "scrapIrregularity": 0.72,
+    "corrugatedCladding": true,
+    "frameMaterial": "trim",
+    "secondaryMaterial": "pipe",
+    "claddingMaterial": "rust"
+  },
+  "roofStyle": {
+    "eaveOverhang": 0.55,
+    "gableOverhang": 0.45,
+    "thickness": 0.16,
+    "trimMaterial": "trim",
+    "gableMaterial": "hull",
+    "bargeboard": true,
+    "ridgeBeam": false
+  },
   "panels": {
     "material": "plate",
     "accent": "accent",
@@ -484,9 +524,15 @@
     "frame": "trim",
     "glass": "glass",
     "lit": "glassLit",
-    "litChance": 0.16,
-    "width": 0.17,
-    "depth": 0.16
+    "litChance": 0.45,
+    "width": 0.12,
+    "depth": 0.16,
+    "recess": 0.12,
+    "sillDepth": 0.06,
+    "mullions": [
+      2,
+      2
+    ]
   },
   "door": {
     "frame": "hull",
@@ -686,8 +732,8 @@
         "chance": 0
       },
       "door": {
-        "width": 0.42,
-        "height": 0.6,
+        "width": 0.22,
+        "height": 0.42,
         "count": 1
       },
       "legs": false,
