@@ -1506,3 +1506,17 @@ are still pending. Shutdown only between frames after callbacks/captures
 release their leases and GPU work completes. See docs/terrain/geometry-clipmap.md.
 Mock CTest geometry_clipmap_gpu_contract authored, NOT RUN; independent
 JS seam oracle is not actual GPU evidence.
+
+## Geometry clipmap GPU rendering (stage 3)
+
+Reuse GeometryClipmapGpuRenderer for immutable shared mesh buffers and a
+bounded pool of per-observer R32F height atlases. Call initialize/prepare at
+the graphics owner boundary in a recording frame before the pass; require
+an actual submission/completion fence. Retain the immutable view lease
+across opaque/sun depth draws, and never overwrite a leased or GPU-live
+atlas. If no lease, retain the canonical fallback. Explicit shutdown must
+succeed before Device destruction. Diagnostic Renderer3D integration uses
+submitGeometryClipmapDiagnostic, not a second scene renderer. This path
+has no production PBR/GI/RT/motion or validated capture replay yet. See
+docs/terrain/geometry-clipmap.md. The mock-RHI CTest source
+geometry_clipmap_gpu_contract is authored; native and hardware NOT RUN.
