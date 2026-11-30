@@ -119,3 +119,27 @@ pipeline warm-up, VIVID humans warmed before their first draw, Metal runtime pip
 weights, 8 s real-frame cap, autopilot hold). `550e14014`: shader progress from finished jobs.
 Mac job `a-splash-3` failed before building: `error: cannot open .git/FETCH_HEAD: No space left on device` (Mac
 internal disk full; `gate-main-1` failed the same minute); resubmitted as `a-splash-3b`. NOT RUN yet.
+
+## Stage 4 — the «Персонажи» hang (SHA `d1e6c2c4f`, `4d619720e`), evidence `a-splash-3b` / `a-splash-4`
+
+- `a-splash-3b` (SHA `21cb888a2`, = `550e14014` + docs): both launches stood at «Персонажи · Characters»
+  until the windows were closed (`complete false`; VIVID prepared on workers in 2.35 s, never published).
+  Cause: perf's `VividHumans::sync` publishes a human only once `warmModelPipelinesChecked` is no longer
+  Pending; under the screen nothing drew, so `Renderer3D::pollPendingModelPipelineJobs` never ran and the jobs
+  never finished. Fix `d1e6c2c4f`: the character phase polls pending pipeline jobs every frame, sets the pass
+  variants before the humans warm, and moves on after 45 s at most. `4d619720e`: hall pipeline warm-up shows
+  «Шейдеры залов n / N».
+- `a-splash-4` (SHA `4d619720e`, two launches, before the one-launch rule): no hang, both reports complete.
+  Cold launch (fresh `AIVERSE_METAL_SOURCE_SALT`, empty pipeline cache): halls settled +10.9 s, characters cap
+  reached (mh-bo pipelines still compiling at 45 s), model pipelines 20 s cap, first interactive frame +114 s,
+  render frames of 16.6 / 15.2 / 34.3 s (synchronous Metal source compiles at first use). Warm launch: halls
+  +2.4 s, characters +35.9 s, first interactive +37.4 s. `[metal-assets] libraries=0 sourceMisses=199`: every
+  shader compiles from source at runtime; the runtime pipeline cache could not be written ("No space left on
+  device" on the Mac's system disk, the same error that failed `a-splash-3`).
+
+## Stage 5 — packaged Metal IR libraries for renderbench (SHA `be7314f2d`)
+
+`tools/metal/precompile.py --client-args/--env/--timeout/--libraries-only`: one capture launch, xcrun-compiled
+libraries packaged into `<content>/engine/metal`; renderbench resolves them under `<scene>/engine` or
+`AIVERSE_BENCH_ENGINE_DIR`. Queue rule from the user: one app launch per job (the cold first launch only).
+`a-splash-5`: the cold launch + capture + compile; next job: one cold launch with the packaged libraries.
