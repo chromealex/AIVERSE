@@ -399,7 +399,7 @@ struct Bench {
     };
     std::unique_ptr<InitState> initState;
     bool splashWarmUp=false;   // the warm-up step runs (the loading screen hides it); off: frame 0 settles as before
-    int interactiveDraws=0;
+    int interactiveDraws=0,exitAfterLoadFrames=0;
     double firstInteractiveSeconds=-1;   // process start .. first walking frame drawn (startup metric)
     bool prewarming=false;     // draw() behind the loading screen: no walking, kept out of the stall histogram
     static constexpr int kInitSteps=8;
@@ -987,7 +987,7 @@ struct Bench {
             // AIVERSE_BENCH_EXIT_AFTER_LOAD=1 (package preparation, run.command "prepare"): the loading screen did
             // the work worth keeping (light cache written, every pass variant's pipelines compiled into the OS
             // shader cache / AIVERSE_METAL_SHADER_CACHE archive): end after the warm-up frames instead of walking.
-            if(const char* e=std::getenv("AIVERSE_BENCH_EXIT_AFTER_LOAD");e&&*e=='1'){options.previewSeconds=0.001f;options.warmup=std::min(options.warmup,2);}
+            if(const char* e=std::getenv("AIVERSE_BENCH_EXIT_AFTER_LOAD");e&&*e=='1')exitAfterLoadFrames=10;
             return true;
         }
         return false;
@@ -1217,6 +1217,8 @@ struct Bench {
             b.lastPipelineStats=now;b.stalls.endDraw();}} endDraw{*this,d};
         poll(d);
         gpuPasses.poll(d,stalls,true);
+        if(exitAfterLoadFrames>0&&--exitAfterLoadFrames==0){   // AIVERSE_BENCH_EXIT_AFTER_LOAD: a few frames after the warm-up, finish
+            std::fprintf(stderr,"[startup] exit after load at +%.2f s\n",secondsSinceProcessStart());view=int(cameras.size());}
         // Match the native three-frame timing queue. Explicit Luma/animated GI
         // synchronization is accounted separately from ordinary submission.
         if(tags.size()>=3){if(ms(lastProgress,Clock::now())>30000)fail("GPU timer completion timeout");else std::this_thread::sleep_for(std::chrono::milliseconds(1));return;}

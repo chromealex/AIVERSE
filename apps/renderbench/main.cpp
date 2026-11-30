@@ -13,11 +13,7 @@ int aiverseMain(int argc,char** argv) {
             std::error_code ec;
             if(std::filesystem::is_directory(lib,ec))setenv("AIVERSE_METAL_LIBRARIES",lib.string().c_str(),0);
         }
-        {   // the runtime pipeline archive lives with the scene (museum_prepare.py fills it; a packaged scene carries it)
-            const auto cache=std::filesystem::path(bench.content.contentRoot)/".cache"/"metal";
-            std::error_code ec;std::filesystem::create_directories(cache,ec);
-            if(!ec)setenv("AIVERSE_METAL_SHADER_CACHE",cache.string().c_str(),0);
-        }
+
 #endif
         aiverse::gfx::Device* device=nullptr;
         aiverse::platform::AppConfig c;c.title=bench.options.walk?"AIVERSE — museum (click: mouse look, WASD, Shift, Space, F fly, 1-4 morning/day/evening/night, E light switch, Esc)":"AIVERSE — Sponza benchmark";c.width=bench.width;c.height=bench.height;c.highDpi=bench.options.walk;c.resizable=false; // walking renders at the display's real pixel size

@@ -76,8 +76,8 @@ public:
         if(strict_ && !archive_) requiredFailure("pipeline archive missing or incompatible");
         if(!archive_ && archiveOutput_.empty() && !strict_)openRuntimeCache();
     }
-    // ---- Runtime pipeline cache (no packaged pipelines.metallib): a per-device / per-OS binary archive in
-    // ~/Library/Caches/AIVERSE/metal (AIVERSE_METAL_SHADER_CACHE=<dir>, =off disables). Every render pipeline
+    // ---- Runtime pipeline cache (no packaged pipelines.metallib, opt-in AIVERSE_METAL_SHADER_CACHE=<dir>): a
+    // per-device / per-OS binary archive in that directory. Every render pipeline
     // is created with it attached (a hit skips the GPU back-end compile); pipelines are added to it on a
     // background queue AFTER the frame thread created them (first launch pays nothing extra on its thread),
     // and the archive is written when that queue goes idle and at shutdown. An unreadable / incompatible
@@ -91,12 +91,11 @@ public:
     void openRuntimeCache() {
         if(@available(macOS 11.0,iOS 14.0,*)) {
             std::string dir;
+            // Opt-in (AIVERSE_METAL_SHADER_CACHE=<dir>): on the queue Mac (macOS 15.6, M3 Ultra) serializing the archive
+            // fails ("missing 'vertex' stage in pipeline no. N") and the background additions compete with the
+            // startup compiles; packaged libraries (museum_prepare.py) are the default path.
             if(const char* e=std::getenv("AIVERSE_METAL_SHADER_CACHE")){if(std::string(e)=="off")return;dir=e;}
-            if(dir.empty()) {
-                NSArray<NSString*>* caches=NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES);
-                if(!caches.count)return;
-                dir=std::string(caches.firstObject.UTF8String)+"/AIVERSE/metal";
-            }
+            if(dir.empty())return;
             [[NSFileManager defaultManager] createDirectoryAtPath:ns(dir) withIntermediateDirectories:YES attributes:nil error:nil];
             std::string tag=std::string(device_.name.UTF8String)+"-"+std::string([NSProcessInfo processInfo].operatingSystemVersionString.UTF8String);
             for(auto& c:tag)if(!std::isalnum(static_cast<unsigned char>(c)))c='_';

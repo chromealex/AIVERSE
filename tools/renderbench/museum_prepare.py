@@ -4,9 +4,6 @@
 ONE renderbench process loads the scene behind the loading screen and exits after the warm-up
 (AIVERSE_BENCH_EXIT_AFTER_LOAD=1): no walking, no second window. What it leaves behind:
   - <scene>/.cache/lightgrid-<key>.avgic  the baked static point shadows / light grid (Bench::autoLightCache);
-  - <scene>/.cache/metal/*.binarchive     Metal: the pipeline binaries of every pass variant the warm-up compiled
-                                          (MetalShaderAssets runtime cache; renderbench points
-                                          AIVERSE_METAL_SHADER_CACHE there), plus the OS Metal compiler cache;
   - <scene>/engine/metal/<sha256>.metallib  Metal IR of every render shader source the warm-up created
                                           (captured by the same process, compiled with xcrun metal afterwards:
                                           later launches skip the source compile even with a cold OS cache);
@@ -46,7 +43,7 @@ def main():
     start = time.time()
     try:
         with log.open("w") as out:
-            code = subprocess.run(command, stdout=out, stderr=subprocess.STDOUT, timeout=args.timeout, cwd=scene).returncode
+            code = subprocess.run(command, stdout=out, stderr=subprocess.STDOUT, timeout=args.timeout, cwd=scene, env=env).returncode
     except subprocess.TimeoutExpired:
         print(f"museum_prepare: no exit within {args.timeout} s (see {log}); the walk still works, it compiles at run time", file=sys.stderr)
         return 3
