@@ -424,3 +424,33 @@ Keep separate per-stage handoffs and distinguish visual geometry from physics.
   presentation recipes over `PlantEnvironment`; ForestScene still applies its own age policy.
 - Hero-tree collision: `TerraWeaveTreeLimbColliders.h` + `makeTreeLimbBox3DBody`.
   Handoff: `docs/handoffs/museum-trees-2026-11-29.md`; tests `terraweave_tree_lifecycle[_physics]`.
+
+## TerraWeave Arbor continuous life: one topology, blended keys, natural snag (2026-11-30, museum/trees2)
+
+- Owner report (Windows/Vulkan museum): growth switched between 28 separately generated trees, the
+  Сухостой stage read as the letter "Г", bark/leaf textures never changed. Fixed in shared engine code.
+- `engine/world/TerraWeaveArborLife.h`: `planArborLife(profile, seed)` takes the MATURE seeded skeleton
+  as the single topology for the whole life. `arborGrowthView(plan, arborLifeStateAt(preset, env))`:
+  per branch the visible fraction of its mature curve (born when the parent tip passes the attachment,
+  tip extends along the mature path, girth grows; senescence sheds from the tip inward: twigs, then
+  shoots, then scaffold limbs snap (most stay as long stubs), the trunk top breaks last; a branch always
+  finishes before its parent's break passes it), leaf scale (sprout, coverage fade, drop before the twig
+  sheds), per-leaf autumn colour (each leaf turns at its own time; first to turn drop first), per-branch
+  bark tint (young olive, brown, old, dead silver-grey) and moss. `arborBarkSurface` = normal/roughness/AO
+  per age. Tints are RGBA8 / `kArbor{Bark,Leaf}TintHeadroom`; hosts multiply material base colour by
+  the headroom once and enable vertexColors.
+- `ArborGrowthView` + `buildArborGrowthMesh` (`TerraWeaveArborMesh.h`): nothing is skipped by age, so every
+  view of one plan has an identical vertex/index layout; snapped ends close into jagged splinters.
+  `buildArborMesh` output is unchanged (it calls the same impl with no view); the mature view equals
+  the mature mesh (test). Natural broadleaf only (conifer sprays not supported in growth views yet).
+- `engine/render/TerraWeaveArborLifeModel.h`: `makeArborLifeKeys` (32-byte packed vertex keys of one
+  topology, union bounds), `blendArborLifeKeys` (piecewise linear), `ArborLifeResident` (one upload, a
+  dedicated Dynamic VB rewritten only when the age changes). `TerraWeaveModelAdapter.h` tier helpers
+  (`arbor_model_detail::*`) are shared by `makeArborModel` (same output) and the life keys.
+- `treeLimbCapsules(const ArborGrowthView&, ...)`: capsules on the visible part of each curve only;
+  unborn and shed wood never collides. Hosts rebuild them as the age changes (WalkTree: <= 5/s while moving).
+- Do not regenerate per-age trees with `treeProfileAtGrowth` for animated hosts: branch counts differ
+  between ages and swaps pop. The stage recipes remain for offline stills.
+- Handoff `docs/handoffs/museum-trees2-2026-11-30.md`; test `terraweave_tree_life`.
+- Hosts that borrow exported materials for a life model must clear `vertexOcclusion`/`backOcclusion`
+  (COLOR_0 is the age tint, not baked AO). `walk.pitchDegrees` sets the initial walk look pitch.
