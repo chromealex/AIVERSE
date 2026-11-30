@@ -14,7 +14,7 @@ namespace aiverse::render::macro {
 
 constexpr uint32_t maxSideCells = 32768;
 constexpr uint32_t maxPlanNodes = 1u << 20;
-enum class Representation : uint8_t { Aggregate, Point, Surfel, Mesh };
+enum class Representation : uint8_t { Aggregate, Point, Surfel, Analytic };
 
 // Stable logical tier names (increasing detail: base, macro1, macro2, macro3).
 // Base does not imply lod0: Renderer3D may choose any mesh LOD or STRATA.
@@ -25,7 +25,7 @@ constexpr DetailLevel referenceDetailLevel(Representation mode) noexcept {
         case Representation::Aggregate: return DetailLevel::Base;
         case Representation::Point: return DetailLevel::Macro1;
         case Representation::Surfel: return DetailLevel::Macro2;
-        case Representation::Mesh: return DetailLevel::Macro3;
+        case Representation::Analytic: return DetailLevel::Macro3;
     }
     return DetailLevel::Invalid;
 }
@@ -78,7 +78,7 @@ struct ViewConfig {
     bool orthographic = false;
     bool clipDepthZeroToOne = true;
     bool frustumCull = true;
-    float pointPixels = .5f, surfelPixels = 2.f, meshPixels = 8.f;
+    float pointPixels = .5f, surfelPixels = 2.f, analyticPixels = 8.f;
     uint32_t maxVisitedNodes = 4096;
     uint32_t maxRegions = 1024;
     uint64_t maxExplicitGrains = 65536;
@@ -86,7 +86,7 @@ struct ViewConfig {
 };
 
 // Disjoint half-open quadtree cell regions. Aggregate regions retain the base
-// material; Point/Surfel/Mesh are procedural draw candidates, NOT actual draws.
+// material; Point/Surfel/Analytic are procedural draw candidates, NOT actual draws.
 // On budget pressure the whole unrefined region falls back to Aggregate.
 struct Region {
     uint32_t u = 0, v = 0, side = 0;
