@@ -719,7 +719,8 @@ def build(with_strata=True):
             arch.add("Hall_materials_WoodWall", veneer_wall(th, fy, 14.59, 19.41, ROOM_V), M(arch, "veneer"))
         if name not in ("light", "gi"):
             for v in (-1, 1):
-                lights.append(dict(position=to_world(17.0, fy + 2.0, v * (ROOM_V - 0.5), th), color=[1.0, 0.95, 0.88], radius=6.5, intensity=2.4))
+                off = 1.6 if (name == "materials" and v > 0) else 0.5    # off the teak section: a wash, not a hot spot
+                lights.append(dict(position=to_world(17.0, fy + 2.0, v * (ROOM_V - off), th), color=[1.0, 0.95, 0.88], radius=6.5, intensity=2.4))
         W = lambda u, y, v, th=th, fy=fy: to_world(u, fy + y, v, th)
         yaw0 = -math.degrees(th)
 
@@ -1128,6 +1129,10 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         # Model pixels reflect through PRISMA's G-buffer SSR only: the forward model SSR would draw every opaque
         # model twice (capture + shaded replay), ~8-11 ms a frame on M3 Ultra at 1080p (fps-1, 2026-11-30).
         "modelReflections": False,
+        # Streamed virtual texture (engine ModelVirtualTextureStreaming): the 2048x4096 teak leaves stream as 128 px
+        # pages driven by GPU feedback; only a 128 px fallback stays resident. Packed once into scene/.cache/vt.
+        "virtualTextures": {"materials": [{"material": "TeakVeneer", "image": "textures/veneer_albedo.png"}],
+                            "pageSize": 128, "gutter": 4, "physicalPages": 256, "fallbackMaxDimension": 128},
         # Local box-projected reflection probes (engine ReflectionProbe), baked after load and after a
         # time-of-day change: SSR misses fall back to the room instead of the sky hemisphere.
         "reflectionProbes": reflection_probes(halls),

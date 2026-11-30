@@ -49,6 +49,7 @@
 #include <atomic>
 #include <future>
 #include "engine/render/ModelUploadSlices.h"
+#include "engine/render/ModelVirtualTextureStreaming.h"
 
 namespace aiverse::bench {
 using namespace render;
@@ -333,6 +334,8 @@ struct Bench {
     render::float3 tourEye{};bool haveTourEye=false;   // tour camera of the last frame (streaming observer)
     StreamedStaticGeometry streamedStatic;   // streamed "bake"/"collide" models: start-up casters + walk collision
     BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
+    render::ModelVirtualTextureStreaming vt;   // recipe "virtualTextures": streamed base colours (engine)
+    gfx::VirtualTextureArchiveVersion vtArchive;std::vector<std::string> vtMaterials;render::ModelVirtualTextureSettings vtSettings;
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
     std::vector<std::string> cameraNames;
@@ -409,6 +412,7 @@ struct Bench {
         double stepBegin[16]{},stepEnd[16]{};   // wall clock, seconds since process start
         // Worker jobs last: destroyed (joined) first, while the state they write is still alive.
         std::future<std::pair<std::unique_ptr<Model>,std::vector<std::string>>> modelJob;
+        std::future<std::pair<gfx::VirtualTextureArchiveVersion,std::string>> vtJob;   // "virtualTextures" archive (find or pack)
         std::future<void> bakeJob;
         std::future<StaticLightGrid> gridJob;
     };
@@ -535,6 +539,26 @@ struct Bench {
             }
             report.set("unusedSecondaryUvVerified",Json::fromBool(st.unusedSecondaryUv));
             st.start=Clock::now();
+            // Scene "virtualTextures": base colours of the named materials stream as virtual texture pages
+            // (engine ModelVirtualTextureStreaming); the page archive is packed once into <scene>/.cache/vt.
+            // AIVERSE_VT=0 keeps them as ordinary textures (before/after captures).
+            if(const auto& vtj=config["virtualTextures"];vtj.isObject()&&options.profile!="low"&&!(std::getenv("AIVERSE_VT")&&std::string(std::getenv("AIVERSE_VT"))=="0")) {
+                std::vector<render::ModelVirtualTextureSource> sources;
+                for(const auto& m:vtj["materials"].items())sources.push_back({m.getStr("material"),m.getStr("image")});
+                vtSettings.pageSize=int(vtj["pageSize"].toDouble(vtSettings.pageSize));
+                vtSettings.gutter=int(vtj["gutter"].toDouble(vtSettings.gutter));
+                vtSettings.physicalPages=int(vtj["physicalPages"].toDouble(vtSettings.physicalPages));
+                vtSettings.fallbackMaxDimension=int(vtj["fallbackMaxDimension"].toDouble(vtSettings.fallbackMaxDimension));
+                for(const auto& src:sources)vtMaterials.push_back(src.material);
+                st.vtJob=std::async(std::launch::async,[sources,root=content.contentRoot,set=vtSettings]{
+                    gfx::VirtualTextureArchiveVersion v;std::string error;
+                    const auto t0=Clock::now();
+                    render::prepareModelVirtualTextureArchive(std::filesystem::path(root)/".cache"/"vt",sources,
+                        [root](const std::string& p,std::string& out){return readSceneFile(root,p,out);},set,v,error);
+                    std::fprintf(stderr,"[vt] archive %s: %s (%.0f ms)\n",v.valid()?v.directory.filename().string().c_str():"-",
+                                 v.valid()?"ready":error.c_str(),ms(t0,Clock::now()));
+                    return std::make_pair(v,error);});
+            }
             st.modelJob=std::async(std::launch::async,[path,root=content.contentRoot]{
                 std::vector<std::string> warnings;
                 auto m=loadModel(path,[root](const std::string& p,std::string& out){return readSceneFile(root,p,out);},&warnings);
@@ -542,8 +566,16 @@ struct Bench {
             return false;
         }
         if(st.modelJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;
+        if(st.vtJob.valid()) {
+            if(st.vtJob.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;
+            vtArchive=st.vtJob.get().first;
+            if(vtArchive.valid())   // streamed hall models: small fallbacks on their prepare worker
+                *streaming.beforeUpload=[a=vtArchive,mats=vtMaterials,dim=vtSettings.fallbackMaxDimension](Model& m){
+                    render::ModelVirtualTextureStreaming::applyFallbacks(m,a,mats,dim);};
+        }
         auto loaded=st.modelJob.get();model=std::move(loaded.first);
         if(!model)throw std::runtime_error("cannot load "+config.getStr("model"));
+        if(vtArchive.valid())render::ModelVirtualTextureStreaming::applyFallbacks(*model,vtArchive,vtMaterials,vtSettings.fallbackMaxDimension);
         for(auto& w:loaded.second) {
             // Explicit benchmark cameras/lighting replace these imported nodes; keep the audit trail.
             const bool replaced=w.ends_with("cameras are ignored")||w.ends_with("cameras and lights are ignored")||w.ends_with("extension KHR_lights_punctual is ignored")||(st.unusedSecondaryUv&&w.ends_with("TEXCOORD_1 is ignored"));
@@ -870,6 +902,12 @@ struct Bench {
          renderer.setModelReflectionsEnabled(options.profile=="full"&&!(m&&std::strcmp(m,"0")==0)&&(forced||config.getBool("modelReflections",true)));}
         // Walk mode: a model shader/pipeline first needed while walking compiles asynchronously (its draws wait a
         // few frames) instead of freezing the frame for seconds on a cold Metal compile (Renderer3D).
+        if(vtArchive.valid()) {
+            if(vt.initialize(d,renderer,vtArchive,vtMaterials,vtSettings)){vt.setViewportWidth(width);
+                std::fprintf(stderr,"[vt] streaming %zu material(s): %dx%d, %d mips, %d physical pages\n",vtMaterials.size(),
+                             vtArchive.width,vtArchive.height,vtArchive.mipLevels,vtSettings.physicalPages);}
+            else std::fprintf(stderr,"[vt] disabled: %s\n",vt.lastError().c_str());
+        }
         renderer.setAsyncPipelineCompiles(options.walk);d.setAsyncPipelineVariants(options.walk);luma.tolerateMissedCompose=options.walk||!options.captureEach.empty();   // review stills: a missed Luma compose must not end the run
         // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
         renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
@@ -1310,6 +1348,7 @@ struct Bench {
             auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
             if(!walk.enabled&&!tour.shots.empty()){int shot=0;streamEye=haveTourEye?tourEye:tour.sample(options.tourStart,shot).eye();}
             if(frame<2&&view<int(cameras.size()))stalls.startupFrame=true;   // view start: settle, first submissions
+            if(vt.ready()){auto scope=stalls.scope("vt.pages");vt.update();}   // visible pages from last feedback -> disk -> atlas
             if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
             else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
             if(!vivid.cell.empty()) {   // VIVID humans follow their cell (VividHumans.h)
@@ -1584,7 +1623,9 @@ struct Bench {
         if(!post.lastError().empty())fail(post.lastError());
     }
     void shutdown(gfx::Device& d) {
-        initState.reset();   // closed while loading: joins the worker steps before their inputs go away
+        initState.reset();
+        if(vtArchive.valid())report.set("virtualTexturePages",Json::number(int64_t(vt.stagedPages())));
+        vt.shutdown();   // closed while loading: joins the worker steps before their inputs go away
         if(!options.captureSequence.empty()&&(sequenceCaptures!=16||sequencePending))fail("incomplete validation sequence; increase samples");
         if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(false);
         if(!options.videoDir.empty())report.set("videoFrames",Json::number(int64_t(videoFrames)));

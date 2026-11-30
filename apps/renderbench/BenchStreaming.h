@@ -113,6 +113,8 @@ struct BenchStreaming {
     uint64_t uploadBudgetBytes = uint64_t(8) << 20;     // sliced texture bytes per frame
     double ownerBudgetMs = 2.0;                         // owner streaming work after which no new step starts this frame
     FrameStalls* stalls = nullptr;                      // host profiler (FrameStalls.h), optional
+    // CPU hook on the prepare worker, after a streamed model is read and before its upload is prepared.
+    std::shared_ptr<std::function<void(render::Model&)>> beforeUpload = std::make_shared<std::function<void(render::Model&)>>();
     uint64_t warmFallbacks = 0, slicedFrames = 0, releaseHoldsGpu = 0;
     uint64_t residentBytes = 0, peakBytes = 0, freedBytes = 0, eagerBytes = 0, fallbackIdleWaits = 0;
     double maxPublishMs = 0, maxOwnerStepMs = 0;
@@ -300,13 +302,14 @@ struct BenchStreaming {
         if(const char* refresh = std::getenv("AIVERSE_STRATA_COOK_REFRESH"); refresh && std::string(refresh) == "1" &&
            !geometryJson["strata"].getStr("cooked").empty())
             cookWrite = (std::filesystem::path(root) / geometryJson["strata"].getStr("cooked")).string();
-        hooks.prepare = [table, r = root, cookWrite](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
+        hooks.prepare = [table, r = root, cookWrite, before = beforeUpload](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
             const auto t0 = Clock::now();
             const auto it = table->find(key);
             if(it == table->end()) { error = "unknown streamed resource " + key; return {}; }
             auto out = std::make_shared<Prepared>();
             if(!it->second.geometry) {
                 out->model = render::loadModel(it->second.path, reader(r, it->second.textureRoot));
+                if(out->model && before && *before) (*before)(*out->model);   // e.g. streamed VT base colours -> small fallbacks
                 render::prepareModelUpload(*out->model);       // CPU half of uploadModel, off the owner thread
             } else
                 {
