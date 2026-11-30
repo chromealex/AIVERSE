@@ -2221,9 +2221,25 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     d[35] = float(x.flashColor); // RGB8 + 1 is exactly representable in float32.
 }
 
+void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro) {
+    // MACRO mode 1 only refines colour; it does not demand extra geometric
+    // samples. Never record warmed pipelines, auxiliary views, or a later
+    // SSR replay as another main-camera submission.
+    if(appliedMacro<2||phase!=1||!geometryMainView_||auxiliaryModelPass_||
+       modelSubmissionMainEncoded_||!macroTileDemandCollector_.active()||
+       !item.inView||!item.prim||!item.mat)return;
+    const uint32_t tier=item.mat->macro.maxDetail;
+    const uint32_t rate=(appliedMacro==2||appliedMacro==4)&&tier>=3?4u:2u;
+    // Material tier is a scheduling priority, not a projected footprint
+    // or an occlusion result. Actual per-site visibility remains required.
+    macroTileDemandCollector_.add(viewProj_*item.world,item.prim->boundsMin,
+        item.prim->boundsMax,clipDepthZeroToOne(),tier,rate);
+}
+
 bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                                 int phase, bool submit, bool gpuInstances,
-                                bool instancePalette) {
+                                bool instancePalette,uint8_t* appliedMacro) {
+    if(appliedMacro)*appliedMacro=0;
     const bool tracePreparation = !submit && std::getenv("AIVERSE_ICB_PROFILE") != nullptr;
     const auto prepStart = tracePreparation ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const ModelItem& it = modelItems_[items[0]];
@@ -2527,6 +2543,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                 for (double& v : sums) v = 0.0;
             }
         }
+        if(appliedMacro)*appliedMacro=macroApplied;
         return true; // Bind shared state for one indirect multi-draw.
     }
     // Only immutable, static pooled rigid Models use Vulkan-standard indexed
@@ -2544,10 +2561,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
                           int32_t(it.model->gpuBaseVertex), count);
     // A real gfx indexed draw was encoded, not merely staged/warmed.
-    for(uint32_t n=0;n<count;++n)
-        recordModelSubmission(modelItems_[items[n]],phase,
+    for(uint32_t n=0;n<count;++n){
+        const auto& submittedItem=modelItems_[items[n]];
+        noteMacroTileDemand(submittedItem,phase,macroApplied);
+        recordModelSubmission(submittedItem,phase,
                               count==1u?ModelSubmissionKind::Direct:
                                   ModelSubmissionKind::DirectInstanced,ph);
+    }
+    if(appliedMacro)*appliedMacro=macroApplied;
     lastItem_ = &it;
     modelStats_.triangles += uint64_t(it.indexCount / 3) * count;
     if (count > 1) { ++modelStats_.instancedDraws; modelStats_.drawnInstances += count; }
@@ -2744,7 +2765,8 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
         cpuStages->commandPackingMs += std::chrono::duration<double, std::milli>(
             afterGrouping - packStart).count();
     }
-    if (!drawModelBatch(items, count, phase, false, false, instancePalette)) {
+    uint8_t appliedMacro=0;
+    if (!drawModelBatch(items, count, phase, false, false, instancePalette,&appliedMacro)) {
         if (cpuStages) {
             cpuStages->pipelineSetupMs += std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - afterGrouping).count();
@@ -2789,10 +2811,12 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
             drawModelBatch(items + n, 1, phase);
         return true;
     }
-    for(uint32_t n=0;n<count;++n)
-        recordModelSubmission(modelItems_[items[n]],phase,
-                              ModelSubmissionKind::IndexedIndirect,
-                              currentPipe_);
+    for(uint32_t n=0;n<count;++n){
+        const auto& submittedItem=modelItems_[items[n]];
+        noteMacroTileDemand(submittedItem,phase,appliedMacro);
+        recordModelSubmission(submittedItem,phase,
+                              ModelSubmissionKind::IndexedIndirect,currentPipe_);
+    }
     const auto afterSubmit = std::chrono::steady_clock::now();
     if (cpuStages) {
         cpuStages->backendSubmitMs += std::chrono::duration<double, std::milli>(
@@ -4429,10 +4453,14 @@ void Renderer3D::renderModels(int phase) {
                 std::memcmp(strataItem.world.m,
                             packet.selectedWorld.m,
                             sizeof(packet.selectedWorld.m))==0;
-            if(eligible && drawModelBatch(&order_[i],1,phase,false)){
+            uint8_t strataMacro=0;
+            if(eligible && drawModelBatch(&order_[i],1,phase,false,false,false,&strataMacro)){
                 if(dev_->drawIndexedIndirect(packet.commands,0,
                         packet.commandCapacity,
                         sizeof(gfx::DrawIndexedIndirectCommand))){
+                    // GPU selected cluster count is unknown until completion;
+                    // the source primitive bound is only a conservative demand.
+                    noteMacroTileDemand(strataItem,phase,strataMacro);
                     lastItem_=&strataItem;
                     ++modelStats_.strataGpuSubmitted;
                     if(correctSun)++modelStats_.strataGpuSunShadowSubmitted;
@@ -4466,17 +4494,19 @@ void Renderer3D::renderModels(int phase) {
             return (flag && std::strcmp(flag, "1") == 0) ||
                    (autoFlag && std::strcmp(autoFlag, "1") == 0);
         }();
+        uint8_t gpuIndirectMacro=0;
         if (!adaptiveGpuIcbFallback &&
             phase == 1 && modelMultiDrawEnabled_ && geometryMainView_ &&
             !auxiliaryModelPass_ && gpuModelCommandsReady_ && !drawCallDebug_ &&
             modelIndex < gpuModelSlots_.size() &&
             gpuModelSlots_[modelIndex] != UINT32_MAX &&
             (modelItems_[modelIndex].flags & kDrawStatic) &&
-            drawModelBatch(&modelIndex, 1, phase, false)) {
+            drawModelBatch(&modelIndex, 1, phase, false,false,false,&gpuIndirectMacro)) {
             if (dev_->drawIndexedGpuIndirect(
                     gpuModelCommands_.output(gpuModelFrame_, gpuModelSubmission_),
                     size_t(gpuModelSlots_[modelIndex]) * sizeof(gfx::DrawIndexedIndirectCommand))) {
                 const ModelItem& item = modelItems_[modelIndex];
+                noteMacroTileDemand(item,phase,gpuIndirectMacro);
                 recordModelSubmission(item,phase,
                     ModelSubmissionKind::GpuIndirect,currentPipe_);
                 lastItem_ = &item;
