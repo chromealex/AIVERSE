@@ -71,17 +71,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 10: grain-identity pigment and grain-local procedural colour in analytical MACRO3 path in progress; device tests, tiled visibility/resolve and production parity pending.",
+      "note": "Stage 10 grain-specific pigment and grain-local filtered procedural colour implemented in CPU oracle and analytic GLSL/MSL source. Live point supersampling/tiled resolve and device validation pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Meshless material-space per-fragment analytic ellipsoid hits on original LOD0/STRATA raster, existing PBR and depth, no new mesh or point array. Separate compute evaluator remains unconnected; silhouette/auxiliary pass parity pending.",
+      "note": "Meshless analytic hits on existing LOD0/STRATA raster carry stable canonical cell IDs and grain-local metric samples. Bounded procedural colour preserves chart fallback; no new geometry, permanent point storage or texture owner.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "MacroAnalytic.h: CPU bounded grain intersection, 96-byte U6 and exact material identity. MacroAnalyticShaders.h: transactional GLSL/MSL injection. Build verification pending.",
+      "note": "evaluateGrainAppearance CPU oracle; AnalyticHit local coordinates and footprint; 112-byte analytic U6 with unchanged 48-byte colour-only prefix. Native compilation and shader parity pending.",
       "evidence": []
     },
     "skill": {
@@ -106,7 +106,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "glTF/GLB version 1 material extras support optional appearance profile. General material JSON, shared presets and export/Studio round trip pending.",
+      "note": "Version 1 glTF material extras accept optional grainMix and grainTint in appearance. General material asset/export/Studio roundtrip pending.",
       "evidence": []
     },
     "graphs": {
@@ -141,17 +141,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "macro_analytic test source covers analytic intersections, bounds, fallback, batching and shader source; optional glslang GLSL ES/GL33/Vulkan compile. Tests not run.",
+      "note": "Extended macro_appearance, macro_analytic and macro_material test sources for stable individual pigment, local colour, footprint filtering, import validation, U6 ABI and batching. Executable tests not run.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 09 handoff records source and acceptance gaps; tests not run.",
+      "note": "Stage 10 handoff records code, tests and acceptance gaps; executable tests not run.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 09 actual source integration, admitted chart/angle/shape, per-fragment cost and silhouette/pass limitations documented.",
+      "note": "Stage 10 local grain colour controls, precision limits, PBR integration and scope documented.",
       "evidence": []
     },
     "publishing": {
