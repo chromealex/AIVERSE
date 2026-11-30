@@ -119,6 +119,17 @@ resources, unsupported views or traversal budget, preserve base coverage.
 No automatic normal-derived GPU bake, granular/substrate composition,
 screen supersampling or native parity claim yet.
 
+Stage 13 normal-only: call prepareNormalReliefImage on the unpublished CPU
+Model before texture upload (glTF import does this automatically). Reuse the
+normal solver and ordinary Model image lifetime. Keep authored heightTex=-1
+and runtime macroDerivedHeightTex separate. Signed RG16 in RGBA8 is read at
+integer texels; exact zero must not create a positive hit. Respect 32 charts /
+1 Mi texels per Model and immutable normal generation provenance, including
+cache borrowers and promotion. Source/metric changes or allocation failure
+fall back to normal PBR, never render-thread bake or readback. The existing
+normal map still supplies shading once. Granular composition, live graph
+rebake, device depth parity and multisample coverage are pending.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
