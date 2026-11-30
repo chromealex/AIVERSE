@@ -3,6 +3,7 @@
 #include "RtMaterials.h"
 #include "SurfaceGBuffer.h"
 #include "Renderer3D.h"
+#include "MacroRenderModel.h"
 #include "BspVisibility.h"
 #include "../gfx/GpuTier.h"
 #include "ModelMerge.h"
@@ -1245,6 +1246,46 @@ bool Renderer3D::applyWindRig(const ModelDraw& d) {
     drawModel(copy);
     windDebugView_ = saved;
     return true;
+}
+
+macro::DetailLevel Renderer3D::drawMacroModel(const ModelDraw& base,
+        const macro::ReliefRenderModel& relief,macro::RenderBudget& budget) {
+    // All unsupported features preserve the original submission unchanged.
+    // No static packets, LENS replay, RT or VT until their ownership/parity
+    // contracts support a different source mesh in every view/pass.
+    const auto fallback=[&](){drawModel(base);return macro::DetailLevel::Base;};
+    if(!dev_||!base.model||!(base.layers&visibilityMask_)||
+       !budget.remainingChecks||!budget.remainingDraws||sceneW_<=0||sceneH_<=0||
+       rtScene_||capture_||modelPacketTap_||modelVirtualTextureResolver_||cam_.obliqueClip||
+       base.persistentId||base.staticCache||base.staticPacketRevision||base.materialOwnerKey||
+       base.materialOwnerRevision||base.rayTracingModel||base.nodeWorld||base.materials||
+       base.nodeMaterial||base.pose||base.baked||base.nodeMask||base.materialMask||
+       base.primitiveMaterialFilter>=0||base.variant>=0||base.lodLevel>=1||
+       base.vertexOverride.valid()||base.vertexOverrideCount||base.gpuIndexed.exclusive||
+       base.gpuIndexed.commands.valid()||!base.gpuIndexedPrimitives.empty()||
+       !base.gpuShadowPrimitives.empty()||base.useVertexParameters||
+       base.maxVertexOffsetMetres!=0||base.geometry.clusters||base.geometry.occlusion||
+       base.geometry.occluder||base.geometry.shadowClusters||base.dissolve!=0||
+       base.outline.w!=0||base.tint.w!=1.f||base.flash!=0||base.teamGlow!=0||
+       (base.flags&~uint32_t(kDrawNoCastShadow|kDrawNoReceiveShadow)))return fallback();
+    --budget.remainingChecks;
+    macro::ViewConfig view;
+    view.worldToClip=viewProj_;view.cameraPosition=camPos_;
+    const auto cameraView=cam_.view();
+    view.cameraForward={-cameraView.at(2,0),-cameraView.at(2,1),-cameraView.at(2,2)};
+    view.orthographic=cam_.ortho;view.clipDepthZeroToOne=clipDepthZeroToOne();
+    view.nearDepth=std::max(.000001f,cam_.zNear);
+    const auto projection=cam_.proj(float(sceneW_)/float(sceneH_),view.clipDepthZeroToOne);
+    view.pixelScale=std::abs(projection.at(1,1))*float(sceneH_)*.5f;
+    macro::RenderCost cost;
+    const auto* selected=relief.select(*base.model,base.world,view,budget,*dev_,cost);
+    if(!selected)return fallback();
+    // Pending/failed pipelines must not remove base coverage.
+    if(warmModelPipelinesChecked(*selected)!=PipelineWarmStatus::Ready)return fallback();
+    ModelDraw replacement=base;replacement.model=selected;replacement.lodLevel=0;
+    drawModel(replacement);
+    macro::ReliefRenderModel::consume(budget,cost);
+    return macro::DetailLevel::Macro3;
 }
 
 void Renderer3D::drawModel(const ModelDraw& d) {
