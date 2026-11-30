@@ -1549,6 +1549,7 @@ public:
         // Actual encoded main-opaque command members, including occluders.
         // Borrowed only for this callback; never retain source slots or GPU handles across views.
         std::span<const macro::SelectedOpaqueCommand> selectedCommands{};
+        std::array<float,4> sceneClear{}; // actual scene-linear opaque clear colour
     };
     using MacroOpaqueTilePass=std::function<void(gfx::Device&,const MacroOpaqueTileContext&)>;
     bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn) {
