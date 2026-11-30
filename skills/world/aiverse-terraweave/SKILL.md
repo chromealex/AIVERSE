@@ -1607,3 +1607,24 @@ control atlas, coarse mip fade for subpixel/large local UV. Keep legacy
 terrain default until native acceptance; VT, GI/RT/motion/spot/capture,
 asset loader, Studio/MCP and actual persistence remain pending.
 See docs/terrain/geometry-clipmap.md.
+
+## Clipmap virtual materials / feedback (stage 5c)
+
+Reuse TerrainControlVirtualBinding.h and the existing file streamers.
+The three material domains use indexed mip page tables and linear RGBA8
+repeat-gutter pages; stable palette slots independently resolve base/AO,
+normal/roughness and height logical layers or -1 direct fallback.
+Direct/Auto/Virtual mode is on TerrainControlPbrAssets. Validate actual
+Device metadata, streamer resource epochs, retained asset lifetime and
+real markUsed/canPump ownership barriers. The optional 13-slot color
+variant uses canonical VirtualTextureSampling trilinear functions.
+TerrainControlVirtualFeedbackSession uses existing depth-tested RGBA8
+feedback passes, async readback, prefetch and file-streamer pump. Pass
+TerrainControlFeedbackCapture to the current diagnostic scene bridge
+only at a pre-pass frame barrier; updateStreaming requires the shared
+stream owner mutation barrier. Feedback samples the same geometry and
+detile taps, one channel/selection per accepted capture, but does not
+replay other scene occluders. Shutdown at real completion. Far painted
+control pages, full production integration and native acceptance remain
+pending. Never filter packed material IDs as colors. See
+docs/terrain/geometry-clipmap.md.
