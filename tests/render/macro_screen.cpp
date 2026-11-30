@@ -1,7 +1,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "engine/render/MacroScreenResolve.h"
+#include "engine/render/MacroScreenTiles.h"
 #include "engine/render/MacroRasterSampling.h"
 #include <array>
 #include <limits>
@@ -197,5 +197,60 @@ int main(){
     c={};c.width=c.height=maxScreenDimension;c.samplesPerAxis=4;c.sampleBudget=maxScreenSamples;
     assert(makeScreenGrid(c,grid));
     assert(screenPixelSampleId(grid,uint64_t(c.width)*c.height-1,15,id)&&id==4294967295ULL);
+    // Sparse selection: duplicates merge, higher priority wins, complete
+    // tiles downgrade as needed, and small clipped tiles may still fit.
+    std::array<ScreenTileDemand,5> demands{{{4,200,2},{1,100,4},{8,50,4},{0,100,2},{4,90,4}}};
+    ScreenTilePlan tilePlan;
+    assert(planScreenTiles(65,67,demands,8240,4,tilePlan));
+    assert(tilePlan.uniqueDemands==4&&tilePlan.tiles.size()==3&&tilePlan.sampleCount==8240);
+    assert(tilePlan.downgradedTiles==1&&tilePlan.skippedTiles==1&&tilePlan.budgetLimited);
+    assert(tilePlan.tiles[0].id==4&&tilePlan.tiles[0].samplesPerAxis==2);
+    assert(tilePlan.tiles[1].id==0&&tilePlan.tiles[1].samplesPerAxis==2);
+    const auto edgeTile=tilePlan.tiles[2];
+    assert(edgeTile.id==8&&edgeTile.x==64&&edgeTile.y==64&&edgeTile.width==1&&edgeTile.height==3);
+    assert(edgeTile.samplesPerAxis==4&&edgeTile.sampleCount()==48);
+    std::reverse(demands.begin(),demands.end());
+    ScreenTilePlan reordered;
+    assert(planScreenTiles(65,67,demands,8240,4,reordered));
+    for(size_t i=0;i<reordered.tiles.size();++i)
+        assert(reordered.tiles[i].id==tilePlan.tiles[i].id&&
+               reordered.tiles[i].samplesPerAxis==tilePlan.tiles[i].samplesPerAxis);
+    demands[0].id=9;
+    assert(!planScreenTiles(65,67,demands,8240,4,reordered)&&reordered.sampleCount==8240);
+    demands[0].id=4;
+    assert(planScreenTiles(65,67,demands,0,4,reordered)&&reordered.tiles.empty()&&reordered.skippedTiles==4);
+    assert(planScreenTiles(65,67,demands,maxScreenTileSampleBudget,0,reordered)&&reordered.tiles.empty());
+    assert(!planScreenTiles(0,67,demands,1,1,reordered));
+    assert(makeTileScreenGrid(65,67,4,true,grid)&&validScreenTile(grid,edgeTile));
+    for(uint32_t p=0;p<edgeTile.pixelCount();++p){
+        uint64_t global=0;
+        assert(screenTilePixelId(grid,edgeTile,p,global)&&global==uint64_t(64+p)*65+64);
+        for(uint32_t lane=0;lane<16;++lane){
+            uint64_t sample=0,expected=0;
+            assert(screenTileSampleId(grid,edgeTile,p,lane,sample)&&screenPixelSampleId(grid,global,lane,expected)&&sample==expected);
+            assert(screenLocation(grid,sample,location));
+            assert(near(location.x,64+(lane%4+.5)/4)&&near(location.y,64+p+(lane/4+.5)/4));
+        }
+    }
+    auto forged=edgeTile;forged.width=2;
+    assert(!validScreenTile(grid,forged));
+    assert(!screenTileSampleId(grid,edgeTile,3,0,id));
+    std::array<ScreenResolveSample,16> tileSamples{};
+    for(uint32_t lane=0;lane<16;++lane){
+        auto& sample=tileSamples[lane];
+        assert(screenTileSampleId(grid,edgeTile,1,lane,id));
+        sample.sites[0]=sample.sites[1]=uint32_t(id);
+        sample.sites[2]=resolveSiteStamped|resolveSiteBaseEligible;
+        sample.owners[0]=sample.owners[2]=123;sample.depths[0]=.6f;
+        sample.depths[1]=.4f;sample.depths[2]=sample.depths[3]=1.f;
+        sample.baseColor[0]=sample.baseColor[3]=1.f;
+        sample.candidateColor[1]=sample.candidateColor[3]=1.f;
+    }
+    assert(resolveScreenTilePixelAt(grid,edgeTile,1,tileSamples,pixel)&&pixel.masks[0]==65535);
+    assert(!resolveScreenTilePixelAt(grid,edgeTile,0,tileSamples,pixel)&&pixel.masks[0]==65535);
+    assert(makeTileScreenGrid(maxScreenDimension,maxScreenDimension,4,true,grid));
+    ScreenTile lastTile;
+    assert(makeScreenTile(grid.width,grid.height,262143,4,lastTile));
+    assert(screenTileSampleId(grid,lastTile,1023,15,id)&&id==4294967295ULL);
     return 0;
 }
