@@ -528,7 +528,7 @@ struct Bench {
                 const auto ext=e.path().extension().string();
                 if(ext!=".gltf"&&ext!=".bin"&&ext!=".glb")continue;
                 std::error_code e2;const auto size=e.file_size(e2);const auto time=e.last_write_time(e2).time_since_epoch().count();
-                rows.push_back(std::string(sub)+"/"+e.path().filename().string()+":"+std::to_string(size)+":"+std::to_string(time));
+                rows.push_back(std::string(sub)+"/"+e.path().filename().string()+":"+std::to_string((unsigned long long)size)+":"+std::to_string((long long)time));
             }
         }
         std::sort(rows.begin(),rows.end());for(const auto& r:rows)h.str(r);
