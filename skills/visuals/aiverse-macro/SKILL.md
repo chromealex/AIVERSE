@@ -78,7 +78,16 @@ and U6 ownership. ICB/unsupported paths keep base. Float UV precision is
 bounded; use canonical local charts for deeper physical detail. No point
 visibility/depth resolve from this colour variant.
 
-Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_gpu_screen and the skill catalog check before claiming a verified CPU
+MacroAnalytic.h and MacroAnalyticShaders.h implement the first bounded
+per-fragment granular hit and depth path in the existing Renderer3D PBR
+submission. Use only admitted original rigid opaque metric charts, positive
+relief, bounded 3x3 cells and the 96-byte U6; retry colour-only then base
+if the optional pipeline is unavailable. Actual depth is written only
+inside source raster coverage. Do not equate this one-hit-per-fragment
+route with the Stage 07 tiled compute producer/resolve or claim verified
+STRATA, auxiliary-pass or supersampling parity. No replacement mesh.
+
+Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
 Mac builds. Record exact SHA, checks and limitations in a separate handoff.
