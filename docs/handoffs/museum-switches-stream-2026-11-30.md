@@ -51,3 +51,27 @@ See the next section for the renderbench run; numbers below are from this tree.
   `scene switch bindings: 26 material refs, 8 rockers, 0 unresolved emissive, 0 warnings` — PASS.
 - Same test on a copy of that scene with the old `"model": "detail.gltf"` references: reproduces the
   owner's `emissive detail.gltf NeonCube not found`, `… Bulb not found` (the check catches the bug).
+
+## Mac run (build queue job `switches-1`, Metal, branch HEAD 8aba77608)
+
+`/Volumes/KINGSTON/aiverse-buildq/done/switches-1.log`, build `/Volumes/KINGSTON/AIVERSE-builds/buildq/switches`
+(targets `aiverse_renderbench aiverse_walk_controls_test`, build exit 0 in 158 s). Post step: fresh museum
+generated into `buildq/switches-run/scene` (MetaHumans/mocap from material-showcase; no STRATA cook or
+TerraWeave export copied), then:
+
+- `aiverse_walk_controls_test scene.json` — all sections PASS; `8 switches, 22/22 light references
+  resolved, 0 warnings`; `scene switch bindings: 26 material refs, 8 rockers, 0 unresolved emissive, 0 warnings`.
+- `AIVERSE_WALK_AUTOPILOT=1 aiverse_renderbench --walk --profile full --warmup 30 --samples 30` — exit 0.
+  Cells corridor, gi, glass, light, materials, range, strata published (strata uncooked: 447 s publish),
+  then glass/strata/range/corridor released. **No `walk: switch … not found` line**; the only 4
+  "not found" lines are the range weapon .glb files absent from this scene (unrelated). Report:
+  `walkSwitches 8, walkSwitchMaterialCopies 26, walkSwitchGridRecords 41663`. `autopilotDone` false
+  (the run ends after its samples, not at the end of the route).
+
+Not run: Windows/Vulkan (owner's machine), manual toggling in a live walk on the Mac, a re-publish
+of a cell inside the renderbench run (covered by the `walk_controls` bindings test only).
+
+## Next
+
+Owner re-runs the Windows walk with this branch: expect no `emissive … not found`; toggle a hall switch,
+walk out until the hall is released and back in — its LEDs/neon must stay in the switch's state.
