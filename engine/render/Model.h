@@ -94,7 +94,22 @@ struct Material {
     GraphMaterialPins proceduralGraphPins;
     // Opt-in normal-driven virtual detail; no extra geometry stored in Model.
     macro::MaterialProfile macro;
+    int macroDerivedHeightTex = -1; // runtime-only Model image, never serialized as authored heightTex
 };
+
+// A derived height chart is valid only for the immutable decoded normal
+// generation and physical parameters that produced it. Weak ownership keeps
+// the identity after CPU pixels are evicted without retaining their bytes.
+struct MacroNormalReliefSource {
+    std::weak_ptr<const std::vector<uint8_t>> pixels;
+    float normalScale=1.f,tileMetresU=1.f,tileMetresV=1.f,maxDisplacementMetres=.002f;
+};
+inline bool sameImagePixelGeneration(const std::weak_ptr<const std::vector<uint8_t>>& a,
+                                    const std::weak_ptr<const std::vector<uint8_t>>& b) noexcept {
+    const std::weak_ptr<const std::vector<uint8_t>> empty;
+    return (a.owner_before(empty)||empty.owner_before(a))&&
+           !a.owner_before(b)&&!b.owner_before(a);
+}
 
 struct Image {
     std::shared_ptr<ModelTextureCache> textureCache;
@@ -139,6 +154,8 @@ struct Image {
     bool proceduralGraphRetired = false;
     GraphImagePin proceduralGraphPin;
     GraphImageSlotRetirement proceduralSlotRetirement;
+    std::weak_ptr<const std::vector<uint8_t>> sourcePixelGeneration; // actual uploaded pixels, not a cache key
+    std::shared_ptr<const MacroNormalReliefSource> macroNormalRelief; // model-owned derived RG16 height, if present
 };
 
 // 60 bytes, one interleaved stream for every model (unskinned meshes leave joints/weights zero).
@@ -390,6 +407,7 @@ inline void setImportedMaterialImage(Material& material,int Material::* slot,int
         for(const auto& pin:*pins)if(pin){any=true;break;}
         material.proceduralGraphPins=any?std::move(pins):GraphMaterialPins{};
     }
+    if(slot==&Material::normalTex&&material.normalTex!=index)material.macroDerivedHeightTex=-1;
     material.*slot=index;
 }
 // Runtime generated images are never file-cache identities, even if a
