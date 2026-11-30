@@ -28,12 +28,13 @@ public:
 
     bool initialize(gfx::Device& d,const TerrainControlVirtualLease& publication,
                     uint64_t observerId,TerrainControlFeedbackSettings settings={}) {
-        if(device_||!observerId||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||
+        if(device_||!observerId||!d.gpuSubmissionFence()||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||
            !terrainControlVirtualCurrent(publication)||!settings.width||!settings.height||
            settings.width>2048||settings.height>2048||
            !settings.maxRequestsPerDomain||settings.maxRequestsPerDomain>256||
            !settings.maxNewGpuPagesPerDomain||settings.maxNewGpuPagesPerDomain>64||
            !settings.maxDeferredFrames||settings.maxDeferredFrames>1024)return false;
+        for(const auto& domain:publication->assets->domains)if(domain.stream->device()!=&d)return false;
         // Reserve actual logical RGBA8+depth attachments for all domains.
         // RenderTargetSet is the existing target owner. This ledger charge
         // is not a driver memory measurement.
@@ -65,7 +66,8 @@ public:
             return false;
         for(size_t i=0;i<3;++i)
             if(publication_->domains[i].atlas!=publication->domains[i].atlas||
-               publication_->domains[i].table!=publication->domains[i].table)return false;
+               publication_->domains[i].table!=publication->domains[i].table||
+               publication_->domains[i].resourceEpoch!=publication->domains[i].resourceEpoch)return false;
         return true;
     }
 
