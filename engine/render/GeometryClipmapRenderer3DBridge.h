@@ -41,4 +41,27 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
     return true; // registered, not GPU acceptance
 }
 
+inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
+        const std::shared_ptr<GeometryClipmapGpuRenderer>& owner,
+        const GeometryClipmapGpuLease& view,
+        const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask,
+        GeometryClipmapRenderOriginCm origin,gfx::PixelFormat mainPassFormat,
+        bool castSunShadow=true,std::array<float,3> colour={0.28f,0.36f,0.19f}) {
+    if(!owner||!mask||!owner->ownsMasked(view,*mask)||owner->colourFormat()!=mainPassFormat)
+        return false;
+    const auto vp=geometryClipmapMatrix(renderer.viewProj());
+    for(uint32_t i=0;i<view->window.plan.count;++i)
+        (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,0,colour);
+    renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour](gfx::Device& d){
+        owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
+                         GeometryClipmapGpuPass::Colour,colour);
+    });
+    if(castSunShadow)
+        renderer.drawCustomShadow([owner,view,mask,&renderer,origin,colour](gfx::Device& d){
+            owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.lightViewProj()),origin,
+                             GeometryClipmapGpuPass::DepthOnly,colour);
+        });
+    return true;
+}
+
 } // namespace aiverse::render
