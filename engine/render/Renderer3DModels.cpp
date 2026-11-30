@@ -2221,6 +2221,18 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     d[35] = float(x.flashColor); // RGB8 + 1 is exactly representable in float32.
 }
 
+void Renderer3D::recordMacroSelectedModel(uint32_t sourceSlot,int phase,
+        macro::SelectedOpaqueCommand command) {
+    if(phase!=1||!geometryMainView_||auxiliaryModelPass_||modelSubmissionMainEncoded_||
+       !macroSelectedCommands_.active())return;
+    if(sourceSlot>=modelItems_.size()){
+        macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);return;
+    }
+    command.sourceSlot=sourceSlot;
+    command.owner=macro::selectedOpaqueOwner(false,sourceSlot);
+    macroSelectedCommands_.append(command);
+}
+
 void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro) {
     // MACRO mode 1 only refines colour; it does not demand extra geometric
     // samples. Never record warmed pipelines, auxiliary views, or a later
@@ -2563,6 +2575,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // A real gfx indexed draw was encoded, not merely staged/warmed.
     for(uint32_t n=0;n<count;++n){
         const auto& submittedItem=modelItems_[items[n]];
+        if(macroSelectedCommands_.active()&&phase==1){
+            macro::SelectedOpaqueCommand cmd;
+            cmd.kind=canonicalVulkan?macro::SelectedOpaqueKind::ModelCanonical:macro::SelectedOpaqueKind::ModelDirect;
+            cmd.pipeline=ph;cmd.vertex=it.vertexOverride.valid()?it.vertexOverride:it.model->vb;cmd.index=it.model->ib;
+            cmd.cpu={it.indexCount,count,it.firstIndex+it.model->gpuFirstIndex,int32_t(it.model->gpuBaseVertex),0};
+            cmd.instanceOrdinal=n;cmd.macroMode=macroApplied;cmd.instancePalette=instancePalette;
+            recordMacroSelectedModel(items[n],phase,cmd);
+        }
         noteMacroTileDemand(submittedItem,phase,macroApplied);
         recordModelSubmission(submittedItem,phase,
                               count==1u?ModelSubmissionKind::Direct:
@@ -2810,6 +2830,27 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
         for (uint32_t n = 0; n < count; ++n)
             drawModelBatch(items + n, 1, phase);
         return true;
+    }
+    if(macroSelectedCommands_.active()&&phase==1&&geometryMainView_&&!auxiliaryModelPass_&&!modelSubmissionMainEncoded_){
+        // Consume the ACTUAL packed command vector (including a cache hit),
+        // not each item's guessed range. Every command preserves firstInstance.
+        const auto& bound=modelItems_[items[0]];
+        uint32_t nextInstance=0;
+        for(const auto& actual:commands){
+            if(actual.firstInstance!=nextInstance||actual.firstInstance>count||
+               !actual.instanceCount||actual.instanceCount>count-actual.firstInstance){
+                macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);break;
+            }
+            for(uint32_t member=0;member<actual.instanceCount;++member){
+                macro::SelectedOpaqueCommand cmd;
+                cmd.kind=macro::SelectedOpaqueKind::CpuMdi;cmd.pipeline=currentPipe_;
+                cmd.vertex=bound.vertexOverride.valid()?bound.vertexOverride:bound.model->vb;cmd.index=bound.model->ib;
+                cmd.cpu=actual;cmd.instanceOrdinal=member;cmd.macroMode=appliedMacro;cmd.instancePalette=instancePalette;
+                recordMacroSelectedModel(items[actual.firstInstance+member],phase,cmd);
+            }
+            nextInstance+=actual.instanceCount;
+        }
+        if(nextInstance!=count)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);
     }
     for(uint32_t n=0;n<count;++n){
         const auto& submittedItem=modelItems_[items[n]];
@@ -4338,10 +4379,19 @@ void Renderer3D::renderModels(int phase) {
                 ++gpuIcbExecuteFailed_;
                 continue;
             }
-            for(const uint32_t idx:group.items)
+            for(const uint32_t idx:group.items){
+                if(macroSelectedCommands_.active()){
+                    const auto& item=modelItems_[idx];
+                    macro::SelectedOpaqueCommand cmd;
+                    cmd.kind=macro::SelectedOpaqueKind::GpuIcb;cmd.pipeline=currentPipe_;
+                    cmd.vertex=item.vertexOverride.valid()?item.vertexOverride:item.model->vb;cmd.index=item.model->ib;
+                    cmd.icbToken=group.token;
+                    recordMacroSelectedModel(idx,phase,cmd);
+                }
                 recordModelSubmission(modelItems_[idx],phase,
                                       ModelSubmissionKind::GpuIcb,
                                       currentPipe_);
+            }
             lastItem_ = &modelItems_[group.items.back()];
             if (group.perCommandVt) ++gpuIcbPerCommandVtExecuted_;
             if (group.perCommandVt && group.mixedVtResources)
@@ -4460,6 +4510,15 @@ void Renderer3D::renderModels(int phase) {
                         sizeof(gfx::DrawIndexedIndirectCommand))){
                     // GPU selected cluster count is unknown until completion;
                     // the source primitive bound is only a conservative demand.
+                    if(macroSelectedCommands_.active()){
+                        macro::SelectedOpaqueCommand cmd;
+                        cmd.kind=macro::SelectedOpaqueKind::StrataIndirect;cmd.pipeline=currentPipe_;
+                        cmd.vertex=strataItem.vertexOverride.valid()?strataItem.vertexOverride:strataItem.model->vb;
+                        cmd.index=strataItem.model->ib;cmd.gpuArguments=packet.commands;
+                        cmd.gpuDrawCount=packet.commandCapacity;cmd.gpuStride=sizeof(gfx::DrawIndexedIndirectCommand);
+                        cmd.macroMode=strataMacro;
+                        recordMacroSelectedModel(order_[i],phase,cmd);
+                    }
                     noteMacroTileDemand(strataItem,phase,strataMacro);
                     lastItem_=&strataItem;
                     ++modelStats_.strataGpuSubmitted;
@@ -4506,6 +4565,16 @@ void Renderer3D::renderModels(int phase) {
                     gpuModelCommands_.output(gpuModelFrame_, gpuModelSubmission_),
                     size_t(gpuModelSlots_[modelIndex]) * sizeof(gfx::DrawIndexedIndirectCommand))) {
                 const ModelItem& item = modelItems_[modelIndex];
+                if(macroSelectedCommands_.active()){
+                    macro::SelectedOpaqueCommand cmd;
+                    cmd.kind=macro::SelectedOpaqueKind::GpuIndirect;cmd.pipeline=currentPipe_;
+                    cmd.vertex=item.vertexOverride.valid()?item.vertexOverride:item.model->vb;cmd.index=item.model->ib;
+                    cmd.gpuArguments=gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_);
+                    cmd.gpuOffset=size_t(gpuModelSlots_[modelIndex])*sizeof(gfx::DrawIndexedIndirectCommand);
+                    cmd.gpuDrawCount=1;cmd.gpuStride=sizeof(gfx::DrawIndexedIndirectCommand);
+                    cmd.macroMode=gpuIndirectMacro;
+                    recordMacroSelectedModel(modelIndex,phase,cmd);
+                }
                 noteMacroTileDemand(item,phase,gpuIndirectMacro);
                 recordModelSubmission(item,phase,
                     ModelSubmissionKind::GpuIndirect,currentPipe_);
