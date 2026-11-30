@@ -25,7 +25,8 @@ struct CompositeReliefHit {
 inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,
         const NormalHeightTile& tile,const ReliefRay& ray) {
     CompositeReliefHit result;
-    if(p.mode!=MaterialMode::Granular||!validMaterialProfile(p)){
+    if(p.mode!=MaterialMode::Granular||!validMaterialProfile(p)||
+       !std::isfinite(ray.footprintMetres)||ray.footprintMetres<0){
         result.substrateStatus=ReliefRayStatus::Invalid;return result;
     }
     ReliefRay query=ray;
