@@ -16,6 +16,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage5c.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage5d.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6a.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6b.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -30,6 +31,7 @@
     "engine/render/GeometryClipmapGpuShaders.h",
     "engine/render/GeometryClipmapHeightCache.h",
     "engine/render/GeometryClipmapHeightRhi.h",
+    "engine/render/GeometryClipmapMacroShaders.h",
     "engine/render/GeometryClipmapMaskedCoverage.h",
     "engine/render/GeometryClipmapPbrShaders.h",
     "engine/render/GeometryClipmapRenderer3DBridge.h",
@@ -43,6 +45,8 @@
     "engine/render/TerrainControlDisplacement.h",
     "engine/render/TerrainControlFarPages.h",
     "engine/render/TerrainControlFarPool.h",
+    "engine/render/TerrainControlMacroProfiles.h",
+    "engine/render/TerrainControlMacroSampling.h",
     "engine/render/TerrainControlMapRhi.h",
     "engine/render/TerrainControlMaterial.h",
     "engine/render/TerrainControlPbrBinding.h",
@@ -54,6 +58,7 @@
     "engine/world/TerraWeaveSparseTerrainAuthoring.h",
     "engine/world/TerraWeaveTerrainRuntime.h",
     "engine/world/TerrainControlMap.h",
+    "skills/visuals/aiverse-macro/SKILL.md",
     "skills/world/aiverse-terraweave/SKILL.md",
     "tests/geometry_clipmap_coverage_test.cpp",
     "tests/geometry_clipmap_gpu_test.cpp",
@@ -72,22 +77,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6a source: material-height displacement of the existing R32F lattice, pinned ownership/LOD seams, shared geometry passes and bounded CPU selected-triangle source for MACRO. Actual MACRO raster integration, adaptive subdivision and production parity pending.",
+      "note": "Stage 6b isolated joint branch: canonical MACRO material profiles/import bake, screen-reference candidate and direct/VT/near/far/seam procedural albedo GPU source/binding. Native point/analytic depth/replay and production parity pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Single Earthworks authority and existing PBR asset/control owners, optional immutable displaced presentation lease, actual height/cache identity and existing index topology. No separate authored micro mesh.",
+      "note": "Two pinned source histories retained, one MACRO implementation and one terrain material/height authority; no separate authored micro mesh or point cloud.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Material displacement snapshot, shared atlas publication and MACRO-compatible selected surface projection authored; native compilation NOT RUN.",
+      "note": "Canonical MACRO bake/profile/appearance and per-sample terrain control adapters authored; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing TerraWeave skill extended through stage 6a; catalog check NOT RUN.",
+      "note": "Both TerraWeave and MACRO skills extended on integration branch; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -112,17 +117,17 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Host supplies existing PBR height mips; material graph/normal-derived MACRO relief integration pending.",
+      "note": "Canonical MACRO material profile and normal-derived bake exposed; production texture asset import/graph resolution pending.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded vertex/mip work, existing immutable geometry and atlas slots; changed displacement full uploads and CPU reference costs unmeasured.",
+      "note": "No additional geometry buffers/texture slots; procedural appearance and CPU candidate costs unmeasured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Uses existing portable R32F/RHI and shader paths; native compilation and real GPU acceptance NOT RUN.",
+      "note": "Portable GLSL/MSL appearance kernel wired; native compilation and real GPU acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -142,17 +147,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Independent JS stage 6a: 216 plans, 1613664 vertices, 1014209 pinned, 50976 shared ring samples, 2160 periodic comparisons, 62208 bounded blends. Native mock contract source extended; C++/CTest/hardware NOT RUN.",
+      "note": "Pinned tree comparison; 8 source splice variants and 945 independent grid cases verified. Extended native mock source; C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1–6a handoffs recorded; production feature pending.",
+      "note": "Stages 1–6b recorded; isolated integration branch, original branches and main unchanged.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 6a displacement, seam/ownership, material source, projection adapter and limitations documented.",
+      "note": "Stage 6b canonical integration, per-slot U5, exact candidate scope and native replay limits documented.",
       "evidence": []
     },
     "publishing": {
