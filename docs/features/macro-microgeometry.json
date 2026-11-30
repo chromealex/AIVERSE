@@ -70,17 +70,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 09: opt-in analytic granular point intersection inside original raster footprint, with real fragment depth output and ordinary PBR; full screen compute/visibility and device verification pending.",
+      "note": "Stage 09 analytical granular per-fragment hit/depth shader and Renderer3D routing implemented for restricted opaque metric base surfaces. Separate tiled compute visibility/resolve and production parity pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "No added geometry or texture authority. Existing PBR linear albedo refined with stable metric UV bands; separate shader key, appearance-aware material grouping, ICB excluded. Actual LOD/STRATA ownership unchanged.",
+      "note": "Meshless material-space per-fragment analytic ellipsoid hits on original LOD0/STRATA raster, existing PBR and depth, no new mesh or point array. Separate compute evaluator remains unconnected; silhouette/auxiliary pass parity pending.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "AppearanceGpuParams, portable hash/seed, packAppearanceGpu, injectAppearanceShaders, and Renderer3D opt-in colour variant committed. Native and shader verification pending.",
+      "note": "MacroAnalytic.h: CPU bounded grain intersection, 96-byte U6 and exact material identity. MacroAnalyticShaders.h: transactional GLSL/MSL injection. Build verification pending.",
       "evidence": []
     },
     "skill": {
@@ -140,17 +140,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "macro_appearance_shaders fixture covers ABI, disabled equality, material grouping, transactional source injection and regular/MRT shader permutations. Optional glslang compilation. No executable tests run.",
+      "note": "macro_analytic test source covers analytic intersections, bounds, fallback, batching and shader source; optional glslang GLSL ES/GL33/Vulkan compile. Tests not run.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 08B source/test/manifest handoff added; acceptance pending.",
+      "note": "Stage 09 handoff records source and acceptance gaps; tests not run.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 08B fused PBR colour contract, precision and backend/route limits documented; verification command section repaired.",
+      "note": "Stage 09 actual source integration, admitted chart/angle/shape, per-fragment cost and silhouette/pass limitations documented.",
       "evidence": []
     },
     "publishing": {
