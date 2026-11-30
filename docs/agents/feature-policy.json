@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "features": {
-    "macro-microgeometry": {"requires": [], "roadmap": {"system": "render", "id": "macro-microgeometry"}, "api_paths": ["engine/render/Macro.h", "engine/render/MacroMaterialBlock.h", "engine/render/MacroNormal.h", "engine/render/MacroMaterial.h", "engine/render/MacroSurface.h", "engine/render/MacroRenderModel.h", "engine/render/Renderer3D.h"]},
+    "macro-microgeometry": {"requires": [], "roadmap": {"system": "render", "id": "macro-microgeometry"}, "api_paths": ["engine/render/Macro.h", "engine/render/MacroMaterialBlock.h", "engine/render/MacroNormal.h", "engine/render/MacroMaterial.h", "engine/render/MacroSurface.h"]},
     "render-subsurface": {"requires": [], "roadmap": {"system": "render", "id": "render-subsurface"}, "api_paths": ["engine/render/Subsurface.h", "engine/render/SubsurfaceBlock.h", "engine/render/MaterialSubsurface.h", "engine/render/SubsurfaceShaders.h"]},
     "luma-exact-moving-lights": {"requires": [], "roadmap": {"system": "lighting", "id": "luma-exact-moving-lights"}, "api_paths": ["engine/render/LumaHost.h", "engine/render/LumaWeaveQuality.h", "engine/render/LumaWeaveClusters.h", "engine/render/LumaLightChoreography.h", "engine/render/LumaWeavePostProcess.h"]},
     "game-ai-kit-skills": {"requires": [], "roadmap": {"system": "agents", "id": "game-ai-kit-skills"}, "api_paths": []},
