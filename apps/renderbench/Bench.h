@@ -971,6 +971,10 @@ struct Bench {
         if((st.warmFrames>=12&&st.quietFrames>=8)||ms(st.warmStart,Clock::now())>30000) {
             std::fprintf(stderr,"[init] warm-up: %d real frames, done at +%.2f s%s\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames>=8?"":" (30 s limit)");
             walkFrameMs.clear();lastWalk={};   // the walk's pacing starts with the first visible frame
+            // AIVERSE_BENCH_EXIT_AFTER_LOAD=1 (package preparation, run.command "prepare"): the loading screen did
+            // the work worth keeping (light cache written, every pass variant's pipelines compiled into the OS
+            // shader cache / AIVERSE_METAL_SHADER_CACHE archive): end after the warm-up frames instead of walking.
+            if(const char* e=std::getenv("AIVERSE_BENCH_EXIT_AFTER_LOAD");e&&*e=='1'){options.previewSeconds=0.001f;options.warmup=std::min(options.warmup,2);}
             return true;
         }
         return false;

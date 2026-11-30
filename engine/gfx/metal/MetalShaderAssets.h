@@ -122,7 +122,8 @@ public:
             const std::string tmp=path+".tmp";
             NSError* error=nil;
             if(![archive serializeToURL:[NSURL fileURLWithPath:ns(tmp)] error:&error]) {
-                std::fprintf(stderr,"[metal-assets] runtime pipeline cache write failed: %s\n",error.localizedDescription.UTF8String);
+                static std::atomic<int> reported{0};   // once per process: every later write fails the same way
+                if(reported.fetch_add(1)==0)std::fprintf(stderr,"[metal-assets] runtime pipeline cache write failed: %s\n",error.localizedDescription.UTF8String);
                 return;
             }
             std::rename(tmp.c_str(),path.c_str());
@@ -130,7 +131,9 @@ public:
     }
     // After the caller created the pipeline from `desc`: record it in the runtime cache in the background.
     void remember(MTLRenderPipelineDescriptor* desc) {
-        if(!cacheQueue_||!desc)return;
+        // A descriptor without a vertex function makes the whole archive fail to serialize ("missing 'vertex'
+        // stage in pipeline no. N", queue Mac 2026-11-30): such pipelines are not cached.
+        if(!cacheQueue_||!desc||!desc.vertexFunction)return;
         if(@available(macOS 11.0,iOS 14.0,*)) {
             MTLRenderPipelineDescriptor* copy=[desc copy];
             copy.binaryArchives=nil;

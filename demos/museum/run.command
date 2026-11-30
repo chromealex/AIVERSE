@@ -4,6 +4,7 @@
 #   ./run.command          build if needed, stills, then walk
 #   ./run.command walk     only walk        ./run.command stills   only stills
 #   ./run.command tour     camera tour      ./run.command video   tour rendered to an mp4
+#   ./run.command prepare  light cache + Metal shaders of the scene (done automatically before a walk)
 #        (a .mode file next to this script overrides the default)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -239,6 +240,18 @@ if [ "$MODE" = video ] || [ "$MODE" = verify ]; then   # offline camera tour: fi
 fi
 if [ "$MODE" = tour ]; then
   run_live --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$CAP/tour.json"; echo "exit $? tour"
+fi
+# Prepare once per build / scene (museum_prepare.py): ONE loading pass that exits after the loading screen and
+# leaves the light cache, the Metal pipeline archive and the compiled Metal libraries in the scene, so the walk
+# (and a package made from this scene) starts warm. Again only when the binary or scene.json is newer.
+if [ "$MODE" = all ] || [ "$MODE" = walk ] || [ "$MODE" = prepare ]; then
+  PKEY="$SCENE/.cache/prepare.key"   # scene.json content + binary: museum_terra.py rewrites scene.json every run
+  KEY="$(cat "$SCENE/scene.json" "$BIN" | shasum -a 256 | cut -c1-64)"
+  if [ "$MODE" = prepare ] || [ "$(cat "$PKEY" 2>/dev/null)" != "$KEY" ]; then
+    echo "--- prepare: one loading pass (light cache, Metal shaders) so the walk starts warm"
+    if "$PY" "$SRC/tools/renderbench/museum_prepare.py" --bench "$BIN" --scene "$SCENE"; then echo "$KEY" > "$PKEY"
+    else echo "prepare failed: the walk compiles at run time"; fi
+  fi
 fi
 if [ "$MODE" = all ] || [ "$MODE" = walk ]; then
   echo "--- walk: click the window to capture the mouse; Esc releases it, Esc again quits"
