@@ -205,3 +205,25 @@ shared its image with the BLEND fringe — and (2) `buildAlphaCoverageMips` refu
 - Mac package step (job `a-hair-1`, HEAD `474f28022`): all four packages rebaked; every core has its own
   image (log lists core vs fringe texture indices). Its renders failed (`terra/TREE_PLACEHOLDER.gltf` missing
   in the private `mhfull` scene, not related to the fix); renders re-queued as `a-hair-2`.
+
+### Stage C — Mac verification (2026-11-30)
+
+- Cherry-picked `2734d480b` (Metal: Shader Graph texture parameters were appended to `aiverseSssThrough`, the
+  model shader failed to compile and renderbench never captured) as `ac844ee9d`; merged `origin/main`
+  `aace64723` as `820e368ab` (renderbench/museum conflicts take main; this branch had no changes there).
+- Job `a-hair-3` (one renderbench per shot, ~7 min each; stopped early): "before" captures with the
+  integration packages in `/Volumes/KINGSTON/AIVERSE-builds/mhfull/hair3/shots/` (before-face/hair-{ada,taro,
+  bo,bruce}, before-portraits, before-closeup). At 0.55 m the before heads still show hair (mip 0); the loss
+  is distance-dependent, as measured.
+- Job `a-hair-4` (HEAD `820e368ab`, one renderbench process, camera tour + `--video` 4 fps, ~8 min including
+  the build): "after" with the rebaked packages `mhfull/baked-hair`. Log: all four portraits loaded from
+  `baked-hair`. Frames in `mhfull/hair4/frames/`; picked stills in `mhfull/hair4/shots/`
+  (after-face-*, after-hair-bo/bruce, after-portraits, portraits-before-after.png,
+  bo-bruce-heads-before-after.png). Visually checked: Ada, Taro, Bo and Bruce all have hair; Bruce's beard,
+  mustache and brows and Bo's brows are present; at portrait distance Bo's hair is dense (before: sparse
+  bright strands).
+- The job's own PNG step did not write the stills (they were extracted from the frames by hand). The hall
+  walkers in that scene still pointed at the older `mhfull/baked` packages, so they are not evidence.
+- **Not done:** the integration/main museum packages in `material-showcase/metahumans` are still the old bake.
+  They are rebuilt by the next `run.command` / `museum_metahumans.py` run on a tree containing `474f28022`.
+  Windows build not run.
