@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 15C1 sparse tile scheduling and rectangular CPU/GPU resolve; live tile visibility/scene consumption and native acceptance pending.
+Status: Stage 15C2a renderer-owned conservative tile demands and raster crop; exact tile visibility and scene composition/native acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -876,6 +876,41 @@ The planner and tile resolve consumer are implemented. They are NOT yet
 connected to a live Renderer3D/STRATA tile demand or exact-visibility
 producer. No live local colour composite, GPU timing or native parity
 claim. Stage 15B whole-view raster baseline remains separately available.
+
+## Stage 15C2a — renderer-owned conservative tile demand
+
+Renderer3D now collects demand from the existing main opaque model submission
+path, after the actual MACRO depth permutation is selected and the indexed draw
+is encoded. Enable once per beginScene with beginMacroTileDemandCollection,
+or use AIVERSE_MACRO_TILE_DEMANDS=1 for the existing hosts. Default off.
+Collect direct/instanced, CPU indirect, accepted STRATA GPU-indexed and
+GPU-indirect draws. Do not collect shader warmups, colour-only fallback,
+shadow/auxiliary passes or later forward SSR replays. A GPU indirect command
+may still emit zero triangles; its source bound is a conservative demand.
+No GPU completion or frontmost coverage is inferred from draw submission.
+
+MacroScreenDemand.h projects the selected primitive AABB conservatively in
+homogeneous clip space, using the existing current view transform and depth
+convention. Reject only a common outside plane; an eye-plane crossing uses
+the full viewport. Clip and pad the projected rectangle by one native pixel.
+The sparse collector merges max priority/rate by stable tile ID; material
+tier supplies priority and requested 2x/4x rate. It does not measure screen
+footprint, geometry occlusion or actual grain coverage. Bound to 65536
+projected regions, 65536 unique tiles and 262144 visited tiles per scene.
+If truncated, leave unplanned areas at base. Admission under truncation
+can depend on encoded draw order. Clear on beginScene and scene discard.
+After the opaque pass planMacroTiles uses the existing sparse scheduler;
+macroTileDemandStats reports projection and truncation counts.
+
+makeScreenTileRasterView provides a local raster extent and homogeneous
+clip-space crop (scale/bias applied after the original vertex projection).
+tileRasterClip preserves clip z/w and the original camera ray, within
+float precision. The crop is a producer contract, not yet a live tile
+replay shader. A local pass must retain original geometry/LOD selection
+and rasterize all relevant occluders, not only MACRO items. Use native-size
+views for demand collection; do not combine this diagnostic with Stage 15B
+whole-view supersampling. No scene colour/depth changes, separate camera,
+full-frame point cloud or additional geometry owner.
 
 ## Verification
 
