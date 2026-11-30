@@ -50,6 +50,7 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     vec4 shape,vec4 view,highp sampler2D heightTex) {
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
+    result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0;
     result.grainCell=ivec2(0);result.localMetric=vec2(0.0);
     result.localFootprint=0.0;result.visibility=0.0;
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
@@ -107,7 +108,7 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
         float tx=delta.x==0.0?limit:(float(cell.x+(delta.x>0.0?1:0))-x0.x)/delta.x;
         float ty=delta.y==0.0?limit:(float(cell.y+(delta.y>0.0?1:0))-x0.y)/delta.y;
         float end=min(limit,min(tx,ty));
-        if(end<start)return result;
+        if(end<start){result.traceComplete=false;return result;}
         float h00=macroHeightTexel(heightTex,cell,size,bound,relief.x);
         float h10=macroHeightTexel(heightTex,cell+ivec2(1,0),size,bound,relief.x);
         float h01=macroHeightTexel(heightTex,cell+ivec2(0,1),size,bound,relief.x);
@@ -136,7 +137,8 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
         start=end;
     }
     // Never publish a partial nearest hit when traversal exhausts its budget.
-    if(!complete||!(best>0.0)||!macroFinite3(bestN))return result;
+    if(!complete){result.traceComplete=false;return result;}
+    if(!(best>0.0)||!macroFinite3(bestN))return result;
     vec3 offset=toward*best,hitPosition=position+offset;
     vec4 clip=viewProj*vec4(hitPosition,1.0);
     if(!macroFinite3(clip.xyz)||isnan(clip.w)||isinf(clip.w)||!(clip.w>0.0))return result;
@@ -146,7 +148,7 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     result.position=hitPosition;
     result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
     result.uv=uv+vec2(dot(offset,U),dot(offset,V))/metric.xy;
-    result.depth=depth;result.hit=true;
+    result.depth=depth;result.hit=true;result.rayMetres=best;
     result.localFootprint=fp/max(0.05,dot(bestN,dir));
     result.visibility=fade;
     return result;
@@ -197,6 +199,7 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     float4 shape,float4 view,texture2d<float> heightTex) {
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
+    result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0f;
     result.grainCell=int2(0);result.localMetric=float2(0.0f);
     result.localFootprint=0.0f;result.visibility=0.0f;
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
@@ -254,7 +257,7 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
         float tx=delta.x==0.0f?limit:(float(cell.x+(delta.x>0.0f?1:0))-x0.x)/delta.x;
         float ty=delta.y==0.0f?limit:(float(cell.y+(delta.y>0.0f?1:0))-x0.y)/delta.y;
         float end=min(limit,min(tx,ty));
-        if(end<start)return result;
+        if(end<start){result.traceComplete=false;return result;}
         float h00=macroHeightTexel(heightTex,cell,size,bound,relief.x);
         float h10=macroHeightTexel(heightTex,cell+int2(1,0),size,bound,relief.x);
         float h01=macroHeightTexel(heightTex,cell+int2(0,1),size,bound,relief.x);
@@ -283,7 +286,8 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
         start=end;
     }
     // Never publish a partial nearest hit when traversal exhausts its budget.
-    if(!complete||!(best>0.0f)||!macroFinite3(bestN))return result;
+    if(!complete){result.traceComplete=false;return result;}
+    if(!(best>0.0f)||!macroFinite3(bestN))return result;
     float3 offset=toward*best,hitPosition=position+offset;
     float4 clip=viewProj*float4(hitPosition,1.0f);
     if(!macroFinite3(clip.xyz)||!isfinite(clip.w)||!(clip.w>0.0f))return result;
@@ -293,7 +297,7 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     result.position=hitPosition;
     result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
     result.uv=uv+float2(dot(offset,U),dot(offset,V))/metric.xy;
-    result.depth=depth;result.hit=true;
+    result.depth=depth;result.hit=true;result.rayMetres=best;
     result.localFootprint=fp/max(0.05f,dot(bestN,dir));
     result.visibility=fade;
     return result;
