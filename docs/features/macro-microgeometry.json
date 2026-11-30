@@ -27,6 +27,7 @@
     "docs/handoffs/macro-stage14-composite-surface-2026-11-30.md",
     "docs/handoffs/macro-stage14b-visible-grain-budget-2026-11-30.md",
     "docs/handoffs/macro-stage15a-screen-resolve-2026-11-30.md",
+    "docs/handoffs/macro-stage15b-raster-sampling-2026-11-30.md",
     "docs/macro.md",
     "engine/render/GpuMaterialState.h",
     "engine/render/Macro.cpp",
@@ -46,6 +47,7 @@
     "engine/render/MacroNormal.cpp",
     "engine/render/MacroNormal.h",
     "engine/render/MacroNormalBake.h",
+    "engine/render/MacroRasterSampling.h",
     "engine/render/MacroReliefGpu.h",
     "engine/render/MacroReliefRay.h",
     "engine/render/MacroReliefShaders.h",
@@ -62,6 +64,10 @@
     "engine/render/ModelGltf.cpp",
     "engine/render/ModelMerge.cpp",
     "engine/render/ModelVirtualTextureFallback.h",
+    "engine/render/Prisma.cpp",
+    "engine/render/Prisma.h",
+    "engine/render/PrismaScreenLighting.cpp",
+    "engine/render/PrismaShadersExtra.h",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
     "skills/catalog.json",
@@ -87,12 +93,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 15A exact screen-sample coverage resolve implemented in CPU and Metal/Vulkan compute sources, through existing GpuScreenEvaluator; live Renderer3D/STRATA visibility producer and render-target composition pending.",
+      "note": "Stage 15B in progress: explicit bounded whole-view raster supersampling baseline using the existing Renderer3D/PRISMA scene target owner; local tiled producer remains pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Complete 1/4/16 sample groups; 80-byte sample records stamped with separate base/candidate global site IDs, surface owner, source eligibility, scene-linear colours/depths. 48-byte output retains exact selection/coverage masks and depth range; no mixed depth averaging. Host retains inputs and owns buffers to fence.",
+      "note": "Stage 15B plans true independent raster samples at integer 2x/4x internal extent, linear HDR box resolve before display composite, native depth retained at source resolution and preflight with sample limits; no parallel scene owner or temporal history.",
       "evidence": []
     },
     "native_api": {
