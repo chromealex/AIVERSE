@@ -3,6 +3,7 @@
 // All positions are metres relative to the owning render origin. No ECS writes,
 // per-grain entity, GPU allocation or draw submission in the reference core.
 #include "Math3D.h"
+#include "MacroMaterialBlock.h"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -37,15 +38,6 @@ constexpr std::string_view detailLevelName(DetailLevel level) noexcept {
     }
     return "invalid";
 }
-
-struct GrainProfile {
-    uint64_t seed = 0;
-    float cellMetres = .0005f; // one virtual grain per canonical lattice cell
-    float minDiameter = .00015f;
-    float maxDiameter = .00045f;
-    float maxHeight = .0002f; // centre height above source plane
-    float minAspect = .65f;   // minor / major diameter
-};
 
 // Surface owner supplies the same stable identity and absolute cell origins
 // regardless of partition, camera, streaming order, or floating-origin shifts.
@@ -87,6 +79,7 @@ struct ViewConfig {
     uint32_t maxVisitedNodes = 4096;
     uint32_t maxRegions = 1024;
     uint64_t maxExplicitGrains = 65536;
+    DetailLevel maxDetail = DetailLevel::Macro3; // per-view or material quality cap
 };
 
 // Disjoint half-open quadtree cell regions. Aggregate regions retain the base
