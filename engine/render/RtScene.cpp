@@ -55,6 +55,17 @@ bool sameTransform(const gfx::AccelInstance& a, const gfx::AccelInstance& b) {
 
 } // namespace
 
+const char* rtSourceOriginName(RtSourceOrigin origin) {
+    switch (origin) {
+    case RtSourceOrigin::Unknown: return "unknown";
+    case RtSourceOrigin::DrawModel: return "drawModel";
+    case RtSourceOrigin::Registered: return "registered";
+    case RtSourceOrigin::DrawMesh: return "drawMesh";
+    case RtSourceOrigin::Terrain: return "terrain";
+    }
+    return "unknown";
+}
+
 const char* rtDebugViewName(RtDebugView view) {
     switch (view) {
     case RtDebugView::Off: return "off";
@@ -414,6 +425,11 @@ bool RtScene::build() {
         r.meshRoughness = s.meshRoughness;
         r.meshMetallic = s.meshMetallic;
         r.geometry = s.geometry;
+        r.node = s.node;
+        r.origin = s.origin;
+        r.hasBounds = s.hasBounds;
+        std::memcpy(r.boundsMin, s.boundsMin, sizeof r.boundsMin);
+        std::memcpy(r.boundsMax, s.boundsMax, sizeof r.boundsMax);
         instances_.push_back(in);
         records_.push_back(r);
     }

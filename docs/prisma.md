@@ -4466,7 +4466,10 @@ governor steps by completed GPU time of the view -- the host's scoped timing whe
 (`acceptViewGpuTiming`, editor viewports), otherwise PRISMA's own whole-frame timer through the device's
 `GpuTimingRouter` (Metal command-buffer GPUStartTime/GPUEndTime, Vulkan timestamps around the frame command
 buffer; `PrismaStats::rtGovernorTimer` "view" / "frame", renderbench `governorTimer`). Hit facing comes from the
-triangle winding, not from the API (rt/fixes-m3). High tier by default (Heavy). While it runs the SSR
+triangle winding, not from the API (rt/fixes-m3). The composite never removes more environment specular than
+the pixel holds (rt/phantoms: a pass in front of PRISMA, e.g. volumetric haze, may have attenuated the colour).
+`debugInstances` (false): diagnostics, each reflected pixel in the debug colour of the TLAS row its ray hit
+(renderbench `--rt-debug reflection`, report `rayTracing.instanceList`). High tier by default (Heavy). While it runs the SSR
 composite is skipped (in hybrid SSR only feeds the hit image). Requirements: HDR frame, a device with ray
 tracing and bindless textures (Vulkan `VK_KHR_ray_query` + descriptor indexing, Metal Apple GPU with
 `supportsRaytracing` + argument buffers tier 2); otherwise `wantsRayTracedReflections()` is false, nothing is

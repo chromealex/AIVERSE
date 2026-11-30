@@ -573,6 +573,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
     int2 full = int2(u.size.zw);
     int2 fp = clamp(int2((float2(p) + 0.5f) * u.size.zw / u.size.xy), int2(0), full - 1);
     float4 outR = float4(0.0f), outA = float4(0.0f);
+    uint dbgRow = 0xFFFFFFFFu;   // diagnostics: first TLAS row hit (debugInstances)
     float d = sceneDepth.read(uint2(fp));
     float4 g = surfaceGbuffer.read(uint2(fp));
     float rough = g.z;
@@ -616,6 +617,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                     bool opaque = h.hit && instances[h.custom].materialIndex != 0xFFFFFFFFu;
                     if (!opaque && gl.count == 0) continue;
                     float3 behind;
+                    if (dbgRow == 0xFFFFFFFFu) dbgRow = gl.count > 0 ? gl.custom[0] : (opaque ? h.custom : 0xFFFFFFFFu);
                     if (opaque) {
                         RtInstance inst = instances[h.custom];
                         RtMaterial m = materials[inst.materialIndex];
@@ -649,6 +651,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                 if (!h.hit) continue;
                 RtInstance inst = instances[h.custom];
                 if (inst.materialIndex == 0xFFFFFFFFu) continue;
+                if (dbgRow == 0xFFFFFFFFu) dbgRow = h.custom;
                 RtMaterial m = materials[inst.materialIndex];
                 RtVertexData vd = rtrFetch(rtrRef(instances, h.custom), h.prim, h.bc);
                 float3 HP = origin + R * h.t;
@@ -676,6 +679,14 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
             }
             outA.w = multi ? segTotal / float(spp) : 1.0f;
         }
+    }
+    if (u.pad1.w > 0.5f) {   // debug instance colours: rtDebugInstanceColor(row) = hashColor(row + 1)
+        uint hv = dbgRow + 1u;
+        hv = hv * 747796405u + 2891336453u;
+        hv = ((hv >> ((hv >> 28u) + 4u)) ^ hv) * 277803737u;
+        hv = (hv >> 22u) ^ hv;
+        float3 dc = float3(float(hv & 255u), float((hv >> 8u) & 255u), float((hv >> 16u) & 255u)) / 255.0f * 0.75f + 0.2f;
+        outR = dbgRow != 0xFFFFFFFFu ? float4(dc, 1.0f) : float4(0.0f);
     }
     outReflection.write(outR, p);
     outAux.write(outA, p);

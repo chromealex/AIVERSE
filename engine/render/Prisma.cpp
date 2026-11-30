@@ -2310,6 +2310,10 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     view.hitAoStrength = std::clamp(rte->get("hitAoStrength"), 0.0f, 4.0f);
                 }
                 view.lumaLights = rte->get("lumaLights") > 0.5f;
+                // Diagnostics (rt/phantoms): each reflected pixel shows the colour of the TLAS row its ray hit
+                // (rtDebugInstanceColor), unfiltered: no denoiser, no temporal history, the composite writes it as is.
+                const bool debugInstances = rte->get("debugInstances") > 0.5f;
+                view.debugInstances = debugInstances;
                 view.frameIndex = v.frame;
                 const Lighting& L = f.lighting;
                 view.sunDir[0] = L.sunDir.x; view.sunDir[1] = L.sunDir.y; view.sunDir[2] = L.sunDir.z;
@@ -2374,7 +2378,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 bool temporal = false, denoised = false;
                 // ---- Denoiser (RtDenoise.h): temporal + a-trous + upsample; replaces kRtTemporal when on.
                 stats_.rtDenoiseReason.clear();
-                if (rte->get("denoise") > 0.5f) {
+                if (rte->get("denoise") > 0.5f && !debugInstances) {
                     const int iterCap = quality_ >= PrismaQuality::High ? 5 : quality_ == PrismaQuality::Medium ? 3 : 2;
                     if (!rtDenoise_) rtDenoise_ = std::make_shared<RtDenoisePass>();
                     if (!rtDenoise_->init(dev)) stats_.rtDenoiseReason = rtDenoise_->lastError();
@@ -2433,7 +2437,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     v.denoiseValid = false;   // history goes stale while off
                 }
                 stats_.rtDenoise = denoised;
-                if (!denoised && rte->get("temporal") > 0.5f && program(kRtTemporal).valid()) {
+                if (!denoised && rte->get("temporal") > 0.5f && !debugInstances && program(kRtTemporal).valid()) {
                     const int next = 1 - v.current;
                     ExtraU x{};
                     fillExtra(x, plan.width, plan.height);
@@ -2452,7 +2456,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 const float maxRough = view.maxRoughness;
                 put(c.p0, std::clamp(rte->get("intensity"), 0.0f, 1.0f), maxRough, maxRough * 0.75f, view.fogDensity);
                 if (denoised) put(c.p1, 1.0f / float(w), 1.0f / float(h), 1.0f, 0);   // scene-size premultiplied image
-                else put(c.p1, 1.0f / float(plan.width), 1.0f / float(plan.height), 0, 0);
+                else put(c.p1, 1.0f / float(plan.width), 1.0f / float(plan.height), 0, debugInstances ? 1.0f : 0.0f);
                 const int before = stats_.passes;
                 draw(set, out, pipes_[kRtComposite], &c, sizeof c,
                      {{0, scene.tex}, {1, reflection}, {2, surfaceGBuffer_}, {3, specularWeight_},

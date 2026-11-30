@@ -241,6 +241,8 @@ std::vector<PrismaTypeDef> buildCatalog() {
         num("hitAoRadius", 0.0f, 0.0f, 20.0f, "AO ray length in world units; 0 = the ambientOcclusion effect's radius (1 without it)", "Радиус AO"),
         num("hitAoStrength", 0.5f, 0.0f, 4.0f, "AO strength at hits (0.5 matches ambientOcclusion intensity 1 in a lamp-lit room)", "Сила AO"),
         flag("lumaLights", true, "with LumaWeave active: its clustered lights also light the ray hits", "Свет LumaWeave в отражениях"),
+        flag("debugInstances", false, "diagnostics: reflected pixels show the debug colour of the TLAS row their ray hit "
+             "(renderbench rayTracing.instanceList debugColor; no denoiser / history)", "Отладка: инстансы в отражениях"),
         num("quality", 0.0f, 0.0f, 4.0f, "preset \"low\" | \"medium\" | \"high\" | \"ultra\" (JSON string; 0 custom, 1..4 in the editor): sets "
             "mode, resolution, roughness, samples, bounces, denoiser, shadow rays, glass and AO; keys written next to it win", "Качество (0 своё, 1-4)"),
         flag("adaptive", true, "quality governor: lowers bounces, denoiser, samples, resolution, roughness, shadow rays, then full -> "

@@ -51,7 +51,13 @@ else
   OUT="${RT_OUT:-$SRC/build/rt-reflections}"
   export AIVERSE_GFX="${AIVERSE_GFX:-vulkan}"
 fi
-BUILD="${RT_BUILD:-$OUT/renderbench-release}"   # RT_BUILD: reuse an existing build tree
+# Apple silicon: build arm64 even when cmake/the shell run under Rosetta (an Intel Homebrew cmake in
+# /usr/local otherwise produces x86_64 binaries: slow builds, slow CPU work such as STRATA cooks).
+ARCH=(); ARCH_SUFFIX=""
+if [ "$(uname)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+  ARCH=(-DCMAKE_OSX_ARCHITECTURES=arm64); ARCH_SUFFIX="-arm64"
+fi
+BUILD="${RT_BUILD:-$OUT/renderbench-release$ARCH_SUFFIX}"   # RT_BUILD: reuse an existing build tree
 CAP="$OUT/captures"
 mkdir -p "$OUT/tmp" "$CAP"
 export TMPDIR="$OUT/tmp"
@@ -62,7 +68,7 @@ echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) modes: $MODES"
 NINJA="$(command -v ninja 2>/dev/null || ls /opt/homebrew/bin/ninja /usr/local/bin/ninja 2>/dev/null | head -1)"
 GEN=(); [ -n "$NINJA" ] && GEN=(-G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA")
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then
-  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
+  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} ${ARCH[@]+"${ARCH[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
     -DAIVERSE_BUILD_TESTS=ON || exit 1
 fi
 cmake --build "$BUILD" --config Release --target aiverse_renderbench --parallel || exit 1

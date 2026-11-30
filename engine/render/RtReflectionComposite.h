@@ -59,7 +59,8 @@ inline const char* kRtTemporal = R"(
 // TEX2 = surface G-buffer, TEX3 = specular weight W, TEX4 = environment specular E, TEX5 = depth,
 // TEX6 = reflection aux (x hit distance, y roughness, z view distance).
 // p0 = (intensity, maxRoughness, roughness fade start, fog density of the model shader)
-// p1 = (1/reflection w, 1/reflection h, denoised: 1 = TEX1 is the scene-size premultiplied denoiser output, -)
+// p1 = (1/reflection w, 1/reflection h, denoised: 1 = TEX1 is the scene-size premultiplied denoiser output,
+//       debug: 1 = TEX1 holds instance debug colours, written unblended)
 inline const char* kRtComposite = R"(
     vec2 uv = TUV(s);
     vec4 color = TEX0(uv);
@@ -101,13 +102,19 @@ inline const char* kRtComposite = R"(
     if (conf <= 1e-4) RETURN(color);
     rgb /= conf;
     conf /= wsum;
+    if (p1.w > 0.5) RETURN(vec4(rgb, color.a));   // debug instance colours (rt/phantoms): shown as traced
     float fade = 1.0 - smoothstep(p0.z, p0.y, rough);
     float weight = clamp(conf * fade * p0.x, 0.0, 1.0);
     vec3 E = TEX4(uv).rgb;
     // The model shader fogs the pixel after adding E (mix with the fog colour by 1 - exp(-dist * density)):
     // the replaced term is scaled by the same transmittance (p0.w = fog density, 0 = no fog).
     float transmittance = p0.w > 0.0 ? exp(-vd * p0.w) : 1.0;
-    RETURN(vec4(max(color.rgb + (rgb * W.rgb - E) * (weight * transmittance), vec3(0.0)), color.a));
+    // Never remove more than the pixel holds (rt/phantoms): where the captured E exceeds the colour the model
+    // wrote (measured in the museum hall 4 mirror floor: E ~1.2x around box-probe reflections of bright LED
+    // strips), `color - E` went negative and the max(0) clamp left black "tubes" under every reflected strip.
+    // Consistent pixels (E <= colour) are unchanged.
+    float k = weight * transmittance;
+    RETURN(vec4(max(color.rgb - min(E, color.rgb) * k + rgb * W.rgb * k, vec3(0.0)), color.a));
 )";
 
 } // namespace aiverse::render::rtrefl

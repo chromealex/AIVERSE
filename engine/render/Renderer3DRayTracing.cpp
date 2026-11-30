@@ -291,6 +291,8 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             s.ownerRevision = m.geometryRevision;
             s.objectId = d.persistentId ? rtMix(d.persistentId, n) : 0;
             s.primitive = uint64_t(reinterpret_cast<uintptr_t>(&p));
+            s.node = int32_t(n);
+            s.origin = transient ? RtSourceOrigin::Registered : RtSourceOrigin::DrawModel;
             s.materialIndex = mi;
             const bool skinned = node.skin >= 0 && size_t(node.skin) < m.skins.size() && !p.jointPalette.empty();
             s.deformable = deformableStream || skinned || p.morphTargets > 0;
@@ -332,6 +334,7 @@ void Renderer3D::collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint
     RtSourceItem s;
     s.owner = &mesh;
     s.objectId = objectId;
+    s.origin = RtSourceOrigin::DrawMesh;
     s.primitive = (uint64_t(mesh.vb.id) << 32) | mesh.ib.id;
     s.ownerRevision = mesh.indexCount;
     auto& g = s.geometry;
@@ -458,6 +461,51 @@ void Renderer3D::releaseRayTracedReflections() {
 void Renderer3D::rayTracingDrawObjects(std::vector<rt::RtDrawObject>& out) const {
     out.clear();
     if (rtScene_) rtDrawObjectsFromScene(*rtScene_, out);
+}
+
+std::vector<Renderer3D::RtInstanceInfo> Renderer3D::rayTracingInstanceInfo() const {
+    std::vector<RtInstanceInfo> out;
+    if (!rtScene_) return out;
+    for (const RtInstanceRecord& r : rtScene_->instances()) {
+        RtInstanceInfo i;
+        i.row = r.userId;
+        i.objectId = r.objectId;
+        i.origin = rtSourceOriginName(r.origin);
+        i.mask = r.mask;
+        i.deforming = r.deforming;
+        i.transparent = (r.mask & gfx::kAccelMaskTransparent) != 0;
+        i.triangles = r.geometry.indexCount / 3;
+        if (r.vertexLayout == uint8_t(RtVertexLayout::Model) && r.owner &&
+            (r.origin == RtSourceOrigin::DrawModel || r.origin == RtSourceOrigin::Registered)) {
+            const Model& m = *static_cast<const Model*>(r.owner);   // drawn this frame: alive while the caller's models are
+            i.model = m.path;
+            if (r.node >= 0 && size_t(r.node) < m.nodes.size()) {
+                const Node& n = m.nodes[size_t(r.node)];
+                i.node = n.name;
+                if (n.mesh >= 0 && size_t(n.mesh) < m.meshes.size()) i.mesh = m.meshes[size_t(n.mesh)].name;
+            }
+            if (r.material) i.material = static_cast<const Material*>(r.material)->name;
+        } else {
+            i.model = r.vertexLayout == uint8_t(RtVertexLayout::Mesh) ? "(mesh)" : "";
+        }
+        // World bounds: the 8 corners of the object-space box through the row-major 3x4 transform.
+        if (r.hasBounds) {
+            float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+            for (int c = 0; c < 8; ++c) {
+                const float p[3] = {c & 1 ? r.boundsMax[0] : r.boundsMin[0], c & 2 ? r.boundsMax[1] : r.boundsMin[1],
+                                    c & 4 ? r.boundsMax[2] : r.boundsMin[2]};
+                for (int k = 0; k < 3; ++k) {
+                    const float w = r.transform[k * 4] * p[0] + r.transform[k * 4 + 1] * p[1] + r.transform[k * 4 + 2] * p[2] +
+                                    r.transform[k * 4 + 3];
+                    lo[k] = std::min(lo[k], w); hi[k] = std::max(hi[k], w);
+                }
+            }
+            std::memcpy(i.boundsMin, lo, sizeof lo);
+            std::memcpy(i.boundsMax, hi, sizeof hi);
+        }
+        out.push_back(std::move(i));
+    }
+    return out;
 }
 
 bool Renderer3D::publishRayTracedReflections(PostProcess* post) {

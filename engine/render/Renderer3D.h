@@ -1402,6 +1402,19 @@ public:
     // ---- RT material tables (RtMaterials.h) built from the RtScene of the last render(): one draw
     // object per TLAS instance, row = RtScene userId (TLAS custom index). Empty when the scene is off.
     void rayTracingDrawObjects(std::vector<rt::RtDrawObject>& out) const;
+    // Every TLAS instance of the last render() with its source (rt/phantoms diagnostics): row (TLAS custom index =
+    // RtScene userId; the RT debug views colour row r with rtDebugInstanceColor(r)), model path / node / mesh /
+    // material names, why it was added (RtSourceOrigin), mask and world bounds. Valid while the drawn models live.
+    struct RtInstanceInfo {
+        uint32_t row = 0;
+        uint64_t objectId = 0;
+        std::string origin, model, node, mesh, material;
+        uint8_t mask = 0;
+        bool deforming = false, transparent = false;
+        float boundsMin[3] = {0, 0, 0}, boundsMax[3] = {0, 0, 0};   // world, from the object-space source bounds
+        uint32_t triangles = 0;
+    };
+    std::vector<RtInstanceInfo> rayTracingInstanceInfo() const;
     // RT reflections (RtReflections.h): what the last render() published to the post chain.
     const RtFrameResources* rayTracingFrame() const { return rtFrame_.get(); }
     const rt::RtSceneTables* rayTracingTables() const { return rtTables_.get(); }

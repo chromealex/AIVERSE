@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -55,8 +56,9 @@ struct BenchStreaming {
         double prepareMs = 0, strataStageMs = 0;
     };
     struct Content {
-        std::string key, cell, id;
+        std::string key, cell, id, path;
         render::mat4 transform;
+        std::vector<render::mat4> nodeWorld;    // per-node override set by onModelPublished (switch rockers), empty: bind pose
         std::vector<ModelInstance> instances;   // entry "instances" (ModelInstances.h)
         bool geometry = false;
         uint64_t estimate = 0, bytes = 0, triangles = 0;
@@ -99,6 +101,10 @@ struct BenchStreaming {
     std::string lastTitle;
     double lastTitleAt = -1;
     scene::SceneStreamingCells cells;
+    // Host hooks for streamed models (owner thread): after a model is uploaded and before it is
+    // drawn, and when it is released (still alive, no longer drawn). Walk light switches use them.
+    std::function<void(Content&)> onModelPublished;
+    std::function<void(Content&)> onModelRetired;
     // Last member: its destructor may retire published keys through hooks that use the members above.
     scene::SceneResourceBackend backend{{.stagingBytes = size_t(4) << 30, .residentBytes = size_t(8) << 30,
                                          .maxConcurrent = 2, .maxEntries = 1024}};
@@ -199,7 +205,7 @@ struct BenchStreaming {
                 if(e.getBool("bake", true)) throw std::runtime_error("streaming: model " + id + " must be \"bake\": false (baked lighting is built at start)");
                 if(!streamedModelIds.insert(id).second) throw std::runtime_error("streaming: model " + id + " is in two cells");
                 Content item;
-                item.key = "model/" + id; item.cell = d.id; item.id = id;
+                item.key = "model/" + id; item.cell = d.id; item.id = id; item.path = e.getStr("path");
                 const render::float3 scale = e["scale"].isArray() ? v3(e["scale"], "scale")
                     : render::float3{float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1))};
                 item.transform = render::mat4::translate(e.has("translation") ? v3(e["translation"], "translation") : render::float3{}) * render::mat4::scale(scale);
@@ -400,6 +406,8 @@ struct BenchStreaming {
                     for(const auto& p : item.model->meshes[size_t(n.mesh)].primitives) item.triangles += p.indexCount / 3;
                 if(!render::uploadModel(*device, *item.model)) { error = "upload failed: " + device->lastError(); item.model.reset(); return false; }
                 item.bytes = render::estimateModelResident(*item.model).knownBytes();
+                item.nodeWorld.clear();
+                if(onModelPublished) onModelPublished(item);
             } else {
                 uint64_t bytes = 0, triangles = 0;
                 for(const auto& [f, m] : prepared->sources) {
@@ -418,7 +426,11 @@ struct BenchStreaming {
                 item.triangles = triangles;
                 item.scene = std::move(scene);
             }
-        } catch(const std::exception& e) { error = e.what(); item.model.reset(); item.scene.reset(); return false; }
+        } catch(const std::exception& e) {
+            error = e.what();
+            if(item.model && onModelRetired) onModelRetired(item);
+            item.model.reset(); item.scene.reset(); item.nodeWorld.clear(); return false;
+        }
         item.prepareMs = prepared->prepareMs;
         item.publishMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
         maxPublishMs = std::max(maxPublishMs, item.publishMs);
@@ -432,6 +444,8 @@ struct BenchStreaming {
         Content& item = it->second;
         Retired r;
         r.key = key; r.bytes = item.bytes;
+        if(item.model && onModelRetired) onModelRetired(item);
+        item.nodeWorld.clear();
         if(renderer) {
             if(item.model) renderer->invalidateModelCachesFor(item.model.get());
             if(item.scene) item.scene->detachRenderer(*renderer);
@@ -598,7 +612,7 @@ struct BenchStreaming {
     void draw(render::Renderer3D& r) {
         if(!enabled) return;
         for(auto& [key, item] : content) {
-            if(item.model) drawModelInstances(r, *item.model, item.transform, item.instances);
+            if(item.model) drawModelInstances(r, *item.model, item.transform, item.instances, &item.nodeWorld);
             // A geometry scene published per source part is drawn once its cell is resident (every
             // part published): no sculpture appears frames before the others.
             if(item.scene) {
