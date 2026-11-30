@@ -17,7 +17,7 @@
 #pragma once
 #include "VirtualTextureModelFeedback.h"
 #include "ModelVirtualTextureFallback.h"
-#include "TextureCache.h"
+#include "Model.h"
 #include "../gfx/VirtualTextureArchiveManifest.h"
 #include "../gfx/VirtualTextureFeedbackPass.h"
 #include "../gfx/VirtualTextureFileStreamer.h"
@@ -89,12 +89,13 @@ inline bool prepareModelVirtualTextureArchive(
     std::vector<std::vector<uint8_t>> pixels(sources.size());
     std::vector<gfx::VirtualTextureArchiveLayer> layers(sources.size());
     for (size_t i = 0; i < sources.size(); ++i) {
-        int w = 0, h = 0;
-        if (!decodeImage(bytes[i], w, h, pixels[i])) {
+        Image image;
+        if (!decodeImage(bytes[i], image) || image.rgba.empty()) {
             error = "cannot decode VT source " + sources[i].image;
             return false;
         }
-        layers[i] = {w, h, std::span<const uint8_t>(pixels[i].data(), pixels[i].size())};
+        pixels[i] = std::move(image.rgba);
+        layers[i] = {image.width, image.height, std::span<const uint8_t>(pixels[i].data(), pixels[i].size())};
         bytes[i] = {};
     }
     gfx::VirtualTextureArchivePackConfig pack;
