@@ -1,7 +1,7 @@
 #pragma once
 // Meshless screen-point compute. The renderer owns the already visible
 // LOD0/STRATA surface and all borrowed storage, shading and depth composition.
-#include "MacroScreenTiles.h"
+#include "MacroTileCapture.h"
 #include "RenderDeviceLifetime.h"
 #include <cstddef>
 #include <cstdint>
@@ -82,7 +82,27 @@ struct GpuScreenResolveSubmission {
     bool valid()const{return fence&&pixelCount&&validPixelResolveCount(samplesPerPixel)&&pixels.valid();}
 };
 
-// Explicit owner of optional point and coverage compute pipelines. No allocation
+struct alignas(16) GpuTileCaptureParams {
+    uint32_t viewport[4]{}; // viewport width/height, tile x/y
+    uint32_t tile[4]{}; // clipped width/height, rate, physical row zero is top
+};
+static_assert(sizeof(GpuTileCaptureParams)==32&&alignof(GpuTileCaptureParams)==16);
+
+struct GpuTileRasterCapture {
+    TileCaptureKey key{};
+    gfx::TextureHandle color{},metadata{};
+    // Producer must publish actual single-sample mip0 2D tile attachments.
+    // Orientation is explicit for both captures (readback is not involved).
+    bool rowZeroTop=true;
+};
+struct GpuTileCaptureSubmission {
+    TileCaptureKey key{};
+    uint32_t count=0;
+    gfx::BufferHandle samples{};
+    bool valid()const{return key.valid()&&count&&samples.valid();}
+};
+
+// Explicit owner of optional point, coverage and capture compute pipelines. No allocation
 // of a full point cloud and no synchronous readback. Host stages exact frontmost sample
 // records, owns Storage buffers, orders consumers and retains them to fence.
 // Use one shared budget per view; failures never authorize suppressing base.
@@ -94,6 +114,7 @@ public:
     ~GpuScreenEvaluator();
     bool init(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
     bool initResolve(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
+    bool initTileCapture(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
     // Within a GPU frame and outside render/compute passes. A successful
     // return means encoded, not completed or visible. Output only on success.
     bool dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& worldToClip,
@@ -115,6 +136,14 @@ public:
     bool dispatchResolveTile(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
                              gfx::BufferHandle samples,gfx::BufferHandle pixels,
                              GpuScreenBudget& budget,GpuScreenResolveSubmission& out);
+    // Gather borrowed, already rasterized same-ray tile attachments. The
+    // host must supply matching current frame/view provenance and retain all
+    // inputs/output until their real fence. No GPU wait or implicit allocation.
+    // Candidate is a fully published capture with missing lanes cleared.
+    bool dispatchTileCapture(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
+            const TileCaptureKey& current,const GpuTileRasterCapture& base,
+            const GpuTileRasterCapture& candidate,gfx::BufferHandle samples,
+            GpuScreenBudget& budget,GpuTileCaptureSubmission& out);
     // At a safe frame boundary after callers drop queued references. Does not
     // destroy borrowed buffers. False requires retaining owner and retrying.
     bool shutdown(gfx::Device& dev);
@@ -122,7 +151,7 @@ private:
     bool dispatchResolveParams(gfx::Device& dev,const GpuScreenResolveParams& params,
                                gfx::BufferHandle samples,gfx::BufferHandle pixels,
                                GpuScreenBudget& budget,GpuScreenResolveSubmission& out);
-    gfx::ComputeHandle pipeline_{},resolvePipeline_{};
+    gfx::ComputeHandle pipeline_{},resolvePipeline_{},capturePipeline_{};
     RenderDeviceLifetime::Lease lease_;
 };
 
