@@ -913,7 +913,10 @@ bool Prisma::macroRasterCompatible() const {
 }
 
 bool Prisma::preflightMacroRaster(const macro::RasterSamplingPlan& plan) {
-    if(!plan.active()||!program(kMacroBoxResolve).valid()||!composite(0).valid())return false;
+    if(!plan.active()||
+       std::find(hdrFailedSizes_.begin(),hdrFailedSizes_.end(),
+           std::pair<int,int>{int(plan.renderWidth),int(plan.renderHeight)})!=hdrFailedSizes_.end()||
+       !program(kMacroBoxResolve).valid()||!composite(0).valid())return false;
     Sized& cache=sized(int(plan.renderWidth),int(plan.renderHeight));
     const bool previousHdr=hdrFrame_;
     hdrFrame_=true;
