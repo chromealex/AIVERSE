@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <unordered_map>
+#include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -66,16 +68,39 @@ struct WalkHost {
         look.yaw=float(settings["yawDegrees"].toDouble(0))/360.0f;
         physics::SceneConfig config;config.gravity={0,-9.81f,0};
         world=std::make_unique<physics::Scene>(config);
-        physics::BodyDesc mesh;mesh.motion=physics::Motion::Static;mesh.shape=physics::ShapeKind::Mesh;
-        mesh.vertices.reserve(geometry.triangles.size()*3);mesh.indices.reserve(geometry.triangles.size()*3);
+        // The physics scene caps one static mesh at 65536 vertices / 131072 triangles, so the collision
+        // geometry is welded (shared corners) and split into as many static mesh bodies as needed.
+        constexpr size_t kChunkVertices=60000,kChunkTriangles=120000;
+        physics::BodyDesc mesh;
+        std::unordered_map<uint64_t,int32_t> weld;
+        size_t bodies=0;collisionTriangles=0;
+        const auto reset=[&]{mesh=physics::BodyDesc{};mesh.motion=physics::Motion::Static;mesh.shape=physics::ShapeKind::Mesh;weld.clear();};
+        const auto flush=[&]{
+            if(mesh.indices.empty())return;
+            if(world->create(mesh)==physics::kNoBody)
+                throw std::runtime_error("walk: collision mesh rejected ("+std::to_string(mesh.vertices.size())+" vertices, "+
+                                         std::to_string(mesh.indices.size()/3)+" triangles)");
+            ++bodies;reset();
+        };
+        const auto key=[](const render::float3& p){   // 1 mm grid: identical corners from adjacent triangles weld
+            const auto q=[](float v){return uint64_t(int64_t(std::llround(double(v)*1000.0))&0x1FFFFF);};
+            return q(p.x)|(q(p.y)<<21)|(q(p.z)<<42);
+        };
+        reset();
         for(const auto& t:geometry.triangles) {
             const render::float3 e1=t.b-t.a,e2=t.c-t.a,n=render::cross(e1,e2);
             if(render::dot(n,n)<1e-12f)continue;               // degenerate: Box3D rejects it
-            for(const auto& p:{t.a,t.b,t.c}){mesh.indices.push_back(int32_t(mesh.vertices.size()));mesh.vertices.push_back({p.x,p.y,p.z});}
+            if(mesh.vertices.size()+3>kChunkVertices||mesh.indices.size()/3+1>kChunkTriangles)flush();
+            for(const auto& p:{t.a,t.b,t.c}) {
+                const auto [it,added]=weld.try_emplace(key(p),int32_t(mesh.vertices.size()));
+                if(added)mesh.vertices.push_back({p.x,p.y,p.z});
+                mesh.indices.push_back(it->second);
+            }
+            ++collisionTriangles;
         }
-        collisionTriangles=mesh.indices.size()/3;
+        flush();
         if(collisionTriangles==0)throw std::runtime_error("walk: no collision geometry");
-        if(world->create(mesh)==physics::kNoBody)throw std::runtime_error("walk: collision mesh rejected");
+        std::fprintf(stderr,"walk: collision %zu triangles in %zu static mesh bodies\n",collisionTriangles,bodies);
         state.position={start.x,start.y,start.z};
         self=world->createCharacter(params,state.position);
         flyEye={start.x,start.y+eyeHeight,start.z};previousEye=flyEye;

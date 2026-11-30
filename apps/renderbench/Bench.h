@@ -46,6 +46,7 @@ struct Options {
     int warmup=90, samples=240, camera=-1;
     std::string readLightCache,writeLightCache;
     std::string tourPath; float tourStart=0;
+    std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
@@ -68,6 +69,7 @@ struct Options {
             else if(k=="--preview-seconds")o.previewSeconds=std::stof(v);else if(k=="--motion-speed")o.motionSpeed=std::stof(v);
             else if(k=="--sequence")o.captureSequence=v;else if(k=="--motion-yaw")o.motionYaw=std::stof(v);else if(k=="--freeze-time")o.freezeTime=std::stof(v);
             else if(k=="--video")o.videoDir=v;else if(k=="--video-fps")o.videoFps=std::stof(v);
+            else if(k=="--gfx"){if(v!="gl"&&v!="vulkan")throw std::runtime_error("--gfx: gl or vulkan");o.gfx=v;}
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
             else if(k=="--rt-scene")o.rtScene=v;else if(k=="--rt-debug")o.rtDebug=v;
             else if(k=="--rt-reflections")o.rtReflections=v;else if(k=="--rt-reflections-json")o.rtReflectionsJson=v;
@@ -295,11 +297,14 @@ struct Bench {
         }
         walkBar.help="Клик — обзор мышью · WASD · Shift бег · Space прыжок · F полёт · 1-4 время суток · E — выключатель / оружие · T рост дерева, [ ] стадии · L уровни LOD · G стриминг · Esc — отпустить мышь / выйти\n"
                      "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: switch / weapon · T: tree growth, [ ]: stages · L: LOD levels · G: streaming · Esc: release / quit";
+        // scene "walk.font" (content path, e.g. a font shipped next to a packaged scene), else the engine UI
+        // font of the build tree; ImGuiLayer falls back to engine/fonts/ui.ttf under the content root.
 #ifdef AIVERSE_BENCH_ENGINE_ASSETS
-        const std::string font=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
+        std::string font=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
 #else
-        const std::string font="engine/fonts/ui.ttf";
+        std::string font="engine/fonts/ui.ttf";
 #endif
+        if(const auto f=config["walk"].getStr("font");!f.empty())font=f;
         if(!walkBar.init(d,font))std::fprintf(stderr,"walk: control bar unavailable (%s); keys 1-4 still work\n",d.lastError().c_str());
         if(timeOfDay.takeChange())applyTimeOfDay(timeOfDay.now);
         timeOfDay.changed=false;
