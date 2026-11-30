@@ -95,46 +95,8 @@ if [ ! -d "$SCENE/terra" ]; then
   [ -d "$MAT/textures" ] && ARGS+=(--materials "$MAT/textures")
   "$VEG" "${ARGS[@]}" && cp -R "$EXPORT" "$SCENE/terra" || echo "TerraWeave export failed: the museum opens without the tree"
 fi
-"$PY" - "$SCENE" "$SRC" <<'PY'
-# Put the exported tree and grass into scene.json (largest oak-like broadleaf; all grass patches).
-import json, os, sys
-scene = sys.argv[1]; path = os.path.join(scene, "scene.json"); s = json.load(open(path))
-root = os.path.join(scene, "terra")
-models = [m for m in s["models"] if not m.get("id", "").startswith("terra")]
-if os.path.isdir(root):
-    files = sorted(f for f in os.listdir(root) if f.endswith((".gltf", ".glb")))
-    cat = {}
-    if os.path.exists(os.path.join(root, "catalog.json")):
-        cat = json.load(open(os.path.join(root, "catalog.json")))
-        print("terra catalog keys:", list(cat)[:12])
-    grass = [f for f in files if "grass" in f.lower()]
-    trees = [f for f in files if f not in grass]
-    pick = None
-    if True:
-        for entry in (cat.get("prototypes") or cat.get("trees") or []):
-            if isinstance(entry, dict) and str(entry.get("species", entry.get("kind", ""))).lower() in ("oak", "maple", "willow"):
-                pick = entry.get("file") or entry.get("model") or entry.get("path"); break
-    pick = pick or (trees[0] if trees else None)
-    print("terra files:", files[:40]); print("tree:", pick, "grass:", grass)
-    if pick:   # the mature oak is ~25 m wide: scale it to fit inside the ramp (radius 8 m)
-        models.append({"id": "terra-tree", "path": "terra/" + pick, "translation": [0, 0.3, 0], "scale": 0.58, "bake": False})
-        # Walk mode: the same oak grows, ages and dies from the bottom bar (apps/renderbench/WalkTree.h);
-        # its trunk and low limbs collide. Seed and species come from the exporter catalog.
-        entry = next((e for e in (cat.get("trees") or []) if isinstance(e, dict) and e.get("file") == pick), {})
-        s.setdefault("walk", {})["tree"] = {"asset": "terra/" + pick, "preset": str(entry.get("kind", "oak")),
-            "seed": str(entry.get("seed", "2718")), "scale": 0.58, "translation": [0, 0.3, 0],
-            "matureTicks": 100, "lifespanTicks": 400, "maxAgeTicks": 500, "ageTicks": 100, "steps": 28,
-            "ticksPerSecond": 25, "collider": {"minRadiusCm": 4, "maxLowestPointCm": 1200}}
-    offsets = {e["file"]: [e.get("xCm", 0) / 100, 0, e.get("zCm", 0) / 100] for e in cat.get("grass", []) if isinstance(e, dict)}
-    for g in grass:
-        models.append({"id": "terra-grass-" + g, "path": "terra/" + g, "translation": offsets.get(g, [0, 0, 0]), "bake": False})
-s["models"] = models
-# --walk bottom bar: morning/day/evening/night presets (keys 1-4), kept in demos/museum/time-of-day.json.
-s.setdefault("walk", {}).setdefault("timeOfDay", "../time-of-day.json")
-font = os.path.join(sys.argv[2], "engine", "assets", "fonts", "ui.ttf")   # Latin + Cyrillic for the walk bar
-if os.path.exists(font): s.setdefault("walk", {})["font"] = font
-json.dump(s, open(path, "w"), indent=1)
-PY
+# Put the exported tree and grass into scene.json; walk.timeOfDay and the walk-bar font.
+"$PY" "$SRC/tools/renderbench/museum_terra.py" "$SCENE" "$SRC"
 
 run_cam() { AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/scene.json" --profile full "$@"; }
 # Eye adaptation (postfx autoExposure) meters only with this flag; stills keep the fixed exposure.

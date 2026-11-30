@@ -404,7 +404,7 @@ void main() {
     ao = mix(1.0, texture(tex4, v_uv).r, m_pbr.w);
 #endif
     // SG_SURFACE
-#if defined(LUMAWEAVE_SURFACE)
+)" R"(#if defined(LUMAWEAVE_SURFACE)
     // Opt-in linear signed world normal from the SAME PBR shading path,
     // including tangent normal map and Shader Graph perturbations. W is
     // roughness; an independent depth pass rejects mismatched occluders.
@@ -1010,7 +1010,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #define s2 icbTextures.s2
 #define tex3 icbTextures.tex3
 #define s3 icbTextures.s3
-#define tex4 icbTextures.tex4
+)" R"(#define tex4 icbTextures.tex4
 #define s4 icbTextures.s4
 #define tex5 icbTextures.tex5
 #define s5 icbTextures.s5

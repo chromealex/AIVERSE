@@ -207,6 +207,11 @@ def build(hall, ctx):
     def mat_pos(k):
         v = mats[k][0]
         return [-v, top + 0.008, cu]
+    missing = [w["model"] for w in WEAPONS if not (Path(ctx.out) / w["model"]).is_file()]
+    if missing:
+        import sys
+        print(f"museum: {len(missing)} of {len(WEAPONS)} range weapon models not present ({', '.join(missing)}, "
+              "third-party, not in the repository): the range runs without them", file=sys.stderr)
     weapons = []
     for k, wpn in enumerate(WEAPONS):
         w = dict(wpn)

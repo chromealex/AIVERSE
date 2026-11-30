@@ -14,6 +14,7 @@ signs and plaques land in detail_range.gltf of the same cell).
 import json
 import math
 import os
+import sys
 
 import __main__ as show   # museum_showcase run as a script: its sign_texture() renders the panels
 
@@ -157,6 +158,9 @@ def build(hall, ctx):
     humans, portraits = [], []
     cu, cv = ARC_CENTRE
     packages = metahuman_packages()
+    if not packages:
+        print("museum: no MetaHuman packages (AIVERSE_MUSEUM_METAHUMANS unset or empty): "
+              "hall 6 portraits use VIVID procedural humans", file=sys.stderr)
     for k, (hid, title, caption, edit) in enumerate(PORTRAITS):
         a = math.radians(ARC_ANGLES[k])
         u, v = cu + ARC_RADIUS * math.sin(a), cv - ARC_RADIUS * math.cos(a)
@@ -194,6 +198,9 @@ def build(hall, ctx):
     half = hall["size"]["width"] / 2
     sign_lines = list(SIGN[1])
     clips = mocap_clips()
+    if not clips:
+        print("museum: no mocap clips (AIVERSE_MUSEUM_MOCAP unset or empty): "
+              "hall 6 walkers use the MotionWeave generated walk", file=sys.stderr)
     if clips:
         # The walkers move with real motion capture (credit required by the CMU database terms).
         sign_lines[-1] = "Справа: походка — захват движения, ретаргет MotionWeave."
