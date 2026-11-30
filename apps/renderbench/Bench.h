@@ -493,7 +493,7 @@ struct Bench {
                 walkEye=walk.flyEye;
                 report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
 #ifdef AIVERSE_BENCH_RANGE
-                range.initialize(d,config);
+                range.initialize(d,config,content.contentRoot);
 #endif
                 walk.attach(d,config["walk"],additions);
                 if(walk.tree.enabled)walkBar.extra=[this]{ImGui::Separator();walk.tree.drawControls();}; // tree timeline row
