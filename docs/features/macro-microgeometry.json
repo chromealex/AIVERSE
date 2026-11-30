@@ -17,9 +17,12 @@
     "docs/handoffs/macro-stage06-screen-points-2026-11-30.md",
     "docs/handoffs/macro-stage07-gpu-screen-2026-11-30.md",
     "docs/handoffs/macro-stage07b-native-gpu-2026-11-30.md",
+    "docs/handoffs/macro-stage08a-appearance-2026-11-30.md",
     "docs/macro.md",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
+    "engine/render/MacroAppearance.cpp",
+    "engine/render/MacroAppearance.h",
     "engine/render/MacroGpuScreen.cpp",
     "engine/render/MacroGpuScreen.h",
     "engine/render/MacroMaterial.h",
@@ -38,6 +41,7 @@
     "skills/catalog.json",
     "skills/visuals/aiverse-macro/SKILL.md",
     "tests/render/macro.cpp",
+    "tests/render/macro_appearance.cpp",
     "tests/render/macro_gpu_screen.cpp",
     "tests/render/macro_gpu_screen_native.cpp",
     "tests/render/macro_material.cpp",
@@ -55,7 +59,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 07 Metal/Vulkan compute source and bounded dispatch of borrowed visible-surface batches implemented. Renderer visibility producer, actual point rendering/depth composition and device acceptance pending.",
+      "note": "Stage 08A: material-space procedural colour reference added to scope; screen-point visibility/resolve and GPU appearance integration still pending.",
       "evidence": []
     },
     "architecture": {
