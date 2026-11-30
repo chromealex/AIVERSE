@@ -44,6 +44,44 @@ if (planView(p, view, plan)) {
 }
 ```
 
+## Material-driven virtual detail (design decision, not yet implemented)
+
+Ordinary mesh/STRATA assets remain the source geometry on disk. A material may
+opt in through a shared MACRO profile reference; an unannotated material follows
+the existing renderer path. Store the profile, seed, stable surface chart IDs,
+physical grain size/distribution, shape family, coverage, height range and map
+bindings, not explicit grains or a duplicate mesh. Profiles may be reused across
+many materials and instances. The host chooses whether instances share or vary seeds.
+
+At visible source patches, obtain position/normal/tangent and canonical material
+coordinates (UV with actual metres-per-UV metric, or stable object/surface-space
+mapping for terrain and planets). Resolve existing material textures and Texture
+Graph outputs through their owners. BaseColor determines linear grain tint;
+height determines displacement; density/masks determine presence and mixtures;
+roughness/metalness and optional shape channels affect appearance. Normal maps
+supply orientation/detail, not actual height. An RGB image alone cannot recover
+unique microscopic structure. Authored profiles or inferred, explicitly accepted
+presets are needed for physical scale and material semantics. Respect texture
+color space, transforms, mip/residency, material boundaries and UV seams.
+No camera/world-origin-dependent random seeds or automatic per-frame texture classification.
+
+Select an aggregate BRDF/base-surface response for subpixel grains, point/surfel
+representations for resolvable grains, and analytic volumes or instanced shared
+micro-meshes for close-up grains. Use projected physical diameter, per-view
+hysteresis, filtered stochastic transitions and global GPU time/memory/primitive
+budgets. Preserve coverage, energy and depth across LODs; the base surface
+continues to provide substrate, silhouette and collision, but must not duplicate
+explicit microgeometry shading. Preserve existing PBR, shadow, reflection and
+multiview contracts. Missing textures, disabled MACRO or unsupported platforms
+retain the ordinary material without holes.
+
+Generate only selected pages near visible surfaces (GPU preferred, bounded CPU
+fallback); use stable grain keys and optionally cache disposable pages in VRAM.
+Keep texture sampling and graph bindings in the existing renderer/texture
+residency owners. Start with rigid meshes and terrain; skinned/deforming meshes,
+planet chart seams, runtime material changes and physical ECS-driven dirty
+regions require explicit acceptance cases.
+
 ## Owners and milestones
 
 - MACRO: read-only material microgeometry, virtual page selection, render
