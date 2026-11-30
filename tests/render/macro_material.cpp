@@ -105,6 +105,18 @@ int main(){
     const auto old=result.heights;
     in.heightRgba=std::span<const uint8_t>(height.data(),height.size()-1);
     assert(!buildNormalHeightTile(in,result)&&result.heights==old);
+    MaterialProfile granular;granular.mode=MaterialMode::Granular;
+    Patch reliefPatch;reliefPatch.surfaceId=11;reliefPatch.sideCells=8;
+    assert(configureGranularPatch(granular,reliefPatch));
+    Grain base;assert(sampleGrain(reliefPatch,1,2,base));
+    MaterialGrainSample sample;
+    assert(sampleMaterialGrain(granular,reliefPatch,1,2,result,{.25f,.5f},sample)==GrainSampleStatus::Present);
+    assert(sample.grain.hash==base.hash&&near(sample.grain.localCentre.y,base.localCentre.y+in.maxDisplacementMetres));
+    granular.density=0;
+    assert(sampleMaterialGrain(granular,reliefPatch,1,2,result,{.25f,.5f},sample)==GrainSampleStatus::Absent);
+    granular.density=1;
+    reliefPatch.maxSurfaceDisplacementMetres=0;
+    assert(sampleMaterialGrain(granular,reliefPatch,1,2,result,{.25f,.5f},sample)==GrainSampleStatus::Invalid);
 
     MaterialProfile p;
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[0.3,0.2],"mode":"granular","maxDetail":2,"grain":{"seed":"18446744073709551615"}})"),-1,p));
@@ -132,7 +144,9 @@ int main(){
     Patch patch;patch.surfaceId=1;patch.sideCells=8;
     ViewConfig view;view.frustumCull=false;view.orthographic=true;view.pixelScale=30000;
     ViewPlan plan;
-    view.maxDetail=DetailLevel::Macro1;
+    Material material;material.macro.mode=MaterialMode::Normal;material.macro.maxDetail=1;
+    view=materialViewConfig(material,view);
+    assert(view.maxDetail==DetailLevel::Macro1);
     assert(planView(patch,view,plan)&&plan.regions.size()==1&&plan.regions[0].detailLevel()==DetailLevel::Macro1);
     view.maxDetail=DetailLevel::Macro2;
     assert(planView(patch,view,plan)&&plan.regions[0].detailLevel()==DetailLevel::Macro2);
