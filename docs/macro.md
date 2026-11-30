@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 06 meshless analytical cells and deep-zoom virtual points, CPU reference; no production renderer.
+Status: Stage 06B meshless deep-zoom and screen point reference; no production renderer.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -320,6 +320,50 @@ preserve the base depth/coverage when any backend cannot complete the work.
 Do not allocate a mesh per region or replace the source ModelDraw with another
 Model.
 
+## Stage 06B: screen-driven point density
+
+Owner requirement: distribute virtual points over the already selected LOD0
+or STRATA geometry, based on the actual framebuffer resolution. A single
+magnified triangle may cover millions of sampling sites. The screen density
+is not limited by the physical lattice page count, grain count or normal-map
+resolution. No replacement Model or triangle mesh, no world-wide point array.
+
+MacroScreen.h/.cpp provides:
+- ScreenConfig / ScreenGrid: constant-size descriptor, bounded by a configurable
+  sample count; defaults macro1 one per 2x2 pixels, macro2 one per pixel,
+  macro3 2x2 samples per pixel. Override with 1, 2 or 4 samples per axis.
+  Budget pressure reduces density over the whole view, never truncates the
+  last part of the screen. Zero budget keeps the base route.
+- screenLocation: random-access pixel/subpixel centre and clipped footprint
+  by linear invocation ID; supports odd extents and uint64 sample counts.
+- sampleProjectedTriangle: a CPU reference for perspective-correct position,
+  material UV, tangent frame, depth and position derivatives on one
+  already eye-plane-clipped triangle. Shared edges have one owner. Work
+  per invocation is constant even when source geometry extends far beyond
+  the viewport. The renderer is responsible for clipping and occlusion
+  against all geometry, not only MACRO-enabled materials.
+- makeScreenPoint: position and point footprint from the base sample,
+  existing material normal and optional signed relief. The renderer must
+  resolve the actual displaced depth and coverage. Screen samples are
+  transient; canonical material coordinates and virtual grain IDs remain
+  separate from pixel coordinates and camera history.
+
+At 3840x2160 and 2x2 samples/pixel, the logical dispatch has 33,177,600
+sites; 7680x4320 has 132,710,400. These are potential evaluation sites,
+not verified GPU throughput or persistent particles. The default 64 Mi
+sample cap reduces the latter to one sample per pixel; the caller can
+raise the cap if the device's measured time/memory budget permits.
+No full-size point buffer is needed for the grid itself. The production
+path should generate/evaluate samples in compute or shader invocations,
+tile/bin only where necessary and avoid CPU enumeration. The CPU reference
+uses double screen interpolation and rebased float positions; extreme
+world-scale precision still requires local origins. Grain-local double
+precision in MacroVirtualPoints is complementary, not a second draw.
+
+Pending: actual renderer visibility/material/UV handoff from LOD0/STRATA,
+GPU execution, per-material quality gating in the pass, analytic depth,
+coverage and temporal stability, device benchmarks and real captures.
+
 ## Owners and milestones
 
 - MACRO: read-only material microgeometry, virtual page selection, render
@@ -344,8 +388,13 @@ mobile/web fallback, examples, real device captures and performance evidence.
 
 Focused CPU tests on a compatible configured KINGSTON build:
 ```sh
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points)$' --output-on-failure
+cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests aiverse_macro_screen_tests
+ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen) --output-on-failure
+python3 tools/skills/catalog.py check
+```
+Tests not run in this stage. No GPU/backend/frame or merged-tree gate has run.
+See docs/features/macro-microgeometry.json for evidence status.
+ --output-on-failure
 python3 tools/skills/catalog.py check
 ```
 Tests not run in this stage. No GPU/backend/frame or merged-tree gate has run.
