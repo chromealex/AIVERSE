@@ -97,22 +97,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 15C1 in progress: sparse adaptive tile plan and rectangular stamped resolve in existing GPU Screen; live visibility producer/scene integration pending.",
+      "note": "Stage 15C1 sparse host-demand tile scheduler, exact global site addressing and rectangular CPU/Metal/Vulkan source resolve through existing GpuScreenEvaluator implemented. Actual Renderer3D/STRATA visibility producer and live composition pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Stage 15C1 plans bounded sparse demands, stable clipped tile IDs, whole-tile 4/16-sample admission, exact global sample addresses and one existing CPU/GPU resolver. No full-frame cloud, no mixed-depth publication.",
+      "note": "32x32 clipped nonoverlapping tiles, bounded demands/jobs, deterministic merged priority and rate, whole tile 4/16-sample admission, exact per-rate global IDs. Existing resolve records, device lease, borrowed buffers and shared budgets; 32-byte resolve params with rowPixels and viewportHeight. No mixed depth or full-frame point storage.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "MacroRasterSampling.h planRasterSampling and RasterSamplingPlan; Prisma::setMacroRasterSampling, macroRasterSamplingActive and diagnostics in PrismaStats; AIVERSE_MACRO_SSAA=2/4 opt-in. Full native compile NOT RUN.",
+      "note": "MacroScreenTiles.h: ScreenTile, ScreenTileDemand, ScreenTilePlan, planScreenTiles, makeTileScreenGrid, screenTilePixelId, screenTileSampleId, resolveScreenTilePixelAt; makeGpuScreenTileResolveParams and GpuScreenEvaluator::dispatchResolveTile. Full native compile NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Stage 15B opt-in and constraints documented in existing aiverse-macro skill; catalog check/generate/audit NOT RUN.",
+      "note": "Stage 15C1 recipe updated in aiverse-macro; catalog check/generate/audit NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -142,12 +142,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Integer 4/2/1 rate selected with hard 8192-axis and 16,777,216 raster-site caps. Whole-view baseline can be expensive; caps do not guarantee total VRAM or frame time. No measured native performance.",
+      "note": "Bounded O(D log D) sparse tile planning, at most 65536 demands and 2048 jobs; 16384 input records and 1024 output records maximum per tile; same existing shared sample/dispatch budget. Isolated randomized test checks admission/addresses, not GPU timing. Actual frame time and memory evidence pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Isolated exact GLSL box body 307 bytes FNV-1a 1676503449 compiled and executed on Mesa llvmpipe GL 4.5 with GLSL 330 core fragment harness; 135280 HDR RGBA pixel groups matched exactly for 2x/4x, both target orientations and odd extents. Integrated renderer/PRISMA and hardware Metal/Vulkan/GL33 NOT RUN. Independent second harness: exact 307-byte GLSL box body compiled and rendered to RGBA16F with Mesa llvmpipe GLSL 330 and ES 300, 20 cases and 94824 output pixels per profile, 189648 total, exact RGBA match including HDR values and both orientations. Added opt-in Metal raster acceptance fixture, NOT RUN.",
+      "note": "Exact Stage 15C1 Vulkan compute source 3671 bytes FNV-1a 378653332 compiled and executed after binding-only adaptation on Mesa llvmpipe GL 4.5: 6150 resolved pixel records byte-for-byte matched C++ reference, 8 cases including clipped odd-size tiles and max uint32 global site, excess workgroup guard preserved. Native Metal/Vulkan RHI and full build NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -167,17 +167,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact MacroRasterSampling.h (1894 bytes FNV-1a 1425580800) compiled with clang++ C++20 warnings-as-errors; 200000 deterministic plan checks plus invalid/maximum integer extents PASS. Isolated GLSL box resolve 135280 pixel groups PASS. Added macro_screen planner fixtures. Full repository CTest and scene acceptance NOT RUN. Independent exact header harness: 200480 plans PASS (192406 native, 7111 rate 2, 963 rate 4), including boundary combinations. Independent RGBA16F GLSL330/GLES300 box execution: 189648 exact output pixels PASS. Existing prisma_compositor_metal fixture now has AIVERSE_MACRO_SSAA_GPU opt-in for native/2x/4x/budget fallback, real depth-tested raster pattern and asynchronous output readback; native execution NOT RUN.",
+      "note": "Exact MacroScreenTiles.h (6617 bytes FNV-1a 1749011250) compiled with clang++ C++20 warnings-as-errors using isolated grid stub and exact prior resolve core. PASS 10000 randomized plans, 216411 selected jobs, 865644 global address checks, 61500 tile resolve lanes. Mesa GL compute 6150 pixel records exact byte parity. Added CPU, recording RHI and optional native tile fixtures. Repository CTest NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 15B handoff records code, isolated evidence, main ancestry check, whole-view design decision and local tiled producer blockers. Additional Stage 15B native fixture and independent isolated verification recorded.",
+      "note": "Stage 15C1 separate handoff documents changes, isolated evidence, current main ancestry and remaining live producer/scene integration.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 15B native/env request, budgets, compatibility, colour/depth ownership and limitations documented in docs/macro.md, docs/prisma.md and registered skill.",
+      "note": "Stage 15C1 sparse scheduler, rate-specific global site identity, rectangular resolve and limitations documented in docs/macro.md and skill.",
       "evidence": []
     },
     "publishing": {
