@@ -14,6 +14,9 @@ inline bool heightReliefMaterialEnabled(const Material& m) noexcept {
     return heightReliefProfileEnabled(m.macro)&&
         (m.macro.mode==MaterialMode::NormalHeight||m.macroDerivedHeightTex>=0);
 }
+inline bool fusedMacroMaterialEnabled(const Material& m) noexcept {
+    return appearanceEnabled(m.macro)||analyticSurfaceEnabled(m.macro)||heightReliefMaterialEnabled(m);
+}
 inline int heightReliefImageIndex(const Material& m) noexcept {
     return m.macro.mode==MaterialMode::Normal?m.macroDerivedHeightTex:m.macro.heightTex;
 }
