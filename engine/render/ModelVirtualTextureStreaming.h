@@ -94,6 +94,13 @@ inline bool prepareModelVirtualTextureArchive(
             error = "cannot decode VT source " + sources[i].image;
             return false;
         }
+        const int interior = settings.pageSize - 2 * settings.gutter;
+        if (interior < 1 || image.width % interior || image.height % interior) {
+            // The model VT sampler maps uv over whole pages: a partial last page column/row would be sampled
+            // past the image (clamped gutter streaks). Pick pageSize = 2 x gutter + a divisor of the size.
+            error = "VT source " + sources[i].image + " is not a multiple of the page interior (pageSize - 2 x gutter)";
+            return false;
+        }
         pixels[i] = std::move(image.rgba);
         layers[i] = {image.width, image.height, std::span<const uint8_t>(pixels[i].data(), pixels[i].size())};
         bytes[i] = {};

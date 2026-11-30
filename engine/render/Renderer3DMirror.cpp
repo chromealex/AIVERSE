@@ -55,6 +55,9 @@ void Renderer3D::shutdownPlanarMirrors() {
     retireRenderTargets(mirrorColor_, mirrorDepth_);
     mirrorColor_ = mirrorDepth_ = {};
     mirrorW_ = mirrorH_ = 0;
+    retireRenderTargets(mirrorSky_, mirrorSkyDepth_);
+    mirrorSky_ = mirrorSkyDepth_ = {};
+    mirrorSkyW_ = mirrorSkyH_ = 0;
     mirrorReady_ = false;
     if (mirrorPipe_.valid()) dev_->destroyPipeline(mirrorPipe_);
     if (mirrorShader_.valid()) dev_->destroyShader(mirrorShader_);
@@ -195,6 +198,29 @@ void Renderer3D::renderPlanarMirrors() {
     dev_->setScissor({});
     dev_->endPass();
 
+    // Outdoors the reflection shows the post chain's sky (physical atmosphere and clouds), not the flat clear
+    // colour: composited where the mirrored view saw nothing (roof puddles, wet streets, lakes of any game).
+    mirrorSkyDrawn_ = false;
+    if (post_ && hdrFrame_) {
+        if (!mirrorSky_.valid() || !mirrorSkyDepth_.valid() || w != mirrorSkyW_ || h != mirrorSkyH_) {
+            retireRenderTargets(mirrorSky_, mirrorSkyDepth_);
+            gfx::TextureDesc td;
+            td.width = w; td.height = h; td.renderTarget = true; td.filter = gfx::Filter::Linear;
+            td.format = gfx::PixelFormat::RGBA16F; td.label = "planar mirror sky";
+            mirrorSky_ = dev_->createTexture(td);
+            gfx::TextureDesc dd = td; dd.format = gfx::PixelFormat::Depth; dd.filter = gfx::Filter::Nearest; dd.label = "planar mirror sky depth";
+            mirrorSkyDepth_ = mirrorSky_.valid() ? dev_->createTexture(dd) : gfx::TextureHandle{};
+            mirrorSkyW_ = w; mirrorSkyH_ = h;
+        }
+        if (mirrorSky_.valid() && mirrorSkyDepth_.valid()) {
+            PostFrame view;
+            view.viewProj = viewProj_; view.cameraPos = camPos_; view.lighting = lighting;
+            view.width = w; view.height = h;
+            view.depthNear = cam_.zNear; view.depthFar = cam_.zFar;
+            mirrorSkyDrawn_ = post_->drawSkyInto(*dev_, view, mirrorColor_, mirrorDepth_, mirrorSky_, mirrorSkyDepth_);
+        }
+    }
+
     viewProj_ = savedVP; invViewProj_ = savedInv; camPos_ = savedCam; ssrThisFrame_ = savedSsr;
     mirrorReady_ = true;
     mirrorStats_.active = best;
@@ -229,7 +255,7 @@ void Renderer3D::drawPlanarMirrorSurface() {
     u.normal[0] = n.x; u.normal[1] = n.y; u.normal[2] = n.z;
     dev_->setPipeline(mirrorPipe_);
     dev_->setUniforms(0, &u, sizeof u);
-    dev_->setTexture(0, mirrorColor_);
+    dev_->setTexture(0, mirrorSkyDrawn_ ? mirrorSky_ : mirrorColor_);
     dev_->setTexture(1, masked ? m.maskTexture : white_);
     dev_->setVertexBuffer(mirrorVB_);
     dev_->draw(6);

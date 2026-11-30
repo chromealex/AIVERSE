@@ -183,6 +183,13 @@ public:
     // True while the post chain resolves the final HDR colour temporally (canonical temporal resolve):
     // stochastic screen-space terms (SSR ray offsets) may then vary per frame and be averaged.
     virtual bool temporalColorResolve() const { return false; }
+    // Optional sky for an auxiliary view (planar mirrors outdoors): composite the post chain's own sky
+    // (PRISMA physical sky: atmosphere, clouds, sun) over `sceneColor` where `sceneDepth` is empty, into
+    // `target` (same size; scratchDepth = a depth target of that size). `view` describes that view.
+    virtual bool drawSkyInto(gfx::Device& dev, const PostFrame& view, gfx::TextureHandle sceneColor,
+                             gfx::TextureHandle sceneDepth, gfx::TextureHandle target, gfx::TextureHandle scratchDepth) {
+        (void)dev; (void)view; (void)sceneColor; (void)sceneDepth; (void)target; (void)scratchDepth; return false;
+    }
     virtual bool wantsMaterialReceiverPass() const { return false; }
     virtual gfx::PassDesc materialReceiverPass(int,int) { return {}; }
     virtual void materialReceiverPublished(gfx::TextureHandle,int,int) {}
@@ -2162,7 +2169,9 @@ private:
     // planar mirrors
     std::vector<PlanarMirror> planarMirrors_;
     PlanarMirrorStats mirrorStats_;
-    gfx::TextureHandle mirrorColor_{}, mirrorDepth_{};
+    gfx::TextureHandle mirrorColor_{}, mirrorDepth_{}, mirrorSky_{}, mirrorSkyDepth_{};   // sky: post chain sky over the reflection
+    bool mirrorSkyDrawn_ = false;
+    int mirrorSkyW_ = 0, mirrorSkyH_ = 0;
     int mirrorW_ = 0, mirrorH_ = 0;
     bool mirrorLinear_ = false, mirrorReady_ = false, planarMirrorPass_ = false, mirrorInitTried_ = false;
     gfx::ShaderHandle mirrorShader_{};

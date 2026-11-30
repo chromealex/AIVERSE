@@ -8,6 +8,7 @@
 // Every effect has GLSL + MSL code (PrismaShaders.h, one body for both) and runs per quality tier
 // (PrismaQuality, PrismaData plans). RGBA16F on capable High-tier devices, RGBA8 fallback; no compute.
 #pragma once
+#include <chrono>
 #include <array>
 #include <span>
 #include <functional>
@@ -478,6 +479,14 @@ public:
     // The authored "screenSpaceReflections" effect (enabled, intensity > 0) also tunes the forward SSR.
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override;
     bool temporalColorResolve() const override { return canonicalTemporalRequested(); }
+    bool drawSkyInto(gfx::Device& dev, const PostFrame& view, gfx::TextureHandle sceneColor, gfx::TextureHandle sceneDepth,
+                     gfx::TextureHandle target, gfx::TextureHandle scratchDepth) override {
+        if (!skySettings_.enabled || !hdrFrame_ || !triangle_.valid()) return false;
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (skyEpoch_ < 0) skyEpoch_ = now;
+        return sky_.draw(dev, view, skySettings_, int(quality_), skyTime_ >= 0 ? skyTime_ : now - skyEpoch_,
+                         sceneColor, sceneDepth, target, scratchDepth, triangle_, skyAdvection_ ? &skyDisplacement_ : nullptr);
+    }
     // Shared surface G-buffer (SurfaceGBuffer.h): requested while an active screenSpaceReflections
     // effect sets surfaceGBuffer = 1 on an HDR frame; then SSR takes normal/roughness/metallic from it
     // (pixels without a model surface keep the depth-reconstructed normal).

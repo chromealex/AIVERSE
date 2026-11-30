@@ -1252,7 +1252,9 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         # pages driven by GPU feedback; only a 128 px fallback stays resident. Packed once into scene/.cache/vt.
         "terra": terra_recipe(),
         "virtualTextures": {"materials": [{"material": "TeakVeneer", "image": "textures/veneer_albedo.png"}],
-                            "pageSize": 128, "gutter": 4, "physicalPages": 256, "fallbackMaxDimension": 128},
+                            # 136 = 128 px interior + 2 x 4 gutter: the 2048 x 4096 leaves are exactly 16 x 32 pages (an
+                            # interior that does not divide the image left a padded last column: streaked bars).
+                            "pageSize": 136, "gutter": 4, "physicalPages": 256, "fallbackMaxDimension": 128},
         # Local box-projected reflection probes (engine ReflectionProbe), baked after load and after a
         # time-of-day change: SSR misses fall back to the room instead of the sky hemisphere.
         "reflectionProbes": reflection_probes(halls),
