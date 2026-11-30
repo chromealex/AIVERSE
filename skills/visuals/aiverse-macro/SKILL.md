@@ -266,6 +266,33 @@ fallback. Do not retain source slots or GPU handles past the view.
 Production PBR/metadata binding and scratch ownership remain pending;
 a recorded command is not proof of actual visibility or GPU completion.
 
+### Stage 15C3c2 — experimental renderer-owned PBR replay
+
+Call `Renderer3D::enableMacroLocalTiles` after beginScene, or use
+`AIVERSE_MACRO_LOCAL_TILES=1` with active PRISMA and a live GPU-device
+lease. The default route is unchanged. The PBR tile permutation reserves
+U7 (Metal buffer 8) for clip crop, original physical screen coordinates,
+and exact owner low/high words. Preserve full-view projection for
+shading/analytic rays. Native centre uses the original recorded mode,
+base disables depth relief, candidate publishes a complete hit only.
+Use checked pipeline and indexed encode status; missing state rejects
+the whole scratch tile. GPU single and STRATA use original indirect
+arguments. Do not retry with a different LOD or approximate occluder.
+
+Scratch colour/metadata are homogeneous single-sample RGBA32F,
+native scene remains storage-capable RGBA16F owned by PRISMA.
+Metal/Vulkan now have explicit FP32 raster target support; Vulkan
+validates RGBA16F render+storage usage. The bounded renderer scratch
+pool uses eight slots and actual backend completion, not CPU frame
+serials. Partial failures retain allocations until their real fence.
+No CPU wait during rendering; do not reuse an in-flight slot.
+Inspect per-view encoded/failed/scratch stats and replay blockers.
+Current automatic path requires compatible rigid built-in model-only
+opaque scenes; unknown mesh/terrain/custom, ICB, palette, deformed,
+graph/VT/GI/SSR/MRT remain native fallback. Native depth equality,
+hardware image acceptance, temporal/edge behaviour and broader scene
+support are still gates; never describe source integration as proof.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
