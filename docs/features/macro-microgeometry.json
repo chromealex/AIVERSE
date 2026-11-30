@@ -10,6 +10,7 @@
     "docs/features/macro-microgeometry.json",
     "docs/handoffs/macro-stage01-2026-11-30.md",
     "docs/handoffs/macro-stage02-material-contract-2026-11-30.md",
+    "docs/handoffs/macro-stage03-detail-levels-2026-11-30.md",
     "docs/macro.md",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
@@ -27,17 +28,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1 reference CPU source and CTest are committed; no renderer path. Material-driven Stage 2 is a documented design, not implemented.",
+      "note": "CPU reference includes canonical macro1/2/3 naming and region accessor. Actual GPU rendering, material integration and transitions remain pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Material-driven opt-in, canonical metric charts, surface ownership, scene budgets and fallback contract documented; integration verification pending.",
+      "note": "Canonical ladder is macro3 -> macro2 -> macro1 -> lod0 -> lod1 -> ... or strata; base and microgeometry tiers are independent. Integration verification pending.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Reference header and in-tree CMake target committed; native consumer compile pending.",
+      "note": "DetailLevel, referenceDetailLevel, detailLevelName and Region::detailLevel available in reference header; compile verification pending.",
       "evidence": []
     },
     "skill": {
@@ -97,12 +98,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CTest source committed; no executable tests run; no engine checkout or Metal device.",
+      "note": "Added compile-time assertions of canonical tier mappings and names; tests not executed.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 01 and material-contract handoff committed; actual acceptance pending.",
+      "note": "Stage 03 naming handoff added; acceptance pending.",
       "evidence": []
     },
     "documentation": {
