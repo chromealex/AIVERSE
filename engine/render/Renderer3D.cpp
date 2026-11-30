@@ -626,6 +626,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
     macroTileDemandCollector_.clear(); // never carry another view's demands
+    macroSelectedCommands_.clear();
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
@@ -678,6 +679,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();
+    macroSelectedCommands_.clear();
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
@@ -2428,7 +2430,16 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         const bool legacySsr=traceActive() && it.specular>=0.85f && !(it.flags & kDrawUnlit);
         if(it.color.w<0.99f && (nereidOptics || legacySsr)){capture=true;break;}
     }
+    // Record only the actual main opaque encoder, not preparation or
+    // auxiliary cameras. Opaque extension draws need their own exact replay
+    // contract; until then an incomplete source inventory cannot composite.
+    if(macroOpaqueTilePass_&&post_&&hdrFrame_&&mainPass.colorTarget.valid()&&
+       post_->macroTileCompositionTarget()==mainPass.colorTarget){
+        macroSelectedCommands_.begin();
+        if(!customOpaque_.empty())macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);
+    }
     if(capture)capture=beginSceneCapture(sw,sh);
+    if(capture)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SceneCapture);
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
     for (auto& fn : customOpaque_) fn(*dev_);
@@ -2480,6 +2491,15 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         dev_->setIndexBuffer(it.mesh->ib);
         const uint32_t drawCount=it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount;
         dev_->drawIndexed(drawCount,it.waterFirstIndex);
+        if(macroSelectedCommands_.active()&&it.color.w>=.99f){
+            macro::SelectedOpaqueCommand cmd;
+            cmd.kind=macro::SelectedOpaqueKind::Mesh;
+            cmd.sourceSlot=uint32_t(&it-items_.data());
+            cmd.owner=macro::selectedOpaqueOwner(true,cmd.sourceSlot);
+            cmd.pipeline=litPipe_;cmd.vertex=it.mesh->vb;cmd.index=it.mesh->ib;
+            cmd.cpu={drawCount,1,it.waterFirstIndex,0,0};
+            macroSelectedCommands_.append(cmd);
+        }
         ++drawCalls_;
         // drawItem is only used by the current camera's colour pass.
         profile_.cameraMeshTriangles += uint64_t(it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount) / 3;
@@ -2498,13 +2518,19 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // capture target instead, Metal showed an upside-down copy of the room over the frame (museum hall 6).
     const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
     const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
+    if(gbufferPass)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SurfaceMrt);
     renderModels(1);
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
     modelSubmissionMainEncoded_=true;
     profile_.cameraModelTriangles += uint32_t(profile_.triangles[1] - opaqueStart);
-    if (!sceneSelectionOutline_) renderModels(3); // legacy game outline; editor uses a depth-tested mask
+    if (!sceneSelectionOutline_) {
+        if(macroSelectedCommands_.active()&&std::any_of(modelItems_.begin(),modelItems_.end(),
+                [](const ModelItem& item){return item.inView&&item.outline.w>0.f;}))
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Outline);
+        renderModels(3); // legacy game outline; editor uses a depth-tested mask
+    }
     if (capture) {
         endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
@@ -2516,14 +2542,18 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             if (shadedGbuffer) endSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
         }
     }
+    if(macroSelectedCommands_.active()&&mirrorReady_&&mirrorStats_.active>=0&&
+       size_t(mirrorStats_.active)<planarMirrors_.size()&&mirrorPipe_.valid())
+        macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
+    const bool macroCommandsComplete=macroSelectedCommands_.seal();
     // Close only the actual final opaque pass. Never touch a swapchain/LDR
     // target, a shadow/SSR capture, or the whole-view SSAA path. The post
     // owner must explicitly publish this same storage-capable scene texture.
     auto macroPass=std::move(macroOpaqueTilePass_);macroOpaqueTilePass_={};
     const uint64_t macroBudget=std::exchange(macroOpaqueTileSampleBudget_,0);
     const uint32_t macroJobs=std::exchange(macroOpaqueTileMaxJobs_,0);
-    if(macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
+    if(macroCommandsComplete&&macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
        post_->macroTileCompositionTarget()==mainPass.colorTarget){
         macro::ScreenTilePlan plan;
@@ -2534,7 +2564,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             const uint64_t epoch=nextMacroViewEpoch.fetch_add(1,std::memory_order_relaxed);
             if(epoch){
                 const MacroOpaqueTileContext context{fence,epoch,mainPass.colorTarget,mainPass.depthTarget,
-                    viewProj_,clipDepthZeroToOne(),plan};
+                    viewProj_,clipDepthZeroToOne(),plan,macroSelectedCommands_.commands()};
                 dev_->endPass();
                 macroPass(*dev_,context); // producer must close its own encoders
                 auto resume=mainPass;
