@@ -969,16 +969,22 @@ def build(with_strata=True):
 
 
 def ground_snapshot():
-    """Authoring snapshot for aiverse_terraweave_vegetation: a flat 9 x 9 m bed at y = 0.30."""
-    step, cols = 50, 19                       # cm
+    """Authoring snapshot for aiverse_terraweave_vegetation: a flat 9 x 9 m bed at y = 0.30.
+    The grass must stay inside the planter (soil radius 4.30 m, see museum_arch.planter): blade roots
+    spread up to the tuft radius (24 cm) from a tuft centre and the tips sweep and lean up to ~35 cm
+    outwards, and the cover field is interpolated bilinearly between grid points. So tuft centres end
+    at `edge` (cover 0 beyond it on a 25 cm grid; interpolation adds up to one step)."""
+    step, cols = 25, 37                       # cm
     origin = -450
+    soil, tuft, sweep = 430, 24, 35
+    edge = soil - tuft - sweep - step - 10    # 336 cm: last grid point with non-zero cover
     heights, cover = [], []
     for r in range(cols):
         for c in range(cols):
             x, z = origin + c * step, origin + r * step
             heights.append(30)
             d = math.hypot(x, z)
-            cover.append(0 if d > 415 else (1000 if d > 70 else 300))
+            cover.append(0 if d > edge else (1000 if d > 70 else 300))
     patches = []
     for px in range(3):
         for pz in range(3):
