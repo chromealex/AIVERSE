@@ -27,7 +27,9 @@ public:
     std::vector<std::pair<uint32_t,uint32_t>> drawRanges;
     GeometryClipmapDrawUniforms current{};
     TerrainControlPbrUniforms materialUniforms{};
-    std::array<TextureHandle,13> boundTextures{};
+    std::array<TextureHandle,14> boundTextures{};
+    TerrainControlFarUniforms farUniforms{};
+    int textureSlotLimit=16;
     TerrainControlVirtualUniforms virtualUniforms{};
     TextureReadFn pendingFeedback;
     uint64_t feedbackTargets=0;
@@ -42,6 +44,7 @@ public:
     bool waitForResourceIdle()override{++idleWaits;return false;}
     bool canUpdateSharedBuffers()const override{return fence&&!pass;}
     bool supports(PixelFormat)const override{return true;}
+    int maxFragmentTextureSlots()const override{return textureSlotLimit;}
     bool supportsTextureDimension(TextureDimension)const override{return true;}
     BufferHandle createBuffer(const BufferDesc& d)override{
         require(!pass&&d.data&&d.size&&d.usage==Usage::Immutable,"immutable buffer creation");
@@ -80,7 +83,8 @@ public:
     }
     void destroyTexture(TextureHandle h)override{textures.erase(h.id);}
     ShaderHandle createShader(const ShaderDesc& d)override{
-        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==13),"shader sources");
+        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==8||
+                 d.textureSlots==13||d.textureSlots==14),"shader sources");
         shaders.insert(next);return {next++};
     }
     void destroyShader(ShaderHandle h)override{shaders.erase(h.id);}
@@ -129,6 +133,7 @@ public:
         require(pass,"uniform in pass");
         if(slot==2){require(size==sizeof materialUniforms,"material U2 ABI");std::memcpy(&materialUniforms,bytes,size);++materialUniformWrites;}
         else if(slot==3){require(size==sizeof virtualUniforms,"VT U3 ABI");std::memcpy(&virtualUniforms,bytes,size);}
+        else if(slot==4){require(size==sizeof farUniforms,"far control U4 ABI");std::memcpy(&farUniforms,bytes,size);}
         else {require(slot==0&&size==sizeof current,"uniform ABI");std::memcpy(&current,bytes,size);}
     }
     void draw(uint32_t,uint32_t)override{throw std::runtime_error("unexpected nonindexed draw");}
@@ -313,9 +318,10 @@ struct PbrFixture {
     Fixture geometry;
     std::shared_ptr<TerrainControlAtlasPool> atlas=std::make_shared<TerrainControlAtlasPool>(8,2);
     std::shared_ptr<TerrainControlPhasePool> phase=std::make_shared<TerrainControlPhasePool>(2);
+    std::shared_ptr<TerrainControlFarPool> far=std::make_shared<TerrainControlFarPool>(3,2);
     ~PbrFixture(){
         auto& d=geometry.d;d.pass=false;d.fence=0;d.completed=UINT64_MAX;
-        (void)atlas->shutdown(d);(void)phase->shutdown(d);
+        (void)atlas->shutdown(d);(void)phase->shutdown(d);(void)far->shutdown(d);
     }
 };
 void testPbrOwner(){
@@ -388,6 +394,25 @@ void testPbrOwner(){
     require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::DepthOnly)&&
             r.stats().pbrDraws==before+2,"depth retains original geometry path");
     d.endPass();
+    auto far=f.far->prepare(d,control,1,-1,-1);
+    require(far&&far->window.stamp==atlas->window.stamp,"current far/near control publication");
+    auto foreignFar=f.far->prepare(d,control,2,-1,-1);
+    require(foreignFar&&!prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin,2.f,f.far,foreignFar),
+            "foreign observer far control rejected");
+    foreignFar.reset();
+    auto farMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,origin,2.f,f.far,far);
+    require(farMaterial&&farMaterial->farControl==far&&r.preparePbr(view,farMaterial,origin,true),
+            "direct PBR far variants prepared");
+    d.beginPass({});
+    const auto farBefore=r.stats().farControlDraws;
+    require(r.draw(d,view,broad,origin,GeometryClipmapGpuPass::Colour,0,green,farMaterial,bindSun)&&
+            r.stats().farControlDraws==farBefore+view->window.plan.count,"full far control color route");
+    require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,green,farMaterial,bindSun)&&
+            r.stats().farControlDraws==farBefore+view->window.plan.count+2,
+            "far controls retained in masked lattice and seam");
+    require(d.boundTextures[7].valid()&&d.farUniforms.range[0]==3&&
+            d.farUniforms.windows[0]==far->uniforms.windows[0],"direct far texture and U4");
+    d.endPass();
     // Real canonical streamers and disk worker, with only GPU execution
     // and the async page-ID image supplied by this mock Device.
     {
@@ -430,7 +455,15 @@ void testPbrOwner(){
         va->resolved={{"terrain-pbr/soil",{0,0,0}},{"terrain-pbr/rock",{1,-1,1}}};
         auto vtAssets=std::make_shared<TerrainControlPbrAssets>(*assets);
         vtAssets->textureMode=TerrainControlTextureMode::Auto;vtAssets->virtualAssets=va;
-        auto vtMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,vtAssets,origin);
+        d.textureSlotLimit=13;
+        auto limited=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,vtAssets,origin,2.f,f.far,far);
+        require(limited&&limited->farControl&&!limited->virtualTexture,"Auto preserves far controls under slot pressure");
+        auto forced=std::make_shared<TerrainControlPbrAssets>(*vtAssets);
+        forced->textureMode=TerrainControlTextureMode::Virtual;
+        require(!prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,forced,origin,2.f,f.far,far),
+                "explicit VT requires 14 slots with far control");
+        limited.reset();forced.reset();d.textureSlotLimit=16;
+        auto vtMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,vtAssets,origin,2.f,f.far,far);
         require(vtMaterial&&vtMaterial->virtualTexture&&
                 vtMaterial->virtualTexture->uniforms.layers[17]==std::array<int32_t,4>{1,-1,1,0},
                 "stable slot resolves independent virtual and direct layers");
@@ -440,6 +473,7 @@ void testPbrOwner(){
         require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
                     green,vtMaterial,bindSun)&&r.stats().virtualDraws==beforeVirtual+2,
                 "same virtual PBR on masked lattice and transition");
+        require(d.boundTextures[13].valid()&&d.farUniforms.range[0]==3,"VT far control slot 13");
         for(size_t c=0;c<3;++c){
             require(d.boundTextures[7+c*2]==va->domains[c].stream->physicalAtlas()&&
                     d.boundTextures[8+c*2]==va->domains[c].stream->indexedMipPageTableTexture(),
@@ -458,6 +492,8 @@ void testPbrOwner(){
         require(d.virtualUniforms.feedback==std::array<int32_t,4>{0,0,0,0}&&
                 d.virtualUniforms.feedbackScale[0]==0.5f&&d.virtualUniforms.feedbackScale[1]==0.5f,
                 "feedback domain and derivative scale");
+        require(d.boundTextures[7]==d.boundTextures[13]&&d.farUniforms.range[0]==3,
+                "feedback reads the same far control publication");
         d.completeFeedback({0,1,0,0}); // synthetic GPU completion, real decoder
         require(!guard.session.updateStreaming(),"owner fence protects live VT atlas");
         d.completed=1;d.fence=2;
@@ -484,6 +520,7 @@ void testPbrOwner(){
         require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
                     green,vtMaterial,bindSun)&&r.stats().virtualDraws==count,
                 "invalid VT domain keeps complete direct-array color path");
+        require(d.boundTextures[7]==d.boundTextures[13],"Auto fallback keeps far control lookup");
         d.endPass();
         d.fence=0;d.completed=3;
         vtMaterial.reset();vtAssets.reset();va.reset();
@@ -491,10 +528,12 @@ void testPbrOwner(){
     d.fence=4;
     const TerrainControlEdit edit{{-1,-1},word,packTerrainControl({0,0,0,0,3,false})};
     control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
-    require(!r.preparePbr(view,material,origin),"stale control material publication rejected");
-    second.reset();material.reset();atlas.reset();sharedMask.reset();view.reset();
+    require(!r.preparePbr(view,material,origin)&&!r.preparePbr(view,farMaterial,origin),
+            "stale near/far material publication rejected");
+    second.reset();material.reset();farMaterial.reset();far.reset();atlas.reset();sharedMask.reset();view.reset();
     d.fence=0;d.completed=4;
-    require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d),"explicit PBR/phase/atlas shutdown");
+    require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),
+            "explicit PBR/phase/near/far atlas shutdown");
     d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
     d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
     require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no owned GPU budget leak");
