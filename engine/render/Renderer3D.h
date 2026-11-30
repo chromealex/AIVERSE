@@ -7,6 +7,7 @@
 #pragma once
 #include "Geometry.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <array>
 #include <array>
@@ -993,6 +994,18 @@ public:
     // With a post hook: ends the scene pass, runs the effects into screenPass (left open). No-op otherwise.
     // Call after everything that belongs to the 3D scene (particles), before UI.
     void resolvePrisma(); // canonical image processing resolve; leaves UI pass open
+    // Frame sections (render .. resolvePrisma): the GPU pass label (Device::setGpuPassLabel) and the CPU
+    // time of each section. A frame whose render + resolve CPU time exceeds AIVERSE_RENDER_SLOW_MS (default
+    // 100) prints its section breakdown to stderr ("[render] slow frame ..."); last frame: renderSections().
+    struct RenderSection { const char* name = ""; double ms = 0; };
+    const std::vector<RenderSection>& renderSections() const { return renderSections_; }
+    void section(const char* name);
+private:
+    void closeSections();
+    std::vector<RenderSection> renderSections_;
+    const char* sectionName_ = nullptr;
+    std::chrono::steady_clock::time_point sectionStart_{};
+public:
     // One-shot consumer of real main depth, after its writer ends, only on
     // the offscreen post-process path. Callback must finish any compute pass.
     using SceneDepthConsumer=std::function<void(gfx::Device&,gfx::TextureHandle,const mat4&,float3)>;

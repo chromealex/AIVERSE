@@ -2216,10 +2216,11 @@ void Renderer3D::resolvePrisma() {
             static_cast<uint32_t>(motionReactiveDraws_.size());
         motionReactiveDraws_.clear();
         displayDraws_.clear();
+        closeSections();
         return;
     }
     PostProcess* post = post_;
-    dev_->setGpuPassLabel("post.motion");
+    section("post.motion");
     auto displayDraws=std::move(displayDraws_);displayDraws_.clear();
     const auto displayDepth=resolvedDepthSource_;
     post_ = nullptr;
@@ -2236,9 +2237,9 @@ void Renderer3D::resolvePrisma() {
                 lightViewProj_,
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
-    dev_->setGpuPassLabel("post");
+    section("post");
     post->resolve(*dev_, postOut_, f);
-    dev_->setGpuPassLabel("display");
+    section("display");
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
     if(postOut_.colorTarget.valid() && dev_->textureInfo(postOut_.colorTarget,outputInfo)) {
@@ -2250,6 +2251,7 @@ void Renderer3D::resolvePrisma() {
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     hdrFrame_ = false;
+    closeSections();
 }
 
 float3 Renderer3D::lodDebugColor(float level) { return lodDebugPaletteColor(level); }
@@ -2269,12 +2271,30 @@ float4 Renderer3D::drawCallDebugColor(uint32_t drawId) {
     return {r + .17f, g + .17f, b + .17f, 1.0f};
 }
 
+void Renderer3D::section(const char* name) {
+    const auto now = std::chrono::steady_clock::now();
+    if (sectionName_) renderSections_.push_back({sectionName_, std::chrono::duration<double, std::milli>(now - sectionStart_).count()});
+    sectionName_ = name; sectionStart_ = now;
+    if (dev_) dev_->setGpuPassLabel(name);
+}
+void Renderer3D::closeSections() {
+    section(nullptr);
+    if (dev_) dev_->setGpuPassLabel("frame");
+    double total = 0; for (const auto& s : renderSections_) total += s.ms;
+    static const double slow = [] { const char* e = std::getenv("AIVERSE_RENDER_SLOW_MS"); const double v = e ? std::atof(e) : 100.0; return v > 0 ? v : 100.0; }();
+    if (total < slow) return;
+    std::string line;
+    char buf[96];
+    for (const auto& s : renderSections_) if (s.ms >= 1.0) { std::snprintf(buf, sizeof buf, "%s%s %.1f", line.empty() ? "" : " | ", s.name, s.ms); line += buf; }
+    std::fprintf(stderr, "[render] slow frame: %.1f ms CPU in render/resolve: %s\n", total, line.c_str());
+}
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
+    renderSections_.clear(); sectionName_ = nullptr;
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
-    dev_->setGpuPassLabel("scene.prepare");
+    section("scene.prepare");
     syncPersistentModels();
     // GPU command generation must complete encoding before render passes.
     // Metal guarantees command order between compute and render encoders.
@@ -2285,10 +2305,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     prepareOcclusion();
     // Reflection probes: capture pending ones (own sun shadow per probe, so before the main one),
     // then choose the probes the model shaders see this frame.
-    dev_->setGpuPassLabel("probes.bake");
+    section("probes.bake");
     bakeReflectionProbes(post);
     updateActiveReflectionProbes();
-    dev_->setGpuPassLabel("rt.prepare");
+    section("rt.prepare");
     // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
     // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
     const bool rtReflections = prepareRayTracedReflections(post);
@@ -2298,7 +2318,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // model SSR (trace tier) would add a second reflection on the same pixels, so it pauses while
     // the frame has a traced scene (water SSR keeps running).
     // ---- shadow pass
-    dev_->setGpuPassLabel("shadow.sun");
+    section("shadow.sun");
     if (quality_ != ShadowQuality::Off && shadowMap_.valid()) {
         gfx::PassDesc sp;
         sp.depthTarget = shadowMap_;
@@ -2323,11 +2343,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         dev_->endPass();
     }
 
-    dev_->setGpuPassLabel("shadow.spot");
+    section("shadow.spot");
     renderSpotShadow();   // High: the main spot light's shadow map (Renderer3DReflect.cpp)
-    dev_->setGpuPassLabel("lights.map");
+    section("lights.map");
     lights.renderMap();
-    dev_->setGpuPassLabel("vt.feedback");
+    section("vt.feedback");
 
 
     // Virtual-texture feedback must run between render passes: the main
@@ -2373,9 +2393,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     resolvedDepthSource_=post_?mainPass.depthTarget:gfx::TextureHandle{};
     hdrFrame_ = post_ && post_->linearScene();
     lights.setLinearScene(hdrFrame_);
-    dev_->setGpuPassLabel("reflection.water");
+    section("reflection.water");
     renderReflection();
-    dev_->setGpuPassLabel("reflection.mirror");
+    section("reflection.mirror");
     renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
     debugMainDrawId_ = 0;
@@ -2386,7 +2406,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // PBR shaders are unchanged when the hook is absent. The second material
     // target owns its OWN depth (the main scene depth has not been drawn yet).
     if(post_ && hdrFrame_ && post_->wantsMaterialReceiverPass()) {
-        dev_->setGpuPassLabel("luma.materialReceiver");
+        section("luma.materialReceiver");
         auto receiver=post_->materialReceiverPass(sw,sh);
         if(receiver.colorTarget.valid() && receiver.depthTarget.valid()) {
             dev_->beginPass(receiver);
@@ -2404,7 +2424,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // PBR material computations are identical to the primary material pass.
     // It is never requested by existing PostProcess implementations.
     if(post_ && hdrFrame_ && post_->wantsSurfaceReceiverPass()) {
-        dev_->setGpuPassLabel("luma.surfaceReceiver");
+        section("luma.surfaceReceiver");
         auto surface=post_->surfaceReceiverPass(sw,sh);
         if(surface.colorTarget.valid() && surface.depthTarget.valid()) {
             dev_->beginPass(surface);
@@ -2430,7 +2450,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         const bool legacySsr=traceActive() && it.specular>=0.85f && !(it.flags & kDrawUnlit);
         if(it.color.w<0.99f && (nereidOptics || legacySsr)){capture=true;break;}
     }
-    dev_->setGpuPassLabel("main.opaque");
+    section("main.opaque");
     if(capture)capture=beginSceneCapture(sw,sh);
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
@@ -2496,10 +2516,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // MRT pass over the same colour/depth (loaded), then the open pass resumes without clears.
     const gfx::TextureHandle opaqueColor = capture ? sceneColor_ : mainPass.colorTarget;
     const gfx::TextureHandle opaqueDepth = capture ? sceneDepth_ : mainPass.depthTarget;
-    dev_->setGpuPassLabel("main.gbufferModels");
+    section("main.gbufferModels");
     const bool gbufferPass = beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     renderModels(1);
-    dev_->setGpuPassLabel("main.afterModels");
+    section("main.afterModels");
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
@@ -2507,7 +2527,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     profile_.cameraModelTriangles += uint32_t(profile_.triangles[1] - opaqueStart);
     if (!sceneSelectionOutline_) renderModels(3); // legacy game outline; editor uses a depth-tested mask
     if (capture) {
-        dev_->setGpuPassLabel("main.captureReplay");
+        section("main.captureReplay");
         endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);

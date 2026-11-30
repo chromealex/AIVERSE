@@ -23,6 +23,12 @@
 
 namespace aiverse::bench {
 
+// Process start (dynamic initialisation of the program, before main): startup timings are relative to it.
+inline const std::chrono::steady_clock::time_point kProcessStart = std::chrono::steady_clock::now();
+inline double secondsSinceProcessStart() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - kProcessStart).count();
+}
+
 struct FrameStalls {
     using Clock = std::chrono::steady_clock;
     struct Item { std::string name; double ms = 0; std::string note; };

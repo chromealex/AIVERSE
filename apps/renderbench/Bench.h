@@ -358,6 +358,7 @@ struct Bench {
         int warmPhase=0,warmFrames=0,quietFrames=0;Clock::time_point warmStart;
         gfx::Device::PipelineBuildStats warmStats{};
         double stepMs[16]{};int stepFrames[16]{};
+        double stepBegin[16]{},stepEnd[16]{};   // wall clock, seconds since process start
         // Worker jobs last: destroyed (joined) first, while the state they write is still alive.
         std::future<std::pair<std::unique_ptr<Model>,std::vector<std::string>>> modelJob;
         std::future<void> bakeJob;
@@ -365,6 +366,8 @@ struct Bench {
     };
     std::unique_ptr<InitState> initState;
     bool splashWarmUp=false;   // the warm-up step runs (the loading screen hides it); off: frame 0 settles as before
+    int interactiveDraws=0;
+    double firstInteractiveSeconds=-1;   // process start .. first walking frame drawn (startup metric)
     bool prewarming=false;     // draw() behind the loading screen: no walking, kept out of the stall histogram
     static constexpr int kInitSteps=8;
     static float initWeight(int i) { static const float w[kInitSteps]={3,3,4,1,2,1,3,5};return i>=0&&i<kInitSteps?w[i]:1.f; }
@@ -415,6 +418,7 @@ struct Bench {
             if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(true);
         }
         const auto t0=Clock::now();
+        if(!initState->stepFrames[i])initState->stepBegin[i]=secondsSinceProcessStart();
         bool finished=true;
         const bool hosted=i<kInitSteps-1;   // the warm-up step draws frames: no hosted view around it
         if(hosted)platform::setHostedView(&content);
@@ -434,10 +438,13 @@ struct Bench {
         auto& st=*initState;
         st.stepMs[i]+=ms(t0,Clock::now());++st.stepFrames[i];
         if(finished||done){
-            std::fprintf(stderr,"[init] step %d %s: %.1f ms owner time in %d frame%s\n",i,initLabel(i).c_str(),st.stepMs[i],st.stepFrames[i],st.stepFrames[i]==1?"":"s");
+            st.stepEnd[i]=secondsSinceProcessStart();
+            std::fprintf(stderr,"[init] step %d %s: %.1f ms owner time in %d frame%s, wall %.2f s (+%.2f .. +%.2f s since process start)\n",i,initLabel(i).c_str(),st.stepMs[i],st.stepFrames[i],st.stepFrames[i]==1?"":"s",
+                         st.stepEnd[i]-st.stepBegin[i],st.stepBegin[i],st.stepEnd[i]);
             if(i==kInitSteps-1||done){
                 Json steps=Json::array();
-                for(int k=0;k<kInitSteps;++k){Json s=Json::object();s.set("label",Json::string(initLabel(k)));s.set("ownerMs",Json::number(st.stepMs[k],3));s.set("frames",Json::number(int64_t(st.stepFrames[k])));steps.push(s);}
+                for(int k=0;k<kInitSteps;++k){Json s=Json::object();s.set("label",Json::string(initLabel(k)));s.set("ownerMs",Json::number(st.stepMs[k],3));s.set("frames",Json::number(int64_t(st.stepFrames[k])));
+                    s.set("wallSeconds",Json::number(st.stepEnd[k]-st.stepBegin[k],3));s.set("beginSeconds",Json::number(st.stepBegin[k],3));s.set("endSeconds",Json::number(st.stepEnd[k],3));steps.push(s);}
                 report.set("initSteps",steps);
                 if(!done)initState.reset();
                 lastProgress=Clock::now();
@@ -1033,6 +1040,10 @@ struct Bench {
         if(done)return;
         stalls.beginDraw();
         if(prewarming)stalls.startupFrame=true;   // under the loading screen: not a walking frame
+        else if(firstInteractiveSeconds<0&&walk.enabled&&++interactiveDraws==2){   // the first walking frame was drawn and presented
+            firstInteractiveSeconds=secondsSinceProcessStart();
+            std::fprintf(stderr,"[startup] first interactive walk frame at +%.2f s since process start\n",firstInteractiveSeconds);
+            report.set("firstInteractiveSeconds",Json::number(firstInteractiveSeconds,3));}
         struct EndDraw{Bench& b;gfx::Device& d;~EndDraw(){   // every return path: device-thread shader / pipeline builds of this frame
             const auto now=d.pipelineBuildStats();const auto& was=b.lastPipelineStats;
             const double ms=(now.shaderMs-was.shaderMs)+(now.pipelineMs-was.pipelineMs);
