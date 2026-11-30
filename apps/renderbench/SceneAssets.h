@@ -96,8 +96,8 @@ struct SceneAssets {
     // Loads config "models" [first, first + count) and, once the last model is in, the recipe point lights:
     // a loading screen calls it one model per frame (Bench::initStep), everything else in one call.
     void load(gfx::Device& d,const Json& config,Json& warnings,Json& notes,bool bakeShadows=false,size_t first=0,size_t count=size_t(-1)) {
-        const size_t modelCount=config["models"].size(),end=count>=modelCount-std::min(first,modelCount)?modelCount:first+count;
-        for(size_t index=first;index<end;++index) {
+        const size_t modelCount=config["models"].size(),stop=count>=modelCount-std::min(first,modelCount)?modelCount:first+count;
+        for(size_t index=first;index<stop;++index) {
             const Json& entry=config["models"][index];
             const std::string path=entry.getStr("path");
             std::vector<std::string> problems;
@@ -203,7 +203,7 @@ struct SceneAssets {
             if(!uploadModel(d,*a.model,a.animated && (config.has("dynamicGI")||config.has("luma"))))throw std::runtime_error("addon upload failed: "+d.lastError());
             audit.push(item);assets.push_back(std::move(a));
         }
-        if(end<modelCount)return;   // the rest of the models (and the recipe lights) come with a later call
+        if(stop<modelCount)return;   // the rest of the models (and the recipe lights) come with a later call
         // Recipe lights use linear RGB, like glTF punctual lights.
         for(const auto& entry:config["pointLights"].items()) {
             if(!entry["position"].isArray()||entry["position"].size()!=3||!entry["color"].isArray()||entry["color"].size()!=3)
