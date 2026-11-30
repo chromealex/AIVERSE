@@ -3,17 +3,20 @@
 // facing +Z. Checks: the gait cycle is found, the clip loops, root travel follows the target's
 // forward axis, the rest-pose alignment brings T-pose-relative arm motion onto hanging arms,
 // the lowest foot stays on the bind ground, and the root speed matches the captured stride.
+// Posture levelling: a capture that leans and looks up (relative to its rest frame) is brought to the
+// requested trunk lean and a level gaze, keeping its per-frame motion.
 #include "HumanoidLocomotionFixture.h"
 #include "engine/render/BvhWalkCycle.h"
 #include "../AlwaysCheck.h"
 #include <cmath>
+#include <cstdio>
 #include <sstream>
 
 using namespace aiverse;
 using namespace aiverse::render;
 
 namespace {
-std::string syntheticBvh(float period, float seconds, float fps) {
+std::string syntheticBvh(float period, float seconds, float fps, float headX = 0, float backX = 0) {
     std::ostringstream s;
     s << "HIERARCHY\nROOT Hips\n{\n OFFSET 0 0 0\n CHANNELS 6 Xposition Yposition Zposition Zrotation Yrotation Xrotation\n";
     const auto leg = [&](const char* side, float x) {
@@ -51,6 +54,7 @@ std::string syntheticBvh(float period, float seconds, float fps) {
             const float sw = std::sin(w * t);
             set(0, 0, 0, -22 * sw); set(1, 0, 0, 12 + 12 * std::max(0.f, std::sin(w * t + 1.2f)));
             set(4, 0, 0, 22 * sw);  set(5, 0, 0, 12 + 12 * std::max(0.f, -std::sin(w * t + 1.2f)));
+            set(8, 0, 0, backX); set(11, 0, 0, headX);          // optional trunk lean / head tilt (posture levelling)
             set(12, -78, 0, 0); set(13, 0, -12, 0);              // left arm down from T, small elbow bend
             set(15, 78, 0, 0);  set(16, 0, 12, 0);
         }
@@ -142,6 +146,37 @@ int main() {
     AIVERSE_TEST_CHECK(lowestError < 0.02f);
     AIVERSE_TEST_CHECK(armDown > 0.9f);
     AIVERSE_TEST_CHECK(forwardKnee > 0.01f);
+    // Posture levelling: the capture leans its back 14 degrees and tilts its head 25 degrees.
+    {
+        const BvhMotion tilted = parseBvhMotion(syntheticBvh(1.0f, 3.2f, 60.f, -25.f, 14.f));
+        const auto gaze = [&](const AnimClip& clip, float& lo, float& hi, float& lean) {
+            lo = 1e9f; hi = -1e9f; lean = 0;
+            const quat hb = rotationOf(bindWorld[size_t(b.head)]), cb = rotationOf(bindWorld[size_t(b.upperChest)]);
+            for (int k = 0; k < 30; ++k) {
+                Pose p = bind; sampleClip(clip, clip.duration * float(k) / 30.f, p);
+                std::vector<mat4> w; worldMatrices(model, p, w);
+                const float3 f = (rotationOf(w[size_t(b.head)]) * quat{-hb.x, -hb.y, -hb.z, hb.w}).rotate({0, 0, 1});
+                const float g = std::atan2(f.y, std::sqrt(f.x * f.x + f.z * f.z)) * 57.2958f;
+                lo = std::min(lo, g); hi = std::max(hi, g);
+                const float3 u = (rotationOf(w[size_t(b.upperChest)]) * quat{-cb.x, -cb.y, -cb.z, cb.w}).rotate({0, 1, 0});
+                lean += std::atan2(u.z, u.y) * 57.2958f / 30.f;
+            }
+        };
+        float lo, hi, lean;
+        const BvhWalkCycle raw = retargetBvhWalkCycle(tilted, model, b.root, b.hips, bones, legs);
+        gaze(raw.clip, lo, hi, lean);
+        // Unlevelled, the capture's posture arrives as is: trunk 14 degrees forward, gaze 25 - 14 = 11 up.
+        AIVERSE_TEST_CHECK(lean > 12.f && lo > 8.f);
+        BvhWalkCycleOptions options;
+        options.trunkBase = b.spine; options.trunkTop = b.upperChest; options.neckBase = b.neck; options.head = b.head;
+        const BvhWalkCycle level = retargetBvhWalkCycle(tilted, model, b.root, b.hips, bones, legs, options);
+        gaze(level.clip, lo, hi, lean);
+        std::fprintf(stderr, "levelled gaze %.1f..%.1f lean %.1f (corrections %.1f / %.1f)\n", lo, hi, lean, level.trunkLeanCorrection, level.gazeCorrection);
+        AIVERSE_TEST_CHECK(lo > -3.f && hi < 3.f);                           // gaze level over the whole cycle
+        AIVERSE_TEST_CHECK(std::fabs(lean - options.trunkLeanDegrees) < 2.f);
+        AIVERSE_TEST_CHECK(std::fabs(level.gazePitchMin - lo) < 1.5f && std::fabs(level.gazePitchMax - hi) < 1.5f);
+        AIVERSE_TEST_CHECK(std::fabs(level.strideLength - raw.strideLength) < 1e-3f);   // legs and travel untouched
+    }
     // Malformed input is rejected, not guessed.
     bool rejected = false;
     try { (void)retargetBvhWalkCycle(motion, model, b.root, -1, bones, legs); } catch (const std::invalid_argument&) { rejected = true; }

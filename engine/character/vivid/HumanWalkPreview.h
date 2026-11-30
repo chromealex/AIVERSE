@@ -9,6 +9,8 @@
 #include "engine/render/WalkCycleGenerator.h"
 #include <array>
 #include <iterator>
+#include <map>
+#include <algorithm>
 
 namespace aiverse::vivid {
 
@@ -157,6 +159,78 @@ inline render::AnimClip humanWalkPreviewClip(const render::Model& model,
     return combined;
 }
 
+// Runtime skeleton follow for packages with several skin rigs (MetaHuman body, outfit pieces, face).
+// Clips that are authored per rig (the preview idle turns each rig's spine/arms by the same world
+// delta about its *own* bind frames) leave rigs with different binds apart: garments skinned to an
+// outfit rig then tear against the body (measured on Bruce's jacket: 768 triangles stretched > 1.8x
+// by the idle alone). After all layers are sampled, every joint of a non-reference rig with a
+// same-name joint in the reference rig (the first rig with two complete legs) is set to follow it in
+// world space: world = referenceWorld * referenceBind^-1 * ownBind. Joints without a counterpart
+// (facial, cloth helpers) keep their local pose under the followed parents.
+struct HumanRigFollow {
+    int reference = -1;
+    std::vector<int> order;             // nodes of follower rigs, parents first
+    std::vector<int> counterpart;       // per node: reference-rig joint, or -1
+    std::vector<render::mat4> offset;   // per node: referenceBind^-1 * ownBind
+    int followers = 0, joints = 0;
+    bool empty() const { return order.empty(); }
+    static HumanRigFollow build(const render::Model& model) {
+        using namespace render;
+        HumanRigFollow f;
+        const size_t N = model.nodes.size();
+        if (model.bindWorld.size() != N) return f;
+        const auto baseName = [](std::string name) { const auto slash = name.rfind('/'); return slash == std::string::npos ? name : name.substr(slash + 1); };
+        std::vector<int> rootOf(N, -1), roots;
+        for (size_t r = 0; r < N; ++r) {
+            const auto rootName = humanBoneSemantic(model.nodes[r].name);
+            if (rootName == "root" || rootName.rfind("root.", 0) == 0) roots.push_back(int(r));
+        }
+        if (roots.size() < 2) return f;
+        for (size_t n = 0; n < N; ++n)
+            for (int c = int(n); c >= 0; c = model.nodes[size_t(c)].parent)
+                if (std::find(roots.begin(), roots.end(), c) != roots.end()) { rootOf[n] = c; break; }
+        for (int r : roots) {   // reference: first rig with thigh/calf/foot on both sides
+            int legs = 0;
+            for (const char* want : {"thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"})
+                for (size_t n = 0; n < N; ++n) if (rootOf[n] == r && baseName(model.nodes[n].name) == want) { ++legs; break; }
+            if (legs == 6) { f.reference = r; break; }
+        }
+        if (f.reference < 0) return f;
+        std::map<std::string, int> byName;
+        for (size_t n = 0; n < N; ++n) if (rootOf[n] == f.reference) byName.emplace(baseName(model.nodes[n].name), int(n));
+        f.counterpart.assign(N, -1); f.offset.assign(N, mat4{});
+        std::vector<int> depth(N, 0);
+        for (size_t n = 0; n < N; ++n) {
+            if (rootOf[n] < 0 || rootOf[n] == f.reference) continue;
+            for (int q = model.nodes[n].parent; q >= 0; q = model.nodes[size_t(q)].parent) ++depth[n];
+            f.order.push_back(int(n));
+            int c = int(n) == rootOf[n] ? f.reference : -1;
+            if (c < 0) if (const auto it = byName.find(baseName(model.nodes[n].name)); it != byName.end()) c = it->second;
+            if (c >= 0) { f.counterpart[n] = c; f.offset[n] = model.bindWorld[size_t(c)].inverse() * model.bindWorld[n]; ++f.joints; }
+        }
+        std::stable_sort(f.order.begin(), f.order.end(), [&](int a, int b) { return depth[size_t(a)] < depth[size_t(b)]; });
+        for (int r : roots) if (r != f.reference) ++f.followers;
+        if (f.joints == 0) f.order.clear();
+        return f;
+    }
+    // `world` receives the model-space matrices of the final pose (all rigs).
+    void apply(const render::Model& model, render::Pose& pose, std::vector<render::mat4>& world) const {
+        using namespace render;
+        worldMatrices(model, pose, world);
+        for (int n : order) {
+            const auto& node = model.nodes[size_t(n)];
+            const mat4 parent = node.parent < 0 ? mat4{} : world[size_t(node.parent)];
+            const int c = counterpart[size_t(n)];
+            if (c < 0) { auto& p = pose[size_t(n)]; world[size_t(n)] = parent * mat4::trs(p.t, p.r, p.s); continue; }
+            const mat4 desired = world[size_t(c)] * offset[size_t(n)];
+            const mat4 local = parent.inverse() * desired;
+            auto& p = pose[size_t(n)];
+            p.r = qnormalize(rotationOf(local)); p.t = {local.at(0, 3), local.at(1, 3), local.at(2, 3)};
+            world[size_t(n)] = parent * mat4::trs(p.t, p.r, p.s);
+        }
+    }
+};
+
 // Captured walk (BVH, MotionBuilder joint names such as the CMU conversions) retargeted to every rig of a
 // modular human package (UE / MetaHuman or semantic VIVID names): body, outfit and face skeletons.
 // The first complete rig is retargeted with render::retargetBvhWalkCycle; every other rig whose joints
@@ -168,6 +242,7 @@ struct HumanMocapWalk {
     int completeRigs = 0, copiedRigs = 0, partialRigs = 0, mappedBones = 0;
     int firstFrame = 0, lastFrame = 0;
     float maxStanceSlide = 0, loopMismatch = 0;
+    float trunkLeanCorrection = 0, gazeCorrection = 0, gazePitchMin = 0, gazePitchMax = 0;   // degrees
 };
 
 inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::BvhMotion& motion,
@@ -258,7 +333,15 @@ inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::B
     for (int r : roots) {
         const RigBones rig = rigBones(r);
         if (!rig.complete) continue;
-        cycle = retargetBvhWalkCycle(motion, model, r, rig.pelvis, rig.bones, rig.legs, options);
+        BvhWalkCycleOptions levelled = options;
+        // Keep the trunk near upright and the gaze level (CMU rest frames tilt both).
+        if (levelled.trunkBase < 0) levelled.trunkBase = findIn(r, {"spine_01"});
+        if (levelled.trunkTop < 0) levelled.trunkTop = findIn(r, {"spine_05", "spine_03"});
+        if (levelled.neckBase < 0) levelled.neckBase = findIn(r, {"neck_01"});
+        if (levelled.head < 0) levelled.head = findIn(r, {"head"});
+        if (levelled.meanRelative.empty())
+            for (const char* c : {"clavicle_l", "clavicle_r"}) if (const int n = findIn(r, {c}); n >= 0) levelled.meanRelative.push_back(n);
+        cycle = retargetBvhWalkCycle(motion, model, r, rig.pelvis, rig.bones, rig.legs, levelled);
         reference = r;
         break;
     }
@@ -266,6 +349,8 @@ inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::B
     out.strideLength = cycle.strideLength; out.speed = cycle.speed;
     out.firstFrame = cycle.firstFrame; out.lastFrame = cycle.lastFrame;
     out.maxStanceSlide = cycle.maxStanceSlide; out.loopMismatch = cycle.loopMismatch;
+    out.trunkLeanCorrection = cycle.trunkLeanCorrection; out.gazeCorrection = cycle.gazeCorrection;
+    out.gazePitchMin = cycle.gazePitchMin; out.gazePitchMax = cycle.gazePitchMax;
     out.mappedBones = cycle.mappedBones;
     out.clip.duration = cycle.clip.duration;
     out.clip.channels = cycle.clip.channels;
