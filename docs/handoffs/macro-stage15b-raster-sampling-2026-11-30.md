@@ -95,3 +95,36 @@ microgeometry parity and does not guarantee removal of temporal flicker.
 Do not claim the feature ready or a GPU performance win from these
 isolated checks. Preserve genre-independent ownership and the existing
 PRISMA temporal pipeline for future temporal integration.
+
+## Independent verification and native fixture
+
+- At `a816718ac6487be71d4a1d3e0caa212b56419f82` independently copied
+  the exact planner header (1894 bytes, FNV-1a 1425580800) and box body
+  (307 bytes, FNV-1a 1676503449); both hashes matched.
+- `clang++ -std=c++20 -Wall -Wextra -Werror -O2 /tmp/macro15b/verify.cpp -o /tmp/macro15b/verify && /tmp/macro15b/verify`:
+  PASS 200480 plans (192406 native, 7111 rate 2, 963 rate 4), including
+  480 boundary combinations and malformed input/transactional output checks.
+- Independent `python /tmp/macro15b/mesa.py`: EGL surfaceless
+  Mesa llvmpipe GLSL 330 core and GLES 300 fragment harness with the exact
+  integer-fetch box body. RGBA16F source and output, 1x1, 5x3, 65x67,
+  128x95, 1025x7 extents, rates 2/4, both Y orientations. PASS 20 cases
+  and 94824 output pixels per profile, 189648 total, exact RGBA match.
+  This exercises the isolated shader, not full engine/GLES admission.
+- Commit `573badd95afd3022c4634c4d290b681c38d8dd34` extends the existing
+  `tests/render/prisma_compositor_metal.cpp` fixture with a separate
+  `AIVERSE_MACRO_SSAA_GPU` mode. It uses actual depth-tested HDR raster
+  draws at odd 65x67 output size with 1x/2x/4x and budget downgrade to
+  2x/native. Compares asynchronous RGBA8 output with the analytic native
+  linear-colour reference and checks a later farther draw remains hidden.
+  No new runner, no reduced mixed-depth attachment. Fixture added,
+  native build/execution NOT RUN.
+- Manifest updated at `32e8667281d14347ade0eef6f3afafc94da71573`.
+
+Run the optional native acceptance in the configured Mac build:
+```sh
+cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_prisma_compositor_metal
+AIVERSE_MACRO_SSAA_GPU=1 AIVERSE_HDR=on ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^prisma_compositor_metal$' --output-on-failure
+```
+This verifies the raster/PRISMA target and resolve route when executed,
+not a scene containing actual MACRO grains or STRATA. Full integration
+and measured runtime cost remain open.
