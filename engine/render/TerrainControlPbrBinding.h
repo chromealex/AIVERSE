@@ -2,6 +2,7 @@
 // allocation ledger and real completion timeline as the geometry/control atlases.
 #pragma once
 #include "engine/render/TerrainControlAtlasPool.h"
+#include "engine/render/TerrainControlFarPool.h"
 #include "engine/render/TerrainControlMaterial.h"
 #include "engine/render/TerrainControlVirtualBinding.h"
 #include "engine/render/GeometryClipmapDrawData.h"
@@ -163,6 +164,8 @@ struct TerrainControlPbrView {
     GeometryClipmapRenderOriginCm renderOrigin{};
     TerrainControlPbrUniforms uniforms{};
     TerrainControlVirtualLease virtualTexture;
+    std::shared_ptr<TerrainControlFarPool> farOwner;
+    TerrainControlFarLease farControl;
 };
 using TerrainControlPbrLease=std::shared_ptr<const TerrainControlPbrView>;
 
@@ -170,13 +173,22 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
         const std::shared_ptr<TerrainControlAtlasPool>& atlasOwner,const TerrainControlAtlasLease& atlas,
         const std::shared_ptr<TerrainControlPhasePool>& phaseOwner,
         const std::shared_ptr<const TerrainControlPbrAssets>& assets,
-        GeometryClipmapRenderOriginCm origin,float heightBlendStrength=2.f) {
+        GeometryClipmapRenderOriginCm origin,float heightBlendStrength=2.f,
+        const std::shared_ptr<TerrainControlFarPool>& farOwner={},
+        const TerrainControlFarLease& farControl={}) {
     if(!d.gpuSubmissionFence()||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||
        d.maxFragmentTextureSlots()<7||d.maxUniformBytes()<sizeof(TerrainControlPbrUniforms)||
        !atlasOwner||!atlasOwner->owns(atlas)||atlas->window.source!=&source||
        atlas->window.stamp!=source.stamp()||!phaseOwner||!assets||!assets->retain||
        !assets->markUsed||!assets->repeatSamplingCertified||
        !std::isfinite(heightBlendStrength)||heightBlendStrength<0||heightBlendStrength>8)return {};
+    // Far pages and the near control texture describe ONE source revision
+    // and observer. Requested far coverage may never silently degrade to
+    // the default-only path because of a stale/foreign lease.
+    if(bool(farOwner)!=bool(farControl)||(farControl&&
+       (!farOwner->owns(farControl)||farControl->window.source!=&source||
+        farControl->window.stamp!=atlas->window.stamp||farControl->observerId!=atlas->observerId||
+        d.maxFragmentTextureSlots()<8||d.maxUniformBytes()<sizeof(TerrainControlFarUniforms))))return {};
     const auto resources=d.textureResources();
     const auto palette=resolveTerrainControlPalette(source.palette(),assets->resolved,assets->arrays,resources);
     if(!palette)return {};
@@ -185,6 +197,7 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
     TerrainControlVirtualLease virtualTexture;
     if(assets->textureMode!=TerrainControlTextureMode::Direct) {
         virtualTexture=prepareTerrainControlVirtual(d,source.palette(),assets->virtualAssets,resources);
+        if(virtualTexture&&farControl&&d.maxFragmentTextureSlots()<14)virtualTexture.reset();
         if(!virtualTexture&&assets->textureMode==TerrainControlTextureMode::Virtual)return {};
     }
     const auto phaseKey=terrainControlPhaseKey(source.palette(),origin);
@@ -193,6 +206,7 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
     TerrainControlPbrView out;
     out.atlasOwner=atlasOwner;out.atlas=atlas;out.phaseOwner=phaseOwner;out.phase=phase;
     out.assets=assets;out.renderOrigin=origin;out.virtualTexture=std::move(virtualTexture);
+    out.farOwner=farOwner;out.farControl=farControl;
     auto& u=out.uniforms;
     for(size_t i=0;i<32;++i)u.palette[i]=palette->slots[i].values;
     const auto& w=atlas->window;
@@ -213,13 +227,17 @@ inline bool terrainControlPbrMatches(const TerrainControlPbrLease& p,GeometryCli
                                      uint64_t observerId) {
     return p&&p->atlasOwner&&p->phaseOwner&&p->assets&&p->assets->retain&&p->assets->markUsed&&
            p->atlasOwner->owns(p->atlas)&&p->phaseOwner->owns(p->phase)&&p->atlas->observerId==observerId&&
-           p->renderOrigin.x==origin.x&&p->renderOrigin.y==origin.y&&p->renderOrigin.z==origin.z;
+           p->renderOrigin.x==origin.x&&p->renderOrigin.y==origin.y&&p->renderOrigin.z==origin.z&&
+           bool(p->farOwner)==bool(p->farControl)&&(!p->farControl||
+           (p->farOwner->owns(p->farControl)&&p->farControl->observerId==observerId&&
+            p->farControl->window.source==p->atlas->window.source&&
+            p->farControl->window.stamp==p->atlas->window.stamp));
 }
 
 // Slots: 0 shadow (Renderer3D), 1 height (clipmap owner), 2 control,
 // 3 base/AO, 4 normal/roughness, 5 height material, 6 UV phase.
 struct TerrainControlPbrDrawTextures {
-    gfx::TextureHandle control{},phase{};
+    gfx::TextureHandle control{},phase{},far{};
 };
 inline std::optional<TerrainControlPbrDrawTextures> pinTerrainControlPbr(
         gfx::Device& d,const TerrainControlPbrLease& p) {
@@ -229,12 +247,22 @@ inline std::optional<TerrainControlPbrDrawTextures> pinTerrainControlPbr(
     const auto control=p->atlasOwner->textureForDraw(d,p->atlas);
     const auto phase=p->phaseOwner->textureForDraw(d,p->phase);
     if(!control.valid()||!phase.valid())return std::nullopt;
-    return TerrainControlPbrDrawTextures{control,phase};
+    gfx::TextureHandle far{};
+    if(p->farControl){
+        if(!p->farOwner)return std::nullopt;
+        far=p->farOwner->textureForDraw(d,p->farControl);
+        if(!far.valid())return std::nullopt;
+    }
+    return TerrainControlPbrDrawTextures{control,phase,far};
 }
 inline void bindTerrainControlPbr(gfx::Device& d,const TerrainControlPbrView& p,
-                                  TerrainControlPbrDrawTextures textures) {
+                                  TerrainControlPbrDrawTextures textures,bool virtualColor=false) {
     d.setTexture(2,textures.control);d.setTexture(3,p.assets->arrays.baseAo);
     d.setTexture(4,p.assets->arrays.normalRoughness);d.setTexture(5,p.assets->arrays.height);
     d.setTexture(6,textures.phase);d.setUniforms(2,&p.uniforms,sizeof p.uniforms);
+    if(p.farControl){
+        d.setTexture(virtualColor?13:7,textures.far);
+        d.setUniforms(4,&p.farControl->uniforms,sizeof p.farControl->uniforms);
+    }
 }
 } // namespace aiverse::render
