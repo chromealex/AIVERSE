@@ -27,9 +27,11 @@ LICENCE = ("CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu): free to
            "commercially-sold products, may not be resold directly, even in converted form")
 CLIPS = [
     # name, subject/trial, description, sha256 of the BVH conversion
+    # Walkers take them in this order (most upright gaits first; posture levelling handles the rest).
+    ("walk-07_01", "007/07_01", "subject 7, trial 1: walk", "f8d82ea6ed1aab0cb7d9ee680f476b65471e2322e1da84add8a8527a2cb0b9a2"),
+    ("walk-35_01", "035/35_01", "subject 35, trial 1: walk", "91d947f840845d00054dd331cb7e5c6a0195ee56406dc43273dbdc26467bc066"),
     ("walk-16_15", "016/16_15", "subject 16, trial 15: walk", "7459cd4be169477b4e2c629075a9cde9436e37a87cdf4e774574400f4ec942d8"),
     ("walk-02_01", "002/02_01", "subject 2, trial 1: walk", "cf56db43157acc3d200b3d4215523f54d354a8926bea67e1f6c8031bd335ba7e"),
-    ("walk-35_01", "035/35_01", "subject 35, trial 1: walk", "91d947f840845d00054dd331cb7e5c6a0195ee56406dc43273dbdc26467bc066"),
 ]
 HERE = Path(__file__).resolve().parent
 

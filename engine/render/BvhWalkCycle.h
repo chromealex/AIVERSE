@@ -43,6 +43,18 @@ struct BvhWalkLeg { int hip = -1, knee = -1, ankle = -1, ball = -1; std::string 
 struct BvhWalkCycleOptions {
     float minCycleSeconds = 0.8f, maxCycleSeconds = 1.6f;
     bool lockStanceFeet = true;
+    // Posture levelling (optional, -1 = off). A capture's rest/T-pose frame rarely matches the
+    // performer's neutral head and trunk carriage: deltas from it can leave the target leaning or
+    // looking up. The cycle-mean forward lean of `trunkTop` (measured on its up axis, relative to the
+    // target bind) is set to `trunkLeanDegrees` by a constant world-space tilt at `trunkBase`; then the
+    // cycle-mean pitch of `head` (its bind forward) is set to `gazePitchDegrees` at `neckBase`.
+    // Per-frame motion (bob, nod, sway) is kept.
+    int trunkBase = -1, trunkTop = -1, neckBase = -1, head = -1;
+    // Bones whose cycle-mean rotation (relative to the target bind) is removed, keeping only their
+    // motion: shoulders (clavicles) of a T-pose capture are raised in the rest frame and would sit
+    // depressed on an A-pose target. Mapped children keep their world rotation (arms hang as captured).
+    std::vector<int> meanRelative;
+    float trunkLeanDegrees = 3.f, gazePitchDegrees = 0.f;
     float stanceSpeed = 0.35f;       // source ankle speed below this (target leg lengths / s) = planted
     std::string name = "mocap_walk";
 };
@@ -54,6 +66,8 @@ struct BvhWalkCycle {
     int firstFrame = 0, lastFrame = 0;
     float loopMismatch = 0;          // pose distance closed by the loop correction (radians, summed)
     float maxStanceSlide = 0;        // largest planted-ankle drift left after locking, model units
+    float trunkLeanCorrection = 0, gazeCorrection = 0;   // degrees applied by posture levelling
+    float gazePitchMin = 0, gazePitchMax = 0;            // head pitch over the cycle after levelling, degrees
     int mappedBones = 0;
 };
 
@@ -298,6 +312,97 @@ inline BvhWalkCycle retargetBvhWalkCycle(const BvhMotion& motion, const Model& m
     {
         const float3 hipFix = (pelvisWorld[0] + targetForward * stride) - pelvisWorld[size_t(N)];
         for (int k = 0; k <= N; ++k) pelvisWorld[size_t(k)] = pelvisWorld[size_t(k)] + hipFix * (float(k) / float(N));
+    }
+
+    // Mean-relative bones (see BvhWalkCycleOptions::meanRelative).
+    for (int b : options.meanRelative) {
+        if (!validNode(b) || mapOfNode[size_t(b)] < 0) continue;
+        std::vector<std::vector<quat>> worlds(size_t(N + 1));
+        for (int k = 0; k <= N; ++k) {
+            auto& w = worlds[size_t(k)];
+            w.resize(nodeCount);
+            for (size_t n : order) {
+                const int parent = model.nodes[n].parent;
+                w[n] = qnormalize((parent < 0 ? quat{} : w[size_t(parent)]) * local[size_t(k)][n]);
+            }
+        }
+        const quat bindLocal = bind[size_t(b)].r;
+        quat sum{0, 0, 0, 0};
+        const quat first = qnormalize(inv(bindLocal) * local[0][size_t(b)]);
+        for (int k = 0; k < N; ++k) {
+            quat d = qnormalize(inv(bindLocal) * local[size_t(k)][size_t(b)]);
+            if (dot(d, first) < 0) d = {-d.x, -d.y, -d.z, -d.w};
+            sum = {sum.x + d.x, sum.y + d.y, sum.z + d.z, sum.w + d.w};
+        }
+        const quat mean = qnormalize(sum);
+        const int parent = model.nodes[size_t(b)].parent;
+        for (int k = 0; k <= N; ++k) {
+            const quat delta = qnormalize(inv(bindLocal) * local[size_t(k)][size_t(b)]);
+            local[size_t(k)][size_t(b)] = qnormalize(bindLocal * inv(mean) * delta);
+            const quat bw = qnormalize((parent < 0 ? quat{} : worlds[size_t(k)][size_t(parent)]) * local[size_t(k)][size_t(b)]);
+            for (size_t c = 0; c < nodeCount; ++c)
+                if (model.nodes[c].parent == b && mapOfNode[c] >= 0)
+                    local[size_t(k)][c] = qnormalize(inv(bw) * worlds[size_t(k)][c]);
+        }
+    }
+
+    // Posture levelling: constant world tilts about the lateral axis (see BvhWalkCycleOptions).
+    {
+        const float3 lateral = normalize(cross(up, targetForward));
+        const auto worldRotations = [&](int k) {
+            std::vector<quat> w(nodeCount);
+            for (size_t n : order) {
+                const int parent = model.nodes[n].parent;
+                w[n] = qnormalize((parent < 0 ? quat{} : w[size_t(parent)]) * local[size_t(k)][n]);
+            }
+            return w;
+        };
+        const auto pitchOf = [&](const std::vector<quat>& w, int node, float3 axis) {   // lean of `axis`, + = forward
+            const float3 d = (w[size_t(node)] * inv(bindQ[size_t(node)])).rotate(axis);
+            return std::atan2(dot(d, targetForward), d.y) * 57.2957795f;
+        };
+        const auto tilt = [&](int base, float degrees) {
+            // world_base' = C * world_base, C about the lateral axis; children follow.
+            const quat c = quat::axisAngle(lateral, degrees * 0.0174532925f);
+            for (int k = 0; k <= N; ++k) {
+                const auto w = worldRotations(k);
+                const int parent = model.nodes[size_t(base)].parent;
+                const quat pw = parent < 0 ? quat{} : w[size_t(parent)];
+                local[size_t(k)][size_t(base)] = qnormalize(inv(pw) * c * w[size_t(base)]);
+            }
+        };
+        const auto mapped = [&](int n) { return validNode(n) && mapOfNode[size_t(n)] >= 0; };
+        if (mapped(options.trunkBase) && validNode(options.trunkTop)) {
+            float mean = 0;
+            for (int k = 0; k < N; ++k) mean += pitchOf(worldRotations(k), options.trunkTop, up);   // + = forward lean
+            mean /= float(N);
+            // Rotating about `lateral` by +a leans forward (up -> forward): remove the difference.
+            out.trunkLeanCorrection = options.trunkLeanDegrees - mean;
+            tilt(options.trunkBase, out.trunkLeanCorrection);
+        }
+        if (mapped(options.neckBase) && validNode(options.head)) {
+            const auto gaze = [&](const std::vector<quat>& w) {   // + = looking up
+                const float3 f = (w[size_t(options.head)] * inv(bindQ[size_t(options.head)])).rotate(targetForward);
+                return std::atan2(f.y, std::sqrt(f.x * f.x + f.z * f.z)) * 57.2957795f;
+            };
+            float mean = 0;
+            for (int k = 0; k < N; ++k) mean += gaze(worldRotations(k));
+            mean /= float(N);
+            // +a about `lateral` turns forward down: looking up by `mean` needs +(mean - target).
+            out.gazeCorrection = mean - options.gazePitchDegrees;
+            // Spread over the neck chain (neckBase .. head) so neither the neck nor the head bends alone.
+            std::vector<int> chain;
+            for (int n = options.head; n >= 0; n = model.nodes[size_t(n)].parent) {
+                if (mapOfNode[size_t(n)] >= 0) chain.push_back(n);
+                if (n == options.neckBase) break;
+            }
+            for (int n : chain) tilt(n, out.gazeCorrection / float(chain.size()));
+            out.gazePitchMin = 1e9f; out.gazePitchMax = -1e9f;
+            for (int k = 0; k <= N; ++k) {
+                const float g = gaze(worldRotations(k));
+                out.gazePitchMin = std::min(out.gazePitchMin, g); out.gazePitchMax = std::max(out.gazePitchMax, g);
+            }
+        }
     }
 
     // Pose per key; pelvis translation from its world target; ground contact; stance locking.

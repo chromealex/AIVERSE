@@ -83,7 +83,8 @@ struct VividHumans {
         vivid::HumanAppearance specLook;           // roles and eye optics from the spec
         int cardFringes=0;                         // blended soft-edge twins of the alpha-tested cards
         int mouthVertices=0;                       // teeth / gums / tongue with baked cavity occlusion
-        int specMatches=0,groomsAttached=0,cardsMasked=0,bodyHidden=0,cardsOriented=0;
+        int specMatches=0,groomsAttached=0,cardsMasked=0,bodyHidden=0,cardsOriented=0,weightsRepaired=0;
+        vivid::HumanRigFollow follow;              // outfit / face rigs follow the body rig every frame
         std::vector<int> roots;                    // semantic roots: the path carries their travel
         float unitScale=1;                         // model units -> metres
         bool uploaded=false;
@@ -199,11 +200,14 @@ struct VividHumans {
                 render::BvhWalkCycleOptions options;options.name="mocap:"+file.filename().string();
                 const auto walkClip=vivid::humanMocapWalk(m,motion,options);
                 h.walk=walkClip.clip;h.strideMeters=walkClip.strideLength/h.walkUnitsPerMeter;
+                // "matchMocapSpeed": walk the path at the capture's own pace (cadence as recorded), bounded.
+                if(p.getBool("matchMocapSpeed",false))h.speed=std::clamp(h.strideMeters/h.walk.duration,0.9f,1.45f);
                 std::fprintf(stderr,"VIVID %s: mocap walk %s: frames %d..%d, cycle %.3f s, stride %.3f m (natural %.2f m/s, path %.2f m/s), "
-                             "%d bones, rigs %d retargeted + %d copied + %d partial, planted-ankle drift %.1f mm\n",
+                             "%d bones, rigs %d retargeted + %d copied + %d followed, planted-ankle drift %.1f mm, trunk %+.1f deg, gaze %+.1f deg (cycle %+.1f..%+.1f)\n",
                              h.id.c_str(),file.filename().string().c_str(),walkClip.firstFrame,walkClip.lastFrame,double(h.walk.duration),
                              double(h.strideMeters),double(h.strideMeters/h.walk.duration),double(h.speed),walkClip.mappedBones,
-                             walkClip.completeRigs,walkClip.copiedRigs,walkClip.partialRigs,double(walkClip.maxStanceSlide/h.walkUnitsPerMeter*1000));
+                             walkClip.completeRigs,walkClip.copiedRigs,walkClip.partialRigs,double(walkClip.maxStanceSlide/h.walkUnitsPerMeter*1000),
+                             double(walkClip.trunkLeanCorrection),double(walkClip.gazeCorrection),double(walkClip.gazePitchMin),double(walkClip.gazePitchMax));
                 return;
             } catch(const std::exception& ex) {
                 std::fprintf(stderr,"VIVID %s: mocap walk unavailable (%s); MotionWeave generator walk\n",h.id.c_str(),ex.what());
@@ -236,6 +240,7 @@ struct VividHumans {
         pkg->specMatches=vivid::applyMetaHumanMaterialSpec(m,pkg->spec,pkg->specLook);
         pkg->groomsAttached=vivid::bindMetaHumanGrooms(m);    // unskinned hair / brow / beard cards follow the head
         pkg->cardsMasked=vivid::maskMetaHumanCards(m);         // stable alpha-tested cards (no per-frame sorting)
+        pkg->weightsRepaired=vivid::repairMetaHumanSkinWeights(m); // noisy exported skin weights tear garments in motion
         pkg->bodyHidden=vivid::cullMetaHumanBodyUnderClothing(m); // body skin under garments cannot poke through
         pkg->cardsOriented=vivid::orientMetaHumanCardTangents(m); // strand tangents for the anisotropic hair lobes
         prepareCardFringes(*pkg);
@@ -246,6 +251,7 @@ struct VividHumans {
                 return l.find("teeth")!=std::string::npos;},mouth);
         }
         pkg->rig=vivid::buildMetaHumanRig(m);                 // reads CPU morph deltas: before upload
+        pkg->follow=vivid::HumanRigFollow::build(m);
         pkg->morphs=vivid::MorphBinding::compile(m,vivid::namedMorphRoutes(m));
         pkg->roots=semanticRoots(m);
         const float height=m.boundsMax.y-m.boundsMin.y;
@@ -380,6 +386,8 @@ struct VividHumans {
                 a.set("groomsAttached",Json::number(int64_t(pkg.groomsAttached)));a.set("cardsMasked",Json::number(int64_t(pkg.cardsMasked)));
                 a.set("bodyTrianglesHidden",Json::number(int64_t(pkg.bodyHidden)));
                 a.set("cardsOriented",Json::number(int64_t(pkg.cardsOriented)));
+                a.set("skinWeightPrimitivesRepaired",Json::number(int64_t(pkg.weightsRepaired)));
+                a.set("followerRigs",Json::number(int64_t(pkg.follow.followers)));a.set("followedJoints",Json::number(int64_t(pkg.follow.joints)));
             } else {
                 auto& m=*h->asset.head;
                 if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
@@ -540,7 +548,10 @@ struct VividHumans {
             // ARKit-named morph targets of the export; then the MetaHuman presentation drivers.
             (void)h.package->morphs.apply(h.face.frame(),h.pose);
             vivid::applyMetaHumanRig(h.package->rig,m,h.pose);
-            render::worldMatrices(m,h.pose,h.facePose);
+            // Every layer (idle, walk, morph-driven joints, correctives) is in: outfit and face rigs
+            // follow the body rig, so garments never tear against it.
+            if(!h.package->follow.empty())h.package->follow.apply(m,h.pose,h.facePose);
+            else render::worldMatrices(m,h.pose,h.facePose);
             try{vivid::applyHumanBody(m,h.look,h.facePose);}catch(const std::exception&){}
         } else {
             render::worldMatrices(m,h.pose,h.motion);

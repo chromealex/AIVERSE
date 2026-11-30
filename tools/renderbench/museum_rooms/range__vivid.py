@@ -244,7 +244,9 @@ def build(hall, ctx):
                      "floorY": hall["floorY"], "path": dict(entry["path"]), "fallback": entry}
             if clips:   # captured walk (CMU mocap) retargeted by MotionWeave; the generated walk is its fallback
                 entry["path"]["mocap"] = clips[i % len(clips)]["file"]
-                entry["path"]["speed"] = 1.2
+                # One pace for both walkers (they share the loop half a period apart): close to the
+                # captures' own 1.35-1.57 m/s, so the recorded cadence changes little.
+                entry["path"]["speed"] = 1.3
         humans.append(entry)
 
     ctx.camera("Hall6-VIVID-Portraits", (cu, 1.65, cv + 2.2), (cu, 1.35 if packages else 1.45, cv - 2.6), fov=50 if not packages else 58)
