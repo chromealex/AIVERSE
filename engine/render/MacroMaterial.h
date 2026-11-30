@@ -3,6 +3,7 @@
 // This adapter is import/bake-time only; no texture readback or per-frame solve.
 #include "Model.h"
 #include "MacroNormal.h"
+#include "Macro.h"
 #include "../data/Json.h"
 #include <charconv>
 #include <limits>
@@ -105,6 +106,55 @@ inline bool prepareMaterialRelief(const Model& model,const Material& m,NormalHei
         if(in.heightRgba.empty())return fail("MACRO height CPU pixels unavailable");
     }
     return buildNormalHeightTile(in,out,error);
+}
+
+// The existing renderer remains responsible for base mesh selection.
+// Limit only MACRO's reference tier; this does not authorize a draw.
+inline ViewConfig materialViewConfig(const Material& material,ViewConfig view) {
+    if(!materialMacroEnabled(material)||!validMaterialProfile(material.macro)) {
+        view.maxDetail=DetailLevel::Base;
+    } else if(uint8_t(view.maxDetail)>material.macro.maxDetail) {
+        view.maxDetail=static_cast<DetailLevel>(material.macro.maxDetail);
+    }
+    return view;
+}
+
+// Prepare one granular patch using material-owned physical scale. The surface
+// owner supplies a stable chart origin/identity before calling. Bounds include
+// the maximum displacement so reference frustum rejection stays conservative.
+inline bool configureGranularPatch(const MaterialProfile& profile,Patch& patch) {
+    if(profile.mode!=MaterialMode::Granular||!validMaterialProfile(profile))return false;
+    Patch next=patch;next.profile=profile.grain;
+    next.maxSurfaceDisplacementMetres=profile.maxDisplacementMetres;
+    if(!validatePatch(next))return false;
+    patch=next;return true;
+}
+enum class GrainSampleStatus : uint8_t { Invalid, Absent, Present };
+struct MaterialGrainSample {
+    Grain grain;
+    float3 tangentNormal{0,0,1};
+};
+// uv must be the canonical post-transform texture coordinate of this grain's
+// sampled centre, supplied by the existing surface/UV owner. The normal is
+// expressed in tangent XYZ, where +Z is the source normal; grain local Y is
+// displacement along the patch normal. No camera-dependent random input.
+// The caller must pass the tile baked from this exact material generation.
+inline GrainSampleStatus sampleMaterialGrain(const MaterialProfile& profile,
+        const Patch& patch,uint32_t u,uint32_t v,const NormalHeightTile& tile,
+        float2 uv,MaterialGrainSample& out) {
+    if(profile.mode!=MaterialMode::Granular||!validMaterialProfile(profile)||
+       patch.profile!=profile.grain||patch.maxSurfaceDisplacementMetres<profile.maxDisplacementMetres)
+        return GrainSampleStatus::Invalid;
+    Grain grain;
+    if(!sampleGrain(patch,u,v,grain))return GrainSampleStatus::Invalid;
+    if(grain.variation>=profile.density)return GrainSampleStatus::Absent;
+    ReliefSample surface;
+    if(!sampleNormalHeight(tile,uv,surface)||
+       std::abs(surface.heightMetres)>patch.maxSurfaceDisplacementMetres)
+        return GrainSampleStatus::Invalid;
+    grain.localCentre.y+=surface.heightMetres;
+    out={grain,surface.tangentNormal};
+    return GrainSampleStatus::Present;
 }
 
 } // namespace aiverse::render::macro
