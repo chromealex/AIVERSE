@@ -1,7 +1,9 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "engine/render/MacroScreen.h"
+#include "engine/render/MacroScreenResolve.h"
+#include <array>
+#include <limits>
 #include <cassert>
 #include <cmath>
 
@@ -96,5 +98,64 @@ int main(){
     c.clipDepthZeroToOne=true;
     assert(makeScreenGrid(c,grid));
     assert(!sampleProjectedTriangle(grid,location,giant,s1));
+    // Pixel-major 2x2 groups use the exact global screen-site IDs;
+    // no samples are shared between adjacent pixels or odd-sized edges.
+    c={};c.width=5;c.height=3;
+    assert(makeScreenGrid(c,grid)&&grid.samplesPerAxis==2);
+    uint64_t id=999;
+    for(uint64_t pixel=0;pixel<15;++pixel)for(uint32_t sub=0;sub<4;++sub){
+        assert(screenPixelSampleId(grid,pixel,sub,id)&&screenLocation(grid,id,location));
+        assert(near(location.x,double(pixel%5)+(sub%2+.5)/2));
+        assert(near(location.y,double(pixel/5)+(sub/2+.5)/2));
+    }
+    assert(id==59&&!screenPixelSampleId(grid,15,0,id)&&id==59);
+    assert(!screenPixelSampleId(grid,0,4,id));
+    c.detail=DetailLevel::Macro1;assert(makeScreenGrid(c,grid)&&grid.stridePixels==2);
+    assert(!screenPixelSampleId(grid,0,0,id));
+
+    std::array<ScreenResolveSample,4> samples{};
+    for(auto& site:samples){
+        site.depths[0]=.6f;site.depths[2]=1.f;
+        site.baseColor[0]=2.f;site.baseColor[3]=1.f;site.owners[0]=7;site.owners[1]=9;
+        site.depths[1]=.4f;site.depths[3]=1.f;
+        site.candidateColor[1]=4.f;site.candidateColor[3]=1.f;
+        site.owners[2]=7;site.owners[3]=9;
+    }
+    samples[1].owners[3]=8; // occluder/stale surface identity
+    samples[2].depths[1]=.8f; // farther than the exact base site
+    samples[3].owners[0]=samples[3].owners[1]=0; // clear/background
+    samples[3].depths[0]=1.f;samples[3].baseColor[0]=0.f;
+    samples[3].baseColor[2]=2.f;
+    ScreenResolvedPixel pixel;
+    assert(resolveScreenPixel(samples,pixel));
+    assert(pixel.masks[0]==1&&pixel.masks[1]==7&&pixel.masks[2]==pixelResolveComplete&&pixel.masks[3]==4);
+    assert(near(pixel.color[0],1)&&near(pixel.color[1],1)&&near(pixel.color[2],.5)&&near(pixel.color[3],1));
+    assert(near(pixel.depthRange[0],.4)&&near(pixel.depthRange[1],1)&&
+           near(pixel.depthRange[2],.75)&&near(pixel.depthRange[3],.25));
+    const auto previous=pixel;
+    samples[3].depths[2]=0;
+    assert(!resolveScreenPixel(samples,pixel)&&pixel.masks[0]==previous.masks[0]&&pixel.color[2]==previous.color[2]);
+    assert(!resolveScreenPixel(std::span<const ScreenResolveSample>(samples.data(),3),pixel));
+    samples[3].depths[2]=1;samples[0].candidateColor[0]=std::numeric_limits<float>::quiet_NaN();
+    assert(resolveScreenPixel(samples,pixel)&&pixel.masks[0]==0&&near(pixel.depthRange[3],0));
+    samples[0].candidateColor[0]=0;
+    samples[0].baseColor[0]=std::numeric_limits<float>::infinity();
+    assert(!resolveScreenPixel(samples,pixel));
+    samples[0].baseColor[0]=2;
+    std::array<ScreenResolveSample,16> all{};
+    all.fill(samples[0]);
+    assert(resolveScreenPixel(all,pixel)&&pixel.masks[0]==65535&&pixel.masks[1]==65535&&
+           pixel.masks[2]==(pixelResolveComplete|pixelResolveUniformDepth|pixelResolveUniformOwner)&&
+           near(pixel.depthRange[0],.4)&&near(pixel.depthRange[3],1)&&near(pixel.color[1],4));
+    // Uniform depth does not imply uniform owner, and identical owner
+    // does not imply uniform depth. Both conditions remain independent.
+    all[15].owners[0]=all[15].owners[2]=8;
+    assert(resolveScreenPixel(all,pixel)&&pixel.masks[2]==(pixelResolveComplete|pixelResolveUniformDepth));
+    all[15].owners[0]=all[15].owners[2]=7;all[15].depths[1]=.3f;
+    assert(resolveScreenPixel(all,pixel)&&pixel.masks[2]==(pixelResolveComplete|pixelResolveUniformOwner));
+    assert(resolveScreenPixel(std::span<const ScreenResolveSample>(all.data(),1),pixel)&&pixel.masks[0]==1);
+    c={};c.width=c.height=maxScreenDimension;c.samplesPerAxis=4;c.sampleBudget=maxScreenSamples;
+    assert(makeScreenGrid(c,grid));
+    assert(screenPixelSampleId(grid,uint64_t(c.width)*c.height-1,15,id)&&id==4294967295ULL);
     return 0;
 }
