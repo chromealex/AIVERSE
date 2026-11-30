@@ -7,6 +7,7 @@
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -170,6 +171,85 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     std::printf("[macro-gpu] PASS resolve %ux%u: %u pixel groups\n",rate,rate,pixels);
 }
 
+// Uploaded RGBA32F patterns exercise the actual texture->buffer->resolve
+// chain. They are fixtures, not a visibility/rasterization acceptance.
+void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate,uint32_t tileId,bool top){
+    ScreenGrid grid;ScreenTile tile;
+    assert(makeTileScreenGrid(65,67,rate,true,grid)&&makeScreenTile(65,67,tileId,rate,tile));
+    const uint32_t n=rate*rate,pixels=uint32_t(tile.pixelCount());
+    const uint32_t tw=tile.width*rate,th=tile.height*rate,count=tw*th;
+    std::array<std::vector<std::array<float,4>>,4> data;
+    for(auto& d:data)d.resize(count);
+    std::vector<ScreenResolveSample> expected(count);
+    std::vector<ScreenResolvedPixel> resolved(pixels);
+    for(uint32_t p=0;p<pixels;++p)for(uint32_t lane=0;lane<n;++lane){
+        const uint32_t i=p*n+lane;
+        const uint32_t x=(p%tile.width)*rate+lane%rate,y=(p/tile.width)*rate+lane/rate;
+        const uint32_t texel=(top?y:th-1-y)*tw+x;
+        TileRasterSample b{{float(i%7),.125f,.5f,1},{.75f,float(i+1),65534.f,2}};
+        TileRasterSample c{{.25f,2,float(i%13),1},{.25f,b.metadata[1],b.metadata[2],1}};
+        if(i%11==0)b.metadata[3]=0; // unready base
+        else if(i%13==0){b.metadata[0]=1;b.metadata[1]=b.metadata[2]=0;b.metadata[3]=1;}
+        else if(i%7==0)b.metadata[3]=1; // ordinary occluder
+        if(i%5==0)c.metadata[2]=0; // mismatched owner
+        if(i%3==0)c.metadata[0]=.875f;
+        for(unsigned j=0;j<4;++j){
+            data[0][texel][j]=b.color[j];data[1][texel][j]=b.metadata[j];
+            data[2][texel][j]=c.color[j];data[3][texel][j]=c.metadata[j];
+        }
+        assert(packTileRasterSample(grid,tile,p,lane,b,c,expected[i]));
+    }
+    for(uint32_t p=0;p<pixels;++p)
+        (void)resolveScreenTilePixelAt(grid,tile,p,
+            std::span<const ScreenResolveSample>(expected.data()+size_t(p)*n,n),resolved[p]);
+    gfx::TextureDesc td;td.width=int(tw);td.height=int(th);td.format=gfx::PixelFormat::RGBA32F;
+    td.filter=gfx::Filter::Nearest;td.label="MACRO capture fixture";
+    std::array<gfx::TextureHandle,4> textures{};
+    for(unsigned i=0;i<4;++i){td.data=data[i].data();textures[i]=dev.createTexture(td);assert(textures[i].valid());}
+    gfx::BufferDesc bd;bd.type=gfx::BufferType::Storage;
+    bd.size=expected.size()*sizeof(expected[0]);const auto samples=dev.createBuffer(bd);
+    bd.size=resolved.size()*sizeof(resolved[0]);const auto output=dev.createBuffer(bd);
+    assert(samples.valid()&&output.valid());
+    GpuScreenBudget budget{uint64_t(count)*2,2};GpuTileCaptureSubmission captured;
+    GpuScreenResolveSubmission submitted;
+    std::vector<uint8_t> sampleBytes,pixelBytes;bool readySamples=false,readyPixels=false;
+    dev.beginFrame(16,16);
+    const TileCaptureKey key{dev.gpuSubmissionFence(),42,65,67,tileId,rate};
+    GpuTileRasterCapture base{key,textures[0],textures[1],top};
+    GpuTileRasterCapture candidate{key,textures[2],textures[3],top};
+    auto wrong=candidate;wrong.key.viewEpoch++;
+    assert(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
+    wrong=candidate;wrong.rowZeroTop=!top;
+    assert(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
+    assert(!captured.valid()&&budget.remainingSamples==uint64_t(count)*2);
+    assert(evaluator.dispatchTileCapture(dev,grid,tile,key,base,candidate,samples,budget,captured));
+    auto stale=captured;stale.key.fence++;
+    assert(!evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,stale,output,budget,submitted));
+    assert(evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,captured,output,budget,submitted));
+    assert(!budget.remainingSamples&&!budget.remainingDispatches);
+    assert(dev.readBufferAsync(samples,expected.size()*sizeof(expected[0]),[&](std::vector<uint8_t> bytes){
+        sampleBytes=std::move(bytes);readySamples=true;
+    }));
+    assert(dev.readBufferAsync(output,resolved.size()*sizeof(resolved[0]),[&](std::vector<uint8_t> bytes){
+        pixelBytes=std::move(bytes);readyPixels=true;
+    }));
+    dev.endFrame();
+    for(unsigned frame=0;frame<120&&(!readySamples||!readyPixels);++frame){
+        dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    assert(readySamples&&readyPixels&&dev.gpuHealthy());
+    assert(sampleBytes.size()==expected.size()*sizeof(expected[0])&&pixelBytes.size()==resolved.size()*sizeof(resolved[0]));
+    assert(std::memcmp(sampleBytes.data(),expected.data(),sampleBytes.size())==0);
+    for(uint32_t p=0;p<pixels;++p){
+        ScreenResolvedPixel actual;
+        std::memcpy(&actual,pixelBytes.data()+size_t(p)*sizeof(actual),sizeof actual);
+        assert(equalRow(actual.color,resolved[p].color)&&equalRow(actual.depthRange,resolved[p].depthRange));
+        for(unsigned i=0;i<4;++i)assert(actual.masks[i]==resolved[p].masks[i]);
+    }
+    assert(dev.waitForResourceIdle());for(auto t:textures)dev.destroyTexture(t);
+    dev.destroyBuffer(samples);dev.destroyBuffer(output);
+    std::printf("[macro-gpu] PASS capture %ux%u tile %u orientation %u: %u records\n",rate,rate,tileId,unsigned(top),count);
+}
 } // namespace
 
 int main(){
@@ -207,6 +287,11 @@ int main(){
     for(uint32_t rate:{2u,4u}){
         runResolveBatch(*dev,evaluator,rate,4); // 32x32 interior, row stride != width
         runResolveBatch(*dev,evaluator,rate,8); // clipped 1x3 edge
+    }
+    assert(evaluator.initTileCapture(*dev,life.lease()));
+    for(uint32_t rate:{2u,4u})for(bool top:{false,true}){
+        runCaptureBatch(*dev,evaluator,rate,4,top);
+        runCaptureBatch(*dev,evaluator,rate,8,top);
     }
     assert(evaluator.shutdown(*dev));life.retire();
     std::puts("[macro-gpu] real device screen point evaluation parity PASS");
