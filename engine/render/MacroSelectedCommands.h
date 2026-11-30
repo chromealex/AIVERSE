@@ -104,6 +104,7 @@ private:
 // bound a scene with many overlapping primitives.
 struct SelectedOpaqueReplayBudget {
     uint64_t remainingDraws=65536;
+    bool requireCheckedDraws=false; // production uses strict native RHI encode status
 };
 
 inline bool selectedOpaqueReplayCost(gfx::Device& dev,
@@ -152,10 +153,14 @@ bool replaySelectedOpaqueCommands(gfx::Device& dev,
         switch(c.kind){
         case SelectedOpaqueKind::Mesh:
         case SelectedOpaqueKind::ModelDirect:
-            dev.drawIndexed(c.cpu.indexCount,c.cpu.firstIndex,c.cpu.baseVertex,1);break;
+            if(budget.requireCheckedDraws)encoded=dev.drawIndexedChecked(c.cpu.indexCount,c.cpu.firstIndex,c.cpu.baseVertex,1,false);
+            else dev.drawIndexed(c.cpu.indexCount,c.cpu.firstIndex,c.cpu.baseVertex,1);
+            break;
         case SelectedOpaqueKind::ModelCanonical:
         case SelectedOpaqueKind::CpuMdi:
-            dev.drawIndexedCanonical(c.cpu.indexCount,c.cpu.firstIndex,c.cpu.baseVertex,1);break;
+            if(budget.requireCheckedDraws)encoded=dev.drawIndexedChecked(c.cpu.indexCount,c.cpu.firstIndex,c.cpu.baseVertex,1,true);
+            else dev.drawIndexedCanonical(c.cpu.indexCount,c.cpu.firstIndex,c.cpu.baseVertex,1);
+            break;
         case SelectedOpaqueKind::GpuIndirect:
             encoded=dev.drawIndexedGpuIndirect(c.gpuArguments,c.gpuOffset);break;
         case SelectedOpaqueKind::StrataIndirect:
