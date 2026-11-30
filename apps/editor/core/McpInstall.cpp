@@ -1,4 +1,5 @@
 #include "McpInstall.h"
+#include "ShellCommand.h"
 #include "engine/pack/FileCopy.h"
 #include <cstdio>
 #include <cstdlib>
@@ -148,7 +149,7 @@ bool haveCommand(const char* name) {
 #else
     std::string cmd = std::string("command -v ") + name + " >/dev/null 2>&1";
 #endif
-    return std::system(cmd.c_str()) == 0;
+    return shellRun(cmd) == 0;
 }
 
 std::string shellArg(const std::string& a) {
@@ -312,18 +313,18 @@ static bool apply(const std::string& clientId, const McpServerSpec& spec, const 
     }
     if (client->kind == Client::ClaudeCode && haveCommand("claude")) {
         // the official way: the CLI owns its config file
-        const int removed = std::system(("claude mcp remove --scope user " + shellArg(spec.name) + " >" +
+        const int removed = shellRun(("claude mcp remove --scope user " + shellArg(spec.name) + " >" +
 #if defined(_WIN32)
                      "NUL 2>&1"
 #else
                      "/dev/null 2>&1"
 #endif
-                     ).c_str());
+                     ));
         (void)removed;   // "not found" is fine
         if (remove) return true;
         std::string cmd = "claude mcp add --scope user " + shellArg(spec.name) + " -- " + shellArg(spec.command);
         for (auto& a : spec.args) cmd += " " + shellArg(a);
-        if (std::system(cmd.c_str()) == 0) return true;
+        if (shellRun(cmd) == 0) return true;
         // fall through to the file edit
     }
     const fs::path cfg = configOf(clientId, engineDir);

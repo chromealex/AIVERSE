@@ -12,6 +12,7 @@
 #include "engine/buildings/BuildingMaterialAssets.h"
 #include "engine/buildings/BuildingRoomVisibility.h"
 #include "engine/render/Model.h"
+#include <engine/systems/BridgeGenerator.h>
 #include <engine/systems/BuildingFeatureGenerator.h>
 #include "engine/data/Json.h"
 #include <algorithm>
@@ -97,6 +98,12 @@ struct Request {
     int textureResolution=0; // zero uses authored per-material quality
     bool uniqueAtlas=false;
     bool generateVisualLods=false;
+    BuildingDetailMode detailMode=BuildingDetailMode::Standard;
+    uint32_t targetTriangles=0;
+    float footingDepth=0.f;
+    WindowLightingMode windowLighting=WindowLightingMode::Day;
+    std::string facadeSign;
+    bool roofParapet=true;
     StructureSize dimensions{};
     bool composeFeatures=false;
     FunctionalBuildingRecipe functionalRecipe{};
@@ -125,12 +132,53 @@ inline Request request(const Json& params) {
         if(params["uniqueAtlas"].type()!=Json::Type::Bool)throw std::runtime_error("uniqueAtlas must be boolean");
         req.uniqueAtlas=params.getBool("uniqueAtlas");
     }
+    if(params.has("detailMode")){
+        if(!params["detailMode"].isString())throw std::runtime_error("detailMode must be 'standard' or 'strata'");
+        const auto m=params.getStr("detailMode");
+        if(m=="standard")req.detailMode=BuildingDetailMode::Standard;
+        else if(m=="strata")req.detailMode=BuildingDetailMode::Strata;
+        else throw std::runtime_error("detailMode must be 'standard' or 'strata'");
+    }
+    if(params.has("targetTriangles")){
+        const auto& v=params["targetTriangles"];const double n=v.toDouble(-1);
+        if(!v.isNumber()||!std::isfinite(n)||n<0||n>2000000.0||std::floor(n)!=n)
+            throw std::runtime_error("targetTriangles must be an integer from 0 to 2000000");
+        req.targetTriangles=uint32_t(n);
+    }
+    if(params.has("footingDepth")){
+        const auto& v=params["footingDepth"];const double n=v.toDouble(-1);
+        if(!v.isNumber()||!std::isfinite(n)||n<0||n>8.0)
+            throw std::runtime_error("footingDepth must be between 0 and 8 metres");
+        req.footingDepth=float(n);
+    }
+    if(params.has("windowLighting")){
+        if(!params["windowLighting"].isString())
+            throw std::runtime_error("windowLighting must be 'day', 'evening' or 'all'");
+        const auto wl=params.getStr("windowLighting");
+        if(wl=="day")req.windowLighting=WindowLightingMode::Day;
+        else if(wl=="evening")req.windowLighting=WindowLightingMode::EveningZones;
+        else if(wl=="all")req.windowLighting=WindowLightingMode::AllLit;
+        else throw std::runtime_error("windowLighting must be 'day', 'evening' or 'all'");
+    }
+    if(params.has("facadeSign")){
+        if(!params["facadeSign"].isString())throw std::runtime_error("facadeSign must be a string");
+        const auto sign=params.getStr("facadeSign");
+        if(sign.size()>64)throw std::runtime_error("facadeSign must be at most 64 bytes");
+        for(unsigned char ch:sign)if(ch<0x20)throw std::runtime_error("facadeSign contains invalid control characters");
+        req.facadeSign=sign;
+    }
+    if(params.has("roofParapet")){
+        if(params["roofParapet"].type()!=Json::Type::Bool)throw std::runtime_error("roofParapet must be boolean");
+        req.roofParapet=params.getBool("roofParapet");
+    }
     if(params.has("generateVisualLods")){
         if(params["generateVisualLods"].type()!=Json::Type::Bool)throw std::runtime_error("generateVisualLods must be boolean");
         req.generateVisualLods=params.getBool("generateVisualLods");
     }
-    if(req.generateVisualLods&&(!req.composeFeatures||req.uniqueAtlas))
-        throw std::runtime_error("Semantic LOD requires a functional recipe and tiled textures");
+    if(req.generateVisualLods&&req.uniqueAtlas)
+        throw std::runtime_error("Semantic LOD requires tiled textures (disable uniqueAtlas)");
+    if(req.generateVisualLods&&req.detailMode==BuildingDetailMode::Strata)
+        throw std::runtime_error("STRATA mode requires a single high-poly LOD0 mesh (disable generateVisualLods)");
     const auto positive=[&](const char* field){
         const Json& v=params[field];
         if(!v.isNumber())throw std::runtime_error(std::string("Building ")+field+" must be a number in metres");
@@ -142,6 +190,16 @@ inline Request request(const Json& params) {
     req.dimensions={positive("width"),positive("height"),positive("depth")};
     if(req.composeFeatures){
         req.functionalRecipe=readFunctionalBuildingRecipe(params,"building-recipe");
+        if(req.footingDepth>0.f&&req.functionalRecipe.footingDepth<=0.f)
+            req.functionalRecipe.footingDepth=req.footingDepth;
+        if(!req.facadeSign.empty()&&req.functionalRecipe.facadeSign.empty())
+            req.functionalRecipe.facadeSign=req.facadeSign;
+        if(params.has("roofParapet"))
+            req.functionalRecipe.roofParapet=req.roofParapet;
+        if(req.detailMode==BuildingDetailMode::Strata){
+            req.functionalRecipe.detailMode=1;
+            if(req.targetTriangles>0)req.functionalRecipe.targetTriangles=req.targetTriangles;
+        }
     }
     if(params.has("materialBindings")){
         const Json& bindings=params["materialBindings"];
@@ -278,11 +336,14 @@ inline StyledStructure produce(const fs::path& engine,const Request& req) {
     }else{
         if(!style.structureKind(req.kind))
             throw std::runtime_error("Building preset '"+req.kind+"' is not available in style '"+req.style+"'");
-        generated=dressStructure(style,req.kind,req.seed,{},0,req.dimensions);
+        const BuildingGenerationOptions opts{req.detailMode,req.targetTriangles,req.footingDepth,req.windowLighting,req.facadeSign};
+        generated=dressStructure(style,req.kind,req.seed,{},0,req.dimensions,opts);
         if(generated.mesh.vertices.empty())
             throw std::runtime_error(generated.fitError.empty()
                 ?"Building cannot fit the requested dimensions and physical clearances"
                 :generated.fitError);
+        if(req.generateVisualLods)
+            generateStructureVisualLods(style,req.kind,req.seed,{},0,req.dimensions,generated,opts);
     }
     if(req.textureResolution)for(auto& material:generated.mesh.materials)material.surfaceResolution=req.textureResolution;
     for(auto& lod:generated.visualLods)lod.mesh.materials=generated.mesh.materials;
@@ -290,8 +351,11 @@ inline StyledStructure produce(const fs::path& engine,const Request& req) {
     for(const auto& material:generated.mesh.materials)if(!material.surfacePattern.empty())
         generatedBytes+=uint64_t(material.surfaceResolution)*material.surfaceResolution*4u*kBuildingSurfaceChannels.size();
     if(generatedBytes>128u*1024u*1024u)throw std::runtime_error("Generated building exceeds 128 MiB procedural texture budget");
-    if(generated.mesh.triangles()>150000)
-        throw std::runtime_error("Generated building exceeds the 150k triangle asset budget");
+    const size_t maxTris=(req.detailMode==BuildingDetailMode::Strata)
+        ?std::clamp<size_t>(req.targetTriangles?size_t(req.targetTriangles)*2u:1000000u,250000u,2500000u)
+        :150000u;
+    if(generated.mesh.triangles()>maxTris)
+        throw std::runtime_error("Generated building exceeds the configured triangle asset budget");
     return generated;
 }
 } // namespace buildingStudioDetail
@@ -336,6 +400,47 @@ inline Json studioBuildingCatalog(const std::filesystem::path& engine) {
         s.set("functions",std::move(functions));styles.push(std::move(s));
     }
     out.set("styles",std::move(styles));
+    Json bridgeSchemes=Json::array();
+    constexpr std::pair<BridgeScheme,const char*> kSchemeLabels[]={
+        {BridgeScheme::Beam,"Beam (simply supported)"},
+        {BridgeScheme::ContinuousBeam,"Continuous beam (haunched)"},
+        {BridgeScheme::Cantilever,"Cantilever (Gerber)"},
+        {BridgeScheme::Frame,"Rigid frame (slanted legs)"},
+        {BridgeScheme::FrameSuspended,"Frame-suspended"},
+        {BridgeScheme::ArchUnder,"Arch under-deck (viaduct)"},
+        {BridgeScheme::ArchThrough,"Arch through / tied-arch"},
+        {BridgeScheme::TrussDeck,"Deck truss (under-deck)"},
+        {BridgeScheme::TrussThrough,"Through truss (over-deck)"},
+        {BridgeScheme::CableStayed,"Cable-stayed (pylons + fan)"},
+        {BridgeScheme::Suspension,"Suspension (catenary cables)"},
+        {BridgeScheme::Combined,"Combined (arch + truss + hangers)"},
+        {BridgeScheme::MovableBascule,"Movable bascule (double-leaf)"},
+        {BridgeScheme::MovableLift,"Movable vertical-lift"},
+        {BridgeScheme::MovableSwing,"Movable swing (central pivot)"},
+        {BridgeScheme::Pontoon,"Pontoon (floating NEREID)"}
+    };
+    for(const auto& [scheme,label]:kSchemeLabels){
+        Json row=Json::object();
+        row.set("id",string(bridgeSchemeName(scheme)));
+        row.set("name",string(label));
+        bridgeSchemes.push(std::move(row));
+    }
+    out.set("bridgeSchemes",std::move(bridgeSchemes));
+    Json bridgeMaterials=Json::array();
+    constexpr std::pair<BridgeMaterialSystem,const char*> kMaterialLabels[]={
+        {BridgeMaterialSystem::Steel,"Structural steel"},
+        {BridgeMaterialSystem::RcPrestressed,"Prestressed concrete box"},
+        {BridgeMaterialSystem::RcPrecast,"Precast RC beams"},
+        {BridgeMaterialSystem::StoneMasonry,"Stone masonry"},
+        {BridgeMaterialSystem::Timber,"Timber trestle"}
+    };
+    for(const auto& [mat,label]:kMaterialLabels){
+        Json row=Json::object();
+        row.set("id",string(bridgeMaterialName(mat)));
+        row.set("name",string(label));
+        bridgeMaterials.push(std::move(row));
+    }
+    out.set("bridgeMaterials",std::move(bridgeMaterials));
     return out;
 }
 // Read-only style surface preview. One validated material, four bounded
@@ -747,7 +852,7 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
         if(req.uniqueAtlas){
             const auto atlas=buildUniqueBuildingAtlas(model.mesh);
             glb.addAtlas(atlas,req.composeFeatures?"building-recipe":req.kind,&model);
-        }else if(req.generateVisualLods)glb.addSemanticLods(model,"building-recipe");
+        }else if(req.generateVisualLods)glb.addSemanticLods(model,req.composeFeatures?"building-recipe":req.kind);
         else glb.add(model.mesh,req.composeFeatures?"building-recipe":req.kind,&model);
         glb.addLights(model.lights);
         glb.write(temp.string());
@@ -761,6 +866,13 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
         saved.set("mode",string(req.composeFeatures?"features":"preset"));
         saved.set("function",string(req.composeFeatures?"":req.kind));
         saved.set("seed",Json::number(int64_t(req.seed)));
+        if(req.detailMode==BuildingDetailMode::Strata)saved.set("detailMode",string("strata"));
+        if(req.targetTriangles)saved.set("targetTriangles",Json::number(int64_t(req.targetTriangles)));
+        if(req.footingDepth>0.f)saved.set("footingDepth",Json::number(double(req.footingDepth),3));
+        if(req.windowLighting==WindowLightingMode::EveningZones)saved.set("windowLighting",string("evening"));
+        else if(req.windowLighting==WindowLightingMode::AllLit)saved.set("windowLighting",string("all"));
+        const std::string savedSign=req.composeFeatures?req.functionalRecipe.facadeSign:req.facadeSign;
+        if(!savedSign.empty())saved.set("facadeSign",string(savedSign));
         if(req.textureResolution)saved.set("textureResolution",Json::number(int64_t(req.textureResolution)));
         if(req.uniqueAtlas)saved.set("uniqueAtlas",Json::fromBool(true));
         if(req.generateVisualLods)saved.set("generateVisualLods",Json::fromBool(true));
@@ -799,7 +911,9 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
             for(const auto& aperture:geometry.graph.sockets){
                 if(aperture.kind==BuildingFeatureKind::Window ||
                    aperture.kind==BuildingFeatureKind::Stairs ||
-                   aperture.kind==BuildingFeatureKind::Elevator)continue;
+                   aperture.kind==BuildingFeatureKind::Elevator ||
+                   aperture.kind==BuildingFeatureKind::FireEscape ||
+                   aperture.kind==BuildingFeatureKind::Ladder)continue;
                 float x0=0.f,y0=0.f,z0=0.f,x1=0.f,y1=0.f,z1=0.f;
                 if(aperture.kind==BuildingFeatureKind::SlidingRoof){
                     x0=aperture.x-aperture.width*.5f;
@@ -892,6 +1006,8 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
             }
         }
         if(req.composeFeatures){
+            if(req.functionalRecipe.pgsExterior)saved.set("pgsExterior",Json::fromBool(true));
+            saved.set("roofParapet",Json::fromBool(req.functionalRecipe.roofParapet));
             Json features=Json::array();
             for(const auto& feature:req.functionalRecipe.features){
                 Json spec=Json::object();
@@ -901,6 +1017,20 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
                 if(feature.balconyDepth>0.f){
                     spec.set("balconyDepth",Json::number(double(feature.balconyDepth),3));
                     spec.set("balconySupport",string(feature.balconySupport==BuildingBalconySupport::Columns?"columns":"cantilever"));
+                }
+                if(feature.kind==BuildingFeatureKind::Stairs){
+                    spec.set("stairKind",string(buildingStairKindName(feature.stairKind)));
+                    spec.set("stairMaterial",string(buildingStairMaterialName(feature.stairMaterial)));
+                    if(feature.landingDepth>0.f)spec.set("landingDepth",Json::number(double(feature.landingDepth),3));
+                }else if(feature.kind==BuildingFeatureKind::Elevator){
+                    spec.set("shaftKind",string(buildingElevatorShaftName(feature.shaftKind)));
+                }else if(feature.kind==BuildingFeatureKind::FireEscape){
+                    spec.set("stairMaterial",string(buildingStairMaterialName(feature.stairMaterial)));
+                    spec.set("roofAccess",Json::fromBool(feature.roofAccess));
+                }else if(feature.kind==BuildingFeatureKind::Ladder){
+                    spec.set("stairMaterial",string(buildingStairMaterialName(feature.stairMaterial)));
+                    spec.set("safetyCage",Json::fromBool(feature.safetyCage));
+                    spec.set("roofAccess",Json::fromBool(feature.roofAccess));
                 }
                 spec.set("count",Json::number(int64_t(feature.count)));
                 spec.set("width",Json::number(double(feature.width),3));
@@ -939,6 +1069,164 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
     }catch(...){
         ec.clear();fs::remove(temp,ec);
         ec.clear();fs::remove(recipeTemp,ec);
+        throw;
+    }
+}
+
+namespace bridgeStudioDetail {
+namespace fs = std::filesystem;
+using namespace aiverse::lib::systems;
+using buildingStudioDetail::load;
+using buildingStudioDetail::safeId;
+using buildingStudioDetail::string;
+
+struct BridgeRequest {
+    std::string style="modern";
+    BridgeSpec spec{};
+    bool generateVisualLods=false;
+    int textureResolution=0;
+};
+
+inline BridgeRequest parseRequest(const Json& params) {
+    if(!params.isObject())throw std::runtime_error("Bridge request must be an object");
+    BridgeRequest req;
+    req.style=params.has("style")?params.getStr("style"):std::string("modern");
+    if(!safeId(req.style))throw std::runtime_error("Invalid architectural style for bridge");
+    req.spec=readBridgeSpec(params,"studio-bridge");
+    if(params.has("seed")){
+        const auto& s=params["seed"];const double n=s.toDouble(-1);
+        if(!s.isNumber()||!std::isfinite(n)||n<0||n>2147483647.0||std::floor(n)!=n)
+            throw std::runtime_error("Bridge seed must be an integer from 0 to 2147483647");
+        req.spec.seed=uint64_t(n);
+    }
+    if(params.has("detailMode")){
+        if(!params["detailMode"].isString())throw std::runtime_error("detailMode must be 'standard' or 'strata'");
+        const auto m=params.getStr("detailMode");
+        if(m=="standard")req.spec.detail=BuildingDetailMode::Standard;
+        else if(m=="strata")req.spec.detail=BuildingDetailMode::Strata;
+        else throw std::runtime_error("detailMode must be 'standard' or 'strata'");
+    }
+    if(params.has("textureResolution")){
+        const auto& v=params["textureResolution"];const double n=v.toDouble(-1);
+        if(!v.isNumber()||(n!=128&&n!=256&&n!=512))
+            throw std::runtime_error("Texture resolution must be 128, 256 or 512");
+        req.textureResolution=int(n);
+    }
+    if(params.has("generateVisualLods")){
+        if(params["generateVisualLods"].type()!=Json::Type::Bool)
+            throw std::runtime_error("generateVisualLods must be boolean");
+        req.generateVisualLods=params.getBool("generateVisualLods");
+    }
+    if(req.generateVisualLods&&req.spec.detail==BuildingDetailMode::Strata)
+        throw std::runtime_error("STRATA mode requires a single high-poly LOD0 mesh (disable generateVisualLods)");
+    return req;
+}
+
+inline GeneratedBridge produce(const fs::path& engine,const BridgeRequest& req) {
+    const auto style=load(engine,req.style);
+    auto built=generateBridge(style,req.spec);
+    if(!built)throw std::runtime_error("Bridge generation failed: "+built.error);
+    if(req.generateVisualLods)generateBridgeVisualLods(style,req.spec,built);
+    if(req.textureResolution){
+        for(auto& material:built.structure.mesh.materials)material.surfaceResolution=req.textureResolution;
+        for(auto& lod:built.structure.visualLods)lod.mesh.materials=built.structure.mesh.materials;
+    }
+    uint64_t generatedBytes=0;
+    for(const auto& material:built.structure.mesh.materials)if(!material.surfacePattern.empty())
+        generatedBytes+=uint64_t(material.surfaceResolution)*material.surfaceResolution*4u*kBuildingSurfaceChannels.size();
+    if(generatedBytes>128u*1024u*1024u)
+        throw std::runtime_error("Generated bridge exceeds 128 MiB procedural texture budget");
+    const size_t maxTris=(req.spec.detail==BuildingDetailMode::Strata)
+        ?std::clamp<size_t>(req.spec.targetTriangles?size_t(req.spec.targetTriangles)*2u:1000000u,250000u,2500000u)
+        :250000u;
+    if(built.structure.mesh.triangles()>maxTris)
+        throw std::runtime_error("Generated bridge exceeds the configured triangle asset budget");
+    return built;
+}
+} // namespace bridgeStudioDetail
+
+inline std::unique_ptr<render::Model> studioBridgePreviewCpuModel(
+    const std::filesystem::path& engine,const std::filesystem::path& project,const Json& params) {
+    using namespace bridgeStudioDetail;
+    if(project.empty())throw std::runtime_error("Open a project before previewing bridges");
+    const auto req=parseRequest(params);
+    auto built=produce(engine,req);
+    building::BuildingImageByGuid resolver=[](const std::string&,render::Image&,std::string& issue){
+        issue="Bridge preview uses style procedural surfaces";return false;
+    };
+    std::string error;
+    auto model=building::runtimeTexturedBuildingModel(
+        built.structure,resolver,"studio/generated-bridge-preview",&error);
+    if(!model)throw std::runtime_error(error.empty()?"Bridge preview CPU Model failed":error);
+    return model;
+}
+
+inline Json studioBridgeGenerate(const std::filesystem::path& engine,
+                                 const std::filesystem::path& project,const Json& params) {
+    namespace fs=std::filesystem;
+    using namespace bridgeStudioDetail;
+    if(project.empty())throw std::runtime_error("Open an AIVERSE project before generating bridges");
+    const auto req=parseRequest(params);
+    auto built=produce(engine,req);
+    const fs::path root=studioContentRoot(project);
+    const fs::path folder=root/"GeneratedBuildings";
+    std::error_code ec;
+    const auto status=fs::symlink_status(folder,ec);
+    if(ec&&ec!=std::errc::no_such_file_or_directory)
+        throw std::runtime_error("Cannot inspect generated building directory");
+    if(fs::is_symlink(status)||(fs::exists(status)&&!fs::is_directory(status)))
+        throw std::runtime_error("GeneratedBuildings must be a real directory");
+    if(!fs::exists(status)){
+        ec.clear();fs::create_directory(folder,ec);
+        if(ec)throw std::runtime_error("Cannot create GeneratedBuildings directory");
+    }
+    const std::string stem=std::string("bridge-")+bridgeSchemeName(req.spec.scheme)+"-"+
+        bridgeMaterialName(req.spec.material)+"-"+std::to_string(req.spec.seed);
+    fs::path file;
+    for(int index=0;index<=99;++index){
+        const std::string suffix=index?"-"+std::to_string(index):"";
+        auto candidate=folder/(stem+suffix+".glb");
+        if(!fs::exists(candidate,ec)){file=candidate;break;}
+        if(ec)throw std::runtime_error("Cannot inspect existing generated assets");
+    }
+    if(file.empty())throw std::runtime_error("Too many generated bridge assets with this seed");
+    const auto temp=fs::path(file.string()+".aiverse-tmp");
+    if(fs::exists(temp))throw std::runtime_error("A bridge export is already in progress");
+    try{
+        aiverse::lib::systems::buildingExport::Glb glb;
+        const std::string nodeName=std::string("bridge-")+bridgeSchemeName(req.spec.scheme);
+        if(req.generateVisualLods&&!built.structure.visualLods.empty())
+            glb.addSemanticLods(built.structure,nodeName);
+        else glb.add(built.structure.mesh,nodeName,&built.structure);
+        glb.addLights(built.structure.lights);
+        glb.write(temp.string());
+        if(!fs::is_regular_file(temp)||fs::file_size(temp)<32)
+            throw std::runtime_error("Bridge GLB export produced an invalid file");
+        fs::rename(temp,file);
+        StudioAssetCatalog catalog(project);
+        catalog.rebuild();
+        const std::string relative=file.lexically_relative(root).generic_string();
+        const auto entry=catalog.byPath(relative);
+        if(!entry||entry->guid.empty())
+            throw std::runtime_error("Bridge GLB was created but asset GUID registration failed");
+        Json result=Json::object();
+        result.set("path",string(relative));
+        result.set("guid",string(entry->guid));
+        result.set("bytes",Json::number(entry->bytes));
+        result.set("triangles",Json::number(int64_t(built.structure.mesh.triangles())));
+        result.set("scheme",string(bridgeSchemeName(req.spec.scheme)));
+        result.set("material",string(bridgeMaterialName(req.spec.material)));
+        result.set("mainSpan",Json::number(double(built.mainSpan),2));
+        result.set("girderDepth",Json::number(double(built.girderDepth),2));
+        result.set("deckTopY",Json::number(double(built.deckTopY),2));
+        result.set("clearNavigationHeight",Json::number(double(built.clearNavigationHeight),2));
+        result.set("trafficPassable",Json::fromBool(built.trafficPassable));
+        result.set("piers",Json::number(int64_t(built.piers.size())));
+        result.set("pontoons",Json::number(int64_t(built.pontoons.size())));
+        result.set("visualLods",Json::number(int64_t(built.structure.visualLods.size())));
+        return result;
+    }catch(...){
+        ec.clear();fs::remove(temp,ec);
         throw;
     }
 }

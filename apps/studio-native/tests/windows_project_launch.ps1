@@ -2,10 +2,6 @@ param([Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$Pro
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
-Add-Type -Namespace Win32 -Name Mouse -MemberDefinition @'
-[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-[DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
-'@
 $projectDir = (Resolve-Path $Project).Path
 $name = (Get-Content (Join-Path $projectDir 'game.json') -Raw | ConvertFrom-Json).name
 $condition = [System.Windows.Automation.PropertyCondition]::new(
@@ -29,20 +25,13 @@ function Wait-NamedControl($Parent, [string]$Label, $Type = $null) {
 function Invoke-Control($Element) {
     $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
-function Click-Control($Element) {
-    # UIA Invoke blurs the WebView2 window first, and Studio menus close on window blur.
-    $box = $Element.Current.BoundingRectangle
-    [void][Win32.Mouse]::SetCursorPos([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
-    [Win32.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-    [Win32.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
-}
 function Test-SceneDock($Root) {
     $dock = Wait-NamedControl $Root 'Dock dock-center'
     $width = $dock.Current.BoundingRectangle.Width
     foreach ($action in 'Maximize','Restore') {
         Invoke-Control (Wait-NamedControl $dock 'Dock area menu')
         # The title bar also has a 'Maximize' button (window zoom); use the dock menu item.
-        Click-Control (Wait-NamedControl $Root $action ([System.Windows.Automation.ControlType]::MenuItem))
+        Invoke-Control (Wait-NamedControl $Root $action ([System.Windows.Automation.ControlType]::MenuItem))
         $until = [DateTime]::UtcNow.AddSeconds(12)
         do {
             $dock = Wait-NamedControl $Root 'Dock dock-center'

@@ -9,6 +9,7 @@
 //   ui_preview        renders one screen (or the game's start) in the real client on a device size -> PNG
 // Everything stays inside the open game's folder; engine files are only read.
 #include "UiOps.h"
+#include "ShellCommand.h"
 #include "BrandingOps.h"            // base64Encode
 #include "apps/editor/Devices.h"
 #include "tools/branding/BrandImage.h"
@@ -194,7 +195,7 @@ std::string shellArg(const std::string& s) {
 
 std::string runCapture(const std::string& cmd, int& rc) {
 #if defined(_WIN32)
-    FILE* pipe = _popen(cmd.c_str(), "r");
+    FILE* pipe = shellOpen(cmd);
 #else
     FILE* pipe = popen(cmd.c_str(), "r");
 #endif
@@ -203,7 +204,7 @@ std::string runCapture(const std::string& cmd, int& rc) {
     char buf[512];
     while (std::fgets(buf, sizeof buf, pipe)) out += buf;
 #if defined(_WIN32)
-    rc = _pclose(pipe);
+    rc = shellClose(pipe);
 #else
     rc = pclose(pipe);
 #endif

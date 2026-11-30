@@ -4,11 +4,15 @@
 #define NOMINMAX
 #endif
 #include "apps/studio-native/win/GameDeviceOverlay.h"
+#include "apps/studio-native/win/PrimaryButton.h"
 #include "apps/studio-native/win/SurfaceFocus.h"
 #include "tests/TestCheck.h"
 
 int main() {
     using namespace aiverse::studio;
+    // The title-bar drag and edge resize follow the primary button, which is the physical right one when swapped.
+    AIVERSE_TEST_CHECK(primaryButtonKey(false)==VK_LBUTTON);
+    AIVERSE_TEST_CHECK(primaryButtonKey(true)==VK_RBUTTON);
     auto host=[](){return CreateWindowExW(0,L"STATIC",nullptr,WS_POPUP,0,0,900,900,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);};
     {
         // A re-activated window gives keyboard focus back only to a visible surface it still hosts.

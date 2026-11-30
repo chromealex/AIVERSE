@@ -1,4 +1,5 @@
 #include "NativeBuild.h"
+#include "ShellCommand.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -224,9 +225,9 @@ std::string nativeBuildGitProblem(const std::string& buildDir) {
     std::error_code ec;
     while (!dir.empty() && !fs::exists(dir, ec) && dir != dir.parent_path()) dir = dir.parent_path();
     const std::string inRepo = "git -C " + quote(dir.string()) + " rev-parse --is-inside-work-tree" + devnull;
-    if (std::system(inRepo.c_str()) != 0) return {};   // no git or not in a work tree
+    if (shellRun(inRepo) != 0) return {};   // no git or not in a work tree
     const std::string chk = "git -C " + quote(dir.string()) + " check-ignore -q " + quote(probe.string()) + devnull;
-    if (std::system(chk.c_str()) == 0) return {};
+    if (shellRun(chk) == 0) return {};
     return "git не игнорирует папку сборки " + normal(buildDir).string() + " (добавьте Builds/ в .gitignore)";
 }
 

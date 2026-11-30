@@ -1,0 +1,113 @@
+{
+  "width": 22,
+  "height": 11.4,
+  "depth": 16,
+  "seed": 42,
+  "floors": 3,
+  "roomsX": 2,
+  "roomsZ": 2,
+  "floorFootprints": [
+    ["11", "11"],
+    ["11", "11"],
+    ["01", "11"]
+  ],
+  "roofProfile": "flat",
+  "roofRise": 0,
+  "interiorProfile": "office",
+  "furnitureDensity": 2,
+  "interiorLighting": true,
+  "interiorDecor": true,
+  "pgsExterior": true,
+  "roofParapet": true,
+  "facadeSign": "ШТАБ",
+  "footingDepth": 1.2,
+  "features": [
+    {
+      "kind": "personnel-door",
+      "side": "front",
+      "floor": 0,
+      "position": 5.5,
+      "width": 2.0,
+      "height": 2.5,
+      "open": 0.45
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 0,
+      "count": 2,
+      "position": 16.5,
+      "width": 2.2,
+      "height": 1.6,
+      "sill": 0.9,
+      "spacing": 0.8
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 1,
+      "count": 3,
+      "position": 11.0,
+      "width": 2.4,
+      "height": 1.8,
+      "sill": 0.85,
+      "spacing": 1.2
+    },
+    {
+      "kind": "window",
+      "side": "front",
+      "floor": 2,
+      "count": 2,
+      "position": 16.5,
+      "width": 2.2,
+      "height": 1.7,
+      "sill": 0.85,
+      "spacing": 0.8
+    },
+    {
+      "kind": "window",
+      "side": "left",
+      "floor": 1,
+      "count": 2,
+      "position": 8.0,
+      "width": 2.0,
+      "height": 1.6,
+      "sill": 0.85,
+      "spacing": 1.4
+    },
+    {
+      "kind": "stairs",
+      "stairKind": "public-u",
+      "stairMaterial": "steel",
+      "position": 5.5,
+      "positionZ": 12.0,
+      "width": 4.8,
+      "depth": 6.4,
+      "landingDepth": 1.8
+    },
+    {
+      "kind": "elevator",
+      "shaftKind": "steel-frame",
+      "position": 16.5,
+      "positionZ": 12.0,
+      "width": 2.2,
+      "depth": 2.2
+    },
+    {
+      "kind": "fire-escape",
+      "side": "left",
+      "position": 12.0,
+      "width": 4.4,
+      "depth": 1.4,
+      "roofAccess": true
+    },
+    {
+      "kind": "ladder",
+      "side": "right",
+      "position": 12.0,
+      "width": 0.52,
+      "safetyCage": true,
+      "roofAccess": true
+    }
+  ]
+}

@@ -1822,6 +1822,20 @@ void StudioHost::tick() {
     tickAssetPreview(StudioSurface::Shader);
     tickFx(); // dedicated native FX drawable continues even if Scene is hidden
     if (!placement_.visible || !platform_.surfaceDrawable(StudioSurface::Scene)) {
+        // ProjectSplash hides the native Scene viewport via data-native-overlay while
+        // waiting for model streaming to finish; keep streaming on the render thread
+        // without touching the swapchain so the splash completes instead of deadlocking.
+        if (loadingShown_) {
+            try {
+                ensureScene();
+                tickScene(true);
+            } catch (const std::exception& e) {
+                loadingShown_ = false;
+                lastLoadDone_ = lastLoadTotal_ = -1;
+                sendLoading("done", "", 0, 0);
+                failScene(e.what());
+            }
+        }
         return;
     }
     try {
@@ -1833,7 +1847,7 @@ void StudioHost::tick() {
 }
 // UI thread: snapshot what the map frame reads (document, rules, editor state), hand it to the
 // render thread and publish the last finished frame's results.
-void StudioHost::tickScene() {
+void StudioHost::tickScene(bool preloadOnly) {
     const auto& ws = session_->workspace();
     const double now = platform_.now();
     const auto& map = ws.map;
@@ -1876,6 +1890,7 @@ void StudioHost::tickScene() {
     else if(brush.regionBorders)in.regionBorderLetter='.';
     in.fps = ws.map.data.worldSpace;
     in.geometryFile=editor::configuredGeometryScene(ws);
+    in.preloadOnly = preloadOnly;
     in.selected = session_->selectedObjectId();
     in.levelHeight = float(ws.project.rules.levelHeight.toDouble());
     in.project = ws.project.dir;
@@ -1926,7 +1941,14 @@ void StudioHost::tickScene() {
         if (!renderOutputsFresh_) return;
         out = renderOutputs_; renderOutputsFresh_ = false;
     }
-    if (!out.error.empty()) { failScene(out.error); return; }
+    if (!out.error.empty()) {
+        if (loadingShown_) {
+            loadingShown_ = false; lastLoadDone_ = lastLoadTotal_ = -1;
+            sendLoading("done", "", 0, 0);
+        }
+        failScene(out.error);
+        return;
+    }
     publishSceneFrame(out);
 }
 // Render thread: one map frame from the latest published inputs.
@@ -1940,6 +1962,12 @@ void StudioHost::renderSceneFrame() {
     FrameOutputs out;
     try {
         platform_.sceneThreadScope([&] {
+            if (in.preloadOnly) {
+                preview_->preloadSceneModels(*in.map, in.fps, in.levelHeight, in.project, *in.rules);
+                out.load = preview_->modelLoadProgress();
+                out.preloadOnly = true;
+                return;
+            }
             preview_->setEditorState(std::move(in.selection), std::move(in.hidden), std::move(in.locked), std::move(in.hover));
             if(!in.brushArmed)preview_->setBrushCursor(false,{},0);
             preview_->setNatureLayers(in.natureLayers);
@@ -1975,6 +2003,19 @@ void StudioHost::renderSceneFrame() {
 // Events of a finished Scene frame (UI thread): Stats history, GPU and lighting status,
 // model streaming progress, viewport.ready and the HTML gizmo camera.
 void StudioHost::publishSceneFrame(const FrameOutputs& out) {
+    if (out.preloadOnly) {
+        const auto& load = out.load;
+        if (load.total > 0 && load.done < load.total) {
+            if (load.done != lastLoadDone_ || load.total != lastLoadTotal_) {
+                lastLoadDone_ = load.done; lastLoadTotal_ = load.total; loadingShown_ = true;
+                sendLoading("models", load.current, load.done, load.total);
+            }
+        } else if (loadingShown_) {
+            loadingShown_ = false; lastLoadDone_ = lastLoadTotal_ = -1;
+            sendLoading("done", "", load.total, load.total);
+        }
+        return;
+    }
     {
         // Stats panel: smoothed time between finished Scene frames.
         const double now = platform_.now();
@@ -4865,6 +4906,23 @@ bool StudioHost::handleHostMethod(const Json& req) {
         ++buildingPreviewToken_;buildingPreviewActive_=false;
         if(!buildingPreviewThread_)buildingPreviewThread_=std::make_unique<StudioRenderThread>([this]{renderBuildingPanelFrame();});
         const BuildingPreviewJob job{req["id"],buildingPreviewToken_,.65f,.42f,1.f,0.f,0.f};
+        auto result=buildingPreviewThread_->invoke([&]{
+            platform_.sceneThreadScope([&]{
+                if(!buildingPanelPreview_)buildingPanelPreview_=std::make_unique<StudioBuildingPanelPreview>();
+                buildingPanelPreview_->setModel(std::move(model));
+            });
+            return buildingPanelFrame(job);
+        });
+        buildingPreviewActive_=true;return result;
+    });
+    if(method=="studio.bridgePreview")return answer([&]{
+        if(projectLoading_||buildingPreviewPending_)throw std::runtime_error("Building preview is busy");
+        const auto& project=session_->workspace().project.dir;
+        if(project.empty())throw std::runtime_error("Open a project before preview");
+        auto model=studioBridgePreviewCpuModel(fs::path(session_->workspace().engineDir),fs::path(project),params);
+        ++buildingPreviewToken_;buildingPreviewActive_=false;
+        if(!buildingPreviewThread_)buildingPreviewThread_=std::make_unique<StudioRenderThread>([this]{renderBuildingPanelFrame();});
+        const BuildingPreviewJob job{req["id"],buildingPreviewToken_,.75f,.38f,1.15f,0.f,0.f};
         auto result=buildingPreviewThread_->invoke([&]{
             platform_.sceneThreadScope([&]{
                 if(!buildingPanelPreview_)buildingPanelPreview_=std::make_unique<StudioBuildingPanelPreview>();

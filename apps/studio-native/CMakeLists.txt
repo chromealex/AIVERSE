@@ -384,6 +384,22 @@ if(AIVERSE_BUILD_TESTS)
         add_test(NAME studio_wizard_art_download
             COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/wizard_art_download.py")
     endif()
+    if(TARGET SQLite::SQLite3 AND TARGET aiverse_editor_core)
+        add_executable(aiverse_studio_building_bridge_tests
+            tests/StudioBuildingBridgeTests.cpp
+            StudioSession.cpp
+            StudioAssetCatalog.cpp
+            StudioAssetTransfers.cpp)
+        target_include_directories(aiverse_studio_building_bridge_tests PRIVATE
+            "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
+        target_link_libraries(aiverse_studio_building_bridge_tests PRIVATE
+            SQLite::SQLite3 aiverse_lua aiverse_editor_core aiverse_models aiverse_zstd_dec
+            aiverse_vivid_human aiverse_modeling AIVERSE::libraries)
+        add_test(NAME studio_building_bridge
+            COMMAND aiverse_studio_building_bridge_tests "${PROJECT_SOURCE_DIR}")
+        set_tests_properties(studio_building_bridge PROPERTIES LABELS "EDITOR"
+            PASS_REGULAR_EXPRESSION "studio building bridge PASS")
+    endif()
     if(TARGET aiversemcp AND Python3_Interpreter_FOUND)
         add_test(NAME studio_mcp_registry
             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/mcp/audit_registry.py"
