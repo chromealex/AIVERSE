@@ -955,6 +955,38 @@ replay the renderer's scene, evaluate the tile's MACRO rays or composite
 the resolved result into the live frame. Live frontmost visibility,
 actual scene/STRATA parity and integration remain open.
 
+### Stage 15C3a — conservative native HDR composition boundary
+
+`GpuScreenEvaluator::dispatchCapturedTileResolve` now carries the exact
+capture key and source buffer through to the resolve submission.
+`initTileComposition` and `dispatchTileComposition` provide an optional
+Metal/Vulkan in-place storage RGBA16F colour update. Native centre metadata
+must be the actual frontmost centre-ray RGBA32F attachment in the same
+owner namespace; both native images share a physical row orientation.
+Only complete, fully covered, single-owner pixels with an accepted MACRO
+lane and matching eligible native centre owner are stored. Missing,
+mixed-owner, edge, stale, malformed or ordinary centre-ray cases preserve
+native colour. Scene depth is read-only and no approximate depth is written.
+
+Register `Renderer3D::setMacroOpaqueTilePass(tileSampleBudget,maxJobs,fn)`
+after beginScene. The callback receives current view epoch, real submission
+fence, actual projection, scene targets and tile plan after final opaque
+draws (including mirrors), before transparency. It must close all its own
+encoders and keep resources alive through actual completion. The native
+pass resumes with colour and depth loaded. PRISMA optionally upgrades its
+existing size-owned HDR target with storage usage, preserving ordinary HDR
+on failure; the screen-lighting and LumaWeave wrappers forward the request.
+The hook is inert without registration, disabled for whole-view MACRO SSAA,
+LDR and diagnostic colour paths. Charge gather and resolve per subsite,
+composition per native pixel, all against one shared budget.
+
+This is the checked composition endpoint and scheduling boundary, not the
+actual renderer raster producer. Do not register an approximate visibility
+producer: it must replay the original selected LODs, all opaque occluders,
+native centre provenance, and same-ray base/candidate colour. Mixed-owner
+edge composition and per-sample depth, SSR/GI/temporal consistency and
+real-scene GPU acceptance remain separate gates.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
