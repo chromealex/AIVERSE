@@ -1,0 +1,44 @@
+// Diagnostic Renderer3D adapter using existing opaque and sun-shadow hooks.
+// It does not switch WorldScene terrain ownership, implement PBR receiving,
+// capture replay, GI or RT parity. A host must explicitly provide a safe
+// heightfield-only test scene and the matching main-pass target format.
+#pragma once
+#include "engine/render/GeometryClipmapGpuRenderer.h"
+#include "engine/render/Renderer3D.h"
+
+namespace aiverse::render {
+
+inline std::array<float,16> geometryClipmapMatrix(const mat4& matrix) {
+    std::array<float,16> out{};
+    std::copy_n(matrix.m,16,out.begin());
+    return out;
+}
+
+inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
+        const std::shared_ptr<GeometryClipmapGpuRenderer>& owner,
+        const GeometryClipmapGpuLease& view,
+        GeometryClipmapRenderOriginCm origin,
+        gfx::PixelFormat mainPassFormat,
+        bool castSunShadow=true,float morphCells=2.f,
+        std::array<float,3> colour={0.28f,0.36f,0.19f}) {
+    if(!owner||!owner->owns(view)||owner->colourFormat()!=mainPassFormat)
+        return false;
+    const auto vp=geometryClipmapMatrix(renderer.viewProj());
+    for(uint32_t i=0;i<view->window.plan.count;++i)
+        (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,morphCells,colour);
+    // Keep both the owner and atlas lease alive through frame callback
+    // execution. Do not retain these callbacks beyond Renderer3D's lifetime.
+    renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour](gfx::Device& d) {
+        owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
+                    GeometryClipmapGpuPass::Colour,morphCells,colour);
+    });
+    if(castSunShadow)
+        renderer.drawCustomShadow([owner,view,&renderer,origin,morphCells,colour](gfx::Device& d) {
+            // Renderer3D calculates the sun matrix before opening this pass.
+            owner->draw(d,view,geometryClipmapMatrix(renderer.lightViewProj()),origin,
+                        GeometryClipmapGpuPass::DepthOnly,morphCells,colour);
+        });
+    return true; // registered, not GPU acceptance
+}
+
+} // namespace aiverse::render
