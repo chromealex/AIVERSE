@@ -1198,6 +1198,9 @@ def add_streaming(r, with_strata):
                     "minResidentSeconds": 3, "models": []}
             cells.append(cell)
         cell.update(geometryScene=True, prefetchDistance=30, unloadDistance=38)   # ~1.4 M triangles: start earlier
+        # The halls are stacked on one door plane: from hall 1 or 3 (below) this hall is behind its
+        # portal. Keep it resident by distance there instead of releasing and publishing it again.
+        cell["portal"]["releaseBehind"] = False
     # Room modules' own models (museum_rooms/<id>.py data.streamModelIds, added with ctx.model) stream
     # with their hall's cell.
     names = {v: k for k, v in HALL_IDS.items()}

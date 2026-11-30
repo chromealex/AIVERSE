@@ -5,7 +5,9 @@
 // any observer (or its position predicted `lookaheadSeconds` ahead) comes
 // within prefetchDistance of the box, and unpins them when every observer is
 // farther than unloadDistance (unloadDistance > prefetchDistance: the band is
-// the hysteresis), but never before minResidentSeconds after the request.
+// the hysteresis), but never before minResidentSeconds after the cell became
+// resident (after the request while it is still loading): a slow load does not
+// use up the dwell time.
 // The backend prepares pinned keys on workers, publishes them at the owner
 // barrier and retires them (frees memory) on the last unpin.
 //
@@ -13,7 +15,10 @@
 // opening's plane, normal pointing to the viewer side. An observer outside the
 // box and more than exitMargin behind that plane cannot see the cell at all:
 // it counts as infinitely far; it is visible again only within enterMargin
-// (plane hysteresis). Inside the box the distance is always 0.
+// (plane hysteresis). Inside the box the distance is always 0. With
+// portal.releaseBehind = false the plane only stops requests: a resident cell
+// behind it stays until its box is farther than unloadDistance (cells that are
+// expensive to publish again, e.g. stacked halls sharing one door plane).
 //
 // Host-side presentation residency only, like world::ChunkStreamer: never
 // ECS/simulation state, never deterministic. All calls on the owner thread.
@@ -39,6 +44,7 @@ struct StreamingPortal {
     StreamingVec3 normal;       // towards the viewers (out of the cell)
     float enterMargin = 0.5f;   // visible again at signed distance >= -enterMargin
     float exitMargin = 1.5f;    // hidden at signed distance < -exitMargin
+    bool releaseBehind = true;  // false: behind the plane only blocks requests, release goes by box distance
 };
 
 struct StreamingCellDesc {
@@ -95,6 +101,7 @@ struct StreamingCellStatus {
     bool wanted = false;        // keys pinned
     bool behindPortal = false;
     float distance = std::numeric_limits<float>::infinity();
+    float boxDistance = std::numeric_limits<float>::infinity();   // nearest observer to the box, portal ignored
     double requestedAt = 0, residentAt = 0, failedAt = -1e30;
     uint32_t loads = 0, releases = 0, failures = 0;
     double lastLoadSeconds = 0, maxLoadSeconds = 0;
@@ -156,9 +163,12 @@ public:
                 const bool retryOk = cell.state != StreamingCellState::Failed ||
                                      now - cell.failedAt >= cell.desc.retrySeconds;
                 if(retryOk && cell.distance <= cell.desc.prefetchDistance) request(backend, cell, now);
-            } else if(cell.distance > cell.desc.unloadDistance &&
-                      now - cell.requestedAt >= cell.desc.minResidentSeconds) {
-                release(backend, cell, now);
+            } else {
+                const float releaseDistance = cell.desc.portal.enabled && !cell.desc.portal.releaseBehind
+                    ? cell.boxDistance : cell.distance;
+                const double since = cell.state == StreamingCellState::Resident ? cell.residentAt : cell.requestedAt;
+                if(releaseDistance > cell.desc.unloadDistance && now - since >= cell.desc.minResidentSeconds)
+                    release(backend, cell, now);
             }
         }
     }
@@ -204,6 +214,7 @@ private:
                 }
             }
         }
+        cell.boxDistance = inside ? 0.f : best;
         if(inside) { cell.behindPortal = false; return 0; }
         if(d.portal.enabled) {
             if(!cell.behindPortal && signedMax < -d.portal.exitMargin) cell.behindPortal = true;

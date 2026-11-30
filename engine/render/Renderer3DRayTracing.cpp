@@ -120,8 +120,13 @@ constexpr float kRtInvisibleAlpha = 1.0f / 255.0f;
 
 // Every rigid primitive of a submitted model, BEFORE frustum / shadow / BSP / size culling:
 // reflections need what the camera does not rasterize. Base mesh (LOD 0) of every node.
-void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient) {
-    if (!rtScene_ || !dev_ || !d.model) return;
+void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableStream, bool transient) {
+    if (!rtScene_ || !dev_ || !drawn.model) return;
+    // ModelDraw::rayTracingModel: trace the stable source of a per-frame index stream instead.
+    ModelDraw traced;
+    const bool substitute = drawn.rayTracingModel && drawn.rayTracingModel != drawn.model && !deformableStream;
+    if (substitute) { traced = drawn; traced.model = drawn.rayTracingModel; traced.rayTracingModel = nullptr; }
+    const ModelDraw& d = substitute ? traced : drawn;
     const Model& m = *d.model;
     if (!m.vb.valid() || !m.ib.valid() || m.nodes.empty()) return;
     uint64_t count = 0;

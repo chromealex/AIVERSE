@@ -298,6 +298,10 @@ struct ModelDraw {
     const StaticModelCache* staticCache=nullptr;
     GeometryPolicy geometry;
     const Model* model = nullptr;
+    // Optional: ray tracing collects this model instead of `model` (same world, nodes, materials and
+    // filters). For a model whose index stream changes from frame to frame (STRATA cluster cuts): its
+    // uploaded, unchanging source, so the BLAS is not rebuilt on every change. Null: `model`.
+    const Model* rayTracingModel = nullptr;
     // Optional stable entity identity; 0 means transient/immediate draw.
     // Attachments and multiple draws per entity need distinct IDs.
     uint64_t persistentId = 0;

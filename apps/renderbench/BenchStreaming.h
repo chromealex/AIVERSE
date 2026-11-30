@@ -46,6 +46,7 @@ struct BenchStreaming {
         std::string path, textureRoot;
         bool geometry = false;
         std::vector<std::string> geometryFiles;
+        std::shared_ptr<const Json> geometryJson;   // this resource's (part of the) geometry scene
     };
     struct Prepared {                     // worker -> owner payload
         std::unique_ptr<render::Model> model;
@@ -61,6 +62,7 @@ struct BenchStreaming {
         uint64_t estimate = 0, bytes = 0, triangles = 0;
         double prepareMs = 0, publishMs = 0;
         Json strata;                            // geometryScene: STRATA cook / load breakdown of the last publish
+        std::shared_ptr<const Json> geometryJson;
         std::unique_ptr<render::Model> model;
         std::unique_ptr<render::GeometryScene> scene;
     };
@@ -87,7 +89,8 @@ struct BenchStreaming {
     float lookahead = 1.5f;
     size_t publishPerFrame = 1;
     uint64_t residentBytes = 0, peakBytes = 0, freedBytes = 0, eagerBytes = 0, fallbackIdleWaits = 0;
-    double maxPublishMs = 0;
+    double maxPublishMs = 0, maxOwnerStepMs = 0;
+    uint64_t ownerStepsOver16Ms = 0, ownerSteps = 0;
     Clock::time_point start = Clock::now(), lastUpdate{};
     render::float3 lastEye{0, 0, 0}, velocity{0, 0, 0};
     gfx::Device* device = nullptr;
@@ -184,6 +187,7 @@ struct BenchStreaming {
                 d.portal.normal = sv(v3(c["portal"]["normal"], "portal.normal"));
                 d.portal.enterMargin = float(c["portal"]["enterMargin"].toDouble(0.5));
                 d.portal.exitMargin = float(c["portal"]["exitMargin"].toDouble(1.5));
+                d.portal.releaseBehind = c["portal"].getBool("releaseBehind", true);
             }
             for(const auto& idJson : c["models"].items()) {
                 const auto id = idJson.str();
@@ -211,14 +215,33 @@ struct BenchStreaming {
                 if(!reader(root)(config.getStr("geometryScene"), text)) throw std::runtime_error("streaming: cannot read geometryScene");
                 geometryJson = Json::parse(text);
                 render::GeometryScene::validate(geometryJson);
-                Source src; src.geometry = true;
+                // One streamed resource per source model ("geometryPerSource", default on without HLOD):
+                // each publish is one source's GPU upload, so publishPerFrame bounds the owner-thread
+                // work per frame to one source instead of the whole scene (~1.4 M triangles in the
+                // museum). The cell is drawn once every part is resident (draw()).
                 std::set<std::string> files;
                 for(const auto& i : geometryJson["instances"].items()) files.insert(i.getStr("model"));
-                Content item; item.key = "geometry/" + d.id; item.cell = d.id; item.id = config.getStr("geometryScene"); item.geometry = true;
-                for(const auto& f : files) { src.geometryFiles.push_back(f); item.estimate += estimateGltf(root, f); }
-                (*table)[item.key] = std::move(src);
-                d.resources.push_back(item.key);
-                content[item.key] = std::move(item);
+                const bool perSource = s.getBool("geometryPerSource", true) && !geometryJson["hlod"].getBool("enabled") && files.size() > 1;
+                std::vector<std::vector<std::string>> parts;
+                if(perSource) for(const auto& f : files) parts.push_back({f});
+                else parts.push_back({files.begin(), files.end()});
+                for(const auto& part : parts) {
+                    Json sub = geometryJson;
+                    if(perSource) {
+                        Json instances = Json::array();
+                        for(const auto& i : geometryJson["instances"].items()) if(i.getStr("model") == part[0]) instances.push(i);
+                        sub.set("instances", instances);
+                    }
+                    Source src; src.geometry = true; src.geometryFiles = part;
+                    src.geometryJson = std::make_shared<const Json>(std::move(sub));
+                    Content item; item.cell = d.id; item.geometry = true; item.geometryJson = src.geometryJson;
+                    item.key = perSource ? "geometry/" + d.id + "/" + part[0] : "geometry/" + d.id;
+                    item.id = perSource ? part[0] : config.getStr("geometryScene");
+                    for(const auto& f : part) item.estimate += estimateGltf(root, f);
+                    (*table)[item.key] = std::move(src);
+                    d.resources.push_back(item.key);
+                    content[item.key] = std::move(item);
+                }
                 streamsGeometryScene = true;
             }
             std::string error;
@@ -226,14 +249,13 @@ struct BenchStreaming {
             cellReports[d.id] = {};
         }
         sources = table;
-        auto geometry = std::make_shared<const Json>(geometryJson);   // immutable copy for workers
         // AIVERSE_STRATA_COOK_REFRESH=1: a source whose cook is missing or stale is built once and its
         // cook rewritten into the scene's strata.cooked folder, so the next run reads it.
         std::string cookWrite;
         if(const char* refresh = std::getenv("AIVERSE_STRATA_COOK_REFRESH"); refresh && std::string(refresh) == "1" &&
            !geometryJson["strata"].getStr("cooked").empty())
             cookWrite = (std::filesystem::path(root) / geometryJson["strata"].getStr("cooked")).string();
-        hooks.prepare = [table, geometry, r = root, cookWrite](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
+        hooks.prepare = [table, r = root, cookWrite](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
             const auto t0 = Clock::now();
             const auto it = table->find(key);
             if(it == table->end()) { error = "unknown streamed resource " + key; return {}; }
@@ -243,6 +265,7 @@ struct BenchStreaming {
                 render::prepareModelUpload(*out->model);       // CPU half of uploadModel, off the owner thread
             } else
                 {
+                    const Json* geometry = it->second.geometryJson.get();
                     for(const auto& f : it->second.geometryFiles) {
                         auto m = render::loadModel(f, reader(r));
                         render::GeometryScene::prepareStrataSourceOffThread(*geometry, f, *m);
@@ -283,9 +306,10 @@ struct BenchStreaming {
 
     // Per-instance GeometryScene report (LodExhibit) for a streamed geometryScene, applied on publish.
     bool instanceFrameReport = false;
-    const render::GeometryScene* residentGeometryScene() const {
-        for(const auto& [key, item] : content) if(item.scene) return item.scene.get();
-        return nullptr;
+    std::vector<const render::GeometryScene*> residentGeometryScenes() const {
+        std::vector<const render::GeometryScene*> out;
+        for(const auto& [key, item] : content) if(item.scene) out.push_back(item.scene.get());
+        return out;
     }
     // STRATA load breakdown of a geometry scene: per source cooked loaded / missing / stale (+ reason,
     // the cooked path that was looked up), the worker staging time and the owner-thread phases.
@@ -329,6 +353,25 @@ struct BenchStreaming {
         j.set("ownerLoadMs", Json::number(double(st.strataLoadMs), 3));
         return j;
     }
+    // STRATA load reports of several parts (geometryPerSource): sources concatenated, counts and times summed.
+    Json mergedStrata(const std::vector<std::string>& keys) const {
+        Json out;
+        for(const auto& key : keys) {
+            const auto it = content.find(key);
+            if(it == content.end() || !it->second.strata.isObject()) continue;
+            const Json& j = it->second.strata;
+            if(!out.isObject()) { out = j; out.set("parts", Json::number(int64_t(1))); out.set("maxPartOwnerLoadMs", j["ownerLoadMs"]); continue; }
+            Json sources = out["sources"];
+            for(const auto& e : j["sources"].items()) sources.push(e);
+            out.set("sources", sources);
+            for(const char* f : {"loaded", "missing", "stale", "rejected", "written", "rebuilt", "prestaged", "cookedLoadMs", "buildMs",
+                                 "workerStageMs", "ownerStageMs", "sourceUploadMs", "portableStageMs", "ownerLoadMs"})
+                out.set(f, Json::number(out[f].toDouble() + j[f].toDouble(), 3));
+            out.set("maxPartOwnerLoadMs", Json::number(std::max(out["maxPartOwnerLoadMs"].toDouble(), j["ownerLoadMs"].toDouble()), 3));
+            out.set("parts", Json::number(out["parts"].toDouble() + 1));
+        }
+        return out;
+    }
     static void printStrataLoad(const std::string& cell, const Json& j) {
         for(const auto& e : j["sources"].items())
             std::fprintf(stderr, "streaming: %s STRATA %s: %s%s%s (read %.1f ms, build %.1f ms)%s\n", cell.c_str(),
@@ -366,7 +409,8 @@ struct BenchStreaming {
                 }
                 auto scene = std::make_unique<render::GeometryScene>();
                 scene->setInstanceFrameReportEnabled(instanceFrameReport);
-                scene->loadPrepared(*device, geometryJson, std::move(prepared->sources), 16000000, reader(root), std::move(prepared->strata));
+                scene->setStrataContentDirectory(root);   // strata.streaming.diskPages: <root>/<strata.cooked>
+                scene->loadPrepared(*device, *item.geometryJson, std::move(prepared->sources), 16000000, reader(root), std::move(prepared->strata));
                 const auto& st = scene->stats();
                 item.strata = strataLoadReport(*scene, prepared->strataStageMs);
                 printStrataLoad(item.cell, item.strata);
@@ -444,7 +488,13 @@ struct BenchStreaming {
             }
         }
         lastUpdate = t; lastEye = eye;
+        // Owner-thread streaming work of this frame (decisions, publish = GPU uploads, retire).
+        const auto s0 = Clock::now();
         step(eye, publishPerFrame);
+        const double stepMs = std::chrono::duration<double, std::milli>(Clock::now() - s0).count();
+        maxOwnerStepMs = std::max(maxOwnerStepMs, stepMs);
+        if(stepMs > 16.0) ++ownerStepsOver16Ms;
+        ++ownerSteps;
     }
     void step(render::float3 eye, size_t publishOps) {
         scene::StreamingObserver o;
@@ -504,7 +554,7 @@ struct BenchStreaming {
                 e.set("prepareMs", Json::number(prep, 3));
                 e.set("publishMs", Json::number(pub, 3));
                 e.set("bytes", Json::number(int64_t(bytes)));
-                if(c) for(const auto& key : c->desc.resources) if(content[key].strata.isObject()) e.set("strata", content[key].strata);
+                if(c) { Json st = mergedStrata(c->desc.resources); if(st.isObject()) e.set("strata", st); }
             }
             if(!ev.error.empty()) e.set("error", Json::string(ev.error));
             e.set("residentBytes", Json::number(int64_t(residentBytes)));
@@ -513,8 +563,13 @@ struct BenchStreaming {
                 std::fprintf(stderr, "streaming: %s resident in %.1f ms (prepare %.1f ms worker, publish %.1f ms), %.2f MB, %s\n",
                              ev.cell.c_str(), ev.loadSeconds * 1000, prep, pub, double(bytes) / 1048576.0, flying ? "fly" : "walk");
             else
-                std::fprintf(stderr, "streaming: %s %s at %.1f m%s%s\n", ev.cell.c_str(), scene::streamingEventName(ev.kind),
-                             std::isfinite(ev.distance) ? double(ev.distance) : -1.0, ev.error.empty() ? "" : ": ", ev.error.c_str());
+            else if(!std::isfinite(ev.distance))   // behind the cell's portal plane: not a distance
+                std::fprintf(stderr, "streaming: %s %s (behind its portal, eye %.1f %.1f %.1f)%s%s\n", ev.cell.c_str(),
+                             scene::streamingEventName(ev.kind), double(eye.x), double(eye.y), double(eye.z),
+                             ev.error.empty() ? "" : ": ", ev.error.c_str());
+            else
+                std::fprintf(stderr, "streaming: %s %s at %.1f m (eye %.1f %.1f %.1f)%s%s\n", ev.cell.c_str(), scene::streamingEventName(ev.kind),
+                             double(ev.distance), double(eye.x), double(eye.y), double(eye.z), ev.error.empty() ? "" : ": ", ev.error.c_str());
         }
     }
 
@@ -545,7 +600,12 @@ struct BenchStreaming {
         if(!enabled) return;
         for(auto& [key, item] : content) {
             if(item.model) drawModelInstances(r, *item.model, item.transform, item.instances);
-            if(item.scene) item.scene->draw(r);
+            // A geometry scene published per source part is drawn once its cell is resident (every
+            // part published): no sculpture appears frames before the others.
+            if(item.scene) {
+                const auto* c = item.geometry ? cells.find(item.cell) : nullptr;
+                if(!c || c->state == scene::StreamingCellState::Resident) item.scene->draw(r);
+            }
         }
         if(!overlay || !device) return;
         if(!beacons[0]) {
@@ -617,7 +677,7 @@ struct BenchStreaming {
             j.set("maxLoadMs", Json::number(c.maxLoadSeconds * 1000, 3));
             j.set("exposedFramesWalking", Json::number(int64_t(rep.exposedWalk)));
             j.set("exposedFramesFlying", Json::number(int64_t(rep.exposedFly)));
-            for(const auto& key : c.desc.resources) { const auto it = content.find(key); if(it != content.end() && it->second.strata.isObject()) j.set("strata", it->second.strata); }
+            { Json st = mergedStrata(c.desc.resources); if(st.isObject()) j.set("strata", st); }
             list.push(j);
         }
         out.set("cells", list);
@@ -628,7 +688,49 @@ struct BenchStreaming {
         out.set("pendingRetired", Json::number(int64_t(retired.size())));
         out.set("idleFallbackWaits", Json::number(int64_t(fallbackIdleWaits)));
         out.set("maxPublishMs", Json::number(maxPublishMs, 3));
-        for(const auto& [key, item] : content) if(item.strata.isObject()) out.set("strata", item.strata);   // the one streamed geometryScene
+        {   // STRATA cluster index paging (strata.streaming) of the resident geometry scenes, at report time
+            Json pg = Json::object();
+            uint64_t streamed = 0, disk = 0, diskDeclined = 0, active = 0, arena = 0, uploaded = 0, diskRead = 0, evictions = 0,
+                     deferrals = 0, failures = 0, cpuFreed = 0, peakTransfer = 0, peakActive = 0, portableGpu = 0, compressed = 0;
+            bool paging = false;
+            for(const auto& [key, item] : content) if(item.scene) {
+                const auto& st = item.scene->stats();
+                paging = paging || item.scene->strataJsonPaging();
+                streamed += st.strataStreamedSources; disk += st.strataDiskArchiveSources; diskDeclined += st.strataDiskArchiveDeclined;
+                active += st.strataStreamingIndexBytes; arena += st.strataStreamingArenaBytes; uploaded += st.strataStreamingUploadedBytes;
+                diskRead += st.strataDiskBytesRead; evictions += st.strataStreamingEvictions; deferrals += st.strataStreamingUploadDeferrals;
+                failures += st.strataDiskReadFailures; cpuFreed += st.strataArchivedCpuIndexBytesFreed;
+                peakTransfer = std::max(peakTransfer, st.strataStreamPeakGpuTransferBytes);
+                peakActive += st.strataStreamPeakActiveIndexBytes;
+                portableGpu += st.strataPortableGpuIndexBytes; compressed += st.strataCompressedCpuIndexBytes;
+            }
+            pg.set("paging", Json::fromBool(paging));
+            pg.set("streamedSources", Json::number(int64_t(streamed)));
+            pg.set("diskArchiveSources", Json::number(int64_t(disk)));
+            pg.set("diskArchiveDeclined", Json::number(int64_t(diskDeclined)));
+            pg.set("activeIndexBytes", Json::number(int64_t(active)));
+            pg.set("arenaBytes", Json::number(int64_t(arena)));
+            pg.set("uploadedBytes", Json::number(int64_t(uploaded)));
+            pg.set("diskBytesRead", Json::number(int64_t(diskRead)));
+            pg.set("diskReadFailures", Json::number(int64_t(failures)));
+            pg.set("evictions", Json::number(int64_t(evictions)));
+            pg.set("uploadDeferrals", Json::number(int64_t(deferrals)));
+            pg.set("archivedCpuIndexBytesFreed", Json::number(int64_t(cpuFreed)));
+            pg.set("peakFrameGpuTransferBytes", Json::number(int64_t(peakTransfer)));
+            pg.set("peakActiveIndexBytes", Json::number(int64_t(peakActive)));
+            pg.set("portableGpuIndexBytes", Json::number(int64_t(portableGpu)));
+            pg.set("compressedCpuIndexBytes", Json::number(int64_t(compressed)));
+            out.set("strataPaging", pg);
+        }
+        out.set("maxOwnerStepMs", Json::number(maxOwnerStepMs, 3));       // worst frame of owner-thread streaming work
+        out.set("ownerStepsOver16Ms", Json::number(int64_t(ownerStepsOver16Ms)));
+        out.set("ownerSteps", Json::number(int64_t(ownerSteps)));
+        {   // the streamed geometryScene (all its per-source parts)
+            std::vector<std::string> keys;
+            for(const auto& [key, item] : content) if(item.geometry) keys.push_back(key);
+            Json st = mergedStrata(keys);
+            if(st.isObject()) out.set("strata", st);
+        }
         out.set("bytesNote", Json::string("estimates: RGBA8 base mips + vertex/index streams (+ STRATA index sidecars), not driver VRAM"));
         out.set("events", events);
         return out;

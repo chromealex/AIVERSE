@@ -324,6 +324,7 @@ struct Bench {
     }
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
     LodExhibit lodExhibit;   // LOD gallery (recipe/museum hall data "lodExhibit")
+    render::float3 tourEye{};bool haveTourEye=false;   // tour camera of the last frame (streaming observer)
     BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
@@ -545,6 +546,7 @@ struct Bench {
                 // AIVERSE_STRATA_COOK_REFRESH=1: rewrite a missing / stale STRATA cook (as streaming does).
                 if(const char* refresh=std::getenv("AIVERSE_STRATA_COOK_REFRESH");refresh&&std::string(refresh)=="1"&&!geometryJson["strata"].getStr("cooked").empty())
                     geometryScene.setStrataCookWriteDirectory((std::filesystem::path(content.contentRoot)/geometryJson["strata"].getStr("cooked")).string());
+                geometryScene.setStrataContentDirectory(content.contentRoot);   // strata.streaming.diskPages
                 geometryScene.load(d,geometryJson,[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
                 hasGeometryScene=true;
                 {
@@ -830,7 +832,9 @@ struct Bench {
         const int ci=std::min(view,int(cameras.size())-1);
         const auto start=Clock::now();if(ownsFrame)d.beginFrame(width,height);
         try {   // streaming residency inside the GPU frame, before any encoding; a new view starts complete
-            const auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
+            // A tour streams around its own camera (last frame's pose; the start pose before the first).
+            auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
+            if(!walk.enabled&&!tour.shots.empty()){int shot=0;streamEye=haveTourEye?tourEye:tour.sample(options.tourStart,shot).eye();}
             if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
             else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
             if(!vivid.cell.empty()) {   // VIVID humans follow their cell (VividHumans.h)
@@ -881,7 +885,7 @@ struct Bench {
         camera.yaw+=options.previewSeconds>0?options.motionSpeed*float(previewTime):options.motionYaw*float(frame);
         if(!tour.shots.empty()){
             int shot;auto pose=tour.sample(options.tourStart+previewTime,shot);
-            pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;
+            pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;tourEye=camera.eye();haveTourEye=true;
             if(shot!=tourShot){screen.reset();additions.selectLights(camera.eye());tourShot=shot;}
         }
         if(walk.enabled){
@@ -931,7 +935,7 @@ struct Bench {
         }
         try {luma.presented();} catch(const std::exception& e){fail(e.what());}
         if(hasGeometryScene&&geometryScene.pendingGpuRetirements()!=0)(void)geometryScene.collectRetired(d);
-        if(!measuring&&options.previewSeconds>0)lodExhibit.sample(renderer,hasGeometryScene?&geometryScene:streaming.residentGeometryScene(),camera.eye(),previewTime);
+        if(!measuring&&options.previewSeconds>0)lodExhibit.sample(renderer,hasGeometryScene?std::vector<const render::GeometryScene*>{&geometryScene}:streaming.residentGeometryScenes(),camera.eye(),previewTime);
         if(!report.has("renderSettings")) {
             Json settings=Json::object();settings.set("linearHdr",Json::fromBool(post.linearScene()));
             settings.set("physicalSkyRequested",Json::fromBool(post.physicalSky().enabled));
@@ -1030,7 +1034,7 @@ struct Bench {
             r.set("culledModelNodes",Json::number(int64_t(stats.culledNodes)));
             r.set("instancedModelDraws",Json::number(int64_t(stats.instancedDraws)));
             Json lods=Json::array();for(auto n:stats.lodNodes)lods.push(Json::number(int64_t(n)));r.set("modelLodNodes",lods);
-            if(lodExhibit.enabled)r.set("lodExhibit",lodExhibit.frame(renderer,hasGeometryScene?&geometryScene:streaming.residentGeometryScene()));
+            if(lodExhibit.enabled)r.set("lodExhibit",lodExhibit.frame(renderer,hasGeometryScene?std::vector<const render::GeometryScene*>{&geometryScene}:streaming.residentGeometryScenes()));
             r.set("postPasses",Json::number(int64_t(post.stats().passes+screen.passCount())));
             if(!renderer.planarMirrors().empty()) {
                 const auto& pm=renderer.planarMirrorStats();

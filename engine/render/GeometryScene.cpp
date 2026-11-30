@@ -616,6 +616,25 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
             strataReflectionFinest_=json["strata"].getStr("reflections")!="main";
         if(json["strata"].has("hysteresis"))
             (void)setStrataLodHysteresisFraction(float(json["strata"]["hysteresis"].toDouble()));
+        // strata.streaming: cluster index paging instead of the whole hierarchy resident (Metal/Vulkan
+        // only; GL keeps the compacted CPU path). Coarse roots stay pinned (never a hole), finer
+        // clusters page in by screen error within the budget, a bounded number of bytes per frame;
+        // with diskPages from the cook's .strataidx archives on the shared IO workers.
+        const auto& sp=json["strata"]["streaming"];
+        const bool pagedBackend=dev.info().backend==gfx::Backend::Metal||dev.info().backend==gfx::Backend::Vulkan;
+        const char* pagingEnv=std::getenv("AIVERSE_STRATA_PAGING");
+        const bool pagingOff=pagingEnv&&(std::string(pagingEnv)=="off"||std::string(pagingEnv)=="0");
+        strataJsonPaging_=sp.isObject()&&sp.getBool("enabled",true)&&pagedBackend&&!pagingOff&&dev.canUpdateSharedBuffers();
+        if(strataJsonPaging_){
+            constexpr double kMB=1024.0*1024.0;
+            strataStreamingSceneBudgetBytes_=size_t(sp["indexBudgetMB"].toDouble(96)*kMB);
+            strataStreamingIndexBudgetBytes_=size_t(sp["sourceBudgetMB"].toDouble(48)*kMB);
+            strataIncrementalIndexStreamingEnabled_=true;
+            strataStreamingFrameUploadBudgetBytes_=size_t(sp["frameUploadKB"].toDouble(2048)*1024.0);
+            if(sp.getBool("diskPages",true)&&strataDiskPageDirectory_.empty()&&!strataContentDirectory_.empty()&&!strataCookedDir_.empty())
+                strataDiskPageDirectory_=(std::filesystem::path(strataContentDirectory_)/strataCookedDir_).string();
+            if(!strataDiskPageDirectory_.empty())strataDropArchivedCpuIndicesEnabled_=true;
+        }
     }
     hlod_=json["hlod"].getBool("enabled");errorPixels_=float(json["hlod"]["errorPixels"].toDouble(2));maxPixels_=float(json["hlod"]["maxPixels"].toDouble(256));
     try{
@@ -1146,7 +1165,8 @@ void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r){
     if(r.shadowQuality()!=ShadowQuality::Off && r.shadowMapSize()>0)
         views.push_back({r.lightViewProj(),r.shadowMapSize(),
                          r.shadowMapSize(),r.clipDepthZeroToOne(),errorPixels_});
-    const bool forceFinest=r.lights.reflectionsWanted();
+    // Same rule as the draw (strata.reflections "main": reflections reuse the camera's cut).
+    const bool forceFinest=r.lights.reflectionsWanted()&&strataReflectionFinest_;
     std::map<const Model*,std::vector<strata::IndexDemand>> requests;
     std::set<const Model*> failed;
     // Preflight ALL instances before submitting ANY Renderer3D ModelDraw.
@@ -1775,6 +1795,12 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
             }
             }
             strataDrawn:;
+            // Ray tracing traces the source, not the alias: the alias index stream is a new buffer
+            // whenever the cluster cut changes (every few frames while moving), and each new buffer
+            // was a new BLAS build of the whole cut. The source's full-resolution buffers never
+            // change, so its BLAS is built once (budgeted, RtScene) and shared by every instance.
+            // Partial sources draw their legacy materials separately: keep the alias there.
+            if(d.model!=i.model && !staged->second->partial()) d.rayTracingModel=i.model;
         }
     }
 #endif
