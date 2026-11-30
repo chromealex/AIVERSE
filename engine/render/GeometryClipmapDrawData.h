@@ -3,6 +3,7 @@
 #pragma once
 #include "engine/render/GeometryClipmapHeightCache.h"
 #include <cmath>
+#include <limits>
 
 namespace aiverse::render {
 
@@ -11,7 +12,7 @@ struct GeometryClipmapRenderOriginCm {
 };
 struct alignas(16) GeometryClipmapDrawUniforms {
     std::array<float,16> viewProjection{};
-    std::array<float,4> level{}; // rebased X,Z, spacing metres, slice
+    std::array<int32_t,4> level{}; // rebased X,Z in cm, spacing cm, slice
     std::array<float,4> atlas{}; // fine texel origin X,Z, side, morph width in cells
     std::array<float,4> parent{}; // fine-cell offset into parent, parent texel origin
     std::array<float,4> options{}; // vertical origin metres, base RGB
@@ -27,17 +28,31 @@ inline GeometryClipmapDrawUniforms makeGeometryClipmapDrawUniforms(
        morphCells>float(p.quarterCells-1) ||
        origin.x< -kGeometryClipmapLimitCm || origin.x>kGeometryClipmapLimitCm ||
        origin.z< -kGeometryClipmapLimitCm || origin.z>kGeometryClipmapLimitCm ||
-       origin.y<INT32_MIN || origin.y>INT32_MAX ||
+       origin.y<std::numeric_limits<int32_t>::min() || origin.y>std::numeric_limits<int32_t>::max() ||
        !std::all_of(vp.begin(),vp.end(),[](float f){return std::isfinite(f);}) ||
        !std::all_of(colour.begin(),colour.end(),[](float f){return std::isfinite(f)&&f>=0&&f<=1;}))
         throw std::invalid_argument("GeometryClipmap invalid draw parameters");
     const auto& l=p.levels[i];
+    if(l.originXcm%(2*l.spacingCm) || l.originZcm%(2*l.spacingCm))
+        throw std::invalid_argument("GeometryClipmap unsnapped draw plan");
+    if(i==0 && l.topology!=GeometryClipmapTopology::Centre)
+        throw std::invalid_argument("GeometryClipmap invalid centre topology");
+    if(i>0) {
+        const auto& child=p.levels[i-1];
+        const int64_t dx=child.originXcm-l.originXcm,dz=child.originZcm-l.originZcm;
+        const int64_t q=p.quarterCells;
+        if(dx%l.spacingCm || dz%l.spacingCm || dx/l.spacingCm<q || dx/l.spacingCm>q+1 ||
+           dz/l.spacingCm<q || dz/l.spacingCm>q+1 ||
+           l.topology!=static_cast<GeometryClipmapTopology>(1+dx/l.spacingCm-q+2*(dz/l.spacingCm-q)))
+            throw std::invalid_argument("GeometryClipmap incorrect ring topology");
+    }
     const uint32_t n=4*p.quarterCells+1;
     GeometryClipmapDrawUniforms u;
     u.viewProjection=vp;
-    // Subtract in integer cm before conversion, never pass absolute X/Z floats.
-    u.level={float(l.originXcm-origin.x)*0.01f,float(l.originZcm-origin.z)*0.01f,
-             float(l.spacingCm)*0.01f,float(i)};
+    // Keep rebased X/Z in integer cm through the shader vertex addition.
+    // Shared edge vertices therefore convert identical integers to floats.
+    u.level={int32_t(l.originXcm-origin.x),int32_t(l.originZcm-origin.z),
+             int32_t(l.spacingCm),int32_t(i)};
     u.atlas={float(geometryClipmapHeightTexel(l.originXcm,l.spacingCm,n)),
              float(geometryClipmapHeightTexel(l.originZcm,l.spacingCm,n)),
              float(n),0};
@@ -45,8 +60,10 @@ inline GeometryClipmapDrawUniforms makeGeometryClipmapDrawUniforms(
     if(i+1<p.count) {
         const auto& parent=p.levels[i+1];
         const int64_t dx=l.originXcm-parent.originXcm,dz=l.originZcm-parent.originZcm;
-        if(dx<0||dz<0||dx+l.extentCm>parent.extentCm||dz+l.extentCm>parent.extentCm||
-           dx%l.spacingCm||dz%l.spacingCm)
+        if(dx<parent.spacingCm||dz<parent.spacingCm||
+           dx+l.extentCm>parent.extentCm-parent.spacingCm||
+           dz+l.extentCm>parent.extentCm-parent.spacingCm||
+           dx%parent.spacingCm||dz%parent.spacingCm)
             throw std::invalid_argument("GeometryClipmap invalid parent coverage");
         u.parent={float(dx/l.spacingCm),float(dz/l.spacingCm),
                   float(geometryClipmapHeightTexel(parent.originXcm,parent.spacingCm,n)),
