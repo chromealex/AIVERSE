@@ -9,6 +9,7 @@
 #include <map>
 #include <tuple>
 #include <vector>
+#include <iterator>
 #include <cmath>
 #include <cstdint>
 
@@ -274,7 +275,63 @@ int bindMetaHumanGrooms(render::Model& m) {
     if(attached)m.finalize();
     return attached;
 }
-int cullMetaHumanBodyUnderClothing(render::Model& m,float radius) {
+namespace {
+// Minimal any-hit triangle BVH (median split) for the visibility test of the body cull.
+struct GarmentBvh {
+    struct Tri{render::float3 a,e1,e2;};
+    struct Node{render::float3 lo,hi;std::uint32_t first=0,count=0,left=0;};
+    std::vector<Tri> tris;std::vector<Node> nodes;
+    static render::float3 mn(render::float3 a,render::float3 b){return {std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)};}
+    static render::float3 mx(render::float3 a,render::float3 b){return {std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)};}
+    void build(){
+        nodes.clear();if(tris.empty())return;
+        nodes.reserve(tris.size()*2/4+2);
+        std::vector<std::uint32_t> stack{0};nodes.push_back({});nodes[0].first=0;nodes[0].count=std::uint32_t(tris.size());
+        while(!stack.empty()){
+            const auto ni=stack.back();stack.pop_back();
+            Node n=nodes[ni];render::float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f},clo=lo,chi=hi;
+            for(std::uint32_t i=n.first;i<n.first+n.count;++i){const auto& t=tris[i];
+                for(auto q:{t.a,t.a+t.e1,t.a+t.e2}){lo=mn(lo,q);hi=mx(hi,q);}
+                const auto c=t.a+(t.e1+t.e2)*(1.f/3.f);clo=mn(clo,c);chi=mx(chi,c);}
+            n.lo=lo;n.hi=hi;
+            if(n.count>4){
+                const auto ext=chi-clo;const int axis=ext.x>ext.y&&ext.x>ext.z?0:ext.y>ext.z?1:2;
+                const auto key=[&](const Tri& t){const auto c=t.a+(t.e1+t.e2)*(1.f/3.f);return axis==0?c.x:axis==1?c.y:c.z;};
+                const auto mid=tris.begin()+n.first+n.count/2;
+                std::nth_element(tris.begin()+n.first,mid,tris.begin()+n.first+n.count,[&](const Tri& x,const Tri& y){return key(x)<key(y);});
+                const std::uint32_t l=std::uint32_t(nodes.size());
+                Node a2;a2.first=n.first;a2.count=n.count/2;Node b2;b2.first=n.first+n.count/2;b2.count=n.count-n.count/2;
+                nodes.push_back(a2);nodes.push_back(b2);n.left=l;n.count=0;
+                stack.push_back(l);stack.push_back(l+1);
+            }
+            nodes[ni]=n;
+        }
+    }
+    bool occluded(render::float3 o,render::float3 d,float tmax,float tmin=1e-4f) const {
+        if(nodes.empty())return false;
+        const render::float3 inv{1.f/(std::fabs(d.x)>1e-9f?d.x:1e-9f),1.f/(std::fabs(d.y)>1e-9f?d.y:1e-9f),1.f/(std::fabs(d.z)>1e-9f?d.z:1e-9f)};
+        std::uint32_t stack[64];int sp=0;stack[sp++]=0;
+        while(sp){
+            const Node& n=nodes[stack[--sp]];
+            float t0=0,t1=tmax;
+            const float lo[3]={n.lo.x,n.lo.y,n.lo.z},hi[3]={n.hi.x,n.hi.y,n.hi.z},oo[3]={o.x,o.y,o.z},ii[3]={inv.x,inv.y,inv.z};
+            bool miss=false;
+            for(int k=0;k<3&&!miss;++k){float a=(lo[k]-oo[k])*ii[k],b=(hi[k]-oo[k])*ii[k];if(a>b)std::swap(a,b);t0=std::max(t0,a);t1=std::min(t1,b);miss=t0>t1;}
+            if(miss)continue;
+            if(n.count==0){if(sp<62){stack[sp++]=n.left;stack[sp++]=n.left+1;}continue;}
+            for(std::uint32_t i=n.first;i<n.first+n.count;++i){
+                const auto& t=tris[i];const auto pv=render::cross(d,t.e2);const float det=render::dot(t.e1,pv);
+                if(std::fabs(det)<1e-12f)continue;const float id=1.f/det;const auto tv=o-t.a;
+                const float u=render::dot(tv,pv)*id;if(u<0||u>1)continue;
+                const auto qv=render::cross(tv,t.e1);const float v=render::dot(d,qv)*id;if(v<0||u+v>1)continue;
+                const float tt=render::dot(t.e2,qv)*id;if(tt>tmin&&tt<tmax)return true;
+            }
+        }
+        return false;
+    }
+};
+}
+int cullMetaHumanBodyUnderClothing(render::Model& m,float radius,float visibleFraction) {
     if(!(radius>0)||m.bindWorld.size()!=m.nodes.size())return 0;
     const auto skinMaterial=[&](int material,bool face){
         if(material<0||std::size_t(material)>=m.materials.size())return false;
@@ -329,6 +386,66 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius) {
             }
         }
     }
+    // Garment triangles (skinned bind pose) for the visibility test.
+    GarmentBvh bvh;
+    for(int g:garments) {
+        const auto& node=m.nodes[std::size_t(g)];
+        for(const auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
+            render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
+            std::vector<render::float3> local(p.vertexCount);
+            for(std::uint32_t k=0;k<p.vertexCount;++k)local[k]=skinned(g,p,k,nullptr);
+            for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
+                const std::uint32_t a=m.indices[p.firstIndex+t]-p.firstVertex,b=m.indices[p.firstIndex+t+1]-p.firstVertex,c=m.indices[p.firstIndex+t+2]-p.firstVertex;
+                if(a>=p.vertexCount||b>=p.vertexCount||c>=p.vertexCount)continue;
+                bvh.tris.push_back({local[a],local[b]-local[a],local[c]-local[a]});
+            }
+        }
+    }
+    bvh.build();
+    // The skin itself occludes too (a hood opening is not a view onto the shoulders: the head and neck
+    // are in the way). Hits nearer than 1 cm are ignored (the skin's own curvature).
+    GarmentBvh skinBvh;
+    for(const auto& part:bodies) {
+        const auto& node=m.nodes[std::size_t(part.node)];
+        for(const auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
+            if(!skinMaterial(p.material,part.face))continue;
+            render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
+            std::vector<render::float3> local(p.vertexCount);
+            for(std::uint32_t k=0;k<p.vertexCount;++k)local[k]=skinned(part.node,p,k,nullptr);
+            for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
+                const std::uint32_t a=m.indices[p.firstIndex+t]-p.firstVertex,b=m.indices[p.firstIndex+t+1]-p.firstVertex,c=m.indices[p.firstIndex+t+2]-p.firstVertex;
+                if(a>=p.vertexCount||b>=p.vertexCount||c>=p.vertexCount)continue;
+                skinBvh.tris.push_back({local[a],local[b]-local[a],local[c]-local[a]});
+            }
+        }
+    }
+    skinBvh.build();
+    // Enclosed: of a dense ray set over the skin's outward hemisphere, cosine-weighted (projected area,
+    // as a viewer sees it), less than `visibleFraction` escapes the garments within 40 cm. An open
+    // collar, a hood opening, sleeve or hem openings let much of it escape: that skin stays (it can be
+    // seen). Skin under a garment leaks only grazing rays along the 1-2 cm gap towards a distant
+    // opening (no viewer sees it there), or rays that the body's own skin blocks (shoulders under a
+    // hood): it is hidden, so it cannot poke through in motion.
+    std::vector<render::float3> dirs;
+    {
+        const int rings=10,perRing=20;
+        for(int r=0;r<rings;++r)for(int k=0;k<perRing;++k) {
+            const float z=-1.f+(2.f*r+1.f)/float(rings),ph=6.2831853f*(float(k)+.5f*float(r&1))/float(perRing),rr=std::sqrt(std::max(0.f,1.f-z*z));
+            dirs.push_back({rr*std::cos(ph),z,rr*std::sin(ph)});
+        }
+    }
+    const auto enclosed=[&](render::float3 p,render::float3 n) {
+        const float ln=render::length(n);if(!(ln>1e-6f))return false;n=n*(1.f/ln);
+        const auto o=p+n*0.001f;
+        float total=0;for(const auto& d:dirs){const float c=render::dot(d,n);if(c>0)total+=c;}
+        const float allowed=visibleFraction*total;float escaped=0;
+        for(const auto& d:dirs) {
+            const float c=render::dot(d,n);
+            if(c<=0)continue;   // into the body
+            if(!bvh.occluded(o,d,0.40f)&&!skinBvh.occluded(o,d,0.40f,0.01f)){escaped+=c;if(escaped>allowed)return false;}
+        }
+        return true;
+    };
     const auto covered=[&](render::float3 p) {
         const auto [cx,cy,cz]=key(p);
         for(int dx=-1;dx<=1;++dx)for(int dy=-1;dy<=1;++dy)for(int dz=-1;dz<=1;++dz) {
@@ -354,14 +471,63 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius) {
             if(!skinMaterial(p.material,part.face))continue;
             render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
             std::vector<std::uint32_t> keep;keep.reserve(p.indexCount);
-            std::map<std::uint32_t,bool> memo;
+            std::map<std::uint32_t,bool> memo,coverMemo;
+            std::map<std::uint32_t,render::float3> posOf;
+            const auto isCovered=[&](std::uint32_t index){
+                const auto it=coverMemo.find(index);if(it!=coverMemo.end())return it->second;
+                const auto pos=skinned(part.node,p,index-p.firstVertex,nullptr);posOf[index]=pos;
+                const bool c=covered(pos);coverMemo[index]=c;return c;};
             const auto test=[&](std::uint32_t index){
                 const auto it=memo.find(index);if(it!=memo.end())return it->second;
-                const bool c=covered(skinned(part.node,p,index-p.firstVertex,nullptr));memo[index]=c;return c;};
-            for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
-                const std::uint32_t a=m.indices[p.firstIndex+t],b2=m.indices[p.firstIndex+t+1],c=m.indices[p.firstIndex+t+2];
-                if(test(a)&&test(b2)&&test(c)){++hidden;continue;}
-                keep.insert(keep.end(),{a,b2,c});
+                if(!isCovered(index)){memo[index]=false;return false;}
+                render::float3 nrm;const auto pos=skinned(part.node,p,index-p.firstVertex,&nrm);
+                // Margin: the skin 2.5 cm up and down *along the surface* must be enclosed too, so the
+                // cull stops short of collar, neckline, sleeve and hem openings (garments shift there in
+                // motion), and the face mesh is never cut above a garment's top edge. (Along the surface:
+                // straight up from a shoulder would leave the garment and count as an opening.)
+                bool c=enclosed(pos,nrm);
+                if(c) {
+                    const float ln=render::length(nrm);const auto n=ln>1e-6f?nrm*(1.f/ln):render::float3{0,1,0};
+                    auto tangent=render::float3{0,1,0}-n*n.y;const float tl=render::length(tangent);
+                    if(tl>0.2f){tangent=tangent*(0.025f/tl);c=enclosed(pos+tangent,nrm)&&enclosed(pos-tangent,nrm);}
+                }
+                memo[index]=c;return c;};
+            const std::uint32_t triCount=p.indexCount/3;
+            std::vector<char> state(triCount,0);   // 0 kept, 1 hidden, 2 kept-but-covered (island candidate)
+            for(std::uint32_t t=0;t<triCount;++t) {
+                const std::uint32_t* q=&m.indices[p.firstIndex+t*3];
+                if(test(q[0])&&test(q[1])&&test(q[2]))state[t]=1;
+                else if(isCovered(q[0])&&isCovered(q[1])&&isCovered(q[2]))state[t]=2;
+            }
+            // Islands: small patches of covered skin left by the ray test (noise in the visible fraction)
+            // that no path of kept triangles connects to uncovered skin: hidden as well. Connectivity over welded positions (split seams share a position).
+            {
+                std::map<std::tuple<std::int64_t,std::int64_t,std::int64_t>,std::vector<std::uint32_t>> at;
+                const auto keyOf=[&](std::uint32_t index){const auto q=m.vertices[index].pos;
+                    return std::tuple<std::int64_t,std::int64_t,std::int64_t>{std::llround(q.x*1e5),std::llround(q.y*1e5),std::llround(q.z*1e5)};};
+                for(std::uint32_t t=0;t<triCount;++t)if(state[t]!=1)for(int e=0;e<3;++e)at[keyOf(m.indices[p.firstIndex+t*3+std::uint32_t(e)])].push_back(t);
+                std::vector<char> reached(triCount,0);std::vector<std::uint32_t> queue;
+                for(std::uint32_t t=0;t<triCount;++t)if(state[t]==0){reached[t]=1;queue.push_back(t);}
+                while(!queue.empty()){
+                    const auto t=queue.back();queue.pop_back();
+                    for(int e=0;e<3;++e)for(auto n:at[keyOf(m.indices[p.firstIndex+t*3+std::uint32_t(e)])])
+                        if(!reached[n]&&state[n]==2){reached[n]=1;queue.push_back(n);}
+                }
+                // Only small islands (speckle): a larger unreached covered region can still be a view
+                // through a cuff or neckline whose skin connects elsewhere (separate primitives).
+                for(std::uint32_t t0=0;t0<triCount;++t0) {
+                    if(state[t0]!=2||reached[t0])continue;
+                    std::vector<std::uint32_t> island{t0};reached[t0]=1;
+                    for(std::size_t i=0;i<island.size();++i)
+                        for(int e=0;e<3;++e)for(auto n:at[keyOf(m.indices[p.firstIndex+island[i]*3+std::uint32_t(e)])])
+                            if(!reached[n]&&state[n]==2){reached[n]=1;island.push_back(n);}
+                    if(island.size()<=48)for(auto t:island)state[t]=1;
+                }
+            }
+            for(std::uint32_t t=0;t<triCount;++t) {
+                const std::uint32_t* q=&m.indices[p.firstIndex+t*3];
+                if(state[t]==1){++hidden;continue;}
+                keep.insert(keep.end(),{q[0],q[1],q[2]});
             }
             if(keep.size()==p.indexCount)continue;
             if(keep.empty()){const auto i0=m.indices[p.firstIndex];keep={i0,i0,i0};}   // never an empty draw
@@ -373,6 +539,104 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius) {
     }
     if(hidden)m.finalize();
     return hidden;
+}
+int repairMetaHumanSkinWeights(render::Model& m,int iterations) {
+    // Per mesh (all primitives of one skinned mesh together: the 80-joint palette split cuts a garment
+    // into several primitives, and a repair that stopped at their borders would open the seams it
+    // must close). Weights live in skin-joint space, sparse; positions are welded across primitives.
+    using Sparse=std::vector<std::pair<std::uint16_t,float>>;
+    int repaired=0;
+    std::set<int> doneMesh;
+    for(const auto& node:m.nodes) {
+        if(node.mesh<0||node.skin<0||std::size_t(node.mesh)>=m.meshes.size()||!doneMesh.insert(node.mesh).second)continue;
+        auto& prims=m.meshes[std::size_t(node.mesh)].primitives;
+        struct Ref{std::size_t prim;std::uint32_t vertex;};
+        std::vector<Ref> refs;std::vector<std::size_t> primBase(prims.size(),0);
+        std::set<std::pair<std::uint32_t,std::uint32_t>> seen;std::vector<bool> use(prims.size(),false);
+        for(std::size_t pi=0;pi<prims.size();++pi){
+            const auto& p=prims[pi];
+            if(p.jointPalette.empty()||!seen.insert({p.firstVertex,p.firstIndex}).second)continue;
+            use[pi]=true;primBase[pi]=refs.size();
+            for(std::uint32_t k=0;k<p.vertexCount;++k)refs.push_back({pi,k});
+        }
+        const std::size_t V=refs.size();
+        if(V<16)continue;
+        std::vector<Sparse> w(V);
+        for(std::size_t g=0;g<V;++g){
+            const auto& p=prims[refs[g].prim];const auto& v=m.vertices[p.firstVertex+refs[g].vertex];float t=0;
+            for(int e=0;e<4;++e)if(v.weights[e]&&v.joints[e]<p.jointPalette.size()){
+                const std::uint16_t j=p.jointPalette[v.joints[e]];bool merged=false;
+                for(auto& x:w[g])if(x.first==j){x.second+=v.weights[e];merged=true;}
+                if(!merged)w[g].push_back({j,float(v.weights[e])});t+=v.weights[e];}
+            if(t>0)for(auto& x:w[g])x.second/=t;
+        }
+        // Weld by bind position (split normals/UVs and palette borders share a position).
+        std::map<std::tuple<std::int64_t,std::int64_t,std::int64_t>,std::uint32_t> weld;std::vector<std::uint32_t> id(V);
+        for(std::size_t g=0;g<V;++g){const auto q=m.vertices[prims[refs[g].prim].firstVertex+refs[g].vertex].pos;
+            id[g]=weld.emplace(std::tuple<std::int64_t,std::int64_t,std::int64_t>{std::llround(q.x*1e5),std::llround(q.y*1e5),std::llround(q.z*1e5)},std::uint32_t(g)).first->second;}
+        // Joints every primitive sharing a welded position can address (written weights must fit each palette).
+        std::vector<std::vector<std::uint16_t>> allowed(V);
+        std::vector<bool> init(V,false);
+        for(std::size_t g=0;g<V;++g){
+            const auto& pal=prims[refs[g].prim].jointPalette;std::vector<std::uint16_t> js(pal.begin(),pal.end());std::sort(js.begin(),js.end());
+            auto& a=allowed[id[g]];
+            if(!init[id[g]]){a=js;init[id[g]]=true;}
+            else{std::vector<std::uint16_t> r;std::set_intersection(a.begin(),a.end(),js.begin(),js.end(),std::back_inserter(r));a.swap(r);}
+        }
+        const auto distance=[](const Sparse& x,const Sparse& y){float d=0;
+            for(const auto& a:x){float o=0;for(const auto& b:y)if(b.first==a.first)o=b.second;d+=std::fabs(a.second-o);}
+            for(const auto& b:y){bool f=false;for(const auto& a:x)if(a.first==b.first)f=true;if(!f)d+=b.second;}
+            return d*.5f;};
+        std::vector<std::vector<std::uint32_t>> ring(V);
+        std::size_t edges=0,jumps=0;
+        for(std::size_t pi=0;pi<prims.size();++pi){
+            if(!use[pi])continue;const auto& p=prims[pi];
+            for(std::uint32_t t=0;t+2<p.indexCount;t+=3){
+                std::uint32_t a[3];bool ok=true;
+                for(int e=0;e<3;++e){const std::uint32_t i=m.indices[p.firstIndex+t+std::uint32_t(e)];if(i<p.firstVertex||i>=p.firstVertex+p.vertexCount){ok=false;break;}a[e]=id[primBase[pi]+(i-p.firstVertex)];}
+                if(!ok)continue;
+                for(int e=0;e<3;++e){const auto x=a[e],y=a[(e+1)%3];if(x==y)continue;ring[x].push_back(y);ring[y].push_back(x);++edges;if(distance(w[x],w[y])>.5f)++jumps;}
+            }
+        }
+        if(edges==0||jumps*100<edges*8)continue;   // clean weights: untouched
+        for(auto& r:ring){std::sort(r.begin(),r.end());r.erase(std::unique(r.begin(),r.end()),r.end());}
+        const auto accumulate=[](Sparse& acc,const Sparse& x,float f){
+            for(const auto& a:x){bool merged=false;for(auto& b:acc)if(b.first==a.first){b.second+=a.second*f;merged=true;break;}if(!merged)acc.push_back({a.first,a.second*f});}};
+        for(int it=0;it<iterations;++it){
+            std::vector<Sparse> next(V);
+            for(std::size_t g=0;g<V;++g){
+                if(id[g]!=g)continue;
+                if(ring[g].empty()){next[g]=w[g];continue;}
+                const float self=.4f,o=(1.f-self)/float(ring[g].size());
+                accumulate(next[g],w[g],self);for(auto r:ring[g])accumulate(next[g],w[r],o);
+                // keep the 8 strongest between iterations (bounded work)
+                std::sort(next[g].begin(),next[g].end(),[](const auto& a,const auto& b){return a.second>b.second;});
+                if(next[g].size()>8)next[g].resize(8);
+            }
+            w.swap(next);
+        }
+        for(std::size_t g=0;g<V;++g){
+            const std::uint32_t src=id[g];const auto& al=allowed[src];
+            auto& p=prims[refs[g].prim];auto& v=m.vertices[p.firstVertex+refs[g].vertex];
+            Sparse top;
+            for(const auto& x:w[src])if(x.second>1e-4f&&std::binary_search(al.begin(),al.end(),x.first))top.push_back(x);
+            std::sort(top.begin(),top.end(),[](const auto& a,const auto& b){return a.second>b.second||(a.second==b.second&&a.first<b.first);});
+            if(top.size()>4)top.resize(4);
+            float t=0;for(auto& x:top)t+=x.second;
+            if(top.empty()||!(t>0))continue;   // nothing addressable: keep the exported weights
+            int sum=0;
+            for(int e=0;e<4;++e){
+                if(std::size_t(e)<top.size()){
+                    const auto slot=std::find(p.jointPalette.begin(),p.jointPalette.end(),top[std::size_t(e)].first)-p.jointPalette.begin();
+                    v.joints[e]=std::uint8_t(slot);v.weights[e]=std::uint8_t(std::lround(top[std::size_t(e)].second/t*255.f));
+                } else {v.joints[e]=0;v.weights[e]=0;}
+                sum+=v.weights[e];
+            }
+            v.weights[0]=std::uint8_t(std::clamp(int(v.weights[0])+255-sum,0,255));
+        }
+        for(std::size_t pi=0;pi<prims.size();++pi)if(use[pi])++repaired;
+    }
+    return repaired;
 }
 int maskMetaHumanCards(render::Model& m,float cutoff) {
     int changed=0;
@@ -481,6 +745,10 @@ MetaHumanRig buildMetaHumanRig(const render::Model& m) {
     for(size_t i=0;i<m.nodes.size();++i)byName.emplace(bone(m.nodes[i].name),int(i));
     if(!byName.contains("spine_05")||!byName.contains("head"))return r; // not a MetaHuman skeleton
     static const std::regex half(R"(^(.+)_half_([lr])$)"),twist(R"(^lowerarm_twist_0(\d)_([lr])$)");
+    // "<base>_correctiveRoot_<side>" (upperarm, lowerarm, thigh, calf): RigLogic turns these by part of the
+    // base joint's swing; left rigid under the base, garments weighted to their children (shoulder
+    // fronts, hips) tear when a limb swings far from the bind pose. Presentation stand-in: half.
+    static const std::regex corrective(R"(^(upperarm|lowerarm|thigh|calf)_correctiveRoot_([lr])$)");
     // Every duplicated skeleton (body, face, clothing skins) gets its own
     // drivers: the base joint is looked up next to the corrective joint.
     auto near=[&](int node,const std::string& want)->int{
@@ -491,6 +759,9 @@ MetaHumanRig buildMetaHumanRig(const render::Model& m) {
     for(size_t i=0;i<m.nodes.size();++i) {
         const auto name=bone(m.nodes[i].name);std::smatch mm;MetaHumanRig::Driver d;d.node=int(i);
         if(std::regex_match(name,mm,half)) {
+            d.base=near(d.node,mm[1].str()+"_"+mm[2].str());if(d.base<0)continue;
+            d.factor=m.nodes[i].parent==d.base?-.5f:.5f;
+        } else if(std::regex_match(name,mm,corrective)) {
             d.base=near(d.node,mm[1].str()+"_"+mm[2].str());if(d.base<0)continue;
             d.factor=m.nodes[i].parent==d.base?-.5f:.5f;
         } else if(std::regex_match(name,mm,twist)) {
