@@ -5,6 +5,32 @@ description: Generate AIVERSE buildings in a setting from a style file - whole a
 
 # building-style
 
+## Quick Start for AI Game-Dev Agents (ARCHON Engineering · Blondel Interiors · LOD0–3 / STRATA · MCP)
+
+Use the native MCP tools directly after `open_game` — no C++ recompilation or grey-box hacks needed:
+
+1. **`building_list_styles`** — discovers all shipped architectural styles (`medieval-fantasy`, `modern`, `industrial-steel`, `post-apocalypse`, `scifi`, etc.), built-in enterable tactical recipes (`tactical-hq-fire-escape.json`, `watchtower-spiral.json`), and all 16 bridge schemes.
+2. **`building_generate`** — writes a real `.glb` directly into `<project>/content/GeneratedBuildings/<name>.glb` (plus `.glb.recipe.json` sidecar for enterable buildings) with:
+   - **`detail: "lod"`**: ONE unified `.glb` containing `LOD0–LOD3` (`extras.aiverseLods`) with shared PBR textures (~3× smaller than separate LOD files).
+   - **`detail: "strata"` + `targetTriangles` (`25000..2000000`)**: single high-poly `LOD0` mesh with real 3D roof tiles, stone rustication, corrugated ribbing, and mullions scaled to your triangle budget (ready for STRATA meshlets).
+   - **`footingDepth` (`0..8` m)**: extends foundation skirts/piles cleanly below `y = 0` so buildings never float on sloped TerraWeave terrain.
+   - **Enterable Tactical Recipes (`mode: "recipe"`)**: supports Blondel's Law staircases (`2a + b = 600–640 mm`, comfort `a = 150 mm, b = 300 mm`), typologies `switchback` (2-flight civil), `public-u` (hotel/hospital/HQ with spacious inter-floor rest gallery), `straight`, `spiral` (watchtower); materials `rc | steel | timber | stone`; enclosed elevator shafts (`open | concrete | steel-frame | glass`) + rooftop machine room; exterior NYC steel `fire-escape` with openwork railings and knee brackets; exterior vertical `ladder` with 300 mm rungs & safety cage; and `pgsExterior: true` for architectural plinth/cornice/mullions.
+
+### Plain-Language Request → ARCHON Parameters
+
+| Human description | MCP call (`building_generate`) |
+|---|---|
+| «лачуга пустоши из мусора / Fallout» | `style:"post-apocalypse", mode:"preset", structure:"residence", width:12, height:8, depth:10, footingDepth:1.5, detail:"lod"` |
+| «стальной ангар / промцех / склад» | `style:"industrial-steel", mode:"preset", structure:"warehouse", width:24, height:11, depth:18, detail:"lod"` |
+| «современный ж/б каркас / офис с колоннадой» | `style:"modern", mode:"preset", structure:"administration", width:20, height:18, depth:16, detail:"lod"` |
+| «средневековый фахверк / крепостная башня / готический зал» | `style:"medieval-fantasy", mode:"preset", structure:"residence"|"watchtower"|"hall", detail:"lod"` |
+| «штаб / госпиталь с П-лестницей, лифтом и пожарной лестницей» | `style:"modern", mode:"recipe", recipeFile:"tactical-hq-fire-escape.json", detail:"lod", footingDepth:1.2` |
+| «боевая дозорная башня с винтовой и наружной вертикальной лестницей» | `style:"medieval-fantasy", mode:"recipe", recipeFile:"watchtower-spiral.json", detail:"lod", footingDepth:1.5` |
+
+> For bridges over NEREID rivers & spline roads, see `skills/world/aiverse-bridge-engineering/SKILL.md`.
+
+---
+
 Use when generated buildings must look like a setting rather than grey boxes, or when adding a new setting.
 The setting is data: `engine/assets/building-styles/<id>.json`. The code (`BuildingStyle.h`) knows only
 generic elements, so a new style never needs new C++ unless it needs a new kind of element.

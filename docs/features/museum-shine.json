@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "id": "museum-shine",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/BenchStreaming.h",
+    "apps/renderbench/SceneAssets.h",
+    "apps/renderbench/ShadowGeometry.h",
+    "apps/renderbench/StreamedStaticGeometry.h",
+    "demos/museum/time-of-day.json",
+    "docs/agents/lighting.md",
+    "docs/evidence/museum-shine-20261130/corridor.jpg",
+    "docs/evidence/museum-shine-20261130/darkroom.jpg",
+    "docs/evidence/museum-shine-20261130/glass-hall-floor.jpg",
+    "docs/evidence/museum-shine-20261130/hall1-door-night.jpg",
+    "docs/evidence/museum-shine-20261130/hall1-lights-off-night.jpg",
+    "docs/evidence/museum-shine-20261130/hall1-spheres-cube.jpg",
+    "docs/evidence/museum-shine-20261130/hall6-closeup.jpg",
+    "docs/evidence/museum-shine-20261130/hall6-portraits.jpg",
+    "docs/evidence/museum-shine-20261130/hall6-walkers-floor.jpg",
+    "docs/evidence/museum-shine-20261130/oculus.jpg",
+    "docs/evidence/museum-shine-20261130/range-wall.jpg",
+    "docs/evidence/museum-shine-20261130/roof.jpg",
+    "docs/features/museum-shine.json",
+    "docs/handoffs/museum-shine-2026-11-30.md",
+    "docs/prisma.md",
+    "engine/character/vivid/HumanStudioLighting.h",
+    "engine/render/InteriorVolumes.h",
+    "engine/render/LightShaders.h",
+    "engine/render/Lights.cpp",
+    "engine/render/Lights.h",
+    "engine/render/LumaWeaveHdrCompositeShader.h",
+    "engine/render/LumaWeaveVulkanShaders.h",
+    "engine/render/ModelShaders.h",
+    "engine/render/Prisma.cpp",
+    "engine/render/Prisma.h",
+    "engine/render/PrismaData.cpp",
+    "engine/render/PrismaShaders.h",
+    "engine/render/PrismaShadersExtra.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/RtReflections.cpp",
+    "engine/render/RtReflections.h",
+    "engine/render/Shaders.h",
+    "engine/render/SurfaceGBuffer.h",
+    "tests/render/InteriorVolumes.cpp",
+    "tests/render/light_shaders_glsl_test.cpp",
+    "tools/renderbench/museum_arch.py",
+    "tools/renderbench/museum_check.py",
+    "tools/renderbench/museum_rooms/__init__.py",
+    "tools/renderbench/museum_rooms/range__vivid_studio.py",
+    "tools/renderbench/museum_showcase.py",
+    "tools/renderbench/museum_textures.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "SSR footprint fade + one SSR per pixel + G-buffer default, probe normalization, Luma composite uv fix, AE partial dark adaptation, museum content (floors, roof puddles, albedo, haze, night); Metal stills before/after in the handoff.",
+      "evidence": [
+        "docs/handoffs/museum-shine-2026-11-30.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared renderer / PRISMA / LumaWeave fixes, GLSL and MSL kept in step; museum specifics only in tools/renderbench and demos/museum.",
+      "evidence": [
+        "docs/handoffs/museum-shine-2026-11-30.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "PRISMA autoExposure darkAdaptation/darkEV, screenSpaceReflections surfaceGBuffer default, PostFrame::forwardModelReflections, PrismaStats::ssrSkipsModelPixels.",
+      "evidence": [
+        "engine/render/PrismaData.cpp",
+        "engine/render/Renderer3D.h"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Effect parameters are discovered from the PRISMA catalog (PrismaData.cpp); no workflow change.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "postfx_* operations read the PRISMA catalog; no new tool.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "PRISMA window lists catalog parameters generically.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector data.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "New autoExposure keys optional (default 0 = old behaviour); surfaceGBuffer explicit 0 keeps the old path.",
+      "evidence": [
+        "engine/render/PrismaData.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "G-buffer MRT now on by default with SSR on HDR; one extra probe band fetch per probe pixel; not profiled.",
+      "evidence": [
+        "docs/handoffs/museum-shine-2026-11-30.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Metal (M3 Ultra) rendered; GL/Vulkan/Windows not rendered; GLSL compile tests not run.",
+      "evidence": [
+        "docs/handoffs/museum-shine-2026-11-30.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Rendering only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Museum demo (demos/museum, renderbench).",
+      "evidence": [
+        "docs/handoffs/museum-shine-2026-11-30.md"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "aiverse_interior_volumes_test and walk_controls on Mac, museum_check on Linux; no evidence.py report; Mac quick gate not run.",
+      "evidence": [
+        "docs/handoffs/museum-shine-2026-11-30.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoff committed.",
+      "evidence": [
+        "docs/handoffs/museum-shine-2026-11-30.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/prisma.md Stage 99.7, docs/agents/lighting.md section.",
+      "evidence": [
+        "docs/prisma.md",
+        "docs/agents/lighting.md",
+        "docs/handoffs/museum-shine-2026-11-30.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Mac Metal before/after montages committed; not published.",
+      "evidence": [
+        "docs/evidence/museum-shine-20261130/corridor.jpg",
+        "docs/evidence/museum-shine-20261130/darkroom.jpg",
+        "docs/evidence/museum-shine-20261130/glass-hall-floor.jpg"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

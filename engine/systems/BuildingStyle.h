@@ -35,6 +35,7 @@ struct StyleMaterial{
     // Append new fields to preserve positional aggregate initializers across
     // native tools and existing game clients.
     std::string surfacePattern; uint32_t surfaceSeed=0; int surfaceResolution=128;
+    std::string signText; // optional Cyrillic/Latin procedural signage texture override
     bool operator==(const StyleMaterial&)const=default;
 };
 struct StyleRange{float lo=0,hi=0;float pick(Random& g)const{return lo+(hi-lo)*float(g.unit().toDouble());}};
@@ -55,6 +56,19 @@ struct StructureForm {
     int material=-1;
 };
 enum class StructureBody : uint8_t { Armour, Gable, Spire, Barrel, Stacked, Facet, Bulb, Shed, Flat, Ziggurat, Pyramid, Pagoda, Greenhouse, Terrace, Dome };
+enum class FoundationKind : uint8_t { Pad, Plinth, Slab, Piles, None };
+enum class PortalKind : uint8_t { Shutter, TimberArch, Storefront, Industrial, Scrap };
+enum class WindowArch : uint8_t { None, Round, Pointed };
+enum class StructuralSystem : uint8_t { None, Masonry, Timber, RcFrame, SteelFrame, ScrapFrame };
+enum class BuildingDetailMode : uint8_t { Standard = 0, Strata = 1, Lod1 = 2, Lod2 = 3, Lod3 = 4 };
+enum class WindowLightingMode : uint8_t { Day = 0, EveningZones = 1, AllLit = 2 };
+struct BuildingGenerationOptions {
+    BuildingDetailMode detail=BuildingDetailMode::Standard;
+    uint32_t targetTriangles=0; // 0 = mode default; >0 scales STRATA physical detail toward requested triangle budget
+    float footingDepth=0.f;     // sub-grade foundation skirt/pile depth below y=0 for sloped TerraWeave terrain
+    WindowLightingMode windowLighting=WindowLightingMode::Day; // coherent room/storey lighting (no random stickers in daylight)
+    std::string facadeSign;     // optional override Cyrillic/Latin signage text for billboards/facia signs
+};
 struct StructureKind{
     StructureBody body=StructureBody::Armour;
     std::string id;StructureMassing massing=StructureMassing::Bastion;float width=12,depth=12;StyleRange height{6,8};float taper=0.15f,chamfer=1.6f,roofRise=0.7f,teamChance=0.25f;uint32_t bands=3;
@@ -65,6 +79,14 @@ struct StructureKind{
     std::vector<StructureForm> forms; // major structure composition, before small props
     // Role-authored façade rhythm and roof scale for primary architecture.
     float facadeBay=4.f,facadeStorey=3.1f,glazingFraction=.65f,profileRoofScale=1.f;
+    // Optional per-kind architectural overrides (-1 = inherit style setting).
+    int wallMaterial=-1,roofMaterial=-1;
+    float jetty=-1.f,cantileverStep=-1.f;
+    int8_t timberFrame=-1,quoinsFullHeight=-1,buttresses=-1,battlements=-1;
+    int8_t chimney=-1,dormers=-1,shutters=-1,windowArch=-1,parapet=-1;
+    int8_t structuralSystem=-1,foundationKind=-1,portalKind=-1;
+    int8_t diagridFacade=-1,rooftopBillboard=-1;
+    std::string facadeSign;
 };
 enum class InteriorForm : uint8_t { Plain, Layered, Monumental, Ribbed, Faceted, Organic, Pressure };
 enum class InteriorSupport : uint8_t { Legs, Trestle, Buttress, Pipe, Rail, Pedestal, Organic, Salvage, Column, Plinth, Sled };
@@ -88,7 +110,13 @@ struct BuildingStyle{
     struct Base{int material=-1;float height=0.6f,depth=0.15f;}base;
     struct Band{int material=-1;float height=0.3f,depth=0.12f;StyleLight light;}band;
     struct Corners{int material=-1;float width=0.5f,depth=0.12f,chamfer=0;}corners;   // chamfer > 0: heavy cut-corner blocks
-    struct Window{int frame=-1,glass=-1,lit=-1;float width=0.1f,depth=0.1f,litChance=0,hood=0;StyleLight strip;}window;   // hood > 0: armoured lid over each window
+    struct Window{
+        int frame=-1,glass=-1,lit=-1;float width=0.1f,depth=0.1f,litChance=0,hood=0;StyleLight strip;
+        float recess=0.f,sillDepth=0.f,lintelHeight=0.f;
+        int mullionCols=1,mullionRows=1;
+        bool shutters=false;int shutterMaterial=-1;
+        WindowArch arch=WindowArch::None;
+    }window;   // hood > 0: armoured lid over each window
     struct Door{int frame=-1;float width=0.15f,depth=0.15f;StyleLight light;int canopy=-1;float canopyDepth=1.2f,canopyHeight=0.2f;}door;
     struct Parapet{int material=-1;float height=0.7f,width=0.3f;StyleLight light;}parapet;
     struct RoofBlocks{int material=-1;uint32_t min=0,max=0;StyleRange width{0.2f,0.4f},depth{0.2f,0.4f},height{1.5f,3};StyleLight light;}roofBlocks;
@@ -106,6 +134,52 @@ struct BuildingStyle{
     struct Sign{int material=-1,frame=-1;float chance=0,width=0.6f,depth=0.45f;StyleRange height{0.4f,0.7f};}sign;   // vertical light sign on a corner
     // Proportions a setting implies (ribbon windows, tall floors); applyBuildingStyle() writes them into a BuildingDef.
     BuildingInteriorGrammar interiorGrammar;
+    struct Foundation{
+        FoundationKind kind=FoundationKind::Pad;
+        int material=-1,capMaterial=-1,beamMaterial=-1;
+        float height=0.55f,out=0.22f,pileRadius=0.28f,footingDepth=0.f;
+        bool beacons=true;
+    }foundation;
+    struct Engineering{
+        StructuralSystem system=StructuralSystem::None;
+        float columnGridMin=5.0f,columnGridMax=6.5f;
+        float beamSpanRatio=10.f,trussSpanRatio=9.f;
+        float columnBaseSize=0.42f,cantileverStep=0.f,scrapIrregularity=0.f;
+        bool spiderGlazing=false,corrugatedCladding=false,crossBracing=false,exposedTrusses=false;
+        bool diagridFacade=false,rooftopBillboard=false;
+        int frameMaterial=-1,secondaryMaterial=-1,claddingMaterial=-1;
+    }engineering;
+    struct Portal{
+        PortalKind kind=PortalKind::Shutter;
+        int frame=-1,leaf=-1,canopy=-1,steps=-1,accent=-1;
+        float porchDepth=0.95f;
+        bool hasPorch=true,hasSteps=true;
+    }portal;
+    struct Facade{
+        int groundMaterial=-1,upperMaterial=-1,corbelMaterial=-1;
+        float jetty=0.f;
+        bool timberFrame=false,timberBraces=true,timberOnGround=false;
+        int timberMaterial=-1;
+        float timberWidth=0.18f,timberDepth=0.07f;
+        bool quoins=false,quoinsUpper=false;
+        int quoinMaterial=-1;
+        float quoinWidth=0.55f,quoinHeight=0.38f,quoinDepth=0.08f;
+        bool pilasters=false;
+        int pilasterMaterial=-1;
+        float pilasterWidth=0.28f,pilasterDepth=0.14f;
+        int corniceMaterial=-1;
+        float corniceHeight=0.22f,corniceOut=0.18f;
+        bool buttresses=false;
+        int buttressMaterial=-1;
+        float buttressWidth=0.55f,buttressOut=0.70f;
+    }facade;
+    struct RoofStyle{
+        float eaveOverhang=0.f,gableOverhang=0.f,thickness=0.22f;
+        int trimMaterial=-1,gableMaterial=-1,chimneyMaterial=-1,parapetMaterial=-1,copingMaterial=-1;
+        bool bargeboard=false,ridgeBeam=false,rafterTails=false,gableTimber=false;
+        bool chimney=false,dormers=false,parapet=false,battlements=false;
+        float parapetHeight=0.75f;
+    }roofStyle;
     struct Proportions{bool window=false,door=false,floorHeight=false;uint32_t minFloors=1,maxFloors=10;Fixed windowWidth,windowHeight,windowSill,windowSpacing,doorWidth,doorHeight,floor;}proportions;
 };
 // Writes the style's proportions into the definition; keeps the definition unchanged when the result would not
@@ -223,6 +297,17 @@ struct Mesher{
         if(!(skip&8))quad({{{x0,y0,z1},{x0,y0,z0},{x1,y0,z0},{x1,y0,z1}}},{0,-1,0});
         if(!(skip&16))quad({{{x1,y0,z1},{x1,y1,z1},{x0,y1,z1},{x0,y0,z1}}},{0,0,1});
         if(!(skip&32))quad({{{x0,y0,z0},{x0,y1,z0},{x1,y1,z0},{x1,y0,z0}}},{0,0,-1});
+    }
+    // Single outward-facing quad with exact [0..1] UVs (tl=(0,0), tr=(1,0), br=(1,1), bl=(0,1)) for signage boards.
+    void signQuad(int mat,P3 bl,P3 br,P3 tr,P3 tl,P3 n){
+        if(mat<0||size_t(mat)>=perMaterial.size())return;
+        const auto base=uint32_t(v.size());
+        v.push_back({{bl[0],bl[1],bl[2]},{n[0],n[1],n[2]},{0.f,1.f}});
+        v.push_back({{br[0],br[1],br[2]},{n[0],n[1],n[2]},{1.f,1.f}});
+        v.push_back({{tr[0],tr[1],tr[2]},{n[0],n[1],n[2]},{1.f,0.f}});
+        v.push_back({{tl[0],tl[1],tl[2]},{n[0],n[1],n[2]},{0.f,0.f}});
+        auto& o=perMaterial[size_t(mat)];
+        for(uint32_t i:{0u,1u,2u,0u,2u,3u})o.push_back(base+i);
     }
 };
 // Outer wall faces: side 0 = -Z (z = 0), 1 = +X (x = W), 2 = +Z (z = D), 3 = -X (x = 0) as in building-gen.
@@ -558,7 +643,7 @@ inline BuildingStyle readBuildingStyle(const Json& j,const std::string& path="st
     auto allow=[](const Json& o,const std::string& p,std::initializer_list<const char*> keys){
         if(!o.isObject())throw JsonError(p+": expected object");
         for(const auto& [k,v]:o.members()){(void)v;if(std::none_of(keys.begin(),keys.end(),[&](const char* n){return k==n;}))throw JsonError(p+": unknown key '"+k+"'");}};
-    allow(j,path,{"id","name","materials","palettes","shell","interior","roof","panels","base","band","corners","window","door","parapet","roofBlocks","props","ribs","sign","proportions","crown","skirt","buttresses","pipes","hazard","structure","structures","interiorGrammar"});
+    allow(j,path,{"id","name","materials","palettes","shell","interior","roof","panels","base","band","corners","window","door","parapet","roofBlocks","props","ribs","sign","proportions","crown","skirt","buttresses","pipes","hazard","structure","structures","interiorGrammar","foundation","portal","facade","roofStyle","engineering"});
     BuildingStyle s;s.id=j["id"].str();s.name=j["name"].str(s.id);
     if(s.id.empty())throw JsonError(path+".id: expected string");
     auto num=[](const Json& v,const std::string& p){if(!v.isNumber())throw JsonError(p+": expected number");return float(v.fx().toDouble());};
@@ -685,8 +770,65 @@ inline BuildingStyle readBuildingStyle(const Json& j,const std::string& path="st
     if(j.has("band")){auto p=path+".band";const auto& o=j["band"];allow(o,p,{"material","height","depth","light"});s.band.material=mat(o,"material",p);get(o,"height",s.band.height,p);get(o,"depth",s.band.depth,p);lightOf(o,"light",s.band.light,p);}
     else{s.band.height=0;s.band.depth=0;}
     if(j.has("corners")){auto p=path+".corners";const auto& o=j["corners"];allow(o,p,{"material","width","depth","chamfer"});s.corners.material=mat(o,"material",p);get(o,"width",s.corners.width,p);get(o,"depth",s.corners.depth,p);get(o,"chamfer",s.corners.chamfer,p);}
-    if(j.has("window")){auto p=path+".window";const auto& o=j["window"];allow(o,p,{"frame","glass","lit","litChance","width","depth","strip","hood"});get(o,"hood",s.window.hood,p);
-        s.window.frame=mat(o,"frame",p);s.window.glass=mat(o,"glass",p);s.window.lit=mat(o,"lit",p);get(o,"litChance",s.window.litChance,p);get(o,"width",s.window.width,p);get(o,"depth",s.window.depth,p);lightOf(o,"strip",s.window.strip,p);}
+    auto boolOf=[](const Json& o,const char* key,bool& out,const std::string& p){
+        if(!o.has(key))return;
+        if(o[key].type()!=Json::Type::Bool)throw JsonError(p+"."+key+": expected boolean");
+        out=o[key].boolean();
+    };
+    auto parseFoundationKind=[](const Json& v,const std::string& p)->FoundationKind{
+        if(!v.isString())throw JsonError(p+": expected pad, plinth, slab, piles or none");
+        const auto s=v.str();
+        if(s=="pad")return FoundationKind::Pad;
+        if(s=="plinth")return FoundationKind::Plinth;
+        if(s=="slab")return FoundationKind::Slab;
+        if(s=="piles")return FoundationKind::Piles;
+        if(s=="none")return FoundationKind::None;
+        throw JsonError(p+": expected pad, plinth, slab, piles or none");
+    };
+    auto parsePortalKind=[](const Json& v,const std::string& p)->PortalKind{
+        if(!v.isString())throw JsonError(p+": expected shutter, timber-arch, storefront, industrial or scrap");
+        const auto s=v.str();
+        if(s=="shutter")return PortalKind::Shutter;
+        if(s=="timber-arch")return PortalKind::TimberArch;
+        if(s=="storefront")return PortalKind::Storefront;
+        if(s=="industrial")return PortalKind::Industrial;
+        if(s=="scrap")return PortalKind::Scrap;
+        throw JsonError(p+": expected shutter, timber-arch, storefront, industrial or scrap");
+    };
+    auto parseStructuralSystem=[](const Json& v,const std::string& p)->StructuralSystem{
+        if(!v.isString())throw JsonError(p+": expected none, masonry, timber, rc-frame, steel-frame or scrap-frame");
+        const auto s=v.str();
+        if(s=="none")return StructuralSystem::None;
+        if(s=="masonry")return StructuralSystem::Masonry;
+        if(s=="timber")return StructuralSystem::Timber;
+        if(s=="rc-frame")return StructuralSystem::RcFrame;
+        if(s=="steel-frame")return StructuralSystem::SteelFrame;
+        if(s=="scrap-frame")return StructuralSystem::ScrapFrame;
+        throw JsonError(p+": expected none, masonry, timber, rc-frame, steel-frame or scrap-frame");
+    };
+    auto parseWindowArch=[](const Json& v,const std::string& p)->WindowArch{
+        if(!v.isString())throw JsonError(p+": expected none, round or pointed");
+        const auto s=v.str();
+        if(s=="none")return WindowArch::None;
+        if(s=="round")return WindowArch::Round;
+        if(s=="pointed")return WindowArch::Pointed;
+        throw JsonError(p+": expected none, round or pointed");
+    };
+    if(j.has("window")){auto p=path+".window";const auto& o=j["window"];
+        allow(o,p,{"frame","glass","lit","litChance","width","depth","strip","hood","recess","sillDepth","lintelHeight","mullions","shutters","shutterMaterial","arch"});
+        get(o,"hood",s.window.hood,p);
+        s.window.frame=mat(o,"frame",p);s.window.glass=mat(o,"glass",p);s.window.lit=mat(o,"lit",p);get(o,"litChance",s.window.litChance,p);get(o,"width",s.window.width,p);get(o,"depth",s.window.depth,p);lightOf(o,"strip",s.window.strip,p);
+        get(o,"recess",s.window.recess,p);get(o,"sillDepth",s.window.sillDepth,p);get(o,"lintelHeight",s.window.lintelHeight,p);
+        boolOf(o,"shutters",s.window.shutters,p);s.window.shutterMaterial=mat(o,"shutterMaterial",p);
+        if(o.has("arch"))s.window.arch=parseWindowArch(o["arch"],p+".arch");
+        if(o.has("mullions")){const auto& a=o["mullions"];if(!a.isArray()||a.size()!=2)throw JsonError(p+".mullions: expected [cols, rows]");
+            for(int c=0;c<2;++c){if(!a[size_t(c)].isNumber())throw JsonError(p+".mullions: expected integer 1..4");
+                const Fixed v=a[size_t(c)].fx();if(v<1_fx||v>4_fx||v.raw%Fixed::kOne)throw JsonError(p+".mullions: expected integer 1..4");
+                (c==0?s.window.mullionCols:s.window.mullionRows)=int(v.toInt());}}
+        if(!std::isfinite(s.window.recess)||s.window.recess<0.f||s.window.recess>0.35f||
+           !std::isfinite(s.window.sillDepth)||s.window.sillDepth<0.f||s.window.sillDepth>0.35f||
+           !std::isfinite(s.window.lintelHeight)||s.window.lintelHeight<0.f||s.window.lintelHeight>0.45f)
+            throw JsonError(p+": window relief parameters outside supported bounds");}
     if(j.has("door")){auto p=path+".door";const auto& o=j["door"];allow(o,p,{"frame","width","depth","light","canopy","canopyDepth","canopyHeight"});
         s.door.frame=mat(o,"frame",p);get(o,"width",s.door.width,p);get(o,"depth",s.door.depth,p);lightOf(o,"light",s.door.light,p);s.door.canopy=mat(o,"canopy",p);
         get(o,"canopyDepth",s.door.canopyDepth,p);get(o,"canopyHeight",s.door.canopyHeight,p);}
@@ -714,10 +856,24 @@ inline BuildingStyle readBuildingStyle(const Json& j,const std::string& path="st
     if(j.has("structures")){const auto& all=j["structures"];if(!all.isObject())throw JsonError(path+".structures: expected object");
         if(s.structure.hull<0)throw JsonError(path+".structures: needs the structure materials block");
         for(const auto& [id,o]:all.members()){auto p=path+".structures."+id;
-            allow(o,p,{"body","size","height","massing","taper","chamfer","roofRise","bands","teamChance","modules","tower","door","legs","thrusters","pad","props","forms","facadeBay","facadeStorey","glazingFraction","profileRoofScale"});
+            allow(o,p,{"body","size","height","massing","taper","chamfer","roofRise","bands","teamChance","modules","tower","door","legs","thrusters","pad","props","forms","facadeBay","facadeStorey","glazingFraction","profileRoofScale","wallMaterial","roofMaterial","jetty","cantileverStep","timberFrame","quoinsFullHeight","buttresses","battlements","chimney","dormers","shutters","windowArch","parapet","structuralSystem","foundationKind","portalKind","diagridFacade","rooftopBillboard","facadeSign"});
             StructureKind k;k.id=id;
             get(o,"facadeBay",k.facadeBay,p);get(o,"facadeStorey",k.facadeStorey,p);
             get(o,"glazingFraction",k.glazingFraction,p);get(o,"profileRoofScale",k.profileRoofScale,p);
+            k.wallMaterial=mat(o,"wallMaterial",p);k.roofMaterial=mat(o,"roofMaterial",p);
+            if(o.has("jetty")){k.jetty=num(o["jetty"],p+".jetty");if(!std::isfinite(k.jetty)||k.jetty<0.f||k.jetty>0.6f)throw JsonError(p+".jetty: expected 0..0.6");}
+            if(o.has("cantileverStep")){k.cantileverStep=num(o["cantileverStep"],p+".cantileverStep");if(!std::isfinite(k.cantileverStep)||k.cantileverStep<0.f||k.cantileverStep>1.5f)throw JsonError(p+".cantileverStep: expected 0..1.5");}
+            auto optBool=[&](const char* key,int8_t& dest){if(!o.has(key))return;if(o[key].type()!=Json::Type::Bool)throw JsonError(p+"."+key+": expected boolean");dest=o[key].boolean()?1:0;};
+            optBool("timberFrame",k.timberFrame);optBool("quoinsFullHeight",k.quoinsFullHeight);
+            optBool("buttresses",k.buttresses);optBool("battlements",k.battlements);
+            optBool("chimney",k.chimney);optBool("dormers",k.dormers);
+            optBool("shutters",k.shutters);optBool("parapet",k.parapet);
+            optBool("diagridFacade",k.diagridFacade);optBool("rooftopBillboard",k.rooftopBillboard);
+            if(o.has("facadeSign")){if(!o["facadeSign"].isString())throw JsonError(p+".facadeSign: expected string");k.facadeSign=o["facadeSign"].str();}
+            if(o.has("windowArch"))k.windowArch=int8_t(parseWindowArch(o["windowArch"],p+".windowArch"));
+            if(o.has("structuralSystem"))k.structuralSystem=int8_t(parseStructuralSystem(o["structuralSystem"],p+".structuralSystem"));
+            if(o.has("foundationKind"))k.foundationKind=int8_t(parseFoundationKind(o["foundationKind"],p+".foundationKind"));
+            if(o.has("portalKind"))k.portalKind=int8_t(parsePortalKind(o["portalKind"],p+".portalKind"));
             // Json numbers are Q16 values; decimal endpoints such as 0.15 and
             // 0.85 can land one quantum outside their nominal float bounds.
             constexpr float q16=1.f/65536.f;
@@ -848,6 +1004,76 @@ inline BuildingStyle readBuildingStyle(const Json& j,const std::string& path="st
         if(o.has("floors")){Fixed lo,hi;list("floors",{&lo,&hi});if(lo<1_fx||hi>10_fx||hi<lo||lo.raw%Fixed::kOne||hi.raw%Fixed::kOne)throw JsonError(p+".floors: expected [min, max] in 1..10");
             q.minFloors=uint32_t(lo.toInt());q.maxFloors=uint32_t(hi.toInt());}
         if(o.has("floorHeight")){q.floorHeight=true;q.floor=fx(o["floorHeight"],p+".floorHeight");}}
+    auto inRangeF=[](float v,float lo,float hi){constexpr float q16=1.f/65536.f;return std::isfinite(v)&&v>=lo-q16&&v<=hi+q16;};
+    if(j.has("foundation")){auto p=path+".foundation";const auto& o=j["foundation"];
+        allow(o,p,{"kind","material","capMaterial","beamMaterial","height","out","pileRadius","footingDepth","beacons"});auto& fn=s.foundation;
+        if(o.has("kind")){fn.kind=parseFoundationKind(o["kind"],p+".kind");if(fn.kind!=FoundationKind::Pad)fn.beacons=false;}
+        fn.material=mat(o,"material",p);fn.capMaterial=mat(o,"capMaterial",p);fn.beamMaterial=mat(o,"beamMaterial",p);
+        get(o,"height",fn.height,p);get(o,"out",fn.out,p);get(o,"pileRadius",fn.pileRadius,p);get(o,"footingDepth",fn.footingDepth,p);boolOf(o,"beacons",fn.beacons,p);
+        if(!inRangeF(fn.height,0.f,3.0f)||!inRangeF(fn.out,0.f,1.5f)||!inRangeF(fn.pileRadius,0.08f,0.9f)||!inRangeF(fn.footingDepth,0.f,8.0f))
+            throw JsonError(p+": foundation parameters outside supported bounds");}
+    if(j.has("portal")){auto p=path+".portal";const auto& o=j["portal"];
+        allow(o,p,{"kind","frame","leaf","canopy","steps","accent","porchDepth","hasPorch","hasSteps"});auto& pt=s.portal;
+        if(o.has("kind"))pt.kind=parsePortalKind(o["kind"],p+".kind");
+        pt.frame=mat(o,"frame",p);pt.leaf=mat(o,"leaf",p);pt.canopy=mat(o,"canopy",p);
+        pt.steps=mat(o,"steps",p);pt.accent=mat(o,"accent",p);
+        get(o,"porchDepth",pt.porchDepth,p);boolOf(o,"hasPorch",pt.hasPorch,p);boolOf(o,"hasSteps",pt.hasSteps,p);
+        if(!inRangeF(pt.porchDepth,0.f,2.5f))throw JsonError(p+".porchDepth: expected 0..2.5");}
+    if(j.has("engineering")){auto p=path+".engineering";const auto& o=j["engineering"];
+        allow(o,p,{"system","columnGrid","beamSpanRatio","trussSpanRatio","columnBaseSize","cantileverStep","scrapIrregularity","spiderGlazing","corrugatedCladding","crossBracing","exposedTrusses","diagridFacade","rooftopBillboard","frameMaterial","secondaryMaterial","claddingMaterial"});
+        auto& en=s.engineering;
+        if(o.has("system"))en.system=parseStructuralSystem(o["system"],p+".system");
+        if(o.has("columnGrid")){const auto& a=o["columnGrid"];if(!a.isArray()||a.size()!=2)throw JsonError(p+".columnGrid: expected [min, max]");
+            en.columnGridMin=num(a[0],p+".columnGrid[0]");en.columnGridMax=num(a[1],p+".columnGrid[1]");
+            if(!inRangeF(en.columnGridMin,2.0f,12.0f)||!inRangeF(en.columnGridMax,2.0f,16.0f)||en.columnGridMax<en.columnGridMin)
+                throw JsonError(p+".columnGrid: expected 2..16 with max >= min");}
+        get(o,"beamSpanRatio",en.beamSpanRatio,p);get(o,"trussSpanRatio",en.trussSpanRatio,p);
+        get(o,"columnBaseSize",en.columnBaseSize,p);get(o,"cantileverStep",en.cantileverStep,p);
+        get(o,"scrapIrregularity",en.scrapIrregularity,p);
+        boolOf(o,"spiderGlazing",en.spiderGlazing,p);boolOf(o,"corrugatedCladding",en.corrugatedCladding,p);
+        boolOf(o,"crossBracing",en.crossBracing,p);boolOf(o,"exposedTrusses",en.exposedTrusses,p);
+        boolOf(o,"diagridFacade",en.diagridFacade,p);boolOf(o,"rooftopBillboard",en.rooftopBillboard,p);
+        en.frameMaterial=mat(o,"frameMaterial",p);en.secondaryMaterial=mat(o,"secondaryMaterial",p);en.claddingMaterial=mat(o,"claddingMaterial",p);
+        if(!inRangeF(en.beamSpanRatio,5.f,22.f)||!inRangeF(en.trussSpanRatio,5.f,18.f)||
+           !inRangeF(en.columnBaseSize,0.16f,1.2f)||!inRangeF(en.cantileverStep,0.f,1.5f)||
+           !inRangeF(en.scrapIrregularity,0.f,1.f))
+            throw JsonError(p+": engineering parameters outside supported bounds");}
+    if(j.has("facade")){auto p=path+".facade";const auto& o=j["facade"];
+        allow(o,p,{"groundMaterial","upperMaterial","corbelMaterial","jetty","timberFrame","timberMaterial","timberWidth","timberDepth","timberBraces","timberOnGround","quoins","quoinMaterial","quoinWidth","quoinHeight","quoinDepth","quoinsUpper","pilasters","pilasterMaterial","pilasterWidth","pilasterDepth","corniceMaterial","corniceHeight","corniceOut","buttresses","buttressMaterial","buttressWidth","buttressOut"});
+        auto& fc=s.facade;
+        fc.groundMaterial=mat(o,"groundMaterial",p);fc.upperMaterial=mat(o,"upperMaterial",p);fc.corbelMaterial=mat(o,"corbelMaterial",p);
+        get(o,"jetty",fc.jetty,p);
+        boolOf(o,"timberFrame",fc.timberFrame,p);fc.timberMaterial=mat(o,"timberMaterial",p);
+        get(o,"timberWidth",fc.timberWidth,p);get(o,"timberDepth",fc.timberDepth,p);
+        boolOf(o,"timberBraces",fc.timberBraces,p);boolOf(o,"timberOnGround",fc.timberOnGround,p);
+        boolOf(o,"quoins",fc.quoins,p);fc.quoinMaterial=mat(o,"quoinMaterial",p);
+        get(o,"quoinWidth",fc.quoinWidth,p);get(o,"quoinHeight",fc.quoinHeight,p);get(o,"quoinDepth",fc.quoinDepth,p);
+        boolOf(o,"quoinsUpper",fc.quoinsUpper,p);
+        boolOf(o,"pilasters",fc.pilasters,p);fc.pilasterMaterial=mat(o,"pilasterMaterial",p);
+        get(o,"pilasterWidth",fc.pilasterWidth,p);get(o,"pilasterDepth",fc.pilasterDepth,p);
+        fc.corniceMaterial=mat(o,"corniceMaterial",p);get(o,"corniceHeight",fc.corniceHeight,p);get(o,"corniceOut",fc.corniceOut,p);
+        boolOf(o,"buttresses",fc.buttresses,p);fc.buttressMaterial=mat(o,"buttressMaterial",p);
+        get(o,"buttressWidth",fc.buttressWidth,p);get(o,"buttressOut",fc.buttressOut,p);
+        if(!inRangeF(fc.jetty,0.f,0.6f)||!inRangeF(fc.timberWidth,0.06f,0.5f)||!inRangeF(fc.timberDepth,0.01f,0.25f)||
+           !inRangeF(fc.quoinWidth,0.15f,1.4f)||!inRangeF(fc.quoinHeight,0.12f,0.9f)||!inRangeF(fc.quoinDepth,0.01f,0.25f)||
+           !inRangeF(fc.pilasterWidth,0.08f,0.8f)||!inRangeF(fc.pilasterDepth,0.02f,0.45f)||
+           !inRangeF(fc.corniceHeight,0.05f,0.6f)||!inRangeF(fc.corniceOut,0.02f,0.6f)||
+           !inRangeF(fc.buttressWidth,0.2f,1.4f)||!inRangeF(fc.buttressOut,0.2f,1.8f))
+            throw JsonError(p+": facade parameters outside supported bounds");}
+    if(j.has("roofStyle")){auto p=path+".roofStyle";const auto& o=j["roofStyle"];
+        allow(o,p,{"eaveOverhang","gableOverhang","thickness","trimMaterial","gableMaterial","bargeboard","ridgeBeam","rafterTails","gableTimber","chimney","chimneyMaterial","dormers","parapet","parapetHeight","parapetMaterial","copingMaterial","battlements"});
+        auto& rs=s.roofStyle;
+        get(o,"eaveOverhang",rs.eaveOverhang,p);get(o,"gableOverhang",rs.gableOverhang,p);get(o,"thickness",rs.thickness,p);
+        rs.trimMaterial=mat(o,"trimMaterial",p);rs.gableMaterial=mat(o,"gableMaterial",p);
+        rs.chimneyMaterial=mat(o,"chimneyMaterial",p);rs.parapetMaterial=mat(o,"parapetMaterial",p);rs.copingMaterial=mat(o,"copingMaterial",p);
+        boolOf(o,"bargeboard",rs.bargeboard,p);boolOf(o,"ridgeBeam",rs.ridgeBeam,p);
+        boolOf(o,"rafterTails",rs.rafterTails,p);boolOf(o,"gableTimber",rs.gableTimber,p);
+        boolOf(o,"chimney",rs.chimney,p);boolOf(o,"dormers",rs.dormers,p);
+        boolOf(o,"parapet",rs.parapet,p);get(o,"parapetHeight",rs.parapetHeight,p);
+        boolOf(o,"battlements",rs.battlements,p);
+        if(!inRangeF(rs.eaveOverhang,0.f,1.4f)||!inRangeF(rs.gableOverhang,0.f,1.2f)||
+           !inRangeF(rs.thickness,0.06f,0.6f)||!inRangeF(rs.parapetHeight,0.15f,2.0f))
+            throw JsonError(p+": roofStyle parameters outside supported bounds");}
     return s;
 }
 }

@@ -1,5 +1,6 @@
 // The game wizard's agent step (WizardAgent.h).
 #include "WizardAgent.h"
+#include "ShellCommand.h"
 
 #include <algorithm>
 #include <chrono>
@@ -44,7 +45,7 @@ namespace {
 // then where installers put claude / codex, then ask the user's shell (login + interactive: .zprofile and .zshrc).
 std::string findCli(const std::string& name) {
 #if defined(_WIN32)
-    return std::system(("where " + name + " >NUL 2>NUL").c_str()) == 0 ? name : std::string();
+    return shellRun("where " + name + " >NUL 2>NUL") == 0 ? name : std::string();
 #else
     std::error_code ec;
     auto exe = [&](const fs::path& p) { return fs::is_regular_file(p, ec) && ::access(p.c_str(), X_OK) == 0; };

@@ -132,6 +132,24 @@ struct RoadDriveway {
     Fixed width = Fixed::fromRatio(7, 2);
     Fixed depth = Fixed::fromInt(6);
 };
+// Engineering bridge parameters attached to a road edge (optional: when `scheme` is empty,
+// RoadView emits legacy plain concrete pillars; when set to any of the 16 BridgeGenerator
+// constructive schemes, RoadView emits full ARCHON bridge geometry along the spline span and
+// roadDecks() respects movable drawbridge passability).
+struct RoadBridgeDef {
+    std::string scheme;                           // "" | "beam" | "continuous-beam" | "cantilever" | "frame" | "frame-suspended" | "arch-under" | "arch-through" | "truss-deck" | "truss-through" | "cable-stayed" | "suspension" | "combined" | "movable-bascule" | "movable-lift" | "movable-swing" | "pontoon"
+    std::string material = "steel";               // "steel" | "rc-prestressed" | "rc-precast" | "stone" | "timber"
+    uint32_t spans = 0;                           // 0 = automatic ARCHON span count
+    Fixed openFraction{};                         // 0..1 for movable drawbridges (0 = closed for traffic, 1 = open for ships)
+    Fixed waterLevel = Fixed::fromRatio(11, 5);   // metres above riverbed (0 = dry gorge)
+
+    bool hasScheme() const { return !scheme.empty(); }
+    bool movable() const {
+        return scheme == "movable-bascule" || scheme == "movable-lift" || scheme == "movable-swing";
+    }
+    bool passable() const { return !movable() || openFraction < Fixed::fromRatio(1, 20); }
+};
+
 struct RoadEdge {
     int32_t id = 0;
     int32_t a = 0, b = 0;                    // node ids
@@ -144,6 +162,7 @@ struct RoadEdge {
     bool reversed = false;                   // the type's forward lanes drive b -> a (one-way roads drawn backwards)
     std::vector<RoadBay> bays;               // bus stop bays
     std::vector<RoadDriveway> driveways;     // entrances into the yards behind the sidewalk ("driveways")
+    RoadBridgeDef bridge;                    // optional ARCHON engineering bridge configuration
 };
 
 struct RoadNetwork {

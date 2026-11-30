@@ -501,6 +501,7 @@ def build(with_strata=True):
     blocks_studs = mt.concrete_panels("studs", "blocks_studs")   # domed chrome caps
     scuff, walkway = mt.scuff_decal(), mt.walkway_decal()        # wear lives in decals, placed where people walk
     grass_tex, paving, paving_n = mt.ground_tiles()
+    roof_tex = mt.roof_deck()                                   # dry roof concrete with a few rain puddles
     # Light wear on handled things only: bench tops (few marks, clustered), brushed steel rail.
     apply_wear(wood[0], wood[1], wood[2], seed=12, count=45, rough_add=0.2, light=0.08, depth=2, dents=8, length=(0.01, 0.08), width=(0.6, 1.2))
     apply_wear(None, brush[0], brush[1], seed=13, count=120, rough_add=0.15, depth=1.5, length=(0.01, 0.08), width=(0.6, 1.0))
@@ -519,6 +520,7 @@ def build(with_strata=True):
             "walkway": lambda: s.mat("WearWalkway", (1, 1, 1), 0, 0.7, albedo=walkway, blend=True),
             "frame": lambda: s.mat("DoorFrame", (0.11, 0.105, 0.1), 0.6, 0.38),
             "meadow": lambda: s.mat("Meadow", (0.42, 0.5, 0.3), 0, 0.95, albedo=grass_tex),
+            "roof": lambda: s.mat("RoofConcrete", (1, 1, 1), 0, 1, albedo=roof_tex[0], ormt=roof_tex[1], normal=roof_tex[2], nscale=1.0),
             "paving": lambda: s.mat("Paving", (1, 1, 1), 0, 0.8, albedo=paving, normal=paving_n, nscale=0.7),
             "switch": lambda: s.mat("SwitchPlate", (0.86, 0.85, 0.82), 0, 0.35),
             "star": lambda: s.mat("DarkRoomStar", (0.02, 0.02, 0.02), 0, 1, emissive=[0.75, 0.82, 1.0], strength=2.5),
@@ -565,7 +567,7 @@ def build(with_strata=True):
     arch.add("DrumWall", A.drum(), shell_m("blocks"))
     slab, roof_deck, parapets = A.roof()
     arch.add("RoofUnderside", slab, shell_m("blocks"))
-    arch.add("RoofDeck", roof_deck, M(arch, "floor"))
+    arch.add("RoofDeck", roof_deck, M(arch, "roof"))
     arch.add("RoofParapets", parapets, M(arch, "blocks"))
     r = A.ramp()
     arch.add("RampDeck", r["deck"], M(arch, "floor"))
@@ -658,7 +660,8 @@ def build(with_strata=True):
         shell, fl, ce = A.hall_interior(th, fy, u1, back_door=back)
         wall_m = "blocksDark" if name in ("light", "strata") else ("white" if name == "gi" else "blocksStuds")
         arch.add(f"Hall_{name}_Walls", shell, shell_m(wall_m))
-        arch.add(f"Hall_{name}_Floor", fl, M(arch, "mirror" if name == "glass" else ("white" if name == "gi" else "floor")))
+        # Owner 2026-11-30: no mirror floors (hall 4 too: its wall mirror and glass carry the reflections).
+        arch.add(f"Hall_{name}_Floor", fl, M(arch, "white" if name == "gi" else "floor"))
         arch.add(f"Hall_{name}_Ceiling", ce, shell_m("white" if name == "gi" else "blocks"))
         # Sign on the atrium wall next to the door (+v side), facing the centre.
         a = th + (DOOR_W / 2 + 1.7) / R_OUT
@@ -1040,8 +1043,14 @@ def reflection_probes(halls):
             lo, hi, pos = frame_box(h, -reveal, size["depth"], -half, half, 0.0, size["height"], (2.5, 1.8, 0.0))
         out.append({"id": "probe-" + h["id"], "boxMin": lo, "boxMax": hi, "position": pos,
                     "blendDistance": 0.5, "resolution": 256})
+    # Roof deck: its own probe (the sky of a probe is the clear colour, PhysicalSky is not captured): the
+    # puddles reflect the sky and the parapets instead of the constant hemisphere colour.
+    out.append({"id": "probe-roof", "boxMin": [-A.R_OUT - 0.5, A.ROOF_TOP - 0.05, -A.R_OUT - 0.5],
+                "boxMax": [A.R_OUT + 0.5, A.ROOF_TOP + 40.0, A.R_OUT + 0.5],
+                "position": [0.0, round(A.ROOF_TOP + 1.7, 3), -7.6], "blendDistance": 0.3, "resolution": 256})
+    # blendDistance 0.3: the roof deck (0.4 m above the box) must not reflect the atrium interior.
     out.append({"id": "probe-atrium", "boxMin": [-A.R_OUT, 0.0, -A.R_OUT], "boxMax": [A.R_OUT, A.WALL_TOP, A.R_OUT],
-                "position": [0.0, 2.0, -5.4], "blendDistance": 0.5, "resolution": 256})
+                "position": [0.0, 2.0, -5.4], "blendDistance": 0.3, "resolution": 256})
     return out
 
 
@@ -1079,7 +1088,11 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                       "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 3.2,
                       "skyColor": [0.45, 0.55, 0.7], "skyIntensity": 0.5},
         "volumetricLight": {"enabled": True, "density": 0.05, "anisotropy": 0.65, "maxDistance": 45, "steps": 28,
-                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02},
+                            # ambientStart 30: the sky-lit haze is aerial perspective over the landscape; inside a
+                            # room (all under 30 m deep from the eye) it was a grey veil that eye adaptation lifted
+                            # (the dark room looked foggy, not dark).
+                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02,
+                            "ambientStart": 30},
         "look": {"shadowSoftness": 0.35, "shadowMapSize": 4096},
         "postfx": {
             "hdr": "on",
@@ -1090,7 +1103,12 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 # (run.command sets it for walk/tour); slow to adapt to the dark, faster back to light.
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
                  "speedDown": 2.2, "compensation": 0.0, "centerWeight": 0.4, "centerRadius": 0.45,
-                 "highlightRejection": 0.3},
+                 "highlightRejection": 0.3,
+                 # Night, the dark room and a hall with its lights off stay dark: above darkEV the eye takes
+                 # only 40 % of each further stop (PRISMA partial dark adaptation). Measured on Metal
+                 # (2026-11-30): a lit hall meters at about +3.6 EV (hall 6 portraits: x12.6 over EV 0), so
+                 # the pivot sits just below it and lit halls keep almost their exposure.
+                 "darkAdaptation": 0.6, "darkEV": 3.0},
                 # One recipe for both SSR paths: this post pass (floors, sees alpha-blended glass) and the
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
                 # Physically based (owner: "almost every surface is a mirror"): the surface G-buffer gives each
