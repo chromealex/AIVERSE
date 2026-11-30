@@ -394,8 +394,8 @@ void main() {
         float vn = modelNoise3(vec3(cos(ang) * 4.0, sin(ang) * 4.0, eyeR * 2.2)) * 0.65 + modelNoise3(vec3(cos(ang) * 11.0, sin(ang) * 11.0, eyeR * 5.0)) * 0.35;
         float fw = fwidth(vn);
         float vein = (1.0 - smoothstep(0.0, 0.018 + fw, abs(vn - 0.5))) * 0.018 / (0.018 + fw);
-        float veinMask = sclera * smoothstep(1.6, 3.0, eyeR) * clamp(m_uv1.w, 0.3, 1.0);
-        base.rgb = mix(base.rgb, base.rgb * vec3(0.86, 0.42, 0.38), vein * veinMask * 0.45);
+        float veinMask = sclera * smoothstep(1.3, 2.2, eyeR) * clamp(m_uv1.w, 0.3, 1.0);
+        base.rgb = mix(base.rgb, base.rgb * vec3(0.86, 0.42, 0.38), vein * veinMask * 0.6);
         base.rgb *= mix(vec3(1.0), vec3(1.0, 0.95, 0.92), sclera);
     }
 #endif
@@ -486,7 +486,7 @@ void main() {
     return;
 #endif
     ao *= mod(m_misc.w,8.0) > 1.5 ? (mod(m_misc.w,8.0) > 3.5 && !gl_FrontFacing ? v_col.r : v_col.a) : 1.0;   // +4: back-face AO in red
-    if (eyeR > 0.0) ao *= mix(1.0, 0.55, smoothstep(2.0, 3.4, eyeR));   // eyeball under the lids and in the corners
+    if (eyeR > 0.0) ao *= mix(1.0, 0.6, smoothstep(1.4, 2.4, eyeR));   // eyeball toward the lids and corners
     rough = clamp(rough, 0.045, 1.0);
     // Specular anti-aliasing (Kaplanyan & Hoffman 2016): widen GGX alpha^2 by the screen-space
     // variance of the shading normal. Flat surfaces are unchanged; sub-pixel curvature (cloth
@@ -1243,8 +1243,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         float vn = modelNoise3(float3(cos(ang) * 4.0f, sin(ang) * 4.0f, eyeR * 2.2f)) * 0.65f + modelNoise3(float3(cos(ang) * 11.0f, sin(ang) * 11.0f, eyeR * 5.0f)) * 0.35f;
         float fw = fwidth(vn);
         float vein = (1.0f - smoothstep(0.0f, 0.018f + fw, abs(vn - 0.5f))) * 0.018f / (0.018f + fw);
-        float veinMask = sclera * smoothstep(1.6f, 3.0f, eyeR) * clamp(m.uv1.w, 0.3f, 1.0f);
-        base.rgb = mix(base.rgb, base.rgb * float3(0.86f, 0.42f, 0.38f), vein * veinMask * 0.45f);
+        float veinMask = sclera * smoothstep(1.3f, 2.2f, eyeR) * clamp(m.uv1.w, 0.3f, 1.0f);
+        base.rgb = mix(base.rgb, base.rgb * float3(0.86f, 0.42f, 0.38f), vein * veinMask * 0.6f);
         base.rgb *= mix(float3(1.0f), float3(1.0f, 0.95f, 0.92f), sclera);
     }
 #endif
@@ -1325,7 +1325,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     return float4(clamp(base.rgb,float3(0.0),float3(1.0)),clamp(metallic,0.0f,1.0f));
 #endif
     ao *= fmod(m.misc.w,8.0f) > 1.5 ? (fmod(m.misc.w,8.0f) > 3.5 && !frontFacing ? in.col.r : in.col.a) : 1.0;   // +4: back-face AO in red
-    if (eyeR > 0.0f) ao *= mix(1.0f, 0.55f, smoothstep(2.0f, 3.4f, eyeR));
+    if (eyeR > 0.0f) ao *= mix(1.0f, 0.6f, smoothstep(1.4f, 2.4f, eyeR));
     rough = clamp(rough, 0.045, 1.0);
     // Specular anti-aliasing (Kaplanyan & Hoffman 2016), as in the GLSL path.
     { float3 dnx = dfdx(n), dny = dfdy(n);

@@ -2112,3 +2112,14 @@ ARKit channels (assertion). The original `bruce.glb` is Draco-compressed and is 
   Draco GLB: offline `tools/vivid-dna-import/decompress_draco.cjs` (the importer error points to it); the real
   `bruce.glb` decodes and is part of the adapter verification samples.
 
+
+## Museum MetaHuman shading round (museum/vivid3) — 2026-11-30
+
+Imported (MetaHuman) skin now uses `ShadingModel::Skin` with the universal subsurface block (`render::Subsurface`
+preset `skin`, volume mode, mean free path in metres from `skin.scatterMm` / melanin / haemoglobin); hair cards
+get Marschner R/TRT/TT + Kajiya-Kay lobes on the sun and the dominant point/grid light, blended card fringes
+(`HumanHairFringe.h`, `Material::coverageFringe`), attribute-atlas decoding and procedural lashes; eyes get a
+dome-shaped refraction depth, sclera vessels and occlusion, environment reflection and a corneal caustic; teeth a
+baked cavity occlusion (`HumanMouth.h`); the idle face natural blinks, micro-saccades, lid rest and mild additive
+moods. SHAs, tests actually run, flicker measurements and the gap list:
+[docs/handoffs/museum-vivid-shading-2026-11-30.md](handoffs/museum-vivid-shading-2026-11-30.md). Not run: Metal.
