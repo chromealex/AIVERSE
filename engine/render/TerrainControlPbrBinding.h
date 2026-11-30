@@ -3,6 +3,7 @@
 #pragma once
 #include "engine/render/TerrainControlAtlasPool.h"
 #include "engine/render/TerrainControlFarPool.h"
+#include "engine/render/TerrainControlMacroProfiles.h"
 #include "engine/render/TerrainControlMaterial.h"
 #include "engine/render/TerrainControlVirtualBinding.h"
 #include "engine/render/GeometryClipmapDrawData.h"
@@ -145,6 +146,7 @@ struct TerrainControlPbrAssets {
     bool repeatSamplingCertified=false; // actual array samplers, not a guess
     TerrainControlTextureMode textureMode=TerrainControlTextureMode::Direct;
     std::shared_ptr<const TerrainControlVirtualAssets> virtualAssets;
+    std::shared_ptr<const TerrainControlMacroPalette> macroPalette;
 };
 struct alignas(16) TerrainControlPbrUniforms {
     std::array<std::array<float,4>,32> palette{};
@@ -166,6 +168,8 @@ struct TerrainControlPbrView {
     TerrainControlVirtualLease virtualTexture;
     std::shared_ptr<TerrainControlFarPool> farOwner;
     TerrainControlFarLease farControl;
+    uint8_t macroDetailCap=0;
+    std::optional<TerrainControlMacroGpuUniforms> macroAppearance;
 };
 using TerrainControlPbrLease=std::shared_ptr<const TerrainControlPbrView>;
 
@@ -175,7 +179,7 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
         const std::shared_ptr<const TerrainControlPbrAssets>& assets,
         GeometryClipmapRenderOriginCm origin,float heightBlendStrength=2.f,
         const std::shared_ptr<TerrainControlFarPool>& farOwner={},
-        const TerrainControlFarLease& farControl={}) {
+        const TerrainControlFarLease& farControl={},uint8_t macroDetailCap=3) {
     if(!d.gpuSubmissionFence()||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||
        d.maxFragmentTextureSlots()<7||d.maxUniformBytes()<sizeof(TerrainControlPbrUniforms)||
        !atlasOwner||!atlasOwner->owns(atlas)||atlas->window.source!=&source||
@@ -189,6 +193,12 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
        (!farOwner->owns(farControl)||farControl->window.source!=&source||
         farControl->window.stamp!=atlas->window.stamp||farControl->observerId!=atlas->observerId||
         d.maxFragmentTextureSlots()<8||d.maxUniformBytes()<sizeof(TerrainControlFarUniforms))))return {};
+    if(macroDetailCap>3||(assets->macroPalette&&
+       !validTerrainControlMacroPalette(*assets->macroPalette,source.palette())))return {};
+    const auto macroAppearance=assets->macroPalette?
+        packTerrainControlMacroAppearance(*assets->macroPalette,origin,macroDetailCap):
+        std::optional<TerrainControlMacroGpuUniforms>{};
+    if(macroAppearance&&d.maxUniformBytes()<sizeof(TerrainControlMacroGpuUniforms))return {};
     const auto resources=d.textureResources();
     const auto palette=resolveTerrainControlPalette(source.palette(),assets->resolved,assets->arrays,resources);
     if(!palette)return {};
@@ -207,6 +217,7 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
     out.atlasOwner=atlasOwner;out.atlas=atlas;out.phaseOwner=phaseOwner;out.phase=phase;
     out.assets=assets;out.renderOrigin=origin;out.virtualTexture=std::move(virtualTexture);
     out.farOwner=farOwner;out.farControl=farControl;
+    out.macroDetailCap=assets->macroPalette?macroDetailCap:0;out.macroAppearance=macroAppearance;
     auto& u=out.uniforms;
     for(size_t i=0;i<32;++i)u.palette[i]=palette->slots[i].values;
     const auto& w=atlas->window;
@@ -264,5 +275,8 @@ inline void bindTerrainControlPbr(gfx::Device& d,const TerrainControlPbrView& p,
         d.setTexture(virtualColor?13:7,textures.far);
         d.setUniforms(4,&p.farControl->uniforms,sizeof p.farControl->uniforms);
     }
+}
+inline void bindTerrainControlMacroAppearance(gfx::Device& d,const TerrainControlPbrView& p) {
+    if(p.macroAppearance)d.setUniforms(5,&*p.macroAppearance,sizeof(TerrainControlMacroGpuUniforms));
 }
 } // namespace aiverse::render
