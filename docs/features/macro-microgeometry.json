@@ -19,10 +19,13 @@
     "docs/handoffs/macro-stage07b-native-gpu-2026-11-30.md",
     "docs/handoffs/macro-stage08a-appearance-2026-11-30.md",
     "docs/handoffs/macro-stage08b-appearance-shaders-2026-11-30.md",
+    "docs/handoffs/macro-stage09-analytic-surface-2026-11-30.md",
     "docs/macro.md",
     "engine/render/GpuMaterialState.h",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
+    "engine/render/MacroAnalytic.h",
+    "engine/render/MacroAnalyticShaders.h",
     "engine/render/MacroAppearance.cpp",
     "engine/render/MacroAppearance.h",
     "engine/render/MacroAppearanceShaders.h",
@@ -47,6 +50,7 @@
     "skills/catalog.json",
     "skills/visuals/aiverse-macro/SKILL.md",
     "tests/render/macro.cpp",
+    "tests/render/macro_analytic.cpp",
     "tests/render/macro_appearance.cpp",
     "tests/render/macro_appearance_shaders.cpp",
     "tests/render/macro_gpu_screen.cpp",
@@ -66,7 +70,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 08B portable GLSL/MSL procedural albedo shader, exact U6 ABI, existing Renderer3D main opaque PBR binding and fallback committed. Point visibility/actual depth resolve, material presets and verification pending.",
+      "note": "Stage 09: opt-in analytic granular point intersection inside original raster footprint, with real fragment depth output and ordinary PBR; full screen compute/visibility and device verification pending.",
       "evidence": []
     },
     "architecture": {
