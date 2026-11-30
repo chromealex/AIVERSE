@@ -109,6 +109,16 @@ uses pre-hit chart gradients widened by the actual hit footprint for PBR
 texture and procedural chart sampling; never differentiate discontinuous hit UVs
 across distinct grains. Existing U6 and texture ownership remain unchanged.
 
+For Stage 12 explicit normalHeight, MacroReliefGpu.h resolves a matching
+periodic resident linear RGBA8 height texture owned by Model (tex13 only
+if free); packHeightReliefGpu reuses 112-byte U6. MacroReliefShaders.h
+injects bounded 64-cell quadratic traversal and positive-depth output in
+the ordinary PBR shader, not a second render owner. Keep the existing
+normal map shading at hit UV without a second height slope. On missing
+resources, unsupported views or traversal budget, preserve base coverage.
+No automatic normal-derived GPU bake, granular/substrate composition,
+screen supersampling or native parity claim yet.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
