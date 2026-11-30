@@ -412,6 +412,10 @@ void testFarPages(){
             "rollback epoch invalidates all far pages");
     require(!prepareTerrainControlFarBatch(map,restored,publication,{48,10000,0}),"histogram memory budget");
     require(!prepareTerrainControlFarBatch(map,restored,publication,{48,1,10000}),"source traversal budget");
+    require(terrainControlFarRequiredLevels(map,0,0,{-200,-200,200,200})==3,
+            "smallest sufficient far window for geometry footprint");
+    require(terrainControlFarCovers(window,{-200,-200,200,200})&&
+            !terrainControlFarCovers(window,{-200,-200,256,256}),"coverage extent validation");
     auto outer=planTerrainControlFarWindow(map,999999999,-999999999,24);
     require(validTerrainControlFarWindow(outer,map)&&
             terrainControlFarAddress(outer,{-10000000,9999999}).has_value(),"full signed world coverage");
