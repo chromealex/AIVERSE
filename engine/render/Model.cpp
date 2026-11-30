@@ -77,9 +77,12 @@ int Model::findClip(const std::string& name) const {
     return -1;
 }
 int Model::findImage(const std::string& name) const {
-    for (size_t i = 0; i < images.size(); ++i) if (images[i].name == name) return int(i);
+    for (size_t i = 0; i < images.size(); ++i)
+        if (!images[i].macroNormalRelief&&images[i].name == name) return int(i);
     const auto alias = imageAliases.find(name);
-    return alias == imageAliases.end() ? -1 : alias->second;
+    if(alias==imageAliases.end()||alias->second<0||size_t(alias->second)>=images.size()||
+       images[size_t(alias->second)].macroNormalRelief)return -1;
+    return alias->second;
 }
 int Model::findMaterial(const std::string& name) const {
     for (size_t i = 0; i < materials.size(); ++i) if (materials[i].name == name) return int(i);
@@ -1276,9 +1279,9 @@ bool uploadStandaloneImage(gfx::Device& dev, Image& image) {
 }
 
 int addImage(gfx::Device& dev, Model& m, Image img) {
-    if(runtimeGraphImage(img))return -1; // use graph publication transaction
+    if(runtimeGraphImage(img)||img.macroNormalRelief)return -1; // use owning publication path
     for(size_t i=0;i<m.images.size();++i)
-        if(!img.name.empty()&&m.images[i].name==img.name){
+        if(!m.images[i].macroNormalRelief&&!img.name.empty()&&m.images[i].name==img.name){
             if(runtimeGraphImage(m.images[i]))return -1;
             return int(i);
         }
