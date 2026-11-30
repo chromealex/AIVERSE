@@ -893,7 +893,11 @@ def build(with_strata=True):
             # along the room, so it no longer reads as one central hotspot.
             lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=8.0,
                                shadowResolution=208, sourceRadius=0.35))
-            # The two ceiling LED lines as Luma line lights: 14 shadowed sources each. Source radius 0.36 (half
+            # speed-5 (Metal walk): the Luma Exact estimator traces one shadow ray per shadowed source per
+            # pixel, and this hall's 28 sources cost ~70 ms a frame when it fills the view. 7 sources a line at
+            # twice the intensity and twice the source radius (half the new spacing) give the same light and
+            # the same jittered soft penumbra with half the rays.
+            # The two ceiling LED lines as Luma line lights: (was 14) shadowed sources each. Source radius 0.36 (half
             # their spacing): Luma jitters each shadow ray over the source sphere per frame, so the 14 sources
             # merge into one soft penumbra instead of 14 stacked hard copies (owner 2026-11-30: "square steps").
             u_a, u_b = ROOM_U0 + 0.9, A.HALL_U1 - 0.9
@@ -902,8 +906,8 @@ def build(with_strata=True):
                       "max": [round(max(p[k] for p in box_pts), 3) for k in range(3)]}
             HALL_LUMA_BLOCKS.append({"namespace": 31, "switch": "gi", "cell": "hall-gi", "region": region,
                 "groups": [{"type": "pulse", "from": [round(x, 3) for x in W(u_a, ROOM_H - 0.06, v)],
-                            "to": [round(x, 3) for x in W(u_b, ROOM_H - 0.06, v)], "count": 14, "floor": 1.0,
-                            "waveSpeed": 0.0, "radius": 8.0, "intensity": 0.9, "sourceRadius": 0.36,
+                            "to": [round(x, 3) for x in W(u_b, ROOM_H - 0.06, v)], "count": 7, "floor": 1.0,
+                            "waveSpeed": 0.0, "radius": 8.0, "intensity": 1.8, "sourceRadius": 0.72,
                             "shadows": True, "colors": [[1.0, 0.95, 0.88]]} for v in (-2.2, 2.2)]})
             HALL_LUMA_REGIONS.append(region)
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
