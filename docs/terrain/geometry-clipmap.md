@@ -1,9 +1,9 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 3a, reusable GPU lattice, revisioned atlas pool, GLSL/MSL vertex
-height displacement, spatial morph and diagnostic opaque/sun depth
-callbacks authored. Native builds, real GPU acceptance and production
-material/coverage routing remain pending. The default terrain renderer is unchanged.
+Status: stage 3 source implemented: immutable GPU lattice/index buffers, bounded
+height-atlas leases, portable height displacement/spatial morph and diagnostic
+Renderer3D opaque/sun depth callbacks. Native and hardware acceptance, production
+material/receiver parity and automatic hybrid routing remain pending.
 
 ## Ownership
 
@@ -228,3 +228,41 @@ main/depth uniform equality and explicit shutdown. It is NOT a hardware test.
 Independent JS integer seam/morph oracle ran 270 configurations and
 273240 boundary samples; all passed. Native C++/CTest, real GLSL/MSL
 compilation, renderer integration, visual/hardware acceptance: NOT RUN.
+
+## Stage 3: GPU topology, height displacement and atlas leases
+
+`GeometryClipmapDrawData.h` defines a 128-byte std140/MSL uniform ABI.
+Rebased X/Z remains in signed integer centimetres through shader addition,
+then converts to float metres, so shared LOD vertices use identical integer
+positions. Spatial morph in a narrow outer band samples the actual coarse
+triangle plane (not a bilinear surface); the parent inner edge is unmorphed.
+This is spatial LOD morph, not a fully validated temporal snap crossfade.
+
+`GeometryClipmapGpuShaders.h` provides GLSL/MSL vertex lookup using nearest
+integer reads of the toroidal R32F array; the diagnostic colour and depth-only
+passes share the vertex code. Colour is a simple diagnostic light, not
+production PBR or shadow receiving.
+
+`GeometryClipmapGpuRenderer.h` owns six immutable geometry buffers, two
+pipelines and a bounded pool of dedicated observer atlases (1..32 slots).
+Use a single owner per world/cache/config; initialize before a render pass
+inside a frame with a valid GPU submission fence. `prepare` returns an
+immutable shared lease only after complete upload publication. Exact view
+snapshots may be reused while in flight; mutable reuse requires both no
+external lease and confirmed gpuCompletedFence. Memory is charged to the
+existing Device allocation budget. Pool exhaustion or upload failure returns
+no lease; keep the existing terrain fallback. No automatic idle waits.
+`draw` takes the same lease and pass-specific VP; it records use against the
+current fence. `shutdown` must succeed between frames before Device/owner
+destruction, after all capture leases expire; explicit idle is shutdown-only.
+
+`GeometryClipmapRenderer3DBridge.h` registers diagnostic opaque and sun
+shadow callbacks through the canonical Renderer3D API. The host supplies
+the correct target format and origin. This does not disable existing
+terrain, provide all LENS capture/PRISMA motion/GI/RT receiver paths, or
+prove production visual parity. Do not enable by default.
+
+`geometry_clipmap_gpu_contract` is a mock-RHI CPU test source, not a
+hardware GPU test. Independent JS oracle checked 270 camera/configuration
+combinations and 273,240 seam samples. Native build, CTest, shader compile
+and GPU acceptance NOT RUN.
