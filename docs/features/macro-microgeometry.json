@@ -22,6 +22,7 @@
     "docs/handoffs/macro-stage09-analytic-surface-2026-11-30.md",
     "docs/handoffs/macro-stage10-grain-appearance-2026-11-30.md",
     "docs/handoffs/macro-stage11-continuous-relief-2026-11-30.md",
+    "docs/handoffs/macro-stage12-gpu-height-relief-2026-11-30.md",
     "docs/macro.md",
     "engine/render/GpuMaterialState.h",
     "engine/render/Macro.cpp",
@@ -38,13 +39,16 @@
     "engine/render/MacroMaterialBlock.h",
     "engine/render/MacroNormal.cpp",
     "engine/render/MacroNormal.h",
+    "engine/render/MacroReliefGpu.h",
     "engine/render/MacroReliefRay.h",
+    "engine/render/MacroReliefShaders.h",
     "engine/render/MacroScreen.cpp",
     "engine/render/MacroScreen.h",
     "engine/render/MacroSurface.cpp",
     "engine/render/MacroSurface.h",
     "engine/render/MacroVirtualPoints.cpp",
     "engine/render/MacroVirtualPoints.h",
+    "engine/render/Model.cpp",
     "engine/render/Model.h",
     "engine/render/ModelGltf.cpp",
     "engine/render/ModelMerge.cpp",
@@ -73,12 +77,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 11 adds bounded continuous normal/height relief CPU ray oracle and stable pre-hit chart gradients in the live granular GLSL/MSL source. Continuous GPU relief, multisample/tiled resolve and device validation pending.",
+      "note": "Stage 12 in progress: explicit-height normalHeight GPU ray kernel and existing RHI texture binding; continuous normal-derived bake and grain composition remain pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "NormalHeightTile and existing material chart remain source owners. Bilinear texel traversal selects nearest positive relief intersection without mesh or persistent points; invalid/budget/miss retains base coverage. Existing granular shader samples PBR maps with stable source gradients; no new resource slots.",
+      "note": "Stage 12 plans a guarded ordinary model draw permutation using existing Model::images and U6, positive-only depth and bounded traversal; no second GPU owner.",
       "evidence": []
     },
     "native_api": {
