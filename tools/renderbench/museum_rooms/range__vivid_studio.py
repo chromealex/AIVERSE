@@ -12,7 +12,8 @@ Runs after range__vivid.py (companion modules are sorted) and adds the keys to i
 """
 import __main__ as show
 
-PRESET = {"preset": "portrait", "rotation": 0.0, "gain": 1.0, "backdrop": False}
+# gain 0.6 (Metal 2026-11-30): at 1.0 the close-up (Ada, 1.2 m) washed dark skin out to pale.
+PRESET = {"preset": "portrait", "rotation": 0.0, "gain": 0.6, "backdrop": False}
 
 
 def build(hall, ctx):
