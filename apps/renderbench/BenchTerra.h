@@ -10,6 +10,7 @@
 //     "blendM": 600,                       // authored rim -> mountains transition width
 //     "terrainTiles": {"cellM": 512, "resolution": 129, "extentM": 3072},   // detailed ground (engine patches + LOD)
 //     "material": {"graph": "terra-ground-graph.json"},   // Shader Graph of the tiles; vertex colour = layer weights
+//     "hiddenInside": [{"center": [x, z], "radius": r, "y": [y0, y1]}],   // vertical cylinders the outside is invisible from
 //     "terraweaveForest": {...}, "terraweaveHorizon": {...}                       // engine manifest blocks
 //   }
 //
@@ -56,6 +57,16 @@ struct BenchTerra {
     std::future<std::vector<Tile>> tilesJob;
     std::vector<Tile> tiles;
     size_t tilesUploaded = 0;
+    // Interiors the landscape cannot be seen from: nothing of it is submitted (main view, shadows, mirrors) while
+    // the eye is inside one (walls of a building, enclosed rooms). The host adds its own enclosed boxes.
+    struct Cylinder { float x = 0, z = 0, r = 0, y0 = 0, y1 = 0; };
+    std::vector<Cylinder> hiddenInside;
+    std::function<bool(render::float3)> hiddenExtra;
+    bool visibleFrom(render::float3 e) const {
+        for(const auto& c : hiddenInside)
+            if(e.y >= c.y0 && e.y <= c.y1 && (e.x - c.x) * (e.x - c.x) + (e.z - c.z) * (e.z - c.z) <= c.r * c.r) return false;
+        return !(hiddenExtra && hiddenExtra(e));
+    }
     std::unique_ptr<render::Model> groundSource;   // the tiles' graph material + textures, uploaded once, borrowed
     bool groundUploaded = false;
     std::optional<std::chrono::steady_clock::time_point> started;
@@ -94,6 +105,9 @@ struct BenchTerra {
             land->peaks.push_back(k);
         }
         land->blendM = float(t["blendM"].toDouble(600));
+        for(const auto& h : t["hiddenInside"].items())
+            hiddenInside.push_back({float(h["center"][0].toDouble()), float(h["center"][1].toDouble()), float(h["radius"].toDouble()),
+                                    float(h["y"][0].toDouble(-1e9)), float(h["y"][1].toDouble(1e9))});
         try { for(int64_t r : {0LL, 40000LL, 200000LL, 600000LL}) (void)land->heightCm(r, -r / 2); }   // engine limits fail here,
         catch(const std::exception& e) { throw std::runtime_error(std::string("terra: invalid landscape: ") + e.what()); }   // not in a worker
         forest = world::forestSceneFromManifest(t, read);

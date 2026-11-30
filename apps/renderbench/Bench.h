@@ -603,6 +603,9 @@ struct Bench {
         streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
 #ifdef AIVERSE_BENCH_TERRA
         if(options.profile!="low")terra.configure(config,[root=content.contentRoot](const std::string& p,std::string& out){return readSceneFile(root,p,out);});
+        // Enclosed rooms (recipe interiorVolumes, deep inside: sky visibility below 0.1) hide the landscape too.
+        terra.hiddenExtra=[this](render::float3 e){return renderer.lights.interiorVolumes().size()&&
+            interior_volume::skyVisibility(renderer.lights.interiorVolumes(),e,{0,1,0})<0.1f;};
 #endif
         vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
         st.resident=streaming.residentConfig(config);
@@ -1472,7 +1475,7 @@ struct Bench {
         {auto s=stalls.scope("scene.submit/streaming");
         streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);}
 #ifdef AIVERSE_BENCH_TERRA
-        {auto s=stalls.scope("scene.submit/terra");terra.draw(renderer);}
+        {auto s=stalls.scope("scene.submit/terra");if(terra.visibleFrom(camera.eye()))terra.draw(renderer);}
 #endif
         water.draw(renderer);
 #ifdef AIVERSE_BENCH_RANGE

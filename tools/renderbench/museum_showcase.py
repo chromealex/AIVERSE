@@ -576,6 +576,9 @@ def terra_recipe():
         "nearGround": dict(file="terra-near.bin", **TERRA_NEAR),
         "terrain": {"seed": 31, "baseHeightCm": 0, "reliefCm": 5500, "basePeriodCm": 90000, "octaves": 7},
         "peaks": peaks, "blendM": 700,
+        # Inside the drum (atrium, ramp, halls' doors) the landscape is never visible: not submitted at all
+        # (terra-9: +40 M triangles and ~2x GPU in indoor views). Closed halls come from interiorVolumes.
+        "hiddenInside": [{"center": [0.0, 0.0], "radius": round(A.R_W, 3), "y": [-2.0, round(A.ROOF_TOP - 0.4, 3)]}],
         "horizonCanopy": False,      # flat canopy cards read as dark blotches on the slopes (terra-7/8)
         # Detailed ground (engine terrain patches + LOD): 4 m grid out to 3 km, then Horizon to ~6 km.
         "terrainTiles": {"cellM": 512, "resolution": 129, "extentM": 3072},
@@ -586,7 +589,7 @@ def terra_recipe():
             # dense stand, 128 m chunks streamed 4 rings out (~580 m), full detail to 120 m.
             "spacingCm": 480, "densityPermille": 900, "chunkSizeCm": 12800, "radiusChunks": 4, "maxResidentChunks": 96,
             # Full-detail trees to 120 m (fewer trees, all of them real), impostors only at the far edge.
-            "highRangeCm": 12000, "mediumRangeCm": 26000, "lowRangeCm": 42000, "cullRangeCm": 56000,
+            "highRangeCm": 8000, "mediumRangeCm": 20000, "lowRangeCm": 38000, "cullRangeCm": 56000,
             "farDensityPermille": 650, "impostorBlendWidthCm": 3000, "treeGeometry": "merged",
             # The museum, its plaza and the dark-room / light-corridor wings stay clear.
             # Only the museum, its plaza, halls and wings stay clear; the forest starts right behind them.
