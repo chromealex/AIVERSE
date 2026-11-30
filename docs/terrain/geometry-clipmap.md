@@ -1,9 +1,10 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 5d source implemented: diagnostic hybrid clipmap geometry,
-32-bit material controls including categorical far windows, direct-array and
-indexed VT PBR, canonical terrain feedback/streamer adapter. Production
-asset/scene/pass parity, geometric displacement/MACRO, temporal snap
+Status: stage 6a source implemented: diagnostic hybrid clipmap geometry,
+near/far categorical material controls, direct/VT PBR and feedback,
+bounded material-height displacement of the existing lattice, and
+read-only selected triangle source for MACRO integration. Production
+asset/scene/pass parity, actual MACRO raster integration, temporal
 transitions and native GPU acceptance remain pending.
 
 ## Ownership
@@ -856,3 +857,117 @@ source-cell counts, 384 signed address cases, 253 nesting cases and 6
 actual shader splice-anchor variants. These are mathematical/source
 composition checks, not native C++ execution or shader compilation.
 Native CTest and Metal/Vulkan/GL/GLES acceptance NOT RUN.
+
+## Stage 6a: metric material displacement and meshless surface source
+
+The separate branch feature/macro-microgeometry-20261130 already owns
+MACRO material profiles, normal-derived relief, virtual points,
+screen-driven samples, analytical/appearance shading and tile capture
+and replay. Do not copy those implementations into TerraWeave. This
+stage adds only the existing terrain surface and material-height inputs
+that the eventual shared MACRO path needs. No merge of the other branch
+or actual MACRO shader/point draw integration is performed here.
+
+`TerrainControlDisplacement.h` adds optional presentation-only material
+height relief. The existing texture asset owner supplies immutable
+linear UNORM8 scalar height mip chains for each populated stable palette
+slot, certified to describe the same retained TerrainControlPbrAssets
+publication. Per-material signed amplitude is 0..10 metres. The adapter
+does not read back a GPU texture, reimport assets or create a competing
+texture cache. All populated palette slots need height data, including
+zero-amplitude slots used in a height-blended pair. Dimensions are
+bounded to 8192, full mip chains to 1x1, total referenced red-channel
+payload to 64 MiB (conservative sum of referenced sizes). The production
+asset decoder and normal-derived MACRO height integration remain external.
+
+At each lattice sample, the existing control word determines stable
+base/overlay IDs, paint blend, rotation, scale and noDetile. Reuse
+terrainControlUvTransform, terrainControlDetileHash and
+terrainControlHeightBlend. CPU reference bilinear repeat/trilinear mip
+sampling uses exact world-centimetre coordinates and double UV phase;
+lattice spacing determines texture footprint and mip. The signed
+height offset is (2*h-1)*amplitude, faded between four and two grid
+samples per texture repeat. Blend offsets using bounded material
+height contrast. This is vertex-scale displacement, not subpixel
+microgeometry or a claim of exact fragment/vertex filtering parity.
+VT material pages remain a fragment detail source; displacement uses
+the certified resident CPU height mip chain, never unresident VT
+geometry. Existing PBR normal maps are not yet compensated for their
+overlap with geometric slope detail.
+
+The snapshot is in the existing plan's physical toroidal R32F atlas
+order, one bounded float delta per lattice sample. Keep outer LOD
+edges, inner ring/hole edges, every existing ownership tile boundary,
+and the near-control window edge pinned to canonical height. Smooth
+fade into the interior over configured 1..8 lattice cells (default
+two). No displacement outside the near exact-control window.
+Validate all topology, source/observer/material identity, vertex work
+budget, finite bounded offsets and exact seam pins before combining.
+A zero-offset or refused snapshot leaves the caller on the ordinary
+height path. No new vertex/index buffers, collision changes, ECS
+authority, navmesh or authoritative Earthworks modifications.
+
+`GeometryClipmapGpuRenderer::prepare` accepts an optional immutable
+GeometryClipmapDisplacementLease. Its material identity is weak to avoid
+pinning every near/far/phase slot through internal geometry-cache slots;
+the color/feedback callback retains its actual material publication.
+Same plan, source stamp, observer and displacement identity can reuse
+the immutable GPU lease. A displaced snapshot is plan dependent.
+Any new displaced upload or reuse of a formerly displaced slot for
+ordinary heights forces a complete canonical atlas refresh; do not
+reuse a height-only scroll delta over displaced contents. Combine only
+after the full canonical batch is validated. Existing Device budget
+and lease/fence barriers govern the same texture slots. Additional
+CPU snapshot and full-upload cost are not measured.
+
+All regular color, sun depth and VT feedback draws consume the exact
+same combined atlas. No vertex shader variants or new GPU textures are
+required. Spatial morph is disabled on displaced views in ALL passes
+because interpolation could otherwise invalidate pinned ownership seams.
+A masked route with corrected CPU transition triangles is rejected until
+their adjoining geometry can share displacement; tile span must match
+the pinning contract. Block culling bounds expand conservatively by the
+maximum signed offset plus rounding margin. The existing whole/masked
+diagnostic bridge preflights the exact material and source before
+suppressing ordinary terrain. Missing/stale/mismatched publication
+keeps ordinary terrain. As before, post-registration GPU failure is a
+diagnostic frame failure, not production acceptance.
+
+`GeometryClipmapSurfaceSource.h` is a read-only CPU reference bridge
+to the existing MACRO screen surface contract, not another mesh owner.
+visitGeometryClipmapSurfaceTriangles checks actual GPU owner, height-cache
+identity and current canonical stamp; it visits exactly the full or
+selected immutable index ranges and actual replacement triangles. It
+refuses a morphing lattice (displaced leases always use zero morph),
+foreign or stale views and overbudget visits before the first callback.
+Vertices use the same float heights as the combined atlas; the normal
+is derived from the actual triangle geometry. No persistent point/mesh
+allocation and no visibility inference. The generic
+geometryClipmapProjectedTriangle adapter fills the existing
+macro::ScreenSurfaceVertex-compatible position, normal, tangent,
+UV and homogeneous clip members without importing MACRO's separate
+implementation. It requires the caller's actual consistent material
+UV chart and rejects eye-plane-clipped triangles; handedness matches
+terrain's X/Z tangent frame. The future integration must use canonical
+MACRO sampleProjectedTriangle/makeScreenPoint and actual frontmost GPU
+scene replay, including all ordinary/STRATA/terrain occluders. It must
+resolve mixed/detiled controls per sample, not assume a single material
+per triangle. CPU projection is not a GPU raster/occlusion certificate.
+
+Tests: existing geometry_clipmap_gpu_contract mock source extended with
+actual combined R32F upload payloads, pinned boundaries, invalid seam
+refusal, matching material, same color/depth resource, zero morph,
+selected triangle/projection contract, fence-safe canonical restoration.
+Independent JS reference checked 216 nested plans, 1613664 lattice
+vertices, 1014209 pinned vertices, 599435 nonzero candidate vertices,
+50976 shared ring vertices, 2160 periodic sample comparisons and
+62208 bounded blend cases. This is mathematical verification only;
+native C++, CTest, catalog, shader/GPU compilation, real Metal and
+visual/performance acceptance NOT RUN.
+
+Next: Stage 6b integrate the shared MACRO screen-driven sample source,
+material profile/normal-derived relief and tile-demand/replay with the
+existing MACRO branch. Do not create a separate authored micro mesh.
+Adaptive subdivision, simultaneous corrected seam displacement,
+temporal snap continuity and macro/submicron local-coordinate precision,
+production asset import and scene/full-pass integration remain pending.
