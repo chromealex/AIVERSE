@@ -23,6 +23,7 @@ public:
     std::vector<std::pair<uint32_t,uint32_t>> drawRanges;
     GeometryClipmapDrawUniforms current{};
     uint64_t writes=0,drawsCount=0,idleWaits=0,bufferCreates=0;
+    uint64_t failBufferAt=0;
     const DeviceInfo& info()const override{return info_;}
     const std::string& lastError()const override{return error_;}
     bool gpuHealthy()const override{return healthy;}
@@ -34,7 +35,8 @@ public:
     bool supportsTextureDimension(TextureDimension)const override{return true;}
     BufferHandle createBuffer(const BufferDesc& d)override{
         require(!pass&&d.data&&d.size&&d.usage==Usage::Immutable,"immutable buffer creation");
-        ++bufferCreates;buffers.insert(next);return {next++};
+        ++bufferCreates;if(bufferCreates==failBufferAt)return {};
+        buffers.insert(next);return {next++};
     }
     void updateBuffer(BufferHandle,const void*,size_t,size_t)override{throw std::runtime_error("unexpected mesh update");}
     void destroyBuffer(BufferHandle h)override{buffers.erase(h.id);}
@@ -58,13 +60,14 @@ public:
     }
     void destroyTexture(TextureHandle h)override{textures.erase(h.id);}
     ShaderHandle createShader(const ShaderDesc& d)override{
-        require(d.glslVertex&&d.glslFragment&&d.msl&&d.textureSlots==1,"shader sources");
+        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1),"shader sources");
         shaders.insert(next);return {next++};
     }
     void destroyShader(ShaderHandle h)override{shaders.erase(h.id);}
     PipelineHandle createPipeline(const PipelineDesc& d)override{
         require(shaders.contains(d.shader.id)&&d.indexType==IndexType::UInt32&&
-                d.stride==8&&d.attrCount==1&&d.depthTest&&d.depthWrite,"pipeline layout");
+                ((d.stride==8&&d.attrCount==1)||(d.stride==24&&d.attrCount==2))&&
+                d.depthTest&&d.depthWrite,"pipeline layout");
         pipelines.insert(next);return {next++};
     }
     void destroyPipeline(PipelineHandle h)override{pipelines.erase(h.id);}
@@ -145,6 +148,7 @@ void testGpuOwner(){
     mask.window=a->window;mask.coverageVersion=1;mask.tileSpanCm=400;
     mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
     mask.blocks={{0,1,0,0},{0,2,0,0},{0,4,0,0}};
+    mask.morphCells=2.f;
     auto broad=identity();broad[0]=broad[5]=0.01f;broad[10]=0;broad[14]=0.5f;
     const auto& mesh=*r.blockTemplates();
     const auto blocks=mesh.blocks(aPlan.levels[0].topology);
@@ -159,7 +163,8 @@ void testGpuOwner(){
             d.drawRanges[oldDraws+1]==std::pair{blocks[4].firstIndex,blocks[4].indexCount}&&
             d.drawRanges[oldDraws+2]==d.drawRanges[oldDraws]&&
             d.drawRanges[oldDraws+3]==d.drawRanges[oldDraws+1],"matching immutable masked ranges");
-    require(d.draws[oldDraws].atlas[3]==0,"masked morph disabled for seam certificate");
+    require(d.draws[oldDraws].atlas[3]==2.f&&d.draws[oldDraws].mask[0]==400,
+            "masked morph uses pinned tile phase");
     const auto previousDraws=d.drawRanges.size();
     broad[12]=5;
     require(r.drawMasked(d,a,mask,broad,{})&&d.drawRanges.size()==previousDraws,
@@ -192,9 +197,73 @@ void testGpuOwner(){
     require(r.shutdown(d)&&d.buffers.empty()&&d.textures.empty()&&d.pipelines.empty()&&d.shaders.empty(),"complete explicit release");
     require(d.acquireGpuAllocationBudget()->stats().charged()==0&&d.idleWaits==0,"allocation budget released");
 }
+
+void testTransitionGpuOwner(){
+    Fixture f;
+    auto& d=f.d;auto& r=f.owner;
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 25;},64);
+    pages.advance({1,1});
+    d.fence=1;
+    require(r.initialize(d),"transition fixture initialize");
+    auto view=r.prepare(d,pages,1,planGeometryClipmap(r.settings(),0,0));
+    require(bool(view),"transition fixture view");
+    auto makeMask=[&](float height) {
+        GeometryClipmapMaskedPlan mask;
+        mask.window=view->window;mask.coverageVersion=1;mask.tileSpanCm=400;
+        mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
+        mask.transition.vertices={geometryClipmapTransitionVertex({0,0,height}),
+            geometryClipmapTransitionVertex({0,100,height}),
+            geometryClipmapTransitionVertex({100,0,height})};
+        mask.transition.indices={0,1,2};
+        mask.transitionBlocks=1;mask.clipmapTriangles=1;mask.clipmapDrawCalls=1;
+        return std::make_shared<const GeometryClipmapMaskedPlan>(std::move(mask));
+    };
+    auto a=makeMask(0.25f);
+    d.beginPass({});
+    require(!r.drawMasked(d,view,*a,identity(),{})&&d.draws.empty(),"no draw before complete transition upload");
+    require(!r.prepareMasked(view,a),"no transition allocation inside pass");
+    d.endPass();
+    require(r.prepareMasked(view,a)&&d.bufferCreates==8&&r.stats().transitionUploads==1,
+            "immutable seam VB/IB publication");
+    require(r.prepareMasked(view,a)&&d.bufferCreates==8,"same transition lease reuses buffers");
+    d.beginPass({});
+    require(r.drawMasked(d,view,*a,identity(),{-100,0,100}),"transition color draw");
+    require(r.drawMasked(d,view,*a,identity(),{-100,0,100},GeometryClipmapGpuPass::DepthOnly),
+            "transition depth draw");
+    d.endPass();
+    require(d.drawRanges.size()==2&&d.drawRanges[0]==std::pair{0u,3u}&&d.drawRanges[1]==d.drawRanges[0]&&
+            d.draws[0].level[0]==-100&&d.draws[0].level[1]==100&&
+            std::memcmp(&d.draws[0],&d.draws[1],sizeof(GeometryClipmapDrawUniforms))==0,
+            "same transition geometry and integer origin in both passes");
+    auto b=makeMask(0.5f),c=makeMask(0.75f);
+    require(r.prepareMasked(view,b)&&d.bufferCreates==10,"second immutable transition slot");
+    require(!r.prepareMasked(view,c),"CPU leases protect bounded transition slots");
+    a.reset();d.fence=2;d.completed=0;
+    require(!r.prepareMasked(view,c),"in-flight GPU fence protects released transition slot");
+    d.completed=1;
+    require(r.prepareMasked(view,c)&&d.bufferCreates==12,"completed slot may be replaced");
+    c.reset();d.fence=3;d.completed=2;
+    auto failed=makeMask(1.f);d.failBufferAt=d.bufferCreates+2;
+    require(!r.prepareMasked(view,failed),"partial transition buffer allocation rejected");
+    d.beginPass({});
+    const auto count=d.draws.size();
+    require(!r.drawMasked(d,view,*failed,identity(),{})&&d.draws.size()==count,
+            "failed allocation cannot expose partial terrain");
+    d.endPass();
+    d.fence=4;d.completed=3;
+    require(r.prepareMasked(view,failed),"partial allocation safely reclaimed after fence");
+    failed.reset();view.reset();
+    d.fence=0;d.completed=4;
+    require(!r.shutdown(d),"transition capture lease blocks shutdown");
+    b.reset();
+    require(r.shutdown(d)&&d.buffers.empty()&&d.textures.empty()&&d.pipelines.empty()&&d.shaders.empty(),
+            "all transition allocations released after fence and lease");
+    require(d.acquireGpuAllocationBudget()->stats().charged()==0&&d.idleWaits==0,
+            "transition budget released without idle waits");
+}
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
