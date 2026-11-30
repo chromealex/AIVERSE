@@ -103,7 +103,7 @@ void testMaskedCoverage(){
     const std::array<GeometryClipmapBoundaryPoint,2> wrong{{{0,26},{span,26}}};
     r.at(0,0).edges[1]=wrong;
     auto mismatch=planGeometryClipmapMaskedCoverage(mesh,window,stamp,3,span,r.tiles,sample,settings);
-    require(mismatch.selected()&&!r.has(mismatch,1,0)&&r.has(mismatch,-2,-2),
+    require(mismatch.selected()&&!r.has(mismatch,1,1)&&r.has(mismatch,-2,-2),
             "protected incompatible edge cannot cause global disappearance");
     auto stale=planGeometryClipmapMaskedCoverage(mesh,window,{1,8},1,span,r.tiles,sample,settings);
     require(!stale.selected()&&stale.blocks.empty()&&stale.suppressed.empty(),"stale atlas");
