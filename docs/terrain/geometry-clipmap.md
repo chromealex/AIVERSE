@@ -1,9 +1,9 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 3 source implemented: immutable GPU lattice/index buffers, bounded
-height-atlas leases, portable height displacement/spatial morph and diagnostic
-Renderer3D opaque/sun depth callbacks. Native and hardware acceptance, production
-material/receiver parity and automatic hybrid routing remain pending.
+Status: stage 4 source implemented: diagnostic GPU geometry plus conservative
+whole-tile hybrid coverage/cost routing, exact integer boundary checks and
+Earthworks source identity. Production material/pass parity, real GPU acceptance,
+interior mask/transition geometry and automatic roster generation remain pending.
 
 ## Ownership
 
@@ -266,3 +266,59 @@ prove production visual parity. Do not enable by default.
 hardware GPU test. Independent JS oracle checked 270 camera/configuration
 combinations and 273,240 seam samples. Native build, CTest, shader compile
 and GPU acceptance NOT RUN.
+
+## Stage 4: hybrid whole-tile coverage routing
+
+`GeometryClipmapCoverage.h` owns the pure CPU policy. The candidate must
+cover a complete rectangle aligned to existing terrain cells, not fractions
+of cells. The host supplies an explicit current-revision roster including
+every cell in the rectangle and its one-cell exterior collar, with actual
+visual boundary profiles for occupied adjacent fallback tiles. An absent
+cell is not assumed empty. Only ready regular heightfield tiles may be
+suppressed. Flat quads, authored meshes, Caverns, STRATA and empty tiles
+inside the rectangle reject the whole candidate. Their existing owners
+stay unchanged. Exterior protected tiles may coexist if their actual
+piecewise-linear boundary and corner heights match; the native diagnostic
+runtime is more conservative and rejects any active Caverns surface epoch.
+
+The seam validator compares the complete union of breakpoints, in signed
+integer centimetres, with the canonical outer boundary sampled from the
+height source. A finer collinear edge is allowed; an omitted kink or a
+one-centimetre mismatch is rejected. This is a geometric profile certificate,
+not yet a proof of native floating-point rasterization parity. Host-supplied
+profiles must come from the actual displayed fallback mesh after edge
+stitching, not solely from collision or an independently sampled height map.
+
+Disabled/Auto/PreferClipmap modes affect presentation only. Auto compares
+exact clipmap index counts and draw count with the host's fallback geometry
+counters and configurable cost ratios. PreferClipmap bypasses only cost
+checks. There is no measured frame-time feedback yet. A rejected route has
+no suppressed cells; it must retain the ordinary fallback.
+
+`TerraWeaveClipmapHybrid.h` provides a native opt-in diagnostic entry point
+`drawTerraWeaveClipmapDiagnostic` using the existing Renderer3D callbacks
+and `TerrainMutationCoordinator` visual filter. The scope must explicitly
+allow a diagnostic scene, exclusive terrain ownership and opaque/sun depth
+passes only. It validates the GPU lease, format, terrain revision and
+source identity, and obtains boundary samples directly from that
+Earthworks instance. The runtime validates selected resident patches and
+retains ordinary submission for all unsuppressed tiles and grass. It does
+not change colliders, global replacement rosters, navmesh or other observers.
+Current suppression is conservative: each suppressed resident revision must
+exactly match the current soil revision, so unrelated soil changes can
+defer the clipmap. A failed GPU draw after registration is a diagnostic
+frame failure, not production fallback success.
+
+Page caches created by makeEarthworksClipmapHeightPages carry the process-local
+borrowed Earthworks identity. The native adapter checks it before advancing
+the cache or routing a view. Keep the Earthworks instance, cache and renderer
+owner alive; source identity is not persistence and does not replace epochs.
+
+Limitations: no automatic production switch, no per-ring internal exclusions,
+no automatic coverage roster/visual edge extraction, no full-pass parity,
+no measured performance or visual acceptance. Stage 4 does not complete
+the production hybrid backend. The ordinary renderer remains the default.
+
+Test source: geometry_clipmap_coverage and updated geometry_clipmap_height.
+Independent JS checks covered 25 topology counts and 80 boundary profile
+cases. No native build/CTest or GPU execution in this stage.
