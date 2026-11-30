@@ -296,6 +296,17 @@ RtUpdateStats RtInstanceTable::update(std::span<const RtDrawObject> objects, con
     return stats;
 }
 
+void RtInstanceTable::reserveRows(uint32_t rows) {
+    if (rows > kRtMaxInstanceSlots || records_.size() >= rows) return;
+    const uint32_t first = uint32_t(records_.size());
+    RtInstanceGpu empty;
+    empty.materialIndex = kRtNoSlot;
+    empty.mask = 0;
+    records_.resize(rows, empty);
+    if (rowOwner_.size() < rows) rowOwner_.resize(rows, 0);
+    for (uint32_t r = first; r < rows; ++r) slots_.markDirty(r);
+}
+
 uint32_t RtInstanceTable::slotOf(uint64_t objectId) const {
     auto it = byObject_.find(objectId);
     return it == byObject_.end() ? kRtNoSlot : it->second.slot;

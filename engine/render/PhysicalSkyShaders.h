@@ -78,6 +78,121 @@ vec3 skyAtmosphere(vec3 eye,vec3 dir,vec3 sun,vec4 air,float steps){
     }
     return col;
 }
+
+// ---- Night sky: stars, Milky Way, moon and airglow in a celestial frame (rows celX/celY/celZ).
+float skyFbm(vec3 p){return .5*skyNoise(p)+.25*skyNoise(p*2.07)+.125*skyNoise(p*4.13)+.0625*skyNoise(p*8.21);}
+vec3 skyStarColor(float h){
+    vec3 c=mix(vec3(.6,.7,1.0),vec3(1.0,.97,.92),smoothstep(0.0,.45,h));
+    c=mix(c,vec3(1.0,.84,.64),smoothstep(.74,.9,h));
+    return mix(c,vec3(1.0,.64,.46),smoothstep(.95,1.0,h));
+}
+// One star per accepted grid cell on a one-cell spherical shell; the eight cells around the nearest
+// corner are tested. The gaussian footprint never shrinks below the pixel (TAA keeps it stable).
+vec3 skyStarLayer(vec3 c,float scale,float density,float sigma,float flux,float seed,float time,float twinkle){
+    vec3 q=c*scale;vec3 base=floor(q-.5);vec3 sum=vec3(0);
+    float sg=min(sigma*scale,.16);float s2=sg*sg;float cut=min(9.0*s2,.16);
+    for(int i=0;i<8;++i){
+        vec3 cell=base+vec3(float(i&1),float((i>>1)&1),float((i>>2)&1));
+        float h=skyHash(cell+seed);
+        if(h>density)continue;
+        vec3 j=vec3(skyHash(cell+seed+17.1),skyHash(cell+seed+31.7),skyHash(cell+seed+47.3));
+        vec3 sp=cell+.2+.6*j;float r=length(sp);
+        if(abs(r-scale)>.5)continue;
+        vec3 dv=q-sp*(scale/r);float d2=dot(dv,dv);
+        if(d2>cut)continue;
+        float m=skyHash(cell+seed+5.9);
+        float f=flux*(.012+.1*m*m*m+3.0*pow(m,16.0)); // steep magnitude curve: many faint, few bright
+        float tw=1.0+twinkle*(.55*sin(time*(9.0+7.0*j.x)+m*40.0)+.45*sin(time*(15.0+9.0*j.y)+h*90.0));
+        sum+=skyStarColor(skyHash(cell+seed+71.3))*(f*max(tw,0.0)*exp(-.5*d2/s2));
+    }
+    return sum;
+}
+// rgb: Milky Way radiance (unit intensity), w: band weight that also densifies faint stars.
+vec4 skyMilkyWay(vec3 c){
+    const vec3 gp=vec3(-.8677,-.1980,.4560);
+    const vec3 gc=vec3(-.0550,-.8734,-.4839);
+    float b=dot(c,gp),centre=max(dot(c,gc),0.0);
+    float width=.1+.14*centre*centre;
+    float band=exp(-b*b/(width*width));
+    float bulge=exp(-(1.0-dot(c,gc))*35.0);
+    float clouds=skyFbm(c*5.0),fine=skyFbm(c*19.0+3.1);
+    float glow=(band*(.2+1.2*clouds*clouds)*(.7+.6*centre)+bulge*1.2)*(.5+.7*fine);
+    float lane=exp(-b*b/(width*width*.1))*smoothstep(.38,.7,skyFbm(c*8.0+7.3))*(.3+.7*centre);
+    glow*=1.0-.9*lane;
+    vec3 col=mix(vec3(.62,.7,1.0),vec3(1.0,.86,.7),clamp(centre*centre*centre+bulge,0.0,1.0));
+    return vec4(col*glow,band+bulge);
+}
+// rgb: moon disk radiance, a: coverage (hides stars behind the disk).
+vec4 skyMoonDisk(vec3 d,vec3 m,float radius,vec3 sun,float pix){
+    vec3 t1=normalize(cross(m,abs(m.y)<.99?vec3(0,1,0):vec3(1,0,0))),t2=cross(m,t1);
+    vec2 uv=vec2(dot(d,t1),dot(d,t2))/radius;
+    float r=length(uv),aa=max(pix/radius,.002);
+    if(dot(d,m)<0.0||r>1.0+aa)return vec4(0);
+    float edge=1.0-smoothstep(1.0-aa,1.0+aa,r);
+    vec3 n=t1*uv.x+t2*uv.y-m*sqrt(max(1.0-r*r,0.0));
+    float mu=dot(n,sun);
+    float lit=smoothstep(-.03,.12,mu)*(.35+.65*max(mu,0.0));
+    float maria=skyFbm(n*2.2+11.0);
+    float albedo=mix(.5,1.0,smoothstep(.43,.58,maria))*(.82+.18*skyNoise(n*21.0))*(.8+.2*skyNoise(n*55.0));
+    vec3 col=vec3(1.0,.97,.92)*albedo*lit+vec3(.55,.65,.85)*albedo*.012;
+    return vec4(col*edge,edge);
+}
+// Moonlight colour/intensity reaching the scene (also lights clouds); zero below the horizon.
+vec3 skyLunar(vec4 moon,vec4 moonLight,vec4 air,float altitude){
+    if(moonLight.w<.5||moonLight.z<=0.0)return vec3(0);
+    vec3 tr=skySunTransmission(altitude,moon.xyz,air)*moonLight.z;
+    // Slightly blue: the eye's night (scotopic) response, the usual look of moonlight.
+    return vec3(.72,.84,1.0)*tr*(moonLight.y*pow(moonLight.x,1.5)*.25);
+}
+vec3 skyNight(vec3 d,float altitude,vec3 atmo,vec4 air,vec3 sun,vec3 sunLight,vec4 celX,vec4 celY,vec4 celZ,
+              vec4 moon,vec4 moonLight,vec4 night,vec4 night2,float pix,vec3 lunar){
+    if(night2.x<=0.0&&night2.z<.5&&moonLight.w<.5)return vec3(0);
+    float up=max(d.y,0.0);
+    vec3 tr=skySunTransmission(altitude,d,air);
+    // Airglow and moonlit air: faint, brighter towards the horizon (longer path). Night extras fade
+    // out in daylight (night2.w) and below the horizon, where the atmosphere stands for the ground.
+    float horizon=pow(1.0-up,4.0);
+    float above=smoothstep(-.04,.01,d.y);
+    vec3 col=night2.x*night2.w*(vec3(.0012,.0018,.0034)+vec3(.0022,.0036,.0034)*horizon);
+    // Twilight after sunset: multiple scattering that the single-scattering atmosphere lacks — a blue
+    // dome and a warm belt towards the set sun, fading out by astronomical night (about -12 degrees).
+    float sunLum=clamp(dot(sunLight,vec3(.2126,.7152,.0722)),0.0,4.0);
+    float dusk=sunLum*smoothstep(-.21,0.0,sun.y)*(1.0-smoothstep(0.0,.08,sun.y));
+    if(dusk>0.0){
+        vec2 hz=d.xz/max(length(d.xz),1e-4),sz=sun.xz/max(length(sun.xz),1e-4);
+        float towards=max(dot(hz,sz),0.0);
+        float belt=pow(1.0-up,6.0)*(.25+.75*towards*towards);
+        col+=dusk*dusk*air.z*(vec3(.0016,.0032,.0075)*(.5+.5*pow(1.0-up,2.0))+vec3(.012,.0055,.0022)*belt);
+    }
+    float lum=dot(lunar,vec3(.2126,.7152,.0722));
+    float mu=max(dot(d,moon.xyz),0.0);
+    col+=lunar*(vec3(.022,.034,.06)*(.25+.75*horizon)+vec3(.7,.74,.8)*air.y*(.06*pow(mu,24.0)+.5*pow(mu,600.0)));
+    col*=above;
+    if(pix<=0.0)return col;
+    float lumSky=dot(atmo+col,vec3(.2126,.7152,.0722));
+    float visible=(1.0/(1.0+lumSky*500.0))*(1.0-.97*min(dusk*1.4,1.0));
+    vec3 c=vec3(dot(d,celX.xyz),dot(d,celY.xyz),dot(d,celZ.xyz));
+    vec3 stars=vec3(0);
+    vec4 galaxy=skyMilkyWay(c);
+    if(night2.z>.5){
+        float sigma=max(pix*.75,.00035);
+        float norm=night.x*(.00085*.00085)/(sigma*sigma);
+        float tw=night.w*(.12+.6*horizon);
+        float dense=night.y*(1.0+2.5*galaxy.w);
+        stars+=skyStarLayer(c,40.0,.14*night.y,sigma,6.0,0.0,night2.y,tw);
+        stars+=skyStarLayer(c,95.0,.22*night.y,sigma,1.8,101.0,night2.y,tw);
+        stars+=skyStarLayer(c,210.0,clamp(.12*dense,0.0,.95),sigma,.7,211.0,night2.y,tw*.6);
+        stars*=norm;
+        stars+=galaxy.rgb*(night.z*.32);
+    }
+    vec3 disk=vec3(0);float cover=0.0;
+    if(moonLight.w>.5){
+        vec4 m=skyMoonDisk(d,moon.xyz,moon.w,sun,pix);
+        disk=m.rgb*(moonLight.y*2.0);cover=m.a;
+    }
+    // Celestial light is extinguished by the air along the view ray and lost in a bright sky.
+    return col+tr*(stars*visible*(1.0-cover)+disk*mix(.35,1.0,visible));
+}
 )";
 inline const char* body=R"(
     // world.zw: UV offset of the scene depth when an earlier temporal resolve already unjittered the colour.
@@ -91,7 +206,16 @@ inline const char* body=R"(
     vec3 sd=sun.xyz;
     vec3 solar=sunColor.rgb*skySunTransmission(max(o.y,layer.x),sd,air);
     float sampleOffset=.2+.6*skyHash(vec3(floor(s/px.xy),0));
-    vec3 background=z>=.99999?skyAtmosphere(o,direction,sd,air,budget.x)*sunColor.rgb:center.rgb;
+    vec3 lunar=skyLunar(moon,moonLight,air,max(o.y,layer.x));
+    vec3 background=center.rgb;
+    if(z>=.99999){
+        vec4 nh2=invVP*vec4((s+vec2(px.x,0.0))*2.0-1.0,1.0-px.w,1.0);
+        vec4 fh2=invVP*vec4((s+vec2(px.x,0.0))*2.0-1.0,.99999*px.w+1.0-px.w,1.0);
+        vec3 neighbour=normalize(fh2.xyz/fh2.w-nh2.xyz/nh2.w);
+        float pix=length(cross(direction,neighbour));
+        vec3 atmo=skyAtmosphere(o,direction,sd,air,budget.x)*sunColor.rgb;
+        background=atmo+skyNight(direction,max(o.y,1.0),atmo,air,sd,sunColor.rgb,celX,celY,celZ,moon,moonLight,night,night2,pix,lunar);
+    }
     // Separate near-air interval gives shafts enough samples below a distant cloud deck.
     vec3 rays=vec3(0);float airTransmit=1.0;
     if(options.x>0.5&&weather.w>0.0){
@@ -117,7 +241,10 @@ inline const char* body=R"(
     }
     vec2 interval=skyLayer(o,direction,layer,reach);
     vec3 cloud=vec3(0);float transmit=1.0;
-    vec3 cloudAmbient=skyAtmosphere(vec3(0,layer.x,0),vec3(0,1,0),sd,air,budget.x)*sunColor.rgb*.65;
+    vec3 cloudAmbient=skyAtmosphere(vec3(0,layer.x,0),vec3(0,1,0),sd,air,budget.x)*sunColor.rgb*.65
+        +night2.x*night2.w*vec3(.0012,.0018,.003)+lunar*vec3(.012,.016,.024);
+    float moonPhaseCloud=.85*skyPhase(dot(direction,moon.xyz),sun.w)+.15*skyPhase(dot(direction,moon.xyz),-.2);
+    bool moonClouds=dot(lunar,lunar)>1e-8&&moon.y>0.0;
     if(interval.y>interval.x&&layer.w>0.0){
         float ds=(interval.y-interval.x)/budget.y;
         for(int i=0;i<96;++i){if(float(i)>=budget.y||transmit<.005)break;
@@ -128,6 +255,7 @@ inline const char* body=R"(
             float sunlight=skyCloudSun(p,sd,layer,weather,budget.z);
             float phase=.85*skyPhase(dot(direction,sd),sun.w)+.15*skyPhase(dot(direction,sd),-.2);
             vec3 illumination=solar*air.z*sunlight*phase+cloudAmbient;
+            if(moonClouds)illumination+=lunar*moonPhaseCloud*skyCloudSun(p,moon.xyz,layer,weather,budget.z);
             cloud+=transmit*(1.0-tr)*illumination;
             transmit*=tr;
         }

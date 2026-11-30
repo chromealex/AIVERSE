@@ -8,6 +8,7 @@ namespace {
 struct Uniforms {
     mat4 invVP,lightVP;
     float4 px,world,sun,sunColor,air,layer,weather,budget,options;
+    float4 celX,celY,celZ,moon,moonLight,night,night2; // night sky (appended: older offsets stay valid)
 };
 }
 void PhysicalSky::shutdown(gfx::Device& d) {
@@ -22,7 +23,7 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
     if(!input.enabled||quality<=0||failed_||!source.valid()||!depth.valid()||
        !target.valid()||!scratchDepth.valid()||source==target||depth==scratchDepth)return false;
     if(!pipe_.valid()) {
-        const std::string fields="mat4 invVP;mat4 lightVP;vec4 px;vec4 world;vec4 sun;vec4 sunColor;vec4 air;vec4 layer;vec4 weather;vec4 budget;vec4 options;";
+        const std::string fields="mat4 invVP;mat4 lightVP;vec4 px;vec4 world;vec4 sun;vec4 sunColor;vec4 air;vec4 layer;vec4 weather;vec4 budget;vec4 options;vec4 celX;vec4 celY;vec4 celZ;vec4 moon;vec4 moonLight;vec4 night;vec4 night2;";
         const std::string uv="#define UV(p) (px.z>.5?vec2((p).x,1.0-(p).y):(p))\n";
         const std::string vs="layout(location=0) in vec2 a_pos;out vec2 v_screen;void main(){v_screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);}";
         const std::string fs="layout(std140) uniform U0{"+fields+"};\nuniform sampler2D tex0;uniform highp sampler2D tex1;uniform highp sampler2D tex2;\nin vec2 v_screen;out vec4 o_color;\n"
@@ -35,7 +36,7 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
             AIVERSE_MSL_SUN_FILTER
             "#define COLOR(p) tex0.sample(s0,p)\n#define DEPTH(p) tex1.sample(s1,p)\n#define SHADOW(p,z) sunCompare(tex2,p,z)\n#define RETURN(c) return (c)\n"+uv+physicalsky::helpers+
             "fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],sampler s0 [[sampler(0)]],depth2d<float> tex1 [[texture(1)]],sampler s1 [[sampler(1)]],depth2d<float> tex2 [[texture(2)]]){"
-            "const mat4 invVP=u.invVP,lightVP=u.lightVP;const vec4 px=u.px,world=u.world,sun=u.sun,sunColor=u.sunColor,air=u.air,layer=u.layer,weather=u.weather,budget=u.budget,options=u.options;vec2 s=in.screen;"+physicalsky::body+"}";
+            "const mat4 invVP=u.invVP,lightVP=u.lightVP;const vec4 px=u.px,world=u.world,sun=u.sun,sunColor=u.sunColor,air=u.air,layer=u.layer,weather=u.weather,budget=u.budget,options=u.options,celX=u.celX,celY=u.celY,celZ=u.celZ,moon=u.moon,moonLight=u.moonLight,night=u.night,night2=u.night2;vec2 s=in.screen;"+physicalsky::body+"}";
         gfx::ShaderDesc desc;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
         desc.uniformSlots=1;desc.textureSlots=3;desc.label="physical sky and volumetric clouds";
         shader_=d.createShader(desc);
@@ -70,7 +71,21 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
         {s.cloudBase,s.cloudThickness,s.cloudScale,s.clouds?s.coverage:0.f},
         {dx,dz,s.extinction,s.haze},
         {float(b.atmosphereSteps),float(b.cloudSteps),float(b.lightSteps),float(b.raySteps)},
-        {s.godRays?1.f:0.f,s.rayDistance,f.sunShadow.valid()?1.f:0.f,0}};
+        {s.godRays?1.f:0.f,s.rayDistance,f.sunShadow.valid()?1.f:0.f,0},
+        {},{},{},{},{},{},{}};
+    const auto sky=evaluatePhysicalSkyCelestial(s,sun);
+    // Wrapped presentation clock for twinkling: float precision stays bounded in long sessions.
+    const float clock=float(std::fmod(std::isfinite(seconds)?std::max(seconds,0.0):0.0,3600.0));
+    u.celX={sky.axisX.x,sky.axisX.y,sky.axisX.z,0};u.celY={sky.axisY.x,sky.axisY.y,sky.axisY.z,0};
+    u.celZ={sky.pole.x,sky.pole.y,sky.pole.z,0};
+    u.moon={sky.moonDir.x,sky.moonDir.y,sky.moonDir.z,sky.moonRadius};
+    // Night weight: 0 under a bright sun above the horizon, 1 at night. A dimmed sun that stays up
+    // (hosts that reuse it as moonlight at night) also counts as night.
+    const float sunLum=std::clamp((.2126f*f.lighting.sunColor.x+.7152f*f.lighting.sunColor.y+.0722f*f.lighting.sunColor.z)*intensity,0.f,1.f);
+    const float t=std::clamp((sun.y+.1f)/.15f,0.f,1.f),nightness=1-t*t*(3-2*t)*sunLum;
+    u.moonLight={sky.moonIllumination,s.moonBrightness,nightness,s.moon?1.f:0.f};
+    u.night={s.starBrightness,s.starDensity,s.milkyWay,s.twinkle};
+    u.night2={s.nightGlow,clock,s.stars?1.f:0.f,nightness};
     gfx::PassDesc pass;pass.colorTarget=target;pass.depthTarget=scratchDepth;
     pass.clearColorEnabled=pass.clearDepthEnabled=false;
     d.beginPass(pass);d.setViewport({0,0,f.width,f.height});d.setPipeline(pipe_);

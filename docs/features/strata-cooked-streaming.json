@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "id": "strata-cooked-streaming",
+  "owner": "strata",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/renderbench/Bench.h",
+    "apps/renderbench/BenchStreaming.h",
+    "demos/museum/run.command",
+    "docs/handoffs/strata-cooked-streaming-2026-11-30.md",
+    "engine/render/GeometryScene.cpp",
+    "engine/render/GeometryScene.h",
+    "engine/render/StrataCooked.cpp",
+    "engine/render/StrataCooked.h",
+    "engine/render/StrataModelAdapter.cpp",
+    "engine/render/StrataModelAdapter.h",
+    "tests/render/strata_cooked.cpp",
+    "tools/renderbench/rt_debug.command",
+    "tools/renderbench/rt_reflections.command",
+    "tools/strata/cook.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Implemented on Linux (lavapipe): cook key v2 with diagnosable components, per-source cook records, worker-side STRATA staging for streamed geometry scenes, AIVERSE_STRATA_COOK_REFRESH rewrite of stale/missing cooks. Mac verification pending (handoff).",
+      "evidence": [
+        "engine/render/StrataCooked.cpp",
+        "engine/render/StrataModelAdapter.cpp",
+        "engine/render/GeometryScene.cpp",
+        "docs/handoffs/strata-cooked-streaming-2026-11-30.md"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Shared engine owners only: SceneStaging/StrataCooked/GeometryScene; renderbench is a host. No genre code.",
+      "evidence": [
+        "engine/render/GeometryScene.h"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "GeometryScene::stageStrataSourcesOffThread, loadPrepared(..., prestaged), setStrataCookWriteDirectory, strataCookRecords; strata::CookKey/cookKey/CookRecord/prepareStrataOnlySource.",
+      "evidence": [
+        "engine/render/GeometryScene.h",
+        "engine/render/StrataCooked.h",
+        "engine/render/StrataModelAdapter.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Load-time diagnostics/perf of an existing capability; no new editable surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Load-time diagnostics/perf of an existing capability; no new editable surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Load-time diagnostics/perf of an existing capability; no new editable surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Load-time diagnostics/perf of an existing capability; no new editable surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Linux lavapipe museum: cooked hall-strata publish 248 ms (owner 179 ms) vs ~845 s cook build; Mac target <2 s pending.",
+      "evidence": [
+        "docs/handoffs/strata-cooked-streaming-2026-11-30.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Load-time diagnostics/perf of an existing capability; no new editable surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "aiverse_strata_cooked_tests + ctest -R strata on Linux x86-64 (see handoff); Mac run pending.",
+      "evidence": [
+        "tests/render/strata_cooked.cpp",
+        "docs/handoffs/strata-cooked-streaming-2026-11-30.md"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Handoff with Mac commands.",
+      "evidence": [
+        "docs/handoffs/strata-cooked-streaming-2026-11-30.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

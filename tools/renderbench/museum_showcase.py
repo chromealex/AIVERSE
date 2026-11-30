@@ -1082,7 +1082,10 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
                 {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
                  "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.1, "roughness": 0.25},
-            ] + ([{"type": "rayTracedReflections", "mode": "hybrid", "shadowRays": True, "glass": True, "hitAo": True}]
+            ] + ([{"type": "rayTracedReflections", "mode": "hybrid", "shadowRays": True, "glass": True, "hitAo": True,
+                   # The governor reads the whole frame time; the museum frame alone exceeds its default budget
+                   # at 1080p, so it would switch RT off in --walk. RT itself costs ~1 ms on M3 (cost sweep).
+                   "adaptive": False}]
                  if WITH_RT else []) + [
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
                 {"type": "temporalResolve", "minQuality": "high", "historyWeight": 0.88},

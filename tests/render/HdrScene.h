@@ -226,6 +226,37 @@ struct HdrScene {
             if(which=="medium")post.setQuality(PrismaQuality::Medium);
             if(which=="ortho")camera.ortho=true;
             if(which=="night")renderer.lighting.sunDir={.15f,-.3f,-1};
+            // Night sky: stars, Milky Way, moon phases, twilight fade and moonlit clouds.
+            if(which.starts_with("night-")||which=="twilight"){
+                renderer.lighting.sunDir={.15f,which=="twilight"?-.06f:-.45f,-1};
+                if(which=="night-crescent")renderer.lighting.sunDir={1,-.1f,-.2f}; // just after sunset in the west (+X)
+                camera.pitch=-.55f;camera.yaw=.4f;
+                if(which!="night-clouds")sky.clouds=false;
+                if(which=="night-moon"||which=="night-crescent"||which=="night-clouds") {
+                    sky.moonPhase=which=="night-crescent"?.1f:which=="night-clouds"?.45f:.5f;
+                    const auto c=evaluatePhysicalSkyCelestial(sky,normalize(renderer.lighting.sunDir));
+                    const float h=std::max(std::hypot(c.moonDir.x,c.moonDir.z),1e-4f);
+                    camera.yaw=std::atan2(-c.moonDir.x/h,-c.moonDir.z/h);
+                    camera.pitch=-std::asin(std::clamp(c.moonDir.y,-1.f,1.f))*.8f;
+                    if(which=="night-crescent")camera.fovY=.25f;
+                }
+                if(which=="night-wide")camera.fovY=1.4f;
+            }
+            // Optional overlay for look development: AIVERSE_PHYSICAL_SKY_OVERLAY='{"milkyWay":2,"starRotation":90}'
+            if(const char* overlay=std::getenv("AIVERSE_PHYSICAL_SKY_OVERLAY")) {
+                std::vector<std::string> issues;
+                Json base=Json::object();base.set("physicalSky",Json::parse(overlay));
+                const auto o=parsePhysicalSky(base,{},&issues);
+                for(const auto& [key,value]:base["physicalSky"].members()) {
+#define SKY_OVERLAY(field) if(key==#field)sky.field=o.field;
+                    SKY_OVERLAY(stars) SKY_OVERLAY(moon) SKY_OVERLAY(clouds) SKY_OVERLAY(coverage)
+                    SKY_OVERLAY(starBrightness) SKY_OVERLAY(starDensity) SKY_OVERLAY(twinkle) SKY_OVERLAY(milkyWay)
+                    SKY_OVERLAY(nightGlow) SKY_OVERLAY(latitude) SKY_OVERLAY(north) SKY_OVERLAY(starRotation)
+                    SKY_OVERLAY(moonPhase) SKY_OVERLAY(moonSize) SKY_OVERLAY(moonBrightness) SKY_OVERLAY(moonTilt)
+#undef SKY_OVERLAY
+                }
+                for(const auto& issue:issues)std::fprintf(stderr,"sky overlay: %s\n",issue.c_str());
+            }
             if(which=="no-rays")sky.godRays=false;
             if(which=="sunset")renderer.lighting.sunDir={.15f,.025f,-1};
             if(which=="inside"){camera.target.y=2200;camera.pitch=.05f;}

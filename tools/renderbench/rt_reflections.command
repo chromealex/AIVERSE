@@ -22,6 +22,13 @@
 #                                                               with a glass cube (--glass)
 #   tools/renderbench/rt_reflections.command "" quality         sweep: quality low / medium / high / ultra
 #                                                               (mode from the preset), built-in scene with --glass
+#   RT_PROFILE=full RT_CAMERA=8 tools/renderbench/rt_reflections.command <scene.json> cost
+#                                                               cost sweep (rt/fixes-m3): ssr only, then RT_COST_MODE
+#                                                               (default hybrid) with the scene's own RT block, and that
+#                                                               block minus one feature at a time (hit AO, shadow rays,
+#                                                               glass, denoiser 1 iteration / off, scale 0.35, bounces 1);
+#                                                               prints the GPU ms of each and the saving vs the full set.
+#                                                               "adaptive": false in every run (no governor steps)
 # Modes rewrite only the scene's PRISMA effects (renderbench --rt-reflections): off = no SSR/RT,
 # ssr = screenSpaceReflections (surface G-buffer), hybrid = SSR + rayTracedReflections hybrid,
 # full = rayTracedReflections full. Captures + reports go to $OUT/captures (printed at the end);
@@ -44,20 +51,29 @@ else
   OUT="${RT_OUT:-$SRC/build/rt-reflections}"
   export AIVERSE_GFX="${AIVERSE_GFX:-vulkan}"
 fi
-BUILD="${RT_BUILD:-$OUT/renderbench-release}"   # RT_BUILD: reuse an existing build tree
+# Apple silicon: build arm64 even when cmake/the shell run under Rosetta (an Intel Homebrew cmake in
+# /usr/local otherwise produces x86_64 binaries: slow builds, slow CPU work such as STRATA cooks).
+ARCH=(); ARCH_SUFFIX=""
+if [ "$(uname)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+  ARCH=(-DCMAKE_OSX_ARCHITECTURES=arm64); ARCH_SUFFIX="-arm64"
+fi
+BUILD="${RT_BUILD:-$OUT/renderbench-release$ARCH_SUFFIX}"   # RT_BUILD: reuse an existing build tree
 CAP="$OUT/captures"
 mkdir -p "$OUT/tmp" "$CAP"
 export TMPDIR="$OUT/tmp"
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) modes: $MODES"
 
-GEN=(); command -v ninja >/dev/null 2>&1 && GEN=(-G Ninja)
+# Ninja when installed (also Homebrew's, often not in PATH of a .command); an existing tree keeps
+# its generator. Builds run on every core (plain `cmake --build` with Make is serial).
+NINJA="$(command -v ninja 2>/dev/null || ls /opt/homebrew/bin/ninja /usr/local/bin/ninja 2>/dev/null | head -1)"
+GEN=(); [ -n "$NINJA" ] && GEN=(-G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA")
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then
-  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
+  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} ${ARCH[@]+"${ARCH[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
     -DAIVERSE_BUILD_TESTS=ON || exit 1
 fi
-cmake --build "$BUILD" --config Release --target aiverse_renderbench || exit 1
+cmake --build "$BUILD" --config Release --target aiverse_renderbench --parallel || exit 1
 # The test target exists only where glslang/Vulkan tests are configured (not on a plain macOS build).
-cmake --build "$BUILD" --config Release --target aiverse_rt_reflections_params_test >/dev/null 2>&1 || echo "(aiverse_rt_reflections_params_test not built here - skipped)"
+cmake --build "$BUILD" --config Release --target aiverse_rt_reflections_params_test --parallel >/dev/null 2>&1 || echo "(aiverse_rt_reflections_params_test not built here - skipped)"
 BENCH="$BUILD/aiverse_renderbench"; [ -x "$BENCH" ] || BENCH="$BUILD/Release/aiverse_renderbench"
 PARAMS="$BUILD/aiverse_rt_reflections_params_test"; [ -x "$PARAMS" ] || PARAMS="$BUILD/Release/aiverse_rt_reflections_params_test"
 "$PARAMS" 2>&1 | tail -1 || true
@@ -90,6 +106,12 @@ case "$MODES" in
   glass)
     [ -z "$SCENE_ARGS" ] && SCENE_ARGS="--glass"
     RUNS=("full-noglass full {\"glass\":false}" "full-glass full {\"glass\":true}") ;;
+  cost)
+    CM="${RT_COST_MODE:-hybrid}"
+    RUNS=("cost-ssr ssr {}" "cost-all $CM {\"adaptive\":false}" "cost-no-hitao $CM {\"adaptive\":false,\"hitAo\":false}"
+          "cost-no-shadowrays $CM {\"adaptive\":false,\"shadowRays\":false}" "cost-no-glass $CM {\"adaptive\":false,\"glass\":false}"
+          "cost-denoise1 $CM {\"adaptive\":false,\"denoiseIterations\":1}" "cost-no-denoise $CM {\"adaptive\":false,\"denoise\":false}"
+          "cost-scale035 $CM {\"adaptive\":false,\"resolutionScale\":0.35}" "cost-bounces1 $CM {\"adaptive\":false,\"bounces\":1}") ;;
   quality)
     [ -z "$SCENE_ARGS" ] && SCENE_ARGS="--glass"
     RUNS=("q-low hybrid {\"quality\":\"low\"}" "q-medium hybrid {\"quality\":\"medium\"}"
@@ -102,6 +124,9 @@ if [ -z "$SCENE_IN" ]; then   # built-in scene (procedural glTF, no external ass
   SCENE_IN="$OUT/scene/scene-off.json"
 fi
 
+# A museum-like scene with a STRATA cook (strata.json "cooked"): rewrite a missing / stale cook once
+# instead of rebuilding the cluster hierarchy on every run (renderbench logs "STRATA cook ...").
+export AIVERSE_STRATA_COOK_REFRESH="${AIVERSE_STRATA_COOK_REFRESH:-1}"
 status=0
 NAMES=()
 for run in "${RUNS[@]}"; do
@@ -138,6 +163,11 @@ if mode in ("hybrid", "full"):
     print(f"    glass: {rt.get('glass')} hitAo: {rt.get('hitAo')} luma lights: {rt.get('lumaLights')}"
           f" | quality: '{rt.get('quality', '')}' tier: {rt.get('tier')} (ceiling {rt.get('tierCeiling')})"
           f" governor level: {rt.get('governorLevel')} scale: {rt.get('appliedResolutionScale')}")
+st = (r.get("streaming") or {}).get("strata") or r.get("geometrySceneStrata")
+if st:
+    print(f"    STRATA load: cooked {st['loaded']} loaded / {st['missing']} missing / {st['stale']} stale, {st['rebuilt']} rebuilt,"
+          f" {st['written']} written | worker {st['workerStageMs'] / 1000:.2f} s (build {st['buildMs'] / 1000:.1f} s)"
+          f" | owner {st['ownerLoadMs'] / 1000:.2f} s")
 ok = bool(r.get("complete")) and (mode in ("off", "ssr") or bool(rt.get("traced")))
 sys.exit(0 if ok else 1)
 PY
@@ -157,5 +187,28 @@ if len(ims) == len(names) and len(ims) > 1:
     out = os.path.join(cap, "rt-reflections-grid-" + "-".join(names) + ".png")
     grid.save(out); print("grid:", out)
 PY
+if [ "$MODES" = cost ]; then   # GPU ms per run of the cost sweep (mean of the measured frames)
+  python3 - "$CAP" ${NAMES[@]+"${NAMES[@]}"} <<'PY' || true
+import json, os, sys
+cap, names = sys.argv[1], sys.argv[2:]
+ms = {}
+for n in names:
+    try:
+        r = json.load(open(os.path.join(cap, f"rt-reflections-{n}.json")))
+        v = [f["gpuMs"] for f in r.get("frames", []) if isinstance(f.get("gpuMs"), (int, float))]
+        ms[n] = sum(v) / len(v) if v else None
+    except Exception:
+        ms[n] = None
+base = ms.get("cost-all")
+print("cost sweep (GPU ms per frame):")
+for n in names:
+    v = ms[n]
+    if v is None: print(f"  {n:20s} -"); continue
+    d = f"  saves {base - v:7.2f} ms" if base and n not in ("cost-all", "cost-ssr") else ""
+    print(f"  {n:20s} {v:8.2f}{d}")
+if base and ms.get("cost-ssr") is not None:
+    print(f"  RT cost over SSR: {base - ms['cost-ssr']:.2f} ms")
+PY
+fi
 echo "captures: $CAP"
 exit $status
