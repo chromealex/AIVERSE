@@ -25,11 +25,12 @@ inline bool equivalentAnalyticSurface(const MaterialProfile& a,const MaterialPro
 // The continuous height permutation has its own admission and texture binding.
 // This profile-only predicate also prevents unsupported ICB/material batching.
 inline bool heightReliefProfileEnabled(const MaterialProfile& p) noexcept {
-    return p.mode==MaterialMode::NormalHeight&&p.maxDetail>=2&&validMaterialProfile(p);
+    return (p.mode==MaterialMode::NormalHeight||p.mode==MaterialMode::Normal)&&
+           p.maxDetail>=2&&validMaterialProfile(p);
 }
 inline bool equivalentHeightReliefProfile(const MaterialProfile& a,const MaterialProfile& b) noexcept {
     const bool x=heightReliefProfileEnabled(a),y=heightReliefProfileEnabled(b);
-    return x==y&&(!x||(a.tileMetresU==b.tileMetresU&&a.tileMetresV==b.tileMetresV&&
+    return x==y&&(!x||(a.mode==b.mode&&a.tileMetresU==b.tileMetresU&&a.tileMetresV==b.tileMetresV&&
         a.maxDisplacementMetres==b.maxDisplacementMetres&&a.maxDetail==b.maxDetail));
 }
 inline bool fusedMacroEnabled(const MaterialProfile& p) noexcept {
@@ -40,7 +41,7 @@ inline bool fusedMacroEnabled(const MaterialProfile& p) noexcept {
 // GPU parameters use physical metres; local intersections use cell units.
 struct alignas(16) AnalyticGpuParams {
     AppearanceGpuParams appearance;
-    float grain[4]{}; // granular: cell, minDiameter, maxDiameter, height limit; relief: only [3] bound
+    float grain[4]{}; // granular: cell, minDiameter, maxDiameter, height limit; relief: [0] derived RG16 flag, [3] bound
     float shape[4]{}; // minAspect, density, depthZeroToOne, reserved
     float view[4]{};  // unit toward-camera direction, orthographic flag
     float pigment[4]{}; // grainMix, grainTint, reserved, reserved
