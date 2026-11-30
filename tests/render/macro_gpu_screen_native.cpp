@@ -106,6 +106,56 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         label,count,static_cast<unsigned long long>(grid.sampleCount));
 }
 
+void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate){
+    ScreenConfig config;config.width=13;config.height=7;config.samplesPerAxis=rate;
+    ScreenGrid grid;assert(makeScreenGrid(config,grid));
+    constexpr uint32_t pixels=67; // exercises a second compute workgroup
+    const uint32_t n=rate*rate;
+    const uint64_t first=uint64_t(grid.width)*grid.height-pixels;
+    std::vector<ScreenResolveSample> input(size_t(pixels)*n);
+    std::vector<ScreenResolvedPixel> expected(pixels);
+    for(uint32_t p=0;p<pixels;++p)for(uint32_t i=0;i<n;++i){
+        auto& s=input[size_t(p)*n+i];
+        s.depths[0]=.6f;s.depths[1]=.4f;s.depths[2]=s.depths[3]=1.f;
+        s.baseColor[0]=2.f;s.baseColor[3]=1.f;s.candidateColor[1]=4.f;s.candidateColor[3]=1.f;
+        s.owners[0]=s.owners[2]=42;s.owners[1]=s.owners[3]=9;
+        if((p+i)%5==0)s.owners[3]=10; // stale
+        if((p+i)%7==0)s.depths[1]=.8f; // occluded
+        if((p+i)%11==0){s.owners[0]=s.owners[1]=0;s.depths[0]=1.f;s.baseColor[0]=0.f;}
+        if(p==pixels-1&&i==n-1)s.depths[2]=0.f; // incomplete pixel
+    }
+    for(uint32_t p=0;p<pixels;++p){
+        const bool ok=resolveScreenPixel(std::span<const ScreenResolveSample>(input.data()+size_t(p)*n,n),expected[p]);
+        assert(ok==(p!=pixels-1));
+    }
+    gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;
+    desc.size=input.size()*sizeof(input[0]);desc.data=input.data();desc.label="MACRO resolve parity samples";
+    const auto src=dev.createBuffer(desc);assert(src.valid());
+    desc.size=expected.size()*sizeof(expected[0]);desc.data=nullptr;desc.label="MACRO resolve parity pixels";
+    const auto dst=dev.createBuffer(desc);assert(dst.valid());
+    GpuScreenBudget budget{uint64_t(pixels)*n,1};GpuScreenResolveSubmission submitted;
+    bool ready=false;std::vector<uint8_t> result;
+    dev.beginFrame(16,16);
+    assert(evaluator.dispatchResolve(dev,grid,first,pixels,src,dst,budget,submitted));
+    assert(submitted.valid()&&submitted.firstPixel==first&&submitted.samplesPerPixel==n);
+    assert(!budget.remainingSamples&&!budget.remainingDispatches);
+    assert(dev.readBufferAsync(dst,desc.size,[&](std::vector<uint8_t> bytes){result=std::move(bytes);ready=true;}));
+    dev.endFrame();
+    for(unsigned frame=0;frame<120&&!ready;++frame){
+        dev.beginFrame(16,16);dev.endFrame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    assert(ready&&result.size()==desc.size&&dev.gpuHealthy());
+    for(uint32_t p=0;p<pixels;++p){
+        ScreenResolvedPixel actual;
+        std::memcpy(&actual,result.data()+size_t(p)*sizeof(actual),sizeof(actual));
+        assert(equalRow(actual.color,expected[p].color)&&equalRow(actual.depthRange,expected[p].depthRange));
+        for(unsigned i=0;i<4;++i)assert(actual.masks[i]==expected[p].masks[i]);
+    }
+    assert(dev.waitForResourceIdle());dev.destroyBuffer(src);dev.destroyBuffer(dst);
+    std::printf("[macro-gpu] PASS resolve %ux%u: %u pixel groups\n",rate,rate,pixels);
+}
+
 } // namespace
 
 int main(){
@@ -138,6 +188,8 @@ int main(){
     c.width=c.height=maxScreenDimension;c.detail=DetailLevel::Macro3;
     c.samplesPerAxis=4;c.sampleBudget=maxScreenSamples;
     runBatch(*dev,evaluator,c,16,"uint32 maximum sample ID");
+    assert(evaluator.initResolve(*dev,life.lease()));
+    for(uint32_t rate:{1u,2u,4u})runResolveBatch(*dev,evaluator,rate);
     assert(evaluator.shutdown(*dev));life.retire();
     std::puts("[macro-gpu] real device screen point evaluation parity PASS");
     return 0;
