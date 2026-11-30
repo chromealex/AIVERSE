@@ -396,7 +396,9 @@ def wood_veneer(name="veneer", panels=4, pw=512, h=4096, seed=31):
         hgt = 0.08 * lw - 0.2 * pores - 0.8 * edge + 0.02 * figure + 0.03 * fib
         sl = slice(k * pw, (k + 1) * pw)
         albedo[:, sl] = c * (1 - 0.25 * edge[..., None]); height[:, sl] = hgt
-        rough[:, sl] = np.clip(0.5 - 0.06 * lw + 0.25 * pores + 0.15 * edge + 0.03 * streak, 0.35, 0.85)
+        # Matte oiled finish (owner 2026-11-30: "why is the wood so glossy"): 0.62-0.9, a soft satin sheen
+        # only at grazing angles; latewood a touch smoother, open pores and eased edges duller.
+        rough[:, sl] = np.clip(0.68 - 0.04 * lw + 0.2 * pores + 0.12 * edge + 0.03 * streak, 0.62, 0.92)
         occ[:, sl] = 1.0 - 0.18 * pores - 0.25 * edge
     mm = 1000 * (mx + my) / 2
     orm = np.stack([occ, rough, np.zeros_like(rough)], -1)
