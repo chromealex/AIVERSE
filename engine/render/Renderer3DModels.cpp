@@ -2257,24 +2257,29 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     d[35] = float(x.flashColor); // RGB8 + 1 is exactly representable in float32.
 }
 
+bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const {
+    if(!macro::validSelectedOpaqueCommand(command)||command.kind==macro::SelectedOpaqueKind::Mesh||
+       command.kind==macro::SelectedOpaqueKind::GpuIcb||command.instancePalette||
+       command.sourceSlot>=modelItems_.size())return false;
+    const auto& it=modelItems_[command.sourceSlot];
+    // Initial production binder is deliberately limited to exact built-in
+    // rigid model PBR state. A missing ordinary blocker rejects the tile.
+    return it.model&&it.mat&&it.prim&&it.rigid&&it.joints<0&&!it.baked&&it.morph<0&&
+       !it.displacedVertexSource&&!it.vertexOverride.valid()&&!it.paletteMaterials&&
+       !it.materialRole&&it.lodThreshold>=1.f&&!it.lodInvert&&!it.gi&&
+       !it.mat->shaderGraph&&!it.mat->transparent&&it.tint.w>=.99f&&
+       !alphaBlended(it.mat->alpha)&&!transparentItem(it.flags)&&!(it.flags&kDrawActorReveal)&&
+       command.vertex==it.model->vb&&command.index==it.model->ib;
+}
+
 bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
         const macro::SelectedOpaqueCommand& command) {
     if(!dev_||!macroTileActiveViewEpoch_||ctx.key.viewEpoch!=macroTileActiveViewEpoch_||
        ctx.key.fence!=dev_->gpuSubmissionFence()||!ctx.key.valid()||
        ctx.key.viewportWidth!=uint32_t(sceneW_)||ctx.key.viewportHeight!=uint32_t(sceneH_)||
        !macroSelectedCommands_.complete()||!hdrFrame_||!dev_->gpuHealthy()||
-       !macro::validSelectedOpaqueCommand(command)||command.kind==macro::SelectedOpaqueKind::Mesh||
-       command.kind==macro::SelectedOpaqueKind::GpuIcb||command.instancePalette||
-       command.sourceSlot>=modelItems_.size())return false;
+       !canBindMacroTileModel(command))return false;
     const auto& it=modelItems_[command.sourceSlot];
-    // Initial production binder is deliberately limited to exact built-in
-    // rigid model PBR state. A missing ordinary blocker rejects the tile.
-    if(!it.model||!it.mat||!it.prim||!it.rigid||it.joints>=0||it.baked||it.morph>=0||
-       it.displacedVertexSource||it.vertexOverride.valid()||it.paletteMaterials||
-       it.materialRole||it.lodThreshold<1.f||it.lodInvert||it.gi||
-       it.mat->shaderGraph||it.mat->transparent||it.tint.w<.99f||
-       alphaBlended(it.mat->alpha)||transparentItem(it.flags)||(it.flags&kDrawActorReveal)||
-       command.vertex!=it.model->vb||command.index!=it.model->ib)return false;
     const bool native=ctx.phase==macro::TileReplayPhase::NativeCentre;
     const bool base=ctx.phase==macro::TileReplayPhase::Base;
     if(!native&&!base&&ctx.phase!=macro::TileReplayPhase::Candidate)return false;
