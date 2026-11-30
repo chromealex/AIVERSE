@@ -429,7 +429,7 @@ private:
             return;
         }
         m.macro=profile;
-        if(profile.mode==macro::MaterialMode::Normal&&profile.maxDetail>=2){
+        if((profile.mode==macro::MaterialMode::Normal||profile.mode==macro::MaterialMode::Granular)&&profile.maxDetail>=2){
             // The engine applies one common transformed UV chart to PBR
             // maps. Reject independently transformed/nonperiodic normals.
             const auto& normalInfo=j["normalTexture"];
@@ -458,7 +458,7 @@ private:
             if(!periodic)
                 warn("material '"+m.name+"': MACRO normal bake requires a common periodic TEXCOORD_0 chart");
             else if(!macro::prepareNormalReliefImage(*model_,m,&error))
-                warn("material '"+m.name+"': "+error+"; retaining ordinary normal shading");
+                warn("material '"+m.name+"': "+error+"; retaining existing material fallback");
         }
     }
 
