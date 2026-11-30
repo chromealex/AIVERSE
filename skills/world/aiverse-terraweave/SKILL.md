@@ -1553,3 +1553,22 @@ Certified Caverns groups need explicit host proof of current rims/volumes
 and pass ownership; never suppress clipped terrain. Source validation,
 C++/hardware acceptance, mismatched-boundary transition strips and
 production PBR/pass parity remain pending. See docs/terrain/geometry-clipmap.md.
+
+## Geometry clipmap seam transitions (stage 4c)
+
+For diagnostic masked terrain, opt into settings.transition.enabled and
+set maxHeightDeltaCm/maxTransitionTriangles. Reuse the actual fallback
+visual edge profiles: corrections require complete profiles, equal
+corners, bounded height differences, and exact whole-tile ownership.
+GeometryClipmapSeamTransition.h splits the affected original triangle
+edges at every target knot; corrected blocks replace rather than overlay
+the immutable ranges. Unknown or invalid profiles and budget failures
+keep fallback. The compatible masked path supports transition.morphCells
+with a smooth band pinned at every tile border and parent-lattice sample.
+If any CPU transition geometry is needed, morph is deliberately disabled
+for that mask until CPU/GPU morph parity is certified. This is spatial
+morph, not temporal camera-snap smoothing. Renderer3D submission must
+prepareMasked before suppressing terrain. Transition allocations are
+bounded, charged to the shared Device budget and guarded by fences and
+capture leases. Native and hardware acceptance NOT RUN. See
+docs/terrain/geometry-clipmap.md.
