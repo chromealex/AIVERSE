@@ -649,8 +649,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
                         macros+="#define SG_TEXEL"+index+"(x,y) "+(metal?"tex"+slot+".read(uint2(uint(x),uint(y)))":"texelFetch(tex"+slot+",ivec2(x,y),0)")+"\n";
                     }
                     if(metal) {
-                        const auto f=source.find("fragment ");
-                        const auto at=source.find(") {",f);
+                        // The entry point starts a line ("fragment float4 fs_main("): a bare "fragment " also
+                        // matches comments, and the parameter list would then be appended to a helper inserted
+                        // before the entry (the subsurface block's aiverseSssThrough: Metal compile error).
+                        const auto f=source.find("\nfragment ");
+                        const auto at=f==std::string::npos?f:source.find(") {",f);
                         // Direct Metal graph parameters are not valid in a
                         // GPU-encoded ICB. Its fragment instead reads the
                         // same resources from IcbPbrTextures [[buffer(8)]].
