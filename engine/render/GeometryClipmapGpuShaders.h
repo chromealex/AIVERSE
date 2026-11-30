@@ -128,4 +128,58 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]) {
 #endif
 )MSL";
 
+// Transition blocks use the same diagnostic fragment shader and depth
+// convention as the regular lattice. Integer reconstruction preserves
+// the same X/Z rounding before converting to camera-relative metres.
+inline constexpr const char* kGeometryClipmapTransitionVS=R"GLSL(
+layout(location=0) in vec4 a_worldParts;
+layout(location=1) in vec2 a_height;
+layout(std140) uniform U0 {
+    mat4 u_vp;
+    ivec4 u_level;
+    vec4 u_atlas;
+    vec4 u_parent;
+    vec4 u_options;
+    ivec4 u_mask;
+};
+out highp vec3 v_position;
+void main() {
+    ivec2 world=ivec2(a_worldParts.xy)*65536+ivec2(a_worldParts.zw);
+    vec2 xz=vec2(world-u_level.xy)*0.01;
+    v_position=vec3(xz.x,a_height.x-u_options.x,xz.y);
+    gl_Position=u_vp*vec4(v_position,1.0);
+}
+)GLSL";
+
+inline constexpr const char* kGeometryClipmapTransitionMSL=R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct U0 {
+    float4x4 vp;
+    int4 level;
+    float4 atlas;
+    float4 parent;
+    float4 options;
+    int4 mask;
+};
+struct VIn { float4 worldParts [[attribute(0)]]; float2 height [[attribute(1)]]; };
+struct VOut { float4 position [[position]]; float3 world; };
+vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]]) {
+    int2 world=int2(in.worldParts.xy)*65536+int2(in.worldParts.zw);
+    float2 xz=float2(world-u.level.xy)*0.01;
+    VOut o;
+    o.world=float3(xz.x,in.height.x-u.options.x,xz.y);
+    o.position=u.vp*float4(o.world,1.0);
+    return o;
+}
+#ifndef AIVERSE_CLIPMAP_DEPTH_ONLY
+fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]) {
+    float3 n=normalize(cross(dfdx(in.world),dfdy(in.world)));
+    if(n.y<0.0)n=-n;
+    float light=0.28+0.72*max(0.0,dot(n,normalize(float3(0.45,0.85,0.30))));
+    return float4(u.options.yzw*light,1.0);
+}
+#endif
+)MSL";
+
 } // namespace aiverse::render::shaders
