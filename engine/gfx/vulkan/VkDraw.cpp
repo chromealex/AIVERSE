@@ -395,7 +395,9 @@ bool VulkanDevice::beginRenderTargets(const RenderTargetPassDesc& desc) {
             t->dimension == TextureDimension::Texture3D) return false;
         if (!wantDepth && t->format != PixelFormat::RGBA8 &&
             t->format != PixelFormat::RGBA8_sRGB &&
-            t->format != PixelFormat::RGBA16F) return false;
+            t->format != PixelFormat::RGBA16F &&
+            t->format != PixelFormat::RGBA32F) return false;
+        if(!wantDepth&&t->format==PixelFormat::RGBA32F&&t->samples!=1)return false;
         w = std::max(1, t->width >> a.mipLevel);
         h = std::max(1, t->height >> a.mipLevel);
         return true;
