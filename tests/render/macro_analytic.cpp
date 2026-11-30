@@ -149,6 +149,32 @@ int main(){
     otherRelief=relief;otherRelief.macro.maxDetail=1;
     assert(!heightReliefProfileEnabled(otherRelief.macro)&&!resolvedHeightReliefTexture(reliefModel,otherRelief).valid());
 
+    // Derived normal-only relief must preserve the authored profile and
+    // use exactly the same U6 layout; only the encoding flag differs.
+    Material derivedRelief=relief;
+    derivedRelief.macro.mode=MaterialMode::Normal;
+    derivedRelief.macro.heightTex=-1;
+    derivedRelief.macroDerivedHeightTex=2;
+    assert(heightReliefMaterialEnabled(derivedRelief)&&fusedMacroMaterialEnabled(derivedRelief));
+    assert(packHeightReliefGpu(derivedRelief.macro,{0,0,1},true,true,params));
+    assert(params.grain[0]==1&&params.grain[3]==.002f&&sizeof(params)==112);
+    auto pixels=std::make_shared<const std::vector<uint8_t>>(32*64*4,128);
+    normal.sourcePixelGeneration=pixels;
+    auto& derivedImage=reliefModel.images[2];
+    derivedImage.nearest=true;
+    derivedImage.macroNormalRelief=std::make_shared<const MacroNormalReliefSource>(MacroNormalReliefSource{
+        normal.sourcePixelGeneration,derivedRelief.normalScale,derivedRelief.macro.tileMetresU,
+        derivedRelief.macro.tileMetresV,derivedRelief.macro.maxDisplacementMetres});
+    assert(resolvedHeightReliefTexture(reliefModel,derivedRelief).id==103);
+    assert(!equivalentGpuMaterial(reliefModel,derivedRelief,reliefModel,relief));
+    assert(gpuMaterialStateHash(reliefModel,derivedRelief)!=gpuMaterialStateHash(reliefModel,relief));
+    assert(!equivalentGpuIcbPbrPipelineMaterial(derivedRelief,derivedRelief));
+    auto legacyNormal=derivedRelief;legacyNormal.macroDerivedHeightTex=-1;
+    assert(!fusedMacroMaterialEnabled(legacyNormal));
+    assert(!resolvedHeightReliefTexture(reliefModel,legacyNormal).valid());
+    derivedRelief.normalScale=.5f;
+    assert(!resolvedHeightReliefTexture(reliefModel,derivedRelief).valid());
+
     const std::string original=shaders::kModelFS,originalMsl=shaders::kModelMSL;
     std::string fs=original,msl=originalMsl;
     assert(injectAnalyticShaders(fs,msl));
@@ -183,6 +209,12 @@ int main(){
     assert(heightFs.find("MacroRayHit macroHit = macroTraceGrains(")==std::string::npos);
     assert(heightMsl.find("MacroRayHit macroHit = macroTraceGrains(")==std::string::npos);
     assert(heightFs.find("texelFetch(heightTex,p,0)")!=std::string::npos);
+    assert(heightFs.find("sampleRG*255.0+0.5")!=std::string::npos);
+    assert(heightMsl.find("sampleRG*255.0f+0.5f")!=std::string::npos);
+    assert(heightFs.find("bytes.x*256.0+bytes.y-32768.0")!=std::string::npos);
+    assert(heightMsl.find("bytes.x*256.0f+bytes.y-32768.0f")!=std::string::npos);
+    assert(heightFs.find("macroHeightTexel(heightTex,cell,size,bound,relief.x)")!=std::string::npos);
+    assert(heightMsl.find("macroHeightTexel(heightTex,cell,size,bound,relief.x)")!=std::string::npos);
     assert(heightMsl.find("heightTex.read(uint2(p),0)")!=std::string::npos);
     assert(heightFs.find("if(!complete||!(best>0.0)")!=std::string::npos);
     assert(heightMsl.find("if(!complete||!(best>0.0f)")!=std::string::npos);
