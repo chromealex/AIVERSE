@@ -12,6 +12,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage4b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage4c.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage5a.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage5b.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -25,13 +26,16 @@
     "engine/render/GeometryClipmapHeightCache.h",
     "engine/render/GeometryClipmapHeightRhi.h",
     "engine/render/GeometryClipmapMaskedCoverage.h",
+    "engine/render/GeometryClipmapPbrShaders.h",
     "engine/render/GeometryClipmapRenderer3DBridge.h",
     "engine/render/GeometryClipmapSeamTransition.h",
+    "engine/render/Renderer3D.h",
     "engine/render/TerraWeaveClipmapTileCertificate.h",
     "engine/render/TerraWeaveTerrainPatchRender.h",
     "engine/render/TerrainControlAtlasPool.h",
     "engine/render/TerrainControlMapRhi.h",
     "engine/render/TerrainControlMaterial.h",
+    "engine/render/TerrainControlPbrBinding.h",
     "engine/render/TerrainControlSamplingShaders.h",
     "engine/world/TerraWeaveClipmapHeightSource.h",
     "engine/world/TerraWeaveClipmapHybrid.h",
@@ -56,22 +60,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5a: packed sparse terrain control authoring, fixed-resolution dirty RHI atlas, fenced leases, stable direct-array palette and GLSL/MSL sampling helpers. Production PBR/VT draw, Studio/MCP and actual persistence pending.",
+      "note": "Stage 5b source: direct-array PBR color for regular, masked and transition clipmap geometry, stable material leases, UV phase table, shared GGX and sun-shadow receiving. VT/production pass parity remain pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One independent material control source, separate from Earthworks and geometry LOD; stable asset slot mapping to existing texture resources, shared Device budget and per-observer atlas leases.",
+      "note": "One independent control map and existing texture asset ownership; bounded phase/control/height leases, native Renderer3D callbacks and preflight before diagnostic fallback suppression.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "32-bit control data, snapshot/undo transactions, GPU atlas and material sampling API authored; native compilation NOT RUN.",
+      "note": "Direct-array material publication, phase table owner and optional PBR render entry points authored; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing TerraWeave skill extended through stage 5a; catalog check NOT RUN.",
+      "note": "Existing TerraWeave skill extended through stage 5b; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -101,7 +105,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "4-byte words, bounded sparse authoring and incremental atlas uploads; no measured CPU or GPU performance.",
+      "note": "Bounded phase-table reuse, no unused near/far branch samples at endpoints; actual CPU/GPU performance NOT measured.",
       "evidence": []
     },
     "platforms": {
@@ -126,17 +130,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 5a independent JS: 1572864 codec combinations, 40 atlas cases (3365371 texels), 20480 blend samples, 1024 UV axes and 1680 detile seam cases. Native C++/CTest/hardware NOT RUN.",
+      "note": "Stage 5b independent JS: 24576 phase entries, 245040 local UV samples, 4096 inverse rotation and 36 far-fade cases. Extended native mock RHI and phase tests; C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1–5a handoffs recorded; production feature pending.",
+      "note": "Stages 1–5b handoffs recorded; production feature pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 5a schema, authoring, atlas lifetime and sampling contracts documented.",
+      "note": "Stage 5b PBR slots, UV phase, ownership, far default and production limits documented.",
       "evidence": []
     },
     "publishing": {
