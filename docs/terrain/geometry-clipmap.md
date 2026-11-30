@@ -1,10 +1,10 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 5a source implemented: diagnostic GPU geometry and hybrid seam
-routing plus sparse 32-bit terrain control authoring, bounded RGBA8 atlas
-leases, stable material palette and reusable direct-array sampling helpers.
-Production PBR/VT pipeline wiring, native GPU acceptance and temporal snap
-transitions remain pending.
+Status: stage 5b source implemented: diagnostic GPU geometry and hybrid seam
+routing plus sparse control authoring and opt-in direct-array PBR color,
+including terrain GGX, canonical sun-shadow receiving and UV phase tables.
+Virtual material residency/feedback, production pass parity, native GPU
+acceptance and temporal snap transitions remain pending.
 
 ## Ownership
 
@@ -574,3 +574,88 @@ RGBA8 round-trip; 40 toroidal cases and 3365371 updated texels; 20480 height
 weight samples and 1024 UV rebase axes. These are mathematical checks,
 not actual C++ or GPU execution. Native compilation, CTest, GLSL/MSL
 compilation, catalog check, Metal/Vulkan/GL/GLES captures NOT RUN.
+
+## Stage 5b: direct-array terrain PBR draws
+
+`TerrainControlPbrBinding.h` adds a per-view material publication and a
+bounded UV phase-table pool. The table contains 384 x 32 RGBA32F texels:
+three texels for every slot/rotation/scale combination, storing two UV
+gradient rows, fractional phase, and signed detile patch coordinates split
+into exact float-representable 16-bit parts. The table key is the integer
+render origin and the palette repeat distances, not camera position or
+geometry LOD. Identical keys reuse a publication. Each slot reserves
+196608 logical bytes via the existing Device ledger; actual driver memory
+is unmeasured. As with the height/control atlas, writes require a real
+completion fence and no external reader lease. Allocation or transfer
+failure returns no publication. Shutdown is explicit and fence/lease-safe.
+
+The host provides a `TerrainControlPbrAssets` publication from its existing
+asset system. It contains resolved direct-array layers, a resource lifetime
+token and a markUsed callback recording actual GPU submission fences on
+the asset owner. A token alone is not a GPU fence. The host certifies the
+actual repeat samplers and that the referenced material texture content is
+immutable for the publication. This does not introduce a second texture
+loader or asset cache. Unresolved slots, invalid array metadata or sampler
+ownership fail closed.
+
+`prepareTerrainControlPbr` validates the current control atlas stamp,
+resolves the palette, and prepares the UV phase table. U2 is a 576-byte
+std140/MSL block of 32 stable-slot layer/repeat records and control window,
+integer-origin, fallback-word and blending/mip parameters. The frame
+publication retains control atlas, phase atlas and material asset leases.
+Preflight verifies the observer and render origin against the geometry
+lease and rejects stale source stamps. Before every actual GPU read the
+material binding pins its three texture arrays and the control/phase
+textures against the current submission fence.
+
+`GeometryClipmapPbrShaders.h` composes the existing regular and transition
+vertex code with a shared direct-array color fragment implementation.
+Slots: tex0 = canonical Renderer3D sun shadow, tex1 = geometry height
+array (vertex-only in regular geometry), tex2 = nearest RGBA8 control,
+tex3 = base/AO array, tex4 = normal/roughness array, tex5 = scalar material
+height array, tex6 = nearest RGBA32F phase table. U0 geometry, U1 canonical
+sun frame, U2 material. Seven declared texture slots, three uniform
+slots. No extra textures are bound in the original depth pass.
+
+The fragment reads the fixed-resolution world cell; outside the local
+control atlas it uses the authored default word. The palette uses the
+same control word for base and overlay sampling. Explicit UV gradients
+support deterministic detiling and inverse authored and detile rotation
+of tangent-space normals. The mixed normal is transformed through a
+world-XZ projected tangent frame derived from the actual surface.
+Single-material endpoints avoid sampling the unused layer. Height contrast
+affects material weights only; it does not modify authoritative height
+or displace geometry.
+
+For distant/subpixel material detail, smoothly blend to the coarsest
+declared mip sampled at a fixed UV, neutral normal, and reduced detail.
+Fully near and fully far fragments avoid the unused branch's texture
+reads. The local-UV extent guard (1024..2048 repeats) avoids unsafe
+precision at extreme relative coordinates; it is origin-relative and
+not a final world-streaming/far-material solution. Outside-window painted
+data is not yet streamed; only the explicit default is shown.
+
+Lighting reuses TerrainPbrShaders dielectric GGX, canonical shadowAt,
+the existing scene HDR/LDR encode/tone helpers and scene fog. The
+Renderer3D bindCustomSunFrame hook binds U1 plus the sun shadow without
+overwriting the custom material/height slots with the point-light ABI.
+The optional color path works for whole clipmap, masked lattice and
+transition replacement geometry. The original depth path is unchanged.
+TerrainControlPbrLease is an optional argument on existing diagnostic
+submission and TerraWeave hybrid draw entry points. Requested material
+variants and leases are preflighted before fallback suppression.
+A post-registration GPU or asset pin failure is still a diagnostic
+frame failure, not production acceptance.
+
+The host still supplies the material arrays/asset publication and
+control authoring map. There is no automatic production renderer switch,
+local-light/GI/RT/motion/capture/spot-shadow parity, full project asset
+loader, VT sampling/feedback, far-control page streaming or Studio
+painter yet. Next stage 5c: adapt the canonical VirtualTextureSampling
+and existing streamer/feedback contracts, then stage 6 displacement/MACRO.
+The independent JS numeric oracle checked 24576 phase entries, 245040
+local UV samples within the defined detail range (maximum error about
+0.000171 texture periods), 4096 inverse rotation cases and 36 far-fade
+cases. Extended native test sources terrain_control_map and
+geometry_clipmap_gpu_contract; native C++/CTest, shader compilation,
+catalog and actual Metal/Vulkan/GL/GLES acceptance NOT RUN.
