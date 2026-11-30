@@ -83,6 +83,7 @@
     "tests/render/macro_scene.cpp",
     "tests/render/macro_screen.cpp",
     "tests/render/macro_virtual_points.cpp",
+    "tests/render/prisma_compositor_metal.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -144,7 +145,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Isolated exact GLSL box body 307 bytes FNV-1a 1676503449 compiled and executed on Mesa llvmpipe GL 4.5 with GLSL 330 core fragment harness; 135280 HDR RGBA pixel groups matched exactly for 2x/4x, both target orientations and odd extents. Integrated renderer/PRISMA and hardware Metal/Vulkan/GL33 NOT RUN.",
+      "note": "Isolated exact GLSL box body 307 bytes FNV-1a 1676503449 compiled and executed on Mesa llvmpipe GL 4.5 with GLSL 330 core fragment harness; 135280 HDR RGBA pixel groups matched exactly for 2x/4x, both target orientations and odd extents. Integrated renderer/PRISMA and hardware Metal/Vulkan/GL33 NOT RUN. Independent second harness: exact 307-byte GLSL box body compiled and rendered to RGBA16F with Mesa llvmpipe GLSL 330 and ES 300, 20 cases and 94824 output pixels per profile, 189648 total, exact RGBA match including HDR values and both orientations. Added opt-in Metal raster acceptance fixture, NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -164,12 +165,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact MacroRasterSampling.h (1894 bytes FNV-1a 1425580800) compiled with clang++ C++20 warnings-as-errors; 200000 deterministic plan checks plus invalid/maximum integer extents PASS. Isolated GLSL box resolve 135280 pixel groups PASS. Added macro_screen planner fixtures. Full repository CTest and scene acceptance NOT RUN.",
+      "note": "Exact MacroRasterSampling.h (1894 bytes FNV-1a 1425580800) compiled with clang++ C++20 warnings-as-errors; 200000 deterministic plan checks plus invalid/maximum integer extents PASS. Isolated GLSL box resolve 135280 pixel groups PASS. Added macro_screen planner fixtures. Full repository CTest and scene acceptance NOT RUN. Independent exact header harness: 200480 plans PASS (192406 native, 7111 rate 2, 963 rate 4), including boundary combinations. Independent RGBA16F GLSL330/GLES300 box execution: 189648 exact output pixels PASS. Existing prisma_compositor_metal fixture now has AIVERSE_MACRO_SSAA_GPU opt-in for native/2x/4x/budget fallback, real depth-tested raster pattern and asynchronous output readback; native execution NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 15B handoff records code, isolated evidence, main ancestry check, whole-view design decision and local tiled producer blockers.",
+      "note": "Stage 15B handoff records code, isolated evidence, main ancestry check, whole-view design decision and local tiled producer blockers. Additional Stage 15B native fixture and independent isolated verification recorded.",
       "evidence": []
     },
     "documentation": {
