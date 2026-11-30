@@ -44,7 +44,11 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
    for(const key of bindings) {
     if(!t[key])continue;
     const raw=await read(t[key]);
-    const tex=await texture(material.getName()+'_'+key,raw.data,raw.width,raw.height);
+    let pixels=raw.data;
+    // The companion teeth colour map carries alpha 0 everywhere: opaque material, but hosts that read
+    // the colour alpha (coverage, fringe arming) must not see invisible teeth.
+    if(key==='basecolor'){pixels=Buffer.from(raw.data);for(let k=3;k<pixels.length;k+=4)pixels[k]=255;}
+    const tex=await texture(material.getName()+'_'+key,pixels,raw.width,raw.height);
     if(key==='basecolor')material.setBaseColorTexture(tex).setBaseColorFactor([1,1,1,1]);
     else if(key==='normal')material.setNormalTexture(tex);
     else material.setOcclusionTexture(tex).setOcclusionStrength(1);
