@@ -19,6 +19,7 @@
 #include "MaterialTechnique.h"
 #include "MaterialBlend.h"
 #include "SubsurfaceBlock.h"
+#include "MacroMaterialBlock.h"
 #include "TextureCodec.h"
 #include "GpuOwnedMemory.h"
 #include "graph/ShaderGraph.h"
@@ -91,6 +92,8 @@ struct Material {
     // Immutable copy-on-write CPU pin set for published procedural bindings.
     // Material copies (snapshots, camera packets, static caches) retain it.
     GraphMaterialPins proceduralGraphPins;
+    // Opt-in normal-driven virtual detail; no extra geometry stored in Model.
+    macro::MaterialProfile macro;
 };
 
 struct Image {
