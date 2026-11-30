@@ -1,9 +1,10 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 4b source implemented: diagnostic GPU geometry, whole-tile and
-masked block routing, actual terrain boundary certificates and sparse roster
-extraction. Production material/pass parity, incompatible-seam transition
-strips, masked temporal morph and native GPU acceptance remain pending.
+Status: stage 4c source implemented: diagnostic GPU geometry, whole-tile and
+masked routing, bounded seam replacement triangles, compatible-mask spatial
+morph, actual terrain boundary certificates and sparse roster extraction.
+Production material/pass parity, arbitrary partial-cell clipping, temporal
+snap transitions and native GPU acceptance remain pending.
 
 ## Ownership
 
@@ -406,3 +407,77 @@ terraweave_review_fixes (native roster extraction source). Independent JS
 checks: 25 variants, 693408 triangles, 87787 blocks, 162 camera/grid cases
 and 45900 complete tile boundary interval checks. Native build, CTest and
 hardware GPU NOT RUN.
+
+## Stage 4c: bounded seam replacement and masked spatial geomorph
+
+`GeometryClipmapSeamTransition.h` adds optional seam correction via
+GeometryClipmapTransitionSettings. It is disabled by default; callers opt
+in with settings.transition.enabled=true. For every exposed side, both
+the canonical clipmap profile and actual fallback mesh profile must be
+complete and current. Their corner heights must agree exactly. Correction
+checks the union of profile knots and rejects differences greater than
+maxHeightDeltaCm (default 200). Unknown, malformed or excessively different
+profiles retain the original terrain route. No skirt or vertical wall is
+introduced to hide a crack.
+
+`planGeometryClipmapMaskedCoverage` replaces complete affected two-cell
+blocks, not their surrounding terrain. Every existing exterior triangle
+edge is split at all interior target-profile breakpoints. The actual
+fallback edge height is assigned to those points; all unchanged vertices
+retain their canonical height. Multiple corrected edges on one triangle
+are subdivided while preserving winding and exact signed X/Z area. All
+triangles of the replaced block are omitted from the immutable GPU draw
+ranges. Thus one selected tile owns its complete area exactly once.
+Non-integer interpolated target heights are represented as float metres
+for rendering; agreement with native fallback rasterization still needs
+actual backend validation. Incompatible corners, protected/unloaded
+surfaces, and arbitrary partially intersected cells are not replaced.
+Transition budget exhaustion rejects the candidate mask atomically.
+The output includes replacement geometry, transition block count, actual
+triangles and the additional logical draw. maxTransitionTriangles defaults
+to 65536, with hard limit 262144. This is bounded CPU-generated geometry;
+no claim that it is faster than the original terrain renderer is made.
+
+The extended shared draw U0 has 144 bytes and includes integer tile span
+and phase. When transition.morphCells is positive, a compatible mask
+uses the existing coarse-triangle spatial morph with a smooth weight
+that falls to zero at every terrain-cell boundary. Vertices coincident
+with the parent lattice remain pinned. GLSL and MSL implement the same
+formula; conservative block bounds include the morphed height and a
+rounding margin. CPU-generated transition meshes use exact unmorphed
+atlas heights at their adjoining lattice. Therefore the planner disables
+morph for the entire selected mask when any replacement strip is required.
+This is a deliberate conservative limitation, not temporal snap
+continuity or a completed transition between two camera plans.
+
+`GeometryClipmapGpuRenderer::prepareMasked` is an owner-thread pre-pass
+operation. It lazily prepares transition colour/depth pipelines and
+publishes immutable transition VB/IB allocations into a bounded pool
+(the same slot count as the atlas pool), charged to the existing Device
+allocation budget. Exact unchanged meshes can reuse their buffers;
+a live CPU capture lease prevents replacing the mask identity, and
+GPU completion is required before releasing/reallocating buffers.
+Partial allocation remains fenced and unpublished. The draw method
+refuses a mask with missing transition buffers before encoding any
+lattice draws. Transition coordinates reconstruct exact integer world
+centimetres from two float parts before origin subtraction in GLSL/MSL.
+Both diagnostic colour and sun depth use the same immutable mesh.
+Renderer3D registers both callbacks only after preparation succeeds,
+so pre-pass allocation failure leaves fallback submission intact.
+A later GPU execution failure is still a diagnostic frame failure.
+Explicit shutdown must wait for capture release and GPU completion.
+Counters expose transition reserved bytes, successful uploads and draws.
+
+Native regression source extends geometry_clipmap_masked and
+geometry_clipmap_gpu_contract with corrected profile knots, exact area,
+corner/delta/budget refusal, pinned morph, immutable transition leases,
+allocation failure and colour/depth command parity. Independent JS
+oracle executed 400 triangle subdivision cases (2200 triangles, 1800
+inserted knots) and 360 profile correction-cap cases. This is mathematical
+verification, not compiled C++ or GPU execution. Native compilation,
+CTest and real GPU/visual acceptance remain NOT RUN.
+
+The default renderer and authoritative Earthworks/Caverns/collision
+state are unchanged. Remaining work includes production PBR/control
+maps, real camera/pass/receiver integration, simultaneous morph with
+CPU/GPU seam replacements, temporal snap continuity, and actual QA.
