@@ -44,7 +44,8 @@ Bounds bounds(const Patch& p, const ViewConfig& view, Node n) {
     const float s = p.profile.cellMetres;
     const float3 c = p.origin + p.axisU*((float(n.u)+half)*s)
                              + p.axisV*((float(n.v)+half)*s);
-    const double r = double(half)*s*1.4142135623730951 +
+    // Inflate for the accepted near-orthonormal frame tolerance.
+    const double r = double(half)*s*1.4142135623730951*1.001 +
                      p.profile.maxHeight + p.profile.maxDiameter;
     // Allow roundoff of render-origin-relative float centre arithmetic.
     const double pad = 8.0*std::numeric_limits<float>::epsilon()*
