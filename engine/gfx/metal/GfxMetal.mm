@@ -1808,6 +1808,7 @@ public:
             pd.supportIndirectCommandBuffers = YES;
         auto nativeColor = [&](PixelFormat format) {
             return format == PixelFormat::RGBA16F ? MTLPixelFormatRGBA16Float :
+                   format == PixelFormat::RGBA32F ? MTLPixelFormatRGBA32Float :
                    format == PixelFormat::RGBA8_sRGB ? MTLPixelFormatBGRA8Unorm_sRGB :
                    MTLPixelFormatBGRA8Unorm;
         };
@@ -1864,7 +1865,7 @@ public:
             device_.argumentBuffersSupport < MTLArgumentBuffersTier2) return;
         const auto& src = shader->source;
         // Surface G-buffer MRT model permutation (SurfaceGBuffer.h): conventional draws only.
-        if (pipeline.desc.colorAttachmentCount > 1 ||
+        if (pipeline.desc.colorAttachmentCount > 1 || pipeline.desc.colorFormat==PixelFormat::RGBA32F ||
             src.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos) return;
         if(src.find("#define DYNAMIC_GI 1")!=std::string::npos &&
            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos) return;
@@ -2734,8 +2735,10 @@ public:
                 t->dimension == TextureDimension::Texture3D)
                 return false;
             if (!wantDepth && t->fmt != PixelFormat::RGBA8 &&
-                t->fmt != PixelFormat::RGBA8_sRGB && t->fmt != PixelFormat::RGBA16F)
+                t->fmt != PixelFormat::RGBA8_sRGB && t->fmt != PixelFormat::RGBA16F &&
+                t->fmt != PixelFormat::RGBA32F)
                 return false;
+            if(!wantDepth&&t->fmt==PixelFormat::RGBA32F&&t->tex.sampleCount!=1)return false;
             width = std::max(1, int(t->tex.width) >> a.mipLevel);
             height = std::max(1, int(t->tex.height) >> a.mipLevel);
             return width > 0 && height > 0;
