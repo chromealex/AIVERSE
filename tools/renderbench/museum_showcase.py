@@ -709,12 +709,14 @@ def build(with_strata=True):
             for side in (-1, 1):
                 if (k + (side > 0)) % 2 and k != 2:
                     continue                                           # staggered, not mirrored
-                if name == "materials" and side > 0:
-                    continue                                           # that wall is wood-panelled
+                if name == "materials" and side > 0 and 14.0 < u < 20.0:
+                    continue                                           # wood-panelled section of that wall
                 arch.add(f"Hall_{name}_WallLed{k}{side}", box(0.04, y1 - y0, 0.02), M(arch, "led"),
                          to_world(u, fy + (y0 + y1) / 2, side * (ROOM_V - 0.012), th), yaw)
         if name == "materials":
-            arch.add("Hall_materials_WoodWall", veneer_wall(th, fy, ROOM_U0 + 0.4, u1 - 0.4, ROOM_V), M(arch, "veneer"))
+            # One feature section (owner 2026-11-30: wood only where it looks good, not whole walls): eight
+            # leaves opposite the sphere plinth, concrete with its LED slots continues on both sides.
+            arch.add("Hall_materials_WoodWall", veneer_wall(th, fy, 14.59, 19.41, ROOM_V), M(arch, "veneer"))
         if name not in ("light", "gi"):
             for v in (-1, 1):
                 lights.append(dict(position=to_world(17.0, fy + 2.0, v * (ROOM_V - 0.5), th), color=[1.0, 0.95, 0.88], radius=6.5, intensity=2.4))
