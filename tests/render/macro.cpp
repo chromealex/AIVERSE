@@ -15,7 +15,7 @@ using namespace aiverse::render::macro;
 static_assert(referenceDetailLevel(Representation::Aggregate)==DetailLevel::Base);
 static_assert(referenceDetailLevel(Representation::Point)==DetailLevel::Macro1);
 static_assert(referenceDetailLevel(Representation::Surfel)==DetailLevel::Macro2);
-static_assert(referenceDetailLevel(Representation::Mesh)==DetailLevel::Macro3);
+static_assert(referenceDetailLevel(Representation::Analytic)==DetailLevel::Macro3);
 static_assert(detailLevelName(DetailLevel::Macro1)=="macro1");
 static_assert(detailLevelName(DetailLevel::Macro2)=="macro2");
 static_assert(detailLevelName(DetailLevel::Macro3)=="macro3");
@@ -84,7 +84,7 @@ int main() {
     ViewPlan plan;
     const float scales[]{100,2000,6000,20000};
     const Representation modes[]{Representation::Aggregate,Representation::Point,
-                                 Representation::Surfel,Representation::Mesh};
+                                 Representation::Surfel,Representation::Analytic};
     for(size_t i=0;i<4;++i) {
         auto v=view(scales[i]);
         assert(planView(p,v,plan));
