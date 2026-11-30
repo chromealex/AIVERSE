@@ -53,11 +53,15 @@ int main(){
     p.appearance.strength=.6f;
     assert(packAnalyticGpu(p,{0,0,1},false,true,params));
     assert(params.appearance.detail[0]==.6f&&params.shape[2]==1&&params.view[3]==0);
+    assert(sizeof(params)==112&&params.pigment[0]==p.appearance.grainMix&&
+           params.pigment[1]==p.appearance.grainTint);
 
     AnalyticSample s;s.lattice=centre(p,-12,7);s.footprintCells=.001f;
     const auto a=intersectAnalyticGrains(p,s);
     assert(a.hit&&a.cellU==-12&&a.cellV==7&&near(a.rayCells,.4f));
     assert(near(a.normal.x,0)&&near(a.normal.y,0)&&near(a.normal.z,1));
+    assert(std::abs(a.localMetres.x)<1e-8f&&std::abs(a.localMetres.y)<1e-8f);
+    assert(near(a.localFootprintMetres,s.footprintCells*p.grain.cellMetres,1e-9f));
     const auto again=intersectAnalyticGrains(p,s);
     assert(again.rayCells==a.rayCells&&again.cellU==a.cellU&&again.cellV==a.cellV);
     s.footprintCells=.2f;
@@ -91,6 +95,9 @@ int main(){
     assert(!equivalentGpuMaterial(model,m,model,n));
     assert(gpuMaterialStateHash(model,m)!=gpuMaterialStateHash(model,n));
     assert(!equivalentGpuIcbPbrPipelineMaterial(m,m));
+    m.macro=p;n.macro=p;n.macro.appearance.grainTint=.9f;
+    assert(!equivalentGpuMaterial(model,m,model,n));
+    assert(gpuMaterialStateHash(model,m)!=gpuMaterialStateHash(model,n));
 
     const std::string original=shaders::kModelFS,originalMsl=shaders::kModelMSL;
     std::string fs=original,msl=originalMsl;
@@ -100,6 +107,10 @@ int main(){
     assert(fs.find("macroRotateNormal(n,shadowNormal,macroHit.normal)")!=std::string::npos);
     assert(fs.find("vec2 opticalUv = macroHit.uv;")!=std::string::npos);
     assert(fs.find("dynLight(macroHit.position")!=std::string::npos);
+    assert(fs.find("vec4 macro_pigment;")!=std::string::npos);
+    assert(fs.find("base.rgb = macroGrainAlbedo(base.rgb,macroHit,")!=std::string::npos);
+    assert(msl.find("base.rgb = macroGrainAlbedo(base.rgb,macroHit,")!=std::string::npos);
+    assert(msl.find("float4 grain,shape,view,pigment;")!=std::string::npos);
     assert(msl.find("fragment MacroAnalyticOut fs_main(")!=std::string::npos);
     assert(msl.find("[[depth(any)]]")!=std::string::npos);
     assert(msl.find("macroOut.depth = macroDepth")!=std::string::npos);
