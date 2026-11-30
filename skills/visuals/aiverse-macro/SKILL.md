@@ -134,8 +134,9 @@ Stage 14: granular materials may prepare the same normal-derived chart
 as normal-only materials. Use intersectCompositeRelief and
 MacroCompositeShaders.h (PBR mode 4). Anchor each deterministic grain at
 the footprint-filtered substrate height; clamp its radius to the total
-signed displacement budget. Traverse the swept positive ray rectangle
-expanded by the grain radius, at most 64 candidate cells. Select the
+signed displacement budget. Bound the swept positive ray by min(total cap,
+faded substrate bound + visible grain height), then expand the rectangle
+by the grain radius, at most 64 candidate cells. Select the
 nearest complete positive hit, never add depth. Incomplete substrate
 trace uses base; incomplete grain search uses complete substrate.
 Only grain winners apply grain-local pigment and ellipsoid normal
