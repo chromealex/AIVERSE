@@ -77,7 +77,7 @@ inline ScreenDemandProjection projectScreenDemand(const mat4& clipFromLocal,
 struct ScreenTileRasterView {
     ScreenTile tile{};
     uint32_t rasterWidth=0,rasterHeight=0;
-    float4 scaleBias{}; // clip x *= x, y *= y, then add z*w and w*w respectively
+    float4 scaleBias{}; // xy = clip scales, zw = biases multiplied by clip.w
 };
 inline bool makeScreenTileRasterView(const ScreenGrid& grid,const ScreenTile& tile,
                                       ScreenTileRasterView& out) {
@@ -98,15 +98,16 @@ inline float4 tileRasterClip(const ScreenTileRasterView& view,float4 clip) noexc
 }
 
 constexpr uint32_t maxScreenDemandVisits=262144;
+constexpr uint32_t maxScreenDemandRegions=65536;
 struct ScreenDemandStats {
     uint32_t projected=0,outside=0,invalid=0,uniqueTiles=0,visitedTiles=0;
     uint32_t skippedRegions=0;
-    bool truncated=false;
+    bool truncated=false,regionBudgetLimited=false;
 };
 
 // Frame-local sparse collector. Duplicate rectangles merge directly by
 // tile identity, without appending one demand per primitive/tile overlap.
-// Bound BOTH unique entries and attempted tile visits; on exhaustion
+// Bound projected regions, unique entries and attempted tile visits; on exhaustion
 // skip a whole new region when its visit count cannot fit. Never claim
 // this partial plan represents all visible surfaces.
 class ScreenDemandCollector {
@@ -127,6 +128,9 @@ public:
     bool add(const mat4& clipFromLocal,float3 lo,float3 hi,bool zeroToOne,
              uint32_t priority,uint32_t rate) {
         if(!active()||(rate!=2&&rate!=4))return false;
+        if(stats_.projected+stats_.outside+stats_.invalid>=maxScreenDemandRegions){
+            stats_.regionBudgetLimited=stats_.truncated=true;return true;
+        }
         ScreenDemandRect r;
         const auto projection=projectScreenDemand(clipFromLocal,lo,hi,width_,height_,zeroToOne,r);
         if(projection==ScreenDemandProjection::Invalid){++stats_.invalid;stats_.truncated=true;return false;}
