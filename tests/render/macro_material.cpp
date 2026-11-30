@@ -2,7 +2,8 @@
 #undef NDEBUG
 #endif
 #include "engine/render/Macro.h"
-#include "engine/render/MacroMaterial.h"
+#include "engine/render/MacroNormalBake.h"
+#include "engine/render/MacroReliefGpu.h"
 #include "engine/render/ModelMerge.h"
 #include <algorithm>
 #include <cassert>
@@ -135,12 +136,76 @@ int main(){
     assert(appearance.appearance.maxOctaves==20);
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":1.1}})"),-1,appearance));
 
+    // Derived RG16 chart: zero is exactly representable and all physical
+    // values round trip within half a quantization step.
+    const float bound=.002f;
+    assert(encodeDerivedRelief(0,bound)==32768);
+    assert(decodeDerivedRelief(128,0,bound)==0);
+    assert(encodeDerivedRelief(-bound,bound)==1&&encodeDerivedRelief(bound,bound)==65535);
+    for(int i=-1000;i<=1000;++i){
+        const float h=bound*float(i)/1000.f;
+        const auto code=encodeDerivedRelief(h,bound);
+        assert(std::abs(decodeDerivedRelief(uint8_t(code>>8),uint8_t(code),bound)-h)<=bound/32767.f*.501f+1e-10f);
+    }
+
+    Model bakedModel;
+    bakedModel.images.resize(1);
+    bakedModel.images[0].width=32;bakedModel.images[0].height=16;
+    bakedModel.images[0].rgba=rgba;
+    Material baked;baked.normalTex=0;baked.macro.mode=MaterialMode::Normal;
+    baked.macro.tileMetresU=.32f;baked.macro.tileMetresV=.16f;
+    baked.macro.maxDisplacementMetres=.02f;
+    NormalHeightTile reference;
+    assert(prepareMaterialRelief(bakedModel,baked,reference));
+    std::string bakeError;
+    assert(prepareNormalReliefImage(bakedModel,baked,&bakeError)&&bakeError.empty());
+    assert(baked.macro.heightTex==-1&&baked.macroDerivedHeightTex==1&&bakedModel.images.size()==2);
+    const auto& derived=bakedModel.images[1];
+    assert(derived.nearest&&derived.repeat&&!derived.preserveAlphaCoverage);
+    assert(!derived.textureCache&&!derived.borrowedTexture&&derived.textureKey.empty()&&derived.macroNormalRelief);
+    assert(derivedMacroReliefMatches(derived,bakedModel.images[0],baked));
+    for(size_t i=0;i<reference.heights.size();++i)
+        assert(std::abs(decodeDerivedRelief(derived.rgba[i*4],derived.rgba[i*4+1],baked.macro.maxDisplacementMetres)-
+               reference.heights[i])<=baked.macro.maxDisplacementMetres/32767.f*.501f+1e-9f);
+    Material copy=baked;copy.macroDerivedHeightTex=-1;
+    assert(prepareNormalReliefImage(bakedModel,copy)&&copy.macroDerivedHeightTex==1&&bakedModel.images.size()==2);
+    copy.normalScale=.5f;
+    assert(prepareNormalReliefImage(bakedModel,copy)&&copy.macroDerivedHeightTex==2&&bakedModel.images.size()==3);
+    assert(!derivedMacroReliefMatches(bakedModel.images[1],bakedModel.images[0],copy));
+    auto& normalSource=bakedModel.images[0];
+    normalSource.tex={201};bakedModel.images[1].tex={202};
+    assert(resolvedHeightReliefTexture(bakedModel,baked).id==202);
+    const auto savedGeneration=normalSource.sourcePixelGeneration;
+    normalSource.sharedRgba.reset(); // normal upload can evict CPU pixels
+    assert(normalSource.sourcePixelGeneration.expired());
+    assert(resolvedHeightReliefTexture(bakedModel,baked).id==202);
+    normalSource.sharedRgba=std::make_shared<const std::vector<uint8_t>>(rgba);
+    normalSource.sourcePixelGeneration=normalSource.sharedRgba;
+    assert(!sameImagePixelGeneration(savedGeneration,normalSource.sourcePixelGeneration));
+    assert(!resolvedHeightReliefTexture(bakedModel,baked).valid());
+    normalSource.sourcePixelGeneration=savedGeneration;
+    auto stale=baked;stale.macro.maxDisplacementMetres*=.5f;
+    assert(!resolvedHeightReliefTexture(bakedModel,stale).valid());
+    stale=baked;setImportedMaterialImage(stale,&Material::normalTex,-1);
+    assert(stale.macroDerivedHeightTex==-1);
+    stale=baked;stale.macro.maxDetail=1;
+    assert(!heightReliefMaterialEnabled(stale));
+    assert(!prepareNormalReliefImage(bakedModel,stale,&bakeError)&&!bakeError.empty());
+
     std::vector<std::string> warnings;
     auto model=importMaterial(R"({"normalTexture":{"index":0},"extras":{"aiverseMacro":{"version":1,"mode":"normal","tileMetres":[0.2,0.2]}}})",warnings);
     assert(model&&model->materials[0].macro.mode==MaterialMode::Normal);
     assert(prepareMaterialRelief(*model,model->materials[0],result)&&!result.explicitHeight);
+    const auto& importedNormal=model->materials[0];
+    assert(importedNormal.macro.heightTex==-1&&importedNormal.macroDerivedHeightTex>=0);
+    const auto& importedRelief=model->images[size_t(importedNormal.macroDerivedHeightTex)];
+    assert(importedRelief.macroNormalRelief&&importedRelief.rgba.size()==16);
+    for(size_t i=0;i<importedRelief.rgba.size();i+=4)
+        assert(decodeDerivedRelief(importedRelief.rgba[i],importedRelief.rgba[i+1],
+            importedNormal.macro.maxDisplacementMetres)==0);
     model=importMaterial(R"({"normalTexture":{"index":0},"extras":{"aiverseMacro":{"version":1,"mode":"normalHeight","tileMetres":[0.2,0.2],"heightTexture":{"index":1}}}})",warnings);
     assert(model&&model->materials[0].macro.mode==MaterialMode::NormalHeight);
+    assert(model->materials[0].macroDerivedHeightTex==-1);
     assert(prepareMaterialRelief(*model,model->materials[0],result)&&result.explicitHeight);
     assert(near(result.heights[0],model->materials[0].macro.maxDisplacementMetres));
     assert(mergeStaticPrimitives(*model,{}).reason=="MACRO surface identity");
