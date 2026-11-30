@@ -1,7 +1,8 @@
 // Diagnostic Renderer3D adapter using existing opaque and sun-shadow hooks.
-// It does not switch WorldScene terrain ownership, implement PBR receiving,
-// capture replay, GI or RT parity. A host must explicitly provide a safe
-// heightfield-only test scene and the matching main-pass target format.
+// Optional direct-array PBR uses the canonical sun shadow receiver. It
+// does not switch WorldScene terrain ownership or provide all GI/RT,
+// motion, spot-shadow or capture replay parity. Host must explicitly
+// certify its diagnostic scope and matching main-pass format.
 #pragma once
 #include "engine/render/GeometryClipmapGpuRenderer.h"
 #include "engine/render/Renderer3D.h"
