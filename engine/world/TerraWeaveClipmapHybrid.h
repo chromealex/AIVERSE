@@ -42,7 +42,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
         TerraWeaveClipmapDiagnosticScope scope={},
         render::GeometryClipmapRouteSettings settings={},
         TerrainPatchRenderOriginCm origin={},
-        gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8) {
+        gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8,
+        const render::TerrainControlPbrLease& material={}) {
     const auto fallback=[&] {
         terrain.draw(renderer,origin);
         return TerraWeaveClipmapDiagnosticResult::Fallback;
@@ -66,7 +67,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
     // at this barrier. Never modify WorldScene's global replacement roster;
     // another LENS observer may still be using the original meshes.
     if(!render::submitGeometryClipmapDiagnostic(renderer,gpu,view,
-            {origin.x,origin.y,origin.z},mainPassFormat,true))
+            {origin.x,origin.y,origin.z},mainPassFormat,true,2.f,{0.28f,0.36f,0.19f},material))
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
@@ -132,7 +133,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         TerraWeaveClipmapDiagnosticScope scope={},
         render::GeometryClipmapMaskedSettings settings={},
         TerrainPatchRenderOriginCm origin={},
-        gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8) {
+        gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8,
+        const render::TerrainControlPbrLease& material={}) {
     const auto fallback=[&] {
         terrain.draw(renderer,origin);
         return TerraWeaveClipmapDiagnosticResult::Fallback;
@@ -156,7 +158,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         return fallback();
     const auto mask=std::make_shared<const render::GeometryClipmapMaskedPlan>(std::move(route));
     if(!render::submitGeometryClipmapMaskedDiagnostic(renderer,gpu,view,mask,
-            {origin.x,origin.y,origin.z},mainPassFormat,true))
+            {origin.x,origin.y,origin.z},mainPassFormat,true,{0.28f,0.36f,0.19f},material))
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision,scope.certifiedSurfaceGroup);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
@@ -171,12 +173,13 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveSparseMaskedClipmapDiagno
         TerraWeaveClipmapDiagnosticScope scope={},
         render::GeometryClipmapMaskedSettings settings={},
         TerrainPatchRenderOriginCm origin={},
-        gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8) {
+        gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8,
+        const render::TerrainControlPbrLease& material={}) {
     if(scope.diagnosticScene&&scope.exclusiveTerrainPresentation&&scope.opaqueAndSunOnly&&
        scope.sparseOccupancyComplete&&gpu&&gpu->owns(view)) {
         auto roster=extractTerraWeaveClipmapCoverage(terrain,authoring,view->window,stamp);
         if(roster)return drawTerraWeaveMaskedClipmapDiagnostic(terrain,renderer,gpu,view,
-            stamp,coverageVersion,*roster,scope,settings,origin,mainPassFormat);
+            stamp,coverageVersion,*roster,scope,settings,origin,mainPassFormat,material);
     }
     terrain.draw(renderer,origin);
     return TerraWeaveClipmapDiagnosticResult::Fallback;
