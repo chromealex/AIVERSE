@@ -40,7 +40,10 @@ struct TerrainControlFarBatch {
     std::vector<uint8_t> bytes;
     size_t examinedOverrides=0,histogramEntries=0;
 };
-inline int64_t terrainControlFarStride(uint32_t level){return int64_t(1)<<level;}
+inline int64_t terrainControlFarStride(uint32_t level){
+    if(level>=kTerrainControlFarMaxLevels)throw std::out_of_range("TerrainControl far level");
+    return int64_t(1)<<level;
+}
 inline int64_t terrainControlFarSpan(uint32_t level){return terrainControlFarStride(level)*kTerrainControlFarPageSide;}
 
 inline bool validTerrainControlFarWindow(const TerrainControlFarWindow& w,const TerrainControlMap& source) {
@@ -231,6 +234,11 @@ bool publishTerrainControlFarBatch(const TerrainControlMap& source,const Terrain
     if(batch.pages!=terrainControlFarChangedPages(source,batch.after,publication)||
        batch.bytes.size()!=batch.pages.size()*kTerrainControlFarPageTexels*4)
         throw std::invalid_argument("TerrainControl malformed far batch");
+    // Reject malformed externally supplied batches before the first upload.
+    for(size_t i=0;i<batch.bytes.size();i+=4) {
+        const auto word=terrain::terrainControlWord({batch.bytes[i],batch.bytes[i+1],batch.bytes[i+2],batch.bytes[i+3]});
+        terrain::validateTerrainControlWord(word,source.palette());
+    }
     try{
         for(size_t i=0;i<batch.pages.size();++i)
             if(!upload(batch.pages[i],std::span<const uint8_t>(batch.bytes).subspan(
