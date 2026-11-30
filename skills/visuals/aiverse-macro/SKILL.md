@@ -165,6 +165,16 @@ before display composite; keep original high-resolution depth. No second
 temporal history, no new mesh. This is not the local tiled Stage 15A producer;
 native scene and STRATA parity are unverified.
 
+Stage 15C1: use MacroScreenTiles.h to schedule sparse 32x32 viewport tile
+demands; merge duplicates, prioritize deterministically, clip edges, select
+whole 4x4 or 2x2 tiles within budgets. Demand is not actual visibility.
+Use makeTileScreenGrid and screenTileSampleId for the exact rate-specific
+global site identity, never tile-local sample IDs. GpuScreenEvaluator::
+dispatchResolveTile shares the existing lease/budget and compute pipeline
+(32-byte resolve params with rowPixels/viewportHeight). Keep original
+samples and masks for depth; no full-frame point storage. Actual
+Renderer3D/STRATA visibility producer and live composition remain pending.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
