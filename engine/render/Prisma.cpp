@@ -1915,6 +1915,7 @@ gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     viewDimensions_[viewId_] = {w, h};
     macroRasterSceneReady_=macroRasterSamplingActive()&&hdrFrame_&&
         macroRasterPlan_.renderWidth==uint32_t(w)&&macroRasterPlan_.renderHeight==uint32_t(h);
+    if(macroRasterSamplingActive()&&!macroRasterSceneReady_)macroRasterPlan_={};
     if (hdrFrame_) for (int i = 0; i < 3; ++i) {
         const float c = std::max(p.clearColor[i], 0.0f);
         p.clearColor[i] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
@@ -3754,7 +3755,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 put(box.px,1.f/float(outW),1.f/float(outH),flip,0);
                 put(box.p0,float(outW),float(outH),float(rasterPlan.samplesPerAxis),0);
                 draw(set,resolved,pipes_[kMacroBoxResolve],&box,sizeof box,{{0,src.tex}});
-                src=resolved;stats_.macroRasterResolved=dev.gpuHealthy();
+                if(dev.gpuHealthy()){src=resolved;stats_.macroRasterResolved=true;}
             }
         }
     }
