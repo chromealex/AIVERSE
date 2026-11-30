@@ -2,7 +2,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroSurface.h"
-#include "engine/render/MacroReliefRay.h"
+#include "engine/render/MacroComposite.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -127,6 +127,76 @@ int main(){
     // Explicit height shares the same geometry oracle, with its source contract.
     quadratic.mode=MaterialMode::NormalHeight;quadratic.heightTex=0;qt.explicitHeight=true;
     assert(intersectContinuousRelief(quadratic,qt,qr,rh)==ReliefRayStatus::Hit);
+    // Combined surface: one positive ray winner with the grain centre
+    // anchored to the same substrate, no sum of two independent hit depths.
+    MaterialProfile cp;cp.mode=MaterialMode::Granular;
+    cp.tileMetresU=cp.tileMetresV=.04f;
+    cp.grain.cellMetres=.001f;cp.grain.minDiameter=cp.grain.maxDiameter=.0008f;
+    cp.grain.minAspect=1;cp.grain.maxHeight=.0004f;cp.grain.seed=0x75ab82c4ULL;
+    cp.maxDisplacementMetres=.002f;
+    NormalHeightTile ct;ct.width=ct.height=4;
+    ct.heights.assign(16,.0008f);ct.normals.resize(16,{0,0,1});
+    const auto seed=appearanceSeed(cp.grain.seed,0);
+    const auto grainCentre=[&](int32_t u,int32_t v){
+        return float2{float(u)+.35f+.3f*analyticRandom(seed,u,v,1),
+                      float(v)+.35f+.3f*analyticRandom(seed,u,v,2)};
+    };
+    const auto g0=grainCentre(-2,3);
+    ReliefRay cr;
+    cr.u=double(g0.x)*cp.grain.cellMetres/cp.tileMetresU;
+    cr.v=double(g0.y)*cp.grain.cellMetres/cp.tileMetresV;
+    cr.footprintMetres=1e-6;
+    auto combined=intersectCompositeRelief(cp,ct,cr);
+    assert(combined.surface==CompositeSurface::Grain&&combined.substrateStatus==ReliefRayStatus::Hit);
+    assert(combined.grain.cellU==-2&&combined.grain.cellV==3);
+    assert(std::abs(combined.rayMetres-.0012)<1e-7);
+    assert(std::abs(combined.substrate.rayMetres-.0008)<1e-7);
+    assert(near(combined.grain.normal.z,1.f));
+    ct.heights.assign(16,-.0002f);
+    combined=intersectCompositeRelief(cp,ct,cr);
+    assert(combined.surface==CompositeSurface::Grain&&combined.substrateStatus==ReliefRayStatus::Miss);
+    assert(std::abs(combined.rayMetres-.0002)<1e-7);
+    ct.heights.assign(16,.0019f);
+    combined=intersectCompositeRelief(cp,ct,cr);
+    assert(combined.surface==CompositeSurface::Grain&&std::abs(combined.rayMetres-.002)<1e-7);
+    ct.heights.assign(16,cp.maxDisplacementMetres);
+    combined=intersectCompositeRelief(cp,ct,cr);
+    assert(combined.surface==CompositeSurface::Substrate);
+    ct.heights.assign(16,0.f);
+    combined=intersectCompositeRelief(cp,ct,cr);
+    AnalyticSample flatGrain;flatGrain.lattice=g0;flatGrain.footprintCells=.001f;
+    const auto flatHit=intersectAnalyticGrains(cp,flatGrain);
+    assert(combined.surface==CompositeSurface::Grain&&flatHit.hit&&
+           combined.grain.cellU==flatHit.cellU&&combined.grain.cellV==flatHit.cellV);
+    assert(std::abs(combined.rayMetres-double(flatHit.rayCells)*cp.grain.cellMetres)<1e-7);
+
+    // A tall substrate and oblique ray can hit grains beyond the former
+    // 3x3 neighbourhood. The swept interval still finds the exact apex.
+    cp.maxDisplacementMetres=.01f;ct.heights.assign(16,.006f);
+    const auto farGrain=grainCentre(8,3);
+    cr.toward={.6f,0,.8f};
+    cr.u=(double(farGrain.x)*cp.grain.cellMetres-.6*.0064/.8)/cp.tileMetresU;
+    cr.v=double(farGrain.y)*cp.grain.cellMetres/cp.tileMetresV;
+    combined=intersectCompositeRelief(cp,ct,cr);
+    assert(combined.surface==CompositeSurface::Grain&&combined.grain.cellU==8&&combined.grain.cellV==3);
+    assert(std::abs(combined.rayMetres-.008)<1e-7&&!combined.grainBudgetLimited);
+    auto noGrains=cp;noGrains.density=0;
+    assert(intersectCompositeRelief(noGrains,ct,cr).surface==CompositeSurface::Substrate);
+    auto macro2=cp;macro2.maxDetail=2;
+    assert(intersectCompositeRelief(macro2,ct,cr).surface==CompositeSurface::Substrate);
+    cp.maxDisplacementMetres=.2f;
+    combined=intersectCompositeRelief(cp,ct,cr);
+    assert(combined.surface==CompositeSurface::Substrate&&combined.grainBudgetLimited);
+    cr.maxCells=1;
+    combined=intersectCompositeRelief(cp,ct,cr);
+    assert(combined.surface==CompositeSurface::Base&&combined.substrateStatus==ReliefRayStatus::BudgetLimited);
+    cr.maxCells=64;cr.footprintMetres=-1;
+    assert(intersectCompositeRelief(cp,ct,cr).substrateStatus==ReliefRayStatus::Invalid);
+
+    GrainCandidateWindow win;
+    assert(compositeGrainWindow({.2f,.7f},{-3.1f,2.4f},win));
+    assert(win.minU==-4&&win.maxU==0&&win.minV==0&&win.maxV==3);
+    assert(!compositeGrainWindow({.5f,.5f},{64,64},win));
     Patch p=patch(55,4,0);
     assert(configureReliefPatch(profile,tile,p));
     assert(near(p.profile.cellMetres,.01f));
