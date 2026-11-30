@@ -51,8 +51,9 @@ inline bool equivalentGpuMaterial(const Model& ma, const Material& a,
     for(auto slot:{&Material::baseTex,&Material::mrTex,&Material::normalTex,
                    &Material::occlusionTex,&Material::emissiveTex,&Material::teamTex})
         if(resolvedMaterialTexture(ma,a,slot)!=resolvedMaterialTexture(mb,b,slot))return false;
-    if(!macro::equivalentHeightReliefProfile(a.macro,b.macro)||
-       macro::resolvedHeightReliefTexture(ma,a)!=macro::resolvedHeightReliefTexture(mb,b))return false;
+    const bool reliefA=macro::heightReliefMaterialEnabled(a),reliefB=macro::heightReliefMaterialEnabled(b);
+    if(reliefA!=reliefB||(reliefA&&(!macro::equivalentHeightReliefProfile(a.macro,b.macro)||
+       macro::resolvedHeightReliefTexture(ma,a)!=macro::resolvedHeightReliefTexture(mb,b))))return false;
     // A reduced VT base image can have a different full-resolution R8 mask.
     if(resolvedMaterialAlphaCoverage(ma,a)!=resolvedMaterialAlphaCoverage(mb,b))return false;
     if(a.shaderGraph)
@@ -95,9 +96,9 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
         for(float v:{g.cellMetres,g.minDiameter,g.maxDiameter,g.maxHeight,g.minAspect,
                      p.density,p.tileMetresU,p.tileMetresV,p.maxDisplacementMetres})f(v);
     }
-    if(macro::heightReliefProfileEnabled(m.macro)){
+    if(macro::heightReliefMaterialEnabled(m)){
         const auto& p=m.macro;
-        u(0x4d4143524f484754ULL);u(p.maxDetail);
+        u(0x4d4143524f484754ULL);u(p.maxDetail);u(uint8_t(p.mode));
         f(p.tileMetresU);f(p.tileMetresV);f(p.maxDisplacementMetres);
         u(macro::resolvedHeightReliefTexture(model,m).id);
     }
@@ -147,7 +148,7 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
 // The normal-texture presence affects the NORMAL_MAP shader permutation.
 inline bool equivalentGpuIcbPbrPipelineMaterial(const Material& a,
                                                 const Material& b) {
-    return !macro::fusedMacroEnabled(a.macro) && !macro::fusedMacroEnabled(b.macro) &&
+    return !macro::fusedMacroMaterialEnabled(a) && !macro::fusedMacroMaterialEnabled(b) &&
            !a.shaderGraph && !b.shaderGraph &&
            a.alpha == AlphaMode::Opaque && b.alpha == AlphaMode::Opaque &&
            !a.transparent && !b.transparent &&
