@@ -4604,3 +4604,19 @@ Report (`PrismaStats`, renderbench `rtReflections`): `glass`, `hitAo`, `lumaLigh
 
 Captures: `tools/renderbench/rt_reflections.command "" glass` / `"" quality`, `RT_QUALITY=ultra RT_GLASS=1
 RT_HIT_AO=1 ...` on any scene. Details, tests and limits: `docs/handoffs/rt-shading-complete-2026-11-29.md`.
+
+## MACRO integer raster sampling (Stage 15B, experimental)
+
+`Prisma::setMacroRasterSampling(2 or 4, sampleBudget)` or
+`AIVERSE_MACRO_SSAA=2/4` (when the native request is zero) opt into
+whole-view integer supersampling. Default is native size. The existing
+`renderSizeForOutput` / `beginScene` / `resolvePrisma` path owns all
+colour/depth targets and final exact linear HDR box resolve. The request
+is bounded by 8192 per axis and 16 Mi raster sites, with lower-rate
+fallback; this does not bound total frame memory. Only compatible High/HDR
+Metal/Vulkan/GL33 views are admitted; temporal/upscale or conflicting
+scene/depth effects take priority. Legacy screen-lighting temporal blend
+is disabled only while this raster mode is selected. Full-resolution
+scene depth is retained, never averaged into the output attachment.
+See [MACRO Stage 15B](macro.md#stage-15b--first-whole-view-raster-sampling-baseline).
+Local tile integration, native rendering and visual acceptance remain open.
