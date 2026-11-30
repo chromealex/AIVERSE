@@ -239,6 +239,8 @@ void Renderer3D::shutdown() {
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
+    if(!macroTileScratch_.shutdown(*dev_))
+        throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
     // Successful full-device idle is required when shader cache generations
     // are still pending. Failed completion cannot silently discard them.
     if(programRetirement_ && !programRetirement_->drain())
@@ -626,7 +628,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
     macroTileDemandCollector_.clear(); // never carry another view's demands
-    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
@@ -679,7 +681,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();
-    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
@@ -1004,6 +1006,8 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addBuffer(sceneSelectionTriangle_);
     addBuffer(blitVB_);
     addBuffer(indirectCommands_);
+    macroTileScratch_.enumerate([&](gfx::TextureHandle h){addTexture(h,nullptr);},
+                                [&](gfx::BufferHandle h){addBuffer(h);});
     out.pendingMotionKnownBytes=motionRetirementStats().knownPendingBytes;
     // Add each mutually exclusive owner exactly once. These owners allocate
     // RHI handles directly; they never include external Model/Material
@@ -2279,9 +2283,62 @@ float4 Renderer3D::drawCallDebugColor(uint32_t drawId) {
     return {r + .17f, g + .17f, b + .17f, 1.0f};
 }
 
+bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
+    if(!dev_||!gpuDeviceLease_.validFor(*dev_)||macroOpaqueTilePass_||
+       !maxJobs||maxJobs>macro::maxTileScratchSlots||
+       !dev_->supportsCompute()||!dev_->supportsRenderTargetPasses()||
+       !dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
+    const auto backend=dev_->info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+    return setMacroOpaqueTilePass(sampleBudget,maxJobs,[this](gfx::Device&,const MacroOpaqueTileContext& ctx){
+        runMacroLocalTiles(ctx);
+    });
+}
+
+void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
+    macroLocalTileStats_.planned=uint32_t(ctx.plan.tiles.size());
+    uint64_t drawCost=0;
+    if(!dev_||ctx.viewEpoch!=macroTileActiveViewEpoch_||
+       dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
+       !macro::selectedOpaqueReplayCost(*dev_,ctx.selectedCommands,drawCost)||
+       !std::all_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
+                    [this](const auto& c){return canBindMacroTileModel(c);})){
+        macroLocalTileStats_.unsupportedScene=true;return;
+    }
+    if(!macroTileScratch_.init(*dev_,gpuDeviceLease_)){
+        macroLocalTileStats_.scratchUnavailable=macroLocalTileStats_.planned;return;
+    }
+    uint64_t sites=0;
+    for(const auto& t:ctx.plan.tiles)sites+=2*t.sampleCount()+t.pixelCount();
+    macro::TileReplayBudget raster{sites,3u*macroLocalTileStats_.planned};
+    macro::GpuScreenBudget compute{sites,3u*macroLocalTileStats_.planned};
+    macro::SelectedOpaqueReplayBudget draws{65536,true};
+    for(const auto& tile:ctx.plan.tiles){
+        if(drawCost>draws.remainingDraws/3u||!dev_->gpuHealthy())break;
+        macro::ScreenGrid grid;
+        if(!macro::makeTileScreenGrid(ctx.plan.width,ctx.plan.height,tile.samplesPerAxis,
+                                     ctx.clipDepthZeroToOne,grid)){++macroLocalTileStats_.failed;break;}
+        const auto* scratch=macroTileScratch_.acquire(*dev_,grid,tile);
+        if(!scratch){++macroLocalTileStats_.scratchUnavailable;continue;}
+        const macro::TileCaptureKey key{ctx.fence,ctx.viewEpoch,grid.width,grid.height,tile.id,tile.samplesPerAxis};
+        const bool ok=macro::replaySelectedMacroTile(*dev_,macroTileScratch_.evaluator(),grid,tile,key,
+            ctx.sceneColor,ctx.sceneDepth,*scratch,ctx.sceneClear,raster,compute,draws,ctx.selectedCommands,
+            [this](gfx::Device&,const macro::TileReplayContext& pass,const macro::SelectedOpaqueCommand& command){
+                return bindMacroTileModel(pass,command);
+            });
+        if(!ok){++macroLocalTileStats_.failed;break;}
+        ++macroLocalTileStats_.encoded;
+    }
+    macroLocalTileStats_.drawAttempts=65536-draws.remainingDraws;
+}
+
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
+    // Explicit experiment only; the default rendering route is unchanged.
+    if(!macroOpaqueTilePass_&&post&&post->active())
+        if(const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
+            enableMacroLocalTiles();
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
     syncPersistentModels();
