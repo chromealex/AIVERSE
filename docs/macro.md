@@ -736,8 +736,10 @@ in the ellipsoid equation. Grain axes remain aligned to the original
 chart, not tilted by the local slope. Use the closest positive hit of
 the union; never add two independently resolved depths.
 
-The swept projected ray interval (up to the displacement cap) expanded
-by half a grain cell supplies a conservative candidate rectangle. Reject
+The swept projected ray interval uses the smaller of the displacement cap
+and the sum of the footprint-filtered substrate bound and the visible grain
+height. Expanded by half a grain cell it supplies a conservative candidate
+rectangle; a fully faded substrate no longer consumes the grain budget. Reject
 windows exceeding 64 grain candidates before evaluation. The continuous
 height trace retains its separate 64-cell budget. An incomplete substrate
 trace returns base coverage; an incomplete grain search retains the
