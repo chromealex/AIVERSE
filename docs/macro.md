@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 04 CPU reference and normal-first material import, in progress. This is not a production renderer.
+Status: Stage 05 CPU scene planning and surface geometry candidates, in progress. This is not a production renderer.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -243,6 +243,42 @@ scene-wide budgets, view transitions, GPU generation, residual normal
 shading/coverage, Studio/MCP and real device verification. The current
 stage implements CPU APIs and import data, not a visible renderer.
 
+## Stage 05: shared scene planning and CPU surface candidates
+
+`planScene(span<ScenePatch>, ViewConfig, ScenePlan)` applies one view's node,
+terminal-region and explicit-cell budgets to the entire submitted set. It
+validates at most 65,536 roots and sorts their conservative near bounds, with
+canonical ID/cell/seed tie breaking. It reuses the bounded quadtree reference
+per root; this is nearest-root-first, not globally optimal child selection.
+Unready, disabled or budget-exhausted roots have implicit base coverage and
+consume no terminal-region slot. PatchSelection maps each original input to its
+range of regions and statistics; the base renderer never drops such a patch.
+A scene plan is metadata only; it cannot authorize replacing the base draw.
+
+`MacroSurface.h/.cpp` adds pure CPU geometry generation:
+- configureReliefPatch: regular square grid with metric pitch equal to the
+  smaller physical normal-texel spacing. Normal/normalHeight use grid cells,
+  not randomized grains. The caller constructs the canonical surface chart
+  with that pitch. GrainProfile in this case is only a cell-count proxy.
+- SurfaceUv: post-transform periodic UV origin and derivatives supplied by
+  the chart owner. The metric check permits rotation/reflection but rejects
+  scale mismatch and skew. The owner must use coherent UV mapping at seams.
+- buildReliefMesh: actual indexed Macro3 relief mesh data with signed height,
+  geometry normal, original tangent normal, and repeat-rebased UV. Vertices
+  share exact same-resolution boundary samples within a patch; repartition
+  requires coherent chart coordinates. Winding is outward after mapping
+  through surfaceToWorld. Coarser normal relief tiers are still base fallback.
+- buildGranularRegion: actual explicit candidate records for macro1..3, stable
+  density, seed and texture UV sampled at the grain centre; height and normal
+  come from the normal/height tile. No per-grain ECS state.
+- SurfaceBudget bounds per-call vertices, indices and candidate cells before
+  allocation; the caller must decrement one additional geometry budget over
+  all expansions in a view. Failure leaves output unchanged.
+
+No RHI buffer creation, draw submission, arbitrary curved-chart extraction,
+residual normal shading, mixed-resolution stitching or GPU transition parity
+yet. Do not remove the ordinary base draw using these CPU candidates.
+
 ## Owners and milestones
 
 - MACRO: read-only material microgeometry, virtual page selection, render
@@ -265,11 +301,16 @@ mobile/web fallback, examples, real device captures and performance evidence.
 
 ## Verification
 
-Focused CTest: `macro_reference`. On macOS reuse a compatible build directory
+Focused CTests: `macro_reference`, `macro_material`, `macro_scene`. On macOS reuse a compatible build directory
 on KINGSTON; configure the branch with tests enabled, then:
 ```sh
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --target aiverse_macro_tests --config Release
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_reference$' --output-on-failure
+cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests --config Release
+ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene) --output-on-failure
+python3 tools/skills/catalog.py check
+```
+The branch is not ready for main; no GPU/backend/frame or merged-tree gate has run.
+See docs/features/macro-microgeometry.json for evidence status.
+ --output-on-failure
 python3 tools/skills/catalog.py check
 ```
 The branch is not ready for main; no GPU/backend/frame or merged-tree gate has run.
