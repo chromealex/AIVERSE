@@ -231,7 +231,12 @@ inline GeometryClipmapDisplacementLease prepareGeometryClipmapDisplacement(
 inline bool combineGeometryClipmapDisplacement(GeometryClipmapHeightBatch& batch,
         const GeometryClipmapDisplacement& displacement) {
     const auto& plan=batch.after.plan;
-    if(plan!=displacement.plan)return false;
+    const auto material=displacement.material.lock();
+    if(plan!=displacement.plan||!material||!material->atlas||!material->atlas->window.source||
+       !displacement.assets||displacement.assets->materialAssets!=material->assets||
+       displacement.terrainTileSpanCm<=0||displacement.terrainTileSpanCm>409600||
+       material->atlas->window.stamp!=material->atlas->window.source->stamp()||
+       !terrainControlPbrMatches(material,material->renderOrigin,displacement.observerId))return false;
     const uint32_t n=4*plan.quarterCells+1;
     const size_t count=size_t(n)*n*plan.count;
     if(displacement.metres.size()!=count||batch.metres.size()!=count||
@@ -244,6 +249,22 @@ inline bool combineGeometryClipmapDisplacement(GeometryClipmapHeightBatch& batch
     for(size_t i=0;i<count;++i)
         if(!std::isfinite(displacement.metres[i])||std::abs(displacement.metres[i])>displacement.maxOffsetMetres||
            !std::isfinite(batch.metres[i]+displacement.metres[i]))return false;
+    // Bounds alone do not certify seams. Check the actual physical texel
+    // associated with each boundary lattice vertex before any mutation.
+    TerrainDisplacementSettings pins;
+    pins.terrainTileSpanCm=displacement.terrainTileSpanCm;pins.seamFadeCells=1;
+    const auto& near=material->atlas->window;
+    for(uint32_t level=0;level<plan.count;++level) {
+        const auto& l=plan.levels[level];
+        for(uint32_t z=0;z<n;++z)for(uint32_t x=0;x<n;++x){
+            const int64_t wx=l.originXcm+x*l.spacingCm,wz=l.originZcm+z*l.spacingCm;
+            const auto tx=geometryClipmapHeightTexel(wx,l.spacingCm,n);
+            const auto tz=geometryClipmapHeightTexel(wz,l.spacingCm,n);
+            const auto delta=displacement.metres[(size_t(level)*n+tz)*n+tx];
+            if(delta!=0.f&&terrain_displacement_detail::pinnedWeight(plan,level,x,z,wx,wz,near,pins)<=0)
+                return false;
+        }
+    }
     for(size_t i=0;i<count;++i)if(displacement.metres[i]!=0.f)batch.metres[i]+=displacement.metres[i];
     return true;
 }
