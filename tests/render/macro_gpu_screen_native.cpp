@@ -30,6 +30,30 @@ bool equalRow(const float* a,const float* b) {
            std::abs(a[i]-b[i])>2e-5f*std::max(1.f,std::abs(b[i])))return false;
     return true;
 }
+// Vulkan caps one asynchronous buffer read at 64 KiB. Schedule bounded
+// ranges for the large exact-capture fixture, never a production readback.
+bool readFixtureBuffer(gfx::Device& dev,gfx::BufferHandle buffer,size_t size,
+                       std::vector<uint8_t>& bytes,bool& ready) {
+    if(dev.info().backend!=gfx::Backend::Vulkan)
+        return dev.readBufferAsync(buffer,size,[&bytes,&ready](std::vector<uint8_t> data){
+            bytes=std::move(data);ready=true;
+        });
+    constexpr size_t chunk=64u*1024u;
+    if(!size||size%4u||size>chunk*64u)return false;
+    bytes.resize(size);ready=false;
+    struct Pending {size_t remaining=0;bool valid=true;};
+    const auto pending=std::make_shared<Pending>();
+    pending->remaining=(size+chunk-1)/chunk;
+    for(size_t offset=0;offset<size;offset+=chunk){
+        const size_t count=std::min(chunk,size-offset);
+        if(!dev.readBufferRangeAsync(buffer,offset,count,[&bytes,&ready,pending,offset,count](std::vector<uint8_t> data){
+            if(data.size()!=count)pending->valid=false;
+            else std::memcpy(bytes.data()+offset,data.data(),count);
+            if(!--pending->remaining){if(!pending->valid)bytes.clear();ready=true;}
+        }))return false;
+    }
+    return true;
+}
 bool equalPoint(const GpuScreenPoint& a,const GpuScreenPoint& b) {
     return a.normalDetail[3]==b.normalDetail[3]&&
            equalRow(a.positionDepth,b.positionDepth)&&equalRow(a.normalDetail,b.normalDetail)&&
@@ -274,9 +298,7 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
             sceneRead=std::move(r);readyScene=true;
         }));
     }
-    assert(dev.readBufferAsync(samples,expected.size()*sizeof(expected[0]),[&](std::vector<uint8_t> bytes){
-        sampleBytes=std::move(bytes);readySamples=true;
-    }));
+    assert(readFixtureBuffer(dev,samples,expected.size()*sizeof(expected[0]),sampleBytes,readySamples));
     assert(dev.readBufferAsync(output,resolved.size()*sizeof(resolved[0]),[&](std::vector<uint8_t> bytes){
         pixelBytes=std::move(bytes);readyPixels=true;
     }));
