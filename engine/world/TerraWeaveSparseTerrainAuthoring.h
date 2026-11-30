@@ -58,6 +58,7 @@ public:
             throw std::invalid_argument("TerraWeave chunk size 16..4096m");
     }
     int32_t chunkSizeMetres() const{return chunkMetres_;}
+    const EarthworksLayer& heightSource()const noexcept{return ground_;}
     size_t chunkCount() const{return chunks_.size();}
     bool contains(world::Cell cell) const{return chunks_.contains(cell);}
     std::vector<world::Cell> chunks() const {
