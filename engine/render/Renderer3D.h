@@ -1119,7 +1119,19 @@ public:
     void bindLitFrame();
     // Custom material passes that share U1 and the sun shadow filter but
     // own U2 / texture slot 1 themselves. Call inside an active custom draw.
-    void bindCustomSunFrame() {uploadFrameUniforms(false);bindShadowMap(0);}
+    // Snapshot exact U1 for a replayable opaque source. Keep a fixed
+    // bounded byte buffer to avoid allocating a new frame uniform per draw.
+    struct CustomSunFrame {
+        std::array<uint8_t,4096> bytes{};
+        size_t size=0;
+        uint64_t fence=0;
+        gfx::TextureHandle shadow{};
+        bool hardwareCompare=false;
+    };
+    void bindCustomSunFrame(CustomSunFrame* snapshot=nullptr) {
+        uploadFrameUniforms(false,snapshot);bindShadowMap(0);
+    }
+    bool rebindCustomSunFrame(const CustomSunFrame& snapshot);
     // Opaque custom renderers (terrain): run first in the main pass, before meshes and models, so
     // translucent meshes (water) blend over them. Same lifetime rules as drawCustom.
     // Optional per-view native surface callbacks for LumaWeave:
@@ -1135,7 +1147,22 @@ public:
     void drawCustomSurfaceReceiver(CustomDraw fn) {
         customSurfaceReceiver_.push_back(std::move(fn));
     }
-    void drawCustomOpaque(CustomDraw fn) { customOpaque_.push_back(std::move(fn)); }
+    using CustomOpaqueRecord=std::function<bool(macro::SelectedOpaqueCommand)>;
+    using ReplayableCustomOpaqueDraw=std::function<bool(gfx::Device&,const CustomOpaqueRecord&)>;
+    using ReplayableCustomOpaqueBind=std::function<bool(
+        gfx::Device&,const macro::TileReplayContext&,const macro::SelectedOpaqueCommand&)>;
+    void drawCustomOpaque(CustomDraw fn) {customOpaque_.push_back({std::move(fn),{}, {}});}
+    // Same ordering and lifetime as drawCustomOpaque. Record only actual
+    // encoded index ranges. The binder must never draw or reselect LOD.
+    // Unknown custom draws still block the complete scene inventory.
+    bool drawCustomOpaqueReplayable(ReplayableCustomOpaqueDraw draw,ReplayableCustomOpaqueBind bind) {
+        if(!draw||!bind||modelSubmissionMainEncoded_||
+           customOpaque_.size()>=macro::maxSelectedOpaqueCommands)return false;
+        customOpaque_.push_back({{},std::move(draw),std::move(bind)});return true;
+    }
+    bool macroTileReplayRequested() const noexcept {
+        return bool(macroOpaqueTilePass_)&&!modelSubmissionMainEncoded_;
+    }
     // Optional rigid-model feedback. Animated/skinned/morphed model
     // primitives require a matching deformation pipeline and are excluded
     // until such a pipeline is registered. Callback supplies UV/material
@@ -2072,7 +2099,7 @@ private:
     int modelReflectionProbeSlot(int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
     bool reflectionProbesBound() const { return reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0; }
     void computeShadowMatrix(const Camera3D& cam, float aspect);
-    void uploadFrameUniforms(bool forShadow);
+    void uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot=nullptr);
     // trace tier (Renderer3DTrace.cpp)
     bool initTrace();
     void shutdownTrace();
@@ -2130,7 +2157,13 @@ private:
     bool beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
     void endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
     std::vector<CustomDraw> customMaterialReceiver_,customSurfaceReceiver_;
-    std::vector<CustomDraw> custom_, customOpaque_, customShadow_;
+    struct CustomOpaqueItem {
+        CustomDraw ordinary;
+        ReplayableCustomOpaqueDraw selected;
+        ReplayableCustomOpaqueBind bind;
+    };
+    std::vector<CustomDraw> custom_, customShadow_;
+    std::vector<CustomOpaqueItem> customOpaque_;
     std::vector<FeedbackCustomDraw> customFeedback_;
     VirtualTextureFeedbackScheduler feedbackScheduler_;
     gfx::VirtualTextureFeedbackPass* feedbackPass_ = nullptr; // non-owning
