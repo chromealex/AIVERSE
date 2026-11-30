@@ -1,9 +1,9 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 2, topology, camera plan, revisioned CPU height pages and checked
-RHI upload adapter implemented in source. Runtime shader draw, resource owner,
-control map and native acceptance are not implemented yet.
-The default terrain renderer is unchanged.
+Status: stage 3a, reusable GPU lattice, revisioned atlas pool, GLSL/MSL vertex
+height displacement, spatial morph and diagnostic opaque/sun depth
+callbacks authored. Native builds, real GPU acceptance and production
+material/coverage routing remain pending. The default terrain renderer is unchanged.
 
 ## Ownership
 
@@ -154,3 +154,77 @@ scheduler or actual vertex shader draw. Unsupported backends retain fallback.
 source coverage of shared pages, scrolling, negative coordinates, dirty edits,
 budget deferral, failure recovery, epoch reset, Earthworks interpolation and
 RHI descriptor validation. No compiled native or hardware GPU test yet.
+
+## Stage 3a: immutable GPU geometry and diagnostic rendering
+
+The existing RHI owns all graphics operations. No native backend calls and
+no new scene or physics authority. `GeometryClipmapGpuRenderer` creates one
+immutable Float2 lattice VB and five UInt32 IBs per world/configuration,
+once on the graphics owner thread inside a recording frame before passes.
+It charges their logical allocation to the existing Device shared
+GpuAllocationBudget. The same buffers are reused by all prepared views.
+The current diagnostic path issues one indexed draw per active ring.
+
+The bounded atlas pool (default 6, maximum 32 slots) allocates only when
+needed. `prepare(device, worldPages, observerId, plan, maxTexels)` returns
+an immutable `GeometryClipmapGpuLease` or no lease. Identical current
+observer/window/stamp can reuse a slot without writing. Otherwise the slot
+must have no outstanding CPU/capture leases AND its last GPU submission
+fence must have completed. Every upload attempt and draw records the
+actual Device GPU fence. A failed transfer invalidates the slot window.
+No CPU frame count, waits or forced eviction in prepare/draw. When there
+are no safe slots or the allocation/upload budget denies the operation,
+the caller must use its existing fallback. The host retains the atlas
+owner until all captures and submitted GPU work are complete.
+
+The resource lifetime API is explicit: initialize while recording but
+outside passes; prepare before passes; draw inside the host pass; shutdown
+between frames. `shutdown(device)` is nonblocking and refuses to destroy
+resources if any lease survives or the GPU fence is incomplete.
+`shutdown(device,true)` permits the existing idle barrier only at explicit
+shutdown. Failed partial initialization is not silently retried; call
+shutdown before reinitializing. A Device without a real GPU submission
+timeline, R32F/2D-array support or valid shaders/pipelines stays unsupported.
+The caller must keep the same world cache alive for the owner's lifetime.
+Settings/format changes use a separately retired owner, not a hot overwrite.
+
+`GeometryClipmapDrawData.h` defines the 128-byte GLSL std140/MSL uniform ABI.
+Keep X/Z in signed rebased integer centimetres through vertex addition, then
+convert to metres so shared seam positions agree. The texture addresses use
+global modulo origins and local integer lattice coordinates. Heights use
+nearest R32F texelFetch/read (no implicit mip filtering). The optional
+outer transition band blends to the exact planar triangles of the next
+coarser heightfield. Shared outer edge vertices coincide with coarse samples,
+and the coarse inner boundary is outside its own morph band. This is spatial
+geomorphing, not yet temporal snap-transition smoothing or velocity parity.
+
+`GeometryClipmapGpuShaders.h` supplies shared vertex code for both colour
+and depth-only variants, in GLSL and MSL. The diagnostic colour uses a
+geometric derivative normal and simple fixed light. It is not a production
+PBR shader. The requested colour target is RGBA8/RGBA8_sRGB/RGBA16F; current
+pipelines are single-sample. Depth-only uses the same geometry and a
+pass-specific VP. Real shader compilation, depth coverage, HDR display and
+native backend parity still need tests. No D3D/CPU shader fallback claimed.
+
+`GeometryClipmapRenderer3DBridge.h` registers opt-in diagnostic draws through
+existing Renderer3D::drawCustomOpaque and drawCustomShadow. The callbacks
+hold owner and atlas leases, and use the actual main/light matrices at
+execution. Call after beginScene, once the atlas is prepared, with the
+correct host rebase origin and main-pass target format. Use a dedicated
+heightfield-only diagnostic scene with no overlapping legacy terrain.
+Registration is not a GPU draw success signal. The bridge does not
+automatically disable existing terrain; it does not yet cover reflection,
+spot shadow, GI receivers, RT, motion vectors or production capture replay.
+Do not enable it as the default terrain renderer.
+
+Stage 3b must integrate real shared terrain material/light/shadow receiving,
+conservative bounds/culling, pass parity, temporal snap transitions and
+hybrid fallback with the existing scene owner. Preserve the authoritative
+Earthworks/collider residency and Caverns exact cut topology.
+
+CPU source tests: `geometry_clipmap_gpu_contract` is a mock-RHI contract
+test for buffer reuse, atlas upload, bounded fences/leases, failed transfers,
+main/depth uniform equality and explicit shutdown. It is NOT a hardware test.
+Independent JS integer seam/morph oracle ran 270 configurations and
+273240 boundary samples; all passed. Native C++/CTest, real GLSL/MSL
+compilation, renderer integration, visual/hardware acceptance: NOT RUN.
