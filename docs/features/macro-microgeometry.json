@@ -66,17 +66,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 08B: portable GPU appearance field and opt-in Renderer3D PBR colour permutation in progress; live point depth/visibility/resolve remains pending.",
+      "note": "Stage 08B portable GLSL/MSL procedural albedo shader, exact U6 ABI, existing Renderer3D main opaque PBR binding and fallback committed. Point visibility/actual depth resolve, material presets and verification pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Meshless points sample existing unlit linear material, then add stable metric procedural detail beyond source texel resolution. Never use shaded screen colour as albedo or camera/pixel-dependent random keys.",
+      "note": "No added geometry or texture authority. Existing PBR linear albedo refined with stable metric UV bands; separate shader key, appearance-aware material grouping, ICB excluded. Actual LOD/STRATA ownership unchanged.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "AppearanceProfile and evaluateAppearance CPU oracle use stable material/domain seed, canonical metric coordinates, projected footprint, mask and detail tier. Native compilation and shader parity pending.",
+      "note": "AppearanceGpuParams, portable hash/seed, packAppearanceGpu, injectAppearanceShaders, and Renderer3D opt-in colour variant committed. Native and shader verification pending.",
       "evidence": []
     },
     "skill": {
@@ -136,17 +136,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Added macro_appearance test source for determinism, scale/footprint fading, continuity, precision, bounded colour and statistical mean; material parser fixture extended. No tests run.",
+      "note": "macro_appearance_shaders fixture covers ABI, disabled equality, material grouping, transactional source injection and regular/MRT shader permutations. Optional glslang compilation. No executable tests run.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 08A handoff records source and limitations; no acceptance claim.",
+      "note": "Stage 08B source/test/manifest handoff added; acceptance pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 08A colour frequency/refinement contract documented; default off, procedural field is synthetic, not true recovered microstructure.",
+      "note": "Stage 08B fused PBR colour contract, precision and backend/route limits documented; verification command section repaired.",
       "evidence": []
     },
     "publishing": {
