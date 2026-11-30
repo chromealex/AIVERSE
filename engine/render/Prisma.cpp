@@ -285,6 +285,8 @@ void Prisma::retireView(uint64_t id) {
         rtViews_.erase(it);
     }
     rtGovernors_.erase(id);
+    rtTimingRequestFrame_.erase(id);
+    rtFrameGpuTimings_.erase(id);   // a late sample for the released view only refills an unused row
     requestedOutputSizes_.erase(id);
     adaptiveViews_.erase(id);
     viewQualityPolicies_.erase(id);
@@ -614,6 +616,11 @@ void Prisma::shutdown() {
     }
     rtViews_.clear();
     rtGovernors_.clear();
+    if (rtTimingSubscriber_) dev_->gpuTimingRouter().unsubscribe(rtTimingSubscriber_);
+    rtTimingSubscriber_ = 0;
+    rtTimingRequestFrame_.clear();
+    rtFrameGpuTimings_.clear();
+    rtTimingPending_ = 0;
     if (rtPass_) rtPass_->shutdown();
     rtPass_.reset();
     if (rtDenoise_) rtDenoise_->shutdown();
@@ -826,6 +833,34 @@ void Prisma::acceptViewGpuTiming(uint64_t id,double gpuMs) {
     row.lastGpuMs=gpuMs;
     row.gpuFenceAtRead=dev_?dev_->gpuCompletedFence():0;
     ++row.sampleSequence; // only a real completed scoped GPU query
+}
+
+void Prisma::pollRtFrameTimings(gfx::Device& dev) {
+    if (!rtTimingSubscriber_) return;
+    auto& router = dev.gpuTimingRouter();
+    router.poll(dev);   // the router is the only consumer of takeGpuTimings: other subscribers keep their samples
+    for (const auto& t : router.take(rtTimingSubscriber_)) {
+        if (rtTimingPending_) --rtTimingPending_;
+        if (!t.valid || !std::isfinite(t.milliseconds) || t.milliseconds <= 0.0 || t.milliseconds > 1000.0) continue;
+        auto& row = rtFrameGpuTimings_[t.tag];
+        row.ms = t.milliseconds;
+        ++row.sequence;
+    }
+}
+
+bool Prisma::requestRtFrameTiming(gfx::Device& dev) {
+    auto& router = dev.gpuTimingRouter();
+    if (!rtTimingSubscriber_) rtTimingSubscriber_ = router.subscribe();
+    if (!rtTimingSubscriber_ || rtTimingPending_ >= 8) return false;
+    const uint64_t frame = dev.frameSerial();
+    if (frame) {   // one request per view and device frame (a view resolved twice in a frame is timed once)
+        auto [it, fresh] = rtTimingRequestFrame_.try_emplace(viewId_, frame);
+        if (!fresh && it->second == frame) return false;
+        it->second = frame;
+    }
+    if (!router.request(dev, rtTimingSubscriber_, viewId_)) return false;
+    ++rtTimingPending_;
+    return true;
 }
 
 const Prisma::ViewEffectReport* Prisma::effectReport(uint64_t id) const {
@@ -2110,10 +2145,27 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     gv.ceiling = ceiling;
                     gv.initialized = true;
                 }
+                stats_.rtGovernorTimer.clear();
                 if (rte->get("adaptive") > 0.5f) {
-                    if (auto t = scopedGpuTimings_.find(viewId_); t != scopedGpuTimings_.end() && t->second.sampleSequence != gv.lastSample) {
-                        gv.lastSample = t->second.sampleSequence;
-                        gv.governor.update(t->second.lastGpuMs, std::max(rte->get("gpuBudgetMs"), 1.0f));
+                    const double budget = std::max(rte->get("gpuBudgetMs"), 1.0f);
+                    pollRtFrameTimings(dev);
+                    if (auto t = scopedGpuTimings_.find(viewId_); t != scopedGpuTimings_.end()) {
+                        // The host feeds this view's scoped GPU timing (editor viewports): it wins.
+                        stats_.rtGovernorTimer = "view";
+                        if (t->second.sampleSequence != gv.lastSample) {
+                            gv.lastSample = t->second.sampleSequence;
+                            gv.governor.update(t->second.lastGpuMs, budget);
+                        }
+                    } else {
+                        // No host timing (renderbench, game client): PRISMA's own whole-frame timer.
+                        requestRtFrameTiming(dev);
+                        if (auto f = rtFrameGpuTimings_.find(viewId_); f != rtFrameGpuTimings_.end()) {
+                            stats_.rtGovernorTimer = "frame";
+                            if (f->second.sequence != gv.lastFrameSample) {
+                                gv.lastFrameSample = f->second.sequence;
+                                gv.governor.update(f->second.ms, budget);
+                            }
+                        }
                     }
                 } else if (gv.governor.level() != 0) {
                     gv.governor.reset(authored, ceiling);

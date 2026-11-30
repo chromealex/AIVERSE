@@ -665,7 +665,8 @@ struct Bench {
             if(auto slash=hardware.find(" / ");slash!=std::string::npos)hardware.resize(slash);
             if(auto space=hardware.find(' ');space!=std::string::npos)hardware=hardware.substr(space+1);
             report.set("hardware",Json::string(hardware));
-            report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":"GL_TIME_ELAPSED; may include CPU submission gaps"));
+            report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":
+                d.info().backend==gfx::Backend::Vulkan?"Vulkan timestamps around the frame command buffer":"GL_TIME_ELAPSED; may include CPU submission gaps"));
             report.set("device",Json::string(d.info().name));report.set("profile",Json::string(options.profile));
             report.set("scene",config);report.set("warmupPerCamera",Json::number(int64_t(options.warmup)));
             report.set("samplesPerCamera",Json::number(int64_t(options.samples)));
@@ -779,7 +780,7 @@ struct Bench {
             r.set("lumaLights",Json::number(int64_t(ps.rtLumaLights)));
             r.set("tier",Json::string(ps.rtTier));r.set("tierCeiling",Json::string(ps.rtTierCeiling));
             r.set("quality",Json::string(ps.rtQualityPreset));r.set("governorLevel",Json::number(int64_t(ps.rtGovernorLevel)));
-            r.set("governorChanges",Json::number(int64_t(ps.rtGovernorChanges)));r.set("governorGpuMs",Json::number(ps.rtGovernorGpuMs));
+            r.set("governorChanges",Json::number(int64_t(ps.rtGovernorChanges)));r.set("governorGpuMs",Json::number(ps.rtGovernorGpuMs));r.set("governorTimer",Json::string(ps.rtGovernorTimer));
             r.set("appliedResolutionScale",Json::number(double(ps.rtAppliedScale)));
             r.set("appliedMaxRoughness",Json::number(double(ps.rtAppliedMaxRoughness)));
             r.set("appliedDenoiseIterations",Json::number(int64_t(ps.rtAppliedIterations)));
