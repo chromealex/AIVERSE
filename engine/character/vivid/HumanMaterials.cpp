@@ -4,6 +4,7 @@
 #include "engine/render/Subsurface.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -440,6 +441,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 sss.mfp={sss.mfp.x*k,sss.mfp.y*k*(1-.35f*mel)*(1-.3f*hb),sss.mfp.z*k*(1-.5f*mel)*(1-.15f*hb)};
                 sss.thickness=value("skin.transmission");
                 if(sss.thickness>0)sss.mode=render::SubsurfaceMode::Volume;
+                if(const char* dbg=std::getenv("AIVERSE_DEBUG_SSS")){if(dbg[0]=='l')sss.localLights=false;if(dbg[0]=='n')sss.mode=render::SubsurfaceMode::None;if(dbg[0]=='b')sss.backlight=0;}
                 m.subsurface=sss;
                 m.occlusionStrength=value("skin.cavity");
                 color=mix(g.color({.45f,.3f,.22f}),color,c(value("skin.texture")));
