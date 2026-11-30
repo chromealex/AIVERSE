@@ -387,7 +387,7 @@ struct Bench {
         StaticDiffuseField diffuseField;
         std::atomic<size_t> baked{0};size_t bakeTotal=1;
         render::ModelUploadSlices slices;bool uploaded=false;
-        int warmPhase=0,warmFrames=0,quietFrames=0,shadersLeft=0,shadersPeak=0;Clock::time_point warmStart;
+        int warmPhase=0,warmFrames=0,quietFrames=0,shadersLeft=0,shadersDone=0,shadersSeen=-1;Clock::time_point warmStart;
         gfx::Device::PipelineBuildStats warmStats{};
         double stepMs[16]{};int stepFrames[16]{};
         double stepBegin[16]{},stepEnd[16]{};   // wall clock, seconds since process start
@@ -411,7 +411,7 @@ struct Bench {
             const auto& st=*initState;
             if(st.warmPhase==0)return "Стриминг залов · Streaming the halls";
             if(st.warmPhase==1)return "Персонажи · Characters";
-            if(st.warmPhase==2)return st.shadersPeak>0?"Шейдеры · Shaders  "+std::to_string(st.shadersPeak-st.shadersLeft)+" / "+std::to_string(st.shadersPeak):"Шейдеры · Shaders";
+            if(st.warmPhase==2)return st.shadersDone+st.shadersLeft>0?"Шейдеры · Shaders  "+std::to_string(st.shadersDone)+" / "+std::to_string(st.shadersDone+st.shadersLeft):"Шейдеры · Shaders";
             return "Прогрев кадра · First frames";
         }
         if(i>=kInitSteps)return "Готово · Ready";
@@ -428,7 +428,7 @@ struct Bench {
                 return total?std::min(.95f,float(double(st.slices.uploadedBytes)/double(total))):0.f;}
         case 7:{if(st.warmPhase==0)return .2f*streaming.settledShare();
                 if(st.warmPhase==1)return .2f+.5f*vivid.readiness();
-                if(st.warmPhase==2)return .7f+.2f*(st.shadersPeak>0?float(st.shadersPeak-st.shadersLeft)/float(st.shadersPeak):0.f);
+                if(st.warmPhase==2)return .7f+.2f*(st.shadersDone+st.shadersLeft>0?float(st.shadersDone)/float(st.shadersDone+st.shadersLeft):0.f);
                 return .9f+.1f*std::min(1.f,float(st.warmFrames)/12.f);}
         default:return 0;
         }
@@ -956,9 +956,12 @@ struct Bench {
             if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();
             bool pending=renderer.warmModelPipelinesChecked(*model)==Renderer3D::PipelineWarmStatus::Pending;
             for(const auto& a:additions.assets)pending|=renderer.warmModelPipelinesChecked(*a.model)==Renderer3D::PipelineWarmStatus::Pending;
-            {   // compiler jobs left / most seen: the "Шейдеры n / N" label and the bar
+            {   // compiler jobs: finished (every drop of the pending count since the last frame) / finished + pending,
+                // the "Шейдеры n / N" label and the bar. New jobs queued meanwhile only grow N.
                 const auto w=renderer.gpuWarmStats();
-                st.shadersLeft=int(w.shaderJobs+w.pipelineJobs+w.colorVariants);st.shadersPeak=std::max(st.shadersPeak,st.shadersLeft);
+                const int left=int(w.shaderJobs+w.pipelineJobs+w.colorVariants);
+                if(st.shadersSeen>=0&&left<st.shadersSeen)st.shadersDone+=st.shadersSeen-left;
+                st.shadersSeen=left;st.shadersLeft=left;
             }
             if(pending&&ms(st.warmStart,Clock::now())<20000)return false;
             std::fprintf(stderr,"[init] warm-up: model pipelines %s at +%.2f s (%.0f ms)\n",pending?"STILL PENDING (20 s limit)":"ready",secondsSinceProcessStart(),ms(st.warmStart,Clock::now()));
