@@ -837,7 +837,7 @@ void Renderer3D::circleXZ(float3 c, float r, uint32_t col, int seg, float y) {
     }
 }
 
-void Renderer3D::uploadFrameUniforms(bool forShadow) {
+void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     FrameUniforms f{};
     std::memcpy(f.viewProj, viewProj_.m, sizeof f.viewProj);
     std::memcpy(f.lightViewProj, lightViewProj_.m, sizeof f.lightViewProj);
@@ -901,6 +901,22 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
     static const bool noSample = [] { const char* e = std::getenv("AIVERSE_SHADOW_SAMPLE"); return e && *e == '0'; }();
     if (noSample) f.quality[1] = 0.0f;   // testing: the shadow pass runs, the lit shaders do not read it
     dev_->setUniforms(1, &f, sizeof f);
+    if(snapshot) {
+        static_assert(sizeof f<=4096);
+        std::memcpy(snapshot->bytes.data(),&f,sizeof f);
+        snapshot->size=sizeof f;snapshot->fence=dev_->gpuSubmissionFence();
+        snapshot->shadow=shadowMap_;snapshot->hardwareCompare=hwShadowCompare_;
+    }
+}
+
+bool Renderer3D::rebindCustomSunFrame(const CustomSunFrame& snapshot) {
+    if(!dev_||!macroTileActiveViewEpoch_||!snapshot.fence||
+       snapshot.fence!=dev_->gpuSubmissionFence()||snapshot.size!=sizeof(FrameUniforms)||
+       snapshot.shadow!=shadowMap_||snapshot.hardwareCompare!=hwShadowCompare_||
+       !dev_->gpuHealthy())return false;
+    dev_->setUniforms(1,snapshot.bytes.data(),snapshot.size);
+    bindShadowMap(0);
+    return dev_->gpuHealthy();
 }
 
 void Renderer3D::bindShadowMap(int slot) {
@@ -2436,13 +2452,30 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(macroOpaqueTilePass_&&post_&&hdrFrame_&&mainPass.colorTarget.valid()&&
        post_->macroTileCompositionTarget()==mainPass.colorTarget){
         macroSelectedCommands_.begin();
-        if(!customOpaque_.empty())macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);
+        for(const auto& item:customOpaque_)if(!item.selected||!item.bind) {
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);break;
+        }
     }
     if(capture)capture=beginSceneCapture(sw,sh);
     if(capture)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SceneCapture);
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
-    for (auto& fn : customOpaque_) fn(*dev_);
+    for(uint32_t source=0;source<customOpaque_.size();++source) {
+        auto& item=customOpaque_[source];
+        if(!item.selected){if(item.ordinary)item.ordinary(*dev_);continue;}
+        CustomOpaqueRecord record;
+        if(macroSelectedCommands_.active()) {
+            record=[this,source](macro::SelectedOpaqueCommand c){
+                c.kind=macro::SelectedOpaqueKind::CustomOpaque;
+                c.sourceSlot=source;c.owner=macro::selectedCustomOpaqueOwner(source);
+                return macroSelectedCommands_.append(c);
+            };
+        }
+        // A failed selected draw invalidates only the optional replay;
+        // it must not be interpreted as a complete opaque inventory.
+        if(!item.selected(*dev_,record)||!dev_->gpuHealthy())
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);
+    }
     dev_->setPipeline(litPipe_);
     uploadFrameUniforms(false);
     bindShadowMap(0);
