@@ -103,7 +103,9 @@ def third_party(scene: Path):
         except (OSError, ValueError):
             return []
     mh = [p for p in index(scene / "metahumans" / "index.json", "packages") if (scene / "metahumans" / p["model"]).is_file()]
-    clips = [c for c in index(scene / "mocap" / "index.json", "clips") if (scene / "mocap" / Path(c["file"]).name).is_file()]
+    text = (scene / "scene.json").read_text(encoding="utf-8") if (scene / "scene.json").is_file() else ""
+    clips = [c for c in index(scene / "mocap" / "index.json", "clips")
+             if (scene / "mocap" / Path(c["file"]).name).is_file() and f'"mocap/{Path(c["file"]).name}"' in text]
     weapons = []
     try:
         s = json.loads((scene / "scene.json").read_text(encoding="utf-8"))
@@ -205,6 +207,10 @@ def main():
         if tooling.is_dir():
             shutil.rmtree(tooling)
     prune_terra(scene)
+    if (scene / "mocap").is_dir() and not third_party(scene)[1]:
+        # The captured walks drive only the imported (MetaHuman) walkers: unused without them.
+        shutil.rmtree(scene / "mocap")
+        print("mocap: scene.json uses no captured walk (no MetaHuman walkers): scene/mocap not packaged")
     (out / "Run Museum.bat").write_bytes(launcher("walk", "--walk --warmup 60 --samples 30", "walk").encode("ascii"))
     (out / "Video Tour.bat").write_bytes(launcher("camera tour", "--tour scene\\tour.json --warmup 120 --samples 30", "tour").encode("ascii"))
     (out / "README.txt").write_bytes("\r\n".join(README.format(commit=args.commit, thirdparty=third_party_readme(scene)).splitlines()).encode("utf-8") + b"\r\n")

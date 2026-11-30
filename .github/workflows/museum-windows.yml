@@ -101,7 +101,7 @@ jobs:
           cp demos/museum/time-of-day.json out/scene/time-of-day.json
           mkdir -p out/scene/fonts && cp engine/assets/fonts/ui.ttf out/scene/fonts/ui.ttf
           python tools/renderbench/museum_terra.py out/scene . --time-of-day time-of-day.json --font fonts/ui.ttf
-          du -sh out/scene out/scene/metahumans out/scene/mocap out/scene/weapons 2>/dev/null || true
+          for d in out/scene out/scene/metahumans out/scene/mocap out/scene/weapons; do [ -d "$d" ] && du -sh "$d"; done; true
       - uses: actions/upload-artifact@v4
         with:
           name: museum-scene
