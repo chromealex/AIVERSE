@@ -14,6 +14,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage5a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage5b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage5c.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage5d.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -23,6 +24,7 @@
     "engine/render/GeometryClipmapBlocks.h",
     "engine/render/GeometryClipmapCoverage.h",
     "engine/render/GeometryClipmapDrawData.h",
+    "engine/render/GeometryClipmapFarControlShaders.h",
     "engine/render/GeometryClipmapGpuRenderer.h",
     "engine/render/GeometryClipmapGpuShaders.h",
     "engine/render/GeometryClipmapHeightCache.h",
@@ -36,6 +38,8 @@
     "engine/render/TerraWeaveClipmapTileCertificate.h",
     "engine/render/TerraWeaveTerrainPatchRender.h",
     "engine/render/TerrainControlAtlasPool.h",
+    "engine/render/TerrainControlFarPages.h",
+    "engine/render/TerrainControlFarPool.h",
     "engine/render/TerrainControlMapRhi.h",
     "engine/render/TerrainControlMaterial.h",
     "engine/render/TerrainControlPbrBinding.h",
@@ -65,22 +69,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 5c source: optional three-domain indexed material VT PBR, Direct/Auto/Virtual routing, canonical per-view asynchronous terrain feedback and file-streamer dispatch. Far categorical control pages and production scene/pass parity pending.",
+      "note": "Stage 5d source: bounded categorical far control windows, exact original-word reduction, revisioned page updates, GPU leases and shared direct/VT/feedback lookup. Geometric displacement/MACRO and production parity pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One independent control map and canonical VT page tables, file worker, prefetch and residency owners. Stable per-channel material IDs, device/epoch validation, real GPU use and host mutation barriers.",
+      "note": "Single sparse authoring source and exact packed categorical pages, separate from filtered material VT; shared Device budget, immutable near/far observer publications and actual GPU fences.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "VT material publication, color/feedback variants and optional canonical feedback session on existing native bridge authored; native compilation NOT RUN.",
+      "note": "Far page coverage, batch, pool, material publication and shader variants authored; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing TerraWeave skill extended through stage 5c; catalog check NOT RUN.",
+      "note": "Existing TerraWeave skill extended through stage 5d; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -100,7 +104,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Versioned control-map snapshot/restore native API authored; project persistence and far categorical page streaming pending.",
+      "note": "Versioned control-map snapshot/restore native API authored; project persistence and disk-backed categorical pages pending.",
       "evidence": []
     },
     "graphs": {
@@ -110,7 +114,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded feedback targets/captures and canonical streaming budgets; actual sampling and GPU/CPU cost NOT measured.",
+      "note": "Bounded dirty-page uploads and reuse; current source traversal/histogram cost unmeasured, no driver memory or throughput claim.",
       "evidence": []
     },
     "platforms": {
@@ -135,17 +139,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 5c independent JS: actual shader splice anchors, 48 feedback choices and 37324 wrapped virtual-page/feedback addressing cases. Native mock RHI/file worker tests authored; C++/CTest/hardware NOT RUN.",
+      "note": "Stage 5d independent JS: 24 window frames, 734 uploaded pages, 1572864 dense categorical comparisons, 384 signed addresses, 253 containment cases and six source splice variants. Native C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1–5c handoffs committed; production feature pending.",
+      "note": "Stages 1–5d handoffs recorded; production feature pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 5c VT bindings, epoch/device ownership, feedback scheduling and far control limitations documented.",
+      "note": "Stage 5d categorical mode, page budgets, coverage, ownership, shader bindings and limitations documented.",
       "evidence": []
     },
     "publishing": {
