@@ -122,8 +122,10 @@ struct Bench {
     DynamicGiHost dynamicGi;
     LumaHost luma;
     // Recipe "movingLights" (engine LumaLightChoreography): deterministic moving
-    // Luma sources, published every frame from the frame clock (see draw()).
-    LumaLightChoreography movingLights;
+    // Luma sources, published every frame from the frame clock (see draw()). An object or an array of
+    // blocks (each with its own namespace, region, switch and streaming cell: one per room).
+    std::vector<LumaLightChoreography> movingLights;
+    size_t movingLightCount() const {size_t n=0;for(const auto& m:movingLights)n+=m.count();return n;}
     static constexpr uint32_t kVividStudioNamespace=0x56495644;   // 'VIVD': Luma keys (namespace << 32) | human * 4 + light
 #ifdef AIVERSE_BENCH_VIVID
     // Recipe "vivid": {"studioLighting": {preset, rotation, gain, backdrop}, "studioLightingSwitch": id}: the
@@ -133,7 +135,7 @@ struct Bench {
 #else
     size_t vividStudioLights() const {return 0;}
 #endif
-    size_t movingLightTotal() const {return movingLights.count()+vividStudioLights();}
+    size_t movingLightTotal() const {return movingLightCount()+vividStudioLights();}
     std::vector<LumaLight> movingFrame;std::vector<LumaLightChoreography::Halo> movingHalos;
     size_t movingPublished=0,movingFramesActive=0;
     AnimatedLightingGeometry animatedGeometry;
@@ -469,12 +471,19 @@ struct Bench {
                 report.set("staticPointShadowMaps",Json::number(int64_t(pointShadows.size())));
             }
             if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
-            movingLights=LumaLightChoreography::parse(config["movingLights"]);
+            movingLights.clear();
+            if(config["movingLights"].isArray()){
+                std::set<uint32_t> spaces;
+                for(const auto& block:config["movingLights"].items()){
+                    movingLights.push_back(LumaLightChoreography::parse(block));
+                    if(!spaces.insert(movingLights.back().sourceNamespace).second)throw std::runtime_error("movingLights: every block needs its own namespace");
+                }
+            } else movingLights.push_back(LumaLightChoreography::parse(config["movingLights"]));
 #ifdef AIVERSE_BENCH_VIVID
             if(config["vivid"].has("studioLighting")){
                 vividStudio=vivid::HumanStudioLighting::fromJson(config["vivid"]["studioLighting"]);
                 vividStudioSwitch=config["vivid"].getStr("studioLightingSwitch");
-                if(movingLights.count()&&movingLights.sourceNamespace==kVividStudioNamespace)throw std::runtime_error("movingLights namespace is reserved for vivid.studioLighting");
+                for(const auto& m:movingLights)if(m.count()&&m.sourceNamespace==kVividStudioNamespace)throw std::runtime_error("movingLights namespace is reserved for vivid.studioLighting");
             }
 #endif
             // movingLights without a luma block: glows only (renderbench diag "noLuma" variant).
@@ -746,14 +755,15 @@ struct Bench {
         if(!movingLightTotal())return;   // Luma fallback (GL): glows only, no light
         movingFrame.clear();movingHalos.clear();
         publishVividStudioLights(camera);
-        if(movingLights.count()){
+        for(const auto& ml:movingLights){
+        if(!ml.count())continue;
         float level=1;
-        if(!movingLights.switchId.empty())
-            for(const auto& sw:switches.items)if(sw.id==movingLights.switchId)level=WalkSwitches::shaped(sw.level);
-        if(!movingLights.cellId.empty()&&streaming.enabled)   // lights live with their streaming cell
-            if(const auto* c=streaming.cells.find(movingLights.cellId);c&&c->state==scene::StreamingCellState::Unloaded)level=0;
-        if(movingLights.hasRegion) {
-            const auto lo=movingLights.regionMin,hi=movingLights.regionMax,eye=camera.eye();
+        if(!ml.switchId.empty())
+            for(const auto& sw:switches.items)if(sw.id==ml.switchId)level=WalkSwitches::shaped(sw.level);
+        if(!ml.cellId.empty()&&streaming.enabled)   // lights live with their streaming cell
+            if(const auto* c=streaming.cells.find(ml.cellId);c&&c->state==scene::StreamingCellState::Unloaded)level=0;
+        if(ml.hasRegion) {
+            const auto lo=ml.regionMin,hi=ml.regionMax,eye=camera.eye();
             const float3 q{std::clamp(eye.x,lo.x,hi.x),std::clamp(eye.y,lo.y,hi.y),std::clamp(eye.z,lo.z,hi.z)};
             const float distance=std::sqrt(dot(q-eye,q-eye));
             level*=1-std::clamp((distance-30.f)/8.f,0.f,1.f);          // fade 30..38 m away
@@ -765,7 +775,7 @@ struct Bench {
             }
             for(int o:outside)if(o==8)level=0;
         }
-        if(level>0)movingLights.evaluate(seconds,level,movingFrame,&movingHalos);
+        if(level>0)ml.evaluate(seconds,level,movingFrame,&movingHalos);
         }
         for(const auto& h:movingHalos)renderer.lights.addHalo(h.position,h.size,h.color,h.alpha);
         if(!luma.enabled)return;
