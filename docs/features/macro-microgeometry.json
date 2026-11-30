@@ -83,22 +83,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 14 in progress: compose continuous normal-derived substrate and anchored analytic grains using one displacement bound and nearest positive ray hit.",
+      "note": "Stage 14 CPU and GLSL/MSL source union of continuous normal-derived substrate and anchored grain ellipsoids; guarded ordinary Renderer3D mode 4. Native/device acceptance pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Stage 14 plan: bounded swept candidate window, existing normal bake/texture ownership, no additive depth, no per-grain mesh or persistent point storage. Substrate fallback on candidate budget.",
+      "note": "One nearest positive ray hit, shared normal-derived chart and total displacement cap. Swept 64-candidate window; incomplete substrate uses base, incomplete grain search uses substrate. Existing Model texture owner, no new mesh or persistent point cloud.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "prepareNormalReliefImage, encodeDerivedRelief, decodeDerivedRelief; Model-owned derived image/provenance; height-only U6 encoding flag in grain.x with unchanged 112-byte layout. Full native compilation NOT RUN.",
+      "note": "intersectCompositeRelief, compositeGrainWindow, intersectAnalyticGrainsAnchored, packCompositeReliefGpu and injectCompositeReliefShaders. Existing 112-byte U6 and tex13; shape.w is total displacement bound. Full native compile NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Stage 13 recipe updated in existing registered skill; catalog generation/check/audit NOT RUN.",
+      "note": "Stage 14 recipe updated in existing aiverse-macro skill; catalog check/generate/audit NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -118,7 +118,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Existing glTF normal mode now prepares derived height automatically; no authored heightTex or serialized schema change. In-place GPU edits, graph rebake, general material export/Studio roundtrip pending.",
+      "note": "Existing glTF granular mode now prepares the same derived normal chart as normal mode. Runtime-only index; no authored format change. Live rebake and general material export/Studio roundtrip pending.",
       "evidence": []
     },
     "graphs": {
@@ -128,12 +128,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded CPU solver and at most 4 MiB level-zero RGBA8 derived charts per Model, no render-thread solve/readback. Existing 64-cell shader budget; actual runtime timing and memory evidence pending.",
+      "note": "At most 64 grain candidates and 64 continuous texel cells per covered fragment. Candidate anchor uses four integer height texels; actual GPU time and memory evidence pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Exact Stage 13 GLSL helper (6774 bytes, FNV-1a 509265480) compiled, linked and read back in isolated Mesa llvmpipe GLSL 330 and ES 300 fragment harnesses; 8/8 cases each (16/16 combined). Full C++/integrated shader and native Metal/Vulkan NOT RUN.",
+      "note": "Composite GLSL/MSL string reconstruction: all 11 new insertion anchors unique, existing height insertion also verified. This is source-level validation; Stage 14 integrated shader compile and native Metal/Vulkan parity NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -153,17 +153,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Added macro_material and macro_analytic fixtures for signed RG16 quantization, bake reuse/budgets, provenance, image isolation, import, U6, batching and shader variants. Isolated Mesa shader execution passed 16/16 checks; C++/CTest and real GPU acceptance NOT RUN.",
+      "note": "Exact compositeGrainWindow C++ snippet (1150 bytes, FNV-1a 2925989522) compiled using clang++ C++20 with warnings as errors; 200000 window checks and 3503776 swept candidate containment samples PASS in isolated harness. Added full-repository CPU union/import/U6/shader source and optional GLSL compiler fixtures; CMake/CTest NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 13 handoff records implementation, concurrent commits, isolated Mesa checks and remaining feature gates.",
+      "note": "Stage 14 handoff records implementation, source checks, isolated candidate-window evidence and open feature gates.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 13 normal-bake API, RG16 encoding, source generation, budget and fallback documented in docs/macro.md and skill.",
+      "note": "Stage 14 composite surface, displacement, candidate budget, shading and fallback policy documented in docs/macro.md and skill.",
       "evidence": []
     },
     "publishing": {
