@@ -2262,7 +2262,17 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
        ctx.key.fence!=dev_->gpuSubmissionFence()||!ctx.key.valid()||
        ctx.key.viewportWidth!=uint32_t(sceneW_)||ctx.key.viewportHeight!=uint32_t(sceneH_)||
        !macroSelectedCommands_.complete()||!hdrFrame_||!dev_->gpuHealthy()||
-       !macro::validSelectedOpaqueCommand(command)||command.kind==macro::SelectedOpaqueKind::Mesh||
+       !macro::validSelectedOpaqueCommand(command))return false;
+    if(command.kind==macro::SelectedOpaqueKind::CustomOpaque) {
+        if(command.sourceSlot>=customOpaque_.size())return false;
+        const auto& item=customOpaque_[command.sourceSlot];
+        if(!item.selected||!item.bind)return false;
+        currentPipe_={};lastItem_=nullptr;
+        const bool ok=item.bind(*dev_,ctx,command);
+        currentPipe_={};lastItem_=nullptr;
+        return ok&&dev_->gpuHealthy();
+    }
+    if(command.kind==macro::SelectedOpaqueKind::Mesh||
        command.kind==macro::SelectedOpaqueKind::GpuIcb||command.instancePalette||
        command.sourceSlot>=modelItems_.size())return false;
     const auto& it=modelItems_[command.sourceSlot];
