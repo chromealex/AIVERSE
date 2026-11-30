@@ -4,7 +4,7 @@
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
 #include "engine/render/GeometryClipmapGpuShaders.h"
 #include "engine/render/GeometryClipmapHeightRhi.h"
-#include "engine/render/GeometryClipmapPbrShaders.h"
+#include "engine/render/GeometryClipmapVirtualShaders.h"
 #include "engine/render/TerrainControlPbrBinding.h"
 #include <cassert>
 #include <memory>
@@ -12,14 +12,14 @@
 
 namespace aiverse::render {
 
-enum class GeometryClipmapGpuPass { Colour, DepthOnly };
+enum class GeometryClipmapGpuPass { Colour, DepthOnly, VirtualFeedback };
 struct GeometryClipmapGpuStats {
     uint64_t immutableBufferBytes=0, atlasBytes=0, uploadBytes=0;
     uint64_t uploadRectangles=0, drawCalls=0, triangles=0, deferred=0;
     uint32_t residentAtlases=0;
     uint64_t blockTests=0,blocksOmitted=0;
     uint64_t transitionBytes=0,transitionUploads=0,transitionDraws=0;
-    uint64_t pbrDraws=0;
+    uint64_t pbrDraws=0,virtualDraws=0,feedbackDraws=0;
 };
 
 // A capture can retain this immutable token but cannot edit the backing atlas.
@@ -234,7 +234,27 @@ public:
            (transition&&(!ensurePbrPipeline(d,true)||
             d.warmPipelineColorStatus(pbrPipelines_[1],colourFormat_)!=gfx::Device::PipelineColorWarmStatus::Ready)))
             return false;
-        return bool(pinTerrainControlPbr(d,material));
+        if(!pinTerrainControlPbr(d,material))return false;
+        if(material->virtualTexture) {
+            const bool vt=prepareVirtualVariants(d,transition,false)&&pinTerrainControlVirtual(d,material->virtualTexture);
+            if(!vt&&material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
+        }else if(material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
+        return true;
+    }
+
+    // Prepare the exact same geometry and a linear RGBA8 feedback variant
+    // outside a pass. Never compile/allocate inside the feedback callback.
+    bool prepareVirtualFeedback(const GeometryClipmapGpuLease& view,
+            const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
+            bool transition=false) {
+        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||!owns(view)||
+           !terrainControlPbrMatches(material,origin,view->observerId)||
+           !material->virtualTexture||!material->atlas->window.source||
+           material->atlas->window.source->stamp()!=material->atlas->window.stamp||
+           !terrainControlVirtualCurrent(material->virtualTexture))return false;
+        auto& d=*device_;
+        return prepareVirtualVariants(d,transition,true)&&bool(pinTerrainControlPbr(d,material))&&
+               pinTerrainControlVirtual(d,material->virtualTexture);
     }
 
     // Borrowed lease pins the atlas and its immutable window across captures.
@@ -245,14 +265,16 @@ public:
             const std::array<float,16>& vp,GeometryClipmapRenderOriginCm origin,
             GeometryClipmapGpuPass pass=GeometryClipmapGpuPass::Colour,
             float morphCells=2.f,std::array<float,3> colour={0.28f,0.36f,0.19f},
-            const TerrainControlPbrLease& material={},const std::function<void()>& bindSunFrame={}) {
+            const TerrainControlPbrLease& material={},const std::function<void()>& bindSunFrame={},
+            const TerrainControlFeedbackSelection* feedbackSelection=nullptr) {
         if(!usable(d)||!view)return false;
         Slot* slot=nullptr;
         for(auto& candidate:slots_)
             if(candidate.view==view){slot=&candidate;break;}
         if(!slot||!slot->texture.valid()||!slot->window||*slot->window!=view->window)
             return false;
-        if(pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly)return false;
+        if(pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+           pass!=GeometryClipmapGpuPass::VirtualFeedback)return false;
         const auto& p=view->window.plan;
         // Validate ALL uniforms/topologies before encoding the first draw.
         std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
@@ -261,21 +283,43 @@ public:
             if(variant>=index_.size()||!index_[variant].valid())return false;
             uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,morphCells,colour);
         }
-        const bool pbr=bool(material);
+        const bool feedback=pass==GeometryClipmapGpuPass::VirtualFeedback;
+        const bool pbr=bool(material)&&!feedback;
+        if(feedback!=bool(feedbackSelection)||((feedback||pbr)&&
+           !terrainControlPbrMatches(material,origin,view->observerId)))return false;
+        bool virtualColor=false;
         std::optional<TerrainControlPbrDrawTextures> materialTextures;
+        std::optional<TerrainControlVirtualUniforms> feedbackUniforms;
+        if(feedback) {
+            if(!material||!feedbackPipelines_[0].valid())
+                return false;
+            feedbackUniforms=terrainControlFeedbackUniforms(material->virtualTexture,*feedbackSelection);
+            if(!feedbackUniforms||!pinTerrainControlVirtual(d,material->virtualTexture))return false;
+        }
         if(pbr) {
-            if(pass!=GeometryClipmapGpuPass::Colour||!bindSunFrame||!pbrPipelines_[0].valid()||
-               !terrainControlPbrMatches(material,origin,view->observerId))return false;
+            if(pass!=GeometryClipmapGpuPass::Colour||!bindSunFrame||!pbrPipelines_[0].valid())
+                return false;
+            virtualColor=material->virtualTexture&&virtualPipelines_[0].valid()&&
+                         pinTerrainControlVirtual(d,material->virtualTexture);
+            if(!virtualColor&&material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
+        }
+        if(pbr||feedback) {
             materialTextures=pinTerrainControlPbr(d,material);
             if(!materialTextures)return false;
         }
         const auto fence=d.gpuSubmissionFence();
         slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
-        d.setPipeline(pbr?pbrPipelines_[0]:
+        d.setPipeline(feedback?feedbackPipelines_[0]:pbr?(virtualColor?virtualPipelines_[0]:pbrPipelines_[0]):
             pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_);
         d.setVertexBuffer(vertex_);
-        if(pbr) {
-            bindSunFrame();bindTerrainControlPbr(d,*material,*materialTextures);
+        if(pbr||feedback) {
+            if(pbr)bindSunFrame();
+            bindTerrainControlPbr(d,*material,*materialTextures);
+            if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
+            if(feedback) {
+                d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
+                d.setTexture(0,slot->texture); // reserved slot, not sampled
+            }
             d.setTexture(1,slot->texture);
         }else d.setTexture(0,slot->texture);
         for(uint32_t i=0;i<p.count;++i) {
@@ -283,7 +327,7 @@ public:
             d.setIndexBuffer(index_[variant]);
             d.setUniforms(0,&uniforms[i],sizeof uniforms[i]);
             d.drawIndexed(counts_[variant]);
-            ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;stats_.triangles+=counts_[variant]/3;
+            ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;stats_.triangles+=counts_[variant]/3;
         }
         return d.gpuHealthy(); // encode status, not GPU execution proof
     }
@@ -381,9 +425,11 @@ public:
             const std::array<float,16>& vp,GeometryClipmapRenderOriginCm origin,
             GeometryClipmapGpuPass pass=GeometryClipmapGpuPass::Colour,
             std::array<float,3> colour={0.28f,0.36f,0.19f},
-            const TerrainControlPbrLease& material={},const std::function<void()>& bindSunFrame={}) {
+            const TerrainControlPbrLease& material={},const std::function<void()>& bindSunFrame={},
+            const TerrainControlFeedbackSelection* feedbackSelection=nullptr) {
         if(!usable(d)||!ownsMasked(view,mask)||
-           (pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly))
+           (pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+            pass!=GeometryClipmapGpuPass::VirtualFeedback))
             return false;
         Slot* slot=nullptr;
         for(auto& candidate:slots_)if(candidate.view==view){slot=&candidate;break;}
@@ -401,23 +447,44 @@ public:
         std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
         for(uint32_t i=0;i<p.count;++i)
             uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,mask.morphCells,colour,mask.tileSpanCm);
-        const bool pbr=bool(material);
+        const bool feedback=pass==GeometryClipmapGpuPass::VirtualFeedback;
+        const bool pbr=bool(material)&&!feedback;
+        if(feedback!=bool(feedbackSelection)||((feedback||pbr)&&
+           !terrainControlPbrMatches(material,origin,view->observerId)))return false;
+        bool virtualColor=false;
         std::optional<TerrainControlPbrDrawTextures> materialTextures;
+        std::optional<TerrainControlVirtualUniforms> feedbackUniforms;
+        if(feedback) {
+            if(!material||!feedbackPipelines_[0].valid()||(transition&&!feedbackPipelines_[1].valid()))
+                return false;
+            feedbackUniforms=terrainControlFeedbackUniforms(material->virtualTexture,*feedbackSelection);
+            if(!feedbackUniforms||!pinTerrainControlVirtual(d,material->virtualTexture))return false;
+        }
         if(pbr) {
-            if(pass!=GeometryClipmapGpuPass::Colour||!bindSunFrame||!pbrPipelines_[0].valid()||
-               (transition&&!pbrPipelines_[1].valid())||
-               !terrainControlPbrMatches(material,origin,view->observerId))return false;
+            if(pass!=GeometryClipmapGpuPass::Colour||!bindSunFrame||!pbrPipelines_[0].valid()||(transition&&!pbrPipelines_[1].valid()))
+                return false;
+            virtualColor=material->virtualTexture&&virtualPipelines_[0].valid()&&(!transition||virtualPipelines_[1].valid())&&
+                         pinTerrainControlVirtual(d,material->virtualTexture);
+            if(!virtualColor&&material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
+        }
+        if(pbr||feedback) {
             materialTextures=pinTerrainControlPbr(d,material);
             if(!materialTextures)return false;
         }
         const auto fence=d.gpuSubmissionFence();
         slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
         if(transition)transition->fence=std::max(transition->fence,fence);
-        d.setPipeline(pbr?pbrPipelines_[0]:
+        d.setPipeline(feedback?feedbackPipelines_[0]:pbr?(virtualColor?virtualPipelines_[0]:pbrPipelines_[0]):
             pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_);
         d.setVertexBuffer(vertex_);
-        if(pbr) {
-            bindSunFrame();bindTerrainControlPbr(d,*material,*materialTextures);
+        if(pbr||feedback) {
+            if(pbr)bindSunFrame();
+            bindTerrainControlPbr(d,*material,*materialTextures);
+            if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
+            if(feedback) {
+                d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
+                d.setTexture(0,slot->texture); // reserved slot, not sampled
+            }
             d.setTexture(1,slot->texture);
         }else d.setTexture(0,slot->texture);
         uint32_t boundLevel=std::numeric_limits<uint32_t>::max();
@@ -450,26 +517,30 @@ public:
                     boundLevel=level;
                 }
                 d.drawIndexed(count,first.firstIndex);
-                ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;stats_.triangles+=count/3;
+                ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;stats_.triangles+=count/3;
             }
             begin=end;
         }
         if(transition) {
             auto u=makeGeometryClipmapDrawUniforms(p,0,vp,origin,0,colour);
             u.level[0]=int32_t(origin.x);u.level[1]=int32_t(origin.z);
-            d.setPipeline(pbr?pbrPipelines_[1]:pass==GeometryClipmapGpuPass::Colour?
-                          transitionColourPipeline_:transitionDepthPipeline_);
-            if(pbr) {
-                bindSunFrame();bindTerrainControlPbr(d,*material,*materialTextures);
-                // Keep the vertex-only height slot valid for descriptor
-                // layouts that reserve all declared texture slots.
+            d.setPipeline(feedback?feedbackPipelines_[1]:pbr?(virtualColor?virtualPipelines_[1]:pbrPipelines_[1]):
+                          pass==GeometryClipmapGpuPass::Colour?transitionColourPipeline_:transitionDepthPipeline_);
+            if(pbr||feedback) {
+                if(pbr)bindSunFrame();
+                bindTerrainControlPbr(d,*material,*materialTextures);
+                if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
+                if(feedback) {
+                    d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
+                    d.setTexture(0,slot->texture);
+                }
                 d.setTexture(1,slot->texture);
             }
             d.setVertexBuffer(transition->vertex);d.setIndexBuffer(transition->index);
             d.setUniforms(0,&u,sizeof u);
             const uint32_t count=uint32_t(mask.transition.indices.size());
             d.drawIndexed(count);
-            ++stats_.drawCalls;++stats_.transitionDraws;if(pbr)++stats_.pbrDraws;stats_.triangles+=count/3;
+            ++stats_.drawCalls;++stats_.transitionDraws;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;stats_.triangles+=count/3;
         }
         return d.gpuHealthy();
     }
@@ -492,6 +563,12 @@ public:
         for(auto& p:pbrPipelines_)if(p.valid())d.destroyPipeline(p);
         for(auto& shader:pbrShaders_)if(shader.valid())d.destroyShader(shader);
         pbrPipelines_={};pbrShaders_={};pbrAttempted_={};pbrSources_={};
+        for(auto& p:virtualPipelines_)if(p.valid())d.destroyPipeline(p);
+        for(auto& p:feedbackPipelines_)if(p.valid())d.destroyPipeline(p);
+        for(auto& sh:virtualShaders_)if(sh.valid())d.destroyShader(sh);
+        for(auto& sh:feedbackShaders_)if(sh.valid())d.destroyShader(sh);
+        virtualPipelines_={};feedbackPipelines_={};virtualShaders_={};feedbackShaders_={};
+        virtualAttempted_={};feedbackAttempted_={};virtualSources_={};feedbackSources_={};
         if(transitionColourPipeline_.valid())d.destroyPipeline(transitionColourPipeline_);
         if(transitionDepthPipeline_.valid())d.destroyPipeline(transitionDepthPipeline_);
         if(transitionColourShader_.valid())d.destroyShader(transitionColourShader_);
@@ -595,6 +672,43 @@ private:
         }
         pbrPipelines_[i]=d.createPipeline(pd);return pbrPipelines_[i].valid();
     }
+    bool prepareVirtualVariants(gfx::Device& d,bool transition,bool feedback) {
+        if(d.maxFragmentTextureSlots()<(feedback?7:kTerrainControlVirtualTextureSlots)||
+           d.maxUniformBytes()<sizeof(TerrainControlVirtualUniforms))return false;
+        auto& pipelines=feedback?feedbackPipelines_:virtualPipelines_;
+        const auto format=feedback?gfx::PixelFormat::RGBA8:colourFormat_;
+        return ensureVirtualPipeline(d,false,feedback)&&
+               d.warmPipelineColorStatus(pipelines[0],format)==gfx::Device::PipelineColorWarmStatus::Ready&&
+               (!transition||(ensureVirtualPipeline(d,true,feedback)&&
+                d.warmPipelineColorStatus(pipelines[1],format)==gfx::Device::PipelineColorWarmStatus::Ready));
+    }
+    bool ensureVirtualPipeline(gfx::Device& d,bool transition,bool feedback) {
+        const size_t i=transition?1:0;
+        auto& attempted=feedback?feedbackAttempted_:virtualAttempted_;
+        auto& pipelines=feedback?feedbackPipelines_:virtualPipelines_;
+        auto& shaders=feedback?feedbackShaders_:virtualShaders_;
+        auto& sources=feedback?feedbackSources_:virtualSources_;
+        if(attempted[i])return pipelines[i].valid();
+        attempted[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
+        auto& source=sources[i];source=shaders::geometryClipmapVirtualShaderSource(transition,feedback);
+        gfx::ShaderDesc sd{};
+        sd.glslVertex=source.vertex.c_str();sd.glslFragment=source.fragment.c_str();sd.msl=source.metal.c_str();
+        sd.textureSlots=feedback?7:kTerrainControlVirtualTextureSlots;sd.uniformSlots=4;
+        sd.label=feedback?"GeometryClipmap VT feedback":"GeometryClipmap VT PBR";
+        sd.linearTarget=!feedback&&colourFormat_==gfx::PixelFormat::RGBA16F;
+        shaders[i]=d.createShader(sd);if(!shaders[i].valid())return false;
+        gfx::PipelineDesc pd=feedback?gfx::virtualTextureFeedbackPipelineDesc(shaders[i],true):gfx::PipelineDesc{};
+        pd.shader=shaders[i];pd.indexType=gfx::IndexType::UInt32;pd.cull=gfx::CullMode::None;
+        pd.colorFormat=feedback?gfx::PixelFormat::RGBA8:colourFormat_;pd.label=sd.label;
+        if(transition) {
+            pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
+            pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
+        }else {
+            pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
+            pd.stride=sizeof(std::array<float,2>);
+        }
+        pipelines[i]=d.createPipeline(pd);return pipelines[i].valid();
+    }
     bool usable(gfx::Device& d)const {
         return ready_&&device_==&d&&d.gpuHealthy()&&d.gpuSubmissionFence()!=0;
     }
@@ -622,6 +736,10 @@ private:
     std::array<gfx::PipelineHandle,2> pbrPipelines_{};
     std::array<bool,2> pbrAttempted_{};
     std::array<shaders::GeometryClipmapPbrShaderSource,2> pbrSources_{};
+    std::array<gfx::ShaderHandle,2> virtualShaders_{},feedbackShaders_{};
+    std::array<gfx::PipelineHandle,2> virtualPipelines_{},feedbackPipelines_{};
+    std::array<bool,2> virtualAttempted_{},feedbackAttempted_{};
+    std::array<shaders::GeometryClipmapPbrShaderSource,2> virtualSources_{},feedbackSources_{};
     size_t meshCharge_=0;
     uint64_t lastFence_=0;
     bool ready_=false;
