@@ -22,15 +22,25 @@ inline bool equivalentAnalyticSurface(const MaterialProfile& a,const MaterialPro
                        a.tileMetresU==b.tileMetresU&&a.tileMetresV==b.tileMetresV&&
                        a.maxDisplacementMetres==b.maxDisplacementMetres));
 }
+// The continuous height permutation has its own admission and texture binding.
+// This profile-only predicate also prevents unsupported ICB/material batching.
+inline bool heightReliefProfileEnabled(const MaterialProfile& p) noexcept {
+    return p.mode==MaterialMode::NormalHeight&&p.maxDetail>=2&&validMaterialProfile(p);
+}
+inline bool equivalentHeightReliefProfile(const MaterialProfile& a,const MaterialProfile& b) noexcept {
+    const bool x=heightReliefProfileEnabled(a),y=heightReliefProfileEnabled(b);
+    return x==y&&(!x||(a.tileMetresU==b.tileMetresU&&a.tileMetresV==b.tileMetresV&&
+        a.maxDisplacementMetres==b.maxDisplacementMetres&&a.maxDetail==b.maxDetail));
+}
 inline bool fusedMacroEnabled(const MaterialProfile& p) noexcept {
-    return appearanceEnabled(p)||analyticSurfaceEnabled(p);
+    return appearanceEnabled(p)||analyticSurfaceEnabled(p)||heightReliefProfileEnabled(p);
 }
 
 // Extends the appearance U6 prefix without altering its legacy 48B ABI.
 // GPU parameters use physical metres; local intersections use cell units.
 struct alignas(16) AnalyticGpuParams {
     AppearanceGpuParams appearance;
-    float grain[4]{}; // cell, minDiameter, maxDiameter, height limit
+    float grain[4]{}; // granular: cell, minDiameter, maxDiameter, height limit; relief: only [3] bound
     float shape[4]{}; // minAspect, density, depthZeroToOne, reserved
     float view[4]{};  // unit toward-camera direction, orthographic flag
     float pigment[4]{}; // grainMix, grainTint, reserved, reserved
