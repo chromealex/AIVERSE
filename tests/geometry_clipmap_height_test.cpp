@@ -112,6 +112,12 @@ void testEarthworksAndRhiDescriptor() {
     EarthworksLayer earth(100,[](int64_t,int64_t){return 0;});
     auto pages=makeEarthworksClipmapHeightPages(earth,128);
     advanceEarthworksClipmapHeights(pages,earth,1);
+    require(pages.sourceIdentity()==&earth,"bound Earthworks source identity");
+    EarthworksLayer other(100,[](int64_t,int64_t){return 900;});
+    bool wrongSourceRejected=false;
+    try{advanceEarthworksClipmapHeights(pages,other,1);}
+    catch(const std::invalid_argument&){wrongSourceRejected=true;}
+    require(wrongSourceRejected,"equal-revision foreign world rejected");
     const GeometryClipmapSettings s{4,3,50};
     const auto plan=planGeometryClipmap(s,0,0);
     std::optional<GeometryClipmapHeightWindow> window;
