@@ -26,6 +26,7 @@
     "docs/handoffs/macro-stage13-normal-bake-2026-11-30.md",
     "docs/handoffs/macro-stage14-composite-surface-2026-11-30.md",
     "docs/handoffs/macro-stage14b-visible-grain-budget-2026-11-30.md",
+    "docs/handoffs/macro-stage15a-screen-resolve-2026-11-30.md",
     "docs/macro.md",
     "engine/render/GpuMaterialState.h",
     "engine/render/Macro.cpp",
@@ -50,6 +51,8 @@
     "engine/render/MacroReliefShaders.h",
     "engine/render/MacroScreen.cpp",
     "engine/render/MacroScreen.h",
+    "engine/render/MacroScreenResolve.h",
+    "engine/render/MacroScreenResolveShaders.h",
     "engine/render/MacroSurface.cpp",
     "engine/render/MacroSurface.h",
     "engine/render/MacroVirtualPoints.cpp",
@@ -84,12 +87,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 14/14b CPU and GLSL/MSL composite normal-derived substrate and anchored grain ellipsoids; guarded Renderer3D mode 4; footprint-filtered candidate sweep preserves visible grains after substrate fade. Native/device acceptance pending.",
+      "note": "Stage 15A in progress: explicit exact sample ownership, coverage and bounded CPU/GPU pixel resolve; live scene visibility producer and render target integration pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One nearest positive ray hit, shared normal-derived chart and total displacement cap. Candidate sweep uses min(total, total*substrateFade + visible grain height), expanded by half a cell; max 64 candidates. Incomplete substrate uses base, incomplete grain search uses substrate. No new mesh or persistent point cloud.",
+      "note": "Stage 15A plans per-pixel complete 1/4/16 sample groups using existing ScreenGrid and GpuScreenEvaluator, owner/depth checks, exact sample mask and linear colour resolve; no inferred mixed depth publication.",
       "evidence": []
     },
     "native_api": {
