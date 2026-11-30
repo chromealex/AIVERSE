@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 09 analytical meshless granular fragment path and PBR colour source integrated; real device/visual acceptance pending.
+Status: Stage 10 grain-local procedural colour in the meshless analytic PBR source; real device/visual acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -530,7 +530,7 @@ to the base normal, so the 3x3 neighbourhood remains bounded. A smooth
 2-to-8 projected-diameter-pixel ramp attenuates height and grain normals;
 the float-coordinate precision guard and all invalid cases preserve
 the base. Perspective and orthographic ray direction are supported by the
-96-byte extended U6 ABI. Failed optional depth shader creation falls back
+96-byte extended U6 ABI (Stage 09; extended to 112 bytes in Stage 10). Failed optional depth shader creation falls back
 to procedural colour and then to the original PBR pipeline.
 
 No silhouette expansion, negative relief, arbitrary chart seam continuity,
@@ -542,6 +542,57 @@ may prevent early-Z. Not a claim of 4/16 points per pixel or measured GPU
 throughput. The Stage 07 tiled compute evaluator remains independent and
 its producer/consumer integration is still pending. No new geometry
 buffer or persistent point allocation is introduced.
+
+## Stage 10: grain identity, pigment and grain-local appearance
+
+The analytical MACRO3 hit now carries its canonical cell ID, two
+grain-centre-relative metric coordinates and a conservative local
+footprint derived from the source chart and the actual grain normal.
+This is a material-domain sample, not a stored point or a second mesh.
+The same grain and same local location have the same procedural colour
+under different views, subject to the normal screen-frequency filtering
+and floating-point accuracy.
+
+An opt-in `Material::macro.appearance` can set:
+```json
+{"strength":0.8,"chroma":0.35,"firstScaleMetres":0.00025,
+ "minScaleMetres":0.0000001,"persistence":0.9,"maxOctaves":20,
+ "grainMix":0.8,"grainTint":0.4}
+```
+Both new parameters are in [0,1]. grainMix (default 0.65) blends the
+ordinary chart field towards the grain field on valid analytical hits;
+grainTint (default 0.5) blends the local multiband field towards a
+deterministic constant pigment for that grain. Strength remains the
+master opt-in (default 0); no hit or a disabled profile preserves the
+ordinary chart appearance. At full grainMix and grainTint the procedural
+modulation is constant for a particular grain. BaseColor can still vary.
+The hash uses the existing material seed and signed lattice coordinates,
+never camera/pixel/triangle/draw IDs. Both fields share the existing
+linear-albedo reference and use bounded, symmetric colour headroom.
+
+MacroAppearance.h/.cpp provides evaluateGrainAppearance as the CPU
+reference. MacroAnalytic.h returns the local hit coordinates/footprint
+and extends U6 to 112 bytes (the 48-byte colour-only prefix is unchanged).
+MacroAnalyticShaders.h implements the corresponding GLSL/MSL evaluation
+before the original PBR shading. It preserves the chart field on misses;
+the contribution of the grain field fades with projected grain size.
+The additional coherent bands use local metric coordinates and a
+footprint widened near glancing grain normals. They are not a magnified
+image or a camera-seeded random colour. The existing GPU material
+hash/equality includes both authored controls; no new texture or point
+storage, render pass or geometry submission is required.
+
+Limitations: the field is still generic synthetic 2D coherent pigment,
+not measured mineral spectra or a true 3D microstructure library. The
+CPU reference supports double chart coordinates but the live shader
+still obtains hit positions from float UVs; grain-local evaluation avoids
+large coordinates *after* a hit but does not restore lost input precision.
+GPU numerical/visual parity, filtered BRDF/energy, material graph
+integration, actual multi-sample coverage/depth resolve and shadow/
+reflection/motion parity remain pending. The live path still evaluates
+one candidate hit per covered fragment. It is not the independent
+Stage 07 compute pipeline and does not establish 4/16 samples per pixel
+or measured throughput.
 
 ## Owners and milestones
 
