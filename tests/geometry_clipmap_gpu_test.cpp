@@ -1,5 +1,6 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
+#include "engine/render/MacroSelectedCommands.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -32,6 +33,7 @@ public:
     std::array<TextureHandle,14> boundTextures{};
     TerrainControlFarUniforms farUniforms{};
     TerrainControlMacroGpuUniforms macroUniforms{};
+    macro::TileModelUniforms tileUniforms{};
     uint64_t macroUniformWrites=0;
     int textureSlotLimit=16;
     TerrainControlVirtualUniforms virtualUniforms{};
@@ -147,6 +149,7 @@ public:
         else if(slot==3){require(size==sizeof virtualUniforms,"VT U3 ABI");std::memcpy(&virtualUniforms,bytes,size);}
         else if(slot==4){require(size==sizeof farUniforms,"far control U4 ABI");std::memcpy(&farUniforms,bytes,size);}
         else if(slot==5){require(size==sizeof macroUniforms,"terrain MACRO U5 ABI");std::memcpy(&macroUniforms,bytes,size);++macroUniformWrites;}
+        else if(slot==7){require(size==sizeof tileUniforms,"terrain MACRO replay U7 ABI");std::memcpy(&tileUniforms,bytes,size);}
         else {require(slot==0&&size==sizeof current,"uniform ABI");std::memcpy(&current,bytes,size);}
     }
     void draw(uint32_t,uint32_t)override{throw std::runtime_error("unexpected nonindexed draw");}
@@ -723,7 +726,8 @@ void testTerrainMacroOwner(){
     PbrFixture f;auto& d=f.geometry.d;auto& r=f.geometry.owner;
     GeometryClipmapHeightPages pages([](int64_t,int64_t){return 100;},64);
     pages.advance({1,1});d.fence=1;
-    require(r.initialize(d),"MACRO geometry initialization");
+    d.info_.backend=Backend::Metal;d.info_.clipDepthZeroToOne=true;
+    require(r.initialize(d,PixelFormat::RGBA16F),"MACRO HDR geometry initialization");
     const auto plan=planGeometryClipmap(r.settings(),0,0);
     auto view=r.prepare(d,pages,1,plan);
     auto atlas=f.atlas->prepare(d,control,1,0,0);
@@ -830,6 +834,93 @@ void testTerrainMacroOwner(){
             d.boundTextures[0]==combined&&d.macroUniformWrites==writes,
             "appearance does not modify depth geometry");
     d.endPass();
+
+    // All source permutations retain exact vertex projection/depth and
+    // use the ordinary occluder metadata state, never an analytic hit.
+    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})
+        for(bool appearance:{false,true})for(bool native:{false,true}){
+            const auto shader=shaders::geometryClipmapMacroReplayShaderSource(seam,vt,far,appearance,native);
+            require(shader.vertex.find("gl_Position.xy=gl_Position.xy*macroTileCrop.xy")!=std::string::npos&&
+                    shader.metal.find("o.position.xy=o.position.xy*macroTile.crop.xy")!=std::string::npos&&
+                    shader.fragment.find("gl_FragCoord.z,macroTileOwner.xy,macroTileOwner.w")!=std::string::npos&&
+                    shader.metal.find("in.position.z,macroTile.owner.xy,macroTile.owner.w")!=std::string::npos&&
+                    shader.fragment.find("gl_FragDepth")==std::string::npos&&
+                    shader.metal.find("[[depth(any)]]")==std::string::npos,
+                    "exact crop, ordinary depth and owner metadata");
+            require((shader.fragment.find("layout(location=1) out vec4 macroTileMetadata")!=std::string::npos)==!native&&
+                    (shader.metal.find("metadata [[color(1)]]")!=std::string::npos)==!native,
+                    "native single metadata or PBR MRT output");
+        }
+    GeometryClipmapMaskedPlan mask;mask.window=view->window;mask.coverageVersion=1;mask.tileSpanCm=400;
+    mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
+    mask.blocks={{0,0,100,100},{0,1,100,100},{0,3,100,100}};
+    mask.transition.vertices={geometryClipmapTransitionVertex({0,0,1.f}),
+        geometryClipmapTransitionVertex({0,100,1.f}),geometryClipmapTransitionVertex({100,0,1.f})};
+    mask.transition.indices={0,1,2};
+    auto sharedMask=std::make_shared<const GeometryClipmapMaskedPlan>(std::move(mask));
+    require(r.prepareMasked(view,sharedMask)&&r.preparePbr(view,material,{},true)&&
+            r.prepareMacroReplay(view,material,{},true),"prewarm regular and seam replay pipelines");
+    const auto oldBuffers=d.bufferCreates,oldWrites=d.writes;
+    std::vector<GeometryClipmapReplayDraw> records;
+    macro::SelectedOpaqueCommands ledger;
+    require(ledger.begin(),"arm exact selected command inventory");
+    auto recorder=[&](const GeometryClipmapReplayDraw& item){
+        macro::SelectedOpaqueCommand cmd;
+        cmd.kind=macro::SelectedOpaqueKind::CustomOpaque;cmd.sourceSlot=2;
+        cmd.owner=macro::selectedCustomOpaqueOwner(2);cmd.customOrdinal=uint32_t(records.size());
+        cmd.pipeline=item.pipeline;cmd.vertex=item.vertex;cmd.index=item.index;
+        cmd.cpu={item.indexCount,1,item.firstIndex,0,0};
+        require(ledger.append(cmd),"record exact actual terrain command");
+        records.push_back(item);
+    };
+    auto broad=identity();broad[0]=broad[5]=.01f;broad[10]=0;broad[14]=.5f;
+    const auto bindSun=[&]{d.setTexture(0,shadow);};
+    const auto first=d.drawRanges.size();
+    d.beginPass({});
+    require(r.drawMasked(d,view,*sharedMask,broad,{},GeometryClipmapGpuPass::Colour,
+                         green,material,bindSun,nullptr,recorder),"actual recorded masked color draw");
+    d.endPass();
+    require(ledger.seal()&&records.size()==3&&records.back().transition&&
+            d.drawRanges.size()==first+records.size(),"actual coalesced runs and transition recorded once");
+    for(size_t i=0;i<records.size();++i)
+        require(d.drawRanges[first+i]==std::pair{records[i].firstIndex,records[i].indexCount},
+                "recorded range equals encoded range");
+    uint64_t cost=0;
+    require(macro::selectedOpaqueReplayCost(d,ledger.commands(),cost)&&cost==records.size(),"custom command cost");
+    for(int phase=0;phase<3;++phase){
+        const bool native=phase==0;
+        macro::TileModelUniforms tile;
+        tile.crop[0]=tile.crop[1]=2.f;tile.screen[2]=native?1.f:.5f;
+        const auto ownerId=macro::selectedCustomOpaqueOwner(2);
+        tile.owner[0]=float(ownerId&65535u);tile.owner[1]=float(ownerId>>16);
+        tile.owner[2]=0.f;tile.owner[3]=phase==2?0.f:1.f;
+        const auto start=d.drawRanges.size();
+        d.beginPass({});
+        macro::SelectedOpaqueReplayBudget budget{cost};
+        require(macro::replaySelectedOpaqueCommands(d,ledger.commands(),budget,[&](Device& dev,const auto& cmd){
+            const auto& item=records.at(cmd.customOrdinal);
+            const auto count=d.drawRanges.size();
+            require(r.bindMacroReplay(dev,view,sharedMask,material,item,tile,native,
+                        [&]{bindSun();return true;}),"bind original terrain state in scratch pass");
+            require(d.drawRanges.size()==count&&
+                    std::memcmp(&d.current,&item.uniforms,sizeof d.current)==0&&
+                    d.tileUniforms.owner[2]==0.f&&d.tileUniforms.owner[3]==tile.owner[3],
+                    "binder owns no draw and preserves U0/ordinary provenance");
+            return true;
+        })&&budget.remainingDraws==0,"canonical replay owns all actual indexed calls");
+        d.endPass();
+        for(size_t i=0;i<records.size();++i)
+            require(d.drawRanges[start+i]==d.drawRanges[first+i],"replay exact original range");
+    }
+    require(r.stats().macroReplayBinds==3*records.size()&&d.bufferCreates==oldBuffers&&d.writes==oldWrites,
+            "no mesh or height upload in replay");
+    auto invalid=records.front();invalid.indexCount=UINT32_MAX;
+    macro::TileModelUniforms badTile;badTile.owner[3]=1.f;
+    d.beginPass({});
+    require(!r.bindMacroReplay(d,view,sharedMask,material,invalid,badTile,true,
+                [&]{bindSun();return true;}),"invalid replay range refused");
+    d.endPass();
+    sharedMask.reset();
     off.reset();material.reset();atlas.reset();view.reset();
     d.fence=0;d.completed=1;
     require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),
