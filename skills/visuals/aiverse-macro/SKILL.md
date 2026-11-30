@@ -6,7 +6,7 @@ description: Author and integrate MACRO virtual material microgeometry for sand,
 # MACRO
 
 Read docs/macro.md, docs/features/macro-microgeometry.json and the latest
-docs/handoffs/macro-stage*.md. Stage 04 is CPU reference planning, normal-height reconstruction and material import only; do not
+docs/handoffs/macro-stage*.md. Current stages are CPU reference planning, normal-height reconstruction, material import and virtual points only; do not
 claim rendered grains, GPU parity or performance from virtual counts.
 
 Use engine/render/Macro.h and the in-tree AIVERSE::macro target.
@@ -33,7 +33,14 @@ Use Material::macro and existing normalTex/normalScale, not a separate texture o
 Metric repeat extents and bounded height are mandatory. prepareMaterialRelief is
 an import/bake-time reference, never a per-frame solver. See docs/macro.md.
 
-Run macro_reference, macro_material and the skill catalog check before claiming a verified CPU
+MACRO is meshless: never create a replacement Model, vertex/index mesh or
+per-grain Entity. Use buildReliefCells for analytical relief and buildGranularRegion
+for stable grain candidates. MacroVirtualPoints.h exposes grain-centred double
+precision pointShape, sampleVirtualPoint and bounded planVirtualPoints; internal
+quadtree depth is independent of macro1/2/3 and normal texture resolution.
+Keep physical detail limits, per-view budgets and base coverage fallback.
+
+Run macro_reference, macro_material, macro_scene, macro_virtual_points and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
 Mac builds. Record exact SHA, checks and limitations in a separate handoff.
