@@ -248,6 +248,24 @@ work to the real GPU fence or proven ordered reuse. No CPU readback or
 point cloud in production. Actual selected-command/PBR replay integration
 and native full renderer evidence remain pending.
 
+### Stage 15C3c1 — exact selected geometry replay
+
+Use the sealed `MacroOpaqueTileContext::selectedCommands` span and
+`sceneClear` for `replaySelectedMacroTile`, not a second LOD/cull pass.
+Owner tokens are renderer source slots (distinct mesh/model ranges);
+CPU cluster splits retain one owner, instances get distinct slots.
+CPU MDI records actual packed command ranges and member ordinals.
+GPU indirect and STRATA use the original borrowed GPU command buffers.
+The replay helper binds one source instance through a compatible phase
+binder and submits actual indexed calls. Budget GPU cluster capacities,
+not guessed visible triangles; all three passes must fit. ICB is
+recorded but rejected by replay preflight. Unknown custom opaque,
+mirror, legacy outline, SSR capture, surface MRT, truncated or invalid
+inventory suppresses the renderer callback. This is intentional safe
+fallback. Do not retain source slots or GPU handles past the view.
+Production PBR/metadata binding and scratch ownership remain pending;
+a recorded command is not proof of actual visibility or GPU completion.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
