@@ -81,11 +81,21 @@ visibility/depth resolve from this colour variant.
 MacroAnalytic.h and MacroAnalyticShaders.h implement the first bounded
 per-fragment granular hit and depth path in the existing Renderer3D PBR
 submission. Use only admitted original rigid opaque metric charts, positive
-relief, bounded 3x3 cells and the 96-byte U6; retry colour-only then base
+relief, bounded 3x3 cells and the current 112-byte U6; retry colour-only then base
 if the optional pipeline is unavailable. Actual depth is written only
 inside source raster coverage. Do not equate this one-hit-per-fragment
 route with the Stage 07 tiled compute producer/resolve or claim verified
 STRATA, auxiliary-pass or supersampling parity. No replacement mesh.
+
+For grain-local appearance use evaluateGrainAppearance and the analytic
+hit's stable cell, centre-relative metric coordinates and conservative
+footprint. grainMix blends the chart field towards the grain field;
+grainTint blends the local bands towards stable grain pigment. Strength
+is still the master opt-in. The GLSL/MSL analytic path uses this field
+inside existing PBR shading. No pixel-dependent keys, no second texture
+authority, no persistent cloud. Grain-local evaluation does not fix
+precision lost in the incoming float chart. Material-specific physical
+microstructure, real multi-sample point coverage and GPU parity remain pending.
 
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
