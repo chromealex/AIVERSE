@@ -66,7 +66,7 @@ struct GpuScreenSubmission {
 };
 
 struct alignas(16) GpuScreenResolveParams {
-    uint32_t pixelCount=0,samplesPerPixel=0,firstPixel=0,reserved=0;
+    uint32_t pixelCount=0,samplesPerPixel=0,firstPixel=0,viewportWidth=0;
 };
 static_assert(sizeof(GpuScreenResolveParams)==16&&alignof(GpuScreenResolveParams)==16);
 bool makeGpuScreenResolveParams(const ScreenGrid& grid,uint64_t firstPixel,
@@ -96,7 +96,8 @@ public:
                   uint64_t firstSample,uint32_t count,gfx::BufferHandle surfaces,
                   gfx::BufferHandle points,GpuScreenBudget& budget,GpuScreenSubmission& out);
     // Input is pixel-major exact groups (screenPixelSampleId maps to the
-    // existing global grid); every group contains 1/4/16 fully published
+    // existing global grid); every record is stamped with that exact site
+    // and source eligibility. Every group contains 1/4/16 fully published
     // base samples. Never resolve a partial pixel or invent coverage from
     // a coarse stride. Output is a colour/coverage/depth-range record;
     // mixed depth requires the original samples and selectedMask.
