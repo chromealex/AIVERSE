@@ -32,7 +32,9 @@ const {bakeMaterials,linear,srgb}=require('./bake_materials.cjs');
  assert.equal(core.getAttribute('POSITION'),positions);
  assert.equal(core.getMaterial().getAlphaMode(),'MASK');
  assert.equal(core.getMaterial().getAlphaCutoff(),.5);
- assert.equal(core.getMaterial().getBaseColorTexture(),hair.getBaseColorTexture());
+ // Own image for the alpha-tested core (coverage-preserving mips), same pixels as the blended fringe.
+ assert.notEqual(core.getMaterial().getBaseColorTexture(),hair.getBaseColorTexture());
+ assert.deepEqual(Buffer.from(core.getMaterial().getBaseColorTexture().getImage()),Buffer.from(hair.getBaseColorTexture().getImage()));
  const c=await sharp(cloth.getBaseColorTexture().getImage()).raw().toBuffer();
  for(let i=0;i<3;i++) {
   assert.equal(c[i],Math.round(srgb([.1,.2,.3][i])*255));

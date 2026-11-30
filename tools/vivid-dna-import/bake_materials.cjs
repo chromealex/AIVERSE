@@ -256,6 +256,12 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
    if(!core) {
     core=outer.clone().setName(outer.getName()+'__coverage_core')
       .setAlphaMode('MASK').setAlphaCutoff(.5);
+    // The core gets its OWN copy of the coverage image. Renderers build alpha-test coverage-preserving
+    // mips only for images used solely by MASK materials (Renderer3D: an image shared with the BLEND fringe
+    // keeps box-filtered mips). Thin-strand atlases (UE 5.7 4096^2 cards: ~8 % hair, 1 % brows) lose all
+    // >= 0.5 texels within 2-3 box mips, so a shared image made Bo / Bruce bald beyond arm's length.
+    const tex=outer.getBaseColorTexture();
+    if(tex)core.setBaseColorTexture(tex.clone().setName((tex.getName()||outer.getName())+'__coverage_core'));
     cores.set(outer,core);
    }
    mesh.addPrimitive(primitive.clone().setMaterial(core));
