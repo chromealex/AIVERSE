@@ -35,8 +35,22 @@ struct GpuPassStats {
             std::fprintf(stderr, "gpu passes: %s\n", enabled ? "per-encoder GPU timeline on" : "not supported by this device"); }
         if(!enabled) return;
         for(const auto& f : d.takeGpuPassTimeline()) {
+            // Encoders overlap on the GPU: each elementary interval of the frame is shared equally by the encoders
+            // running in it, so a label's share sums to the frame's busy time (no double counting).
             std::map<std::string, float> sum;
-            for(const auto& p : f.passes) { sum[p.label] += float(p.ms); ++encoders[p.label]; }
+            {
+                struct Ev { double t; int delta; size_t i; };
+                std::vector<Ev> ev;ev.reserve(f.passes.size()*2);
+                for(size_t i=0;i<f.passes.size();++i){ev.push_back({f.passes[i].startMs,+1,i});ev.push_back({f.passes[i].startMs+f.passes[i].ms,-1,i});}
+                std::sort(ev.begin(),ev.end(),[](const Ev& a,const Ev& b){return a.t<b.t||(a.t==b.t&&a.delta<b.delta);});
+                std::vector<size_t> active;double last=ev.empty()?0:ev.front().t;
+                for(const auto& e:ev){
+                    if(!active.empty()&&e.t>last){const float share=float((e.t-last)/double(active.size()));for(size_t i:active)sum[f.passes[i].label]+=share;}
+                    last=e.t;
+                    if(e.delta>0)active.push_back(e.i);else active.erase(std::find(active.begin(),active.end(),e.i));
+                }
+            }
+            for(const auto& p : f.passes) ++encoders[p.label];
             dropped += f.dropped;
             if(count) {
                 ++frames; frameMs.push_back(float(f.frameMs));
@@ -75,7 +89,7 @@ struct GpuPassStats {
         out.set("requested", Json::fromBool(requested));
         out.set("enabled", Json::fromBool(enabled));
         if(!enabled) return out;
-        out.set("note", Json::string("per-encoder GPU time (stage-boundary timestamps); encoders overlap, so labels can sum above frameMs"));
+        out.set("note", Json::string("GPU time share per label: stage-boundary timestamps per encoder, overlapping encoders share each interval equally (labels sum to the busy part of frameSpan)"));
         out.set("frames", Json::number(int64_t(frames)));
         out.set("droppedEncoders", Json::number(int64_t(dropped)));
         out.set("frameSpan", summary(frameMs, frames));
