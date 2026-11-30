@@ -29,6 +29,7 @@
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
 #include "MacroScreenDemand.h"
+#include "MacroSelectedCommands.h"
 #include "ModelVirtualTextureSampling.h"
 #include "GpuMaterialResourceTable.h"
 #include "ModelStaticEligibility.h"
@@ -1545,6 +1546,9 @@ public:
         mat4 viewProjection{};
         bool clipDepthZeroToOne=true;
         const macro::ScreenTilePlan& plan;
+        // Actual encoded main-opaque command members, including occluders.
+        // Borrowed only for this callback; never retain source slots or GPU handles across views.
+        std::span<const macro::SelectedOpaqueCommand> selectedCommands{};
     };
     using MacroOpaqueTilePass=std::function<void(gfx::Device&,const MacroOpaqueTileContext&)>;
     bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn) {
@@ -1554,6 +1558,7 @@ public:
         macroOpaqueTilePass_=std::move(fn);macroOpaqueTileSampleBudget_=tileSampleBudget;
         macroOpaqueTileMaxJobs_=maxJobs;return true;
     }
+    uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
     uint32_t drawCalls() const { return drawCalls_; }
@@ -2010,6 +2015,8 @@ private:
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
     void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro);
+    void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
+            macro::SelectedOpaqueCommand command);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr);
@@ -2493,6 +2500,7 @@ private:
     bool modelSubmissionTruncated_=false;
     bool modelSubmissionMainEncoded_=false;
     macro::ScreenDemandCollector macroTileDemandCollector_;
+    macro::SelectedOpaqueCommands macroSelectedCommands_;
     MacroOpaqueTilePass macroOpaqueTilePass_;
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;
