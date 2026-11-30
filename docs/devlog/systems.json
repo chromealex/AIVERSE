@@ -3616,6 +3616,14 @@
       "roadmap": [
         {
           "status": "in-progress",
+          "id": "macro-microgeometry",
+          "title": "MACRO: виртуальная микрогеометрия материалов",
+          "titleEn": "MACRO: virtual material microgeometry",
+          "text": "Детерминированные зёрна, иерархический экранный LOD, бюджеты и привязка к поверхности; затем реальный RHI-рендер Metal/Vulkan, материалы, Studio и интеграция с GRANULAR и TerraWeave.",
+          "textEn": "Deterministic grains, hierarchical screen-space LOD, budgets and surface attachment; then actual Metal/Vulkan RHI rendering, materials, Studio and GRANULAR/TerraWeave integration."
+        },
+        {
+          "status": "in-progress",
           "id": "rt-reflections",
           "title": "Аппаратные RT-отражения: проход лучей и композит PRISMA",
           "titleEn": "Hardware RT reflections: ray-query pass and PRISMA composite",
