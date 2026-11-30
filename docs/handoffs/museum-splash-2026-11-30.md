@@ -91,3 +91,31 @@ jobs (models, additions and VIVID humans warmed); real-frame warm-up "Прогр
 what each frame still builds; autopilot held under the screen; weights by wall time (2,2,6,1,1,1,2,12).
 User reports to verify with `splash-2`: bar stalls on characters / shaders; pink screen after loading.
 Tests: syntax check only at this SHA; Mac job `splash-2` queued: NOT RUN yet.
+
+## Stage 2 — Mac evidence (queue job `a-splash-2`, tested SHA `62afc043bad6e14f6da181da7556297c9e56f4ed`)
+
+`/Volumes/KINGSTON/aiverse-buildq/done/a-splash-2.log` (status 0), outputs `out/splash-2/`. Build 130 s, `splash_boot_steps`
+passed. Three launches of the same binary (autopilot walk, `--profile full`): 1 = first after the build (with
+`--splash-frames`), 2 = second, 3 = `--splash off`.
+
+- Launch 1: warm-up phases at +11.2 s (halls settled), +15.0 s (characters), 140 -> 198 pipeline jobs, 187 still
+  compiling at the 15 s cap, pipelines ready +30 s; then `render` frames of 16.8 s, 7.1 s, 11.8 s, 10.7 s around the
+  fade (first-use synchronous compiles of variants the model warm-up did not cover). Fade frame
+  `docs/evidence/renderbench-loading-screen/03143_060558ms_fade_s8_p100.png` (logo crossfading over the atrium),
+  first walking frame `03153_061390ms_walk_s8_p100.png`: correct colours, no pink in any captured frame (455 frames
+  from load, fade and walk). The long frames are where nothing is presented for seconds.
+- Launch 2: halls +5.3 s, characters +9.1 s, 222 jobs, 79 still pending at 15 s, pipelines +24.1 s; no frame over
+  125 ms after the fade (framePacing max 125 ms, p99 101 ms).
+- `--splash off`: `[metal-assets] libraries=0 sourceMisses=266 pipelines=357 pipelineFailures=0 archive=0` — every
+  shader compiled from source at runtime.
+- Bar: `01112_016130ms_load_s7_p088.png` shows "Шейдеры · Shaders 15 / 140 88 %": the pending-count progress stood
+  still while new jobs queued (fixed in `550e14014`: finished jobs counted from drops of the pending count).
+
+## Stage 3 — merge museum/perf 936f0d9 (main + shine in the steps), progress fixes (SHA `550e14014c6ef08cfa2eff031b44959565404a61`)
+
+`ece839fe7`: perf's Bench.h / VividHumans.h / Renderer3D.cpp taken (shine re-applied in the init steps, pass-variant
+pipeline warm-up, VIVID humans warmed before their first draw, Metal runtime pipeline cache in
+~/Library/Caches/AIVERSE/metal); splash stage 2 re-applied on top (VIVID prepare units, readiness, labels,
+weights, 8 s real-frame cap, autopilot hold). `550e14014`: shader progress from finished jobs.
+Mac job `a-splash-3` failed before building: `error: cannot open .git/FETCH_HEAD: No space left on device` (Mac
+internal disk full; `gate-main-1` failed the same minute); resubmitted as `a-splash-3b`. NOT RUN yet.
