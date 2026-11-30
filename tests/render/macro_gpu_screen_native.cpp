@@ -106,17 +106,21 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         label,count,static_cast<unsigned long long>(grid.sampleCount));
 }
 
-void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate){
-    ScreenConfig config;config.width=13;config.height=7;config.samplesPerAxis=rate;
+void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate,
+                     uint32_t tileId=UINT32_MAX){
+    const bool tiled=tileId!=UINT32_MAX;
+    ScreenConfig config;config.width=tiled?65:13;config.height=tiled?67:7;config.samplesPerAxis=rate;
     ScreenGrid grid;assert(makeScreenGrid(config,grid));
-    constexpr uint32_t pixels=67; // exercises a second compute workgroup
+    ScreenTile tile;
+    if(tiled)assert(makeScreenTile(grid.width,grid.height,tileId,rate,tile));
+    const uint32_t pixels=tiled?uint32_t(tile.pixelCount()):67;
     const uint32_t n=rate*rate;
-    const uint64_t first=uint64_t(grid.width)*grid.height-pixels;
+    const uint64_t first=tiled?uint64_t(tile.y)*grid.width+tile.x:uint64_t(grid.width)*grid.height-pixels;
     std::vector<ScreenResolveSample> input(size_t(pixels)*n);
     std::vector<ScreenResolvedPixel> expected(pixels);
     for(uint32_t p=0;p<pixels;++p)for(uint32_t i=0;i<n;++i){
         auto& s=input[size_t(p)*n+i];
-        uint64_t id=0;assert(screenPixelSampleId(grid,first+p,i,id));
+        uint64_t id=0;assert(tiled?screenTileSampleId(grid,tile,p,i,id):screenPixelSampleId(grid,first+p,i,id));
         s.sites[0]=s.sites[1]=uint32_t(id);
         s.sites[2]=resolveSiteStamped|resolveSiteBaseEligible;
         s.depths[0]=.6f;s.depths[1]=.4f;s.depths[2]=s.depths[3]=1.f;
@@ -131,7 +135,9 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
         if(p==pixels-1&&i==n-1)s.depths[2]=0.f; // incomplete pixel
     }
     for(uint32_t p=0;p<pixels;++p){
-        const bool ok=resolveScreenPixelAt(grid,first+p,std::span<const ScreenResolveSample>(input.data()+size_t(p)*n,n),expected[p]);
+        const std::span<const ScreenResolveSample> group(input.data()+size_t(p)*n,n);
+        const bool ok=tiled?resolveScreenTilePixelAt(grid,tile,p,group,expected[p]):
+                            resolveScreenPixelAt(grid,first+p,group,expected[p]);
         assert(ok==(p<pixels-2));
     }
     gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;
@@ -142,8 +148,10 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     GpuScreenBudget budget{uint64_t(pixels)*n,1};GpuScreenResolveSubmission submitted;
     bool ready=false;std::vector<uint8_t> result;
     dev.beginFrame(16,16);
-    assert(evaluator.dispatchResolve(dev,grid,first,pixels,src,dst,budget,submitted));
-    assert(submitted.valid()&&submitted.firstPixel==first&&submitted.samplesPerPixel==n);
+    assert(tiled?evaluator.dispatchResolveTile(dev,grid,tile,src,dst,budget,submitted):
+                 evaluator.dispatchResolve(dev,grid,first,pixels,src,dst,budget,submitted));
+    assert(submitted.valid()&&submitted.firstPixel==first&&submitted.samplesPerPixel==n&&
+           submitted.rowPixels==(tiled?tile.width:0));
     assert(!budget.remainingSamples&&!budget.remainingDispatches);
     assert(dev.readBufferAsync(dst,desc.size,[&](std::vector<uint8_t> bytes){result=std::move(bytes);ready=true;}));
     dev.endFrame();
@@ -196,6 +204,10 @@ int main(){
     runBatch(*dev,evaluator,c,16,"uint32 maximum sample ID");
     assert(evaluator.initResolve(*dev,life.lease()));
     for(uint32_t rate:{1u,2u,4u})runResolveBatch(*dev,evaluator,rate);
+    for(uint32_t rate:{2u,4u}){
+        runResolveBatch(*dev,evaluator,rate,4); // 32x32 interior, row stride != width
+        runResolveBatch(*dev,evaluator,rate,8); // clipped 1x3 edge
+    }
     assert(evaluator.shutdown(*dev));life.retire();
     std::puts("[macro-gpu] real device screen point evaluation parity PASS");
     return 0;
