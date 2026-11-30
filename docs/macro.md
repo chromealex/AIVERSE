@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 13 normal-derived CPU bake and authored/derived GPU relief routing; native and visual acceptance pending.
+Status: Stage 14 bounded normal-substrate and anchored-grain union in CPU and GPU source; native and visual acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -719,6 +719,46 @@ The ordinary GPU relief restrictions from Stage 12 still apply.
 Isolated GLSL kernel compilation and readback passed in software Mesa
 for both desktop and ES profiles; integrated C++/Metal/Vulkan rendering,
 performance, coverage/silhouette and actual scene captures remain pending.
+
+## Stage 14 — composite normal substrate and analytical grains
+
+Granular Macro2/3 imports can prepare the same normal-derived RG16 chart
+as normal-only materials. No new texture owner, authored height field,
+mesh or stored per-grain geometry. The existing texture generation and
+physical-parameter provenance checks still apply.
+
+`intersectCompositeRelief` first finds the nearest positive continuous
+substrate hit. Each candidate grain uses the signed, footprint-filtered
+height at its stable canonical centre. Clip its upper ellipsoid radius
+to the remaining `maxDisplacementMetres` above that anchor. Recenter
+the quadratic ray at the anchor plane to avoid a large vertical offset
+in the ellipsoid equation. Grain axes remain aligned to the original
+chart, not tilted by the local slope. Use the closest positive hit of
+the union; never add two independently resolved depths.
+
+The swept projected ray interval (up to the displacement cap) expanded
+by half a grain cell supplies a conservative candidate rectangle. Reject
+windows exceeding 64 grain candidates before evaluation. The continuous
+height trace retains its separate 64-cell budget. An incomplete substrate
+trace returns base coverage; an incomplete grain search retains the
+completed substrate. No partial candidate winner escapes. Negative-only
+relief does not remove source coverage. Existing small-ellipsoid profile
+admission and view-angle/float precision guards remain in effect.
+
+`MacroCompositeShaders.h` adds Renderer3D mode 4 on the existing analytic
+PBR shader. The 112-byte U6 is unchanged; shape.w is the total displacement
+bound, grain.w the authored grain upper radius. Reuse tex13 for the
+resident signed RG16 chart and the stable material-cell seed. Only grain
+winners use grain-local pigment and rotate the already evaluated normal-map
+normal onto their ellipsoid normal. Substrate winners preserve the normal
+map once. One depth output and source-gradient PBR sampling are retained.
+
+Granular Macro2 or profiles outside analytic grain admission can use
+height-only mode 3. Missing/stale normal-derived resources retain the
+previous grain-only/appearance/base routing. Optional depth pipeline
+failure retries appearance then ordinary PBR. One hit per covered fragment;
+no silhouette, signed recession, multi-sample resolve, device acceptance
+or verified STRATA/auxiliary-pass parity yet.
 
 ## Verification
 
