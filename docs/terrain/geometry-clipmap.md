@@ -1,10 +1,10 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 6b source integrated on integration/terraweave-macro-20261130:
-TerraWeave clipmap plus canonical MACRO histories, per-slot material profiles,
-normal-derived relief and screen-candidate reference, opt-in GPU procedural
-albedo. Actual native MACRO terrain point/analytic depth/replay, production
-scene/pass parity and hardware acceptance remain pending.
+Status: stage 6c1 source integrated on integration/terraweave-macro-20261130:
+canonical MACRO profiles and appearance, selected terrain native tile
+occluder replay, original color/depth and material state. Native terrain
+microgeometry candidate depth/eligibility, production parity and actual
+GPU acceptance remain pending.
 
 ## Ownership
 
@@ -1065,3 +1065,66 @@ geometry_clipmap_gpu_contract source to link aiverse_macro and test
 canonical bake, grid, mixed material candidates, shader composition,
 U5 binding and unchanged depth. Native C++/CTest, shader compilation,
 catalog and real GPU acceptance NOT RUN (container GitHub DNS failure).
+
+## Stage 6c1: exact selected Clipmap opaque replay
+
+The canonical MACRO selected-command ledger now accepts explicitly
+registered custom opaque sources with exact CPU indexed ranges. Model,
+custom and mesh source slots use disjoint view-local owner namespaces.
+Multiple coalesced runs and transition draws of one custom terrain
+submission share the same owner; customOrdinal identifies only its
+binding record. The existing unknown-custom, mirror, scene capture,
+surface MRT and other incompleteness blockers remain in place.
+
+Renderer3D::drawCustomOpaqueReplayable registers an ordinary main draw
+with an optional exact-record sink and a bind-only callback. Only
+actual main-pass indexed submissions are admitted in their original
+order. A record/draw failure marks the whole inventory incomplete.
+The sealed MACRO replay invokes the custom binder through the same
+bindMacroTileModel dispatch; replaySelectedOpaqueCommands still owns
+all indexed calls. No second LOD selection, geometry cache or persistent
+point cloud. Source records are valid only for the current view/fence.
+
+GeometryClipmapMacroReplayCapture retains the existing owner, height,
+material and optional mask leases, exact selected ranges and U0,
+actual Direct/VT/near/far/appearance permutation, and at most two
+bounded original U1 sun-frame snapshots (regular/seam). Rebinding
+requires the same fence, active replay view and shadow-map identity.
+It does not recompute the frame lighting or reselect VT fallback.
+GeometryClipmapGpuRenderer::prepareMacroReplay warms native-centre
+RGBA32F and RGBA16F + RGBA32F MRT pipeline variants before any scratch
+pass. Unsupported backend/format or preparation refusal keeps the
+ordinary main terrain path and existing custom opaque blocker.
+The optional bridge registers only when the MACRO tile callback is
+already armed at the scene barrier. No automatic production callback
+or tile scratch allocation is introduced.
+
+GeometryClipmapMacroReplayShaderSource composes the existing PBR
+variants and canonical U7 crop/owner ABI. Apply crop to clip XY only;
+Z/W and original vertex heights remain unchanged. Preserve full-view
+shadow sample coordinates via original physical pixel origin and
+reciprocal sample rate. Native-centre metadata and base MRT metadata
+write the ordinary source owner and original depth with state 1.
+Candidate pass writes original occluding depth and state 0 (missing
+candidate). Terrain is NOT marked MACRO analytic eligible. This
+permits exact terrain participation as an occluder in a complete
+compatible scene replay but cannot compose a terrain microgeometry
+pixel yet. Existing procedural albedo remains in the normal color
+path. Real raster/visibility parity still needs hardware evidence.
+Do not declare replay complete if any other scene source is unsupported.
+
+Native regression source extends geometry_clipmap_gpu_contract with
+recorded full PBR geometry, masked coalesced ranges and transition
+indices, 32 shader source permutations, exact U0, ordinary metadata
+states, canonical replay draw ownership and invalid range refusal.
+macro_gpu_screen adds custom owner/ordinal and budget/invalid command
+checks. Independent JS checks: 32 shader splice permutations, 4536
+tile crop comparisons and 196608 disjoint owner encodings. These are
+source/algorithm checks, not native shader compilation or GPU draws.
+Native C++/CTest, catalog and real GPU acceptance NOT RUN.
+
+Next stage 6c2: actual terrain MACRO material/relief candidate shader
+and per-fragment eligibility; resolve near/mixed/detiled controls,
+reuse canonical relief and appearance kernels. Preserve original
+opaque occluders and unchanged scene depth until actual same-ray
+candidate provenance is certified. No main merge.
