@@ -1,9 +1,9 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 4 source implemented: diagnostic GPU geometry plus conservative
-whole-tile hybrid coverage/cost routing, exact integer boundary checks and
-Earthworks source identity. Production material/pass parity, real GPU acceptance,
-interior mask/transition geometry and automatic roster generation remain pending.
+Status: stage 4b source implemented: diagnostic GPU geometry, whole-tile and
+masked block routing, actual terrain boundary certificates and sparse roster
+extraction. Production material/pass parity, incompatible-seam transition
+strips, masked temporal morph and native GPU acceptance remain pending.
 
 ## Ownership
 
@@ -322,3 +322,87 @@ the production hybrid backend. The ordinary renderer remains the default.
 Test source: geometry_clipmap_coverage and updated geometry_clipmap_height.
 Independent JS checks covered 25 topology counts and 80 boundary profile
 cases. No native build/CTest or GPU execution in this stage.
+
+## Stage 4b: masked block coverage and native roster extraction
+
+`GeometryClipmapBlocks.h` partitions the exact five canonical index variants
+into immutable two-by-two sample-cell ranges. No triangles are retessellated
+or duplicated. Blocks retain actual local bounds, index offsets/counts and
+twice their X/Z area. The GPU owner uploads the reordered five index buffers
+once; the full-ring path still uses the identical oriented triangle set.
+The CPU metadata/indices remain resident for coverage planning.
+
+`GeometryClipmapMaskedCoverage.h` assigns a block to a terrain tile only
+when every triangle lies completely inside that tile. A tile is selected
+only when the non-overlapping original triangle area equals its complete
+area and the actual outer boundary segments form complete profiles.
+A partially covered tile, absent/unknown/stale occupancy, flat quad,
+clipped/volume geometry, STRATA or authored mesh cannot be suppressed.
+Explicitly empty tiles are not drawn. Protected interior tiles can stay
+with their existing renderer while independent eligible neighbors use
+clipmap. Exposed cardinal boundaries must have exactly matching piecewise
+linear height profiles, including all breakpoints; diagonal contacts check
+corner height. Monotonic elimination rechecks neighbors when a candidate
+returns to fallback. Arbitrary triangle cuts crossing a tile boundary and
+incompatible profiles still retain fallback; no synthetic skirt, overlapping
+transition strip or partial-tile draw is fabricated.
+
+Each selected block records the min/max of actual canonical vertex heights.
+Masked draws use morph width zero to keep these certificates exact; normal
+full-ring draws retain stage-3 spatial morph. Seam compatibility is a CPU
+geometric certificate, not a proof of native floating-point rasterization.
+A later transition/morph stage must preserve these exact ownership rules.
+
+`GeometryClipmapGpuRenderer::drawMasked` uses the existing atlas leases,
+immutable VB/IB and pass-specific VP. Consecutive selected index ranges are
+coalesced; homogeneous AABB tests independently trim invisible leading and
+trailing blocks from each run (GL or zero-to-one depth convention).
+Invisible blocks between visible blocks may still be submitted deliberately
+to avoid raising the planned draw-call count. No new GPU allocations or
+geometry uploads are made in the callback. Counters track block tests and
+actual omitted blocks. Planner CPU work and atlas use remain bounded by
+settings; default maxBlocks is 16384, hard max 262144. Native performance
+has not been measured. Auto uses exact selected index counts and maximum
+unculled contiguous run counts versus logical fallback geometry counters.
+
+`TerraWeaveClipmapTileCertificate.h` captures the actual TerrainPatch visual
+triangulation before CPU geometry is discarded. Regular grid winding,
+coordinates and heights are checked; existing stitched edge samples are
+retained. A real single quad is protected. A clipped patch is never a
+clipmap candidate; its intact actual triangle-edge chains can certify
+adjacent terrain if they form an unambiguous integer-centimetre profile.
+Regular grid verification adds work at patch publication (not measured).
+The existing TerrainPatchResident stores the compact certificate and swaps
+it only when the corresponding model commits, without replacing collision.
+
+`extractTerraWeaveClipmapCoverage` derives occupied/empty/unknown cells
+from the actual SparseTerrainAuthoring and resident patch state, including
+the exterior collar. Only use the borrowed edge spans at the same owner
+barrier. The host must explicitly prove the sparse roster is the complete
+ground occupancy authority (no hidden external owner); an occupied but
+unloaded tile is unknown, never empty. Foreign Earthworks identity or
+tile sizes reject extraction. External STRATA/mesh owners can supply an
+explicit roster instead.
+
+`drawTerraWeaveMaskedClipmapDiagnostic` and
+`drawTerraWeaveSparseMaskedClipmapDiagnostic` opt into the existing
+Renderer3D opaque/sun depth hooks and guarded per-view fallback filter.
+Active cave surface groups are allowed only after existing certified group
+publication is ready and the host explicitly proves matching cave volumes,
+rims and exclusive pass ownership. The runtime verifies uncut transformed
+heights against the original Earthworks patch, checks the regular grid
+certificate, and never suppresses clipped/flat/foreign tiles. A non-group
+surface epoch remains incompatible. Physics, collision/navmesh residency,
+grass and global scene replacement rosters remain unchanged.
+
+Default renderer selection is unchanged. No production PBR, shadow
+receiving, GI/RT/motion/capture parity, temporal masked morph or generated
+transition strips for mismatched profiles yet. A post-registration GPU
+failure is a diagnostic frame failure, not a verified runtime fallback.
+Native test/visual acceptance and performance measurement remain required.
+
+Tests: geometry_clipmap_masked, geometry_clipmap_gpu_contract, and
+terraweave_review_fixes (native roster extraction source). Independent JS
+checks: 25 variants, 693408 triangles, 87787 blocks, 162 camera/grid cases
+and 45900 complete tile boundary interval checks. Native build, CTest and
+hardware GPU NOT RUN.
