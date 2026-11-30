@@ -1114,7 +1114,9 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
             "hdr": "on",
             "physicalSky": {"enabled": True, "clouds": True, "godRays": False, "coverage": 0.35},
             "effects": [
-                {"type": "ambientOcclusion", "radius": 0.6, "intensity": 1.0, "power": 1.4},
+                # Contact occlusion where objects meet the floor and walls (owner, hall 3: the sphere floated): stronger
+                # than the 1.0 default, same radius.
+                {"type": "ambientOcclusion", "radius": 0.6, "intensity": 1.6, "power": 1.5},
                 # Eye adaptation (dark room): GPU metering runs only with AIVERSE_PRISMA_AUTO_EXPOSURE=1
                 # (run.command sets it for walk/tour); slow to adapt to the dark, faster back to light.
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
