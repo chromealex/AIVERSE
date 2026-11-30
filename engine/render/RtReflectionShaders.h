@@ -51,7 +51,7 @@ struct Uniforms {
     float ssr[4];        // x = SSR hit image bound as the miss fallback (full mode with an authored SSR effect),
                          // y = bounces (1..4), z = bounce max roughness, w = minimum path throughput
     float lights[4];     // x = raster light block bound (LightShaders.h dynLight), y = dynamic GI overlay bound,
-                         // z = box reflection probes bound (ReflectionProbeShaders.h)
+                         // z = box reflection probes bound (ReflectionProbeShaders.h), w = debug instance colours
     float fog[4];        // linear fog colour, w = density (the model shader's exponential fog, applied along the ray)
     // rt/shading-complete (all zero = the earlier kernel path, byte-identical frames):
     float glass[4];      // x = glass on (transparent instances, mask bit1, traced as layers), y = layers (1..4),
@@ -683,6 +683,7 @@ void main() {
     ivec2 full = ivec2(cb.size.zw);
     ivec2 fp = clamp(ivec2((vec2(p) + 0.5) * cb.size.zw / cb.size.xy), ivec2(0), full - 1);
     vec4 outR = vec4(0.0), outA = vec4(0.0);
+    uint dbgRow = 0xFFFFFFFFu;   // diagnostics: first TLAS row hit (debugInstances)
     float d = texelFetch(sceneDepth, fp, 0).r;
     vec4 g = texelFetch(surfaceGbuffer, fp, 0);
     float rough = g.z;
@@ -727,6 +728,7 @@ void main() {
                     bool opaque = h.hit && rtInstances[h.custom].materialIndex != 0xFFFFFFFFu;
                     if (!opaque && gl.count == 0) continue;
                     vec3 behind;
+                    if (dbgRow == 0xFFFFFFFFu) dbgRow = gl.count > 0 ? gl.custom[0] : (opaque ? h.custom : 0xFFFFFFFFu);
                     if (opaque) {
                         RtInstance inst = rtInstances[h.custom];
                         RtMaterial m = rtMaterials[inst.materialIndex];
@@ -760,6 +762,7 @@ void main() {
                 if (!h.hit) continue;
                 RtInstance inst = rtInstances[h.custom];
                 if (inst.materialIndex == 0xFFFFFFFFu) continue;
+                if (dbgRow == 0xFFFFFFFFu) dbgRow = h.custom;
                 RtMaterial m = rtMaterials[inst.materialIndex];
                 RtVertexData vd = rtrFetch(inst, h.prim, h.bc);
                 vec3 HP = origin + R * h.t;
@@ -793,6 +796,14 @@ void main() {
             // w: ray segments per sample (1 = one bounce; PRISMA reports the mean path length).
             outA.w = multi ? segTotal / float(spp) : 1.0;
         }
+    }
+    if (cb.pad1.w > 0.5) {   // debug instance colours: rtDebugInstanceColor(row) = hashColor(row + 1)
+        uint hv = dbgRow + 1u;
+        hv = hv * 747796405u + 2891336453u;
+        hv = ((hv >> ((hv >> 28u) + 4u)) ^ hv) * 277803737u;
+        hv = (hv >> 22u) ^ hv;
+        vec3 dc = vec3(float(hv & 255u), float((hv >> 8u) & 255u), float((hv >> 16u) & 255u)) / 255.0 * 0.75 + 0.2;
+        outR = dbgRow != 0xFFFFFFFFu ? vec4(dc, 1.0) : vec4(0.0);
     }
     imageStore(outReflection, ivec2(p), outR);
     imageStore(outAux, ivec2(p), outA);

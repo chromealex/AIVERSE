@@ -3,7 +3,14 @@
 # (macOS) and renders a scene with the TLAS debug views (ray query per pixel).
 #   tools/renderbench/rt_debug.command                     built-in smoke scene (sculpt.glb), all views
 #   tools/renderbench/rt_debug.command <scene.json>        any renderbench scene, all views
-#   tools/renderbench/rt_debug.command <scene.json> mask   one view: instance|distance|mask|primitive|off
+#   tools/renderbench/rt_debug.command <scene.json> mask   one view: instance|distance|mask|primitive|off|reflection
+#   RT_CAMERA=3 RT_PROFILE=full tools/renderbench/rt_debug.command <scene.json> reflection
+#                                                          reflection = every reflected pixel in the colour of the
+#                                                          TLAS row its ray hit (scene's rayTracedReflections effect,
+#                                                          mode RT_MODE, default full). The report lists every TLAS
+#                                                          instance (rayTracing.instanceList: row, debugColor, origin,
+#                                                          model, node, mesh, material, bounds); rt_debug_identify.py
+#                                                          names the instance under a pixel of the capture.
 #   RT_PREVIEW=20 tools/renderbench/rt_debug.command <scene.json> instance   live window for 20 s (camera 0)
 # Linux: run under a display (xvfb-run -a ...), Vulkan with VK_KHR_ray_query (lavapipe works).
 # Views: instance = colour per TLAS instance (userId), distance = hit distance, mask = opaque (grey) /
@@ -64,8 +71,11 @@ for view in $VIEWS; do
     AIVERSE_BENCH_QUICK=1 "$BENCH" --scene "$SCENE_IN" --camera 0 --preview-seconds "$RT_PREVIEW" \
       --rt-scene 1 --rt-debug "$view" --warmup 5 --samples 1 --output "$CAP/rt-$view.json" || status=1
   else
-    AIVERSE_BENCH_QUICK=1 "$BENCH" --scene "$SCENE_IN" --camera 0 --rt-scene 1 --rt-debug "$view" \
-      --warmup 10 --samples 3 --output "$CAP/rt-$view.json" --capture "$CAP/rt-$view.ppm" || status=1
+    EXTRA=()
+    [ -n "${RT_PROFILE:-}" ] && EXTRA+=(--profile "$RT_PROFILE")
+    [ "$view" = reflection ] && EXTRA+=(--rt-reflections "${RT_MODE:-full}")
+    AIVERSE_BENCH_QUICK=1 "$BENCH" --scene "$SCENE_IN" --camera "${RT_CAMERA:-0}" --rt-scene 1 --rt-debug "$view" \
+      ${EXTRA[@]+"${EXTRA[@]}"} --warmup 10 --samples 3 --output "$CAP/rt-$view.json" --capture "$CAP/rt-$view.ppm" || status=1
     if command -v sips >/dev/null 2>&1 && [ -f "$CAP/rt-$view.ppm" ]; then
       sips -s format png "$CAP/rt-$view.ppm" --out "$CAP/rt-$view.png" >/dev/null 2>&1 || true
     fi
@@ -79,7 +89,10 @@ print(sys.argv[1].rsplit("/", 1)[-1], "complete:", r.get("complete"), r.get("err
       "| enabled:", rt.get("enabled"), "view:", rt.get("debugView"),
       "| instances:", rt.get("instances"), "BLAS:", rt.get("blasCached"), "failed:", rt.get("blasFailed"),
       "TLAS builds/refits/unchanged:", rt.get("tlasBuilds"), rt.get("tlasRefits"), rt.get("tlasUnchanged"))
-sys.exit(0 if r.get("complete") and rt.get("enabled") else 1)
+lst = rt.get("instanceList", [])
+print(f"    TLAS instances listed: {len(lst)} (rayTracing.instanceList); by origin:",
+      {o: sum(1 for i in lst if i.get("origin") == o) for o in sorted({i.get("origin") for i in lst})})
+sys.exit(0 if r.get("complete") and (rt.get("enabled") or rt.get("instances")) else 1)
 PY
 done
 echo "captures and reports: $CAP"

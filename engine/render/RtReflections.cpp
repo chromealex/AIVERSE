@@ -194,6 +194,7 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
     u.lights[0] = scene.lights && scene.lightTexture.valid() ? 1.0f : 0.0f;
     u.lights[1] = scene.dynamicGi && scene.dynamicGiAtlas.valid() ? 1.0f : 0.0f;
     u.lights[2] = scene.reflectionProbes && scene.probeAtlas.valid() ? 1.0f : 0.0f;
+    u.lights[3] = v.debugInstances ? 1.0f : 0.0f;   // diagnostics: instance colours (rt/phantoms)
     u.glass[0] = v.glass ? 1.0f : 0.0f;
     u.glass[1] = float(std::clamp(v.glassLayers, 1, 4));
     u.glass[2] = std::clamp(v.glassTint, 0.0f, 1.0f);

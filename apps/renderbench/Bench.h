@@ -51,7 +51,11 @@ struct Options {
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // Ray tracing (any scene): --rt-scene 1 builds the TLAS, --rt-debug <view> shows it
     // (instance|distance|mask|primitive). Override the scene key "rayTracing".
+    // --rt-debug reflection (rt/phantoms): the scene's rayTracedReflections effect shows, in every reflected
+    // pixel, the debug colour of the TLAS row its ray hit (report rayTracing.instanceList[].debugColor); the
+    // other post effects (exposure, bloom, grading, AA) are removed so the colours reach the capture.
     std::string rtScene, rtDebug;
+    bool rtDebugReflection=false;
     // RT reflections on any scene: --rt-reflections off|ssr|hybrid|full rewrites the scene's PRISMA
     // effects (adds/removes screenSpaceReflections / rayTracedReflections, keeps everything else);
     // --rt-reflections-json '<effect object>' merges extra rayTracedReflections parameters.
@@ -85,7 +89,8 @@ struct Options {
         if(!std::isfinite(o.motionYaw)||!std::isfinite(o.freezeTime)||std::abs(o.motionYaw)>0.1f||o.freezeTime < -1)throw std::runtime_error("invalid validation motion/time");
         if(!o.captureSequence.empty()&&o.camera<0)throw std::runtime_error("sequence capture requires one --camera");
         render::RtDebugView rtView;
-        if(!o.rtDebug.empty()&&!render::parseRtDebugView(o.rtDebug,rtView))throw std::runtime_error("--rt-debug: off, instance, distance, mask or primitive");
+        if(o.rtDebug=="reflection"){o.rtDebugReflection=true;o.rtDebug.clear();}
+        if(!o.rtDebug.empty()&&!render::parseRtDebugView(o.rtDebug,rtView))throw std::runtime_error("--rt-debug: off, instance, distance, mask, primitive or reflection");
         if(!o.rtScene.empty()&&o.rtScene!="0"&&o.rtScene!="1")throw std::runtime_error("--rt-scene: 0 or 1");
         if(!o.rtReflections.empty()&&o.rtReflections!="off"&&o.rtReflections!="ssr"&&o.rtReflections!="hybrid"&&o.rtReflections!="full")
             throw std::runtime_error("--rt-reflections: off, ssr, hybrid or full");
@@ -619,6 +624,7 @@ struct Bench {
             if(options.profile=="hdr"||options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25},{"type":"fxaa"}]})"),Json());
             if(options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25}]})"),Json());
             if(!options.rtReflections.empty())applyRtReflectionsMode();
+            if(options.rtDebugReflection)applyRtReflectionDebug();
             if(options.profile!="low"&&config.has("postfx"))s=parsePrisma(config["postfx"],Json());
             // Screen bounce adds near-field light from visible surfaces; probe GI scenes opt in via look.screenBounce.
             screen.setDiffuseBounceEnabled(config["look"].getBool("screenBounce",!(bakePointShadows&&(config.has("staticPointBounce")||config.has("probeGI")))));
@@ -751,6 +757,19 @@ struct Bench {
         postfx.set("effects",effects);postfx.set("hdr",Json::string("on"));
         config.set("postfx",postfx);
     }
+    // --rt-debug reflection: only the reflection effects stay, the RT one with "debugInstances" (no history).
+    void applyRtReflectionDebug() {
+        Json postfx=config.has("postfx")&&config["postfx"].isObject()?config["postfx"]:Json::object();
+        Json effects=Json::array();bool rt=false;
+        for(const auto& e:postfx["effects"].items()){
+            const std::string type=e.getStr("type");
+            if(type=="screenSpaceReflections")effects.push(e);
+            else if(type=="rayTracedReflections"){Json x=e;x.set("debugInstances",Json::fromBool(true));x.set("adaptive",Json::fromBool(false));effects.push(x);rt=true;}
+        }
+        if(!rt)throw std::runtime_error("--rt-debug reflection: the scene has no rayTracedReflections effect (add --rt-reflections hybrid|full)");
+        postfx.set("effects",effects);postfx.set("hdr",Json::string("on"));
+        config.set("postfx",postfx);
+    }
     void reportRayTracing(gfx::Device& d) {
         // PRISMA rayTracedReflections (scene "postfx" effect): ran / why not, image size, mode.
         if(post.settings().find(PrismaType::RayTracedReflections)){
@@ -794,6 +813,22 @@ struct Bench {
         r.set("blasBytes",Json::number(int64_t(s.blasBytes)));r.set("tlasBytes",Json::number(int64_t(s.tlasBytes)));
         r.set("deviceAccelBytes",Json::number(int64_t(g.accelBytes)));r.set("deviceScratchBytes",Json::number(int64_t(g.scratchBytes)));
         r.set("deviceInstanceBytes",Json::number(int64_t(g.instanceBytes)));r.set("deviceRefusedBuilds",Json::number(int64_t(g.refusedBuilds)));
+        // Every TLAS instance with its source (rt/phantoms): row = custom index, debugColor = its colour in the
+        // instance debug views (--rt-debug instance / reflection, 8-bit as in the capture), world bounds.
+        Json list=Json::array();
+        for(const auto& i:renderer.rayTracingInstanceInfo()){
+            Json e=Json::object();float c[3];render::rtDebugInstanceColor(i.row,c);
+            Json col=Json::array();for(float v:c)col.push(Json::number(int64_t(std::lround(v*255.0f))));
+            Json lo=Json::array(),hi=Json::array();
+            for(int k=0;k<3;++k){lo.push(Json::number(std::round(double(i.boundsMin[k])*1000.0)/1000.0));hi.push(Json::number(std::round(double(i.boundsMax[k])*1000.0)/1000.0));}
+            e.set("row",Json::number(int64_t(i.row)));e.set("debugColor",col);e.set("origin",Json::string(i.origin));
+            e.set("model",Json::string(i.model));e.set("node",Json::string(i.node));e.set("mesh",Json::string(i.mesh));
+            e.set("material",Json::string(i.material));e.set("mask",Json::number(int64_t(i.mask)));
+            e.set("transparent",Json::fromBool(i.transparent));e.set("deforming",Json::fromBool(i.deforming));
+            e.set("triangles",Json::number(int64_t(i.triangles)));e.set("boundsMin",lo);e.set("boundsMax",hi);
+            list.push(e);
+        }
+        r.set("instanceList",list);
         report.set("rayTracing",r);
     }
     void poll(gfx::Device& d) {

@@ -100,6 +100,7 @@ struct RtReflectionView {
     int hitAoRays = 0;
     float hitAoRadius = 1, hitAoStrength = 0.5f;
     bool lumaLights = true;                      // LumaWeave lights at hits when the frame carries them
+    bool debugInstances = false;                 // diagnostics: output = debug colour of the hit TLAS row
 };
 
 // Inputs read by the kernel; outputs are RGBA16F storage textures of view.width x view.height.
