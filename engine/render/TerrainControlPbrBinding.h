@@ -207,14 +207,23 @@ inline bool terrainControlPbrMatches(const TerrainControlPbrLease& p,GeometryCli
 
 // Slots: 0 shadow (Renderer3D), 1 height (clipmap owner), 2 control,
 // 3 base/AO, 4 normal/roughness, 5 height material, 6 UV phase.
-inline bool bindTerrainControlPbr(gfx::Device& d,const TerrainControlPbrLease& p) {
-    if(!p||!d.gpuSubmissionFence()||!p->assets->markUsed(d,d.gpuSubmissionFence()))return false;
+struct TerrainControlPbrDrawTextures {
+    gfx::TextureHandle control{},phase{};
+};
+inline std::optional<TerrainControlPbrDrawTextures> pinTerrainControlPbr(
+        gfx::Device& d,const TerrainControlPbrLease& p) {
+    if(!p||!p->assets||!p->assets->retain||!p->assets->markUsed||!p->atlasOwner||!p->phaseOwner||
+       !d.gpuSubmissionFence()||!d.gpuHealthy()||
+       !p->assets->markUsed(d,d.gpuSubmissionFence()))return std::nullopt;
     const auto control=p->atlasOwner->textureForDraw(d,p->atlas);
     const auto phase=p->phaseOwner->textureForDraw(d,p->phase);
-    if(!control.valid()||!phase.valid())return false;
-    d.setTexture(2,control);d.setTexture(3,p->assets->arrays.baseAo);
-    d.setTexture(4,p->assets->arrays.normalRoughness);d.setTexture(5,p->assets->arrays.height);
-    d.setTexture(6,phase);d.setUniforms(2,&p->uniforms,sizeof p->uniforms);
-    return d.gpuHealthy();
+    if(!control.valid()||!phase.valid())return std::nullopt;
+    return TerrainControlPbrDrawTextures{control,phase};
+}
+inline void bindTerrainControlPbr(gfx::Device& d,const TerrainControlPbrView& p,
+                                  TerrainControlPbrDrawTextures textures) {
+    d.setTexture(2,textures.control);d.setTexture(3,p.assets->arrays.baseAo);
+    d.setTexture(4,p.assets->arrays.normalRoughness);d.setTexture(5,p.assets->arrays.height);
+    d.setTexture(6,textures.phase);d.setUniforms(2,&p.uniforms,sizeof p.uniforms);
 }
 } // namespace aiverse::render
