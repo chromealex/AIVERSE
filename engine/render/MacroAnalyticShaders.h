@@ -357,25 +357,49 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     replaceAnalyticTail(g,gp,"v_uv","macroHit.uv");
     replaceAnalyticTail(m,mp,"in.wpos","macroHit.position");
     replaceAnalyticTail(m,mp,"in.uv","macroHit.uv");
-    g.insert(gp,R"GLSL(    MacroRayHit macroHit = macroTraceGrains(v_wpos,normalize(v_nrm),v_uv,
-        dFdx(v_wpos),dFdy(v_wpos),dFdx(v_uv),dFdy(v_uv),u_camPos.xyz,gl_FrontFacing,
+    g.insert(gp,R"GLSL(    vec2 macroUvDx=dFdx(v_uv),macroUvDy=dFdy(v_uv);
+    MacroRayHit macroHit = macroTraceGrains(v_wpos,normalize(v_nrm),v_uv,
+        dFdx(v_wpos),dFdy(v_wpos),macroUvDx,macroUvDy,u_camPos.xyz,gl_FrontFacing,
         gl_FragCoord.z,u_viewProj,macro_metric,macro_keys,macro_grain,macro_shape,macro_view);
     gl_FragDepth = macroHit.depth;
+    float macroChartFp=max(length(macroUvDx*macro_metric.xy),length(macroUvDy*macro_metric.xy));
+    float macroStretch=macroHit.hit?max(1.0,macroHit.localFootprint/max(macroChartFp,1e-20)):1.0;
+    vec2 macroMapDx=macroUvDx*macroStretch,macroMapDy=macroUvDy*macroStretch;
 )GLSL");
-    m.insert(mp,R"MSL(    MacroRayHit macroHit = macroTraceGrains(in.wpos,normalize(in.nrm),in.uv,
-        dfdx(in.wpos),dfdy(in.wpos),dfdx(in.uv),dfdy(in.uv),f.camPos.xyz,frontFacing,
+    m.insert(mp,R"MSL(    float2 macroUvDx=dfdx(in.uv),macroUvDy=dfdy(in.uv);
+    MacroRayHit macroHit = macroTraceGrains(in.wpos,normalize(in.nrm),in.uv,
+        dfdx(in.wpos),dfdy(in.wpos),macroUvDx,macroUvDy,f.camPos.xyz,frontFacing,
         in.pos.z,f.viewProj,macroAppearance.metric,macroAppearance.keys,
         macroAppearance.grain,macroAppearance.shape,macroAppearance.view);
     macroDepth = macroHit.depth;
+    float macroChartFp=max(length(macroUvDx*macroAppearance.metric.xy),length(macroUvDy*macroAppearance.metric.xy));
+    float macroStretch=macroHit.hit?max(1.0f,macroHit.localFootprint/max(macroChartFp,1e-20f)):1.0f;
+    float2 macroMapDx=macroUvDx*macroStretch,macroMapDy=macroUvDy*macroStretch;
 )MSL");
     // The ordinary chart field remains the miss/far fallback; a valid
     // granular hit evaluates its independent material-space pigment.
     if(!replaceAppearanceAnchor(g,
         "base.rgb = macroRefineAlbedo(base.rgb,macroHit.uv,dFdx(macroHit.uv),dFdy(macroHit.uv),macro_metric,macro_detail,macro_keys);",
-        "base.rgb = macroGrainAlbedo(base.rgb,macroHit,dFdx(macroHit.uv),dFdy(macroHit.uv),macro_metric,macro_detail,macro_keys,macro_pigment);")||
+        "base.rgb = macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,macro_metric,macro_detail,macro_keys,macro_pigment);")||
        !replaceAppearanceAnchor(m,
         "base.rgb = macroRefineAlbedo(base.rgb,macroHit.uv,dfdx(macroHit.uv),dfdy(macroHit.uv),macroAppearance.metric,macroAppearance.detail,macroAppearance.keys);",
-        "base.rgb = macroGrainAlbedo(base.rgb,macroHit,dfdx(macroHit.uv),dfdy(macroHit.uv),macroAppearance.metric,macroAppearance.detail,macroAppearance.keys,macroAppearance.pigment);"))return false;
+        "base.rgb = macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,macroAppearance.metric,macroAppearance.detail,macroAppearance.keys,macroAppearance.pigment);"))return false;
+    // Never use differences between adjacent grains as texture gradients.
+    // Preserve the base chart derivatives, widened by the analytical hit
+    // footprint, for every existing PBR material lookup. Atomic injection:
+    // if the renderer changes an anchor, keep the original fallback route.
+    if(!replaceAppearanceAnchor(g,"dFdx(macroHit.uv), dy = dFdy(macroHit.uv)","macroMapDx, dy = macroMapDy")||
+       !replaceAppearanceAnchor(m,"dfdx(macroHit.uv), dy = dfdy(macroHit.uv)","macroMapDx, dy = macroMapDy")||
+       !replaceAppearanceAnchor(g,"texture(tex1, opticalUv)","textureGrad(tex1, opticalUv, macroMapDx, macroMapDy)")||
+       !replaceAppearanceAnchor(m,"tex1.sample(s1, opticalUv)","tex1.sample(s1, opticalUv, gradient2d(macroMapDx,macroMapDy))")||
+       !replaceAppearanceAnchor(g,"texture(tex2, macroHit.uv)","textureGrad(tex2, macroHit.uv, macroMapDx, macroMapDy)")||
+       !replaceAppearanceAnchor(m,"tex2.sample(s2, macroHit.uv)","tex2.sample(s2, macroHit.uv, gradient2d(macroMapDx,macroMapDy))")||
+       !replaceAppearanceAnchor(g,"texture(tex5,macroHit.uv)","textureGrad(tex5,macroHit.uv,macroMapDx,macroMapDy)")||
+       !replaceAppearanceAnchor(m,"tex5.sample(s5,macroHit.uv)","tex5.sample(s5,macroHit.uv,gradient2d(macroMapDx,macroMapDy))")||
+       !replaceAppearanceAnchor(g,"texture(tex4, macroHit.uv)","textureGrad(tex4, macroHit.uv, macroMapDx, macroMapDy)")||
+       !replaceAppearanceAnchor(m,"tex4.sample(s4, macroHit.uv)","tex4.sample(s4, macroHit.uv, gradient2d(macroMapDx,macroMapDy))")||
+       !replaceAppearanceAnchor(g,"texture(tex6, macroHit.uv)","textureGrad(tex6, macroHit.uv, macroMapDx, macroMapDy)")||
+       !replaceAppearanceAnchor(m,"tex6.sample(s6, macroHit.uv)","tex6.sample(s6, macroHit.uv, gradient2d(macroMapDx,macroMapDy))"))return false;
     // The original normal-map evaluation remains intact. Move it onto the
     // analytic normal only for front faces; base misses are identity.
     if(!replaceAppearanceAnchor(g,"    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;",
