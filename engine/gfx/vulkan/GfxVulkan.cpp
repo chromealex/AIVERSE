@@ -469,6 +469,7 @@ void VulkanDevice::destroyDeviceObjects() {
         vkDestroyFence(device_, s.fence, nullptr);
         if (s.timing) vkDestroyQueryPool(device_, s.timing, nullptr);
         if (s.scopeTiming) vkDestroyQueryPool(device_,s.scopeTiming,nullptr);
+        if (s.frameTiming) vkDestroyQueryPool(device_,s.frameTiming,nullptr);
         vkDestroySemaphore(device_, s.acquired, nullptr);
         vkDestroyCommandPool(device_, s.pool, nullptr);
     }
@@ -716,8 +717,9 @@ void VulkanDevice::prepareSlot() {
     if(!healthy_)return;
     FrameSlot& s = slots_[size_t(slot_)];
     const VkResult waited=vkWaitForFences(device_,1,&s.fence,VK_TRUE,UINT64_MAX);
-    if(waited!=VK_SUCCESS){healthy_=false;collectScopeTiming(s,false);return;}
+    if(waited!=VK_SUCCESS){healthy_=false;collectScopeTiming(s,false);collectFrameTiming(s,false);return;}
     collectScopeTiming(s,true);
+    collectFrameTiming(s,true);
     completed_=std::max(completed_,s.serial);
     collectTiming(s);
     completeTextureCaptures(s,true);
@@ -981,6 +983,19 @@ bool VulkanDevice::beginFrameInternal(int w,int h,bool offscreen) {
     s.scopeRecords.clear();s.scopeSubmitted=false;
     if(s.scopeTiming)vkCmdResetQueryPool(s.main,s.scopeTiming,0,ScopeTimingFrame::queryCount);
     s.timingCount=0;s.timingLabels.clear();
+    s.frameTimingTags.clear();s.frameTimingSubmitted=false;s.frameTimingStarted=false;
+    if(scopeTimestampBits_){   // start of the whole-frame timer (one timestamp; the end only when timeGpuFrame asked)
+        if(!s.frameTiming){
+            auto qi=vkStruct<VkQueryPoolCreateInfo>(VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO);
+            qi.queryType=VK_QUERY_TYPE_TIMESTAMP;qi.queryCount=2;
+            if(vkCreateQueryPool(device_,&qi,nullptr,&s.frameTiming)!=VK_SUCCESS)s.frameTiming=VK_NULL_HANDLE;
+        }
+        if(s.frameTiming){
+            vkCmdResetQueryPool(s.main,s.frameTiming,0,2);
+            vkCmdWriteTimestamp(s.main,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,s.frameTiming,0);
+            s.frameTimingStarted=true;
+        }
+    }
     if (!offscreen && s.timing) {
         vkCmdResetQueryPool(s.main, s.timing, 0, 128);
         s.timingCount = 0;
@@ -1204,6 +1219,38 @@ void VulkanDevice::pollScopeTimings(){
         else if(result!=VK_NOT_READY){healthy_=false;collectScopeTiming(s,false);}
     }
 }
+bool VulkanDevice::timeGpuFrame(uint64_t tag){
+    if(!device_||!healthy_||!recording_)return false;
+    auto& s=slots_[size_t(slot_)];
+    if(!s.frameTimingStarted||s.frameTimingTags.size()>=64)return false;
+    s.frameTimingTags.push_back(tag);
+    return true;
+}
+void VulkanDevice::collectFrameTiming(FrameSlot& s,bool completed){
+    if(!s.frameTimingSubmitted)return;
+    double ms=0;
+    if(completed&&healthy_){
+        uint64_t ticks[2]{};
+        const auto result=vkGetQueryPoolResults(device_,s.frameTiming,0,2,sizeof(ticks),ticks,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT);
+        if(result==VK_SUCCESS)ms=scopeMilliseconds(ticks[0],ticks[1],scopeTimestampBits_,timestampNs_);
+        else if(result==VK_ERROR_DEVICE_LOST)healthy_=false;
+    }
+    for(uint64_t tag:s.frameTimingTags){
+        if(completedFrameTimings_.size()>=128)completedFrameTimings_.pop_front();
+        completedFrameTimings_.push_back({tag,ms,ms>0});
+    }
+    s.frameTimingSubmitted=false;s.frameTimingTags.clear();
+}
+std::vector<Device::GpuTiming> VulkanDevice::takeGpuTimings(){
+    if(device_)for(auto& s:slots_)if(s.frameTimingSubmitted){
+        if(!healthy_){collectFrameTiming(s,false);continue;}
+        const auto result=vkGetFenceStatus(device_,s.fence);
+        if(result==VK_SUCCESS)collectFrameTiming(s,true);
+        else if(result!=VK_NOT_READY){healthy_=false;collectFrameTiming(s,false);}
+    }
+    std::vector<GpuTiming> result(completedFrameTimings_.begin(),completedFrameTimings_.end());
+    completedFrameTimings_.clear();return result;
+}
 std::vector<Device::GpuTiming> VulkanDevice::takeGpuScopeTimings(){
     if(device_)pollScopeTimings();
     std::vector<GpuTiming> result(completedScopes_.begin(),completedScopes_.end());
@@ -1234,6 +1281,9 @@ void VulkanDevice::endFrame() {
     VkCommandBuffer cbs[2];
     uint32_t count = 0;
     if (s.preRecording) { vkEndCommandBuffer(s.pre); cbs[count++] = s.pre; s.preRecording = false; }
+    if (s.frameTimingStarted && !s.frameTimingTags.empty())
+        vkCmdWriteTimestamp(s.main, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, s.frameTiming, 1);
+    else s.frameTimingTags.clear();
     vkEndCommandBuffer(s.main);
     cbs[count++] = s.main;
     recording_ = false;
@@ -1250,8 +1300,9 @@ void VulkanDevice::endFrame() {
     vkResetFences(device_, 1, &s.fence);
     const VkResult submitResult=vkQueueSubmit(queue_, 1, &si, s.fence);
     s.scopeSubmitted=s.scopeRecords.count()!=0;
+    s.frameTimingSubmitted=!s.frameTimingTags.empty();
     if(submitResult!=VK_SUCCESS){
-        healthy_=false;swapAcquired_=false;collectScopeTiming(s,false);
+        healthy_=false;swapAcquired_=false;collectScopeTiming(s,false);collectFrameTiming(s,false);
         if(readback)vkDestroyBuffer(device_,readback,nullptr);
         memory_.release(readAlloc);
         if(capture_){auto fn=std::move(capture_);capture_=nullptr;fn(0,0,{});}

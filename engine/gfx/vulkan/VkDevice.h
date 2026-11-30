@@ -217,6 +217,11 @@ struct FrameSlot {
     VkQueryPool scopeTiming=VK_NULL_HANDLE;
     ScopeTimingFrame scopeRecords;
     bool scopeSubmitted=false;
+    // Whole-frame timer (Device::timeGpuFrame, GpuTimingRouter): query 0 = top of the main command buffer
+    // (written at every beginFrame when timestamps are supported), query 1 = its end (only with tags).
+    VkQueryPool frameTiming=VK_NULL_HANDLE;
+    bool frameTimingStarted=false, frameTimingSubmitted=false;
+    std::vector<uint64_t> frameTimingTags;
 };
 
 class VulkanDevice final : public Device {
@@ -301,6 +306,10 @@ public:
     bool beginGpuScope(uint64_t tag) override;
     void endGpuScope() override;
     std::vector<GpuTiming> takeGpuScopeTimings() override;
+    // Whole-frame GPU time of the recording frame's main command buffer (timestamps; Metal: GPUStartTime /
+    // GPUEndTime of the command buffer). Several tags per frame are allowed; results via takeGpuTimings.
+    bool timeGpuFrame(uint64_t tag) override;
+    std::vector<GpuTiming> takeGpuTimings() override;
     // serial_ names the currently recording VkFence-backed frame. This is
     // NOT evidence of completion. completed_ advances only after a real
     // vkWaitForFences return of VK_SUCCESS for its recorded frame slot.
@@ -550,6 +559,8 @@ private:
     std::deque<GpuTiming> completedScopes_;
     void collectScopeTiming(FrameSlot& s,bool completed);
     void pollScopeTimings();
+    std::deque<GpuTiming> completedFrameTimings_;
+    void collectFrameTiming(FrameSlot& s,bool completed);
     std::vector<VkImageView> swapViews_;
     VkDescriptorSetLayout rotLayout_ = VK_NULL_HANDLE;
     VkPipelineLayout rotPipeLayout_ = VK_NULL_HANDLE;

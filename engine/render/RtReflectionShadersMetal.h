@@ -123,6 +123,23 @@ static float2 rtrUv(const device RtInstanceRef& r, uint prim, float2 bc) {
 static const device RtInstanceRef& rtrRef(const device RtInstance* instances, uint row) {
     return reinterpret_cast<const device RtInstanceRef*>(instances)[row];
 }
+// Front face from the triangle's winding (the GLSL rtrFrontFace). is_*_triangle_front_facing() is not used: it
+// depends on the intersector winding (default clockwise) combined with the instance option
+// TriangleFrontFacingWindingCCW (gfx::metalInstanceOptions), and on Apple M3 it reported the outside of engine (CCW)
+// triangles as back faces: hit normals flipped, sun-lit faces shaded as unlit, RT reflections darker than raster
+// and SSR, unlit faces lit (rt/fixes-m3, docs/handoffs/rt-fixes-m3-2026-11-30.md).
+static bool rtrFrontFace(const device RtInstanceRef& r, uint prim, float3 d) {
+    if (r.materialIndex == 0xFFFFFFFFu || r.vtx == nullptr) return true;   // vacated row: no record
+    uint strideWords = r.vertexStride / 4u;
+    float3 q[3];
+    for (uint k = 0u; k < 3u; ++k) {
+        uint base = (r.baseVertex + rtrIndex(r, prim, k)) * strideWords;
+        q[k] = float3(r.vtx[base], r.vtx[base + 1u], r.vtx[base + 2u]);
+    }
+    float3 c = cross(q[1] - q[0], q[2] - q[0]);
+    float3 ng = float3(dot(r.normalRow[0].xyz, c), dot(r.normalRow[1].xyz, c), dot(r.normalRow[2].xyz, c));
+    return dot(ng, d) <= 0.0f;
+}
 struct RtrHit { bool hit; float t; uint custom; uint prim; float2 bc; bool front; };
 static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, bool anyHit) {
     ray r(o, d, 0.0f, tMax);
@@ -150,7 +167,7 @@ static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, boo
     h.custom = h.hit ? q.get_committed_user_instance_id() : 0u;
     h.prim = h.hit ? q.get_committed_primitive_id() : 0u;
     h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
-    h.front = h.hit ? q.is_committed_triangle_front_facing() : true;
+    h.front = h.hit && !anyHit ? rtrFrontFace(rtrRef(instances, h.custom), h.prim, d) : true;   // shadow rays need no facing
     return h;
 }
 // Glass (same contract as the GLSL rtrTraceGlass): transparent instances are non-opaque in the TLAS; opaque
@@ -185,7 +202,7 @@ static RtrHit rtrTraceGlass(RTR_TRACE, float3 o, float3 d, float tMax, int maxLa
             --k;
         }
         g.t[k] = t; g.custom[k] = row; g.prim[k] = prim; g.bc[k] = bc;
-        g.front[k] = q.is_candidate_triangle_front_facing();
+        g.front[k] = rtrFrontFace(rtrRef(instances, row), prim, d);
         g.count = min(n + 1, maxLayers);
     }
     RtrHit h;
@@ -194,7 +211,7 @@ static RtrHit rtrTraceGlass(RTR_TRACE, float3 o, float3 d, float tMax, int maxLa
     h.custom = h.hit ? q.get_committed_user_instance_id() : 0u;
     h.prim = h.hit ? q.get_committed_primitive_id() : 0u;
     h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
-    h.front = h.hit ? q.is_committed_triangle_front_facing() : true;
+    h.front = h.hit ? rtrFrontFace(rtrRef(instances, h.custom), h.prim, d) : true;
     if (h.hit) while (g.count > 0 && g.t[g.count - 1] >= h.t) g.count -= 1;
     return h;
 }
@@ -559,7 +576,11 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
         bool hybrid = u.params1.y < 0.5f;
         bool ssrOn = hybrid || u.pad0.x > 0.5f;   // full mode: SSR only where every ray missed
         if (ssrOn) ssr = ssrHit.read(uint2(fp));
-        if (hybrid && ssr.a >= u.env.y) {
+        // Hybrid: SSR weight from its confidence (hit certainty x screen-edge x distance fade, kSsrHit). At or above
+        // ssrAccept no ray is traced; in the band of 0.4 below it the traced radiance is blended into the SSR one in
+        // linear HDR colour (both scene-referred, before exposure), so the SSR / RT border has no step.
+        float wSsr = hybrid ? (ssr.a >= u.env.y ? 1.0f : smoothstep(max(u.env.y - 0.4f, 0.0f), u.env.y, ssr.a)) : 0.0f;
+        if (wSsr >= 1.0f) {
             outR = float4(ssr.rgb, 1.0f);
             outA.x = -1.0f;
         } else {
@@ -632,6 +653,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
             if (hits > 0.0f) {
                 outR = float4(sum / hits, hits / float(spp));
                 outA.x = tSum / hits;
+                if (wSsr > 0.0f) outR = float4(mix(outR.rgb, ssr.rgb, wSsr), mix(outR.a, 1.0f, wSsr));
             } else if (ssrOn && ssr.a > 0.0f) {
                 outR = float4(ssr.rgb, ssr.a);
                 outA.x = -1.0f;

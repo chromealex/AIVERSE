@@ -213,6 +213,25 @@ vec2 rtrUv(RtInstance inst, uint prim, vec2 bc) {
     return uv;
 }
 
+// Front face of a hit from the triangle's own winding, independent of the API's facing convention (Metal's
+// intersector and instance winding options vs Vulkan's object-space rule and FLIP_FACING): engine front faces are
+// counter-clockwise seen from outside, so the object-space face normal cross(p1 - p0, p2 - p0), taken to world
+// space by the normal matrix (exact for mirrored transforms too), points out of the front side. `d` is the world
+// ray direction. The same function in the MSL kernel.
+bool rtrFrontFace(RtInstance inst, uint prim, vec3 d) {
+    if (inst.materialIndex == 0xFFFFFFFFu || inst.vertexAddress == uvec2(0u)) return true;   // vacated row: no record
+    RtF32 vf = RtF32(inst.vertexAddress);
+    uint strideWords = inst.vertexStride / 4u;
+    vec3 q[3];
+    for (uint k = 0u; k < 3u; ++k) {
+        uint base = (inst.baseVertex + rtrIndex(inst, prim, k)) * strideWords;
+        q[k] = vec3(vf.v[base], vf.v[base + 1u], vf.v[base + 2u]);
+    }
+    vec3 c = cross(q[1] - q[0], q[2] - q[0]);
+    vec3 ng = vec3(dot(inst.normalRow[0].xyz, c), dot(inst.normalRow[1].xyz, c), dot(inst.normalRow[2].xyz, c));
+    return dot(ng, d) <= 0.0;
+}
+
 struct RtrHit { bool hit; float t; uint custom; uint prim; vec2 bc; bool front; };
 
 // Nearest hit. Non-opaque candidates (alpha-tested instances, mask bit2) are accepted only when
@@ -241,7 +260,7 @@ RtrHit rtrTrace(vec3 o, vec3 d, float tMax, uint cullMask, bool anyHit) {
     h.custom = h.hit ? uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)) : 0u;
     h.prim = h.hit ? uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) : 0u;
     h.bc = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
-    h.front = h.hit ? rayQueryGetIntersectionFrontFaceEXT(q, true) : true;
+    h.front = h.hit && !anyHit ? rtrFrontFace(rtInstances[h.custom], h.prim, d) : true;   // shadow rays need no facing
     return h;
 }
 
@@ -280,7 +299,7 @@ RtrHit rtrTraceGlass(vec3 o, vec3 d, float tMax, int maxLayers, out RtrGlass g) 
             --k;
         }
         g.t[k] = t; g.custom[k] = c; g.prim[k] = prim; g.bc[k] = bc;
-        g.front[k] = rayQueryGetIntersectionFrontFaceEXT(q, false);
+        g.front[k] = rtrFrontFace(inst, prim, d);
         g.count = min(n + 1, maxLayers);
     }
     RtrHit h;
@@ -289,7 +308,7 @@ RtrHit rtrTraceGlass(vec3 o, vec3 d, float tMax, int maxLayers, out RtrGlass g) 
     h.custom = h.hit ? uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)) : 0u;
     h.prim = h.hit ? uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) : 0u;
     h.bc = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
-    h.front = h.hit ? rayQueryGetIntersectionFrontFaceEXT(q, true) : true;
+    h.front = h.hit ? rtrFrontFace(rtInstances[h.custom], h.prim, d) : true;
     if (h.hit) while (g.count > 0 && g.t[g.count - 1] >= h.t) g.count -= 1;   // layers behind the opaque hit
     return h;
 }
@@ -666,7 +685,11 @@ void main() {
         bool hybrid = cb.params1.y < 0.5;
         bool ssrOn = hybrid || cb.pad0.x > 0.5;   // full mode: SSR only where every ray missed
         if (ssrOn) ssr = texelFetch(ssrHit, fp, 0);
-        if (hybrid && ssr.a >= cb.env.y) {
+        // Hybrid: SSR weight from its confidence (hit certainty x screen-edge x distance fade, kSsrHit). At or above
+        // ssrAccept no ray is traced; in the band of 0.4 below it the traced radiance is blended into the SSR one in
+        // linear HDR colour (both scene-referred, before exposure), so the SSR / RT border has no step.
+        float wSsr = hybrid ? (ssr.a >= cb.env.y ? 1.0 : smoothstep(max(cb.env.y - 0.4, 0.0), cb.env.y, ssr.a)) : 0.0;
+        if (wSsr >= 1.0) {
             outR = vec4(ssr.rgb, 1.0);
             outA.x = -1.0;
         } else {
@@ -743,6 +766,7 @@ void main() {
                 float coverage = hits / float(spp);
                 outR = vec4(traced, coverage);
                 outA.x = tSum / hits;
+                if (wSsr > 0.0) outR = vec4(mix(traced, ssr.rgb, wSsr), mix(coverage, 1.0, wSsr));
             } else if (ssrOn && ssr.a > 0.0) {
                 // Every ray missed the TLAS but SSR found a surface: geometry that is drawn yet not
                 // traced (terrain, skinned characters, particles) -- keep the screen-space result.
