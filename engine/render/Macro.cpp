@@ -47,7 +47,7 @@ Bounds bounds(const Patch& p, const ViewConfig& view, Node n) {
                              + p.axisV*((float(n.v)+half)*s);
     // Inflate for the accepted near-orthonormal frame tolerance.
     const double r = double(half)*s*1.4142135623730951*1.001 +
-                     p.profile.maxHeight + p.profile.maxDiameter;
+                     p.profile.maxHeight + p.profile.maxDiameter + p.maxSurfaceDisplacementMetres;
     // Allow roundoff of render-origin-relative float centre arithmetic.
     const double pad = 8.0*std::numeric_limits<float>::epsilon()*
         (std::abs(double(c.x))+std::abs(double(c.y))+std::abs(double(c.z))+r+1.0);
@@ -91,6 +91,8 @@ bool validatePatch(const Patch& p) {
         finite(p.origin) && std::abs(p.origin.x) <= 1e7f &&
         std::abs(p.origin.y) <= 1e7f && std::abs(p.origin.z) <= 1e7f &&
         unit(p.axisU) && unit(p.axisV) && std::abs(dot(p.axisU,p.axisV)) < 1e-4f &&
+        finite(p.maxSurfaceDisplacementMetres) && p.maxSurfaceDisplacementMetres>=0 &&
+        p.maxSurfaceDisplacementMetres<=10.f &&
         finite(g.cellMetres) && g.cellMetres >= 1e-6f &&
         double(g.cellMetres)*p.sideCells <= 1e6 &&
         finite(g.minDiameter) && finite(g.maxDiameter) &&
