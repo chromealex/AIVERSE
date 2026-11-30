@@ -74,7 +74,7 @@ inline bool terrainControlVirtualCurrent(const TerrainControlVirtualLease& view)
 // also enforce the existing feedback codec's 16-layer/2048-tile limits.
 inline bool terrainControlVirtualLayoutValid(int x,int y,int mips,int layers,int pageSize,float gutter,float bias) {
     const auto pow2=[](int v){return v>0&&v<=2048&&(v&(v-1))==0;};
-    if(!pow2(x)||!pow2(y)||layers<1||layers>16||mips<1||mips>12||
+    if(!pow2(x)||!pow2(y)||x!=y||layers<1||layers>16||mips<1||mips>12||
        pageSize<4||pageSize>4096||!std::isfinite(gutter)||gutter<1||
        std::floor(gutter)!=gutter||2*gutter>=float(pageSize)||!std::isfinite(bias)||std::abs(bias)>8)
         return false;
