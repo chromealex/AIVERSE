@@ -38,12 +38,16 @@ struct AppearanceProfile {
     float minScaleMetres=1e-7f;      // authored minimum meaningful detail scale
     float persistence=.75f;         // amplitude ratio between octave bands
     uint8_t maxOctaves=16;           // independent of macro1/2/3 naming
+    // Granular hits only; strength remains the master opt-in.
+    float grainMix=.65f;            // blend chart field toward grain-local colour
+    float grainTint=.5f;            // blend local bands toward constant grain pigment
     bool operator==(const AppearanceProfile&) const = default;
 };
 
 inline bool validAppearanceProfile(const AppearanceProfile& p) noexcept {
     const auto unit=[](float v){return std::isfinite(v)&&v>=0&&v<=1;};
     return unit(p.strength)&&unit(p.chroma)&&unit(p.persistence)&&
+        unit(p.grainMix)&&unit(p.grainTint)&&
         std::isfinite(p.firstScaleMetres)&&std::isfinite(p.minScaleMetres)&&
         p.minScaleMetres>=1e-12f&&p.firstScaleMetres>=p.minScaleMetres&&
         p.firstScaleMetres<=1e3f&&p.maxOctaves>=1&&p.maxOctaves<=24;
