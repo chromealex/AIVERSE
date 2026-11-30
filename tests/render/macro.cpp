@@ -11,6 +11,16 @@
 using namespace aiverse::render;
 using namespace aiverse::render::macro;
 
+// Canonical numbering increases towards finer microgeometry.
+static_assert(referenceDetailLevel(Representation::Aggregate)==DetailLevel::Base);
+static_assert(referenceDetailLevel(Representation::Point)==DetailLevel::Macro1);
+static_assert(referenceDetailLevel(Representation::Surfel)==DetailLevel::Macro2);
+static_assert(referenceDetailLevel(Representation::Mesh)==DetailLevel::Macro3);
+static_assert(detailLevelName(DetailLevel::Macro1)=="macro1");
+static_assert(detailLevelName(DetailLevel::Macro2)=="macro2");
+static_assert(detailLevelName(DetailLevel::Macro3)=="macro3");
+static_assert(detailLevelName(DetailLevel::Base)=="base");
+
 static Patch patch(uint32_t side) {
     Patch p;
     p.surfaceId=171;
