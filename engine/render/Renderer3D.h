@@ -1109,6 +1109,9 @@ public:
     // Inside a custom draw: bind what the lit shaders share (U1 frame, U2 + tex1 point lights, tex0
     // shadow map), so custom lit shaders built on AIVERSE_*_SHADOW / AIVERSE_*_LIGHTS get the same lighting.
     void bindLitFrame();
+    // Custom material passes that share U1 and the sun shadow filter but
+    // own U2 / texture slot 1 themselves. Call inside an active custom draw.
+    void bindCustomSunFrame() {uploadFrameUniforms(false);bindShadowMap(0);}
     // Opaque custom renderers (terrain): run first in the main pass, before meshes and models, so
     // translucent meshes (water) blend over them. Same lifetime rules as drawCustom.
     // Optional per-view native surface callbacks for LumaWeave:
