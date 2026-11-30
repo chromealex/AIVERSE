@@ -14,6 +14,8 @@ constexpr uint32_t maxPixelResolveSamples=16;
 constexpr uint32_t pixelResolveComplete=1u;
 constexpr uint32_t pixelResolveUniformDepth=2u;
 constexpr uint32_t pixelResolveUniformOwner=4u;
+constexpr uint32_t resolveSiteBaseEligible=1u;
+constexpr uint32_t resolveSiteStamped=2u;
 
 // All colours are already shaded scene-linear RGBA, including clear or
 // ordinary opaque surfaces. Each record belongs to one exact raster site.
@@ -25,15 +27,17 @@ struct alignas(16) ScreenResolveSample {
     float baseColor[4]{},candidateColor[4]{};
     float depths[4]{}; // base depth01, candidate depth01, baseReady, candidateReady
     uint32_t owners[4]{}; // base lo/hi, candidate lo/hi
+    uint32_t sites[4]{}; // base sample ID, candidate sample ID, flags, reserved
 };
-static_assert(sizeof(ScreenResolveSample)==64&&alignof(ScreenResolveSample)==16);
-static_assert(offsetof(ScreenResolveSample,depths)==32&&offsetof(ScreenResolveSample,owners)==48);
+static_assert(sizeof(ScreenResolveSample)==80&&alignof(ScreenResolveSample)==16);
+static_assert(offsetof(ScreenResolveSample,depths)==32&&offsetof(ScreenResolveSample,owners)==48&&offsetof(ScreenResolveSample,sites)==64);
 
 // Colour is the equal-area average across ALL samples, including base
 // misses, hidden/non-MACRO surfaces and background. Depth range is
 // informational: it is NOT a depth attachment value for mixed samples.
 // A later consumer must retain the input group and selectedMask to recover
-// exact per-sample depths; only UniformDepth permits a scalar depth write.
+// exact per-sample depths. UniformDepth is diagnostic only; it does not
+// authorize writing an unrelated single-sample depth attachment.
 struct alignas(16) ScreenResolvedPixel {
     float color[4]{};
     float depthRange[4]{}; // nearest, farthest, geometry coverage, MACRO coverage
@@ -51,17 +55,23 @@ inline bool validResolveColor(const float (&c)[4]) noexcept {
     return std::isfinite(c[3])&&c[3]>=0&&c[3]<=1;
 }
 inline bool validResolveBase(const ScreenResolveSample& s) noexcept {
+    const bool covered=s.owners[0]||s.owners[1];
     return s.depths[2]==1.f&&validResolveColor(s.baseColor)&&validResolveDepth(s.depths[0])&&
-        ((s.owners[0]||s.owners[1])||s.depths[0]==1.f);
+        !(s.sites[2]&~3u)&&!s.sites[3]&&
+        (covered||(s.depths[0]==1.f&&!(s.sites[2]&resolveSiteBaseEligible)));
 }
 inline bool selectResolveCandidate(const ScreenResolveSample& s) noexcept {
     return validResolveBase(s)&&(s.owners[0]||s.owners[1])&&
+        (s.sites[2]&(resolveSiteStamped|resolveSiteBaseEligible))==(resolveSiteStamped|resolveSiteBaseEligible)&&
+        s.sites[0]==s.sites[1]&&
         s.owners[0]==s.owners[2]&&s.owners[1]==s.owners[3]&&
         s.depths[3]==1.f&&validResolveColor(s.candidateColor)&&
         validResolveDepth(s.depths[1])&&s.depths[1]<=s.depths[0];
 }
 
-// CPU reference. Missing/malformed base data invalidates the entire
+// Positional CPU reference for an already checked group. For real grid
+// batches use resolveScreenPixelAt, which verifies every global site ID.
+// Missing/malformed base data invalidates the entire
 // pixel and preserves out. Invalid, stale or farther candidates retain
 // exactly their corresponding base samples, not a neighbour's surface.
 inline bool resolveScreenPixel(std::span<const ScreenResolveSample> samples,
@@ -108,6 +118,21 @@ inline bool screenPixelSampleId(const ScreenGrid& grid,uint64_t pixel,
     ScreenLocation location;
     if(!screenLocation(grid,id,location))return false;
     out=id;return true;
+}
+
+// Validate the producer's base site against the actual lattice coordinate.
+// A mismatched candidate site is rejected by selectResolveCandidate, while
+// a mismatched base cannot produce a complete scene pixel at all.
+inline bool resolveScreenPixelAt(const ScreenGrid& grid,uint64_t pixel,
+        std::span<const ScreenResolveSample> samples,ScreenResolvedPixel& out) {
+    if(grid.samplesPerAxis!=1&&grid.samplesPerAxis!=2&&grid.samplesPerAxis!=4)return false;
+    if(samples.size()!=grid.samplesPerAxis*grid.samplesPerAxis)return false;
+    for(uint32_t lane=0;lane<samples.size();++lane){
+        uint64_t id=0;
+        if(!screenPixelSampleId(grid,pixel,lane,id)||
+           !(samples[lane].sites[2]&resolveSiteStamped)||samples[lane].sites[0]!=id)return false;
+    }
+    return resolveScreenPixel(samples,out);
 }
 
 } // namespace aiverse::render::macro
