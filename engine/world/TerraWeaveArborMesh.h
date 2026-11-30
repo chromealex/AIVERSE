@@ -18,6 +18,7 @@ struct ArborVertex {
     float u = 0, v = 0;
     uint8_t material = 0; // 0 bark, 1 leaves
     int32_t owner = -1;   // structural branch (TreeSkeleton::branches index); wind rigs, -1 unknown
+    uint32_t color = 0xffffffffu; // RGBA8 tint (ArborGrowthView colours; white = untinted)
 };
 
 struct ArborMesh {
@@ -47,6 +48,26 @@ struct ArborMeshSettings {
     // Opt-in senescence (see senescentTree): sheds twigs, breaks limbs, snags
     // the trunk. Applied to the skeleton before meshing; 0 = living tree.
     uint32_t deadwoodPermille = 0; // 0..1000
+};
+
+// Continuous life presentation over ONE fixed topology (TerraWeaveArborLife.h
+// builds it). The reference skeleton (the mature tree) supplies topology and
+// presentation curves; each branch shows only the first `visible` fraction of
+// its reference curve (growth extends the tip along the mature path, breakage
+// truncates it), with explicit float radii, and every leaf cluster is placed
+// at `leafAt` (absolute parameter on its owner's reference curve) and scaled
+// by `leafScale`. Nothing is ever skipped because of the current age, so two
+// meshes of the same view layout have identical vertex/index layouts and can
+// be blended vertex by vertex. Natural broadleaf (organicBranches) only.
+struct ArborGrowthView {
+    const TreeSkeleton* reference = nullptr;
+    std::vector<float> visible;                 // per branch, 0..1
+    std::vector<float> startRadius, endRadius;  // per branch, cm
+    std::vector<float> tipTaper;                // per branch, 0..0.95 (0.95 pointed growing tip, ~0.4 blunt break)
+    std::vector<float> leafAt, leafScale;       // per leaf cluster
+    std::vector<uint32_t> branchColor, leafColor; // optional RGBA8 tints (empty = white)
+    uint32_t mossColor = 0xffffffffu;           // tint blended onto upward-facing bark
+    float moss = 0;                             // 0..1
 };
 
 namespace arbor_detail {
@@ -222,15 +243,43 @@ inline void addLeafQuad(ArborMesh& mesh, V3 center, V3 side, float radius,
 }
 } // namespace arbor_detail
 
-inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
-                               ArborMeshSettings settings = {},
-                               int32_t branchOnly = -1,bool outerLeafOnly = false) {
+namespace arbor_detail {
+inline void validateGrowthView(const ArborGrowthView& g,const ArborMeshSettings& settings) {
+    if(!g.reference||!settings.organicBranches||!settings.naturalBroadleaf||settings.deadwoodPermille)
+        throw std::invalid_argument("TerraWeave Arbor growth view needs a natural broadleaf reference");
+    const size_t n=g.reference->branches.size(),l=g.reference->leaves.size();
+    if(g.visible.size()!=n||g.startRadius.size()!=n||g.endRadius.size()!=n||g.tipTaper.size()!=n||
+       g.leafAt.size()!=l||g.leafScale.size()!=l||(!g.branchColor.empty()&&g.branchColor.size()!=n)||
+       (!g.leafColor.empty()&&g.leafColor.size()!=l)||!(g.moss>=0&&g.moss<=1))
+        throw std::invalid_argument("TerraWeave Arbor growth view layout");
+    for(size_t i=0;i<n;++i)
+        if(!(g.visible[i]>=0&&g.visible[i]<=1)||!(g.startRadius[i]>=0)||!(g.endRadius[i]>=0)||
+           !(g.tipTaper[i]>=0&&g.tipTaper[i]<=.95f))
+            throw std::invalid_argument("TerraWeave Arbor growth view branch");
+    for(size_t i=0;i<l;++i)
+        if(!(g.leafAt[i]>=0&&g.leafAt[i]<=1)||!(g.leafScale[i]>=0&&g.leafScale[i]<=4))
+            throw std::invalid_argument("TerraWeave Arbor growth view leaf");
+}
+inline uint32_t mixRgba(uint32_t a,uint32_t b,float f) {
+    uint32_t out=0;
+    for(int c=0;c<4;++c) {
+        const float x=float((a>>(8*c))&255u),y=float((b>>(8*c))&255u);
+        out|=uint32_t(std::clamp(x+(y-x)*f+.5f,0.f,255.f))<<(8*c);
+    }
+    return out;
+}
+} // namespace arbor_detail
+
+inline ArborMesh buildArborMeshImpl(const TreeSkeleton& livingTree,
+                               ArborMeshSettings settings,
+                               int32_t branchOnly,bool outerLeafOnly,const ArborGrowthView* growth) {
     if(settings.limbCurvaturePermille>1000||settings.deadwoodPermille>1000||
        (settings.limbCurvaturePermille&&!settings.organicBranches))
         throw std::invalid_argument("TerraWeave Arbor limb curvature/deadwood");
+    if(growth)arbor_detail::validateGrowthView(*growth,settings);
     TreeSkeleton senescent;
     if(settings.deadwoodPermille)senescent=senescentTree(livingTree,settings.deadwoodPermille);
-    const TreeSkeleton& tree=settings.deadwoodPermille?senescent:livingTree;
+    const TreeSkeleton& tree=growth?*growth->reference:settings.deadwoodPermille?senescent:livingTree;
     if (settings.radialSegments < 3 || settings.radialSegments > 16 ||
         settings.leafPlanes < 1 || settings.leafPlanes > 2 ||
         settings.sprayPairs < 1 || settings.sprayPairs > 12 ||
@@ -275,6 +324,15 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
         const V3 bitangent = normalize(cross(axis, tangent));
         const uint32_t base = static_cast<uint32_t>(out.vertices.size());
         const size_t branchFirstIndex=out.indices.size();
+        // Growth view: the visible part [0,kv] of the reference curve with
+        // explicit radii; a living skeleton is the special case kv=1.
+        const float kv=growth?growth->visible[branchIndex]:1.f;
+        const float r0=growth?growth->startRadius[branchIndex]:float(b.startRadiusCm);
+        const float r1=growth?growth->endRadius[branchIndex]:float(b.endRadiusCm);
+        const float tipTaper=growth?growth->tipTaper[branchIndex]:.95f;
+        // Growth view: how broken the end is (children: taper .95 -> .40; trunk: 0 -> .55).
+        const float breakage=!growth?0.f:b.parent<0?std::clamp(tipTaper/.55f,0.f,1.f):
+            std::clamp((.95f-tipTaper)/.55f,0.f,1.f);
         // Broadleaf nontrunk tubes have a straight, linearly tapered centreline:
         // extra longitudinal rings only subdivide the same planar surface.
         // Thin twigs also do not need a trunk-sized circular cross section.
@@ -290,12 +348,19 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
             const V3 d{float(parent.x1-parent.x0),float(parent.y1-parent.y0),float(parent.z1-parent.z0)};
             const float ll=d.x*d.x+d.y*d.y+d.z*d.z;
             const float at=ll>1e-9f?std::clamp((from.x*d.x+from.y*d.y+from.z*d.z)/ll,0.f,1.f):0;
-            parentBarkRadius=float(parent.startRadiusCm)*(1-at)+float(parent.endRadiusCm)*at;
-            parentBarkCentre=curveSample(curves[size_t(b.parent)],at);
-            parentBarkAxis=curveTangent(curves[size_t(b.parent)],at);
-            parentBarkSlope=ll>1e-9f?float(parent.endRadiusCm-parent.startRadiusCm)/std::sqrt(ll):0.f;
+            const size_t pi=size_t(b.parent);
+            const float pk=growth?growth->visible[pi]:1.f;
+            const float pr0=growth?growth->startRadius[pi]:float(parent.startRadiusCm);
+            const float pr1=growth?growth->endRadius[pi]:float(parent.endRadiusCm);
+            const float pu=growth?(pk>1e-6f?std::clamp(at/pk,0.f,1.f):1.f):at;
+            parentBarkRadius=pr0*(1-pu)+pr1*pu;
+            parentBarkCentre=curveSample(curves[pi],at);
+            parentBarkAxis=curveTangent(curves[pi],at);
+            parentBarkSlope=ll>1e-9f?(pr1-pr0)/std::max(1e-3f,std::sqrt(ll)*(growth?pk:1.f)):0.f;
+            if(growth&&pk<=1e-6f)parentBarkSlope=0;
             if(settings.naturalConifer&&std::abs(normalize(d).y)<.95f){parentBarkRadius*=.30f;parentBarkSlope*=.30f;}
-            if(parent.parent>=0){const float tip=std::clamp((at-.8f)*5.f,0.f,1.f);parentBarkRadius*=1.f-.95f*tip*tip*(3-2*tip);}
+            if(parent.parent>=0){const float tip=std::clamp((pu-.8f)*5.f,0.f,1.f);
+                parentBarkRadius*=1.f-(growth?growth->tipTaper[pi]:.95f)*tip*tip*(3-2*tip);}
         }
         const uint32_t radial=organicRoot?(settings.radialSegments>=6?48u:settings.radialSegments>=4?32u:16u):
             straightTwig?std::min(settings.radialSegments,
@@ -304,15 +369,15 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
         const uint32_t rings = settings.organicBranches?curves[branchIndex].rings:organicRoot?(settings.radialSegments>=6?10u:settings.radialSegments>=4?6u:3u):straightTwig?1u:
             (settings.naturalConifer||settings.naturalBroadleaf) ? settings.longitudinalSegments : 1;
         const auto organicSurface=[&](float step,float angle) {
-            const float t=step*step*step;
+            const float local=step*step*step,t=local*kv;
             // The open foot ring is buried; the trunk and every buttress share
             // this one skin. Nothing ends in a visible capped root stump.
             const float y=delta.y*t-15.f*std::exp(-t*12.f);
-            const float taper=float(b.startRadiusCm)*(1-t)+float(b.endRadiusCm)*t;
+            const float taper=r0*(1-local)+r1*local;
             // A square-root shoulder approaches the soil tangentially instead
             // of ending in the steep side wall of a conical support strut.
             const float fade=std::exp(-2.f*std::sqrt(std::max(0.f,y)/
-                std::max(16.f,float(b.startRadiusCm)*1.8f)));
+                std::max(16.f,r0*1.8f)));
             const uint32_t roots=5u+uint32_t(detail::mix64(tree.seed)%3u);
             const float phase=float(detail::mix64(tree.seed^7919u)%6283u)*.001f;
             float lobes=0;
@@ -323,20 +388,34 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
                 const float strength=.7f+float((h>>16)%1001u)/1000.f*.6f;
                 lobes+=strength*std::pow(std::max(0.f,std::cos(angle-heading)),24.f);
             }
-            const float radius=taper*(1.f+.35f*fade)+float(b.startRadiusCm)*2.6f*lobes*fade;
+            float radius=taper*(1.f+.35f*fade)+r0*2.6f*lobes*fade;
+            V3 splinter{};
+            if(growth&&breakage>0) {
+                // Snapped trunk top: closes into a jagged, splintered crown.
+                const float w=std::clamp(70.f/std::max(1.f,length*kv),.02f,.35f);
+                const float tip=std::clamp((local-(1-w))/w,0.f,1.f);
+                radius*=1.f-.8f*breakage*tip*tip*(3-2*tip);
+                const float phase=float(detail::mix64(tree.seed^0x5eedULL)%6283u)*.001f;
+                const float jag=.5f+.3f*std::sin(3.f*angle+phase)+.2f*std::sin(7.f*angle+2.f*phase);
+                splinter=normalize(delta)*(std::max(r0,r1)*1.3f*breakage*tip*tip*jag);
+            }
             const V3 sway=curves.empty()?V3{}:curveKink(curves[branchIndex],t);
-            return start+delta*t+sway+V3{0,y-delta.y*t,0}+
+            return start+delta*t+sway+splinter+V3{0,y-delta.y*t,0}+
                 (tangent*std::cos(angle)+bitangent*std::sin(angle))*radius;
         };
-        const auto curvedSurface=[&](float t,float angle) {
+        const auto curvedSurface=[&](float local,float angle) {
+            // local: 0..1 along the visible wood; t: parameter on the curve.
+            const float t=local*kv;
             const auto& curve=curves[branchIndex];
             const auto direction=curveTangent(curve,t);
             const auto around=normalize(cross(direction,helper));
             const auto across=normalize(cross(direction,around));
             const float root=(settings.trunkFlare&&(settings.compactConifer||settings.naturalBroadleaf)&&b.parent<0)?std::exp(-t*12.f):0;
+            // The collar is a topology decision of the reference wood; its
+            // size follows the current radius (no pop while a twig thickens).
             const float collar=b.parent>=0&&b.startRadiusCm>=4?
-                .35f*std::exp(-t*length/std::max(8.f,float(b.startRadiusCm)*3.f)):0;
-            float radius=(float(b.startRadiusCm)*(1-t)+float(b.endRadiusCm)*t)*
+                .35f*std::exp(-t*length/std::max(8.f,(growth?std::max(r0,1.f):float(b.startRadiusCm))*3.f)):0;
+            float radius=(r0*(1-local)+r1*local)*
                 (settings.naturalConifer&&std::abs(axis.y)<.95f?.30f:1.f)*(1.f+.65f*root)*(1.f+collar);
             if(b.parent>=0){
                 // An open child foot ring must be wholly INSIDE its parent.
@@ -344,11 +423,22 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
                 const float emerge=std::clamp(t*length/std::max(8.f,parentBarkRadius*1.2f),0.f,1.f);
                 const float blend=emerge*emerge*(3-2*emerge);
                 radius=std::min(radius,parentBarkRadius*.65f)*(1-blend)+radius*blend;
-                const float tip=std::clamp((t-.8f)*5.f,0.f,1.f);
-                radius*=1.f-.95f*tip*tip*(3-2*tip);
+                const float tip=std::clamp((local-.8f)*5.f,0.f,1.f);
+                radius*=1.f-tipTaper*tip*tip*(3-2*tip);
+            }
+            V3 splinter{};
+            if(growth&&breakage>0) {
+                // Snapped wood: the last ~half metre closes into a jagged,
+                // splintered end (seeded per branch), never an open tube.
+                const float w=std::clamp(55.f/std::max(1.f,length*kv),.02f,.35f);
+                const float tip=std::clamp((local-(1-w))/w,0.f,1.f);
+                if(b.parent<0)radius*=1.f-.75f*breakage*tip*tip*(3-2*tip);
+                const float phase=float(detail::mix64(tree.seed^uint64_t(branchIndex)*104729u)%6283u)*.001f;
+                const float jag=.5f+.3f*std::sin(3.f*angle+phase)+.2f*std::sin(7.f*angle+2.f*phase);
+                splinter=direction*(std::max(r0,r1)*1.1f*breakage*tip*tip*jag);
             }
             const auto burial=b.parent<0?V3{0,-15.f*root,0}:V3{};
-            return curveSample(curve,t)+burial+(around*std::cos(angle)+across*std::sin(angle))*radius;
+            return curveSample(curve,t)+burial+splinter+(around*std::cos(angle)+across*std::sin(angle))*radius;
         };
         float curvedDistance=0;V3 previousCenter{};
         for (uint32_t ring = 0; ring <= rings; ++ring) {
@@ -356,7 +446,7 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
             const float t = settings.organicBranches?curveRingT(curves[branchIndex],step):
                 (settings.compactConifer||settings.naturalBroadleaf)&&b.parent<0?step*step*step:step;
             if(settings.organicBranches){
-                const auto center=curveSample(curves[branchIndex],t);
+                const auto center=curveSample(curves[branchIndex],t*kv);
                 if(ring){const auto d=center-previousCenter;curvedDistance+=std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);}
                 previousCenter=center;
             }
@@ -373,7 +463,7 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
                 float barkV=t*length/100.f;
                 if(settings.organicBranches&&!organicRoot) {
                     at=curvedSurface(t,angle);
-                    normal=normalize(at-curveSample(curves[branchIndex],t));
+                    normal=normalize(at-curveSample(curves[branchIndex],t*kv));
                     barkV=curvedDistance/100.f;
                 }
                 if(organicRoot) {
@@ -382,11 +472,11 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
                     const V3 along=organicSurface(std::min(1.f,step+.003f),angle)-
                         organicSurface(std::max(0.f,step-.003f),angle);
                     normal=normalize(cross(around,along));
-                    const V3 offset=at-(start+delta*t);
+                    const V3 offset=at-(start+delta*(t*kv));
                     const float radialLength=std::sqrt(offset.x*offset.x+offset.z*offset.z);
                     // Continue longitudinal bark grain out over the shoulder;
                     // mapping only Y stretches one row across an entire root.
-                    barkV=(at.y-start.y-std::max(0.f,radialLength-float(b.startRadiusCm)))/100.f;
+                    barkV=(at.y-start.y-std::max(0.f,radialLength-r0))/100.f;
                 }
                 out.vertices.push_back({at.x, at.y, at.z,
                                         normal.x, normal.y, normal.z,
@@ -425,7 +515,7 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
                     const V3 at{v.x,v.y,v.z};const auto from=at-parentBarkCentre;
                     const auto radial=from-parentBarkAxis*dot(from,parentBarkAxis);
                     const auto parentNormal=normalize(normalize(radial)-parentBarkAxis*parentBarkSlope);
-                    const float t=curveRingT(curves[branchIndex],float(i/side)/rings);
+                    const float t=curveRingT(curves[branchIndex],float(i/side)/rings)*kv;
                     const auto ownRadial=at-curveSample(curves[branchIndex],t);
                     // Only bend toward an outward parent normal. Hidden inner
                     // skin must never invert and leak backfaces at another LOD.
@@ -433,7 +523,7 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
                         const float edge=std::clamp((std::sqrt(dot(radial,radial))-parentBarkRadius)/
                             std::max(2.f,float(b.startRadiusCm)*1.8f),0.f,1.f);
                         const auto fromRoot=at-curves[branchIndex].start;
-                        const float reach=parentBarkRadius*8.f+float(b.startRadiusCm)*2.f;
+                        const float reach=parentBarkRadius*8.f+r0*2.f;
                         const float end=std::clamp((std::sqrt(dot(fromRoot,fromRoot))-reach*.5f)/std::max(1.f,reach*.5f),0.f,1.f);
                         const float blend=.5f*(1-edge*edge*(3-2*edge))*(1-end*end*(3-2*end));
                         n=normalize(n*(1-blend)+parentNormal*blend);
@@ -442,15 +532,32 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
                 v.nx=n.x;v.ny=n.y;v.nz=n.z;
             }
         }
+        if(growth&&!growth->branchColor.empty()) {
+            // Bark tint per branch; moss gathers on upward-facing bark in
+            // seeded patches (fixed per vertex slot, so it never flickers).
+            const uint32_t tint=growth->branchColor[branchIndex];
+            for(size_t i=base;i<out.vertices.size();++i) {
+                auto& v=out.vertices[i];
+                float moss=0;
+                if(growth->moss>0) {
+                    const auto h=detail::mix64(tree.seed^uint64_t(branchIndex+1)*0x9e3779b97f4a7c15ULL^uint64_t(i-base)/5u*7919u);
+                    const float patch=float(h%1000u)*.001f;
+                    moss=std::clamp((v.ny-.15f)*1.6f,0.f,1.f)*std::clamp((growth->moss*1.4f-patch)*2.5f,0.f,1.f);
+                }
+                v.color=moss>0?mixRgba(tint,growth->mossColor,moss):tint;
+            }
+        }
     }
     if(settings.naturalBroadleaf) {
         // Every spray's stem is on its owning woody twig. Two atlas cells have
         // vertical stems; diagonal cells need a different authored anchor.
-        for(const auto& leaf:tree.leaves) {
+        for(size_t leafIndex=0;leafIndex<tree.leaves.size();++leafIndex) {
+            const auto& leaf=tree.leaves[leafIndex];
             own(leaf.parentBranch);
             if(branchOnly>=0&&leaf.parentBranch!=branchOnly)continue;
             if(outerLeaf && &leaf!=outerLeaf)continue;
-            if(leaf.variation%1000>=settings.leafCoveragePermille)continue;
+            // A growth view never drops a card (fixed layout): leafScale fades it.
+            if(!growth&&leaf.variation%1000>=settings.leafCoveragePermille)continue;
             if(leaf.parentBranch<0||size_t(leaf.parentBranch)>=tree.branches.size())continue;
             const auto& branch=tree.branches[size_t(leaf.parentBranch)];
             const V3 axis=normalize(V3{float(branch.x1-branch.x0),float(branch.y1-branch.y0),float(branch.z1-branch.z0)});
@@ -459,13 +566,16 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
             const V3 branchDelta{float(branch.x1-branch.x0),float(branch.y1-branch.y0),float(branch.z1-branch.z0)};
             const float branchLength2=branchDelta.x*branchDelta.x+branchDelta.y*branchDelta.y+branchDelta.z*branchDelta.z;
             const V3 fromStart=leafAt-branchStart;
-            const float leafT=branchLength2>.001f?(fromStart.x*branchDelta.x+fromStart.y*branchDelta.y+fromStart.z*branchDelta.z)/branchLength2:1.f;
+            const float leafT=growth?growth->leafAt[leafIndex]:
+                branchLength2>.001f?(fromStart.x*branchDelta.x+fromStart.y*branchDelta.y+fromStart.z*branchDelta.z)/branchLength2:1.f;
+            const float ownerK=growth?growth->visible[size_t(leaf.parentBranch)]:1.f;
             const V3 helper=std::abs(axis.y)<.9f?V3{0,1,0}:V3{1,0,0};
             const V3 side=normalize(cross(axis,helper));
-            const float length=float(leaf.radiusCm)*2.f;
+            const float length=float(leaf.radiusCm)*2.f*(growth?growth->leafScale[leafIndex]:1.f);
+            const uint32_t leafTint=growth&&!growth->leafColor.empty()?growth->leafColor[leafIndex]:0xffffffffu;
             for(uint32_t plane=0;plane<settings.leafPlanes*settings.sprayPairs;++plane) {
                 const uint32_t spray=plane/settings.leafPlanes;
-                const float at=std::clamp(leafT+(float(spray)-float(settings.sprayPairs-1)*.5f)*.10f,.25f,1.f);
+                const float at=std::clamp(leafT+(float(spray)-float(settings.sprayPairs-1)*.5f)*.10f*ownerK,.25f*ownerK,ownerK);
                 const V3 anchor=settings.organicBranches?curveSample(curves[size_t(leaf.parentBranch)],at):branchStart+branchDelta*at;
                 const V3 localAxis=settings.organicBranches?curveTangent(curves[size_t(leaf.parentBranch)],at):axis;
                 const V3 localSide=settings.organicBranches?normalize(cross(localAxis,helper)):side;
@@ -485,6 +595,7 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
                 for(int k=0;k<4;++k) {
                     const V3 n=normalize(face*.35f+normalize(V3{points[k].x,tree.heightCm*.2f,points[k].z})*.65f);
                     out.vertices.push_back({points[k].x,points[k].y,points[k].z,n.x,n.y,n.z,uv[k][0],uv[k][1],1});
+                    out.vertices.back().color=leafTint;
                 }
                 addTriangle(out,base,base+1,base+2);addTriangle(out,base,base+2,base+3);
                 if(settings.doubleSidedLeaves){addTriangle(out,base+2,base+1,base);addTriangle(out,base+3,base+2,base);}
@@ -607,6 +718,19 @@ inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
     }
     own(-1);
     return out;
+}
+
+inline ArborMesh buildArborMesh(const TreeSkeleton& livingTree,
+                               ArborMeshSettings settings = {},
+                               int32_t branchOnly = -1,bool outerLeafOnly = false) {
+    return buildArborMeshImpl(livingTree,settings,branchOnly,outerLeafOnly,nullptr);
+}
+// Fixed-layout mesh of a growth view (see ArborGrowthView): identical vertex and
+// index layout for every view of the same reference and settings.
+inline ArborMesh buildArborGrowthMesh(const ArborGrowthView& growth,ArborMeshSettings settings) {
+    if(!growth.reference)throw std::invalid_argument("TerraWeave Arbor growth view reference");
+    settings.leafCoveragePermille=1000;
+    return buildArborMeshImpl(*growth.reference,settings,-1,false,&growth);
 }
 
 } // namespace aiverse::terraweave
