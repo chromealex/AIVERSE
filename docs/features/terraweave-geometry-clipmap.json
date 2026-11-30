@@ -17,9 +17,11 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage5d.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6b.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c1.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
+    "docs/macro.md",
     "docs/terrain/geometry-clipmap.md",
     "engine/gfx/VirtualTextureFileStreamer.h",
     "engine/render/GeometryClipmap.h",
@@ -31,6 +33,8 @@
     "engine/render/GeometryClipmapGpuShaders.h",
     "engine/render/GeometryClipmapHeightCache.h",
     "engine/render/GeometryClipmapHeightRhi.h",
+    "engine/render/GeometryClipmapMacroReplay.h",
+    "engine/render/GeometryClipmapMacroReplayShaders.h",
     "engine/render/GeometryClipmapMacroShaders.h",
     "engine/render/GeometryClipmapMaskedCoverage.h",
     "engine/render/GeometryClipmapPbrShaders.h",
@@ -38,7 +42,10 @@
     "engine/render/GeometryClipmapSeamTransition.h",
     "engine/render/GeometryClipmapSurfaceSource.h",
     "engine/render/GeometryClipmapVirtualShaders.h",
+    "engine/render/MacroSelectedCommands.h",
+    "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
     "engine/render/TerraWeaveClipmapTileCertificate.h",
     "engine/render/TerraWeaveTerrainPatchRender.h",
     "engine/render/TerrainControlAtlasPool.h",
@@ -65,6 +72,7 @@
     "tests/geometry_clipmap_height_test.cpp",
     "tests/geometry_clipmap_masked_test.cpp",
     "tests/geometry_clipmap_test.cpp",
+    "tests/render/macro_gpu_screen.cpp",
     "tests/terrain_control_map_test.cpp",
     "tests/terraweave_review_fixes_test.cpp"
   ],
@@ -77,22 +85,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6b isolated joint branch: canonical MACRO material profiles/import bake, screen-reference candidate and direct/VT/near/far/seam procedural albedo GPU source/binding. Native point/analytic depth/replay and production parity pending.",
+      "note": "Stage 6c1 integration branch: exact selected custom Clipmap occluder replay, original U0/U1/material state and regular/seam PBR native/MRT variants. Terrain candidate remains missing/ineligible; actual native terrain microgeometry pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Two pinned source histories retained, one MACRO implementation and one terrain material/height authority; no separate authored micro mesh or point cloud.",
+      "note": "One canonical selected-command ledger with disjoint custom/model/mesh owners; actual draw ranges retained. No recull, new geometry or fabricated visibility/analytic hit. Existing complete-scene blockers retained.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Canonical MACRO bake/profile/appearance and per-sample terrain control adapters authored; native compilation NOT RUN.",
+      "note": "Replayable custom opaque registration, exact frame snapshot and bind-only selected terrain adapter authored; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Both TerraWeave and MACRO skills extended on integration branch; catalog check NOT RUN.",
+      "note": "Both existing skills extended with ordinary occluder replay and eligibility guard. Catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -122,12 +130,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "No additional geometry buffers/texture slots; procedural appearance and CPU candidate costs unmeasured.",
+      "note": "Bounded actual selected ranges and two original U1 snapshots; no new geometry or upload in replay binder; native replay cost unmeasured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Portable GLSL/MSL appearance kernel wired; native compilation and real GPU acceptance NOT RUN.",
+      "note": "Metal/Vulkan source permutations prepared by optional HDR route; actual compilation and real hardware NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -147,17 +155,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pinned tree comparison; 8 source splice variants and 945 independent grid cases verified. Extended native mock source; C++/CTest/hardware NOT RUN.",
+      "note": "Stage 6c1 independent JS: 32 shader splice variants, 4536 crop cases, 196608 owner encodings. Native recording test sources extended, C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1–6b recorded; isolated integration branch, original branches and main unchanged.",
+      "note": "Stage 6c1 handoff committed on isolated joint branch; original branches and main unchanged.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 6b canonical integration, per-slot U5, exact candidate scope and native replay limits documented.",
+      "note": "Exact selected custom replay and conservative metadata/ownership, native limits documented.",
       "evidence": []
     },
     "publishing": {
