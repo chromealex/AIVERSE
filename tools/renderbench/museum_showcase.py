@@ -493,6 +493,73 @@ HALLS = [  # (theta, floor) — one per half turn along the ramp
 ]
 
 
+TERRA_NEAR = dict(rings=181, angles=720, stepM=2.0)      # polar grid of the authored ground for the terra host
+
+
+def write_terra_near_ground(path):
+    """The meadow/plaza ground as the TerraWeave host sees it (apps/renderbench/BenchTerra.h): float32 metres,
+    ring-major, sampled from the landscape MESH (piecewise linear between its rings and angle steps), so trees
+    stand on the drawn ground and Horizon welds its far terrain to the rim."""
+    hill, rings, n_ang = A.landscape.hill, A.landscape.rings, A.landscape.n_ang
+    R, NA, step = TERRA_NEAR["rings"], TERRA_NEAR["angles"], TERRA_NEAR["stepM"]
+    out = np.zeros((R, NA), np.float32)
+    for j in range(NA):
+        a = TAU * j / NA
+        k = a / TAU * n_ang; k0 = int(math.floor(k)) % n_ang; ta = k - math.floor(k)
+        a0, a1 = TAU * k0 / n_ang, TAU * (k0 + 1) / n_ang
+        for i in range(R):
+            r = i * step
+            if r <= rings[0]:
+                out[i, j] = A.GROUND_Y
+                continue
+            r = min(r, rings[-1])
+            q = max(n for n in range(len(rings) - 1) if rings[n] <= r)
+            ra, rb = rings[q], rings[min(q + 1, len(rings) - 1)]
+            tr = 0.0 if rb == ra else (r - ra) / (rb - ra)
+            lo = hill(ra, a0) * (1 - ta) + hill(ra, a1) * ta
+            hi = hill(rb, a0) * (1 - ta) + hill(rb, a1) * ta
+            out[i, j] = lo * (1 - tr) + hi * tr
+    out.tofile(path)
+
+
+def terra_recipe():
+    """Scene "terra" (apps/renderbench/BenchTerra.h, engine TerraWeave forest + Horizon): individual Arbor trees
+    around the observer, Horizon HLOD canopy and far terrain to ~6 km, and a ring of alpine massifs 1.3-5.5 km
+    out beyond the museum meadow (owner 2026-11-30: detailed mountains with forest to the horizon)."""
+    rng = np.random.default_rng(1130)
+    peaks = []
+    for k in range(18):
+        a = TAU * k / 18 + rng.uniform(-0.12, 0.12)
+        d = rng.uniform(1300, 5500)
+        hgt = rng.uniform(260, 520) * (0.6 + d / 5500)          # farther massifs are higher (layered silhouette)
+        peaks.append({"xCm": int(math.cos(a) * d * 100), "zCm": int(math.sin(a) * d * 100),
+                      "radiusXcm": int(rng.uniform(450, 1100) * 100), "radiusZcm": int(rng.uniform(600, 1500) * 100),
+                      "heightCm": int(hgt * 100), "shearPermille": int(rng.uniform(-350, 350)),
+                      "morphology": "cragged_massif" if k % 3 else "ridged_massif"})
+    species = [{"id": 1, "preset": "spruce", "weight": 4}, {"id": 2, "preset": "pine", "weight": 3},
+               {"id": 3, "preset": "birch", "weight": 2}, {"id": 4, "preset": "oak", "weight": 1},
+               {"id": 5, "preset": "maple", "weight": 1}]
+    for sp in species:
+        sp["biomeMask"] = 0b0111110          # every land biome but Alpine: bare rock and snow above the tree line
+        sp["maxSlopePermille"] = 700
+    return {
+        "nearGround": dict(file="terra-near.bin", **TERRA_NEAR),
+        "terrain": {"seed": 31, "baseHeightCm": 0, "reliefCm": 5500, "basePeriodCm": 90000, "octaves": 7},
+        "peaks": peaks, "blendM": 700,
+        "terraweaveForest": {
+            "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": -100000,
+            "spacingCm": 520, "densityPermille": 800, "chunkSizeCm": 6400, "radiusChunks": 4, "maxResidentChunks": 96,
+            "highRangeCm": 3500, "mediumRangeCm": 9000, "lowRangeCm": 14000, "cullRangeCm": 25000,
+            "farDensityPermille": 650, "impostorBlendWidthCm": 3000, "treeGeometry": "merged",
+            # The museum, its plaza and the dark-room / light-corridor wings stay clear.
+            "exclusions": [[-9000, -9000, 9000, 9000]],
+            "botanicalTextures": "terra/textures", "species": species},
+        "terraweaveHorizon": {
+            "terrainSeed": 31, "biomeSeed": 32, "seaLevelCm": -100000, "quality": "high",
+            "closeForestEndCm": 25000, "terrainBeginCm": 30000, "presentationQuality": "desktop"},
+    }
+
+
 def build(with_strata=True):
     wood = ms.wood(); plas = ms.plaster(); brush = ms.brushed()
     conc = mt.polished_floor()                                   # clean polished concrete, 4 m tile
@@ -1009,6 +1076,7 @@ def build(with_strata=True):
     land.add("Plaza", plaza, M(land, "paving"))
     land.add("Meadow", meadow, M(land, "meadow"))
     land.write(OUT / "landscape.gltf")
+    write_terra_near_ground(OUT / "terra-near.bin")
 
     strata = None
     if with_strata:
@@ -1116,12 +1184,13 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
     r = {
         "id": "aiverse-museum-v1",
         "model": "museum.gltf",
-        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 450,
+        "width": 1920, "height": 1080, "fovYDegrees": 60, "near": 0.05, "far": 9000,     # far: the Horizon mountains (terra) reach ~6 km
         "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 4.5,
         "skyColor": [0.3, 0.33, 0.38], "groundColor": [0.14, 0.13, 0.12],
         "clearColor": [0.55, 0.68, 0.85],
-        # Distance haze over the landscape (exp(-d * density)): ~3 % at 20 m, ~45 % at 360 m.
-        "fogDensity": 0.0016, "fogColor": [0.74, 0.8, 0.88],
+        # Aerial perspective (exp(-d * density)): ~10 % at 400 m, ~45 % at 2.5 km, ~75 % at 6 km: the
+        # mountain ranges layer into the haze instead of vanishing behind a 400 m wall of fog.
+        "fogDensity": 0.00024, "fogColor": [0.74, 0.8, 0.88],
         "cameras": cameras,
         "pointLights": [dict(l, intensity=round(l["intensity"] * LIGHT_SCALE, 3)) for l in lights],
         # Exact planar reflections (engine PlanarMirror): one extra scene pass while a mirror is in view.
@@ -1131,6 +1200,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         "modelReflections": False,
         # Streamed virtual texture (engine ModelVirtualTextureStreaming): the 2048x4096 teak leaves stream as 128 px
         # pages driven by GPU feedback; only a 128 px fallback stays resident. Packed once into scene/.cache/vt.
+        "terra": terra_recipe(),
         "virtualTextures": {"materials": [{"material": "TeakVeneer", "image": "textures/veneer_albedo.png"}],
                             "pageSize": 128, "gutter": 4, "physicalPages": 256, "fallbackMaxDimension": 128},
         # Local box-projected reflection probes (engine ReflectionProbe), baked after load and after a

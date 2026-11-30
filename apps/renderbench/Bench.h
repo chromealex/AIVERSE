@@ -50,6 +50,7 @@
 #include <future>
 #include "engine/render/ModelUploadSlices.h"
 #include "engine/render/ModelVirtualTextureStreaming.h"
+#include "BenchTerra.h"
 
 namespace aiverse::bench {
 using namespace render;
@@ -334,6 +335,9 @@ struct Bench {
     render::float3 tourEye{};bool haveTourEye=false;   // tour camera of the last frame (streaming observer)
     StreamedStaticGeometry streamedStatic;   // streamed "bake"/"collide" models: start-up casters + walk collision
     BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
+#ifdef AIVERSE_BENCH_TERRA
+    BenchTerra terra;   // recipe "terra": TerraWeave forest + Horizon HLOD (mountains, canopy) around the scene
+#endif
     render::ModelVirtualTextureStreaming vt;   // recipe "virtualTextures": streamed base colours (engine)
     gfx::VirtualTextureArchiveVersion vtArchive;std::vector<std::string> vtMaterials;render::ModelVirtualTextureSettings vtSettings;
     std::unique_ptr<Model> model;
@@ -596,6 +600,9 @@ struct Bench {
         stalls.configure(options.walk);gpuPasses.configure();
         streaming.stalls=&stalls;vivid.stalls=&stalls;vivid.renderer=&renderer;
         streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
+#ifdef AIVERSE_BENCH_TERRA
+        if(options.profile!="low")terra.configure(config,[root=content.contentRoot](const std::string& p,std::string& out){return readSceneFile(root,p,out);});
+#endif
         vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
         st.resident=streaming.residentConfig(config);
         return true;
@@ -1348,7 +1355,11 @@ struct Bench {
             auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
             if(!walk.enabled&&!tour.shots.empty()){int shot=0;streamEye=haveTourEye?tourEye:tour.sample(options.tourStart,shot).eye();}
             if(frame<2&&view<int(cameras.size()))stalls.startupFrame=true;   // view start: settle, first submissions
-            if(vt.ready()){auto scope=stalls.scope("vt.pages");vt.update();}   // visible pages from last feedback -> disk -> atlas
+            if(vt.ready()){auto scope=stalls.scope("vt.pages");vt.update();}
+#ifdef AIVERSE_BENCH_TERRA
+            if(terra.enabled){auto scope=stalls.scope("terra.update");
+                if(frame==0&&view<int(cameras.size())&&!walk.enabled)terra.settle(d,streamEye);else terra.update(d,streamEye);}
+#endif   // visible pages from last feedback -> disk -> atlas
             if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
             else streaming.update(d,renderer,streamEye,walk.enabled&&walk.flying);
             if(!vivid.cell.empty()) {   // VIVID humans follow their cell (VividHumans.h)
@@ -1445,6 +1456,9 @@ struct Bench {
         if(hasGeometryScene)geometryScene.draw(renderer);}
         {auto s=stalls.scope("scene.submit/streaming");
         streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);}
+#ifdef AIVERSE_BENCH_TERRA
+        {auto s=stalls.scope("scene.submit/terra");terra.draw(renderer);}
+#endif
         water.draw(renderer);
 #ifdef AIVERSE_BENCH_RANGE
         {auto s=stalls.scope("scene.submit/range");
@@ -1625,7 +1639,10 @@ struct Bench {
     void shutdown(gfx::Device& d) {
         initState.reset();
         if(vtArchive.valid())report.set("virtualTexturePages",Json::number(int64_t(vt.stagedPages())));
-        vt.shutdown();   // closed while loading: joins the worker steps before their inputs go away
+        vt.shutdown();
+#ifdef AIVERSE_BENCH_TERRA
+        terra.release(d);
+#endif   // closed while loading: joins the worker steps before their inputs go away
         if(!options.captureSequence.empty()&&(sequenceCaptures!=16||sequencePending))fail("incomplete validation sequence; increase samples");
         if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(false);
         if(!options.videoDir.empty())report.set("videoFrames",Json::number(int64_t(videoFrames)));
