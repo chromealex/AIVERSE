@@ -1,10 +1,19 @@
 #include "Bench.h"
 #include "BenchSplash.h"
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 int aiverseMain(int argc,char** argv) {
     try {
         aiverse::bench::Bench bench(aiverse::bench::Options::parse(argc,argv));
         bench.ownsFrame=false; // platform::run wraps the callback in beginFrame/endFrame
+#if defined(__APPLE__)
+        {   // packaged Metal libraries / pipeline archive of the scene (museum_metal.py): read before any shader
+            const auto lib=std::filesystem::path(bench.content.contentRoot)/"engine"/"metal";
+            std::error_code ec;
+            if(std::filesystem::is_directory(lib,ec))setenv("AIVERSE_METAL_LIBRARIES",lib.string().c_str(),0);
+        }
+#endif
         aiverse::gfx::Device* device=nullptr;
         aiverse::platform::AppConfig c;c.title=bench.options.walk?"AIVERSE — museum (click: mouse look, WASD, Shift, Space, F fly, 1-4 morning/day/evening/night, E light switch, Esc)":"AIVERSE — Sponza benchmark";c.width=bench.width;c.height=bench.height;c.highDpi=bench.options.walk;c.resizable=false; // walking renders at the display's real pixel size
         // --gfx gl|vulkan picks the RHI backend (AIVERSE_GFX wins, GraphicsSettings.h). Windows starts on Vulkan

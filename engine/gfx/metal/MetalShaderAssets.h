@@ -25,6 +25,18 @@ class MetalShaderAssets {
     size_t hits_=0, misses_=0, pipelines_=0;
     std::shared_ptr<std::atomic<size_t>> failures_=std::make_shared<std::atomic<size_t>>(0);
     static NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()]; }
+    // Packaged artifacts: engine/metal/<name> through the content reader, or AIVERSE_METAL_LIBRARIES=<dir>
+    // (<dir>/<name>; a host whose content root changes between loading and frames, e.g. renderbench's scene).
+    static bool readArtifact(const std::string& name,std::string& bytes) {
+        if(const char* dir=std::getenv("AIVERSE_METAL_LIBRARIES");dir&&*dir) {
+            if(FILE* f=std::fopen((std::string(dir)+"/"+name).c_str(),"rb")) {
+                std::fseek(f,0,SEEK_END);const long n=std::ftell(f);std::fseek(f,0,SEEK_SET);
+                bytes.resize(n>0?size_t(n):0);const bool ok=n>0&&std::fread(bytes.data(),1,bytes.size(),f)==bytes.size();
+                std::fclose(f);if(ok)return true;
+            }
+        }
+        return platform::readContentFile("engine/metal/"+name,bytes);
+    }
 public:
     [[noreturn]] static void requiredFailure(const char* message) {
         std::fprintf(stderr,"[metal-assets] required artifact failed: %s\n",message);
@@ -48,7 +60,7 @@ public:
             bool load=!archiveOutput_.empty();
             if(!load && enabled_) {
                 std::string bytes;
-                if(platform::readContentFile("engine/metal/pipelines.metallib",bytes)) {
+                if(readArtifact("pipelines.metallib",bytes)) {
                     // Archive API requires a native URL; content may come from a resource pack.
                     NSString* path=[NSTemporaryDirectory() stringByAppendingPathComponent:ns("aiverse-metal-"+digest(bytes)+".metallib")];
                     if(![[NSFileManager defaultManager] fileExistsAtPath:path])
@@ -159,7 +171,7 @@ public:
         auto found=libraries_.find(key);if(found!=libraries_.end())return found->second;
         id<MTLLibrary> library=nil;
         std::string bytes;
-        if(enabled_ && platform::readContentFile("engine/metal/"+key+".metallib",bytes)) {
+        if(enabled_ && readArtifact(key+".metallib",bytes)) {
             // DEFAULT copies the bytes; the content reader's buffer can be released afterwards.
             dispatch_data_t data=dispatch_data_create(bytes.data(),bytes.size(),nullptr,DISPATCH_DATA_DESTRUCTOR_DEFAULT);
             NSError* error=nil;library=[device_ newLibraryWithData:data error:&error];

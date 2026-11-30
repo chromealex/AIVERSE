@@ -545,7 +545,8 @@ struct Bench {
     }
     // Automatic light cache (walk / stills without --read/--write-light-cache; AIVERSE_LIGHT_CACHE=off disables):
     // <scene>/.cache/lightgrid-<key>.avgic, key = the light recipe (lightCacheKey) + name, size and mtime of
-    // every scene geometry file (top level and terra/), so a regenerated museum bakes again. Present: read
+    // every scene geometry file (top level and terra/: name, size, sampled content), so a regenerated museum
+    // bakes again while a copied or packaged scene (museum_package.py keeps scene/.cache) reads it. Present: read
     // (the static point-shadow / bounce bake is skipped); absent: baked as before and written atomically.
     void autoLightCache() {
         if(!options.readLightCache.empty()||!options.writeLightCache.empty()||options.profile=="low")return;
@@ -559,8 +560,14 @@ struct Bench {
             for(const auto& e:fs::directory_iterator(dir,ec)) {
                 const auto ext=e.path().extension().string();
                 if(ext!=".gltf"&&ext!=".bin"&&ext!=".glb")continue;
-                std::error_code e2;const auto size=e.file_size(e2);const auto time=e.last_write_time(e2).time_since_epoch().count();
-                rows.push_back(std::string(sub)+"/"+e.path().filename().string()+":"+std::to_string((unsigned long long)size)+":"+std::to_string((long long)time));
+                // Content, not file times: a copied / packaged scene keeps its cache. Name, size and the first and
+                // last 64 KB (headers, buffer tails) identify a regenerated geometry file without reading it all.
+                std::error_code e2;const auto size=e.file_size(e2);
+                std::string head(size_t(std::min<uintmax_t>(size,65536)),'\0'),tail(head.size(),'\0');
+                if(std::ifstream f(e.path(),std::ios::binary);f){f.read(head.data(),std::streamsize(head.size()));
+                    f.seekg(std::streamoff(size-tail.size()));f.read(tail.data(),std::streamsize(tail.size()));}
+                Hasher fh;fh.str(head);fh.str(tail);
+                rows.push_back(std::string(sub)+"/"+e.path().filename().string()+":"+std::to_string((unsigned long long)size)+":"+std::to_string((unsigned long long)fh.value()));
             }
         }
         std::sort(rows.begin(),rows.end());for(const auto& r:rows)h.str(r);
