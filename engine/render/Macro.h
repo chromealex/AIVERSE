@@ -14,16 +14,16 @@ constexpr uint32_t maxSideCells = 32768;
 constexpr uint32_t maxPlanNodes = 1u << 20;
 enum class Representation : uint8_t { Aggregate, Point, Surfel, Mesh };
 
-// Stable logical tier names (finest first: macro1, macro2, macro3, base).
+// Stable logical tier names (increasing detail: base, macro1, macro2, macro3).
 // Base does not imply lod0: Renderer3D may choose any mesh LOD or STRATA.
 // Do not compare enum ordinals to rank detail or choose a draw topology.
 enum class DetailLevel : uint8_t { Base = 0, Macro1 = 1, Macro2 = 2, Macro3 = 3, Invalid = 255 };
 constexpr DetailLevel referenceDetailLevel(Representation mode) noexcept {
     switch (mode) {
         case Representation::Aggregate: return DetailLevel::Base;
-        case Representation::Point: return DetailLevel::Macro3;
+        case Representation::Point: return DetailLevel::Macro1;
         case Representation::Surfel: return DetailLevel::Macro2;
-        case Representation::Mesh: return DetailLevel::Macro1;
+        case Representation::Mesh: return DetailLevel::Macro3;
     }
     return DetailLevel::Invalid;
 }
