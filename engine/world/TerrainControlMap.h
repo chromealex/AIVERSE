@@ -152,6 +152,14 @@ public:
     }
     uint32_t sampleCm(int64_t x,int64_t z)const{return wordAt(cellAt(x,z));}
 
+    // Read-only deterministic iteration at the same owner-thread barrier as
+    // the source stamp. Visitors must not edit/restore the map or retain
+    // references to its nodes. No copy of the authoritative sparse map.
+    template<class Visitor>
+    void visitOverrides(Visitor&& visit)const {
+        for(const auto& [cell,word]:cells_)visit(cell,word);
+    }
+
     // One edit transaction/undo/replay. No duplicate cells or stale before
     // values. Validate and allocate before commit. No-op edits do not change
     // the revision or invalidate observers. Sorted change records are stable.
