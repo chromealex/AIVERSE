@@ -137,7 +137,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Isolated GLSL compute kernel 2981 bytes FNV-1a 4280867411; Mesa llvmpipe GL 4.5 compilation and execution with binding-only adaptation (Vulkan descriptor set and push constants -> OpenGL SSBO/UBO). 268 pixel groups matched reference, including UINT32_MAX site. Metal/Vulkan RHI/device acceptance and full engine compile NOT RUN.",
+      "note": "Isolated GLSL compute kernel 2981 bytes FNV-1a 4280867411; Mesa llvmpipe GL 4.5 compilation and execution with binding-only adaptation (Vulkan descriptor set and push constants -> OpenGL SSBO/UBO). 268 pixel groups matched reference, including UINT32_MAX site. Metal/Vulkan RHI/device acceptance and full engine compile NOT RUN. Independent additional Mesa run on the stamped 80-byte sample ABI matched all 12288 CPU pixel records byte-for-byte, including 9424 rejected incomplete/malformed groups and an excess workgroup guard.",
       "evidence": []
     },
     "dependencies": {
@@ -157,7 +157,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Isolated exact C++ resolve core 5120 bytes FNV-1a 1259839004 compiled with clang++ C++20 warnings-as-errors; 65554 coverage masks and 1048642 lanes plus incomplete group transaction checks PASS. Adapted Mesa compute 268 groups PASS. Added repository grid, ownership, stale/cross-site, eligibility, mixed-depth and optional native parity fixtures; repository CTest NOT RUN.",
+      "note": "Isolated exact C++ resolve core 5120 bytes FNV-1a 1259839004 compiled with clang++ C++20 warnings-as-errors; 65554 coverage masks and 1048642 lanes plus incomplete group transaction checks PASS. Adapted Mesa compute 268 groups PASS. Added repository grid, ownership, stale/cross-site, eligibility, mixed-depth and optional native parity fixtures; repository CTest NOT RUN. Independent exact resolve header excerpt (6874 bytes FNV-1a 4188089387) compiled with clang++ C++20 warnings-as-errors using a minimal isolated grid location stub: 12288 deterministic groups (4096 each for 1/4/16 lanes), 9424 incomplete/malformed groups rejected transactionally; all expected masks, depth ranges and linear colors matched. The corresponding adapted GLSL readback matched every output byte.",
       "evidence": []
     },
     "handoff": {
