@@ -158,6 +158,37 @@ void recordingResolve(gfx::Backend backend){
     assert(dev.buffers.size()==2);
     dev.destroyBuffer(src);dev.destroyBuffer(dst);
 }
+void recordingTileResolve(gfx::Backend backend){
+    RecordingDevice dev;dev.meta.backend=backend;
+    RenderDeviceLifetime life(dev);
+    GpuScreenEvaluator evaluator;assert(evaluator.initResolve(dev,life.lease()));
+    ScreenGrid grid;assert(makeTileScreenGrid(65,67,4,true,grid));
+    ScreenTile tile;assert(makeScreenTile(65,67,8,4,tile));
+    GpuScreenResolveParams params;
+    assert(makeGpuScreenTileResolveParams(grid,tile,params));
+    assert(params.firstPixel==4224&&params.pixelCount==3&&params.samplesPerPixel==16&&
+           params.rowPixels==1&&params.viewportWidth==65&&params.viewportHeight==67);
+    gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;
+    desc.size=48*sizeof(ScreenResolveSample);const auto src=dev.createBuffer(desc);
+    desc.size=3*sizeof(ScreenResolvedPixel);const auto dst=dev.createBuffer(desc);
+    GpuScreenBudget budget{48,1};GpuScreenResolveSubmission submitted;
+    auto wrong=tile;wrong.width=2;
+    assert(!evaluator.dispatchResolveTile(dev,grid,wrong,src,dst,budget,submitted));
+    wrong=tile;wrong.samplesPerAxis=2;
+    assert(!evaluator.dispatchResolveTile(dev,grid,wrong,src,dst,budget,submitted));
+    assert(!evaluator.dispatchResolveTile(dev,grid,tile,src,src,budget,submitted));
+    GpuScreenBudget shortBudget{47,1};
+    assert(!evaluator.dispatchResolveTile(dev,grid,tile,src,dst,shortBudget,submitted));
+    assert(!submitted.valid()&&budget.remainingSamples==48&&budget.remainingDispatches==1);
+    assert(evaluator.dispatchResolveTile(dev,grid,tile,src,dst,budget,submitted));
+    assert(submitted.valid()&&submitted.firstPixel==4224&&submitted.pixelCount==3&&
+           submitted.rowPixels==1&&submitted.viewportWidth==65&&submitted.samplesPerPixel==16);
+    assert(dev.resolveParams.rowPixels==1&&dev.resolveParams.viewportHeight==67);
+    assert(!budget.remainingSamples&&!budget.remainingDispatches);
+    assert(!evaluator.dispatchResolveTile(dev,grid,tile,src,dst,budget,submitted));
+    assert(evaluator.shutdown(dev)&&dev.destroyed==1&&dev.buffers.size()==2);
+    dev.destroyBuffer(src);dev.destroyBuffer(dst);
+}
 } // namespace
 
 int main(){
@@ -202,5 +233,6 @@ int main(){
     assert(makeScreenGrid(config,grid)&&!makeGpuScreenResolveParams(grid,0,1,resolve));
     recording(gfx::Backend::Metal);recording(gfx::Backend::Vulkan);
     recordingResolve(gfx::Backend::Metal);recordingResolve(gfx::Backend::Vulkan);
+    recordingTileResolve(gfx::Backend::Metal);recordingTileResolve(gfx::Backend::Vulkan);
     return 0;
 }
