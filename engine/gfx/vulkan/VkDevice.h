@@ -361,6 +361,7 @@ public:
     void setViewport(const Rect& r) override;
     void setScissor(const Rect& r) override;
     void setPipeline(PipelineHandle p) override;
+    bool setPipelineChecked(PipelineHandle p) override;
     void setVertexBuffer(BufferHandle b, size_t offset) override;
     void setIndexBuffer(BufferHandle b, size_t offset) override;
     void setTexture(int slot, TextureHandle t) override;
@@ -369,6 +370,7 @@ public:
     void drawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t baseVertex, uint32_t instanceCount) override;
     void drawIndexedCanonical(uint32_t indexCount, uint32_t firstIndex,
                               int32_t baseVertex, uint32_t instanceCount) override;
+    bool drawIndexedChecked(uint32_t,uint32_t,int32_t,uint32_t,bool) override;
     bool supportsMultiDrawIndirect() const override { return multiDrawIndirect_; }
     bool drawIndexedIndirect(BufferHandle commands, size_t offset,
                              uint32_t drawCount, uint32_t stride) override;
