@@ -20,17 +20,20 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
         GeometryClipmapRenderOriginCm origin,
         gfx::PixelFormat mainPassFormat,
         bool castSunShadow=true,float morphCells=2.f,
-        std::array<float,3> colour={0.28f,0.36f,0.19f}) {
+        std::array<float,3> colour={0.28f,0.36f,0.19f},
+        const TerrainControlPbrLease& material={}) {
     if(!owner||!owner->owns(view)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
     for(uint32_t i=0;i<view->window.plan.count;++i)
         (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,morphCells,colour);
+    if(material&&!owner->preparePbr(view,material,origin))return false;
     // Keep both the owner and atlas lease alive through frame callback
     // execution. Do not retain these callbacks beyond Renderer3D's lifetime.
-    renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour](gfx::Device& d) {
+    renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d) {
         owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
-                    GeometryClipmapGpuPass::Colour,morphCells,colour);
+                    GeometryClipmapGpuPass::Colour,morphCells,colour,material,
+                    [&renderer]{renderer.bindCustomSunFrame();});
     });
     if(castSunShadow)
         renderer.drawCustomShadow([owner,view,&renderer,origin,morphCells,colour](gfx::Device& d) {
@@ -46,7 +49,8 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
         const GeometryClipmapGpuLease& view,
         const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask,
         GeometryClipmapRenderOriginCm origin,gfx::PixelFormat mainPassFormat,
-        bool castSunShadow=true,std::array<float,3> colour={0.28f,0.36f,0.19f}) {
+        bool castSunShadow=true,std::array<float,3> colour={0.28f,0.36f,0.19f},
+        const TerrainControlPbrLease& material={}) {
     if(!owner||!mask||!owner->ownsMasked(view,*mask)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -56,9 +60,11 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     // Resolve every resource before registering draws and allowing the
     // caller to suppress fallback tiles. A rejected upload keeps fallback.
     if(!owner->prepareMasked(view,mask))return false;
-    renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour](gfx::Device& d){
+    if(material&&!owner->preparePbr(view,material,origin,!mask->transition.empty()))return false;
+    renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d){
         owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
-                         GeometryClipmapGpuPass::Colour,colour);
+                         GeometryClipmapGpuPass::Colour,colour,material,
+                         [&renderer]{renderer.bindCustomSunFrame();});
     });
     if(castSunShadow)
         renderer.drawCustomShadow([owner,view,mask,&renderer,origin,colour](gfx::Device& d){
