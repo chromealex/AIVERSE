@@ -530,7 +530,7 @@ def build(with_strata=True):
             "blocks": lambda: s.mat("ConcreteBlocks", (1, 1, 1), 0, 1, albedo=blocks[0], ormt=blocks[1], normal=blocks[2], nscale=1.0, occlusion=True),
             "blocksDark": lambda: s.mat("ConcreteBlocksDark", (1, 1, 1), 0, 1, albedo=blocks_dark[0], ormt=blocks_dark[1], normal=blocks_dark[2], nscale=1.0, occlusion=True),
             "blocksStuds": lambda: s.mat("ConcreteStuds", (1, 1, 1), 0, 1, albedo=blocks_studs[0], ormt=blocks_studs[1], normal=blocks_studs[2], nscale=1.0, occlusion=True),
-            "led": lambda: s.mat("LedStrip", (0.9, 0.9, 0.9), 0, 1, emissive=[1.0, 0.96, 0.9], strength=16),
+            "led": lambda: s.mat("LedStrip", (0.9, 0.9, 0.9), 0, 1, emissive=[1.0, 0.96, 0.9], strength=8),
             "railglass": lambda: s.mat("RailingGlass", (0.1, 0.16, 0.16), 0, 0.02, alpha=0.14, blend=True),
             "dark": lambda: s.mat("Charcoal", (0.05, 0.05, 0.055), 0, 0.7),
             "wood": lambda: s.mat("Walnut", (1, 1, 1), 0, 1, albedo=wood[0], ormt=wood[1], normal=wood[2], nscale=0.8),
@@ -1124,7 +1124,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 # Eye adaptation (dark room): GPU metering runs only with AIVERSE_PRISMA_AUTO_EXPOSURE=1
                 # (run.command sets it for walk/tour); slow to adapt to the dark, faster back to light.
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
-                 "speedDown": 2.2, "compensation": 0.0, "centerWeight": 0.4, "centerRadius": 0.45,
+                 "speedDown": 2.2, "compensation": -0.3, "centerWeight": 0.4, "centerRadius": 0.45,
                  "highlightRejection": 0.3,
                  # Night, the dark room and a hall with its lights off stay dark: above darkEV the eye takes
                  # only 40 % of each further stop (PRISMA partial dark adaptation). Measured on Metal
@@ -1146,7 +1146,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                    # at 1080p, so it would switch RT off in --walk. RT itself costs ~1 ms on M3 (cost sweep).
                    "adaptive": False}]
                  if WITH_RT else []) + [
-                {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
+                # LED strips glow without smearing across the frame (look-1: the ramp handrail drew a white band).
+                {"type": "bloom", "threshold": 1.5, "intensity": 0.2},
                 {"type": "temporalResolve", "minQuality": "high", "historyWeight": 0.88},
                 {"type": "colorGrade", "contrast": 1.1, "saturation": 1.08, "temperature": 0.02},
                 {"type": "vignette", "intensity": 0.3},
