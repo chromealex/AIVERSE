@@ -78,3 +78,91 @@ Copy `D:/AIVERSE-exports/bruce-techwear/{mh_materials_outfit.json,textures/}` to
 `demos/museum/assets-incoming/metahumans/bruce/outfit/` on the Mac (≈ 115 MB; never commit), then
 `run.command` rebakes Bruce. Licence: Fab listing "MetaHuman Techwear Outfit" (Fab Standard Licence per
 Fab; verify the listing before distribution) — used only to rebuild Bruce's already-exported outfit map.
+
+## Stage B — 2026-11-30: "the walkers walk like robots" (hall 6)
+
+Code commit: `49dac8b8d4fdabde285acf560fc81756e343f2f1` (on top of stage A handoff `5a926ffb9`;
+`origin/museum/windows-main` unchanged at `5b3e9396b`).
+
+### Diagnosis (measured, not guessed)
+
+Diagnostics ran the real engine code (`retargetBvhWalkCycle` / `humanMocapWalk` / `sampleClip`, one TU
+with `Animation.cpp`) on Bruce's skeleton (1689 nodes from the companion `bruce.glb`) and the CMU BVHs, plus
+a C++ re-implementation of the hall's walker schedule (12-point Catmull-Rom ellipse 3.5 × 1.95 m, stops at
+0 / 0.5 for 3.5 s, 0.5 s ramps, look-ahead heading). Retarget fidelity itself is fine (stick figures match
+the source). Causes, in order of visibility:
+
+1. **Clip choice / tempo.** Walker 1 used `07_01`: subject 7's brisk walk, natural 1.57 m/s on Bruce, arm
+   swing 0.65 leg lengths, forearm rise 65° (95th pct) — "pumping" arms — and the path forced 1.30 m/s,
+   i.e. the capture played ~17 % slow motion (phase follows distance). Measured 51 CMU takes; relaxed
+   everyday walks are subject 35 (`35_0x`, swing ~0.27, rise ~38°) and subject 16 (`16_15`, 0.26 / 38°).
+2. **Stance flicker.** Stance weights from a one-frame velocity at 120 Hz flickered (0 / 1 / 0.5 within a
+   step), so the baked stance lock split one stance into several plants (re-anchoring → ticking foot).
+3. **Skating on turns.** The path's ends have a curvature radius ≈ 1.1 m; a straight-line cycle turned by
+   the path heading drags the planted foot sideways: **14.7–15.5 cm/s** planted-ankle slide on curves,
+   5.6–5.9 cm/s on straights (pace mismatch).
+4. **One gait cycle repeated** (two steps loop) — the same step over and over.
+
+### Fix (shared MotionWeave / VIVID code; museum only picks clips and pace)
+
+- `engine/render/BvhWalkCycle.h`: period-anchored multi-cycle loops (`BvhWalkCycleOptions::cycles`, whole
+  cycles ±10 %, too short → `invalid_argument`); windowed (±`stanceWindowSeconds` = 25 ms), gap-joined and
+  smoothed stance detection; `BvhWalkCycle::stance/keyTime/cycles` + `bvhWalkStanceAt`; new
+  `BvhWalkStanceLock` run-time adapter (holds planted ankles in world space with the existing
+  `solveTwoBoneIK`, foot keeps its world orientation, correction capped at `maxOffset` = 6 cm, then the
+  anchor follows).
+- `engine/character/vivid/HumanWalkPreview.h`: `humanMocapWalk` asks for 2 gait cycles (fallback 1) and
+  returns `stance`, `keyTime`, reference-rig `legs`, `cycles`.
+- `apps/renderbench/VividHumans.h`: walkers apply `BvhWalkStanceLock` each frame (stance × walk weight)
+  before the MetaHuman rig drivers / rig follow; reset while standing. Log line now reports gait cycles.
+- `tools/renderbench/museum_mocap.py`: clips `35_05`, `16_15` (+ spares `35_03`, `35_01`), pinned SHA-256
+  (verified against the mirror). `range__vivid.py`: shared path pace 1.25 m/s (naturals on Bruce: 35_05
+  1.30, 16_15 1.21 m/s → cadence change < 5 %).
+- Licence: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu, NSF EIA-0196217): "free to use … may
+  include in commercially-sold products … may not resell this data directly". BVH conversion by B. Hahne
+  (cgspeed), mirror github.com/una-dinosauria/cmu-mocap. Not committed; credit already on the hall sign.
+  No Epic/UE template animation (Manny/Quinn) was used.
+
+### Measurements (host simulation on Bruce, 60 s, pace 1.25 m/s, planted = stance weight > 0.95)
+
+| clip | lock | gait cycles | planted slide straight | planted slide curve | max correction |
+|---|---|---|---|---|---|
+| 07_01 (old) | off | 2 | 5.6 cm/s | 15.5 cm/s | — |
+| 35_05 | off | 2 | 5.7 cm/s | 14.7 cm/s | — |
+| 35_05 | **on** | 2 | **0.5 cm/s** | **3.2 cm/s** | 6.0 cm (cap) |
+| 16_15 | **on** | 2 | **0.3 cm/s** | **2.3 cm/s** | 6.0 cm (cap) |
+
+Loops: 35_05 frames 25..305 (2.33 s, 2 cycles, mismatch 0.46 rad), 16_15 frames 52..332 (2.33 s).
+
+### Tests actually run (Linux container, g++ C++20, single TU each, no full build)
+
+- `tests/animation/bvh_walk_cycle.cpp` compiled with `Animation.cpp` and a minimal `Model::finalize`
+  (diagnostic runner `/tmp/walktest/run_test.cpp`, not committed) — PASS, including new cases: stance data
+  (cyclic, planted/swing), two-cycle loop (duration ×2, same speed, closed rotations, twice the plant onsets),
+  four cycles on a 3.2 s capture rejected, run-time stance lock on a 1.2 rad/s curve (synthetic: skate
+  0.159 → 0.100, correction ≤ cap, swing leg untouched).
+- `g++ -fsyntax-only` of a TU including `apps/renderbench/VividHumans.h` — exit 0, no warnings with -Wall.
+- Stage A tests re-run at this SHA: `test_bake_materials.cjs` PASS, `test_museum_outfit_overlay.py` OK.
+- **NOT RUN:** CTest `motionweave_bvh_walk_cycle` and the full build (Mac offline); museum render / video of
+  the walkers; Windows build. The visual "no longer robotic" judgement is **not verified** by a render.
+
+### Progress (animation reporting rule)
+
+| Subsystem | Status | Remaining |
+|---|---|---|
+| Multi-cycle captured loops | implemented in source, unit-tested (single-TU) | CTest on Mac |
+| Stance detection (windowed, gap-joined) | implemented in source, measured on CMU | visual check |
+| Run-time stance lock (BvhWalkStanceLock) | implemented in source, unit-tested + host simulation | Metal render of hall 6; turning-in-place at stops still pivots on the spot (not addressed) |
+| Museum clip / pace | changed (35_05, 16_15, 1.25 m/s) | owner review in the walk |
+| Strand grooms from UE | not implemented (blocked, see stage A) | DCC/commandlet route |
+
+### Next (Mac queue when reachable)
+
+1. Read `/Volumes/KINGSTON/aiverse-buildq/done/vivid-1*.log` / `vivid-2*.log` (previous agent's jobs).
+2. New job: build `aiverse_renderbench aiverse_motionweave_bvh_walk_cycle_tests` on this branch; `ctest -R
+   'motionweave_bvh_walk_cycle|vivid_metahuman_adapter'`; regenerate the museum with fresh
+   `museum_mocap.py` output; capture a 10 s walker sequence in hall 6 (both walkers through an ellipse end)
+   and check the log line `mocap walk …(2 gait cycles)`.
+3. Copy Bruce's outfit overlay (stage A) into `demos/museum/assets-incoming/metahumans/bruce/outfit/` and
+   capture a Bruce close-up (jacket edges).
+4. Possible follow-up: step-turns at the stops (whole-body ±70° yaw while standing still).
