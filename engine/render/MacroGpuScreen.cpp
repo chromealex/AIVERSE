@@ -446,14 +446,18 @@ bool GpuScreenEvaluator::dispatchTileComposition(gfx::Device& dev,const ScreenGr
     gfx::TextureInfo color{},metadata{};
     if(!dev.textureInfo(target.sceneColor,color)||!dev.textureInfo(target.nativeMetadata,metadata)||
        color.width!=int(grid.width)||color.height!=int(grid.height)||color.format!=gfx::PixelFormat::RGBA16F||
-       metadata.width!=color.width||metadata.height!=color.height||metadata.format!=gfx::PixelFormat::RGBA32F)return false;
+       metadata.width!=(target.nativeMetadataTileLocal?int(tile.width):color.width)||
+       metadata.height!=(target.nativeMetadataTileLocal?int(tile.height):color.height)||
+       metadata.format!=gfx::PixelFormat::RGBA32F)return false;
     gfx::BufferInfo src{},dst{};
     if(!dev.bufferInfo(resolved.captureSamples,src)||!dev.bufferInfo(resolved.pixels,dst)||
        src.logicalBytes<size_t(tile.sampleCount())*sizeof(ScreenResolveSample)||
        dst.logicalBytes<size_t(params.pixelCount)*sizeof(ScreenResolvedPixel))return false;
     GpuTileCaptureParams p;
     p.viewport[0]=grid.width;p.viewport[1]=grid.height;p.viewport[2]=tile.x;p.viewport[3]=tile.y;
-    p.tile[0]=tile.width;p.tile[1]=tile.height;p.tile[2]=tile.samplesPerAxis;p.tile[3]=target.rowZeroTop?1u:0u;
+    p.tile[0]=tile.width;p.tile[1]=tile.height;p.tile[2]=tile.samplesPerAxis;
+    p.tile[3]=(target.rowZeroTop?1u:0u)|
+        (target.nativeMetadataTileLocal?(2u|(target.nativeMetadataRowZeroTop?4u:0u)):0u);
     --budget.remainingDispatches;budget.remainingSamples-=params.pixelCount;
     if(!dev.beginCompute(compositePipeline_))return false;
     struct End {gfx::Device& dev;~End(){dev.endCompute();}} end{dev};
