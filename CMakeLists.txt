@@ -716,6 +716,9 @@ add_library(aiverse_macro STATIC engine/render/Macro.cpp engine/render/MacroNorm
 add_library(AIVERSE::macro ALIAS aiverse_macro)
 target_include_directories(aiverse_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_macro PUBLIC cxx_std_20)
+# The glTF CPU importer may bake a normal-derived relief chart before upload.
+# The portable MACRO library has no dependency on aiverse_models.
+target_link_libraries(aiverse_models PRIVATE aiverse_macro)
 # Optional meshless GPU evaluator. No live renderer visibility/resolve hook yet.
 add_library(aiverse_macro_gpu STATIC engine/render/MacroGpuScreen.cpp)
 add_library(AIVERSE::macro_gpu ALIAS aiverse_macro_gpu)
