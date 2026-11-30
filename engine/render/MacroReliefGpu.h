@@ -1,0 +1,50 @@
+#pragma once
+// Existing Model-owned height resource admission. No GPU allocation or readback.
+#include "MacroAnalytic.h"
+#include "MacroNormal.h"
+#include "Model.h"
+
+namespace aiverse::render::macro {
+
+constexpr int heightReliefTextureSlot=13;
+constexpr int heightReliefTextureSlots=14;
+constexpr uint32_t heightReliefMaxCells=64;
+
+// Height and normal must describe the same periodic, full-resolution chart.
+// A cache-borrowed texture has a lease; an arbitrary borrowed handle is not
+// sufficient proof that its contents match the Image metadata.
+inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const Material& m) noexcept {
+    if(!heightReliefProfileEnabled(m.macro))return {};
+    const auto* normal=resolveMaterialImage(model,m,&Material::normalTex);
+    const auto* height=resolveMaterialImageIndex(model,m.macro.heightTex);
+    if(!normal||!height||!normal->tex.valid()||!height->tex.valid()||
+       !normal->repeat||!height->repeat||height->nearest||
+       normal->virtualFallbackMaxDimension>0||height->virtualFallbackMaxDimension>0||
+       runtimeGraphImage(*normal)||runtimeGraphImage(*height)||
+       height->gpuNormalXY||height->gpuCompressed||height->importedLinearRadiance||
+       height->proceduralLinearRadiance||
+       (height->borrowedTexture&&!height->textureLease)||
+       height->width<2||height->height<2||height->width>int(maxNormalTileSide)||
+       height->height>int(maxNormalTileSide)||
+       height->width!=normal->width||height->height!=normal->height)return {};
+    return height->tex;
+}
+
+inline bool packHeightReliefGpu(const MaterialProfile& p,float3 towardCamera,
+        bool orthographic,bool depthZeroToOne,AnalyticGpuParams& out) noexcept {
+    if(!heightReliefProfileEnabled(p)||!std::isfinite(towardCamera.x)||
+       !std::isfinite(towardCamera.y)||!std::isfinite(towardCamera.z)||
+       std::abs(dot(towardCamera,towardCamera)-1.f)>1e-3f)return false;
+    AnalyticGpuParams q;
+    if(!packAppearanceGpu(p,0,q.appearance)){
+        q.appearance.metric[0]=p.tileMetresU;q.appearance.metric[1]=p.tileMetresV;
+        q.appearance.keys[2]=p.maxDetail;
+    }
+    q.grain[3]=p.maxDisplacementMetres;
+    q.shape[2]=depthZeroToOne?1.f:0.f;
+    q.view[0]=towardCamera.x;q.view[1]=towardCamera.y;q.view[2]=towardCamera.z;
+    q.view[3]=orthographic?1.f:0.f;
+    out=q;return true;
+}
+
+} // namespace aiverse::render::macro
