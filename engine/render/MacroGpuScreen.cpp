@@ -1,5 +1,6 @@
 #include "MacroGpuScreen.h"
 #include "MacroScreenResolveShaders.h"
+#include "MacroTileCaptureShaders.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -270,10 +271,10 @@ bool makeGpuScreenTileResolveParams(const ScreenGrid& grid,const ScreenTile& til
     out=p;return true;
 }
 
-GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid()&&!resolvePipeline_.valid());}
+GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid());}
 bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid())&&
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
     if(pipeline_.valid())return true;
     const auto backend=dev.info().backend;
@@ -286,7 +287,7 @@ bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease
 }
 bool GpuScreenEvaluator::initResolve(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid())&&
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
     if(resolvePipeline_.valid())return true;
     const auto backend=dev.info().backend;
@@ -296,6 +297,19 @@ bool GpuScreenEvaluator::initResolve(gfx::Device& dev,RenderDeviceLifetime::Leas
         "MACRO exact screen coverage resolve",gfx::VulkanComputeLayout::BufferPushConstants});
     if(!pipeline.valid())return false;
     resolvePipeline_=pipeline;lease_=std::move(lease);return true;
+}
+bool GpuScreenEvaluator::initTileCapture(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
+    if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid())&&
+       (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
+    if(capturePipeline_.valid())return true;
+    const auto backend=dev.info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+    const bool vk=backend==gfx::Backend::Vulkan;
+    const auto pipeline=dev.createCompute({vk?nullptr:kTileCaptureMetal,vk?kTileCaptureVulkan:nullptr,
+        "MACRO exact raster tile capture",gfx::VulkanComputeLayout::TextureResources});
+    if(!pipeline.valid())return false;
+    capturePipeline_=pipeline;lease_=std::move(lease);return true;
 }
 bool GpuScreenEvaluator::dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& matrix,
         uint64_t first,uint32_t count,gfx::BufferHandle surfaces,gfx::BufferHandle points,
@@ -356,11 +370,46 @@ bool GpuScreenEvaluator::dispatchResolveParams(gfx::Device& dev,const GpuScreenR
     if(!dev.dispatchChecked(count)||!dev.gpuHealthy())return false;
     out={fence,params.firstPixel,count,params.samplesPerPixel,pixels,params.rowPixels,params.viewportWidth};return true;
 }
+bool GpuScreenEvaluator::dispatchTileCapture(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
+        const TileCaptureKey& current,const GpuTileRasterCapture& base,const GpuTileRasterCapture& candidate,
+        gfx::BufferHandle samples,GpuScreenBudget& budget,GpuTileCaptureSubmission& out){
+    if(!capturePipeline_.valid()||!lease_.validFor(dev)||!dev.gpuHealthy()||
+       !budget.remainingDispatches||!samples.valid()||!matchesTileCapture(current,grid,tile)||
+       current!=base.key||current!=candidate.key||base.rowZeroTop!=candidate.rowZeroTop||
+       current.fence!=dev.gpuSubmissionFence())return false;
+    const uint64_t count=tile.sampleCount();
+    if(!count||count>maxGpuScreenBatchSamples||count>budget.remainingSamples)return false;
+    const auto width=int(tile.width*tile.samplesPerAxis),height=int(tile.height*tile.samplesPerAxis);
+    const auto exact=[&](gfx::TextureHandle h,bool metadata){
+        gfx::TextureInfo info{};
+        return h.valid()&&dev.textureInfo(h,info)&&info.width==width&&info.height==height&&
+            (metadata?info.format==gfx::PixelFormat::RGBA32F:
+             (info.format==gfx::PixelFormat::RGBA16F||info.format==gfx::PixelFormat::RGBA32F));
+    };
+    const gfx::TextureHandle textures[]={base.color,base.metadata,candidate.color,candidate.metadata};
+    for(unsigned i=0;i<4;++i){
+        if(!exact(textures[i],(i&1u)!=0))return false;
+        for(unsigned j=0;j<i;++j)if(textures[i]==textures[j])return false;
+    }
+    gfx::BufferInfo dst;
+    if(!dev.bufferInfo(samples,dst)||dst.logicalBytes<size_t(count)*sizeof(ScreenResolveSample))return false;
+    GpuTileCaptureParams p;
+    p.viewport[0]=grid.width;p.viewport[1]=grid.height;p.viewport[2]=tile.x;p.viewport[3]=tile.y;
+    p.tile[0]=tile.width;p.tile[1]=tile.height;p.tile[2]=tile.samplesPerAxis;p.tile[3]=base.rowZeroTop?1u:0u;
+    --budget.remainingDispatches;budget.remainingSamples-=count;
+    if(!dev.beginCompute(capturePipeline_))return false;
+    struct End {gfx::Device& dev;~End(){dev.endCompute();}} end{dev};
+    for(unsigned i=0;i<4;++i)dev.setComputeTexture(int(i),textures[i]);
+    dev.setComputeBuffer(0,samples);dev.setComputeUniforms(&p,sizeof p);
+    if(!dev.dispatchChecked(uint32_t(count))||!dev.gpuHealthy())return false;
+    out={current,uint32_t(count),samples};return true;
+}
 bool GpuScreenEvaluator::shutdown(gfx::Device& dev){
-    if(!pipeline_.valid()&&!resolvePipeline_.valid())return true;
+    if(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid())return true;
     if(!lease_.validFor(dev)||!dev.waitForResourceIdle())return false;
     if(pipeline_.valid())dev.destroyCompute(pipeline_);
     if(resolvePipeline_.valid())dev.destroyCompute(resolvePipeline_);
-    pipeline_={};resolvePipeline_={};lease_={};return true;
+    if(capturePipeline_.valid())dev.destroyCompute(capturePipeline_);
+    pipeline_={};resolvePipeline_={};capturePipeline_={};lease_={};return true;
 }
 } // namespace aiverse::render::macro
