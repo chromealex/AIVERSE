@@ -3619,8 +3619,8 @@
           "id": "macro-microgeometry",
           "title": "MACRO: виртуальная микрогеометрия материалов",
           "titleEn": "MACRO: virtual material microgeometry",
-          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 12 (в работе): GPU-пересечение непрерывного рельефа из существующей height-карты в режиме normalHeight, ограниченная трассировка и безопасный fallback. Автоматический normal-bake, объединение с зёрнами, многосэмпловое покрытие и реальные GPU-кадры остаются открытыми.",
-          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 12 (in progress): continuous GPU intersection of the existing height map in normalHeight mode, bounded traversal and safe fallback. Automatic normal bake, grain composition, multisample coverage and real GPU captures remain open."
+          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 13 (в работе): автоматический CPU-bake высоты из normal map при подготовке модели, проверка источника и привязка к существующему GPU-проходу. Объединение с зёрнами, многосэмпловое покрытие и реальные GPU-кадры остаются открытыми.",
+          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 13 (in progress): automatic CPU height bake from normal maps during model preparation, source validation and reuse of the existing GPU relief pass. Grain composition, multisample coverage and native GPU captures remain open."
         },
         {
           "status": "in-progress",
