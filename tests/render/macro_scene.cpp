@@ -56,7 +56,7 @@ int main(){
     assert(!planScene(patches,view,plan)&&plan.virtualGrains==oldVirtual);
     patches[0].patch.sideCells=8;
 
-    // Normal-derived mesh samples form continuous indexed relief, not
+    // Normal-derived cells describe a continuous analytical relief, not
     // randomized grains. The fixture uses a small periodic baked tile.
     MaterialProfile profile;profile.mode=MaterialMode::Normal;
     profile.tileMetresU=profile.tileMetresV=.04f;
@@ -71,47 +71,45 @@ int main(){
     SurfaceUv mapping;mapping.uPerU=mapping.vPerV=25.0;
     assert(validateSurfaceUv(profile,mapping));
     SurfaceBudget budget;
-    Region left{0,0,2,Representation::Mesh},right{2,0,2,Representation::Mesh};
-    ReliefMesh a,b;
-    assert(buildReliefMesh(p,profile,tile,mapping,left,budget,a));
-    assert(buildReliefMesh(p,profile,tile,mapping,right,budget,b));
-    assert(a.vertices.size()==9&&a.indices.size()==24);
-    for(uint32_t y=0;y<3;++y){
-        const auto& l=a.vertices[y*3+2];const auto& r=b.vertices[y*3];
-        assert(near(l.localPosition.x,r.localPosition.x)&&near(l.localPosition.y,r.localPosition.y));
-        assert(near(l.localPosition.z,r.localPosition.z));
-        assert(near(l.localGeometryNormal.x,r.localGeometryNormal.x));
-        assert(near(l.localGeometryNormal.y,r.localGeometryNormal.y));
-        // UVs may differ by an integer repeat, never by fractional sample.
-        assert(near(l.uv.x-r.uv.x,std::round(l.uv.x-r.uv.x)));
+    Region left{0,0,2,Representation::Analytic},right{2,0,2,Representation::Analytic};
+    std::vector<ReliefCell> a,b;
+    assert(buildReliefCells(p,profile,tile,mapping,left,budget,a));
+    assert(buildReliefCells(p,profile,tile,mapping,right,budget,b));
+    assert(a.size()==4&&b.size()==4);
+    for(uint32_t y=0;y<2;++y){
+        const auto& l=a[y*2+1];const auto& r=b[y*2];
+        assert(l.u+1==r.u&&l.v==r.v);
+        assert(near(l.heights[1],r.heights[0]));
+        assert(near(l.heights[3],r.heights[2]));
     }
-    for(size_t i=0;i<a.indices.size();i+=3){
-        const auto x=surfaceToWorld(p,a.vertices[a.indices[i]].localPosition);
-        const auto y=surfaceToWorld(p,a.vertices[a.indices[i+1]].localPosition);
-        const auto z=surfaceToWorld(p,a.vertices[a.indices[i+2]].localPosition);
-        assert(dot(cross(y-x,z-x),cross(p.axisU,p.axisV))>0);
-    }
-    // Same physical mapping under repartition and an arbitrary tangent frame.
     Patch sub=p;sub.firstCellU+=2;sub.sideCells=2;sub.origin=p.origin+p.axisU*(2*p.profile.cellMetres);
     SurfaceUv subUv=mapping;subUv.originU=.5;
-    ReliefMesh subMesh;
-    assert(buildReliefMesh(sub,profile,tile,subUv,left,budget,subMesh));
-    for(size_t i=0;i<b.vertices.size();++i){
-        const auto x=surfaceToWorld(p,b.vertices[i].localPosition);
-        const auto y=surfaceToWorld(sub,subMesh.vertices[i].localPosition);
-        assert(near(x.x,y.x)&&near(x.y,y.y)&&near(x.z,y.z));
+    std::vector<ReliefCell> subCells;
+    assert(buildReliefCells(sub,profile,tile,subUv,left,budget,subCells));
+    for(size_t i=0;i<b.size();++i){
+        for(uint32_t corner=0;corner<4;++corner){
+            const auto& x=b[i];const auto& y=subCells[i];
+            const auto position=[&](const Patch& patch,const ReliefCell& cell){
+                return surfaceToWorld(patch,{float(cell.u+(corner&1))*patch.profile.cellMetres,
+                    cell.heights[corner],float(cell.v+(corner>>1))*patch.profile.cellMetres});
+            };
+            const auto wx=position(p,x),wy=position(sub,y);
+            assert(near(wx.x,wy.x)&&near(wx.y,wy.y)&&near(wx.z,wy.z));
+        }
     }
     SurfaceUv skew=mapping;skew.uPerV=1.0;
     assert(!validateSurfaceUv(profile,skew));
-    assert(!buildReliefMesh(p,profile,tile,skew,left,budget,a)&&a.vertices.size()==9);
-    budget.maxVertices=8;
-    assert(!buildReliefMesh(p,profile,tile,mapping,left,budget,a)&&a.vertices.size()==9);
-    budget.maxVertices=65536;
-    Region bad{1,0,2,Representation::Mesh};
-    assert(!buildReliefMesh(p,profile,tile,mapping,bad,budget,a));
+    assert(!buildReliefCells(p,profile,tile,skew,left,budget,a)&&a.size()==4);
+    budget.maxReliefCells=3;
+    assert(!buildReliefCells(p,profile,tile,mapping,left,budget,a)&&a.size()==4);
+    budget.maxReliefCells=65536;
+    Region bad{1,0,2,Representation::Analytic};
+    assert(!buildReliefCells(p,profile,tile,mapping,bad,budget,a));
     SurfaceUv mirrored=mapping;mirrored.uPerU=-25;
     assert(validateSurfaceUv(profile,mirrored));
-    assert(buildReliefMesh(p,profile,tile,mirrored,left,budget,a));
+    assert(buildReliefCells(p,profile,tile,mirrored,left,budget,a));
+    Region points{0,0,2,Representation::Point};
+    assert(buildReliefCells(p,profile,tile,mapping,points,budget,a));
 
     profile.mode=MaterialMode::Granular;
     Patch grains=patch(77,8,0);
