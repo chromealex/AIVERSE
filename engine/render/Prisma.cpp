@@ -285,6 +285,8 @@ void Prisma::retireView(uint64_t id) {
         rtViews_.erase(it);
     }
     rtGovernors_.erase(id);
+    rtTimingRequestFrame_.erase(id);
+    rtFrameGpuTimings_.erase(id);   // a late sample for the released view only refills an unused row
     requestedOutputSizes_.erase(id);
     adaptiveViews_.erase(id);
     viewQualityPolicies_.erase(id);
@@ -614,6 +616,11 @@ void Prisma::shutdown() {
     }
     rtViews_.clear();
     rtGovernors_.clear();
+    if (rtTimingSubscriber_) dev_->gpuTimingRouter().unsubscribe(rtTimingSubscriber_);
+    rtTimingSubscriber_ = 0;
+    rtTimingRequestFrame_.clear();
+    rtFrameGpuTimings_.clear();
+    rtTimingPending_ = 0;
     if (rtPass_) rtPass_->shutdown();
     rtPass_.reset();
     if (rtDenoise_) rtDenoise_->shutdown();
@@ -826,6 +833,34 @@ void Prisma::acceptViewGpuTiming(uint64_t id,double gpuMs) {
     row.lastGpuMs=gpuMs;
     row.gpuFenceAtRead=dev_?dev_->gpuCompletedFence():0;
     ++row.sampleSequence; // only a real completed scoped GPU query
+}
+
+void Prisma::pollRtFrameTimings(gfx::Device& dev) {
+    if (!rtTimingSubscriber_) return;
+    auto& router = dev.gpuTimingRouter();
+    router.poll(dev);   // the router is the only consumer of takeGpuTimings: other subscribers keep their samples
+    for (const auto& t : router.take(rtTimingSubscriber_)) {
+        if (rtTimingPending_) --rtTimingPending_;
+        if (!t.valid || !std::isfinite(t.milliseconds) || t.milliseconds <= 0.0 || t.milliseconds > 1000.0) continue;
+        auto& row = rtFrameGpuTimings_[t.tag];
+        row.ms = t.milliseconds;
+        ++row.sequence;
+    }
+}
+
+bool Prisma::requestRtFrameTiming(gfx::Device& dev) {
+    auto& router = dev.gpuTimingRouter();
+    if (!rtTimingSubscriber_) rtTimingSubscriber_ = router.subscribe();
+    if (!rtTimingSubscriber_ || rtTimingPending_ >= 8) return false;
+    const uint64_t frame = dev.frameSerial();
+    if (frame) {   // one request per view and device frame (a view resolved twice in a frame is timed once)
+        auto [it, fresh] = rtTimingRequestFrame_.try_emplace(viewId_, frame);
+        if (!fresh && it->second == frame) return false;
+        it->second = frame;
+    }
+    if (!router.request(dev, rtTimingSubscriber_, viewId_)) return false;
+    ++rtTimingPending_;
+    return true;
 }
 
 const Prisma::ViewEffectReport* Prisma::effectReport(uint64_t id) const {
@@ -2113,10 +2148,27 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     gv.ceiling = ceiling;
                     gv.initialized = true;
                 }
+                stats_.rtGovernorTimer.clear();
                 if (rte->get("adaptive") > 0.5f) {
-                    if (auto t = scopedGpuTimings_.find(viewId_); t != scopedGpuTimings_.end() && t->second.sampleSequence != gv.lastSample) {
-                        gv.lastSample = t->second.sampleSequence;
-                        gv.governor.update(t->second.lastGpuMs, std::max(rte->get("gpuBudgetMs"), 1.0f));
+                    const double budget = std::max(rte->get("gpuBudgetMs"), 1.0f);
+                    pollRtFrameTimings(dev);
+                    if (auto t = scopedGpuTimings_.find(viewId_); t != scopedGpuTimings_.end()) {
+                        // The host feeds this view's scoped GPU timing (editor viewports): it wins.
+                        stats_.rtGovernorTimer = "view";
+                        if (t->second.sampleSequence != gv.lastSample) {
+                            gv.lastSample = t->second.sampleSequence;
+                            gv.governor.update(t->second.lastGpuMs, budget);
+                        }
+                    } else {
+                        // No host timing (renderbench, game client): PRISMA's own whole-frame timer.
+                        requestRtFrameTiming(dev);
+                        if (auto f = rtFrameGpuTimings_.find(viewId_); f != rtFrameGpuTimings_.end()) {
+                            stats_.rtGovernorTimer = "frame";
+                            if (f->second.sequence != gv.lastFrameSample) {
+                                gv.lastFrameSample = f->second.sequence;
+                                gv.governor.update(f->second.ms, budget);
+                            }
+                        }
                     }
                 } else if (gv.governor.level() != 0) {
                     gv.governor.reset(authored, ceiling);
@@ -2258,6 +2310,10 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     view.hitAoStrength = std::clamp(rte->get("hitAoStrength"), 0.0f, 4.0f);
                 }
                 view.lumaLights = rte->get("lumaLights") > 0.5f;
+                // Diagnostics (rt/phantoms): each reflected pixel shows the colour of the TLAS row its ray hit
+                // (rtDebugInstanceColor), unfiltered: no denoiser, no temporal history, the composite writes it as is.
+                const bool debugInstances = rte->get("debugInstances") > 0.5f;
+                view.debugInstances = debugInstances;
                 view.frameIndex = v.frame;
                 const Lighting& L = f.lighting;
                 view.sunDir[0] = L.sunDir.x; view.sunDir[1] = L.sunDir.y; view.sunDir[2] = L.sunDir.z;
@@ -2322,7 +2378,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 bool temporal = false, denoised = false;
                 // ---- Denoiser (RtDenoise.h): temporal + a-trous + upsample; replaces kRtTemporal when on.
                 stats_.rtDenoiseReason.clear();
-                if (rte->get("denoise") > 0.5f) {
+                if (rte->get("denoise") > 0.5f && !debugInstances) {
                     const int iterCap = quality_ >= PrismaQuality::High ? 5 : quality_ == PrismaQuality::Medium ? 3 : 2;
                     if (!rtDenoise_) rtDenoise_ = std::make_shared<RtDenoisePass>();
                     if (!rtDenoise_->init(dev)) stats_.rtDenoiseReason = rtDenoise_->lastError();
@@ -2381,7 +2437,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     v.denoiseValid = false;   // history goes stale while off
                 }
                 stats_.rtDenoise = denoised;
-                if (!denoised && rte->get("temporal") > 0.5f && program(kRtTemporal).valid()) {
+                if (!denoised && rte->get("temporal") > 0.5f && !debugInstances && program(kRtTemporal).valid()) {
                     const int next = 1 - v.current;
                     ExtraU x{};
                     fillExtra(x, plan.width, plan.height);
@@ -2400,7 +2456,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 const float maxRough = view.maxRoughness;
                 put(c.p0, std::clamp(rte->get("intensity"), 0.0f, 1.0f), maxRough, maxRough * 0.75f, view.fogDensity);
                 if (denoised) put(c.p1, 1.0f / float(w), 1.0f / float(h), 1.0f, 0);   // scene-size premultiplied image
-                else put(c.p1, 1.0f / float(plan.width), 1.0f / float(plan.height), 0, 0);
+                else put(c.p1, 1.0f / float(plan.width), 1.0f / float(plan.height), 0, debugInstances ? 1.0f : 0.0f);
                 const int before = stats_.passes;
                 draw(set, out, pipes_[kRtComposite], &c, sizeof c,
                      {{0, scene.tex}, {1, reflection}, {2, surfaceGBuffer_}, {3, specularWeight_},

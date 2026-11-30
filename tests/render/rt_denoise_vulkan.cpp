@@ -234,7 +234,7 @@ int aiverseMain(int, char**) {
             r.shutdown();
             return shots.back();
         };
-        const std::string base = R"({"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false,"denoise":false)";
+        const std::string base = R"({"type":"rayTracedReflections","adaptive":false,"mode":"full","resolutionScale":1,"temporal":false,"denoise":false)";
         Shot none = run(base + "}", true, false);
         Shot b[5];
         for (int k = 1; k <= 4; ++k) b[k] = run(base + ",\"bounces\":" + std::to_string(k) + "}", true, false);
@@ -352,9 +352,11 @@ int aiverseMain(int, char**) {
             return shots;
         };
         const auto still = [&](int) { return cam; };
-        const std::string raw = R"({"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false,"denoise":false})";
-        const std::string dn = R"({"type":"rayTracedReflections","mode":"full","resolutionScale":1,"denoise":true})";
-        const std::string dnHalf = R"({"type":"rayTracedReflections","mode":"full","resolutionScale":0.5,"denoise":true})";
+        // "adaptive": false -- the denoiser is checked at its authored settings: PRISMA times the frames itself
+        // (rt/fixes-m3), and lavapipe's ~100 ms frames would make the quality governor step down within 40 frames.
+        const std::string raw = R"({"type":"rayTracedReflections","adaptive":false,"mode":"full","resolutionScale":1,"temporal":false,"denoise":false})";
+        const std::string dn = R"({"type":"rayTracedReflections","adaptive":false,"mode":"full","resolutionScale":1,"denoise":true})";
+        const std::string dnHalf = R"({"type":"rayTracedReflections","adaptive":false,"mode":"full","resolutionScale":0.5,"denoise":true})";
 
         // ---- F1 rough floor: noise down, mean kept.
         {

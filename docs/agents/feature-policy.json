@@ -19,6 +19,16 @@
       },
       "api_paths": []
     },
+    "night-sky": {
+      "requires": [],
+      "roadmap": {
+        "system": "prisma",
+        "id": "night-sky"
+      },
+      "api_paths": [
+        "engine/render/PhysicalSky.h"
+      ]
+    },
     "native-sky-skill": {
       "requires": [],
       "roadmap": {

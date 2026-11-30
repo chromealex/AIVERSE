@@ -937,7 +937,11 @@ def build(with_strata=True):
                          "emissive": [{"model": f, "node": n} for f, n in sorted(room_nodes.get(hall["id"], ()))], "on": True})
 
     tris_arch = arch.write(OUT / "museum.gltf")
-    split_detail_by_hall(detail)          # streaming: per-hall detail_<hall>.gltf, cells in STREAM_CELLS
+    moved = split_detail_by_hall(detail)  # streaming: per-hall detail_<hall>.gltf, cells in STREAM_CELLS
+    for sw in switches:                   # emissive nodes moved with their hall: name the streamed model id
+        for e in sw["emissive"]:
+            if e.get("model") == "detail.gltf" and e.get("node") in moved:
+                e["model"] = moved[e["node"]]
     tris_detail = detail.write(OUT / "detail.gltf")
     # Surroundings: paved plaza and meadow hills to the horizon (draw-only, not collision).
     land = Scene()
@@ -972,16 +976,22 @@ def build(with_strata=True):
 
 
 def ground_snapshot():
-    """Authoring snapshot for aiverse_terraweave_vegetation: a flat 9 x 9 m bed at y = 0.30."""
-    step, cols = 50, 19                       # cm
+    """Authoring snapshot for aiverse_terraweave_vegetation: a flat 9 x 9 m bed at y = 0.30.
+    The grass must stay inside the planter (soil radius 4.30 m, see museum_arch.planter): blade roots
+    spread up to the tuft radius (24 cm) from a tuft centre and the tips sweep and lean up to ~35 cm
+    outwards, and the cover field is interpolated bilinearly between grid points. So tuft centres end
+    at `edge` (cover 0 beyond it on a 25 cm grid; interpolation adds up to one step)."""
+    step, cols = 25, 37                       # cm
     origin = -450
+    soil, tuft, sweep = 430, 24, 35
+    edge = soil - tuft - sweep - step - 10    # 336 cm: last grid point with non-zero cover
     heights, cover = [], []
     for r in range(cols):
         for c in range(cols):
             x, z = origin + c * step, origin + r * step
             heights.append(30)
             d = math.hypot(x, z)
-            cover.append(0 if d > 415 else (1000 if d > 70 else 300))
+            cover.append(0 if d > edge else (1000 if d > 70 else 300))
     patches = []
     for px in range(3):
         for pz in range(3):
@@ -1091,7 +1101,10 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
                  "minNormalY": 0.6, "intensity": 1.0, "fresnel": 1.0, "edgeFade": 0.1, "roughness": 0.08,
                  "surfaceGBuffer": 1, "roughCutoff": 0.7},
-            ] + ([{"type": "rayTracedReflections", "mode": "hybrid", "shadowRays": True, "glass": True, "hitAo": True}]
+            ] + ([{"type": "rayTracedReflections", "mode": "hybrid", "shadowRays": True, "glass": True, "hitAo": True,
+                   # The governor reads the whole frame time; the museum frame alone exceeds its default budget
+                   # at 1080p, so it would switch RT off in --walk. RT itself costs ~1 ms on M3 (cost sweep).
+                   "adaptive": False}]
                  if WITH_RT else []) + [
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
                 {"type": "temporalResolve", "minQuality": "high", "historyWeight": 0.88},
@@ -1159,13 +1172,15 @@ def range_hall_bounds():
 def split_detail_by_hall(detail):
     """Move every detail object standing inside a hall into that hall's own glTF (streamed with the
     hall); the rest (atrium: ramp glass, handrail LED) stays in detail.gltf, always resident, and
-    keeps only the materials and textures it still uses. Hall 6 ("range": posts, mats, signs of
+    keeps only the materials and textures it still uses. Returns {node name: streamed model id} so
+    switch emissive references name the model that really holds the node. Hall 6 ("range": posts, mats, signs of
     museum_rooms/range.py) gets its own cell too; its weapons stream with it (WalkRange::stream)."""
     halls = [(name, hall_bounds(th, fy), th, fy) for name, th, fy in HALLS]
     halls.append(("range", range_hall_bounds(), A.HALL_ANGLES[5], A.HALL_FLOORS[5]))
     clo, chi = A.corridor_bounds(0.05)
     clo[0] = round(A.CORRIDOR_U0, 3)        # from the doorway's outer face: hall 1's switch stays in hall 1
     halls.append(("corridor", (clo, chi), A.CORRIDOR_THETA, 0.0))
+    moved = {}                              # node name -> streamed model id ("detail-<hall>")
     for name, (lo, hi), th, fy in halls:
         inside = lambda t: all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3))
         part = Scene()
@@ -1176,6 +1191,7 @@ def split_detail_by_hall(detail):
             continue
         file = f"detail_{name}.gltf"
         part.write(OUT / file)
+        moved.update((obj[0], f"detail-{name}") for obj in part.objects)
         door = to_world(ROOM_U0 - 0.35, fy, 0, th) if name != "corridor" else to_world(A.CORRIDOR_U0, 0.0, 0.0, th)
         STREAM_CELLS.append((name, f"detail-{name}", file, (lo, hi), (door, to_world(-1, 0, 0, th))))
     in_any_hall = lambda t: any(all(lo[k] - 0.05 <= t[k] <= hi[k] + 0.05 for k in range(3)) for _, (lo, hi), _, _ in halls)
@@ -1185,6 +1201,7 @@ def split_detail_by_hall(detail):
             _copy_object(rest, detail, obj)
     detail.images, detail.textures, detail.materials, detail.mat_index, detail.objects = \
         rest.images, rest.textures, rest.materials, rest.mat_index, rest.objects
+    return moved
 
 
 def _interior(theta, u0, u1, v0, v1, y0, y1, door, radius, sky):

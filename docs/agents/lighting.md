@@ -205,3 +205,13 @@ box projection, weights, front-to-back blend, per-frame selection, uniform packi
 - **VIVID studio rig in scenes** (`vivid::humanStudioPointLights`, `HumanStudioLighting.h`): the Look Lab presets
   as world point lights per person; renderbench recipe `vivid.studioLighting` publishes them as Luma sources
   (`Bench::publishVividStudioLights`). Handoff: `docs/handoffs/museum-shadows-stream-2026-11-30.md`.
+
+## Night sky in PhysicalSky (2026-11-30)
+
+Stars, Milky Way, airglow, twilight and a phased moon live in the PRISMA PhysicalSky
+pass (`engine/render/PhysicalSkyShaders.h`, settings in `PhysicalSky.h`), driven only by
+the main sun direction. Do not add another star dome, skybox or moon pass; extend this one.
+The CPU helper `evaluatePhysicalSkyCelestial` is the single source of the sky frame and
+moon direction for shader uniforms and hosts. Latest handoff:
+docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
+

@@ -46,6 +46,8 @@ struct RtFrameResources {
     float environmentRotation = 0, environmentIntensity = 1;
     float sceneRayDistance = 64;                 // RtScene selection radius
     uint32_t instanceCount = 0, tableRows = 0;
+    // Records in the uploaded tables (kernel bounds, rtrRecordOk): instance rows, material records.
+    uint32_t instanceRecords = 0, materialRecords = 0;
     uint64_t tableRevision = 0;
     // Hit lighting = the raster data of the frame: the light block of LightSystem::bind (LightUniforms,
     // 332 floats) + its texture (static grid / light map), the dynamic GI overlay block (36 floats) + atlas.
@@ -98,6 +100,7 @@ struct RtReflectionView {
     int hitAoRays = 0;
     float hitAoRadius = 1, hitAoStrength = 0.5f;
     bool lumaLights = true;                      // LumaWeave lights at hits when the frame carries them
+    bool debugInstances = false;                 // diagnostics: output = debug colour of the hit TLAS row
 };
 
 // Inputs read by the kernel; outputs are RGBA16F storage textures of view.width x view.height.
@@ -124,6 +127,12 @@ private:
     gfx::BufferHandle lightBuffer_, giBuffer_, probeBuffer_;   // hit lighting blocks (always bound; zero = off)
     gfx::BufferHandle lumaBuffer_;                             // Metal buffer(5): LumaWeave words (Vulkan: giBuffer_ tail)
     std::vector<uint32_t> lumaWords_;
+    // Bytes the buffers hold. Metal storage buffers never grow on update (a too large write is dropped), so a
+    // LumaWeave packet larger than the buffer left the kernel reading past its end: GPU fault on Apple M3
+    // (museum hall 1). ensureCapacity reallocates (power of two) before the write; a failed write turns the
+    // lights at hits off for that dispatch instead of letting the kernel read stale / missing words.
+    size_t giBytes_ = 0, lumaBytes_ = 0;
+    bool ensureCapacity(gfx::BufferHandle& buffer, size_t& capacity, size_t bytes, const char* label);
 public:
     // Lights at hits of the last dispatch (LumaWeave), for the PRISMA report; 0 = none.
     uint32_t lumaLightCount() const { return lumaLights_; }

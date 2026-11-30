@@ -72,6 +72,21 @@ enum class RtVertexLayout : uint8_t { Model = 0, Mesh = 1 };
 // opaque, leaves alpha-tested).
 enum class RtSourceClass : uint8_t { General = 0, Foliage = 1 };
 
+// Why a source is in the scene (diagnostics: renderbench rayTracing.instanceList, rt/phantoms).
+enum class RtSourceOrigin : uint8_t { Unknown = 0, DrawModel = 1, Registered = 2, DrawMesh = 3, Terrain = 4 };
+const char* rtSourceOriginName(RtSourceOrigin origin);
+// Colour of TLAS row `row` in the instance debug views (RtDebugShaders hashColor(custom + 1), the reflection
+// kernel's instance debug): 8-bit sRGB-agnostic values in [0, 1] as written to the view.
+inline void rtDebugInstanceColor(uint32_t row, float rgb[3]) {
+    uint32_t v = row + 1u;
+    v = v * 747796405u + 2891336453u;
+    v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+    v = (v >> 22u) ^ v;
+    rgb[0] = float(v & 255u) / 255.0f * 0.75f + 0.2f;
+    rgb[1] = float((v >> 8u) & 255u) / 255.0f * 0.75f + 0.2f;
+    rgb[2] = float((v >> 16u) & 255u) / 255.0f * 0.75f + 0.2f;
+}
+
 // One drawn primitive / mesh of the frame. world: column-major object->world 4x4.
 struct RtSourceItem {
     const void* owner = nullptr;      // identity only (Model* / Mesh*), never dereferenced
@@ -105,6 +120,9 @@ struct RtSourceItem {
     // Object-space bounds of the geometry (distance selection). hasBounds=false: always in range.
     bool hasBounds = false;
     float boundsMin[3] = {0, 0, 0}, boundsMax[3] = {0, 0, 0};
+    // Provenance (diagnostics only): node of the owner model (-1 = none) and why the source was added.
+    int32_t node = -1;
+    RtSourceOrigin origin = RtSourceOrigin::Unknown;
 };
 
 // Published per TLAS instance, in TLAS order (ascending userId).
@@ -126,6 +144,11 @@ struct RtInstanceRecord {
     bool deforming = false;           // geometry.vertexBuffer is the object's pose buffer
     float meshRoughness = -1.0f, meshMetallic = -1.0f;
     gfx::AccelTriangleGeometry geometry;   // buffers + offsets the BLAS was built from
+    // Provenance (diagnostics): the source's node / origin and object-space bounds (hasBounds).
+    int32_t node = -1;
+    RtSourceOrigin origin = RtSourceOrigin::Unknown;
+    bool hasBounds = false;
+    float boundsMin[3] = {0, 0, 0}, boundsMax[3] = {0, 0, 0};
 };
 
 struct RtSceneSettings {

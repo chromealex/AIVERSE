@@ -38,6 +38,22 @@ if(APPLE)
     endif()
 endif()
 
+# Compiler cache: ccache (or sccache) when installed, for Ninja / Makefile trees. A clean rebuild of an
+# unchanged tree (new build folder, switched branch and back) then mostly hits the cache.
+option(AIVERSE_COMPILER_CACHE "Use ccache/sccache as the compiler launcher when found" ON)
+if(AIVERSE_COMPILER_CACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+    find_program(AIVERSE_CCACHE_PROGRAM NAMES ccache sccache PATHS /opt/homebrew/bin /usr/local/bin)
+    if(AIVERSE_CCACHE_PROGRAM)
+        set(CMAKE_C_COMPILER_LAUNCHER "${AIVERSE_CCACHE_PROGRAM}")
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${AIVERSE_CCACHE_PROGRAM}")
+        if(APPLE)
+            set(CMAKE_OBJC_COMPILER_LAUNCHER "${AIVERSE_CCACHE_PROGRAM}")
+            set(CMAKE_OBJCXX_COMPILER_LAUNCHER "${AIVERSE_CCACHE_PROGRAM}")
+        endif()
+        message(STATUS "Compiler cache: ${AIVERSE_CCACHE_PROGRAM}")
+    endif()
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -3869,6 +3885,10 @@ if(AIVERSE_BUILD_STRATA)
         target_link_libraries(aiverse_strata_model_adapter_tests PRIVATE
             aiverse_strata_model_adapter aiverse_zstd_dec)
         add_test(NAME strata_model_adapter COMMAND aiverse_strata_model_adapter_tests)
+        add_executable(aiverse_strata_cooked_tests tests/render/strata_cooked.cpp)
+        target_link_libraries(aiverse_strata_cooked_tests PRIVATE
+            aiverse_strata_model_adapter aiverse_zstd_dec)
+        add_test(NAME strata_cooked COMMAND aiverse_strata_cooked_tests)
         # Manual load-time benchmark on a real asset (no CTest: needs an external model).
         add_executable(aiverse_strata_stage_bench tests/render/strata_stage_bench.cpp)
         target_link_libraries(aiverse_strata_stage_bench PRIVATE
@@ -4038,7 +4058,7 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     add_test(NAME interior_volumes COMMAND aiverse_interior_volumes_test)
     add_executable(aiverse_walk_controls_test tests/render/WalkControls.cpp)   # renderbench --walk time of day + light switches
     target_include_directories(aiverse_walk_controls_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(aiverse_walk_controls_test PRIVATE aiverse_engine)
+    target_link_libraries(aiverse_walk_controls_test PRIVATE aiverse_engine aiverse_models)   # WalkSwitchBindings: render::Model
     aiverse_keep_test_asserts(aiverse_walk_controls_test)
     add_test(NAME walk_controls COMMAND aiverse_walk_controls_test)
     add_executable(aiverse_camera_tour_test tests/render/CameraTour.cpp)

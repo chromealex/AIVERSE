@@ -63,6 +63,7 @@ struct StagingStats {
     // Cooked assets (StrataCooked.h): loaded instead of built, written by a
     // cook pass, or rejected as stale (then built as before).
     uint32_t cookedLoadedSources = 0, cookedWrittenSources = 0, cookedStaleSources = 0;
+    uint32_t cookedMissingSources = 0, cookedRejectedSources = 0;
     float cookedLoadMs = 0, buildMs = 0;
 };
 
@@ -70,8 +71,38 @@ struct StagingStats {
 // name (cookedFilename) and may read from a folder, an APK or a pack.
 struct CookIo {
     std::function<bool(const std::string& name, std::string& bytes)> read;
+    std::string readLocation;   // shown in diagnostics before the file name (e.g. "strata/cooked/")
     std::string writeDirectory; // non-empty: write a cooked file for every built source
+    // Optional progress lines (loaded / stale, rebuilding / written), emitted
+    // as they happen so a minutes-long rebuild is announced before it starts.
+    std::function<void(const std::string& line)> log;
 };
+
+// Per-source outcome of the cooked read/write, for logs and reports.
+struct CookRecord {
+    enum class Status : uint8_t {
+        Off,      // no cooked folder configured (and no cook pass)
+        Loaded,   // hierarchy read from the cooked file, no build
+        Missing,  // cooked folder configured, file not found: built
+        Stale,    // file found, key differs: built
+        Rejected, // file found, unreadable (format/version/corrupt): built
+        Built     // cook pass without a cooked folder: built
+    };
+    std::string key, file;   // source key, cooked file (location + hashed name)
+    Status status = Status::Off;
+    std::string reason;      // stale: which key fields differ; missing: path; rejected: why
+    bool written = false;    // a cook file was written for this source
+    std::string writeError;
+    float readMs = 0, buildMs = 0, previousBuildMs = 0; // previousBuildMs: from a stale v2 file
+    uint64_t bytes = 0, triangles = 0, signature = 0;
+};
+const char* cookStatusName(CookRecord::Status status);
+
+// The upload preparation a source gets when every instance draws it through
+// STRATA: no generated LOD chain (it never draws), rigid LOD pool policy.
+// Shared by GeometryScene (owner or worker thread) and the offline cook, so
+// both hash the same prepared geometry. CPU only, worker-safe.
+void prepareStrataOnlySource(Model& model);
 
 class SceneStaging {
 public:
@@ -100,6 +131,7 @@ public:
     const ModelAsset* find(const std::string& key) const;
     const StagingStats& stats() const { return stats_; }
     const std::vector<std::string>& warnings() const { return warnings_; }
+    const std::vector<CookRecord>& cookRecords() const { return cookRecords_; }
     void setLimits(Limits value) { limits_ = value; }
     // Portable mode prepares the CPU model BEFORE staging, then stages only
     // meshes referenced directly by source nodes, not generated LOD children.
@@ -120,6 +152,7 @@ private:
     bool tolerateSourceSeamDefects_ = false;
     std::map<std::string, ModelAsset> assets_;
     std::vector<std::string> warnings_;
+    std::vector<CookRecord> cookRecords_;
 };
 
 } // namespace aiverse::render::strata

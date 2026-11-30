@@ -51,12 +51,13 @@ struct Uniforms {
     float ssr[4];        // x = SSR hit image bound as the miss fallback (full mode with an authored SSR effect),
                          // y = bounces (1..4), z = bounce max roughness, w = minimum path throughput
     float lights[4];     // x = raster light block bound (LightShaders.h dynLight), y = dynamic GI overlay bound,
-                         // z = box reflection probes bound (ReflectionProbeShaders.h)
+                         // z = box reflection probes bound (ReflectionProbeShaders.h), w = debug instance colours
     float fog[4];        // linear fog colour, w = density (the model shader's exponential fog, applied along the ray)
     // rt/shading-complete (all zero = the earlier kernel path, byte-identical frames):
     float glass[4];      // x = glass on (transparent instances, mask bit1, traced as layers), y = layers (1..4),
-                         // z = transmission tint by the glass colour (0..1)
-    float ao[4];         // x = AO rays per hit (0 off, 1..2), y = radius (world units), z = strength
+                         // z = transmission tint by the glass colour (0..1), w = rows of the instance table (bounds)
+    float ao[4];         // x = AO rays per hit (0 off, 1..2), y = radius (world units), z = strength,
+                         // w = records of the material table (bounds)
     float luma[4];       // x = LumaWeave cluster lights at hits (light + cluster buffers bound), y = light count,
                          // z = 1 bounded grid; w = clusters only (no full scan) when > 0.5
     float lumaOrigin[4]; // LumaWeave cluster grid origin xyz
@@ -213,6 +214,35 @@ vec2 rtrUv(RtInstance inst, uint prim, vec2 bc) {
     return uv;
 }
 
+// Bounds of a hit record (rt/fixes-m3): the row must be inside the instance table (glass.w rows) and its record
+// complete -- material inside the material table (ao.w), resolved vertex / index addresses, a vertex stride and the
+// primitive inside its index range. A TLAS instance without such a record (rejected / not yet written / stale row)
+// is ignored instead of read: on Apple M3 such reads faulted the GPU (museum hall 1).
+bool rtrRecordOk(uint row, uint prim) {
+    if (float(row) >= cb.glass.w) return false;
+    RtInstance inst = rtInstances[row];
+    return float(inst.materialIndex) < cb.ao.w && inst.vertexAddress != uvec2(0u) && inst.indexAddress != uvec2(0u) &&
+           inst.vertexStride >= 28u && prim < inst.indexCount / 3u;
+}
+// Front face of a hit from the triangle's own winding, independent of the API's facing convention (Metal's
+// intersector and instance winding options vs Vulkan's object-space rule and FLIP_FACING): engine front faces are
+// counter-clockwise seen from outside, so the object-space face normal cross(p1 - p0, p2 - p0), taken to world
+// space by the normal matrix (exact for mirrored transforms too), points out of the front side. `d` is the world
+// ray direction. The same function in the MSL kernel.
+bool rtrFrontFace(RtInstance inst, uint prim, vec3 d) {
+    if (inst.materialIndex == 0xFFFFFFFFu || inst.vertexAddress == uvec2(0u)) return true;   // vacated row: no record
+    RtF32 vf = RtF32(inst.vertexAddress);
+    uint strideWords = inst.vertexStride / 4u;
+    vec3 q[3];
+    for (uint k = 0u; k < 3u; ++k) {
+        uint base = (inst.baseVertex + rtrIndex(inst, prim, k)) * strideWords;
+        q[k] = vec3(vf.v[base], vf.v[base + 1u], vf.v[base + 2u]);
+    }
+    vec3 c = cross(q[1] - q[0], q[2] - q[0]);
+    vec3 ng = vec3(dot(inst.normalRow[0].xyz, c), dot(inst.normalRow[1].xyz, c), dot(inst.normalRow[2].xyz, c));
+    return dot(ng, d) <= 0.0;
+}
+
 struct RtrHit { bool hit; float t; uint custom; uint prim; vec2 bc; bool front; };
 
 // Nearest hit. Non-opaque candidates (alpha-tested instances, mask bit2) are accepted only when
@@ -224,11 +254,11 @@ RtrHit rtrTrace(vec3 o, vec3 d, float tMax, uint cullMask, bool anyHit) {
     while (rayQueryProceedEXT(q)) {
         if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
             uint c = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
-            RtInstance inst = rtInstances[c];
-            bool accept = inst.materialIndex != 0xFFFFFFFFu;
+            uint prim = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false));
+            bool accept = rtrRecordOk(c, prim);
             if (accept) {
+                RtInstance inst = rtInstances[c];
                 RtMaterial m = rtMaterials[inst.materialIndex];
-                uint prim = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false));
                 vec2 bc = rayQueryGetIntersectionBarycentricsEXT(q, false);
                 accept = rtAlphaTest(m, inst, rtrUv(inst, prim, bc), 0.0);
             }
@@ -241,7 +271,8 @@ RtrHit rtrTrace(vec3 o, vec3 d, float tMax, uint cullMask, bool anyHit) {
     h.custom = h.hit ? uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)) : 0u;
     h.prim = h.hit ? uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) : 0u;
     h.bc = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
-    h.front = h.hit ? rayQueryGetIntersectionFrontFaceEXT(q, true) : true;
+    if (h.hit && !rtrRecordOk(h.custom, h.prim)) h.hit = false;   // opaque instance without a record: not traced
+    h.front = h.hit && !anyHit ? rtrFrontFace(rtInstances[h.custom], h.prim, d) : true;   // shadow rays need no facing
     return h;
 }
 
@@ -263,10 +294,10 @@ RtrHit rtrTraceGlass(vec3 o, vec3 d, float tMax, int maxLayers, out RtrGlass g) 
     while (rayQueryProceedEXT(q)) {
         if (rayQueryGetIntersectionTypeEXT(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
         uint c = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
-        RtInstance inst = rtInstances[c];
-        if (inst.materialIndex == 0xFFFFFFFFu) continue;
-        RtMaterial m = rtMaterials[inst.materialIndex];
         uint prim = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false));
+        if (!rtrRecordOk(c, prim)) continue;
+        RtInstance inst = rtInstances[c];
+        RtMaterial m = rtMaterials[inst.materialIndex];
         vec2 bc = rayQueryGetIntersectionBarycentricsEXT(q, false);
         if (!rtAlphaTest(m, inst, rtrUv(inst, prim, bc), 0.0)) continue;
         if ((inst.mask & RT_MASK_TRANSPARENT) == 0u) { rayQueryConfirmIntersectionEXT(q); continue; }
@@ -280,7 +311,7 @@ RtrHit rtrTraceGlass(vec3 o, vec3 d, float tMax, int maxLayers, out RtrGlass g) 
             --k;
         }
         g.t[k] = t; g.custom[k] = c; g.prim[k] = prim; g.bc[k] = bc;
-        g.front[k] = rayQueryGetIntersectionFrontFaceEXT(q, false);
+        g.front[k] = rtrFrontFace(inst, prim, d);
         g.count = min(n + 1, maxLayers);
     }
     RtrHit h;
@@ -289,7 +320,8 @@ RtrHit rtrTraceGlass(vec3 o, vec3 d, float tMax, int maxLayers, out RtrGlass g) 
     h.custom = h.hit ? uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)) : 0u;
     h.prim = h.hit ? uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) : 0u;
     h.bc = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
-    h.front = h.hit ? rayQueryGetIntersectionFrontFaceEXT(q, true) : true;
+    if (h.hit && !rtrRecordOk(h.custom, h.prim)) h.hit = false;
+    h.front = h.hit ? rtrFrontFace(rtInstances[h.custom], h.prim, d) : true;
     if (h.hit) while (g.count > 0 && g.t[g.count - 1] >= h.t) g.count -= 1;   // layers behind the opaque hit
     return h;
 }
@@ -335,7 +367,7 @@ float rtrLightShadow(vec3 p, vec3 l, float d) {
     if (cb.params1.w < 0.5) return 1.0;
     return rtrTrace(p + l * 0.02, l, max(d - 0.05, 0.0), 5u, true).hit ? 0.0 : 1.0;
 }
-// The model shader's local light terms at a hit: dynLight (point / spot lights, static grid with its baked
+)" R"(// The model shader's local light terms at a hit: dynLight (point / spot lights, static grid with its baked
 // shadows and indirect, light map) as `col += diff * dd + (F0 + 0.15 (1 - rough)(1 - metallic)) * ds`, the
 // dynamic GI overlay as `col += diff * dynamicGiAt(P, n) * occlusion`, and dynLight's ambient visibility
 // (the grid's sky visibility) that scales the hemisphere / environment exactly as in the model shader.
@@ -407,9 +439,13 @@ vec3 rtrLumaLights(RtSurface s, vec3 P, vec3 V) {
     if (outside) {
         if (cb.lumaCell.w > 0.5) return vec3(0.0);   // bounded grid: no source reaches outside it
     } else {
-        uvec4 e = rtLumaData[cellBase + uint(cell.x) + uint(dims.x) * (uint(cell.y) + uint(dims.y) * uint(cell.z))];
+        uint ci = uint(cell.x) + uint(dims.x) * (uint(cell.y) + uint(dims.y) * uint(cell.z));
+        if (ci >= cellCount) return vec3(0.0);   // grid and packet disagree: no lights
+        uvec4 e = rtLumaData[cellBase + ci];
         scanAll = (e.w & 1u) != 0u;
-        first = e.x; count = scanAll ? lightCount : e.y;
+        // A cell never lists more candidates than there are lights: bounds the loop even on a bad packet (an
+        // unbounded count from words past the buffer hung / faulted the M3, rt/fixes-m3).
+        first = e.x; count = scanAll ? lightCount : min(e.y, lightCount);
     }
     vec3 sum = vec3(0.0);
     for (uint j = 0u; j < count; ++j) {
@@ -647,6 +683,7 @@ void main() {
     ivec2 full = ivec2(cb.size.zw);
     ivec2 fp = clamp(ivec2((vec2(p) + 0.5) * cb.size.zw / cb.size.xy), ivec2(0), full - 1);
     vec4 outR = vec4(0.0), outA = vec4(0.0);
+    uint dbgRow = 0xFFFFFFFFu;   // diagnostics: first TLAS row hit (debugInstances)
     float d = texelFetch(sceneDepth, fp, 0).r;
     vec4 g = texelFetch(surfaceGbuffer, fp, 0);
     float rough = g.z;
@@ -666,7 +703,11 @@ void main() {
         bool hybrid = cb.params1.y < 0.5;
         bool ssrOn = hybrid || cb.pad0.x > 0.5;   // full mode: SSR only where every ray missed
         if (ssrOn) ssr = texelFetch(ssrHit, fp, 0);
-        if (hybrid && ssr.a >= cb.env.y) {
+        // Hybrid: SSR weight from its confidence (hit certainty x screen-edge x distance fade, kSsrHit). At or above
+        // ssrAccept no ray is traced; in the band of 0.4 below it the traced radiance is blended into the SSR one in
+        // linear HDR colour (both scene-referred, before exposure), so the SSR / RT border has no step.
+        float wSsr = hybrid ? (ssr.a >= cb.env.y ? 1.0 : smoothstep(max(cb.env.y - 0.4, 0.0), cb.env.y, ssr.a)) : 0.0;
+        if (wSsr >= 1.0) {
             outR = vec4(ssr.rgb, 1.0);
             outA.x = -1.0;
         } else {
@@ -687,6 +728,7 @@ void main() {
                     bool opaque = h.hit && rtInstances[h.custom].materialIndex != 0xFFFFFFFFu;
                     if (!opaque && gl.count == 0) continue;
                     vec3 behind;
+                    if (dbgRow == 0xFFFFFFFFu) dbgRow = gl.count > 0 ? gl.custom[0] : (opaque ? h.custom : 0xFFFFFFFFu);
                     if (opaque) {
                         RtInstance inst = rtInstances[h.custom];
                         RtMaterial m = rtMaterials[inst.materialIndex];
@@ -720,6 +762,7 @@ void main() {
                 if (!h.hit) continue;
                 RtInstance inst = rtInstances[h.custom];
                 if (inst.materialIndex == 0xFFFFFFFFu) continue;
+                if (dbgRow == 0xFFFFFFFFu) dbgRow = h.custom;
                 RtMaterial m = rtMaterials[inst.materialIndex];
                 RtVertexData vd = rtrFetch(inst, h.prim, h.bc);
                 vec3 HP = origin + R * h.t;
@@ -743,6 +786,7 @@ void main() {
                 float coverage = hits / float(spp);
                 outR = vec4(traced, coverage);
                 outA.x = tSum / hits;
+                if (wSsr > 0.0) outR = vec4(mix(traced, ssr.rgb, wSsr), mix(coverage, 1.0, wSsr));
             } else if (ssrOn && ssr.a > 0.0) {
                 // Every ray missed the TLAS but SSR found a surface: geometry that is drawn yet not
                 // traced (terrain, skinned characters, particles) -- keep the screen-space result.
@@ -752,6 +796,14 @@ void main() {
             // w: ray segments per sample (1 = one bounce; PRISMA reports the mean path length).
             outA.w = multi ? segTotal / float(spp) : 1.0;
         }
+    }
+    if (cb.pad1.w > 0.5) {   // debug instance colours: rtDebugInstanceColor(row) = hashColor(row + 1)
+        uint hv = dbgRow + 1u;
+        hv = hv * 747796405u + 2891336453u;
+        hv = ((hv >> ((hv >> 28u) + 4u)) ^ hv) * 277803737u;
+        hv = (hv >> 22u) ^ hv;
+        vec3 dc = vec3(float(hv & 255u), float((hv >> 8u) & 255u), float((hv >> 16u) & 255u)) / 255.0 * 0.75 + 0.2;
+        outR = dbgRow != 0xFFFFFFFFu ? vec4(dc, 1.0) : vec4(0.0);
     }
     imageStore(outReflection, ivec2(p), outR);
     imageStore(outAux, ivec2(p), outA);
