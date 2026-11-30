@@ -62,7 +62,15 @@ No full-resolution point allocation, no CPU readback for production, no
 separate Model. Zero tier preserves base coverage; encoded work is not
 proof of GPU completion or a visible draw.
 
-Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_gpu_screen and the skill catalog check before claiming a verified CPU
+MacroAppearance.h provides the CPU oracle of opt-in procedural albedo detail.
+Use existing unlit linear material colour and a stable canonical metric
+chart/grain-local coordinate, never a shaded screen buffer or pixel random
+seed. AppearanceProfile supplies strength, chroma and physical octave
+scales; fade by projected footprint, preserve the base when disabled and
+use separate authored material morphology/presets for realistic detail.
+GPU/Shader Graph evaluation, residual shading and visual parity are pending.
+
+Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
 Mac builds. Record exact SHA, checks and limitations in a separate handoff.
