@@ -4,7 +4,7 @@
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
 #include "engine/render/GeometryClipmapGpuShaders.h"
 #include "engine/render/GeometryClipmapHeightRhi.h"
-#include "engine/render/GeometryClipmapMacroShaders.h"
+#include "engine/render/GeometryClipmapMacroReplayShaders.h"
 #include "engine/render/TerrainControlDisplacement.h"
 #include <cassert>
 #include <memory>
@@ -21,6 +21,7 @@ struct GeometryClipmapGpuStats {
     uint64_t transitionBytes=0,transitionUploads=0,transitionDraws=0;
     uint64_t pbrDraws=0,virtualDraws=0,feedbackDraws=0,farControlDraws=0;
     uint64_t displacementUploads=0,displacementDraws=0,macroAppearanceDraws=0;
+    uint64_t macroReplayBinds=0;
 };
 
 // A capture can retain this immutable token but cannot edit the backing atlas.
@@ -32,6 +33,17 @@ struct GeometryClipmapGpuView {
     GeometryClipmapDisplacementLease displacement;
 };
 using GeometryClipmapGpuLease=std::shared_ptr<const GeometryClipmapGpuView>;
+
+// Captured ONLY after an actual main opaque indexed draw. These are
+// borrowed buffer identities and exact U0, not another geometry selection.
+struct GeometryClipmapReplayDraw {
+    gfx::PipelineHandle pipeline{};
+    gfx::BufferHandle vertex{},index{};
+    GeometryClipmapDrawUniforms uniforms{};
+    uint32_t firstIndex=0,indexCount=0;
+    bool transition=false,virtualColor=false,far=false,appearance=false;
+};
+using GeometryClipmapDrawRecorder=std::function<void(const GeometryClipmapReplayDraw&)>;
 
 class GeometryClipmapGpuRenderer final {
     struct Slot {
@@ -291,7 +303,8 @@ public:
             GeometryClipmapGpuPass pass=GeometryClipmapGpuPass::Colour,
             float morphCells=2.f,std::array<float,3> colour={0.28f,0.36f,0.19f},
             const TerrainControlPbrLease& material={},const std::function<void()>& bindSunFrame={},
-            const TerrainControlFeedbackSelection* feedbackSelection=nullptr) {
+            const TerrainControlFeedbackSelection* feedbackSelection=nullptr,
+            const GeometryClipmapDrawRecorder& record={}) {
         if(!usable(d)||!view)return false;
         Slot* slot=nullptr;
         for(auto& candidate:slots_)
@@ -358,6 +371,11 @@ public:
             d.setIndexBuffer(index_[variant]);
             d.setUniforms(0,&uniforms[i],sizeof uniforms[i]);
             d.drawIndexed(counts_[variant]);
+            if(record&&pbr) {
+                const size_t materialVariant=(far?2:0)+(macroAppearance?4:0);
+                record({virtualColor?virtualPipelines_[materialVariant]:pbrPipelines_[materialVariant],
+                    vertex_,index_[variant],uniforms[i],0,counts_[variant],false,virtualColor,far,macroAppearance});
+            }
             ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;stats_.triangles+=counts_[variant]/3;
         }
         return d.gpuHealthy(); // encode status, not GPU execution proof
@@ -458,7 +476,8 @@ public:
             GeometryClipmapGpuPass pass=GeometryClipmapGpuPass::Colour,
             std::array<float,3> colour={0.28f,0.36f,0.19f},
             const TerrainControlPbrLease& material={},const std::function<void()>& bindSunFrame={},
-            const TerrainControlFeedbackSelection* feedbackSelection=nullptr) {
+            const TerrainControlFeedbackSelection* feedbackSelection=nullptr,
+            const GeometryClipmapDrawRecorder& record={}) {
         if(!usable(d)||!ownsMasked(view,mask)||
            (pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly&&
             pass!=GeometryClipmapGpuPass::VirtualFeedback))
@@ -560,6 +579,9 @@ public:
                     boundLevel=level;
                 }
                 d.drawIndexed(count,first.firstIndex);
+                if(record&&pbr)record({virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant],
+                    vertex_,index_[uint32_t(l.topology)],uniforms[level],first.firstIndex,count,
+                    false,virtualColor,far,macroAppearance});
                 ++stats_.drawCalls;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;stats_.triangles+=count/3;
             }
             begin=end;
@@ -584,9 +606,96 @@ public:
             d.setUniforms(0,&u,sizeof u);
             const uint32_t count=uint32_t(mask.transition.indices.size());
             d.drawIndexed(count);
+            if(record&&pbr)record({virtualColor?virtualPipelines_[variant+1]:pbrPipelines_[variant+1],
+                transition->vertex,transition->index,u,0,count,true,virtualColor,far,macroAppearance});
             ++stats_.drawCalls;++stats_.transitionDraws;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;stats_.triangles+=count/3;
         }
         return d.gpuHealthy();
+    }
+
+    // Optional native MACRO replay admission. Prepare BOTH original color
+    // routes that can be selected in Auto, before any scratch encoder.
+    // Failure leaves the ordinary terrain draw unchanged and unrepresented
+    // custom opaque geometry still blocks composition.
+    bool prepareMacroReplay(const GeometryClipmapGpuLease& view,
+            const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
+            bool transition=false) {
+        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||
+           colourFormat_!=gfx::PixelFormat::RGBA16F||!owns(view)||
+           !terrainControlPbrMatches(material,origin,view->observerId)||
+           !material->atlas->window.source||
+           material->atlas->window.source->stamp()!=material->atlas->window.stamp||
+           !device_->supportsRenderTargetPasses()||device_->maxUniformBytes()<sizeof(macro::TileModelUniforms))
+            return false;
+        auto& d=*device_;
+        if(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan)return false;
+        const bool far=bool(material->farControl),appearance=bool(material->macroAppearance);
+        const size_t i=(far?2:0)+(appearance?4:0);
+        if(!pbrReady_[i]||(transition&&!pbrReady_[i+1]))return false;
+        const bool mayVirtual=material->virtualTexture&&virtualReady_[i]&&
+                              (!transition||virtualReady_[i+1]);
+        for(bool vt:{false,true}) {
+            if(vt&&!mayVirtual)continue;
+            for(bool seam:{false,true}) {
+                if(seam&&!transition)continue;
+                for(bool native:{false,true})
+                    if(!prepareMacroReplayPipeline(d,seam,vt,far,appearance,native))return false;
+            }
+        }
+        return true;
+    }
+
+    // Only the canonical replay helper issues indexed draws. Bind the exact
+    // captured main-pass resource/variant and U0; never recull or choose a
+    // different VT route. Native/base state is ordinary (1), candidate state
+    // missing (0) but still writes original occluding depth.
+    bool bindMacroReplay(gfx::Device& d,const GeometryClipmapGpuLease& view,
+            const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask,
+            const TerrainControlPbrLease& material,const GeometryClipmapReplayDraw& draw,
+            const macro::TileModelUniforms& tile,bool nativeCentre,
+            const std::function<bool()>& bindSunFrame) {
+        if(!usable(d)||!owns(view)||!material||!bindSunFrame||
+           !terrainControlPbrMatches(material,material->renderOrigin,view->observerId)||
+           draw.far!=bool(material->farControl)||draw.appearance!=bool(material->macroAppearance)||
+           (view->displacement&&view->displacement->material.lock()!=material)||
+           (mask&&!ownsMasked(view,*mask))||!draw.indexCount||draw.indexCount%3||draw.firstIndex%3||
+           tile.owner[2]!=0.f||(tile.owner[3]!=0.f&&tile.owner[3]!=1.f)||
+           (nativeCentre&&tile.owner[3]!=1.f))return false;
+        const size_t i=(draw.far?2:0)+(draw.appearance?4:0)+(draw.transition?1:0);
+        const size_t key=i+(draw.virtualColor?8:0)+(nativeCentre?16:0);
+        if(!replayReady_[key]||draw.pipeline!=(draw.virtualColor?virtualPipelines_[i]:pbrPipelines_[i]))
+            return false;
+        Slot* slot=nullptr;
+        for(auto& x:slots_)if(x.view==view){slot=&x;break;}
+        if(!slot)return false;
+        TransitionSlot* seam=nullptr;
+        if(draw.transition) {
+            if(!mask||mask->transition.empty()||draw.firstIndex||
+               draw.indexCount!=mask->transition.indices.size())return false;
+            for(auto& x:transitionSlots_)if(x.mask==mask){seam=&x;break;}
+            if(!seam||draw.vertex!=seam->vertex||draw.index!=seam->index)return false;
+        }else {
+            const int32_t level=draw.uniforms.level[3];
+            if(level<0||uint32_t(level)>=view->window.plan.count)return false;
+            const size_t topology=size_t(view->window.plan.levels[size_t(level)].topology);
+            if(topology>=counts_.size()||draw.vertex!=vertex_||draw.index!=index_[topology]||
+               draw.firstIndex>counts_[topology]||draw.indexCount>counts_[topology]-draw.firstIndex)
+                return false;
+        }
+        const auto textures=pinTerrainControlPbr(d,material);
+        if(!textures||(draw.virtualColor&&!pinTerrainControlVirtual(d,material->virtualTexture)))return false;
+        const auto fence=d.gpuSubmissionFence();
+        slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
+        if(seam)seam->fence=std::max(seam->fence,fence);
+        d.setPipeline(replayPipelines_[key]);
+        if(!bindSunFrame())return false;
+        bindTerrainControlPbr(d,*material,*textures,draw.virtualColor);
+        if(draw.appearance)bindTerrainControlMacroAppearance(d,*material);
+        if(draw.virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
+        d.setTexture(1,slot->texture);
+        d.setUniforms(0,&draw.uniforms,sizeof draw.uniforms);
+        d.setUniforms(7,&tile,sizeof tile);
+        ++stats_.macroReplayBinds;return d.gpuHealthy();
     }
 
     // Between frames. A nonblocking release is possible once all recorded
@@ -604,6 +713,9 @@ public:
             slot={};
         }
         for(auto& slot:transitionSlots_)releaseTransitionSlot(d,slot);
+        for(auto& p:replayPipelines_)if(p.valid())d.destroyPipeline(p);
+        for(auto& sh:replayShaders_)if(sh.valid())d.destroyShader(sh);
+        replayPipelines_={};replayShaders_={};replayAttempted_={};replayReady_={};replaySources_={};
         for(auto& p:pbrPipelines_)if(p.valid())d.destroyPipeline(p);
         for(auto& shader:pbrShaders_)if(shader.valid())d.destroyShader(shader);
         pbrPipelines_={};pbrShaders_={};pbrAttempted_={};pbrReady_={};pbrSources_={};
@@ -764,6 +876,36 @@ private:
         }
         pipelines[i]=d.createPipeline(pd);return pipelines[i].valid();
     }
+    bool prepareMacroReplayPipeline(gfx::Device& d,bool transition,bool vt,bool far,
+                                   bool appearance,bool native) {
+        const size_t i=(far?2:0)+(appearance?4:0)+(transition?1:0)+(vt?8:0)+(native?16:0);
+        const auto format=native?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;
+        const int slots=(vt?kTerrainControlVirtualTextureSlots:7)+(far?1:0);
+        if(d.maxFragmentTextureSlots()<slots||!d.supports(format))return false;
+        if(!replayAttempted_[i]) {
+            replayAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
+            auto& src=replaySources_[i];
+            src=shaders::geometryClipmapMacroReplayShaderSource(transition,vt,far,appearance,native);
+            gfx::ShaderDesc sd{};
+            sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
+            sd.textureSlots=slots;sd.uniformSlots=8;sd.linearTarget=true;sd.label="Clipmap MACRO occluder replay";
+            replayShaders_[i]=d.createShader(sd);if(!replayShaders_[i].valid())return false;
+            gfx::PipelineDesc pd{};pd.shader=replayShaders_[i];pd.indexType=gfx::IndexType::UInt32;
+            pd.cull=gfx::CullMode::None;pd.colorFormat=format;pd.label=sd.label;
+            pd.colorAttachmentCount=native?1:2;pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
+            if(transition){
+                pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
+                pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
+            }else{
+                pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
+                pd.stride=sizeof(std::array<float,2>);
+            }
+            replayPipelines_[i]=d.createPipeline(pd);
+        }
+        replayReady_[i]=replayPipelines_[i].valid()&&
+            d.warmPipelineColorStatus(replayPipelines_[i],format)==gfx::Device::PipelineColorWarmStatus::Ready;
+        return replayReady_[i];
+    }
     bool usable(gfx::Device& d)const {
         return ready_&&device_==&d&&d.gpuHealthy()&&d.gpuSubmissionFence()!=0;
     }
@@ -795,6 +937,10 @@ private:
     std::array<gfx::PipelineHandle,8> virtualPipelines_{},feedbackPipelines_{};
     std::array<bool,8> virtualAttempted_{},feedbackAttempted_{},virtualReady_{},feedbackReady_{};
     std::array<shaders::GeometryClipmapPbrShaderSource,8> virtualSources_{},feedbackSources_{};
+    std::array<gfx::ShaderHandle,32> replayShaders_{};
+    std::array<gfx::PipelineHandle,32> replayPipelines_{};
+    std::array<bool,32> replayAttempted_{},replayReady_{};
+    std::array<shaders::GeometryClipmapPbrShaderSource,32> replaySources_{};
     size_t meshCharge_=0;
     uint64_t lastFence_=0;
     bool ready_=false;
