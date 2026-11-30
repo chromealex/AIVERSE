@@ -1084,3 +1084,19 @@ On Vulkan use aiverse_macro_gpu_screen_vulkan / macro_gpu_screen_vulkan.
 Tests have not run in this stage. No full repository build, hardware
 execution, real visual capture, measured performance or main merge acceptance
 is claimed. See docs/features/macro-microgeometry.json.
+
+## TerraWeave integration: selected clipmap occluders (6c1)
+
+On integration/terraweave-macro-20261130, the selected opaque ledger
+supports explicitly replayable custom CPU indexed draws with a disjoint
+custom owner namespace. Renderer3D dispatches bind-only callbacks from
+the sealed current view. Unknown custom draws still block composition.
+GeometryClipmapMacroReplayCapture records the actual regular/masked/seam
+ranges and original U0/U1 plus exact PBR/VT/material resource leases.
+Native/base passes output ordinary owner/depth; candidate retains
+occluding depth with missing candidate state. No terrain analytic
+eligibility or candidate hit is fabricated, no native depth change,
+no second mesh or visibility selection. The tile callback must be armed
+before terrain registration; unsupported state keeps ordinary rendering.
+Native terrain relief/point variants and hardware raster acceptance
+remain pending. See docs/terrain/geometry-clipmap.md and stage 6c1 handoff.
