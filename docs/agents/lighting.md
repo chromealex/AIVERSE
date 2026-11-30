@@ -214,3 +214,16 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 - **VIVID studio rig in scenes** (`vivid::humanStudioPointLights`, `HumanStudioLighting.h`): the Look Lab presets
   as world point lights per person; renderbench recipe `vivid.studioLighting` publishes them as Luma sources
   (`Bench::publishVividStudioLights`). Handoff: `docs/handoffs/museum-shadows-stream-2026-11-30.md`.
+
+## Museum shine: probe normalization, SSR footprint, dark adaptation (2026-11-30, branch museum/shine)
+
+- **Reflection probe normalization** (`ModelShaders.h`, GLSL + MSL): inside a probe the specular is scaled by
+  luma(amb + dd + sun * ndl * sh + dynamic GI) / luma(probe band 3 around n), clamped to [0, 1] (as UE's
+  reflection captures): a room whose lights are off, a dark corner or a wall lit only by emissive panels no
+  longer mirrors the bright room the probe captured. RT hit shading (`RtReflectionShaders.h`) is unchanged.
+- **SSR footprint fade** (`Shaders.h` ssrTrace GLSL + MSL, PRISMA `kSsr`): a glossy lobe wider than the 8-tap
+  footprint (3 % of the screen) fades by (0.03 / radius)^2 to the probe / environment.
+- **One SSR per pixel**: PRISMA SSR reads the surface G-buffer by default and skips model pixels the forward
+  model SSR already traced (`PostFrame::forwardModelReflections`).
+- **Partial dark adaptation**: PRISMA `autoExposure.darkAdaptation` / `darkEV`; museum recipe 0.6 / +3 EV
+  (lit halls meter at about +3.6 EV on Metal). Handoff: `docs/handoffs/museum-shine-2026-11-30.md`.
