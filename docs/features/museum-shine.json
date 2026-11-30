@@ -11,6 +11,18 @@
     "apps/renderbench/StreamedStaticGeometry.h",
     "demos/museum/time-of-day.json",
     "docs/agents/lighting.md",
+    "docs/evidence/museum-shine-20261130/corridor.jpg",
+    "docs/evidence/museum-shine-20261130/darkroom.jpg",
+    "docs/evidence/museum-shine-20261130/glass-hall-floor.jpg",
+    "docs/evidence/museum-shine-20261130/hall1-door-night.jpg",
+    "docs/evidence/museum-shine-20261130/hall1-lights-off-night.jpg",
+    "docs/evidence/museum-shine-20261130/hall1-spheres-cube.jpg",
+    "docs/evidence/museum-shine-20261130/hall6-closeup.jpg",
+    "docs/evidence/museum-shine-20261130/hall6-portraits.jpg",
+    "docs/evidence/museum-shine-20261130/hall6-walkers-floor.jpg",
+    "docs/evidence/museum-shine-20261130/oculus.jpg",
+    "docs/evidence/museum-shine-20261130/range-wall.jpg",
+    "docs/evidence/museum-shine-20261130/roof.jpg",
     "docs/features/museum-shine.json",
     "docs/handoffs/museum-shine-2026-11-30.md",
     "docs/prisma.md",
@@ -162,9 +174,11 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Mac Metal stills only, not published.",
+      "note": "Mac Metal before/after montages committed; not published.",
       "evidence": [
-        "docs/handoffs/museum-shine-2026-11-30.md"
+        "docs/evidence/museum-shine-20261130/corridor.jpg",
+        "docs/evidence/museum-shine-20261130/darkroom.jpg",
+        "docs/evidence/museum-shine-20261130/glass-hall-floor.jpg"
       ]
     }
   },

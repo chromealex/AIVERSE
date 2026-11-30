@@ -44,5 +44,26 @@ before set `.../shineab-runB/shots` (shine-4), after sets `.../shine-run3`, `-ru
   (`ssr_shader_compile`, `light_shaders_glsl`: need glslang/Vulkan, not configured on the Mac queue),
   Windows, Mac quick gate, walk-mode video.
 
-## Open items / next
-See the final section (filled after shine-6).
+## After-frames (shine-6, museum/shine bac5737db, Metal) and before/after montages
+
+`docs/evidence/museum-shine-20261130/*.jpg` (left: museum/shine-ab 7b4d56fb7 = integration + Metal fix, right:
+bac5737db; same cameras, AE on). Mean linear luminance before -> after: dark room 0.217 -> 0.084, hall 1 lights
+off at night 0.370 -> 0.136, hall 1 door view at night 0.366 -> 0.229, range wall 0.244 -> 0.038 (wall no longer
+lifted by reflections; AE), lit halls unchanged (hall 1 0.275 -> 0.286, hall 6 0.263 -> 0.294).
+- Hall 1 door at night: no upside-down corridor above the door (Luma fix); corridor seen through the door.
+- Hall 6: no mirror floor, no blotchy wall stains, people lit by the VIVID portrait rig (Luma sources).
+- Range wall: no mirrored sign on the concrete.
+- Floors: honed (blurred, dim reflections) in every hall incl. hall 4.
+- Corridor: the rainbow light bands are on the ceiling where the lights are (before: mirrored onto the floor).
+- Roof: dry matte deck with puddles (cams 10, 14).
+
+## Open items
+- Roof puddles read as dark wet patches: from eye height they mostly reflect the parapet / rim walls; the sky
+  appears only at steeper angles (renderbench has no PhysicalSky environment for models; the roof probe holds
+  the clear colour). A PhysicalSky -> model environment (EnvironmentIbl) hook in renderbench would give real sky.
+- Hall 6 close-up was washed out with the rig at gain 1.0; gain 0.6 committed after shine-6 (not re-rendered).
+- Dark room still shows the AE lift (maxEV clamp); darkAdaptation pivot +3 EV leaves lit halls alone.
+- Night: LED strips + bloom still strong around fixtures (emissive 16 is the content's choice; bloom unchanged).
+- Luma composite fix not rendered on Vulkan/GL; renderTargetFlipY=false devices are unaffected by construction.
+- PRISMA SSR G-buffer default: performance not profiled; RT path unchanged (modelReflections off with RT).
+- Not run: Mac quick gate, GL/Vulkan, GLSL compile tests, walk-mode video, Windows.
