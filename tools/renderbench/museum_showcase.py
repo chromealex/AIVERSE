@@ -522,6 +522,29 @@ def write_terra_near_ground(path):
     out.tofile(path)
 
 
+TERRAIN_PBR = ("grass_basecolor_repeat.png", "forest_floor_basecolor_repeat.png", "granite_rock_basecolor_repeat.png",
+               "snow_basecolor_repeat.png")
+
+
+def terra_ground_material():
+    """Textured ground (engine package terrain-pbr, AIVERSE-PACKAGES, MIT): AIVERSE_MUSEUM_TERRAIN_PBR = folder with
+    its textures; they are copied to scene/terra-pbr and the graph terra-ground-graph.json is written. Without the
+    package the tiles keep their weight colours (a plain ramp) - the scene still runs."""
+    src = os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR", "")
+    if not src or not all(os.path.exists(os.path.join(src, f)) for f in TERRAIN_PBR):
+        print("museum: no terrain-pbr textures (AIVERSE_MUSEUM_TERRAIN_PBR unset or incomplete): untextured mountains")
+        return None
+    import shutil
+    import terra_ground_graph
+    dst = OUT / "terra-pbr"
+    dst.mkdir(parents=True, exist_ok=True)
+    for f in TERRAIN_PBR:
+        shutil.copyfile(os.path.join(src, f), dst / f)
+    g, f_, r, sn = ("terra-pbr/" + f for f in TERRAIN_PBR)
+    terra_ground_graph.write(OUT / "terra-ground-graph.json", grass=g, forest=f_, rock=r, snow=sn)
+    return {"graph": "terra-ground-graph.json"}
+
+
 def terra_recipe():
     """Scene "terra" (apps/renderbench/BenchTerra.h, engine TerraWeave forest + Horizon): individual Arbor trees
     around the observer, Horizon HLOD canopy and far terrain to ~6 km, and a ring of alpine massifs 1.3-5.5 km
@@ -540,9 +563,10 @@ def terra_recipe():
                       "radiusXcm": int(rng.uniform(r0, r1) * 100), "radiusZcm": int(rng.uniform(r0, r1) * 100),
                       "heightCm": int(rng.uniform(h0, h1) * 100), "shearPermille": int(rng.uniform(-350, 350)),
                       "morphology": "cragged_massif" if k % 3 else "ridged_massif"})
-    species = [{"id": 1, "preset": "spruce", "weight": 4}, {"id": 2, "preset": "pine", "weight": 3},
-               {"id": 3, "preset": "birch", "weight": 2}, {"id": 4, "preset": "oak", "weight": 1},
-               {"id": 5, "preset": "maple", "weight": 1}]
+    # Mixed broadleaf forest with pines (owner 2026-11-30: "the forest is ugly" - spruce cones dominated).
+    species = [{"id": 1, "preset": "oak", "weight": 3}, {"id": 2, "preset": "birch", "weight": 3},
+               {"id": 3, "preset": "maple", "weight": 2}, {"id": 4, "preset": "pine", "weight": 2},
+               {"id": 5, "preset": "spruce", "weight": 1}]
     for sp in species:
         sp["biomeMask"] = 0b0111110          # every land biome but Alpine: bare rock and snow above the tree line
         sp["maxSlopePermille"] = 700
@@ -552,10 +576,12 @@ def terra_recipe():
         "peaks": peaks, "blendM": 700,
         # Detailed ground (engine terrain patches + LOD): 4 m grid out to 3 km, then Horizon to ~6 km.
         "terrainTiles": {"cellM": 512, "resolution": 129, "extentM": 3072},
+        **({"material": terra_ground_material()} if os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR") else {}),
         "terraweaveForest": {
             "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": -100000,
-            "spacingCm": 520, "densityPermille": 800, "chunkSizeCm": 6400, "radiusChunks": 4, "maxResidentChunks": 96,
-            "highRangeCm": 4000, "mediumRangeCm": 12000, "lowRangeCm": 22000, "cullRangeCm": 45000,
+            "spacingCm": 750, "densityPermille": 800, "chunkSizeCm": 6400, "radiusChunks": 4, "maxResidentChunks": 96,
+            # Full-detail trees to 120 m (fewer trees, all of them real), impostors only at the far edge.
+            "highRangeCm": 12000, "mediumRangeCm": 24000, "lowRangeCm": 36000, "cullRangeCm": 45000,
             "farDensityPermille": 650, "impostorBlendWidthCm": 3000, "treeGeometry": "merged",
             # The museum, its plaza and the dark-room / light-corridor wings stay clear.
             # A clearing of meadow around the museum: the roof looks over it to the forest and the ranges.

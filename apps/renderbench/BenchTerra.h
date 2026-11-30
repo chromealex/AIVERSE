@@ -9,6 +9,7 @@
 //     "peaks": [{"xCm","zCm","radiusXcm","radiusZcm","heightCm","shearPermille","morphology"}],  // TerraWeaveAlpine
 //     "blendM": 600,                       // authored rim -> mountains transition width
 //     "terrainTiles": {"cellM": 512, "resolution": 129, "extentM": 3072},   // detailed ground (engine patches + LOD)
+//     "material": {"graph": "terra-ground-graph.json"},   // Shader Graph of the tiles; vertex colour = layer weights
 //     "terraweaveForest": {...}, "terraweaveHorizon": {...}                       // engine manifest blocks
 //   }
 //
@@ -25,6 +26,7 @@
 #include "engine/world/TerraWeaveTerrainPatch.h"
 #include "engine/render/TerraWeaveTerrainPatchRender.h"
 #include "engine/render/TerraWeaveTerrainLod.h"
+#include "engine/render/graph/ShaderGraph.h"
 #include <atomic>
 #include <future>
 #include "engine/data/Json.h"
@@ -54,6 +56,8 @@ struct BenchTerra {
     std::future<std::vector<Tile>> tilesJob;
     std::vector<Tile> tiles;
     size_t tilesUploaded = 0;
+    std::unique_ptr<render::Model> groundSource;   // the tiles' graph material + textures, uploaded once, borrowed
+    bool groundUploaded = false;
     std::optional<std::chrono::steady_clock::time_point> started;
     bool horizonLogged = false, forestLogged = false, timeoutLogged = false;
 
@@ -114,6 +118,7 @@ struct BenchTerra {
             surface = s;
             horizon->setSurfaceSources(std::move(s));
         }
+        if(const Json& mat = t["material"]; mat.isObject() && !mat.getStr("graph").empty()) groundSource = loadGround(mat.getStr("graph"), read);
         if(const Json& tt = t["terrainTiles"]; tt.isObject()) {
             const int cellM = int(tt.getInt("cellM", 512)), res = int(tt.getInt("resolution", 129)), extentM = int(tt.getInt("extentM", 3072));
             if(cellM < 64 || cellM > 4096 || extentM < cellM || extentM / cellM > 16 || (res - 1) < 8 || ((res - 1) & (res - 2)) || res > 129)
@@ -142,8 +147,13 @@ struct BenchTerra {
             tiles = tilesJob.get();
             std::fprintf(stderr, "[terra] %zu terrain tiles baked\n", tiles.size());
         }
+        if(groundSource && !groundUploaded && !tiles.empty()) {
+            if(!render::uploadModel(d, *groundSource)) throw std::runtime_error("terra: ground material upload failed");
+            groundUploaded = true;
+        }
         for(int budget = 6; budget > 0 && tilesUploaded < tiles.size(); --budget) {   // ~6 tiles of 16k vertices a frame
             auto& t = tiles[tilesUploaded++];
+            if(groundSource) borrowGround(*t.model);
             if(!render::uploadModel(d, *t.model)) throw std::runtime_error("terra: terrain tile upload failed");
             t.uploaded = true;
         }
@@ -174,6 +184,8 @@ struct BenchTerra {
         if(tilesJob.valid()) tilesJob.wait();
         for(auto& t : tiles) if(t.uploaded) render::releaseModel(d, *t.model);
         tiles.clear(); tilesUploaded = 0;
+        if(groundSource && groundUploaded) render::releaseModel(d, *groundSource);
+        groundSource.reset(); groundUploaded = false;
         forest.reset(); horizon.reset(); forestUploaded = false; enabled = false;
     }
 
@@ -204,6 +216,44 @@ private:
             return int32_t(std::llround((double(polar(own, a)) * (1 - s) + far * s) * 100.0));
         }
     };
+
+    // The tiles' material: one compiled Shader Graph and its decoded textures on a tiny model (one triangle, never
+    // drawn) that uploads them once; every tile borrows its GPU textures (as makeEarthworksTerrainModel does with
+    // an authored material source).
+    static std::unique_ptr<render::Model> loadGround(const std::string& path, const std::function<bool(const std::string&, std::string&)>& read) {
+        std::string bytes;
+        if(!read(path, bytes)) throw std::runtime_error("terra: cannot read ground graph " + path);
+        auto program = std::make_shared<render::graph::Program>(render::graph::compile(Json::parse(bytes), "material"));
+        auto m = std::make_unique<render::Model>();
+        m->path = "terraweave/terra-ground-material";
+        render::Material mat;
+        mat.name = "TerraGround"; mat.baseColor = {1, 1, 1, 1}; mat.roughness = 0.93f; mat.metallic = 0.0f;
+        mat.shaderGraph = program;
+        for(size_t i = 0; i < program->textures.size(); ++i) {
+            std::string data; render::Image image; image.name = program->textures[i];
+            if(!read(image.name, data) || !render::decodeImage(data, image)) throw std::runtime_error("terra: cannot read ground texture " + image.name);
+            mat.graphTextures[i] = int(m->images.size());
+            m->images.push_back(std::move(image));
+        }
+        m->materials.push_back(std::move(mat));
+        for(int k = 0; k < 3; ++k) { render::ModelVertex v; v.pos = {float(k == 1), 0, float(k == 2)}; v.nrm = {0, 1, 0}; m->vertices.push_back(v); }
+        m->indices = {0, 2, 1};
+        render::Primitive prim; prim.material = 0; prim.indexCount = 3; prim.vertexCount = 3;
+        render::MeshDef mesh; mesh.name = "TerraGround material"; mesh.primitives.push_back(prim);
+        m->meshes.push_back(std::move(mesh));
+        render::Node node; node.name = "TerraGround material"; node.mesh = 0; m->nodes.push_back(std::move(node));
+        m->finalize();
+        return m;
+    }
+    void borrowGround(render::Model& tile) const {
+        tile.materials[0] = groundSource->materials[0];
+        tile.images.clear();
+        for(const auto& img : groundSource->images) {
+            auto copy = img;
+            copy.borrowedTexture = true; copy.textureCache.reset(); copy.rgba.clear(); copy.sharedRgba.reset(); copy.compressed.reset();
+            tile.images.push_back(std::move(copy));
+        }
+    }
 
     // Worker: one engine terrain patch per cell of the square around the origin. Inside the authored ground the
     // patch sinks below the authored mesh (which owns those metres) and rises to it at the rim; vertex colours
@@ -272,18 +322,19 @@ private:
         auto& prim = m.meshes[0].primitives[0];
         prim.firstVertex = 0; prim.vertexCount = uint32_t(m.vertices.size());
     }
+    // Vertex colour of the ground: layer weights for the "material" graph (R granite, G snow, B forest floor,
+    // A macro tint); without a graph the same weights shade a plain colour ramp.
     static uint32_t groundColour(float y, float slope, int64_t x, int64_t z) {
         auto hash = [](int64_t a, int64_t b) { uint64_t h = uint64_t(a) * 0x9E3779B97F4A7C15ULL ^ uint64_t(b) * 0xC2B2AE3D27D4EB4FULL;
                                                h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ULL; h ^= h >> 32; return float(h & 0xffff) / 65535.0f; };
-        const float n = 0.85f + 0.3f * hash(x / 700, z / 700) + 0.1f * hash(x / 90, z / 90);
-        auto mix = [](render::float3 a, render::float3 b, float t) { t = std::clamp(t, 0.0f, 1.0f); return a + (b - a) * t; };
-        render::float3 c = mix({0.16f, 0.25f, 0.08f}, {0.09f, 0.15f, 0.06f}, (y - 40.0f) / 160.0f);      // meadow -> forest floor
-        c = mix(c, {0.20f, 0.21f, 0.15f}, (y - 520.0f) / 160.0f);                                       // alpine grass
-        c = mix(c, {0.30f, 0.28f, 0.25f}, (slope - 0.55f) / 0.35f);                                    // rock faces
-        c = mix(c, {0.82f, 0.84f, 0.88f}, (y - 760.0f) / 90.0f * std::clamp(1.4f - slope, 0.0f, 1.0f)); // snow, not on cliffs
-        c = c * n;
+        auto smooth = [](float a, float b, float v) { const float t = std::clamp((v - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); };
+        const float n1 = hash(x / 900, z / 900), n2 = hash(x / 140, z / 140), n3 = hash(x / 35, z / 35);
+        const float rock = std::clamp(smooth(0.42f, 0.8f, slope + 0.12f * (n2 - 0.5f)) + 0.6f * smooth(640.0f, 900.0f, y + 60.0f * (n1 - 0.5f)), 0.0f, 1.0f);
+        const float snow = smooth(720.0f, 840.0f, y + 70.0f * (n2 - 0.5f)) * (1.0f - smooth(0.85f, 1.25f, slope));
+        const float forest = smooth(25.0f, 110.0f, y + 40.0f * (n1 - 0.5f)) * (1.0f - smooth(560.0f, 700.0f, y)) * (0.6f + 0.4f * n2);
+        const float macro = std::clamp(0.35f + 0.4f * n1 + 0.2f * n2 + 0.1f * n3, 0.0f, 1.0f);
         auto b = [](float v) { return uint32_t(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-        return b(c.x) | (b(c.y) << 8) | (b(c.z) << 16) | 0xff000000u;
+        return b(rock) | (b(snow) << 8) | (b(forest) << 16) | (b(macro) << 24);
     }
 };
 
