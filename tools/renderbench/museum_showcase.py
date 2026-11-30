@@ -724,8 +724,24 @@ def build(with_strata=True):
             arch.add("ShortBlock", box(1.6, 1.5, 1.6), M(arch, "white"), W(16.4, 0.75, 1.6), yaw0 - 17)
             detail.add("GiSphere", ms.sphere(0.55, 40, 20), M(detail, "ceramic"), W(15.0, 0.55, -2.0), 0)
             # 208 px faces: the tall block's shadow falls far across the red wall (grazing, magnified
-            # texels); the static light grid budget (museum_check.py) still holds.
-            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=208))
+            # texels); the static light grid budget (museum_check.py) still holds. sourceRadius 0.35: the
+            # ceiling fixture is a panel, not a point - its baked shadow is sharp at the contact and soft away
+            # from it (PCSS in LightShaders.h gridVisibility). Weaker than before: the ceiling LED lines
+            # carry part of the light (below), the room is no longer one central hotspot.
+            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=6.5,
+                               shadowResolution=208, sourceRadius=0.35))
+            # The two ceiling LED lines as Luma line lights: 14 shadowed point sources each (Luma exact: one
+            # shadow ray per source), so every object gets the overlapping soft shadows of a long emitter.
+            u_a, u_b = ROOM_U0 + 0.9, A.HALL_U1 - 0.9
+            box_pts = [W(u, y, v) for u in (ROOM_U0 - 0.3, A.HALL_U1 + 0.3) for y in (-0.3, ROOM_H + 0.3) for v in (-ROOM_V - 0.3, ROOM_V + 0.3)]
+            region = {"min": [round(min(p[k] for p in box_pts), 3) for k in range(3)],
+                      "max": [round(max(p[k] for p in box_pts), 3) for k in range(3)]}
+            HALL_LUMA_BLOCKS.append({"namespace": 31, "switch": "gi", "cell": "hall-gi", "region": region,
+                "groups": [{"type": "pulse", "from": [round(x, 3) for x in W(u_a, ROOM_H - 0.06, v)],
+                            "to": [round(x, 3) for x in W(u_b, ROOM_H - 0.06, v)], "count": 14, "floor": 1.0,
+                            "waveSpeed": 0.0, "radius": 7.0, "intensity": 0.16, "sourceRadius": 0.03,
+                            "shadows": True, "colors": [[1.0, 0.95, 0.88]]} for v in (-2.2, 2.2)]})
+            HALL_LUMA_REGIONS.append(region)
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
 
         if name == "glass":
@@ -1148,6 +1164,12 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         if key in r:
             raise SystemExit(f"room module recipe key {key!r} collides with the museum recipe")
         r[key] = value
+    if HALL_LUMA_BLOCKS:   # room light blocks next to a module's (the corridor's) block, one Luma pass
+        ml = r.get("movingLights")
+        r["movingLights"] = ([ml] if isinstance(ml, dict) else list(ml or [])) + HALL_LUMA_BLOCKS
+        lu = r.setdefault("luma", {"backend": "auto", "quality": "exact", "compose": "staticGrid", "cellSize": 1.0})
+        reg = lu.get("region")
+        lu["region"] = ([reg] if isinstance(reg, dict) else list(reg or [])) + HALL_LUMA_REGIONS
     add_streaming(r, with_strata)
     r["interiorVolumes"] = interior_volumes()
     return r
@@ -1155,6 +1177,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
 
 # ----------------------------------------------------------------------------------- streaming
 
+HALL_LUMA_BLOCKS = []    # per-room Luma light blocks (recipe movingLights array), e.g. hall 3's LED lines
+HALL_LUMA_REGIONS = []   # their Luma shadow-geometry regions (recipe luma.region array)
 STREAM_CELLS = []   # filled by split_detail_by_hall: (hall name, model id, file, bounds, portal)
 
 
