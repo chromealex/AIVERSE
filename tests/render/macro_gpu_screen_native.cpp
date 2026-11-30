@@ -2,7 +2,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "engine/render/MacroGpuScreen.h"
+#include "engine/render/MacroTileReplay.h"
 #if defined(AIVERSE_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
@@ -173,7 +173,7 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
 
 // Uploaded RGBA32F patterns exercise the actual texture->buffer->resolve
 // chain. They are fixtures, not a visibility/rasterization acceptance.
-void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate,uint32_t tileId,bool top){
+void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate,uint32_t tileId,bool top,bool localMeta=false){
     ScreenGrid grid;ScreenTile tile;
     assert(makeTileScreenGrid(65,67,rate,true,grid)&&makeScreenTile(65,67,tileId,rate,tile));
     const uint32_t n=rate*rate,pixels=uint32_t(tile.pixelCount());
@@ -224,12 +224,14 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
         gfx::TextureDesc sceneDesc;sceneDesc.width=65;sceneDesc.height=67;
         sceneDesc.format=gfx::PixelFormat::RGBA16F;sceneDesc.renderTarget=true;sceneDesc.storage=true;
         scene=dev.createTexture(sceneDesc);assert(scene.valid());
-        std::vector<std::array<float,4>> meta(65u*67u);
+        const uint32_t mw=localMeta?tile.width:65u,mh=localMeta?tile.height:67u;
+        const bool metaTop=localMeta?top:nativeTop;
+        std::vector<std::array<float,4>> meta(size_t(mw)*mh);
         for(uint32_t p=0;p<pixels;++p){
-            const uint32_t x=tile.x+p%tile.width,y=tile.y+p/tile.width;
-            meta[(nativeTop?y:66u-y)*65u+x]={.75f,float(p+1),p%4u==1u?1235.f:1234.f,2.f};
+            const uint32_t x=(localMeta?0u:tile.x)+p%tile.width,y=(localMeta?0u:tile.y)+p/tile.width;
+            meta[(metaTop?y:mh-1u-y)*mw+x]={.75f,float(p+1),p%4u==1u?1235.f:1234.f,2.f};
         }
-        gfx::TextureDesc metaDesc;metaDesc.width=65;metaDesc.height=67;
+        gfx::TextureDesc metaDesc;metaDesc.width=int(mw);metaDesc.height=int(mh);
         metaDesc.format=gfx::PixelFormat::RGBA32F;metaDesc.filter=gfx::Filter::Nearest;metaDesc.data=meta.data();
         nativeMeta=dev.createTexture(metaDesc);assert(nativeMeta.valid());
     }
@@ -257,7 +259,7 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
         clear.colors[0].clearColor[0]=.25f;clear.colors[0].clearColor[1]=.5f;
         clear.colors[0].clearColor[2]=.75f;clear.colors[0].clearColor[3]=1.f;
         assert(dev.beginRenderTargets(clear));dev.endPass();
-        GpuNativeTileTarget target{key,scene,nativeMeta,nativeTop};
+        GpuNativeTileTarget target{key,scene,nativeMeta,nativeTop,localMeta,top};
         GpuScreenBudget compositionBudget{pixels,1};
         auto invalid=target;invalid.key.viewEpoch++;
         assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
@@ -359,6 +361,7 @@ int main(){
     for(uint32_t rate:{2u,4u})for(bool top:{false,true}){
         runCaptureBatch(*dev,evaluator,rate,4,top);
         runCaptureBatch(*dev,evaluator,rate,8,top);
+        runCaptureBatch(*dev,evaluator,rate,8,top,true); // clipped local native metadata, independent orientation
     }
     assert(evaluator.shutdown(*dev));life.retire();
     std::puts("[macro-gpu] real device screen point evaluation parity PASS");
