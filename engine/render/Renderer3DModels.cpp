@@ -2259,7 +2259,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // different geometry/LOD/flags. Admit depth changes only when every
     // member satisfies the same conservative rigid base-surface contract.
     bool analyticBatch=true;
-    if(phase==1&&(macro::analyticSurfaceEnabled(it.mat->macro)||macro::heightReliefProfileEnabled(it.mat->macro))){
+    if(phase==1&&(macro::analyticSurfaceEnabled(it.mat->macro)||macro::heightReliefMaterialEnabled(*it.mat))){
         for(uint32_t n=0;n<count;++n){
             const auto& x=modelItems_[items[n]];
             if(!x.rigid||!x.model||x.nodeIndex>=x.model->nodes.size()||
@@ -2931,7 +2931,7 @@ void Renderer3D::prepareGpuModelDraws() {
         // primitives with no GPU deformation, GI, fades or material batching.
         // Shadows/transparent/outline passes remain on the CPU renderer.
         if (!it.inView || !it.rigid || !it.prim || !it.model || !it.mat ||
-            macro::fusedMacroEnabled(it.mat->macro) ||
+            macro::fusedMacroMaterialEnabled(*it.mat) ||
             (!includeRigidDynamic && !(it.flags & kDrawStatic)) ||
             (it.flags & (kDrawTransparent | kDrawFadeDepth | kDrawActorReveal)) ||
             it.tint.w < .99f || it.mat->transparent ||
@@ -4245,7 +4245,7 @@ void Renderer3D::renderModels(int phase) {
                 const uint32_t index=group.items[itemOrdinal];
                 if (index >= modelItems_.size()) { stable=false; break; }
                 const auto& item = modelItems_[index];
-                if(macro::fusedMacroEnabled(item.mat->macro)){stable=false;break;}
+                if(macro::fusedMacroMaterialEnabled(*item.mat)){stable=false;break;}
                 ModelVirtualTextureBinding current;
                 const bool usesVt=resolveModelVirtualTexture(
                     *item.model,*item.mat,current);
