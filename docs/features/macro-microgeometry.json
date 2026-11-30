@@ -41,17 +41,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 05 scene budget and bounded CPU surface geometry candidates in progress; actual renderer submission pending.",
+      "note": "CPU scene planner and bounded indexed relief/granular candidate generation committed. RHI rendering, cache, real charts and transitions pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Normal-first opt-in material profiles with explicit metric scale, optional height map and granular mode; existing base LOD/STRATA ownership unchanged.",
+      "note": "Shared view limits, explicit implicit-base routes, metric SurfaceUv and separate expansion budget; source chart and Renderer3D submission ownership preserved.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Macro.h, MacroNormal.h, MacroMaterialBlock.h and MacroMaterial.h expose CPU reference and material preparation; repository build pending.",
+      "note": "planScene, configureReliefPatch, buildReliefMesh, buildGranularRegion and SurfaceUv reference API committed; native compile verification pending.",
       "evidence": []
     },
     "skill": {
@@ -111,17 +111,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "macro_reference and macro_material test sources committed; full engine checkout unavailable in execution environment (DNS), tests NOT RUN.",
+      "note": "macro_scene test source covers shared limits, fallback, seam samples, winding, mapping validation and candidate budgets; no executable tests run.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 04 normal-material implementation handoff recorded; runtime acceptance pending.",
+      "note": "Stage 05 handoff records source and test SHA; acceptance pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Normal-first modes, physical metric, solver constraints, glTF example and limitations documented; no live renderer claim.",
+      "note": "Stage 05 scene and surface API, budget semantics and limitations documented.",
       "evidence": []
     },
     "publishing": {
