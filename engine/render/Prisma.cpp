@@ -65,7 +65,7 @@ enum Role { kScene = 0, kAa = 1, kBloomDown = 10, kBloomUp = 20, kTilt0 = 30, kT
            kStreak0 = 66, kStreak1 = 67, kHalo0 = 68, kHalo1 = 69, kHalo2 = 70,
            kSmaaEdges = 140, kSmaaWeights = 141, kPostLdr0 = 142, kPostLdr1 = 143, kFsrOut = 144,
            kHistogramBins = 150, kHistogramMean = 151, kCompositorSlot = 256,
-           kSsrHitOut = 71, kRtOut = 72 };   // 2026-11-29 ray-traced reflections
+           kSsrHitOut = 71, kRtOut = 72, kMacroRasterColor = 73 };   // 2026-11-29 ray-traced reflections
 
 struct SimpleU { float px[4]; float p0[4]; float sun[4]; };
 // Only the HDR luminance prefilter needs the camera-authored region.
@@ -153,6 +153,10 @@ Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMas
         gTex += "uniform sampler2D tex" + n + ";\n";
         gMacros += "#define TEX" + n + "(p) texture(tex" + n + ", p)\n";
         const bool isDepth = (depthMask & (1u << t)) != 0;
+        if(t==0&&!isDepth){
+            gMacros += "#define FETCH0(p) texelFetch(tex0, ivec2(p), 0)\n";
+            mMacros += "#define FETCH0(p) tex0.read(uint2(p), 0)\n";
+        }
         mArgs += std::string(", ") + (isDepth ? "depth2d<float>" : "texture2d<float>") +
                  " tex" + n + " [[texture(" + n + ")]], sampler tex" + n + "_s [[sampler(" + n + ")]]";
         mMacros += "#define TEX" + n + "(p) " + (isDepth ? "vec4(" : "") +
@@ -288,6 +292,7 @@ void Prisma::retireView(uint64_t id) {
     rtTimingRequestFrame_.erase(id);
     rtFrameGpuTimings_.erase(id);   // a late sample for the released view only refills an unused row
     requestedOutputSizes_.erase(id);
+    if(macroRasterView_==id){macroRasterPlan_={};macroRasterSceneReady_=false;}
     adaptiveViews_.erase(id);
     viewQualityPolicies_.erase(id);
     viewHistoryAdmissionRejected_.erase(id);
@@ -638,6 +643,7 @@ void Prisma::shutdown() {
     motionViews_.clear();
     viewDimensions_.clear();
     requestedOutputSizes_.clear();
+    macroRasterPlan_={};macroRasterSceneReady_=false;
     for (auto& [p, l] : luts_) release(l.tex);
     luts_.clear();
     for(auto& [path,t]:graphTextures_)release(t);
@@ -885,7 +891,51 @@ std::vector<Prisma::ViewGpuTiming> Prisma::viewGpuTimings() const {
     return out;
 }
 
+// Baseline whole-view supersampling is intentionally opt-in and limited
+// to compatible HDR presentation. Do not silently displace any temporal,
+// external upscale, graph, depth-dependent or additional scene effect.
+bool Prisma::macroRasterCompatible() const {
+    if(!dev_||!dev_->gpuHealthy()||!active()||!hdrRequested()||
+       quality_!=PrismaQuality::High||settings_.compositor||
+       skySettings_.enabled||fogSettings_.enabled||underwater_.blend>0.f||
+       canonicalTemporalRequested()||dlssActive()||spatialUpscaleActive())return false;
+    const auto backend=dev_->info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan&&backend!=gfx::Backend::GL33)return false;
+    for(const auto* effect:settings_.activeAt(quality_)){
+        switch(effect->type){
+            case PrismaType::ColorGrade:case PrismaType::Lut:case PrismaType::Posterize:
+            case PrismaType::Vignette:case PrismaType::Fade:case PrismaType::Letterbox:
+            case PrismaType::Grain: break;
+            default:return false;
+        }
+    }
+    return true;
+}
+
+bool Prisma::preflightMacroRaster(const macro::RasterSamplingPlan& plan) {
+    if(!plan.active()||!program(kMacroBoxResolve).valid()||!composite(0).valid())return false;
+    Sized& cache=sized(int(plan.renderWidth),int(plan.renderHeight));
+    const bool previousHdr=hdrFrame_;
+    hdrFrame_=true;
+    const auto scene=target(cache,kScene,int(plan.renderWidth),int(plan.renderHeight)).tex;
+    const auto resolved=target(cache,kMacroRasterColor,int(plan.outputWidth),int(plan.outputHeight)).tex;
+    hdrFrame_=previousHdr;
+    const auto depth=depthFor(cache,int(plan.renderWidth),int(plan.renderHeight));
+    const auto scratch=depthFor(cache,int(plan.outputWidth),int(plan.outputHeight),true);
+    const auto exact=[&](gfx::TextureHandle handle,uint32_t w,uint32_t h,gfx::PixelFormat format){
+        gfx::TextureInfo info{};
+        return handle.valid()&&dev_->textureInfo(handle,info)&&
+               info.width==int(w)&&info.height==int(h)&&info.format==format;
+    };
+    return scene!=resolved&&depth!=scratch&&
+        exact(scene,plan.renderWidth,plan.renderHeight,gfx::PixelFormat::RGBA16F)&&
+        exact(resolved,plan.outputWidth,plan.outputHeight,gfx::PixelFormat::RGBA16F)&&
+        exact(depth,plan.renderWidth,plan.renderHeight,gfx::PixelFormat::Depth)&&
+        exact(scratch,plan.outputWidth,plan.outputHeight,gfx::PixelFormat::Depth);
+}
+
 std::pair<int,int> Prisma::renderSizeForOutput(int width,int height) {
+    macroRasterPlan_={};macroRasterSceneReady_=false;macroRasterView_=viewId_;
     const auto temporal=temporalRenderSizeForOutput(width,height);
     width=std::max(1,width);
     height=std::max(1,height);
@@ -910,6 +960,17 @@ std::pair<int,int> Prisma::renderSizeForOutput(int width,int height) {
     if (auto it=dlssViews_.find(viewId_); it!=dlssViews_.end()) it->second.jitterActive=false;
     if (spatialUpscaleActive())
         return prismaScaledRenderSize(width,height,settings_.find(PrismaType::Fsr)->get("renderScale"));
+    const uint32_t rate=macroRasterRequested_?macroRasterRequested_:
+        macro::rasterSamplingRateFromString(std::getenv("AIVERSE_MACRO_SSAA"));
+    if(rate>1&&macroRasterCompatible()){
+        macro::RasterSamplingPlan plan;
+        if(macro::planRasterSampling(uint32_t(width),uint32_t(height),rate,macroRasterBudget_,plan)){
+            if(!plan.active()||preflightMacroRaster(plan)){
+                macroRasterPlan_=plan;
+                return {int(plan.renderWidth),int(plan.renderHeight)};
+            }
+        }
+    }
     return temporal;
 }
 
@@ -1420,6 +1481,7 @@ gfx::PipelineHandle Prisma::program(Prog p) {
             {nullptr, nullptr, 7, 2, "prisma SSR hit (RT reflections hybrid)"},
             {rtrefl::kRtTemporal, nullptr, 7, 4, "prisma RT reflection temporal"},
             {rtrefl::kRtComposite, nullptr, 127, 32, "prisma RT reflection composite"},
+            {prisma::kMacroBoxResolve, nullptr, 1, 0, "prisma MACRO raster box resolve"},
         };
         XDef d = xdefs[p - kAo];
         std::string extraHelpers;
@@ -1823,6 +1885,7 @@ void Prisma::acceptSurfaceGBuffer(gfx::TextureHandle texture, int w, int h) {
 }
 
 gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
+    macroRasterSceneReady_=false;
     if(dev_)checkGpuDevice(*dev_);
     surfaceGBuffer_ = {}; surfaceGBufferW_ = surfaceGBufferH_ = 0;   // only this frame's G-buffer is valid
     specularWeight_ = specularEnvironment_ = {}; specularW_ = specularH_ = 0;
@@ -1850,6 +1913,8 @@ gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     // Track the last successfully allocated post scene pass for this view.
     // Several view IDs may point to the same size-owned render-target cache.
     viewDimensions_[viewId_] = {w, h};
+    macroRasterSceneReady_=macroRasterSamplingActive()&&hdrFrame_&&
+        macroRasterPlan_.renderWidth==uint32_t(w)&&macroRasterPlan_.renderHeight==uint32_t(h);
     if (hdrFrame_) for (int i = 0; i < 3; ++i) {
         const float c = std::max(p.clearColor[i], 0.0f);
         p.clearColor[i] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
@@ -1961,7 +2026,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     SceneHdrContributor contribution;
     if(sceneHdrFence_==dev.gpuSubmissionFence()&&sceneHdrView_==viewId_)contribution=std::move(sceneHdrContributor_);
     clearSceneHdrContributor();
+    const auto rasterPlan=macroRasterView_==viewId_?macroRasterPlan_:macro::RasterSamplingPlan{};
+    const bool rasterSceneReady=macroRasterSceneReady_&&macroRasterView_==viewId_;
+    macroRasterPlan_={};macroRasterSceneReady_=false;
     stats_ = {};
+    stats_.macroRasterBudgetLimited=rasterPlan.budgetLimited;
     auto& effectReport = effectReports_[viewId_];
     ++effectReport.sequence;
     effectReport.viewId = viewId_;
@@ -3671,6 +3740,24 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     motionView.objectVelocity={};
     motionView.reactiveMask={};
 
+    // The existing scene rasterizer has evaluated the whole scene at the
+    // requested integer extent. Resolve only HDR colour; keep full source
+    // depth for earlier depth consumers and never write a reduced depth.
+    if(rasterSceneReady&&rasterPlan.matches(uint32_t(w),uint32_t(h),uint32_t(outW),uint32_t(outH))){
+        stats_.macroRasterSamplesPerAxis=rasterPlan.samplesPerAxis;
+        if(hdrFrame_&&!temporalResolved&&!dlssResolved&&macroRasterCompatible()&&
+           src.tex.valid()&&src.w==w&&src.h==h&&program(kMacroBoxResolve).valid()){
+            const Target resolved=target(set,kMacroRasterColor,outW,outH);
+            const auto scratch=depthFor(set,outW,outH,true);
+            if(resolved.tex.valid()&&resolved.tex!=src.tex&&scratch.valid()){
+                ExtraU box{};
+                put(box.px,1.f/float(outW),1.f/float(outH),flip,0);
+                put(box.p0,float(outW),float(outH),float(rasterPlan.samplesPerAxis),0);
+                draw(set,resolved,pipes_[kMacroBoxResolve],&box,sizeof box,{{0,src.tex}});
+                src=resolved;stats_.macroRasterResolved=dev.gpuHealthy();
+            }
+        }
+    }
     // ---- composite into the caller's pass (left open)
     CompositeU u{};
     const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
