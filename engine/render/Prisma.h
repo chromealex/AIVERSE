@@ -81,6 +81,9 @@ struct PrismaStats {
     std::string rtTierCeiling, rtTier, rtQualityPreset;
     int rtGovernorLevel = 0, rtGovernorChanges = 0;
     double rtGovernorGpuMs = 0;
+    // GPU timing the governor uses: "view" (host-fed scoped timing, acceptViewGpuTiming), "frame" (PRISMA's own
+    // whole-frame timer through the device's GpuTimingRouter), "" (none yet / not adaptive).
+    std::string rtGovernorTimer;
     float rtAppliedScale = 0, rtAppliedMaxRoughness = 0;
     int rtAppliedIterations = 0;
     bool rtAppliedShadowRays = false;
@@ -700,10 +703,20 @@ private:
         RtQualityGovernor governor;
         RtReflectionSettings authored{};
         gfx::RayTracingTier ceiling = gfx::RayTracingTier::Full;
-        uint64_t lastSample = 0;
+        uint64_t lastSample = 0, lastFrameSample = 0;
         bool initialized = false;
     };
     std::map<uint64_t, RtGovernorView> rtGovernors_;
+    // Whole-frame GPU timings for the governor where the host feeds no per-view scoped timing (renderbench, game
+    // client, tools): one request per view and device frame through the device's GpuTimingRouter (Metal command
+    // buffer GPUStartTime / GPUEndTime, Vulkan timestamps around the frame command buffer), never CPU time.
+    struct RtFrameTiming { double ms = 0; uint64_t sequence = 0; };
+    gfx::GpuTimingRouter::Subscriber rtTimingSubscriber_ = 0;
+    std::map<uint64_t, uint64_t> rtTimingRequestFrame_;   // view -> device frame serial of its last request
+    std::map<uint64_t, RtFrameTiming> rtFrameGpuTimings_;
+    size_t rtTimingPending_ = 0;
+    void pollRtFrameTimings(gfx::Device& dev);
+    bool requestRtFrameTiming(gfx::Device& dev);
     struct RtPathStats {
         bool pending = false, measured = false;
         uint32_t frames = 0;

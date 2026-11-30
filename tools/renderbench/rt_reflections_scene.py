@@ -17,6 +17,10 @@ SSR shows only what is on screen. Modes differ only in the "postfx" block:
                       metal floor it forms a mirror corner, reflections of reflections need "bounces" >= 2
 --glass             : a blue alpha-blended glass cube (alpha 0.35) between the camera and the pillar
                       (rt/shading-complete): the floor reflects it through rayTracedReflections "glass": true
+--energy            : sun-energy check (rt/fixes-m3): white mirror floor (metallic 1, roughness 0.02) and a
+                      horizontal camera at the red cube's mid height, so the cube's sun-lit front face is seen
+                      above the horizon and only that face in the mirror below it;
+                      tools/renderbench/rt_reflection_energy.py compares the two (target: ratio 0.9 .. 1.1)
 The same JSON block works in any scene (game / map "postfx" key), see
 docs/handoffs/rt-reflections-2026-11-29.md.
 """
@@ -129,10 +133,12 @@ def main():
         floor_rough = float(sys.argv[sys.argv.index("--floor-roughness") + 1])
     mirror_wall = "--mirror-wall" in sys.argv
     glass = "--glass" in sys.argv
+    energy = "--energy" in sys.argv
     os.makedirs(out, exist_ok=True)
     plane = ([(-12, 0, -12), (12, 0, -12), (12, 0, 12), (-12, 0, 12)], [(0, 1, 0)] * 4,
              [(0, 0), (6, 0), (6, 6), (0, 6)], [0, 2, 1, 0, 3, 2])
-    glb(os.path.join(out, "floor.glb"), *plane, material("floor", (0.85, 0.86, 0.9), 1.0, floor_rough))
+    glb(os.path.join(out, "floor.glb"), *plane, material("floor", (1.0, 1.0, 1.0) if energy else (0.85, 0.86, 0.9), 1.0,
+                                                         0.02 if energy else floor_rough))
     glb(os.path.join(out, "mirror.glb"), *box(12.0, 4.0, 0.1), material("mirror", (0.95, 0.95, 0.97), 1.0, 0.02))
     glb(os.path.join(out, "cube.glb"), *box(1.2, 1.2, 1.2), material("red", (0.85, 0.08, 0.06), 0.0, 0.55))
     glb(os.path.join(out, "sphere.glb"), *sphere(0.7), material("gold", (1.0, 0.76, 0.33), 1.0, 0.25))
@@ -161,6 +167,8 @@ def main():
             scene["models"].append({"path": "mirror.glb", "translation": [0.0, 2.0, -5.5]})
         if glass:
             scene["models"].append({"path": "glass.glb", "translation": [0.1, 0.5, -2.2]})
+        if energy:   # eye at the cube's mid height (cube: -1.6, 0..1.2, -1.0), looking straight at its +z face
+            scene["cameras"] = [{"name": "energy", "eye": [-1.6, 0.6, 2.0], "target": [-1.6, 0.6, -1.0]}]
         with open(os.path.join(out, f"scene-{mode}.json"), "w") as f:
             json.dump(scene, f, indent=1)
     print(out)

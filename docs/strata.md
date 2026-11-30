@@ -41,6 +41,32 @@ and numbered stages below are historical implementation checkpoints;
 their dated “not implemented/not tested” statements describe those stages,
 not the current summary above.
 
+## Cooked hierarchies (strata.cooked) and load diagnostics (2026-11-30)
+
+`strata.cooked` in a geometry scene names a content folder of `strata-<fnv(sourceKey)>.stratack` files
+(`engine/render/StrataCooked.h`). The cook key is a pure function of the prepared source geometry
+(positions, normals, uvs, indices, primitive layout, material alpha modes), the build options, the
+staging flags and `kBuilderEpoch`: no path, pointer, process or environment. Format 2 stores the key's
+components and the build time, so a rejected file reports which input changed and how long the
+rebuild takes; format 1 files still load when the signature matches.
+
+- Every load records per source `loaded / missing / stale / rejected / built` with the reason and the
+  cooked path that was looked up (`SceneStaging::cookRecords`, `GeometryScene::strataCookRecords`), and
+  prints `STRATA cook <source>: ...` to stderr as it happens (a stale source is announced before its
+  rebuild starts).
+- `GeometryScene::stageStrataSourcesOffThread` runs the cooked read (or the build) on a worker for the
+  sources `prepareStrataSourceOffThread` prepared; `loadPrepared(..., prestaged)` then only uploads on the
+  owner thread. Renderbench streaming uses it; its report has `streaming.strata` (and per cell `strata`):
+  counts, per-source records, worker / owner / upload times.
+- `setStrataCookWriteDirectory` (renderbench: `AIVERSE_STRATA_COOK_REFRESH=1`) rewrites the cook of every
+  source it had to build, so a stale cook costs one rebuild, not one per run. `AIVERSE_STRATA_COOK_OUT`
+  still forces a cook pass into any folder.
+- `aiverse_strata_cook --project <dir> --scene <scene.json> --check` reports CURRENT / MISSING / STALE
+  (+ changed fields) without building; without `--check` it cooks only missing or stale sources, with the
+  same STRATA-only preparation as GeometryScene (`strata::prepareStrataOnlySource`).
+- Tests: `tests/render/strata_cooked.cpp` (key equal in a child process with another cwd and env, golden
+  signature, cook then load = 0 rebuilt, stale reason + refresh, corrupt/version/format-1 files).
+
 ## Hardware acceptance and default-on decision (2026-11-22)
 
 Real-hardware run of the portable STRATA path against the LOD/instancing path

@@ -10,7 +10,7 @@
 #include <string>
 
 namespace aiverse::render {
-namespace strata { struct ModelAsset; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
+namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
     struct GpuSelectionReadback; class GpuClusterCulling;
     class PortableSource;
@@ -47,7 +47,14 @@ public:
         // Cooked STRATA: sources loaded from strata.cooked / written by a cook
         // pass / rejected as stale; time spent reading vs building.
         uint32_t strataCookedSources=0, strataCookWrittenSources=0, strataCookStaleSources=0;
+        uint32_t strataCookMissingSources=0, strataCookRejectedSources=0;
         float strataCookedLoadMs=0, strataBuildMs=0;
+        // Sources whose cooked read / build already ran on a worker
+        // (stageStrataSourcesOffThread) and the owner-thread load phases.
+        uint32_t strataPrestagedSources=0;
+        float strataSourceUploadMs=0;   // uploadModel of the source models (GPU VB/IB, textures)
+        float strataPortableStageMs=0;  // portable STRATA index streams (GPU upload of cluster indices)
+        float strataLoadMs=0;           // whole owner-thread load (loadImpl)
         uint64_t strataCompactUploads=0, strataCompactReuses=0, strataPlanReuses=0;
         uint64_t strataPortableSharedReuses=0;
         uint64_t strataPortableDraws=0, strataPortableFallbacks=0;
@@ -121,7 +128,23 @@ public:
     // Worker-safe CPU step for loadPrepared: the upload preparation the load itself would do for a
     // source that every instance draws through STRATA (no generated LOD chain), so it does not run on
     // the owner thread. Leaves any other source untouched (HLOD, geometry policies, auto/LOD routes).
-    static void prepareStrataSourceOffThread(const Json& json,const std::string& file,Model& model);
+    // Returns true when the source was prepared that way.
+    static bool prepareStrataSourceOffThread(const Json& json,const std::string& file,Model& model);
+    // Worker-safe: the STRATA staging (cooked read, or the cluster build when the cook is missing or
+    // stale) of every source prepareStrataSourceOffThread prepared, with the cook folder and write
+    // directory loadImpl would use. Pass the result to loadPrepared: the owner thread then only
+    // uploads. Returns null when the scene stages nothing off-thread (STRATA off, HLOD, auto select).
+    static std::shared_ptr<strata::SceneStaging> stageStrataSourcesOffThread(
+        const Json& json,const std::map<std::string,std::unique_ptr<Model>>& models,
+        const FileReader& reader,const std::string& cookWriteDirectory={});
+    void loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget,const FileReader& reader,
+                      std::shared_ptr<strata::SceneStaging> prestaged);
+    // Write a cooked STRATA file for every source built at load (stale or missing cook): the next load
+    // reads it. Empty (default): no write. AIVERSE_STRATA_COOK_OUT overrides. Set before load.
+    void setStrataCookWriteDirectory(std::string directory){strataCookWriteDir_=std::move(directory);}
+    const std::string& strataCookWriteDirectory() const {return strataCookWriteDir_;}
+    // Per-source cooked read/write outcome of the last load (loaded / missing / stale + reason, times).
+    const std::vector<strata::CookRecord>& strataCookRecords() const;
     // Full Device idle proof is required at final teardown. Live reload
     // instead moves old resident Models/HLOD proxies into the ordered queue.
     void shutdown(gfx::Device& dev);
@@ -513,6 +536,8 @@ private:
     uint64_t strataStreamingSourceCursor_=0;
     std::string strataDiskPageDirectory_;
     std::string strataCookedDir_; // geometry scene strata.cooked (content-relative)
+    std::string strataCookWriteDir_; // host: rewrite stale/missing cooks here
+    std::shared_ptr<strata::SceneStaging> strataPrestaged_; // loadPrepared: staged on a worker
     // strata.triangleBudget / AIVERSE_STRATA_TRI_BUDGET: automatic quality.
     uint64_t strataTriangleBudget_=0, strataBudgetLastTotal_=0;
     float strataBudgetScale_=1.f;

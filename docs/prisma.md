@@ -4455,11 +4455,18 @@ grass, custom renderers): `docs/rt-dynamic-geometry.md`.
 ```
 
 Parameters: `intensity` (1), `mode` `hybrid` (default: SSR hit image first, rays only where SSR confidence is
-below `ssrAccept` 0.9; rays that all miss keep an SSR hit for geometry that is not in the TLAS) or `full`
+below `ssrAccept` 0.9; in the band 0.4 below `ssrAccept` the traced radiance is blended into the SSR one by the
+SSR confidence, so the SSR / RT border has no step; rays that all miss keep an SSR hit for geometry that is not
+in the TLAS) or `full`
 (rays for every model pixel up to `maxRoughness`), `resolutionScale` (0.5; 1/8 steps), `maxRoughness` (0.5,
 smooth fade from 0.75 x), `rayDistance` (0 = `Renderer3D::setRayTracingDistance`, default 64 m),
 `shadowRays` (false), `samplesPerPixel` (1..4), `temporal` (true: depth reprojection + 3x3 clamp, history per
-view id like the temporal resolve), `ssrAccept` (0.9). High tier by default (Heavy). While it runs the SSR
+view id like the temporal resolve), `ssrAccept` (0.9), `adaptive` (true) / `gpuBudgetMs` (16.7): the quality
+governor steps by completed GPU time of the view -- the host's scoped timing when it feeds one
+(`acceptViewGpuTiming`, editor viewports), otherwise PRISMA's own whole-frame timer through the device's
+`GpuTimingRouter` (Metal command-buffer GPUStartTime/GPUEndTime, Vulkan timestamps around the frame command
+buffer; `PrismaStats::rtGovernorTimer` "view" / "frame", renderbench `governorTimer`). Hit facing comes from the
+triangle winding, not from the API (rt/fixes-m3). High tier by default (Heavy). While it runs the SSR
 composite is skipped (in hybrid SSR only feeds the hit image). Requirements: HDR frame, a device with ray
 tracing and bindless textures (Vulkan `VK_KHR_ray_query` + descriptor indexing, Metal Apple GPU with
 `supportsRaytracing` + argument buffers tier 2); otherwise `wantsRayTracedReflections()` is false, nothing is

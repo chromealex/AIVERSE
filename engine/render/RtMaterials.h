@@ -207,6 +207,9 @@ public:
     std::vector<RtRange> takeDirtyRanges() { return slots_.takeDirtyRanges(); }
     uint32_t live() const { return slots_.live() + externalLive_; }
     uint32_t capacity() const { return std::max<uint32_t>(slots_.capacity(), uint32_t(records_.size())); }
+    // Rows at least `rows` long (RtScene table size): a TLAS row whose object has no record (rejected material,
+    // skipped draw object) reads an empty record (materialIndex kRtNoSlot), never memory past the uploaded table.
+    void reserveRows(uint32_t rows);
 private:
     struct Entry { uint32_t slot = kRtNoSlot; uint32_t material = kRtNoSlot; uint64_t seen = 0; RtMaterialKey key; bool external = false; };
     void vacate(uint32_t slot, uint64_t objectId);

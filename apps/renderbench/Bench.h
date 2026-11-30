@@ -541,8 +541,17 @@ struct Bench {
                 std::string text;const auto file=config.getStr("geometryScene");
                 if(!platform::readContentFile(file,text))throw std::runtime_error("geometryScene: cannot read "+file);
                 const auto geometryStart=Clock::now();
-                geometryScene.load(d,Json::parse(text),[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
+                const Json geometryJson=Json::parse(text);
+                // AIVERSE_STRATA_COOK_REFRESH=1: rewrite a missing / stale STRATA cook (as streaming does).
+                if(const char* refresh=std::getenv("AIVERSE_STRATA_COOK_REFRESH");refresh&&std::string(refresh)=="1"&&!geometryJson["strata"].getStr("cooked").empty())
+                    geometryScene.setStrataCookWriteDirectory((std::filesystem::path(content.contentRoot)/geometryJson["strata"].getStr("cooked")).string());
+                geometryScene.load(d,geometryJson,[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
                 hasGeometryScene=true;
+                {
+                    const Json strataLoad=BenchStreaming::strataLoadReport(geometryScene,0);
+                    BenchStreaming::printStrataLoad("geometryScene",strataLoad);
+                    report.set("geometrySceneStrata",strataLoad);
+                }
                 report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
                 report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
             }
@@ -661,7 +670,8 @@ struct Bench {
             if(auto slash=hardware.find(" / ");slash!=std::string::npos)hardware.resize(slash);
             if(auto space=hardware.find(' ');space!=std::string::npos)hardware=hardware.substr(space+1);
             report.set("hardware",Json::string(hardware));
-            report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":"GL_TIME_ELAPSED; may include CPU submission gaps"));
+            report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":
+                d.info().backend==gfx::Backend::Vulkan?"Vulkan timestamps around the frame command buffer":"GL_TIME_ELAPSED; may include CPU submission gaps"));
             report.set("device",Json::string(d.info().name));report.set("profile",Json::string(options.profile));
             report.set("scene",config);report.set("warmupPerCamera",Json::number(int64_t(options.warmup)));
             report.set("samplesPerCamera",Json::number(int64_t(options.samples)));
@@ -775,7 +785,7 @@ struct Bench {
             r.set("lumaLights",Json::number(int64_t(ps.rtLumaLights)));
             r.set("tier",Json::string(ps.rtTier));r.set("tierCeiling",Json::string(ps.rtTierCeiling));
             r.set("quality",Json::string(ps.rtQualityPreset));r.set("governorLevel",Json::number(int64_t(ps.rtGovernorLevel)));
-            r.set("governorChanges",Json::number(int64_t(ps.rtGovernorChanges)));r.set("governorGpuMs",Json::number(ps.rtGovernorGpuMs));
+            r.set("governorChanges",Json::number(int64_t(ps.rtGovernorChanges)));r.set("governorGpuMs",Json::number(ps.rtGovernorGpuMs));r.set("governorTimer",Json::string(ps.rtGovernorTimer));
             r.set("appliedResolutionScale",Json::number(double(ps.rtAppliedScale)));
             r.set("appliedMaxRoughness",Json::number(double(ps.rtAppliedMaxRoughness)));
             r.set("appliedDenoiseIterations",Json::number(int64_t(ps.rtAppliedIterations)));

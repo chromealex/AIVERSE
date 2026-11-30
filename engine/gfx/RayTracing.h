@@ -112,7 +112,9 @@ inline PackedVkAccelInstance packVulkanInstance(const AccelInstance& in, uint64_
 
 // Metal winding: the engine's front faces are counter-clockwise (GL convention). Metal's default
 // front face for ray intersection is clockwise, so CCW is requested explicitly; FlipFacing (mirror)
-// turns it back to clockwise.
+// turns it back to clockwise. The RT reflection kernels do not rely on these bits (nor on Vulkan's facing):
+// they take the front face from the triangle's winding (rtrFrontFace), because on Apple M3 this option
+// gave flipped facing at hits (docs/handoffs/rt-fixes-m3-2026-11-30.md). Culling is never requested.
 inline uint32_t metalInstanceOptions(uint8_t flags) {
     uint32_t o = 0;
     if (flags & kAccelInstanceCullDisable) o |= kMtlInstanceDisableTriangleCulling;

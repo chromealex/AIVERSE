@@ -125,6 +125,8 @@ bool RtReflectionPass::init(gfx::Device& dev, uint32_t textureCapacity) {
         bd.label = label;
         *buffer = dev.createBuffer(bd);
         if (!buffer->valid()) { shutdown(); return fail(std::string(label) + " buffer: " + dev.lastError()); }
+        if (buffer == &giBuffer_) giBytes_ = bytes;
+        if (buffer == &lumaBuffer_) lumaBytes_ = bytes;
     }
     error_.clear();
     return true;
@@ -135,9 +137,27 @@ void RtReflectionPass::shutdown() {
     for (gfx::BufferHandle* b : {&lightBuffer_, &giBuffer_, &probeBuffer_, &lumaBuffer_}) { if (dev_ && b->valid()) dev_->destroyBuffer(*b); *b = {}; }
     lumaWords_.clear();
     lumaLights_ = 0;
+    giBytes_ = lumaBytes_ = 0;
     compute_ = {};
     failed_ = false;
     capacity_ = 0;
+}
+
+bool RtReflectionPass::ensureCapacity(gfx::BufferHandle& buffer, size_t& capacity, size_t bytes, const char* label) {
+    if (buffer.valid() && capacity >= bytes) return true;
+    size_t grown = std::max<size_t>(capacity, 64);
+    while (grown < bytes) grown *= 2;
+    gfx::BufferDesc bd;
+    bd.type = gfx::BufferType::Storage;
+    bd.usage = gfx::Usage::Dynamic;
+    bd.size = grown;
+    bd.label = label;
+    const gfx::BufferHandle next = dev_->createBuffer(bd);
+    if (!next.valid()) return false;
+    if (buffer.valid()) dev_->destroyBuffer(buffer);   // backends defer destruction past in-flight frames
+    buffer = next;
+    capacity = grown;
+    return true;
 }
 
 bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectionView& v, const RtReflectionTargets& t) {
@@ -180,6 +200,8 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
     u.ao[0] = float(std::clamp(v.hitAoRays, 0, 2));
     u.ao[1] = std::max(v.hitAoRadius, 0.0f);
     u.ao[2] = std::clamp(v.hitAoStrength, 0.0f, 4.0f);
+    u.glass[3] = float(scene.instanceRecords);   // kernel bounds (rtrRecordOk); exact as floats below 2^24
+    u.ao[3] = float(scene.materialRecords);
     // LumaWeave lights (cluster grid + candidates of the frame's published packet).
     const LumaGpuInputPacket* luma = v.lumaLights && scene.luma && !scene.luma->lights.empty() &&
                                      !scene.luma->cells.empty() && lumaShaderAvailable() ? scene.luma.get() : nullptr;
@@ -208,9 +230,20 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
         // LumaWeave words: Vulkan = after the GI + probe block in the same buffer (binding 15, rtLumaData);
         // Metal = buffer(5). Only written while LumaWeave lights are on (off: the buffer keeps its earlier size).
         if (!lumaWords_.empty()) {
+            // The buffer must hold every word the kernel may read (light count / cells in the uniforms below).
             const size_t bytes = lumaWords_.size() * sizeof(uint32_t);
-            if (dev_->info().backend == gfx::Backend::Metal) dev_->updateBuffer(lumaBuffer_, lumaWords_.data(), bytes, 0);
-            else dev_->updateBuffer(giBuffer_, lumaWords_.data(), bytes, sizeof(float) * gp.size());
+            const bool metalLuma = dev_->info().backend == gfx::Backend::Metal;
+            const size_t offset = metalLuma ? 0 : sizeof(float) * gp.size();
+            bool written = metalLuma ? ensureCapacity(lumaBuffer_, lumaBytes_, bytes, "RT hit LumaWeave lights")
+                                     : ensureCapacity(giBuffer_, giBytes_, offset + bytes, "RT hit dynamic GI + probes");
+            if (written && !metalLuma && giBytes_ >= offset + bytes)   // a new Vulkan buffer needs its head again
+                written = dev_->updateSharedBufferChecked(giBuffer_, gp.data(), sizeof(float) * gp.size(), 0);
+            if (written)
+                written = dev_->updateSharedBufferChecked(metalLuma ? lumaBuffer_ : giBuffer_, lumaWords_.data(), bytes, offset);
+            if (!written) {   // never let the kernel read words that are not there
+                u.luma[0] = 0.0f; u.luma[1] = 0.0f; u.lumaDims[3] = 0.0f;
+                lumaLights_ = 0;
+            }
         }
     }
     const bool metal = dev_->info().backend == gfx::Backend::Metal;
