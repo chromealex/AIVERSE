@@ -84,6 +84,29 @@ inline TerrainControlFarPage terrainControlFarPageAt(TerrainControlCell c,uint32
     return {level,{int32_t(terrain::terrainControlFloorDiv(c.x,span)),
                    int32_t(terrain::terrainControlFloorDiv(c.z,span))}};
 }
+// The coarser 4x4 windows enclose their finer predecessors. Determine
+// a sufficient fixed pool level count from the host's actual intended
+// world-cell rectangle instead of assuming that 16 levels covers it.
+inline bool terrainControlFarCovers(const TerrainControlFarWindow& w,
+        const terrain::TerrainControlRect& cells) {
+    if(!w.source||!validTerrainControlFarWindow(w,*w.source)||
+       cells.minX>cells.maxX||cells.minZ>cells.maxZ||
+       !w.source->validCell({cells.minX,cells.minZ})||
+       !w.source->validCell({cells.maxX,cells.maxZ}))return false;
+    const auto level=w.levels-1;
+    return terrainControlFarContains(w,terrainControlFarPageAt({cells.minX,cells.minZ},level))&&
+           terrainControlFarContains(w,terrainControlFarPageAt({cells.maxX,cells.maxZ},level));
+}
+inline std::optional<uint32_t> terrainControlFarRequiredLevels(const TerrainControlMap& source,
+        int64_t cameraXcm,int64_t cameraZcm,const terrain::TerrainControlRect& cells) {
+    if(cells.minX>cells.maxX||cells.minZ>cells.maxZ||
+       !source.validCell({cells.minX,cells.minZ})||!source.validCell({cells.maxX,cells.maxZ}))
+        throw std::invalid_argument("TerrainControl far coverage rectangle");
+    for(uint32_t n=1;n<=kTerrainControlFarMaxLevels;++n)
+        if(terrainControlFarCovers(planTerrainControlFarWindow(source,cameraXcm,cameraZcm,n),cells))
+            return n;
+    return {};
+}
 inline uint32_t terrainControlFarPhysicalPage(TerrainControlFarPage p) {
     return p.level*16+terrain::terrainControlMod(p.page.z,4)*4+terrain::terrainControlMod(p.page.x,4);
 }
