@@ -431,6 +431,27 @@ cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target a
 ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen|gpu_screen)$' --output-on-failure
 python3 tools/skills/catalog.py check
 ```
+Optional real-device parity fixture (same source for both backends).
+Reconfigure the existing build directory with `-DAIVERSE_MACRO_GPU_TESTS=ON`.
+On macOS, compile and run:
+```sh
+cmake -S . -B /Volumes/KINGSTON/AIVERSE-builds/macro -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_MACRO_GPU_TESTS=ON
+cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_gpu_screen_metal
+ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_gpu_screen_metal
+execution. No real GPU/frame or merged-tree gate has run.
+See docs/features/macro-microgeometry.json for evidence status.
+ --output-on-failure
+```
+On a Vulkan-enabled desktop build, use target and CTest
+`aiverse_macro_gpu_screen_vulkan` / `macro_gpu_screen_vulkan`.
+The native fixture compiles the actual backend kernel, dispatches bounded
+storage buffers, and compares asynchronous GPU readback with the CPU oracle
+for a 4K tail batch, odd-size coarse footprints, and the maximum uint32 site
+ID. It checks hidden sites, invalid tangent frames, mirrored tangent sign,
+displaced depth and per-material tiers. These are small numerical parity
+fixtures, not full-frame performance or a visible MACRO renderer. Vulkan
+without a usable driver skips (77); opt-in Metal is not a skip.
+
 Tests not run in this stage. Recording-RHI tests are not hardware shader
 execution. No real GPU/frame or merged-tree gate has run.
 See docs/features/macro-microgeometry.json for evidence status.
