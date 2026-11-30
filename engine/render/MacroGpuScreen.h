@@ -144,6 +144,11 @@ public:
             const TileCaptureKey& current,const GpuTileRasterCapture& base,
             const GpuTileRasterCapture& candidate,gfx::BufferHandle samples,
             GpuScreenBudget& budget,GpuTileCaptureSubmission& out);
+    // Checked handoff: only consume a capture encoded for this exact
+    // current tile/view and actual submission fence.
+    bool dispatchCapturedTileResolve(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
+            const TileCaptureKey& current,const GpuTileCaptureSubmission& captured,
+            gfx::BufferHandle pixels,GpuScreenBudget& budget,GpuScreenResolveSubmission& out);
     // At a safe frame boundary after callers drop queued references. Does not
     // destroy borrowed buffers. False requires retaining owner and retrying.
     bool shutdown(gfx::Device& dev);
