@@ -9,6 +9,7 @@
 //   vec4 env (x environment reflections from the light map on/off)
 //   vec4 pos[8] (xyz, radius); vec4 col[8] (rgb * intensity, spot cosInner);
 //   vec4 spot[8] (spot direction, cosOuter; < -1.5 = point light)
+//   vec4 interiorInfo (x count), vec4 interior[48] (InteriorVolumes.h: 4 per volume)
 // Light map texture: tex1 in the lit shader, tex7 in the model shader (RGBA8, light / range).
 #pragma once
 
@@ -17,7 +18,7 @@ namespace aiverse::render::shaders {
 // GLSL: block / sampler names are parameters because each shader has its own slots.
 #define AIVERSE_GLSL_LIGHTS_AT(BLOCK, TEX) \
     "#ifndef AIVERSE_LIGHT_SHADOW\n#define AIVERSE_LIGHT_SHADOW(p, l, d) 1.0\n#endif\n" \
-    "layout(std140) uniform " BLOCK " { vec4 l_map; vec4 l_info; vec4 l_cloud; vec4 l_sky; vec4 l_env; vec4 l_pos[8]; vec4 l_col[8]; vec4 l_gridOrigin; vec4 l_gridSize; vec4 l_giPoint; vec4 l_giSun; vec4 l_giSky; vec4 l_spot[8]; };\n" \
+    "layout(std140) uniform " BLOCK " { vec4 l_map; vec4 l_info; vec4 l_cloud; vec4 l_sky; vec4 l_env; vec4 l_pos[8]; vec4 l_col[8]; vec4 l_gridOrigin; vec4 l_gridSize; vec4 l_giPoint; vec4 l_giSun; vec4 l_giSky; vec4 l_spot[8]; vec4 l_interiorInfo; vec4 l_interior[48]; };\n" \
     "uniform highp sampler2D " TEX ";\n" \
     "vec4 gridFetch(int i) { return texelFetch(" TEX ", ivec2(i % int(l_gridSize.w), i / int(l_gridSize.w)), 0); }\n" \
     "// Baked cube shadows (StaticPointShadows.h): per texel the hit distance and the hit plane normal.\n" \
@@ -57,11 +58,13 @@ namespace aiverse::render::shaders {
     "        depth *= clamp(samplePlane/receiverPlane,0.5,2.0);\n" \
     "    return distance-bias <= depth ? 1.0 : 0.0;\n" \
     "}\n" \
+    "// Cubic B-spline (support |x| < 2): smooth shadow filter weights.\n" \
+    "float gridBspline(float x) { x = abs(x); return x < 1.0 ? 2.0/3.0 - x*x + 0.5*x*x*x : (x < 2.0 ? (2.0-x)*(2.0-x)*(2.0-x)/6.0 : 0.0); }\n" \
     "// Visibility of a receiver (direction = receiver - light, n = receiver normal) in a baked cube shadow.\n" \
     "// Normal offset: the lookup point moves off the surface by about one texel footprint (more at grazing\n" \
-    "// light), which removes acne and convex-edge self-shadow without a large depth bias. Filter: tent PCF,\n" \
-    "// 3x3 bilinear taps = 4x4 texel compares weighted (1-f,1,1,f) per axis, continued across cube seams;\n" \
-    "// taps <= 1: plain bilinear PCF (2x2 compares).\n" \
+    "// light), which removes acne and convex-edge self-shadow without a large depth bias. Filter (continued\n" \
+    "// across cube seams): taps >= 6 smooth B-spline PCF (6x6 compares); 2..5 tent PCF, 3x3 bilinear taps =\n" \
+    "// 4x4 texel compares weighted (1-f,1,1,f) per axis; taps <= 1: plain bilinear PCF (2x2 compares).\n" \
     "float gridVisibility(int offset, vec3 direction, vec3 n, float ndl, int taps) {\n" \
     "    if (offset <= 0) return 1.0;\n" \
     "    vec4 meta = gridFetch(offset);\n" \
@@ -81,6 +84,19 @@ namespace aiverse::render::shaders {
     "                   mix(gridShadowCompare(offset,resolution,face,base+ivec2(0,1),v,n,distance,bias),gridShadowCompare(offset,resolution,face,base+ivec2(1,1),v,n,distance,bias),f.x),f.y);\n" \
     "    }\n" \
     "    float visible = 0.0;\n" \
+    "    if (taps >= 6) {\n" \
+    "        // Smooth PCF: 6x6 compares, separable cubic B-spline weights over 1.5 texels around the exact\n" \
+    "        // lookup point (C2 in the sub-texel position, no tent kinks): the staircase of a magnified\n" \
+    "        // texel edge on a grazing wall blends into one soft gradient. Static, no noise.\n" \
+    "        float wx[6], wy[6]; float sx = 0.0, sy = 0.0;\n" \
+    "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
+    "        for (int j=0; j<6; ++j) {\n" \
+    "            if (wy[j] <= 0.0) continue;\n" \
+    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0)\n" \
+    "                visible += wx[i]*wy[j]*gridShadowCompare(offset,resolution,face,base+ivec2(i-2,j-2),v,n,distance,bias);\n" \
+    "        }\n" \
+    "        return visible/max(sx*sy,1e-6);\n" \
+    "    }\n" \
     "    for (int j=0; j<4; ++j) {\n" \
     "        float wy = j==0 ? 1.0-f.y : (j==3 ? f.y : 1.0);\n" \
     "        for (int i=0; i<4; ++i) {\n" \
@@ -236,7 +252,7 @@ namespace aiverse::render::shaders {
     "            if(meta.z>0.5){diffuseOnly=1.0;emission=max(dot(gridFetch(int(meta.w)).xyz,-L),0.0);}\n" \
     "        }\n" \
     "        if(emission<=0.0)continue;\n" \
-    "        float visibility = gridVisibility(int(energy.w), -delta, n, ndl, 4);\n" \
+    "        float visibility = gridVisibility(int(energy.w), -delta, n, ndl, 6);\n" \
     "        if (visibility <= 0.0) continue;\n" \
     "        vec3 radiance = energy.rgb * l_giPoint.rgb * (a * a / (1.0 + d2)) * visibility * emission;\n" \
     "        vec3 H = L + V; H *= inversesqrt(max(dot(H,H),1e-6));\n" \
@@ -296,10 +312,30 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return max(c, vec3(0.0));\n" \
     "}\n" \
-    "vec3 dynamicLightAmbient(vec3 wpos,vec3 n,vec3 V,float specK,out float visibility){visibility=1.0;if(l_gridSize.x>0.0){vec3 dd,ds;gridLight(wpos,n,V,0.5,dd,ds,visibility);return dd+ds*specK;}return dynamicLight(wpos,n,V,specK);}\n" \
+    "/* Interior volumes (InteriorVolumes.h): share of the hemisphere ambient a point inside a room sees; */\n" \
+    "/* the doorway lets the outside ambient in again on surfaces facing it. 1 outside every volume. */\n" \
+    "float interiorSky(vec3 p, vec3 n) {\n" \
+    "    float vis = 1.0;\n" \
+    "    int count = int(l_interiorInfo.x);\n" \
+    "    for (int i = 0; i < 12; ++i) {\n" \
+    "        if (i >= count) break;\n" \
+    "        vec4 a = l_interior[i*4], b = l_interior[i*4+1], c = l_interior[i*4+2], r4 = l_interior[i*4+3];\n" \
+    "        vec3 q = p - a.xyz;\n" \
+    "        vec3 o = max(abs(vec3(q.x*r4.x + q.z*r4.y, q.y, -q.x*r4.y + q.z*r4.x)) - b.xyz, vec3(0.0));\n" \
+    "        float w = 1.0 - smoothstep(0.0, max(b.w, 1e-3), length(o));\n" \
+    "        if (w <= 0.0) continue;\n" \
+    "        float inside = a.w;\n" \
+    "        if (c.w > 0.0) { vec3 d = c.xyz - p; float r = length(d); float nearP = 1.0 - smoothstep(0.0, c.w, r);\n" \
+    "            float facing = 0.5 + 0.5 * (r > 1e-4 ? dot(n, d) / r : 1.0); inside += (1.0 - inside) * nearP * nearP * facing; }\n" \
+    "        vis = min(vis, mix(1.0, inside, w));\n" \
+    "    }\n" \
+    "    return vis;\n" \
+    "}\n" \
+    "vec3 dynamicLightAmbient(vec3 wpos,vec3 n,vec3 V,float specK,out float visibility){visibility=interiorSky(wpos,n);if(l_gridSize.x>0.0){vec3 dd,ds;float v;gridLight(wpos,n,V,0.5,dd,ds,v);visibility*=v;return dd+ds*specK;}return dynamicLight(wpos,n,V,specK);}\n" \
     "/* PBR materials: diffuse and specular apart, so metals reflect light (F0 tints dd/ds outside). */\n" \
     "void dynLight(vec3 wpos, vec3 n, vec3 V, float rough, out vec3 dd, out vec3 ds, out float ambientVisibility, float indirectOcclusion) {\n" \
-    "    ambientVisibility=1.0; if (l_gridSize.x > 0.0) { gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); return; }\n" \
+    "    ambientVisibility=1.0; if (l_gridSize.x > 0.0) { gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility*=interiorSky(wpos,n); return; }\n" \
+    "    ambientVisibility=interiorSky(wpos,n);\n" \
     "    dd = vec3(0.0); ds = vec3(0.0);\n" \
     "    float gloss = 1.0 - rough;\n" \
     "    if (l_map.w > 0.5) {\n" \
@@ -383,7 +419,7 @@ namespace aiverse::render::shaders {
 // (an expression over those parameters) before the text; raster shaders get 1.0 and no extra parameters.
 #define AIVERSE_MSL_LIGHTS \
     "#ifndef AIVERSE_LIGHT_SHADOW\n#define AIVERSE_LIGHT_SHADOW(p, l, d) 1.0\n#define AIVERSE_LIGHT_SHADOW_PARAMS\n#endif\n" \
-    "struct LightU { float4 map; float4 info; float4 cloud; float4 sky; float4 env; float4 pos[8]; float4 col[8]; float4 gridOrigin; float4 gridSize; float4 giPoint; float4 giSun; float4 giSky; float4 spot[8]; };\n" \
+    "struct LightU { float4 map; float4 info; float4 cloud; float4 sky; float4 env; float4 pos[8]; float4 col[8]; float4 gridOrigin; float4 gridSize; float4 giPoint; float4 giSun; float4 giSky; float4 spot[8]; float4 interiorInfo; float4 interior[48]; };\n" \
     "static float4 gridFetch(texture2d<float> lm, int i, int width) { return lm.read(uint2(i % width, i / width)); }\n" \
     "// Baked cube shadows (StaticPointShadows.h): per texel the hit distance and the hit plane normal.\n" \
     "static int gridCubeFace(float3 v, thread float2& uv) {\n" \
@@ -422,11 +458,13 @@ namespace aiverse::render::shaders {
     "        depth *= clamp(samplePlane/receiverPlane,0.5,2.0);\n" \
     "    return distance-bias <= depth ? 1.0 : 0.0;\n" \
     "}\n" \
+    "// Cubic B-spline (support |x| < 2): smooth shadow filter weights.\n" \
+    "static float gridBspline(float x) { x = abs(x); return x < 1.0 ? 2.0/3.0 - x*x + 0.5*x*x*x : (x < 2.0 ? (2.0-x)*(2.0-x)*(2.0-x)/6.0 : 0.0); }\n" \
     "// Visibility of a receiver (direction = receiver - light, n = receiver normal) in a baked cube shadow.\n" \
     "// Normal offset: the lookup point moves off the surface by about one texel footprint (more at grazing\n" \
-    "// light), which removes acne and convex-edge self-shadow without a large depth bias. Filter: tent PCF,\n" \
-    "// 3x3 bilinear taps = 4x4 texel compares weighted (1-f,1,1,f) per axis, continued across cube seams;\n" \
-    "// taps <= 1: plain bilinear PCF (2x2 compares).\n" \
+    "// light), which removes acne and convex-edge self-shadow without a large depth bias. Filter (continued\n" \
+    "// across cube seams): taps >= 6 smooth B-spline PCF (6x6 compares); 2..5 tent PCF, 3x3 bilinear taps =\n" \
+    "// 4x4 texel compares weighted (1-f,1,1,f) per axis; taps <= 1: plain bilinear PCF (2x2 compares).\n" \
     "static float gridVisibility(texture2d<float> lm, int width, int offset, float3 direction, float3 n, float ndl, int taps) {\n" \
     "    if (offset <= 0) return 1.0;\n" \
     "    float4 meta = gridFetch(lm,offset,width);\n" \
@@ -446,6 +484,17 @@ namespace aiverse::render::shaders {
     "                   mix(gridShadowCompare(lm,width,offset,resolution,face,base+int2(0,1),v,n,distance,bias),gridShadowCompare(lm,width,offset,resolution,face,base+int2(1,1),v,n,distance,bias),f.x),f.y);\n" \
     "    }\n" \
     "    float visible = 0.0;\n" \
+    "    if (taps >= 6) {\n" \
+    "        // Smooth PCF (GLSL gridVisibility twin): 6x6 compares, separable cubic B-spline weights over 1.5 texels.\n" \
+    "        float wx[6], wy[6]; float sx = 0.0, sy = 0.0;\n" \
+    "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
+    "        for (int j=0; j<6; ++j) {\n" \
+    "            if (wy[j] <= 0.0) continue;\n" \
+    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0)\n" \
+    "                visible += wx[i]*wy[j]*gridShadowCompare(lm,width,offset,resolution,face,base+int2(i-2,j-2),v,n,distance,bias);\n" \
+    "        }\n" \
+    "        return visible/max(sx*sy,1e-6);\n" \
+    "    }\n" \
     "    for (int j=0; j<4; ++j) {\n" \
     "        float wy = j==0 ? 1.0-f.y : (j==3 ? f.y : 1.0);\n" \
     "        for (int i=0; i<4; ++i) {\n" \
@@ -599,7 +648,7 @@ namespace aiverse::render::shaders {
     "            if(meta.z>0.5){diffuseOnly=1.0;emission=max(dot(gridFetch(lm,int(meta.w),int(l.gridSize.w)).xyz,-L),0.0);}\n" \
     "        }\n" \
     "        if(emission<=0.0)continue;\n" \
-    "        float visibility = gridVisibility(lm,int(l.gridSize.w),int(energy.w),-delta,n,ndl,4);\n" \
+    "        float visibility = gridVisibility(lm,int(l.gridSize.w),int(energy.w),-delta,n,ndl,6);\n" \
     "        if (visibility <= 0.0) continue;\n" \
     "        float3 radiance = energy.rgb * l.giPoint.rgb * (a * a / (1.0 + d2)) * visibility * emission;\n" \
     "        float3 H = L + V; H *= rsqrt(max(dot(H,H),1e-6));\n" \
@@ -656,9 +705,29 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return max(c, float3(0.0));\n" \
     "}\n" \
-    "static float3 dynamicLightAmbient(constant LightU& l,texture2d<float> lm,sampler ls,float3 wpos,float3 n,float3 V,float specK,thread float& visibility){visibility=1.0;if(l.gridSize.x>0.0){float3 dd,ds;gridLight(l,lm,wpos,n,V,0.5,dd,ds,visibility);return dd+ds*specK;}return dynamicLight(l,lm,ls,wpos,n,V,specK);}\n" \
+    "/* Interior volumes (InteriorVolumes.h): share of the hemisphere ambient a point inside a room sees; */\n" \
+    "/* the doorway lets the outside ambient in again on surfaces facing it. 1 outside every volume. */\n" \
+    "static float interiorSky(constant LightU& l, float3 p, float3 n) {\n" \
+    "    float vis = 1.0;\n" \
+    "    int count = int(l.interiorInfo.x);\n" \
+    "    for (int i = 0; i < 12; ++i) {\n" \
+    "        if (i >= count) break;\n" \
+    "        float4 a = l.interior[i*4], b = l.interior[i*4+1], c = l.interior[i*4+2], r4 = l.interior[i*4+3];\n" \
+    "        float3 q = p - a.xyz;\n" \
+    "        float3 o = max(abs(float3(q.x*r4.x + q.z*r4.y, q.y, -q.x*r4.y + q.z*r4.x)) - b.xyz, float3(0.0));\n" \
+    "        float w = 1.0 - smoothstep(0.0, max(b.w, 1e-3), length(o));\n" \
+    "        if (w <= 0.0) continue;\n" \
+    "        float inside = a.w;\n" \
+    "        if (c.w > 0.0) { float3 d = c.xyz - p; float r = length(d); float nearP = 1.0 - smoothstep(0.0, c.w, r);\n" \
+    "            float facing = 0.5 + 0.5 * (r > 1e-4 ? dot(n, d) / r : 1.0); inside += (1.0 - inside) * nearP * nearP * facing; }\n" \
+    "        vis = min(vis, mix(1.0, inside, w));\n" \
+    "    }\n" \
+    "    return vis;\n" \
+    "}\n" \
+    "static float3 dynamicLightAmbient(constant LightU& l,texture2d<float> lm,sampler ls,float3 wpos,float3 n,float3 V,float specK,thread float& visibility){visibility=interiorSky(l,wpos,n);if(l.gridSize.x>0.0){float3 dd,ds;float v;gridLight(l,lm,wpos,n,V,0.5,dd,ds,v);visibility*=v;return dd+ds*specK;}return dynamicLight(l,lm,ls,wpos,n,V,specK);}\n" \
     "static void dynLight(constant LightU& l, texture2d<float> lm, sampler ls, float3 wpos, float3 n, float3 V, float rough, thread float3& dd, thread float3& ds, thread float& ambientVisibility, float indirectOcclusion AIVERSE_LIGHT_SHADOW_PARAMS) {\n" \
-    "    ambientVisibility=1.0; if (l.gridSize.x > 0.0) { gridLight(l,lm,wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); return; }\n" \
+    "    ambientVisibility=1.0; if (l.gridSize.x > 0.0) { gridLight(l,lm,wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility*=interiorSky(l,wpos,n); return; }\n" \
+    "    ambientVisibility=interiorSky(l,wpos,n);\n" \
     "    dd = float3(0.0); ds = float3(0.0);\n" \
     "    float gloss = 1.0 - rough;\n" \
     "    if (l.map.w > 0.5) {\n" \

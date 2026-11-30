@@ -28,6 +28,7 @@
 #include "../gfx/Gfx.h"
 #include "Math3D.h"
 #include "StaticLightGrid.h"
+#include "InteriorVolumes.h"
 #include "GpuOwnedMemory.h"
 #include "OffscreenTargetLifetime.h"
 
@@ -79,6 +80,8 @@ struct LightUniforms {
     float gridOrigin[4], gridSize[4]; // static point-light atlas, zero size disables
     float giPoint[4], giSun[4], giSky[4]; // RGB source multipliers; giPoint.w = indirect quality.
     float spot[8][4];            // spot direction xyz, cosOuter (< -1.5: point light)
+    float interiorInfo[4];       // x interior volume count (InteriorVolumes.h)
+    float interior[kMaxInteriorVolumes * 4][4]; // per volume: centre.xyz skyVisibility, halfSize.xyz blend, portal.xyz radius, cos/sin yaw
 };
 
 // What the lights cost this frame (Lighting window, benchmarks). Times are CPU (building and
@@ -124,6 +127,14 @@ public:
     bool setStaticRadiance(float3 points, float3 sun, float3 sky);
     bool staticPointLightsActive() const { return staticGrid_.valid() && linearScene_ && (quality_ == LightQuality::High || (quality_ == LightQuality::Medium && indirectQuality_ == IndirectQuality::Mobile)); }
     void setNightGlow(float g) { nightGlow_ = g; }   // extra emissive multiplier (0 by day)
+    // Rooms that do not see the open sky (InteriorVolumes.h): the hemisphere ambient is occluded inside,
+    // let in again near their doorways. At most kMaxInteriorVolumes; false (unchanged) when invalid.
+    bool setInteriorVolumes(const std::vector<InteriorVolume>& volumes) {
+        if (volumes.size() > size_t(kMaxInteriorVolumes)) return false;
+        for (const auto& v : volumes) if (!interior_volume::validate(v).empty()) return false;
+        interiorVolumes_ = volumes; return true;
+    }
+    const std::vector<InteriorVolume>& interiorVolumes() const { return interiorVolumes_; }
     void setUnlitTint(float3 t) { unlitTint_ = t; }  // 2D sprites have no sun: day/night is a tint
     float nightGlow() const { return nightGlow_; }
     // Cloud shadows on the sun: coverage 0..1, strength 0..1 (0 = off), drift offset in world units.
@@ -261,6 +272,7 @@ private:
     gfx::TextureHandle prepareUniforms();   // fills u_; returns the light texture bind() sets
     LightStats stats_;
     float nightGlow_ = 0;
+    std::vector<InteriorVolume> interiorVolumes_;
     float3 unlitTint_{1, 1, 1};
     uint32_t mapFrame_ = 0;
     bool mapReady_ = false, mapHasLights_ = false;

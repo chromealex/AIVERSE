@@ -4398,6 +4398,19 @@ The probe is captured with the same lit model shaders into the scene's linear fo
 exposure), so SSR hit and probe are in the same units; the blend weight is unchanged. Handoff:
 `docs/handoffs/museum-probes-2026-11-29.md`; rendering notes in `docs/agents/lighting.md`.
 
+### Stage 99.6 — SSR blur from the surface's own roughness (2026-11-30)
+
+Owner report (Windows / Vulkan): "almost every surface is a mirror" — the museum's PRISMA
+`screenSpaceReflections` pass ran without the surface G-buffer, so every floor (normal.y >= 0.6)
+reflected with one recipe roughness (0.25) and `intensity` 0.9 x a 0.8-weighted fresnel, whatever its
+material. With `surfaceGBuffer: 1` the pass already took F0 / metallic / the roughness cut-off from the
+G-buffer; now its glossy cone also uses the pixel's roughness (`max(recipe roughness, G-buffer
+roughness)`, `SurfaceGBuffer.h prismaSsrBody`, the single GLSL/MSL source of `kSsrGbuffer`, also feeding the
+RT hybrid `kSsrHit`). The museum recipe moved to `surfaceGBuffer: 1`, `fresnel: 1`, `intensity: 1`,
+`roughness: 0.08`, `roughCutoff: 0.7`, and its polished concrete to roughness 0.30..0.42. RT reflections
+and probes already weight by the material's split-sum. Handoff:
+`docs/handoffs/museum-shadows-stream-2026-11-30.md`.
+
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)
 
 SpectraGpuVolumeRenderer.h + SpectraVolumeRenderShaders.h consume current GpuGasGrid cells and solid mask directly, no CPU voxel readback. Compute uses existing TextureResources layout, separate RGBA16F storage output, matching opaque scene depth/color, inverse VP reconstruction and AABB clipping, camera-inside/ortho-compatible ray construction, trilinear fields, Beer-Lambert extinction, HDR temperature emission, ambient/sun Henyey-Greenstein scattering and bounded density self-shadowing, up to four explicit point lights. Bounds: 128 primary steps, 8 shadow steps, <=4,194,304 pixels; one volume per dispatch. Canonical Device ledger output (8 B/pixel) and fence retirement. PRISMA generic frame/view-scoped one-shot SceneHdrContributor callback after local fog before metering/bloom/tonemap; host owns renderer, no PRISMA volume shader or effect duplicate. HDR-capable native Metal/Vulkan only; no silent LDR fallback, no automatic host/Studio wiring yet, no scene shadow-map sampling, no unified overlapping media, no transparent-depth correctness or performance claims. Existing allocator fixture sources test HDR emission >1, opaque clipping, empty grid, allocation return and Vulkan shader compilation. CMake/CTest/shader/real GPU/visual acceptance NOT RUN. Next unified volume graph and Studio/scene host integration.

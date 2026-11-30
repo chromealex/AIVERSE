@@ -276,7 +276,15 @@ inline std::string prismaSsrBody(const std::string& ssr) {
     const size_t r = body.find(kSsrReflectanceAnchor);
     if (r == std::string::npos) return {};
     body.insert(r + std::string(kSsrReflectanceAnchor).size(),
-        "\n    if (pxGValid) reflectance = mix(reflectance, p0.x, pxG.w * p3.z) * (1.0 - smoothstep(p3.x, p3.y, pxG.z));");
+        "\n    if (pxGValid) reflectance = mix(reflectance, p0.x, pxG.w * p3.z) * (1.0 - smoothstep(p3.x, p3.y, pxG.z));"
+        // Glossy blur from the surface's own roughness (the recipe roughness is the floor): a polished
+        // floor (0.3..0.4) reflects blurred, a mirror stays sharp.
+        "\n    float pxConeR = pxGValid ? max(p2.z, pxG.z) : p2.z;");
+    const size_t cone = body.find("float cone = p2.z * p2.z * hitD * 0.5;", r);
+    const size_t fadeAt = body.find("fade *= 1.0 - 0.5 * p2.z;", r);
+    if (cone == std::string::npos || fadeAt == std::string::npos) return {};
+    body.replace(fadeAt, std::string("fade *= 1.0 - 0.5 * p2.z;").size(), "fade *= 1.0 - 0.5 * pxConeR;");
+    body.replace(cone, std::string("float cone = p2.z * p2.z * hitD * 0.5;").size(), "float cone = pxConeR * pxConeR * hitD * 0.5;");
     return body;
 }
 

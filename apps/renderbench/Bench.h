@@ -18,6 +18,10 @@
 #include "CameraTour.h"
 #include "WalkHost.h"
 #include "VividHumans.h"
+#ifdef AIVERSE_BENCH_VIVID
+#include "engine/character/vivid/HumanStudioLighting.h"
+#endif
+#include <optional>
 #ifdef AIVERSE_BENCH_RANGE
 #include "WalkRange.h"   // hall 6 shooting range (walk mode)
 #endif
@@ -30,6 +34,8 @@
 #include "BenchStreaming.h"
 #include "FrameStalls.h"
 #include "WalkSwitchBindings.h"
+#include "StreamedStaticGeometry.h"
+#include <set>
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
 #include <chrono>
@@ -118,6 +124,16 @@ struct Bench {
     // Recipe "movingLights" (engine LumaLightChoreography): deterministic moving
     // Luma sources, published every frame from the frame clock (see draw()).
     LumaLightChoreography movingLights;
+    static constexpr uint32_t kVividStudioNamespace=0x56495644;   // 'VIVD': Luma keys (namespace << 32) | human * 4 + light
+#ifdef AIVERSE_BENCH_VIVID
+    // Recipe "vivid": {"studioLighting": {preset, rotation, gain, backdrop}, "studioLightingSwitch": id}: the
+    // Studio Look Lab rig (vivid::HumanStudioLighting) around every standing VIVID human, as Luma sources.
+    std::optional<vivid::HumanStudioLighting> vividStudio;std::string vividStudioSwitch;
+    size_t vividStudioLights() const {if(!vividStudio)return 0;size_t n=0;for(const auto& h:config["vivid"]["humans"].items())n+=h.has("path")?0:4;return n;}
+#else
+    size_t vividStudioLights() const {return 0;}
+#endif
+    size_t movingLightTotal() const {return movingLights.count()+vividStudioLights();}
     std::vector<LumaLight> movingFrame;std::vector<LumaLightChoreography::Halo> movingHalos;
     size_t movingPublished=0,movingFramesActive=0;
     AnimatedLightingGeometry animatedGeometry;
@@ -303,6 +319,7 @@ struct Bench {
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
     LodExhibit lodExhibit;   // LOD gallery (recipe/museum hall data "lodExhibit")
     render::float3 tourEye{};bool haveTourEye=false;   // tour camera of the last frame (streaming observer)
+    StreamedStaticGeometry streamedStatic;   // streamed "bake"/"collide" models: start-up casters + walk collision
     BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
@@ -398,7 +415,10 @@ struct Bench {
             streaming.stalls=&stalls;vivid.stalls=&stalls;
             streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
             vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
+            additions.collectCollision=options.walk;
             additions.load(d,streaming.residentConfig(config),warn,notes,collectShadows || config.has("dynamicGI") || config.has("luma"));
+            streamedStatic.load(config,streaming,collectShadows || config.has("dynamicGI") || config.has("luma"),options.walk);
+            streamedStatic.appendCasters(additions.shadowGeometry);   // streamed exhibits shadow / occlude like resident ones
             vivid.load(d,config,streaming.enabled&&streaming.cells.find(config["vivid"].getStr("cell"))!=nullptr,content.contentRoot);   // follows its streaming cell when streaming is on
             const size_t primaryLightCount=additions.lights.size();
             recipeLightBase=primaryLightCount-std::min(primaryLightCount,config["pointLights"].size());
@@ -450,6 +470,13 @@ struct Bench {
             }
             if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
             movingLights=LumaLightChoreography::parse(config["movingLights"]);
+#ifdef AIVERSE_BENCH_VIVID
+            if(config["vivid"].has("studioLighting")){
+                vividStudio=vivid::HumanStudioLighting::fromJson(config["vivid"]["studioLighting"]);
+                vividStudioSwitch=config["vivid"].getStr("studioLightingSwitch");
+                if(movingLights.count()&&movingLights.sourceNamespace==kVividStudioNamespace)throw std::runtime_error("movingLights namespace is reserved for vivid.studioLighting");
+            }
+#endif
             // movingLights without a luma block: glows only (renderbench diag "noLuma" variant).
             if(config.has("luma")) {
                 // compose "staticGrid": the baked grid keeps the scene lights, Luma
@@ -461,10 +488,10 @@ struct Bench {
                     renderer.lights,additions.shadowGeometry,additions.lights,options.profile!="low");
                 report.set("lumaBackend",Json::string(luma.enabled?"gpu":"legacy"));
                 report.set("lumaFallback",Json::string(luma.fallback));
-                report.set("lumaSources",Json::number(int64_t(luma.composeWithStaticGrid?movingLights.count():additions.lights.size())));
+                report.set("lumaSources",Json::number(int64_t(luma.composeWithStaticGrid?movingLightTotal():additions.lights.size())));
                 report.set("lumaCompose",Json::string(luma.composeWithStaticGrid?"staticGrid":"exclusive"));
                 report.set("lumaShadowTriangles",Json::number(int64_t(luma.geometry.triangles.size())));
-                report.set("movingLights",Json::number(int64_t(movingLights.count())));
+                report.set("movingLights",Json::number(int64_t(movingLightTotal())));
             }
             if(config.has("dynamicGI")) {
                 dynamicGi.initialize(d,config["dynamicGI"],std::move(additions.shadowGeometry),additions.lights);
@@ -493,6 +520,11 @@ struct Bench {
                 if(options.walk)lightGrid=std::move(grid);   // CPU copy: light switches rewrite single records
             }
             report.set("additions",additions.audit);
+            report.set("streamedStaticGeometry",streamedStatic.report());
+            if(config.has("interiorVolumes")){   // rooms without open sky: occluded hemisphere ambient (InteriorVolumes.h)
+                if(!renderer.lights.setInteriorVolumes(interior_volume::parse(config["interiorVolumes"])))throw std::runtime_error("interiorVolumes rejected");
+                report.set("interiorVolumes",Json::number(int64_t(renderer.lights.interiorVolumes().size())));
+            }
             report.set("sourcePointLights",Json::number(int64_t(primaryLightCount)));
             report.set("totalGridLights",Json::number(int64_t(additions.lights.size())));
             report.set("assetWarnings",warn);report.set("importNotes",notes);
@@ -510,6 +542,9 @@ struct Bench {
             }
             if(options.walk){
                 StaticShadowGeometry collision;appendShadowGeometry(collision,*model);
+                for(auto* extra:{&streamedStatic.collision,&additions.collisionGeometry})   // streamed / baked exhibits collide
+                    collision.triangles.insert(collision.triangles.end(),extra->triangles.begin(),extra->triangles.end());
+                streamedStatic.collision=StaticShadowGeometry{};additions.collisionGeometry=StaticShadowGeometry{};
                 walk.initialize(config["walk"],collision,cameras.front().fovY);
                 walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
                 walkEye=walk.flyEye;
@@ -678,8 +713,35 @@ struct Bench {
     // (sceneSeconds: fixed 1/fps steps in --video), scaled by the region's
     // light switch, faded out with distance and skipped while the region is
     // outside the view (Luma then idles: no receiver passes, no compute).
+    // The VIVID studio rig (HumanStudioLighting) around every resident standing human (busts and figures
+    // without a path), scaled by the room's light switch. Busts: the head is known, the rig stands on
+    // head - 0.93 x 1.75 m. No shadows: Luma's shadow region is the host's.
+    void publishVividStudioLights() {
+#ifdef AIVERSE_BENCH_VIVID
+        if(!vividStudio||vivid.humans.empty())return;
+        float level=1;
+        if(!vividStudioSwitch.empty())for(const auto& sw:switches.items)if(sw.id==vividStudioSwitch)level=WalkSwitches::shaped(sw.level);
+        if(level<=0)return;
+        constexpr float kHeight=1.75f;
+        uint32_t index=0;
+        for(const auto& h:vivid.humans){
+            if(h->walker)continue;
+            const render::float3 foot=(h->figure||h->imported)?h->standOn:h->head-render::float3{0,.93f*kHeight,0};
+            const auto rig=vivid::humanStudioPointLights(*vividStudio,foot,kHeight,h->yaw);
+            for(const auto& r:rig){
+                LumaLight l;l.key=(uint64_t(kVividStudioNamespace)<<32)|uint64_t(index++);
+                l.position=r.position;l.color=r.color;l.radius=r.radius;l.intensity=r.intensity*level;l.castsShadows=false;
+                if(r.sourceRadius>0&&r.sourceRadius<r.radius){l.kind=LumaLightKind::Sphere;l.sourceRadius=r.sourceRadius;}
+                if(lumaValidLight(l))movingFrame.push_back(l);
+            }
+        }
+#endif
+    }
     void publishMovingLights(gfx::Device& d,const Camera& camera,float seconds) {
-        if(!movingLights.count())return;   // Luma fallback (GL): glows only, no light
+        if(!movingLightTotal())return;   // Luma fallback (GL): glows only, no light
+        movingFrame.clear();movingHalos.clear();
+        publishVividStudioLights();
+        if(movingLights.count()){
         float level=1;
         if(!movingLights.switchId.empty())
             for(const auto& sw:switches.items)if(sw.id==movingLights.switchId)level=WalkSwitches::shaped(sw.level);
@@ -698,8 +760,8 @@ struct Bench {
             }
             for(int o:outside)if(o==8)level=0;
         }
-        movingFrame.clear();movingHalos.clear();
         if(level>0)movingLights.evaluate(seconds,level,movingFrame,&movingHalos);
+        }
         for(const auto& h:movingHalos)renderer.lights.addHalo(h.position,h.size,h.color,h.alpha);
         if(!luma.enabled)return;
         movingPublished=movingFrame.size();movingFramesActive+=movingPublished!=0;
@@ -884,7 +946,7 @@ struct Bench {
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const auto encodeStart=Clock::now();
         try {
-            {auto scope=stalls.scope("luma.update");luma.update(d,movingLights.count()==0);}   // with moving lights: settled in publishMovingLights
+            {auto scope=stalls.scope("luma.update");luma.update(d,movingLightTotal()==0);}   // with moving lights: settled in publishMovingLights
             if(animatedGeometry.enabled && (lightingPoseView!=view || lightingPoseFrame!=frame)) {
                 lightingPoseView=view;lightingPoseFrame=frame;
                 lightingPoseSeconds=options.freezeTime>=0?options.freezeTime:
@@ -1148,6 +1210,7 @@ struct Bench {
             }
             w.set("waypointsReached",Json::number(int64_t(walk.waypoint)));w.set("waypoints",Json::number(int64_t(walk.waypoints.size())));
             w.set("maxFeetHeight",Json::number(double(walk.maxHeight)));w.set("autopilotDone",Json::fromBool(walk.autopilotDone));
+            {Json e=Json::array();for(float c:{walkEye.x,walkEye.y,walkEye.z})e.push(Json::number(double(c)));w.set("endEye",e);}   // where the walk stopped (collision proofs)
             if(walk.tree.enabled)w.set("tree",walk.tree.report());
             report.set("walk",w);
 #ifdef AIVERSE_BENCH_RANGE
