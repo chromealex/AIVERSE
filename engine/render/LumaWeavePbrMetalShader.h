@@ -116,7 +116,9 @@
     "    }\n" \
     "    const uint count=full?p.limits.x:entry.count;\n" \
     "    if(p.limits.w==0u) {\n" \
-    "        // Exact estimator (samples = 0): every candidate, own shadow ray.\n" \
+    "        // Exact estimator (samples = 0): every candidate, own shadow ray (area sources: jittered target).\n" \
+    "        uint shadowRng=(i+1u)*2654435761u ^ (p.control.y+1u)*2246822519u;\n" \
+    "        if(!shadowRng)shadowRng=1u;\n" \
     "        float3 exact=float3(0);\n" \
     "        for(uint j=0;j<count;++j) {\n" \
     "            const uint id=full?j:candidates[entry.first+j];\n" \
@@ -126,7 +128,7 @@
     "            if(!(max(rgb.r,max(rgb.g,rgb.b))>0.0f))continue;\n" \
     "            if(light.settings.z>.5f && p.control.x!=0u) {\n" \
     "                const float3 origin=world+N*.02f;\n" \
-    "                const float3 ray=lumaLightPoint(light,origin)-origin;\n" \
+    "                const float3 ray=lumaShadowTarget(light,origin,shadowRng)-origin;\n" \
     "                const float distance=length(ray);\n" \
     "                if(distance>.05f) {\n" \
     "                    const float limit=distance-.03f;\n" \
@@ -180,7 +182,7 @@
     "        bool occluded=false;\n" \
     "        if(selected.settings.z>.5f && p.control.x!=0u) {\n" \
     "            const float3 origin=world+N*.02f;\n" \
-    "            const float3 ray=lumaLightPoint(selected,origin)-origin;\n" \
+    "            const float3 ray=lumaShadowTarget(selected,origin,rng)-origin;\n" \
     "            const float distance=length(ray);\n" \
     "            if(distance>.05f) {\n" \
     "                const float limit=distance-.03f;\n" \

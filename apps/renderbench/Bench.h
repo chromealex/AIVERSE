@@ -605,7 +605,7 @@ struct Bench {
         if(options.profile!="low")terra.configure(config,[root=content.contentRoot](const std::string& p,std::string& out){return readSceneFile(root,p,out);});
         // Enclosed rooms (recipe interiorVolumes, deep inside: sky visibility below 0.1) hide the landscape too.
         terra.hiddenExtra=[this](render::float3 e){return renderer.lights.interiorVolumes().size()&&
-            interior_volume::skyVisibility(renderer.lights.interiorVolumes(),e,{0,1,0})<0.1f;};
+            interior_volume::skyVisibility(renderer.lights.interiorVolumes(),e,{0,1,0})<0.9f;};   // any enclosed room
 #endif
         vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
         st.resident=streaming.residentConfig(config);

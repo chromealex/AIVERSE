@@ -104,6 +104,22 @@ uint nextRandom(inout uint seed) {
     seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
     return seed;
 }
+// Shadow-ray target on an area source (twin of LumaWeaveMetalCommon.h lumaShadowTarget).
+vec3 lumaShadowTarget(LumaLight l,vec3 receiver,inout uint rng) {
+    vec3 c=lumaLightPoint(l,receiver);
+    if(l.identity.z==3u) {
+        float t=float(nextRandom(rng))*(2.0/4294967296.0)-1.0;
+        c=l.positionRadius.xyz+l.directionCone.xyz*(t*l.directionCone.w);
+    }
+    float sr=lumaSourceRadius(l);
+    if(sr>0.0) {
+        float z=float(nextRandom(rng))*(2.0/4294967296.0)-1.0;
+        float a=float(nextRandom(rng))*(6.283185307/4294967296.0);
+        float r=sqrt(max(0.0,1.0-z*z))*sr;
+        c+=vec3(r*cos(a),z*sr,r*sin(a));
+    }
+    return c;
+}
 bool hitsBox(vec3 o,vec3 d,float radius,Node node) {
     float entry=0.0,exit=radius;
     for(int axis=0;axis<3;++axis) {
@@ -254,6 +270,8 @@ void main() {
         // and shadow-casting ones trace their own ray. Deterministic, no
         // light sampling noise and no temporal history needed.
         vec3 exact=vec3(0.0);
+        uint shadowRng=(i+1u)*2654435761u ^ (p.control.y+1u)*2246822519u;
+        if(shadowRng==0u)shadowRng=1u;
         for(uint j=0u;j<count;++j) {
             uint id=full?j:candidate(first+j);
             if(id>=p.limits.x)continue;
@@ -262,7 +280,7 @@ void main() {
             if(!(max(c.r,max(c.g,c.b))>0.0))continue;
             if(l.settings.z>0.5 && p.control.x!=0u) {
                 vec3 start=world+normal*0.02;
-                vec3 ray=lumaLightPoint(l,start)-start;
+                vec3 ray=lumaShadowTarget(l,start,shadowRng)-start;
                 float distance=length(ray);
                 if(distance>0.05) {
                     float limit=distance-0.03;
@@ -304,7 +322,7 @@ void main() {
         bool blocked=false;
         if(selected.settings.z>0.5 && p.control.x!=0u) {
             vec3 start=world+normal*0.02;
-            vec3 ray=lumaLightPoint(selected,start)-start;
+            vec3 ray=lumaShadowTarget(selected,start,rng)-start;
             float distance=length(ray);
             if(distance>0.05) {
                 float limit=distance-0.03;

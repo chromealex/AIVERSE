@@ -60,4 +60,22 @@
     "    // Minimal reproducible shader RNG, not bit-identical to CPU SplitMix64.\n" \
     "    seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;\n" \
     "    return seed;\n" \
+    "}\n" \
+    "// Shadow-ray target on an area source: a uniform point along a tube, plus a point in the sphere of its\n" \
+    "// source radius, fresh each frame. Still one ray per light, so area lights cast one continuous soft\n" \
+    "// penumbra (resolved by the temporal pass) instead of hard copies from their centre or nearest point.\n" \
+    "static float3 lumaShadowTarget(LumaLight l,float3 receiver,thread uint& rng) {\n" \
+    "    float3 c=lumaLightPoint(l,receiver);\n" \
+    "    if(l.identity.z==3u) {\n" \
+    "        const float t=float(nextRandom(rng))*(2.0f/4294967296.0f)-1.0f;\n" \
+    "        c=l.positionRadius.xyz+l.directionCone.xyz*(t*l.directionCone.w);\n" \
+    "    }\n" \
+    "    const float sr=lumaSourceRadius(l);\n" \
+    "    if(sr>0.0f) {\n" \
+    "        const float z=float(nextRandom(rng))*(2.0f/4294967296.0f)-1.0f;\n" \
+    "        const float a=float(nextRandom(rng))*(6.283185307f/4294967296.0f);\n" \
+    "        const float r=sqrt(max(0.0f,1.0f-z*z))*sr;\n" \
+    "        c+=float3(r*cos(a),z*sr,r*sin(a));\n" \
+    "    }\n" \
+    "    return c;\n" \
     "}\n"
