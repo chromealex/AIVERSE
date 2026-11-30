@@ -75,6 +75,7 @@
 #include "tools/aiversebuild/TextureCompress.h"
 #include "tools/aiversebuild/Plugins.h"
 #include "tools/aiversebuild/Toolchains.h"
+#include "tools/aiversebuild/ToolchainUtil.h"
 #include "tools/models/ModelConvert.h"
 
 #ifndef AIVERSE_SOURCE_DIR
@@ -184,7 +185,7 @@ using aiverse::build::quote;
 int run(const std::string& cmd) {
     std::cout << "    $ " << cmd << std::endl;
     std::cout.flush();
-    int rc = std::system(cmd.c_str());
+    int rc = std::system(aiverse::build::tc::sysCmd(cmd).c_str());
 #if !defined(_WIN32)
     if (rc != -1 && WIFEXITED(rc)) rc = WEXITSTATUS(rc);
 #endif
