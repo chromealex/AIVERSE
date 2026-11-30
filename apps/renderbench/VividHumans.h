@@ -57,6 +57,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <future>
+#include <set>
+#include <atomic>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -135,6 +137,11 @@ struct VividHumans {
     struct Retired {std::vector<std::unique_ptr<Human>> humans;uint64_t fence=0;int polls=0;};
     std::vector<Retired> retired;
     std::future<Prepared> job;
+    // Worker-side progress of prepare() for a loading screen, in weighted units: per package 10 (glTF + image
+    // decode 5, adapt + spec + cards + mouth 2, rig + morphs 1, CPU upload half 2), per prepared human 1.
+    struct PrepareProgress {std::atomic<int> done{0},total{0};};
+    static constexpr int kPackageUnits=10;
+    std::shared_ptr<PrepareProgress> prepProgress;
     Json spec;
     std::string cell,root;                // streaming cell the humans follow ("" = always resident), scene folder
     int publications=0,releases=0;
@@ -169,38 +176,43 @@ struct VividHumans {
         if(cell.empty()){publish(d,prepare(spec,root));++publications;firstWave=false;}
     }
     // CPU half (worker-safe): packages, authoring transactions, procedural assets, clips, paths.
-    static Prepared prepare(const Json& v,const std::string& sceneRoot) {
+    static Prepared prepare(const Json& v,const std::string& sceneRoot,PrepareProgress* progress=nullptr) {
         Prepared out;
+        auto tick=[progress](int n){if(progress)progress->done+=n;};
         std::map<std::string,std::shared_ptr<Package>> packages;
         {   // Distinct MetaHuman packages load in parallel (each is seconds of glTF / texture decode); a package
             // that fails here is loaded again below, where its error is reported as before.
             namespace fs=std::filesystem;
             auto resolve=[&](const std::string& p){if(p.empty())return p;const fs::path x(p);return x.is_absolute()?p:(fs::path(sceneRoot)/x).string();};
             std::map<std::string,std::future<std::shared_ptr<Package>>> loads;
+            std::set<std::string> files;
+            for(const auto& e:v["humans"].items())if(e.getStr("kind")=="imported"&&!resolve(e.getStr("package")).empty())files.insert(resolve(e.getStr("package")));
+            if(progress)progress->total=int(files.size())*kPackageUnits+int(v["humans"].size());
             for(const auto& e:v["humans"].items()) {
                 if(e.getStr("kind")!="imported")continue;
                 const std::string file=resolve(e.getStr("package"));
                 if(file.empty()||loads.count(file))continue;
-                loads.emplace(file,std::async(std::launch::async,[file,mat=resolve(e.getStr("materials"))]()->std::shared_ptr<Package>{
-                    try{return loadPackage(file,mat);}catch(const std::exception&){return nullptr;}}));
+                loads.emplace(file,std::async(std::launch::async,[file,mat=resolve(e.getStr("materials")),progress]()->std::shared_ptr<Package>{
+                    try{return loadPackage(file,mat,progress);}catch(const std::exception&){return nullptr;}}));
             }
             for(auto& [file,f]:loads)if(auto pkg=f.get())packages[file]=std::move(pkg);
         }
         for(const auto& e:v["humans"].items()) {
             const std::string id=e.getStr("id");
             if(e.getStr("kind")=="imported") {
-                try {out.push_back(prepareImported(v,e,sceneRoot,packages));continue;}
+                try {out.push_back(prepareImported(v,e,sceneRoot,packages));tick(1);continue;}
                 catch(const std::exception& ex) {
                     std::fprintf(stderr,"VIVID %s: imported package unavailable (%s)%s\n",id.c_str(),ex.what(),
                                  e.has("fallback")?" -> procedural fallback":" -> skipped");
                     if(!e.has("fallback"))continue;
                     Json f=e["fallback"];f.set("id",Json::string(id));
-                    out.push_back(prepareProcedural(v,f));
+                    out.push_back(prepareProcedural(v,f));tick(1);
                     continue;
                 }
             }
-            out.push_back(prepareProcedural(v,e));
+            out.push_back(prepareProcedural(v,e));tick(1);
         }
+        if(progress)progress->done=progress->total.load();
         return out;
     }
     static void commonSetup(Human& h,const Json& e) {
@@ -261,7 +273,8 @@ struct VividHumans {
         for(std::size_t n=0;n<m.nodes.size();++n){const auto s=vivid::humanBoneSemantic(m.nodes[n].name);if(s=="root"||s.rfind("root.",0)==0)roots.push_back(int(n));}
         return roots;
     }
-    static std::shared_ptr<Package> loadPackage(const std::string& file,const std::string& materialsFile) {
+    static std::shared_ptr<Package> loadPackage(const std::string& file,const std::string& materialsFile,PrepareProgress* progress=nullptr) {
+        auto tick=[progress](int n){if(progress)progress->done+=n;};
         namespace fs=std::filesystem;
         if(!fs::is_regular_file(file))throw std::runtime_error("no file "+file);
         auto pkg=std::make_shared<Package>();
@@ -276,6 +289,7 @@ struct VividHumans {
         if(!pkg->model||pkg->model->vertices.empty())throw std::runtime_error("import failed: "+(warnings.empty()?std::string("no geometry"):warnings.back()));
         auto& m=*pkg->model;
         const double importMs=msSince(tLoad);const auto tAdapt=TClock::now();
+        tick(5);
         pkg->report=vivid::adaptMetaHuman(m);
         if(!materialsFile.empty()&&fs::is_regular_file(materialsFile))pkg->spec=Json::parseFile(materialsFile);
         // Baked package (tools/vivid-dna-import/package_metahuman.cjs: Studio's baker over the companion
@@ -309,6 +323,7 @@ struct VividHumans {
                 return l.find("teeth")!=std::string::npos;},mouth);
         }
         const double adaptMs=msSince(tAdapt);const auto tRig=TClock::now();
+        tick(2);
         pkg->rig=vivid::buildMetaHumanRig(m);                 // reads CPU morph deltas: before upload
         pkg->follow=vivid::HumanRigFollow::build(m);
         pkg->morphs=vivid::MorphBinding::compile(m,vivid::namedMorphRoutes(m));
@@ -316,7 +331,9 @@ struct VividHumans {
         const float height=m.boundsMax.y-m.boundsMin.y;
         pkg->unitScale=height>20?0.01f:1.0f;                   // centimetre exports
         const double rigMs=msSince(tRig);const auto tPrep=TClock::now();
+        tick(1);
         render::prepareModelUpload(m);                          // CPU half of the upload, on the worker
+        tick(2);
         std::fprintf(stderr,"VIVID package timing %s: import (glTF + image decode) %.0f ms, adapt / spec / cards / mouth %.0f ms, rig / morphs %.0f ms, upload prep %.0f ms, %zu images\n",
                      fs::path(file).parent_path().filename().string().c_str(),importMs,adaptMs,rigMs,msSince(tPrep),m.images.size());
         std::fprintf(stderr,"VIVID package %s%s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %d card fringes, %d mouth vertices, %zu nodes, height %.2f m\n",
@@ -488,10 +505,19 @@ struct VividHumans {
     }
     // Streamed humans are prepared and published (a loading screen calls sync(d, true, false) until this holds).
     bool ready() const {return cell.empty()||(!job.valid()&&pending.empty()&&!humans.empty());}
+    // 0..1 for a loading screen: 75 % worker preparation (package units, humans), 25 % publication on the owner
+    // thread (texture slices, pipeline compiles, one human per frame).
     float readiness() const {
         if(cell.empty())return 1;
         const size_t total=std::max<size_t>(1,spec["humans"].size());
-        return std::min(1.0f,(job.valid()?0.0f:0.3f)+0.7f*float(humans.size())/float(total));
+        float prep=job.valid()?0.0f:1.0f;
+        if(job.valid()&&prepProgress&&prepProgress->total>0)prep=std::min(1.0f,float(prepProgress->done)/float(prepProgress->total));
+        float upload=float(humans.size());
+        if(!pending.empty()&&pending.front()->imported&&pending.front()->package&&!pending.front()->package->uploaded){
+            uint64_t bytes=0;for(const auto& img:pending.front()->package->model->images)bytes+=render::ModelUploadSlices::imageBytes(img);
+            if(bytes)upload+=.5f*std::min(1.0f,float(double(pending.front()->package->slices.uploadedBytes)/double(bytes)));
+        } else if(!pending.empty())upload+=.5f;   // uploaded, pipelines compiling
+        return std::min(1.0f,.75f*prep+.25f*std::min(1.0f,upload/float(total)));
     }
     // Follow the streaming cell (frame start, owner thread): `wanted` = the cell is loading or
     // resident; `block` = a settled view (stills, spawn) that must be complete on its first frame.
@@ -500,7 +526,8 @@ struct VividHumans {
         collect(d,false);
         if(wanted) {
             if(humans.empty()&&pending.empty()&&!job.valid()){prepareStart=std::chrono::steady_clock::now();
-                job=std::async(std::launch::async,[v=spec,r=root]{return prepare(v,r);});}
+                prepProgress=std::make_shared<PrepareProgress>();
+                job=std::async(std::launch::async,[v=spec,r=root,p=prepProgress]{return prepare(v,r,p.get());});}
             if(job.valid()&&(block||job.wait_for(std::chrono::seconds(0))==std::future_status::ready)){pending=job.get();
                 prepareMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-prepareStart).count();
                 std::fprintf(stderr,"VIVID: %zu humans prepared on workers in %.0f ms\n",pending.size(),prepareMs);}

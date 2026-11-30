@@ -359,6 +359,16 @@ struct Bench {
         width=int(config.getInt("width",1280));height=int(config.getInt("height",720));
         if(width<64||height<64||width>8192||height>8192)throw std::runtime_error("invalid resolution");
         content.contentRoot=std::filesystem::absolute(options.scene).parent_path().string();
+        {   // Packaged Metal IR libraries (tools/metal/precompile.py --libraries-only): "engine/metal/<sha>.metallib"
+            // resolves under <scene>/engine (or AIVERSE_BENCH_ENGINE_DIR), so no shader compiles from source at
+            // start. Set before the device exists (its pipeline archive is read at creation).
+            std::error_code ec;const char* dir=std::getenv("AIVERSE_BENCH_ENGINE_DIR");
+            const auto engine=dir&&*dir?std::filesystem::path(dir):std::filesystem::path(content.contentRoot)/"engine";
+            if(platform::engineAssetsDir().empty()&&std::filesystem::is_directory(engine/"metal",ec)){
+                platform::setEngineAssetsDir(engine.string());
+                std::fprintf(stderr,"[renderbench] packaged Metal libraries: %s\n",(engine/"metal").string().c_str());
+            }
+        }
         if(!options.captureSequence.empty())std::filesystem::create_directories(options.captureSequence);
         if(!options.videoDir.empty())std::filesystem::create_directories(options.videoDir);
         content.width=float(width);content.height=float(height);content.fbWidth=width;content.fbHeight=height;
@@ -387,7 +397,7 @@ struct Bench {
         StaticDiffuseField diffuseField;
         std::atomic<size_t> baked{0};size_t bakeTotal=1;
         render::ModelUploadSlices slices;bool uploaded=false;
-        int warmPhase=0,warmFrames=0,quietFrames=0;Clock::time_point warmStart;
+        int warmPhase=0,warmFrames=0,quietFrames=0,shadersLeft=0,shadersDone=0,shadersSeen=-1;bool variantsSet=false;Clock::time_point warmStart;
         size_t warmPendingLast=~size_t(0);Clock::time_point warmProgressAt;   // stuck-job detection (no progress)
         gfx::Device::PipelineBuildStats warmStats{};
         double stepMs[16]{};int stepFrames[16]{};
@@ -403,13 +413,18 @@ struct Bench {
     double firstInteractiveSeconds=-1;   // process start .. first walking frame drawn (startup metric)
     bool prewarming=false;     // draw() behind the loading screen: no walking, kept out of the stall histogram
     static constexpr int kInitSteps=8;
-    static float initWeight(int i) { static const float w[kInitSteps]={3,3,4,1,2,1,3,5};return i>=0&&i<kInitSteps?w[i]:1.f; }
+    // Share of each step in the bar: about its wall time on the museum (Mac, first launch, splash-1 run).
+    static float initWeight(int i) { static const float w[kInitSteps]={2,2,6,1,1,1,2,12};return i>=0&&i<kInitSteps?w[i]:1.f; }
     std::string initLabel(int i) const {
         static const char* names[kInitSteps]={"Загрузка сцены · Scene","Экспонаты · Exhibits","Тени · Shadows","Свет · Lighting",
             "Сетка света · Light grid","Залы и коллизии · Halls","Текстуры · Textures","Шейдеры · Shaders"};
         if(i==kInitSteps-1&&initState){
-            if(initState->warmPhase==0)return "Стриминг залов · Streaming the halls";
-            if(initState->warmPhase==1)return "Персонажи · Characters";
+            const auto& st=*initState;
+            if(st.warmPhase==0)return streaming.residentShare()<1.f||st.shadersDone+st.shadersLeft==0?"Стриминг залов · Streaming the halls":
+                "Шейдеры залов · Hall shaders  "+std::to_string(st.shadersDone)+" / "+std::to_string(st.shadersDone+st.shadersLeft);
+            if(st.warmPhase==1)return "Персонажи · Characters";
+            if(st.warmPhase==2)return st.shadersDone+st.shadersLeft>0?"Шейдеры · Shaders  "+std::to_string(st.shadersDone)+" / "+std::to_string(st.shadersDone+st.shadersLeft):"Шейдеры · Shaders";
+            return "Прогрев кадра · First frames";
         }
         if(i>=kInitSteps)return "Готово · Ready";
         return names[std::clamp(i,0,kInitSteps-1)];
@@ -423,9 +438,11 @@ struct Bench {
         case 2:return float(st.baked.load())/float(std::max<size_t>(1,st.bakeTotal));
         case 6:{if(!model||st.uploaded)return st.uploaded?1.f:0.f;uint64_t total=0;for(const auto& img:model->images)total+=render::ModelUploadSlices::imageBytes(img);
                 return total?std::min(.95f,float(double(st.slices.uploadedBytes)/double(total))):0.f;}
-        case 7:{if(st.warmPhase==0)return .45f*streaming.settledShare();
-                if(st.warmPhase==1)return .45f+.25f*vivid.readiness();
-                return .7f+.3f*std::min(1.f,float(st.warmFrames)/40.f);}
+        case 7:{if(st.warmPhase==0)return .05f*streaming.residentShare()+.2f*std::max(streaming.settledShare(),
+                    st.shadersDone+st.shadersLeft>0?float(st.shadersDone)/float(st.shadersDone+st.shadersLeft):0.f);
+                if(st.warmPhase==1)return .25f+.45f*vivid.readiness();
+                if(st.warmPhase==2)return .7f+.2f*(st.shadersDone+st.shadersLeft>0?float(st.shadersDone)/float(st.shadersDone+st.shadersLeft):0.f);
+                return .9f+.1f*std::min(1.f,float(st.warmFrames)/12.f);}
         default:return 0;
         }
     }
@@ -934,25 +951,41 @@ struct Bench {
     // fade shows a converged, hitch-free view: the streaming cells around the spawn (settle() a slice per
     // frame), the VIVID humans of a wanted cell, the pipelines of every resident model, then real frames of
     // the scene (drawn under the screen) until no shader or pipeline is built for 8 frames in a row.
+    // Compiler jobs: finished (every drop of the pending count since the last frame) / finished + pending, for the
+    // "n / N" labels and the bar. New jobs queued meanwhile only grow N.
+    void countShaderJobs(InitState& st) {
+        const auto w=renderer.gpuWarmStats();
+        const int left=int(w.shaderJobs+w.pipelineJobs+w.colorVariants);
+        if(st.shadersSeen>=0&&left<st.shadersSeen)st.shadersDone+=st.shadersSeen-left;
+        st.shadersSeen=left;st.shadersLeft=left;
+    }
     bool warmUp(gfx::Device& d) {
         auto& st=*initState;
         if(!splashWarmUp)return true;
         if(st.warmPhase==0) {
-            {auto scope=stalls.scope("init.settle");if(!streaming.settleStep(d,renderer,walkEye))return false;}
+            bool settled;{auto scope=stalls.scope("init.settle");settled=streaming.settleStep(d,renderer,walkEye);}
+            if(!settled){countShaderJobs(st);return false;}   // resident halls warm their pipelines: counted like the shaders below
             st.warmPhase=1;std::fprintf(stderr,"[init] warm-up: halls around the spawn settled at +%.2f s\n",secondsSinceProcessStart());
         }
-        if(st.warmPhase==1) {
-            if(!vivid.cell.empty()) {
-                const auto* c=streaming.cells.find(vivid.cell);
-                if(c&&c->state!=scene::StreamingCellState::Unloaded&&!vivid.ready()){vivid.sync(d,true,false);return false;}
-            }
-            st.warmPhase=2;st.warmStart=Clock::now();st.warmStats=d.pipelineBuildStats();
-            {   // the pass variants this recipe renders (Luma receivers, SSR surface G-buffer): compiled now, not at first use
+        if(st.warmPhase==1) {   // VIVID humans of a wanted cell: prepared on workers, uploaded and warmed a slice per frame
+            if(!st.variantsSet) {   // the pass variants this recipe renders (Luma receivers, SSR surface G-buffer): compiled
+                st.variantsSet=true;st.warmStart=Clock::now();   // now (humans included), not at first use
                 auto v=renderer.pipelineWarmVariants();
                 if(config.has("luma")&&luma.enabled){v.materialCapture=true;v.surfaceCapture=true;}
                 for(const auto& e:config["postfx"]["effects"].items())if(e.getStr("type")=="screenSpaceReflections"&&e["surfaceGBuffer"].toDouble(0)>0)v.surfaceGBuffer=true;
                 renderer.setPipelineWarmVariants(v);
             }
+            // VividHumans::sync publishes a human only once its pipelines are no longer Pending; nothing draws
+            // under the screen in this phase, so the asynchronous compiler jobs are polled here (without it the
+            // humans waited forever: "Персонажи" hung at 82-89 %).
+            if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();
+            if(!vivid.cell.empty()) {
+                const auto* c=streaming.cells.find(vivid.cell);
+                const bool waiting=c&&c->state!=scene::StreamingCellState::Unloaded&&!vivid.ready();
+                if(waiting&&ms(st.warmStart,Clock::now())<45000){vivid.sync(d,true,false);return false;}
+                if(waiting)std::fprintf(stderr,"[init] warm-up: VIVID humans not ready after 45 s: they publish while walking\n");
+            }
+            st.warmPhase=2;st.warmStart=Clock::now();st.warmStats=d.pipelineBuildStats();
             std::fprintf(stderr,"[init] warm-up: VIVID humans ready at +%.2f s\n",secondsSinceProcessStart());
         }
         if(st.warmPhase==2) {   // pipelines of the resident models (asynchronous compiler jobs)
@@ -963,15 +996,19 @@ struct Bench {
             // that has not moved for 4 s (seen: one job never completing, 2026-11-30) no longer holds the screen.
             const auto ws=renderer.gpuWarmStats();const size_t pendingJobs=ws.shaderJobs+ws.pipelineJobs+ws.colorVariants;
             if(pendingJobs!=st.warmPendingLast){st.warmPendingLast=pendingJobs;st.warmProgressAt=Clock::now();}
+            countShaderJobs(st);
             const bool stalled=ms(st.warmProgressAt,Clock::now())>4000;
             if(pending&&!stalled&&ms(st.warmStart,Clock::now())<20000)return false;
             if(pending)std::fprintf(stderr,"[init] warm-up: pending compiler jobs: %zu shaders, %zu pipelines, %zu colour variants%s\n",
                                     ws.shaderJobs,ws.pipelineJobs,ws.colorVariants,stalled?" (no progress for 4 s)":"");
             std::fprintf(stderr,"[init] warm-up: model pipelines %s at +%.2f s (%.0f ms)\n",pending?"STILL PENDING (20 s limit)":"ready",secondsSinceProcessStart(),ms(st.warmStart,Clock::now()));
-            st.warmPhase=3;st.warmStart=Clock::now();
+            st.warmPhase=3;st.warmStart=Clock::now();st.shadersLeft=0;
         }
         if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();   // advance async compiles
-        prewarming=true;draw(d);prewarming=false;   // a real frame under the loading screen
+        // A real frame under the loading screen; the autopilot holds still (it starts with the first visible frame).
+        const bool autopilot=walk.autopilot;walk.autopilot=false;
+        prewarming=true;draw(d);prewarming=false;
+        walk.autopilot=autopilot;
         ++st.warmFrames;
         const auto now=d.pipelineBuildStats();
         const auto ws=renderer.gpuWarmStats();const size_t pendingJobs=ws.shaderJobs+ws.pipelineJobs+ws.colorVariants;
