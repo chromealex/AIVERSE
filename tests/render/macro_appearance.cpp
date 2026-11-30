@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroAppearance.h"
+#include "engine/render/MacroAnalytic.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -83,5 +84,44 @@ int main(){
         assert(evaluateAppearance(profile,s,b));sum+=b.baseLinear.x;
     }
     assert(std::abs(sum/4096.0-.5)<.025);
+    // The local grain domain must be independent of chart UV, projection
+    // and screen sample. A grain's pigment is constant while its inner
+    // structure becomes visible with a smaller physical footprint.
+    MaterialProfile g;g.mode=MaterialMode::Granular;
+    g.grain.seed=0x789abcdef1234567ULL;
+    g.appearance.strength=1;g.appearance.chroma=.6f;
+    g.appearance.grainMix=1;g.appearance.grainTint=1;
+    g.appearance.firstScaleMetres=.00025f;g.appearance.minScaleMetres=1e-8f;
+    g.appearance.maxOctaves=16;g.appearance.persistence=.9f;
+    AppearanceSample chart;chart.baseLinear={.5f,.5f,.5f};
+    chart.footprintMetres=.01; // chart field is completely filtered
+    AnalyticHit hit;hit.hit=true;hit.visibility=1;
+    hit.cellU=-12;hit.cellV=7;hit.localFootprintMetres=1e-9f;
+    hit.localMetres={.000011f,.000013f};
+    assert(evaluateGrainAppearance(g,chart,hit,a)&&!same(a.baseLinear,chart.baseLinear));
+    auto otherHit=hit;otherHit.localMetres={-.00007f,.00008f};
+    assert(evaluateGrainAppearance(g,chart,otherHit,b)&&same(a.baseLinear,b.baseLinear));
+    otherHit.cellU++;
+    assert(evaluateGrainAppearance(g,chart,otherHit,b)&&!same(a.baseLinear,b.baseLinear));
+    g.appearance.grainTint=0;
+    assert(evaluateGrainAppearance(g,chart,hit,a)&&a.evaluatedBands>0);
+    otherHit=hit;otherHit.localMetres.x+=.000043f;
+    assert(evaluateGrainAppearance(g,chart,otherHit,b)&&!same(a.baseLinear,b.baseLinear));
+    chart.uMetres=1000;chart.vMetres=-2000;
+    assert(evaluateGrainAppearance(g,chart,hit,b)&&near(a.baseLinear,b.baseLinear,1e-6f));
+    otherHit=hit;otherHit.localFootprintMetres=.01f;
+    assert(evaluateGrainAppearance(g,chart,otherHit,b)&&b.evaluatedBands==0&&same(b.baseLinear,chart.baseLinear));
+    otherHit=hit;otherHit.visibility=0;
+    assert(evaluateGrainAppearance(g,chart,otherHit,b)&&same(b.baseLinear,chart.baseLinear));
+    otherHit=hit;otherHit.hit=false;
+    assert(evaluateGrainAppearance(g,chart,otherHit,b)&&same(b.baseLinear,chart.baseLinear));
+    chart.mask=0;
+    assert(evaluateGrainAppearance(g,chart,hit,b)&&same(b.baseLinear,chart.baseLinear));
+    chart.mask=1;
+    otherHit=hit;otherHit.localFootprintMetres=-1;
+    const auto saved=b;
+    assert(!evaluateGrainAppearance(g,chart,otherHit,b)&&same(b.baseLinear,saved.baseLinear));
+    g.appearance.grainMix=0;
+    assert(evaluateGrainAppearance(g,chart,hit,b)&&same(b.baseLinear,chart.baseLinear));
     return 0;
 }
