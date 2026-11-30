@@ -29,6 +29,7 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
     for(uint32_t i=0;i<view->window.plan.count;++i)
         (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,morphCells,colour);
+    if(view->displacement&&!material)return false;
     if(material&&!owner->preparePbr(view,material,origin))return false;
     if(feedback.session&&material&&material->virtualTexture)
         (void)feedback.session->captureNext(*owner,view,material,vp,origin,
@@ -66,6 +67,7 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     // Resolve every resource before registering draws and allowing the
     // caller to suppress fallback tiles. A rejected upload keeps fallback.
     if(!owner->prepareMasked(view,mask))return false;
+    if(view->displacement&&!material)return false;
     if(material&&!owner->preparePbr(view,material,origin,!mask->transition.empty()))return false;
     if(feedback.session&&material&&material->virtualTexture)
         (void)feedback.session->captureNext(*owner,view,material,vp,origin,
