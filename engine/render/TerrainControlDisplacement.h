@@ -146,7 +146,10 @@ inline double pinnedWeight(const GeometryClipmapPlan& plan,uint32_t level,uint32
 // heights, not independently evaluated vertex-material shaders.
 struct GeometryClipmapDisplacement {
     GeometryClipmapPlan plan;
-    TerrainControlPbrLease material;
+    // Geometry cache slots must not pin all near/far/phase atlas slots.
+    // The color callback already retains its material lease; depth needs
+    // only the combined heights. Keep exact material identity weak here.
+    std::weak_ptr<const TerrainControlPbrView> material;
     std::shared_ptr<const TerrainDisplacementAssets> assets;
     int64_t terrainTileSpanCm=0;
     uint64_t observerId=0;
@@ -157,11 +160,12 @@ using GeometryClipmapDisplacementLease=std::shared_ptr<const GeometryClipmapDisp
 
 inline bool geometryClipmapDisplacementCurrent(const GeometryClipmapDisplacementLease& p,
         const GeometryClipmapPlan& plan,uint64_t observerId) {
-    return p&&p->plan==plan&&p->observerId==observerId&&p->material&&p->assets&&
-           p->material->atlas&&p->material->atlas->window.source&&
-           p->material->atlas->window.source->stamp()==p->material->atlas->window.stamp&&
-           p->assets->materialAssets==p->material->assets&&
-           terrainControlPbrMatches(p->material,p->material->renderOrigin,observerId);
+    if(!p||p->plan!=plan||p->observerId!=observerId||!p->assets)return false;
+    const auto material=p->material.lock();
+    return material&&material->atlas&&material->atlas->window.source&&
+           material->atlas->window.source->stamp()==material->atlas->window.stamp&&
+           p->assets->materialAssets==material->assets&&
+           terrainControlPbrMatches(material,material->renderOrigin,observerId);
 }
 inline GeometryClipmapDisplacementLease prepareGeometryClipmapDisplacement(
         const GeometryClipmapPlan& plan,uint64_t observerId,const TerrainControlPbrLease& material,
@@ -178,6 +182,9 @@ inline GeometryClipmapDisplacementLease prepareGeometryClipmapDisplacement(
     const auto& near=material->atlas->window;
     const auto& source=*near.source;
     if(near.stamp!=source.stamp()||!validTerrainDisplacementAssets(*assets,source.palette()))return {};
+    const std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    for(uint32_t level=0;level<plan.count;++level)
+        (void)makeGeometryClipmapDrawUniforms(plan,level,identity,{},0);
     const uint32_t n=4*plan.quarterCells+1;
     const size_t count=size_t(n)*n*plan.count;
     if(count>settings.maxVertices)return {};
