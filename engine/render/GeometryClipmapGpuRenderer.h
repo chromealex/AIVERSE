@@ -52,6 +52,7 @@ public:
     const GeometryClipmapGpuStats& stats() const noexcept {return stats_;}
     bool initialized() const noexcept {return ready_;}
     gfx::PixelFormat colourFormat() const noexcept {return colourFormat_;}
+    const void* sourceIdentity()const noexcept{return sourceIdentity_;}
     bool owns(const GeometryClipmapGpuLease& view) const noexcept {
         if(!view||!ready_)return false;
         return std::any_of(slots_.begin(),slots_.end(),[&](const auto& slot){
@@ -145,7 +146,7 @@ public:
         validateGeometryClipmapHeightPlan(plan,pages.worldLimitCm());
         if(source_ && source_!=&pages)
             throw std::invalid_argument("GeometryClipmap GPU renderer belongs to another world cache");
-        source_=&pages;
+        source_=&pages;sourceIdentity_=pages.sourceIdentity();
         const auto stamp=pages.stamp();
         if(d.warmPipelineColorStatus(colourPipeline_,colourFormat_)!=
            gfx::Device::PipelineColorWarmStatus::Ready)return defer();
@@ -258,7 +259,7 @@ public:
         if(meshCharge_)budget_->retire(meshCharge_,0);
         budget_.reset();meshCharge_=0;lastFence_=0;
         colourPipeline_={};depthPipeline_={};colourShader_={};depthShader_={};
-        vertex_={};index_={};counts_={};source_=nullptr;device_=nullptr;ready_=false;
+        vertex_={};index_={};counts_={};source_=nullptr;sourceIdentity_=nullptr;device_=nullptr;ready_=false;
         stats_={};depthSource_.clear();
         return true;
     }
@@ -270,6 +271,7 @@ private:
     GeometryClipmapSettings settings_;
     gfx::Device* device_=nullptr;
     GeometryClipmapHeightPages* source_=nullptr;
+    const void* sourceIdentity_=nullptr;
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
     gfx::PixelFormat colourFormat_=gfx::PixelFormat::RGBA8;
     gfx::BufferHandle vertex_{};
