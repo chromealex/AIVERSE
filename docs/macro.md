@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 10 grain-local procedural colour in the meshless analytic PBR source; real device/visual acceptance pending.
+Status: Stage 11 continuous normal-relief ray oracle and stable PBR texture gradients; native and visual acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -613,6 +613,37 @@ Stage 4: surface binding (mesh/terrain/planet), asset persistence and ECS-derive
 revision/dirty regions, GRANULAR/TerraWeave/PHYSIS/NEREID/SpectraFX adapters.
 Stage 5: Studio, Inspector, MCP, skill and shader graph/material integration,
 mobile/web fallback, examples, real device captures and performance evidence.
+
+## Stage 11 — continuous normal-derived relief and stable texture footprints
+
+`MacroReliefRay.h` adds `intersectContinuousRelief(profile, tile, ray, out)`:
+the source remains the periodic `NormalHeightTile` baked by the existing normal
+integration or explicit-height importer. Input is a canonical double UV, a unit
+toward-eye direction in metric U/V/N, a physical sample footprint and a bounded
+cell budget. The oracle walks texel-centred bilinear cells and solves the
+quadratic height/ray equation in each cell, selecting the largest positive ray
+parameter before the camera. It returns periodic hit UV and the geometric normal
+derived from the same faded height field, not a second application of normal-map
+slope. Macro1, grazing views and unresolved texels retain the base raster;
+negative-only relief never removes base coverage. Invalid inputs and budget
+exhaustion preserve output and require fallback; at most 4096 cells per call,
+64 by default. No allocation, no mesh, no new texture authority.
+The reference supports normal, normalHeight and granular substrate relief but
+does not combine continuous and grain hits or integrate GPU texture residency.
+Bilinear height is continuous at texel seams; its gradient can change there.
+
+The existing GLSL/MSL granular hit permutation now retains pre-hit chart UV
+derivatives for the procedural chart field, base colour, team mask, normal,
+metallic/roughness, emissive and AO texture lookups. The gradients are widened
+by the hit's conservative local footprint rather than derived from unrelated
+adjacent grain hits. Misses use the original chart derivatives. Injection is
+still all-or-nothing and uses the existing 112-byte U6, texture slots and shader
+fallbacks. No change to ordinary non-MACRO materials.
+
+The continuous height oracle is CPU reference only: a runtime baked-height
+resource owned by the texture pipeline, GPU ray/coverage integration, signed
+recession/silhouette handling, multiple screen samples, STRATA/auxiliary
+parity and device verification remain pending.
 
 ## Verification
 
