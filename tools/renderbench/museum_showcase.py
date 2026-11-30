@@ -1090,7 +1090,10 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                 # (run.command sets it for walk/tour); slow to adapt to the dark, faster back to light.
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
                  "speedDown": 2.2, "compensation": 0.0, "centerWeight": 0.4, "centerRadius": 0.45,
-                 "highlightRejection": 0.3},
+                 "highlightRejection": 0.3,
+                 # Night, the dark room and a hall with its lights off stay dark: above darkEV the eye takes
+                 # only 40 % of each further stop (PRISMA partial dark adaptation).
+                 "darkAdaptation": 0.6, "darkEV": 1.0},
                 # One recipe for both SSR paths: this post pass (floors, sees alpha-blended glass) and the
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
                 # Physically based (owner: "almost every surface is a mirror"): the surface G-buffer gives each

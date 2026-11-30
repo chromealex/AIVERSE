@@ -32,10 +32,10 @@
   },
   {
    "id": "night", "label": "Ночь · Night", "key": 4,
-   "comment": "Moon-level light from above; the LED slots, the point lights and emissive materials (nightGlow) carry the scene.",
+   "comment": "Moon-level light from above; the LED slots, the point lights and emissive materials carry the scene at their own brightness (nightGlow 0: lamps are not brighter at night; eye adaptation is partial, postfx autoExposure darkAdaptation).",
    "sunDirection": [0.3, 0.85, -0.42], "sunColor": [0.55, 0.66, 1.0], "sunIntensity": 0.12,
    "skyColor": [0.025, 0.03, 0.05], "groundColor": [0.01, 0.01, 0.012], "fogColor": [0.04, 0.05, 0.08],
-   "clearColor": [0.01, 0.014, 0.03], "nightGlow": 1.0,
+   "clearColor": [0.01, 0.014, 0.03], "nightGlow": 0.0,
    "physicalSky": {"sunRadiance": 20, "coverage": 0.25},
    "volumetricLight": {"density": 0.03, "tint": [0.7, 0.8, 1.0], "ambient": [0.006, 0.007, 0.01]},
    "dynamicGI": {"sunColor": [0.55, 0.66, 1.0], "sunIntensity": 0.08, "skyColor": [0.1, 0.12, 0.2], "skyIntensity": 0.04}

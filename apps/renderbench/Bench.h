@@ -716,17 +716,22 @@ struct Bench {
     // The VIVID studio rig (HumanStudioLighting) around every resident standing human (busts and figures
     // without a path), scaled by the room's light switch. Busts: the head is known, the rig stands on
     // head - 0.93 x 1.75 m. No shadows: Luma's shadow region is the host's.
-    void publishVividStudioLights() {
+    void publishVividStudioLights(const Camera& camera) {
 #ifdef AIVERSE_BENCH_VIVID
         if(!vividStudio||vivid.humans.empty())return;
+        // Only while the gallery can be seen from near by: the Luma cluster grid encloses every published
+        // source, so far rigs would coarsen the grid of the light corridor for nothing.
+        const render::float3 eye=camera.eye();
         float level=1;
         if(!vividStudioSwitch.empty())for(const auto& sw:switches.items)if(sw.id==vividStudioSwitch)level=WalkSwitches::shaped(sw.level);
         if(level<=0)return;
         constexpr float kHeight=1.75f;
-        uint32_t index=0;
+        uint32_t human=0;
         for(const auto& h:vivid.humans){
+            uint32_t index=4*human++;   // stable Luma keys per person (namespace << 32 | human * 4 + light)
             if(h->walker)continue;
             const render::float3 foot=(h->figure||h->imported)?h->standOn:h->head-render::float3{0,.93f*kHeight,0};
+            {const render::float3 d=foot-eye;if(dot(d,d)>30.f*30.f)continue;}
             const auto rig=vivid::humanStudioPointLights(*vividStudio,foot,kHeight,h->yaw);
             for(const auto& r:rig){
                 LumaLight l;l.key=(uint64_t(kVividStudioNamespace)<<32)|uint64_t(index++);
@@ -740,7 +745,7 @@ struct Bench {
     void publishMovingLights(gfx::Device& d,const Camera& camera,float seconds) {
         if(!movingLightTotal())return;   // Luma fallback (GL): glows only, no light
         movingFrame.clear();movingHalos.clear();
-        publishVividStudioLights();
+        publishVividStudioLights(camera);
         if(movingLights.count()){
         float level=1;
         if(!movingLights.switchId.empty())
