@@ -152,6 +152,7 @@ struct VividHumans {
     FrameStalls* stalls=nullptr;
     gfx::Device* device=nullptr;
     render::Renderer3D* renderer=nullptr;    // set: pipelines warmed asynchronously before a human is first drawn
+    std::chrono::steady_clock::time_point warmSince{};   // warm-up start of the human waiting to be published
     std::chrono::steady_clock::time_point prepareStart{};
     double prepareMs=0;                      // worker preparation (package load + looks), request .. ready
     Json audit=Json::array();
@@ -517,12 +518,17 @@ struct VividHumans {
                 // compiled them synchronously (seconds of one frame). Blocking (stills) keeps the old path.
                 if(renderer&&!block&&h->imported) {
                     if(!h->package->uploaded){if(!render::uploadModel(d,*h->package->model))throw std::runtime_error("vivid "+h->id+": upload failed");h->package->uploaded=true;}
+                    // The asynchronous shader jobs advance only when polled; bounded: after 10 s the human is
+                    // published anyway (its remaining programs compile at first draw, as before).
+                    if(renderer->hasPendingModelPipelineJobs())(void)renderer->pollPendingModelPipelineJobs();
+                    if(warmSince==std::chrono::steady_clock::time_point{})warmSince=std::chrono::steady_clock::now();
                     const auto status=renderer->warmModelPipelinesChecked(h->drawModel(),&h->materials);
-                    if(status==render::Renderer3D::PipelineWarmStatus::Pending){
+                    if(status==render::Renderer3D::PipelineWarmStatus::Pending&&std::chrono::steady_clock::now()-warmSince<std::chrono::seconds(10)){
                         if(stalls)stalls->add("vivid.warm",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count(),h->id+" pipelines compiling");
                         break;
                     }
                 }
+                warmSince={};
                 Prepared one;one.push_back(std::move(h));pending.erase(pending.begin());
                 const std::string id=one.front()->id;
                 publish(d,std::move(one));
