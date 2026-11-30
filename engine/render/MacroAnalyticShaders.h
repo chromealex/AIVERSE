@@ -63,6 +63,10 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     if(dot(N,normal)<0.995)return result;
     vec3 toward=eye-position;
     float maxRay=1e6;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    // The substrate limit is expressed in metres; the grain ray is in cells.
+    maxRay=1e6/grain.x;
+#endif
     if(view.w>0.5)toward=view.xyz;
     else {
         float distance=length(toward);
@@ -261,6 +265,10 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     if(dot(N,normal)<0.995f)return result;
     float3 toward=eye-position;
     float maxRay=1e6f;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+    // The substrate limit is expressed in metres; the grain ray is in cells.
+    maxRay=1e6f/grain.x;
+#endif
     if(view.w>0.5f)toward=view.xyz;
     else {
         float distance=length(toward);
