@@ -116,17 +116,23 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     std::vector<ScreenResolvedPixel> expected(pixels);
     for(uint32_t p=0;p<pixels;++p)for(uint32_t i=0;i<n;++i){
         auto& s=input[size_t(p)*n+i];
+        uint64_t id=0;assert(screenPixelSampleId(grid,first+p,i,id));
+        s.sites[0]=s.sites[1]=uint32_t(id);
+        s.sites[2]=resolveSiteStamped|resolveSiteBaseEligible;
         s.depths[0]=.6f;s.depths[1]=.4f;s.depths[2]=s.depths[3]=1.f;
         s.baseColor[0]=2.f;s.baseColor[3]=1.f;s.candidateColor[1]=4.f;s.candidateColor[3]=1.f;
         s.owners[0]=s.owners[2]=42;s.owners[1]=s.owners[3]=9;
         if((p+i)%5==0)s.owners[3]=10; // stale
         if((p+i)%7==0)s.depths[1]=.8f; // occluded
-        if((p+i)%11==0){s.owners[0]=s.owners[1]=0;s.depths[0]=1.f;s.baseColor[0]=0.f;}
+        if((p+i)%11==0){s.owners[0]=s.owners[1]=0;s.depths[0]=1.f;s.baseColor[0]=0.f;s.sites[2]=resolveSiteStamped;}
+        if((p+i)%13==0)s.sites[1]^=1u; // wrong candidate ray
+        if((p+i)%17==0)s.sites[2]&=~resolveSiteBaseEligible;
+        if(p==pixels-2&&i==0)s.sites[0]^=1u; // wrong base ray
         if(p==pixels-1&&i==n-1)s.depths[2]=0.f; // incomplete pixel
     }
     for(uint32_t p=0;p<pixels;++p){
-        const bool ok=resolveScreenPixel(std::span<const ScreenResolveSample>(input.data()+size_t(p)*n,n),expected[p]);
-        assert(ok==(p!=pixels-1));
+        const bool ok=resolveScreenPixelAt(grid,first+p,std::span<const ScreenResolveSample>(input.data()+size_t(p)*n,n),expected[p]);
+        assert(ok==(p<pixels-2));
     }
     gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;
     desc.size=input.size()*sizeof(input[0]);desc.data=input.data();desc.label="MACRO resolve parity samples";
