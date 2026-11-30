@@ -53,7 +53,16 @@ signed height. Points are ephemeral evaluations, not grain identities.
 The virtual grain hierarchy is optional local physical refinement, not a
 fixed maximum on screen sampling. Keep the two budgets independent.
 
-Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen and the skill catalog check before claiming a verified CPU
+MacroGpuScreen.h adds a Metal/Vulkan RHI compute evaluator for borrowed
+visible-surface batches, not a renderer visibility pass. Link AIVERSE::macro_gpu.
+Use GpuScreenEvaluator with a valid device generation lease, real frame fence,
+bounded input/output Storage buffers and a shared view budget. The renderer
+must supply sampled normal/height, UV, tangent frame and frontmost base hit.
+No full-resolution point allocation, no CPU readback for production, no
+separate Model. Zero tier preserves base coverage; encoded work is not
+proof of GPU completion or a visible draw.
+
+Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
 Mac builds. Record exact SHA, checks and limitations in a separate handoff.
