@@ -5,12 +5,17 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage1.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage2.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
     "docs/terrain/geometry-clipmap.md",
     "engine/render/GeometryClipmap.h",
+    "engine/render/GeometryClipmapHeightCache.h",
+    "engine/render/GeometryClipmapHeightRhi.h",
+    "engine/world/TerraWeaveClipmapHeightSource.h",
     "skills/world/aiverse-terraweave/SKILL.md",
+    "tests/geometry_clipmap_height_test.cpp",
     "tests/geometry_clipmap_test.cpp"
   ],
   "traits": {
@@ -22,22 +27,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1 topology and camera-plan source committed; revisioned GPU height cache, runtime draw, hybrid selection and authoring are pending.",
+      "note": "Stage 2 height page cache, toroidal update planning, Earthworks and RHI upload adapters authored. Runtime resource owner, shader draw, hybrid backend and material control maps pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Stage 1 uses separate presentation descriptors; TerraWeave/Earthworks remains authoritative. Runtime ownership and resource lifetime integration not yet verified.",
+      "note": "One Earthworks source, world page cache shared across observers, per-observer atlas; runtime resource lifetime and fallback integration unverified.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "GeometryClipmapTemplates and planGeometryClipmap authored; native compilation and engine integration pending.",
+      "note": "Stage 1 and 2 native C++ API authored; compilation and runtime not run.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing aiverse-terraweave skill extended; catalog check not run.",
+      "note": "Existing TerraWeave skill extended through stage 2; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -67,17 +72,17 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Fixed-capacity camera plan and reusable topology implemented; no frame time, draw, memory or GPU measurements.",
+      "note": "Bounded cache and incremental upload planning authored. Default atlas payload 135200 bytes calculated; no measured CPU or GPU performance.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Portable C++ source only; all native builds and RHI platforms unverified.",
+      "note": "Portable RHI array descriptor and checked updates authored; all backend GPU checks NOT RUN.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "No new dependencies in stage 1; full feature dependency verification pending.",
+      "note": "No new third-party dependencies; actual build NOT RUN.",
       "evidence": []
     },
     "headless": {
@@ -92,17 +97,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Independent JS topology check passed 25 variants; actual C++ compilation, CTest, native acceptance and evidence collector NOT RUN.",
+      "note": "Independent JS checks passed 25 topology variants and 60 toroidal mirror cases. C++ build and CTest NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 1 handoff committed; subsequent stages pending.",
+      "note": "Stage 1 and 2 handoffs committed; full feature pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 1 API and seam contract documented; complete feature docs pending.",
+      "note": "Stage 1/2 native API, ownership and fallback documented; full feature pending.",
       "evidence": []
     },
     "publishing": {
