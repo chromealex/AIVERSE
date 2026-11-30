@@ -1483,3 +1483,26 @@ Do not block the GPU per camera move or alter ECS/collision residency.
 See docs/terrain/geometry-clipmap.md for the precise contract. CPU CTest
 `geometry_clipmap_height` authored, NOT RUN; shader draw, GPU resource
 owner, material control maps and acceptance remain pending.
+
+## Geometry clipmap GPU presentation (stage 3a)
+
+Use `GeometryClipmapGpuRenderer` from engine/render/GeometryClipmapGpuRenderer.h.
+One world/configuration owner shares immutable lattice and index buffers
+across cameras. Initialize and prepare before passes inside a recording GPU
+frame. Use a stable nonzero observer ID and the existing Earthworks page
+cache. Keep the returned immutable lease for every draw/capture; do not
+mutate or free its atlas independently. The bounded owner uses actual
+Device GPU fences plus CPU lease lifetime and the shared allocation budget.
+On a deferred or failed prepare keep the established terrain fallback.
+Never wait on the GPU per frame.
+
+`GeometryClipmapDrawData.h` defines integer X/Z rebasing and spatial
+parent-triangle morph uniforms; both colour/depth vertex paths share these.
+`GeometryClipmapRenderer3DBridge.h` submits diagnostic opaque and sun
+depth callbacks only, with the correct pass format and origin. This is not
+a production replacement: PBR/shadow receiving, other pass parity, temporal
+transitions, hybrid coverage, Caverns exclusions and native visual tests
+are still pending. Shutdown only between frames after callbacks/captures
+release their leases and GPU work completes. See docs/terrain/geometry-clipmap.md.
+Mock CTest geometry_clipmap_gpu_contract authored, NOT RUN; independent
+JS seam oracle is not actual GPU evidence.
