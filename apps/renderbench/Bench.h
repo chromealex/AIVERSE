@@ -1475,7 +1475,7 @@ struct Bench {
         {auto s=stalls.scope("scene.submit/streaming");
         streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);}
 #ifdef AIVERSE_BENCH_TERRA
-        {auto s=stalls.scope("scene.submit/terra");if(terra.visibleFrom(camera.eye()))terra.draw(renderer);}
+        {auto s=stalls.scope("scene.submit/terra");terra.draw(renderer,terra.visibleFrom(camera.eye()));}
 #endif
         water.draw(renderer);
 #ifdef AIVERSE_BENCH_RANGE

@@ -56,6 +56,12 @@ struct BenchTerra {
     struct Tile { std::unique_ptr<render::Model> model; render::mat4 world; bool uploaded = false; };
     std::future<std::vector<Tile>> tilesJob;
     std::vector<Tile> tiles;
+    // Traced sun shadows over the landscape (Renderer3D height field, trace tier): ground + a forest canopy layer,
+    // so ranges shade the valleys and the forest has crown volume and ground shadows far past the sun shadow map.
+    struct Field { std::vector<uint8_t> rgba; int size = 0; float half = 0, hmin = 0, hrange = 0; };
+    std::future<Field> fieldJob;
+    gfx::TextureHandle fieldTex;
+    render::HeightField field;
     size_t tilesUploaded = 0;
     // Interiors the landscape cannot be seen from: nothing of it is submitted (main view, shadows, mirrors) while
     // the eye is inside one (walls of a building, enclosed rooms). The host adds its own enclosed boxes.
@@ -140,6 +146,11 @@ struct BenchTerra {
             if(cellM < 64 || cellM > 4096 || extentM < cellM || extentM / cellM > 16 || (res - 1) < 8 || ((res - 1) & (res - 2)) || res > 129)
                 throw std::runtime_error("terra.terrainTiles: cellM 64..4096, extentM/cellM <= 16, resolution 2^k+1 <= 129");
             tilesJob = std::async(std::launch::async, [land, cellM, res, extentM] { return bakeTiles(*land, cellM, res, extentM); });
+            std::vector<terraweave::RectCm> clear;
+            for(const auto& e : t["terraweaveForest"]["exclusions"].items())
+                clear.push_back({e[0].integer(), e[1].integer(), e[2].integer(), e[3].integer()});
+            const float canopy = float(t["canopyShadow"]["heightM"].toDouble(11.0)), reach = float(t["canopyShadow"]["radiusM"].toDouble(560.0));
+            fieldJob = std::async(std::launch::async, [land, extentM, clear, canopy, reach] { return bakeField(*land, extentM, clear, canopy, reach); });
             enabled = true;
         }
         enabled = enabled || forest || horizon;
@@ -167,6 +178,17 @@ struct BenchTerra {
             if(!render::uploadModel(d, *groundSource)) throw std::runtime_error("terra: ground material upload failed");
             groundUploaded = true;
         }
+        if(fieldJob.valid() && fieldJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            const auto f = fieldJob.get();
+            gfx::TextureDesc td; td.width = td.height = f.size; td.format = gfx::PixelFormat::RGBA8; td.filter = gfx::Filter::Linear;
+            td.data = f.rgba.data(); td.label = "terra height field";
+            fieldTex = d.createTexture(td);
+            if(fieldTex.valid()) {
+                field.tex = fieldTex; field.originX = field.originZ = -f.half; field.extentX = field.extentZ = 2 * f.half;
+                field.heightMin = f.hmin; field.heightRange = f.hrange;
+                std::fprintf(stderr, "[terra] traced shadow height field %dx%d over %.0f m\n", f.size, f.size, 2 * f.half);
+            }
+        }
         for(int budget = 6; budget > 0 && tilesUploaded < tiles.size(); --budget) {   // ~6 tiles of 16k vertices a frame
             auto& t = tiles[tilesUploaded++];
             if(groundSource) borrowGround(*t.model);
@@ -187,8 +209,14 @@ struct BenchTerra {
         }
     }
 
-    void draw(render::Renderer3D& r) const {
+    // landscape = false (eye inside an interior): only the traced-shadow height field is bound.
+    void draw(render::Renderer3D& r, bool landscape = true) const {
         if(!enabled) return;
+        if(field.tex.valid()) {   // also from inside (oculus, terrace): the ranges shade the landscape everywhere
+            r.setHeightField(field);
+            r.lighting.terrainShadowDistance = 2400.0f; r.lighting.terrainShadowSoftness = 0.02f;
+        }
+        if(!landscape) return;
         for(const auto& t : tiles) if(t.uploaded) { render::ModelDraw md; md.model = t.model.get(); md.world = t.world; r.drawModel(md); }
         if(forest && forestUploaded) forest->submit(r, {});
         if(horizon && horizon->ready()) horizon->submit(r, {});
@@ -198,6 +226,9 @@ struct BenchTerra {
         if(forest) { forest->shutdownAsync(); if(forestUploaded) forest->releaseModels(d); }
         if(horizon) horizon->shutdown(d);
         if(tilesJob.valid()) tilesJob.wait();
+        if(fieldJob.valid()) fieldJob.wait();
+        if(fieldTex.valid()) d.destroyTexture(fieldTex);
+        fieldTex = {}; field = {};
         for(auto& t : tiles) if(t.uploaded) render::releaseModel(d, *t.model);
         tiles.clear(); tilesUploaded = 0;
         if(groundSource && groundUploaded) render::releaseModel(d, *groundSource);
@@ -320,6 +351,45 @@ private:
         for(auto& t : pool) t.join();
         out.erase(std::remove_if(out.begin(), out.end(), [](const Tile& t) { return !t.model; }), out.end());
         return out;
+    }
+    static Field bakeField(const Land& land, int extentM, const std::vector<terraweave::RectCm>& clear, float canopy, float reach) {
+        Field f; f.size = 2048; f.half = float(extentM);
+        const float step = 2 * f.half / f.size;
+        std::vector<float> h(size_t(f.size) * f.size);
+        auto hash = [](int64_t a, int64_t b) { uint64_t x = uint64_t(a) * 0x9E3779B97F4A7C15ULL ^ uint64_t(b) * 0xC2B2AE3D27D4EB4FULL;
+                                               x ^= x >> 29; x *= 0xBF58476D1CE4E5B9ULL; x ^= x >> 32; return float(x & 0xffff) / 65535.0f; };
+        std::atomic<int> row{0};
+        auto work = [&] {
+            for(int j; (j = row.fetch_add(1)) < f.size;)
+                for(int i = 0; i < f.size; ++i) {
+                    const float x = -f.half + (i + 0.5f) * step, z = -f.half + (j + 0.5f) * step;
+                    const int64_t xc = int64_t(x * 100), zc = int64_t(z * 100);
+                    const float g = float(land.heightCm(xc, zc)) * 0.01f;
+                    float c = 0;
+                    const float r = std::hypot(x, z);
+                    bool open = r > reach;
+                    for(const auto& e : clear) if(xc >= e.minX && xc < e.maxX && zc >= e.minZ && zc < e.maxZ) open = true;
+                    if(!open && g < 600.0f) {   // forest below the tree line: an uneven crown surface
+                        const float dx = float(land.heightCm(xc + 300, zc) - land.heightCm(xc - 300, zc)) / 600.0f;
+                        const float dz = float(land.heightCm(xc, zc + 300) - land.heightCm(xc, zc - 300)) / 600.0f;
+                        if(std::sqrt(dx * dx + dz * dz) < 0.7f)
+                            c = canopy * (0.55f + 0.45f * hash(xc / 500, zc / 500)) * std::clamp((reach - r) / 40.0f, 0.0f, 1.0f);
+                    }
+                    h[size_t(j) * f.size + i] = g + c;
+                }
+        };
+        std::vector<std::thread> pool;
+        for(unsigned k = 1; k < std::max(2u, std::min(8u, std::thread::hardware_concurrency())); ++k) pool.emplace_back(work);
+        work();
+        for(auto& t : pool) t.join();
+        f.hmin = *std::min_element(h.begin(), h.end()) - 1.0f;
+        f.hrange = *std::max_element(h.begin(), h.end()) - f.hmin + 1.0f;
+        f.rgba.resize(h.size() * 4);
+        for(size_t k = 0; k < h.size(); ++k) {
+            const uint32_t q = uint32_t(std::clamp((h[k] - f.hmin) / f.hrange, 0.0f, 1.0f) * 65535.0f + 0.5f);
+            f.rgba[k * 4] = uint8_t(q >> 8); f.rgba[k * 4 + 1] = uint8_t(q & 255); f.rgba[k * 4 + 2] = 0; f.rgba[k * 4 + 3] = 255;
+        }
+        return f;
     }
     // makeEarthworksTerrainModel emits three vertices per triangle (the collision triangles); share one vertex per
     // grid point (16.6k instead of 98k for a 129 patch). appendTerrainPatchLods maps vertices to the same grid.
