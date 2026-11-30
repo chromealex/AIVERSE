@@ -1,0 +1,110 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "engine/render/MacroAppearanceShaders.h"
+#include "engine/render/GpuMaterialState.h"
+#include "engine/render/ModelShaders.h"
+#include "engine/render/SurfaceGBuffer.h"
+#if defined(AIVERSE_MACRO_GLSLANG)
+#include "glslang/Public/ShaderLang.h"
+#include "glslang/Public/ResourceLimits.h"
+#include "engine/gfx/ColorSpace.h"
+#include "engine/gfx/vulkan/VkShaderCompiler.h"
+#endif
+#include <cassert>
+#include <cstdio>
+#include <string>
+
+using namespace aiverse;
+using namespace aiverse::render;
+using namespace aiverse::render::macro;
+
+#if defined(AIVERSE_MACRO_GLSLANG)
+static bool compileFragment(const std::string& source,int version,EProfile profile){
+    glslang::TShader shader(EShLangFragment);
+    const char* text=source.c_str();shader.setStrings(&text,1);
+    const bool ok=shader.parse(GetDefaultResources(),version,profile,false,true,EShMsgDefault);
+    if(!ok)std::fprintf(stderr,"%s\n",shader.getInfoLog());
+    return ok;
+}
+#endif
+
+int main(){
+    MaterialProfile p;p.mode=MaterialMode::Normal;
+    AppearanceGpuParams params;
+    assert(!packAppearanceGpu(p,0,params));
+    p.appearance.strength=.6f;p.appearance.chroma=.3f;p.appearance.persistence=.5f;
+    p.appearance.firstScaleMetres=.004f;p.appearance.minScaleMetres=.001f;
+    p.appearance.maxOctaves=16;p.grain.seed=0x9abcdeff12345678ULL;
+    assert(packAppearanceGpu(p,0,params));
+    assert(params.keys[1]==3&&params.keys[2]==3&&params.detail[3]==1.75f);
+    assert(params.keys[0]==appearanceSeed(p.grain.seed,0));
+    AppearanceGpuParams other;
+    assert(packAppearanceGpu(p,1,other)&&other.keys[0]!=params.keys[0]);
+    assert(equivalentAppearance(p,p));
+    auto q=p;q.grain.seed++;
+    assert(!equivalentAppearance(p,q));
+
+    // No collision between authored procedural material and an ordinary
+    // material, and no blending of different procedural profile uniforms.
+    Model model;Material a,b;
+    assert(equivalentGpuMaterial(model,a,model,b));
+    const auto legacy=gpuMaterialStateHash(model,a);
+    a.macro=p;
+    assert(!equivalentGpuMaterial(model,a,model,b));
+    assert(gpuMaterialStateHash(model,a)!=legacy);
+    b.macro=p;
+    assert(equivalentGpuMaterial(model,a,model,b));
+    assert(gpuMaterialStateHash(model,a)==gpuMaterialStateHash(model,b));
+    b.macro=q;
+    assert(!equivalentGpuMaterial(model,a,model,b));
+    assert(!equivalentGpuIcbPbrPipelineMaterial(a,a));
+    a.macro.appearance.strength=0;b.macro={};
+    assert(equivalentGpuMaterial(model,a,model,b));
+    assert(gpuMaterialStateHash(model,a)==legacy);
+
+    const std::string source=shaders::kModelFS,metal=shaders::kModelMSL;
+    std::string fs=source,msl=metal;
+    assert(injectAppearanceShaders(fs,msl));
+    assert(fs.find("uniform U6 {")!=std::string::npos);
+    assert(msl.find("constant MacroAppearanceU& macroAppearance [[buffer(7)]]")!=std::string::npos);
+    assert(fs.find("base.rgb = macroRefineAlbedo(")<fs.find("base.rgb *= v_tint.rgb;"));
+    assert(msl.find("base.rgb = macroRefineAlbedo(")<msl.find("base.rgb *= in.tint.rgb;"));
+    assert(fs.find("macroRefineAlbedo")!=std::string::npos&&msl.find("macroRefineAlbedo")!=std::string::npos);
+    auto again=fs,againMetal=msl;
+    assert(!injectAppearanceShaders(again,againMetal)&&again==fs&&againMetal==msl);
+    std::string broken=source,brokenMetal="invalid";
+    assert(!injectAppearanceShaders(broken,brokenMetal)&&broken==source&&brokenMetal=="invalid");
+    assert(std::string(shaders::kModelFS)==source&&std::string(shaders::kModelMSL)==metal);
+
+#if defined(AIVERSE_MACRO_GLSLANG)
+    glslang::InitializeProcess();
+#endif
+    for(int qLevel:{1,2})for(int inst:{1,8})for(int mrt:{0,1,2}){
+        const std::string defs="#define AIVERSE_INST "+std::to_string(inst)+
+            "\n#define AIVERSE_Q "+std::to_string(qLevel)+"\n#define NORMALMAP 1\n";
+        std::string fragment=defs+source,mslBody=defs+metal;
+        assert(injectAppearanceShaders(fragment,mslBody));
+        if(mrt){
+            assert(gbuffer::injectModelGlsl(fragment)&&gbuffer::injectModelMsl(mslBody));
+            if(mrt==2)assert(gbuffer::injectSpecularGlsl(fragment)&&gbuffer::injectSpecularMsl(mslBody));
+        }
+#if defined(AIVERSE_MACRO_GLSLANG)
+        const auto vertex=defs+shaders::kModelVS;
+        assert(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
+                               gfx::colorShaderPrefix(mrt!=0,false)+fragment,300,EEsProfile));
+        assert(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(mrt!=0,false)+fragment,330,ECoreProfile));
+        gfx::vk::SpirvProgram spv;
+        const bool ok=gfx::vk::compileProgram(vertex,fragment,mrt!=0,spv);
+        if(!ok)std::fprintf(stderr,"%s\n",spv.error.c_str());
+        assert(ok);
+#endif
+    }
+#if defined(AIVERSE_MACRO_GLSLANG)
+    glslang::FinalizeProcess();
+    std::puts("MACRO appearance GLSL ES/GL33/Vulkan shader compile fixtures completed");
+#else
+    std::puts("MACRO appearance shader source/ABI checks only; no GLSL compiler linked");
+#endif
+    return 0;
+}
