@@ -12,6 +12,7 @@
 #include "Model.h"
 #include "LightmapUv.h"
 #include "Subsurface.h"
+#include "MacroMaterial.h"
 #include "../data/Json.h"
 
 #include <algorithm>
@@ -402,6 +403,34 @@ private:
         m.subsurface = s;
     }
 
+    // Optional engine material extras. Bad metadata must preserve ordinary PBR.
+    void loadMacro(const Json& j,Material& m) {
+        const auto& extra=j["extras"]["aiverseMacro"];
+        if(extra.isNull())return;
+        int heightImage=-1;
+        if(extra.getStr("mode")=="normalHeight") {
+            const auto& info=extra["heightTexture"];
+            const double index=info["index"].toDouble(-1);
+            const auto& coord=info["texCoord"];
+            if(info.isObject()&&info["index"].isNumber()&&std::isfinite(index)&&
+               index>=0&&index<double(texMap_.size())&&index==std::floor(index)&&
+               (!info.has("texCoord")||(coord.isNumber()&&coord.toDouble(-1)==0))&&
+               !info.has("extensions"))
+                heightImage=texMap_[size_t(index)];
+        }
+        macro::MaterialProfile profile;
+        std::string error;
+        if(!macro::parseMaterialProfile(extra,heightImage,profile,&error)){
+            warn("material '"+m.name+"': "+error+"; retaining ordinary material");
+            return;
+        }
+        if(profile.mode!=macro::MaterialMode::Off&&m.normalTex<0){
+            warn("material '"+m.name+"': MACRO requires a normal texture; retaining ordinary material");
+            return;
+        }
+        m.macro=profile;
+    }
+
     void loadMaterials() {
         const auto& mats = doc_["materials"].items();
         for (size_t i = 0; i < mats.size(); ++i) {
@@ -464,6 +493,7 @@ private:
                 m.roughness = 1.0f - float(num(sg["glossinessFactor"], 1));
                 if (sg.has("specularGlossinessTexture")) warn("material '" + m.name + "': specular-glossiness texture approximated by factors");
             }
+            loadMacro(j,m);
             model_->materials.push_back(m);
         }
     }
