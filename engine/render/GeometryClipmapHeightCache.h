@@ -57,8 +57,10 @@ class GeometryClipmapHeightPages {
 public:
     using Sampler=std::function<int32_t(int64_t,int64_t)>;
     explicit GeometryClipmapHeightPages(Sampler sample, size_t maxPages=4096,
-                                       int64_t worldLimitCm=kGeometryClipmapLimitCm)
-        : sample_(std::move(sample)), capacity_(maxPages), worldLimit_(worldLimitCm) {
+                                       int64_t worldLimitCm=kGeometryClipmapLimitCm,
+                                       const void* sourceIdentity=nullptr)
+        : sample_(std::move(sample)), capacity_(maxPages), worldLimit_(worldLimitCm),
+          sourceIdentity_(sourceIdentity) {
         if(!sample_ || !capacity_ || capacity_>16384 ||
            worldLimit_<=0 || worldLimit_>kGeometryClipmapLimitCm)
             throw std::invalid_argument("GeometryClipmap height cache configuration");
@@ -123,6 +125,8 @@ public:
     size_t residentPages() const noexcept {return pages_.size();}
     size_t capacity() const noexcept {return capacity_;}
     int64_t worldLimitCm() const noexcept {return worldLimit_;}
+    // Non-owning process-local identity; never serialized or dereferenced here.
+    const void* sourceIdentity() const noexcept {return sourceIdentity_;}
 
     int32_t sampleCm(int64_t spacing,int64_t x,int64_t z) {
         (void)stamp();
@@ -158,6 +162,7 @@ private:
     Sampler sample_;
     size_t capacity_;
     int64_t worldLimit_;
+    const void* sourceIdentity_=nullptr;
     std::optional<GeometryClipmapHeightStamp> stamp_,previous_;
     std::vector<GeometryClipmapHeightRect> dirty_;
     std::list<Key> lru_;
