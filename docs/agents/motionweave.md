@@ -514,3 +514,16 @@ a separate committed handoff with SHA, executed tests, risks, and next step.
 ## MotionWeave + VIVID combined Studio checkpoint (2026-11-20)
 
 Integration branch `integration/motionweave-studio-facial-stage184`; durable status: `docs/agent-handoffs/motionweave-vivid-integration-2026-11-20.md`. Code `4a719af8c1c5a97b381c768155e28fd858877903` closes Studio facial preview shared-owner adoption: ModelAssetProvider takePrepared/publishPrepared allows pre-GPU rig validation; one Animator, async CPU import, frame ModelReadLease, renderer cache invalidation and fenced retirement. Keep project texture caches isolated and stale CPU revisions unpublished. Do not regress to direct per-bind upload/release or claim all backend/visual parity from scoped Metal tests. User requires all builds/logs/artifacts on `/Volumes/KINGSTON/AIVERSE-builds/motionweave-vivid/`. See Studio handoff 84 and actual passing commands in the joint log.
+
+## MotionWeave captured walk — loops, stance data, run-time stance lock (2026-11-30, branch `museum/mh-full`)
+
+- `retargetBvhWalkCycle` finds the single gait period first; `BvhWalkCycleOptions::cycles` (1..4) then
+  closes the loop on that many whole cycles (±10 %), never on a half step; too short a capture throws.
+  `humanMocapWalk` asks for 2 cycles and falls back to 1. Stance detection uses a ±`stanceWindowSeconds`
+  velocity window, joins planted runs split by short gaps and smooths the weights (CMU 120 Hz marker
+  noise made the stance flicker and the baked lock re-anchor mid-stance).
+- Results carry `stance[2]` / `keyTime` (and `HumanMocapWalk::legs`). `BvhWalkStanceLock` is the run-time
+  adapter for hosts that turn the root along a path: it holds planted ankles in world space with the existing
+  `solveTwoBoneIK`, correction capped by `maxOffset`. It is not a second contact solver: graph-driven
+  characters keep using `AnimationContacts`.
+- Handoff with measurements: `docs/handoffs/museum-mh-full-2026-11-30.md` (stage B).

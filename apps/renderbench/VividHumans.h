@@ -41,6 +41,7 @@
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/character/vivid/MorphBinding.h"
 #include "engine/character/vivid/HumanAppearance.h"
+#include "engine/character/vivid/HumanImport.h"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -50,6 +51,7 @@
 #include "engine/render/ModelUploadSlices.h"
 #include "FrameStalls.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <chrono>
 #include <cstdio>
@@ -89,6 +91,7 @@ struct VividHumans {
         vivid::HumanRigFollow follow;              // outfit / face rigs follow the body rig every frame
         std::vector<int> roots;                    // semantic roots: the path carries their travel
         float unitScale=1;                         // model units -> metres
+        bool baked=false;                          // offline package step ran (manifest.json + appearance.json)
         bool uploaded=false;
         render::ModelUploadSlices slices;          // owner: texture upload spread over frames before uploadModel
     };
@@ -115,6 +118,11 @@ struct VividHumans {
         std::vector<render::float3> path;std::vector<float> along;
         float floorY=0,speed=1.2f,offset=0,lapLength=0;std::vector<Stop> stops;
         float strideMeters=1.3f;                   // walk clip travel per cycle: the clip phase follows the distance walked
+        // Captured walk: planted-foot weights of the reference rig's legs; the stance lock holds those feet
+        // in world space while the path turns (render::BvhWalkStanceLock, MotionWeave's two-bone IK).
+        std::array<std::vector<float>,2> stance;float stanceKey=0;
+        std::array<render::BvhWalkLeg,2> walkLegs;
+        render::BvhWalkStanceLock stanceLock;
         std::string sceneRoot;
         render::float3 head{0,0,0},standOn{0,0,0};float yaw=0;
         const render::Model& drawModel() const {return imported?*package->model:*asset.head;}
@@ -210,11 +218,12 @@ struct VividHumans {
                 render::BvhWalkCycleOptions options;options.name="mocap:"+file.filename().string();
                 const auto walkClip=vivid::humanMocapWalk(m,motion,options);
                 h.walk=walkClip.clip;h.strideMeters=walkClip.strideLength/h.walkUnitsPerMeter;
+                h.stance=walkClip.stance;h.stanceKey=walkClip.keyTime;h.walkLegs=walkClip.legs;h.stanceLock.reset();
                 // "matchMocapSpeed": walk the path at the capture's own pace (cadence as recorded), bounded.
                 if(p.getBool("matchMocapSpeed",false))h.speed=std::clamp(h.strideMeters/h.walk.duration,0.9f,1.45f);
-                std::fprintf(stderr,"VIVID %s: mocap walk %s: frames %d..%d, cycle %.3f s, stride %.3f m (natural %.2f m/s, path %.2f m/s), "
+                std::fprintf(stderr,"VIVID %s: mocap walk %s: frames %d..%d (%d gait cycles), loop %.3f s, stride %.3f m (natural %.2f m/s, path %.2f m/s), "
                              "%d bones, rigs %d retargeted + %d copied + %d followed, planted-ankle drift %.1f mm, trunk %+.1f deg, gaze %+.1f deg (cycle %+.1f..%+.1f)\n",
-                             h.id.c_str(),file.filename().string().c_str(),walkClip.firstFrame,walkClip.lastFrame,double(h.walk.duration),
+                             h.id.c_str(),file.filename().string().c_str(),walkClip.firstFrame,walkClip.lastFrame,walkClip.cycles,double(h.walk.duration),
                              double(h.strideMeters),double(h.strideMeters/h.walk.duration),double(h.speed),walkClip.mappedBones,
                              walkClip.completeRigs,walkClip.copiedRigs,walkClip.partialRigs,double(walkClip.maxStanceSlide/h.walkUnitsPerMeter*1000),
                              double(walkClip.trunkLeanCorrection),double(walkClip.gazeCorrection),double(walkClip.gazePitchMin),double(walkClip.gazePitchMax));
@@ -245,17 +254,32 @@ struct VividHumans {
         auto& m=*pkg->model;
         pkg->report=vivid::adaptMetaHuman(m);
         if(!materialsFile.empty()&&fs::is_regular_file(materialsFile))pkg->spec=Json::parseFile(materialsFile);
-        // Companion spec once per package: roles / eye optics into specLook, cloth region masks baked
-        // into new images of the shared model (needs the CPU pixels: before prepare/upload).
-        pkg->specMatches=vivid::applyMetaHumanMaterialSpec(m,pkg->spec,pkg->specLook);
-        pkg->groomsAttached=vivid::bindMetaHumanGrooms(m);    // unskinned hair / brow / beard cards follow the head
-        pkg->cardsMasked=vivid::maskMetaHumanCards(m);         // stable alpha-tested cards (no per-frame sorting)
+        // Baked package (tools/vivid-dna-import/package_metahuman.cjs: Studio's baker over the companion
+        // source maps): the HumanImportManifest + appearance roles are the shared Studio data; coverage
+        // fringe/core, cloth colours, iris, teeth and groom binding are already in the model.
+        const fs::path manifestFile=fs::path(file).parent_path()/"manifest.json";
+        if(fs::is_regular_file(manifestFile)) {
+            const auto manifest=vivid::HumanImportManifest::fromJson(Json::parseFile(manifestFile.string()));
+            manifest.validate();
+            if(fs::path(manifest.modelPath).filename()==fs::path(file).filename()&&!manifest.appearancePath.empty()) {
+                const auto roles=vivid::HumanAppearance::fromJson(Json::parseFile((fs::path(file).parent_path()/manifest.appearancePath).string()));
+                for(const auto& [k,role]:roles.materials)pkg->specLook.materials[k]=role;
+                pkg->baked=true;
+            }
+        }
+        // Companion spec once per package: roles / eye optics into specLook; on raw (unbaked) GLBs also
+        // the cloth region masks into new images of the shared model (needs the CPU pixels: before upload).
+        pkg->specMatches=vivid::applyMetaHumanMaterialSpec(m,pkg->spec,pkg->specLook,pkg->baked);
+        pkg->groomsAttached=vivid::bindMetaHumanGrooms(m);    // unskinned cards follow the head (no-op when baked)
+        // Raw GLBs: stable alpha-tested cards. Baked packages already pair a MASK core with a BLEND fringe.
+        if(!pkg->baked)pkg->cardsMasked=vivid::maskMetaHumanCards(m);
         pkg->weightsRepaired=vivid::repairMetaHumanSkinWeights(m); // noisy exported skin weights tear garments in motion
         pkg->bodyHidden=vivid::cullMetaHumanBodyUnderClothing(m); // body skin under garments cannot poke through
         pkg->cardsOriented=vivid::orientMetaHumanCardTangents(m); // strand tangents for the anisotropic hair lobes
         prepareCardFringes(*pkg);
         {   // Teeth glow through parted lips without the mouth's own occlusion: bake it (HumanMouth.h).
             vivid::HumanMouthSettings mouth;mouth.unitsPerMeter=m.boundsMax.y-m.boundsMin.y>20?100.f:1.f;
+            if(pkg->baked)mouth.ivory={1,1,1};   // the source teeth/gum colour map is in the package
             pkg->mouthVertices=vivid::occludeHumanMouth(m,[&](const render::Material& mat){
                 std::string l=mat.name;for(auto& c:l)c=char(std::tolower((unsigned char)c));
                 return l.find("teeth")!=std::string::npos;},mouth);
@@ -267,8 +291,8 @@ struct VividHumans {
         const float height=m.boundsMax.y-m.boundsMin.y;
         pkg->unitScale=height>20?0.01f:1.0f;                   // centimetre exports
         render::prepareModelUpload(m);                          // CPU half of the upload, on the worker
-        std::fprintf(stderr,"VIVID package %s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %d card fringes, %d mouth vertices, %zu nodes, height %.2f m\n",
-                     file.c_str(),pkg->report.detected?"yes":"no",pkg->report.channelsFound.size(),pkg->morphs.routes(),
+        std::fprintf(stderr,"VIVID package %s%s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %d card fringes, %d mouth vertices, %zu nodes, height %.2f m\n",
+                     file.c_str(),pkg->baked?" (baked)":" (raw)",pkg->report.detected?"yes":"no",pkg->report.channelsFound.size(),pkg->morphs.routes(),
                      int(pkg->report.hiddenMaterials.size()),pkg->cardFringes,pkg->mouthVertices,m.nodes.size(),double(height*pkg->unitScale));
         return pkg;
     }
@@ -286,6 +310,7 @@ struct VividHumans {
             if(r=="hair"&&t.attributeAtlas)pkg.specLook.values["hair.attributeAtlas"]=1;
             if(r=="lashes"&&t.known&&t.opaque)pkg.specLook.values["lashes.procedural"]=1;
         }
+        if(pkg.baked)return;   // fringe/core split and lash coverage come from the package step (Studio's)
         // Lash cards drawn sorted-blended (some exports) become stable alpha-tested cores like the other cards.
         for(auto& mat:m.materials)if(role(mat.name)=="lashes"&&mat.alpha==render::AlphaMode::Blend){mat.alpha=render::AlphaMode::Mask;mat.alphaCutoff=.45f;mat.transparent=false;}
         pkg.cardFringes=vivid::addHumanHairFringes(m,[&](const render::Material& mat){const auto r=role(mat.name);return r=="hair"||r=="lashes";});
@@ -577,6 +602,12 @@ struct VividHumans {
             if(motion.weight>0)render::sampleClip(h.walk,clipTime,h.pose,motion.weight);
             for(int r:h.roots)if(r>=0)h.pose[size_t(r)].t=h.bind[size_t(r)].t;   // the path carries the travel
             world=render::mat4::translate({pos.x,h.floorY,pos.z})*render::mat4::rotateY(heading+motion.look)*h.model;
+            // Planted feet keep their world position while the path turns or the pace differs from the capture.
+            if(motion.weight>0&&!h.stance[0].empty()) {
+                const std::array<float,2> planted{render::bvhWalkStanceAt(h.stance,h.stanceKey,h.walk.duration,0,clipTime)*motion.weight,
+                                                  render::bvhWalkStanceAt(h.stance,h.stanceKey,h.walk.duration,1,clipTime)*motion.weight};
+                (void)h.stanceLock.apply(m,h.pose,world,h.walkLegs,planted);
+            } else h.stanceLock.reset();
         } else if(h.figure) {
             render::sampleClip(h.bodyIdle,std::fmod(time+h.idle.seed*0.7f,h.bodyIdle.duration),h.pose);
             world=render::mat4::translate(h.standOn)*render::mat4::rotateY(h.yaw)*h.model;

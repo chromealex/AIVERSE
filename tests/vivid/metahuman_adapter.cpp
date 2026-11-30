@@ -68,6 +68,17 @@ int main(){
               "cloth region mask not replaced by the authored colour");
         check(vivid::hideMetaHumanMaterials(c,r)==1&&c.materials[2].baseColor.w==0&&!c.materials[2].castShadow,"eye shell not hidden");
         check(vivid::applyMetaHumanMaterialSpec(c,Json::parse("[]"),look)==0,"malformed spec accepted");
+        // Baked package (package_metahuman.cjs, Studio's baker): the cloth colour image and the painted
+        // iris are already in the model; only roles and the painted-iris optics are taken.
+        render::Model b=m;b.materials[6].baseTex=3;b.materials[6].roughness=.5f;
+        const int eye=b.findMaterial("ada_facemesh_eyeLeft_shader_shader");
+        check(eye>=0,"eye material");
+        b.materials[std::size_t(eye)].shading=render::ShadingModel::Eye;   // aiverseEye extras from the baker
+        vivid::HumanAppearance baked;
+        check(vivid::applyMetaHumanMaterialSpec(b,spec,baked,true)==3,"baked spec materials not matched");
+        check(b.materials[6].baseTex==3&&std::fabs(b.materials[6].roughness-.5f)<1e-6f,"baked cloth colour must stay the package's image");
+        check(baked.materials.at("f_med_nrw_top_shirt_nrm_cinematic_lambert1")=="cloth"&&baked.values.at("eyes.bakedIris")==1.f&&
+              baked.values.at("eyes.irisUvScale")==1.f,"baked roles / painted iris");
     }
     {   // Unskinned groom cards attach to the head joint keeping their bind; blended cards become masked.
         render::Model g;

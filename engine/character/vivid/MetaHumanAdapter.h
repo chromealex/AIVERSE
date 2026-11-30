@@ -50,7 +50,10 @@ struct HumanAppearance;
 // holds the mask pixels (as tools/vivid-dna-import/bake_materials.cjs does
 // offline); otherwise colour 1 is used uniformly. Unknown materials and
 // malformed entries are skipped. Returns the number of matched materials.
-int applyMetaHumanMaterialSpec(render::Model& model,const Json& spec,HumanAppearance& look);
+// `baked`: the model is the output of the offline package step (tools/vivid-dna-import/package_metahuman.cjs,
+// the same baker as Studio's packages): cloth colours, coverage and iris are already in its images, so
+// only the roles and eye optics are taken (painted iris: eyes.bakedIris, pole in mesh UV).
+int applyMetaHumanMaterialSpec(render::Model& model,const Json& spec,HumanAppearance& look,bool baked=false);
 // Groom cards exported as UNSKINNED meshes beside the skeleton (hair, eyebrows,
 // beard, mustache, lashes, peach fuzz) are re-parented to the head joint of the
 // face skin, keeping their bind world transform, so they follow the animated

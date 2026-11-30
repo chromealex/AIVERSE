@@ -44,7 +44,11 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
    for(const key of bindings) {
     if(!t[key])continue;
     const raw=await read(t[key]);
-    const tex=await texture(material.getName()+'_'+key,raw.data,raw.width,raw.height);
+    let pixels=raw.data;
+    // The companion teeth colour map carries alpha 0 everywhere: opaque material, but hosts that read
+    // the colour alpha (coverage, fringe arming) must not see invisible teeth.
+    if(key==='basecolor'){pixels=Buffer.from(raw.data);for(let k=3;k<pixels.length;k+=4)pixels[k]=255;}
+    const tex=await texture(material.getName()+'_'+key,pixels,raw.width,raw.height);
     if(key==='basecolor')material.setBaseColorTexture(tex).setBaseColorFactor([1,1,1,1]);
     else if(key==='normal')material.setNormalTexture(tex);
     else material.setOcclusionTexture(tex).setOcclusionStrength(1);
@@ -105,29 +109,76 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
       .gamma().resize(dw,dh,{kernel:'lanczos3'}).raw().toBuffer();
     detail={data:filtered,width:dw,height:dh};
    }
-   const channel={r:0,g:1,b:2,a:3}[p.mask_channel||'r'];
+   const CH={r:0,g:1,b:2,a:3};
+   const channel=CH[p.mask_channel||'r'];
    if(channel===undefined)throw Error('Unknown mask channel');
+   const aoChannel=CH[p.ao_channel||'r'];
+   if(aoChannel===undefined)throw Error('Unknown AO channel');
+   // Optional UE layer stack (MetaHuman clothing master: material B by Masks.B, material C by AO.A):
+   // each layer is a flat colour composited over the A blend by one channel of a named source map.
+   const layers=[];
+   for(const l of p.layers||[]) {
+    const map=await read(t[l.texture]),lc=CH[l.channel];
+    if(!map||lc===undefined||!Array.isArray(l.color)||l.color.length<3)throw Error('Cloth layer needs a source map, channel and colour');
+    layers.push({map,channel:lc,color:l.color.slice(0,3)});
+   }
+   // Per-colour weights at (u,v): [A colour 1, A colour 2, layer 0, layer 1, ...], summing to 1.
+   const weights=(u,v)=>{
+    const m=sample(mask,u,v,channel),alpha=layers.map(l=>sample(l.map,u,v,l.channel));
+    const out=[1-m,m,...alpha];
+    for(let i=0;i<alpha.length;i++){for(let j=0;j<2+i;j++)out[j]*=1-alpha[i];}
+    return out;
+   };
+   const colors=[p.diffuse_color_1.slice(0,3),p.diffuse_color_2.slice(0,3),...layers.map(l=>l.color)];
+   // Opt-in: keep the exported look. The glTF colour map's island padding is smeared (spikes at UV
+   // borders), but its interior colours are right: take each colour as the median of the texels the
+   // source masks assign to it alone (AO divided out), then rebuild the map from the clean source masks.
+   const calibration=[];
+   const gltfColor=material.getBaseColorTexture()?.getImage();
+   if(p.calibrate_colors_from_gltf&&gltfColor) {
+    const g=await sharp(Buffer.from(gltfColor)).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+    const gw=g.info.width,gh=g.info.height,bins=colors.map(()=>[[],[],[]]);
+    for(let y=0;y<gh;y++)for(let x=0;x<gw;x++) {
+     const u=(x+.5)/gw,v=(y+.5)/gh,wt=weights(u,v),i=wt.findIndex(q=>q>=.95);
+     if(i<0)continue;
+     const shade=ao?mix(1,sample(ao,u,v,aoChannel),p.ao_amount):1;
+     if(shade<.2)continue;
+     for(let c=0;c<3;c++)bins[i][c].push(linear(g.data[(y*gw+x)*4+c]/255)/shade);
+    }
+    const minimum=Math.max(8,Math.floor(gw*gh/4096));   // a colour with fewer texels keeps its authored value
+    bins.forEach((b,i)=>{
+     if(b[0].length<minimum){calibration.push({color:i,texels:b[0].length,kept:'authored'});return;}
+     colors[i]=b.map(values=>{values.sort((a1,a2)=>a1-a2);return clamp(values[values.length>>1]);});
+     calibration.push({color:i,texels:b[0].length,linear:colors[i].map(q=>+q.toFixed(4))});
+    });
+   }
    for(let y=0;y<h;y++)for(let x=0;x<w;x++) {
     const u=(x+.5)/w,v=(y+.5)/h,k=(y*w+x)*4;
-    const factor=sample(mask,u,v,channel);
+    const wt=weights(u,v);
     for(let c=0;c<3;c++) {
-     let value=mix(p.diffuse_color_1[c],p.diffuse_color_2[c],factor);
+     let value=0;
+     for(let i=0;i<wt.length;i++)value+=wt[i]*colors[i][c];
      if(detail)value*=mix(1,2*sample(detail,u*p.detail_tiling,v*p.detail_tiling,c,true),p.detail_strength);
      if(macro) {
       const m=sample(macro,u*p.macro_tiling,v*p.macro_tiling,c,true);
       const overlay=value<=.5?2*value*m:1-2*(1-value)*(1-m);
       value=mix(value,overlay,p.macro_strength);
      }
-     if(ao)value*=mix(1,sample(ao,u,v),p.ao_amount);
+     if(ao)value*=mix(1,sample(ao,u,v,aoChannel),p.ao_amount);
      output[k+c]=Math.round(clamp(srgb(clamp(value)))*255);
     }
     output[k+3]=255;
    }
    material.setBaseColorFactor([1,1,1,1]).setMetallicFactor(p.metallic||0)
     .setRoughnessFactor(p.roughness).setMetallicRoughnessTexture(null);
-   mode='cloth mask + authored colours + available detail/macro/AO';
-  } else if(spec.kind==='hair'||/eyelashes/.test(material.getName())) {
-   const source=spec.kind==='hair'?await read(t.alpha_r||t.alpha):await read(t.alpha||t.basecolor);
+   mode='cloth mask + '+(calibration.length?'exported-interior':'authored')+' colours'+(layers.length?' + '+layers.length+' layer(s)':'')+' + available detail/macro/AO';
+   if(calibration.length)report.push({material:material.getName(),mode:'cloth colour calibration from glTF interior texels',calibration});
+  } else if(spec.kind==='hair'||spec.face_slot==='eyelashes'||/eyelashes/.test(material.getName())) {
+   // UE 5.7 companion specs name the coverage atlas by stem (params.alpha_stem, textures/<stem>.png) and
+   // flag the GLB colour map as a low-resolution stand-in (ignore_gltf_map); 5.6 specs list textures.
+   const stem=typeof p.alpha_stem==='string'&&/^[\w.-]+$/.test(p.alpha_stem)?'textures/'+p.alpha_stem+'.png':null;
+   const named=x=>typeof x==='string'&&/\.png$/i.test(x)?x:null;   // bare UE names are not files
+   const source=spec.kind==='hair'?await read(named(t.alpha_r)||named(t.alpha)||stem):await read(named(t.alpha)||named(t.basecolor)||stem);
    if(!source)throw Error('Coverage texture missing: '+material.getName());
    w=source.width;h=source.height;output=Buffer.alloc(w*h*4);
    // Some exported coverage PNGs carry white RGB and the actual mask in A.

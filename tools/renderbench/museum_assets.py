@@ -24,11 +24,12 @@ import hashlib
 import json
 import shutil
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from museum_metahumans import gltf_json  # noqa: E402  (same GLB reader as the Mac preparation)
+from museum_metahumans import gltf_json, fetch_maps, bake_package, install_tooling, tooling_ready, merge_outfit  # noqa: E402
 
 WEAPON_FILES = ("fps_pistol_animations.glb", "t77_handgun.glb", "akm.glb")
 # Pinned content of museum-metahumans.zip (decoded packages from KINGSTON material-showcase/metahumans,
@@ -111,6 +112,32 @@ def metahumans(folder):
         if not model.is_file():
             print(f"assets: metahumans/{d.name}: no model.glb, skipped", file=sys.stderr)
             continue
+        spec = d / "mh_materials.json"
+        if spec.is_file() and not (d / "manifest.json").is_file():
+            # Studio's package step over the pinned companion source maps (metahuman-to-glb, SHA-256 per
+            # file), the same as run.command on the Mac; a failure keeps the raw package (runtime fallbacks).
+            try:
+                maps = fetch_maps(d.name.lower(), Path(tempfile.gettempdir()) / "aiverse-metahuman-maps")
+                if maps is not None:
+                    import shutil as _sh
+                    if not _sh.which("node"):
+                        raise RuntimeError("node is not installed")
+                    tooling = Path(tempfile.gettempdir()) / "aiverse-metahuman-tooling"
+                    if not tooling_ready(tooling):
+                        install_tooling(tooling)
+                    raw = d / "model.raw.glb"
+                    model.replace(raw)
+                    try:
+                        # <name>/outfit/ (optional): the outfit's own UE source maps (museum_metahumans.py doc)
+                        bake_spec, bake_maps = merge_outfit(d, spec, maps, Path(tempfile.gettempdir()) / "aiverse-metahuman-maps" / (d.name.lower() + ".merged"))
+                        prov = bake_package(raw, bake_spec, bake_maps, d, tooling)
+                        raw.unlink()
+                        print(f"assets: metahumans/{d.name}: baked {len(prov['bakedMaterials'])} material steps", file=sys.stderr)
+                    except Exception:
+                        raw.replace(model)
+                        raise
+            except Exception as e:  # noqa: BLE001
+                print(f"assets: metahumans/{d.name}: package step skipped ({e}); raw GLB", file=sys.stderr)
         doc = gltf_json(model)
         left = set(doc.get("extensionsUsed", [])) & {"KHR_draco_mesh_compression", "EXT_meshopt_compression"}
         if left:
@@ -122,6 +149,7 @@ def metahumans(folder):
                  "height": round(height * (0.01 if height > 20 else 1.0), 3)}
         if (d / "mh_materials.json").is_file():
             entry["materials"] = f"{d.name}/mh_materials.json"
+        entry["baked"] = (d / "manifest.json").is_file()
         packages.append(entry)
         print(f"assets: metahumans/{d.name}: {model.stat().st_size / 1048576:.1f} MB, height {entry['height']} m", file=sys.stderr)
     (folder / "index.json").write_text(json.dumps({"packages": packages}, indent=1))

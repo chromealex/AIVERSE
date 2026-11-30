@@ -27,11 +27,14 @@ LICENCE = ("CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu): free to
            "commercially-sold products, may not be resold directly, even in converted form")
 CLIPS = [
     # name, subject/trial, description, sha256 of the BVH conversion
-    # Walkers take them in this order (most upright gaits first; posture levelling handles the rest).
-    ("walk-07_01", "007/07_01", "subject 7, trial 1: walk", "f8d82ea6ed1aab0cb7d9ee680f476b65471e2322e1da84add8a8527a2cb0b9a2"),
-    ("walk-35_01", "035/35_01", "subject 35, trial 1: walk", "91d947f840845d00054dd331cb7e5c6a0195ee56406dc43273dbdc26467bc066"),
+    # Walkers take them in this order. Chosen 2026-11-30 by measured gait (docs/handoffs/museum-mh-full-2026-11-30.md,
+    # stage B): relaxed everyday walks at 1.2-1.3 m/s on a MetaHuman body, arm swing ~0.3 leg lengths, forearm
+    # rise <= 40 deg. The earlier first clip 07_01 (subject 7) is a brisk 1.57 m/s walk with pumping
+    # forearms (swing 0.65, rise 65 deg) which, slowed to the hall's pace, read as marching / robotic.
+    ("walk-35_05", "035/35_05", "subject 35, trial 5: walk", "e16c38ecad1f71c77e32ceb3f641268a681ed0858e0ccc10a6751f162e994795"),
     ("walk-16_15", "016/16_15", "subject 16, trial 15: walk", "7459cd4be169477b4e2c629075a9cde9436e37a87cdf4e774574400f4ec942d8"),
-    ("walk-02_01", "002/02_01", "subject 2, trial 1: walk", "cf56db43157acc3d200b3d4215523f54d354a8926bea67e1f6c8031bd335ba7e"),
+    ("walk-35_03", "035/35_03", "subject 35, trial 3: walk", "c65ee001f64143add6ebee738f078dc7deb51d71fe615c2b3e3399e20652f93a"),
+    ("walk-35_01", "035/35_01", "subject 35, trial 1: walk", "91d947f840845d00054dd331cb7e5c6a0195ee56406dc43273dbdc26467bc066"),
 ]
 HERE = Path(__file__).resolve().parent
 

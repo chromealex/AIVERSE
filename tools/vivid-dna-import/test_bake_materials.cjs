@@ -64,5 +64,55 @@ const {bakeMaterials,linear,srgb}=require('./bake_materials.cjs');
  assert.ok(red(.5,.5)<12,'pupil must remain dark');
  assert.ok(red(.58,.5)-red(.42,.5)>40,'B radial mask must not erase authored R fibers');
  assert.equal(eye.getExtras().aiverseEye.version,1);assert.equal(eye.getExtras().aiverseEye.ior,1.376);
+ // UE 5.7 companion form: hair coverage by params.alpha_stem (textures/<stem>.png), lash card material
+ // named only by face_slot, bare UE texture names (no file) ignored.
+ fs.mkdirSync(path.join(dir,'textures'),{recursive:true});
+ await sharp(source,{raw:{width:2,height:1,channels:4}}).png().toFile(path.join(dir,'textures','Card_Attribute.png'));
+ const stemDoc=new Document();const stemHair=stemDoc.createMaterial('Hair_CardMat'),stemLash=stemDoc.createMaterial('Face.001_LashMat');
+ await bakeMaterials(stemDoc,{materials:[
+  {material_name:'Hair_CardMat',kind:'hair',params:{alpha_channel:'r',alpha_stem:'Card_Attribute',ignore_gltf_map:true,roughness:.55},textures:{alpha:'Card_RootUVSeedCoverage'}},
+  {material_name:'Face.001_LashMat',kind:'face_accessory',face_slot:'eyelashes',params:{base_color:[.05,.04,.03,1],roughness:.55},textures:{alpha:'textures/Card_Attribute.png'}}
+ ]},dir,sharp);
+ assert.equal([...await sharp(stemHair.getBaseColorTexture().getImage()).raw().toBuffer()][7],128,'stem coverage R -> alpha');
+ assert.equal(stemLash.getAlphaMode(),'BLEND');assert.ok(stemLash.getBaseColorTexture(),'face_slot eyelashes baked');
+ await assert.rejects(()=>bakeMaterials(new Document(),{materials:[]},dir,sharp).then(()=>{const d=new Document();d.createMaterial('h');
+  return bakeMaterials(d,{materials:[{material_name:'h',kind:'hair',params:{alpha_stem:'../x'},textures:{}}]},dir,sharp);}),/Coverage texture missing/);
+ console.log('PASS: 5.7 alpha_stem coverage, face_slot lashes, unsafe stem rejected');
+ // UE clothing layer stack + colour calibration: 64x1 strip, quarters = A colour 1 | A colour 2 (G) |
+ // layer B (mask B) | layer C (AO alpha). The glTF map holds the exported look: per-quarter flat colours
+ // with a garbage spike texel at every quarter border (smeared padding) that the median must ignore.
+ {
+  const W=64,mask=Buffer.alloc(W*4),aoMap=Buffer.alloc(W*4),old=Buffer.alloc(W*4);
+  const look=[[20,20,20],[230,160,40],[250,200,60],[180,175,170]];
+  for(let x=0;x<W;x++){
+   const q=x>>4;
+   mask[x*4+1]=q===1?255:0;mask[x*4+2]=q===2?255:0;mask[x*4+3]=255;
+   aoMap[x*4]=255;aoMap[x*4+3]=q===3?255:0;
+   const spike=(x&15)===15;
+   for(let c=0;c<3;c++)old[x*4+c]=spike?(c?0:255):look[q][c];old[x*4+3]=255;
+  }
+  await sharp(mask,{raw:{width:W,height:1,channels:4}}).png().toFile(path.join(dir,'layers_mask.png'));
+  await sharp(aoMap,{raw:{width:W,height:1,channels:4}}).png().toFile(path.join(dir,'layers_ao.png'));
+  const d=new Document(),m=d.createMaterial('jacket');
+  m.setBaseColorTexture(d.createTexture('old').setMimeType('image/png').setImage(await sharp(old,{raw:{width:W,height:1,channels:4}}).png().toBuffer()));
+  const report=await bakeMaterials(d,{materials:[{material_name:'jacket',kind:'cloth',
+   textures:{mask:'layers_mask.png',ao:'layers_ao.png'},
+   params:{diffuse_color_1:[.2,.2,.2,1],diffuse_color_2:[.8,.6,.1,1],mask_channel:'g',ao_channel:'r',ao_amount:.85,roughness:.7,
+    layers:[{texture:'mask',channel:'b',color:[.8,.6,.1]},{texture:'ao',channel:'a',color:[.5,.5,.5]}],calibrate_colors_from_gltf:true}}]},dir,sharp);
+  const out=await sharp(m.getBaseColorTexture().getImage()).raw().toBuffer();
+  for(let q=0;q<4;q++)for(let x=q*16;x<q*16+16;x++)for(let c=0;c<3;c++)
+   assert.ok(Math.abs(out[x*4+c]-look[q][c])<=1,`layer ${q} texel ${x} channel ${c}: ${out[x*4+c]} != ${look[q][c]}`);
+  assert.ok(report.some(r=>r.calibration&&r.calibration.length===4),'calibration reported');
+  // Uncalibrated: authored colours, layer C over A by AO alpha.
+  const d2=new Document(),m2=d2.createMaterial('jacket');
+  await bakeMaterials(d2,{materials:[{material_name:'jacket',kind:'cloth',textures:{mask:'layers_mask.png',ao:'layers_ao.png'},
+   params:{diffuse_color_1:[.2,.2,.2,1],diffuse_color_2:[.8,.6,.1,1],mask_channel:'g',ao_amount:0,roughness:.7,
+    layers:[{texture:'ao',channel:'a',color:[.5,.5,.5]}]}}]},dir,sharp);
+  const o2=await sharp(m2.getBaseColorTexture().getImage()).raw().toBuffer();
+  assert.equal(o2[50*4],Math.round(srgb(.5)*255));assert.equal(o2[2*4],Math.round(srgb(.2)*255));
+  await assert.rejects(()=>{const d3=new Document();d3.createMaterial('j');return bakeMaterials(d3,{materials:[{material_name:'j',kind:'cloth',
+   textures:{mask:'layers_mask.png'},params:{diffuse_color_1:[0,0,0,1],diffuse_color_2:[1,1,1,1],layers:[{texture:'ao',channel:'a',color:[1,1,1]}]}}]},dir,sharp);},/Cloth layer needs/);
+  console.log('PASS: cloth layer stack (mask G/B, AO alpha), colour calibration ignores padding spikes, missing layer map rejected');
+ }
  console.log('PASS: fractional red coverage, blended lashes, shared masked hair core, cloth linear-sRGB colours, unsafe path rejection, iris contrast and matte eyelid cartilage');
 })().catch(e=>{console.error(e);process.exitCode=1;});

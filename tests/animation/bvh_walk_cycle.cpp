@@ -177,6 +177,92 @@ int main() {
         AIVERSE_TEST_CHECK(std::fabs(level.gazePitchMin - lo) < 1.5f && std::fabs(level.gazePitchMax - hi) < 1.5f);
         AIVERSE_TEST_CHECK(std::fabs(level.strideLength - raw.strideLength) < 1e-3f);   // legs and travel untouched
     }
+    // Stance data: each leg planted for part of the cycle and swinging for another; cyclic.
+    for (int s = 0; s < 2; ++s) {
+        const auto& w = cycle.stance[size_t(s)];
+        AIVERSE_TEST_CHECK(w.size() == size_t(cycle.lastFrame - cycle.firstFrame + 1));
+        AIVERSE_TEST_CHECK(std::fabs(w.front() - w.back()) < 1e-6f);
+        float lo = 1, hi = 0;
+        for (float v : w) { lo = std::min(lo, v); hi = std::max(hi, v); }
+        AIVERSE_TEST_CHECK(lo < 0.05f && hi > 0.5f);
+        AIVERSE_TEST_CHECK(std::fabs(bvhWalkStanceAt(cycle, s, cycle.clip.duration) - w.front()) < 1e-4f);
+    }
+    AIVERSE_TEST_CHECK(cycle.cycles == 1 && std::fabs(cycle.keyTime - 1.f / 60.f) < 1e-6f);
+    // Two gait cycles per loop: twice the duration and stride, same speed, still a closed loop, and each
+    // leg planted twice as often.
+    {
+        BvhWalkCycleOptions two; two.cycles = 2;
+        const BvhWalkCycle loop2 = retargetBvhWalkCycle(motion, model, b.root, b.hips, bones, legs, two);
+        AIVERSE_TEST_CHECK(loop2.cycles == 2 && std::fabs(loop2.clip.duration - 2.0f) < 0.06f);
+        AIVERSE_TEST_CHECK(std::fabs(loop2.speed - cycle.speed) < 0.03f * cycle.speed);
+        AIVERSE_TEST_CHECK(std::fabs(loop2.strideLength - 2.f * cycle.strideLength) < 0.06f * cycle.strideLength);
+        for (const auto& c : loop2.clip.channels)
+            if (c.path == AnimChannel::Rotation) {
+                const size_t last = c.values.size() - 4;
+                const quat a{c.values[0], c.values[1], c.values[2], c.values[3]};
+                const quat z{c.values[last], c.values[last + 1], c.values[last + 2], c.values[last + 3]};
+                AIVERSE_TEST_CHECK(std::fabs(dot(a, z)) > 0.9995f);
+            }
+        const auto rises = [](const std::vector<float>& w) {   // planted onsets in one loop (cyclic)
+            int n = 0;
+            for (size_t k = 1; k < w.size(); ++k) n += w[k - 1] < 0.5f && w[k] >= 0.5f;
+            return n;
+        };
+        for (int s = 0; s < 2; ++s) {
+            AIVERSE_TEST_CHECK(rises(cycle.stance[size_t(s)]) >= 1);
+            AIVERSE_TEST_CHECK(rises(loop2.stance[size_t(s)]) == 2 * rises(cycle.stance[size_t(s)]));
+        }
+        // A capture shorter than the requested loop is rejected (the caller falls back to fewer cycles).
+        BvhWalkCycleOptions four; four.cycles = 4;
+        bool shortRejected = false;
+        try { (void)retargetBvhWalkCycle(motion, model, b.root, b.hips, bones, legs, four); } catch (const std::invalid_argument&) { shortRejected = true; }
+        AIVERSE_TEST_CHECK(shortRejected);
+    }
+    // Run-time stance lock: the clip played along a curve (the placement turns 1.2 rad/s about the
+    // walker, the path carries the travel). Without the lock a planted ankle skates sideways; with it the
+    // planted ankle stays within the capped offset of its anchor and the swing leg is untouched.
+    {
+        const float turnRate = 1.2f, fps = 60.f;
+        const float speed = cycle.speed;
+        const auto placement = [&](float t) {   // circle of radius speed / turnRate; root travel removed
+            const float a = turnRate * t, r = speed / turnRate;
+            return mat4::translate({r * (1 - std::cos(a)), 0, r * std::sin(a)}) * mat4::rotateY(a);
+        };
+        float skateFree = 0, skateLocked = 0, maxCorrection = 0;
+        BvhWalkStanceLock lock;
+        std::array<float3, 2> lastFree{}, lastLocked{};
+        int planted = 0;
+        for (int f = 0; f < int(3 * fps); ++f) {
+            const float t = float(f) / fps, ct = std::fmod(t, cycle.clip.duration);
+            Pose p = bind; sampleClip(cycle.clip, ct, p);
+            p[size_t(b.root)].t = bind[size_t(b.root)].t;   // the path carries the travel
+            const mat4 place = placement(t);
+            std::vector<mat4> w; worldMatrices(model, p, w);
+            std::array<float3, 2> freeAnkle{};
+            for (int s = 0; s < 2; ++s) freeAnkle[size_t(s)] = place.transformPoint(w[size_t(b.foot[s])].transformPoint({}));
+            const std::array<float, 2> weight{bvhWalkStanceAt(cycle, 0, ct), bvhWalkStanceAt(cycle, 1, ct)};
+            maxCorrection = std::max(maxCorrection, lock.apply(model, p, place, legs, weight));
+            worldMatrices(model, p, w);
+            for (int s = 0; s < 2; ++s) {
+                const float3 locked = place.transformPoint(w[size_t(b.foot[s])].transformPoint({}));
+                if (f > 0 && weight[size_t(s)] > 0.5f) {
+                    float3 a = freeAnkle[size_t(s)] - lastFree[size_t(s)], c = locked - lastLocked[size_t(s)];
+                    a.y = c.y = 0;
+                    skateFree += length(a); skateLocked += length(c); ++planted;
+                }
+                if (weight[size_t(s)] < 0.01f) {   // swing: the lock leaves the leg as sampled
+                    AIVERSE_TEST_CHECK(length(locked - freeAnkle[size_t(s)]) < 1e-4f);
+                }
+                lastFree[size_t(s)] = freeAnkle[size_t(s)]; lastLocked[size_t(s)] = locked;
+            }
+        }
+        std::fprintf(stderr, "stance lock on a curve: planted samples %d, skate free %.4f locked %.4f, max correction %.4f\n",
+                     planted, skateFree, skateLocked, maxCorrection);
+        AIVERSE_TEST_CHECK(planted > 8);
+        AIVERSE_TEST_CHECK(skateFree > 0.02f);
+        AIVERSE_TEST_CHECK(skateLocked < 0.75f * skateFree);   // the straight synthetic stance leg cannot reach every anchor
+        AIVERSE_TEST_CHECK(maxCorrection <= lock.maxOffset + 1e-4f);
+    }
     // Malformed input is rejected, not guessed.
     bool rejected = false;
     try { (void)retargetBvhWalkCycle(motion, model, b.root, -1, bones, legs); } catch (const std::invalid_argument&) { rejected = true; }

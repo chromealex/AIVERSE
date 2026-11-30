@@ -134,7 +134,7 @@ Json MetaHumanReport::toJson() const {
     j.set("skins",Json::number(int64_t(skins)));j.set("lodLevels",Json::number(int64_t(lodLevels)));j.set("notes",arr(notes));
     return j;
 }
-int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance& look) {
+int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance& look,bool baked) {
     if(!spec.isObject()||!spec["materials"].isArray())return 0;
     int matched=0;
     for(auto& mat:m.materials) {
@@ -155,6 +155,9 @@ int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance
         if(!role.empty())look.materials[mat.name]=role;
         if(role=="eyes") {
             look.values["eyes.roughness"]=.12f;   // smooth wet cornea: sharp light glints
+            // Baked package (bake_materials.cjs): the painted iris/sclera lives in mesh UV (texture
+            // transform removed, aiverseEye optics on the material): draw it, do not repaint it.
+            if(baked&&mat.shading==render::ShadingModel::Eye){look.values["eyes.bakedIris"]=1;look.values["eyes.irisUvScale"]=1;}
             // Eye optics follow the export's iris pole and colour (VIVID eye graph centre / tint).
             const auto& pole=params["eye_pole_uv"];
             if(pole.isArray()&&pole.size()>=2&&pole[0].isNumber()&&pole[1].isNumber()) {
@@ -181,7 +184,7 @@ int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance
                 look.values["eyes.irisB"]=std::clamp(float(iris[2].toDouble()),0.0f,1.0f);
             }
         }
-        if(kind=="cloth"&&params.isObject()) {
+        if(kind=="cloth"&&params.isObject()&&!baked) {
             const auto& c=params["diffuse_color_1"];
             bool ok=c.isArray()&&c.size()==4;
             for(std::size_t i=0;ok&&i<4;++i)ok=c[i].isNumber()&&std::isfinite(c[i].toDouble());
