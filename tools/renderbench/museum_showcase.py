@@ -1083,7 +1083,11 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                       "sunDirection": sun, "sunColor": [1.0, 0.93, 0.82], "sunIntensity": 3.2,
                       "skyColor": [0.45, 0.55, 0.7], "skyIntensity": 0.5},
         "volumetricLight": {"enabled": True, "density": 0.05, "anisotropy": 0.65, "maxDistance": 45, "steps": 28,
-                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02},
+                            # ambientStart 30: the sky-lit haze is aerial perspective over the landscape; inside a
+                            # room (all under 30 m deep from the eye) it was a grey veil that eye adaptation lifted
+                            # (the dark room looked foggy, not dark).
+                            "tint": [1.0, 0.94, 0.84], "ambient": [0.02, 0.022, 0.026], "ambientDensity": 0.02,
+                            "ambientStart": 30},
         "look": {"shadowSoftness": 0.35, "shadowMapSize": 4096},
         "postfx": {
             "hdr": "on",
