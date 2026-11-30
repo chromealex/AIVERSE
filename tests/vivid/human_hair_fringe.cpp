@@ -4,6 +4,7 @@
 #include "engine/character/vivid/HumanHairFringe.h"
 #include "engine/character/vivid/HumanAppearance.h"
 #include "engine/character/vivid/HumanIdleFace.h"
+#include "engine/character/vivid/HumanMouth.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/MaterialSubsurface.h"
@@ -110,6 +111,19 @@ void shaderParity() {
     }
 }
 
+void mouth() {
+    auto m = cardModel();
+    m.materials[1].name = "head_teeth_shader"; m.materials[1].alpha = render::AlphaMode::Opaque; m.materials[1].roughness = 0.2f;
+    for (int i = 4; i < 8; ++i) m.vertices[std::size_t(i)].pos.z = -0.01f * float(i - 4);   // incisor at z 0, back -3 cm
+    const int n = occludeHumanMouth(m, [](const render::Material& x) { return x.name.find("teeth") != std::string::npos; });
+    req(n == 4, "teeth vertices occluded");
+    const auto ao = [&](int i) { return float(m.vertices[std::size_t(i)].color >> 24) / 255.0f; };
+    req(ao(4) > 0.5f && ao(4) < 0.6f && ao(7) < ao(5) && ao(7) < 0.3f, "cavity occlusion: front shaded, back dark");
+    req(m.vertices[0].color == 0xffffffffu, "skin vertices untouched");
+    const auto& t = m.materials[1];
+    req(t.vertexOcclusion && t.roughness >= 0.45f && t.baseColor.z < t.baseColor.x, "teeth: AO, ivory, rougher");
+}
+
 void idleAlive() {
     HumanIdleFaceSettings s; s.seed = 11; s.expressions = true; s.expressionPeriod = 22; s.expressionIntensity = 0.3f;
     s.subtle = true; s.microMotion = 1; s.lidRest = 0.12f;
@@ -152,7 +166,7 @@ void idleAlive() {
 
 int main() {
     try {
-        fringes(); cardTextures(); skinProfile(); shaderParity(); idleAlive();
+        fringes(); cardTextures(); skinProfile(); shaderParity(); mouth(); idleAlive();
     } catch (const std::exception& ex) {
         std::fprintf(stderr, "vivid_human_hair_fringe FAILED: %s\n", ex.what());
         return 1;

@@ -35,6 +35,8 @@
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
 #include "engine/character/vivid/HumanIdleFace.h"
 #include "engine/character/vivid/HumanHairFringe.h"
+#include "engine/character/vivid/HumanMouth.h"
+#include <cctype>
 #include "engine/character/vivid/HumanWalkPreview.h"
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/character/vivid/MorphBinding.h"
@@ -80,6 +82,7 @@ struct VividHumans {
         Json spec;                                 // mh_materials.json (or null)
         vivid::HumanAppearance specLook;           // roles and eye optics from the spec
         int cardFringes=0;                         // blended soft-edge twins of the alpha-tested cards
+        int mouthVertices=0;                       // teeth / gums / tongue with baked cavity occlusion
         int specMatches=0,groomsAttached=0,cardsMasked=0,bodyHidden=0,cardsOriented=0;
         std::vector<int> roots;                    // semantic roots: the path carries their travel
         float unitScale=1;                         // model units -> metres
@@ -236,15 +239,21 @@ struct VividHumans {
         pkg->bodyHidden=vivid::cullMetaHumanBodyUnderClothing(m); // body skin under garments cannot poke through
         pkg->cardsOriented=vivid::orientMetaHumanCardTangents(m); // strand tangents for the anisotropic hair lobes
         prepareCardFringes(*pkg);
+        {   // Teeth glow through parted lips without the mouth's own occlusion: bake it (HumanMouth.h).
+            vivid::HumanMouthSettings mouth;mouth.unitsPerMeter=m.boundsMax.y-m.boundsMin.y>20?100.f:1.f;
+            pkg->mouthVertices=vivid::occludeHumanMouth(m,[&](const render::Material& mat){
+                std::string l=mat.name;for(auto& c:l)c=char(std::tolower((unsigned char)c));
+                return l.find("teeth")!=std::string::npos;},mouth);
+        }
         pkg->rig=vivid::buildMetaHumanRig(m);                 // reads CPU morph deltas: before upload
         pkg->morphs=vivid::MorphBinding::compile(m,vivid::namedMorphRoutes(m));
         pkg->roots=semanticRoots(m);
         const float height=m.boundsMax.y-m.boundsMin.y;
         pkg->unitScale=height>20?0.01f:1.0f;                   // centimetre exports
         render::prepareModelUpload(m);                          // CPU half of the upload, on the worker
-        std::fprintf(stderr,"VIVID package %s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %d card fringes, %zu nodes, height %.2f m\n",
+        std::fprintf(stderr,"VIVID package %s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %d card fringes, %d mouth vertices, %zu nodes, height %.2f m\n",
                      file.c_str(),pkg->report.detected?"yes":"no",pkg->report.channelsFound.size(),pkg->morphs.routes(),
-                     int(pkg->report.hiddenMaterials.size()),pkg->cardFringes,m.nodes.size(),double(height*pkg->unitScale));
+                     int(pkg->report.hiddenMaterials.size()),pkg->cardFringes,pkg->mouthVertices,m.nodes.size(),double(height*pkg->unitScale));
         return pkg;
     }
     // Hair / brow / beard / lash cards (adapter + spec roles): texture facts into the package look, then a
