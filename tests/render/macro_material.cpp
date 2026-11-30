@@ -127,8 +127,10 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normalHeight","tileMetres":[1,1]})"),-1,p));
 
     MaterialProfile appearance;
-    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":0.6,"chroma":0.3,"firstScaleMetres":0.002,"minScaleMetres":0.0000001,"persistence":0.9,"maxOctaves":20}})"),-1,appearance));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":0.6,"chroma":0.3,"firstScaleMetres":0.002,"minScaleMetres":0.0000001,"persistence":0.9,"maxOctaves":20,"grainMix":0.8,"grainTint":0.4}})"),-1,appearance));
     assert(near(appearance.appearance.strength,.6f)&&appearance.appearance.maxOctaves==20);
+    assert(near(appearance.appearance.grainMix,.8f)&&near(appearance.appearance.grainTint,.4f));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"grainMix":-0.1}})"),-1,appearance));
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"maxOctaves":25}})"),-1,appearance));
     assert(appearance.appearance.maxOctaves==20);
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":1.1}})"),-1,appearance));
