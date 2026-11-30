@@ -1,10 +1,10 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 5b source implemented: diagnostic GPU geometry and hybrid seam
-routing plus sparse control authoring and opt-in direct-array PBR color,
-including terrain GGX, canonical sun-shadow receiving and UV phase tables.
-Virtual material residency/feedback, production pass parity, native GPU
-acceptance and temporal snap transitions remain pending.
+Status: stage 5c source implemented: diagnostic hybrid clipmap geometry,
+32-bit material controls, direct-array and indexed virtual-texture PBR,
+canonical terrain feedback/streamer adapter. Far categorical control pages,
+production scene/pass parity, temporal snap transitions and native GPU
+acceptance remain pending.
 
 ## Ownership
 
@@ -659,3 +659,102 @@ local UV samples within the defined detail range (maximum error about
 cases. Extended native test sources terrain_control_map and
 geometry_clipmap_gpu_contract; native C++/CTest, shader compilation,
 catalog and actual Metal/Vulkan/GL/GLES acceptance NOT RUN.
+
+## Stage 5c: virtual material domains and GPU visibility feedback
+
+`TerrainControlVirtualBinding.h` resolves the same stable 32-slot material
+palette into three borrowed canonical VirtualTextureFileStreamer domains:
+base RGB/AO, normal RGB/roughness and scalar material height. Each slot
+can use independent virtual layer IDs; -1 retains the corresponding direct
+Texture2DArray layer. Direct arrays are always retained as fallback data.
+The current file-backed archive format is linear RGBA8, so the asset owner
+must certify that base color has been converted to linear and that page
+gutters were authored for repeat wrap. Do not mix sRGB bytes with linear
+fallback colors. The adapter requires ready indexed page tables, square
+power-of-two mip-zero grids (at most 2048 per axis), a complete mip
+pyramid, <=16 logical layers per domain, a positive integer gutter and
+live Device texture metadata matching the streamer's configuration.
+The conservative square-grid constraint keeps the canonical sample and
+feedback page addressing identical at every mip. Up to 32 palette slots
+may share logical layers or retain direct channels.
+
+The canonical file streamer exposes its Device identity and a saturating
+resource epoch that changes at shutdown/reinitialization. Domain views
+retain a host asset lifetime token and validate the actual resource
+epoch/handles before use. The owner must implement markUsed with the real
+submission fence and canPump with the shared mutation barrier for every
+consumer of the streamers. No competing host may mutate or destroy those
+resources while live GPU commands read them. Retaining a shared_ptr is
+not proof of GPU completion. No new texture residency, page table, file
+worker, or asset loader is introduced.
+
+TerrainControlPbrAssets.textureMode selects Direct (unchanged default),
+Auto (virtual if the domain, slot budget and warmed pipeline are usable,
+otherwise complete direct-array color) or Virtual (require a compatible
+virtual publication/pipeline before suppressing the ordinary terrain).
+Even in Virtual mode, individual unmapped/missing pages sample the
+matching direct material channel. The optional material publication
+retains a virtual-domain view. Existing PBR binding slots 0..6 remain
+unchanged; virtual color uses slots 7..12 for three physical atlas/table
+pairs and a 640-byte U3 with slot layers, domain topology, logical
+texture dimensions, gutter, mip bias and feedback selection. Unsupported
+fragment texture budgets do not force VT.
+
+`GeometryClipmapVirtualShaders.h` composes the existing regular/seam
+vertex geometry and shared terrain PBR fragment with the canonical
+gfx::kVirtualTextureGLSL/MSL trilinear helpers. Each weighted detile tap
+uses the same transformed UV and analytic gradients in the color and
+feedback variants. Addressing is Repeat in the virtual domain and
+edge-safe in the physical page; parent fallback and mip selection are
+the existing VT implementation. Direct-array fallback is currently
+evaluated for each material tap before the canonical virtual lookup;
+actual sampling cost is not measured. The coarse detail fade continues
+to use the direct material mips. The original shadow depth geometry
+path remains unchanged.
+
+`TerrainControlVirtualFeedbackSession` owns one bounded canonical
+VirtualTextureFeedbackPass per channel and observer, not a second
+feedback renderer. Each has linear single-sample RGBA8 IDs and a depth
+attachment. A 48-accepted-capture cycle covers three channels, two
+material choices, four detile anchors and lower/upper virtual mip
+endpoints. Invalid/zero-weight taps produce the canonical zero ID.
+Fragment derivatives are rescaled from the feedback viewport to the
+main view pixel grid. The feedback shader is not tone-mapped or HDR.
+Feedback repeats the selected full/masked/seam geometry with the same
+VP, origin and spatial morph. Other scene occluders are not replayed,
+so requests can be conservative and excess; this is not full-scene
+visibility parity. Each call captures at most one domain. Busy targets
+refuse without advancing the schedule. The host can pass an optional
+TerrainControlFeedbackCapture to the existing Renderer3D and TerraWeave
+diagnostic bridge. Feedback capture failure does not alter color
+submission; ordinary terrain suppression still requires preflight.
+
+The session uses the existing pass's asynchronous readback decoder,
+prefetch planner and updateStreaming to dispatch missing pages and pump
+the existing file-backed streamer. It checks matching domains and
+owner-granted mutation barriers. No synchronous readback or GPU waits
+are used in normal capture/pump. Logical feedback color/depth target
+storage is charged to the Device budget; default 256x144 x 8 bytes x
+three domains = 884736 bytes, excluding driver/readback overhead.
+Explicit shutdown checks the real completion fence before releasing
+feedback targets; canonical readback shutdown invalidates late callbacks.
+The streamers remain host-owned. A conservative owner fence policy can
+delay streaming under sustained GPU-in-flight load; no throughput claim.
+
+Remaining: far painted controls beyond the fixed-resolution local atlas
+still use the authored default word. A separate categorical page policy
+must preserve packed IDs rather than average/filter words as colors.
+Implement this with revisioned nearest control pages and bounded
+residency, not ordinary filtered material VT. Production asset import,
+host scheduling, scene-wide occlusion feedback, all GI/RT/motion/capture/
+spot-shadow parity, editor/MCP/persistence and temporal snap continuity
+remain pending. Default terrain stays unchanged.
+
+Verification: independent JavaScript checked the actual fetched shader
+splice anchors and six extra slots, 48 unique feedback choices and 37324
+virtual-page/feedback parity cases with signed/wrapped UV and detile
+taps. Existing terrain_control_map and geometry_clipmap_gpu_contract
+test sources extended, including canonical file streamers and synthetic
+async GPU readback routed to the real disk worker/prefetch path.
+Native C++/CTest, GLSL/MSL compilation and real Metal/Vulkan/GL/GLES
+acceptance NOT RUN.
