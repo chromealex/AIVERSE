@@ -14,7 +14,7 @@ inline render::GeometryClipmapHeightPages makeEarthworksClipmapHeightPages(
     // sampleHeightCm queries four grid vertices; leave a full grid-cell margin.
     const int64_t limit=kWorldLimitCm-2*int64_t(earth.spacingCm());
     return render::GeometryClipmapHeightPages(
-        [&earth](int64_t x,int64_t z){return earth.sampleHeightCm(x,z);},maxPages,limit);
+        [&earth](int64_t x,int64_t z){return earth.sampleHeightCm(x,z);},maxPages,limit,&earth);
 }
 
 inline render::GeometryClipmapHeightRect earthworksClipmapDirtyRect(
@@ -40,6 +40,8 @@ inline void advanceEarthworksClipmapHeights(render::GeometryClipmapHeightPages& 
         const EarthworksLayer& earth,uint64_t epoch,
         std::optional<render::GeometryClipmapHeightStamp> previous={},
         std::span<const EarthworkChange> changes={}) {
+    if(pages.sourceIdentity()!=&earth)
+        throw std::invalid_argument("TerraWeave clipmap pages belong to another height source");
     const render::GeometryClipmapHeightStamp next{epoch,earth.revision()};
     if(!previous || previous->epoch!=epoch || previous->revision>=next.revision ||
        changes.empty() || changes.size()>256 ||
