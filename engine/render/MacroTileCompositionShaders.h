@@ -35,14 +35,20 @@ kernel void cs_main(device const Sample* samples [[buffer(0)]],
     if(w==0u||h==0u||w>16384u||h>16384u||(rate!=2u&&rate!=4u)||
        p.tile.x==0u||p.tile.x>32u||p.tile.y==0u||p.tile.y>32u||
        p.viewport.z>=w||p.viewport.w>=h||p.tile.x>w-p.viewport.z||
-       p.tile.y>h-p.viewport.w||p.tile.w>1u||id>=p.tile.x*p.tile.y||
+       p.tile.y>h-p.viewport.w||p.tile.w>7u||id>=p.tile.x*p.tile.y||
        scene.get_width()!=w||scene.get_height()!=h||
-       nativeMeta.get_width()!=w||nativeMeta.get_height()!=h)return;
+       nativeMeta.get_width()!=((p.tile.w&2u)!=0u?p.tile.x:w)||
+       nativeMeta.get_height()!=((p.tile.w&2u)!=0u?p.tile.y:h))return;
     uint x=p.viewport.z+id%p.tile.x,y=p.viewport.w+id/p.tile.x;
-    uint2 coord=uint2(x,p.tile.w!=0u?y:h-1u-y);
+    uint2 coord=uint2(x,(p.tile.w&1u)!=0u?y:h-1u-y);
+    uint2 metaCoord=coord;
+    if((p.tile.w&2u)!=0u){
+        uint ly=id/p.tile.x;
+        metaCoord=uint2(id%p.tile.x,(p.tile.w&4u)!=0u?ly:p.tile.y-1u-ly);
+    }
     uint lanes=rate*rate,site=(y*rate)*(w*rate)+x*rate;
     Pixel r=pixels[id];
-    if(selectPixel(r,samples[id*lanes],nativeMeta.read(coord),lanes,site))
+    if(selectPixel(r,samples[id*lanes],nativeMeta.read(metaCoord),lanes,site))
         scene.write(r.color,coord);
 }
 )MSL";
@@ -81,14 +87,19 @@ void main() {
     if(w==0u||h==0u||w>16384u||h>16384u||(rate!=2u&&rate!=4u)||
        p.tile.x==0u||p.tile.x>32u||p.tile.y==0u||p.tile.y>32u||
        p.viewport.z>=w||p.viewport.w>=h||p.tile.x>w-p.viewport.z||
-       p.tile.y>h-p.viewport.w||p.tile.w>1u||id>=p.tile.x*p.tile.y||
+       p.tile.y>h-p.viewport.w||p.tile.w>7u||id>=p.tile.x*p.tile.y||
        any(notEqual(imageSize(scene),ivec2(w,h)))||
-       any(notEqual(textureSize(nativeMeta,0),ivec2(w,h))))return;
+       any(notEqual(textureSize(nativeMeta,0),(p.tile.w&2u)!=0u?ivec2(p.tile.xy):ivec2(w,h))))return;
     uint x=p.viewport.z+id%p.tile.x,y=p.viewport.w+id/p.tile.x;
-    ivec2 coord=ivec2(x,p.tile.w!=0u?y:h-1u-y);
+    ivec2 coord=ivec2(x,(p.tile.w&1u)!=0u?y:h-1u-y);
+    ivec2 metaCoord=coord;
+    if((p.tile.w&2u)!=0u){
+        uint ly=id/p.tile.x;
+        metaCoord=ivec2(id%p.tile.x,(p.tile.w&4u)!=0u?ly:p.tile.y-1u-ly);
+    }
     uint lanes=rate*rate,site=(y*rate)*(w*rate)+x*rate;
     Pixel r=pixels.data[id];
-    if(selectPixel(r,samples.data[id*lanes],texelFetch(nativeMeta,coord,0),lanes,site))
+    if(selectPixel(r,samples.data[id*lanes],texelFetch(nativeMeta,metaCoord,0),lanes,site))
         imageStore(scene,coord,r.color);
 }
 )GLSL";
