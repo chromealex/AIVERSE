@@ -49,6 +49,7 @@
 
 namespace aiverse::render {
 namespace rt { struct RtDrawObject; class RtSceneTables; }
+namespace macro { class ReliefRenderModel; struct RenderBudget; enum class DetailLevel : uint8_t; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
 namespace strata {
     struct ModelAsset;
@@ -730,6 +731,11 @@ public:
     GpuWarmStats gpuWarmStats() const noexcept;
     bool warmModelPipelines(const Model& model, const std::vector<Material>* materials = nullptr);
     void drawModel(const ModelDraw& d);
+    // Opt-in MACRO3 whole-quad reference: exactly one source or derived
+    // ModelDraw is queued. Call after beginScene, before render, with one
+    // shared budget per view. Does not stage/upload or reconstruct textures.
+    macro::DetailLevel drawMacroModel(const ModelDraw& base,
+        const macro::ReliefRenderModel& relief,macro::RenderBudget& budget);
     // Diagnostic-only per-ModelDraw Strata preflight (legacy draws untouched).
     // Only GeometryScene's opt-in native static scene calls this in Stage 10.
     // No render pass, GPU commands, source cache or ECS state is mutated.
