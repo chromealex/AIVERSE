@@ -1520,3 +1520,18 @@ submitGeometryClipmapDiagnostic, not a second scene renderer. This path
 has no production PBR/GI/RT/motion or validated capture replay yet. See
 docs/terrain/geometry-clipmap.md. The mock-RHI CTest source
 geometry_clipmap_gpu_contract is authored; native and hardware NOT RUN.
+
+## Geometry clipmap hybrid routing (stage 4)
+
+Use GeometryClipmapCoverage.h for whole-cell coverage/cost selection.
+Supply a current explicit occupancy roster, including the exterior collar
+and actual stitched visual boundary profiles. Unknown cells are not empty.
+Do not replace flat quads, authored/STRATA meshes or cave-cut surfaces inside
+the rectangle. A failed selection suppresses nothing. PreferClipmap cannot
+override geometry safety. Native drawTerraWeaveClipmapDiagnostic is opt-in
+and requires same Earthworks identity, current revisions and explicit
+exclusive diagnostic scene ownership; it preserves grass and existing
+physics/collision and does not change global replacement rosters. It cannot
+yet render arbitrary excluded holes inside rings, and production PBR,
+GI/RT/motion/capture parity and automatic roster generation are pending.
+See docs/terrain/geometry-clipmap.md. Coverage/height CTest authored, NOT RUN.
