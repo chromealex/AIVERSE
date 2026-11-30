@@ -30,6 +30,7 @@
 #include "Model.h"
 #include "MacroScreenDemand.h"
 #include "MacroSelectedCommands.h"
+#include "MacroTileScratchPool.h"
 #include "ModelVirtualTextureSampling.h"
 #include "GpuMaterialResourceTable.h"
 #include "ModelStaticEligibility.h"
@@ -1565,6 +1566,16 @@ public:
     // False means the entire scratch pass must be rejected.
     bool bindMacroTileModel(const macro::TileReplayContext& context,
                             const macro::SelectedOpaqueCommand& command);
+    // Opt-in once per view after beginScene. The existing native scene
+    // remains intact when any selected source lacks an exact binder.
+    bool enableMacroLocalTiles(uint64_t sampleBudget=8ull*32u*32u*16u,
+                               uint32_t maxJobs=macro::maxTileScratchSlots);
+    struct MacroLocalTileStats {
+        uint32_t planned=0,encoded=0,failed=0,scratchUnavailable=0;
+        uint64_t drawAttempts=0;
+        bool unsupportedScene=false;
+    };
+    const MacroLocalTileStats& macroLocalTileStats()const noexcept{return macroLocalTileStats_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
@@ -2024,6 +2035,8 @@ private:
     void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro);
     void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
             macro::SelectedOpaqueCommand command);
+    bool canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const;
+    void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
@@ -2513,6 +2526,8 @@ private:
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;
     uint64_t macroTileActiveViewEpoch_=0;
+    macro::TileScratchPool macroTileScratch_;
+    MacroLocalTileStats macroLocalTileStats_{};
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
     // reflection and outline. All containers are cleared at beginScene(),
