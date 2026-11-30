@@ -52,6 +52,12 @@ public:
     const GeometryClipmapGpuStats& stats() const noexcept {return stats_;}
     bool initialized() const noexcept {return ready_;}
     gfx::PixelFormat colourFormat() const noexcept {return colourFormat_;}
+    bool owns(const GeometryClipmapGpuLease& view) const noexcept {
+        if(!view||!ready_)return false;
+        return std::any_of(slots_.begin(),slots_.end(),[&](const auto& slot){
+            return slot.view==view&&slot.window&&*slot.window==view->window&&slot.texture.valid();
+        });
+    }
 
     // Inside a recording frame but before any render pass. Failed partial
     // initialization retains its allocations until safe explicit shutdown.
