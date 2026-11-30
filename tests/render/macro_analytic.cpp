@@ -1,0 +1,134 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "engine/render/MacroAnalyticShaders.h"
+#include "engine/render/GpuMaterialState.h"
+#include "engine/render/ModelShaders.h"
+#if defined(AIVERSE_MACRO_GLSLANG)
+#include "glslang/Public/ShaderLang.h"
+#include "glslang/Public/ResourceLimits.h"
+#include "engine/gfx/ColorSpace.h"
+#include "engine/gfx/vulkan/VkShaderCompiler.h"
+#endif
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <limits>
+#include <string>
+
+using namespace aiverse;
+using namespace aiverse::render;
+using namespace aiverse::render::macro;
+
+static bool near(float a,float b,float e=1e-5f){return std::abs(a-b)<=e;}
+static float2 centre(const MaterialProfile& p,int32_t u,int32_t v){
+    const auto seed=appearanceSeed(p.grain.seed,0);
+    return {float(u)+.35f+.3f*analyticRandom(seed,u,v,1),
+            float(v)+.35f+.3f*analyticRandom(seed,u,v,2)};
+}
+
+#if defined(AIVERSE_MACRO_GLSLANG)
+static bool compileFragment(const std::string& source,int version,EProfile profile){
+    glslang::TShader shader(EShLangFragment);
+    const char* text=source.c_str();shader.setStrings(&text,1);
+    const bool ok=shader.parse(GetDefaultResources(),version,profile,false,true,EShMsgDefault);
+    if(!ok)std::fprintf(stderr,"%s\n",shader.getInfoLog());
+    return ok;
+}
+#endif
+
+int main(){
+    MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x789abcdef1234567ULL;
+    p.grain.minDiameter=p.grain.maxDiameter=.8f*p.grain.cellMetres;
+    p.grain.minAspect=1;
+    p.grain.maxHeight=.4f*p.grain.cellMetres;
+    p.maxDisplacementMetres=.5f*p.grain.cellMetres;
+    assert(analyticSurfaceEnabled(p)&&!appearanceEnabled(p)&&fusedMacroEnabled(p));
+    AnalyticGpuParams params;
+    assert(packAnalyticGpu(p,{0,0,1},true,false,params));
+    assert(params.appearance.detail[0]==0&&params.appearance.keys[2]==3);
+    assert(params.appearance.keys[0]==appearanceSeed(p.grain.seed,0));
+    assert(params.grain[3]==p.grain.maxHeight&&params.shape[2]==0&&params.view[3]==1);
+    assert(!packAnalyticGpu(p,{0,0,2},false,true,params));
+    p.appearance.strength=.6f;
+    assert(packAnalyticGpu(p,{0,0,1},false,true,params));
+    assert(params.appearance.detail[0]==.6f&&params.shape[2]==1&&params.view[3]==0);
+
+    AnalyticSample s;s.lattice=centre(p,-12,7);s.footprintCells=.001f;
+    const auto a=intersectAnalyticGrains(p,s);
+    assert(a.hit&&a.cellU==-12&&a.cellV==7&&near(a.rayCells,.4f));
+    assert(near(a.normal.x,0)&&near(a.normal.y,0)&&near(a.normal.z,1));
+    const auto again=intersectAnalyticGrains(p,s);
+    assert(again.rayCells==a.rayCells&&again.cellU==a.cellU&&again.cellV==a.cellV);
+    s.footprintCells=.2f;
+    const auto faded=intersectAnalyticGrains(p,s);
+    assert(faded.hit&&faded.rayCells<a.rayCells&&faded.visibility>0&&faded.visibility<1);
+    s.footprintCells=.5f;
+    assert(!intersectAnalyticGrains(p,s).hit);
+    s.footprintCells=.001f;s.toward={.6f,0,.8f};
+    const auto oblique=intersectAnalyticGrains(p,s);
+    assert(oblique.hit&&oblique.rayCells>0&&oblique.rayCells*s.toward.z<=.40001f);
+    assert(near(dot(oblique.normal,oblique.normal),1));
+    s.toward={1,0,0};assert(!intersectAnalyticGrains(p,s).hit);
+    s.toward={0,0,1};s.maxRayCells=.1f;
+    assert(!intersectAnalyticGrains(p,s).hit);
+    s.maxRayCells=1e6f;s.lattice={1048576.f,0};
+    assert(!intersectAnalyticGrains(p,s).hit);
+    s.lattice=centre(p,0,0);
+    auto off=p;off.density=0;assert(!analyticSurfaceEnabled(off)&&!intersectAnalyticGrains(off,s).hit);
+    off=p;off.maxDetail=2;assert(!analyticSurfaceEnabled(off));
+    off=p;off.grain.maxDiameter=1.5f*p.grain.cellMetres;assert(!analyticSurfaceEnabled(off));
+    off=p;off.grain.maxHeight=p.grain.cellMetres;off.maxDisplacementMetres=p.grain.cellMetres;
+    assert(!analyticSurfaceEnabled(off));
+
+    // Source-only geometry settings must be included in the existing exact
+    // material grouping, even if procedural appearance is disabled.
+    Model model;Material m,n;m.macro=p;m.macro.appearance.strength=0;
+    n.macro=m.macro;
+    assert(equivalentGpuMaterial(model,m,model,n));
+    assert(gpuMaterialStateHash(model,m)==gpuMaterialStateHash(model,n));
+    n.macro.grain.maxHeight*=.5f;
+    assert(!equivalentGpuMaterial(model,m,model,n));
+    assert(gpuMaterialStateHash(model,m)!=gpuMaterialStateHash(model,n));
+    assert(!equivalentGpuIcbPbrPipelineMaterial(m,m));
+
+    const std::string original=shaders::kModelFS,originalMsl=shaders::kModelMSL;
+    std::string fs=original,msl=originalMsl;
+    assert(injectAnalyticShaders(fs,msl));
+    assert(fs.find("gl_FragDepth = gl_FragCoord.z;")!=std::string::npos);
+    assert(fs.find("gl_FragDepth = macroHit.depth;")!=std::string::npos);
+    assert(fs.find("macroRotateNormal(n,shadowNormal,macroHit.normal)")!=std::string::npos);
+    assert(fs.find("vec2 opticalUv = macroHit.uv;")!=std::string::npos);
+    assert(fs.find("dynLight(macroHit.position")!=std::string::npos);
+    assert(msl.find("fragment MacroAnalyticOut fs_main(")!=std::string::npos);
+    assert(msl.find("[[depth(any)]]")!=std::string::npos);
+    assert(msl.find("macroOut.depth = macroDepth")!=std::string::npos);
+    assert(msl.find("float macroDepth = in.pos.z;")!=std::string::npos);
+    assert(msl.find("macroHit.uv2")==std::string::npos&&fs.find("macroHit.uv2")==std::string::npos);
+    auto duplicate=fs,duplicateMsl=msl;
+    assert(!injectAnalyticShaders(duplicate,duplicateMsl)&&duplicate==fs&&duplicateMsl==msl);
+    std::string bad=original,badMsl="invalid";
+    assert(!injectAnalyticShaders(bad,badMsl)&&bad==original&&badMsl=="invalid");
+
+#if defined(AIVERSE_MACRO_GLSLANG)
+    glslang::InitializeProcess();
+    for(int q:{1,2})for(int inst:{1,8})for(bool hdr:{false,true}){
+        const std::string defs="#define AIVERSE_INST "+std::to_string(inst)+
+            "\n#define AIVERSE_Q "+std::to_string(q)+"\n#define NORMALMAP 1\n";
+        std::string fragment=defs+original,metal=defs+originalMsl;
+        assert(injectAnalyticShaders(fragment,metal));
+        assert(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
+                               gfx::colorShaderPrefix(hdr,false)+fragment,300,EEsProfile));
+        assert(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(hdr,false)+fragment,330,ECoreProfile));
+        gfx::vk::SpirvProgram spv;
+        const bool ok=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,spv);
+        if(!ok)std::fprintf(stderr,"%s\n",spv.error.c_str());
+        assert(ok);
+    }
+    glslang::FinalizeProcess();
+    std::puts("MACRO analytic GLSL compile fixtures completed");
+#else
+    std::puts("MACRO analytic CPU/source checks only; no GLSL compiler linked");
+#endif
+    return 0;
+}
