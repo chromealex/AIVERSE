@@ -7,6 +7,7 @@ already contains rt/fixes-m3). Not merged into main: MAIN merges it after the Ma
 |---|---|---|
 | 1 | ef13468e4 | Cook key format 2, per-source cook records + live log, worker-side staging, cook refresh, renderbench report, `--check`, test, scripts, ccache |
 | merge | 9d5722489 | origin/main (8b6b6a8bf) merged, rebuilt and retested |
+| 2 | d220a1198 | handoff, docs/strata.md, feature manifest |
 
 ## Problem and cause
 
