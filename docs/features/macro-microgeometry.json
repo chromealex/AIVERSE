@@ -53,17 +53,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 07: tile-based Metal/Vulkan compute for visible base surface samples in progress. No extra meshes; Renderer3D visibility producer and raster/analytic composition still pending.",
+      "note": "Stage 07 Metal/Vulkan compute source and bounded dispatch of borrowed visible-surface batches implemented. Renderer visibility producer, actual point rendering/depth composition and device acceptance pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "No MACRO meshes or separate ModelDraw. Stable virtual point IDs, double grain-local coordinates, projected-footprint refinement and physical/budget limits independent of normal-map resolution. Existing base LOD/STRATA ownership preserved.",
+      "note": "Meshless screen-density-driven path; existing LOD/STRATA and materials remain canonical. GPU evaluator owns one pipeline, not meshes or full-frame point buffers. Borrowed visibility/point storage must remain live through GPU completion.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "MacroScreen.h adds makeScreenGrid, screenLocation, sampleProjectedTriangle and makeScreenPoint; MacroVirtualPoints provides optional local refinement. Compile verification pending.",
+      "note": "MacroGpuScreen.h exposes 96-byte surface and 80-byte point records, GpuScreenEvaluator, CPU oracle, explicit device/fence/budget contracts. Compile verification pending.",
       "evidence": []
     },
     "skill": {
@@ -123,17 +123,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "macro_screen CTest source covers 4K/8K sample counts, perspective interpolation, shared edges and extreme zoom. Executable tests not run.",
+      "note": "macro_gpu_screen CPU/recording-RHI test source covers ABI, depth, tier, malformed inputs, dispatch/fence/budget failures and ownership. No executable tests or real shaders run.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 06B handoff records source and test SHA; acceptance pending.",
+      "note": "Stage 07 source and test SHA handoff; acceptance pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 06B resolution-scaled point density, quality policy and limits documented.",
+      "note": "Stage 07 compute ABI, storage arithmetic, limits and remaining live renderer gates documented.",
       "evidence": []
     },
     "publishing": {
