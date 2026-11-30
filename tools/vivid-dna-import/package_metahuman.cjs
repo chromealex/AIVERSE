@@ -58,7 +58,7 @@ async function packageMetaHuman(tooling,source,materialsPath,maps,destination) {
     licence:'MetaHuman (c) Epic Games, Inc.; companion conversion github.com/creategamecharacters/metahuman-to-glb (MIT)',
     limitations:['No full RigLogic evaluation','Card grooms (no strands)','Portable approximation of UE skin/eye/hair shaders']};
   const files={'appearance.json':{version:1,values:{},materials},
-    'manifest.json':{version:1,model:'model.glb',appearance:'appearance.json'},
+    'manifest.json':{version:1,model:'model.glb',appearance:'appearance.json',authoredHair:true},
     'provenance.json':provenance};
   for(const [name,value] of Object.entries(files))fs.writeFileSync(path.join(out,name),JSON.stringify(value,null,1));
   fs.renameSync(out,destination);

@@ -35,12 +35,13 @@ exec > >(tee -a "$OUT/museum-run.log" "$HERE/run.log") 2>&1
 if [ "$(git -C "$SRC" config --get core.sparseCheckout)" = true ]; then git -C "$SRC" sparse-checkout disable || exit 1; fi
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 
-# Local MetaHuman exports for hall 6 (VIVID gallery; gitignored, never committed): Draco is decoded into
-# the KINGSTON build folder; the generator reads $AIVERSE_MUSEUM_METAHUMANS/index.json. Without them (or
-# without node) the gallery uses VIVID's procedural humans and says so.
+# Local MetaHuman exports for hall 6 (VIVID gallery; gitignored, never committed): Studio's package step
+# (pinned companion source maps fetched from metahuman-to-glb, SHA-256 checked; baked into the KINGSTON
+# build folder); the generator reads $AIVERSE_MUSEUM_METAHUMANS/index.json. Without them (or without node)
+# the gallery uses VIVID's procedural humans and says so.
 MH_IN="$HERE/assets-incoming/metahumans"; MH_OUT="$OUT/metahumans"
 if [ -d "$MH_IN" ]; then
-  "$PY" "$SRC/tools/renderbench/museum_metahumans.py" "$MH_IN" "$MH_OUT" --install-tooling \
+  "$PY" "$SRC/tools/renderbench/museum_metahumans.py" "$MH_IN" "$MH_OUT" --install-tooling --fetch-maps \
     || echo "MetaHumans not prepared: the VIVID gallery uses procedural humans"
 fi
 export AIVERSE_MUSEUM_METAHUMANS="$MH_OUT"
