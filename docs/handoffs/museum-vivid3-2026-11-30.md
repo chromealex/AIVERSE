@@ -10,7 +10,8 @@ walk, heads craned up while walking.
 | SHA | What |
 |---|---|
 | 8e6833aac | Visibility-based body cull, seam-safe weight repair, runtime rig follow, posture levelling, upright CMU trials, tests |
-| (this commit) | Handoff |
+| 5a0fca03c | Handoff |
+| (this commit) | Handoff update: Ada/Bo walking, Vulkan still |
 
 ## 1. Ada's neck hole (body-under-clothing cull)
 - Cause: round-3 cull hid every body/face-skin vertex within 3 cm behind a garment vertex — including the
@@ -30,7 +31,10 @@ walk, heads craned up while walking.
   Ada's neck continuous into the open collar, no grey collar interior; Taro's hoodie without skin patches.
 - Remaining: Ada 67 px (side/back of the collar, ≤ 36 px per view) still culled-visible at bind; Bo's T-shirt
   collar shows small dark marks before and after (not skin coloured — likely the collar's inner layer;
-  not investigated). In motion only Ada/Bo walking (`walkers2`) were queued — see "Not run".
+  not investigated).
+- In motion (Ada and Bo walking the museum loop, tracking close-up, 14–15 frames each, GL):
+  `walk-ada-bo-neck-round5.png`, `walk-ada-close-round5.png` — collar opening shows the neck, no hole.
+- Vulkan lavapipe ("Vulkan llvmpipe (LLVM 20.1.2) / 1.4.318"): `vk-neck-ada.png` matches GL.
 
 ## 2. Bruce walking: jacket shreds, hunched gait
 - Jacket: two causes. (a) Noisy exported skin weights (stopped agent's finding; ~1/3 of edges jump > 50 %).
@@ -69,12 +73,12 @@ walk, heads craned up while walking.
   (enclosed skin hidden, neck above collar and a margin ring kept, exposed skin and garment untouched),
   noisy weights over two palette-split primitives (seam weights equal, no new joints), rig follow.
 - Renderbench, real packages, GL llvmpipe under xvfb, hdr: portraits/neck stills and tracking video tours
-  (scratch scenes, not committed). Vulkan lavapipe: one still queued (see below).
+  (scratch scenes, not committed); one Vulkan lavapipe still (Ada neck).
 
 ## Not run / not verified
 - Metal / the merged-tree Mac quick gate.
-- Ada and Bo walking (`walkers2` close-ups) and the Vulkan neck still were queued when the session server
-  restarted; results not seen in this round.
+- Vulkan walking frames (only the standing neck still ran on Vulkan).
+- Merge of origin/feature/material-showcase-20261129 (still at 07efc9c76, the RT merge has not landed yet).
 
 ## Images
 `/mnt/user-data/outputs/vivid3/` (not committed).
