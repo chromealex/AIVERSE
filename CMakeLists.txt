@@ -2530,6 +2530,10 @@ if(AIVERSE_BUILD_TESTS)   # game.json "splash" choices: engine screen, changed, 
     add_executable(aiverse_splash_choice_tests tests/splash/choice.cpp)
     target_link_libraries(aiverse_splash_choice_tests PRIVATE aiverse_splash)
     add_test(NAME splash_choice COMMAND aiverse_splash_choice_tests)
+    # splash::Boot multi-frame steps (stepUntil / stepProgress / overlayFades) on the headless CPU device
+    add_executable(aiverse_splash_boot_steps_tests tests/splash/boot_steps.cpp)
+    target_link_libraries(aiverse_splash_boot_steps_tests PRIVATE aiverse_splash aiverse_gfx_cpu)
+    add_test(NAME splash_boot_steps COMMAND aiverse_splash_boot_steps_tests)
 endif()
 # aiversebuild: window colour before the first frame (0xRRGGBB from game.json splash.background)
 set(AIVERSE_SPLASH_BACKGROUND "" CACHE STRING "Window background before the first frame, 0xRRGGBB (set by aiversebuild)")

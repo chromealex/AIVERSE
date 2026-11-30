@@ -13,6 +13,7 @@
     "apps/renderbench/main.cpp",
     "engine/splash/SplashBoot.cpp",
     "engine/splash/SplashBoot.h",
+    "tests/splash/boot_steps.cpp",
     "tools/renderbench/museum_terra.py"
   ],
   "traits": {
