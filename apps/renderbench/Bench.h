@@ -537,7 +537,7 @@ struct Bench {
         if(config.has("sunStudy")&&!st.collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
         if(st.collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
         stalls.configure(options.walk);gpuPasses.configure();
-        streaming.stalls=&stalls;vivid.stalls=&stalls;
+        streaming.stalls=&stalls;vivid.stalls=&stalls;vivid.renderer=&renderer;
         streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
         vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
         st.resident=streaming.residentConfig(config);
@@ -939,6 +939,12 @@ struct Bench {
                 if(c&&c->state!=scene::StreamingCellState::Unloaded&&!vivid.ready()){vivid.sync(d,true,false);return false;}
             }
             st.warmPhase=2;st.warmStart=Clock::now();st.warmStats=d.pipelineBuildStats();
+            {   // the pass variants this recipe renders (Luma receivers, SSR surface G-buffer): compiled now, not at first use
+                auto v=renderer.pipelineWarmVariants();
+                if(config.has("luma")&&luma.enabled){v.materialCapture=true;v.surfaceCapture=true;}
+                for(const auto& e:config["postfx"]["effects"].items())if(e.getStr("type")=="screenSpaceReflections"&&e["surfaceGBuffer"].toDouble(0)>0)v.surfaceGBuffer=true;
+                renderer.setPipelineWarmVariants(v);
+            }
             std::fprintf(stderr,"[init] warm-up: VIVID humans ready at +%.2f s\n",secondsSinceProcessStart());
         }
         if(st.warmPhase==2) {   // pipelines of the resident models (asynchronous compiler jobs)

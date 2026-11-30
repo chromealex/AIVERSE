@@ -151,6 +151,7 @@ struct VividHumans {
     uint64_t uploadBudgetBytes=uint64_t(8)<<20;
     FrameStalls* stalls=nullptr;
     gfx::Device* device=nullptr;
+    render::Renderer3D* renderer=nullptr;    // set: pipelines warmed asynchronously before a human is first drawn
     std::chrono::steady_clock::time_point prepareStart{};
     double prepareMs=0;                      // worker preparation (package load + looks), request .. ready
     Json audit=Json::array();
@@ -511,6 +512,16 @@ struct VividHumans {
                                   double(h->package->slices.uploadedBytes)/1048576.0);
                     if(stalls)stalls->add("vivid.upload",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count(),note);
                     break;                                   // next slice next frame
+                }
+                // Its programs (every pass variant) compile as asynchronous jobs before it is drawn: a first draw
+                // compiled them synchronously (seconds of one frame). Blocking (stills) keeps the old path.
+                if(renderer&&!block&&h->imported) {
+                    if(!h->package->uploaded){if(!render::uploadModel(d,*h->package->model))throw std::runtime_error("vivid "+h->id+": upload failed");h->package->uploaded=true;}
+                    const auto status=renderer->warmModelPipelinesChecked(h->drawModel(),&h->materials);
+                    if(status==render::Renderer3D::PipelineWarmStatus::Pending){
+                        if(stalls)stalls->add("vivid.warm",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count(),h->id+" pipelines compiling");
+                        break;
+                    }
                 }
                 Prepared one;one.push_back(std::move(h));pending.erase(pending.begin());
                 const std::string id=one.front()->id;
