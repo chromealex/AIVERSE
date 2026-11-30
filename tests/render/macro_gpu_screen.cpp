@@ -2,7 +2,7 @@
 #undef NDEBUG
 #endif
 // CPU oracle and recording RHI. This test never executes the GPU shaders.
-#include "engine/render/MacroTileReplay.h"
+#include "engine/render/MacroTileScratchPool.h"
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -203,11 +203,15 @@ public:
     Kind kind=Capture;
     bool rasterOpen=false;
     uint32_t closedPasses=0;
+    uint64_t completedFence=0;
+    bool allowTextures=true;
+    uint64_t gpuCompletedFence()const override{return completedFence;}
     bool supportsStorageTexture(gfx::PixelFormat f,gfx::TextureDimension d)const override{
         return f==gfx::PixelFormat::RGBA16F&&d==gfx::TextureDimension::Texture2D;
     }
     bool supportsRenderTargetPasses()const override{return true;}
     gfx::TextureHandle createTexture(const gfx::TextureDesc& d)override{
+        if(!allowTextures)return {};
         const gfx::TextureHandle h{next++};textures[h.id]={d.width,d.height,d.format};return h;
     }
     bool textureInfo(gfx::TextureHandle h,gfx::TextureInfo& out)const override{
@@ -317,12 +321,46 @@ void recordingReplay(gfx::Backend backend){
     assert(!tileReplayMetadata(0,.25f,TileReplayPhase::Base,true,metadata));
     assert(evaluator.shutdown(dev)&&dev.destroyed==3&&dev.textures.size()==9&&dev.buffers.size()==2);
 }
+void recordingScratchPool(gfx::Backend backend){
+    ReplayDevice dev;dev.meta.backend=backend;
+    RenderDeviceLifetime life(dev);
+    TileScratchPool pool;
+    assert(pool.init(dev,life.lease())&&pool.init(dev,life.lease())&&dev.created==3);
+    ScreenGrid grid;ScreenTile tile;
+    assert(makeTileScreenGrid(65,67,4,true,grid)&&makeScreenTile(65,67,8,4,tile));
+    std::array<gfx::TextureHandle,maxTileScratchSlots> handles{};
+    for(auto& h:handles){
+        const auto* r=pool.acquire(dev,grid,tile);assert(r&&r->nativeMetadata.valid());
+        h=r->nativeMetadata;
+        gfx::TextureInfo q;assert(dev.textureInfo(r->baseColor,q)&&q.width==4&&q.height==12&&q.format==gfx::PixelFormat::RGBA32F);
+        assert(r->sceneRowZeroTop==(backend==gfx::Backend::Metal));
+    }
+    for(size_t i=0;i<handles.size();++i)for(size_t j=0;j<i;++j)assert(handles[i]!=handles[j]);
+    assert(!pool.acquire(dev,grid,tile)&&dev.textures.size()==7u*handles.size()&&dev.buffers.size()==2u*handles.size());
+    ++dev.fence;assert(!pool.acquire(dev,grid,tile)); // CPU frame advance is not completion
+    dev.completedFence=dev.fence-1;
+    const auto* reused=pool.acquire(dev,grid,tile);assert(reused&&reused->nativeMetadata==handles[0]);
+    const auto* other=pool.acquire(dev,grid,tile);assert(other&&other->nativeMetadata==handles[1]);
+    // A changed tile shape requires a completed slot; even partial
+    // allocations remain quarantined under the current submission.
+    ScreenTile interior;assert(makeScreenTile(65,67,4,4,interior));
+    dev.allowTextures=false;assert(!pool.acquire(dev,grid,interior));
+    dev.allowTextures=true;
+    const auto* fresh=pool.acquire(dev,grid,interior);assert(fresh&&fresh->nativeMetadata!=handles[2]);
+    size_t textureCount=0,bufferCount=0;
+    pool.enumerate([&](auto){++textureCount;},[&](auto){++bufferCount;});
+    assert(textureCount==dev.textures.size()&&bufferCount==dev.buffers.size());
+    dev.allowIdle=false;assert(!pool.shutdown(dev)&&!dev.textures.empty()&&!dev.buffers.empty());
+    dev.allowIdle=true;assert(pool.shutdown(dev)&&dev.textures.empty()&&dev.buffers.empty()&&dev.destroyed==3);
+}
+
 class SelectedReplayDevice final:public RecordingDevice {
 public:
     bool single=true,multi=true,allowGpuDraw=true;
     gfx::BufferHandle vb{},ib{};
     struct Call {int kind;uint64_t a,b,c;int64_t d;};
     std::vector<Call> calls;
+    bool checkedAllowed=true;
     bool supportsGpuAuthoredIndirectDraw()const override{return single;}
     bool supportsMultiDrawIndirect()const override{return multi;}
     void setVertexBuffer(gfx::BufferHandle h,size_t=0)override{vb=h;}
@@ -332,6 +370,11 @@ public:
     }
     void drawIndexedCanonical(uint32_t n,uint32_t first,int32_t base,uint32_t instances)override{
         assert(vb.valid()&&ib.valid());calls.push_back({1,n,first,instances,base});
+    }
+    bool drawIndexedChecked(uint32_t n,uint32_t first,int32_t base,uint32_t instances,bool canonical)override{
+        if(!checkedAllowed)return false;
+        if(canonical)drawIndexedCanonical(n,first,base,instances);else drawIndexed(n,first,base,instances);
+        return true;
     }
     bool drawIndexedGpuIndirect(gfx::BufferHandle b,size_t offset)override{
         calls.push_back({2,b.id,offset,1,0});return allowGpuDraw;
@@ -372,6 +415,12 @@ void recordingSelectedCommands(gfx::Backend backend){
     assert(dev.calls[0].kind==0&&dev.calls[0].a==6&&dev.calls[0].b==12&&dev.calls[0].c==1&&dev.calls[0].d==-3);
     assert(dev.calls[1].b==42&&dev.calls[2].kind==1&&dev.calls[2].c==1);
     assert(dev.calls[3].kind==2&&dev.calls[3].b==20&&dev.calls[4].kind==3&&dev.calls[4].b==40&&dev.calls[4].c==4);
+    dev.calls.clear();dev.checkedAllowed=false;SelectedOpaqueReplayBudget checkedFailure{8,true};
+    assert(!replaySelectedOpaqueCommands(dev,ledger.commands(),checkedFailure,[](auto&,auto&){return true;}));
+    assert(checkedFailure.remainingDraws==7&&dev.calls.empty());
+    dev.checkedAllowed=true;SelectedOpaqueReplayBudget checkedSuccess{8,true};
+    assert(replaySelectedOpaqueCommands(dev,ledger.commands(),checkedSuccess,[](auto&,auto&){return true;}));
+    assert(!checkedSuccess.remainingDraws&&dev.calls.size()==5);
     assert(ledger.begin(1)&&ledger.append(a)&&!ledger.append(b)&&!ledger.seal());
     assert(ledger.blockers()&uint32_t(SelectedOpaqueBlocker::Truncated));
     assert(ledger.begin()&&ledger.append(a));ledger.block(SelectedOpaqueBlocker::CustomOpaque);assert(!ledger.seal());
@@ -438,6 +487,7 @@ int main(){
     recordingResolve(gfx::Backend::Metal);recordingResolve(gfx::Backend::Vulkan);
     recordingTileResolve(gfx::Backend::Metal);recordingTileResolve(gfx::Backend::Vulkan);
     recordingReplay(gfx::Backend::Metal);recordingReplay(gfx::Backend::Vulkan);
+    recordingScratchPool(gfx::Backend::Metal);recordingScratchPool(gfx::Backend::Vulkan);
     recordingSelectedCommands(gfx::Backend::Metal);recordingSelectedCommands(gfx::Backend::Vulkan);
     return 0;
 }
