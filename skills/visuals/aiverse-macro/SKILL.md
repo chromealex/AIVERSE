@@ -97,6 +97,18 @@ authority, no persistent cloud. Grain-local evaluation does not fix
 precision lost in the incoming float chart. Material-specific physical
 microstructure, real multi-sample point coverage and GPU parity remain pending.
 
+MacroReliefRay.h provides intersectContinuousRelief for the existing periodic
+normal-derived or explicit NormalHeightTile. Use a canonical double UV, unit
+metric U/V/N toward-eye ray, physical footprint and bounded cell count.
+Solve the bilinear field continuously; return nearest positive intersection and
+geometric height gradient normal. Never displace the base on invalid input,
+budget exhaustion, a miss or an unsupported view; preserve source coverage.
+This is a CPU oracle, not a new renderer or a live continuous GPU height pass.
+Do not apply the original normal-map slope twice. The analytic grain shader
+uses pre-hit chart gradients widened by the actual hit footprint for PBR
+texture and procedural chart sampling; never differentiate discontinuous hit UVs
+across distinct grains. Existing U6 and texture ownership remain unchanged.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
