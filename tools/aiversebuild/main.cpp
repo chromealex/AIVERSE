@@ -1156,7 +1156,11 @@ void buildAndroid(const Game& g, Options& o) {
         return;
     }
     step("Android: gradle wrapper");
+#if defined(_WIN32)
+    mustRun("cd /d " + quote(proj) + " && " + quote(gradle) + " wrapper --gradle-version 8.10.2 -q");
+#else
     mustRun("cd " + quote(proj) + " && " + quote(gradle) + " wrapper --gradle-version 8.10.2 -q");
+#endif
     step("Android: сборка APK");
     std::string task = o.config == "Debug" ? "assembleDebug" : "assembleRelease";
 #if defined(_WIN32)
