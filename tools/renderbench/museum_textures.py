@@ -302,7 +302,11 @@ def roof_deck(size=2048, seed=21):
     rgb = np.stack([lin, lin * 0.985, lin * 0.96], -1)
     orm = np.stack([np.ones_like(rough), np.clip(rough, 0, 1), np.zeros_like(rough)], -1)
     mm = ROOF_TILE * 1000 / size
-    return (_save("roof_albedo.png", ms.srgb(rgb)), _save("roof_orm.png", orm), _save("roof_normal.png", _normal(height, mm)))
+    # Wet-surface mask of the engine planar mirror over the deck (owner 2026-11-30: "puddles must reflect"):
+    # red = water film, laid out over the mirror rectangle (u from +x to -x, v from -z to +z: columns flipped).
+    mask = np.clip(water + 0.35 * damp * (1 - water), 0, 1)[:, ::-1]
+    return (_save("roof_albedo.png", ms.srgb(rgb)), _save("roof_orm.png", orm), _save("roof_normal.png", _normal(height, mm)),
+            _save("roof_puddles_mask.png", np.stack([mask, mask, mask], -1)))
 
 
 # ----------------------------------------------------------------------------------- outside

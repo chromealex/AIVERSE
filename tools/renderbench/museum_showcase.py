@@ -645,6 +645,11 @@ def build(with_strata=True):
     arch.add("AtriumFloor", A.atrium_floor(), M(arch, "floor"))
     arch.add("DrumWall", A.drum(), shell_m("blocks"))
     slab, roof_deck, parapets = A.roof()
+    # Roof puddles reflect exactly (engine planar mirror, masked to the water film of roof_deck): sky colour,
+    # parapets, the drum rim, the forest and the ranges, with water Fresnel.
+    mirrors.append({"id": "roof-puddles", "center": [0.0, round(A.ROOF_TOP, 4), 0.0], "normal": [0, 1, 0], "up": [0, 0, 1],
+                    "size": [mt.ROOF_TILE, mt.ROOF_TILE], "tint": [0.95, 0.97, 1.0], "resolutionScale": 0.5,
+                    "maxDistance": 40, "mask": roof_tex[3]})
     arch.add("RoofUnderside", slab, shell_m("blocks"))
     arch.add("RoofDeck", roof_deck, M(arch, "roof"))
     arch.add("RoofParapets", parapets, M(arch, "blocks"))
@@ -1014,6 +1019,9 @@ def build(with_strata=True):
                 dict(name="Door-Hall5", eye=A.polar(9.0, 4 * math.pi - 0.55, height_at(4 * math.pi - 0.55) + 1.65),
                      target=to_world(R_OUT, 2 * RISE + 3.6, 0.0, 0.0), fovYDegrees=62),
                 dict(name="Oculus", eye=[2.5, ROOF_TOP + 1.65, 7.6], target=[-1.5, ROOF_TOP + 0.5, -2.0], fovYDegrees=66), cam6]
+    # Review: the deck at a grazing angle towards the ranges (puddle reflections, masked planar mirror).
+    extra_cameras.append(dict(name="Roof-Puddles", eye=A.polar(10.6, a_eye + 1.4, ROOF_TOP + 1.2),
+                              target=A.polar(-60.0, a_eye + 1.4, ROOF_TOP + 4.0), fovYDegrees=62))
     room_marks.append(("end", len(lights), len(arch.objects), len(detail.objects)))
 
     # Every scene light and emissive node belongs to a room (switch data, room hooks).

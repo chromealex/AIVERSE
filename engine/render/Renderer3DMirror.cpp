@@ -14,7 +14,7 @@ namespace aiverse::render {
 
 namespace {
 struct DrawUniformsM { float model[16]; float color[4]; float params[4]; float waterRipples[64]; float waterWakeShapes[64]; float waterWind[4]; float waterHydraulics[4]; float waterRapidColor[4]; float waterFlowRect[4]; };   // = DrawUniforms (Renderer3D.cpp)
-struct MirrorSurfaceUniforms { float viewProj[16]; float tint[4]; float screen[4]; };
+struct MirrorSurfaceUniforms { float viewProj[16]; float tint[4]; float screen[4]; float cam[4]; float normal[4]; };
 constexpr float kSurfaceOffset = 0.002f;   // the rectangle is drawn 2 mm in front of its plane (no z-fight with a backing panel)
 } // namespace
 
@@ -26,7 +26,7 @@ bool Renderer3D::initPlanarMirrors() {
     sd.glslVertex = planar_mirror_shader::kVertex;
     sd.glslFragment = planar_mirror_shader::kFragment;
     sd.msl = planar_mirror_shader::kMetal;
-    sd.textureSlots = 1;
+    sd.textureSlots = 2;
     sd.uniformSlots = 1;
     sd.label = "planar mirror surface";
     mirrorShader_ = dev_->createShader(sd);
@@ -34,15 +34,17 @@ bool Renderer3D::initPlanarMirrors() {
     gfx::PipelineDesc pd;
     pd.shader = mirrorShader_;
     pd.attrs[0] = {0, gfx::VertexFormat::Float3, 0};
-    pd.attrCount = 1;
-    pd.stride = 3 * sizeof(float);
+    pd.attrs[1] = {1, gfx::VertexFormat::Float2, 3 * sizeof(float)};
+    pd.attrCount = 2;
+    pd.stride = 5 * sizeof(float);
+    pd.blend = gfx::BlendMode::Alpha;   // masked (wet) mirrors blend; full mirrors write alpha 1
     pd.indexType = gfx::IndexType::None;
     pd.cull = gfx::CullMode::None;
     pd.label = "planar mirror surface";
     mirrorPipe_ = dev_->createPipeline(pd);
     gfx::BufferDesc vb;
     vb.usage = gfx::Usage::Dynamic;
-    vb.size = 6 * 3 * sizeof(float);
+    vb.size = 6 * 5 * sizeof(float);
     vb.label = "planar mirror quad";
     mirrorVB_ = dev_->createBuffer(vb);
     return mirrorPipe_.valid() && mirrorVB_.valid();
@@ -208,17 +210,27 @@ void Renderer3D::drawPlanarMirrorSurface() {
     planar_mirror::corners(m, q);
     const float3 off = normalize(m.normal) * kSurfaceOffset;
     const float3 v[6] = {q[0] + off, q[1] + off, q[2] + off, q[0] + off, q[2] + off, q[3] + off};
-    float data[18];
-    for (int i = 0; i < 6; ++i) { data[i * 3] = v[i].x; data[i * 3 + 1] = v[i].y; data[i * 3 + 2] = v[i].z; }
+    const float t[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};   // mask uv over the rectangle
+    float data[30];
+    for (int i = 0; i < 6; ++i) {
+        data[i * 5] = v[i].x; data[i * 5 + 1] = v[i].y; data[i * 5 + 2] = v[i].z;
+        data[i * 5 + 3] = t[i][0]; data[i * 5 + 4] = t[i][1];
+    }
     dev_->updateBuffer(mirrorVB_, data, sizeof data);
     const int sw = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), sh = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
     MirrorSurfaceUniforms u{};
     std::memcpy(u.viewProj, viewProj_.m, sizeof u.viewProj);
     u.tint[0] = m.tint.x; u.tint[1] = m.tint.y; u.tint[2] = m.tint.z; u.tint[3] = 1;
     u.screen[0] = 1.f / float(std::max(sw, 1)); u.screen[1] = 1.f / float(std::max(sh, 1));
+    const bool masked = m.maskTexture.valid();
+    u.screen[2] = masked ? 1.f : 0.f;
+    const float3 n = normalize(m.normal);
+    u.cam[0] = camPos_.x; u.cam[1] = camPos_.y; u.cam[2] = camPos_.z;
+    u.normal[0] = n.x; u.normal[1] = n.y; u.normal[2] = n.z;
     dev_->setPipeline(mirrorPipe_);
     dev_->setUniforms(0, &u, sizeof u);
     dev_->setTexture(0, mirrorColor_);
+    dev_->setTexture(1, masked ? m.maskTexture : white_);
     dev_->setVertexBuffer(mirrorVB_);
     dev_->draw(6);
     ++drawCalls_;

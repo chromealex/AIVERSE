@@ -339,6 +339,7 @@ struct Bench {
     BenchTerra terra;   // recipe "terra": TerraWeave forest + Horizon HLOD (mountains, canopy) around the scene
 #endif
     render::ModelVirtualTextureStreaming vt;   // recipe "virtualTextures": streamed base colours (engine)
+    std::vector<gfx::TextureHandle> mirrorMasks;   // planarMirrors[].mask textures (owned here)
     gfx::VirtualTextureArchiveVersion vtArchive;std::vector<std::string> vtMaterials;render::ModelVirtualTextureSettings vtSettings;
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras;
@@ -917,7 +918,21 @@ struct Bench {
         }
         renderer.setAsyncPipelineCompiles(options.walk);d.setAsyncPipelineVariants(options.walk);luma.tolerateMissedCompose=options.walk||!options.captureEach.empty();   // review stills: a missed Luma compose must not end the run
         // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
-        renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
+        {   // planar mirrors; a "mask" (wet surface: roof puddles) is loaded here, the renderer reads no files
+            auto mirrors=options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]);
+            for(auto& m:mirrors) {
+                if(m.mask.empty())continue;
+                std::string bytes;Image image;
+                if(!readSceneFile(content.contentRoot,m.mask,bytes)||!decodeImage(bytes,image)||image.rgba.empty())
+                    throw std::runtime_error("planarMirrors."+m.id+": cannot load mask "+m.mask);
+                gfx::TextureDesc td;td.width=image.width;td.height=image.height;td.format=gfx::PixelFormat::RGBA8;
+                td.filter=gfx::Filter::Linear;td.data=image.rgba.data();td.label="planar mirror mask";
+                m.maskTexture=d.createTexture(td);
+                if(!m.maskTexture.valid())throw std::runtime_error("planarMirrors."+m.id+": mask texture: "+d.lastError());
+                mirrorMasks.push_back(m.maskTexture);
+            }
+            renderer.setPlanarMirrors(std::move(mirrors));
+        }
         report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
         // "reflectionProbes": local box-projected probes (engine ReflectionProbe) where SSR misses;
         // off in the low profile and with AIVERSE_REFLECTION_PROBES=0 (before/after captures).
@@ -1640,6 +1655,8 @@ struct Bench {
         initState.reset();
         if(vtArchive.valid())report.set("virtualTexturePages",Json::number(int64_t(vt.stagedPages())));
         vt.shutdown();
+        for(auto t:mirrorMasks)d.destroyTexture(t);
+        mirrorMasks.clear();
 #ifdef AIVERSE_BENCH_TERRA
         terra.release(d);
 #endif   // closed while loading: joins the worker steps before their inputs go away
