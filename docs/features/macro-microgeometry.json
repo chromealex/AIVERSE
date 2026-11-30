@@ -29,6 +29,7 @@
     "docs/handoffs/macro-stage15a-screen-resolve-2026-11-30.md",
     "docs/handoffs/macro-stage15b-raster-sampling-2026-11-30.md",
     "docs/handoffs/macro-stage15c1-local-tiles-2026-11-30.md",
+    "docs/handoffs/macro-stage15c2a-renderer-demands-2026-11-30.md",
     "docs/macro.md",
     "docs/prisma.md",
     "engine/render/GpuMaterialState.h",
@@ -55,6 +56,7 @@
     "engine/render/MacroReliefShaders.h",
     "engine/render/MacroScreen.cpp",
     "engine/render/MacroScreen.h",
+    "engine/render/MacroScreenDemand.h",
     "engine/render/MacroScreenResolve.h",
     "engine/render/MacroScreenResolveShaders.h",
     "engine/render/MacroScreenTiles.h",
@@ -71,6 +73,7 @@
     "engine/render/Prisma.h",
     "engine/render/PrismaScreenLighting.cpp",
     "engine/render/PrismaShadersExtra.h",
+    "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
     "skills/catalog.json",
@@ -97,12 +100,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 15C1 sparse host-demand tile scheduler, exact global site addressing and rectangular CPU/Metal/Vulkan source resolve through existing GpuScreenEvaluator implemented. Actual Renderer3D/STRATA visibility producer and live composition pending.",
+      "note": "Stage 15C2a in progress: collect bounded conservative tile demands from encoded Renderer3D MACRO geometry draws, then reuse the existing sparse plan; exact frontmost sample production and scene composition pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "32x32 clipped nonoverlapping tiles, bounded demands/jobs, deterministic merged priority and rate, whole tile 4/16-sample admission, exact per-rate global IDs. Existing resolve records, device lease, borrowed buffers and shared budgets; 32-byte resolve params with rowPixels and viewportHeight. No mixed depth or full-frame point storage.",
+      "note": "Stage 15C2a plans frame-local demand collection, actual admitted depth permutation, conservative projected source bounds (not visibility proof), bounded unique tiles and visits, no repeated ECS/geometry traversal or second owner.",
       "evidence": []
     },
     "native_api": {
