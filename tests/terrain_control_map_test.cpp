@@ -1,6 +1,8 @@
 #include "engine/render/TerrainControlAtlasPool.h"
 #include "engine/render/TerrainControlMaterial.h"
 #include "engine/render/TerrainControlSamplingShaders.h"
+#include "engine/render/TerrainControlPbrBinding.h"
+#include "engine/render/GeometryClipmapPbrShaders.h"
 #include <iostream>
 #include <map>
 #include <set>
@@ -251,9 +253,47 @@ void testMaterial(){
     }
     require(terrainControlDetileHash(-1,2,17)==terrainControlDetileHash(-1,2,17),"stable patch hash");
 }
+void testPhaseTable(){
+    const auto p=palette();
+    const auto key=terrainControlPhaseKey(p,{-999999999,0,999999999});
+    const auto table=buildTerrainControlPhaseTable(key);
+    require(table.size()*sizeof(table[0])==kTerrainControlPhaseBytes,"phase texture byte count");
+    for(size_t slot=0;slot<32;++slot)for(uint8_t r=0;r<16;++r)for(uint8_t s=0;s<8;++s){
+        const auto i=slot*kTerrainControlPhaseWidth+(uint32_t(r)*8+s)*3;
+        if(!p[slot]){
+            require(table[i]==std::array<float,4>{}&&table[i+1]==std::array<float,4>{}&&
+                    table[i+2]==std::array<float,4>{},"unused palette phase zeroed");continue;
+        }
+        const auto transform=terrainControlUvTransform(p[slot]->repeatCm,r,s,key.originXcm,key.originZcm);
+        for(size_t axis=0;axis<2;++axis){
+            const auto& row=axis?transform.rowZ:transform.rowX;
+            require(table[i][axis*2]==float(row[0])&&table[i][axis*2+1]==float(row[1]),
+                    "UV gradients share CPU phase transform");
+            const auto encodedPatch=int64_t(table[i+2][axis])*65536+int64_t(table[i+2][axis+2]);
+            const auto actual=double(encodedPatch)*4.0+table[i+1][axis];
+            const auto expected=double(transform.detilePatch[axis])*4.0+transform.detilePhase[axis];
+            require(table[i+1][axis]>=0&&table[i+1][axis]<4&&std::abs(actual-expected)<1e-5,
+                    "exact signed patch reconstruction and float phase");
+        }
+    }
+    const auto desc=terrainControlPhaseTextureDesc();
+    require(desc.format==PixelFormat::RGBA32F&&desc.filter==Filter::Nearest&&desc.mipLevels==1&&
+            validateTextureDesc(desc)==TextureDescError::None,"phase texture descriptor");
+    auto regular=shaders::geometryClipmapPbrShaderSource(false);
+    auto seam=shaders::geometryClipmapPbrShaderSource(true);
+    require(regular.vertex.find("sampler2DArray tex1")!=std::string::npos&&
+            regular.vertex.find("tex0")==std::string::npos&&
+            regular.metal.find("[[texture(1)]]")!=std::string::npos&&
+            regular.fragment==seam.fragment,"shared PBR fragment and separate shadow/height slots");
+    require(regular.fragment.find("terrainDielectricPbr")!=std::string::npos&&
+            regular.fragment.find("shadowAt(v_position,g)")!=std::string::npos&&
+            regular.metal.find("shadowAt(f,in.world,g")!=std::string::npos&&
+            seam.metal.find("int2 world=int2(in.worldParts.xy)")!=std::string::npos,
+            "canonical terrain GGX/shadow and seam source composition");
+}
 } // namespace
 int main(){
-    try{testCodec();testMap();testBatches();testPool();testMaterial();
+    try{testCodec();testMap();testBatches();testPool();testMaterial();testPhaseTable();
         std::cout<<"Terrain control map, palette and atlas mock RHI PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"Terrain control map FAIL: "<<e.what()<<'\n';return 1;}
 }
