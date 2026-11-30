@@ -5,6 +5,7 @@
 #include "Math3D.h"
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace aiverse::render::macro {
@@ -12,6 +13,30 @@ namespace aiverse::render::macro {
 constexpr uint32_t maxSideCells = 32768;
 constexpr uint32_t maxPlanNodes = 1u << 20;
 enum class Representation : uint8_t { Aggregate, Point, Surfel, Mesh };
+
+// Stable logical tier names (finest first: macro1, macro2, macro3, base).
+// Base does not imply lod0: Renderer3D may choose any mesh LOD or STRATA.
+// Do not compare enum ordinals to rank detail or choose a draw topology.
+enum class DetailLevel : uint8_t { Base = 0, Macro1 = 1, Macro2 = 2, Macro3 = 3, Invalid = 255 };
+constexpr DetailLevel referenceDetailLevel(Representation mode) noexcept {
+    switch (mode) {
+        case Representation::Aggregate: return DetailLevel::Base;
+        case Representation::Point: return DetailLevel::Macro3;
+        case Representation::Surfel: return DetailLevel::Macro2;
+        case Representation::Mesh: return DetailLevel::Macro1;
+    }
+    return DetailLevel::Invalid;
+}
+constexpr std::string_view detailLevelName(DetailLevel level) noexcept {
+    switch (level) {
+        case DetailLevel::Base: return "base";
+        case DetailLevel::Macro1: return "macro1";
+        case DetailLevel::Macro2: return "macro2";
+        case DetailLevel::Macro3: return "macro3";
+        case DetailLevel::Invalid: break;
+    }
+    return "invalid";
+}
 
 struct GrainProfile {
     uint64_t seed = 0;
@@ -70,6 +95,7 @@ struct ViewConfig {
 struct Region {
     uint32_t u = 0, v = 0, side = 0;
     Representation representation = Representation::Aggregate;
+    constexpr DetailLevel detailLevel() const noexcept { return referenceDetailLevel(representation); }
     uint64_t grainCount() const { return uint64_t(side)*side; }
 };
 struct ViewPlan {
