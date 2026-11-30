@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 15A exact screen-sample resolve CPU/GPU source; live visibility and native acceptance pending.
+Status: Stage 15B opt-in whole-view raster sampling baseline through Renderer3D/PRISMA; local tiled producer and native acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -798,6 +798,49 @@ Renderer3D visibility producer, multisampled render target or final scene
 colour/depth composite. Do not feed normal-displaced GpuScreenPoint centres
 as if they were proven same-ray hits. Temporal history, occluder coverage,
 STRATA parity and actual render-target integration remain open.
+
+## Stage 15B — first whole-view raster sampling baseline
+
+The existing PRISMA render-size negotiation can now opt into integer 2x
+or 4x internal extent, equivalent to 4 or 16 independent raster sites
+per output pixel. Native callers use Prisma::setMacroRasterSampling(rate,
+sampleBudget); zero selects AIVERSE_MACRO_SSAA=2 or 4, one explicitly
+disables. Existing clients that call renderSizeForOutput before beginScene
+use the larger size with the SAME Renderer3D, base geometry and analytic
+MACRO PBR shader, not a second geometry renderer. Ordinary opaque objects
+also rasterize and depth-test at each site. This is intentionally a
+whole-view reference/fallback route, not a local tile optimization.
+
+MacroRasterSampling.h caps the requested internal extent at 8192 per
+axis and 16,777,216 raster sites. If the requested rate exceeds the budget,
+try the next lower integer rate (4 -> 2 -> 1). Do not cap the ordinary
+native viewport on fallback. A 1280x720 output can use 4x; 1920x1080 at
+the default budget can use 2x; 3840x2160 stays native. This is a sample
+budget, not a guarantee of total frame VRAM or frame time.
+
+Prisma preflights its existing size-owned scene HDR colour/depth,
+output-size HDR scratch colour/depth and box shader before returning a
+larger extent. The request belongs to the current sequential view and is
+consumed by resolve. HDR/High, Metal/Vulkan/GL33, and compatible display
+effects only; active temporal resolve/upscalers, depth-based effects,
+authored compositor, sky/fog/underwater prevent admission. The existing
+PrismaScreenLighting wrapper suppresses its legacy temporal history only
+for admitted raster sampling; it does not add another history.
+
+After scene rendering, the exact box shader reads all 4/16 source HDR
+texels by integer coordinates before the existing display composite.
+The colour pass is owned by PRISMA and uses its existing target retirement
+mechanism. The full-resolution source depth remains intact for all scene
+depth tests; no mixed depth average, fabricated owner IDs or output
+depth replacement. Stats report macroRasterSamplesPerAxis,
+macroRasterBudgetLimited and macroRasterResolved (encoded, not GPU
+completion). Native device/scene acceptance is not yet demonstrated.
+
+This path does not feed Stage 15A's stamped SSBO resolve, does not yet
+produce local transient tiles, and does not establish explicit STRATA
+microgeometry parity or temporal flicker elimination. The next local
+producer must preserve exact frontmost sample identities and use the
+existing tile resolve without forcing whole-view supersampling.
 
 ## Verification
 
