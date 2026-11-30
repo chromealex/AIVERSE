@@ -33,10 +33,12 @@ inline std::vector<ModelInstance> parseModelInstances(const Json& entry, render:
     return out;
 }
 inline void drawModelInstances(render::Renderer3D& r, const render::Model& model, const render::mat4& single,
-                               const std::vector<ModelInstance>& instances) {
-    if (instances.empty()) { render::ModelDraw md; md.model = &model; md.world = single; r.drawModel(md); return; }
+                               const std::vector<ModelInstance>& instances,
+                               const std::vector<render::mat4>* nodeWorld = nullptr) {   // per-node override (switch rockers)
+    if (nodeWorld && nodeWorld->size() != model.nodes.size()) nodeWorld = nullptr;
+    if (instances.empty()) { render::ModelDraw md; md.model = &model; md.world = single; md.nodeWorld = nodeWorld; r.drawModel(md); return; }
     for (const auto& i : instances) {
-        render::ModelDraw md; md.model = &model; md.world = i.world; md.persistentId = i.persistentId;
+        render::ModelDraw md; md.model = &model; md.world = i.world; md.persistentId = i.persistentId; md.nodeWorld = nodeWorld;
         r.drawModel(md);
     }
 }

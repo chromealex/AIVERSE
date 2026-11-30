@@ -28,6 +28,7 @@
 #include <cstring>
 #include "WalkSwitches.h"
 #include "BenchStreaming.h"
+#include "WalkSwitchBindings.h"
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
 #include <chrono>
@@ -144,9 +145,7 @@ struct Bench {
     // Light switches (WalkSwitches.h): the static grid keeps a CPU copy for runtime relighting.
     WalkSwitches switches; StaticLightGrid lightGrid; size_t recipeLightBase=0;
     std::vector<float> baseLightIntensity; bool switchToggled=false;
-    struct SwitchMaterial { Model* model; size_t index; float base; size_t owner; };
-    struct SwitchRocker { Model* model; std::vector<mat4>* world; int node; mat4 base; size_t owner; };
-    std::vector<SwitchMaterial> switchMaterials; std::vector<SwitchRocker> switchRockers;
+    WalkSwitchBindings switchBindings;   // emissive nodes / rockers in resident and streamed models
     std::vector<mat4> mainNodeWorld;   // main model per-node override (rockers), empty: bindWorld
     void walkEvent(const platform::Event& e) {
         using platform::EventType;
@@ -170,54 +169,18 @@ struct Bench {
             const size_t records=lightGrid.indexLights(additions.lights);
             report.set("walkSwitchGridRecords",Json::number(int64_t(records)));
         }
-        struct Named { Model* model; std::vector<mat4>* world; std::string path, id; };
-        std::vector<Named> models{{model.get(),&mainNodeWorld,config.getStr("model"),"main"}};
-        for(auto& a:additions.assets)if(!a.animated)models.push_back({a.model.get(),&a.nodeOverride,a.path,a.id});
-        auto matches=[](const Named& n,const std::string& ref){
-            if(ref.empty())return true;
-            auto base=[](const std::string& p){const auto k=p.find_last_of('/');return k==std::string::npos?p:p.substr(k+1);};
-            return ref==n.id||ref==n.path||base(ref)==base(n.path);
-        };
-        size_t clones=0;
-        for(size_t k=0;k<switches.items.size();++k) {
-            const auto& sw=switches.items[k];
-            for(const auto& e:sw.emissive) {
-                bool found=false;
-                for(auto& n:models) {
-                    if(!matches(n,e.model))continue;
-                    auto* m=n.model;
-                    if(!e.node.empty()) {
-                        // Per-switch copies of the node's materials, so a material shared with other
-                        // rooms keeps glowing there. One copy per (switch, model, material).
-                        const int node=m->findNode(e.node);
-                        if(node<0||m->nodes[size_t(node)].mesh<0)continue;
-                        for(auto& prim:m->meshes[size_t(m->nodes[size_t(node)].mesh)].primitives) {
-                            if(prim.material<0||size_t(prim.material)>=m->materials.size())continue;
-                            const std::string copy=m->materials[size_t(prim.material)].name+"#switch:"+sw.id;
-                            int index=-1;for(size_t i=0;i<m->materials.size();++i)if(m->materials[i].name==copy)index=int(i);
-                            if(index<0){
-                                Material clone=m->materials[size_t(prim.material)];clone.name=copy;
-                                m->materials.push_back(clone);index=int(m->materials.size()-1);++clones;
-                                switchMaterials.push_back({m,size_t(index),clone.emissiveStrength,k});
-                            }
-                            prim.material=index;
-                        }
-                        m->markMaterialChanged();m->markGeometryChanged();found=true;
-                    } else for(size_t i=0;i<m->materials.size();++i)if(m->materials[i].name==e.material){
-                        switchMaterials.push_back({m,i,m->materials[i].emissiveStrength,k});found=true;}
-                }
-                if(!found)std::fprintf(stderr,"walk: switch %s: emissive %s %s not found\n",sw.id.c_str(),e.model.c_str(),(e.node.empty()?e.material:e.node).c_str());
-            }
-            if(!sw.rocker.empty()) {
-                bool found=false;
-                for(auto& n:models){
-                    const int node=n.model->findNode(sw.rocker);if(node<0)continue;
-                    if(n.world->size()!=n.model->nodes.size())*n.world=n.model->bindWorld;
-                    switchRockers.push_back({n.model,n.world,node,n.model->bindWorld.at(size_t(node)),k});found=true;break;
-                }
-                if(!found&&switches.items[k].rocker!="SwitchRocker_"+sw.id)std::fprintf(stderr,"walk: switch %s: rocker node %s not found\n",sw.id.c_str(),sw.rocker.c_str());
-            }
-        }
+        switchBindings.reset(switches);
+        // Streamed models (BenchStreaming.h) join when published and leave when released; a
+        // re-published model is a fresh copy and gets its material copies and current levels again.
+        for(const auto& [key,item]:streaming.content)if(!item.geometry)switchBindings.declareStreamed(item.id,item.path);
+        std::vector<WalkSwitchBindings::Target> targets{{model.get(),&mainNodeWorld,config.getStr("model"),"main"}};
+        for(auto& a:additions.assets)if(!a.animated)targets.push_back({a.model.get(),&a.nodeOverride,a.path,a.id});
+        for(const auto& t:targets){switchBindings.noteStartup(t);switchBindings.bind(t,switches);}
+        for(auto& [key,item]:streaming.content)if(item.model)bindStreamedSwitches(item);   // already resident
+        streaming.onModelPublished=[this](BenchStreaming::Content& c){bindStreamedSwitches(c);};
+        streaming.onModelRetired=[this](BenchStreaming::Content& c){switchBindings.unbind(c.model.get());};
+        switchBindings.finish(switches);
+        const size_t clones=switchBindings.clones;
         report.set("walkSwitchMaterialCopies",Json::number(int64_t(clones)));
         report.set("walkSwitches",Json::number(int64_t(switches.items.size())));
         applySwitches(true);
@@ -232,18 +195,12 @@ struct Bench {
             if(!lightGrid.lightRecords.empty())lightGrid.setLightScale(i,{level,level,level},&changed);
         }
         if(!changed.empty()&&!renderer.lights.updateStaticLightGrid(lightGrid,changed))std::fprintf(stderr,"walk: static light grid update failed\n");
-        std::vector<Model*> touched;
-        for(const auto& m:switchMaterials) {
-            const auto& sw=switches.items[m.owner];
-            m.model->materials[m.index].emissiveStrength=m.base*(sw.emissiveOff+(1-sw.emissiveOff)*WalkSwitches::shaped(sw.level));
-            touched.push_back(m.model);
-        }
-        for(const auto& r:switchRockers) {
-            const auto& sw=switches.items[r.owner];
-            (*r.world)[size_t(r.node)]=r.base*mat4::rotateX(sw.rockerDegrees*(2*sw.level-1)*3.14159265f/180.f);
-        }
-        std::sort(touched.begin(),touched.end());touched.erase(std::unique(touched.begin(),touched.end()),touched.end());
-        for(auto* m:touched)m->markMaterialChanged();
+        switchBindings.apply(switches);
+    }
+    void bindStreamedSwitches(BenchStreaming::Content& c) {
+        if(switches.items.empty()||!c.model)return;
+        switchBindings.bind({c.model.get(),&c.nodeWorld,c.path,c.id},switches);
+        report.set("walkSwitchMaterialCopies",Json::number(int64_t(switchBindings.clones)));
     }
     void updateSwitches(gfx::Device& d,double dt,const Camera& camera) {
         if(switches.items.empty())return;
@@ -646,7 +603,7 @@ struct Bench {
             post.setPhysicalSky(parsePhysicalSky(config["postfx"],Json()));
             baseSky=post.physicalSky();baseVolume=screen.volumetricLight();
             clearColor=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});
-            if(options.walk&&!walk.autopilot){initWalkBar(d);initSwitches();}
+            if(options.walk){if(!walk.autopilot)initWalkBar(d);initSwitches();}   // autopilot: switches bound (not toggled)
             post.setSettings(s);post.setQuality(options.profile=="low"?PrismaQuality::Low:PrismaQuality::High);
             report.set("schema",Json::number(int64_t(1)));report.set("engine",Json::string("AIVERSE"));
 #if defined(__aarch64__) || defined(__arm64__)

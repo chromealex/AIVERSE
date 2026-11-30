@@ -4033,7 +4033,7 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     add_test(NAME static_light_grid COMMAND aiverse_static_light_grid_test)
     add_executable(aiverse_walk_controls_test tests/render/WalkControls.cpp)   # renderbench --walk time of day + light switches
     target_include_directories(aiverse_walk_controls_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(aiverse_walk_controls_test PRIVATE aiverse_engine)
+    target_link_libraries(aiverse_walk_controls_test PRIVATE aiverse_engine aiverse_models)   # WalkSwitchBindings: render::Model
     aiverse_keep_test_asserts(aiverse_walk_controls_test)
     add_test(NAME walk_controls COMMAND aiverse_walk_controls_test)
     add_executable(aiverse_camera_tour_test tests/render/CameraTour.cpp)
