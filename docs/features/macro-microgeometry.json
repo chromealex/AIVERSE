@@ -25,6 +25,7 @@
     "docs/handoffs/macro-stage12-gpu-height-relief-2026-11-30.md",
     "docs/handoffs/macro-stage13-normal-bake-2026-11-30.md",
     "docs/handoffs/macro-stage14-composite-surface-2026-11-30.md",
+    "docs/handoffs/macro-stage14b-visible-grain-budget-2026-11-30.md",
     "docs/macro.md",
     "engine/render/GpuMaterialState.h",
     "engine/render/Macro.cpp",
@@ -83,12 +84,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 14 CPU and GLSL/MSL source union of continuous normal-derived substrate and anchored grain ellipsoids; guarded ordinary Renderer3D mode 4. Native/device acceptance pending.",
+      "note": "Stage 14/14b CPU and GLSL/MSL composite normal-derived substrate and anchored grain ellipsoids; guarded Renderer3D mode 4; footprint-filtered candidate sweep preserves visible grains after substrate fade. Native/device acceptance pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One nearest positive ray hit, shared normal-derived chart and total displacement cap. Swept 64-candidate window; incomplete substrate uses base, incomplete grain search uses substrate. Existing Model texture owner, no new mesh or persistent point cloud.",
+      "note": "One nearest positive ray hit, shared normal-derived chart and total displacement cap. Candidate sweep uses min(total, total*substrateFade + visible grain height), expanded by half a cell; max 64 candidates. Incomplete substrate uses base, incomplete grain search uses substrate. No new mesh or persistent point cloud.",
       "evidence": []
     },
     "native_api": {
@@ -128,7 +129,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "At most 64 grain candidates and 64 continuous texel cells per covered fragment. Candidate anchor uses four integer height texels; actual GPU time and memory evidence pending.",
+      "note": "At most 64 grain candidates and 64 continuous texel cells per covered fragment. Footprint-filtered sweep reduces avoidable candidate rejection; isolated synthetic mathematical check admitted 63338/200000 windows versus 22619/200000 before. This is not a GPU benchmark. Actual GPU timing pending.",
       "evidence": []
     },
     "platforms": {
@@ -153,17 +154,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact compositeGrainWindow C++ snippet (1150 bytes, FNV-1a 2925989522) compiled using clang++ C++20 with warnings as errors; 200000 window checks and 3503776 swept candidate containment samples PASS in isolated harness. Added full-repository CPU union/import/U6/shader source and optional GLSL compiler fixtures; CMake/CTest NOT RUN.",
+      "note": "Stage 14 isolated C++ window harness: 200000 window checks and 3503776 swept candidate containment samples PASS. Stage 14b synthetic double-precision JS check: 200000 envelopes, zero containment/bound failures; 63338 admitted versus 22619 previously. Added repository regression for visible grains when substrate fully fades. CMake/CTest and native GPU tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 14 handoff records implementation, source checks, isolated candidate-window evidence and open feature gates.",
+      "note": "Stage 14 and 14b handoffs record source changes, isolated mathematical checks and open device gates.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 14 composite surface, displacement, candidate budget, shading and fallback policy documented in docs/macro.md and skill.",
+      "note": "Stage 14/14b composite displacement, footprint-filtered candidate budget, shading and fallback policy documented in docs/macro.md and skill.",
       "evidence": []
     },
     "publishing": {
