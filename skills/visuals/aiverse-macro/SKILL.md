@@ -156,6 +156,15 @@ the existing lease and budget; host owns and retains buffers to the fence.
 No live visibility producer or render-target composite yet. Never assume a
 normal-displaced point has exact same-ray coverage.
 
+Stage 15B: optional whole-view reference path via Prisma::setMacroRasterSampling
+or AIVERSE_MACRO_SSAA=2/4. Use the existing renderSizeForOutput before beginScene
+and PRISMA scene/resolve owner. Budget max 16 Mi raster sites, 8192 per axis;
+choose 4/2/1 without partial coverage. Admit only compatible High/HDR native
+views after colour/depth/resolve preflight. Exact integer HDR box resolve
+before display composite; keep original high-resolution depth. No second
+temporal history, no new mesh. This is not the local tiled Stage 15A producer;
+native scene and STRATA parity are unverified.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
