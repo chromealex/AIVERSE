@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 08A procedural material colour reference; meshless GPU point evaluator source exists, live rendering and device acceptance pending.
+Status: Stage 08B optional fused procedural PBR colour source; meshless point visibility/resolve and device acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -455,6 +455,49 @@ A real renderer should evaluate the same material field at the visible
 point in the existing lighting pass, not store a separate full-resolution
 RGB point cloud or magnify a rendered screenshot.
 
+## Stage 08B: fused procedural colour in the existing PBR path
+
+MacroAppearanceShared.h defines a portable unsigned 32-bit lattice hash,
+material/domain seed folding and the 48-byte AppearanceGpuParams U6 ABI.
+MacroAppearance.cpp uses the same hash as GLSL/MSL; this supersedes the
+unreleased Stage 08A hash. The CPU oracle retains double metric coordinates;
+the shader uses ordinary float UVs, conservative derivative/precision
+filtering and a 2^20-cell per-band coordinate guard. Exact CPU/GPU parity
+is not claimed outside that shared domain, and the 32-bit lattice hash
+period is 2^32 cells. Grain-local chart rebasing remains necessary for
+extreme zoom at large UV coordinates.
+
+MacroAppearanceShaders.h transactionally injects the band-limited field
+into the existing model fragment shader before tint and PBR lighting. It
+adds no textures, Model, mesh, point buffer or render pass. The field uses
+the existing transformed UV and authored tile metric, never pixel-seeded
+noise, and uses a stable material seed (domain 0) in this first fused path.
+Instances of one material intentionally share its UV pattern. New material
+detail is revealed as the footprint shrinks; unresolved bands fade smoothly.
+No new depth, silhouette or actual point visibility is produced yet.
+
+Renderer3DModels.cpp admits this opt-in path only for the main opaque PBR
+pass with a valid normal map, medium/high material quality, no active
+vertex deformation, LOD fade, Shader Graph, VT, dynamic GI, environment,
+subsurface or mesh material palette. The existing source draw remains
+authoritative. The shader/pipeline key has a distinct appearance bit;
+optional compile/pipeline failure retries the legacy variant. The shader
+consumes one additional U6 block, bound per eligible draw. Existing MRT
+surface/specular output injection is applied afterward. No source geometry
+or LOD ownership changes, including STRATA's selected ranges.
+
+GpuMaterialState.h includes active appearance parameters in equivalence and
+hashing. Disabled materials keep legacy grouping. GPU ICB admission and
+live submission revalidation decline appearance materials until their U6
+ABI supports it; standard CPU batching and homogeneous instance palette
+can share matching appearance state. The new path is a material colour
+refinement, not completion of MACRO's meshless microgeometry rendering.
+No real-device colour capture, performance or shader parity has run.
+
+Next: renderer-owned visibility/point resolve, GPU point material sampling
+with canonical grain-local coordinates, realistic morphology/pigment presets,
+normal/height/roughness coupling and temporal/BRDF/coverage acceptance.
+
 ## Owners and milestones
 
 - MACRO: read-only material microgeometry, virtual page selection, render
@@ -477,98 +520,26 @@ mobile/web fallback, examples, real device captures and performance evidence.
 
 ## Verification
 
-Focused CPU/recording-RHI tests on a compatible configured KINGSTON build:
+Focused CPU/recording-RHI/source and shader compiler fixtures:
 ```sh
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests aiverse_macro_screen_tests aiverse_macro_appearance_tests aiverse_macro_gpu_screen_tests
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen|appearance|gpu_screen) --output-on-failure
+cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests aiverse_macro_screen_tests aiverse_macro_appearance_tests aiverse_macro_appearance_shaders_tests aiverse_macro_gpu_screen_tests
+ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen|appearance|appearance_shaders|gpu_screen)$' --output-on-failure
 python3 tools/skills/catalog.py check
 ```
-Optional real-device parity fixture (same source for both backends).
-Reconfigure the existing build directory with `-DAIVERSE_MACRO_GPU_TESTS=ON`.
-On macOS, compile and run:
+
+With a Vulkan-enabled configuration the appearance shader fixture additionally
+compiles GLSL ES 3.00, GL 3.30 and Vulkan SPIR-V (regular and MRT permutations).
+Without glslang it checks source injection and CPU ABI only. MSL is checked
+as source text, not native shader execution. The optional Stage 07B fixture
+checks actual compute parity on Metal/Vulkan:
+
 ```sh
 cmake -S . -B /Volumes/KINGSTON/AIVERSE-builds/macro -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_MACRO_GPU_TESTS=ON
 cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_gpu_screen_metal
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_gpu_screen_metal```
-On a Vulkan-enabled desktop build, use target and CTest
-`aiverse_macro_gpu_screen_vulkan` / `macro_gpu_screen_vulkan`.
-The native fixture compiles the actual backend kernel, dispatches bounded
-storage buffers, and compares asynchronous GPU readback with the CPU oracle
-for a 4K tail batch, odd-size coarse footprints, and the maximum uint32 site
-ID. It checks hidden sites, invalid tangent frames, mirrored tangent sign,
-displaced depth and per-material tiers. These are small numerical parity
-fixtures, not full-frame performance or a visible MACRO renderer. Vulkan
-without a usable driver skips (77); opt-in Metal is not a skip.
+ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_gpu_screen_metal$' --output-on-failure
+```
 
-Tests not run in this stage. Recording-RHI tests are not hardware shader
-execution. No real GPU/frame or merged-tree gate has run.
-See docs/features/macro-microgeometry.json for evidence status.
- --output-on-failure
-python3 tools/skills/catalog.py check
-```
-Optional real-device parity fixture (same source for both backends).
-Reconfigure the existing build directory with `-DAIVERSE_MACRO_GPU_TESTS=ON`.
-On macOS, compile and run:
-```sh
-cmake -S . -B /Volumes/KINGSTON/AIVERSE-builds/macro -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_MACRO_GPU_TESTS=ON
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_gpu_screen_metal
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_gpu_screen_metal
-execution. No real GPU/frame or merged-tree gate has run.
-See docs/features/macro-microgeometry.json for evidence status.
- --output-on-failure
-```
-On a Vulkan-enabled desktop build, use target and CTest
-`aiverse_macro_gpu_screen_vulkan` / `macro_gpu_screen_vulkan`.
-The native fixture compiles the actual backend kernel, dispatches bounded
-storage buffers, and compares asynchronous GPU readback with the CPU oracle
-for a 4K tail batch, odd-size coarse footprints, and the maximum uint32 site
-ID. It checks hidden sites, invalid tangent frames, mirrored tangent sign,
-displaced depth and per-material tiers. These are small numerical parity
-fixtures, not full-frame performance or a visible MACRO renderer. Vulkan
-without a usable driver skips (77); opt-in Metal is not a skip.
-
-Tests not run in this stage. Recording-RHI tests are not hardware shader
-execution. No real GPU/frame or merged-tree gate has run.
-See docs/features/macro-microgeometry.json for evidence status.
- --output-on-failure
-```
-On a Vulkan-enabled desktop build, use target and CTest
-`aiverse_macro_gpu_screen_vulkan` / `macro_gpu_screen_vulkan`.
-The native fixture compiles the actual backend kernel, dispatches bounded
-storage buffers, and compares asynchronous GPU readback with the CPU oracle
-for a 4K tail batch, odd-size coarse footprints, and the maximum uint32 site
-ID. It checks hidden sites, invalid tangent frames, mirrored tangent sign,
-displaced depth and per-material tiers. These are small numerical parity
-fixtures, not full-frame performance or a visible MACRO renderer. Vulkan
-without a usable driver skips (77); opt-in Metal is not a skip.
-
-Tests not run in this stage. Recording-RHI tests are not hardware shader
-execution. No real GPU/frame or merged-tree gate has run.
-See docs/features/macro-microgeometry.json for evidence status.
- --output-on-failure
-python3 tools/skills/catalog.py check
-```
-Optional real-device parity fixture (same source for both backends).
-Reconfigure the existing build directory with `-DAIVERSE_MACRO_GPU_TESTS=ON`.
-On macOS, compile and run:
-```sh
-cmake -S . -B /Volumes/KINGSTON/AIVERSE-builds/macro -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_MACRO_GPU_TESTS=ON
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_gpu_screen_metal
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_gpu_screen_metal
-execution. No real GPU/frame or merged-tree gate has run.
-See docs/features/macro-microgeometry.json for evidence status.
- --output-on-failure
-```
-On a Vulkan-enabled desktop build, use target and CTest
-`aiverse_macro_gpu_screen_vulkan` / `macro_gpu_screen_vulkan`.
-The native fixture compiles the actual backend kernel, dispatches bounded
-storage buffers, and compares asynchronous GPU readback with the CPU oracle
-for a 4K tail batch, odd-size coarse footprints, and the maximum uint32 site
-ID. It checks hidden sites, invalid tangent frames, mirrored tangent sign,
-displaced depth and per-material tiers. These are small numerical parity
-fixtures, not full-frame performance or a visible MACRO renderer. Vulkan
-without a usable driver skips (77); opt-in Metal is not a skip.
-
-Tests not run in this stage. Recording-RHI tests are not hardware shader
-execution. No real GPU/frame or merged-tree gate has run.
-See docs/features/macro-microgeometry.json for evidence status.
+On Vulkan use aiverse_macro_gpu_screen_vulkan / macro_gpu_screen_vulkan.
+Tests have not run in this stage. No full repository build, hardware
+execution, real visual capture, measured performance or main merge acceptance
+is claimed. See docs/features/macro-microgeometry.json.
