@@ -518,8 +518,8 @@ struct VividHumans {
                 // compiled them synchronously (seconds of one frame). Blocking (stills) keeps the old path.
                 if(renderer&&!block&&h->imported) {
                     if(!h->package->uploaded){if(!render::uploadModel(d,*h->package->model))throw std::runtime_error("vivid "+h->id+": upload failed");h->package->uploaded=true;}
-                    // The asynchronous shader jobs advance only when polled; bounded: after 10 s the human is
-                    // published anyway (its remaining programs compile at first draw, as before).
+                    // The asynchronous shader jobs advance only when polled; bounded: 10 s after the first warm of
+                    // the wave every remaining human is published anyway (its remaining programs compile at first draw, as before).
                     if(renderer->hasPendingModelPipelineJobs())(void)renderer->pollPendingModelPipelineJobs();
                     if(warmSince==std::chrono::steady_clock::time_point{})warmSince=std::chrono::steady_clock::now();
                     render::Renderer3D::PipelineWarmForms forms;forms.instanced=forms.fades=forms.outline=forms.receiverPasses=false;   // a person: one skinned draw
@@ -529,8 +529,8 @@ struct VividHumans {
                         break;
                     }
                 }
-                warmSince={};
                 Prepared one;one.push_back(std::move(h));pending.erase(pending.begin());
+                if(pending.empty())warmSince={};   // the 10 s bound covers the whole wave, not each human
                 const std::string id=one.front()->id;
                 publish(d,std::move(one));
                 std::snprintf(note,sizeof note,"%s published",id.c_str());
