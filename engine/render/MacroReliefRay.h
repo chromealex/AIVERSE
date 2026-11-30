@@ -34,7 +34,7 @@ inline int64_t firstCell(double x,double d) {
 }
 // Largest root within the current closed cell interval; normalized coefficients
 // and the cancellation-resistant quadratic formula also handle nearly linear rays.
-inline bool lastRoot(double a,double b,double c,double& root) {
+inline bool lastRoot(double a,double b,double c,double start,double dt,double maxRay,double& root) {
     const double scale=std::max({std::abs(a),std::abs(b),std::abs(c)});
     if(!(scale>0)||!std::isfinite(scale))return false; // coincident segment
     a/=scale;b/=scale;c/=scale;
@@ -42,6 +42,8 @@ inline bool lastRoot(double a,double b,double c,double& root) {
     const auto accept=[&](double r){
         if(!std::isfinite(r)||r< -1e-10||r>1.0+1e-10)return;
         r=std::clamp(r,0.0,1.0);
+        const double t=start+r*dt;
+        if(!(t>0&&t<maxRay))return;
         if(!found||r>root){root=r;found=true;}
     };
     if(std::abs(a)<=1e-14){
@@ -114,7 +116,7 @@ inline ReliefRayStatus intersectContinuousRelief(const MaterialProfile& p,
         double r=0;
         if(dt>0&&lastRoot(fade*c*ex*ey,
             fade*(a*ex+b*ey+c*(fx*ey+fy*ex))-z*dt,
-            fade*(h00+a*fx+b*fy+c*fx*fy)-z*start,r)){
+            fade*(h00+a*fx+b*fy+c*fx*fy)-z*start,start,dt,ray.maxRayMetres,r)){
             const double t=start+r*dt;
             // Keep the first cell's normal on exactly shared-edge hits.
             if(t>0&&t<ray.maxRayMetres&&(!hit||t>result.rayMetres)){
