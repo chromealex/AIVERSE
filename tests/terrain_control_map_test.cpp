@@ -2,7 +2,7 @@
 #include "engine/render/TerrainControlMaterial.h"
 #include "engine/render/TerrainControlSamplingShaders.h"
 #include "engine/render/TerrainControlPbrBinding.h"
-#include "engine/render/GeometryClipmapPbrShaders.h"
+#include "engine/render/GeometryClipmapVirtualShaders.h"
 #include <iostream>
 #include <map>
 #include <set>
@@ -291,9 +291,47 @@ void testPhaseTable(){
             seam.metal.find("int2 world=int2(in.worldParts.xy)")!=std::string::npos,
             "canonical terrain GGX/shadow and seam source composition");
 }
+void testVirtualContracts(){
+    require(terrainControlVirtualLayoutValid(4,4,3,16,128,2,0),"canonical indexed VT layout");
+    require(!terrainControlVirtualLayoutValid(3,3,2,1,128,2,0)&&
+            !terrainControlVirtualLayoutValid(4,2,3,1,128,2,0)&&
+            !terrainControlVirtualLayoutValid(4,4,2,1,128,2,0)&&
+            !terrainControlVirtualLayoutValid(4,4,3,17,128,2,0)&&
+            !terrainControlVirtualLayoutValid(4,4,3,1,128,0,0),
+            "unsupported page geometry or feedback range rejected");
+    std::set<std::array<int,4>> schedule;
+    for(uint64_t f=0;f<48;++f){
+        const auto p=terrainControlFeedbackSelection(f,0.5f,0.25f);
+        schedule.insert({int(p.channel),p.overlay,p.anchor,p.upperMip});
+        require(p.derivativeScaleX==0.5f&&p.derivativeScaleY==0.25f,"feedback/main derivative scale");
+    }
+    require(schedule.size()==48,"all domain/material/anchor/mip combinations");
+    for(bool seam:{false,true}){
+        const auto color=shaders::geometryClipmapVirtualShaderSource(seam,false);
+        const auto feedback=shaders::geometryClipmapVirtualShaderSource(seam,true);
+        require(color.vertex==feedback.vertex,"same displacement and seam geometry in feedback");
+        require(color.fragment.find("aiverseSampleVirtualTrilinear")!=std::string::npos&&
+                color.metal.find("aiverse_sample_virtual_trilinear")!=std::string::npos,
+                "canonical VT sampling reused");
+        for(int slot=7;slot<=12;++slot)
+            require(color.fragment.find("sampler2DArray tex"+std::to_string(slot)+";")!=std::string::npos&&
+                    color.metal.find("[[texture("+std::to_string(slot)+")]]")!=std::string::npos,
+                    "six canonical VT texture slots");
+        require(feedback.fragment.find("o_feedback=aiverseMaterialFeedback")!=std::string::npos&&
+                feedback.metal.find("return aiverse_material_feedback(t.uv")!=std::string::npos&&
+                feedback.fragment.find("rtsEncodeScene")==std::string::npos&&
+                feedback.metal.find("rtsEncodeScene")==std::string::npos,
+                "lossless feedback output without HDR/display transform");
+        require(feedback.fragment.find("terrainVirtualTap")!=std::string::npos&&
+                color.fragment.find("terrainVirtualTap")!=std::string::npos&&
+                feedback.metal.find("terrainVirtualTap")!=std::string::npos&&
+                color.metal.find("terrainVirtualTap")!=std::string::npos,
+                "color and feedback share detile taps");
+    }
+}
 } // namespace
 int main(){
-    try{testCodec();testMap();testBatches();testPool();testMaterial();testPhaseTable();
+    try{testCodec();testMap();testBatches();testPool();testMaterial();testPhaseTable();testVirtualContracts();
         std::cout<<"Terrain control map, palette and atlas mock RHI PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"Terrain control map FAIL: "<<e.what()<<'\n';return 1;}
 }
