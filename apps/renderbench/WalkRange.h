@@ -13,6 +13,7 @@
 //   * crosshair and hit marker (camera-attached emissive bars), 7-segment scoreboard in the hall.
 // Data: scene.json museum.halls[id == "range"].data.range (tools/renderbench/museum_rooms/range.py).
 #pragma once
+#include "BenchStreaming.h"   // BenchStreaming::reader: worker-safe reads under the scene folder
 #include "WalkHall.h"
 #include "WalkHost.h"
 #include "WalkRangeContent.h"
@@ -152,7 +153,12 @@ struct WalkRange {
     uint32_t shotsFired = 0, hits = 0, dryFires = 0, pickups = 0;
 
     // ---------------------------------------------------------------- setup
-    void initialize(gfx::Device& d, const Json& config) {
+    // `sceneRoot`: the scene folder, which weapon model paths are relative to. The worker import cannot
+    // use platform::readContentFile: Bench's hosted view (content root = scene folder) is only set during
+    // init, so a streamed read there resolves against the app's own content root / the CWD instead.
+    std::string sceneRoot;
+    void initialize(gfx::Device& d, const Json& config, const std::string& root) {
+        sceneRoot = root;
         hall = HallSpace::find(config, "range");
         const Json& data = hall.data["range"];
         if (!hall.valid || !data.isObject()) return;
@@ -272,8 +278,8 @@ struct WalkRange {
         Weapon wp;
         wp.cfg = w; wp.id = w.getStr("id"); wp.role = w.getStr("role", "display");
         std::vector<std::string> warnings;
-        wp.model = render::loadModel(w.getStr("model"), platform::readContentFile, &warnings);
-        if (!wp.model) throw std::runtime_error("cannot load " + w.getStr("model"));
+        wp.model = render::loadModel(w.getStr("model"), BenchStreaming::reader(sceneRoot), &warnings);
+        if (!wp.model) throw std::runtime_error("cannot load " + w.getStr("model") + " (relative to " + sceneRoot + ")");
         for (const auto& s : warnings) std::fprintf(stderr, "range weapon %s: %s\n", wp.id.c_str(), s.c_str());
         auto& m = *wp.model;
         auto nodeMask = [&](const Json& names) {

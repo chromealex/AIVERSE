@@ -48,6 +48,30 @@ export AIVERSE_MUSEUM_METAHUMANS="$MH_OUT"
 # committed). Without them the walkers use MotionWeave's generated walk.
 "$PY" "$SRC/tools/renderbench/museum_mocap.py" "$OUT/mocap" || echo "mocap not prepared: generated walk"
 export AIVERSE_MUSEUM_MOCAP="$OUT/mocap"
+# Hall 6 weapons (Sketchfab, CC BY 4.0; gitignored, never committed). The scene carries them in scene/weapons,
+# the same layout as the Windows package (museum_assets.py). Source, first complete one wins:
+# $AIVERSE_MUSEUM_WEAPONS_SOURCE, this checkout's assets-incoming, any other worktree's, the KINGSTON copy
+# of an earlier run. The KINGSTON copy is what scene/weapons links to, so any worktree / queue checkout finds it.
+WEAPON_FILES=(fps_pistol_animations.glb t77_handgun.glb akm.glb)
+has_weapons() { [ -n "$1" ] || return 1; for f in "${WEAPON_FILES[@]}"; do [ -s "$1/$f" ] || return 1; done; }
+WSRC=""
+while IFS= read -r c; do has_weapons "$c" && { WSRC="$c"; break; }; done < <(
+  printf '%s\n' "${AIVERSE_MUSEUM_WEAPONS_SOURCE:-}" "$HERE/assets-incoming"
+  git -C "$SRC" worktree list --porcelain 2>/dev/null | sed -n 's|^worktree \(.*\)$|\1/demos/museum/assets-incoming|p'
+  printf '%s\n' "$OUT/weapons")
+if [ -n "$WSRC" ]; then
+  mkdir -p "$OUT/weapons" "$SCENE/weapons"
+  for f in "${WEAPON_FILES[@]}"; do
+    if [ "$WSRC" != "$OUT/weapons" ] && { [ ! -f "$OUT/weapons/$f" ] || [ "$WSRC/$f" -nt "$OUT/weapons/$f" ]; }; then
+      cp -p "$WSRC/$f" "$OUT/weapons/$f" || { echo "cannot copy $f to $OUT/weapons"; exit 1; }
+    fi
+    ln -sfn "$OUT/weapons/$f" "$SCENE/weapons/$f"
+  done
+  export AIVERSE_MUSEUM_WEAPONS=weapons
+  echo "range weapons: $WSRC -> scene/weapons"
+else
+  echo "range weapons: not found (${WEAPON_FILES[*]}; set AIVERSE_MUSEUM_WEAPONS_SOURCE): the range has no weapons"
+fi
 
 # Regenerate when the generator (or a room content module) is newer than the scene, or when the scene
 # predates content streaming (no "streaming" block); scene/terra and scene/strata/cooked are kept.
@@ -56,6 +80,8 @@ NEWER=""
 [ -f "$SCENE/scene.json" ] && ! grep -q '"streaming"' "$SCENE/scene.json" && NEWER="${NEWER:-no streaming block}"
 [ -f "$SCENE/scene.json" ] && [ -f "$MH_OUT/index.json" ] && [ "$MH_OUT/index.json" -nt "$SCENE/scene.json" ] && NEWER="${NEWER:-MetaHuman packages}"
 [ -f "$SCENE/scene.json" ] && [ -f "$OUT/mocap/index.json" ] && [ "$OUT/mocap/index.json" -nt "$SCENE/scene.json" ] && NEWER="${NEWER:-mocap clips}"
+# weapons found now, but the scene still names the old ../assets-incoming paths: point it at scene/weapons
+[ -f "$SCENE/scene.json" ] && [ -n "$WSRC" ] && ! grep -q '"weapons/akm.glb"' "$SCENE/scene.json" && NEWER="${NEWER:-range weapons}"
 if [ ! -f "$SCENE/scene.json" ] || [ -n "$NEWER" ]; then
   echo "--- generating the museum ${NEWER:+(changed: $NEWER)}"
   "$PY" "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
