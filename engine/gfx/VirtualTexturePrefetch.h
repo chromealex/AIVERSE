@@ -72,7 +72,9 @@ public:
             return false;
         const int necessaryMipLevels = [&] {
             int n = 1;
-            for (int side = std::max(cfg.tilesX,cfg.tilesY); side > 1; side >>= 1)
+            // Rounded-up halving, as the page pyramid and the archive writer
+            // count tiles (ceil(tiles / 2^mip)): 35 tiles need 7 levels, not 6.
+            for (int side = std::max(cfg.tilesX,cfg.tilesY); side > 1; side = (side + 1) / 2)
                 ++n;
             return n;
         }();

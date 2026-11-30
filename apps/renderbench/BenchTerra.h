@@ -40,6 +40,7 @@ struct BenchTerra {
     std::unique_ptr<terraweave::TerraWeaveForestScene> forest;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> horizon;
     bool forestUploaded = false;
+    std::shared_ptr<const terraweave::HorizonSurfaceSources> surface;   // what Horizon bakes from (diagnostics)
     std::optional<std::chrono::steady_clock::time_point> started;
     bool horizonLogged = false, forestLogged = false, timeoutLogged = false;
 
@@ -76,6 +77,8 @@ struct BenchTerra {
             land->peaks.push_back(k);
         }
         land->blendM = float(t["blendM"].toDouble(600));
+        try { for(int64_t r : {0LL, 40000LL, 200000LL, 600000LL}) (void)land->heightCm(r, -r / 2); }   // engine limits fail here,
+        catch(const std::exception& e) { throw std::runtime_error(std::string("terra: invalid landscape: ") + e.what()); }   // not in a worker
         forest = world::forestSceneFromManifest(t, read);
         horizon = world::horizonSceneFromManifest(t, forest.get(), read);
         const auto height = [land](int64_t x, int64_t z) { return land->heightCm(x, z); };
@@ -92,6 +95,7 @@ struct BenchTerra {
                 if(!land->inside(x, z)) return std::nullopt;
                 return land->heightCm(x, z);
             };
+            surface = s;
             horizon->setSurfaceSources(std::move(s));
         }
         enabled = forest || horizon;

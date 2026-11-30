@@ -528,13 +528,15 @@ def terra_recipe():
     out beyond the museum meadow (owner 2026-11-30: detailed mountains with forest to the horizon)."""
     rng = np.random.default_rng(1130)
     peaks = []
-    for k in range(18):
-        a = TAU * k / 18 + rng.uniform(-0.12, 0.12)
-        d = rng.uniform(1300, 5500)
-        hgt = rng.uniform(260, 520) * (0.6 + d / 5500)          # farther massifs are higher (layered silhouette)
+    # Engine limits per massif (TerraWeaveAlpine): radius <= 1 km, height <= 1 km. Three layered ranges, 28 massifs
+    # (budget 32): foothill ridges 1.0-2 km, middle range 2-3.5 km, high range 3.5-5.6 km behind them.
+    for k, (d0, d1, h0, h1, r0, r1) in enumerate([(1000, 2000, 140, 340, 380, 750)] * 8 + [(2000, 3500, 330, 650, 550, 900)] * 10
+                                                 + [(3500, 5600, 600, 980, 750, 1000)] * 10):
+        a = TAU * rng.random()
+        d = rng.uniform(d0, d1)
         peaks.append({"xCm": int(math.cos(a) * d * 100), "zCm": int(math.sin(a) * d * 100),
-                      "radiusXcm": int(rng.uniform(450, 1100) * 100), "radiusZcm": int(rng.uniform(600, 1500) * 100),
-                      "heightCm": int(hgt * 100), "shearPermille": int(rng.uniform(-350, 350)),
+                      "radiusXcm": int(rng.uniform(r0, r1) * 100), "radiusZcm": int(rng.uniform(r0, r1) * 100),
+                      "heightCm": int(rng.uniform(h0, h1) * 100), "shearPermille": int(rng.uniform(-350, 350)),
                       "morphology": "cragged_massif" if k % 3 else "ridged_massif"})
     species = [{"id": 1, "preset": "spruce", "weight": 4}, {"id": 2, "preset": "pine", "weight": 3},
                {"id": 3, "preset": "birch", "weight": 2}, {"id": 4, "preset": "oak", "weight": 1},
