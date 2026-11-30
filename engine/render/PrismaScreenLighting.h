@@ -48,6 +48,12 @@ public:
     Camera jittered(Camera camera, int w, int h);
     bool active() const override { return post_ && post_->active(); }
     bool linearScene() const override { return post_ && post_->linearScene(); }
+    void requestMacroTileComposition(bool enabled) override {
+        if(post_)post_->requestMacroTileComposition(enabled);
+    }
+    gfx::TextureHandle macroTileCompositionTarget() const override {
+        return post_?post_->macroTileCompositionTarget():gfx::TextureHandle{};
+    }
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override {
         return post_ && post_->screenReflectionRay(maxDistance, thickness, steps);
     }
