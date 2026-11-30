@@ -21,34 +21,28 @@ bool configureReliefPatch(const MaterialProfile& profile,const NormalHeightTile&
                           Patch& patch);
 bool validateSurfaceUv(const MaterialProfile& profile,const SurfaceUv& mapping);
 
-struct ReliefVertex {
-    // (u, signed height, v) metres in the patch frame.
-    float3 localPosition{};
-    float3 localGeometryNormal{0,1,0};
-    float3 textureNormal{0,0,1}; // original tangent-space sample; not a residual normal
-    float2 uv{}; // post-transform unwrapped UV, rebased by whole repeat(s)
-};
-
-struct ReliefMesh {
-    std::vector<ReliefVertex> vertices;
-    std::vector<uint32_t> indices;
+// One analytical height-field cell, not a vertex, triangle or mesh.
+// Corners are ordered (u,v), (u+1,v), (u,v+1), (u+1,v+1).
+// The bilinear surface between them is evaluated by the future raster/ray path.
+struct ReliefCell {
+    uint32_t u=0,v=0;
+    float heights[4]{};
+    float3 textureNormal{0,0,1}; // tangent-space centre sample
+    float2 uvCentre{}; // periodic material UV
 };
 
 struct SurfaceBudget {
-    uint32_t maxVertices = 65536;
-    uint32_t maxIndices = 393216;
+    uint32_t maxReliefCells = 65536;
     uint32_t maxGrainCandidates = 65536;
 };
 
-// Generate actual indexed micro-mesh data for a selected Macro3 relief region.
-// Same-resolution neighbouring regions share matching boundary positions/UV
-// samples. Winding is outward after mapping into (axisU,cross(U,V),axisV).
-// No transition stitching, base-depth replacement, or draw submission yet.
-// On failure, including budget exhaustion, preserve out and use base fallback.
-bool buildReliefMesh(const Patch& patch,const MaterialProfile& profile,
-                     const NormalHeightTile& tile,const SurfaceUv& mapping,
-                     const Region& region,const SurfaceBudget& budget,
-                     ReliefMesh& out,std::string* error=nullptr);
+// Build bounded, meshless cell descriptors only for a selected explicit region.
+// Adjacent cells share identical samples on a canonical chart. No vertex or
+// index allocation; no actual draw or depth replacement authorization.
+bool buildReliefCells(const Patch& patch,const MaterialProfile& profile,
+                      const NormalHeightTile& tile,const SurfaceUv& mapping,
+                      const Region& region,const SurfaceBudget& budget,
+                      std::vector<ReliefCell>& out,std::string* error=nullptr);
 
 // Material-independent granular sampling API; UV is supplied by the
 // canonical chart owner. Grain local Y follows the reconstructed relief.
