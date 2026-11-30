@@ -144,6 +144,18 @@ rotation. Reuse tex13, the 112-byte U6 and existing Model resource owner.
 No tilted grain axes, new mesh, persistent cloud, signed recession,
 multisample visibility or real GPU parity claim.
 
+Stage 15A: use ScreenGrid's exact stride=1 sample sites and gather complete
+pixel-major 1/4/16-lane groups with screenPixelSampleId. ScreenResolveSample
+is 80 bytes: base and candidate colours/depths, owner tokens, separate site
+IDs, readiness and source eligibility. Use resolveScreenPixelAt for grid
+validation; a missing base invalidates the whole pixel. Wrong owner/site,
+ineligible or farther candidates preserve the corresponding base. Resolve
+linear colour and coverage masks; never average depth or publish mixed depth
+as a scalar attachment. GpuScreenEvaluator::initResolve/dispatchResolve share
+the existing lease and budget; host owns and retains buffers to the fence.
+No live visibility producer or render-target composite yet. Never assume a
+normal-displaced point has exact same-ray coverage.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
