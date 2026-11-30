@@ -110,6 +110,16 @@ int main(){
     assert(fs.find("vec4 macro_pigment;")!=std::string::npos);
     assert(fs.find("base.rgb = macroGrainAlbedo(base.rgb,macroHit,")!=std::string::npos);
     assert(msl.find("base.rgb = macroGrainAlbedo(base.rgb,macroHit,")!=std::string::npos);
+    assert(fs.find("vec2 macroUvDx=dFdx(v_uv),macroUvDy=dFdy(v_uv);")!=std::string::npos);
+    assert(msl.find("float2 macroUvDx=dfdx(in.uv),macroUvDy=dfdy(in.uv);")!=std::string::npos);
+    assert(fs.find("dFdx(macroHit.uv)")==std::string::npos&&fs.find("dFdy(macroHit.uv)")==std::string::npos);
+    assert(msl.find("dfdx(macroHit.uv)")==std::string::npos&&msl.find("dfdy(macroHit.uv)")==std::string::npos);
+    assert(fs.find("textureGrad(tex1, opticalUv, macroMapDx, macroMapDy)")!=std::string::npos);
+    assert(msl.find("tex1.sample(s1, opticalUv, gradient2d(macroMapDx,macroMapDy))")!=std::string::npos);
+    assert(fs.find("dx = macroMapDx, dy = macroMapDy")!=std::string::npos);
+    assert(msl.find("dx = macroMapDx, dy = macroMapDy")!=std::string::npos);
+    assert(fs.find("macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,")!=std::string::npos);
+    assert(msl.find("macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,")!=std::string::npos);
     assert(msl.find("float4 grain,shape,view,pigment;")!=std::string::npos);
     assert(msl.find("fragment MacroAnalyticOut fs_main(")!=std::string::npos);
     assert(msl.find("[[depth(any)]]")!=std::string::npos);
