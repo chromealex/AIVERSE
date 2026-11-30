@@ -16,16 +16,18 @@ struct alignas(16) GeometryClipmapDrawUniforms {
     std::array<float,4> atlas{}; // fine texel origin X,Z, side, morph width in cells
     std::array<float,4> parent{}; // fine-cell offset into parent, parent texel origin
     std::array<float,4> options{}; // vertical origin metres, base RGB
+    std::array<int32_t,4> mask{}; // tile span cm (0 = full ring), X/Z phase, reserved
 };
-static_assert(sizeof(GeometryClipmapDrawUniforms)==128);
+static_assert(sizeof(GeometryClipmapDrawUniforms)==144);
 
 inline GeometryClipmapDrawUniforms makeGeometryClipmapDrawUniforms(
         const GeometryClipmapPlan& p,uint32_t i,const std::array<float,16>& vp,
         GeometryClipmapRenderOriginCm origin,
-        float morphCells=2.f,std::array<float,3> colour={0.28f,0.36f,0.19f}) {
+        float morphCells=2.f,std::array<float,3> colour={0.28f,0.36f,0.19f},
+        int64_t maskedTileSpanCm=0) {
     validateGeometryClipmapHeightPlan(p,kGeometryClipmapLimitCm);
     if(i>=p.count || !std::isfinite(morphCells) || morphCells<0 ||
-       morphCells>float(p.quarterCells-1) ||
+       morphCells>float(p.quarterCells-1) || maskedTileSpanCm<0 || maskedTileSpanCm>409600 ||
        origin.x< -kGeometryClipmapLimitCm || origin.x>kGeometryClipmapLimitCm ||
        origin.z< -kGeometryClipmapLimitCm || origin.z>kGeometryClipmapLimitCm ||
        origin.y<std::numeric_limits<int32_t>::min() || origin.y>std::numeric_limits<int32_t>::max() ||
@@ -57,6 +59,9 @@ inline GeometryClipmapDrawUniforms makeGeometryClipmapDrawUniforms(
              float(geometryClipmapHeightTexel(l.originZcm,l.spacingCm,n)),
              float(n),0};
     u.options={float(origin.y)*0.01f,colour[0],colour[1],colour[2]};
+    if(maskedTileSpanCm)u.mask={int32_t(maskedTileSpanCm),
+        int32_t(geometryClipmapPositiveMod(l.originXcm,uint32_t(maskedTileSpanCm))),
+        int32_t(geometryClipmapPositiveMod(l.originZcm,uint32_t(maskedTileSpanCm))),0};
     if(i+1<p.count) {
         const auto& parent=p.levels[i+1];
         const int64_t dx=l.originXcm-parent.originXcm,dz=l.originZcm-parent.originZcm;
