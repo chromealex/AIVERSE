@@ -1668,3 +1668,21 @@ material UVs. CPU reference is not frontmost GPU visibility. MACRO's
 canonical implementation lives on feature/macro-microgeometry-20261130;
 reuse it after integration, do not fork microgeometry or point storage.
 Native and real GPU acceptance NOT RUN. See docs/terrain/geometry-clipmap.md.
+
+## Stage 6b canonical MACRO integration
+
+Use integration/terraweave-macro-20261130 for joint terrain/MACRO work.
+Pinned parents: TerraWeave 3c8786c8 and MACRO bba31435; merge 126c8bdf.
+TerrainControlMacroProfiles.h adapts existing macro::MaterialProfile and
+NormalHeightTile at asset time, never create a second normal solver or
+profile. Optional TerrainControlPbrAssets::macroPalette and per-view
+detail cap publish 32 canonical appearance records in U5. Use
+GeometryClipmapMacroShaders.h's canonical macroRefineAlbedo injection
+for direct/VT/near/far/seam color; original depth/feedback unchanged.
+TerrainControlMacroSampling.h uses actual selected triangle references,
+canonical ScreenGrid / sampleProjectedTriangle / makeScreenPoint,
+normal relief, per-sample controls and mixed/detiled material inputs.
+This is an ephemeral CPU candidate, not native scene visibility.
+Never bypass SelectedOpaqueBlocker::CustomOpaque; actual complete
+custom terrain raster replay/point/analytic depth remains pending.
+No main merge, native tests and GPU acceptance NOT RUN.
