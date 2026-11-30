@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 15C2a renderer-owned conservative tile demands and raster crop; exact tile visibility and scene composition/native acceptance pending.
+Status: Stage 15C2a/b renderer demand, raster crop and exact tile attachment GPU gather; live frontmost tile producer and scene composition/native acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -911,6 +911,49 @@ and rasterize all relevant occluders, not only MACRO items. Use native-size
 views for demand collection; do not combine this diagnostic with Stage 15B
 whole-view supersampling. No scene colour/depth changes, separate camera,
 full-frame point cloud or additional geometry owner.
+
+## Stage 15C2b — exact raster tile attachment gather
+
+Use the Stage 15C2a homogeneous crop and native raster coverage to produce
+two matching colour/metadata capture pairs at tile.width*rate by
+tile.height*rate. These are borrowed from the scene renderer, not owned
+by MACRO. MacroTileCapture.h defines the interchange and CPU reference.
+Colour is scene-linear RGBA16F or RGBA32F. Metadata is RGBA32F with exact
+device depth01, low16/high16 halves of a nonzero view-local 32-bit surface
+owner, and state. Base state 0=missing, 1=known ordinary/background,
+2=known MACRO eligible. Background owner zero is valid only at depth 1
+with state 1. Candidate state 0=missing, 1=known. No blend, sRGB, filtered
+owner reads or aliasing unrelated surfaces. All ordinary occluders must
+write their own base visibility, and a candidate producer must prove
+same-ray coverage before publishing. The host clears/reinitializes each
+metadata image before capture.
+
+TileCaptureKey carries actual submission fence, nonzero unique per-view
+render epoch, full viewport extent, tile ID and rate. Both captures
+must have that current identity and explicitly matching texel row
+orientation. The renderer is responsible for matching generation,
+projection, depth convention and single-sample mip0 2D textures;
+RHI textureInfo verifies dimensions and format, not texture provenance
+or subresource sample counts. Host retains borrowed images and buffers
+through GPU completion or proven queue-ordered reuse.
+
+GpuScreenEvaluator::initTileCapture/dispatchTileCapture gather integer
+texels into pixel-major ScreenResolveSample records using existing
+global sample addressing. The 32-byte GpuTileCaptureParams and
+Metal/Vulkan TextureResources compute pipeline are optional under the
+same lease. Invalid base records remain unready (the entire pixel must
+fall back); invalid candidates leave the exact base sample. The existing
+resolve compares owner, eligibility and depth. dispatchCapturedTileResolve
+checks capture key, count and current GPU fence before the rectangular
+resolve. Capture and resolve each charge the shared sample and dispatch
+budget; plan for two operations per admitted tile. No production CPU
+readback or extra texture owner; no mixed scalar depth publication.
+
+This is the GPU bridge for actual local raster attachments, tested on
+uploaded fixture textures. It does NOT create those attachments,
+replay the renderer's scene, evaluate the tile's MACRO rays or composite
+the resolved result into the live frame. Live frontmost visibility,
+actual scene/STRATA parity and integration remain open.
 
 ## Verification
 
