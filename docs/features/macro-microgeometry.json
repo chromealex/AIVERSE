@@ -31,9 +31,11 @@
     "docs/handoffs/macro-stage15c1-local-tiles-2026-11-30.md",
     "docs/handoffs/macro-stage15c2a-renderer-demands-2026-11-30.md",
     "docs/handoffs/macro-stage15c2b-tile-capture-2026-11-30.md",
+    "docs/handoffs/macro-stage15c3a-hdr-composition-2026-11-30.md",
     "docs/macro.md",
     "docs/prisma.md",
     "engine/render/GpuMaterialState.h",
+    "engine/render/LumaWeavePostProcess.h",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
     "engine/render/MacroAnalytic.h",
@@ -65,6 +67,8 @@
     "engine/render/MacroSurface.h",
     "engine/render/MacroTileCapture.h",
     "engine/render/MacroTileCaptureShaders.h",
+    "engine/render/MacroTileComposition.h",
+    "engine/render/MacroTileCompositionShaders.h",
     "engine/render/MacroVirtualPoints.cpp",
     "engine/render/MacroVirtualPoints.h",
     "engine/render/Model.cpp",
@@ -75,6 +79,7 @@
     "engine/render/Prisma.cpp",
     "engine/render/Prisma.h",
     "engine/render/PrismaScreenLighting.cpp",
+    "engine/render/PrismaScreenLighting.h",
     "engine/render/PrismaShadersExtra.h",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
@@ -103,22 +108,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 15C2a in progress: collect bounded conservative tile demands from encoded Renderer3D MACRO geometry draws, then reuse the existing sparse plan; exact frontmost sample production and scene composition pending. Stage 15C2b: planned GPU gather of borrowed exact raster tile colour/provenance attachments into stamped resolve records, no new render target owner. Stage 15C2a renderer-owned conservative tile demand collection and raster crop implemented: opt-in real main opaque submitted MACRO depth draws, direct/instanced, CPU MDI, STRATA GPU-indexed and GPU indirect; actual frontmost producer and composition pending. Stage 15C2b borrowed raster attachment GPU gather and checked same-current-capture resolve implemented. Live renderer visibility attachment producer and scene composition remain pending.",
+      "note": "Stage 15C2a in progress: collect bounded conservative tile demands from encoded Renderer3D MACRO geometry draws, then reuse the existing sparse plan; exact frontmost sample production and scene composition pending. Stage 15C2b: planned GPU gather of borrowed exact raster tile colour/provenance attachments into stamped resolve records, no new render target owner. Stage 15C2a renderer-owned conservative tile demand collection and raster crop implemented: opt-in real main opaque submitted MACRO depth draws, direct/instanced, CPU MDI, STRATA GPU-indexed and GPU indirect; actual frontmost producer and composition pending. Stage 15C2b borrowed raster attachment GPU gather and checked same-current-capture resolve implemented. Live renderer visibility attachment producer and scene composition remain pending. Stage 15C3a implements guarded native HDR colour compute and opt-in final opaque Renderer3D scheduling boundary with existing Prisma scene owner. No default replay or native-centre provenance producer is installed; live scene feature is NOT complete.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Stage 15C2a plans frame-local demand collection, actual admitted depth permutation, conservative projected source bounds (not visibility proof), bounded unique tiles and visits, no repeated ECS/geometry traversal or second owner. Stage 15C2b: validate paired view/fence/tile capture identity and preserve same-ray producer responsibility; gather via existing GPU Screen lease/budget. Stage 15C2a uses selected primitive AABBs, homogeneous conservative projection, sparse deduplication, per-scene reset and original clip z/w for the local crop. Bounds are not coverage proof. No second geometry owner. Stage 15C2b exact RGBA32F metadata (depth, split uint32 owner, state), matching current capture view epoch/fence/tile/rate and orientation; same existing GPU screen owner, lease and budget. TextureInfo verifies extent and format only; host proves single-sample mip0 2D and same-ray provenance.",
+      "note": "Stage 15C2a plans frame-local demand collection, actual admitted depth permutation, conservative projected source bounds (not visibility proof), bounded unique tiles and visits, no repeated ECS/geometry traversal or second owner. Stage 15C2b: validate paired view/fence/tile capture identity and preserve same-ray producer responsibility; gather via existing GPU Screen lease/budget. Stage 15C2a uses selected primitive AABBs, homogeneous conservative projection, sparse deduplication, per-scene reset and original clip z/w for the local crop. Bounds are not coverage proof. No second geometry owner. Stage 15C2b exact RGBA32F metadata (depth, split uint32 owner, state), matching current capture view epoch/fence/tile/rate and orientation; same existing GPU screen owner, lease and budget. TextureInfo verifies extent and format only; host proves single-sample mip0 2D and same-ray provenance. Stage 15C3a preserves native depth, admits complete fully covered single-owner groups only with matching eligible actual native centre metadata and at least one selected MACRO lane. Borrowed storage RGBA16F and RGBA32F native metadata, same view/tile/fence, no readback. Prisma size-owned target upgraded on request; failed upgrade keeps ordinary HDR, no new owner. Renderer resumes loaded pass before transparency.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "MacroScreenTiles.h: ScreenTile, ScreenTileDemand, ScreenTilePlan, planScreenTiles, makeTileScreenGrid, screenTilePixelId, screenTileSampleId, resolveScreenTilePixelAt; makeGpuScreenTileResolveParams and GpuScreenEvaluator::dispatchResolveTile. Full native compile NOT RUN. Stage 15C2a: beginMacroTileDemandCollection, macroTileDemandStats, planMacroTiles, ScreenDemandCollector, projectScreenDemand, makeScreenTileRasterView, tileRasterClip. AIVERSE_MACRO_TILE_DEMANDS=1 opt-in; full native compile NOT RUN. Stage 15C2b TileCaptureKey, TileRasterSample, matchesTileCapture, packTileRasterSample, GpuTileRasterCapture, initTileCapture, dispatchTileCapture, dispatchCapturedTileResolve. Full native compile NOT RUN.",
+      "note": "MacroScreenTiles.h: ScreenTile, ScreenTileDemand, ScreenTilePlan, planScreenTiles, makeTileScreenGrid, screenTilePixelId, screenTileSampleId, resolveScreenTilePixelAt; makeGpuScreenTileResolveParams and GpuScreenEvaluator::dispatchResolveTile. Full native compile NOT RUN. Stage 15C2a: beginMacroTileDemandCollection, macroTileDemandStats, planMacroTiles, ScreenDemandCollector, projectScreenDemand, makeScreenTileRasterView, tileRasterClip. AIVERSE_MACRO_TILE_DEMANDS=1 opt-in; full native compile NOT RUN. Stage 15C2b TileCaptureKey, TileRasterSample, matchesTileCapture, packTileRasterSample, GpuTileRasterCapture, initTileCapture, dispatchTileCapture, dispatchCapturedTileResolve. Full native compile NOT RUN. Stage 15C3a selectTileCompositeColor, GpuNativeTileTarget, initTileComposition, dispatchTileComposition, captured resolve key/source provenance, setMacroOpaqueTilePass, PostProcess native HDR target negotiation.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Stage 15C1 recipe updated in aiverse-macro; catalog check/generate/audit NOT RUN. Stage 15C2a demand collection and crop documented in existing skill; catalog check/generate/audit NOT RUN. Stage 15C2b existing skill updated; catalog check/generate/audit NOT RUN.",
+      "note": "Stage 15C1 recipe updated in aiverse-macro; catalog check/generate/audit NOT RUN. Stage 15C2a demand collection and crop documented in existing skill; catalog check/generate/audit NOT RUN. Stage 15C2b existing skill updated; catalog check/generate/audit NOT RUN. Stage 15C3a skill contract updated; catalog check/generate/audit NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -148,12 +153,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded O(D log D) sparse tile planning, at most 65536 demands and 2048 jobs; 16384 input records and 1024 output records maximum per tile; same existing shared sample/dispatch budget. Isolated randomized test checks admission/addresses, not GPU timing. Actual frame time and memory evidence pending. Stage 15C2a caps 65536 projected regions, 65536 unique tiles and 262144 visited tiles; admission under truncation may depend on draw order; actual runtime timing pending. Stage 15C2b gather and resolve each charge shared sample/dispatch budget, bounded four borrowed textures and one output buffer per active tile; no additional owner or synchronous readback. Timing not measured.",
+      "note": "Bounded O(D log D) sparse tile planning, at most 65536 demands and 2048 jobs; 16384 input records and 1024 output records maximum per tile; same existing shared sample/dispatch budget. Isolated randomized test checks admission/addresses, not GPU timing. Actual frame time and memory evidence pending. Stage 15C2a caps 65536 projected regions, 65536 unique tiles and 262144 visited tiles; admission under truncation may depend on draw order; actual runtime timing pending. Stage 15C2b gather and resolve each charge shared sample/dispatch budget, bounded four borrowed textures and one output buffer per active tile; no additional owner or synchronous readback. Timing not measured. Stage 15C3a charge one sample per native composed pixel plus one dispatch; optional native metadata allocation remains producer responsibility, and existing scene target storage upgrade uses fence retirement. No actual timing or frame memory measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Exact Stage 15C1 Vulkan compute source 3671 bytes FNV-1a 378653332 compiled and executed after binding-only adaptation on Mesa llvmpipe GL 4.5: 6150 resolved pixel records byte-for-byte matched C++ reference, 8 cases including clipped odd-size tiles and max uint32 global site, excess workgroup guard preserved. Native Metal/Vulkan RHI and full build NOT RUN. Stage 15C2b exact 2522-byte Vulkan capture kernel FNV-1a 3002590982 and previous exact 3671-byte resolve kernel compiled and executed in Mesa llvmpipe GL 4.5 with binding-only adaptation. All 123000 packed 80-byte sample records and 12300 resolved 48-byte records matched CPU output byte-for-byte, 16 batches, both row orientations, guards intact. Metal/Vulkan RHI NOT RUN.",
+      "note": "Exact Stage 15C1 Vulkan compute source 3671 bytes FNV-1a 378653332 compiled and executed after binding-only adaptation on Mesa llvmpipe GL 4.5: 6150 resolved pixel records byte-for-byte matched C++ reference, 8 cases including clipped odd-size tiles and max uint32 global site, excess workgroup guard preserved. Native Metal/Vulkan RHI and full build NOT RUN. Stage 15C2b exact 2522-byte Vulkan capture kernel FNV-1a 3002590982 and previous exact 3671-byte resolve kernel compiled and executed in Mesa llvmpipe GL 4.5 with binding-only adaptation. All 123000 packed 80-byte sample records and 12300 resolved 48-byte records matched CPU output byte-for-byte, 16 batches, both row orientations, guards intact. Metal/Vulkan RHI NOT RUN. Stage 15C3a exact GLSL kernel 2416 bytes FNV-1a 2502257799 ran with descriptor-set-only adaptation on Mesa llvmpipe 25.0.7-2 GL 4.5: 96 batches, 6616 writes and 359336 preserved pixels across full images, exact output; both rates/physical row orientations and clipped/interior tiles. Not native Vulkan or Metal.",
       "evidence": []
     },
     "dependencies": {
@@ -173,17 +178,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact MacroScreenTiles.h (6617 bytes FNV-1a 1749011250) compiled with clang++ C++20 warnings-as-errors using isolated grid stub and exact prior resolve core. PASS 10000 randomized plans, 216411 selected jobs, 865644 global address checks, 61500 tile resolve lanes. Mesa GL compute 6150 pixel records exact byte parity. Added CPU, recording RHI and optional native tile fixtures. Repository CTest NOT RUN. Stage 15C2a exact MacroScreenDemand.h (8511 bytes FNV-1a 2528220089), previous exact tile/resolve core with minimal math/grid stubs, compiled clang++ C++20 warnings-as-errors. PASS 100000 projected AABBs, 186487 inside-frustum point containment checks, 3000 independent collector-plan comparisons, 532648 visits, 500000 crop sites (max error 0.00174489 local raster pixel), 41020 odd viewport fixture sites and 65536 region cap. Repository CTest and native renderer execution NOT RUN. Stage 15C2b exact MacroTileCapture.h 3818 bytes FNV-1a 3238607099, previous exact tile/resolve code and isolated grid stub, clang++ C++20 warnings-as-errors PASS 123000 records, 18914 accepted lanes and 37856 invalid base records. Adapted Mesa gather->resolve with no intermediate CPU upload, exact byte parity; added optional native texture-pattern fixture and stale-key checks, NOT RUN.",
+      "note": "Exact MacroScreenTiles.h (6617 bytes FNV-1a 1749011250) compiled with clang++ C++20 warnings-as-errors using isolated grid stub and exact prior resolve core. PASS 10000 randomized plans, 216411 selected jobs, 865644 global address checks, 61500 tile resolve lanes. Mesa GL compute 6150 pixel records exact byte parity. Added CPU, recording RHI and optional native tile fixtures. Repository CTest NOT RUN. Stage 15C2a exact MacroScreenDemand.h (8511 bytes FNV-1a 2528220089), previous exact tile/resolve core with minimal math/grid stubs, compiled clang++ C++20 warnings-as-errors. PASS 100000 projected AABBs, 186487 inside-frustum point containment checks, 3000 independent collector-plan comparisons, 532648 visits, 500000 crop sites (max error 0.00174489 local raster pixel), 41020 odd viewport fixture sites and 65536 region cap. Repository CTest and native renderer execution NOT RUN. Stage 15C2b exact MacroTileCapture.h 3818 bytes FNV-1a 3238607099, previous exact tile/resolve code and isolated grid stub, clang++ C++20 warnings-as-errors PASS 123000 records, 18914 accepted lanes and 37856 invalid base records. Adapted Mesa gather->resolve with no intermediate CPU upload, exact byte parity; added optional native texture-pattern fixture and stale-key checks, NOT RUN. Stage 15C3a exact composition predicate 1762 bytes FNV-1a 952447122 with minimal isolated ABI/reference stub compiled clang++ C++20 warnings-as-errors: 100000 scenarios, 12529 accepted, 87471 rejected. Mesa adapted kernel 96 batches exact output. Added CPU reference and native capture->resolve->composition fixture with stale key/alias/unsupported checks; full checkout/build, native fixture compile/execution, CTest NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 15C1 separate handoff documents changes, isolated evidence, current main ancestry and remaining live producer/scene integration. Stage 15C2a separate handoff records source integration, isolated evidence and remaining live producer gates. Stage 15C2b separate handoff records source and isolated compute evidence, limitations and live renderer gate.",
+      "note": "Stage 15C1 separate handoff documents changes, isolated evidence, current main ancestry and remaining live producer/scene integration. Stage 15C2a separate handoff records source integration, isolated evidence and remaining live producer gates. Stage 15C2b separate handoff records source and isolated compute evidence, limitations and live renderer gate. Stage 15C3a separate handoff records source changes, isolated evidence and remaining real raster/provenance producer gate.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 15C1 sparse scheduler, rate-specific global site identity, rectangular resolve and limitations documented in docs/macro.md and skill. Stage 15C2a native/env opt-in, projection bounds, caps, crop and limitations documented in docs/macro.md and skill. Stage 15C2b capture interchange, host responsibilities, checked submission, shared budgets and limitations documented in docs/macro.md and skill.",
+      "note": "Stage 15C1 sparse scheduler, rate-specific global site identity, rectangular resolve and limitations documented in docs/macro.md and skill. Stage 15C2a native/env opt-in, projection bounds, caps, crop and limitations documented in docs/macro.md and skill. Stage 15C2b capture interchange, host responsibilities, checked submission, shared budgets and limitations documented in docs/macro.md and skill. Stage 15C3a docs/macro.md and skill specify native centre admission, per-view callback, target negotiation, fallback and resource lifetime.",
       "evidence": []
     },
     "publishing": {
