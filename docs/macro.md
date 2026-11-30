@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 14 bounded normal-substrate and anchored-grain union in CPU and GPU source; native and visual acceptance pending.
+Status: Stage 15A exact screen-sample resolve CPU/GPU source; live visibility and native acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -761,6 +761,43 @@ previous grain-only/appearance/base routing. Optional depth pipeline
 failure retries appearance then ordinary PBR. One hit per covered fragment;
 no silhouette, signed recession, multi-sample resolve, device acceptance
 or verified STRATA/auxiliary-pass parity yet.
+
+## Stage 15A — exact screen-sample coverage resolve
+
+The existing ScreenGrid remains the sample-address authority. Only stride=1
+grids supply exact pixel groups (1, 4 or 16 samples). Use screenPixelSampleId
+to gather the row-major grid into complete pixel-major batches. A coarse
+Macro1 grid never invents independent visibility at neighbouring pixels.
+
+MacroScreenResolve.h defines ScreenResolveSample (80 bytes), with base and
+candidate scene-linear shaded colour/depth, view-local surface owner tokens,
+separately stamped global sample IDs, source eligibility and readiness.
+The host must produce the base sample even for background and non-MACRO
+occluders, and must prove that a candidate was evaluated on the same ray.
+Use resolveScreenPixelAt to validate the actual grid site. A bad base record
+invalidates the entire group; a stale, ineligible, wrong-site or farther
+candidate retains that lane's base. The 48-byte ScreenResolvedPixel retains
+coverage and selection masks, colour average and selected depth range.
+The original input plus selectedMask recovers exact per-sample depths.
+UniformDepth and UniformOwner are independent diagnostics, not authority to
+write a single-sample depth attachment. Never average mixed depths.
+
+GpuScreenEvaluator owns an optional second compute pipeline via initResolve,
+sharing its existing device-generation lease and view budget. dispatchResolve
+validates complete groups, borrowed buffer capacities and submission fence,
+charges actual sample counts and publishes only successfully encoded batches.
+The 16-byte GpuScreenResolveParams includes viewport width to check the exact
+sample ID on Metal/Vulkan, including UINT32_MAX at 16384x16384 with 4x4
+sampling. Invalid pixel output has zero completion flags. Input and output
+storage remain host-owned and GPU-fenced. No readback in production.
+The input records must belong to the same current view/frame generation;
+surface tokens must not alias unrelated surfaces.
+
+This stage implements and tests an isolated resolve consumer, not a live
+Renderer3D visibility producer, multisampled render target or final scene
+colour/depth composite. Do not feed normal-displaced GpuScreenPoint centres
+as if they were proven same-ray hits. Temporal history, occluder coverage,
+STRATA parity and actual render-target integration remain open.
 
 ## Verification
 
