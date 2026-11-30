@@ -18,11 +18,15 @@
     "docs/handoffs/macro-stage07-gpu-screen-2026-11-30.md",
     "docs/handoffs/macro-stage07b-native-gpu-2026-11-30.md",
     "docs/handoffs/macro-stage08a-appearance-2026-11-30.md",
+    "docs/handoffs/macro-stage08b-appearance-shaders-2026-11-30.md",
     "docs/macro.md",
+    "engine/render/GpuMaterialState.h",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
     "engine/render/MacroAppearance.cpp",
     "engine/render/MacroAppearance.h",
+    "engine/render/MacroAppearanceShaders.h",
+    "engine/render/MacroAppearanceShared.h",
     "engine/render/MacroGpuScreen.cpp",
     "engine/render/MacroGpuScreen.h",
     "engine/render/MacroMaterial.h",
@@ -38,10 +42,13 @@
     "engine/render/Model.h",
     "engine/render/ModelGltf.cpp",
     "engine/render/ModelMerge.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
     "skills/catalog.json",
     "skills/visuals/aiverse-macro/SKILL.md",
     "tests/render/macro.cpp",
     "tests/render/macro_appearance.cpp",
+    "tests/render/macro_appearance_shaders.cpp",
     "tests/render/macro_gpu_screen.cpp",
     "tests/render/macro_gpu_screen_native.cpp",
     "tests/render/macro_material.cpp",
@@ -59,7 +66,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 08A authored multiscale colour profile/import and deterministic band-limited CPU albedo reference committed. GPU appearance and live Renderer3D point visibility/resolve pending.",
+      "note": "Stage 08B: portable GPU appearance field and opt-in Renderer3D PBR colour permutation in progress; live point depth/visibility/resolve remains pending.",
       "evidence": []
     },
     "architecture": {
