@@ -10,6 +10,7 @@
 namespace aiverse::render::macro {
 
 struct RenderBudget {
+    uint32_t remainingChecks=128; // bound even rejected root checks per camera
     uint32_t remainingDraws=32;
     uint32_t remainingVertices=65536;
     uint32_t remainingIndices=393216;
@@ -48,7 +49,8 @@ public:
 
     // Returns a borrowed candidate only when the whole quad is Macro3,
     // revision/device/texture identity is live and view budget can cover it.
-    // No budget debit on failure; caller consumes cost only on submission.
+    // Whole-root check only (no refinement); caller debits remainingChecks
+    // before each attempt and consumes the render cost only on submission.
     const Model* select(const Model& source,const mat4& world,
                         const ViewConfig& view,const RenderBudget& budget,
                         const gfx::Device& device,RenderCost& cost) const;
