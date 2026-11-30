@@ -1043,6 +1043,11 @@ def reflection_probes(halls):
             lo, hi, pos = frame_box(h, -reveal, size["depth"], -half, half, 0.0, size["height"], (2.5, 1.8, 0.0))
         out.append({"id": "probe-" + h["id"], "boxMin": lo, "boxMax": hi, "position": pos,
                     "blendDistance": 0.5, "resolution": 256})
+    # Roof deck: its own probe (the sky of a probe is the clear colour, PhysicalSky is not captured): the
+    # puddles reflect the sky and the parapets instead of the constant hemisphere colour.
+    out.append({"id": "probe-roof", "boxMin": [-A.R_OUT - 0.5, A.ROOF_TOP - 0.05, -A.R_OUT - 0.5],
+                "boxMax": [A.R_OUT + 0.5, A.ROOF_TOP + 40.0, A.R_OUT + 0.5],
+                "position": [0.0, round(A.ROOF_TOP + 1.7, 3), -7.6], "blendDistance": 0.3, "resolution": 256})
     # blendDistance 0.3: the roof deck (0.4 m above the box) must not reflect the atrium interior.
     out.append({"id": "probe-atrium", "boxMin": [-A.R_OUT, 0.0, -A.R_OUT], "boxMax": [A.R_OUT, A.WALL_TOP, A.R_OUT],
                 "position": [0.0, 2.0, -5.4], "blendDistance": 0.3, "resolution": 256})
