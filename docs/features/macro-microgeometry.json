@@ -80,22 +80,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 13 in progress: prepare normal-only height data on the CPU, reuse Model-owned image lifetime and existing GPU relief pass. Granular composition remains pending.",
+      "note": "Stage 13 normal-only CPU bake during glTF import or explicit unpublished Model preparation; derived signed RG16 chart reuses existing height GPU pass. Granular composition and native verification pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Stage 13 plans model-local derived height images with immutable normal-pixel generation provenance, signed RG16-in-RGBA8 encoding and existing RHI resource owner. No render-thread solve or readback.",
+      "note": "Model-local immutable normal-source provenance through actual resident texture/cache ownership; bounded 32 derived charts and 1,048,576 texels per Model. Runtime-only index distinct from authored heightTex. Ordinary texture/graph lookup and VT fallback exclude derived charts; optional upload failure preserves base PBR.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "MacroReliefGpu.h resolves/validates resident height textures and packs height uniforms; MacroReliefShaders.h injects GPU relief source. Existing continuous CPU oracle retained; native compilation NOT RUN.",
+      "note": "prepareNormalReliefImage, encodeDerivedRelief, decodeDerivedRelief; Model-owned derived image/provenance; height-only U6 encoding flag in grain.x with unchanged 112-byte layout. Full native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Stage 12 recipe updated; catalog registration unchanged; generator/check/audit NOT RUN.",
+      "note": "Stage 13 recipe updated in existing registered skill; catalog generation/check/audit NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -115,7 +115,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Version 1 glTF material extras accept optional grainMix and grainTint in appearance. General material asset/export/Studio roundtrip pending.",
+      "note": "Existing glTF normal mode now prepares derived height automatically; no authored heightTex or serialized schema change. In-place GPU edits, graph rebake, general material export/Studio roundtrip pending.",
       "evidence": []
     },
     "graphs": {
@@ -125,12 +125,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "64-cell GPU traversal per covered fragment, 4 integer texel reads per cell; no new resource allocation. Actual GPU time and memory evidence pending.",
+      "note": "Bounded CPU solver and at most 4 MiB level-zero RGBA8 derived charts per Model, no render-thread solve/readback. Existing 64-cell shader budget; actual runtime timing and memory evidence pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Guarded Metal/Vulkan/GL33/GLES3 height source. Reconstructed 37 source substitution anchors (11 new); 198268 periodic wrap arithmetic pairs checked in JS. Exact GLSL height helper (6531 bytes, FNV-1a 3274497050) compiled in isolated Mesa llvmpipe fragment harness at GLSL 330 core and GLSL ES 300. Full integrated shader/engine compilation and hardware parity NOT RUN.",
+      "note": "Exact Stage 13 GLSL helper (6774 bytes, FNV-1a 509265480) compiled, linked and read back in isolated Mesa llvmpipe GLSL 330 and ES 300 fragment harnesses; 8/8 cases each (16/16 combined). Full C++/integrated shader and native Metal/Vulkan NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -150,17 +150,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Added macro_analytic fixtures for height admission, U6, batching and shader variants. Source reconstruction and isolated GLSL helper compilation succeeded; full executable C++/CTest, integrated shaders and native GPU tests NOT RUN.",
+      "note": "Added macro_material and macro_analytic fixtures for signed RG16 quantization, bake reuse/budgets, provenance, image isolation, import, U6, batching and shader variants. Isolated Mesa shader execution passed 16/16 checks; C++/CTest and real GPU acceptance NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 12 handoff records code, source-level checks and outstanding GPU/feature gates; executable tests not run.",
+      "note": "Stage 13 handoff records implementation, concurrent commits, isolated Mesa checks and remaining feature gates.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 12 explicit height resource, depth/normal policy, fallback and scope documented in docs/macro.md and skill.",
+      "note": "Stage 13 normal-bake API, RG16 encoding, source generation, budget and fallback documented in docs/macro.md and skill.",
       "evidence": []
     },
     "publishing": {
