@@ -1442,6 +1442,7 @@ Prisma::Target& Prisma::target(Sized& s, int role, int w, int h) {
     td.filter = role == kMotionVelocity ? gfx::Filter::Nearest : gfx::Filter::Linear;
     td.label = "postfx target";
     td.format = format; t.format = format;
+    t.macroStorageAttempted=false;t.macroStorage=false;
     t.tex = dev_->createTexture(td);
     t.w = w; t.h = h;
     return t;
@@ -1888,6 +1889,8 @@ void Prisma::acceptSurfaceGBuffer(gfx::TextureHandle texture, int w, int h) {
 }
 
 gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
+    const bool requestMacroTiles=macroTileCompositionRequested_;
+    macroTileCompositionRequested_=false;macroTileCompositionTarget_={};
     macroRasterSceneReady_=false;
     if(dev_)checkGpuDevice(*dev_);
     surfaceGBuffer_ = {}; surfaceGBufferW_ = surfaceGBufferH_ = 0;   // only this frame's G-buffer is valid
@@ -1913,6 +1916,26 @@ gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
         return scenePass(out, w, h);
     }
     if (!sceneReady_) return out;
+    // Keep ownership in the existing size cache. Upgrade only on explicit
+    // request, before any scene draws. A failed storage upgrade preserves
+    // the original HDR target and never forces the LDR fallback.
+    if(requestMacroTiles&&hdrFrame_&&!macroRasterSamplingActive()&&dev_&&
+       dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D)){
+        auto& scene=target(s,kScene,w,h);
+        if(!scene.macroStorageAttempted){
+            scene.macroStorageAttempted=true;
+            gfx::TextureDesc td;
+            td.width=w;td.height=h;td.format=gfx::PixelFormat::RGBA16F;
+            td.renderTarget=true;td.storage=true;td.filter=gfx::Filter::Linear;
+            td.label="postfx native HDR MACRO storage scene";
+            const auto upgraded=dev_->createTexture(td);
+            if(upgraded.valid()){
+                retireTarget(scene.tex);scene.tex=upgraded;scene.macroStorage=true;
+            }
+        }
+        p.colorTarget=scene.tex;
+        if(scene.macroStorage)macroTileCompositionTarget_=scene.tex;
+    }
     // Track the last successfully allocated post scene pass for this view.
     // Several view IDs may point to the same size-owned render-target cache.
     viewDimensions_[viewId_] = {w, h};
@@ -2031,6 +2054,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     if(sceneHdrFence_==dev.gpuSubmissionFence()&&sceneHdrView_==viewId_)contribution=std::move(sceneHdrContributor_);
     clearSceneHdrContributor();
     const auto rasterPlan=macroRasterView_==viewId_?macroRasterPlan_:macro::RasterSamplingPlan{};
+    macroTileCompositionTarget_={};macroTileCompositionRequested_=false;
     const bool rasterSceneReady=macroRasterSceneReady_&&macroRasterView_==viewId_;
     macroRasterPlan_={};macroRasterSceneReady_=false;
     stats_ = {};
