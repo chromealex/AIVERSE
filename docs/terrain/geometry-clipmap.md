@@ -1,10 +1,10 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 4c source implemented: diagnostic GPU geometry, whole-tile and
-masked routing, bounded seam replacement triangles, compatible-mask spatial
-morph, actual terrain boundary certificates and sparse roster extraction.
-Production material/pass parity, arbitrary partial-cell clipping, temporal
-snap transitions and native GPU acceptance remain pending.
+Status: stage 5a source implemented: diagnostic GPU geometry and hybrid seam
+routing plus sparse 32-bit terrain control authoring, bounded RGBA8 atlas
+leases, stable material palette and reusable direct-array sampling helpers.
+Production PBR/VT pipeline wiring, native GPU acceptance and temporal snap
+transitions remain pending.
 
 ## Ownership
 
@@ -481,3 +481,96 @@ The default renderer and authoritative Earthworks/Caverns/collision
 state are unchanged. Remaining work includes production PBR/control
 maps, real camera/pass/receiver integration, simultaneous morph with
 CPU/GPU seam replacements, temporal snap continuity, and actual QA.
+
+## Stage 5a: independent terrain material control map
+
+`engine/world/TerrainControlMap.h` is a presentation-authoring data owner,
+not terrain elevation or collision. Existing legacy splat data is unchanged.
+The opt-in map uses fixed integer-centimetre spacing (10..100000 cm), signed
+world grid cells, one immutable material palette and a sparse set of
+non-default overrides (hard limit 1048576). Stable slots 0..31 refer to
+existing material asset identifiers; physical texture-array layer numbers
+are resolved separately. The packed schema 1 layout is:
+
+| Bits | Field |
+|---|---|
+| 0..4 | base palette slot |
+| 5..9 | overlay palette slot |
+| 10..17 | overlay weight 0..255 |
+| 18..21 | rotation, 16 steps per turn |
+| 22..24 | scale, half-octave steps; code 3 neutral |
+| 25 | noDetile |
+| 26..31 | reserved, must be zero |
+
+Each word is converted explicitly to four little-endian bytes. The GPU
+control texture is linear RGBA8, nearest, one mip; do not filter categorical
+IDs or reinterpret a float as a packed control word. No hole, nav or collision
+flags are introduced in this material map. Unknown palette slots and reserved
+bits reject edits. Both slots must resolve even for zero blend. `apply`
+validates expected epoch/revision, old values, duplicate cells and palette
+references before staging nodes and committing. No-op edits preserve revision.
+Change records support undo/replay and a conservative dirty rectangle. Snapshot
+schema 1 includes palette, spacing, default word, sorted overrides and revision;
+restore validates configuration and increments a transient epoch, even on a
+same-revision restore. This is an in-memory native snapshot, not yet integrated
+with a project save format, networking or Studio brush UI.
+
+`TerrainControlMapRhi.h` implements a fixed-resolution toroidal camera-local
+window, independent of geometry LOD. Overlapping world cells retain physical
+texel positions; camera scroll and the last known complete edit transaction
+produce checked partial uploads. Unknown history/epoch refreshes the whole
+window. Budget refusal leaves publication untouched; transfer failure invalidates
+it. Outside the window, shader lookup returns an explicitly supplied fallback
+word; a production far-material policy and occupancy-independent streamed
+control pages are future work. No missing-page material is silently invented.
+
+`TerrainControlAtlasPool.h` allocates dedicated single-mip RGBA8 2D textures
+through the existing Device and shared allocation budget. Bounded slots (1..32)
+hold immutable per-observer leases. Reuse for writes requires no external CPU
+lease and actual GPU completion. `textureForDraw` records every use against
+the current submission fence; never use untracked raw handles. Explicit shutdown
+must occur before source/device destruction and after leases/fences complete.
+Default 256-square logical atlas payload is 262144 bytes per slot, not measured
+driver memory. No allocations or waits are done inside shader sampling.
+
+`TerrainControlMaterial.h` validates existing live Texture2DArray metadata and
+maps each stable material asset to independently resolved layers for packed
+base RGB/AO, normal RGB/roughness and scalar height. Base color is either sRGB
+decoded by the RHI or already linear; normal and height data must be linear.
+The existing texture asset/streaming owner retains the resources; this adapter
+does not load files, own material textures or create a new VT page table.
+The palette supports the existing terrain-pbr packed maps when their assets
+have been resolved by the host. Missing/ambiguous assets, invalid layers or
+unsupported format/dimension bindings fail closed.
+
+The numerical helpers provide monotone height-weighted blending (preserve
+paint endpoints, equal heights and zero contrast), 16 rotations, eight scale
+codes (frequency = 2^((code-3)/2)), double-precision world UV phase at the
+integer rebased origin, absolute 4-repeat patch identity and stable uint32 hash.
+`TerrainControlSamplingShaders.h` supplies matching GLSL/MSL functions for
+exact control decoding/nearest fetch, direct-array base/normal/roughness/AO/
+height reads with explicit UV gradients, smooth four-anchor detiling, random
+quarter-turn and inverse normal rotation, and height-weighted material blend.
+The host supplies repeat samplers, resolved layer indices, rebased UV phase
+and continuous gradients. It must also apply inverse authored UV rotation to
+the sampled normal before converting to the world tangent frame. The normal
+from detiling is expressed in the authored UV frame. Keep local UV/patch
+arithmetic in signed-int representable ranges; far terrain needs its own
+presentation policy. This is shared sampling code, not a compiled or bound
+production shader.
+
+Stage 5b will wire the atlas and material palette into GeometryClipmap's
+main and transition colour shaders, including a GPU-accessible rebased
+UV phase table, shared TerrainPbrShaders GGX lighting, correct normal frame,
+receiving shadows and later GI/RT/motion/capture parity. Reuse canonical
+VirtualTextureSampling helpers for virtual layers instead of creating a
+second page table. Studio/MCP, actual project persistence and texture asset
+loading remain pending. Existing renderer remains default.
+
+Native test source: terrain_control_map (format, edit/undo/restore, partial
+atlas transfers, mock GPU leases, palette, height weights and UV phase).
+Independent JS oracle: 1572864 codec combinations including normalized
+RGBA8 round-trip; 40 toroidal cases and 3365371 updated texels; 20480 height
+weight samples and 1024 UV rebase axes. These are mathematical checks,
+not actual C++ or GPU execution. Native compilation, CTest, GLSL/MSL
+compilation, catalog check, Metal/Vulkan/GL/GLES captures NOT RUN.
