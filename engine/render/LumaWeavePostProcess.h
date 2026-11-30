@@ -454,6 +454,7 @@ public:
                 materialSurface={material_,surface_,surfaceReceiverDepth_};
             }
             const auto& decision=last_.quality;
+            device.setGpuPassLabel("luma.direct");
             if(decision.admitted && !producer_.busy() &&
                producer_.resize(decision.width,decision.height)) {
                 last_.submission=producer_.dispatch(scene_.depthTarget,
@@ -480,12 +481,14 @@ public:
                     last_.objectVelocity=last_.reusedPrevious && encodedWithVelocity_;
                 }
             }
+            device.setGpuPassLabel("luma.compose");
             if(direct.valid()) {
                 last_.materialShaded=shaded;
                 last_.composited=additiveCompose(device,direct,shaded);
             }
         }
         // Do not bypass existing ScreenLighting, PostFx, HUD or UI pipeline.
+        device.setGpuPassLabel("post");
         downstream_.resolve(device,out,frame);
         // Reset token so even an automatic caller begins a distinct frame.
         sceneToken_=0;objectVelocity_={};

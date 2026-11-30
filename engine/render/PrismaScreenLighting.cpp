@@ -193,8 +193,11 @@ void PrismaScreenLighting::resolve(gfx::Device& d,const gfx::PassDesc& out,const
         };
         gfx::TextureHandle source=scene_.colorTarget;
         bool contributed=false;
+        d.setGpuPassLabel("post.screenBounce");
         if(diffuseBounce_){draw(0,bounce_,source);source=bounce_;contributed=true;}
+        d.setGpuPassLabel("post.volumetric");
         if(volumeRan_){draw(3,scatter_,source);source=scatter_;contributed=true;}
+        d.setGpuPassLabel("post.screenTemporal");
         if(legacyTemporal_){
             draw(1,history_[current_],source);
             // The temporal history stores receiver distance in alpha:
