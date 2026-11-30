@@ -695,6 +695,12 @@ struct BenchStreaming {
               pump(budgetMs, uploadBudgetBytes) > 0) {}
         return cells.settled(backend) && backend.status().preparing == 0 && backend.status().prepared == 0 && uploadsDone();
     }
+    // Share of the wanted cells that are resident (published; their models may still upload / warm).
+    float residentShare() const {
+        size_t wanted = 0, resident = 0;
+        for(const auto& c : cells.cells()) if(c.wanted) { ++wanted; resident += c.state == scene::StreamingCellState::Resident ? 1 : 0; }
+        return wanted ? float(resident) / float(wanted) : 1.0f;
+    }
     // Share of the cells wanted at the observer that are complete (loading screen progress).
     float settledShare() const {
         size_t wanted = 0, complete = 0;

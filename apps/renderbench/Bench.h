@@ -409,7 +409,8 @@ struct Bench {
             "Сетка света · Light grid","Залы и коллизии · Halls","Текстуры · Textures","Шейдеры · Shaders"};
         if(i==kInitSteps-1&&initState){
             const auto& st=*initState;
-            if(st.warmPhase==0)return "Стриминг залов · Streaming the halls";
+            if(st.warmPhase==0)return streaming.residentShare()<1.f||st.shadersDone+st.shadersLeft==0?"Стриминг залов · Streaming the halls":
+                "Шейдеры залов · Hall shaders  "+std::to_string(st.shadersDone)+" / "+std::to_string(st.shadersDone+st.shadersLeft);
             if(st.warmPhase==1)return "Персонажи · Characters";
             if(st.warmPhase==2)return st.shadersDone+st.shadersLeft>0?"Шейдеры · Shaders  "+std::to_string(st.shadersDone)+" / "+std::to_string(st.shadersDone+st.shadersLeft):"Шейдеры · Shaders";
             return "Прогрев кадра · First frames";
@@ -426,7 +427,8 @@ struct Bench {
         case 2:return float(st.baked.load())/float(std::max<size_t>(1,st.bakeTotal));
         case 6:{if(!model||st.uploaded)return st.uploaded?1.f:0.f;uint64_t total=0;for(const auto& img:model->images)total+=render::ModelUploadSlices::imageBytes(img);
                 return total?std::min(.95f,float(double(st.slices.uploadedBytes)/double(total))):0.f;}
-        case 7:{if(st.warmPhase==0)return .2f*streaming.settledShare();
+        case 7:{if(st.warmPhase==0)return .05f*streaming.residentShare()+.15f*std::max(streaming.settledShare(),
+                    st.shadersDone+st.shadersLeft>0?float(st.shadersDone)/float(st.shadersDone+st.shadersLeft):0.f);
                 if(st.warmPhase==1)return .2f+.5f*vivid.readiness();
                 if(st.warmPhase==2)return .7f+.2f*(st.shadersDone+st.shadersLeft>0?float(st.shadersDone)/float(st.shadersDone+st.shadersLeft):0.f);
                 return .9f+.1f*std::min(1.f,float(st.warmFrames)/12.f);}
@@ -931,11 +933,20 @@ struct Bench {
     // fade shows a converged, hitch-free view: the streaming cells around the spawn (settle() a slice per
     // frame), the VIVID humans of a wanted cell, the pipelines of every resident model, then real frames of
     // the scene (drawn under the screen) until no shader or pipeline is built for 8 frames in a row.
+    // Compiler jobs: finished (every drop of the pending count since the last frame) / finished + pending, for the
+    // "n / N" labels and the bar. New jobs queued meanwhile only grow N.
+    void countShaderJobs(InitState& st) {
+        const auto w=renderer.gpuWarmStats();
+        const int left=int(w.shaderJobs+w.pipelineJobs+w.colorVariants);
+        if(st.shadersSeen>=0&&left<st.shadersSeen)st.shadersDone+=st.shadersSeen-left;
+        st.shadersSeen=left;st.shadersLeft=left;
+    }
     bool warmUp(gfx::Device& d) {
         auto& st=*initState;
         if(!splashWarmUp)return true;
         if(st.warmPhase==0) {
-            {auto scope=stalls.scope("init.settle");if(!streaming.settleStep(d,renderer,walkEye))return false;}
+            bool settled;{auto scope=stalls.scope("init.settle");settled=streaming.settleStep(d,renderer,walkEye);}
+            if(!settled){countShaderJobs(st);return false;}   // resident halls warm their pipelines: counted like the shaders below
             st.warmPhase=1;std::fprintf(stderr,"[init] warm-up: halls around the spawn settled at +%.2f s\n",secondsSinceProcessStart());
         }
         if(st.warmPhase==1) {   // VIVID humans of a wanted cell: prepared on workers, uploaded and warmed a slice per frame
@@ -963,13 +974,7 @@ struct Bench {
             if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();
             bool pending=renderer.warmModelPipelinesChecked(*model)==Renderer3D::PipelineWarmStatus::Pending;
             for(const auto& a:additions.assets)pending|=renderer.warmModelPipelinesChecked(*a.model)==Renderer3D::PipelineWarmStatus::Pending;
-            {   // compiler jobs: finished (every drop of the pending count since the last frame) / finished + pending,
-                // the "Шейдеры n / N" label and the bar. New jobs queued meanwhile only grow N.
-                const auto w=renderer.gpuWarmStats();
-                const int left=int(w.shaderJobs+w.pipelineJobs+w.colorVariants);
-                if(st.shadersSeen>=0&&left<st.shadersSeen)st.shadersDone+=st.shadersSeen-left;
-                st.shadersSeen=left;st.shadersLeft=left;
-            }
+            countShaderJobs(st);
             if(pending&&ms(st.warmStart,Clock::now())<20000)return false;
             std::fprintf(stderr,"[init] warm-up: model pipelines %s at +%.2f s (%.0f ms)\n",pending?"STILL PENDING (20 s limit)":"ready",secondsSinceProcessStart(),ms(st.warmStart,Clock::now()));
             st.warmPhase=3;st.warmStart=Clock::now();st.shadersLeft=0;
