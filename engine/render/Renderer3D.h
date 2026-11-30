@@ -172,6 +172,11 @@ public:
     virtual ~PostProcess() = default;
     virtual bool active() const = 0;
     virtual bool linearScene() const { return false; }
+    // Optional native HDR scene owner negotiation. Request applies to the
+    // next scenePass only; the published handle must be that actual scene
+    // colour with storage usage. Default wrappers/providers stay inert.
+    virtual void requestMacroTileComposition(bool) {}
+    virtual gfx::TextureHandle macroTileCompositionTarget() const { return {}; }
     // Optional authored ray of the screen-space reflections (world length, world thickness, screen
     // steps): the renderer's forward water/model SSR then follows the same recipe as the post pass.
     virtual bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const {
@@ -1526,6 +1531,29 @@ public:
     bool planMacroTiles(uint64_t sampleBudget,uint32_t maxJobs,macro::ScreenTilePlan& out)const {
         return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out);
     }
+    // Experimental per-view replay hook. Registered after beginScene and
+    // before render, consumed once after the final opaque draw (including
+    // mirrors) and before transparency. No default producer is installed.
+    // The producer MUST replay the same selected geometry, projection and
+    // every occluder, publish native centre metadata and use the exact
+    // fence/epoch/viewport below. The borrowed scene depth is READ ONLY.
+    // Callback may encode its own offscreen passes/compute; it must return
+    // with all encoders closed and keep resources alive through the fence.
+    struct MacroOpaqueTileContext {
+        uint64_t fence=0,viewEpoch=0;
+        gfx::TextureHandle sceneColor{},sceneDepth{};
+        mat4 viewProjection{};
+        bool clipDepthZeroToOne=true;
+        const macro::ScreenTilePlan& plan;
+    };
+    using MacroOpaqueTilePass=std::function<void(gfx::Device&,const MacroOpaqueTileContext&)>;
+    bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn) {
+        if(!dev_||modelSubmissionMainEncoded_||!fn||!tileSampleBudget||
+           tileSampleBudget>macro::maxScreenTileSampleBudget||!maxJobs||maxJobs>macro::maxScreenTileJobs)return false;
+        if(!macroTileDemandCollector_.active()&&!beginMacroTileDemandCollection())return false;
+        macroOpaqueTilePass_=std::move(fn);macroOpaqueTileSampleBudget_=tileSampleBudget;
+        macroOpaqueTileMaxJobs_=maxJobs;return true;
+    }
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
     uint32_t drawCalls() const { return drawCalls_; }
@@ -2465,6 +2493,9 @@ private:
     bool modelSubmissionTruncated_=false;
     bool modelSubmissionMainEncoded_=false;
     macro::ScreenDemandCollector macroTileDemandCollector_;
+    MacroOpaqueTilePass macroOpaqueTilePass_;
+    uint64_t macroOpaqueTileSampleBudget_=0;
+    uint32_t macroOpaqueTileMaxJobs_=0;
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
     // reflection and outline. All containers are cleared at beginScene(),
