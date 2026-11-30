@@ -14,6 +14,7 @@
 #include "engine/render/LumaLightChoreography.h"
 #include "AnimatedLightingGeometry.h"
 #include "engine/render/StaticPointBounce.h"
+#include "engine/render/RtScene.h"
 #include "CameraTour.h"
 #include "WalkHost.h"
 #include "VividHumans.h"
@@ -23,6 +24,8 @@
 #include "LodExhibit.h"
 #include "WalkBar.h"
 #include "WalkTimeOfDay.h"
+#include <cstdlib>
+#include <cstring>
 #include "WalkSwitches.h"
 #include "BenchStreaming.h"
 #include "engine/render/GeometryScene.h"
@@ -46,6 +49,13 @@ struct Options {
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
+    // Ray tracing (any scene): --rt-scene 1 builds the TLAS, --rt-debug <view> shows it
+    // (instance|distance|mask|primitive). Override the scene key "rayTracing".
+    std::string rtScene, rtDebug;
+    // RT reflections on any scene: --rt-reflections off|ssr|hybrid|full rewrites the scene's PRISMA
+    // effects (adds/removes screenSpaceReflections / rayTracedReflections, keeps everything else);
+    // --rt-reflections-json '<effect object>' merges extra rayTracedReflections parameters.
+    std::string rtReflections, rtReflectionsJson;
     static Options parse(int argc,char** argv) {
         Options o;
         for(int i=1;i<argc;++i) {
@@ -59,6 +69,8 @@ struct Options {
             else if(k=="--sequence")o.captureSequence=v;else if(k=="--motion-yaw")o.motionYaw=std::stof(v);else if(k=="--freeze-time")o.freezeTime=std::stof(v);
             else if(k=="--video")o.videoDir=v;else if(k=="--video-fps")o.videoFps=std::stof(v);
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
+            else if(k=="--rt-scene")o.rtScene=v;else if(k=="--rt-debug")o.rtDebug=v;
+            else if(k=="--rt-reflections")o.rtReflections=v;else if(k=="--rt-reflections-json")o.rtReflectionsJson=v;
             else throw std::runtime_error("unknown option: "+k);
         }
         if(!o.tourPath.empty())o.camera=0;
@@ -72,6 +84,11 @@ struct Options {
         if(o.profile!="baseline"&&o.profile!="hdr"&&o.profile!="low"&&o.profile!="full")throw std::runtime_error("profile: baseline, hdr, full or low");
         if(!std::isfinite(o.motionYaw)||!std::isfinite(o.freezeTime)||std::abs(o.motionYaw)>0.1f||o.freezeTime < -1)throw std::runtime_error("invalid validation motion/time");
         if(!o.captureSequence.empty()&&o.camera<0)throw std::runtime_error("sequence capture requires one --camera");
+        render::RtDebugView rtView;
+        if(!o.rtDebug.empty()&&!render::parseRtDebugView(o.rtDebug,rtView))throw std::runtime_error("--rt-debug: off, instance, distance, mask or primitive");
+        if(!o.rtScene.empty()&&o.rtScene!="0"&&o.rtScene!="1")throw std::runtime_error("--rt-scene: 0 or 1");
+        if(!o.rtReflections.empty()&&o.rtReflections!="off"&&o.rtReflections!="ssr"&&o.rtReflections!="hybrid"&&o.rtReflections!="full")
+            throw std::runtime_error("--rt-reflections: off, ssr, hybrid or full");
         if(!std::isfinite(o.previewSeconds)||o.previewSeconds<0||o.previewSeconds>3600||!std::isfinite(o.motionSpeed)||std::abs(o.motionSpeed)>1)throw std::runtime_error("invalid preview duration/speed");
         if(o.previewSeconds>0&&(!o.captureSequence.empty()||o.camera<0))throw std::runtime_error("preview requires one camera and no sequence readback");
         return o;
@@ -289,11 +306,16 @@ struct Bench {
     }
     // Per frame before beginScene: advance the preset blend and push values to their owners.
     void updateTimeOfDay(gfx::Device& d,double dt) {
-        if(timeOfDay.takeChange()&&dynamicGi.enabled&&timeOfDay.target>=0) {
+        const bool selected=timeOfDay.takeChange();
+        if(selected&&dynamicGi.enabled&&timeOfDay.target>=0) {
             auto gi=timeOfDay.presets[size_t(timeOfDay.target)].state.gi;
             if(!dynamicGi.setEnvironment(d,gi))std::fprintf(stderr,"walk: dynamic GI environment rejected\n");
         }
-        if(timeOfDay.update(dt))applyTimeOfDay(timeOfDay.now);
+        const bool wasBlending=timeOfDay.blending();
+        const bool changedNow=timeOfDay.update(dt);
+        if(changedNow)applyTimeOfDay(timeOfDay.now);
+        // New light: capture the reflection probes again once the preset blend has settled.
+        if((changedNow&&wasBlending&&!timeOfDay.blending())||(selected&&!timeOfDay.blending()))renderer.rebakeReflectionProbes();
     }
     render::GeometryScene geometryScene; bool hasGeometryScene=false;
     LodExhibit lodExhibit;   // LOD gallery (recipe/museum hall data "lodExhibit")
@@ -549,6 +571,18 @@ struct Bench {
             // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
             renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
             report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
+            // "reflectionProbes": local box-projected probes (engine ReflectionProbe) where SSR misses;
+            // off in the low profile and with AIVERSE_REFLECTION_PROBES=0 (before/after captures).
+            {
+                const char* probesEnv=std::getenv("AIVERSE_REFLECTION_PROBES");
+                const bool probesOff=options.profile=="low"||(probesEnv&&std::strcmp(probesEnv,"0")==0);
+                renderer.setReflectionProbes(probesOff?std::vector<ReflectionProbe>{}:reflection_probe::parse(config["reflectionProbes"]));
+                if(config["reflectionProbeBake"].has("perFrame"))renderer.setReflectionProbeBakeBudget(int(config["reflectionProbeBake"]["perFrame"].toDouble()));
+                renderer.setReflectionProbeStaticOnly(config["reflectionProbeBake"].getBool("staticOnly",false));
+                if(!renderer.reflectionProbeStats().error.empty())std::fprintf(stderr,"[probes] %s\n",renderer.reflectionProbeStats().error.c_str());
+                report.set("reflectionProbes",Json::number(int64_t(renderer.reflectionProbes().size())));
+            }
+            configureRayTracing(d);
             renderer.lights.setQuality((luma.enabled&&!luma.composeWithStaticGrid)||options.profile=="low"||(additions.lights.empty()&&!config.has("probeGI"))?LightQuality::Off:LightQuality::High);
             // "look": presentation-only overrides applied after the light-cache key (sun/sky colours,
             // fog and runtime GI radiance are not bake inputs), so caches survive look tuning.
@@ -584,6 +618,7 @@ struct Bench {
             PrismaSettings s;s.hdr=options.profile=="low"?HdrMode::Off:HdrMode::On;
             if(options.profile=="hdr"||options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25},{"type":"fxaa"}]})"),Json());
             if(options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25}]})"),Json());
+            if(!options.rtReflections.empty())applyRtReflectionsMode();
             if(options.profile!="low"&&config.has("postfx"))s=parsePrisma(config["postfx"],Json());
             // Screen bounce adds near-field light from visible surfaces; probe GI scenes opt in via look.screenBounce.
             screen.setDiffuseBounceEnabled(config["look"].getBool("screenBounce",!(bakePointShadows&&(config.has("staticPointBounce")||config.has("probeGI")))));
@@ -663,6 +698,93 @@ struct Bench {
         movingPublished=movingFrame.size();movingFramesActive+=movingPublished!=0;
         luma.setDynamicLights(std::move(movingFrame));movingFrame={};
         luma.update(d);   // publishes outside any encoder; renderer.render() has not started
+    }
+    // Scene key "rayTracing": {"scene": true, "debugView": "instance"} (or true); --rt-scene /
+    // --rt-debug override it. Not available on the device: reported, never a silent fake.
+    void configureRayTracing(gfx::Device& d) {
+        const auto& rt=config["rayTracing"];
+        bool wantScene=rt.type()==Json::Type::Bool?rt.boolean(false):rt.getBool("scene",false);
+        std::string view=rt.isObject()?rt.getStr("debugView","off"):"off";
+        if(!options.rtScene.empty())wantScene=options.rtScene=="1";
+        if(!options.rtDebug.empty())view=options.rtDebug;
+        render::RtDebugView debugView=render::RtDebugView::Off;
+        if(!render::parseRtDebugView(view,debugView))throw std::runtime_error("rayTracing.debugView: off, instance, distance, mask or primitive");
+        if(debugView!=render::RtDebugView::Off)wantScene=true;
+        Json r=Json::object();
+        r.set("deviceSupported",Json::fromBool(d.info().rayTracing));
+        r.set("deviceHardware",Json::fromBool(d.info().rayTracingHardware));
+        r.set("requested",Json::fromBool(wantScene));
+        const double distance=rt.isObject()?rt["rayDistance"].toDouble(64):64;
+        if(!std::isfinite(distance)||distance<=0||distance>100000)throw std::runtime_error("rayTracing.rayDistance must be in (0, 100000]");
+        const bool whole=rt.isObject()&&rt.getBool("wholeScene",false);
+        const bool on=wantScene&&renderer.setRayTracingScene(true);
+        if(on){renderer.setRayTracingDebugView(debugView);renderer.setRayTracingDistance(float(distance));renderer.setRayTracingWholeScene(whole);}
+        r.set("rayDistance",Json::number(distance));r.set("wholeScene",Json::fromBool(whole));
+        r.set("enabled",Json::fromBool(on));
+        r.set("debugView",Json::string(on?render::rtDebugViewName(debugView):"off"));
+        if(wantScene&&!on)std::fprintf(stderr,"benchmark: rayTracing requested but %s has no ray tracing\n",d.info().name.c_str());
+        report.set("rayTracing",r);
+    }
+    // --rt-reflections: the scene's "postfx" effects with SSR / RT reflections switched per mode (HDR on).
+    void applyRtReflectionsMode() {
+        Json postfx=config.has("postfx")&&config["postfx"].isObject()?config["postfx"]:Json::object();
+        Json effects=Json::array();Json ssr,rt;
+        for(const auto& e:postfx["effects"].items()) {
+            const std::string type=e.getStr("type");
+            if(type=="screenSpaceReflections")ssr=e;else if(type=="rayTracedReflections")rt=e;else effects.push(e);
+        }
+        const std::string mode=options.rtReflections;
+        if(mode=="ssr"||mode=="hybrid") {
+            if(ssr.isNull())ssr=Json::parse(R"({"type":"screenSpaceReflections","intensity":1.0})");
+            ssr.set("surfaceGBuffer",Json::number(1.0));effects.push(ssr);
+        }
+        if(mode=="hybrid"||mode=="full") {
+            if(rt.isNull())rt=Json::parse(R"({"type":"rayTracedReflections"})");
+            if(!options.rtReflectionsJson.empty()){
+                const Json extra=Json::parse(options.rtReflectionsJson);   // keep alive while iterating its members
+                if(extra.isObject())for(const auto& [k,v]:extra.members())rt.set(k,v);
+            }
+            rt.set("mode",Json::string(mode));effects.push(rt);
+        }
+        if(effects.size()==0)effects.push(Json::parse(R"({"type":"bloom","threshold":64.0,"intensity":0.05})"));   // keep the HDR post chain
+        postfx.set("effects",effects);postfx.set("hdr",Json::string("on"));
+        config.set("postfx",postfx);
+    }
+    void reportRayTracing(gfx::Device& d) {
+        // PRISMA rayTracedReflections (scene "postfx" effect): ran / why not, image size, mode.
+        if(post.settings().find(PrismaType::RayTracedReflections)){
+            const auto& ps=post.stats();Json r=Json::object();
+            r.set("traced",Json::fromBool(ps.rtReflections));r.set("hybrid",Json::fromBool(ps.rtHybrid));
+            r.set("temporal",Json::fromBool(ps.rtTemporal));r.set("width",Json::number(int64_t(ps.rtWidth)));
+            r.set("height",Json::number(int64_t(ps.rtHeight)));r.set("instances",Json::number(int64_t(ps.rtInstances)));
+            r.set("reason",Json::string(ps.rtReason));r.set("wanted",Json::fromBool(post.wantsRayTracedReflections()));
+            r.set("bounces",Json::number(int64_t(ps.rtBounces)));r.set("bouncesRequested",Json::number(int64_t(ps.rtBouncesRequested)));
+            r.set("samplesPerPixel",Json::number(int64_t(ps.rtSamplesPerPixel)));
+            r.set("meanPathLength",Json::number(double(ps.rtMeanPathLength)));
+            r.set("raysPerTracedPixel",Json::number(double(ps.rtRaysPerTracedPixel)));
+            r.set("tracedShare",Json::number(double(ps.rtTracedShare)));
+            r.set("denoise",Json::fromBool(ps.rtDenoise));r.set("denoiseIterations",Json::number(int64_t(ps.rtDenoiseIterations)));
+            r.set("denoisePasses",Json::number(int64_t(ps.rtDenoisePasses)));r.set("historyReset",Json::fromBool(ps.rtHistoryReset));
+            r.set("denoiseReason",Json::string(ps.rtDenoiseReason));
+            report.set("rtReflections",r);
+        }
+        const auto* scene=renderer.rayTracingScene();
+        if(!scene||!report.has("rayTracing"))return;
+        Json r=report["rayTracing"];
+        const auto& s=scene->stats();const auto g=d.rayTracingStats();
+        r.set("instances",Json::number(int64_t(s.instances)));r.set("sources",Json::number(int64_t(s.sources)));
+        r.set("skippedDistance",Json::number(int64_t(s.skippedDistance)));r.set("skippedDuplicate",Json::number(int64_t(s.skippedDuplicate)));
+        r.set("skippedBudget",Json::number(int64_t(s.skippedBudget)));r.set("skippedCapacity",Json::number(int64_t(s.skippedCapacity)));
+        r.set("tableSize",Json::number(int64_t(s.tableSize)));
+        r.set("skippedDeformable",Json::number(int64_t(s.skippedDeformable)));r.set("skippedInvalid",Json::number(int64_t(s.skippedInvalid)));
+        r.set("blasCached",Json::number(int64_t(s.blasCached)));r.set("blasBuilds",Json::number(int64_t(s.blasBuilds)));
+        r.set("blasFailed",Json::number(int64_t(s.blasFailed)));r.set("compactions",Json::number(int64_t(s.compactions)));
+        r.set("tlasBuilds",Json::number(int64_t(s.tlasBuilds)));r.set("tlasRefits",Json::number(int64_t(s.tlasRefits)));
+        r.set("tlasUnchanged",Json::number(int64_t(s.tlasUnchanged)));r.set("budgetDenied",Json::number(int64_t(s.budgetDenied)));
+        r.set("blasBytes",Json::number(int64_t(s.blasBytes)));r.set("tlasBytes",Json::number(int64_t(s.tlasBytes)));
+        r.set("deviceAccelBytes",Json::number(int64_t(g.accelBytes)));r.set("deviceScratchBytes",Json::number(int64_t(g.scratchBytes)));
+        r.set("deviceInstanceBytes",Json::number(int64_t(g.instanceBytes)));r.set("deviceRefusedBuilds",Json::number(int64_t(g.refusedBuilds)));
+        report.set("rayTracing",r);
     }
     void poll(gfx::Device& d) {
         auto& timing=d.gpuTimingRouter();
@@ -813,7 +935,7 @@ struct Bench {
             settings.set("animationStepSeconds",Json::number(1.0/60.0));
             settings.set("lightAttenuation",Json::string(renderer.lights.staticPointLightsActive()?"3D finite-radius attenuation / (1 + distance squared); linear RGB; unshadowed":"RTS finite-radius approximation; not photometric glTF"));
             settings.set("staticPointLightGrid",Json::fromBool(renderer.lights.staticPointLightsActive()));
-            settings.set("pointLightBudget",Json::number(int64_t(options.profile=="low"?0:renderer.lights.staticPointLightsActive()?additions.lights.size():std::min(additions.lights.size(),LightSystem::kMaxLights))));settings.set("rayTracing",Json::fromBool(false));
+            settings.set("pointLightBudget",Json::number(int64_t(options.profile=="low"?0:renderer.lights.staticPointLightsActive()?additions.lights.size():std::min(additions.lights.size(),LightSystem::kMaxLights))));settings.set("rayTracing",Json::fromBool(renderer.rayTracingSceneEnabled()));
             settings.set("opaqueSceneCapture",Json::fromBool(renderer.ssrActive()));settings.set("ssr",Json::fromBool(renderer.ssrActive() && renderer.traceActive()));settings.set("dynamicResolution",Json::fromBool(false));
             settings.set("modelOptimization",config["modelOptimization"]);
             settings.set("validationMotionYawPerFrame",Json::number(double(options.motionYaw),8));
@@ -893,6 +1015,14 @@ struct Bench {
                 r.set("planarMirrorPixels",Json::number(int64_t(pm.width)*pm.height));
                 r.set("planarMirrorCpuMs",Json::number(double(pm.ms),4));
             }
+            if(!renderer.reflectionProbes().empty()) {
+                const auto& ps=renderer.reflectionProbeStats();
+                r.set("reflectionProbesBaked",Json::number(int64_t(ps.baked)));
+                r.set("reflectionProbesActive",Json::number(int64_t(ps.active)));
+                r.set("reflectionProbeBakes",Json::number(int64_t(ps.bakes)));
+                r.set("reflectionProbeBakeMs",Json::number(double(ps.lastBakeMs),3));
+                if(!ps.error.empty())r.set("reflectionProbeError",Json::string(ps.error));
+            }
             if(water.configuredSurfaces()) {
                 const auto& wd=water.scene().drawStats();const auto& ws=water.scene().stats();
                 r.set("nereidWaterDraws",Json::number(int64_t(wd.draws)));
@@ -923,6 +1053,7 @@ struct Bench {
             d.gpuTimingRouter().unsubscribe(timingSubscriber);
             timingSubscriber=0;
         }
+        reportRayTracing(d);
         if(animatedGeometry.scene)report.set("lightingSnapshotTriangles",Json::number(int64_t(animatedGeometry.scene->triangleCount())));
         report.set("lightingGeometryRevision",Json::number(int64_t(animatedGeometry.revision)));
         if(animatedGeometry.enabled)report.set("lightingCadence",Json::string("pose held until GI converges; submitted-frame timings exclude convergence-only updates"));

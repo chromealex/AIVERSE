@@ -799,7 +799,9 @@ public:
                 float(-origin.y)*0.01f,
                 float(resident.patch.bounds.minZ-origin.z)*0.01f
             });
-            draw.flags=render::kDrawStatic;
+            // Grass is RtSourceClass::Foliage: kept out of the ray tracing TLAS unless
+            // Renderer3D::setRayTracingFoliage(true) (dense patches would bloat it).
+            draw.flags=render::kDrawStatic|render::kDrawRtFoliage;
             if(!resident.model->materials.front().castShadow)draw.flags|=render::kDrawNoCastShadow;
             if(presentation_.windSway) {
                 draw.useVertexParameters=true;

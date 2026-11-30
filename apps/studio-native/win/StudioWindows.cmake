@@ -87,6 +87,19 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_studio_win_device_overlay_tests PRIVATE aiverse_engine gdi32 user32)
     add_test(NAME studio_win_device_overlay COMMAND aiverse_studio_win_device_overlay_tests)
     set_tests_properties(studio_win_device_overlay PROPERTIES LABELS "EDITOR")
+    # Play / Stop / Play of the in-process game on a fake device (StudioGameSurface + the real HostedClient).
+    add_executable(aiverse_studio_game_surface_tests tests/StudioGameSurfaceTests.cpp StudioGameSurface.cpp ../fps/client.cpp
+        $<TARGET_OBJECTS:aiverse_runtime>)
+    target_include_directories(aiverse_studio_game_surface_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_definitions(aiverse_studio_game_surface_tests PRIVATE AIVERSE_SOURCE_DIR="${PROJECT_SOURCE_DIR}" _WIN32_WINNT=0x0A00)
+    if(MSVC)
+        target_compile_options(aiverse_studio_game_surface_tests PRIVATE /utf-8 /bigobj)
+    endif()
+    target_link_libraries(aiverse_studio_game_surface_tests PRIVATE aiverse_hosted_client aiverse_lua aiverse_editor_core
+        aiverse_runtime aiverse_fx aiverse_game_view AIVERSE::vivid_human AIVERSE::libraries aiverse_ui aiverse_authority
+        aiverse_render2d aiverse_roads_view AIVERSE::MotionWeave AIVERSE::View)
+    add_test(NAME studio_game_surface COMMAND aiverse_studio_game_surface_tests)
+    set_tests_properties(studio_game_surface PROPERTIES LABELS "EDITOR")
 endif()
 # The UI and the WebView2 loader next to the exe; runs every build so UI-only changes are picked up.
 add_custom_target(aiverse_studio_web_assets

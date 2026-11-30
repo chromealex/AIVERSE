@@ -205,6 +205,47 @@ EMSCRIPTEN_WEBGL_CONTEXT_HANDLE g_ctx = 0;
 bool g_contextLost = false;
 bool g_contextRestorePending = false;
 bool g_initialized = false;
+// A lost context that is never restored (the browser's GPU process crashed and
+// WebGL is blocked until restart) would leave a blank canvas: after a grace
+// period, tell the player what happened.
+double g_contextLostAt = 0.0;
+bool g_contextLostNotice = false;
+constexpr double kContextLostNoticeMs = 4000.0;
+void showContextLostNotice(bool show) {
+    if (g_contextLostNotice == show) return;
+    g_contextLostNotice = show;
+    EM_ASM({
+        var id = 'aiverse-context-lost';
+        var old = document.getElementById(id);
+        if (!$0) { if (old) old.remove(); return; }
+        if (old) return;
+        var ru = (navigator.language || '').toLowerCase().indexOf('ru') === 0;
+        var d = document.createElement('div');
+        d.id = id;
+        d.setAttribute('role', 'alert');
+        d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;' +
+            'justify-content:center;padding:24px;background:#111418;color:#e8eaed;' +
+            'font:16px/1.5 system-ui,sans-serif;text-align:center';
+        var box = document.createElement('div');
+        box.style.maxWidth = '420px';
+        var h = document.createElement('div');
+        h.style.cssText = 'font-size:20px;font-weight:600;margin-bottom:8px';
+        h.textContent = ru ? 'Сбой видеодрайвера'
+                           : 'Graphics driver error';
+        var t = document.createElement('div');
+        t.textContent = ru ? 'Браузер отключил WebGL. ' +
+                             'Перезапустите браузер и откройте игру снова.'
+                           : 'The browser turned off WebGL. Restart the browser and open the game again.';
+        var b = document.createElement('button');
+        b.textContent = ru ? 'Перезагрузить' : 'Reload';
+        b.style.cssText = 'margin-top:16px;padding:8px 20px;font:inherit;border:0;border-radius:6px;' +
+            'background:#3b82f6;color:#fff;cursor:pointer';
+        b.onclick = function() { location.reload(); };
+        box.appendChild(h); box.appendChild(t); box.appendChild(b);
+        d.appendChild(box);
+        document.body.appendChild(d);
+    }, show ? 1 : 0);
+}
 #if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
 // Read-only counters for the opt-in browser recovery probe.
 uint32_t g_testDeviceGeneration = 0;
@@ -216,6 +257,7 @@ EM_BOOL onWebGLContextLost(int, const void*, void*) {
     // Invalidate all GPU handles; rendering resumes only after reinitialization.
     g_contextLost = true;
     g_contextRestorePending = false;
+    g_contextLostAt = emscripten_get_now();
 #if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
     ++g_testContextLosses;
 #endif
@@ -376,12 +418,16 @@ void frame(void*) {
         if(S.cb.init) S.cb.init(*g_device);
         g_initialized = true;
         g_contextLost = false;
+        showContextLostNotice(false);
 #if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
         ++g_testDeviceGeneration;
 #endif
         // Never render using stale dt or scene state from the lost context.
         return;
     }
+    if(g_contextLost && !g_contextLostNotice &&
+       emscripten_get_now() - g_contextLostAt > kContextLostNoticeMs)
+        showContextLostNotice(true);
     if(g_contextLost || !g_device) return;
     double cssW = 0, cssH = 0;
     emscripten_get_element_css_size(kCanvas, &cssW, &cssH);

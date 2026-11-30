@@ -593,8 +593,7 @@ bool LightSystem::requestPlanarReflectionColorReadback(
            dev_->readColorTextureAsync(reflColor_, std::move(callback));
 }
 
-void LightSystem::bind(int uniformSlot, int textureSlot, int reflectionSlot) {
-    if (!dev_) return;
+gfx::TextureHandle LightSystem::prepareUniforms() {
     const bool useMap = mapReady_ && mapHasLights_ && quality_ != LightQuality::Off;
     u_.map[0] = mapX_; u_.map[1] = mapZ_; u_.map[2] = 1.0f / mapExtent_; u_.map[3] = useMap ? 1.0f : 0.0f;
     u_.info[1] = kMapRange;
@@ -612,9 +611,25 @@ void LightSystem::bind(int uniformSlot, int textureSlot, int reflectionSlot) {
     const float4 zero{};
     std::memcpy(u_.gridOrigin,grid?&gridOrigin_:&zero,sizeof(float4));
     std::memcpy(u_.gridSize,grid?&gridSize_:&zero,sizeof(float4));
+    return grid ? staticGrid_ : useMap ? map_ : black_;
+}
+
+void LightSystem::bind(int uniformSlot, int textureSlot, int reflectionSlot, bool mapReflections) {
+    if (!dev_) return;
+    const gfx::TextureHandle texture = prepareUniforms();
+    if (!mapReflections) u_.env[0] = 0.0f;
     dev_->setUniforms(uniformSlot, &u_, sizeof u_);
-    dev_->setTexture(textureSlot, grid ? staticGrid_ : useMap ? map_ : black_);
+    dev_->setTexture(textureSlot, texture);
     if (reflectionSlot >= 0) dev_->setTexture(reflectionSlot, reflReady_ ? reflColor_ : black_);
+}
+
+bool LightSystem::rayTracingSnapshot(LightUniforms& uniforms, gfx::TextureHandle& texture) {
+    if (!dev_) return false;
+    texture = prepareUniforms();
+    uniforms = u_;
+    uniforms.sky[1] = 0.0f;
+    uniforms.env[0] = 0.0f;   // the hit is shaded by rays: no light-map reflection estimate there either   // no planar water reflection lookup at a ray hit (screen-space texture)
+    return texture.valid();
 }
 
 void LightSystem::addContactShadow(float3 c, float hx, float hz, float strength, bool box, float softness) {

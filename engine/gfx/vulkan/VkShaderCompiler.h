@@ -37,6 +37,12 @@ bool compileProgram(const std::string& vertexBody, const std::string& fragmentBo
 bool compileComputeProgram(const std::string& glslBody, std::vector<uint32_t>& spv,
                            std::string& error);
 
+// Same body contract as above plus `#extension GL_EXT_ray_query` (GLSL 460, SPIR-V 1.4) and the
+// acceleration structure at binding 17: `layout(set=0,binding=17) uniform accelerationStructureEXT`.
+// For VulkanComputeLayout::TextureResourcesRayQuery; CPU-only, usable by shader tests.
+bool compileRayQueryComputeProgram(const std::string& glslBody, std::vector<uint32_t>& spv,
+                                   std::string& error);
+
 // Separate GLSL450 compute compiler. The source is a complete shader with
 // #version and explicit layout(set=0,binding=N) storage buffers. No legacy
 // vertex/fragment translation is applied (critical for std430 byte parity).

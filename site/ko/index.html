@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIVERSE — AI 에이전트가 게임을 만드는 게임 엔진</title>
+<meta name="description" content="모든 장르의 게임을 위한 C++20 엔진: 게임은 데이터이고, AI 에이전트가 MCP로 게임을 만듭니다. 161개 메커닉 라이브러리, 약 190개 MCP 도구, 6개 플랫폼.">
+<meta property="og:title" content="AIVERSE — 게임은 처음부터 짜는 것이 아니라 기술하는 것">
+<meta property="og:description" content="AI 에이전트가 데이터로 게임을 만들고 스스로 검증하는 엔진.">
+<meta property="og:image" content="../media/docs/images/readme/sponza.jpg">
+{{HREFLANGS}}
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Main menu">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<div class="menu">
+<a href="#systems">Systems</a>
+<a href="#genres">Genres</a>
+<a href="roadmap.html">Roadmap</a>
+<a href="releases.html">Releases</a>
+<a href="devlog.html">Devlog</a>
+<a href="docs.html">Docs</a>
+</div>
+<a class="lang-switch" href="../ru/index.html" hreflang="ru" lang="ru">RU</a>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main>
+<section class="hero wrap">
+<div class="chips">
+<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">결정론적 시뮬레이션</span><span class="chip chip-ink">MCP, 에이전트</span><!--RELEASE_CHIP-->
+</div>
+<h1>모든 장르의 게임을 처음부터 짜지 않고 <span class="mark">기술합니다</span></h1>
+<div class="hero-row">
+<p>AIVERSE는 게임이 데이터 폴더이고 AI 에이전트가 MCP로 그것을 만드는 엔진입니다: 규칙, 레벨, UI, 이펙트, 밸런스, 그리고 6개 플랫폼용 빌드까지.</p>
+<div class="actions">
+<a class="btn btn-ink" href="#start">첫 게임 만들기</a>
+<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</div>
+<div class="hero-visual">
+<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="AIVERSE에서 에이전트가 만든 스플라인 도로와 블록이 있는 도시" width="1280" height="800"></figure>
+<div class="console" aria-label="에이전트 세션 예시">
+<div class="console-head"><span class="dot"></span>에이전트, aiversemcp, 세션 예시</div>
+<div class="console-body">
+<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
+<div><b>›</b> map_generate <i>플레이어 2명, 128×128</i></div>
+<div><b>›</b> rules_lint <em>ok, 오류 0개</em></div>
+<div><b>›</b> scenario_run <i>튜토리얼</i> <em>모든 검사 통과</em></div>
+<div><b>›</b> balance_matrix <i>봇 대전</i></div>
+<div><b>›</b> build_start <i>ios, android, web</i></div>
+</div>
+</div>
+<p class="shot-caption">aiverse-roads와 aiverse-city-blocks 스킬로 에이전트가 만든 도시</p>
+</div>
+</section>
+
+<section class="facts" aria-label="숫자로 보기">
+<div class="wrap">
+<div class="fact"><strong>161</strong><span>메커닉 라이브러리</span></div>
+<div class="fact"><strong>~190</strong><span>MCP 도구</span></div>
+<div class="fact"><strong>30+</strong><span>플레이 가능한 템플릿</span></div>
+<div class="fact"><strong>300+</strong><span>에이전트 스킬</span></div>
+<div class="fact"><strong>6</strong><span>플랫폼, 명령 하나</span></div>
+</div>
+</section>
+
+<!--SHOWCASE-->
+
+<section id="systems" class="section wrap" aria-labelledby="systems-title">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:48px">
+<div style="display:flex;flex-direction:column;gap:18px;max-width:760px">
+<p class="eyebrow">엔진 시스템</p>
+<h2 class="h2" id="systems-title">모든 시스템이 엔진 속의 엔진</h2>
+</div>
+<p style="margin:0;color:var(--muted);max-width:380px">각각 독립적이며 고유한 계약을 가집니다. 조합해서 어떤 게임이든 만듭니다.</p>
+</div>
+<div class="sys-grid">
+<!--SYSTEMS-->
+</div>
+</section>
+
+<section id="core" class="section wrap" aria-labelledby="core-title">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:40px">
+<div style="display:flex;flex-direction:column;gap:18px;max-width:760px">
+<p class="eyebrow">엔진의 기반</p>
+<h2 class="h2" id="core-title">게임을 떠받치는 모든 것</h2>
+</div>
+<p style="margin:0;color:var(--muted);max-width:380px">내비게이션, 네트워크, 물리, 오디오, UI, 빌드 등 모든 프로젝트가 받는 큰 시스템들.</p>
+</div>
+<div class="core-grid">
+<!--CORE_SYSTEMS-->
+</div>
+</section>
+
+<!--ROADMAP_LINES-->
+
+<section id="pillars" class="section wrap">
+<div class="pillars">
+<div class="pillars-head">
+<p class="eyebrow">엔진의 작동 방식</p>
+<h2 class="h2">하나의 게임을 둘러싼 세 기둥</h2>
+<img src="../favicon.svg" width="300" height="284" alt="AIVERSE 마크: 마름모를 둘러싼 세 팔">
+</div>
+<div class="grid">
+<article class="card"><span class="tag">01 데이터</span><h3 class="h3">프로젝트는 텍스트</h3><p>game.json, rules.json, 레벨, UI, 오디오, 이펙트는 모두 읽을 수 있는 파일입니다. 바이너리 씬이 없으므로 사람과 에이전트가 같은 것을 편집합니다.</p></article>
+<article class="card"><span class="tag">02 메커닉</span><h3 class="h3">게임플레이가 기본 내장</h3><p>군대, 캐릭터, 탈것과 레이싱, 전투, 이동, 잠입, 대화, 카드, 퍼즐, 경제 — 어떤 프로젝트에서도 동작하는 161개의 결정론적 라이브러리.</p></article>
+<article class="card card-ink"><span class="tag">03 에이전트</span><h3 class="h3">AI가 자기 작업을 검증</h3><p>봇 대전, 검사가 포함된 시나리오, 밸런스 매트릭스, 규칙 린터, 스크린샷: 에이전트는 더듬어 일하는 대신 결과를 보며 일합니다.</p></article>
+</div>
+</div>
+</section>
+
+<section class="sand">
+<div class="wrap section">
+<p class="eyebrow" style="margin-bottom:18px">아이디어에서 스토어까지</p>
+<h2 class="h2" style="max-width:820px;margin-bottom:56px">아이디어를 설명하고 아트 폴더를 가리키기만 하면 나머지는 파이프라인이 처리합니다</h2>
+<ol class="steps">
+<li><span class="n">1</span><strong>아이디어, 아트, 음악</strong><span>필요한 입력은 텍스트 설명과 에셋뿐입니다.</span></li>
+<li><span class="n">2</span><strong>‘게임 만들기’ 마법사</strong><span>또는 MCP를 쓰는 에이전트: 레벨, 튜토리얼, 메타, 상점, 아이콘, 스플래시.</span></li>
+<li><span class="n">3</span><strong>프로젝트 = 데이터</strong><span>game.json, rules.json, levels, ui, fx, audio.</span></li>
+<li><span class="n">4</span><strong>검증 ↺</strong><span>봇이 튜토리얼과 모든 레벨을 플레이하고, 발견한 문제는 수정으로 돌아갑니다.</span></li>
+<li class="ink"><span class="n">5</span><strong>aiversebuild</strong><span>.app, Xcode, Gradle/APK, web, .exe를 명령 하나로.</span></li>
+</ol>
+</div>
+</section>
+
+<section class="dark">
+<div class="wrap section split">
+<div style="display:flex;flex-direction:column;gap:24px">
+<p class="eyebrow">코드 대신 데이터</p>
+<h2 class="h2">객체는 설명이다</h2>
+<p style="margin:0;font-size:18px;color:var(--on-ink-2)">RTS 템플릿 skirmish의 일꾼: 금과 나무를 모으고, 건물 다섯 종을 짓고, 곡괭이로 싸웁니다. C++ 코드는 한 줄도 없습니다.</p>
+<p style="margin:8px 0 0;font-size:15px;color:var(--muted-dark)">데이터로 부족하면 세 단계가 더 있습니다:</p>
+<div class="ladder"><span>JSON 트리거</span><span class="arrow" aria-hidden="true">→</span><span>Lua 5.4</span><span class="arrow" aria-hidden="true">→</span><span class="hl">네이티브 C++</span></div>
+</div>
+<div class="code">
+<div class="code-head">templates/skirmish/rules.json</div>
+<pre><span class="a">"peasant"</span>: {
+  <span class="k">"health"</span>:  { <span class="k">"max"</span>: <span class="v">220</span>, <span class="k">"armorType"</span>: <span class="s">"light"</span> },
+  <span class="k">"move"</span>:    { <span class="k">"speed"</span>: <span class="v">2.4</span>, <span class="k">"radius"</span>: <span class="v">0.35</span> },
+  <span class="k">"sight"</span>:   <span class="v">7</span>,
+  <span class="k">"weapons"</span>: [{ <span class="k">"id"</span>: <span class="s">"pick"</span>, <span class="k">"range"</span>: <span class="v">0.5</span>, <span class="k">"damage"</span>: <span class="v">5</span>, <span class="k">"cooldown"</span>: <span class="v">1.5</span> }],
+  <span class="k">"cost"</span>:    { <span class="k">"gold"</span>: <span class="v">75</span>, <span class="k">"time"</span>: <span class="v">12</span>, <span class="k">"supply"</span>: <span class="v">1</span> },
+  <span class="k">"gather"</span>:  { <span class="k">"gold"</span>: { <span class="k">"carry"</span>: <span class="v">10</span>, <span class="k">"time"</span>: <span class="v">2.0</span> }, <span class="k">"wood"</span>: { <span class="k">"carry"</span>: <span class="v">10</span>, <span class="k">"time"</span>: <span class="v">3.0</span> } },
+  <span class="k">"builds"</span>:  [<span class="s">"townhall"</span>, <span class="s">"farm"</span>, <span class="s">"barracks"</span>, <span class="s">"workshop"</span>, <span class="s">"tower"</span>],
+  <span class="k">"view"</span>:    { <span class="k">"shape"</span>: <span class="s">"worker"</span>, <span class="k">"scale"</span>: <span class="v">0.8</span> }
+}</pre>
+</div>
+</div>
+</section>
+
+<section id="genres" class="section wrap">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:48px">
+<div style="display:flex;flex-direction:column;gap:18px;max-width:760px">
+<p class="eyebrow">장르</p>
+<h2 class="h2">바로 쓰는 메커닉</h2>
+</div>
+<p style="margin:0;color:var(--muted);max-width:420px">메커닉은 데이터로 켜고 자유롭게 조합합니다. 모든 라이브러리는 결정론적이고, 테스트되었으며, 저장할 수 있고, 자기 설정을 검증합니다.</p>
+</div>
+<div class="grid genres">
+<article class="card genre"><div class="genre-top"><h3>군대, 건물, 경제</h3></div><p>데이터로 정의하는 유닛과 건물, 최대 2048² 맵에서 수천 유닛을 위한 A*/HPA*/플로 필드, 자원, 전장의 안개, 진영 사령관 AI.</p><code>템플릿 26개, aiverse-bots-commander</code></article>
+<article class="card genre"><div class="genre-top"><h3>캐릭터와 네트워크 전투</h3></div><p>지연 보정이 있는 권한 서버, 최대 100명의 대형 스트리밍 월드, 반동과 탄도, 봇.</p><code>weapon-policies, match-rules</code></article>
+<article class="card genre"><div class="genre-top"><h3>탈것과 레이싱</h3></div><p>좌석이 있는 바퀴형, 궤도형, 호버, 비행 탈것; 스플라인 도로 위 코스, 출발 그리드, 체크포인트, 랩, 레이스 봇.</p><code>vehicle-controllers, aiverse-races</code></article>
+<article class="card genre"><div class="genre-top"><h3>근접 전투</h3></div><p>히트박스, 콤보와 캔슬 구간, 회피 무적 프레임, 패리, 록온.</p><code>combat-actions, melee-combat</code></article>
+<article class="card genre"><div class="genre-top"><h3>이동과 월드</h3></div><p>코요테 타임, 점프 버퍼, 난간, 사다리, 수영; 능력 게이트와 소프트락 부재 증명.</p><code>character-locomotion, zone-graph</code></article>
+<article class="card genre"><div class="genre-top"><h3>감각과 상호작용</h3></div><p>시야 원뿔, 청각, 의심과 경보, 변장; 들기, 던지기, 로프, 문.</p><code>stealth-senses, physical-interactions</code></article>
+<article class="card genre"><div class="genre-top"><h3>스토리와 연출</h3></div><p>조건, 관계, 결과가 있는 대화, 백로그; 타임라인, QTE, 슬로 모션.</p><code>narrative-graphs, cinematic-gameplay</code></article>
+<article class="card genre"><div class="genre-top"><h3>턴, 카드, 숨겨진 정보</h3></div><p>이니셔티브, 행동 포인트, 반응; 구역, 우선순위 스택, 전술 그리드.</p><code>turn-scheduler, card-runtime</code></article>
+<article class="card genre"><div class="genre-top"><h3>퍼즐, 리듬, 스포츠</h3></div><p>소코반 규칙, 실행 취소/다시 실행과 솔버, 퍼즐 VM; 템포 맵; 볼 소유, 패스, 슛, 피리어드.</p><code>grid-puzzles, rhythm-timing, sports-rules</code></article>
+<article class="card genre"><div class="genre-top"><h3>런과 전리품</h3></div><p>시드 기반 런, 인카운터 예산, 희귀 드롭이 보장되는 전리품 테이블.</p><code>run-graph, loot-tables</code></article>
+<article class="card genre"><div class="genre-top"><h3>큰 수와 생산</h3></div><p>정확한 오프라인 진행, 다층 프레스티지, 생산 네트워크와 물류.</p><code>big-numbers, offline-production</code></article>
+<article class="card genre"><div class="genre-top"><h3>모바일 게임 메타</h3></div><p>상점, 화폐, 퀘스트, 패스, 에너지, 클랜, 토너먼트, 상자 — 모두 JSON으로.</p><code>aiverse::meta, LiveOps</code></article>
+</div>
+<div class="card card-ink plugins" style="margin-top:20px">
+<span class="tag">나만의 메커닉</span>
+<h3 class="h3">원하는 메커닉이 없나요? AI가 게임용 플러그인을 작성합니다</h3>
+<div class="plugins-cols">
+<div><h4>Lua</h4><p>스크립트는 게임 폴더에 있고 rules.json에 나열됩니다. 결정론적 시뮬레이션 안에서(네트워크 플레이와 리플레이 모두) 또는 플레이어 화면에서만 실행됩니다. 엔진을 다시 빌드하지 않고 에디터에서 핫 리로드로 편집합니다.</p></div>
+<div><h4>C++</h4><p>native/ 폴더의 게임 모듈로, 고유한 컴포넌트, 시스템, 엔진 훅을 가집니다. 게임, 에디터, 서버와 함께 iOS, Android, web을 포함한 모든 플랫폼에서 빌드됩니다. 엔진 소스는 건드리지 않습니다.</p></div>
+</div>
+</div>
+</section>
+
+<section class="wrap" style="padding-bottom:120px">
+<div class="gallery">
+<div class="gpu wide">
+<h3 class="h3">약한 모바일 GPU에서도 보기 좋게</h3>
+<p>그림자, 파티클, 지형, 포스트 이펙트에는 품질 단계가 있어 오래된 Mali와 Adreno부터 Apple Silicon까지 GPU에 맞춰 조정됩니다. 자체 RHI: Metal, GLES3/WebGL2, GL 3.3, Vulkan.</p>
+<div class="pills"><span>PBR</span><span>PRISMA 후처리</span><span>SpectraFX</span><span>Shader Graph</span><span>볼류메트릭 구름</span></div>
+<a href="devlog.html" style="font-weight:600">각 시스템의 프레임은 개발 로그에 →</a>
+</div>
+</div>
+</section>
+
+<section id="network" class="dark">
+<div class="wrap section">
+<div class="net-top">
+<div style="display:flex;flex-direction:column;gap:22px">
+<p class="eyebrow">네트워크, 서버, 메타</p>
+<h2 class="h2">모든 플랫폼에서 비트 단위로 동일</h2>
+<p style="margin:0;font-size:18px;color:var(--on-ink-2)">부동소수점 대신 고정소수점, 자체 난수와 체크섬: 같은 경기가 iPhone, Android, 브라우저에서 같은 해시를 냅니다. 그래서 장르에 맞는 네트워크 모델을 고르고 자체 서버를 운영할 수 있습니다.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;justify-content:center">
+<p class="mono" style="margin:0 0 6px;font-size:13px;color:var(--muted-dark)">경기 하나 — 해시 하나</p>
+<div class="hashes">
+<div>iOS<span>= 해시</span></div><div>Android<span>= 해시</span></div><div>Web<span>= 해시</span></div>
+<div>Windows<span>= 해시</span></div><div>macOS<span>= 해시</span></div><div>Linux x64 / ARM64<span>= 해시</span></div>
+</div>
+</div>
+</div>
+<div class="grid net-cards">
+<article class="card"><span class="tag">네트워크, 모델 1</span><h3>Rollback lockstep</h3><p>네트워크로는 명령만 오갑니다. 해시 검증이 있는 입력 롤백, 보정 스무딩, 재접속과 중도 참여.</p></article>
+<article class="card"><span class="tag">네트워크, 모델 2</span><h3>권한 서버</h3><p>클라이언트와 모든 것을 결정하는 서버: 최대 100명의 대형 스트리밍 월드와 서버의 봇.</p></article>
+<article class="card"><span class="tag">셀프 호스팅</span><h3>나만의 대전 서버</h3><p>내 컴퓨터에서 도는 aiverse_server: 암호화된 UDP와 WebSocket, 매치 티켓, 서버 핑, Elo 매치메이킹, 리플레이 기반 판정.</p></article>
+<article class="card meta"><span class="tag">메타, LiveOps</span><h3>메타 서비스</h3><p>상점, 화폐, 퀘스트, 패스, 에너지, 리더보드, 채팅, 친구와 클랜, 토너먼트 — JSON으로, 자체 백엔드와 완성된 클라이언트까지.</p></article>
+</div>
+</div>
+</section>
+
+<section id="templates" class="section wrap">
+<div style="display:flex;flex-direction:column;gap:18px;margin-bottom:44px;max-width:760px">
+<p class="eyebrow">바로 쓰는 템플릿</p>
+<h2 class="h2">새 게임은 동작하는 게임에서 시작합니다</h2>
+<p style="margin:0;font-size:18px;color:var(--text-2)">모든 템플릿은 봇과 함께 완전히 플레이할 수 있는 게임입니다. 에디터에서 열어 바꿔 보세요.</p>
+</div>
+<div class="list">
+<div class="list-row"><h3>클래식 RTS</h3><p>Iron and Gold, Iron Front, Starfall Sectors, Frost Crown, Four Ages, Amber Sands, Metal Tide</p></div>
+<div class="list-row"><h3>점령과 주둔</h3><p>Mushroom Clash, Shroom Wars, Spore Lanes, Spell Bunkers, Border Rush, Clan Lands, Flag Sectors</p></div>
+<div class="list-row"><h3>분대, 웨이브, 생존</h3><p>Hold the Line, Last Colony, Lane Clash</p></div>
+<div class="list-row"><h3>경제와 건설</h3><p>Hearth and Haul, Underlord</p></div>
+<div class="list-row"><h3>2D와 실험</h3><p>Crystal Dunes, Green Hills, Planets, Wildfire</p></div>
+<div class="list-row"><h3>FPS</h3><p>Crossfire Arena, Breach Protocol, Last Survivor(100명), Aim Lab</p></div>
+</div>
+</section>
+
+<section class="sand">
+<div class="wrap" style="padding:100px 32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:48px">
+<div style="display:flex;flex-direction:column;gap:20px">
+<h2 style="font:600 36px/1.15 var(--display)">여섯 플랫폼. 명령 하나.</h2>
+<p style="margin:0;font-size:17px;color:var(--text-2)">aiversebuild는 빌드에 서명하고, 아이콘과 스플래시 화면을 만들고, 게임이 고른 플러그인만 포함합니다.</p>
+<div class="platforms"><span>iOS</span><span>Android</span><span>Web</span><span>Windows</span><span>macOS</span><span>Linux</span></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px">
+<p class="eyebrow">스토어 및 광고 플러그인</p>
+<p style="margin:0;font-size:22px;line-height:1.7;font-weight:500">App Store, Google Play, RuStore, Yandex Games, Steam, Xsolla, AdMob, AppLovin, ironSource, Yandex Ads, AppMetrica, AppsFlyer, GameAnalytics, Push, Deeplinks</p>
+</div>
+</div>
+</section>
+
+<section id="start" class="section wrap">
+<h2 class="h2" style="margin-bottom:48px">빠른 시작</h2>
+<div class="start">
+<div><span class="tag">01 — 엔진 빌드</span>
+<pre>./studio_mac.command</pre>
+<span style="font-size:14px;color:var(--muted)">컴파일하고 싶지 않다면 <a href="releases.html">빌드된 에디터를 내려받으세요</a>.</span></div>
+<div><span class="tag">02 — 게임 만들기</span><div class="box">허브에서 <strong>Make a game</strong>을 누르거나 템플릿으로 프로젝트를 만드세요. Game 창에서 바로 봇과 대전할 수 있습니다.</div></div>
+<div><span class="tag">03 — 에이전트 연결</span><div class="box accent">에디터의 <strong>Agent</strong> 창에 완성된 aiversemcp 설정이 표시됩니다. Claude Code나 다른 MCP 클라이언트에 붙여 넣으세요. AIVERSE 엔진 코드를 다룰 때는 엔진 루트의 <code>AGENTS.md</code>를 열고 거기 링크된 계약을 따르세요. MCP 서버 <code>aiverse</code>에 연결해도 자동으로 불러오지 않습니다.</div></div>
+</div>
+</section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="cta">
+<h2>게임을 기술하세요.<br>나머지는 <em>데이터</em>입니다.</h2>
+<div class="actions">
+<a class="btn btn-accent" href="#start">시작하기</a>
+<a class="btn btn-line-light" href="https://t.me/aiverseengine">Telegram</a>
+</div>
+</div>
+<div class="foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<div class="foot-cols">
+<div><span>엔진</span><a href="#pillars">기능</a><a href="#genres">장르</a><a href="#templates">템플릿</a></div>
+<div><span>개발자</span><a href="docs.html">문서</a><a href="devlog.html">개발 로그</a><a href="roadmap.html">로드맵</a><a href="releases.html">릴리스</a></div>
+<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small>AIVERSE, MIT 라이선스</small>
+</div>
+</div>
+</footer>
+</body>
+</html>

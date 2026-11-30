@@ -1,0 +1,10 @@
+{
+  "sha": "8c8df38e71c9f5fb1fee5bbab73bebe02f496ceb",
+  "argv": [
+    "/home/claude/build-probes/aiverse_reflection_probes_gpu",
+    "/tmp/probe-ev-gl"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/reflection-probes-gpu-gl-linux.log.txt",
+  "sha256": "59675a34a274d3fb061cdce201ba1aec21dfc1acc481fbb6198143be674adecb"
+}

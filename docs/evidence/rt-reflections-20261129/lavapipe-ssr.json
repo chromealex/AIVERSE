@@ -1,0 +1,380 @@
+{
+ "unusedSecondaryUvVerified": false,
+ "additions": [
+  {
+   "path": "cube.glb",
+   "animated": false,
+   "triangles": 12,
+   "clips": 0,
+   "boundsMin": [
+    -0.6,
+    -0.6,
+    -0.6
+   ],
+   "boundsMax": [
+    0.6,
+    0.6,
+    0.6
+   ]
+  },
+  {
+   "path": "sphere.glb",
+   "animated": false,
+   "triangles": 4096,
+   "clips": 0,
+   "boundsMin": [
+    -0.7,
+    -0.7,
+    -0.7
+   ],
+   "boundsMax": [
+    0.7,
+    0.7,
+    0.7
+   ]
+  },
+  {
+   "path": "pillar.glb",
+   "animated": false,
+   "triangles": 12,
+   "clips": 0,
+   "boundsMin": [
+    -0.25,
+    -1.5,
+    -0.25
+   ],
+   "boundsMax": [
+    0.25,
+    1.5,
+    0.25
+   ]
+  },
+  {
+   "path": "panel.glb",
+   "animated": false,
+   "triangles": 12,
+   "clips": 0,
+   "boundsMin": [
+    -3,
+    -0.1,
+    -1
+   ],
+   "boundsMax": [
+    3,
+    0.1,
+    1
+   ]
+  },
+  {
+   "path": "pillar.glb",
+   "animated": false,
+   "triangles": 12,
+   "clips": 0,
+   "boundsMin": [
+    -0.25,
+    -1.5,
+    -0.25
+   ],
+   "boundsMax": [
+    0.25,
+    1.5,
+    0.25
+   ]
+  }
+ ],
+ "sourcePointLights": 0,
+ "totalGridLights": 0,
+ "assetWarnings": [],
+ "importNotes": [],
+ "vertices": 4,
+ "indices": 6,
+ "sceneTriangles": 4146,
+ "materials": 1,
+ "textures": 0,
+ "boundsMin": [
+  -12,
+  0,
+  -12
+ ],
+ "boundsMax": [
+  12,
+  0,
+  12
+ ],
+ "primaryAlphaCoverageImages": 0,
+ "loadAndUploadMs": 12.698,
+ "materialQuality": "high",
+ "rayTracing": {
+  "deviceSupported": true,
+  "deviceHardware": false,
+  "requested": false,
+  "rayDistance": 64,
+  "wholeScene": false,
+  "enabled": false,
+  "debugView": "off"
+ },
+ "schema": 1,
+ "engine": "AIVERSE",
+ "binaryArchitecture": "x86_64",
+ "revision": "v3.1.0-14-gc9c66e28e-dirty",
+ "build": "Release",
+ "hardware": "llvmpipe (LLVM 20.1.2, 256 bits)",
+ "gpuTimer": "GL_TIME_ELAPSED; may include CPU submission gaps",
+ "device": "Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318",
+ "profile": "baseline",
+ "scene": {
+  "id": "rt-reflections-off",
+  "model": "floor.glb",
+  "models": [
+   {
+    "path": "cube.glb",
+    "translation": [
+     -1.6,
+     0.6,
+     -1.0
+    ]
+   },
+   {
+    "path": "sphere.glb",
+    "translation": [
+     1.4,
+     0.7,
+     -0.6
+    ]
+   },
+   {
+    "path": "pillar.glb",
+    "translation": [
+     0.0,
+     1.5,
+     -3.5
+    ]
+   },
+   {
+    "path": "panel.glb",
+    "translation": [
+     0.0,
+     4.5,
+     6.0
+    ]
+   },
+   {
+    "path": "pillar.glb",
+    "translation": [
+     -2.5,
+     1.5,
+     7.0
+    ]
+   }
+  ],
+  "width": 640,
+  "height": 360,
+  "fovYDegrees": 55,
+  "near": 0.05,
+  "far": 80,
+  "sunDirection": [
+   0.4,
+   1.0,
+   0.3
+  ],
+  "sunColor": [
+   1.0,
+   0.96,
+   0.9
+  ],
+  "sunIntensity": 2.2,
+  "skyColor": [
+   0.35,
+   0.42,
+   0.55
+  ],
+  "groundColor": [
+   0.18,
+   0.17,
+   0.16
+  ],
+  "cameras": [
+   {
+    "name": "down",
+    "eye": [
+     0.0,
+     2.6,
+     3.4
+    ],
+    "target": [
+     0.0,
+     0.0,
+     -1.2
+    ]
+   }
+  ],
+  "postfx": {
+   "hdr": "on",
+   "effects": [
+    {
+     "type": "bloom",
+     "threshold": 2.0,
+     "intensity": 0.15
+    },
+    {
+     "type": "screenSpaceReflections",
+     "intensity": 1.0,
+     "surfaceGBuffer": 1
+    }
+   ]
+  }
+ },
+ "warmupPerCamera": 12,
+ "samplesPerCamera": 3,
+ "presentation": "platform window; refresh pacing may cap throughput",
+ "renderSettings": {
+  "linearHdr": true,
+  "physicalSkyRequested": false,
+  "cameraLodNodes": [
+   4,
+   0,
+   0,
+   0
+  ],
+  "cameraLodChains": 1,
+  "cameraLodBlocked": 0,
+  "shadowLimitedLod": 0,
+  "nereidSurfaces": 0,
+  "waterUsesRendererClock": false,
+  "shadows": "high",
+  "shadowResolution": 2048,
+  "shadowPcfSamples": 16,
+  "materials": "high",
+  "bloomFxaa": false,
+  "gi": "hemisphere ambient only",
+  "probeGIQuality": "off",
+  "probeGIBounces": 0,
+  "probeGIProbesPerPixel": 0,
+  "probeGIVisibilityTaps": 0,
+  "probeGIMaxProbeEvaluations": 0,
+  "taa": false,
+  "volumetricLight": false,
+  "bloom": false,
+  "animationStepSeconds": 0.017,
+  "lightAttenuation": "RTS finite-radius approximation; not photometric glTF",
+  "staticPointLightGrid": false,
+  "pointLightBudget": 0,
+  "rayTracing": false,
+  "opaqueSceneCapture": false,
+  "ssr": false,
+  "dynamicResolution": false,
+  "modelOptimization": null,
+  "validationMotionYawPerFrame": 0,
+  "validationFreezeTime": -1,
+  "validationSequenceCapture": false,
+  "tourStart": 0,
+  "previewSeconds": 0,
+  "previewMotionRadiansPerSecond": 0.018
+ },
+ "capturedPrismaEffects": [
+  {
+   "type": "bloom",
+   "requested": true,
+   "encoded": true,
+   "reason": ""
+  },
+  {
+   "type": "screenSpaceReflections",
+   "requested": true,
+   "encoded": true,
+   "reason": ""
+  }
+ ],
+ "cameraUnderwater": false,
+ "underwaterBlend": 0,
+ "lightingGeometryRevision": 1,
+ "animatedLightingCasters": false,
+ "lumaComposedFrames": 0,
+ "dynamicGiConvergenceMs": 0,
+ "gpuTimingSupported": false,
+ "complete": true,
+ "error": "",
+ "frames": [
+  {
+   "camera": "down",
+   "sample": 0,
+   "cpuEncodeMs": 0.46986,
+   "cpuFrameMs": 0.471993,
+   "gpuMs": null,
+   "drawCalls": 10,
+   "submittedModelTriangles": 8268,
+   "cameraModelTriangles": 4122,
+   "sunShadowModelTriangles": 4146,
+   "cameraLodNodes": [
+    4,
+    0,
+    0,
+    0
+   ],
+   "cameraShadowLimitedLod": 0,
+   "culledModelNodes": 0,
+   "instancedModelDraws": 0,
+   "modelLodNodes": [
+    6,
+    0,
+    0,
+    0
+   ],
+   "postPasses": 11
+  },
+  {
+   "camera": "down",
+   "sample": 1,
+   "cpuEncodeMs": 0.47575,
+   "cpuFrameMs": 0.477891,
+   "gpuMs": null,
+   "drawCalls": 10,
+   "submittedModelTriangles": 8268,
+   "cameraModelTriangles": 4122,
+   "sunShadowModelTriangles": 4146,
+   "cameraLodNodes": [
+    4,
+    0,
+    0,
+    0
+   ],
+   "cameraShadowLimitedLod": 0,
+   "culledModelNodes": 0,
+   "instancedModelDraws": 0,
+   "modelLodNodes": [
+    6,
+    0,
+    0,
+    0
+   ],
+   "postPasses": 11
+  },
+  {
+   "camera": "down",
+   "sample": 2,
+   "cpuEncodeMs": 0.445902,
+   "cpuFrameMs": 0.448328,
+   "gpuMs": null,
+   "drawCalls": 10,
+   "submittedModelTriangles": 8268,
+   "cameraModelTriangles": 4122,
+   "sunShadowModelTriangles": 4146,
+   "cameraLodNodes": [
+    4,
+    0,
+    0,
+    0
+   ],
+   "cameraShadowLimitedLod": 0,
+   "culledModelNodes": 0,
+   "instancedModelDraws": 0,
+   "modelLodNodes": [
+    6,
+    0,
+    0,
+    0
+   ],
+   "postPasses": 11
+  }
+ ]
+}

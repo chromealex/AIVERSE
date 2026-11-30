@@ -6,6 +6,7 @@
 #include "GiDynamicProbeTexture.h"
 #include "GiCpuTraceBudget.h"
 #include "GiChunkedGeometry.h"
+#include <functional>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -136,7 +137,7 @@ public:
         safe_=true;
         return true;
     }
-    FrameStats updateFrame(float3 focus) {
+    FrameStats updateFrame(float3 focus, const std::function<float(float3)>& attention = {}) {
         FrameStats result;
         if(!ready()||!geometry_||!safe_||!device_->gpuHealthy())return result;
         // Fail closed before tracing and uploading. A failed/partial RHI
@@ -146,7 +147,7 @@ public:
         const auto start=std::chrono::steady_clock::now();
         std::vector<uint32_t> changed;
         const auto budget=budget_.choose(cpu_.scheduler().pending());
-        const auto stats=cpu_.update(budget,focus,&changed);
+        const auto stats=cpu_.update(budget,focus,&changed,attention);
         result.traced=stats.claimed;
         result.published=stats.published;
         if(!changed.empty())

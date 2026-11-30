@@ -1,0 +1,184 @@
+{
+  "schema": 1,
+  "id": "rt-dynamic-geometry",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agents/feature-policy.json",
+    "docs/capability-status.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/rt-dynamic-geometry-20261129/skinned-mirror-triptych.png",
+    "docs/evidence/rt-dynamic-geometry-20261129/terrain-mirror-pair.png",
+    "docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.json",
+    "docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.log.txt",
+    "docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.json",
+    "docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.log.txt",
+    "docs/features/rt-dynamic-geometry.json",
+    "docs/handoffs/rt-dynamic-geometry-2026-11-29.md",
+    "docs/prisma.md",
+    "docs/rt-dynamic-geometry.md",
+    "engine/gfx/vulkan/VkRayTracing.cpp",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/Renderer3DRayTracing.cpp",
+    "engine/render/RtDeform.cpp",
+    "engine/render/RtDeform.h",
+    "engine/render/RtMaterials.cpp",
+    "engine/render/RtMaterials.h",
+    "engine/render/RtReflections.cpp",
+    "engine/render/RtScene.cpp",
+    "engine/render/RtScene.h",
+    "engine/render/TerraWeaveForestAdapter.h",
+    "engine/render/TerraWeaveGrassRender.h",
+    "engine/view/game/GameTerrainRender.cpp",
+    "skills/visuals/aiverse-prisma/SKILL.md",
+    "tests/render/rt_dynamic_geometry_vulkan.cpp",
+    "tests/render/rt_scene_contract.cpp",
+    "tests/render/rt_terrain_vulkan.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Pose buffers + compute deform kernel (GLSL + MSL), per-object updatable BLAS with refit / budget / rebuild cadence in RtScene, terrain chunks, foliage class, provider hook. Vulkan verified on lavapipe; Metal written, not compiled.",
+      "evidence": [
+        "docs/handoffs/rt-dynamic-geometry-2026-11-29.md",
+        "engine/render/RtDeform.cpp",
+        "engine/render/RtScene.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared engine/render code, no genre checks; RtScene owns selection and budgets, RtDeform owns pose buffers, renderers only publish sources. RT off = no objects, no work.",
+      "evidence": [
+        "docs/handoffs/rt-dynamic-geometry-2026-11-29.md",
+        "docs/rt-dynamic-geometry.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Renderer3D::setRayTracingRefitBudget / setRayTracingFoliage / addRayTracingProvider / removeRayTracingProvider / rayTracingDeform, kDrawRtFoliage, RtSourceItem::deforming / poseRevision / sourceClass / meshRoughness, RtSceneSettings refit fields, RtScene::setPoseUpdater.",
+      "evidence": [
+        "engine/render/Renderer3D.h",
+        "engine/render/RtScene.h",
+        "engine/render/RtDeform.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-prisma skill lists what is traced and how to add custom geometry.",
+      "evidence": [
+        "skills/visuals/aiverse-prisma/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "No MCP surface added; the RT scene switches are native / renderbench / env only.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "No Studio panel; not opened.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No per-entity editable state.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Runtime renderer state only; nothing saved.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "lavapipe only (CPU). Cost is bounded by maxBlasRefitsPerFrame and the distance rate; no GPU timings.",
+      "evidence": [
+        "docs/handoffs/rt-dynamic-geometry-2026-11-29.md"
+      ]
+    },
+    "platforms": {
+      "status": "fail",
+      "note": "Vulkan (lavapipe, software ray query) verified; Metal deform kernel (MSL) and the VIVID stream path not compiled / not run; GL/GLES/D3D: RT unavailable by design.",
+      "evidence": [
+        "docs/handoffs/rt-dynamic-geometry-2026-11-29.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies.",
+      "evidence": [
+        "docs/handoffs/rt-dynamic-geometry-2026-11-29.md"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Vulkan offscreen tests run headless.",
+      "evidence": [
+        "tests/render/rt_dynamic_geometry_vulkan.cpp",
+        "tests/render/rt_terrain_vulkan.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "docs/rt-dynamic-geometry.md shows a custom renderer source and a provider; tests are runnable examples.",
+      "evidence": [
+        "docs/rt-dynamic-geometry.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Recorded run on the tree merged with origin/main 9198f2c5f (SHA 4c5d9730d), Linux lavapipe: rt_scene_contract, rt_dynamic_geometry_vulkan, rt_terrain_vulkan, every rt_* and *_vulkan test (ctest 27/27), RT-off SKIP 77, renderbench captures md5-identical to main.",
+      "evidence": [
+        "docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.json",
+        "docs/evidence/rt-dynamic-geometry-linux-vulkan-20261129.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoff with SHAs, runs, Mac steps and limits.",
+      "evidence": [
+        "docs/handoffs/rt-dynamic-geometry-2026-11-29.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/rt-dynamic-geometry.md + docs/prisma.md pointer + header contracts.",
+      "evidence": [
+        "docs/rt-dynamic-geometry.md",
+        "docs/prisma.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Lavapipe test captures only; no web demo / Mac captures.",
+      "evidence": [
+        "docs/evidence/rt-dynamic-geometry-20261129/skinned-mirror-triptych.png",
+        "docs/evidence/rt-dynamic-geometry-20261129/terrain-mirror-pair.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-prisma"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/rt-dynamic-geometry-merged-linux-vulkan-20261129.json"
+  ]
+}

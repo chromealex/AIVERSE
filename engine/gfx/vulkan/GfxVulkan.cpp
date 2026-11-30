@@ -175,11 +175,87 @@ bool VulkanDevice::pickDevice(std::string& error) {
         if (hasExtension(ex, name.c_str())) deviceExts.push_back(name.c_str());
     // The spec requires enabling VK_KHR_portability_subset when a device advertises it (MoltenVK).
     if (hasExtension(ex, "VK_KHR_portability_subset")) deviceExts.push_back("VK_KHR_portability_subset");
+    // Optional bindless texture tables (RT materials, VkTextureTable.cpp): the descriptor-indexing
+    // subset below, queried through vkGetPhysicalDeviceFeatures2 (Vulkan 1.1). Absent: tables are
+    // reported unavailable, nothing else changes. AIVERSE_VK_NO_BINDLESS=1 forces that path.
+    auto indexing = vkStruct<VkPhysicalDeviceDescriptorIndexingFeaturesEXT>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT);
+    descriptorIndexing_ = false; maxTableTextures_ = 0;
+    {
+        auto features2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(
+            vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceFeatures2"));
+        auto properties2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+            vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceProperties2"));
+        if (!envOn("AIVERSE_VK_NO_BINDLESS") && features2 && properties2 &&
+            gpuProps_.apiVersion >= VK_API_VERSION_1_1 &&
+            hasExtension(ex, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)) {
+            auto query = vkStruct<VkPhysicalDeviceDescriptorIndexingFeaturesEXT>(
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT);
+            auto f2 = vkStruct<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+            f2.pNext = &query;
+            features2(gpu_, &f2);
+            auto limits = vkStruct<VkPhysicalDeviceDescriptorIndexingPropertiesEXT>(
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES_EXT);
+            auto p2 = vkStruct<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+            p2.pNext = &limits;
+            properties2(gpu_, &p2);
+            const uint32_t maxTextures = std::min({limits.maxDescriptorSetUpdateAfterBindSampledImages,
+                                                   limits.maxDescriptorSetUpdateAfterBindSamplers,
+                                                   limits.maxPerStageDescriptorUpdateAfterBindSampledImages,
+                                                   limits.maxPerStageDescriptorUpdateAfterBindSamplers,
+                                                   16384u});
+            if (query.runtimeDescriptorArray && query.descriptorBindingPartiallyBound &&
+                query.shaderSampledImageArrayNonUniformIndexing &&
+                query.descriptorBindingSampledImageUpdateAfterBind &&
+                query.descriptorBindingUpdateUnusedWhilePending && maxTextures >= 256) {
+                indexing.runtimeDescriptorArray = VK_TRUE;
+                indexing.descriptorBindingPartiallyBound = VK_TRUE;
+                indexing.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+                indexing.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+                indexing.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+                deviceExts.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+                if (gpuProps_.apiVersion < VK_API_VERSION_1_1 && hasExtension(ex, "VK_KHR_maintenance3"))
+                    deviceExts.push_back("VK_KHR_maintenance3");
+                descriptorIndexing_ = true;
+                maxTableTextures_ = maxTextures;
+            }
+        }
+    }
+    // One pNext chain (instance API 1.1, so no VkPhysicalDeviceVulkan12Features anywhere):
+    //   di -> descriptor indexing (when the bindless subset is enabled) -> buffer device address ->
+    //   acceleration structure -> ray query (VkRayTracing.cpp, only when every RT feature is present).
+    // The bindless extension is pushed before prepareRayTracing, so the RT retry below keeps it and
+    // prepareRayTracing does not list VK_EXT_descriptor_indexing twice.
+    const void* rayTracingChain = prepareRayTracing(ex, deviceExts);
+    indexing.pNext = const_cast<void*>(rayTracingChain);
+    di.pNext = descriptorIndexing_ ? static_cast<const void*>(&indexing) : rayTracingChain;
     if (!deviceExts.empty()) {
         di.enabledExtensionCount = uint32_t(deviceExts.size());
         di.ppEnabledExtensionNames = deviceExts.data();
     }
-    if (vkCreateDevice(gpu_, &di, nullptr, &device_) != VK_SUCCESS) { error = "Vulkan: vkCreateDevice failed"; return false; }
+    VkResult created = vkCreateDevice(gpu_, &di, nullptr, &device_);
+    if (created != VK_SUCCESS && rayTracing_) {   // never lose the device because of ray tracing
+        std::fprintf(stderr, "[gfx] Vulkan: device creation with ray tracing failed (%d), retrying without\n", int(created));
+        rayTracing_ = false;
+        deviceExts.resize(rayTracingFirstExtension_);
+        di.enabledExtensionCount = uint32_t(deviceExts.size());
+        di.ppEnabledExtensionNames = deviceExts.empty() ? nullptr : deviceExts.data();
+        indexing.pNext = nullptr;
+        di.pNext = descriptorIndexing_ ? &indexing : nullptr;
+        created = vkCreateDevice(gpu_, &di, nullptr, &device_);
+    }
+    if (created != VK_SUCCESS && descriptorIndexing_) {   // nor because of bindless texture tables
+        std::fprintf(stderr, "[gfx] Vulkan: device creation with descriptor indexing failed (%d), retrying without\n", int(created));
+        descriptorIndexing_ = false; maxTableTextures_ = 0;
+        auto it = std::find_if(deviceExts.begin(), deviceExts.end(), [](const char* n) {
+            return std::strcmp(n, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) == 0; });
+        if (it != deviceExts.end()) deviceExts.erase(it);
+        di.enabledExtensionCount = uint32_t(deviceExts.size());
+        di.ppEnabledExtensionNames = deviceExts.empty() ? nullptr : deviceExts.data();
+        di.pNext = nullptr;
+        created = vkCreateDevice(gpu_, &di, nullptr, &device_);
+    }
+    if (created != VK_SUCCESS) { error = "Vulkan: vkCreateDevice failed"; return false; }
     if (!loadDeviceFunctions(device_)) {
         if (vkDestroyDevice) vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;
@@ -219,6 +295,7 @@ bool VulkanDevice::init(const VulkanWindow& window, std::string& error) {
     if (wantSurface && createPlatformSurface(instance_, window, &surface_) != VK_SUCCESS) { error = "Vulkan: surface creation failed"; return false; }
     if (!pickDevice(error)) return false;
     memory_.init(gpu_, device_);
+    finishRayTracing();
 
     info_.backend = Backend::Vulkan;
     info_.clipDepthZeroToOne = false;   // GL depth range, see translateGlsl
@@ -351,6 +428,7 @@ void VulkanDevice::destroyDeviceObjects() {
     for(auto& slot:slots_)completeTextureCaptures(slot,false);
     collectGarbage();
     shutdownCompute();
+    shutdownRayTracing();
     for (auto& read : textureReads_) {
         if (read.buffer) vkDestroyBuffer(device_, read.buffer, nullptr);
         memory_.release(read.alloc);

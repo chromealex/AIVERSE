@@ -1301,6 +1301,13 @@
           "title": "Luma Exact: 1000 движущихся источников без шума (полное разрешение, все кандидаты кластера, тени по лучу) поверх запечённой сетки; коридор света в музее",
           "titleEn": "Luma Exact: 1000 moving lights without noise (full resolution, every cluster candidate, ray-traced shadows) over the baked grid; museum light corridor",
           "id": "luma-exact-moving-lights"
+        },
+        {
+          "status": "in-progress",
+          "date": "2026-11-29",
+          "title": "Локальные пробы отражений с box-проекцией: при промахе SSR пол отражает свой зал, а не небо; данные reflectionProbes, перезапекание после смены времени суток",
+          "titleEn": "Local box-projected reflection probes: on an SSR miss a floor reflects its own room instead of the sky; reflectionProbes data, rebake after a time-of-day change",
+          "id": "reflection-probes"
         }
       ],
       "taglineEn": "Lighting and global illumination",
@@ -3601,6 +3608,38 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "status": "in-progress",
+          "id": "rt-reflections",
+          "title": "Аппаратные RT-отражения: проход лучей и композит PRISMA",
+          "titleEn": "Hardware RT reflections: ray-query pass and PRISMA composite",
+          "text": "Эффект PRISMA rayTracedReflections: лучи из G-буфера через TLAS (объекты вне кадра тоже), материалы и текстуры в точке попадания, режимы hybrid (сначала SSR) и full, временная стабилизация, композит заменяет окружение спекуляра модели без двойного счёта. Vulkan ray query и Metal ray tracing.",
+          "textEn": "PRISMA rayTracedReflections: rays from the G-buffer through the TLAS (off-screen objects too), hit materials and textures, hybrid (SSR first) and full modes, temporal stabilization; the composite replaces the model's environment specular without double counting. Vulkan ray query and Metal ray tracing."
+        },
+        {
+          "status": "in-progress",
+          "id": "rt-denoise",
+          "title": "RT-отражения: несколько отскоков и шумодав",
+          "titleEn": "RT reflections: multi-bounce paths and denoiser",
+          "text": "Параметр bounces 1..4 (отражения в отражениях, коридор зеркал; энергия не растёт, ограничение по уровню качества) и шумодав rayTracedReflections: временное накопление с репроекцией по виртуальной точке, отклонение истории, variance clipping в YCoCg, à-trous по глубине, нормали, шероховатости и яркости с радиусом лепестка GGX, апсемпл с учётом глубины и нормали. Compute на Vulkan и Metal.",
+          "textEn": "bounces 1..4 (reflections of reflections, mirror corridors; energy never grows, quality-tier cap) and the rayTracedReflections denoiser: temporal accumulation with virtual-point reprojection, history rejection, YCoCg variance clipping, à-trous over depth, normal, roughness and luminance with a GGX-lobe radius, depth- and normal-aware upsample. Compute on Vulkan and Metal."
+        },
+        {
+          "status": "in-progress",
+          "id": "rt-dynamic-geometry",
+          "title": "RT-сцена: персонажи, морфы, террейн, деревья и свои рендереры",
+          "titleEn": "RT scene: characters, morphs, terrain, trees and custom renderers",
+          "text": "Скиннинг, морфы, запечённая анимация и потоки VIVID попадают в TLAS через буферы позы (compute) и BLAS с refit при смене позы (бюджет refit за кадр, реже вдали, пересборка после N refit); нормали и UV попадания из той же позы. Чанки террейна грубым LOD со стримингом, деревья (ствол непрозрачный, листва alpha-tested), трава по флагу rtFoliage, хук для любых своих рендереров.",
+          "textEn": "Skinning, morphs, baked animation and VIVID streams enter the TLAS through compute pose buffers and BLAS refit on pose change (refits per frame budget, lower rate far away, rebuild after N refits); hit normals and UVs from the same pose. Terrain chunks at a coarse LOD with streaming, trees (opaque trunk, alpha-tested leaves), grass behind rtFoliage, a hook for any custom renderer."
+        },
+        {
+          "status": "in-progress",
+          "id": "rt-materials-gbuffer",
+          "title": "Аппаратные RT-отражения: материалы в точке попадания и общий G-буфер нормалей",
+          "titleEn": "Hardware RT reflections: hit-point materials and shared surface normal G-buffer",
+          "text": "Таблицы материалов/инстансов для TLAS, bindless-текстуры (Vulkan descriptor indexing, Metal argument buffers), общий шейдинг попадания; G-буфер нормали/шероховатости из opaque-прохода моделей по запросу, вход PRISMA SSR.",
+          "textEn": "Material/instance tables for the TLAS, bindless textures (Vulkan descriptor indexing, Metal argument buffers), shared hit shading; on-request normal/roughness G-buffer from the opaque model pass feeding PRISMA SSR."
+        },
+        {
           "status": "done",
           "date": "2026-11-25",
           "id": "model-triplanar",
@@ -3687,6 +3726,16 @@
           "text": "Аддитивные частицы и ленты могут складывать цвет в пространстве отображения.",
           "textEn": "Additive particles and ribbons can add color in display space.",
           "date": "2026-11-27"
+        },
+        {
+          "id": "rt-accel",
+          "status": "in-progress",
+          "title": "Аппаратная трассировка лучей: возможности и структуры ускорения",
+          "titleEn": "Hardware ray tracing: capability and acceleration structures",
+          "target": null,
+          "text": "Флаги RT у устройства (Metal, Vulkan ray query), BLAS/TLAS из того, что рисует рендерер, кэш BLAS, компакция, refit, отладочный вид ray query. Основа RT-отражений.",
+          "textEn": "Device ray tracing flags (Metal, Vulkan ray query), BLAS/TLAS from what the renderer draws, BLAS cache, compaction, refit and a ray-query debug view. Foundation for RT reflections.",
+          "date": "2026-11-29"
         }
       ]
     },

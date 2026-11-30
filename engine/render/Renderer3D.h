@@ -22,6 +22,7 @@
 #include "../gfx/VirtualTextureFeedbackPass.h"
 #include "Lights.h"
 #include "PlanarMirror.h"
+#include "ReflectionProbes.h"
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
 #include "PrismaMotionTextureInput.h"
@@ -47,6 +48,8 @@
 #include <unordered_map>
 
 namespace aiverse::render {
+namespace rt { struct RtDrawObject; class RtSceneTables; }
+struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
 namespace strata {
     struct ModelAsset;
     class GpuMetadataScene;
@@ -54,6 +57,10 @@ namespace strata {
 }
 
 class GiMainGpuBridge;
+class RtScene;                          // hardware ray tracing scene (RtScene.h)
+class RtDeform;                         // RT pose buffers of deforming geometry (RtDeform.h)
+enum class RtDebugView : uint8_t;       // RtScene.h
+struct RtSourceItem;                    // RtScene.h
 class GiMainCpuBridge; // optional per-scene CPU-bounced-light producer
 
 struct Mesh {
@@ -179,6 +186,22 @@ public:
     virtual bool wantsSurfaceReceiverPass() const { return false; }
     virtual gfx::PassDesc surfaceReceiverPass(int,int) { return {}; }
     virtual void surfaceReceiverPublished(gfx::TextureHandle,int,int) {}
+    // Optional shared surface G-buffer (SurfaceGBuffer.h: oct normal, roughness, metallic) written by
+    // the opaque model pass as a second MRT colour. Requested per frame; without any request the
+    // renderer allocates nothing and keeps every shader and pass unchanged. Delivered after the
+    // opaque models and before resolve(); invalid handle = not written this frame.
+    virtual bool wantsSurfaceGBuffer() const { return false; }
+    virtual void acceptSurfaceGBuffer(gfx::TextureHandle, int, int) {}
+    // Optional hardware ray-traced reflections (RtReflections.h). True only while the consumer can
+    // use them on this device (ray tracing + bindless tables): the renderer then enables its RtScene,
+    // the material tables and the specular G-buffer (two more MRT outputs, SurfaceGBuffer.h) and
+    // publishes the frame's TLAS/tables before resolve(). acceptRayTracing is called every such
+    // frame, with available=false and a reason when nothing can be traced.
+    virtual bool wantsRayTracedReflections() const { return false; }
+    virtual void acceptRayTracing(const RtFrameResources&) {}
+    // Specular G-buffer of the same opaque pass: W (split-sum weight) and E (environment specular
+    // radiance the model added). Invalid handles = not written this frame.
+    virtual void acceptSpecularGBuffer(gfx::TextureHandle, gfx::TextureHandle, int, int) {}
     virtual gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) = 0;
     virtual void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) = 0;
     // Optional read-only presentation bridge for object motion vectors.
@@ -373,6 +396,9 @@ enum DrawFlags : uint32_t {
     kDrawKeepShadow = 64, // preserve opaque shadow casting while the camera image fades
     kDrawWaterSurface = 256, // opt-in NEREID water shader at arbitrary world Y; not a genre flag
     kDrawNereidCascade = 512, // opt-in vertically flowing water; never a planar reflection source
+    // Ray tracing source class Foliage (grass, flowers, dense small plants): traced only with
+    // Renderer3D::setRayTracingFoliage(true). No effect on rasterization.
+    kDrawRtFoliage = 1024,
 };
 
 struct ModelRenderStats {
@@ -1352,6 +1378,29 @@ public:
     float screenReflectionDistance() const { return ssrDistance_; }
     float screenReflectionThickness() const { return ssrThickness_; }
     int screenReflectionSteps() const { return ssrSteps_; }
+    // Forward model SSR this frame: enabled and not replaced by the RT reflections of the post chain.
+    bool modelReflections() const { return modelReflections_ && !rtReflectionsFrame_; }
+    // ---- Shared surface G-buffer (SurfaceGBuffer.h, rt/materials stage 3). Requested by this flag
+    // (RT reflection pass, tools) or by the frame's PostProcess (PRISMA SSR surfaceGBuffer = 1).
+    // Written only for HDR post frames on devices with render-target (MRT) passes: the main pass is
+    // split around the opaque model draw (load colour/depth, clear the G-buffer). Released as soon as
+    // nobody requests it.
+    void setSurfaceGBufferRequested(bool on) { surfaceGBufferRequested_ = on; }
+    bool surfaceGBufferRequested() const { return surfaceGBufferRequested_; }
+    struct SurfaceGBufferStatus {
+        bool requested = false, written = false;
+        int width = 0, height = 0;
+        std::string reason;   // why a requested G-buffer was not written
+    };
+    // Valid after render() for the frame that wrote it (also handed to PostProcess::acceptSurfaceGBuffer).
+    gfx::TextureHandle surfaceGBuffer() const { return surfaceGBufferStatus_.written ? surfaceGBuffer_ : gfx::TextureHandle{}; }
+    const SurfaceGBufferStatus& surfaceGBufferStatus() const { return surfaceGBufferStatus_; }
+    // ---- RT material tables (RtMaterials.h) built from the RtScene of the last render(): one draw
+    // object per TLAS instance, row = RtScene userId (TLAS custom index). Empty when the scene is off.
+    void rayTracingDrawObjects(std::vector<rt::RtDrawObject>& out) const;
+    // RT reflections (RtReflections.h): what the last render() published to the post chain.
+    const RtFrameResources* rayTracingFrame() const { return rtFrame_.get(); }
+    const rt::RtSceneTables* rayTracingTables() const { return rtTables_.get(); }
     bool traceEnabled() const { return traceWanted_; }
     bool traceActive() const;                              // this frame: wanted, High shadows, height field bound
     static bool defaultTraceFor(const gfx::Device& dev, bool mobile);
@@ -1360,6 +1409,60 @@ public:
     // Inside a custom lit draw (terrain): bind the height field for AIVERSE_*_TRACE_AT(slot).
     void bindTrace(int textureSlot);
     bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
+
+    // Hardware ray tracing scene (engine/render/RtScene.h). Off by default: no allocation and no
+    // GPU work. On: every frame the rigid opaque/transparent/alpha-tested model primitives and
+    // meshes this renderer draws become TLAS instances (BLAS cached per mesh). False when the
+    // device has no ray tracing (DeviceInfo::rayTracing) -- the scene then stays off.
+    bool setRayTracingScene(bool enabled);
+    bool rayTracingSceneEnabled() const { return rtScene_ != nullptr; }
+    // Diagnostic full-screen ray-query view of the TLAS (hit instance / distance / mask /
+    // primitive). Requires setRayTracingScene(true); Off restores normal output.
+    void setRayTracingDebugView(RtDebugView view) { rtDebugView_ = view; }
+    RtDebugView rayTracingDebugView() const { return rtDebugView_; }
+    // Scene of the last render(): TLAS, instance order and stable object ids (null when off).
+    const RtScene* rayTracingScene() const { return rtScene_.get(); }
+    // Extension point for geometry drawn by custom renderers (terrain chunks, voxel meshes):
+    // frame-scoped, after beginScene and before render(). Ignored while the scene is off.
+    void addRayTracingSource(const RtSourceItem& item);
+    // RT selection is independent of frustum / shadow culling: every rigid primitive submitted
+    // with drawModel (before culling), every drawMesh, every registered object and every
+    // addRayTracingSource whose world bounds come within rayDistance of the camera (default 64 m).
+    // Whole scene: everything submitted/registered while it fits RtSceneSettings::maxInstances,
+    // otherwise the nearest objects. Off-screen reflectors therefore stay in the TLAS.
+    void setRayTracingDistance(float metres) { rtDistance_ = metres; }
+    float rayTracingDistance() const { return rtDistance_; }
+    void setRayTracingWholeScene(bool on) { rtWholeScene_ = on; }
+    // Persistent geometry sources (register once at load / spawn, no draw needed): the object is
+    // traced every frame while registered and in range. objectId must be unique and nonzero; the
+    // same id as ModelDraw::persistentId deduplicates with a drawn copy. The Model / Mesh must
+    // stay alive (and uploaded) until unregistered; releasing a Model through
+    // invalidateModelCachesFor drops its registrations.
+    void registerRayTracingModel(uint64_t objectId, const Model* model, const mat4& world);
+    // Skinned / morphed / baked-animation draws and compute vertex streams (VIVID) are traced
+    // through per-object pose buffers (RtDeform, compute) and updatable BLAS refit when the pose
+    // changed. Budget: refits per frame, full rate within fullRateDistance (else every
+    // ceil(d / fullRateDistance) frames, at most maxInterval), rebuild after rebuildAfterRefits.
+    void setRayTracingRefitBudget(uint32_t maxRefitsPerFrame, float fullRateDistance = 16.0f,
+                                  uint32_t maxInterval = 8, uint32_t rebuildAfterRefits = 120) {
+        rtMaxRefits_ = maxRefitsPerFrame; rtRefitDistance_ = fullRateDistance;
+        rtRefitInterval_ = maxInterval; rtRebuildAfter_ = rebuildAfterRefits;
+    }
+    // Grass / small plants (kDrawRtFoliage draws, RtSourceClass::Foliage sources): off by default.
+    void setRayTracingFoliage(bool on) { rtFoliage_ = on; }
+    bool rayTracingFoliage() const { return rtFoliage_; }
+    // Custom renderers (terrain, voxel chunks, planets...): a provider is called once per frame,
+    // only while the RT scene is on, right before the TLAS build; it adds its sources with
+    // addRayTracingSource (frame-scoped). Registered once; removeRayTracingProvider before the
+    // provider's owner dies. Zero cost while RT is off. See docs/rt-dynamic-geometry.md.
+    using RtSourceProvider = std::function<void(Renderer3D&)>;
+    void addRayTracingProvider(uint64_t id, RtSourceProvider provider) { if (id && provider) rtProviders_[id] = std::move(provider); }
+    void removeRayTracingProvider(uint64_t id) { rtProviders_.erase(id); }
+    size_t rayTracingProviders() const { return rtProviders_.size(); }
+    const RtDeform* rayTracingDeform() const { return rtDeform_.get(); }
+    void registerRayTracingMesh(uint64_t objectId, const Mesh* mesh, const mat4& world);
+    void unregisterRayTracingObject(uint64_t objectId) { rtRegistered_.erase(objectId); }
+    size_t rayTracingRegisteredObjects() const { return rtRegistered_.size(); }
 
     void setMaterialScheme(std::string scheme) { materialScheme_ = std::move(scheme); }
     const std::string& materialScheme() const { return materialScheme_; }
@@ -1662,6 +1765,25 @@ public:
     void setPlanarMirrors(std::vector<PlanarMirror> mirrors) { planarMirrors_=std::move(mirrors); }
     const std::vector<PlanarMirror>& planarMirrors() const { return planarMirrors_; }
     const PlanarMirrorStats& planarMirrorStats() const { return mirrorStats_; }
+    // Local reflection probes (ReflectionProbes.h, Renderer3DProbes.cpp): persistent scene data, any
+    // game (map / recipe "reflectionProbes"). Invalid probes are dropped and reported in
+    // reflectionProbeStats().error. Baking runs inside render(), before the sun shadow pass, a few
+    // frames after the probes are set (so light maps and streamed models are in place):
+    // six cube faces per probe from its position, prefiltered into the shared GGX atlas.
+    // Glossy models inside a probe box then reflect the box-projected probe instead of the
+    // global environment / sky hemisphere when SSR misses.
+    void setReflectionProbes(std::vector<ReflectionProbe> probes);
+    const std::vector<ReflectionProbe>& reflectionProbes() const { return reflectionProbes_; }
+    // Re-capture every probe (time of day changed, lights switched, scene edited). Not per frame.
+    void rebakeReflectionProbes(int delayFrames = 1);
+    void setReflectionProbesEnabled(bool on) { reflectionProbesEnabled_ = on; }
+    bool reflectionProbesEnabled() const { return reflectionProbesEnabled_; }
+    // Probes baked per frame (0 = all pending at once). 1 spreads a rebake over several frames.
+    void setReflectionProbeBakeBudget(int perFrame) { probeBakeBudget_ = std::clamp(perFrame, 0, reflection_probe::kMaxProbes); }
+    // true: only models drawn with kDrawStatic are captured (characters, props in motion skipped).
+    // Skinned / morphing models are never captured.
+    void setReflectionProbeStaticOnly(bool on) { probeStaticOnly_ = on; }
+    const ReflectionProbeStats& reflectionProbeStats() const { return probeStats_; }
     float modelLodFadeWidth() const { return modelLodFadeWidth_; }
 
     // Native renderer hosts may choose different instancing/indirect/LOD
@@ -1851,6 +1973,16 @@ private:
     void renderPlanarMirrors();
     void drawPlanarMirrorSurface();
     void shutdownPlanarMirrors();
+    // reflection probes (Renderer3DProbes.cpp)
+    bool initReflectionProbePasses();
+    void bakeReflectionProbes(PostProcess* post); // render(): before the sun shadow pass
+    void bakeReflectionProbe(size_t index);
+    void updateActiveReflectionProbes();         // render(): after the bake, fills probeUniforms_
+    void shutdownReflectionProbes();
+    bool probeCaptureKeeps(float3 lo, float3 hi) const;
+    // Texture slot of the probe atlas for a colour model permutation, -1 = no probes for it.
+    int modelReflectionProbeSlot(int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
+    bool reflectionProbesBound() const { return reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0; }
     void computeShadowMatrix(const Camera3D& cam, float aspect);
     void uploadFrameUniforms(bool forShadow);
     // trace tier (Renderer3DTrace.cpp)
@@ -1900,6 +2032,15 @@ private:
     std::deque<Mesh> meshSnapshots_;
     std::vector<ColorVertex> lines_, tris_;
     bool lumaMaterialCapture_=false,lumaSurfaceCapture_=false;
+    // Surface G-buffer (stage 3): texture, request and the MRT model pass in flight.
+    bool surfaceGBufferRequested_=false, surfaceGBufferPass_=false, surfaceGBufferBroken_=false;
+    bool specularGBufferPass_=false;               // MRT 2/3: RT composite specular weight + env specular
+    gfx::TextureHandle specularGBuffer_[2]{};      // W, E (RGBA16F), only while RT reflections are wanted
+    gfx::TextureHandle surfaceGBuffer_{};
+    int surfaceGBufferW_=0, surfaceGBufferH_=0;
+    SurfaceGBufferStatus surfaceGBufferStatus_;
+    bool beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
+    void endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
     std::vector<CustomDraw> customMaterialReceiver_,customSurfaceReceiver_;
     std::vector<CustomDraw> custom_, customOpaque_, customShadow_;
     std::vector<FeedbackCustomDraw> customFeedback_;
@@ -1938,6 +2079,24 @@ private:
     // Reset every beginScene; secondary elevations use SSR/environment only.
     bool reflectionPlaneValid_ = false;
     float reflectionPlaneY_ = 0.f;
+    // reflection probes
+    std::vector<ReflectionProbe> reflectionProbes_;
+    std::vector<uint8_t> probeBaked_, probeDirty_;
+    std::vector<int> probeTiles_, probeActive_;
+    gfx::TextureHandle probeAtlas_{};
+    std::array<gfx::TextureHandle, 6> probeFaces_{};
+    gfx::TextureHandle probeFaceDepth_{};
+    int probeFaceSize_ = 0;
+    bool probeFaceLinear_ = false;
+    gfx::ShaderHandle probeFilterShader_{};
+    gfx::PipelineHandle probeFilterPipe_{};
+    gfx::BufferHandle probeFilterVB_{};
+    bool probeInitTried_ = false, reflectionProbesEnabled_ = true, probeStaticOnly_ = false;
+    bool probeCaptureKeep_ = false, probeBakePass_ = false;
+    float3 probeCaptureMin_{}, probeCaptureMax_{};
+    int probeBakeBudget_ = 0, probeBakeDelay_ = 0;
+    std::array<float, reflection_probe::kUniformVec4 * 4> probeUniforms_{};
+    ReflectionProbeStats probeStats_;
     // planar mirrors
     std::vector<PlanarMirror> planarMirrors_;
     PlanarMirrorStats mirrorStats_;
@@ -2206,6 +2365,37 @@ private:
     ObjectMotionStats objectMotionStats_{};
     std::vector<MotionReactiveDraw> motionReactiveDraws_;
     std::vector<DisplayDraw> displayDraws_;
+    // Opt-in ray tracing scene (RtScene.cpp); null = off, zero cost.
+    std::shared_ptr<RtScene> rtScene_;
+    RtDebugView rtDebugView_{};
+    void updateRayTracingScene();
+    // RT reflections (RtReflections.h): scene switched on for the post chain, tables, frame resources.
+    bool rtSceneForReflections_ = false;
+    bool rtReflectionsFrame_ = false;   // this frame publishes a traced scene to the post chain
+    std::shared_ptr<rt::RtSceneTables> rtTables_;   // shared_ptr: complete type only in Renderer3DRayTracing.cpp
+    std::shared_ptr<RtFrameResources> rtFrame_;
+    bool prepareRayTracedReflections(PostProcess* post);
+    bool publishRayTracedReflections(PostProcess* post);   // true = a traced scene was published
+    void releaseRayTracedReflections();
+    void refreshRayTracedReflectionLights(PostProcess* post);
+    struct RtRegisteredObject { const Model* model = nullptr; const Mesh* mesh = nullptr; mat4 world; };
+    std::unordered_map<uint64_t, RtRegisteredObject> rtRegistered_;
+    float rtDistance_ = 64.0f;
+    bool rtWholeScene_ = false;
+    bool rtFoliage_ = false;
+    uint32_t rtMaxRefits_ = 32, rtRefitInterval_ = 8, rtRebuildAfter_ = 120;
+    float rtRefitDistance_ = 16.0f;
+    std::shared_ptr<RtDeform> rtDeform_;                 // created with the RT scene
+    std::map<uint64_t, RtSourceProvider> rtProviders_;
+    bool rtProvidersCalled_ = false;                     // once per scene (render() may run twice)
+    std::unordered_map<const Model*, uint32_t> rtPoseOrdinals_;   // per frame: draws without persistentId
+    bool updateRayTracingPose(RtSourceItem& item);
+    void beginRayTracingFrame();        // beginScene: RT sources + pose jobs of this scene
+    void releaseRayTracingDeform();     // shutdown / scene off: pose buffers and the deform kernel
+    void collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient = false);
+    void collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint);
+    void applyRayTracingEnvironment();   // AIVERSE_RT_SCENE / AIVERSE_RT_DEBUG (any app, at init)
+    void drawRayTracingDebug(gfx::Device& dev, int width, int height);
     gfx::ShaderHandle objectMotionShader_;
     gfx::PipelineHandle objectMotionPipeline_;
     gfx::ShaderHandle objectMotionInstancedShader_;
@@ -2339,8 +2529,9 @@ private:
         uint32_t variant;
         std::shared_ptr<const graph::Program> graph;
         gfx::BlendMode blend = gfx::BlendMode::Opaque;
+        uint8_t gbuffer = 0;    // MRT permutation: 1 surface G-buffer, 2 + specular G-buffer (SurfaceGBuffer.h)
         bool operator==(const ModelShaderKey& other) const {
-            if (variant != other.variant || blend != other.blend) return false;
+            if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;
             // Material fragment and vertex shader source are backend-specific.

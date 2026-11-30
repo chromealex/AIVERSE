@@ -6,6 +6,7 @@
 #include "StaticDiffuseField.h"
 #include "GiTraceGeometry.h"
 #include "GiEnvironmentLight.h"
+#include <functional>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -202,10 +203,11 @@ public:
     // Budget controls number of probes rebuilt, not their light count or shader pixels.
     // Zero budget is a no-op. Caller must publish the independent dynamic texture after
     // receiving new coefficients; CPU publication here does not touch GPU state.
-    Stats update(size_t probeBudget, float3 camera, std::vector<uint32_t>* published = nullptr) {
+    Stats update(size_t probeBudget, float3 camera, std::vector<uint32_t>* published = nullptr,
+                 const std::function<float(float3)>& attention = {}) {
         Stats stats;
         if (!geometry_ || probeBudget == 0) return stats;
-        const auto tickets = scheduler_.claim(probeBudget, camera);
+        const auto tickets = scheduler_.claim(probeBudget, camera, attention);
         stats.claimed = tickets.size();
         for (const auto& t : tickets) {
             GiDynamicCoefficient out = compute(t.position, stats);

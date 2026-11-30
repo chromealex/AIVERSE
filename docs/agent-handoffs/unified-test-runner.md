@@ -213,3 +213,26 @@ Reports and binaries are in `/Volumes/KINGSTON/AIVERSE-builds/main-mac-4d11ba62`
 The complete runner on `e178a2f2f` (base `942b03ba9`) passed all 12 stages, including 578 CTests and nine extra suites. The subsequent squash candidate `889da3e24f35cbed97ab9d1939e81ca975a21af8` includes the template lookup and Studio fixture changes from main `deac0112ba98eb3dc1d05fc8152c537bde4fa944`. Its Apple Silicon Release client and Studio built, and its delivered client ran a 20-frame Metal smoke. All 578 Debug CTests passed with zero skips, all nine registered standalone suites passed on the same commit, and all 279 Studio web tests passed. The quick runner used 6 build jobs and 4 CTest jobs with real Metal validation enabled. The standalone runs used CMake's Python 3.12 and the existing ECS parity trees on KINGSTON.
 
 Delivered bundles, CTest XML, standalone summary, web log and the separate feature-readiness report are in `/Volumes/KINGSTON/AIVERSE-builds/main-deac0112b-mac-arm64-889da3e24/`. The project feature-readiness check produced 22 errors on both main deac0112b and the squash candidate, including missing historic logs, unreachable tested source SHAs and pending architecture/platform acceptance. The candidate is local pending integration. At the end of the run origin/main had advanced to cfb96ec8b; these results apply to 889da3e24.
+
+## Mac toolchain fixes on Xcode 27.2 and CMake 4.5.1 (2026-11-28)
+
+Branch `claude/mac-toolchain-fixes` from main `60144e734`, code commit `7d3f4ebc0`. Host: macOS 27.2.1, Apple M4 Pro (arm64), Xcode 27.2 (27B52), CMake and CTest 4.5.1, GNU Make 3.81. KINGSTON was not connected; the owner allowed building on the internal disk for this work, so the runner was started with `GITHUB_ACTIONS=true`, which only switches off its KINGSTON path check.
+
+What failed on this host before the change, on unchanged main sources:
+
+- `cmake --preset macos`: `The macOS deployment target 'MACOSX_DEPLOYMENT_TARGET' is set to 11.0, but the range of supported deployment target versions is 12.0 to 27.2.x`, then `No CMAKE_C_COMPILER could be found`.
+- Xcode build of `aiverse_client`: `clang++: error: no such file or directory: '.../Release/libaiverse_client_runtime.a'` for both architectures. The archive had no source of its own, only `$<TARGET_OBJECTS:aiverse_runtime>`, and the Xcode generator created no archive.
+- `./run-tests.sh`, with and without `--quick`: `CMake Error: Unknown argument: --config`. No CTest ran. The runner's own test used a fake ctest that accepts anything.
+- `tests/notices/notices_test.py`: `test_desktop_and_apple_bundle_rebuild` failed for the macos and ios fixtures with `'fixture version two' not found`. The notice was regenerated, but GNU Make 3.81 compares whole seconds and the bundle copy made in the same second did not look out of date. With a 1.1 s pause before the edit all four platforms passed, so the build rule is right and the test raced the clock.
+
+Changes: `CMakeLists.txt` raises a deployment target below the installed SDK's `MinimumDeploymentTarget` (read from `SDKSettings.json`) to that minimum, only with the Xcode generator; an older Xcode keeps the requested 11.0. `aiverse_client_runtime` gets one generated source. `run-tests.sh` passes `--build-config Debug` to ctest and `tests/test_unified_runner.py` checks the ctest arguments. The notices test waits for the next second before it edits the fixture license.
+
+Results on `7d3f4ebc0`:
+
+- `cmake --preset macos -B <dir>` with no extra flags: configured, prints `Deployment target 11.0 is below the minimum of .../MacOSX27.2.sdk; using 12.0`.
+- `cmake --build <dir> --config Release --target aiverse_client aiverse_headless aiversebuild`: BUILD SUCCEEDED, arm64 and x86_64. The archive holds the 22 runtime objects and the new one per architecture. The client ran 120 frames of a game project with `AIVERSE_BACKGROUND=1 AIVERSE_AUDIO=off` and wrote a screenshot; no view or script errors.
+- `./run-tests.sh --quick --jobs 7 --ctest-jobs 3`: PASS, 3 stages. 552 CTests: 547 passed, 5 skipped (`material_technique_frame`, `model_triplanar_frame`, `prisma_compositor_metal`, `quake3_bsp_frame`, `lens_metal_frame`), none failed.
+- `python3 tests/notices/notices_test.py`: 5 of 5. `python3 tests/test_unified_runner.py`: 12 of 12.
+- Full `./run-tests.sh`: NOT COMPLETED. Configure and build passed, CTest had reached 549 of 552 (544 passed, 5 skipped, none failed) when the owner asked to stop the run. The extra suites other than the two above were NOT RUN on this commit.
+
+Not run: an older Xcode that still accepts 11.0, the `ios` preset, Linux, Windows and the web build. The packager `aiversebuild macos` passes the same 11.0 and takes the same path only when it uses the Xcode generator; it was built, not run.

@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "id": "rt-denoise",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/renderbench/Bench.h",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/rt-denoise-20261129/lavapipe-bench-full-b1.json",
+    "docs/evidence/rt-denoise-20261129/lavapipe-bench-full-b2.json",
+    "docs/evidence/rt-denoise-20261129/lavapipe-bench-full-b3.json",
+    "docs/evidence/rt-denoise-20261129/lavapipe-bench-full-denoised.json",
+    "docs/evidence/rt-denoise-20261129/lavapipe-bench-full-raw.json",
+    "docs/evidence/rt-denoise-20261129/lavapipe-bench-full-temporal.json",
+    "docs/evidence/rt-denoise-20261129/lavapipe-bench-mirror-wall-bounces-1-2-3.png",
+    "docs/evidence/rt-denoise-20261129/lavapipe-bench-rough-0.35-raw-temporal-denoised.png",
+    "docs/evidence/rt-denoise-20261129/lavapipe-test-camera-move.png",
+    "docs/evidence/rt-denoise-20261129/lavapipe-test-corridor-bounces-1-2-3.png",
+    "docs/evidence/rt-denoise-20261129/lavapipe-test-mirror-sharpness.png",
+    "docs/evidence/rt-denoise-20261129/lavapipe-test-object-move-no-ghost.png",
+    "docs/evidence/rt-denoise-20261129/lavapipe-test-rough-0.4-noise.png",
+    "docs/evidence/rt-denoise-linux-vulkan-20261129.json",
+    "docs/evidence/rt-denoise-linux-vulkan-20261129.log.txt",
+    "docs/features/rt-denoise.json",
+    "docs/handoffs/rt-denoise-2026-11-29.md",
+    "docs/prisma.md",
+    "engine/render/Prisma.cpp",
+    "engine/render/Prisma.h",
+    "engine/render/PrismaData.cpp",
+    "engine/render/PrismaData.h",
+    "engine/render/RtDenoise.cpp",
+    "engine/render/RtDenoise.h",
+    "engine/render/RtDenoiseShaders.h",
+    "engine/render/RtReflectionComposite.h",
+    "engine/render/RtReflectionShaders.h",
+    "engine/render/RtReflectionShadersMetal.h",
+    "engine/render/RtReflections.cpp",
+    "engine/render/RtReflections.h",
+    "skills/visuals/aiverse-prisma/SKILL.md",
+    "tests/render/rt_denoise_vulkan.cpp",
+    "tests/render/rt_reflections_params.cpp",
+    "tools/renderbench/rt_reflections.command",
+    "tools/renderbench/rt_reflections_scene.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Stage 1 bounces 1..4 in the ray-query kernel (GLSL + MSL); stage 2 denoiser (temporal, a-trous, upsample) as compute kernels from one body (GLSL + MSL). Vulkan verified on lavapipe; Metal written, not compiled.",
+      "evidence": [
+        "docs/handoffs/rt-denoise-2026-11-29.md",
+        "engine/render/RtDenoise.cpp",
+        "engine/render/RtDenoiseShaders.h",
+        "engine/render/RtReflectionShaders.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared engine/render + PRISMA code, no genre checks; per-view history in Prisma (CameraPostFxPool per camera); denoise off / bounces 1 keep the stage-4 path byte-identical.",
+      "evidence": [
+        "docs/handoffs/rt-denoise-2026-11-29.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "RtDenoisePass / RtDenoiseView / RtDenoiseImages, RtReflectionView::bounces, RtReflectionPlan (tier cap), PrismaStats rtBounces / rtMeanPathLength / rtDenoise ...",
+      "evidence": [
+        "engine/render/RtDenoise.h",
+        "engine/render/RtReflections.h",
+        "engine/render/PrismaData.h",
+        "engine/render/Prisma.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-prisma skill documents bounces and the denoiser.",
+      "evidence": [
+        "skills/visuals/aiverse-prisma/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Catalog-driven postfx tools pick up the new parameters; not run.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Post effects window is catalog-driven (numbers + flag); not opened.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "PRISMA effect params only.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "PRISMA JSON parameters (defaults, clamping, round trip) in rt_reflections_params.",
+      "evidence": [
+        "tests/render/rt_reflections_params.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Only lavapipe (CPU); no GPU timings. Cost model heuristic in prismaEffectWork; measured mean path length in the report.",
+      "evidence": [
+        "docs/handoffs/rt-denoise-2026-11-29.md"
+      ]
+    },
+    "platforms": {
+      "status": "fail",
+      "note": "Vulkan (lavapipe, software ray query) verified; Metal kernels (multi-bounce MSL, three denoiser MSL kernels) not compiled; GL/GLES/D3D: effect unavailable by design.",
+      "evidence": [
+        "docs/handoffs/rt-denoise-2026-11-29.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies.",
+      "evidence": [
+        "docs/handoffs/rt-denoise-2026-11-29.md"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Vulkan offscreen tests run headless.",
+      "evidence": [
+        "tests/render/rt_denoise_vulkan.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Renderbench sweeps (denoise / bounces) on the procedural scene, RT_BOUNCES / RT_DENOISE on any scene.",
+      "evidence": [
+        "tools/renderbench/rt_reflections.command",
+        "tools/renderbench/rt_reflections_scene.py"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Recorded run (exit 0) on 8ca9781f8: RT/PRISMA tests, rt_denoise_vulkan 92/92, ctest _vulkan 23, no-RT / no-bindless SKIP, bounces=1 frames identical to the rt/reflections binary.",
+      "evidence": [
+        "docs/evidence/rt-denoise-linux-vulkan-20261129.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoff with parameters, museum JSON, runs, Mac steps, limits, cost.",
+      "evidence": [
+        "docs/handoffs/rt-denoise-2026-11-29.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/prisma.md subsection + header contracts.",
+      "evidence": [
+        "docs/prisma.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Lavapipe captures only; Mac captures pending.",
+      "evidence": [
+        "docs/evidence/rt-denoise-20261129/lavapipe-bench-rough-0.35-raw-temporal-denoised.png"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-prisma"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/rt-denoise-linux-vulkan-20261129.json"
+  ]
+}

@@ -150,3 +150,34 @@ lets Luma add disjoint dynamic sources; `region` limits Luma shadow geometry. Ke
 branches of the four direct kernels (LumaWeaveVulkanShaders.h, LumaWeaveFullscreenMetalShader.h,
 LumaWeavePbrMetalShader.h) and the two denoise passthroughs in step. Moving light data:
 `LumaLightChoreography.h`. Handoff: `docs/handoffs/museum-corridor-2026-11-29.md`.
+## Local reflection probes (2026-11-29, branch museum/probes)
+
+`engine/render/ReflectionProbes.h` (data, JSON `reflection_probe::parse/toJson/validate`, GPU-free
+box projection, weights, front-to-back blend, per-frame selection, uniform packing),
+`ReflectionProbeShaders.h` (model GLSL/MSL functions, U1 tail, fragment GGX prefilter),
+`Renderer3DProbes.cpp` (bake + binding). API: `Renderer3D::setReflectionProbes`,
+`rebakeReflectionProbes`, `setReflectionProbesEnabled`, `setReflectionProbeBakeBudget`,
+`setReflectionProbeStaticOnly`, `reflectionProbeStats`. Map/recipe key `"reflectionProbes"`
+(GameClient reads it from the map, renderbench from the recipe).
+- Bake: in `render()` before the sun shadow pass, only while probes are pending (2 frames after
+  `setReflectionProbes`, `rebakeReflectionProbes(delay)` later). Per probe: sun shadow map fitted to
+  the probe box, six faces (`makeCubemapCameraViews`, face format = the frame's: RGBA16F in HDR),
+  opaque + translucent meshes and rigid models (skinned/morph/custom streams never; `kDrawStatic`
+  only with `staticOnly`), probes off while capturing (one bounce), then a fragment-shader GGX
+  prefilter into the probe's 130x264 tile of a one-row RGBA16F atlas (bands 0..3 exactly like
+  `EnvironmentIbl.h`). `beginScene` keeps models near pending probes in the item list
+  (`probeCaptureKeep_`); rigid parts are re-culled per face (`auxiliaryModelPass_`).
+- Shading: `AIVERSE_REFLECTION_PROBES` model permutation (shader key bit 21) when at least one probe
+  is baked; the atlas takes the first texture slot the permutation leaves free
+  (`modelUsedTextureSlots` + `modelReflectionProbeSlot`; none left: global path for that material).
+  Up to 8 visible probes ride in the U1 tail (`FrameUniforms::reflectionProbe`, std140 order checked
+  by `reflection_probes_unit`). Inside a box the box-projected probe replaces `env` (weight 1 inside,
+  fading to 0 at `blendDistance` outside; smaller boxes first); diffuse ambient stays global (light
+  grid / baked GI own it); the GI specular occlusion is not applied to the probe part.
+  Outside every box, without probes, at `MaterialQuality::Low`, in shadow/LUMA capture passes the
+  shader is the previous one. The Metal ICB path is off while probes are bound (like the HDR
+  environment). SSR hit blending is unchanged: `(reflected*(F0*AB.x+AB.y) - ambSpec)*ao*hit`.
+- Not captured: custom renderers (terrain, sprites), SpectraFX, the PRISMA sky (clear colour), light
+  halos; camera-space dynamic light maps outside the main view. Handoff:
+  `docs/handoffs/museum-probes-2026-11-29.md`.
+

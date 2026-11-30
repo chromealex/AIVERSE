@@ -76,8 +76,13 @@ bool MemoryAllocator::allocate(const VkMemoryRequirements& req, VkMemoryProperty
         if (host && vkMapMemory(device_, m, 0, size, 0, &p) != VK_SUCCESS) p = nullptr;
         return p;
     };
+    // Ray tracing: buffer memory must carry DEVICE_ADDRESS (never set without ray tracing).
+    auto flagsInfo = vkStruct<VkMemoryAllocateFlagsInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO);
+    flagsInfo.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    const void* allocNext = linear && bufferDeviceAddress_ ? &flagsInfo : nullptr;
     if (req.size > kBlockSize / 2) {   // dedicated
         auto ai = vkStruct<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+        ai.pNext = allocNext;
         ai.allocationSize = req.size;
         ai.memoryTypeIndex = uint32_t(type);
         if (vkAllocateMemory(device_, &ai, nullptr, &out.memory) != VK_SUCCESS) return false;
@@ -105,6 +110,7 @@ bool MemoryAllocator::allocate(const VkMemoryRequirements& req, VkMemoryProperty
         if (pass == 1) break;
         Block nb;
         auto ai = vkStruct<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+        ai.pNext = allocNext;
         ai.allocationSize = kBlockSize;
         ai.memoryTypeIndex = uint32_t(type);
         if (vkAllocateMemory(device_, &ai, nullptr, &nb.memory) != VK_SUCCESS) return false;
@@ -231,6 +237,11 @@ VkBufferUsageFlags VulkanDevice::bufferUsage(BufferType t) const {
                                       VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
     if (t == BufferType::Indirect) u |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    // Ray tracing devices only: geometry buffers can feed BLAS builds by device address
+    // (GlobalGeometryPool pages are Storage buffers used as vertex AND index input).
+    if (rayTracing_ && (t == BufferType::Vertex || t == BufferType::Index || t == BufferType::Storage))
+        u |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+             VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
     return u;
 }
 

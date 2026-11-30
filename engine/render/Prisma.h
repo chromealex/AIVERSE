@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include "RenderDeviceLifetime.h"
+#include "RtDenoise.h"
 #include <map>
 #include <memory>
 #include <string>
@@ -33,6 +34,9 @@
 #include "Renderer3D.h"
 
 namespace aiverse::render {
+class RtReflectionPass;   // RtReflections.h (ray-traced reflections kernel)
+class RtDenoisePass;      // RtDenoise.h (reflection denoiser)
+struct RtFrameResources; // RtReflections.h
 
 struct PrismaStats {
     int passes = 0, effects = 0, width = 0, height = 0;
@@ -52,6 +56,22 @@ struct PrismaStats {
     bool temporalResolved = false, temporalJittered = false;
     bool externalUpscaled = false, spatialUpscaled = false;
     float jitterPixelX = 0, jitterPixelY = 0;
+    bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
+    // rayTracedReflections (RtReflections.h) this frame: traced = kernel dispatched + composite drawn.
+    bool rtReflections = false, rtHybrid = false, rtTemporal = false, rtSsrFallback = false;
+    int rtWidth = 0, rtHeight = 0;
+    uint32_t rtInstances = 0;
+    // Paths: effective bounces (authored, capped by the quality tier), samples per pixel, and the last
+    // measured (async aux readback, every 30 frames) mean ray segments per traced sample, rays per traced
+    // reflection pixel (x spp, x2 with shadow rays) and the share of reflection pixels that traced rays.
+    int rtBounces = 0, rtBouncesRequested = 0, rtSamplesPerPixel = 0;
+    float rtMeanPathLength = 0, rtRaysPerTracedPixel = 0, rtTracedShare = 0;
+    // Denoiser (RtDenoise.h): ran this frame, a-trous iterations used, dispatches, history reset this frame
+    // (first frame, camera cut / rotation jump, resize, failed frame), why it did not run.
+    bool rtDenoise = false, rtHistoryReset = false;
+    int rtDenoiseIterations = 0, rtDenoisePasses = 0;
+    std::string rtDenoiseReason;
+    std::string rtReason;             // why the effect did not run (empty when it ran)
 };
 
 // Per-frame, presentation-only environmental tint from a volume system.
@@ -441,6 +461,16 @@ public:
     // The authored "screenSpaceReflections" effect (enabled, intensity > 0) also tunes the forward SSR.
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override;
     bool temporalColorResolve() const override { return canonicalTemporalRequested(); }
+    // Shared surface G-buffer (SurfaceGBuffer.h): requested while an active screenSpaceReflections
+    // effect sets surfaceGBuffer = 1 on an HDR frame; then SSR takes normal/roughness/metallic from it
+    // (pixels without a model surface keep the depth-reconstructed normal).
+    bool wantsSurfaceGBuffer() const override;
+    void acceptSurfaceGBuffer(gfx::TextureHandle texture, int w, int h) override;
+    // rayTracedReflections: true only with an active effect, HDR and a device with ray tracing and
+    // bindless texture tables (otherwise the frame is exactly the one without the effect).
+    bool wantsRayTracedReflections() const override;
+    void acceptRayTracing(const RtFrameResources& frame) override;
+    void acceptSpecularGBuffer(gfx::TextureHandle weight, gfx::TextureHandle environment, int w, int h) override;
     bool hdrRequested() const;
     // Pure read-only requested/capability/last-frame diagnostic. No GPU
     // programs, textures, or temporal histories are allocated by this query.
@@ -562,7 +592,8 @@ private:
     };
     struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
-                kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kProgCount };
+                kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kSsrGbuffer,
+                kSsrHit, kRtTemporal, kRtComposite, kProgCount };
     struct DlssView {
         uint64_t jitterSequence = 0;
         float jitterPixelsX = 0, jitterPixelsY = 0;
@@ -630,6 +661,34 @@ private:
     gfx::BufferHandle triangle_;
     gfx::TextureHandle black_;
     gfx::TextureHandle sceneDepthForMotion_;
+    gfx::TextureHandle surfaceGBuffer_;   // borrowed for this frame only (Renderer3D owns it)
+    int surfaceGBufferW_ = 0, surfaceGBufferH_ = 0;
+    // RT reflections: frame resources / specular G-buffer borrowed for this frame (Renderer3D owns them),
+    // the kernel and the per-view images + history (keyed by view id like the temporal resolve).
+    std::shared_ptr<RtFrameResources> rtFrame_;
+    gfx::TextureHandle specularWeight_, specularEnvironment_;
+    int specularW_ = 0, specularH_ = 0;
+    std::shared_ptr<RtReflectionPass> rtPass_;
+    struct RtView {
+        gfx::TextureHandle reflection, aux, history[2];
+        int width = 0, height = 0, current = 0;
+        bool valid = false;
+        mat4 previousViewProj, previousInvViewProj;
+        float3 previousCameraPos{}, previousForward{};
+        uint32_t frame = 0;
+        RtDenoiseImages denoise;      // denoiser history + scratch (RtDenoise.h), allocated only while it runs
+        bool denoiseValid = false;    // the denoiser history holds the previous frame of this view
+    };
+    std::shared_ptr<RtDenoisePass> rtDenoise_;
+    std::map<uint64_t, RtView> rtViews_;
+    struct RtPathStats {
+        bool pending = false, measured = false;
+        uint32_t frames = 0;
+        float meanPathLength = 0, raysPerTracedPixel = 0, tracedShare = 0;
+    };
+    std::shared_ptr<RtPathStats> rtPathStats_;
+    bool rtFrameFresh_ = false;   // acceptRayTracing since the last resolve
+    void releaseRtView(RtView& v);
     gfx::ShaderHandle shaders_[kProgCount];
     gfx::PipelineHandle pipes_[kProgCount];
     bool failed_[kProgCount] = {};

@@ -1,6 +1,7 @@
 // Metal backend (macOS, iOS). Compiled as Objective-C++ with ARC (-fobjc-arc).
 #include "../Gfx.h"
 #include "../ColorSpace.h"
+#include "../RayTracing.h"
 #include "MetalShaderAssets.h"
 
 #import <Metal/Metal.h>
@@ -20,6 +21,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace aiverse::gfx {
@@ -94,6 +96,9 @@ struct MTTexture {
     bool storage = false;
 };
 struct MTTextureView { id<MTLTexture> tex; uint32_t parentId = 0; };
+// Bindless sampled-texture table (RT materials): a tier-2 argument buffer of MTLResourceID entries
+// (Metal 3 layout of array<texture2d<float>, N>), plus the textures to declare with useResource.
+struct MTTextureTable { id<MTLBuffer> buffer; std::vector<id<MTLTexture>> textures; uint32_t capacity = 0; };
 struct MTShader { id<MTLFunction> vs; id<MTLFunction> fs; std::string source; bool linear = false; };
 struct MTShaderCompilation { MTShader value; std::string error; std::atomic<bool> done{false}; };
 struct MTPipeline { id<MTLRenderPipelineState> state; id<MTLRenderPipelineState> icbPbrState; id<MTLArgumentEncoder> icbPbrEncoder; id<MTLDepthStencilState> depth; PipelineDesc desc; PipelineHandle hdr; ShaderHandle hdrShader; bool hdrFailed = false; bool icbDynamicGi = false; Device::ShaderJob hdrShaderJob; Device::PipelineJob hdrPipelineJob; };
@@ -109,6 +114,8 @@ MTLVertexFormat toMTL(VertexFormat f) {
     return MTLVertexFormatFloat3;
 }
 
+#include "MetalRayTracing.h"   // BLAS/TLAS, compaction, refit (uses Pool above)
+
 class MetalDevice final : public Device {
 public:
     explicit MetalDevice(CAMetalLayer* layer) : layer_(layer) {
@@ -123,6 +130,71 @@ public:
         info_.renderTargetFlipY = true;
         info_.name = std::string("Metal ") + device_.name.UTF8String;
         shaderAssets_=std::make_unique<MetalShaderAssets>(device_);
+        rayTracing_.init(device_, info_);   // DeviceInfo::rayTracing / rayTracingHardware
+    }
+
+    // ---- ray tracing (MetalRayTracing.h; verify on a Mac) ----
+    bool rayTracingEncodable() const { return rayTracing_.supported() && cmd_ && !enc_ && !compute_ && !gpuIcbEncoder_; }
+    AccelerationStructureHandle createBottomLevelAccel(const BottomLevelAccelDesc& desc) override {
+        if (!rayTracingEncodable()) { error_ = "Metal: BLAS builds need a frame, outside encoders, on a ray tracing device"; return {}; }
+        rayTracing_.collect(gpuCompletedFence());
+        return rayTracing_.createBottomLevel(cmd_, frame_, desc, rayTracingBuffers(), error_);
+    }
+    bool refitBottomLevelAccel(AccelerationStructureHandle blas, const BottomLevelAccelDesc& desc) override {
+        if (!rayTracingEncodable()) { error_ = "Metal: BLAS refit needs a frame, outside encoders"; return false; }
+        rayTracing_.collect(gpuCompletedFence());
+        return rayTracing_.refitBottomLevel(cmd_, frame_, blas, desc, rayTracingBuffers(), error_);
+    }
+    MetalRayTracing::BufferResolver rayTracingBuffers() {
+        return [this](BufferHandle h, size_t& size, bool& immutable) -> id<MTLBuffer> {
+            auto* b = buffers_.get(h.id);
+            if (!b) return nil;
+            size = b->size;
+            immutable = !b->snapshot;   // snapshot (indirect) buffers are not geometry
+            return current(*b);         // Dynamic: the copy this frame's draws read
+        };
+    }
+    AccelerationStructureHandle createTopLevelAccel(const TopLevelAccelDesc& desc) override {
+        return rayTracing_.createTopLevel(desc, error_);
+    }
+    bool buildTopLevelAccel(AccelerationStructureHandle tlas, const AccelInstance* instances,
+                            uint32_t count, bool refit) override {
+        if (!rayTracingEncodable()) { error_ = "Metal: TLAS builds need a frame, outside encoders"; return false; }
+        rayTracing_.collect(gpuCompletedFence());
+        return rayTracing_.buildTopLevel(cmd_, frame_, gpuCompletedFence(), tlas, instances, count, refit, error_);
+    }
+    bool compactBottomLevelAccel(AccelerationStructureHandle blas) override {
+        if (!rayTracingEncodable()) return false;
+        return rayTracing_.compact(cmd_, frame_, gpuCompletedFence(), blas);
+    }
+    void destroyAccel(AccelerationStructureHandle h) override {
+        // Objects stay retained until the frame encoding now (or the last one) completed.
+        rayTracing_.destroy(h, frame_);
+    }
+    bool accelInfo(AccelerationStructureHandle h, AccelStructureInfo& out) const override {
+        return rayTracing_.info(h, gpuCompletedFence(), out);
+    }
+    RayTracingStats rayTracingStats() const override { return rayTracing_.stats(); }
+    bool bindComputeAccel(int slot, AccelerationStructureHandle tlas) override {
+        return rayTracing_.bind(compute_, slot, tlas);
+    }
+    uint64_t bufferDeviceAddress(BufferHandle h) override {
+        if (@available(macOS 13.0, iOS 16.0, *)) {
+            auto* b = buffers_.get(h.id);
+            if (!b) return 0;
+            id<MTLBuffer> buffer = current(*b);   // Dynamic: the copy this frame reads
+            return buffer ? uint64_t(buffer.gpuAddress) : 0;
+        }
+        return 0;
+    }
+    bool useComputeBuffers(const BufferHandle* handles, uint32_t count) override {
+        if (!compute_ || (count && !handles)) return false;
+        for (uint32_t i = 0; i < count; ++i) {
+            auto* b = buffers_.get(handles[i].id);
+            if (!b) continue;
+            if (id<MTLBuffer> buffer = current(*b)) [compute_ useResource:buffer usage:MTLResourceUsageRead];
+        }
+        return true;
     }
 
     const DeviceInfo& info() const override { return info_; }
@@ -648,13 +720,83 @@ public:
         if(!fn){error_="compute entry cs_main is missing";return {};}
         id<MTLComputePipelineState> state=[device_ newComputePipelineStateWithFunction:fn error:&err];
         if (!state || state.maxTotalThreadsPerThreadgroup<64) { error_=err ? err.localizedDescription.UTF8String : "compute group size unsupported";return {}; }
-        return {computes_.add(state)};
+        if (d.textureTableCapacity && (!textureTableCaps().supported || d.textureTableCapacity > kMetalTableTextures)) {
+            error_="Metal: compute texture table needs tier-2 argument buffers";return {};
+        }
+        const ComputeHandle handle{computes_.add(state)};
+        if (d.textureTableCapacity) computeTableCapacity_[handle.id]=d.textureTableCapacity;
+        return handle;
     }
-    void destroyCompute(ComputeHandle h) override { computes_.remove(h.id); }
+    void destroyCompute(ComputeHandle h) override { computeTableCapacity_.erase(h.id); computes_.remove(h.id); }
+    // ---- Bindless texture tables (RT materials). Tier 2 + Metal 3 resource IDs: the shader reads
+    // `constant AiverseTextureTable& [[buffer(10)]]`; every live entry is declared with useResource.
+    static constexpr uint32_t kMetalTableTextures = 16384;
+    TextureTableCaps textureTableCaps() const override {
+        TextureTableCaps caps;
+        if (device_.argumentBuffersSupport < MTLArgumentBuffersTier2) {
+            caps.reason = "Metal argument buffers tier 2 unavailable"; return caps;
+        }
+        if (@available(macOS 13.0, iOS 16.0, *)) {
+            caps.supported = true; caps.maxTextures = kMetalTableTextures; caps.reason = "";
+        } else caps.reason = "Metal resource IDs need macOS 13 / iOS 16";
+        return caps;
+    }
+    TextureTableHandle createTextureTable(uint32_t capacity, const char* label) override {
+        const auto caps = textureTableCaps();
+        if (!caps.supported || !capacity || capacity > caps.maxTextures) {
+            error_ = caps.supported ? "Metal: texture table capacity exceeds limit" : caps.reason; return {};
+        }
+        MTTextureTable table;
+        table.capacity = capacity;
+        table.textures.resize(capacity);
+        if (@available(macOS 13.0, iOS 16.0, *)) {
+            table.buffer = [device_ newBufferWithLength:NSUInteger(capacity) * sizeof(MTLResourceID)
+                                                options:MTLResourceStorageModeShared];
+        }
+        if (!table.buffer) { error_ = "Metal: texture table buffer allocation failed"; return {}; }
+        std::memset(table.buffer.contents, 0, table.buffer.length);
+        if (label) table.buffer.label = [NSString stringWithUTF8String:label];
+        return {textureTables_.add(std::move(table))};
+    }
+    bool writeTextureTable(TextureTableHandle h, uint32_t first, const TextureHandle* textures, uint32_t count) override {
+        auto* table = textureTables_.get(h.id);
+        if (!table || (count && !textures) || first > table->capacity || count > table->capacity - first) {
+            error_ = "Metal: invalid texture table write"; return false;
+        }
+        if (@available(macOS 13.0, iOS 16.0, *)) {
+            auto* ids = static_cast<MTLResourceID*>(table->buffer.contents);
+            for (uint32_t i = 0; i < count; ++i) {
+                const MTTexture* t = textures[i].valid() ? textures_.get(textures[i].id) : nullptr;
+                if (textures[i].valid() && (!t || !t->tex || t->tex.textureType != MTLTextureType2D)) {
+                    error_ = "Metal: texture table entries must be 2D textures"; return false;
+                }
+                table->textures[first + i] = t ? t->tex : nil;
+                ids[first + i] = t ? t->tex.gpuResourceID : MTLResourceID{};
+            }
+            return true;
+        }
+        return false;
+    }
+    void destroyTextureTable(TextureTableHandle h) override {
+        if (boundComputeTable_ == h.id) boundComputeTable_ = 0;
+        textureTables_.remove(h.id);   // command buffers retain the bound buffer and used textures
+    }
+    bool bindComputeTextureTable(TextureTableHandle h) override {
+        auto* table = textureTables_.get(h.id);
+        const auto capacity = computeTableCapacity_.find(activeComputeId_);
+        if (!compute_ || !table || capacity == computeTableCapacity_.end() || capacity->second != table->capacity) {
+            error_ = "Metal: texture table requires an active compute pipeline with the same capacity"; return false;
+        }
+        [compute_ setBuffer:table->buffer offset:0 atIndex:NSUInteger(kTextureTableMetalBufferSlot)];
+        for (id<MTLTexture> t : table->textures) if (t) [compute_ useResource:t usage:MTLResourceUsageRead];
+        boundComputeTable_ = h.id;
+        return true;
+    }
     bool beginCompute(ComputeHandle h) override {
         computeDispatchSucceeded_=false;
         auto* state=computes_.get(h.id);
         if (!cmd_ || enc_ || compute_ || gpuIcbEncoder_ || !state) return false;
+        activeComputeId_=h.id;boundComputeTable_=0;
         compute_=[cmd_ computeCommandEncoder];[compute_ setComputePipelineState:*state];return compute_!=nil;
     }
     void setComputeBuffer(int slot,BufferHandle h) override {
@@ -684,6 +826,9 @@ public:
     void dispatch(uint32_t x,uint32_t y) override {
         computeDispatchSucceeded_=false;
         if (!compute_ || !x || !y) return;
+        if (computeTableCapacity_.count(activeComputeId_) && !boundComputeTable_) {
+            error_="Metal: compute pipeline declares a texture table but none is bound";return;
+        }
         [compute_ dispatchThreadgroups:MTLSizeMake((x+63)/64,y,1) threadsPerThreadgroup:MTLSizeMake(64,1,1)];
         if (@available(macOS 10.14, iOS 12.0, *)) [compute_ memoryBarrierWithScope:MTLBarrierScopeBuffers|MTLBarrierScopeTextures];
         computeDispatchSucceeded_=true;
@@ -703,7 +848,7 @@ public:
         computeDispatchSucceeded_=true;return true;
     }
     bool computeDispatchSucceeded() const override { return computeDispatchSucceeded_; }
-    void endCompute() override { if(compute_){[compute_ endEncoding];compute_=nil;} }
+    void endCompute() override { activeComputeId_=0;boundComputeTable_=0;if(compute_){[compute_ endEncoding];compute_=nil;} }
     bool readBuffer(BufferHandle h,void* data,size_t size) override {
         auto* b=buffers_.get(h.id);if(cmd_||!b||!data||!size||size>b->size)return false;
         GpuTransferReservation charge(transientGpuBudget(),size);if(!charge)return false;
@@ -1687,6 +1832,9 @@ public:
             pipeline.desc.depthOnly || shaderAssets_->strict() ||
             device_.argumentBuffersSupport < MTLArgumentBuffersTier2) return;
         const auto& src = shader->source;
+        // Surface G-buffer MRT model permutation (SurfaceGBuffer.h): conventional draws only.
+        if (pipeline.desc.colorAttachmentCount > 1 ||
+            src.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos) return;
         if(src.find("#define DYNAMIC_GI 1")!=std::string::npos &&
            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos) return;
         if (src.find("#define AIVERSE_MODEL_SSR 1") == std::string::npos ||
@@ -4004,8 +4152,12 @@ private:
     uint64_t lastCommittedGpuFrame_ = 0;
     id<MTLRenderCommandEncoder> enc_;
     id<MTLComputeCommandEncoder> compute_;
+    MetalRayTracing rayTracing_;
     bool computeDispatchSucceeded_=false;
     Pool<id<MTLComputePipelineState>> computes_;
+    Pool<MTTextureTable> textureTables_;
+    std::unordered_map<uint32_t,uint32_t> computeTableCapacity_;   // compute id -> declared table capacity
+    uint32_t activeComputeId_=0, boundComputeTable_=0;
     std::shared_ptr<std::atomic<bool>> gpuHealthy_=std::make_shared<std::atomic<bool>>(true);
     std::shared_ptr<std::atomic<double>> gpuMs_=std::make_shared<std::atomic<double>>(0);
     // Shared with the completion callback: never capture a destroyed device.
