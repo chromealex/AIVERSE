@@ -502,6 +502,7 @@ def build(with_strata=True):
     scuff, walkway = mt.scuff_decal(), mt.walkway_decal()        # wear lives in decals, placed where people walk
     grass_tex, paving, paving_n = mt.ground_tiles()
     roof_tex = mt.roof_deck()                                   # dry roof concrete with a few rain puddles
+    veneer = mt.wood_veneer()                                   # teak veneer leaves for the wood-panelled wall (own RNG)
     # Light wear on handled things only: bench tops (few marks, clustered), brushed steel rail.
     apply_wear(wood[0], wood[1], wood[2], seed=12, count=45, rough_add=0.2, light=0.08, depth=2, dents=8, length=(0.01, 0.08), width=(0.6, 1.2))
     apply_wear(None, brush[0], brush[1], seed=13, count=120, rough_add=0.15, depth=1.5, length=(0.01, 0.08), width=(0.6, 1.0))
@@ -533,6 +534,7 @@ def build(with_strata=True):
             "led": lambda: s.mat("LedStrip", (0.9, 0.9, 0.9), 0, 1, emissive=[1.0, 0.96, 0.9], strength=8),
             "railglass": lambda: s.mat("RailingGlass", (0.1, 0.16, 0.16), 0, 0.02, alpha=0.14, blend=True),
             "dark": lambda: s.mat("Charcoal", (0.05, 0.05, 0.055), 0, 0.7),
+            "veneer": lambda: s.mat("TeakVeneer", (1, 1, 1), 0, 1, albedo=veneer[0], ormt=veneer[1], normal=veneer[2], nscale=1.0, occlusion=True),
             "wood": lambda: s.mat("Walnut", (1, 1, 1), 0, 1, albedo=wood[0], ormt=wood[1], normal=wood[2], nscale=0.8),
             "steel": lambda: s.mat("BrushedSteel", (0.78, 0.78, 0.79), 1, 1, ormt=brush[0], normal=brush[1], nscale=0.6),
             "chrome": lambda: s.mat("Chrome", (0.95, 0.95, 0.95), 1, 1, ormt=worn_chrome),
@@ -652,6 +654,35 @@ def build(with_strata=True):
         # Panel normal +Z rotated by yaw a -> (sin a, 0, cos a); face the atrium axis: -(cos t, sin t).
         return math.degrees(math.atan2(-math.cos(theta), -math.sin(theta)))
 
+    def veneer_wall(th, fy, ua, ub, v_wall, gap=0.006, thick=0.025, leaves=4):
+        """Floor-to-ceiling teak leaves (0.6 m) on the hall wall at local v = v_wall, with shadow gaps
+        (owner reference 2026-11-30). Each leaf maps one whole leaf of the veneer texture (no vertical
+        repeat); neighbours take different leaves, every other one mirrored like a slip-matched set."""
+        m = Tris(); pw = mt.VENEER_PANEL_W; hgt = ROOM_H - 0.012
+        n = int((ub - ua) // pw); u0 = (ua + ub) / 2 + n * pw / 2      # centred run, leaf 0 at the high-u end
+        vf = v_wall - 0.004 - thick                                       # front face; the room is at v < vf
+        P = lambda u, y, v: to_world(u, fy + y, v, th)
+        N = lambda nu, nv: to_world(nu, 0, nv, th)
+        def face(pts, nrm, uv):
+            a, b, c = (np.array(q) for q in pts[:3])
+            if float(np.dot(np.cross(b - a, c - a), nrm)) < 0:
+                pts, uv = pts[::-1], uv[::-1]
+            m.quad(*pts, nrm, uv)
+        for i in range(n):
+            hi, lo = u0 - i * pw - gap / 2, u0 - (i + 1) * pw + gap / 2
+            leaf = (i * 3) % leaves; s0, s1 = leaf / leaves, (leaf + 1) / leaves
+            if i % 2: s0, s1 = s1, s0                                      # mirrored leaf
+            y0, y1 = 0.006, hgt
+            # Viewer faces +v: their right is -u, so texture u runs from the high-u edge to the low-u one.
+            face([P(hi, y0, vf), P(lo, y0, vf), P(lo, y1, vf), P(hi, y1, vf)], N(0, -1),
+                 ((s0, 1), (s1, 1), (s1, 0), (s0, 0)))
+            e = (s0, 0), (s0 + 0.0005, 0), (s0 + 0.0005, 1), (s0, 1)       # edges: a thin strip of the leaf
+            for uu, nu in ((hi, 1), (lo, -1)):
+                face([P(uu, y0, vf), P(uu, y0, v_wall), P(uu, y1, v_wall), P(uu, y1, vf)], N(nu, 0), e)
+            face([P(hi, y1, vf), P(lo, y1, vf), P(lo, y1, v_wall), P(hi, y1, v_wall)], [0, 1, 0], e)
+            face([P(hi, y0, vf), P(lo, y0, vf), P(lo, y0, v_wall), P(hi, y0, v_wall)], [0, -1, 0], e)
+        return m
+
     room_marks = []                       # (room, first light, first arch object, first detail object)
     for name, th, fy in HALLS:
         room_marks.append((name, len(lights), len(arch.objects), len(detail.objects)))
@@ -678,8 +709,12 @@ def build(with_strata=True):
             for side in (-1, 1):
                 if (k + (side > 0)) % 2 and k != 2:
                     continue                                           # staggered, not mirrored
+                if name == "materials" and side > 0:
+                    continue                                           # that wall is wood-panelled
                 arch.add(f"Hall_{name}_WallLed{k}{side}", box(0.04, y1 - y0, 0.02), M(arch, "led"),
                          to_world(u, fy + (y0 + y1) / 2, side * (ROOM_V - 0.012), th), yaw)
+        if name == "materials":
+            arch.add("Hall_materials_WoodWall", veneer_wall(th, fy, ROOM_U0 + 0.4, u1 - 0.4, ROOM_V), M(arch, "veneer"))
         if name not in ("light", "gi"):
             for v in (-1, 1):
                 lights.append(dict(position=to_world(17.0, fy + 2.0, v * (ROOM_V - 0.5), th), color=[1.0, 0.95, 0.88], radius=6.5, intensity=2.4))
@@ -700,6 +735,8 @@ def build(with_strata=True):
             lights += [dict(position=W(15.2, 3.3, 0), color=[1.0, 0.86, 0.7], radius=9, intensity=4.0),
                        dict(position=W(13.0, 0.45, 0.2), color=[0.15, 0.85, 1.0], radius=2.6, intensity=1.2)]
             cameras.append(dict(name="Hall1-Materials", eye=W(12.2, 1.6, 3.8), target=W(17.0, 0.9, -0.6), fovYDegrees=50))
+            extra_cameras.append(dict(name="Hall1-WoodWall", eye=W(13.2, 1.6, -2.8), target=W(17.6, 1.6, 5.4), fovYDegrees=55))
+            extra_cameras.append(dict(name="Hall1-WoodClose", eye=W(16.9, 1.5, 4.55), target=W(17.4, 1.45, 5.5), fovYDegrees=50))
 
         if name == "light":
             for i in range(3):
