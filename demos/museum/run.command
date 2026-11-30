@@ -68,7 +68,10 @@ elif [ "$SRC/tools/renderbench/museum_showcase.py" -nt "$SCENE/scene.json" ]; th
 fi
 
 echo "--- building aiverse_renderbench and aiverse_terraweave_vegetation"
-GEN=(); command -v ninja >/dev/null && GEN=(-G Ninja)
+# Ninja when installed (Homebrew's is often not in the PATH of a .command); an existing tree keeps its
+# generator. ccache / sccache are picked up by CMake itself (AIVERSE_COMPILER_CACHE).
+NINJA="$(command -v ninja 2>/dev/null || ls /opt/homebrew/bin/ninja /usr/local/bin/ninja 2>/dev/null | head -1)"
+GEN=(); [ -n "$NINJA" ] && [ ! -f "$BUILD/CMakeCache.txt" ] && GEN=(-G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA")
 # AIVERSE_ENABLE_PHYSICS: Box3D character controller for --walk (optional engine module, off by default).
 # AIVERSE_BUILD_AUTOLOD: the meshoptimizer worker aiverse_lod_simplify for the LOD gallery (hall 5).
 if [ ! -f "$BUILD/CMakeCache.txt" ] || ! grep -q '^AIVERSE_ENABLE_PHYSICS:BOOL=ON' "$BUILD/CMakeCache.txt" \
@@ -99,30 +102,55 @@ fi
 # Put the exported tree and grass into scene.json; walk.timeOfDay and the walk-bar font.
 "$PY" "$SRC/tools/renderbench/museum_terra.py" "$SCENE" "$SRC"
 
-run_cam() { AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/scene.json" --profile full "$@"; }
+# AIVERSE_STRATA_COOK_REFRESH=1: a STRATA source whose cook is missing or stale (the log says which key
+# field changed) is built once on the streaming worker and its cook rewritten into scene/strata/cooked,
+# so the next run reads it. Every run uses the same cook key (geometry + builder version only).
+run_cam() { AIVERSE_STRATA_COOK_REFRESH=1 AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/scene.json" --profile full "$@"; }
 # Eye adaptation (postfx autoExposure) meters only with this flag; stills keep the fixed exposure.
 # Temporal resolve without the legacy scene jitter: measured 3-5x less frame-to-frame flicker on Metal.
 run_live() { AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1} AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam "$@"; }
+# One line per run: how STRATA's hall loaded (cooked loaded / missing / stale, rebuilt, worker and
+# owner-thread times) from the renderbench report.
+strata_line() {
+  "$PY" - "$1" <<'PY' 2>/dev/null || true
+import json, sys
+r = json.load(open(sys.argv[1]))
+s = (r.get("streaming") or {}).get("strata") or r.get("geometrySceneStrata")
+if not s: sys.exit(0)
+cells = [c for c in (r.get("streaming") or {}).get("cells", []) if c.get("strata")]
+load = f" resident in {cells[0]['lastLoadMs'] / 1000:.2f} s" if cells else ""
+print(f"STRATA load:{load} | cooked {s['loaded']} loaded, {s['missing']} missing, {s['stale']} stale, {s['rejected']} rejected,"
+      f" {s['rebuilt']} rebuilt, {s['written']} written | worker {s['workerStageMs'] / 1000:.2f} s (read {s['cookedLoadMs'] / 1000:.2f} s,"
+      f" build {s['buildMs'] / 1000:.1f} s) | owner {s['ownerLoadMs'] / 1000:.2f} s (source upload {s['sourceUploadMs'] / 1000:.2f} s,"
+      f" STRATA upload {s['portableStageMs'] / 1000:.2f} s)")
+for e in s.get("sources", []):
+    if e.get("status") != "loaded":
+        print(f"  STRATA {e['source']}: {e['status']}: {e.get('reason', '')} (build {e['buildMs'] / 1000:.1f} s){' -> cook rewritten' if e.get('written') else ''}")
+PY
+}
 # STRATA builds its cluster hierarchy on first load (minutes for ~1.4 M triangles): cook it once
 # into scene/strata/cooked (strata.json "cooked"), later loads read it in well under a second.
-if [ -f "$SCENE/strata.json" ] && [ ! -d "$SCENE/strata/cooked" ]; then
-  echo "--- STRATA: cooking the cluster hierarchy once (a few minutes)"
-  mkdir -p "$SCENE/strata/cooked.tmp"
-  AIVERSE_STRATA_COOK_OUT="$SCENE/strata/cooked.tmp" run_cam --camera 0 --warmup 2 --samples 1 --output "$CAP/cook.json"
-  echo "exit $? cook"; mv "$SCENE/strata/cooked.tmp" "$SCENE/strata/cooked"; ls -la "$SCENE/strata/cooked"
+# A cook pass is an ordinary run with AIVERSE_STRATA_COOK_REFRESH=1 (run_cam): it writes the cook of
+# every source it had to build straight into scene/strata/cooked (atomic per file, no rename step).
+if [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]; then
+  echo "--- STRATA: cooking the cluster hierarchy (only missing or stale sources; a few minutes)"
+  if [ -d "$SCENE/strata/cooked.tmp" ]; then   # an interrupted cook of the old two-step flow
+    mkdir -p "$SCENE/strata/cooked"; mv "$SCENE/strata/cooked.tmp"/strata-*.stratack "$SCENE/strata/cooked/" 2>/dev/null; rmdir "$SCENE/strata/cooked.tmp" 2>/dev/null
+  fi
+  if [ -d "$SCENE/strata/cooked/cooked.tmp" ]; then   # old flow: mv into an existing folder nested the cook
+    mv "$SCENE/strata/cooked/cooked.tmp"/strata-*.stratack "$SCENE/strata/cooked/" 2>/dev/null; rmdir "$SCENE/strata/cooked/cooked.tmp" 2>/dev/null
+  fi
+  mkdir -p "$SCENE/strata/cooked"
+  run_cam --camera 0 --warmup 2 --samples 1 --output "$CAP/cook.json"
+  echo "exit $? cook"; strata_line "$CAP/cook.json"; ls -la "$SCENE/strata/cooked"
   touch "$SCENE/strata/cooked/.lod-gallery"
-elif [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]; then
-  # Older cook without the LOD gallery statue: cooked sources load, the missing one is built and added.
-  echo "--- STRATA: adding the LOD gallery statue to the cook"
-  AIVERSE_STRATA_COOK_OUT="$SCENE/strata/cooked" run_cam --camera 0 --warmup 2 --samples 1 --output "$CAP/cook-lod.json"
-  echo "exit $? cook-lod"; touch "$SCENE/strata/cooked/.lod-gallery"
 fi
 if [ "$MODE" = all ] || [ "$MODE" = stills ] || [ "$MODE" = verify ]; then
   n=$("$PY" -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
   for ((i=0;i<n;i++)); do
     echo "--- camera $i"
     run_cam --camera "$i" --warmup 300 --samples 30 --output "$CAP/camera-$i.json" --capture "$CAP/camera-$i.ppm"
-    echo "exit $? camera $i"
+    echo "exit $? camera $i"; strata_line "$CAP/camera-$i.json"
     mkdir -p "$HERE/captures"; sips -s format png "$CAP/camera-$i.ppm" --out "$HERE/captures/camera-$i.png" >/dev/null 2>&1; cp "$CAP/camera-$i.json" "$HERE/captures/" 2>/dev/null
   done
   mkdir -p "$HERE/captures"
@@ -184,6 +212,6 @@ fi
 if [ "$MODE" = all ] || [ "$MODE" = walk ]; then
   echo "--- walk: click the window to capture the mouse; Esc releases it, Esc again quits"
   run_live --walk --warmup 60 --samples 30 --output "$CAP/walk.json"
-  echo "exit $? walk"
+  echo "exit $? walk"; strata_line "$CAP/walk.json"
 fi
 echo "=== finished $(date)"

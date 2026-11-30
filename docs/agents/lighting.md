@@ -181,3 +181,12 @@ box projection, weights, front-to-back blend, per-frame selection, uniform packi
   halos; camera-space dynamic light maps outside the main view. Handoff:
   `docs/handoffs/museum-probes-2026-11-29.md`.
 
+## Night sky in PhysicalSky (2026-11-30)
+
+Stars, Milky Way, airglow, twilight and a phased moon live in the PRISMA PhysicalSky
+pass (`engine/render/PhysicalSkyShaders.h`, settings in `PhysicalSky.h`), driven only by
+the main sun direction. Do not add another star dome, skybox or moon pass; extend this one.
+The CPU helper `evaluatePhysicalSkyCelestial` is the single source of the sky frame and
+moon direction for shader uniforms and hosts. Latest handoff:
+docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
+

@@ -1,0 +1,24 @@
+{
+  "postfx": {
+    "hdr": "on",
+    "physicalSky": {
+      "enabled": true,
+      "clouds": true,
+      "coverage": 0.35,
+      "stars": true,
+      "starBrightness": 1,
+      "starDensity": 1,
+      "twinkle": 1,
+      "milkyWay": 1.2,
+      "nightGlow": 1,
+      "latitude": 45,
+      "north": 0,
+      "starRotation": 90,
+      "moon": true,
+      "moonPhase": 0.4,
+      "moonSize": 2.5,
+      "moonBrightness": 1,
+      "moonTilt": 5
+    }
+  }
+}

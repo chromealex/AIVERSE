@@ -17,7 +17,55 @@ struct PhysicalSkySettings {
     float cloudBase=1500, cloudThickness=1500, cloudScale=2400;
     float coverage=.45f, extinction=.003f, anisotropy=.65f;
     float windX=12, windZ=4, haze=.00001f, rayDistance=8000;
+    // Night sky: procedural stars, Milky Way, airglow and a phased moon. Celestial motion
+    // follows the main sun (hour angle around the pole), so any day/night driver moves them.
+    bool stars=true, moon=true;
+    float starBrightness=1, starDensity=1, twinkle=1, milkyWay=1, nightGlow=1;
+    float latitude=45, north=0, starRotation=0;          // degrees; north: azimuth of north from +Z towards +X
+    float moonPhase=.4f, moonSize=2.5f, moonBrightness=1, moonTilt=5; // phase 0 new .. .5 full .. 1 new
 };
+// CPU evaluation shared by the shader uniforms, hosts (moon as a night key light) and tests.
+struct PhysicalSkyCelestial {
+    float3 pole{0,1,0};          // celestial north pole, world space
+    float3 axisX{1,0,0},axisY{0,0,1}; // world -> celestial frame rows together with pole (rotates with sidereal time)
+    float3 moonDir{0,1,0};       // unit direction to the moon
+    float moonIllumination=0;    // lit fraction of the disk, 0..1
+    float moonRadius=.0072f;     // angular radius in radians
+};
+inline float3 physicalSkyRotate(float3 v,float3 axis,float angle) {
+    const float c=std::cos(angle),s=std::sin(angle);
+    return v*c+cross(axis,v)*s+axis*(dot(axis,v)*(1-c));
+}
+inline PhysicalSkyCelestial evaluatePhysicalSkyCelestial(const PhysicalSkySettings& s,float3 sunDir) {
+    constexpr float deg=3.14159265f/180.f;
+    PhysicalSkyCelestial c;
+    const float az=s.north*deg,lat=std::clamp(s.latitude,-89.9f,89.9f)*deg;
+    const float3 up{0,1,0},northDir{std::sin(az),0,std::cos(az)};
+    c.pole=normalize(northDir*std::cos(lat)+up*std::sin(lat));
+    // Meridian reference: the zenith projected onto the celestial equator plane.
+    const float3 meridian=normalize(up-c.pole*dot(up,c.pole));
+    // Right-handed, Y up: north x up = east. Positive rotation about the pole points east;
+    // the sky turns west, i.e. negative rotation, as the hour angle grows.
+    const float3 east=cross(c.pole,meridian);
+    const float sunLen=length(sunDir);
+    const float3 sun=sunLen>1e-6f&&std::isfinite(sunLen)?sunDir*(1/sunLen):float3{0,1,0};
+    const float hourAngle=std::atan2(-dot(sun,east),dot(sun,meridian)); // west positive
+    // Stars turn with the sun; starRotation adds the seasonal (sidereal) offset.
+    const float spin=hourAngle+s.starRotation*deg;
+    c.axisX=physicalSkyRotate(meridian,c.pole,-spin);
+    c.axisY=physicalSkyRotate(east,c.pole,-spin);
+    // Moon: on the great circle through the sun towards the east (a full moon is opposite the sun,
+    // with the opposite declination), tilted off that circle like the lunar orbit off the ecliptic.
+    const float phase=s.moonPhase-std::floor(s.moonPhase),elongation=phase*6.2831853f;
+    float3 axis=c.pole-sun*dot(c.pole,sun);
+    axis=length(axis)>1e-4f?normalize(axis):meridian;
+    float3 moon=physicalSkyRotate(sun,axis,elongation); // waxing: east of the sun, sets after it
+    moon=physicalSkyRotate(moon,sun,s.moonTilt*deg);
+    c.moonDir=normalize(moon);
+    c.moonIllumination=.5f*(1-std::cos(elongation));
+    c.moonRadius=.0045f*s.moonSize;
+    return c;
+}
 struct PhysicalSkyBudget { int atmosphereSteps, cloudSteps, lightSteps, raySteps; };
 inline PhysicalSkyBudget physicalSkyBudget(int quality) {
     if(quality<=0)return {};
@@ -38,6 +86,11 @@ inline PhysicalSkySettings sanitizePhysicalSky(PhysicalSkySettings s) {
     SKY_LIMIT(extinction,0.f,.1f); SKY_LIMIT(anisotropy,-.9f,.9f);
     SKY_LIMIT(windX,-200.f,200.f); SKY_LIMIT(windZ,-200.f,200.f);
     SKY_LIMIT(haze,0.f,.002f); SKY_LIMIT(rayDistance,1.f,50000.f);
+    SKY_LIMIT(starBrightness,0.f,20.f); SKY_LIMIT(starDensity,0.f,4.f); SKY_LIMIT(twinkle,0.f,4.f);
+    SKY_LIMIT(milkyWay,0.f,8.f); SKY_LIMIT(nightGlow,0.f,10.f);
+    SKY_LIMIT(latitude,-90.f,90.f); SKY_LIMIT(north,-360.f,360.f); SKY_LIMIT(starRotation,-360.f,360.f);
+    SKY_LIMIT(moonPhase,0.f,1.f); SKY_LIMIT(moonSize,.2f,8.f); SKY_LIMIT(moonBrightness,0.f,20.f);
+    SKY_LIMIT(moonTilt,-30.f,30.f);
 #undef SKY_LIMIT
     return s;
 }
@@ -53,13 +106,16 @@ inline PhysicalSkySettings parsePhysicalSky(const Json& game,const Json& map,
         for(const auto& [key,value]:j.members()) {
             bool known=false;
 #define SKY_BOOL(field) if(key==#field){known=true;if(value.type()==Json::Type::Bool)s.field=value.boolean();else if(issues)issues->push_back("physicalSky."+key+": expected boolean");}
-            SKY_BOOL(enabled) SKY_BOOL(clouds) SKY_BOOL(godRays)
+            SKY_BOOL(enabled) SKY_BOOL(clouds) SKY_BOOL(godRays) SKY_BOOL(stars) SKY_BOOL(moon)
 #undef SKY_BOOL
 #define SKY_FLOAT(field) if(key==#field){known=true;if(value.isNumber())s.field=float(value.toDouble());else if(issues)issues->push_back("physicalSky."+key+": expected number");}
             SKY_FLOAT(metersPerUnit) SKY_FLOAT(seaLevel) SKY_FLOAT(rayleigh) SKY_FLOAT(mie)
             SKY_FLOAT(sunRadiance) SKY_FLOAT(cloudBase) SKY_FLOAT(cloudThickness)
             SKY_FLOAT(cloudScale) SKY_FLOAT(coverage) SKY_FLOAT(extinction) SKY_FLOAT(anisotropy)
             SKY_FLOAT(windX) SKY_FLOAT(windZ) SKY_FLOAT(haze) SKY_FLOAT(rayDistance)
+            SKY_FLOAT(starBrightness) SKY_FLOAT(starDensity) SKY_FLOAT(twinkle) SKY_FLOAT(milkyWay)
+            SKY_FLOAT(nightGlow) SKY_FLOAT(latitude) SKY_FLOAT(north) SKY_FLOAT(starRotation)
+            SKY_FLOAT(moonPhase) SKY_FLOAT(moonSize) SKY_FLOAT(moonBrightness) SKY_FLOAT(moonTilt)
 #undef SKY_FLOAT
             if(!known&&issues)issues->push_back("physicalSky: unknown key '"+key+"'");
         }

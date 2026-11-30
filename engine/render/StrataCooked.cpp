@@ -10,7 +10,7 @@ namespace aiverse::render::strata {
 namespace {
 
 constexpr char kMagic[8] = {'S', 'T', 'R', 'A', 'T', 'A', 'C', 'K'};
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;       // 2: + key components, build time, triangles
 // Bumped whenever the builder's output for the same input may change.
 constexpr uint64_t kBuilderEpoch = 0x5354524154410006ull; // 6: + coarse tail down to ~256 triangles
 
@@ -83,25 +83,32 @@ bool fail(std::string* e, const char* why) { if (e) *e = why; return false; }
 
 } // namespace
 
-uint64_t cookSignature(const Model& model, const BuildOptions& o,
-                       bool allowPreparedRootLods, bool tolerate) {
-    Hasher h;
-    h.u64(kBuilderEpoch);
-    h.u64(o.maxVertices); h.u64(o.maxTriangles); h.u64(o.childrenPerNode); h.u64(o.maxLevels);
-    h.f(o.targetRatio); h.f(o.relativeError);
-    h.u64(allowPreparedRootLods); h.u64(tolerate);
-    h.u64(model.vertices.size()); h.u64(model.indices.size());
-    h.u64(model.meshes.size()); h.u64(model.nodes.size());
-    for (const auto& n : model.nodes) h.u64(uint64_t(int64_t(n.mesh)));
+CookKey cookKey(const Model& model, const BuildOptions& o,
+                bool allowPreparedRootLods, bool tolerate) {
+    // `all` is the version-1 signature (same order, same words), so files
+    // cooked before format 2 still load. The component hashers see the same
+    // words split by input class. No path, pointer or environment enters.
+    Hasher all, builder, options, layout, materials, indices, vertices;
+    auto both = [&](Hasher& part, uint64_t v) { all.u64(v); part.u64(v); };
+    both(builder, kBuilderEpoch);
+    both(options, o.maxVertices); both(options, o.maxTriangles); both(options, o.childrenPerNode); both(options, o.maxLevels);
+    all.f(o.targetRatio); options.f(o.targetRatio); all.f(o.relativeError); options.f(o.relativeError);
+    both(options, allowPreparedRootLods); both(options, tolerate);
+    both(layout, model.vertices.size()); both(layout, model.indices.size());
+    both(layout, model.meshes.size()); both(layout, model.nodes.size());
+    for (const auto& n : model.nodes) both(layout, uint64_t(int64_t(n.mesh)));
     for (const auto& m : model.meshes) {
-        h.u64(m.primitives.size());
+        both(layout, m.primitives.size());
         for (const auto& p : m.primitives) {
-            h.u64(p.firstIndex); h.u64(p.indexCount); h.u64(p.firstVertex); h.u64(p.vertexCount);
-            h.u64(uint64_t(int64_t(p.material))); h.u64(uint64_t(p.morphTargets)); h.u64(p.jointPalette.size());
+            both(layout, p.firstIndex); both(layout, p.indexCount); both(layout, p.firstVertex); both(layout, p.vertexCount);
+            both(layout, uint64_t(int64_t(p.material))); both(layout, uint64_t(p.morphTargets)); both(layout, p.jointPalette.size());
         }
     }
-    for (const auto& mat : model.materials) h.u64(uint64_t(mat.alpha));
-    if (!model.indices.empty()) h.words(model.indices.data(), model.indices.size() * sizeof(uint32_t));
+    for (const auto& mat : model.materials) both(materials, uint64_t(mat.alpha));
+    if (!model.indices.empty()) {
+        all.words(model.indices.data(), model.indices.size() * sizeof(uint32_t));
+        indices.words(model.indices.data(), model.indices.size() * sizeof(uint32_t));
+    }
     // Imported positions/normals/uvs only: generated tangents may differ in
     // the last bit between compilers and must not invalidate a cook.
     std::vector<float> block;
@@ -110,11 +117,43 @@ uint64_t cookSignature(const Model& model, const BuildOptions& o,
         const auto& v = model.vertices[i];
         block.insert(block.end(), {v.pos.x, v.pos.y, v.pos.z, v.nrm.x, v.nrm.y, v.nrm.z, v.uv.x, v.uv.y});
         if (block.size() >= 8 * 4096 || i + 1 == model.vertices.size()) {
-            h.words(block.data(), block.size() * sizeof(float));
+            all.words(block.data(), block.size() * sizeof(float));
+            vertices.words(block.data(), block.size() * sizeof(float));
             block.clear();
         }
     }
-    return h.h;
+    CookKey k;
+    k.signature = all.h; k.builder = builder.h; k.options = options.h; k.layout = layout.h;
+    k.materials = materials.h; k.indices = indices.h; k.vertices = vertices.h;
+    k.vertexCount = model.vertices.size(); k.indexCount = model.indices.size();
+    return k;
+}
+
+std::string cookKeyDifference(const CookKey& a, const CookKey& b) {
+    std::string out;
+    auto add = [&](bool differs, const char* name) { if (differs) { if (!out.empty()) out += ", "; out += name; } };
+    add(a.builder != b.builder, "builder version");
+    add(a.options != b.options, "build options/staging flags");
+    add(a.vertexCount != b.vertexCount || a.indexCount != b.indexCount || a.layout != b.layout, "primitive layout/counts");
+    add(a.materials != b.materials, "material alpha modes");
+    add(a.indices != b.indices, "indices");
+    add(a.vertices != b.vertices, "vertices (position/normal/uv)");
+    if (out.empty() && a.signature != b.signature) out = "signature";
+    if (a.vertexCount != b.vertexCount || a.indexCount != b.indexCount)
+        out += " (vertices " + std::to_string(b.vertexCount) + " -> " + std::to_string(a.vertexCount) +
+               ", indices " + std::to_string(b.indexCount) + " -> " + std::to_string(a.indexCount) + ")";
+    return out;
+}
+
+const char* cookRejectName(CookReject r) {
+    switch (r) {
+    case CookReject::None: return "ok";
+    case CookReject::Format: return "not a cooked file";
+    case CookReject::Version: return "unsupported format version";
+    case CookReject::Stale: return "stale";
+    case CookReject::Corrupt: return "corrupt";
+    }
+    return "?";
 }
 
 std::string cookedFilename(const std::string& sourceKey) {
@@ -125,11 +164,16 @@ std::string cookedFilename(const std::string& sourceKey) {
     return r.str();
 }
 
-std::string encodeCookedAsset(const ModelAsset& asset, uint64_t signature) {
+std::string encodeCookedAsset(const ModelAsset& asset, const CookKey& key, float buildMs) {
     Writer w;
     w.out.append(kMagic, 8);
     w.pod(kVersion);
-    w.pod(signature);
+    w.pod(key.signature);
+    // Version 2 header: key components (diagnostics), build time, triangles.
+    for (uint64_t v : {key.builder, key.options, key.layout, key.materials, key.indices,
+                       key.vertices, key.vertexCount, key.indexCount}) w.pod(v);
+    w.pod(buildMs);
+    w.pod(uint64_t(key.indexCount / 3));
     w.pod(uint32_t(asset.sourceSeamsCertified));
     w.pod(asset.sharedGeometricBoundarySegments);
     w.pod(uint64_t(asset.skipped.size()));
@@ -152,26 +196,69 @@ std::string encodeCookedAsset(const ModelAsset& asset, uint64_t signature) {
     return std::move(w.out);
 }
 
-bool decodeCookedAsset(const std::string& bytes, uint64_t signature,
-                       ModelAsset& out, std::string* error) {
-    if (bytes.size() < 32 || std::memcmp(bytes.data(), kMagic, 8) != 0 ||
-        std::memcmp(bytes.data() + bytes.size() - 8, kMagic, 8) != 0)
-        return fail(error, "not a STRATA cooked asset or truncated");
-    Reader r(bytes);
+namespace {
+bool readHeader(Reader& r, const std::string& bytes, CookFileInfo& info, std::string* error, CookReject* reject) {
+    auto no = [&](CookReject why, const char* text) { if (reject) *reject = why; return fail(error, text); };
+    if (bytes.size() < 32 || std::memcmp(bytes.data(), kMagic, 8) != 0)
+        return no(CookReject::Format, "not a STRATA cooked asset");
+    if (std::memcmp(bytes.data() + bytes.size() - 8, kMagic, 8) != 0)
+        return no(CookReject::Corrupt, "STRATA cooked asset is truncated");
     r.at = 8;
-    uint32_t version = 0, certified = 0;
-    uint64_t sig = 0, count = 0;
-    if (!r.pod(version) || version != kVersion) return fail(error, "unsupported STRATA cooked version");
-    if (!r.pod(sig) || sig != signature) return fail(error, "STRATA cooked asset is stale (source or builder changed)");
+    if (!r.pod(info.version)) return no(CookReject::Corrupt, "corrupt STRATA cooked header");
+    if (info.version != 1 && info.version != kVersion) {
+        if (error) *error = "unsupported STRATA cooked format version " + std::to_string(info.version) +
+                            " (this build reads 1.." + std::to_string(kVersion) + ")";
+        if (reject) *reject = CookReject::Version;
+        return false;
+    }
+    if (!r.pod(info.key.signature)) return no(CookReject::Corrupt, "corrupt STRATA cooked header");
+    if (info.version >= 2) {
+        auto& k = info.key;
+        for (uint64_t* v : {&k.builder, &k.options, &k.layout, &k.materials, &k.indices,
+                            &k.vertices, &k.vertexCount, &k.indexCount}) r.pod(*v);
+        r.pod(info.buildMs); r.pod(info.triangles);
+        if (!r.ok) return no(CookReject::Corrupt, "corrupt STRATA cooked header");
+        info.hasKey = true;
+    }
+    return true;
+}
+} // namespace
+
+bool peekCookedAsset(const std::string& bytes, CookFileInfo& info, std::string* error) {
+    Reader r(bytes);
+    info = {};
+    return readHeader(r, bytes, info, error, nullptr);
+}
+
+bool decodeCookedAsset(const std::string& bytes, const CookKey& key,
+                       ModelAsset& out, std::string* error, CookReject* reject,
+                       CookFileInfo* infoOut) {
+    if (reject) *reject = CookReject::None;
+    Reader r(bytes);
+    CookFileInfo info;
+    const bool header = readHeader(r, bytes, info, error, reject);
+    if (infoOut) *infoOut = info;
+    if (!header) return false;
+    if (info.key.signature != key.signature) {
+        if (reject) *reject = CookReject::Stale;
+        if (error) {
+            *error = info.hasKey ? "changed " + cookKeyDifference(key, info.key)
+                                 : std::string("key differs (format 1 file records no key fields)");
+        }
+        return false;
+    }
+    uint32_t certified = 0;
+    uint64_t count = 0;
+    auto corrupt = [&](const char* text) { if (reject) *reject = CookReject::Corrupt; return fail(error, text); };
     ModelAsset next;
     r.pod(certified); next.sourceSeamsCertified = certified != 0;
     r.pod(next.sharedGeometricBoundarySegments);
-    if (!r.pod(count) || count > 65536) return fail(error, "corrupt STRATA cooked skip list");
+    if (!r.pod(count) || count > 65536) return corrupt("corrupt STRATA cooked skip list");
     for (uint64_t i = 0; i < count && r.ok; ++i) {
         ModelPrimitiveSkip s; r.pod(s.mesh); r.pod(s.primitive); r.str(s.reason);
         next.skipped.push_back(std::move(s));
     }
-    if (!r.pod(count) || count > 65536) return fail(error, "corrupt STRATA cooked primitive list");
+    if (!r.pod(count) || count > 65536) return corrupt("corrupt STRATA cooked primitive list");
     constexpr uint64_t kBig = 1ull << 31;
     std::vector<PackedNode> nodes;
     for (uint64_t i = 0; i < count && r.ok; ++i) {
@@ -192,17 +279,17 @@ bool decodeCookedAsset(const std::string& bytes, uint64_t signature,
         r.vec(g.indices, kBig); r.pod(g.archivedIndexCount);
         r.vec(g.meshlets, kBig); r.vec(g.meshletVertices, kBig); r.vec(g.meshletTriangles, kBig);
         if (r.ok && (g.bounds.size() != g.nodes.size() || !validate(g.nodes, g.roots)))
-            return fail(error, "STRATA cooked hierarchy is invalid");
+            return corrupt("STRATA cooked hierarchy is invalid");
         next.primitives.push_back(std::move(p));
     }
-    if (!r.ok || r.at + 8 != bytes.size()) return fail(error, "corrupt STRATA cooked asset");
+    if (!r.ok || r.at + 8 != bytes.size()) return corrupt("corrupt STRATA cooked asset");
     out = std::move(next);
     return true;
 }
 
 bool writeCookedAsset(const std::string& path, const ModelAsset& asset,
-                      uint64_t signature, std::string* error) {
-    const std::string bytes = encodeCookedAsset(asset, signature);
+                      const CookKey& key, float buildMs, std::string* error) {
+    const std::string bytes = encodeCookedAsset(asset, key, buildMs);
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     const std::string temp = path + ".tmp";

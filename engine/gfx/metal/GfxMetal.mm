@@ -23,6 +23,8 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+#include <thread>
+#include <cstdlib>
 
 namespace aiverse::gfx {
 namespace {
@@ -102,6 +104,31 @@ struct MTTextureTable { id<MTLBuffer> buffer; std::vector<id<MTLTexture>> textur
 struct MTShader { id<MTLFunction> vs; id<MTLFunction> fs; std::string source; bool linear = false; };
 struct MTShaderCompilation { MTShader value; std::string error; std::atomic<bool> done{false}; };
 struct MTPipeline { id<MTLRenderPipelineState> state; id<MTLRenderPipelineState> icbPbrState; id<MTLArgumentEncoder> icbPbrEncoder; id<MTLDepthStencilState> depth; PipelineDesc desc; PipelineHandle hdr; ShaderHandle hdrShader; bool hdrFailed = false; bool icbDynamicGi = false; Device::ShaderJob hdrShaderJob; Device::PipelineJob hdrPipelineJob; };
+
+// Bounded GPU wait (rt/fixes-m3): waitUntilCompleted has no timeout, so a hung or faulted GPU (a kernel looping on
+// bad data) blocked the process forever. Polls the status up to AIVERSE_METAL_GPU_WAIT_SECONDS (default 60 s);
+// false on timeout or error, with a log line naming the waiter. Completed in time = the same result as before.
+bool waitCommandBufferBounded(id<MTLCommandBuffer> cb, const char* what) {
+    if (!cb) return false;
+    static const double limit = [] {
+        const char* e = std::getenv("AIVERSE_METAL_GPU_WAIT_SECONDS");
+        const double v = e ? std::atof(e) : 0.0;
+        return v > 0.0 ? v : 60.0;
+    }();
+    const auto start = std::chrono::steady_clock::now();
+    for (;;) {
+        const MTLCommandBufferStatus st = cb.status;
+        if (st == MTLCommandBufferStatusCompleted) return true;
+        if (st == MTLCommandBufferStatusError) return false;
+        const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (waited > limit) {
+            std::fprintf(stderr, "[metal] GPU wait timed out after %.0f s (%s): command buffer status %d\n",
+                         waited, what, int(st));
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(waited < 0.01 ? 50 : 1000));
+    }
+}
 
 MTLVertexFormat toMTL(VertexFormat f) {
     switch (f) {
@@ -251,9 +278,10 @@ public:
         // may preserve command-buffer creation order. Waiting such a barrier
         // could deadlock. Instead wait for the last ACTUALLY committed frame.
         if (lastCommittedGpuFrameBuffer_) {
-            [lastCommittedGpuFrameBuffer_ waitUntilCompleted];
-            if (lastCommittedGpuFrameBuffer_.status !=
-                MTLCommandBufferStatusCompleted) return false;
+            if (!waitCommandBufferBounded(lastCommittedGpuFrameBuffer_, "waitForSubmittedGpuWork")) {
+                gpuHealthy_->store(false);
+                return false;
+            }
         }
         // Main graphics submissions are in-order on this queue; the last
         // committed frame covers all earlier frame viewport/ImGui uses.
@@ -274,8 +302,7 @@ public:
         id<MTLCommandBuffer> barrier=[queue_ commandBuffer];
         if(!barrier)return false;
         [barrier commit];
-        [barrier waitUntilCompleted];
-        if(barrier.status!=MTLCommandBufferStatusCompleted)return false;
+        if(!waitCommandBufferBounded(barrier,"waitForResourceIdle")){gpuHealthy_->store(false);return false;}
         // A successfully completed queue-tail marker proves that all older
         // retirement markers have finished. Their completion-handler atomics
         // can still be waiting for callback dispatch on another thread.
@@ -433,8 +460,7 @@ public:
         // on this single queue. Never wait on cmd_ before endFrame commits it.
         id<MTLCommandBuffer> barrier=[queue_ commandBuffer];
         [barrier commit];
-        [barrier waitUntilCompleted];
-        if(barrier.status!=MTLCommandBufferStatusCompleted)return false;
+        if(!waitCommandBufferBounded(barrier,"waitIdle")){gpuHealthy_->store(false);return false;}
         deliverBufferReads();
         deliverCapture();
         deliverTextureCaptures();
@@ -770,6 +796,11 @@ public:
                 if (textures[i].valid() && (!t || !t->tex || t->tex.textureType != MTLTextureType2D)) {
                     error_ = "Metal: texture table entries must be 2D textures"; return false;
                 }
+                // Sampled as texture2d<float> by the RT kernels: depth / multisampled textures would be read with
+                // the wrong type (undefined on the GPU), as Vulkan's table rejects them too.
+                if (t && (t->fmt == PixelFormat::Depth || t->tex.sampleCount != 1)) {
+                    error_ = "Metal: texture table entries must be single-sample colour textures"; return false;
+                }
                 table->textures[first + i] = t ? t->tex : nil;
                 ids[first + i] = t ? t->tex.gpuResourceID : MTLResourceID{};
             }
@@ -857,7 +888,7 @@ public:
         id<MTLCommandBuffer> cb=[queue_ commandBuffer];id<MTLBlitCommandEncoder> blit=[cb blitCommandEncoder];
         if(!cb||!blit)return false;
         [blit copyFromBuffer:current(*b) sourceOffset:0 toBuffer:dst destinationOffset:0 size:size];[blit endEncoding];
-        [cb commit];[cb waitUntilCompleted];if(cb.status!=MTLCommandBufferStatusCompleted)return false;
+        [cb commit];if(!waitCommandBufferBounded(cb,"readBuffer"))return false;
         memcpy(data,dst.contents,size);return true;
     }
     struct BufferRead {std::vector<uint8_t> bytes;BufferReadFn callback;std::atomic<bool> ready{false};};
@@ -2216,8 +2247,7 @@ public:
          destinationBytesPerRow:pitch destinationBytesPerImage:pitch * hgt];
         [blit endEncoding];
         [command commit];
-        [command waitUntilCompleted];
-        if (command.status != MTLCommandBufferStatusCompleted) {
+        if (!waitCommandBufferBounded(command, "diagnostic colour readback")) {
             error_ = command.error ? command.error.localizedDescription.UTF8String
                                    : "diagnostic color readback incomplete";
             return false;

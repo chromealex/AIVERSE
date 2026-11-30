@@ -35,7 +35,7 @@ struct DeviceProbe final:Device {
     void setVertexBuffer(BufferHandle,size_t)override{}
     void setIndexBuffer(BufferHandle,size_t)override{}
     void setTexture(int,TextureHandle t)override{CHECK(t.valid()&&t!=attachment&&t!=depthAttachment);}
-    void setUniforms(int,const void* ptr,size_t bytes)override{CHECK(bytes==272);const auto* f=static_cast<const float*>(ptr);for(size_t i=0;i<bytes/4;++i)CHECK(std::isfinite(f[i]));weatherX=f[56];weatherZ=f[57];}
+    void setUniforms(int,const void* ptr,size_t bytes)override{CHECK(bytes==384);const auto* f=static_cast<const float*>(ptr);for(size_t i=0;i<bytes/4;++i)CHECK(std::isfinite(f[i]));weatherX=f[56];weatherZ=f[57];}
     void draw(uint32_t count,uint32_t)override{CHECK(count==3&&open);++draws;}
     void drawIndexed(uint32_t,uint32_t,int32_t,uint32_t)override{}
 };
@@ -47,6 +47,46 @@ int main(int argc,char** argv){
     parsePhysicalSky(Json::parse(R"({"physicalSky":{"enabled":1,"coverage":"bad","typo":0}})"),{},&errors);CHECK(errors.size()==3);
     s.cloudThickness=0;s.coverage=2;s.extinction=std::numeric_limits<float>::quiet_NaN();
     s=sanitizePhysicalSky(s);CHECK(s.cloudThickness==100&&s.coverage==1&&std::isfinite(s.extinction));
+    // Night sky settings and celestial evaluation.
+    {
+        std::vector<std::string> nightErrors;
+        auto n=parsePhysicalSky(Json::parse(R"({"physicalSky":{"stars":false,"moonPhase":0.5,"latitude":60,"milkyWay":2}})"),{},&nightErrors);
+        CHECK(nightErrors.empty()&&!n.stars&&n.moon&&n.moonPhase==.5f&&n.latitude==60&&n.milkyWay==2);
+        n.moonPhase=7;n.latitude=200;n.starBrightness=std::numeric_limits<float>::infinity();
+        n=sanitizePhysicalSky(n);CHECK(n.moonPhase==1&&n.latitude==90&&n.starBrightness==1);
+        auto near=[](float a,float b,float e){return std::fabs(a-b)<=e;};
+        PhysicalSkySettings c;c.latitude=90;
+        auto e=evaluatePhysicalSkyCelestial(c,{0,-1,0});
+        CHECK(near(e.pole.y,1,1e-4f));
+        c.latitude=0;e=evaluatePhysicalSkyCelestial(c,{0,1,0});
+        CHECK(near(e.pole.y,0,1e-4f)&&near(e.pole.z,1,1e-4f)); // north defaults to +Z
+        c.latitude=45;c.moonTilt=0;
+        const float3 sunNight=normalize(float3{.2f,-.4f,-1});
+        c.moonPhase=.5f;e=evaluatePhysicalSkyCelestial(c,sunNight);
+        CHECK(near(e.moonIllumination,1,1e-4f));
+        CHECK(dot(e.moonDir,sunNight)<-.6f&&e.moonDir.y>0); // full moon opposite the night sun, above the horizon
+        c.moonPhase=0;CHECK(near(evaluatePhysicalSkyCelestial(c,sunNight).moonIllumination,0,1e-5f));
+        c.moonPhase=.25f;CHECK(near(evaluatePhysicalSkyCelestial(c,sunNight).moonIllumination,.5f,1e-4f));
+        CHECK(near(length(e.axisX),1,1e-4f)&&near(dot(e.axisX,e.axisY),0,1e-4f)&&near(dot(e.axisX,e.pole),0,1e-4f));
+        // Stars turn with the sun around the pole: celestial coordinates of a fixed star stay put.
+        const float3 star=normalize(float3{.3f,.7f,-.2f});
+        for(float a:{.3f,1.7f,-2.4f}) {
+            const auto t=evaluatePhysicalSkyCelestial(c,physicalSkyRotate(sunNight,e.pole,a));
+            const float3 moved=physicalSkyRotate(star,e.pole,a);
+            CHECK(near(dot(moved,t.axisX),dot(star,e.axisX),1e-4f)&&near(dot(moved,t.axisY),dot(star,e.axisY),1e-4f));
+        }
+        // A waxing (first-quarter) moon sits east of the sun: counter-clockwise about the pole.
+        c.moonPhase=.25f;e=evaluatePhysicalSkyCelestial(c,sunNight);
+        CHECK(dot(cross(sunNight,e.moonDir),e.pole)>0);
+        // North +Z, Y up: east is -X; a sun in the east has a negative (eastern) hour angle, so stars
+        // rise in the east: the meridian axis of the sky frame is turned towards the west of the sun.
+        c.moonPhase=.4f;c.latitude=45;
+        const auto rising=evaluatePhysicalSkyCelestial(c,normalize(float3{-1,.1f,0}));
+        CHECK(near(dot(cross(rising.axisX,rising.axisY),rising.pole),1,1e-4f));
+        const auto later=evaluatePhysicalSkyCelestial(c,physicalSkyRotate(normalize(float3{-1,.1f,0}),rising.pole,-.5f));
+        const float3 fixedStar=physicalSkyRotate(normalize(float3{-.6f,.3f,.2f}),rising.pole,-.5f); // star moved west with the sky
+        CHECK(near(dot(fixedStar,later.axisX),dot(normalize(float3{-.6f,.3f,.2f}),rising.axisX),1e-4f));
+    }
     CHECK(physicalSkyBudget(0).cloudSteps==0);CHECK(physicalSkyBudget(2).cloudSteps<physicalSkyBudget(3).cloudSteps);
     DeviceProbe device;PhysicalSky sky;PostFrame frame;frame.width=640;frame.height=360;
     auto render=[&](TextureHandle dst){return sky.draw(device,frame,s,3,12,{1},{2},dst,{4},{1});};

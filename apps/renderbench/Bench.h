@@ -28,6 +28,7 @@
 #include <cstring>
 #include "WalkSwitches.h"
 #include "BenchStreaming.h"
+#include "WalkSwitchBindings.h"
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
 #include <chrono>
@@ -52,7 +53,11 @@ struct Options {
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // Ray tracing (any scene): --rt-scene 1 builds the TLAS, --rt-debug <view> shows it
     // (instance|distance|mask|primitive). Override the scene key "rayTracing".
+    // --rt-debug reflection (rt/phantoms): the scene's rayTracedReflections effect shows, in every reflected
+    // pixel, the debug colour of the TLAS row its ray hit (report rayTracing.instanceList[].debugColor); the
+    // other post effects (exposure, bloom, grading, AA) are removed so the colours reach the capture.
     std::string rtScene, rtDebug;
+    bool rtDebugReflection=false;
     // RT reflections on any scene: --rt-reflections off|ssr|hybrid|full rewrites the scene's PRISMA
     // effects (adds/removes screenSpaceReflections / rayTracedReflections, keeps everything else);
     // --rt-reflections-json '<effect object>' merges extra rayTracedReflections parameters.
@@ -87,7 +92,8 @@ struct Options {
         if(!std::isfinite(o.motionYaw)||!std::isfinite(o.freezeTime)||std::abs(o.motionYaw)>0.1f||o.freezeTime < -1)throw std::runtime_error("invalid validation motion/time");
         if(!o.captureSequence.empty()&&o.camera<0)throw std::runtime_error("sequence capture requires one --camera");
         render::RtDebugView rtView;
-        if(!o.rtDebug.empty()&&!render::parseRtDebugView(o.rtDebug,rtView))throw std::runtime_error("--rt-debug: off, instance, distance, mask or primitive");
+        if(o.rtDebug=="reflection"){o.rtDebugReflection=true;o.rtDebug.clear();}
+        if(!o.rtDebug.empty()&&!render::parseRtDebugView(o.rtDebug,rtView))throw std::runtime_error("--rt-debug: off, instance, distance, mask, primitive or reflection");
         if(!o.rtScene.empty()&&o.rtScene!="0"&&o.rtScene!="1")throw std::runtime_error("--rt-scene: 0 or 1");
         if(!o.rtReflections.empty()&&o.rtReflections!="off"&&o.rtReflections!="ssr"&&o.rtReflections!="hybrid"&&o.rtReflections!="full")
             throw std::runtime_error("--rt-reflections: off, ssr, hybrid or full");
@@ -144,9 +150,7 @@ struct Bench {
     // Light switches (WalkSwitches.h): the static grid keeps a CPU copy for runtime relighting.
     WalkSwitches switches; StaticLightGrid lightGrid; size_t recipeLightBase=0;
     std::vector<float> baseLightIntensity; bool switchToggled=false;
-    struct SwitchMaterial { Model* model; size_t index; float base; size_t owner; };
-    struct SwitchRocker { Model* model; std::vector<mat4>* world; int node; mat4 base; size_t owner; };
-    std::vector<SwitchMaterial> switchMaterials; std::vector<SwitchRocker> switchRockers;
+    WalkSwitchBindings switchBindings;   // emissive nodes / rockers in resident and streamed models
     std::vector<mat4> mainNodeWorld;   // main model per-node override (rockers), empty: bindWorld
     void walkEvent(const platform::Event& e) {
         using platform::EventType;
@@ -170,54 +174,18 @@ struct Bench {
             const size_t records=lightGrid.indexLights(additions.lights);
             report.set("walkSwitchGridRecords",Json::number(int64_t(records)));
         }
-        struct Named { Model* model; std::vector<mat4>* world; std::string path, id; };
-        std::vector<Named> models{{model.get(),&mainNodeWorld,config.getStr("model"),"main"}};
-        for(auto& a:additions.assets)if(!a.animated)models.push_back({a.model.get(),&a.nodeOverride,a.path,a.id});
-        auto matches=[](const Named& n,const std::string& ref){
-            if(ref.empty())return true;
-            auto base=[](const std::string& p){const auto k=p.find_last_of('/');return k==std::string::npos?p:p.substr(k+1);};
-            return ref==n.id||ref==n.path||base(ref)==base(n.path);
-        };
-        size_t clones=0;
-        for(size_t k=0;k<switches.items.size();++k) {
-            const auto& sw=switches.items[k];
-            for(const auto& e:sw.emissive) {
-                bool found=false;
-                for(auto& n:models) {
-                    if(!matches(n,e.model))continue;
-                    auto* m=n.model;
-                    if(!e.node.empty()) {
-                        // Per-switch copies of the node's materials, so a material shared with other
-                        // rooms keeps glowing there. One copy per (switch, model, material).
-                        const int node=m->findNode(e.node);
-                        if(node<0||m->nodes[size_t(node)].mesh<0)continue;
-                        for(auto& prim:m->meshes[size_t(m->nodes[size_t(node)].mesh)].primitives) {
-                            if(prim.material<0||size_t(prim.material)>=m->materials.size())continue;
-                            const std::string copy=m->materials[size_t(prim.material)].name+"#switch:"+sw.id;
-                            int index=-1;for(size_t i=0;i<m->materials.size();++i)if(m->materials[i].name==copy)index=int(i);
-                            if(index<0){
-                                Material clone=m->materials[size_t(prim.material)];clone.name=copy;
-                                m->materials.push_back(clone);index=int(m->materials.size()-1);++clones;
-                                switchMaterials.push_back({m,size_t(index),clone.emissiveStrength,k});
-                            }
-                            prim.material=index;
-                        }
-                        m->markMaterialChanged();m->markGeometryChanged();found=true;
-                    } else for(size_t i=0;i<m->materials.size();++i)if(m->materials[i].name==e.material){
-                        switchMaterials.push_back({m,i,m->materials[i].emissiveStrength,k});found=true;}
-                }
-                if(!found)std::fprintf(stderr,"walk: switch %s: emissive %s %s not found\n",sw.id.c_str(),e.model.c_str(),(e.node.empty()?e.material:e.node).c_str());
-            }
-            if(!sw.rocker.empty()) {
-                bool found=false;
-                for(auto& n:models){
-                    const int node=n.model->findNode(sw.rocker);if(node<0)continue;
-                    if(n.world->size()!=n.model->nodes.size())*n.world=n.model->bindWorld;
-                    switchRockers.push_back({n.model,n.world,node,n.model->bindWorld.at(size_t(node)),k});found=true;break;
-                }
-                if(!found&&switches.items[k].rocker!="SwitchRocker_"+sw.id)std::fprintf(stderr,"walk: switch %s: rocker node %s not found\n",sw.id.c_str(),sw.rocker.c_str());
-            }
-        }
+        switchBindings.reset(switches);
+        // Streamed models (BenchStreaming.h) join when published and leave when released; a
+        // re-published model is a fresh copy and gets its material copies and current levels again.
+        for(const auto& [key,item]:streaming.content)if(!item.geometry)switchBindings.declareStreamed(item.id,item.path);
+        std::vector<WalkSwitchBindings::Target> targets{{model.get(),&mainNodeWorld,config.getStr("model"),"main"}};
+        for(auto& a:additions.assets)if(!a.animated)targets.push_back({a.model.get(),&a.nodeOverride,a.path,a.id});
+        for(const auto& t:targets){switchBindings.noteStartup(t);switchBindings.bind(t,switches);}
+        for(auto& [key,item]:streaming.content)if(item.model)bindStreamedSwitches(item);   // already resident
+        streaming.onModelPublished=[this](BenchStreaming::Content& c){bindStreamedSwitches(c);};
+        streaming.onModelRetired=[this](BenchStreaming::Content& c){switchBindings.unbind(c.model.get());};
+        switchBindings.finish(switches);
+        const size_t clones=switchBindings.clones;
         report.set("walkSwitchMaterialCopies",Json::number(int64_t(clones)));
         report.set("walkSwitches",Json::number(int64_t(switches.items.size())));
         applySwitches(true);
@@ -232,18 +200,12 @@ struct Bench {
             if(!lightGrid.lightRecords.empty())lightGrid.setLightScale(i,{level,level,level},&changed);
         }
         if(!changed.empty()&&!renderer.lights.updateStaticLightGrid(lightGrid,changed))std::fprintf(stderr,"walk: static light grid update failed\n");
-        std::vector<Model*> touched;
-        for(const auto& m:switchMaterials) {
-            const auto& sw=switches.items[m.owner];
-            m.model->materials[m.index].emissiveStrength=m.base*(sw.emissiveOff+(1-sw.emissiveOff)*WalkSwitches::shaped(sw.level));
-            touched.push_back(m.model);
-        }
-        for(const auto& r:switchRockers) {
-            const auto& sw=switches.items[r.owner];
-            (*r.world)[size_t(r.node)]=r.base*mat4::rotateX(sw.rockerDegrees*(2*sw.level-1)*3.14159265f/180.f);
-        }
-        std::sort(touched.begin(),touched.end());touched.erase(std::unique(touched.begin(),touched.end()),touched.end());
-        for(auto* m:touched)m->markMaterialChanged();
+        switchBindings.apply(switches);
+    }
+    void bindStreamedSwitches(BenchStreaming::Content& c) {
+        if(switches.items.empty()||!c.model)return;
+        switchBindings.bind({c.model.get(),&c.nodeWorld,c.path,c.id},switches);
+        report.set("walkSwitchMaterialCopies",Json::number(int64_t(switchBindings.clones)));
     }
     void updateSwitches(gfx::Device& d,double dt,const Camera& camera) {
         if(switches.items.empty())return;
@@ -541,8 +503,17 @@ struct Bench {
                 std::string text;const auto file=config.getStr("geometryScene");
                 if(!platform::readContentFile(file,text))throw std::runtime_error("geometryScene: cannot read "+file);
                 const auto geometryStart=Clock::now();
-                geometryScene.load(d,Json::parse(text),[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
+                const Json geometryJson=Json::parse(text);
+                // AIVERSE_STRATA_COOK_REFRESH=1: rewrite a missing / stale STRATA cook (as streaming does).
+                if(const char* refresh=std::getenv("AIVERSE_STRATA_COOK_REFRESH");refresh&&std::string(refresh)=="1"&&!geometryJson["strata"].getStr("cooked").empty())
+                    geometryScene.setStrataCookWriteDirectory((std::filesystem::path(content.contentRoot)/geometryJson["strata"].getStr("cooked")).string());
+                geometryScene.load(d,geometryJson,[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
                 hasGeometryScene=true;
+                {
+                    const Json strataLoad=BenchStreaming::strataLoadReport(geometryScene,0);
+                    BenchStreaming::printStrataLoad("geometryScene",strataLoad);
+                    report.set("geometrySceneStrata",strataLoad);
+                }
                 report.set("geometrySceneInstances",Json::number(int64_t(geometryScene.instanceCount())));
                 report.set("geometrySceneLoadMs",Json::number(ms(geometryStart,Clock::now())));
             }
@@ -624,6 +595,7 @@ struct Bench {
             if(options.profile=="hdr"||options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25},{"type":"fxaa"}]})"),Json());
             if(options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25}]})"),Json());
             if(!options.rtReflections.empty())applyRtReflectionsMode();
+            if(options.rtDebugReflection)applyRtReflectionDebug();
             if(options.profile!="low"&&config.has("postfx"))s=parsePrisma(config["postfx"],Json());
             // Screen bounce adds near-field light from visible surfaces; probe GI scenes opt in via look.screenBounce.
             screen.setDiffuseBounceEnabled(config["look"].getBool("screenBounce",!(bakePointShadows&&(config.has("staticPointBounce")||config.has("probeGI")))));
@@ -646,7 +618,7 @@ struct Bench {
             post.setPhysicalSky(parsePhysicalSky(config["postfx"],Json()));
             baseSky=post.physicalSky();baseVolume=screen.volumetricLight();
             clearColor=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});
-            if(options.walk&&!walk.autopilot){initWalkBar(d);initSwitches();}
+            if(options.walk){if(!walk.autopilot)initWalkBar(d);initSwitches();}   // autopilot: switches bound (not toggled)
             post.setSettings(s);post.setQuality(options.profile=="low"?PrismaQuality::Low:PrismaQuality::High);
             report.set("schema",Json::number(int64_t(1)));report.set("engine",Json::string("AIVERSE"));
 #if defined(__aarch64__) || defined(__arm64__)
@@ -661,7 +633,8 @@ struct Bench {
             if(auto slash=hardware.find(" / ");slash!=std::string::npos)hardware.resize(slash);
             if(auto space=hardware.find(' ');space!=std::string::npos)hardware=hardware.substr(space+1);
             report.set("hardware",Json::string(hardware));
-            report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":"GL_TIME_ELAPSED; may include CPU submission gaps"));
+            report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":
+                d.info().backend==gfx::Backend::Vulkan?"Vulkan timestamps around the frame command buffer":"GL_TIME_ELAPSED; may include CPU submission gaps"));
             report.set("device",Json::string(d.info().name));report.set("profile",Json::string(options.profile));
             report.set("scene",config);report.set("warmupPerCamera",Json::number(int64_t(options.warmup)));
             report.set("samplesPerCamera",Json::number(int64_t(options.samples)));
@@ -755,6 +728,19 @@ struct Bench {
         postfx.set("effects",effects);postfx.set("hdr",Json::string("on"));
         config.set("postfx",postfx);
     }
+    // --rt-debug reflection: only the reflection effects stay, the RT one with "debugInstances" (no history).
+    void applyRtReflectionDebug() {
+        Json postfx=config.has("postfx")&&config["postfx"].isObject()?config["postfx"]:Json::object();
+        Json effects=Json::array();bool rt=false;
+        for(const auto& e:postfx["effects"].items()){
+            const std::string type=e.getStr("type");
+            if(type=="screenSpaceReflections")effects.push(e);
+            else if(type=="rayTracedReflections"){Json x=e;x.set("debugInstances",Json::fromBool(true));x.set("adaptive",Json::fromBool(false));effects.push(x);rt=true;}
+        }
+        if(!rt)throw std::runtime_error("--rt-debug reflection: the scene has no rayTracedReflections effect (add --rt-reflections hybrid|full)");
+        postfx.set("effects",effects);postfx.set("hdr",Json::string("on"));
+        config.set("postfx",postfx);
+    }
     void reportRayTracing(gfx::Device& d) {
         // PRISMA rayTracedReflections (scene "postfx" effect): ran / why not, image size, mode.
         if(post.settings().find(PrismaType::RayTracedReflections)){
@@ -775,7 +761,7 @@ struct Bench {
             r.set("lumaLights",Json::number(int64_t(ps.rtLumaLights)));
             r.set("tier",Json::string(ps.rtTier));r.set("tierCeiling",Json::string(ps.rtTierCeiling));
             r.set("quality",Json::string(ps.rtQualityPreset));r.set("governorLevel",Json::number(int64_t(ps.rtGovernorLevel)));
-            r.set("governorChanges",Json::number(int64_t(ps.rtGovernorChanges)));r.set("governorGpuMs",Json::number(ps.rtGovernorGpuMs));
+            r.set("governorChanges",Json::number(int64_t(ps.rtGovernorChanges)));r.set("governorGpuMs",Json::number(ps.rtGovernorGpuMs));r.set("governorTimer",Json::string(ps.rtGovernorTimer));
             r.set("appliedResolutionScale",Json::number(double(ps.rtAppliedScale)));
             r.set("appliedMaxRoughness",Json::number(double(ps.rtAppliedMaxRoughness)));
             r.set("appliedDenoiseIterations",Json::number(int64_t(ps.rtAppliedIterations)));
@@ -798,6 +784,22 @@ struct Bench {
         r.set("blasBytes",Json::number(int64_t(s.blasBytes)));r.set("tlasBytes",Json::number(int64_t(s.tlasBytes)));
         r.set("deviceAccelBytes",Json::number(int64_t(g.accelBytes)));r.set("deviceScratchBytes",Json::number(int64_t(g.scratchBytes)));
         r.set("deviceInstanceBytes",Json::number(int64_t(g.instanceBytes)));r.set("deviceRefusedBuilds",Json::number(int64_t(g.refusedBuilds)));
+        // Every TLAS instance with its source (rt/phantoms): row = custom index, debugColor = its colour in the
+        // instance debug views (--rt-debug instance / reflection, 8-bit as in the capture), world bounds.
+        Json list=Json::array();
+        for(const auto& i:renderer.rayTracingInstanceInfo()){
+            Json e=Json::object();float c[3];render::rtDebugInstanceColor(i.row,c);
+            Json col=Json::array();for(float v:c)col.push(Json::number(int64_t(std::lround(v*255.0f))));
+            Json lo=Json::array(),hi=Json::array();
+            for(int k=0;k<3;++k){lo.push(Json::number(std::round(double(i.boundsMin[k])*1000.0)/1000.0));hi.push(Json::number(std::round(double(i.boundsMax[k])*1000.0)/1000.0));}
+            e.set("row",Json::number(int64_t(i.row)));e.set("debugColor",col);e.set("origin",Json::string(i.origin));
+            e.set("model",Json::string(i.model));e.set("node",Json::string(i.node));e.set("mesh",Json::string(i.mesh));
+            e.set("material",Json::string(i.material));e.set("mask",Json::number(int64_t(i.mask)));
+            e.set("transparent",Json::fromBool(i.transparent));e.set("deforming",Json::fromBool(i.deforming));
+            e.set("triangles",Json::number(int64_t(i.triangles)));e.set("boundsMin",lo);e.set("boundsMax",hi);
+            list.push(e);
+        }
+        r.set("instanceList",list);
         report.set("rayTracing",r);
     }
     void poll(gfx::Device& d) {

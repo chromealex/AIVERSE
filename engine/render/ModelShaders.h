@@ -43,6 +43,8 @@
 #include "ReflectionProbeShaders.h"
 #include "ModelEnvironmentShaders.h"
 
+#include <string>
+
 namespace aiverse::render::shaders {
 
 #define AIVERSE_GLSL_MODEL_BLOCKS \
@@ -892,9 +894,14 @@ void main() {
     "}\n" \
     "// INSTANCE already defined in GPU_INSTANCE_BUFFER / MU0 branch above.\n"
 
-inline const char* kModelMSL =
+// The Metal model shader is longer than 65536 bytes, the longest string literal C++ compilers must support
+// (clang -Woverlength-strings under -Wpedantic). It is written as three literals, each below that limit (and each raw
+// piece below the MSVC 16380-byte limit, tools/msvc/check_string_limits.py), joined once at first use: kModelMSL is
+// exactly the former single literal (same text, same const char* interface).
+inline const char* kModelMSLPart0 =
     "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_MSL_MODEL_BLOCKS AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_TRACE AIVERSE_MSL_SSR AIVERSE_MSL_MODEL_VERTEX AIVERSE_MSL_DYNAMIC_GI
-    "#if defined(PROBES)\n" AIVERSE_MSL_PROBES "#endif\n"
+    "#if defined(PROBES)\n" AIVERSE_MSL_PROBES "#endif\n";
+inline const char* kModelMSLPart1 =
     R"(
 struct VOut {
     float4 pos [[position]];
@@ -1338,7 +1345,9 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     float ndl = max(dot(n, L), 0.0);
     float ndv = max(dot(n, V), 1e-4);
     // Optional thin diffuse sheet: split incident diffuse energy between
-)" R"(    // reflection and opposite-hemisphere transmission. No emissive shortcut.
+)";
+inline const char* kModelMSLPart2 =
+    R"(    // reflection and opposite-hemisphere transmission. No emissive shortcut.
     float thin = m.uv1.y > 0.5 ? 0.0 : clamp(floor(m.light.w)/255.0f,0.0f,1.0f)*(1.0f-metallic);
     float sssDepth = fract(m.light.w);
     float backNdl = max(-dot(n,L),0.0);
@@ -1561,6 +1570,11 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #endif
 }
 )";
+inline const std::string& modelMslText() {
+    static const std::string text = std::string(kModelMSLPart0) + kModelMSLPart1 + kModelMSLPart2;
+    return text;
+}
+inline const char* kModelMSL = modelMslText().c_str();
 
 inline const char* kModelShadowMSL =
     AIVERSE_MSL_MODEL_BLOCKS AIVERSE_MSL_MODEL_VERTEX

@@ -113,6 +113,7 @@ inline const char* kDnTemporal = R"(
     // Neighbourhood (8 neighbours) of the current premultiplied samples, YCoCg moments.
     vec3 m1 = vec3(0.0), m2 = vec3(0.0);
     float aMin = 1.0, aMax = 0.0, lSum8 = 0.0, n8 = 0.0, lSum = 0.0, lSq = 0.0, hdSum = 0.0, hdN = 0.0;
+    float lTop1 = 0.0, lTop2 = 0.0;   // the two brightest neighbours (firefly clamp)
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             if (x == 0 && y == 0) continue;
@@ -127,15 +128,19 @@ inline const char* kDnTemporal = R"(
             aMin = min(aMin, c.a); aMax = max(aMax, c.a);
             float l = dnLuma(pc);
             lSum8 += l; n8 += 1.0; lSq += l * l;
+            if (l > lTop1) { lTop2 = lTop1; lTop1 = l; } else if (l > lTop2) { lTop2 = l; }
         }
     }
     vec4 cur = LOAD(0, p);
     cur.rgb *= cur.a;
     float lc = dnLuma(cur.rgb);
-    // Firefly clamp: the centre at most fireflyClamp x the mean luminance of its neighbours.
+    // Firefly clamp: the centre at most fireflyClamp x the mean luminance of its neighbours -- or the second
+    // brightest neighbour when that is higher: a thin bright source (an LED strip in a rough floor) continues
+    // through at least two neighbours and is kept whole, only an isolated sample is a firefly. Clamping the strip
+    // against a mostly dark 3x3 mean cut it texel by texel into zigzags (rt/fixes-m3, museum Hall4-Mirror).
     bool mirror = rough < cb.p1.z;   // mirror rays are exact (no noise): no clamp, no accumulation
     if (cb.p0.z > 0.0 && n8 > 0.0 && !mirror) {
-        float limit = cb.p0.z * lSum8 / n8 + 1e-4;
+        float limit = max(cb.p0.z * lSum8 / n8, lTop2) + 1e-4;
         if (lc > limit) { cur.rgb *= limit / lc; lc = limit; }
     }
     vec3 yc = dnYCoCg(cur.rgb);
