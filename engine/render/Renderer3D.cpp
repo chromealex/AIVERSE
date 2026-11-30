@@ -2235,6 +2235,7 @@ void Renderer3D::resolvePrisma() {
                 lightViewProj_,
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
+    f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
     post->resolve(*dev_, postOut_, f);
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;

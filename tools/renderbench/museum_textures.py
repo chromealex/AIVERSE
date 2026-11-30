@@ -123,17 +123,19 @@ def concrete_panels(style="ties", name="blocks", w=2048, h=1536):
                 ao *= 1 - 0.35 * _smooth(r + 5.0, r, d) * (1 - cap)         # contact shadow ring
                 stain = np.maximum(stain, _smooth(30.0, 12.0, d) * 0.25)
     height = _blur(height, 0.6)                                # one-pixel anti-aliasing of edges
+    # Owner (2026-11-30): "everything is covered in dirt" - the cloud / blot terms read as dark stains on every
+    # wall once the eye adapts. Cast concrete varies softly: about +-8 % here (was +-25..45 %).
     if style == "ties":
-        lin = 0.44 * shade * (0.82 + 0.26 * cloud - 0.18 * np.clip(blot - 0.55, 0, 1) + 0.05 * fine)
+        lin = 0.44 * shade * (0.89 + 0.12 * cloud - 0.08 * np.clip(blot - 0.55, 0, 1) + 0.05 * fine)
         lin = lin * (1 - 0.18 * stain) * (1 - 0.25 * plug) + 0.02 * plug
     elif style == "dark":
         drip = _noise(w, h, 3, 5, 0.55, aniso=(1.0, 0.07))
-        lin = 0.07 * shade * (0.6 + 1.1 * cloud ** 2 + 0.3 * drip + 0.06 * fine)
+        lin = 0.07 * shade * (0.8 + 0.3 * cloud + 0.12 * drip + 0.06 * fine)
         lin = lin * (1 + 0.25 * plug) * (1 - 0.1 * stain)
     else:
         patch = np.clip((blot - 0.45) * 3.5, 0, 1) ** 1.5
         speck = _smooth(0.6, 0.75, _noise(w, h, 3, 30))
-        lin = 0.30 * shade * (1.05 - 0.32 * patch - 0.12 * speck + 0.18 * cloud + 0.05 * fine)
+        lin = 0.30 * shade * (1.0 - 0.14 * patch - 0.08 * speck + 0.08 * cloud + 0.05 * fine)
         lin = lin * (1 - 0.12 * stain)
     lin = lin * (0.55 + 0.45 * ao) * (1 - 0.3 * groove)
     rgb = np.stack([lin, lin * 0.99, lin * 0.97], -1)

@@ -126,7 +126,12 @@ std::vector<PrismaTypeDef> buildCatalog() {
         // two percentiles of a 64-bin histogram (ignores dark corners / sun).
         flag("histogram", false, "meter with a 64-bin log-luminance histogram and average only between histogramLow and histogramHigh", "Замер по гистограмме"),
         num("histogramLow", 0.5f, 0.0f, 0.99f, "fraction of darkest histogram weight ignored", "Отбросить тёмные (доля)"),
-        num("histogramHigh", 0.95f, 0.01f, 1.0f, "fraction of histogram weight below the bright cut (1 = keep the brightest)", "Верхняя граница (доля)")}});
+        num("histogramHigh", 0.95f, 0.01f, 1.0f, "fraction of histogram weight below the bright cut (1 = keep the brightest)", "Верхняя граница (доля)"),
+        // 2026-11-30: partial dark adaptation. Above darkEV the eye only takes (1 - darkAdaptation) of every
+        // further stop, so night, a dark room or a room with its lights off stays visibly darker instead of
+        // being metered back to middle grey. darkAdaptation 0 keeps the full adaptation (old profiles).
+        num("darkAdaptation", 0.0f, 0.0f, 1.0f, "share of the exposure increase above darkEV that is NOT applied (0 = full adaptation)", "Неполная адаптация к темноте"),
+        num("darkEV", 0.0f, -12.0f, 12.0f, "exposure in EV stops above which adaptation to the dark is partial", "Порог темновой адаптации, EV")}});
     c.push_back({T::MotionBlur, "motionBlur", "Размытие движения", "Camera reprojection velocity and optional native object velocity texture; screen-space shutter blur.", C::Heavy, kHigh, {
         num("intensity", 0.65f, 0, 1, "shutter blend strength", "Сила"),
         num("maxPixels", 20.0f, 0, 64, "maximum motion displacement in screen pixels", "Максимальное смещение"),
@@ -199,8 +204,11 @@ std::vector<PrismaTypeDef> buildCatalog() {
         num("fresnel", 0.8f, 0, 1, "0 = uniform reflection, 1 = physical Schlick fresnel (grazing angles reflect more)", "Френель"),
         num("edgeFade", 0.12f, 0.001f, 0.5f, "fade near screen edges, share of the screen", "Затухание у краёв"),
         num("roughness", 0.0f, 0, 1, "blur of the reflection (cheap cone approximation)", "Шероховатость"),
-        num("surfaceGBuffer", 0.0f, 0, 1, "1 = read normal, roughness and metallic of model surfaces from the shared surface G-buffer "
-            "(requested from the opaque model pass only while on; other pixels keep the depth normal), 0 = depth normal only", "G-буфер поверхностей"),
+        // Default 1 (2026-11-30, museum "everything is wet"): without it every upward-facing pixel - cloth, skin,
+        // matte pedestals - was blended toward one glossy mirror whatever its material.
+        num("surfaceGBuffer", 1.0f, 0, 1, "1 (default) = read normal, roughness and metallic of model surfaces from the shared surface G-buffer "
+            "(requested from the opaque HDR model pass; model pixels the forward model SSR already reflected are left to it; "
+            "other pixels keep the depth normal), 0 = depth normal only: one recipe material for every surface", "G-буфер поверхностей"),
         num("roughCutoff", 0.8f, 0.05f, 1, "with the G-buffer: no reflection above this roughness, fading in from 0.35 below it", "Порог шероховатости"),
         num("metallicBoost", 1.0f, 0, 1, "with the G-buffer: metals reflect at full intensity regardless of fresnel", "Усиление металла")}});
     c.push_back({T::RayTracedReflections, "rayTracedReflections", "Отражения (трассировка лучей)",
