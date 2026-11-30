@@ -404,6 +404,13 @@ bool GpuScreenEvaluator::dispatchTileCapture(gfx::Device& dev,const ScreenGrid& 
     if(!dev.dispatchChecked(uint32_t(count))||!dev.gpuHealthy())return false;
     out={current,uint32_t(count),samples};return true;
 }
+bool GpuScreenEvaluator::dispatchCapturedTileResolve(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
+        const TileCaptureKey& current,const GpuTileCaptureSubmission& captured,
+        gfx::BufferHandle pixels,GpuScreenBudget& budget,GpuScreenResolveSubmission& out){
+    if(!captured.valid()||captured.key!=current||!matchesTileCapture(current,grid,tile)||
+       captured.count!=tile.sampleCount()||current.fence!=dev.gpuSubmissionFence())return false;
+    return dispatchResolveTile(dev,grid,tile,captured.samples,pixels,budget,out);
+}
 bool GpuScreenEvaluator::shutdown(gfx::Device& dev){
     if(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid())return true;
     if(!lease_.validFor(dev)||!dev.waitForResourceIdle())return false;
