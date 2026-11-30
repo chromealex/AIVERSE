@@ -2,8 +2,10 @@
 // CPU asset preparation only. NormalHeightTile is solved by the existing
 // MacroNormal owner; derived pixels enter the ordinary Model image lifetime.
 #include "MacroMaterial.h"
+#include <algorithm>
 #include <limits>
 #include <memory>
+#include <utility>
 
 namespace aiverse::render::macro {
 
@@ -20,13 +22,6 @@ inline uint16_t encodeDerivedRelief(float metres,float bound) noexcept {
 inline float decodeDerivedRelief(uint8_t r,uint8_t g,float bound) noexcept {
     const int code=(int(r)<<8)|int(g);
     return float(std::clamp(code-32768,-32767,32767))*(bound/32767.f);
-}
-inline bool derivedReliefMatches(const Image& height,const Image& normal,const Material& m) noexcept {
-    const auto& source=height.macroNormalRelief;
-    return source&&sameImagePixelGeneration(source->pixels,normal.sourcePixelGeneration)&&
-        source->normalScale==m.normalScale&&source->tileMetresU==m.macro.tileMetresU&&
-        source->tileMetresV==m.macro.tileMetresV&&source->maxDisplacementMetres==m.macro.maxDisplacementMetres&&
-        height.width==normal.width&&height.height==normal.height;
 }
 
 // Call only before GPU upload on an unpublished CPU model. Reuse an identical
@@ -56,7 +51,7 @@ inline bool prepareNormalReliefImage(Model& model,Material& m,std::string* error
     for(size_t i=0;i<model.images.size();++i){
         const auto& image=model.images[i];
         if(!image.macroNormalRelief)continue;
-        if(derivedReliefMatches(image,normal,m)&&!image.tex.valid()&&
+        if(derivedMacroReliefMatches(image,normal,m)&&!image.tex.valid()&&
            macroImagePixels(image).size()==count*4){
             m.macroDerivedHeightTex=int(i);if(error)error->clear();return true;
         }
