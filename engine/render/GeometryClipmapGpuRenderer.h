@@ -291,7 +291,7 @@ public:
         std::optional<TerrainControlPbrDrawTextures> materialTextures;
         std::optional<TerrainControlVirtualUniforms> feedbackUniforms;
         if(feedback) {
-            if(!material||!feedbackPipelines_[0].valid())
+            if(!material||!feedbackReady_[0])
                 return false;
             feedbackUniforms=terrainControlFeedbackUniforms(material->virtualTexture,*feedbackSelection);
             if(!feedbackUniforms||!pinTerrainControlVirtual(d,material->virtualTexture))return false;
@@ -299,7 +299,7 @@ public:
         if(pbr) {
             if(pass!=GeometryClipmapGpuPass::Colour||!bindSunFrame||!pbrPipelines_[0].valid())
                 return false;
-            virtualColor=material->virtualTexture&&virtualPipelines_[0].valid()&&
+            virtualColor=material->virtualTexture&&virtualReady_[0]&&
                          pinTerrainControlVirtual(d,material->virtualTexture);
             if(!virtualColor&&material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
         }
@@ -455,7 +455,7 @@ public:
         std::optional<TerrainControlPbrDrawTextures> materialTextures;
         std::optional<TerrainControlVirtualUniforms> feedbackUniforms;
         if(feedback) {
-            if(!material||!feedbackPipelines_[0].valid()||(transition&&!feedbackPipelines_[1].valid()))
+            if(!material||!feedbackReady_[0]||(transition&&!feedbackReady_[1]))
                 return false;
             feedbackUniforms=terrainControlFeedbackUniforms(material->virtualTexture,*feedbackSelection);
             if(!feedbackUniforms||!pinTerrainControlVirtual(d,material->virtualTexture))return false;
@@ -463,7 +463,7 @@ public:
         if(pbr) {
             if(pass!=GeometryClipmapGpuPass::Colour||!bindSunFrame||!pbrPipelines_[0].valid()||(transition&&!pbrPipelines_[1].valid()))
                 return false;
-            virtualColor=material->virtualTexture&&virtualPipelines_[0].valid()&&(!transition||virtualPipelines_[1].valid())&&
+            virtualColor=material->virtualTexture&&virtualReady_[0]&&(!transition||virtualReady_[1])&&
                          pinTerrainControlVirtual(d,material->virtualTexture);
             if(!virtualColor&&material->assets->textureMode==TerrainControlTextureMode::Virtual)return false;
         }
@@ -569,6 +569,7 @@ public:
         for(auto& sh:feedbackShaders_)if(sh.valid())d.destroyShader(sh);
         virtualPipelines_={};feedbackPipelines_={};virtualShaders_={};feedbackShaders_={};
         virtualAttempted_={};feedbackAttempted_={};virtualSources_={};feedbackSources_={};
+        virtualReady_={};feedbackReady_={};
         if(transitionColourPipeline_.valid())d.destroyPipeline(transitionColourPipeline_);
         if(transitionDepthPipeline_.valid())d.destroyPipeline(transitionDepthPipeline_);
         if(transitionColourShader_.valid())d.destroyShader(transitionColourShader_);
@@ -676,11 +677,15 @@ private:
         if(d.maxFragmentTextureSlots()<(feedback?7:kTerrainControlVirtualTextureSlots)||
            d.maxUniformBytes()<sizeof(TerrainControlVirtualUniforms))return false;
         auto& pipelines=feedback?feedbackPipelines_:virtualPipelines_;
+        auto& ready=feedback?feedbackReady_:virtualReady_;
         const auto format=feedback?gfx::PixelFormat::RGBA8:colourFormat_;
-        return ensureVirtualPipeline(d,false,feedback)&&
-               d.warmPipelineColorStatus(pipelines[0],format)==gfx::Device::PipelineColorWarmStatus::Ready&&
-               (!transition||(ensureVirtualPipeline(d,true,feedback)&&
-                d.warmPipelineColorStatus(pipelines[1],format)==gfx::Device::PipelineColorWarmStatus::Ready));
+        ready[0]=ensureVirtualPipeline(d,false,feedback)&&
+            d.warmPipelineColorStatus(pipelines[0],format)==gfx::Device::PipelineColorWarmStatus::Ready;
+        if(!ready[0])return false;
+        if(!transition)return true;
+        ready[1]=ensureVirtualPipeline(d,true,feedback)&&
+            d.warmPipelineColorStatus(pipelines[1],format)==gfx::Device::PipelineColorWarmStatus::Ready;
+        return ready[1];
     }
     bool ensureVirtualPipeline(gfx::Device& d,bool transition,bool feedback) {
         const size_t i=transition?1:0;
@@ -738,7 +743,7 @@ private:
     std::array<shaders::GeometryClipmapPbrShaderSource,2> pbrSources_{};
     std::array<gfx::ShaderHandle,2> virtualShaders_{},feedbackShaders_{};
     std::array<gfx::PipelineHandle,2> virtualPipelines_{},feedbackPipelines_{};
-    std::array<bool,2> virtualAttempted_{},feedbackAttempted_{};
+    std::array<bool,2> virtualAttempted_{},feedbackAttempted_{},virtualReady_{},feedbackReady_{};
     std::array<shaders::GeometryClipmapPbrShaderSource,2> virtualSources_{},feedbackSources_{};
     size_t meshCharge_=0;
     uint64_t lastFence_=0;
