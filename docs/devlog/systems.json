@@ -3619,8 +3619,8 @@
           "id": "macro-microgeometry",
           "title": "MACRO: виртуальная микрогеометрия материалов",
           "titleEn": "MACRO: virtual material microgeometry",
-          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 15C1 (в работе): разреженный тайловый план, адаптивный бюджет 4/16 субсэмплов, точная адресация и resolve прямоугольников в существующем GPU Screen. Живой producer видимости и аппаратное подтверждение остаются открытыми.",
-          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15C1 (in progress): sparse tile plan, adaptive 4/16-sample budget, exact addressing and rectangular resolve in the existing GPU Screen owner. Live visibility producer and native acceptance remain open."
+          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 15C2a (в работе): сбор консервативного спроса на тайлы после отправки реальных MACRO draw calls, без нового владельца геометрии. Точный producer фронтальных субсэмплов и композиция остаются открытыми.",
+          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15C2a (in progress): conservative tile demands from actual encoded MACRO draws, without another geometry owner. Exact frontmost sample production and scene composition remain open."
         },
         {
           "status": "in-progress",
