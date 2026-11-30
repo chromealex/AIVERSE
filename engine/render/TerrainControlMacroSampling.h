@@ -23,6 +23,8 @@ struct TerrainMacroCandidate {
     uint32_t controlWord=0;
     uint32_t evaluatedBands=0;
     bool precisionLimited=false,analyticHit=false;
+    // Mixed/detiled samples do not have one meaningful texture UV.
+    std::optional<float2> singleMaterialUv;
 };
 
 // Use actual native target extent and the canonical sample budget, not
@@ -62,7 +64,8 @@ inline double footprint(const macro::VisibleSurfaceSample& s,const macro::Screen
                     double(length(s.dPositionDy))*2*p.halfHeight);
 }
 struct SlotResult {
-    float3 base{},normal{0,0,1};
+    float3 base{},unrefinedBase{},normal{0,0,1};
+    std::optional<float2> singleUv;
     float height01=0,relief=0;
     uint8_t detail=0;
     uint32_t bands=0;
@@ -111,6 +114,7 @@ bool sampleSlot(const TerrainControlPbrView& material,const terrain::TerrainMate
         const auto dx=quarterTurn(gx[0],gx[1],turn),dy=quarterTurn(gy[0],gy[1],turn);
         const TerrainMacroTextureTap tap{slot,{float(at[0]),float(at[1])},
             {float(dx[0]),float(dx[1])},{float(dy[0]),float(dy[1])}};
+        if(f.noDetile)result.singleUv=tap.uv;
         TerrainMacroTextureSample tex;
         if(!textureSample(tap,tex)||!validTextureSample(tex))return false;
         float3 n=tex.normal;
@@ -139,6 +143,7 @@ bool sampleSlot(const TerrainControlPbrView& material,const terrain::TerrainMate
     result.height01=std::clamp(result.height01,0.f,1.f);
     result.base={std::clamp(result.base.x,0.f,1.f),std::clamp(result.base.y,0.f,1.f),
                  std::clamp(result.base.z,0.f,1.f)};
+    result.unrefinedBase=result.base;
     if(detail&&profile->profile.appearance.strength>0){
         macro::AppearanceSample a;
         a.baseLinear=result.base;a.domainKey=profile->domainKey;
@@ -160,15 +165,18 @@ bool sampleSlot(const TerrainControlPbrView& material,const terrain::TerrainMate
 // asset publication. No caller-owned output is modified on refusal.
 template<class Sample>
 bool sampleTerrainMacroCandidate(const TerrainControlPbrLease& material,
-        const GeometryClipmapSurfaceTriangle& triangle,const std::array<float,16>& vp,
-        const macro::ScreenGrid& grid,uint64_t sampleId,bool baseDisplaced,
+        const GeometryClipmapGpuLease& geometry,const GeometryClipmapSurfaceTriangle& triangle,const std::array<float,16>& vp,
+        const macro::ScreenGrid& grid,uint64_t sampleId,
         Sample&& textureSample,TerrainMacroCandidate& out,
         std::optional<float3> towardEye={}) {
     using namespace terrain_macro_detail;
-    if(!material||!material->assets||!material->assets->macroPalette||!material->atlas||
+    if(!geometry||!material||!material->assets||!material->assets->macroPalette||!material->atlas||
+       geometry->observerId!=material->atlas->observerId||
+       (geometry->displacement&&geometry->displacement->material.lock()!=material)||
        !material->atlas->window.source||!material->macroDetailCap||
        grid.detail==macro::DetailLevel::Base||uint8_t(grid.detail)>3||
        !terrainControlPbrMatches(material,material->renderOrigin,material->atlas->observerId))return false;
+    const bool baseDisplaced=bool(geometry->displacement);
     const auto& near=material->atlas->window;
     const auto& source=*near.source;
     if(near.stamp!=source.stamp())return false;
@@ -214,6 +222,8 @@ bool sampleTerrainMacroCandidate(const TerrainControlPbrLease& material,
     TerrainMacroCandidate next;next.surface=surface;next.controlWord=word;next.baseLinear=base;
     next.evaluatedBands=bands;next.precisionLimited=precision;
     if(!macro::makeScreenPoint(capped,location,surface,normal,relief,next.point))return false;
+    if(!mixed&&a.singleUv)next.singleMaterialUv=a.singleUv;
+    next.point.uv=next.singleMaterialUv.value_or(float2{});
 
     // Canonical analytical composite ray only for an unambiguous single
     // flat metric chart. Mixed/detiled/scaled/sloped charts keep the bounded
@@ -237,6 +247,16 @@ bool sampleTerrainMacroCandidate(const TerrainControlPbrLease& material,
                 if(unit(surface.tangent*g.x+surface.bitangent*g.y+surface.normal*g.z,n)){
                     next.point.position=surface.position+toward*float(hit.rayMetres);
                     next.point.normal=n;next.analyticHit=true;
+                    macro::AppearanceSample grain;
+                    grain.baseLinear=a.unrefinedBase;grain.domainKey=profile->domainKey;
+                    const auto& chart=*material->assets->macroPalette;
+                    grain.uMetres=double(material->renderOrigin.x-chart.chartXcm)*.01+surface.position.x;
+                    grain.vMetres=double(material->renderOrigin.z-chart.chartZcm)*.01+surface.position.z;
+                    grain.footprintMetres=ray.footprintMetres;grain.detail=macro::DetailLevel::Macro3;
+                    macro::AppearanceResult appearance;
+                    if(!macro::evaluateGrainAppearance(profile->profile,grain,hit.grain,appearance))return false;
+                    next.baseLinear=appearance.baseLinear;next.evaluatedBands=appearance.evaluatedBands;
+                    next.precisionLimited|=appearance.precisionLimited;
                 }
             }
         }
