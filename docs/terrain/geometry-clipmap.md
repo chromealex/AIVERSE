@@ -1,7 +1,8 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 1, topology and camera-plan source implemented. GPU height
-sampling, runtime draw integration and native acceptance are not implemented yet.
+Status: stage 2, topology, camera plan, revisioned CPU height pages and checked
+RHI upload adapter implemented in source. Runtime shader draw, resource owner,
+control map and native acceptance are not implemented yet.
 The default terrain renderer is unchanged.
 
 ## Ownership
@@ -95,4 +96,61 @@ Native C++ build and CTest: NOT RUN at stage 1. An independent JavaScript
 translation was executed during implementation, covering all 25 combinations
 of five supported quarter sizes and five index variants for winding, area,
 manifold edges and boundary intervals. This is not native test evidence.
-No GPU path or visual acceptance exists yet.
+At stage 1 there was no GPU path or visual acceptance.
+
+## Stage 2: world height cache and observer atlas
+
+`engine/render/GeometryClipmapHeightCache.h` owns a bounded LRU of 16x16
+world-aligned sample pages keyed by spacing and signed page X/Z. Samples are
+lazy and use the read-only canonical sampler. There is one page cache per
+world; it does not depend on camera position. All cameras with matching sample
+spacing can share pages. No gameplay or persistence state is stored in this
+cache. No default height is fabricated if sampling fails.
+
+`GeometryClipmapHeightStamp{epoch,revision}` identifies the stable world
+snapshot. The host supplies a unique, never-reused epoch on restore/rollback
+(including equal numeric revisions), base changes and world replacement. It
+calls `advance` at a source barrier; sampling and uploads are owner-thread
+operations against the same immutable snapshot. The cache keeps one complete
+delta transition. An older view or missing delta triggers a full refresh;
+a same-epoch revision rewind is rejected. Partial invalidation evicts
+intersecting pages conservatively.
+
+`prepareGeometryClipmapHeights` constructs a transactional batch against
+the last successfully published per-observer window. Each level has a
+(4q+1)^2 toroidal R32F slice in metres. The physical texel coordinate is
+positiveMod(worldCm / spacingCm, side). Common samples remain in place when
+the origin snaps. Only newly entering or dirty samples are uploaded. Wrapped
+rectangles are split into physical non-overlapping rectangles. The current
+planner scans a bounded mask on changed levels, does not scan unchanged levels,
+and samples only the selected cells. Incremental-mask CPU cost, page-cache
+miss cost and float precision at extreme elevations remain to be measured.
+
+`publishGeometryClipmapHeights` validates the batch and publishes the new
+window only after every transfer succeeds. A partial failure clears the
+window; the existing renderer must remain the fallback until a complete
+refresh succeeds. If the texel budget is insufficient, preparation returns
+nullopt without changing the prior publication. Old publication may be used
+only while its world stamp and coverage remain suitable; otherwise use fallback.
+
+`engine/world/TerraWeaveClipmapHeightSource.h` binds Earthworks without
+duplicating heights or changing soil. It validates ordered contiguous edit
+revisions, expands dirty bounds conservatively by the source grid spacing
+for bilinear sampling, and leaves a safe world-edge margin.
+
+`engine/render/GeometryClipmapHeightRhi.h` specifies one nearest-sampled,
+single-mip R32F Texture2DArray (one slice per level). It accepts a dedicated
+host-owned texture and invokes checked Device::updateTextureRegion uploads.
+Default q=16, levels=8: 135,200 payload bytes (about 132 KiB), excluding
+backend overhead. This is a calculation, not measured GPU allocation.
+The caller must prove exclusive write access: no pending GPU use or captured
+reader, no active render pass, same dedicated texture/window pairing. On a
+new texture clear the window before a full upload. The existing Device
+allocation-budget/retirement owner must manage resource creation and lifetime.
+There is not yet a production atlas owner, lease/ping-pong rotation, upload
+scheduler or actual vertex shader draw. Unsupported backends retain fallback.
+
+`aiverse_geometry_clipmap_height_test` / CTest `geometry_clipmap_height`:
+source coverage of shared pages, scrolling, negative coordinates, dirty edits,
+budget deferral, failure recovery, epoch reset, Earthworks interpolation and
+RHI descriptor validation. No compiled native or hardware GPU test yet.
