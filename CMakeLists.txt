@@ -716,6 +716,10 @@ add_library(aiverse_macro STATIC engine/render/Macro.cpp engine/render/MacroNorm
 add_library(AIVERSE::macro ALIAS aiverse_macro)
 target_include_directories(aiverse_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_macro PUBLIC cxx_std_20)
+# Optional meshless GPU evaluator. No live renderer visibility/resolve hook yet.
+add_library(aiverse_macro_gpu STATIC engine/render/MacroGpuScreen.cpp)
+add_library(AIVERSE::macro_gpu ALIAS aiverse_macro_gpu)
+target_link_libraries(aiverse_macro_gpu PUBLIC aiverse_macro)
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_macro_tests tests/render/macro.cpp)
     target_link_libraries(aiverse_macro_tests PRIVATE aiverse_macro)
