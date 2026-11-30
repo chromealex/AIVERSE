@@ -34,7 +34,7 @@ bool plainMaterial(const Material& m) {
     return (m.macro.mode==MaterialMode::Normal||m.macro.mode==MaterialMode::NormalHeight)&&
            validMaterialProfile(m.macro)&&m.macro.maxDetail==3&&
            m.shading==ShadingModel::Pbr&&m.alpha==AlphaMode::Opaque&&!m.transparent&&
-           !m.shaderGraph&&!m.proceduralGraphPins&&m.team==TeamMode::None&&
+           m.normalTex>=0&&!m.shaderGraph&&!m.proceduralGraphPins&&m.team==TeamMode::None&&
            !m.vertexOcclusion&&!m.backOcclusion&&!m.coverageFringe&&
            m.subsurface.mode==SubsurfaceMode::None&&m.thinTransmission==0&&m.sssStrength==0&&
            m.uvOffset.x==0&&m.uvOffset.y==0&&m.uvScale.x==1&&m.uvScale.y==1&&m.uvRotation==0;
@@ -59,6 +59,8 @@ constexpr std::array<int Material::*,5> retainedSlots{
     &Material::baseTex,&Material::mrTex,&Material::occlusionTex,&Material::emissiveTex,&Material::teamTex};
 
 bool textureSlotsReady(const Model& source,const Material& m) {
+    const auto* normal=resolveMaterialImage(source,m,&Material::normalTex);
+    if(!normal||!normal->tex.valid()||runtimeGraphImage(*normal)||normal->virtualFallbackMaxDimension>0)return false;
     for(const auto slot:retainedSlots){
         const int index=m.*slot;
         if(index==-1)continue;
@@ -126,7 +128,8 @@ ReliefRenderModel::~ReliefRenderModel(){
 }
 bool ReliefRenderModel::sourceCurrent(const Model& source)const noexcept{
     return source_==&source&&source.geometryRevision==geometryRevision_&&
-        source.materialRevision==materialRevision_&&source.vb==sourceVb_&&source.ib==sourceIb_&&
+        source.materialRevision==materialRevision_&&source.materials.size()==1&&
+        source.vb==sourceVb_&&source.ib==sourceIb_&&
         source.vb.valid()&&source.ib.valid();
 }
 
@@ -158,6 +161,8 @@ bool ReliefRenderModel::prepare(const Model& source,const NormalHeightTile& tile
         relief.vertices[size_t(y)*row+x].localPosition.y*=t*t*(3-2*t);
     }
     model->vertices.reserve(relief.vertices.size());
+    std::array<float3,4> corners{};
+    for(const auto& v:source.vertices)corners[unsigned(v.uv.x>.5f)+2*unsigned(v.uv.y>.5f)]=v.pos;
     const auto n=cross(patch.axisU,patch.axisV);
     const auto height=[&](uint32_t x,uint32_t y){return relief.vertices[size_t(y)*row+x].localPosition.y;};
     for(uint32_t y=0;y<=side;++y)for(uint32_t x=0;x<=side;++x){
@@ -165,9 +170,13 @@ bool ReliefRenderModel::prepare(const Model& source,const NormalHeightTile& tile
         const float du=(height(r,y)-height(l,y))/(float(r-l)*pitch);
         const float dv=(height(x,u)-height(x,d))/(float(u-d)*pitch);
         ModelVertex vertex;
-        vertex.pos=surfaceToWorld(patch,relief.vertices[size_t(y)*row+x].localPosition);
+        const float uCoord=float(x)/side,vCoord=float(y)/side;
+        // Exact outer-edge interpolation of the certified source corners,
+        // even when authored metric and measured extent differ by tolerance.
+        vertex.pos=lerp(lerp(corners[0],corners[1],uCoord),
+                        lerp(corners[2],corners[3],uCoord),vCoord)+n*height(x,y);
         vertex.nrm=normalize(n-patch.axisU*du-patch.axisV*dv);
-        vertex.uv={float(x)/side,float(y)/side};
+        vertex.uv={uCoord,vCoord};
         vertex.color=source.vertices[0].color;
         model->vertices.push_back(vertex);
     }
@@ -210,6 +219,13 @@ bool ReliefRenderModel::stage(gfx::Device& device,RenderDeviceLifetime::Lease le
         if(!lease_.validFor(device))return fail("MACRO render model belongs to another device");
         if(error)error->clear();return true;
     }
+    if(!textureSlotsReady(*source_,source_->materials[0]))return fail("MACRO source texture unavailable");
+    // Refresh borrowed descriptors after a previous unpublished upload failure.
+    for(const auto slot:retainedSlots){
+        const int index=derived_->materials[0].*slot;if(index<0)continue;
+        const auto& src=source_->images[size_t(index)];auto& dst=derived_->images[size_t(index)];
+        dst.tex=src.tex;dst.borrowedTexture=true;dst.textureLease=src.textureLease;
+    }
     // Source image handles are already resident and borrowed. Use ordinary
     // Model upload, which owns VB/IB creation and transactional failure.
     if(!uploadModel(device,*derived_,false,false)){
@@ -235,8 +251,10 @@ const Model* ReliefRenderModel::select(const Model& source,const mat4& world,
     transformed.origin=world.transformPoint(patch_.origin);
     transformed.axisU=direction(world,patch_.axisU);transformed.axisV=direction(world,patch_.axisV);
     ViewConfig local=view;
-    local.maxVisitedNodes=std::min(local.maxVisitedNodes,budget.remainingNodes);
-    local.maxRegions=std::min(local.maxRegions,budget.remainingRegions);
+    // This replacement covers an entire quad or nothing. No need to
+    // traverse a quadtree on rejected draws; a mixed root falls back.
+    local.maxVisitedNodes=std::min(local.maxVisitedNodes,1u);
+    local.maxRegions=std::min(local.maxRegions,1u);
     local.maxExplicitGrains=std::min(local.maxExplicitGrains,budget.remainingCells);
     ViewPlan plan;
     if(!planView(transformed,local,plan)||plan.budgetLimited||
