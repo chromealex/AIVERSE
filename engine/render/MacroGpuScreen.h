@@ -97,8 +97,9 @@ struct GpuTileRasterCapture {
     // Orientation is explicit for both captures (readback is not involved).
     bool rowZeroTop=true;
 };
-// Actual native opaque target and matching full-view centre metadata. Both
-// are mip0 single-sample 2D textures in the SAME physical row orientation.
+// Actual native opaque target and matching centre metadata. Both are
+// mip0 single-sample 2D textures. Full-view metadata shares scene orientation;
+// optional cropped native metadata uses its own explicit row orientation.
 // Colour is existing scene-linear RGBA16F with storage usage, never a new
 // empty allocation. Native metadata must be depth tested against ALL opaque
 // occluders and use the exact same owner namespace as tile attachments.
@@ -106,6 +107,8 @@ struct GpuNativeTileTarget {
     TileCaptureKey key{};
     gfx::TextureHandle sceneColor{},nativeMetadata{};
     bool rowZeroTop=true;
+    bool nativeMetadataTileLocal=false;
+    bool nativeMetadataRowZeroTop=true; // used only for cropped metadata
 };
 struct GpuTileCaptureSubmission {
     TileCaptureKey key{};
