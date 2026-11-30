@@ -1686,3 +1686,20 @@ This is an ephemeral CPU candidate, not native scene visibility.
 Never bypass SelectedOpaqueBlocker::CustomOpaque; actual complete
 custom terrain raster replay/point/analytic depth remains pending.
 No main merge, native tests and GPU acceptance NOT RUN.
+
+## Stage 6c1 — exact selected Clipmap occluder replay
+
+On the isolated TerraWeave+MACRO integration branch, use the canonical
+SelectedOpaqueCommands custom source kind and
+Renderer3D::drawCustomOpaqueReplayable. Register before the main draw
+with the MACRO tile hook already armed. Only actual indexed ranges are
+recorded; customOrdinal is a binding index, not an owner ID. Keep
+unknown custom sources and all other incomplete-scene blockers.
+GeometryClipmapMacroReplayCapture retains the exact view/mask/material
+lease and U0/U1/route, using the existing canonical replay helper to
+issue draws. U7 crop preserves clip Z/W and original shadow sampling
+coordinates. Native/base state 1, candidate state 0: terrain is an
+ordinary occluder, not an analytic MACRO hit. Never mark it eligible
+until a real same-ray relief candidate path is present. No separate
+mesh, point cloud, recull or automatic tile callback. Native/Metal
+acceptance NOT RUN; see docs/terrain/geometry-clipmap.md.
