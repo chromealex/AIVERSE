@@ -46,6 +46,7 @@ static_assert(sizeof(TerrainControlVirtualUniforms)==640);
 struct TerrainControlVirtualDomainView {
     gfx::TextureHandle atlas{},table{};
     int tilesX=0,tilesY=0,mips=0,layers=0,pageSize=0;
+    uint64_t resourceEpoch=0;
 };
 struct TerrainControlVirtualView {
     std::shared_ptr<const TerrainControlVirtualAssets> assets;
@@ -57,7 +58,8 @@ inline constexpr int kTerrainControlVirtualTextureSlots=13;
 
 inline bool terrainControlVirtualDomainCurrent(const TerrainControlVirtualDomain& domain,
         const TerrainControlVirtualDomainView& view) {
-    if(!domain.stream||!domain.stream->ready())return false;
+    if(!domain.stream||!domain.stream->ready()||
+       domain.stream->resourceEpoch()!=view.resourceEpoch)return false;
     const auto& c=domain.stream->atlasStreamer().configuration();
     return c.indexedMipTable&&c.tilesX==view.tilesX&&c.tilesY==view.tilesY&&
            c.mipLevels==view.mips&&c.virtualLayers==view.layers&&c.physicalPageSize==view.pageSize&&
@@ -95,14 +97,15 @@ inline TerrainControlVirtualLease prepareTerrainControlVirtual(gfx::Device& d,
     std::array<gfx::TextureHandle,6> handles{};
     for(size_t i=0;i<3;++i) {
         const auto& domain=assets->domains[i];
-        if(!domain.stream||!domain.stream->ready()||!domain.linearRepeatPagesCertified)return {};
+        if(!domain.stream||domain.stream->device()!=&d||!domain.stream->ready()||
+           !domain.linearRepeatPagesCertified)return {};
         const auto& c=domain.stream->atlasStreamer().configuration();
         if(!c.indexedMipTable||c.physicalFormat!=gfx::PixelFormat::RGBA8||
            !terrainControlVirtualLayoutValid(c.tilesX,c.tilesY,c.mipLevels,c.virtualLayers,
                 c.physicalPageSize,domain.gutterPixels,domain.mipBias))return {};
         auto& v=out.domains[i];
         v={domain.stream->physicalAtlas(),domain.stream->indexedMipPageTableTexture(),
-           c.tilesX,c.tilesY,c.mipLevels,c.virtualLayers,c.physicalPageSize};
+           c.tilesX,c.tilesY,c.mipLevels,c.virtualLayers,c.physicalPageSize,domain.stream->resourceEpoch()};
         const auto* atlas=terrainControlTextureResource(resources,v.atlas);
         const auto* table=terrainControlTextureResource(resources,v.table);
         if(!terrainControlSampledArray(atlas)||!terrainControlSampledArray(table)||
@@ -135,8 +138,9 @@ inline TerrainControlVirtualLease prepareTerrainControlVirtual(gfx::Device& d,
 }
 
 inline bool pinTerrainControlVirtual(gfx::Device& d,const TerrainControlVirtualLease& view) {
-    return d.gpuSubmissionFence()&&d.gpuHealthy()&&terrainControlVirtualCurrent(view)&&
-           view->assets->markUsed(d,d.gpuSubmissionFence());
+    if(!d.gpuSubmissionFence()||!d.gpuHealthy()||!terrainControlVirtualCurrent(view))return false;
+    for(const auto& domain:view->assets->domains)if(domain.stream->device()!=&d)return false;
+    return view->assets->markUsed(d,d.gpuSubmissionFence());
 }
 inline void bindTerrainControlVirtual(gfx::Device& d,const TerrainControlVirtualView& view) {
     for(int c=0;c<3;++c) {
