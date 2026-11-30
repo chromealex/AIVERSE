@@ -66,6 +66,7 @@ public:
     bool initialized() const noexcept {return ready_;}
     gfx::PixelFormat colourFormat() const noexcept {return colourFormat_;}
     const void* sourceIdentity()const noexcept{return sourceIdentity_;}
+    bool ownsHeightSource(const GeometryClipmapHeightPages& pages)const noexcept{return source_==&pages;}
     const GeometryClipmapBlockTemplates* blockTemplates()const noexcept{return ready_?blockTemplates_.get():nullptr;}
     bool owns(const GeometryClipmapGpuLease& view) const noexcept {
         if(!view||!ready_)return false;
