@@ -270,6 +270,8 @@ struct VividHumans {
             if(r=="hair"&&t.attributeAtlas)pkg.specLook.values["hair.attributeAtlas"]=1;
             if(r=="lashes"&&t.known&&t.opaque)pkg.specLook.values["lashes.procedural"]=1;
         }
+        // Lash cards drawn sorted-blended (some exports) become stable alpha-tested cores like the other cards.
+        for(auto& mat:m.materials)if(role(mat.name)=="lashes"&&mat.alpha==render::AlphaMode::Blend){mat.alpha=render::AlphaMode::Mask;mat.alphaCutoff=.45f;mat.transparent=false;}
         pkg.cardFringes=vivid::addHumanHairFringes(m,[&](const render::Material& mat){const auto r=role(mat.name);return r=="hair"||r=="lashes";});
     }
     static std::unique_ptr<Human> prepareImported(const Json& v,const Json& e,const std::string& sceneRoot,

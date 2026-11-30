@@ -79,7 +79,7 @@ void cardTextures() {
 
 void skinProfile() {
     render::Model m;
-    render::Material s; s.name = "face_skin"; render::Material l; l.name = "lashes"; l.alpha = render::AlphaMode::Blend;
+    render::Material s; s.name = "face_skin"; render::Material l; l.name = "lashes"; l.alpha = render::AlphaMode::Mask;
     m.materials = {s, l};
     HumanAppearance look; look.materials["face_skin"] = "skin"; look.materials["lashes"] = "lashes";
     applyHumanAppearance(m, look);
