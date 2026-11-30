@@ -3619,8 +3619,8 @@
           "id": "macro-microgeometry",
           "title": "MACRO: виртуальная микрогеометрия материалов",
           "titleEn": "MACRO: virtual material microgeometry",
-          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 15B (в работе): первый живой путь через целочисленный supersampling существующего Renderer3D и линейный box resolve PRISMA с ограничением размера и бюджета. Локальный тайловый producer и аппаратное подтверждение остаются открытыми.",
-          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15B (in progress): first live path through integer supersampling of the existing Renderer3D and linear PRISMA box resolve with size and sample budgets. Local tiled producer and hardware acceptance remain open."
+          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 15C1 (в работе): разреженный тайловый план, адаптивный бюджет 4/16 субсэмплов, точная адресация и resolve прямоугольников в существующем GPU Screen. Живой producer видимости и аппаратное подтверждение остаются открытыми.",
+          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15C1 (in progress): sparse tile plan, adaptive 4/16-sample budget, exact addressing and rectangular resolve in the existing GPU Screen owner. Live visibility producer and native acceptance remain open."
         },
         {
           "status": "in-progress",
