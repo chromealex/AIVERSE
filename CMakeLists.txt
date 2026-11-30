@@ -712,7 +712,7 @@ target_link_libraries(aiverse_models PUBLIC aiverse_engine PRIVATE aiverse_zstd_
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
 # No runtime render path until the RHI integration and parity gates land.
-add_library(aiverse_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroGpuScreen.cpp)
+add_library(aiverse_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp)
 add_library(AIVERSE::macro ALIAS aiverse_macro)
 target_include_directories(aiverse_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_macro PUBLIC cxx_std_20)
@@ -742,7 +742,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME macro_screen COMMAND aiverse_macro_screen_tests)
     set_tests_properties(macro_screen PROPERTIES LABELS "MACRO;Renderer3D;CPU")
     add_executable(aiverse_macro_gpu_screen_tests tests/render/macro_gpu_screen.cpp)
-    target_link_libraries(aiverse_macro_gpu_screen_tests PRIVATE aiverse_macro)
+    target_link_libraries(aiverse_macro_gpu_screen_tests PRIVATE aiverse_macro_gpu)
     add_test(NAME macro_gpu_screen COMMAND aiverse_macro_gpu_screen_tests)
     set_tests_properties(macro_gpu_screen PROPERTIES LABELS "MACRO;Renderer3D;CPU;RHI")
 endif()
@@ -4464,6 +4464,27 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"
                     --backend metal)
         endif()
+    endif()
+endif()
+
+# MACRO native GPU parity uses the production backends, not recording RHI.
+option(AIVERSE_MACRO_GPU_TESTS "Build real Metal/Vulkan MACRO compute acceptance" OFF)
+if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
+    if(AIVERSE_PLATFORM STREQUAL "macos")
+        add_executable(aiverse_macro_gpu_screen_metal
+            tests/render/macro_gpu_screen_native.cpp engine/gfx/metal/GfxMetal.mm)
+        target_compile_definitions(aiverse_macro_gpu_screen_metal PRIVATE AIVERSE_MACRO_TEST_METAL=1)
+        target_link_libraries(aiverse_macro_gpu_screen_metal PRIVATE aiverse_macro_gpu Threads::Threads
+            "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        add_test(NAME macro_gpu_screen_metal COMMAND aiverse_macro_gpu_screen_metal)
+        set_tests_properties(macro_gpu_screen_metal PROPERTIES LABELS "MACRO;GPU;Metal" TIMEOUT 90)
+    endif()
+    if(TARGET aiverse_gfx_vulkan AND AIVERSE_DESKTOP)
+        add_executable(aiverse_macro_gpu_screen_vulkan tests/render/macro_gpu_screen_native.cpp)
+        target_compile_definitions(aiverse_macro_gpu_screen_vulkan PRIVATE AIVERSE_MACRO_TEST_VULKAN=1)
+        target_link_libraries(aiverse_macro_gpu_screen_vulkan PRIVATE aiverse_macro_gpu aiverse_gfx_vulkan Threads::Threads)
+        add_test(NAME macro_gpu_screen_vulkan COMMAND aiverse_macro_gpu_screen_vulkan)
+        set_tests_properties(macro_gpu_screen_vulkan PROPERTIES LABELS "MACRO;GPU;Vulkan" SKIP_RETURN_CODE 77 TIMEOUT 90)
     endif()
 endif()
 
