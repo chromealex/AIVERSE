@@ -47,9 +47,10 @@ inline std::string mslKernel(uint32_t textureCapacity) {
     // (AIVERSE_LIGHT_SHADOW_PARAMS, LightShaders.h), so point / spot lights get TLAS shadow rays (shadowRays).
     s += R"(
 // Traversal arguments (TLAS, records, texture table for alpha tests): what rtrTrace needs.
+// rtrBounds = (rows of the instance table, records of the material table): rtrRecordOk.
 #define RTR_TRACE instance_acceleration_structure tlas, const device RtMaterial* materials, \
-    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp
-#define RTR_TRACE_ARGS tlas, materials, instances, table, smp
+    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp, uint2 rtrBounds
+#define RTR_TRACE_ARGS tlas, materials, instances, table, smp, rtrBounds
 struct RtrU {
     float4x4 invViewProj; float4 eye; float4 size; float4 params0; float4 params1;
     float4 sunDir; float4 sunColor; float4 skyColor; float4 groundColor; float4 env; float4 pad0; float4 pad1; float4 fog;
@@ -123,6 +124,31 @@ static float2 rtrUv(const device RtInstanceRef& r, uint prim, float2 bc) {
 static const device RtInstanceRef& rtrRef(const device RtInstance* instances, uint row) {
     return reinterpret_cast<const device RtInstanceRef*>(instances)[row];
 }
+// Bounds of a hit record (the GLSL rtrRecordOk): row inside the instance table, material inside the material
+// table, resolved addresses, stride, primitive inside its index range. Records the kernel cannot read are not traced.
+static bool rtrRecordOk(uint2 bounds, const device RtInstance* instances, uint row, uint prim) {
+    if (row >= bounds.x) return false;
+    const device RtInstanceRef& r = rtrRef(instances, row);
+    return r.materialIndex < bounds.y && r.vtx != nullptr && r.idx != nullptr && r.vertexStride >= 28u &&
+           prim < r.indexCount / 3u;
+}
+// Front face from the triangle's winding (the GLSL rtrFrontFace). is_*_triangle_front_facing() is not used: it
+// depends on the intersector winding (default clockwise) combined with the instance option
+// TriangleFrontFacingWindingCCW (gfx::metalInstanceOptions), and on Apple M3 it reported the outside of engine (CCW)
+// triangles as back faces: hit normals flipped, sun-lit faces shaded as unlit, RT reflections darker than raster
+// and SSR, unlit faces lit (rt/fixes-m3, docs/handoffs/rt-fixes-m3-2026-11-30.md).
+static bool rtrFrontFace(const device RtInstanceRef& r, uint prim, float3 d) {
+    if (r.materialIndex == 0xFFFFFFFFu || r.vtx == nullptr) return true;   // vacated row: no record
+    uint strideWords = r.vertexStride / 4u;
+    float3 q[3];
+    for (uint k = 0u; k < 3u; ++k) {
+        uint base = (r.baseVertex + rtrIndex(r, prim, k)) * strideWords;
+        q[k] = float3(r.vtx[base], r.vtx[base + 1u], r.vtx[base + 2u]);
+    }
+    float3 c = cross(q[1] - q[0], q[2] - q[0]);
+    float3 ng = float3(dot(r.normalRow[0].xyz, c), dot(r.normalRow[1].xyz, c), dot(r.normalRow[2].xyz, c));
+    return dot(ng, d) <= 0.0f;
+}
 struct RtrHit { bool hit; float t; uint custom; uint prim; float2 bc; bool front; };
 static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, bool anyHit) {
     ray r(o, d, 0.0f, tMax);
@@ -134,9 +160,9 @@ static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, boo
     while (q.next()) {
         if (q.get_candidate_intersection_type() == intersection_type::triangle) {
             uint row = q.get_candidate_user_instance_id();
-            RtInstance inst = instances[row];
-            bool accept = inst.materialIndex != 0xFFFFFFFFu;
+            bool accept = rtrRecordOk(rtrBounds, instances, row, q.get_candidate_primitive_id());
             if (accept) {
+                RtInstance inst = instances[row];
                 RtMaterial m = materials[inst.materialIndex];
                 float2 bc = q.get_candidate_triangle_barycentric_coord();
                 accept = rtAlphaTest(table, smp, m, inst, rtrUv(rtrRef(instances, row), q.get_candidate_primitive_id(), bc), 0.0f);
@@ -150,7 +176,8 @@ static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, boo
     h.custom = h.hit ? q.get_committed_user_instance_id() : 0u;
     h.prim = h.hit ? q.get_committed_primitive_id() : 0u;
     h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
-    h.front = h.hit ? q.is_committed_triangle_front_facing() : true;
+    if (h.hit && !rtrRecordOk(rtrBounds, instances, h.custom, h.prim)) h.hit = false;   // opaque instance without a record
+    h.front = h.hit && !anyHit ? rtrFrontFace(rtrRef(instances, h.custom), h.prim, d) : true;   // shadow rays need no facing
     return h;
 }
 // Glass (same contract as the GLSL rtrTraceGlass): transparent instances are non-opaque in the TLAS; opaque
@@ -168,10 +195,10 @@ static RtrHit rtrTraceGlass(RTR_TRACE, float3 o, float3 d, float tMax, int maxLa
     while (q.next()) {
         if (q.get_candidate_intersection_type() != intersection_type::triangle) continue;
         uint row = q.get_candidate_user_instance_id();
-        RtInstance inst = instances[row];
-        if (inst.materialIndex == 0xFFFFFFFFu) continue;
-        RtMaterial m = materials[inst.materialIndex];
         uint prim = q.get_candidate_primitive_id();
+        if (!rtrRecordOk(rtrBounds, instances, row, prim)) continue;
+        RtInstance inst = instances[row];
+        RtMaterial m = materials[inst.materialIndex];
         float2 bc = q.get_candidate_triangle_barycentric_coord();
         if (!rtAlphaTest(table, smp, m, inst, rtrUv(rtrRef(instances, row), prim, bc), 0.0f)) continue;
         if ((inst.mask & RT_MASK_TRANSPARENT) == 0u) { q.commit_triangle_intersection(); continue; }
@@ -185,7 +212,7 @@ static RtrHit rtrTraceGlass(RTR_TRACE, float3 o, float3 d, float tMax, int maxLa
             --k;
         }
         g.t[k] = t; g.custom[k] = row; g.prim[k] = prim; g.bc[k] = bc;
-        g.front[k] = q.is_candidate_triangle_front_facing();
+        g.front[k] = rtrFrontFace(rtrRef(instances, row), prim, d);
         g.count = min(n + 1, maxLayers);
     }
     RtrHit h;
@@ -194,7 +221,8 @@ static RtrHit rtrTraceGlass(RTR_TRACE, float3 o, float3 d, float tMax, int maxLa
     h.custom = h.hit ? q.get_committed_user_instance_id() : 0u;
     h.prim = h.hit ? q.get_committed_primitive_id() : 0u;
     h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
-    h.front = h.hit ? q.is_committed_triangle_front_facing() : true;
+    if (h.hit && !rtrRecordOk(rtrBounds, instances, h.custom, h.prim)) h.hit = false;
+    h.front = h.hit ? rtrFrontFace(rtrRef(instances, h.custom), h.prim, d) : true;
     if (h.hit) while (g.count > 0 && g.t[g.count - 1] >= h.t) g.count -= 1;
     return h;
 }
@@ -282,9 +310,13 @@ static float3 rtrLumaLights(RTR_SCENE, constant RtrU& u, RtSurface s, float3 P, 
     if (outside) {
         if (u.lumaCell.w > 0.5f) return float3(0.0f);
     } else {
-        uint4 e = lumaData[cellBase + uint(cell.x) + uint(dims.x) * (uint(cell.y) + uint(dims.y) * uint(cell.z))];
+        uint ci = uint(cell.x) + uint(dims.x) * (uint(cell.y) + uint(dims.y) * uint(cell.z));
+        if (ci >= cellCount) return float3(0.0f);   // grid and packet disagree: no lights
+        uint4 e = lumaData[cellBase + ci];
         scanAll = (e.w & 1u) != 0u;
-        first = e.x; count = scanAll ? lightCount : e.y;
+        // A cell never lists more candidates than there are lights: bounds the loop even on a bad packet (an
+        // unbounded count from words past the buffer hung / faulted the M3, rt/fixes-m3).
+        first = e.x; count = scanAll ? lightCount : min(e.y, lightCount);
     }
     float3 sum = float3(0.0f);
     for (uint j = 0u; j < count; ++j) {
@@ -537,9 +569,11 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                     uint2 p [[thread_position_in_grid]]) {
     if (p.x >= uint(u.size.x) || p.y >= uint(u.size.y)) return;
     constexpr sampler smp(coord::normalized, address::repeat, filter::linear, mip_filter::linear);
+    const uint2 rtrBounds = uint2(uint(u.glass.w), uint(u.ao.w));   // table bounds for rtrRecordOk
     int2 full = int2(u.size.zw);
     int2 fp = clamp(int2((float2(p) + 0.5f) * u.size.zw / u.size.xy), int2(0), full - 1);
     float4 outR = float4(0.0f), outA = float4(0.0f);
+    uint dbgRow = 0xFFFFFFFFu;   // diagnostics: first TLAS row hit (debugInstances)
     float d = sceneDepth.read(uint2(fp));
     float4 g = surfaceGbuffer.read(uint2(fp));
     float rough = g.z;
@@ -559,7 +593,11 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
         bool hybrid = u.params1.y < 0.5f;
         bool ssrOn = hybrid || u.pad0.x > 0.5f;   // full mode: SSR only where every ray missed
         if (ssrOn) ssr = ssrHit.read(uint2(fp));
-        if (hybrid && ssr.a >= u.env.y) {
+        // Hybrid: SSR weight from its confidence (hit certainty x screen-edge x distance fade, kSsrHit). At or above
+        // ssrAccept no ray is traced; in the band of 0.4 below it the traced radiance is blended into the SSR one in
+        // linear HDR colour (both scene-referred, before exposure), so the SSR / RT border has no step.
+        float wSsr = hybrid ? (ssr.a >= u.env.y ? 1.0f : smoothstep(max(u.env.y - 0.4f, 0.0f), u.env.y, ssr.a)) : 0.0f;
+        if (wSsr >= 1.0f) {
             outR = float4(ssr.rgb, 1.0f);
             outA.x = -1.0f;
         } else {
@@ -579,6 +617,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                     bool opaque = h.hit && instances[h.custom].materialIndex != 0xFFFFFFFFu;
                     if (!opaque && gl.count == 0) continue;
                     float3 behind;
+                    if (dbgRow == 0xFFFFFFFFu) dbgRow = gl.count > 0 ? gl.custom[0] : (opaque ? h.custom : 0xFFFFFFFFu);
                     if (opaque) {
                         RtInstance inst = instances[h.custom];
                         RtMaterial m = materials[inst.materialIndex];
@@ -612,6 +651,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                 if (!h.hit) continue;
                 RtInstance inst = instances[h.custom];
                 if (inst.materialIndex == 0xFFFFFFFFu) continue;
+                if (dbgRow == 0xFFFFFFFFu) dbgRow = h.custom;
                 RtMaterial m = materials[inst.materialIndex];
                 RtVertexData vd = rtrFetch(rtrRef(instances, h.custom), h.prim, h.bc);
                 float3 HP = origin + R * h.t;
@@ -632,12 +672,21 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
             if (hits > 0.0f) {
                 outR = float4(sum / hits, hits / float(spp));
                 outA.x = tSum / hits;
+                if (wSsr > 0.0f) outR = float4(mix(outR.rgb, ssr.rgb, wSsr), mix(outR.a, 1.0f, wSsr));
             } else if (ssrOn && ssr.a > 0.0f) {
                 outR = float4(ssr.rgb, ssr.a);
                 outA.x = -1.0f;
             }
             outA.w = multi ? segTotal / float(spp) : 1.0f;
         }
+    }
+    if (u.pad1.w > 0.5f) {   // debug instance colours: rtDebugInstanceColor(row) = hashColor(row + 1)
+        uint hv = dbgRow + 1u;
+        hv = hv * 747796405u + 2891336453u;
+        hv = ((hv >> ((hv >> 28u) + 4u)) ^ hv) * 277803737u;
+        hv = (hv >> 22u) ^ hv;
+        float3 dc = float3(float(hv & 255u), float((hv >> 8u) & 255u), float((hv >> 16u) & 255u)) / 255.0f * 0.75f + 0.2f;
+        outR = dbgRow != 0xFFFFFFFFu ? float4(dc, 1.0f) : float4(0.0f);
     }
     outReflection.write(outR, p);
     outAux.write(outA, p);

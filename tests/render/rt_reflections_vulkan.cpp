@@ -11,6 +11,22 @@
 //     of the sphere matches the rasterized sphere within 10 % (mean linear luminance of the LDR pixels);
 //  D) a device without ray tracing (AIVERSE_VK_RAYTRACING=0): the effect reports why it is inactive and
 //     the frame is byte-for-byte the frame without the effect (SSR chain as before).
+//  E) sun energy (rt/fixes-m3): a sun-lit diffuse red box over the mirror floor, eye at the box's mid height (only
+//     its front face is seen, directly and in the mirror): the RT reflection of the face matches the rasterized
+//     face within 10 % in full mode -- for a plain and for a mirrored (scale x -1) transform. Hit normals that
+//     face the wrong way (the Metal facing bug) shade the lit face as unlit and fail this;
+//  F) the RT quality governor gets GPU time without a host feed: Prisma's own whole-frame timer through the
+//     device's GpuTimingRouter (Vulkan timestamps; Metal command-buffer GPUStartTime / GPUEndTime);
+//  G) hybrid seam: a tall box whose reflection is partly SSR (short SSR rays) and partly RT; the row-mean
+//     luminance of the reflected face has no step (max adjacent-row jump <= 6 % of its mean) and matches full;
+//  H) material zoo (the M3 GPU fault of museum hall 1): many materials and textures (sRGB / linear / normal / ORM /
+//     emissive / alpha-tested / blended / unlit / vertex colours / subsurface presets / per-instance overrides /
+//     mirrored) traced with glass, hit AO, shadow rays and 2 bounces; the device stays healthy, every TLAS row has a
+//     record (RtInstanceTable::reserveRows) and the kernel bounds (rtrRecordOk) skip rows without one.
+//     Run with AIVERSE_VK_VALIDATION=1 AIVERSE_VK_ROBUST=1 for the validation layer / robustBufferAccess2;
+//  I) TLAS = raster (phantom geometry in the museum mirrors): a draw faded to zero opacity, a hidden material (alpha
+//     blended at zero opacity, VIVID / MetaHuman eye shells) and a short override list (the raster keeps the
+//     model's materials) -- only what the raster shows is traced.
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/data/Json.h"
@@ -21,6 +37,7 @@
 #include "engine/render/RtReflectionShaders.h"
 #include "engine/render/RtReflections.h"
 #include "engine/render/RtScene.h"
+#include "engine/render/Subsurface.h"
 
 #include <algorithm>
 #include <array>
@@ -108,6 +125,43 @@ std::unique_ptr<Model> makeSphere(float radius, const Material& mat) {
     return m;
 }
 
+// Axis-aligned box of half extents h, faces counter-clockwise seen from outside, per-face normals.
+std::unique_ptr<Model> makeBox(float3 h, const Material& mat, const char* name) {
+    auto m = std::make_unique<Model>();
+    m->path = name;
+    m->batching.autoLod = false;
+    const float3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    for (int f = 0; f < 6; ++f) {
+        const float3 n = axes[f / 2] * (f % 2 ? -1.0f : 1.0f);
+        const float3 a = axes[(f / 2 + 1) % 3], b = axes[(f / 2 + 2) % 3];   // a x b = +axis
+        const float3 c{n.x * h.x, n.y * h.y, n.z * h.z};
+        const float ha = dot(a, h), hb = dot(b, h);
+        const uint32_t base = uint32_t(m->vertices.size());
+        const float p[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        for (auto& xy : p) {
+            ModelVertex v;
+            v.pos = c + a * (xy[0] * ha) + b * (xy[1] * hb);
+            v.nrm = n;
+            v.uv = {(xy[0] + 1) * 0.5f, (xy[1] + 1) * 0.5f};
+            v.tangent = {a.x, a.y, a.z, 1};
+            m->vertices.push_back(v);
+        }
+        if (f % 2 == 0) m->indices.insert(m->indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        else m->indices.insert(m->indices.end(), {base, base + 2, base + 1, base, base + 3, base + 2});
+    }
+    Primitive prim;
+    prim.indexCount = uint32_t(m->indices.size()); prim.vertexCount = uint32_t(m->vertices.size()); prim.material = 0;
+    prim.boundsMin = {-h.x, -h.y, -h.z}; prim.boundsMax = h;
+    MeshDef mesh; mesh.name = name; mesh.primitives.push_back(prim);
+    mesh.boundsMin = prim.boundsMin; mesh.boundsMax = prim.boundsMax;
+    m->meshes.push_back(std::move(mesh));
+    Node node; node.name = name; node.mesh = 0;
+    m->nodes.push_back(node);
+    m->materials.push_back(mat);
+    m->finalize();
+    return m;
+}
+
 // ---- A) probe kernel: the reflection kernel's code + a main that evaluates materials at hits.
 std::string probeKernel(uint32_t capacity) {
     return rtrefl::glslKernelCommon(capacity) + R"(
@@ -157,6 +211,17 @@ Shot renderFrames(gfx::Device& d, Renderer3D& r, Prisma& post, const Camera& cam
 }
 
 const uint8_t* px(const Shot& s, int x, int y) { return s.rgba.data() + (size_t(y) * W + size_t(x)) * 4; }
+// AIVERSE_RT_TEST_DUMP=<dir>: the checked frames as PPM files (debugging aid).
+void dumpShot(const Shot& s, const char* name) {
+    const char* dir = std::getenv("AIVERSE_RT_TEST_DUMP");
+    if (!dir || s.rgba.empty()) return;
+    const std::string path = std::string(dir) + "/" + name + ".ppm";
+    if (FILE* f = std::fopen(path.c_str(), "wb")) {
+        std::fprintf(f, "P6\n%d %d\n255\n", W, H);
+        for (size_t i = 0; i < size_t(W) * H; ++i) std::fwrite(s.rgba.data() + i * 4, 1, 3, f);
+        std::fclose(f);
+    }
+}
 
 PrismaSettings settingsFrom(const std::string& effects) {
     std::vector<std::string> issues;
@@ -249,6 +314,8 @@ int aiverseMain(int, char**) {
         const gfx::BufferHandle out = d.createBuffer(ob);
         if (kernel.valid() && scene) {
             rtrefl::Uniforms u{};
+            u.glass[3] = float(tables.instances().records().size());   // table bounds (rtrRecordOk)
+            u.ao[3] = float(tables.materials().records().size());
             d.beginFrame(W, H);
             CHECK(d.beginCompute(kernel));
             d.setComputeBuffer(rtrefl::kBufMaterials, tables.materialBuffer());
@@ -426,6 +493,315 @@ int aiverseMain(int, char**) {
         r.shutdown();
         releaseModel(d, *sphere);
     }
+    // ================================================================ E) sun energy: lit face vs its reflection
+    {
+        Material red;
+        red.baseColor = {0.8f, 0.08f, 0.06f, 1};
+        red.metallic = 0.0f; red.roughness = 0.8f;
+        auto box = makeBox({0.6f, 0.6f, 0.6f}, red, "rt-sun-box");
+        CHECK(uploadModel(d, *box));
+        Camera cam;   // eye (0, 0.8, 0) at the box's mid height: directly only its +z face is seen
+        cam.target = {0, 0.8f, -3}; cam.distance = 3; cam.pitch = 0; cam.yaw = 0;
+        cam.minDistance = 0.1f; cam.zNear = 0.1f; cam.zFar = 200; cam.fovY = 1.6f;
+        double reflMedian[2] = {0, 0};
+        for (int mirrored = 0; mirrored < 2; ++mirrored) {
+            Renderer3D r;
+            CHECK(r.init(d));
+            setupRenderer(r);
+            r.lighting.sunDir = normalize(float3{0.4f, 1.0f, 0.3f});   // the Mac capture scene's sun
+            r.lighting.skyColor = {0.3f, 0.3f, 0.32f};
+            r.lighting.groundColor = {0.3f, 0.3f, 0.3f};
+            Prisma post;
+            CHECK(post.init(d));
+            post.setQuality(PrismaQuality::High);
+            post.setSettings(settingsFrom(R"([{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false,"denoise":false,"adaptive":false}])"));
+            const mat4 world = mat4::translate({0, 0.8f, -3}) * (mirrored ? mat4::scale({-1, 1, 1}) : mat4{});
+            const Shot shot = renderFrames(d, r, post, cam, 4, [&]() {
+                ModelDraw f; f.model = floor.get(); f.persistentId = 51; r.drawModel(f);
+                ModelDraw b; b.model = box.get(); b.world = world; b.persistentId = 52; r.drawModel(b);
+            });
+            CHECK(shot.stats.rtReflections);
+            dumpShot(shot, mirrored ? "sun-energy-mirrored" : "sun-energy");
+            // Box pixels split at the horizon (eye height): above = the face, below = its mirror image (the face and
+            // a strip of the unlit bottom face, seen from below in the mirror). Median of interior pixels.
+            const int horizon = H / 2;
+            std::vector<double> lum[2];
+            for (int y = 1; y + 1 < H && !shot.rgba.empty(); ++y)
+                for (int x = 2; x < W - 2; ++x) {
+                    bool inner = true;
+                    for (int k = 0; inner && k < 5; ++k) {
+                        const uint8_t* o = px(shot, x + (k == 1) - (k == 2), y + (k == 3) - (k == 4));
+                        inner = int(o[0]) - int(o[1]) > 40;
+                    }
+                    if (inner) lum[y < horizon ? 0 : 1].push_back(luminance(px(shot, x, y)));
+                }
+            double med[2] = {0, 0};
+            for (int k = 0; k < 2; ++k)
+                if (!lum[k].empty()) {
+                    std::nth_element(lum[k].begin(), lum[k].begin() + lum[k].size() / 2, lum[k].end());
+                    med[k] = lum[k][lum[k].size() / 2];
+                }
+            reflMedian[mirrored] = med[1];
+            const double ratio = med[0] > 0 && med[1] > 0 ? med[1] / med[0] : 0;
+            std::printf("  sun energy (%s): face %zu px median %.4f, reflection %zu px median %.4f, ratio %.3f\n",
+                        mirrored ? "mirrored transform" : "plain transform", lum[0].size(), med[0], lum[1].size(), med[1], ratio);
+            CHECK(lum[0].size() > 60 && lum[1].size() > 100);
+            // The raster pass draws a mirrored transform's box inside out (known raster limit, outside RT), so the
+            // mirrored case is checked against the plain transform's reflection instead of its own raster face.
+            if (!mirrored) CHECK(ratio > 0.90 && ratio < 1.10);
+            d.waitIdle();
+            post.shutdown();
+            r.shutdown();
+        }
+        const double mirrorRatio = reflMedian[0] > 0 ? reflMedian[1] / reflMedian[0] : 0;
+        std::printf("  sun energy: mirrored / plain reflection %.3f\n", mirrorRatio);
+        CHECK(mirrorRatio > 0.97 && mirrorRatio < 1.03);
+        releaseModel(d, *box);
+    }
+
+    // ================================================================ F) governor GPU time without a host feed
+    {
+        // The device's whole-frame timer through the router (what renderbench and Prisma use).
+        auto& router = d.gpuTimingRouter();
+        const auto sub = router.subscribe();
+        CHECK(sub != 0);
+        bool requested = false;
+        std::vector<gfx::GpuTimingRouter::Sample> samples;
+        for (int f = 0; f < 6; ++f) {
+            d.beginFrame(W, H);
+            if (f == 0) requested = router.request(d, sub, 777);
+            d.endFrame();
+            router.poll(d);
+            for (const auto& t : router.take(sub)) samples.push_back(t);
+        }
+        d.waitIdle();
+        router.poll(d);
+        for (const auto& t : router.take(sub)) samples.push_back(t);
+        router.unsubscribe(sub);
+        std::printf("  frame timer: requested %d, samples %zu, first %.4f ms valid %d\n", int(requested), samples.size(),
+                    samples.empty() ? 0.0 : samples[0].milliseconds, samples.empty() ? 0 : int(samples[0].valid));
+        CHECK(requested && samples.size() == 1 && samples[0].tag == 777 && samples[0].valid && samples[0].milliseconds > 0);
+
+        Renderer3D r;
+        CHECK(r.init(d));
+        setupRenderer(r);
+        Prisma post;
+        CHECK(post.init(d));
+        post.setQuality(PrismaQuality::High);
+        post.setSettings(settingsFrom(R"([{"type":"rayTracedReflections","mode":"full","resolutionScale":0.5}])"));   // adaptive by default
+        Camera cam;
+        cam.target = {0, 0, 0}; cam.distance = 3; cam.pitch = 0.6f; cam.yaw = 0;
+        cam.minDistance = 0.1f; cam.zNear = 0.1f; cam.zFar = 200;
+        const Shot shot = renderFrames(d, r, post, cam, 8, [&]() {
+            ModelDraw f; f.model = floor.get(); f.persistentId = 61; r.drawModel(f);
+        });
+        std::printf("  governor: gpu %.4f ms timer '%s' level %d tier '%s'\n", shot.stats.rtGovernorGpuMs,
+                    shot.stats.rtGovernorTimer.c_str(), shot.stats.rtGovernorLevel, shot.stats.rtTier.c_str());
+        CHECK(shot.stats.rtReflections && shot.stats.rtGovernorGpuMs > 0 && shot.stats.rtGovernorTimer == "frame");
+        d.waitIdle();
+        post.shutdown();
+        r.shutdown();
+    }
+
+    // ================================================================ G) hybrid seam: SSR -> RT along the reflection
+    {
+        Material teal;
+        teal.baseColor = {0.1f, 0.7f, 0.65f, 1};
+        teal.metallic = 0.0f; teal.roughness = 0.8f;
+        auto pillar = makeBox({0.9f, 1.2f, 0.4f}, teal, "rt-seam-pillar");
+        CHECK(uploadModel(d, *pillar));
+        Camera cam;
+        cam.target = {0, 0.4f, -4}; cam.distance = 4.5f; cam.pitch = 0.18f; cam.yaw = 0;
+        cam.minDistance = 0.1f; cam.zNear = 0.1f; cam.zFar = 200; cam.fovY = 1.25f;
+        const auto run = [&](const std::string& effects, Shot& shot) {
+            Renderer3D r;
+            CHECK(r.init(d));
+            setupRenderer(r);
+            r.lighting.sunDir = normalize(float3{0.4f, 1.0f, 0.3f});
+            r.lighting.skyColor = {0.3f, 0.3f, 0.32f};
+            r.lighting.groundColor = {0.3f, 0.3f, 0.3f};
+            Prisma post;
+            CHECK(post.init(d));
+            post.setQuality(PrismaQuality::High);
+            post.setSettings(settingsFrom(effects));
+            shot = renderFrames(d, r, post, cam, 4, [&]() {
+                ModelDraw f; f.model = floor.get(); f.persistentId = 71; r.drawModel(f);
+                ModelDraw b; b.model = pillar.get(); b.world = mat4::translate({0, 1.35f, -4}); b.persistentId = 72; r.drawModel(b);
+            });
+            d.waitIdle();
+            post.shutdown();
+            r.shutdown();
+        };
+        // Short SSR rays: the upper part of the mirrored pillar (short rays) is SSR, the lower part RT.
+        const std::string ssr = R"({"type":"screenSpaceReflections","intensity":1,"maxDistance":2.2,"fresnel":0,"surfaceGBuffer":1})";
+        const std::string rt = R"("resolutionScale":1,"temporal":false,"denoise":false,"adaptive":false})";
+        Shot ssrOnly, hybrid, full;
+        run("[" + ssr + "]", ssrOnly);
+        run("[" + ssr + R"(,{"type":"rayTracedReflections","mode":"hybrid",)" + rt + "]", hybrid);
+        run(R"([{"type":"rayTracedReflections","mode":"full",)" + rt + "]", full);
+        CHECK(hybrid.stats.rtReflections && hybrid.stats.rtHybrid && full.stats.rtReflections && !full.stats.rtHybrid);
+        dumpShot(ssrOnly, "seam-ssr"); dumpShot(hybrid, "seam-hybrid"); dumpShot(full, "seam-full");
+        // Reflected pillar rows: below the pillar's base (its lowest box-coloured row in the upper half).
+        const auto teal3 = [](const uint8_t* q) { return int(q[1]) - int(q[0]) > 40 && int(q[2]) - int(q[0]) > 30; };
+        const auto rowMean = [&](const Shot& sh, int y, int& count) {
+            double sum = 0; count = 0;
+            for (int x = 2; x < W - 2; ++x) {
+                const uint8_t* q = px(sh, x, y);
+                if (!teal3(q) || !teal3(px(sh, x - 2, y)) || !teal3(px(sh, x + 2, y))) continue;
+                sum += luminance(q); ++count;
+            }
+            return count ? sum / count : 0.0;
+        };
+        // The pillar's unlit bottom face (seen from below in the mirror) separates it from its reflection; the first
+        // reflected rows after it are the contact region, where SSR is unreliable by nature (2x2 footprint across the
+        // base, low hit confidence): the window starts 5 rows later.
+        int gapRow = -1;
+        for (int y = 0, seen = 0; y < H && !full.rgba.empty(); ++y) {
+            int c = 0; rowMean(full, y, c);
+            if (c) seen = 1; else if (seen) { gapRow = y; break; }
+        }
+        int start = -1;
+        for (int y = std::max(gapRow, 0), bright = 0; y < H && gapRow >= 0; ++y) {
+            int c = 0; rowMean(full, y, c);
+            if (c >= 3 && ++bright == 6) { start = y; break; }
+        }
+        std::vector<double> mh, mf;
+        int ssrRows = 0;
+        for (int y = std::max(start, 0); y < H && start >= 0; ++y) {
+            int ch = 0, cf = 0, cs = 0;
+            const double h = rowMean(hybrid, y, ch), f = rowMean(full, y, cf);
+            rowMean(ssrOnly, y, cs);
+            if (ch < 3 || cf < 3) { if (!mh.empty()) break; continue; }
+            mh.push_back(h); mf.push_back(f);
+            if (cs >= 3) ++ssrRows;
+        }
+        double mean = 0, jump = 0, diff = 0;
+        for (size_t i = 0; i < mh.size(); ++i) {
+            mean += mh[i] / double(mh.size());
+            if (i) jump = std::max(jump, std::fabs(mh[i] - mh[i - 1]));
+            diff = std::max(diff, std::fabs(mh[i] - mf[i]) / std::max(mf[i], 1e-4));
+        }
+        std::printf("  hybrid seam: %zu reflection rows (%d with an SSR reflection), mean %.4f, max row jump %.4f (%.1f %%), "
+                    "max |hybrid - full| %.1f %%\n", mh.size(), ssrRows, mean, jump, mean > 0 ? 100 * jump / mean : 0.0, 100 * diff);
+        CHECK(mh.size() >= 8 && ssrRows >= 2 && ssrRows < int(mh.size()));   // both SSR and RT rows in the reflection
+        CHECK(mean > 0 && jump <= 0.06 * mean);
+        CHECK(diff <= 0.10);
+        releaseModel(d, *pillar);
+    }
+
+    // ================================================================ H) material zoo under every hit feature
+    {
+        // CPU: rows of the TLAS without an object record read an empty record, never past the table.
+        {
+            rt::RtSceneTables t;
+            t.instances().reserveRows(5);
+            const auto& rec = t.instances().records();
+            CHECK(rec.size() == 5 && rec[4].materialIndex == rt::kRtNoSlot && rec[4].mask == 0 && rec[4].vertexAddress == 0);
+        }
+        auto zooModel = makeBox({0.3f, 0.3f, 0.3f}, Material{}, "rt-zoo-box");
+        const auto image = [&](const char* name, uint8_t r, uint8_t g, uint8_t b, uint8_t a, bool linear) {
+            Image img;
+            img.name = name; img.width = 4; img.height = 4; img.repeat = true; img.nearest = linear;
+            for (int i = 0; i < 16; ++i) img.rgba.insert(img.rgba.end(), {uint8_t(r ^ (i * 13)), g, uint8_t(b + i), uint8_t(i % 3 ? a : 40)});
+            zooModel->images.push_back(img);
+            return int(zooModel->images.size()) - 1;
+        };
+        const int base = image("zoo-base", 200, 60, 40, 255, false), nrm = image("zoo-normal", 128, 128, 255, 255, true);
+        const int orm = image("zoo-orm", 255, 140, 30, 255, true), emi = image("zoo-emissive", 40, 200, 90, 255, false);
+        const int mask = image("zoo-mask", 90, 90, 220, 255, false);
+        std::vector<Material> zoo;
+        { Material m; m.baseTex = base; m.normalTex = nrm; m.mrTex = orm; m.occlusionTex = orm; zoo.push_back(m); }
+        { Material m; m.baseTex = base; m.emissiveTex = emi; m.emissive = {1, 1, 1}; m.emissiveStrength = 2; zoo.push_back(m); }
+        { Material m; m.baseTex = mask; m.alpha = AlphaMode::Mask; m.alphaCutoff = 0.5f; m.doubleSided = true; zoo.push_back(m); }
+        { Material m; m.baseColor = {0.3f, 0.6f, 1.0f, 0.35f}; m.alpha = AlphaMode::Blend; m.roughness = 0.05f; zoo.push_back(m); }
+        { Material m; m.baseColor = {1, 0.9f, 0.2f, 1}; m.shading = ShadingModel::Unlit; zoo.push_back(m); }
+        { Material m; m.vertexColors = true; m.metallic = 1; m.roughness = 0.2f; zoo.push_back(m); }
+        for (const auto& name : subsurfacePresetNames()) {
+            Material m; m.baseColor = {0.8f, 0.5f, 0.4f, 1};
+            if (subsurfacePreset(name, m.subsurface)) zoo.push_back(m);
+            if (zoo.size() >= 12) break;
+        }
+        zooModel->materials = {zoo[0]};   // one material: each instance replaces it with a one-entry override
+        zooModel->finalize();
+        CHECK(uploadModel(d, *zooModel));
+        std::vector<std::vector<Material>> overrides;
+        for (size_t i = 0; i < zoo.size(); ++i) overrides.push_back({zoo[i]});
+        Renderer3D r;
+        CHECK(r.init(d));
+        setupRenderer(r);
+        r.lighting.sunDir = normalize(float3{0.4f, 1.0f, 0.3f});
+        Prisma post;
+        CHECK(post.init(d));
+        post.setQuality(PrismaQuality::High);
+        post.setSettings(settingsFrom(R"([{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"glass":true,"hitAo":true,"shadowRays":true,"bounces":2,"adaptive":false}])"));
+        Camera cam;
+        cam.target = {0, 0.3f, -3}; cam.distance = 4; cam.pitch = 0.45f; cam.yaw = 0;
+        cam.minDistance = 0.1f; cam.zNear = 0.1f; cam.zFar = 200; cam.fovY = 1.1f;
+        const Shot shot = renderFrames(d, r, post, cam, 4, [&]() {
+            ModelDraw f; f.model = floor.get(); f.persistentId = 81; r.drawModel(f);
+            for (size_t i = 0; i < overrides.size(); ++i) {
+                ModelDraw b; b.model = zooModel.get(); b.materials = &overrides[i];
+                const float x = (float(i % 6) - 2.5f) * 0.8f, z = -2.4f - float(i / 6) * 0.9f;
+                b.world = mat4::translate({x, 0.35f, z}) * (i % 4 == 3 ? mat4::scale({-1, 1, 1}) : mat4{});
+                b.persistentId = 90 + i;
+                r.drawModel(b);
+            }
+        });
+        dumpShot(shot, "material-zoo");
+        int lit = 0;
+        for (size_t i = 0; i + 3 < shot.rgba.size(); i += 4) lit += shot.rgba[i] + shot.rgba[i + 1] + shot.rgba[i + 2] > 30;
+        std::printf("  material zoo: %zu materials, rt %d instances %u reason '%s', healthy %d, lit pixels %d\n", zoo.size(),
+                    int(shot.stats.rtReflections), shot.stats.rtInstances, shot.stats.rtReason.c_str(), int(d.gpuHealthy()), lit);
+        CHECK(zoo.size() >= 10 && shot.stats.rtReflections && shot.stats.rtReason.empty() && d.gpuHealthy());
+        CHECK(shot.stats.rtInstances == 1 + zoo.size() && lit > W * H / 2);
+        d.waitIdle();
+        post.shutdown();
+        r.shutdown();
+        releaseModel(d, *zooModel);
+    }
+
+    // ================================================================ I) TLAS holds what the raster draws
+    {
+        Material shown; shown.baseColor = {0.8f, 0.2f, 0.2f, 1};
+        Material hidden = shown; hidden.alpha = AlphaMode::Blend; hidden.transparent = true; hidden.baseColor.w = 0;
+        auto visibleBox = makeBox({0.3f, 0.3f, 0.3f}, shown, "rt-tlas-visible");
+        auto hiddenBox = makeBox({0.3f, 0.3f, 0.3f}, hidden, "rt-tlas-hidden-material");
+        CHECK(uploadModel(d, *visibleBox) && uploadModel(d, *hiddenBox));
+        // A short override list is ignored by the raster (needs >= the model's material count): the RT copy must
+        // keep the model's visible material too, i.e. a hidden override does not hide it from the TLAS.
+        auto twoMat = makeBox({0.3f, 0.3f, 0.3f}, shown, "rt-tlas-two-materials");
+        twoMat->materials.push_back(shown);
+        twoMat->finalize();
+        CHECK(uploadModel(d, *twoMat));
+        const std::vector<Material> shortOverride{hidden};
+        Renderer3D r;
+        CHECK(r.init(d));
+        setupRenderer(r);
+        Prisma post;
+        CHECK(post.init(d));
+        post.setQuality(PrismaQuality::High);
+        post.setSettings(settingsFrom(R"([{"type":"rayTracedReflections","mode":"full","glass":true,"adaptive":false}])"));
+        Camera cam;
+        cam.target = {0, 0.3f, -3}; cam.distance = 4; cam.pitch = 0.45f; cam.yaw = 0;
+        cam.minDistance = 0.1f; cam.zNear = 0.1f; cam.zFar = 200;
+        const Shot shot = renderFrames(d, r, post, cam, 3, [&]() {
+            ModelDraw f; f.model = floor.get(); f.persistentId = 101; r.drawModel(f);
+            ModelDraw a; a.model = visibleBox.get(); a.world = mat4::translate({-1, 0.3f, -3}); a.persistentId = 102; r.drawModel(a);
+            ModelDraw faded; faded.model = visibleBox.get(); faded.world = mat4::translate({0, 0.3f, -3});
+            faded.tint = {1, 1, 1, 0}; faded.persistentId = 103; r.drawModel(faded);
+            ModelDraw h; h.model = hiddenBox.get(); h.world = mat4::translate({1, 0.3f, -3}); h.persistentId = 104; r.drawModel(h);
+            ModelDraw o; o.model = twoMat.get(); o.materials = &shortOverride; o.world = mat4::translate({0, 0.3f, -4});
+            o.persistentId = 105; r.drawModel(o);
+        });
+        std::printf("  TLAS = raster: %u instances (floor, visible box, override box; faded and hidden-material boxes out)\n",
+                    shot.stats.rtInstances);
+        CHECK(shot.stats.rtReflections && shot.stats.rtInstances == 3);
+        d.waitIdle();
+        post.shutdown();
+        r.shutdown();
+        releaseModel(d, *visibleBox); releaseModel(d, *hiddenBox); releaseModel(d, *twoMat);
+    }
+
     d.waitIdle();
     releaseModel(d, *floor);
 

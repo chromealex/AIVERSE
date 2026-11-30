@@ -19,6 +19,7 @@
 #pragma once
 #include "engine/scene/SceneStreamingCells.h"
 #include "engine/render/GeometryScene.h"
+#include "engine/render/StrataModelAdapter.h"
 #include "engine/render/ModelResidentEstimate.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/platform/Platform.h"
@@ -28,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -49,15 +51,18 @@ struct BenchStreaming {
     struct Prepared {                     // worker -> owner payload
         std::unique_ptr<render::Model> model;
         std::map<std::string, std::unique_ptr<render::Model>> sources;
-        double prepareMs = 0;
+        std::shared_ptr<render::strata::SceneStaging> strata;   // cooked read / cluster build, done on the worker
+        double prepareMs = 0, strataStageMs = 0;
     };
     struct Content {
-        std::string key, cell, id;
+        std::string key, cell, id, path;
         render::mat4 transform;
+        std::vector<render::mat4> nodeWorld;    // per-node override set by onModelPublished (switch rockers), empty: bind pose
         std::vector<ModelInstance> instances;   // entry "instances" (ModelInstances.h)
         bool geometry = false;
         uint64_t estimate = 0, bytes = 0, triangles = 0;
         double prepareMs = 0, publishMs = 0;
+        Json strata;                            // geometryScene: STRATA cook / load breakdown of the last publish
         std::unique_ptr<render::Model> model;
         std::unique_ptr<render::GeometryScene> scene;
     };
@@ -93,6 +98,10 @@ struct BenchStreaming {
     std::string lastTitle;
     double lastTitleAt = -1;
     scene::SceneStreamingCells cells;
+    // Host hooks for streamed models (owner thread): after a model is uploaded and before it is
+    // drawn, and when it is released (still alive, no longer drawn). Walk light switches use them.
+    std::function<void(Content&)> onModelPublished;
+    std::function<void(Content&)> onModelRetired;
     // Last member: its destructor may retire published keys through hooks that use the members above.
     scene::SceneResourceBackend backend{{.stagingBytes = size_t(4) << 30, .residentBytes = size_t(8) << 30,
                                          .maxConcurrent = 2, .maxEntries = 1024}};
@@ -192,7 +201,7 @@ struct BenchStreaming {
                 if(e.getBool("bake", true)) throw std::runtime_error("streaming: model " + id + " must be \"bake\": false (baked lighting is built at start)");
                 if(!streamedModelIds.insert(id).second) throw std::runtime_error("streaming: model " + id + " is in two cells");
                 Content item;
-                item.key = "model/" + id; item.cell = d.id; item.id = id;
+                item.key = "model/" + id; item.cell = d.id; item.id = id; item.path = e.getStr("path");
                 const render::float3 scale = e["scale"].isArray() ? v3(e["scale"], "scale")
                     : render::float3{float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1)), float(e["scale"].toDouble(1))};
                 item.transform = render::mat4::translate(e.has("translation") ? v3(e["translation"], "translation") : render::float3{}) * render::mat4::scale(scale);
@@ -224,7 +233,13 @@ struct BenchStreaming {
         }
         sources = table;
         auto geometry = std::make_shared<const Json>(geometryJson);   // immutable copy for workers
-        hooks.prepare = [table, geometry, r = root](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
+        // AIVERSE_STRATA_COOK_REFRESH=1: a source whose cook is missing or stale is built once and its
+        // cook rewritten into the scene's strata.cooked folder, so the next run reads it.
+        std::string cookWrite;
+        if(const char* refresh = std::getenv("AIVERSE_STRATA_COOK_REFRESH"); refresh && std::string(refresh) == "1" &&
+           !geometryJson["strata"].getStr("cooked").empty())
+            cookWrite = (std::filesystem::path(root) / geometryJson["strata"].getStr("cooked")).string();
+        hooks.prepare = [table, geometry, r = root, cookWrite](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
             const auto t0 = Clock::now();
             const auto it = table->find(key);
             if(it == table->end()) { error = "unknown streamed resource " + key; return {}; }
@@ -233,10 +248,16 @@ struct BenchStreaming {
                 out->model = render::loadModel(it->second.path, reader(r, it->second.textureRoot));
                 render::prepareModelUpload(*out->model);       // CPU half of uploadModel, off the owner thread
             } else
-                for(const auto& f : it->second.geometryFiles) {
-                    auto m = render::loadModel(f, reader(r));
-                    render::GeometryScene::prepareStrataSourceOffThread(*geometry, f, *m);
-                    out->sources[f] = std::move(m);
+                {
+                    for(const auto& f : it->second.geometryFiles) {
+                        auto m = render::loadModel(f, reader(r));
+                        render::GeometryScene::prepareStrataSourceOffThread(*geometry, f, *m);
+                        out->sources[f] = std::move(m);
+                    }
+                    // STRATA cooked read (or the build when the cook is missing / stale) here, not in publish.
+                    const auto s0 = Clock::now();
+                    out->strata = render::GeometryScene::stageStrataSourcesOffThread(*geometry, out->sources, reader(r), cookWrite);
+                    out->strataStageMs = std::chrono::duration<double, std::milli>(Clock::now() - s0).count();
                 }
             out->prepareMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
             return out;
@@ -272,6 +293,62 @@ struct BenchStreaming {
         for(const auto& [key, item] : content) if(item.scene) return item.scene.get();
         return nullptr;
     }
+    // STRATA load breakdown of a geometry scene: per source cooked loaded / missing / stale (+ reason,
+    // the cooked path that was looked up), the worker staging time and the owner-thread phases.
+    static Json strataLoadReport(const render::GeometryScene& scene, double workerStageMs) {
+        const auto& st = scene.stats();
+        Json j = Json::object();
+        uint32_t built = 0;
+        Json sources = Json::array();
+        for(const auto& r : scene.strataCookRecords()) {
+            Json e = Json::object();
+            e.set("source", Json::string(r.key));
+            e.set("status", Json::string(render::strata::cookStatusName(r.status)));
+            e.set("file", Json::string(r.file));
+            if(!r.reason.empty()) e.set("reason", Json::string(r.reason));
+            e.set("written", Json::fromBool(r.written));
+            if(!r.writeError.empty()) e.set("writeError", Json::string(r.writeError));
+            e.set("readMs", Json::number(double(r.readMs), 3));
+            e.set("buildMs", Json::number(double(r.buildMs), 3));
+            if(r.previousBuildMs > 0) e.set("previousBuildMs", Json::number(double(r.previousBuildMs), 3));
+            e.set("bytes", Json::number(int64_t(r.bytes)));
+            e.set("triangles", Json::number(int64_t(r.triangles)));
+            char sig[24]; std::snprintf(sig, sizeof sig, "%016llx", (unsigned long long)r.signature);
+            e.set("signature", Json::string(sig));
+            if(r.status != render::strata::CookRecord::Status::Loaded) ++built;
+            sources.push(e);
+        }
+        j.set("sources", sources);
+        j.set("loaded", Json::number(int64_t(st.strataCookedSources)));
+        j.set("missing", Json::number(int64_t(st.strataCookMissingSources)));
+        j.set("stale", Json::number(int64_t(st.strataCookStaleSources)));
+        j.set("rejected", Json::number(int64_t(st.strataCookRejectedSources)));
+        j.set("written", Json::number(int64_t(st.strataCookWrittenSources)));
+        j.set("rebuilt", Json::number(int64_t(built)));
+        j.set("prestaged", Json::number(int64_t(st.strataPrestagedSources)));
+        j.set("cookedLoadMs", Json::number(double(st.strataCookedLoadMs), 3));
+        j.set("buildMs", Json::number(double(st.strataBuildMs), 3));
+        j.set("workerStageMs", Json::number(workerStageMs, 3));
+        j.set("ownerStageMs", Json::number(double(st.strataStageMs), 3));
+        j.set("sourceUploadMs", Json::number(double(st.strataSourceUploadMs), 3));
+        j.set("portableStageMs", Json::number(double(st.strataPortableStageMs), 3));
+        j.set("ownerLoadMs", Json::number(double(st.strataLoadMs), 3));
+        return j;
+    }
+    static void printStrataLoad(const std::string& cell, const Json& j) {
+        for(const auto& e : j["sources"].items())
+            std::fprintf(stderr, "streaming: %s STRATA %s: %s%s%s (read %.1f ms, build %.1f ms)%s\n", cell.c_str(),
+                         e.getStr("source").c_str(), e.getStr("status").c_str(),
+                         e.has("reason") ? ": " : "", e.has("reason") ? e.getStr("reason").c_str() : "",
+                         e["readMs"].toDouble(), e["buildMs"].toDouble(), e["written"].boolean() ? ", cook written" : "");
+        std::fprintf(stderr, "streaming: %s STRATA load: cooked %d loaded / %d missing / %d stale / %d rejected, %d rebuilt, %d written;"
+                             " worker %.1f ms (cooked read %.1f ms, build %.1f ms), owner %.1f ms (staging %.1f ms, source upload %.1f ms,"
+                             " STRATA GPU upload %.1f ms)\n", cell.c_str(),
+                     int(j["loaded"].toDouble()), int(j["missing"].toDouble()), int(j["stale"].toDouble()), int(j["rejected"].toDouble()),
+                     int(j["rebuilt"].toDouble()), int(j["written"].toDouble()), j["workerStageMs"].toDouble(),
+                     j["cookedLoadMs"].toDouble(), j["buildMs"].toDouble(), j["ownerLoadMs"].toDouble(), j["ownerStageMs"].toDouble(),
+                     j["sourceUploadMs"].toDouble(), j["portableStageMs"].toDouble());
+    }
     bool publish(const std::string& key, const scene::ScenePreparedResource& payload, std::string& error) {
         auto it = content.find(key);
         auto prepared = std::static_pointer_cast<Prepared>(payload);
@@ -286,6 +363,8 @@ struct BenchStreaming {
                     for(const auto& p : item.model->meshes[size_t(n.mesh)].primitives) item.triangles += p.indexCount / 3;
                 if(!render::uploadModel(*device, *item.model)) { error = "upload failed: " + device->lastError(); item.model.reset(); return false; }
                 item.bytes = render::estimateModelResident(*item.model).knownBytes();
+                item.nodeWorld.clear();
+                if(onModelPublished) onModelPublished(item);
             } else {
                 uint64_t bytes = 0, triangles = 0;
                 for(const auto& [f, m] : prepared->sources) {
@@ -295,13 +374,19 @@ struct BenchStreaming {
                 }
                 auto scene = std::make_unique<render::GeometryScene>();
                 scene->setInstanceFrameReportEnabled(instanceFrameReport);
-                scene->loadPrepared(*device, geometryJson, std::move(prepared->sources), 16000000, reader(root));
+                scene->loadPrepared(*device, geometryJson, std::move(prepared->sources), 16000000, reader(root), std::move(prepared->strata));
                 const auto& st = scene->stats();
+                item.strata = strataLoadReport(*scene, prepared->strataStageMs);
+                printStrataLoad(item.cell, item.strata);
                 item.bytes = bytes + st.strataPortableGpuIndexBytes + st.strataCompressedCpuIndexBytes;
                 item.triangles = triangles;
                 item.scene = std::move(scene);
             }
-        } catch(const std::exception& e) { error = e.what(); item.model.reset(); item.scene.reset(); return false; }
+        } catch(const std::exception& e) {
+            error = e.what();
+            if(item.model && onModelRetired) onModelRetired(item);
+            item.model.reset(); item.scene.reset(); item.nodeWorld.clear(); return false;
+        }
         item.prepareMs = prepared->prepareMs;
         item.publishMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
         maxPublishMs = std::max(maxPublishMs, item.publishMs);
@@ -315,6 +400,8 @@ struct BenchStreaming {
         Content& item = it->second;
         Retired r;
         r.key = key; r.bytes = item.bytes;
+        if(item.model && onModelRetired) onModelRetired(item);
+        item.nodeWorld.clear();
         if(renderer) {
             if(item.model) renderer->invalidateModelCachesFor(item.model.get());
             if(item.scene) item.scene->detachRenderer(*renderer);
@@ -389,15 +476,22 @@ struct BenchStreaming {
         }
     }
     // Block until everything wanted at `eye` is resident (stills, the walk spawn): no pop-in on frame 0.
-    void settle(gfx::Device& d, render::Renderer3D& r, render::float3 eye, double timeoutSeconds = 120) {
+    // The timeout covers a STRATA source rebuilt on the worker (cook missing or stale: minutes).
+    void settle(gfx::Device& d, render::Renderer3D& r, render::float3 eye, double timeoutSeconds = 1800) {
         if(!enabled) return;
         device = &d; renderer = &r;
         lastEye = eye; velocity = {0, 0, 0};
         const auto t0 = Clock::now();
+        double nextNote = 10;
         do {
             step(eye, 64);
             if(cells.settled(backend) && backend.status().preparing == 0 && backend.status().prepared == 0) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            const double waited = std::chrono::duration<double>(Clock::now() - t0).count();
+            if(waited > nextNote) {
+                nextNote += 10;
+                std::fprintf(stderr, "streaming: settling, %.0f s (preparing %zu on workers)\n", waited, size_t(backend.status().preparing));
+            }
         } while(std::chrono::duration<double>(Clock::now() - t0).count() < timeoutSeconds);
         step(eye, 64);
         Json e = Json::object();
@@ -424,6 +518,7 @@ struct BenchStreaming {
                 e.set("prepareMs", Json::number(prep, 3));
                 e.set("publishMs", Json::number(pub, 3));
                 e.set("bytes", Json::number(int64_t(bytes)));
+                if(c) for(const auto& key : c->desc.resources) if(content[key].strata.isObject()) e.set("strata", content[key].strata);
             }
             if(!ev.error.empty()) e.set("error", Json::string(ev.error));
             e.set("residentBytes", Json::number(int64_t(residentBytes)));
@@ -463,7 +558,7 @@ struct BenchStreaming {
     void draw(render::Renderer3D& r) {
         if(!enabled) return;
         for(auto& [key, item] : content) {
-            if(item.model) drawModelInstances(r, *item.model, item.transform, item.instances);
+            if(item.model) drawModelInstances(r, *item.model, item.transform, item.instances, &item.nodeWorld);
             if(item.scene) item.scene->draw(r);
         }
         if(!overlay || !device) return;
@@ -536,6 +631,7 @@ struct BenchStreaming {
             j.set("maxLoadMs", Json::number(c.maxLoadSeconds * 1000, 3));
             j.set("exposedFramesWalking", Json::number(int64_t(rep.exposedWalk)));
             j.set("exposedFramesFlying", Json::number(int64_t(rep.exposedFly)));
+            for(const auto& key : c.desc.resources) { const auto it = content.find(key); if(it != content.end() && it->second.strata.isObject()) j.set("strata", it->second.strata); }
             list.push(j);
         }
         out.set("cells", list);
@@ -546,6 +642,7 @@ struct BenchStreaming {
         out.set("pendingRetired", Json::number(int64_t(retired.size())));
         out.set("idleFallbackWaits", Json::number(int64_t(fallbackIdleWaits)));
         out.set("maxPublishMs", Json::number(maxPublishMs, 3));
+        for(const auto& [key, item] : content) if(item.strata.isObject()) out.set("strata", item.strata);   // the one streamed geometryScene
         out.set("bytesNote", Json::string("estimates: RGBA8 base mips + vertex/index streams (+ STRATA index sidecars), not driver VRAM"));
         out.set("events", events);
         return out;

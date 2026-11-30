@@ -115,6 +115,9 @@ uint64_t rtMix(uint64_t h, uint64_t v) {
 }
 } // namespace
 
+// Opacity at or below which a blended draw / material is invisible in the raster (one 8-bit step).
+constexpr float kRtInvisibleAlpha = 1.0f / 255.0f;
+
 // Every rigid primitive of a submitted model, BEFORE frustum / shadow / BSP / size culling:
 // reflections need what the camera does not rasterize. Base mesh (LOD 0) of every node.
 void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient) {
@@ -130,8 +133,12 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStrea
         for (const auto& p : mesh.primitives) count = std::max<uint64_t>(count, uint64_t(p.firstVertex) + p.vertexCount);
     const uint32_t vertexCount = uint32_t(std::min<uint64_t>(count, 0xFFFFFFFFull));
     if (!vertexCount) return;
-    const std::vector<Material>& mats = d.materials && !d.materials->empty() ? *d.materials : m.materials;
+    // TLAS = exactly what the raster would draw with an unbounded frustum (rt/fixes-m3, phantom geometry in the
+    // museum mirrors). Same material list rule as the raster (Renderer3DModels.cpp): an override replaces the
+    // model's list only when it covers it; a draw faded to zero opacity shows nothing.
+    const std::vector<Material>& mats = d.materials && d.materials->size() >= m.materials.size() ? *d.materials : m.materials;
     if (mats.empty()) return;
+    if (d.tint.w <= kRtInvisibleAlpha) return;
     const std::vector<mat4>& nodeWorld = d.nodeWorld && d.nodeWorld->size() == m.nodes.size() ? *d.nodeWorld : m.bindWorld;
     if (nodeWorld.size() != m.nodes.size()) return;
     const bool transparentDraw = d.tint.w < 0.99f || (d.flags & kDrawTransparent);
@@ -264,17 +271,23 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& d, bool deformableStrea
             int mi = p.material;
             if (d.variant >= 0 && size_t(d.variant) < p.variantMaterial.size() && p.variantMaterial[size_t(d.variant)] >= 0)
                 mi = p.variantMaterial[size_t(d.variant)];
-            if (d.nodeMaterial && n < d.nodeMaterial->size() && (*d.nodeMaterial)[n] >= 0) mi = (*d.nodeMaterial)[n];
+            if (d.nodeMaterial && n < d.nodeMaterial->size() && (*d.nodeMaterial)[n] >= 0 && &mats == d.materials)
+                mi = (*d.nodeMaterial)[n];
             if (d.primitiveMaterialFilter >= 0 && p.material != d.primitiveMaterialFilter) continue;
-            if (d.materialMask && p.material >= 0 && size_t(p.material) < d.materialMask->size() &&
-                !(*d.materialMask)[size_t(p.material)]) continue;
+            if (d.materialMask && (p.material < 0 || size_t(p.material) >= d.materialMask->size() ||
+                                   !(*d.materialMask)[size_t(p.material)])) continue;
             mi = std::clamp(mi, 0, int(mats.size()) - 1);
             const Material& mat = mats[size_t(mi)];
+            // Hidden materials (alpha blended at zero opacity: VIVID / MetaHuman eye shells, saliva, cartilage):
+            // the raster shows nothing there, so no glass layer either.
+            if ((alphaBlended(mat.alpha) || mat.transparent) && mat.baseColor.w * d.tint.w <= kRtInvisibleAlpha) continue;
             RtSourceItem s;
             s.owner = &m;
             s.ownerRevision = m.geometryRevision;
             s.objectId = d.persistentId ? rtMix(d.persistentId, n) : 0;
             s.primitive = uint64_t(reinterpret_cast<uintptr_t>(&p));
+            s.node = int32_t(n);
+            s.origin = transient ? RtSourceOrigin::Registered : RtSourceOrigin::DrawModel;
             s.materialIndex = mi;
             const bool skinned = node.skin >= 0 && size_t(node.skin) < m.skins.size() && !p.jointPalette.empty();
             s.deformable = deformableStream || skinned || p.morphTargets > 0;
@@ -316,6 +329,7 @@ void Renderer3D::collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint
     RtSourceItem s;
     s.owner = &mesh;
     s.objectId = objectId;
+    s.origin = RtSourceOrigin::DrawMesh;
     s.primitive = (uint64_t(mesh.vb.id) << 32) | mesh.ib.id;
     s.ownerRevision = mesh.indexCount;
     auto& g = s.geometry;
@@ -444,6 +458,51 @@ void Renderer3D::rayTracingDrawObjects(std::vector<rt::RtDrawObject>& out) const
     if (rtScene_) rtDrawObjectsFromScene(*rtScene_, out);
 }
 
+std::vector<Renderer3D::RtInstanceInfo> Renderer3D::rayTracingInstanceInfo() const {
+    std::vector<RtInstanceInfo> out;
+    if (!rtScene_) return out;
+    for (const RtInstanceRecord& r : rtScene_->instances()) {
+        RtInstanceInfo i;
+        i.row = r.userId;
+        i.objectId = r.objectId;
+        i.origin = rtSourceOriginName(r.origin);
+        i.mask = r.mask;
+        i.deforming = r.deforming;
+        i.transparent = (r.mask & gfx::kAccelMaskTransparent) != 0;
+        i.triangles = r.geometry.indexCount / 3;
+        if (r.vertexLayout == uint8_t(RtVertexLayout::Model) && r.owner &&
+            (r.origin == RtSourceOrigin::DrawModel || r.origin == RtSourceOrigin::Registered)) {
+            const Model& m = *static_cast<const Model*>(r.owner);   // drawn this frame: alive while the caller's models are
+            i.model = m.path;
+            if (r.node >= 0 && size_t(r.node) < m.nodes.size()) {
+                const Node& n = m.nodes[size_t(r.node)];
+                i.node = n.name;
+                if (n.mesh >= 0 && size_t(n.mesh) < m.meshes.size()) i.mesh = m.meshes[size_t(n.mesh)].name;
+            }
+            if (r.material) i.material = static_cast<const Material*>(r.material)->name;
+        } else {
+            i.model = r.vertexLayout == uint8_t(RtVertexLayout::Mesh) ? "(mesh)" : "";
+        }
+        // World bounds: the 8 corners of the object-space box through the row-major 3x4 transform.
+        if (r.hasBounds) {
+            float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+            for (int c = 0; c < 8; ++c) {
+                const float p[3] = {c & 1 ? r.boundsMax[0] : r.boundsMin[0], c & 2 ? r.boundsMax[1] : r.boundsMin[1],
+                                    c & 4 ? r.boundsMax[2] : r.boundsMin[2]};
+                for (int k = 0; k < 3; ++k) {
+                    const float w = r.transform[k * 4] * p[0] + r.transform[k * 4 + 1] * p[1] + r.transform[k * 4 + 2] * p[2] +
+                                    r.transform[k * 4 + 3];
+                    lo[k] = std::min(lo[k], w); hi[k] = std::max(hi[k], w);
+                }
+            }
+            std::memcpy(i.boundsMin, lo, sizeof lo);
+            std::memcpy(i.boundsMax, hi, sizeof hi);
+        }
+        out.push_back(std::move(i));
+    }
+    return out;
+}
+
 bool Renderer3D::publishRayTracedReflections(PostProcess* post) {
     if (!rtFrame_) rtFrame_ = std::make_shared<RtFrameResources>();
     RtFrameResources& f = *rtFrame_;
@@ -474,6 +533,7 @@ bool Renderer3D::publishRayTracedReflections(PostProcess* post) {
         return rt::RtGeometryAddress{dev.bufferDeviceAddress(o.vertexBuffer), dev.bufferDeviceAddress(o.indexBuffer)};
     };
     rtTables_->update(objects, {dev.gpuSubmissionFence(), dev.gpuCompletedFence()}, resolve, rtDrawObjectMaterial);
+    rtTables_->instances().reserveRows(f.tableRows);   // every TLAS row has a record (empty when skipped)
     if (!rtTables_->upload(dev)) {
         f.reason = "RT tables: " + rtTables_->reason();
         return publish(nullptr);
@@ -488,6 +548,8 @@ bool Renderer3D::publishRayTracedReflections(PostProcess* post) {
     f.instances = rtTables_->instanceBuffer();
     f.textures = rtTables_->textureTable();
     f.textureCapacity = rtTables_->textureTableCapacity();
+    f.instanceRecords = uint32_t(rtTables_->instances().records().size());
+    f.materialRecords = uint32_t(rtTables_->materials().records().size());
     f.available = f.materials.valid() && f.instances.valid() && f.textures.valid();
     if (!f.available) f.reason = "RT tables empty";
     return publish(nullptr);

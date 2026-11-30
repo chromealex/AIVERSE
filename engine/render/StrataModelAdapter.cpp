@@ -2,6 +2,7 @@
 #include "StrataSourceSeams.h"
 #include "StrataCooked.h"
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 
 #include <array>
@@ -192,41 +193,92 @@ bool SceneStaging::stage(const std::string& key, const Model& model) {
     ModelAsset built;
     std::string error;
     const bool cooking = bool(cook_.read) || !cook_.writeDirectory.empty();
-    const uint64_t signature = cooking ? cookSignature(model, options_,
-        allowPreparedRootLods_, tolerateSourceSeamDefects_) : 0;
+    const CookKey cookId = cooking ? cookKey(model, options_,
+        allowPreparedRootLods_, tolerateSourceSeamDefects_) : CookKey{};
+    CookRecord record;
+    record.key = key;
+    record.file = cook_.readLocation + cookedFilename(key);
+    record.signature = cookId.signature;
+    for (const auto& n : model.nodes)
+        if (n.mesh >= 0 && size_t(n.mesh) < model.meshes.size())
+            for (const auto& p : model.meshes[size_t(n.mesh)].primitives) record.triangles += p.indexCount / 3;
+    record.status = cooking ? CookRecord::Status::Built : CookRecord::Status::Off;
+    auto say = [&](const std::string& line) { if (cook_.log) cook_.log(line); };
+    char buf[160];
     bool cooked = false;
     if (cook_.read) {
         const auto t0 = std::chrono::steady_clock::now();
         std::string bytes, why;
         if (cook_.read(cookedFilename(key), bytes)) {
-            if (decodeCookedAsset(bytes, signature, built, &why)) {
+            record.bytes = bytes.size();
+            CookReject reject = CookReject::None;
+            CookFileInfo info;
+            if (decodeCookedAsset(bytes, cookId, built, &why, &reject, &info)) {
                 cooked = true;
+                record.status = CookRecord::Status::Loaded;
                 ++stats_.cookedLoadedSources;
             } else {
-                ++stats_.cookedStaleSources;
-                warnings_.push_back("STRATA cooked '" + key + "': " + why + "; building at load");
+                record.reason = why;
+                record.previousBuildMs = info.buildMs;
+                if (reject == CookReject::Stale) { record.status = CookRecord::Status::Stale; ++stats_.cookedStaleSources; }
+                else { record.status = CookRecord::Status::Rejected; ++stats_.cookedRejectedSources; }
+                warnings_.push_back("STRATA cooked '" + key + "': " + cookStatusName(record.status) + ": " + why + "; building at load");
             }
+        } else {
+            record.status = CookRecord::Status::Missing;
+            record.reason = "not found: " + record.file;
+            ++stats_.cookedMissingSources;
+            warnings_.push_back("STRATA cooked '" + key + "': " + record.reason + "; building at load");
         }
-        stats_.cookedLoadMs += float(std::chrono::duration<double, std::milli>(
+        record.readMs = float(std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - t0).count());
+        stats_.cookedLoadMs += record.readMs;
+        if (cooked) {
+            std::snprintf(buf, sizeof buf, " (%.1f MB, %.1f ms, %llu triangles)", double(record.bytes) / 1048576.0,
+                          double(record.readMs), (unsigned long long)record.triangles);
+            say("STRATA cook " + key + ": loaded " + record.file + buf);
+        }
     }
     if (!cooked) {
+        if (cooking) {
+            std::string estimate;
+            if (record.previousBuildMs > 0) {
+                std::snprintf(buf, sizeof buf, "~%.0f s (last cook)", double(record.previousBuildMs) / 1000.0);
+                estimate = buf;
+            } else {
+                std::snprintf(buf, sizeof buf, "%llu triangles, can take minutes", (unsigned long long)record.triangles);
+                estimate = buf;
+            }
+            say("STRATA cook " + key + ": " + cookStatusName(record.status) +
+                (record.reason.empty() ? std::string() : ": " + record.reason) + ", rebuilding (" + estimate + ")");
+        }
         const auto t0 = std::chrono::steady_clock::now();
         if (!buildModelAsset(model, options_, built, &error,
                              allowPreparedRootLods_, tolerateSourceSeamDefects_)) {
             ++stats_.failedSources;
             warnings_.push_back("Strata staging failed '" + key + "': " + error);
+            record.reason += (record.reason.empty() ? "" : "; ") + std::string("build failed: ") + error;
+            cookRecords_.push_back(std::move(record));
             return false;
         }
-        stats_.buildMs += float(std::chrono::duration<double, std::milli>(
+        record.buildMs = float(std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - t0).count());
+        stats_.buildMs += record.buildMs;
+        if (cooking) {
+            std::snprintf(buf, sizeof buf, "%.1f s", double(record.buildMs) / 1000.0);
+            say("STRATA cook " + key + ": built in " + buf);
+        }
     }
     stats_.skippedPrimitives += uint32_t(built.skipped.size());
     if (built.primitives.empty()) {
         ++stats_.skippedSources;
+        record.reason += (record.reason.empty() ? "" : "; ") + std::string("no eligible primitives");
+        if (!built.skipped.empty()) record.reason += " (" + built.skipped.front().reason + ")";
+        cookRecords_.push_back(std::move(record));
         return false;
     }
     if(!built.sourceSeamsCertified){
+        cookRecords_.push_back(record);
         ++stats_.failedSources;
         warnings_.push_back("Strata staging '" + key +
             "': cross-material/source seam topology is not certified");
@@ -237,6 +289,7 @@ bool SceneStaging::stage(const std::string& key, const Model& model) {
         // before this asset is ever used by production STRATA. Raw legacy
         // GPU/direct test fixtures can still use their separate APIs.
         if(!primitive.geometry.seamCertified) {
+            cookRecords_.push_back(record);
             ++stats_.failedSources;
             warnings_.push_back("Strata staging '" + key +
                 "': LOD seam topology is not certified; retain Legacy");
@@ -257,8 +310,15 @@ bool SceneStaging::stage(const std::string& key, const Model& model) {
     if (!cooked && !cook_.writeDirectory.empty()) {
         std::string why;
         const auto path = (std::filesystem::path(cook_.writeDirectory) / cookedFilename(key)).string();
-        if (writeCookedAsset(path, built, signature, &why)) ++stats_.cookedWrittenSources;
-        else warnings_.push_back("STRATA cook '" + key + "': " + why);
+        if (writeCookedAsset(path, built, cookId, record.buildMs, &why)) {
+            ++stats_.cookedWrittenSources;
+            record.written = true;
+            say("STRATA cook " + key + ": written " + path);
+        } else {
+            record.writeError = why;
+            warnings_.push_back("STRATA cook '" + key + "': " + why);
+            say("STRATA cook " + key + ": write failed: " + why);
+        }
     }
     // Leaf meshlet tables (local vertex lists, packed triangles) serve
     // mesh-shader/GPU-cluster paths and the cook file; the CPU-selected and
@@ -270,12 +330,35 @@ bool SceneStaging::stage(const std::string& key, const Model& model) {
         }
     assets_.emplace(key, std::move(built));
     ++stats_.stagedSources;
+    cookRecords_.push_back(std::move(record));
     return true;
+}
+
+const char* cookStatusName(CookRecord::Status status) {
+    switch (status) {
+    case CookRecord::Status::Off: return "off";
+    case CookRecord::Status::Loaded: return "loaded";
+    case CookRecord::Status::Missing: return "missing";
+    case CookRecord::Status::Stale: return "stale";
+    case CookRecord::Status::Rejected: return "rejected";
+    case CookRecord::Status::Built: return "built";
+    }
+    return "?";
+}
+
+void prepareStrataOnlySource(Model& model) {
+    if (model.uploadPrepared) return;
+    model.batching.autoLod = false;
+    prepareModelUpload(model);
+    using Policy = Model::Batching::GeometryPoolPolicy;
+    if (model.batching.geometryPoolPolicy == Policy::Inherit)
+        model.batching.geometryPoolPolicy = Policy::AllowRigidLods;
 }
 
 void SceneStaging::clear() {
     assets_.clear();
     warnings_.clear();
+    cookRecords_.clear();
     stats_ = {};
 }
 

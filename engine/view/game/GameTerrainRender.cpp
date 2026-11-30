@@ -2002,6 +2002,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             src.ownerRevision = c.geoHash;
             src.objectId = (uint64_t(reinterpret_cast<uintptr_t>(this)) * 0x9E3779B97F4A7C15ull) ^ (uint64_t(ci) << 8) ^ 0x7e77a1u;
             src.primitive = (uint64_t(l.vb.id) << 32) | l.ib.id;
+            src.origin = RtSourceOrigin::Terrain;
             auto& geo = src.geometry;
             geo.vertexBuffer = l.vb;
             geo.vertexStride = uint32_t(sizeof(TV));

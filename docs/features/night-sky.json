@@ -1,0 +1,177 @@
+{
+  "schema": 1,
+  "id": "night-sky",
+  "owner": "prisma",
+  "changed_paths": [
+    "docs/agent-handoffs/night-sky-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/lighting.md",
+    "docs/devlog/systems.json",
+    "docs/evidence/night-sky/clouds.jpg",
+    "docs/evidence/night-sky/crescent.jpg",
+    "docs/evidence/night-sky/milkyway-zenith.jpg",
+    "docs/evidence/night-sky/milkyway.jpg",
+    "docs/evidence/night-sky/moon.jpg",
+    "docs/evidence/night-sky/night.jpg",
+    "docs/evidence/night-sky/twilight.jpg",
+    "docs/features/night-sky.json",
+    "docs/handoffs/prisma-stage-night-sky-2026-11-30.md",
+    "docs/physical-sky.md",
+    "engine/render/PhysicalSky.cpp",
+    "engine/render/PhysicalSky.h",
+    "engine/render/PhysicalSkyShaders.h",
+    "examples/render/physical-sky-night.json",
+    "skills/visuals/aiverse-physical-sky/SKILL.md",
+    "tests/render/HdrScene.h",
+    "tests/render/physical_sky.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Stars (3 hashed layers, magnitude curve, temperature colour, extinction, twinkle), Milky Way on the galactic plane with dust lanes, phased moon with maria/earthshine/halo, airglow, twilight dome, moonlit clouds — inside the existing PhysicalSky pass.",
+      "evidence": [
+        "engine/render/PhysicalSky.h",
+        "engine/render/PhysicalSky.cpp",
+        "engine/render/PhysicalSkyShaders.h",
+        "docs/evidence/night-sky/milkyway-zenith.jpg",
+        "docs/evidence/night-sky/milkyway.jpg",
+        "docs/evidence/night-sky/moon.jpg",
+        "docs/evidence/night-sky/crescent.jpg"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Extends the PRISMA-owned PhysicalSky HDR pass; no new pass, no SpectraFX overlap, no genre split. Celestial motion is derived only from Renderer3D::lighting.sunDir, so every host is supported. CPU helper evaluatePhysicalSkyCelestial is the single source for uniforms and hosts.",
+      "evidence": [
+        "engine/render/PhysicalSky.h",
+        "engine/render/PhysicalSky.cpp",
+        "engine/render/PhysicalSkyShaders.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "PhysicalSkySettings gains stars/moon and 14 numeric fields with sanitize/parse; evaluatePhysicalSkyCelestial(settings,sunDir) returns pole, rotating sky frame, moon direction, lit fraction and angular radius.",
+      "evidence": [
+        "engine/render/PhysicalSky.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-physical-sky now covers night: preset, sun-driven motion, moon phase, moon key light, no second star dome.",
+      "evidence": [
+        "skills/visuals/aiverse-physical-sky/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "No physicalSky-specific MCP operation exists yet (the whole physical sky is authored through map/game postfx JSON). Night fields are authored the same way; a typed sky MCP op is a follow-up.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "There is still no dedicated sky panel in Studio (pre-existing limit, docs/physical-sky.md). Not implemented in this stage.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "No inspector surface for physicalSky yet.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Settings persist in postfx.physicalSky of game.json/map with typed parse, unknown-key/type issues and clamping; covered by the physical_sky unit test. Editor save/reopen not exercised (no editor surface).",
+      "evidence": [
+        "tests/render/physical_sky.cpp",
+        "examples/render/physical-sky-night.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No authoring graph involved; the sky is a fixed PRISMA pass.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Adds per sky pixel: one extra unprojection, an 8-step view transmittance, 24 star cells, Milky Way fbm and moon disk; geometry pixels skip it, moonlit clouds reuse the existing light-march budget (sun march is skipped at night). No GPU timing measured; llvmpipe timings are not meaningful.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "GL verified only on Linux Mesa llvmpipe (GLES 3.2) with real captures; GLSL also validated as GLSL 330 and ESSL 300 by glslangValidator. Metal (MSL built from the same body) not compiled, Vulkan/Android/WebGL not run.",
+      "evidence": [
+        "docs/evidence/night-sky/milkyway-zenith.jpg"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new libraries or assets; procedural only.",
+      "evidence": [
+        "engine/render/PhysicalSky.h",
+        "engine/render/PhysicalSky.cpp",
+        "engine/render/PhysicalSkyShaders.h"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Presentation only: no simulation state, PHYSIS and ECS untouched.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Night preset with Milky Way overhead and a waxing moon.",
+      "evidence": [
+        "examples/render/physical-sky-night.json"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "physical_sky, physis_sky, physis_presentation and hdr_policy CTest passed on a Linux x86_64 build of origin/main 9e27fbef3 + this patch (see handoff); no evidence.py report from a clean committed Mac checkout yet, Mac quick gate not run.",
+      "evidence": [
+        "tests/render/physical_sky.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with commands, results, limits and next step.",
+      "evidence": [
+        "docs/handoffs/prisma-stage-night-sky-2026-11-30.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Night sky section with parameters, conventions, CPU API and limits.",
+      "evidence": [
+        "docs/physical-sky.md",
+        "docs/agents/lighting.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Real GL captures committed; no web demo or site page yet.",
+      "evidence": [
+        "docs/evidence/night-sky/milkyway-zenith.jpg",
+        "docs/evidence/night-sky/milkyway.jpg",
+        "docs/evidence/night-sky/moon.jpg",
+        "docs/evidence/night-sky/crescent.jpg",
+        "docs/evidence/night-sky/twilight.jpg",
+        "docs/evidence/night-sky/clouds.jpg",
+        "docs/evidence/night-sky/night.jpg"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-physical-sky"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
