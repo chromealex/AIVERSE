@@ -20,7 +20,8 @@ Name differs from `museum-vivid3-2026-11-30.md`, which is the geometry agent's h
 | 0b8f543a8 | Distant procedural strands fade into the translucent fringe; mouth AO on direct light; depth shade 0.3 |
 | d1f80c163 | Baked looks stay PBR; lash cards masked in the package step; test contracts; skill |
 | e61cd17ef | merge origin/museum/vivid2 (VividHumans.h Package fields: both sides kept) |
-| (this) | eye AO / vein band retuned, handoff, manifest, vivid.md |
+| 3684183fd | eye AO / vein band retuned, handoff, manifest, vivid.md |
+| (next) | handoff: final test run |
 
 ## Per item
 
@@ -106,8 +107,12 @@ Static = TAA / temporal noise only (time frozen); the moving cases are the hones
 flicker is geometric aliasing of card edges and the background wall edges at sub-pixel motion.
 
 ## Tests really run (Linux, /home/claude/build-vivid3)
-- `ctest -R "vivid_|subsurface" -E sculpt_id`: 25 tests; after fixes all pass except as noted in the final
-  run below (see "Final run"). New `vivid_human_hair_fringe`: fringe twins (span, morph alias, idempotent),
+- Final run on the merged tree (e61cd17ef + eye retune 3684183fd, i.e. with museum/vivid2 round 5):
+  `ctest -R "vivid_|subsurface|motionweave_bvh_walk_cycle" -E sculpt_id`: 26 tests, 25 passed;
+  `subsurface_frame_vulkan` hit the 300 s ctest timeout on the loaded host (load average 11 on 2 cores) and
+  passed when re-run alone (`ctest -R ^subsurface_frame_vulkan$ --timeout 1500`: Passed, 216.6 s).
+  Earlier on this branch `vivid_human_appearance` and `vivid_human_wardrobe` failed (lashes forced to Mask in
+  the look; baked looks left Skin/Hair) — fixed in d1f80c163. New `vivid_human_hair_fringe`: fringe twins (span, morph alias, idempotent),
   arming from the looked source, material hash, card-texture detection, skin → subsurface block (volume,
   mm → m, melanin), lashes, mouth AO, SUBSURFACE injection anchors on the edited shader, GLSL/MSL presence of
   every new term, alive idle (determinism, blink rate, lid rest, no eyeWide, smoothness, legacy idle kept).
@@ -116,7 +121,11 @@ flicker is geometric aliasing of card edges and the background wall edges at sub
 - Renderbench, real packages (ada, bo, bruce, taro + mh_materials.json), xvfb, `--profile hdr`, 960×540,
   exposure compensation 3.5 (the hall is dark on llvmpipe), GL llvmpipe; Vulkan lavapipe close-ups
   `vk-face-bruce.png`, `vk-eyes-ada.png`. Peak RSS 2.2–5.2 GB (4 GB swap file in my dir, removed after).
-- "Before" = renderbench of the geometry agent's tree at round-4 shading (build-vivid2 binary, 00:34).
+- "Before" = renderbench of the geometry agent's tree at round-4 shading (build-vivid2 binary, 00:34). The
+  "after" binary also contains origin/main 81a0cefe9 + 9e27fbef3, so whole-scene brightness differences in
+  the portraits (figures and garments slightly darker) are not all from this branch; compare the close-ups.
+- The before/after stills and flicker sequences were rendered before the museum/vivid2 merge (e61cd17ef);
+  the merged tree was rebuilt, its tests run, and one close-up rendered (`m-eyes-ada.png`).
 
 ## Not run / not verified
 - Metal: MSL edited line for line with GLSL (hair, fringe, eye, skin specular, keyLight) but not compiled.
