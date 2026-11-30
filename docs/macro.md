@@ -6,6 +6,50 @@ crystals, rust and other microgeometry to use a bounded, camera-dependent repres
 The design is genre independent, works in an arbitrary local surface frame, and
 does not create an entity for every grain or a parallel physical world.
 
+## Material-driven activation (owner proposal, accepted design direction)
+
+Keep the existing mesh and PBR material assets as the canonical source. MACRO is
+an opt-in extension of the material, not a second model or a required point-cloud
+asset. Store a stable profile reference, seed, physical grain dimensions, packing,
+height/displacement limits, shape palette and response parameters. Reuse existing
+material UV transforms and texture/Shader Graph owners. The optional density,
+height and type masks are scalar data, not sRGB colour. Existing base colour,
+roughness, metallic and normal textures still control the base appearance.
+No automatic classification from RGB alone: texture-only inference cannot
+establish real grain scale, thickness or physical composition. Asset tooling may
+suggest a profile, but untagged/unsupported materials render exactly as before.
+
+Material binding is per primitive/material, using a stable instance/surface
+identity and metric surface coordinates. Mesh UVs sample textures; they are
+not necessarily a physical length or unique identity (overlaps, seams, tiling).
+Use a canonical surface chart/patch mapping with stable cell coordinates and
+local tangent frames. Terrain/planet owners supply canonical body and surface
+mapping; arbitrary curved mesh sampling and seam ownership must be implemented.
+Do not place independent grains twice on shared chart or tile boundaries.
+
+Select representation from projected grain size, view and quality budget:
+aggregate base material -> procedural normal/height detail -> point/surfel
+-> instanced or analytic microgeometry. Per-pass LOD, hysteresis and a stable
+spatial transition avoid frame-to-frame popping. These transitions are planned,
+not present in Stage 1. Near detail uses the source PBR evaluation plus grain
+variation; conserve coverage and approximate reflectance/roughness as detail
+is removed. Do not double-add the original normal-map relief or lighting.
+Keep the base surface as a coverage/depth fallback (including all budget or
+residency failures); establish one depth/coverage ownership per patch and
+consistent shadows/reflection/velocity handling. Do not simply blend two opaque
+depth-writing surfaces or coplanar layers. Unready/unsupported paths retain the
+original mesh and material. GPU generation/culling is bounded per scene and view,
+not proportional to the entire virtual lattice; profile sharing and streamed
+textures are preferred to per-grain assets. Mobile can use the same material
+with normal/height detail only.
+
+Implementation sequence: material/profile schema and persistence, per-primitive
+binding with validated surface frames and texture sampling; scene budget and
+CPU/GPU descriptors; actual Renderer3D/RHI paths and transition/shading tests;
+Studio authoring, import and Shader Graph integration. Current Material in
+engine/render/Model.h owns baseTex, mrTex, normalTex and UV transform; extend
+that ownership rather than introducing a competing material system.
+
 ## Stage 1 native API
 
 `#include "engine/render/Macro.h"`, target `AIVERSE::macro` (in-tree).
