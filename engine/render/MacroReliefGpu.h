@@ -10,23 +10,37 @@ constexpr int heightReliefTextureSlot=13;
 constexpr int heightReliefTextureSlots=14;
 constexpr uint32_t heightReliefMaxCells=64;
 
+inline bool heightReliefMaterialEnabled(const Material& m) noexcept {
+    return heightReliefProfileEnabled(m.macro)&&
+        (m.macro.mode==MaterialMode::NormalHeight||m.macroDerivedHeightTex>=0);
+}
+inline int heightReliefImageIndex(const Material& m) noexcept {
+    return m.macro.mode==MaterialMode::Normal?m.macroDerivedHeightTex:m.macro.heightTex;
+}
+
 // Height and normal must describe the same periodic, full-resolution chart.
 // A cache-borrowed texture has a lease; an arbitrary borrowed handle is not
 // sufficient proof that its contents match the Image metadata.
 inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const Material& m) noexcept {
-    if(!heightReliefProfileEnabled(m.macro))return {};
+    if(!heightReliefMaterialEnabled(m))return {};
+    const bool derived=m.macro.mode==MaterialMode::Normal;
     const auto* normal=resolveMaterialImage(model,m,&Material::normalTex);
-    const auto* height=resolveMaterialImageIndex(model,m.macro.heightTex);
+    const auto* height=resolveMaterialImageIndex(model,heightReliefImageIndex(m));
     if(!normal||!height||!normal->tex.valid()||!height->tex.valid()||
-       !normal->repeat||!height->repeat||height->nearest||
+       !normal->repeat||!height->repeat||height->nearest!=derived||
        normal->virtualFallbackMaxDimension>0||height->virtualFallbackMaxDimension>0||
-       runtimeGraphImage(*normal)||runtimeGraphImage(*height)||
+       runtimeGraphImage(*normal)||runtimeGraphImage(*height)||normal->macroNormalRelief||
+       bool(height->macroNormalRelief)!=derived||
        height->gpuNormalXY||height->gpuCompressed||height->importedLinearRadiance||
        height->proceduralLinearRadiance||
        (height->borrowedTexture&&!height->textureLease)||
        height->width<2||height->height<2||height->width>int(maxNormalTileSide)||
        height->height>int(maxNormalTileSide)||
        height->width!=normal->width||height->height!=normal->height)return {};
+    if(derived&&(normal->nearest||normal->gpuCompressed||normal->gpuNormalXY||
+       normal->importedLinearRadiance||normal->proceduralLinearRadiance||
+       (normal->borrowedTexture&&!normal->textureLease)||
+       !derivedMacroReliefMatches(*height,*normal,m)))return {};
     return height->tex;
 }
 
@@ -36,12 +50,13 @@ inline gfx::TextureHandle residentHeightReliefTexture(const gfx::Device& dev,
         const Model& model,const Material& m) {
     const auto height=resolvedHeightReliefTexture(model,m);
     if(!height.valid())return {};
-    const auto* image=resolveMaterialImageIndex(model,m.macro.heightTex);
+    const auto* image=resolveMaterialImageIndex(model,heightReliefImageIndex(m));
     const auto* normal=resolveMaterialImage(model,m,&Material::normalTex);
     gfx::TextureInfo hi{},ni{};
     if(!image||!normal||!dev.textureInfo(height,hi)||!dev.textureInfo(normal->tex,ni)||
        hi.format!=gfx::PixelFormat::RGBA8||hi.width!=image->width||hi.height!=image->height||
-       ni.width!=hi.width||ni.height!=hi.height)return {};
+       ni.width!=hi.width||ni.height!=hi.height||
+       (m.macro.mode==MaterialMode::Normal&&ni.format!=gfx::PixelFormat::RGBA8))return {};
     return height;
 }
 
@@ -55,6 +70,7 @@ inline bool packHeightReliefGpu(const MaterialProfile& p,float3 towardCamera,
         q.appearance.metric[0]=p.tileMetresU;q.appearance.metric[1]=p.tileMetresV;
         q.appearance.keys[2]=p.maxDetail;
     }
+    q.grain[0]=p.mode==MaterialMode::Normal?1.f:0.f; // signed RG16 vs authored red UNORM8
     q.grain[3]=p.maxDisplacementMetres;
     q.shape[2]=depthZeroToOne?1.f:0.f;
     q.view[0]=towardCamera.x;q.view[1]=towardCamera.y;q.view[2]=towardCamera.z;
