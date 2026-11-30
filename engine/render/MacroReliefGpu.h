@@ -18,7 +18,7 @@ inline bool fusedMacroMaterialEnabled(const Material& m) noexcept {
     return appearanceEnabled(m.macro)||analyticSurfaceEnabled(m.macro)||heightReliefMaterialEnabled(m);
 }
 inline int heightReliefImageIndex(const Material& m) noexcept {
-    return m.macro.mode==MaterialMode::Normal?m.macroDerivedHeightTex:m.macro.heightTex;
+    return m.macro.mode==MaterialMode::NormalHeight?m.macro.heightTex:m.macroDerivedHeightTex;
 }
 
 // Height and normal must describe the same periodic, full-resolution chart.
@@ -26,7 +26,7 @@ inline int heightReliefImageIndex(const Material& m) noexcept {
 // sufficient proof that its contents match the Image metadata.
 inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const Material& m) noexcept {
     if(!heightReliefMaterialEnabled(m))return {};
-    const bool derived=m.macro.mode==MaterialMode::Normal;
+    const bool derived=m.macro.mode!=MaterialMode::NormalHeight;
     const auto* normal=resolveMaterialImage(model,m,&Material::normalTex);
     const auto* height=resolveMaterialImageIndex(model,heightReliefImageIndex(m));
     if(!normal||!height||!normal->tex.valid()||!height->tex.valid()||
@@ -59,7 +59,7 @@ inline gfx::TextureHandle residentHeightReliefTexture(const gfx::Device& dev,
     if(!image||!normal||!dev.textureInfo(height,hi)||!dev.textureInfo(normal->tex,ni)||
        hi.format!=gfx::PixelFormat::RGBA8||hi.width!=image->width||hi.height!=image->height||
        ni.width!=hi.width||ni.height!=hi.height||
-       (m.macro.mode==MaterialMode::Normal&&ni.format!=gfx::PixelFormat::RGBA8))return {};
+       (m.macro.mode!=MaterialMode::NormalHeight&&ni.format!=gfx::PixelFormat::RGBA8))return {};
     return height;
 }
 
@@ -73,11 +73,19 @@ inline bool packHeightReliefGpu(const MaterialProfile& p,float3 towardCamera,
         q.appearance.metric[0]=p.tileMetresU;q.appearance.metric[1]=p.tileMetresV;
         q.appearance.keys[2]=p.maxDetail;
     }
-    q.grain[0]=p.mode==MaterialMode::Normal?1.f:0.f; // signed RG16 vs authored red UNORM8
+    q.grain[0]=p.mode==MaterialMode::NormalHeight?0.f:1.f; // signed RG16 vs authored red UNORM8
     q.grain[3]=p.maxDisplacementMetres;
     q.shape[2]=depthZeroToOne?1.f:0.f;
     q.view[0]=towardCamera.x;q.view[1]=towardCamera.y;q.view[2]=towardCamera.z;
     q.view[3]=orthographic?1.f:0.f;
+    out=q;return true;
+}
+
+inline bool packCompositeReliefGpu(const MaterialProfile& p,float3 towardCamera,
+        bool orthographic,bool depthZeroToOne,AnalyticGpuParams& out) noexcept {
+    AnalyticGpuParams q;
+    if(!packAnalyticGpu(p,towardCamera,orthographic,depthZeroToOne,q))return false;
+    q.shape[3]=p.maxDisplacementMetres;
     out=q;return true;
 }
 
