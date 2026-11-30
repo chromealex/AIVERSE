@@ -1462,3 +1462,7 @@ both tiers, so choose outside-band views to measure one tier. Do not infer a
 broken LOD or FPS gain from summed asset triangles. Check `terraweave_model` and
 `tests/terrain/check_landscape_export.py`; backend and editor picking parity
 still need their own verification.
+
+## Geometry clipmap (stage 1, presentation topology)
+
+For camera-centred heightfield presentation reuse `engine/render/GeometryClipmap.h`; see `docs/terrain/geometry-clipmap.md`. Construct `GeometryClipmapTemplates(quarterCells)` once per geometry configuration and build an independent allocation-free `planGeometryClipmap(settings, cameraXcm, cameraZcm)` for each LENS observer. Consume the shared integer lattice and the selected index variant. Camera plans do not own collision, soil, cave topology or gameplay residency. Keep the existing terrain renderer enabled until a revisioned GPU height cache, draw path, height seam parity and hybrid exclusion policy are integrated. CPU CTest `geometry_clipmap` is authored but NOT RUN; there is no native GPU or visual acceptance at this stage.
