@@ -186,6 +186,17 @@ preserves the full-view camera ray and clip z/w under local raster crop;
 the eventual tile pass must replay all relevant occluders. This stage
 does not yet produce exact frontmost samples or modify scene targets.
 
+Stage 15C2b: MacroTileCapture.h defines borrowed raster tile attachments,
+scene-linear RGBA16F/32F colour and RGBA32F (depth01, owner low16,
+owner high16, state). Source state 0/1/2 = missing/known/eligible,
+candidate 0/1 = missing/known. Require exact same-ray frontmost
+producer, current fence and nonzero per-view epoch, viewport/tile/rate
+identity and orientation. Use GpuScreenEvaluator::initTileCapture,
+dispatchTileCapture and dispatchCapturedTileResolve; shared budget
+charges both dispatches. No filtering of owner metadata, no CPU
+readback, no new texture owner or mixed depth write. Actual raster
+attachment production/replay and live composition remain pending.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
