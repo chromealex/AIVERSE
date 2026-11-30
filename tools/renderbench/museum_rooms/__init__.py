@@ -14,7 +14,9 @@ wall (u = 0, the drum's outer face) into the room, v to the right, y up from the
 `ctx` (museum_showcase.RoomContext) adds content without touching the generator:
   ctx.local(u, y, v) -> world xyz            ctx.yaw(extra) -> node yaw (local +X = forward)
   ctx.add(name, mesh, material, u, y, v, yaw, collide=True, emissive=False)
-        collide=True -> museum.gltf (walk collision, shadow caster); False -> detail.gltf (draw-only)
+        collide=True -> museum.gltf (walk collision, shadow caster); False -> detail.gltf, streamed with the
+        hall (detail_<hall>.gltf: drawn with the cell, still a start-up shadow caster and walk collider; emissive
+        materials never cast)
         material: shared key ("floor", "stone", "steel", "chrome", "gold", "wood", "led", "glass",
         "blocks", "blocksDark", "dark", ...) or a dict of Scene.mat kwargs with a unique "name"
   ctx.light(u, y, v, color, radius, intensity, light_id)  (whole scene <= 32 point lights)

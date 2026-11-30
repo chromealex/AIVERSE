@@ -24,6 +24,30 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
+def interior_visibility(vols, p, n):
+    """Python twin of engine/render/InteriorVolumes.h skyVisibility (hemisphere ambient share at p, normal n)."""
+    def smooth(e0, e1, x):
+        t = min(max((x - e0) / (e1 - e0), 0.0), 1.0)
+        return t * t * (3 - 2 * t)
+    vis = 1.0
+    for v in vols:
+        q = [p[k] - v["center"][k] for k in range(3)]
+        y = math.radians(v.get("yawDegrees", 0.0)); c, s = math.cos(y), math.sin(y)
+        local = (q[0] * c + q[2] * s, q[1], -q[0] * s + q[2] * c)
+        o = [max(abs(local[k]) - v["halfSize"][k], 0.0) for k in range(3)]
+        w = 1 - smooth(0, max(v.get("blend", 0.3), 1e-3), math.sqrt(sum(x * x for x in o)))
+        if w <= 0:
+            continue
+        inside = v.get("skyVisibility", 0.05)
+        if "portal" in v:
+            d = [v["portal"]["point"][k] - p[k] for k in range(3)]; r = math.sqrt(sum(x * x for x in d))
+            near = 1 - smooth(0, v["portal"].get("radius", 4), r)
+            facing = 0.5 + 0.5 * (sum(n[k] * d[k] for k in range(3)) / r if r > 1e-4 else 1.0)
+            inside += (1 - inside) * near * near * facing
+        vis = min(vis, 1 + (inside - 1) * w)
+    return vis
+
+
 def load(path):
     g = json.loads(path.read_text())
     blob = (path.parent / g["buffers"][0]["uri"]).read_bytes()
@@ -226,6 +250,16 @@ def main():
     used, budget = light_grid_texels(json.loads((scene / "scene.json").read_text()))
     print(f"static light grid texels: {used} of {budget} (grid cells, light lists, point shadows, GI probes)")
     ok &= used <= budget
+    recipe = json.loads((scene / "scene.json").read_text())
+    vols = recipe.get("interiorVolumes", [])
+    if vols:                                        # occluded hemisphere ambient: open spaces 1, closed rooms dark
+        cams = {c["name"]: c for c in recipe["cameras"]}
+        open_eyes = [cams[n]["eye"] for n in ("Atrium", "Terrace", "Roof", "Oculus", "Ramp") if n in cams]
+        open_vis = min(interior_visibility(vols, e, [0, 1, 0]) for e in open_eyes) if open_eyes else 1.0
+        dark = interior_visibility(vols, cams["DarkRoom"]["target"], [0, 1, 0]) if "DarkRoom" in cams else 0.0
+        gi = interior_visibility(vols, cams["Hall3-GI"]["target"], [0, 1, 0]) if "Hall3-GI" in cams else 0.0
+        print(f"interior volumes: {len(vols)}, sky visibility at open cameras min {open_vis:.3f}, dark room {dark:.3f}, hall 3 centre {gi:.3f}")
+        ok &= len(vols) <= 12 and open_vis > 0.999 and dark < 0.05 and gi < 0.2
     if plot:
         import matplotlib; matplotlib.use("Agg")
         import matplotlib.pyplot as plt
