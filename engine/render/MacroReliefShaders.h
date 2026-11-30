@@ -1,17 +1,21 @@
 #pragma once
-// Continuous explicit-height path on the existing analytic PBR permutation.
+// Continuous authored/normal-derived height on the existing analytic PBR permutation.
 #include "MacroAnalyticShaders.h"
 #include "MacroReliefGpu.h"
 
 namespace aiverse::render::macro {
 inline constexpr const char* kHeightReliefGlsl=R"GLSL(
 uniform highp sampler2D tex13;
-float macroHeightTexel(highp sampler2D heightTex,ivec2 cell,ivec2 size,float bound) {
+float macroHeightTexel(highp sampler2D heightTex,ivec2 cell,ivec2 size,float bound,float encoding) {
     // Traversal starts in [-1,size) and advances at most 64 cells;
     // bias into the nonnegative range before % (negative GLSL operands
     // have undefined results on some shader profiles).
     ivec2 p=(cell+size*64)%size;
-    return (texelFetch(heightTex,p,0).r*2.0-1.0)*bound;
+    vec2 sampleRG=texelFetch(heightTex,p,0).rg;
+    if(encoding<0.5)return (sampleRG.r*2.0-1.0)*bound;
+    vec2 bytes=floor(sampleRG*255.0+0.5);
+    float code=bytes.x*256.0+bytes.y-32768.0;
+    return clamp(code,-32767.0,32767.0)*(bound/32767.0);
 }
 
 bool macroHeightAcceptRoot(float r,float start,float dt,float maxRay) {
@@ -104,10 +108,10 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
         float ty=delta.y==0.0?limit:(float(cell.y+(delta.y>0.0?1:0))-x0.y)/delta.y;
         float end=min(limit,min(tx,ty));
         if(end<start)return result;
-        float h00=macroHeightTexel(heightTex,cell,size,bound);
-        float h10=macroHeightTexel(heightTex,cell+ivec2(1,0),size,bound);
-        float h01=macroHeightTexel(heightTex,cell+ivec2(0,1),size,bound);
-        float h11=macroHeightTexel(heightTex,cell+ivec2(1,1),size,bound);
+        float h00=macroHeightTexel(heightTex,cell,size,bound,relief.x);
+        float h10=macroHeightTexel(heightTex,cell+ivec2(1,0),size,bound,relief.x);
+        float h01=macroHeightTexel(heightTex,cell+ivec2(0,1),size,bound,relief.x);
+        float h11=macroHeightTexel(heightTex,cell+ivec2(1,1),size,bound,relief.x);
         if(!macroFinite3(vec3(h00,h10,h01))||isnan(h11)||isinf(h11))return result;
         float a=h10-h00,b=h01-h00,c=h11-h10-h01+h00;
         float dt=end-start;
@@ -149,12 +153,16 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
 }
 )GLSL";
 inline constexpr const char* kHeightReliefMsl=R"MSL(
-float macroHeightTexel(texture2d<float> heightTex,int2 cell,int2 size,float bound) {
+float macroHeightTexel(texture2d<float> heightTex,int2 cell,int2 size,float bound,float encoding) {
     // Traversal starts in [-1,size) and advances at most 64 cells;
     // bias into the nonnegative range before % (negative GLSL operands
     // have undefined results on some shader profiles).
     int2 p=(cell+size*64)%size;
-    return (heightTex.read(uint2(p),0).r*2.0f-1.0f)*bound;
+    float2 sampleRG=heightTex.read(uint2(p),0).rg;
+    if(encoding<0.5f)return (sampleRG.r*2.0f-1.0f)*bound;
+    float2 bytes=floor(sampleRG*255.0f+0.5f);
+    float code=bytes.x*256.0f+bytes.y-32768.0f;
+    return clamp(code,-32767.0f,32767.0f)*(bound/32767.0f);
 }
 
 bool macroHeightAcceptRoot(float r,float start,float dt,float maxRay) {
@@ -247,10 +255,10 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
         float ty=delta.y==0.0f?limit:(float(cell.y+(delta.y>0.0f?1:0))-x0.y)/delta.y;
         float end=min(limit,min(tx,ty));
         if(end<start)return result;
-        float h00=macroHeightTexel(heightTex,cell,size,bound);
-        float h10=macroHeightTexel(heightTex,cell+int2(1,0),size,bound);
-        float h01=macroHeightTexel(heightTex,cell+int2(0,1),size,bound);
-        float h11=macroHeightTexel(heightTex,cell+int2(1,1),size,bound);
+        float h00=macroHeightTexel(heightTex,cell,size,bound,relief.x);
+        float h10=macroHeightTexel(heightTex,cell+int2(1,0),size,bound,relief.x);
+        float h01=macroHeightTexel(heightTex,cell+int2(0,1),size,bound,relief.x);
+        float h11=macroHeightTexel(heightTex,cell+int2(1,1),size,bound,relief.x);
         if(!all(isfinite(float4(h00,h10,h01,h11))))return result;
         float a=h10-h00,b=h01-h00,c=h11-h10-h01+h00;
         float dt=end-start;
