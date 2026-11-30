@@ -22,6 +22,12 @@ constexpr uint32_t appearanceLatticeHash(uint32_t seed,uint32_t u,uint32_t v,uin
            appearanceMix32(v^0xa942d51bu)^appearanceMix32(channel));
 }
 
+// Independent deterministic pigment/detail domain of an analytic grain.
+// Negative lattice indices are intentionally reduced modulo 2^32.
+constexpr uint32_t grainAppearanceSeed(uint32_t parentSeed,int32_t u,int32_t v) noexcept {
+    return appearanceLatticeHash(parentSeed,uint32_t(u),uint32_t(v),0x6d696372u);
+}
+
 inline bool appearanceEnabled(const MaterialProfile& p) noexcept {
     return p.mode!=MaterialMode::Off&&p.appearance.strength>0&&validMaterialProfile(p);
 }
