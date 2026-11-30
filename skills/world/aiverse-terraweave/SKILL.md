@@ -1628,3 +1628,22 @@ replay other scene occluders. Shutdown at real completion. Far painted
 control pages, full production integration and native acceptance remain
 pending. Never filter packed material IDs as colors. See
 docs/terrain/geometry-clipmap.md.
+
+## Far categorical control pages (stage 5d)
+
+Use TerrainControlFarPages.h and TerrainControlFarPool.h for optional
+far material control residency, not ordinary filtered material VT.
+32x32 exact packed-word pages, 4x4 per level, 1..24 levels; choose a
+sufficient level count with terrainControlFarRequiredLevels for actual
+coverage. Coarse reduction counts exact original words including default
+cells; ties default then lowest original word. Never average bits.
+The local exact-resolution atlas wins, then finest covering published
+far level, then explicit default. Dirty/entering pages update under
+bounded work/upload budgets; missing history/restore/failure refreshes.
+Retain the same source/revision/observer far and near leases through
+prepareTerrainControlPbr; never use untracked handles or overwrite
+live GPU/capture resources. Direct/feedback uses far tex7, virtual color
+tex13, shared U4. Auto can retain far with direct arrays under slot
+pressure. Source scan costs and native GPU/visual acceptance remain
+unmeasured; small paint features can disappear at categorical coarse
+levels. Keep existing renderer default. See docs/terrain/geometry-clipmap.md.
