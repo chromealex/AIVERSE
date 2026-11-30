@@ -24,6 +24,7 @@
     "docs/handoffs/macro-stage11-continuous-relief-2026-11-30.md",
     "docs/handoffs/macro-stage12-gpu-height-relief-2026-11-30.md",
     "docs/handoffs/macro-stage13-normal-bake-2026-11-30.md",
+    "docs/handoffs/macro-stage14-composite-surface-2026-11-30.md",
     "docs/macro.md",
     "engine/render/GpuMaterialState.h",
     "engine/render/Macro.cpp",
@@ -34,6 +35,8 @@
     "engine/render/MacroAppearance.h",
     "engine/render/MacroAppearanceShaders.h",
     "engine/render/MacroAppearanceShared.h",
+    "engine/render/MacroComposite.h",
+    "engine/render/MacroCompositeShaders.h",
     "engine/render/MacroGpuScreen.cpp",
     "engine/render/MacroGpuScreen.h",
     "engine/render/MacroMaterial.h",
@@ -80,12 +83,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 13 normal-only CPU bake during glTF import or explicit unpublished Model preparation; derived signed RG16 chart reuses existing height GPU pass. Granular composition and native verification pending.",
+      "note": "Stage 14 in progress: compose continuous normal-derived substrate and anchored analytic grains using one displacement bound and nearest positive ray hit.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Model-local immutable normal-source provenance through actual resident texture/cache ownership; bounded 32 derived charts and 1,048,576 texels per Model. Runtime-only index distinct from authored heightTex. Ordinary texture/graph lookup and VT fallback exclude derived charts; optional upload failure preserves base PBR.",
+      "note": "Stage 14 plan: bounded swept candidate window, existing normal bake/texture ownership, no additive depth, no per-grain mesh or persistent point storage. Substrate fallback on candidate budget.",
       "evidence": []
     },
     "native_api": {
