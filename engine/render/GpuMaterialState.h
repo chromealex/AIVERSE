@@ -14,7 +14,7 @@ inline float gpuPackThinSss(float thinTransmission, float sssThickness) {
 }
 }
 #include "Model.h"
-#include "MacroAppearanceShared.h"
+#include "MacroAnalytic.h"
 #include "MaterialSubsurface.h"
 #include <tuple>
 #include <bit>
@@ -47,7 +47,7 @@ inline bool equivalentGpuMaterial(const Model& ma, const Material& a,
             m.thinTransmission, m.shadowDiffusion, m.fixedShade.x, m.fixedShade.y,
             m.sssStrength, m.sssColor.x, m.sssColor.y, m.sssColor.z, m.sssScale, m.sssThickness, m.humanProfile.x, m.humanProfile.y, m.eyeOptics.x, m.eyeOptics.y, m.eyeOptics.z, m.eyeOptics.w);
     };
-    if (!macro::equivalentAppearance(a.macro,b.macro) || state(a) != state(b)||a.subsurface!=b.subsurface||(a.subsurface.thicknessTex>=0&&resolvedSubsurfaceThicknessTexture(ma,a)!=resolvedSubsurfaceThicknessTexture(mb,b))||resolvedLinearEmissive(ma,a)!=resolvedLinearEmissive(mb,b)||resolvedLinearBaseColor(ma,a)!=resolvedLinearBaseColor(mb,b)||resolvedBc5Normal(ma,a)!=resolvedBc5Normal(mb,b)) return false;
+    if (!macro::equivalentAppearance(a.macro,b.macro) || !macro::equivalentAnalyticSurface(a.macro,b.macro) || state(a) != state(b)||a.subsurface!=b.subsurface||(a.subsurface.thicknessTex>=0&&resolvedSubsurfaceThicknessTexture(ma,a)!=resolvedSubsurfaceThicknessTexture(mb,b))||resolvedLinearEmissive(ma,a)!=resolvedLinearEmissive(mb,b)||resolvedLinearBaseColor(ma,a)!=resolvedLinearBaseColor(mb,b)||resolvedBc5Normal(ma,a)!=resolvedBc5Normal(mb,b)) return false;
     for(auto slot:{&Material::baseTex,&Material::mrTex,&Material::normalTex,
                    &Material::occlusionTex,&Material::emissiveTex,&Material::teamTex})
         if(resolvedMaterialTexture(ma,a,slot)!=resolvedMaterialTexture(mb,b,slot))return false;
@@ -86,6 +86,12 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
         f(m.macro.tileMetresU);f(m.macro.tileMetresV);
         f(p.strength);f(p.chroma);f(p.firstScaleMetres);f(p.minScaleMetres);
         f(p.persistence);u(p.maxOctaves);
+    }
+    if(macro::analyticSurfaceEnabled(m.macro)){
+        const auto& p=m.macro;const auto& g=p.grain;
+        u(0x4d4143524f47454fULL);u(g.seed);
+        for(float v:{g.cellMetres,g.minDiameter,g.maxDiameter,g.maxHeight,g.minAspect,
+                     p.density,p.tileMetresU,p.tileMetresV,p.maxDisplacementMetres})f(v);
     }
     u(uint32_t(m.shading)); u(uint32_t(m.alpha)); f(m.alphaCutoff);
     for (bool b : {m.doubleSided, m.vertexOcclusion, m.backOcclusion,
@@ -133,7 +139,7 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
 // The normal-texture presence affects the NORMAL_MAP shader permutation.
 inline bool equivalentGpuIcbPbrPipelineMaterial(const Material& a,
                                                 const Material& b) {
-    return !macro::appearanceEnabled(a.macro) && !macro::appearanceEnabled(b.macro) &&
+    return !macro::fusedMacroEnabled(a.macro) && !macro::fusedMacroEnabled(b.macro) &&
            !a.shaderGraph && !b.shaderGraph &&
            a.alpha == AlphaMode::Opaque && b.alpha == AlphaMode::Opaque &&
            !a.transparent && !b.transparent &&
