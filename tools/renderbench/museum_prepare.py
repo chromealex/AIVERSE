@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Prepare a generated museum scene so its first walk starts warm (run.command step "prepare", macOS / Windows).
 
-ONE renderbench process loads the scene behind the loading screen and exits after the warm-up
-(AIVERSE_BENCH_EXIT_AFTER_LOAD=1): no walking, no second window. What it leaves behind:
+ONE renderbench process loads the scene behind the loading screen, then walks the autopilot route through
+every hall with full turns (--load-only: exits after the warm-up instead). No second window. What it leaves behind:
   - <scene>/.cache/lightgrid-<key>.avgic  the baked static point shadows / light grid (Bench::autoLightCache);
   - <scene>/engine/metal/<sha256>.metallib  Metal IR of every render shader source the warm-up created
                                           (captured by the same process, compiled with xcrun metal afterwards:
@@ -26,7 +26,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bench", required=True, type=Path)
     ap.add_argument("--scene", required=True, type=Path)
-    ap.add_argument("--timeout", type=int, default=300)
+    ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--load-only", action="store_true", help="exit after the loading screen (no walk through the halls)")
     ap.add_argument("--log", type=Path)
     ap.add_argument("--jobs", type=int, default=4, help="parallel xcrun compiler processes (no windows)")
     args = ap.parse_args()
@@ -36,8 +37,14 @@ def main():
     sources = scene / ".cache" / "metal-sources"
     shutil.rmtree(sources, ignore_errors=True)
     sources.mkdir(parents=True)
-    env = dict(os.environ, AIVERSE_METAL_SOURCE_CAPTURE=str(sources), AIVERSE_BENCH_EXIT_AFTER_LOAD="1", AIVERSE_WALK_AUTOPILOT="1",
+    # By default the same process then walks the autopilot route with full turns (AIVERSE_WALK_AUTOPILOT_SWEEP), so
+    # the shader variants of every hall - not only those around the spawn - are captured for the package.
+    env = dict(os.environ, AIVERSE_METAL_SOURCE_CAPTURE=str(sources), AIVERSE_WALK_AUTOPILOT="1",
                AIVERSE_PRISMA_TEMPORAL="1", AIVERSE_PRISMA_AUTO_EXPOSURE="1")
+    if args.load_only:
+        env["AIVERSE_BENCH_EXIT_AFTER_LOAD"] = "1"
+    else:
+        env["AIVERSE_WALK_AUTOPILOT_SWEEP"] = "3"
     command = [str(args.bench.resolve()), "--scene", str(scene / "scene.json"), "--profile", "full", "--walk",
                "--warmup", "2", "--samples", "30", "--output", str(log.with_suffix(".json"))]
     start = time.time()
@@ -45,13 +52,13 @@ def main():
         with log.open("w") as out:
             code = subprocess.run(command, stdout=out, stderr=subprocess.STDOUT, timeout=args.timeout, cwd=scene, env=env).returncode
     except subprocess.TimeoutExpired:
-        print(f"museum_prepare: no exit within {args.timeout} s (see {log}); the walk still works, it compiles at run time", file=sys.stderr)
-        return 3
+        print(f"museum_prepare: no exit within {args.timeout} s (see {log}); compiling the shaders captured so far", file=sys.stderr)
+        code = 3
     lines = [l for l in log.read_text(errors="replace").splitlines()
              if l.startswith(("[init]", "[startup]", "light cache", "[metal-assets] libraries", "[metal-assets] runtime pipeline cache"))]
     print("\n".join(lines[-14:]))
     print(f"museum_prepare: exit {code} in {time.time() - start:.1f} s, log {log}")
-    if code == 0:
+    if code in (0, 3):
         compile_libraries(sources, scene / "engine" / "metal", args.jobs)
     shutil.rmtree(sources, ignore_errors=True)
     return code

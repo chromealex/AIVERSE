@@ -783,7 +783,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
         sd.label = shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
-        if (warmingPipelines_) e.job=dev_->createShaderAsync(sd);
+        if (warmingPipelines_ || asyncPipelineCompiles_) e.job=dev_->createShaderAsync(sd);
         else e.shader = dev_->createShader(sd);
         if (!e.job && !e.shader.valid()) {
             e.failed = true;
@@ -845,7 +845,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.additionalColorFormats[2] = gfx::PixelFormat::RGBA16F;   // environment specular E
             pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : "model + surface G-buffer";
         }
-        if (warmingPipelines_) {
+        if (warmingPipelines_ || asyncPipelineCompiles_) {
             auto job=dev_->createPipelineAsync(pd);
             if (!job(ph)) { pendingModelPipes_.push_back({pkey,std::move(job)}); warmingPending_=true; return {}; }
         } else ph = dev_->createPipeline(pd);

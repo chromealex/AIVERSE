@@ -743,6 +743,12 @@ public:
     // editor hot-reload hold the last-good appearance without reimporting
     // scratch Models/textures every time a GPU compiler is still Pending.
     bool hasPendingModelPipelineJobs() const noexcept;
+    // Interactive hosts (walk mode, games): a model shader/pipeline first needed while rendering is compiled
+    // asynchronously like the warm-up does and its draws are skipped until it is ready, instead of blocking
+    // the frame on a source compile (seconds per variant on a cold Metal cache). Off by default: offline
+    // captures and benchmarks keep complete frames.
+    void setAsyncPipelineCompiles(bool on) noexcept { asyncPipelineCompiles_ = on; }
+    bool asyncPipelineCompiles() const noexcept { return asyncPipelineCompiles_; }
     bool pollPendingModelPipelineJobs();
     struct GpuWarmStats {
         size_t shaderJobs=0,pipelineJobs=0,colorVariants=0;
@@ -2609,7 +2615,7 @@ private:
         }
     };
     struct ShaderEntry { gfx::ShaderHandle shader; bool failed = false; gfx::Device::ShaderJob job; };
-    bool warmingPipelines_ = false, warmingPending_ = false;
+    bool warmingPipelines_ = false, warmingPending_ = false, asyncPipelineCompiles_ = false;
     bool warmingFailed_ = false;
     std::vector<std::pair<ModelShaderKey, gfx::Device::PipelineJob>> pendingModelPipes_;
     // Backend colour-target warmup may be asynchronous even when it returns

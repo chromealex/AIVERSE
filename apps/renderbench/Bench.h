@@ -858,7 +858,13 @@ struct Bench {
         report.set("materialQuality",Json::string(materialQuality==MaterialQuality::Low?"low":materialQuality==MaterialQuality::Medium?"medium":"high"));
         renderer.setTraceEnabled(options.profile=="full");
         // AIVERSE_MODEL_SSR=0: the forward model SSR off (before/after captures; PRISMA's SSR pass is the recipe's).
-        {const char* m=std::getenv("AIVERSE_MODEL_SSR");renderer.setModelReflectionsEnabled(options.profile=="full"&&!(m&&std::strcmp(m,"0")==0));}
+        // Scene "modelReflections": false (the museum) leaves model pixels to PRISMA's G-buffer SSR: the forward
+        // model SSR draws every opaque model twice (capture + shaded replay, ~8-11 ms on M3 Ultra at 1080p).
+        {const char* m=std::getenv("AIVERSE_MODEL_SSR");const bool forced=m&&std::strcmp(m,"1")==0;
+         renderer.setModelReflectionsEnabled(options.profile=="full"&&!(m&&std::strcmp(m,"0")==0)&&(forced||config.getBool("modelReflections",true)));}
+        // Walk mode: a model shader/pipeline first needed while walking compiles asynchronously (its draws wait a
+        // few frames) instead of freezing the frame for seconds on a cold Metal compile (Renderer3D).
+        renderer.setAsyncPipelineCompiles(options.walk);
         // "planarMirrors": exact reflections on any plane (engine PlanarMirror); off in the low profile.
         renderer.setPlanarMirrors(options.profile=="low"?std::vector<PlanarMirror>{}:planar_mirror::parse(config["planarMirrors"]));
         report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));

@@ -1086,6 +1086,9 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         "pointLights": [dict(l, intensity=round(l["intensity"] * LIGHT_SCALE, 3)) for l in lights],
         # Exact planar reflections (engine PlanarMirror): one extra scene pass while a mirror is in view.
         "planarMirrors": list(mirrors),
+        # Model pixels reflect through PRISMA's G-buffer SSR only: the forward model SSR would draw every opaque
+        # model twice (capture + shaded replay), ~8-11 ms a frame on M3 Ultra at 1080p (fps-1, 2026-11-30).
+        "modelReflections": False,
         # Local box-projected reflection probes (engine ReflectionProbe), baked after load and after a
         # time-of-day change: SSR misses fall back to the room instead of the sky hemisphere.
         "reflectionProbes": reflection_probes(halls),
