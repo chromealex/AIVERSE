@@ -229,6 +229,25 @@ native centre provenance, and same-ray base/candidate colour. Mixed-owner
 edge composition and per-sample depth, SSR/GI/temporal consistency and
 real-scene GPU acceptance remain separate gates.
 
+### Stage 15C3b — local raster replay producer
+
+Use `MacroTileReplay.h::replayMacroTile` from the optional
+Renderer3D opaque callback only with a complete original selected draw
+set. The helper opens native-centre metadata/depth at rate 1 and
+base/candidate colour+metadata/depth MRT at rate 2 or 4, closes every
+pass and calls capture -> checked resolve -> guarded colour composition.
+All scratch attachments and buffers are borrowed and distinct from
+scene colour/depth. Native metadata is local (max 32x32 RGBA32F),
+with independent explicit orientation; full-view metadata still works.
+Keep original clip z/w and apply the existing crop only after projection.
+Clear native/base as complete background, candidate as missing.
+Do not declare success when a draw subset or occluder is missing.
+Preflight exact extents, key, aliases and both budgets. Charge attempted
+raster passes/sites separately from compute. Retain even failed scratch
+work to the real GPU fence or proven ordered reuse. No CPU readback or
+point cloud in production. Actual selected-command/PBR replay integration
+and native full renderer evidence remain pending.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
