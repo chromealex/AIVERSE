@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 12 explicit-height GPU relief shader and guarded ordinary PBR routing; native and visual acceptance pending.
+Status: Stage 13 normal-derived CPU bake and authored/derived GPU relief routing; native and visual acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -676,6 +676,49 @@ the unsupported GPU ICB path is excluded. Device compilation and depth
 parity remain unverified. Automatic normal-derived GPU bake and
 composition with granular hits, multisample resolve, silhouette/auxiliary
 passes, STRATA parity and Studio/MCP remain pending.
+
+## Stage 13 — automatic normal-derived relief
+
+For an opted-in `normal` Macro2/3 material, `prepareNormalReliefImage` runs
+on an unpublished CPU Model (the glTF importer calls it before upload).
+It uses the existing periodic `buildNormalHeightTile` solver, not a second
+solver or a GPU readback. The material keeps its authored mode and
+`heightTex == -1`; `macroDerivedHeightTex` is a runtime-only Model image
+index. No additional mesh, ECS entity or persistent point cloud is created.
+
+The derived chart stores a signed 16-bit code in the RG channels of a
+linear RGBA8 image: code 32768 is exactly zero, codes 1 and 65535 are
+the negative and positive displacement bounds. Integer level-zero texel
+reads avoid byte interpolation before the continuous bilinear ray solve.
+The existing 112-byte U6 and tex13 are reused; grain.x is the encoding
+flag in this height-only permutation. Explicit normalHeight still uses its
+original red UNORM8 encoding. The source normal map supplies shading
+at the hit UV once, not a second rotation by the height gradient.
+
+Within a Model, identical normal pixel generation and physical parameters
+reuse a derived chart. The immutable source pixel generation is tracked
+with weak shared ownership identity, which survives CPU pixel eviction
+without retaining the pixel array. The texture cache copies the actual
+resident owner's identity into each borrower and promoted image.
+Stale source, changed normalScale/metric/displacement, missing resident
+texture, unsupported format, or optional upload failure fall back to
+ordinary normal/PBR or appearance. Internal images are hidden from
+ordinary material and graph binding/name lookup, not promoted as a
+second independent texture cache. Per-model limits: 32 derived charts
+and 1,048,576 total texels (4 MiB level-zero RGBA8 data), each 2..512
+texels per axis.
+
+Current automatic import admission: uncompressed periodic common UV0
+normal maps without independent texture transforms, opaque PBR and
+Macro2/3. Native callers can use the preparation API before publishing
+the model. No automatic rebake for in-place GPU texture edits or
+Texture Graph generations, no persistent derived asset/cache sharing
+across Models, no granular substrate composition yet. A cache generation
+identity mismatch is a conservative miss even if bytes are identical.
+The ordinary GPU relief restrictions from Stage 12 still apply.
+Isolated GLSL kernel compilation and readback passed in software Mesa
+for both desktop and ES profiles; integrated C++/Metal/Vulkan rendering,
+performance, coverage/silhouette and actual scene captures remain pending.
 
 ## Verification
 
