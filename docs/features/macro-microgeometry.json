@@ -49,17 +49,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 06 owner correction: no derived meshes; screen-resolution-driven virtual point sampling from selected base geometry, with normal/height lookup and analytic representations. CPU reference in progress, GPU submission pending.",
+      "note": "Meshless analytic tier/relief cells and deep-zoom grain surface point hierarchy committed. Temporary indexed Model replacement withdrawn. Production GPU rendering and surface ownership adapters pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "MACRO consumes visible LOD0/STRATA surface samples. Point count scales with actual render target and configurable sample density, not mesh triangle or normal texel count. No separate Model/VB/IB.",
+      "note": "No MACRO meshes or separate ModelDraw. Stable virtual point IDs, double grain-local coordinates, projected-footprint refinement and physical/budget limits independent of normal-map resolution. Existing base LOD/STRATA ownership preserved.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Meshless analytic tier and bounded relief cells replace indexed reference output. Virtual point API pending verification.",
+      "note": "buildReliefCells, pointShape, sampleVirtualPoint, planVirtualPoints and virtualPointCount reference APIs committed; compile verification pending.",
       "evidence": []
     },
     "skill": {
@@ -119,17 +119,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "macro_scene test source covers shared limits, fallback, seam samples, winding, mapping validation and candidate budgets; no executable tests run.",
+      "note": "Added macro_virtual_points CTest source for deep zoom, deterministic virtual IDs, frustum and limits; no executable tests run.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 05 handoff records source and test SHA; acceptance pending.",
+      "note": "Stage 06 meshless/deep-zoom handoff records source and test SHA; acceptance pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 05 scene and surface API, budget semantics and limitations documented.",
+      "note": "Meshless owner contract and deep-zoom reference documented; historical indexed experiment superseded.",
       "evidence": []
     },
     "publishing": {
