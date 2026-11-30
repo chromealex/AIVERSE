@@ -1588,3 +1588,22 @@ height blend/detiling and rebased gradients. Production Clipmap PBR/VT
 binding, phase table, Studio/MCP and actual persistence remain pending.
 Native terrain_control_map CTest authored, NOT RUN. See
 docs/terrain/geometry-clipmap.md.
+
+## Clipmap direct-array PBR (stage 5b)
+
+Reuse TerrainControlPbrBinding.h: prepare a current control atlas lease,
+a shared TerrainControlPhasePool, and a publication from the existing PBR
+texture asset owner (stable resolved layers, retained immutable data,
+repeat sampler certification and actual fence markUsed). Prepare the
+material lease for the same observer and integer render origin as the
+geometry. GeometryClipmapGpuRenderer::preparePbr preflights color
+variants before diagnostic callback registration/fallback suppression.
+Pass TerrainControlPbrLease to the existing whole or masked diagnostic
+bridge; depth uses the original geometry path. PBR shader source uses
+canonical GGX, Renderer3D sun shadow and scene output helpers, not a
+second lighting system. Seven texture slots, U0/U1/U2; 384x32 RGBA32F
+phase atlas with fence-safe leases. Default word outside the local
+control atlas, coarse mip fade for subpixel/large local UV. Keep legacy
+terrain default until native acceptance; VT, GI/RT/motion/spot/capture,
+asset loader, Studio/MCP and actual persistence remain pending.
+See docs/terrain/geometry-clipmap.md.
