@@ -1647,3 +1647,24 @@ tex13, shared U4. Auto can retain far with direct arrays under slot
 pressure. Source scan costs and native GPU/visual acceptance remain
 unmeasured; small paint features can disappear at categorical coarse
 levels. Keep existing renderer default. See docs/terrain/geometry-clipmap.md.
+
+## Clipmap material displacement / MACRO source (stage 6a)
+
+Use TerrainControlDisplacement.h with immutable host-provided linear
+height mips of the same PBR material publication. Blend signed metric
+offsets from canonical control fields, use world UV/height blend/detile,
+fade unresolved detail with lattice spacing. Pin all ring and tile
+boundaries and near-control window edges. Pass the optional displacement
+lease to the existing GeometryClipmapGpuRenderer::prepare; it combines
+a complete canonical R32F upload, not a second authored mesh or physics
+source. Full refresh on displaced/ordinary switch; same immutable
+snapshot reuse only. All regular color/depth/feedback use the same
+atlas, spatial morph disabled, corrected transition meshes rejected,
+conservative cull expansion. Keep ordinary terrain on preflight failure.
+GeometryClipmapSurfaceSource.h visits actual selected triangles with
+current cache/lease checks and bounded work, and projects into the
+existing MACRO ScreenSurfaceVertex-compatible contract using caller
+material UVs. CPU reference is not frontmost GPU visibility. MACRO's
+canonical implementation lives on feature/macro-microgeometry-20261130;
+reuse it after integration, do not fork microgeometry or point storage.
+Native and real GPU acceptance NOT RUN. See docs/terrain/geometry-clipmap.md.
