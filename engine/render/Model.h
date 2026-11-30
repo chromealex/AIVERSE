@@ -157,6 +157,13 @@ struct Image {
     std::weak_ptr<const std::vector<uint8_t>> sourcePixelGeneration; // actual uploaded pixels, not a cache key
     std::shared_ptr<const MacroNormalReliefSource> macroNormalRelief; // model-owned derived RG16 height, if present
 };
+inline bool derivedMacroReliefMatches(const Image& height,const Image& normal,const Material& m) noexcept {
+    const auto& source=height.macroNormalRelief;
+    return source&&sameImagePixelGeneration(source->pixels,normal.sourcePixelGeneration)&&
+        source->normalScale==m.normalScale&&source->tileMetresU==m.macro.tileMetresU&&
+        source->tileMetresV==m.macro.tileMetresV&&source->maxDisplacementMetres==m.macro.maxDisplacementMetres&&
+        height.width==normal.width&&height.height==normal.height;
+}
 
 // 60 bytes, one interleaved stream for every model (unskinned meshes leave joints/weights zero).
 // Lightmap UVs (second UV set, Primitive::lightmapUv): unskinned primitives keep them in `joints` as two
