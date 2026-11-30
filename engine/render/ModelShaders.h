@@ -255,6 +255,28 @@ float modelNoise3(vec3 x) {
     return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
                mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
+// VIVID hair: Marschner's three lobes in Kajiya-Kay form along the strand tangent T. R (white, shifted
+// toward the root), TRT (pigment-coloured, shifted toward the tip, broader), TT (forward scattering through
+// the strand when the light is behind the hair). `facing` fades R/TRT on the far side of the groom.
+vec3 vividHair(vec3 T, vec3 n, vec3 L, vec3 V, vec3 base, float width) {
+    vec3 H = normalize(L + V);
+    vec3 t1 = normalize(T + n * 0.10), t2 = normalize(T - n * 0.14);
+    float c1 = dot(t1, H), c2 = dot(t2, H);
+    float s1 = sqrt(max(1.0 - c1 * c1, 0.0)), s2 = sqrt(max(1.0 - c2 * c2, 0.0));
+    float e1 = mix(60.0, 280.0, 1.0 - width), e2 = mix(14.0, 64.0, 1.0 - width);
+    vec3 hue = base / max(max(base.r, base.g), max(base.b, 1e-4));
+    float facing = smoothstep(-0.2, 0.4, dot(n, L));
+    float tl = dot(T, L);
+    vec3 r = vec3(pow(s1, e1) * 0.16) + mix(vec3(1.0), hue, 0.6) * pow(s2, e2) * 0.07;
+    vec3 tt = mix(base, hue, 0.5) * pow(max(dot(-L, V), 0.0), 6.0) * sqrt(max(1.0 - tl * tl, 0.0)) * 0.45;
+    return r * facing + tt;
+}
+// Kajiya-Kay diffuse of a strand (lit wherever the light crosses it), blended with a half-wrapped card
+// normal so a card does not go dark edge-on: the groom reads as a volume, not as sheets.
+float vividHairDiffuse(vec3 T, vec3 n, vec3 L) {
+    float tl = dot(T, L);
+    return mix(max((dot(n, L) + 0.5) / 1.5, 0.0), sqrt(max(1.0 - tl * tl, 0.0)) * 0.8, 0.45);
+}
 
 void main() {
 #if defined(STUDIO_DEBUG_VIEW)
@@ -332,9 +354,11 @@ void main() {
         vec3 ob = cross(on, ot) * v_tan.w;
         vec3 ov = normalize(u_camPos.xyz - v_wpos);
         vec3 ray = refract(-ov, on, 1.0 / clamp(m_uv1.z, 1.0, 2.0));
-        float mask = 1.0 - smoothstep(m_eyeOptics.z * 0.8, m_eyeOptics.z, length(v_uv - m_eyeOptics.xy));
+        float er = length(v_uv - m_eyeOptics.xy) / m_eyeOptics.z;
+        float mask = 1.0 - smoothstep(0.8, 1.0, er);
+        // The anterior chamber is deepest at the pupil (corneal dome over a flat iris).
         opticalUv += vec2(dot(ray,ot),dot(ray,ob)) *
-                     (mask * m_eyeOptics.w / max(0.35, -dot(ray,on)));
+                     (mask * m_eyeOptics.w * (1.25 - 0.5 * min(er * er, 1.0)) / max(0.35, -dot(ray,on)));
     }
 #endif
     vec4 tb = texture(tex1, opticalUv);
@@ -358,20 +382,61 @@ void main() {
     }
     // SG_COLOR
     base.rgb *= v_tint.rgb;
-#if defined(ALPHAMASK)
-    if (m_uv1.y > 3.5 && m_uv1.y < 4.5 && m_uv1.z > 1.5) {
-        // VIVID hair cards exported without a coverage map: procedural strands across the card
-        // (object space, perpendicular to the strand tangent), broken up along the strand.
-        vec3 sn = normalize(v_nrm), st = normalize(v_tan.xyz);
-        vec3 sb = normalize(cross(sn, st) + vec3(1e-6));
-        float across = dot(v_opos, sb) * 650.0, along = dot(v_opos, st) * 35.0;
-        float cell = floor(across);
-        float h = fract(sin(cell * 12.9898 + floor(along + fract(sin(cell) * 43.7) * 3.0) * 78.233) * 43758.5453);
-        float strand = 1.0 - abs(fract(across) - 0.5) * 2.0;
-        base.a *= step(0.3, strand) * step(0.22, h);
+    float eyeR = -1.0;   // VIVID eye: distance from the iris centre in iris radii
+#if AIVERSE_Q >= 1
+    if (m_uv1.y > 2.5 && m_uv1.y < 3.5 && m_eyeOptics.z > 0.0) {
+        // Sclera: faint vessels (iso-lines of a noise in polar coordinates, denser toward the corners) and
+        // a warm subsurface tint; band-limited by the pixel footprint so they never sparkle.
+        vec2 ed = (v_uv - m_eyeOptics.xy) / m_eyeOptics.z;
+        eyeR = length(ed);
+        float sclera = smoothstep(1.1, 1.5, eyeR);
+        float ang = atan(ed.y, ed.x);
+        float vn = modelNoise3(vec3(cos(ang) * 4.0, sin(ang) * 4.0, eyeR * 2.2)) * 0.65 + modelNoise3(vec3(cos(ang) * 11.0, sin(ang) * 11.0, eyeR * 5.0)) * 0.35;
+        float fw = fwidth(vn);
+        float vein = (1.0 - smoothstep(0.0, 0.018 + fw, abs(vn - 0.5))) * 0.018 / (0.018 + fw);
+        float veinMask = sclera * smoothstep(1.6, 3.0, eyeR) * clamp(m_uv1.w, 0.3, 1.0);
+        base.rgb = mix(base.rgb, base.rgb * vec3(0.86, 0.42, 0.38), vein * veinMask * 0.45);
+        base.rgb *= mix(vec3(1.0), vec3(1.0, 0.95, 0.92), sclera);
     }
+#endif
+    // VIVID hair cards: 2 = procedural strands across the card (object space, perpendicular to the strand
+    // tangent: cards exported without a coverage map), 4 = procedural lashes in the lash atlas layout (UV
+    // bands, strands along v). Smooth coverage, band-limited by the pixel footprint, so the alpha-tested
+    // draw and its blended fringe (MU2 misc.x < 0) agree and distant strands fade instead of flickering.
+    if (m_uv1.y > 3.5 && m_uv1.y < 4.5 && m_uv1.z > 1.5) {
+        float cover;
+        if (m_uv1.z > 3.5) {
+            float across = v_uv.x * 210.0, cell = floor(across), band = fract(v_uv.y * 6.0);
+            float h = fract(sin(cell * 12.9898 + floor(v_uv.y * 6.0) * 4.1) * 43758.5453);
+            float len = 0.35 + 0.5 * fract(h * 7.31), t = clamp((band - 0.08) / len, 0.0, 1.0);
+            float x = fract(across + t * t * (h - 0.5) * 0.8) - 0.5;
+            float fw = max(fwidth(across), 1e-4), halfW = 0.10 * (1.0 - 0.7 * t);
+            float strand = 1.0 - smoothstep(halfW, halfW + fw, abs(x));
+            cover = strand * step(0.3, h) * step(band, 0.08 + len) * step(0.08, band);
+            cover = mix(cover, 0.25, smoothstep(0.5, 1.5, fw));
+        } else {
+            vec3 sn = normalize(v_nrm), st = normalize(v_tan.xyz);
+            vec3 sb = normalize(cross(sn, st) + vec3(1e-6));
+            float across = dot(v_opos, sb) * 650.0, along = dot(v_opos, st) * 35.0;
+            float cell = floor(across);
+            float h = fract(sin(cell * 12.9898 + floor(along + fract(sin(cell) * 43.7) * 3.0) * 78.233) * 43758.5453);
+            float fw = max(fwidth(across), 1e-4);
+            float strand = 1.0 - smoothstep(0.35, 0.35 + fw, abs(fract(across) - 0.5));
+            cover = mix(strand * step(0.22, h), 0.55, smoothstep(0.5, 1.5, fw));
+        }
+        base.a *= cover;
+    }
+#if defined(ALPHAMASK)
     if (base.a < m_misc.x) discard;
     base.a = 1.0;
+#else
+    // Hair-card fringe: the blended second draw of an alpha-tested card covers only what the cutoff
+    // removed (the opaque draw owns the rest), so strands, brows and lashes end softly, not in steps.
+    if (m_misc.x < 0.0) {
+        float cut = -m_misc.x;
+        if (base.a >= cut) discard;
+        base.a = smoothstep(0.0, 1.0, base.a / cut);
+    }
 #endif
     vec3 n = normalize(v_nrm);
     if (!gl_FrontFacing) n = -n;
@@ -421,6 +486,7 @@ void main() {
     return;
 #endif
     ao *= mod(m_misc.w,8.0) > 1.5 ? (mod(m_misc.w,8.0) > 3.5 && !gl_FrontFacing ? v_col.r : v_col.a) : 1.0;   // +4: back-face AO in red
+    if (eyeR > 0.0) ao *= mix(1.0, 0.55, smoothstep(2.0, 3.4, eyeR));   // eyeball under the lids and in the corners
     rough = clamp(rough, 0.045, 1.0);
     // Specular anti-aliasing (Kaplanyan & Hoffman 2016): widen GGX alpha^2 by the screen-space
     // variance of the shading normal. Flat surfaces are unchanged; sub-pixel curvature (cloth
@@ -470,8 +536,11 @@ void main() {
     vec3 diff = base.rgb * (1.0 - metallic);
     vec3 F0 = mix(vec3(0.04), base.rgb, metallic);
     // VIVID hair (4) and cloth (5): their own lobes below replace most of the plastic GGX lobe.
-    float vividSpec = m_uv1.y > 3.5 && m_uv1.y < 5.5 ? (m_uv1.y > 4.5 ? 0.45 : 0.25) : 1.0;
+    // Skin (2): dielectric F0 0.028 (IOR 1.4); its dual-lobe specular is added in the skin branch.
+    bool vividSkin = m_uv1.y > 1.5 && m_uv1.y < 2.5, vividHairModel = m_uv1.y > 3.5 && m_uv1.y < 4.5;
+    float vividSpec = m_uv1.y > 3.5 && m_uv1.y < 5.5 ? (m_uv1.y > 4.5 ? 0.45 : 0.25) : (vividSkin ? 0.35 : 1.0);
     F0 *= vividSpec;
+    if (vividSkin) F0 = vec3(0.028);
     vec3 H = normalize(L + V);
     float ndh = max(dot(n, H), 0.0);
 #if AIVERSE_Q == 0
@@ -565,16 +634,24 @@ void main() {
     // shading normal turns away from the viewer at folds and silhouettes (ndv -> 0) and the rim lit those
     // pixels at full strength - bright dots along collars, seams and hems on light garments.
     if (m_uv1.y < 1.5) col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;
-    { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds; }   // point lights + light reflections (Lights.h)
+    { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds * (vividHairModel ? 0.35 : 1.0); }   // point lights + light reflections (Lights.h)
     // VIVID: opt-in multi-lobe approximation, shared by all model passes.
     // PBR/unlit materials retain exactly their former paths (0 / 1).
-    if (m_uv1.y > 1.5 && m_uv1.y < 2.5) { // human skin
+    if (vividSkin) { // human skin
+        // Scattering: the legacy wrap below, or - with a subsurface block (MetaHuman skin, the "skin" preset
+        // scaled by the look) - the SUBSURFACE permutation (SubsurfaceShaders.h) in its place.
         float scatter = clamp(m_uv1.z, 0.0, 1.0);
         float wrapN = clamp((dot(n, L) + 0.45 * scatter) / (1.0 + 0.45 * scatter), 0.0, 1.0);
         float transmitted = pow(max(dot(-n, L), 0.0), 3.0);
         col += sun * sh * (base.rgb * max(wrapN - ndl, 0.0) * scatter * 0.65
                          + base.rgb * vec3(0.65, 0.19, 0.12) * transmitted * scatter * 0.12);
+#if AIVERSE_Q >= 1
+        // Dual-lobe specular (a sharper oily lobe, 15 %, more with wetness), as production skin shaders.
+        float aS = max(rough * 0.55, 0.03); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0) + 1.0;
+        col += sun * sh * (a2S / (3.14159265 * dS * dS)) * vis * F * ndl * 3.14159265 * (0.15 + 0.35 * clamp(m_uv1.w, 0.0, 1.0));
+#else
         col += sun * spec * sh * clamp(m_uv1.w, 0.0, 1.0) * 0.12;
+#endif
     } else if (m_uv1.y > 2.5 && m_uv1.y < 3.5) { // iris/cornea wet film
         float tear = clamp(m_uv1.w, 0.0, 1.0);
         float cornealIor = clamp(m_uv1.z, 1.0, 2.0);
@@ -612,32 +689,34 @@ void main() {
             }
 #endif
             vec3 coatEnv = mix(ground, sky, clamp(reflect(-V,n).y * 0.5 + 0.5, 0.0, 1.0));
-            col = base.rgb * (amb * ao + direct + dd) * (1.0 - coatFresnel)
+#if AIVERSE_Q >= 1
+            coatEnv = mix(env, coatEnv, 0.25);   // the room (environment / probes) in the wet cornea
+#endif
+            // Caustic: the cornea focuses light onto the iris on the side AWAY from the light.
+            vec3 caustic = vec3(0.0);
+            if (eyeR >= 0.0 && eyeR < 1.0) {
+                vec3 on = normalize(v_nrm);
+                vec3 ot = normalize(v_tan.xyz - on * dot(on, v_tan.xyz)), ob = cross(on, ot) * v_tan.w;
+                vec2 ed = (v_uv - m_eyeOptics.xy) / m_eyeOptics.z;
+                vec3 Lk; vec3 Ck = keyLight(v_wpos, on, Lk);
+                vec2 ls = vec2(dot(L, ot), dot(L, ob)), lk = vec2(dot(Lk, ot), dot(Lk, ob));
+                float iris = smoothstep(1.0, 0.75, eyeR) * smoothstep(0.15, 0.4, eyeR);
+                caustic = (sun * sh * clamp(-dot(ls, ed), 0.0, 1.0) * max(dot(on, L), 0.0) +
+                           Ck * clamp(-dot(lk, ed), 0.0, 1.0) * max(dot(on, Lk), 0.0)) * iris * 1.4;
+            }
+            col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
                 + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
                 + coatEnv * coatFresnel * ao
                 + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
         }
-    } else if (m_uv1.y > 3.5 && m_uv1.y < 4.5) { // hair longitudinal lobe
+    } else if (vividHairModel) { // hair: Marschner R / TRT / TT lobes + Kajiya-Kay diffuse along the strand
         vec3 strandT = normalize(v_tan.xyz);
-        float alignment = dot(strandT, H);
-        float ring = max(1.0 - alignment * alignment, 0.0);
         float width = clamp(m_uv1.w, 0.0, 1.0);
-        // Dual longitudinal highlights approximate primary reflection and
-        // a broader secondary fiber lobe without additional hair geometry.
-        float primaryLobe = pow(ring, mix(16.0, 82.0, 1.0 - width));
-        float secondaryLobe = pow(ring, mix(5.0, 22.0, 1.0 - width));
-        float lobe = primaryLobe * 0.72 + secondaryLobe * 0.18;
-        float hairStrength = clamp(m_uv1.z > 1.5 ? m_uv1.z - 2.0 : m_uv1.z, 0.0, 1.0);   // +2: procedural strand coverage
-        col += sun * sh * mix(vec3(dot(base.rgb, vec3(0.2126, 0.7152, 0.0722))), base.rgb, 0.4) * lobe * hairStrength;
-        // Kajiya-Kay / Marschner-style pair: a white R lobe shifted to the root, a pigment-coloured TRT
-        // lobe shifted to the tip; faded on the unlit side of the head (cheap self-shadowing).
-        vec3 t1 = normalize(strandT + n * 0.10), t2 = normalize(strandT - n * 0.14);
-        float s1 = sqrt(max(1.0 - dot(t1, H) * dot(t1, H), 0.0)), s2 = sqrt(max(1.0 - dot(t2, H) * dot(t2, H), 0.0));
-        float facing = smoothstep(-0.15, 0.35, dot(n, L));
-        vec3 hue = base.rgb / max(max(base.r, base.g), max(base.b, 1e-4));
-        vec3 hairLobes = vec3(pow(s1, mix(48.0, 220.0, 1.0 - width))) * 0.12 +
-                         mix(vec3(1.0), hue, 0.5) * pow(s2, mix(12.0, 48.0, 1.0 - width)) * 0.05;
-        col += sun * sh * facing * hairLobes * hairStrength;
+        float hairStrength = clamp(m_uv1.z - 2.0 * floor(m_uv1.z * 0.5), 0.0, 1.0);   // +2 / +4: procedural coverage modes
+        vec3 Lk; vec3 Ck = keyLight(v_wpos, n, Lk);
+        col += diff * (sun * sh * (vividHairDiffuse(strandT, n, L) - ndl) + Ck * (vividHairDiffuse(strandT, n, Lk) - max(dot(n, Lk), 0.0)));
+        col += (sun * sh * vividHair(strandT, n, L, V, base.rgb, width) + Ck * vividHair(strandT, n, Lk, V, base.rgb, width)) * hairStrength;
+        col = max(col, vec3(0.0));
     } else if (m_uv1.y > 4.5 && m_uv1.y < 5.5) { // cloth: Charlie sheen, Ashikhmin visibility
         float sheenRough = clamp(m_uv1.w, 0.07, 1.0);
         float invA = 1.0 / (sheenRough * sheenRough);
@@ -875,8 +954,26 @@ static float modelNoise3(float3 x) {
     return mix(mix(mix(hash3(i), hash3(i + float3(1, 0, 0)), fr.x), mix(hash3(i + float3(0, 1, 0)), hash3(i + float3(1, 1, 0)), fr.x), fr.y),
                mix(mix(hash3(i + float3(0, 0, 1)), hash3(i + float3(1, 0, 1)), fr.x), mix(hash3(i + float3(0, 1, 1)), hash3(i + float3(1, 1, 1)), fr.x), fr.y), fr.z);
 }
+// VIVID hair lobes and strand diffuse: identical to the GLSL vividHair / vividHairDiffuse.
+static float3 vividHair(float3 T, float3 n, float3 L, float3 V, float3 base, float width) {
+    float3 H = normalize(L + V);
+    float3 t1 = normalize(T + n * 0.10f), t2 = normalize(T - n * 0.14f);
+    float c1 = dot(t1, H), c2 = dot(t2, H);
+    float s1 = sqrt(max(1.0f - c1 * c1, 0.0f)), s2 = sqrt(max(1.0f - c2 * c2, 0.0f));
+    float e1 = mix(60.0f, 280.0f, 1.0f - width), e2 = mix(14.0f, 64.0f, 1.0f - width);
+    float3 hue = base / max(max(base.r, base.g), max(base.b, 1e-4f));
+    float facing = smoothstep(-0.2f, 0.4f, dot(n, L));
+    float tl = dot(T, L);
+    float3 r = float3(pow(s1, e1) * 0.16f) + mix(float3(1.0f), hue, 0.6f) * pow(s2, e2) * 0.07f;
+    float3 tt = mix(base, hue, 0.5f) * pow(max(dot(-L, V), 0.0f), 6.0f) * sqrt(max(1.0f - tl * tl, 0.0f)) * 0.45f;
+    return r * facing + tt;
+}
+static float vividHairDiffuse(float3 T, float3 n, float3 L) {
+    float tl = dot(T, L);
+    return mix(max((dot(n, L) + 0.5f) / 1.5f, 0.0f), sqrt(max(1.0f - tl * tl, 0.0f)) * 0.8f, 0.45f);
+}
 
-#if defined(AIVERSE_ICB_PBR)
+)" R"(#if defined(AIVERSE_ICB_PBR)
 struct IcbPbrTextures {
     depth2d<float> tex0 [[id(0)]];
     sampler s0 [[id(1)]];
@@ -1105,9 +1202,11 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         float3 ob = cross(on, ot) * in.tan.w;
         float3 ov = normalize(f.camPos.xyz - in.wpos);
         float3 ray = refract(-ov, on, 1.0 / clamp(m.uv1.z, 1.0, 2.0));
-        float mask = 1.0 - smoothstep(m.eyeOptics.z * 0.8, m.eyeOptics.z, length(in.uv - m.eyeOptics.xy));
+        float er = length(in.uv - m.eyeOptics.xy) / m.eyeOptics.z;
+        float mask = 1.0 - smoothstep(0.8, 1.0, er);
+        // The anterior chamber is deepest at the pupil (corneal dome over a flat iris).
         opticalUv += float2(dot(ray,ot),dot(ray,ob)) *
-                     (mask * m.eyeOptics.w / max(0.35, -dot(ray,on)));
+                     (mask * m.eyeOptics.w * (1.25 - 0.5 * min(er * er, 1.0)) / max(0.35, -dot(ray,on)));
     }
 #endif
     float4 tb = tex1.sample(s1, opticalUv);
@@ -1131,19 +1230,54 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     }
     // SG_COLOR
     base.rgb *= in.tint.rgb;
-#if defined(ALPHAMASK)
-    if (m.uv1.y > 3.5 && m.uv1.y < 4.5 && m.uv1.z > 1.5) {
-        // Same procedural strand coverage as GLSL (hair cards without a coverage map).
-        float3 sn = normalize(in.nrm), st = normalize(in.tan.xyz);
-        float3 sb = normalize(cross(sn, st) + float3(1e-6));
-        float across = dot(in.opos, sb) * 650.0, along = dot(in.opos, st) * 35.0;
-        float cell = floor(across);
-        float h = fract(sin(cell * 12.9898 + floor(along + fract(sin(cell) * 43.7) * 3.0) * 78.233) * 43758.5453);
-        float strand = 1.0 - abs(fract(across) - 0.5) * 2.0;
-        base.a *= step(0.3, strand) * step(0.22, h);
+    float eyeR = -1.0f;   // VIVID eye: distance from the iris centre in iris radii (GLSL notes)
+#if AIVERSE_Q >= 1
+    if (m.uv1.y > 2.5 && m.uv1.y < 3.5 && m.eyeOptics.z > 0.0) {
+        float2 ed = (in.uv - m.eyeOptics.xy) / m.eyeOptics.z;
+        eyeR = length(ed);
+        float sclera = smoothstep(1.1f, 1.5f, eyeR);
+        float ang = atan2(ed.y, ed.x);
+        float vn = modelNoise3(float3(cos(ang) * 4.0f, sin(ang) * 4.0f, eyeR * 2.2f)) * 0.65f + modelNoise3(float3(cos(ang) * 11.0f, sin(ang) * 11.0f, eyeR * 5.0f)) * 0.35f;
+        float fw = fwidth(vn);
+        float vein = (1.0f - smoothstep(0.0f, 0.018f + fw, abs(vn - 0.5f))) * 0.018f / (0.018f + fw);
+        float veinMask = sclera * smoothstep(1.6f, 3.0f, eyeR) * clamp(m.uv1.w, 0.3f, 1.0f);
+        base.rgb = mix(base.rgb, base.rgb * float3(0.86f, 0.42f, 0.38f), vein * veinMask * 0.45f);
+        base.rgb *= mix(float3(1.0f), float3(1.0f, 0.95f, 0.92f), sclera);
     }
+#endif
+    // Procedural hair-card coverage (2 strands, 4 lashes) shared by the alpha-tested draw and its fringe.
+    if (m.uv1.y > 3.5 && m.uv1.y < 4.5 && m.uv1.z > 1.5) {
+        float cover;
+        if (m.uv1.z > 3.5) {
+            float across = in.uv.x * 210.0f, cell = floor(across), band = fract(in.uv.y * 6.0f);
+            float h = fract(sin(cell * 12.9898f + floor(in.uv.y * 6.0f) * 4.1f) * 43758.5453f);
+            float len = 0.35f + 0.5f * fract(h * 7.31f), t = clamp((band - 0.08f) / len, 0.0f, 1.0f);
+            float x = fract(across + t * t * (h - 0.5f) * 0.8f) - 0.5f;
+            float fw = max(fwidth(across), 1e-4f), halfW = 0.10f * (1.0f - 0.7f * t);
+            float strand = 1.0f - smoothstep(halfW, halfW + fw, abs(x));
+            cover = strand * step(0.3f, h) * step(band, 0.08f + len) * step(0.08f, band);
+            cover = mix(cover, 0.25f, smoothstep(0.5f, 1.5f, fw));
+        } else {
+            float3 sn = normalize(in.nrm), st = normalize(in.tan.xyz);
+            float3 sb = normalize(cross(sn, st) + float3(1e-6));
+            float across = dot(in.opos, sb) * 650.0f, along = dot(in.opos, st) * 35.0f;
+            float cell = floor(across);
+            float h = fract(sin(cell * 12.9898f + floor(along + fract(sin(cell) * 43.7f) * 3.0f) * 78.233f) * 43758.5453f);
+            float fw = max(fwidth(across), 1e-4f);
+            float strand = 1.0f - smoothstep(0.35f, 0.35f + fw, abs(fract(across) - 0.5f));
+            cover = mix(strand * step(0.22f, h), 0.55f, smoothstep(0.5f, 1.5f, fw));
+        }
+        base.a *= cover;
+    }
+#if defined(ALPHAMASK)
     if (base.a < m.misc.x) discard_fragment();
     base.a = 1.0;
+#else
+    if (m.misc.x < 0.0) {   // hair-card fringe (GLSL notes)
+        float cut = -m.misc.x;
+        if (base.a >= cut) discard_fragment();
+        base.a = smoothstep(0.0f, 1.0f, base.a / cut);
+    }
 #endif
     float3 n = normalize(in.nrm);
     if (!frontFacing) n = -n;
@@ -1161,7 +1295,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         n = normalize(t * tn.x + b * tn.y + n * tn.z);
     }
 #endif
-    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;
+)" R"(    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;
     float3 emis = m.emissive.rgb;
 #if AIVERSE_Q >= 1
     float4 mr = tex2.sample(s2, in.uv);
@@ -1188,6 +1322,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     return float4(clamp(base.rgb,float3(0.0),float3(1.0)),clamp(metallic,0.0f,1.0f));
 #endif
     ao *= fmod(m.misc.w,8.0f) > 1.5 ? (fmod(m.misc.w,8.0f) > 3.5 && !frontFacing ? in.col.r : in.col.a) : 1.0;   // +4: back-face AO in red
+    if (eyeR > 0.0f) ao *= mix(1.0f, 0.55f, smoothstep(2.0f, 3.4f, eyeR));
     rough = clamp(rough, 0.045, 1.0);
     // Specular anti-aliasing (Kaplanyan & Hoffman 2016), as in the GLSL path.
     { float3 dnx = dfdx(n), dny = dfdy(n);
@@ -1234,8 +1369,10 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #endif
     float3 diff = base.rgb * (1.0 - metallic);
     float3 F0 = mix(float3(0.04), base.rgb, metallic);
-    float vividSpec = m.uv1.y > 3.5 && m.uv1.y < 5.5 ? (m.uv1.y > 4.5 ? 0.45 : 0.25) : 1.0;
+    bool vividSkin = m.uv1.y > 1.5 && m.uv1.y < 2.5, vividHairModel = m.uv1.y > 3.5 && m.uv1.y < 4.5;
+    float vividSpec = m.uv1.y > 3.5 && m.uv1.y < 5.5 ? (m.uv1.y > 4.5 ? 0.45 : 0.25) : (vividSkin ? 0.35 : 1.0);
     F0 *= vividSpec;
+    if (vividSkin) F0 = float3(0.028);
     float3 H = normalize(L + V);
     float ndh = max(dot(n, H), 0.0);
 #if AIVERSE_Q == 0
@@ -1321,15 +1458,20 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     }
 #endif
     if (m.uv1.y < 1.5) col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;   // not on VIVID humans (GLSL note)
-    { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds; }
+    { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds * (vividHairModel ? 0.35 : 1.0); }
     // VIVID opt-in human BRDF lobes, matched to GLSL numerically.
-    if (m.uv1.y > 1.5 && m.uv1.y < 2.5) {
+    if (vividSkin) {   // human skin (GLSL notes: legacy wrap or the SUBSURFACE permutation)
         float scatter = clamp(m.uv1.z, 0.0, 1.0);
         float wrapN = clamp((dot(n, L) + 0.45 * scatter) / (1.0 + 0.45 * scatter), 0.0, 1.0);
         float transmitted = pow(max(dot(-n, L), 0.0), 3.0);
         col += sun * sh * (base.rgb * max(wrapN - ndl, 0.0) * scatter * 0.65
                          + base.rgb * float3(0.65, 0.19, 0.12) * transmitted * scatter * 0.12);
+#if AIVERSE_Q >= 1
+        float aS = max(rough * 0.55f, 0.03f); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0f) + 1.0f;
+        col += sun * sh * (a2S / (3.14159265f * dS * dS)) * vis * F * ndl * 3.14159265f * (0.15f + 0.35f * clamp(m.uv1.w, 0.0f, 1.0f));
+#else
         col += sun * spec * sh * clamp(m.uv1.w, 0.0, 1.0) * 0.12;
+#endif
     } else if (m.uv1.y > 2.5 && m.uv1.y < 3.5) {
         float tear = clamp(m.uv1.w, 0.0, 1.0);
         float cornealIor = clamp(m.uv1.z, 1.0, 2.0);
@@ -1366,29 +1508,33 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
             }
 #endif
             float3 coatEnv = mix(ground, sky, clamp(reflect(-V,n).y * 0.5 + 0.5, 0.0, 1.0));
-            col = base.rgb * (amb * ao + direct + dd) * (1.0 - coatFresnel)
+#if AIVERSE_Q >= 1
+            coatEnv = mix(env, coatEnv, 0.25f);
+#endif
+            float3 caustic = float3(0.0f);   // corneal caustic on the iris away from the light (GLSL notes)
+            if (eyeR >= 0.0f && eyeR < 1.0f) {
+                float3 on = normalize(in.nrm);
+                float3 ot = normalize(in.tan.xyz - on * dot(on, in.tan.xyz)), ob = cross(on, ot) * in.tan.w;
+                float2 ed = (in.uv - m.eyeOptics.xy) / m.eyeOptics.z;
+                float3 Lk; float3 Ck = keyLight(lu, tex9, in.wpos, on, Lk);
+                float2 ls = float2(dot(L, ot), dot(L, ob)), lk = float2(dot(Lk, ot), dot(Lk, ob));
+                float iris = smoothstep(1.0f, 0.75f, eyeR) * smoothstep(0.15f, 0.4f, eyeR);
+                caustic = (sun * sh * clamp(-dot(ls, ed), 0.0f, 1.0f) * max(dot(on, L), 0.0f) +
+                           Ck * clamp(-dot(lk, ed), 0.0f, 1.0f) * max(dot(on, Lk), 0.0f)) * iris * 1.4f;
+            }
+            col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
                 + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
                 + coatEnv * coatFresnel * ao
                 + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
         }
-    } else if (m.uv1.y > 3.5 && m.uv1.y < 4.5) {
+    } else if (vividHairModel) {   // hair: same lobes as GLSL
         float3 strandT = normalize(in.tan.xyz);
-        float alignment = dot(strandT, H);
-        float ring = max(1.0 - alignment * alignment, 0.0);
-        float width = clamp(m.uv1.w, 0.0, 1.0);
-        // Same two-lobe approximation and coefficients as GLSL.
-        float primaryLobe = pow(ring, mix(16.0, 82.0, 1.0 - width));
-        float secondaryLobe = pow(ring, mix(5.0, 22.0, 1.0 - width));
-        float lobe = primaryLobe * 0.72 + secondaryLobe * 0.18;
-        float hairStrength = clamp(m.uv1.z > 1.5 ? m.uv1.z - 2.0 : m.uv1.z, 0.0, 1.0);   // +2: procedural strand coverage
-        col += sun * sh * mix(float3(dot(base.rgb, float3(0.2126, 0.7152, 0.0722))), base.rgb, 0.4) * lobe * hairStrength;
-        float3 t1 = normalize(strandT + n * 0.10), t2 = normalize(strandT - n * 0.14);
-        float s1 = sqrt(max(1.0 - dot(t1, H) * dot(t1, H), 0.0)), s2 = sqrt(max(1.0 - dot(t2, H) * dot(t2, H), 0.0));
-        float facing = smoothstep(-0.15, 0.35, dot(n, L));
-        float3 hue = base.rgb / max(max(base.r, base.g), max(base.b, 1e-4));
-        float3 hairLobes = float3(pow(s1, mix(48.0, 220.0, 1.0 - width))) * 0.12 +
-                           mix(float3(1.0), hue, 0.5) * pow(s2, mix(12.0, 48.0, 1.0 - width)) * 0.05;
-        col += sun * sh * facing * hairLobes * hairStrength;
+        float width = clamp(m.uv1.w, 0.0f, 1.0f);
+        float hairStrength = clamp(m.uv1.z - 2.0f * floor(m.uv1.z * 0.5f), 0.0f, 1.0f);
+        float3 Lk; float3 Ck = keyLight(lu, tex9, in.wpos, n, Lk);
+        col += diff * (sun * sh * (vividHairDiffuse(strandT, n, L) - ndl) + Ck * (vividHairDiffuse(strandT, n, Lk) - max(dot(n, Lk), 0.0f)));
+        col += (sun * sh * vividHair(strandT, n, L, V, base.rgb, width) + Ck * vividHair(strandT, n, Lk, V, base.rgb, width)) * hairStrength;
+        col = max(col, float3(0.0f));
     } else if (m.uv1.y > 4.5 && m.uv1.y < 5.5) { // cloth: same Charlie sheen as GLSL
         float sheenRough = clamp(m.uv1.w, 0.07, 1.0);
         float invA = 1.0 / (sheenRough * sheenRough);

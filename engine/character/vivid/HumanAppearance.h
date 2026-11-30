@@ -48,6 +48,17 @@ inline constexpr AppearanceField appearanceFields[]={
  {"hair.shine","Hair highlight strength",0,1,.3f},{"hair.shineWidth","Hair highlight width",0,1,.45f},
  {"hair.strandCoverage","Procedural strands on cards without a coverage map",0,1,0},
  {"eyes.bakedIris","Use the package's painted iris/sclera texture",0,1,0},
+ // Skin scattering (render::Subsurface preset "skin", volume mode): red mean free path in mm, melanin and
+ // haemoglobin shape the green / blue paths; transmission = the thickest part that still passes light, metres.
+ {"skin.scatter","Subsurface scattering",0,1,.85f},{"skin.scatterMm","Mean free path, red (mm)",.3f,8,1.2f},
+ {"skin.melanin","Epidermal melanin (shortens green/blue scattering)",0,1,.3f},
+ {"skin.hemoglobin","Dermal haemoglobin (redder scattering)",0,1,.5f},
+ {"skin.transmission","Transmitted thickness (m)",0,.05f,.012f},
+ // Card textures: attribute atlas (R = A = coverage, G = card depth, B = strand seed) and its depth shading.
+ {"hair.attributeAtlas","Card colour texture is a coverage/depth/seed attribute atlas",0,1,0},
+ {"hair.depthShade","Self-shadowing from the card depth",0,1,.45f},
+ {"lashes.procedural","Procedural lashes on lash cards without coverage",0,1,0},
+ {"lashes.cutoff","Eyelash dense-core threshold",.1f,.9f,.45f},
  {"body.height","Height scale",.8f,1.2f,1},{"body.width","Body width",.8f,1.2f,1},
  {"body.depth","Body depth",.8f,1.2f,1},{"body.shoulders","Shoulder width",.8f,1.2f,1},
  {"body.chest","Chest width",.8f,1.2f,1},{"body.waist","Waist width",.75f,1.25f,1},

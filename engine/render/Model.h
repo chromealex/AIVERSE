@@ -58,6 +58,9 @@ struct Material {
     bool vertexColors = true;              // multiply by COLOR_0
     bool castShadow = true, receiveShadow = true;
     bool transparent = false;              // drawn like DrawFlags kDrawTransparent (sorted, no depth write, depth after)
+    // Blended soft edge of an alpha-tested twin (hair cards): draws only coverage below alphaCutoff, faded
+    // to 0 at the edge; the Mask twin owns everything at or above it (vivid::addHumanHairFringes).
+    bool coverageFringe = false;
     TeamMode team = TeamMode::None;
     float teamStrength = 1;
     // texture image indices into Model::images (-1 = none)
