@@ -99,4 +99,72 @@ private:
     std::vector<SelectedOpaqueCommand> commands_;
 };
 
+// A separate cap on actual replay draw attempts, including the worst-case
+// command count of GPU-selected clusters. Raster-site budgets alone do not
+// bound a scene with many overlapping primitives.
+struct SelectedOpaqueReplayBudget {
+    uint64_t remainingDraws=65536;
+};
+
+inline bool selectedOpaqueReplayCost(gfx::Device& dev,
+        std::span<const SelectedOpaqueCommand> commands,uint64_t& out) {
+    if(!dev.gpuHealthy()||commands.empty()||commands.size()>maxSelectedOpaqueCommands)return false;
+    uint64_t cost=0;
+    for(const auto& c:commands){
+        if(!validSelectedOpaqueCommand(c)||c.kind==SelectedOpaqueKind::GpuIcb)return false;
+        if(c.gpuSelected()){
+            if(c.kind==SelectedOpaqueKind::GpuIndirect&&!dev.supportsGpuAuthoredIndirectDraw())return false;
+            if(c.kind==SelectedOpaqueKind::StrataIndirect&&!dev.supportsMultiDrawIndirect())return false;
+            gfx::BufferInfo info{};
+            const uint64_t extent=uint64_t(c.gpuDrawCount-1u)*c.gpuStride+
+                sizeof(gfx::DrawIndexedIndirectCommand);
+            if(!dev.bufferInfo(c.gpuArguments,info)||c.gpuOffset>info.logicalBytes||
+               extent>info.logicalBytes-c.gpuOffset)return false;
+            cost+=c.gpuDrawCount;
+        }else ++cost;
+    }
+    out=cost;return true;
+}
+
+// Submit only from inside the scratch tile pass. Bind must provide the
+// compatible replay shader and all original per-source material/deformation
+// data, selecting the recorded source member (CPU MDI firstInstance +
+// instanceOrdinal). It binds a SINGLE source instance, never the original
+// instanced array; the shader must ignore the indirect instance ordinal.
+// This function owns geometry submission, so Bind must not draw, mutate
+// selected buffers, open/close passes or reselect LOD. GPU-authored single
+// and STRATA packets must be the same original 0/1-instance arguments,
+// retained through the fence. An ICB token alone cannot establish compatible
+// new per-command material state and is deliberately rejected.
+// False means the scratch pass is incomplete, not permission to composite.
+template<class Bind>
+bool replaySelectedOpaqueCommands(gfx::Device& dev,
+        std::span<const SelectedOpaqueCommand> commands,
+        SelectedOpaqueReplayBudget& budget,Bind&& bind) {
+    uint64_t cost=0;
+    if(!selectedOpaqueReplayCost(dev,commands,cost)||cost>budget.remainingDraws)return false;
+    for(const auto& c:commands){
+        const uint64_t charge=c.gpuSelected()?c.gpuDrawCount:1u;
+        budget.remainingDraws-=charge;
+        if(!bind(dev,c)||!dev.gpuHealthy())return false;
+        dev.setVertexBuffer(c.vertex);dev.setIndexBuffer(c.index);
+        bool encoded=true;
+        switch(c.kind){
+        case SelectedOpaqueKind::Mesh:
+        case SelectedOpaqueKind::ModelDirect:
+            dev.drawIndexed(c.cpu.indexCount,c.cpu.firstIndex,c.cpu.baseVertex,1);break;
+        case SelectedOpaqueKind::ModelCanonical:
+        case SelectedOpaqueKind::CpuMdi:
+            dev.drawIndexedCanonical(c.cpu.indexCount,c.cpu.firstIndex,c.cpu.baseVertex,1);break;
+        case SelectedOpaqueKind::GpuIndirect:
+            encoded=dev.drawIndexedGpuIndirect(c.gpuArguments,c.gpuOffset);break;
+        case SelectedOpaqueKind::StrataIndirect:
+            encoded=dev.drawIndexedIndirect(c.gpuArguments,c.gpuOffset,c.gpuDrawCount,c.gpuStride);break;
+        case SelectedOpaqueKind::GpuIcb: return false;
+        }
+        if(!encoded||!dev.gpuHealthy())return false;
+    }
+    return true;
+}
+
 } // namespace aiverse::render::macro
