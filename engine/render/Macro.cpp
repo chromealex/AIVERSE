@@ -179,4 +179,78 @@ bool planView(const Patch& p, const ViewConfig& v, ViewPlan& out, std::string* e
     if(error) error->clear();
     return true;
 }
+bool planScene(std::span<const ScenePatch> patches,const ViewConfig& view,
+               ScenePlan& out,std::string* error) {
+    const auto fail=[&](const char* why){if(error)*error=why;return false;};
+    if(!validView(view)||patches.size()>maxScenePatches)
+        return fail("invalid MACRO scene view or patch count");
+    struct Root { uint32_t index; double nearDepth; };
+    std::vector<Root> roots;
+    roots.reserve(patches.size());
+    ScenePlan next;
+    next.patches.resize(patches.size());
+    next.regions.reserve(std::min(view.maxRegions,1024u));
+    for(uint32_t i=0;i<patches.size();++i){
+        const auto& input=patches[i];
+        if(!validatePatch(input.patch)||uint8_t(input.maxDetail)>uint8_t(DetailLevel::Macro3))
+            return fail("invalid MACRO scene patch or detail cap");
+        const auto& p=input.patch;
+        const uint64_t count=uint64_t(p.sideCells)*p.sideCells;
+        next.virtualGrains+=count;
+        if(!input.ready||input.maxDetail==DetailLevel::Base||view.maxDetail==DetailLevel::Base){
+            auto& dst=next.patches[i];
+            dst.route=input.ready?PatchRoute::BaseDisabled:PatchRoute::BaseUnavailable;
+            dst.aggregateGrains=count;
+            next.aggregateGrains+=count;
+            continue;
+        }
+        const auto sphere=bounds(p,view,{0,0,p.sideCells});
+        roots.push_back({i,sphere.depth-sphere.radius});
+    }
+    std::sort(roots.begin(),roots.end(),[&](const Root& a,const Root& b){
+        if(a.nearDepth!=b.nearDepth)return a.nearDepth<b.nearDepth;
+        const auto& x=patches[a.index].patch;
+        const auto& y=patches[b.index].patch;
+        if(x.surfaceId!=y.surfaceId)return x.surfaceId<y.surfaceId;
+        if(x.firstCellU!=y.firstCellU)return x.firstCellU<y.firstCellU;
+        if(x.firstCellV!=y.firstCellV)return x.firstCellV<y.firstCellV;
+        if(x.sideCells!=y.sideCells)return x.sideCells<y.sideCells;
+        if(x.profile.seed!=y.profile.seed)return x.profile.seed<y.profile.seed;
+        return a.index<b.index;
+    });
+    for(const Root& root:roots){
+        const auto& input=patches[root.index];
+        auto& dst=next.patches[root.index];
+        const auto& p=input.patch;
+        ViewConfig local=view;
+        local.maxVisitedNodes-=next.visitedNodes;
+        local.maxRegions-=uint32_t(next.regions.size());
+        local.maxExplicitGrains-=next.explicitGrains;
+        if(uint8_t(input.maxDetail)<uint8_t(local.maxDetail))local.maxDetail=input.maxDetail;
+        if(!local.maxVisitedNodes||!local.maxRegions||!local.maxExplicitGrains){
+            dst.route=PatchRoute::BaseBudget;
+            dst.aggregateGrains=uint64_t(p.sideCells)*p.sideCells;
+            next.aggregateGrains+=dst.aggregateGrains;
+            next.budgetLimited=true;
+            continue;
+        }
+        ViewPlan plan;
+        if(!planView(p,local,plan,error))return false;
+        dst.route=PatchRoute::Planned;
+        dst.firstRegion=uint32_t(next.regions.size());
+        dst.regionCount=uint32_t(plan.regions.size());
+        dst.explicitGrains=plan.explicitGrains;
+        dst.aggregateGrains=plan.aggregateGrains;
+        dst.culledGrains=plan.culledGrains;
+        dst.visitedNodes=plan.visitedNodes;
+        next.explicitGrains+=plan.explicitGrains;
+        next.aggregateGrains+=plan.aggregateGrains;
+        next.culledGrains+=plan.culledGrains;
+        next.visitedNodes+=plan.visitedNodes;
+        next.budgetLimited|=plan.budgetLimited;
+        next.regions.insert(next.regions.end(),plan.regions.begin(),plan.regions.end());
+    }
+    out=std::move(next);if(error)error->clear();return true;
+}
+
 } // namespace aiverse::render::macro
