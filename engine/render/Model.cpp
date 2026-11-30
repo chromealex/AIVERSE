@@ -588,6 +588,9 @@ gfx::PixelFormat gpuFormat(const CompressedImage& c) {
 
 void uploadImage(gfx::Device& dev, Image& img) {
     if (img.tex.valid()) return;
+    // Weak identity of the pixels actually submitted to this upload. Cache
+    // borrowers receive the resident owner's identity, never the request's.
+    img.sourcePixelGeneration=img.sharedRgba;
     if(img.importedLinearRadiance&&!img.compressed){
         if(!img.sharedRadiance16f||img.width<=0||img.height<=0||
            img.sharedRadiance16f->size()!=size_t(img.width)*size_t(img.height)*4u||
@@ -812,6 +815,7 @@ bool ModelTextureCache::borrowResident(Image& image) const {
     image.borrowedTexture=true;
     image.gpuCompressed=it->second.gpuCompressed;image.gpuNormalXY=it->second.gpuNormalXY;
     image.alphaCoverageMipmaps=it->second.alphaCoverageMipmaps;
+    image.sourcePixelGeneration=it->second.sourcePixelGeneration;
     return true;
 }
 
@@ -852,6 +856,7 @@ void ModelTextureCache::upload(gfx::Device& dev, Image& image) {
         }
     }
     image.textureLease = it->second.textureLease; image.tex = it->second.tex; image.gpuCompressed = it->second.gpuCompressed; image.gpuNormalXY=it->second.gpuNormalXY; image.borrowedTexture = true; image.alphaCoverageMipmaps=it->second.alphaCoverageMipmaps;
+    image.sourcePixelGeneration=it->second.sourcePixelGeneration;
 }
 ModelTextureCache::PreparedGpuPromotion
 ModelTextureCache::prepareGpuPromotion(
@@ -937,6 +942,7 @@ std::vector<Image> ModelTextureCache::PreparedGpuPromotion::commit() {
         image.textureLease=owner.textureLease;
         image.borrowedTexture=true;
         image.gpuCompressed=owner.gpuCompressed;image.gpuNormalXY=owner.gpuNormalXY;
+        image.sourcePixelGeneration=owner.sourcePixelGeneration;
     }
     committed_=true;
     return std::move(redundant_);
@@ -1121,6 +1127,7 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
     for(const auto& material:m.materials) {
         for(int image:{material.mrTex,material.normalTex,material.occlusionTex,material.emissiveTex,material.teamTex})disable(image);
         if(material.macro.mode==macro::MaterialMode::NormalHeight)disable(material.macro.heightTex);
+        disable(material.macroDerivedHeightTex);
         if(material.alpha!=AlphaMode::Mask)disable(material.baseTex);
         for(int image:material.graphTextures)disable(image);
         if(material.alpha==AlphaMode::Mask&&material.baseTex>=0&&size_t(material.baseTex)<cutoutThreshold.size()&&
@@ -1171,6 +1178,9 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
         }
         if (!(previousTexture == img.tex))
             m.markMaterialChanged(); // texture binding changed during upload
+        // A derived height chart is optional presentation data. A failed
+        // allocation must not reject an otherwise valid source model.
+        if(img.macroNormalRelief&&!img.tex.valid()){++imageIndex;continue;}
         // A reduced VT fallback must materialize even when it has no resident
         // shared source. Other known-size images must also have GPU storage.
         if ((img.virtualFallbackMaxDimension > 0 ||
