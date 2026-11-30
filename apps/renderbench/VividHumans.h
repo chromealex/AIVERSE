@@ -690,9 +690,33 @@ struct VividHumans {
         current=world;
     }
     render::mat4 current;
+    // Conservative world box of a human: its whole path (walkers) or its stand (others), 2.2 m tall.
+    static void humanBox(const Human& h,render::float3& lo,render::float3& hi) {
+        if(h.walker&&!h.path.empty()) {
+            lo=hi=h.path.front();
+            for(const auto& p:h.path){lo={std::min(lo.x,p.x),0,std::min(lo.z,p.z)};hi={std::max(hi.x,p.x),0,std::max(hi.z,p.z)};}
+            lo.y=h.floorY;hi.y=h.floorY;
+        } else if(h.figure||h.imported){lo=hi=h.standOn;}
+        else {lo=hi=h.head;lo.y-=1.8f;}
+        lo=lo-render::float3{1.2f,0.1f,1.2f};hi=hi+render::float3{1.2f,2.2f,1.2f};
+    }
+    static bool boxInView(const render::mat4& vp,render::float3 lo,render::float3 hi) {
+        int outside[6]={};
+        for(int k=0;k<8;++k) {
+            const render::float4 c=vp*render::float4{(k&1)?hi.x:lo.x,(k&2)?hi.y:lo.y,(k&4)?hi.z:lo.z,1};
+            outside[0]+=c.x<-c.w;outside[1]+=c.x>c.w;outside[2]+=c.y<-c.w;outside[3]+=c.y>c.w;outside[4]+=c.w<=0;outside[5]+=c.z>c.w;
+        }
+        for(int o:outside)if(o==8)return false;
+        return true;
+    }
+    uint64_t skippedOutOfView=0;
     void draw(render::Renderer3D& renderer,float seconds) {
         for(auto& hp:humans) {
             auto& h=*hp;
+            // Out of the view frustum: no pose update (bones, morphs, rig follow: the largest VIVID CPU cost) and
+            // no draw; the pose is a pure function of time, the planted-foot lock re-plants when it comes back.
+            {render::float3 lo,hi;humanBox(h,lo,hi);
+             if(!boxInView(renderer.viewProj(),lo,hi)){h.stanceLock.reset();++skippedOutOfView;continue;}}
             update(h,std::max(0.0f,seconds));
             render::ModelDraw md;md.model=&h.drawModel();md.world=current;md.nodeWorld=&h.facePose;
             if(h.imported){md.pose=&h.pose;md.materials=&h.materials;renderer.drawModel(md);continue;}
