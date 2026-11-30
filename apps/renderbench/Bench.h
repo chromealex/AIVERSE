@@ -931,7 +931,7 @@ struct Bench {
         if(!splashWarmUp)return true;
         if(st.warmPhase==0) {
             {auto scope=stalls.scope("init.settle");if(!streaming.settleStep(d,renderer,walkEye))return false;}
-            st.warmPhase=1;
+            st.warmPhase=1;std::fprintf(stderr,"[init] warm-up: halls around the spawn settled at +%.2f s\n",secondsSinceProcessStart());
         }
         if(st.warmPhase==1) {
             if(!vivid.cell.empty()) {
@@ -939,12 +939,14 @@ struct Bench {
                 if(c&&c->state!=scene::StreamingCellState::Unloaded&&!vivid.ready()){vivid.sync(d,true,false);return false;}
             }
             st.warmPhase=2;st.warmStart=Clock::now();st.warmStats=d.pipelineBuildStats();
+            std::fprintf(stderr,"[init] warm-up: VIVID humans ready at +%.2f s\n",secondsSinceProcessStart());
         }
         if(st.warmPhase==2) {   // pipelines of the resident models (asynchronous compiler jobs)
             if(renderer.hasPendingModelPipelineJobs())(void)renderer.pollPendingModelPipelineJobs();
             bool pending=renderer.warmModelPipelinesChecked(*model)==Renderer3D::PipelineWarmStatus::Pending;
             for(const auto& a:additions.assets)pending|=renderer.warmModelPipelinesChecked(*a.model)==Renderer3D::PipelineWarmStatus::Pending;
             if(pending&&ms(st.warmStart,Clock::now())<20000)return false;
+            std::fprintf(stderr,"[init] warm-up: model pipelines %s at +%.2f s (%.0f ms)\n",pending?"STILL PENDING (20 s limit)":"ready",secondsSinceProcessStart(),ms(st.warmStart,Clock::now()));
             st.warmPhase=3;st.warmStart=Clock::now();
         }
         prewarming=true;draw(d);prewarming=false;   // a real frame under the loading screen
@@ -952,7 +954,9 @@ struct Bench {
         const auto now=d.pipelineBuildStats();
         const bool quiet=now.shaders==st.warmStats.shaders&&now.pipelines==st.warmStats.pipelines&&!renderer.hasPendingModelPipelineJobs();
         st.quietFrames=quiet?st.quietFrames+1:0;st.warmStats=now;
+        if(st.warmFrames<=3||st.warmFrames%100==0)std::fprintf(stderr,"[init] warm-up frame %d at +%.2f s (quiet %d, pending jobs %d)\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames,int(renderer.hasPendingModelPipelineJobs()));
         if((st.warmFrames>=12&&st.quietFrames>=8)||ms(st.warmStart,Clock::now())>30000) {
+            std::fprintf(stderr,"[init] warm-up: %d real frames, done at +%.2f s%s\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames>=8?"":" (30 s limit)");
             walkFrameMs.clear();lastWalk={};   // the walk's pacing starts with the first visible frame
             return true;
         }
