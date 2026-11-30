@@ -250,6 +250,23 @@ bool makeGpuScreenResolveParams(const ScreenGrid& grid,uint64_t firstPixel,
        !screenPixelSampleId(grid,firstPixel+count-1,rate-1,b))return false;
     GpuScreenResolveParams p;
     p.pixelCount=count;p.samplesPerPixel=rate;p.firstPixel=uint32_t(firstPixel);p.viewportWidth=grid.width;
+    p.viewportHeight=grid.height;
+    out=p;return true;
+}
+
+bool makeGpuScreenTileResolveParams(const ScreenGrid& grid,const ScreenTile& tile,
+        GpuScreenResolveParams& out){
+    if(!validScreenTile(grid,tile)||!tile.pixelCount()||tile.sampleCount()>maxGpuScreenBatchSamples)
+        return false;
+    uint64_t first=0,last=0;
+    if(!screenTilePixelId(grid,tile,0,first)||
+       !screenTileSampleId(grid,tile,uint32_t(tile.pixelCount()-1),
+                           tile.samplesPerAxis*tile.samplesPerAxis-1,last)||
+       last>std::numeric_limits<uint32_t>::max())return false;
+    GpuScreenResolveParams p;
+    p.pixelCount=uint32_t(tile.pixelCount());p.samplesPerPixel=tile.samplesPerAxis*tile.samplesPerAxis;
+    p.firstPixel=uint32_t(first);p.viewportWidth=grid.width;p.viewportHeight=grid.height;
+    p.rowPixels=tile.width;
     out=p;return true;
 }
 
@@ -308,9 +325,20 @@ bool GpuScreenEvaluator::dispatchResolve(gfx::Device& dev,const ScreenGrid& grid
         uint64_t firstPixel,uint32_t count,gfx::BufferHandle samples,gfx::BufferHandle pixels,
         GpuScreenBudget& budget,GpuScreenResolveSubmission& out){
     GpuScreenResolveParams params;
+    if(!makeGpuScreenResolveParams(grid,firstPixel,count,params))return false;
+    return dispatchResolveParams(dev,params,samples,pixels,budget,out);
+}
+bool GpuScreenEvaluator::dispatchResolveTile(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
+        gfx::BufferHandle samples,gfx::BufferHandle pixels,GpuScreenBudget& budget,GpuScreenResolveSubmission& out){
+    GpuScreenResolveParams params;
+    if(!makeGpuScreenTileResolveParams(grid,tile,params))return false;
+    return dispatchResolveParams(dev,params,samples,pixels,budget,out);
+}
+bool GpuScreenEvaluator::dispatchResolveParams(gfx::Device& dev,const GpuScreenResolveParams& params,
+        gfx::BufferHandle samples,gfx::BufferHandle pixels,GpuScreenBudget& budget,GpuScreenResolveSubmission& out){
     if(!resolvePipeline_.valid()||!lease_.validFor(dev)||!dev.gpuHealthy()||
-       !budget.remainingDispatches||!samples.valid()||!pixels.valid()||samples==pixels||
-       !makeGpuScreenResolveParams(grid,firstPixel,count,params))return false;
+       !budget.remainingDispatches||!samples.valid()||!pixels.valid()||samples==pixels)return false;
+    const uint32_t count=params.pixelCount;
     const uint64_t sampleCount=uint64_t(count)*params.samplesPerPixel;
     if(sampleCount>budget.remainingSamples)return false;
     const uint64_t fence=dev.gpuSubmissionFence();
@@ -326,7 +354,7 @@ bool GpuScreenEvaluator::dispatchResolve(gfx::Device& dev,const ScreenGrid& grid
     dev.setComputeBuffer(0,samples);dev.setComputeBuffer(1,pixels);
     dev.setComputeUniforms(&params,sizeof(params));
     if(!dev.dispatchChecked(count)||!dev.gpuHealthy())return false;
-    out={fence,firstPixel,count,params.samplesPerPixel,pixels};return true;
+    out={fence,params.firstPixel,count,params.samplesPerPixel,pixels,params.rowPixels,params.viewportWidth};return true;
 }
 bool GpuScreenEvaluator::shutdown(gfx::Device& dev){
     if(!pipeline_.valid()&&!resolvePipeline_.valid())return true;
