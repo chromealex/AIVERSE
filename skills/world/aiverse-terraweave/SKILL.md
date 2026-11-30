@@ -1466,3 +1466,20 @@ still need their own verification.
 ## Geometry clipmap (stage 1, presentation topology)
 
 For camera-centred heightfield presentation reuse `engine/render/GeometryClipmap.h`; see `docs/terrain/geometry-clipmap.md`. Construct `GeometryClipmapTemplates(quarterCells)` once per geometry configuration and build an independent allocation-free `planGeometryClipmap(settings, cameraXcm, cameraZcm)` for each LENS observer. Consume the shared integer lattice and the selected index variant. Camera plans do not own collision, soil, cave topology or gameplay residency. Keep the existing terrain renderer enabled until a revisioned GPU height cache, draw path, height seam parity and hybrid exclusion policy are integrated. CPU CTest `geometry_clipmap` is authored but NOT RUN; there is no native GPU or visual acceptance at this stage.
+
+## Geometry clipmap height cache (stage 2)
+
+Reuse GeometryClipmapHeightPages once per world via
+`makeEarthworksClipmapHeightPages(earth)` and
+`advanceEarthworksClipmapHeights` at the committed source barrier. The epoch
+must change on any rollback/restore/base replacement. Supply gap-free
+EarthworkChange records for partial invalidation, otherwise refresh fully.
+Keep a separate GeometryClipmapHeightWindow per camera and its dedicated
+R32F array texture. Prepare with `prepareGeometryClipmapHeights`; consume
+the checked upload batch through `publishGeometryClipmapHeightTexture` only
+after actual exclusive GPU/capture access is established. Reset publication
+on replacement/failure; draw the existing terrain fallback when not ready.
+Do not block the GPU per camera move or alter ECS/collision residency.
+See docs/terrain/geometry-clipmap.md for the precise contract. CPU CTest
+`geometry_clipmap_height` authored, NOT RUN; shader draw, GPU resource
+owner, material control maps and acceptance remain pending.
