@@ -2068,11 +2068,18 @@ public:
         return p->hdrFailed ? PipelineColorWarmStatus::Failed
                             : PipelineColorWarmStatus::Ready;
     }
+    bool asyncPipelineVariants_ = false;
+    void setAsyncPipelineVariants(bool on) override { asyncPipelineVariants_ = on; }
     PipelineHandle hdrPipeline(PipelineHandle h) {
         auto* p = pipelines_.get(h.id);
         if (!p) return {};
         if (p->hdr.valid()) return p->hdr;
         if (p->hdrFailed) return {};
+        if (asyncPipelineVariants_) {   // interactive: compile in the background, skip this draw meanwhile
+            if (warmPipelineColorStatus(h, PixelFormat::RGBA16F) != PipelineColorWarmStatus::Ready) return {};
+            p = pipelines_.get(h.id);
+            return p && p->hdr.valid() ? p->hdr : PipelineHandle{};
+        }
         p->hdrFailed = true; // compile at most once; a broken variant must not stall every frame
         PipelineDesc pd = p->desc;
         auto* s = shaders_.get(pd.shader.id);

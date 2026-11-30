@@ -1007,6 +1007,10 @@ public:
                                             : PipelineColorWarmStatus::Pending;
     }
     virtual void destroyPipeline(PipelineHandle h) = 0;
+    // Interactive hosts: a backend colour-target variant first needed by setPipeline is prepared asynchronously
+    // (warmPipelineColorStatus) and that draw is skipped until it is ready, instead of a synchronous compile in
+    // the frame. Default off (complete offline frames). Backends without variants ignore it.
+    virtual void setAsyncPipelineVariants(bool) {}
     // CPU time the device thread spent creating shader programs and pipeline (render-pass /
     // colour-format) variants, cumulative since device creation. Hosts diff it per frame to
     // attribute hitches (a variant built at its first draw). Backends that do not measure
