@@ -4,14 +4,22 @@
   python3 museum_metahumans.py <incoming> <out> [--tooling DIR] [--install-tooling]
 
 <incoming>/<name>/ holds one exported character: <id>.glb or model.gltf (metahuman-to-glb companion exports
-are Draco-compressed), optional mh_materials.json, LICENSE*, SOURCE_SHA.txt, preview.png. For every character
-this writes <out>/<name>/model.glb (Draco / meshopt decoded with tools/vivid-dna-import/decompress_draco.cjs;
-copied unchanged when not compressed; redone only when the source is newer) plus the side files, and
-<out>/index.json {"packages": [{"name", "model", "materials", "source", "sha256"}]}, which
+are Draco-compressed), optional mh_materials.json, textures/ (the companion source maps), LICENSE*,
+SOURCE_SHA.txt, preview.png. For every character this writes <out>/<name>/model.glb plus the side files, and
+<out>/index.json {"packages": [{"name", "model", "materials", "source", "sha256", "baked"}]}, which
 museum_showcase.py reads through AIVERSE_MUSEUM_METAHUMANS=<out>.
 
-Decoding needs node and, in --tooling (default <out>/tooling), @gltf-transform/core@4.2.1,
-@gltf-transform/extensions@4.2.1 and draco3dgltf@1.5.7; --install-tooling runs npm for exactly those pins.
+With mh_materials.json and the source maps the character goes through the SAME package step as Studio's
+Ada (tools/vivid-dna-import/package_metahuman.cjs -> bake_materials.cjs: coverage fringe + core, lash
+coverage, cloth masks/detail/AO, painted iris, teeth colour/normal/mouth occlusion, skin cavity; grooms bound
+to the head) and gets manifest.json + appearance.json beside model.glb. The source maps come from
+<incoming>/<name>/textures or, with --fetch-maps, from museum_metahuman_maps.json (pinned commit of
+github.com/creategamecharacters/metahuman-to-glb, SHA-256 per file; cached in <out>/maps). Without them the
+GLB is only decoded (tools/vivid-dna-import/decompress_draco.cjs) and VIVID's runtime fallbacks apply.
+
+Decoding / baking need node and, in --tooling (default <out>/tooling), @gltf-transform/core@4.2.1,
+@gltf-transform/extensions@4.2.1, draco3dgltf@1.5.7 and sharp@0.34.5; --install-tooling runs npm for exactly
+those pins.
 A character that cannot be prepared is reported and skipped (the museum then uses VIVID's procedural
 fallback for its slot); the exit code is 0 unless nothing could be checked at all.
 """
@@ -27,7 +35,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DECODER = HERE.parents[1] / "tools" / "vivid-dna-import" / "decompress_draco.cjs"
-PINS = ["@gltf-transform/core@4.2.1", "@gltf-transform/extensions@4.2.1", "draco3dgltf@1.5.7"]
+PACKAGER = HERE.parents[1] / "tools" / "vivid-dna-import" / "package_metahuman.cjs"
+MAPS_PINS = HERE / "museum_metahuman_maps.json"
+PINS = ["@gltf-transform/core@4.2.1", "@gltf-transform/extensions@4.2.1", "draco3dgltf@1.5.7", "sharp@0.34.5"]
+BAKED_SIDE = ("manifest.json", "appearance.json", "provenance.json")
 COMPRESSED = ("KHR_draco_mesh_compression", "EXT_meshopt_compression")
 
 
@@ -58,10 +69,62 @@ def tooling_ready(tooling):
     return all((tooling / "node_modules" / p.rsplit("@", 1)[0]).is_dir() for p in PINS)
 
 
+def install_tooling(tooling):
+    tooling.mkdir(parents=True, exist_ok=True)
+    (tooling / "package.json").exists() or (tooling / "package.json").write_text('{"private": true}\n')
+    subprocess.run(["npm", "install", "--no-audit", "--no-fund", "--prefix", str(tooling), *PINS], check=True)
+
+
+def fetch_maps(name, cache):
+    """The pinned companion source maps of character `name` into cache/<name> (SHA-256 checked, cached).
+    Returns the directory holding textures/, or None when the character has no pinned maps."""
+    import urllib.request
+    pins = json.loads(MAPS_PINS.read_text())
+    entry = pins["characters"].get(name)
+    if not entry:
+        return None
+    root = cache / name
+    for rel, digest in entry["files"].items():
+        dst = root / rel
+        if dst.is_file() and sha256(dst) == digest:
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        url = pins["url"].format(repository=pins["repository"], commit=pins["commit"], path=entry["path"], file=rel)
+        tmp = dst.with_suffix(dst.suffix + ".part")
+        with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        got = sha256(tmp)
+        if got != digest:
+            tmp.unlink()
+            raise RuntimeError(f"source map {rel}: SHA-256 {got} != pinned {digest} ({url})")
+        tmp.replace(dst)
+    print(f"metahumans: {name}: {len(entry['files'])} source maps ok (metahuman-to-glb {pins['commit'][:10]})")
+    return root
+
+
+def bake_package(src, materials, maps, dst_dir, tooling):
+    """Studio's package step (package_metahuman.cjs) of src into dst_dir: model.glb + manifest/appearance/
+    provenance. Replaces those files atomically; returns the provenance."""
+    work = dst_dir.parent / (dst_dir.name + ".bake")
+    if work.exists():
+        shutil.rmtree(work)
+    r = subprocess.run(["node", "--max-old-space-size=4096", str(PACKAGER), str(tooling), str(src), str(materials), str(maps), str(work)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        shutil.rmtree(work, ignore_errors=True)
+        raise RuntimeError(f"package step failed: {r.stderr.strip()[-400:] or r.stdout.strip()[-400:]}")
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for f in ("model.glb",) + BAKED_SIDE:
+        (work / f).replace(dst_dir / f)
+    shutil.rmtree(work)
+    return json.loads((dst_dir / "provenance.json").read_text())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("incoming"); ap.add_argument("out")
     ap.add_argument("--tooling"); ap.add_argument("--install-tooling", action="store_true")
+    ap.add_argument("--fetch-maps", action="store_true", help="download the pinned companion source maps")
     a = ap.parse_args()
     incoming, out = Path(a.incoming).resolve(), Path(a.out).resolve()
     repo = HERE.parents[1].resolve()
@@ -85,7 +148,26 @@ def main():
         dst = dst_dir / ("model.glb" if src.suffix == ".glb" else "model.gltf")
         try:
             used = set(gltf_json(src).get("extensionsUsed", []))
-            if not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
+            spec = folder / "mh_materials.json"
+            maps = folder if (folder / "textures").is_dir() else None
+            if maps is None and a.fetch_maps and spec.is_file():
+                maps = fetch_maps(name, out / "maps")
+            baked = (dst_dir / "manifest.json").is_file() and dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime
+            if maps is not None and spec.is_file() and src.suffix == ".glb" and not baked:
+                if not shutil.which("node"):
+                    raise RuntimeError("node is not installed (needed for the package step: brew install node)")
+                if not tooling_ready(tooling):
+                    if not a.install_tooling:
+                        raise RuntimeError(f"packages missing in {tooling}: run with --install-tooling")
+                    install_tooling(tooling)
+                prov = bake_package(src, spec, maps, dst_dir, tooling)
+                print(f"metahumans: {name}: baked {len(prov['bakedMaterials'])} material steps, "
+                      f"{len(prov['groomBindings'])} groom bindings (Studio package step) -> {dst}")
+                baked = True
+            if not baked:
+                for f in BAKED_SIDE:   # a raw package must not carry a stale manifest
+                    (dst_dir / f).unlink(missing_ok=True)
+            if not baked and (not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime):
                 if dst.exists():
                     dst.unlink()
                 if used & set(COMPRESSED):
@@ -97,9 +179,7 @@ def main():
                         if not a.install_tooling:
                             raise RuntimeError(f"decoder packages missing in {tooling}: run with --install-tooling "
                                                f"(npm install --prefix {tooling} {' '.join(PINS)})")
-                        tooling.mkdir(parents=True, exist_ok=True)
-                        (tooling / "package.json").exists() or (tooling / "package.json").write_text('{"private": true}\n')
-                        subprocess.run(["npm", "install", "--prefix", str(tooling), *PINS], check=True)
+                        install_tooling(tooling)
                     r = subprocess.run(["node", str(DECODER), str(tooling), str(src), str(dst)], capture_output=True, text=True)
                     if r.returncode != 0:
                         raise RuntimeError(f"decode failed: {r.stderr.strip() or r.stdout.strip()}")
@@ -123,7 +203,7 @@ def main():
                   for m in doc.get("meshes", []) for p in m.get("primitives", []) if "POSITION" in p.get("attributes", {})]
             height = max(ys) if ys else 0.0
             entry = {"name": name, "model": str(dst), "source": str(src), "sha256": sha256(src),
-                     "height": round(height * (0.01 if height > 20 else 1.0), 3)}
+                     "height": round(height * (0.01 if height > 20 else 1.0), 3), "baked": baked}
             if (dst_dir / "mh_materials.json").is_file():
                 entry["materials"] = str(dst_dir / "mh_materials.json")
             packages.append(entry)

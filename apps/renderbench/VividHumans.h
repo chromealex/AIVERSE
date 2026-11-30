@@ -41,6 +41,7 @@
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/character/vivid/MorphBinding.h"
 #include "engine/character/vivid/HumanAppearance.h"
+#include "engine/character/vivid/HumanImport.h"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -87,6 +88,7 @@ struct VividHumans {
         vivid::HumanRigFollow follow;              // outfit / face rigs follow the body rig every frame
         std::vector<int> roots;                    // semantic roots: the path carries their travel
         float unitScale=1;                         // model units -> metres
+        bool baked=false;                          // offline package step ran (manifest.json + appearance.json)
         bool uploaded=false;
     };
     struct Human {
@@ -235,17 +237,32 @@ struct VividHumans {
         auto& m=*pkg->model;
         pkg->report=vivid::adaptMetaHuman(m);
         if(!materialsFile.empty()&&fs::is_regular_file(materialsFile))pkg->spec=Json::parseFile(materialsFile);
-        // Companion spec once per package: roles / eye optics into specLook, cloth region masks baked
-        // into new images of the shared model (needs the CPU pixels: before prepare/upload).
-        pkg->specMatches=vivid::applyMetaHumanMaterialSpec(m,pkg->spec,pkg->specLook);
-        pkg->groomsAttached=vivid::bindMetaHumanGrooms(m);    // unskinned hair / brow / beard cards follow the head
-        pkg->cardsMasked=vivid::maskMetaHumanCards(m);         // stable alpha-tested cards (no per-frame sorting)
+        // Baked package (tools/vivid-dna-import/package_metahuman.cjs: Studio's baker over the companion
+        // source maps): the HumanImportManifest + appearance roles are the shared Studio data; coverage
+        // fringe/core, cloth colours, iris, teeth and groom binding are already in the model.
+        const fs::path manifestFile=fs::path(file).parent_path()/"manifest.json";
+        if(fs::is_regular_file(manifestFile)) {
+            const auto manifest=vivid::HumanImportManifest::fromJson(Json::parseFile(manifestFile.string()));
+            manifest.validate();
+            if(fs::path(manifest.modelPath).filename()==fs::path(file).filename()&&!manifest.appearancePath.empty()) {
+                const auto roles=vivid::HumanAppearance::fromJson(Json::parseFile((fs::path(file).parent_path()/manifest.appearancePath).string()));
+                for(const auto& [k,role]:roles.materials)pkg->specLook.materials[k]=role;
+                pkg->baked=true;
+            }
+        }
+        // Companion spec once per package: roles / eye optics into specLook; on raw (unbaked) GLBs also
+        // the cloth region masks into new images of the shared model (needs the CPU pixels: before upload).
+        pkg->specMatches=vivid::applyMetaHumanMaterialSpec(m,pkg->spec,pkg->specLook,pkg->baked);
+        pkg->groomsAttached=vivid::bindMetaHumanGrooms(m);    // unskinned cards follow the head (no-op when baked)
+        // Raw GLBs: stable alpha-tested cards. Baked packages already pair a MASK core with a BLEND fringe.
+        if(!pkg->baked)pkg->cardsMasked=vivid::maskMetaHumanCards(m);
         pkg->weightsRepaired=vivid::repairMetaHumanSkinWeights(m); // noisy exported skin weights tear garments in motion
         pkg->bodyHidden=vivid::cullMetaHumanBodyUnderClothing(m); // body skin under garments cannot poke through
         pkg->cardsOriented=vivid::orientMetaHumanCardTangents(m); // strand tangents for the anisotropic hair lobes
         prepareCardFringes(*pkg);
         {   // Teeth glow through parted lips without the mouth's own occlusion: bake it (HumanMouth.h).
             vivid::HumanMouthSettings mouth;mouth.unitsPerMeter=m.boundsMax.y-m.boundsMin.y>20?100.f:1.f;
+            if(pkg->baked)mouth.ivory={1,1,1};   // the source teeth/gum colour map is in the package
             pkg->mouthVertices=vivid::occludeHumanMouth(m,[&](const render::Material& mat){
                 std::string l=mat.name;for(auto& c:l)c=char(std::tolower((unsigned char)c));
                 return l.find("teeth")!=std::string::npos;},mouth);
@@ -257,8 +274,8 @@ struct VividHumans {
         const float height=m.boundsMax.y-m.boundsMin.y;
         pkg->unitScale=height>20?0.01f:1.0f;                   // centimetre exports
         render::prepareModelUpload(m);                          // CPU half of the upload, on the worker
-        std::fprintf(stderr,"VIVID package %s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %d card fringes, %d mouth vertices, %zu nodes, height %.2f m\n",
-                     file.c_str(),pkg->report.detected?"yes":"no",pkg->report.channelsFound.size(),pkg->morphs.routes(),
+        std::fprintf(stderr,"VIVID package %s%s: MetaHuman %s, ARKit %zu/52, %zu morph routes, %d hidden, %d card fringes, %d mouth vertices, %zu nodes, height %.2f m\n",
+                     file.c_str(),pkg->baked?" (baked)":" (raw)",pkg->report.detected?"yes":"no",pkg->report.channelsFound.size(),pkg->morphs.routes(),
                      int(pkg->report.hiddenMaterials.size()),pkg->cardFringes,pkg->mouthVertices,m.nodes.size(),double(height*pkg->unitScale));
         return pkg;
     }
@@ -276,6 +293,7 @@ struct VividHumans {
             if(r=="hair"&&t.attributeAtlas)pkg.specLook.values["hair.attributeAtlas"]=1;
             if(r=="lashes"&&t.known&&t.opaque)pkg.specLook.values["lashes.procedural"]=1;
         }
+        if(pkg.baked)return;   // fringe/core split and lash coverage come from the package step (Studio's)
         // Lash cards drawn sorted-blended (some exports) become stable alpha-tested cores like the other cards.
         for(auto& mat:m.materials)if(role(mat.name)=="lashes"&&mat.alpha==render::AlphaMode::Blend){mat.alpha=render::AlphaMode::Mask;mat.alphaCutoff=.45f;mat.transparent=false;}
         pkg.cardFringes=vivid::addHumanHairFringes(m,[&](const render::Material& mat){const auto r=role(mat.name);return r=="hair"||r=="lashes";});
