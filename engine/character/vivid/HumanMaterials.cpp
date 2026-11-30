@@ -428,14 +428,19 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& look,int 
                 m.humanProfile={value("cloth.sheen"),value("cloth.sheenRoughness")};
             }
             if(skin) {
-                // Skin BRDF with the diffusion profile (model shader, GLSL/MSL): per-channel mean free path in
-                // mm (Jensen et al. 2001 ratios; melanin absorbs in the epidermis and shortens green/blue,
-                // haemoglobin absorbs green/blue in the dermis), shadow-map transmission through thin parts.
+                // VIVID skin BRDF (dual specular, F0 0.028) and the universal subsurface block for scattering:
+                // preset "skin" scaled by the look, in volume mode so thin parts (ears, nostrils, lids) transmit
+                // light with Beer-Lambert per channel. Mean free path in real units: the preset's red path
+                // scaled by skin.scatterMm; melanin (epidermis) shortens green / blue, haemoglobin (dermis)
+                // absorbs green / blue.
                 m.shading=render::ShadingModel::Skin;
                 m.humanProfile={value("skin.scatter"),value("skin.wetness")};
-                const float red=value("skin.scatterMm"),mel=value("skin.melanin"),hb=value("skin.hemoglobin");
-                m.sssColor={red,red*.3725f*(1-.35f*mel)*(1-.3f*hb),red*.1853f*(1-.5f*mel)*(1-.15f*hb)};
-                m.sssThickness=value("skin.transmission");
+                auto sss=render::scaledSubsurface(render::subsurfacePreset("skin"),value("skin.scatter"));
+                const float k=value("skin.scatterMm")/(1000.f*std::max(sss.mfp.x,1e-6f)),mel=value("skin.melanin"),hb=value("skin.hemoglobin");
+                sss.mfp={sss.mfp.x*k,sss.mfp.y*k*(1-.35f*mel)*(1-.3f*hb),sss.mfp.z*k*(1-.5f*mel)*(1-.15f*hb)};
+                sss.thickness=value("skin.transmission");
+                if(sss.thickness>0)sss.mode=render::SubsurfaceMode::Volume;
+                m.subsurface=sss;
                 m.occlusionStrength=value("skin.cavity");
                 color=mix(g.color({.45f,.3f,.22f}),color,c(value("skin.texture")));
                 color=add(mul(sub(color,c(.18f)),c(value("skin.contrast"))),c(.18f));

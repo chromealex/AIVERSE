@@ -66,11 +66,9 @@ inline MaterialUniforms packGpuPbrMaterialU2(const Material& mt,bool linearEmiss
             humanShading ? mt.humanProfile.x : mt.fixedShade.x;
         mu.uv1[3] = mt.shading == ShadingModel::Pbr ? std::clamp(mt.sssScale, 0.0f, 1.0f) :
             humanShading ? mt.humanProfile.y : mt.fixedShade.y;
-        // VIVID skin reads sssColor as its diffusion profile: mean free path per channel in mm.
-        const bool sssProfile = mt.shading == ShadingModel::Pbr || mt.shading == ShadingModel::Skin;
-        mu.light[0] = sssProfile ? mt.sssColor.x : mt.fixedLight.x;
-        mu.light[1] = sssProfile ? mt.sssColor.y : mt.fixedLight.y;
-        mu.light[2] = sssProfile ? mt.sssColor.z : mt.fixedLight.z;
+        mu.light[0] = mt.shading == ShadingModel::Pbr ? mt.sssColor.x : mt.fixedLight.x;
+        mu.light[1] = mt.shading == ShadingModel::Pbr ? mt.sssColor.y : mt.fixedLight.y;
+        mu.light[2] = mt.shading == ShadingModel::Pbr ? mt.sssColor.z : mt.fixedLight.z;
         // PBR light.w packs two independent features: integer part = thin
         // transmission quantised to 1/255, fraction = SSS max transmitted
         // world depth in [0,1) (0 keeps the artistic backlight).

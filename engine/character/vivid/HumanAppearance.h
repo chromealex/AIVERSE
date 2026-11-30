@@ -48,9 +48,9 @@ inline constexpr AppearanceField appearanceFields[]={
  {"hair.shine","Hair highlight strength",0,1,.3f},{"hair.shineWidth","Hair highlight width",0,1,.45f},
  {"hair.strandCoverage","Procedural strands on cards without a coverage map",0,1,0},
  {"eyes.bakedIris","Use the package's painted iris/sclera texture",0,1,0},
- // Skin diffusion profile (ShadingModel::Skin): red mean free path in mm, melanin and haemoglobin shape the
- // green / blue paths; transmission = the thickest part that still passes light (ears, nostrils), metres.
- {"skin.scatter","Subsurface scattering",0,1,.85f},{"skin.scatterMm","Scatter radius, red (mm)",.5f,8,3.67f},
+ // Skin scattering (render::Subsurface preset "skin", volume mode): red mean free path in mm, melanin and
+ // haemoglobin shape the green / blue paths; transmission = the thickest part that still passes light, metres.
+ {"skin.scatter","Subsurface scattering",0,1,.85f},{"skin.scatterMm","Mean free path, red (mm)",.3f,8,1.2f},
  {"skin.melanin","Epidermal melanin (shortens green/blue scattering)",0,1,.3f},
  {"skin.hemoglobin","Dermal haemoglobin (redder scattering)",0,1,.5f},
  {"skin.transmission","Transmitted thickness (m)",0,.05f,.012f},

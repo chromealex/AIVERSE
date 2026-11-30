@@ -255,21 +255,6 @@ float modelNoise3(vec3 x) {
     return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
                mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
-// World-space path length of the sun ray inside the receiver's own body: the shadow map's first hit to
-// this point (used by thin-sheet SSS and VIVID skin transmission). 1e9 when there is no valid sample.
-float sunPath(vec3 wpos) {
-    if (v_draw.x < 0.5 || u_quality.y < 0.5) return 1e9;
-    vec4 lp = u_lightViewProj * vec4(wpos, 1.0);
-    vec3 p = lp.xyz / lp.w;
-    vec2 uv = p.xy * 0.5 + 0.5;
-    if (u_shadow.x > 0.5) uv.y = 1.0 - uv.y;
-    float d = p.z * u_shadow.y + u_shadow.z;
-    if (!(uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0 && d > 0.0 && d < 1.0)) return 1e9;
-    float entry = sunDepth(uv);
-    float depthPerWorld = length(vec3(u_lightViewProj[0].z, u_lightViewProj[1].z, u_lightViewProj[2].z)) * u_shadow.y;
-    float path = (d - entry) / max(depthPerWorld, 1e-6);
-    return entry < 0.9999 && path > 0.0001 ? path : 1e9;
-}
 // VIVID hair: Marschner's three lobes in Kajiya-Kay form along the strand tangent T. R (white, shifted
 // toward the root), TRT (pigment-coloured, shifted toward the tip, broader), TT (forward scattering through
 // the strand when the light is behind the hair). `facing` fades R/TRT on the far side of the groom.
@@ -612,8 +597,21 @@ void main() {
         float back = pow(max(dot(-n, L), 0.0), mix(8.0, 2.0, wrap));
         float transmission = 1.0;
         if (sssDepth > 0.0) {
-            float path = back > 0.0 ? sunPath(v_wpos) : 1e9;
-            transmission = path < sssDepth ? exp(-3.0 * path / sssDepth) : 0.0;
+            transmission = 0.0;
+            if (back > 0.0 && v_draw.x > 0.5 && u_quality.y > 0.5) {
+                vec4 lp = u_lightViewProj * vec4(v_wpos, 1.0);
+                vec3 p = lp.xyz / lp.w;
+                vec2 uv = p.xy * 0.5 + 0.5;
+                if (u_shadow.x > 0.5) uv.y = 1.0 - uv.y;
+                float d = p.z * u_shadow.y + u_shadow.z;
+                if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0 && d > 0.0 && d < 1.0) {
+                    float entry = sunDepth(uv);
+                    float depthPerWorld = length(vec3(u_lightViewProj[0].z, u_lightViewProj[1].z, u_lightViewProj[2].z)) * u_shadow.y;
+                    float path = (d - entry) / max(depthPerWorld, 1e-6);
+                    if (entry < 0.9999 && path > 0.0001 && path < sssDepth)
+                        transmission = exp(-3.0 * path / sssDepth);
+                }
+            }
         }
         float scatter = (max(wrapped - ndl, 0.0) * sh + back * wrap * 0.5 * transmission) * m_uv1.z;
         col += diff * m_light.rgb * sun * scatter * ao;
@@ -639,34 +637,20 @@ void main() {
     { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds * (vividHairModel ? 0.35 : 1.0); }   // point lights + light reflections (Lights.h)
     // VIVID: opt-in multi-lobe approximation, shared by all model passes.
     // PBR/unlit materials retain exactly their former paths (0 / 1).
-    if (vividSkin) { // human skin: diffusion profile, deterministic (no screen-space noise, no history)
-        // Profile: per-channel mean free path in mm (MU2 light.rgb from Material::sssColor; 0 = Jensen et
-        // al. 2001 skin, 3.67 / 1.37 / 0.68 mm). Reach relative to ~8 mm of facial curvature drives a
-        // per-channel bent normal (red light diffuses past pores and wrinkles of the normal map, blue keeps
-        // them), a per-channel wrapped (energy-normalised) diffuse and a red shadow penumbra.
+    if (vividSkin) { // human skin
+        // Scattering: the legacy wrap below, or - with a subsurface block (MetaHuman skin, the "skin" preset
+        // scaled by the look) - the SUBSURFACE permutation (SubsurfaceShaders.h) in its place.
         float scatter = clamp(m_uv1.z, 0.0, 1.0);
-        vec3 mfp = dot(m_light.rgb, vec3(1.0)) > 0.0 ? m_light.rgb : vec3(3.67, 1.37, 0.68);
-        vec3 w = clamp(mfp * 0.125, 0.0, 1.0) * scatter;
-        vec3 ng = normalize(v_nrm); if (!gl_FrontFacing) ng = -ng;
-        vec3 nR = normalize(mix(n, ng, w.r)), nG = normalize(mix(n, ng, w.g)), nB = normalize(mix(n, ng, w.b));
-        vec3 wrap = w * 0.6, wrapN = (1.0 + wrap) * (1.0 + wrap);
-        vec3 shRGB = pow(vec3(sh), 1.0 / (1.0 + 3.0 * w));
-        vec3 dSun = max((vec3(dot(nR, L), dot(nG, L), dot(nB, L)) + wrap) / wrapN, 0.0) * shRGB;
-        col += diff * sun * (dSun - ndl * sh);
-        // Point / grid lights: the same profile on the dominant light (dd already holds plain Lambert).
-        vec3 Lk; vec3 Ck = keyLight(v_wpos, ng, Lk);
-        vec3 dKey = max((vec3(dot(nR, Lk), dot(nG, Lk), dot(nB, Lk)) + wrap) / wrapN, 0.0);
-        col += diff * Ck * (dKey - max(dot(n, Lk), 0.0));
-        // Transmission through thin parts (ears, nostrils, lids): shadow-map thickness, Beer-Lambert per channel.
-        if (sssDepth > 0.0 && dot(ng, L) < 0.1) {
-            float path = sunPath(v_wpos);
-            if (path < sssDepth) col += diff * sun * exp(-path * 1000.0 / max(mfp, vec3(0.05))) * pow(max(dot(-ng, L), 0.0) + 0.1, 1.5) * scatter;
-        }
-        col = max(col, vec3(0.0));
+        float wrapN = clamp((dot(n, L) + 0.45 * scatter) / (1.0 + 0.45 * scatter), 0.0, 1.0);
+        float transmitted = pow(max(dot(-n, L), 0.0), 3.0);
+        col += sun * sh * (base.rgb * max(wrapN - ndl, 0.0) * scatter * 0.65
+                         + base.rgb * vec3(0.65, 0.19, 0.12) * transmitted * scatter * 0.12);
 #if AIVERSE_Q >= 1
-        // Dual-lobe specular (sharper oily lobe, 15 %, more with wetness), as production skin shaders.
+        // Dual-lobe specular (a sharper oily lobe, 15 %, more with wetness), as production skin shaders.
         float aS = max(rough * 0.55, 0.03); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0) + 1.0;
         col += sun * sh * (a2S / (3.14159265 * dS * dS)) * vis * F * ndl * 3.14159265 * (0.15 + 0.35 * clamp(m_uv1.w, 0.0, 1.0));
+#else
+        col += sun * spec * sh * clamp(m_uv1.w, 0.0, 1.0) * 0.12;
 #endif
     } else if (m_uv1.y > 2.5 && m_uv1.y < 3.5) { // iris/cornea wet film
         float tear = clamp(m_uv1.w, 0.0, 1.0);
@@ -969,20 +953,6 @@ static float modelNoise3(float3 x) {
     fr = fr * fr * (3.0 - 2.0 * fr);
     return mix(mix(mix(hash3(i), hash3(i + float3(1, 0, 0)), fr.x), mix(hash3(i + float3(0, 1, 0)), hash3(i + float3(1, 1, 0)), fr.x), fr.y),
                mix(mix(hash3(i + float3(0, 0, 1)), hash3(i + float3(1, 0, 1)), fr.x), mix(hash3(i + float3(0, 1, 1)), hash3(i + float3(1, 1, 1)), fr.x), fr.y), fr.z);
-}
-// Same as GLSL sunPath: path of the sun ray inside the receiver's own body (1e9 = no valid sample).
-static float sunPath(constant U1& f, depth2d<float> sm, float4 draw, float3 wpos) {
-    if (draw.x < 0.5f || f.quality.y < 0.5f) return 1e9f;
-    float4 lp = f.lightViewProj * float4(wpos, 1.0f);
-    float3 p = lp.xyz / lp.w;
-    float2 uv = p.xy * 0.5f + 0.5f;
-    if (f.shadow.x > 0.5f) uv.y = 1.0f - uv.y;
-    float d = p.z * f.shadow.y + f.shadow.z;
-    if (!(uv.x > 0.0f && uv.x < 1.0f && uv.y > 0.0f && uv.y < 1.0f && d > 0.0f && d < 1.0f)) return 1e9f;
-    float entry = sunDepth(sm, uv);
-    float depthPerWorld = length(float3(f.lightViewProj[0].z, f.lightViewProj[1].z, f.lightViewProj[2].z)) * f.shadow.y;
-    float path = (d - entry) / max(depthPerWorld, 1e-6f);
-    return entry < 0.9999f && path > 0.0001f ? path : 1e9f;
 }
 // VIVID hair lobes and strand diffuse: identical to the GLSL vividHair / vividHairDiffuse.
 static float3 vividHair(float3 T, float3 n, float3 L, float3 V, float3 base, float width) {
@@ -1458,8 +1428,21 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         float back = pow(max(dot(-n, L), 0.0f), mix(8.0f, 2.0f, wrap));
         float transmission = 1.0f;
         if (sssDepth > 0.0f) {
-            float path = back > 0.0f ? sunPath(f, tex0, in.draw, in.wpos) : 1e9f;
-            transmission = path < sssDepth ? exp(-3.0f * path / sssDepth) : 0.0f;
+            transmission = 0.0f;
+            if (back > 0.0f && in.draw.x > 0.5f && f.quality.y > 0.5f) {
+                float4 lp = f.lightViewProj * float4(in.wpos, 1.0f);
+                float3 p = lp.xyz / lp.w;
+                float2 uv = p.xy * 0.5f + 0.5f;
+                if (f.shadow.x > 0.5f) uv.y = 1.0f - uv.y;
+                float d = p.z * f.shadow.y + f.shadow.z;
+                if (uv.x > 0.0f && uv.x < 1.0f && uv.y > 0.0f && uv.y < 1.0f && d > 0.0f && d < 1.0f) {
+                    float entry = sunDepth(tex0, uv);
+                    float depthPerWorld = length(float3(f.lightViewProj[0].z, f.lightViewProj[1].z, f.lightViewProj[2].z)) * f.shadow.y;
+                    float path = (d - entry) / max(depthPerWorld, 1e-6f);
+                    if (entry < 0.9999f && path > 0.0001f && path < sssDepth)
+                        transmission = exp(-3.0f * path / sssDepth);
+                }
+            }
         }
         float scatter = (max(wrapped - ndl, 0.0f) * sh + back * wrap * 0.5f * transmission) * m.uv1.z;
         col += diff * m.light.rgb * sun * scatter * ao;
@@ -1477,27 +1460,17 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     if (m.uv1.y < 1.5) col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;   // not on VIVID humans (GLSL note)
     { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds * (vividHairModel ? 0.35 : 1.0); }
     // VIVID opt-in human BRDF lobes, matched to GLSL numerically.
-    if (vividSkin) {   // human skin: the GLSL diffusion profile, line for line
-        float scatter = clamp(m.uv1.z, 0.0f, 1.0f);
-        float3 mfp = dot(m.light.rgb, float3(1.0f)) > 0.0f ? m.light.rgb : float3(3.67f, 1.37f, 0.68f);
-        float3 w = clamp(mfp * 0.125f, 0.0f, 1.0f) * scatter;
-        float3 ng = normalize(in.nrm); if (!frontFacing) ng = -ng;
-        float3 nR = normalize(mix(n, ng, w.r)), nG = normalize(mix(n, ng, w.g)), nB = normalize(mix(n, ng, w.b));
-        float3 wrap = w * 0.6f, wrapN = (1.0f + wrap) * (1.0f + wrap);
-        float3 shRGB = pow(float3(sh), 1.0f / (1.0f + 3.0f * w));
-        float3 dSun = max((float3(dot(nR, L), dot(nG, L), dot(nB, L)) + wrap) / wrapN, 0.0f) * shRGB;
-        col += diff * sun * (dSun - ndl * sh);
-        float3 Lk; float3 Ck = keyLight(lu, tex9, in.wpos, ng, Lk);
-        float3 dKey = max((float3(dot(nR, Lk), dot(nG, Lk), dot(nB, Lk)) + wrap) / wrapN, 0.0f);
-        col += diff * Ck * (dKey - max(dot(n, Lk), 0.0f));
-        if (sssDepth > 0.0f && dot(ng, L) < 0.1f) {
-            float path = sunPath(f, tex0, in.draw, in.wpos);
-            if (path < sssDepth) col += diff * sun * exp(-path * 1000.0f / max(mfp, float3(0.05f))) * pow(max(dot(-ng, L), 0.0f) + 0.1f, 1.5f) * scatter;
-        }
-        col = max(col, float3(0.0f));
+    if (vividSkin) {   // human skin (GLSL notes: legacy wrap or the SUBSURFACE permutation)
+        float scatter = clamp(m.uv1.z, 0.0, 1.0);
+        float wrapN = clamp((dot(n, L) + 0.45 * scatter) / (1.0 + 0.45 * scatter), 0.0, 1.0);
+        float transmitted = pow(max(dot(-n, L), 0.0), 3.0);
+        col += sun * sh * (base.rgb * max(wrapN - ndl, 0.0) * scatter * 0.65
+                         + base.rgb * float3(0.65, 0.19, 0.12) * transmitted * scatter * 0.12);
 #if AIVERSE_Q >= 1
         float aS = max(rough * 0.55f, 0.03f); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0f) + 1.0f;
         col += sun * sh * (a2S / (3.14159265f * dS * dS)) * vis * F * ndl * 3.14159265f * (0.15f + 0.35f * clamp(m.uv1.w, 0.0f, 1.0f));
+#else
+        col += sun * spec * sh * clamp(m.uv1.w, 0.0, 1.0) * 0.12;
 #endif
     } else if (m.uv1.y > 2.5 && m.uv1.y < 3.5) {
         float tear = clamp(m.uv1.w, 0.0, 1.0);

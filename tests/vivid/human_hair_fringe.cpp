@@ -6,6 +6,8 @@
 #include "engine/character/vivid/HumanIdleFace.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
+#include "engine/render/MaterialSubsurface.h"
+#include "engine/render/SubsurfaceShaders.h"
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -82,12 +84,13 @@ void skinProfile() {
     applyHumanAppearance(m, look);
     const auto& skin = m.materials[0];
     req(skin.shading == render::ShadingModel::Skin, "MetaHuman skin role uses the VIVID skin BRDF");
-    req(std::fabs(skin.sssColor.x - 3.67f) < 1e-4f && skin.sssColor.x > skin.sssColor.y && skin.sssColor.y > skin.sssColor.z && skin.sssColor.z > 0.2f,
-        "mean free path in mm, red > green > blue");
-    req(skin.sssThickness > 0.005f && skin.sssThickness < 0.05f && skin.humanProfile.x > 0.5f, "transmission depth and scatter");
+    const auto& b = skin.subsurface;
+    req(b.mode == render::SubsurfaceMode::Volume && render::subsurfaceShaderActive(skin), "skin scatters through the universal subsurface block");
+    req(std::fabs(b.mfp.x - 0.0012f) < 1e-6f && b.mfp.x > b.mfp.y && b.mfp.y > b.mfp.z && b.mfp.z > 0, "mean free path in metres, red > green > blue");
+    req(b.thickness > 0.005f && b.thickness < 0.05f && b.strength > 0.3f && b.localLights, "transmission depth, strength, lamps");
     HumanAppearance dark = look; dark.values["skin.melanin"] = 1;
     render::Model m2; m2.materials = {s, l}; applyHumanAppearance(m2, dark);
-    req(m2.materials[0].sssColor.z < skin.sssColor.z && m2.materials[0].sssColor.x == skin.sssColor.x, "melanin shortens the blue path only");
+    req(m2.materials[0].subsurface.mfp.z < b.mfp.z && m2.materials[0].subsurface.mfp.x == b.mfp.x, "melanin shortens the blue path only");
     const auto& lash = m.materials[1];
     req(lash.shading == render::ShadingModel::Hair && lash.alpha == render::AlphaMode::Mask && lash.humanProfile.x < 1.5f, "lashes: hair lobes, alpha-tested core");
     HumanAppearance procedural = look; procedural.values["lashes.procedural"] = 1;
@@ -97,7 +100,10 @@ void skinProfile() {
 
 void shaderParity() {
     const std::string glsl = std::string(render::kModelFS), msl = std::string(render::kModelMSL);
-    for (const char* key : {"vividHair(", "vividHairDiffuse(", "keyLight(", "sunPath(", "dSun", "dKey", "caustic", "veinMask", "m_misc.x < 0.0"}) {
+    // The SUBSURFACE permutation still finds its anchors in the VIVID-edited model shader (skin scattering).
+    std::string fs = glsl, ms = msl;
+    req(render::subsurface::injectGlsl(fs) && render::subsurface::injectMsl(ms), "subsurface injection anchors intact");
+    for (const char* key : {"vividHair(", "vividHairDiffuse(", "keyLight(", "caustic", "veinMask", "a2S", "m_misc.x < 0.0"}) {
         const std::string mslKey = std::string(key) == "m_misc.x < 0.0" ? "m.misc.x < 0.0" : key;
         req(glsl.find(key) != std::string::npos, "GLSL model shader lacks a VIVID term");
         req(msl.find(mslKey) != std::string::npos, "MSL model shader lacks a VIVID term (GLSL/MSL out of step)");
