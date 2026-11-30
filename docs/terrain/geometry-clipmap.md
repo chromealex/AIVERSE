@@ -1,10 +1,10 @@
 # Geometry Clipmap — TerraWeave presentation
 
-Status: stage 5c source implemented: diagnostic hybrid clipmap geometry,
-32-bit material controls, direct-array and indexed virtual-texture PBR,
-canonical terrain feedback/streamer adapter. Far categorical control pages,
-production scene/pass parity, temporal snap transitions and native GPU
-acceptance remain pending.
+Status: stage 5d source implemented: diagnostic hybrid clipmap geometry,
+32-bit material controls including categorical far windows, direct-array and
+indexed VT PBR, canonical terrain feedback/streamer adapter. Production
+asset/scene/pass parity, geometric displacement/MACRO, temporal snap
+transitions and native GPU acceptance remain pending.
 
 ## Ownership
 
@@ -758,3 +758,101 @@ test sources extended, including canonical file streamers and synthetic
 async GPU readback routed to the real disk worker/prefetch path.
 Native C++/CTest, GLSL/MSL compilation and real Metal/Vulkan/GL/GLES
 acceptance NOT RUN.
+
+## Stage 5d: categorical far control residency
+
+`TerrainControlMap::visitOverrides` is read-only deterministic iteration at
+the source owner-thread barrier. No second authored material map, collision
+authority, physics system, or material VT disk cache is introduced.
+
+`TerrainControlFarPages.h` defines a bounded multi-resolution presentation
+window in source control cells, independent of geometry tessellation.
+Each level contains 4x4 world-aligned pages of 32x32 words; texel stride
+is 2^level source cells. Floor division is signed, including across zero.
+Each successive centered window encloses the previous one. There are
+1..24 configured levels (default 16). `terrainControlFarRequiredLevels`
+computes the smallest sufficient count for a host-supplied inclusive world
+cell rectangle; `terrainControlFarCovers` checks extent. The host chooses
+the pool size and may intentionally cap its coverage.
+
+Level zero copies exact source cells. Coarse texels count ALL exact source
+cells covered by that texel, including implicit default cells; they choose
+the most frequent entire original packed word. Equal area prefers the
+default, otherwise the numerically lowest packed word among tied candidates.
+Reduction is directly from the source overrides, NOT recursive reduction
+of already reduced representatives. Thus base/overlay IDs, blend, rotation,
+scale and noDetile are always a legal original word. No averaging,
+interpolating, sRGB conversion, hardware mip filtering or material-VT
+page sampling is used for control words. This intentionally loses fine
+paint regions/variations that do not dominate a coarse cell; it is not
+coverage-weighted multilayer blending or temporal transition smoothing.
+
+The far atlas is a single linear nearest RGBA8 Texture2D, width 128,
+height 128*levels, explicit mip count 1. Each level occupies a 128-square
+band, pages wrapped by their signed page coordinates modulo four.
+A physical page stores 4096 bytes. No extra page-table texture or new RHI
+backend is needed. Default 16-level logical payload is 1048576 bytes per
+slot; 24 levels cost 1572864 bytes. Budget includes logical bytes, not
+driver memory. The near exact-resolution control window takes precedence.
+Outside it the shader picks the finest published covering far level;
+outside the configured far extent (or valid world-cell range) it uses
+the explicitly authored default word. No automatic far coverage disk I/O
+is implied.
+
+`prepareTerrainControlFarBatch` prepares all entering pages and pages
+intersecting a known complete last edit rectangle. A missed revision,
+restore epoch, source/layout change or failed previous upload requires
+complete regeneration. Exact unchanged windows have no CPU/GPU page work.
+Each batch is preflighted for the page count, source override traversal
+and sparse histogram entry budgets before any transfer. The current
+implementation traverses source overrides once and checks each changed
+level (bounded, but not a spatially indexed incremental histogram);
+default work cap 16 Mi visits, 262144 histogram entries. Large/dense
+scenes can defer and need a later measured optimization. The uploader
+validates complete dirty-page order, data length and packed/palette
+validity. Each changed page is uploaded via checked RHI region updates;
+a failure invalidates the slot publication. Partial successful updates
+are never exposed as a new snapshot.
+
+`TerrainControlFarPool` owns the dedicated textures through the existing
+Device budget, with bounded 1..32 slots (default six) and immutable
+observer leases. It prefers a safe slot with the fewest changed pages.
+Reuse for mutation requires no external CPU lease and actual GPU
+completion. Every draw pins the slot fence. Explicit shutdown is
+required before Device/source destruction. No implicit GPU waits in
+normal frames; budget/transfer failure returns no far lease.
+
+`prepareTerrainControlPbr` optionally accepts farOwner and farControl.
+Both must be provided together, refer to the same current source,
+stamp and observer as the near atlas, and fit device limits. The lease
+retains both atlases, and the draw pins each actual GPU read. Requested
+far controls may not silently degrade to near-only due to stale resources.
+Auto material VT can still fall back to direct arrays under slot pressure
+while preserving far control lookup. Direct/feedback with far use eight
+texture slots (far tex7); VT color uses fourteen (far tex13). U4 is a
+400-byte block of level page origins, strides, atlas Y offsets and valid
+cell range. Existing U0/U1/U2/U3 contracts and depth geometry remain
+unchanged. Near/far lookup shares portable signed integer floor/mod
+helpers in GLSL/MSL, avoiding negative-operand shader remainder
+ambiguity. All full/masked/seam PBR and feedback variants use the exact
+same far publication and read packed words by texelFetch/read only.
+Existing non-far shader variants retain their original texture budgets.
+
+This is opt-in native presentation infrastructure; the host still
+prepares the far lease at its actual frame barrier and passes it through
+the existing material/diagnostic route. No production default switch,
+automatic Studio brush wiring, project serialization, disk-backed control
+paging, full-pass parity, geometry displacement/MACRO or temporal LOD
+crossfade yet. Native compilation and actual visual/raster seam and
+performance acceptance remain required.
+
+Verification: extended terrain_control_map and geometry_clipmap_gpu_contract
+test sources for dense reduction, negative coordinates, dirty ancestor
+pages, scroll, restore, budget refusal, failed transfer recovery, GPU
+leases and all direct/VT/feedback variants. Executed independent JS
+reference: 24 window frames (5 full rebuilds, 19 partial/idle), 734
+uploaded pages, 1572864 categorical texels compared against dense exact
+source-cell counts, 384 signed address cases, 253 nesting cases and 6
+actual shader splice-anchor variants. These are mathematical/source
+composition checks, not native C++ execution or shader compilation.
+Native CTest and Metal/Vulkan/GL/GLES acceptance NOT RUN.
