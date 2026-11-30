@@ -50,6 +50,7 @@
 #include <unordered_map>
 
 namespace aiverse::render {
+namespace macro { struct TileReplayContext; struct TileModelUniforms; }
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
 namespace strata {
@@ -1559,6 +1560,11 @@ public:
         macroOpaqueTilePass_=std::move(fn);macroOpaqueTileSampleBudget_=tileSampleBudget;
         macroOpaqueTileMaxJobs_=maxJobs;return true;
     }
+    // Bind one exact selected model in an OPEN local tile pass. Only valid
+    // during the current opaque callback; the replay helper owns the draw.
+    // False means the entire scratch pass must be rejected.
+    bool bindMacroTileModel(const macro::TileReplayContext& context,
+                            const macro::SelectedOpaqueCommand& command);
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
@@ -2011,7 +2017,7 @@ private:
     gfx::PipelineHandle modelPipeline(const ModelItem& it, int phase, bool instanced,
                                       bool gpuInstances = false, bool instancePalette = false,
                                       bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
-                                      bool allowMacroAnalytic = true);
+                                      bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1);
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
@@ -2020,7 +2026,8 @@ private:
             macro::SelectedOpaqueCommand command);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
-                        bool instancePalette = false,uint8_t* appliedMacro=nullptr);
+                        bool instancePalette = false,uint8_t* appliedMacro=nullptr,
+                        const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
@@ -2505,6 +2512,7 @@ private:
     MacroOpaqueTilePass macroOpaqueTilePass_;
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;
+    uint64_t macroTileActiveViewEpoch_=0;
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
     // reflection and outline. All containers are cleared at beginScene(),
@@ -2615,9 +2623,11 @@ private:
         uint8_t gbuffer = 0;    // MRT permutation: 1 surface G-buffer, 2 + specular G-buffer (SurfaceGBuffer.h)
         uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
         uint8_t macroAppearance = 0; // U6: 1 procedural albedo, 2 analytic grains, 3 continuous height, 4 combined surface
+        uint8_t macroTilePass = 0; // independent U7 and metadata output ABI
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
-                subsurface != other.subsurface || macroAppearance != other.macroAppearance) return false;
+                subsurface != other.subsurface || macroAppearance != other.macroAppearance ||
+                macroTilePass != other.macroTilePass) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;
             // Material fragment and vertex shader source are backend-specific.
