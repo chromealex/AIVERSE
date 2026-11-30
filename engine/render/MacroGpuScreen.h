@@ -1,0 +1,92 @@
+#pragma once
+// Meshless screen-point compute. The renderer owns the already visible
+// LOD0/STRATA surface and all borrowed storage, shading and depth composition.
+#include "MacroScreen.h"
+#include "RenderDeviceLifetime.h"
+#include <cstddef>
+#include <cstdint>
+
+namespace aiverse::render::macro {
+
+// A bounded batch of screen sample sites, not a resident world point cloud.
+// Hosts can recycle storage after its real GPU completion/ordered consumption.
+constexpr uint32_t maxGpuScreenBatchSamples=65536;
+
+// Six vec4s shared by CPU, Metal and Vulkan. One record at the exact
+// sample site (firstSample + localIndex); zero detail denotes no eligible
+// frontmost surface, including occluders without MACRO.
+struct alignas(16) GpuScreenSurface {
+    float positionDepth[4]{}; // render-origin-relative xyz, source depth01
+    float normalHeight[4]{};  // unit geometric normal xyz, signed height metres
+    float tangentSign[4]{};   // unit tangent xyz, handedness +/-1
+    float mappedNormalDetail[4]{}; // decoded unit tangent normal xyz, cap 1..3 or 0
+    float dxU[4]{},dyV[4]{};  // position derivatives / pixel, transformed UV
+};
+static_assert(sizeof(GpuScreenSurface)==96&&alignof(GpuScreenSurface)==16);
+
+// Four vec4s plus UV/base depth. A zero tier is an invalid/non-MACRO
+// candidate and must leave the existing base shading/depth untouched.
+// This is transient shader data, not a vertex buffer or mesh.
+struct alignas(16) GpuScreenPoint {
+    float positionDepth[4]{}; // displaced centre xyz, projected depth01
+    float normalDetail[4]{};  // world shading normal xyz, effective tier
+    float halfAxisX[4]{},halfAxisY[4]{};
+    float uvBaseDepth[4]{};   // transformed UV, original depth01, reserved
+};
+static_assert(sizeof(GpuScreenPoint)==80&&alignof(GpuScreenPoint)==16);
+
+struct alignas(16) GpuScreenParams {
+    float worldToClip[16]{};
+    uint32_t width=0,height=0,columns=0,stridePixels=1;
+    uint32_t samplesPerAxis=1,detail=0,firstSample=0,count=0;
+    uint32_t zeroToOne=1,rows=0,reserved0=0,reserved1=0;
+};
+static_assert(sizeof(GpuScreenParams)==112&&alignof(GpuScreenParams)==16);
+
+// CPU packing/reference functions. Invalid inputs preserve out. An ineligible
+// site should instead be explicitly initialized with GpuScreenSurface{}.
+bool packGpuScreenSurface(const VisibleSurfaceSample& surface,float3 tangentNormal,
+                          float heightMetres,DetailLevel materialCap,GpuScreenSurface& out);
+bool makeGpuScreenParams(const ScreenGrid& grid,const mat4& worldToClip,
+                         uint64_t firstSample,uint32_t count,GpuScreenParams& out);
+// A well-formed dispatch with an invalid/hidden surface produces a zero point.
+// False means malformed dispatch metadata/index, not an ordinary invalid site.
+bool evaluateGpuScreenPoint(const GpuScreenParams& params,uint32_t localIndex,
+                            const GpuScreenSurface& surface,GpuScreenPoint& out);
+
+struct GpuScreenBudget {
+    uint64_t remainingSamples=64ull*1024*1024;
+    uint32_t remainingDispatches=2048;
+};
+struct GpuScreenSubmission {
+    uint64_t fence=0,firstSample=0;
+    uint32_t count=0;
+    gfx::BufferHandle points{};
+    bool valid()const{return fence&&count&&points.valid();}
+};
+
+// Explicit owner of one compute pipeline only. No allocation of a full point
+// cloud and no synchronous readback. Host stages exact frontmost sample
+// records, owns Storage buffers, orders consumers and retains them to fence.
+// Use one shared budget per view; failures never authorize suppressing base.
+class GpuScreenEvaluator {
+public:
+    GpuScreenEvaluator()=default;
+    GpuScreenEvaluator(const GpuScreenEvaluator&)=delete;
+    GpuScreenEvaluator& operator=(const GpuScreenEvaluator&)=delete;
+    ~GpuScreenEvaluator();
+    bool init(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
+    // Within a GPU frame and outside render/compute passes. A successful
+    // return means encoded, not completed or visible. Output only on success.
+    bool dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& worldToClip,
+                  uint64_t firstSample,uint32_t count,gfx::BufferHandle surfaces,
+                  gfx::BufferHandle points,GpuScreenBudget& budget,GpuScreenSubmission& out);
+    // At a safe frame boundary after callers drop queued references. Does not
+    // destroy borrowed buffers. False requires retaining owner and retrying.
+    bool shutdown(gfx::Device& dev);
+private:
+    gfx::ComputeHandle pipeline_{};
+    RenderDeviceLifetime::Lease lease_;
+};
+
+} // namespace aiverse::render::macro
