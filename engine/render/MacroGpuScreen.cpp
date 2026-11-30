@@ -1,6 +1,7 @@
 #include "MacroGpuScreen.h"
 #include "MacroScreenResolveShaders.h"
 #include "MacroTileCaptureShaders.h"
+#include "MacroTileCompositionShaders.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -271,10 +272,10 @@ bool makeGpuScreenTileResolveParams(const ScreenGrid& grid,const ScreenTile& til
     out=p;return true;
 }
 
-GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid());}
+GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid()&&!compositePipeline_.valid());}
 bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid())&&
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
     if(pipeline_.valid())return true;
     const auto backend=dev.info().backend;
@@ -287,7 +288,7 @@ bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease
 }
 bool GpuScreenEvaluator::initResolve(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid())&&
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
     if(resolvePipeline_.valid())return true;
     const auto backend=dev.info().backend;
@@ -300,7 +301,7 @@ bool GpuScreenEvaluator::initResolve(gfx::Device& dev,RenderDeviceLifetime::Leas
 }
 bool GpuScreenEvaluator::initTileCapture(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid())&&
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
     if(capturePipeline_.valid())return true;
     const auto backend=dev.info().backend;
@@ -310,6 +311,20 @@ bool GpuScreenEvaluator::initTileCapture(gfx::Device& dev,RenderDeviceLifetime::
         "MACRO exact raster tile capture",gfx::VulkanComputeLayout::TextureResources});
     if(!pipeline.valid())return false;
     capturePipeline_=pipeline;lease_=std::move(lease);return true;
+}
+bool GpuScreenEvaluator::initTileComposition(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
+    if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy()||
+       !dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid())&&
+       (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
+    if(compositePipeline_.valid())return true;
+    const auto backend=dev.info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+    const bool vk=backend==gfx::Backend::Vulkan;
+    const auto pipeline=dev.createCompute({vk?nullptr:kTileCompositeMetal,vk?kTileCompositeVulkan:nullptr,
+        "MACRO guarded native HDR tile composition",gfx::VulkanComputeLayout::TextureResources});
+    if(!pipeline.valid())return false;
+    compositePipeline_=pipeline;lease_=std::move(lease);return true;
 }
 bool GpuScreenEvaluator::dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& matrix,
         uint64_t first,uint32_t count,gfx::BufferHandle surfaces,gfx::BufferHandle points,
@@ -409,14 +424,52 @@ bool GpuScreenEvaluator::dispatchCapturedTileResolve(gfx::Device& dev,const Scre
         gfx::BufferHandle pixels,GpuScreenBudget& budget,GpuScreenResolveSubmission& out){
     if(!captured.valid()||captured.key!=current||!matchesTileCapture(current,grid,tile)||
        captured.count!=tile.sampleCount()||current.fence!=dev.gpuSubmissionFence())return false;
-    return dispatchResolveTile(dev,grid,tile,captured.samples,pixels,budget,out);
+    GpuScreenResolveSubmission next;
+    if(!dispatchResolveTile(dev,grid,tile,captured.samples,pixels,budget,next))return false;
+    next.captureKey=current;next.captureSamples=captured.samples;
+    out=next;return true;
+}
+bool GpuScreenEvaluator::dispatchTileComposition(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
+        const GpuNativeTileTarget& target,const GpuScreenResolveSubmission& resolved,GpuScreenBudget& budget){
+    GpuScreenResolveParams params;
+    if(!compositePipeline_.valid()||!lease_.validFor(dev)||!dev.gpuHealthy()||
+       !budget.remainingDispatches||!resolved.valid()||!target.sceneColor.valid()||
+       !target.nativeMetadata.valid()||target.sceneColor==target.nativeMetadata||
+       !resolved.captureSamples.valid()||resolved.captureSamples==resolved.pixels||
+       !matchesTileCapture(target.key,grid,tile)||target.key!=resolved.captureKey||
+       resolved.fence!=target.key.fence||target.key.fence!=dev.gpuSubmissionFence()||
+       (tile.samplesPerAxis!=2&&tile.samplesPerAxis!=4)||
+       !makeGpuScreenTileResolveParams(grid,tile,params)||
+       resolved.firstPixel!=params.firstPixel||resolved.pixelCount!=params.pixelCount||
+       resolved.samplesPerPixel!=params.samplesPerPixel||resolved.rowPixels!=params.rowPixels||
+       resolved.viewportWidth!=params.viewportWidth||params.pixelCount>budget.remainingSamples)return false;
+    gfx::TextureInfo color{},metadata{};
+    if(!dev.textureInfo(target.sceneColor,color)||!dev.textureInfo(target.nativeMetadata,metadata)||
+       color.width!=int(grid.width)||color.height!=int(grid.height)||color.format!=gfx::PixelFormat::RGBA16F||
+       metadata.width!=color.width||metadata.height!=color.height||metadata.format!=gfx::PixelFormat::RGBA32F)return false;
+    gfx::BufferInfo src{},dst{};
+    if(!dev.bufferInfo(resolved.captureSamples,src)||!dev.bufferInfo(resolved.pixels,dst)||
+       src.logicalBytes<size_t(tile.sampleCount())*sizeof(ScreenResolveSample)||
+       dst.logicalBytes<size_t(params.pixelCount)*sizeof(ScreenResolvedPixel))return false;
+    GpuTileCaptureParams p;
+    p.viewport[0]=grid.width;p.viewport[1]=grid.height;p.viewport[2]=tile.x;p.viewport[3]=tile.y;
+    p.tile[0]=tile.width;p.tile[1]=tile.height;p.tile[2]=tile.samplesPerAxis;p.tile[3]=target.rowZeroTop?1u:0u;
+    --budget.remainingDispatches;budget.remainingSamples-=params.pixelCount;
+    if(!dev.beginCompute(compositePipeline_))return false;
+    struct End {gfx::Device& dev;~End(){dev.endCompute();}} end{dev};
+    if(!dev.bindComputeStorageTexture(0,target.sceneColor))return false;
+    dev.setComputeTexture(dev.info().backend==gfx::Backend::Metal?4:0,target.nativeMetadata);
+    dev.setComputeBuffer(0,resolved.captureSamples);dev.setComputeBuffer(1,resolved.pixels);
+    dev.setComputeUniforms(&p,sizeof p);
+    return dev.dispatchChecked(params.pixelCount)&&dev.gpuHealthy();
 }
 bool GpuScreenEvaluator::shutdown(gfx::Device& dev){
-    if(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid())return true;
+    if(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid()&&!compositePipeline_.valid())return true;
     if(!lease_.validFor(dev)||!dev.waitForResourceIdle())return false;
     if(pipeline_.valid())dev.destroyCompute(pipeline_);
     if(resolvePipeline_.valid())dev.destroyCompute(resolvePipeline_);
     if(capturePipeline_.valid())dev.destroyCompute(capturePipeline_);
-    pipeline_={};resolvePipeline_={};capturePipeline_={};lease_={};return true;
+    if(compositePipeline_.valid())dev.destroyCompute(compositePipeline_);
+    pipeline_={};resolvePipeline_={};capturePipeline_={};compositePipeline_={};lease_={};return true;
 }
 } // namespace aiverse::render::macro
