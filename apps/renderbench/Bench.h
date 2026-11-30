@@ -936,7 +936,9 @@ struct Bench {
                 const auto* c=streaming.cells.find(vivid.cell);
                 if(!c)throw std::runtime_error("vivid: no streaming cell "+vivid.cell);
                 auto scope=stalls.scope("vivid.sync");
-                vivid.sync(d,c->state!=scene::StreamingCellState::Unloaded,frame==0&&view<int(cameras.size()));
+                // A walk never blocks on the humans' worker preparation (seconds of MetaHuman package decode): they are
+                // published one per frame when ready (a loading screen waits for them first); stills block (complete view).
+                vivid.sync(d,c->state!=scene::StreamingCellState::Unloaded,frame==0&&view<int(cameras.size())&&!walk.enabled);
             }
 #ifdef AIVERSE_BENCH_RANGE
             {   // hall 6 weapons stream with the hall's cell ("hall-range"); without streaming they load at once

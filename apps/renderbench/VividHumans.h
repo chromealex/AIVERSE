@@ -165,6 +165,20 @@ struct VividHumans {
     static Prepared prepare(const Json& v,const std::string& sceneRoot) {
         Prepared out;
         std::map<std::string,std::shared_ptr<Package>> packages;
+        {   // Distinct MetaHuman packages load in parallel (each is seconds of glTF / texture decode); a package
+            // that fails here is loaded again below, where its error is reported as before.
+            namespace fs=std::filesystem;
+            auto resolve=[&](const std::string& p){if(p.empty())return p;const fs::path x(p);return x.is_absolute()?p:(fs::path(sceneRoot)/x).string();};
+            std::map<std::string,std::future<std::shared_ptr<Package>>> loads;
+            for(const auto& e:v["humans"].items()) {
+                if(e.getStr("kind")!="imported")continue;
+                const std::string file=resolve(e.getStr("package"));
+                if(file.empty()||loads.count(file))continue;
+                loads.emplace(file,std::async(std::launch::async,[file,mat=resolve(e.getStr("materials"))]()->std::shared_ptr<Package>{
+                    try{return loadPackage(file,mat);}catch(const std::exception&){return nullptr;}}));
+            }
+            for(auto& [file,f]:loads)if(auto pkg=f.get())packages[file]=std::move(pkg);
+        }
         for(const auto& e:v["humans"].items()) {
             const std::string id=e.getStr("id");
             if(e.getStr("kind")=="imported") {
