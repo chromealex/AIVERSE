@@ -1,0 +1,142 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "engine/render/Macro.h"
+#include "engine/render/MacroMaterial.h"
+#include "engine/render/ModelMerge.h"
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <vector>
+
+using namespace aiverse;
+using namespace aiverse::render;
+using namespace aiverse::render::macro;
+
+static std::vector<uint8_t> flat(uint32_t w,uint32_t h) {
+    std::vector<uint8_t> pixels(size_t(w)*h*4);
+    for(size_t i=0;i<pixels.size();i+=4){
+        pixels[i]=128;pixels[i+1]=128;pixels[i+2]=255;pixels[i+3]=255;
+    }
+    return pixels;
+}
+static uint8_t encode(float x) {return uint8_t(std::lround((std::clamp(x,-1.f,1.f)+1.f)*127.5f));}
+static bool near(float a,float b,float e=1e-6f){return std::abs(a-b)<=e;}
+static std::string tga(uint8_t r,uint8_t g,uint8_t b) {
+    std::string image(18,'\0');
+    image[2]=2;image[12]=2;image[14]=2;image[16]=32;image[17]=0x28;
+    for(int i=0;i<4;++i){
+        image+=char(b);image+=char(g);image+=char(r);image+=char(255);
+    }
+    return image;
+}
+
+static std::unique_ptr<Model> importMaterial(const std::string& material,std::vector<std::string>& warnings) {
+    const std::string gltf=R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":60,"uri":"mesh.bin"}],
+        "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+        {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}],
+        "images":[{"uri":"normal.tga"},{"uri":"height.tga"}],"textures":[{"source":0},{"source":1}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}],
+        "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"materials":[)"+material+"]}";
+    const float data[]={0,0,0,1,0,0,0,1,0,0,0,1,0,0,1};
+    return loadGltf("macro.gltf",gltf,[&](const std::string& path,std::string& out){
+        if(path=="mesh.bin")out.assign(reinterpret_cast<const char*>(data),sizeof(data));
+        else if(path=="normal.tga")out=tga(128,128,255);
+        else if(path=="height.tga")out=tga(255,0,0);
+        else return false;
+        return true;
+    },&warnings);
+}
+
+int main(){
+    NormalTileInput in;
+    in.width=32;in.height=16;
+    in.tileMetresU=.32f;in.tileMetresV=.16f;in.maxDisplacementMetres=.02f;
+    auto rgba=flat(in.width,in.height);
+    in.normalRgba=rgba;
+    NormalHeightTile result;
+    assert(buildNormalHeightTile(in,result));
+    for(auto h:result.heights)assert(h==0.f);
+    assert(!result.explicitHeight);
+
+    // Nontrivial analytic periodic height, unequal texture dimensions,
+    // quantized normal input and metric slope integration.
+    constexpr float tau=6.28318530718f;
+    double sum=0;
+    for(uint32_t y=0;y<in.height;++y)for(uint32_t x=0;x<in.width;++x){
+        const float u=tau*(float(x)+.5f)/in.width,v=tau*(float(y)+.5f)/in.height;
+        const float sx=.005f*tau/in.tileMetresU*std::cos(u);
+        const float sy=.003f*tau/in.tileMetresV*std::cos(v);
+        const auto n=normalize(float3{-sx,-sy,1});
+        const auto i=(size_t(y)*in.width+x)*4;
+        rgba[i]=encode(n.x);rgba[i+1]=encode(n.y);rgba[i+2]=encode(n.z);
+    }
+    assert(buildNormalHeightTile(in,result));
+    for(uint32_t y=0;y<in.height;++y)for(uint32_t x=0;x<in.width;++x){
+        const float u=tau*(float(x)+.5f)/in.width,v=tau*(float(y)+.5f)/in.height;
+        const double expected=.005*std::sin(u)+.003*std::sin(v);
+        const double error=result.heights[size_t(y)*in.width+x]-expected;
+        sum+=error*error;
+    }
+    assert(std::sqrt(sum/result.heights.size())<.0003);
+    ReliefSample a,b;
+    assert(sampleNormalHeight(result,{.125f,.25f},a));
+    assert(sampleNormalHeight(result,{-1.875f,2.25f},b));
+    assert(near(a.heightMetres,b.heightMetres)&&near(a.tangentNormal.x,b.tangentNormal.x));
+    in.maxDisplacementMetres=.001f;
+    assert(buildNormalHeightTile(in,result)&&result.appliedHeightScale<1.f);
+    for(auto h:result.heights)assert(std::abs(h)<=.001001f);
+    in.normalXY=true;
+    assert(buildNormalHeightTile(in,result)); // BC5-style decoded XY
+    in.normalXY=false;
+    in.normalScale=0;
+    assert(buildNormalHeightTile(in,result));
+    for(auto h:result.heights)assert(h==0);
+    in.normalScale=1;
+
+    auto height=flat(in.width,in.height);
+    for(size_t i=0;i<height.size();i+=4)height[i]=255;
+    in.heightRgba=height;
+    assert(buildNormalHeightTile(in,result)&&result.explicitHeight);
+    for(auto h:result.heights)assert(near(h,in.maxDisplacementMetres));
+    const auto old=result.heights;
+    in.heightRgba=std::span<const uint8_t>(height.data(),height.size()-1);
+    assert(!buildNormalHeightTile(in,result)&&result.heights==old);
+
+    MaterialProfile p;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[0.3,0.2],"mode":"granular","maxDetail":2,"grain":{"seed":"18446744073709551615"}})"),-1,p));
+    assert(p.mode==MaterialMode::Granular&&p.grain.seed==std::numeric_limits<uint64_t>::max()&&p.maxDetail==2);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normal","tileMetres":[0,1]})"),-1,p));
+    assert(p.mode==MaterialMode::Granular);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normal","tileMetres":[1,1],"maxDetail":2.5})"),-1,p));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normalHeight","tileMetres":[1,1]})"),-1,p));
+
+    std::vector<std::string> warnings;
+    auto model=importMaterial(R"({"normalTexture":{"index":0},"extras":{"aiverseMacro":{"version":1,"mode":"normal","tileMetres":[0.2,0.2]}}})",warnings);
+    assert(model&&model->materials[0].macro.mode==MaterialMode::Normal);
+    assert(prepareMaterialRelief(*model,model->materials[0],result)&&!result.explicitHeight);
+    model=importMaterial(R"({"normalTexture":{"index":0},"extras":{"aiverseMacro":{"version":1,"mode":"normalHeight","tileMetres":[0.2,0.2],"heightTexture":{"index":1}}}})",warnings);
+    assert(model&&model->materials[0].macro.mode==MaterialMode::NormalHeight);
+    assert(prepareMaterialRelief(*model,model->materials[0],result)&&result.explicitHeight);
+    assert(near(result.heights[0],model->materials[0].macro.maxDisplacementMetres));
+    assert(mergeStaticPrimitives(*model,{}).reason=="MACRO surface identity");
+    model=importMaterial(R"({"extras":{"aiverseMacro":{"version":1,"mode":"normal","tileMetres":[0.2,0.2]}}})",warnings);
+    assert(model&&model->materials[0].macro.mode==MaterialMode::Off&&!warnings.empty());
+    assert(!prepareMaterialRelief(*model,model->materials[0],result));
+    model=importMaterial(R"({"normalTexture":{"index":0}})",warnings);
+    assert(model&&model->materials[0].macro.mode==MaterialMode::Off);
+
+    Patch patch;patch.surfaceId=1;patch.sideCells=8;
+    ViewConfig view;view.frustumCull=false;view.orthographic=true;view.pixelScale=30000;
+    ViewPlan plan;
+    view.maxDetail=DetailLevel::Macro1;
+    assert(planView(patch,view,plan)&&plan.regions.size()==1&&plan.regions[0].detailLevel()==DetailLevel::Macro1);
+    view.maxDetail=DetailLevel::Macro2;
+    assert(planView(patch,view,plan)&&plan.regions[0].detailLevel()==DetailLevel::Macro2);
+    view.maxDetail=DetailLevel::Base;
+    assert(planView(patch,view,plan)&&plan.explicitGrains==0&&plan.aggregateGrains==64);
+    return 0;
+}
