@@ -16,6 +16,27 @@ function sample(map,u,v,c=0,decode=false,repeat=true) {
   const n=map.data[(y*map.width+x)*4+c]/255;
   return decode?linear(n):n;
 }
+// Largest coverage image the renderer still builds alpha-test coverage mips for (AlphaCoverageMips.h: 4 Mpx).
+const MAX_COVERAGE_SIZE=2048;
+// Box-downscale an RGBA8 coverage image to fit `limit`, then scale alpha so the fraction of texels at or above
+// the 0.5 alpha-test threshold equals the source's (thin strands would otherwise average below the cutoff).
+async function coverageDownscale(sharp,pixels,w,h,limit) {
+ const k=Math.ceil(Math.max(w,h)/limit),W=Math.max(1,Math.floor(w/k)),H=Math.max(1,Math.floor(h/k));
+ const data=Buffer.alloc(W*H*4);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)for(let c=0;c<4;c++){
+  let sum=0;for(let dy=0;dy<k;dy++)for(let dx=0;dx<k;dx++)sum+=pixels[((y*k+dy)*w+(x*k+dx))*4+c];
+  data[(y*W+x)*4+c]=Math.round(sum/(k*k));
+ }
+ const coverage=(buf)=>{let n=0;for(let i=3;i<buf.length;i+=4)n+=buf[i]>=128;return n/(buf.length/4);};
+ const before=coverage(pixels);
+ // Smallest alpha gain whose coverage reaches the source's (binary search on the histogram).
+ const hist=new Array(256).fill(0);for(let i=3;i<data.length;i+=4)hist[data[i]]++;
+ const covered=(g)=>{let n=0;for(let a=1;a<256;a++)if(Math.min(255,Math.round(a*g))>=128)n+=hist[a];return n/(W*H);};
+ let lo=1,hi=1;
+ if(covered(1)<before){hi=2;while(covered(hi)<before&&hi<128)hi*=2;for(let i=0;i<24;i++){const m=(lo+hi)/2;if(covered(m)<before)lo=m;else hi=m;}}
+ if(hi!==1)for(let i=3;i<data.length;i+=4)data[i]=Math.min(255,Math.round(data[i]*hi));
+ return {data,width:W,height:H,before,after:coverage(data),gain:hi};
+}
 async function bakeMaterials(doc,mapping,directory,sharp) {
  const report=[];
  const hairMaterials=new Set();
@@ -204,6 +225,14 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
     .setAlphaMode('BLEND').setDoubleSided(true).setMetallicFactor(0).setRoughnessFactor(p.roughness);
    if(spec.kind==='hair')hairMaterials.add(material);
    mode='source coverage channel -> alpha; smooth blended fringe';
+   // Alpha-tested coverage must survive mipmapping: renderers build coverage-preserving mips only up to
+   // 2048^2 (AlphaCoverageMips.h); a UE 5.7 4096^2 thin-strand atlas would fall back to box mips and
+   // vanish within three levels. Downscale such atlases to 2048 keeping the alpha-test coverage.
+   if(Math.max(w,h)>MAX_COVERAGE_SIZE) {
+    const small=await coverageDownscale(sharp,output,w,h,MAX_COVERAGE_SIZE);
+    mode+='; coverage-preserving downscale '+w+'x'+h+' -> '+small.width+'x'+small.height+' (alpha-test coverage '+small.before.toFixed(4)+' -> '+small.after.toFixed(4)+')';
+    output=small.data;w=small.width;h=small.height;
+   }
   } else if(p.eye_pole_uv) {
    const atlas=await read(t.basecolor);if(!atlas)throw Error('Missing iris atlas');
    w=h=2048;output=Buffer.alloc(w*h*4);
@@ -256,6 +285,12 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
    if(!core) {
     core=outer.clone().setName(outer.getName()+'__coverage_core')
       .setAlphaMode('MASK').setAlphaCutoff(.5);
+    // The core gets its OWN copy of the coverage image. Renderers build alpha-test coverage-preserving
+    // mips only for images used solely by MASK materials (Renderer3D: an image shared with the BLEND fringe
+    // keeps box-filtered mips). Thin-strand atlases (UE 5.7 4096^2 cards: ~8 % hair, 1 % brows) lose all
+    // >= 0.5 texels within 2-3 box mips, so a shared image made Bo / Bruce bald beyond arm's length.
+    const tex=outer.getBaseColorTexture();
+    if(tex)core.setBaseColorTexture(tex.clone().setName((tex.getName()||outer.getName())+'__coverage_core'));
     cores.set(outer,core);
    }
    mesh.addPrimitive(primitive.clone().setMaterial(core));
@@ -263,4 +298,4 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
  }
  return report;
 }
-module.exports={bakeMaterials,linear,srgb,sample};
+module.exports={bakeMaterials,linear,srgb,sample,coverageDownscale,MAX_COVERAGE_SIZE};

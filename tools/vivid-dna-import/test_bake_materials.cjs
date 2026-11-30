@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const {createRequire}=require('node:module');
-const {bakeMaterials,linear,srgb}=require('./bake_materials.cjs');
+const {bakeMaterials,linear,srgb,coverageDownscale,MAX_COVERAGE_SIZE}=require('./bake_materials.cjs');
 (async()=>{
  const [tooling,tempRoot]=process.argv.slice(2);
  const load=createRequire(path.resolve(tooling,'package.json'));
@@ -32,7 +32,9 @@ const {bakeMaterials,linear,srgb}=require('./bake_materials.cjs');
  assert.equal(core.getAttribute('POSITION'),positions);
  assert.equal(core.getMaterial().getAlphaMode(),'MASK');
  assert.equal(core.getMaterial().getAlphaCutoff(),.5);
- assert.equal(core.getMaterial().getBaseColorTexture(),hair.getBaseColorTexture());
+ // Own image for the alpha-tested core (coverage-preserving mips), same pixels as the blended fringe.
+ assert.notEqual(core.getMaterial().getBaseColorTexture(),hair.getBaseColorTexture());
+ assert.deepEqual(Buffer.from(core.getMaterial().getBaseColorTexture().getImage()),Buffer.from(hair.getBaseColorTexture().getImage()));
  const c=await sharp(cloth.getBaseColorTexture().getImage()).raw().toBuffer();
  for(let i=0;i<3;i++) {
   assert.equal(c[i],Math.round(srgb([.1,.2,.3][i])*255));
@@ -113,6 +115,19 @@ const {bakeMaterials,linear,srgb}=require('./bake_materials.cjs');
   await assert.rejects(()=>{const d3=new Document();d3.createMaterial('j');return bakeMaterials(d3,{materials:[{material_name:'j',kind:'cloth',
    textures:{mask:'layers_mask.png'},params:{diffuse_color_1:[0,0,0,1],diffuse_color_2:[1,1,1,1],layers:[{texture:'ao',channel:'a',color:[1,1,1]}]}}]},dir,sharp);},/Cloth layer needs/);
   console.log('PASS: cloth layer stack (mask G/B, AO alpha), colour calibration ignores padding spikes, missing layer map rejected');
+ }
+ {
+  // Thin strands (1 texel, varying opacity, irregular spacing) downscaled 4x: plain averaging leaves no
+  // alpha-tested texel; the coverage-preserving downscale keeps about the source fraction.
+  const W=256,px=Buffer.alloc(W*W*4);let seed=7;const rnd=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;
+  for(let x=0;x<W;x+=3+Math.floor(rnd()*9))for(let y=0;y<W;y++){const k=(y*W+x)*4;px[k]=px[k+1]=px[k+2]=200;px[k+3]=Math.round(140+115*rnd());}
+  const r=await coverageDownscale(sharp,px,W,W,64);
+  assert.equal(r.width,64);assert.equal(r.height,64);
+  let boxCovered=0;for(let y=0;y<64;y++)for(let x=0;x<64;x++){let a=0;for(let dy=0;dy<4;dy++)for(let dx=0;dx<4;dx++)a+=px[((y*4+dy)*W+x*4+dx)*4+3];boxCovered+=a/16>=128;}
+  assert.equal(boxCovered,0,'plain box filter loses every strand');
+  assert.ok(r.before>0.1&&r.after>=0.8*r.before&&r.after<=1.6*r.before,`coverage ${r.before} -> ${r.after}`);
+  assert.equal(MAX_COVERAGE_SIZE,2048);
+  console.log('PASS: coverage-preserving downscale of a thin-strand atlas');
  }
  console.log('PASS: fractional red coverage, blended lashes, shared masked hair core, cloth linear-sRGB colours, unsafe path rejection, iris contrast and matte eyelid cartilage');
 })().catch(e=>{console.error(e);process.exitCode=1;});

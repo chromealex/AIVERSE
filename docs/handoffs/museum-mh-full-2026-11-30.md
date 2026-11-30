@@ -166,3 +166,64 @@ Loops: 35_05 frames 25..305 (2.33 s, 2 cycles, mismatch 0.46 rad), 16_15 frames 
 3. Copy Bruce's outfit overlay (stage A) into `demos/museum/assets-incoming/metahumans/bruce/outfit/` and
    capture a Bruce close-up (jacket edges).
 4. Possible follow-up: step-turns at the stops (whole-body ±70° yaw while standing still).
+
+## Stage C — 2026-11-30: Bo / Bruce bald after the integration merge (regression from stage A's package step)
+
+Code commits: `992df67e1` (core image), `474f28022` (coverage-preserving ≤ 2048 atlas). Reported on
+`museum/integration` `2734d480b` (screenshots: Bo and Bruce without hair, beard and brows).
+
+### Cause (measured on the Mac packages `/Volumes/KINGSTON/AIVERSE-builds/material-showcase/metahumans`)
+
+Coverage was NOT missing: every card material had its atlas baked into alpha. The baked alpha survives
+only at mip 0. Fraction of texels ≥ 0.5 alpha (the core's MASK cutoff) per box-filtered mip level:
+
+| package / atlas | mip0 | ½ | ¼ | ⅛ | 1/16 |
+|---|---|---|---|---|---|
+| bruce Hair_S_Casual 4096² | 0.082 | 0.077 | 0.073 | 0.030 | 0.017 |
+| bruce Eyebrows 2048² | 0.012 | 0.011 | 0.005 | 0.001 | 0.000 |
+| bo Eyebrows 2048² | 0.008 | 0.002 | 0.000 | 0.000 | 0.000 |
+| ada hair_s_coil 1024² | 0.230 | 0.217 | 0.204 | 0.197 | 0.185 |
+| taro hair 1024² | 0.137 | 0.115 | 0.105 | 0.093 | 0.077 |
+
+Bo/Bruce come from the UE 5.7 companion exports (thin single-strand 4096² / 2048² atlases); Ada/Taro from the
+5.6 ones (dense clumps, 1024²). The renderer has alpha-test coverage-preserving mips (`AlphaCoverageMips.h`,
+`Model.cpp` upload), but (1) it disables them for an image used by any non-MASK material — the MASK core
+shared its image with the BLEND fringe — and (2) `buildAlphaCoverageMips` refuses images above 4 Mpx
+(4096² hair). So the 0.5 cutoff removed every strand beyond arm's length → bald.
+
+### Fix (package step, shared with Studio; no runtime change)
+
+- `bake_materials.cjs`: the `__coverage_core` MASK material gets its own copy of the coverage image (same
+  pixels), so the renderer builds coverage-preserving mips for it.
+- Hair atlases above 2048 are downscaled to 2048 with an alpha gain that keeps the source alpha-test
+  coverage (`coverageDownscale`; Bruce hair 0.0820 → 0.0821).
+- Checked with the engine's own `buildAlphaCoverageMips` on the new baked Bruce core images: hair
+  0.0821/0.0827/0.0819/0.0830/0.0819/0.0833 (2048 → 64), brows 0.0121 → 0.0132, beard 0.047 → 0.048,
+  mustache 0.092 → 0.091 — constant down to 64².
+- Tests: `test_bake_materials.cjs` PASS (core own image with identical pixels; thin-strand downscale keeps
+  coverage while a plain box filter loses every strand).
+- Mac package step (job `a-hair-1`, HEAD `474f28022`): all four packages rebaked; every core has its own
+  image (log lists core vs fringe texture indices). Its renders failed (`terra/TREE_PLACEHOLDER.gltf` missing
+  in the private `mhfull` scene, not related to the fix); renders re-queued as `a-hair-2`.
+
+### Stage C — Mac verification (2026-11-30)
+
+- Cherry-picked `2734d480b` (Metal: Shader Graph texture parameters were appended to `aiverseSssThrough`, the
+  model shader failed to compile and renderbench never captured) as `ac844ee9d`; merged `origin/main`
+  `aace64723` as `820e368ab` (renderbench/museum conflicts take main; this branch had no changes there).
+- Job `a-hair-3` (one renderbench per shot, ~7 min each; stopped early): "before" captures with the
+  integration packages in `/Volumes/KINGSTON/AIVERSE-builds/mhfull/hair3/shots/` (before-face/hair-{ada,taro,
+  bo,bruce}, before-portraits, before-closeup). At 0.55 m the before heads still show hair (mip 0); the loss
+  is distance-dependent, as measured.
+- Job `a-hair-4` (HEAD `820e368ab`, one renderbench process, camera tour + `--video` 4 fps, ~8 min including
+  the build): "after" with the rebaked packages `mhfull/baked-hair`. Log: all four portraits loaded from
+  `baked-hair`. Frames in `mhfull/hair4/frames/`; picked stills in `mhfull/hair4/shots/`
+  (after-face-*, after-hair-bo/bruce, after-portraits, portraits-before-after.png,
+  bo-bruce-heads-before-after.png). Visually checked: Ada, Taro, Bo and Bruce all have hair; Bruce's beard,
+  mustache and brows and Bo's brows are present; at portrait distance Bo's hair is dense (before: sparse
+  bright strands).
+- The job's own PNG step did not write the stills (they were extracted from the frames by hand). The hall
+  walkers in that scene still pointed at the older `mhfull/baked` packages, so they are not evidence.
+- **Not done:** the integration/main museum packages in `material-showcase/metahumans` are still the old bake.
+  They are rebuilt by the next `run.command` / `museum_metahumans.py` run on a tree containing `474f28022`.
+  Windows build not run.
