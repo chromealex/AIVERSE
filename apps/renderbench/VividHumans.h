@@ -71,6 +71,7 @@ struct VividHumans {
     uint64_t streamDraws=0,plainDraws=0;
     void load(gfx::Device&,const Json& config,bool=false,const std::string& ={}){if(config.has("vivid"))throw std::runtime_error("recipe \"vivid\" needs renderbench built with AIVERSE::vivid_human");}
     void sync(gfx::Device&,bool,bool){}
+    double prepareMs=0;
     void draw(render::Renderer3D&,float){}
     void release(gfx::Device&){}
 #else
@@ -148,6 +149,8 @@ struct VividHumans {
     uint64_t uploadBudgetBytes=uint64_t(8)<<20;
     FrameStalls* stalls=nullptr;
     gfx::Device* device=nullptr;
+    std::chrono::steady_clock::time_point prepareStart{};
+    double prepareMs=0;                      // worker preparation (package load + looks), request .. ready
     Json audit=Json::array();
 
     static render::float3 v3(const Json& j,render::float3 f){return j.isArray()&&j.size()==3?render::float3{float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())}:f;}
@@ -478,8 +481,11 @@ struct VividHumans {
         if(cell.empty())return;
         collect(d,false);
         if(wanted) {
-            if(humans.empty()&&pending.empty()&&!job.valid())job=std::async(std::launch::async,[v=spec,r=root]{return prepare(v,r);});
-            if(job.valid()&&(block||job.wait_for(std::chrono::seconds(0))==std::future_status::ready))pending=job.get();
+            if(humans.empty()&&pending.empty()&&!job.valid()){prepareStart=std::chrono::steady_clock::now();
+                job=std::async(std::launch::async,[v=spec,r=root]{return prepare(v,r);});}
+            if(job.valid()&&(block||job.wait_for(std::chrono::seconds(0))==std::future_status::ready)){pending=job.get();
+                prepareMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-prepareStart).count();
+                std::fprintf(stderr,"VIVID: %zu humans prepared on workers in %.0f ms\n",pending.size(),prepareMs);}
             while(!pending.empty()) {
                 const auto t0=std::chrono::steady_clock::now();
                 auto& h=pending.front();

@@ -1935,6 +1935,7 @@ public:
             p.state = [device_ newRenderPipelineStateWithDescriptor:pd options:shaderAssets_->options() reflection:nil error:&err];
         }
         if (!p.state) { ++*shaderAssets_->failureCounter(); error_ = std::string("pipeline: ") + (err ? err.localizedDescription.UTF8String : "?"); std::fprintf(stderr,"[metal-assets] pipeline failed: %s\n",error_.c_str()); if(shaderAssets_->strict())MetalShaderAssets::requiredFailure("pipeline archive miss"); return {}; }
+        shaderAssets_->remember(pd);   // runtime pipeline cache (background; no-op with a packaged archive)
         MTLDepthStencilDescriptor* dd = [MTLDepthStencilDescriptor new];
         dd.depthCompareFunction = d.depthTest ? MTLCompareFunctionLessEqual : MTLCompareFunctionAlways;
         dd.depthWriteEnabled = d.depthWrite ? YES : NO;
@@ -1990,10 +1991,11 @@ public:
             }
             result->done.store(true,std::memory_order_release);
         }];
-        return [this,result](PipelineHandle& out) {
+        return [this,result,pd](PipelineHandle& out) {
             if (!result->done.load(std::memory_order_acquire)) return false;
             if (!result->error.empty()) { error_=result->error; out={}; return true; }
             if (!result->published.valid()) {
+                shaderAssets_->remember(pd);
                 prepareIcbPbrPipeline(result->value, shaders_.get(result->value.desc.shader.id));
                 result->published = {pipelines_.add(std::move(result->value))};
             }

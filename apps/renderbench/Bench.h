@@ -1237,7 +1237,12 @@ struct Bench {
         if(!dynamicGi.shutdownAfterGpuIdle(d,renderer))fail("dynamicGI GPU idle teardown failed");
         if(hasGeometryScene){geometryScene.shutdown(d);hasGeometryScene=false;}
         streaming.shutdown(d);report.set("streaming",streaming.report());
-        stalls.beginDraw();report.set("frameStalls",stalls.report());report.set("gpuPasses",gpuPasses.report());   // closes the last interval
+        stalls.beginDraw();report.set("frameStalls",stalls.report());report.set("gpuPasses",gpuPasses.report());
+        {const auto pb=d.pipelineBuildStats();Json b=Json::object();   // device-thread shader / pipeline creation of the whole run
+         b.set("shaders",Json::number(int64_t(pb.shaders)));b.set("pipelines",Json::number(int64_t(pb.pipelines)));
+         b.set("asyncShaders",Json::number(int64_t(pb.asyncShaders)));b.set("shaderMs",Json::number(pb.shaderMs,3));
+         b.set("pipelineMs",Json::number(pb.pipelineMs,3));report.set("pipelineBuild",b);}
+        report.set("vividPrepareMs",Json::number(vivid.prepareMs,3));   // closes the last interval
         if(vivid.audit.size()){Json v=Json::object();v.set("humans",vivid.audit);v.set("facialStreamDraws",Json::number(int64_t(vivid.streamDraws)));
             v.set("plainDraws",Json::number(int64_t(vivid.plainDraws)));v.set("publications",Json::number(int64_t(vivid.publications)));
             v.set("releases",Json::number(int64_t(vivid.releases)));report.set("vivid",v);}
