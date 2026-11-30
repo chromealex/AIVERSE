@@ -10,7 +10,7 @@
 #include "MaterialSubsurface.h"
 #include "SubsurfaceShaders.h"
 #include "ModelShaders.h"
-#include "MacroReliefShaders.h"
+#include "MacroCompositeShaders.h"
 #include "ModelVirtualTextureSampling.h"
 #include "ModelSamplingPolicy.h"
 #include "Animation.h"
@@ -542,7 +542,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool macroHeight=macroDepthEligible&&!reflectionProbesBound()&&
         dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots&&
         macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat).valid();
-    const uint8_t macroAppearance=macroHeight?3:macroAnalytic?2:
+    const uint8_t macroAppearance=macroHeight?(macroAnalytic?4:3):macroAnalytic?2:
         (macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
     if(macroApplied)*macroApplied=macroAppearance;
     if(environment&&(candidateGraph||availableVirtual||dynamicGi||lightmap||probes||materialCapture||matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<14)){
@@ -788,7 +788,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         }
         // Inject before MRT rewriting; the existing surface G-buffer still
         // receives the ordinary PBR normal/roughness and the refined colour.
-        if((macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl))||
+        if((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl))||
+           (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl))||
            (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl))||
            (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl))){
             ShaderEntry failedEntry;failedEntry.failed=true;
@@ -817,7 +818,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             graphTextureSlot+int(graph->textures.size()) : shadow ? 9 : 13);
         sd.textureSlots=std::max(sd.textureSlots,dynamicGi ? dynamicGiTextureSlot+1 : 0);
         if(environment)sd.textureSlots=std::max(sd.textureSlots,14);
-        if(macroAppearance==3)sd.textureSlots=std::max(sd.textureSlots,macro::heightReliefTextureSlots);
+        if(macroAppearance>=3)sd.textureSlots=std::max(sd.textureSlots,macro::heightReliefTextureSlots);
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
         sd.label = shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
@@ -2281,10 +2282,12 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(ph.valid()&&macroApplied>=2){
         const auto cameraView=cam_.view();
         const float3 toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
-        if(macroApplied==3){
+        if(macroApplied>=3){
             macroHeightTexture=macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat);
             macroDepthReady=macroHeightTexture.valid()&&
-                macro::packHeightReliefGpu(it.mat->macro,toward,cam_.ortho,clipDepthZeroToOne(),macroDepthParams);
+                (macroApplied==4?
+                 macro::packCompositeReliefGpu(it.mat->macro,toward,cam_.ortho,clipDepthZeroToOne(),macroDepthParams):
+                 macro::packHeightReliefGpu(it.mat->macro,toward,cam_.ortho,clipDepthZeroToOne(),macroDepthParams));
         }else{
             macroDepthReady=macro::packAnalyticGpu(it.mat->macro,toward,cam_.ortho,clipDepthZeroToOne(),macroDepthParams);
         }
@@ -2309,7 +2312,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // changed the texture/uniform state. Always refresh this opt-in borrow.
     const Material& mt = *it.mat;
     if(macroApplied>=2){
-        if(macroApplied==3)dev_->setTexture(macro::heightReliefTextureSlot,macroHeightTexture);
+        if(macroApplied>=3)dev_->setTexture(macro::heightReliefTextureSlot,macroHeightTexture);
         dev_->setUniforms(6,&macroDepthParams,sizeof(macroDepthParams));
     }else if(macroApplied==1){
         macro::AppearanceGpuParams params;
