@@ -1,7 +1,7 @@
 // Opt-in RHI clipmap geometry and bounded, fence-safe atlas owner.
 // No backend-specific API calls, no ownership of terrain or the graphics device.
 #pragma once
-#include "engine/render/GeometryClipmapDrawData.h"
+#include "engine/render/GeometryClipmapMaskedCoverage.h"
 #include "engine/render/GeometryClipmapGpuShaders.h"
 #include "engine/render/GeometryClipmapHeightRhi.h"
 #include <cassert>
@@ -15,6 +15,7 @@ struct GeometryClipmapGpuStats {
     uint64_t immutableBufferBytes=0, atlasBytes=0, uploadBytes=0;
     uint64_t uploadRectangles=0, drawCalls=0, triangles=0, deferred=0;
     uint32_t residentAtlases=0;
+    uint64_t blockTests=0,blocksOmitted=0;
 };
 
 // A capture can retain this immutable token but cannot edit the backing atlas.
@@ -53,6 +54,7 @@ public:
     bool initialized() const noexcept {return ready_;}
     gfx::PixelFormat colourFormat() const noexcept {return colourFormat_;}
     const void* sourceIdentity()const noexcept{return sourceIdentity_;}
+    const GeometryClipmapBlockTemplates* blockTemplates()const noexcept{return ready_?blockTemplates_.get():nullptr;}
     bool owns(const GeometryClipmapGpuLease& view) const noexcept {
         if(!view||!ready_)return false;
         return std::any_of(slots_.begin(),slots_.end(),[&](const auto& slot){
@@ -72,13 +74,17 @@ public:
            (format!=gfx::PixelFormat::RGBA8&&format!=gfx::PixelFormat::RGBA8_sRGB&&
             format!=gfx::PixelFormat::RGBA16F)||!d.supports(format))
             return false;
-        const GeometryClipmapTemplates topology(settings_.quarterCells);
+        auto topology=std::make_unique<GeometryClipmapBlockTemplates>(settings_.quarterCells);
         std::vector<std::array<float,2>> verts;
-        verts.reserve(topology.vertices().size());
-        for(const auto& v:topology.vertices())verts.push_back({float(v.x),float(v.z)});
+        const uint32_t side=4*settings_.quarterCells+1;
+        verts.reserve(size_t(side)*side);
+        for(uint32_t i=0;i<side*side;++i) {
+            const auto v=topology->vertex(i);
+            verts.push_back({float(v.x),float(v.z)});
+        }
         size_t bytes=verts.size()*sizeof(verts[0]);
         for(uint32_t i=0;i<5;++i)
-            bytes+=topology.indices(static_cast<GeometryClipmapTopology>(i)).size_bytes();
+            bytes+=topology->indices(static_cast<GeometryClipmapTopology>(i)).size_bytes();
         auto budget=d.acquireGpuAllocationBudget();
         if(!budget||!budget->reserve(bytes))return false;
         budget_=std::move(budget);meshCharge_=bytes;device_=&d;
@@ -92,12 +98,13 @@ public:
         if(!vertex_.valid())return false;
         bd.type=gfx::BufferType::Index;bd.label="GeometryClipmap immutable topology";
         for(uint32_t i=0;i<5;++i) {
-            const auto idx=topology.indices(static_cast<GeometryClipmapTopology>(i));
+            const auto idx=topology->indices(static_cast<GeometryClipmapTopology>(i));
             bd.size=idx.size_bytes();bd.data=idx.data();
             index_[i]=d.createBuffer(bd);
             counts_[i]=uint32_t(idx.size());
             if(!index_[i].valid())return false;
         }
+        blockTemplates_=std::move(topology);
         stats_.immutableBufferBytes=bytes;
         gfx::ShaderDesc sd{};
         sd.glslVertex=shaders::kGeometryClipmapVS;
@@ -237,6 +244,89 @@ public:
         return d.gpuHealthy(); // encode status, not GPU execution proof
     }
 
+    // Validate the immutable range selection before scene submission. The
+    // planner/host is responsible for matching this mask to its suppressed
+    // terrain cells and the canonical sample snapshot. Not a public wire ABI.
+    bool ownsMasked(const GeometryClipmapGpuLease& view,
+                    const GeometryClipmapMaskedPlan& mask)const {
+        if(!owns(view)||!blockTemplates_||!mask.selected()||mask.window!=view->window||
+           mask.blocks.empty()||mask.suppressed.empty()||!mask.coverageVersion)return false;
+        const auto& p=view->window.plan;
+        std::optional<std::pair<uint32_t,uint32_t>> previous;
+        for(const auto& draw:mask.blocks) {
+            if(draw.level>=p.count||draw.minHeightCm>draw.maxHeightCm||
+               !clipmap_coverage_detail::validHeight(draw.minHeightCm)||
+               !clipmap_coverage_detail::validHeight(draw.maxHeightCm)||
+               draw.block>=blockTemplates_->blocks(p.levels[draw.level].topology).size())
+                return false;
+            const auto key=std::pair{draw.level,draw.block};
+            if(previous&&*previous>=key)return false;
+            previous=key;
+        }
+        return true;
+    }
+
+    // Same immutable VB/IB and atlas as the full path, no new uploads.
+    // Masked seams are certified without spatial morph. Coalesce each
+    // contiguous run; trim invisible leading/trailing blocks independently
+    // for the active view/light matrix. Interior invisible blocks may remain
+    // in the run deliberately to avoid increasing the draw-call count.
+    bool drawMasked(gfx::Device& d,const GeometryClipmapGpuLease& view,
+            const GeometryClipmapMaskedPlan& mask,
+            const std::array<float,16>& vp,GeometryClipmapRenderOriginCm origin,
+            GeometryClipmapGpuPass pass=GeometryClipmapGpuPass::Colour,
+            std::array<float,3> colour={0.28f,0.36f,0.19f}) {
+        if(!usable(d)||!ownsMasked(view,mask)||
+           (pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly))
+            return false;
+        Slot* slot=nullptr;
+        for(auto& candidate:slots_)if(candidate.view==view){slot=&candidate;break;}
+        if(!slot)return false;
+        const auto& p=view->window.plan;
+        std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
+        for(uint32_t i=0;i<p.count;++i)
+            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,0,colour);
+        const auto fence=d.gpuSubmissionFence();
+        slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
+        d.setPipeline(pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_);
+        d.setVertexBuffer(vertex_);d.setTexture(0,slot->texture);
+        uint32_t boundLevel=std::numeric_limits<uint32_t>::max();
+        for(size_t begin=0;begin<mask.blocks.size();) {
+            size_t end=begin+1;
+            const uint32_t level=mask.blocks[begin].level;
+            while(end<mask.blocks.size()&&mask.blocks[end].level==level&&
+                  mask.blocks[end].block==mask.blocks[end-1].block+1)++end;
+            const auto& l=p.levels[level];
+            const auto blocks=blockTemplates_->blocks(l.topology);
+            size_t firstVisible=end,lastVisible=end;
+            for(size_t i=begin;i<end;++i) {
+                ++stats_.blockTests;
+                const auto& item=mask.blocks[i];
+                if(geometryClipmapBlockVisible(l,blocks[item.block],item,vp,origin,d.info().clipDepthZeroToOne)) {
+                    if(firstVisible==end)firstVisible=i;
+                    lastVisible=i;
+                }
+            }
+            if(firstVisible==end)stats_.blocksOmitted+=end-begin;
+            else {
+                stats_.blocksOmitted+=(firstVisible-begin)+(end-1-lastVisible);
+                const auto& first=blocks[mask.blocks[firstVisible].block];
+                const auto& last=blocks[mask.blocks[lastVisible].block];
+                const uint32_t count=last.firstIndex+last.indexCount-first.firstIndex;
+                if(boundLevel!=level) {
+                    const auto variant=static_cast<uint32_t>(l.topology);
+                    d.setIndexBuffer(index_[variant]);
+                    d.setUniforms(0,&uniforms[level],sizeof uniforms[level]);
+                    boundLevel=level;
+                }
+                d.drawIndexed(count,first.firstIndex);
+                ++stats_.drawCalls;stats_.triangles+=count/3;
+            }
+            begin=end;
+        }
+        return d.gpuHealthy();
+    }
+
     // Between frames. A nonblocking release is possible once all recorded
     // use is completed. Explicit allowIdle is for host shutdown only.
     // A surviving capture lease always blocks destruction, even after idle.
@@ -260,7 +350,7 @@ public:
         budget_.reset();meshCharge_=0;lastFence_=0;
         colourPipeline_={};depthPipeline_={};colourShader_={};depthShader_={};
         vertex_={};index_={};counts_={};source_=nullptr;sourceIdentity_=nullptr;device_=nullptr;ready_=false;
-        stats_={};depthSource_.clear();
+        stats_={};depthSource_.clear();blockTemplates_.reset();
         return true;
     }
 private:
@@ -269,6 +359,7 @@ private:
     }
     GeometryClipmapGpuLease defer(){++stats_.deferred;return {};}
     GeometryClipmapSettings settings_;
+    std::unique_ptr<GeometryClipmapBlockTemplates> blockTemplates_;
     gfx::Device* device_=nullptr;
     GeometryClipmapHeightPages* source_=nullptr;
     const void* sourceIdentity_=nullptr;
