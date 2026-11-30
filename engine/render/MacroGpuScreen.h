@@ -1,7 +1,7 @@
 #pragma once
 // Meshless screen-point compute. The renderer owns the already visible
 // LOD0/STRATA surface and all borrowed storage, shading and depth composition.
-#include "MacroScreenResolve.h"
+#include "MacroScreenTiles.h"
 #include "RenderDeviceLifetime.h"
 #include <cstddef>
 #include <cstdint>
@@ -67,14 +67,18 @@ struct GpuScreenSubmission {
 
 struct alignas(16) GpuScreenResolveParams {
     uint32_t pixelCount=0,samplesPerPixel=0,firstPixel=0,viewportWidth=0;
+    uint32_t rowPixels=0,viewportHeight=0,reserved0=0,reserved1=0; // 0 rowPixels: legacy contiguous range
 };
-static_assert(sizeof(GpuScreenResolveParams)==16&&alignof(GpuScreenResolveParams)==16);
+static_assert(sizeof(GpuScreenResolveParams)==32&&alignof(GpuScreenResolveParams)==16);
 bool makeGpuScreenResolveParams(const ScreenGrid& grid,uint64_t firstPixel,
                                uint32_t pixelCount,GpuScreenResolveParams& out);
+bool makeGpuScreenTileResolveParams(const ScreenGrid& grid,const ScreenTile& tile,
+                                   GpuScreenResolveParams& out);
 struct GpuScreenResolveSubmission {
     uint64_t fence=0,firstPixel=0;
     uint32_t pixelCount=0,samplesPerPixel=0;
     gfx::BufferHandle pixels{};
+    uint32_t rowPixels=0,viewportWidth=0; // tile row width, or 0 for contiguous range
     bool valid()const{return fence&&pixelCount&&validPixelResolveCount(samplesPerPixel)&&pixels.valid();}
 };
 
@@ -105,10 +109,19 @@ public:
                          uint32_t pixelCount,gfx::BufferHandle samples,
                          gfx::BufferHandle pixels,GpuScreenBudget& budget,
                          GpuScreenResolveSubmission& out);
+    // Tile-major rectangular group: one dispatch per complete clipped tile.
+    // Stamps remain global; never substitute tile-local IDs. Different rates
+    // must use their own matching logical full-viewport ScreenGrid.
+    bool dispatchResolveTile(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
+                             gfx::BufferHandle samples,gfx::BufferHandle pixels,
+                             GpuScreenBudget& budget,GpuScreenResolveSubmission& out);
     // At a safe frame boundary after callers drop queued references. Does not
     // destroy borrowed buffers. False requires retaining owner and retrying.
     bool shutdown(gfx::Device& dev);
 private:
+    bool dispatchResolveParams(gfx::Device& dev,const GpuScreenResolveParams& params,
+                               gfx::BufferHandle samples,gfx::BufferHandle pixels,
+                               GpuScreenBudget& budget,GpuScreenResolveSubmission& out);
     gfx::ComputeHandle pipeline_{},resolvePipeline_{};
     RenderDeviceLifetime::Lease lease_;
 };
