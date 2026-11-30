@@ -37,7 +37,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 04 normal-first material binding and bounded CPU height reconstruction in progress; real draw path pending.",
+      "note": "Stage 04 source: normal-first Material block, versioned glTF extras, bounded periodic height reconstruction, explicit height and normal-driven grain samples, tier caps. Actual RHI draw path pending.",
       "evidence": []
     },
     "architecture": {
@@ -47,7 +47,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "DetailLevel, referenceDetailLevel, detailLevelName and Region::detailLevel available in reference header; compile verification pending.",
+      "note": "Macro.h, MacroNormal.h, MacroMaterialBlock.h and MacroMaterial.h expose CPU reference and material preparation; repository build pending.",
       "evidence": []
     },
     "skill": {
@@ -72,7 +72,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification; MACRO is presentation-only and consumes existing ECS surface owners.",
+      "note": "Versioned glTF/GLB material extras imported; general material JSON, shared profile assets, save/export and Studio round trip pending.",
       "evidence": []
     },
     "graphs": {
@@ -107,17 +107,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Added compile-time assertions of canonical tier mappings and names; tests not executed.",
+      "note": "macro_reference and macro_material test sources committed; full engine checkout unavailable in execution environment (DNS), tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 03 naming handoff added; acceptance pending.",
+      "note": "Stage 04 normal-material implementation handoff recorded; runtime acceptance pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Reference API, material-driven activation and staged integration documented; feature delivery pending.",
+      "note": "Normal-first modes, physical metric, solver constraints, glTF example and limitations documented; no live renderer claim.",
       "evidence": []
     },
     "publishing": {
