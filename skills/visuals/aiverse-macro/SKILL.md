@@ -40,7 +40,20 @@ precision pointShape, sampleVirtualPoint and bounded planVirtualPoints; internal
 quadtree depth is independent of macro1/2/3 and normal texture resolution.
 Keep physical detail limits, per-view budgets and base coverage fallback.
 
-Run macro_reference, macro_material, macro_scene, macro_virtual_points and the skill catalog check before claiming a verified CPU
+MacroScreen.h adds screen-driven point sampling of the selected base LOD0/STRATA
+geometry. Use makeScreenGrid and screenLocation for a constant-size dispatch
+descriptor; default densities are 1 sample per 2x2 pixels (macro1), 1/pixel
+(macro2), and 2x2/pixel (macro3), with configurable 1x1, 2x2 or 4x4 density.
+Actual render-target resolution and a shared view sample/time budget control
+work, never the number of source triangles or normal texels. The renderer
+must supply the frontmost eligible surface, UV/tangent frame and derivatives;
+sampleProjectedTriangle is a perspective-correct CPU reference, not a second
+rasterizer. makeScreenPoint evaluates a supplied normal sample and optional
+signed height. Points are ephemeral evaluations, not grain identities.
+The virtual grain hierarchy is optional local physical refinement, not a
+fixed maximum on screen sampling. Keep the two budgets independent.
+
+Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
 Mac builds. Record exact SHA, checks and limitations in a separate handoff.
