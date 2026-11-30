@@ -10,6 +10,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage3a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage4.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage4b.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage4c.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -24,6 +25,7 @@
     "engine/render/GeometryClipmapHeightRhi.h",
     "engine/render/GeometryClipmapMaskedCoverage.h",
     "engine/render/GeometryClipmapRenderer3DBridge.h",
+    "engine/render/GeometryClipmapSeamTransition.h",
     "engine/render/TerraWeaveClipmapTileCertificate.h",
     "engine/render/TerraWeaveTerrainPatchRender.h",
     "engine/world/TerraWeaveClipmapHeightSource.h",
@@ -47,22 +49,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 4b source: immutable masked clipmap blocks, per-pass frustum trimming, actual visual tile certificates and native sparse/certified-group diagnostic routing. Transition strips for incompatible boundaries and production materials/pass parity remain pending.",
+      "note": "Stage 4c source: bounded seam-replacement blocks, immutable transition GPU pool and compatible-mask pinned spatial morph. Temporal snap, simultaneous transition morph and production PBR/pass parity remain pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One Earthworks authority; protected interior tiles, whole-tile coverage and exposed-seam checks; existing GPU leases and per-view fallback. Masked morph disabled until transition stage.",
+      "note": "One Earthworks authority; protected original tiles, exact whole-cell area, equal corners and bounded exposed seam correction; immutable fenced resources and per-view fallback.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Block/mask planner and actual resident/sparse coverage bridge authored; native compilation NOT RUN.",
+      "note": "Seam correction, spatial morph settings and pre-pass transition GPU publication authored; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing TerraWeave skill extended through stage 4b; catalog check NOT RUN.",
+      "note": "Existing TerraWeave skill extended through stage 4c; catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -92,12 +94,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Immutable index range reuse, bounded block planner and frustum trimming authored. Per-patch certificate and per-view planning costs not measured.",
+      "note": "Bounded transition allocation, same-mesh reuse and immutable block ranges; actual CPU/GPU performance NOT measured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Portable RHI/CPU source authored; backend compilation and real GPU acceptance NOT RUN.",
+      "note": "Portable GLSL/MSL/RHI source authored; backend compilation and real GPU acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -117,17 +119,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Independent JS stage 4b geometry oracle: 25 variants, 693408 triangles, 87787 blocks, 162 camera/grid cases, 45900 tile boundary checks. Native C++/CTest/hardware NOT RUN.",
+      "note": "Stage 4c independent JS: 400 subdivisions (2200 triangles, 1800 knots), 360 profile cap cases. Native C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stages 1–4b handoffs committed; production feature pending.",
+      "note": "Stages 1–4c handoffs committed; production feature pending.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 4b APIs, ownership, culling, certificate and transition limits documented.",
+      "note": "Stage 4c seam replacement, morph, ownership, budget and acceptance limits documented.",
       "evidence": []
     },
     "publishing": {
