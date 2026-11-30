@@ -14,6 +14,7 @@ inline float gpuPackThinSss(float thinTransmission, float sssThickness) {
 }
 }
 #include "Model.h"
+#include "MacroAppearanceShared.h"
 #include "MaterialSubsurface.h"
 #include <tuple>
 #include <bit>
@@ -46,7 +47,7 @@ inline bool equivalentGpuMaterial(const Model& ma, const Material& a,
             m.thinTransmission, m.shadowDiffusion, m.fixedShade.x, m.fixedShade.y,
             m.sssStrength, m.sssColor.x, m.sssColor.y, m.sssColor.z, m.sssScale, m.sssThickness, m.humanProfile.x, m.humanProfile.y, m.eyeOptics.x, m.eyeOptics.y, m.eyeOptics.z, m.eyeOptics.w);
     };
-    if (state(a) != state(b)||a.subsurface!=b.subsurface||(a.subsurface.thicknessTex>=0&&resolvedSubsurfaceThicknessTexture(ma,a)!=resolvedSubsurfaceThicknessTexture(mb,b))||resolvedLinearEmissive(ma,a)!=resolvedLinearEmissive(mb,b)||resolvedLinearBaseColor(ma,a)!=resolvedLinearBaseColor(mb,b)||resolvedBc5Normal(ma,a)!=resolvedBc5Normal(mb,b)) return false;
+    if (!macro::equivalentAppearance(a.macro,b.macro) || state(a) != state(b)||a.subsurface!=b.subsurface||(a.subsurface.thicknessTex>=0&&resolvedSubsurfaceThicknessTexture(ma,a)!=resolvedSubsurfaceThicknessTexture(mb,b))||resolvedLinearEmissive(ma,a)!=resolvedLinearEmissive(mb,b)||resolvedLinearBaseColor(ma,a)!=resolvedLinearBaseColor(mb,b)||resolvedBc5Normal(ma,a)!=resolvedBc5Normal(mb,b)) return false;
     for(auto slot:{&Material::baseTex,&Material::mrTex,&Material::normalTex,
                    &Material::occlusionTex,&Material::emissiveTex,&Material::teamTex})
         if(resolvedMaterialTexture(ma,a,slot)!=resolvedMaterialTexture(mb,b,slot))return false;
@@ -78,6 +79,13 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
         for (const auto& t : g.textures) str(t);
         u(g.outputs.size());
         for (const auto& [key, value] : g.outputs) { str(key); str(value); }
+    }
+    if(macro::appearanceEnabled(m.macro)){
+        const auto& p=m.macro.appearance;
+        u(0x4d4143524f434f4cULL);u(m.macro.grain.seed);u(m.macro.maxDetail);
+        f(m.macro.tileMetresU);f(m.macro.tileMetresV);
+        f(p.strength);f(p.chroma);f(p.firstScaleMetres);f(p.minScaleMetres);
+        f(p.persistence);u(p.maxOctaves);
     }
     u(uint32_t(m.shading)); u(uint32_t(m.alpha)); f(m.alphaCutoff);
     for (bool b : {m.doubleSided, m.vertexOcclusion, m.backOcclusion,
@@ -125,7 +133,8 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
 // The normal-texture presence affects the NORMAL_MAP shader permutation.
 inline bool equivalentGpuIcbPbrPipelineMaterial(const Material& a,
                                                 const Material& b) {
-    return !a.shaderGraph && !b.shaderGraph &&
+    return !macro::appearanceEnabled(a.macro) && !macro::appearanceEnabled(b.macro) &&
+           !a.shaderGraph && !b.shaderGraph &&
            a.alpha == AlphaMode::Opaque && b.alpha == AlphaMode::Opaque &&
            !a.transparent && !b.transparent &&
            a.doubleSided == b.doubleSided &&
