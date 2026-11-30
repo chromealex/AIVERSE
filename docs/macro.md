@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 08B optional fused procedural PBR colour source; meshless point visibility/resolve and device acceptance pending.
+Status: Stage 09 analytical meshless granular fragment path and PBR colour source integrated; real device/visual acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -498,6 +498,51 @@ Next: renderer-owned visibility/point resolve, GPU point material sampling
 with canonical grain-local coordinates, realistic morphology/pigment presets,
 normal/height/roughness coupling and temporal/BRDF/coverage acceptance.
 
+## Stage 09: analytical per-fragment granular surface
+
+First depth-writing meshless rendering source, integrated in the existing
+Renderer3D opaque model submission. This is a fused point evaluation on
+the actual base triangle raster footprint, **not** a new mesh, a complete
+point-cloud rasterizer or the tiled compute visibility/resolve path.
+
+For an eligible granular profile, the original visible geometry supplies
+material UV, source position and their screen derivatives. The shader
+validates a locally orthogonal, metrically calibrated chart. It hashes
+the canonical material lattice (no screen/pixel/triangle/draw seed) and
+intersects the ray toward the camera with the upper portions of up to nine
+nearby ellipsoidal grains. Ray work is in cell-local normalized units.
+For a hit it selects the closest valid point, shifts the original UV and
+world position, rotates the existing mapped normal onto the analytical
+normal, and emits projected fragment depth (GLSL gl_FragDepth / MSL
+depth(any)). The existing PBR path samples and shades the point, including
+the optional Stage 08B procedural colour field. A miss retains base
+position, UV, normal and depth. The material lattice seed is stable; it
+is a separate canonical UV field from the earlier planar patch oracle.
+
+The initial contract admits only rigid original-node opaque PBR geometry
+and locally calibrated orthogonal UVs, no deformed meshes, material palette,
+LOD fade, actor reveal, MRT, RT reflection or baked/dynamic GI variants.
+Compatible original-node STRATA draws use the same material path, but actual
+STRATA parity has not been verified. Standard depth convention only.
+The positive relief is capped by half the cell spacing; maximum diameter
+must not exceed that spacing. The view direction must have cosine >= 0.6
+to the base normal, so the 3x3 neighbourhood remains bounded. A smooth
+2-to-8 projected-diameter-pixel ramp attenuates height and grain normals;
+the float-coordinate precision guard and all invalid cases preserve
+the base. Perspective and orthographic ray direction are supported by the
+96-byte extended U6 ABI. Failed optional depth shader creation falls back
+to procedural colour and then to the original PBR pipeline.
+
+No silhouette expansion, negative relief, arbitrary chart seam continuity,
+grain rotation/morphology library, per-view supersampled coverage resolve,
+shadow/reflection/depth-motion parity, or live normal-to-height bake cache
+in this path. One candidate hit per raster fragment at current render
+resolution; overdraw can evaluate additional fragments, and writing depth
+may prevent early-Z. Not a claim of 4/16 points per pixel or measured GPU
+throughput. The Stage 07 tiled compute evaluator remains independent and
+its producer/consumer integration is still pending. No new geometry
+buffer or persistent point allocation is introduced.
+
 ## Owners and milestones
 
 - MACRO: read-only material microgeometry, virtual page selection, render
@@ -522,12 +567,12 @@ mobile/web fallback, examples, real device captures and performance evidence.
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
 ```sh
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests aiverse_macro_screen_tests aiverse_macro_appearance_tests aiverse_macro_appearance_shaders_tests aiverse_macro_gpu_screen_tests
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen|appearance|appearance_shaders|gpu_screen)$' --output-on-failure
+cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests aiverse_macro_screen_tests aiverse_macro_appearance_tests aiverse_macro_appearance_shaders_tests aiverse_macro_analytic_tests aiverse_macro_gpu_screen_tests
+ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen|appearance|appearance_shaders|analytic|gpu_screen)$' --output-on-failure
 python3 tools/skills/catalog.py check
 ```
 
-With a Vulkan-enabled configuration the appearance shader fixture additionally
+With a Vulkan-enabled configuration the appearance and analytic shader fixtures additionally
 compiles GLSL ES 3.00, GL 3.30 and Vulkan SPIR-V (regular and MRT permutations).
 Without glslang it checks source injection and CPU ABI only. MSL is checked
 as source text, not native shader execution. The optional Stage 07B fixture
