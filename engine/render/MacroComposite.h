@@ -1,0 +1,78 @@
+#pragma once
+// CPU reference for the union of the normal-derived substrate and anchored
+// analytical ellipsoids. One nearest positive hit, never additive depth.
+#include "MacroAnalytic.h"
+#include "MacroReliefRay.h"
+
+namespace aiverse::render::macro {
+
+enum class CompositeSurface : uint8_t { Base, Substrate, Grain };
+struct CompositeReliefHit {
+    CompositeSurface surface=CompositeSurface::Base;
+    ReliefRayStatus substrateStatus=ReliefRayStatus::Miss;
+    ReliefRayHit substrate{};
+    AnalyticHit grain{};
+    bool grainBudgetLimited=false;
+    double rayMetres=0;
+};
+
+// Tile heights retain the authored displacement range. A grain's centre
+// samples that same faded height field, and its upper radius is reduced
+// only where necessary to respect the total displacement bound.
+// Axes remain in the base tangent chart; grain tilt is not yet modeled.
+// On an incomplete substrate trace use the base, and on an incomplete
+// candidate window use the complete substrate (never a partial winner).
+inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,
+        const NormalHeightTile& tile,const ReliefRay& ray) {
+    CompositeReliefHit result;
+    if(p.mode!=MaterialMode::Granular||!validMaterialProfile(p)){
+        result.substrateStatus=ReliefRayStatus::Invalid;return result;
+    }
+    ReliefRay query=ray;
+    // Match the conservative shader chart precision floor for the composite
+    // path; the standalone continuous CPU oracle still uses double precision.
+    query.footprintMetres=std::max(query.footprintMetres,
+        std::max(std::abs(ray.u*p.tileMetresU),std::abs(ray.v*p.tileMetresV))*0.0000002384185791015625);
+    result.substrateStatus=intersectContinuousRelief(p,tile,query,result.substrate);
+    if(result.substrateStatus==ReliefRayStatus::Invalid||
+       result.substrateStatus==ReliefRayStatus::BudgetLimited)return result;
+    if(result.substrateStatus==ReliefRayStatus::Hit){
+        result.surface=CompositeSurface::Substrate;result.rayMetres=result.substrate.rayMetres;
+    }
+    if(!analyticSurfaceEnabled(p)||ray.toward.z<.6f)return result;
+    const double cell=p.grain.cellMetres;
+    const double lu=ray.u*p.tileMetresU/cell,lv=ray.v*p.tileMetresV/cell;
+    if(!std::isfinite(lu)||!std::isfinite(lv)||
+       std::max(std::abs(lu),std::abs(lv))>=1048576.0||
+       std::max(std::abs(ray.u*tile.width),std::abs(ray.v*tile.height))>=1048576.0)return result;
+    const double density=std::max(double(tile.width)/p.tileMetresU,double(tile.height)/p.tileMetresV);
+    const float fade=1.f-analyticSmooth(.25f,1.f,float(query.footprintMetres*density));
+    AnalyticSample sample;
+    sample.lattice={float(lu),float(lv)};
+    sample.toward=ray.toward;
+    sample.footprintCells=float(query.footprintMetres/cell);
+    sample.maxRayCells=float(ray.maxRayMetres/cell);
+    const float limit=p.maxDisplacementMetres/p.grain.cellMetres;
+    const auto anchor=[&](int32_t u,int32_t v,float ju,float jv,float& z){
+        z=0;
+        if(fade<=0)return true;
+        const double cu=(double(u)+ju)*cell/p.tileMetresU;
+        const double cv=(double(v)+jv)*cell/p.tileMetresV;
+        if(std::max(std::abs(cu*tile.width),std::abs(cv*tile.height))>=1048576.0)return false;
+        ReliefSample centre;
+        if(!sampleNormalHeight(tile,{float(relief_ray_detail::wrap(cu)),float(relief_ray_detail::wrap(cv))},centre)||
+           std::abs(centre.heightMetres)>p.maxDisplacementMetres*(1.f+1e-6f))return false;
+        z=std::clamp(float(centre.heightMetres/cell)*fade,-limit,limit);
+        return true;
+    };
+    bool complete=true;
+    const auto hit=intersectAnalyticGrainsAnchored(p,sample,true,float(result.rayMetres/cell),anchor,complete);
+    if(!complete){result.grainBudgetLimited=true;return result;}
+    if(hit.hit){
+        result.surface=CompositeSurface::Grain;result.grain=hit;
+        result.rayMetres=double(hit.rayCells)*cell;
+    }
+    return result;
+}
+
+} // namespace aiverse::render::macro
