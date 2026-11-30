@@ -317,6 +317,81 @@ void recordingReplay(gfx::Backend backend){
     assert(!tileReplayMetadata(0,.25f,TileReplayPhase::Base,true,metadata));
     assert(evaluator.shutdown(dev)&&dev.destroyed==3&&dev.textures.size()==9&&dev.buffers.size()==2);
 }
+class SelectedReplayDevice final:public RecordingDevice {
+public:
+    bool single=true,multi=true,allowGpuDraw=true;
+    gfx::BufferHandle vb{},ib{};
+    struct Call {int kind;uint64_t a,b,c;int64_t d;};
+    std::vector<Call> calls;
+    bool supportsGpuAuthoredIndirectDraw()const override{return single;}
+    bool supportsMultiDrawIndirect()const override{return multi;}
+    void setVertexBuffer(gfx::BufferHandle h,size_t=0)override{vb=h;}
+    void setIndexBuffer(gfx::BufferHandle h,size_t=0)override{ib=h;}
+    void drawIndexed(uint32_t n,uint32_t first=0,int32_t base=0,uint32_t instances=1)override{
+        assert(vb.valid()&&ib.valid());calls.push_back({0,n,first,instances,base});
+    }
+    void drawIndexedCanonical(uint32_t n,uint32_t first,int32_t base,uint32_t instances)override{
+        assert(vb.valid()&&ib.valid());calls.push_back({1,n,first,instances,base});
+    }
+    bool drawIndexedGpuIndirect(gfx::BufferHandle b,size_t offset)override{
+        calls.push_back({2,b.id,offset,1,0});return allowGpuDraw;
+    }
+    bool drawIndexedIndirect(gfx::BufferHandle b,size_t offset,uint32_t n,uint32_t stride)override{
+        calls.push_back({3,b.id,offset,n,stride});return allowGpuDraw;
+    }
+};
+void recordingSelectedCommands(gfx::Backend backend){
+    SelectedReplayDevice dev;dev.meta.backend=backend;
+    gfx::BufferDesc d;d.type=gfx::BufferType::Indirect;d.size=400;
+    const auto args=dev.createBuffer(d);
+    SelectedOpaqueCommands ledger;
+    assert(!ledger.active()&&!ledger.seal());
+    assert(!ledger.begin(0)&&!ledger.begin(maxSelectedOpaqueCommands+1));
+    assert(selectedOpaqueOwner(false,0)==1&&selectedOpaqueOwner(true,0)==0x80000001u);
+    assert(selectedOpaqueOwner(false,0x7fffffffu)==0);
+    SelectedOpaqueCommand a;
+    a.sourceSlot=2;a.owner=selectedOpaqueOwner(false,2);
+    a.pipeline={10};a.vertex={11};a.index={12};
+    a.cpu={6,2,12,-3,7};a.instanceOrdinal=1;a.macroMode=4;
+    auto b=a;b.cpu.firstIndex=42; // another CPU STRATA run: same source owner
+    auto m=a;m.kind=SelectedOpaqueKind::CpuMdi;m.sourceSlot=3;m.owner=selectedOpaqueOwner(false,3);
+    auto g=a;g.kind=SelectedOpaqueKind::GpuIndirect;g.gpuArguments=args;g.gpuOffset=20;g.gpuDrawCount=1;g.gpuStride=20;
+    auto s=g;s.kind=SelectedOpaqueKind::StrataIndirect;s.gpuOffset=40;s.gpuDrawCount=4;
+    assert(ledger.begin(5)&&ledger.append(a)&&ledger.append(b)&&ledger.append(m)&&ledger.append(g)&&ledger.append(s));
+    assert(ledger.seal()&&ledger.complete()&&!ledger.active()&&ledger.commands()[0].owner==ledger.commands()[1].owner);
+    assert(!ledger.append(a)&&!ledger.seal());
+    uint64_t cost=0;assert(selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==8);
+    unsigned bound=0;
+    const auto bind=[&](gfx::Device&,const SelectedOpaqueCommand& cmd){
+        assert(&cmd==&ledger.commands()[bound]);++bound;return true;
+    };
+    SelectedOpaqueReplayBudget shortBudget{7};
+    assert(!replaySelectedOpaqueCommands(dev,ledger.commands(),shortBudget,bind)&&!bound&&dev.calls.empty()&&shortBudget.remainingDraws==7);
+    SelectedOpaqueReplayBudget budget{8};
+    assert(replaySelectedOpaqueCommands(dev,ledger.commands(),budget,bind)&&!budget.remainingDraws&&bound==5&&dev.calls.size()==5);
+    assert(dev.calls[0].kind==0&&dev.calls[0].a==6&&dev.calls[0].b==12&&dev.calls[0].c==1&&dev.calls[0].d==-3);
+    assert(dev.calls[1].b==42&&dev.calls[2].kind==1&&dev.calls[2].c==1);
+    assert(dev.calls[3].kind==2&&dev.calls[3].b==20&&dev.calls[4].kind==3&&dev.calls[4].b==40&&dev.calls[4].c==4);
+    assert(ledger.begin(1)&&ledger.append(a)&&!ledger.append(b)&&!ledger.seal());
+    assert(ledger.blockers()&uint32_t(SelectedOpaqueBlocker::Truncated));
+    assert(ledger.begin()&&ledger.append(a));ledger.block(SelectedOpaqueBlocker::CustomOpaque);assert(!ledger.seal());
+    assert(ledger.begin());auto invalid=a;invalid.owner=0;assert(!ledger.append(invalid)&&!ledger.seal());
+    auto icb=a;icb.kind=SelectedOpaqueKind::GpuIcb;icb.icbToken=9;
+    assert(ledger.begin()&&ledger.append(icb)&&ledger.seal());
+    cost=17;assert(!selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==17);
+    s.gpuOffset=380;assert(ledger.begin()&&ledger.append(s)&&ledger.seal());
+    assert(!selectedOpaqueReplayCost(dev,ledger.commands(),cost));
+    s.gpuOffset=320;assert(ledger.begin()&&ledger.append(s)&&ledger.seal());
+    assert(selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==4);
+    dev.multi=false;assert(!selectedOpaqueReplayCost(dev,ledger.commands(),cost));dev.multi=true;
+    dev.calls.clear();SelectedOpaqueReplayBudget failed{8};
+    assert(!replaySelectedOpaqueCommands(dev,ledger.commands(),failed,[](auto&,auto&){return false;}));
+    assert(failed.remainingDraws==4&&dev.calls.empty());
+    dev.allowGpuDraw=false;
+    assert(!replaySelectedOpaqueCommands(dev,ledger.commands(),failed,[](auto&,auto&){return true;}));
+    assert(!failed.remainingDraws&&dev.calls.size()==1);
+    dev.destroyBuffer(args);
+}
 } // namespace
 
 int main(){
@@ -363,5 +438,6 @@ int main(){
     recordingResolve(gfx::Backend::Metal);recordingResolve(gfx::Backend::Vulkan);
     recordingTileResolve(gfx::Backend::Metal);recordingTileResolve(gfx::Backend::Vulkan);
     recordingReplay(gfx::Backend::Metal);recordingReplay(gfx::Backend::Vulkan);
+    recordingSelectedCommands(gfx::Backend::Metal);recordingSelectedCommands(gfx::Backend::Vulkan);
     return 0;
 }
