@@ -1958,7 +1958,8 @@ private:
     void retireModelPrograms();
     gfx::PipelineHandle modelPipeline(const ModelItem& it, int phase, bool instanced,
                                       bool gpuInstances = false, bool instancePalette = false,
-                                      bool allowMacroAppearance = false, bool* macroApplied = nullptr);
+                                      bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
+                                      bool allowMacroAnalytic = true);
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
@@ -2553,7 +2554,7 @@ private:
         gfx::BlendMode blend = gfx::BlendMode::Opaque;
         uint8_t gbuffer = 0;    // MRT permutation: 1 surface G-buffer, 2 + specular G-buffer (SurfaceGBuffer.h)
         uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
-        uint8_t macroAppearance = 0; // U6 procedural albedo permutation
+        uint8_t macroAppearance = 0; // U6: 1 procedural albedo, 2 analytic granular surface
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance) return false;
