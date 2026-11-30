@@ -913,8 +913,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : "model + surface G-buffer";
         }
         if(tileReplay){
-            pd.colorFormat=tilePhase==macro::TileModelPass::NativeCentre?
-                gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;
+            // Homogeneous FP32 scratch MRT keeps exact owner words on
+            // both backends; scene colour remains FP16.
+            pd.colorFormat=gfx::PixelFormat::RGBA32F;
             pd.colorAttachmentCount=tilePhase==macro::TileModelPass::NativeCentre?1:2;
             pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
             pd.label="MACRO tile model";
@@ -2433,7 +2434,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) surfaceGBufferBroken_ = true;
     if (!ph.valid()) return false;
     if (!(ph == currentPipe_)) {
-        dev_->setPipeline(ph); currentPipe_ = ph;
+        if(tilePass){
+            if(!dev_->setPipelineChecked(ph))return false;
+        }else dev_->setPipeline(ph);
+        currentPipe_ = ph;
         // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
         // reflected ray" estimate (dynLight ds) is off for them while a traced scene is published (no double count).
         if (phase != 0) { lights.bind(5, 9, -1, !(rtReflectionsFrame_ && phase == 1)); bindTrace(10); bindSceneTextures(11, 12); }
