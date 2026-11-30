@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "terraweave-geometry-clipmap",
+  "owner": "terraweave",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage1.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/features/terraweave-geometry-clipmap.json",
+    "docs/terrain/geometry-clipmap.md",
+    "engine/render/GeometryClipmap.h",
+    "skills/world/aiverse-terraweave/SKILL.md",
+    "tests/geometry_clipmap_test.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "In progress; full terrain presentation, integrations and native verification pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-terraweave"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
