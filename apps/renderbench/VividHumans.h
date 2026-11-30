@@ -391,9 +391,16 @@ struct VividHumans {
             } else {
                 auto& m=*h->asset.head;
                 if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
-                h->stream=std::make_unique<vivid::CpuActorStream>();
-                if(!h->stream->initialize(d,m,h->asset.facialShapes,h->base))
-                    throw std::runtime_error("vivid "+h->id+": "+h->stream->lastError());
+                // The CPU facial stream is optional (off unless AIVERSE_VIVID_FACE_STREAM=1) and needs a dedicated
+                // vertex buffer; a backend that pools geometry (Vulkan) refuses the override. Never fail the scene
+                // for it: the head is drawn without facial morphs and the reason is logged.
+                if(faceStream) {
+                    h->stream=std::make_unique<vivid::CpuActorStream>();
+                    if(!h->stream->initialize(d,m,h->asset.facialShapes,h->base)) {
+                        std::fprintf(stderr,"vivid %s: facial stream off: %s\n",h->id.c_str(),h->stream->lastError().c_str());
+                        h->stream.reset();
+                    }
+                }
                 h->base.clear();h->base.shrink_to_fit();
                 if(h->asset.hair&&!render::uploadModel(d,*h->asset.hair))throw std::runtime_error("vivid "+h->id+": groom upload failed");
                 a.set("kind",Json::string(h->figure?"figure":"bust"));
@@ -557,7 +564,7 @@ struct VividHumans {
             render::worldMatrices(m,h.pose,h.motion);
             h.facePose.resize(h.motion.size());
             if(!h.asset.rig.compose(h.motion,h.facePose,h.face.frame()))h.facePose=h.motion;
-            (void)h.stream->dispatch(h.face.frame(),h.asset.facialBinding);
+            if(h.stream)(void)h.stream->dispatch(h.face.frame(),h.asset.facialBinding);
         }
         current=world;
     }
@@ -569,7 +576,7 @@ struct VividHumans {
             render::ModelDraw md;md.model=&h.drawModel();md.world=current;md.nodeWorld=&h.facePose;
             if(h.imported){md.pose=&h.pose;md.materials=&h.materials;renderer.drawModel(md);continue;}
             // No override (bind face) when disabled or if this frame's dispatch failed.
-            if(faceStream&&h.stream->attach(md))++streamDraws;else ++plainDraws;
+            if(faceStream&&h.stream&&h.stream->attach(md))++streamDraws;else ++plainDraws;
             renderer.drawModel(md);
             if(h.asset.hair) {
                 render::ModelDraw hair;hair.model=h.asset.hair.get();
