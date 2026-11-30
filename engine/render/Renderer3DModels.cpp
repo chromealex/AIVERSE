@@ -10,6 +10,7 @@
 #include "MaterialSubsurface.h"
 #include "SubsurfaceShaders.h"
 #include "ModelShaders.h"
+#include "MacroAppearanceShaders.h"
 #include "ModelVirtualTextureSampling.h"
 #include "ModelSamplingPolicy.h"
 #include "Animation.h"
@@ -473,7 +474,9 @@ void Renderer3D::setMaterialQuality(MaterialQuality q) {
 }
 
 gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bool instanced,
-                                              bool gpuInstances, bool instancePalette) {
+                                              bool gpuInstances, bool instancePalette,
+                                              bool allowMacroAppearance, bool* macroApplied) {
+    if(macroApplied)*macroApplied=false;
     const bool shadow = phase == 0, outline = phase == 3, depthAfter = phase == 4;
     const bool maskPass = outline && selectionMaskPass_;
     const bool skinned = it.joints >= 0, baked = it.baked, morph = it.morph >= 0;
@@ -512,6 +515,18 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const auto* graph=selectedGraph.get();
     const bool alphaR8=sampling.alphaR8,vtSampling=sampling.virtualTexture;
     const bool environment=giPhase&&modelEnvironment_.valid();
+    // Initial fused colour route: existing UVs and PBR lighting. It does NOT
+    // change source geometry, point coverage or depth. U6 is free only in
+    // these permutations; all other paths retain their original material.
+    const uint8_t macroAppearance=allowMacroAppearance && phase==1 &&
+        geometryMainView_&&!auxiliaryModelPass_&&!drawCallDebug_&&studioDebugMode_==0&&
+        normalMap&&!mask&&!blend&&!lodFade&&!gpuInstances&&!it.paletteMaterials&&
+        !skinned&&!baked&&!morph&&!it.vertexOverride.valid()&&
+        !candidateGraph&&!availableVirtual&&!dynamicGi&&!environment&&!materialCapture&&!subsurface&&
+        it.mat->shading==ShadingModel::Pbr&&it.mat->alpha==AlphaMode::Opaque&&!it.mat->transparent&&
+        resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid()&&
+        macro::appearanceEnabled(it.mat->macro) ? 1 : 0;
+    if(macroApplied)*macroApplied=macroAppearance!=0;
     if(environment&&(candidateGraph||availableVirtual||dynamicGi||lightmap||probes||materialCapture||matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<14)){
         modelError_="model HDR environment conflicts with graph/VT/GI or material tier";return {};
     }
@@ -538,10 +553,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt, subsurface};
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt, subsurface, macroAppearance};
     const auto blendMode=blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt, subsurface};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt, subsurface, macroAppearance};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -753,6 +768,14 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelError_ = "model virtual-texture shader insertion failed";
             return {};
         }
+        // Inject before MRT rewriting; the existing surface G-buffer still
+        // receives the ordinary PBR normal/roughness and the refined colour.
+        if(macroAppearance&&!macro::injectAppearanceShaders(fs,msl)){
+            ShaderEntry failedEntry;failedEntry.failed=true;
+            modelShaders_.push_back({skey,failedEntry});
+            modelPipes_.push_back({pkey,{}});
+            return {};
+        }
         // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
         // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
         if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || !gbuffer::injectModelMsl(msl) ||
@@ -768,7 +791,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
         sd.linearTarget = gbufferMrt;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
         // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
-        sd.uniformSlots = dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment) ? 7 : (shadow ? 5 : 6);
+        sd.uniformSlots = dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment||macroAppearance) ? 7 : (shadow ? 5 : 6);
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :
             (graph && !graph->textures.empty() ?
             graphTextureSlot+int(graph->textures.size()) : shadow ? 9 : 13);
@@ -2211,7 +2234,12 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         }
     }
     const bool instanced = count > 1;
-    gfx::PipelineHandle ph = modelPipeline(it, phase, instanced, gpuInstances, instancePalette);
+    bool macroApplied=false;
+    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied);
+    // A missing optional MACRO shader must not suppress the source draw,
+    // including the MRT and indirect routes.
+    if(!ph.valid()&&macroApplied)
+        ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,false,&macroApplied);
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
     // from the next frame on instead of dropping models every frame.
     if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) surfaceGBufferBroken_ = true;
@@ -2225,6 +2253,13 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // Even if the model pipeline is already bound, another pass may have
     // changed the texture/uniform state. Always refresh this opt-in borrow.
     const Material& mt = *it.mat;
+    if(macroApplied){
+        macro::AppearanceGpuParams params;
+        // UVs are the material chart; identical instances intentionally share
+        // the pattern. No camera, pixel, draw ordinal or LOD triangle seed.
+        if(!macro::packAppearanceGpu(mt.macro,0,params))return false;
+        dev_->setUniforms(6,&params,sizeof(params));
+    }
     const auto* candidateGraph=mt.shaderGraph&&int(matQuality_)>=mt.shaderGraph->minQuality?mt.shaderGraph.get():nullptr;
     const bool availableAlphaR8=mt.alpha==AlphaMode::Mask&&(phase!=3||selectionMaskPass_)&&
         resolvedMaterialAlphaCoverage(*it.model,mt).valid();
@@ -2838,6 +2873,7 @@ void Renderer3D::prepareGpuModelDraws() {
         // primitives with no GPU deformation, GI, fades or material batching.
         // Shadows/transparent/outline passes remain on the CPU renderer.
         if (!it.inView || !it.rigid || !it.prim || !it.model || !it.mat ||
+            macro::appearanceEnabled(it.mat->macro) ||
             (!includeRigidDynamic && !(it.flags & kDrawStatic)) ||
             (it.flags & (kDrawTransparent | kDrawFadeDepth | kDrawActorReveal)) ||
             it.tint.w < .99f || it.mat->transparent ||
@@ -4151,6 +4187,7 @@ void Renderer3D::renderModels(int phase) {
                 const uint32_t index=group.items[itemOrdinal];
                 if (index >= modelItems_.size()) { stable=false; break; }
                 const auto& item = modelItems_[index];
+                if(macro::appearanceEnabled(item.mat->macro)){stable=false;break;}
                 ModelVirtualTextureBinding current;
                 const bool usesVt=resolveModelVirtualTexture(
                     *item.model,*item.mat,current);
