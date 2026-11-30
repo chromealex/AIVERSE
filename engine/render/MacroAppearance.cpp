@@ -1,20 +1,14 @@
 #include "MacroAppearance.h"
+#include "MacroAppearanceShared.h"
 #include <algorithm>
 #include <cmath>
 
 namespace aiverse::render::macro {
 namespace {
 
-uint64_t mix(uint64_t z){
-    z+=0x9e3779b97f4a7c15ULL;
-    z=(z^(z>>30))*0xbf58476d1ce4e5b9ULL;
-    z=(z^(z>>27))*0x94d049bb133111ebULL;
-    return z^(z>>31);
-}
-double hashValue(uint64_t seed,int64_t u,int64_t v,uint64_t channel){
-    const auto h=mix(seed^mix(uint64_t(u))^mix(uint64_t(v)^0xa942d51bULL)^mix(channel));
-    // Symmetric discrete values in [-1,1].
-    return 2.0*double(h>>40)/16777215.0-1.0;
+double hashValue(uint32_t seed,int64_t u,int64_t v,uint32_t channel){
+    const auto h=appearanceLatticeHash(seed,uint32_t(u),uint32_t(v),channel);
+    return 2.0*double(h>>8)/16777215.0-1.0;
 }
 double smooth(double t){return t*t*(3-2*t);}
 double blend(double a,double b,double t){return a+(b-a)*t;}
@@ -33,7 +27,7 @@ bool cell(double u,double v,double scale,Cell& out){
     out={int64_t(ix),int64_t(iy),smooth(x-ix),smooth(y-iy)};
     return true;
 }
-double noise(const Cell& c,uint64_t seed,uint64_t ch){
+double noise(const Cell& c,uint32_t seed,uint32_t ch){
     return blend(blend(hashValue(seed,c.u,c.v,ch),hashValue(seed,c.u+1,c.v,ch),c.fu),
                  blend(hashValue(seed,c.u,c.v+1,ch),hashValue(seed,c.u+1,c.v+1,ch),c.fu),c.fv);
 }
@@ -63,7 +57,7 @@ bool evaluateAppearance(const MaterialProfile& profile,const AppearanceSample& s
         normalizer+=amplitude;amplitude*=p.persistence;scale*=.5;
     }
     double sums[3]{};
-    const uint64_t seed=mix(profile.grain.seed)^mix(s.domainKey);
+    const uint32_t seed=appearanceSeed(profile.grain.seed,s.domainKey);
     scale=p.firstScaleMetres;amplitude=1;
     for(uint32_t i=0;i<p.maxOctaves&&scale>=p.minScaleMetres;++i){
         // Keep only frequencies the footprint can resolve. A smooth fade
@@ -73,7 +67,7 @@ bool evaluateAppearance(const MaterialProfile& profile,const AppearanceSample& s
         const double weight=amplitude*(1.0-smooth(std::clamp((ratio-.125)/.375,0.0,1.0)));
         Cell c;
         if(!cell(s.uMetres,s.vMetres,scale,c)){next.precisionLimited=true;break;}
-        const uint64_t bandSeed=mix(seed^mix(i));
+        const uint32_t bandSeed=appearanceMix32(seed^appearanceMix32(i));
         const double mono=noise(c,bandSeed,0);
         for(unsigned ch=0;ch<3;++ch){
             const double n=p.chroma==0?mono:blend(mono,noise(c,bandSeed,ch+1),p.chroma);
