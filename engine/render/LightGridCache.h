@@ -38,7 +38,10 @@ inline StaticLightGrid decodeLightGrid(std::string_view bytes,uint64_t recipeKey
             if(pos.w<=0||energy.x<0||energy.y<0||energy.z<0)throw std::runtime_error("invalid cached light");
             if(energy.w==0)continue;
             if(!range(energy.w,1))throw std::runtime_error("invalid cached shadow offset");
-            auto meta=g.texels[size_t(energy.w)];if(meta.x<16||meta.x>256||meta.x!=std::floor(meta.x)||!range(energy.w,1+size_t(6*meta.x*meta.x))||(meta.z!=0&&!range(meta.w,1)))throw std::runtime_error("invalid cached shadow");
+            auto meta=g.texels[size_t(energy.w)];
+            // meta.x = face resolution + the light's source radius (0..0.99, StaticLightGrid: PCSS soft shadows).
+            const float res=std::floor(meta.x),soft=meta.x-res;
+            if(res<16||res>256||soft<0||soft>0.991f||!range(energy.w,1+size_t(6*res*res))||(meta.z!=0&&!range(meta.w,1)))throw std::runtime_error("invalid cached shadow");
         }
         if(cell.z!=0&&g.texels[size_t(cell.z)+3].x!=4)throw std::runtime_error("invalid cached probe");
     }

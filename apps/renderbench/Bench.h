@@ -599,6 +599,12 @@ struct Bench {
         char name[64];std::snprintf(name,sizeof name,"lightgrid-%016llx.avgic",(unsigned long long)h.value());
         const fs::path dir=fs::path(content.contentRoot)/".cache";
         std::error_code ec;fs::create_directories(dir,ec);
+        // A cache this build cannot read (older layout, damaged file) is baked again, never fatal.
+        if(fs::exists(dir/name,ec)) {
+            std::string bytes;{std::ifstream f(dir/name,std::ios::binary);bytes.assign(std::istreambuf_iterator<char>(f),std::istreambuf_iterator<char>());}
+            try{(void)decodeLightGrid(bytes,lightCacheKey(config));}
+            catch(const std::exception& e){std::fprintf(stderr,"light cache: %s unreadable (%s), baking it again\n",name,e.what());fs::remove(dir/name,ec);ec.clear();}
+        }
         if(fs::exists(dir/name,ec)){options.readLightCache=(fs::path(".cache")/name).string();std::fprintf(stderr,"light cache: %s (bake skipped)\n",name);}
         else if(!ec){options.writeLightCache=(dir/name).string();std::fprintf(stderr,"light cache: %s missing, baking and writing it\n",name);}
         report.set("lightCacheAuto",Json::string(name));
