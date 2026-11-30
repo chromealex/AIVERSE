@@ -23,7 +23,6 @@
     "docs/handoffs/macro-stage10-grain-appearance-2026-11-30.md",
     "docs/handoffs/macro-stage11-continuous-relief-2026-11-30.md",
     "docs/handoffs/macro-stage12-gpu-height-relief-2026-11-30.md",
-    "docs/handoffs/macro-stage12-height-gpu-2026-11-30.md",
     "docs/macro.md",
     "engine/render/GpuMaterialState.h",
     "engine/render/Macro.cpp",
@@ -36,8 +35,6 @@
     "engine/render/MacroAppearanceShared.h",
     "engine/render/MacroGpuScreen.cpp",
     "engine/render/MacroGpuScreen.h",
-    "engine/render/MacroHeightBinding.h",
-    "engine/render/MacroHeightShaders.h",
     "engine/render/MacroMaterial.h",
     "engine/render/MacroMaterialBlock.h",
     "engine/render/MacroNormal.cpp",
@@ -80,22 +77,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 12 in progress: explicit height-map GPU ray intersection with bounded traversal, existing texture ownership and conservative fallbacks; normal bake and grain composition pending.",
+      "note": "Stage 12 explicit normalHeight GLSL/MSL bounded ray intersection and guarded ordinary Renderer3D PBR depth routing; automatic normal bake and grain composition pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Stage 12 plans a guarded ordinary model draw permutation using existing Model::images and U6, positive-only depth and bounded traversal; no second GPU owner.",
+      "note": "Model-owned periodic resident RGBA8 height texture at tex13 only when free; no new resource owner, mesh or persistent points. Depth/texture admission and batching preserve base fallback; existing 112-byte U6 reused.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "intersectContinuousRelief, ReliefRay, ReliefRayHit and ReliefRayStatus in MacroReliefRay.h. Existing 112-byte analytic U6 unchanged. CPU/native/shader compilation NOT RUN.",
+      "note": "MacroReliefGpu.h resolves/validates resident height textures and packs height uniforms; MacroReliefShaders.h injects GPU relief source. Existing continuous CPU oracle retained; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Stage 11 recipe updated in the registered aiverse-macro skill. Catalog registration unchanged; generator/check/audit NOT RUN.",
+      "note": "Stage 12 recipe updated; catalog registration unchanged; generator/check/audit NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -125,12 +122,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded cell traversal (64 default, 4096 maximum), no allocations in CPU ray oracle; native shader/GPU cost and performance evidence pending.",
+      "note": "64-cell GPU traversal per covered fragment, 4 integer texel reads per cell; no new resource allocation. Actual GPU time and memory evidence pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "GLSL/MSL PBR gradient changes in existing analytic source; 12 new string anchors checked against source text. No backend compile or real device parity run.",
+      "note": "GLSL/MSL height source wired for guarded Metal/Vulkan/GL33/GLES3. Static reconstruction verified 11 unique Stage 12 anchors; negative seam wrap arithmetic checked over 198268 cell/size pairs in JS. Native compilation and hardware parity NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -150,17 +147,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Added macro_scene continuous relief, periodic seam, oblique/analytic quadratic roots, fallbacks and budget fixtures; macro_analytic stable-gradient shader source fixtures. All executable tests NOT RUN.",
+      "note": "Added macro_analytic source fixtures for explicit height admission, U6, batching, shader source and optional GLSL ES/GL33/Vulkan compilation. Static checks only; executable C++/GPU tests NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 11 handoff records code, tests, static source-anchor inspection and integration blockers; executable tests not run.",
+      "note": "Stage 12 handoff records code, source-level checks and outstanding GPU/feature gates; executable tests not run.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 11 continuous relief oracle, normal/height contract, PBR gradients and current scope documented in docs/macro.md and skill.",
+      "note": "Stage 12 explicit height resource, depth/normal policy, fallback and scope documented in docs/macro.md and skill.",
       "evidence": []
     },
     "publishing": {
