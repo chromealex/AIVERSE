@@ -67,7 +67,7 @@ inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,
         return true;
     };
     bool complete=true;
-    const auto hit=intersectAnalyticGrainsAnchored(p,sample,true,float(result.rayMetres/cell),anchor,complete);
+    const auto hit=intersectAnalyticGrainsAnchored(p,sample,true,float(result.rayMetres/cell),fade,anchor,complete);
     if(!complete){result.grainBudgetLimited=true;return result;}
     if(hit.hit){
         result.surface=CompositeSurface::Grain;result.grain=hit;
