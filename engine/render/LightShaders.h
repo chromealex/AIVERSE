@@ -90,7 +90,8 @@ namespace aiverse::render::shaders {
     "        // texel edge on a grazing wall blends into one soft gradient. Static, no noise.\n" \
     "        // Area source (fract(meta.x) = source radius, StaticLightGrid.h): the filter widens with the\n" \
     "        // penumbra radius * (receiver - blocker) / blocker from a 4x4 blocker search (PCSS), so a\n" \
-    "        // shadow is sharp at its contact and soft far from it instead of uniformly hard.\n" \
+    "        // shadow is sharp at its contact and soft far from it instead of uniformly hard. The widening stops\n" \
+    "        // at 2: 6 taps 4 texels apart printed 4 stacked copies of the edge (museum hall 3, terra-8).\n" \
     "        float spread = 1.0, sourceRadius = fract(meta.x);\n" \
     "        if (sourceRadius > 0.0) {\n" \
     "            float blockers = 0.0, count = 0.0;\n" \
@@ -100,7 +101,7 @@ namespace aiverse::render::shaders {
     "                if (d < distance-bias) { blockers += d; count += 1.0; }\n" \
     "            }\n" \
     "            if (count > 0.0) { float blocker = blockers/count;\n" \
-    "                spread = clamp(sourceRadius*(distance-blocker)/max(blocker,1e-3)/max(texel*1.5,1e-6), 1.0, 4.0); }\n" \
+    "                spread = clamp(sourceRadius*(distance-blocker)/max(blocker,1e-3)/max(texel*1.5,1e-6), 1.0, 2.0); }\n" \
     "        }\n" \
     "        float wx[6], wy[6]; float sx = 0.0, sy = 0.0;\n" \
     "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
@@ -514,7 +515,7 @@ namespace aiverse::render::shaders {
     "                if (d < distance-bias) { blockers += d; count += 1.0; }\n" \
     "            }\n" \
     "            if (count > 0.0) { float blocker = blockers/count;\n" \
-    "                spread = clamp(sourceRadius*(distance-blocker)/max(blocker,1e-3)/max(texel*1.5,1e-6), 1.0, 4.0); }\n" \
+    "                spread = clamp(sourceRadius*(distance-blocker)/max(blocker,1e-3)/max(texel*1.5,1e-6), 1.0, 2.0); }\n" \
     "        }\n" \
     "        float wx[6], wy[6]; float sx = 0.0, sy = 0.0;\n" \
     "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \

@@ -551,18 +551,20 @@ def terra_recipe():
     out beyond the museum meadow (owner 2026-11-30: detailed mountains with forest to the horizon)."""
     rng = np.random.default_rng(1130)
     peaks = []
-    # Engine limits per massif (TerraWeaveAlpine): radius <= 1 km, height <= 1 km. Three layered ranges, 28 massifs
-    # (budget 32): foothill ridges 1.0-2 km, middle range 2-3.5 km, high range 3.5-5.6 km behind them.
-    # Closer and higher than terra-5 (the roof saw only a forest wall): foothills from 700 m, the main range inside
-    # the detailed 3 km ground, the high range behind it in the Horizon haze.
-    for k, (d0, d1, h0, h1, r0, r1) in enumerate([(700, 1400, 180, 420, 380, 700)] * 8 + [(1400, 2800, 450, 850, 550, 950)] * 12
-                                                 + [(2800, 5200, 750, 990, 750, 1000)] * 8):
-        a = TAU * rng.random()
-        d = rng.uniform(d0, d1)
-        peaks.append({"xCm": int(math.cos(a) * d * 100), "zCm": int(math.sin(a) * d * 100),
-                      "radiusXcm": int(rng.uniform(r0, r1) * 100), "radiusZcm": int(rng.uniform(r0, r1) * 100),
-                      "heightCm": int(rng.uniform(h0, h1) * 100), "shearPermille": int(rng.uniform(-350, 350)),
-                      "morphology": "cragged_massif" if k % 3 else "ridged_massif"})
+    # Coherent ranges, not scattered cones (owner 2026-11-30: "the mountains are crooked"): three chains of
+    # overlapping massifs along arcs, spaced ~0.65 radius so their crests merge into continuous ridgelines, no
+    # shear, heights rising smoothly towards each chain's middle (engine limits: radius <= 1 km, height <= 1 km).
+    for (a0, a1, d, n, h0, h1, rad) in ((-0.35, 1.25, 1700, 9, 380, 760, 900), (1.9, 3.5, 2300, 9, 520, 940, 1000),
+                                        (3.9, 5.6, 3100, 10, 600, 990, 1000)):
+        for k in range(n):
+            t = k / (n - 1)
+            a = a0 + (a1 - a0) * t
+            dd = d + rng.uniform(-150, 150)
+            hh = h0 + (h1 - h0) * math.sin(math.pi * t) + rng.uniform(-40, 40)
+            peaks.append({"xCm": int(math.cos(a) * dd * 100), "zCm": int(math.sin(a) * dd * 100),
+                          "radiusXcm": int(rad * rng.uniform(0.85, 1.0) * 100), "radiusZcm": int(rad * rng.uniform(0.85, 1.0) * 100),
+                          "heightCm": int(min(hh, 990) * 100), "shearPermille": 0,
+                          "morphology": "ridged_massif" if k % 2 else "cragged_massif"})
     # Mixed broadleaf forest with pines (owner 2026-11-30: "the forest is ugly" - spruce cones dominated).
     species = [{"id": 1, "preset": "oak", "weight": 3}, {"id": 2, "preset": "birch", "weight": 3},
                {"id": 3, "preset": "maple", "weight": 2}, {"id": 4, "preset": "pine", "weight": 2},
@@ -574,22 +576,25 @@ def terra_recipe():
         "nearGround": dict(file="terra-near.bin", **TERRA_NEAR),
         "terrain": {"seed": 31, "baseHeightCm": 0, "reliefCm": 5500, "basePeriodCm": 90000, "octaves": 7},
         "peaks": peaks, "blendM": 700,
+        "horizonCanopy": False,      # flat canopy cards read as dark blotches on the slopes (terra-7/8)
         # Detailed ground (engine terrain patches + LOD): 4 m grid out to 3 km, then Horizon to ~6 km.
         "terrainTiles": {"cellM": 512, "resolution": 129, "extentM": 3072},
         **({"material": terra_ground_material()} if os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR") else {}),
         "terraweaveForest": {
             "terrainSeed": 31, "biomeSeed": 32, "scatterSeed": 33, "seaLevelCm": -100000,
-            "spacingCm": 750, "densityPermille": 800, "chunkSizeCm": 6400, "radiusChunks": 4, "maxResidentChunks": 96,
+            # A real forest up to the museum (owner 2026-11-30: "the forest is only somewhere in the background"):
+            # dense stand, 128 m chunks streamed 4 rings out (~580 m), full detail to 120 m.
+            "spacingCm": 480, "densityPermille": 900, "chunkSizeCm": 12800, "radiusChunks": 4, "maxResidentChunks": 96,
             # Full-detail trees to 120 m (fewer trees, all of them real), impostors only at the far edge.
-            "highRangeCm": 12000, "mediumRangeCm": 24000, "lowRangeCm": 36000, "cullRangeCm": 45000,
+            "highRangeCm": 12000, "mediumRangeCm": 26000, "lowRangeCm": 42000, "cullRangeCm": 56000,
             "farDensityPermille": 650, "impostorBlendWidthCm": 3000, "treeGeometry": "merged",
             # The museum, its plaza and the dark-room / light-corridor wings stay clear.
-            # A clearing of meadow around the museum: the roof looks over it to the forest and the ranges.
-            "exclusions": [[-20000, -20000, 20000, 20000]],
+            # Only the museum, its plaza, halls and wings stay clear; the forest starts right behind them.
+            "exclusions": [[-6400, -6400, 6400, 6400], [2100, -700, 7300, 700]],   # + the light corridor wing
             "botanicalTextures": "terra/textures", "species": species},
         "terraweaveHorizon": {
             "terrainSeed": 31, "biomeSeed": 32, "seaLevelCm": -100000, "quality": "high",
-            "closeForestEndCm": 45000, "terrainBeginCm": 300000, "terrainResolution": 96, "presentationQuality": "desktop"},
+            "closeForestEndCm": 56000, "terrainBeginCm": 300000, "terrainResolution": 96, "presentationQuality": "desktop"},
     }
 
 

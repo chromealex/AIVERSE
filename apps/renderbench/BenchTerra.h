@@ -115,6 +115,8 @@ struct BenchTerra {
                 if(!(half > 0 && std::llabs(x) <= half && std::llabs(z) <= half) && !land->inside(x, z)) return std::nullopt;
                 return land->heightCm(x, z);
             };
+            // "horizonCanopy": false - far terrain only, no canopy cards (the near forest scene owns the trees).
+            if(!t.getBool("horizonCanopy", true)) s->allowsCanopyAt = [](int64_t, int64_t) { return false; };
             surface = s;
             horizon->setSurfaceSources(std::move(s));
         }
