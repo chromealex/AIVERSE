@@ -70,7 +70,15 @@ scales; fade by projected footprint, preserve the base when disabled and
 use separate authored material morphology/presets for realistic detail.
 GPU/Shader Graph evaluation, residual shading and visual parity are pending.
 
-Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_gpu_screen and the skill catalog check before claiming a verified CPU
+MacroAppearanceShared.h and MacroAppearanceShaders.h define a portable hash,
+48-byte U6 and optional GLSL/MSL colour injection. Renderer3D binds this only
+for admitted main opaque PBR permutations; on failure retry base. Respect
+the existing texture/normal slots, shader key, material-state identity,
+and U6 ownership. ICB/unsupported paths keep base. Float UV precision is
+bounded; use canonical local charts for deeper physical detail. No point
+visibility/depth resolve from this colour variant.
+
+Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
 Mac builds. Record exact SHA, checks and limitations in a separate handoff.
