@@ -11,6 +11,9 @@ struct MacroRayHit {
     vec2 uv;
     float depth;
     bool hit;
+    ivec2 grainCell;
+    vec2 localMetric;
+    float localFootprint, visibility;
 };
 float macroRandom(uint seed,ivec2 cell,uint channel) {
     uint h=macroMix32(seed^macroMix32(uint(cell.x))^
@@ -23,6 +26,8 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec4 shape,vec4 view) {
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
+    result.grainCell=ivec2(0);result.localMetric=vec2(0.0);
+    result.localFootprint=0.0;result.visibility=0.0;
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
        !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
        !macroFinite2(ux)||!macroFinite2(uy))return result;
@@ -63,6 +68,9 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     ivec2 origin=ivec2(floored);
     float best=0.0;
     vec3 bestN=vec3(0.0,0.0,1.0);
+    ivec2 bestCell=ivec2(0);
+    vec2 bestLocal=vec2(0.0);
+    float bestFootprint=0.0;
     for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
         ivec2 c=origin+ivec2(x,y);
         if(shape.y<1.0&&macroRandom(keys.x,c,0u)>=shape.y)continue;
@@ -78,9 +86,13 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
         if(disc<0.0||a<=0.0)continue;
         float t=(-b+sqrt(disc))/a;
         if(!(t>best&&t<maxRay))continue;
-        vec3 n=normalize((q+d*t)/radii);
+        vec3 l=q+d*t;
+        vec3 n=normalize(l/radii);
         if(!macroFinite3(n)||n.z<0.0)continue;
         best=t;bestN=normalize(mix(vec3(0.0,0.0,1.0),n,fade));
+        bestCell=c;
+        bestLocal=l.xy*radii.xy*grain.x;
+        bestFootprint=fp*grain.x/max(0.05,dot(n,dir));
     }
     if(best<=0.0)return result;
     vec3 offset=toward*(best*grain.x);
@@ -95,6 +107,8 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
     result.uv=uv+vec2(dot(offset,U),dot(offset,V))/metric.xy;
     result.depth=depth;result.hit=true;
+    result.grainCell=bestCell;result.localMetric=bestLocal;
+    result.localFootprint=bestFootprint;result.visibility=fade;
     return result;
 }
 // Rotate the existing normal-map result from the source normal's frame
@@ -105,6 +119,30 @@ vec3 macroRotateNormal(vec3 mapped,vec3 source,vec3 grainNormal) {
     return normalize(mapped+cross(k,mapped)+cross(k,cross(k,mapped))/
         max(1.0+dot(source,grainNormal),0.01));
 }
+// Stable grain-local pigment and finer field. The footprint is computed
+// from the source chart and the actual grain normal, not differences of
+// adjacent pixels that may have hit different grains.
+vec3 macroGrainAlbedo(vec3 base,MacroRayHit hit,vec2 du,vec2 dv,
+    vec4 metric,vec4 detail,uvec4 keys,vec4 pigment) {
+    vec3 chart=macroRefineAlbedo(base,hit.uv,du,dv,metric,detail,keys);
+    if(!hit.hit||detail.x<=0.0||pigment.x<=0.0||!macroFinite3(base)||
+       min(base.x,min(base.y,base.z))<0.0||
+       max(base.x,max(base.y,base.z))>1.0||
+       !macroFinite2(hit.localMetric))return chart;
+    uint seed=macroMix32(keys.x^macroMix32(uint(hit.grainCell.x))^
+        macroMix32(uint(hit.grainCell.y)^0xa942d51bu)^macroMix32(0x6d696372u));
+    uvec4 localKeys=keys;localKeys.x=seed;
+    vec3 grainField=base;
+    float footprint=hit.localFootprint;
+    if(pigment.y<1.0)
+        grainField=macroRefineAlbedo(base,hit.localMetric,vec2(footprint,0.0),
+            vec2(0.0,footprint),vec4(1.0,1.0,metric.z,metric.w),detail,localKeys);
+    float mono=macroHash(seed,ivec2(0),0u);
+    vec3 tint=mix(vec3(mono),vec3(macroHash(seed,ivec2(0),1u),
+        macroHash(seed,ivec2(0),2u),macroHash(seed,ivec2(0),3u)),detail.y);
+    vec3 grainTint=base+min(base,vec3(1.0)-base)*tint*detail.x;
+    return mix(chart,mix(grainField,grainTint,pigment.y),pigment.x*hit.visibility);
+}
 )GLSL";
 inline constexpr const char* kAnalyticMsl=R"MSL(
 struct MacroRayHit {
@@ -113,6 +151,9 @@ struct MacroRayHit {
     float2 uv;
     float depth;
     bool hit;
+    int2 grainCell;
+    float2 localMetric;
+    float localFootprint, visibility;
 };
 float macroRandom(uint seed,int2 cell,uint channel) {
     uint h=macroMix32(seed^macroMix32(uint(cell.x))^
@@ -125,6 +166,8 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float4 shape,float4 view) {
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
+    result.grainCell=int2(0);result.localMetric=float2(0.0f);
+    result.localFootprint=0.0f;result.visibility=0.0f;
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
        !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
        !macroFinite2(ux)||!macroFinite2(uy))return result;
@@ -165,6 +208,9 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     int2 origin=int2(floored);
     float best=0.0f;
     float3 bestN=float3(0.0f,0.0f,1.0f);
+    int2 bestCell=int2(0);
+    float2 bestLocal=float2(0.0f);
+    float bestFootprint=0.0f;
     for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
         int2 c=origin+int2(x,y);
         if(shape.y<1.0f&&macroRandom(keys.x,c,0u)>=shape.y)continue;
@@ -180,9 +226,13 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
         if(disc<0.0f||a<=0.0f)continue;
         float t=(-b+sqrt(disc))/a;
         if(!(t>best&&t<maxRay))continue;
-        float3 n=normalize((q+d*t)/radii);
+        float3 l=q+d*t;
+        float3 n=normalize(l/radii);
         if(!macroFinite3(n)||n.z<0.0f)continue;
         best=t;bestN=normalize(mix(float3(0.0f,0.0f,1.0f),n,fade));
+        bestCell=c;
+        bestLocal=l.xy*radii.xy*grain.x;
+        bestFootprint=fp*grain.x/max(0.05f,dot(n,dir));
     }
     if(best<=0.0f)return result;
     float3 offset=toward*(best*grain.x);
@@ -197,6 +247,8 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     result.normal=normalize(U*bestN.x+V*bestN.y+N*bestN.z);
     result.uv=uv+float2(dot(offset,U),dot(offset,V))/metric.xy;
     result.depth=depth;result.hit=true;
+    result.grainCell=bestCell;result.localMetric=bestLocal;
+    result.localFootprint=bestFootprint;result.visibility=fade;
     return result;
 }
 // Rotate the existing normal-map result from the source normal's frame
@@ -206,6 +258,30 @@ float3 macroRotateNormal(float3 mapped,float3 source,float3 grainNormal) {
     float3 k=cross(source,grainNormal);
     return normalize(mapped+cross(k,mapped)+cross(k,cross(k,mapped))/
         max(1.0f+dot(source,grainNormal),0.01f));
+}
+// Stable grain-local pigment and finer field. The footprint is computed
+// from the source chart and the actual grain normal, not differences of
+// adjacent pixels that may have hit different grains.
+float3 macroGrainAlbedo(float3 base,MacroRayHit hit,float2 du,float2 dv,
+    float4 metric,float4 detail,uint4 keys,float4 pigment) {
+    float3 chart=macroRefineAlbedo(base,hit.uv,du,dv,metric,detail,keys);
+    if(!hit.hit||detail.x<=0.0f||pigment.x<=0.0f||!macroFinite3(base)||
+       min(base.x,min(base.y,base.z))<0.0f||
+       max(base.x,max(base.y,base.z))>1.0f||
+       !macroFinite2(hit.localMetric))return chart;
+    uint seed=macroMix32(keys.x^macroMix32(uint(hit.grainCell.x))^
+        macroMix32(uint(hit.grainCell.y)^0xa942d51bu)^macroMix32(0x6d696372u));
+    uint4 localKeys=keys;localKeys.x=seed;
+    float3 grainField=base;
+    float footprint=hit.localFootprint;
+    if(pigment.y<1.0f)
+        grainField=macroRefineAlbedo(base,hit.localMetric,float2(footprint,0.0f),
+            float2(0.0f,footprint),float4(1.0f,1.0f,metric.z,metric.w),detail,localKeys);
+    float mono=macroHash(seed,int2(0),0u);
+    float3 tint=mix(float3(mono),float3(macroHash(seed,int2(0),1u),
+        macroHash(seed,int2(0),2u),macroHash(seed,int2(0),3u)),detail.y);
+    float3 grainTint=base+min(base,float3(1.0f)-base)*tint*detail.x;
+    return mix(chart,mix(grainField,grainTint,pigment.y),pigment.x*hit.visibility);
 }
 )MSL";
 
@@ -267,9 +343,9 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     std::string g=fs,m=msl;
     if(!injectAppearanceShaders(g,m))return false;
     if(!replaceAppearanceAnchor(g,"uvec4 macro_keys; };",
-           "uvec4 macro_keys; vec4 macro_grain; vec4 macro_shape; vec4 macro_view; };")||
+           "uvec4 macro_keys; vec4 macro_grain; vec4 macro_shape; vec4 macro_view; vec4 macro_pigment; };")||
        !replaceAppearanceAnchor(m,"uint4 keys; };",
-           "uint4 keys; float4 grain,shape,view; };")||
+           "uint4 keys; float4 grain,shape,view,pigment; };")||
        !replaceAppearanceAnchor(g,"void main() {",std::string(kAnalyticGlsl)+"\nvoid main() {\n    gl_FragDepth = gl_FragCoord.z;")||
        !replaceAppearanceAnchor(m,"fragment float4 fs_main(",std::string(kAnalyticMsl)+"\nfragment float4 fs_main("))return false;
     // Evaluate source derivatives BEFORE substituting the hit UV/position.
@@ -292,6 +368,14 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
         macroAppearance.grain,macroAppearance.shape,macroAppearance.view);
     macroDepth = macroHit.depth;
 )MSL");
+    // The ordinary chart field remains the miss/far fallback; a valid
+    // granular hit evaluates its independent material-space pigment.
+    if(!replaceAppearanceAnchor(g,
+        "base.rgb = macroRefineAlbedo(base.rgb,macroHit.uv,dFdx(macroHit.uv),dFdy(macroHit.uv),macro_metric,macro_detail,macro_keys);",
+        "base.rgb = macroGrainAlbedo(base.rgb,macroHit,dFdx(macroHit.uv),dFdy(macroHit.uv),macro_metric,macro_detail,macro_keys,macro_pigment);")||
+       !replaceAppearanceAnchor(m,
+        "base.rgb = macroRefineAlbedo(base.rgb,macroHit.uv,dfdx(macroHit.uv),dfdy(macroHit.uv),macroAppearance.metric,macroAppearance.detail,macroAppearance.keys);",
+        "base.rgb = macroGrainAlbedo(base.rgb,macroHit,dfdx(macroHit.uv),dfdy(macroHit.uv),macroAppearance.metric,macroAppearance.detail,macroAppearance.keys,macroAppearance.pigment);"))return false;
     // The original normal-map evaluation remains intact. Move it onto the
     // analytic normal only for front faces; base misses are identity.
     if(!replaceAppearanceAnchor(g,"    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;",
