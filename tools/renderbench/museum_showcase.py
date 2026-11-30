@@ -1239,7 +1239,9 @@ def reflection_probes(halls):
 
 
 def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra_models=(), mirrors=()):
-    sun = [0.16, 1.0, 0.1]
+    # ~49 degrees (was ~79): a near-overhead sun lit the forest and the ranges flat (owner 2026-11-30: "the forest
+    # looks like a picture with no volume or shadows"); crowns, slopes and the oculus beam now model.
+    sun = [0.55, 0.75, 0.37]
     r = {
         "id": "aiverse-museum-v1",
         "model": "museum.gltf",
