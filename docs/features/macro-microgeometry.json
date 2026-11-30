@@ -13,7 +13,7 @@
     "docs/handoffs/macro-stage03-detail-levels-2026-11-30.md",
     "docs/handoffs/macro-stage04-normal-material-2026-11-30.md",
     "docs/handoffs/macro-stage05-scene-surface-2026-11-30.md",
-    "docs/handoffs/macro-stage06-render-model-2026-11-30.md",
+    "docs/handoffs/macro-stage06-meshless-points-2026-11-30.md",
     "docs/macro.md",
     "engine/render/Macro.cpp",
     "engine/render/Macro.h",
@@ -21,21 +21,19 @@
     "engine/render/MacroMaterialBlock.h",
     "engine/render/MacroNormal.cpp",
     "engine/render/MacroNormal.h",
-    "engine/render/MacroRenderModel.cpp",
-    "engine/render/MacroRenderModel.h",
     "engine/render/MacroSurface.cpp",
     "engine/render/MacroSurface.h",
+    "engine/render/MacroVirtualPoints.cpp",
+    "engine/render/MacroVirtualPoints.h",
     "engine/render/Model.h",
     "engine/render/ModelGltf.cpp",
     "engine/render/ModelMerge.cpp",
-    "engine/render/Renderer3D.h",
-    "engine/render/Renderer3DModels.cpp",
     "skills/catalog.json",
     "skills/visuals/aiverse-macro/SKILL.md",
     "tests/render/macro.cpp",
     "tests/render/macro_material.cpp",
-    "tests/render/macro_render_model.cpp",
     "tests/render/macro_scene.cpp",
+    "tests/render/macro_virtual_points.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -47,7 +45,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 06: opt-in whole-quad Macro3 PBR replacement, CPU preparation and explicit GPU model ownership in progress. No production parity yet.",
+      "note": "Owner requires meshless microgeometry, including extreme close-ups. Indexed replacement withdrawn. Analytic relief cells and virtual grain surface point hierarchy in progress; no production GPU path.",
       "evidence": []
     },
     "architecture": {
@@ -57,7 +55,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "planScene, configureReliefPatch, buildReliefMesh, buildGranularRegion and SurfaceUv reference API committed; native compile verification pending.",
+      "note": "Meshless analytic tier and bounded relief cells replace indexed reference output. Virtual point API pending verification.",
       "evidence": []
     },
     "skill": {
