@@ -422,7 +422,7 @@ void main() {
             float h = fract(sin(cell * 12.9898 + floor(along + fract(sin(cell) * 43.7) * 3.0) * 78.233) * 43758.5453);
             float fw = max(fwidth(across), 1e-4);
             float strand = 1.0 - smoothstep(0.35, 0.35 + fw, abs(fract(across) - 0.5));
-            cover = mix(strand * step(0.22, h), 0.55, smoothstep(0.5, 1.5, fw));
+            cover = mix(strand * step(0.22, h), 0.3, smoothstep(0.35, 1.0, fw));   // far: below the cutoff, i.e. a translucent fringe
         }
         base.a *= cover;
     }
@@ -1268,7 +1268,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
             float h = fract(sin(cell * 12.9898f + floor(along + fract(sin(cell) * 43.7f) * 3.0f) * 78.233f) * 43758.5453f);
             float fw = max(fwidth(across), 1e-4f);
             float strand = 1.0f - smoothstep(0.35f, 0.35f + fw, abs(fract(across) - 0.5f));
-            cover = mix(strand * step(0.22f, h), 0.55f, smoothstep(0.5f, 1.5f, fw));
+            cover = mix(strand * step(0.22f, h), 0.3f, smoothstep(0.35f, 1.0f, fw));
         }
         base.a *= cover;
     }

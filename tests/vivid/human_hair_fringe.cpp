@@ -118,6 +118,7 @@ void mouth() {
     const int n = occludeHumanMouth(m, [](const render::Material& x) { return x.name.find("teeth") != std::string::npos; });
     req(n == 4, "teeth vertices occluded");
     const auto ao = [&](int i) { return float(m.vertices[std::size_t(i)].color >> 24) / 255.0f; };
+    req((m.vertices[7].color & 0xffu) < (m.vertices[4].color & 0xffu), "direct light darkened toward the back");
     req(ao(4) > 0.5f && ao(4) < 0.6f && ao(7) < ao(5) && ao(7) < 0.3f, "cavity occlusion: front shaded, back dark");
     req(m.vertices[0].color == 0xffffffffu, "skin vertices untouched");
     const auto& t = m.materials[1];

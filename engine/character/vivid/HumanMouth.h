@@ -54,12 +54,15 @@ inline int occludeHumanMouth(render::Model& m, const std::function<bool(const re
             const float t = std::clamp(1.0f - behind, 0.0f, 1.0f);
             const float ao = s.backOcclusion + (s.frontOcclusion - s.backOcclusion) * t * t;
             const auto a = std::uint32_t(std::lround(std::clamp(ao, 0.0f, 1.0f) * 255.0f));
-            m.vertices[v].color = 0x00ffffffu | (a << 24);
+            // RGB darkens the direct light too (point lights reach no further into the mouth than the sky);
+            // alpha (vertexOcclusion) darkens ambient and indirect.
+            const auto g = std::uint32_t(std::lround(std::sqrt(std::clamp(ao, 0.0f, 1.0f)) * 255.0f));
+            m.vertices[v].color = g | (g << 8) | (g << 16) | (a << 24);
         }
     for (int i : materials) {
         auto& mat = m.materials[std::size_t(i)];
         mat.vertexOcclusion = true;
-        mat.vertexColors = true;   // RGB stays white; alpha is occlusion
+        mat.vertexColors = true;   // RGB: sqrt(occlusion) on all light, alpha: occlusion of ambient
         mat.baseColor = {mat.baseColor.x * s.ivory.x, mat.baseColor.y * s.ivory.y, mat.baseColor.z * s.ivory.z, mat.baseColor.w};
         mat.roughness = std::max(mat.roughness, s.minRoughness);
     }
