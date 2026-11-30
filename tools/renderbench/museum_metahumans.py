@@ -17,6 +17,11 @@ to the head) and gets manifest.json + appearance.json beside model.glb. The sour
 github.com/creategamecharacters/metahuman-to-glb, SHA-256 per file; cached in <out>/maps). Without them the
 GLB is only decoded (tools/vivid-dna-import/decompress_draco.cjs) and VIVID's runtime fallbacks apply.
 
+Optional outfit overlay: <incoming>/<name>/outfit/mh_materials_outfit.json + outfit/textures/ (the outfit's own
+UE source maps, exported read-only with tools/renderbench/ue_export_outfit.py). Its cloth specs replace the
+companion specs of the same material_name, so the package step rebuilds those colour maps from the clean source
+masks instead of the exported glTF colour map (whose smeared island padding shows as spikes).
+
 Decoding / baking need node and, in --tooling (default <out>/tooling), @gltf-transform/core@4.2.1,
 @gltf-transform/extensions@4.2.1, draco3dgltf@1.5.7 and sharp@0.34.5; --install-tooling runs npm for exactly
 those pins.
@@ -102,6 +107,40 @@ def fetch_maps(name, cache):
     return root
 
 
+def merge_outfit(folder, spec, maps, work):
+    """Companion spec + optional outfit overlay (see module doc) -> (spec, maps) for the package step.
+    Unchanged inputs when the character has no overlay."""
+    overlay = folder / "outfit" / "mh_materials_outfit.json"
+    if not overlay.is_file():
+        return spec, maps
+    base, extra = json.loads(spec.read_text()), json.loads(overlay.read_text())
+    names = {m["material_name"] for m in extra["materials"]}
+    base["materials"] = [m for m in base["materials"] if m["material_name"] not in names] + extra["materials"]
+    merged = work / "maps"
+    if merged.exists():
+        shutil.rmtree(merged)
+    (merged / "textures").mkdir(parents=True)
+    for src_dir in (Path(maps) / "textures", folder / "outfit" / "textures"):
+        for f in src_dir.glob("*.png"):
+            dst = merged / "textures" / f.name
+            dst.unlink(missing_ok=True)
+            try:
+                os.link(f, dst)
+            except OSError:
+                shutil.copy2(f, dst)
+    merged_spec = work / "mh_materials.merged.json"
+    merged_spec.write_text(json.dumps(base, indent=1))
+    print(f"metahumans: {folder.name}: outfit overlay, {len(names)} material(s) from {overlay}")
+    return merged_spec, merged
+
+
+def newest(folder, src):
+    """Newest mtime of the inputs that decide a package (source model and an optional outfit overlay)."""
+    overlay = folder / "outfit"
+    times = [src.stat().st_mtime] + [f.stat().st_mtime for f in overlay.rglob("*") if f.is_file()] if overlay.is_dir() else [src.stat().st_mtime]
+    return max(times)
+
+
 def bake_package(src, materials, maps, dst_dir, tooling):
     """Studio's package step (package_metahuman.cjs) of src into dst_dir: model.glb + manifest/appearance/
     provenance. Replaces those files atomically; returns the provenance."""
@@ -152,7 +191,7 @@ def main():
             maps = folder if (folder / "textures").is_dir() else None
             if maps is None and a.fetch_maps and spec.is_file():
                 maps = fetch_maps(name, out / "maps")
-            baked = (dst_dir / "manifest.json").is_file() and dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime
+            baked = (dst_dir / "manifest.json").is_file() and dst.exists() and dst.stat().st_mtime >= newest(folder, src)
             if maps is not None and spec.is_file() and src.suffix == ".glb" and not baked:
                 if not shutil.which("node"):
                     raise RuntimeError("node is not installed (needed for the package step: brew install node)")
@@ -160,7 +199,8 @@ def main():
                     if not a.install_tooling:
                         raise RuntimeError(f"packages missing in {tooling}: run with --install-tooling")
                     install_tooling(tooling)
-                prov = bake_package(src, spec, maps, dst_dir, tooling)
+                bake_spec, bake_maps = merge_outfit(folder, spec, maps, out / "maps" / (name + ".merged"))
+                prov = bake_package(src, bake_spec, bake_maps, dst_dir, tooling)
                 print(f"metahumans: {name}: baked {len(prov['bakedMaterials'])} material steps, "
                       f"{len(prov['groomBindings'])} groom bindings (Studio package step) -> {dst}")
                 baked = True

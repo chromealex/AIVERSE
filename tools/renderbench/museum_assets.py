@@ -29,7 +29,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from museum_metahumans import gltf_json, fetch_maps, bake_package, install_tooling, tooling_ready  # noqa: E402
+from museum_metahumans import gltf_json, fetch_maps, bake_package, install_tooling, tooling_ready, merge_outfit  # noqa: E402
 
 WEAPON_FILES = ("fps_pistol_animations.glb", "t77_handgun.glb", "akm.glb")
 # Pinned content of museum-metahumans.zip (decoded packages from KINGSTON material-showcase/metahumans,
@@ -128,7 +128,9 @@ def metahumans(folder):
                     raw = d / "model.raw.glb"
                     model.replace(raw)
                     try:
-                        prov = bake_package(raw, spec, maps, d, tooling)
+                        # <name>/outfit/ (optional): the outfit's own UE source maps (museum_metahumans.py doc)
+                        bake_spec, bake_maps = merge_outfit(d, spec, maps, Path(tempfile.gettempdir()) / "aiverse-metahuman-maps" / (d.name.lower() + ".merged"))
+                        prov = bake_package(raw, bake_spec, bake_maps, d, tooling)
                         raw.unlink()
                         print(f"assets: metahumans/{d.name}: baked {len(prov['bakedMaterials'])} material steps", file=sys.stderr)
                     except Exception:
