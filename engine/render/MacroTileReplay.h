@@ -5,6 +5,7 @@
 // full-viewport metadata image and no readback.
 #include "MacroGpuScreen.h"
 #include "MacroScreenDemand.h"
+#include "MacroSelectedCommands.h"
 
 namespace aiverse::render::macro {
 
@@ -141,6 +142,29 @@ bool replayMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,const Screen
     return evaluator.dispatchTileCapture(dev,grid,tile,key,base,candidate,r.samples,computeBudget,captured)&&
         evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,captured,r.pixels,computeBudget,resolved)&&
         evaluator.dispatchTileComposition(dev,grid,tile,target,resolved,computeBudget);
+}
+
+// Exact selected-geometry producer. The renderer's sealed inventory must
+// include all opaque sources; the existing renderer callback supplies
+// that span. A complete inventory can still contain unsupported ICB
+// commands; preflight rejects them before opening any scratch passes.
+// Bind selects the phase-specific PBR/metadata pipeline and single-source
+// state; the helper submits the original selected geometry itself.
+template<class Bind>
+bool replaySelectedMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,
+        const ScreenGrid& grid,const ScreenTile& tile,const TileCaptureKey& key,
+        gfx::TextureHandle sceneColor,gfx::TextureHandle sceneDepth,
+        const TileReplayResources& resources,const float (&baseClear)[4],
+        TileReplayBudget& rasterBudget,GpuScreenBudget& computeBudget,
+        SelectedOpaqueReplayBudget& drawBudget,
+        std::span<const SelectedOpaqueCommand> commands,Bind&& bind) {
+    uint64_t cost=0;
+    if(!selectedOpaqueReplayCost(dev,commands,cost)||cost>drawBudget.remainingDraws/3u)return false;
+    return replayMacroTile(dev,evaluator,grid,tile,key,sceneColor,sceneDepth,resources,baseClear,
+        rasterBudget,computeBudget,[&](gfx::Device& device,const TileReplayContext& ctx){
+            return replaySelectedOpaqueCommands(device,commands,drawBudget,
+                [&](gfx::Device& d,const SelectedOpaqueCommand& cmd){return bind(d,ctx,cmd);});
+        });
 }
 
 } // namespace aiverse::render::macro
