@@ -27,4 +27,13 @@ struct AppearanceResult {
 bool evaluateAppearance(const MaterialProfile& profile,const AppearanceSample& sample,
                         AppearanceResult& out);
 
+struct AnalyticHit;
+
+// Chart appearance is blended toward grain-specific pigment and a local
+// multiband field only on a valid Macro3 hit. Both fields share the master
+// strength and use the same material albedo reference. evaluatedBands is the
+// total count across the chart and (if evaluated) grain-local fields.
+bool evaluateGrainAppearance(const MaterialProfile& profile,const AppearanceSample& sample,
+                             const AnalyticHit& hit,AppearanceResult& out);
+
 } // namespace aiverse::render::macro
