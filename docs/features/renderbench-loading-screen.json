@@ -11,6 +11,9 @@
     "apps/renderbench/SceneAssets.h",
     "apps/renderbench/VividHumans.h",
     "apps/renderbench/main.cpp",
+    "demos/museum/README.md",
+    "docs/agent-handoffs/renderbench-loading-screen-initial.md",
+    "docs/handoffs/museum-splash-2026-11-30.md",
     "engine/splash/SplashBoot.cpp",
     "engine/splash/SplashBoot.h",
     "tests/splash/boot_steps.cpp",
@@ -25,8 +28,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stage 1 code at museum/splash; Mac build/run queued (splash-1), not yet verified.",
+      "evidence": [
+        "docs/handoffs/museum-splash-2026-11-30.md"
+      ]
     },
     "architecture": {
       "status": "not_run",
