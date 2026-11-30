@@ -9,7 +9,6 @@
 namespace aiverse::render::macro {
 namespace {
 
-PointD3 add(PointD3 a,PointD3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 PointD3 sub(PointD3 a,PointD3 b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 PointD3 mul(PointD3 a,double s){return {a.x*s,a.y*s,a.z*s};}
 double dotD(PointD3 a,PointD3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
