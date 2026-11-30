@@ -222,7 +222,7 @@ GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
     if(!current.epoch||current!=window.stamp)return reject(GeometryClipmapRouteReason::StaleHeight);
     const auto& p=window.plan;
     validateGeometryClipmapHeightPlan(p,kGeometryClipmapLimitCm);
-    const auto& tr=settings.transition;
+    auto tr=settings.transition;
     if(!std::isfinite(tr.morphCells)||tr.morphCells<0||tr.morphCells>float(p.quarterCells-1)||
        tr.maxHeightDeltaCm<0||tr.maxHeightDeltaCm>100000||!tr.maxTransitionTriangles||
        tr.maxTransitionTriangles>262144)throw std::invalid_argument("GeometryClipmap transition settings");
@@ -308,6 +308,18 @@ GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
             }
         }
     }
+    // Transition vertices are currently evaluated on the CPU. Keep their
+    // adjoining lattice vertices at the exact atlas height, rather than
+    // relying on bit-identical CPU/GPU floating point morph arithmetic.
+    // The pinned spatial morph remains available for compatible masks.
+    for(const auto& [key,c]:candidates) {
+        (void)key;
+        if(c.selected&&std::any_of(c.corrections.begin(),c.corrections.end(),
+                                  [](auto profile){return !profile.empty();})) {
+            tr.morphCells=0.f;break;
+        }
+    }
+    out.morphCells=tr.morphCells;
     // Cache canonical vertex heights; morphed bounds include rounding margin.
     const size_t vertexCount=size_t(4*p.quarterCells+1)*(4*p.quarterCells+1);
     struct LevelHeights {std::vector<int32_t> values;std::vector<float> morphed;std::vector<uint8_t> valid;};
