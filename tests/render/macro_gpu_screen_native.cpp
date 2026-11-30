@@ -307,7 +307,7 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
             changed+=uint32_t(write);
         }
         assert(changed==(pixels+3u)/4u);
-        std::printf("[macro-gpu] PASS guarded HDR composition: %u changed, %u preserved\\n",changed,65u*67u-changed);
+        std::printf("[macro-gpu] PASS guarded HDR composition: %u changed, %u preserved\n",changed,65u*67u-changed);
     }
     assert(dev.waitForResourceIdle());for(auto t:textures)dev.destroyTexture(t);
     if(compose){dev.destroyTexture(scene);dev.destroyTexture(nativeMeta);}
