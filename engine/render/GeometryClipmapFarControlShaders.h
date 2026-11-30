@@ -9,11 +9,6 @@ layout(std140) uniform U4 {
     ivec4 u_farWindows[24];
     ivec4 u_farRange;
 };
-ivec2 terrainFarFloorDiv(ivec2 a,int b) {
-    ivec2 q=a/b,r=a%b;
-    return q-ivec2(r.x<0?1:0,r.y<0?1:0);
-}
-ivec2 terrainFarMod(ivec2 a,int b) {return ((a%b)+b)%b;}
 uint terrainControlReadFar(highp sampler2D nearMap,highp sampler2D farMap,
         ivec2 cell,ivec2 origin,int side,uint outsideWord) {
     ivec2 delta=cell-origin;
@@ -24,11 +19,11 @@ uint terrainControlReadFar(highp sampler2D nearMap,highp sampler2D farMap,
     for(int i=0;i<24;++i) {
         if(i>=u_farRange.x)break;
         ivec4 w=u_farWindows[i];
-        ivec2 coarse=terrainFarFloorDiv(cell,w.z);
-        ivec2 page=terrainFarFloorDiv(coarse,32);
+        ivec2 coarse=terrainControlCellFloorDiv(cell,w.z);
+        ivec2 page=terrainControlCellFloorDiv(coarse,32);
         ivec2 rel=page-w.xy;
         if(any(lessThan(rel,ivec2(0)))||any(greaterThanEqual(rel,ivec2(4))))continue;
-        ivec2 texel=terrainFarMod(page,4)*32+terrainFarMod(coarse,32)+ivec2(0,w.w);
+        ivec2 texel=terrainControlCellMod(page,4)*32+terrainControlCellMod(coarse,32)+ivec2(0,w.w);
         return terrainControlWord(texelFetch(farMap,texel,0));
     }
     return outsideWord;
@@ -39,11 +34,6 @@ struct U4 {
     int4 farWindows[24];
     int4 farRange;
 };
-static int2 terrainFarFloorDiv(int2 a,int b) {
-    int2 q=a/b,r=a%b;
-    return q-int2(r.x<0?1:0,r.y<0?1:0);
-}
-static int2 terrainFarMod(int2 a,int b){return ((a%b)+b)%b;}
 static uint terrainControlReadFar(texture2d<float,access::read> nearMap,
         texture2d<float,access::read> farMap,int2 cell,int2 origin,int side,uint outsideWord,
         constant U4& farControl) {
@@ -55,11 +45,11 @@ static uint terrainControlReadFar(texture2d<float,access::read> nearMap,
     for(int i=0;i<24;++i) {
         if(i>=farControl.farRange.x)break;
         int4 w=farControl.farWindows[i];
-        int2 coarse=terrainFarFloorDiv(cell,w.z);
-        int2 page=terrainFarFloorDiv(coarse,32);
+        int2 coarse=terrainControlCellFloorDiv(cell,w.z);
+        int2 page=terrainControlCellFloorDiv(coarse,32);
         int2 rel=page-w.xy;
         if(any(rel<int2(0))||any(rel>=int2(4)))continue;
-        int2 texel=terrainFarMod(page,4)*32+terrainFarMod(coarse,32)+int2(0,w.w);
+        int2 texel=terrainControlCellMod(page,4)*32+terrainControlCellMod(coarse,32)+int2(0,w.w);
         return terrainControlWord(farMap.read(uint2(texel),0));
     }
     return outsideWord;
