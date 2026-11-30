@@ -59,17 +59,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 08A: material-space procedural colour reference added to scope; screen-point visibility/resolve and GPU appearance integration still pending.",
+      "note": "Stage 08A authored multiscale colour profile/import and deterministic band-limited CPU albedo reference committed. GPU appearance and live Renderer3D point visibility/resolve pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Meshless screen-density-driven path; existing LOD/STRATA and materials remain canonical. GPU evaluator owns one pipeline, not meshes or full-frame point buffers. Borrowed visibility/point storage must remain live through GPU completion.",
+      "note": "Meshless points sample existing unlit linear material, then add stable metric procedural detail beyond source texel resolution. Never use shaded screen colour as albedo or camera/pixel-dependent random keys.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "MacroGpuScreen.h exposes 96-byte surface and 80-byte point records, GpuScreenEvaluator, CPU oracle, explicit device/fence/budget contracts. Compile verification pending.",
+      "note": "AppearanceProfile and evaluateAppearance CPU oracle use stable material/domain seed, canonical metric coordinates, projected footprint, mask and detail tier. Native compilation and shader parity pending.",
       "evidence": []
     },
     "skill": {
@@ -94,7 +94,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Versioned glTF/GLB material extras imported; general material JSON, shared profile assets, save/export and Studio round trip pending.",
+      "note": "glTF/GLB version 1 material extras support optional appearance profile. General material JSON, shared presets and export/Studio round trip pending.",
       "evidence": []
     },
     "graphs": {
@@ -129,17 +129,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CPU/recording-RHI and opt-in native Metal/Vulkan compute readback parity fixture sources committed; no executable tests run.",
+      "note": "Added macro_appearance test source for determinism, scale/footprint fading, continuity, precision, bounded colour and statistical mean; material parser fixture extended. No tests run.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 07 and 07B source, CMake and native fixture handoffs; no acceptance claim.",
+      "note": "Stage 08A handoff records source and limitations; no acceptance claim.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Stage 07 compute ABI, storage arithmetic, limits and remaining live renderer gates documented.",
+      "note": "Stage 08A colour frequency/refinement contract documented; default off, procedural field is synthetic, not true recovered microstructure.",
       "evidence": []
     },
     "publishing": {
