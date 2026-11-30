@@ -26,6 +26,8 @@ public:
     uint64_t fence=17;
     bool allowBegin=true,allowDispatch=true,allowIdle=true,open=false;
     GpuScreenParams params{};
+    GpuScreenResolveParams resolveParams{};
+    bool resolving=false;
     gfx::BufferHandle bindings[2]{};
     const gfx::DeviceInfo& info() const override{return meta;}
     const std::string& lastError() const override{return error;}
@@ -55,10 +57,12 @@ public:
         assert(open&&slot>=0&&slot<2&&buffers.count(h.id));bindings[slot]=h;
     }
     void setComputeUniforms(const void* bytes,size_t size)override{
-        assert(open&&size==sizeof(params));std::memcpy(&params,bytes,size);
+        assert(open&&(size==sizeof(params)||size==sizeof(resolveParams)));
+        resolving=size==sizeof(resolveParams);
+        if(resolving)std::memcpy(&resolveParams,bytes,size);else std::memcpy(&params,bytes,size);
     }
     bool dispatchChecked(uint32_t x,uint32_t y=1)override{
-        assert(open&&x==params.count&&y==1&&bindings[0].valid()&&bindings[1].valid());
+        assert(open&&x==(resolving?resolveParams.pixelCount:params.count)&&y==1&&bindings[0].valid()&&bindings[1].valid());
         ++dispatches;return allowDispatch;
     }
     void endCompute()override{assert(open);open=false;++ended;}
@@ -118,6 +122,42 @@ void recording(gfx::Backend backend){
     assert(dev.buffers.size()==2); // borrowed buffers were not destroyed
     dev.destroyBuffer(src);dev.destroyBuffer(dst);
 }
+void recordingResolve(gfx::Backend backend){
+    RecordingDevice dev;dev.meta.backend=backend;
+    RenderDeviceLifetime life(dev);
+    GpuScreenEvaluator evaluator;
+    assert(evaluator.initResolve(dev,life.lease())&&evaluator.initResolve(dev,life.lease()));
+    assert(evaluator.init(dev,life.lease())&&dev.created==2);
+    RenderDeviceLifetime wrongEpoch(dev);
+    assert(!evaluator.initResolve(dev,wrongEpoch.lease())&&!evaluator.init(dev,wrongEpoch.lease()));
+    ScreenConfig config;config.width=5;config.height=3;
+    ScreenGrid grid;assert(makeScreenGrid(config,grid));
+    gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;
+    desc.size=8*sizeof(ScreenResolveSample);const auto src=dev.createBuffer(desc);
+    desc.size=2*sizeof(ScreenResolvedPixel);const auto dst=dev.createBuffer(desc);
+    GpuScreenBudget budget{16,3};GpuScreenResolveSubmission submitted;
+    assert(evaluator.dispatchResolve(dev,grid,13,2,src,dst,budget,submitted));
+    assert(submitted.valid()&&submitted.firstPixel==13&&submitted.pixelCount==2&&submitted.samplesPerPixel==4);
+    assert(submitted.pixels==dst&&submitted.fence==17&&budget.remainingSamples==8&&budget.remainingDispatches==2);
+    assert(dev.resolving&&dev.resolveParams.firstPixel==13&&dev.resolveParams.pixelCount==2&&dev.ended==1);
+    assert(!evaluator.dispatchResolve(dev,grid,14,2,src,dst,budget,submitted));
+    assert(!evaluator.dispatchResolve(dev,grid,0,2,src,src,budget,submitted));
+    assert(!evaluator.dispatchResolve(dev,grid,0,3,src,dst,budget,submitted));
+    GpuScreenBudget insufficient{3,1};
+    assert(!evaluator.dispatchResolve(dev,grid,0,1,src,dst,insufficient,submitted));
+    dev.fence=0;assert(!evaluator.dispatchResolve(dev,grid,0,1,src,dst,budget,submitted));
+    assert(budget.remainingSamples==8&&budget.remainingDispatches==2);
+    dev.fence=18;dev.allowBegin=false;
+    assert(!evaluator.dispatchResolve(dev,grid,0,1,src,dst,budget,submitted));
+    assert(budget.remainingSamples==4&&budget.remainingDispatches==1&&dev.ended==1);
+    dev.allowBegin=true;dev.allowDispatch=false;
+    assert(!evaluator.dispatchResolve(dev,grid,0,1,src,dst,budget,submitted));
+    assert(!budget.remainingSamples&&!budget.remainingDispatches&&dev.ended==2&&submitted.fence==17);
+    dev.allowIdle=false;assert(!evaluator.shutdown(dev)&&dev.destroyed==0);
+    dev.allowIdle=true;assert(evaluator.shutdown(dev)&&dev.destroyed==2);
+    assert(dev.buffers.size()==2);
+    dev.destroyBuffer(src);dev.destroyBuffer(dst);
+}
 } // namespace
 
 int main(){
@@ -152,6 +192,15 @@ int main(){
     assert(!makeGpuScreenParams(grid,mat4::identity(),grid.sampleCount-1,2,params));
     assert(!makeGpuScreenParams(grid,mat4::identity(),0,maxGpuScreenBatchSamples+1,params));
 
+    GpuScreenResolveParams resolve;
+    const uint64_t pixelCount=uint64_t(grid.width)*grid.height;
+    assert(makeGpuScreenResolveParams(grid,pixelCount-1,1,resolve)&&resolve.samplesPerPixel==16);
+    assert(!makeGpuScreenResolveParams(grid,pixelCount-1,2,resolve)&&resolve.pixelCount==1);
+    assert(makeGpuScreenResolveParams(grid,0,maxGpuScreenBatchSamples/16,resolve));
+    assert(!makeGpuScreenResolveParams(grid,0,maxGpuScreenBatchSamples/16+1,resolve));
+    config={};config.width=5;config.height=3;config.detail=DetailLevel::Macro1;
+    assert(makeScreenGrid(config,grid)&&!makeGpuScreenResolveParams(grid,0,1,resolve));
     recording(gfx::Backend::Metal);recording(gfx::Backend::Vulkan);
+    recordingResolve(gfx::Backend::Metal);recordingResolve(gfx::Backend::Vulkan);
     return 0;
 }
