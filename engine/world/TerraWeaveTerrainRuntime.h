@@ -397,6 +397,41 @@ public:
         grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
     }
 
+    // Read-only validation for the opt-in geometry clipmap diagnostic host.
+    // Collision, physics pinning, patch listeners and grass are unchanged.
+    // Never hide a pending/stale, cave-cut, coarse/flat or missing tile.
+    bool canSuppressClipmapPresentation(std::span<const world::Cell> cells,
+                                        uint64_t revision)const {
+        if(cells.empty()||revision!=earth_.revision()||surfaceEpoch_||
+           !surfaceGroupReady()||!pending_.empty()||!deferred_.empty()||
+           !std::is_sorted(cells.begin(),cells.end())||
+           std::adjacent_find(cells.begin(),cells.end())!=cells.end())
+            return false;
+        for(const auto& cell:cells) {
+            const auto it=residents_.find(cell);
+            if(it==residents_.end()||cell.y!=0||!it->second.resident()||
+               it->second.surfaceEpoch()||!it->second.surfaceHoles().empty()||
+               it->second.visualResolution()<=2||it->second.revision()!=revision)
+                return false;
+        }
+        return true;
+    }
+
+    // Only the hybrid diagnostic bridge may call this after obtaining a
+    // complete per-view clipmap certificate and registering its draw.
+    // Deliberately throws on a stale certificate rather than creating a
+    // second terrain draw. Call at the same owner-thread scene barrier.
+    void drawClipmapFallback(render::Renderer3D& renderer,
+              TerrainPatchRenderOriginCm origin,
+              std::span<const world::Cell> suppressed,uint64_t revision)const {
+        if(!canSuppressClipmapPresentation(suppressed,revision))
+            throw std::logic_error("TerraWeave stale clipmap presentation selection");
+        for(const auto& [cell,patch]:residents_)
+            if(!std::binary_search(suppressed.begin(),suppressed.end(),cell))
+                patch.submit(renderer,origin);
+        grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
+    }
+
     // Refresh the EXISTING nav::Mesh only where newly published collision
     // tiles differ. The caller owns the walkability/water/obstacle snapshot
     // used by EarthworksNavSource. We intentionally DO NOT consume dirty
