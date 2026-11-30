@@ -21,7 +21,7 @@ public:
     static constexpr uint32_t blockCells=2;
     explicit GeometryClipmapBlockTemplates(uint32_t q):q_(q) {
         const GeometryClipmapTemplates original(q);
-        const uint32_t m=4*q,n=m+1,b=m/blockCells;
+        const uint32_t m=4*q,b=m/blockCells;
         const auto verts=original.vertices();
         for(uint32_t v=0;v<5;++v) {
             const auto idx=original.indices(static_cast<GeometryClipmapTopology>(v));
@@ -67,7 +67,6 @@ public:
                 std::copy_n(idx.data()+k,3,out.indices.data()+dst);
                 cursor[key]+=3;
             }
-            (void)n;
         }
     }
     uint32_t quarterCells()const noexcept{return q_;}
@@ -103,14 +102,20 @@ inline bool geometryClipmapBlockVisible(const GeometryClipmapLevel& level,
         const GeometryClipmapBlock& block,const GeometryClipmapBlockDraw& draw,
         const std::array<float,16>& vp,GeometryClipmapRenderOriginCm origin,
         bool zeroToOne) {
-    if(draw.minHeightCm>draw.maxHeightCm)return true;
-    const auto metres=[](int64_t cm){return double(cm)*0.01;};
+    if(draw.minHeightCm>draw.maxHeightCm||
+       origin.x< -kGeometryClipmapLimitCm||origin.x>kGeometryClipmapLimitCm||
+       origin.z< -kGeometryClipmapLimitCm||origin.z>kGeometryClipmapLimitCm||
+       origin.y<std::numeric_limits<int32_t>::min()||origin.y>std::numeric_limits<int32_t>::max())
+        return true;
+    // Match the actual shader's centimetre-to-float operation before
+    // evaluating its homogeneous transform in double precision.
+    const auto metres=[](int64_t cm){return double(float(cm)*0.01f);};
     const double xs[2]={metres(level.originXcm-origin.x+int64_t(block.minX)*level.spacingCm),
                         metres(level.originXcm-origin.x+int64_t(block.maxX)*level.spacingCm)};
     const double zs[2]={metres(level.originZcm-origin.z+int64_t(block.minZ)*level.spacingCm),
                         metres(level.originZcm-origin.z+int64_t(block.maxZ)*level.spacingCm)};
-    const double ys[2]={metres(int64_t(draw.minHeightCm)-origin.y),
-                        metres(int64_t(draw.maxHeightCm)-origin.y)};
+    const auto vertical=[&](int32_t cm){return double(float(cm)*0.01f-float(origin.y)*0.01f);};
+    const double ys[2]={vertical(draw.minHeightCm),vertical(draw.maxHeightCm)};
     std::array<bool,6> allOutside{true,true,true,true,true,true};
     for(double x:xs)for(double y:ys)for(double z:zs) {
         const double p[4]={x,y,z,1.0};
