@@ -66,6 +66,12 @@ soft-edge twin (`HumanHairFringe.h`), teeth a baked cavity occlusion (`HumanMout
 
 MetaHuman exports: run `human_metahuman_check {path, save_look}` first — it detects the MetaHuman, assigns material
 roles and face meshes, reports ARKit coverage and lists unsupported parts; quote those notes, do not claim parity.
+metahuman-to-glb exports leave textures OUTSIDE the GLB (teeth colour/normal/mouth occlusion, cavity, hair /
+brow / beard coverage atlases, lash coverage, cloth AO/detail): without them mouths render white and cards
+solid. Always run the package step with those maps: `node tools/vivid-dna-import/package_metahuman.cjs
+<tooling> <source.glb> mh_materials.json <dir holding textures/> <new-out>` (source units, UE names kept; the
+same `bake_materials.cjs` as Studio's `prepare_full_character.cjs`). The museum fetches the maps pinned by
+SHA-256 (`tools/renderbench/museum_metahuman_maps.json`, `museum_metahumans.py --fetch-maps`).
 The Presets tab can copy this request for you ("Запрос агенту"). Makeup is part of the look: `makeup.*` keys
 (lips, blush, shadow, stubble with colour, position and size in skin UV).
 

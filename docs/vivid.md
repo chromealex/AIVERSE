@@ -2123,3 +2123,13 @@ dome-shaped refraction depth, sclera vessels and occlusion, environment reflecti
 baked cavity occlusion (`HumanMouth.h`); the idle face natural blinks, micro-saccades, lid rest and mild additive
 moods. SHAs, tests actually run, flicker measurements and the gap list:
 [docs/handoffs/museum-vivid-shading-2026-11-30.md](handoffs/museum-vivid-shading-2026-11-30.md). Not run: Metal.
+
+## Museum MetaHumans through Studio's package step (museum/mh-full) — 2026-11-30
+The museum loaded metahuman-to-glb GLBs WITHOUT the companion `textures/` the exports keep outside the GLB
+(teeth colour/normal/mouth occlusion, face/body cavity, hair/brow/beard coverage atlases, lash coverage, cloth
+AO/detail): white mouths, solid card hair on Bo/Bruce (25 KB `_BC_baked` stand-ins), 1×1 lashes. Studio's Ada
+package had them through `tools/vivid-dna-import/prepare_full_character.cjs` + `bake_materials.cjs`.
+`package_metahuman.cjs` runs the same baker in source units (UE names kept); the museum fetches the maps pinned
+by SHA-256 (`tools/renderbench/museum_metahuman_maps.json`) and VividHumans reads the package's
+HumanImportManifest + appearance roles, skipping the runtime duplicates (cloth bake, card re-mask, fringe twins,
+ivory tint) for baked packages. Handoff [museum-mh-full](handoffs/museum-mh-full-2026-11-30.md).
