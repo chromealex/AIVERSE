@@ -1,5 +1,5 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
-#include "engine/render/GeometryClipmapSurfaceSource.h"
+#include "engine/render/TerrainControlMacroSampling.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -31,6 +31,8 @@ public:
     TerrainControlPbrUniforms materialUniforms{};
     std::array<TextureHandle,14> boundTextures{};
     TerrainControlFarUniforms farUniforms{};
+    TerrainControlMacroGpuUniforms macroUniforms{};
+    uint64_t macroUniformWrites=0;
     int textureSlotLimit=16;
     TerrainControlVirtualUniforms virtualUniforms{};
     TextureReadFn pendingFeedback;
@@ -144,6 +146,7 @@ public:
         if(slot==2){require(size==sizeof materialUniforms,"material U2 ABI");std::memcpy(&materialUniforms,bytes,size);++materialUniformWrites;}
         else if(slot==3){require(size==sizeof virtualUniforms,"VT U3 ABI");std::memcpy(&virtualUniforms,bytes,size);}
         else if(slot==4){require(size==sizeof farUniforms,"far control U4 ABI");std::memcpy(&farUniforms,bytes,size);}
+        else if(slot==5){require(size==sizeof macroUniforms,"terrain MACRO U5 ABI");std::memcpy(&macroUniforms,bytes,size);++macroUniformWrites;}
         else {require(slot==0&&size==sizeof current,"uniform ABI");std::memcpy(&current,bytes,size);}
     }
     void draw(uint32_t,uint32_t)override{throw std::runtime_error("unexpected nonindexed draw");}
@@ -709,9 +712,135 @@ void testDisplacementOwner(){
     d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
     require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no displaced GPU budget leak");
 }
+
+void testTerrainMacroOwner(){
+    using namespace aiverse::terrain;
+    TerrainMaterialPalette palette;
+    palette[0]=TerrainMaterialSlot{"terrain-pbr/soil",100};
+    palette[17]=TerrainMaterialSlot{"terrain-pbr/rock",100};
+    const auto word=packTerrainControl({0,17,128,3,3,false});
+    TerrainControlMap control(100,palette,word);
+    PbrFixture f;auto& d=f.geometry.d;auto& r=f.geometry.owner;
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 100;},64);
+    pages.advance({1,1});d.fence=1;
+    require(r.initialize(d),"MACRO geometry initialization");
+    const auto plan=planGeometryClipmap(r.settings(),0,0);
+    auto view=r.prepare(d,pages,1,plan);
+    auto atlas=f.atlas->prepare(d,control,1,0,0);
+    auto assets=std::make_shared<TerrainControlPbrAssets>();
+    TextureDesc desc{};desc.width=desc.height=4;desc.dimension=TextureDimension::Texture2DArray;
+    desc.arrayLayers=2;desc.mipLevels=3;desc.repeat=true;desc.format=PixelFormat::RGBA8_sRGB;
+    assets->arrays.baseAo=d.createTexture(desc);
+    desc.format=PixelFormat::RGBA8;assets->arrays.normalRoughness=d.createTexture(desc);
+    desc.format=PixelFormat::R8;assets->arrays.height=d.createTexture(desc);
+    assets->resolved={{"terrain-pbr/soil",{0,0,0}},{"terrain-pbr/rock",{1,1,1}}};
+    assets->retain=std::make_shared<int>(1);
+    assets->markUsed=[&](Device& dev,uint64_t fence){return &dev==&d&&fence==d.gpuSubmissionFence();};
+    assets->repeatSamplingCertified=true;
+
+    auto profiles=std::make_shared<TerrainControlMacroPalette>();
+    macro::MaterialProfile profile;profile.mode=macro::MaterialMode::Normal;
+    profile.maxDisplacementMetres=.02f;profile.appearance.strength=.8f;
+    profile.appearance.firstScaleMetres=.02f;profile.appearance.minScaleMetres=.0001f;
+    std::array<uint8_t,64> normals{};
+    for(uint32_t y=0;y<4;++y)for(uint32_t x=0;x<4;++x){
+        const auto i=(y*4+x)*4;
+        normals[i]=std::array<uint8_t,4>{128,145,128,110}[x];
+        normals[i+1]=128;normals[i+2]=255;normals[i+3]=255;
+    }
+    macro::NormalTileInput input;input.width=input.height=4;input.normalRgba=normals;
+    auto relief=bakeTerrainMacroRelief(profile,100,input);
+    require(relief&&relief->heights.size()==16&&!relief->explicitHeight,
+            "canonical normal-derived bake");
+    require(!bakeTerrainMacroRelief(profile,200,input),"metric mismatch rejects duplicate chart");
+    profiles->slots[0]=TerrainControlMacroSlot{"terrain-pbr/soil",1,profile,relief};
+    profile.maxDetail=2;
+    profiles->slots[17]=TerrainControlMacroSlot{"terrain-pbr/rock",17,profile,relief};
+    assets->macroPalette=profiles;
+    require(validTerrainControlMacroPalette(*profiles,palette),"stable MACRO palette mapping");
+    auto bad=*profiles;bad.slots[0]->materialAsset="wrong";
+    require(!validTerrainControlMacroPalette(bad,palette),"foreign asset rejected");
+    auto packed=packTerrainControlMacroAppearance(*profiles,{-200,0,100},3);
+    require(packed&&packed->slots[0].keys[2]==3&&packed->slots[17].keys[2]==2&&
+            packed->slots[1].keys[2]==0&&packed->chartOffset[0]==-2.f&&packed->chartOffset[1]==1.f,
+            "shared canonical appearance keys and rebased chart");
+    auto capped=packTerrainControlMacroAppearance(*profiles,{},1);
+    require(capped&&capped->slots[0].keys[2]==1&&capped->slots[17].keys[2]==1&&
+            capped->slots[0].keys[0]==packed->slots[0].keys[0],"tier cap does not change stable seed");
+
+    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true}){
+        auto base=far?shaders::geometryClipmapFarControlShaderSource(seam,vt,false):
+            vt?shaders::geometryClipmapVirtualShaderSource(seam,false):shaders::geometryClipmapPbrShaderSource(seam);
+        auto macroSource=shaders::geometryClipmapMacroShaderSource(seam,vt,far);
+        require(base.vertex==macroSource.vertex&&macroSource.fragment.find("uniform U5")!=std::string::npos&&
+                macroSource.fragment.find("macroRefineAlbedo(s.base")!=std::string::npos&&
+                macroSource.metal.find("macroTerrain [[buffer(6)]]")!=std::string::npos&&
+                macroSource.metal.find("macroRefineAlbedo(s.base")!=std::string::npos,
+                "MACRO composition keeps selected vertex geometry for every material permutation");
+    }
+    auto material=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,{});
+    require(view&&material&&material->macroAppearance&&r.preparePbr(view,material,{}),
+            "MACRO PBR warm publication");
+    auto off=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,{},2.f,{},{},0);
+    require(off&&!off->macroAppearance&&off->macroDetailCap==0,"explicit zero detail retains ordinary color");
+
+    macro::ScreenConfig config;config.width=config.height=64;config.sampleBudget=16384;
+    macro::ScreenGrid grid;
+    require(makeTerrainMacroScreenGrid(material,config,grid)&&grid.samplesPerAxis==2&&grid.sampleCount==16384,
+            "canonical Macro3 sample density from viewport");
+    config.detail=macro::DetailLevel::Macro1;
+    macro::ScreenGrid points;require(makeTerrainMacroScreenGrid(material,config,points)&&
+            points.stridePixels==2&&points.sampleCount==1024,"Macro1 coarse point density");
+    config.detail=macro::DetailLevel::Macro2;
+    macro::ScreenGrid surfels;require(makeTerrainMacroScreenGrid(material,config,surfels)&&
+            surfels.sampleCount==4096,"Macro2 native point density");
+    // Top-down close-up: screen sites come from the original triangles,
+    // not from a new point cloud or new terrain mesh.
+    const std::array<float,16> vp{100,0,0,0, 0,0,0,0, 0,100,0,0, 0,0,.5f,1};
+    const uint64_t site=uint64_t(grid.rows/2)*grid.columns+grid.columns/2;
+    TerrainMacroCandidate candidate;
+    uint32_t samples=0;bool found=false;
+    const auto sampler=[&](const TerrainMacroTextureTap& tap,TerrainMacroTextureSample& out){
+        ++samples;
+        require(tap.slot==0||tap.slot==17,"actual stable painted slots");
+        out.baseLinear=tap.slot==0?float3{.25f,.3f,.4f}:float3{.6f,.5f,.4f};
+        out.normal={0,0,1};out.height01=tap.slot==0?.25f:.75f;return true;
+    };
+    (void)visitGeometryClipmapSurfaceTriangles(r,pages,view,{},0.f,{262144},
+        [&](const GeometryClipmapSurfaceTriangle& triangle){
+            if(sampleTerrainMacroCandidate(material,view,triangle,vp,grid,site,sampler,candidate)){
+                found=true;return false;
+            }
+            return true;
+        });
+    require(found&&samples>0&&samples<=8&&candidate.controlWord==word&&
+            candidate.point.detail==macro::DetailLevel::Macro3&&!candidate.singleMaterialUv&&
+            candidate.baseLinear.x>=0&&candidate.baseLinear.x<=1,
+            "mixed/detiled selected-triangle screen candidate");
+    TextureDesc sd{};sd.width=sd.height=16;sd.format=PixelFormat::Depth;sd.renderTarget=true;sd.mipLevels=1;
+    const auto shadow=d.createTexture(sd);
+    const auto green=std::array<float,3>{.28f,.36f,.19f};
+    d.beginPass({});
+    require(r.draw(d,view,vp,{},GeometryClipmapGpuPass::Colour,0.f,green,material,
+                   [&]{d.setTexture(0,shadow);}),"actual MACRO PBR color draw");
+    require(d.macroUniformWrites==1&&d.macroUniforms.slots[0].keys[2]==3&&
+            r.stats().macroAppearanceDraws==plan.count,"canonical U5 bound to selected color geometry");
+    const auto combined=d.boundTextures[1];const auto writes=d.macroUniformWrites;
+    require(r.draw(d,view,vp,{},GeometryClipmapGpuPass::DepthOnly,0.f)&&
+            d.boundTextures[0]==combined&&d.macroUniformWrites==writes,
+            "appearance does not modify depth geometry");
+    d.endPass();
+    off.reset();material.reset();atlas.reset();view.reset();
+    d.fence=0;d.completed=1;
+    require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),
+            "MACRO resource shutdown");
+    d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
+    d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
+    require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no additional MACRO mesh/GPU budget");
+}
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
