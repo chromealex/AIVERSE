@@ -1,5 +1,5 @@
 // Compiles the shared light GLSL (AIVERSE_GLSL_LIGHTS: static light grid, baked cube shadows with
-// normal offset, seam-continued tent PCF) with the vendored glslang front end as GL 3.3, GLSL ES 3.00
+// normal offset, seam-continued tent and B-spline PCF, interior volumes) with the vendored glslang front end as GL 3.3, GLSL ES 3.00
 // and Vulkan-style 4.50 fragment shaders. MSL twin (AIVERSE_MSL_LIGHTS) needs the Metal compiler (Mac).
 #include "glslang/Public/ShaderLang.h"
 #include "glslang/Public/ResourceLimits.h"
@@ -24,7 +24,10 @@ void main() {
   vec3 dd, ds; float ambient;
   gridLight(v_wpos, n, V, 0.4, dd, ds, ambient, 1.0);
   float hard = gridVisibility(1, v_wpos, n, 0.5, 1);
-  o_color = vec4(dd + ds + vec3(hard * ambient), 1.0);
+  float smoothPcf = gridVisibility(1, v_wpos, n, 0.5, 6);      // 6x6 B-spline PCF
+  vec3 pd, ps; float interior;
+  dynLight(v_wpos, n, V, 0.4, pd, ps, interior, 1.0);          // interior volumes (interiorSky)
+  o_color = vec4(dd + ds + pd + ps + vec3(hard * smoothPcf * ambient * interior * interiorSky(v_wpos, n)), 1.0);
 }
 )";
     bool ok = compile("GLSL 330 core", "#version 330 core\n" + body, 330, ECoreProfile);

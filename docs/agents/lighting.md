@@ -181,3 +181,27 @@ box projection, weights, front-to-back blend, per-frame selection, uniform packi
   halos; camera-space dynamic light maps outside the main view. Handoff:
   `docs/handoffs/museum-probes-2026-11-29.md`.
 
+
+## Streamed casters, smooth baked PCF, interior volumes, physical SSR (2026-11-30, branch museum/shadows-stream)
+
+- **Streamed static geometry** (`apps/renderbench/StreamedStaticGeometry.h`): a streamed recipe model with
+  `"bake": true` (or `"collide": true`) is read once on the CPU at start (no GPU upload) so the baked point
+  shadows, bounce / probe fields, dynamic GI and Luma occlusion and the walk collision include it; drawing still
+  follows its cell. Light-emitting materials of streamed content are not baked occluders (`dropEmissiveCasters`,
+  `ShadowGeometry.h`: a bulb around its own light). `AIVERSE_STREAMING=off` builds the same casters / collision
+  (`SceneAssets::collectCollision`). Collision takes every rigid triangle (glass blocks collide).
+- **Baked cube shadow filter** (`LightShaders.h` `gridVisibility`, GLSL + MSL twins): `taps >= 6` is a 6x6-compare
+  separable cubic B-spline PCF over 1.5 texels (C2 in the sub-texel position, static, no noise); `gridLight`
+  uses it. `keyLight` keeps the tent (4), subsurface the bilinear (1). Keep both twins in step.
+- **Interior volumes** (`engine/render/InteriorVolumes.h`, `LightSystem::setInteriorVolumes`, recipe key
+  `"interiorVolumes"`): turned boxes where the hemisphere ambient (sky / ground colours, model environment band)
+  is occluded (`skyVisibility`), let in again near a doorway on surfaces facing it. `interiorSky` multiplies
+  `ambientVisibility` in `dynLight` / `dynamicLightAmbient` (GLSL + MSL). Light block (U2 / U4) grew by
+  `interiorInfo` + 48 vec4 (`LightUniforms` 332 floats; `RtReflections` mirrors it). Indirect GI / grid light is
+  unchanged. CPU twin + test: `tests/render/InteriorVolumes.cpp`; museum_check.py has a Python twin.
+- **PRISMA SSR with the surface G-buffer** (`SurfaceGBuffer.h` `prismaSsrBody`): the glossy cone uses the pixel's
+  own roughness (`max(recipe roughness, G-buffer roughness)`). The museum recipe now uses `surfaceGBuffer: 1`,
+  `fresnel: 1`, `roughCutoff: 0.7` (physical Schlick from F0, metals full, rough surfaces none).
+- **VIVID studio rig in scenes** (`vivid::humanStudioPointLights`, `HumanStudioLighting.h`): the Look Lab presets
+  as world point lights per person; renderbench recipe `vivid.studioLighting` publishes them as Luma sources
+  (`Bench::publishVividStudioLights`). Handoff: `docs/handoffs/museum-shadows-stream-2026-11-30.md`.

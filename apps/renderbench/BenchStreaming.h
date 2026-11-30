@@ -13,7 +13,9 @@
 //       "portal": {"point": [x,y,z], "normal": [x,y,z]},            optional: seen only through this opening
 //       "prefetchDistance": 24, "unloadDistance": 32, "minResidentSeconds": 3,
 //       "models": ["<id of an entry in models>"], "geometryScene": false}]}   true: the recipe geometryScene
-// Streamed models are static and drawn only ("bake": false, no lights/animation/material overrides).
+// Streamed models are static (no lights/animation/material overrides). "bake": true (or "collide": true) makes
+// StreamedStaticGeometry.h read the model's CPU geometry once at start for the baked shadows / GI and the walk
+// collision; drawing still follows the cell. "bake": false: drawn only.
 // AIVERSE_STREAMING=off loads everything at start (A/B). Key G (walk): state beacons over each cell's
 // door (grey unloaded, amber loading, green resident, red failed), window title and a stderr table.
 #pragma once
@@ -189,7 +191,6 @@ struct BenchStreaming {
                 const Json& e = *it->second;
                 for(const char* banned : {"lights", "animation", "materials", "materialGraphs", "meshOcclusion"})
                     if(e.has(banned)) throw std::runtime_error("streaming: model " + id + " cannot stream with '" + banned + "'");
-                if(e.getBool("bake", true)) throw std::runtime_error("streaming: model " + id + " must be \"bake\": false (baked lighting is built at start)");
                 if(!streamedModelIds.insert(id).second) throw std::runtime_error("streaming: model " + id + " is in two cells");
                 Content item;
                 item.key = "model/" + id; item.cell = d.id; item.id = id;

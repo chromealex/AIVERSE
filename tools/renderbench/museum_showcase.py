@@ -414,7 +414,7 @@ class RoomContext:
         return self._M(scene, key)
 
     def add(self, name, mesh, material, u=0.0, y=0.0, v=0.0, yaw=0.0, collide=True, emissive=False):
-        """Add a mesh: collide=True -> museum.gltf (walk collision + shadow caster), else detail.gltf.
+        """Add a mesh: collide=True -> museum.gltf (walk collision + shadow caster), else detail.gltf (inside a hall: its streamed detail_<hall>.gltf, also a caster and collider; emissive surfaces never cast).
         emissive=True puts it under the room's light switch."""
         scene = self._arch if collide else self._detail
         full = f"{self.hall['id']}_{name}"
@@ -439,7 +439,8 @@ class RoomContext:
         """Extra scene.json model entry (path relative to the scene folder), placed at hall-local
         (u, y, v). renderbench model entries support only "translation" and "scale" (no rotation):
         author the asset already facing the hall's forward axis (hall["forward"]) or bake the yaw.
-        Set "bake": False for draw-only or animated models (only museum.gltf collides)."""
+        Set "bake": False for draw-only or animated models (museum.gltf and the halls' streamed detail
+        cells collide)."""
         e = dict(entry)
         e.setdefault("translation", self.local(u, y, v))
         self._models.append(e)
@@ -719,7 +720,9 @@ def build(with_strata=True):
             arch.add("TallBlock", box(1.6, 3.0, 1.6), M(arch, "white"), W(19.0, 1.5, -1.8), yaw0 + 18)
             arch.add("ShortBlock", box(1.6, 1.5, 1.6), M(arch, "white"), W(16.4, 0.75, 1.6), yaw0 - 17)
             detail.add("GiSphere", ms.sphere(0.55, 40, 20), M(detail, "ceramic"), W(15.0, 0.55, -2.0), 0)
-            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=160))
+            # 208 px faces: the tall block's shadow falls far across the red wall (grazing, magnified
+            # texels); the static light grid budget (museum_check.py) still holds.
+            lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=9.0, shadowResolution=208))
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
 
         if name == "glass":
@@ -1080,8 +1083,14 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
                  "highlightRejection": 0.3},
                 # One recipe for both SSR paths: this post pass (floors, sees alpha-blended glass) and the
                 # forward model SSR (per-material roughness) take maxDistance/thickness/steps from here.
+                # Physically based (owner: "almost every surface is a mirror"): the surface G-buffer gives each
+                # pixel its own roughness / metallic - full Schlick fresnel from F0 (a dielectric floor reflects
+                # ~4 % head-on, more at grazing angles), metals tinted at full strength, roughness-dependent blur
+                # (floor 0.3..0.42 -> soft) and fade (none above roughCutoff). The recipe roughness is the floor
+                # of the blur only.
                 {"type": "screenSpaceReflections", "maxDistance": 18, "steps": 64, "thickness": 0.15,
-                 "minNormalY": 0.6, "intensity": 0.9, "edgeFade": 0.1, "roughness": 0.25},
+                 "minNormalY": 0.6, "intensity": 1.0, "fresnel": 1.0, "edgeFade": 0.1, "roughness": 0.08,
+                 "surfaceGBuffer": 1, "roughCutoff": 0.7},
             ] + ([{"type": "rayTracedReflections", "mode": "hybrid", "shadowRays": True, "glass": True, "hitAo": True}]
                  if WITH_RT else []) + [
                 {"type": "bloom", "threshold": 1.1, "intensity": 0.3},
@@ -1109,6 +1118,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
             raise SystemExit(f"room module recipe key {key!r} collides with the museum recipe")
         r[key] = value
     add_streaming(r, with_strata)
+    r["interiorVolumes"] = interior_volumes()
     return r
 
 
@@ -1177,13 +1187,51 @@ def split_detail_by_hall(detail):
         rest.images, rest.textures, rest.materials, rest.mat_index, rest.objects
 
 
+def _interior(theta, u0, u1, v0, v1, y0, y1, door, radius, sky):
+    """One renderer interior volume (engine/render/InteriorVolumes.h) over the hall-local box u0..u1, v0..v1,
+    y0..y1 (walls and slabs included), doorway at hall-local `door` (u, y, v)."""
+    c = to_world((u0 + u1) / 2, (y0 + y1) / 2, (v0 + v1) / 2, theta)
+    return {"center": [round(x, 3) for x in c], "halfSize": [round((u1 - u0) / 2, 3), round((y1 - y0) / 2, 3), round((v1 - v0) / 2, 3)],
+            "yawDegrees": round(math.degrees(theta), 4), "skyVisibility": sky, "blend": 0.25,
+            "portal": {"point": [round(x, 3) for x in to_world(door[0], door[1], door[2], theta)], "radius": radius}}
+
+
+def interior_volumes():
+    """Rooms that see no open sky: the renderer's hemisphere ambient is occluded inside them (owner: a hall with
+    its lights off was evenly lit, the dark room was not dark) and let in again near the doorway. Indirect light
+    of the dynamic GI and the baked grid is unchanged. Boxes take the walls and slabs (0.25 m) but stop at the
+    door face, so the atrium side of the drum is untouched."""
+    wall = 0.25
+    out = []
+    for i, (name, th, fy) in enumerate(HALLS + [("anim", A.HALL_ANGLES[5], A.HALL_FLOORS[5])]):
+        u1, hv, hh = R_W + A.HALL_DEPTH[i], A.HALL_HALF[i], A.HALL_HEIGHT[i]
+        door = (ROOM_U0 - 0.35, fy + DOOR_H * 0.5, 0.0)
+        out.append(_interior(th, ROOM_U0 - 0.2, u1 + wall, -hv - wall, hv + wall, fy - wall, fy + hh + wall, door, 5.0, 0.02))
+    # Light corridor behind hall 1 (own door in hall 1's back wall): closed, lit by its moving lights.
+    lo, hi = A.corridor_bounds(0.05)
+    out.append(_interior(A.CORRIDOR_THETA, A.CORRIDOR_U0, hi[0] + wall, lo[2] - wall, hi[2] + wall, lo[1] - wall, hi[1] + wall,
+                         (A.CORRIDOR_U0, 1.5, 0.0), 3.0, 0.02))
+    # Dark room (eye adaptation): the dog-leg corridor and the room, no sky at all; a short reach at the door.
+    th = A.DARK_THETA
+    au0, au1, av0, av1 = A.DARK_A
+    bu0, bu1, bv0, bv1 = A.DARK_B
+    ru0, ru1, rv0, rv1 = A.DARK_ROOM
+    door = (au0, A.DARK_DOOR_H * 0.5, 0.0)
+    out.append(_interior(th, au0 + 0.15, max(au1, bu1) + wall, av0 - wall, bv1, -wall, A.DARK_H + wall, door, 2.0, 0.0))
+    out.append(_interior(th, ru0 - wall, ru1 + wall, rv0 - wall, rv1 + wall, -wall, A.DARK_ROOM_H + wall, door, 2.0, 0.0))
+    return out
+
+
 def add_streaming(r, with_strata):
     """Recipe "streaming" block (apps/renderbench/BenchStreaming.h): one cell per hall, seen only
     through its door (portal plane). Distances are to the hall box; prefetch early enough that the
     content is resident before it can be seen through the door from the ramp or the atrium."""
     cells = []
     for name, model_id, file, (lo, hi), (door, normal) in STREAM_CELLS:
-        r["models"].append({"id": model_id, "path": file, "bake": False})
+        # "bake": the hall's exhibits cast the baked point shadows, occlude GI and collide in walk mode
+        # (renderbench reads their CPU geometry once at start: apps/renderbench/StreamedStaticGeometry.h);
+        # drawing still streams with the cell. Lamp bulbs / LEDs / lit signs (emissive) are not casters.
+        r["models"].append({"id": model_id, "path": file, "bake": True})
         cells.append({"id": f"hall-{name}", "bounds": {"min": lo, "max": hi},
                       "portal": {"point": [round(x, 3) for x in door], "normal": [round(x, 3) for x in normal]},
                       "prefetchDistance": 26, "unloadDistance": 34, "minResidentSeconds": 3, "models": [model_id]})
