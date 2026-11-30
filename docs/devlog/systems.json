@@ -3619,8 +3619,8 @@
           "id": "macro-microgeometry",
           "title": "MACRO: виртуальная микрогеометрия материалов",
           "titleEn": "MACRO: virtual material microgeometry",
-          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 14 (в работе): единая видимая поверхность из normal-рельефа и аналитических зёрен, ограничение общего смещения и сохранение стабильного цвета. Многосэмпловое покрытие и реальные GPU-кадры остаются открытыми.",
-          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 14 (in progress): single visible surface from normal-derived substrate and analytical grains, bounded combined displacement and stable pigment. Multisample coverage and native GPU captures remain open."
+          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 15A (в работе): точные экранные субсэмплы, проверка владельца поверхности, маска покрытия и безопасный CPU/GPU resolve в существующем MACRO Screen. Живой производитель видимости, интеграция render targets и реальные GPU-кадры остаются открытыми.",
+          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15A (in progress): exact screen subsamples, surface-owner checks, coverage mask and conservative CPU/GPU resolve in existing MACRO Screen. Live visibility producer, render-target integration and native GPU captures remain open."
         },
         {
           "status": "in-progress",
