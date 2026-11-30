@@ -229,6 +229,9 @@ struct SceneAssets {
             const double shadowResolution=entry["shadowResolution"].toDouble(0);
             if(shadowResolution!=0&&(!std::isfinite(shadowResolution)||shadowResolution<16||shadowResolution>256||std::floor(shadowResolution)!=shadowResolution))
                 throw std::runtime_error("point light shadowResolution must be an integer in 16..256");
+            // Optional area source radius (metres, 0..0.99): softer baked shadows far from their contact (PCSS).
+            light.sourceRadius=float(entry["sourceRadius"].toDouble(0));
+            if(!std::isfinite(light.sourceRadius)||light.sourceRadius<0||light.sourceRadius>=1)throw std::runtime_error("point light sourceRadius must be 0..0.99");
             lights.push_back(light);shadowResolutions.push_back(int(shadowResolution));
         }
         lightOrder.resize(lights.size());for(size_t i=0;i<lights.size();++i)lightOrder[i]=i;

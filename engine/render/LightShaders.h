@@ -88,12 +88,31 @@ namespace aiverse::render::shaders {
     "        // Smooth PCF: 6x6 compares, separable cubic B-spline weights over 1.5 texels around the exact\n" \
     "        // lookup point (C2 in the sub-texel position, no tent kinks): the staircase of a magnified\n" \
     "        // texel edge on a grazing wall blends into one soft gradient. Static, no noise.\n" \
+    "        // Area source (fract(meta.x) = source radius, StaticLightGrid.h): the filter widens with the\n" \
+    "        // penumbra radius * (receiver - blocker) / blocker from a 4x4 blocker search (PCSS), so a\n" \
+    "        // shadow is sharp at its contact and soft far from it instead of uniformly hard.\n" \
+    "        float spread = 1.0, sourceRadius = fract(meta.x);\n" \
+    "        if (sourceRadius > 0.0) {\n" \
+    "            float blockers = 0.0, count = 0.0;\n" \
+    "            for (int j=-1; j<3; ++j) for (int i=-1; i<3; ++i) {\n" \
+    "                int bf = face; ivec2 bp = base+ivec2(i,j); gridCubeWrap(resolution, bf, bp);\n" \
+    "                float d = gridFetch(offset+1+bf*resolution*resolution+bp.y*resolution+bp.x).x;\n" \
+    "                if (d < distance-bias) { blockers += d; count += 1.0; }\n" \
+    "            }\n" \
+    "            if (count > 0.0) { float blocker = blockers/count;\n" \
+    "                spread = clamp(sourceRadius*(distance-blocker)/max(blocker,1e-3)/max(texel*1.5,1e-6), 1.0, 4.0); }\n" \
+    "        }\n" \
     "        float wx[6], wy[6]; float sx = 0.0, sy = 0.0;\n" \
     "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
     "        for (int j=0; j<6; ++j) {\n" \
     "            if (wy[j] <= 0.0) continue;\n" \
-    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0)\n" \
-    "                visible += wx[i]*wy[j]*gridShadowCompare(offset,resolution,face,base+ivec2(i-2,j-2),v,n,distance,bias);\n" \
+    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0) {\n" \
+    "                if (spread <= 1.0) { visible += wx[i]*wy[j]*gridShadowCompare(offset,resolution,face,base+ivec2(i-2,j-2),v,n,distance,bias); continue; }\n" \
+    "                // widened taps fall between texels: bilinear PCF per tap (no blocky penumbra)\n" \
+    "                vec2 q = t+(vec2(float(i-2),float(j-2))-f)*spread; vec2 qb = floor(q), qf = q-qb; ivec2 qi = ivec2(qb);\n" \
+    "                visible += wx[i]*wy[j]*mix(mix(gridShadowCompare(offset,resolution,face,qi,v,n,distance,bias),gridShadowCompare(offset,resolution,face,qi+ivec2(1,0),v,n,distance,bias),qf.x),\n" \
+    "                                           mix(gridShadowCompare(offset,resolution,face,qi+ivec2(0,1),v,n,distance,bias),gridShadowCompare(offset,resolution,face,qi+ivec2(1,1),v,n,distance,bias),qf.x),qf.y);\n" \
+    "            }\n" \
     "        }\n" \
     "        return visible/max(sx*sy,1e-6);\n" \
     "    }\n" \
@@ -486,12 +505,27 @@ namespace aiverse::render::shaders {
     "    float visible = 0.0;\n" \
     "    if (taps >= 6) {\n" \
     "        // Smooth PCF (GLSL gridVisibility twin): 6x6 compares, separable cubic B-spline weights over 1.5 texels.\n" \
+    "        float spread = 1.0, sourceRadius = fract(meta.x);   // area source: PCSS width (GLSL twin)\n" \
+    "        if (sourceRadius > 0.0) {\n" \
+    "            float blockers = 0.0, count = 0.0;\n" \
+    "            for (int j=-1; j<3; ++j) for (int i=-1; i<3; ++i) {\n" \
+    "                int bf = face; int2 bp = base+int2(i,j); gridCubeWrap(resolution, bf, bp);\n" \
+    "                float d = gridFetch(lm,offset+1+bf*resolution*resolution+bp.y*resolution+bp.x,width).x;\n" \
+    "                if (d < distance-bias) { blockers += d; count += 1.0; }\n" \
+    "            }\n" \
+    "            if (count > 0.0) { float blocker = blockers/count;\n" \
+    "                spread = clamp(sourceRadius*(distance-blocker)/max(blocker,1e-3)/max(texel*1.5,1e-6), 1.0, 4.0); }\n" \
+    "        }\n" \
     "        float wx[6], wy[6]; float sx = 0.0, sy = 0.0;\n" \
     "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
     "        for (int j=0; j<6; ++j) {\n" \
     "            if (wy[j] <= 0.0) continue;\n" \
-    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0)\n" \
-    "                visible += wx[i]*wy[j]*gridShadowCompare(lm,width,offset,resolution,face,base+int2(i-2,j-2),v,n,distance,bias);\n" \
+    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0) {\n" \
+    "                if (spread <= 1.0) { visible += wx[i]*wy[j]*gridShadowCompare(lm,width,offset,resolution,face,base+int2(i-2,j-2),v,n,distance,bias); continue; }\n" \
+    "                float2 q = t+(float2(float(i-2),float(j-2))-f)*spread; float2 qb = floor(q), qf = q-qb; int2 qi = int2(qb);   // bilinear tap (GLSL twin)\n" \
+    "                visible += wx[i]*wy[j]*mix(mix(gridShadowCompare(lm,width,offset,resolution,face,qi,v,n,distance,bias),gridShadowCompare(lm,width,offset,resolution,face,qi+int2(1,0),v,n,distance,bias),qf.x),\n" \
+    "                                           mix(gridShadowCompare(lm,width,offset,resolution,face,qi+int2(0,1),v,n,distance,bias),gridShadowCompare(lm,width,offset,resolution,face,qi+int2(1,1),v,n,distance,bias),qf.x),qf.y);\n" \
+    "            }\n" \
     "        }\n" \
     "        return visible/max(sx*sy,1e-6);\n" \
     "    }\n" \

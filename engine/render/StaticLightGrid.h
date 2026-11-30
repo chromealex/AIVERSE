@@ -153,7 +153,9 @@ struct StaticLightGrid {
         }
         if(shadows)for(size_t i=0;i<shadows->size();++i)if(shadowOffsets[i]){
             const auto& shadow=(*shadows)[i];bool emitter=dot(shadow.emitterNormal,shadow.emitterNormal)>0;
-            texels.push_back({float(shadow.resolution),shadow.bias,emitter?1.0f:0.0f,emitter?float(texels.size()+1+shadow.distances.size()):0.0f});
+            // x: resolution + area source radius in the fraction (metres, < 1; LightShaders.h gridVisibility PCSS).
+            const float sourceRadius=i<lights.size()?std::clamp(lights[i].sourceRadius,0.0f,0.99f):0.0f;
+            texels.push_back({float(shadow.resolution)+sourceRadius,shadow.bias,emitter?1.0f:0.0f,emitter?float(texels.size()+1+shadow.distances.size()):0.0f});
             for(size_t j=0;j<shadow.distances.size();++j){auto normal=shadow.normals.empty()?float3{}:shadow.normals[j];texels.push_back({shadow.distances[j],normal.x,normal.y,normal.z});}
             if(emitter)texels.push_back({shadow.emitterNormal.x,shadow.emitterNormal.y,shadow.emitterNormal.z,0});
         }

@@ -22,6 +22,7 @@
 #include "engine/character/vivid/HumanStudioLighting.h"
 #endif
 #include <optional>
+#include <cctype>
 #ifdef AIVERSE_BENCH_RANGE
 #include "WalkRange.h"   // hall 6 shooting range (walk mode)
 #endif
@@ -60,7 +61,7 @@ struct Options {
     std::string tourPath; float tourStart=0;
     std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
-    std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
+    std::string captureSequence, captureEach; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // --walk loading screen (BenchSplash.h): --splash full|loading|off (default: full for the walk, loading with
     // --capture or the autopilot, off elsewhere); --splash-frames DIR saves the frames of the screen and its fade.
@@ -87,7 +88,7 @@ struct Options {
             else if(k=="--capture")o.capture=v;else if(k=="--warmup")o.warmup=std::stoi(v);
             else if(k=="--preview-seconds")o.previewSeconds=std::stof(v);else if(k=="--motion-speed")o.motionSpeed=std::stof(v);
             else if(k=="--sequence")o.captureSequence=v;else if(k=="--motion-yaw")o.motionYaw=std::stof(v);else if(k=="--freeze-time")o.freezeTime=std::stof(v);
-            else if(k=="--video")o.videoDir=v;else if(k=="--video-fps")o.videoFps=std::stof(v);
+            else if(k=="--capture-each")o.captureEach=v;else if(k=="--video")o.videoDir=v;else if(k=="--video-fps")o.videoFps=std::stof(v);
             else if(k=="--splash"){if(v!="full"&&v!="loading"&&v!="off")throw std::runtime_error("--splash: full, loading or off");o.splash=v;}
             else if(k=="--splash-frames")o.splashFrames=v;
             else if(k=="--gfx"){if(v!="gl"&&v!="vulkan")throw std::runtime_error("--gfx: gl or vulkan");o.gfx=v;}
@@ -131,8 +132,10 @@ struct Bench {
     DynamicGiHost dynamicGi;
     LumaHost luma;
     // Recipe "movingLights" (engine LumaLightChoreography): deterministic moving
-    // Luma sources, published every frame from the frame clock (see draw()).
-    LumaLightChoreography movingLights;
+    // Luma sources, published every frame from the frame clock (see draw()). An object or an array of
+    // blocks (each with its own namespace, region, switch and streaming cell: one per room).
+    std::vector<LumaLightChoreography> movingLights;
+    size_t movingLightCount() const {size_t n=0;for(const auto& m:movingLights)n+=m.count();return n;}
     static constexpr uint32_t kVividStudioNamespace=0x56495644;   // 'VIVD': Luma keys (namespace << 32) | human * 4 + light
 #ifdef AIVERSE_BENCH_VIVID
     // Recipe "vivid": {"studioLighting": {preset, rotation, gain, backdrop}, "studioLightingSwitch": id}: the
@@ -142,7 +145,7 @@ struct Bench {
 #else
     size_t vividStudioLights() const {return 0;}
 #endif
-    size_t movingLightTotal() const {return movingLights.count()+vividStudioLights();}
+    size_t movingLightTotal() const {return movingLightCount()+vividStudioLights();}
     std::vector<LumaLight> movingFrame;std::vector<LumaLightChoreography::Halo> movingHalos;
     size_t movingPublished=0,movingFramesActive=0;
     AnimatedLightingGeometry animatedGeometry;
@@ -336,7 +339,9 @@ struct Bench {
     std::map<uint64_t,size_t> tags;
     gfx::PassDesc output;
     std::function<void(gfx::Device::CaptureFn)> readOutput;
-    int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0;
+    int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0,timeOfDayView=-1;
+    bool eachPending=false;std::vector<std::string> cameraTimeOfDay;std::string appliedTimeOfDay;
+    std::optional<TimeOfDayState> startState;
     bool sequencePending=false, ownsFrame=true;
     int videoFrames=0; // --video: frames written
     std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
@@ -465,7 +470,8 @@ struct Bench {
                 content.width=platform::windowWidth();content.height=platform::windowHeight();
                 content.fbWidth=width;content.fbHeight=height;content.scale=content.width>0?float(width)/content.width:1.f;
             }
-            if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(true);
+            if(!options.captureSequence.empty()||!options.videoDir.empty()||!options.captureEach.empty())d.setScreenReadable(true);
+            if(!options.captureEach.empty())std::filesystem::create_directories(options.captureEach);
         }
         const auto t0=Clock::now();
         if(!initState->stepFrames[i])initState->stepBegin[i]=secondsSinceProcessStart();
@@ -515,6 +521,7 @@ struct Bench {
                 c.fovY=float(j["fovYDegrees"].toDouble(config["fovYDegrees"].toDouble(60)))*3.14159265f/180;
                 c.zNear=float(config["near"].toDouble(.1));c.zFar=float(config["far"].toDouble(200));
                 cameras.push_back(c);cameraNames.push_back(j.getStr("name"));
+                cameraTimeOfDay.push_back(j.getStr("timeOfDay"));   // optional walk.timeOfDay preset for this view
             }
             if(cameras.empty())throw std::runtime_error("no selected cameras");
             if(!renderer.init(d)||!post.init(d)||(options.profile=="full"&&!screen.init(d,post)))throw std::runtime_error(d.lastError());
@@ -680,12 +687,19 @@ struct Bench {
         // dynamic GI / Luma trace it, so build it here (the bake job builds it otherwise).
         if(!initState->collectShadows&&(config.has("dynamicGI")||config.has("luma")))additions.shadowGeometry.build();
         if(config.has("dynamicGI") || config.has("luma"))animatedGeometry.initialize(additions.shadowGeometry,additions);
-        movingLights=LumaLightChoreography::parse(config["movingLights"]);
+        movingLights.clear();
+        if(config["movingLights"].isArray()){
+            std::set<uint32_t> spaces;
+            for(const auto& block:config["movingLights"].items()){
+                movingLights.push_back(LumaLightChoreography::parse(block));
+                if(!spaces.insert(movingLights.back().sourceNamespace).second)throw std::runtime_error("movingLights: every block needs its own namespace");
+            }
+        } else movingLights.push_back(LumaLightChoreography::parse(config["movingLights"]));
 #ifdef AIVERSE_BENCH_VIVID
         if(config["vivid"].has("studioLighting")){
             vividStudio=vivid::HumanStudioLighting::fromJson(config["vivid"]["studioLighting"]);
             vividStudioSwitch=config["vivid"].getStr("studioLightingSwitch");
-            if(movingLights.count()&&movingLights.sourceNamespace==kVividStudioNamespace)throw std::runtime_error("movingLights namespace is reserved for vivid.studioLighting");
+            for(const auto& m:movingLights)if(m.count()&&m.sourceNamespace==kVividStudioNamespace)throw std::runtime_error("movingLights namespace is reserved for vivid.studioLighting");
         }
 #endif
         // movingLights without a luma block: glows only (renderbench diag "noLuma" variant).
@@ -1074,14 +1088,15 @@ struct Bench {
         if(!movingLightTotal())return;   // Luma fallback (GL): glows only, no light
         movingFrame.clear();movingHalos.clear();
         publishVividStudioLights(camera);
-        if(movingLights.count()){
+        for(const auto& ml:movingLights){
+        if(!ml.count())continue;
         float level=1;
-        if(!movingLights.switchId.empty())
-            for(const auto& sw:switches.items)if(sw.id==movingLights.switchId)level=WalkSwitches::shaped(sw.level);
-        if(!movingLights.cellId.empty()&&streaming.enabled)   // lights live with their streaming cell
-            if(const auto* c=streaming.cells.find(movingLights.cellId);c&&c->state==scene::StreamingCellState::Unloaded)level=0;
-        if(movingLights.hasRegion) {
-            const auto lo=movingLights.regionMin,hi=movingLights.regionMax,eye=camera.eye();
+        if(!ml.switchId.empty())
+            for(const auto& sw:switches.items)if(sw.id==ml.switchId)level=WalkSwitches::shaped(sw.level);
+        if(!ml.cellId.empty()&&streaming.enabled)   // lights live with their streaming cell
+            if(const auto* c=streaming.cells.find(ml.cellId);c&&c->state==scene::StreamingCellState::Unloaded)level=0;
+        if(ml.hasRegion) {
+            const auto lo=ml.regionMin,hi=ml.regionMax,eye=camera.eye();
             const float3 q{std::clamp(eye.x,lo.x,hi.x),std::clamp(eye.y,lo.y,hi.y),std::clamp(eye.z,lo.z,hi.z)};
             const float distance=std::sqrt(dot(q-eye,q-eye));
             level*=1-std::clamp((distance-30.f)/8.f,0.f,1.f);          // fade 30..38 m away
@@ -1093,7 +1108,7 @@ struct Bench {
             }
             for(int o:outside)if(o==8)level=0;
         }
-        if(level>0)movingLights.evaluate(seconds,level,movingFrame,&movingHalos);
+        if(level>0)ml.evaluate(seconds,level,movingFrame,&movingHalos);
         }
         for(const auto& h:movingHalos)renderer.lights.addHalo(h.position,h.size,h.color,h.alpha);
         if(!luma.enabled)return;
@@ -1261,6 +1276,18 @@ struct Bench {
         if(tags.size()>=3){if(ms(lastProgress,Clock::now())>30000)fail("GPU timer completion timeout");else std::this_thread::sleep_for(std::chrono::milliseconds(1));return;}
         const bool measuring=options.previewSeconds<=0&&view<int(cameras.size())&&frame>=options.warmup&&frame<options.warmup+options.samples;
         const int ci=std::min(view,int(cameras.size())-1);
+        // cameras[].timeOfDay: the view starts in that walk.timeOfDay preset (several presets in one run).
+        if(frame==0&&view<int(cameras.size())&&view!=timeOfDayView&&!options.walk){
+            timeOfDayView=view;const auto& want=cameraTimeOfDay[size_t(view)];
+            if(want!=appliedTimeOfDay){
+                if(!startState){startState=sceneTimeOfDay();}
+                if(want.empty()){applyTimeOfDay(*startState);
+                    if(dynamicGi.enabled&&!dynamicGi.setEnvironment(d,startState->gi))std::fprintf(stderr,"time of day: dynamic GI environment rejected\n");
+                    renderer.rebakeReflectionProbes();}
+                else startTimeOfDay(d,want);
+                appliedTimeOfDay=want;
+            }
+        }
         const auto start=Clock::now();if(ownsFrame)d.beginFrame(width,height);
         stalls.serial=d.frameSerial();
         try {   // streaming residency inside the GPU frame, before any encoding; a new view starts complete
@@ -1428,6 +1455,20 @@ struct Bench {
             report.set("renderSettings",settings);
         }
         const auto encodeEnd=Clock::now();
+        // --capture-each <dir>: the last sample of every view to <dir>/<index>-<camera name>.ppm (one launch, many stills).
+        if(measuring&&!options.captureEach.empty()&&frame==options.warmup+options.samples-1&&!eachPending) {
+            eachPending=true;
+            std::string name=cameraNames[size_t(ci)];for(char& c:name)if(!std::isalnum(static_cast<unsigned char>(c))&&c!='-'&&c!='_')c='_';
+            const auto path=std::filesystem::path(options.captureEach)/(std::to_string(ci)+"-"+name+".ppm");
+            auto cb=[this,path](int w,int h,std::vector<uint8_t> px){
+                if(w!=width||h!=height||px.size()!=size_t(w*h*4)){fail("invalid capture");return;}
+                std::ofstream file(path,std::ios::binary);file<<"P6\n"<<w<<" "<<h<<"\n255\n";
+                for(size_t i=0;i<px.size();i+=4)file.write(reinterpret_cast<const char*>(px.data()+i),3);
+                if(!file)fail("cannot write capture");
+                eachPending=false;
+            };
+            if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
+        }
         if(measuring&&!options.captureSequence.empty()&&!sequencePending&&sequenceCaptures<16) {
             sequencePending=true;
             const auto path=std::filesystem::path(options.captureSequence)/(std::to_string(ci)+"-"+std::to_string(sequenceCaptures)+".ppm");
@@ -1518,7 +1559,7 @@ struct Bench {
             if(options.videoDir.empty()||frame<options.warmup||videoFrames>frame-options.warmup)++frame;
             if(options.previewSeconds>0 ? previewTime>=options.previewSeconds : frame==options.warmup+options.samples){++view;frame=0;}
         }
-        else if((tags.empty()&&(options.capture.empty()||captured))||++drain>120) {
+        else if((tags.empty()&&(options.capture.empty()||captured)&&!eachPending)||++drain>120) {
             if(!tags.empty()||(!options.capture.empty()&&!captured))fail("GPU/capture completion timeout");else done=true;
         }
         if(!renderer.modelError().empty())fail(renderer.modelError());
