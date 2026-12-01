@@ -6,7 +6,7 @@ import PropertyField from '../components/PropertyField';
 import MaterialGraphPanel from '../graphs/MaterialGraphPanel';
 import {StudioButton} from '../ui';
 import { StudioLoader } from '../ui';
-import { editablePatch, materialFields, materialNames, materialSwatchColor } from './materialSchema';
+import { editablePatch, materialFields, materialNames, materialSwatchColor, isMacroField, visibleMacroFields, materialWithMacroInheritance } from './materialSchema';
 import type { MaterialData, MaterialKey, MaterialLibrary, MaterialPatch } from './materialSchema';
 import { revealProjectAsset } from '../assetNavigation';
 import './MaterialsPanel.css';
@@ -36,7 +36,8 @@ export default function MaterialsPanel({documentEpoch,projectPath,previewMateria
  const names=useMemo(()=>materialNames(library),[library]);
  const selected:MaterialData=library.library[name]??{};
  const changes=Object.keys(draft).length;
- const props=useMemo(()=>materialFields(selected,draft),[selected,draft]);
+ const props=useMemo(()=>materialFields(materialWithMacroInheritance(selected,library.library),draft),[selected,draft,library]);
+ const macroProps=visibleMacroFields(props);
  const reload=()=>setNonce(n=>n+1);
 
  useEffect(()=>{
@@ -293,13 +294,27 @@ export default function MaterialsPanel({documentEpoch,projectPath,previewMateria
        switchTo(base);
      }} mode={materialMode}/></div>}
      <div className="materials-fields" hidden={materialMode!=='properties'}>
-      {props.map(field=><PropertyField key={name+':'+field.key} property={field}
+      {props.filter(field=>!isMacroField(field.key)).map(field=><PropertyField key={name+':'+field.key} property={field}
        disabled={busy||!connected||!projectPath} onChange={v=>edit(field.key,v)}/>)}
+      <details className="materials-macro-group">
+       <summary>MACRO · {String(macroProps[0]?.value??'off')}</summary>
+       <small>Virtual material microdetail in metres. Uses the existing normal map; no extra mesh. Local tile rendering is experimental.</small>
+       {macroProps.filter(f=>!f.key.startsWith('aiverseMacro.grain.')&&!f.key.startsWith('aiverseMacro.appearance.')).map(field=>
+        <PropertyField key={name+':'+field.key} property={field} disabled={busy||!connected||!projectPath} onChange={v=>edit(field.key,v)}/>)}
+       {macroProps.some(f=>f.key.startsWith('aiverseMacro.grain.'))&&<details><summary>Grain geometry</summary>
+        {macroProps.filter(f=>f.key.startsWith('aiverseMacro.grain.')).map(field=>
+         <PropertyField key={name+':'+field.key} property={field} disabled={busy||!connected||!projectPath} onChange={v=>edit(field.key,v)}/>)}
+       </details>}
+       {macroProps.some(f=>f.key.startsWith('aiverseMacro.appearance.'))&&<details><summary>Procedural color</summary>
+        {macroProps.filter(f=>f.key.startsWith('aiverseMacro.appearance.')).map(field=>
+         <PropertyField key={name+':'+field.key} property={field} disabled={busy||!connected||!projectPath} onChange={v=>edit(field.key,v)}/>)}
+       </details>}
+      </details>
      </div></>}
    </div>
   </div>
   {showTarget&&<footer className="materials-footer">
-   <span>{changes>0 ? changes+' pending PBR edits' : 'No pending edits'}</span>
+   <span>{changes>0 ? changes+' pending material edits' : 'No pending edits'}</span>
    <button className="materials-preview" disabled={!connected||!projectPath||!name||changes>0||busy||previewing}
      title="Preview the saved material on a GPU-rendered sphere"
      onClick={()=>void preview()}><Eye size={14}/> {previewMaterial===name?'Hide preview':'Preview material'}</button>

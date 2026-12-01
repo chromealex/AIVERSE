@@ -913,8 +913,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : "model + surface G-buffer";
         }
         if(tileReplay){
-            pd.colorFormat=tilePhase==macro::TileModelPass::NativeCentre?
-                gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;
+            // Homogeneous FP32 scratch MRT keeps exact owner words on
+            // both backends; scene colour remains FP16.
+            pd.colorFormat=gfx::PixelFormat::RGBA32F;
             pd.colorAttachmentCount=tilePhase==macro::TileModelPass::NativeCentre?1:2;
             pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
             pd.label="MACRO tile model";
@@ -2256,6 +2257,22 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     d[35] = float(x.flashColor); // RGB8 + 1 is exactly representable in float32.
 }
 
+bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const {
+    if(!macro::validSelectedOpaqueCommand(command)||command.kind==macro::SelectedOpaqueKind::Mesh||
+       command.kind==macro::SelectedOpaqueKind::CustomOpaque||
+       (command.kind==macro::SelectedOpaqueKind::GpuIcb&&!command.icbSourceReplay)||command.instancePalette||
+       command.sourceSlot>=modelItems_.size())return false;
+    const auto& it=modelItems_[command.sourceSlot];
+    // Initial production binder is deliberately limited to exact built-in
+    // rigid model PBR state. A missing ordinary blocker rejects the tile.
+    return it.model&&it.mat&&it.prim&&it.rigid&&it.joints<0&&!it.baked&&it.morph<0&&
+       !it.displacedVertexSource&&!it.vertexOverride.valid()&&!it.paletteMaterials&&
+       !it.materialRole&&it.lodThreshold>=1.f&&!it.lodInvert&&!it.gi&&
+       !it.mat->shaderGraph&&!it.mat->transparent&&it.tint.w>=.99f&&
+       !alphaBlended(it.mat->alpha)&&!transparentItem(it.flags)&&!(it.flags&kDrawActorReveal)&&
+       command.vertex==it.model->vb&&command.index==it.model->ib;
+}
+
 bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
         const macro::SelectedOpaqueCommand& command) {
     if(!dev_||!macroTileActiveViewEpoch_||ctx.key.viewEpoch!=macroTileActiveViewEpoch_||
@@ -2272,18 +2289,8 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
         currentPipe_={};lastItem_=nullptr;
         return ok&&dev_->gpuHealthy();
     }
-    if(command.kind==macro::SelectedOpaqueKind::Mesh||
-       command.kind==macro::SelectedOpaqueKind::GpuIcb||command.instancePalette||
-       command.sourceSlot>=modelItems_.size())return false;
+    if(!canBindMacroTileModel(command))return false;
     const auto& it=modelItems_[command.sourceSlot];
-    // Initial production binder is deliberately limited to exact built-in
-    // rigid model PBR state. A missing ordinary blocker rejects the tile.
-    if(!it.model||!it.mat||!it.prim||!it.rigid||it.joints>=0||it.baked||it.morph>=0||
-       it.displacedVertexSource||it.vertexOverride.valid()||it.paletteMaterials||
-       it.materialRole||it.lodThreshold<1.f||it.lodInvert||it.gi||
-       it.mat->shaderGraph||it.mat->transparent||it.tint.w<.99f||
-       alphaBlended(it.mat->alpha)||transparentItem(it.flags)||(it.flags&kDrawActorReveal)||
-       command.vertex!=it.model->vb||command.index!=it.model->ib)return false;
     const bool native=ctx.phase==macro::TileReplayPhase::NativeCentre;
     const bool base=ctx.phase==macro::TileReplayPhase::Base;
     if(!native&&!base&&ctx.phase!=macro::TileReplayPhase::Candidate)return false;
@@ -2443,7 +2450,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) surfaceGBufferBroken_ = true;
     if (!ph.valid()) return false;
     if (!(ph == currentPipe_)) {
-        dev_->setPipeline(ph); currentPipe_ = ph;
+        if(tilePass){
+            if(!dev_->setPipelineChecked(ph))return false;
+        }else dev_->setPipeline(ph);
+        currentPipe_ = ph;
         // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
         // reflected ray" estimate (dynLight ds) is off for them while a traced scene is published (no double count).
         if (phase != 0) { lights.bind(5, 9, -1, !(rtReflectionsFrame_ && phase == 1)); bindTrace(10); bindSceneTextures(11, 12); }
@@ -4500,6 +4510,30 @@ void Renderer3D::renderModels(int phase) {
                     cmd.kind=macro::SelectedOpaqueKind::GpuIcb;cmd.pipeline=currentPipe_;
                     cmd.vertex=item.vertexOverride.valid()?item.vertexOverride:item.model->vb;cmd.index=item.model->ib;
                     cmd.icbToken=group.token;cmd.instanceOrdinal=uint32_t(member);
+                    cmd.sourceSlot=idx;cmd.owner=macro::selectedOpaqueOwner(false,idx);
+                    // The ICB itself cannot inherit a different tile PSO/U7.
+                    // Ordinary homogeneous members may reuse their exact
+                    // original GPU-selected command through a single draw.
+                    // Do not guess coverage for unsupported material ABIs.
+                    const auto& parent=modelItems_[group.items.front()];
+                    if(!group.perCommandVt&&!group.perCommandPbr&&!group.usesVirtualTexture&&
+                       !group.shaderGraph&&!group.alphaCoverage.valid()&&
+                       !item.mat->shaderGraph&&item.mat->alpha==AlphaMode::Opaque&&
+                       !item.displacedVertexSource&&!macro::fusedMacroMaterialEnabled(*item.mat)&&
+                       equivalentGpuMaterial(*parent.model,*parent.mat,*item.model,*item.mat)&&
+                       idx<gpuModelSlots_.size()&&gpuModelFrame_==dev_->frameSerial()){
+                        const uint32_t source=gpuModelSlots_[idx];
+                        if(source<gpuModelRecords_.size()){
+                            const auto& record=gpuModelRecords_[source];
+                            const std::array<gfx::DrawIndexedIndirectCommand,2> alternatives{
+                                record.command,record.lodAlternate};
+                            if(record.enabled)
+                                macro::attachIcbSourceReplay(*dev_,cmd,
+                                    gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_),
+                                    source,std::span<const gfx::DrawIndexedIndirectCommand>(
+                                        alternatives.data(),record.lodEnabled?2u:1u),sizeof(ModelVertex));
+                        }
+                    }
                     recordMacroSelectedModel(idx,phase,cmd);
                 }
                 recordModelSubmission(modelItems_[idx],phase,

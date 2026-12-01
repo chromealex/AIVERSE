@@ -74,3 +74,8 @@
   .materials-heading .materials-library-toggle{display:inline-flex}
   .materials-editor>.asset-native-surface{height:clamp(90px,16vh,140px)}
 }
+
+.materials-macro-group{border-top:1px solid var(--studio-border);margin-top:12px;padding-top:10px}
+.materials-macro-group summary{cursor:pointer;padding:7px 0;font-weight:600}
+.materials-macro-group>small{display:block;line-height:1.45;margin-bottom:8px;opacity:.8}
+.materials-macro-group>details{margin-top:6px;border-top:1px solid var(--studio-border)}

@@ -197,7 +197,7 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
 
 // Uploaded RGBA32F patterns exercise the actual texture->buffer->resolve
 // chain. They are fixtures, not a visibility/rasterization acceptance.
-void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate,uint32_t tileId,bool top,bool localMeta=false){
+void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate,uint32_t tileId,bool top,bool localMeta=false,bool feather=false){
     ScreenGrid grid;ScreenTile tile;
     assert(makeTileScreenGrid(65,67,rate,true,grid)&&makeScreenTile(65,67,tileId,rate,tile));
     const uint32_t n=rate*rate,pixels=uint32_t(tile.pixelCount());
@@ -241,19 +241,25 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     assert(samples.valid()&&output.valid());
     const bool compose=dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D);
     const bool nativeTop=dev.info().backend==gfx::Backend::Metal;
-    gfx::TextureHandle scene{},nativeMeta{};
+    const auto feathered=compose&&feather?dev.createBuffer(bd):gfx::BufferHandle{};
+    assert(!compose||!feather||feathered.valid());
+    gfx::TextureHandle scene{},nativeMeta{},sceneDepth{};
     gfx::TextureReadbackResult sceneRead;
     bool readyScene=!compose;
     if(compose){
         gfx::TextureDesc sceneDesc;sceneDesc.width=65;sceneDesc.height=67;
         sceneDesc.format=gfx::PixelFormat::RGBA16F;sceneDesc.renderTarget=true;sceneDesc.storage=true;
         scene=dev.createTexture(sceneDesc);assert(scene.valid());
+        gfx::TextureDesc depthDesc;depthDesc.width=65;depthDesc.height=67;
+        depthDesc.format=gfx::PixelFormat::Depth;depthDesc.renderTarget=true;depthDesc.filter=gfx::Filter::Nearest;
+        sceneDepth=dev.createTexture(depthDesc);assert(sceneDepth.valid());
         const uint32_t mw=localMeta?tile.width:65u,mh=localMeta?tile.height:67u;
         const bool metaTop=localMeta?top:nativeTop;
         std::vector<std::array<float,4>> meta(size_t(mw)*mh);
         for(uint32_t p=0;p<pixels;++p){
             const uint32_t x=(localMeta?0u:tile.x)+p%tile.width,y=(localMeta?0u:tile.y)+p/tile.width;
-            meta[(metaTop?y:mh-1u-y)*mw+x]={.75f,float(p+1),p%4u==1u?1235.f:1234.f,2.f};
+            // Some otherwise admissible pixels disagree with actual native depth.
+            meta[(metaTop?y:mh-1u-y)*mw+x]={p%8u==4u?.5f:.75f,float(p+1),p%4u==1u?1235.f:1234.f,2.f};
         }
         gfx::TextureDesc metaDesc;metaDesc.width=int(mw);metaDesc.height=int(mh);
         metaDesc.format=gfx::PixelFormat::RGBA32F;metaDesc.filter=gfx::Filter::Nearest;metaDesc.data=meta.data();
@@ -280,18 +286,31 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     if(compose){
         gfx::RenderTargetPassDesc clear;
         clear.colorCount=1;clear.colors[0].texture=scene;
+        clear.depth.texture=sceneDepth;clear.clearDepth=.75f;
         clear.colors[0].clearColor[0]=.25f;clear.colors[0].clearColor[1]=.5f;
         clear.colors[0].clearColor[2]=.75f;clear.colors[0].clearColor[3]=1.f;
         assert(dev.beginRenderTargets(clear));dev.endPass();
-        GpuNativeTileTarget target{key,scene,nativeMeta,nativeTop,localMeta,top};
-        GpuScreenBudget compositionBudget{pixels,1};
+        GpuNativeTileTarget target{key,scene,nativeMeta,nativeTop,localMeta,top,sceneDepth};
+        if(feather){target.featherPixels=4;target.featheredPixels=feathered;}
+        GpuScreenBudget compositionBudget{uint64_t(pixels)*(feather?2u:1u),feather?2u:1u};
+        if(feather){
+            auto alias=target;alias.featheredPixels=output;
+            assert(!evaluator.dispatchTileComposition(dev,grid,tile,alias,submitted,compositionBudget));
+            GpuScreenBudget shortBudget{pixels,1};
+            assert(!evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,shortBudget));
+        }
         auto invalid=target;invalid.key.viewEpoch++;
         assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         invalid=target;invalid.nativeMetadata=scene;
         assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        invalid=target;invalid.sceneDepth={};
+        assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        invalid=target;invalid.sceneDepth=scene;
+        assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         auto unproven=submitted;unproven.captureKey={};unproven.captureSamples={};
         assert(!evaluator.dispatchTileComposition(dev,grid,tile,target,unproven,compositionBudget));
-        assert(compositionBudget.remainingSamples==pixels&&compositionBudget.remainingDispatches==1);
+        assert(compositionBudget.remainingSamples==uint64_t(pixels)*(feather?2u:1u)&&
+               compositionBudget.remainingDispatches==(feather?2u:1u));
         assert(evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,compositionBudget));
         assert(!compositionBudget.remainingSamples&&!compositionBudget.remainingDispatches);
         assert(dev.readTextureAsync(scene,{},[&](gfx::TextureReadbackResult r){
@@ -320,22 +339,35 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
                sceneRead.format==gfx::PixelFormat::RGBA16F&&sceneRead.pixels.size()==65u*67u*8u);
         const std::array<uint16_t,4> untouched{0x3400,0x3800,0x3a00,0x3c00};
         const std::array<uint16_t,4> selected{0x4400,0x4000,0x3c00,0x3c00};
-        uint32_t changed=0;
+        // Exact FP16 rows for native -> refined at smoothstep(0, .25, .5, .75, 1).
+        const std::array<std::array<uint16_t,4>,5> fades{{untouched,
+            {0x3ab0,0x39e0,0x3a50,0x3c00},{0x4040,0x3d00,0x3b00,0x3c00},
+            {0x42d4,0x3f10,0x3bb0,0x3c00},selected}};
+        uint32_t changed=0,partial=0;
         for(uint32_t y=0;y<67;++y)for(uint32_t x=0;x<65;++x){
             const bool inside=x>=tile.x&&x<tile.x+tile.width&&y>=tile.y&&y<tile.y+tile.height;
             const uint32_t p=inside?(y-tile.y)*tile.width+x-tile.x:0;
-            const bool write=inside&&p%4u==0;
+            const bool eligible=inside&&p%8u==0; // p%8==4 fails native depth agreement
+            uint32_t distance=eligible?4u:0u;
+            if(eligible&&feather){
+                if(tile.x)distance=std::min(distance,x-tile.x);
+                if(tile.y)distance=std::min(distance,y-tile.y);
+                if(tile.x+tile.width<65)distance=std::min(distance,tile.x+tile.width-1u-x);
+                if(tile.y+tile.height<67)distance=std::min(distance,tile.y+tile.height-1u-y);
+            }
             std::array<uint16_t,4> actual{};
             std::memcpy(actual.data(),sceneRead.pixels.data()+(size_t(y)*65u+x)*8u,8u);
-            assert(actual==(write?selected:untouched));
-            changed+=uint32_t(write);
+            assert(actual==fades[distance]);
+            changed+=uint32_t(distance!=0);partial+=uint32_t(distance>0&&distance<4);
         }
-        assert(changed==(pixels+3u)/4u);
+        if(feather){assert(changed>0&&changed<(pixels+7u)/8u&&partial>0);}
+        else assert(changed==(pixels+7u)/8u);
         std::printf("[macro-gpu] PASS guarded HDR composition: %u changed, %u preserved\n",changed,65u*67u-changed);
     }
     assert(dev.waitForResourceIdle());for(auto t:textures)dev.destroyTexture(t);
-    if(compose){dev.destroyTexture(scene);dev.destroyTexture(nativeMeta);}
+    if(compose){dev.destroyTexture(scene);dev.destroyTexture(nativeMeta);dev.destroyTexture(sceneDepth);}
     dev.destroyBuffer(samples);dev.destroyBuffer(output);
+    if(feathered.valid())dev.destroyBuffer(feathered);
     std::printf("[macro-gpu] PASS capture %ux%u tile %u orientation %u: %u records\n",rate,rate,tileId,unsigned(top),count);
 }
 } // namespace
@@ -378,12 +410,13 @@ int main(){
     }
     assert(evaluator.initTileCapture(*dev,life.lease()));
     if(dev->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))
-        assert(evaluator.initTileComposition(*dev,life.lease()));
+        assert(evaluator.initTileComposition(*dev,life.lease())&&evaluator.initTileFeather(*dev,life.lease()));
     else std::puts("[macro-gpu] SKIP HDR composition: storage RGBA16F unavailable");
     for(uint32_t rate:{2u,4u})for(bool top:{false,true}){
         runCaptureBatch(*dev,evaluator,rate,4,top);
         runCaptureBatch(*dev,evaluator,rate,8,top);
         runCaptureBatch(*dev,evaluator,rate,8,top,true); // clipped local native metadata, independent orientation
+        runCaptureBatch(*dev,evaluator,rate,4,top,true,true); // exact native-colour spatial fade
     }
     assert(evaluator.shutdown(*dev));life.retire();
     std::puts("[macro-gpu] real device screen point evaluation parity PASS");

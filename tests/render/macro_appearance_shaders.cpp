@@ -2,6 +2,9 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroAppearanceShaders.h"
+#include "engine/render/MacroCompositeShaders.h"
+#include "engine/render/MacroTileModelShaders.h"
+#include "engine/render/MacroTileMeshShaders.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/SurfaceGBuffer.h"
@@ -97,6 +100,84 @@ int main(){
         gfx::vk::SpirvProgram spv;
         const bool ok=gfx::vk::compileProgram(vertex,fragment,mrt!=0,spv);
         if(!ok)std::fprintf(stderr,"%s\n",spv.error.c_str());
+        assert(ok);
+#endif
+    }
+    // Real model source permutations: mode 0/1 ordinary shading and
+    // mode 2/3/4 analytic hits; base intentionally excludes depth modes.
+    for(const auto pass:{TileModelPass::NativeCentre,TileModelPass::Base,TileModelPass::Candidate})
+        for(uint8_t mode=0;mode<=4;++mode){
+            if(pass==TileModelPass::Base&&mode>=2)continue;
+            for(bool mask:{false,true}){
+                if(mask&&mode!=0)continue; // native analytical admission rejects cutouts
+                const std::string defs="#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n#define NORMALMAP 1\n"+
+                    std::string(mask?"#define ALPHAMASK 1\n":"");
+                std::string vertex=defs+shaders::kModelVS,fragment=defs+source,mslBody=defs+metal;
+                if(mode==1)assert(injectAppearanceShaders(fragment,mslBody));
+                if(mode==2)assert(injectAnalyticShaders(fragment,mslBody));
+                if(mode==3)assert(injectHeightReliefShaders(fragment,mslBody));
+                if(mode==4)assert(injectCompositeReliefShaders(fragment,mslBody));
+                const auto originalVertex=vertex,originalFragment=fragment,originalMetal=mslBody;
+                auto invalid=mslBody;invalid+="\nstruct MacroTileU {};\n";
+                auto untouchedVertex=vertex,untouchedFragment=fragment;
+                assert(!injectTileModelShaders(untouchedVertex,untouchedFragment,invalid,pass,mode));
+                assert(untouchedVertex==vertex&&untouchedFragment==fragment);
+                assert(injectTileModelShaders(vertex,fragment,mslBody,pass,mode));
+                assert(vertex.find("gl_Position = u_viewProj * wp;")!=std::string::npos);
+                assert(vertex.find("gl_Position.xy = gl_Position.xy * macroTileCrop.xy")!=std::string::npos);
+                assert(mslBody.find("o.pos = f.viewProj * wp;")!=std::string::npos);
+                assert(mslBody.find("macroTile.screen.xy + in.pos.xy * macroTile.screen.z")!=std::string::npos);
+                assert(mslBody.find("macroOut.metadata = float4(macroDepth, macroTile.owner.xy, macroTileState)")!=std::string::npos);
+                const bool native=pass==TileModelPass::NativeCentre;
+                assert(fragment.find(native?"layout(location=0) out vec4 macroTileMetadata;":
+                    "layout(location=1) out vec4 macroTileMetadata;")!=std::string::npos);
+                assert(mslBody.find(native?"metadata [[color(0)]]":"metadata [[color(1)]]")!=std::string::npos);
+                assert((fragment.find("macroTileMetadata.x = macroHit.depth")!=std::string::npos)==(mode>=2));
+                assert((fragment.find("macroTileMetadata.w = (macroHit.hit && macroHit.traceComplete")!=std::string::npos)==
+                       (mode>=2&&pass==TileModelPass::Candidate));
+                assert(!injectTileModelShaders(vertex,fragment,mslBody,pass,mode));
+                assert(originalVertex!=vertex&&originalFragment!=fragment&&originalMetal!=mslBody);
+#if defined(AIVERSE_MACRO_GLSLANG)
+                assert(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
+                    gfx::colorShaderPrefix(true,false)+fragment,300,EEsProfile));
+                assert(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(true,false)+fragment,330,ECoreProfile));
+                gfx::vk::SpirvProgram tileSpv;
+                const bool tileOk=gfx::vk::compileProgram(vertex,fragment,true,tileSpv);
+                if(!tileOk)std::fprintf(stderr,"%s\n",tileSpv.error.c_str());
+                assert(tileOk);
+#endif
+            }
+        }
+    // Existing lit Mesh shader: same native projection and fixed-function
+    // depth, ordinary owners at native/base, never an eligible candidate.
+    for(const auto pass:{TileModelPass::NativeCentre,TileModelPass::Base,TileModelPass::Candidate}){
+        std::string vertex=shaders::kLitVS,fragment=shaders::kLitFS,metalBody=shaders::kLitMSL;
+        const auto originalVertex=vertex,originalFragment=fragment,originalMetal=metalBody;
+        std::string bad="missing fs_main";
+        assert(!injectTileMeshShaders(vertex,fragment,bad,pass));
+        assert(vertex==originalVertex&&fragment==originalFragment&&bad=="missing fs_main");
+        assert(injectTileMeshShaders(vertex,fragment,metalBody,pass));
+        const bool native=pass==TileModelPass::NativeCentre;
+        const bool candidate=pass==TileModelPass::Candidate;
+        assert(vertex.find("gl_Position = u_viewProj * wp;")!=std::string::npos);
+        assert(vertex.find("gl_Position.xy = gl_Position.xy * macroTileCrop.xy")!=std::string::npos);
+        assert(metalBody.find("o.pos = f.viewProj * wp;")!=std::string::npos);
+        assert(metalBody.find("macroTile.screen.xy + in.pos.xy * macroTile.screen.z")!=std::string::npos);
+        assert(fragment.find(native?"layout(location=0) out vec4 macroTileMetadata;":
+            "layout(location=1) out vec4 macroTileMetadata;")!=std::string::npos);
+        assert(fragment.find(candidate?"macroTileOwner.xy, 0.0":"macroTileOwner.xy, 1.0")!=std::string::npos);
+        assert(metalBody.find(candidate?"macroTile.owner.xy, 0.0f":"macroTile.owner.xy, 1.0f")!=std::string::npos);
+        assert(metalBody.find("[[depth(any)]]")==std::string::npos);
+        assert(fragment.find("gl_FragDepth")==std::string::npos);
+        assert(!injectTileMeshShaders(vertex,fragment,metalBody,pass));
+        assert(std::string(shaders::kLitMSL)==originalMetal);
+#if defined(AIVERSE_MACRO_GLSLANG)
+        assert(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
+            gfx::colorShaderPrefix(true,false)+fragment,300,EEsProfile));
+        assert(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(true,false)+fragment,330,ECoreProfile));
+        gfx::vk::SpirvProgram tileSpv;
+        const bool ok=gfx::vk::compileProgram(vertex,fragment,true,tileSpv);
+        if(!ok)std::fprintf(stderr,"%s\n",tileSpv.error.c_str());
         assert(ok);
 #endif
     }

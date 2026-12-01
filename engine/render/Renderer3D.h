@@ -30,6 +30,7 @@
 #include "Model.h"
 #include "MacroScreenDemand.h"
 #include "MacroSelectedCommands.h"
+#include "MacroTileScratchPool.h"
 #include "ModelVirtualTextureSampling.h"
 #include "GpuMaterialResourceTable.h"
 #include "ModelStaticEligibility.h"
@@ -179,6 +180,9 @@ public:
     // colour with storage usage. Default wrappers/providers stay inert.
     virtual void requestMacroTileComposition(bool) {}
     virtual gfx::TextureHandle macroTileCompositionTarget() const { return {}; }
+    // Optional CPU scheduling history owned by the active presentation view.
+    // No stable view owner means stateless scheduling, never shared history.
+    virtual macro::ScreenTileHistory* macroTileHistory() {return nullptr;}
     // Optional authored ray of the screen-space reflections (world length, world thickness, screen
     // steps): the renderer's forward water/model SSR then follows the same recipe as the post pass.
     virtual bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const {
@@ -1577,8 +1581,10 @@ public:
     const macro::ScreenDemandStats& macroTileDemandStats()const noexcept {
         return macroTileDemandCollector_.stats();
     }
-    bool planMacroTiles(uint64_t sampleBudget,uint32_t maxJobs,macro::ScreenTilePlan& out)const {
-        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out);
+    bool planMacroTiles(uint64_t sampleBudget,uint32_t maxJobs,macro::ScreenTilePlan& out,
+                        macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline,
+                        std::span<const macro::ScreenTilePreference> history={})const {
+        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out,order,history);
     }
     // Experimental per-view replay hook. Registered after beginScene and
     // before render, consumed once after the final opaque draw (including
@@ -1598,20 +1604,34 @@ public:
         // Borrowed only for this callback; never retain source slots or GPU handles across views.
         std::span<const macro::SelectedOpaqueCommand> selectedCommands{};
         float sceneClear[4]{}; // actual scene-linear opaque clear colour
+        macro::ScreenTileHistory* schedulingHistory=nullptr; // borrowed for this callback only
     };
     using MacroOpaqueTilePass=std::function<void(gfx::Device&,const MacroOpaqueTileContext&)>;
-    bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn) {
+    bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn,
+                               macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline) {
         if(!dev_||modelSubmissionMainEncoded_||!fn||!tileSampleBudget||
            tileSampleBudget>macro::maxScreenTileSampleBudget||!maxJobs||maxJobs>macro::maxScreenTileJobs)return false;
         if(!macroTileDemandCollector_.active()&&!beginMacroTileDemandCollection())return false;
         macroOpaqueTilePass_=std::move(fn);macroOpaqueTileSampleBudget_=tileSampleBudget;
-        macroOpaqueTileMaxJobs_=maxJobs;return true;
+        macroOpaqueTileMaxJobs_=maxJobs;macroOpaqueTileOrder_=order;
+        macroLocalTilesRequested_=false;return true;
     }
     // Bind one exact selected model in an OPEN local tile pass. Only valid
     // during the current opaque callback; the replay helper owns the draw.
     // False means the entire scratch pass must be rejected.
     bool bindMacroTileModel(const macro::TileReplayContext& context,
                             const macro::SelectedOpaqueCommand& command);
+    // Opt-in once per view after beginScene. The existing native scene
+    // remains intact when any selected source lacks an exact binder.
+    bool enableMacroLocalTiles(uint64_t sampleBudget=8ull*32u*32u*16u,
+                               uint32_t maxJobs=macro::maxTileScratchSlots);
+    struct MacroLocalTileStats {
+        uint32_t planned=0,encoded=0,failed=0,scratchUnavailable=0;
+        uint32_t retainedTiles=0,deferredPromotions=0,submissionJobLimit=0;
+        uint64_t drawAttempts=0;
+        bool unsupportedScene=false;
+    };
+    const MacroLocalTileStats& macroLocalTileStats()const noexcept{return macroLocalTileStats_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
@@ -2071,6 +2091,13 @@ private:
     void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro);
     void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
             macro::SelectedOpaqueCommand command);
+    bool canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const;
+    bool canBindMacroTileMesh(const macro::SelectedOpaqueCommand& command)const;
+    bool bindMacroTileMesh(const macro::TileReplayContext& context,
+                          const macro::SelectedOpaqueCommand& command);
+    bool initMacroTileMeshPipelines();
+    bool bindMeshDrawState(const DrawItem& item);
+    void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
@@ -2137,6 +2164,9 @@ private:
     uint64_t unleasedTargetOrphans_=0,unleasedTargetIdleFailures_=0;
     gfx::Device* dev_ = nullptr;
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
+    std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
+    std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
+    bool macroTileMeshAttempted_=false;
     gfx::PipelineHandle litPipe_, litBlendPipe_, shadowPipe_, linePipe_, triPipe_;
     gfx::BufferHandle lineVB_, triVB_;
     gfx::TextureHandle shadowMap_;
@@ -2565,7 +2595,11 @@ private:
     MacroOpaqueTilePass macroOpaqueTilePass_;
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;
+    macro::ScreenTileOrder macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    bool macroLocalTilesRequested_=false;
     uint64_t macroTileActiveViewEpoch_=0;
+    macro::TileScratchPool macroTileScratch_;
+    MacroLocalTileStats macroLocalTileStats_{};
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
     // reflection and outline. All containers are cleared at beginScene(),

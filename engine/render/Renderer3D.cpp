@@ -5,6 +5,7 @@
 #include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
+#include "MacroTileMeshShaders.h"
 #include "SelectionOutlineShaders.h"
 #include "Renderer3DMotionShaders.h"
 #include "Renderer3DReactiveShaders.h"
@@ -239,6 +240,8 @@ void Renderer3D::shutdown() {
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
+    if(!macroTileScratch_.shutdown(*dev_))
+        throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
     // Successful full-device idle is required when shader cache generations
     // are still pending. Failed completion cannot silently discard them.
     if(programRetirement_ && !programRetirement_->drain())
@@ -339,6 +342,9 @@ void Renderer3D::shutdown() {
     if (sceneSelectionEdgeShader_.valid())
         dev_->destroyShader(sceneSelectionEdgeShader_);
     sceneSelectionEdgeShader_={};
+    for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
+    for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
+    macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
     for (auto p : {litPipe_, litBlendPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
     for (auto s : {litShader_, shadowShader_, colorShader_})
@@ -626,8 +632,9 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
     macroTileDemandCollector_.clear(); // never carry another view's demands
-    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
+    macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
@@ -679,8 +686,9 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();
-    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
+    macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
     modelStats_={};geometryStats_={};
@@ -1020,6 +1028,8 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addBuffer(sceneSelectionTriangle_);
     addBuffer(blitVB_);
     addBuffer(indirectCommands_);
+    macroTileScratch_.enumerate([&](gfx::TextureHandle h){addTexture(h,nullptr);},
+                                [&](gfx::BufferHandle h){addBuffer(h);});
     out.pendingMotionKnownBytes=motionRetirementStats().knownPendingBytes;
     // Add each mutually exclusive owner exactly once. These owners allocate
     // RHI handles directly; they never include external Model/Material
@@ -2295,9 +2305,192 @@ float4 Renderer3D::drawCallDebugColor(uint32_t drawId) {
     return {r + .17f, g + .17f, b + .17f, 1.0f};
 }
 
+bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
+    if(!it.waterFlow.validForReplay())return false;
+    DrawUniforms u{};
+    std::memcpy(u.model, it.model.m, sizeof u.model);
+    u.color[0] = it.color.x; u.color[1] = it.color.y; u.color[2] = it.color.z; u.color[3] = it.color.w;
+    // Shader -1: reflective NEREID water. -2: NEREID water at a
+    // different elevation than the single planar reflection texture.
+    // Keep waves and SSR on secondary surfaces, but skip the wrong plane.
+    const bool markedWater=(it.flags & kDrawWaterSurface)!=0;
+    const bool otherPlane=markedWater && reflectionPlaneValid_ &&
+        !sameWaterReflectionPlane(
+            it.model.transformPoint((it.mesh->boundsMin+
+                                     it.mesh->boundsMax)*0.5f).y,
+            reflectionPlaneY_);
+    u.params[0] = markedWater ?
+                  ((it.flags & kDrawNereidCascade) ? -3.f :
+                   (otherPlane ? -2.f : -1.f)) :
+                  ((it.flags & kDrawUnlit) ? 1.f : 0.f);
+    u.params[1] = it.specular;
+    u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
+    u.params[3] = it.emissive;
+    std::memcpy(u.waterRipples,it.waterRipples.data(),sizeof u.waterRipples);
+    std::memcpy(u.waterWakeShapes,it.waterWakeShapes.data(),sizeof u.waterWakeShapes);
+    std::memcpy(u.waterWind,&it.waterWind,sizeof u.waterWind);
+    std::memcpy(u.waterHydraulics,&it.waterHydraulics,
+                sizeof u.waterHydraulics);
+    std::memcpy(u.waterRapidColor,&it.waterRapidColor,
+                sizeof u.waterRapidColor);
+    const bool localFlow=it.waterFlow.available();
+    if(localFlow)std::memcpy(u.waterFlowRect,&it.waterFlow.rect,sizeof u.waterFlowRect);
+    dev_->setTexture(6,localFlow?it.waterFlow.texture:white_);
+    if (studioDebugMode_ == 2 || studioDebugMode_ == 4 || studioDebugMode_ == 9)
+        u.params[0] = 10.0f + float(studioDebugMode_);
+    if (drawCallDebug_) {
+        const float4 c = drawCallDebugColor(++debugMainDrawId_);
+        u.color[0] = c.x; u.color[1] = c.y; u.color[2] = c.z; u.color[3] = 1.0f;
+        u.params[0] = 2.0f; // solid diagnostic output in GLSL and Metal
+    }
+    dev_->setUniforms(0, &u, sizeof u);
+    return true;
+}
+
+bool Renderer3D::canBindMacroTileMesh(const macro::SelectedOpaqueCommand& cmd)const {
+    if(cmd.kind!=macro::SelectedOpaqueKind::Mesh||!macro::validSelectedOpaqueCommand(cmd)||
+       cmd.sourceSlot>=items_.size()||cmd.macroMode||cmd.instancePalette||
+       cmd.pipeline!=litPipe_||cmd.cpu.instanceCount!=1||cmd.cpu.firstInstance||cmd.cpu.baseVertex)return false;
+    const auto& it=items_[cmd.sourceSlot];
+    return it.mesh&&it.color.w>=.99f&&!(it.flags&kDrawWaterSurface)&&
+        !it.waterFlow.available()&&it.waterFlow.validForReplay()&&
+        cmd.vertex==it.mesh->vb&&cmd.index==it.mesh->ib&&
+        cmd.cpu.firstIndex==it.waterFirstIndex&&
+        cmd.cpu.indexCount==(it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount);
+}
+
+bool Renderer3D::initMacroTileMeshPipelines(){
+    if(macroTileMeshAttempted_)
+        return std::all_of(macroTileMeshPipes_.begin(),macroTileMeshPipes_.end(),[](auto p){return p.valid();});
+    macroTileMeshAttempted_=true;
+    for(unsigned i=0;i<3;++i){
+        const auto pass=static_cast<macro::TileModelPass>(i+1);
+        std::string vs=shaders::kLitVS,fs=shaders::kLitFS,msl=shaders::kLitMSL;
+        if(!macro::injectTileMeshShaders(vs,fs,msl,pass))return false;
+        gfx::ShaderDesc sd;
+        sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();sd.msl=msl.c_str();
+        sd.uniformSlots=8;sd.textureSlots=7;sd.linearTarget=true;sd.label="MACRO tile lit mesh";
+        const auto shader=dev_->createShader(sd);
+        if(!shader.valid())return false;
+        macroTileMeshShaders_[i]=shader;
+        gfx::PipelineDesc pd;
+        pd.shader=shader;pd.attrs[0]={0,gfx::VertexFormat::Float3,0};
+        pd.attrs[1]={1,gfx::VertexFormat::Float3,12};
+        pd.attrs[2]={2,gfx::VertexFormat::UByte4N,24};pd.attrCount=3;
+        pd.stride=sizeof(MeshVertex);pd.indexType=gfx::IndexType::UInt32;
+        pd.colorFormat=gfx::PixelFormat::RGBA32F;
+        pd.colorAttachmentCount=i==0?1:2;pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
+        pd.label="MACRO tile lit mesh";
+        const auto pipe=dev_->createPipeline(pd);
+        if(!pipe.valid())return false;
+        macroTileMeshPipes_[i]=pipe;
+    }
+    return true;
+}
+
+bool Renderer3D::bindMacroTileMesh(const macro::TileReplayContext& ctx,
+                                  const macro::SelectedOpaqueCommand& cmd){
+    if(!dev_||!macroTileActiveViewEpoch_||ctx.key.viewEpoch!=macroTileActiveViewEpoch_||
+       ctx.key.fence!=dev_->gpuSubmissionFence()||!ctx.key.valid()||
+       ctx.key.viewportWidth!=uint32_t(sceneW_)||ctx.key.viewportHeight!=uint32_t(sceneH_)||
+       !macroSelectedCommands_.complete()||!hdrFrame_||!dev_->gpuHealthy()||
+       drawCallDebug_||studioDebugMode_!=0||!canBindMacroTileMesh(cmd))return false;
+    const bool native=ctx.phase==macro::TileReplayPhase::NativeCentre;
+    const unsigned i=native?0u:ctx.phase==macro::TileReplayPhase::Base?1u:
+        ctx.phase==macro::TileReplayPhase::Candidate?2u:3u;
+    if(i>=3||(ctx.key.samplesPerAxis!=2&&ctx.key.samplesPerAxis!=4))return false;
+    const uint32_t rate=native?1u:ctx.key.samplesPerAxis;
+    macro::ScreenGrid grid;macro::ScreenTile tile;macro::ScreenTileRasterView raster;
+    if(!macro::makeTileScreenGrid(ctx.key.viewportWidth,ctx.key.viewportHeight,rate,clipDepthZeroToOne(),grid)||
+       !macro::makeScreenTile(grid.width,grid.height,ctx.key.tileId,rate,tile)||
+       !macro::makeScreenTileRasterView(grid,tile,raster)||
+       ctx.raster.tile.id!=tile.id||ctx.raster.tile.samplesPerAxis!=rate||
+       ctx.raster.tile.x!=tile.x||ctx.raster.tile.y!=tile.y||
+       ctx.raster.rasterWidth!=raster.rasterWidth||ctx.raster.rasterHeight!=raster.rasterHeight||
+       !macroTileMeshPipes_[i].valid()||!dev_->setPipelineChecked(macroTileMeshPipes_[i]))return false;
+    macro::TileModelUniforms u;
+    u.crop[0]=raster.scaleBias.x;u.crop[1]=raster.scaleBias.y;
+    u.crop[2]=raster.scaleBias.z;u.crop[3]=raster.scaleBias.w;
+    u.screen[0]=float(tile.x);
+    u.screen[1]=float(dev_->info().backend==gfx::Backend::Metal?tile.y:grid.height-tile.y-tile.height);
+    u.screen[2]=1.f/float(rate);
+    u.owner[0]=float(cmd.owner&65535u);u.owner[1]=float(cmd.owner>>16u);
+    dev_->setUniforms(7,&u,sizeof u);
+    const auto seed=ssrFrameSeed_;
+    uploadFrameUniforms(false);ssrFrameSeed_=seed;
+    bindShadowMap(0);lights.bind(2,1,2);bindTraceTextures();
+    const bool ok=bindMeshDrawState(items_[cmd.sourceSlot]);
+    currentPipe_={};lastItem_=nullptr;
+    return ok&&dev_->gpuHealthy();
+}
+
+bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
+    if(!dev_||!gpuDeviceLease_.validFor(*dev_)||macroOpaqueTilePass_||
+       !maxJobs||maxJobs>macro::maxTileScratchSlots||
+       !dev_->supportsCompute()||!dev_->supportsRenderTargetPasses()||
+       !dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
+    const auto backend=dev_->info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+    macroLocalTilesRequested_=setMacroOpaqueTilePass(sampleBudget,maxJobs,[this](gfx::Device&,const MacroOpaqueTileContext& ctx){
+        runMacroLocalTiles(ctx);
+    },macro::ScreenTileOrder::CentreFirst);
+    return macroLocalTilesRequested_;
+}
+
+void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
+    macroLocalTileStats_.planned=uint32_t(ctx.plan.tiles.size());
+    macroLocalTileStats_.retainedTiles=ctx.plan.retainedTiles;
+    macroLocalTileStats_.deferredPromotions=ctx.plan.deferredPromotions;
+    uint64_t drawCost=0;
+    if(!dev_||ctx.viewEpoch!=macroTileActiveViewEpoch_||
+       dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
+       !macro::selectedOpaqueReplayCost(*dev_,ctx.selectedCommands,drawCost)||
+       !std::all_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
+                    [this](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh?
+                        canBindMacroTileMesh(c):canBindMacroTileModel(c);})){
+        macroLocalTileStats_.unsupportedScene=true;return;
+    }
+    if(std::any_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
+          [](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh;})&&
+       !initMacroTileMeshPipelines()){
+        macroLocalTileStats_.unsupportedScene=true;return;
+    }
+    if(!macroTileScratch_.init(*dev_,gpuDeviceLease_)){
+        macroLocalTileStats_.scratchUnavailable=macroLocalTileStats_.planned;return;
+    }
+    uint64_t sites=0,nativePixels=0;
+    for(const auto& t:ctx.plan.tiles){sites+=2*t.sampleCount()+t.pixelCount();nativePixels+=t.pixelCount();}
+    macro::TileReplayBudget raster{sites,3u*macroLocalTileStats_.planned};
+    macro::GpuScreenBudget compute{sites+nativePixels,4u*macroLocalTileStats_.planned};
+    macro::SelectedOpaqueReplayBudget draws{65536,true};
+    for(const auto& tile:ctx.plan.tiles){
+        if(drawCost>draws.remainingDraws/3u||!dev_->gpuHealthy())break;
+        macro::ScreenGrid grid;
+        if(!macro::makeTileScreenGrid(ctx.plan.width,ctx.plan.height,tile.samplesPerAxis,
+                                     ctx.clipDepthZeroToOne,grid)){++macroLocalTileStats_.failed;break;}
+        const auto* scratch=macroTileScratch_.acquire(*dev_,grid,tile);
+        if(!scratch){++macroLocalTileStats_.scratchUnavailable;continue;}
+        const macro::TileCaptureKey key{ctx.fence,ctx.viewEpoch,grid.width,grid.height,tile.id,tile.samplesPerAxis};
+        const bool ok=macro::replaySelectedMacroTile(*dev_,macroTileScratch_.evaluator(),grid,tile,key,
+            ctx.sceneColor,ctx.sceneDepth,*scratch,ctx.sceneClear,raster,compute,draws,ctx.selectedCommands,
+            [this](gfx::Device&,const macro::TileReplayContext& pass,const macro::SelectedOpaqueCommand& command){
+                return command.kind==macro::SelectedOpaqueKind::Mesh?
+                    bindMacroTileMesh(pass,command):bindMacroTileModel(pass,command);
+            },macro::defaultTileFeatherPixels);
+        if(!ok){++macroLocalTileStats_.failed;break;}
+        ++macroLocalTileStats_.encoded;
+        if(ctx.schedulingHistory)ctx.schedulingHistory->encoded(tile);
+    }
+    macroLocalTileStats_.drawAttempts=65536-draws.remainingDraws;
+}
+
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
+    // Explicit experiment only; the default rendering route is unchanged.
+    if(!macroOpaqueTilePass_&&post&&post->active())
+        if(const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
+            enableMacroLocalTiles();
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
     syncPersistentModels();
@@ -2482,44 +2675,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     lights.bind(2, 1, 2);
     bindTraceTextures();
     auto drawItem = [&](const DrawItem& it) {
-        if(!it.waterFlow.validForReplay())return;
-        DrawUniforms u{};
-        std::memcpy(u.model, it.model.m, sizeof u.model);
-        u.color[0] = it.color.x; u.color[1] = it.color.y; u.color[2] = it.color.z; u.color[3] = it.color.w;
-        // Shader -1: reflective NEREID water. -2: NEREID water at a
-        // different elevation than the single planar reflection texture.
-        // Keep waves and SSR on secondary surfaces, but skip the wrong plane.
-        const bool markedWater=(it.flags & kDrawWaterSurface)!=0;
-        const bool otherPlane=markedWater && reflectionPlaneValid_ &&
-            !sameWaterReflectionPlane(
-                it.model.transformPoint((it.mesh->boundsMin+
-                                         it.mesh->boundsMax)*0.5f).y,
-                reflectionPlaneY_);
-        u.params[0] = markedWater ?
-                      ((it.flags & kDrawNereidCascade) ? -3.f :
-                       (otherPlane ? -2.f : -1.f)) :
-                      ((it.flags & kDrawUnlit) ? 1.f : 0.f);
-        u.params[1] = it.specular;
-        u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
-        u.params[3] = it.emissive;
-        std::memcpy(u.waterRipples,it.waterRipples.data(),sizeof u.waterRipples);
-        std::memcpy(u.waterWakeShapes,it.waterWakeShapes.data(),sizeof u.waterWakeShapes);
-        std::memcpy(u.waterWind,&it.waterWind,sizeof u.waterWind);
-        std::memcpy(u.waterHydraulics,&it.waterHydraulics,
-                    sizeof u.waterHydraulics);
-        std::memcpy(u.waterRapidColor,&it.waterRapidColor,
-                    sizeof u.waterRapidColor);
-        const bool localFlow=it.waterFlow.available();
-        if(localFlow)std::memcpy(u.waterFlowRect,&it.waterFlow.rect,sizeof u.waterFlowRect);
-        dev_->setTexture(6,localFlow?it.waterFlow.texture:white_);
-        if (studioDebugMode_ == 2 || studioDebugMode_ == 4 || studioDebugMode_ == 9)
-            u.params[0] = 10.0f + float(studioDebugMode_);
-        if (drawCallDebug_) {
-            const float4 c = drawCallDebugColor(++debugMainDrawId_);
-            u.color[0] = c.x; u.color[1] = c.y; u.color[2] = c.z; u.color[3] = 1.0f;
-            u.params[0] = 2.0f; // solid diagnostic output in GLSL and Metal
-        }
-        dev_->setUniforms(0, &u, sizeof u);
+        if(!bindMeshDrawState(it))return;
         dev_->setVertexBuffer(it.mesh->vb);
         dev_->setIndexBuffer(it.mesh->ib);
         const uint32_t drawCount=it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount;
@@ -2586,19 +2742,34 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     auto macroPass=std::move(macroOpaqueTilePass_);macroOpaqueTilePass_={};
     const uint64_t macroBudget=std::exchange(macroOpaqueTileSampleBudget_,0);
     const uint32_t macroJobs=std::exchange(macroOpaqueTileMaxJobs_,0);
+    const auto macroOrder=std::exchange(macroOpaqueTileOrder_,macro::ScreenTileOrder::Scanline);
+    const bool automaticMacro=std::exchange(macroLocalTilesRequested_,false);
     if(macroCommandsComplete&&macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
        post_->macroTileCompositionTarget()==mainPass.colorTarget){
         macro::ScreenTilePlan plan;
         const uint64_t fence=dev_->gpuSubmissionFence();
-        if(fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,macroJobs,plan)&&
+        // The post owner supplies a separate history for each stable view.
+        // Begin even for a zero-capacity plan: failed/absent work must not
+        // seed the next frame. CPU serial only controls scheduling history.
+        auto* history=automaticMacro?post_->macroTileHistory():nullptr;
+        if(history)history->begin(dev_->frameSerial(),uint32_t(sw),uint32_t(sh));
+        struct FinishMacroHistory {
+            macro::ScreenTileHistory* history;
+            ~FinishMacroHistory(){if(history)history->finish();}
+        } finishMacroHistory{history};
+        const uint32_t jobs=automaticMacro?
+            std::min(macroJobs,macroTileScratch_.availableStableJobs(*dev_)):macroJobs;
+        if(automaticMacro)macroLocalTileStats_.submissionJobLimit=jobs;
+        const auto preferences=history?history->preferences():std::span<const macro::ScreenTilePreference>{};
+        if(fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,jobs,plan,macroOrder,preferences)&&
            plan.width==uint32_t(sw)&&plan.height==uint32_t(sh)&&!plan.tiles.empty()){
             static std::atomic<uint64_t> nextMacroViewEpoch{1};
             const uint64_t epoch=nextMacroViewEpoch.fetch_add(1,std::memory_order_relaxed);
             if(epoch){
                 const MacroOpaqueTileContext context{fence,epoch,mainPass.colorTarget,mainPass.depthTarget,
                     viewProj_,clipDepthZeroToOne(),plan,macroSelectedCommands_.commands(),
-                    {mainPass.clearColor[0],mainPass.clearColor[1],mainPass.clearColor[2],mainPass.clearColor[3]}};
+                    {mainPass.clearColor[0],mainPass.clearColor[1],mainPass.clearColor[2],mainPass.clearColor[3]},history};
                 dev_->endPass();
                 {
                     macroTileActiveViewEpoch_=epoch;

@@ -322,6 +322,7 @@ public:
     gfx::TextureHandle macroTileCompositionTarget() const override {
         return downstream_.macroTileCompositionTarget();
     }
+    macro::ScreenTileHistory* macroTileHistory() override {return downstream_.macroTileHistory();}
     bool screenReflectionRay(float& maxDistance,float& thickness,int& steps) const override {
         return downstream_.screenReflectionRay(maxDistance,thickness,steps);
     }

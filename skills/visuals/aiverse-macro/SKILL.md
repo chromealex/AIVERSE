@@ -266,6 +266,109 @@ fallback. Do not retain source slots or GPU handles past the view.
 Production PBR/metadata binding and scratch ownership remain pending;
 a recorded command is not proof of actual visibility or GPU completion.
 
+### Stage 15C3c2 — experimental renderer-owned PBR replay
+
+Call `Renderer3D::enableMacroLocalTiles` after beginScene, or use
+`AIVERSE_MACRO_LOCAL_TILES=1` with active PRISMA and a live GPU-device
+lease. The default route is unchanged. The PBR tile permutation reserves
+U7 (Metal buffer 8) for clip crop, original physical screen coordinates,
+and exact owner low/high words. Preserve full-view projection for
+shading/analytic rays. Native centre uses the original recorded mode,
+base disables depth relief, candidate publishes a complete hit only.
+Use checked pipeline and indexed encode status; missing state rejects
+the whole scratch tile. GPU single and STRATA use original indirect
+arguments. Do not retry with a different LOD or approximate occluder.
+
+Scratch colour/metadata are homogeneous single-sample RGBA32F,
+native scene remains storage-capable RGBA16F owned by PRISMA.
+Metal/Vulkan now have explicit FP32 raster target support; Vulkan
+validates RGBA16F render+storage usage. The bounded renderer scratch
+pool uses eight slots and actual backend completion, not CPU frame
+serials. Partial failures retain allocations until their real fence.
+No CPU wait during rendering; do not reuse an in-flight slot.
+Inspect per-view encoded/failed/scratch stats and replay blockers.
+Current automatic path requires compatible rigid built-in model-only
+opaque scenes; unknown mesh/terrain/custom, ICB, palette, deformed,
+graph/VT/GI/SSR/MRT remain native fallback. Native depth equality,
+hardware image acceptance, temporal/edge behaviour and broader scene
+support are still gates; never describe source integration as proof.
+
+### Stage 15C3c3 — mixed Mesh occluders and native depth admission
+
+Ordinary opaque Mesh now uses the same native lit draw uniform packing
+via `bindMeshDrawState` and the three optional FP32 scratch permutations
+from `MacroTileMeshShaders.h`. Preserve original fixed-function depth,
+geometry, lighting and tint; crop only clip xy. Publish owner state 1
+at native/base and missing state 0 at candidate, while still writing
+candidate depth. Do not mark an ordinary Mesh as MACRO eligible. The
+automatic path admits compatible Mesh + model scenes; marked water,
+custom opaque terrain and other unsupported sources remain fail-closed.
+
+`GpuNativeTileTarget::sceneDepth` must be the actual original full-view
+depth attachment in the scene colour's physical orientation. Compare
+the replay native-centre depth with the actual depth at every
+destination pixel; maximum four adjacent float32 values, reject clear
+depth 1, nonfinite/out-of-range depth. This supplements, not replaces,
+the owner and coverage checks. Never compare only the scratch depth or
+write scene depth; no store on mismatch. The same contract applies to
+Metal, Vulkan and the CPU oracle. Coplanar ownership still requires
+exact command/coverage parity. No hardware acceptance claim yet.
+
+### Stage 15C3d — ordinary ICB sources and deterministic focus
+
+TerraWeave integration is delegated; do not modify terrain-owned
+implementation in this stage. For ordinary homogeneous Metal GPU ICB,
+`attachIcbSourceReplay` validates original near/far source commands and
+buffer extents, requires a valid original ICB token plus same-view GPU
+argument buffer and source-slot offset, and retains the actual GPU
+selection for scratch replay via drawIndexedGpuIndirect. The original
+ICB PSO/token is not rebound. Reject per-command VT/PBR, graph,
+nonordinary material or unproven commands; token alone is insufficient.
+Never reselect LOD or read back indirect geometry.
+
+The automatic local tile path selects `ScreenTileOrder::CentreFirst`:
+descending material priority, exact squared distance to viewport centre,
+then tile ID. Existing explicit callback/default planner order is
+Scanline. Deterministic order is not temporal accumulation; real
+motion/zoom, scratch throughput, and native GPU ICB image parity
+remain unverified. Keep the existing safety budgets and fallback.
+
+### Stage 15D1 — temporal scheduling and scratch pressure
+
+The automatic local renderer borrows PRISMA's per-view
+`ScreenTileHistory` (up to 16 independent views), reset on camera cut,
+profile/motion reset, view retirement, shutdown, resize, nonconsecutive
+frame or unfinished transaction. Only successfully encoded tiles
+enter the next preference set. At equal material priority retain
+recent tiles within a bounded centre-distance bias; hold a previous
+2x2 rate until two consecutive low-rate encoded frames before allowing
+4x4 promotion. Never restore missing current demands or reuse old
+colour/depth/geometry. CPU serial controls scheduling, not GPU lifetime.
+
+The eight-slot scratch pool still uses actual GPU completion. Automatic
+planning is capped at two acquisitions per renderer per submission and
+available free/completed slots, shared by its views. Explicit callbacks
+retain the original budget policy. This is a conservative coverage
+tradeoff, not full-screen throughput or a temporal image resolve.
+Inspect retainedTiles, deferredPromotions, submissionJobLimit; native
+visual motion, multi-view fairness and higher throughput remain gates.
+TerraWeave is delegated to the terrain agent.
+
+### Stage 15D2 — spatial feathering
+
+Automatic local replay uses four-pixel smoothstep feathering at every
+internal tile border; true viewport edges do not fade. Explicit replay
+defaults to radius 0, optional 1..8. Read current native HDR in a
+separate compute encoder, write a distinct local feather result, then
+run the existing owner/coverage/native-depth guarded compositor.
+Preserve raw resolve records. Zero weight and invalid colour suppress
+the store; a failed feather dispatch never authorizes HDR composition.
+Budget the extra native pixel visit and fourth compute dispatch; retain
+all three buffers through actual GPU completion. Extra pool storage is
+at most 384 KiB logical bytes. No history colour, full-screen copy or
+new geometry. All internal seams fade even between two refined tiles;
+native motion/zoom quality is still unverified.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for

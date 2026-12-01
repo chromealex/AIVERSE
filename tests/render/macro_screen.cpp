@@ -3,6 +3,7 @@
 #endif
 #include "engine/render/MacroScreenDemand.h"
 #include "engine/render/MacroTileComposition.h"
+#include "engine/render/MacroTileFeather.h"
 #include "engine/render/MacroRasterSampling.h"
 #include <array>
 #include <limits>
@@ -222,6 +223,56 @@ int main(){
     assert(planScreenTiles(65,67,demands,0,4,reordered)&&reordered.tiles.empty()&&reordered.skippedTiles==4);
     assert(planScreenTiles(65,67,demands,maxScreenTileSampleBudget,0,reordered)&&reordered.tiles.empty());
     assert(!planScreenTiles(0,67,demands,1,1,reordered));
+    // The automatic local route focuses the middle of the viewport.
+    // The old API keeps scanline order; priority still wins before distance.
+    std::vector<ScreenTileDemand> full;
+    for(uint32_t id=0;id<25;++id)full.push_back({id,1,4});
+    ScreenTilePlan focus,scan;
+    assert(planScreenTiles(160,160,full,16384,1,scan)&&scan.tiles[0].id==0);
+    assert(planScreenTiles(160,160,full,16384,1,focus,ScreenTileOrder::CentreFirst)&&
+           focus.tiles.size()==1&&focus.tiles[0].id==12);
+    std::reverse(full.begin(),full.end());
+    assert(planScreenTiles(160,160,full,16384,1,focus,ScreenTileOrder::CentreFirst)&&focus.tiles[0].id==12);
+    full.front().priority=2;
+    assert(planScreenTiles(160,160,full,16384,1,focus,ScreenTileOrder::CentreFirst)&&focus.tiles[0].id==24);
+    assert(screenTileCentreDistance(65,67,4)<screenTileCentreDistance(65,67,8));
+    assert(screenTileCentreDistance(65,67,9)==UINT64_MAX);
+    const auto previous=focus.tiles[0].id;
+    assert(!planScreenTiles(160,160,full,16384,1,focus,static_cast<ScreenTileOrder>(255))&&
+           focus.tiles[0].id==previous);
+
+    // Temporal selection consumes only actually encoded tiles from the
+    // preceding matching view, never stale coverage or a planned failure.
+    ScreenTileHistory history,anotherView;
+    ScreenTile priorTile;
+    assert(makeScreenTile(160,160,11,2,priorTile));
+    history.begin(1,160,160);
+    assert(history.encoded(priorTile)&&!history.encoded(priorTile));
+    history.finish();history.begin(2,160,160);
+    anotherView.begin(2,160,160);
+    assert(anotherView.preferences().empty()&&history.preferences().size()==1);
+    const std::array<ScreenTileDemand,2> movingDemands{{{11,1,4},{12,1,4}}};
+    ScreenTilePlan stable;
+    assert(planScreenTiles(160,160,movingDemands,16384,1,stable,ScreenTileOrder::CentreFirst,history.preferences()));
+    assert(stable.tiles.size()==1&&stable.tiles[0].id==11&&stable.tiles[0].samplesPerAxis==2&&
+           stable.retainedTiles==1&&stable.deferredPromotions==1);
+    assert(history.encoded(stable.tiles[0]));history.finish();
+    history.begin(3,160,160);
+    assert(planScreenTiles(160,160,movingDemands,16384,1,stable,ScreenTileOrder::CentreFirst,history.preferences()));
+    assert(stable.tiles[0].id==11&&stable.tiles[0].samplesPerAxis==4&&!stable.deferredPromotions);
+    // A vanished demand cannot be restored by history; priority still wins.
+    auto changed=movingDemands;changed[1].priority=2;
+    assert(planScreenTiles(160,160,changed,16384,1,stable,ScreenTileOrder::CentreFirst,history.preferences())&&stable.tiles[0].id==12);
+    assert(planScreenTiles(160,160,std::span<const ScreenTileDemand>(movingDemands).subspan(1),16384,1,stable,
+           ScreenTileOrder::CentreFirst,history.preferences())&&stable.tiles[0].id==12&&!stable.retainedTiles);
+    // An unencoded plan does not populate history.
+    history.finish();history.begin(4,160,160);assert(history.preferences().empty());
+    assert(history.encoded(priorTile));history.finish();
+    history.begin(6,160,160);assert(history.preferences().empty());
+    assert(history.encoded(priorTile));history.finish();
+    history.begin(7,161,160);assert(history.preferences().empty());
+    history.finish();anotherView.finish();
+
     assert(makeTileScreenGrid(65,67,4,true,grid)&&validScreenTile(grid,edgeTile));
     for(uint32_t p=0;p<edgeTile.pixelCount();++p){
         uint64_t global=0;
@@ -334,36 +385,65 @@ int main(){
         assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
         const auto first=samples.front();
         const uint32_t site=first.sites[0];
-        assert(selectTileCompositeColor(q,first,base,rate,site));
-        assert(!selectTileCompositeColor(q,first,base,rate,site+1));
+        assert(selectTileCompositeColor(q,first,base,rate,site,.75f));
+        assert(!selectTileCompositeColor(q,first,base,rate,site+1,.75f));
+        // Replay provenance alone must not replace a real native blocker.
+        assert(!selectTileCompositeColor(q,first,base,rate,site,.5f));
+        assert(!selectTileCompositeColor(q,first,base,rate,site,1.f));
+        assert(!selectTileCompositeColor(q,first,base,rate,site,std::numeric_limits<float>::quiet_NaN()));
+        float ulp=.75f;
+        for(uint32_t step=0;step<nativeTileDepthMaxUlps;++step)ulp=std::nextafter(ulp,1.f);
+        assert(selectTileCompositeColor(q,first,base,rate,site,ulp));
+        ulp=std::nextafter(ulp,1.f);
+        assert(!selectTileCompositeColor(q,first,base,rate,site,ulp));
+        assert(matchesNativeTileDepth(-0.f,0.f)&&!matchesNativeTileDepth(1.f,1.f));
         auto native=base;native.metadata[3]=1.f;
-        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        assert(!selectTileCompositeColor(q,first,native,rate,site,.75f));
         native=base;native.metadata[2]+=1.f;
-        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        assert(!selectTileCompositeColor(q,first,native,rate,site,.75f));
         native=base;native.metadata[1]=.5f;
-        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        assert(!selectTileCompositeColor(q,first,native,rate,site,.75f));
         native=base;native.metadata[0]=std::numeric_limits<float>::quiet_NaN();
-        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        assert(!selectTileCompositeColor(q,first,native,rate,site,.75f));
         auto rejected=q;rejected.masks[0]=0;
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         rejected=q;rejected.masks[2]&=~pixelResolveUniformOwner;
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         rejected=q;rejected.masks[1]&=~1u;
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         rejected=q;rejected.color[1]=std::numeric_limits<float>::infinity();
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         rejected=q;rejected.masks[2]&=~pixelResolveComplete;
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         // Partial candidate coverage on one owner is legal; native depth
         // is not synthesized from this mixed-depth colour.
         samples.back().depths[3]=0.f;
         assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
         assert((q.masks[2]&pixelResolveUniformDepth)==0);
-        assert(selectTileCompositeColor(q,first,base,rate,site));
+        assert(selectTileCompositeColor(q,first,base,rate,site,.75f));
         // A different frontmost owner at a subsample rejects composition.
         samples.back().owners[0]^=1u;
         assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
-        assert(!selectTileCompositeColor(q,first,base,rate,site));
+        assert(!selectTileCompositeColor(q,first,base,rate,site,.75f));
     }
+    // No refinement at internal tile boundaries; true viewport edges
+    // do not fade. Clipped tiles remain well-defined even at one pixel.
+    for(uint32_t radius=1;radius<=maxTileFeatherPixels;++radius){
+        assert(tileFeatherWeight(96,96,32,32,32,32,16*32,radius)==0.f);
+        assert(tileFeatherWeight(96,96,32,32,32,32,16*32+31,radius)==0.f);
+        assert(tileFeatherWeight(96,96,32,32,32,32,16*32+radius,radius)==1.f);
+        assert(tileFeatherWeight(32,32,0,0,32,32,0,radius)==1.f);
+        assert(tileFeatherWeight(65,67,64,64,1,3,2,radius)==0.f);
+        float prev=0.f;
+        for(uint32_t d=0;d<=radius;++d){
+            const float a=tileFeatherWeight(96,96,32,32,32,32,16*32+d,radius);
+            assert(a>=prev&&a>=0.f&&a<=1.f);prev=a;
+        }
+    }
+    assert(tileFeatherWeight(96,96,32,32,32,32,16*32+2,4)==.5f);
+    assert(tileFeatherWeight(96,96,32,32,32,32,0,0)==1.f);
+    assert(tileFeatherWeight(96,96,32,32,32,32,1024,4)==0.f);
+    assert(tileFeatherWeight(96,96,32,32,32,32,0,9)==0.f);
+    assert(tileFeatherWeight(96,96,95,95,32,32,0,4)==0.f);
     return 0;
 }

@@ -567,6 +567,7 @@ public:
         macroTileCompositionRequested_=enabled;macroTileCompositionTarget_={};
     }
     gfx::TextureHandle macroTileCompositionTarget() const override {return macroTileCompositionTarget_;}
+    macro::ScreenTileHistory* macroTileHistory() override;
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     bool wantsObjectMotionVectors() const override;
@@ -767,6 +768,9 @@ private:
     std::map<uint64_t, ManualExposureOverride> viewManualExposure_;
     std::map<uint64_t, DepthOfFieldOverride> viewDepthOfField_;
     std::map<uint64_t, MotionView> motionViews_;
+    // Sparse CPU-only scheduling preferences; independent of render-size
+    // targets and object-motion/temporal effect enablement.
+    std::map<uint64_t, macro::ScreenTileHistory> macroTileHistories_;
     std::map<uint64_t, TemporalView> temporalViews_;
     std::map<uint64_t, PrismaAdaptiveResolution> adaptiveViews_;
     std::map<uint64_t, ViewGpuTiming> scopedGpuTimings_;

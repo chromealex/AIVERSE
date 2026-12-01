@@ -54,6 +54,9 @@ public:
     gfx::TextureHandle macroTileCompositionTarget() const override {
         return post_?post_->macroTileCompositionTarget():gfx::TextureHandle{};
     }
+    macro::ScreenTileHistory* macroTileHistory() override {
+        return post_?post_->macroTileHistory():nullptr;
+    }
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override {
         return post_ && post_->screenReflectionRay(maxDistance, thickness, steps);
     }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MATERIAL_PRESETS,MATERIAL_EDIT_KEYS,materialFields,materialNames,materialSwatchColor,editablePatch} from '../src/panels/materialSchema.ts';
+import {MATERIAL_PRESETS,MATERIAL_EDIT_KEYS,materialFields,materialNames,materialSwatchColor,editablePatch,MACRO_EDIT_KEYS,isMacroField,visibleMacroFields,materialWithMacroInheritance} from '../src/panels/materialSchema.ts';
 test('PBR field metadata exactly matches native allowlist',()=>{
  assert.deepEqual(materialFields({}).map(f=>f.key),[...MATERIAL_EDIT_KEYS]);
 });
@@ -84,4 +84,37 @@ test('universal subsurface block: preset list and nested field reads',()=>{
  assert.equal(materialFields({subsurface:'foliage'}).find(f=>f.key==='subsurface.preset')?.value,'foliage');
  assert.ok(get('subsurface.preset')?.options?.some(o=>o.value==='lampshade'));
  assert.deepEqual(editablePatch({'subsurface.strength':.4,'subsurface.mode':'volume'}),{'subsurface.strength':.4,'subsurface.mode':'volume'});
+});
+
+test('MACRO is off by default and has grouped conditional fields',()=>{
+ const fields=materialFields({});
+ const get=key=>fields.find(f=>f.key==='aiverseMacro.'+key);
+ assert.equal(get('mode').value,'off');
+ assert.equal(get('tileMetres').value,'1,1');
+ assert.equal(get('maxDetail').integer,true);
+ assert.deepEqual(visibleMacroFields(fields).map(f=>f.key),['aiverseMacro.mode']);
+ const granular=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular'}));
+ assert.ok(granular.some(f=>f.key==='aiverseMacro.grain.seed'));
+ assert.ok(!granular.some(f=>f.key==='aiverseMacro.heightTexture'));
+ const height=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'normalHeight'}));
+ assert.equal(height.find(f=>f.key==='aiverseMacro.heightTexture').type,'asset');
+ assert.ok(!height.some(f=>f.key==='aiverseMacro.grain.seed'));
+ assert.deepEqual(fields.filter(f=>isMacroField(f.key)).map(f=>f.key),[...MACRO_EDIT_KEYS]);
+});
+test('MACRO preserves exact uint64 seed and nearest inherited block',()=>{
+ const base={aiverseMacro:{version:1,mode:'granular',tileMetres:[.125,.25],grain:{seed:'18446744073709551615',cellMetres:.0005}}};
+ const child={base:'base',roughness:.5};
+ const effective=materialWithMacroInheritance(child,{base});
+ const fields=materialFields(effective,{'aiverseMacro.grain.cellMetres':.001});
+ const get=key=>fields.find(f=>f.key==='aiverseMacro.'+key)?.value;
+ assert.equal(get('mode'),'granular');
+ assert.equal(get('tileMetres'),'0.125,0.25');
+ assert.equal(get('grain.seed'),'18446744073709551615');
+ assert.equal(get('grain.cellMetres'),.001);
+ assert.equal(child.aiverseMacro,undefined);
+ const off={base:'base',aiverseMacro:{version:1,mode:'off'}};
+ assert.equal(visibleMacroFields(materialFields(materialWithMacroInheritance(off,{base})))[0].value,'off');
+ assert.deepEqual(editablePatch({'aiverseMacro.grain.seed':'18446744073709551615','aiverseMacro.appearance.strength':.3,'aiverseMacro.version':2,'aiverseMacro.unknown':1}),{'aiverseMacro.grain.seed':'18446744073709551615','aiverseMacro.appearance.strength':.3});
+ const cyclic={base:'self'};
+ assert.equal(materialWithMacroInheritance(cyclic,{self:cyclic}),cyclic);
 });

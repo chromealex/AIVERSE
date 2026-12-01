@@ -60,6 +60,33 @@ int main() {
         AIVERSE_TEST_CHECK(candle.subsurface.thicknessTex==3);
         AIVERSE_TEST_CHECK(warnings.empty());
     }
+    {
+        // Same project material path for every genre. Preserve explicit
+        // physical units, lossless seeds, inherited block and ordinary
+        // material fallback. No GPU texture/bake work in the adapter.
+        const Json lib=Json::parse(R"({"sand":{"normalMap":"content/sand_n.png","aiverseMacro":{"version":1,"mode":"granular","tileMetres":[0.125,0.25],"maxDetail":3,"grain":{"seed":"18446744073709551615"},"appearance":{"strength":0.4}}},"wet":{"base":"sand","roughness":0.25}})");
+        render::Material m;unsigned loads=0;
+        AppearanceAuthoringService::applyMaterial(m,lib,Json::string("wet"),
+            [&](const std::string& path){AIVERSE_TEST_CHECK(path=="content/sand_n.png");++loads;return 2;},warn);
+        AIVERSE_TEST_CHECK(m.normalTex==2&&loads==1&&m.macro.mode==render::macro::MaterialMode::Granular);
+        AIVERSE_TEST_CHECK(m.macro.grain.seed==UINT64_MAX&&m.macro.tileMetresU==.125f&&m.macro.appearance.strength==.4f);
+        AIVERSE_TEST_CHECK(m.macroDerivedHeightTex==-1&&warnings.empty());
+        auto loadHeight=[&](const std::string& path){AIVERSE_TEST_CHECK(path=="content/sand_h.png");++loads;return 3;};
+        const auto height=Json::parse(R"({"version":1,"mode":"normalHeight","tileMetres":[1,1],"heightTexture":"content/sand_h.png"})");
+        std::string error;
+        AIVERSE_TEST_CHECK(render::macro::applyLibraryMacroProfile(m,height,loadHeight,&error));
+        AIVERSE_TEST_CHECK(m.macro.heightTex==3&&loads==2);
+        auto bad=height;bad.set("heightTexture",Json::string("../invalid.png"));
+        AIVERSE_TEST_CHECK(!render::macro::applyLibraryMacroProfile(m,bad,loadHeight,&error));
+        AIVERSE_TEST_CHECK(m.macro.heightTex==3&&loads==2&&!error.empty());
+        const auto off=Json::parse(R"({"version":1,"mode":"off"})");
+        AIVERSE_TEST_CHECK(render::macro::applyLibraryMacroProfile(m,off,loadHeight,&error));
+        AIVERSE_TEST_CHECK(m.macro.mode==render::macro::MaterialMode::Off&&m.macro.heightTex==-1&&loads==2);
+        auto malformed=off;malformed.set("appearance",Json::parse(R"({"maxOctaves":25})"));
+        render::macro::MaterialProfile p;
+        AIVERSE_TEST_CHECK(!render::macro::validateLibraryMacroProfile(malformed,p,&error));
+        AIVERSE_TEST_CHECK(!render::macro::validateLibraryMacroProfile(Json::parse(R"({"version":2,"mode":"off"})"),p,&error));
+    }
     const auto missing=AppearanceAuthoringService::resolveMaterial(
         library,Json::string("not_found"),warn);
     AIVERSE_TEST_CHECK(missing.isObject());

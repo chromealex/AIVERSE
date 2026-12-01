@@ -81,27 +81,110 @@ inline bool resolveScreenTilePixelAt(const ScreenGrid& grid,const ScreenTile& ti
 struct ScreenTileDemand {
     uint32_t id=0,priority=0,samplesPerAxis=2;
 };
+enum class ScreenTileOrder : uint8_t { Scanline, CentreFirst };
+
+// Squared distance in doubled native pixel coordinates (exact integer
+// arithmetic, including clipped right/bottom tiles). No time-varying
+// phase or RNG: a stationary demand set retains exactly the same order.
+inline uint64_t screenTileCentreDistance(uint32_t w,uint32_t h,uint32_t id) noexcept {
+    ScreenTile t;
+    if(!makeScreenTile(w,h,id,2,t))return UINT64_MAX;
+    const int64_t dx=int64_t(2u*t.x+t.width)-int64_t(w);
+    const int64_t dy=int64_t(2u*t.y+t.height)-int64_t(h);
+    return uint64_t(dx*dx+dy*dy);
+}
+
 struct ScreenTilePlan {
     uint32_t width=0,height=0;
     std::vector<ScreenTile> tiles;
     uint64_t sampleCount=0;
     uint32_t uniqueDemands=0,skippedTiles=0,downgradedTiles=0;
+    uint32_t retainedTiles=0,deferredPromotions=0;
     bool budgetLimited=false;
 };
 
-// Bounded sparse planning, O(D log D) time and O(D) storage, no scan of
-// the viewport. Merge duplicate demands with max priority and max rate;
-// schedule by descending priority then ascending tile ID. Admit whole
+// CPU scheduling history only. No colour, depth, resource handle or owner
+// survives a view. Retention affects priority among CURRENT demands;
+// a vanished demand is never replayed using historical visibility.
+struct ScreenTilePreference {
+    uint32_t id=0,rate=0,lowRateFrames=0;
+};
+constexpr uint32_t screenTilePromotionFrames=2;
+constexpr uint64_t screenTileRetentionBias=4ull*screenTileSide*screenTileSide;
+
+class ScreenTileHistory {
+public:
+    // The host supplies a per-view, monotonic CPU frame serial. This is
+    // scheduling evidence ONLY, never a GPU completion token.
+    void begin(uint64_t frame,uint32_t w,uint32_t h){
+        const bool consecutive=!active_&&frame&&lastFrame_&&frame>lastFrame_&&
+            frame-lastFrame_==1&&width_==w&&height_==h;
+        if(!consecutive||!validScreenTileExtent(w,h))previous_.clear();
+        staged_.clear();lastFrame_=frame;width_=w;height_=h;
+        active_=frame&&validScreenTileExtent(w,h);
+    }
+    void clear()noexcept{previous_.clear();staged_.clear();lastFrame_=0;width_=height_=0;active_=false;}
+    std::span<const ScreenTilePreference> preferences()const noexcept{
+        return active_?std::span<const ScreenTilePreference>(previous_):std::span<const ScreenTilePreference>{};
+    }
+    // Called only after all three tile passes and composition encode
+    // successfully. Failed or merely planned tiles never become sticky.
+    bool encoded(const ScreenTile& tile){
+        ScreenTile t;
+        if(!active_||staged_.size()>=maxScreenTileJobs||
+           (tile.samplesPerAxis!=2&&tile.samplesPerAxis!=4)||
+           !makeScreenTile(width_,height_,tile.id,tile.samplesPerAxis,t)||
+           tile.x!=t.x||tile.y!=t.y||tile.width!=t.width||tile.height!=t.height||
+           std::any_of(staged_.begin(),staged_.end(),[&](const auto& p){return p.id==tile.id;}))return false;
+        uint32_t age=0;
+        if(tile.samplesPerAxis==2){
+            const auto it=std::lower_bound(previous_.begin(),previous_.end(),tile.id,
+                [](const auto& p,uint32_t id){return p.id<id;});
+            age=it!=previous_.end()&&it->id==tile.id&&it->rate==2?
+                std::min(screenTilePromotionFrames,it->lowRateFrames+1u):1u;
+        }
+        staged_.push_back({tile.id,tile.samplesPerAxis,age});return true;
+    }
+    void finish(){
+        if(!active_){clear();return;}
+        std::sort(staged_.begin(),staged_.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+        previous_.swap(staged_);staged_.clear();active_=false;
+    }
+private:
+    uint64_t lastFrame_=0;
+    uint32_t width_=0,height_=0;
+    bool active_=false;
+    std::vector<ScreenTilePreference> previous_,staged_;
+};
+
+// Bounded sparse planning, O(D log D) without history and O(D log D log H)
+// with H bounded preferences; O(D) storage, no scan of the viewport. Merge duplicate demands with max priority and max rate;
+// schedule by descending priority then optional centre distance and tile ID. Admit whole
 // tiles at 4x4, downgrade to 2x2 if necessary, otherwise leave native.
 // On malformed input preserve out. On budget exhaustion retain a valid
 // partial set of whole tiles, with no overlapping or partially sampled tile.
 inline bool planScreenTiles(uint32_t w,uint32_t h,std::span<const ScreenTileDemand> demands,
-        uint64_t budget,uint32_t maxJobs,ScreenTilePlan& out) {
-    if(!validScreenTileExtent(w,h)||demands.size()>maxScreenTileDemands||
+        uint64_t budget,uint32_t maxJobs,ScreenTilePlan& out,
+        ScreenTileOrder order=ScreenTileOrder::Scanline,
+        std::span<const ScreenTilePreference> history={}) {
+    if((order!=ScreenTileOrder::Scanline&&order!=ScreenTileOrder::CentreFirst)||
+       !validScreenTileExtent(w,h)||demands.size()>maxScreenTileDemands||
        budget>maxScreenTileSampleBudget||maxJobs>maxScreenTileJobs)return false;
+    if(history.size()>maxScreenTileJobs)return false;
     std::vector<ScreenTileDemand> pending;
     pending.reserve(demands.size());
     const uint64_t tileCount=uint64_t(screenTileColumns(w))*screenTileColumns(h);
+    uint32_t previousId=0;bool firstHistory=true;
+    for(const auto& h:history){
+        if(h.id>=tileCount||(h.rate!=2&&h.rate!=4)||h.lowRateFrames>screenTilePromotionFrames||
+           (h.rate==4&&h.lowRateFrames)||(!firstHistory&&h.id<=previousId))return false;
+        firstHistory=false;previousId=h.id;
+    }
+    const auto preference=[&](uint32_t id)->const ScreenTilePreference*{
+        const auto it=std::lower_bound(history.begin(),history.end(),id,
+            [](const auto& h,uint32_t key){return h.id<key;});
+        return it!=history.end()&&it->id==id?&*it:nullptr;
+    };
     for(const auto& d:demands){
         if(d.id>=tileCount||(d.samplesPerAxis!=2&&d.samplesPerAxis!=4))return false;
         pending.push_back(d);
@@ -116,8 +199,17 @@ inline bool planScreenTiles(uint32_t w,uint32_t h,std::span<const ScreenTileDema
         }else pending[unique++]=d;
     }
     pending.resize(unique);
-    std::sort(pending.begin(),pending.end(),[](const auto& a,const auto& b){
-        return a.priority!=b.priority?a.priority>b.priority:a.id<b.id;
+    std::sort(pending.begin(),pending.end(),[&](const auto& a,const auto& b){
+        if(a.priority!=b.priority)return a.priority>b.priority;
+        if(order==ScreenTileOrder::CentreFirst){
+            const auto distance=[&](uint32_t id){
+                const auto d=screenTileCentreDistance(w,h,id);
+                return preference(id)?d-std::min(d,screenTileRetentionBias):d;
+            };
+            const auto da=distance(a.id),db=distance(b.id);
+            if(da!=db)return da<db;
+        }
+        return a.id<b.id;
     });
     ScreenTilePlan p;
     p.width=w;p.height=h;p.uniqueDemands=uint32_t(unique);
@@ -126,9 +218,17 @@ inline bool planScreenTiles(uint32_t w,uint32_t h,std::span<const ScreenTileDema
         if(p.tiles.size()>=maxJobs){++p.skippedTiles;continue;}
         ScreenTile t;
         if(!makeScreenTile(w,h,d.id,d.samplesPerAxis,t))return false;
+        const auto* prior=preference(d.id);
+        // Only hold a previously encoded lower rate. A new demand keeps
+        // the normal quality policy; higher material priority always wins.
+        const bool defer=prior&&prior->rate==2&&d.samplesPerAxis==4&&
+            prior->lowRateFrames<screenTilePromotionFrames;
+        if(defer)t.samplesPerAxis=2;
         if(t.sampleCount()>budget-p.sampleCount&&t.samplesPerAxis==4)t.samplesPerAxis=2;
         if(t.sampleCount()>budget-p.sampleCount){++p.skippedTiles;continue;}
         if(t.samplesPerAxis!=d.samplesPerAxis)++p.downgradedTiles;
+        if(defer)++p.deferredPromotions;
+        if(prior)++p.retainedTiles;
         p.sampleCount+=t.sampleCount();p.tiles.push_back(t);
     }
     p.budgetLimited=p.skippedTiles||p.downgradedTiles;

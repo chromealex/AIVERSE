@@ -2,7 +2,7 @@
 #undef NDEBUG
 #endif
 // CPU oracle and recording RHI. This test never executes the GPU shaders.
-#include "engine/render/MacroTileReplay.h"
+#include "engine/render/MacroTileScratchPool.h"
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -193,21 +193,28 @@ void recordingTileResolve(gfx::Backend backend){
 // It does not execute raster or compute shaders.
 class ReplayDevice final:public RecordingDevice {
 public:
-    enum Kind { Capture, Resolve, Composite };
+    enum Kind { Capture, Resolve, Feather, Composite };
     std::map<uint32_t,gfx::TextureInfo> textures;
     std::map<uint32_t,Kind> kinds;
     std::vector<gfx::RenderTargetPassDesc> passes;
     std::vector<Kind> operations;
     gfx::Rect viewport{};
     GpuTileCaptureParams tileParams{};
+    gfx::TextureHandle compositeDepth{},featherScene{};
+    gfx::BufferHandle featherInput{},featherOutput{},compositeInput{};
+    bool failFeather=false;
     Kind kind=Capture;
     bool rasterOpen=false;
     uint32_t closedPasses=0;
+    uint64_t completedFence=0;
+    bool allowTextures=true;
+    uint64_t gpuCompletedFence()const override{return completedFence;}
     bool supportsStorageTexture(gfx::PixelFormat f,gfx::TextureDimension d)const override{
         return f==gfx::PixelFormat::RGBA16F&&d==gfx::TextureDimension::Texture2D;
     }
     bool supportsRenderTargetPasses()const override{return true;}
     gfx::TextureHandle createTexture(const gfx::TextureDesc& d)override{
+        if(!allowTextures)return {};
         const gfx::TextureHandle h{next++};textures[h.id]={d.width,d.height,d.format};return h;
     }
     bool textureInfo(gfx::TextureHandle h,gfx::TextureInfo& out)const override{
@@ -218,7 +225,8 @@ public:
     gfx::ComputeHandle createCompute(const gfx::ComputeDesc& d)override{
         const std::string label=d.label;
         const Kind k=label.find("composition")!=std::string::npos?Composite:
-            label.find("capture")!=std::string::npos?Capture:Resolve;
+            label.find("capture")!=std::string::npos?Capture:
+            label.find("feather")!=std::string::npos?Feather:Resolve;
         assert(d.vulkanLayout==(k==Resolve?gfx::VulkanComputeLayout::BufferPushConstants:
             gfx::VulkanComputeLayout::TextureResources));
         const gfx::ComputeHandle h{next++};kinds[h.id]=k;++created;return h;
@@ -228,6 +236,13 @@ public:
     }
     void setComputeTexture(int slot,gfx::TextureHandle h)override{
         assert(open&&slot>=0&&slot<8&&textures.count(h.id));
+        if(kind==Feather){
+            assert(slot==(meta.backend==gfx::Backend::Metal?4:0));
+            assert(textures.at(h.id).format==gfx::PixelFormat::RGBA16F);featherScene=h;
+        }
+        if(kind==Composite&&slot==(meta.backend==gfx::Backend::Metal?5:1)){
+            assert(textures.at(h.id).format==gfx::PixelFormat::Depth);compositeDepth=h;
+        }
     }
     bool bindComputeStorageTexture(int slot,gfx::TextureHandle h)override{
         assert(open&&kind==Composite&&slot==0&&textures.count(h.id));return true;
@@ -242,7 +257,13 @@ public:
         if(kind==Resolve)return RecordingDevice::dispatchChecked(x,y);
         const uint32_t pixels=tileParams.tile[0]*tileParams.tile[1];
         assert(x==(kind==Capture?pixels*tileParams.tile[2]*tileParams.tile[2]:pixels));
-        ++dispatches;return allowDispatch;
+        if(kind==Feather){
+            assert((tileParams.tile[3]>>8u)==defaultTileFeatherPixels);
+            featherInput=bindings[0];featherOutput=bindings[1];
+            assert(featherInput!=featherOutput);
+        }
+        if(kind==Composite)compositeInput=bindings[1];
+        ++dispatches;return allowDispatch&&!(kind==Feather&&failFeather);
     }
     bool beginRenderTargets(const gfx::RenderTargetPassDesc& p)override{
         assert(!open&&!rasterOpen&&gfx::validateRenderTargetPassDesc(p));
@@ -311,18 +332,79 @@ void recordingReplay(gfx::Backend backend){
     assert(dev.passes[1].colors[0].texture==r.baseColor&&dev.passes[1].colors[1].clearColor[0]==1);
     assert(dev.passes[2].colors[0].texture==r.candidateColor&&dev.passes[2].colors[1].clearColor[3]==0);
     assert(dev.tileParams.tile[3]==6); // bottom-up scene, top-down local metadata
+    assert(dev.compositeDepth==depth); // actual scene depth, never local nativeDepth
     float4 metadata{};
     assert(tileReplayMetadata(0xfedcba98u,.25f,TileReplayPhase::Base,true,metadata)&&
            metadata.x==.25f&&metadata.y==47768.f&&metadata.z==65244.f&&metadata.w==2.f);
     assert(!tileReplayMetadata(0,.25f,TileReplayPhase::Base,true,metadata));
-    assert(evaluator.shutdown(dev)&&dev.destroyed==3&&dev.textures.size()==9&&dev.buffers.size()==2);
+    // Optional path must preflight the fourth dispatch and a distinct
+    // local output. Failure in the feather encoder must not write HDR.
+    assert(evaluator.initTileFeather(dev,life.lease()));
+    r.featheredPixels=dev.createBuffer(d);
+    TileReplayBudget fr{cost,3};GpuScreenBudget fc{cost+3,4};
+    auto alias=r;alias.featheredPixels=alias.pixels;
+    assert(!replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,alias,clear,fr,fc,draw,4));
+    GpuScreenBudget shortFeather{cost+2,4};
+    assert(!replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,r,clear,fr,shortFeather,draw,4));
+    assert(fr.remainingPasses==3&&fc.remainingDispatches==4);
+    dev.operations.clear();dev.failFeather=true;
+    TileReplayBudget failedRaster{cost,3};GpuScreenBudget failedCompute{cost+3,4};
+    assert(!replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,r,clear,failedRaster,failedCompute,draw,4));
+    assert((dev.operations==std::vector<ReplayDevice::Kind>{ReplayDevice::Capture,ReplayDevice::Resolve,ReplayDevice::Feather}));
+    assert(failedCompute.remainingSamples==3&&failedCompute.remainingDispatches==1&&!dev.open);
+    dev.operations.clear();dev.failFeather=false;
+    assert(replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,r,clear,fr,fc,draw,4));
+    assert((dev.operations==std::vector<ReplayDevice::Kind>{ReplayDevice::Capture,ReplayDevice::Resolve,ReplayDevice::Feather,ReplayDevice::Composite}));
+    assert(dev.featherScene==scene&&dev.featherInput==r.pixels&&dev.featherOutput==r.featheredPixels&&dev.compositeInput==r.featheredPixels);
+    assert(!fc.remainingSamples&&!fc.remainingDispatches&&!fr.remainingPasses&&!dev.open);
+    assert(evaluator.shutdown(dev)&&dev.destroyed==4&&dev.textures.size()==9&&dev.buffers.size()==3);
 }
+void recordingScratchPool(gfx::Backend backend){
+    ReplayDevice dev;dev.meta.backend=backend;
+    RenderDeviceLifetime life(dev);
+    TileScratchPool pool;
+    assert(pool.init(dev,life.lease())&&pool.init(dev,life.lease())&&dev.created==4);
+    ScreenGrid grid;ScreenTile tile;
+    assert(makeTileScreenGrid(65,67,4,true,grid)&&makeScreenTile(65,67,8,4,tile));
+    std::array<gfx::TextureHandle,maxTileScratchSlots> handles{};
+    assert(pool.availableStableJobs(dev)==stableTileScratchJobsPerSubmission);
+    uint32_t acquired=0;
+    for(auto& h:handles){
+        const auto* r=pool.acquire(dev,grid,tile);assert(r&&r->nativeMetadata.valid());
+        h=r->nativeMetadata;++acquired;
+        assert(pool.availableStableJobs(dev)==(acquired<stableTileScratchJobsPerSubmission?stableTileScratchJobsPerSubmission-acquired:0));
+        gfx::TextureInfo q;assert(dev.textureInfo(r->baseColor,q)&&q.width==4&&q.height==12&&q.format==gfx::PixelFormat::RGBA32F);
+        assert(r->sceneRowZeroTop==(backend==gfx::Backend::Metal));
+    }
+    for(size_t i=0;i<handles.size();++i)for(size_t j=0;j<i;++j)assert(handles[i]!=handles[j]);
+    assert(!pool.acquire(dev,grid,tile)&&dev.textures.size()==7u*handles.size()&&dev.buffers.size()==3u*handles.size());
+    ++dev.fence;assert(!pool.acquire(dev,grid,tile)); // CPU frame advance is not completion
+    assert(!pool.availableStableJobs(dev));
+    dev.completedFence=dev.fence-1;
+    assert(pool.availableStableJobs(dev)==stableTileScratchJobsPerSubmission);
+    const auto* reused=pool.acquire(dev,grid,tile);assert(reused&&reused->nativeMetadata==handles[0]);
+    const auto* other=pool.acquire(dev,grid,tile);assert(other&&other->nativeMetadata==handles[1]);
+    assert(!pool.availableStableJobs(dev)); // cap shared by all views in this fence
+    // A changed tile shape requires a completed slot; even partial
+    // allocations remain quarantined under the current submission.
+    ScreenTile interior;assert(makeScreenTile(65,67,4,4,interior));
+    dev.allowTextures=false;assert(!pool.acquire(dev,grid,interior));
+    dev.allowTextures=true;
+    const auto* fresh=pool.acquire(dev,grid,interior);assert(fresh&&fresh->nativeMetadata!=handles[2]);
+    size_t textureCount=0,bufferCount=0;
+    pool.enumerate([&](auto){++textureCount;},[&](auto){++bufferCount;});
+    assert(textureCount==dev.textures.size()&&bufferCount==dev.buffers.size());
+    dev.allowIdle=false;assert(!pool.shutdown(dev)&&!dev.textures.empty()&&!dev.buffers.empty());
+    dev.allowIdle=true;assert(pool.shutdown(dev)&&dev.textures.empty()&&dev.buffers.empty()&&dev.destroyed==4);
+}
+
 class SelectedReplayDevice final:public RecordingDevice {
 public:
     bool single=true,multi=true,allowGpuDraw=true;
     gfx::BufferHandle vb{},ib{};
     struct Call {int kind;uint64_t a,b,c;int64_t d;};
     std::vector<Call> calls;
+    bool checkedAllowed=true;
     bool supportsGpuAuthoredIndirectDraw()const override{return single;}
     bool supportsMultiDrawIndirect()const override{return multi;}
     void setVertexBuffer(gfx::BufferHandle h,size_t=0)override{vb=h;}
@@ -332,6 +414,11 @@ public:
     }
     void drawIndexedCanonical(uint32_t n,uint32_t first,int32_t base,uint32_t instances)override{
         assert(vb.valid()&&ib.valid());calls.push_back({1,n,first,instances,base});
+    }
+    bool drawIndexedChecked(uint32_t n,uint32_t first,int32_t base,uint32_t instances,bool canonical)override{
+        if(!checkedAllowed)return false;
+        if(canonical)drawIndexedCanonical(n,first,base,instances);else drawIndexed(n,first,base,instances);
+        return true;
     }
     bool drawIndexedGpuIndirect(gfx::BufferHandle b,size_t offset)override{
         calls.push_back({2,b.id,offset,1,0});return allowGpuDraw;
@@ -372,13 +459,41 @@ void recordingSelectedCommands(gfx::Backend backend){
     assert(dev.calls[0].kind==0&&dev.calls[0].a==6&&dev.calls[0].b==12&&dev.calls[0].c==1&&dev.calls[0].d==-3);
     assert(dev.calls[1].b==42&&dev.calls[2].kind==1&&dev.calls[2].c==1);
     assert(dev.calls[3].kind==2&&dev.calls[3].b==20&&dev.calls[4].kind==3&&dev.calls[4].b==40&&dev.calls[4].c==4);
+    dev.calls.clear();dev.checkedAllowed=false;SelectedOpaqueReplayBudget checkedFailure{8,true};
+    assert(!replaySelectedOpaqueCommands(dev,ledger.commands(),checkedFailure,[](auto&,auto&){return true;}));
+    assert(checkedFailure.remainingDraws==7&&dev.calls.empty());
+    dev.checkedAllowed=true;SelectedOpaqueReplayBudget checkedSuccess{8,true};
+    assert(replaySelectedOpaqueCommands(dev,ledger.commands(),checkedSuccess,[](auto&,auto&){return true;}));
+    assert(!checkedSuccess.remainingDraws&&dev.calls.size()==5);
     assert(ledger.begin(1)&&ledger.append(a)&&!ledger.append(b)&&!ledger.seal());
     assert(ledger.blockers()&uint32_t(SelectedOpaqueBlocker::Truncated));
     assert(ledger.begin()&&ledger.append(a));ledger.block(SelectedOpaqueBlocker::CustomOpaque);assert(!ledger.seal());
     assert(ledger.begin());auto invalid=a;invalid.owner=0;assert(!ledger.append(invalid)&&!ledger.seal());
-    auto icb=a;icb.kind=SelectedOpaqueKind::GpuIcb;icb.icbToken=9;
+    auto icb=a;icb.kind=SelectedOpaqueKind::GpuIcb;icb.icbToken=9;icb.macroMode=0;
     assert(ledger.begin()&&ledger.append(icb)&&ledger.seal());
     cost=17;assert(!selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==17);
+    // ICB token alone is insufficient. Only the exact original generated
+    // slot may be replayed, after both possible CPU-authored LOD ranges
+    // pass the source command guard.
+    gfx::BufferDesc vbDesc;vbDesc.type=gfx::BufferType::Vertex;vbDesc.size=6000;
+    gfx::BufferDesc ibDesc;ibDesc.type=gfx::BufferType::Index;ibDesc.size=1200;
+    icb.vertex=dev.createBuffer(vbDesc);icb.index=dev.createBuffer(ibDesc);
+    const std::array<gfx::DrawIndexedIndirectCommand,2> lods{{{30,1,6,0,0},{12,1,36,3,0}}};
+    auto badLods=lods;badLods[1].instanceCount=2;
+    assert(!attachIcbSourceReplay(dev,icb,args,3,badLods,60)&&!icb.icbSourceReplay);
+    badLods=lods;badLods[1].firstIndex=300;
+    assert(!attachIcbSourceReplay(dev,icb,args,3,badLods,60));
+    assert(!attachIcbSourceReplay(dev,icb,args,20,lods,60));
+    if(backend==gfx::Backend::Metal){
+        assert(attachIcbSourceReplay(dev,icb,args,3,lods,60));
+        assert(icb.icbSourceReplay&&icb.gpuOffset==60&&icb.gpuDrawCount==1&&icb.icbToken==9);
+        assert(ledger.begin()&&ledger.append(icb)&&ledger.seal());
+        assert(selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==1);
+        dev.calls.clear();SelectedOpaqueReplayBudget icbBudget{1,true};
+        assert(replaySelectedOpaqueCommands(dev,ledger.commands(),icbBudget,[](auto&,auto&){return true;}));
+        assert(!icbBudget.remainingDraws&&dev.calls.size()==1&&dev.calls[0].kind==2&&dev.calls[0].b==60);
+    }else assert(!attachIcbSourceReplay(dev,icb,args,3,lods,60));
+    dev.destroyBuffer(icb.vertex);dev.destroyBuffer(icb.index);
     s.gpuOffset=380;assert(ledger.begin()&&ledger.append(s)&&ledger.seal());
     assert(!selectedOpaqueReplayCost(dev,ledger.commands(),cost));
     s.gpuOffset=320;assert(ledger.begin()&&ledger.append(s)&&ledger.seal());
@@ -462,6 +577,7 @@ int main(){
     recordingResolve(gfx::Backend::Metal);recordingResolve(gfx::Backend::Vulkan);
     recordingTileResolve(gfx::Backend::Metal);recordingTileResolve(gfx::Backend::Vulkan);
     recordingReplay(gfx::Backend::Metal);recordingReplay(gfx::Backend::Vulkan);
+    recordingScratchPool(gfx::Backend::Metal);recordingScratchPool(gfx::Backend::Vulkan);
     recordingSelectedCommands(gfx::Backend::Metal);recordingSelectedCommands(gfx::Backend::Vulkan);
     return 0;
 }

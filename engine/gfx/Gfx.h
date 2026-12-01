@@ -1269,6 +1269,10 @@ public:
     virtual void setViewport(const Rect& r) = 0;
     virtual void setScissor(const Rect& r) = 0;   // w==0 disables
     virtual void setPipeline(PipelineHandle p) = 0;
+    // Strict opt-in replay: false when the actual active-pass variant
+    // could not be bound. Never infer successful raster work from a valid
+    // cached handle alone. Legacy clients keep the void API unchanged.
+    virtual bool setPipelineChecked(PipelineHandle) {return false;}
     virtual void setVertexBuffer(BufferHandle b, size_t offset = 0) = 0;
     virtual void setIndexBuffer(BufferHandle b, size_t offset = 0) = 0;
     virtual void setTexture(int slot, TextureHandle t) = 0;
@@ -1286,6 +1290,10 @@ public:
                                       int32_t baseVertex, uint32_t instanceCount) {
         drawIndexed(indexCount, firstIndex, baseVertex, instanceCount);
     }
+    // Checked raster encoding for callers that cannot tolerate a silently
+    // omitted opaque draw. Canonical selects the existing baseVertex ABI.
+    // True means encoded only, not GPU completion.
+    virtual bool drawIndexedChecked(uint32_t,uint32_t,int32_t,uint32_t,bool) {return false;}
     // One API render submission for several indexed GPU commands. Command buffer
     // must use BufferType::Indirect; count/stride are validated by backend.
     // Unsupported (ES3/WebGL2/legacy GL) returns false and callers use drawIndexed.

@@ -1808,6 +1808,7 @@ public:
             pd.supportIndirectCommandBuffers = YES;
         auto nativeColor = [&](PixelFormat format) {
             return format == PixelFormat::RGBA16F ? MTLPixelFormatRGBA16Float :
+                   format == PixelFormat::RGBA32F ? MTLPixelFormatRGBA32Float :
                    format == PixelFormat::RGBA8_sRGB ? MTLPixelFormatBGRA8Unorm_sRGB :
                    MTLPixelFormatBGRA8Unorm;
         };
@@ -1864,7 +1865,7 @@ public:
             device_.argumentBuffersSupport < MTLArgumentBuffersTier2) return;
         const auto& src = shader->source;
         // Surface G-buffer MRT model permutation (SurfaceGBuffer.h): conventional draws only.
-        if (pipeline.desc.colorAttachmentCount > 1 ||
+        if (pipeline.desc.colorAttachmentCount > 1 || pipeline.desc.colorFormat==PixelFormat::RGBA32F ||
             src.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos) return;
         if(src.find("#define DYNAMIC_GI 1")!=std::string::npos &&
            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos) return;
@@ -2734,8 +2735,10 @@ public:
                 t->dimension == TextureDimension::Texture3D)
                 return false;
             if (!wantDepth && t->fmt != PixelFormat::RGBA8 &&
-                t->fmt != PixelFormat::RGBA8_sRGB && t->fmt != PixelFormat::RGBA16F)
+                t->fmt != PixelFormat::RGBA8_sRGB && t->fmt != PixelFormat::RGBA16F &&
+                t->fmt != PixelFormat::RGBA32F)
                 return false;
+            if(!wantDepth&&t->fmt==PixelFormat::RGBA32F&&t->tex.sampleCount!=1)return false;
             width = std::max(1, int(t->tex.width) >> a.mipLevel);
             height = std::max(1, int(t->tex.height) >> a.mipLevel);
             return width > 0 && height > 0;
@@ -2964,6 +2967,12 @@ public:
         [enc_ setCullMode:p->desc.cull == CullMode::None ? MTLCullModeNone : p->desc.cull == CullMode::Back ? MTLCullModeBack : MTLCullModeFront];
         [enc_ setDepthBias:p->desc.depthBiasConstant slopeScale:p->desc.depthBiasSlope clamp:0.0f];
     }
+    bool setPipelineChecked(PipelineHandle h) override {
+        if(!enc_||!pipelines_.get(h.id))return false;
+        pipelineId_=0;
+        setPipeline(h);
+        return pipelineId_!=0&&gpuHealthy();
+    }
     void setVertexBuffer(BufferHandle h, size_t offset) override {
         vbId_ = h.id;
         vbOffset_ = offset;
@@ -3039,6 +3048,21 @@ public:
         [enc_ drawIndexedPrimitives:prim() indexCount:count indexType:u32 ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16
                         indexBuffer:current(*ib) indexBufferOffset:ibOffset_ + size_t(firstIndex) * (u32 ? 4 : 2)
                       instanceCount:std::max<uint32_t>(instances, 1) baseVertex:baseVertex baseInstance:0];
+    }
+
+    bool drawIndexedChecked(uint32_t count,uint32_t firstIndex,int32_t baseVertex,
+                            uint32_t instances,bool /*canonical*/) override {
+        auto* p=pipelines_.get(pipelineId_);
+        auto* ib=buffers_.get(ibId_);
+        auto* vb=buffers_.get(vbId_);
+        if(!enc_||!p||!ib||!count||!instances||!gpuHealthy()||
+           (p->desc.attrCount>0&&(!vb||!current(*vb))))return false;
+        auto native=current(*ib);
+        const size_t stride=p->desc.indexType==IndexType::UInt32?4u:2u;
+        if(!native||p->desc.indexType==IndexType::None||ibOffset_>native.length||
+           (uint64_t(firstIndex)+count)*stride>native.length-ibOffset_)return false;
+        drawIndexed(count,firstIndex,baseVertex,instances);
+        return gpuHealthy();
     }
 
     bool supportsMultiDrawIndirect() const override {
