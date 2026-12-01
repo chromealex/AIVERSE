@@ -202,6 +202,12 @@ public:
     // consumer outside the raster pipelines (RT reflection hits, RtReflections.h). Same values as the
     // frame's lit draws; false without a device.
     bool rayTracingSnapshot(LightUniforms& uniforms, gfx::TextureHandle& texture);
+    // Borrow already rendered current-view lighting, without water or
+    // approximate reflected light-map lobes.
+    bool rasterSurfaceLightingAvailable()const noexcept{return dev_&&black_.valid();}
+    bool rasterSurfaceSnapshot(gfx::Device& d,LightUniforms& uniforms,gfx::TextureHandle& texture);
+    // Post target negotiation can change the static-grid choice.
+    void refreshRasterSurfaceMapIfNeeded();
 
     // Planar water reflection (Renderer3D::renderReflection): High tier only.
     void setLinearScene(bool on) { linearScene_ = on; }
@@ -285,6 +291,8 @@ private:
     float3 unlitTint_{1, 1, 1};
     uint32_t mapFrame_ = 0;
     bool mapReady_ = false, mapHasLights_ = false;
+    uint64_t rasterSurfaceMapFence_=0;
+    bool rasterSurfaceMapGrid_=false;
 };
 
 } // namespace aiverse::render

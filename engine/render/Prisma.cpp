@@ -1225,6 +1225,19 @@ Camera Prisma::jitteredCamera(Camera camera, int width, int height) {
     return camera;
 }
 
+bool Prisma::supportsLegacyLocalSurfaceLighting()const {
+    // Pre-frame admission cannot rely on last frame's negotiated HDR.
+    if(!active())return false;
+    for(const auto* e:settings_.activeAt(quality_)){
+        switch(e->type){
+            case PrismaType::MotionBlur:case PrismaType::TemporalResolve:
+            case PrismaType::Dlss:case PrismaType::ScreenSpaceReflections:
+            case PrismaType::RayTracedReflections:return false;
+            default:break;
+        }
+    }
+    return true;
+}
 bool Prisma::supportsStaticSurfaceHistory()const {
     // Canonical camera reconstruction from scene depth. External temporal
     // upscalers are not part of this initial contract.

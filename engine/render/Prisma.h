@@ -490,6 +490,7 @@ public:
 
     // PostProcess
     bool active() const override;
+    bool supportsLegacyLocalSurfaceLighting()const override;
     bool linearScene() const override { return hdrFrame_; }
     // The authored "screenSpaceReflections" effect (enabled, intensity > 0) also tunes the forward SSR.
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override;

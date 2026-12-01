@@ -195,6 +195,8 @@ public:
     // True while the post chain resolves the final HDR colour temporally (canonical temporal resolve):
     // stochastic screen-space terms (SSR ray offsets) may then vary per frame and be averaged.
     virtual bool temporalColorResolve() const { return false; }
+    // Independent lighting owners must not silently add the same local light twice.
+    virtual bool supportsLegacyLocalSurfaceLighting()const{return false;}
     virtual bool wantsMaterialReceiverPass() const { return false; }
     virtual gfx::PassDesc materialReceiverPass(int,int) { return {}; }
     virtual void materialReceiverPublished(gfx::TextureHandle,int,int) {}
@@ -1162,6 +1164,23 @@ public:
     using ReplayableCustomOpaqueBind=std::function<bool(
         gfx::Device&,const macro::TileReplayContext&,const macro::SelectedOpaqueCommand&)>;
     void drawCustomOpaque(CustomDraw fn) {customOpaque_.push_back({std::move(fn),{}, {}});}
+    // Checked ordinary opaque extension. Remains a MACRO replay blocker.
+    bool drawCustomOpaqueChecked(std::function<bool(gfx::Device&)> fn) {
+        if(!fn||modelSubmissionMainEncoded_||customOpaque_.size()>=macro::maxSelectedOpaqueCommands)return false;
+        drawCustomOpaque([this,fn=std::move(fn)](gfx::Device& d){
+            ++customAuxiliaryStats_.opaqueAttempted;
+            if(!fn(d)||!d.gpuHealthy())++customAuxiliaryStats_.opaqueFailed;
+        });
+        return true;
+    }
+    bool customLocalSurfaceLightingAllowed(const PostProcess* expected,gfx::PixelFormat format)const {
+        return dev_&&dev_->gpuHealthy()&&post_==expected&&
+            (!post_||(post_->supportsLegacyLocalSurfaceLighting()&&
+                !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&
+                !post_->wantsSurfaceGBuffer()&&!post_->wantsRayTracedReflections()&&
+                !post_->wantsObjectMotionVectors()&&!post_->temporalColorResolve()&&!post_->temporalShadowResolve()))&&
+            (hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8)==format;
+    }
     // Exact static-surface continuity; not an object velocity overlay.
     bool drawStaticSurfaceOpaque(const PostProcess* post,StaticSurfaceHistoryKey key,
             std::function<bool(gfx::Device&)> fn) {
@@ -1441,6 +1460,7 @@ public:
     }
     struct CustomAuxiliaryStats {
         uint32_t spotAttempted=0,spotFailed=0,mirrorAttempted=0,mirrorFailed=0;
+        uint32_t opaqueAttempted=0,opaqueFailed=0;
     };
     const CustomAuxiliaryStats& customAuxiliaryStats()const noexcept{return customAuxiliaryStats_;}
     const mat4& lightViewProj() const { return lightViewProj_; }

@@ -2609,6 +2609,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     resolvedDepthSource_=post_?mainPass.depthTarget:gfx::TextureHandle{};
     hdrFrame_ = post_ && post_->linearScene();
     lights.setLinearScene(hdrFrame_);
+    lights.refreshRasterSurfaceMapIfNeeded();
     renderReflection();
     renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
