@@ -117,8 +117,8 @@ def maps(out):
                   + (variation*.6+fibres*.4)[..., None]*np.array([.045, .12, .023])
                   + midrib[..., None]*np.array([.055, .052, .017]))
     grass = pbr("grass", leaf_color, leaf_h, .38+.24*variation, LEAF_TILE, LEAF_RELIEF, True)
-    save("grass_thickness", .35+.45*midrib+.08*variation,
-         "linear thickness authoring mask; no transmission in this demo", False)
+    grass["thickness"] = save("grass_thickness", .35+.45*midrib+.08*variation,
+         "linear leaf thickness factor; bound through the free occlusion slot", True)
     direction = np.broadcast_to(np.array([.5, 1., .5]), (SIZE, SIZE, 3))
     save("grass_direction", direction, "linear tangent-space longitudinal fibre direction", False)
 
@@ -249,6 +249,16 @@ def build(out):
                                         minScaleMetres=.000002))
     gm = [material("Grass blade "+str(i), tone, grass, leaf_profile, True)
           for i, tone in enumerate(((.70, .83, .68), (1., 1., 1.), (1., .82, .58)))]
+    for mi in gm:
+        leaf = materials[mi]
+        # ORM's neutral occlusion is implicit; reserve tex4 for leaf thickness.
+        leaf.pop("occlusionTexture", None)
+        leaf["extras"]["aiverseSubsurface"] = dict(
+            preset="grass", mode="thin", thinTransmission=.42,
+            transmissionTint=[1., 1., .76], thickness=.00016,
+            thicknessChannel="r", thicknessTexture=tex(grass["thickness"]),
+            anisotropy=.25, ior=1.33, ambientTransmission=True)
+
 
     # Bounded pieces keep projected-detail selection local, with continuous
     # metric UVs across the sand charts. No overlapping ground surfaces.
@@ -346,7 +356,7 @@ def build(out):
         return dict(name=name, eye=eye.tolist(), target=target.tolist(), fovYDegrees=fov)
 
     cameras = [
-        cam("01_path", (.10, .95, 1.75), (0., .02, -.9), 47),
+        cam("01_path", (.10, .38, 1.75), (0., .10, -.9), 48),
         cam("02_grass_edge", (edge(.10,1)-.14, .12, .32), (edge(.10,1), .025, .10)),
         cam("03_sand_20cm", (.00, .18, .16), (.00, 0., .10)),
         cam("04_sand_8mm", (.00, .008, .103), (.00, 0., .10), 38),
@@ -356,11 +366,26 @@ def build(out):
     ]
     recipe = dict(id="macro-sand-grass", model="scene.gltf", width=1920, height=1080,
                   fovYDegrees=42, near=.0007, far=12, cameras=cameras, macroMode="auto",
-                  sunDirection=[.55, .81, .22], sunColor=[1., .93, .79], sunIntensity=2.1,
+                  sunDirection=[.75, .52, -.41], sunColor=[1., .91, .75], sunIntensity=2.1,
                   skyColor=[.34, .41, .49], groundColor=[.13, .11, .08], clearColor=[.22,.31,.40],
                   materialQuality="high", modelOptimization=dict(lod=False, instancing=False),
                   look=dict(shadowMapSize=4096, shadowSoftness=.35, screenBounce=False),
-                  postfx=dict(hdr="on", effects=[]))
+                  postfx=dict(hdr="on", physicalSky=dict(
+                      enabled=True, clouds=True, godRays=True, metersPerUnit=1,
+                      rayleigh=1., mie=.85, sunRadiance=14., cloudBase=1500.,
+                      cloudThickness=1200., cloudScale=2400., coverage=.36,
+                      extinction=.0025, anisotropy=.65, windX=5., windZ=1.5,
+                      haze=.000012, rayDistance=8000.),
+                      effects=[
+                          dict(type="ambientOcclusion", radius=.05, intensity=.45,
+                               power=1.2, bias=.05, maxPixels=16),
+                          dict(type="autoExposure", keyValue=.18, minEV=-2., maxEV=2.,
+                               centerWeight=.75, centerRadius=.4, highlightRejection=.55),
+                          dict(type="temporalResolve", historyWeight=.72, jitterPixels=.35,
+                               historyConfidence=.85, renderScale=1., reconstructionSharpness=.12),
+                          dict(type="bloom", threshold=2.5, knee=.45, intensity=.16, radius=.45),
+                          dict(type="colorGrade", contrast=1.04, saturation=1.03, temperature=.025),
+                          dict(type="smaa")]))
     dump(out/"scene.json", recipe)
     dump(out/"scene-off.json", dict(recipe, id="macro-sand-grass-off", macroMode="off"))
     # Retreat from sand before moving to the leaf; no interpolation through soil.
@@ -371,7 +396,7 @@ def build(out):
     manifest = dict(version=1, seed=SEED, units="metres", triangles=triangles, blades=count,
                     overhangingBlades=overhang, heroLeafTarget=target.tolist(),
                     sandProfile=sand_profile, grassProfile=leaf_profile,
-                    maps=records, unboundAuthoringMaps=["sand_height","grass_thickness",
+                    maps=records, unboundAuthoringMaps=["sand_height",
                                                          "grass_direction","grass_density"],
                     densityUsedByGenerator=True, nativeEvidence=False)
     dump(out/"asset-manifest.json", manifest)
