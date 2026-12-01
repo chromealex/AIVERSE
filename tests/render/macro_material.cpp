@@ -9,6 +9,7 @@
 #include "engine/render/MacroFocus.h"
 #include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/MacroSurfaceGraph.h"
+#include "engine/render/MacroSurfaceRayGpu.h"
 #include "engine/render/graph/TextureGraphTemplates.h"
 #include "engine/render/graph/TextureGraphGpu.h"
 #include "engine/render/ModelMerge.h"
@@ -335,7 +336,76 @@ static void testSurfaceGraph(){
            model->materials[0].normalTex>=0&&model->materials[0].alpha==AlphaMode::Mask);
 }
 
+static void testSurfaceRayProgram(){
+    namespace tg=aiverse::render::texture_graph;
+    const auto graph=Json::parse(R"({"version":1,"size":64,"nodes":[
+        {"id":"g","op":"macroGrains","inputs":[],"properties":{"tileMetresU":0.01,"tileMetresV":0.01,"featureMetresU":0.001,"featureMetresV":0.001,"jitter":0}},
+        {"id":"h","op":"macroHeight","inputs":["g"],"properties":{"amplitudeMetres":0.0004,"reliefBoundMetres":0.001}},
+        {"id":"n","op":"normal","inputs":["h"],"properties":{"normalMetric":"physical","tileMetresU":0.01,"tileMetresV":0.01,"reliefBoundMetres":0.001}}
+    ],"outputs":{"height":"h","normal":"n"}})");
+    std::string error;
+    const auto p=SurfaceRayProgram::compile(tg::compile(graph),&error);
+    assert(p&&error.empty()&&p->instructions().size()==2&&p->periodU()==10);
+    SurfaceRayQuery query;query.chart={.05f,.05f,0.f,.01f};
+    const auto expected=(2.f*p->field({.05f,.05f},{},0.f).value-1.f)*.001f;
+    const auto actual=p->trace(query);
+    assert(expected>.0002f&&(actual.status()==SurfaceRayStatus::Hit||actual.status()==SurfaceRayStatus::NearContact));
+    assert(std::abs(actual.hit.x-expected)<1e-6f&&actual.hit.w<1e-6f&&actual.normal.z>.99f);
+    auto small=graph;small.set("size",Json::number(int64_t(8)));
+    const auto other=SurfaceRayProgram::compile(tg::compile(small));
+    assert(other&&other->field({.05f,.05f},{},0.f).value==p->field({.05f,.05f},{},0.f).value);
+    const auto same=other->trace(query);
+    assert(same.hit.x==actual.hit.x&&same.hit.y==actual.hit.y);
+    // Unresolved features vanish at a real physical footprint, not at a
+    // fixed bake resolution. Negative relief retains original coverage.
+    query.chart.z=.01f;assert(p->trace(query).status()==SurfaceRayStatus::Miss);
+    query.chart.z=0;query.chart.x+=1;query.chart.y-=1;
+    assert(std::abs(p->trace(query).hit.x-actual.hit.x)<1e-6f);
+    auto recessed=graph;
+    recessed.member("nodes").at(1).member("properties").set("amplitudeMetres",Json::number(-.0004,12));
+    auto negative=SurfaceRayProgram::compile(tg::compile(recessed));
+    assert(negative&&negative->trace(query).status()==SurfaceRayStatus::Miss);
+    query.toward={0,0,-1,0};assert(p->trace(query).status()==SurfaceRayStatus::Miss);
+    query.toward={0,0,2,0};assert(p->trace(query).status()==SurfaceRayStatus::Invalid);
+    query.toward={0,0,1,0};query.chart.w=actual.hit.x*.5f;
+    assert(p->trace(query).status()==SurfaceRayStatus::Miss);
+    // A discontinuous threshold is fine in the existing baked graph but
+    // cannot be certified by the bounded analytic interval solver.
+    auto unsupported=graph;unsupported.member("nodes").at(1).set("op",Json::string("threshold"));
+    unsupported.member("nodes").at(1).set("properties",Json::object());
+    assert(!SurfaceRayProgram::compile(tg::compile(unsupported),&error)&&!error.empty());
+    // Exercise the same interval envelope across all morphological types,
+    // including periodic boundaries and narrow pores.
+    for(auto name:tg::macroMorphNames){
+        const auto s=tg::macroMorphSpec(name,Json::object());
+        for(int i=0;i<64;++i){
+            const float u=float(i)*.037f-.25f,v=float(i)*.019f-.1f;
+            const float2 radius{.0002f,.0003f};
+            const float centre=tg::sampleMacroMorphFiltered(s,u,v,1.f);
+            const float variation=SurfaceRayProgram::morphError(s,radius,1.f);
+            for(int y=-2;y<=2;++y)for(int x=-2;x<=2;++x){
+                const float val=tg::sampleMacroMorphFiltered(s,u+radius.x*x*.5f,v+radius.y*y*.5f,1.f);
+                assert(std::abs(val-centre)<=variation+2e-5f);
+            }
+        }
+    }
+    const auto all=tg::templates();unsigned accepted=0;
+    for(const auto& row:all.items())if(row.getStr("name").starts_with("macro_")){
+        const auto recipe=SurfaceRayProgram::compile(tg::compile(row["graph"]));
+        assert(recipe&&recipe->instructions().size()<=maxSurfaceRayInstructions);++accepted;
+        const auto field=recipe->field({.234f,.456f},{.0001f,.0002f},0.f);
+        assert(std::isfinite(field.value)&&field.value>=0&&field.value<=1&&field.error>=0&&field.error<=1);
+    }
+    assert(accepted==8);
+    const auto source=compileSurfaceRayCompute(*p,7);
+    assert(source.msl.find("srTrace")!=std::string::npos&&source.msl.find("mgMorphField")!=std::string::npos);
+    assert(source.glsl.find("vec2 srField")!=std::string::npos&&source.glsl.find("binding=13")!=std::string::npos);
+    assert(source.msl.find("texture2d")==std::string::npos&&source.glsl.find("sampler2D")==std::string::npos);
+    bool refused=false;try{(void)compileSurfaceRayCompute(*p,maxSurfaceRayBatch+1);}catch(const std::invalid_argument&){refused=true;}assert(refused);
+}
+
 int main(){
+    testSurfaceRayProgram();
     testSurfaceGraph();
     testProjectedDetail();
     testMacroFocus();

@@ -71,12 +71,9 @@ inline float macroGraphRandom(const MacroMorphSpec& s,int x,int y,uint32_t chann
 }
 // Nine neighboring sites, including the periodic edge. These are bounded
 // artistic morphology fields, not biological simulation/exact Voronoi SDF.
-inline float sampleMacroMorph(const MacroMorphSpec& s,float u,float v,int resolution)noexcept{
-    if(s.kind<0||resolution<=0||!std::isfinite(u)||!std::isfinite(v))return 0.f;
+inline float sampleMacroMorphFiltered(const MacroMorphSpec& s,float u,float v,float fade)noexcept{
+    if(s.kind<0||!std::isfinite(u)||!std::isfinite(v)||!(fade>0.f))return 0.f;
     const float x=macroGraphFract(u)*s.periodU,y=macroGraphFract(v)*s.periodV;
-    const float pixels=float(resolution)/float(std::max(s.periodU,s.periodV))*s.width*2.f;
-    const float fade=macroGraphSmooth(1.f,3.f,pixels); // no subpixel fake geometry
-    if(fade<=0)return 0.f;
     const int ix=int(std::floor(x)),iy=int(std::floor(y));
     const float fx=x-ix,fy=y-iy;
     const auto kind=MacroMorph(s.kind);
@@ -129,6 +126,17 @@ inline float sampleMacroMorph(const MacroMorphSpec& s,float u,float v,int resolu
     }
     return std::clamp(mask*fade,0.f,1.f);
 }
+// The existing texture-bake route retains its original resolution policy.
+// A ray uses physical projected footprint instead, independent of bake size.
+inline float sampleMacroMorph(const MacroMorphSpec& s,float u,float v,int resolution)noexcept{
+    if(resolution<=0)return 0.f;
+    const float pixels=float(resolution)/float(std::max(s.periodU,s.periodV))*s.width*2.f;
+    return sampleMacroMorphFiltered(s,u,v,macroGraphSmooth(1.f,3.f,pixels));
+}
+inline float macroMorphFootprintFade(const MacroMorphSpec& s,float footprint)noexcept{
+    const float width=2.f*s.width*std::min(s.tileU/float(s.periodU),s.tileV/float(s.periodV));
+    return footprint<=0.f?1.f:macroGraphSmooth(1.f,3.f,width/footprint);
+}
 struct MacroHeightSpec {float amplitude=0,bound=.001f;};
 inline MacroHeightSpec macroHeightSpec(const Json& q){
     MacroHeightSpec s;
@@ -166,9 +174,8 @@ float mgRandom(int x,int y,int pu,int pv,uint seed,uint channel){
  return float(h>>8u)*(1.0f/16777215.0f);
 }
 float mgFract(float x){return x-floor(x);}
-float mgMorph(float2 uv,int kind,int pu,int pv,float width,float jitter,float density,uint seed,bool alongU,int resolution){
+float mgMorphField(float2 uv,int kind,int pu,int pv,float width,float jitter,float density,uint seed,bool alongU,float fade){
  float x=mgFract(uv.x)*float(pu),y=mgFract(uv.y)*float(pv);
- float fade=smoothstep(1.0f,3.0f,float(resolution)/float(max(pu,pv))*width*2.0f);
  if(fade<=0.0f)return 0.0f;
  int ix=int(floor(x)),iy=int(floor(y));float fx=x-float(ix),fy=y-float(iy);
  float mask=0.0f;
@@ -208,6 +215,10 @@ float mgMorph(float2 uv,int kind,int pu,int pv,float width,float jitter,float de
   }
  }
  return clamp(mask*fade,0.0f,1.0f);
+}
+float mgMorph(float2 uv,int kind,int pu,int pv,float width,float jitter,float density,uint seed,bool alongU,int resolution){
+ float fade=smoothstep(1.0f,3.0f,float(resolution)/float(max(pu,pv))*width*2.0f);
+ return mgMorphField(uv,kind,pu,pv,width,jitter,density,seed,alongU,fade);
 }
 )MSL";
 } // namespace aiverse::render::texture_graph
