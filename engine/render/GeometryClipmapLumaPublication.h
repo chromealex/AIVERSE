@@ -20,13 +20,16 @@ struct GeometryClipmapLumaPublicationRequest {
     GiGpuPagedCasterPacket* paged=nullptr; // optional persistent host CPU cache
     GeometryClipmapLumaCasterSource additionalCasters; // never captured by a GPU callback
     std::span<const GiGpuVertexCasterRange> gpuCasters; // synchronous, exact prepared Metal streams
-    bool gpuCastersDisjoint=false; // host certifies complete, rebased, not duplicated in CPU roster
+    bool gpuCastersDisjoint=false; // host certifies complete, rebased, disjoint CPU/override/cluster owners
+    std::span<const GiGpuClusterCasterBatch> gpuClusters; // exact current complete selector batches
 
     bool readyFor(const PostProcess* receiver,uint64_t revision)const {
+        const bool gpu=!gpuCasters.empty()||!gpuClusters.empty();
+        size_t reserve=0;
         return post&&post==receiver&&pages&&casters.complete&&casters.triangles.size()<=65536&&
-               maxTriangles&&maxTriangles<=((paged||!gpuCasters.empty())?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
-               (gpuCasters.empty()||(!paged&&gpuCastersDisjoint&&gpuCasters.size()<=maxTriangles&&
-                    post->screen().gpuCasterGeometrySupported()))&&
+               maxTriangles&&maxTriangles<=((paged||gpu)?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
+               (!gpu||(!paged&&gpuCastersDisjoint&&post->screen().gpuCasterGeometrySupported()&&
+                    giGpuCasterTriangleCount(0,gpuCasters,gpuClusters,maxTriangles,reserve)&&reserve<maxTriangles))&&
                post->canPublishFreshCheckedGeometry(revision,sceneToken);
     }
     // Called after the real mask and suppression roster are certified and
@@ -37,10 +40,7 @@ struct GeometryClipmapLumaPublicationRequest {
                  const PostProcess* receiver,uint64_t revision)const {
         if(!readyFor(receiver,revision))return false;
         size_t gpuCount=0;
-        for(const auto& range:gpuCasters){
-            if(!range.indexCount||range.indexCount%3||range.indexCount/3>maxTriangles-gpuCount)return false;
-            gpuCount+=range.indexCount/3;
-        }
+        if(!giGpuCasterTriangleCount(0,gpuCasters,gpuClusters,maxTriangles,gpuCount))return false;
         const size_t prefixLimit=maxTriangles-gpuCount;
         if(!prefixLimit||!mask.clipmapTriangles||mask.clipmapTriangles>prefixLimit)return false;
         GeometryClipmapLumaSceneCasters scene=casters;
@@ -61,10 +61,10 @@ struct GeometryClipmapLumaPublicationRequest {
             if(!additionalCasters(mask,origin,combined,otherLimit)||combined.size()>otherLimit)return false;
             scene.triangles=combined;
         }
-        if(!gpuCasters.empty()){
+        if(!gpuCasters.empty()||!gpuClusters.empty()){
             auto prefix=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,prefixLimit);
             if(!prefix||!post->publishFreshCheckedGpuCasterGeometry(*prefix,gpuCasters,revision,sceneToken,
-                                                                  maxTriangles))return false;
+                                                                  maxTriangles,gpuClusters))return false;
         }else if(paged){
             auto packed=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,maxTriangles);
             if(!packed||!paged->publish(*packed,[&](const GiGpuBvh& packet){

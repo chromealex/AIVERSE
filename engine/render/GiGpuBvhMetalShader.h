@@ -18,6 +18,7 @@
     "    float3 albedo;\n" \
     "};\n" \
     "static bool hitsBox(float3 o,float3 d,float radius,Node node) {\n" \
+    "    if(any(node.lo.xyz>node.hi.xyz))return false; // empty GPU refit subtree\n" \
     "    float entry=0.0f, exit=radius;\n" \
     "    for(uint axis=0;axis<3u;++axis) {\n" \
     "        float p=o[axis],v=d[axis],mn=node.lo[axis],mx=node.hi[axis];\n" \

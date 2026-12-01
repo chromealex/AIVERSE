@@ -7,6 +7,8 @@
 #pragma once
 #include "GiGpuCasterRefitTopology.h"
 #include "GiGpuCasterStatus.h"
+#include "GiGpuClusterCasterBatch.h"
+#include "GiGpuCasterTriangleBudget.h"
 #include "ModelCpuPosePrimitive.h"
 #include "ModelVertexStreamOverride.h"
 #include "MacroAnalytic.h"
@@ -159,11 +161,13 @@ kernel void cs_main(device const Tri* tris [[buffer(0)]],device Node* nodes [[bu
     if(id>=range.y)return;
     uint index=range.x+id;
     Node node=nodes[index];
-    float3 lo,hi;
+    float3 lo=float3(1e30f),hi=float3(-1e30f);
     if(node.meta.w){
-        lo=hi=tris[node.meta.z].a.xyz;
         for(uint k=0;k<node.meta.w;++k){
             Tri t=tris[node.meta.z+k];
+            // Exact coincident triangles, including reserved cluster tails,
+            // cannot intersect any ray. Empty leaves use an inverted box.
+            if(all(t.a.xyz==t.b.xyz)&&all(t.a.xyz==t.c.xyz))continue;
             lo=min(lo,min(t.a.xyz,min(t.b.xyz,t.c.xyz)));
             hi=max(hi,max(t.a.xyz,max(t.b.xyz,t.c.xyz)));
         }
@@ -183,32 +187,66 @@ struct GiGpuCasterCandidateReceipt {
     GiGpuCasterCandidateBuffers buffers{};
     bool encoded=false; // NOT accepted for shading or proven complete
 };
-// Caller supplies a private, fenced inactive candidate. It must not be a
-// live lighting packet; on failure even partial writes remain quarantined
-// by the caller's current submission fence. Both kernels are supplied by
-// the same device, compiled from the constants above.
-inline bool encodeGiGpuCasterCandidateMetal(gfx::Device& dev,
-        gfx::ComputeHandle expand,gfx::ComputeHandle refit,
-        std::span<const GiGpuBvhTri> prefix,std::span<const GiGpuVertexCasterRange> ranges,
-        uint64_t sceneToken,uint64_t revision,GiGpuCasterCandidateBuffers buffers,
-        GiGpuCasterCandidateReceipt& receipt){
+// The same conservative capacity is used by mask admission, the producer,
+// and the final encoder. Cluster reservations are charged in full, even
+// when GPU selection emits fewer triangles. Duplicate receipts are refused.
+inline bool giGpuCasterTriangleCount(size_t prefixCount,
+        std::span<const GiGpuVertexCasterRange> ranges,
+        std::span<const GiGpuClusterCasterBatch> clusters,size_t limit,size_t& out){
+    if(!limit||limit>GiGpuBvh::kMaxPagedTriangles||ranges.size()>limit||
+       clusters.size()>kGiGpuClusterCasterMaxBatches||clusters.size()>limit)return false;
+    GiGpuCasterTriangleBudget budget(limit);
+    if(prefixCount&&!budget.add(prefixCount))return false;
+    for(const auto& r:ranges)if(!budget.addIndices(r.indexCount))return false;
+    for(size_t i=0;i<clusters.size();++i){
+        const auto& c=clusters[i];
+        if(!c.valid()||!budget.add(c.reservedTriangles()))return false;
+        for(size_t j=0;j<i;++j)if(c.aliasesSelection(clusters[j]))return false;
+    }
+    out=budget.used();return true;
+}
+
+struct GiGpuCasterMetalPipelines {
+    gfx::ComputeHandle overrideExpand{},refit{},clusterScan{},clusterExpand{};
+};
+// Caller supplies a private, fenced inactive candidate. All sources are
+// preflighted before the FIRST write. Exactly one initialization and one
+// bottom-up refit for CPU prefix, override ranges and cluster reservations.
+inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
+        GiGpuCasterMetalPipelines pipelines,std::span<const GiGpuBvhTri> prefix,
+        std::span<const GiGpuVertexCasterRange> ranges,
+        std::span<const GiGpuClusterCasterBatch> clusters,uint64_t sceneToken,uint64_t revision,
+        GiGpuCasterCandidateBuffers buffers,GiGpuCasterCandidateReceipt& receipt,
+        size_t limit=GiGpuBvh::kMaxPagedTriangles){
     receipt={};
     const auto fence=dev.gpuSubmissionFence(),frame=dev.frameSerial();
     if(dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||!dev.supportsCompute()||
        !dev.canUpdateSharedBuffers()||!fence||!frame||!sceneToken||!revision||
-       !expand.valid()||!refit.valid()||expand==refit||ranges.empty()||
-       prefix.size()>GiGpuBvh::kMaxPagedTriangles||ranges.size()>GiGpuBvh::kMaxPagedTriangles||
+       (ranges.empty()&&clusters.empty())||!pipelines.refit.valid()||
+       (!ranges.empty()&&!pipelines.overrideExpand.valid())||
+       (!clusters.empty()&&(!pipelines.clusterScan.valid()||!pipelines.clusterExpand.valid()))||
        buffers.triangles==buffers.nodes||buffers.triangles==buffers.status||
        buffers.nodes==buffers.status)return false;
-    size_t total=prefix.size();
+    const std::array<gfx::ComputeHandle,4> handles{pipelines.overrideExpand,pipelines.refit,
+                                                   pipelines.clusterScan,pipelines.clusterExpand};
+    for(size_t i=0;i<handles.size();++i)if(handles[i].valid())
+        for(size_t j=0;j<i;++j)if(handles[i]==handles[j])return false;
+    size_t total=0;
+    if(!giGpuCasterTriangleCount(prefix.size(),ranges,clusters,limit,total))return false;
     for(const auto& t:prefix)if(!giGpuCasterTriangleFinite(t))return false;
+    const auto destinationAlias=[&](gfx::BufferHandle h){
+        return h==buffers.triangles||h==buffers.nodes||h==buffers.status;
+    };
     for(const auto& r:ranges){
-        if(!giGpuCasterRangeCurrent(dev,r,sceneToken)||r.indexCount/3>GiGpuBvh::kMaxPagedTriangles-total)
-            return false;
-        for(auto source:{r.vertices,r.indices,r.model->vb})
-            if(source==buffers.triangles||source==buffers.nodes||source==buffers.status)return false;
-        total+=r.indexCount/3;
+        if(!giGpuCasterRangeCurrent(dev,r,sceneToken))return false;
+        for(auto source:{r.vertices,r.indices,r.model->vb}){
+            if(destinationAlias(source))return false;
+            for(const auto& c:clusters)if(source==c.scratch())return false;
+        }
     }
+    for(const auto& c:clusters)
+        if(!c.current(dev,sceneToken,revision)||c.uses(buffers.triangles)||
+           c.uses(buffers.nodes)||c.uses(buffers.status))return false;
     GiGpuCasterRefitTopology topology;
     if(!makeGiGpuCasterRefitTopology(total,topology)||
        !giGpuCasterBufferFits(dev,buffers.triangles,total*sizeof(GiGpuBvhTri))||
@@ -224,7 +262,7 @@ inline bool encodeGiGpuCasterCandidateMetal(gfx::Device& dev,
         GiGpuCasterExpandUniforms u;u.world=r.world;
         u.range={r.firstIndex,r.indexCount/3,offset,r.streamVertexCount};
         u.span={r.firstVertex,r.vertexCount,0,0};
-        if(!dev.beginCompute(expand))return false;
+        if(!dev.beginCompute(pipelines.overrideExpand))return false;
         dev.setComputeBuffer(0,buffers.triangles);dev.setComputeBuffer(1,r.vertices);
         dev.setComputeBuffer(2,r.indices);dev.setComputeBuffer(3,buffers.status);
         dev.setComputeUniforms(&u,sizeof(u));
@@ -232,11 +270,17 @@ inline bool encodeGiGpuCasterCandidateMetal(gfx::Device& dev,
         if(!ok||!dev.gpuHealthy())return false;
         offset+=u.range[1];
     }
-    // Every level is a separate ordered compute encoder. Children have
-    // completed their bounds before parents consume those same GPU nodes.
+    for(const auto& c:clusters){
+        if(!c.encodeMetal(dev,pipelines.clusterScan,pipelines.clusterExpand,sceneToken,revision,
+                          buffers.triangles,buffers.status,offset,uint32_t(total)))return false;
+        offset+=c.reservedTriangles();
+    }
+    if(offset!=total)return false;
+    // The shared completion bit is written by the LAST root refit only.
+    // All expansion encoders have ended, including every reserved tail.
     for(auto level=topology.levels.rbegin();level!=topology.levels.rend();++level){
         std::array<uint32_t,4> u{level->first,level->count,0,0};
-        if(!dev.beginCompute(refit))return false;
+        if(!dev.beginCompute(pipelines.refit))return false;
         dev.setComputeBuffer(0,buffers.triangles);dev.setComputeBuffer(1,buffers.nodes);
         dev.setComputeBuffer(2,buffers.status);
         dev.setComputeUniforms(u.data(),sizeof(u));
@@ -245,5 +289,14 @@ inline bool encodeGiGpuCasterCandidateMetal(gfx::Device& dev,
     }
     receipt={frame,fence,sceneToken,revision,uint32_t(total),uint32_t(topology.nodes.size()),buffers,true};
     return true;
+}
+// Backwards-compatible override-only entry; the same combined implementation.
+inline bool encodeGiGpuCasterCandidateMetal(gfx::Device& dev,
+        gfx::ComputeHandle expand,gfx::ComputeHandle refit,
+        std::span<const GiGpuBvhTri> prefix,std::span<const GiGpuVertexCasterRange> ranges,
+        uint64_t sceneToken,uint64_t revision,GiGpuCasterCandidateBuffers buffers,
+        GiGpuCasterCandidateReceipt& receipt){
+    return encodeGiGpuMixedCasterCandidateMetal(dev,{expand,refit,{},{}},prefix,ranges,{},
+                                                sceneToken,revision,buffers,receipt);
 }
 } // namespace aiverse::render

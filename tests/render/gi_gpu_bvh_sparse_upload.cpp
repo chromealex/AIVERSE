@@ -141,6 +141,36 @@ static void gpuCasterRefitContract(){
     dev.destroyCompute(expand);dev.destroyCompute(refit);
     AIVERSE_TEST_CHECK(dev.buffers.empty());
 }
+static void mixedCasterBudgetContract(){
+    GiGpuCasterTriangleBudget budget(65536);
+    AIVERSE_TEST_CHECK(budget.add(1)&&budget.addIndices(3)&&budget.add(65534));
+    AIVERSE_TEST_CHECK(budget.used()==65536&&budget.remaining()==0&&!budget.add(1)&&
+                       !budget.addIndices(4)&&!budget.addIndices(0));
+    size_t total=123;
+    GiGpuVertexCasterRange r;r.indexCount=9;
+    const std::array<GiGpuVertexCasterRange,1> ranges{r};
+    AIVERSE_TEST_CHECK(giGpuCasterTriangleCount(5,ranges,{},8,total)&&total==8);
+    AIVERSE_TEST_CHECK(!giGpuCasterTriangleCount(5,ranges,{},7,total)&&total==8);
+    const std::array<GiGpuClusterCasterBatch,1> invalid{};
+    AIVERSE_TEST_CHECK(!giGpuCasterTriangleCount(0,ranges,invalid,65536,total)&&total==8);
+    AIVERSE_TEST_CHECK(giGpuCasterTriangleCount(0,{},{},65536,total)&&total==0);
+    const std::string_view refit=kGiGpuCasterRefitMsl;
+    AIVERSE_TEST_CHECK(refit.find("float3 lo=float3(1e30f),hi=float3(-1e30f)")!=std::string_view::npos&&
+                       refit.find("all(t.a.xyz==t.b.xyz)&&all(t.a.xyz==t.c.xyz)")!=std::string_view::npos);
+    const std::string_view ray=AIVERSE_MSL_GI_BVH_RAYQUERY;
+    AIVERSE_TEST_CHECK(ray.find("if(any(node.lo.xyz>node.hi.xyz))return false;")<
+                       ray.find("float entry=0.0f, exit=radius;"));
+    // The existing CPU ray oracle also proves that coincident reserved
+    // triangles cannot create a hit. It deliberately keeps ordinary CPU
+    // bounds (the GPU-only inverted box representation is not CPU validated).
+    const GiGpuBvhTri real{{99,-1,2,0},{101,-1,2,0},{100,1,2,0},{}};
+    std::vector<GiGpuBvhTri> padded(64);padded[0]=real;
+    GiGpuBvh oracle;
+    AIVERSE_TEST_CHECK(refitGiGpuCasterCpuReference(padded,oracle));
+    AIVERSE_TEST_CHECK(std::abs(oracle.trace({100,0,0},{0,0,1},10).distance-2.f)<1e-5f);
+    AIVERSE_TEST_CHECK(oracle.trace({0,0,-1},{0,0,1},10).distance==10.f);
+}
+
 static void gpuCasterPublicationContract(){
     AIVERSE_TEST_CHECK(!giGpuCasterStatusAccepted(0)&&
         !giGpuCasterStatusAccepted(kGiGpuCasterStatusInvalid)&&
@@ -188,6 +218,7 @@ static void gpuCasterPublicationContract(){
     AIVERSE_TEST_CHECK(owner.shutdown()&&dev.buffers.empty());
 }
 int main() {
+    mixedCasterBudgetContract();
     gpuCasterPublicationContract();
     lumaPagedPublication();
     gpuCasterRefitContract();

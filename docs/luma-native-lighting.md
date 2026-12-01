@@ -378,3 +378,24 @@ and fence-owned status in the existing Luma producer. Off-camera per-primitive
 coverage, not certified whole-scene ownership or main-raster LOD equality.
 No Vulkan/native parity, skin, indirect GI or production activation.
 See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k4a.md; CTest/native QA NOT RUN.
+
+
+## Stage 6c7k4b — combined checked GPU caster BVH
+The STRATA complete-frontier receipt exports a generic GiGpuClusterCasterBatch
+with the same current selection buffers, source/owner/frame/fence/scene/revision
+validation and reserved triangle count. Luma has no direct STRATA link
+dependency. The explicit checked masked request accepts gpuClusters alongside
+gpuCasters and the real CPU terrain/other caster prefix. All reserves share
+one bounded 65536-triangle capacity; duplicate selection receipts, cross-source
+scratch/destination aliases and stale source publications refuse before writes.
+The existing two Luma slots and producer-owned fixed scan/expand/refit pipelines
+encode one status reset, CPU prefix, all override and cluster expansions, then
+one bottom-up refit; only the last root writes the complete bit. GPU-only
+empty subtrees (coincident/degenerate padding) use inverted bounds and the
+shared Metal ray query skips them, preventing world-origin box inflation.
+The same status-gated PBR and no-history rules from 6c7k3 apply. No CPU selected
+index readback, extra mesh or GPU BVH owner. Host must provide the complete,
+disjoint, rebased roster, exact source generations and reserve limits.
+No automatic whole-scene enumeration, GPU skin, streamed GPU STRATA residency,
+Vulkan, analytic MACRO, indirect GI or native parity yet.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k4b.md; CTest/native QA NOT RUN.

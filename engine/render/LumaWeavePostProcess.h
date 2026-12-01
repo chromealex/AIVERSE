@@ -261,11 +261,12 @@ public:
     // geometry. The producer owns the inactive destination and encoders.
     bool publishFreshCheckedGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,
             std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
-            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles) {
+            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
+            std::span<const GiGpuClusterCasterBatch> clusters={}) {
         if(!canPublishFreshCheckedGeometry(revision,sceneToken))return false;
         auto next=checkedGeometry_;
         if(!next.checkedPublished({sceneToken,revision})||
-           !producer_.setGpuCasterGeometry(prefix,ranges,revision,sceneToken,maxTriangles))return false;
+           !producer_.setGpuCasterGeometry(prefix,ranges,revision,sceneToken,maxTriangles,clusters))return false;
         geometryPublished_=true;checkedGeometry_=next;return true;
     }
 

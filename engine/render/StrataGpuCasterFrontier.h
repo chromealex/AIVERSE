@@ -1,26 +1,18 @@
 // Complete off-camera STRATA visibility frontier (Metal diagnostic).
 // Explicit one-rigid-primitive source, same current pooled vertex/index bytes.
-// No CPU selected-index readback, duplicate mesh, or live Luma publication.
+// No CPU selected-index readback or duplicate mesh. Explicit batch for checked Luma.
 #pragma once
 #include "StrataGpuCulling.h"
-#include "GiGpuCasterRefitTopology.h"
-#include "GiGpuCasterStatus.h"
+#include "GiGpuClusterCasterBatch.h"
 #include "MacroAnalytic.h"
 #include "ModelCpuPosePrimitive.h"
 #include <array>
 #include <limits>
 
 namespace aiverse::render::strata {
-inline constexpr uint32_t kGpuCasterFrontierMaxClusters=2048;
-struct alignas(16) GpuCasterFrontierUniforms {
-    mat4 world{};
-    std::array<uint32_t,4> range{}; // cluster cap, destination first, reserved triangles, instance token
-    std::array<uint32_t,4> identity{}; // primitive ordinal, material, global node base, node count
-    std::array<uint32_t,4> indices{}; // absolute primitive sidecar first, count, pooled base vertex, vertex span first
-    std::array<uint32_t,4> vertices{}; // primitive vertex count, reserved
-};
-static_assert(sizeof(GpuCasterFrontierUniforms)==128);
-
+inline constexpr uint32_t kGpuCasterFrontierMaxClusters=kGiGpuClusterCasterMaxClusters;
+using GpuCasterFrontierUniforms=GiGpuClusterCasterUniforms;
+static_assert(sizeof(GpuSelectedCluster)==32&&sizeof(GpuSelectionCounters)==16&&sizeof(ModelVertex)==60);
 // Borrowed only inside the same source/device/submission barrier.
 // The private receipt can only be obtained from the exact complete selector.
 class GpuCasterFrontier {
@@ -28,12 +20,12 @@ public:
     bool valid()const noexcept{return owner_&&source_&&metadataOwner_&&asset_&&stamp_.valid()&&selection_.valid();}
     uint32_t reservedTriangles()const noexcept{return uniforms_.range[2];}
     uint64_t sceneToken()const noexcept{return stamp_.scene;}
+    GiGpuClusterCasterBatch clusterCasterBatch()const;
 private:
+    bool current(const gfx::Device& dev,uint64_t sceneToken,uint64_t revision)const;
     friend bool prepareGpuCasterFrontier(gfx::Device&,GpuClusterCulling&,const GpuMetadataScene&,
         const std::string&,const Model&,const ModelAsset&,uint32_t,const mat4&,
         const GpuPassConfig&,uint32_t,uint32_t,uint64_t,uint64_t,GpuCasterFrontier&);
-    friend bool encodeGpuCasterFrontierMetal(gfx::Device&,gfx::ComputeHandle,gfx::ComputeHandle,
-        const GpuCasterFrontier&,uint64_t,uint64_t,gfx::BufferHandle,gfx::BufferHandle,uint32_t,uint32_t);
     const GpuClusterCulling* owner_=nullptr;
     const GpuMetadataScene* metadataOwner_=nullptr;
     const Model* source_=nullptr;
@@ -123,117 +115,37 @@ inline bool prepareGpuCasterFrontier(gfx::Device& dev,GpuClusterCulling& selecto
     out=std::move(next);return true;
 }
 
-// The existing selector guarantees one traversal of a validated immutable
-// hierarchy. Validate its exact output counters, primitive/range identity,
-// and aggregate count before the parallel triangle expansion. Prefix offsets
-// live in the selector's dedicated scratch, not the raster command stream.
-inline constexpr const char* kGpuCasterFrontierScanMsl=R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct Selected { uint token,first,count,material,node,primitive,local,reserved; };
-struct Params { float4x4 world; uint4 range,identity,indices,vertices; };
-kernel void cs_main(device const Selected* selected [[buffer(0)]],
-    device const uint* counters [[buffer(1)]],device uint* offsets [[buffer(2)]],
-    device atomic_uint* status [[buffer(3)]],constant Params& p [[buffer(8)]],
-    uint id [[thread_position_in_grid]]){
-    if(id!=0u)return;
-    offsets[0]=0u;
-    uint count=counters[0],sum=0u;
-    if(counters[1]!=0u||counters[3]!=0u||count==0u||count>p.range.x){
-        atomic_fetch_or_explicit(status,1u,memory_order_relaxed);return;
-    }
-    for(uint i=0u;i<count;++i){
-        Selected s=selected[i];
-        if(s.token!=p.range.w||s.primitive!=p.identity.x||s.material!=p.identity.y||
-           s.node<p.identity.z||s.node-p.identity.z>=p.identity.w||
-           s.reserved!=0u||s.count==0u||s.count%3u!=0u||
-           s.local>=p.indices.y||s.count>p.indices.y-s.local||
-           s.first!=p.indices.x+s.local||s.count/3u>p.range.z-sum){
-            atomic_fetch_or_explicit(status,1u,memory_order_relaxed);return;
-        }
-        sum+=s.count/3u;offsets[i+1u]=sum;
-    }
+inline bool GpuCasterFrontier::current(const gfx::Device& dev,uint64_t sceneToken,uint64_t revision)const{
+    if(!valid()||!stamp_.matches(dev.frameSerial(),dev.gpuSubmissionFence(),sceneToken,revision)||
+       !owner_->ownsCompleteCasterFrontier(dev,selection_))return false;
+    const auto& m=*source_;
+    return m.geometryRevision==geometryRevision_&&m.materialRevision==materialRevision_&&
+           m.vb==pool_&&m.ib==pool_&&m.gpuBaseVertex==uniforms_.indices[2]&&
+           metadataOwner_->findCasterMetadata(key_,m,*asset_)==metadata_;
 }
-)MSL";
-inline constexpr const char* kGpuCasterFrontierExpandMsl=R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct Selected { uint token,first,count,material,node,primitive,local,reserved; };
-struct Tri { float4 a,b,c,albedo; };
-struct Params { float4x4 world; uint4 range,identity,indices,vertices; };
-kernel void cs_main(device Tri* tris [[buffer(0)]],device const uint* pool [[buffer(1)]],
-    device const Selected* selected [[buffer(2)]],device const uint* counters [[buffer(3)]],
-    device const uint* offsets [[buffer(4)]],device atomic_uint* status [[buffer(5)]],
-    constant Params& p [[buffer(8)]],uint id [[thread_position_in_grid]]){
-    if(id>=p.range.z)return;
-    Tri t;t.a=t.b=t.c=t.albedo=float4(0.f);
-    // Every reserved slot gets initialized even if scan failed. Degenerate
-    // padding never intersects a ray; the caller must still gate refit/rays
-    // on the shared exact complete/error status. No invented casters.
-    if(atomic_load_explicit(status,memory_order_relaxed)==0u){
-        uint count=counters[0];
-        if(count>0u&&count<=p.range.x&&id<offsets[count]){
-            uint lo=0u,hi=count;
-            while(lo+1u<hi){uint mid=lo+(hi-lo)/2u;if(offsets[mid]<=id)lo=mid;else hi=mid;}
-            Selected s=selected[lo];
-            uint first=s.first+(id-offsets[lo])*3u;
-            float4 v[3];bool good=true;
-            for(uint k=0u;k<3u;++k){
-                uint index=pool[first+k];
-                if(index<p.indices.w||index-p.indices.w>=p.vertices.x){good=false;break;}
-                uint at=(p.indices.z+index)*15u;
-                float4 w=p.world*float4(as_type<float>(pool[at]),as_type<float>(pool[at+1u]),
-                                      as_type<float>(pool[at+2u]),1.f);
-                if(!all(isfinite(w))||any(abs(w.xyz)>float3(50000000.f))){good=false;break;}
-                v[k]=float4(w.xyz,0.f);
-            }
-            if(good){t.a=v[0];t.b=v[1];t.c=v[2];}
-            else atomic_fetch_or_explicit(status,1u,memory_order_relaxed);
-        }
-    }
-    tris[p.range.y+id]=t;
+inline GiGpuClusterCasterBatch GpuCasterFrontier::clusterCasterBatch()const{
+    if(!valid())return {};
+    try{
+        GiGpuClusterCasterBatch batch;
+        batch.stamp_=stamp_;batch.uniforms_=uniforms_;
+        batch.pool_=pool_;batch.metadata_=metadata_;
+        batch.ranges_=selection_.ranges;batch.counters_=selection_.counters;
+        batch.offsets_=selection_.casterOffsets;
+        batch.ownerCurrent_=[snapshot=*this](const gfx::Device& dev,uint64_t scene,uint64_t revision){
+            return snapshot.current(dev,scene,revision);
+        };
+        return batch;
+    }catch(const std::exception&){return {};}
 }
-)MSL";
-
-// Standalone candidate stage: caller owns private destination buffers, the
-// trusted scan/expand pipelines, and initializes status exactly once before
-// ALL caster expansions. On refusal/partial encoding quarantine by fence.
-// This does NOT set the complete bit, build/refit the BVH or publish to Luma.
+// Preserve the previous standalone diagnostic API and shader aliases.
+// Live Luma consumes the same generic batch and fixed pipelines.
+inline constexpr const char* kGpuCasterFrontierScanMsl=kGiGpuClusterCasterScanMsl;
+inline constexpr const char* kGpuCasterFrontierExpandMsl=kGiGpuClusterCasterExpandMsl;
 inline bool encodeGpuCasterFrontierMetal(gfx::Device& dev,gfx::ComputeHandle scan,
         gfx::ComputeHandle expand,const GpuCasterFrontier& frontier,uint64_t sceneToken,
         uint64_t revision,gfx::BufferHandle triangles,gfx::BufferHandle status,
         uint32_t firstTriangle,uint32_t totalTriangles){
-    if(!frontier.valid()||!dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
-       !frontier.stamp_.matches(dev.frameSerial(),dev.gpuSubmissionFence(),sceneToken,revision)||
-       !frontier.owner_->ownsCompleteCasterFrontier(dev,frontier.selection_)||
-       !scan.valid()||!expand.valid()||scan==expand||triangles==status||
-       !totalTriangles||totalTriangles>GiGpuBvh::kMaxPagedTriangles||
-       firstTriangle>totalTriangles||frontier.reservedTriangles()>totalTriangles-firstTriangle)return false;
-    const auto& m=*frontier.source_;
-    if(m.geometryRevision!=frontier.geometryRevision_||m.materialRevision!=frontier.materialRevision_||
-       m.vb!=frontier.pool_||m.ib!=frontier.pool_||m.gpuBaseVertex!=frontier.uniforms_.indices[2]||
-       frontier.metadataOwner_->findCasterMetadata(frontier.key_,m,*frontier.asset_)!=frontier.metadata_)return false;
-    const auto& s=frontier.selection_;
-    for(auto h:{frontier.pool_,frontier.metadata_,s.ranges,s.counters,s.casterOffsets})
-        if(h==triangles||h==status)return false;
-    if(!gpuCasterFrontierBufferFits(dev,triangles,uint64_t(totalTriangles)*sizeof(GiGpuBvhTri))||
-       !gpuCasterFrontierBufferFits(dev,status,sizeof(uint32_t))||
-       !gpuCasterFrontierBufferFits(dev,s.ranges,uint64_t(s.capacity)*sizeof(GpuSelectedCluster))||
-       !gpuCasterFrontierBufferFits(dev,s.counters,sizeof(GpuSelectionCounters))||
-       !gpuCasterFrontierBufferFits(dev,s.casterOffsets,(uint64_t(s.capacity)+1)*sizeof(uint32_t)))return false;
-    auto u=frontier.uniforms_;u.range[1]=firstTriangle;
-    if(!dev.beginCompute(scan))return false;
-    dev.setComputeBuffer(0,s.ranges);dev.setComputeBuffer(1,s.counters);
-    dev.setComputeBuffer(2,s.casterOffsets);dev.setComputeBuffer(3,status);
-    dev.setComputeUniforms(&u,sizeof(u));
-    const bool scanned=dev.dispatchChecked(1);dev.endCompute();
-    if(!scanned||!dev.gpuHealthy())return false;
-    if(!dev.beginCompute(expand))return false;
-    dev.setComputeBuffer(0,triangles);dev.setComputeBuffer(1,frontier.pool_);
-    dev.setComputeBuffer(2,s.ranges);dev.setComputeBuffer(3,s.counters);
-    dev.setComputeBuffer(4,s.casterOffsets);dev.setComputeBuffer(5,status);
-    dev.setComputeUniforms(&u,sizeof(u));
-    const bool encoded=dev.dispatchChecked(u.range[2]);dev.endCompute();
-    return encoded&&dev.gpuHealthy();
+    return frontier.clusterCasterBatch().encodeMetal(dev,scan,expand,sceneToken,revision,
+                                                     triangles,status,firstTriangle,totalTriangles);
 }
 } // namespace aiverse::render::strata

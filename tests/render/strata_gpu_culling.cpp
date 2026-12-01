@@ -4,6 +4,8 @@
 #endif
 #include "engine/render/StrataGpuCulling.h"
 #include "engine/render/StrataGpuCasterFrontier.h"
+#include "engine/render/GiGpuCasterRefitMetal.h"
+#include "engine/render/LumaWeaveScreenMetal.h"
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -33,6 +35,14 @@ public:
     };
     std::vector<PendingRead> reads;
     uint64_t frameSerial() const override { return currentFrame; }
+    bool bufferInfo(gfx::BufferHandle h,gfx::BufferInfo& out)const override{
+        auto i=buffers.find(h.id);if(i==buffers.end())return false;
+        out={i->second.size(),1};return true;
+    }
+    bool supports(gfx::PixelFormat f)const override{
+        return f==gfx::PixelFormat::RGBA16F||gfx::Device::supports(f);
+    }
+    bool supportsMultiDrawIndirect()const override{return true;}
     uint64_t gpuSubmissionFence()const override{return currentFrame;}
     uint64_t casterCompleted=UINT64_MAX; // test may separate frame and GPU completion
     uint64_t gpuCompletedFence()const override{return casterCompleted==UINT64_MAX?completed:casterCompleted;}
@@ -181,6 +191,72 @@ static void testCompleteCasterFrontier(){
     dev.casterCompleted=dev.currentFrame;selector.shutdown(dev);assert(dev.buffers.empty());
 }
 
+static void testMixedCasterPublication(){
+    RecordingComputeDevice dev;
+    GpuClusterCulling selector;GpuMetadataScene metadata;
+    Model model;model.vertices.resize(3);model.indices={0,1,2};
+    model.nodes.resize(1);model.nodes[0].mesh=0;model.bindWorld={mat4::identity()};
+    model.order={0};model.meshes.resize(1);model.materials.resize(1);
+    Primitive p;p.firstVertex=0;p.vertexCount=3;p.indexCount=3;p.material=0;
+    model.meshes[0].primitives.push_back(p);
+    assert(uploadModelToGeometryPool(dev,model));
+    ModelAsset asset;asset.sourceSeamsCertified=true;asset.primitives.resize(1);
+    auto& a=asset.primitives[0];a.geometry.seamCertified=true;a.geometry.indices={0,1,2};
+    a.geometry.roots={0};a.geometry.nodes.resize(1);a.geometry.bounds.resize(1);
+    a.geometry.nodes[0].indexCount=3;a.geometry.nodes[0].resident=true;
+    a.geometry.bounds[0]={{0,0,0},{1,1,1}};
+    assert(metadata.stage(dev,"caster",model,asset));
+    GpuPassConfig view;view.viewProjection=mat4::identity();view.width=640;view.height=480;view.maxOutputClusters=8;
+    GpuCasterFrontier frontier;
+    assert(prepareGpuCasterFrontier(dev,selector,metadata,"caster",model,asset,0,
+        mat4::translate({20,0,0}),view,1,5,42,7,frontier));
+    const std::array<GiGpuClusterCasterBatch,1> clusters{frontier.clusterCasterBatch()};
+    assert(clusters[0].current(dev,42,7)&&clusters[0].reservedTriangles()==5);
+    assert(!clusters[0].current(dev,42,8));
+    size_t total=0;
+    const std::array<GiGpuClusterCasterBatch,2> duplicated{clusters[0],clusters[0]};
+    assert(!giGpuCasterTriangleCount(1,{},duplicated,16,total));
+    assert(!giGpuCasterTriangleCount(1,{},clusters,5,total));
+    assert(giGpuCasterTriangleCount(1,{},clusters,6,total)&&total==6);
+    // Add a disjoint dedicated GPU override caster to the same packet.
+    const auto buffer=[&](size_t bytes,gfx::BufferType type=gfx::BufferType::Storage){
+        gfx::BufferDesc d{};d.type=type;d.size=bytes;return dev.createBuffer(d);
+    };
+    Model other;other.vb=buffer(3*sizeof(ModelVertex),gfx::BufferType::Vertex);
+    other.ib=buffer(3*sizeof(uint32_t),gfx::BufferType::Index);
+    other.nodes.resize(1);other.nodes[0].mesh=0;other.bindWorld={mat4::identity()};
+    other.meshes.resize(1);other.materials.resize(1);other.meshes[0].primitives.push_back(p);
+    ModelDraw draw;draw.model=&other;draw.vertexOverride=buffer(3*sizeof(ModelVertex));
+    draw.vertexOverrideCount=3;draw.world=mat4::translate({-20,0,0});
+    std::vector<GiGpuVertexCasterRange> ranges;
+    assert(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,8)&&ranges.size()==1);
+    assert(giGpuCasterTriangleCount(1,ranges,clusters,7,total)&&total==7);
+    // Recording RHI exercises all three source types in the actual producer.
+    // It does NOT run the MSL kernels or certify ray hits.
+    LumaWeaveScreenMetal producer;
+    assert(producer.initialize(dev));
+    const std::array<GiGpuBvhTri,1> prefix{{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}}};
+    const auto before=dev.dispatchCount;
+    assert(!producer.setGpuCasterGeometry(prefix,ranges,7,42,6,clusters)&&dev.dispatchCount==before);
+    assert(producer.setGpuCasterGeometry(prefix,ranges,7,42,7,clusters));
+    assert(producer.gpuCasterGeometryActive()&&producer.geometryCurrentForScene(42)&&
+           !producer.geometryCurrentForScene(43)&&producer.pagedGeometryUploadStats().gpuRefit);
+    GiGpuCasterRefitTopology topology;
+    assert(makeGiGpuCasterRefitTopology(7,topology));
+    // Recording dispatchCount sums threads, not completed GPU operations:
+    // one override triangle + one scan + five reserved cluster triangles +
+    // exactly one refit spanning each topology node.
+    assert(dev.dispatchCount-before==1+1+5+topology.nodes.size());
+    // Same-frame CPU publication cannot reuse a checked GPU revision.
+    assert(!producer.setGeometry(GiGpuBvh{},7));
+    assert(!producer.shutdown());
+    dev.completed=dev.currentFrame;dev.casterCompleted=dev.currentFrame;
+    assert(producer.shutdown());
+    selector.shutdown(dev);metadata.shutdown(dev);releaseModelGeometryPool(dev,model);
+    for(auto h:{other.vb,other.ib,draw.vertexOverride})dev.destroyBuffer(h);
+    assert(dev.buffers.empty());
+}
+
 static void testGpuTemporalHistory(gfx::Backend backend) {
     RecordingComputeDevice dev;
     dev.deviceInfo.backend=backend;
@@ -298,6 +374,7 @@ static void testGpuTemporalMemoryBound() {
 
 int main() {
     testCompleteCasterFrontier();
+    testMixedCasterPublication();
     testGpuTemporalHistory(gfx::Backend::Metal);
     testGpuTemporalHistory(gfx::Backend::Vulkan);
     testGpuTemporalMemoryBound();

@@ -155,12 +155,14 @@ public:
             if(denoise_.valid())dev_->destroyCompute(denoise_);
             if(pbr_.valid())dev_->destroyCompute(pbr_);
             if(pbrDenoise_.valid())dev_->destroyCompute(pbrDenoise_);
-            for(auto h:{casterExpand_,casterRefit_,pbrCaster_})if(h.valid())dev_->destroyCompute(h);
+            for(auto h:{casterExpand_,casterRefit_,pbrCaster_,clusterCasterScan_,clusterCasterExpand_})
+                if(h.valid())dev_->destroyCompute(h);
         }
         dev_=nullptr;vulkan_=false;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
         lightBuffer_={};clusterBuffer_={};indexBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
         casterExpand_={};casterRefit_={};pbrCaster_={};gpuCasterStamp_={};
+        clusterCasterScan_={};clusterCasterExpand_={};
         raw_={};for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
         sourcePacket_={};settings_={};worstCandidates_=worstShadowCasters_=0;
         sourcesReady_=geometryReady_=historyValid_=false;pagedGeometryActive_=false;
@@ -321,27 +323,27 @@ public:
     // of vertex/index data or acceptance of a caller-forged encoded receipt.
     bool setGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,
             std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
-            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles) {
+            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
+            std::span<const GiGpuClusterCasterBatch> clusters={}) {
         if(!gpuCasterGeometrySupported()||busy()||!dev_->gpuHealthy()||
            !dev_->canUpdateSharedBuffers()||!revision||!sceneToken||
-           (geometryReady_&&revision<=geometryRevision_)||ranges.empty()||
-           !maxTriangles||maxTriangles>GiGpuBvh::kMaxPagedTriangles||
-           prefix.size()>maxTriangles||ranges.size()>maxTriangles)return false;
+           (geometryReady_&&revision<=geometryRevision_)||(ranges.empty()&&clusters.empty()))return false;
         const GiGpuCasterFrameStamp stamp{dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,revision};
         if(!stamp.valid())return false;
-        size_t count=prefix.size();
+        size_t count=0;
+        if(!giGpuCasterTriangleCount(prefix.size(),ranges,clusters,maxTriangles,count))return false;
         for(const auto& t:prefix)if(!giGpuCasterTriangleFinite(t))return false;
-        for(const auto& r:ranges){
-            if(!giGpuCasterRangeCurrent(*dev_,r,sceneToken)||r.indexCount/3>maxTriangles-count)return false;
-            count+=r.indexCount/3;
-        }
+        for(const auto& r:ranges)if(!giGpuCasterRangeCurrent(*dev_,r,sceneToken))return false;
+        for(const auto& c:clusters)if(!c.current(*dev_,sceneToken,revision))return false;
         GiGpuCasterRefitTopology topology;
-        if(!makeGiGpuCasterRefitTopology(count,topology)||!ensureGpuCasterPipelines())return false;
+        if(!makeGiGpuCasterRefitTopology(count,topology)||!ensureGpuCasterPipelines()||
+           (!clusters.empty()&&!ensureClusterCasterPipelines()))return false;
         if(!pagedGeometry_.publishGpuRefit(*dev_,count,topology.nodes.size(),
                 [&](gfx::BufferHandle tri,gfx::BufferHandle nodes,gfx::BufferHandle status){
                     GiGpuCasterCandidateReceipt receipt;
-                    return encodeGiGpuCasterCandidateMetal(*dev_,casterExpand_,casterRefit_,
-                        prefix,ranges,sceneToken,revision,{tri,nodes,status},receipt)&&
+                    return encodeGiGpuMixedCasterCandidateMetal(*dev_,
+                        {casterExpand_,casterRefit_,clusterCasterScan_,clusterCasterExpand_},
+                        prefix,ranges,clusters,sceneToken,revision,{tri,nodes,status},receipt,maxTriangles)&&
                         receipt.encoded&&receipt.triangles==count&&receipt.nodes==topology.nodes.size()&&
                         stamp.matches(receipt.frameSerial,receipt.fence,receipt.sceneToken,receipt.geometryRevision)&&
                         receipt.buffers.triangles==tri&&receipt.buffers.nodes==nodes&&receipt.buffers.status==status;
@@ -624,6 +626,17 @@ private:
         }
         casterExpand_=expand;casterRefit_=refit;pbrCaster_=pbr;return true;
     }
+    bool ensureClusterCasterPipelines(){
+        if(clusterCasterScan_.valid()&&clusterCasterExpand_.valid())return true;
+        if(!gpuCasterGeometrySupported())return false;
+        const auto scan=dev_->createCompute({kGiGpuClusterCasterScanMsl,nullptr,"Luma GPU cluster caster scan"});
+        const auto expand=dev_->createCompute({kGiGpuClusterCasterExpandMsl,nullptr,"Luma GPU cluster caster expansion"});
+        if(!scan.valid()||!expand.valid()){
+            for(auto h:{scan,expand})if(h.valid())dev_->destroyCompute(h);
+            return false;
+        }
+        clusterCasterScan_=scan;clusterCasterExpand_=expand;return true;
+    }
     bool queueFence(const mat4& vp,float3 eye,uint32_t outputIndex,bool producedHistory) {
         auto state=std::make_shared<Fence>();
         pendingFence_=dev_->gpuSubmissionFence();
@@ -702,6 +715,7 @@ private:
     bool vulkan_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
     gfx::ComputeHandle casterExpand_{},casterRefit_{},pbrCaster_{};
+    gfx::ComputeHandle clusterCasterScan_{},clusterCasterExpand_{};
     GiGpuCasterFrameStamp gpuCasterStamp_{};
     gfx::TextureHandle raw_{},filtered_[2]{},normalDepth_[2]{};
     gfx::BufferHandle marker_{},lightBuffer_{},clusterBuffer_{},
