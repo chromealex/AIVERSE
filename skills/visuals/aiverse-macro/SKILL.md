@@ -318,3 +318,22 @@ complete canonical grain hit; miss preserves ordinary depth. Baked relief,
 already displaced base and mixed controls need the canonical composite/
 residual path. Source-only staging: no production eligibility/demand
 change, no native/Metal acceptance. See stage 6c2a handoff.
+
+## Stage 6c2b — optional native grain route
+
+GeometryClipmapGpuRenderer::prepareMacroGrains publishes a frame-local
+immutable view/material/projection/fence U6 lease. Prewarm all four grain
+phases (main/native-centre/base/candidate) for each possible selected
+direct/VT and regular/seam route. The optional final draw argument is
+admitted only on the matching actual route with all phases ready.
+GeometryClipmapReplayDraw retains the actual main pipeline and grain flag;
+bindMacroReplay must use the exact matching lease/U0/U1 and distinct
+phase pipeline. Never upgrade an ordinary draw to analytic replay.
+Renderer3D enables native depth only inside the armed negotiated HDR
+opaque route with no known blocker or incompatible receiver/MRT/debug
+request. The capture submits broad near-control demand only after actual
+grain draws; existing shared tile budgets apply. No extra geometry or
+uploads. Grain-only charts with U5 appearance remain the initial scope;
+mixed/detiled/height substrate and displaced-base residual relief are
+pending. Host scratch ownership and real native acceptance NOT RUN.
+See the stage 6c2b handoff.
