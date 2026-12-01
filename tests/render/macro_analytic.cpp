@@ -38,6 +38,59 @@ static bool compileFragment(const std::string& source,int version,EProfile profi
 }
 #endif
 
+static void testGrainPrefilter(){
+    // A wide but thin grain must disappear before a round grain of the
+    // same major diameter. Fully resolved geometry and colour remain.
+    assert(analyticGrainVisibility(.04f,.05f,1.f)==0.f);
+    assert(analyticGrainVisibility(.4f,.05f,1.f)==1.f);
+    assert(near(analyticGrainVisibility(.125f,.05f,1.f),.5f));
+    float prev=1.f;
+    for(int i=1;i<=200;++i){
+        const float w=analyticGrainVisibility(.15f,.001f*i,1.f);
+        assert(w<=prev+1e-6f&&w>=0.f);prev=w;
+    }
+    assert(prev==0.f);
+    assert(analyticGrainEdgeWeight(0.f,.2f,.02f)==0.f);
+    assert(analyticGrainEdgeWeight(1.f,.2f,.02f)==1.f);
+    float edgePrev=0.f;
+    for(int i=0;i<=100;++i){
+        const float w=analyticGrainEdgeWeight(.01f*i,.2f,.02f);
+        assert(w>=edgePrev&&w<=1.f);edgePrev=w;
+    }
+    MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
+    p.grain.minDiameter=p.grain.maxDiameter=.8f*p.grain.cellMetres;
+    p.grain.minAspect=.08f;p.grain.maxHeight=.3f*p.grain.cellMetres;
+    p.maxDisplacementMetres=.5f*p.grain.cellMetres;
+    p.grain.layoutVersion=4;
+    const auto seed=appearanceSeed(p.grain.seed,0);
+    // Find a thin grain using its canonical site, and verify that the
+    // primary ray and secondary shadow path use identical admission.
+    bool exercised=false;
+    for(int u=-8;u<8&&!exercised;++u)for(int v=-8;v<8&&!exercised;++v){
+        const auto g=analyticMaterialGrain(p.grain,seed,u,v);
+        if(g.minorRadius>.12f)continue;
+        AnalyticSample s;s.lattice={float(u)+g.site.jitter.x,float(v)+g.site.jitter.y};
+        s.footprintCells=.001f;
+        const auto hit=intersectAnalyticGrains(p,s);
+        assert(hit.hit&&hit.cellU==u&&hit.cellV==v);
+        s.footprintCells=g.minorRadius*1.1f;
+        assert(analyticGrainVisibility(g.minorRadius,s.footprintCells,1.f)==0.f);
+        assert(!intersectAnalyticGrains(p,s).hit);
+        s.footprintCells=.001f;
+        const auto again=intersectAnalyticGrains(p,s);
+        assert(again.hit&&again.rayCells==hit.rayCells&&again.visibility==hit.visibility);
+        exercised=true;
+    }
+    assert(exercised);
+    // A light ray tangent to the normalized ellipsoid has no blocker;
+    // a short interval fades smoothly instead of turning full black.
+    float entry=0.f,chord=0.f;
+    assert(microShadowGrainEntry({-1.f,0.f,.2f},{1.f,0.f,.1f},3.f,seed,0,0,1,entry,&chord));
+    assert(chord>0.f);
+    assert(analyticGrainEdgeWeight(chord,.2f,.02f)==1.f);
+    std::puts("MACRO per-grain resolution and chord prefilter CPU PASS");
+}
+
 static void testGrazingGrains(){
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
     p.grain.minDiameter=p.grain.maxDiameter=.2f*p.grain.cellMetres;
@@ -293,6 +346,7 @@ int main(){
     testVariedLayout();
     testPackedLayout();
     testGrazingGrains();
+    testGrainPrefilter();
     testFacetedLayout();
     testMicroShadows();
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x789abcdef1234567ULL;
@@ -514,13 +568,16 @@ int main(){
         assert(source->find("float best=result.rayMetres/grain.x;")!=std::string::npos);
         assert(source->find("h=min(h,total-z);")!=std::string::npos);
         assert(source->find("bool varied=keys.w>=2u;")!=std::string::npos);
-        assert(source->find("macroFacetedExit(q,d,keys.x,c,localT,gradient)")!=std::string::npos);
+        assert(source->find("macroFacetedExit(q,d,keys.x,c,localT,gradient,chord)")!=std::string::npos);
         assert(source->find("macroGrainRadii(keys.x,c,keys.w,grain,shape)")!=std::string::npos);
         assert(source->find("if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);")!=std::string::npos);
         assert(source->find("macroViewAngleFade(dir.z)")!=std::string::npos);
         assert(source->find("macroBoundedHeightFade")!=std::string::npos);
         assert(source->find("shape.w,pitchInv,grain.x)")!=std::string::npos);
         assert(source->find("shape,view,grain.x,heightTex)")!=std::string::npos);
+        assert(source->find("macroGrainVisibility(rv,fp,dir.z)")!=std::string::npos);
+        assert(source->find("macroGrainEdgeWeight(chord,rv,fp)")!=std::string::npos);
+        assert(source->find("occlusion=max(occlusion,weight)")!=std::string::npos);
         assert(source->find("macroMicroShadowEntry")!=std::string::npos);
         assert(source->find("if(span.x*span.y>32)")!=std::string::npos);
         assert(source->find("if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;")!=std::string::npos);

@@ -602,6 +602,38 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     const auto packedLight=run(packedShadow,false,0,"layout4_shadow_on");
     compareMicroShadows(packedLightReference,packedLight);
     compareLocal(packedLight,run(packedShadow,true,4,"layout4_shadow_local"),"packed microshadow local",true);
+    // Sample a reversible subpixel camera trajectory with actual native
+    // material/shadow work. Keep exact frame identity on the return path;
+    // record adjacent HDR differences without pretending they are flicker
+    // (the visible surface actually moves).
+    {
+        constexpr unsigned poses=9;
+        std::vector<Capture> frames;frames.reserve(poses);
+        const float pixel=2.f*.003f/96.f;
+        std::ofstream csv(folder/"grain-motion.csv",std::ios::trunc);
+        require(bool(csv),"grain motion report");
+        csv<<"pose,offset_pixels,hdr_changed_pixels,depth_nearer_pixels\n";
+        const auto capture=[&](unsigned i,const char* suffix,const std::vector<Material>& mats){
+            Camera moving=cam;moving.target.x+=pixel*.25f*float(i);
+            const auto label=std::string("grain_motion_")+std::to_string(i)+"_"+suffix;
+            return captureView(dev,renderer,prisma,*model,&mats,moving,96,96,17,false,0,label.c_str(),folder);
+        };
+        for(unsigned i=0;i<poses;++i){
+            const auto baseFrame=capture(i,"base",off);
+            auto actual=capture(i,"forward",packedShadow);
+            const auto nearer=nearerDepth(baseFrame,actual,"grain motion");
+            for(size_t p=0;p<actual.pixels();++p)for(unsigned ch=0;ch<4;++ch)
+                require(std::isfinite(decodeHalf(actual.hdr.pixels.data()+p*8+ch*2)),"finite moving grain HDR");
+            const auto changed=i?changedHdr(frames.back(),actual):0u;
+            csv<<i<<','<<.25f*float(i)<<','<<changed<<','<<nearer<<'\n';
+            frames.push_back(std::move(actual));
+        }
+        for(unsigned i=poses;i>0;--i)
+            equalCapture(frames[i-1],capture(i-1,"return",packedShadow),"grain subpixel return identity");
+        require(changedHdr(frames.front(),frames.back())>0,"actual moving grain frames");
+        csv.flush();require(bool(csv),"complete grain motion report");
+        std::puts("[macro-materials] PASS grain subpixel trajectory 9 poses and exact return");
+    }
     // No direct sun means there must be no changed ambient, albedo, or
     // normal/geometry contribution from the micro-shadow switch.
     renderer.lighting.sunIntensity=0.f;

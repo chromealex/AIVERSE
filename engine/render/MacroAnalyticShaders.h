@@ -38,6 +38,14 @@ float macroBoundedHeightFade(float footprintFade,vec3 dir,float bound,vec2 pitch
     }
     return fade*scale;
 }
+float macroGrainVisibility(float minorRadius,float footprint,float viewCosine){
+    return smoothstep(2.0,8.0,2.0*minorRadius/max(footprint,1e-8))*
+        macroViewAngleFade(viewCosine);
+}
+float macroGrainEdgeWeight(float chord,float minorRadius,float footprint){
+    float width=sqrt(min(1.0,2.0*max(footprint,1e-8)/max(minorRadius,1e-8)));
+    return smoothstep(0.0,width,chord);
+}
 vec2 macroGrainRadii(uint seed,ivec2 cell,uint layout,vec4 grain,vec4 shape){
     float t=macroRandom(seed,cell,3u);
     if(layout==4u)t=t*(2.0-t);
@@ -57,7 +65,7 @@ vec3 macroFacetNormal(uint plane){
     return vec3(0.0,0.0,1.0);
 }
 bool macroFacetedExit(vec3 q,vec3 d,uint seed,ivec2 cell,
-        out float ray,out vec3 gradient){
+        out float ray,out vec3 gradient,out float chord){
     float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0,disc=b*b-a*c;
     if(!(!isnan(a)&&!isinf(a))||!(!isnan(b)&&!isinf(b))||!(!isnan(disc)&&!isinf(disc))||a<=0.0||disc<0.0)return false;
     float root=sqrt(disc),lo=(-b-root)/a,hi=(-b+root)/a;
@@ -82,13 +90,15 @@ bool macroFacetedExit(vec3 q,vec3 d,uint seed,ivec2 cell,
     }
     vec3 l=q+d*hi;
     if(!macroFinite3(l)||l.z<0.0||hi<0.0)return false;
+    float upperLo=d.z>0.0?max(lo,-q.z/d.z):lo;
+    chord=max(0.0,hi-upperLo)*sqrt(a);
     ray=hi;gradient=facet?g:l;return true;
 }
 #if defined(AIVERSE_MACRO_COMPOSITE)
 bool macroAnchorHeight(highp sampler2D heightTex,vec2 uv,ivec2 size,float bound,out float height);
 #endif
 // Intersect the actual upper grain solid along a short positive light segment.
-bool macroMicroShadowEntry(vec3 q,vec3 d,float limit,uint seed,ivec2 cell,uint layout,out float entry){
+bool macroMicroShadowEntry(vec3 q,vec3 d,float limit,uint seed,ivec2 cell,uint layout,out float entry,out float chord){
     if(!(!isnan(limit)&&!isinf(limit))||limit<=0.002||!(!isnan(d.z)&&!isinf(d.z))||d.z<=0.0)return false;
     float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0,disc=b*b-a*c;
     if(!(!isnan(a)&&!isinf(a))||!(!isnan(b)&&!isinf(b))||!(!isnan(disc)&&!isinf(disc))||a<=0.0||disc<=0.0)return false;
@@ -110,13 +120,13 @@ bool macroMicroShadowEntry(vec3 q,vec3 d,float limit,uint seed,ivec2 cell,uint l
         }
         if(lo>=hi)return false;
     }
-    entry=lo;return true;
+    entry=lo;chord=(hi-lo)*sqrt(a);return true;
 }
 // Fixed three-cell reach, <=32 candidates. Missing anchor or invalid
 // window returns fully lit; never publish partial occlusion.
 float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
-        bool grainHit,ivec2 ownCell,vec3 light,float strength,float fade,
-        float baseH,float ceiling,uvec4 keys,vec4 grain,vec4 shape,vec4 metric
+        bool grainHit,ivec2 ownCell,vec3 light,float strength,float fp,
+        float ceiling,uvec4 keys,vec4 grain,vec4 shape,vec4 metric
 #if defined(AIVERSE_MACRO_COMPOSITE)
         ,highp sampler2D heightTex,ivec2 heightSize,float heightFade,float total
 #endif
@@ -138,7 +148,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     ivec2 hi=ivec2(floor(max(start.xy,start.xy+travel)+0.5));
     ivec2 span=hi-lo+ivec2(1);
     if(span.x*span.y>32)return 1.0;
-    float nearest=limit;
+    float occlusion=0.0;
     for(int y=lo.y;y<=hi.y;++y)for(int x=lo.x;x<=hi.x;++x){
         ivec2 c=origin+ivec2(x,y);
         if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;
@@ -153,8 +163,12 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
             axis=vec2(cos(rotation),sin(rotation));
         }
         vec2 grainRadii=macroGrainRadii(keys.x,c,keys.w,grain,shape);
+        float ru=grainRadii.x,rv=grainRadii.y;
+        if(ru<=1e-6||rv<=1e-6)continue;
+        float grainFade=macroGrainVisibility(rv,fp,dir.z);
+        if(grainFade<=0.0)continue;
         if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
-        float z=0.0,h=baseH*heightScale;
+        float z=0.0,h=grain.w/grain.x*grainFade*heightScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0){
             float height=0.0;
@@ -165,17 +179,17 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         h=min(h,total-z);
 #endif
         if(h<=1e-6||z+h<=start.z)continue;
-        float ru=grainRadii.x,rv=grainRadii.y;
-        if(ru<=1e-6||rv<=1e-6)continue;
         vec2 offset=start.xy-vec2(float(x),float(y))-jitter,perp=vec2(-axis.y,axis.x);
         vec3 radii=vec3(ru,rv,h);
         vec3 q=vec3(dot(offset,axis),dot(offset,perp),start.z-z)/radii;
         vec3 d=vec3(dot(light.xy,axis),dot(light.xy,perp),light.z)/radii;
-        float entry=0.0;
-        if(macroMicroShadowEntry(q,d,nearest,keys.x,c,keys.w,entry))nearest=entry;
+        float entry=0.0,chord=0.0;
+        if(macroMicroShadowEntry(q,d,limit,keys.x,c,keys.w,entry,chord)){
+            float weight=grainFade*macroGrainEdgeWeight(chord,rv,fp)*(1.0-smoothstep(2.5,3.0,entry));
+            occlusion=max(occlusion,weight);
+        }
     }
-    if(nearest>=limit)return 1.0;
-    return 1.0-strength*fade*angle*(1.0-smoothstep(2.5,3.0,nearest));
+    return 1.0-strength*angle*occlusion;
 }
 MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec3 dx,vec3 dy,vec2 ux,vec2 uy,vec3 eye,bool front,
@@ -272,7 +286,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec3 bestN=vec3(0.0,0.0,1.0);
     ivec2 bestCell=ivec2(0);
     vec2 bestLocal=vec2(0.0);
-    float bestFootprint=0.0;
+    float bestFootprint=0.0,bestVisibility=0.0;
     for(int y=lo.y;y<=hi.y;++y)for(int x=lo.x;x<=hi.x;++x){
         ivec2 c=origin+ivec2(x,y);
         if(shape.y<1.0&&macroRandom(keys.x,c,0u)>=shape.y)continue;
@@ -287,9 +301,13 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
             axis=vec2(cos(angle),sin(angle));
         }
         vec2 grainRadii=macroGrainRadii(keys.x,c,keys.w,grain,shape);
+        float ru=grainRadii.x,rv=grainRadii.y;
+        if(ru<=1e-6||rv<=1e-6)continue;
+        float grainFade=macroGrainVisibility(rv,fp,dir.z);
+        if(grainFade<=0.0)continue;
         if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         vec2 centre=vec2(float(x),float(y))+jitter-frac;
-        float z=0.0,h=baseH*heightScale;
+        float z=0.0,h=grain.w/grain.x*grainFade*heightScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0){
             float height=0.0;
@@ -301,8 +319,6 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
         h=min(h,total-z);
 #endif
         if(h<=1e-6||z+h<=0.0)continue;
-        float ru=grainRadii.x,rv=grainRadii.y;
-        if(ru<=1e-6||rv<=1e-6)continue;
         vec3 radii=vec3(ru,rv,h);
         float originRay=z/dir.z;
         if(originRay>=maxRay)continue;
@@ -312,15 +328,17 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
             q=vec3(dot(offset,axis),dot(offset,perp),0.0)/radii;
             d=vec3(dot(dir.xy,axis),dot(dir.xy,perp),dir.z)/radii;
         }
-        float localT=0.0;
+        float localT=0.0,chord=0.0;
         vec3 gradient=vec3(0.0);
         if(keys.w>=3u){
-            if(!macroFacetedExit(q,d,keys.x,c,localT,gradient))continue;
+            if(!macroFacetedExit(q,d,keys.x,c,localT,gradient,chord))continue;
         }else{
             float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0;
             float disc=b*b-a*c0;
             if(disc<0.0||a<=0.0)continue;
-            localT=(-b+sqrt(disc))/a;
+            float root=sqrt(disc);
+            localT=(-b+root)/a;
+            chord=max(0.0,localT-max(0.0,(-b-root)/a))*sqrt(a);
         }
         float t=originRay+localT;
         if(!(t>best&&t<maxRay))continue;
@@ -331,7 +349,10 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
         vec3 n=normalize((keys.w>=3u?gradient:l)/radii);
         if(varied)n=normalize(vec3(axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z));
         if(!macroFinite3(n)||n.z<0.0)continue;
-        found=true;best=t;bestN=normalize(mix(vec3(0.0,0.0,1.0),n,fade));
+        float visibility=grainFade*macroGrainEdgeWeight(chord,rv,fp);
+        if(visibility<=0.0)continue;
+        found=true;best=t;bestVisibility=visibility;
+        bestN=normalize(mix(vec3(0.0,0.0,1.0),n,visibility));
         bestCell=c;
         bestLocal=l.xy*radii.xy*grain.x;
         bestFootprint=fp*grain.x/max(0.05,dot(n,dir));
@@ -351,12 +372,12 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     result.depth=depth;result.hit=true;result.grainHit=true;
     result.rayMetres=best*grain.x;
     result.grainCell=bestCell;result.localMetric=bestLocal;
-    result.localFootprint=bestFootprint;result.visibility=fade;
+    result.localFootprint=bestFootprint;result.visibility=bestVisibility;
     }
     if(shadowStrength>0.0){
         vec3 light=vec3(dot(sunDirection,U),dot(sunDirection,V),dot(sunDirection,N));
         result.sunVisibility=macroMicroSunVisibility(frac,origin,dir,result.rayMetres/grain.x,
-            result.grainHit,result.grainCell,light,shadowStrength,fade,baseH,reachable,keys,grain,shape,metric
+            result.grainHit,result.grainCell,light,shadowStrength,fp,reachable,keys,grain,shape,metric
 #if defined(AIVERSE_MACRO_COMPOSITE)
             ,heightTex,heightSize,heightFade,total
 #endif
@@ -431,6 +452,14 @@ float macroBoundedHeightFade(float footprintFade,float3 dir,float bound,float2 p
     }
     return fade*scale;
 }
+float macroGrainVisibility(float minorRadius,float footprint,float viewCosine){
+    return smoothstep(2.0f,8.0f,2.0f*minorRadius/max(footprint,1e-8f))*
+        macroViewAngleFade(viewCosine);
+}
+float macroGrainEdgeWeight(float chord,float minorRadius,float footprint){
+    float width=sqrt(min(1.0f,2.0f*max(footprint,1e-8f)/max(minorRadius,1e-8f)));
+    return smoothstep(0.0f,width,chord);
+}
 float2 macroGrainRadii(uint seed,int2 cell,uint layout,float4 grain,float4 shape){
     float t=macroRandom(seed,cell,3u);
     if(layout==4u)t=t*(2.0f-t);
@@ -450,7 +479,7 @@ float3 macroFacetNormal(uint plane){
     return float3(0.0f,0.0f,1.0f);
 }
 bool macroFacetedExit(float3 q,float3 d,uint seed,int2 cell,
-        thread float& ray,thread float3& gradient){
+        thread float& ray,thread float3& gradient,thread float& chord){
     float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0f,disc=b*b-a*c;
     if(!isfinite(a)||!isfinite(b)||!isfinite(disc)||a<=0.0f||disc<0.0f)return false;
     float root=sqrt(disc),lo=(-b-root)/a,hi=(-b+root)/a;
@@ -475,13 +504,15 @@ bool macroFacetedExit(float3 q,float3 d,uint seed,int2 cell,
     }
     float3 l=q+d*hi;
     if(!macroFinite3(l)||l.z<0.0f||hi<0.0f)return false;
+    float upperLo=d.z>0.0f?max(lo,-q.z/d.z):lo;
+    chord=max(0.0f,hi-upperLo)*sqrt(a);
     ray=hi;gradient=facet?g:l;return true;
 }
 #if defined(AIVERSE_MACRO_COMPOSITE)
 bool macroAnchorHeight(texture2d<float> heightTex,float2 uv,int2 size,float bound,thread float& height);
 #endif
 // Intersect the actual upper grain solid along a short positive light segment.
-bool macroMicroShadowEntry(float3 q,float3 d,float limit,uint seed,int2 cell,uint layout,thread float& entry){
+bool macroMicroShadowEntry(float3 q,float3 d,float limit,uint seed,int2 cell,uint layout,thread float& entry,thread float& chord){
     if(!isfinite(limit)||limit<=0.002f||!isfinite(d.z)||d.z<=0.0f)return false;
     float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0f,disc=b*b-a*c;
     if(!isfinite(a)||!isfinite(b)||!isfinite(disc)||a<=0.0f||disc<=0.0f)return false;
@@ -503,13 +534,13 @@ bool macroMicroShadowEntry(float3 q,float3 d,float limit,uint seed,int2 cell,uin
         }
         if(lo>=hi)return false;
     }
-    entry=lo;return true;
+    entry=lo;chord=(hi-lo)*sqrt(a);return true;
 }
 // Fixed three-cell reach, <=32 candidates. Missing anchor or invalid
 // window returns fully lit; never publish partial occlusion.
 float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
-        bool grainHit,int2 ownCell,float3 light,float strength,float fade,
-        float baseH,float ceiling,uint4 keys,float4 grain,float4 shape,float4 metric
+        bool grainHit,int2 ownCell,float3 light,float strength,float fp,
+        float ceiling,uint4 keys,float4 grain,float4 shape,float4 metric
 #if defined(AIVERSE_MACRO_COMPOSITE)
         ,texture2d<float> heightTex,int2 heightSize,float heightFade,float total
 #endif
@@ -531,7 +562,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     int2 hi=int2(floor(max(start.xy,start.xy+travel)+0.5f));
     int2 span=hi-lo+int2(1);
     if(span.x*span.y>32)return 1.0f;
-    float nearest=limit;
+    float occlusion=0.0f;
     for(int y=lo.y;y<=hi.y;++y)for(int x=lo.x;x<=hi.x;++x){
         int2 c=origin+int2(x,y);
         if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;
@@ -546,8 +577,12 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
             axis=float2(cos(rotation),sin(rotation));
         }
         float2 grainRadii=macroGrainRadii(keys.x,c,keys.w,grain,shape);
+        float ru=grainRadii.x,rv=grainRadii.y;
+        if(ru<=1e-6f||rv<=1e-6f)continue;
+        float grainFade=macroGrainVisibility(rv,fp,dir.z);
+        if(grainFade<=0.0f)continue;
         if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
-        float z=0.0f,h=baseH*heightScale;
+        float z=0.0f,h=grain.w/grain.x*grainFade*heightScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0f){
             float height=0.0f;
@@ -558,17 +593,17 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         h=min(h,total-z);
 #endif
         if(h<=1e-6f||z+h<=start.z)continue;
-        float ru=grainRadii.x,rv=grainRadii.y;
-        if(ru<=1e-6f||rv<=1e-6f)continue;
         float2 offset=start.xy-float2(float(x),float(y))-jitter,perp=float2(-axis.y,axis.x);
         float3 radii=float3(ru,rv,h);
         float3 q=float3(dot(offset,axis),dot(offset,perp),start.z-z)/radii;
         float3 d=float3(dot(light.xy,axis),dot(light.xy,perp),light.z)/radii;
-        float entry=0.0f;
-        if(macroMicroShadowEntry(q,d,nearest,keys.x,c,keys.w,entry))nearest=entry;
+        float entry=0.0f,chord=0.0f;
+        if(macroMicroShadowEntry(q,d,limit,keys.x,c,keys.w,entry,chord)){
+            float weight=grainFade*macroGrainEdgeWeight(chord,rv,fp)*(1.0f-smoothstep(2.5f,3.0f,entry));
+            occlusion=max(occlusion,weight);
+        }
     }
-    if(nearest>=limit)return 1.0f;
-    return 1.0f-strength*fade*angle*(1.0f-smoothstep(2.5f,3.0f,nearest));
+    return 1.0f-strength*angle*occlusion;
 }
 MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float3 dx,float3 dy,float2 ux,float2 uy,float3 eye,bool front,
@@ -665,7 +700,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float3 bestN=float3(0.0f,0.0f,1.0f);
     int2 bestCell=int2(0);
     float2 bestLocal=float2(0.0f);
-    float bestFootprint=0.0f;
+    float bestFootprint=0.0f,bestVisibility=0.0f;
     for(int y=lo.y;y<=hi.y;++y)for(int x=lo.x;x<=hi.x;++x){
         int2 c=origin+int2(x,y);
         if(shape.y<1.0f&&macroRandom(keys.x,c,0u)>=shape.y)continue;
@@ -680,9 +715,13 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
             axis=float2(cos(angle),sin(angle));
         }
         float2 grainRadii=macroGrainRadii(keys.x,c,keys.w,grain,shape);
+        float ru=grainRadii.x,rv=grainRadii.y;
+        if(ru<=1e-6f||rv<=1e-6f)continue;
+        float grainFade=macroGrainVisibility(rv,fp,dir.z);
+        if(grainFade<=0.0f)continue;
         if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         float2 centre=float2(float(x),float(y))+jitter-frac;
-        float z=0.0f,h=baseH*heightScale;
+        float z=0.0f,h=grain.w/grain.x*grainFade*heightScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0f){
             float height=0.0f;
@@ -694,8 +733,6 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
         h=min(h,total-z);
 #endif
         if(h<=1e-6f||z+h<=0.0f)continue;
-        float ru=grainRadii.x,rv=grainRadii.y;
-        if(ru<=1e-6f||rv<=1e-6f)continue;
         float3 radii=float3(ru,rv,h);
         float originRay=z/dir.z;
         if(originRay>=maxRay)continue;
@@ -705,15 +742,17 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
             q=float3(dot(offset,axis),dot(offset,perp),0.0f)/radii;
             d=float3(dot(dir.xy,axis),dot(dir.xy,perp),dir.z)/radii;
         }
-        float localT=0.0f;
+        float localT=0.0f,chord=0.0f;
         float3 gradient=float3(0.0f);
         if(keys.w>=3u){
-            if(!macroFacetedExit(q,d,keys.x,c,localT,gradient))continue;
+            if(!macroFacetedExit(q,d,keys.x,c,localT,gradient,chord))continue;
         }else{
             float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0f;
             float disc=b*b-a*c0;
             if(disc<0.0f||a<=0.0f)continue;
-            localT=(-b+sqrt(disc))/a;
+            float root=sqrt(disc);
+            localT=(-b+root)/a;
+            chord=max(0.0f,localT-max(0.0f,(-b-root)/a))*sqrt(a);
         }
         float t=originRay+localT;
         if(!(t>best&&t<maxRay))continue;
@@ -724,7 +763,10 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
         float3 n=normalize((keys.w>=3u?gradient:l)/radii);
         if(varied)n=normalize(float3(axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z));
         if(!macroFinite3(n)||n.z<0.0f)continue;
-        found=true;best=t;bestN=normalize(mix(float3(0.0f,0.0f,1.0f),n,fade));
+        float visibility=grainFade*macroGrainEdgeWeight(chord,rv,fp);
+        if(visibility<=0.0f)continue;
+        found=true;best=t;bestVisibility=visibility;
+        bestN=normalize(mix(float3(0.0f,0.0f,1.0f),n,visibility));
         bestCell=c;
         bestLocal=l.xy*radii.xy*grain.x;
         bestFootprint=fp*grain.x/max(0.05f,dot(n,dir));
@@ -744,12 +786,12 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     result.depth=depth;result.hit=true;result.grainHit=true;
     result.rayMetres=best*grain.x;
     result.grainCell=bestCell;result.localMetric=bestLocal;
-    result.localFootprint=bestFootprint;result.visibility=fade;
+    result.localFootprint=bestFootprint;result.visibility=bestVisibility;
     }
     if(shadowStrength>0.0f){
         float3 light=float3(dot(sunDirection,U),dot(sunDirection,V),dot(sunDirection,N));
         result.sunVisibility=macroMicroSunVisibility(frac,origin,dir,result.rayMetres/grain.x,
-            result.grainHit,result.grainCell,light,shadowStrength,fade,baseH,reachable,keys,grain,shape,metric
+            result.grainHit,result.grainCell,light,shadowStrength,fp,reachable,keys,grain,shape,metric
 #if defined(AIVERSE_MACRO_COMPOSITE)
             ,heightTex,heightSize,heightFade,total
 #endif

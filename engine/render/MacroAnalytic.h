@@ -142,6 +142,21 @@ inline float analyticSmooth(float a,float b,float v) {
     const float t=std::clamp((v-a)/(b-a),0.f,1.f);return t*t*(3.f-2.f*t);
 }
 
+// Resolution uses the actual minor diameter rather than the material's
+// largest possible grain. The latter remains a conservative admission bound.
+inline float analyticGrainVisibility(float minorRadius,float footprintCells,float viewCosine) noexcept {
+    return analyticSmooth(2.f,8.f,2.f*minorRadius/std::max(footprintCells,1e-8f))*
+        reliefViewAngleFade(viewCosine);
+}
+// One-sided analytic edge prefilter from the clipped normalized ray chord.
+// This is a conservative shading attenuation, not exact pixel coverage.
+// The primary ray still writes only its actual nearest geometric depth.
+inline float analyticGrainEdgeWeight(float chord,float minorRadius,float footprintCells) noexcept {
+    const float width=std::sqrt(std::min(1.f,2.f*std::max(footprintCells,1e-8f)/
+        std::max(minorRadius,1e-8f)));
+    return analyticSmooth(0.f,width,chord);
+}
+
 // Each layout 3 grain is the intersection of its original unit sphere
 // and five independently offset half-spaces. The convex shape is contained
 // in the ellipsoid, so existing metric, swept radius and height caps hold.
@@ -164,6 +179,7 @@ struct AnalyticFacetExit {
     float ray=0;
     float3 gradient{};
     bool facet=false;
+    float chord=0.f; // normalized upper-half interval length
 };
 inline bool intersectFacetedUnitSphere(float3 q,float3 d,uint32_t seed,int32_t u,int32_t v,
         AnalyticFacetExit& out) noexcept {
@@ -194,7 +210,8 @@ inline bool intersectFacetedUnitSphere(float3 q,float3 d,uint32_t seed,int32_t u
     // The base or substrate covers the lower hemisphere.
     if(!finite(l.x)||!finite(l.y)||!finite(l.z)||l.z<0||hi<0)return false;
     if(!facet)gradient=l;
-    out={hi,gradient,facet};return true;
+    const float upperLo=d.z>0.f?std::max(lo,-q.z/d.z):lo;
+    out={hi,gradient,facet,std::max(0.f,hi-upperLo)*std::sqrt(a)};return true;
 }
 
 // CPU numerical reference of the live shader's bounded local grain
@@ -271,17 +288,19 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(p.density<1.f&&analyticRandom(seed,x,y,0)>=p.density)continue;
         const auto geometry=analyticMaterialGrain(p.grain,seed,x,y);
         const auto& site=geometry.site;
+        const float radius=geometry.radius,rv=geometry.minorRadius;
+        if(radius<=1e-6f||rv<=1e-6f)continue;
+        const float grainFade=analyticGrainVisibility(rv,fp,s.toward.z);
+        if(grainFade<=0.f)continue;
         const float jx=site.jitter.x,jy=site.jitter.y;
         const float cx=float(u)+jx-fu,cy=float(v)+jy-fv;
         float z=0;
         if(composite&&(!anchor(x,y,jx,jy,z)||!finite(z)||std::abs(z)>total)){
             complete=false;return {};
         }
-        const float variedH=baseH*site.heightScale;
+        const float variedH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*grainFade*site.heightScale;
         const float h=composite?std::min(variedH,total-z):variedH;
         if(h<=1e-6f||z+h<=0)continue;
-        const float radius=geometry.radius,rv=geometry.minorRadius;
-        if(radius<=1e-6f||rv<=1e-6f)continue;
         const float originRay=z/s.toward.z;
         if(originRay>=s.maxRayCells)continue;
         float3 q{(s.toward.x*originRay-cx)/radius,(s.toward.y*originRay-cy)/rv,0},
@@ -293,15 +312,17 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
             d={(s.toward.x*axis.x+s.toward.y*axis.y)/radius,
                (-s.toward.x*axis.y+s.toward.y*axis.x)/rv,s.toward.z/h};
         }
-        float localT=0;
+        float localT=0, chord=0;
         AnalyticFacetExit clipped;
         if(p.grain.layoutVersion>=3){
             if(!intersectFacetedUnitSphere(q,d,seed,x,y,clipped))continue;
-            localT=clipped.ray;
+            localT=clipped.ray;chord=clipped.chord;
         }else{
             const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
             if(!finite(disc)||disc<0||a<=0)continue;
-            localT=(-b+std::sqrt(disc))/a;
+            const float root=std::sqrt(disc);
+            localT=(-b+root)/a;
+            chord=std::max(0.f,localT-std::max(0.f,(-b-root)/a))*std::sqrt(a);
         }
         const float t=originRay+localT;
         if(!finite(t)||t<=std::max(best.rayCells,substrateRayCells)||t>=s.maxRayCells)continue;
@@ -314,10 +335,12 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
             n=normalize(float3{axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z});
         }
         if(n.z<0)continue;
+        const float visibility=grainFade*analyticGrainEdgeWeight(chord,rv,fp);
+        if(visibility<=0.f)continue;
         // Use the unblended analytical normal for the footprint estimate;
         // the base footprint is enlarged at glancing hits on the grain.
         const float localFootprint=fp*cell/std::max(.05f,dot(n,s.toward));
-        best={true,t,normalize(lerp(float3{0,0,1},n,fade)),fade,x,y,
+        best={true,t,normalize(lerp(float3{0,0,1},n,visibility)),visibility,x,y,
               {l.x*radius*cell,l.y*rv*cell},localFootprint};
     }
     return best;

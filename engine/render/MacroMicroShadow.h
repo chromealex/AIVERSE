@@ -23,7 +23,7 @@ struct MicroShadowResult {
 // segment, in normalized ellipsoid coordinates. Unlike a primary exit,
 // a light ray may enter through a side or start inside another grain.
 inline bool microShadowGrainEntry(float3 q,float3 d,float limit,uint32_t seed,
-        int32_t u,int32_t v,uint8_t layout,float& entry) noexcept {
+        int32_t u,int32_t v,uint8_t layout,float& entry,float* chord=nullptr) noexcept {
     const auto finite=[](float x){return std::isfinite(x);};
     if(!finite(limit)||limit<=microShadowBiasCells||!finite(d.z)||d.z<=0.f)return false;
     const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
@@ -45,7 +45,7 @@ inline bool microShadowGrainEntry(float3 q,float3 d,float limit,uint32_t seed,
         }
         if(lo>=hi)return false;
     }
-    entry=lo;return true;
+    entry=lo;if(chord)*chord=(hi-lo)*std::sqrt(a);return true;
 }
 
 template<class Anchor>
@@ -99,7 +99,7 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
         result.complete=false;return result;
     }
     const uint32_t seed=appearanceSeed(p.grain.seed,0);
-    float nearest=limit;
+    float occlusion=0.f;
     for(int32_t v=window.minV;v<=window.maxV;++v)
     for(int32_t u=window.minU;u<=window.maxU;++u){
         ++result.candidates;
@@ -108,27 +108,32 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
         if(p.density<1.f&&analyticRandom(seed,x,y,0)>=p.density)continue;
         const auto geometry=analyticMaterialGrain(p.grain,seed,x,y);
         const auto& site=geometry.site;
+        const float ru=geometry.radius,rv=geometry.minorRadius;
+        if(ru<=1e-6f||rv<=1e-6f)continue;
+        const float grainFade=analyticGrainVisibility(rv,fp,s.toward.z);
+        if(grainFade<=0.f)continue;
         float z=0.f;
         if(composite&&substrateFade>0.f&&
            (!anchor(x,y,site.jitter.x,site.jitter.y,z)||!finite(z)||std::abs(z)>total)){
             result.complete=false;return result;
         }
-        const float variedH=baseH*site.heightScale;
+        const float variedH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*grainFade*site.heightScale;
         const float h=composite?std::min(variedH,total-z):variedH;
         if(h<=1e-6f||z+h<=start.z)continue;
-        const float ru=geometry.radius,rv=geometry.minorRadius;
-        if(ru<=1e-6f||rv<=1e-6f)continue;
         const float dx=start.x-float(u)-site.jitter.x,dy=start.y-float(v)-site.jitter.y;
         const auto axis=site.axis;
         const float3 q={(dx*axis.x+dy*axis.y)/ru,(-dx*axis.y+dy*axis.x)/rv,(start.z-z)/h};
         const float3 d={(light.x*axis.x+light.y*axis.y)/ru,(-light.x*axis.y+light.y*axis.x)/rv,light.z/h};
-        float entry=0.f;
-        if(microShadowGrainEntry(q,d,nearest,seed,x,y,p.grain.layoutVersion,entry))nearest=entry;
+        float entry=0.f,chord=0.f;
+        if(microShadowGrainEntry(q,d,limit,seed,x,y,p.grain.layoutVersion,entry,&chord)){
+            const float weight=grainFade*analyticGrainEdgeWeight(chord,rv,fp)*
+                (1.f-analyticSmooth(2.5f,microShadowRangeCells,entry));
+            occlusion=std::max(occlusion,weight);
+        }
     }
-    // Fade geometry visibility with the same primary footprint and smooth
-    // horizon/range cutoffs. The result is a scalar on direct sun only.
-    if(nearest<limit)result.visibility=1.f-p.grain.microShadowStrength*fade*angle*
-        (1.f-analyticSmooth(2.5f,microShadowRangeCells,nearest));
+    // Strongest filtered blocker; do not let a nearly tangent nearest hit
+    // suppress a fully covered farther one. No additive darkening or AO.
+    result.visibility=1.f-p.grain.microShadowStrength*angle*occlusion;
     return result;
 }
 

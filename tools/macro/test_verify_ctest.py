@@ -78,6 +78,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity",
             "[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity",
             "[macro-materials] PASS packed grain layout native, repeat, local and STRATA parity",
+            "[macro-materials] PASS grain subpixel trajectory 9 poses and exact return",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
@@ -92,6 +93,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(self.report([(name, "run", None, full.replace("combined Macro3", "combined Macro2"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS automatic tier 2", "PASS automatic tier 1"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS automatic zoom sweep", "missing automatic zoom sweep"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("PASS grain subpixel trajectory", "missing grain subpixel trajectory"))], [name])["passed"])
 
     def test_gallery_requires_all_materials_and_poses(self):
         names = ("macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan")
