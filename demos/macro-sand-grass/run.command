@@ -34,6 +34,9 @@ fi
 [ -x "$BIN" ] || { echo "renderbench binary missing: $BIN"; exit 1; }
 # Use native HDR forward PBR. Do not select conflicting LUMA MRT/GI/SSR paths.
 export AIVERSE_MODEL_SSR=0 AIVERSE_REFLECTION_PROBES=0
+export AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1
+# Mixed-scene metadata replay remains independently gated; thin sheets use the canonical fallback.
+export AIVERSE_MACRO_TEMPORAL_RECEIVERS=0 AIVERSE_MACRO_LOCAL_TILES=0
 if [ "$MODE" = stills ] || [ "$MODE" = all ]; then
   for ((i=0;i<7;i++)); do
     for m in auto off; do
@@ -41,7 +44,7 @@ if [ "$MODE" = stills ] || [ "$MODE" = all ]; then
       [ "$m" = auto ] || recipe="$SCENE/scene-off.json"
       stem="$CAP/$(printf '%02d' "$i")-$m"
       echo "--- camera $i $m"
-      "$BIN" --scene "$recipe" --profile hdr --camera "$i" --warmup 120 --samples 30 \
+      "$BIN" --scene "$recipe" --profile hdr --camera "$i" --warmup 120 --samples 30 --freeze-time 0 \
         --output "$stem.json" --capture "$stem.ppm"
       sips -s format png "$stem.ppm" --out "$stem.png" >/dev/null
     done
