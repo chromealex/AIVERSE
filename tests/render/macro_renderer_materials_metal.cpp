@@ -523,6 +523,19 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(changedHdr(standalone1,standalone2)>32&&standalone1.depth!=standalone2.depth,
         "varied standalone changes actual grain hits");
     compareLocal(standalone2,run(standalone,true,4,"layout2_standalone_local"),"layout2 standalone local",true);
+    auto faceted=varied;faceted[0].macro.grain.layoutVersion=3;
+    require(macro::residentHeightReliefTexture(dev,*model,faceted[0])==macro::residentHeightReliefTexture(dev,*model,varied[0]),
+        "faceted layout reuses same resident height");
+    const auto facetedNative=run(faceted,false,0,"layout3_native");
+    require(changedHdr(variedNative,facetedNative)>32&&variedNative.depth!=facetedNative.depth,
+        "faceted layout changes actual colour and depth");
+    compareLocal(facetedNative,run(faceted,true,4,"layout3_local"),"layout3 local",true);
+    equalCapture(facetedNative,run(faceted,false,0,"layout3_repeat"),"faceted layout stationary deterministic");
+    auto facetedStandalone=faceted;facetedStandalone[0].macroDerivedHeightTex=-1;
+    const auto standalone3=run(facetedStandalone,false,0,"layout3_standalone");
+    require(changedHdr(standalone2,standalone3)>32&&standalone2.depth!=standalone3.depth,
+        "faceted standalone changes actual grain hits");
+    compareLocal(standalone3,run(facetedStandalone,true,4,"layout3_standalone_local"),"layout3 standalone local",true);
     // Stage exact STRATA frontiers over the SAME uploaded source chart.
     // No new height texture, no file-cache ownership, no duplicate VB.
     model->materials=macro3;model->markMaterialChanged();
@@ -564,6 +577,12 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto variedAliasLocal=captureView(dev,renderer,prisma,*alias,&varied,cam,96,96,17,true,4,
             fine?"layout2_leaves_local":"layout2_parent_local",folder);
         compareLocal(variedAlias,variedAliasLocal,"layout2 STRATA local",true);
+        const auto facetedAlias=captureView(dev,renderer,prisma,*alias,&faceted,cam,96,96,17,false,0,
+            fine?"layout3_leaves":"layout3_parent",folder);
+        equalCapture(facetedNative,facetedAlias,"faceted layout native frontier parity");
+        const auto facetedAliasLocal=captureView(dev,renderer,prisma,*alias,&faceted,cam,96,96,17,true,4,
+            fine?"layout3_leaves_local":"layout3_parent_local",folder);
+        compareLocal(facetedAlias,facetedAliasLocal,"layout3 STRATA local",true);
         const auto mid=captureView(dev,renderer,prisma,*alias,&automatic,wide,48,48,38,false,0,
             fine?"auto_leaves_macro2":"auto_parent_macro2",folder,true);
         expectTier(mid,2,fine?2:1);equalCapture(autoMid,mid,"automatic height frontier native parity");
@@ -588,6 +607,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         !portable.prepareModel(mat4::identity(),{pass},false,fresh,&error),"material revision revokes alias");
     portable.shutdown(dev);releaseModel(dev,*model);
     std::puts("[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity");
+    std::puts("[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");
     std::puts("[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation");
@@ -686,7 +706,10 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     metrics<<std::setprecision(9);
     std::ofstream layouts(folder/"layout2.csv",std::ios::trunc);
     require(bool(layouts),"gallery varied layout report");
+    std::ofstream facets(folder/"layout3.csv",std::ios::trunc);
+    require(bool(facets),"gallery faceted layout report");
     layouts<<"material,pose,width,height,hdr_changed_pixels,depth_changed_pixels,depth_nearer_pixels,depth_max_back_ulps\n";
+    facets<<"material,pose,width,height,hdr_changed_pixels,depth_changed_pixels,depth_nearer_pixels,depth_max_back_ulps\n";
     unsigned index=0;
     for(const auto& spec:galleryMaterials){
         auto model=makeGallerySwatch(spec);
@@ -779,10 +802,14 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             std::printf("[macro-gallery] PASS %s %s extent=1920x1080 tier=%u covered=%zu changed=%zu nearer=%zu backUlps=%u\n",
                 spec.name,pose.name,tier,covered,changed,nearer,backUlps);
             if(spec.granular){
-                auto varied=material;varied[0].macro.grain.layoutVersion=2;
+                Capture layout2;
+                for(uint8_t version:{uint8_t(2),uint8_t(3)}){
+                const auto& reference=version==2?on:layout2;
+                auto varied=material;varied[0].macro.grain.layoutVersion=version;
+                const auto suffix=std::string("_layout")+std::to_string(version);
                 require(macro::residentHeightReliefTexture(dev,*model,varied[0])==macro::residentHeightReliefTexture(dev,*model,material[0]),"gallery layout2 same chart");
-                const auto alternate=captureView(dev,renderer,prisma,*model,&varied,camera,width,height,view,
-                    false,0,(stem+"_layout2").c_str(),folder,true,false);
+                auto alternate=captureView(dev,renderer,prisma,*model,&varied,camera,width,height,view,
+                    false,0,(stem+suffix).c_str(),folder,true,false);
                 require(selectedZoomTier(alternate)==3,"gallery layout2 actual tier");
                 size_t differentDepth=0,nearer2=0;
                 uint32_t backward2=0;
@@ -792,22 +819,25 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                     uint32_t x=0,y=0;std::memcpy(&x,&a,sizeof(x));std::memcpy(&y,&b,sizeof(y));
                     if(y>x)backward2=std::max(backward2,y-x);
                     if(x>y+2u)++nearer2;
-                    differentDepth+=on.depthAt(p)!=b;
+                    differentDepth+=reference.depthAt(p)!=b;
                     for(unsigned channel=0;channel<4;++channel)
                         require(std::isfinite(decodeHalf(alternate.hdr.pixels.data()+p*8+channel*2)),"finite layout2 HDR");
                 }
-                const auto differentHdr=changedHdr(on,alternate);
+                const auto differentHdr=changedHdr(reference,alternate);
                 require(backward2<=2,"gallery layout2 bounded backward depth");
                 if(pose.grazing){
                     require(nearer2==0,"gallery layout2 grazing fallback");
-                    equalCapture(on,alternate,"layout2 grazing identical to legacy");
+                    equalCapture(reference,alternate,"varied/faceted grazing identical to previous layout");
                 }else{
                     require(nearer2>32,"gallery layout2 actual positive relief");
                     if(poseIndex==0)require(differentDepth>32&&differentHdr>32,"layout2 changes real overview grains");
                 }
-                layouts<<spec.name<<','<<pose.name<<','<<width<<','<<height<<','<<differentHdr<<','<<differentDepth<<','<<nearer2<<','<<backward2<<'\n';
-                std::printf("[macro-gallery] PASS layout2 %s %s extent=1920x1080 hdrChanged=%zu depthChanged=%zu nearer=%zu backUlps=%u\n",
-                    spec.name,pose.name,differentHdr,differentDepth,nearer2,backward2);
+                auto& output=version==2?layouts:facets;
+                output<<spec.name<<','<<pose.name<<','<<width<<','<<height<<','<<differentHdr<<','<<differentDepth<<','<<nearer2<<','<<backward2<<'\n';
+                std::printf("[macro-gallery] PASS layout%u %s %s extent=1920x1080 hdrChanged=%zu depthChanged=%zu nearer=%zu backUlps=%u\n",
+                    unsigned(version),spec.name,pose.name,differentHdr,differentDepth,nearer2,backward2);
+                if(version==2)layout2=std::move(alternate);
+                }
             }
             prisma.retireView(view);
         }
@@ -816,7 +846,9 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     }
     metrics.flush();require(bool(metrics),"complete gallery CSV");
     layouts.flush();require(bool(layouts),"complete gallery layout2 CSV");
+    facets.flush();require(bool(facets),"complete gallery layout3 CSV");
     std::puts("[macro-gallery] PASS layout2 12 matched full-HD views");
+    std::puts("[macro-gallery] PASS layout3 12 matched full-HD views");
     std::puts("[macro-gallery] PASS five procedural materials, 20 matched full-HD views");
 }
 

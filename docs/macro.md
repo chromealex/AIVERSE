@@ -1706,3 +1706,18 @@ material kernel, not the separate offline/reference point planner.
 Studio material inspector accepts integer 1/2; inherited/dormant JSON
 retains its field and validates at the existing boundary. Layout2 gallery
 adds 12 native PNGs and layout2.csv alongside the original 40/20 captures.
+
+
+### Stage 19B2 — bounded rounded-facet analytical grains
+
+Stage 19B2: opt-in grain.layoutVersion=3 extends varied layout 2 with a convex rounded-facet grain, the intersection of the unit ellipsoid and five deterministic per-cell half-spaces. In normalized ellipsoid coordinates four oblique upper planes have offsets .68–.92 and one top plane .72–.96. Clip the complete ray interval; active exit gradient produces the actual surface normal, transformed by inverse radii and in-plane orientation. Entire grain stays within original ellipsoid, preserving max radius, displacement envelope and 64-cell candidate cap. Five extra bounded plane tests per intersecting layout3 candidate; no mesh, textures, new GPU ABI bytes, or per-grain persistent allocation. Layout1/2 remain authored options; version3 uses the same canonical sites as version2. CPU geometry and shader-source assertions, native standalone/anchored repeat/local/STRATA parity, additional layout3 Full-HD A/B captures. Stage19B1 and 19B2 compile/native results not supplied or executed in this authoring turn.
+
+The existing material/Studio grain.layoutVersion field now accepts integer
+1, 2 or 3. Default 1 is unchanged. The five planes cut rather than extend
+existing ellipsoid volume; overlap is still resolved by nearest positive hit.
+Lower hemisphere/base coverage and existing grazing fallback remain intact.
+No claim of arbitrary fractured polyhedra, natural grain packing, tilt,
+contact self-shadowing, measured GPU cost or artistic quality. Gallery
+compares layout2 against layout1 and layout3 against layout2 using the same
+source chart, camera and light. Adds 12 native PNGs plus layout3.csv, retains
+prior 52 rendered PNGs and 20 source maps. Total 64 render PNGs + 20 sources.

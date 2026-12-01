@@ -98,7 +98,7 @@ const fields:Array<Omit<MaterialField,'value'|'editable'>>=[
  {key:'aiverseMacro.grain.maxDiameter',label:'Maximum diameter (m)',type:'number',min:1e-12,max:2000,step:0.00001},
  {key:'aiverseMacro.grain.maxHeight',label:'Maximum grain height (m)',type:'number',min:0,max:2000,step:0.00001},
  {key:'aiverseMacro.grain.minAspect',label:'Minimum grain aspect',type:'number',min:1e-12,max:1,step:0.01},
- {key:'aiverseMacro.grain.layoutVersion',label:'Grain layout (1 legacy / 2 varied)',type:'number',min:1,max:2,step:1,integer:true,description:'2: wider jitter, varying height and rotated grain axes; 1 preserves the original material.'},
+ {key:'aiverseMacro.grain.layoutVersion',label:'Grain layout (1 legacy / 2 varied / 3 faceted)',type:'number',min:1,max:3,step:1,integer:true,description:'1: original material. 2: irregular ellipsoids. 3: irregular grains with rounded cut facets.'},
  {key:'aiverseMacro.appearance.strength',label:'Procedural color strength',type:'number',min:0,max:1,step:0.01},
  {key:'aiverseMacro.appearance.chroma',label:'Color variation',type:'number',min:0,max:1,step:0.01},
  {key:'aiverseMacro.appearance.firstScaleMetres',label:'Coarsest color scale (m)',type:'number',min:1e-12,max:1000,step:0.00001},

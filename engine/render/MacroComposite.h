@@ -19,7 +19,7 @@ struct CompositeReliefHit {
 // Tile heights retain the authored displacement range. A grain's centre
 // samples that same faded height field, and its upper radius is reduced
 // only where necessary to respect the total displacement bound.
-// Layout 2 rotates grain axes within the base tangent chart; out-of-plane tilt is not modeled.
+// Layouts 2/3 rotate grain axes within the base tangent chart; layout 3 clips the same bounded ellipsoid. Out-of-plane tilt is not modeled.
 // On an incomplete substrate trace use the base, and on an incomplete
 // candidate window use the complete substrate (never a partial winner).
 inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,

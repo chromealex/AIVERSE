@@ -22,6 +22,41 @@ float macroRandom(uint seed,ivec2 cell,uint channel) {
            macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
     return float(h>>8u)*(1.0/16777215.0);
 }
+vec3 macroFacetNormal(uint plane){
+    if(plane==0u)return vec3(0.8,0.0,0.6);
+    if(plane==1u)return vec3(-0.8,0.0,0.6);
+    if(plane==2u)return vec3(0.0,0.8,0.6);
+    if(plane==3u)return vec3(0.0,-0.8,0.6);
+    return vec3(0.0,0.0,1.0);
+}
+bool macroFacetedExit(vec3 q,vec3 d,uint seed,ivec2 cell,
+        out float ray,out vec3 gradient){
+    float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0,disc=b*b-a*c;
+    if(!(!isnan(a)&&!isinf(a))||!(!isnan(b)&&!isinf(b))||!(!isnan(disc)&&!isinf(disc))||a<=0.0||disc<0.0)return false;
+    float root=sqrt(disc),lo=(-b-root)/a,hi=(-b+root)/a;
+    if(!(!isnan(lo)&&!isinf(lo))||!(!isnan(hi)&&!isinf(hi)))return false;
+    bool facet=false;
+    vec3 g=vec3(0.0);
+    for(uint plane=0u;plane<5u;++plane){
+        vec3 normal=macroFacetNormal(plane);
+        float offset=plane==4u?0.72+0.24*macroRandom(seed,cell,11u):
+            0.68+0.24*macroRandom(seed,cell,7u+plane);
+        float distance=offset-dot(normal,q),speed=dot(normal,d);
+        if(!(!isnan(distance)&&!isinf(distance))||!(!isnan(speed)&&!isinf(speed)))return false;
+        if(abs(speed)<=1e-8){
+            if(distance<0.0)return false;
+        }else{
+            float t=distance/speed;
+            if(!(!isnan(t)&&!isinf(t)))return false;
+            if(speed>0.0&&t<hi){hi=t;g=normal;facet=true;}
+            else if(speed<0.0)lo=max(lo,t);
+        }
+        if(lo>hi)return false;
+    }
+    vec3 l=q+d*hi;
+    if(!macroFinite3(l)||l.z<0.0||hi<0.0)return false;
+    ray=hi;gradient=facet?g:l;return true;
+}
 #if defined(AIVERSE_MACRO_COMPOSITE)
 bool macroAnchorHeight(highp sampler2D heightTex,vec2 uv,ivec2 size,float bound,out float height);
 #endif
@@ -89,7 +124,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     float best=result.rayMetres/grain.x;
     bool found=false;
     ivec2 lo=ivec2(-1),hi=ivec2(1);
-    bool varied=keys.w==2u;
+    bool varied=keys.w>=2u;
     bool swept=varied;
     float reachable=baseH;
 #if defined(AIVERSE_MACRO_COMPOSITE)
@@ -158,17 +193,23 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
             q=vec3(dot(offset,axis),dot(offset,perp),0.0)/radii;
             d=vec3(dot(dir.xy,axis),dot(dir.xy,perp),dir.z)/radii;
         }
-        float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0;
-        float disc=b*b-a*c0;
-        if(disc<0.0||a<=0.0)continue;
-        float localT=(-b+sqrt(disc))/a;
+        float localT=0.0;
+        vec3 gradient=vec3(0.0);
+        if(keys.w==3u){
+            if(!macroFacetedExit(q,d,keys.x,c,localT,gradient))continue;
+        }else{
+            float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0;
+            float disc=b*b-a*c0;
+            if(disc<0.0||a<=0.0)continue;
+            localT=(-b+sqrt(disc))/a;
+        }
         float t=originRay+localT;
         if(!(t>best&&t<maxRay))continue;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(t*dir.z>total*1.000001)continue;
 #endif
         vec3 l=q+d*localT;
-        vec3 n=normalize(l/radii);
+        vec3 n=normalize((keys.w==3u?gradient:l)/radii);
         if(varied)n=normalize(vec3(axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z));
         if(!macroFinite3(n)||n.z<0.0)continue;
         found=true;best=t;bestN=normalize(mix(vec3(0.0,0.0,1.0),n,fade));
@@ -245,6 +286,41 @@ float macroRandom(uint seed,int2 cell,uint channel) {
            macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
     return float(h>>8u)*(1.0f/16777215.0f);
 }
+float3 macroFacetNormal(uint plane){
+    if(plane==0u)return float3(0.8f,0.0f,0.6f);
+    if(plane==1u)return float3(-0.8f,0.0f,0.6f);
+    if(plane==2u)return float3(0.0f,0.8f,0.6f);
+    if(plane==3u)return float3(0.0f,-0.8f,0.6f);
+    return float3(0.0f,0.0f,1.0f);
+}
+bool macroFacetedExit(float3 q,float3 d,uint seed,int2 cell,
+        thread float& ray,thread float3& gradient){
+    float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0f,disc=b*b-a*c;
+    if(!isfinite(a)||!isfinite(b)||!isfinite(disc)||a<=0.0f||disc<0.0f)return false;
+    float root=sqrt(disc),lo=(-b-root)/a,hi=(-b+root)/a;
+    if(!isfinite(lo)||!isfinite(hi))return false;
+    bool facet=false;
+    float3 g=float3(0.0f);
+    for(uint plane=0u;plane<5u;++plane){
+        float3 normal=macroFacetNormal(plane);
+        float offset=plane==4u?0.72f+0.24f*macroRandom(seed,cell,11u):
+            0.68f+0.24f*macroRandom(seed,cell,7u+plane);
+        float distance=offset-dot(normal,q),speed=dot(normal,d);
+        if(!isfinite(distance)||!isfinite(speed))return false;
+        if(abs(speed)<=1e-8f){
+            if(distance<0.0f)return false;
+        }else{
+            float t=distance/speed;
+            if(!isfinite(t))return false;
+            if(speed>0.0f&&t<hi){hi=t;g=normal;facet=true;}
+            else if(speed<0.0f)lo=max(lo,t);
+        }
+        if(lo>hi)return false;
+    }
+    float3 l=q+d*hi;
+    if(!macroFinite3(l)||l.z<0.0f||hi<0.0f)return false;
+    ray=hi;gradient=facet?g:l;return true;
+}
 #if defined(AIVERSE_MACRO_COMPOSITE)
 bool macroAnchorHeight(texture2d<float> heightTex,float2 uv,int2 size,float bound,thread float& height);
 #endif
@@ -312,7 +388,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float best=result.rayMetres/grain.x;
     bool found=false;
     int2 lo=int2(-1),hi=int2(1);
-    bool varied=keys.w==2u;
+    bool varied=keys.w>=2u;
     bool swept=varied;
     float reachable=baseH;
 #if defined(AIVERSE_MACRO_COMPOSITE)
@@ -381,17 +457,23 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
             q=float3(dot(offset,axis),dot(offset,perp),0.0f)/radii;
             d=float3(dot(dir.xy,axis),dot(dir.xy,perp),dir.z)/radii;
         }
-        float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0f;
-        float disc=b*b-a*c0;
-        if(disc<0.0f||a<=0.0f)continue;
-        float localT=(-b+sqrt(disc))/a;
+        float localT=0.0f;
+        float3 gradient=float3(0.0f);
+        if(keys.w==3u){
+            if(!macroFacetedExit(q,d,keys.x,c,localT,gradient))continue;
+        }else{
+            float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0f;
+            float disc=b*b-a*c0;
+            if(disc<0.0f||a<=0.0f)continue;
+            localT=(-b+sqrt(disc))/a;
+        }
         float t=originRay+localT;
         if(!(t>best&&t<maxRay))continue;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(t*dir.z>total*1.000001f)continue;
 #endif
         float3 l=q+d*localT;
-        float3 n=normalize(l/radii);
+        float3 n=normalize((keys.w==3u?gradient:l)/radii);
         if(varied)n=normalize(float3(axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z));
         if(!macroFinite3(n)||n.z<0.0f)continue;
         found=true;best=t;bestN=normalize(mix(float3(0.0f,0.0f,1.0f),n,fade));

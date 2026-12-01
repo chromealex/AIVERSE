@@ -29,7 +29,9 @@ int main(){
     AIVERSE_TEST_CHECK(profile.grain.layoutVersion==1);
     const auto varied=edit(granular,R"({"grain.layoutVersion":2})");
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(varied,profile,&error)&&profile.grain.layoutVersion==2);
-    rejects(granular,R"({"grain.layoutVersion":3})");
+    const auto faceted=edit(varied,R"({"grain.layoutVersion":3})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(faceted,profile,&error)&&profile.grain.layoutVersion==3);
+    rejects(granular,R"({"grain.layoutVersion":4})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");
     const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");

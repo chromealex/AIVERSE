@@ -76,6 +76,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay",
             "[macro-materials] PASS automatic zoom sweep 31 matched poses and exact retreat",
             "[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity",
+            "[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
             *["[macro-materials] PASS combined Macro2 local changed=900"] * 2,
@@ -96,15 +97,18 @@ class EvidenceTests(unittest.TestCase):
             *[f"[macro-gallery] PASS {material} {pose} extent=1920x1080 tier={tier} covered=100 changed=50 nearer={0 if pose == 'grazing' else 40} backUlps=0"
               for material,tier in (("sand",3),("stone",2),("concrete",3),("rust",3),("wood",2))
               for pose in ("overview","oblique","extreme","grazing")],
-            *[f"[macro-gallery] PASS layout2 {material} {pose} extent=1920x1080 hdrChanged={0 if pose == 'grazing' else 50} depthChanged={0 if pose == 'grazing' else 40} nearer={0 if pose == 'grazing' else 40} backUlps=0"
-              for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")],
+            *[f"[macro-gallery] PASS layout{version} {material} {pose} extent=1920x1080 hdrChanged={0 if pose == 'grazing' else 50} depthChanged={0 if pose == 'grazing' else 40} nearer={0 if pose == 'grazing' else 40} backUlps=0"
+              for version in (2,3) for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")],
             "[macro-gallery] PASS layout2 12 matched full-HD views",
+            "[macro-gallery] PASS layout3 12 matched full-HD views",
             "[macro-gallery] PASS five procedural materials, 20 matched full-HD views",
             "[macro-gallery] native gallery PASS"])
         for name in names:
             self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("wood grazing", "wood extreme"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("layout2 sand overview", "layout2 sand oblique"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("layout3 sand overview", "layout2 sand overview"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("PASS layout3 12 matched full-HD views", "missing layout3"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("1920x1080", "96x96"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("nearer=40", "nearer=0"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("nearer=0", "nearer=40"))], [name])["passed"])

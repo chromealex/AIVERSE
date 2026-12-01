@@ -74,7 +74,7 @@ static void testVariedLayout(){
     assert(packAnalyticGpu(legacy,{0,0,1},true,true,params)&&params.appearance.keys[3]==0u);
     Model model;Material a,b;a.macro=p;b.macro=legacy;
     assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
-    p.grain.layoutVersion=3;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
+    p.grain.layoutVersion=4;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
     // Conservative window must include cells beyond the old fixed stencil.
     GrainCandidateWindow window;
     assert(compositeGrainWindow({.98f,.3f},{.65f,0.f},window)&&window.maxU==2);
@@ -97,8 +97,67 @@ static void testVariedLayout(){
     std::puts("MACRO varied grain layout CPU PASS");
 }
 
+static void testFacetedLayout(){
+    MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
+    p.grain.layoutVersion=3;p.grain.minAspect=.35f;
+    p.grain.minDiameter=p.grain.maxDiameter=.10f*p.grain.cellMetres;
+    p.grain.maxHeight=.4f*p.grain.cellMetres;p.maxDisplacementMetres=.5f*p.grain.cellMetres;
+    const auto seed=appearanceSeed(p.grain.seed,0);
+    unsigned flat=0,slanted=0,round=0,misses=0;
+    for(int v=-4;v<4;++v)for(int u=-4;u<4;++u){
+        const auto site=analyticGrainSite(seed,u,v,3);
+        const auto prior=analyticGrainSite(seed,u,v,2);
+        assert(site.jitter.x==prior.jitter.x&&site.jitter.y==prior.jitter.y&&site.axis.x==prior.axis.x&&site.axis.y==prior.axis.y&&site.heightScale==prior.heightScale);
+        AnalyticFacetExit top;
+        assert(intersectFacetedUnitSphere({0,0,0},{0,0,1},seed,u,v,top));
+        assert(top.facet&&near(top.ray,analyticFacetOffset(seed,u,v,4))&&near(top.gradient.z,1.f));
+        AnalyticSample s;s.lattice={float(u)+site.jitter.x,float(v)+site.jitter.y};s.footprintCells=.001f;
+        const auto hit=intersectAnalyticGrains(p,s);
+        assert(hit.hit&&hit.cellU==u&&hit.cellV==v);
+        assert(near(hit.rayCells,.4f*site.heightScale*top.ray,2e-5f)&&near(hit.normal.z,1.f));
+        // Independent containment and active-boundary check for oblique
+        // and vertical rays, with both sphere and plane exits represented.
+        for(int i=0;i<17;++i){
+            const float3 q={-.96f+.12f*i,.12f,0},d=i%2?float3{.25f,-.15f,1.f}:float3{0,0,1};
+            AnalyticFacetExit exit;
+            if(!intersectFacetedUnitSphere(q,d,seed,u,v,exit)){++misses;continue;}
+            const auto l=q+d*exit.ray;
+            assert(l.z>=0&&dot(l,l)<=1.00002f);
+            float maxPlane=-10.f;
+            for(uint32_t plane=0;plane<analyticFacetCount;++plane){
+                const auto n=analyticFacetNormal(plane);
+                const float residual=dot(n,l)-analyticFacetOffset(seed,u,v,plane);
+                assert(residual<=2e-5f);
+                maxPlane=std::max(maxPlane,residual);
+            }
+            if(exit.facet){
+                assert(std::abs(maxPlane)<=2e-5f&&near(dot(exit.gradient,exit.gradient),1.f));
+                if(exit.gradient.z>.99f)++flat;else ++slanted;
+            }else{
+                assert(near(dot(l,l),1.f,2e-5f));++round;
+            }
+            // Moving farther along the ray must leave the convex solid.
+            const auto beyond=q+d*(exit.ray+.001f);
+            bool outside=dot(beyond,beyond)>1.f;
+            for(uint32_t plane=0;plane<analyticFacetCount;++plane)
+                outside|=dot(analyticFacetNormal(plane),beyond)>analyticFacetOffset(seed,u,v,plane);
+            assert(outside);
+        }
+    }
+    assert(flat&&slanted&&round&&misses);
+    AnalyticFacetExit reject;
+    assert(!intersectFacetedUnitSphere({2,0,0},{0,0,1},seed,0,0,reject));
+    assert(!intersectFacetedUnitSphere({0,0,0},{0,0,0},seed,0,0,reject));
+    AnalyticGpuParams params;
+    assert(packAnalyticGpu(p,{0,0,1},true,true,params)&&params.appearance.keys[3]==3u);
+    Model model;Material a,b;a.macro=p;b.macro=p;b.macro.grain.layoutVersion=2;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    std::puts("MACRO faceted grain layout CPU PASS");
+}
+
 int main(){
     testVariedLayout();
+    testFacetedLayout();
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x789abcdef1234567ULL;
     p.grain.minDiameter=p.grain.maxDiameter=.8f*p.grain.cellMetres;
     p.grain.minAspect=1;
@@ -317,7 +376,10 @@ int main(){
         assert(source->find("if(span.x*span.y>64)return result;")!=std::string::npos);
         assert(source->find("float best=result.rayMetres/grain.x;")!=std::string::npos);
         assert(source->find("h=min(h,total-z);")!=std::string::npos);
-        assert(source->find("bool varied=keys.w==2u;")!=std::string::npos);
+        assert(source->find("bool varied=keys.w>=2u;")!=std::string::npos);
+        assert(source->find("macroFacetedExit(q,d,keys.x,c,localT,gradient)")!=std::string::npos);
+        assert(source->find("plane<5u")!=std::string::npos);
+        assert(source->find("if(lo>hi)return false;")!=std::string::npos);
         assert(source->find("if(swept){")!=std::string::npos);
         assert(source->find("macroRandom(keys.x,c,6u)")!=std::string::npos);
         assert(source->find("dot(offset,axis),dot(offset,perp)")!=std::string::npos);

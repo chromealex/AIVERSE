@@ -600,3 +600,16 @@ must include the version. Studio numeric layout field is 1/2. Test native
 repeat, STRATA parent/leaf, local replay and Full-HD layout2 comparison.
 Do not infer natural packing, photorealism or timing from test success.
 New code has not been run on native hardware.
+
+
+### Stage 19B2 — rounded facet grains
+
+Use grain.layoutVersion=3 for bounded convex clipped ellipsoids. Retain the
+same layout2 sites and axes; five half-spaces in normalized local space
+produce deterministic flat and slanted facets with rounded remaining sides.
+Clip the entire ray interval; the selected exit gradient yields its normal.
+No larger candidate radius or new ABI bytes. Preserve legacy layout1/2,
+metric guards and grazing fallback. CPU facet boundary tests, native exact
+STRATA/repeat/local oracles, and layout3.csv + 12 full-HD comparisons versus
+layout2. 19B1/19B2 build and hardware acceptance remain pending. Do not
+claim physical grain packing or micro self-shadowing.

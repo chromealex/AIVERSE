@@ -100,7 +100,7 @@ bool validatePatch(const Patch& p) {
         g.maxDiameter <= 2.f*g.cellMetres &&
         finite(g.maxHeight) && g.maxHeight >= 0 && g.maxHeight <= 2.f*g.cellMetres &&
         finite(g.minAspect) && g.minAspect > 0 && g.minAspect <= 1 &&
-        (g.layoutVersion==1||g.layoutVersion==2);
+        (g.layoutVersion>=1&&g.layoutVersion<=3);
 }
 
 bool sampleGrain(const Patch& p, uint32_t u, uint32_t v, Grain& out) {

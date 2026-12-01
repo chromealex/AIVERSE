@@ -8,8 +8,8 @@
 
 namespace aiverse::render::macro {
 
-// Conservative admission for the 3x3-cell neighbourhood and view-angle cap.
-// Larger/overlapping grains need a wider traversal; keep the base for now.
+// Conservative admission for the bounded candidate window and view-angle cap.
+// The maximum radius is half a cell for every live analytical layout.
 inline bool analyticSurfaceEnabled(const MaterialProfile& p) noexcept {
     return p.mode==MaterialMode::Granular&&validMaterialProfile(p)&&p.maxDetail>=3&&
            p.density>0&&p.grain.maxHeight>0&&
@@ -62,7 +62,7 @@ inline bool packAnalyticGpu(const MaterialProfile& p,float3 towardCamera,
     }
     // The existing U6 reserved word carries the opt-in geometry algorithm.
     // Appearance-only and height-only permutations retain zero in this word.
-    q.appearance.keys[3]=p.grain.layoutVersion==2?2u:0u;
+    q.appearance.keys[3]=p.grain.layoutVersion>=2?p.grain.layoutVersion:0u;
     q.grain[0]=p.grain.cellMetres;q.grain[1]=p.grain.minDiameter;
     q.grain[2]=p.grain.maxDiameter;
     q.grain[3]=std::min(p.grain.maxHeight,p.maxDisplacementMetres);
@@ -103,7 +103,7 @@ struct AnalyticGrainSite {
 // to overlap. The nearest positive union hit resolves overlap.
 inline AnalyticGrainSite analyticGrainSite(uint32_t seed,int32_t u,int32_t v,uint8_t layout) {
     AnalyticGrainSite site;
-    if(layout==2){
+    if(layout>=2){
         site.jitter={.08f+.84f*analyticRandom(seed,u,v,1),.08f+.84f*analyticRandom(seed,u,v,2)};
         site.heightScale=.55f+.45f*analyticRandom(seed,u,v,5);
         const float angle=6.28318530718f*analyticRandom(seed,u,v,6);
@@ -117,7 +117,62 @@ inline float analyticSmooth(float a,float b,float v) {
     const float t=std::clamp((v-a)/(b-a),0.f,1.f);return t*t*(3.f-2.f*t);
 }
 
-// CPU numerical reference of the live shader's bounded local ellipsoid
+// Each layout 3 grain is the intersection of its original unit sphere
+// and five independently offset half-spaces. The convex shape is contained
+// in the ellipsoid, so existing metric, swept radius and height caps hold.
+// The exit plane supplies its actual gradient (not a painted normal).
+constexpr uint32_t analyticFacetCount=5;
+inline float3 analyticFacetNormal(uint32_t plane) noexcept {
+    switch(plane){
+        case 0:return {.8f,0,.6f};
+        case 1:return {-.8f,0,.6f};
+        case 2:return {0,.8f,.6f};
+        case 3:return {0,-.8f,.6f};
+        default:return {0,0,1};
+    }
+}
+inline float analyticFacetOffset(uint32_t seed,int32_t u,int32_t v,uint32_t plane) noexcept {
+    return plane==4?.72f+.24f*analyticRandom(seed,u,v,11):
+        .68f+.24f*analyticRandom(seed,u,v,7+plane);
+}
+struct AnalyticFacetExit {
+    float ray=0;
+    float3 gradient{};
+    bool facet=false;
+};
+inline bool intersectFacetedUnitSphere(float3 q,float3 d,uint32_t seed,int32_t u,int32_t v,
+        AnalyticFacetExit& out) noexcept {
+    const auto finite=[](float x){return std::isfinite(x);};
+    const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
+    if(!finite(a)||!finite(b)||!finite(disc)||a<=0||disc<0)return false;
+    const float root=std::sqrt(disc);
+    float lo=(-b-root)/a,hi=(-b+root)/a;
+    if(!finite(lo)||!finite(hi))return false;
+    float3 gradient{};
+    bool facet=false;
+    for(uint32_t plane=0;plane<analyticFacetCount;++plane){
+        const auto n=analyticFacetNormal(plane);
+        const float distance=analyticFacetOffset(seed,u,v,plane)-dot(n,q);
+        const float speed=dot(n,d);
+        if(!finite(distance)||!finite(speed))return false;
+        if(std::abs(speed)<=1e-8f){
+            if(distance<0)return false;
+        }else{
+            const float t=distance/speed;
+            if(!finite(t))return false;
+            if(speed>0&&t<hi){hi=t;gradient=n;facet=true;}
+            else if(speed<0)lo=std::max(lo,t);
+        }
+        if(lo>hi)return false;
+    }
+    const auto l=q+d*hi;
+    // The base or substrate covers the lower hemisphere.
+    if(!finite(l.x)||!finite(l.y)||!finite(l.z)||l.z<0||hi<0)return false;
+    if(!facet)gradient=l;
+    out={hi,gradient,facet};return true;
+}
+
+// CPU numerical reference of the live shader's bounded local grain
 // intersections. Returns a base miss on unsupported angle/precision/size.
 // Candidate IDs are material lattice cells, not pixels or source triangles.
 constexpr uint32_t maxCompositeGrainCandidates=64;
@@ -178,7 +233,7 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(!compositeGrainWindow({fu,fv},{s.toward.x*limit,s.toward.y*limit},window)){
             complete=false;return {};
         }
-    }else if(p.grain.layoutVersion==2){
+    }else if(p.grain.layoutVersion>=2){
         // Wider jitter must not assume a fixed +/-1 index stencil.
         const float limit=std::min(s.maxRayCells,baseH/s.toward.z);
         if(!compositeGrainWindow({fu,fv},{s.toward.x*limit,s.toward.y*limit},window)){
@@ -207,22 +262,30 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(originRay>=s.maxRayCells)continue;
         float3 q{(s.toward.x*originRay-cx)/radius,(s.toward.y*originRay-cy)/rv,0},
                d{s.toward.x/radius,s.toward.y/rv,s.toward.z/h};
-        if(p.grain.layoutVersion==2){
+        if(p.grain.layoutVersion>=2){
             const float dx=s.toward.x*originRay-cx,dy=s.toward.y*originRay-cy;
             const auto axis=site.axis;
             q={(dx*axis.x+dy*axis.y)/radius,(-dx*axis.y+dy*axis.x)/rv,0};
             d={(s.toward.x*axis.x+s.toward.y*axis.y)/radius,
                (-s.toward.x*axis.y+s.toward.y*axis.x)/rv,s.toward.z/h};
         }
-        const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
-        if(!finite(disc)||disc<0||a<=0)continue;
-        const float localT=(-b+std::sqrt(disc))/a;
+        float localT=0;
+        AnalyticFacetExit clipped;
+        if(p.grain.layoutVersion==3){
+            if(!intersectFacetedUnitSphere(q,d,seed,x,y,clipped))continue;
+            localT=clipped.ray;
+        }else{
+            const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
+            if(!finite(disc)||disc<0||a<=0)continue;
+            localT=(-b+std::sqrt(disc))/a;
+        }
         const float t=originRay+localT;
         if(!finite(t)||t<=std::max(best.rayCells,substrateRayCells)||t>=s.maxRayCells)continue;
         if(composite&&t*s.toward.z>total*(1.f+1e-6f))continue;
         const float3 l=q+d*localT;
-        float3 n=normalize(float3{l.x/radius,l.y/rv,l.z/h});
-        if(p.grain.layoutVersion==2){
+        const auto gradient=p.grain.layoutVersion==3?clipped.gradient:l;
+        float3 n=normalize(float3{gradient.x/radius,gradient.y/rv,gradient.z/h});
+        if(p.grain.layoutVersion>=2){
             const auto axis=site.axis;
             n=normalize(float3{axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z});
         }
