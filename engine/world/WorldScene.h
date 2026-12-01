@@ -44,13 +44,15 @@ public:
     ~WorldScene();
     void update(gfx::Device&,std::span<const Vec3> observers,int radius=2);
     void draw(render::Renderer3D&,Cell renderOrigin,int originCellSize);
-    // Captures only actual authored chunk ModelDraws (not water, forest,
-    // Horizon or external building providers). These other owners require
-    // separate host certification and must not be captured twice.
+    // Captures authored chunk ModelDraws and optionally actual embedded
+    // building shell/aperture/lift ModelDraws. Other providers still need
+    // separate host certification. Do not collect an opted-in owner twice.
     // Always submits the normal world draw once, even on caster refusal.
     bool drawWithLumaMixedCasters(render::Renderer3D&,Cell renderOrigin,int originCellSize,
         std::span<const Cell> runtimeReplacementCells,render::LumaMixedCasterRoster&,
-        bool otherOwnersComplete);
+        bool otherOwnersComplete,bool captureEmbeddedBuildings=false);
+    uint64_t lumaEmbeddedBuildingRevision()const noexcept{return lumaEmbeddedBuildingRevision_;}
+    bool lumaOwnsEmbeddedBuilding(const void* owner)const noexcept;
     uint64_t lumaAuthoredGeometryRevision()const noexcept{return lumaAuthoredGeometryRevision_;}
     bool lumaReplacementCellsMatch(std::span<const Cell>)const noexcept;
     // Explicit retained-CPU rigid model source only. The caller supplies
@@ -64,7 +66,7 @@ public:
     // or GPU-model lifetime. Attach only after Renderer3D GPU upload.
     void setBuildingRenderOwner(
         const std::shared_ptr<building::BuildingRenderer3DScene>& owner){
-        buildingRenderOwner_=owner;
+        buildingRenderOwner_=owner;++lumaEmbeddedBuildingRevision_;
     }
     // Independent generated scene instances use the same WorldScene draw.
     void setBuildingRenderOwner(uint64_t sceneId,
@@ -72,9 +74,11 @@ public:
         if(!sceneId)return;
         if(owner)buildingRenderOwners_[sceneId]=owner;
         else buildingRenderOwners_.erase(sceneId);
+        ++lumaEmbeddedBuildingRevision_;
     }
     void setBuildingRenderElapsedMs(uint32_t elapsedMs){
         buildingRenderElapsedMs_=std::min<uint32_t>(elapsedMs,350u);
+        ++lumaEmbeddedBuildingRevision_;
     }
     const std::string& buildingDrawError() const noexcept{
         return buildingDrawError_;
@@ -297,7 +301,7 @@ public:
         return terraForest_.get();
     }
 private:
-    void drawImpl(render::Renderer3D&,Cell,int,render::LumaMixedCasterRoster*);
+    void drawImpl(render::Renderer3D&,Cell,int,render::LumaMixedCasterRoster*,bool captureEmbeddedBuildings=false);
     struct Instance { size_t model=0;render::mat4 transform; };
     struct Prepared final:AsyncChunkStream::Resource {
         std::vector<std::shared_ptr<render::Model>> models;
@@ -318,6 +322,7 @@ private:
     bool shareModels_=false;
     bool retainLumaCasterGeometry_=false; // opt-in before worker/upload publication
     uint64_t lumaAuthoredGeometryRevision_=1; // owner-thread resident/suppression identity
+    uint64_t lumaEmbeddedBuildingRevision_=1; // attachment/elapsed policy, not authoritative simulation
     // Null unless the manifest explicitly opts in to procedural forests.
     std::unique_ptr<terraweave::TerraWeaveForestScene> terraForest_;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> terraHorizon_;

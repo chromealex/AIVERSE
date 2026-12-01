@@ -582,3 +582,26 @@ combined fixture now renders the very first refused view with a previous
 ordinary geometry packet already published; it requires no direct composite,
 dispatch or history reuse, followed by a fresh successful checked view.
 Native fixture authored, not run; no pixel or whole-world parity claim.
+
+### Stage 6c7k8a — embedded buildings and grass
+
+The mixed host accepts explicit `TerraWeaveMixedLumaEmbeddedOwners{buildings,
+grass}` switches (default false for existing manually certified callers).
+Opted-in WorldScene building owners are captured via the actual named
+shell/aperture/lift ModelDraw submission; a failed provider refuses the whole
+roster, even if it submitted some geometry. Duplicate attachment uses the
+existing WorldScene deduplication, and an external plan reusing the exact
+embedded identity is rejected before drawing. Attachment/elapsed policy is
+rechecked through the existing masked world guard. The host still freezes
+building simulation/presentation sources through submission and GPU lifetime.
+Opted-in grass is submitted once before seal; the existing masked bridge
+skips only that already-submitted grass in success and ordinary fallback.
+Legacy grass no-shadow draws cost no triangles. For shadow-casting grass,
+opt into GrassPatchRenderer::setLumaCasterGeometryRetention before upload;
+the actual retained CPU mesh is eligible with ordinary opaque coverage,
+model LOD disabled and no shader vertex deformation. RT-only foliage
+classification does not change CPU visibility. Grass publication/wind/
+presentation generation is rechecked. Unsupported graph/animated coverage
+refuses, never approximates with bind pose. No additional mesh, ECS or BVH.
+Forest/Horizon, cave/custom/analytical coverage and native acceptance remain
+open. Existing ordinary draw behavior and production settings are unchanged.

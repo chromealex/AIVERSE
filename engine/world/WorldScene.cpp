@@ -796,9 +796,18 @@ bool WorldScene::lumaReplacementCellsMatch(std::span<const Cell> cells)const noe
     return cells.size()==replacedTerrainTiles_.size()&&
            std::equal(cells.begin(),cells.end(),replacedTerrainTiles_.begin());
 }
+bool WorldScene::lumaOwnsEmbeddedBuilding(const void* identity)const noexcept{
+    if(!identity)return false;
+    if(const auto owner=buildingRenderOwner_.lock();owner&&owner.get()==identity)return true;
+    for(const auto& [key,weak]:buildingRenderOwners_){
+        (void)key;
+        if(const auto owner=weak.lock();owner&&owner.get()==identity)return true;
+    }
+    return false;
+}
 bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell origin,int size,
         std::span<const Cell> runtimeReplacementCells,render::LumaMixedCasterRoster& roster,
-        bool otherOwnersComplete){
+        bool otherOwnersComplete,bool captureEmbeddedBuildings){
     if(!retainLumaCasterGeometry_||!otherOwnersComplete||renderer.modelLodEnabled()||
        size<=0||size>4096||!lumaReplacementCellsMatch(runtimeReplacementCells)){
         roster.rejectOwner();draw(renderer,origin,size);return false;
@@ -809,10 +818,11 @@ bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell orig
     if(!roster.beginDisjointOwner(this,renderer,presentation)){
         draw(renderer,origin,size);return false;
     }
-    const uint64_t revision=lumaAuthoredGeometryRevision_;
-    try{drawImpl(renderer,origin,size,&roster);}
+    const uint64_t revision=lumaAuthoredGeometryRevision_,buildingRevision=lumaEmbeddedBuildingRevision_;
+    try{drawImpl(renderer,origin,size,&roster,captureEmbeddedBuildings);}
     catch(...){roster.rejectOwner();throw;}
     if(revision!=lumaAuthoredGeometryRevision_||!lumaReplacementCellsMatch(runtimeReplacementCells)||
+       (captureEmbeddedBuildings&&buildingRevision!=lumaEmbeddedBuildingRevision_)||
        !roster.ownerAppendReady(renderer,presentation))return roster.rejectOwner();
     return true;
 }
@@ -820,7 +830,7 @@ void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
     drawImpl(renderer,origin,size,nullptr);
 }
 void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
-                          render::LumaMixedCasterRoster* roster) {
+                          render::LumaMixedCasterRoster* roster,bool captureEmbeddedBuildings) {
     std::function<Vec3(uint64_t,Vec3,Vec3)> resolveFlow;
     if(confluences_.count()||cascades_.count()||!nereidFlowObstructions_.empty())
         resolveFlow=[this](uint64_t stableWaterId,Vec3 position,Vec3 ordinary) {
@@ -879,8 +889,16 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
         if(auto owner=weak.lock()){
             if(!drawnBuildings.insert(owner.get()).second)return;
             std::string issue;
-            if(!owner->draw(renderer,origin,size,buildingRenderElapsedMs_,&issue)
-               &&buildingDrawError_.empty())
+            bool accepted=false;
+            const auto submit=[&]{accepted=owner->draw(renderer,origin,size,buildingRenderElapsedMs_,&issue);};
+            if(roster&&captureEmbeddedBuildings&&!roster->failed()){
+                const int64_t factor=int64_t(size)*100;
+                const render::GeometryClipmapRenderOriginCm presentation{
+                    int64_t(origin.x)*factor,int64_t(origin.y)*factor,int64_t(origin.z)*factor};
+                if(!roster->captureNamedModelDraws(owner.get(),renderer,presentation,submit)||!accepted)
+                    roster->rejectOwner();
+            }else submit();
+            if(!accepted&&buildingDrawError_.empty())
                 buildingDrawError_=issue.empty()?"Building Renderer3D draw rejected":issue;
         }
     };

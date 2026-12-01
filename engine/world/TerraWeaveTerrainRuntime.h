@@ -428,13 +428,17 @@ public:
     // Both the graphics pass and the collision publisher see the same mesh
     // revision. The original baked terrain draw must be suppressed by host
     // when a live patch is drawn, or z-fighting will occur.
+    void drawGrass(render::Renderer3D& renderer,TerrainPatchRenderOriginCm origin={})const{
+        if(surfaceGroupReady())grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
+    }
+    // includeGrass=false only for the mixed host which already submitted it.
     void draw(render::Renderer3D& renderer,
-              TerrainPatchRenderOriginCm origin={}) const {
+              TerrainPatchRenderOriginCm origin={},bool includeGrass=true) const {
         if(!surfaceGroupReady())return;
         for(const auto& [cell,patch]:residents_){
             (void)cell;patch.submit(renderer,origin);
         }
-        grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
+        if(includeGrass)drawGrass(renderer,origin);
     }
 
     // Read-only validation for the opt-in geometry clipmap diagnostic host.
@@ -467,11 +471,11 @@ public:
     void drawClipmapFallback(render::Renderer3D& renderer,
               TerrainPatchRenderOriginCm origin,
               std::span<const world::Cell> suppressed,uint64_t revision,
-              bool allowCertifiedSurfaceGroup=false)const {
+              bool allowCertifiedSurfaceGroup=false,bool includeGrass=true)const {
         if(!visitClipmapFallback(suppressed,revision,allowCertifiedSurfaceGroup,
                 [&](const TerrainPatchResident& patch){patch.submit(renderer,origin);return true;}))
             throw std::logic_error("TerraWeave stale clipmap presentation selection");
-        grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
+        if(includeGrass)drawGrass(renderer,origin);
     }
 
     // Same exact suppression predicate and visual patch owner as the

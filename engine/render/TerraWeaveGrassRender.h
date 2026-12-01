@@ -655,6 +655,13 @@ public:
         :quality_(quality) {validateGrassRenderQuality(quality_);}
     size_t residentPatches()const{return resident_.size();}
     const GrassRenderQuality& quality()const{return quality_;}
+    // Opt-in before resident publication: only actual retained geometry is
+    // eligible for the mixed CPU caster route, never regenerated blades.
+    bool setLumaCasterGeometryRetention(bool enabled)noexcept{
+        if(!resident_.empty()&&enabled!=retainLumaCasterGeometry_)return false;
+        retainLumaCasterGeometry_=enabled;return true;
+    }
+    uint64_t lumaPresentationRevision()const noexcept{return lumaPresentationRevision_;}
     void setQuality(GrassRenderQuality quality) {
         validateGrassRenderQuality(quality);
         if(quality.maxBladesPerPatch!=quality_.maxBladesPerPatch ||
@@ -668,7 +675,7 @@ public:
             for(const auto& [key,entry]:resident_){
                 (void)entry;dirty_.insert(key);
             }
-        quality_=quality;
+        quality_=quality;++lumaPresentationRevision_;
     }
 
     // Optional presentation overlay (see GrassPresentationOptions). The
@@ -682,6 +689,7 @@ public:
         presentation_=std::move(options);
         signature_=std::move(signature);
         if(layout)invalidateAll();
+        ++lumaPresentationRevision_;
     }
     void clearPresentation(){setPresentation({}, {});}
     // Optional deferred GPU retirement (editor: Editor::retirePreviewModel).
@@ -699,6 +707,7 @@ public:
         const float lean=0.14f*std::clamp(speed/16.0f,0.0f,1.0f);
         const float k=speed>1e-4f?lean/speed:0.0f;
         wind_={x*k,z*k,finite(phaseRadians),std::clamp(finite(gust),0.0f,1.0f)};
+        ++lumaPresentationRevision_;
     }
 
     // Mark only grass whose footprint intersects disturbed ground.
@@ -753,7 +762,7 @@ public:
                                                   overlay?&presentation_:nullptr);
             if(candidate) {
                 render::prepareModelUpload(*candidate);
-                if(!render::uploadModel(device,*candidate) ||
+                if(!render::uploadModel(device,*candidate,false,true,retainLumaCasterGeometry_) ||
                    !candidate->vb.valid() || !candidate->ib.valid()) {
                     render::releaseModel(device,*candidate);
                     break; // retain previously published model and retry
@@ -765,7 +774,7 @@ public:
                 old->second=std::move(next);
             } else resident_.emplace(id,std::move(next));
             dirty_.erase(id);
-            ++uploaded;
+            ++lumaPresentationRevision_;++uploaded;
         }
         bool complete=true;
         for(const auto& [id,patch]:requested) {
@@ -782,7 +791,7 @@ public:
                 if(!requested.contains(it->first)){
                     retire(device,it->second.model);
                     dirty_.erase(it->first);
-                    it=resident_.erase(it);
+                    it=resident_.erase(it);++lumaPresentationRevision_;
                 }else ++it;
             }
         return uploaded;
@@ -819,7 +828,7 @@ public:
             retire(device,entry.model);
         }
         resident_.clear();
-        dirty_.clear();
+        dirty_.clear();++lumaPresentationRevision_;
     }
 private:
     struct Resident {
@@ -828,6 +837,8 @@ private:
         uint64_t signature=0;
     };
     GrassRenderQuality quality_;
+    bool retainLumaCasterGeometry_=false;
+    uint64_t lumaPresentationRevision_=1;
     GrassPlacementFilter placement_;
     GrassPresentationOptions presentation_;
     std::function<uint64_t(const RectCm&)> signature_;

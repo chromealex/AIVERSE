@@ -7,6 +7,13 @@
 #include "engine/world/TerraWeaveLumaWorldCasters.h"
 
 namespace aiverse::terraweave {
+// Explicit migration switches: previous manual embedded-owner contracts
+// remain source-compatible. Opted-in providers MUST NOT appear again in
+// the named external roster.
+struct TerraWeaveMixedLumaEmbeddedOwners {
+    bool buildings=false;
+    bool grass=false;
+};
 struct TerraWeaveMixedLumaSceneResult {
     bool submitted=false; // false: invalid plan, no scene draw attempted
     bool rosterBound=false; // CPU admission, NOT GPU execution/status
@@ -42,11 +49,15 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         render::GiGpuPagedCasterPacket* paged=nullptr,render::RtDeform* deform=nullptr,
         render::GeometryClipmapMaskedSettings settings={},
         const render::TerrainControlPbrLease& material={},
-        render::TerrainControlFeedbackCapture feedback={}){
+        render::TerrainControlFeedbackCapture feedback={},TerraWeaveMixedLumaEmbeddedOwners embedded={}){
     TerraWeaveMixedLumaSceneResult result;
     if(originCellSize<=0||originCellSize>4096||scope.automaticLuma||
        !render::lumaMixedSceneOwnerPlanValid(&worldScene,&terrain,geometry,owners))
         return result;
+    for(const auto& owner:owners){
+        if((embedded.buildings&&worldScene.lumaOwnsEmbeddedBuilding(owner.identity))||
+           (embedded.grass&&owner.identity==&terrain.grassRenderer()))return result;
+    }
     const int64_t factor=int64_t(originCellSize)*100;
     const render::GeometryClipmapRenderOriginCm origin{
         int64_t(originCell.x)*factor,int64_t(originCell.y)*factor,int64_t(originCell.z)*factor};
@@ -56,8 +67,10 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     // accidentally composite an older ordinary Luma packet in this view.
     const bool checkedDemand=scope.opaqueSunAndLumaReceiversOnly&&
         scope.receiverPost==&post&&post.requireCheckedSurfaceView(scope.lumaOccluderRevision);
+    const auto grassRevision=terrain.grassRenderer().lumaPresentationRevision();
     const auto proof=[&]{
-        return render::lumaMixedSceneOwnersCurrent(owners,remainingOwnersCurrent);
+        return (!embedded.grass||terrain.grassRenderer().lumaPresentationRevision()==grassRevision)&&
+               render::lumaMixedSceneOwnersCurrent(owners,remainingOwnersCurrent);
     };
     render::LumaMixedCasterRoster roster(device,origin,sceneToken,scope.lumaOccluderRevision,
         renderer.visibilityMask(),renderer.modelLodEnabled(),maxTriangles,deform);
@@ -87,7 +100,7 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     // may skip a later ordinary draw after an earlier roster refusal.
     if(roster.failed())worldScene.draw(renderer,originCell,originCellSize);
     else if(!drawTerraWeaveWorldWithLumaMixedCasters(worldScene,terrain,renderer,
-                originCell,originCellSize,roster,true,scope.certifiedSurfaceGroup))
+                originCell,originCellSize,roster,true,scope.certifiedSurfaceGroup,embedded.buildings))
         roster.rejectOwner();
     if(geometry){
         if(roster.failed())geometry->draw(renderer);
@@ -111,6 +124,16 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         if(!roster.ownerAppendReady(renderer,origin)||!roster.hostOwnersCurrent())
             roster.rejectOwner();
     }
+    // Register the exact grass ModelDraws BEFORE sealing. The terrain
+    // barrier skips grass on BOTH selected and refused routes after this
+    // point; no second draw and no regeneration of grass geometry.
+    bool includeGrass=true;
+    if(embedded.grass&&!roster.failed()){
+        includeGrass=false;
+        if(!roster.captureNamedModelDraws(&terrain.grassRenderer(),renderer,origin,[&]{
+                terrain.drawGrass(renderer,terrainOrigin);
+            }))roster.rejectOwner();
+    }
     result.casterStats=roster.stats();
     if(roster.ownerAppendReady(renderer,origin)&&roster.hasMaskedCpuOwner()&&
        roster.seal(true)){
@@ -127,9 +150,9 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         // filtered fallback order stays in the existing hybrid bridge.
         result.terrain=drawTerraWeaveSparseMaskedClipmapDiagnostic(terrain,authoring,
             renderer,gpu,view,stamp,coverageVersion,std::move(scope),settings,
-            terrainOrigin,gfx::PixelFormat::RGBA16F,material,feedback);
+            terrainOrigin,gfx::PixelFormat::RGBA16F,material,feedback,includeGrass);
     }else{
-        terrain.draw(renderer,terrainOrigin);
+        terrain.draw(renderer,terrainOrigin,includeGrass);
     }
     result.submitted=true;
     return result;

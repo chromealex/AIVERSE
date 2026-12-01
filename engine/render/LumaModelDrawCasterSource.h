@@ -20,7 +20,9 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     // Do not guess coverage for cutaway/fade, procedural vertex changes,
     // baked-only/compute-only deformation, material techniques, variants, custom
     // GPU indices or active independent LOD/cluster selection.
-    constexpr uint32_t admittedFlags=kDrawStatic|kDrawUnlit|kDrawNoReceiveShadow|kDrawKeepShadow;
+    // kDrawRtFoliage only classifies the hardware RT source; it does not
+    // change the ordinary raster/CPU geometry selected for visibility.
+    constexpr uint32_t admittedFlags=kDrawStatic|kDrawUnlit|kDrawNoReceiveShadow|kDrawKeepShadow|kDrawRtFoliage;
     if((d.flags&~admittedFlags)||!std::isfinite(d.tint.w)||d.tint.w<.99f||
        d.dissolve!=0.f||d.staticCache||d.useVertexParameters||
        d.vertexOverride.valid()||d.vertexOverrideCount||d.baked||

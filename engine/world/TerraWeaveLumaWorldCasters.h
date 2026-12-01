@@ -44,14 +44,14 @@ inline render::GeometryClipmapLumaCasterSource makeTerraWeaveWorldLumaCasterSour
 }
 // Preferred mixed-roster route. Register the world once before sealing,
 // then bind the sealed roster to the existing masked publication request.
-// Other owners (grass, vegetation/Horizon, Caverns, generated buildings,
-// water/custom providers) MUST be separately included or certified non-casters.
+// Embedded buildings can be opted into the same actual world submission.
+// Other providers MUST be separately included or certified non-casters.
 // Do NOT also use makeTerraWeaveWorldLumaCasterSource or a generic tap on world.
 inline bool drawTerraWeaveWorldWithLumaMixedCasters(
         world::WorldScene& worldScene,const TerrainMutationCoordinator& terrain,
         render::Renderer3D& renderer,world::Cell originCell,int originCellSize,
         render::LumaMixedCasterRoster& roster,bool otherOwnersComplete,
-        bool allowCertifiedSurfaceGroup=false){
+        bool allowCertifiedSurfaceGroup=false,bool captureEmbeddedBuildings=false){
     const auto refuseAndDraw=[&]{
         roster.rejectOwner();worldScene.draw(renderer,originCell,originCellSize);return false;
     };
@@ -65,12 +65,14 @@ inline bool drawTerraWeaveWorldWithLumaMixedCasters(
         int64_t(originCell.x)*factor,int64_t(originCell.y)*factor,int64_t(originCell.z)*factor};
     const uint64_t soil=terrain.soilRevision(),epoch=terrain.surfaceEpoch(),
                    visual=terrain.lumaPresentationRevision(),worldRevision=worldScene.lumaAuthoredGeometryRevision();
+    const auto buildingRevision=worldScene.lumaEmbeddedBuildingRevision();
     std::shared_ptr<const std::vector<world::Cell>> cells;
     try{cells=std::make_shared<const std::vector<world::Cell>>(terrain.residentCells());}
     catch(const std::exception&){return refuseAndDraw();}
-    const auto current=[&worldScene,&terrain,&renderer,&roster,cells,origin,soil,epoch,visual,worldRevision]{
+    const auto current=[&worldScene,&terrain,&renderer,&roster,cells,origin,soil,epoch,visual,worldRevision,buildingRevision,captureEmbeddedBuildings]{
         return roster.policyMatches(renderer)&&roster.sameOrigin(origin)&&
                worldScene.lumaAuthoredGeometryRevision()==worldRevision&&
+               (!captureEmbeddedBuildings||worldScene.lumaEmbeddedBuildingRevision()==buildingRevision)&&
                worldScene.lumaReplacementCellsMatch(*cells)&&
                terrain.lumaFallbackRosterCurrent(*cells,soil,epoch,visual);
     };
@@ -78,7 +80,7 @@ inline bool drawTerraWeaveWorldWithLumaMixedCasters(
     // This call is the actual authored world submission, not a second walk.
     // It draws normally even on refusal; never retry the raster draw.
     if(!worldScene.drawWithLumaMixedCasters(renderer,originCell,originCellSize,*cells,
-                                            roster,otherOwnersComplete))return false;
+                                            roster,otherOwnersComplete,captureEmbeddedBuildings))return false;
     try{
         return roster.setMaskedCpuOwner(&terrain,renderer,origin,
             [&terrain,&renderer,soil,allowCertifiedSurfaceGroup](

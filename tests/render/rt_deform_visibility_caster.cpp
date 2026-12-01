@@ -168,6 +168,15 @@ static void testAutomaticMixedRoster(bool vulkan){
     ModelDraw p;p.model=&skin;p.world=mat4::translate({-1000,0,0});
     LumaMixedCasterRoster roster(dev,{},42,7,1,false,8,&owner);
     AIVERSE_TEST_CHECK(roster.appendDraw(d)&&roster.appendDraw(o)&&roster.appendDraw(p));
+    // RT-only foliage classification must not change retained CPU visibility.
+    LumaMixedCasterRoster foliage(dev,{},42,7,1,false,2,&owner);
+    auto grassDraw=d;grassDraw.flags=kDrawStatic|kDrawRtFoliage;
+    AIVERSE_TEST_CHECK(foliage.appendDraw(grassDraw)&&foliage.stats().triangles==1);
+    grassDraw.flags|=kDrawNoCastShadow;grassDraw.useVertexParameters=true;
+    AIVERSE_TEST_CHECK(foliage.appendDraw(grassDraw)&&foliage.stats().triangles==1&&foliage.seal(true));
+    LumaMixedCasterRoster bentGrass(dev,{},42,7,1,false,2,&owner);
+    grassDraw.flags=kDrawStatic|kDrawRtFoliage;
+    AIVERSE_TEST_CHECK(!bentGrass.appendDraw(grassDraw)&&!bentGrass.seal(true));
     auto skipped=p;skipped.layers=2;
     AIVERSE_TEST_CHECK(roster.appendDraw(skipped));
     const GeometryClipmapLumaSceneCaster external{{{0,0,3,0},{1,0,3,0},{0,1,3,0},{}},{}};

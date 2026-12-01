@@ -254,9 +254,9 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         TerrainPatchRenderOriginCm origin={},
         gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8,
         const render::TerrainControlPbrLease& material={},
-        render::TerrainControlFeedbackCapture feedback={}) {
+        render::TerrainControlFeedbackCapture feedback={},bool includeGrass=true) {
     const auto fallback=[&] {
-        terrain.draw(renderer,origin);
+        terrain.draw(renderer,origin,includeGrass);
         return TerraWeaveClipmapDiagnosticResult::Fallback;
     };
     const auto receivers=terraWeaveClipmapDiagnosticReceivers(scope,renderer,mainPassFormat);
@@ -302,7 +302,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
             scope.opaqueSunAndLocalLightsOnly,scope.opaqueSunAndLocalLightsOnly?scope.receiverPost:nullptr,
             scope.opaqueSunAndLumaReceiversOnly?scope.receiverPost:nullptr,scope.lumaOccluderRevision))
         return fallback();
-    terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision,scope.certifiedSurfaceGroup);
+    terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision,scope.certifiedSurfaceGroup,includeGrass);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
 }
 
@@ -317,14 +317,14 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveSparseMaskedClipmapDiagno
         TerrainPatchRenderOriginCm origin={},
         gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8,
         const render::TerrainControlPbrLease& material={},
-        render::TerrainControlFeedbackCapture feedback={}) {
+        render::TerrainControlFeedbackCapture feedback={},bool includeGrass=true) {
     if(scope.diagnosticScene&&scope.exclusiveTerrainPresentation&&terraWeaveClipmapDiagnosticReceivers(scope,renderer,mainPassFormat)&&
        scope.sparseOccupancyComplete&&gpu&&gpu->owns(view)) {
         auto roster=extractTerraWeaveClipmapCoverage(terrain,authoring,view->window,stamp);
         if(roster)return drawTerraWeaveMaskedClipmapDiagnostic(terrain,renderer,gpu,view,
-            stamp,coverageVersion,*roster,scope,settings,origin,mainPassFormat,material,feedback);
+            stamp,coverageVersion,*roster,scope,settings,origin,mainPassFormat,material,feedback,includeGrass);
     }
-    terrain.draw(renderer,origin);
+    terrain.draw(renderer,origin,includeGrass);
     return TerraWeaveClipmapDiagnosticResult::Fallback;
 }
 

@@ -5,6 +5,7 @@
 #include "engine/world/TerraWeaveClipmapHeightSource.h"
 #include "engine/render/EcsLumaModelRender.h"
 #include "engine/render/Prisma.h"
+#include "engine/buildings/BuildingRenderer3DScene.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "tests/AlwaysCheck.h"
 #include <array>
@@ -117,6 +118,12 @@ void run(gfx::Device& dev,bool gpuRoute){
         geometry.setStrataVulkanGpuParityGates(true,true);
     }
     auto dynamic=makeQuad("ecs-probe");
+    auto shell=makeQuad("building-shell-probe");
+    auto leaf=makeQuad("building-leaf-probe");
+    auto buildingOwner=std::make_shared<building::BuildingRenderer3DScene>();
+    RenderDeviceLifetime deviceLifetime(dev);
+    size_t buildingCalls=0;
+    bool buildingPoseAccepted=true;
     World ecs;SceneHierarchy hierarchy;
     const Entity parent=ecs.create(),child=ecs.create();
     LocalTransform p,c;p.position={Fixed::fromInt(990),{},{}};
@@ -169,6 +176,23 @@ void run(gfx::Device& dev,bool gpuRoute){
     CHECK(geometry.stats().instances==2&&geometry.stats().strataPortableSources==1);
     if(gpuRoute)CHECK(geometry.stats().strataGpuIndexedSources==1);
     CHECK(uploadModel(dev,*dynamic,true));
+    CHECK(buildingOwner->initializePresentation(dev,renderer,deviceLifetime.lease(),
+        [&](const building::BuildingRenderer3DScene::ModelVisitor& visit){return visit(*leaf);},
+        [&](uint32_t,const building::BuildingDualLeafGameSession::SubmitLeaf&,std::string*){
+            ++buildingCalls;return buildingPoseAccepted;
+        },91,nullptr,shell.get(),{Fixed::fromInt(20),Fixed::fromInt(2),Fixed::fromInt(5)}));
+    worldScene.setBuildingRenderOwner(buildingOwner);
+    worldScene.setBuildingRenderOwner(91,buildingOwner); // same embedded owner drawn once
+    auto& grass=terrain.grassRenderer();
+    CHECK(grass.setLumaCasterGeometryRetention(true));
+    GrassRenderQuality grassQuality;grassQuality.maxBladesPerPatch=4;
+    grassQuality.bladeSegments=1;grassQuality.crossedBlades=false;
+    grass.setQuality(grassQuality);
+    GrassPatch grassPatch;grassPatch.key=42;grassPatch.seed=73;
+    grassPatch.bounds={1800,200,2000,400};grassPatch.maximumBlades=4;
+    CHECK(grass.update(dev,std::span<const GrassPatch>(&grassPatch,1),
+        [](int64_t,int64_t){return int32_t(0);})==1);
+    CHECK(!grass.setLumaCasterGeometryRetention(false));
     CHECK(clip->initialize(dev,gfx::PixelFormat::RGBA16F));
     assets->arrays.baseAo=materialArray(dev,gfx::PixelFormat::RGBA8,albedo.data(),4);
     assets->arrays.normalRoughness=materialArray(dev,gfx::PixelFormat::RGBA8,normal.data(),4);
@@ -203,10 +227,12 @@ void run(gfx::Device& dev,bool gpuRoute){
         TerraWeaveClipmapDiagnosticScope scope;
         scope.diagnosticScene=scope.exclusiveTerrainPresentation=scope.sparseOccupancyComplete=true;
         scope.opaqueSunAndLumaReceiversOnly=true;scope.receiverPost=&post;scope.lumaOccluderRevision=revision;
-        embeddedComplete=complete;ownerCurrent=true;ownerCalls=tailCalls=0;
-        size_t authoredTerrain=0,dynamicDraws=0;
+        embeddedComplete=complete;ownerCurrent=true;ownerCalls=tailCalls=buildingCalls=0;
+        size_t authoredTerrain=0,dynamicDraws=0,shellDraws=0,grassDraws=0;
         auto previous=renderer.exchangeModelPacketTap([&](const ModelDraw& d){
             if(d.model&&d.model->path=="world:terrain")++authoredTerrain;
+            if(d.model==shell.get())++shellDraws;
+            if(d.model&&d.model->path=="terraweave/grass/patch-42")++grassDraws;
             if(d.model==dynamic.get()){
                 ++dynamicDraws;
                 CHECK(d.world.transformPoint({0,0,0}).x==984.f);
@@ -216,13 +242,14 @@ void run(gfx::Device& dev,bool gpuRoute){
         const auto previousRevision=post.screen().geometryRevision();
         auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
             owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
-            post,pages,token,budget,nullptr,nullptr,settings,material);
+            post,pages,token,budget,nullptr,nullptr,settings,material,{}, {true,true});
         renderer.exchangeModelPacketTap(std::move(previous));
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
         CHECK((result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback)==expectTerrain);
         CHECK(ownerCalls==1&&tailCalls==1&&dynamicDraws==1&&authoredTerrain==1&&geometry.stats().submitted==2);
+        CHECK(buildingCalls==1&&shellDraws==1&&grassDraws==1);
         if(expectTerrain){
-            CHECK(result.casterStats.cpuDraws==2); // authored unmasked tile + off-camera ECS
+            CHECK(result.casterStats.cpuDraws==3&&result.casterStats.skipped>=1); // authored, shell, ECS; legacy grass is noncasting
             if(gpuRoute)CHECK(result.casterStats.externalClusterBatches==2&&result.casterStats.externalCpuTriangles==0);
             else CHECK(result.casterStats.externalClusterBatches==0&&result.casterStats.externalCpuTriangles==4);
             CHECK(post.screen().geometryRevision()==revision&&post.screen().geometryCurrentForScene(token));
@@ -258,6 +285,9 @@ void run(gfx::Device& dev,bool gpuRoute){
     frame(0,true,true,8192,false,false); // owner changes during real submission
     frame(0,true,false,1,false,false); // shared roster budget refusal
     frame(0,true,false,64,true,false); // roster fits, exact terrain mask exceeds residual budget
+    buildingPoseAccepted=false;
+    frame(0,true,false,8192,false,false,true); // partial shell draw cannot certify a failed building owner
+    buildingPoseAccepted=true;
 
     // The same live GeometryScene selector is shared by every subsequent view.
     // Its 64 per-frame slots include raster and complete-caster selections.
@@ -290,6 +320,7 @@ void run(gfx::Device& dev,bool gpuRoute){
     CHECK(clip->shutdown(dev,true)&&atlas->shutdown(dev,true)&&phase->shutdown(dev,true));
     for(auto h:{assets->arrays.baseAo,assets->arrays.normalRoughness,assets->arrays.height})dev.destroyTexture(h);
     geometry.detachRenderer(renderer);geometry.shutdown(dev);
+    CHECK(buildingOwner->shutdown());deviceLifetime.retire();
     terrain.shutdown(dev,spatial);worldScene.shutdown(dev);
     releaseModel(dev,*dynamic);downstream.shutdown();renderer.shutdown();
     std::cout<<"[mixed-luma-scene] "<<(gpuRoute?"Vulkan GPU STRATA":"portable STRATA")
