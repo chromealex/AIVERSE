@@ -19,6 +19,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c1.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c2a.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c2b.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -88,22 +89,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6c2a: canonical grain parameter palette and main/native/base/candidate source permutations staged. Production registration and actual terrain eligibility remain pending.",
+      "note": "Stage 6c2b: optional HDR grain-only native main and exact phase replay route wired; actual grain mode recorded, guarded near-control demand submitted. Composite mixed relief and default host scratch integration pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Canonical AnalyticGpuParams and grain trace reused; fixed chart, exact selected vertices and per-fragment controls. No extra mesh or point cloud; existing 6c1 occluder path unchanged.",
+      "note": "One canonical grain solver and selected-command ledger. Immutable view/material/projection/fence U6; no extra mesh, points or recull. Ordinary main draws cannot be upgraded on replay.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "32-slot U6 packer and phase-specific shader builder authored; main/replay binding and actual C++ compilation NOT RUN.",
+      "note": "Frame-local grain lease, all-phase preflight, actual draw/replay flags and bounded shared demand authored; native compilation NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Both existing skills extended with staged grain contract and explicit production limits. Catalog check NOT RUN.",
+      "note": "Both existing skills updated with native grain routing and limitations. Catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -133,12 +134,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Bounded 3x3 canonical grain trace; categorical/precision guard; no new geometry. Runtime cost unmeasured; no live route yet.",
+      "note": "One conservative near-control demand precomputed outside encoder; shared budget, actual encoded draw/replay counters. No new geometry uploads; real GPU cost unmeasured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "32 GLSL/MSL source splice variants checked independently; actual native shader compilation, GPU raster and platform acceptance NOT RUN.",
+      "note": "Metal/Vulkan HDR optional pipeline sources and binding wired. Actual native compilation, shader compilation, GPU raster/visual and platform acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -158,22 +159,22 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 6c2a independent JS translation of fetched shader builders: 32/32 exact splice/phase ABI variants; C++ regression source extended. C++/CTest/hardware NOT RUN.",
+      "note": "Independent JS checks: 32 unique pipeline keys, 128 phase-readiness combinations, 180 near-boundary/rebase cases, source guards PASS. Recording C++ tests extended; C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6c2a handoff recorded on isolated joint branch; both source branches and main unchanged.",
+      "note": "Stage 6c2b handoff recorded on isolated joint branch; both source branches and main unchanged.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Canonical grain palette, per-fragment admission, phase depth/metadata and production limits documented.",
+      "note": "Exact optional grain route, admission, frame provenance, bounded demand and production limitations documented.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Not ready: no live terrain analytic registration, native GPU visual or web acceptance.",
+      "note": "Not ready: no hardware or visual acceptance, no default scratch host, mixed/detiled/height substrate and receiver parity pending.",
       "evidence": []
     }
   },
