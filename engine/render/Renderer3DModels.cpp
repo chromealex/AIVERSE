@@ -2438,7 +2438,12 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
     if(phase!=1||!geometryMainView_||auxiliaryModelPass_||modelSubmissionMainEncoded_||
        !item.inView||!item.prim||!item.mat)return;
     const uint32_t tier=macro::logicalScreenDetail(appliedMacro);
-    if(item.mat->macro.mode!=macro::MaterialMode::Off)++macroDetailDraws_[tier];
+    if(item.mat->macro.mode!=macro::MaterialMode::Off){
+        ++macroDetailDraws_[tier];
+        if(item.mat->macro.mode==macro::MaterialMode::Granular)++macroGranularDetailDraws_[tier];
+        if(subsurfaceShaderActive(*item.mat)&&effectiveSubsurface(*item.mat).mode==SubsurfaceMode::Thin)
+            ++macroThinDetailDraws_[tier];
+    }
     if(macroTemporalTracking_&&tier>0){
         item.macroTemporalDepthEncoded|=tier>=2;
         macro::TemporalMemberHash signature;
