@@ -430,7 +430,7 @@ void recordingSelectedCommands(gfx::Backend backend){
     assert(ledger.blockers()&uint32_t(SelectedOpaqueBlocker::Truncated));
     assert(ledger.begin()&&ledger.append(a));ledger.block(SelectedOpaqueBlocker::CustomOpaque);assert(!ledger.seal());
     assert(ledger.begin());auto invalid=a;invalid.owner=0;assert(!ledger.append(invalid)&&!ledger.seal());
-    auto icb=a;icb.kind=SelectedOpaqueKind::GpuIcb;icb.icbToken=9;
+    auto icb=a;icb.kind=SelectedOpaqueKind::GpuIcb;icb.icbToken=9;icb.macroMode=0;
     assert(ledger.begin()&&ledger.append(icb)&&ledger.seal());
     cost=17;assert(!selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==17);
     // ICB token alone is insufficient. Only the exact original generated
