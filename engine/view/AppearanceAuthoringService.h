@@ -167,8 +167,10 @@ public:
         // Resolve only after all ordinary material texture overrides are applied.
         if(o.has("aiverseMacro")){
             std::string error;
-            if(!render::macro::applyLibraryMacroProfile(mt,o["aiverseMacro"],texture,&error)&&warn)
-                warn(error);
+            if(!render::macro::applyLibraryMacroProfile(mt,o["aiverseMacro"],texture,&error)){
+                mt.macro={};mt.macroDerivedHeightTex=-1;
+                if(warn)warn(error);
+            }
         }
         // Universal subsurface block: a preset name or {"preset", ...overrides} (docs/subsurface.md).
         if(o.has("subsurface"))
