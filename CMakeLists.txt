@@ -5170,6 +5170,10 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_physis_snowpack_test PRIVATE aiverse_engine)
     add_test(NAME physis_snowpack COMMAND aiverse_physis_snowpack_test)
     set_tests_properties(physis_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
+    add_executable(aiverse_physis_snowpack_model_test tests/physis_snowpack_model_test.cpp)
+    target_include_directories(aiverse_physis_snowpack_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME physis_snowpack_model COMMAND aiverse_physis_snowpack_model_test)
+    set_tests_properties(physis_snowpack_model PROPERTIES LABELS "PHYSIS;MACRO")
 endif()
 
 # PHYSIS Stage 4: deterministic disaster overlays, no game genre dependencies.
