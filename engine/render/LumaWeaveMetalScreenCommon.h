@@ -53,10 +53,13 @@
     "    const float2 f=h-float2(b);\n" \
     "    const float tolerance=.02f*dist+.02f;\n" \
     "    float sum=0.0f,weight=0.0f;\n" \
-    "    for(int k=0;k<4;++k) {\n" \
-    "        const int2 o=int2(k&1,k>>1);\n" \
+    "    // 4x4 half-resolution taps under a tent of radius 1.5 (3 full pixels): the jittered area-light\n" \
+    "    // rays of neighbouring blocks average out instead of printing 2x2 grain.\n" \
+    "    for(int k=0;k<16;++k) {\n" \
+    "        const int2 o=int2(k&3,k>>2)-int2(1);\n" \
     "        const float4 s=ratio.read(uint2(clamp(b+o,int2(0),size-int2(1))));\n" \
-    "        const float w=(o.x!=0?f.x:1.0f-f.x)*(o.y!=0?f.y:1.0f-f.y)+.01f;\n" \
+    "        const float2 t=max(float2(0.0f),1.5f-abs(float2(o)-f));\n" \
+    "        const float w=t.x*t.y+.001f;\n" \
     "        if(s.x>=0.0f && abs(s.y-dist)<tolerance){sum+=s.x*w;weight+=w;}\n" \
     "    }\n" \
     "    return weight>.05f?sum/weight:-1.0f;\n" \

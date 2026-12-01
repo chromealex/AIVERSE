@@ -208,10 +208,12 @@ float lumaShadowRatio(ivec2 pixel,float dist) {
     vec2 f=h-vec2(b);
     float tolerance=0.02*dist+0.02;
     float sum=0.0,weight=0.0;
-    for(int k=0;k<4;++k) {
-        ivec2 o=ivec2(k&1,k>>1);
+    // 4x4 half-resolution taps under a tent of radius 1.5 (3 full pixels), as on Metal.
+    for(int k=0;k<16;++k) {
+        ivec2 o=ivec2(k&3,k>>2)-ivec2(1);
         vec4 s=texelFetch(shadowRatio,clamp(b+o,ivec2(0),size-ivec2(1)),0);
-        float w=(o.x!=0?f.x:1.0-f.x)*(o.y!=0?f.y:1.0-f.y)+0.01;
+        vec2 t=max(vec2(0.0),1.5-abs(vec2(o)-f));
+        float w=t.x*t.y+0.001;
         if(s.x>=0.0 && abs(s.y-dist)<tolerance){sum+=s.x*w;weight+=w;}
     }
     return weight>0.05?sum/weight:-1.0;
