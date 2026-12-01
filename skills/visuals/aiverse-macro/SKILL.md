@@ -293,6 +293,27 @@ graph/VT/GI/SSR/MRT remain native fallback. Native depth equality,
 hardware image acceptance, temporal/edge behaviour and broader scene
 support are still gates; never describe source integration as proof.
 
+### Stage 15C3c3 — mixed Mesh occluders and native depth admission
+
+Ordinary opaque Mesh now uses the same native lit draw uniform packing
+via `bindMeshDrawState` and the three optional FP32 scratch permutations
+from `MacroTileMeshShaders.h`. Preserve original fixed-function depth,
+geometry, lighting and tint; crop only clip xy. Publish owner state 1
+at native/base and missing state 0 at candidate, while still writing
+candidate depth. Do not mark an ordinary Mesh as MACRO eligible. The
+automatic path admits compatible Mesh + model scenes; marked water,
+custom opaque terrain and other unsupported sources remain fail-closed.
+
+`GpuNativeTileTarget::sceneDepth` must be the actual original full-view
+depth attachment in the scene colour's physical orientation. Compare
+the replay native-centre depth with the actual depth at every
+destination pixel; maximum four adjacent float32 values, reject clear
+depth 1, nonfinite/out-of-range depth. This supplements, not replaces,
+the owner and coverage checks. Never compare only the scratch depth or
+write scene depth; no store on mismatch. The same contract applies to
+Metal, Vulkan and the CPU oracle. Coplanar ownership still requires
+exact command/coverage parity. No hardware acceptance claim yet.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
