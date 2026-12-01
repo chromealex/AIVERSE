@@ -15,6 +15,7 @@
 #include "engine/render/MacroSurfaceRayTriangleReplay.h"
 #include "engine/render/MacroSurfaceRayPlanarResolve.h"
 #include "engine/render/MacroSurfaceRayVirtualPage.h"
+#include "engine/render/MacroSurfaceRayStrataProof.h"
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
 #include "MacroMaterialGallery.h"
@@ -571,6 +572,25 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
 #endif
         }
     } planarFlag;
+    struct ScopedStrataProof {
+        bool had=false;std::string old;
+        ScopedStrataProof(){
+            const char* v=std::getenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY");had=v!=nullptr;if(v)old=v;
+#ifdef _WIN32
+            _putenv_s("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY","1");
+#else
+            setenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY","1",1);
+#endif
+        }
+        ~ScopedStrataProof(){
+#ifdef _WIN32
+            _putenv_s("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY",had?old.c_str():"");
+#else
+            if(had)setenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY",old.c_str(),1);
+            else unsetenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY");
+#endif
+        }
+    } strataProofFlag;
     auto model=makeReliefScene();
     if(!pooled)model->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
     model->images.clear();auto& material=model->materials[0];
@@ -1679,6 +1699,34 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
     require(parent.meshes[0].primitives.size()==1&&leaves.meshes[0].primitives.size()==2&&
         macro::residentSurfaceRayBinding(dev,parent,parent.materials[0])&&
         macro::residentSurfaceRayBinding(dev,leaves,leaves.materials[0]),"portable graph provenance");
+    const auto selectedProof=[&](const Model& alias,uint32_t primitive){
+        const auto& p=alias.meshes[0].primitives[primitive];
+        return macro::selectedSurfaceRayStrataPatch(dev,alias,alias.materials[size_t(p.material)],0,primitive,
+            p.firstIndex,p.indexCount,alias.vb,alias.ib,p.firstIndex+alias.gpuFirstIndex,int32_t(alias.gpuBaseVertex));
+    };
+    require(portable.stats().macroClusterCertificates==3&&portable.stats().macroClusterFaces==4,
+        "exact uploaded parent and two leaf certificates");
+    const auto parentProof=selectedProof(parent,0),leaf0=selectedProof(leaves,0),leaf1=selectedProof(leaves,1);
+    require(parentProof&&leaf0&&leaf1&&parentProof->faces.size()==2&&leaf0->faces.size()==1&&leaf1->faces.size()==1&&
+        parentProof!=leaf0&&leaf0!=leaf1,"selected physical sidecar ranges map to distinct logical node proofs");
+    Model repeatLeaves;
+    require(portable.prepareModel(mat4::identity(),{pass},true,repeatLeaves,&error)&&
+        selectedProof(repeatLeaves,0)==leaf0,"same exact immutable node proof across alias preparation");
+    const auto& selected=leaves.meshes[0].primitives[0];
+    require(!macro::selectedSurfaceRayStrataPatch(dev,leaves,leaves.materials[0],0,0,
+        selected.firstIndex,selected.indexCount,leaves.vb,leaves.ib,selected.firstIndex+leaves.gpuFirstIndex+1,
+        int32_t(leaves.gpuBaseVertex)),"wrong GPU offset vetoes selected proof");
+    strata::PortableSource streamed;
+    require(streamed.stage(dev,*model,asset,&error,48u,false),"in-memory streamed exact cluster source");
+    Model streamedOld,streamedNew;
+    require(streamed.prepareModel(mat4::identity(),{pass},false,streamedOld,&error)&&selectedProof(streamedOld,0),
+        "resident root selected certificate");
+    require(streamed.updateResidency({},&error)&&!selectedProof(streamedOld,0)&&
+        streamed.prepareModel(mat4::identity(),{pass},false,streamedNew,&error)&&selectedProof(streamedNew,0),
+        "residency update revokes old alias and fresh preparation certifies the live span");
+    require(dev.waitForResourceIdle(),"streamed certificate fixture idle");streamed.shutdown(dev);
+    require(!selectedProof(streamedNew,0),"shutdown revokes streamed alias certificate");
+    std::puts("[macro-materials] PASS exact STRATA selected cluster provenance and residency epoch");
     const auto aliasCapture=[&](const Model& alias,const char* name,bool local){
         return captureView(dev,renderer,prisma,alias,nullptr,camera,96,96,721,local,local?2u:0u,
             name,folder,false,true,mat4::identity(),false,false,nullptr,nullptr,{},-1,{},true);

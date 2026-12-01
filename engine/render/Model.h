@@ -36,7 +36,7 @@ struct GeometryData;
 struct GeometryPoolPage;
 struct Model;
 namespace strata { class PortableSource; }
-namespace macro { struct SurfaceRayBinding; struct SurfaceRayPlanarCatalog; }
+namespace macro { struct SurfaceRayBinding; struct SurfaceRayPlanarCatalog; struct SurfaceRayTrianglePatch; class SurfaceRayStrataAliasCatalog; }
 
 // A source-only, lazily allocated identity. Model value copies/moves must
 // not keep an old Model address certified. Mutation invalidates all aliases
@@ -392,8 +392,10 @@ struct Model {
     // Optional bounded, CPU-only chart certificate for the exact uploaded
     // graph geometry; never retains source vertices/indices or RHI ownership.
     std::shared_ptr<const macro::SurfaceRayPlanarCatalog> macroSurfaceRayPlanarCatalog;
+    std::shared_ptr<const macro::SurfaceRayStrataAliasCatalog> macroSurfaceRayStrataAliasCatalog; // selected sidecar proof, CPU only
     void markGeometryChanged() noexcept {
         macroSurfaceRayPlanarCatalog.reset();
+        macroSurfaceRayStrataAliasCatalog.reset();
         imageAliasEpoch.invalidate();
         if (++geometryRevision == 0) ++geometryRevision;
     }

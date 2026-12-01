@@ -5,6 +5,7 @@
 #include "Model.h"
 #include "MacroSurfaceRayBinding.h"
 #include "MacroSurfaceRayHistory.h"
+#include "MacroSurfaceRayClusterIndices.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -15,6 +16,10 @@ inline constexpr uint32_t maxSurfaceRayPlanarCharts=32;
 inline constexpr uint32_t maxSurfaceRayPlanarPrimitiveVisits=256;
 inline constexpr uint32_t maxSurfaceRayTrianglePatchFaces=16,maxSurfaceRayTriangleCatalogFaces=128;
 inline constexpr uint32_t maxSurfaceRayTriangleVirtualPatchFaces=128,maxSurfaceRayTriangleVirtualCatalogFaces=512;
+inline bool surfaceRayStrataReplayOptIn()noexcept{
+    const char* flag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY");
+    return flag&&std::strcmp(flag,"1")==0;
+}
 inline bool surfaceRayTriangleVirtualOptIn()noexcept{
     const char* flag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE");
     return flag&&std::strcmp(flag,"1")==0;
@@ -48,6 +53,7 @@ struct SurfaceRayPlanarChart {
 struct SurfaceRayTriangleFacet {
     SurfaceRayPlanarChart chart{};
     std::array<float3,3> normals{};
+    SurfaceRayIndexTriangle vertexIndices{}; // actual uploaded model-relative indices, original winding
 };
 struct SurfaceRayTrianglePatch {
     uint32_t mesh=0,primitive=0,firstIndex=0,indexCount=0;
@@ -59,6 +65,9 @@ struct SurfaceRayPlanarCatalog {
     uint32_t gpuFirstIndex=0,gpuBaseVertex=0;
     std::vector<SurfaceRayPlanarChart> charts;
     std::vector<SurfaceRayTrianglePatch> trianglePatches;
+    // Source inventories may exceed a single replay page. Never directly
+    // publish one as a draw certificate; derive exact selected-node patches.
+    std::vector<SurfaceRayTrianglePatch> strataSources;
 };
 inline bool surfaceRayIdentityUv(const Material& m)noexcept{
     // Do not guess the composed GPU texture transform or a displaced
@@ -135,7 +144,7 @@ inline bool certifySurfaceRayTrianglePatch(const Model& model,uint32_t mesh,uint
     out={};
     if(mesh>=model.meshes.size()||primitive>=model.meshes[mesh].primitives.size())return false;
     const auto& p=model.meshes[mesh].primitives[primitive];
-    if(!p.indexCount||p.indexCount%3u||!faceLimit||faceLimit>maxSurfaceRayTriangleVirtualPatchFaces||p.indexCount/3u>faceLimit||
+    if(!p.indexCount||p.indexCount%3u||!faceLimit||faceLimit>maxSurfaceRayClusterSourceFaces||p.indexCount/3u>faceLimit||
        p.morphTargets||p.morphAliasMesh>=0||!p.jointPalette.empty()||p.vertexCount<3||
        uint64_t(p.firstIndex)+p.indexCount>model.indices.size()||
        uint64_t(p.firstVertex)+p.vertexCount>model.vertices.size())return false;
@@ -164,7 +173,7 @@ inline bool certifySurfaceRayTrianglePatch(const Model& model,uint32_t mesh,uint
             if(!(lu>=1e-6f&&lv>=1e-6f&&lu<=1000.f&&lv<=1000.f&&length(area)>1e-12f))return false;
             const auto u=uu*(1.f/lu),v=vv*(1.f/lv),n=normalize(area);
             if(!(std::abs(dot(u,v))<=1e-5f&&std::abs(dot(cross(u,v),n))>=.99999f))return false;
-            SurfaceRayTriangleFacet face;
+            SurfaceRayTriangleFacet face;face.vertexIndices=ids;
             auto& chart=face.chart;
             chart.origin=a.pos;chart.originUv=a.uv;chart.u=u;chart.v=v;chart.n=n;chart.tileMetres={lu,lv};
             chart.mesh=mesh;chart.primitive=primitive;chart.firstIndex=p.firstIndex+t;chart.indexCount=3;
@@ -199,12 +208,14 @@ inline std::shared_ptr<const SurfaceRayPlanarCatalog> captureSurfaceRayPlanarCat
         auto result=std::make_shared<SurfaceRayPlanarCatalog>();
         result->geometryRevision=m.geometryRevision;result->vertex=m.vb;result->index=m.ib;
         result->gpuFirstIndex=m.gpuFirstIndex;result->gpuBaseVertex=m.gpuBaseVertex;
-        uint32_t visits=0,triangleFaces=0;
+        uint32_t visits=0,triangleFaces=0,strataFaces=0;
+        const bool strataReplay=surfaceRayStrataReplayOptIn();
         const bool triangleReplay=surfaceRayTriangleReplayOptIn(),virtualReplay=surfaceRayTriangleVirtualOptIn();
         const uint32_t faceLimit=virtualReplay?maxSurfaceRayTriangleVirtualPatchFaces:maxSurfaceRayTrianglePatchFaces;
         const uint32_t catalogLimit=virtualReplay?maxSurfaceRayTriangleVirtualCatalogFaces:maxSurfaceRayTriangleCatalogFaces;
         const auto room=[&](){return result->charts.size()<maxSurfaceRayPlanarCharts||
-            (triangleReplay&&triangleFaces<catalogLimit);};
+            (triangleReplay&&triangleFaces<catalogLimit)||
+            (strataReplay&&strataFaces<maxSurfaceRayClusterSourceCatalogFaces);};
         for(uint32_t i=0;i<m.meshes.size()&&visits<maxSurfaceRayPlanarPrimitiveVisits&&room();++i){
             // Bound even the traversal of empty meshes.
             ++visits;
@@ -214,6 +225,12 @@ inline std::shared_ptr<const SurfaceRayPlanarCatalog> captureSurfaceRayPlanarCat
                 if(p.material<0||size_t(p.material)>=m.materials.size())continue;
                 const auto& material=m.materials[size_t(p.material)];
                 if(!material.macroSurfaceRay||!surfaceRayIdentityUv(material))continue;
+                if(strataReplay&&p.indexCount/3u<=maxSurfaceRayClusterSourceCatalogFaces-strataFaces){
+                    SurfaceRayTrianglePatch inventory;
+                    if(certifySurfaceRayTrianglePatch(m,i,j,inventory,maxSurfaceRayClusterSourceFaces)){
+                        strataFaces+=uint32_t(inventory.faces.size());result->strataSources.push_back(std::move(inventory));
+                    }
+                }
                 SurfaceRayPlanarChart chart;
                 if(result->charts.size()<maxSurfaceRayPlanarCharts&&certifySurfaceRayPlanarChart(m,i,j,chart)){
                     result->charts.push_back(chart);continue;
@@ -226,7 +243,7 @@ inline std::shared_ptr<const SurfaceRayPlanarCatalog> captureSurfaceRayPlanarCat
                 }
             }
         }
-        return result->charts.empty()&&result->trianglePatches.empty()?std::shared_ptr<const SurfaceRayPlanarCatalog>{}:result;
+        return result->charts.empty()&&result->trianglePatches.empty()&&result->strataSources.empty()?std::shared_ptr<const SurfaceRayPlanarCatalog>{}:result;
     }catch(...){return {};}
 }
 inline std::shared_ptr<const SurfaceRayPlanarChart> selectedSurfaceRayPlanarChart(const Model& m,const Material& material,
