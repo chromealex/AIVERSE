@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Check generated metric assets and optionally paired real RenderBench captures."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import numpy as np
+from PIL import Image
+
+def read(path):
+    return json.loads(path.read_text())
+
+def require(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+def assets(scene):
+    m = read(scene/"asset-manifest.json")
+    g = read(scene/"scene.gltf")
+    auto, off = read(scene/"scene.json"), read(scene/"scene-off.json")
+    require(m["units"] == "metres" and m["blades"] > 3000 and m["overhangingBlades"] > 100,
+            "missing real leaf geometry / overhangs")
+    require(m["nativeEvidence"] is False, "generator must not claim GPU evidence")
+    require(len(auto["cameras"]) == 7 and auto["macroMode"] == "auto" and off["macroMode"] == "off",
+            "expected seven matched poses")
+    require(auto["cameras"] == off["cameras"] and auto["near"] == off["near"], "A/B camera parity")
+    require((scene/"scene.bin").stat().st_size == g["buffers"][0]["byteLength"], "buffer length")
+    for a in g["accessors"]:
+        view = g["bufferViews"][a["bufferView"]]
+        components = {"SCALAR":1, "VEC2":2, "VEC3":3}[a["type"]]
+        require(a["count"]*components*4 == view["byteLength"], "accessor extent")
+        require(view["byteOffset"] % 4 == 0 and view["byteOffset"]+view["byteLength"] <= g["buffers"][0]["byteLength"],
+                "buffer range")
+    for name, info in m["maps"].items():
+        p = scene/info["uri"]
+        require(hashlib.sha256(p.read_bytes()).hexdigest() == info["sha256"], "map hash "+name)
+        with Image.open(p) as im:
+            require(im.size == (256,256) and im.mode == "RGB", "map format "+name)
+            if name.endswith("_orm"):
+                require(np.all(np.asarray(im)[...,2] == 0), "sand/grass must be nonmetallic")
+    profiles = [x["extras"]["aiverseMacro"] for x in g["materials"] if "aiverseMacro" in x.get("extras", {})]
+    require(len(profiles) == 4 and [x["mode"] for x in profiles].count("granular") == 1
+            and [x["mode"] for x in profiles].count("normalHeight") == 3, "import profiles")
+    for profile in profiles:
+        if profile["mode"] == "granular":
+            require("heightTexture" not in profile and profile["grain"]["maxDiameter"] <= profile["grain"]["cellMetres"],
+                    "granular mode accepts normal substrate only")
+        else:
+            require(profile["heightTexture"]["index"] < len(g["textures"]), "leaf height binding")
+    track = read(scene/"tour.json")
+    require(.001 <= track["minDistanceMetres"] <= .01, "millimetre-scale tour opt-in")
+    for camera in auto["cameras"]:
+        d = np.asarray(camera["eye"])-np.asarray(camera["target"])
+        distance = np.linalg.norm(d)
+        require(distance > auto["near"] and distance >= track["minDistanceMetres"], "camera distance")
+        require(abs(np.arcsin(d[1]/distance)) <= 1.55, "tour pitch")
+    print("ASSETS PASS: %d triangles, %d blades, %d overhangs, %d maps" %
+          (m["triangles"], m["blades"], m["overhangingBlades"], len(m["maps"])))
+    return auto["cameras"]
+
+def captures(folder, cameras):
+    for i, camera in enumerate(cameras):
+        pair = {}
+        for mode in ("auto", "off"):
+            stem = folder/("%02d-%s"%(i, mode))
+            report = read(stem.with_suffix(".json"))
+            require(report.get("complete") is True, "incomplete native report "+str(stem))
+            require(report.get("macroMode") == mode and report.get("macroAuthoredMaterials",0) == 4,
+                    "invalid MACRO import / mode "+str(stem))
+            frames = report.get("frames", [])
+            require(len(frames) >= 30, "missing measured frames "+str(stem))
+            for row in frames:
+                require(row.get("camera") == camera["name"], "camera mismatch")
+                d = row.get("macroDetailDraws", [])
+                require(len(d)==4 and all(isinstance(x,int) and x>=0 for x in d)
+                        and row.get("macroModelError") == "", "missing valid native tier counts")
+                if mode == "off":
+                    require(sum(d)==0, "MACRO executed in off comparison")
+            with Image.open(stem.with_suffix(".ppm")) as img:
+                require(img.size==(1920,1080), "invalid native capture size")
+                pair[mode] = (np.array(img.convert("RGB")), frames)
+        a, rows = pair["auto"]
+        b, _ = pair["off"]
+        # Center aimed at sand/leaf. Tier counts are global, not per-material proof.
+        fraction = float(np.any(a[486:594,864:1056] != b[486:594,864:1056], axis=2).mean())
+        tiers = [max(r["macroDetailDraws"][t] for r in rows) for t in range(4)]
+        print(camera["name"], "native tier maxima", tiers, "center changed", fraction)
+        if i in (4,6):
+            require(tiers[2]+tiers[3] > 0, "no native analytical close-up route")
+            require(fraction > .01, "close-up indistinguishable from base PBR")
+    print("NATIVE ACTIVITY PASS (visual quality and performance still require review)")
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("scene", type=Path)
+    p.add_argument("--captures", type=Path)
+    args = p.parse_args()
+    cameras = assets(args.scene)
+    if args.captures:
+        captures(args.captures, cameras)
