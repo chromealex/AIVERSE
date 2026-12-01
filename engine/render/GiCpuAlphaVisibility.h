@@ -1,0 +1,146 @@
+// CPU reference only: filtered cutout visibility without texel tessellation.
+// Explicit alpha mip bytes/LOD are caller inputs, NOT proof of raster sampling.
+// Never publish this BVH as ordinary alpha-blind GPU geometry.
+#pragma once
+#include "engine/render/GiGpuBvh.h"
+#include <optional>
+#include <utility>
+
+namespace aiverse::render {
+enum class GiCpuAlphaFilter : uint8_t {Nearest,Linear,Trilinear};
+struct GiCpuAlphaLevel {
+    uint32_t width=0,height=0;
+    std::vector<uint8_t> alpha; // one byte per texel, row-major
+};
+struct GiCpuAlphaImage {
+    GiCpuAlphaFilter filter=GiCpuAlphaFilter::Linear;
+    bool repeatU=false,repeatV=false;
+    std::vector<GiCpuAlphaLevel> levels;
+};
+// One sidecar per original triangle. UVs must already include the actual
+// submitted material transform. An opaque triangle has no image index.
+struct GiCpuAlphaTriangle {
+    static constexpr uint32_t Opaque=UINT32_MAX;
+    uint32_t image=Opaque;
+    std::array<float2,3> uv{};
+    std::array<float,3> vertexAlpha{1,1,1};
+    float baseAlpha=1.f,cutoff=.5f;
+};
+class GiCpuAlphaVisibility {
+public:
+    static constexpr size_t kMaxImages=256;
+    static constexpr size_t kMaxAlphaBytes=64u*1024u*1024u;
+    static constexpr uint32_t kMaxDimension=4096;
+    // Complete immutable reference snapshot; invalid input returns no
+    // candidate. The same image index may be shared by any triangle.
+    static std::optional<GiCpuAlphaVisibility> build(
+            std::vector<GiGpuBvhTri> triangles,
+            std::vector<GiCpuAlphaTriangle> coverage,
+            std::vector<GiCpuAlphaImage> images) {
+        if(triangles.size()>GiGpuBvh::kMaxPagedTriangles||
+           coverage.size()!=triangles.size()||images.size()>kMaxImages)return {};
+        size_t bytes=0;
+        for(const auto& image:images){
+            if(image.filter!=GiCpuAlphaFilter::Nearest&&image.filter!=GiCpuAlphaFilter::Linear&&
+               image.filter!=GiCpuAlphaFilter::Trilinear)return {};
+            if(image.levels.empty()||image.levels.size()>13||
+               (image.filter!=GiCpuAlphaFilter::Trilinear&&image.levels.size()!=1))return {};
+            uint32_t w=image.levels[0].width,h=image.levels[0].height;
+            if(!w||!h||w>kMaxDimension||h>kMaxDimension)return {};
+            for(size_t i=0;i<image.levels.size();++i){
+                const auto& level=image.levels[i];
+                if(level.width!=w||level.height!=h||level.alpha.size()!=size_t(w)*h||
+                   level.alpha.size()>kMaxAlphaBytes-bytes)return {};
+                bytes+=level.alpha.size();
+                if(i+1<image.levels.size()&&w==1&&h==1)return {};
+                w=std::max(1u,w/2);h=std::max(1u,h/2);
+            }
+        }
+        for(size_t i=0;i<triangles.size();++i){
+            const auto& t=triangles[i];
+            for(const auto& p:{t.a,t.b,t.c})
+                if(!finite3({p.x,p.y,p.z})||std::abs(p.x)>50000000.f||
+                   std::abs(p.y)>50000000.f||std::abs(p.z)>50000000.f)return {};
+            if(!finite3({t.albedo.x,t.albedo.y,t.albedo.z}))return {};
+            const auto& c=coverage[i];
+            if(c.image==GiCpuAlphaTriangle::Opaque)continue;
+            if(c.image>=images.size()||!unit(c.baseAlpha)||!unit(c.cutoff))return {};
+            for(size_t k=0;k<3;++k)
+                if(!std::isfinite(c.uv[k].x)||!std::isfinite(c.uv[k].y)||
+                   std::abs(c.uv[k].x)>10000.f||std::abs(c.uv[k].y)>10000.f||
+                   !unit(c.vertexAlpha[k]))return {};
+        }
+        GiCpuAlphaVisibility result;
+        std::vector<uint32_t> order;
+        result.bvh_=GiGpuBvh::fromPackedTrianglesWithSourceOrder(std::move(triangles),order);
+        result.coverage_.reserve(order.size());
+        for(uint32_t index:order)result.coverage_.push_back(coverage[index]);
+        result.images_=std::move(images);
+        result.alphaBytes_=bytes;
+        return result;
+    }
+    size_t triangleCount()const noexcept{return coverage_.size();}
+    size_t alphaBytes()const noexcept{return alphaBytes_;}
+    // Explicit ray-wide mip LOD. A future footprint policy may compute it
+    // per hit; no raster derivatives or automatic mip generation are inferred.
+    // Invalid rays return no result, not a misleading clear visibility hit.
+    std::optional<GiGpuBvh::RayHit> trace(float3 origin,float3 direction,
+            float limit,float lod)const {
+        if(!finite3(origin)||!finite3(direction)||!std::isfinite(limit)||limit<=0.f||
+           !std::isfinite(lod)||!std::isfinite(dot(direction,direction))||
+           dot(direction,direction)<=0.f)return {};
+        return bvh_.traceAccepting(origin,direction,limit,
+            [&](uint32_t index,float b,float c,float){
+                const auto& cov=coverage_[index];
+                if(cov.image==GiCpuAlphaTriangle::Opaque)return true;
+                const double a=1.-double(b)-double(c);
+                const double u=a*cov.uv[0].x+double(b)*cov.uv[1].x+double(c)*cov.uv[2].x;
+                const double v=a*cov.uv[0].y+double(b)*cov.uv[1].y+double(c)*cov.uv[2].y;
+                const double va=std::clamp(a*cov.vertexAlpha[0]+double(b)*cov.vertexAlpha[1]+
+                                          double(c)*cov.vertexAlpha[2],0.,1.);
+                return sample(images_[cov.image],u,v,lod)*double(cov.baseAlpha)*va>=cov.cutoff;
+            });
+    }
+private:
+    static bool finite3(float3 p)noexcept {
+        return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);
+    }
+    static bool unit(float f)noexcept{return std::isfinite(f)&&f>=0.f&&f<=1.f;}
+    static int address(int i,int extent,bool repeat)noexcept {
+        if(!repeat)return std::clamp(i,0,extent-1);
+        const int mod=i%extent;return mod<0?mod+extent:mod;
+    }
+    static double texel(const GiCpuAlphaImage& im,const GiCpuAlphaLevel& level,int x,int y)noexcept {
+        x=address(x,int(level.width),im.repeatU);
+        y=address(y,int(level.height),im.repeatV);
+        return double(level.alpha[size_t(y)*level.width+size_t(x)])/255.;
+    }
+    static double sampleLevel(const GiCpuAlphaImage& im,const GiCpuAlphaLevel& level,
+            double u,double v,bool nearest)noexcept {
+        // Normalized texel centers at (i+0.5)/extent. Wrapping must occur
+        // per tap, including negative UV and bilinear repeat seams.
+        if(im.repeatU)u-=std::floor(u);else u=std::clamp(u,0.,1.);
+        if(im.repeatV)v-=std::floor(v);else v=std::clamp(v,0.,1.);
+        if(nearest)return texel(im,level,int(std::floor(u*level.width)),int(std::floor(v*level.height)));
+        const double x=u*level.width-.5,y=v*level.height-.5;
+        const int ix=int(std::floor(x)),iy=int(std::floor(y));
+        const double fx=x-ix,fy=y-iy;
+        const double a=texel(im,level,ix,iy)*(1.-fx)+texel(im,level,ix+1,iy)*fx;
+        const double b=texel(im,level,ix,iy+1)*(1.-fx)+texel(im,level,ix+1,iy+1)*fx;
+        return a*(1.-fy)+b*fy;
+    }
+    static double sample(const GiCpuAlphaImage& im,double u,double v,float lod)noexcept {
+        if(im.filter!=GiCpuAlphaFilter::Trilinear)
+            return sampleLevel(im,im.levels[0],u,v,im.filter==GiCpuAlphaFilter::Nearest);
+        const double level=std::clamp(double(lod),0.,double(im.levels.size()-1));
+        const size_t lo=size_t(std::floor(level)),hi=std::min(lo+1,im.levels.size()-1);
+        const double f=level-double(lo);
+        return sampleLevel(im,im.levels[lo],u,v,false)*(1.-f)+
+               sampleLevel(im,im.levels[hi],u,v,false)*f;
+    }
+    GiGpuBvh bvh_;
+    std::vector<GiCpuAlphaTriangle> coverage_;
+    std::vector<GiCpuAlphaImage> images_;
+    size_t alphaBytes_=0;
+};
+} // namespace aiverse::render

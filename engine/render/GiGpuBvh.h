@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -76,6 +77,28 @@ public:
         return result;
     }
 
+    // CPU reference build with exact source permutation for per-triangle
+    // sidecars. Keep the existing GPU packet ABI and legacy BLAS cap unchanged.
+    static GiGpuBvh fromPackedTrianglesWithSourceOrder(
+            std::vector<GiGpuBvhTri> packed,std::vector<uint32_t>& sourceOrder) {
+        if(packed.size()>kMaxPagedTriangles)
+            throw std::invalid_argument("GPU GI reference triangle budget exceeded");
+        GiGpuBvh result;
+        result.triangles=std::move(packed);
+        std::vector<uint32_t> order(result.triangles.size());
+        std::iota(order.begin(),order.end(),uint32_t(0));
+        if(!order.empty()) {
+            result.nodes.reserve(order.size()*2);
+            result.makeNode(0,uint32_t(order.size()),0,&order);
+            std::vector<GiGpuBvhTri> sorted;
+            sorted.reserve(order.size());
+            for(uint32_t source:order)sorted.push_back(result.triangles[source]);
+            result.triangles.swap(sorted);
+        }
+        sourceOrder.swap(order);
+        return result;
+    }
+
     struct RayHit {
         float distance=0;
         float3 normal{},albedo{};
@@ -83,6 +106,14 @@ public:
     };
 
     RayHit trace(float3 origin,float3 dir,float limit) const {
+        return traceAccepting(origin,dir,limit,
+            [](uint32_t,float,float,float){return true;});
+    }
+
+    // Rejecting a geometric hit must NOT shorten the traversal distance.
+    // Index is in final BVH order; u/v are weights for vertices b/c.
+    template<class Accept>
+    RayHit traceAccepting(float3 origin,float3 dir,float limit,Accept&& accept) const {
         RayHit out;
         out.distance=limit;
         if (nodes.empty()) return out;
@@ -113,7 +144,7 @@ public:
                     const float v=dot(dir,q)*inv;
                     if(v<0 || u+v>1) continue;
                     const float hit=dot(e2,q)*inv;
-                    if(hit>.001f && hit<out.distance) {
+                    if(hit>.001f && hit<out.distance && accept(i,u,v,hit)) {
                         out.distance=hit;
                         out.normal=normalize(cross(e1,e2));
                         out.albedo={tri.albedo.x,tri.albedo.y,tri.albedo.z};
@@ -155,13 +186,17 @@ private:
         }
         return true;
     }
-    uint32_t makeNode(uint32_t first,uint32_t count,uint32_t depth) {
+    uint32_t makeNode(uint32_t first,uint32_t count,uint32_t depth,
+                      std::vector<uint32_t>* sourceOrder=nullptr) {
         if(depth>=kGpuStackCapacity-2)
             throw std::invalid_argument("GPU GI BVH depth limit exceeded");
-        float3 lo=low(triangles[first]),hi=high(triangles[first]);
+        const auto at=[&](uint32_t i)->const GiGpuBvhTri& {
+            return triangles[sourceOrder?(*sourceOrder)[i]:i];
+        };
+        float3 lo=low(at(first)),hi=high(at(first));
         for(uint32_t i=first+1;i<first+count;++i) {
-            lo=min3(lo,low(triangles[i]));
-            hi=max3(hi,high(triangles[i]));
+            lo=min3(lo,low(at(i)));
+            hi=max3(hi,high(at(i)));
         }
         const uint32_t index=uint32_t(nodes.size());
         nodes.push_back({{lo.x,lo.y,lo.z,0},{hi.x,hi.y,hi.z,0},{}});
@@ -176,10 +211,15 @@ private:
             return axis(xyz(t.a)+xyz(t.b)+xyz(t.c),split);
         };
         const uint32_t half=count/2;
-        std::stable_sort(triangles.begin()+first,triangles.begin()+first+count,
-                         [&](const auto& a,const auto& b){return centroid(a)<centroid(b);});
-        const uint32_t left=makeNode(first,half,depth+1);
-        const uint32_t right=makeNode(first+half,count-half,depth+1);
+        if(sourceOrder){
+            std::stable_sort(sourceOrder->begin()+first,sourceOrder->begin()+first+count,
+                [&](uint32_t a,uint32_t b){return centroid(triangles[a])<centroid(triangles[b]);});
+        }else{
+            std::stable_sort(triangles.begin()+first,triangles.begin()+first+count,
+                [&](const auto& a,const auto& b){return centroid(a)<centroid(b);});
+        }
+        const uint32_t left=makeNode(first,half,depth+1,sourceOrder);
+        const uint32_t right=makeNode(first+half,count-half,depth+1,sourceOrder);
         nodes[index].meta={left,right,0,0};
         return index;
     }

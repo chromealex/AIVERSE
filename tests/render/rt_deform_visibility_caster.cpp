@@ -7,6 +7,7 @@
 #include "engine/render/GeometryClipmapLumaPublication.h"
 #include "engine/render/LumaMixedSceneOwners.h"
 #include "engine/render/LumaCheckedViewDemand.h"
+#include "engine/render/GiCpuAlphaVisibility.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <string_view>
@@ -438,7 +439,62 @@ static void testAutomaticMixedRoster(bool vulkan){
     AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
 }
 
+static void testCpuFilteredAlphaVisibility(){
+    const auto plane=[](float z)->GiGpuBvhTri{return {{0,0,z,0},{1,0,z,0},{0,1,z,0},{}};};
+    // Force source reordering, with transparent front, opaque back and
+    // unrelated deeper faces. Transparent hits must never prune farther hits.
+    std::vector<GiGpuBvhTri> tris{plane(4),plane(1),plane(5),plane(2),plane(3),plane(6)};
+    std::vector<GiCpuAlphaTriangle> cov(tris.size());
+    cov[1].image=0;cov[1].uv={float2{0,0},float2{1,0},float2{0,1}};
+    GiCpuAlphaImage image;image.filter=GiCpuAlphaFilter::Trilinear;
+    image.levels={{2,1,{0,255}},{1,1,{255}}};
+    const auto snapshot=GiCpuAlphaVisibility::build(tris,cov,{image});
+    AIVERSE_TEST_CHECK(snapshot&&snapshot->triangleCount()==6&&snapshot->alphaBytes()==3);
+    const auto hit=[&](float x,float lod){
+        const auto r=snapshot->trace({x,.1f,0},{0,0,1},10,lod);
+        AIVERSE_TEST_CHECK(r);return r->distance;
+    };
+    AIVERSE_TEST_CHECK(std::abs(hit(.25f,0)-2.f)<.0001f);
+    AIVERSE_TEST_CHECK(std::abs(hit(.75f,0)-1.f)<.0001f);
+    AIVERSE_TEST_CHECK(std::abs(hit(.25f,.75f)-1.f)<.0001f);
+    AIVERSE_TEST_CHECK(std::abs(hit(.25f,20)-1.f)<.0001f);
+    AIVERSE_TEST_CHECK(std::abs(hit(.25f,-2)-2.f)<.0001f);
+    AIVERSE_TEST_CHECK(!snapshot->trace({0,0,0},{0,0,0},10,0));
+    AIVERSE_TEST_CHECK(!snapshot->trace({0,0,0},{0,0,1},10,std::numeric_limits<float>::quiet_NaN()));
+    // Negative/repeated UV and bilinear seam. Clamp and repeat must differ.
+    auto single=cov[1];single.uv={float2{-.125f,0},float2{-.125f,0},float2{-.125f,0}};
+    image.filter=GiCpuAlphaFilter::Linear;image.levels.resize(1);
+    auto clamp=GiCpuAlphaVisibility::build({plane(1)},{single},{image});
+    image.repeatU=true;
+    auto repeat=GiCpuAlphaVisibility::build({plane(1)},{single},{image});
+    AIVERSE_TEST_CHECK(clamp&&repeat);
+    AIVERSE_TEST_CHECK(clamp->trace({.1f,.1f,0},{0,0,1},10,0)->distance==10.f);
+    AIVERSE_TEST_CHECK(std::abs(repeat->trace({.1f,.1f,0},{0,0,1},10,0)->distance-1.f)<.0001f);
+    // Exact repeat seam has half alpha; base/vertex alpha still participate.
+    single.uv={float2{0,0},float2{0,0},float2{0,0}};
+    repeat=GiCpuAlphaVisibility::build({plane(1)},{single},{image});
+    AIVERSE_TEST_CHECK(repeat&&repeat->trace({.1f,.1f,0},{0,0,1},10,0)->distance==1.f);
+    single.vertexAlpha={.5f,.5f,.5f};
+    repeat=GiCpuAlphaVisibility::build({plane(1)},{single},{image});
+    AIVERSE_TEST_CHECK(repeat&&repeat->trace({.1f,.1f,0},{0,0,1},10,0)->distance==10.f);
+    image.filter=GiCpuAlphaFilter::Nearest;single.vertexAlpha={1,1,1};
+    single.uv={float2{.75f,0},float2{.75f,0},float2{.75f,0}};
+    auto nearest=GiCpuAlphaVisibility::build({plane(1)},{single},{image});
+    AIVERSE_TEST_CHECK(nearest&&nearest->trace({.1f,.1f,0},{0,0,1},10,0)->distance==1.f);
+    single.baseAlpha=.25f;
+    nearest=GiCpuAlphaVisibility::build({plane(1)},{single},{image});
+    AIVERSE_TEST_CHECK(nearest&&nearest->trace({.1f,.1f,0},{0,0,1},10,0)->distance==10.f);
+    single.image=1;AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(1)},{single},{image}));
+    single.image=0;image.levels[0].alpha.pop_back();
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(1)},{single},{image}));
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(1)},{},{}));
+    // Legacy path retains its ordinary opaque behavior and cap.
+    auto legacy=GiGpuBvh::fromPackedTriangles(tris);
+    AIVERSE_TEST_CHECK(legacy.trace({.25f,.1f,0},{0,0,1},10).distance==1.f);
+}
+
 int main(){
+    testCpuFilteredAlphaVisibility();
     testCheckedViewDemand();
     testAutomaticMixedRoster(false);
     testAutomaticMixedRoster(true);
