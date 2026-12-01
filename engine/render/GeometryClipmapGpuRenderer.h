@@ -731,6 +731,10 @@ public:
                         q.grain[1]=slope[0];q.grain[2]=slope[1];
                         q.shape[3]=blendExtent;
                     }
+                    // Only eligible granular Macro3 profiles become a
+                    // composite; every other slot retains continuous relief.
+                    (void)promoteTerrainMacroCompositeSlot(publication->layout,slot,
+                        material->macroDetailCap,towardCamera,orthographic,d.info().clipDepthZeroToOne,q);
                     packed.slots[slot]=q;anyRelief=true;
                 }
             }
