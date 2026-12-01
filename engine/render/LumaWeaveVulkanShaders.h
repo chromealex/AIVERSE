@@ -21,6 +21,8 @@ struct LumaScreenParams {
     uvec4 dims;        // nx, ny, nz, cell count
     uvec4 limits;      // lights, candidate refs, pixels, samples
     uvec4 control;     // BVH nodes, temporal seed, output width, zero-to-one depth
+    mat4 prevVP;       // Exact half-res shadows: the view of the previous ratio pass
+    vec4 prevEye;      // its eye; w = 1 when its ratio is history for this one
 };
 float depthAt(sampler2D depth,vec2 projectedUv,bool flipY) {
     vec2 readUv=flipY?vec2(projectedUv.x,1.0-projectedUv.y):projectedUv;
@@ -321,8 +323,12 @@ void main() {
         if(shadowRng==0u)shadowRng=1u;
         float eyeDistance=length(p.eye.xyz-world);
         if(shadowMode==1u) {
-            // Stratified area-light points (16 consecutive R2 points per 4x4 blocks, new each frame).
-            uint stratum=uint(outPixel.x&3)+4u*uint(outPixel.y&3)+16u*(p.control.y&255u);
+            // Area-light points: R2 over frames, offset per pixel; averaged by the reprojected history.
+            uint pixelHash=(uint(outPixel.x)*73856093u)^(uint(outPixel.y)*19349663u)^0x9e3779b9u;
+            if(pixelHash==0u)pixelHash=1u;
+            vec3 offset=vec3(float(nextRandom(pixelHash)),float(nextRandom(pixelHash)),
+                             float(nextRandom(pixelHash)))*(1.0/4294967296.0);
+            uint frame=p.control.y&1023u;
             float lit=0.0,total=0.0;
             for(uint j=0u;j<count;++j) {
                 uint id=full?j:candidate(first+j);
@@ -332,10 +338,23 @@ void main() {
                 float w=importance(LUMA_RADIANCE(l),1.0);
                 if(!(w>0.0))continue;
                 total+=w;
-                vec3 u=fract(lumaR2(stratum)+lumaR2(id*7u+3u));
+                vec3 u=fract(offset+lumaR2(frame+id*7u));
                 if(lumaShadowVisibleAt(lumaShadowTargetU(l,world+normal*0.02,u),world,normal))lit+=w;
             }
-            imageStore(outputImage,outPixel,vec4(total>0.0?lit/total:-1.0,eyeDistance,0.0,0.0));
+            float ratio=total>0.0?lit/total:-1.0;
+            if(ratio>=0.0 && p.prevEye.w>0.5) {   // reprojected history at the same surface point
+                vec4 c=p.prevVP*vec4(world,1.0);
+                if(c.w>1e-5) {
+                    vec2 puv=c.xy/c.w*0.5+0.5;
+                    if(all(greaterThan(puv,vec2(0.0))) && all(lessThan(puv,vec2(1.0)))) {
+                        ivec2 size=textureSize(shadowRatio,0);
+                        vec4 h=texelFetch(shadowRatio,min(ivec2(puv*p.resolution.xy*0.5),size-ivec2(1)),0);
+                        float expected=length(world-p.prevEye.xyz);
+                        if(h.x>=0.0 && abs(h.y-expected)<0.02*expected+0.02)ratio=mix(h.x,ratio,0.15);
+                    }
+                }
+            }
+            imageStore(outputImage,outPixel,vec4(ratio,eyeDistance,0.0,0.0));
             return;
         }
         bool split=shadowMode==2u;

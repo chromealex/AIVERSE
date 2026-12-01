@@ -11,6 +11,8 @@
     "    uint4 dims;                 // nx,ny,nz,count\n" \
     "    uint4 limits;               // lightCount,csr refs,receiverCount,sampleCount\n" \
     "    uint4 control;              // BVH nodes, temporal seed, output width, reserved\n" \
+    "    float4x4 prevVP;            // Exact half-res shadows: the view of the previous ratio pass\n" \
+    "    float4 prevEye;             // its eye; w = 1 when its ratio is history for this one\n" \
     "};\n" \
     "constexpr sampler lumaDepthSampler(coord::normalized,filter::nearest,\n" \
     "                                    address::clamp_to_edge);\n" \

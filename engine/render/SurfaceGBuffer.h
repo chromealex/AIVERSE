@@ -129,7 +129,9 @@ inline bool injectModelGlsl(std::string& fs) {
     if (main == std::string::npos) return false;
     fs.insert(main + std::string(kGlslMainAnchor).size(), "\n    o_gbuffer = vec4(0.0);");
     return detail::insertBefore(fs, kSurfaceAnchor,
-        "if (!(m_uv1.y > 0.5 && m_uv1.y < 1.5)) o_gbuffer = aiverseGbufferEncode(n, rough, metallic);\n", main);
+        // VIVID materials (skin, eyes, hair: m_uv1.y > 1.5) take no screen-space reflection, like the forward
+        // model SSR (m_uv1.y < 0.5 only): roughness 1 in the G-buffer puts them past every SSR cutoff.
+        "if (!(m_uv1.y > 0.5 && m_uv1.y < 1.5)) o_gbuffer = aiverseGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough, metallic);\n", main);
 }
 
 // MSL fragment: fs_main returns AiverseGbufferOut; every `return X;` of its body becomes
@@ -166,7 +168,7 @@ inline bool injectModelMsl(std::string& msl) {
     const std::string marker = kSurfaceAnchor;
     const size_t local = rewritten.find(marker);
     if (local == std::string::npos) return false;
-    rewritten.insert(local, "if (!(m.uv1.y > 0.5 && m.uv1.y < 1.5)) aiverseGbuf_ = aiverseGbufferEncode(n, rough, metallic);\n");
+    rewritten.insert(local, "if (!(m.uv1.y > 0.5 && m.uv1.y < 1.5)) aiverseGbuf_ = aiverseGbufferEncode(n, m.uv1.y > 1.5 ? 1.0 : rough, metallic);\n");   // VIVID: no SSR (GLSL note)
     msl.replace(bodyOpen + 1, bodyClose - bodyOpen - 1, "\n    float4 aiverseGbuf_ = float4(0.0);" + rewritten);
     msl.replace(entry, std::string(kMslEntryAnchor).size(), "fragment AiverseGbufferOut fs_main(");
     msl.insert(entry, std::string("#define AIVERSE_SURFACE_GBUFFER 1\n") + kMslHelpers);

@@ -138,9 +138,13 @@
     "        if(!shadowRng)shadowRng=1u;\n" \
     "        const float eyeDistance=sqrt(v2);\n" \
     "        if(shadowMode==1u) {\n" \
-    "            // Stratified area-light points: the 4x4 blocks the full-resolution filter averages take 16\n" \
-    "            // consecutive R2 points (new ones each frame), so the average is an even 16-point estimate.\n" \
-    "            const uint stratum=(outPixel.x&3u)+4u*(outPixel.y&3u)+16u*(p.control.y&255u);\n" \
+    "            // Area-light points: an R2 sequence over frames, offset per pixel (white noise in space,\n" \
+    "            // even coverage in time), averaged by the reprojected history below and the full pass's filter.\n" \
+    "            uint pixelHash=(outPixel.x*73856093u)^(outPixel.y*19349663u)^0x9e3779b9u;\n" \
+    "            if(!pixelHash)pixelHash=1u;\n" \
+    "            const float3 offset=float3(float(nextRandom(pixelHash)),float(nextRandom(pixelHash)),\n" \
+    "                                       float(nextRandom(pixelHash)))*(1.0f/4294967296.0f);\n" \
+    "            const uint frame=p.control.y&1023u;\n" \
     "            float lit=0.0f,total=0.0f;\n" \
     "            for(uint j=0;j<count;++j) {\n" \
     "                const uint id=full?j:candidates[entry.first+j];\n" \
@@ -150,10 +154,23 @@
     "                const float w=importance(lumaPbrReflected(light,world,N,V,base,metallic,rough),1.0f);\n" \
     "                if(!(w>0.0f))continue;\n" \
     "                total+=w;\n" \
-    "                const float3 u=fract(lumaR2(stratum)+lumaR2(id*7u+3u));\n" \
+    "                const float3 u=fract(offset+lumaR2(frame+id*7u));\n" \
     "                if(lumaShadowVisibleAt(lumaShadowTargetU(light,world+N*.02f,u),world,N,triangles,nodes,p.control.x))lit+=w;\n" \
     "            }\n" \
-    "            output.write(float4(total>0.0f?lit/total:-1.0f,eyeDistance,0,0),outPixel);\n" \
+    "            float ratio=total>0.0f?lit/total:-1.0f;\n" \
+    "            if(ratio>=0.0f && p.prevEye.w>.5f) {   // reprojected history at the same surface point\n" \
+    "                const float4 c=p.prevVP*float4(world,1.0f);\n" \
+    "                if(c.w>1e-5f) {\n" \
+    "                    const float2 puv=c.xy/c.w*.5f+.5f;\n" \
+    "                    if(all(puv>float2(0)) && all(puv<float2(1))) {\n" \
+    "                        const uint2 size=uint2(shadowRatio.get_width(),shadowRatio.get_height());\n" \
+    "                        const float4 h=shadowRatio.read(min(uint2(puv*p.resolution.xy*.5f),size-1u));\n" \
+    "                        const float expected=length(world-p.prevEye.xyz);\n" \
+    "                        if(h.x>=0.0f && abs(h.y-expected)<.02f*expected+.02f)ratio=mix(h.x,ratio,.15f);\n" \
+    "                    }\n" \
+    "                }\n" \
+    "            }\n" \
+    "            output.write(float4(ratio,eyeDistance,0,0),outPixel);\n" \
     "            return;\n" \
     "        }\n" \
     "        const bool split=shadowMode==2u;\n" \

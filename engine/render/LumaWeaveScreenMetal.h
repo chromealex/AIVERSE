@@ -60,6 +60,8 @@ public:
         float4 resolution{};                // low W/H, scene W/H
         LumaGpuGridUniforms grid{};
         std::array<uint32_t,4> control{};    // nodes, seed, low W, reserved
+        mat4 prevVP{};                      // Exact half-res shadows: previous ratio pass view
+        float4 prevEye{};                   // its eye, w = history valid
     };
     struct DenoiseParams {
         ScreenParams current{};
@@ -67,8 +69,8 @@ public:
         float4 history{};                   // enabled, blend, normal dot, depth diff
         float4 spatial{};                   // depth diff, RGB clamp, camera cut, spare
     };
-    static_assert(sizeof(ScreenParams)==176);
-    static_assert(sizeof(DenoiseParams)==272);
+    static_assert(sizeof(ScreenParams)==256);
+    static_assert(sizeof(DenoiseParams)==352);
 
     struct SurfaceInputs {
         gfx::TextureHandle material{};      // RGB baseColor, A metallic
@@ -148,7 +150,7 @@ public:
         if(dev_) {
             for(auto b:{marker_,lightBuffer_,clusterBuffer_,indexBuffer_,triangleBuffer_,nodeBuffer_})
                 if(b.valid())dev_->destroyBuffer(b);
-            for(auto t:{raw_,filtered_[0],filtered_[1],normalDepth_[0],normalDepth_[1],ratio_})
+            for(auto t:{raw_,filtered_[0],filtered_[1],normalDepth_[0],normalDepth_[1],ratio_[0],ratio_[1]})
                 if(t.valid())dev_->destroyTexture(t);
             if(direct_.valid())dev_->destroyCompute(direct_);
             if(denoise_.valid())dev_->destroyCompute(denoise_);
@@ -158,7 +160,7 @@ public:
         dev_=nullptr;vulkan_=false;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
         lightBuffer_={};clusterBuffer_={};indexBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
-        raw_={};ratio_={};for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
+        raw_={};ratio_[0]=ratio_[1]={};ratioHistory_=false;for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
         sourcePacket_={};settings_={};worstCandidates_=worstShadowCasters_=0;
         sourcesReady_=geometryReady_=historyValid_=false;
         confirmedShaded_=pendingShaded_=false;
@@ -314,7 +316,7 @@ public:
         if(width_==w&&height_==h&&raw_.valid())return true;
         const size_t previousCount=size_t(raw_.valid())+
             size_t(filtered_[0].valid())+size_t(filtered_[1].valid())+
-            size_t(normalDepth_[0].valid())+size_t(normalDepth_[1].valid())+size_t(ratio_.valid());
+            size_t(normalDepth_[0].valid())+size_t(normalDepth_[1].valid())+size_t(ratio_[0].valid())+size_t(ratio_[1].valid());
         // If the old RHI has no GPU fence, fail closed at the bounded
         // quarantine limit rather than destroying images still sampled by
         // a prior HDR composite or growing VRAM without limit.
@@ -336,15 +338,18 @@ public:
         gfx::TextureDesc rd=d;
         rd.width=int((w+1u)/2u);rd.height=int((h+1u)/2u);rd.data=nullptr;
         rd.label="LumaWeave Exact half-resolution shadow ratio";
-        const auto ratio=dev_->createTexture(rd);
-        if(!ratio.valid()) {
+        const auto ratio=dev_->createTexture(rd),ratioOld=dev_->createTexture(rd);
+        if(!ratio.valid() || !ratioOld.valid()) {
             for(auto h:created)if(h.valid())dev_->destroyTexture(h);
+            if(ratio.valid())dev_->destroyTexture(ratio);
+            if(ratioOld.valid())dev_->destroyTexture(ratioOld);
             return false;
         }
         const uint64_t fence=lumaWeaveSubmittedFence(*dev_);
         retiredTextures_.retire(raw_,fence);
-        retiredTextures_.retire(ratio_,fence);
-        ratio_=ratio;
+        retiredTextures_.retire(ratio_[0],fence);
+        retiredTextures_.retire(ratio_[1],fence);
+        ratio_[0]=ratio;ratio_[1]=ratioOld;ratioIndex_=0;ratioHistory_=false;
         for(auto& t:filtered_)retiredTextures_.retire(t,fence);
         for(auto& t:normalDepth_)retiredTextures_.retire(t,fence);
         raw_=created[0];
@@ -396,7 +401,7 @@ public:
         if(historyValid_ && confirmedShaded_!=shaded)historyValid_=false;
         // limits.y is free in the screen kernels: the Exact shadow mode (0 per pixel, 1 ratio pass, 2 split).
         const bool splitShadows=exact && exactShadowDownsample_==2u && nodeCount_>0u &&
-                                worstShadowCasters_>0u && ratio_.valid() && (shaded || vulkan_);
+                                worstShadowCasters_>0u && ratio_[0].valid() && ratio_[1].valid() && (shaded || vulkan_);
         p.grid.limits[1]=splitShadows?2u:0u;
         auto encodeDirect=[&](const ScreenParams& params,gfx::TextureHandle out,gfx::TextureHandle ratioIn,
                               uint32_t count)->bool {
@@ -438,15 +443,25 @@ public:
             return encoded;
         };
         bool directEncoded=true;
-        if(splitShadows) {   // visibility of one pixel per 2x2 block first, into ratio_ (raw_ only as a bound input)
+        uint32_t ratioRead=ratioIndex_;
+        if(splitShadows) {
+            // Visibility of one pixel per 2x2 block, blended with the previous ratio pass reprojected
+            // (ping-pong; the previous one is bound where the full pass later reads the new one).
             ScreenParams half=p;
             const uint32_t hw=(width_+1u)/2u,hh=(height_+1u)/2u;
+            const uint32_t next=1u-ratioIndex_;
+            const bool history=ratioHistory_ && length(eye-ratioEye_)<=settings_.cameraCutMetres;
             half.grid.limits[1]=1u;
             half.grid.limits[2]=hw*hh;
             half.control[2]=hw;
-            directEncoded=encodeDirect(half,ratio_,raw_,hw*hh);
-        }
-        directEncoded=directEncoded && encodeDirect(p,raw_,ratio_.valid()?ratio_:raw_,uint32_t(pixels));
+            half.prevVP=ratioVP_;
+            half.prevEye={ratioEye_.x,ratioEye_.y,ratioEye_.z,history?1.f:0.f};
+            directEncoded=encodeDirect(half,ratio_[next],ratio_[ratioIndex_],hw*hh);
+            if(directEncoded) {
+                ratioIndex_=ratioRead=next;ratioHistory_=true;ratioVP_=currentVP;ratioEye_=eye;
+            } else ratioHistory_=false;
+        } else ratioHistory_=false;
+        directEncoded=directEncoded && encodeDirect(p,raw_,ratio_[ratioRead].valid()?ratio_[ratioRead]:raw_,uint32_t(pixels));
 
         if(!directEncoded) { queueFence(currentVP,eye,confirmedIndex_,false);return result; }
         DenoiseParams denoise;
@@ -641,7 +656,10 @@ private:
     bool vulkan_=false,queueOrdered_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
     gfx::TextureHandle raw_{},filtered_[2]{},normalDepth_[2]{};
-    gfx::TextureHandle ratio_{};          // half-resolution Exact shadow visibility (setExactShadowDownsample)
+    gfx::TextureHandle ratio_[2]{};       // half-resolution Exact shadow visibility, ping-pong (setExactShadowDownsample)
+    uint32_t ratioIndex_=0;               // the latest ratio pass output
+    bool ratioHistory_=false;
+    mat4 ratioVP_{};float3 ratioEye_{};
     uint32_t exactShadowDownsample_=1;
     gfx::BufferHandle marker_{},lightBuffer_{},clusterBuffer_{},
                       indexBuffer_{},triangleBuffer_{},nodeBuffer_{};
