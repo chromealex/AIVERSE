@@ -9,7 +9,7 @@ namespace aiverse::render {
 class Renderer3D;
 class LumaMixedCasterRoster;
 
-enum class LumaMixedSceneOwnerRoute { ModelDraw, Explicit, NonCaster };
+enum class LumaMixedSceneOwnerRoute { ModelDraw, Explicit, NonCaster, CheckedGeometry };
 struct LumaMixedSceneOwner {
     const void* identity=nullptr;
     LumaMixedSceneOwnerRoute route=LumaMixedSceneOwnerRoute::ModelDraw;
@@ -22,6 +22,13 @@ struct LumaMixedSceneOwner {
     // submit(), using appendCpuOwner/appendClusterOwner. No second draw/walk,
     // no beginDisjointOwner (the transaction already claimed this identity).
     std::function<bool(LumaMixedCasterRoster&)> append;
+    // Composite geometry owner: use the actual checked draw instead of
+    // submit(), exactly once, including on refusal. May claim disjoint
+    // child GeometryScenes; must never replay ordinary submission.
+    std::function<bool(Renderer3D&,GeometryClipmapRenderOriginCm,LumaMixedCasterRoster&)> submitChecked;
+    // Optional single authoritative cut-surface/volume cohort proof.
+    // Called at the same actual terrain suppression/publication barrier.
+    std::function<bool(uint64_t surfaceEpoch,uint64_t soilRevision)> surfaceGroupCurrent;
 };
 
 // Validate the complete shape before any raster submission. At most 64
@@ -38,16 +45,35 @@ inline bool lumaMixedSceneOwnerPlanValid(const void* world,const void* terrain,
         switch(o.route){
         case LumaMixedSceneOwnerRoute::ModelDraw:
         case LumaMixedSceneOwnerRoute::NonCaster:
-            if(o.append)return false;
+            if(o.append||o.submitChecked||o.surfaceGroupCurrent)return false;
             break;
         case LumaMixedSceneOwnerRoute::Explicit:
-            if(!o.append)return false;
+            if(!o.append||o.submitChecked||o.surfaceGroupCurrent)return false;
+            break;
+        case LumaMixedSceneOwnerRoute::CheckedGeometry:
+            if(o.append||!o.submitChecked)return false;
             break;
         default:return false;
         }
         for(std::size_t j=0;j<i;++j)if(owners[j].identity==o.identity)return false;
     }
     return true;
+}
+
+// A nonzero surface epoch cannot be certified by the legacy scope boolean
+// alone. Exactly one named checked geometry owner must prove that the real
+// cut terrain and volume cohort are current and disjoint. No duplicate rims.
+inline bool lumaMixedSceneSurfaceGroupCurrent(std::span<const LumaMixedSceneOwner> owners,
+        uint64_t epoch,uint64_t soil)noexcept{
+    try{
+        size_t count=0;
+        for(const auto& owner:owners)if(owner.surfaceGroupCurrent){
+            if(!epoch||owner.route!=LumaMixedSceneOwnerRoute::CheckedGeometry||
+               ++count!=1||!owner.current||!owner.current()||
+               !owner.surfaceGroupCurrent(epoch,soil))return false;
+        }
+        return count==(epoch?1u:0u);
+    }catch(...){return false;}
 }
 
 // The additional certificate covers all embedded providers in WorldScene

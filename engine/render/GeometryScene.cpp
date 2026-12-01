@@ -1161,7 +1161,7 @@ void GeometryScene::drawGroup(Renderer3D& r,int index){auto& g=groups_[size_t(in
     if(g.left>=0){drawGroup(r,g.left);drawGroup(r,g.right);return;}
     for(auto id:g.instances)drawInstance(r,instances_[id]);
 }
-void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r){
+void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r,const mat4* parent){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(!strataPortableRenderingEnabled_ ||
        !(strataStreamingIndexBudgetBytes_ || strataStreamingSceneBudgetBytes_) ||
@@ -1197,7 +1197,7 @@ void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r){
         // A temporary empty history has exactly cold-start semantics.
         const strata::PortableLodHistory cold{};
         if(!it->second->collectResidencyDemands(
-               instance.world,views,forceFinest,list,
+               parent?(*parent)*instance.world:instance.world,views,forceFinest,list,
                strataLodHysteresisFraction_>0.f
                    ? (history ? history:&cold):nullptr,
                strataLodHysteresisFraction_)){
@@ -1358,21 +1358,27 @@ struct GeometryScene::LumaMixedCapture {
 };
 
 bool GeometryScene::drawWithLumaMixedCasters(Renderer3D& r,LumaMixedCasterRoster& roster,
-                                            GeometryClipmapRenderOriginCm origin){
+                                            GeometryClipmapRenderOriginCm origin,const float3* translation){
     if(lumaCasterCapture_){
         roster.rejectOwner();
         throw std::logic_error("recursive GeometryScene caster capture");
     }
+    if(translation&&!translatedDrawSupported()){
+        // No honest translated fallback exists for world-baked HLOD/proxies.
+        // Placed callers must preflight their actual scene before submitting.
+        return roster.rejectOwner();
+    }
+    const auto submit=[&]{if(translation)drawTranslated(r,*translation);else draw(r);};
     if(!retainLumaCasterGeometry_||r.modelLodEnabled()||hlod_||geometryEnabled_||
        surfacesEnabled_||strataInsetPass_||instances_.size()>GiGpuBvh::kMaxPagedTriangles||
        !roster.beginDisjointOwner(this,r,origin)){
-        roster.rejectOwner();draw(r);return false;
+        roster.rejectOwner();submit();return false;
     }
     std::vector<GeometryClipmapLumaSceneCaster> staged;
     LumaMixedCapture capture(roster);
     lumaMixedCapture_=&capture;lumaCasterCapture_=&staged;
     lumaCasterLimit_=roster.remainingTriangles();lumaCasterComplete_=true;
-    try{draw(r);}catch(...){
+    try{submit();}catch(...){
         lumaMixedCapture_=nullptr;lumaCasterCapture_=nullptr;lumaCasterComplete_=false;
         roster.rejectOwner();throw;
     }
@@ -1425,7 +1431,15 @@ bool GeometryScene::drawWithLumaRigidCasters(Renderer3D& r,
     if(!complete)return false;
     out.insert(out.end(),staged.begin(),staged.end());return true;
 }
-void GeometryScene::draw(Renderer3D& r){
+void GeometryScene::draw(Renderer3D& r){drawInternal(r,nullptr);}
+void GeometryScene::drawTranslated(Renderer3D& r,float3 translation){
+    if(!translatedDrawSupported()||!std::isfinite(translation.x)||
+       !std::isfinite(translation.y)||!std::isfinite(translation.z))
+        throw std::invalid_argument("GeometryScene translated draw requires disjoint source placement");
+    const auto parent=mat4::translate(translation);
+    drawInternal(r,&parent);
+}
+void GeometryScene::drawInternal(Renderer3D& r,const mat4* parent){
     // STRATA triangle budget: steer the pixel-error threshold so the STRATA
     // triangles of a frame stay near the budget. Triangle count falls roughly
     // with the square of the threshold, so step by the square root of the
@@ -1459,9 +1473,9 @@ void GeometryScene::draw(Renderer3D& r){
         for(auto it=strataSharedAliases_.begin();it!=strataSharedAliases_.end();)
             it=it->second.lastFrame+240<strataDrawFrame_?strataSharedAliases_.erase(it):std::next(it);
     stats_.strataPortableSharedModels=uint32_t(strataSharedAliases_.size());
-    updateStrataStreamingBeforeDraw(r);
+    updateStrataStreamingBeforeDraw(r,parent);
     if(hlod_&&!groups_.empty())drawGroup(r,0);
-    else for(auto& i:instances_)drawInstance(r,i);
+    else for(auto& i:instances_)drawInstance(r,i,parent);
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     // Count both accepted and declined GPU temporal submissions. Rendering
     // uses no readback and does not depend on these diagnostic counters.
@@ -1544,7 +1558,7 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
         const auto metadata=strataGpuMetadata_->find(key,*instance.model);
         if(!metadata.valid())break;
         const mat4 selectedWorld=
-            instance.world*instance.model->bindWorld[0];
+            draw.world*instance.model->bindWorld[0];
         uint64_t globalTemporalNodes=0;
         for(const auto& primitive:staged->primitives)
             globalTemporalNodes+=primitive.geometry.nodes.size();
@@ -1763,8 +1777,8 @@ static uint64_t strataAliasSignature(const Model& alias){
     return h;
 }
 #endif
-void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
-    ModelDraw d;d.model=i.model;d.world=i.world;d.geometry=geometryEnabled_?i.policy:GeometryPolicy{};d.staticCache=cacheEnabled_?&i.cache:nullptr;d.layers=i.layers;
+void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* parent){
+    ModelDraw d;d.model=i.model;d.world=parent?(*parent)*i.world:i.world;d.geometry=geometryEnabled_?i.policy:GeometryPolicy{};d.staticCache=cacheEnabled_?&i.cache:nullptr;d.layers=i.layers;
     if(i.surfaceProxy&&surfacesEnabled_){
         const auto mn=i.min,mx=i.max;
         if(geometryErrorPixels(r.viewProj(),mn,mx,length(mx-mn),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())<=i.proxyPixels){
@@ -1819,7 +1833,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
             {
                 auto mix=[&](const void* p,size_t n){const auto* b=static_cast<const unsigned char*>(p);for(size_t k=0;k<n;++k){planKey^=b[k];planKey*=1099511628211ull;}};
                 for(const auto& v:views){mix(v.viewProjection.m,sizeof(v.viewProjection.m));mix(&v.width,sizeof v.width);mix(&v.height,sizeof v.height);mix(&v.errorThresholdPixels,sizeof v.errorThresholdPixels);const uint8_t z=v.clipDepthZeroToOne;mix(&z,1);}
-                mix(i.world.m,sizeof(i.world.m));
+                mix(d.world.m,sizeof(d.world.m));
                 const uint8_t f=forceFinest;mix(&f,1);
                 mix(&strataLodHysteresisFraction_,sizeof strataLodHysteresisFraction_);
             }
@@ -1864,7 +1878,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
             auto& compactSlot=strataCompactBuffers_[&i];
             if (!compactSlot) compactSlot=std::make_shared<strata::PortableCompactBuffer>();
             const uint64_t uploadsBefore=compactSlot->uploads, reusesBefore=compactSlot->reuses;
-            if (staged->second->prepareModel(i.world, views, forceFinest,
+            if (staged->second->prepareModel(d.world, views, forceFinest,
                     *slot, &error,history,strataLodHysteresisFraction_,
                     compactSlot.get(),captureStrata?&captured:nullptr)) {
                 stats_.strataCompactUploads+=compactSlot->uploads-uploadsBefore;
@@ -2072,15 +2086,16 @@ void GeometryScene::drawStrataDebug(Renderer3D& r,const Instance& i,
     else if(staged)route=strata::DebugRoute::LegacyFallback;
     if(route==strata::DebugRoute::Legacy && !o.includeLegacy)return;
     ++st.instances;
+    const auto translation=d.world.transformPoint({0,0,0})-i.world.transformPoint({0,0,0});
     if(o.instanceBounds && i.min.x<=i.max.x)
-        strata::emitDebugBox(sink,mat4::identity(),i.min,i.max,
+        strata::emitDebugBox(sink,mat4::translate(translation),i.min,i.max,
                              strata::debugRouteColor(route),o,st);
     // The GPU route has no CPU frontier (no readback): bounds only.
     if(!portable || !source->second->debugAsset())return;
     const auto geometry=strataDebugGeometry_.find(i.model);
     strata::emitSelectedClusters(sink,*source->second->debugAsset(),*i.model,
         geometry!=strataDebugGeometry_.end() ? geometry->second.get() : nullptr,
-        i.world,source->second->debugSelection(),o,st);
+        d.world,source->second->debugSelection(),o,st);
 #else
     (void)r;(void)i;(void)d;(void)gpuRoute;
 #endif

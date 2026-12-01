@@ -9,6 +9,7 @@
 #include "engine/render/LumaCheckedViewDemand.h"
 #include "engine/render/GiCpuAlphaVisibility.h"
 #include "engine/render/LumaCpuAlphaDrawCapture.h"
+#include "engine/render/TerraWeaveCavernsShardGpuHost.h"
 #include "engine/render/TerraWeaveHorizonModel.h"
 #include "engine/render/TerraWeaveHorizonWindPatch.h"
 #include "engine/render/TerraWeaveImpostorAtlas.h"
@@ -414,6 +415,22 @@ static void testAutomaticMixedRoster(bool vulkan){
     plan[0].append=[](LumaMixedCasterRoster&){return true;};AIVERSE_TEST_CHECK(validPlan());
     plan[0].route=LumaMixedSceneOwnerRoute::NonCaster;AIVERSE_TEST_CHECK(!validPlan());plan[0]=named;
     AIVERSE_TEST_CHECK(!lumaMixedSceneOwnersCurrent(plan,{}));
+    AIVERSE_TEST_CHECK(lumaMixedSceneSurfaceGroupCurrent(plan,0,9)&&
+                       !lumaMixedSceneSurfaceGroupCurrent(plan,7,9));
+    plan[0].route=LumaMixedSceneOwnerRoute::CheckedGeometry;
+    AIVERSE_TEST_CHECK(!validPlan());
+    plan[0].submitChecked=[](Renderer3D&,GeometryClipmapRenderOriginCm,LumaMixedCasterRoster&){return false;};
+    AIVERSE_TEST_CHECK(validPlan());
+    plan[0].surfaceGroupCurrent=[](uint64_t epoch,uint64_t soil){return epoch==7&&soil==9;};
+    AIVERSE_TEST_CHECK(validPlan()&&lumaMixedSceneSurfaceGroupCurrent(plan,7,9)&&
+                       !lumaMixedSceneSurfaceGroupCurrent(plan,8,9)&&
+                       !lumaMixedSceneSurfaceGroupCurrent(plan,7,10)&&
+                       !lumaMixedSceneSurfaceGroupCurrent(plan,0,9));
+    auto duplicateCohort=plan.front();duplicateCohort.identity=&geometryIdentity;
+    auto cohorts=plan;cohorts.push_back(duplicateCohort);
+    AIVERSE_TEST_CHECK(!lumaMixedSceneSurfaceGroupCurrent(cohorts,7,9));
+    proofCurrent=false;AIVERSE_TEST_CHECK(!lumaMixedSceneSurfaceGroupCurrent(plan,7,9));proofCurrent=true;
+    plan[0]=named;
     LumaMixedCasterRoster proofRoster(dev,{},42,8,1,false,8,&owner);
     AIVERSE_TEST_CHECK(proofRoster.setHostCurrent([&]{return lumaMixedSceneOwnersCurrent(plan,[]{return true;});}));
     AIVERSE_TEST_CHECK(proofRoster.appendDraw(d)&&proofRoster.seal(true));
@@ -722,7 +739,24 @@ static void testHorizonAndArborCasterSources(){
     releaseModel(dev,*impostor.model);
 }
 
+static void testCaveCheckedOwnerRetention(){
+    using namespace aiverse::terraweave::caverns;
+    CaveShardGpuHost shards;
+    AIVERSE_TEST_CHECK(!shards.lumaCasterGeometryRetained()&&!shards.lumaCasterSourcesCurrent());
+    shards.configureLumaCasterGeometry(true);
+    AIVERSE_TEST_CHECK(shards.lumaCasterGeometryRetained()&&shards.lumaCasterSourcesCurrent());
+    const auto rev=shards.lumaPresentationRevision();
+    CaveBatchChunk chunk;chunk.mesh.key={-1,0,2};
+    // Catalog-only registration cannot certify an actual resident GPU owner.
+    AIVERSE_TEST_CHECK(shards.registerCommittedSource(chunk)&&shards.lumaPresentationRevision()!=rev&&
+                       !shards.lumaCasterSourcesCurrent());
+    AIVERSE_TEST_CHECK(shards.forgetCommittedSource(chunk.mesh.key,chunk.revision)&&shards.lumaCasterSourcesCurrent());
+    const auto translation=CaveShardGpuHost::lumaRebase({1600,-3200,4800});
+    AIVERSE_TEST_CHECK(translation.x==-16.f&&translation.y==32.f&&translation.z==-48.f);
+}
+
 int main(){
+    testCaveCheckedOwnerRetention();
     testHorizonAndArborCasterSources();
     testGpuAlphaPacketPublication(false);
     testGpuAlphaPacketPublication(true);

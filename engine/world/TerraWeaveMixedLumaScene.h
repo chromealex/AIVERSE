@@ -74,9 +74,12 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     const bool checkedDemand=scope.opaqueSunAndLumaReceiversOnly&&
         scope.receiverPost==&post&&post.requireCheckedSurfaceView(scope.lumaOccluderRevision);
     const auto grassRevision=terrain.grassRenderer().lumaPresentationRevision();
+    const auto surfaceEpoch=terrain.surfaceEpoch(),soilRevision=terrain.soilRevision();
     const auto proof=[&]{
         return (!embedded.alphaVisibility||renderer.checkedTextureFreeVertexMotionAvailable())&&
                (!embedded.grass||terrain.grassRenderer().lumaPresentationRevision()==grassRevision)&&
+               terrain.surfaceEpoch()==surfaceEpoch&&terrain.soilRevision()==soilRevision&&
+               render::lumaMixedSceneSurfaceGroupCurrent(owners,surfaceEpoch,soilRevision)&&
                render::lumaMixedSceneOwnersCurrent(owners,remainingOwnersCurrent);
     };
     render::LumaMixedCasterRoster roster(device,origin,sceneToken,scope.lumaOccluderRevision,
@@ -123,6 +126,11 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         if(o.route==render::LumaMixedSceneOwnerRoute::ModelDraw){
             if(!roster.captureNamedModelDraws(o.identity,renderer,origin,submit))
                 roster.rejectOwner();
+        }else if(o.route==render::LumaMixedSceneOwnerRoute::CheckedGeometry){
+            // The checked path is the actual ordinary draw plus synchronous
+            // capture. False is admission refusal, not permission to redraw.
+            if(!roster.beginDisjointOwner(o.identity,renderer,origin))submit();
+            else if(!o.submitChecked(renderer,origin,roster))roster.rejectOwner();
         }else{
             const bool admitted=roster.beginDisjointOwner(o.identity,renderer,origin);
             submit(); // real exceptions propagate; never retry the raster

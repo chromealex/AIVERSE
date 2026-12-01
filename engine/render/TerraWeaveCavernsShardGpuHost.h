@@ -7,6 +7,7 @@
 #include "engine/render/TerraWeaveCavernsShardCatalog.h"
 #include "engine/render/TerraWeaveCavernsMixedLodShardBatch.h"
 #include "engine/render/TerraWeaveCavernsGpuUploadBudget.h"
+#include "engine/render/LumaMixedCasterRoster.h"
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -25,6 +26,24 @@ public:
     CaveShardGpuHost(const CaveShardGpuHost&)=delete;
     CaveShardGpuHost& operator=(const CaveShardGpuHost&)=delete;
 
+    // Freeze before the first source/stage. A retained native scene uses
+    // the same GeometryScene (including portable STRATA) for all passes.
+    void configureLumaCasterGeometry(bool enabled){
+        if(catalog_.size()||!owners_.empty()||!pending_.empty())
+            throw std::logic_error("Caverns Luma retention requires empty residency");
+        retainLumaCasterGeometry_=enabled;
+        ++presentationRevision_;
+    }
+    bool lumaCasterGeometryRetained()const noexcept{return retainLumaCasterGeometry_;}
+    uint64_t lumaPresentationRevision()const noexcept{return presentationRevision_;}
+    bool lumaCasterSourcesCurrent()const noexcept{
+        if(!retainLumaCasterGeometry_||!pending_.empty()||!externalSources_.empty())return false;
+        for(const auto& [key,owner]:owners_)
+            if(owner&&owner->activeRevision()&&
+               (owner->activeRevision()!=catalog_.lastShardRevision(key)||
+                !owner->translatedDrawSupported()))return false;
+        return true;
+    }
     // Stage38 optional GPU upload budget. Editor enables it for at most
     // one bounded whole-shard upload per frame. A game owner performing
     // atomic multi-shard staging should schedule its shards across frames
@@ -52,7 +71,14 @@ public:
     bool registerCommittedSource(const CaveBatchChunk& chunk){
         if(pending_.contains(caveShardFor(chunk.mesh.key,catalog_.config())))
             return false;
-        return catalog_.adopt(chunk);
+        const bool ok=catalog_.adopt(chunk);
+        if(ok){
+            // Bootstrap/external native meshes are not proof that THIS
+            // actual GPU owner contains them. Refuse mixed capture.
+            externalSources_.insert(chunk.mesh.key);
+            ++presentationRevision_;
+        }
+        return ok;
     }
 
     // Bookkeeping ONLY, called after a real owner-wide streaming retirement
@@ -60,7 +86,9 @@ public:
     // A staged shard must not be concurrently rewritten or forgotten.
     bool forgetCommittedSource(ChunkKey3 key,uint64_t revision) {
         if(pending_.contains(caveShardFor(key,catalog_.config())))return false;
-        return catalog_.erase(key,revision);
+        const bool ok=catalog_.erase(key,revision);
+        if(ok){externalSources_.erase(key);++presentationRevision_;}
+        return ok;
     }
 
     // All source edits must belong to ONE shard. They may be zero-geometry
@@ -215,6 +243,7 @@ public:
         if(!catalog_.adoptSnapshot(snap))
             throw std::logic_error("Caverns committed GPU shard not reflected in source catalog");
         pending_.erase(it);
+        ++presentationRevision_;
         return true;
     }
 
@@ -262,6 +291,7 @@ public:
                 throw std::logic_error(
                     "Caverns shard catalog failed after committed host barrier");
         for(auto key:shardKeys)pending_.erase(key);
+        ++presentationRevision_;
         return true;
     }
 
@@ -304,6 +334,32 @@ public:
             if(gpu)gpu->draw(renderer);
         }
     }
+    static render::float3 lumaRebase(render::GeometryClipmapRenderOriginCm origin)noexcept{
+        return {float(-double(origin.x)*.01),float(-double(origin.y)*.01),float(-double(origin.z)*.01)};
+    }
+    void drawTranslated(render::Renderer3D& renderer,render::GeometryClipmapRenderOriginCm origin){
+        if(!retainLumaCasterGeometry_)throw std::logic_error("Caverns translated draw requires retained sources");
+        const auto translation=lumaRebase(origin);
+        for(auto& [key,gpu]:owners_){(void)key;if(gpu)gpu->drawTranslated(renderer,translation);}
+    }
+    // Outer checked host has already claimed this shard collection identity.
+    // Each actual active GeometryScene claims its own disjoint child slot.
+    // Keep ordinary submissions exactly once, even after the first refusal.
+    bool drawWithLumaMixedCasters(render::Renderer3D& renderer,render::LumaMixedCasterRoster& roster,
+            render::GeometryClipmapRenderOriginCm origin){
+        if(!retainLumaCasterGeometry_){roster.rejectOwner();draw(renderer);return false;}
+        if(!lumaCasterSourcesCurrent()||!roster.ownerAppendReady(renderer,origin)){
+            roster.rejectOwner();drawTranslated(renderer,origin);return false;
+        }
+        const auto revision=presentationRevision_;
+        const auto translation=lumaRebase(origin);
+        for(auto& [key,gpu]:owners_){
+            (void)key;if(!gpu)continue;
+            if(roster.failed())gpu->drawTranslated(renderer,translation);
+            else if(!gpu->drawWithLumaMixedCasters(renderer,roster,origin,translation))roster.rejectOwner();
+        }
+        return !roster.failed()&&revision==presentationRevision_&&lumaCasterSourcesCurrent();
+    }
     // Use only after a real GPU idle proof, not per brush dab.
     // Keep owners on failed retirement rather than destruct them.
     bool collectAfterGpuIdle(gfx::Device& device){
@@ -321,6 +377,7 @@ public:
         }
         pending_.clear();
         owners_.clear();
+        ++presentationRevision_;
         return true;
     }
     CaveGeometrySwapOwner::MemoryStats memoryStats()const noexcept {
@@ -381,6 +438,7 @@ private:
         // select=all can override instance flags in GeometryScene; disable
         // STRATA for the entire shard containing any exact rim source.
         for(const auto& chunk:snapshot.chunks)if(chunk.preserveExactSurface){spec.enableStrata=false;break;}
+        spec.retainLumaCasterGeometry=retainLumaCasterGeometry_;
         auto prepared=prepareFullCaveShardPresentation(snapshot,spec,&visual);
         size_t retained=0;
         for(const auto& [key,owner]:owners_){
@@ -416,6 +474,9 @@ private:
     std::map<ChunkKey3,CaveRebuildRequest,KeyLess> lastLodRebuilds_;
     bool lastLodSourceConflict_=false;
     CaveShardCatalog catalog_;
+    bool retainLumaCasterGeometry_=false;
+    uint64_t presentationRevision_=1;
+    std::set<ChunkKey3,KeyLess> externalSources_;
     std::optional<CaveGpuUploadBudget> uploadBudget_;
     std::map<CaveShardKey,std::unique_ptr<CaveGeometrySwapOwner>,CaveShardLess> owners_;
     std::map<CaveShardKey,CaveShardSnapshot,CaveShardLess> pending_;

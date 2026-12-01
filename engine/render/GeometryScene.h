@@ -179,6 +179,12 @@ public:
     // retirement queues, releasing stages only after GPU completion proof.
     bool collectRetired(gfx::Device& dev);
     void draw(Renderer3D& renderer);
+    // Translation-only placement for disjoint non-HLOD scene owners.
+    // The same transform reaches streaming, STRATA selection and raster.
+    bool translatedDrawSupported()const noexcept{
+        return !hlod_&&!geometryEnabled_&&!surfacesEnabled_&&!cacheEnabled_;
+    }
+    void drawTranslated(Renderer3D& renderer,float3 translation);
     // Registers the normal draw EXACTLY once and optionally appends the
     // complete ordinary rigid / portable STRATA caster roster for this view.
     // False means roster refused (draw was still registered); never retry
@@ -190,7 +196,8 @@ public:
     // Always calls draw() once; false invalidates the roster, not the draw.
     // The host keeps this scene and all sources alive through publication.
     bool drawWithLumaMixedCasters(Renderer3D& renderer,LumaMixedCasterRoster& roster,
-                                  GeometryClipmapRenderOriginCm origin);
+                                  GeometryClipmapRenderOriginCm origin,
+                                  const float3* translation=nullptr);
     // Exact rigid sources with a moving parent (planet body/view frame).
     // No HLOD, STRATA, static world-cache or surface proxy substitution.
     void drawExactPlaced(Renderer3D& renderer,const mat4& parent);
@@ -470,10 +477,11 @@ private:
     };
     int buildGroup(gfx::Device& dev, std::vector<size_t> ids);
     void drawGroup(Renderer3D& renderer,int group);
-    void drawInstance(Renderer3D& renderer,const Instance& instance);
+    void drawInternal(Renderer3D& renderer,const mat4* parent);
+    void drawInstance(Renderer3D& renderer,const Instance& instance,const mat4* parent=nullptr);
     bool tryStrataVulkanGpuDraw(Renderer3D& renderer,
                                 const Instance& instance,ModelDraw& draw);
-    void updateStrataStreamingBeforeDraw(Renderer3D& renderer);
+    void updateStrataStreamingBeforeDraw(Renderer3D& renderer,const mat4* parent);
     void drawStrataDebug(Renderer3D& renderer,const Instance& instance,
                          const ModelDraw& draw,bool gpuRoute);
     std::unique_ptr<Model> makeProxy(const std::vector<size_t>& ids,float& error);
