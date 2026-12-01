@@ -2606,3 +2606,10 @@ Use the existing Model upload owner's explicit retained height generation, not o
 Stage 6c7k12c: staged ALR2 native relief packet with exact retained R/RG bytes, shared per-source descriptors and sorted/fixed mixed BVH tails; intentionally distinct nonpublishable candidate type pending Metal/Vulkan consumers.
 
 Use staged ALR2 candidates only with current uploaded-height receipts. Keep alpha/grain sidecar offsets intact and share one raw height descriptor per source; verify fixed procedural prefix bytes and leave GPU-only reservations opaque. Do not feed ALR2 to an ALPH uploader or shader. Native consumers, admission and acceptance remain separate work. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12d — explicit Metal ALR2 ray visibility
+
+Stage 6c7k12d: explicit Metal ALR2 sorted CPU caster publication, shared bounded continuous/composite ray traversal and checked PBR permutation; fixed GPU-refit/Vulkan/live ModelDraw still pending.
+
+Use the explicit checked post/producer API only with complete CPU-sorted caster coverage and current uploaded height receipts. Keep ALPH and ALR2 pipelines distinct, reuse existing paged slots, and reject stale/unsupported views. Bounded height and anchored grain traces preserve base/substrate on incomplete searches. Native fixture authored but not executed; no Vulkan/fixed-refit or automatic host/production activation. Full build/CTest/catalog/native GPU NOT RUN.

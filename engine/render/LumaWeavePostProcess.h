@@ -270,6 +270,19 @@ public:
         geometryPublished_=true;checkedGeometry_=next;return true;
     }
 
+    // Explicit Metal sorted ALR2. Declare checked-only demand even on
+    // refusal so an older ordinary/ALPH packet cannot light this view.
+    // The host still certifies the complete scene/receiver roster.
+    bool publishFreshCheckedReliefGeometry(const GiCpuAlphaVisibility& snapshot,
+            std::span<const LumaGpuReliefBinding> bindings,uint64_t revision,uint64_t sceneToken){
+        if(!sceneToken||sceneToken_!=sceneToken||!requireCheckedSurfaceView(revision)||
+           !canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setReliefGeometry(snapshot,bindings,revision,sceneToken))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
+    }
+
     // Only the explicit checked receiver route may publish GPU-authored
     // geometry. The producer owns the inactive destination and encoders.
     bool publishFreshCheckedGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,

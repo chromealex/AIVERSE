@@ -2,6 +2,7 @@
 // C++ buffer layouts live in GiGpuBvh.h. This literal is intentionally expanded
 // in both compute shaders; do NOT maintain two independent intersection copies.
 #pragma once
+#include "GiGpuBvhMetalReliefShader.h"
 #define AIVERSE_MSL_GI_BVH_RAYQUERY \
     "\n" \
     "struct Tri {\n" \
@@ -122,6 +123,7 @@
     "    float corrected=baseHit-best*cell;\n" \
     "    return corrected>0.001f&&corrected<=baseHit?corrected:baseHit;\n" \
     "}\n" \
+    AIVERSE_MSL_GI_BVH_RELIEF \
     "static bool alphaAccept(device const Node* nodes,uint nodeCount,uint triangle,float u,float v,float hit,float limit,float2 cone,\n" \
     "                      float3 e1,float3 e2,float3 direction) {\n" \
     "    uint4 header=nodes[nodeCount].meta;\n" \
@@ -129,6 +131,9 @@
     "    uint at=triangle*12u;\n" \
     "    uint image=alphaWord(nodes,nodeCount,at);\n" \
     "    if(image==0xffffffffu||image==0xfffffffeu)return true;\n" \
+    "#if defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
+    "    if(image==0xfffffffdu)return true;\n" \
+    "#endif\n" \
     "    if(image>=header.z)return false;\n" \
     "    uint desc=header.y*12u+image*4u;\n" \
     "    uint levels=alphaWord(nodes,nodeCount,desc),count=alphaWord(nodes,nodeCount,desc+1u),flags=alphaWord(nodes,nodeCount,desc+2u);\n" \
@@ -211,6 +216,11 @@
     "                if(d>0.001f && d<hit.distance+padding) {\n" \
     "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
     "                    if(!alphaAccept(nodes,nodeCount,j,u,v,d,limit,cone,e1,e2,direction))continue;\n" \
+    "#if defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
+    "                    if(alphaWord(nodes,nodeCount,j*12u)==0xfffffffdu)\n" \
+    "                        d=lumaReliefDistance(nodes,nodeCount,j,u,v,d,limit,cone,e1,e2,direction);\n" \
+    "                    else\n" \
+    "#endif\n" \
     "                    if(padding>0.0f)d=lumaGrainDistance(nodes,nodeCount,j,u,v,d,limit,cone,e1,e2,direction);\n" \
     "#endif\n" \
     "                    if(!(d>0.001f&&d<hit.distance))continue;\n" \

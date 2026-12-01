@@ -6,6 +6,7 @@
 #include "GiGpuBvhValidator.h"
 #include "GiGpuSparsePatch.h"
 #include "LumaGpuAlphaPacket.h"
+#include "LumaGpuReliefPacket.h"
 #include "../gfx/Gfx.h"
 #include <array>
 #include <cstring>
@@ -52,6 +53,19 @@ public:
         }catch(const std::exception&){return false;}
     }
 private:
+    // Only the same-view producer may upload ALR2, after preparing its
+    // matching Metal pipeline and rechecking the live source receipts.
+    friend class LumaWeaveScreenMetal;
+    bool publishRelief(gfx::Device& dev,LumaGpuReliefPacket&& relief){
+        if(dev.info().backend!=gfx::Backend::Metal||relief.nodes_.empty()||
+           relief.nodes_[0].meta[0]!=LumaGpuReliefPacket::kMagic||
+           relief.bvh_.triangles.empty()||relief.bvh_.nodes.empty())return false;
+        try{
+            GiGpuBvh physical=std::move(relief.bvh_);
+            physical.nodes.insert(physical.nodes.end(),relief.nodes_.begin(),relief.nodes_.end());
+            return publishPhysical(dev,physical);
+        }catch(const std::exception&){return false;}
+    }
     bool publishPhysical(gfx::Device& dev,const GiGpuBvh& bvh){
         const auto fence=dev.gpuSubmissionFence();
         if((device_&&device_!=&dev)||!fence||!dev.gpuHealthy()||

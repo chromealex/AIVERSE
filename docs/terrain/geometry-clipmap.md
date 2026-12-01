@@ -2084,3 +2084,10 @@ The existing Model upload owner optionally retains compact level-zero R/RG chann
 Stage 6c7k12c: staged ALR2 native relief packet with exact retained R/RG bytes, shared per-source descriptors and sorted/fixed mixed BVH tails; intentionally distinct nonpublishable candidate type pending Metal/Vulkan consumers.
 
 ALR2 reuses existing alpha/grain sidecar serialization, node/triangle layouts and relative word offsets, with a new relief tag and 16-word shared source descriptor. The descriptor references actual retained level-zero R/RG bytes and records physical scale, total bound, trace mode and canonical grain parameters. Both sorted and fixed GPU-refit candidate layouts are built; GPU-only suffix remains opaque. Live receipt and exact decoded tile checks precede packing, with combined procedural and byte budgets. Different magic and C++ candidate types explicitly prevent publication by legacy ALPH consumers. No GPU dispatch or shader compatibility claim. Build/CTest/catalog/native GPU NOT RUN; production gate remains off.
+
+
+## Stage 6c7k12d — explicit Metal ALR2 ray visibility
+
+Stage 6c7k12d: explicit Metal ALR2 sorted CPU caster publication, shared bounded continuous/composite ray traversal and checked PBR permutation; fixed GPU-refit/Vulkan/live ModelDraw still pending.
+
+The shared Metal BVH gains a dedicated ALR2 branch using packed native R/RG heights, the existing ray-cone/metric chart policy, bounded periodic bilinear quadratic cell tracing and anchored grain union. The original ALPH consumer remains distinct. The same-view CPU sorted ALR2 producer rechecks uploaded material receipts, compiles its own PBR variant, uses the existing transactional paged buffers, and declares checked-only view demand; no ordinary fallback or history substitution. Old receiver bias and base-footprint limits remain. Vulkan, fixed GPU refit and automatic live terrain/ModelDraw admission remain excluded. Recording and real Metal ray/compile fixtures authored, full build/CTest/catalog/native GPU NOT RUN; production gate remains off.

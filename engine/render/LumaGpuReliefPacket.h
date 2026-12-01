@@ -1,7 +1,7 @@
 // Staged ALR2 wire format for native continuous/composite MACRO visibility.
-// NOT an admitted GPU publication: no uploader accepts this candidate type.
-// Keep the original ALPH packet and shaders unchanged until both backend
-// consumers understand ALR2. Original GiGpuBvhTri/Node ABI is unchanged.
+// Sorted ALR2 has an explicit Metal checked consumer; the fixed-refit
+// candidate and Vulkan path remain staged only. ALPH stays separate.
+// Original GiGpuBvhTri/Node ABI is unchanged.
 #pragma once
 #include "LumaGpuAlphaPacket.h"
 #include "MacroUploadedRelief.h"
@@ -131,6 +131,7 @@ public:
         return !nodes_.empty()&&index<nodes_[0].meta[3]?nodes_[1+index/4].meta[index%4]:0u;
     }
 private:
+    friend class LumaWeavePagedGeometryUpload;
     LumaGpuReliefPacket()=default;
     struct PackedTail {
         std::vector<GiGpuBvhNode> nodes;

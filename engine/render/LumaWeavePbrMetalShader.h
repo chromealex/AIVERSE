@@ -81,7 +81,11 @@
     "    }\n" \
     "#endif\n" \
     "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "#if defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
+    "    if(p.control.x==0u||nodes[p.control.x].meta.x!=0x414c5232u){\n" \
+    "#else\n" \
     "    if(p.control.x==0u||nodes[p.control.x].meta.x!=0x414c5048u){\n" \
+    "#endif\n" \
     "        output.write(float4(0),pixel);return;\n" \
     "    }\n" \
     "#endif\n" \
@@ -232,4 +236,9 @@
 
 #define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS \
     "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
+
+// Distinct ALR2 consumer. No Vulkan or GPU-refit route in this stage.
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF \
+    "\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n" \
     AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA

@@ -36,7 +36,8 @@ struct VisibilityDevice:FakeDevice {
         out=i->second;return true;
     }
     std::map<uint32_t,gfx::TextureInfo> textureSpecs;
-    bool acceptExplicitAlphaMip=false,failTextureCreation=false;
+    bool acceptExplicitAlphaMip=false,failTextureCreation=false,failReliefPipeline=false;
+    size_t reliefPipelineCreates=0;
     std::vector<uint8_t> lastRgbaBase;
     std::vector<uint8_t> lastAlphaMip;
     bool updateTextureRegion(gfx::TextureHandle h,const gfx::TextureUploadDesc& d)override{
@@ -61,6 +62,13 @@ struct VisibilityDevice:FakeDevice {
     }
     bool supports(gfx::PixelFormat f)const override{return f==gfx::PixelFormat::RGBA16F||FakeDevice::supports(f);}
     gfx::ShaderHandle createShader(const gfx::ShaderDesc&)override{return {next++};}
+    gfx::ComputeHandle createCompute(const gfx::ComputeDesc& d)override{
+        if(d.msl&&std::string_view(d.msl).find("#define LUMAWEAVE_RELIEF_VISIBILITY 1")!=std::string_view::npos){
+            ++reliefPipelineCreates;
+            if(failReliefPipeline)return {};
+        }
+        return FakeDevice::createCompute(d);
+    }
     bool vkPose=false,refuseGeometryRead=false;
     uint32_t geometryReads=0,statusCopies=0;
     bool supportsBufferPushConstantCompute(uint32_t n)const override{return vkPose&&n<=6;}
@@ -997,6 +1005,35 @@ static void testUploadedMacroHeightGeneration(){
     AIVERSE_TEST_CHECK(packet&&packet->triangleCount()==tris.size()&&packet->heightBytes()==4&&
         packet->nodes()[0].meta[0]==Packet::kMagic&&packet->nodes()[0].meta[2]==1&&
         std::abs(packet->nodes()[0].lo.x-.16f)<1e-6f);
+    // Real producer route with recording RHI: backend refusal, pipeline
+    // refusal and checked transfer rollback. This is not shader execution.
+    dev.computeEnabled=true;
+    LumaWeaveScreenMetal producer;
+    AIVERSE_TEST_CHECK(producer.initialize(dev)&&producer.setGeometry(GiGpuBvh::fromPackedTriangles(tris),1));
+    dev.failReliefPipeline=true;
+    AIVERSE_TEST_CHECK(!producer.setReliefGeometry(*snapshot,bindings,2,42)&&producer.geometryRevision()==1&&
+        !producer.reliefGeometryActive());
+    dev.failReliefPipeline=false;
+    AIVERSE_TEST_CHECK(producer.setReliefGeometry(*snapshot,bindings,2,42)&&producer.reliefGeometryActive()&&
+        producer.alphaGeometryActive()&&producer.pagedGeometryActive()&&!producer.gpuCasterGeometryActive()&&
+        producer.geometryCurrentForScene(42)&&!producer.geometryCurrentForScene(43)&&dev.reliefPipelineCreates==2);
+    const auto writes=dev.writes;
+    auto modifiedCoverage=coverage;modifiedCoverage[1].cutoff=.75f;
+    const auto modified=GiCpuAlphaVisibility::buildShared(tris,modifiedCoverage,images,{receipt->source});
+    AIVERSE_TEST_CHECK(modified);
+    dev.failAfter=1;
+    AIVERSE_TEST_CHECK(!producer.setReliefGeometry(*modified,bindings,3,42)&&dev.writes==writes+1&&
+        producer.geometryRevision()==2&&producer.reliefGeometryActive());
+    dev.failAfter=-1;
+    ++dev.serial;AIVERSE_TEST_CHECK(!producer.geometryCurrentForScene(42));
+    const auto opaque=GiCpuAlphaVisibility::build(tris,std::vector<GiCpuAlphaTriangle>(tris.size()),{});
+    AIVERSE_TEST_CHECK(opaque&&producer.setAlphaGeometry(*opaque,4,43)&&producer.alphaGeometryActive()&&
+        !producer.reliefGeometryActive()&&producer.geometryCurrentForScene(43));
+    AIVERSE_TEST_CHECK(producer.setGeometry(GiGpuBvh::fromPackedTriangles(tris),5)&&
+        !producer.alphaGeometryActive()&&!producer.reliefGeometryActive()&&producer.shutdown());
+    VisibilityDevice vk;vk.info_.backend=gfx::Backend::Vulkan;vk.computeEnabled=true;
+    LumaWeaveScreenMetal vkProducer;AIVERSE_TEST_CHECK(vkProducer.initialize(vk)&&
+        !vkProducer.setReliefGeometry(*snapshot,bindings,1,42)&&vk.reliefPipelineCreates==0&&vkProducer.shutdown());
     uint32_t descriptor=0;size_t reliefRows=0,alphaRows=0,grainRows=0;
     for(size_t i=0;i<packet->triangleCount();++i){
         const auto tag=packet->payloadWord(i*12u);
