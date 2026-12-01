@@ -49,7 +49,7 @@ struct Capture {
     gfx::TextureReadbackResult hdr,display,receivers,receiverHistory,receiverColor;
     std::vector<uint8_t> depth;
     std::vector<macro::TemporalReceiverSource> receiverSources;
-    bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false;
+    bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false,receiverMrtEncoded=false;
     bool receiverHistoryStored=false,receiverHistoryUsed=false,receiverHistoryReady=false,receiverColorReady=false;
     uint32_t receiverMatchedSources=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
@@ -154,6 +154,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.macroHistoryRejected=prisma.stats().macroTemporalHistoryRejected;
     c.macroRigidMotionUsed=prisma.stats().macroRigidMotionUsed;
     c.receiverReplayEncoded=prisma.stats().macroReceiverReplayEncoded;
+    c.receiverMrtEncoded=prisma.stats().macroReceiverMrtEncoded;
     c.receiverHistoryStored=prisma.stats().macroReceiverHistoryStored;
     c.receiverHistoryUsed=prisma.stats().macroReceiverHistoryUsed;
     c.receiverMatchedSources=prisma.stats().macroReceiverMatchedSources;
@@ -701,6 +702,9 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","1");
         const char* oldR=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
         const bool hadR=oldR!=nullptr;const std::string savedR=oldR?oldR:"";
+        const char* oldMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+        const bool hadMrt=oldMrt!=nullptr;const std::string savedMrt=oldMrt?oldMrt:"";
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
         constexpr uint64_t viewA=917,viewB=918,viewMixed=919;
         auto moved=mat4::identity();moved.at(0,3)=.0001f;
@@ -750,14 +754,21 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 false,0,label,folder,false,true,first,true,true,&other,&off);
         };
         const auto verifyReceivers=[&](const Capture& c){
-            require(c.receiverReplayEncoded&&c.receiversRequested&&c.receiverSources.size()==2&&
+            require(c.receiverReplayEncoded!=c.receiverMrtEncoded&&c.receiversRequested&&c.receiverSources.size()==2&&
                 macro::validTemporalReceiverTable(c.receiverSources),"complete current native receiver publication");
-            require(c.receivers.success()&&c.receivers.format==gfx::PixelFormat::RGBA32F&&
-                c.receivers.width==c.w&&c.receivers.height==c.h&&c.receivers.pixels.size()==16*c.pixels(),
-                "native FP32 receiver bytes");
+            const size_t stride=c.receiverMrtEncoded?8u:16u;
+            require(c.receivers.success()&&c.receivers.format==(c.receiverMrtEncoded?
+                    gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F)&&
+                c.receivers.width==c.w&&c.receivers.height==c.h&&c.receivers.pixels.size()==stride*c.pixels(),
+                "native raw/compact receiver bytes");
             size_t macroPixels=0,ordinaryPixels=0;
             for(size_t p=0;p<c.pixels();++p){
-                float4 value{};std::memcpy(&value,c.receivers.pixels.data()+16*p,16);
+                float4 value{};
+                const auto* bytes=c.receivers.pixels.data()+stride*p;
+                if(c.receiverMrtEncoded){
+                    const float4 packedMeta{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    require(macro::unpackTemporalReceiverHistory(packedMeta,value),"compact native MRT receiver decode");
+                }else std::memcpy(&value,bytes,16);
                 const auto* s=macro::decodeTemporalReceiver(value,c.depthAt(p),c.receiverSources);
                 require(s!=nullptr,"receiver metadata agrees with actual covered depth");
                 if(s->key.entity==913){require(s->mode>=2,"analytical receiver route");++macroPixels;}
@@ -848,12 +859,43 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             !quota.receiverHistoryStored,"receiver quota rejects before opaque replay");
         prisma.retireView(quotaView);
         std::puts("[macro-materials] PASS compact receiver D32 bits, rigid replay bypass and quota preflight");
+        // Same real scene, source poses and material states. Native MRT
+        // must replace the original opaque direct draws, not replay them.
+        constexpr uint64_t mrtView=924;
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+        const auto mrtSeed=receiverCapture("receivers_mrt_seed",left,right,packed,mrtView);
+        const auto mrtMove=receiverCapture("receivers_mrt_move",movedLeft,movedRight,packed,mrtView);
+        verifyReceivers(mrtSeed);verifyReceivers(mrtMove);
+        require(mrtSeed.receiverMrtEncoded&&mrtMove.receiverMrtEncoded&&
+                !mrtSeed.receiverReplayEncoded&&!mrtMove.receiverReplayEncoded&&
+                mrtSeed.receiverHistoryStored&&!mrtSeed.receiverHistoryUsed&&
+                mrtMove.receiverHistoryUsed&&mrtMove.receiverMatchedSources==2,
+            "actual native MRT replaces replay and keeps receiver history");
+        const auto seedParity=compareZoomReference(first,mrtSeed);
+        const auto moveParity=compareZoomReference(second,mrtMove);
+        verifyStored(mrtSeed);verifyStored(mrtMove);
+        // Instancing-enabled scenes deliberately retain the proven replay
+        // route. Changing the current buffer format must not stale history.
+        renderer.setModelInstancingEnabled(true);
+        const auto replayFallback=receiverCapture("receivers_mrt_fallback",movedLeft,movedRight,packed,mrtView);
+        renderer.setModelInstancingEnabled(false);
+        verifyReceivers(replayFallback);
+        require(replayFallback.receiverReplayEncoded&&!replayFallback.receiverMrtEncoded&&
+                replayFallback.receiverHistoryUsed&&replayFallback.receiverMatchedSources==2,
+            "unsupported native batching route retains replay/history");
+        (void)compareZoomReference(second,replayFallback);
+        std::printf("[macro-materials] native MRT parity hdrMax=%g depthUlps=%u\n",
+            double(std::max(seedParity.hdrMax,moveParity.hdrMax)),std::max(seedParity.depthUlps,moveParity.depthUlps));
+        prisma.retireView(mrtView);
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+        std::puts("[macro-materials] PASS native receiver MRT colour depth parity, mixed motion and replay fallback");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
         const auto disabled=receiverCapture("receivers_disabled",left,right,packed,receiverView);
         require(!disabled.receiversRequested&&!disabled.receiverReplayEncoded&&!disabled.receiverHistoryStored&&
             !prisma.macroReceiverHistoryForDiagnostics(receiverView).valid(),"no stale metadata after opt-out");
         setEnv("AIVERSE_PRISMA_JITTER","1");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS",hadR?savedR.c_str():nullptr);
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT",hadMrt?savedMrt.c_str():nullptr);
         prisma.retireView(receiverView);
         std::puts("[macro-materials] PASS receiver-aware temporal motion, local material rejection and history lifetime");
         std::puts("[macro-materials] PASS native receiver identity, depth agreement, stable source lookup and opt-out");

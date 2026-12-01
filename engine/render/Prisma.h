@@ -61,7 +61,8 @@ struct PrismaStats {
     // CPU-side admission of the canonical history, not GPU accepted pixels.
     bool macroTemporalHistoryEligible=false,macroTemporalHistoryRejected=false;
     bool macroRigidMotionUsed=false; // depth-based previous object projection encoded with history
-    bool macroReceiverReplayEncoded=false; // borrowed current-frame metadata, NOT validated pixel history
+    bool macroReceiverReplayEncoded=false; // separate native-centre raster replay
+    bool macroReceiverMrtEncoded=false; // actual main opaque colour+metadata draw sequence
     uint32_t macroReceiverSources=0;
     bool macroReceiverHistoryStored=false,macroReceiverHistoryUsed=false;
     uint32_t macroReceiverMatchedSources=0; // mapped CPU sources, not accepted pixels
@@ -578,6 +579,7 @@ public:
     macro::ScreenTileHistory* macroTileHistory() override;
     bool wantsMacroReceiverReplay() const override;
     macro::TemporalReceiverTargets macroReceiverReplayTargets(int w,int h,gfx::TextureHandle nativeDepth) override;
+    macro::TemporalReceiverTargets macroReceiverNativeTargets(int w,int h,gfx::TextureHandle nativeDepth) override;
     // Borrowed diagnostic handles, valid only until the next render/retire
     // of this view. The caller must not write, retain or destroy them.
     gfx::TextureHandle macroReceiverHistoryForDiagnostics(uint64_t id) const;
@@ -668,7 +670,7 @@ private:
     gfx::TextureHandle imageTexture(const std::string& path);
     bool smaaTextures();
 
-    Target& target(Sized& s, int role, int w, int h);
+    Target& target(Sized& s, int role, int w, int h,bool compactReceiver=false);
     gfx::TextureHandle depthFor(Sized& s, int w, int h, bool scratch = false);
     Sized& sized(int w, int h);
     void destroySized(Sized& s);

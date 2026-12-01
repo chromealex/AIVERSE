@@ -921,12 +921,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : "model + surface G-buffer";
         }
         if(tileReplay){
-            // Homogeneous FP32 scratch MRT keeps exact owner words on
-            // both backends; scene colour remains FP16.
-            pd.colorFormat=gfx::PixelFormat::RGBA32F;
+            // Native colour + compact receiver use homogeneous FP16.
+            // Legacy scratch tile passes retain exact FP32 metadata.
+            const bool receiver=tilePhase==macro::TileModelPass::NativeReceiver;
+            pd.colorFormat=receiver?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F;
             pd.colorAttachmentCount=tilePhase==macro::TileModelPass::NativeCentre?1:2;
-            pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
-            pd.label="MACRO tile model";
+            pd.additionalColorFormats[0]=pd.colorFormat;
+            pd.label=receiver?"MACRO native receiver MRT":"MACRO tile model";
         }
         if (warmingPipelines_) {
             auto job=dev_->createPipelineAsync(pd);
@@ -2331,6 +2332,145 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
     return dev_->gpuHealthy();
 }
 
+bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
+        macro::TemporalReceiverSource& source) const {
+    if(!macro::validSelectedOpaqueCommand(cmd)||cmd.kind==macro::SelectedOpaqueKind::Mesh||
+       cmd.gpuSelected()||cmd.instancePalette||!canBindMacroTileModel(cmd))return false;
+    const auto& it=modelItems_[cmd.sourceSlot];
+    if(!it.inView||!it.motionPersistentId||it.motionNodeIndex<0||it.outline.w!=0.f||
+       it.dissolve>0.f||it.mat->alpha!=AlphaMode::Opaque||
+       !macro::rigidTemporalTransform(it.world))return false;
+    source.key={it.motionPersistentId,uint64_t(reinterpret_cast<uintptr_t>(it.model)),
+        uint32_t(it.motionNodeIndex),it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount};
+    source.owner=cmd.owner;source.mode=cmd.macroMode;source.world=it.world;
+    macro::TemporalMemberHash revision;
+    revision.add(it.model->geometryRevision);revision.add(it.model->materialRevision);
+    revision.add(cmd.vertex.id);revision.add(cmd.index.id);
+    revision.add(cmd.cpu.firstIndex);revision.add(cmd.cpu.indexCount);
+    revision.add(uint64_t(int64_t(cmd.cpu.baseVertex)));
+    revision.add(gpuMaterialStateHash(*it.model,*it.mat));
+    revision.add(it.flags);revision.add(it.flashColor);
+    for(float value:{it.tint.x,it.tint.y,it.tint.z,it.tint.w,it.team.x,it.team.y,it.team.z,
+                     it.flash,it.teamGlow,it.anim.x,it.anim.y,it.anim.z,it.anim.w})
+        revision.addFloat(value);
+    if(!revision.valid)return false;
+    source.revision=revision.value;return true;
+}
+
+// Replace the original sorted direct opaque draw sequence, never a
+// selected indirect/instanced/cluster path. On a partial encode failure,
+// discard the complete scene colour/depth transaction and let the existing
+// renderer draw its ordinary pass. No partial source inventory is committed.
+bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
+        std::span<const uint32_t> sorted) {
+    if(!dev_||!post_||!dev_->gpuHealthy()||!macroSelectedCommands_.active()||
+       macroSelectedCommands_.blockers()||!macroSelectedCommands_.commands().empty()||
+       !macro::temporalReceiverBudget(w,h,sorted.size())||sorted.size()!=modelItems_.size()||
+       modelInstancingEnabled_||modelMultiDrawEnabled_||gpuModelCommandsReady_||!gpuEncodedCovered_.empty()||
+       macroAutoDetail_||dynamicGiAtlas_.valid()||modelEnvironment_.valid()||reflectionProbesBound()||
+       rtReflectionsFrame_||surfaceGBufferPass_||!mainPass.clearColorEnabled||
+       !mainPass.clearDepthEnabled||mainPass.clearDepth!=1.f)return false;
+    gfx::TextureInfo colour{};
+    if(!dev_->textureInfo(mainPass.colorTarget,colour)||colour.format!=gfx::PixelFormat::RGBA16F||
+       colour.width!=w||colour.height!=h)return false;
+    const auto savedError=modelError_;
+    struct RestoreError {std::string& error;const std::string& saved;
+        ~RestoreError(){error=saved;}} restoreError{modelError_,savedError};
+    std::vector<macro::SelectedOpaqueCommand> commands;commands.reserve(sorted.size());
+    std::vector<macro::TemporalReceiverSource> sources;sources.reserve(sorted.size());
+    std::array<bool,macro::maxTemporalReceiverSources> seen{};
+    bool analytical=false;
+    for(uint32_t slot:sorted){
+        if(slot>=modelItems_.size()||seen[slot])return false;
+        seen[slot]=true;const auto& it=modelItems_[slot];
+        if(!it.model||!it.mat||!it.prim||!it.rigid||it.model->geometry||
+           it.gpuLodAvailable||it.gpuIndexed.valid()||it.shadowRole||it.materialRole||
+           it.joints>=0||it.baked||it.morph>=0||it.vertexOverride.valid()||
+           it.displacedVertexSource||it.paletteMaterials||it.gi||
+           it.lodThreshold<1.f||it.lodInvert||it.dissolve>0.f||it.mat->shaderGraph||
+           it.mat->alpha!=AlphaMode::Opaque||it.mat->transparent||it.tint.w<.99f||
+           transparentItem(it.flags)||(it.flags&kDrawActorReveal))return false;
+        uint8_t mode=0;
+        // Exact same single-member selection as drawModelBatch with authored
+        // caps. Automatic projected admission and batch-union are not guessed.
+        auto ordinary=modelPipeline(it,1,false,false,false,true,&mode,true);
+        if(!ordinary.valid())return false;
+        macro::SelectedOpaqueCommand cmd;
+        const bool canonical=dev_->info().backend==gfx::Backend::Vulkan&&
+            vulkanPooledMdiAddressingEnabled()&&it.model->geometryPoolPage&&(it.flags&kDrawStatic);
+        cmd.kind=canonical?macro::SelectedOpaqueKind::ModelCanonical:macro::SelectedOpaqueKind::ModelDirect;
+        cmd.sourceSlot=slot;cmd.owner=macro::selectedOpaqueOwner(false,slot);
+        cmd.pipeline=ordinary;cmd.vertex=it.model->vb;cmd.index=it.model->ib;
+        cmd.cpu={it.indexCount,1,it.firstIndex+it.model->gpuFirstIndex,int32_t(it.model->gpuBaseVertex),0};
+        cmd.macroMode=mode;
+        macro::TemporalReceiverSource source;
+        if(!makeMacroTemporalReceiverSource(cmd,source))return false;
+        uint8_t applied=0;
+        cmd.pipeline=modelPipeline(it,1,false,false,false,true,&applied,true,
+            uint8_t(macro::TileModelPass::NativeReceiver),mode);
+        if(!cmd.pipeline.valid()||applied!=mode)return false;
+        analytical|=mode>=2;
+        commands.push_back(cmd);sources.push_back(source);
+    }
+    if(!analytical||!macro::validCompactReceiverTable(sources))return false;
+    const auto t=post_->macroReceiverNativeTargets(w,h,mainPass.depthTarget);
+    if(!t.nativeMrt||!macro::validTemporalReceiverTargets(*dev_,t,mainPass.depthTarget,w,h)||
+       t.metadata==mainPass.colorTarget)return false;
+    // No earlier native opaque fragments exist: the caller certified an
+    // empty ordinary mesh/custom/overlay inventory and a fresh clear.
+    // Reuse the already cleared native attachments; only metadata clears.
+    const auto seed=ssrFrameSeed_;
+    auto restoreFrame=[&]{
+        // Main pass already consumed one temporal seed. Encoder rebind
+        // must not advance or change the original shading sequence.
+        ssrFrameSeed_=seed-1;uploadFrameUniforms(false);ssrFrameSeed_=seed;
+        bindShadowMap(0);
+    };
+    dev_->endPass();
+    gfx::RenderTargetPassDesc pass;
+    pass.colorCount=2;pass.colors[0].texture=mainPass.colorTarget;pass.colors[0].clear=false;
+    pass.colors[1].texture=t.metadata; // zero packed tag = invalid/background
+    pass.depth.texture=mainPass.depthTarget;pass.depth.clear=false;
+    bool encoded=false;
+    if(dev_->beginRenderTargets(pass)){
+        dev_->setViewport({0,0,w,h});restoreFrame();
+        dev_->pushGpuDebugGroup("MACRO native receiver MRT");
+        macro::SelectedOpaqueReplayBudget budget{macro::maxTemporalReceiverSources,true};
+        encoded=macro::replaySelectedOpaqueCommands(*dev_,commands,budget,
+            [&](gfx::Device&,const macro::SelectedOpaqueCommand& cmd){
+                macro::TileModelUniforms u;u.owner[0]=float(cmd.owner);
+                u.owner[2]=cmd.macroMode>=2?1.f:0.f;
+                currentPipe_={};lastItem_=nullptr;
+                uint8_t applied=0;const uint32_t slot=cmd.sourceSlot;
+                return drawModelBatch(&slot,1,1,false,false,false,&applied,&u,
+                    uint8_t(macro::TileModelPass::NativeReceiver),cmd.macroMode)&&
+                    applied==cmd.macroMode&&currentPipe_==cmd.pipeline&&dev_->gpuHealthy();
+            });
+        dev_->popGpuDebugGroup();dev_->endPass();
+    }
+    currentPipe_={};lastItem_=nullptr;
+    auto resume=mainPass;
+    if(encoded){resume.clearColorEnabled=false;resume.clearDepthEnabled=false;}
+    // On any failure clear both actual native attachments, including any
+    // prefix that was written. Ordinary renderModels continues unchanged.
+    dev_->beginPass(resume);dev_->setViewport({0,0,w,h});restoreFrame();
+    if(!encoded||!dev_->gpuHealthy())return false;
+    // All checked draws succeeded; only now publish the actual inventory,
+    // detail counters, provenance and metadata. No extra geometry replay.
+    for(const auto& cmd:commands){
+        const auto& item=modelItems_[cmd.sourceSlot];
+        recordMacroSelectedModel(cmd.sourceSlot,1,cmd);
+        noteMacroTileDemand(item,1,cmd.macroMode);
+        recordModelSubmission(item,1,ModelSubmissionKind::Direct,cmd.pipeline);
+        modelStats_.triangles+=cmd.cpu.indexCount/3u;
+        ++drawCalls_;++profile_.draws[1];++profile_.instances[1];
+        profile_.triangles[1]+=cmd.cpu.indexCount/3u;
+    }
+    macroReceiverSources_=std::move(sources);
+    macroReceiverFrame_={t,macroReceiverSources_,true};
+    return true;
+}
+
 // Full native-centre metadata, using the existing tile shader with an
 // identity crop and the exact selected commands. This first producer is
 // deliberately restricted to rigid model-only opaque scenes; arbitrary
@@ -2347,27 +2487,10 @@ void Renderer3D::replayMacroTemporalReceivers(PostProcess& post,const gfx::PassD
         if(!macro::validSelectedOpaqueCommand(cmd)||cmd.kind==macro::SelectedOpaqueKind::Mesh||
            cmd.gpuSelected()||cmd.instancePalette||cmd.sourceSlot>=modelItems_.size()||
            seen[cmd.sourceSlot]||!canBindMacroTileModel(cmd))return;
-        const auto& it=modelItems_[cmd.sourceSlot];
-        if(!it.inView||!it.motionPersistentId||it.motionNodeIndex<0||it.outline.w!=0.f||
-           it.dissolve>0.f||it.mat->alpha!=AlphaMode::Opaque||
-           !macro::rigidTemporalTransform(it.world))return;
-        seen[cmd.sourceSlot]=true;
         macro::TemporalReceiverSource source;
-        source.key={it.motionPersistentId,uint64_t(reinterpret_cast<uintptr_t>(it.model)),
-            uint32_t(it.motionNodeIndex),it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount};
-        source.owner=cmd.owner;source.mode=cmd.macroMode;source.world=it.world;
-        macro::TemporalMemberHash revision;
-        revision.add(it.model->geometryRevision);revision.add(it.model->materialRevision);
-        revision.add(cmd.vertex.id);revision.add(cmd.index.id);
-        revision.add(cmd.cpu.firstIndex);revision.add(cmd.cpu.indexCount);
-        revision.add(uint64_t(int64_t(cmd.cpu.baseVertex)));
-        revision.add(gpuMaterialStateHash(*it.model,*it.mat));
-        revision.add(it.flags);revision.add(it.flashColor);
-        for(float value:{it.tint.x,it.tint.y,it.tint.z,it.tint.w,it.team.x,it.team.y,it.team.z,
-                         it.flash,it.teamGlow,it.anim.x,it.anim.y,it.anim.z,it.anim.w})
-            revision.addFloat(value);
-        if(!revision.valid)return;
-        source.revision=revision.value;macroReceiverSources_.push_back(source);
+        if(!makeMacroTemporalReceiverSource(cmd,source))return;
+        seen[cmd.sourceSlot]=true;
+        macroReceiverSources_.push_back(source);
     }
     if(!macro::validCompactReceiverTable(macroReceiverSources_))return;
     uint64_t cost=0;
@@ -4462,6 +4585,21 @@ void Renderer3D::renderModels(int phase) {
     ProfileTimer timer(profiling_?&profile_.drawMs[size_t(phase)]:nullptr);
     currentPipe_ = {};
     lastItem_ = nullptr;
+    if(phase==1&&macroReceiverMrtPass_&&geometryMainView_&&!auxiliaryModelPass_){
+        // The helper may replace the active encoder, so never carry an
+        // encoder-local debug group over its transaction boundary.
+        if(gpuGroup.device){gpuGroup.device->popGpuDebugGroup();gpuGroup.device=nullptr;}
+        if(renderMacroReceiverMrt(*macroReceiverMrtPass_,sceneW_,sceneH_,order_)){
+            if(cpuStages){
+                cpuStages->totalMs+=std::chrono::duration<double,std::milli>(
+                    std::chrono::steady_clock::now()-passBegin).count();
+                recordCpuMdiStageSample(size_t(phase),cpuBefore);
+            }
+            if(sampleModelGpu)(void)dev_->sampleModelGpuCounter(phase,false);
+            return;
+        }
+        if(sampleModelGpu){dev_->pushGpuDebugGroup("AIVERSE Opaque Models");gpuGroup.device=dev_;}
+    }
     auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0; };
     auto sameBatch = [&](uint32_t xIndex, uint32_t yIndex) {
         const ModelItem& x = modelItems_[xIndex];

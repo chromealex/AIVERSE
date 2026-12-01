@@ -194,6 +194,8 @@ public:
     virtual bool wantsMacroReceiverReplay() const {return false;}
     virtual macro::TemporalReceiverTargets macroReceiverReplayTargets(
             int,int,gfx::TextureHandle) {return {};}
+    virtual macro::TemporalReceiverTargets macroReceiverNativeTargets(
+            int,int,gfx::TextureHandle) {return {};}
     // Optional authored ray of the screen-space reflections (world length, world thickness, screen
     // steps): the renderer's forward water/model SSR then follows the same recipe as the post pass.
     virtual bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const {
@@ -2082,6 +2084,10 @@ private:
     bool bindMeshDrawState(const DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
+    bool makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
+            macro::TemporalReceiverSource& source) const;
+    bool renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
+            std::span<const uint32_t> sorted);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
@@ -2585,6 +2591,8 @@ private:
     macro::RigidTemporalFrame macroRigidMotion_{};
     std::vector<macro::TemporalReceiverSource> macroReceiverSources_;
     macro::TemporalReceiverFrame macroReceiverFrame_{};
+    // Armed only around the original main opaque renderModels invocation.
+    const gfx::PassDesc* macroReceiverMrtPass_=nullptr;
     bool macroTemporalTracking_=false;
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,

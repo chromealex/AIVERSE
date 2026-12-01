@@ -175,18 +175,22 @@ struct TemporalReceiverTargets {
     gfx::TextureHandle metadata{},scratchDepth{},sceneDepth{};
     int width=0,height=0;
     uint64_t view=0,fence=0,frameSerial=0;
+    bool nativeMrt=false; // compact current metadata, shares actual scene depth
 };
 inline bool validTemporalReceiverTargets(gfx::Device& dev,const TemporalReceiverTargets& t,
         gfx::TextureHandle nativeDepth,int w,int h) {
     if(!t.fence||t.fence!=dev.gpuSubmissionFence()||t.frameSerial!=dev.frameSerial()||
        t.width!=w||t.height!=h||t.sceneDepth!=nativeDepth||!temporalReceiverBudget(w,h,1)||
-       !t.metadata.valid()||!t.scratchDepth.valid()||!nativeDepth.valid()||
-       t.metadata==nativeDepth||t.scratchDepth==nativeDepth||t.metadata==t.scratchDepth)return false;
+       !t.metadata.valid()||!nativeDepth.valid()||t.metadata==nativeDepth)return false;
+    if(t.nativeMrt){
+        if(t.scratchDepth.valid())return false;
+    }else if(!t.scratchDepth.valid()||t.scratchDepth==nativeDepth||t.metadata==t.scratchDepth)return false;
     const auto exact=[&](gfx::TextureHandle tex,gfx::PixelFormat fmt){
         gfx::TextureInfo info{};
         return dev.textureInfo(tex,info)&&info.width==w&&info.height==h&&info.format==fmt;
     };
-    return exact(t.metadata,gfx::PixelFormat::RGBA32F)&&exact(t.scratchDepth,gfx::PixelFormat::Depth)&&
+    return exact(t.metadata,t.nativeMrt?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F)&&
+        (t.nativeMrt||exact(t.scratchDepth,gfx::PixelFormat::Depth))&&
         exact(nativeDepth,gfx::PixelFormat::Depth);
 }
 // Borrowed by the synchronous PostFrame consumer only. The scratch depth

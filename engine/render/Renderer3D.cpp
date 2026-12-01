@@ -636,7 +636,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
     macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
     macroDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
-    macroReceiverFrame_={};macroReceiverSources_.clear();
+    macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -692,7 +692,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};
     macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
-    macroReceiverFrame_={};macroReceiverSources_.clear();
+    macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -2721,7 +2721,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
     const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     if(gbufferPass)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SurfaceMrt);
+    const char* receiverMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+    if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&
+       !gbufferPass&&!surfaceGBufferStatus_.requested&&mainPass.clearColorEnabled)
+        macroReceiverMrtPass_=&mainPass;
     renderModels(1);
+    macroReceiverMrtPass_=nullptr;
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
@@ -2773,7 +2778,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // without an additional raster pass or receiver history. Keep that
     // fast path even when the multi-source option is enabled.
     if(receiverInventory&&macroCommandsComplete&&macroTemporalStamp_.depthMembers&&
-       !macroRigidMotion_.certified)
+       !macroRigidMotion_.certified&&!macroReceiverFrame_.encoded)
         replayMacroTemporalReceivers(*post_,mainPass,sw,sh);
     // Close only the actual final opaque pass. Never touch a swapchain/LDR
     // target, a shadow/SSR capture, or the whole-view SSAA path. The post

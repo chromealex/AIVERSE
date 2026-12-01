@@ -1521,10 +1521,11 @@ Prisma::Sized& Prisma::sized(int w, int h) {
     return s;
 }
 
-Prisma::Target& Prisma::target(Sized& s, int role, int w, int h) {
+Prisma::Target& Prisma::target(Sized& s, int role, int w, int h,bool compactReceiver) {
     w = std::max(w, 1); h = std::max(h, 1);
     Target& t = s.targets[role];
-    const auto format = role==kMacroReceiverMetadata?gfx::PixelFormat::RGBA32F:
+    const auto format = role==kMacroReceiverMetadata?
+        (compactReceiver?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F):
         hdrFrame_ ? gfx::PixelFormat::RGBA16F : gfx::PixelFormat::RGBA8;
     if (t.tex.valid() && t.w == w && t.h == h && t.format == format) return t;
     retireTarget(t.tex); // HDR/size switches can overlap previous GPU frames
@@ -2084,6 +2085,20 @@ macro::TemporalReceiverTargets Prisma::macroReceiverReplayTargets(int w,int h,gf
     return {};
 }
 
+macro::TemporalReceiverTargets Prisma::macroReceiverNativeTargets(int w,int h,gfx::TextureHandle nativeDepth) {
+    if(!wantsMacroReceiverReplay()||nativeDepth!=sceneDepthForMotion_||
+       !macro::temporalReceiverBudget(w,h,1)||!dev_->gpuSubmissionFence())return {};
+    // Same size-cache role as raw replay, not an additional resident
+    // current texture. A format switch uses the existing fence retirement.
+    for(auto& cache:sizes_)if(cache.w==w&&cache.h==h){
+        macro::TemporalReceiverTargets t{target(cache,kMacroReceiverMetadata,w,h,true).tex,
+            {},nativeDepth,w,h,viewId_,dev_->gpuSubmissionFence(),dev_->frameSerial(),true};
+        if(macro::validTemporalReceiverTargets(*dev_,t,nativeDepth,w,h))return t;
+        return {};
+    }
+    return {};
+}
+
 gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     const bool requestMacroTiles=macroTileCompositionRequested_;
     macroTileCompositionRequested_=false;macroTileCompositionTarget_={};
@@ -2266,7 +2281,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     if(wantsMacroReceiverReplay()&&macro::validTemporalReceiverFrame(dev,f.macroReceivers,
             sceneDepthForMotion_,f.width,f.height,viewId_)&&
             macro::validCompactReceiverTable(f.macroReceivers.sources)){
-        stats_.macroReceiverReplayEncoded=true;
+        stats_.macroReceiverMrtEncoded=f.macroReceivers.targets.nativeMrt;
+        stats_.macroReceiverReplayEncoded=!stats_.macroReceiverMrtEncoded;
         stats_.macroReceiverSources=uint32_t(f.macroReceivers.sources.size());
     }
     macroReceiverSceneAdmitted_=false;macroReceiverSceneThrottled_=false;
@@ -3369,7 +3385,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         const gfx::TextureHandle targetHistory=history.history[next];
         const gfx::TextureHandle previousHistory=history.history[history.current];
         if (targetHistory.valid() && previousHistory.valid()) {
-            const bool receiverWanted=stats_.macroReceiverReplayEncoded&&
+            const bool receiverWanted=(stats_.macroReceiverReplayEncoded||stats_.macroReceiverMrtEncoded)&&
                 w==outW&&h==outH&&!rasterSceneReady&&!motionRequested&&!motionBlurEncoded&&!depthOfFieldEncoded;
             bool receiverMode=receiverWanted&&prepareMacroReceiverHistory(history,w,h);
             macro::ReceiverMotionMappings mappings{};
@@ -3390,7 +3406,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 // Mixed-owner spatial sharpening is not provenance-safe.
                 put(uniforms.inputPx,1.0f/float(w),1.0f/float(h),
                     local?0.f:temporalEffect->get("reconstructionSharpness"),
-                    !local&&useHistory&&mappedMacroMotion?1.f:0.f);
+                    local?(stats_.macroReceiverMrtEncoded?1.f:0.f):
+                        (useHistory&&mappedMacroMotion?1.f:0.f));
                 put(uniforms.p0,dev.info().clipDepthZeroToOne?1.0f:0.0f,
                     useHistory?1.0f:0.0f,temporalEffect->get("historyWeight"),
                     temporalEffect->get("reactiveStrength"));

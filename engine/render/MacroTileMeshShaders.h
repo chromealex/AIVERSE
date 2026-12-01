@@ -8,7 +8,7 @@ namespace aiverse::render::macro {
 
 inline bool injectTileMeshShaders(std::string& vs,std::string& fs,std::string& msl,
                                   TileModelPass phase) {
-    if(!validTileModelPass(phase)||vs.find("macroTileCrop")!=std::string::npos||
+    if(phase==TileModelPass::NativeReceiver||!validTileModelPass(phase)||vs.find("macroTileCrop")!=std::string::npos||
        fs.find("macroTileMetadata")!=std::string::npos||
        msl.find("MacroTileU")!=std::string::npos)return false;
     const bool native=phase==TileModelPass::NativeCentre;

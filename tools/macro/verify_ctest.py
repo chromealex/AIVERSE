@@ -44,6 +44,7 @@ MATERIAL_MARKERS = {
     "macro_receiver_identity": (r"^\[macro-materials\] PASS native receiver identity, depth agreement, stable source lookup and opt-out$",1),
     "macro_receiver_history": (r"^\[macro-materials\] PASS receiver-aware temporal motion, local material rejection and history lifetime$",1),
     "macro_receiver_compact": (r"^\[macro-materials\] PASS compact receiver D32 bits, rigid replay bypass and quota preflight$",1),
+    "macro_receiver_mrt": (r"^\[macro-materials\] PASS native receiver MRT colour depth parity, mixed motion and replay fallback$",1),
     "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},
     "combined_macro2": (r"^\[macro-materials\] PASS combined Macro2 local changed=", 2),
