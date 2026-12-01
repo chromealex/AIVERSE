@@ -101,10 +101,11 @@ public:
                 return &renderer_;
             renderer_.release();return nullptr;
         };
+        const bool crystalIdentity=SpectraFxGpuBillboardRenderer::requiresCrystalIdentity(config_.appearance);
         if(decision_.backend==SpectraFxExecutionBackend::Gpu) {
             if(slots_.init(device,config_.backend.particles,
                            config_.environment.reportImpacts,
-                           sharedEvolution) &&
+                           sharedEvolution,false,crystalIdentity) &&
                (rendererOwner_=prepareRenderer())!=nullptr) {
                 gpuDevice_=&device;
                 if(config_.gpuSortAlpha &&
@@ -142,7 +143,7 @@ public:
            config_.cpuEffect.empty()) {
             // Same authored asset, CPU twin of the compute kernel.
             if(slots_.init(device,config_.backend.particles,
-                           config_.environment.reportImpacts,{},true) &&
+                           config_.environment.reportImpacts,{},true,crystalIdentity) &&
                (rendererOwner_=prepareRenderer())!=nullptr) {
                 gpuDevice_=&device;
                 twin_=true;
