@@ -5,46 +5,18 @@
 // PHYSIS coverage is zero. Exact shared-coordinate samples across tiles.
 #include "../physis/Physis.h"
 #include "TerraWeave.h"
+#include "TerraWeaveSnowLattice.h"
 #include <algorithm>
 #include <memory>
 #include <optional>
 #include <vector>
 
 namespace aiverse::terraweave {
-struct SnowHeightField {
-    int32_t originX=0,originZ=0,width=0,height=0,cellMetres=1;
+// Keep standalone interpolation limits tied to both canonical owners.
+static_assert(SnowHeightLattice::worldLimitCm==kWorldLimitCm);
+static_assert(SnowHeightLattice::maxCells==physis::snowpackMaxCells);
+struct SnowHeightField : SnowHeightLattice {
     uint64_t climateTick=0;
-    // Quantized centimetres of physical depth (not SWE or optical depth).
-    std::vector<uint16_t> depthsCm;
-    bool valid()const noexcept{
-        return width>0&&height>0&&cellMetres>0&&
-            uint64_t(width)*uint64_t(height)==depthsCm.size()&&depthsCm.size()<=physis::snowpackMaxCells;
-    }
-    bool sameGrid(const SnowHeightField& b)const noexcept{
-        return originX==b.originX&&originZ==b.originZ&&width==b.width&&
-               height==b.height&&cellMetres==b.cellMetres;
-    }
-    bool sameGeometry(const SnowHeightField& b)const noexcept{
-        return sameGrid(b)&&depthsCm==b.depthsCm;
-    }
-    int32_t at(int64_t x,int64_t z)const noexcept{
-        const int64_t lx=x-originX,lz=z-originZ;
-        if(lx<0||lz<0||lx>=width||lz>=height)return 0;
-        return depthsCm[size_t(lz)*size_t(width)+size_t(lx)];
-    }
-    int32_t offsetCm(int64_t xCm,int64_t zCm)const noexcept {
-        if(!valid()||
-           xCm< -kWorldLimitCm||xCm>kWorldLimitCm||zCm< -kWorldLimitCm||zCm>kWorldLimitCm)
-            return 0;
-        const int64_t step=int64_t(cellMetres)*100,half=step/2;
-        const int64_t x=physis::floorDiv(xCm-half,step),z=physis::floorDiv(zCm-half,step);
-        const int64_t u=(xCm-half-x*step)*Fixed::kOne/step;
-        const int64_t v=(zCm-half-z*step)*Fixed::kOne/step;
-        const int64_t one=Fixed::kOne;
-        const int64_t h0=int64_t(at(x,z))*(one-u)+int64_t(at(x+1,z))*u;
-        const int64_t h1=int64_t(at(x,z+1))*(one-u)+int64_t(at(x+1,z+1))*u;
-        return int32_t((h0*(one-v)+h1*v+one*one/2)/(one*one));
-    }
 };
 // Capture at the completed PHYSIS barrier. Missing/dead cells have zero
 // snow; malformed live cells reject the ENTIRE capture. Dormant cells
@@ -84,30 +56,6 @@ inline std::shared_ptr<const SnowHeightField> freezeSnowHeightField(const World&
 // invalidation, represented by nullopt, NOT an empty dirty list.
 inline std::optional<std::vector<RectCm>> snowHeightDirty(const SnowHeightField& old,
                                                          const SnowHeightField& next){
-    if(!old.valid()||!next.valid()||!old.sameGrid(next))return {};
-    std::vector<RectCm> out;
-    const int64_t step=int64_t(next.cellMetres)*100,half=step/2;
-    for(int32_t z=0;z<next.height;++z){
-        for(int32_t x=0;x<next.width;){
-            const auto idx=size_t(z)*size_t(next.width)+size_t(x);
-            if(old.depthsCm[idx]==next.depthsCm[idx]){++x;continue;}
-            const int32_t first=x++;
-            while(x<next.width&&old.depthsCm[size_t(z)*size_t(next.width)+size_t(x)]!=
-                  next.depthsCm[size_t(z)*size_t(next.width)+size_t(x)])++x;
-            // Keep computation bounded even for very fragmented fields.
-            if(out.size()>=4096)return {};
-            // Grid origin may be far outside TerraWeave's admitted extent;
-            // clamp before multiplying so arbitrary PHYSIS coordinates do
-            // not overflow signed centimetres.
-            const auto cm=[&](int64_t v){
-                const int64_t limit=kWorldLimitCm/step+3;
-                return std::clamp(v,-limit,limit)*step;
-            };
-            const int64_t rz=int64_t(next.originZ)+z;
-            out.push_back({cm(int64_t(next.originX)+first)-half,cm(rz)-half,
-                           cm(int64_t(next.originX)+x)+half,cm(rz+1)+half});
-        }
-    }
-    return out;
+    return snowLatticeDirty<RectCm>(old,next);
 }
 } // namespace aiverse::terraweave
