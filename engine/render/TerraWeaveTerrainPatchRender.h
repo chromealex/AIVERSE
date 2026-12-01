@@ -114,9 +114,17 @@ inline std::unique_ptr<render::Model> makeEarthworksTerrainModel(
     std::vector<uint8_t> buckets;
     std::array<uint32_t,snowTerrainMaxBucket+1> materialIds{};
     if(!patch.snowDepthCm.empty()){
-        if(!snowTerrainBuckets(patch.snowDepthCm,patch.resolution,buckets)||
-           buckets.size()!=patch.collision.size())
+        if(patch.snowBaseResolution){
+            buckets.reserve(patch.collision.size());
+            if(!visitSnowNestedTriangles(patch.snowBaseResolution,patch.resolution,
+                                         patch.snowFineEdges,[&](SnowGridTriangle t){
+                const auto& d=patch.snowDepthCm;
+                buckets.push_back(snowTriangleBucket(d[t.a],d[t.b],d[t.c]));
+            }))throw std::invalid_argument("TerraWeave invalid nested snow appearance grid");
+        }else if(!snowTerrainBuckets(patch.snowDepthCm,patch.resolution,buckets))
             throw std::invalid_argument("TerraWeave invalid snow appearance grid");
+        if(buckets.size()!=patch.collision.size())
+            throw std::invalid_argument("TerraWeave snow appearance/geometry mismatch");
         const auto base=model->materials.front();
         for(uint8_t bucket=1;bucket<=snowTerrainMaxBucket;++bucket){
             if(std::find(buckets.begin(),buckets.end(),bucket)==buckets.end())continue;
@@ -220,6 +228,7 @@ public:
     uint64_t surfaceEpoch()const{return surfaceEpoch_;}
     const std::vector<RectCm>& surfaceHoles()const{return surfaceHoles_;}
     uint32_t visualResolution() const {return visualResolution_;}
+    uint8_t snowFineEdges()const noexcept{return snowFineEdges_;}
     const std::array<uint32_t,4>& neighborResolution() const {
         return neighborResolution_;
     }
@@ -312,6 +321,7 @@ public:
         cell_=patch.cell;
         cellSizeMetres_=patch.cellSizeMetres;
         visualResolution_=visual.resolution;
+        snowFineEdges_=patch.snowFineEdges;
         neighborResolution_=adaptiveVisual?neighbors:std::array<uint32_t,4>{};
         revision_=patch.sourceRevision;
         surfaceEpoch_=patch.surfaceEpoch;surfaceHoles_.swap(nextHoles);
@@ -378,7 +388,7 @@ public:
         model_.reset();resident_=false;undelivered.swap(dirty_);
         revision_=0;surfaceEpoch_=0;surfaceHoles_.clear();
         cellSizeMetres_=0;
-        visualResolution_=0;
+        visualResolution_=0;snowFineEdges_=0;
         neighborResolution_={};
         return undelivered;
     }
@@ -390,6 +400,7 @@ private:
     uint64_t revision_=0,surfaceEpoch_=0;
     std::vector<RectCm> surfaceHoles_;
     uint32_t visualResolution_=0;
+    uint8_t snowFineEdges_=0;
     std::array<uint32_t,4> neighborResolution_{};
     std::vector<TerrainPatchDirtyRegion> dirty_;
 };
