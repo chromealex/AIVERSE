@@ -20,6 +20,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c1.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c2a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c2b.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c3a.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -36,6 +37,7 @@
     "engine/render/GeometryClipmapHeightCache.h",
     "engine/render/GeometryClipmapHeightRhi.h",
     "engine/render/GeometryClipmapMacroGrainShaders.h",
+    "engine/render/GeometryClipmapMacroReliefShaders.h",
     "engine/render/GeometryClipmapMacroReplay.h",
     "engine/render/GeometryClipmapMacroReplayShaders.h",
     "engine/render/GeometryClipmapMacroShaders.h",
@@ -57,6 +59,7 @@
     "engine/render/TerrainControlFarPool.h",
     "engine/render/TerrainControlMacroGrains.h",
     "engine/render/TerrainControlMacroProfiles.h",
+    "engine/render/TerrainControlMacroRelief.h",
     "engine/render/TerrainControlMacroSampling.h",
     "engine/render/TerrainControlMapRhi.h",
     "engine/render/TerrainControlMaterial.h",
@@ -89,22 +92,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6c2b: optional HDR grain-only native main and exact phase replay route wired; actual grain mode recorded, guarded near-control demand submitted. Composite mixed relief and default host scratch integration pending.",
+      "note": "Stage 6c3a: canonical signed normal/height relief asset publication, optional single-chart native main and exact phase replay route wired. Mixed/detiled/scale fields, composite and displaced residual pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One canonical grain solver and selected-command ledger. Immutable view/material/projection/fence U6; no extra mesh, points or recull. Ordinary main draws cannot be upgraded on replay.",
+      "note": "One canonical normal bake, RG16 encoder, bilinear cell/root solver and selected-command ledger. Existing external asset owner retains bounded padded relief array. Exact U6/texture/material/projection/fence; no extra mesh, points or recull.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Frame-local grain lease, all-phase preflight, actual draw/replay flags and bounded shared demand authored; native compilation NOT RUN.",
+      "note": "Asset-time bounded upload/validation and retained macroRelief publication, continuous U6 slot ABI and all-phase preflight authored. Actual default importer and native C++ build NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Both existing skills updated with native grain routing and limitations. Catalog check NOT RUN.",
+      "note": "Both existing skills updated with canonical continuous height routing, ownership, guards and limitations. Catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -134,12 +137,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "One conservative near-control demand precomputed outside encoder; shared budget, actual encoded draw/replay counters. No new geometry uploads; real GPU cost unmeasured.",
+      "note": "One additional optional mip-0 array <=4 MiB logical size. Continuous-only 2x2 demand, grain-capable up to 4x4; existing shared budget and no draw-time uploads. Real GPU cost unmeasured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Metal/Vulkan HDR optional pipeline sources and binding wired. Actual native compilation, shader compilation, GPU raster/visual and platform acceptance NOT RUN.",
+      "note": "32 Metal/Vulkan-targeted relief shader source variants checked; actual native compilation, shader compilation, GPU raster/visual and platform acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -159,22 +162,22 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Independent JS checks: 32 unique pipeline keys, 128 phase-readiness combinations, 180 near-boundary/rebase cases, source guards PASS. Recording C++ tests extended; C++/CTest/hardware NOT RUN.",
+      "note": "Independent JS checks: 32 shader source variants, 64 unique pipeline keys, 197757 logical periodic wrap cases, 100005 signed RG16 quantization cases PASS. Native recording/packing/refusal test sources extended; C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6c2b handoff recorded on isolated joint branch; both source branches and main unchanged.",
+      "note": "Stage 6c3a handoff recorded on isolated joint branch; both source branches and main unchanged.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Exact optional grain route, admission, frame provenance, bounded demand and production limitations documented.",
+      "note": "Exact optional signed relief publication, canonical solver, native/replay provenance, safe capability fallback and tier-aware demand documented.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Not ready: no hardware or visual acceptance, no default scratch host, mixed/detiled/height substrate and receiver parity pending.",
+      "note": "Not ready: no hardware/visual acceptance, automatic importer or default scratch host, mixed/detiled/scale, composite and receiver/residual parity pending.",
       "evidence": []
     }
   },
