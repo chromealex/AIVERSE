@@ -19,7 +19,11 @@
       0.2,
       0.3,
       1
-    ]
+    ],
+    "crystalVariation": 0.9,
+    "crystalTumbleTurns": 2.5,
+    "crystalEdgeAA": true,
+    "crystalSeed": 42
   },
   "spawn": {
     "rate": 600,
