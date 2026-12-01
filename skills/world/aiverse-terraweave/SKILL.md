@@ -1703,3 +1703,16 @@ ordinary occluder, not an analytic MACRO hit. Never mark it eligible
 until a real same-ray relief candidate path is present. No separate
 mesh, point cloud, recull or automatic tile callback. Native/Metal
 acceptance NOT RUN; see docs/terrain/geometry-clipmap.md.
+
+## Stage 6c2a — terrain grain shader source contract
+
+Reuse TerrainControlMacroGrains.h (32 canonical AnalyticGpuParams in U6)
+and GeometryClipmapMacroGrainShaders.h (main/native-centre/base/candidate)
+with the existing U5 fixed chart. Never bind an analytic replay mode
+unless the actual main native mode was selected. Per-fragment near
+single-slot, flat, neutral, non-detiled chart admission and categorical
+boundary/precision guards are mandatory. Candidate state 1 requires
+complete canonical grain hit; miss preserves ordinary depth. Baked relief,
+already displaced base and mixed controls need the canonical composite/
+residual path. Source-only staging: no production eligibility/demand
+change, no native/Metal acceptance. See stage 6c2a handoff.
