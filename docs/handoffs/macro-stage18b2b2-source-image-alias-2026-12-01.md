@@ -60,3 +60,8 @@ claim, no exact physical VRAM claim. Native source frontier test uses exact
 triangles, not simplified or streamed geometry. Full focused runner, skill
 catalog check, visual inspection, Vulkan acceptance and main integration
 remain pending; release_ready=false. Do not merge main on this evidence alone.
+
+## User-reported Stage 18B2b2 rerun — PASS
+
+User-reported targeted Stage 18B2b2 run for requested c73bd13f: strata_portable PASS 1.06 s, dedicated Metal PASS 1.46 s, pooled Metal PASS 10.23 s; 3/3, total 12.79 s, Apple M3 Ultra, zero pipeline failures. Combined derived relief and exact parent/leaf native parity and local replay PASS in both allocation modes. No revision stamp, raw JUnit or PNGs supplied.
+Both modes: Macro2 9216/9216 nearer pixels; Macro3 307/9216 additional nearer; 4096/16384 encoded samples, 900/899 changed HDR pixels and 8192 outside preserved. Combined parent 900/899, leaves 890/889 changed pixels. Granular parent/leaf 455/440 changed. All local failed/scratch/unsupported counts zero. This closes the targeted Metal/recording gate, not the complete release gate.

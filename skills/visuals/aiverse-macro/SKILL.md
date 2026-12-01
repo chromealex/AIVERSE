@@ -530,3 +530,14 @@ GeometryScene cached alias reuse must validate the staging generation. Run both
 macro_renderer_materials_metal (dedicated) and
 macro_renderer_materials_pooled_metal (explicit Metal CPU MDI) plus strata_portable.
 The native combined path is not a GPU PASS until both actual runs succeed.
+
+
+### Stage 18B2c — Vulkan production scene gates
+
+18B2b2 user-reported Metal 3/3 PASS, total 12.79 s, including combined
+normal-derived relief and portable exact-frontier replay in both storage modes.
+Use macro_renderer_vulkan and macro_renderer_materials_vulkan in addition to
+macro_gpu_screen_vulkan. Require real D32 depth readback and exact native/local
+HDR/depth oracles. Do not substitute colour depth, quantized D16/D24, or treat a
+software Vulkan device as physical GPU evidence. Focused runner checks complete
+scene/material markers, includes strata_portable. Vulkan compile/run pending.

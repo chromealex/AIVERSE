@@ -804,6 +804,20 @@ TextureHandle VulkanDevice::createTexture(const TextureDesc& d) {
     if (t.depth) usage = VK_IMAGE_USAGE_SAMPLED_BIT |
                          VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     else if (d.renderTarget) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    // Diagnostic native depth copies are optional. Never force a different
+    // depth format or change MSAA for the readback API. Keep original
+    // usage when exact combined image usage is unsupported.
+    if(depthStore_&&t.depth&&t.vkFormat==VK_FORMAT_D32_SFLOAT&&t.samples==1&&
+       t.dimension==TextureDimension::Texture2D&&t.renderTarget&&t.levels==1&&t.layers==1){
+        const auto candidate=usage|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        VkImageFormatProperties props{};
+        if(vkGetPhysicalDeviceImageFormatProperties(gpu_,t.vkFormat,VK_IMAGE_TYPE_2D,
+               VK_IMAGE_TILING_OPTIMAL,candidate,0,&props)==VK_SUCCESS&&
+           uint32_t(t.width)<=props.maxExtent.width&&uint32_t(t.height)<=props.maxExtent.height&&
+           (props.sampleCounts&VK_SAMPLE_COUNT_1_BIT)){
+            usage=candidate;t.depthReadback=true;
+        }
+    }
     if (d.storage) usage |= VK_IMAGE_USAGE_STORAGE_BIT;
     if(hdrStorageTarget||(d.renderTarget&&d.format==PixelFormat::RGBA32F)){
         VkImageFormatProperties props{};
@@ -923,6 +937,41 @@ bool VulkanDevice::copyStorageBufferToTexture2D(BufferHandle from,TextureHandle 
     if(copy.generateMipmaps)generateMips(*dst,cb);
     else barrierImage(cb,dst->image,false,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,1,0,1);
+    return true;
+}
+
+// Exact native D32 float depth, not sampled colour or reconstructed depth.
+// Share the existing fence-owned texture read queue, including device-loss
+// delivery and top-down row order. No wait or render-path readback.
+bool VulkanDevice::readDepthTextureAsync(TextureHandle h,DepthReadFn callback) {
+    const VTexture* texture=textures_.get(h.id);
+    if(!healthy_||!recording_||inPass_||!callback||!texture||!texture->image||
+       !depthStore_||!texture->depthReadback||!texture->depth||!texture->renderTarget||
+       texture->vkFormat!=VK_FORMAT_D32_SFLOAT||texture->samples!=1||
+       texture->dimension!=TextureDimension::Texture2D||texture->levels!=1||texture->layers!=1||
+       textureReads_.size()>=32||texture->width<1||texture->height<1)return false;
+    constexpr size_t limit=size_t(256)<<20;
+    const size_t width=size_t(texture->width),height=size_t(texture->height);
+    if(width>limit/sizeof(float)/height)return false;
+    const size_t bytes=width*height*sizeof(float);
+    // Reserve all potentially throwing CPU ownership before allocating the
+    // staging buffer or encoding commands that reference it.
+    TextureReadFn completion=[fn=std::move(callback)](TextureReadbackResult result) mutable {
+        fn(result.width,result.height,std::move(result.pixels));
+    };
+    textureReads_.reserve(textureReads_.size()+1);
+    VkBuffer staging=VK_NULL_HANDLE;Allocation allocation{};
+    if(!createBufferObject(bytes,VK_BUFFER_USAGE_TRANSFER_DST_BIT,true,staging,allocation))return false;
+    if(!allocation.mapped){vkDestroyBuffer(device_,staging,nullptr);memory_.release(allocation);return false;}
+    const auto cb=slots_[size_t(slot_)].main;
+    barrierImage(cb,texture->image,true,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkBufferImageCopy region{};
+    region.imageSubresource={VK_IMAGE_ASPECT_DEPTH_BIT,0,0,1};
+    region.imageExtent={uint32_t(width),uint32_t(height),1};
+    vkCmdCopyImageToBuffer(cb,texture->image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,staging,1,&region);
+    barrierImage(cb,texture->image,true,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    textureReads_.push_back({staging,allocation,bytes,texture->width,texture->height,
+                             PixelFormat::Depth,serial_,std::move(completion),true});
     return true;
 }
 

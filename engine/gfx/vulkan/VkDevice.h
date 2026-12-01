@@ -106,6 +106,7 @@ struct VTexture {
     int samples = 1; // multisampled render-only images cannot be bound as sampled textures
     TextureDimension dimension = TextureDimension::Texture2D;
     bool depth = false, renderTarget = false, generateMips = false, compressed = false, storage = false;
+    bool depthReadback = false; // exact D32 transfer-source usage was admitted
 };
 
 struct VCompute {
@@ -317,6 +318,7 @@ public:
     void setPipelineCacheDirectory(const std::string& dir) { cacheDir_ = dir; }
     bool copyColor(TextureHandle from, TextureHandle to) override;
     bool readTextureAsync(TextureHandle, TextureReadbackDesc, TextureReadFn) override;
+    bool readDepthTextureAsync(TextureHandle, DepthReadFn) override;
     bool gpuHealthy() const override { return healthy_; }
     bool waitIdle() override;
     bool beginGpuScope(uint64_t tag) override;

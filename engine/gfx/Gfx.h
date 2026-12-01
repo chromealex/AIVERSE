@@ -1123,7 +1123,7 @@ public:
     using BufferReadFn=std::function<void(std::vector<uint8_t>)>;
     virtual bool readBufferAsync(BufferHandle,size_t,BufferReadFn) { return false; }
     // Diagnostic only: asynchronous readback of an offscreen Depth32Float
-    // texture AFTER the depth pass has ended. Packed row-major native float32
+    // texture AFTER the stored depth pass has ended. Packed top-down row-major native float32
     // samples, exactly width*height*sizeof(float) bytes. No GPU wait; the
     // callback runs on the owning thread at a later beginFrame. Empty bytes
     // indicate GPU failure. Unsupported backends return false.

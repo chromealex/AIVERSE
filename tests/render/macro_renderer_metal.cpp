@@ -1,5 +1,5 @@
 // Stage 18B1: real selected-geometry PBR replay through Renderer3D and
-// PRISMA on Metal. Unlike the native compute fixture, these attachments
+// PRISMA on Metal or Vulkan. Unlike the native compute fixture, these attachments
 // are written by the production model shaders, never uploaded patterns.
 #ifdef NDEBUG
 #undef NDEBUG
@@ -9,6 +9,9 @@
 #include "engine/render/Prisma.h"
 #include "engine/render/CameraPng.h"
 #include "MacroRendererTestScene.h"
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#include "engine/gfx/vulkan/Vulkan.h"
+#endif
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -206,6 +209,37 @@ void compareTile(const Capture& native,const Capture& local,bool nearView,const 
                 label,changed,outside,blocked);
 }
 
+// Validate the real depth diagnostic before running the production Vulkan
+// oracle. A non-D32 device or lost transfer capability must fail visibly.
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+void verifyDepthReadback(gfx::Device& dev){
+    gfx::TextureDesc td;td.width=11;td.height=7;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
+    gfx::PassDesc pass;pass.colorTarget=dev.createTexture(td);
+    td.format=gfx::PixelFormat::Depth;pass.depthTarget=dev.createTexture(td);
+    require(pass.colorTarget.valid()&&pass.depthTarget.valid(),"depth diagnostic attachments");
+    bool ready=false;int width=0,height=0;std::vector<uint8_t> bytes;
+    auto callback=[&](int w,int h,std::vector<uint8_t> data){
+        require(!ready,"depth callback exactly once");ready=true;width=w;height=h;bytes=std::move(data);
+    };
+    require(!dev.readDepthTextureAsync(pass.depthTarget,callback),"depth diagnostic rejects outside frame");
+    dev.beginFrame(11,7);pass.clearDepth=.375f;dev.beginPass(pass);
+    require(!dev.readDepthTextureAsync(pass.depthTarget,callback),"depth diagnostic rejects active pass");
+    dev.endPass();
+    require(!dev.readDepthTextureAsync(pass.colorTarget,callback),"depth diagnostic rejects colour");
+    require(dev.readDepthTextureAsync(pass.depthTarget,callback),"native D32 readback supported");
+    require(!ready,"depth readback not synchronous");dev.endFrame();
+    for(unsigned frame=0;frame<180&&!ready;++frame){
+        dev.beginFrame(11,7);dev.endFrame();
+        if(!ready)std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    require(ready&&dev.gpuHealthy()&&width==11&&height==7&&bytes.size()==77*sizeof(float),"completed native depth extent");
+    for(size_t i=0;i<77;++i){float value;std::memcpy(&value,bytes.data()+i*sizeof(float),sizeof(value));require(value==.375f,"native D32 exact clear value");}
+    require(dev.waitForResourceIdle(),"depth diagnostic completion before teardown");
+    dev.destroyTexture(pass.colorTarget);dev.destroyTexture(pass.depthTarget);
+    std::puts("[macro-scene] PASS Vulkan D32 readback");
+}
+#endif
+
 } // namespace
 
 int aiverseMain(int argc,char** argv){
@@ -215,13 +249,22 @@ int aiverseMain(int argc,char** argv){
     require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
             std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,
             "disable global MACRO local tile opt-in for this fixture");
+    #if defined(AIVERSE_MACRO_TEST_VULKAN)
+    std::string error;auto device=gfx::createVulkanDevice({},&error);
+    if(!device){std::fprintf(stderr,"[macro-scene] Vulkan unavailable: %s\n",error.c_str());return 77;}
+    require(device->info().backend==gfx::Backend::Vulkan,"native Vulkan device");
+    #else
     auto device=gfx::createMetalDevice(nullptr);
     require(device&&device->info().backend==gfx::Backend::Metal,"real Metal device");
+    #endif
     auto& dev=*device;
     std::printf("[macro-scene] device: %s\n",dev.info().name.c_str());
     require(dev.supportsCompute()&&dev.supportsRenderTargetPasses()&&
             dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D),
             "native compute, MRT and HDR storage");
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+    verifyDepthReadback(dev);
+#endif
     // Match the real client and Studio host ownership contract. The
     // automatic MACRO scratch pool refuses an unleased device generation,
     // even though ordinary Renderer3D drawing can use the legacy path.
@@ -279,6 +322,7 @@ int aiverseMain(int argc,char** argv){
     // device is still alive. Do not weaken the automatic replay guard.
     lifetime.retire();
     require(!lease.alive(),"GPU device generation retired after teardown");
-    std::puts("[macro-scene] production Renderer3D Metal scene PASS");
+    std::printf("[macro-scene] production Renderer3D %s scene PASS\n",
+        dev.info().backend==gfx::Backend::Vulkan?"Vulkan":"Metal");
     return 0;
 }

@@ -1596,4 +1596,23 @@ GeometryScene reuses only a live staging generation. Explicit dedicated and
 CPU-MDI pooled Metal fixtures verify both index allocations independently.
 The user-reported 18B2b1 run compiled and passed all resident material cases;
 its pooled assertion failed because the default Metal RHI MDI opt-in was absent.
-18B2b2 native execution remains pending, as do cross-platform and release gates.
+18B2b2 native Metal and recording regressions subsequently passed (see Stage 18B2c evidence); cross-platform and release gates remain pending.
+
+
+### Stage 18B2c — Vulkan production scene acceptance
+
+User-reported targeted Stage 18B2b2 run for requested c73bd13f: strata_portable PASS 1.06 s, dedicated Metal PASS 1.46 s, pooled Metal PASS 10.23 s; 3/3, total 12.79 s, Apple M3 Ultra, zero pipeline failures. Combined derived relief and exact parent/leaf native parity and local replay PASS in both allocation modes. No revision stamp, raw JUnit or PNGs supplied.
+
+Vulkan now admits transfer-source usage for compatible stored, single-sample
+2D D32Float depth attachments only after querying exact combined image usage.
+The diagnostic copies raw depth aspect to host-visible staging, restores the
+shader-read layout and uses the existing bounded fence-owned texture read queue.
+Reject unsupported formats (including D16/D24), nonstored depth, wrong texture
+or active pass; no conversion, synchronous wait or production readback.
+Reuse the same native scene/material tests on Vulkan, with actual backend clip
+depth convention and explicit dedicated source allocation. Require the exact
+D32 clear probe plus all selected native/local HDR/depth and source-alias oracles.
+The focused runner includes strata_portable and strict scene/material evidence
+markers. Vulkan execution can still be software; report native device name,
+not physical hardware claims. Native compile/run, visual review and broader
+release gates remain pending.

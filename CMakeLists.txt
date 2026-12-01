@@ -4491,7 +4491,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # MACRO native GPU parity uses the production backends, not recording RHI.
-option(AIVERSE_MACRO_GPU_TESTS "Build real Metal/Vulkan MACRO compute acceptance" OFF)
+option(AIVERSE_MACRO_GPU_TESTS "Build native Metal/Vulkan MACRO compute and renderer acceptance" OFF)
 if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
     if(AIVERSE_PLATFORM STREQUAL "macos")
         # Use the production runtime archive: MetalShaderAssets now needs
@@ -4545,6 +4545,25 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(aiverse_macro_gpu_screen_vulkan PRIVATE aiverse_macro_gpu aiverse_gfx_vulkan Threads::Threads)
         add_test(NAME macro_gpu_screen_vulkan COMMAND aiverse_macro_gpu_screen_vulkan)
         set_tests_properties(macro_gpu_screen_vulkan PROPERTIES LABELS "MACRO;GPU;Vulkan" SKIP_RETURN_CODE 77 TIMEOUT 90)
+        # Compile the same strict scene/material fixtures as Metal; no
+        # substituted depth or compute-only acceptance on the Vulkan route.
+        if(NOT TARGET aiverse_strata_portable)
+            message(FATAL_ERROR "MACRO Vulkan material acceptance requires portable STRATA")
+        endif()
+        add_executable(aiverse_macro_renderer_vulkan tests/render/macro_renderer_metal.cpp)
+        target_compile_definitions(aiverse_macro_renderer_vulkan PRIVATE AIVERSE_MACRO_TEST_VULKAN=1)
+        target_link_libraries(aiverse_macro_renderer_vulkan PRIVATE aiverse_client_runtime aiverse_gfx_vulkan Threads::Threads)
+        add_test(NAME macro_renderer_vulkan COMMAND aiverse_macro_renderer_vulkan
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-vulkan-captures")
+        add_executable(aiverse_macro_renderer_materials_vulkan tests/render/macro_renderer_materials_metal.cpp)
+        target_compile_definitions(aiverse_macro_renderer_materials_vulkan PRIVATE AIVERSE_MACRO_TEST_VULKAN=1)
+        target_link_libraries(aiverse_macro_renderer_materials_vulkan PRIVATE
+            aiverse_client_runtime aiverse_gfx_vulkan aiverse_strata_portable Threads::Threads)
+        add_test(NAME macro_renderer_materials_vulkan COMMAND aiverse_macro_renderer_materials_vulkan
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-vulkan-captures" dedicated)
+        set_tests_properties(macro_renderer_vulkan macro_renderer_materials_vulkan PROPERTIES
+            LABELS "MACRO;GPU;Vulkan;Renderer3D;STRATA" SKIP_RETURN_CODE 77 TIMEOUT 600
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_VK_DEPTH_STORE=1;AIVERSE_VK_DEPS=wide;AIVERSE_BATCH_AUTO=0;AIVERSE_RENDER_SAFE=0")
     endif()
 endif()
 

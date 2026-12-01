@@ -12,6 +12,9 @@
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#include "engine/gfx/vulkan/Vulkan.h"
+#endif
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -245,6 +248,7 @@ void requireStrataStorage(const Model& source,const strata::PortableSource& port
 void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         RenderDeviceLifetime::Lease lease,const std::filesystem::path& folder,bool pooled){
     auto model=makeReliefScene();
+    if(!pooled)model->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
     const auto asset=exactFrontiers(*model);
     // Pin exactly the bytes the real upload certifies, just as a resident
     // decode-cache owner does. Do not fabricate a new generation by filename.
@@ -333,7 +337,8 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     strata::PortableSource portable;
     require(portable.stage(dev,*model,asset,&error),"combined relief STRATA staging");
     requireStrataStorage(*model,portable,pooled);
-    const strata::PortablePassView pass{cam.proj(1.f,true)*cam.view(),96,96,true,100000.f};
+    const bool zeroToOne=dev.info().clipDepthZeroToOne;
+    const strata::PortablePassView pass{cam.proj(1.f,zeroToOne)*cam.view(),96,96,zeroToOne,100000.f};
     Model parent,leaves;
     require(portable.prepareModel(mat4::identity(),{pass},false,parent,&error)&&
         portable.prepareModel(mat4::identity(),{pass},true,leaves,&error),"combined exact frontiers");
@@ -413,6 +418,7 @@ strata::ModelAsset exactFrontiers(const Model& source){
 void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const std::filesystem::path& folder,bool pooled){
     auto source=macro_fixture::makeScene();
+    if(!pooled)source->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
     require(uploadModel(dev,*source,true),"source Model upload with test-only CPU geometry retained");
     const auto asset=exactFrontiers(*source);
     strata::PortableSource portable;
@@ -421,7 +427,8 @@ void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     requireStrataStorage(*source,portable,pooled);
     portable.setMergeAdjacentClusters(false);
     const auto cam=cameraAt(0,0,.006f);
-    const strata::PortablePassView pass{cam.proj(1.f,true)*cam.view(),96,96,true,100000.f};
+    const bool zeroToOne=dev.info().clipDepthZeroToOne;
+    const strata::PortablePassView pass{cam.proj(1.f,zeroToOne)*cam.view(),96,96,zeroToOne,100000.f};
     Model coarse,fine;
     require(portable.prepareModel(mat4::identity(),{pass},false,coarse,&error),"actual coarse STRATA frontier");
     require(portable.prepareModel(mat4::identity(),{pass},true,fine,&error),"actual fine STRATA frontier");
@@ -460,10 +467,17 @@ int aiverseMain(int argc,char** argv){
     require(pooled||std::strcmp(argv[2],"dedicated")==0,"explicit geometry allocation mode");
     require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
         std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,"explicit opt-in only");
+    #if defined(AIVERSE_MACRO_TEST_VULKAN)
+    std::string error;auto device=gfx::createVulkanDevice({},&error);
+    if(!device){std::fprintf(stderr,"[macro-materials] Vulkan unavailable: %s\n",error.c_str());return 77;}
+    require(device->info().backend==gfx::Backend::Vulkan,"native Vulkan backend");
+    require(!pooled||device->supportsMultiDrawIndirect(),"Vulkan pooled capability");
+    #else
     auto device=gfx::createMetalDevice(nullptr);
     require(device&&device->info().backend==gfx::Backend::Metal,"real Metal backend");
+    require(device->supportsMultiDrawIndirect()==pooled,"explicit Metal MDI capability matches fixture mode");
+    #endif
     auto& dev=*device;
-    require(dev.supportsMultiDrawIndirect()==pooled,"explicit Metal MDI capability matches fixture mode");
     std::printf("[macro-materials] device: %s\n",dev.info().name.c_str());
     RenderDeviceLifetime lifetime(dev);
     Renderer3D renderer;ObservedPrisma prisma;

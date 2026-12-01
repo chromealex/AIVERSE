@@ -56,6 +56,34 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual(self.report([(GPU, "run", None, output)], [GPU])
                                  ["tests"][GPU]["status"], "INCOMPLETE")
 
+    def test_vulkan_scene_requires_native_depth_and_complete_capture(self):
+        name = "macro_renderer_vulkan"
+        full = "\n".join([
+            "[macro-scene] device: Vulkan fixture",
+            "[macro-scene] PASS Vulkan D32 readback",
+            "[macro-scene] PASS local 2x2 changed=2",
+            "[macro-scene] PASS local 4x4 changed=3",
+            "[macro-scene] PASS 10x closer local 4x4 changed=4",
+            "[macro-scene] PASS repeat and blocked fallback",
+            "[macro-scene] production Renderer3D Vulkan scene PASS"])
+        self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
+        for line in full.splitlines():
+            self.assertFalse(self.report([(name, "run", None, full.replace(line, ""))], [name])["passed"])
+
+    def test_materials_require_combined_replay(self):
+        full = "\n".join([
+            "[macro-materials] device: fixture",
+            "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
+            *["[macro-materials] PASS combined Macro2 local changed=900"] * 2,
+            *["[macro-materials] PASS combined Macro3 local changed=899"] * 2,
+            "[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation",
+            "[macro-materials] PASS actual portable STRATA parent/leaf granular replay",
+            "[macro-materials] native material and portable STRATA scene PASS"])
+        for name in ("macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal", "macro_renderer_materials_vulkan"):
+            self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("combined Macro3", "missing Macro3"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("combined Macro3", "combined Macro2"))], [name])["passed"])
+
     def test_duplicate_unexpected(self):
         row = ("macro_screen", "run", None, "")
         self.assertEqual(self.report([row, row], ["macro_screen"])

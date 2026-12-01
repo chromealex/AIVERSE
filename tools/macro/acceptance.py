@@ -25,6 +25,7 @@ CORE = {
     "macro_analytic": "aiverse_macro_analytic_tests",
     "macro_gpu_screen": "aiverse_macro_gpu_screen_tests",
     "view_appearance_authoring": "aiverse_appearance_authoring_tests",
+    "strata_portable": "aiverse_strata_portable_tests",
 }
 STUDIO = {
     "studio_macro_material_patch": "aiverse_studio_macro_material_patch_tests",
@@ -193,6 +194,11 @@ def main():
             run.tests("multiview_native_ctest", ("macro_renderer_multiview_metal",), jobs=1)
         if run.compile("materials_native_build", ["aiverse_macro_renderer_materials_metal"]):
             run.tests("materials_native_ctest", ("macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal"), jobs=1)
+    elif args.backend == "vulkan":
+        if run.compile("scene_native_build", ["aiverse_macro_renderer_vulkan"]):
+            run.tests("scene_native_ctest", ("macro_renderer_vulkan",), jobs=1)
+        if run.compile("materials_native_build", ["aiverse_macro_renderer_materials_vulkan"]):
+            run.tests("materials_native_ctest", ("macro_renderer_materials_vulkan",), jobs=1)
     if args.studio:
         if run.compile("studio_native_build", ["aiverse_studio", *filter(None, STUDIO.values())]):
             run.tests("studio_ctest", tuple(STUDIO))
