@@ -2,7 +2,8 @@
 // Shared normalized crystal shape contract: no renderer, texture or scene owner.
 // Coordinates: xy circumscribed radius <=1, z thickness [0,1]. The caller
 // supplies metric scale, orientation, seed variation, and ray interval.
-// Suitable for reuse by a future particle renderer; no particle integration.
+// Used by surface MACRO and the SpectraFX analytic particle reference;
+// the common shader clipping contract lives in MacroCrystalShaders.h.
 #include "MacroMaterialBlock.h"
 #include "Math3D.h"
 #include <algorithm>
