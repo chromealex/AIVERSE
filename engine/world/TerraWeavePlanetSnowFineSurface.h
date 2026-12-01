@@ -71,13 +71,19 @@ inline std::shared_ptr<const PlanetSnowSurfaceSnapshot> freezePlanetSnowFineSurf
                 chord.top[size_t(k)]=planetSnowPoint(cube.cornerDir(key.face,i,j)*radius);
                 chord.depthRaw[size_t(k)]=uint32_t(depth)*(planetSnowMeshOne/16);
             }
-            const auto mesh=buildPlanetSnowCellMesh(config.factor,body.fineEdges(key),
+            auto mesh=buildPlanetSnowCellMesh(config.factor,body.fineEdges(key),
                 [&](uint32_t u,uint32_t v)->std::optional<PlanetSnowMeshVertex>{
                     const auto a=int64_t(key.x)*planetSnowMeshOne+u,bb=int64_t(key.y)*planetSnowMeshOne+v;
                     const auto [f,ca,cb]=canonicalPlanetSnowChart(n,key.face,a,bb);
                     const auto up=planetSnowPoint(cube.dirFromFace(f,Fixed::fromRaw(ca),Fixed::fromRaw(cb)));
                     const auto residual=field->residualRaw(id,f,Fixed::fromRaw(ca),Fixed::fromRaw(cb));
                     auto point=chord.sample(u,v,up,residual);if(!point)return {};
+                    const auto& p=point->position;
+                    const double radiusSquared=double(p[0])*p[0]+double(p[1])*p[1]+double(p[2])*p[2];
+                    // Existing body-local physical extent, with two raw
+                    // units of allowance for canonical fixed rounding.
+                    constexpr double limit=double(planetSnowMeshExtent)+2;
+                    if(radiusSquared>limit*limit)return {};
                     const bool ue=u==0||u==planetSnowMeshOne,ve=v==0||v==planetSnowMeshOne;
                     if(ue||ve){
                         // All marked neighbors must use the exact same
