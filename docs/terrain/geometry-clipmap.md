@@ -1174,3 +1174,36 @@ signed cm source bounds. Broad demand is not exact visibility.
 No extra geometry or texture uploads. Counters report encoded draws/binds.
 Mixed/detiled/baked-height/displaced terrain and appearance-independent
 admission remain pending. Native C++/Metal/Vulkan NOT RUN. See 6c2b handoff.
+
+## Stage 6c3a — canonical continuous normal/height relief
+
+At asset time buildTerrainMacroReliefUpload uses the existing canonical
+NormalHeightTile and signed RG16 encoder. One padded linear RGBA8 array
+preserves each chart's original texel dimensions and periodic wrap;
+4 MiB logical cap including padding. Validate exact upload bytes and
+actual texture metadata before publication. The existing external
+asset owner allocates the unpublished texture, uploads it, publishes
+TerrainControlPbrAssets::macroRelief and includes it in retain/markUsed.
+No default importer or per-frame bake/upload.
+
+The existing U6 gains optional continuous slots (keys.w=one-based array
+layer, shape.xy=logical size) while grain-only slots retain keys.w=0.
+Use canonical continuous ray solver, adapting array fetch and bounds
+only, original selected geometry and frame projection. Actual PBR phase
+UV/gradients, single near non-detiled neutral-scale detailed chart,
+categorical margin and metric slope guards. Main/native/candidate trace
+the same field; base preserves ordinary depth; only complete hits
+certify candidates. Preserve mapped normals for normal-derived/height
+relief, not double slope. A baked granular slot uses substrate only.
+Slot 14 is separate from original direct/VT/far textures. 64 unique
+grain-only/relief pipeline keys; actual main/replay retains identical
+material, texture/U6, projection and fence. Optional failures retain
+supported grain-only or ordinary path, including insufficient U5.
+No new geometry or draw-time transfers. Pure continuous requests 2x2,
+grain-capable publication up to 4x4 under existing shared budgets.
+
+Mixed/detiled/non-neutral-scale fields, composite and displaced-base
+residual, arbitrary slope, host/importer/scratch owner, pass parity and
+real GPU acceptance remain pending. See the 6c3a handoff. Independent
+source checks: 32 shader variants, 64 keys, 197757 wrap cases and
+100005 quantization cases. C++/CTest/catalog/Metal/Vulkan NOT RUN.
