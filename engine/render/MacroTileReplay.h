@@ -33,6 +33,7 @@ struct TileReplayResources {
     gfx::TextureHandle baseColor{},baseMetadata{},candidateColor{},candidateMetadata{},sampleDepth{};
     gfx::BufferHandle samples{},pixels{};
     bool sceneRowZeroTop=true,metadataRowZeroTop=true,sampleRowZeroTop=true;
+    gfx::BufferHandle featheredPixels{}; // optional local spatial fade output
 };
 
 // Charge attempted raster sites (not triangles or GPU time), and every
@@ -97,11 +98,21 @@ template<class Draw>
 bool replayMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,const ScreenGrid& grid,
         const ScreenTile& tile,const TileCaptureKey& key,gfx::TextureHandle sceneColor,
         gfx::TextureHandle sceneDepth,const TileReplayResources& r,const float (&baseClear)[4],
-        TileReplayBudget& rasterBudget,GpuScreenBudget& computeBudget,Draw&& draw) {
+        TileReplayBudget& rasterBudget,GpuScreenBudget& computeBudget,Draw&& draw,
+        uint32_t featherPixels=0) {
     const uint64_t sites=2*tile.sampleCount()+tile.pixelCount();
+    const uint32_t computeDispatches=featherPixels?4u:3u;
+    const uint64_t computeSites=sites+(featherPixels?tile.pixelCount():0u);
+    if(featherPixels>maxTileFeatherPixels)return false;
+    if(featherPixels){
+        gfx::BufferInfo info{};
+        if(!r.featheredPixels.valid()||r.featheredPixels==r.samples||r.featheredPixels==r.pixels||
+           !dev.bufferInfo(r.featheredPixels,info)||
+           info.logicalBytes<tile.pixelCount()*sizeof(ScreenResolvedPixel))return false;
+    }
     if(!matchesTileCapture(key,grid,tile)||key.fence!=dev.gpuSubmissionFence()||
        rasterBudget.remainingPasses<3||rasterBudget.remainingRasterSites<sites||
-       computeBudget.remainingDispatches<3||computeBudget.remainingSamples<sites||
+       computeBudget.remainingDispatches<computeDispatches||computeBudget.remainingSamples<computeSites||
        !validResolveColor(baseClear)||
        !validateTileReplayResources(dev,grid,tile,sceneColor,sceneDepth,r))return false;
     ScreenGrid nativeGrid;ScreenTile nativeTile;ScreenTileRasterView nativeView,sampleView;
@@ -138,7 +149,8 @@ bool replayMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,const Screen
     GpuScreenResolveSubmission resolved;
     const GpuTileRasterCapture base{key,r.baseColor,r.baseMetadata,r.sampleRowZeroTop};
     const GpuTileRasterCapture candidate{key,r.candidateColor,r.candidateMetadata,r.sampleRowZeroTop};
-    const GpuNativeTileTarget target{key,sceneColor,r.nativeMetadata,r.sceneRowZeroTop,true,r.metadataRowZeroTop,sceneDepth};
+    const GpuNativeTileTarget target{key,sceneColor,r.nativeMetadata,r.sceneRowZeroTop,true,r.metadataRowZeroTop,
+        sceneDepth,featherPixels,featherPixels?r.featheredPixels:gfx::BufferHandle{}};
     return evaluator.dispatchTileCapture(dev,grid,tile,key,base,candidate,r.samples,computeBudget,captured)&&
         evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,captured,r.pixels,computeBudget,resolved)&&
         evaluator.dispatchTileComposition(dev,grid,tile,target,resolved,computeBudget);
@@ -157,14 +169,14 @@ bool replaySelectedMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         const TileReplayResources& resources,const float (&baseClear)[4],
         TileReplayBudget& rasterBudget,GpuScreenBudget& computeBudget,
         SelectedOpaqueReplayBudget& drawBudget,
-        std::span<const SelectedOpaqueCommand> commands,Bind&& bind) {
+        std::span<const SelectedOpaqueCommand> commands,Bind&& bind,uint32_t featherPixels=0) {
     uint64_t cost=0;
     if(!selectedOpaqueReplayCost(dev,commands,cost)||cost>drawBudget.remainingDraws/3u)return false;
     return replayMacroTile(dev,evaluator,grid,tile,key,sceneColor,sceneDepth,resources,baseClear,
         rasterBudget,computeBudget,[&](gfx::Device& device,const TileReplayContext& ctx){
             return replaySelectedOpaqueCommands(device,commands,drawBudget,
                 [&](gfx::Device& d,const SelectedOpaqueCommand& cmd){return bind(d,ctx,cmd);});
-        });
+        },featherPixels);
 }
 
 } // namespace aiverse::render::macro
