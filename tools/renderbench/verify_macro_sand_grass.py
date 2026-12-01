@@ -33,6 +33,12 @@ def assets(scene):
             and auto["look"]["shadowSoftness"]<=.005,
             "matched metric small-world shadow precision")
     require(auto["far"]==off["far"] and auto["far"]>=60., "extended landscape far plane")
+    shadow=read(scene/"scene-shadows.json")
+    require(shadow["macroMode"]=="off" and len(shadow["cameras"])==2 and
+            shadow["postfx"]["hdr"]=="on" and shadow["postfx"]["effects"]==[] and
+            shadow["look"]==auto["look"] and shadow["modelWindRig"]==auto["modelWindRig"]
+            and shadow["dynamicGI"]==auto["dynamicGI"] and shadow["sunDirection"]==auto["sunDirection"],
+            "fixed exposure shadow-only diagnostic parity")
     sections=m["trailSections"]
     zz=np.array([p["z"] for p in sections])
     xx=np.array([.5*(p["left"]+p["right"]) for p in sections])
@@ -212,11 +218,41 @@ def captures(folder, cameras):
             require(fraction > .01, "close-up indistinguishable from base PBR")
     print("NATIVE ACTIVITY PASS (visual quality and performance still require review)")
 
+def shadow_captures(folder,scene):
+    recipe=read(scene/"scene-shadows.json")
+    for i,camera in enumerate(recipe["cameras"]):
+        pair={}
+        for mode in ("1","0"):
+            stem=folder/("%02d-%s"%(i,mode))
+            report=read(stem.with_suffix(".json"))
+            require(report.get("complete") is True and report.get("macroMode")=="off",
+                    "incomplete isolated shadow capture")
+            rows=report.get("frames",[])
+            require(len(rows)>=30 and all(r.get("camera")==camera["name"] and
+                0<r.get("shadowWorldTexelMetres",0)<(.00025 if i==0 else .002)
+                and r.get("sunShadowModelTriangles",0)>0 and r.get("macroModelError")=="" for r in rows),
+                "missing native shadow caster pass / requested metric precision")
+            with Image.open(stem.with_suffix(".ppm")) as img:
+                require(img.size==(1920,1080),"shadow capture extent")
+                pair[mode]=np.asarray(img.convert("RGB"),dtype=np.float32)
+        # Match fixed-exposure receiver images; the procedural sky, indirect
+        # light and frozen wind are unchanged. Test actual darkened pixels,
+        # not just the number of submitted shadow triangles.
+        a,b=pair["1"][270:810,480:1440],pair["0"][270:810,480:1440]
+        delta=np.sum((b-a)*np.array([.2126,.7152,.0722],dtype=np.float32),axis=2)
+        fraction=float((delta>3.).mean())
+        print(camera["name"],"shadowed ROI fraction",fraction,"max darkening",float(delta.max()))
+        require(fraction>.01 and delta.max()>8.,"no meaningful native sun-shadow darkening")
+    print("NATIVE SHADOW A/B PASS (shape and softness require visual review)")
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("scene", type=Path)
     p.add_argument("--captures", type=Path)
+    p.add_argument("--shadow-captures", type=Path)
     args = p.parse_args()
     cameras = assets(args.scene)
     if args.captures:
         captures(args.captures, cameras)
+    if args.shadow_captures:
+        shadow_captures(args.shadow_captures,args.scene)
