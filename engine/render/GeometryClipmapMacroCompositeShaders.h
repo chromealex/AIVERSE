@@ -18,9 +18,9 @@ inline std::string terrainMacroCanonicalCompositeBody(const char* source) {
     terrainVirtualReplace(s,"MacroRayHit macroTraceGrains(","MacroRayHit terrainMacroTraceAnchoredGrains(");
     return s;
 }
-inline std::string terrainMacroCompositeGlsl() {
-    // Reuse the canonical bilinear anchor sampler and entire bounded grain
-    // intersection. Only change its resource/chart adapter.
+// Both anchored grains and displaced-base residual reuse this exact
+// periodic signed-height anchor sampler. No second decoder or filter.
+inline std::string terrainMacroArrayAnchorGlsl() {
     std::string anchor=macro::kCompositeGlsl;
     const auto end=anchor.find("MacroRayHit macroTraceComposite(");
     if(end==std::string::npos)throw std::logic_error("MACRO canonical anchor");
@@ -28,6 +28,10 @@ inline std::string terrainMacroCompositeGlsl() {
     terrainVirtualReplace(anchor,"macroAnchorHeight(highp sampler2D heightTex,",
         "terrainMacroAnchorHeight(highp sampler2DArray heightTex,int layer,");
     terrainVirtualReplace(anchor,"macroHeightTexel(heightTex,cell","macroHeightTexel(heightTex,layer,cell",4);
+    return anchor;
+}
+inline std::string terrainMacroCompositeGlsl() {
+    auto anchor=terrainMacroArrayAnchorGlsl();
     auto s=terrainMacroCanonicalCompositeBody(macro::kAnalyticGlsl);
     terrainVirtualReplace(s,",highp sampler2D heightTex,MacroRayHit substrate",
         ",highp sampler2DArray heightTex,int layer,ivec2 heightSize,vec2 baseHeightUv,"
@@ -49,7 +53,7 @@ inline std::string terrainMacroCompositeGlsl() {
         "terrainMacroAnchorHeight(heightTex,layer,centreUv,heightSize,shape.w,height)");
     return anchor+s;
 }
-inline std::string terrainMacroCompositeMsl() {
+inline std::string terrainMacroArrayAnchorMsl() {
     std::string anchor=macro::kCompositeMsl;
     const auto end=anchor.find("MacroRayHit macroTraceComposite(");
     if(end==std::string::npos)throw std::logic_error("MACRO canonical anchor");
@@ -57,6 +61,10 @@ inline std::string terrainMacroCompositeMsl() {
     terrainVirtualReplace(anchor,"macroAnchorHeight(texture2d<float> heightTex,",
         "terrainMacroAnchorHeight(texture2d_array<float,access::read> heightTex,uint layer,");
     terrainVirtualReplace(anchor,"macroHeightTexel(heightTex,cell","macroHeightTexel(heightTex,layer,cell",4);
+    return anchor;
+}
+inline std::string terrainMacroCompositeMsl() {
+    auto anchor=terrainMacroArrayAnchorMsl();
     auto s=terrainMacroCanonicalCompositeBody(macro::kAnalyticMsl);
     terrainVirtualReplace(s,",texture2d<float> heightTex,MacroRayHit substrate",
         ",texture2d_array<float,access::read> heightTex,uint layer,int2 heightSize,float2 baseHeightUv,"
