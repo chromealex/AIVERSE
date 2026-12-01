@@ -88,6 +88,28 @@ static void testMacroFocus(){
     settings.enabled=true;settings.strength=0;assert(!planMacroFocus(frame,settings,.001f,100.f).valid);
     settings.strength=1;settings.maxBlurPixels=1000;
     assert(planMacroFocus(frame,settings,.001f,100.f).radiusCapPixels==24.f);
+    assert(settings.bokehMode==MacroBokehMode::AdaptiveDisk);
+    settings.bokehMode=static_cast<MacroBokehMode>(255);
+    assert(sanitizeMacroFocusSettings(settings).bokehMode==MacroBokehMode::AdaptiveDisk);
+    settings.bokehMode=MacroBokehMode::AdaptiveDisk;
+    assert(macroFocusBokehTapLimit(MacroBokehMode::LegacyRings)==24&&
+        macroFocusBokehTapLimit(MacroBokehMode::UniformDisk)==24&&macroFocusBokehTapLimit(settings.bokehMode)==48);
+    assert(macroFocusBokehExtraWeight(8.f,settings.bokehMode)==0.f&&
+        macroFocusBokehExtraWeight(12.f,settings.bokehMode)==.5f&&
+        macroFocusBokehExtraWeight(16.f,settings.bokehMode)==1.f&&
+        macroFocusBokehExtraWeight(24.f,MacroBokehMode::UniformDisk)==0.f);
+    assert(macroFocusBokehMix(.25f)==0.f&&macroFocusBokehMix(.75f)==.5f&&macroFocusBokehMix(1.25f)==1.f);
+    for(unsigned n:{24u,48u}){
+        float sx=0,sy=0,xx=0,yy=0;
+        for(unsigned i=0;i<n;++i){
+            const auto v=macroFocusDiskTap(i);
+            const float rr=v[0]*v[0]+v[1]*v[1];
+            assert(rr>0.f&&rr<1.f&&std::abs(rr-(float(i%24u)+.5f)/24.f)<1e-5f);
+            sx+=v[0];sy+=v[1];xx+=v[0]*v[0];yy+=v[1]*v[1];
+        }
+        assert(std::abs(sx/n)<.03f&&std::abs(sy/n)<.03f);
+        assert(std::abs((xx+yy)/n-.5f)<1e-5f&&std::abs(xx-yy)/n<.03f);
+    }
     assert(macroFocusSpotRadius(settings,96,96)==3.f);
     assert(macroFocusSpotRadius(settings,4,10)==1.f&&macroFocusSpotRadius(settings,2,96)==0.f);
     settings.autofocusSpotPixels=100.f;

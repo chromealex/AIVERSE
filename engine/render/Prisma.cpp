@@ -3586,7 +3586,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                dev.textureInfo(sceneDepth,depthInfo)&&depthInfo.width==w&&depthInfo.height==h&&
                depthInfo.format==gfx::PixelFormat::Depth){
                 MacroFocusU u{};
-                put(u.px,1.f/float(w),1.f/float(h),flip,0);
+                put(u.px,1.f/float(w),1.f/float(h),flip,float(uint8_t(focusSettings.bokehMode)));
                 put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,0);
                 put(u.lens,plan.focusDistance,plan.projectionY,plan.minSharpRange,plan.sharpFraction);
                 put(u.focus,plan.radiusCapPixels,plan.fullBlurHalfHeight,plan.autofocus?1.f:0.f,0);
@@ -3594,7 +3594,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 // original D32 remains in current native sample positions.
                 const float2 depthJitter=temporalResolved?fallbackJitter:float2{};
                 const float spotPixels=macro::macroFocusSpotRadius(focusSettings,w,h);
-                 put(u.source,depthJitter.x,depthJitter.y,0,spotPixels);
+                put(u.source,depthJitter.x,depthJitter.y,0,spotPixels);
                 gfx::TextureHandle meteredFocus;
                 MacroFocusView* meterView=nullptr;
                 int meterIndex=0;bool meterUsedHistory=false;
@@ -3666,6 +3666,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                             stats_.macroFocusMeterEncoded=true;stats_.macroFocusHistoryUsed=meterUsedHistory;
                         }
                         stats_.macroFocusTier=plan.tier;
+                        stats_.macroFocusBokehMode=uint8_t(focusSettings.bokehMode);
+                        stats_.macroFocusBokehTapLimit=macro::macroFocusBokehTapLimit(focusSettings.bokehMode);
                         stats_.macroFocusRadiusCapPixels=plan.radiusCapPixels;
                         stats_.macroFocusReferenceRadiusPixels=plan.referenceRadiusPixels;
                         stats_.macroFocusReferenceDistanceMetres=plan.focusDistance;

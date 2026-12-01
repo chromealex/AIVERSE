@@ -71,6 +71,7 @@ struct PrismaStats {
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false;
     float macroFocusSpotPixels=0.f; // actual encoded meter spacing, zero = centre
     uint8_t macroFocusTier=0;
+    uint8_t macroFocusBokehMode=0,macroFocusBokehTapLimit=0; // encoded mode/upper bound, not GPU sample count
     // CPU reference values at target/fixed focus, NOT measured autofocus.
     float macroFocusRadiusCapPixels=0,macroFocusReferenceRadiusPixels=0;
     float macroFocusReferenceDistanceMetres=0,macroFocusReferenceSharpRangeMetres=0;

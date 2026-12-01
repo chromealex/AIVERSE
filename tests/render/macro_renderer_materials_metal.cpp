@@ -56,7 +56,7 @@ struct Capture {
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false,macroFocusReadReady=false;
     gfx::TextureReadbackResult macroFocusRead;
-    uint8_t macroFocusTier=0;
+    uint8_t macroFocusTier=0,macroFocusBokehMode=0,macroFocusBokehTapLimit=0;
     float macroFocusRadius=0,macroFocusSpotPixels=0;
     uint32_t receiverMatchedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
@@ -190,6 +190,8 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.macroFocusTier=prisma.stats().macroFocusTier;
     c.macroFocusRadius=prisma.stats().macroFocusReferenceRadiusPixels;
     c.macroFocusSpotPixels=prisma.stats().macroFocusSpotPixels;
+    c.macroFocusBokehMode=prisma.stats().macroFocusBokehMode;
+    c.macroFocusBokehTapLimit=prisma.stats().macroFocusBokehTapLimit;
     dev.endPass();
     if(c.macroFocusMeterEncoded){
         require(dev.readTextureAsync(prisma.macroFocusHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
@@ -1065,6 +1067,94 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 if(tier==0)require(changed==0,"Base has no far blur");
                 else require(changed>32&&blurEdges<rawEdges,"actual far checker softens");
                 prisma.retireView(rawView);prisma.retireView(blurView);
+            }
+            // Exercise the new disk kernel with matched native HDR/D32,
+            // using fixed metric focus so meter variation is not a factor.
+            {
+                auto optics=enabledFocus;
+                optics.focusDistanceMetres=1.f;optics.autofocus=false;
+                const auto runBokeh=[&](uint64_t id,Prisma::MacroFocusSettings policy,const char* name,
+                        std::span<const ModelDraw> draws){
+                    prisma.setViewMacroFocus(id,policy);
+                    auto result=captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,id,
+                        false,0,name,folder,false,true,nearWorld,false,false,nullptr,nullptr,draws,0);
+                    prisma.retireView(id);return result;
+                };
+                auto legacyPolicy=optics;legacyPolicy.bokehMode=macro::MacroBokehMode::LegacyRings;
+                auto diskPolicy=optics;diskPolicy.bokehMode=macro::MacroBokehMode::UniformDisk;
+                optics.bokehMode=macro::MacroBokehMode::AdaptiveDisk;
+                const auto raw=runBokeh(1013,disabledFocus,"macro_bokeh_sharp",extras);
+                const auto legacy=runBokeh(1014,legacyPolicy,"macro_bokeh_legacy_rings",extras);
+                const auto disk=runBokeh(1015,diskPolicy,"macro_bokeh_uniform_disk",extras);
+                const auto adaptive=runBokeh(1016,optics,"macro_bokeh_adaptive_disk",extras);
+                const auto repeat=runBokeh(1017,optics,"macro_bokeh_adaptive_repeat",extras);
+                require(legacy.macroFocusBokehMode==0&&legacy.macroFocusBokehTapLimit==24&&
+                    disk.macroFocusBokehMode==1&&disk.macroFocusBokehTapLimit==24&&
+                    adaptive.macroFocusBokehMode==2&&adaptive.macroFocusBokehTapLimit==48,
+                    "actual encoded legacy uniform and adaptive bokeh modes");
+                require(adaptive.macroFocusReferenceRadiusPixels>16.f,"actual requested large blur reference");
+                require(adaptive.display.pixels==repeat.display.pixels&&adaptive.hdr.pixels==repeat.hdr.pixels&&
+                    adaptive.depth==repeat.depth,"frame-independent deterministic bokeh");
+                uint64_t rawEdges=0,diskEdges=0,adaptiveEdges=0;size_t changed=0;
+                for(const auto* focused:{&legacy,&disk,&adaptive}){
+                    require(focused->macroFocusEncoded&&!focused->macroFocusMeterEncoded&&
+                        raw.hdr.pixels==focused->hdr.pixels&&raw.depth==focused->depth,
+                        "bokeh is post-only with explicit fixed focus");
+                }
+                for(int y=12;y<84;++y)for(int x=8;x<88;++x){
+                    const size_t p=size_t(y)*96+x;
+                    if(x<32){
+                        for(const auto* focused:{&legacy,&disk,&adaptive})
+                            require(std::memcmp(raw.display.pixels.data()+4*p,focused->display.pixels.data()+4*p,4)==0,
+                                "all bokeh modes preserve sharp foreground exactly");
+                    }else if(x>=66){
+                        changed+=std::memcmp(disk.display.pixels.data()+4*p,adaptive.display.pixels.data()+4*p,4)!=0;
+                        if(x>66){
+                            rawEdges+=unsigned(std::abs(int(raw.display.pixels[4*p])-int(raw.display.pixels[4*(p-1)])));
+                            diskEdges+=unsigned(std::abs(int(disk.display.pixels[4*p])-int(disk.display.pixels[4*(p-1)])));
+                            adaptiveEdges+=unsigned(std::abs(int(adaptive.display.pixels[4*p])-int(adaptive.display.pixels[4*(p-1)])));
+                        }
+                    }
+                }
+                require(rawEdges>0&&diskEdges<rawEdges&&adaptiveEdges<rawEdges&&changed>32,
+                    "both disks soften real checker and extra samples change large-radius output");
+                // Actual isolated bright patch on the far opaque chart.
+                auto highlight=makeReliefScene();
+                highlight->path="macro-focus-far-highlight";
+                highlight->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+                auto& im=highlight->images[0];im.name="macro-focus-highlight.png";im.width=im.height=64;
+                std::vector<uint8_t> pixels(64u*64u*4u,255);
+                for(unsigned y=0;y<64;++y)for(unsigned x=0;x<64;++x){
+                    const uint8_t v=(x>=47&&x<51&&y>=30&&y<34)?255:0;
+                    const size_t i=(size_t(y)*64+x)*4;
+                    pixels[i]=pixels[i+1]=pixels[i+2]=v;
+                }
+                im.sharedRgba=std::make_shared<const std::vector<uint8_t>>(std::move(pixels));im.rgba.clear();
+                auto& hm=highlight->materials[0];
+                hm.macro={};hm.macroDerivedHeightTex=-1;hm.normalTex=-1;hm.baseTex=0;hm.baseColor={1,1,1,1};
+                hm.shading=ShadingModel::Unlit;hm.vertexColors=false;
+                require(uploadModel(dev,*highlight),"real far isolated highlight model");
+                ModelDraw highlightDraw=farDraw;highlightDraw.model=highlight.get();
+                const std::array<ModelDraw,1> highlightExtras{highlightDraw};
+                const auto bright=runBokeh(1018,disabledFocus,"macro_bokeh_highlight_sharp",highlightExtras);
+                const auto halo=runBokeh(1019,optics,"macro_bokeh_highlight_disk",highlightExtras);
+                require(halo.macroFocusEncoded&&halo.macroFocusBokehMode==2&&bright.hdr.pixels==halo.hdr.pixels&&
+                    bright.depth==halo.depth,"highlight gather preserves native inputs");
+                unsigned rawPeak=0,blurPeak=0;size_t spread=0;
+                for(int y=12;y<84;++y)for(int x=8;x<96;++x){
+                    const size_t p=size_t(y)*96+x;
+                    if(x<32){
+                        require(std::memcmp(bright.display.pixels.data()+4*p,halo.display.pixels.data()+4*p,4)==0,
+                            "bright far aperture cannot change near grains");
+                    }else if(x>=66){
+                        const unsigned a=bright.display.pixels[4*p],b=halo.display.pixels[4*p];
+                        rawPeak=std::max(rawPeak,a);blurPeak=std::max(blurPeak,b);spread+=b>a+3u;
+                    }
+                }
+                require(rawPeak>0&&blurPeak<rawPeak&&spread>12,"actual far highlight spreads into neighbouring dark pixels");
+                require(dev.waitForResourceIdle(),"macro bokeh highlight resource lifetime");
+                releaseModel(dev,*highlight);
+                std::puts("[macro-materials] PASS PRISMA macro bokeh adaptive disk checker highlight and sharp foreground");
             }
             // Read actual GPU focus between metric planes, not only host counters.
             if(dev.supports(gfx::PixelFormat::RGBA32F)){

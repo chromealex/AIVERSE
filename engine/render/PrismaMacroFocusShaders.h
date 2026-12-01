@@ -55,8 +55,13 @@ inline constexpr const char* kMacroFocusFar=R"(
     // focus = maximum tier radius, full-blur half-height, autofocus, alpha.
     // source = native depth jitter in UV, meter available, spot spacing.
     vec2 lo=px.xy*0.5,hi=vec2(1.0)-lo;
-    // Exact native colour texel: foreground is a copy, not a resample.
-    vec4 center=FETCH0(floor(clamp(TUV(s),lo,hi)/px.xy));
+    // Resolve the actual colour texel BEFORE applying the native depth
+    // jitter. A fractional tap can otherwise select a neighbouring depth
+    // sample even when the colour came from a different nearest texel.
+    // px.w = 0 legacy rings, 1 uniform disk, 2 adaptive disk.
+    vec2 centerIndex=floor(clamp(TUV(s),lo,hi)/px.xy);
+    vec2 centerUV=(centerIndex+vec2(0.5))*px.xy;
+    vec4 center=FETCH0(centerIndex);
     float focusDistance=lens.x,rawDistance=lens.x,cap=focus.x;
     if(source.z>0.5){
         vec4 state=TEX2(vec2(0.5));
@@ -74,31 +79,54 @@ inline constexpr const char* kMacroFocusFar=R"(
     if(!(halfHeight>0.0))RETURN(center);
     float sharpRange=clamp(2.0*halfHeight*lens.w,lens.z,1e8);
     float maxRadius=cap*sqrt(clamp(focus.y/halfHeight,0.0,1.0));
-    float d=TEX1(TUV(clamp(s+source.xy,lo,hi))).r;
+    float d=TEX1(clamp(centerUV+TDIR(source.xy),lo,hi)).r;
     float centerDistance=macroFocusViewDepth(clamp(d,0.0,1.0),depthInfo);
     float radius=maxRadius*macroFocusFarCoc(centerDistance,protectedDistance,sharpRange);
     // Preserve foreground and the focal plane EXACTLY, not just with
     // reduced weight. Background taps may never bleed into these pixels.
     if(!(radius>=0.25))RETURN(center);
+    bool disk=px.w>0.5;
+    float extraWeight=px.w>1.5?smoothstep(8.0,16.0,radius):0.0;
+    int tapCount=extraWeight>0.0?48:24;
     vec3 sum=center.rgb;
     float weight=1.0;
-    for(int i=0;i<24;++i){
-        float ring=float(i/8)+1.0;
-        float angle=float(i-(i/8)*8)*0.7853981634+ring*0.2617993878;
-        float offset=radius*ring/3.0;
-        vec2 tapS=clamp(s+px.xy*offset*vec2(cos(angle),sin(angle)),lo,hi);
-        float tapDepth=TEX1(TUV(clamp(tapS+source.xy,lo,hi))).r;
+    for(int i=0;i<tapCount;++i){
+        float angle,offset;
+        if(disk){
+            // Equal-area radial strata with the golden angle, independent
+            // of frame/time. The second 24-tap group rotates the first
+            // group and fades in as the native circle of confusion grows.
+            int site=i%24;
+            angle=float(site)*2.39996323+float(i/24)*1.199981615;
+            offset=radius*sqrt((float(site)+0.5)/24.0);
+        }else{
+            float ring=float(i/8)+1.0;
+            angle=float(i-(i/8)*8)*0.7853981634+ring*0.2617993878;
+            offset=radius*ring/3.0;
+        }
+        vec2 uv=centerUV+TDIR(px.xy*offset*vec2(cos(angle),sin(angle)));
+        // A clipped disk is renormalized rather than duplicating the
+        // outermost colour many times along the image boundary.
+        if(disk&&(uv.x<lo.x||uv.y<lo.y||uv.x>hi.x||uv.y>hi.y))continue;
+        vec2 tapIndex=floor(clamp(uv,lo,hi)/px.xy);
+        vec2 tapUV=(tapIndex+vec2(0.5))*px.xy;
+        float tapDepth=TEX1(clamp(tapUV+TDIR(source.xy),lo,hi)).r;
         float tapDistance=macroFocusViewDepth(clamp(tapDepth,0.0,1.0),depthInfo);
         float coc=macroFocusFarCoc(tapDistance,protectedDistance,sharpRange);
-        if(coc<=0.0)continue;
-        float reach=clamp(maxRadius*coc-offset+1.0,0.0,1.0)*coc;
-        if(reach<=0.0)continue;
-        // A bilinear tap could mix a sharp foreground neighbour even
-        // when its nearest depth is far. Use the same exact colour texel
-        // as the depth sample, preserving the depth rejection contract.
-        sum+=FETCH0(floor(clamp(TUV(tapS),lo,hi)/px.xy)).rgb*reach;
+        if(!(coc>0.0))continue;
+        float sampleOffset=disk?length(tapIndex-centerIndex):offset;
+        float reach=clamp(maxRadius*coc-sampleOffset+1.0,0.0,1.0)*coc;
+        if(i>=24)reach*=extraWeight;
+        if(!(reach>0.0))continue;
+        // Same exact colour texel and its jitter-adjusted depth footprint.
+        // Never mix an unvalidated foreground neighbour via bilinear colour.
+        sum+=FETCH0(tapIndex).rgb*reach;
         weight+=reach;
     }
-    RETURN(vec4(sum/weight,center.a));
+    vec3 blurred=sum/weight;
+    // Subpixel onset: the original sharp copy wins continuously as the
+    // circle of confusion approaches the early-out threshold.
+    if(disk)blurred=mix(center.rgb,blurred,smoothstep(0.25,1.25,radius));
+    RETURN(vec4(blurred,center.a));
 )";
 } // namespace aiverse::render::prisma

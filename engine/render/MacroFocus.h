@@ -12,6 +12,7 @@ struct MacroFocusFrame {
     float targetDistanceMetres=0,projectionY=0;
     bool orthographic=false,valid=false;
 };
+enum class MacroBokehMode : uint8_t { LegacyRings=0, UniformDisk=1, AdaptiveDisk=2 };
 struct MacroFocusSettings {
     bool enabled=true,autofocus=true;
     float strength=1.f;
@@ -22,6 +23,7 @@ struct MacroFocusSettings {
     float focusDistanceMetres=0.f; // positive fixes focus, otherwise centre depth / target
     float responseSeconds=.15f; // GPU autofocus time constant; zero = stateless
     float autofocusSpotPixels=3.f; // native pixel spacing of 3x3 meter; zero = centre only
+    MacroBokehMode bokehMode=MacroBokehMode::AdaptiveDisk; // bounded deterministic disk gather
 };
 inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexcept {
     const auto safe=[](float v,float lo,float hi,float fallback){
@@ -35,6 +37,7 @@ inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexc
     s.focusDistanceMetres=safe(s.focusDistanceMetres,0.f,1e8f,0.f);
     s.responseSeconds=safe(s.responseSeconds,0.f,2.f,.15f);
     s.autofocusSpotPixels=std::round(safe(s.autofocusSpotPixels,0.f,8.f,3.f));
+    if(uint8_t(s.bokehMode)>uint8_t(MacroBokehMode::AdaptiveDisk))s.bokehMode=MacroBokehMode::AdaptiveDisk;
     return s;
 }
 struct MacroFocusPlan {
@@ -80,6 +83,27 @@ inline MacroFocusPlan planMacroFocus(const MacroFocusFrame& frame,MacroFocusSett
     if(!(reference.sharpRange>0.f))return {};
     p.referenceRadiusPixels=reference.radiusPixels;p.referenceSharpRange=reference.sharpRange;
     return p;
+}
+// Shared CPU reference for the deterministic two-group equal-area disk.
+inline uint8_t macroFocusBokehTapLimit(MacroBokehMode mode) noexcept {
+    return mode==MacroBokehMode::AdaptiveDisk?48:24;
+}
+inline std::array<float,2> macroFocusDiskTap(unsigned i) noexcept {
+    i=std::min(i,47u);
+    const unsigned site=i%24u;
+    const float r=std::sqrt((float(site)+.5f)/24.f);
+    const float angle=float(site)*2.39996323f+float(i/24u)*1.199981615f;
+    return {r*std::cos(angle),r*std::sin(angle)};
+}
+inline float macroFocusBokehExtraWeight(float radius,MacroBokehMode mode) noexcept {
+    if(mode!=MacroBokehMode::AdaptiveDisk||!std::isfinite(radius))return 0.f;
+    const float t=std::clamp((radius-8.f)/8.f,0.f,1.f);
+    return t*t*(3.f-2.f*t);
+}
+inline float macroFocusBokehMix(float radius) noexcept {
+    if(!std::isfinite(radius))return 0.f;
+    const float t=std::clamp(radius-.25f,0.f,1.f);
+    return t*t*(3.f-2.f*t);
 }
 // Limit integer spacing to distinct native pixels even for tiny targets.
 inline float macroFocusSpotRadius(MacroFocusSettings settings,int width,int height) noexcept {
