@@ -1611,6 +1611,8 @@ public:
     // Actual encoded main-opaque MACRO-authored model members by logical
     // Base/Macro1/2/3 tier; not visibility, pixel coverage or GPU completion.
     const std::array<uint64_t,4>& macroDetailDraws()const noexcept{return macroDetailDraws_;}
+    const std::array<uint64_t,4>& macroThinDetailDraws()const noexcept{return macroThinDetailDraws_;}
+    const std::array<uint64_t,4>& macroGranularDetailDraws()const noexcept{return macroGranularDetailDraws_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
@@ -2580,7 +2582,7 @@ private:
     macro::ReplayViewScheduler macroReplayViewScheduler_;
     MacroLocalTileStats macroLocalTileStats_{};
     bool macroAutoDetail_=false;
-    std::array<uint64_t,4> macroDetailDraws_{};
+    std::array<uint64_t,4> macroDetailDraws_{},macroThinDetailDraws_{},macroGranularDetailDraws_{};
     macro::TemporalStamp macroTemporalStamp_{},macroTemporalIdentityStamp_{};
     macro::RigidTemporalFrame macroRigidMotion_{};
     std::vector<macro::TemporalReceiverSource> macroReceiverSources_;
