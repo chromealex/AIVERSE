@@ -123,6 +123,9 @@ void GameView::setSimWorld(std::shared_ptr<const Surface> surf, const MapGrid& g
 bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
         std::shared_ptr<const terraweave::PlanetSnowSurfaceSnapshot> snow,
         const std::function<bool()>& exclusive){
+    // Do not display the old coarse triangles over a fine collision mesh.
+    // The shared fine mesh renderer is a separate, pending integration.
+    if(snow&&snow->fine){planetSnowQuarantined_=true;return false;}
     const auto& current=planets_.world();
     if(!dev_||!grid.surf||!current.sim||!exclusive||!exclusive()||
        current.sim->tab!=grid.surf->tab)return false;
