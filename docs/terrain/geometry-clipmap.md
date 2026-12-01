@@ -1301,3 +1301,28 @@ and 10000 no-double cases) PASS; repository/native GPU NOT RUN.
 Host importer/proof publication, mixed/detiled and composite residual,
 nonmonotone search, receiver parity and real GPU QA pending.
 See stage 6c4b handoff.
+
+## Stage 6c5a — stable fine-scale terrain grain chart and pigment
+
+Exact integer-cm/binary32 cell division in TerrainControlMacroGrains.h
+publishes low 32 bits of mathematical floor and fractional phase
+separately. The 3584-byte canonical U6 slot prefix is unchanged;
+32 chart records append 512 bytes (total 4096). Final
+geometryClipmapMacroDetailShaderSource adapts the canonical local
+grain lattice and unsigned cell hash, including composite anchored
+grains. The height chart, original vertices, depth and replay
+provenance stay unchanged. Local render coordinates must remain
+precise enough; coarse U5 chart fade and existing coverage/solver
+limitations still apply. Refuse an unrepresentable local offset.
+Canonical hash identity repeats modulo 2^32 cells.
+
+Main/Candidate colour phases retain raw PBR albedo alongside the
+existing chart-refined result and call the canonical grain-local
+pigment only on actual complete grain hits. U5 appearance bands and
+physical scales, U6 geometry seed and actual hit identity; no
+duplicate chart refinement, no new mesh or texture. Residual and
+continuous height paths remain ordinary colour/height as before.
+Exact standalone coordinate division C++20 200000 cases PASS;
+independent 200000 splits, 100000 local rebases and 80 final shader
+source checks PASS. Full native/visual/performance/catalog gates
+NOT RUN. See 6c5a handoff.
