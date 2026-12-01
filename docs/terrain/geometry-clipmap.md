@@ -1732,3 +1732,21 @@ disjoint, rebased roster, exact source generations and reserve limits.
 No automatic whole-scene enumeration, GPU skin, streamed GPU STRATA residency,
 Vulkan, analytic MACRO, indirect GI or native parity yet.
 See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k4b.md; CTest/native QA NOT RUN.
+
+
+## Stage 6c7k5a — checked RtDeform software visibility caster adapter
+Explicit Metal-only RtDeformPurpose::CheckedVisibility does not require hardware
+RT. Same deformation kernel (morph first, then skin or baked rows); CPU checks
+all parameter/texture/source spans, Metal validates per-vertex palette slots
+and final positions and ORs the shared candidate error word. One grow-only
+model-relative scratch pose in the existing RtDeform owner, consumed immediately
+by the existing indexed GPU triangle expansion. Dedicated ModelDraw sources,
+including VIVID override plus skin, capture current actual pose, material/filter
+and index inputs, with exact frame/fence/scene/revision admission. No CPU vertex
+readback, new animation kernel, LOD re-selection or second mesh. This stage is
+standalone: host supplies the private inactive candidate status/triangle
+buffers and explicit idle lifetime; it does not mark the candidate complete or
+publish into Luma. Next stage wires these primitive batches into the existing
+mixed BVH publication/refit. Automatic LOD, pooled posed sources, unsupported
+materials, concurrent hardware RT, Vulkan, native parity and production remain
+unadmitted. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k5a.md; build/CTest/native GPU NOT RUN.

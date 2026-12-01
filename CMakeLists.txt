@@ -5801,6 +5801,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_lighting_lumaweave_exact_test PRIVATE aiverse_engine)
     add_test(NAME lighting_lumaweave_exact COMMAND aiverse_lighting_lumaweave_exact_test)
     set_tests_properties(lighting_lumaweave_exact PROPERTIES LABELS "Lighting")
+    add_executable(aiverse_rt_deform_visibility_caster_test tests/render/rt_deform_visibility_caster.cpp)
+    target_include_directories(aiverse_rt_deform_visibility_caster_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_rt_deform_visibility_caster_test PRIVATE aiverse_runtime)
+    add_test(NAME rt_deform_visibility_caster COMMAND aiverse_rt_deform_visibility_caster_test)
+    set_tests_properties(rt_deform_visibility_caster PROPERTIES LABELS "Lighting;RtDeform;CPU")
 endif()
 
 # Exercise the real CPU GI atlas -> PBR receiver, beyond source-string checks.
