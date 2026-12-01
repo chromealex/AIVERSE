@@ -400,7 +400,9 @@ dormant off profiles, in existing dependency discovery and material
 relocation repair. Resolve new Studio bindings from asset GUIDs only.
 Preserve existing derived height only for compatible metric edits
 and retain the actual renderer provenance guard. Explicit invalid
-library profiles disable stale active MACRO. ### Stage 16B2 — resident normal relief at authoring boundary
+library profiles disable stale active MACRO.
+
+### Stage 16B2 — resident normal relief at authoring boundary
 
 Use MacroResidentNormalBake for an explicitly authored common normalMap
 and compatible normal/granular MACRO2/3 profile. Require the exact retained
