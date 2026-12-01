@@ -14,3 +14,7 @@ Repository mock fixtures authored for weak identity, per-view changes, exact mas
 
 ## Remaining
 Local temporal reuse across snapped rings or edited heights, independent moving/deforming terrain object velocity, VT streaming history, full GI/receiver/auxiliary compatibility, analytic depth, local lights, water/probe/RT and production activation remain pending. Do not merge main.
+
+## Verification actually executed and wrapper departure
+- Exact repository headers verified byte-for-byte via length/FNV-1a (StaticSurfaceHistory.h 3720/1147671568; GeometryClipmapTemporalHistory.h 3588/607744603). Isolated clang++ C++20 -Wall -Wextra -Werror -O2 with minimal clipmap owner/material stand-ins: PASS 100000 per-view frame transactions across 16 views (97664 resets, 2336 stable), 12000 exact mask rebuild/mutation cases, 2000 refusal checks, word cap and weak leases. Header logic only, not real GPU/host execution. 13/13 source-level integration contracts PASS. Container git ls-remote failed DNS: Could not resolve host github.com. Full repository CTest, catalog, native Metal/Vulkan, actual temporal image/velocity and performance NOT RUN.
+- The acceptance notification now returns whether canonical history was reset. Unsupported Luma and legacy screen-lighting wrappers forward empty/departure or incomplete events to the downstream owner, never admit static terrain keys. Screen-lighting also invalidates its legacy history on reported discontinuity. Independent Luma history remains outside the admitted route.

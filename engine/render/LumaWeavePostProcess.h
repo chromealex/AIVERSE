@@ -276,6 +276,11 @@ public:
     // forwards every hook (motion blur / TAA keep object velocity behind Luma)
     // and borrows the current frame's velocity for its own temporal history.
     bool wantsObjectMotionVectors() const override {return downstream_.wantsObjectMotionVectors();}
+    bool acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey> keys,bool complete)override {
+        // No admission of Luma's independent temporal receiver history.
+        // The downstream canonical owner still needs the departure event.
+        return downstream_.acceptStaticSurfaceHistory({},complete&&keys.empty());
+    }
     gfx::TextureHandle objectMotionSceneDepth() const override {return downstream_.objectMotionSceneDepth();}
     uint64_t objectMotionEpoch(uint64_t viewId) const override {return downstream_.objectMotionEpoch(viewId);}
     bool objectMotionContext(uint64_t& viewId,mat4& previousViewProj) const override {

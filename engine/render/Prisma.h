@@ -572,7 +572,7 @@ public:
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     bool wantsObjectMotionVectors() const override;
     bool supportsStaticSurfaceHistory()const override;
-    void acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey> keys,bool complete)override;
+    bool acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey> keys,bool complete)override;
     gfx::TextureHandle objectMotionSceneDepth() const override { return sceneDepthForMotion_; }
     uint64_t objectMotionEpoch(uint64_t viewId) const override;
     bool objectMotionContext(uint64_t& viewId, mat4& previousViewProj) const override;

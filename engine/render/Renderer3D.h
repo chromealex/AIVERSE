@@ -226,7 +226,8 @@ public:
     // Only post owners that can invalidate their camera/colour history
     // on a static-surface discontinuity explicitly admit this route.
     virtual bool supportsStaticSurfaceHistory()const{return false;}
-    virtual void acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey>,bool) {}
+    // True when this notification invalidated the receiver's history.
+    virtual bool acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey>,bool) {return false;}
     virtual gfx::TextureHandle objectMotionSceneDepth() const { return {}; }
     // Monotonic per-view camera-cut epoch. Default hook remains inert.
     virtual uint64_t objectMotionEpoch(uint64_t viewId) const { (void)viewId; return 0; }
