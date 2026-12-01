@@ -226,6 +226,11 @@ inline bool snowSurfaceAt(const World& world,Entity e,SnowSurfaceSample& output)
     return true;
 }
 inline bool snowSurfaceAt(const World& world,Vec3 position,SnowSurfaceSample& output) {
+    const auto* climate=world.resourceConst<State>();
+    if(!climate||climate->settings.cellSizeMeters<=0||
+       climate->settings.width<=0||climate->settings.height<=0||
+       uint64_t(climate->settings.width)*uint64_t(climate->settings.height)!=climate->cells.size())
+        return false;
     return snowSurfaceAt(world,cellAtPosition(world,position),output);
 }
 
@@ -255,7 +260,9 @@ inline void advanceSnowpack(World& world,SurfaceProvider&& getParameters) {
     if(!climate||!validSnowpackConfig(snow->config)||
        climate->tick==std::numeric_limits<uint64_t>::max()||
        climate->cells.size()>snowpackMaxCells||climate->settings.width<=0||
-       climate->settings.height<=0||
+       climate->settings.height<=0||climate->settings.cellSizeMeters<=0||
+       int64_t(climate->settings.originX)+climate->settings.width>std::numeric_limits<int32_t>::max()||
+       int64_t(climate->settings.originZ)+climate->settings.height>std::numeric_limits<int32_t>::max()||
        uint64_t(climate->settings.width)*uint64_t(climate->settings.height)!=climate->cells.size())
         throw std::logic_error("PHYSIS invalid snowpack state");
     const uint64_t nextTick=climate->tick+1;
