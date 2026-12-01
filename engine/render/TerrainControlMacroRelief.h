@@ -27,6 +27,9 @@ struct TerrainMacroReliefUpload {
 struct TerrainMacroReliefPublication {
     TerrainMacroReliefLayout layout;
     gfx::TextureHandle texture{};
+    // Asset-time conservative absolute derivatives (metres per UV unit)
+    // of the exact signed RG16 periodic bilinear field, not the normal map.
+    std::array<std::array<float,2>,32> slopeUv{};
 };
 using TerrainMacroReliefLease=std::shared_ptr<const TerrainMacroReliefPublication>;
 
@@ -121,6 +124,37 @@ inline bool validTerrainMacroReliefUpload(const TerrainMacroReliefUpload& plan) 
     return true;
 }
 
+// Adjacent signed integer codes bound each partial derivative of a
+// periodic bilinear cell. Include the last/first logical texel edge and
+// round outward; padding is never part of the authored field.
+inline bool terrainMacroReliefSlopeBounds(const TerrainMacroReliefUpload& plan,
+        std::array<std::array<float,2>,32>& out) {
+    if(!validTerrainMacroReliefUpload(plan))return false;
+    const auto& l=plan.layout;
+    std::array<std::array<float,2>,32> next{};
+    for(size_t slot=0;slot<32;++slot)if(l.layer[slot]){
+        const auto& s=*l.palette->slots[slot];const auto& t=*s.relief;
+        const auto code=[&](uint32_t x,uint32_t y){
+            const size_t i=((size_t(l.layer[slot]-1)*l.height+y)*l.width+x)*4;
+            return int(plan.bytes[i])*256+int(plan.bytes[i+1]);
+        };
+        int du=0,dv=0;
+        for(uint32_t y=0;y<t.height;++y)for(uint32_t x=0;x<t.width;++x){
+            du=std::max(du,std::abs(code(x,y)-code((x+1)%t.width,y)));
+            dv=std::max(dv,std::abs(code(x,y)-code(x,(y+1)%t.height)));
+        }
+        // Two code units of headroom also cover float decode/interpolation
+        // roundoff. Zero slopes are still safely admitted with this margin.
+        const double unit=double(s.profile.maxDisplacementMetres)/32767.0;
+        const auto upper=[&](int diff,uint32_t n){
+            return std::nextafter(float(double(diff+2)*unit*n*1.00001),
+                                  std::numeric_limits<float>::infinity());
+        };
+        next[slot]={upper(du,t.width),upper(dv,t.height)};
+    }
+    out=next;return true;
+}
+
 // Only the existing owner may call this on an unpublished new array.
 // If any upload fails, no lease is published; the caller retires the
 // incomplete texture through its actual resource fence/budget owner.
@@ -130,6 +164,8 @@ inline TerrainMacroReliefLease uploadTerrainMacroRelief(gfx::Device& d,
     if(!d.gpuHealthy()||!d.gpuSubmissionFence()||!d.canUpdateSharedBuffers()||
        !terrainMacroReliefTextureMatches(l,texture,d.textureResources())||
        !validTerrainMacroReliefUpload(plan))return {};
+    std::array<std::array<float,2>,32> slope{};
+    if(!terrainMacroReliefSlopeBounds(plan,slope))return {};
     const size_t layerBytes=size_t(l.width)*l.height*4;
     for(uint32_t layer=0;layer<l.layers;++layer){
         gfx::TextureUploadDesc u{};u.arrayLayer=int(layer);u.width=int(l.width);u.height=int(l.height);
@@ -137,7 +173,7 @@ inline TerrainMacroReliefLease uploadTerrainMacroRelief(gfx::Device& d,
         u.data=plan.bytes.data()+size_t(layer)*layerBytes;
         if(!d.updateTextureRegion(texture,u)||!d.gpuHealthy())return {};
     }
-    return std::make_shared<const TerrainMacroReliefPublication>(TerrainMacroReliefPublication{l,texture});
+    return std::make_shared<const TerrainMacroReliefPublication>(TerrainMacroReliefPublication{l,texture,slope});
 }
 
 inline bool terrainMacroReliefPublicationMatches(const TerrainMacroReliefLease& r,
@@ -151,6 +187,8 @@ inline bool terrainMacroReliefPublicationMatches(const TerrainMacroReliefLease& 
 // Retain the canonical 112-byte per-slot U6. For relief records ONLY,
 // keys[3] = 1-based layer, shape.xy = original tile width/height,
 // grain.x = signed RG16 encoding, grain.w = canonical metre bound.
+// Optional combined-field preparation fills grain.yz with certified UV
+// slope bounds and shape.w with a certified normalized PBR height extent.
 // Grain-only records retain keys[3]==0 and their original ABI.
 inline bool packTerrainMacroReliefSlot(const TerrainMacroReliefLayout& l,uint32_t slot,
         uint8_t cap,float3 towardCamera,bool orthographic,bool depthZeroToOne,
