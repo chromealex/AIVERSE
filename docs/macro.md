@@ -1481,3 +1481,20 @@ and moderate slopes subject to strict monotonicity and clearance
 guards. Negative/incomplete stays ordinary. No default host proof
 publication or arbitrary mixed/grain/normal-derived residual claim.
 Native Metal/Vulkan/receiver parity NOT RUN. See 6c4b handoff.
+
+### TerraWeave stage 6c5a — split grain chart and grain-local colour
+
+Terrain-only U6 appends 32 exact per-slot origin-cell/phase records
+(4096 bytes total, unchanged 3584-byte prefix). Portable integer
+division of centimetre delta by represented binary32 cell size,
+floor modulo 2^32 and local fraction. Final terrain detail source
+uses local cell lattice for canonical intersection, unsigned global
+cell identity for the same hash, including height-anchored grains.
+Do not use the global float chart offset for grain identity.
+Preserve existing shader bounds, source geometry and replay lease.
+Main/Candidate pigment reuses the canonical grain-local kernel,
+existing chart-colour and raw PBR albedo, U5 appearance parameters
+and the actual grain hit/seed. No double chart refinement; no
+general model ABI change. Local raster/depth precision and coarse
+appearance chart still limit extremely close views. Real native
+and visual acceptance pending. See stage 6c5a handoff.
