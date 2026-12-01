@@ -2,7 +2,7 @@
 // Explicit PHYSIS planetary snow host bridge. Canonical Surface owns topology
 // and terrain, PHYSIS owns snow water/bulk volume. No planetary weather
 // generator, renderer dependency, mutable terrain copy or global XZ lookup.
-#include "../physis/Physis.h"
+#include "../physis/PhysisEnvironment.h"
 #include "../physis/PhysisAreaSnowpack.h"
 #include "../game/Surface.h"
 #include <algorithm>
@@ -50,6 +50,13 @@ struct PlanetSnowWeather {
     // Explicit owner-mapped body-local Cartesian metres/sec, not planar
     // PHYSIS X/Z values or orbit/world render coordinates.
     Vec3 wind{};
+};
+// Optional explicit binding to an already committed PHYSIS atmosphere
+// source. Wind is provided in body-local Cartesian axes by the host.
+struct PlanetSnowWeatherMapping {
+    PlanetSnowKey key;
+    Entity climateCell=kNullEntity;
+    Vec3 bodyWind{};
 };
 struct PlanetSnowTransfer {
     Entity donor=kNullEntity,receiver=kNullEntity;
@@ -192,6 +199,32 @@ inline std::pair<int,Fixed> downwind(const game::Surface& s,const Work& source,V
     return {target,fxClamp(best,Fixed{},Fixed::fromInt(100))};
 }
 } // namespace planet_snow_detail
+
+// No position-to-planar-grid projection: a host explicitly associates a
+// canonical planet site with a PHYSIS weather source and converts wind.
+inline bool readMappedPlanetSnowWeather(const World& world,const PlanetSnowSite& site,
+                                       uint64_t tick,const PlanetSnowWeatherMapping& mapping,
+                                       PlanetSnowWeather& output) {
+    const auto* climate=world.resourceConst<State>();
+    const auto* coord=world.tryGetConst<Cell>(mapping.climateCell);
+    const auto* air=world.tryGetConst<Atmosphere>(mapping.climateCell);
+    if(mapping.key!=site.key||!climate||!coord||!air||climate->tick!=tick||
+       climate->settings.width<=0||climate->settings.height<=0||
+       uint64_t(climate->settings.width)*uint64_t(climate->settings.height)!=climate->cells.size())return false;
+    const auto x=int64_t(coord->x)-climate->settings.originX;
+    const auto z=int64_t(coord->z)-climate->settings.originZ;
+    if(x<0||z<0||x>=climate->settings.width||z>=climate->settings.height)return false;
+    const size_t index=size_t(z)*size_t(climate->settings.width)+size_t(x);
+    if(climate->cells[index]!=mapping.climateCell||
+       !cellSimulated(world.resourceConst<ActiveChunks>(),climate->settings.width,index))return false;
+    const auto* material=world.tryGetConst<SurfaceMaterial>(mapping.climateCell);
+    PlanetSnowWeather next;
+    next.key=site.key;next.climateTick=tick;next.snowfall=air->snow;next.temperature=air->temperature;
+    next.freezingPoint=material?material->simulation.freezingPoint:Fixed{};
+    next.wind=mapping.bodyWind;
+    if(!planet_snow_detail::weatherValid(next,site.key,tick))return false;
+    output=std::move(next);return true;
+}
 
 inline std::optional<uint64_t> planetSnowReferenceArea(const game::Surface& surface,const PlanetSnowKey& key) {
     int b=-1,c=-1;
