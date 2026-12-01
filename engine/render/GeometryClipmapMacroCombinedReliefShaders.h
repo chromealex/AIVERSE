@@ -70,7 +70,7 @@ bool terrainMacroPrepareCombinedSlot(uint slot,TerrainControlDecoded c,
            terrainMacroCombinedFinite(q.blendSlope);
 }
 bool terrainMacroPrepareCombined(TerrainControlDecoded c,ivec2 cell,
-        vec3 position,vec3 n,vec3 px,vec3 py,vec3 eye,
+        vec3 position,vec3 n,vec3 px,vec3 py,vec3 eye,bool blendHeightDirect,
         TerrainMacroGrainSlot ma,TerrainMacroGrainSlot mb,out TerrainMacroCombinedRay r) {
     if(n.y<=0.99||u_control.w<=0||!macroFinite3(position)||!macroFinite3(n)||
        !macroFinite3(px)||!macroFinite3(py))return false;
@@ -87,9 +87,10 @@ bool terrainMacroPrepareCombined(TerrainControlDecoded c,ivec2 cell,
     if(!terrainMacroPrepareCombinedSlot(r.slotA,c,p,dx,dy,footprint,precision,ma,r.a))return false;
     r.b=r.a;
     if(r.mixed&&!terrainMacroPrepareCombinedSlot(r.slotB,c,p,dx,dy,footprint,precision,mb,r.b))return false;
-    // Virtual-page transitions are not yet certified Lipschitz. Pure
-    // paint blending is independent of that height channel and is safe.
-    if(r.strength>0.0&&(terrainMacroCombinedVirtual||r.a.blendSlope<0.0||r.b.blendSlope<0.0))return false;
+    // Only the ACTUAL direct normalized height channels have a
+    // continuity certificate. VT color/normal may still stream.
+    // Paint-only blending does not sample the height channel.
+    if(r.strength>0.0&&(!blendHeightDirect||r.a.blendSlope<0.0||r.b.blendSlope<0.0))return false;
     float slope=max(r.a.slope,r.b.slope);
     if(r.strength>0.0)
         slope+=(r.a.bound+r.b.bound)*0.174*r.strength*(r.a.blendSlope+r.b.blendSlope);
@@ -282,7 +283,7 @@ static bool terrainMacroPrepareCombinedSlot(constant U2& u,texture2d<float,acces
            terrainMacroCombinedFinite(q.blendSlope);
 }
 static bool terrainMacroPrepareCombined(constant U2& u,texture2d<float,access::read> tex6,TerrainControlDecoded c,int2 cell,
-        float3 position,float3 n,float3 px,float3 py,float3 eye,
+        float3 position,float3 n,float3 px,float3 py,float3 eye,bool blendHeightDirect,
         TerrainMacroGrainSlot ma,TerrainMacroGrainSlot mb,thread TerrainMacroCombinedRay& r) {
     if(n.y<=0.99f||u.control.w<=0||!macroFinite3(position)||!macroFinite3(n)||
        !macroFinite3(px)||!macroFinite3(py))return false;
@@ -299,9 +300,10 @@ static bool terrainMacroPrepareCombined(constant U2& u,texture2d<float,access::r
     if(!terrainMacroPrepareCombinedSlot(u,tex6,r.slotA,c,p,dx,dy,footprint,precision,ma,r.a))return false;
     r.b=r.a;
     if(r.mixed&&!terrainMacroPrepareCombinedSlot(u,tex6,r.slotB,c,p,dx,dy,footprint,precision,mb,r.b))return false;
-    // Virtual-page transitions are not yet certified Lipschitz. Pure
-    // paint blending is independent of that height channel and is safe.
-    if(r.strength>0.0f&&(terrainMacroCombinedVirtual||r.a.blendSlope<0.0f||r.b.blendSlope<0.0f))return false;
+    // Only the ACTUAL direct normalized height channels have a
+    // continuity certificate. VT color/normal may still stream.
+    // Paint-only blending does not sample the height channel.
+    if(r.strength>0.0f&&(!blendHeightDirect||r.a.blendSlope<0.0f||r.b.blendSlope<0.0f))return false;
     float slope=max(r.a.slope,r.b.slope);
     if(r.strength>0.0f)
         slope+=(r.a.bound+r.b.bound)*0.174f*r.strength*(r.a.blendSlope+r.b.blendSlope);
