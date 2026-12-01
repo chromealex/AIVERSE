@@ -4,6 +4,7 @@
 #include "engine/render/GeometryClipmapLumaOccluders.h"
 #include "engine/render/GiGpuPagedCasterPacket.h"
 #include "engine/render/LumaWeavePostProcess.h"
+#include "engine/render/LumaMixedCasterRoster.h"
 #include <functional>
 
 namespace aiverse::render {
@@ -19,15 +20,38 @@ struct GeometryClipmapLumaPublicationRequest {
     size_t maxTriangles=GiGpuBvh::kMaxTriangles;
     GiGpuPagedCasterPacket* paged=nullptr; // optional persistent host CPU cache
     GeometryClipmapLumaCasterSource additionalCasters; // never captured by a GPU callback
-    std::span<const GiGpuVertexCasterRange> gpuCasters; // synchronous, exact prepared Metal streams
+    std::span<const GiGpuVertexCasterRange> gpuCasters; // synchronous, exact prepared Metal/Vulkan streams
     bool gpuCastersDisjoint=false; // host certifies complete, rebased, disjoint CPU/override/cluster/deformed owners
     std::span<const GiGpuClusterCasterBatch> gpuClusters; // exact current complete selector batches
     std::span<const GiGpuDeformedCasterBatch> gpuDeformed; // current RtDeform snapshots, one borrowed owner
+    const LumaMixedCasterRoster* mixedRoster=nullptr; // sealed synchronous borrowed packet
+
+    // Bind only to a fresh request, never merge duplicate manual lists.
+    bool bindMixedRoster(const LumaMixedCasterRoster& roster){
+        if(mixedRoster||casters.complete||!casters.triangles.empty()||!gpuCasters.empty()||
+           !gpuClusters.empty()||!gpuDeformed.empty()||gpuCastersDisjoint||!post||
+           !roster.sealed()||!roster.current(sceneToken,roster.revision())||
+           !post->screen().ownsDevice(roster.device())||maxTriangles>GiGpuBvh::kMaxPagedTriangles||
+           roster.stats().triangles>=maxTriangles)return false;
+        const bool gpu=!roster.overrides().empty()||!roster.clusters().empty()||!roster.deformed().empty();
+        if(gpu&&(paged||!post->screen().gpuCasterSourcesSupported(!roster.overrides().empty(),!roster.deformed().empty())))return false;
+        casters=roster.cpu();gpuCasters=roster.overrides();gpuClusters=roster.clusters();gpuDeformed=roster.deformed();
+        gpuCastersDisjoint=gpu;mixedRoster=&roster;return true;
+    }
+    bool mixedRosterCurrent(uint64_t revision)const{
+        if(!mixedRoster)return true; // legacy explicit contract unchanged
+        const auto& r=*mixedRoster;
+        if(!post||!r.sealed()||!r.current(sceneToken,revision)||!post->screen().ownsDevice(r.device())||
+           !r.sameOrigin(casters.origin)||!casters.complete)return false;
+        const auto same=[](auto a,auto b){return a.data()==b.data()&&a.size()==b.size();};
+        return r.stats().triangles<maxTriangles&&same(casters.triangles,r.cpu().triangles)&&same(gpuCasters,r.overrides())&&
+               same(gpuClusters,r.clusters())&&same(gpuDeformed,r.deformed());
+    }
 
     bool readyFor(const PostProcess* receiver,uint64_t revision)const {
         const bool gpu=!gpuCasters.empty()||!gpuClusters.empty()||!gpuDeformed.empty();
         size_t reserve=0;
-        return post&&post==receiver&&pages&&casters.complete&&casters.triangles.size()<=65536&&
+        return mixedRosterCurrent(revision)&&post&&post==receiver&&pages&&casters.complete&&casters.triangles.size()<=65536&&
                maxTriangles&&maxTriangles<=((paged||gpu)?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
                (!gpu||(!paged&&gpuCastersDisjoint&&post->screen().gpuCasterSourcesSupported(!gpuCasters.empty(),!gpuDeformed.empty())&&
                     giGpuCasterTriangleCount(0,gpuCasters,gpuClusters,maxTriangles,reserve,gpuDeformed)&&reserve<maxTriangles))&&

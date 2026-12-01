@@ -1824,3 +1824,20 @@ is overwritten. Raw override and skin-after-override now enter the same
 Vulkan checked BVH and status-gated Luma. No automatic scene enumeration,
 pooled deformed streams, unsupported materials, native pixel/shadow parity
 or production activation. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k6c.md.
+
+
+## Stage 6c7k7a — automatic disjoint ModelDraw caster routing
+Frame-scoped LumaMixedCasterRoster consumes the real pre-cull ModelDraw
+tap once, chooses exactly one retained CPU / raw GPU override / checked
+RtDeform source route, and never retries a refused GPU input as bind pose.
+One global bounded triangle/work budget; exact Model::order, view policy,
+frame/fence/scene/revision, origin and owner admission. Existing taps
+remain chained and raster still submits on refusal. Explicit complete CPU
+and STRATA cluster owner appenders preserve terrain fallback tags and
+reject duplicate cluster selection receipts. Sealing still requires host
+certification of complete disjoint external owners. The optional checked
+mask request binds the sealed spans and verifies source identity and
+current submission before publication. No independent scene traversal or
+GPU BVH owner. GeometryScene's actual GPU-selected route, world owner
+enumeration, non-ModelDraw casters and production activation remain next
+steps. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k7a.md; native tests NOT RUN.

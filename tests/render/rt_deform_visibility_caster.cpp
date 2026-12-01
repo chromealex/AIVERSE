@@ -3,6 +3,8 @@
 #include "engine/render/RtDeformCasterSource.h"
 #include "engine/render/LumaWeaveScreenMetal.h"
 #include "engine/render/LumaRtDeformCasterSource.h"
+#include "engine/render/LumaMixedCasterRoster.h"
+#include "engine/render/GeometryClipmapLumaPublication.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <string_view>
@@ -29,6 +31,7 @@ struct VisibilityDevice:FakeDevice {
         textureSpecs.erase(h.id);FakeDevice::destroyTexture(h);
     }
     bool supports(gfx::PixelFormat f)const override{return f==gfx::PixelFormat::RGBA16F||FakeDevice::supports(f);}
+    gfx::ShaderHandle createShader(const gfx::ShaderDesc&)override{return {next++};}
     bool vkPose=false,refuseGeometryRead=false;
     uint32_t geometryReads=0,statusCopies=0;
     bool supportsBufferPushConstantCompute(uint32_t n)const override{return vkPose&&n<=6;}
@@ -126,7 +129,84 @@ static void testVulkanPosePublication(){
                        glsl.find("ji[q]>=u.e.y")<glsl.find("r0 += P[u.b.y + slot * 3u]"));
 }
 
+static void testAutomaticMixedRoster(bool vulkan){
+    VisibilityDevice dev;dev.info_.backend=vulkan?gfx::Backend::Vulkan:gfx::Backend::Metal;
+    dev.computeEnabled=true;dev.vkPose=vulkan;
+    RtDeform owner(RtDeformPurpose::CheckedVisibility);
+    const auto allocate=[&](size_t bytes,gfx::BufferType type){
+        gfx::BufferDesc d{};d.type=type;d.size=bytes;return dev.createBuffer(d);
+    };
+    Model rigid,skin;
+    for(auto* m:{&rigid,&skin}){
+        m->vb=allocate(3*sizeof(ModelVertex),gfx::BufferType::Vertex);
+        m->ib=allocate(3*sizeof(uint32_t),gfx::BufferType::Index);
+        m->nodes.resize(1);m->nodes[0].mesh=0;m->order={0};m->bindWorld={mat4::identity()};
+        m->meshes.resize(1);m->materials.resize(1);
+        Primitive p;p.indexCount=p.vertexCount=3;m->meshes[0].primitives.push_back(p);
+    }
+    rigid.vertices.resize(3);rigid.vertices[0].pos={0,0,1};rigid.vertices[1].pos={1,0,1};
+    rigid.vertices[2].pos={0,1,1};rigid.indices={0,1,2};
+    skin.nodes.resize(2);skin.order={0,1};skin.bindWorld={mat4::identity(),mat4::identity()};
+    skin.nodes[0].skin=0;skin.skins.resize(1);skin.skins[0].joints={1};
+    skin.skins[0].inverseBind={mat4::identity()};skin.meshes[0].primitives[0].jointPalette={0};
+    const auto custom=allocate(3*sizeof(ModelVertex),gfx::BufferType::Storage);
+    ModelDraw d;d.model=&rigid;d.world=mat4::translate({1000,0,0});
+    ModelDraw o=d;o.vertexOverride=custom;o.vertexOverrideCount=3;
+    ModelDraw p;p.model=&skin;p.world=mat4::translate({-1000,0,0});
+    LumaMixedCasterRoster roster(dev,{},42,7,1,false,8,&owner);
+    AIVERSE_TEST_CHECK(roster.appendDraw(d)&&roster.appendDraw(o)&&roster.appendDraw(p));
+    auto skipped=p;skipped.layers=2;
+    AIVERSE_TEST_CHECK(roster.appendDraw(skipped));
+    const GeometryClipmapLumaSceneCaster external{{{0,0,3,0},{1,0,3,0},{0,1,3,0},{}},{}};
+    const std::array<GeometryClipmapLumaSceneCaster,1> extra{external};
+    AIVERSE_TEST_CHECK(roster.appendCpuOwner({extra,{},true}));
+    AIVERSE_TEST_CHECK(roster.stats().triangles==4&&roster.stats().cpuDraws==1&&
+                       roster.stats().overrideDraws==1&&roster.stats().deformedDraws==1&&roster.stats().skipped==1);
+    AIVERSE_TEST_CHECK(!roster.cpu().complete&&roster.seal(true));
+    AIVERSE_TEST_CHECK(roster.cpu().complete&&roster.cpu().triangles[0].triangle.a.x==1000.f);
+    AIVERSE_TEST_CHECK(!roster.appendDraw(d)&&roster.sealed());
+    AIVERSE_TEST_CHECK(roster.stats().inspectionWork>roster.stats().modelDraws);
+    // Pure route failure is sticky, even if a later draw is representable.
+    LumaMixedCasterRoster refused(dev,{},42,8,1,false,8,&owner);
+    auto invalid=o;invalid.vertexOverride=rigid.ib;
+    AIVERSE_TEST_CHECK(refused.appendDraw(d)&&!refused.appendDraw(invalid));
+    AIVERSE_TEST_CHECK(!refused.appendDraw(p)&&!refused.seal(true)&&!refused.cpu().complete);
+    LumaMixedCasterRoster limited(dev,{},42,8,1,false,1,&owner);
+    AIVERSE_TEST_CHECK(limited.appendDraw(d)&&!limited.appendDraw(o)&&!limited.seal(true));
+    LumaMixedCasterRoster missing(dev,{},42,8,1,false,8,&owner);
+    AIVERSE_TEST_CHECK(missing.appendDraw(d)&&!missing.seal(false)&&!missing.seal(true));
+    LumaMixedCasterRoster wrongLod(dev,{},42,8,1,false,8,&owner);
+    auto lod=d;lod.lodLevel=1;AIVERSE_TEST_CHECK(!wrongLod.appendDraw(lod));
+    LumaMixedCasterRoster wrongOrder(dev,{},42,8,1,false,8,&owner);
+    rigid.order={};AIVERSE_TEST_CHECK(!wrongOrder.appendDraw(d));rigid.order={0};
+    LumaMixedCasterRoster wrongOrigin(dev,{},42,8,1,false,8,&owner);
+    AIVERSE_TEST_CHECK(!wrongOrigin.appendCpuOwner({extra,{1,0,0},true}));
+    LumaMixedCasterRoster refusedCapture(dev,{},42,8,1,false,8,&owner);
+    Renderer3D uninitialized;int submitted=0;
+    AIVERSE_TEST_CHECK(!refusedCapture.captureModelDraws(uninitialized,[&]{++submitted;})&&submitted==1);
+    // Publication uses the same immutable spans; no extra GPU mesh or
+    // vertex readback. The existing screen owns both BVH slots.
+    LumaWeavePostProcess post;AIVERSE_TEST_CHECK(post.initialize(dev));post.beginView(42);
+    GeometryClipmapLumaPublicationRequest request;request.post=&post;request.sceneToken=42;request.maxTriangles=8;
+    AIVERSE_TEST_CHECK(request.bindMixedRoster(roster)&&request.mixedRosterCurrent(7));
+    AIVERSE_TEST_CHECK(!request.bindMixedRoster(roster)&&!request.mixedRosterCurrent(8));
+    auto tampered=request;tampered.gpuCasters={};AIVERSE_TEST_CHECK(!tampered.mixedRosterCurrent(7));
+    tampered=request;tampered.casters.origin.x=1;AIVERSE_TEST_CHECK(!tampered.mixedRosterCurrent(7));
+    LumaWeaveScreenMetal producer;AIVERSE_TEST_CHECK(producer.initialize(dev));
+    std::vector<GiGpuBvhTri> prefix;for(const auto& c:roster.cpu().triangles)prefix.push_back(c.triangle);
+    dev.beginFrame(1,1);
+    AIVERSE_TEST_CHECK(producer.setGpuCasterGeometry(prefix,roster.overrides(),7,42,8,roster.clusters(),roster.deformed()));
+    AIVERSE_TEST_CHECK(producer.geometryCurrentForScene(42)&&producer.geometryRevision()==7);
+    dev.endFrame();++dev.serial;
+    AIVERSE_TEST_CHECK(!roster.current(42,7)&&!roster.cpu().complete&&!request.mixedRosterCurrent(7));
+    AIVERSE_TEST_CHECK(post.shutdown()&&producer.shutdown()&&owner.visibilityReleaseReady(dev));owner.releaseAll(dev);
+    for(auto h:{rigid.vb,rigid.ib,skin.vb,skin.ib,custom})dev.destroyBuffer(h);
+    AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
+}
+
 int main(){
+    testAutomaticMixedRoster(false);
+    testAutomaticMixedRoster(true);
     testVulkanPosePublication();
     VisibilityDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
     const auto buffer=[&](size_t bytes,gfx::BufferType type=gfx::BufferType::Storage){

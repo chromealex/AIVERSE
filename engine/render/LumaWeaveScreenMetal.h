@@ -207,6 +207,7 @@ public:
     uint64_t clusterGeneration() const{return sourcePacket_.clusterGeneration;}
     uint64_t geometryRevision() const{return geometryRevision_;}
     bool pagedGeometryActive()const noexcept{return pagedGeometryActive_;}
+    bool ownsDevice(const gfx::Device& dev)const noexcept{return dev_==&dev;}
     bool gpuCasterGeometrySupported()const{return pbrAvailable()&&dev_&&giGpuClusterCasterBackendSupported(*dev_);}
     bool gpuCasterSourcesSupported(bool overrides,bool deformed)const{
         return gpuCasterGeometrySupported()&&(!overrides||modelVertexOverrideBackendSupported(*dev_))&&

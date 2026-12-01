@@ -653,6 +653,7 @@ public:
     // set it after beginScene. Meshes, sprites and terrain ignore it.
     void setVisibilityMask(uint32_t mask) { visibilityMask_ = mask; }
     uint32_t visibilityMask() const { return visibilityMask_; }
+    bool modelPacketDeviceMatches(const gfx::Device& dev)const noexcept{return dev_==&dev;}
     // Before render only: drop borrowed packets/callbacks of a failed host
     // preparation before destroying its private CPU owners. No RHI work.
     void discardSceneSubmission() noexcept;

@@ -5,6 +5,7 @@
 #include "engine/character/vivid/VividComputeShaders.h"
 #include "engine/character/vivid/GpuMorphMeshShaders.h"
 #include "engine/render/RtDeformCasterSource.h"
+#include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "tests/AlwaysCheck.h"
@@ -88,21 +89,27 @@ int main(int argc,char** argv){
     AIVERSE_TEST_CHECK(!a.attach(da)&&a.dispatch(face,mapping)&&b.dispatch(face,mapping));
     AIVERSE_TEST_CHECK(a.attach(da)&&b.attach(db)&&da.vertexOverride!=db.vertexOverride);
     AIVERSE_TEST_CHECK(dev.computeVertexStreamReadable(da.vertexOverride)&&!dev.computeVertexStreamReadable(rigid.vb));
-    std::vector<GiGpuVertexCasterRange> ranges;
-    std::vector<RtDeformCasterPrimitive> poses;
-    AIVERSE_TEST_CHECK(appendGiGpuVertexOverrideCasters(dev,da,1,42,ranges,2)&&ranges.size()==1);
-    AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,db,false,1,42,7,poses,2)&&poses.size()==1);
-    AIVERSE_TEST_CHECK(poses[0].mode()==kRtDeformSkin); // no duplicate legacy morph
-    const std::array<GiGpuDeformedCasterBatch,1> batches{poses[0].deformedCasterBatch(owner)};
+    Camera camera;camera.target={0,0,0};camera.distance=4;camera.pitch=0;camera.yaw=0;
+    camera.zNear=.1f;camera.zFar=100;
+    renderer.beginScene(camera,128,128);renderer.trackModelSubmissions(&rigid,&skin);
+    LumaMixedCasterRoster roster(dev,{},42,7,renderer.visibilityMask(),renderer.modelLodEnabled(),2,&owner);
+    size_t tapped=0,submitted=0;
+    auto previous=renderer.exchangeModelPacketTap([&](const ModelDraw&){++tapped;});
+    AIVERSE_TEST_CHECK(roster.captureModelDraws(renderer,[&]{
+        ++submitted;renderer.drawModel(da);renderer.drawModel(db);
+    }));
+    renderer.exchangeModelPacketTap(std::move(previous));
+    AIVERSE_TEST_CHECK(submitted==1&&tapped==2&&roster.stats().modelDraws==2&&roster.seal(true));
+    AIVERSE_TEST_CHECK(roster.cpu().triangles.empty()&&roster.overrides().size()==1&&roster.deformed().size()==1);
+    AIVERSE_TEST_CHECK(roster.overrides()[0].vertices==da.vertexOverride&&
+                       roster.deformed()[0].sourceUses(db.vertexOverride));
     GiGpuCasterRefitTopology topology;AIVERSE_TEST_CHECK(makeGiGpuCasterRefitTopology(2,topology));
     GiGpuCasterStatusTail tail;AIVERSE_TEST_CHECK(giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),offsetof(GiGpuBvhNode,meta),tail));
     GiGpuCasterCandidateBuffers dst{allocate(2*sizeof(GiGpuBvhTri)),allocate(tail.physicalNodes*sizeof(GiGpuBvhNode)),allocate(4)};
     GiGpuCasterCandidateReceipt receipt;
-    AIVERSE_TEST_CHECK(encodeGiGpuMixedCasterCandidate(dev,{expand,refit,{},{}},{},ranges,{},42,7,dst,receipt,2,batches));
-    Camera camera;camera.target={0,0,0};camera.distance=4;camera.pitch=0;camera.yaw=0;
-    camera.zNear=.1f;camera.zFar=100;
-    renderer.beginScene(camera,128,128);renderer.trackModelSubmissions(&rigid,&skin);
-    renderer.drawModel(da);renderer.drawModel(db);renderer.render(gfx::PassDesc{});
+    AIVERSE_TEST_CHECK(encodeGiGpuMixedCasterCandidate(dev,{expand,refit,{},{}},{},roster.overrides(),
+                                                      roster.clusters(),42,7,dst,receipt,2,roster.deformed()));
+    renderer.render(gfx::PassDesc{});
     const auto check=[&](const ModelDraw& draw,bool skinned){
         const auto info=renderer.modelSubmissionProvenance(*draw.model);
         AIVERSE_TEST_CHECK(info.mainPassEncoded&&!info.truncated);
