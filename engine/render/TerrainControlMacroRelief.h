@@ -1,0 +1,143 @@
+// Asset-time publication of canonical MACRO signed height charts for terrain.
+// The existing material asset owner allocates, uploads and retires the array;
+// this adapter never owns a GPU texture or performs a normal bake in a draw.
+#pragma once
+#include "engine/render/TerrainControlMacroProfiles.h"
+#include "engine/render/TerrainControlMaterial.h"
+#include "engine/render/MacroNormalBake.h"
+#include "engine/render/MacroReliefGpu.h"
+
+namespace aiverse::render {
+constexpr int kTerrainMacroReliefTextureSlot=14;
+constexpr int kTerrainMacroReliefTextureSlots=15;
+constexpr uint64_t kTerrainMacroReliefTexelBudget=macro::maxDerivedReliefTexels;
+
+struct TerrainMacroReliefLayout {
+    std::shared_ptr<const TerrainControlMacroPalette> palette;
+    uint32_t width=0,height=0,layers=0;
+    // 0 = absent; otherwise one-based physical layer index. Original
+    // per-chart width/height come from the retained canonical tile.
+    std::array<uint8_t,32> layer{};
+};
+struct TerrainMacroReliefUpload {
+    TerrainMacroReliefLayout layout;
+    // Padded, linear RGBA8 signed RG16 data, mip 0 only, layer-major.
+    std::vector<uint8_t> bytes;
+};
+struct TerrainMacroReliefPublication {
+    TerrainMacroReliefLayout layout;
+    gfx::TextureHandle texture{};
+};
+using TerrainMacroReliefLease=std::shared_ptr<const TerrainMacroReliefPublication>;
+
+inline bool validTerrainMacroReliefLayout(const TerrainMacroReliefLayout& l) {
+    if(!l.palette||l.width<2||l.height<2||l.width>macro::maxNormalTileSide||
+       l.height>macro::maxNormalTileSide||!l.layers||l.layers>32||
+       uint64_t(l.width)*l.height*l.layers>kTerrainMacroReliefTexelBudget)return false;
+    uint64_t seen=0;
+    for(size_t i=0;i<32;++i)if(l.layer[i]){
+        const auto layer=l.layer[i];const auto& s=l.palette->slots[i];
+        if(layer>l.layers||(seen&(uint64_t(1)<<(layer-1)))||!s||!s->domainKey||
+           !s->relief||!macro::heightReliefProfileEnabled(s->profile))return false;
+        const auto& t=*s->relief;
+        if(t.width<2||t.height<2||t.width>l.width||t.height>l.height||
+           t.heights.size()!=size_t(t.width)*t.height||t.normals.size()!=t.heights.size()||
+           t.explicitHeight!=(s->profile.mode==macro::MaterialMode::NormalHeight))return false;
+        seen|=uint64_t(1)<<(layer-1);
+    }
+    return seen==((uint64_t(1)<<l.layers)-1);
+}
+
+// No resampling: heterogeneous tile sizes retain the exact texel-centred
+// periodic field in a padded array layer. All padding is signed zero.
+// Build once per immutable palette publication. Failure preserves out.
+inline bool buildTerrainMacroReliefUpload(
+        const std::shared_ptr<const TerrainControlMacroPalette>& palette,TerrainMacroReliefUpload& out) {
+    if(!palette)return false;
+    TerrainMacroReliefUpload next;auto& l=next.layout;l.palette=palette;
+    for(size_t i=0;i<32;++i)if(const auto& s=palette->slots[i];s&&s->relief&&
+            macro::heightReliefProfileEnabled(s->profile)){
+        const auto& t=*s->relief;
+        if(!s->domainKey||t.width<2||t.height<2||t.width>macro::maxNormalTileSide||
+           t.height>macro::maxNormalTileSide||t.heights.size()!=size_t(t.width)*t.height||
+           t.normals.size()!=t.heights.size())return false;
+        l.width=std::max(l.width,t.width);l.height=std::max(l.height,t.height);
+        l.layer[i]=uint8_t(++l.layers);
+    }
+    if(!validTerrainMacroReliefLayout(l))return false;
+    const size_t texels=size_t(l.width)*l.height*l.layers;
+    next.bytes.resize(texels*4);
+    for(size_t i=0;i<texels;++i){next.bytes[i*4]=128;next.bytes[i*4+3]=255;}
+    for(size_t slot=0;slot<32;++slot)if(l.layer[slot]){
+        const auto& s=*palette->slots[slot];const auto& t=*s.relief;
+        const float bound=s.profile.maxDisplacementMetres;
+        for(uint32_t y=0;y<t.height;++y)for(uint32_t x=0;x<t.width;++x){
+            const float h=t.heights[size_t(y)*t.width+x];
+            if(!std::isfinite(h)||std::abs(h)>bound)return false;
+            const uint16_t code=macro::encodeDerivedRelief(h,bound);
+            const size_t offset=((size_t(l.layer[slot]-1)*l.height+y)*l.width+x)*4;
+            next.bytes[offset]=uint8_t(code>>8);next.bytes[offset+1]=uint8_t(code&255);
+        }
+    }
+    out=std::move(next);return true;
+}
+inline gfx::TextureDesc terrainMacroReliefTextureDesc(const TerrainMacroReliefLayout& l) {
+    if(!validTerrainMacroReliefLayout(l))throw std::invalid_argument("Terrain MACRO relief layout");
+    gfx::TextureDesc d{};d.width=int(l.width);d.height=int(l.height);
+    d.format=gfx::PixelFormat::RGBA8;d.filter=gfx::Filter::Nearest;d.repeat=true;
+    d.dimension=gfx::TextureDimension::Texture2DArray;d.arrayLayers=int(l.layers);
+    d.mipLevels=1;d.label="Terrain MACRO signed relief";return d;
+}
+inline bool terrainMacroReliefTextureMatches(const TerrainMacroReliefLayout& l,
+        gfx::TextureHandle texture,std::span<const gfx::TextureResourceInfo> resources) {
+    if(!validTerrainMacroReliefLayout(l))return false;
+    const auto* r=terrainControlTextureResource(resources,texture);
+    return terrainControlSampledArray(r)&&r->format==gfx::PixelFormat::RGBA8&&
+        r->width==int(l.width)&&r->height==int(l.height)&&r->arrayLayers==int(l.layers)&&r->mipLevels==1;
+}
+
+// Only the existing owner may call this on an unpublished new array.
+// If any upload fails, no lease is published; the caller retires the
+// incomplete texture through its actual resource fence/budget owner.
+inline TerrainMacroReliefLease uploadTerrainMacroRelief(gfx::Device& d,
+        gfx::TextureHandle texture,const TerrainMacroReliefUpload& plan) {
+    const auto& l=plan.layout;
+    if(!d.gpuHealthy()||!d.gpuSubmissionFence()||!d.canUpdateSharedBuffers()||
+       !terrainMacroReliefTextureMatches(l,texture,d.textureResources())||
+       plan.bytes.size()!=size_t(l.width)*l.height*l.layers*4)return {};
+    const size_t layerBytes=size_t(l.width)*l.height*4;
+    for(uint32_t layer=0;layer<l.layers;++layer){
+        gfx::TextureUploadDesc u{};u.arrayLayer=int(layer);u.width=int(l.width);u.height=int(l.height);
+        u.rowPitchBytes=int(l.width*4);u.slicePitchBytes=int(layerBytes);
+        u.data=plan.bytes.data()+size_t(layer)*layerBytes;
+        if(!d.updateTextureRegion(texture,u)||!d.gpuHealthy())return {};
+    }
+    return std::make_shared<const TerrainMacroReliefPublication>(TerrainMacroReliefPublication{l,texture});
+}
+
+inline bool terrainMacroReliefPublicationMatches(const TerrainMacroReliefLease& r,
+        const std::shared_ptr<const TerrainControlMacroPalette>& palette,
+        TerrainControlMaterialArrays arrays,std::span<const gfx::TextureResourceInfo> resources) {
+    return r&&r->layout.palette==palette&&r->texture!=arrays.baseAo&&
+           r->texture!=arrays.normalRoughness&&r->texture!=arrays.height&&
+           terrainMacroReliefTextureMatches(r->layout,r->texture,resources);
+}
+
+// Retain the canonical 112-byte per-slot U6. For relief records ONLY,
+// keys[3] = 1-based layer, shape.xy = original tile width/height,
+// grain.x = signed RG16 encoding, grain.w = canonical metre bound.
+// Grain-only records retain keys[3]==0 and their original ABI.
+inline bool packTerrainMacroReliefSlot(const TerrainMacroReliefLayout& l,uint32_t slot,
+        uint8_t cap,float3 towardCamera,bool orthographic,bool depthZeroToOne,
+        macro::AnalyticGpuParams& out) {
+    if(cap<2||cap>3||slot>=32||!validTerrainMacroReliefLayout(l)||!l.layer[slot])return false;
+    const auto& s=*l.palette->slots[slot];
+    macro::AnalyticGpuParams q;
+    if(!macro::packHeightReliefGpu(s.profile,towardCamera,orthographic,depthZeroToOne,q))return false;
+    q.appearance.keys[2]=std::min(q.appearance.keys[2],uint32_t(cap));
+    q.appearance.keys[3]=l.layer[slot];
+    q.shape[0]=float(s.relief->width);q.shape[1]=float(s.relief->height);
+    q.grain[0]=1.f; // both explicit and derived terrain charts use RG16
+    out=q;return true;
+}
+} // namespace aiverse::render
