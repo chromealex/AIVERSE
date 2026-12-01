@@ -261,6 +261,7 @@ void Prisma::collectCompletedSizes(uint64_t completedGpuFence) {
             s.graphExecutor->collectCompleted(completedGpuFence);
 }
 void Prisma::retireView(uint64_t id) {
+    macroTileHistories_.erase(id);
     lensWaterViews_.erase(id);
     shockwaves_.erase(id);
     if (auto it = dlssViews_.find(id); it != dlssViews_.end()) {
@@ -326,6 +327,7 @@ size_t Prisma::retireUnregisteredViews(
     append(effectReports_);
     append(adaptivePressure_);
     append(motionViews_);
+    append(macroTileHistories_);
     append(viewDimensions_);
     append(requestedOutputSizes_);
     size_t count=0;
@@ -641,6 +643,7 @@ void Prisma::shutdown() {
     externalGeometryPoolKnownBytes_=0;
     externalPresentationAssetKnownBytes_=0;
     motionViews_.clear();
+    macroTileHistories_.clear();
     viewDimensions_.clear();
     requestedOutputSizes_.clear();
     macroRasterPlan_={};macroRasterSceneReady_=false;
@@ -1273,7 +1276,16 @@ void Prisma::acceptMotionReactiveMask(gfx::TextureHandle texture) {
 void Prisma::acceptMotionReactiveMask(MotionTextureInput input) {
     setMotionReactiveMask(viewId_, input);
 }
+macro::ScreenTileHistory* Prisma::macroTileHistory() {
+    constexpr size_t maxViews=16;
+    if(!macroTileCompositionTarget_.valid())return nullptr;
+    if(auto it=macroTileHistories_.find(viewId_);it!=macroTileHistories_.end())return &it->second;
+    if(macroTileHistories_.size()>=maxViews)return nullptr;
+    return &macroTileHistories_.try_emplace(viewId_).first->second;
+}
+
 void Prisma::resetMotionHistory(uint64_t id) {
+    macroTileHistories_.erase(id);
     // Epoch is created even if the camera has not rendered before; this
     // prevents a renderer's prior transform history from surviving a cut.
     auto& view = motionViews_[id];
@@ -1288,6 +1300,7 @@ void Prisma::resetMotionHistory(uint64_t id) {
     resetAutoExposure(id);
 }
 void Prisma::resetMotionHistory() {
+    macroTileHistories_.clear();
     for (auto& [id, view] : motionViews_) {
         view.valid = false;
         ++view.cutEpoch;
