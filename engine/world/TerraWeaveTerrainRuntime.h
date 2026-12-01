@@ -81,7 +81,7 @@ public:
     bool heightOverlayActive()const noexcept{return bool(heightOverlay_);}
     void setHeightOverlay(uint64_t epoch,HeightOverlay offset,
             const std::optional<std::vector<RectCm>>& dirty,
-            std::function<bool()> exclusive){
+            std::function<bool()> exclusive,bool snowAppearance=false){
         if(surfaceTransform_||!surfaceGroupCells_.empty()||!offset||
            !epoch||epoch<=surfaceEpoch_||!exclusive||!exclusive())
             throw std::invalid_argument("TerraWeave height overlay requires exclusive full-height ownership");
@@ -91,14 +91,17 @@ public:
             (void)resident;
             const int64_t x=int64_t(cell.x)*span,z=int64_t(cell.z)*span;
             // Initial activation also replaces any old adaptive visuals.
-            const bool hit=!heightOverlay_||!dirty||
+            const bool hit=!heightOverlay_||snowAppearance!=heightOverlaySnow_||!dirty||
                 std::any_of(dirty->begin(),dirty->end(),[&](const RectCm& r){
                     return x<=r.maxX&&x+span>=r.minX&&z<=r.maxZ&&z+span>=r.minZ;
                 });
             if(hit)next.insert_or_assign(cell,earth_.revision());
         }
+        if(snowAppearance||heightOverlaySnow_)
+            grassRhi_.setSnowDepth(snowAppearance?offset:HeightOverlay{},
+                snowAppearance!=heightOverlaySnow_?std::optional<std::vector<RectCm>>{}:dirty);
         heightOverlay_=std::move(offset);heightOverlayExclusive_=std::move(exclusive);
-        surfaceEpoch_=epoch;pending_.swap(next);
+        heightOverlaySnow_=snowAppearance;surfaceEpoch_=epoch;pending_.swap(next);
     }
     uint32_t terrainResolution()const noexcept{return resolution_;}
     bool surfaceGroupReady()const noexcept{
@@ -337,7 +340,7 @@ public:
                 }else{
                     auto baked=bakeEarthworksTerrainPatch(earth_,tile,cellSizeMetres_,resolution_);
                     if(heightOverlay_)
-                        baked=composeTerrainHeightOverlay(std::move(baked),surfaceEpoch_,heightOverlay_);
+                        baked=composeTerrainHeightOverlay(std::move(baked),surfaceEpoch_,heightOverlay_,heightOverlaySnow_);
                     if(surfaceTransform_){
                         const auto soilRevision=baked.sourceRevision;
                         baked=surfaceTransform_(std::move(baked));
@@ -574,6 +577,7 @@ private:
     uint32_t resolution_=33;
     SurfaceTransform surfaceTransform_;
     HeightOverlay heightOverlay_;
+    bool heightOverlaySnow_=false;
     std::function<bool()> heightOverlayExclusive_;
     std::set<world::Cell> surfaceGroupCells_;
     std::function<bool()> surfaceGroupExclusive_;
