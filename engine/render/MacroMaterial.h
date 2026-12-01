@@ -98,7 +98,7 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
         if(!subdiv("subdivisionsU",p.fineRelief.subdivisionsU)||
            !subdiv("subdivisionsV",p.fineRelief.subdivisionsV)||
            (f.has("amplitudeMetres")&&!readFloat(f["amplitudeMetres"],p.fineRelief.amplitudeMetres))||
-           (f.has("twoSided")&&!f["twoSided"].isBool()))return fail("invalid MACRO fineRelief");
+           (f.has("twoSided")&&f["twoSided"].type()!=Json::Type::Bool))return fail("invalid MACRO fineRelief");
         p.fineRelief.twoSided=f.getBool("twoSided",false);
     }
     if(p.mode==MaterialMode::NormalHeight)p.heightTex=heightImage;
