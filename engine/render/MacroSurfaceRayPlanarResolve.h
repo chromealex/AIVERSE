@@ -24,7 +24,7 @@ static_assert(sizeof(SurfaceRayPlanarResolveUniforms)==27u*16u&&alignof(SurfaceR
 struct SurfaceRayPlanarResolvePlan {
     SurfaceRayPlanarResolveUniforms uniforms{};
     const SurfaceRayProgram* program=nullptr; // borrowed synchronously from receiver proof
-    uint32_t sites=0;
+    uint32_t sites=0,estimatedPixels=0; // projected base-chart AABB, not measured visibility
 };
 inline uint32_t surfaceRayPlanarResolveStride(uint32_t w,uint32_t h)noexcept{
     return makeSurfaceRayPlanarSchedule(w,h,maxSurfaceRayPlanarResolveSites).stride;
@@ -37,12 +37,36 @@ inline void surfaceRayPlanarResolveMatrix(std::array<float4,4>& out,const mat4& 
     for(uint32_t col=0;col<4;++col)
         out[col]={matrix.at(0,col),matrix.at(1,col),matrix.at(2,col),matrix.at(3,col)};
 }
-// Select at most ONE source from already admitted point-history rows.
-// Exact grid and ordinary rows have their existing priority and ABI.
-// No attempt to reconstruct a chart from stale pointers or GPU LODs.
+// Bounded ranking proxy: clip the projected base-chart AABB to the native
+// viewport. Unprojectable corners conservatively get full-view priority.
+// This is neither displaced coverage nor an occlusion query; never grants
+// history permission or affects either native root/depth predicate.
+inline uint32_t surfaceRayPlanarProjectedPixels(const SurfaceRayPlanarReplayView& v)noexcept{
+    if(!v.chart||!v.width||!v.height||uint64_t(v.width)*v.height>maxTemporalReceiverPixels)return 0;
+    const auto& c=*v.chart;
+    float2 lo{1.f,1.f},hi{0.f,0.f};
+    for(uint32_t i=0;i<c.indexCount;++i){
+        const auto uv=c.corners[i];
+        const auto pos=c.origin+c.u*((uv.x-c.originUv.x)*c.tileMetres.x)+
+            c.v*((uv.y-c.originUv.y)*c.tileMetres.y);
+        float2 screen{};float depth=1.f;
+        if(!surfaceRayPlanarProject(v,pos,screen,depth))return v.width*v.height;
+        lo.x=std::min(lo.x,screen.x);lo.y=std::min(lo.y,screen.y);
+        hi.x=std::max(hi.x,screen.x);hi.y=std::max(hi.y,screen.y);
+    }
+    const auto pixels=[](float a,float b,uint32_t extent){
+        return uint32_t(std::max(0.f,std::ceil(std::clamp(b,0.f,1.f)*extent)-
+            std::floor(std::clamp(a,0.f,1.f)*extent)));
+    };
+    return pixels(lo.x,hi.x,v.width)*pixels(lo.y,hi.y,v.height);
+}
+// Legacy callers select the first certified row. Multi-source callers rank
+// by projected coverage and exclude the already selected owner. Exact
+// grid and ordinary rows retain their existing priority and ABI.
 inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSource> current,
         std::span<const TemporalReceiverSource> previous,const ReceiverMotionMappings& mappings,
-        uint32_t w,uint32_t h,SurfaceRayPlanarResolvePlan& out)noexcept{
+        uint32_t w,uint32_t h,SurfaceRayPlanarResolvePlan& out,
+        uint32_t skipOwner=0,bool preferCoverage=false)noexcept{
     out={};const uint32_t stride=surfaceRayPlanarResolveStride(w,h);
     if(!stride||!validCompactReceiverTable(current)||!validCompactReceiverTable(previous))return false;
     for(size_t rowIndex=0;rowIndex+1<mappings.size();++rowIndex){
@@ -52,6 +76,7 @@ inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSour
              row.owners[1]==0.f&&row.owners[2]<=-1.f&&row.owners[2]>=-float(maxTemporalReceiverSources)&&
              row.owners[3]<0.f&&std::floor(row.owners[0])==row.owners[0]&&
              std::floor(row.owners[2])==row.owners[2]))continue;
+        if(skipOwner&&row.owners[0]==float(skipOwner))continue;
         const auto* c=temporalReceiverByOwner(current,uint32_t(row.owners[0]));
         const auto* p=temporalReceiverByOwner(previous,uint32_t(-row.owners[2]));
         if(!c||!p||!sameSurfaceRayPlanarSource(*p,*c)||c->graphHistory.width!=w||c->graphHistory.height!=h)continue;
@@ -68,7 +93,8 @@ inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSour
             aux.previousProjection[i]==inverse.m[i];
         if(!same)continue;
         const auto& chart=*a.chart;
-        auto& u=out.uniforms;
+        SurfaceRayPlanarResolvePlan candidate;
+        auto& u=candidate.uniforms;
         u.gate={row.owners[0],-row.owners[2],float(stride),float(w)};
         u.origin={chart.origin.x,chart.origin.y,chart.origin.z,float(chart.indexCount/3u)};
         u.u={chart.u.x,chart.u.y,chart.u.z,chart.originUv.x};
@@ -83,10 +109,13 @@ inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSour
         surfaceRayPlanarResolveMatrix(u.currentInverse,a.inverse);
         surfaceRayPlanarResolveMatrix(u.previousProjection,b.projection);
         surfaceRayPlanarResolveMatrix(u.previousInverse,b.inverse);
-        out.program=a.program;out.sites=uint32_t((uint64_t(w)*h+stride-1u)/stride);
-        return true;
+        candidate.program=a.program;candidate.sites=uint32_t((uint64_t(w)*h+stride-1u)/stride);
+        candidate.estimatedPixels=surfaceRayPlanarProjectedPixels(a);
+        if(!preferCoverage){out=candidate;return true;}
+        if(!out.program||candidate.estimatedPixels>out.estimatedPixels||
+           (candidate.estimatedPixels==out.estimatedPixels&&u.gate.x<out.uniforms.gate.x))out=candidate;
     }
-    return false;
+    return out.program!=nullptr;
 }
 // Rebudget only an already certified pair; no change to mapping admission.
 inline bool applySurfaceRayPlanarResolveSchedule(SurfaceRayPlanarResolvePlan& plan,
@@ -112,10 +141,27 @@ inline bool disableSurfaceRayPlanarResolveRow(const SurfaceRayPlanarResolvePlan&
     }
     return false;
 }
-inline void appendSurfaceRayPlanarResolveFields(std::vector<std::string>& names){
-    for(const auto* name:{"pairGate","pairOrigin","pairU","pairV","pairN","pairMetric","pairCorners0","pairCorners1",
-            "pairCorners2","pairCurrentRay","pairPreviousRay"})names.emplace_back(name);
-    for(const auto* prefix:{"pairCurrentP","pairCurrentI","pairPreviousP","pairPreviousI"})
-        for(uint32_t i=0;i<4;++i)names.emplace_back(std::string(prefix)+std::to_string(i));
+// Multi-source mode fails closed for point rows without a selected
+// certified plan. Exact-grid and ordinary rows are NOT removed.
+inline uint32_t restrictSurfaceRayPlanarPointRows(ReceiverMotionMappings& mappings,
+        const SurfaceRayPlanarResolvePlan& a,const SurfaceRayPlanarResolvePlan& b)noexcept{
+    uint32_t removed=0;
+    for(size_t i=0;i+1<mappings.size();++i){
+        auto& row=mappings[i];
+        if(!(row.owners[0]>=1.f&&row.owners[1]==0.f&&row.owners[2]<=-1.f&&row.owners[3]<0.f))continue;
+        const auto selected=[&](const SurfaceRayPlanarResolvePlan& p){
+            return p.program&&row.owners[0]==p.uniforms.gate.x&&row.owners[2]==-p.uniforms.gate.y;
+        };
+        if(!selected(a)&&!selected(b)){row={};mappings[i+1]={};++removed;}
+        ++i;
+    }
+    return removed;
+}
+inline void appendSurfaceRayPlanarResolveFields(std::vector<std::string>& names,bool second=false){
+    const std::string base=second?"pair2":"pair";
+    for(const auto* name:{"Gate","Origin","U","V","N","Metric","Corners0","Corners1",
+            "Corners2","CurrentRay","PreviousRay"})names.emplace_back(base+name);
+    for(const auto* suffix:{"CurrentP","CurrentI","PreviousP","PreviousI"})
+        for(uint32_t i=0;i<4;++i)names.emplace_back(base+suffix+std::to_string(i));
 }
 } // namespace aiverse::render::macro

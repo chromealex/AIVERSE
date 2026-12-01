@@ -69,7 +69,8 @@ struct Capture {
     uint32_t graphJitterHistoryMappedSources=0;
     uint32_t graphReintersectionMappedSources=0,graphReintersectionSites=0;
     uint32_t graphReintersectionCap=0,graphReintersectionStride=0,graphReintersectionPhaseCode=0;
-    bool graphReintersectionAdaptive=false,graphReintersectionTimingUsed=false;
+    bool graphReintersectionAdaptive=false,graphReintersectionTimingUsed=false,graphReintersectionMulti=false;
+    std::array<uint32_t,2> graphReintersectionOwners{},graphReintersectionProjectedPixels{};
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
     uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
@@ -214,6 +215,9 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.graphReintersectionPhaseCode=prisma.stats().macroSurfaceRayReintersectionPhaseCode;
     c.graphReintersectionAdaptive=prisma.stats().macroSurfaceRayReintersectionAdaptive;
     c.graphReintersectionTimingUsed=prisma.stats().macroSurfaceRayReintersectionTimingUsed;
+    c.graphReintersectionMulti=prisma.stats().macroSurfaceRayReintersectionMulti;
+    c.graphReintersectionOwners=prisma.stats().macroSurfaceRayReintersectionOwners;
+    c.graphReintersectionProjectedPixels=prisma.stats().macroSurfaceRayReintersectionProjectedPixels;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
     c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
     c.macroFocusMeterEncoded=prisma.stats().macroFocusMeterEncoded;
@@ -652,7 +656,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
                 "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY",
-                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
@@ -660,6 +664,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
@@ -1080,6 +1085,99 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         prisma.retireView(adaptivePairView);
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","0");
         std::printf("[macro-materials] PASS adaptive planar graph history expandedBlended=%zu (synthetic scoped pressure)\n",adaptiveChanged);
+        // Stage 20O5: distinct uploaded graphs on adjacent independent
+        // rigid models, both sampled by one shared bounded resolve.
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","1");
+        auto secondGraphModel=makeReliefScene();
+        secondGraphModel->path="macro-paired-second-graph";
+        if(!pooled)secondGraphModel->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+        secondGraphModel->images.clear();auto& sm=secondGraphModel->materials[0];
+        sm.normalTex=-1;sm.doubleSided=false;sm.baseColor={.25f,.48f,.65f,1.f};
+        const auto secondGraph=Json::parse(R"({"version":1,"size":8,"nodes":[
+          {"id":"g","op":"macroGrains","inputs":[],"properties":{"tileMetresU":0.04,"tileMetresV":0.04,"featureMetresU":0.002,"featureMetresV":0.002,"jitter":0}},
+          {"id":"h","op":"macroHeight","inputs":["g"],"properties":{"amplitudeMetres":0.0006,"reliefBoundMetres":0.001}},
+          {"id":"n","op":"normal","inputs":["h"],"properties":{"normalMetric":"physical","tileMetresU":0.04,"tileMetresV":0.04,"reliefBoundMetres":0.001}}
+        ],"outputs":{"height":"h","normal":"n"}})");
+        Json secondProfile;macro::MaterialProfile sp;
+        require(macro::surfaceGraphProfile(texture_graph::compile(secondGraph),secondProfile,&error)&&
+            macro::parseMaterialProfile(secondProfile,0,sp,&error)&&
+            macro::prepareMacroSurfaceGraph(*secondGraphModel,sm,secondGraph,sp,&error)&&
+            uploadModel(dev,*secondGraphModel,true),"second distinct resident planar graph");
+        const auto firstBinding=macro::residentSurfaceRayBinding(dev,*model,model->materials[0]);
+        const auto secondBinding=macro::residentSurfaceRayBinding(dev,*secondGraphModel,secondGraphModel->materials[0]);
+        require(firstBinding&&secondBinding&&firstBinding->program.specializationKey()!=secondBinding->program.specializationKey()&&
+            secondGraphModel->macroSurfaceRayPlanarCatalog,"two exact graph keys and uploaded chart provenance");
+        ModelDraw secondDraw;secondDraw.model=secondGraphModel.get();secondDraw.persistentId=914;
+        secondDraw.world=mat4::translate({.04f,0,0});
+        const std::array<ModelDraw,1> extras{{secondDraw}};
+        auto multiCamera=perspectiveCam;multiCamera.target.x=.02f;
+        auto multiMoved=multiCamera;multiMoved.target.x+=metrePerPixel/512.f;multiMoved.target.z+=.0000002f;
+        constexpr uint64_t multiView=749,multiCold=750;
+        const auto multi=[&](uint64_t id,const char* label,const Camera& cam){
+            return captureView(dev,renderer,prisma,*model,nullptr,cam,96,96,id,false,0,label,folder,false,false,
+                mat4::identity(),true,false,nullptr,nullptr,extras,0,{},true);
+        };
+        renderer.lighting.sunIntensity=oldSun;
+        const auto multiSeed=multi(multiView,"surface_ray_multi_pair_seed",multiCamera);
+        require(multiSeed.receiverHistoryStored&&multiSeed.receiverSources.size()==2&&
+            multiSeed.surfaceRayStats.directDraws==2&&!multiSeed.graphReintersectionMappedSources,
+            "two actual independent graph receivers");
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto multiWarm=multi(multiView,"surface_ray_multi_pair_warm",multiMoved);
+        const auto multiFresh=multi(multiCold,"surface_ray_multi_pair_cold",multiMoved);
+        require(multiWarm.graphReintersectionMappedSources==2&&multiWarm.graphReintersectionMulti&&
+            multiWarm.graphPointHistoryMappedSources==2&&multiWarm.receiverSources.size()==2&&
+            multiWarm.graphReintersectionOwners[0]!=multiWarm.graphReintersectionOwners[1]&&
+            multiWarm.graphReintersectionProjectedPixels[0]>0&&multiWarm.graphReintersectionProjectedPixels[1]>0&&
+            !multiFresh.graphReintersectionMappedSources,"dual graph specialization encoded");
+        equalCapture(multiWarm,multiFresh,"dual paired resolve preserves native HDR/D32");
+        const auto multiSchedule=macro::makeSurfaceRayPlanarSchedule(96,96,macro::maxSurfaceRayPlanarResolveSites);
+        require(multiWarm.graphReintersectionSites==multiSchedule.sites&&
+            multiWarm.graphReintersectionSites<=macro::maxSurfaceRayPlanarResolveSites&&
+            multiWarm.receiverColor.success()&&multiFresh.receiverColor.success()&&
+            multiWarm.receiverColor.pixels.size()==8*multiWarm.pixels()&&
+            multiFresh.receiverColor.pixels.size()==8*multiFresh.pixels()&&
+            multiSeed.receiverHistory.success()&&multiSeed.receiverHistory.pixels.size()==8*multiSeed.pixels(),
+            "shared global site cap, not one cap per graph");
+        std::array<size_t,2> multiChanged{};
+        const bool multiFlip=dev.info().renderTargetFlipY;
+        for(size_t pixel=0;pixel<multiWarm.pixels();++pixel){
+            if(std::memcmp(multiWarm.receiverColor.pixels.data()+8*pixel,multiFresh.receiverColor.pixels.data()+8*pixel,8)==0)continue;
+            macro::SurfaceRayPlanarRasterSample a;
+            a.x=uint32_t(pixel%96);a.y=uint32_t(multiFlip?95u-pixel/96:pixel/96);
+            require(graphPixel(multiWarm,pixel)&&macro::surfaceRayPlanarScheduledSite(a.x,a.y,96,96,
+                multiSchedule.stride,multiSchedule.phaseCode),"dual history changes scheduled full graph hits only");
+            a.nativeDepth=multiWarm.depthAt(pixel);
+            std::memcpy(&a.metadata,multiWarm.receivers.pixels.data()+16*pixel,16);
+            const auto* after=macro::decodeTemporalReceiver(a.metadata,a.nativeDepth,multiWarm.receiverSources);
+            require(after!=nullptr,"decode actual selected graph owner");
+            const macro::TemporalReceiverSource* before=nullptr;
+            for(const auto& old:multiSeed.receiverSources)
+                if(macro::sameSurfaceRayPlanarSource(old,*after)){before=&old;break;}
+            require(before!=nullptr,"same material chart and graph generation across frames");
+            const size_t slot=after->owner==multiWarm.graphReintersectionOwners[0]?0u:1u;
+            require(after->owner==multiWarm.graphReintersectionOwners[slot],"changed owner belongs to selected graph pair");
+            macro::SurfaceRayPointCandidate candidate;
+            require(macro::surfaceRayPlanarPreviousCandidate(*after,*before,a,candidate),"actual prior candidate per graph");
+            const size_t oldP=size_t(multiFlip?95u-candidate.y:candidate.y)*96+candidate.x;
+            macro::SurfaceRayPlanarRasterSample b;
+            b.x=candidate.x;b.y=candidate.y;b.nativeDepth=multiSeed.depthAt(oldP);
+            const auto* bytes=multiSeed.receiverHistory.pixels.data()+8*oldP;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            macro::SurfaceRayPairResult proof;
+            require(macro::unpackTemporalReceiverHistory(encoded,b.metadata)&&
+                macro::verifySurfaceRayPlanarReintersection(*after,*before,a,b,proof),
+                "each graph's independent actual native roots and owner");
+            ++multiChanged[slot];
+        }
+        require(multiChanged[0]>0&&multiChanged[1]>0&&
+            multiChanged[0]+multiChanged[1]<=multiWarm.graphReintersectionSites,
+            "positive accumulation for both graphs within ONE view cap");
+        prisma.retireView(multiCold);prisma.retireView(multiView);
+        require(dev.waitForResourceIdle(),"dual graph fixture idle");releaseModel(dev,*secondGraphModel);
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","0");
+        std::printf("[macro-materials] PASS dual planar graph history sites=%u blended=%zu,%zu\n",
+            multiWarm.graphReintersectionSites,multiChanged[0],multiChanged[1]);
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         std::printf("[macro-materials] PASS production planar graph history sites=%u blended=%zu\n",
             pairedWarm.graphReintersectionSites,pairedChanged);

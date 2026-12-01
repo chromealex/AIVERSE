@@ -116,6 +116,13 @@ struct PlanarReceiverTemporalUniforms {
 static_assert(sizeof(PlanarReceiverTemporalUniforms)==sizeof(ReceiverTemporalUniforms)+
     sizeof(macro::SurfaceRayPlanarResolveUniforms));
 static_assert(sizeof(PlanarReceiverTemporalUniforms)<=4096);
+struct DualPlanarReceiverTemporalUniforms {
+    ReceiverTemporalUniforms receiver{};
+    macro::SurfaceRayPlanarResolveUniforms planar{},second{};
+};
+static_assert(sizeof(DualPlanarReceiverTemporalUniforms)==sizeof(ReceiverTemporalUniforms)+
+    2u*sizeof(macro::SurfaceRayPlanarResolveUniforms));
+static_assert(sizeof(DualPlanarReceiverTemporalUniforms)<=4096);
 const char* kMotionFields[] = {
     "px", "p0", "sun", "inv0", "inv1", "inv2", "inv3",
     "prev0", "prev1", "prev2", "prev3"
@@ -1633,10 +1640,19 @@ gfx::TextureHandle Prisma::depthFor(Sized& s, int w, int h, bool scratch) {
     return s.depths[key] = dev_->createTexture(td);
 }
 
-gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayProgram& p){
-    if(!dev_||dev_->maxUniformBytes()<sizeof(PlanarReceiverTemporalUniforms)||
+gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayProgram& p,
+        const macro::SurfaceRayProgram* second){
+    if(!dev_||dev_->maxUniformBytes()<(second?sizeof(DualPlanarReceiverTemporalUniforms):sizeof(PlanarReceiverTemporalUniforms))||
        dev_->maxFragmentTextureSlots()<7||!dev_->gpuHealthy())return {};
-    const auto key=p.specializationKey();
+    auto key=p.specializationKey();
+    if(second){
+        // Binary length prefix makes the tuple exact, not a hash or a
+        // concatenation with ambiguous boundaries. Distinct from v2 single.
+        std::string dual="MACRO_PAIR2_V1";
+        const uint32_t bytes=uint32_t(key.size());
+        for(uint32_t i=0;i<4;++i)dual.push_back(char((bytes>>(8*i))&255u));
+        dual+=key;dual+=second->specializationKey();key=std::move(dual);
+    }
     if(const auto found=macroPlanarReceiverPrograms_.find(key);found!=macroPlanarReceiverPrograms_.end())
         return found->second.second;
     if(macroPlanarReceiverPrograms_.size()>=macro::maxSurfaceRayPlanarResolvePrograms)return {};
@@ -1647,14 +1663,22 @@ gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayPr
         for(const auto* name:kTemporalFields)names.emplace_back(name);
         prisma::appendMacroReceiverFields(names);
         macro::appendSurfaceRayPlanarResolveFields(names);
+        if(second)macro::appendSurfaceRayPlanarResolveFields(names,true);
         std::vector<const char*> fields;fields.reserve(names.size());
         for(const auto& name:names)fields.push_back(name.c_str());
-        const auto body=prisma::macroPlanarReceiverResolveBody();
+        const auto body=prisma::macroPlanarReceiverResolveBody(second!=nullptr);
         if(body.empty())return {};
         const auto graph=macro::surfaceRayPairShaderFunctions(p);
         const auto common=std::string(prisma::kTemporalResolveHelpers)+prisma::kMacroReceiverHelpers;
-        const auto glsl=common+texture_graph::gpu::materializedGlsl(graph)+prisma::kMacroPlanarResolveHelpers;
-        const auto msl=common+graph+prisma::kMacroPlanarResolveHelpers;
+        auto glsl=common+texture_graph::gpu::materializedGlsl(graph)+prisma::kMacroPlanarResolveHelpers;
+        auto msl=common+graph+prisma::kMacroPlanarResolveHelpers;
+        if(second){
+            const auto next=prisma::macroPlanarSecondGraph(*second);
+            if(next.empty())return {};
+            const auto helpers=prisma::macroPlanarSecondSymbols(prisma::kMacroPlanarResolveHelpers);
+            glsl+=texture_graph::gpu::materializedGlsl(next)+helpers;
+            msl+=next+helpers;
+        }
         const Built b=buildProgram(fields.data(),fields.size(),127u,"",
             glsl.c_str(),body.c_str(),1u<<3,msl.c_str());
         if(b.vs.size()+b.fs.size()+b.msl.size()>macro::maxSurfaceRayPlanarResolveSourceBytes)return {};
@@ -3562,18 +3586,32 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     history.receiverSources,motionView.previousViewProj,mappings,
                     (noJitter||nativeJitterPair)?&graph:nullptr,&mappedGraphs,&mappedGraphPoints);
             }
-            macro::SurfaceRayPlanarResolvePlan planarPlan{};
+            macro::SurfaceRayPlanarResolvePlan planarPlan{},secondPlan{};
             gfx::PipelineHandle planarPipe{};
             const bool pairedRequested=macro::surfaceRayPlanarOptIn()&&
                 prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE");
             const bool adaptivePlanar=pairedRequested&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE");
+            const bool multiPlanar=pairedRequested&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI");
             if(!adaptivePlanar)history.planarBudget={};
             bool planarTimingUsed=false;double planarGpuMs=0.;
             uint32_t planarCap=macro::maxSurfaceRayPlanarResolveSites;
             if(receiverMode&&mappedGraphPoints&&stats_.macroReceiverReplayEncoded&&
-               !stats_.macroReceiverMrtEncoded&&pairedRequested&&
-               macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
-                   mappings,uint32_t(w),uint32_t(h),planarPlan)){
+               !stats_.macroReceiverMrtEncoded&&pairedRequested){
+                macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
+                    mappings,uint32_t(w),uint32_t(h),planarPlan,0,multiPlanar);
+                if(multiPlanar){
+                    if(planarPlan.program&&dev.maxUniformBytes()>=sizeof(DualPlanarReceiverTemporalUniforms))
+                        macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
+                            mappings,uint32_t(w),uint32_t(h),secondPlan,uint32_t(planarPlan.uniforms.gate.x),true);
+                    const auto removed=macro::restrictSurfaceRayPlanarPointRows(mappings,planarPlan,secondPlan);
+                    mappedSources-=removed;mappedGraphs-=removed;mappedGraphPoints-=removed;
+                    // Canonical graph-key order avoids extra PSOs if projected
+                    // coverage rankings of the two chosen sources swap.
+                    if(secondPlan.program&&secondPlan.program->specializationKey()<planarPlan.program->specializationKey())
+                        std::swap(planarPlan,secondPlan);
+                }
+            }
+            if(planarPlan.program){
                 bool scheduleReady=true;
                 if(adaptivePlanar){
                     const auto timing=scopedGpuTimings_.find(viewId_);
@@ -3586,13 +3624,24 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     planarCap=budget.cap;
                     scheduleReady=macro::applySurfaceRayPlanarResolveSchedule(planarPlan,uint32_t(w),uint32_t(h),
                         planarCap,budget.ordinal,true);
+                    if(secondPlan.program)
+                        scheduleReady=macro::applySurfaceRayPlanarResolveSchedule(secondPlan,uint32_t(w),uint32_t(h),
+                            planarCap,budget.ordinal,true)&&scheduleReady;
                 }
-                if(scheduleReady)planarPipe=macroPlanarReceiverProgram(*planarPlan.program);
+                // Shared global schedule: mutually exclusive receiver owner
+                // branches can launch at most ONE pair at a scheduled pixel.
+                if(secondPlan.program)scheduleReady=scheduleReady&&
+                    secondPlan.sites==planarPlan.sites&&secondPlan.uniforms.gate.z==planarPlan.uniforms.gate.z&&
+                    secondPlan.uniforms.n.w==planarPlan.uniforms.n.w;
+                if(scheduleReady)planarPipe=macroPlanarReceiverProgram(*planarPlan.program,secondPlan.program);
                 if(!planarPipe.valid()){
                     if(macro::disableSurfaceRayPlanarResolveRow(planarPlan,mappings)){
                         --mappedSources;--mappedGraphs;--mappedGraphPoints;
                     }
-                    planarPlan={};
+                    if(macro::disableSurfaceRayPlanarResolveRow(secondPlan,mappings)){
+                        --mappedSources;--mappedGraphs;--mappedGraphPoints;
+                    }
+                    planarPlan={};secondPlan={};
                 }
             }
             const bool canUseHistory=history.valid&&previousValid&&velocity.tex.valid();
@@ -3633,7 +3682,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 }
                 dev.setViewport({0,0,outW,outH});dev.setVertexBuffer(triangle_);
                 if(local){
-                    if(planarPipe.valid()){
+                    if(planarPipe.valid()&&secondPlan.program){
+                        DualPlanarReceiverTemporalUniforms u{};u.receiver.temporal=uniforms;
+                        u.receiver.mappings=mappings;u.planar=planarPlan.uniforms;u.second=secondPlan.uniforms;
+                        dev.setUniforms(0,&u,sizeof u);
+                    }else if(planarPipe.valid()){
                         PlanarReceiverTemporalUniforms u{};u.receiver.temporal=uniforms;
                         u.receiver.mappings=mappings;u.planar=planarPlan.uniforms;
                         dev.setUniforms(0,&u,sizeof u);
@@ -3667,13 +3720,17 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             stats_.macroSurfaceRayPointHistoryMappedSources=stats_.macroReceiverHistoryUsed?mappedGraphPoints:0u;
             stats_.macroSurfaceRayJitterHistoryMappedSources=stats_.macroReceiverHistoryUsed&&nativeJitterPair?mappedGraphPoints:0u;
             const bool pairedEncoded=stats_.macroReceiverHistoryUsed&&planarPipe.valid();
-            stats_.macroSurfaceRayReintersectionMappedSources=pairedEncoded?1u:0u;
+            stats_.macroSurfaceRayReintersectionMappedSources=pairedEncoded?(secondPlan.program?2u:1u):0u;
             stats_.macroSurfaceRayReintersectionSites=pairedEncoded?planarPlan.sites:0u;
             if(pairedEncoded){
                 stats_.macroSurfaceRayReintersectionCap=planarCap;
                 stats_.macroSurfaceRayReintersectionStride=uint32_t(planarPlan.uniforms.gate.z);
                 stats_.macroSurfaceRayReintersectionPhaseCode=uint32_t(planarPlan.uniforms.n.w);
                 stats_.macroSurfaceRayReintersectionAdaptive=adaptivePlanar;
+                stats_.macroSurfaceRayReintersectionMulti=secondPlan.program!=nullptr;
+                stats_.macroSurfaceRayReintersectionOwners={uint32_t(planarPlan.uniforms.gate.x),
+                    uint32_t(secondPlan.uniforms.gate.x)};
+                stats_.macroSurfaceRayReintersectionProjectedPixels={planarPlan.estimatedPixels,secondPlan.estimatedPixels};
                 stats_.macroSurfaceRayReintersectionTimingUsed=adaptivePlanar&&planarTimingUsed;
                 stats_.macroSurfaceRayReintersectionGpuMs=planarTimingUsed?planarGpuMs:0.;
                 if(adaptivePlanar)history.planarBudget.encoded();

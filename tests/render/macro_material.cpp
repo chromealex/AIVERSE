@@ -531,6 +531,41 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     wrongPhase=jitterGraph;wrongPhase.currentJitterUv={};
     assert(!buildReceiverMotionMappings(jitterCurrent,jitterPrevious,jitterPrevious[0].graphHistory.projection,
         jitterRows,&wrongPhase,&graphs,&points)&&!points);
+    // Stage 20O5: rank certified rows independently of table order.
+    // The second row uses the same global schedule, not an additional cap.
+    auto c2=current,p2=previous,c3=current,p3=previous;
+    c2.key.entity=p2.key.entity=72;c2.owner=8;p2.owner=10;
+    c3.key.entity=p3.key.entity=73;c3.owner=6;p3.owner=11;
+    c3.world=p3.world=mat4::translate({.03f,0,0}); // off-screen chart
+    const std::array<TemporalReceiverSource,3> multiCurrent{{c3,c2,current}},multiPrevious{{p3,p2,previous}};
+    ReceiverMotionMappings multiRows{};
+    assert(buildReceiverMotionMappings(multiCurrent,multiPrevious,previous.graphHistory.projection,
+        multiRows,&graph,&graphs,&points)==3&&points==3);
+    SurfaceRayPlanarResolvePlan firstPlan,otherPlan;
+    assert(makeSurfaceRayPlanarResolvePlan(multiCurrent,multiPrevious,multiRows,96,96,firstPlan,0,true));
+    assert(firstPlan.uniforms.gate.x==7.f&&firstPlan.estimatedPixels>0);
+    assert(makeSurfaceRayPlanarResolvePlan(multiCurrent,multiPrevious,multiRows,96,96,otherPlan,
+        uint32_t(firstPlan.uniforms.gate.x),true)&&otherPlan.uniforms.gate.x==8.f);
+    assert(restrictSurfaceRayPlanarPointRows(multiRows,firstPlan,otherPlan)==1);
+    assert(restrictSurfaceRayPlanarPointRows(multiRows,firstPlan,otherPlan)==0);
+    assert(applySurfaceRayPlanarResolveSchedule(firstPlan,96,96,8192,2,true)&&
+        applySurfaceRayPlanarResolveSchedule(otherPlan,96,96,8192,2,true)&&
+        firstPlan.sites==otherPlan.sites&&firstPlan.uniforms.n.w==otherPlan.uniforms.n.w);
+    std::vector<std::string> dualFields;appendSurfaceRayPlanarResolveFields(dualFields);
+    appendSurfaceRayPlanarResolveFields(dualFields,true);
+    assert(dualFields.size()==54&&dualFields[27]=="pair2Gate"&&dualFields.back()=="pair2PreviousI3");
+    const auto secondGraph=prisma::macroPlanarSecondGraph(program);
+    const auto secondHelpers=prisma::macroPlanarSecondSymbols(prisma::kMacroPlanarResolveHelpers);
+    const auto dualBody=prisma::macroPlanarReceiverResolveBody(true);
+    assert(!secondGraph.empty()&&secondGraph.find("mp2_srTrace(")!=std::string::npos&&
+        secondGraph.find("struct mp2_SurfaceRayShaderResult")!=std::string::npos&&
+        secondGraph.find("float mgFract(")==std::string::npos&&
+        secondHelpers.find("mp2_srReintersect(")!=std::string::npos&&
+        dualBody.find("else if(graphPointHistory&&receiver.y==pair2Gate.x")!=std::string::npos&&
+        dualBody.find("keep=mp2_srPlanarReintersection(")!=std::string::npos&&
+        dualBody.find("pair2N.w")!=std::string::npos);
+    assert(prisma::macroPlanarSecondSymbols("srTrace notsrTrace SrPlanarView pairGate otherPairGate",true)==
+        "mp2_srTrace notsrTrace mp2_SrPlanarView pair2Gate otherPairGate");
     const auto pairedBody=prisma::macroPlanarReceiverResolveBody();
     const std::string pairedHelpers=prisma::kMacroPlanarResolveHelpers;
     assert(!pairedBody.empty()&&pairedBody.find("linear%uint(pairGate.z)==0u")!=std::string::npos&&

@@ -5,6 +5,7 @@
 #include "PrismaMacroReceiverShaders.h"
 #include "MacroSurfaceRayGpu.h"
 #include "MacroSurfaceRayPlanarResolve.h"
+#include <string_view>
 
 namespace aiverse::render::prisma {
 inline const char* kMacroPlanarResolveHelpers=R"(
@@ -146,7 +147,33 @@ PF_FN bool srPlanarReintersection(SrPlanarView a,SrPlanarView b,SrPlanarChart c,
         srPlanarRootDepth(b,p,pair.previous,priorDepth,priorPixel,texel,zeroToOne);
 }
 )";
-inline std::string macroPlanarReceiverResolveBody(){
+// The generated graph source is engine-owned and uses the reserved sr /
+// SrPlanar identifier families. Rename whole identifiers, not substrings.
+// Both graphs share the graph-independent mg morphology helpers.
+inline std::string macroPlanarSecondSymbols(std::string_view source,bool uniforms=false){
+    std::string out;out.reserve(source.size()+source.size()/8u);
+    const auto alpha=[](char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_';};
+    const auto digit=[](char c){return c>='0'&&c<='9';};
+    for(size_t i=0;i<source.size();){
+        if(!alpha(source[i])){out.push_back(source[i++]);continue;}
+        size_t end=i+1;
+        while(end<source.size()&&(alpha(source[end])||digit(source[end])))++end;
+        const auto token=source.substr(i,end-i);
+        if(token.starts_with("sr")||token.starts_with("SrPlanar")||
+           token=="SurfaceRayShaderResult"||token=="SurfaceRayPairShaderResult")out+="mp2_";
+        if(uniforms&&token.starts_with("pair")){out+="pair2";out.append(token.substr(4));}
+        else out.append(token);
+        i=end;
+    }
+    return out;
+}
+inline std::string macroPlanarSecondGraph(const macro::SurfaceRayProgram& p){
+    const std::string shared=texture_graph::macroMorphShader;
+    const auto source=macro::surfaceRayPairShaderFunctions(p);
+    if(shared.empty()||source.compare(0,shared.size(),shared)!=0)return {};
+    return macroPlanarSecondSymbols(std::string_view(source).substr(shared.size()));
+}
+inline std::string macroPlanarReceiverResolveBody(bool dual=false){
     auto body=macroReceiverResolveBody();
     if(body.empty())return {};
     const std::string begin="                    float keep=graphRayHistory?(graphPointHistory?";
@@ -162,7 +189,7 @@ inline std::string macroPlanarReceiverResolveBody(){
     // site or a skipped site of that receiver. Other source rows retain
     // their previous behavior. The native owner/route/D32 guard above is
     // still mandatory; this replaces only the selected point keep value.
-    const std::string insert=R"(
+    std::string insert=R"(
                     float keep=0.0;
                     if(graphPointHistory&&receiver.y==pairGate.x&&receiver.z==0.0&&
                        priorOwner.x==pairGate.y&&priorOwner.y==0.0){
@@ -196,6 +223,16 @@ inline std::string macroPlanarReceiverResolveBody(){
                         }
                     }else{
 )";
+    if(dual){
+        const std::string firstIf="                    if(graphPointHistory";
+        const std::string finish="                    }else{\n";
+        const auto start=insert.find(firstIf),last=insert.rfind(finish);
+        if(start==std::string::npos||last==std::string::npos||last<=start||last+finish.size()!=insert.size())return {};
+        auto second=insert.substr(start,last-start)+"                    }\n";
+        second.replace(0,firstIf.size(),"                    else if(graphPointHistory");
+        insert.replace(last,finish.size(),"                    }\n");
+        insert+=macroPlanarSecondSymbols(second,true)+"                    else{\n";
+    }
     body.replace(at,end-at,insert+original+"                    }\n");
     return body;
 }
