@@ -44,6 +44,10 @@ public:
     bool fineSnowMeshMatches(const std::shared_ptr<const terraweave::PlanetSnowFineMeshSet>& fine)const noexcept{
         return !snowFineDirty_&&snowFine_==fine;
     }
+    bool fineSnowMeshMatches(const std::shared_ptr<const terraweave::PlanetSnowFineMeshSet>& fine,
+        const std::shared_ptr<const Surface>& substrate)const noexcept{
+        return fineSnowMeshMatches(fine)&&(!fine||snowSubstrate_==substrate);
+    }
     const PlanetWorld& world() const { return world_; }
     bool active() const { return !world_.empty(); }
     const PlanetSurface* surface(int body) const { return body >= 0 && size_t(body) < bodies_.size() && bodies_[size_t(body)].surf ? &*bodies_[size_t(body)].surf : nullptr; }
