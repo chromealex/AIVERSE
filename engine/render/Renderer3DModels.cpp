@@ -2331,6 +2331,89 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
     return dev_->gpuHealthy();
 }
 
+// Full native-centre metadata, using the existing tile shader with an
+// identity crop and the exact selected commands. This first producer is
+// deliberately restricted to rigid model-only opaque scenes; arbitrary
+// Mesh, transparent/deformed, custom and GPU-selected paths are not proof.
+void Renderer3D::replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h) {
+    macroReceiverFrame_={};macroReceiverSources_.clear();
+    if(!dev_||!dev_->gpuHealthy()||!dev_->supportsRenderTargetPasses()||
+       !macroSelectedCommands_.complete()||dynamicGiAtlas_.valid()||modelEnvironment_.valid()||
+       rtReflectionsFrame_||macroTemporalStamp_.uncertain)return;
+    const auto commands=macroSelectedCommands_.commands();
+    if(commands.size()!=modelItems_.size()||!macro::temporalReceiverBudget(w,h,commands.size()))return;
+    std::array<bool,macro::maxTemporalReceiverSources> seen{};
+    for(const auto& cmd:commands){
+        if(!macro::validSelectedOpaqueCommand(cmd)||cmd.kind==macro::SelectedOpaqueKind::Mesh||
+           cmd.gpuSelected()||cmd.instancePalette||cmd.sourceSlot>=modelItems_.size()||
+           seen[cmd.sourceSlot]||!canBindMacroTileModel(cmd))return;
+        const auto& it=modelItems_[cmd.sourceSlot];
+        if(!it.inView||!it.motionPersistentId||it.motionNodeIndex<0||it.outline.w!=0.f||
+           it.dissolve>0.f||it.mat->alpha!=AlphaMode::Opaque||
+           !macro::rigidTemporalTransform(it.world))return;
+        seen[cmd.sourceSlot]=true;
+        macro::TemporalReceiverSource source;
+        source.key={it.motionPersistentId,uint64_t(reinterpret_cast<uintptr_t>(it.model)),
+            uint32_t(it.motionNodeIndex),it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount};
+        source.owner=cmd.owner;source.mode=cmd.macroMode;source.world=it.world;
+        macro::TemporalMemberHash revision;
+        revision.add(it.model->geometryRevision);revision.add(it.model->materialRevision);
+        revision.add(cmd.vertex.id);revision.add(cmd.index.id);
+        revision.add(cmd.cpu.firstIndex);revision.add(cmd.cpu.indexCount);
+        revision.add(uint64_t(int64_t(cmd.cpu.baseVertex)));
+        revision.add(gpuMaterialStateHash(*it.model,*it.mat));
+        revision.add(it.flags);revision.add(it.flashColor);
+        for(float value:{it.tint.x,it.tint.y,it.tint.z,it.tint.w,it.team.x,it.team.y,it.team.z,
+                         it.flash,it.teamGlow,it.anim.x,it.anim.y,it.anim.z,it.anim.w})
+            revision.addFloat(value);
+        if(!revision.valid)return;
+        source.revision=revision.value;macroReceiverSources_.push_back(source);
+    }
+    if(!macro::validTemporalReceiverTable(macroReceiverSources_))return;
+    uint64_t cost=0;
+    if(!macro::selectedOpaqueReplayCost(*dev_,commands,cost)||cost>macro::maxTemporalReceiverSources)return;
+    const auto t=post.macroReceiverReplayTargets(w,h,mainPass.depthTarget);
+    if(!macro::validTemporalReceiverTargets(*dev_,t,mainPass.depthTarget,w,h)||
+       t.metadata==mainPass.colorTarget||t.scratchDepth==mainPass.colorTarget)return;
+    // The main opaque encoder is open on entry. Only the borrowed replay
+    // attachments are cleared. Resume scene colour/depth without clearing.
+    const auto savedError=modelError_;
+    dev_->endPass();
+    gfx::RenderTargetPassDesc pass;
+    pass.colorCount=1;pass.colors[0].texture=t.metadata;
+    pass.colors[0].clearColor[0]=1.f;pass.colors[0].clearColor[3]=1.f;
+    pass.depth.texture=t.scratchDepth;pass.clearDepth=1.f;
+    bool encoded=false;
+    if(dev_->beginRenderTargets(pass)){
+        dev_->setViewport({0,0,w,h});
+        macro::SelectedOpaqueReplayBudget budget{macro::maxTemporalReceiverSources,true};
+        encoded=macro::replaySelectedOpaqueCommands(*dev_,commands,budget,
+            [&](gfx::Device&,const macro::SelectedOpaqueCommand& cmd){
+                macro::TileModelUniforms u;
+                u.crop[0]=u.crop[1]=1.f;u.screen[2]=1.f;
+                u.owner[0]=float(cmd.owner&65535u);u.owner[1]=float(cmd.owner>>16u);
+                u.owner[2]=cmd.macroMode>=2?1.f:0.f;
+                currentPipe_={};lastItem_=nullptr;
+                uint8_t applied=0;const uint32_t slot=cmd.sourceSlot;
+                if(!drawModelBatch(&slot,1,1,false,false,false,&applied,&u,
+                        uint8_t(macro::TileModelPass::NativeCentre),cmd.macroMode)||applied!=cmd.macroMode)return false;
+                const auto seed=ssrFrameSeed_;
+                uploadFrameUniforms(false);ssrFrameSeed_=seed;
+                bindShadowMap(0);
+                return dev_->gpuHealthy();
+            });
+        dev_->endPass();
+    }
+    currentPipe_={};lastItem_=nullptr;
+    auto resume=mainPass;resume.clearColorEnabled=false;resume.clearDepthEnabled=false;
+    dev_->beginPass(resume);dev_->setViewport({0,0,w,h});
+    // Optional replay failure must not poison the native material route.
+    // No incomplete metadata or source table may be published.
+    modelError_=savedError;
+    if(encoded&&dev_->gpuHealthy())
+        macroReceiverFrame_={t,macroReceiverSources_,true};
+}
+
 void Renderer3D::recordMacroSelectedModel(uint32_t sourceSlot,int phase,
         macro::SelectedOpaqueCommand command) {
     if(phase!=1||!geometryMainView_||auxiliaryModelPass_||modelSubmissionMainEncoded_||

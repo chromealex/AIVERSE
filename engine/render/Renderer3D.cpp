@@ -636,6 +636,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
     macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
     macroDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
+    macroReceiverFrame_={};macroReceiverSources_.clear();
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -691,6 +692,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};
     macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
+    macroReceiverFrame_={};macroReceiverSources_.clear();
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -2267,7 +2269,9 @@ void Renderer3D::resolvePrisma() {
     f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
     f.macroTemporal=macroTemporalStamp_;
     f.macroRigidMotion=macroRigidMotion_;
+    f.macroReceivers=macroReceiverFrame_;
     post->resolve(*dev_, postOut_, f);
+    macroReceiverFrame_={};macroReceiverSources_.clear();
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
     if(postOut_.colorTarget.valid() && dev_->textureInfo(postOut_.colorTarget,outputInfo)) {
@@ -2661,8 +2665,16 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
                 macro::sameTemporalTransform(item.world,first.world)&&
                 macro::rigidTemporalTransform(item.world);
         });
-    if(tileInventory||rigidInventory){
-        macroSelectedCommands_.begin(tileInventory?macro::maxSelectedOpaqueCommands:macro::maxRigidTemporalMembers);
+    const bool receiverInventory=macroTemporalTracking_&&post_->wantsMacroReceiverReplay()&&
+        !macroOpaqueTilePass_&&!capture&&!drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        items_.empty()&&customOpaque_.empty()&&custom_.empty()&&
+        tris_.empty()&&lines_.empty()&&planarMirrors_.empty()&&
+        macro::temporalReceiverBudget(sw,sh,modelItems_.size());
+    if(tileInventory||rigidInventory||receiverInventory){
+        macroSelectedCommands_.begin(tileInventory?macro::maxSelectedOpaqueCommands:
+            std::max(macro::maxRigidTemporalMembers,macro::maxTemporalReceiverSources));
         if(!customOpaque_.empty())macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);
     }
     if(capture)capture=beginSceneCapture(sw,sh);
@@ -2757,6 +2769,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             if(macro::validRigidTemporalFrame(proof))macroRigidMotion_=proof;
         }
     }
+    if(receiverInventory&&macroCommandsComplete&&macroTemporalStamp_.depthMembers)
+        replayMacroTemporalReceivers(*post_,mainPass,sw,sh);
     // Close only the actual final opaque pass. Never touch a swapchain/LDR
     // target, a shadow/SSR capture, or the whole-view SSAA path. The post
     // owner must explicitly publish this same storage-capable scene texture.

@@ -41,6 +41,7 @@ MATERIAL_MARKERS = {
     "packed_layout": (r"^\[macro-materials\] PASS packed grain layout native, repeat, local and STRATA parity$",1),
     "grain_motion": (r"^\[macro-materials\] PASS grain subpixel trajectory 9 poses and exact return$",1),
     "canonical_macro_temporal": (r"^\[macro-materials\] PASS canonical temporal history static pan, rigid depth motion, mixed rejection, material tier cut and view isolation$",1),
+    "macro_receiver_identity": (r"^\[macro-materials\] PASS native receiver identity, depth agreement, stable source lookup and opt-out$",1),
     "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},
     "combined_macro2": (r"^\[macro-materials\] PASS combined Macro2 local changed=", 2),

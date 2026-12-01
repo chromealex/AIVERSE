@@ -3,7 +3,7 @@
 #endif
 #include "engine/render/MacroSurface.h"
 #include "engine/render/MacroComposite.h"
-#include "engine/render/MacroRigidMotion.h"
+#include "engine/render/MacroTemporalReceivers.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -92,9 +92,40 @@ static void testRigidMacroMotion(){
     assert(!rigidMacroPreviousProjection(previous,invalid,camera,mapped));
     assert(!rigidMacroPreviousProjection(previous,previous,camera,mapped));
 }
+static void testTemporalReceivers(){
+    assert(temporalReceiverBudget(1920,1080,1)&&!temporalReceiverBudget(3840,2160,1));
+    assert(!temporalReceiverBudget(1920,1080,32)&&!temporalReceiverBudget(0,1,1));
+    TemporalReceiverSource a,b;
+    a.key={71,1,0,0,0,0,6};a.revision=123;a.owner=1;a.mode=4;
+    b=a;b.key.entity=72;b.owner=0x10002u;b.mode=0;
+    const std::array<TemporalReceiverSource,2> now{a,b};
+    assert(validTemporalReceiverTable(now));
+    auto duplicate=now;duplicate[1].key=a.key;assert(!validTemporalReceiverTable(duplicate));
+    duplicate=now;duplicate[1].owner=a.owner;assert(!validTemporalReceiverTable(duplicate));
+    assert(decodeTemporalReceiver({.3f,1,0,2},.3f,now)==&now[0]);
+    assert(decodeTemporalReceiver({.4f,2,1,1},.4f,now)==&now[1]);
+    assert(!decodeTemporalReceiver({.4f,2,1,2},.4f,now));
+    assert(!decodeTemporalReceiver({.3f,1.5f,0,2},.3f,now));
+    assert(!decodeTemporalReceiver({.3f,1,0,2},.4f,now));
+    assert(!decodeTemporalReceiver({1,0,0,1},1.f,now));
+    assert(!decodeTemporalReceiver({.3f,1,0,2},std::numeric_limits<float>::quiet_NaN(),now));
+    const float z1=std::nextafter(.3f,1.f),z2=std::nextafter(z1,1.f);
+    assert(temporalReceiverDepthMatch(.3f,z2)&&!temporalReceiverDepthMatch(.3f,std::nextafter(z2,1.f)));
+    auto prior=now;prior[0].owner=9;prior[1].owner=1;
+    prior[0].world=mat4::translate({.001f,0,0});
+    assert(matchPreviousTemporalReceiver(now[0],prior)==&prior[0]);
+    auto changed=now[0];changed.revision++;
+    assert(!matchPreviousTemporalReceiver(changed,prior));
+    mat4 mapped;
+    assert(temporalReceiverPreviousProjection(prior[0],now[0],mat4::identity(),mapped));
+    const auto displaced=mapped*float4{.01f,0,.0004f,1};
+    assert(near(displaced.x,.011f)&&near(displaced.z,.0004f));
+    assert(!temporalReceiverPreviousProjection(prior[1],now[0],mat4::identity(),mapped));
+}
 int main(){
     testTemporalStamp();
     testRigidMacroMotion();
+    testTemporalReceivers();
     ViewConfig view;view.frustumCull=false;view.orthographic=true;view.pixelScale=30000;
     view.maxExplicitGrains=64;view.maxVisitedNodes=16;view.maxRegions=8;
     ScenePatch far{patch(10,8,2)},close{patch(20,8,.01f)},disabled{patch(30,8,1)};

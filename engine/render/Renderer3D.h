@@ -30,7 +30,7 @@
 #include "Model.h"
 #include "MacroScreenDemand.h"
 #include "MacroSelectedCommands.h"
-#include "MacroRigidMotion.h"
+#include "MacroTemporalReceivers.h"
 #include "MacroTileScratchPool.h"
 #include "ModelVirtualTextureSampling.h"
 #include "GpuMaterialResourceTable.h"
@@ -173,6 +173,8 @@ struct PostFrame { mat4 viewProj; float3 cameraPos; Lighting lighting; int width
                    // Only the encoded main view, never an auxiliary pass.
                    macro::TemporalStamp macroTemporal{};
                    macro::RigidTemporalFrame macroRigidMotion{};
+                   // Current-frame native replay, not an accepted temporal history.
+                   macro::TemporalReceiverFrame macroReceivers{};
                  }; // sunShadow: empty when shadows are off
 class PostProcess {
 public:
@@ -187,6 +189,11 @@ public:
     // Optional CPU scheduling history owned by the active presentation view.
     // No stable view owner means stateless scheduling, never shared history.
     virtual macro::ScreenTileHistory* macroTileHistory() {return nullptr;}
+    // Optional bounded, current-frame receiver replay. Owner keeps scratch
+    // alive through the real submission fence; no history allocation here.
+    virtual bool wantsMacroReceiverReplay() const {return false;}
+    virtual macro::TemporalReceiverTargets macroReceiverReplayTargets(
+            int,int,gfx::TextureHandle) {return {};}
     // Optional authored ray of the screen-space reflections (world length, world thickness, screen
     // steps): the renderer's forward water/model SSR then follows the same recipe as the post pass.
     virtual bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const {
@@ -2074,6 +2081,7 @@ private:
     bool initMacroTileMeshPipelines();
     bool bindMeshDrawState(const DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
+    void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
@@ -2575,6 +2583,8 @@ private:
     std::array<uint64_t,4> macroDetailDraws_{};
     macro::TemporalStamp macroTemporalStamp_{},macroTemporalIdentityStamp_{};
     macro::RigidTemporalFrame macroRigidMotion_{};
+    std::vector<macro::TemporalReceiverSource> macroReceiverSources_;
+    macro::TemporalReceiverFrame macroReceiverFrame_{};
     bool macroTemporalTracking_=false;
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,

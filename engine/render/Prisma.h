@@ -61,6 +61,8 @@ struct PrismaStats {
     // CPU-side admission of the canonical history, not GPU accepted pixels.
     bool macroTemporalHistoryEligible=false,macroTemporalHistoryRejected=false;
     bool macroRigidMotionUsed=false; // depth-based previous object projection encoded with history
+    bool macroReceiverReplayEncoded=false; // borrowed current-frame metadata, NOT validated pixel history
+    uint32_t macroReceiverSources=0;
     bool externalUpscaled = false, spatialUpscaled = false;
     float jitterPixelX = 0, jitterPixelY = 0;
     bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
@@ -571,6 +573,8 @@ public:
     }
     gfx::TextureHandle macroTileCompositionTarget() const override {return macroTileCompositionTarget_;}
     macro::ScreenTileHistory* macroTileHistory() override;
+    bool wantsMacroReceiverReplay() const override;
+    macro::TemporalReceiverTargets macroReceiverReplayTargets(int w,int h,gfx::TextureHandle nativeDepth) override;
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     bool wantsObjectMotionVectors() const override;

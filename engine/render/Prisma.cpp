@@ -65,7 +65,7 @@ enum Role { kScene = 0, kAa = 1, kBloomDown = 10, kBloomUp = 20, kTilt0 = 30, kT
            kStreak0 = 66, kStreak1 = 67, kHalo0 = 68, kHalo1 = 69, kHalo2 = 70,
            kSmaaEdges = 140, kSmaaWeights = 141, kPostLdr0 = 142, kPostLdr1 = 143, kFsrOut = 144,
            kHistogramBins = 150, kHistogramMean = 151, kCompositorSlot = 256,
-           kSsrHitOut = 71, kRtOut = 72, kMacroRasterColor = 73 };   // 2026-11-29 ray-traced reflections
+           kSsrHitOut = 71, kRtOut = 72, kMacroRasterColor = 73, kMacroReceiverMetadata = 74 };   // 2026-11-29 ray-traced reflections
 
 struct SimpleU { float px[4]; float p0[4]; float sun[4]; };
 // Only the HDR luminance prefilter needs the camera-authored region.
@@ -1459,14 +1459,16 @@ Prisma::Sized& Prisma::sized(int w, int h) {
 Prisma::Target& Prisma::target(Sized& s, int role, int w, int h) {
     w = std::max(w, 1); h = std::max(h, 1);
     Target& t = s.targets[role];
-    const auto format = hdrFrame_ ? gfx::PixelFormat::RGBA16F : gfx::PixelFormat::RGBA8;
+    const auto format = role==kMacroReceiverMetadata?gfx::PixelFormat::RGBA32F:
+        hdrFrame_ ? gfx::PixelFormat::RGBA16F : gfx::PixelFormat::RGBA8;
     if (t.tex.valid() && t.w == w && t.h == h && t.format == format) return t;
     retireTarget(t.tex); // HDR/size switches can overlap previous GPU frames
     gfx::TextureDesc td;
     td.width = w; td.height = h;
     td.renderTarget = true;
-    td.filter = role == kMotionVelocity ? gfx::Filter::Nearest : gfx::Filter::Linear;
-    td.label = "postfx target";
+    td.filter = role == kMotionVelocity || role == kMacroReceiverMetadata ?
+        gfx::Filter::Nearest : gfx::Filter::Linear;
+    td.label = role==kMacroReceiverMetadata?"MACRO current receiver metadata":"postfx target";
     td.format = format; t.format = format;
     t.macroStorageAttempted=false;t.macroStorage=false;
     t.tex = dev_->createTexture(td);
@@ -1914,6 +1916,28 @@ void Prisma::acceptSurfaceGBuffer(gfx::TextureHandle texture, int w, int h) {
     surfaceGBufferH_ = surfaceGBuffer_.valid() ? h : 0;
 }
 
+bool Prisma::wantsMacroReceiverReplay() const {
+    const char* flag=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
+    return flag&&std::strcmp(flag,"1")==0&&hdrFrame_&&sceneReady_&&
+        canonicalTemporalRequested()&&dev_&&dev_->gpuHealthy()&&
+        (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)&&
+        dev_->supports(gfx::PixelFormat::RGBA32F)&&dev_->supportsRenderTargetPasses();
+}
+macro::TemporalReceiverTargets Prisma::macroReceiverReplayTargets(int w,int h,gfx::TextureHandle nativeDepth) {
+    if(!wantsMacroReceiverReplay()||nativeDepth!=sceneDepthForMotion_||
+       !macro::temporalReceiverBudget(w,h,1)||!dev_->gpuSubmissionFence())return {};
+    // Reuse the current size owner's cache and existing scratch depth.
+    // No second temporal history or unbounded per-camera allocations.
+    for(auto& cache:sizes_)if(cache.w==w&&cache.h==h){
+        macro::TemporalReceiverTargets t{target(cache,kMacroReceiverMetadata,w,h).tex,
+            depthFor(cache,w,h,true),nativeDepth,w,h,viewId_,
+            dev_->gpuSubmissionFence(),dev_->frameSerial()};
+        if(macro::validTemporalReceiverTargets(*dev_,t,nativeDepth,w,h))return t;
+        return {};
+    }
+    return {};
+}
+
 gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     const bool requestMacroTiles=macroTileCompositionRequested_;
     macroTileCompositionRequested_=false;macroTileCompositionTarget_={};
@@ -2085,6 +2109,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     macroRasterPlan_={};macroRasterSceneReady_=false;
     stats_ = {};
     stats_.macroRasterBudgetLimited=rasterPlan.budgetLimited;
+    if(wantsMacroReceiverReplay()&&macro::validTemporalReceiverFrame(dev,f.macroReceivers,
+            sceneDepthForMotion_,f.width,f.height,viewId_)){
+        stats_.macroReceiverReplayEncoded=true;
+        stats_.macroReceiverSources=uint32_t(f.macroReceivers.sources.size());
+    }
+    // Do NOT consume this metadata in canonical temporal accumulation yet:
+    // previous per-pixel ownership and validated depth mapping are required.
     auto& effectReport = effectReports_[viewId_];
     ++effectReport.sequence;
     effectReport.viewId = viewId_;
