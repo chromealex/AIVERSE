@@ -322,19 +322,6 @@ static MacroRayHit terrainMacroTraceResidual(texture2d_array<float,access::read>
 }
 )MSL";
 
-inline std::string terrainMacroResidualAnchorGlsl(){
-    auto a=terrainMacroCompositeGlsl();
-    const auto end=a.find("MacroRayHit terrainMacroTraceAnchoredGrains(");
-    if(end==std::string::npos)throw std::logic_error("Terrain residual height anchor");
-    a.resize(end);return a;
-}
-inline std::string terrainMacroResidualAnchorMsl(){
-    auto a=terrainMacroCompositeMsl();
-    const auto end=a.find("MacroRayHit terrainMacroTraceAnchoredGrains(");
-    if(end==std::string::npos)throw std::logic_error("Terrain residual height anchor");
-    a.resize(end);return a;
-}
-
 inline GeometryClipmapPbrShaderSource geometryClipmapMacroResidualShaderSource(
         bool transition,bool vt,bool far,macro::TileModelPass phase) {
     if(transition)throw std::logic_error("Terrain residual requires regular lattice");
@@ -365,11 +352,11 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroResidualShaderSource(
         "vec4 u_parent; vec4 u_options; ivec4 u_mask; };\n"
         "in highp vec3 v_residualReference;\n";
     terrainVirtualReplace(s.fragment,"void main() {",
-        block+terrainMacroHeightGlsl()+terrainMacroResidualAnchorGlsl()+kTerrainMacroResidualGLSL+"\nvoid main() {");
+        block+terrainMacroHeightGlsl()+terrainMacroArrayAnchorGlsl()+kTerrainMacroResidualGLSL+"\nvoid main() {");
     const std::string marker=main?"struct TerrainMacroMainOut {":native?"struct TerrainMacroNativeOut {":
         "fragment TerrainMacroTileOut fs_main(VOut in [[stage_in]],";
     terrainVirtualReplace(s.metal,marker,
-        terrainMacroHeightMsl()+terrainMacroResidualAnchorMsl()+kTerrainMacroResidualMSL+marker);
+        terrainMacroHeightMsl()+terrainMacroArrayAnchorMsl()+kTerrainMacroResidualMSL+marker);
     terrainVirtualReplace(s.metal,"constant TerrainMacroGrainU& macroGrains [[buffer(7)]],",
         "constant TerrainMacroGrainU& macroGrains [[buffer(7)]],constant U0& residualDraw [[buffer(1)]],"
         "texture2d_array<float,access::read> tex14 [[texture(14)]],");
