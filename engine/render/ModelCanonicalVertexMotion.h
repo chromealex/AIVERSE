@@ -4,10 +4,11 @@
 #include "engine/render/Model.h"
 #include "engine/render/TerraWeaveVertexWind.h"
 #include "engine/render/ModelCpuPosePrimitive.h"
+#include "engine/render/WindRigShader.h"
 #include <cmath>
 
 namespace aiverse::render {
-enum class CanonicalVertexMotionKind:uint8_t {None,Canopy,SpatialWind,ExactFieldWind,Unsupported};
+enum class CanonicalVertexMotionKind:uint8_t {None,Canopy,SpatialWind,ExactFieldWind,PackedWindRig,Unsupported};
 // Identify the immutable engine programs, not a graph name or source text.
 inline CanonicalVertexMotionKind canonicalVertexMotionKind(const Material& material)noexcept{
     if(!material.shaderGraph)return CanonicalVertexMotionKind::None;
@@ -15,12 +16,14 @@ inline CanonicalVertexMotionKind canonicalVertexMotionKind(const Material& mater
         if(material.shaderGraph==terraweave::canopyWindGraph())return CanonicalVertexMotionKind::Canopy;
         if(material.shaderGraph==terraweave::horizonSpatialWindGraph())return CanonicalVertexMotionKind::SpatialWind;
         if(material.shaderGraph==terraweave::horizonExactFieldWindGraph())return CanonicalVertexMotionKind::ExactFieldWind;
+        if(material.shaderGraph==wind::windRigGraph())return CanonicalVertexMotionKind::PackedWindRig;
     }catch(...){}
     return CanonicalVertexMotionKind::Unsupported;
 }
 inline bool canonicalTextureFreeMotion(const Material& material)noexcept{
     const auto kind=canonicalVertexMotionKind(material);
-    return kind!=CanonicalVertexMotionKind::None&&kind!=CanonicalVertexMotionKind::Unsupported;
+    return kind==CanonicalVertexMotionKind::Canopy||kind==CanonicalVertexMotionKind::SpatialWind||
+           kind==CanonicalVertexMotionKind::ExactFieldWind;
 }
 inline bool canonicalCanopyMotion(const Material& material)noexcept{
     if(!material.shaderGraph)return false;

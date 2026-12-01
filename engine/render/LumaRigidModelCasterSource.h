@@ -8,6 +8,7 @@
 #include "engine/render/ModelCpuPosePrimitive.h"
 #include "engine/render/ModelLodTransition.h"
 #include "engine/render/ModelCanonicalVertexMotion.h"
+#include "engine/render/ModelCheckedPackedWindRig.h"
 #include <optional>
 #include <cmath>
 #include <span>
@@ -26,7 +27,9 @@ struct LumaRigidCasterDrawInputs {
     std::span<const NodePose> pose;
     // Explicit rigid mesh selection only, validated by the draw adapter.
     int hostRigidLodLevel=-1;
-    std::optional<float4> checkedCanopyParams; // shared texture-free I.anim proof
+    std::optional<float4> checkedCanopyParams; // shared rigid I.anim proof
+    const gfx::Device* packedWindDevice=nullptr;
+    std::vector<CheckedPackedWindRig>* packedWindReceipts=nullptr;
 };
 // Resolve the actual submitted index stream without changing its selection.
 // The ordinary model and portable STRATA alias both use this exact material,
@@ -51,6 +54,7 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
     // expand alternate LOD meshes. Stage in a local vector so a bad last
     // primitive cannot publish an apparently complete prefix.
     std::vector<GeometryClipmapLumaSceneCaster> staged;
+    std::vector<CheckedPackedWindRig> packedReceipts;
     const auto position=[](float3 p){
         return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&
                std::abs(p.x)<=50000000.f&&std::abs(p.y)<=50000000.f&&std::abs(p.z)<=50000000.f;
@@ -92,6 +96,12 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                macro::heightReliefProfileEnabled(mat.macro))return false;
             if(prim.indexCount%3||size_t(prim.indexCount/3)>limit-out.size()-staged.size())return false;
             if(!prim.indexCount)continue;
+            std::optional<CheckedPackedWindRig> packed;
+            if(motion==CanonicalVertexMotionKind::PackedWindRig){
+                if(!draw||!draw->packedWindDevice||!draw->packedWindReceipts)return false;
+                packed=checkedPackedWindRig(*draw->packedWindDevice,model,mat);
+                if(!packed||!appendCheckedPackedWindRigReceipt(packedReceipts,*packed))return false;
+            }
             const std::span<const uint32_t> indices=resolve(size_t(meshIndex),p,prim);
             if(indices.size()!=prim.indexCount)return false;
             ModelCpuPosePrimitive deformation;
@@ -102,7 +112,8 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                     const auto idx=indices[i+k];
                     if(idx>=vertices.size())return false;
                     float3 v;
-                    if(graphMotion){if(!canonicalVertexMotionPosition(motion,vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
+                    if(packed){if(!packed->position(vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
+                    else if(graphMotion){if(!canonicalVertexMotionPosition(motion,vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
                     else if(posed){if(!deformation.position(vertices[idx],idx,v))return false;}
                     else v=transform.transformPoint(vertices[idx].pos);
                     if(!position(v))return false;
@@ -113,7 +124,14 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             }
         }
     }
-    out.insert(out.end(),staged.begin(),staged.end());
+    if(!packedReceipts.empty()){
+        // Stage both geometry AND source receipts atomically.
+        auto next=*draw->packedWindReceipts;
+        for(const auto& receipt:packedReceipts)
+            if(!appendCheckedPackedWindRigReceipt(next,receipt))return false;
+        out.insert(out.end(),staged.begin(),staged.end());
+        draw->packedWindReceipts->swap(next);
+    }else out.insert(out.end(),staged.begin(),staged.end());
     return true;
 }
 inline bool appendLumaRigidModelCasters(const Model& model,const mat4& world,

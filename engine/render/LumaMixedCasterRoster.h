@@ -76,6 +76,8 @@ public:
     bool hostOwnersCurrent()const noexcept{
         try{return (!canopyProofRenderer_||(policyMatches(*canopyProofRenderer_)&&
                     canopyProofRenderer_->checkedTextureFreeVertexMotionAvailable()))&&
+                   (packedWindReceipts_.empty()||(canopyProofRenderer_&&canopyProofRenderer_->checkedPackedWindRigAvailable()&&
+                    std::all_of(packedWindReceipts_.begin(),packedWindReceipts_.end(),[&](const auto& source){return source.current(*dev_);})))&&
                    (!hostCurrent_||hostCurrent_());}
         catch(...){return false;}
     }
@@ -227,7 +229,8 @@ public:
             if(route==LumaCasterDrawRoute::RetainedCpu){
                 std::vector<GeometryClipmapLumaSceneCaster> next;
                 const bool canopyAvailable=captureRenderer_&&captureRenderer_->checkedTextureFreeVertexMotionAvailable();
-                if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining,true,canopyAvailable))
+                const auto* packedDevice=canopyAvailable&&captureRenderer_->checkedPackedWindRigAvailable()?dev_:nullptr;
+                if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining,true,canopyAvailable,packedDevice,&packedWindReceipts_))
                     return refuse();
                 if(canopyAvailable){
                     if(canopyProofRenderer_&&canopyProofRenderer_!=captureRenderer_)return refuse();
@@ -369,6 +372,7 @@ private:
     std::function<bool()> hostCurrent_;
     const Renderer3D* captureRenderer_=nullptr;
     const Renderer3D* canopyProofRenderer_=nullptr; // borrowed through checked publication
+    std::vector<CheckedPackedWindRig> packedWindReceipts_; // bounded unique uploaded table/atlas generations
     std::vector<GeometryClipmapLumaSceneCaster> cpu_;
     std::vector<GiGpuVertexCasterRange> overrides_;
     std::vector<GiGpuClusterCasterBatch> clusters_;

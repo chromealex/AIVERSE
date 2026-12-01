@@ -668,6 +668,10 @@ public:
             !rtScene_&&windDebugView_==wind::WindDebugView::Off;
     }
     bool checkedCanopyVertexMotionAvailable()const noexcept{return checkedTextureFreeVertexMotionAvailable();}
+    // Two actual vertex graph texture sources, on the same live device.
+    bool checkedPackedWindRigAvailable()const noexcept{
+        return checkedTextureFreeVertexMotionAvailable()&&dev_->maxFragmentTextureSlots()>=15;
+    }
     // Before render only: drop borrowed packets/callbacks of a failed host
     // preparation before destroying its private CPU owners. No RHI work.
     void discardSceneSubmission() noexcept;

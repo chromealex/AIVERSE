@@ -231,6 +231,57 @@ static void testAutomaticMixedRoster(bool vulkan){
         AIVERSE_TEST_CHECK(canonicalVertexMotionPosition(CanonicalVertexMotionKind::ExactFieldWind,root,d.world,motion.vertexParameters,still)&&still.x==1000.f&&still.z==1.f);
         rigid.vertices[0].color=saved;
     }
+    // Real retained rig upload generations (recording RHI), exact selected
+    // material slots, hierarchy and flutter. No name-based recovery.
+    {
+        Model rigged;
+        rigged.vertices=rigid.vertices;rigged.indices=rigid.indices;
+        rigged.nodes=rigid.nodes;rigged.order=rigid.order;
+        rigged.bindWorld=rigid.bindWorld;rigged.meshes=rigid.meshes;rigged.materials=rigid.materials;
+        rigged.batching.autoLod=false;rigged.batching.mergeRigid=false;
+        wind::WindMaskLibrary masks;wind::WindProfile profile;
+        std::vector<wind::WindNodeDesc> parts(2);
+        parts[0].tip={0,2,0};
+        parts[1].parent=0;parts[1].pivot={0,1,0};parts[1].tip={1,2,0};
+        const auto packed=wind::buildWindRig(parts,profile,masks,7);
+        std::vector<uint8_t> table,atlas;int tw=0,th=0,aw=0,ah=0;
+        wind::packWindRig(packed,table,tw,th);masks.packAtlas(atlas,aw,ah);
+        for(const auto& v:rigged.vertices)(void)v;
+        for(auto& v:rigged.vertices){v.color=wind::encodeWindVertex(1,1.f,0.f);v.nrm={0,1,0};}
+        rigged.images.resize(2);
+        const auto install=[&](size_t i,int width,int height,const std::vector<uint8_t>& bytes){
+            auto& image=rigged.images[i];image.width=width;image.height=height;image.nearest=true;image.repeat=false;
+            image.sharedRgba=std::make_shared<const std::vector<uint8_t>>(bytes);
+            gfx::TextureDesc td{};td.width=width;td.height=height;td.format=gfx::PixelFormat::RGBA8;
+            td.data=image.sharedRgba->data();td.filter=gfx::Filter::Nearest;td.repeat=false;
+            image.tex=dev.createTexture(td);image.sourcePixelGeneration=image.sharedRgba;
+        };
+        install(0,tw,th,table);install(1,aw,ah,atlas);
+        auto& mat=rigged.materials[0];mat.shaderGraph=wind::windRigGraph();mat.graphTextures[0]=0;mat.graphTextures[1]=1;
+        rigged.vb=allocate(rigged.vertices.size()*sizeof(ModelVertex),gfx::BufferType::Vertex);
+        rigged.ib=allocate(rigged.indices.size()*sizeof(uint32_t),gfx::BufferType::Index);
+        ModelDraw motion;motion.model=&rigged;motion.useVertexParameters=true;motion.vertexParameters={.2f,.1f,1.f,.3f};
+        motion.world=mat4::translate({20,0,0})*mat4::scale({-2,3,1});
+        motion.hostSelectedRigidLod=true;motion.lodLevel=0;
+        std::vector<GeometryClipmapLumaSceneCaster> moved;std::vector<CheckedPackedWindRig> receipts;
+        AIVERSE_TEST_CHECK(hostRigidLodDrawAdmitted(motion));
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(motion,false,1,moved,2,true,true)&&moved.empty());
+        AIVERSE_TEST_CHECK(appendLumaModelDrawCasters(motion,false,1,moved,2,true,true,&dev,&receipts)&&moved.size()==1&&receipts.size()==1);
+        const auto& v=rigged.vertices[0];
+        const auto off=wind::PackedWindRig(table,tw,atlas,aw).offset({v.pos.x,v.pos.y,v.pos.z},{0,1,0},v.color,{.2f,.1f,1.f,.3f});
+        const auto expected=motion.world.transformPoint(v.pos+float3{off.x,off.y,off.z});
+        AIVERSE_TEST_CHECK(std::abs(moved[0].triangle.a.x-expected.x)<.0001f&&std::abs(moved[0].triangle.a.y-expected.y)<.0001f);
+        AIVERSE_TEST_CHECK(receipts[0].current(dev));
+        rigged.images[1].sourcePixelGeneration.reset();
+        AIVERSE_TEST_CHECK(!receipts[0].current(dev));
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(motion,false,1,moved,2,true,true,&dev,&receipts)&&moved.size()==1);
+        rigged.images[1].sourcePixelGeneration=rigged.images[1].sharedRgba;
+        rigged.vertices[0].color=wind::encodeWindVertex(99,1.f,0.f);
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(motion,false,1,moved,2,true,true,&dev,&receipts)&&moved.size()==1);
+        for(auto& image:rigged.images)dev.destroyTexture(image.tex);
+        AIVERSE_TEST_CHECK(!receipts[0].current(dev));
+        dev.destroyBuffer(rigged.vb);dev.destroyBuffer(rigged.ib);
+    }
     auto skipped=p;skipped.layers=2;
     AIVERSE_TEST_CHECK(roster.appendDraw(skipped));
     const GeometryClipmapLumaSceneCaster external{{{0,0,3,0},{1,0,3,0},{0,1,3,0},{}},{}};

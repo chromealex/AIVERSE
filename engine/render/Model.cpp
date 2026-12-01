@@ -1157,8 +1157,16 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
         }
     }
     std::vector<bool> pickAlpha(m.images.size(),false);
-    if(keepPickingGeometry)for(const auto& material:m.materials)
+    if(keepPickingGeometry)for(const auto& material:m.materials){
         if(material.alpha!=AlphaMode::Opaque&&material.baseTex>=0&&size_t(material.baseTex)<pickAlpha.size())pickAlpha[size_t(material.baseTex)]=true;
+        // Preserve the actual immutable RGBA8 upload generation for checked
+        // WindRig geometry. Ordinary uploads still release CPU graph pixels.
+        if(material.shaderGraph==wind::windRigGraph())
+            for(size_t slot=0;slot<2;++slot){
+                const int image=material.graphTextures[slot];
+                if(image>=0&&size_t(image)<pickAlpha.size())pickAlpha[size_t(image)]=true;
+            }
+    }
     size_t imageIndex=0;
     for (auto& img : m.images) {
         if(img.proceduralGraphRetired){++imageIndex;continue;}

@@ -10,7 +10,8 @@
 namespace aiverse::render {
 inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
         uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
-        bool allowDeformation=true,bool checkedCanopyAvailable=false) {
+        bool allowDeformation=true,bool checkedCanopyAvailable=false,
+        const gfx::Device* packedWindDevice=nullptr,std::vector<CheckedPackedWindRig>* packedWindReceipts=nullptr) {
     if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit)return false;
     const auto* model=d.model;
     // The existing Renderer3D does not register these draws as casters.
@@ -39,7 +40,8 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     const bool canopyAllowed=checkedCanopyAvailable&&!d.pose&&!d.nodeMaterial&&
         canonicalCanopyParamsValid(d.useVertexParameters?d.vertexParameters:float4{});
     if(d.useVertexParameters&&(!canopyAllowed||std::none_of(materials.begin(),materials.end(),
-            [](const Material& m){return canonicalTextureFreeMotion(m);})))return false;
+            [&](const Material& m){return canonicalTextureFreeMotion(m)||
+                (packedWindDevice&&packedWindReceipts&&canonicalVertexMotionKind(m)==CanonicalVertexMotionKind::PackedWindRig);})))return false;
     if(d.hostSelectedRigidLod&&!hostRigidLodDrawAdmitted(d))return false;
     if(!d.hostSelectedRigidLod&&d.lodLevel>0)return false;
     if(modelLodEnabled&&!d.hostSelectedRigidLod)
@@ -59,7 +61,10 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     inputs.nodeMaterial=d.materials?d.nodeMaterial:nullptr;
     inputs.primitiveMaterialFilter=d.primitiveMaterialFilter;
     inputs.allowDeformation=allowDeformation;
-    if(canopyAllowed)inputs.checkedCanopyParams=d.useVertexParameters?d.vertexParameters:float4{};
+    if(canopyAllowed){
+        inputs.checkedCanopyParams=d.useVertexParameters?d.vertexParameters:float4{};
+        inputs.packedWindDevice=packedWindDevice;inputs.packedWindReceipts=packedWindReceipts;
+    }
     if(d.hostSelectedRigidLod)inputs.hostRigidLodLevel=d.lodLevel;
     if(allowDeformation&&d.pose)inputs.pose=*d.pose;
     return appendLumaRigidIndexedCasters(*model,d.world,model->vertices,
