@@ -226,6 +226,43 @@ void fineSnowContactRebuildsUnchangedCoarseHeight() {
     terrain.shutdown(device,spatial);
 }
 
+void snowVisualVariantsAndBurial() {
+    EarthworksLayer earth(100,[](int64_t,int64_t){return int32_t(0);});
+    const auto bare=bakeEarthworksTerrainPatch(earth,{0,0,0},16,3);
+    const auto snow=composeTerrainHeightOverlay(bare,1,
+        [](int64_t x,int64_t){return x<800?0:x==800?1:25;},true);
+    CHECK(snow.snowDepthCm.size()==9&&snow.sourceRevision==bare.sourceRevision);
+    auto dry=makeEarthworksTerrainModel(bare);
+    auto coated=makeEarthworksTerrainModel(snow);
+    CHECK(dry&&coated&&dry->materials.size()==1&&coated->materials.size()>1&&coated->materials.size()<=6);
+    CHECK(coated->indices.size()==snow.collision.size()*3&&coated->meshes.front().primitives.size()<=6);
+    CHECK(earth.sampleHeightCm(1600,0)==0);
+    // Actual model copy retains the active normal-mapped MACRO profile.
+    render::Model source;render::Image normal;normal.tex={1};source.images.push_back(normal);
+    render::Material material;material.name="ground";
+    material.normalTex=0;material.macro=render::macro::microstructurePreset(render::macro::MicrostructurePreset::Stone);
+    source.materials.push_back(material);
+    const auto variant=terrainSnowMaterial(source,material,3);
+    CHECK(variant&&variant->macro.coating.kind==render::macro::CoatingKind::Snow);
+    CHECK(variant->normalTex==0&&variant->macro.coating.coverage==1.f);
+    CHECK(material.macro.coating.kind==render::macro::CoatingKind::None);
+    CHECK(!terrainSnowMaterial(source,material,0));
+    const auto restored=makeEarthworksTerrainModel(composeTerrainHeightOverlay(bare,2,
+        [](int64_t,int64_t){return 0;},true));
+    CHECK(restored&&restored->materials.size()==1&&restored->indices==dry->indices);
+    GrassPatch grass;grass.key=7;grass.bounds={0,0,800,800};grass.maximumBlades=64;grass.seed=19;
+    GrassRenderQuality quality;quality.maxBladesPerPatch=64;quality.bladeHeightCm=20;
+    const auto ground=[](int64_t,int64_t){return int32_t(0);};
+    auto visible=makeGrassPatchModel(grass,ground,quality);
+    CHECK(visible&&!visible->vertices.empty());
+    GrassPresentationOptions look;look.snowDepth=[](int64_t,int64_t){return int32_t(200);};
+    CHECK(!makeGrassPatchModel(grass,ground,quality,{},&look));
+    look.snowDepth=[](int64_t,int64_t){return int32_t(0);};
+    auto uncovered=makeGrassPatchModel(grass,ground,quality,{},&look);
+    CHECK(uncovered&&uncovered->vertices.size()==visible->vertices.size()&&uncovered->indices==visible->indices);
+    CHECK(grass.coveragePermille==1000);
+}
+
 void dirtyRecordsCoalescedPerTile() {
     EarthworksLayer earth(100,[](int64_t,int64_t){return int32_t(0);});
     TerrainMutationCoordinator terrain(earth,kTileMetres,3);
@@ -420,6 +457,7 @@ int main() {
         residentTileRequeuedAfterBriefAbsence();
         snowTerrainPublishesChangedTiles();
         fineSnowContactRebuildsUnchangedCoarseHeight();
+        snowVisualVariantsAndBurial();
         dirtyRecordsCoalescedPerTile();
         collisionPublishStaysTransactional();
         windOverlayNeedsCheckedWrites();
