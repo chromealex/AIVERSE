@@ -234,7 +234,9 @@ struct VOut {
     float2 ndc,uv;
     float4 particle [[flat]];
     float depth [[flat]];
-    float4 axisX [[flat]],axisY [[flat]],axisZ [[flat]];
+    float4 axisX [[flat]];
+    float4 axisY [[flat]];
+    float4 axisZ [[flat]];
 };
 
 struct CrystalProxy {float4 position;float2 ndc;float2 uv;float depth;};
