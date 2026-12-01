@@ -872,6 +872,31 @@ void testTerrainMacroReliefSource(){
     require(!packTerrainMacroReliefSlot(upload.layout,19,1,{0,1,0},false,true,q)&&
             !packTerrainMacroReliefSlot(upload.layout,0,3,{0,1,0},false,true,q),
             "absent and capped relief rejected");
+    // Composite promotion must keep the original logical dimensions,
+    // height slopes and blend certificate while preserving canonical
+    // grain geometry. Macro2 and ordinary height profiles stay substrate.
+    auto compositePalette=std::make_shared<TerrainControlMacroPalette>(*palette);
+    auto& cs=*compositePalette->slots[2];
+    cs.profile.mode=macro::MaterialMode::Granular;
+    cs.profile.grain.seed=817;
+    auto compositeLayout=upload.layout;compositeLayout.palette=compositePalette;
+    macro::AnalyticGpuParams substrate{};
+    require(packTerrainMacroReliefSlot(compositeLayout,2,3,{0,1,0},false,true,substrate),
+            "composite substrate record");
+    substrate.grain[1]=.012f;substrate.grain[2]=.023f;substrate.shape[3]=16.f;
+    auto cap2=substrate;
+    require(!promoteTerrainMacroCompositeSlot(compositeLayout,2,2,{0,1,0},false,true,cap2)&&
+            std::memcmp(&cap2,&substrate,sizeof substrate)==0,"Macro2 keeps continuous substrate");
+    auto composite=substrate;
+    require(promoteTerrainMacroCompositeSlot(compositeLayout,2,3,{0,1,0},false,true,composite)&&
+            composite.appearance.keys[3]==1u&&composite.pigment[2]==1.f&&composite.pigment[3]==16.f&&
+            composite.appearance.detail[0]==3.f&&composite.appearance.detail[1]==2.f&&
+            composite.appearance.detail[2]==.012f&&composite.appearance.detail[3]==.023f&&
+            composite.grain[0]==cs.profile.grain.cellMetres&&composite.shape[3]==cs.profile.maxDisplacementMetres,
+            "canonical grain and original substrate share one terrain U6 slot");
+    TerrainControlMacroGrainGpuUniforms compositeDemand{};
+    compositeDemand.slots[2]=composite;
+    require(terrainControlMacroTileRate(compositeDemand)==4,"composite requests Macro3 rate");
     const auto chart=packTerrainControlMacroAppearance(*palette,{},2);
     require(chart&&chart->slots[2].detail[0]==0.f&&chart->slots[19].detail[0]==0.f,
             "height geometry does not require procedural albedo");
@@ -892,7 +917,7 @@ void testTerrainMacroReliefSource(){
                     (shader.metal.find("hit=macroTraceHeight")!=std::string::npos)==trace&&
                     (shader.fragment.find("gl_FragDepth=macroTerrainDepth")!=std::string::npos)==trace&&
                     (shader.metal.find("[[depth(any)]]")!=std::string::npos)==trace&&
-                    shader.fragment.find("macroTerrainHit&&mg.keys.w==0u")!=std::string::npos,
+                    shader.fragment.find("if(macroTerrainGrainHit)normal=macroRotateNormal")!=std::string::npos,
                     "continuous relief same-ray phases preserve authored shading and base depth");
             require(shader.fragment.find("terrainControlHeightBlend(r.weight,a.y,b.y,r.strength)")!=std::string::npos&&
                     shader.metal.find("terrainControlHeightBlend(r.weight,a.y,b.y,r.strength)")!=std::string::npos&&
@@ -905,6 +930,13 @@ void testTerrainMacroReliefSource(){
                     (shader.fragment.find("if(!macroCombinedRequested){dx*=stretch;dy*=stretch;}")!=std::string::npos)==trace&&
                     (shader.metal.find("if(!macroCombinedRequested){dx*=stretch;dy*=stretch;}")!=std::string::npos)==trace,
                     "combined ray only in trace phases and fixed gradients at final PBR hit");
+            require((shader.fragment.find("hit=terrainMacroTraceAnchoredGrains")!=std::string::npos)==trace&&
+                    (shader.metal.find("hit=terrainMacroTraceAnchoredGrains")!=std::string::npos)==trace&&
+                    shader.fragment.find("centreWorld=(U*centre.x+V*centre.y).xz*grain.x")!=std::string::npos&&
+                    shader.metal.find("centreWorld=(U*centre.x+V*centre.y).xz*grain.x")!=std::string::npos&&
+                    shader.fragment.find("terrainMacroSubstrateSlot(u_terrainGrains[int(c.overlaySlot)])")!=std::string::npos&&
+                    shader.metal.find("terrainMacroSubstrateSlot(macroGrains.slots[c.overlaySlot])")!=std::string::npos,
+                    "stable anchored grain union and same mixed substrate fallback");
         }
 }
 
