@@ -1177,6 +1177,45 @@ budget-induced transition, increase the scratch slot cap or claim
 full-screen MACRO coverage. Actual motion/zoom image acceptance and
 scratch throughput remain subsequent gates.
 
+### Stage 15D1 — temporal scheduling and bounded submission pressure
+
+The automatic local tile path now borrows a sparse CPU scheduling history
+from the current PRISMA view. Explicit third-party callbacks remain
+stateless by default. PRISMA owns up to 16 independent view histories,
+forwards them through the existing post wrappers and erases them on
+camera cuts, global motion/profile reset, view retirement and shutdown.
+A changed size, missing/repeated frame serial or unfinished transaction
+drops the previous preference set. Only successfully encoded tiles
+enter the next preference set; planned/failed tiles do not. This is
+CPU submission history, not GPU completion, visibility or colour history.
+
+Current material priority remains the primary ordering. At equal tier,
+previously encoded tiles receive a bounded squared-distance preference
+(4096 in doubled native-pixel coordinates) before the existing tile-ID
+tie break. A tile that dropped to 2x2 retains that rate until it has two
+consecutive encoded low-rate frames; then it may promote to a requested
+4x4 if the current budget permits. Disappeared demands are never replayed
+from history; all owner, depth and coverage guards remain per-frame.
+No temporal reuse of colour, depth, resource handles or geometry.
+
+The eight-slot scratch pool still requires actual completion fences
+before reuse. The automatic route now admits at most two scratch
+acquisitions per renderer per GPU submission, shared by its views, and
+never more than currently free/completed slots. This conservative policy
+reserves capacity for existing Metal (three in-flight frames) and Vulkan
+(two) without extending memory or waiting for the GPU. It trades
+coverage for steadier submissions: at most two 32x32 native tiles per
+submission, not full-screen detail. Explicit external replay remains
+under its original budget and fence contract. Multi-view fairness,
+higher throughput and GPU timing-based adaptation are pending.
+Inspect retainedTiles, deferredPromotions and submissionJobLimit in
+the existing per-view local tile statistics.
+
+This stage reduces scheduling churn; it is not temporal reprojection,
+a guarantee against visible seams/flicker, or real motion/zoom image
+acceptance. Native shader/RHI/full engine validation remains pending.
+TerraWeave integration remains delegated.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
