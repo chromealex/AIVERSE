@@ -2087,7 +2087,7 @@ private:
     bool makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
             macro::TemporalReceiverSource& source) const;
     bool renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
-            std::span<const uint32_t> sorted);
+            std::span<const uint32_t> sorted,std::span<const uint32_t> batchCounts);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,

@@ -84,6 +84,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS receiver-aware temporal motion, local material rejection and history lifetime",
             "[macro-materials] PASS compact receiver D32 bits, rigid replay bypass and quota preflight",
             "[macro-materials] PASS native receiver MRT colour depth parity, mixed motion and replay fallback",
+            "[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
@@ -104,6 +105,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS receiver-aware temporal motion", "missing receiver-aware temporal motion"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS compact receiver D32 bits", "missing compact receiver D32 bits"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS native receiver MRT", "missing native receiver MRT"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("PASS native instanced receiver MRT", "missing native instanced receiver MRT"))], [name])["passed"])
 
     def test_gallery_requires_all_materials_and_poses(self):
         names = ("macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan")

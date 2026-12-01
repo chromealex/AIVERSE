@@ -52,6 +52,7 @@ struct Capture {
     bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false,receiverMrtEncoded=false;
     bool receiverHistoryStored=false,receiverHistoryUsed=false,receiverHistoryReady=false,receiverColorReady=false;
     uint32_t receiverMatchedSources=0;
+    uint64_t instancedDraws=0,drawnInstances=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
     Renderer3D::MacroLocalTileStats stats{};
     std::array<uint64_t,4> detailDraws{};
@@ -128,6 +129,8 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     prisma.capture=&c;
     renderer.render(output,&prisma);
     c.stats=renderer.macroLocalTileStats();c.detailDraws=renderer.macroDetailDraws();
+    c.instancedDraws=renderer.modelStats().instancedDraws;
+    c.drawnInstances=renderer.modelStats().drawnInstances;
     const auto& s=c.stats;
     const auto blockers=renderer.macroOpaqueReplayBlockers();
     const auto demand=renderer.macroTileDemandStats().uniqueTiles;
@@ -874,11 +877,11 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto seedParity=compareZoomReference(first,mrtSeed);
         const auto moveParity=compareZoomReference(second,mrtMove);
         verifyStored(mrtSeed);verifyStored(mrtMove);
-        // Instancing-enabled scenes deliberately retain the proven replay
-        // route. Changing the current buffer format must not stale history.
-        renderer.setModelInstancingEnabled(true);
+        // MDI-enabled scenes still retain the proven receiver replay route.
+        // Changing the current buffer format must not stale history.
+        renderer.setModelMultiDrawEnabled(true);
         const auto replayFallback=receiverCapture("receivers_mrt_fallback",movedLeft,movedRight,packed,mrtView);
-        renderer.setModelInstancingEnabled(false);
+        renderer.setModelMultiDrawEnabled(false);
         verifyReceivers(replayFallback);
         require(replayFallback.receiverReplayEncoded&&!replayFallback.receiverMrtEncoded&&
                 replayFallback.receiverHistoryUsed&&replayFallback.receiverMatchedSources==2,
@@ -889,6 +892,68 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         prisma.retireView(mrtView);
         setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
         std::puts("[macro-materials] PASS native receiver MRT colour depth parity, mixed motion and replay fallback");
+        // Both models now share the same primitive/material and must
+        // actually use one CPU-instanced batch. Compare against native
+        // ordinary instancing + raw replay, including per-pixel stable
+        // entity identity (not the transient compact owner word).
+        constexpr uint64_t batchReplayView=925,batchMrtView=926;
+        renderer.setModelInstancingEnabled(true);
+        const auto batchCapture=[&](const char* label,const mat4& a,const mat4& b,uint64_t id){
+            return captureView(dev,renderer,prisma,*model,&packed,receiverCam,96,96,id,
+                false,0,label,folder,false,true,a,true,true,&b,&packed);
+        };
+        const auto rawBatchSeed=batchCapture("receivers_batch_raw_seed",left,right,batchReplayView);
+        const auto rawBatchMove=batchCapture("receivers_batch_raw_move",movedLeft,movedRight,batchReplayView);
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+        const auto mrtBatchSeed=batchCapture("receivers_batch_mrt_seed",left,right,batchMrtView);
+        const auto mrtBatchMove=batchCapture("receivers_batch_mrt_move",movedLeft,movedRight,batchMrtView);
+        const auto compareBatch=[&](const Capture& raw,const Capture& actual){
+            require(raw.receiverReplayEncoded&&!raw.receiverMrtEncoded&&actual.receiverMrtEncoded&&
+                !actual.receiverReplayEncoded&&raw.receiversRequested&&actual.receiversRequested,
+                "native instanced MRT replaces raw replay");
+            require(raw.instancedDraws>0&&raw.drawnInstances>=2&&
+                actual.instancedDraws==raw.instancedDraws&&actual.drawnInstances==raw.drawnInstances,
+                "native MRT preserves actual CPU instance batching");
+            require(raw.receiverSources.size()==2&&actual.receiverSources.size()==2&&
+                macro::validCompactReceiverTable(raw.receiverSources)&&
+                macro::validCompactReceiverTable(actual.receiverSources),
+                "complete independent instance source tables");
+            require(raw.receivers.success()&&raw.receivers.format==gfx::PixelFormat::RGBA32F&&
+                raw.receivers.pixels.size()==16*raw.pixels()&&actual.receivers.success()&&
+                actual.receivers.format==gfx::PixelFormat::RGBA16F&&actual.receivers.pixels.size()==8*actual.pixels(),
+                "raw and compact instance receiver images");
+            (void)compareZoomReference(raw,actual);
+            size_t ownerA=0,ownerB=0;
+            for(size_t p=0;p<actual.pixels();++p){
+                float4 a{},b{};
+                std::memcpy(&a,raw.receivers.pixels.data()+16*p,16);
+                const auto* bytes=actual.receivers.pixels.data()+8*p;
+                const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                if(actual.depthAt(p)==1.f){
+                    require(!macro::unpackTemporalReceiverHistory(encoded,b)&&
+                        !macro::decodeTemporalReceiver(a,raw.depthAt(p),raw.receiverSources),
+                        "instance receiver background invalid");
+                    continue;
+                }
+                require(macro::unpackTemporalReceiverHistory(encoded,b),"instance metadata compact decode");
+                const auto* expected=macro::decodeTemporalReceiver(a,raw.depthAt(p),raw.receiverSources);
+                const auto* observed=macro::decodeTemporalReceiver(b,actual.depthAt(p),actual.receiverSources);
+                require(expected&&observed&&expected->key==observed->key&&expected->revision==observed->revision&&
+                    observed->mode>=2&&expected->mode==observed->mode,"per-pixel instance owner and native depth parity");
+                if(observed->key.entity==913)++ownerA;
+                else {require(observed->key.entity==914,"second persistent instance owner");++ownerB;}
+            }
+            require(ownerA>32&&ownerB>32,"both independently visible instanced owners");
+        };
+        compareBatch(rawBatchSeed,mrtBatchSeed);compareBatch(rawBatchMove,mrtBatchMove);
+        verifyStored(mrtBatchSeed);verifyStored(mrtBatchMove);
+        require(mrtBatchSeed.receiverHistoryStored&&!mrtBatchSeed.receiverHistoryUsed&&
+            mrtBatchMove.receiverHistoryUsed&&mrtBatchMove.receiverMatchedSources==2,
+            "independent rigid instance motion uses both stable mappings");
+        prisma.retireView(batchReplayView);prisma.retireView(batchMrtView);
+        renderer.setModelInstancingEnabled(false);
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+        std::puts("[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
         const auto disabled=receiverCapture("receivers_disabled",left,right,packed,receiverView);
         require(!disabled.receiversRequested&&!disabled.receiverReplayEncoded&&!disabled.receiverHistoryStored&&

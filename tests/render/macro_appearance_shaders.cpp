@@ -150,8 +150,8 @@ int main(){
         }
     // Native colour MRT is a separate fragment-only transform; unlike
     // scratch tile replay it never modifies the original vertex projection.
-    for(uint8_t mode=0;mode<=4;++mode){
-        const std::string defs="#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n#define NORMALMAP 1\n";
+    for(const unsigned instances:{1u,32u})for(uint8_t mode=0;mode<=4;++mode){
+        const std::string defs="#define AIVERSE_INST "+std::to_string(instances)+"\n#define AIVERSE_Q 2\n#define NORMALMAP 1\n";
         std::string vertex=defs+shaders::kModelVS,fragment=defs+source,mslBody=defs+metal;
         if(mode==1)assert(injectAppearanceShaders(fragment,mslBody));
         if(mode==2)assert(injectAnalyticShaders(fragment,mslBody));
@@ -161,10 +161,12 @@ int main(){
         assert(injectTileModelShaders(vertex,fragment,mslBody,TileModelPass::NativeReceiver,mode));
         assert(vertex==originalVertex);
         assert(fragment.find("layout(location=1) out vec4 macroTileMetadata;")!=std::string::npos);
-        assert(fragment.find("macroNativeReceiverPack(gl_FragCoord.z")!=std::string::npos);
+        assert(fragment.find("macroNativeReceiverPack(gl_FragCoord.z,v_lod.z")!=std::string::npos);
+        assert(fragment.find("macroNativeReceiverPack(gl_FragCoord.z,macroTileOwner.x")==std::string::npos);
         assert((fragment.find("macroNativeReceiverPack(macroHit.depth")!=std::string::npos)==(mode>=2));
         assert(mslBody.find("metadata [[color(1)]]")!=std::string::npos);
-        assert(mslBody.find("macroOut.metadata = macroNativeReceiverPack")!=std::string::npos);
+        assert(mslBody.find("macroOut.metadata = macroNativeReceiverPack(macroDepth,in.lod.z")!=std::string::npos);
+        assert(mslBody.find("macroNativeReceiverPack(macroDepth,macroTile.owner.x")==std::string::npos);
         assert((mslBody.find("[[depth(any)]]")!=std::string::npos)==(mode>=2));
         assert(!injectTileModelShaders(vertex,fragment,mslBody,TileModelPass::NativeReceiver,mode));
 #if defined(AIVERSE_MACRO_GLSLANG)

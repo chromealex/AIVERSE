@@ -34,8 +34,11 @@ inline bool replaceTileModelAll(std::string& s,const std::string& from,const std
 
 // Main-view native MRT: leave the vertex shader and fragment colour
 // expressions alone. Only add an owner output to the same depth-tested
-// fragment. Both attachments are RGBA16F; exact numeric integer packing
-// matches MacroTemporalReceivers.h and PrismaMacroReceiverShaders.h.
+// fragment. Native direct AND CPU-instanced draws carry the frame-local
+// owner in the existing flat instance lod.z (the palette lane is reserved
+// for mutually exclusive permutations). No new varying or instance ABI.
+// Both attachments are RGBA16F; exact numeric integer packing matches
+// MacroTemporalReceivers.h and PrismaMacroReceiverShaders.h.
 inline bool injectNativeReceiverModelShaders(std::string& fs,std::string& msl,uint8_t mode){
     if(mode>4||fs.find("macroTileMetadata")!=std::string::npos||
        msl.find("MacroTileU")!=std::string::npos)return false;
@@ -59,8 +62,8 @@ inline float4 macroNativeReceiverPack(float d,float owner,float route){
 }
 struct MacroTileU { float4 crop,screen,owner; };
 )";
-    const std::string gBase="macroTileMetadata = macroNativeReceiverPack(gl_FragCoord.z,macroTileOwner.x,1.0+macroTileOwner.z);";
-    const std::string gHit="macroTileMetadata = macroNativeReceiverPack(macroHit.depth,macroTileOwner.x,1.0+macroTileOwner.z);";
+    const std::string gBase="macroTileMetadata = macroNativeReceiverPack(gl_FragCoord.z,v_lod.z,1.0+macroTileOwner.z);";
+    const std::string gHit="macroTileMetadata = macroNativeReceiverPack(macroHit.depth,v_lod.z,1.0+macroTileOwner.z);";
     if(!replaceAppearanceAnchor(g,"out vec4 o_color;",
             "layout(location=0) out vec4 o_color;\nlayout(location=1) out vec4 macroTileMetadata;")||
        !replaceAppearanceAnchor(g,"void main() {",packG+"\nvoid main() {\n    "+gBase))return false;
@@ -79,7 +82,7 @@ struct MacroTileU { float4 crop,screen,owner; };
     // only analytical modes retain the programmable depth output.
     if(!replaceAppearanceAnchor(m,oldStruct,newStruct)||
        !replaceTileModelAll(m,"macroOut.depth = macroDepth; return macroOut;",
-           std::string("macroOut.metadata = macroNativeReceiverPack(macroDepth,macroTile.owner.x,1.0f+macroTile.owner.z); ")+
+           std::string("macroOut.metadata = macroNativeReceiverPack(macroDepth,in.lod.z,1.0f+macroTile.owner.z); ")+
            (analytic?"macroOut.depth = macroDepth; ":"")+"return macroOut;"))return false;
     fs.swap(g);msl.swap(m);return true;
 }
