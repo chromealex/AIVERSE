@@ -11,6 +11,7 @@
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayGpu.h"
 #include "engine/render/MacroSurfaceRayPlanarReplay.h"
+#include "engine/render/MacroSurfaceRayTriangleReplay.h"
 #include "engine/render/PrismaMacroPlanarResolveShaders.h"
 #include "MacroRendererTestScene.h"
 #include "MacroSurfaceRayPairFixture.h"
@@ -623,6 +624,55 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     assert(!verifySurfaceRayPlanarReintersection(current,stale,c,old,result));
     stale=previous;stale.graphHistory.planarChart=std::make_shared<const SurfaceRayPlanarChart>(chart);
     assert(!verifySurfaceRayPlanarReintersection(current,stale,c,old,result));
+    // Stage 20P1: independent affine faces on a bent indexed primitive.
+    // The native-depth samples in this CPU test are synthetic roots.
+    macro_fixture::foldMetricQuad(model,.06f);
+    assert(!certifySurfaceRayPlanarChart(model,0,0,badChart));
+    SurfaceRayTrianglePatch patch;
+    assert(certifySurfaceRayTrianglePatch(model,0,0,patch)&&validSurfaceRayTrianglePatch(patch)&&
+        patch.faces.size()==2&&dot(patch.faces[0].chart.n,patch.faces[1].chart.n)<.999f);
+    auto patchOwner=std::make_shared<const SurfaceRayTrianglePatch>(patch);
+    auto foldedCamera=a;foldedCamera.target={0,0,0};
+    auto foldedMoved=foldedCamera;foldedMoved.target.x+=.0000005f;
+    auto fc=makeSource(foldedMoved,7),fp=makeSource(foldedCamera,9);
+    for(auto* s:{&fc,&fp}){s->graphHistory.planarChart.reset();s->graphHistory.trianglePatch=patchOwner;}
+    assert(sameSurfaceRayTriangleSource(fp,fc)&&!validSurfaceRayPlanarSource(fc));
+    SurfaceRayTriangleReplayView fcv,fpv;
+    assert(makeSurfaceRayTriangleReplayView(fc,fcv)&&makeSurfaceRayTriangleReplayView(fp,fpv));
+    std::array<uint32_t,2> hits{};uint32_t rejectedSeam=0;
+    for(uint32_t y=4;y<92;y+=3)for(uint32_t x=4;x<92;x+=3){
+        SurfaceRayTriangleRasterQuery q,r;
+        if(!surfaceRayTriangleRasterQuery(fcv,x,y,q)){++rejectedSeam;continue;}
+        float ad=1.f,bd=1.f;
+        if(!surfaceRayTriangleRootDepth(fcv,q,program.trace(q.ray.query),x,y,ad))continue;
+        SurfaceRayPlanarRasterSample as{x,y,{ad,7,0,3},ad};
+        SurfaceRayPointCandidate cp;
+        if(!surfaceRayTrianglePreviousCandidate(fc,fp,as,cp)||
+           !surfaceRayTriangleRasterQuery(fpv,cp.x,cp.y,r)||
+           !surfaceRayTriangleRootDepth(fpv,r,program.trace(r.ray.query),cp.x,cp.y,bd))continue;
+        SurfaceRayPlanarRasterSample bs{cp.x,cp.y,{bd,9,0,3},bd};
+        SurfaceRayPairResult match;uint32_t face=0;
+        if(!verifySurfaceRayTriangleReintersection(fc,fp,as,bs,match,&face))continue;
+        assert(face==q.face&&face==r.face&&face<2);++hits[face];
+        auto invalid=bs;invalid.metadata.y=7.f;
+        assert(!verifySurfaceRayTriangleReintersection(fc,fp,as,invalid,match));
+        invalid=bs;for(int ulp=0;ulp<8;++ulp)invalid.nativeDepth=std::nextafter(invalid.nativeDepth,1.f);
+        invalid.metadata.x=invalid.nativeDepth;
+        assert(!verifySurfaceRayTriangleReintersection(fc,fp,as,invalid,match));
+    }
+    assert(hits[0]>0&&hits[1]>0&&rejectedSeam>0);
+    auto stalePatch=fp;stalePatch.graphHistory.trianglePatch=std::make_shared<const SurfaceRayTrianglePatch>(patch);
+    assert(!sameSurfaceRayTriangleSource(stalePatch,fc));
+    auto overlapping=patch;overlapping.faces[1]=overlapping.faces[0];
+    overlapping.faces[1].chart.firstIndex+=3u;
+    assert(validSurfaceRayTrianglePatch(overlapping));
+    auto ambiguous=fcv;ambiguous.patch=&overlapping;
+    uint32_t unique=0;
+    assert(!surfaceRayTriangleLocate(ambiguous,48,48,unique));
+    auto badPatch=patch;badPatch.faces[1].chart.firstIndex=0;
+    assert(!validSurfaceRayTrianglePatch(badPatch));
+    model.indices[5]=model.indices[4];
+    assert(!certifySurfaceRayTrianglePatch(model,0,0,badPatch));
     Material material;
     assert(surfaceRayIdentityUv(material));material.uvOffset.x=.01f;
     assert(!surfaceRayIdentityUv(material));

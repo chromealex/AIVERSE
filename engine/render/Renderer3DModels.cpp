@@ -2659,7 +2659,10 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
             proof.planarChart=macro::selectedSurfaceRayPlanarChart(*it.model,*it.mat,
                 it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,cmd.vertex,cmd.index,
                 cmd.cpu.firstIndex,cmd.cpu.baseVertex);
-            if(proof.planarChart)proof.planarProgram=std::shared_ptr<const macro::SurfaceRayProgram>(
+            if(!proof.planarChart)proof.trianglePatch=macro::selectedSurfaceRayTrianglePatch(*it.model,*it.mat,
+                it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,cmd.vertex,cmd.index,
+                cmd.cpu.firstIndex,cmd.cpu.baseVertex);
+            if(proof.planarChart||proof.trianglePatch)proof.planarProgram=std::shared_ptr<const macro::SurfaceRayProgram>(
                 cmd.surfaceRay,&cmd.surfaceRay->program);
             source.graphHistory=std::move(proof);
         }

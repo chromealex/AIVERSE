@@ -12,6 +12,7 @@
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayPlanarReplay.h"
+#include "engine/render/MacroSurfaceRayTriangleReplay.h"
 #include "engine/render/MacroSurfaceRayPlanarResolve.h"
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
@@ -656,7 +657,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
                 "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY",
-                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
@@ -665,6 +666,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
@@ -1179,6 +1181,62 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::printf("[macro-materials] PASS dual planar graph history sites=%u blended=%zu,%zu\n",
             multiWarm.graphReintersectionSites,multiChanged[0],multiChanged[1]);
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
+        // Stage 20P1: real folded indexed chart and native D32 reference
+        // queries. No production paired history is authorized for it.
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","1");
+        auto folded=makeReliefScene();folded->path="macro-folded-metric-chart";
+        if(!pooled)folded->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+        macro_fixture::foldMetricQuad(*folded,.06f);folded->finalize();
+        folded->images.clear();auto& fm=folded->materials[0];fm.normalTex=-1;fm.doubleSided=false;
+        require(macro::prepareMacroSurfaceGraph(*folded,fm,graph,p,&error)&&uploadModel(dev,*folded,true)&&
+            folded->macroSurfaceRayPlanarCatalog&&folded->macroSurfaceRayPlanarCatalog->charts.empty()&&
+            folded->macroSurfaceRayPlanarCatalog->trianglePatches.size()==1,
+            "actual folded chart uploads a complete independent triangle patch");
+        auto foldedCamera=perspectiveCam;foldedCamera.target={0,0,0};
+        auto foldedMoved=foldedCamera;foldedMoved.target.x+=metrePerPixel/512.f;
+        constexpr uint64_t foldedView=751;
+        const auto foldedCapture=[&](const char* label,const Camera& cam){
+            return captureView(dev,renderer,prisma,*folded,nullptr,cam,96,96,foldedView,false,0,label,folder,
+                false,true,mat4::identity(),true,false,nullptr,nullptr,{},0,{},true);
+        };
+        renderer.lighting.sunIntensity=oldSun;
+        const auto foldedSeed=foldedCapture("surface_ray_folded_seed",foldedCamera);
+        const auto foldedWarm=foldedCapture("surface_ray_folded_moved",foldedMoved);
+        require(foldedSeed.receiverHistoryStored&&foldedWarm.receiverSources.size()==1&&foldedSeed.receiverSources.size()==1&&
+            foldedSeed.surfaceRayStats.directDraws==1&&foldedWarm.surfaceRayStats.directDraws==1&&
+            !foldedWarm.graphReintersectionMappedSources&&!foldedWarm.graphHistoryMappedSources,
+            "actual folded native receivers with no production paired history");
+        const auto& beforeFold=foldedSeed.receiverSources[0];const auto& afterFold=foldedWarm.receiverSources[0];
+        require(macro::sameSurfaceRayTriangleSource(beforeFold,afterFold)&&!afterFold.graphHistory.planarChart&&
+            foldedSeed.receiverHistory.success()&&foldedSeed.receiverHistory.pixels.size()==8*foldedSeed.pixels(),
+            "renderer publishes exact selected uploaded folded provenance");
+        std::array<uint32_t,2> foldedMatched{};uint32_t foldedAttempted=0;
+        const bool foldedFlip=dev.info().renderTargetFlipY;
+        for(size_t px=0;px<foldedWarm.pixels()&&foldedAttempted<macro::maxSurfaceRayPairBatch;++px){
+            if(px%17u!=0u||!graphPixel(foldedWarm,px))continue;
+            macro::SurfaceRayPlanarRasterSample a;
+            a.x=uint32_t(px%96);a.y=uint32_t(foldedFlip?95u-px/96:px/96);a.nativeDepth=foldedWarm.depthAt(px);
+            std::memcpy(&a.metadata,foldedWarm.receivers.pixels.data()+16*px,16);
+            macro::SurfaceRayPointCandidate cp;
+            if(!macro::surfaceRayTrianglePreviousCandidate(afterFold,beforeFold,a,cp))continue;
+            const size_t oldP=size_t(foldedFlip?95u-cp.y:cp.y)*96+cp.x;
+            macro::SurfaceRayPlanarRasterSample b;
+            b.x=cp.x;b.y=cp.y;b.nativeDepth=foldedSeed.depthAt(oldP);
+            const auto* bytes=foldedSeed.receiverHistory.pixels.data()+8*oldP;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            if(!macro::unpackTemporalReceiverHistory(encoded,b.metadata))continue;
+            ++foldedAttempted;
+            macro::SurfaceRayPairResult proof;uint32_t face=0;
+            if(macro::verifySurfaceRayTriangleReintersection(afterFold,beforeFold,a,b,proof,&face)){
+                require(face<2,"folded native reference face");++foldedMatched[face];
+            }
+        }
+        require(foldedMatched[0]>0&&foldedMatched[1]>0,"independent actual native root matches on both folded faces");
+        prisma.retireView(foldedView);require(dev.waitForResourceIdle(),"folded graph reference idle");releaseModel(dev,*folded);
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
+        std::printf("[macro-materials] PASS folded triangle graph reference attempted=%u matched=%u,%u\n",
+            foldedAttempted,foldedMatched[0],foldedMatched[1]);
         std::printf("[macro-materials] PASS production planar graph history sites=%u blended=%zu\n",
             pairedWarm.graphReintersectionSites,pairedChanged);
         renderer.lighting.sunIntensity=oldSun;

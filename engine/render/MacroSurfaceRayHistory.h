@@ -11,6 +11,7 @@
 
 namespace aiverse::render::macro {
 struct SurfaceRayPlanarChart;
+struct SurfaceRayTrianglePatch;
 class SurfaceRayProgram;
 struct SurfaceRayHistoryProof {
     // Opaque exact immutable SurfaceRayBinding owner, not a graph hash
@@ -20,6 +21,7 @@ struct SurfaceRayHistoryProof {
     // Stage 20O1: optional exact selected planar chart and aliased CPU
     // program. Neither participates in the existing Stage 20N mappings.
     std::shared_ptr<const SurfaceRayPlanarChart> planarChart;
+    std::shared_ptr<const SurfaceRayTrianglePatch> trianglePatch; // Stage 20P1 reference-only indexed geometry proof
     std::shared_ptr<const SurfaceRayProgram> planarProgram;
     mat4 projection{};
     float3 ray{}; // actual ortho toward vector / perspective eye

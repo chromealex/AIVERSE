@@ -53,14 +53,15 @@ inline bool sameSurfaceRayPlanarSource(const TemporalReceiverSource& previous,
         a.zeroToOne==b.zeroToOne&&a.orthographic==b.orthographic&&
         a.nativeJitterGrid==b.nativeJitterGrid;
 }
-inline bool makeSurfaceRayPlanarReplayView(const TemporalReceiverSource& source,
-        SurfaceRayPlanarReplayView& out)noexcept{
-    out={};if(!validSurfaceRayPlanarSource(source))return false;
+// Shared projection reconstruction for a validated chart or triangle patch.
+inline bool makeSurfaceRayReplayProjection(const TemporalReceiverSource& source,
+        const SurfaceRayPlanarChart* chart,SurfaceRayPlanarReplayView& out)noexcept{
+    out={};
     const auto& p=source.graphHistory;
     mat4 worldInverse;
     if(!surfaceRayPointInverse(source.world,worldInverse))return false;
     SurfaceRayPlanarReplayView v;
-    v.chart=p.planarChart.get();v.program=p.planarProgram.get();
+    v.chart=chart;v.program=p.planarProgram.get();
     v.projection=p.projection*source.world;
     if(!surfaceRayPointInverse(v.projection,v.inverse))return false;
     v.ray=p.orthographic?worldInverse.transformDir(p.ray):worldInverse.transformPoint(p.ray);
@@ -70,7 +71,13 @@ inline bool makeSurfaceRayPlanarReplayView(const TemporalReceiverSource& source,
         v.ray=v.ray*(1.f/l);
     }
     v.width=p.width;v.height=p.height;v.orthographic=p.orthographic;v.zeroToOne=p.zeroToOne;
+
     out=v;return true;
+}
+inline bool makeSurfaceRayPlanarReplayView(const TemporalReceiverSource& source,
+        SurfaceRayPlanarReplayView& out)noexcept{
+    out={};return validSurfaceRayPlanarSource(source)&&
+        makeSurfaceRayReplayProjection(source,source.graphHistory.planarChart.get(),out);
 }
 inline float2 surfaceRayPlanarRasterUv(uint32_t x,uint32_t y,uint32_t w,uint32_t h)noexcept{
     return {(float(x)+.5f)/float(w),(float(y)+.5f)/float(h)};

@@ -27,6 +27,18 @@ inline void addQuad(Model& model,MeshDef& mesh,float left,float right,float bott
     mesh.primitives.push_back(std::move(p));
 }
 
+// Bend the second triangle around the actual shared indexed edge while
+// preserving both triangles' physical UV metric. Smooth the shared normals.
+inline void foldMetricQuad(Model& model,float radians){
+    auto& a=model.vertices[0];auto& b=model.vertices[1];auto& c=model.vertices[2];auto& d=model.vertices[3];
+    const auto axis=normalize(c.pos-b.pos),delta=d.pos-b.pos;
+    const auto parallel=axis*dot(delta,axis),perpendicular=delta-parallel;
+    d.pos=b.pos+parallel+perpendicular*std::cos(radians)+cross(axis,perpendicular)*std::sin(radians);
+    const auto n0=normalize(cross(b.pos-a.pos,c.pos-a.pos));
+    const auto n1=normalize(cross(b.pos-c.pos,d.pos-c.pos));
+    a.nrm=n0;d.nrm=n1;b.nrm=c.nrm=normalize(n0+n1);
+}
+
 inline std::unique_ptr<Model> makeScene(){
     auto model=std::make_unique<Model>();
     model->path="macro-renderer-metric-chart";
