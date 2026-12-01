@@ -158,7 +158,8 @@ export function materialWithMacroInheritance(material:MaterialData,library:Recor
   visited.add(current);
   if(Object.prototype.hasOwnProperty.call(current,'aiverseMacro'))
    return current===material?material:{...material,aiverseMacro:current.aiverseMacro};
-  const base=typeof current.use==='string'?current.use:current.base;
+  // Library-name references use the existing native 'base' chain.
+  const base=current.base;
   if(typeof base!=='string'||!record(library[base]))break;
   current=library[base];
  }
@@ -211,6 +212,12 @@ export function materialSwatchColor(material:MaterialData):string{
  const rgb=raw.slice(0,3).map(value=>typeof value==='number'&&Number.isFinite(value)
   ? Math.round(Math.max(0,Math.min(1,value))*255):160);
  return `rgb(${rgb.join(' ')})`;
+}
+export function editMaterialDraft(patch:MaterialPatch,key:MaterialKey,value:FieldValue):MaterialPatch{
+ const next={...patch,[key]:value};
+ if(key==='aiverseMacro.mode'&&(value==='normal'||value==='granular'))
+  delete next['aiverseMacro.heightTexture'];
+ return next;
 }
 export function editablePatch(patch:MaterialPatch):MaterialPatch{
  const out:MaterialPatch={};

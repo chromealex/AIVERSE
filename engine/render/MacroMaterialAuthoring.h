@@ -88,8 +88,18 @@ bool applyLibraryMacroProfile(Material& material,const Json& source,LoadTexture&
         }
         if(!validMaterialProfile(profile)){if(error)*error="invalid resolved MACRO profile";return false;}
     }
+    // An appearance/seed/density edit does not invalidate a derived chart
+    // of identical metric. Its original source generation and normalScale
+    // are still checked by residentHeightReliefTexture before GPU use.
+    const auto derivedMode=[](MaterialMode mode){
+        return mode==MaterialMode::Normal||mode==MaterialMode::Granular;
+    };
+    const bool retainDerived=derivedMode(material.macro.mode)&&derivedMode(profile.mode)&&
+        profile.maxDetail>=2&&material.macro.tileMetresU==profile.tileMetresU&&
+        material.macro.tileMetresV==profile.tileMetresV&&
+        material.macro.maxDisplacementMetres==profile.maxDisplacementMetres;
     material.macro=profile;
-    material.macroDerivedHeightTex=-1;
+    if(!retainDerived)material.macroDerivedHeightTex=-1;
     if(error)error->clear();
     return true;
 }

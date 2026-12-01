@@ -87,6 +87,28 @@ int main() {
         AIVERSE_TEST_CHECK(!render::macro::validateLibraryMacroProfile(malformed,p,&error));
         AIVERSE_TEST_CHECK(!render::macro::validateLibraryMacroProfile(Json::parse(R"({"version":2,"mode":"off"})"),p,&error));
     }
+    {
+        const auto lib=Json::parse(R"({"sand":{"normalMap":"textures/n.png","aiverseMacro":{"version":1,"mode":"granular","tileMetres":[0.2,0.3],"grain":{"seed":"18446744073709551615"},"appearance":{"strength":0.45}}},"wet":{"base":"sand","roughness":0.25},"off":{"base":"wet","aiverseMacro":{"version":1,"mode":"off"}}})");
+        render::Material mt;
+        auto load=[](const std::string& path){return path=="textures/n.png"?7:path=="textures/h.png"?8:-1;};
+        AppearanceAuthoringService::applyMaterial(mt,lib,Json::string("wet"),load,warn);
+        AIVERSE_TEST_CHECK(mt.normalTex==7&&mt.roughness==.25f&&mt.macro.mode==render::macro::MaterialMode::Granular);
+        AIVERSE_TEST_CHECK(mt.macro.grain.seed==UINT64_MAX&&mt.macro.appearance.strength==.45f);
+        mt.macroDerivedHeightTex=12;
+        AppearanceAuthoringService::applyMaterial(mt,lib,Json::parse(R"({"roughness":0.4})"),load,warn);
+        AIVERSE_TEST_CHECK(mt.macroDerivedHeightTex==12);
+        AppearanceAuthoringService::applyMaterial(mt,lib,Json::string("wet"),load,warn);
+        AIVERSE_TEST_CHECK(mt.macroDerivedHeightTex==12);
+        AppearanceAuthoringService::applyMaterial(mt,lib,Json::parse(R"({"aiverseMacro":{"version":1,"mode":"normalHeight","tileMetres":[0.2,0.3],"heightTexture":"textures/h.png"}})"),load,warn);
+        AIVERSE_TEST_CHECK(mt.macro.heightTex==8&&mt.macroDerivedHeightTex==-1);
+        AppearanceAuthoringService::applyMaterial(mt,lib,Json::string("off"),load,warn);
+        AIVERSE_TEST_CHECK(mt.macro.mode==render::macro::MaterialMode::Off&&mt.macro.heightTex==-1);
+        AppearanceAuthoringService::applyMaterial(mt,lib,Json::string("wet"),load,warn);
+        const auto warningCount=warnings.size();
+        AppearanceAuthoringService::applyMaterial(mt,lib,Json::parse(R"({"aiverseMacro":{"version":9,"mode":"granular"}})"),load,warn);
+        AIVERSE_TEST_CHECK(mt.macro.mode==render::macro::MaterialMode::Off&&warnings.size()==warningCount+1);
+        warnings.clear();
+    }
     const auto missing=AppearanceAuthoringService::resolveMaterial(
         library,Json::string("not_found"),warn);
     AIVERSE_TEST_CHECK(missing.isObject());

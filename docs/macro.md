@@ -1249,6 +1249,110 @@ Actual motion/zoom image acceptance, broader scene compatibility,
 adaptive throughput and full Metal/Vulkan RHI validation remain
 pending. TerraWeave remains delegated.
 
+### Stage 16A — shared MACRO material authoring and Studio controls
+
+The project material library accepts the version-1 `aiverseMacro` block
+through existing `material_set`, `material_apply` and the genre-neutral
+`AppearanceAuthoringService`. This is the same physical profile as imported
+glTF extras, except that authored heightTexture is a project-relative image
+path, not a glTF textureInfo or runtime image index. Missing block retains
+the existing material; explicit off disables MACRO. Validate unknown fields,
+version, metric repeat, coupled grain diameters/scales and uint64 seed before
+resolving height data through the existing asset loader. Dormant off settings
+are validated too. A successful override invalidates the previously derived
+height binding. There is no runtime readback or automatic GPU-resident normal
+rebake in this adapter.
+
+Studio's existing Materials inspector has a collapsible MACRO group with
+20 typed fields, including modes off/normal/normalHeight/granular,
+maximum MACRO1–3, physical dimensions, height image, grain and procedural
+appearance. Mode-dependent controls reuse the existing PropertyField and
+asset picker. Apply & save submits one flat typed patch through the existing
+studio.materialPatch bridge; native code merges the nearest resolved profile,
+validates the final block and saves through material_set. It resolves a newly
+selected height image from an asset GUID, not an arbitrary browser path.
+Seeds are transported to the browser as decimal strings to preserve uint64.
+The inherited block is replaced as a whole; no nested inheritance ambiguity.
+The feature remains opt-in; settings do not prove a supported raster path.
+
+Full Studio compilation, GPU material preview, normal-derived relief for
+already-uploaded library material overrides, source/format admission, asset
+dependency lifecycle and native visual acceptance remain separate gates.
+TerraWeave integration remains delegated. See the Stage 16A handoff for
+isolated checks and exact source commits.
+
+### Stage 16B — material preview and height-map asset lifecycle
+
+The Stage 16A authoring block is now connected to the native material
+preview. In Materials > Properties > MACRO, edit the existing material
+draft and Apply & save, then open Preview material. Normal/height
+references resolve through the ordinary project asset loader. The
+enabled MACRO preview uses a calibrated planar PBR sample, rather than
+the ordinary sphere's distorted UV chart. Its physical X/-Z axes map
+one UV repeat to the exact authored metres; the preview uses canonical
+transformed UV and does not apply the original mesh's UV transform
+again. Only the original two-triangle sample is created. The existing
+normal integration runs before GPU upload on that unpublished preview
+model. Explicit height is checked against the normal chart. Supported
+local HDR preview uses its own PRISMA post owner and the existing
+Renderer3D opt-in; actual local tile encoding is not guaranteed.
+
+The preview camera allows a distance down to 10 micrometres with a
+preview-specific near-plane policy. This is a camera control limit,
+not a demonstrated rendering resolution or visual acceptance. Returning
+to ordinary material preview reconstructs the original sphere.
+Preview failures retain diagnostics/native fallback as appropriate;
+the scene's camera settings and terrain implementation are unchanged.
+
+Height-map references (including dormant disabled profiles) participate
+in existing material dependency discovery and legacy/indexed material
+asset path repair. The dependency graph exposes the height input.
+A mode switch away from normalHeight removes a hidden pending height
+draft; native validation rejects incompatible explicitly submitted
+bindings. Library inheritance follows the existing base chain. Native
+material patches admit up to 64 existing typed fields, including all
+20 MACRO fields in a single transaction. Seed is kept lossless.
+
+A compatible existing imported derived height index may survive a
+nonphysical profile edit; renderer generation/metric/normalScale
+validation remains mandatory before use. Explicit invalid library
+profiles disable MACRO rather than retaining stale active settings.
+
+### Stage 16B2 — resident authored normal relief
+
+A library layer that explicitly supplies both a compatible MACRO
+normal/granular profile and normalMap can prepare derived relief during
+appearance asset publication even after the base Model has uploaded.
+The shared MacroResidentNormalBake adapter requires the original full-size
+periodic uncompressed linear RGBA8 upload and its exact retained decoded
+pixel generation. Check native texture metadata; reject unleased borrowed,
+procedural, VT, compressed or HDR sources. Never reread a filename to
+guess which pixels are currently on the GPU. Upload provenance is now
+certified only by the actual uncompressed full-size RGBA8 upload path.
+
+Reuse the exact existing or pending chart for the same source generation,
+normal scale and physical metric, even when the CPU bytes have since
+expired. Otherwise solve with the existing normal-to-height integrator
+and encode the same signed RG16-in-RGBA8 format. Keep the existing
+32-image / 1 Mi-texel per-Model cap across resident and pending charts.
+
+The existing ModelImageUploadTransaction owns the exclusive derived
+image, reserves its internal slot, and keeps abort/commit lifetime
+semantics. No file-cache identity, GPU readback, draw-time solve, or
+immediate destruction of published images. A healthy-device optional
+allocation failure or evicted source generation retains native fallback.
+The GameView appearance boundary invokes this genre-neutral adapter;
+ordinary non-MACRO texture loading is unchanged. For new eligible normal
+sources it uses the existing bounded CPU decode cache, not unbounded
+per-material pixel retention. Later separate layer edits and other hosts
+without this preparation hook may still fall back. The renderer must
+recheck generation, dimensions, format and metric before using the chart,
+including after shared-cache promotion.
+
+Studio preview and runtime source integration are not full Studio/engine
+build, real Metal/Vulkan visual validation or release readiness.
+TerraWeave remains delegated.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:

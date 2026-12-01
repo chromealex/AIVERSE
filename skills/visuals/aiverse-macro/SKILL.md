@@ -369,6 +369,55 @@ at most 384 KiB logical bytes. No history colour, full-screen copy or
 new geometry. All internal seams fade even between two refined tiles;
 native motion/zoom quality is still unverified.
 
+### Stage 16A — material authoring in Studio
+
+Use the existing project material library `aiverseMacro` version-1
+block, `material_set` / `material_apply`, and the Materials inspector.
+The project heightTexture is a project-relative image path; Studio
+resolves new references from existing asset GUIDs. Validate all 20 flat
+Studio fields together, including coupled metric bounds, and preserve
+uint64 seed as decimal text. Explicit off is the disabled override;
+missing block retains imported state. Resolve the nearest inherited
+block as a whole. A successful override invalidates derived height;
+do not rebake a GPU-resident normal or claim live preview acceptance.
+Normal-derived library bake, asset lifecycle, full Studio build and
+hardware checks remain pending. TerraWeave is delegated.
+
+### Stage 16B — metric Studio material preview
+
+Use the existing material inspector and explicit Apply & save. Enabled
+MACRO preview uses a canonical X/-Z metric plane, not the distorted
+sphere UVs. Bind the real authored images with the existing safe
+project asset loader; solve derived normal relief only on the
+unpublished CPU preview model before upload. Preview-only camera
+distance can reach 10 micrometres, with independent near-plane policy.
+Use a dedicated PRISMA preview owner and the existing experimental
+local tile path; do not claim native visual completion from the camera
+limit or CPU encode stats. Restore ordinary sphere preview when off.
+
+Track the nested aiverseMacro.heightTexture reference, including
+dormant off profiles, in existing dependency discovery and material
+relocation repair. Resolve new Studio bindings from asset GUIDs only.
+Preserve existing derived height only for compatible metric edits
+and retain the actual renderer provenance guard. Explicit invalid
+library profiles disable stale active MACRO.
+
+### Stage 16B2 — resident normal relief at authoring boundary
+
+Use MacroResidentNormalBake for an explicitly authored common normalMap
+and compatible normal/granular MACRO2/3 profile. Require the exact retained
+CPU generation of the original full-size periodic linear RGBA8 upload;
+never reload a filename as proof of uploaded contents. Reuse an existing
+or pending matching chart even after CPU eviction. Otherwise solve using
+the bounded normal integrator and stage exclusive RG16-in-RGBA8 through
+the existing ModelImageUploadTransaction. Keep resident plus pending
+32-image / 1 Mi-texel caps; no raw GPU readback or per-frame solve.
+The existing appearance host uses its bounded decode cache and native
+transaction. Missing provenance, incompatible or evicted source, or
+optional allocation failure leaves fallback. Later separate layer edits
+and unconnected hosts may still fall back; renderer generation checks
+remain mandatory. TerraWeave remains delegated.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for

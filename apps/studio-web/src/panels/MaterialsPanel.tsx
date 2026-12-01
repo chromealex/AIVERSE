@@ -6,7 +6,7 @@ import PropertyField from '../components/PropertyField';
 import MaterialGraphPanel from '../graphs/MaterialGraphPanel';
 import {StudioButton} from '../ui';
 import { StudioLoader } from '../ui';
-import { editablePatch, materialFields, materialNames, materialSwatchColor, isMacroField, visibleMacroFields, materialWithMacroInheritance } from './materialSchema';
+import { editablePatch, editMaterialDraft, materialFields, materialNames, materialSwatchColor, isMacroField, visibleMacroFields, materialWithMacroInheritance } from './materialSchema';
 import type { MaterialData, MaterialKey, MaterialLibrary, MaterialPatch } from './materialSchema';
 import { revealProjectAsset } from '../assetNavigation';
 import './MaterialsPanel.css';
@@ -92,7 +92,7 @@ export default function MaterialsPanel({documentEpoch,projectPath,previewMateria
   selectMaterial(next);setError('');setMessage('');setPending(null);setDraft({});
  };
  const edit=(key:string,value:string|number|boolean)=>{
-  setDraft(current=>({...current,[key as MaterialKey]:value}));
+  setDraft(current=>editMaterialDraft(current,key as MaterialKey,value));
   setMessage('');
  };
 
@@ -289,7 +289,7 @@ export default function MaterialsPanel({documentEpoch,projectPath,previewMateria
       {(['properties','dependencies','quick'] as const).map(mode=><StudioButton key={mode} size="sm" aria-pressed={materialMode===mode} disabled={mode!=='properties'&&(!connected||!projectPath)} onClick={()=>setMaterialMode(mode)}>{mode==='properties'?'Properties':mode==='dependencies'?'Dependencies':'Quick texture'}</StudioButton>)}
       <StudioButton size="sm" disabled={!connected||!projectPath} onClick={openTextureGraph}>Open Texture Graph</StudioButton>
      </div>}
-     {connected&&projectPath&&<div hidden={materialMode==='properties'} className="materials-graph-host"><MaterialGraphPanel documentEpoch={documentEpoch} name={name} material={selected} draft={draft} projectPath={projectPath} disabled={busy||loading} onEdit={edit} onOpenMaterial={base=>{
+     {connected&&projectPath&&<div hidden={materialMode==='properties'} className="materials-graph-host"><MaterialGraphPanel documentEpoch={documentEpoch} name={name} material={materialWithMacroInheritance(selected,library.library)} draft={draft} projectPath={projectPath} disabled={busy||loading} onEdit={edit} onOpenMaterial={base=>{
        if(!names.includes(base)){setError('Base material not found: '+base);return;}
        switchTo(base);
      }} mode={materialMode}/></div>}

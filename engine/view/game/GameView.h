@@ -1043,7 +1043,8 @@ public:
 private:
     void configureExtras(gfx::Device& dev, const UnitType& t, const Json& view, ModelChoice& c);
     render::Model* loadModelCached(gfx::Device& dev, const UnitType& t, const std::string& path);
-    int loadTexture(gfx::Device& dev, const UnitType& t, render::Model& m, const std::string& path);
+    int loadTexture(gfx::Device& dev, const UnitType& t, render::Model& m, const std::string& path,
+                    bool macroNormalSource=false);
     void parseProcedural(const UnitType& t, const Json& list, ModelChoice& c);
     void defaultProcedural(const UnitType& t, const TypeLook& look, ModelChoice& c);
     void finishChoice(const UnitType& t, ModelChoice& c);

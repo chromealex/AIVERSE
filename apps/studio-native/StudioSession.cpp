@@ -3959,8 +3959,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 if (!validStudioMaterialName(name))
                     throw std::runtime_error("Invalid material name");
                 const Json& patch=params["patch"];
-                if (!patch.isObject() || patch.size()==0 || patch.size()>24)
-                    throw std::runtime_error("Material patch requires 1..24 safe fields");
+                if (!patch.isObject() || patch.size()==0 || patch.size()>64)
+                    throw std::runtime_error("Material patch requires 1..64 safe fields");
                 const Json library=editor::loadMaterialLibrary(ws_);
                 if (!library[name].isObject())
                     throw std::runtime_error("Only existing library materials can be edited");

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MATERIAL_PRESETS,MATERIAL_EDIT_KEYS,materialFields,materialNames,materialSwatchColor,editablePatch,MACRO_EDIT_KEYS,isMacroField,visibleMacroFields,materialWithMacroInheritance} from '../src/panels/materialSchema.ts';
+import {MATERIAL_PRESETS,MATERIAL_EDIT_KEYS,materialFields,materialNames,materialSwatchColor,editablePatch,MACRO_EDIT_KEYS,isMacroField,visibleMacroFields,materialWithMacroInheritance,editMaterialDraft} from '../src/panels/materialSchema.ts';
 test('PBR field metadata exactly matches native allowlist',()=>{
  assert.deepEqual(materialFields({}).map(f=>f.key),[...MATERIAL_EDIT_KEYS]);
 });
@@ -117,4 +117,17 @@ test('MACRO preserves exact uint64 seed and nearest inherited block',()=>{
  assert.deepEqual(editablePatch({'aiverseMacro.grain.seed':'18446744073709551615','aiverseMacro.appearance.strength':.3,'aiverseMacro.version':2,'aiverseMacro.unknown':1}),{'aiverseMacro.grain.seed':'18446744073709551615','aiverseMacro.appearance.strength':.3});
  const cyclic={base:'self'};
  assert.equal(materialWithMacroInheritance(cyclic,{self:cyclic}),cyclic);
+});
+
+test('MACRO mode changes remove only incompatible pending height reference',()=>{
+ const draft={'aiverseMacro.mode':'normalHeight','aiverseMacro.heightTexture':'asset-guid','aiverseMacro.maxDetail':3};
+ const next=editMaterialDraft(draft,'aiverseMacro.mode','granular');
+ assert.deepEqual(next,{'aiverseMacro.mode':'granular','aiverseMacro.maxDetail':3});
+ assert.equal(draft['aiverseMacro.heightTexture'],'asset-guid');
+ assert.equal(editMaterialDraft(draft,'aiverseMacro.mode','off')['aiverseMacro.heightTexture'],'asset-guid');
+ assert.equal(MACRO_EDIT_KEYS.length,20);
+ const own={use:'other',base:'base'};
+ const base={aiverseMacro:{version:1,mode:'normal',tileMetres:[1,1]}};
+ const other={aiverseMacro:{version:1,mode:'off'}};
+ assert.equal(materialWithMacroInheritance(own,{base,other}).aiverseMacro,base.aiverseMacro);
 });
