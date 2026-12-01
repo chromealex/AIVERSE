@@ -34,6 +34,11 @@ public:
     std::array<TextureHandle,14> boundTextures{};
     TerrainControlFarUniforms farUniforms{};
     TerrainControlMacroGpuUniforms macroUniforms{};
+    TerrainControlMacroGrainGpuUniforms grainUniforms{};
+    PipelineHandle boundPipeline{};
+    uint64_t grainUniformWrites=0;
+    size_t uniformLimit=4096;
+    bool failGrainShader=false;
     macro::TileModelUniforms tileUniforms{};
     uint64_t macroUniformWrites=0;
     int textureSlotLimit=16;
@@ -52,6 +57,7 @@ public:
     bool canUpdateSharedBuffers()const override{return fence&&!pass;}
     bool supports(PixelFormat)const override{return true;}
     int maxFragmentTextureSlots()const override{return textureSlotLimit;}
+    size_t maxUniformBytes()const override{return uniformLimit;}
     bool supportsTextureDimension(TextureDimension)const override{return true;}
     BufferHandle createBuffer(const BufferDesc& d)override{
         require(!pass&&d.data&&d.size&&d.usage==Usage::Immutable,"immutable buffer creation");
@@ -100,6 +106,7 @@ public:
     ShaderHandle createShader(const ShaderDesc& d)override{
         require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==8||
                  d.textureSlots==13||d.textureSlots==14),"shader sources");
+        if(failGrainShader&&d.label&&std::string_view(d.label)=="Clipmap MACRO canonical grain")return {};
         shaders.insert(next);return {next++};
     }
     void destroyShader(ShaderHandle h)override{shaders.erase(h.id);}
@@ -137,7 +144,7 @@ public:
     void endPass()override{pass=false;}
     void setViewport(const Rect&)override{}
     void setScissor(const Rect&)override{}
-    void setPipeline(PipelineHandle h)override{require(pass&&pipelines.contains(h.id),"live pipeline");}
+    void setPipeline(PipelineHandle h)override{require(pass&&pipelines.contains(h.id),"live pipeline");boundPipeline=h;}
     void setVertexBuffer(BufferHandle h,size_t)override{require(pass&&buffers.contains(h.id),"live vertex buffer");}
     void setIndexBuffer(BufferHandle h,size_t)override{require(pass&&buffers.contains(h.id),"live index buffer");}
     void setTexture(int slot,TextureHandle h)override{
@@ -150,6 +157,7 @@ public:
         else if(slot==3){require(size==sizeof virtualUniforms,"VT U3 ABI");std::memcpy(&virtualUniforms,bytes,size);}
         else if(slot==4){require(size==sizeof farUniforms,"far control U4 ABI");std::memcpy(&farUniforms,bytes,size);}
         else if(slot==5){require(size==sizeof macroUniforms,"terrain MACRO U5 ABI");std::memcpy(&macroUniforms,bytes,size);++macroUniformWrites;}
+        else if(slot==6){require(size==sizeof grainUniforms,"terrain MACRO grain U6 ABI");std::memcpy(&grainUniforms,bytes,size);++grainUniformWrites;}
         else if(slot==7){require(size==sizeof tileUniforms,"terrain MACRO replay U7 ABI");std::memcpy(&tileUniforms,bytes,size);}
         else {require(slot==0&&size==sizeof current,"uniform ABI");std::memcpy(&current,bytes,size);}
     }
@@ -974,9 +982,91 @@ void testTerrainMacroOwner(){
     require(!r.bindMacroReplay(d,view,sharedMask,material,invalid,badTile,true,
                 [&]{bindSun();return true;}),"invalid replay range refused");
     d.endPass();
-    sharedMask.reset();
+    // Real RHI command recording for the optional native grain route.
+    // The control fixture is still mixed/detiled: this verifies binding,
+    // not any per-fragment hit or actual native shader execution.
+    auto grainAssets=std::make_shared<TerrainControlPbrAssets>(*assets);
+    auto grainProfiles=std::make_shared<TerrainControlMacroPalette>(*profiles);
+    auto grainProfile=grainProfiles->slots[0]->profile;
+    grainProfile.mode=macro::MaterialMode::Granular;grainProfile.maxDetail=3;
+    grainProfiles->slots[0]->profile=grainProfile;grainProfiles->slots[0]->relief.reset();
+    grainAssets->macroPalette=grainProfiles;
+    auto grainMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,grainAssets,{});
+    require(grainMaterial&&r.preparePbr(view,grainMaterial,{},true)&&
+            r.prepareMacroReplay(view,grainMaterial,{},true),"grain ordinary fallback warm");
+    require(!r.prepareMacroGrains(view,material,{},broad,{0,1,0},false,true),
+            "baked normal substrate is not grain-only");
+    d.uniformLimit=2000;
+    require(!r.prepareMacroGrains(view,grainMaterial,{},broad,{0,1,0},false,true),
+            "U6 limit refuses optional grain route");
+    d.uniformLimit=4096;
+    auto grain=r.prepareMacroGrains(view,grainMaterial,{},broad,{0,1,0},false,true);
+    require(bool(grain),"all main/native/base/candidate variants prepared");
+    std::vector<GeometryClipmapReplayDraw> grainRecords;
+    auto recordGrain=[&](const GeometryClipmapReplayDraw& item){grainRecords.push_back(item);};
+    const auto grainWrites=d.grainUniformWrites;
+    const auto grainStart=d.drawRanges.size();
+    d.beginPass({});
+    require(r.drawMasked(d,view,*sharedMask,broad,{},GeometryClipmapGpuPass::Colour,
+                         green,grainMaterial,bindSun,nullptr,recordGrain,grain),
+            "actual native grain main draw");
+    d.endPass();
+    require(grainRecords.size()==records.size()&&d.grainUniformWrites==grainWrites+2&&
+            r.stats().macroGrainDraws==grainRecords.size()&&
+            std::memcmp(&d.grainUniforms,&grain->uniforms,sizeof d.grainUniforms)==0,
+            "main regular and seam use immutable U6");
+    for(size_t i=0;i<grainRecords.size();++i)
+        require(grainRecords[i].grains&&grainRecords[i].pipeline!=records[i].pipeline&&
+                d.drawRanges[grainStart+i]==std::pair{records[i].firstIndex,records[i].indexCount},
+                "grain route records actual pipeline and unchanged range");
+    std::array<PipelineHandle,3> phases{};
+    for(int phase=0;phase<3;++phase){
+        const bool native=phase==0;
+        macro::TileModelUniforms tile{};
+        tile.crop[0]=tile.crop[1]=2.f;tile.screen[2]=native?1.f:.5f;
+        tile.owner[3]=phase==2?0.f:1.f;
+        d.beginPass({});
+        for(size_t i=0;i<grainRecords.size();++i){
+            const auto& item=grainRecords[i];
+            const auto count=d.drawRanges.size();
+            require(!r.bindMacroReplay(d,view,sharedMask,grainMaterial,item,tile,native,
+                        [&]{bindSun();return true;}),"grain draw cannot replay without original lease");
+            require(r.bindMacroReplay(d,view,sharedMask,grainMaterial,item,tile,native,
+                        [&]{bindSun();return true;},grain),"grain scratch binds actual phase");
+            require(d.boundPipeline!=item.pipeline&&d.drawRanges.size()==count&&
+                    std::memcmp(&d.grainUniforms,&grain->uniforms,sizeof d.grainUniforms)==0&&
+                    std::memcmp(&d.current,&item.uniforms,sizeof d.current)==0,
+                    "phase binder does not draw and preserves exact U0/U6");
+            if(i==0)phases[phase]=d.boundPipeline;
+        }
+        d.endPass();
+    }
+    require(phases[0]!=phases[1]&&phases[0]!=phases[2]&&phases[1]!=phases[2]&&
+            r.stats().macroGrainReplayBinds==3*grainRecords.size(),
+            "three distinct native/base/candidate phase pipelines");
+    auto changed=broad;changed[12]+=.001f;
+    std::vector<GeometryClipmapReplayDraw> fallbackRecords;
+    const auto fallbackWrites=d.grainUniformWrites;
+    d.beginPass({});
+    require(r.draw(d,view,changed,{},GeometryClipmapGpuPass::Colour,0.f,green,grainMaterial,
+                   bindSun,nullptr,[&](const auto& item){fallbackRecords.push_back(item);},grain),
+            "changed projection keeps ordinary main draw");
+    d.endPass();
+    require(fallbackRecords.size()==plan.count&&d.grainUniformWrites==fallbackWrites&&
+            std::none_of(fallbackRecords.begin(),fallbackRecords.end(),[](const auto& x){return x.grains;}),
+            "projection mismatch never records an analytic route");
+    // A separate far route has not been warmed; a shader refusal must not
+    // alter the already prepared direct route. Check the stale-fence gate
+    // without encoding any extra GPU writes.
+    d.fence=2;d.beginPass({});
+    require(!r.bindMacroReplay(d,view,sharedMask,grainMaterial,grainRecords.front(),badTile,true,
+                [&]{bindSun();return true;},grain),"stale grain fence refused");
+    d.endPass();
+    require(d.bufferCreates==oldBuffers&&d.writes==oldWrites,
+            "grain main and replay create no geometry or height uploads");
+    grain.reset();grainMaterial.reset();sharedMask.reset();
     off.reset();material.reset();atlas.reset();view.reset();
-    d.fence=0;d.completed=1;
+    d.fence=0;d.completed=2;
     require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),
             "MACRO resource shutdown");
     d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
