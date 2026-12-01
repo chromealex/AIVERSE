@@ -4,6 +4,7 @@
 // a finite footprint-area budget for each load source. Allocate it once
 // across unique loaded snow bins; never multiply the force by point count.
 #include "PhysisSnowContactKernel.h"
+#include <cstddef>
 #include <span>
 #include <vector>
 
@@ -11,7 +12,7 @@ namespace aiverse::physis {
 struct NativeSnowBinLoad {
     uint64_t normalLoadMilliN=0,binAreaCm2=0,coveredAreaCm2=0;
 };
-constexpr size_t snowNativeMaxBins=256;
+constexpr std::size_t snowNativeMaxBins=256;
 // Input must already be in stable site order, with duplicate sites merged.
 // Preserve all accepted force. Allocate at least 1 cm2 per loaded site,
 // then distribute the remaining area by force, respecting bin capacities.
