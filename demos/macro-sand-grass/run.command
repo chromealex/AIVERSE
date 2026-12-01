@@ -17,7 +17,10 @@ CAP="$OUT/captures"
 mkdir -p "$OUT/tmp" "$SCENE" "$CAP"
 export TMPDIR="$OUT/tmp"
 exec > >(tee -a "$OUT/run.log") 2>&1
-PYTHON="${AIVERSE_PYTHON:-python3}"
+# Reuse the isolated environment created for the first demo launch.
+DEFAULT_PYTHON="python3"
+[ ! -x "$K/AIVERSE-builds/macro-python/bin/python" ] || DEFAULT_PYTHON="$K/AIVERSE-builds/macro-python/bin/python"
+PYTHON="${AIVERSE_PYTHON:-$DEFAULT_PYTHON}"
 "$PYTHON" -c 'import numpy, PIL' || { echo "Install numpy and Pillow in your Python environment, or set AIVERSE_PYTHON"; exit 1; }
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 "$PYTHON" "$SRC/tools/renderbench/macro_sand_grass.py" "$SCENE"
