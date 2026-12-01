@@ -1,7 +1,5 @@
 #pragma once
 #include <cstdint>
-#include <cmath>
-#include "../render/Math3D.h"
 
 namespace aiverse::fx {
 // RGBA8 (linear, nearest, no mips): four exact bytes, independent of host
