@@ -200,6 +200,7 @@ public:
     std::vector<Kind> operations;
     gfx::Rect viewport{};
     GpuTileCaptureParams tileParams{};
+    gfx::TextureHandle compositeDepth{};
     Kind kind=Capture;
     bool rasterOpen=false;
     uint32_t closedPasses=0;
@@ -232,6 +233,9 @@ public:
     }
     void setComputeTexture(int slot,gfx::TextureHandle h)override{
         assert(open&&slot>=0&&slot<8&&textures.count(h.id));
+        if(kind==Composite&&slot==(meta.backend==gfx::Backend::Metal?5:1)){
+            assert(textures.at(h.id).format==gfx::PixelFormat::Depth);compositeDepth=h;
+        }
     }
     bool bindComputeStorageTexture(int slot,gfx::TextureHandle h)override{
         assert(open&&kind==Composite&&slot==0&&textures.count(h.id));return true;
@@ -315,6 +319,7 @@ void recordingReplay(gfx::Backend backend){
     assert(dev.passes[1].colors[0].texture==r.baseColor&&dev.passes[1].colors[1].clearColor[0]==1);
     assert(dev.passes[2].colors[0].texture==r.candidateColor&&dev.passes[2].colors[1].clearColor[3]==0);
     assert(dev.tileParams.tile[3]==6); // bottom-up scene, top-down local metadata
+    assert(dev.compositeDepth==depth); // actual scene depth, never local nativeDepth
     float4 metadata{};
     assert(tileReplayMetadata(0xfedcba98u,.25f,TileReplayPhase::Base,true,metadata)&&
            metadata.x==.25f&&metadata.y==47768.f&&metadata.z==65244.f&&metadata.w==2.f);
