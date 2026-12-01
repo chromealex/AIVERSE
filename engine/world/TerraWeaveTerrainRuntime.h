@@ -528,8 +528,8 @@ private:
                            d.bounds.maxZ==region.bounds.maxZ;
                 });
             if(same==retiredDirty_.end())retiredDirty_.push_back(region);
-            else same->sourceRevision=std::max(same->sourceRevision,
-                                               region.sourceRevision);
+            else {same->sourceRevision=std::max(same->sourceRevision,region.sourceRevision);
+                  same->surfaceEpoch=std::max(same->surfaceEpoch,region.surfaceEpoch);}
         }
     }
     void schedule(const EarthworkChange& change){
