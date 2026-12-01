@@ -127,6 +127,23 @@ inline bool validAppearanceProfile(const AppearanceProfile& p) noexcept {
         p.firstScaleMetres<=1e3f&&p.maxOctaves>=1&&p.maxOctaves<=24;
 }
 
+// Independent optical-layer contract. Alpha remains geometric coverage;
+// transmission strength selects the slab model, not material opacity.
+struct TransmissionProfile {
+    float strength=0.f;
+    float ior=1.5f;
+    float thicknessMetres=.005f;
+    float absorptionR=0.f,absorptionG=0.f,absorptionB=0.f; // linear extinction m^-1
+    bool operator==(const TransmissionProfile&) const = default;
+};
+inline bool validTransmissionProfile(const TransmissionProfile& p) noexcept {
+    const auto coefficient=[](float v){return std::isfinite(v)&&v>=0.f&&v<=10000.f;};
+    return std::isfinite(p.strength)&&p.strength>=0.f&&p.strength<=1.f&&
+        std::isfinite(p.ior)&&p.ior>=1.f&&p.ior<=2.5f&&
+        std::isfinite(p.thicknessMetres)&&p.thicknessMetres>=0.f&&p.thicknessMetres<=1.f&&
+        coefficient(p.absorptionR)&&coefficient(p.absorptionG)&&coefficient(p.absorptionB);
+}
+
 struct MaterialProfile {
     MaterialMode mode = MaterialMode::Off; // unchanged rendering by default
     uint8_t maxDetail = 3;                  // macro1..macro3
@@ -138,12 +155,13 @@ struct MaterialProfile {
     GrainProfile grain{};
     float density = 1.f; // granular coverage, not authoritative mass
     AppearanceProfile appearance{};
+    TransmissionProfile transmission{};
 };
 
 // Authoring defaults, not automatic classification or measured material
 // constants. Preserve the existing geometry and PBR owners; presets only
 // choose a MACRO route and metric detail parameters. All are editable.
-enum class MicrostructurePreset : uint8_t { Sand,Stone,Wood,BrushedMetal,PolishedMetal,Glass,Concrete,Fabric,Rust,PorousStone,PorousConcrete,Leather,Snow,PackedSnow,Frost,Ice,IceCrystals,Snowflakes,FrostedGlass };
+enum class MicrostructurePreset : uint8_t { Sand,Stone,Wood,BrushedMetal,PolishedMetal,Glass,Concrete,Fabric,Rust,PorousStone,PorousConcrete,Leather,Snow,PackedSnow,Frost,Ice,IceCrystals,Snowflakes,FrostedGlass,ClearGlassSlab,ClearIceSlab };
 constexpr std::string_view microstructurePresetName(MicrostructurePreset p) noexcept {
     switch(p){
         case MicrostructurePreset::Sand:return "sand";
@@ -165,11 +183,13 @@ constexpr std::string_view microstructurePresetName(MicrostructurePreset p) noex
         case MicrostructurePreset::IceCrystals:return "iceCrystals";
         case MicrostructurePreset::Snowflakes:return "snowflakes";
         case MicrostructurePreset::FrostedGlass:return "frostedGlass";
+        case MicrostructurePreset::ClearGlassSlab:return "clearGlassSlab";
+        case MicrostructurePreset::ClearIceSlab:return "clearIceSlab";
     }
     return "invalid";
 }
 constexpr bool parseMicrostructurePreset(std::string_view name,MicrostructurePreset& out) noexcept {
-    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::FrostedGlass);++i){
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::ClearIceSlab);++i){
         const auto p=static_cast<MicrostructurePreset>(i);
         if(microstructurePresetName(p)==name){out=p;return true;}
     }
@@ -269,6 +289,15 @@ inline MaterialProfile microstructurePreset(MicrostructurePreset preset) noexcep
             p.mode=MaterialMode::Normal;p.maxDetail=1;p.maxDisplacementMetres=.00001f;
             a.chroma=0.f;a.firstScaleMetres=.00012f;a.roughnessVariation=.28f;
             a.dielectricIor=1.50f;a.diffuseCoupling=.6f;break;
+        case MicrostructurePreset::ClearGlassSlab:
+        case MicrostructurePreset::ClearIceSlab:
+            // Explicit alpha-blended, thin-slab presentation. The host
+            // material must separately opt into Blend and no depth write.
+            p.mode=MaterialMode::Normal;p.maxDetail=1;p.maxDisplacementMetres=.00001f;
+            p.transmission.strength=1.f;
+            p.transmission.ior=preset==MicrostructurePreset::ClearIceSlab?1.31f:1.5f;
+            p.transmission.thicknessMetres=preset==MicrostructurePreset::ClearIceSlab?.02f:.005f;
+            break;
     }
     return p;
 }
@@ -295,7 +324,17 @@ inline bool validMaterialProfile(const MaterialProfile& p) noexcept {
         std::isfinite(p.maxDisplacementMetres) && p.maxDisplacementMetres>0 &&
         p.maxDisplacementMetres<=10.f &&
         (p.mode==MaterialMode::NormalHeight ? p.heightTex>=0 : p.heightTex==-1) &&
-        validGrainProfile(p.grain) && validAppearanceProfile(p.appearance) && std::isfinite(p.density) && p.density>=0 && p.density<=1;
+        validGrainProfile(p.grain) && validAppearanceProfile(p.appearance) &&
+        validTransmissionProfile(p.transmission)&&
+        (p.transmission.strength==0.f||(p.mode==MaterialMode::Normal&&p.maxDetail==1))&&std::isfinite(p.density) && p.density>=0 && p.density<=1;
+}
+
+inline bool transmissionEnabled(const MaterialProfile& p) noexcept {
+    return p.mode==MaterialMode::Normal&&p.maxDetail==1&&p.transmission.strength>0.f&&validMaterialProfile(p);
+}
+inline bool equivalentTransmission(const MaterialProfile& a,const MaterialProfile& b) noexcept {
+    const bool x=transmissionEnabled(a),y=transmissionEnabled(b);
+    return x==y&&(!x||a.transmission==b.transmission);
 }
 
 } // namespace aiverse::render::macro

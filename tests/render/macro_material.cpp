@@ -367,7 +367,7 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":1.1}})"),-1,appearance));
 
     // Presets expand to existing geometry/appearance routes, never PBR optics.
-    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::FrostedGlass);++i){
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::ClearIceSlab);++i){
         auto kind=static_cast<MicrostructurePreset>(i);
         auto preset=microstructurePreset(kind);
         assert(validMaterialProfile(preset));
@@ -405,6 +405,17 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"diffuseCoupling":1.1}})"),-1,dielectric));
     assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","appearance":{"dielectricIor":"1.31"}})"),dielectric));
     assert(dielectric.appearance.dielectricIor==1.5f);
+    MaterialProfile slab;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"thicknessMetres":0.012,"absorptionR":20}})"),-1,slab));
+    assert(transmissionEnabled(slab)&&!appearanceEnabled(slab)&&slab.maxDetail==1&&slab.transmission.ior==1.5f&&slab.transmission.absorptionR==20.f);
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"clearIceSlab","tileMetres":[1,1]})"),slab));
+    assert(slab.transmission.ior==1.31f&&transmissionEnabled(slab));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"maxDetail":2})"),-1,slab));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"ior":0.9}})"),-1,slab));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"thicknessMetres":1.1}})"),-1,slab));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"absorptionB":-1}})"),-1,slab));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"clearGlassSlab","tileMetres":[1,1],"transmission":{"unknown":1}})"),slab));
+    assert(slab.transmission.ior==1.31f);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"glass"})"),-1,glass)&&glass.mode==MaterialMode::Off);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);

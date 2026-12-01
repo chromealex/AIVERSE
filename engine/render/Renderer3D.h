@@ -1616,6 +1616,7 @@ public:
     // Actual encoded main-opaque MACRO-authored model members by logical
     // Base/Macro1/2/3 tier; not visibility, pixel coverage or GPU completion.
     const std::array<uint64_t,4>& macroDetailDraws()const noexcept{return macroDetailDraws_;}
+    uint64_t macroSlabDraws()const noexcept{return macroSlabDraws_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
@@ -2072,7 +2073,8 @@ private:
                                       bool gpuInstances = false, bool instancePalette = false,
                                       bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
                                       bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1,
-                                      uint8_t screenDetailMask=0xff);
+                                      uint8_t screenDetailMask=0xff,bool* slabApplied=nullptr);
+    bool macroSlabCandidate(const ModelItem& item)const;
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
@@ -2605,6 +2607,8 @@ private:
     MacroLocalTileStats macroLocalTileStats_{};
     bool macroAutoDetail_=false;
     std::array<uint64_t,4> macroDetailDraws_{};
+    bool macroSlabCaptureReady_=false;
+    uint64_t macroSlabDraws_=0;
     macro::TemporalStamp macroTemporalStamp_{},macroTemporalIdentityStamp_{};
     macro::RigidTemporalFrame macroRigidMotion_{};
     std::vector<macro::TemporalReceiverSource> macroReceiverSources_;
@@ -2727,10 +2731,11 @@ private:
         uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
         uint8_t macroAppearance = 0; // U6: 1 procedural albedo, 2 analytic grains, 3 continuous height, 4 combined surface
         uint8_t macroTilePass = 0; // independent U7 and metadata output ABI
+        bool macroSlab=false; // separate phase-2 U6 slab contract, never opaque MACRO mode
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance ||
-                macroTilePass != other.macroTilePass) return false;
+                macroTilePass != other.macroTilePass || macroSlab != other.macroSlab) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;
             // Material fragment and vertex shader source are backend-specific.

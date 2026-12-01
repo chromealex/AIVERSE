@@ -97,6 +97,21 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
             p.appearance.maxOctaves=uint8_t(v);
         }
     }
+    if(j.has("transmission")){
+        const auto& t=j["transmission"];
+        if(!t.isObject())return fail("MACRO transmission must be an object");
+        for(const auto& [key,value]:t.members()){
+            (void)value;
+            if(key!="strength"&&key!="ior"&&key!="thicknessMetres"&&key!="absorptionR"&&key!="absorptionG"&&key!="absorptionB")
+                return fail("unknown MACRO transmission parameter");
+        }
+        const auto field=[&](const char* name,float& dst){return !t.has(name)||readFloat(t[name],dst);};
+        auto& optical=p.transmission;
+        if(!field("strength",optical.strength)||!field("ior",optical.ior)||
+           !field("thicknessMetres",optical.thicknessMetres)||!field("absorptionR",optical.absorptionR)||
+           !field("absorptionG",optical.absorptionG)||!field("absorptionB",optical.absorptionB))
+            return fail("invalid MACRO transmission parameters");
+    }
     if(p.mode==MaterialMode::NormalHeight)p.heightTex=heightImage;
     else if(j.has("heightTexture"))return fail("heightTexture requires normalHeight mode");
     if(!validMaterialProfile(p))return fail("MACRO profile outside physical bounds or missing height texture");

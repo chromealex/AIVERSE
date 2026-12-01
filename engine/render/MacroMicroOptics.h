@@ -62,4 +62,44 @@ inline float microOpticsDiffuse(MicroOpticsField f,float ndl,float ndv) noexcept
     if(!a.valid||!b.valid)return 1.f;
     return std::lerp(1.f,(1.f-a.reflectance)*(1.f-b.reflectance),f.diffuseWeight);
 }
+// A single parallel slab, with first-pass transmission only. Omitted
+// internal bounces are not returned as extra energy. Ray directions are
+// unit length; n points into the incident medium. Output offset is the
+// lateral displacement at the exit plane relative to the unrefracted ray.
+struct SlabOptics {
+    bool valid=false;
+    float3 offset{},exitOffset{},transmittance{};
+    float reflectance=0.f,pathMetres=0.f;
+};
+inline SlabOptics evaluateSlabOptics(const TransmissionProfile& p,float3 incident,float3 normal) noexcept {
+    if(!validTransmissionProfile(p)||!std::isfinite(dot(incident,incident))||
+       !std::isfinite(dot(normal,normal))||std::abs(dot(incident,incident)-1.f)>1e-3f||
+       std::abs(dot(normal,normal)-1.f)>1e-3f)return {};
+    const float ci=-dot(incident,normal);
+    if(!(ci>=.05f&&ci<=1.001f))return {};
+    const auto face=dielectricInterface(1.f,p.ior,ci);
+    if(!face.valid||face.totalInternalReflection||face.transmittedCosine<=0.f)return {};
+    const float ct=face.transmittedCosine,eta=1.f/p.ior;
+    const auto inside=incident*eta+normal*(eta*ci-ct);
+    const float path=p.thicknessMetres/ct;
+    const auto exitOffset=inside*path;
+    const auto offset=exitOffset-incident*(p.thicknessMetres/ci);
+    const float two=(1.f-face.reflectance)*(1.f-face.reflectance);
+    return {true,offset,exitOffset,
+        {two*dielectricAbsorption(p.absorptionR,path),two*dielectricAbsorption(p.absorptionG,path),
+         two*dielectricAbsorption(p.absorptionB,path)},face.reflectance,path};
+}
+struct alignas(16) TransmissionGpuParams {
+    float layer[4]{}; // IOR, thickness, strength, orthographic
+    float absorption[4]{}; // RGB m^-1, reserved
+};
+static_assert(sizeof(TransmissionGpuParams)==32&&alignof(TransmissionGpuParams)==16);
+inline bool packTransmissionGpu(const MaterialProfile& p,bool orthographic,TransmissionGpuParams& out) noexcept {
+    if(!transmissionEnabled(p))return false;
+    TransmissionGpuParams q;
+    const auto& t=p.transmission;
+    q.layer[0]=t.ior;q.layer[1]=t.thicknessMetres;q.layer[2]=t.strength;q.layer[3]=orthographic?1.f:0.f;
+    q.absorption[0]=t.absorptionR;q.absorption[1]=t.absorptionG;q.absorption[2]=t.absorptionB;
+    out=q;return true;
+}
 } // namespace aiverse::render::macro

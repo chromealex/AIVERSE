@@ -47,7 +47,7 @@ inline bool equivalentGpuMaterial(const Model& ma, const Material& a,
             m.thinTransmission, m.shadowDiffusion, m.fixedShade.x, m.fixedShade.y,
             m.sssStrength, m.sssColor.x, m.sssColor.y, m.sssColor.z, m.sssScale, m.sssThickness, m.humanProfile.x, m.humanProfile.y, m.eyeOptics.x, m.eyeOptics.y, m.eyeOptics.z, m.eyeOptics.w);
     };
-    if (!macro::equivalentAppearance(a.macro,b.macro) || !macro::equivalentAnalyticSurface(a.macro,b.macro) || state(a) != state(b)||a.subsurface!=b.subsurface||(a.subsurface.thicknessTex>=0&&resolvedSubsurfaceThicknessTexture(ma,a)!=resolvedSubsurfaceThicknessTexture(mb,b))||resolvedLinearEmissive(ma,a)!=resolvedLinearEmissive(mb,b)||resolvedLinearBaseColor(ma,a)!=resolvedLinearBaseColor(mb,b)||resolvedBc5Normal(ma,a)!=resolvedBc5Normal(mb,b)) return false;
+    if (!macro::equivalentAppearance(a.macro,b.macro) || !macro::equivalentTransmission(a.macro,b.macro) || !macro::equivalentAnalyticSurface(a.macro,b.macro) || state(a) != state(b)||a.subsurface!=b.subsurface||(a.subsurface.thicknessTex>=0&&resolvedSubsurfaceThicknessTexture(ma,a)!=resolvedSubsurfaceThicknessTexture(mb,b))||resolvedLinearEmissive(ma,a)!=resolvedLinearEmissive(mb,b)||resolvedLinearBaseColor(ma,a)!=resolvedLinearBaseColor(mb,b)||resolvedBc5Normal(ma,a)!=resolvedBc5Normal(mb,b)) return false;
     for(auto slot:{&Material::baseTex,&Material::mrTex,&Material::normalTex,
                    &Material::occlusionTex,&Material::emissiveTex,&Material::teamTex})
         if(resolvedMaterialTexture(ma,a,slot)!=resolvedMaterialTexture(mb,b,slot))return false;
@@ -98,6 +98,11 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
         if(p.dielectricIor!=0.f||p.diffuseCoupling!=0.f){
             u(0x4d4143524f4f5054ULL);f(p.dielectricIor);f(p.diffuseCoupling);
         }
+    }
+    if(macro::transmissionEnabled(m.macro)){
+        const auto& p=m.macro.transmission;
+        u(0x4d4143524f534c42ULL);f(p.strength);f(p.ior);f(p.thicknessMetres);
+        f(p.absorptionR);f(p.absorptionG);f(p.absorptionB);
     }
     if(macro::analyticSurfaceEnabled(m.macro)){
         const auto& p=m.macro;const auto& g=p.grain;

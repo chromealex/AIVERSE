@@ -63,7 +63,7 @@ struct Capture {
     double macroFocusBokehGpuMs=0;
     float macroFocusRadius=0,macroFocusSpotPixels=0;
     uint32_t receiverMatchedSources=0;
-    uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
+    uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0,macroSlabDraws=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
     uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
@@ -147,6 +147,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     prisma.capture=&c;
     renderer.render(output,&prisma);
     c.stats=renderer.macroLocalTileStats();c.detailDraws=renderer.macroDetailDraws();
+    c.macroSlabDraws=renderer.macroSlabDraws();
     c.instancedDraws=renderer.modelStats().instancedDraws;
     c.drawnInstances=renderer.modelStats().drawnInstances;
     c.multiDrawSubmissions=renderer.modelStats().multiDrawSubmissions;
@@ -644,6 +645,69 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         equalCapture(run(metalA,false,0,"microoptics_metal_a"),run(metalB,false,0,"microoptics_metal_b"),
             "fully metallic material is unaffected by dielectric optics");
         renderer.lighting=priorLighting;
+    }
+    // Real HDR background with a sharp red/green boundary. With all
+    // lighting disabled, a hue switch cannot be a specular highlight or
+    // scalar absorption: it requires sampling a different background pixel.
+    {
+        const auto savedLighting=renderer.lighting;
+        renderer.lighting.sunIntensity=0.f;
+        renderer.lighting.skyColor={0,0,0};renderer.lighting.groundColor={0,0,0};
+        const auto slabCamera=cameraAt(.0072f,0,.003f);
+        auto red=off,green=off;
+        red[0].shading=green[0].shading=ShadingModel::Unlit;
+        red[0].baseColor={.75f,.08f,.08f,1};green[0].baseColor={.08f,.75f,.08f,1};
+        ModelDraw back;back.model=model.get();back.materials=&red;back.world=mat4::translate({0,0,-.025f});
+        ModelDraw edge=back;edge.materials=&green;edge.world=mat4::translate({.0272f,0,-.024f});
+        const std::array<ModelDraw,2> backgrounds{back,edge};
+        const auto background=captureView(dev,renderer,prisma,*model,&red,slabCamera,96,96,17,false,0,
+            "slab_background",folder,false,true,back.world,false,false,nullptr,nullptr,std::span<const ModelDraw>(&edge,1));
+        auto pane=off;auto& m=pane[0];
+        m.alpha=AlphaMode::Blend;m.doubleSided=false;m.transparent=false;m.metallic=0.f;
+        m.baseColor={0,0,0,1};m.normalScale=0.f;m.roughness=.15f;
+        m.macro=macro::microstructurePreset(macro::MicrostructurePreset::ClearGlassSlab);
+        m.macro.tileMetresU=m.macro.tileMetresV=chartMetres;
+        m.macro.transmission.thicknessMetres=.004f;m.macro.transmission.ior=1.f;
+        const auto capturePane=[&](const std::vector<Material>& mats,const char* label){
+            return captureView(dev,renderer,prisma,*model,&mats,slabCamera,96,96,17,false,0,
+                label,folder,false,true,mat4::identity(),false,false,nullptr,nullptr,backgrounds);
+        };
+        const auto clear=capturePane(pane,"slab_index_matched");
+        require(clear.macroSlabDraws==1,"actual slab phase-2 draw, not CPU preview");
+        auto absorbing=pane;absorbing[0].macro.transmission.absorptionR=80.f;
+        const auto absorbed=capturePane(absorbing,"slab_beer_lambert");
+        require(absorbed.macroSlabDraws==1&&absorbed.depth==clear.depth,"absorption preserves native depth");
+        const auto channel=[](const Capture& c,size_t pixel,unsigned ch){return decodeHalf(c.hdr.pixels.data()+pixel*8+ch*2);};
+        for(int y=16;y<80;y+=7)for(int x:{12,83}){
+            const size_t pixel=size_t(y)*96+x;
+            const float before=channel(clear,pixel,0),after=channel(absorbed,pixel,0);
+            require(before>.01f&&std::abs(after-before*std::exp(-.32f))<.004f+.01f*before,"actual Beer-Lambert absorption");
+            for(unsigned ch=0;ch<3;++ch)
+                require(std::abs(channel(clear,pixel,ch)-channel(background,pixel,ch))<.004f,"index-matched slab preserves sampled opaque color");
+            require(std::abs(channel(absorbed,pixel,1)-channel(clear,pixel,1))<.004f,"independent RGB absorption");
+        }
+        auto flat=pane;flat[0].macro.transmission.ior=1.5f;
+        auto tilted=flat;tilted[0].normalScale=3.f;
+        const auto undistorted=capturePane(flat,"slab_flat");
+        const auto refracted=capturePane(tilted,"slab_refracted");
+        require(undistorted.macroSlabDraws==1&&refracted.macroSlabDraws==1&&
+            refracted.depth==undistorted.depth&&refracted.depth==clear.depth,"refraction preserves opaque D32");
+        size_t switched=0;
+        for(int y=12;y<84;++y)for(int x=20;x<76;++x){
+            const size_t pixel=size_t(y)*96+x;
+            const float a=channel(undistorted,pixel,0)-channel(undistorted,pixel,1);
+            const float b=channel(refracted,pixel,0)-channel(refracted,pixel,1);
+            switched+=(a>.1f&&b<-.1f)||(a<-.1f&&b>.1f);
+        }
+        require(switched>16,"slab changes actual background hue boundary");
+        equalCapture(refracted,capturePane(tilted,"slab_refracted_repeat"),"deterministic slab repeat");
+        auto unsupported=tilted;unsupported[0].doubleSided=true;
+        auto ordinary=unsupported;ordinary[0].macro.transmission.strength=0.f;
+        const auto fallback=capturePane(unsupported,"slab_unsupported_double_sided");
+        require(fallback.macroSlabDraws==0,"unsupported slab stays on ordinary PBR");
+        equalCapture(fallback,capturePane(ordinary,"slab_ordinary_fallback"),"unsupported slab fallback parity");
+        renderer.lighting=savedLighting;
+        std::puts("[macro-materials] PASS dielectric slab HDR refraction absorption depth repeat and fallback");
     }
     const auto two=run(normal2,false,0,"tier2_derived_native");
     const auto twoLocal=run(normal2,true,2,"tier2_derived_local");

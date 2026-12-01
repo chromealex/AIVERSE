@@ -68,6 +68,12 @@ int main(){
     rejects(dielectric,R"({"appearance.dielectricIor":2.6})");
     rejects(dielectric,R"({"appearance.diffuseCoupling":1.1})");
     rejects(dielectric,R"({"appearance.dielectricIor":"1.31"})");
+    const auto slab=edit(Json(),R"({"mode":"normal","maxDetail":1,"transmission.strength":1,"transmission.ior":1.31,"transmission.thicknessMetres":0.02,"transmission.absorptionR":20})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(slab,profile,&error)&&transmissionEnabled(profile)&&profile.transmission.ior==1.31f&&profile.transmission.absorptionR==20.f);
+    rejects(slab,R"({"transmission.ior":0.9})");
+    rejects(slab,R"({"transmission.thicknessMetres":1.1})");
+    rejects(slab,R"({"transmission.absorptionR":-1})");
+    rejects(slab,R"({"maxDetail":3})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");
     const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");

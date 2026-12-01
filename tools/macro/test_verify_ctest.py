@@ -99,6 +99,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS hex crystal snowflake gaps standalone anchored repeat local and STRATA parity",
             "[macro-materials] PASS optical microfacet anisotropic U V roughness direct sun depth and STRATA parity",
             "[macro-materials] PASS dielectric microoptics IOR coupling metal isolation depth and STRATA parity",
+            "[macro-materials] PASS dielectric slab HDR refraction absorption depth repeat and fallback",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",

@@ -626,6 +626,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     camFwd_ = normalize(cam.target - camPos_);
     cam_ = cam;
     ssrThisFrame_ = false;
+    macroSlabCaptureReady_=false;macroSlabDraws_=0;
     reflectionPlaneValid_ = false;
     reflectionPlaneY_ = 0.f;
     items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
@@ -2495,6 +2496,7 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
+    macroSlabCaptureReady_=false;macroSlabDraws_=0;
     // Explicit experiment only; the default rendering route is unchanged.
     if(!macroOpaqueTilePass_&&post&&post->active())
         if(const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
@@ -2642,6 +2644,16 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // NEREID refraction/contact foam needs opaque colour/depth at every
     // shadow tier. Trace quality controls ray marching, not water optics.
     bool capture = modelReflections() && hdrFrame_ && traceActive();
+    // Borrow the existing opaque snapshot only when it represents this
+    // main HDR view. No new texture owner, no feedback from the main target.
+    // Forward SSR/mirrors/RT and local tile replacement can change that
+    // snapshot's meaning, so the first slab route explicitly excludes them.
+    const bool slabDemand=hdrFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        !capture&&!rtReflectionsFrame_&&planarMirrors_.empty()&&!macroOpaqueTilePass_&&
+        !drawCallDebug_&&studioDebugMode_==0&&geometryMainView_&&!auxiliaryModelPass_&&
+        std::any_of(modelItems_.begin(),modelItems_.end(),[this](const ModelItem& it){return macroSlabCandidate(it);});
+    capture|=slabDemand;
     for (const auto& it : items_) {
         const bool nereidOptics=(it.flags & kDrawWaterSurface) &&
             (it.emissive>0.001f || it.color.x>0.001f || it.color.y>0.001f || it.color.z>0.001f);
@@ -2751,6 +2763,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     if (capture) {
         endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
+        macroSlabCaptureReady_=slabDemand&&ssrThisFrame_&&dev_->gpuHealthy()&&
+            sceneColor_.valid()&&sceneDepth_.valid()&&sceneColor_!=mainPass.colorTarget&&sceneDepth_!=mainPass.depthTarget;
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);
         // Read the first opaque pass while shading into a different target (no feedback).
@@ -2894,6 +2908,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     const uint32_t blendedStart = profile_.triangles[2];
     renderModels(2);
+    macroSlabCaptureReady_=false; // borrow ends with this main colour phase
     profile_.cameraModelTriangles += uint32_t(profile_.triangles[2] - blendedStart);
     renderModels(4);   // transparent objects (kDrawTransparent) write their depth now: later ground layers stay under them
     lights.drawHalos(viewProj_);   // additive glows, depth-tested against the scene

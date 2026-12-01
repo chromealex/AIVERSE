@@ -135,9 +135,46 @@ static void testMicroOptics(){
     assert(evaluateAppearance(p,sample,colour)&&same(colour.baseLinear,sample.baseLinear));
 }
 
+static void testSlabOptics(){
+    auto profile=microstructurePreset(MicrostructurePreset::ClearGlassSlab);
+    auto& t=profile.transmission;
+    t.thicknessMetres=.02f;t.absorptionR=20.f;t.absorptionG=5.f;
+    const auto normal=evaluateSlabOptics(t,{0,0,-1},{0,0,1});
+    assert(normal.valid&&std::abs(normal.pathMetres-.02f)<1e-7f&&length(normal.offset)<1e-7f);
+    assert(std::abs(normal.reflectance-.04f)<1e-6f);
+    assert(std::abs(normal.transmittance.x-.96f*.96f*std::exp(-.4f))<1e-6f);
+    assert(normal.transmittance.x<normal.transmittance.y&&normal.transmittance.y<normal.transmittance.z);
+    const auto angled=evaluateSlabOptics(t,normalize(float3{.7f,0,-.7f}),{0,0,1});
+    assert(angled.valid&&angled.pathMetres>normal.pathMetres&&std::abs(angled.offset.z)<1e-6f&&angled.offset.x<0.f);
+    assert(angled.transmittance.x<normal.transmittance.x);
+    assert(!evaluateSlabOptics(t,{1,0,0},{0,0,1}).valid);
+    assert(!evaluateSlabOptics(t,{0,0,1},{0,0,1}).valid);
+    assert(!evaluateSlabOptics(t,{0,0,-2},{0,0,1}).valid);
+    for(float ior:{1.f,1.31f,1.5f,2.5f}){
+        t.ior=ior;
+        for(unsigned j=1;j<=100;++j){
+            const float ci=.05f+.95f*float(j)/100.f;
+            const auto o=evaluateSlabOptics(t,{std::sqrt(1.f-ci*ci),0,-ci},{0,0,1});
+            assert(o.valid&&std::abs(o.offset.z)<2e-6f);
+            for(float c:{o.transmittance.x,o.transmittance.y,o.transmittance.z})
+                assert(std::isfinite(c)&&c>=0.f&&c+o.reflectance<=1.00001f);
+        }
+    }
+    t.ior=1.f;t.absorptionR=t.absorptionG=t.absorptionB=0.f;
+    const auto identity=evaluateSlabOptics(t,normalize(float3{.4f,0,-1}),{0,0,1});
+    assert(identity.valid&&length(identity.offset)<1e-7f&&same(identity.transmittance,{1,1,1})&&identity.reflectance==0.f);
+    TransmissionGpuParams packet;
+    assert(packTransmissionGpu(profile,true,packet)&&sizeof(packet)==32&&packet.layer[3]==1.f);
+    profile.transmission.strength=0.f;
+    assert(!packTransmissionGpu(profile,false,packet));
+    profile.transmission.strength=1.f;profile.maxDetail=2;
+    assert(!validMaterialProfile(profile)&&!transmissionEnabled(profile));
+}
+
 int main(){
     testMicrofacets();
     testMicroOptics();
+    testSlabOptics();
     MaterialProfile profile;profile.mode=MaterialMode::Normal;
     profile.grain.seed=1234;
     AppearanceSample s;s.domainKey=99;s.baseLinear={.45f,.65f,.2f};
