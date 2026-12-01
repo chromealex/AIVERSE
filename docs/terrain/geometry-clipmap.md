@@ -1547,3 +1547,25 @@ This is a larger bounded paged CPU packet, NOT GPU sparse uploads or unlimited
 world streaming: Luma still uploads complete buffers and native timing is
 unverified. WorldScene automatic caster extraction and ownership certification
 remain separate work. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7h1.md.
+
+## Stage 6c7h2 — actual WorldScene and fallback caster source
+
+Opt in to retained CPU geometry before streaming: WorldScene manifest
+`retainLumaCasterGeometry: true`, TerrainMutationCoordinator
+`setLumaCasterGeometryRetention(true)` before any resident publication.
+Use the existing model upload geometry-retention path (no new terrain mesh,
+opaque decoded textures still release). Disable Renderer3D model LOD for
+this exact rigid base-model diagnostic. Bind
+`scope.automaticLuma->additionalCasters = makeTerraWeaveWorldLumaCasterSource(...)`
+from TerraWeaveLumaWorldCasters.h. It enumerates the real resident WorldScene
+models and current visual runtime fallback models, not collision proxies;
+uses the exact draw transform/origin, requires the authored-ground suppression
+roster to match runtime replacements, and skips the actual masked fallback
+tiles before packing. Fixed duplicate-ground detection now uses the real
+terrain-model presence even without forest/Horizon. The host-provided caster
+roster must exclude these automatically collected owners and still cover all
+other casters (vegetation, buildings, caves, dynamic ECS etc.). Both rosters
+charge the same bounded budget. Unsupported skin/morph/alpha/graph/MACRO depth,
+missing CPU geometry, mismatched origin or owner selection refuse publication.
+Opt-in only; CPU retention and collection cost must be measured, native GPU
+acceptance not run. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7h2.md.

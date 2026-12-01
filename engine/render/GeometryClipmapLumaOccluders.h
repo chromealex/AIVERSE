@@ -5,19 +5,9 @@
 #include "engine/render/GeometryClipmapGpuRenderer.h"
 #include "engine/render/GeometryClipmapOccluderTriangles.h"
 #include "engine/render/GiGpuBvhValidator.h"
+#include "engine/render/LumaSceneCasters.h"
 
 namespace aiverse::render {
-struct GeometryClipmapLumaSceneCaster {
-    GiGpuBvhTri triangle{};
-    // Only the replaceable ground-heightfield owner may carry this tile
-    // identity. Protected cave/mesh/STRATA/objects remain untagged.
-    std::optional<GeometryClipmapTileKey> fallbackHeightfieldTile;
-};
-struct GeometryClipmapLumaSceneCasters {
-    std::span<const GeometryClipmapLumaSceneCaster> triangles;
-    GeometryClipmapRenderOriginCm origin{};
-    bool complete=false; // explicit host certification; not inferred here
-};
 inline std::optional<std::vector<GiGpuBvhTri>> collectGeometryClipmapLumaOccluders(
         const GeometryClipmapGpuRenderer& owner,const GeometryClipmapGpuLease& view,
         const GeometryClipmapMaskedPlan& mask,GeometryClipmapHeightPages& pages,

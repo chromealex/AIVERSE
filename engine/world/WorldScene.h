@@ -1,6 +1,7 @@
 #pragma once
 #include "WorldAssets.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/LumaSceneCasters.h"
 #include "engine/render/GpuOwnedMemory.h"
 #include "engine/render/AsyncResourceRetirementQueue.h"
 #include "engine/world/NereidWaterScene.h"
@@ -42,6 +43,12 @@ public:
     ~WorldScene();
     void update(gfx::Device&,std::span<const Vec3> observers,int radius=2);
     void draw(render::Renderer3D&,Cell renderOrigin,int originCellSize);
+    // Explicit retained-CPU rigid model source only. The caller supplies
+    // the actual runtime replacement roster, and must certify all other
+    // scene owners separately. Same transforms and skip rule as draw().
+    bool appendLumaRigidCasters(const render::Renderer3D&,Cell renderOrigin,int originCellSize,
+        std::span<const Cell> runtimeReplacementCells,
+        std::vector<render::GeometryClipmapLumaSceneCaster>&,size_t limit)const;
     // Optional universal procedural-building draw owner. Weak ownership
     // ensures WorldScene does not control the authoritative ECS, session
     // or GPU-model lifetime. Attach only after Renderer3D GPU upload.
@@ -285,6 +292,7 @@ private:
         std::vector<std::shared_ptr<render::Model>> models;
         std::vector<std::string> sharedKeys;                  // cache key per model, empty: owned by this chunk
         std::vector<Instance> instances;
+        bool hasTerrainModel=false;
         // Optional render-only authored landscape snapshot, populated only
         // when this WorldScene opts into TerraWeaveForest. Fixed metre data
         // is converted to signed cm before workers publish it.
@@ -297,6 +305,7 @@ private:
     std::shared_ptr<render::ModelTextureCache> textures_;
     std::shared_ptr<ModelCache> cache_;                       // "shareModels": one decoded / uploaded model per file
     bool shareModels_=false;
+    bool retainLumaCasterGeometry_=false; // opt-in before worker/upload publication
     // Null unless the manifest explicitly opts in to procedural forests.
     std::unique_ptr<terraweave::TerraWeaveForestScene> terraForest_;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> terraHorizon_;

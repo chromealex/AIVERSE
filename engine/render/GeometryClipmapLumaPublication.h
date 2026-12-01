@@ -4,8 +4,13 @@
 #include "engine/render/GeometryClipmapLumaOccluders.h"
 #include "engine/render/GiGpuPagedCasterPacket.h"
 #include "engine/render/LumaWeavePostProcess.h"
+#include <functional>
 
 namespace aiverse::render {
+// Borrowed synchronous source of additional actual caster owners. The
+// callback sees the exact already-certified mask and a remaining budget.
+using GeometryClipmapLumaCasterSource=std::function<bool(const GeometryClipmapMaskedPlan&,
+        GeometryClipmapRenderOriginCm,std::vector<GeometryClipmapLumaSceneCaster>&,size_t)>;
 struct GeometryClipmapLumaPublicationRequest {
     LumaWeavePostProcess* post=nullptr;
     GeometryClipmapHeightPages* pages=nullptr; // exact source of the prepared GPU view
@@ -13,6 +18,7 @@ struct GeometryClipmapLumaPublicationRequest {
     uint64_t sceneToken=0;
     size_t maxTriangles=GiGpuBvh::kMaxTriangles;
     GiGpuPagedCasterPacket* paged=nullptr; // optional persistent host CPU cache
+    GeometryClipmapLumaCasterSource additionalCasters; // never captured by a GPU callback
 
     bool readyFor(const PostProcess* receiver,uint64_t revision)const {
         return post&&post==receiver&&pages&&casters.complete&&casters.triangles.size()<=65536&&
@@ -26,8 +32,26 @@ struct GeometryClipmapLumaPublicationRequest {
                  const GeometryClipmapMaskedPlan& mask,GeometryClipmapRenderOriginCm origin,
                  const PostProcess* receiver,uint64_t revision)const {
         if(!readyFor(receiver,revision))return false;
+        GeometryClipmapLumaSceneCasters scene=casters;
+        std::vector<GeometryClipmapLumaSceneCaster> combined;
+        if(additionalCasters){
+            if(origin.x!=scene.origin.x||origin.y!=scene.origin.y||origin.z!=scene.origin.z||
+               !mask.clipmapTriangles||mask.clipmapTriangles>maxTriangles||
+               !std::is_sorted(mask.suppressed.begin(),mask.suppressed.end()))return false;
+            const size_t otherLimit=maxTriangles-size_t(mask.clipmapTriangles);
+            // Filter external legacy heightfield casters exactly as the
+            // canonical collector would, before charging remaining budget.
+            for(const auto& caster:scene.triangles){
+                if(caster.fallbackHeightfieldTile&&std::binary_search(mask.suppressed.begin(),
+                     mask.suppressed.end(),*caster.fallbackHeightfieldTile))continue;
+                if(combined.size()>=otherLimit)return false;
+                combined.push_back(caster);
+            }
+            if(!additionalCasters(mask,origin,combined,otherLimit)||combined.size()>otherLimit)return false;
+            scene.triangles=combined;
+        }
         if(paged){
-            auto packed=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,casters,maxTriangles);
+            auto packed=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,maxTriangles);
             if(!packed||!paged->publish(*packed,[&](const GiGpuBvh& packet){
                 // Physical pages can contain unreachable retired slots, so
                 // validate against the explicit arena capacity, not live count.
@@ -35,7 +59,7 @@ struct GeometryClipmapLumaPublicationRequest {
                                                          GiGpuBvh::kMaxPagedTriangles);
             }))return false;
         }else{
-            auto bvh=buildGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,casters,maxTriangles);
+            auto bvh=buildGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,maxTriangles);
             if(!bvh||!post->publishFreshCheckedGeometry(*bvh,revision,sceneToken))return false;
         }
         return post->planCheckedSurfaceReceivers(revision)==CheckedSurfaceReceiverPlan{sceneToken,revision};

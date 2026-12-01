@@ -7,6 +7,7 @@
 #include "engine/render/TerraWeaveClipmapTileCertificate.h"
 #include "engine/render/Model.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/LumaRigidModelCasterSource.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -181,7 +182,7 @@ public:
                  float uvScale=0.05f,
                  const TerrainPatch* adaptiveVisual=nullptr,
                  std::array<uint32_t,4> neighbors={},
-                 bool regularSourcePreserved=true) {
+                 bool regularSourcePreserved=true,bool retainLumaCasterGeometry=false) {
         if(resident_ && !(patch.cell==cell_))
             throw std::invalid_argument("TerraWeave resident owns a different tile");
         if(patch.presentationOnly)
@@ -203,7 +204,7 @@ public:
             visual,materialSource,uvScale);
         if(candidate){
             render::prepareModelUpload(*candidate);
-            if(!render::uploadModel(device,*candidate) || !candidate->vb.valid() || !candidate->ib.valid()){
+            if(!render::uploadModel(device,*candidate,false,true,retainLumaCasterGeometry) || !candidate->vb.valid() || !candidate->ib.valid()){
                 render::releaseModel(device,*candidate);return false;
             }
         }
@@ -260,7 +261,7 @@ public:
     bool replaceVisual(gfx::Device& device,const TerrainPatch& visual,
                        std::array<uint32_t,4> neighbors={},
                        const render::Model* materialSource=nullptr,
-                       float uvScale=0.05f) {
+                       float uvScale=0.05f,bool retainLumaCasterGeometry=false) {
         if(!model_ || surfaceEpoch_ || !visual.presentationOnly ||
            visual.cell!=cell_ || visual.sourceRevision!=revision_ ||
            visual.cellSizeMetres!=cellSizeMetres_)
@@ -272,7 +273,7 @@ public:
         auto certificate=makeTerraWeaveClipmapTileCertificate(visual);
         auto candidate=makeEarthworksTerrainModel(visual,materialSource,uvScale);
         render::prepareModelUpload(*candidate);
-        if(!render::uploadModel(device,*candidate) ||
+        if(!render::uploadModel(device,*candidate,false,true,retainLumaCasterGeometry) ||
            !candidate->vb.valid() || !candidate->ib.valid()) {
             render::releaseModel(device,*candidate);
             return false;
@@ -285,18 +286,27 @@ public:
         return true;
     }
 
-    void submit(render::Renderer3D& renderer,
-                TerrainPatchRenderOriginCm origin={}) const {
-        if(!model_)return;
+    render::mat4 presentationTransform(TerrainPatchRenderOriginCm origin={})const {
         const int64_t x=int64_t(cell_.x)*cellSizeMetres_*100;
         const int64_t z=int64_t(cell_.z)*cellSizeMetres_*100;
-        render::ModelDraw draw;
-        draw.model=model_.get();
-        draw.world=render::mat4::translate({
+        return render::mat4::translate({
             float(x-origin.x)*0.01f,
             float(-origin.y)*0.01f,
             float(z-origin.z)*0.01f
         });
+    }
+    bool appendLumaRigidCasters(TerrainPatchRenderOriginCm origin,
+            std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const {
+        if(!resident_)return false;
+        if(!model_)return true; // explicitly removed surface
+        return render::appendLumaRigidModelCasters(*model_,presentationTransform(origin),out,limit);
+    }
+    void submit(render::Renderer3D& renderer,
+                TerrainPatchRenderOriginCm origin={}) const {
+        if(!model_)return;
+        render::ModelDraw draw;
+        draw.model=model_.get();
+        draw.world=presentationTransform(origin);
         draw.flags=render::kDrawStatic;
         renderer.drawModel(draw);
     }

@@ -2,6 +2,7 @@
 #include "engine/render/TerrainControlMacroSampling.h"
 #include "engine/render/GeometryClipmapImportedView.h"
 #include "engine/render/GeometryClipmapTemporalHistory.h"
+#include "engine/render/LumaRigidModelCasterSource.h"
 #include "engine/render/GeometryClipmapLumaOccluders.h"
 #include "engine/render/CheckedSurfaceReceiverFrame.h"
 #include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
@@ -22,6 +23,40 @@ using namespace aiverse::gfx;
 
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
+
+void rigidModelCasterSource(){
+    // Retained source vertices with fake valid buffer identities. This
+    // exercises the CPU source contract, not GPU rendering.
+    aiverse::render::Model model;
+    model.vb.id=1;model.ib.id=2;
+    model.vertices.resize(3);model.vertices[0].pos={0,0,0};
+    model.vertices[1].pos={0,0,1};model.vertices[2].pos={1,0,0};
+    model.indices={0,1,2};
+    model.materials.resize(1);model.nodes.resize(1);model.nodes[0].mesh=0;
+    model.bindWorld.push_back(aiverse::render::mat4::translate({1,2,3}));
+    model.meshes.resize(1);aiverse::render::Primitive prim;prim.material=0;prim.indexCount=3;
+    model.meshes[0].primitives.push_back(prim);
+    std::vector<GeometryClipmapLumaSceneCaster> out;
+    const auto world=aiverse::render::mat4::translate({10,20,30});
+    require(appendLumaRigidModelCasters(model,world,out,1)&&out.size()==1&&
+            out[0].triangle.a.x==11.f&&out[0].triangle.a.y==22.f&&out[0].triangle.a.z==33.f,
+            "actual rigid caster uses the selected model transform");
+    require(!appendLumaRigidModelCasters(model,world,out,1)&&out.size()==1,
+            "rigid caster budget refuses without prefix");
+    model.meshes[0].primitives.push_back(prim);model.indices[2]=99;
+    require(!appendLumaRigidModelCasters(model,world,out,4)&&out.size()==1,
+            "invalid retained index leaves output unchanged");
+    model.indices[2]=2;model.materials[0].alpha=aiverse::render::AlphaMode::Mask;
+    require(!appendLumaRigidModelCasters(model,world,out,4)&&out.size()==1,
+            "unsupported cutout shadow source refused");
+    model.materials[0].alpha=aiverse::render::AlphaMode::Opaque;
+    model.materials[0].castShadow=false;
+    require(appendLumaRigidModelCasters(model,world,out,4)&&out.size()==1,
+            "non-casting material excluded");
+    model.vertices.clear();
+    require(!appendLumaRigidModelCasters(model,world,out,4)&&out.size()==1,
+            "missing CPU source is not approximated by collision");
+}
 
 class MockDevice final:public Device {
 public:
@@ -2253,6 +2288,7 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
+    rigidModelCasterSource();
     try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }

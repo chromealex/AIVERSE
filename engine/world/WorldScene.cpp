@@ -4,6 +4,7 @@
 #include "TerraWeaveHorizonManifest.h"
 #include "TerraWeaveWorldHeightSource.h"
 #include "engine/render/ModelTextureCache.h"
+#include "engine/render/LumaRigidModelCasterSource.h"
 #include "engine/world/NereidWaterManifest.h"
 #include "engine/world/NereidCascadeManifest.h"
 #include "engine/world/NereidConfluenceManifest.h"
@@ -54,6 +55,7 @@ std::unique_ptr<render::Model> terrainModel(const ChunkCollision& collision,cons
 struct WorldScene::ModelCache { std::mutex mutex;std::map<std::string,std::weak_ptr<render::Model>> models; };
 WorldScene::WorldScene(const Json& manifest,AssetReader reader,std::shared_ptr<render::ModelTextureCache> textures):assets_(WorldAssets::parse(manifest)),textures_(std::move(textures)),cache_(std::make_shared<ModelCache>()) {
     shareModels_=manifest.getBool("shareModels");
+    retainLumaCasterGeometry_=manifest.getBool("retainLumaCasterGeometry");
     overhang_=float(worldInteger(manifest,"meshOverhang",0,0,4096));
     uploadBytes_=size_t(worldInteger(manifest,"maxUploadBytes",16*1024*1024,1024,1024*1024*1024));
     // Static opt-in water snapshots are presentation-only; native ECS hosts
@@ -349,7 +351,10 @@ std::shared_ptr<WorldScene::Prepared> WorldScene::prepare(Cell cell,const AssetR
         bytes+=charge?modelBytes(*model):size_t(4096);if(bytes>asset.bytes)throw JsonError("world.scene: reservedBytes too small");
         out->models.push_back(std::move(model));out->sharedKeys.push_back(sharedKey);return out->models.size()-1;
     };
-    if(auto terrain=terrainModel(collision,json["terrain"],reader,assets_.origin(cell))){auto index=append(std::move(terrain));out->instances.push_back({index,{}});}
+    if(auto terrain=terrainModel(collision,json["terrain"],reader,assets_.origin(cell))){
+        auto index=append(std::move(terrain));out->instances.push_back({index,{}});
+        out->hasTerrainModel=true;
+    }
     if(json.has("meshes")) {
         if(!json["meshes"].isArray()||json["meshes"].size()>256)throw JsonError("world.meshes: expected at most 256 instances");
         std::map<std::string,size_t> indices;
@@ -485,7 +490,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
         try {
             for(auto& model:prepared->models){
                 if(model->vb.valid()&&model->ib.valid())continue;   // shared with a resident chunk: already on the GPU
-                if(!render::uploadModel(device,*model)||!model->vb.valid()||!model->ib.valid())throw JsonError("world.mesh: GPU buffer upload failed");
+                if(!render::uploadModel(device,*model,false,true,retainLumaCasterGeometry_)||!model->vb.valid()||!model->ib.valid())throw JsonError("world.mesh: GPU buffer upload failed");
                 for(auto& image:model->images)if(!image.tex.valid())throw JsonError("world.mesh: GPU texture upload failed");
             }
             resident_[cell]=prepared;
@@ -755,6 +760,35 @@ render::GpuOwnedMemoryStats WorldScene::ownedGpuMemoryStats(
     return counter.stats();
 }
 
+bool WorldScene::appendLumaRigidCasters(const render::Renderer3D& renderer,Cell origin,int size,
+        std::span<const Cell> runtimeReplacementCells,
+        std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const {
+    if(!retainLumaCasterGeometry_||renderer.modelLodEnabled()||size<=0||
+       limit>render::GiGpuBvh::kMaxPagedTriangles||out.size()>limit||
+       !std::is_sorted(runtimeReplacementCells.begin(),runtimeReplacementCells.end())||
+       std::adjacent_find(runtimeReplacementCells.begin(),runtimeReplacementCells.end())!=runtimeReplacementCells.end())
+        return false;
+    std::vector<render::GeometryClipmapLumaSceneCaster> staged;
+    for(const auto& [cell,chunk]:resident_){
+        if(!chunk)return false;
+        const bool dynamicGround=replacedTerrainTiles_.contains(cell)&&chunk->hasTerrainModel;
+        const bool runtimeGround=std::binary_search(runtimeReplacementCells.begin(),
+                                                   runtimeReplacementCells.end(),cell);
+        // Refuse both an unsuppressed duplicate authored ground model
+        // and a hidden authored tile with no actual runtime replacement.
+        if(chunk->hasTerrainModel&&dynamicGround!=runtimeGround)return false;
+        const auto offset=render::mat4::translate(visual(relativeTo(assets_.origin(cell),origin,size)));
+        for(const auto& instance:chunk->instances){
+            if(dynamicGround&&instance.model==0)continue;
+            if(instance.model>=chunk->models.size()||!chunk->models[instance.model]||
+               !render::appendLumaRigidModelCasters(*chunk->models[instance.model],
+                        offset*instance.transform,staged,limit-out.size()))return false;
+        }
+    }
+    out.insert(out.end(),staged.begin(),staged.end());
+    return true;
+}
+
 void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
     std::function<Vec3(uint64_t,Vec3,Vec3)> resolveFlow;
     if(confluences_.count()||cascades_.count()||!nereidFlowObstructions_.empty())
@@ -776,7 +810,7 @@ void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
         const auto offset=render::mat4::translate(
             visual(relativeTo(assets_.origin(cell),origin,size)));
         const bool dynamicGround=replacedTerrainTiles_.contains(cell) &&
-            chunk->terrainResolution!=0;
+            chunk->hasTerrainModel;
         for(const auto& instance:chunk->instances){
             // prepare() pushes the static terrain model first whenever the
             // chunk has terrain. Hide only that draw after the native host

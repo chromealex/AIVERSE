@@ -72,6 +72,14 @@ public:
         surfaceGroupExclusive_=std::move(exclusive);
     }
     uint32_t terrainResolution()const noexcept{return resolution_;}
+    // Set before the first resident publication. The existing model upload
+    // retains CPU geometry (not all decoded textures) only when opted in.
+    void setLumaCasterGeometryRetention(bool enabled){
+        if(!residents_.empty()&&enabled!=retainLumaCasterGeometry_)
+            throw std::logic_error("TerraWeave Luma retention requires empty residency");
+        retainLumaCasterGeometry_=enabled;
+    }
+    bool lumaCasterGeometryRetained()const noexcept{return retainLumaCasterGeometry_;}
     bool surfaceGroupReady()const noexcept{
         if(surfaceGroupCells_.empty())return true;
         if(surfaceGroupSoilRevision_!=earth_.revision()||!pending_.empty()||residents_.size()!=surfaceGroupCells_.size())return false;
@@ -305,7 +313,7 @@ public:
                 if(visualOnly){
                     if(!slot->second.replaceVisual(
                             device,*visual,spec->second.neighborResolution,
-                            material,uvScale))
+                            material,uvScale,retainLumaCasterGeometry_))
                         break; // keep prior GPU model safely resident
                     notified=std::move(visual);
                 }else{
@@ -330,7 +338,7 @@ public:
                             device,spatial,colliders_,patch,ids(tile),
                             material,uvScale,visual?&*visual:nullptr,
                             visual?spec->second.neighborResolution:
-                                   std::array<uint32_t,4>{},regularSourcePreserved)){
+                                   std::array<uint32_t,4>{},regularSourcePreserved,retainLumaCasterGeometry_)){
                         if(created)residents_.erase(slot);
                         break; // GPU budget exhausted; retry a later frame
                     }
@@ -580,6 +588,7 @@ private:
     NereidEarthworksBridge water_;
     int32_t cellSizeMetres_=256;
     uint32_t resolution_=33;
+    bool retainLumaCasterGeometry_=false;
     SurfaceTransform surfaceTransform_;
     std::set<world::Cell> surfaceGroupCells_;
     std::function<bool()> surfaceGroupExclusive_;
