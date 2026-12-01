@@ -32,7 +32,7 @@ STUDIO = {
     "studio_session": "aiverse_studio_session_tests",
     "studio_material_schema": None,
 }
-SKILLS = ("skill_catalog", "skill_routing", "skill_audit", "genre_free_engine")
+SKILLS = ("skill_catalog", "skill_routing", "skill_audit", "skill_audit_parser", "genre_free_engine")
 
 
 def git(*args):

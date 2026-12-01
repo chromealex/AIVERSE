@@ -4174,6 +4174,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     add_test(NAME skill_catalog COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/skills/catalog.py check)
     add_test(NAME skill_routing COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/skills/catalog_test.py)
     add_test(NAME skill_audit COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/skills/audit.py --strict)
+    add_test(NAME skill_audit_parser COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/skills/audit_test.py)
     add_test(NAME genre_free_engine COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/genre/check_engine_genre_free.py ${CMAKE_CURRENT_SOURCE_DIR})   # NO GENRE SPLIT: no Rts/Fps names in engine code
     add_test(NAME msvc_string_limits COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/msvc/check_string_limits.py ${CMAKE_CURRENT_SOURCE_DIR})   # C2026: no string literal piece over 16380 bytes
     # tools behind workflow skills (skills/ai/aiverse-bots-tune, verification/aiverse-determinism-triage, aiverse-visual-qa)
@@ -4486,11 +4487,14 @@ endif()
 option(AIVERSE_MACRO_GPU_TESTS "Build real Metal/Vulkan MACRO compute acceptance" OFF)
 if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
     if(AIVERSE_PLATFORM STREQUAL "macos")
-        add_executable(aiverse_macro_gpu_screen_metal
-            tests/render/macro_gpu_screen_native.cpp engine/gfx/metal/GfxMetal.mm)
+        # Use the production runtime archive: MetalShaderAssets now needs
+        # PlatformCommon::readContentFile, with the platform/pack/plugin
+        # dependencies already owned by the runtime. Do not compile a
+        # duplicate GfxMetal.mm or provide a test-only content-reader stub.
+        add_executable(aiverse_macro_gpu_screen_metal tests/render/macro_gpu_screen_native.cpp)
         target_compile_definitions(aiverse_macro_gpu_screen_metal PRIVATE AIVERSE_MACRO_TEST_METAL=1)
-        target_link_libraries(aiverse_macro_gpu_screen_metal PRIVATE aiverse_macro_gpu Threads::Threads
-            "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        target_link_libraries(aiverse_macro_gpu_screen_metal PRIVATE
+            aiverse_macro_gpu aiverse_client_runtime Threads::Threads)
         add_test(NAME macro_gpu_screen_metal COMMAND aiverse_macro_gpu_screen_metal)
         set_tests_properties(macro_gpu_screen_metal PROPERTIES LABELS "MACRO;GPU;Metal" TIMEOUT 90)
     endif()

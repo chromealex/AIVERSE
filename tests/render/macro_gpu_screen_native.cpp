@@ -375,7 +375,13 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
 }
 } // namespace
 
+// PlatformMac.mm owns main() in the production runtime archive.
+// Match the native macOS host contract; Vulkan remains standalone.
+#if defined(AIVERSE_MACRO_TEST_METAL)
+int aiverseMain(int, char**){
+#else
 int main(){
+#endif
     // CTest normally truncates successful test output at 1024 bytes.
     // Preserve all per-case native evidence in its JUnit report.
     std::puts("CTEST_FULL_OUTPUT");
