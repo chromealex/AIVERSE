@@ -2669,3 +2669,10 @@ Keep the same ALR3 wire format and exact Metal/GLSL field policy; use existing n
 Stage 6c7k12h5: explicit checked ALR3 terrain MACRO2/MACRO3 publication on Metal/Vulkan, same sorted/paged and status-gated mixed refit slots, exact masked terrain and retained ModelDraw sidecars, frame/fence/scene/revision and live source proof; ordinary receiver depth and fallback material owners remain separate.
 
 Only mint a native ALR3 candidate at the actual same-view mixed masked barrier from the exact selected terrain/material U6 and complete current retained ModelDraw roster. Never stamp cached diagnostic bytes; preserve sorted/fixed order, physical budgets, existing two-slot/status/fence transaction and no stale checked composition. The optional terrain setting does not enable ModelDraw relief implicitly. Keep base receiver depth and existing opaque fallback owners until separate displaced receiver/provenance acceptance. Recording/native Vulkan fixtures authored; build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12i1 — selected terrain displaced receiver group
+
+Stage 6c7k12i1: selected masked terrain MACRO2/MACRO3 checked displaced colour/material/surface receiver group, reusing one canonical main shader depth/hit/normal/pigment source and exact camera/U6/geometry lease; explicit opt-in, ModelDraw displaced receivers and measured pixel parity remain pending.
+
+Use the explicit ALR3 displacedReceivers option only for current direct near selected terrain with undisplaced base. Derive receiver output from the canonical main MACRO shader (never another hit/material path), keep exact fragment depth, selected geometry and same actual camera/U6/texture generation through all three checked callbacks. Prewarm main and both receivers including transition; late failure must not silently substitute base-depth receivers. ModelDraw and directional caster parity remain separate. Full build/CTest/catalog/native GPU and pixel readback NOT RUN.

@@ -7,6 +7,7 @@
 #include "engine/render/GeometryClipmapHeightRhi.h"
 #include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
 #include "engine/render/GeometryClipmapReceiverShaders.h"
+#include "engine/render/GeometryClipmapMacroReceiverShaders.h"
 #include "engine/render/GeometryClipmapLocalLighting.h"
 #include "engine/render/TerrainControlDisplacement.h"
 #include <cassert>
@@ -54,6 +55,7 @@ struct GeometryClipmapGpuStats {
     uint64_t residualReferenceUploads=0;
     uint64_t macroReplayBinds=0,macroGrainDraws=0,macroGrainReplayBinds=0;
     uint64_t materialReceiverDraws=0,surfaceReceiverDraws=0;
+    uint64_t macroReceiverColourDraws=0,macroMaterialReceiverDraws=0,macroSurfaceReceiverDraws=0;
     uint64_t spotShadowDraws=0,mirrorDraws=0,staticColourDraws=0,localLightDraws=0,receiverColourDraws=0;
     uint64_t bakedMorphUploads=0,bakedMorphDraws=0;
 };
@@ -80,6 +82,8 @@ struct GeometryClipmapMacroGrainView {
     GeometryClipmapGpuLease geometry;
     TerrainControlPbrLease material;
     std::array<float,16> projection{};
+    float3 towardCamera{};
+    bool orthographic=false;
     TerrainControlMacroGrainGpuUniforms uniforms{};
     TerrainMacroReliefLease relief; // optional exact asset publication
     TerrainDisplacementResidualLease residual; // exact displaced-base proof
@@ -402,6 +406,28 @@ public:
         const auto backend=device_->info().backend;
         return (backend==gfx::Backend::Metal||backend==gfx::Backend::Vulkan)&&
             prepareReceivers(view,material,origin,kGeometryClipmapReceivers,transition);
+    }
+
+    // Explicit selected masked MACRO receiver group. Direct near terrain
+    // on an undisplaced base only; no residual/VT or far-control inference.
+    bool prepareCheckedMacroReceivers(const GeometryClipmapGpuLease& view,
+            const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
+            const GeometryClipmapMacroGrainLease& grain,bool transition=false){
+        if(!device_||!device_->canUpdateSharedBuffers()||!view||view->displacement||
+           !material||!material->assets||material->virtualTexture||material->farControl||
+           material->assets->textureMode!=TerrainControlTextureMode::Direct||
+           !grain||grain->residual||grain->sampleColorFormat!=gfx::PixelFormat::RGBA16F||
+           !macroRaySourceCurrent(*device_,view,material,grain)||
+           !prepareCheckedReceivers(view,material,origin,transition))return false;
+        auto& d=*device_;
+        for(bool seam:{false,true}){
+            if(seam&&!transition)continue;
+            if(!prepareGrainPipeline(d,seam,false,false,macro::TileModelPass::None,bool(grain->relief),
+                                     gfx::PixelFormat::RGBA16F,false))return false;
+            for(bool surface:{false,true})
+                if(!prepareMacroReceiverPipeline(d,surface,seam,bool(grain->relief)))return false;
+        }
+        return true;
     }
 
     // Optional auxiliary preflight, using the existing depth and colour
@@ -749,7 +775,13 @@ public:
         const bool local=pass==GeometryClipmapGpuPass::LocalLightsColour;
         const bool receiverColour=pass==GeometryClipmapGpuPass::ReceiverColour;
         const bool checked=receiver||mirror||spot||staticColour||local||receiverColour;
-        if((receiver||mirror||staticColour||local||receiverColour)&&(!geometryClipmapReceiverRouteStable(material)||record||grain))return false;
+        const bool checkedGrains=bool(grain)&&(receiver||receiverColour);
+        if((receiver||mirror||staticColour||local||receiverColour)&&
+           (!geometryClipmapReceiverRouteStable(material)||record||(grain&&!checkedGrains)))return false;
+        if(checkedGrains&&(view->displacement||grain->residual||material->virtualTexture||material->farControl||
+           material->assets->textureMode!=TerrainControlTextureMode::Direct||
+           grain->sampleColorFormat!=gfx::PixelFormat::RGBA16F||
+           !grainMatches(d,view,material,vp,grain)||!macroRaySourceCurrent(d,view,material,grain)))return false;
         if(receiverColour&&colourFormat_!=gfx::PixelFormat::RGBA16F)return false;
         if(local!=bool(localLighting)||(local&&(!geometryClipmapMirrorFormat(colourFormat_)||
             !validGeometryClipmapLocalLighting(d,*localLighting))))return false;
@@ -792,10 +824,23 @@ public:
            (transition&&!receiverReady_[receiverKey+1])))return false;
         if(local&&(!localLightReady_[localKey]||(transition&&!localLightReady_[localKey+1])||
            d.maxUniformBytes()<sizeof(LightUniforms)||d.maxFragmentTextureSlots()<=geometryClipmapLocalLightTextureSlot(virtualColor,far)))return false;
-        bool grains=pbr&&!receiver&&!mirror&&!staticColour&&!local&&!receiverColour&&grainMatches(d,view,material,vp,grain)&&
+        const auto checkedMacroPipeline=[&](bool seam)->gfx::PipelineHandle{
+            if(!checkedGrains)return {};
+            if(receiver){
+                const auto key=geometryClipmapMacroReceiverIndex(surfaceReceiver,seam,bool(grain->relief));
+                return macroReceiverReady_[key]?macroReceiverPipelines_[key]:gfx::PipelineHandle{};
+            }
+            const auto key=grainKey(seam,false,false,macro::TileModelPass::None,bool(grain->relief),
+                                    gfx::PixelFormat::RGBA16F,false);
+            return grainReady_[key]?grainPipelines_[key]:gfx::PipelineHandle{};
+        };
+        // Refuse the whole group rather than choosing an ordinary shader.
+        if(checkedGrains&&(!checkedMacroPipeline(false).valid()||
+                           (transition&&!checkedMacroPipeline(true).valid())))return false;
+        bool grains=checkedGrains||(pbr&&!receiver&&!mirror&&!staticColour&&!local&&!receiverColour&&grainMatches(d,view,material,vp,grain)&&
             grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual))&&
-            (!transition||grainRouteReady(true,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual)));
-        auto mainPipeline=local?localLightPipelines_[localKey]:receiver?receiverPipelines_[receiverKey]:feedback?feedbackPipelines_[variant]:pbr?
+            (!transition||grainRouteReady(true,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual))));
+        auto mainPipeline=checkedGrains?checkedMacroPipeline(false):local?localLightPipelines_[localKey]:receiver?receiverPipelines_[receiverKey]:feedback?feedbackPipelines_[variant]:pbr?
             (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual))]:
                 (virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant])):
             pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_;
@@ -876,14 +921,19 @@ public:
                     vertex_,index_[uint32_t(l.topology)],uniforms[level],first.firstIndex,count,
                     false,virtualColor,far,macroAppearance,grains});
                 if(view->bakedMorph)++stats_.bakedMorphDraws;
-                ++stats_.drawCalls;if(spot)++stats_.spotShadowDraws;else if(mirror)++stats_.mirrorDraws;else if(staticColour)++stats_.staticColourDraws;else if(local)++stats_.localLightDraws;else if(receiverColour)++stats_.receiverColourDraws;else if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=count/3;
+                ++stats_.drawCalls;if(spot)++stats_.spotShadowDraws;else if(mirror)++stats_.mirrorDraws;else if(staticColour)++stats_.staticColourDraws;else if(local)++stats_.localLightDraws;else if(receiverColour)++stats_.receiverColourDraws;else if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains&&!receiver)++stats_.macroGrainDraws;stats_.triangles+=count/3;
+                if(checkedGrains){
+                    if(receiverColour)++stats_.macroReceiverColourDraws;
+                    else if(surfaceReceiver)++stats_.macroSurfaceReceiverDraws;
+                    else ++stats_.macroMaterialReceiverDraws;
+                }
             }
             begin=end;
         }
         if(transition) {
             auto u=makeGeometryClipmapDrawUniforms(p,0,vp,origin,0,colour);
             u.level[0]=int32_t(origin.x);u.level[1]=int32_t(origin.z);
-            auto seamPipeline=local?localLightPipelines_[localKey+1]:receiver?receiverPipelines_[receiverKey+1]:feedback?feedbackPipelines_[variant+1]:pbr?
+            auto seamPipeline=checkedGrains?checkedMacroPipeline(true):local?localLightPipelines_[localKey+1]:receiver?receiverPipelines_[receiverKey+1]:feedback?feedbackPipelines_[variant+1]:pbr?
                 (grains?grainPipelines_[grainKey(true,virtualColor,far,macro::TileModelPass::None,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual))]:
                     (virtualColor?virtualPipelines_[variant+1]:pbrPipelines_[variant+1])):
                 pass==GeometryClipmapGpuPass::Colour?transitionColourPipeline_:transitionDepthPipeline_;
@@ -919,7 +969,12 @@ public:
             }else d.drawIndexed(count);
             if(record&&pbr)record({seamPipeline,
                 transition->vertex,transition->index,u,0,count,true,virtualColor,far,macroAppearance,grains});
-            ++stats_.drawCalls;++stats_.transitionDraws;if(spot)++stats_.spotShadowDraws;else if(mirror)++stats_.mirrorDraws;else if(staticColour)++stats_.staticColourDraws;else if(local)++stats_.localLightDraws;else if(receiverColour)++stats_.receiverColourDraws;else if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=count/3;
+            ++stats_.drawCalls;++stats_.transitionDraws;if(spot)++stats_.spotShadowDraws;else if(mirror)++stats_.mirrorDraws;else if(staticColour)++stats_.staticColourDraws;else if(local)++stats_.localLightDraws;else if(receiverColour)++stats_.receiverColourDraws;else if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains&&!receiver)++stats_.macroGrainDraws;stats_.triangles+=count/3;
+            if(checkedGrains){
+                if(receiverColour)++stats_.macroReceiverColourDraws;
+                else if(surfaceReceiver)++stats_.macroSurfaceReceiverDraws;
+                else ++stats_.macroMaterialReceiverDraws;
+            }
         }
         return d.gpuHealthy();
     }
@@ -1050,7 +1105,8 @@ public:
         if(!relief&&!warmRoutes(false))return {};
         auto next=std::make_shared<GeometryClipmapMacroGrainView>();
         next->owner=this;next->geometry=view;next->material=material;
-        next->projection=vp;next->uniforms=packed;next->relief=relief;next->residual=residual;next->fence=d.gpuSubmissionFence();
+        next->projection=vp;next->towardCamera=towardCamera;next->orthographic=orthographic;
+        next->uniforms=packed;next->relief=relief;next->residual=residual;next->fence=d.gpuSubmissionFence();
         next->sampleColorFormat=sampleFormat;
         return next;
     }
@@ -1060,7 +1116,8 @@ public:
     // authoritative maps until the synchronous diagnostic is complete.
     bool macroRaySourceCurrent(const gfx::Device& d,const GeometryClipmapGpuLease& view,
             const TerrainControlPbrLease& material,const GeometryClipmapMacroGrainLease& grain)const{
-        return usable(d)&&owns(view)&&grain&&grainMatches(d,view,material,grain->projection,grain)&&
+        return usable(d)&&owns(view)&&source_&&source_->stamp()==view->window.stamp&&
+            grain&&grainMatches(d,view,material,grain->projection,grain)&&
             terrainControlPbrMatches(material,material->renderOrigin,view->observerId)&&
             material->atlas->window.source&&
             material->atlas->window.source->stamp()==material->atlas->window.stamp;
@@ -1172,6 +1229,9 @@ public:
         for(auto& p:localLightPipelines_)if(p.valid())d.destroyPipeline(p);
         for(auto& sh:localLightShaders_)if(sh.valid())d.destroyShader(sh);
         localLightPipelines_={};localLightShaders_={};localLightAttempted_={};localLightReady_={};localLightSources_={};
+        for(auto& p:macroReceiverPipelines_)if(p.valid())d.destroyPipeline(p);
+        for(auto& sh:macroReceiverShaders_)if(sh.valid())d.destroyShader(sh);
+        macroReceiverPipelines_={};macroReceiverShaders_={};macroReceiverAttempted_={};macroReceiverReady_={};macroReceiverSources_={};
         for(auto& p:receiverPipelines_)if(p.valid())d.destroyPipeline(p);
         for(auto& sh:receiverShaders_)if(sh.valid())d.destroyShader(sh);
         receiverPipelines_={};receiverShaders_={};receiverAttempted_={};receiverReady_={};receiverSources_={};
@@ -1395,6 +1455,37 @@ private:
             d.warmPipelineColorStatus(receiverPipelines_[i],format)==gfx::Device::PipelineColorWarmStatus::Ready;
         return receiverReady_[i];
     }
+    bool prepareMacroReceiverPipeline(gfx::Device& d,bool surface,bool transition,bool relief){
+        const auto i=geometryClipmapMacroReceiverIndex(surface,transition,relief);
+        const auto format=gfx::PixelFormat::RGBA16F;
+        const int slots=relief?kTerrainMacroReliefTextureSlots:7;
+        if(d.maxFragmentTextureSlots()<slots||!d.supports(format)||
+           d.maxUniformBytes()<sizeof(TerrainControlMacroGrainGpuUniforms))return false;
+        if(!macroReceiverAttempted_[i]){
+            macroReceiverAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
+            auto& src=macroReceiverSources_[i];
+            try{src=shaders::geometryClipmapMacroReceiverShaderSource(surface,transition,relief);}
+            catch(const std::logic_error&){return false;}
+            gfx::ShaderDesc sd{};
+            sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
+            sd.textureSlots=slots;sd.uniformSlots=7;sd.linearTarget=true;
+            sd.label=surface?"GeometryClipmap MACRO surface receiver":"GeometryClipmap MACRO material receiver";
+            macroReceiverShaders_[i]=d.createShader(sd);if(!macroReceiverShaders_[i].valid())return false;
+            gfx::PipelineDesc pd{};pd.shader=macroReceiverShaders_[i];pd.indexType=gfx::IndexType::UInt32;
+            pd.cull=gfx::CullMode::None;pd.colorFormat=format;pd.label=sd.label;
+            if(transition){
+                pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
+                pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
+            }else{
+                pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
+                pd.stride=sizeof(std::array<float,2>);
+            }
+            macroReceiverPipelines_[i]=d.createPipeline(pd);
+        }
+        macroReceiverReady_[i]=macroReceiverPipelines_[i].valid()&&
+            d.warmPipelineColorStatus(macroReceiverPipelines_[i],format)==gfx::Device::PipelineColorWarmStatus::Ready;
+        return macroReceiverReady_[i];
+    }
     static bool validMacroSampleFormat(gfx::PixelFormat f) {
         return f==gfx::PixelFormat::RGBA16F||f==gfx::PixelFormat::RGBA32F;
     }
@@ -1545,6 +1636,10 @@ private:
     std::array<gfx::PipelineHandle,32> receiverPipelines_{};
     std::array<bool,32> receiverAttempted_{},receiverReady_{};
     std::array<shaders::GeometryClipmapPbrShaderSource,32> receiverSources_{};
+    std::array<gfx::ShaderHandle,8> macroReceiverShaders_{};
+    std::array<gfx::PipelineHandle,8> macroReceiverPipelines_{};
+    std::array<bool,8> macroReceiverAttempted_{},macroReceiverReady_{};
+    std::array<shaders::GeometryClipmapPbrShaderSource,8> macroReceiverSources_{};
     std::array<gfx::ShaderHandle,64> replayShaders_{};
     std::array<gfx::PipelineHandle,64> replayPipelines_{};
     std::array<bool,64> replayAttempted_{},replayReady_{};

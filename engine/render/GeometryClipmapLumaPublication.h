@@ -9,11 +9,12 @@
 #include <functional>
 
 namespace aiverse::render {
-// Explicit ray-only terrain visibility. Ordinary checked receivers keep
-// their base depth until displaced receiver parity is implemented.
-// Optional contrast must be the exact same immutable material generation.
+// Explicit terrain visibility, with an optional checked displaced receiver
+// group for selected terrain only. Optional contrast must be the exact
+// same immutable material generation. ModelDraw receiver parity is separate.
 struct GeometryClipmapTerrainReliefOptions {
     std::shared_ptr<const TerrainDisplacementAssets> contrast;
+    bool displacedReceivers=false; // selected terrain colour/material/normal depth group
 };
 struct GeometryClipmapLumaPublicationRequest {
     LumaWeavePostProcess* post=nullptr;

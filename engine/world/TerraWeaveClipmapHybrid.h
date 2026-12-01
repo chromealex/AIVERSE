@@ -313,6 +313,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
            !terrain.canSuppressClipmapPresentation(suppress,stamp.revision,scope.certifiedSurfaceGroup))
             return fallback();
     }
+    render::GeometryClipmapMacroGrainLease checkedMacro;
     if(scope.automaticLuma){
         // Finish the real geometry/receiver preflight before replacing the
         // lighting BVH. Both preparation calls are reused by the bridge.
@@ -323,12 +324,18 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
             return fallback();
         render::GeometryClipmapMacroGrainLease terrainGrain;
         if(scope.automaticLuma->terrainRelief){
-            // The analytic view vector is not used by ray-only visibility;
-            // retain the actual selected geometry, projection, U6 and
-            // material generation. Receivers still use ordinary depth.
+            // One U6 for ray publication and the optional displaced
+            // receiver group. Use the actual camera, not a placeholder.
+            const auto cameraView=renderer.camera().view();
+            const auto toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
             terrainGrain=gpu->prepareMacroGrains(selectedView,material,presentation,
-                render::geometryClipmapMatrix(renderer.viewProj()),{0,1,0},false,!mask->transition.empty());
+                render::geometryClipmapMatrix(renderer.viewProj()),toward,renderer.camera().ortho,!mask->transition.empty());
             if(!terrainGrain)return fallback();
+            if(scope.automaticLuma->terrainRelief->displacedReceivers){
+                if(!gpu->prepareCheckedMacroReceivers(selectedView,material,presentation,
+                                                     terrainGrain,!mask->transition.empty()))return fallback();
+                checkedMacro=terrainGrain;
+            }
         }
         if(!scope.automaticLuma->publish(*gpu,selectedView,*mask,presentation,
                 scope.receiverPost,scope.lumaOccluderRevision,mask,material,terrainGrain))
@@ -344,7 +351,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
             {origin.x,origin.y,origin.z},mainPassFormat,true,{0.28f,0.36f,0.19f},material,feedback,*receivers,scope.auxiliary,
             scope.opaqueSunAndStaticTemporalOnly?scope.receiverPost:nullptr,coverageVersion,mask->tileSpanCm,
             scope.opaqueSunAndLocalLightsOnly,scope.opaqueSunAndLocalLightsOnly?scope.receiverPost:nullptr,
-            scope.opaqueSunAndLumaReceiversOnly?scope.receiverPost:nullptr,scope.lumaOccluderRevision))
+            scope.opaqueSunAndLumaReceiversOnly?scope.receiverPost:nullptr,scope.lumaOccluderRevision,checkedMacro))
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision,scope.certifiedSurfaceGroup,includeGrass);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;

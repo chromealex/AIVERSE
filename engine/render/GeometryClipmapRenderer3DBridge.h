@@ -145,7 +145,8 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
         GeometryClipmapAuxiliaryPasses auxiliary={},const PostProcess* temporalPost=nullptr,
         uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0,
         bool localLighting=false,const PostProcess* localLightingPost=nullptr,
-        const PostProcess* checkedReceiverPost=nullptr,uint64_t checkedReceiverGeometryRevision=0) {
+        const PostProcess* checkedReceiverPost=nullptr,uint64_t checkedReceiverGeometryRevision=0,
+        const GeometryClipmapMacroGrainLease& checkedMacro={}) {
     if(!owner||!mask||!owner->ownsMasked(view,*mask)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -156,15 +157,31 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     // caller to suppress fallback tiles. A rejected upload keeps fallback.
     if(!owner->prepareMasked(view,mask))return false;
     if(view->displacement&&!material)return false;
-    if(bool(checkedReceiverPost)!=bool(checkedReceiverGeometryRevision))return false;
+    if(bool(checkedReceiverPost)!=bool(checkedReceiverGeometryRevision)||(checkedMacro&&!checkedReceiverPost))return false;
     if(checkedReceiverPost){
         if(receiverMask!=kGeometryClipmapReceivers||auxiliary.any()||temporalPost||localLighting||localLightingPost||
            !owner->prepareCheckedReceivers(view,material,origin,!mask->transition.empty()))return false;
+        if(checkedMacro){
+            const auto cameraView=renderer.camera().view();
+            const auto toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
+            if(checkedMacro->projection!=vp||checkedMacro->orthographic!=renderer.camera().ortho||
+               checkedMacro->towardCamera.x!=toward.x||checkedMacro->towardCamera.y!=toward.y||
+               checkedMacro->towardCamera.z!=toward.z||
+               !owner->prepareCheckedMacroReceivers(view,material,origin,checkedMacro,!mask->transition.empty()))return false;
+        }
         const auto plan=checkedReceiverPost->planCheckedSurfaceReceivers(checkedReceiverGeometryRevision);
-        const auto makePass=[owner,view,mask,&renderer,origin,colour,material](GeometryClipmapGpuPass pass){
-            return [owner,view,mask,&renderer,origin,colour,material,pass](gfx::Device& d){
-                return owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
-                    pass,colour,material,[&renderer]{renderer.bindCustomSunFrame();});
+        const auto makePass=[owner,view,mask,&renderer,origin,colour,material,checkedMacro](GeometryClipmapGpuPass pass){
+            return [owner,view,mask,&renderer,origin,colour,material,checkedMacro,pass](gfx::Device& d){
+                const auto current=geometryClipmapMatrix(renderer.viewProj());
+                if(checkedMacro){
+                    const auto cameraView=renderer.camera().view();
+                    const auto toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
+                    if(current!=checkedMacro->projection||checkedMacro->orthographic!=renderer.camera().ortho||
+                       checkedMacro->towardCamera.x!=toward.x||checkedMacro->towardCamera.y!=toward.y||
+                       checkedMacro->towardCamera.z!=toward.z)return false;
+                }
+                return owner->drawMasked(d,view,*mask,current,origin,
+                    pass,colour,material,[&renderer]{renderer.bindCustomSunFrame();},nullptr,{},checkedMacro);
             };
         };
         if(!renderer.drawCheckedSurfaceReceivers(checkedReceiverPost,plan,

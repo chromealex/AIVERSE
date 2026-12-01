@@ -250,7 +250,7 @@ void run(gfx::Device& dev,bool gpuRoute){
     uint64_t revision=2;
     const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
             bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={},bool relief=false,
-            uint8_t terrainMacro=0,bool refuseTerrainReceipt=false){
+            uint8_t terrainMacro=0,bool refuseTerrainReceipt=false,bool displacedReceivers=false){
         dev.beginFrame(kWidth,kHeight);post.pollGpu();
         const uint64_t token=100+revision,observer=1+viewIndex;
         downstream.setViewId(observer);post.beginView(token);
@@ -282,6 +282,9 @@ void run(gfx::Device& dev,bool gpuRoute){
         }
         const auto beforeBakes=clip->stats().bakedMorphUploads;
         const auto beforeBakedDraws=clip->stats().bakedMorphDraws;
+        const auto beforeMacroColour=clip->stats().macroReceiverColourDraws;
+        const auto beforeMacroMaterial=clip->stats().macroMaterialReceiverDraws;
+        const auto beforeMacroSurface=clip->stats().macroSurfaceReceiverDraws;
         embeddedComplete=complete;ownerCurrent=true;ownerCalls=tailCalls=buildingCalls=0;
         size_t authoredTerrain=0,dynamicDraws=0,shellDraws=0,grassDraws=0;
         auto previous=renderer.exchangeModelPacketTap([&](const ModelDraw& d){
@@ -299,7 +302,7 @@ void run(gfx::Device& dev,bool gpuRoute){
         embedded.buildings=embedded.grass=true;
         embedded.alphaVisibility=embedded.macroReliefVisibility=relief;
         if(terrainMacro)embedded.terrainRelief=GeometryClipmapTerrainReliefOptions{
-            refuseTerrainReceipt?nullptr:terrainMacroAssets->rayBlend};
+            refuseTerrainReceipt?nullptr:terrainMacroAssets->rayBlend,displacedReceivers};
         auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
             owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
             post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded);
@@ -323,6 +326,11 @@ void run(gfx::Device& dev,bool gpuRoute){
                 result.casterStats.reliefSources==1&&result.casterStats.reliefHeightBytes==4);
             renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
             CHECK(post.stats().checkedReceiversRequested&&post.stats().checkedReceiversComplete);
+            const auto colourDraws=clip->stats().macroReceiverColourDraws-beforeMacroColour;
+            const auto materialDraws=clip->stats().macroMaterialReceiverDraws-beforeMacroMaterial;
+            const auto surfaceDraws=clip->stats().macroSurfaceReceiverDraws-beforeMacroSurface;
+            CHECK(colourDraws==materialDraws&&colourDraws==surfaceDraws&&
+                  (colourDraws>0)==displacedReceivers);
             CHECK((clip->stats().bakedMorphDraws>beforeBakedDraws)==bool(bakeBudget));
             if(gpuRoute)CHECK(post.stats().gpuCasterCompositionEncoded&&post.stats().submission.gpuCasterStatusReadbackQueued);
             else CHECK(post.stats().composited);
@@ -385,7 +393,10 @@ void run(gfx::Device& dev,bool gpuRoute){
     frame(0,true,false,8192,false,false,true,{},true,3,true); // missing actual terrain receipt
     frame(0,true,false,8192,true,true,false,{},true); // ALR3 -> ALR2 recovery
     dynamic->materials[0]=originalMaterial;dynamic->markMaterialChanged();
-    frame(0,true,false,8192,true,true,false,{},false,3); // terrain only, opaque model rows
+    frame(0,true,false,8192,true,true,false,{},false,3); // ray-only, opaque model rows
+    frame(0,true,false,8192,true,true,false,{},false,2,false,true); // displaced MACRO2 group
+    frame(0,true,false,8192,true,true,false,{},false,3,false,true); // displaced MACRO3 group
+    frame(0,true,false,8192,false,false,true,{},false,3,true,true); // missing exact source
     frame(0,true,false,8192,true,true); // ALR3 -> ordinary recovery
 
     // The same live GeometryScene selector is shared by every subsequent view.
