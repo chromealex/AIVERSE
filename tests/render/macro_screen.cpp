@@ -334,36 +334,46 @@ int main(){
         assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
         const auto first=samples.front();
         const uint32_t site=first.sites[0];
-        assert(selectTileCompositeColor(q,first,base,rate,site));
-        assert(!selectTileCompositeColor(q,first,base,rate,site+1));
+        assert(selectTileCompositeColor(q,first,base,rate,site,.75f));
+        assert(!selectTileCompositeColor(q,first,base,rate,site+1,.75f));
+        // Replay provenance alone must not replace a real native blocker.
+        assert(!selectTileCompositeColor(q,first,base,rate,site,.5f));
+        assert(!selectTileCompositeColor(q,first,base,rate,site,1.f));
+        assert(!selectTileCompositeColor(q,first,base,rate,site,std::numeric_limits<float>::quiet_NaN()));
+        float ulp=.75f;
+        for(uint32_t step=0;step<nativeTileDepthMaxUlps;++step)ulp=std::nextafter(ulp,1.f);
+        assert(selectTileCompositeColor(q,first,base,rate,site,ulp));
+        ulp=std::nextafter(ulp,1.f);
+        assert(!selectTileCompositeColor(q,first,base,rate,site,ulp));
+        assert(matchesNativeTileDepth(-0.f,0.f)&&!matchesNativeTileDepth(1.f,1.f));
         auto native=base;native.metadata[3]=1.f;
-        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        assert(!selectTileCompositeColor(q,first,native,rate,site,.75f));
         native=base;native.metadata[2]+=1.f;
-        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        assert(!selectTileCompositeColor(q,first,native,rate,site,.75f));
         native=base;native.metadata[1]=.5f;
-        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        assert(!selectTileCompositeColor(q,first,native,rate,site,.75f));
         native=base;native.metadata[0]=std::numeric_limits<float>::quiet_NaN();
-        assert(!selectTileCompositeColor(q,first,native,rate,site));
+        assert(!selectTileCompositeColor(q,first,native,rate,site,.75f));
         auto rejected=q;rejected.masks[0]=0;
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         rejected=q;rejected.masks[2]&=~pixelResolveUniformOwner;
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         rejected=q;rejected.masks[1]&=~1u;
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         rejected=q;rejected.color[1]=std::numeric_limits<float>::infinity();
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         rejected=q;rejected.masks[2]&=~pixelResolveComplete;
-        assert(!selectTileCompositeColor(rejected,first,base,rate,site));
+        assert(!selectTileCompositeColor(rejected,first,base,rate,site,.75f));
         // Partial candidate coverage on one owner is legal; native depth
         // is not synthesized from this mixed-depth colour.
         samples.back().depths[3]=0.f;
         assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
         assert((q.masks[2]&pixelResolveUniformDepth)==0);
-        assert(selectTileCompositeColor(q,first,base,rate,site));
+        assert(selectTileCompositeColor(q,first,base,rate,site,.75f));
         // A different frontmost owner at a subsample rejects composition.
         samples.back().owners[0]^=1u;
         assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
-        assert(!selectTileCompositeColor(q,first,base,rate,site));
+        assert(!selectTileCompositeColor(q,first,base,rate,site,.75f));
     }
     return 0;
 }
