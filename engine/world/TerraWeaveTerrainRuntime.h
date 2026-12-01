@@ -528,8 +528,13 @@ private:
                            d.bounds.maxZ==region.bounds.maxZ;
                 });
             if(same==retiredDirty_.end())retiredDirty_.push_back(region);
-            else {same->sourceRevision=std::max(same->sourceRevision,region.sourceRevision);
-                  same->surfaceEpoch=std::max(same->surfaceEpoch,region.surfaceEpoch);}
+            else if(region.surfaceEpoch>same->surfaceEpoch){
+                // A new derived epoch may be a rollback to older soil.
+                // Keep the actual pair instead of mixing two timelines.
+                same->sourceRevision=region.sourceRevision;
+                same->surfaceEpoch=region.surfaceEpoch;
+            }else if(region.surfaceEpoch==same->surfaceEpoch)
+                same->sourceRevision=std::max(same->sourceRevision,region.sourceRevision);
         }
     }
     void schedule(const EarthworkChange& change){
