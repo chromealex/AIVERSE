@@ -212,6 +212,7 @@ struct Bench {
             }
             if(cut){
                 reviewFly.reset(reviewCameras[reviewIndex]);reviewCamera=reviewFly.camera();
+                macroShadowAnchored=false;
                 screen.reset();post.resetMotionHistory();speedChanged=true;
             }
             if(speedChanged)
@@ -372,6 +373,7 @@ struct Bench {
     std::vector<Camera> cameras,reviewCameras;
     Camera reviewCamera{};size_t reviewIndex=0;
     MacroFlyCamera reviewFly; Clock::time_point lastReview{};
+    float macroShadowRadius=0.f; float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
     gfx::PassDesc output;
@@ -729,6 +731,12 @@ struct Bench {
             if(!renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),SceneAssets::vector3(gi["sun"],{}),SceneAssets::vector3(gi["sky"],{})))throw std::runtime_error("invalid probeGI radiance");
             if(report.getBool("probeEnvironmentPrecombined",false))renderer.lights.setStaticRadiance(SceneAssets::vector3(gi["points"],{1,1,1}),{1,1,1},{});
             renderer.setShadowBounds(model->boundsMin,model->boundsMax);
+            if(config.has("macroShadowRadius")){
+                const auto radius=config["macroShadowRadius"].toDouble(-1);
+                if(!config.has("macroMode")||!std::isfinite(radius)||radius<.5||radius>20.)
+                    throw std::runtime_error("macroShadowRadius requires a MACRO recipe and .5..20 metres");
+                macroShadowRadius=float(radius);
+            }
             renderer.lighting.sunDir=v3(view.has("sunDirection")?view["sunDirection"]:config["sunDirection"]);   // direct sun may differ from explicit indirect settings
             renderer.lighting.sunColor=v3(view["sunColor"]);
             renderer.lighting.sunIntensity=float(view["sunIntensity"].toDouble());
@@ -1066,7 +1074,7 @@ struct Bench {
                   timing.request(d,timingSubscriber,thisTag);
             gpuSupported&=timed;
         }
-        if(frame==0&&view<int(cameras.size())){screen.reset();if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(cameras[size_t(ci)].eye());}
+        if(frame==0&&view<int(cameras.size())){screen.reset();macroShadowAnchored=false;if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(cameras[size_t(ci)].eye());}
         if(options.previewSeconds>0&&frame==options.warmup&&view<int(cameras.size()))previewStart=Clock::now();
         const double previewTime=!options.videoDir.empty()?std::clamp(std::max(0,frame-options.warmup)/double(options.videoFps),0.0,double(options.previewSeconds)):
             previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
@@ -1097,6 +1105,20 @@ struct Bench {
         }
         post.setPhysicalSkyTime(options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?previewTime+options.tourStart:double(frame)/60.0);
         renderer.setLodDiagnosticsEnabled(true);
+        // Keep the 4096 map concentrated around the actual inspection zone.
+        // Do not spend its texels on the entire distant landscape. Hysteresis
+        // avoids reprojecting stationary/millimetre camera motion every frame.
+        if(macroShadowRadius>0.f){
+            const auto eye=camera.eye();const float r=macroShadowRadius;
+            if(!macroShadowAnchored||std::abs(eye.x-macroShadowAnchor.x)>r*.45f||
+                std::abs(eye.z-macroShadowAnchor.z)>r*.45f){
+                const float step=r*.25f;
+                macroShadowAnchor={std::round(eye.x/step)*step,0,std::round(eye.z/step)*step};
+                macroShadowAnchored=true;
+            }
+            renderer.setShadowBounds({macroShadowAnchor.x-r,model->boundsMin.y-.2f,macroShadowAnchor.z-r},
+                {macroShadowAnchor.x+r,model->boundsMax.y+.2f,macroShadowAnchor.z+r});
+        }
         water.configure(config);
         water.prepare(d,camera.eye());
         const float waterDelta=options.previewSeconds>0&&previousWaterPreviewTime>=0
