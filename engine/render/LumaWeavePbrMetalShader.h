@@ -57,14 +57,18 @@
     "    return cosineRadiance*(diffuse+specular);\n" \
     "}\n" \
     "\n" \
-    "static bool lumaShadowVisible(LumaLight light,float3 world,float3 N,thread uint& rng,\n" \
-    "                              device const Tri* triangles,device const Node* nodes,uint nodeCount) {\n" \
+    "static bool lumaShadowVisibleAt(float3 target,float3 world,float3 N,\n" \
+    "                                device const Tri* triangles,device const Node* nodes,uint nodeCount) {\n" \
     "    const float3 origin=world+N*.02f;\n" \
-    "    const float3 ray=lumaShadowTarget(light,origin,rng)-origin;\n" \
+    "    const float3 ray=target-origin;\n" \
     "    const float distance=length(ray);\n" \
     "    if(distance<=.05f)return true;\n" \
     "    const float limit=distance-.03f;\n" \
     "    return !(traceBvh(origin,ray/distance,limit,triangles,nodes,nodeCount).distance<limit);\n" \
+    "}\n" \
+    "static bool lumaShadowVisible(LumaLight light,float3 world,float3 N,thread uint& rng,\n" \
+    "                              device const Tri* triangles,device const Node* nodes,uint nodeCount) {\n" \
+    "    return lumaShadowVisibleAt(lumaShadowTarget(light,world+N*.02f,rng),world,N,triangles,nodes,nodeCount);\n" \
     "}\n" \
     "kernel void cs_main(\n" \
     "    uint i [[thread_position_in_grid]],\n" \
@@ -134,6 +138,9 @@
     "        if(!shadowRng)shadowRng=1u;\n" \
     "        const float eyeDistance=sqrt(v2);\n" \
     "        if(shadowMode==1u) {\n" \
+    "            // Stratified area-light points: the 4x4 blocks the full-resolution filter averages take 16\n" \
+    "            // consecutive R2 points (new ones each frame), so the average is an even 16-point estimate.\n" \
+    "            const uint stratum=(outPixel.x&3u)+4u*(outPixel.y&3u)+16u*(p.control.y&255u);\n" \
     "            float lit=0.0f,total=0.0f;\n" \
     "            for(uint j=0;j<count;++j) {\n" \
     "                const uint id=full?j:candidates[entry.first+j];\n" \
@@ -143,7 +150,8 @@
     "                const float w=importance(lumaPbrReflected(light,world,N,V,base,metallic,rough),1.0f);\n" \
     "                if(!(w>0.0f))continue;\n" \
     "                total+=w;\n" \
-    "                if(lumaShadowVisible(light,world,N,shadowRng,triangles,nodes,p.control.x))lit+=w;\n" \
+    "                const float3 u=fract(lumaR2(stratum)+lumaR2(id*7u+3u));\n" \
+    "                if(lumaShadowVisibleAt(lumaShadowTargetU(light,world+N*.02f,u),world,N,triangles,nodes,p.control.x))lit+=w;\n" \
     "            }\n" \
     "            output.write(float4(total>0.0f?lit/total:-1.0f,eyeDistance,0,0),outPixel);\n" \
     "            return;\n" \

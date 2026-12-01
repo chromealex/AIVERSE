@@ -120,6 +120,18 @@ vec3 lumaShadowTarget(LumaLight l,vec3 receiver,inout uint rng) {
     }
     return c;
 }
+// Same target from three given uniforms (stratified sampling), and R2 low-discrepancy points.
+vec3 lumaShadowTargetU(LumaLight l,vec3 receiver,vec3 u) {
+    vec3 c=lumaLightPoint(l,receiver);
+    if(l.identity.z==3u)c=l.positionRadius.xyz+l.directionCone.xyz*((u.x*2.0-1.0)*l.directionCone.w);
+    float sr=lumaSourceRadius(l);
+    if(sr>0.0) {
+        float z=u.y*2.0-1.0,a=u.z*6.283185307,r=sqrt(max(0.0,1.0-z*z))*sr;
+        c+=vec3(r*cos(a),z*sr,r*sin(a));
+    }
+    return c;
+}
+vec3 lumaR2(uint n){return fract(vec3(0.5)+vec3(0.8191725134,0.6710436067,0.5497004779)*float(n));}
 bool hitsBox(vec3 o,vec3 d,float radius,Node node) {
     float entry=0.0,exit=radius;
     for(int axis=0;axis<3;++axis) {
@@ -218,13 +230,16 @@ float lumaShadowRatio(ivec2 pixel,float dist) {
     }
     return weight>0.05?sum/weight:-1.0;
 }
-bool lumaShadowVisible(LumaLight l,vec3 world,vec3 normal,inout uint rng) {
+bool lumaShadowVisibleAt(vec3 target,vec3 world,vec3 normal) {
     vec3 start=world+normal*0.02;
-    vec3 ray=lumaShadowTarget(l,start,rng)-start;
+    vec3 ray=target-start;
     float distance=length(ray);
     if(distance<=0.05)return true;
     float limit=distance-0.03;
     return !(traceDistance(start,ray/distance,limit,p.control.x)<limit);
+}
+bool lumaShadowVisible(LumaLight l,vec3 world,vec3 normal,inout uint rng) {
+    return lumaShadowVisibleAt(lumaShadowTarget(l,world+normal*0.02,rng),world,normal);
 }
 #if defined(LUMAWEAVE_PBR)
 layout(set=0,binding=5) uniform sampler2D surfaceMaterial;
@@ -306,6 +321,8 @@ void main() {
         if(shadowRng==0u)shadowRng=1u;
         float eyeDistance=length(p.eye.xyz-world);
         if(shadowMode==1u) {
+            // Stratified area-light points (16 consecutive R2 points per 4x4 blocks, new each frame).
+            uint stratum=uint(outPixel.x&3)+4u*uint(outPixel.y&3)+16u*(p.control.y&255u);
             float lit=0.0,total=0.0;
             for(uint j=0u;j<count;++j) {
                 uint id=full?j:candidate(first+j);
@@ -315,7 +332,8 @@ void main() {
                 float w=importance(LUMA_RADIANCE(l),1.0);
                 if(!(w>0.0))continue;
                 total+=w;
-                if(lumaShadowVisible(l,world,normal,shadowRng))lit+=w;
+                vec3 u=fract(lumaR2(stratum)+lumaR2(id*7u+3u));
+                if(lumaShadowVisibleAt(lumaShadowTargetU(l,world+normal*0.02,u),world,normal))lit+=w;
             }
             imageStore(outputImage,outPixel,vec4(total>0.0?lit/total:-1.0,eyeDistance,0.0,0.0));
             return;

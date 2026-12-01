@@ -78,4 +78,19 @@
     "        c+=float3(r*cos(a),z*sr,r*sin(a));\n" \
     "    }\n" \
     "    return c;\n" \
+    "}\n" \
+    "// Same target from three given uniforms (stratified sampling, e.g. the R2 sequence below).\n" \
+    "static float3 lumaShadowTargetU(LumaLight l,float3 receiver,float3 u) {\n" \
+    "    float3 c=lumaLightPoint(l,receiver);\n" \
+    "    if(l.identity.z==3u)c=l.positionRadius.xyz+l.directionCone.xyz*((u.x*2.0f-1.0f)*l.directionCone.w);\n" \
+    "    const float sr=lumaSourceRadius(l);\n" \
+    "    if(sr>0.0f) {\n" \
+    "        const float z=u.y*2.0f-1.0f,a=u.z*6.283185307f,r=sqrt(max(0.0f,1.0f-z*z))*sr;\n" \
+    "        c+=float3(r*cos(a),z*sr,r*sin(a));\n" \
+    "    }\n" \
+    "    return c;\n" \
+    "}\n" \
+    "// R2 low-discrepancy points (Roberts): consecutive indices fill the unit cube evenly.\n" \
+    "static float3 lumaR2(uint n) {\n" \
+    "    return fract(float3(.5f)+float3(.8191725134f,.6710436067f,.5497004779f)*float(n));\n" \
     "}\n"
