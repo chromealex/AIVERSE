@@ -3,6 +3,7 @@
 #endif
 #include "engine/render/MacroScreenDemand.h"
 #include "engine/render/MacroTileComposition.h"
+#include "engine/render/MacroTileFeather.h"
 #include "engine/render/MacroRasterSampling.h"
 #include <array>
 #include <limits>
@@ -425,5 +426,24 @@ int main(){
         assert(resolveScreenTilePixelAt(grid,t,0,samples,q));
         assert(!selectTileCompositeColor(q,first,base,rate,site,.75f));
     }
+    // No refinement at internal tile boundaries; true viewport edges
+    // do not fade. Clipped tiles remain well-defined even at one pixel.
+    for(uint32_t radius=1;radius<=maxTileFeatherPixels;++radius){
+        assert(tileFeatherWeight(96,96,32,32,32,32,16*32,radius)==0.f);
+        assert(tileFeatherWeight(96,96,32,32,32,32,16*32+31,radius)==0.f);
+        assert(tileFeatherWeight(96,96,32,32,32,32,16*32+radius,radius)==1.f);
+        assert(tileFeatherWeight(32,32,0,0,32,32,0,radius)==1.f);
+        assert(tileFeatherWeight(65,67,64,64,1,3,2,radius)==0.f);
+        float prev=0.f;
+        for(uint32_t d=0;d<=radius;++d){
+            const float a=tileFeatherWeight(96,96,32,32,32,32,16*32+d,radius);
+            assert(a>=prev&&a>=0.f&&a<=1.f);prev=a;
+        }
+    }
+    assert(tileFeatherWeight(96,96,32,32,32,32,16*32+2,4)==.5f);
+    assert(tileFeatherWeight(96,96,32,32,32,32,0,0)==1.f);
+    assert(tileFeatherWeight(96,96,32,32,32,32,1024,4)==0.f);
+    assert(tileFeatherWeight(96,96,32,32,32,32,0,9)==0.f);
+    assert(tileFeatherWeight(96,96,95,95,32,32,0,4)==0.f);
     return 0;
 }
