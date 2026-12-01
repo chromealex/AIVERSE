@@ -304,12 +304,12 @@ int main() {
         {
             using namespace aiverse::fx;
             using namespace aiverse::render;
-            auto moving=appearance;moving.color={1,1,1};moving.radius=.40f;
+            auto moving=appearance;moving.color={1,1,1};moving.radius=.37f;
             moving.shape=SpectraFxGpuBillboardRenderer::Shape::Snowflake;
             moving.crystalThicknessRatio=.12f;moving.crystalVariation=.9f;
             moving.crystalTumbleTurns=2.5f;moving.crystalSeed=42;
             moving.crystalEdgeAA=true;
-            auto left=seed(-.45f),right=seed(.45f);
+            auto left=seed(-.55f),right=seed(.55f);
             left.lifetime=right.lifetime=1.f;left.position.z=.42f;right.position.z=.58f;
             const std::vector<SpectraFxGpuSeed> seeds{left,right};
             SpectraFxGpuEvolution gpu,twin;
