@@ -634,6 +634,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroTileDemandCollector_.clear(); // never carry another view's demands
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
+    macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
@@ -687,6 +688,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     macroTileDemandCollector_.clear();
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
+    macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
     modelStats_={};geometryStats_={};
@@ -2413,13 +2415,16 @@ bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
        !dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
     const auto backend=dev_->info().backend;
     if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
-    return setMacroOpaqueTilePass(sampleBudget,maxJobs,[this](gfx::Device&,const MacroOpaqueTileContext& ctx){
+    macroLocalTilesRequested_=setMacroOpaqueTilePass(sampleBudget,maxJobs,[this](gfx::Device&,const MacroOpaqueTileContext& ctx){
         runMacroLocalTiles(ctx);
     },macro::ScreenTileOrder::CentreFirst);
+    return macroLocalTilesRequested_;
 }
 
 void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
     macroLocalTileStats_.planned=uint32_t(ctx.plan.tiles.size());
+    macroLocalTileStats_.retainedTiles=ctx.plan.retainedTiles;
+    macroLocalTileStats_.deferredPromotions=ctx.plan.deferredPromotions;
     uint64_t drawCost=0;
     if(!dev_||ctx.viewEpoch!=macroTileActiveViewEpoch_||
        dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
@@ -2458,6 +2463,7 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
             });
         if(!ok){++macroLocalTileStats_.failed;break;}
         ++macroLocalTileStats_.encoded;
+        if(ctx.schedulingHistory)ctx.schedulingHistory->encoded(tile);
     }
     macroLocalTileStats_.drawAttempts=65536-draws.remainingDraws;
 }
@@ -2704,19 +2710,33 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const uint64_t macroBudget=std::exchange(macroOpaqueTileSampleBudget_,0);
     const uint32_t macroJobs=std::exchange(macroOpaqueTileMaxJobs_,0);
     const auto macroOrder=std::exchange(macroOpaqueTileOrder_,macro::ScreenTileOrder::Scanline);
+    const bool automaticMacro=std::exchange(macroLocalTilesRequested_,false);
     if(macroCommandsComplete&&macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
        post_->macroTileCompositionTarget()==mainPass.colorTarget){
         macro::ScreenTilePlan plan;
         const uint64_t fence=dev_->gpuSubmissionFence();
-        if(fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,macroJobs,plan,macroOrder)&&
+        // The post owner supplies a separate history for each stable view.
+        // Begin even for a zero-capacity plan: failed/absent work must not
+        // seed the next frame. CPU serial only controls scheduling history.
+        auto* history=automaticMacro?post_->macroTileHistory():nullptr;
+        if(history)history->begin(dev_->frameSerial(),uint32_t(sw),uint32_t(sh));
+        struct FinishMacroHistory {
+            macro::ScreenTileHistory* history;
+            ~FinishMacroHistory(){if(history)history->finish();}
+        } finishMacroHistory{history};
+        const uint32_t jobs=automaticMacro?
+            std::min(macroJobs,macroTileScratch_.availableStableJobs(*dev_)):macroJobs;
+        if(automaticMacro)macroLocalTileStats_.submissionJobLimit=jobs;
+        const auto preferences=history?history->preferences():std::span<const macro::ScreenTilePreference>{};
+        if(fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,jobs,plan,macroOrder,preferences)&&
            plan.width==uint32_t(sw)&&plan.height==uint32_t(sh)&&!plan.tiles.empty()){
             static std::atomic<uint64_t> nextMacroViewEpoch{1};
             const uint64_t epoch=nextMacroViewEpoch.fetch_add(1,std::memory_order_relaxed);
             if(epoch){
                 const MacroOpaqueTileContext context{fence,epoch,mainPass.colorTarget,mainPass.depthTarget,
                     viewProj_,clipDepthZeroToOne(),plan,macroSelectedCommands_.commands(),
-                    {mainPass.clearColor[0],mainPass.clearColor[1],mainPass.clearColor[2],mainPass.clearColor[3]}};
+                    {mainPass.clearColor[0],mainPass.clearColor[1],mainPass.clearColor[2],mainPass.clearColor[3]},history};
                 dev_->endPass();
                 {
                     macroTileActiveViewEpoch_=epoch;
