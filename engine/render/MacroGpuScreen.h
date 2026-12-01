@@ -109,6 +109,7 @@ struct GpuNativeTileTarget {
     bool rowZeroTop=true;
     bool nativeMetadataTileLocal=false;
     bool nativeMetadataRowZeroTop=true; // used only for cropped metadata
+    gfx::TextureHandle sceneDepth{}; // actual full-view native depth; mandatory, read-only
 };
 struct GpuTileCaptureSubmission {
     TileCaptureKey key{};
