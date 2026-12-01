@@ -206,7 +206,11 @@ float lumaReliefComposite(LumaReliefDesc d,
 float lumaReliefDistance(uint triangle,
         float u,float v,float baseHit,float limit,vec2 cone,vec3 e1,vec3 e2,vec3 direction){
     uvec4 header=nodes[alphaHeaderNode()].meta;
+#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)
+    if(header.x!=0x414c5233u||triangle>=header.y)return baseHit;
+#else
     if(header.x!=0x414c5232u||triangle>=header.y)return baseHit;
+#endif
     uint at=triangle*12u;
     if(!lumaReliefRange(at,12u,header.w)||alphaWord(at)!=0xfffffffdu)return baseHit;
     LumaReliefDesc d;

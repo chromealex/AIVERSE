@@ -9,6 +9,7 @@
 // through control.w (1 = zero-to-one NDC depth, 0 = GL -1..1).
 #pragma once
 #include "GiGpuBvhVulkanReliefShader.h"
+#include "GiGpuBvhVulkanTerrainShader.h"
 
 namespace aiverse::render::luma_vk {
 
@@ -252,6 +253,9 @@ bool alphaAccept(uint triangle,float u,float v,float hit,float limit,vec2 cone,
     uint at=triangle*12u;
     uint image=alphaWord(at);
     if(image==0xffffffffu||image==0xfffffffeu)return true;
+#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)
+    if(image==0xfffffffcu)return true;
+#endif
 #if defined(LUMAWEAVE_RELIEF_VISIBILITY)
     if(image==0xfffffffdu)return true;
 #endif
@@ -282,6 +286,9 @@ float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount
                     ) {
     float best=limit;
     if(nodeCount==0u)return best;
+#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)
+    if(nodeCount!=p.control.x||!lumaTerrainPacketValid())return best;
+#endif
 #if defined(LUMAWEAVE_ALPHA_VISIBILITY)
     float padding=nodes[alphaHeaderNode()].lo.x;
 #else
@@ -296,6 +303,12 @@ float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount
         if(!hitsBox(origin,direction,best+padding,node))continue;
         uint count=node.meta.w;
         if(count!=0u) {
+#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)
+            // Bound even the GPU-authored leaf range before indexing the
+            // triangle SSBO or the relative coverage directory.
+            uint total=nodes[alphaHeaderNode()].meta.y;
+            if(node.meta.z>total||count>total-node.meta.z)continue;
+#endif
             for(uint j=node.meta.z;j<node.meta.z+count;++j) {
                 Tri t=triangles[j];
                 vec3 e1=t.b.xyz-t.a.xyz,e2=t.c.xyz-t.a.xyz;
@@ -313,6 +326,11 @@ float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount
                 if(hit>0.001 && hit<best+padding){
 #if defined(LUMAWEAVE_ALPHA_VISIBILITY)
                     if(!alphaAccept(j,u,v,hit,limit,cone,e1,e2,direction))continue;
+#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)
+                    if(alphaWord(j*12u)==0xfffffffcu)
+                        hit=lumaTerrainDistance(j,u,v,hit,limit,cone,t.a.xyz,e1,e2,direction);
+                    else
+#endif
 #if defined(LUMAWEAVE_RELIEF_VISIBILITY)
                     if(alphaWord(j*12u)==0xfffffffdu)
                         hit=lumaReliefDistance(j,u,v,hit,limit,cone,e1,e2,direction);
@@ -335,7 +353,8 @@ float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount
 }
 )GLSL"
 #define AIVERSE_GLSL_LUMA_VK_RAYQUERY \
-    AIVERSE_GLSL_LUMA_VK_RAYQUERY_PREFIX AIVERSE_GLSL_GI_BVH_RELIEF AIVERSE_GLSL_LUMA_VK_RAYQUERY_SUFFIX
+    AIVERSE_GLSL_LUMA_VK_RAYQUERY_PREFIX AIVERSE_GLSL_GI_BVH_RELIEF \
+    AIVERSE_GLSL_GI_BVH_TERRAIN AIVERSE_GLSL_LUMA_VK_RAYQUERY_SUFFIX
 
 #define AIVERSE_GLSL_LUMA_VK_CLUSTERS R"GLSL(
 // Cluster lookup: count of candidates and whether all lights apply.
@@ -416,7 +435,9 @@ void main() {
     }
 #endif
 #if defined(LUMAWEAVE_ALPHA_VISIBILITY)
-#if defined(LUMAWEAVE_RELIEF_VISIBILITY)
+#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)
+    if(!lumaTerrainPacketValid()){
+#elif defined(LUMAWEAVE_RELIEF_VISIBILITY)
     if(!lumaReliefHeaderValid()){
 #else
     if(p.control.x==0u||alphaHeaderNode()>=uint(nodes.length())||
@@ -556,6 +577,13 @@ inline constexpr const char* kDirectPbrRelief = "#define LUMAWEAVE_PBR 1\n#defin
     AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrReliefStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
+    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+
+// Distinct staged ALR3 consumers. The status variant keeps the existing
+// mirrored status service node and four production SSBO bindings.
+inline constexpr const char* kDirectPbrTerrainRelief = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n"
+    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+inline constexpr const char* kDirectPbrTerrainReliefStatus = "#define LUMAWEAVE_GPU_CASTER_STATUS 1\n#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n"
     AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 // Spatial edge-aware 3x3 + temporal reprojected history (Metal LumaWeaveDenoise).

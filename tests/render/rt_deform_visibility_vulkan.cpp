@@ -26,6 +26,10 @@ int main(int argc,char** argv){
     AIVERSE_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
     AIVERSE_TEST_CHECK(gfx::vk::compileComputeProgram(luma_vk::kDirectPbrReliefStatus,spirv,error));
     AIVERSE_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
+    for(const char* source:{luma_vk::kDirectPbrTerrainRelief,luma_vk::kDirectPbrTerrainReliefStatus}){
+        AIVERSE_TEST_CHECK(gfx::vk::compileComputeProgram(source,spirv,error));
+        AIVERSE_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
+    }
     std::cout<<"[rt-deform-visibility-vulkan] GLSL compile PASS\n";
     if(compileOnly)return 0;
     auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);

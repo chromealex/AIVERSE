@@ -2655,3 +2655,10 @@ Keep ALR3 separate from existing ALPH/ALR2 uploaders until matching Metal/Vulkan
 Stage 6c7k12h3: staged Metal ALR3 terrain MACRO2/MACRO3 ray consumer, shared ALR2 height and bounded interval solver, direct contrast/detile and world-split anchored grain union; separate PBR/status permutations and native ray fixture, no live uploader admission.
 
 Use the separate ALR3 Metal variant, not ALPH/ALR2; preserve the same bounded height/search kernels, control/detile/contrast sampling and split world grain hash. Keep the existing logical node count and status gate; no new GPU resources. Invalid/unsupported terrain retains base, incomplete grain retains complete substrate. Native ray fixture authored, not executed. Vulkan and live checked publication pending; build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12h4 — Vulkan ALR3 terrain ray consumer
+
+Stage 6c7k12h4: staged Vulkan GLSL ALR3 terrain MACRO2/MACRO3 ray consumer, same retained control/phase/height/contrast and world-split grain union as Metal; physical SSBO/status admission and shared native fixture; live uploader/host not yet enabled.
+
+Keep the same ALR3 wire format and exact Metal/GLSL field policy; use existing normalized repeat mip decoder and bounded interval solver. Validate actual SSBO extent and exact refit status before ray access, with header after the Vulkan service node. Preserve split grain identities and incomplete-search base/substrate behavior. Shared native fixture and Vulkan compile-only acceptance authored, not executed; no live ALR3 owner, production activation or receiver parity. Build/CTest/catalog/native GPU NOT RUN.

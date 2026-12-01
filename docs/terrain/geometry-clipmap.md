@@ -2133,3 +2133,10 @@ ALR3 extends the existing relative-word tail with one shared terrain descriptor,
 Stage 6c7k12h3: staged Metal ALR3 terrain MACRO2/MACRO3 ray consumer, shared ALR2 height and bounded interval solver, direct contrast/detile and world-split anchored grain union; separate PBR/status permutations and native ray fixture, no live uploader admission.
 
 The shared BVH source interprets terrain rows only in the distinct ALR3 variant, alongside existing model coverage. Pure charts reuse the existing bounded bilinear cell solver; combined fields reuse the exact bounded interval shader state machine with actual detile and normalized contrast mips. MACRO3 uses split world cell keys and capped standalone/anchored union; combined fields remain continuous. Relative offsets and chart/control guards are checked; Metal still depends on host-certified buffer extent. New PBR and status PBR shader variants plus native shared-wire fixture are authored. No live upload/refit admission, Vulkan ALR3 or displaced receiver parity. Build/CTest/catalog/native GPU NOT RUN.
+
+
+## Stage 6c7k12h4 — Vulkan ALR3 terrain MACRO2/MACRO3 ray consumer
+
+Stage 6c7k12h4: staged Vulkan GLSL ALR3 terrain MACRO2/MACRO3 ray consumer, same retained control/phase/height/contrast and world-split grain union as Metal; physical SSBO/status admission and shared native fixture; live uploader/host not yet enabled.
+
+The GLSL adapter mirrors the Metal terrain field, bounded height/combined search, direct normalized contrast and world-split grain union. The existing bounded-search string is shared with terrain raster and the new native ray query. Validate actual SSBO extent, accepted status mirror, coverage/leaf ranges and relative offsets before accessing the terrain tables. Sorted and status-gated ALR3 PBR permutations are separate from ALPH/ALR2; the common fixture now covers both backends plus Vulkan status/truncated-tail refusal. No extra GPU binding, mesh or new live owner. Build/CTest/catalog/native GPU NOT RUN; live checked publication and receiver parity remain pending.

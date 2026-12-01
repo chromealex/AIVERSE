@@ -207,6 +207,10 @@
     "        if(!hitsBox(origin,direction,hit.distance+padding,node))continue;\n" \
     "        uint count=node.meta.w;\n" \
     "        if(count!=0u) {\n" \
+    "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
+    "            uint total=nodes[nodeCount].meta.y;\n" \
+    "            if(node.meta.z>total||count>total-node.meta.z)continue;\n" \
+    "#endif\n" \
     "            for(uint j=node.meta.z;j<node.meta.z+count;++j) {\n" \
     "                Tri t=tris[j];\n" \
     "                float3 e1=t.b.xyz-t.a.xyz,e2=t.c.xyz-t.a.xyz;\n" \

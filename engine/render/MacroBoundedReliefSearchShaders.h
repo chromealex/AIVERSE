@@ -4,7 +4,7 @@
 // decoder or material blend. No partial candidate on exhaustion.
 #pragma once
 namespace aiverse::render::macro {
-inline constexpr const char* kBoundedReliefSearchGlsl=R"GLSL(
+#define AIVERSE_GLSL_MACRO_BOUNDED_RELIEF_SEARCH R"GLSL(
 // x=complete ray limit, y=residual Lipschitz bound, z=absolute
 // evaluation error allowance, w=maximum accepted root-envelope width.
 bool macroPrepareBoundedRelief(float bound,float slope,float rise,float travelRate,
@@ -61,7 +61,8 @@ bool macroSplitBoundedRelief(inout MacroBoundedReliefSearch s,float mid,float f)
     s.pending[s.count++]=vec4(i.x,mid,i.z,f);
     s.current=vec4(mid,i.y,f,i.w);return true;
 }
-)GLSL";
+)GLSL"
+inline constexpr const char* kBoundedReliefSearchGlsl=AIVERSE_GLSL_MACRO_BOUNDED_RELIEF_SEARCH;
 #define AIVERSE_MSL_MACRO_BOUNDED_RELIEF_SEARCH \
     "\n" \
     "// x=complete ray limit, y=residual Lipschitz bound, z=absolute\n" \

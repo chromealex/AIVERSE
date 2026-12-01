@@ -24,7 +24,7 @@
     "    uint2 patch;\n" \
     "};\n" \
     "static bool lumaTerrainPacketValid(device const Node* nodes,uint nodeCount){\n" \
-    "    if(nodeCount==0u)return false;\n" \
+    "    if(nodeCount==0u||nodeCount>2u*65536u+4096u)return false;\n" \
     "    uint4 h=nodes[nodeCount].meta;\n" \
     "    // Metal buffer extent is certified by the immutable host packet;\n" \
     "    // all subsequent terrain offsets are checked against this word count.\n" \
