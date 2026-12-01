@@ -222,7 +222,15 @@ static void testAutomaticMixedRoster(bool vulkan){
     AIVERSE_TEST_CHECK(!namedRefusal.captureNamedModelDraws(&dynamicIdentity,uninitialized,{},[&]{++namedDraws;})&&namedDraws==1);
     // Publication uses the same immutable spans; no extra GPU mesh or
     // vertex readback. The existing screen owns both BVH slots.
-    LumaWeavePostProcess post;AIVERSE_TEST_CHECK(post.initialize(dev));post.beginView(42);
+    // Luma borrows the downstream PostProcess and the existing LightSystem.
+    // These binding tests do not negotiate a rendered HDR scene.
+    struct BindingPost final:PostProcess {
+        bool active()const override{return false;}
+        gfx::PassDesc scenePass(const gfx::PassDesc& out,int,int)override{return out;}
+        void resolve(gfx::Device&,const gfx::PassDesc&,const PostFrame&)override{}
+    } downstream;
+    LumaWeavePostProcess post(downstream,uninitialized.lights);
+    AIVERSE_TEST_CHECK(post.initialize(dev));post.beginView(42);
     GeometryClipmapLumaPublicationRequest request;request.post=&post;request.sceneToken=42;request.maxTriangles=8;
     AIVERSE_TEST_CHECK(request.bindMixedRoster(roster)&&request.mixedRosterCurrent(7));
     GeometryClipmapLumaPublicationRequest guarded;guarded.post=&post;guarded.sceneToken=42;guarded.maxTriangles=8;

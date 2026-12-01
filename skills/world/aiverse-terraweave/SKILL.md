@@ -2409,3 +2409,26 @@ grass, water, building and custom casters still need real disjoint receipts
 or valid non-caster proof; no automatic whole-world parity. Real combined
 portable/GPU GeometryScene, ECS/WorldScene/terrain and cross-view selector
 acceptance remains pending. Build, CTest, catalog and native QA NOT RUN.
+
+### Stage 6c7k7d2a — native mixed-scene integration fixture and preflight
+
+The explicit host now refuses diagnostic collection before consuming shared
+selector/caster work if the active post cannot publish the fresh exact
+revision, the real height owner or stamp differs, or the prepared stable PBR
+material does not match the same observer/rebase. Ordinary draw submission
+is preserved. Existing publication-time gates remain authoritative.
+
+Added the opt-in driver-backed CTest
+`terraweave_mixed_luma_scene_vulkan` (Vulkan + STRATA build). It loads two
+real hashed WorldScene chunks, two real prepared STRATA instances including
+one outside the camera, a hierarchy-derived ECS model, and two resident
+runtime terrain patches, with a nonzero common rebase. Separate portable
+and GPU STRATA configurations exercise the actual mixed host, exact mask,
+checked HDR receiver passes and native Luma completion. Rejected proof,
+mid-submission stale owner, insufficient shared budget and insufficient
+mask residual cases assert once-only ordinary submission; the later-view
+stress uses the existing GeometryScene selector in the same RHI frame.
+The test-only parity gate is not a production certificate. Use
+`--require-device` for a no-skip native acceptance run. This source is
+authored, NOT compiled or executed here. No pixel parity, real LENS
+scheduler integration, Metal execution, or native acceptance claim.

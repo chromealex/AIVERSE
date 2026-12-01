@@ -4,6 +4,8 @@
 // runtime integration fixtures must prove ticks/save/rollback/Box3D.
 // The primary benefit is detecting broken C++/header/API integration.
 #include "examples/world/terraweave_native/Integration.h"
+#include "engine/world/TerraWeaveMixedLumaScene.h"
+#include "engine/render/EcsLumaModelRender.h"
 // PhysicsIntegration owns Box3D scene handles. The base native smoke
 // must compile with AIVERSE_ENABLE_PHYSICS=OFF, while the separate
 // physics-enabled smoke links AIVERSE::physics and its public include
@@ -26,6 +28,7 @@ int main() {
     using namespace aiverse::terraweave;
     // Automatic streaming barrier and trunk colliders compile in the full
     // native composition (no GPU/World instantiated here).
+    static_assert(std::is_pointer_v<decltype(&drawTerraWeaveMixedLumaScene)>);
     auto autoPublish=&publishNativeTerraWeaveFrameAuto;
     assert(autoPublish!=nullptr);
     static_assert(ForestDeadwoodResource::kMicroWaterCellCm==400);

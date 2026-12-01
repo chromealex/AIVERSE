@@ -1,0 +1,299 @@
+// Native Vulkan integration: actual loaded WorldScene, selected GeometryScene,
+// hierarchy-derived ECS ModelDraw, masked terrain and the checked Luma receiver.
+// NOT a raster/pixel parity certificate. Test-only STRATA gates are explicit.
+#include "engine/world/TerraWeaveMixedLumaScene.h"
+#include "engine/world/TerraWeaveClipmapHeightSource.h"
+#include "engine/render/EcsLumaModelRender.h"
+#include "engine/render/Prisma.h"
+#include "engine/gfx/vulkan/Vulkan.h"
+#include "tests/AlwaysCheck.h"
+#include <array>
+#include <chrono>
+#include <iostream>
+#include <string_view>
+#include <thread>
+
+using namespace aiverse;
+using namespace aiverse::render;
+using namespace aiverse::terraweave;
+#define CHECK(x) AIVERSE_TEST_CHECK(x)
+
+namespace {
+constexpr int kSize=16,kWidth=128,kHeight=128;
+constexpr world::Cell kOriginCell{1,0,0};
+constexpr GeometryClipmapRenderOriginCm kOrigin{1600,0,0};
+constexpr world::Cell kReplaced{1,0,0},kFallback{5,0,0};
+constexpr char kChunk[]="{\"terrain\":{\"resolution\":2,\"heights\":[2,2,2,2]}}";
+
+std::unique_ptr<Model> makeQuad(const char* name){
+    auto m=std::make_unique<Model>();m->path=name;m->batching.autoLod=false;
+    m->vertices.resize(4);
+    for(size_t i=0;i<4;++i){
+        auto& v=m->vertices[i];
+        v.pos={(i&1)?1.f:0.f,(i&2)?1.f:0.f,0.f};v.nrm={0,0,1};
+        v.uv={(i&1)?1.f:0.f,(i&2)?1.f:0.f};
+    }
+    m->indices={0,1,2,1,3,2};
+    m->materials.emplace_back();m->materials[0].shading=ShadingModel::Pbr;
+    m->materials[0].doubleSided=true;
+    Primitive p{};p.material=0;p.indexCount=6;p.vertexCount=4;
+    p.boundsMin={0,0,0};p.boundsMax={1,1,0};
+    MeshDef mesh;mesh.boundsMin=p.boundsMin;mesh.boundsMax=p.boundsMax;
+    mesh.primitives.push_back(p);m->meshes.push_back(std::move(mesh));
+    Node node;node.mesh=0;m->nodes.push_back(node);m->finalize();
+    return m;
+}
+
+Json worldManifest(){
+    return Json::parse(R"({"async":true,"version":1,"cellSize":16,"retainLumaCasterGeometry":true,
+       "assets":{"probe.json":"f7caf1e0d145d69ff89300bf1110654130d45bf41b8194ebd38c47ff80191ea4"},
+       "chunks":[{"cell":[1,0,0],"file":"probe.json","reservedBytes":65536},
+                 {"cell":[4,0,0],"file":"probe.json","reservedBytes":65536}]})");
+}
+Json geometryManifest(){
+    // GeometryScene instance matrices are in the presentation origin's
+    // coordinates, including the deliberately off-camera second instance.
+    return Json::parse(R"({"retainLumaCasterGeometry":true,
+      "strata":{"enabled":true,"select":"all"},
+      "instances":[{"id":"near","model":"probe","position":[4,2,5]},
+                   {"id":"offcamera","model":"probe","position":[900,2,5]}]})");
+}
+Camera cameraFor(unsigned index){
+    Camera c;c.target={8,0,8};c.distance=18;c.pitch=.8f;
+    c.yaw=index%2?.4f:0.f;c.zNear=.1f;c.zFar=100.f;return c;
+}
+gfx::TextureHandle materialArray(gfx::Device& dev,gfx::PixelFormat format,
+                                 const void* pixel,int bytes){
+    gfx::TextureDesc d{};d.width=d.height=1;d.dimension=gfx::TextureDimension::Texture2DArray;
+    d.arrayLayers=1;d.mipLevels=1;d.repeat=true;d.format=format;
+    const auto h=dev.createTexture(d);CHECK(h.valid());
+    gfx::TextureUploadDesc u{};u.width=u.height=1;u.rowPitchBytes=u.slicePitchBytes=bytes;u.data=pixel;
+    CHECK(dev.updateTextureRegion(h,u));return h;
+}
+void waitPost(gfx::Device& dev,LumaWeavePostProcess& post,bool gpu){
+    CHECK(dev.waitForResourceIdle());
+    LumaWeaveScreenMetal::Completion completion;
+    for(int i=0;i<12&&!completion.completed;++i){
+        dev.beginFrame(kWidth,kHeight);completion=post.pollGpu();dev.endFrame();
+    }
+    CHECK(completion.completed&&completion.success&&!post.screen().busy());
+    CHECK(completion.gpuCasterStatusGated==gpu);
+    if(gpu)CHECK(completion.gpuCasterStatusKnown);
+}
+
+void run(gfx::Device& dev,bool gpuRoute){
+    Renderer3D renderer;CHECK(renderer.init(dev));
+    renderer.setModelLodEnabled(false);renderer.setTraceEnabled(false);
+    renderer.setModelReflectionsEnabled(false);renderer.setReflectionProbesEnabled(false);
+    renderer.setRayTracingScene(false);renderer.setSurfaceGBufferRequested(false);
+    renderer.setShadowQuality(ShadowQuality::Off);
+    renderer.setModelInstancingEnabled(false);renderer.setModelMultiDrawEnabled(false);
+    renderer.setGpuAuthoredDrawEnabled(false);
+    renderer.lights.setQuality(LightQuality::Off);
+    Prisma downstream;CHECK(downstream.init(dev));
+    PrismaSettings hdr;hdr.hdr=HdrMode::On;downstream.setSettings(hdr);
+    downstream.setEnabled(true);downstream.setQuality(PrismaQuality::High);
+    LumaWeavePostProcess post(downstream,renderer.lights);CHECK(post.initialize(dev));
+    CHECK(post.screen().pbrAvailable());
+    post.setEnabled(true);post.setQuality(LumaWeaveQuality::High);
+
+    EarthworksLayer earth(100,[](int64_t x,int64_t z){return int32_t(x/100+z/100);});
+    TerrainMutationCoordinator terrain(earth,kSize,3);terrain.setLumaCasterGeometryRetention(true);
+    SparseTerrainAuthoring occupancy(earth,kSize);
+    CHECK(occupancy.ensure(1700,100)&&occupancy.ensure(8100,100));
+    world::SpatialWorld spatial;
+    const std::vector<world::Cell> residents{kReplaced,kFallback};
+    const auto ids=[](world::Cell c){return uint32_t(1000+c.x*100);};
+    world::WorldScene worldScene(worldManifest(),[](const std::string& path,std::string& out){
+        if(path!="probe.json")return false;out=kChunk;return true;
+    });
+    const std::array<Vec3,2> observers{{{Fixed::fromInt(24),{},Fixed::fromInt(8)},
+                                      {Fixed::fromInt(72),{},Fixed::fromInt(8)}}};
+    GeometryScene geometry;
+    if(gpuRoute){
+        geometry.setStrataStagingEnabled(true);geometry.setStrataGpuMetadataEnabled(true);
+        geometry.setStrataGpuCullingEnabled(true);geometry.setStrataVulkanGpuIndirectEnabled(true);
+        // Diagnostic fixture only; the engine's default gates remain off.
+        geometry.setStrataVulkanGpuParityGates(true,true);
+    }
+    auto dynamic=makeQuad("ecs-probe");
+    World ecs;SceneHierarchy hierarchy;
+    const Entity parent=ecs.create(),child=ecs.create();
+    LocalTransform p,c;p.position={Fixed::fromInt(990),{},{}};
+    c.position={Fixed::fromInt(10),Fixed::fromInt(2),Fixed::fromInt(5)};
+    CHECK(hierarchy.attach(ecs,parent,p)&&hierarchy.attach(ecs,child,c));
+    CHECK(hierarchy.setParent(ecs,child,parent));hierarchy.update(ecs);
+    ecs.add<EcsStaticModelRender>(child,EcsStaticModelRender{1,1});
+    auto resolve=[&](uint32_t key)->const Model*{return key==1?dynamic.get():nullptr;};
+    auto stable=[&](Entity e)->uint64_t{return e==child?5001:0;};
+    bool ownerCurrent=true,embeddedComplete=true;size_t ownerCalls=0,tailCalls=0;
+    int tailIdentity=0;
+    auto ecsOwner=makeEcsStaticModelLumaOwner(&ecs,ecs,resolve,stable,[&]{return ownerCurrent;});
+    const auto ecsSubmit=ecsOwner.submit;
+    ecsOwner.submit=[&](Renderer3D& r,GeometryClipmapRenderOriginCm o){++ownerCalls;ecsSubmit(r,o);};
+    LumaMixedSceneOwner tail;tail.identity=&tailIdentity;tail.route=LumaMixedSceneOwnerRoute::NonCaster;
+    tail.submit=[&](Renderer3D&,GeometryClipmapRenderOriginCm){++tailCalls;};
+    tail.current=[](){return true;};
+    std::array<LumaMixedSceneOwner,2> owners{ecsOwner,tail};
+
+    const GeometryClipmapSettings lattice{4,1,100};
+    auto pages=makeEarthworksClipmapHeightPages(earth,64);
+    advanceEarthworksClipmapHeights(pages,earth,1);
+    const auto stamp=pages.stamp();
+    auto clip=std::make_shared<GeometryClipmapGpuRenderer>(lattice,4);
+    auto atlas=std::make_shared<TerrainControlAtlasPool>(32,4);
+    auto phase=std::make_shared<TerrainControlPhasePool>(4);
+    terrain::TerrainMaterialPalette palette;
+    palette[0]=terrain::TerrainMaterialSlot{"probe-material",100};
+    TerrainControlMap control(100,palette,terrain::packTerrainControl({0,0,0,0,3,false}));
+    auto assets=std::make_shared<TerrainControlPbrAssets>();
+    assets->textureMode=TerrainControlTextureMode::Direct;assets->repeatSamplingCertified=true;
+    assets->retain=std::make_shared<int>(1);
+    assets->markUsed=[&](gfx::Device& d,uint64_t f){return &d==&dev&&f&&f==d.gpuSubmissionFence();};
+    assets->resolved={{"probe-material",{0,0,0}}};
+    const std::array<uint8_t,4> albedo{160,150,130,255},normal{128,128,255,200};
+    const uint8_t height=128;
+
+    dev.beginFrame(kWidth,kHeight);
+    CHECK(terrain.publishVisible(dev,spatial,residents,2,ids)==2);
+    worldScene.setReplacedTerrainTiles(residents);
+    for(int i=0;i<400&&worldScene.status().ready!=2;++i){
+        worldScene.update(dev,observers,0);
+        if(worldScene.status().ready!=2)std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CHECK(worldScene.status().ready==2&&worldScene.status().error.empty());
+    std::map<std::string,std::unique_ptr<Model>> prepared;
+    prepared.emplace("probe",makeQuad("strata-probe"));
+    geometry.loadPrepared(dev,geometryManifest(),std::move(prepared));
+    geometry.setRuntimeOptions(false,false,false,false);
+    CHECK(geometry.stats().instances==2&&geometry.stats().strataPortableSources==1);
+    if(gpuRoute)CHECK(geometry.stats().strataGpuIndexedSources==1);
+    CHECK(uploadModel(dev,*dynamic,true));
+    CHECK(clip->initialize(dev,gfx::PixelFormat::RGBA16F));
+    assets->arrays.baseAo=materialArray(dev,gfx::PixelFormat::RGBA8,albedo.data(),4);
+    assets->arrays.normalRoughness=materialArray(dev,gfx::PixelFormat::RGBA8,normal.data(),4);
+    assets->arrays.height=materialArray(dev,gfx::PixelFormat::R8,&height,1);
+    LumaLight lamp;lamp.key=1;lamp.position={8,4,8};lamp.radius=20;lamp.intensity=2;
+    LumaWeaveRegistry lights;lights.publish({lamp});
+    LumaWeaveClusters clusters;clusters.rebuild(lights,LumaClusterConfig{});
+    CHECK(post.publishSources(lights,clusters));
+    dev.endFrame();CHECK(dev.waitForResourceIdle());
+
+    GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
+    uint64_t revision=1;
+    const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,bool expectTerrain){
+        dev.beginFrame(kWidth,kHeight);post.pollGpu();
+        const uint64_t token=100+revision,observer=1+viewIndex;
+        downstream.setViewId(observer);post.beginView(token);
+        renderer.beginScene(cameraFor(viewIndex),kWidth,kHeight);renderer.setVisibilityMask(1);
+        auto view=clip->prepare(dev,pages,observer,planGeometryClipmap(lattice,2400,800));
+        CHECK(view);
+        auto controlView=atlas->prepare(dev,control,observer,2400,800);
+        auto material=prepareTerrainControlPbr(dev,control,atlas,controlView,phase,assets,kOrigin);
+        CHECK(material);
+        const auto coverage=extractTerraWeaveClipmapCoverage(terrain,occupancy,view->window,stamp);
+        CHECK(coverage);
+        const auto mask=planGeometryClipmapMaskedCoverage(*clip->blockTemplates(),view->window,stamp,1,1600,
+            *coverage,[&](int64_t x,int64_t z){return earth.sampleHeightCm(x,z);},settings);
+        CHECK(mask.selected()&&mask.suppressed.size()==1&&mask.suppressed[0].x==kReplaced.x&&
+              mask.suppressed[0].z==kReplaced.z);
+        TerraWeaveClipmapDiagnosticScope scope;
+        scope.diagnosticScene=scope.exclusiveTerrainPresentation=scope.sparseOccupancyComplete=true;
+        scope.opaqueSunAndLumaReceiversOnly=true;scope.receiverPost=&post;scope.lumaOccluderRevision=revision;
+        embeddedComplete=complete;ownerCurrent=true;ownerCalls=tailCalls=0;
+        size_t authoredTerrain=0,dynamicDraws=0;
+        auto previous=renderer.exchangeModelPacketTap([&](const ModelDraw& d){
+            if(d.model&&d.model->path=="world:terrain")++authoredTerrain;
+            if(d.model==dynamic.get()){
+                ++dynamicDraws;
+                CHECK(d.world.transformPoint({0,0,0}).x==984.f);
+                if(stale)ownerCurrent=false;
+            }
+        });
+        const auto previousRevision=post.screen().geometryRevision();
+        auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
+            owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
+            post,pages,token,budget,nullptr,nullptr,settings,material);
+        renderer.exchangeModelPacketTap(std::move(previous));
+        CHECK(result.submitted&&result.rosterBound==expectBound);
+        CHECK((result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback)==expectTerrain);
+        CHECK(ownerCalls==1&&tailCalls==1&&dynamicDraws==1&&authoredTerrain==1&&geometry.stats().submitted==2);
+        if(expectTerrain){
+            CHECK(result.casterStats.cpuDraws==2); // authored unmasked tile + off-camera ECS
+            if(gpuRoute)CHECK(result.casterStats.externalClusterBatches==2&&result.casterStats.externalCpuTriangles==0);
+            else CHECK(result.casterStats.externalClusterBatches==0&&result.casterStats.externalCpuTriangles==4);
+            CHECK(post.screen().geometryRevision()==revision&&post.screen().geometryCurrentForScene(token));
+            renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
+            CHECK(post.stats().checkedReceiversRequested&&post.stats().checkedReceiversComplete);
+            if(gpuRoute)CHECK(post.stats().gpuCasterCompositionEncoded&&post.stats().submission.gpuCasterStatusReadbackQueued);
+            else CHECK(post.stats().composited);
+        }else{
+            CHECK(post.screen().geometryRevision()==previousRevision);
+            CHECK(!post.planCheckedSurfaceReceivers(revision).valid());
+            // Test rejection before GPU use; discard only this test's registered
+            // raster list after verifying every ordinary owner submitted once.
+            renderer.discardSceneSubmission();
+        }
+        dev.endFrame();
+        if(expectTerrain)waitPost(dev,post,gpuRoute);
+        else CHECK(dev.waitForResourceIdle());
+        ++revision;
+    };
+    frame(0,true,false,8192,true,true);
+    frame(1,true,false,8192,true,true); // distinct camera + observer + publication token
+    frame(0,false,false,8192,false,false); // missing embedded owner proof
+    frame(0,true,true,8192,false,false); // owner changes during real submission
+    frame(0,true,false,1,false,false); // shared roster budget refusal
+    frame(0,true,false,64,true,false); // roster fits, exact terrain mask exceeds residual budget
+
+    // The same live GeometryScene selector is shared by every subsequent view.
+    // Its 64 per-frame slots include raster and complete-caster selections.
+    // Exhaustion may select exact portable geometry OR refuse the roster;
+    // never publish a partial GPU-only set or reuse a different view's receipt.
+    if(gpuRoute){
+        dev.beginFrame(kWidth,kHeight);bool fullGpu=false,pressure=false;
+        for(unsigned i=0;i<40;++i){
+            renderer.beginScene(cameraFor(i),kWidth,kHeight);renderer.setVisibilityMask(1);
+            LumaMixedCasterRoster roster(dev,kOrigin,1000+i,1000+i,1,false,8192);
+            const bool collected=geometry.drawWithLumaMixedCasters(renderer,roster,kOrigin);
+            CHECK(geometry.stats().submitted==2);
+            if(collected){
+                CHECK(roster.seal(true));
+                const auto n=roster.stats().externalClusterBatches;
+                CHECK(n<=2&&roster.stats().triangles>=4);
+                if(n==2)fullGpu=true;
+                else pressure=true;
+            }else{
+                CHECK(!roster.seal(true));pressure=true;
+            }
+            renderer.discardSceneSubmission();
+        }
+        CHECK(fullGpu&&pressure);
+        dev.endFrame();CHECK(dev.waitForResourceIdle());
+    }
+    renderer.discardSceneSubmission();
+    CHECK(dev.waitForResourceIdle());
+    CHECK(post.drainRetiredAfterGpuIdle()&&post.shutdown());
+    CHECK(clip->shutdown(dev,true)&&atlas->shutdown(dev,true)&&phase->shutdown(dev,true));
+    for(auto h:{assets->arrays.baseAo,assets->arrays.normalRoughness,assets->arrays.height})dev.destroyTexture(h);
+    geometry.detachRenderer(renderer);geometry.shutdown(dev);
+    terrain.shutdown(dev,spatial);worldScene.shutdown(dev);
+    releaseModel(dev,*dynamic);downstream.shutdown();renderer.shutdown();
+    std::cout<<"[mixed-luma-scene] "<<(gpuRoute?"Vulkan GPU STRATA":"portable STRATA")
+             <<" checked scene registration/receiver/status and refusal cases PASS\n";
+}
+} // namespace
+
+int main(int argc,char** argv){
+    const bool requireDevice=argc==2&&std::string_view(argv[1])=="--require-device";
+    if(argc>2||(argc==2&&!requireDevice))return 2;
+    std::string error;auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
+    if(!device||!device->supportsCompute()||!device->supportsComputeGeometryRead()||
+       !device->supportsMultiDrawIndirect()||!device->supportsBufferPushConstantCompute(6)||
+       !device->supportsStorageBufferCopy()||!device->supports(gfx::PixelFormat::RGBA16F)){
+        std::cout<<"[mixed-luma-scene] "<<(requireDevice?"FAIL":"SKIP")<<" native device/capabilities: "<<error<<'\n';
+        return requireDevice?1:77;
+    }
+    try{run(*device,false);run(*device,true);return 0;}
+    catch(const std::exception& e){std::cerr<<"[mixed-luma-scene] FAIL "<<e.what()<<'\n';return 1;}
+}

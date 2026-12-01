@@ -5819,6 +5819,18 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_test(NAME vivid_vulkan_vertex_override_compile COMMAND aiverse_vivid_vulkan_vertex_override_test --compile-only)
         add_test(NAME vivid_vulkan_vertex_override COMMAND aiverse_vivid_vulkan_vertex_override_test)
         set_tests_properties(vivid_vulkan_vertex_override PROPERTIES SKIP_RETURN_CODE 77 LABELS "VIVID;Lighting;Vulkan;GPU")
+        if(AIVERSE_BUILD_STRATA)
+            add_executable(aiverse_terraweave_mixed_luma_scene_vulkan_test
+                tests/render/terraweave_mixed_luma_scene_vulkan.cpp)
+            target_include_directories(aiverse_terraweave_mixed_luma_scene_vulkan_test PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+            target_link_libraries(aiverse_terraweave_mixed_luma_scene_vulkan_test PRIVATE
+                aiverse_client_runtime aiverse_world aiverse_models aiverse_zstd_dec aiverse_gfx_vulkan)
+            add_test(NAME terraweave_mixed_luma_scene_vulkan
+                COMMAND aiverse_terraweave_mixed_luma_scene_vulkan_test)
+            set_tests_properties(terraweave_mixed_luma_scene_vulkan PROPERTIES
+                SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "TerraWeave;LumaWeave;STRATA;ECS;Vulkan;GPU")
+        endif()
     endif()
 endif()
 

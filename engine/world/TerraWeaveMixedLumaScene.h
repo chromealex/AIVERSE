@@ -22,6 +22,8 @@ struct TerraWeaveMixedLumaSceneResult {
 // explicitly certifies that no other caster owners are omitted/duplicated.
 // Any external caster not represented by the ModelDraw tap needs an exact
 // Explicit receipt. A NonCaster route is a host assertion, not a heuristic.
+// GeometryScene instance matrices must already be in the supplied rebase;
+// its native draw API does not transform absolute world coordinates here.
 // The owner list, callbacks and source resources remain immutable/alive
 // through the synchronous barrier; actual GPU resources through completion.
 inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
@@ -59,7 +61,13 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||
        !scope.sparseOccupancyComplete||!scope.opaqueSunAndLumaReceiversOnly||
        scope.receiverPost!=&post||!gpu||!gpu->owns(view)||
-       !gpu->ownsHeightSource(pages)||!roster.ownerAppendReady(renderer,origin))
+       !gpu->ownsHeightSource(pages)||gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
+       gpu->colourFormat()!=gfx::PixelFormat::RGBA16F||
+       view->window.stamp!=stamp||terrain.soilRevision()!=stamp.revision||
+       !render::geometryClipmapReceiverRouteStable(material)||
+       !render::terrainControlPbrMatches(material,origin,view->observerId)||
+       !post.canPublishFreshCheckedGeometry(scope.lumaOccluderRevision,sceneToken)||
+       !roster.ownerAppendReady(renderer,origin))
         roster.rejectOwner();
     else {
         // The small type-erased proof allocation is optional diagnostic work.
