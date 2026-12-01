@@ -141,7 +141,8 @@ bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
            count!=current.bodies[i].corners.size())return false;
         const auto first=geometry->corners.begin()+b.cornerBase;
         if(!std::equal(first,first+count,current.bodies[i].corners.begin())&&
-           (planets_.detailScale(int(i))!=0||planets_.caveSurfaceCutEpoch(int(i))!=0))
+           (planets_.detailScale(int(i))!=0||planets_.caveSurfaceCutEpoch(int(i))!=0||
+            (i<planetDetailBaseline_.size()&&planetDetailBaseline_[i].scale>0)))
             return false;
     }
     if(geometry!=current.sim){
