@@ -797,15 +797,7 @@ public:
            terrainMacroReliefPublicationMatches(publication,material->assets->macroPalette,
                                                material->assets->arrays,d.textureResources())){
             bool anyRelief=false;
-            float blendExtent=0.f;
-            if(material->assets->macroHeightBlendLinearCertified){
-                const auto resources=d.textureResources();
-                const auto* height=terrainControlTextureResource(resources,material->assets->arrays.height);
-                if(terrainControlSampledArray(height)&&
-                   (height->format==gfx::PixelFormat::R8||height->format==gfx::PixelFormat::RGBA8)&&
-                   height->width<=16384&&height->height<=16384)
-                    blendExtent=float(std::max(height->width,height->height));
-            }
+            const float blendExtent=terrainControlMacroBlendExtent(*material->assets,d.textureResources());
             for(uint32_t slot=0;slot<32;++slot){
                 if(residual&&!(residual->slots()&(uint32_t(1)<<slot)))continue;
                 macro::AnalyticGpuParams q;
