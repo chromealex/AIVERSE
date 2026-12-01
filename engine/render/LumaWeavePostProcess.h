@@ -355,7 +355,9 @@ public:
             plan.sceneToken==sceneToken_&&checkedReceiverInputs(plan.geometryRevision)&&
             frame_.eligible&&material_.valid()&&receiverDepth_.valid()&&
             surface_.valid()&&surfaceReceiverDepth_.valid()&&
-            materialToken_==sceneToken_&&surfaceToken_==sceneToken_;
+            materialToken_==sceneToken_&&surfaceToken_==sceneToken_&&
+            materialWidth_==uint32_t(viewWidth_)&&materialHeight_==uint32_t(viewHeight_)&&
+            surfaceMaterialWidth_==uint32_t(viewWidth_)&&surfaceMaterialHeight_==uint32_t(viewHeight_);
     }
 
     bool wantsMaterialReceiverPass() const override {
@@ -471,7 +473,8 @@ public:
         last_.materialMissing=!sameMaterial;
         last_.legacyConflict=legacyConflict();
         last_.exclusive=!last_.legacyConflict;
-        if(frame_.idle && !last_.legacyConflict)last_.composited=true; // exact: zero contribution
+        if(frame_.idle && !last_.legacyConflict && !frame_.checkedReceiversRequested)
+            last_.composited=true; // exact: zero contribution (ordinary route)
         if(frame_.eligible && sameMaterial && !last_.legacyConflict &&
            (!frame_.checkedReceiversRequested||frame_.checkedReceiversComplete) &&
            &device==dev_ && int(frame.width)==viewWidth_ &&
@@ -535,7 +538,7 @@ private:
     bool checkedReceiverInputs(uint64_t revision)const {
         return revision&&sceneToken_&&ready()&&dev_->gpuHealthy()&&dev_->gpuSubmissionFence()&&
             enabled_&&!adaptiveEnabled_&&lumaWeavePbrTier(quality_)&&producer_.pbrAvailable()&&
-            sourcesPublished_&&geometryPublished_&&producer_.sourceCount()!=0&&
+            sourcesPublished_&&geometryPublished_&&!producer_.busy()&&producer_.sourceCount()!=0&&
             producer_.geometryRevision()==revision&&
             legacy_.count()==0&&!legacy_.hasStaticLightGrid()&&!composeWithStaticGrid_&&
             downstream_.active()&&downstream_.supportsLegacyLocalSurfaceLighting();

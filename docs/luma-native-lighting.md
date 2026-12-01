@@ -138,3 +138,18 @@ travelling pulses, every light a pure function of time (fixed 1/fps steps in `--
 Tests: `lighting_lumaweave_exact` (CPU: bounded grid exactness, packet flag, Exact admission,
 choreography determinism and wrap fade), `lighting_luma_gpu` / `lighting_luma_vulkan` cases 12
 (Exact GGX), 13 (Exact BVH shadow) and 14 (Exact composed over an active static grid).
+
+
+## Stage 6c7e — checked LumaWeave HDR receiver group
+
+Use explicit opaqueSunAndLumaReceiversOnly with receiverPost and the actual
+published lumaOccluderRevision. The host certifies the matching terrain
+occluder BVH, begins the nonzero view token and publishes Luma inputs before
+terrain submission. Fixed High/Ultra/Exact PBR tier; no legacy point/spot
+lights or static grid. Checked colour, material and surface share the exact
+ordinary lattice/seam/material route; all three must succeed for Luma
+composition. Refuse missing targets, wrong view/post, stale revision, diffuse
+substitution and prior output. Strict Luma history is invalidated every
+frame and on departure (pending fences remain owned). No analytic-depth,
+indirect GI, automatic BVH generation or production activation.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7e.md`; full CTest/native QA NOT RUN.

@@ -1471,3 +1471,18 @@ Checked preflight refuses unstable Auto VT and unsupported resource capacity.
 No independent Luma/temporal/RT owner or analytic MACRO replay is admitted.
 No extra geometry or light-map owner, no production default change.
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7d.md`; full CTest/native QA NOT RUN.
+
+
+## Stage 6c7e — checked LumaWeave HDR receiver group
+
+Use explicit opaqueSunAndLumaReceiversOnly with receiverPost and the actual
+published lumaOccluderRevision. The host certifies the matching terrain
+occluder BVH, begins the nonzero view token and publishes Luma inputs before
+terrain submission. Fixed High/Ultra/Exact PBR tier; no legacy point/spot
+lights or static grid. Checked colour, material and surface share the exact
+ordinary lattice/seam/material route; all three must succeed for Luma
+composition. Refuse missing targets, wrong view/post, stale revision, diffuse
+substitution and prior output. Strict Luma history is invalidated every
+frame and on departure (pending fences remain owned). No analytic-depth,
+indirect GI, automatic BVH generation or production activation.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7e.md`; full CTest/native QA NOT RUN.
