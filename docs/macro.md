@@ -1659,3 +1659,8 @@ under the fixture capture directory. This is a sampled native correctness
 and image review aid; diagnostic waits are permitted between captures, no
 live temporal/performance or human visual review claim. Native new tests
 remain unexecuted at authoring time.
+
+User-reported clean Metal targeted rerun: PASS 2/2, 14.04 s wall. Both
+mandatory matched zoom and reverse-pose oracles completed. Archive creation
+reported successful; no PNG/CSV bytes or exact error maxima available for
+visual review. Current-code full focused acceptance and Vulkan remain open.

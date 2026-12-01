@@ -565,4 +565,4 @@ four actual encoded tiers, matched full-profile native HDR/coverage/depth,
 and byte-identical HDR/depth on exact reverse poses. Inspect zoom-sweep
 PNG pairs and metrics.csv; display differences are diagnostic. Do not call
 sampled capture parity real-time temporal stability or visual acceptance.
-Native rerun pending; Vulkan and merge gates remain open.
+Native targeted rerun reported PASS 2/2 (14.04 s wall) in a clean worktree. The review archive was created on the host but not supplied; visual review, current-code full focused acceptance, Vulkan and merge gates remain open.
