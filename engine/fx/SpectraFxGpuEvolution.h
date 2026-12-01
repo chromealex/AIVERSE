@@ -236,6 +236,10 @@ public:
         if(!ready() || !device_->canUpdateSharedBuffers()) return false;
         std::sort(pending_.begin(),pending_.end(),
                   [](const PendingWrite& x,const PendingWrite& y){return x.slot<y.slot;});
+        // A checked partial failure leaves the entire queue pending. Repair
+        // the slot -> index map now, so new writes before retry remain safe.
+        if(identityEnabled_)for(size_t k=0;k<pending_.size();++k)
+            pendingIndex_[pending_[k].slot]=uint32_t(k);
         for(size_t i=0;i<pending_.size();) {
             size_t j=i+1;
             while(j<pending_.size() && pending_[j].slot==pending_[j-1].slot+1) ++j;
@@ -246,8 +250,16 @@ public:
             }
             const size_t offset=size_t(pending_[i].slot)*sizeof(render::float4);
             const size_t bytes=runPosition_.size()*sizeof(render::float4);
-            device_->updateBuffer(position_,runPosition_.data(),bytes,offset);
-            device_->updateBuffer(velocity_,runVelocity_.data(),bytes,offset);
+            if(identityEnabled_){
+                // Do not publish a new birth if its paired storage writes
+                // were rejected. Retain all ranges for an idempotent retry.
+                if(!device_->updateStorageBufferChecked(position_,runPosition_.data(),bytes,offset)||
+                   !device_->updateStorageBufferChecked(velocity_,runVelocity_.data(),bytes,offset))
+                    return false;
+            }else{
+                device_->updateBuffer(position_,runPosition_.data(),bytes,offset);
+                device_->updateBuffer(velocity_,runVelocity_.data(),bytes,offset);
+            }
             ++uploadRanges_;
             i=j;
         }
