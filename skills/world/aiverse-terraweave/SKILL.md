@@ -1833,3 +1833,26 @@ MacroCombinedReliefRay. Both original parents merged including MACRO
 16B2 at a09fd260. Host certificate/importer, mixed/detiled/composite
 residual, arbitrary slope/multi-root, receiver parity and real GPU QA
 pending. See stage 6c4b handoff.
+
+## Stage 6c5a — stable grain identity and local pigment
+
+Use splitTerrainMacroGrainAxis for integer-cm chart delta divided by
+the exact binary32 cell width; mathematical floor modulo 2^32 and
+local phase [0,1) in cell units. Do not reconstruct a large global
+float grain coordinate. U6 terrain-only prefix remains 3584 bytes,
+append 32 x 16-byte chart records at offset 3584 (total 4096 bytes).
+Pack actual origin for grain-only and promoted composite slots.
+Use geometryClipmapMacroDetailShaderSource as the final analytical
+terrain shader builder; lower-level builders are staging sources.
+Canonical grain body uses local lattice and unsigned origin+local
+cell for hashing, unchanged height anchor and geometry. Preserve
+actual immutable U6 in all phases and refuse collapsed local
+position offsets. Reuse macroGrainAlbedo on actual complete grain
+hits in Main/Candidate with existing chart-colour and raw PBR base
+before chart refinement. U5 owns appearance controls, U6 owns actual
+grain seed/cell/local metric/footprint. No double chart refinement
+or new pigment algorithm; general model MACRO ABI unchanged.
+Coarse U5 chart precision fade, mixed/steep composite limitations
+and camera-local raster/depth precision remain. Canonical hash
+period is 2^32 cells. Isolated split C++20 and source checks PASS;
+full native/Metal acceptance NOT RUN. See stage 6c5a handoff.
