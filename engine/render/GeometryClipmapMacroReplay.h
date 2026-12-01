@@ -61,7 +61,10 @@ struct GeometryClipmapMacroReplayCapture {
             for(const auto& v:mask->transition.vertices){
                 lo=std::min(lo,double(v.heightMetres));hi=std::max(hi,double(v.heightMetres));
             }
-            if(std::isfinite(lo)&&std::isfinite(hi)&&lo<=hi){loY=lo;hiY=hi;}
+            if(std::isfinite(lo)&&std::isfinite(hi)&&lo<=hi){
+                const double expand=view&&view->displacement?double(view->displacement->maxOffsetMetres):0.;
+                loY=lo-expand;hiY=hi+expand;
+            }
         }
         // Padding covers conversion rounding; demand itself is never proof
         // of visibility. The shader still checks the exact near cell.
