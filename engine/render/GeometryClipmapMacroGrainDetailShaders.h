@@ -43,19 +43,23 @@ inline void terrainMacroSplitChartSource(GeometryClipmapPbrShaderSource& s,
         "        max(abs(u_macroChartOffset.x),abs(u_macroChartOffset.y)))*0.0000002384185791015625;",
         "float precision=max(abs(p.x),abs(p.y))*0.0000002384185791015625;",kernels);
     terrainVirtualReplace(s.metal,
+        "float precision=max(max(abs(p.x),abs(p.y)),\n"
+        "        max(abs(chartOffset.x),abs(chartOffset.y)))*0.0000002384185791015625f;",
+        "float precision=max(abs(p.x),abs(p.y))*0.0000002384185791015625f;");
+    if(withRelief)terrainVirtualReplace(s.metal,
         "float precision=max(max(abs(p.x),abs(p.y)),max(abs(chartOffset.x),abs(chartOffset.y)))*0.0000002384185791015625f;",
-        "float precision=max(abs(p.x),abs(p.y))*0.0000002384185791015625f;",kernels);
+        "float precision=max(abs(p.x),abs(p.y))*0.0000002384185791015625f;");
     // The canonical kernel's local cell/footprint bounds remain in force.
     // Do not certify a hit whose geometric offset is lost to float position
     // rounding (even if the integer material cell is stable).
     terrainVirtualReplace(s.fragment,"vec3 hitPosition=position+offset;",
         "vec3 hitPosition=position+offset;\n"
         "    if(dot(hitPosition-position,hitPosition-position)<=0.0)return result;",
-        withRelief?3:1);
+        kernels);
     terrainVirtualReplace(s.metal,"float3 hitPosition=position+offset;",
         "float3 hitPosition=position+offset;\n"
         "    if(dot(hitPosition-position,hitPosition-position)<=0.0f)return result;",
-        withRelief?3:1);
+        kernels);
     if(!trace)return;
     terrainVirtualReplace(s.fragment,
         "macroTraceGrains(v_position,macroGeom,p+u_macroChartOffset.xy,px,py,dx,dy,",
