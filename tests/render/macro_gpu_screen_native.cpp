@@ -240,6 +240,7 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     bd.size=resolved.size()*sizeof(resolved[0]);const auto output=dev.createBuffer(bd);
     assert(samples.valid()&&output.valid());
     const bool compose=dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D);
+    assert(compose); // full native fixture must exercise the HDR store, not just capture
     const bool nativeTop=dev.info().backend==gfx::Backend::Metal;
     const auto feathered=compose&&feather?dev.createBuffer(bd):gfx::BufferHandle{};
     assert(!compose||!feather||feathered.valid());
@@ -360,8 +361,10 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
             assert(actual==fades[distance]);
             changed+=uint32_t(distance!=0);partial+=uint32_t(distance>0&&distance<4);
         }
-        if(feather){assert(changed>0&&changed<(pixels+7u)/8u&&partial>0);}
-        else assert(changed==(pixels+7u)/8u);
+        if(feather){
+            assert(changed>0&&changed<(pixels+7u)/8u&&partial>0);
+            std::puts("[macro-gpu] PASS spatial feather");
+        }else assert(changed==(pixels+7u)/8u);
         std::printf("[macro-gpu] PASS guarded HDR composition: %u changed, %u preserved\n",changed,65u*67u-changed);
     }
     assert(dev.waitForResourceIdle());for(auto t:textures)dev.destroyTexture(t);
@@ -373,6 +376,9 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
 } // namespace
 
 int main(){
+    // CTest normally truncates successful test output at 1024 bytes.
+    // Preserve all per-case native evidence in its JUnit report.
+    std::puts("CTEST_FULL_OUTPUT");
     std::unique_ptr<gfx::Device> dev;
 #if defined(AIVERSE_MACRO_TEST_METAL)
     dev=gfx::createMetalDevice(nullptr);
@@ -389,6 +395,14 @@ int main(){
 #error "Choose the native MACRO GPU backend"
 #endif
     std::printf("[macro-gpu] device: %s\n",dev->info().name.c_str());
+    if(!dev->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D)){
+        std::fprintf(stderr,"[macro-gpu] full native fixture unavailable: storage RGBA16F required\n");
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+        return 77; // an explicit skip; strict acceptance rejects it
+#else
+        return 2;
+#endif
+    }
     RenderDeviceLifetime life(*dev);
     GpuScreenEvaluator evaluator;
     if(!evaluator.init(*dev,life.lease())){
@@ -409,9 +423,7 @@ int main(){
         runResolveBatch(*dev,evaluator,rate,8); // clipped 1x3 edge
     }
     assert(evaluator.initTileCapture(*dev,life.lease()));
-    if(dev->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))
-        assert(evaluator.initTileComposition(*dev,life.lease())&&evaluator.initTileFeather(*dev,life.lease()));
-    else std::puts("[macro-gpu] SKIP HDR composition: storage RGBA16F unavailable");
+    assert(evaluator.initTileComposition(*dev,life.lease())&&evaluator.initTileFeather(*dev,life.lease()));
     for(uint32_t rate:{2u,4u})for(bool top:{false,true}){
         runCaptureBatch(*dev,evaluator,rate,4,top);
         runCaptureBatch(*dev,evaluator,rate,8,top);
@@ -420,5 +432,8 @@ int main(){
     }
     assert(evaluator.shutdown(*dev));life.retire();
     std::puts("[macro-gpu] real device screen point evaluation parity PASS");
+    // All comparisons above are assertion-enabled even in Release.
+    // Uploaded attachment/compute fixtures, NOT scene raster replay.
+    std::puts("[macro-gpu] full native fixture PASS");
     return 0;
 }

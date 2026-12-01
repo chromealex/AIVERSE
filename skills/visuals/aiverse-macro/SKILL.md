@@ -464,6 +464,19 @@ No same-fence reuse, oversized texture attachments or new resource
 owner. Inspect fairness and scratch diagnostics. Native performance
 and host timing acceptance remain pending.
 
+### Stage 18A — strict focused acceptance
+
+Run python3 tools/macro/acceptance.py from a clean checkout with mounted
+KINGSTON (default macOS build path) or provide an external build path.
+Default macOS run includes Studio and Metal; select --backend vulkan
+or cpu, --no-studio when appropriate. Each run records separate compile,
+CTest and exact JUnit evidence results. Missing, duplicate, skipped,
+failed or incomplete native cases are errors. Full HDR storage and
+all capture/resolve/composition/feather comparisons are mandatory.
+Read report.json; focused PASS is not production raster/visual,
+physical Vulkan hardware, performance or merge acceptance.
+Do not enable default local replay on this evidence alone.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for

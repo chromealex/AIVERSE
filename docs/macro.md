@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 17B2 rotating view admission and fence-safe scratch reuse source integration; opt-in only, full native build and visual/performance acceptance pending.
+Status: Stage 18A strict focused acceptance runner and native fixture evidence; opt-in only, native scene/visual/performance release gates pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -1441,6 +1441,32 @@ buffer high-water capacities are bounded by the maximum tile shape.
 Renderer diagnostics expose previous contenders, grant/deferral,
 duplicate/full registry and scratch reuse/create/release/failure
 counters. These are CPU/encoded-work metrics, not GPU timing evidence.
+
+### Stage 18A — focused native acceptance and evidence
+
+Run `python3 tools/macro/acceptance.py` from the clean feature checkout on
+macOS with KINGSTON mounted (or pass an absolute external build path).
+Use `--backend metal|vulkan|cpu`, `--jobs 4`, `--no-studio` for focused
+backend-only runs. The default macOS run includes Studio. Vulkan mode
+requires the Vulkan RHI; CPU mode is explicitly not native GPU acceptance.
+Studio fixtures in this runner require macOS. The runner compiles the
+portable core, actual runtime/appearance host, MCP and requested native
+GPU/Studio targets; builds and tests have separate results. Every run
+creates unique revision-stamped logs/JUnit/report.json on the build disk.
+A failed compile cannot launch stale binaries for its suite. Require the
+exact expected test list; SKIP, missing, duplicate or incomplete native
+evidence fail the focused run even when CTest exits zero. Full native
+compute fixture requires storage RGBA16F and all 16 capture/composition
+cases, including four spatial-feather cases; no optional HDR skip can be
+reported as native full-fixture PASS. CTEST_FULL_OUTPUT preserves all
+per-case evidence. Vulkan backend execution alone does not establish
+physical (rather than software) GPU execution.
+
+This is still an uploaded-attachment GPU fixture, not actual selected
+geometry PBR raster replay. The report always sets release_ready=false
+until independent production render/visual, measured timing/stability,
+platform and feature merge gates are completed. Do not merge on a
+focused runner PASS alone. TerraWeave remains delegated.
 
 ## Verification
 
