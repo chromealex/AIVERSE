@@ -3,6 +3,7 @@
 #endif
 #include "engine/render/Macro.h"
 #include "engine/render/MacroNormalBake.h"
+#include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/ModelMerge.h"
 #include <algorithm>
@@ -171,6 +172,39 @@ int main(){
     for(size_t i=0;i<reference.heights.size();++i)
         assert(std::abs(decodeDerivedRelief(derived.rgba[i*4],derived.rgba[i*4+1],baked.macro.maxDisplacementMetres)-
                reference.heights[i])<=baked.macro.maxDisplacementMetres/32767.f*.501f+1e-9f);
+    // The resident library path uses the identical normal solver and
+    // RG16 encoding, but only the generation actually uploaded, not a
+    // later decode of the same filename. No real GPU handle is used here.
+    {
+        Image source;source.name="content/textures/normal.png";
+        source.width=32;source.height=16;source.tex={301};
+        source.sharedRgba=std::make_shared<const std::vector<uint8_t>>(rgba);
+        source.sourcePixelGeneration=source.sharedRgba;
+        Image resident;
+        assert(makeResidentNormalReliefImage(source,baked,source.name,resident,&bakeError));
+        assert(resident.rgba==derived.rgba&&derivedMacroReliefMatches(resident,source,baked));
+        assert(!resident.tex.valid()&&!resident.textureCache&&resident.nearest&&resident.repeat);
+        const auto saved=resident.rgba;
+        assert(!makeResidentNormalReliefImage(source,baked,"content/textures/other.png",resident,&bakeError));
+        source.borrowedTexture=true;
+        assert(!makeResidentNormalReliefImage(source,baked,source.name,resident));
+        source.textureLease=std::make_shared<int>(0);
+        assert(makeResidentNormalReliefImage(source,baked,source.name,resident));
+        source.gpuCompressed=true;
+        assert(!makeResidentNormalReliefImage(source,baked,source.name,resident));
+        source.gpuCompressed=false;
+        source.sharedRgba.reset();assert(source.sourcePixelGeneration.expired());
+        assert(derivedMacroReliefMatches(resident,source,baked));
+        // A newly decoded file without proof that these bytes were
+        // uploaded must not resurrect the evicted generation.
+        source.sharedRgba=std::make_shared<const std::vector<uint8_t>>(rgba);
+        assert(!makeResidentNormalReliefImage(source,baked,source.name,resident,&bakeError));
+        assert(resident.rgba==saved&&!bakeError.empty());
+        source.sourcePixelGeneration=source.sharedRgba;
+        assert(!derivedMacroReliefMatches(resident,source,baked));
+        assert(makeResidentNormalReliefImage(source,baked,source.name,resident));
+        assert(derivedMacroReliefMatches(resident,source,baked));
+    }
     Material copy=baked;copy.macroDerivedHeightTex=-1;
     assert(prepareNormalReliefImage(bakedModel,copy)&&copy.macroDerivedHeightTex==1&&bakedModel.images.size()==2);
     copy.normalScale=.5f;
