@@ -1317,10 +1317,40 @@ A compatible existing imported derived height index may survive a
 nonphysical profile edit; renderer generation/metric/normalScale
 validation remains mandatory before use. Explicit invalid library
 profiles disable MACRO rather than retaining stale active settings.
-Fresh normal-only runtime overrides applied after GPU upload still
-need their own asset-owner CPU bake/publication path. Studio preview
-source integration is not full Studio build, real Metal/Vulkan visual
-validation or release readiness. TerraWeave remains delegated.
+### Stage 16B2 — resident authored normal relief
+
+A library layer that explicitly supplies both a compatible MACRO
+normal/granular profile and normalMap can prepare derived relief during
+appearance asset publication even after the base Model has uploaded.
+The shared MacroResidentNormalBake adapter requires the original full-size
+periodic uncompressed linear RGBA8 upload and its exact retained decoded
+pixel generation. Check native texture metadata; reject unleased borrowed,
+procedural, VT, compressed or HDR sources. Never reread a filename to
+guess which pixels are currently on the GPU. Upload provenance is now
+certified only by the actual uncompressed full-size RGBA8 upload path.
+
+Reuse the exact existing or pending chart for the same source generation,
+normal scale and physical metric, even when the CPU bytes have since
+expired. Otherwise solve with the existing normal-to-height integrator
+and encode the same signed RG16-in-RGBA8 format. Keep the existing
+32-image / 1 Mi-texel per-Model cap across resident and pending charts.
+
+The existing ModelImageUploadTransaction owns the exclusive derived
+image, reserves its internal slot, and keeps abort/commit lifetime
+semantics. No file-cache identity, GPU readback, draw-time solve, or
+immediate destruction of published images. A healthy-device optional
+allocation failure or evicted source generation retains native fallback.
+The GameView appearance boundary invokes this genre-neutral adapter;
+ordinary non-MACRO texture loading is unchanged. For new eligible normal
+sources it uses the existing bounded CPU decode cache, not unbounded
+per-material pixel retention. Later separate layer edits and other hosts
+without this preparation hook may still fall back. The renderer must
+recheck generation, dimensions, format and metric before using the chart,
+including after shared-cache promotion.
+
+Studio preview and runtime source integration are not full Studio/engine
+build, real Metal/Vulkan visual validation or release readiness.
+TerraWeave remains delegated.
 
 ## Verification
 
