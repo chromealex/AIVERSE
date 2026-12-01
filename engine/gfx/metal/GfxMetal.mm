@@ -2460,7 +2460,19 @@ public:
             a.startOfFragmentSampleIndex = base + 2; a.endOfFragmentSampleIndex = base + 3;
         }
     }
+    // Encoder labels = the current GPU pass label (setGpuPassLabel), so Xcode GPU captures and
+    // Instruments' Metal System Trace show render/compute work by engine pass. Only while the GPU
+    // pass timeline or AIVERSE_METAL_LABELS=1 is on: one NSString per encoder.
+    template <class E> void labelEncoder(E encoder) {
+        static const bool always = [] { const char* v = std::getenv("AIVERSE_METAL_LABELS"); return v && *v == '1'; }();
+        if (encoder && (always || passCurrent_)) encoder.label = [NSString stringWithUTF8String:passLabel_];
+    }
     id<MTLComputeCommandEncoder> newTimedComputeEncoder() {
+        id<MTLComputeCommandEncoder> encoder = newTimedComputeEncoderRaw();
+        labelEncoder(encoder);
+        return encoder;
+    }
+    id<MTLComputeCommandEncoder> newTimedComputeEncoderRaw() {
         if (@available(macOS 11.0, iOS 14.0, *)) {
             const NSUInteger base = passTimelineSlot(true);
             if (base != NSNotFound) {
@@ -3044,6 +3056,7 @@ public:
             rp.depthAttachment.clearDepth = d.clearDepth;
             attachPassTimeline(rp);
             enc_ = [cmd_ renderCommandEncoderWithDescriptor:rp];
+            labelEncoder(enc_);
             [enc_ setFrontFacingWinding:MTLWindingCounterClockwise];
             pipelineId_ = 0;
             return;
@@ -3059,6 +3072,7 @@ public:
         rp.depthAttachment.clearDepth = d.clearDepth;
         attachPassTimeline(rp);
         enc_ = [cmd_ renderCommandEncoderWithDescriptor:rp];
+        labelEncoder(enc_);
         [enc_ setFrontFacingWinding:MTLWindingCounterClockwise];
         firstPass_ = false;
         pipelineId_ = 0;
