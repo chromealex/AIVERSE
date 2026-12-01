@@ -1757,3 +1757,28 @@ failure preserves ordinary or supported grain-only path. Continuous
 demand 2x2, grain-only up to 4x4, existing budgets. Mixed/detiled/scale,
 composite grains over height, displaced residual, importer and default
 scratch host are pending; native/Metal acceptance NOT RUN. See 6c3a handoff.
+
+## Stage 6c3b — certified combined relief
+
+Use GeometryClipmapMacroCombinedReliefShaders.h with the canonical
+height array/phase table and terrainVirtualTap hash, quarter turns and
+smoothstep weights. Actual mixed relief uses terrainControlHeightBlend;
+retain fixed explicit gradients at the final hit. No averaging of
+separate depth hits. Asset upload publishes conservative periodic RG16
+partial derivative bounds (logical extents, wrap edges, rounded outward).
+Existing U6 relief grain.yz carries slopeUv and shape.w the certified
+normalized height extent. No new resource, geometry or draw-time upload.
+Host sets macroHeightBlendLinearCertified only for certified normalized
+R8/RGBA8 repeat linear/trilinear height sampling; actual max extent
+16384. Nonzero contrast on VT and missing active-slot relief are refused.
+Paint-only blend, detile, rotation and UV scale supported on qualified
+near charts. World-Y combined relief over selected plane: require
+normal.y>0.99, finite chart/boundary envelope and strict monotonicity
+rise > 1.1 * L * length(toward.xz). Bracket unique positive root,
+18 bisections, conservative farther endpoint. Unsupported/nonmonotone
+or incomplete rays keep ordinary depth. Single-chart exact quadratic
+solver and grain route remain. Base never traces; main/native/candidate
+share field/projection and certify only a complete actual hit. No
+normal slope duplication. Nonmonotone nearest-root search, VT continuity,
+composite grains, displaced residual, host/importer/scratch owner and
+real GPU acceptance remain pending. See stage 6c3b handoff.
