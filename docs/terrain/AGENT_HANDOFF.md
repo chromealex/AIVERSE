@@ -4471,3 +4471,7 @@ See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d4.md` (parent `4
 ## Geometry Clipmap integration branch — stage 6c7k8d5
 
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d5.md` (parent `3f806a928d915df7c01239c823885fde68ebe949`). Explicit mixed alpha/status path authored. Native build/CTest/catalog/GPU acceptance NOT RUN.
+
+## Geometry Clipmap integration branch — stage 6c7k8d6
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d6.md`. Stage 6c7k8d6: actual TerraWeave mixed host explicitly opts into alpha visibility; strict renderer proof rechecked, legacy paged cache refused, public request hides alpha-blind CPU spans. Authored recording regression; full build/CTest/catalog/native GPU NOT RUN.

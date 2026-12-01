@@ -437,6 +437,15 @@ static void testAutomaticMixedRoster(bool vulkan){
     AIVERSE_TEST_CHECK(!guarded.mixedRosterCurrent(8));
     proofCurrent=true;
     AIVERSE_TEST_CHECK(!request.bindMixedRoster(roster)&&!request.mixedRosterCurrent(8));
+    LumaMixedCasterRoster alphaRequestRoster(dev,{},42,8,1,false,8,&owner);
+    AIVERSE_TEST_CHECK(alphaRequestRoster.enableAlphaVisibility()&&
+                       alphaRequestRoster.setHostCurrent([]{return true;})&&
+                       alphaRequestRoster.appendDraw(d)&&alphaRequestRoster.seal(true));
+    GeometryClipmapLumaPublicationRequest hidden;hidden.post=&post;hidden.sceneToken=42;hidden.maxTriangles=8;
+    AIVERSE_TEST_CHECK(hidden.bindMixedRoster(alphaRequestRoster)&&hidden.mixedRosterCurrent(8)&&
+                       hidden.casters.triangles.empty()&&!hidden.casters.complete);
+    auto tamperedAlpha=hidden;tamperedAlpha.casters.complete=true;
+    AIVERSE_TEST_CHECK(!tamperedAlpha.mixedRosterCurrent(8));
     auto tampered=request;tampered.gpuCasters={};AIVERSE_TEST_CHECK(!tampered.mixedRosterCurrent(7));
     tampered=request;tampered.casters.origin.x=1;AIVERSE_TEST_CHECK(!tampered.mixedRosterCurrent(7));
     LumaWeaveScreenMetal producer;AIVERSE_TEST_CHECK(producer.initialize(dev));

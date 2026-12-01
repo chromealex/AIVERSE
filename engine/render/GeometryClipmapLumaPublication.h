@@ -32,7 +32,11 @@ struct GeometryClipmapLumaPublicationRequest {
         const bool gpu=!roster.overrides().empty()||!roster.clusters().empty()||!roster.deformed().empty();
         if(roster.alphaVisibilityEnabled()&&paged)return false;
         if(gpu&&(paged||!post->screen().gpuCasterSourcesSupported(!roster.overrides().empty(),!roster.deformed().empty())))return false;
-        casters=roster.publicationCpu();gpuCasters=roster.overrides();gpuClusters=roster.clusters();gpuDeformed=roster.deformed();
+        const auto source=roster.publicationCpu();
+        // Alpha-blind source triangles must not escape via the public legacy
+        // request either. Borrow the private span only inside publish().
+        casters=roster.alphaVisibilityEnabled()?GeometryClipmapLumaSceneCasters{{},source.origin,false}:source;
+        gpuCasters=roster.overrides();gpuClusters=roster.clusters();gpuDeformed=roster.deformed();
         gpuCastersDisjoint=gpu;mixedRoster=&roster;return true;
     }
     bool mixedRosterCurrent(uint64_t revision)const{
@@ -40,9 +44,13 @@ struct GeometryClipmapLumaPublicationRequest {
         const auto& r=*mixedRoster;
         if(!post||additionalCasters||!r.sealed()||!r.current(sceneToken,revision)||!r.maskedCpuOwnerCurrent()||!r.hostOwnersCurrent()||
            !post->screen().ownsDevice(r.device())||
-           !r.sameOrigin(casters.origin)||!casters.complete)return false;
+           !r.sameOrigin(casters.origin))return false;
         const auto same=[](auto a,auto b){return a.data()==b.data()&&a.size()==b.size();};
-        return r.stats().triangles<maxTriangles&&same(casters.triangles,r.publicationCpu().triangles)&&same(gpuCasters,r.overrides())&&
+        const auto source=r.publicationCpu();
+        const bool cpuCurrent=source.complete&&(r.alphaVisibilityEnabled()?
+            (!casters.complete&&casters.triangles.empty()&&!paged):
+            (casters.complete&&same(casters.triangles,source.triangles)));
+        return r.stats().triangles<maxTriangles&&cpuCurrent&&same(gpuCasters,r.overrides())&&
                same(gpuClusters,r.clusters())&&same(gpuDeformed,r.deformed());
     }
 
@@ -50,7 +58,9 @@ struct GeometryClipmapLumaPublicationRequest {
         const bool gpu=!gpuCasters.empty()||!gpuClusters.empty()||!gpuDeformed.empty();
         const bool alpha=mixedRoster&&mixedRoster->alphaVisibilityEnabled();
         size_t reserve=0;
-        return mixedRosterCurrent(revision)&&post&&post==receiver&&pages&&casters.complete&&casters.triangles.size()<=65536&&
+        if(!mixedRosterCurrent(revision))return false;
+        const auto source=alpha?mixedRoster->publicationCpu():casters;
+        return post&&post==receiver&&pages&&source.complete&&source.triangles.size()<=65536&&
                maxTriangles&&maxTriangles<=((paged||gpu||alpha)?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
                (!alpha||!paged)&&
                (!gpu||(!paged&&gpuCastersDisjoint&&post->screen().gpuCasterSourcesSupported(!gpuCasters.empty(),!gpuDeformed.empty())&&
@@ -68,10 +78,10 @@ struct GeometryClipmapLumaPublicationRequest {
         if(!giGpuCasterTriangleCount(0,gpuCasters,gpuClusters,maxTriangles,gpuCount,gpuDeformed))return false;
         const size_t prefixLimit=maxTriangles-gpuCount;
         if(!prefixLimit||!mask.clipmapTriangles||mask.clipmapTriangles>prefixLimit)return false;
-        GeometryClipmapLumaSceneCasters scene=casters;
+        const bool alpha=mixedRoster&&mixedRoster->alphaVisibilityEnabled();
+        GeometryClipmapLumaSceneCasters scene=alpha?mixedRoster->publicationCpu():casters;
         std::vector<GeometryClipmapLumaSceneCaster> combined;
         const bool maskedOwner=mixedRoster&&mixedRoster->hasMaskedCpuOwner();
-        const bool alpha=mixedRoster&&mixedRoster->alphaVisibilityEnabled();
         std::vector<GiCpuAlphaTriangle> coverage;
         if(alpha){
             if(mixedRoster->alphaCoverage_.size()!=scene.triangles.size()||
@@ -83,6 +93,7 @@ struct GeometryClipmapLumaPublicationRequest {
                 // Tagged fallback terrain is always opaque; no alpha sidecar
                 // may migrate across replacement ownership.
                 if(c.fallbackHeightfieldTile&&mixedRoster->alphaCoverage_[i].image!=GiCpuAlphaTriangle::Opaque)return false;
+                if(coverage.size()>=prefixLimit)return false;
                 coverage.push_back(mixedRoster->alphaCoverage_[i]);
             }
         }

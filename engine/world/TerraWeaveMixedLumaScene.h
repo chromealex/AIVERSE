@@ -14,12 +14,14 @@ struct TerraWeaveMixedLumaEmbeddedOwners {
     bool buildings=false;
     bool grass=false;
     bool forest=false;
+    bool alphaVisibility=false; // opt-in UV-aware checked publication; not legacy paged cache
 };
 struct TerraWeaveMixedLumaSceneResult {
     bool submitted=false; // false: invalid plan, no scene draw attempted
     bool rosterBound=false; // CPU admission, NOT GPU execution/status
     TerraWeaveClipmapDiagnosticResult terrain=TerraWeaveClipmapDiagnosticResult::Fallback;
     render::LumaMixedCasterRosterStats casterStats{};
+    bool alphaVisibilityBound=false; // checked host binding only; no GPU completion claim
 };
 
 // Call once AFTER beginScene/beginView and committed world/terrain/STRATA
@@ -71,14 +73,17 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         scope.receiverPost==&post&&post.requireCheckedSurfaceView(scope.lumaOccluderRevision);
     const auto grassRevision=terrain.grassRenderer().lumaPresentationRevision();
     const auto proof=[&]{
-        return (!embedded.grass||terrain.grassRenderer().lumaPresentationRevision()==grassRevision)&&
+        return (!embedded.alphaVisibility||renderer.checkedTextureFreeVertexMotionAvailable())&&
+               (!embedded.grass||terrain.grassRenderer().lumaPresentationRevision()==grassRevision)&&
                render::lumaMixedSceneOwnersCurrent(owners,remainingOwnersCurrent);
     };
     render::LumaMixedCasterRoster roster(device,origin,sceneToken,scope.lumaOccluderRevision,
         renderer.visibilityMask(),renderer.modelLodEnabled(),maxTriangles,deform);
     // Fail closed on missing view/certificate; still draw the complete
     // ordinary scene. The masked bridge remains the sole suppression owner.
-    if(!checkedDemand||!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||
+    if((embedded.alphaVisibility&&(paged||!renderer.checkedTextureFreeVertexMotionAvailable()||
+                                   !roster.enableAlphaVisibility()))||
+       !checkedDemand||!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||
        !scope.sparseOccupancyComplete||!gpu||!gpu->owns(view)||
        !gpu->ownsHeightSource(pages)||gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
        gpu->colourFormat()!=gfx::PixelFormat::RGBA16F||
@@ -145,6 +150,7 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         if(request.bindMixedRoster(roster)){
             scope.automaticLuma=std::move(request);
             result.rosterBound=true;
+            result.alphaVisibilityBound=roster.alphaVisibilityEnabled();
         }
     }
     if(result.rosterBound){
