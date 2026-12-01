@@ -58,6 +58,7 @@ struct PrismaStats {
     double adaptiveGpuMs = 0;
     float requestedRenderScale = 1.0f;
     bool temporalResolved = false, temporalJittered = false;
+    bool physicalSkyEncoded = false; // actual successful atmosphere draw, not recipe request
     // CPU-side admission of the canonical history, not GPU accepted pixels.
     bool macroTemporalHistoryEligible=false,macroTemporalHistoryRejected=false;
     bool macroRigidMotionUsed=false; // depth-based previous object projection encoded with history
