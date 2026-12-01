@@ -1207,3 +1207,38 @@ residual, arbitrary slope, host/importer/scratch owner, pass parity and
 real GPU acceptance remain pending. See the 6c3a handoff. Independent
 source checks: 32 shader variants, 64 keys, 197757 wrap cases and
 100005 quantization cases. C++/CTest/catalog/Metal/Vulkan NOT RUN.
+
+## Stage 6c3b — mixed, detiled and scaled combined relief
+
+The existing relief publication now retains outward-rounded partial
+derivative bounds for each logical signed RG16 chart, including wrap
+edges. Compute once at validated asset upload; no padding samples or
+extra GPU resource. U6 relief grain.yz stores those slopes, shape.w the
+certified normalized height texture extent. Use actual terrain phase,
+canonical terrainVirtualTap weights/hash/rotation, authored scale and
+footprint fade. Blend both continuous relief slots with the existing
+height contrast function at the actual ray sample; final PBR keeps
+identical explicit gradients. Do not average independent depths.
+
+For nonzero height contrast the asset owner must explicitly certify
+repeat linear/trilinear normalized height sampling and actual R8/RGBA8
+array extent <=16384. VT with nonzero contrast is refused pending a
+continuity certificate; paint-only blend is independent of page height.
+Both active mixed slots need valid continuous relief. The combined
+route is near-control only, mild slope (normal.y>0.99) and finite
+detailed chart/boundary envelope. World-Y height over the local selected
+plane uses rise=dot(ray,N)/N.y. A conservative spatial slope certificate
+admits only rise>1.1*L*length(ray.xz). The real-arithmetic residual is
+strictly decreasing: bracket the unique positive root, at most 18
+bisections, choose farther endpoint. Refuse nonmonotone, invalid and
+incomplete rays; no fabricated candidate metadata or base-depth change.
+Existing exact single-chart quadratic and grain-only routes retained.
+All four phase sources and exact native/replay binding remain under
+existing opt-in HDR gates. No new geometry or draw-time uploads.
+
+Independent checks: 32 shader source variants, 32000 field pairs,
+4000 detile seam comparisons, 10000 mixed-field rays. Exact standalone
+C++20 oracle 100000 linear-field cases PASS. Full native/CTest,
+catalog, real GPU and performance NOT RUN. Nonmonotone/VT contrast,
+composite grain+height, displaced residual, default importer/scratch,
+pass parity and Studio/MCP remain pending. See 6c3b handoff.
