@@ -4,6 +4,7 @@
 #undef NDEBUG
 #endif
 #include "aiverselib/world/PlanetSnowTerrainPublication.h"
+#include "engine/world/TerraWeavePlanetSnowFineSurface.h"
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -11,6 +12,89 @@
 using namespace aiverse;
 using namespace aiverse::physis;
 using namespace aiverse::lib::worldprocess;
+static void fineContactCase(){
+    namespace tw=aiverse::terraweave;
+    auto source=std::make_shared<game::Surface>();
+    game::BodyDef planet;planet.id="planet";planet.radius=100_fx;planet.faceSize=8;
+    source->bodies.push_back(planet);source->build();
+    const auto original=source->corners;
+    const auto& cube=source->cubeOf(0);
+    const auto neighbor=cube.cell(cube.neighbor(cube.cellId(0,0,3),-1,0));
+    assert(neighbor.face!=0);
+    const PlanetSnowKey key{"planet",0,0,3},otherKey{"planet",neighbor.face,neighbor.x,neighbor.y};
+    SnowpackConfig snowConfig;snowConfig.tickRate=1;snowConfig.snowfallMmPerHour=0;
+    snowConfig.meltMmPerHourPerC=100000;snowConfig.compactMmPerHour=snowConfig.driftMmPerHour=0;
+    const auto swe=Fixed::fromRatio(3,10);
+    const SnowColumn initial{swe,snowDepthFor(swe,snowConfig.freshDensityPermille)};
+    World world;
+    assert(initializePlanetSnowpack(world,*source,{{key,initial},{otherKey,initial}},snowConfig));
+    SnowContactConfig contacts;contacts.tickRate=1;contacts.subdivisions=8;
+    assert(initializePlanetSnowContacts(world,*source,contacts));
+    tw::PlanetSnowFineConfig fineConfig;fineConfig.factor=16;
+    const auto before=tw::freezePlanetSnowFineSurface(world,source,fineConfig);
+    assert(before&&!before->fine);
+    Entity column=kNullEntity;
+    world.eachExistingConst<PlanetSnowCell>([&](Entity e,const PlanetSnowCell& c){if(c.key==key)column=e;});
+    assert(column.valid());
+    const auto water=world.tryGetConst<PlanetSnowCell>(column)->column.water;
+    const auto area=world.tryGetConst<PlanetSnowCell>(column)->column.areaCm2;
+    const auto bin=snowContactBinArea(area,contacts.subdivisions,0,3);
+    const auto sample=world.create();
+    world.add<SnowLoadContact>(sample,SnowLoadContact{{column,0,3},1,uint64_t(contacts.fullPa)*bin/10,bin,true});
+    const auto cold=[](const World&,const PlanetSnowSite& site,uint64_t tick,PlanetSnowWeather& weather){
+        weather.key=site.key;weather.climateTick=tick;weather.temperature=Fixed::fromInt(-5);return true;
+    };
+    assert(advancePlanetSnowpack(world,*source,1,cold));
+    assert(!tw::freezePlanetSnowFineSurface(world,source,fineConfig));
+    assert(advancePlanetSnowContacts(world,*source,1));
+    assert(world.tryGetConst<PlanetSnowCell>(column)->column.water==water);
+    const auto coarse=tw::freezePlanetSnowSurface(world,source);
+    const auto fine=tw::freezePlanetSnowFineSurface(world,source,fineConfig,coarse);
+    assert(fine&&fine->fine&&fine->geometry==coarse->geometry&&fine->fine->valid());
+    const auto* mesh=fine->fine->cell(0,{key.face,key.x,key.y});
+    const auto* neighborMesh=fine->fine->cell(0,{neighbor.face,neighbor.x,neighbor.y});
+    assert(mesh&&neighborMesh&&((*mesh)->fineEdges&tw::snowEdgeWest));
+    const auto repeat=tw::freezePlanetSnowFineSurface(world,source,fineConfig,fine);
+    assert(repeat&&repeat->fine==fine->fine);
+    auto tiny=fineConfig;tiny.maxTriangles=1;
+    assert(!tw::freezePlanetSnowFineSurface(world,source,tiny));
+    const auto vertex=std::find_if((*mesh)->vertices.begin(),(*mesh)->vertices.end(),[](const auto& p){
+        return p.uRaw==4096&&p.vRaw==7*4096; // exact centre of bin (0,3)
+    });
+    assert(vertex!=(*mesh)->vertices.end());
+    const auto point=tw::planetSnowVec3(vertex->position);
+    const auto origin=physics::physisB3(point*Fixed::fromRatio(11,10));
+    const auto delta=physics::physisB3(point*Fixed::fromRatio(-2,10));
+    physics::SceneConfig sceneConfig;sceneConfig.gravity={0,0,0};sceneConfig.maxBodies=64;
+    physics::Scene scene(sceneConfig);
+    PlanetTerrainCollision terrain;PlanetTerrainCollisionConfig config;config.enabled=true;
+    assert(terrain.publish(scene,coarse->geometry,0,1,config));
+    const auto coarseHandle=terrain.handle(0,0,0),farHandle=terrain.handle(1,0,0);
+    const auto count=scene.bodyCount();
+    const auto oldHit=scene.raycast(origin,delta);assert(oldHit.body!=physics::kNoBody);
+    PlanetSnowTerrainPublication publication;
+    std::array<PlanetSnowCollisionTarget,1> targets{{{0,&scene,&terrain,config}}};
+    const auto proof=[](){return true;};
+    const auto render=[&](auto snapshot){return snapshot->fine==fine->fine;}; // test oracle, not a renderer
+    assert(!publication.publish(fine,2,targets,proof,render));
+    assert(scene.valid(coarseHandle)&&scene.bodyCount()==count);
+    assert(publication.publish(fine,2,targets,proof,render,true));
+    const auto fineHit=scene.raycast(origin,delta);
+    assert(fineHit.body!=physics::kNoBody&&fineHit.fraction>oldHit.fraction);
+    const auto detailedHandle=terrain.handle(0,0,0);
+    assert(!scene.valid(coarseHandle)&&scene.valid(farHandle)&&scene.bodyCount()==count);
+    assert(publication.publish(repeat,2,targets,proof,render,true)&&terrain.handle(0,0,0)==detailedHandle);
+    const auto melt=[](const World&,const PlanetSnowSite& site,uint64_t tick,PlanetSnowWeather& weather){
+        weather.key=site.key;weather.climateTick=tick;weather.temperature=80_fx;return true;
+    };
+    assert(advancePlanetSnowpack(world,*source,2,melt)&&advancePlanetSnowContacts(world,*source,2));
+    const auto dry=tw::freezePlanetSnowFineSurface(world,source,fineConfig,fine);
+    assert(dry&&!dry->fine&&dry->geometry==source);
+    assert(!publication.publish(dry,3,{},proof,[](auto){return true;}));
+    assert(publication.publish(dry,3,targets,proof,[](auto){return true;}));
+    assert(!scene.valid(detailedHandle)&&scene.valid(farHandle)&&scene.bodyCount()==count&&source->corners==original);
+    assert(terrain.reset(scene)&&scene.bodyCount()==0);
+}
 int main(){
     auto source=std::make_shared<game::Surface>();
     game::BodyDef planet;planet.id="planet";planet.radius=100_fx;planet.faceSize=8;
@@ -62,5 +146,6 @@ int main(){
     assert(cleared.body!=physics::kNoBody&&std::abs(cleared.fraction-bare.fraction)<1e-5f);
     assert(source->corners==original&&scene.bodyCount()==count&&scene.valid(other));
     assert(terrain.reset(scene)&&scene.bodyCount()==0);
+    fineContactCase();
     std::puts("Planet snow collision publication: PASS");
 }
