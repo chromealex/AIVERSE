@@ -36,6 +36,11 @@ struct TerraWeaveClipmapDiagnosticScope {
     // all light data. May include spot casting and planar mirror colour;
     // independent Luma/temporal/RT providers are not admitted.
     bool opaqueSunAndLocalLightsOnly=false;
+    // Explicit LumaWeave direct/PBR receiver group. The host certifies the
+    // published occluder BVH covers the same visible terrain generation.
+    // The revision is a real Luma geometry publication, not a coverage hash.
+    bool opaqueSunAndLumaReceiversOnly=false;
+    uint64_t lumaOccluderRevision=0;
 };
 
 inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
@@ -43,8 +48,8 @@ inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
         gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8) {
     const unsigned modes=unsigned(scope.opaqueAndSunOnly)+unsigned(scope.opaqueSunAndReceiversOnly)+
                          unsigned(scope.opaqueSunAndAuxiliaryOnly)+unsigned(scope.opaqueSunAndStaticTemporalOnly)+
-                         unsigned(scope.opaqueSunAndLocalLightsOnly);
-    if(modes!=1||(!scope.opaqueSunAndLocalLightsOnly&&scope.opaqueSunAndAuxiliaryOnly!=scope.auxiliary.any())||
+                         unsigned(scope.opaqueSunAndLocalLightsOnly)+unsigned(scope.opaqueSunAndLumaReceiversOnly);
+    if(modes!=1||scope.opaqueSunAndLumaReceiversOnly!=bool(scope.lumaOccluderRevision)||(!scope.opaqueSunAndLocalLightsOnly&&scope.opaqueSunAndAuxiliaryOnly!=scope.auxiliary.any())||
        renderer.surfaceGBufferRequested()||renderer.rayTracingSceneEnabled()||
        renderer.modelReflections()||renderer.dynamicGiOverlayEnabled()||
        (renderer.reflectionProbesEnabled()&&!renderer.reflectionProbes().empty()))return {};
@@ -56,6 +61,17 @@ inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
     if((mirror&&!scope.auxiliary.planarMirror)||
        (renderer.lights.spotShadowRequested()&&!scope.auxiliary.spotCaster))return {};
     if(scope.opaqueAndSunOnly)return scope.receiverPost?std::nullopt:std::optional<uint8_t>(0);
+    if(scope.opaqueSunAndLumaReceiversOnly){
+        const auto* post=scope.receiverPost;
+        if(!post||scope.auxiliary.any()||mainPassFormat!=gfx::PixelFormat::RGBA16F||
+           !post->active()||!post->planCheckedSurfaceReceivers(scope.lumaOccluderRevision).valid()||
+           post->wantsSurfaceGBuffer()||post->wantsRayTracedReflections()||
+           post->wantsObjectMotionVectors()||post->temporalColorResolve()||
+           post->temporalShadowResolve())return {};
+        float distance=0.f,thickness=0.f;int steps=0;
+        if(post->screenReflectionRay(distance,thickness,steps))return {};
+        return render::kGeometryClipmapReceivers;
+    }
     if(scope.opaqueSunAndLocalLightsOnly){
         if(!renderer.lights.rasterSurfaceLightingAvailable()||
            !render::geometryClipmapMirrorFormat(mainPassFormat))return {};
@@ -160,7 +176,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
     if(!render::submitGeometryClipmapDiagnostic(renderer,gpu,view,
             {origin.x,origin.y,origin.z},mainPassFormat,true,2.f,{0.28f,0.36f,0.19f},material,feedback,*receivers,scope.auxiliary,
             scope.opaqueSunAndStaticTemporalOnly?scope.receiverPost:nullptr,coverageVersion,route.tileSpanCm,
-            scope.opaqueSunAndLocalLightsOnly,scope.opaqueSunAndLocalLightsOnly?scope.receiverPost:nullptr))
+            scope.opaqueSunAndLocalLightsOnly,scope.opaqueSunAndLocalLightsOnly?scope.receiverPost:nullptr,
+            scope.opaqueSunAndLumaReceiversOnly?scope.receiverPost:nullptr,scope.lumaOccluderRevision))
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
@@ -255,7 +272,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
     if(!render::submitGeometryClipmapMaskedDiagnostic(renderer,gpu,view,mask,
             {origin.x,origin.y,origin.z},mainPassFormat,true,{0.28f,0.36f,0.19f},material,feedback,*receivers,scope.auxiliary,
             scope.opaqueSunAndStaticTemporalOnly?scope.receiverPost:nullptr,coverageVersion,mask->tileSpanCm,
-            scope.opaqueSunAndLocalLightsOnly,scope.opaqueSunAndLocalLightsOnly?scope.receiverPost:nullptr))
+            scope.opaqueSunAndLocalLightsOnly,scope.opaqueSunAndLocalLightsOnly?scope.receiverPost:nullptr,
+            scope.opaqueSunAndLumaReceiversOnly?scope.receiverPost:nullptr,scope.lumaOccluderRevision))
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision,scope.certifiedSurfaceGroup);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;

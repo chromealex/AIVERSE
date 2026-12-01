@@ -32,14 +32,30 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
         TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0,
         GeometryClipmapAuxiliaryPasses auxiliary={},const PostProcess* temporalPost=nullptr,
         uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0,
-        bool localLighting=false,const PostProcess* localLightingPost=nullptr) {
+        bool localLighting=false,const PostProcess* localLightingPost=nullptr,
+        const PostProcess* checkedReceiverPost=nullptr,uint64_t checkedReceiverGeometryRevision=0) {
     if(!owner||!owner->owns(view)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
     for(uint32_t i=0;i<view->window.plan.count;++i)
         (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,morphCells,colour);
     if(view->displacement&&!material)return false;
-    if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask))return false;}
+    if(bool(checkedReceiverPost)!=bool(checkedReceiverGeometryRevision))return false;
+    if(checkedReceiverPost){
+        if(receiverMask!=kGeometryClipmapReceivers||auxiliary.any()||temporalPost||localLighting||localLightingPost||
+           !owner->prepareCheckedReceivers(view,material,origin))return false;
+        const auto plan=checkedReceiverPost->planCheckedSurfaceReceivers(checkedReceiverGeometryRevision);
+        const auto makePass=[owner,view,&renderer,origin,morphCells,colour,material](GeometryClipmapGpuPass pass){
+            return [owner,view,&renderer,origin,morphCells,colour,material,pass](gfx::Device& d){
+                return owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
+                    pass,morphCells,colour,material,[&renderer]{renderer.bindCustomSunFrame();});
+            };
+        };
+        if(!renderer.drawCheckedSurfaceReceivers(checkedReceiverPost,plan,
+            makePass(GeometryClipmapGpuPass::ReceiverColour),
+            makePass(GeometryClipmapGpuPass::MaterialReceiver),
+            makePass(GeometryClipmapGpuPass::SurfaceReceiver)))return false;
+    }else if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask))return false;}
     else if(material&&!owner->preparePbr(view,material,origin))return false;
     if(auxiliary.any()&&!owner->prepareAuxiliary(view,material,origin,auxiliary))return false;
     if(localLightingPost&&!localLighting)return false;
@@ -72,13 +88,13 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
             feedback.sceneWidth,feedback.sceneHeight,{},morphCells);
     // Keep both the owner and atlas lease alive through frame callback
     // execution. Do not retain these callbacks beyond Renderer3D's lifetime.
-    if(!localLighting&&!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,{},material,origin,morphCells,colour,!receiverMask&&!auxiliary.any()))
+    if(!checkedReceiverPost&&!localLighting&&!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,{},material,origin,morphCells,colour,!receiverMask&&!auxiliary.any()))
         renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d) {
         owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
                     GeometryClipmapGpuPass::Colour,morphCells,colour,material,
                     [&renderer]{renderer.bindCustomSunFrame();});
     });
-    if(receiverMask){
+    if(receiverMask&&!checkedReceiverPost){
         const auto makeReceiver=[owner,view,&renderer,origin,morphCells,colour,material](GeometryClipmapGpuPass pass){
             return [owner,view,&renderer,origin,morphCells,colour,material,pass](gfx::Device& d){
                 owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
@@ -128,7 +144,8 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
         TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0,
         GeometryClipmapAuxiliaryPasses auxiliary={},const PostProcess* temporalPost=nullptr,
         uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0,
-        bool localLighting=false,const PostProcess* localLightingPost=nullptr) {
+        bool localLighting=false,const PostProcess* localLightingPost=nullptr,
+        const PostProcess* checkedReceiverPost=nullptr,uint64_t checkedReceiverGeometryRevision=0) {
     if(!owner||!mask||!owner->ownsMasked(view,*mask)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -139,7 +156,22 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     // caller to suppress fallback tiles. A rejected upload keeps fallback.
     if(!owner->prepareMasked(view,mask))return false;
     if(view->displacement&&!material)return false;
-    if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask,!mask->transition.empty()))return false;}
+    if(bool(checkedReceiverPost)!=bool(checkedReceiverGeometryRevision))return false;
+    if(checkedReceiverPost){
+        if(receiverMask!=kGeometryClipmapReceivers||auxiliary.any()||temporalPost||localLighting||localLightingPost||
+           !owner->prepareCheckedReceivers(view,material,origin,!mask->transition.empty()))return false;
+        const auto plan=checkedReceiverPost->planCheckedSurfaceReceivers(checkedReceiverGeometryRevision);
+        const auto makePass=[owner,view,mask,&renderer,origin,colour,material](GeometryClipmapGpuPass pass){
+            return [owner,view,mask,&renderer,origin,colour,material,pass](gfx::Device& d){
+                return owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
+                    pass,colour,material,[&renderer]{renderer.bindCustomSunFrame();});
+            };
+        };
+        if(!renderer.drawCheckedSurfaceReceivers(checkedReceiverPost,plan,
+            makePass(GeometryClipmapGpuPass::ReceiverColour),
+            makePass(GeometryClipmapGpuPass::MaterialReceiver),
+            makePass(GeometryClipmapGpuPass::SurfaceReceiver)))return false;
+    }else if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask,!mask->transition.empty()))return false;}
     else if(material&&!owner->preparePbr(view,material,origin,!mask->transition.empty()))return false;
     if(auxiliary.any()&&!owner->prepareAuxiliary(view,material,origin,auxiliary,!mask->transition.empty()))return false;
     if(localLightingPost&&!localLighting)return false;
@@ -169,13 +201,13 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     if(feedback.session&&material&&material->virtualTexture)
         (void)feedback.session->captureNext(*owner,view,material,vp,origin,
             feedback.sceneWidth,feedback.sceneHeight,mask);
-    if(!localLighting&&!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,mask,material,origin,mask->morphCells,colour,!receiverMask&&!auxiliary.any()))
+    if(!checkedReceiverPost&&!localLighting&&!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,mask,material,origin,mask->morphCells,colour,!receiverMask&&!auxiliary.any()))
         renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d){
         owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
                          GeometryClipmapGpuPass::Colour,colour,material,
                          [&renderer]{renderer.bindCustomSunFrame();});
     });
-    if(receiverMask){
+    if(receiverMask&&!checkedReceiverPost){
         const auto makeReceiver=[owner,view,mask,&renderer,origin,colour,material](GeometryClipmapGpuPass pass){
             return [owner,view,mask,&renderer,origin,colour,material,pass](gfx::Device& d){
                 owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,

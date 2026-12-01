@@ -2,6 +2,7 @@
 #include "engine/render/TerrainControlMacroSampling.h"
 #include "engine/render/GeometryClipmapImportedView.h"
 #include "engine/render/GeometryClipmapTemporalHistory.h"
+#include "engine/render/CheckedSurfaceReceiverFrame.h"
 #include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
 #include "engine/render/MacroResidualReliefRay.h"
 #include "engine/render/MacroCombinedReliefRay.h"
@@ -426,6 +427,28 @@ void testStaticSurfaceHistory(){
     auto tooLarge=key;tooLarge.words.resize(kStaticSurfaceHistoryMaxWords+1);
     require(!frame.add(std::move(tooLarge)),"CPU history budget");
     a.reset();require(!frame.add(key)&&other.accept({},true),"expired source refuses admission");
+}
+void testCheckedSurfaceReceiverFrame(){
+    const CheckedSurfaceReceiverPlan plan{101,42};
+    for(uint32_t order=0;order<27;++order)for(uint32_t ok=0;ok<8;++ok){
+        CheckedSurfaceReceiverFrame f;
+        require(f.begin(plan)&&!f.begin(plan),"one checked receiver group per scene");
+        uint32_t sequence=order,seen=0;bool valid=true;
+        for(uint32_t i=0;i<3;++i){
+            const auto bit=uint8_t(1u<<(sequence%3));sequence/=3;
+            const bool success=bool(ok&(1u<<i));
+            valid=valid&&success&&!(seen&bit);seen|=bit;
+            f.encoded(static_cast<CheckedSurfacePass>(bit),success);
+        }
+        require(f.complete()==(valid&&seen==7),"exact actual complete receiver group");
+        f.clear();require(!f.complete()&&!f.plan().valid()&&!f.failed(),"receiver scene reset");
+    }
+    CheckedSurfaceReceiverFrame f;
+    require(!f.begin({0,42})&&!f.begin({101,0})&&f.begin(plan),"explicit scene and revision");
+    f.encoded(CheckedSurfacePass::Colour,true);
+    require(!f.complete(),"missing receiver pass");
+    f.encoded(static_cast<CheckedSurfacePass>(8),true);
+    require(f.failed(),"invalid pass refuses");
 }
 void testLocalLightingSources(){
     std::set<size_t> keys;
@@ -1878,6 +1901,27 @@ void testTerrainMacroOwner(){
             "checked static colour refuses incomplete encoding");
     d.refuseCheckedDraw=false;d.endPass();
 
+    // The strict HDR Luma group must prewarm and encode the exact same
+    // selected geometry, with no native grain or legacy light packet.
+    require(r.prepareCheckedReceivers(view,material,{}),"strict HDR receiver group preflight");
+    d.beginPass({});
+    const auto checkedStart=d.drawRanges.size();
+    const auto bindCheckedSun=[&]{d.setTexture(0,shadow);};
+    for(auto pass:{GeometryClipmapGpuPass::ReceiverColour,GeometryClipmapGpuPass::MaterialReceiver,
+                   GeometryClipmapGpuPass::SurfaceReceiver})
+        require(r.draw(d,view,vp,{},pass,0.f,green,material,bindCheckedSun),"checked Luma group pass");
+    require(d.drawRanges.size()==checkedStart+3*plan.count&&
+            r.stats().receiverColourDraws==plan.count&&r.stats().materialReceiverDraws==plan.count&&
+            r.stats().surfaceReceiverDraws==plan.count,"checked receiver draws have independent accounting");
+    for(uint32_t i=0;i<plan.count;++i)
+        require(d.drawRanges[checkedStart+i]==d.drawRanges[checkedStart+plan.count+i]&&
+                d.drawRanges[checkedStart+i]==d.drawRanges[checkedStart+2*plan.count+i],
+                "Luma colour and receiver ranges identical");
+    d.refuseCheckedDraw=true;
+    require(!r.draw(d,view,vp,{},GeometryClipmapGpuPass::ReceiverColour,0.f,green,material,bindCheckedSun),
+            "strict Luma main colour refuses failed encoding");
+    d.refuseCheckedDraw=false;d.endPass();
+
     // All source permutations retain exact vertex projection/depth and
     // use the ordinary occluder metadata state, never an analytic hit.
     for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})
@@ -2149,6 +2193,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
