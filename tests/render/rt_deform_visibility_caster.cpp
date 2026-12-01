@@ -8,6 +8,8 @@
 #include "engine/render/LumaMixedSceneOwners.h"
 #include "engine/render/LumaCheckedViewDemand.h"
 #include "engine/render/GiCpuAlphaVisibility.h"
+#include "engine/render/MacroUploadedRelief.h"
+#include "engine/render/ModelTextureCache.h"
 #include "engine/render/LumaCpuAlphaDrawCapture.h"
 #include "engine/render/TerraWeaveCavernsShardGpuHost.h"
 #include "engine/render/TerraWeaveHorizonModel.h"
@@ -32,7 +34,8 @@ struct VisibilityDevice:FakeDevice {
         out=i->second;return true;
     }
     std::map<uint32_t,gfx::TextureInfo> textureSpecs;
-    bool acceptExplicitAlphaMip=false;
+    bool acceptExplicitAlphaMip=false,failTextureCreation=false;
+    std::vector<uint8_t> lastRgbaBase;
     std::vector<uint8_t> lastAlphaMip;
     bool updateTextureRegion(gfx::TextureHandle h,const gfx::TextureUploadDesc& d)override{
         if(!acceptExplicitAlphaMip||!textureSpecs.count(h.id)||!d.data||d.mipLevel<=0||
@@ -44,6 +47,11 @@ struct VisibilityDevice:FakeDevice {
         return true;
     }
     gfx::TextureHandle createTexture(const gfx::TextureDesc& d)override{
+        if(failTextureCreation)return {};
+        if(d.data&&d.format==gfx::PixelFormat::RGBA8&&d.width>0&&d.height>0&&d.width<=512&&d.height<=512){
+            const auto* p=static_cast<const uint8_t*>(d.data);
+            lastRgbaBase.assign(p,p+size_t(d.width)*d.height*4u);
+        }
         const auto h=FakeDevice::createTexture(d);textureSpecs[h.id]={d.width,d.height,d.format};return h;
     }
     void destroyTexture(gfx::TextureHandle h)override{
@@ -937,7 +945,100 @@ static void testContinuousCompositeMacroVisibility(){
     AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(0)},{relief},{}));
 }
 
+static void testUploadedMacroHeightGeneration(){
+    using namespace aiverse::render::macro;
+    VisibilityDevice dev;dev.info_.backend=gfx::Backend::Metal;
+    Model model;model.images.resize(2);model.materials.resize(1);
+    auto& mat=model.materials[0];mat.normalTex=0;mat.macro.mode=MaterialMode::NormalHeight;
+    mat.macro.heightTex=1;mat.macro.maxDisplacementMetres=.08f;
+    auto& normal=model.images[0];normal.width=normal.height=2;
+    normal.sharedRgba=std::make_shared<const std::vector<uint8_t>>(
+        std::vector<uint8_t>{128,128,255,255,128,128,255,255,128,128,255,255,128,128,255,255});
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,normal));
+    auto& height=model.images[1];height.width=height.height=2;
+    height.rgba={0,42,99,255,128,43,98,255,255,44,97,255,64,45,96,255};
+    height.retainMacroHeightVisibility=true;
+    dev.failTextureCreation=true;
+    AIVERSE_TEST_CHECK(!uploadStandaloneImage(dev,height)&&!height.uploadedMacroHeightVisibility);
+    dev.failTextureCreation=false;
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,height));
+    const auto generation=height.uploadedMacroHeightVisibility;
+    AIVERSE_TEST_CHECK(generation&&generation->texture==height.tex&&generation->device==&dev&&
+        generation->channels==std::vector<uint8_t>({0,128,255,64})&&
+        dev.lastRgbaBase==height.rgba);
+    height.rgba.clear();height.sharedRgba.reset();
+    const auto receipt=captureUploadedMacroRelief(dev,model,mat);
+    AIVERSE_TEST_CHECK(receipt&&receipt->current(dev,model,mat)&&
+        receipt->source.mode==RayReliefMode::Continuous&&receipt->source.tile->explicitHeight&&
+        receipt->source.tile->heights[0]==-.08f&&receipt->source.tile->heights[2]==.08f&&
+        std::abs(receipt->source.tile->heights[1]-(128.f/255.f*2.f-1.f)*.08f)<1e-8f);
+    auto wrong=mat;wrong.macro.maxDisplacementMetres=.04f;
+    AIVERSE_TEST_CHECK(!receipt->current(dev,model,wrong));
+    wrong=mat;wrong.uvOffset.x=.1f;
+    AIVERSE_TEST_CHECK(!receipt->current(dev,model,wrong));
+    VisibilityDevice other;
+    AIVERSE_TEST_CHECK(!receipt->current(other,model,mat));
+    height.uploadedMacroHeightVisibility.reset();
+    AIVERSE_TEST_CHECK(!captureUploadedMacroRelief(dev,model,mat));
+    // Opting in after upload must not synthesize a receipt.
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,height)&&!height.uploadedMacroHeightVisibility);
+    height.uploadedMacroHeightVisibility=generation;
+    model.markMaterialChanged();
+    AIVERSE_TEST_CHECK(!receipt->current(dev,model,mat));
+
+    // Derived bytes use signed RG16, not the original unquantized normal
+    // solution. Source generation and physical bake parameters must match.
+    model.images.reserve(3);
+    Image derived;derived.width=derived.height=2;derived.nearest=true;
+    derived.preserveAlphaCoverage=false;derived.retainMacroHeightVisibility=true;
+    mat.macro.mode=MaterialMode::Granular;mat.macro.heightTex=-1;mat.macroDerivedHeightTex=2;
+    derived.macroNormalRelief=std::make_shared<const MacroNormalReliefSource>(MacroNormalReliefSource{
+        model.images[0].sourcePixelGeneration,mat.normalScale,mat.macro.tileMetresU,
+        mat.macro.tileMetresV,mat.macro.maxDisplacementMetres});
+    derived.rgba={0,0,0,255,128,0,0,255,255,255,0,255,128,1,0,255};
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,derived));
+    model.images.push_back(std::move(derived));
+    model.markMaterialChanged();
+    const auto dg=model.images[2].uploadedMacroHeightVisibility;
+    AIVERSE_TEST_CHECK(dg&&dg->encoding==UploadedMacroHeightEncoding::SignedRG16&&
+        dg->channels==std::vector<uint8_t>({0,0,128,0,255,255,128,1}));
+    const auto dr=captureUploadedMacroRelief(dev,model,mat);
+    AIVERSE_TEST_CHECK(dr&&dr->source.mode==RayReliefMode::Composite&&
+        !dr->source.tile->explicitHeight&&dr->source.tile->heights[0]==-.08f&&
+        dr->source.tile->heights[1]==0.f&&dr->source.tile->heights[2]==.08f&&
+        std::abs(dr->source.tile->heights[3]-.08f/32767.f)<1e-10f);
+    model.images[0].sharedRgba.reset(); // weak generation identity survives byte eviction
+    AIVERSE_TEST_CHECK(dr->current(dev,model,mat));
+    model.images[0].sourcePixelGeneration.reset();
+    AIVERSE_TEST_CHECK(!dr->current(dev,model,mat)&&!captureUploadedMacroRelief(dev,model,mat));
+    releaseModel(dev,model);
+    AIVERSE_TEST_CHECK(!model.images[1].uploadedMacroHeightVisibility&&
+        !model.images[2].uploadedMacroHeightVisibility&&dev.textures.empty());
+
+    // Borrow actual cached receipt, never reconstruct from a cache key.
+    auto cache=std::make_shared<ModelTextureCache>();
+    Model cached;cached.images.resize(2);
+    auto& first=cached.images[0];first.width=first.height=2;first.textureKey="height.png";
+    first.repeat=true;first.retainMacroHeightVisibility=true;first.rgba.assign(16,123);
+    cache->upload(dev,first);
+    auto& second=cached.images[1];second.width=second.height=2;second.textureKey=first.textureKey;
+    AIVERSE_TEST_CHECK(first.uploadedMacroHeightVisibility&&cache->borrowResident(second)&&
+        second.uploadedMacroHeightVisibility==first.uploadedMacroHeightVisibility&&second.tex==first.tex);
+    releaseModel(dev,cached);cache->trim(dev);
+    AIVERSE_TEST_CHECK(dev.textures.empty());
+
+    Model late;late.images.resize(1);
+    auto& legacy=late.images[0];legacy.width=legacy.height=2;legacy.textureKey="legacy-height.png";
+    legacy.rgba.assign(16,222);cache->upload(dev,legacy);
+    Image requested;requested.width=requested.height=2;requested.textureKey=legacy.textureKey;
+    requested.retainMacroHeightVisibility=true;
+    AIVERSE_TEST_CHECK(cache->borrowResident(requested)&&!requested.uploadedMacroHeightVisibility);
+    requested.textureLease.reset();requested.tex={};releaseModel(dev,late);cache->trim(dev);
+    AIVERSE_TEST_CHECK(dev.textures.empty());
+}
+
 int main(){
+    testUploadedMacroHeightGeneration();
     testContinuousCompositeMacroVisibility();
     testStandaloneMacroVisibility();
     testCaveCheckedOwnerRetention();

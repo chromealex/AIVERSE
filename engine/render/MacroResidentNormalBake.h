@@ -69,7 +69,8 @@ inline bool makeResidentNormalReliefImage(const Image& normal,const Material& m,
 // the transaction's vectors across a staging call. Combined resident +
 // pending derived images share the same import-time caps.
 inline bool stageResidentNormalRelief(gfx::Device& dev,ModelImageUploadTransaction& transaction,
-        Model& model,Material& material,std::string_view authoredPath,std::string* error=nullptr){
+        Model& model,Material& material,std::string_view authoredPath,std::string* error=nullptr,
+        bool retainHeightVisibility=false){
     const auto fail=[&](const char* why){if(error)*error=why;return false;};
     if(!dev.gpuHealthy()||!residentNormalReliefRequested(material))
         return fail("MACRO resident relief is not eligible");
@@ -101,12 +102,25 @@ inline bool stageResidentNormalRelief(gfx::Device& dev,ModelImageUploadTransacti
     for(size_t i=0;i<model.images.size();++i)inspect(model.images[i],i);
     for(const auto& entry:pending)if(entry.model==&model&&entry.staged)
         inspect(*entry.staged,entry.appendIndex);
-    if(match>=0){material.macroDerivedHeightTex=match;if(error)error->clear();return true;}
+    if(match>=0){
+        if(retainHeightVisibility){
+            const Image* matched=nullptr;
+            if(size_t(match)<model.images.size())matched=&model.images[size_t(match)];
+            for(const auto& entry:pending)if(entry.model==&model&&entry.appendIndex==size_t(match))matched=entry.staged;
+            // Do not retrofit a receipt to an already uploaded texture.
+            if(!matched||!matched->uploadedMacroHeightVisibility||
+               matched->uploadedMacroHeightVisibility->device!=&dev||
+               matched->uploadedMacroHeightVisibility->texture!=matched->tex)
+                return fail("MACRO existing relief has no retained upload generation");
+        }
+        material.macroDerivedHeightTex=match;if(error)error->clear();return true;
+    }
     const uint64_t count=uint64_t(normal->width)*uint64_t(normal->height);
     if(images>=maxDerivedReliefImages||count>maxDerivedReliefTexels-texels)
         return fail("MACRO resident derived relief budget exhausted");
     Image image;
     if(!makeResidentNormalReliefImage(*normal,material,authoredPath,image,error))return false;
+    image.retainMacroHeightVisibility=retainHeightVisibility;
     const int index=transaction.stage(model,std::move(image),true);
     if(index<0)return fail("MACRO optional derived texture upload failed");
     material.macroDerivedHeightTex=index;if(error)error->clear();return true;

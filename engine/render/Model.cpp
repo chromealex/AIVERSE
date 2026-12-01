@@ -614,6 +614,31 @@ std::shared_ptr<UploadedModelAlphaGeneration> prepareUploadedAlpha(
     for(const auto& mip:mips)append(mip.width,mip.height,mip.rgba);
     return result;
 }
+// Extract exactly the native height channels from the ordinary level-zero
+// upload payload. No cache-key inference, no GPU readback, no retroactive
+// certification of already resident handles. Allocate before createTexture.
+std::shared_ptr<UploadedMacroHeightGeneration> prepareUploadedMacroHeight(
+        const Image& img,std::span<const uint8_t> base) {
+    const bool derived=bool(img.macroNormalRelief);
+    if(!img.retainMacroHeightVisibility||runtimeGraphImage(img)||img.borrowedTexture||
+       img.compressed||img.importedLinearRadiance||img.proceduralLinearRadiance||
+       img.virtualFallbackMaxDimension||img.virtualAlphaMask.valid()||img.gpuNormalXY||
+       !img.repeat||img.nearest!=derived||img.width<2||img.height<2||
+       img.width>int(kUploadedMacroHeightMaxSide)||img.height>int(kUploadedMacroHeightMaxSide)||
+       img.alphaCoverageThreshold||
+       base.size()!=size_t(img.width)*size_t(img.height)*4u)return {};
+    auto result=std::make_shared<UploadedMacroHeightGeneration>();
+    result->width=uint32_t(img.width);result->height=uint32_t(img.height);
+    result->encoding=derived?UploadedMacroHeightEncoding::SignedRG16:UploadedMacroHeightEncoding::RedUNorm8;
+    result->repeat=img.repeat;result->nearest=img.nearest;result->derivation=img.macroNormalRelief;
+    const size_t count=size_t(img.width)*size_t(img.height),stride=derived?2u:1u;
+    result->channels.resize(count*stride);
+    for(size_t i=0;i<count;++i){
+        result->channels[i*stride]=base[i*4u];
+        if(derived)result->channels[i*stride+1]=base[i*4u+1];
+    }
+    return result;
+}
 void uploadImage(gfx::Device& dev, Image& img) {
     if (img.tex.valid()) return;
     // Only the exact, full-size uncompressed RGBA8 upload below can
@@ -621,6 +646,7 @@ void uploadImage(gfx::Device& dev, Image& img) {
     // Compressed, VT and HDR paths must not certify decoded approximations.
     img.sourcePixelGeneration.reset();
     img.uploadedAlphaVisibility.reset();
+    img.uploadedMacroHeightVisibility.reset();
     img.alphaCoverageMipmaps=false;
     if(img.importedLinearRadiance&&!img.compressed){
         if(!img.sharedRadiance16f||img.width<=0||img.height<=0||
@@ -760,10 +786,18 @@ void uploadImage(gfx::Device& dev, Image& img) {
     }
     const auto& pixels = img.sharedRgba ? *img.sharedRgba : img.rgba;
     if (pixels.empty()) return;
-    if(!img.compressed&&img.sharedRgba&&img.width>0&&img.height>0&&
+    const bool certifyPixels=!img.compressed&&img.sharedRgba&&img.width>0&&img.height>0&&
        uint64_t(img.width)*uint64_t(img.height)<=SIZE_MAX/4u&&
-       pixels.size()==size_t(img.width)*size_t(img.height)*4u)
-        img.sourcePixelGeneration=img.sharedRgba;
+       pixels.size()==size_t(img.width)*size_t(img.height)*4u;
+    auto heightReceipt=prepareUploadedMacroHeight(img,pixels);
+    const auto certifyUpload=[&]{
+        if(!img.tex.valid()||!dev.gpuHealthy())return;
+        if(certifyPixels)img.sourcePixelGeneration=img.sharedRgba;
+        if(heightReceipt){
+            heightReceipt->device=&dev;heightReceipt->texture=img.tex;
+            img.uploadedMacroHeightVisibility=std::move(heightReceipt);
+        }
+    };
     gfx::TextureDesc td;
     td.width = img.width; td.height = img.height;
     td.format = gfx::PixelFormat::RGBA8;
@@ -788,6 +822,7 @@ void uploadImage(gfx::Device& dev, Image& img) {
             if(complete){
                 img.tex=texture;img.alphaCoverageMipmaps=true;
                 if(alpha){alpha->texture=texture;img.uploadedAlphaVisibility=std::move(alpha);}
+                certifyUpload();
                 return;
             }
             if(texture.valid())dev.destroyTexture(texture);
@@ -797,6 +832,7 @@ void uploadImage(gfx::Device& dev, Image& img) {
     auto alpha=prepareUploadedAlpha(img,pixels,{},false);
     img.tex = dev.createTexture(td);
     if(img.tex.valid()&&alpha){alpha->texture=img.tex;img.uploadedAlphaVisibility=std::move(alpha);}
+    certifyUpload();
 }
 } // namespace
 
@@ -859,6 +895,7 @@ bool ModelTextureCache::borrowResident(Image& image) const {
     image.alphaCoverageMipmaps=it->second.alphaCoverageMipmaps;
     image.sourcePixelGeneration=it->second.sourcePixelGeneration;
     image.uploadedAlphaVisibility=it->second.uploadedAlphaVisibility;
+    image.uploadedMacroHeightVisibility=it->second.uploadedMacroHeightVisibility;
     return true;
 }
 
@@ -901,6 +938,7 @@ void ModelTextureCache::upload(gfx::Device& dev, Image& image) {
     image.textureLease = it->second.textureLease; image.tex = it->second.tex; image.gpuCompressed = it->second.gpuCompressed; image.gpuNormalXY=it->second.gpuNormalXY; image.borrowedTexture = true; image.alphaCoverageMipmaps=it->second.alphaCoverageMipmaps;
     image.sourcePixelGeneration=it->second.sourcePixelGeneration;
     image.uploadedAlphaVisibility=it->second.uploadedAlphaVisibility;
+    image.uploadedMacroHeightVisibility=it->second.uploadedMacroHeightVisibility;
 }
 ModelTextureCache::PreparedGpuPromotion
 ModelTextureCache::prepareGpuPromotion(
@@ -989,6 +1027,7 @@ std::vector<Image> ModelTextureCache::PreparedGpuPromotion::commit() {
         image.sourcePixelGeneration=owner.sourcePixelGeneration;
         image.alphaCoverageMipmaps=owner.alphaCoverageMipmaps;
         image.uploadedAlphaVisibility=owner.uploadedAlphaVisibility;
+        image.uploadedMacroHeightVisibility=owner.uploadedMacroHeightVisibility;
     }
     committed_=true;
     return std::move(redundant_);
@@ -1195,7 +1234,15 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
         }
     }
     std::vector<bool> pickAlpha(m.images.size(),false),rayAlpha(m.images.size(),false);
+    std::vector<bool> rayHeight(m.images.size(),false);
     if(keepPickingGeometry)for(const auto& material:m.materials){
+        if(material.macro.mode!=macro::MaterialMode::Off&&material.macro.maxDetail>=2&&
+           macro::validMaterialProfile(material.macro)&&material.alpha==AlphaMode::Opaque&&
+           !material.transparent&&!material.shaderGraph&&material.shading==ShadingModel::Pbr){
+            const int slot=material.macro.mode==macro::MaterialMode::NormalHeight?
+                material.macro.heightTex:material.macroDerivedHeightTex;
+            if(slot>=0&&size_t(slot)<rayHeight.size())rayHeight[size_t(slot)]=true;
+        }
         if(material.alpha!=AlphaMode::Opaque&&material.baseTex>=0&&size_t(material.baseTex)<pickAlpha.size()){
             pickAlpha[size_t(material.baseTex)]=true;
             if(material.alpha==AlphaMode::Mask)rayAlpha[size_t(material.baseTex)]=true;
@@ -1207,6 +1254,15 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
                 const int image=material.graphTextures[slot];
                 if(image>=0&&size_t(image)<pickAlpha.size())pickAlpha[size_t(image)]=true;
             }
+    }
+    // Keep auto retention bounded per Model. Explicit Image opt-ins are
+    // still per-image bounded. A cache hit without an existing receipt
+    // remains uncertified rather than creating duplicate GPU storage.
+    size_t heightBytes=0,heightImages=0;
+    for(const auto& im:m.images)if(im.uploadedMacroHeightVisibility){
+        const auto n=im.uploadedMacroHeightVisibility->channels.size();
+        heightBytes+=std::min(n,kUploadedMacroHeightAutoBudget-heightBytes);
+        heightImages=std::min(heightImages+1,kUploadedMacroHeightAutoImages);
     }
     size_t imageIndex=0;
     for (auto& img : m.images) {
@@ -1227,6 +1283,14 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
            img.width<=4096&&img.height<=4096&&img.rgba.size()==size_t(img.width)*size_t(img.height)*4u)
             img.sharedRgba=std::make_shared<const std::vector<uint8_t>>(std::move(img.rgba));
         if(!img.tex.valid()&&rayAlpha[imageIndex])img.retainAlphaVisibility=true;
+        if(!img.tex.valid()&&rayHeight[imageIndex]&&!img.retainMacroHeightVisibility&&
+           img.width>=2&&img.height>=2&&img.width<=int(kUploadedMacroHeightMaxSide)&&
+           img.height<=int(kUploadedMacroHeightMaxSide)){
+            const size_t n=size_t(img.width)*size_t(img.height)*(img.macroNormalRelief?2u:1u);
+            if(heightImages<kUploadedMacroHeightAutoImages&&n<=kUploadedMacroHeightAutoBudget-heightBytes){
+                img.retainMacroHeightVisibility=true;++heightImages;heightBytes+=n;
+            }
+        }
         const auto previousTexture = img.tex;
         // Reduced VT fallbacks are per-Image resources and must not borrow
         // the full-resolution shared texture cache entry. Speculative model
@@ -1392,6 +1456,8 @@ void releaseModel(gfx::Device& dev, Model& m) {
         img.virtualAlphaMask={};
         img.tex = {};
         img.uploadedAlphaVisibility.reset();
+        img.uploadedMacroHeightVisibility.reset();
+        img.sourcePixelGeneration.reset();
         // Drop the shared cache lease at explicit release, not only when the
         // Model object itself happens to be destroyed. The texture cache's
         // trim() can then free images no remaining model references.

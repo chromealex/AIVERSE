@@ -2592,3 +2592,10 @@ Use `TerraWeaveClipmapDiagnosticScope::bakedMorphMaxTexels` only for explicit ma
 Stage 6c7k12a: bounded continuous/composite MACRO ray CPU visibility adapter through the existing BVH sidecar and immutable authored height tiles; native packet admission deliberately refused pending uploaded-byte proof and shaders.
 
 Use the existing GiCpuAlphaVisibility sidecar and immutable authored CPU height tiles only for calibrated normalized UV charts. Preserve the existing base footprint, positive total material displacement cap and bounded 64-cell/64-grain search; never sum substrate and grain heights or generate a new mesh. Native packet publication refuses the CPU-only tag. Native height-byte receipts and backend tracing remain separate work. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12b — exact uploaded MACRO height resource receipts
+
+Stage 6c7k12b: actual ordinary Model RGBA8 upload receipts retain compact R/RG height bytes, exact native encoding CPU decode and current material/resource checks; no native relief packet or live caster admission yet.
+
+Use the existing Model upload owner's explicit retained height generation, not original unquantized solver values or a later file decode. Red UNORM8 and signed RG16 use actual level-zero bytes. Revalidate the live resource and original material/normal provenance before publication; cached or resident resources without a receipt refuse. Height-only CPU decode supplies no shading-normal or native parity proof. Build/CTest/catalog/native GPU NOT RUN; live native caster admission is still blocked.
