@@ -104,7 +104,10 @@ public:
            !device_->gpuSubmissionFence()||!device_->canUpdateSharedBuffers()||
            sceneWidth<=0||sceneHeight<=0||int(settings_.width)>sceneWidth||
            int(settings_.height)>sceneHeight)return refuse();
-        const auto selection=terrainControlFeedbackSelection(sequence_,
+        const auto active=terrainControlVirtualActiveChannels(material->virtualTexture->uniforms);
+        const auto next=terrainControlFeedbackNextActiveSequence(sequence_,active);
+        if(!next)return refuse(); // all channels direct; no feedback draw
+        const auto selection=terrainControlFeedbackSelection(*next,
                 float(settings_.width)/float(sceneWidth),float(settings_.height)/float(sceneHeight));
         const auto c=size_t(selection.channel);
         auto& pass=*passes_[c];
@@ -120,7 +123,7 @@ public:
                                  morphCells,green,material,{},&selection);
         });
         if(!ok)return refuse();
-        sequence_=(sequence_+1)%48;++stats_.captures;return true;
+        sequence_=(*next+1)%48;++stats_.captures;return true;
     }
 
     const TerrainControlFeedbackStats& stats()const noexcept{return stats_;}
