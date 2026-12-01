@@ -2,6 +2,7 @@
 #include "MacroScreenResolveShaders.h"
 #include "MacroTileCaptureShaders.h"
 #include "MacroTileCompositionShaders.h"
+#include "MacroTileFeatherShaders.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -272,7 +273,7 @@ bool makeGpuScreenTileResolveParams(const ScreenGrid& grid,const ScreenTile& til
     out=p;return true;
 }
 
-GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid()&&!compositePipeline_.valid());}
+GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid()&&!compositePipeline_.valid()&&!featherPipeline_.valid());}
 bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
     if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid())&&
@@ -325,6 +326,19 @@ bool GpuScreenEvaluator::initTileComposition(gfx::Device& dev,RenderDeviceLifeti
         "MACRO guarded native HDR tile composition",gfx::VulkanComputeLayout::TextureResources});
     if(!pipeline.valid())return false;
     compositePipeline_=pipeline;lease_=std::move(lease);return true;
+}
+bool GpuScreenEvaluator::initTileFeather(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
+    if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
+       (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
+    if(featherPipeline_.valid())return true;
+    const auto backend=dev.info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+    const bool vk=backend==gfx::Backend::Vulkan;
+    const auto pipeline=dev.createCompute({vk?nullptr:kTileFeatherMetal,vk?kTileFeatherVulkan:nullptr,
+        "MACRO local HDR feather",gfx::VulkanComputeLayout::TextureResources});
+    if(!pipeline.valid())return false;
+    featherPipeline_=pipeline;lease_=std::move(lease);return true;
 }
 bool GpuScreenEvaluator::dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& matrix,
         uint64_t first,uint32_t count,gfx::BufferHandle surfaces,gfx::BufferHandle points,
@@ -457,29 +471,50 @@ bool GpuScreenEvaluator::dispatchTileComposition(gfx::Device& dev,const ScreenGr
     if(!dev.bufferInfo(resolved.captureSamples,src)||!dev.bufferInfo(resolved.pixels,dst)||
        src.logicalBytes<size_t(tile.sampleCount())*sizeof(ScreenResolveSample)||
        dst.logicalBytes<size_t(params.pixelCount)*sizeof(ScreenResolvedPixel))return false;
+    const bool feather=target.featherPixels!=0;
+    gfx::BufferInfo featherInfo{};
+    if(target.featherPixels>maxTileFeatherPixels||
+       (!feather&&target.featheredPixels.valid())||
+       (feather&&(!featherPipeline_.valid()||!target.featheredPixels.valid()||
+        target.featheredPixels==resolved.pixels||target.featheredPixels==resolved.captureSamples||
+        budget.remainingDispatches<2||uint64_t(params.pixelCount)*2>budget.remainingSamples||
+        !dev.bufferInfo(target.featheredPixels,featherInfo)||
+        featherInfo.logicalBytes<size_t(params.pixelCount)*sizeof(ScreenResolvedPixel))))return false;
     GpuTileCaptureParams p;
     p.viewport[0]=grid.width;p.viewport[1]=grid.height;p.viewport[2]=tile.x;p.viewport[3]=tile.y;
     p.tile[0]=tile.width;p.tile[1]=tile.height;p.tile[2]=tile.samplesPerAxis;
+    const int sampledBase=dev.info().backend==gfx::Backend::Metal?4:0;
+    if(feather){
+        auto fp=p;fp.tile[3]=(target.rowZeroTop?1u:0u)|(target.featherPixels<<8u);
+        --budget.remainingDispatches;budget.remainingSamples-=params.pixelCount;
+        if(!dev.beginCompute(featherPipeline_))return false;
+        struct EndFeather {gfx::Device& dev;~EndFeather(){dev.endCompute();}} end{dev};
+        dev.setComputeTexture(sampledBase,target.sceneColor);
+        dev.setComputeBuffer(0,resolved.pixels);dev.setComputeBuffer(1,target.featheredPixels);
+        dev.setComputeUniforms(&fp,sizeof fp);
+        if(!dev.dispatchChecked(params.pixelCount)||!dev.gpuHealthy())return false;
+    }
     p.tile[3]=(target.rowZeroTop?1u:0u)|
         (target.nativeMetadataTileLocal?(2u|(target.nativeMetadataRowZeroTop?4u:0u)):0u);
     --budget.remainingDispatches;budget.remainingSamples-=params.pixelCount;
     if(!dev.beginCompute(compositePipeline_))return false;
     struct End {gfx::Device& dev;~End(){dev.endCompute();}} end{dev};
     if(!dev.bindComputeStorageTexture(0,target.sceneColor))return false;
-    const int sampledBase=dev.info().backend==gfx::Backend::Metal?4:0;
     dev.setComputeTexture(sampledBase,target.nativeMetadata);
     dev.setComputeTexture(sampledBase+1,target.sceneDepth);
-    dev.setComputeBuffer(0,resolved.captureSamples);dev.setComputeBuffer(1,resolved.pixels);
+    dev.setComputeBuffer(0,resolved.captureSamples);
+    dev.setComputeBuffer(1,feather?target.featheredPixels:resolved.pixels);
     dev.setComputeUniforms(&p,sizeof p);
     return dev.dispatchChecked(params.pixelCount)&&dev.gpuHealthy();
 }
 bool GpuScreenEvaluator::shutdown(gfx::Device& dev){
-    if(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid()&&!compositePipeline_.valid())return true;
+    if(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid()&&!compositePipeline_.valid()&&!featherPipeline_.valid())return true;
     if(!lease_.validFor(dev)||!dev.waitForResourceIdle())return false;
     if(pipeline_.valid())dev.destroyCompute(pipeline_);
     if(resolvePipeline_.valid())dev.destroyCompute(resolvePipeline_);
     if(capturePipeline_.valid())dev.destroyCompute(capturePipeline_);
     if(compositePipeline_.valid())dev.destroyCompute(compositePipeline_);
-    pipeline_={};resolvePipeline_={};capturePipeline_={};compositePipeline_={};lease_={};return true;
+    if(featherPipeline_.valid())dev.destroyCompute(featherPipeline_);
+    pipeline_={};resolvePipeline_={};capturePipeline_={};compositePipeline_={};featherPipeline_={};lease_={};return true;
 }
 } // namespace aiverse::render::macro
