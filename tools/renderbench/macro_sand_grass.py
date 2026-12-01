@@ -20,7 +20,19 @@ LEAF_TILE = (.0032, .016)
 SAND_RELIEF = .00035
 LEAF_RELIEF = .000025
 SIZE = 256
-Z = np.linspace(-2., 2., 81)
+# The 4 m macro inspection area lies in a longer gently curving trail.
+# Coarser geometry away from the inspection area keeps the world bounded.
+Z = np.concatenate((np.linspace(-38., -6., 65),
+                    np.linspace(-6., -2., 41)[1:],
+                    np.linspace(-2., 2., 81)[1:],
+                    np.linspace(2., 8., 61)[1:]))
+CORE_LENGTH = 4.
+WORLD_HALF_WIDTH = 32.
+FEATHER = .17
+CENTRE = -.20*Z + .28*np.sin(-.62*Z) + .022*np.sin(3.1*Z)
+HALF_WIDTH = .60 + .035*np.sin(2.2*Z+.6) + .012*np.sin(11.7*Z) + .007*np.sin(31.*Z)
+# A modest crest hides the distant trail end; the close-up stage stays planar.
+PATH_HEIGHT = .88*np.exp(-((Z+18.)/6.8)**2) * np.clip((-Z-2.)/5.,0.,1.)**2
 
 
 def dump(path, data):
@@ -31,11 +43,40 @@ def unit(x):
     return x / max(float(np.linalg.norm(x)), 1e-12)
 
 
+def centre(z):
+    return float(np.interp(z,Z,CENTRE))
+
+
 def edge(z, sign):
-    # Piecewise-linear boundary shared by mesh and root placement.
-    center = .045*np.sin(1.7*Z) + .015*np.sin(5.1*Z)
-    width = .60 + .035*np.sin(3.2*Z + 0.6) + .012*np.sin(11.7*Z)
-    return float(np.interp(z, Z, center + sign*width))
+    # Same piecewise-linear boundary for the mesh and roots.
+    return float(np.interp(z,Z,CENTRE+sign*HALF_WIDTH))
+
+
+def path_height(z):
+    return float(np.interp(z,Z,PATH_HEIGHT))
+
+
+def landscape_height(x,z):
+    # Core, path and detailed shoulders have an exact shared height field.
+    # Only the outer meadow rises into softly rolling terrain.
+    off = max(0.,abs(x-centre(z))-1.55)
+    t = min(1.,off/4.)
+    hills = .25+.40*(.5+.5*math.sin(.31*x+.17*z))+.36*(.5+.5*math.cos(.23*z-.19*x))
+    return path_height(z)+t*t*(3.-2.*t)*hills
+
+
+def terrain_color(x,z,kind):
+    # Low-frequency world-space variation lives on geometry, not repeated UVs.
+    a=.5+.5*math.sin(4.3*x+1.6*z+.8*math.sin(2.1*z))
+    b=.5+.5*math.cos(10.3*x-5.7*z)
+    q=.87+.13*(.7*a+.3*b)
+    if kind=="trail":
+        distance = min(x-edge(z,-1),edge(z,1)-x)
+        t = min(1.,max(0.,(distance+FEATHER)/(FEATHER+.095)))
+        t=t*t*(3.-2.*t)
+        # Match the olive-brown soil base colour at the outer seam.
+        return tuple(q*(lo+(1.-lo)*t) for lo in (.33,.41,.27))+(1.,)
+    return (.89+.10*a,.87+.12*a,.83+.14*b,1.)
 
 
 def noise(rng, nx, ny, n=SIZE):
@@ -97,15 +138,21 @@ def maps(out):
                      np.zeros_like(roughness)), -1), "linear AO/roughness/metallic", True),
             height=save(prefix+"_height", q, "linear signed height", height_bound))
 
-    low, mid, fine = noise(rng, 3, 3), noise(rng, 9, 7), noise(rng, 47, 43)
-    _, v = np.meshgrid((np.arange(SIZE)+.5)/SIZE, (np.arange(SIZE)+.5)/SIZE)
-    ripple = .5+.5*np.sin(2*np.pi*(3*v+.7*low))
-    substrate = .35*ripple+.38*mid+.27*fine
-    sand_h = SAND_RELIEF*.65*(2*substrate-1)
-    # Base reflects aggregate sand, not a second image of individual MACRO grains.
-    mix = .45*low+.35*mid+.20*fine
-    sand_color = np.array([.24, .147, .073]) + mix[..., None]*np.array([.22, .17, .11])
-    sand = pbr("sand", sand_color, sand_h, .78+.18*fine, SAND_TILE, SAND_RELIEF, False)
+    # No low-frequency ripple baked into the repeated 80 mm chart.
+    # At ordinary distance this is an even quartz aggregate; at macro
+    # distance the existing analytic grains own individual silhouettes.
+    fine = noise(rng, 53, 49)
+    micro = noise(rng, 109, 113)
+    mineral = rng.random((SIZE,SIZE))
+    sand_h = SAND_RELIEF*(.24*(2*fine-1)+.14*(2*micro-1))
+    mix = .24*fine+.42*micro+.34*mineral
+    sand_color = np.array([.275,.237,.184])+mix[...,None]*np.array([.125,.113,.104])
+    sand = pbr("sand",sand_color,sand_h,.82+.14*fine,SAND_TILE,SAND_RELIEF,False)
+    soil_noise = noise(rng,37,41)
+    soil_fine = noise(rng,83,79)
+    soil_color = np.array([.074,.089,.036]) + (.55*soil_noise+.45*soil_fine)[...,None]*np.array([.072,.081,.047])
+    soil = pbr("soil",soil_color,.00025*(2*soil_noise-1),.85+.10*soil_fine,
+               SAND_TILE,.00035,False)
 
     u, v = np.meshgrid((np.arange(SIZE)+.5)/SIZE, (np.arange(SIZE)+.5)/SIZE)
     variation = noise(rng, 9, 3)
@@ -113,26 +160,20 @@ def maps(out):
     fibres = .5+.5*np.cos(2*np.pi*(19*u+.08*np.sin(2*np.pi*v)))
     striae = .5+.5*np.cos(2*np.pi*(43*u+.15*np.sin(2*np.pi*v)))
     leaf_h = LEAF_RELIEF*(.68*midrib+.33*(fibres-.5)+.18*(striae-.5))
-    leaf_color = (np.array([.028, .115, .012])
-                  + (variation*.6+fibres*.4)[..., None]*np.array([.045, .12, .023])
-                  + midrib[..., None]*np.array([.055, .052, .017]))
-    grass = pbr("grass", leaf_color, leaf_h, .38+.24*variation, LEAF_TILE, LEAF_RELIEF, True)
+    leaf_color = (np.array([.028,.065,.016])
+                  + (variation*.6+fibres*.4)[...,None]*np.array([.058,.096,.025])
+                  + midrib[...,None]*np.array([.038,.040,.016]))
+    grass = pbr("grass",leaf_color,leaf_h,.58+.20*variation,LEAF_TILE,LEAF_RELIEF,True)
     grass["thickness"] = save("grass_thickness", .35+.45*midrib+.08*variation,
          "linear leaf thickness factor; bound through the free occlusion slot", True)
     direction = np.broadcast_to(np.array([.5, 1., .5]), (SIZE, SIZE, 3))
     save("grass_direction", direction, "linear tangent-space longitudinal fibre direction", False)
 
-    # Real distribution field used by the root generator, not a shader sampler.
-    # X [-1.25,1.25], Z [-2,2]; RGB grayscale, linear.
-    xs = np.linspace(-1.25, 1.25, SIZE)
-    zs = np.linspace(-2, 2, SIZE)
-    xx, zz = np.meshgrid(xs, zs)
-    left = np.interp(zs, Z, [edge(z, -1) for z in Z])[:, None]
-    right = np.interp(zs, Z, [edge(z, 1) for z in Z])[:, None]
-    outside = (xx < left) | (xx > right)
-    d = outside*(.40+.60*noise(rng, 29, 43))
-    save("grass_density", d, "linear world-space vegetation density [x,z]", False)
-    return sand, grass, d, records
+    # Root-density chart uses lateral distance from the local curved edge
+    # and longitudinal distance in the 4 m detailed zone.
+    d = .66+.34*noise(rng,29,43)
+    save("grass_density",d,"linear edge-relative vegetation density [offset,z]",False)
+    return sand,grass,soil,d,records
 
 
 class Mesh:
@@ -161,13 +202,26 @@ class Mesh:
         return p, n, uv, i.reshape(-1)
 
 
-def ground(a, b, z0, z1):
-    mesh = Mesh()
-    for z in Z[z0:z1+1]:
-        for x in (a(z), b(z)):
-            mesh.vertex((x, 0., z), (0., 1., 0.), (x/SAND_TILE[0], z/SAND_TILE[1]))
+def ground(a,b,z0,z1,fractions,kind):
+    mesh=Mesh()
+    cols=len(fractions)
+    for z0value in Z[z0:z1+1]:
+        z=float(z0value)
+        lo,hi=a(z),b(z)
+        for t in fractions:
+            x=lo+(hi-lo)*t
+            y=landscape_height(x,z)
+            # Finite difference only affects normals, not positions or UVs.
+            e=.005
+            dx=(landscape_height(x+e,z)-landscape_height(x-e,z))/(2*e)
+            dz=(landscape_height(x,z+e)-landscape_height(x,z-e))/(2*e)
+            n=unit(np.array([-dx,1.,-dz]))
+            mesh.vertex((x,y,z),n,(x/SAND_TILE[0],z/SAND_TILE[1]))
+            mesh.colors.append(terrain_color(x,z,kind))
     for k in range(z1-z0):
-        mesh.quad(2*k, 2*k+1, 2*k+3, 2*k+2)
+        for j in range(cols-1):
+            i=k*cols+j
+            mesh.quad(i,i+1,i+cols+1,i+cols)
     return mesh
 
 
@@ -193,7 +247,7 @@ def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12):
         normal = unit(np.cross(side, tangent))
         arc += float(np.linalg.norm(center-previous))
         previous = center
-        half = .5*width*max(.025, (1-t)**.60)*(0.76+.24*math.sin(math.pi*t))
+        half = .5*width*max(.085, (1-t)**.60)*(.84+.16*math.sin(math.pi*t))
         for k in (-1, 0, 1):
             p = center + side*(k*half)
             mesh.vertex(p, normal, (.5+k*half/LEAF_TILE[0], arc/LEAF_TILE[1]))
@@ -209,7 +263,7 @@ def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12):
 
 
 def build(out):
-    sand, grass, density, records = maps(out)
+    sand, grass, soil_maps, density, records = maps(out)
     rng = np.random.default_rng(SEED+1)
     images, textures, materials, objects = [], [], [], []
 
@@ -241,14 +295,14 @@ def build(out):
                         appearance=dict(strength=.60, chroma=.22, firstScaleMetres=.0015,
                                         minScaleMetres=.000002, grainTint=.65, grainMix=.80))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)
-    soil = material("Darker shoulder soil", (.095, .061, .031))
+    soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps)
     leaf_profile = dict(version=1, mode="normalHeight", tileMetres=list(LEAF_TILE),
                         maxDisplacementMetres=LEAF_RELIEF, maxDetail=3,
                         heightTexture=tex(grass["height"]),
                         appearance=dict(strength=.10, chroma=.08, firstScaleMetres=.0006,
                                         minScaleMetres=.000002))
     gm = [material("Grass blade "+str(i), tone, grass, leaf_profile, True)
-          for i, tone in enumerate(((.70, .83, .68), (1., 1., 1.), (1., .82, .58)))]
+          for i, tone in enumerate(((.74,.81,.65), (1.,1.,1.), (1.13,.91,.67)))]
     for mi in gm:
         leaf = materials[mi]
         # ORM's neutral occlusion is implicit; reserve tex4 for leaf thickness.
@@ -260,65 +314,80 @@ def build(out):
             anisotropy=.25, ior=1.33, ambientTransmission=True)
 
 
-    # Bounded pieces keep projected-detail selection local, with continuous
-    # metric UVs across the sand charts. No overlapping ground surfaces.
-    for j in range(0, len(Z)-1, 5):
-        e = min(j+5, len(Z)-1)
-        objects.append(("Sand_%02d"%j, ground(lambda z:edge(z, -1), lambda z:edge(z, 1), j, e), sm))
-        objects.append(("SoilL_%02d"%j, ground(lambda z:-1.25, lambda z:edge(z, -1), j, e), soil))
-        objects.append(("SoilR_%02d"%j, ground(lambda z:edge(z, 1), lambda z:1.25, j, e), soil))
+    # Trail has a 17 cm tinted feather on either side. The two meadow
+    # strips share its edge vertices exactly and cover the visible horizon.
+    trail_fractions=[0.,.025,.055,.09,.13,.18,.25,.375,.5,.625,.75,.82,.87,.91,.945,.975,1.]
+    meadow_fractions=[0.,.006,.015,.025,.04,.06,.10,.17,.27,.40,.55,.72,.86,1.]
+    for j in range(0,len(Z)-1,5):
+        e=min(j+5,len(Z)-1)
+        left=lambda z:edge(z,-1)-FEATHER
+        right=lambda z:edge(z,1)+FEATHER
+        objects.append(("Sand_%03d"%j,ground(left,right,j,e,trail_fractions,"trail"),sm))
+        objects.append(("MeadowL_%03d"%j,ground(lambda z:-WORLD_HALF_WIDTH,left,j,e,
+                        [1.-t for t in reversed(meadow_fractions)],"meadow"),soil))
+        objects.append(("MeadowR_%03d"%j,ground(right,lambda z:WORLD_HALF_WIDTH,j,e,
+                        meadow_fractions,"meadow"),soil))
 
     # Blades form variable-density small tufts, with the path-side ones leaning
     # inward. Each root stays on soil; the leaf, not the root, crosses the seam.
     groups = {}
     rig_nodes = []
-    hero_root = np.array([edge(.10, 1)+.010, .0003, .10])
-    count = 0
-    overhang = 0
-    for sign in (-1, 1):
-        for j in range(3200):
-            z = rng.uniform(-1.98, 1.98)
-            # Favor the first 12 cm of shoulder without creating a perfect line.
-            offset = rng.uniform(.002, .63) if j%3 else rng.uniform(.002, .12)
-            x = edge(z, sign)+sign*offset
-            if abs(x) > 1.24 or np.linalg.norm(np.array([x, .0003, z])-hero_root) < .040:
-                continue
-            row = int(np.clip(round((z+2)/4*(SIZE-1)), 0, SIZE-1))
-            col = int(np.clip(round((x+1.25)/2.5*(SIZE-1)), 0, SIZE-1))
-            if rng.random() > max(.20, density[row, col]):
-                continue
-            for _ in range(int(rng.integers(3, 7))):
-                bz = z+rng.uniform(-.009, .009)
-                bx = x+rng.uniform(-.008, .008)
-                if (not -2 < bz < 2 or abs(bx)>1.25
-                        or sign*(bx-edge(bz, sign)) < .001
-                        or np.linalg.norm(np.array([bx, .0003, bz])-hero_root)<.035):
+    hero_root = np.array([edge(.10,1)+.010,.0003,.10])
+    count=0
+    overhang=0
+    core_blades=0
+    # Near area: broad, low, overlapping tufts. The same density and
+    # material remain on both sides, with graded occupancy away from sand.
+    # Coarse continuation has fewer blades and fewer segments, bounded to
+    # avoid a giant wind table / GI triangle chunk.
+    for sign in (-1,1):
+        for start,end,tufts,steps in [(-2.,2.,2750,8),(-12.,-2.,900,5),(2.,5.,300,5)]:
+            for j in range(tufts):
+                z=rng.uniform(start+.02,end-.02)
+                offset=rng.uniform(.005,.40) if j%5 else rng.uniform(.40,.85)
+                x=edge(z,sign)+sign*offset
+                if np.linalg.norm(np.array([x,.0003,z])-hero_root)<.030:
                     continue
-                theta = rng.uniform(0, 2*math.pi)
-                direction = np.array([math.cos(theta), math.sin(theta)])
-                distance = sign*(bx-edge(bz, sign))
-                if distance < .055:
-                    direction = unit(direction*.35+np.array([-sign, 0.]))
-                h = rng.uniform(.030, .067)
-                lean = rng.uniform(.012, .050)
-                width = rng.uniform(.0015, .0031)
-                mat = int(rng.integers(len(gm)))
-                key = (sign, int((bz+2)*4), mat)
-                mesh = groups.setdefault(key, Mesh())
-                blade(mesh, (bx, .0003, bz), direction, h, lean, width, rig_nodes)
-                count += 1
-                tipz = bz+direction[1]*lean
-                tipx = bx+direction[0]*lean
-                overhang += int(sign*(tipx-edge(tipz, sign)) < 0)
+                row=int(np.clip(round((z+2)/4*(SIZE-1)),0,SIZE-1))
+                col=int(np.clip(round(offset/.85*(SIZE-1)),0,SIZE-1))
+                if rng.random()>density[row,col]:
+                    continue
+                theta0=rng.uniform(0,2*math.pi)
+                # Several related but nonidentical leaf directions per tuft.
+                for _ in range(int(rng.integers(5,10) if steps==8 else rng.integers(3,6))):
+                    bz=z+rng.uniform(-.014,.014)
+                    bx=x+rng.uniform(-.013,.013)
+                    if (not start<bz<end or sign*(bx-edge(bz,sign))<.001
+                            or np.linalg.norm(np.array([bx,.0003,bz])-hero_root)<.028):
+                        continue
+                    if count>=42000:
+                        break
+                    theta=theta0+rng.uniform(-1.65,1.65)
+                    direction=np.array([math.cos(theta),math.sin(theta)])
+                    distance=sign*(bx-edge(bz,sign))
+                    if distance<.11:
+                        direction=unit(direction*.52+np.array([-sign,0.]))
+                    h=rng.uniform(.023,.063)
+                    lean=rng.uniform(.023,.071)
+                    width=rng.uniform(.0034,.0063)
+                    mat=int(rng.integers(len(gm)))
+                    key=(sign,int(math.floor(bz*4)),mat)
+                    mesh=groups.setdefault(key,Mesh())
+                    blade(mesh,(bx,path_height(bz)+.0001,bz),direction,h,lean,width,rig_nodes,steps=steps)
+                    count+=1
+                    core_blades+=int(steps==8)
+                    tipz=bz+direction[1]*lean
+                    tipx=bx+direction[0]*lean
+                    overhang+=int(sign*(tipx-edge(tipz,sign))<0)
 
-    hero_mesh = Mesh()
-    target, normal = blade(hero_mesh, hero_root, (-1, 0), .052, .047, .0030, rig_nodes, steps=32)
+    hero_mesh=Mesh()
+    target,normal=blade(hero_mesh,hero_root,(-1,0),.052,.047,.0045,rig_nodes,steps=32)
     objects.append(("Hero_Overhanging_Leaf", hero_mesh, gm[1]))
     count += 1
     overhang += 1
     for key, mesh in sorted(groups.items()):
         objects.append(("Grass_%s_%02d_%d"%("L" if key[0]<0 else "R", key[1], key[2]), mesh, gm[key[2]]))
-    assert count > 3000 and overhang > 100 and target[0] < edge(target[2], 1)
+    assert core_blades>18000 and count<=42001 and overhang>500 and target[0]<edge(target[2],1)
 
     blob = bytearray()
     views, accessors, meshes, nodes = [], [], [], []
@@ -362,8 +431,8 @@ def build(out):
         return dict(name=name, eye=eye.tolist(), target=target.tolist(), fovYDegrees=fov)
 
     cameras = [
-        cam("01_path", (.10, .38, 1.75), (0., .10, -.9), 48),
-        cam("02_grass_edge", (edge(.10,1)-.14, .12, .32), (edge(.10,1), .025, .10)),
+        cam("01_path", (centre(1.68)+.34,.32,1.68), (centre(-4.)-.60,.22,-4.), 52),
+        cam("02_grass_edge", (edge(.10,1)-.19,.085,.32), (edge(.10,1),.026,.10), 48),
         cam("03_sand_20cm", (.00, .18, .16), (.00, 0., .10)),
         cam("04_sand_8mm", (.00, .008, .103), (.00, 0., .10), 38),
         cam("05_sand_2mm", (.00, .002, .1007), (.00, 0., .10), 38),
@@ -371,11 +440,12 @@ def build(out):
         cam("07_grass_4mm", target+normal*.004+np.array([0, 0, .0008]), target, 37),
     ]
     recipe = dict(id="macro-sand-grass", model="scene.gltf", width=1920, height=1080,
-                  fovYDegrees=42, near=.0007, far=12, cameras=cameras, macroMode="auto",
-                  sunDirection=[.75, .52, -.41], sunColor=[1., .91, .75], sunIntensity=2.1,
-                  skyColor=[.34, .41, .49], groundColor=[.13, .11, .08], clearColor=[.22,.31,.40],
+                  fovYDegrees=42, near=.0007, far=65, cameras=cameras, macroMode="auto",
+                  macroShadowRadius=3.0,
+                  sunDirection=[-.46,.81,.36], sunColor=[1.,.98,.96], sunIntensity=1.65,
+                  skyColor=[.44,.52,.65], groundColor=[.12,.13,.105], clearColor=[.32,.48,.68],
                   materialQuality="high", modelOptimization=dict(lod=False, instancing=False),
-                  look=dict(shadowMapSize=4096, shadowSoftness=.35, screenBounce=False),
+                  look=dict(shadowMapSize=4096,shadowSoftness=.65,screenBounce=False),
                   modelWindRig=dict(rigFile="wind-rig.json",
                       materials=[materials[i]["name"] for i in gm], windX=1.6,windZ=.6,
                       gust=.35, metresPerMps=.0004,
@@ -383,14 +453,14 @@ def build(out):
                   dynamicGI=dict(backend="cpu", origin=[-1.5,-.15,-2.5],
                       dimensions=[6,3,10], spacing=.5, samples=16, distance=3.0,
                       cpuBudgetMs=4., cascades=1, scroll=False,
-                      sunDirection=[.75,.52,-.41], sunColor=[1.,.91,.75],
-                      sunIntensity=2.1, skyColor=[.34,.41,.49], skyIntensity=.35),
+                      sunDirection=[-.46,.81,.36], sunColor=[1.,.98,.96],
+                      sunIntensity=1.65, skyColor=[.44,.52,.65], skyIntensity=.30),
                   postfx=dict(hdr="on", physicalSky=dict(
                       enabled=True, clouds=True, godRays=True, metersPerUnit=1,
-                      rayleigh=1., mie=.85, sunRadiance=14., cloudBase=1500.,
-                      cloudThickness=1200., cloudScale=2400., coverage=.36,
+                      rayleigh=1.18, mie=.34, sunRadiance=18., cloudBase=1300.,
+                      cloudThickness=950., cloudScale=1800., coverage=.30,
                       extinction=.0025, anisotropy=.65, windX=5., windZ=1.5,
-                      haze=.000012, rayDistance=8000.),
+                      haze=.0000035, rayDistance=8000.),
                       effects=[
                           dict(type="ambientOcclusion", radius=.05, intensity=.45,
                                power=1.2, bias=.05, maxPixels=16),
@@ -399,7 +469,7 @@ def build(out):
                           dict(type="temporalResolve", historyWeight=.72, jitterPixels=.35,
                                historyConfidence=.85, renderScale=1., reconstructionSharpness=.12),
                           dict(type="bloom", threshold=2.5, knee=.45, intensity=.16, radius=.45),
-                          dict(type="colorGrade", contrast=1.04, saturation=1.03, temperature=.025),
+                          dict(type="colorGrade", contrast=1.02, saturation=.91, temperature=0.),
                           dict(type="smaa")]))
     dump(out/"scene.json", recipe)
     dump(out/"scene-off.json", dict(recipe, id="macro-sand-grass-off", macroMode="off"))
@@ -409,9 +479,11 @@ def build(out):
              for a, b in zip(order, order[1:])]
     dump(out/"tour.json", dict(minDistanceMetres=.0015, shots=shots))
     manifest = dict(version=1, seed=SEED, units="metres", triangles=triangles, blades=count,
-                    overhangingBlades=overhang, heroLeafTarget=target.tolist(),
+                    overhangingBlades=overhang, coreBlades=core_blades, heroLeafTarget=target.tolist(),
+                    coreLengthMetres=CORE_LENGTH, pathWidthMetres=1.2, featherMetres=FEATHER,
+                    pathLengthMetres=float(Z[-1]-Z[0]), landscapeWidthMetres=2*WORLD_HALF_WIDTH,
                     sandProfile=sand_profile, grassProfile=leaf_profile,
-                    maps=records, unboundAuthoringMaps=["sand_height",
+                    maps=records, unboundAuthoringMaps=["sand_height","soil_height",
                                                          "grass_direction","grass_density"],
                     densityUsedByGenerator=True, windRigNodes=len(rig_nodes), nativeEvidence=False)
     dump(out/"asset-manifest.json", manifest)
