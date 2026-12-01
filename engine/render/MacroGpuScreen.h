@@ -167,8 +167,10 @@ public:
             const TileCaptureKey& current,const GpuTileCaptureSubmission& captured,
             gfx::BufferHandle pixels,GpuScreenBudget& budget,GpuScreenResolveSubmission& out);
     // Optional in-place opaque HDR colour composition, outside all passes.
-    // Requires exact current captured resolve and native centre provenance.
-    // Ineligible pixels receive no store. No depth write, no aliasing sampled
+    // Requires exact current captured resolve and native centre provenance
+    // agreeing with the actual full-view native scene depth (same physical
+    // orientation as scene colour). Ineligible pixels receive no store.
+    // No depth write, no aliasing sampled
     // scene colour, no readback. Host retains all resources and must compose
     // before transparent/overlay passes and post processing.
     // Charges one budget sample per native pixel plus one dispatch attempt.
