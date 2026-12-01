@@ -22,7 +22,7 @@ public:
         const auto next=freezeSnowHeightField(committed);
         if(!next)return false;
         if(field_&&!force&&field_->sameGeometry(*next)){
-            lastClimateTick_=next->climateTick;
+            field_=next;lastClimateTick_=next->climateTick;
             return true;
         }
         if(runtime.surfaceEpoch()==std::numeric_limits<uint64_t>::max())return false;
