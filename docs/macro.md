@@ -1145,6 +1145,38 @@ terrain, arbitrary custom passes and GPU ICB remain pending. Full
 engine shader/RHI compilation and hardware visual acceptance have not
 been performed at this stage.
 
+### Stage 15C3d — ordinary GPU ICB sources and deterministic focus
+
+TerraWeave integration is delegated to the separate terrain agent; this
+stage does not change terrain files or enable an approximate custom
+opaque replay. The remaining MACRO work proceeds independently.
+
+Ordinary homogeneous Metal GPU ICB groups can now retain their actual
+GPU-authored source argument buffer and source-slot offset in the
+selected command inventory. The original ICB token remains provenance;
+never execute that token against a different tile PSO. Before authorizing
+source replay, verify the original ordinary material equivalence, no
+per-command PBR/VT, no graph, no alpha coverage, no MACRO fused
+material, current submission and valid GPU source slot. Validate all
+possible authored near/far command ranges, single instance, zero
+firstInstance and a valid base vertex. Then use the original GPU
+generated argument via drawIndexedGpuIndirect in the scratch pass:
+no CPU readback, repeat LOD decision or geometry reconstruction.
+Token-only, incompatible, invalid or unsupported ICB retains the
+native frame. Actual hardware ICB/PBR parity remains unverified.
+
+ScreenTileOrder::CentreFirst preserves the original descending material
+priority and chooses equal-priority tiles by exact integer squared
+distance from the viewport centre (including clipped edge tiles), then
+tile ID. The automatic local path uses this policy, while existing
+explicit callbacks and diagnostic planners default to Scanline.
+This avoids scanline starvation of the central close-up area and
+is deterministic for identical demand sets regardless of insertion
+order. It does not provide temporal reprojection, remove every possible
+budget-induced transition, increase the scratch slot cap or claim
+full-screen MACRO coverage. Actual motion/zoom image acceptance and
+scratch throughput remain subsequent gates.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
