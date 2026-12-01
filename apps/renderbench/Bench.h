@@ -36,6 +36,7 @@
 #include "WalkSwitchBindings.h"
 #include "StreamedStaticGeometry.h"
 #include "ModelWindRigHost.h"
+#include "MacroFlyCamera.h"
 #include <set>
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
@@ -58,7 +59,7 @@ struct Options {
     std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
-    bool macroReview=false; // --macro-review: camera preset orbit/zoom, presentation only
+    bool macroReview=false; // --macro-review: metric free-flight, presentation only
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // Ray tracing (any scene): --rt-scene 1 builds the TLAS, --rt-debug <view> shows it
     // (instance|distance|mask|primitive). Override the scene key "rayTracing".
@@ -183,31 +184,38 @@ struct Bench {
         if(options.macroReview){
             using platform::Key;
             if(reviewCameras.empty())return;
-            bool changed=false;
-            if(e.type==EventType::MouseWheel&&std::isfinite(e.wheelY)){
-                reviewCamera.distance=std::clamp(reviewCamera.distance*std::exp(-.15f*std::clamp(e.wheelY,-10.f,10.f)),.0015f,8.f);
-                changed=true;
-            }else if(e.type==EventType::KeyDown){
-                switch(e.key){
-                case Key::Escape: done=true;platform::requestQuit();return;
-                case Key::PageUp: reviewIndex=(reviewIndex+reviewCameras.size()-1)%reviewCameras.size();
-                    reviewCamera=reviewCameras[reviewIndex];changed=true;break;
-                case Key::PageDown: reviewIndex=(reviewIndex+1)%reviewCameras.size();
-                    reviewCamera=reviewCameras[reviewIndex];changed=true;break;
-                case Key::Home: reviewCamera=reviewCameras[reviewIndex];changed=true;break;
-                case Key::Equal: reviewCamera.distance=std::max(.0015f,reviewCamera.distance*.85f);changed=true;break;
-                case Key::Minus: reviewCamera.distance=std::min(8.f,reviewCamera.distance/.85f);changed=true;break;
-                case Key::Left: reviewCamera.yaw-=.08f;changed=true;break;
-                case Key::Right: reviewCamera.yaw+=.08f;changed=true;break;
-                case Key::Up: reviewCamera.pitch=std::min(1.50f,reviewCamera.pitch+.08f);changed=true;break;
-                case Key::Down: reviewCamera.pitch=std::max(.03f,reviewCamera.pitch-.08f);changed=true;break;
+            if(e.type==EventType::FocusLost){reviewFly.clear();platform::setPointerLock(false);return;}
+            if(e.type==EventType::MouseDown&&e.button==0&&!platform::pointerLocked()){
+                platform::setPointerLock(true);return;
+            }
+            if(e.type==EventType::MouseMove&&platform::pointerLocked()){
+                reviewFly.mouse(e.deltaX,e.deltaY);reviewCamera=reviewFly.camera();return;
+            }
+            bool cut=false,speedChanged=false;
+            if(e.type==EventType::MouseWheel){reviewFly.scaleSpeed(e.wheelY);speedChanged=true;}
+            if(e.type==EventType::KeyDown||e.type==EventType::KeyUp){
+                const bool down=e.type==EventType::KeyDown;
+                reviewFly.key(e.key,down);
+                if(down&&!e.repeat)switch(e.key){
+                case Key::Escape:
+                    reviewFly.clear();
+                    if(platform::pointerLocked())platform::setPointerLock(false);
+                    else {done=true;platform::requestQuit();}
+                    return;
+                case Key::PageUp: reviewIndex=(reviewIndex+reviewCameras.size()-1)%reviewCameras.size();cut=true;break;
+                case Key::PageDown: reviewIndex=(reviewIndex+1)%reviewCameras.size();cut=true;break;
+                case Key::Home: cut=true;break;
+                case Key::Equal: reviewFly.scaleSpeed(2);speedChanged=true;break;
+                case Key::Minus: reviewFly.scaleSpeed(-2);speedChanged=true;break;
                 default:break;
                 }
             }
-            if(changed){
-                screen.reset();post.resetMotionHistory();
-                std::fprintf(stderr,"[macro-review] preset=%zu distance=%.6f m\n",reviewIndex+1,reviewCamera.distance);
+            if(cut){
+                reviewFly.reset(reviewCameras[reviewIndex]);reviewCamera=reviewFly.camera();
+                screen.reset();post.resetMotionHistory();speedChanged=true;
             }
+            if(speedChanged)
+                std::fprintf(stderr,"[macro-review] preset=%zu flight speed=%.6f m/s\n",reviewIndex+1,reviewFly.speed);
             return;
         }
 #ifdef AIVERSE_BENCH_RANGE
@@ -363,6 +371,7 @@ struct Bench {
     std::unique_ptr<Model> model;
     std::vector<Camera> cameras,reviewCameras;
     Camera reviewCamera{};size_t reviewIndex=0;
+    MacroFlyCamera reviewFly; Clock::time_point lastReview{};
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
     gfx::PassDesc output;
@@ -424,7 +433,8 @@ struct Bench {
                 cameras.push_back(c);cameraNames.push_back(j.getStr("name"));
             }
             if(cameras.empty())throw std::runtime_error("no selected cameras");
-            if(options.macroReview){reviewIndex=size_t(options.camera);reviewCamera=reviewCameras.at(reviewIndex);report.set("macroReview",Json::fromBool(true));}
+            if(options.macroReview){reviewIndex=size_t(options.camera);reviewFly.reset(reviewCameras.at(reviewIndex));
+                reviewCamera=reviewFly.camera();report.set("macroReview",Json::fromBool(true));}
             if(!renderer.init(d)||!post.init(d)||(options.profile=="full"&&!screen.init(d,post)))throw std::runtime_error(d.lastError());
             post.setImageLoader([](const std::string& path,int& w,int& h,std::vector<uint8_t>& rgba){ // postfx LUT images
                 std::string bytes;Image image;if(!platform::readContentFile(path,bytes)||!decodeImage(bytes,image))return false;
@@ -1045,7 +1055,7 @@ struct Bench {
                 }
             }
             auto giScope=stalls.scope("gi.update");
-            if(!dynamicGi.update(d,walk.enabled?walkEye:cameras[size_t(ci)].eye())){if(ownsFrame)d.endFrame();return;}
+            if(!dynamicGi.update(d,options.macroReview?reviewCamera.eye():walk.enabled?walkEye:cameras[size_t(ci)].eye())){if(ownsFrame)d.endFrame();return;}
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const uint64_t thisTag=++tag;
         bool timed=false;
@@ -1062,7 +1072,11 @@ struct Bench {
             previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
         auto camera=cameras[size_t(ci)];
         camera.yaw+=options.previewSeconds>0?options.motionSpeed*float(previewTime):options.motionYaw*float(frame);
-        if(options.macroReview)camera=reviewCamera;
+        if(options.macroReview){
+            const auto now=Clock::now();
+            reviewFly.update(lastReview==Clock::time_point{}?0.:ms(lastReview,now)/1000.);
+            lastReview=now;reviewCamera=reviewFly.camera();camera=reviewCamera;
+        }
         if(!tour.shots.empty()){
             int shot;auto pose=tour.sample(options.tourStart+previewTime,shot);
             pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;tourEye=camera.eye();haveTourEye=true;
@@ -1284,6 +1298,7 @@ struct Bench {
         if(!post.lastError().empty())fail(post.lastError());
     }
     void shutdown(gfx::Device& d) {
+        if(options.macroReview){reviewFly.clear();platform::setPointerLock(false);}
         if(!options.captureSequence.empty()&&(sequenceCaptures!=16||sequencePending))fail("incomplete validation sequence; increase samples");
         if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(false);
         if(!options.videoDir.empty())report.set("videoFrames",Json::number(int64_t(videoFrames)));
