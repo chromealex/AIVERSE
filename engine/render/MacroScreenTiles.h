@@ -81,6 +81,19 @@ inline bool resolveScreenTilePixelAt(const ScreenGrid& grid,const ScreenTile& ti
 struct ScreenTileDemand {
     uint32_t id=0,priority=0,samplesPerAxis=2;
 };
+enum class ScreenTileOrder : uint8_t { Scanline, CentreFirst };
+
+// Squared distance in doubled native pixel coordinates (exact integer
+// arithmetic, including clipped right/bottom tiles). No time-varying
+// phase or RNG: a stationary demand set retains exactly the same order.
+inline uint64_t screenTileCentreDistance(uint32_t w,uint32_t h,uint32_t id) noexcept {
+    ScreenTile t;
+    if(!makeScreenTile(w,h,id,2,t))return UINT64_MAX;
+    const int64_t dx=int64_t(2u*t.x+t.width)-int64_t(w);
+    const int64_t dy=int64_t(2u*t.y+t.height)-int64_t(h);
+    return uint64_t(dx*dx+dy*dy);
+}
+
 struct ScreenTilePlan {
     uint32_t width=0,height=0;
     std::vector<ScreenTile> tiles;
@@ -91,13 +104,15 @@ struct ScreenTilePlan {
 
 // Bounded sparse planning, O(D log D) time and O(D) storage, no scan of
 // the viewport. Merge duplicate demands with max priority and max rate;
-// schedule by descending priority then ascending tile ID. Admit whole
+// schedule by descending priority then optional centre distance and tile ID. Admit whole
 // tiles at 4x4, downgrade to 2x2 if necessary, otherwise leave native.
 // On malformed input preserve out. On budget exhaustion retain a valid
 // partial set of whole tiles, with no overlapping or partially sampled tile.
 inline bool planScreenTiles(uint32_t w,uint32_t h,std::span<const ScreenTileDemand> demands,
-        uint64_t budget,uint32_t maxJobs,ScreenTilePlan& out) {
-    if(!validScreenTileExtent(w,h)||demands.size()>maxScreenTileDemands||
+        uint64_t budget,uint32_t maxJobs,ScreenTilePlan& out,
+        ScreenTileOrder order=ScreenTileOrder::Scanline) {
+    if((order!=ScreenTileOrder::Scanline&&order!=ScreenTileOrder::CentreFirst)||
+       !validScreenTileExtent(w,h)||demands.size()>maxScreenTileDemands||
        budget>maxScreenTileSampleBudget||maxJobs>maxScreenTileJobs)return false;
     std::vector<ScreenTileDemand> pending;
     pending.reserve(demands.size());
@@ -116,8 +131,13 @@ inline bool planScreenTiles(uint32_t w,uint32_t h,std::span<const ScreenTileDema
         }else pending[unique++]=d;
     }
     pending.resize(unique);
-    std::sort(pending.begin(),pending.end(),[](const auto& a,const auto& b){
-        return a.priority!=b.priority?a.priority>b.priority:a.id<b.id;
+    std::sort(pending.begin(),pending.end(),[&](const auto& a,const auto& b){
+        if(a.priority!=b.priority)return a.priority>b.priority;
+        if(order==ScreenTileOrder::CentreFirst){
+            const auto da=screenTileCentreDistance(w,h,a.id),db=screenTileCentreDistance(w,h,b.id);
+            if(da!=db)return da<db;
+        }
+        return a.id<b.id;
     });
     ScreenTilePlan p;
     p.width=w;p.height=h;p.uniqueDemands=uint32_t(unique);
