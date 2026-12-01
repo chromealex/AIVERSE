@@ -27,7 +27,7 @@ public:
         if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
         lease_=std::move(lease);attempted_=true;
         ready_=evaluator_.initTileCapture(dev,lease_)&&evaluator_.initResolve(dev,lease_)&&
-               evaluator_.initTileComposition(dev,lease_);
+               evaluator_.initTileComposition(dev,lease_)&&evaluator_.initTileFeather(dev,lease_);
         return ready_;
     }
     GpuScreenEvaluator& evaluator()noexcept{return evaluator_;}
@@ -87,9 +87,10 @@ public:
         gfx::BufferDesc b;b.type=gfx::BufferType::Storage;b.label="MACRO local tile records";
         b.size=size_t(tile.sampleCount())*sizeof(ScreenResolveSample);r.samples=dev.createBuffer(b);
         b.size=size_t(tile.pixelCount())*sizeof(ScreenResolvedPixel);r.pixels=dev.createBuffer(b);
+        b.label="MACRO local feather records";r.featheredPixels=dev.createBuffer(b);
         r.sceneRowZeroTop=r.metadataRowZeroTop=r.sampleRowZeroTop=dev.info().backend==gfx::Backend::Metal;
         free->valid=r.nativeMetadata.valid()&&r.nativeDepth.valid()&&r.baseColor.valid()&&r.baseMetadata.valid()&&
-            r.candidateColor.valid()&&r.candidateMetadata.valid()&&r.sampleDepth.valid()&&r.samples.valid()&&r.pixels.valid();
+            r.candidateColor.valid()&&r.candidateMetadata.valid()&&r.sampleDepth.valid()&&r.samples.valid()&&r.pixels.valid()&&r.featheredPixels.valid();
         return free->valid?&r:nullptr;
     }
     template<class Texture,class Buffer>
@@ -98,7 +99,7 @@ public:
             const auto& r=s.resources;
             for(auto t:{r.nativeMetadata,r.nativeDepth,r.baseColor,r.baseMetadata,r.candidateColor,r.candidateMetadata,r.sampleDepth})
                 if(t.valid())texture(t);
-            for(auto b:{r.samples,r.pixels})if(b.valid())buffer(b);
+            for(auto b:{r.samples,r.pixels,r.featheredPixels})if(b.valid())buffer(b);
         }
     }
     // At explicit renderer shutdown only. Failure retains all resources.
@@ -119,7 +120,7 @@ private:
         auto& r=s.resources;
         for(auto t:{r.nativeMetadata,r.nativeDepth,r.baseColor,r.baseMetadata,r.candidateColor,r.candidateMetadata,r.sampleDepth})
             if(t.valid())dev.destroyTexture(t);
-        for(auto b:{r.samples,r.pixels})if(b.valid())dev.destroyBuffer(b);
+        for(auto b:{r.samples,r.pixels,r.featheredPixels})if(b.valid())dev.destroyBuffer(b);
         s={};
     }
     RenderDeviceLifetime::Lease lease_;
