@@ -39,6 +39,8 @@ public:
     TerrainControlFarUniforms farUniforms{};
     TerrainControlMacroGpuUniforms macroUniforms{};
     TerrainControlMacroGrainGpuUniforms grainUniforms{};
+    LightUniforms localLightUniforms{};
+    uint64_t localLightUniformWrites=0;
     PipelineHandle boundPipeline{};
     uint64_t grainUniformWrites=0;
     size_t uniformLimit=4096;
@@ -111,7 +113,7 @@ public:
     void destroyTexture(TextureHandle h)override{textures.erase(h.id);heightPayloads.erase(h.id);}
     ShaderHandle createShader(const ShaderDesc& d)override{
         require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==8||
-                 d.textureSlots==13||d.textureSlots==14||d.textureSlots==15),"shader sources");
+                 d.textureSlots==9||d.textureSlots==13||d.textureSlots==14||d.textureSlots==15),"shader sources");
         if(d.label&&(std::string_view(d.label)=="Clipmap MACRO canonical grain"||
                      std::string_view(d.label)=="Clipmap MACRO canonical relief"||
                      std::string_view(d.label)=="Clipmap MACRO displaced residual"))grainShaderIds.insert(next);
@@ -177,6 +179,7 @@ public:
         else if(slot==3){require(size==sizeof virtualUniforms,"VT U3 ABI");std::memcpy(&virtualUniforms,bytes,size);}
         else if(slot==4){require(size==sizeof farUniforms,"far control U4 ABI");std::memcpy(&farUniforms,bytes,size);}
         else if(slot==5){require(size==sizeof macroUniforms,"terrain MACRO U5 ABI");std::memcpy(&macroUniforms,bytes,size);++macroUniformWrites;}
+        else if(slot==6&&size==sizeof localLightUniforms){std::memcpy(&localLightUniforms,bytes,size);++localLightUniformWrites;}
         else if(slot==6){require(size==sizeof grainUniforms,"terrain MACRO grain U6 ABI");std::memcpy(&grainUniforms,bytes,size);++grainUniformWrites;}
         else if(slot==7){require(size==sizeof tileUniforms,"terrain MACRO replay U7 ABI");std::memcpy(&tileUniforms,bytes,size);}
         else {require(slot==0&&size==sizeof current,"uniform ABI");std::memcpy(&current,bytes,size);}
@@ -424,6 +427,33 @@ void testStaticSurfaceHistory(){
     require(!frame.add(std::move(tooLarge)),"CPU history budget");
     a.reset();require(!frame.add(key)&&other.accept({},true),"expired source refuses admission");
 }
+void testLocalLightingSources(){
+    std::set<size_t> keys;
+    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})for(bool appearance:{false,true}){
+        const auto key=geometryClipmapLocalLightKey(seam,vt,far,appearance);
+        const auto slot=geometryClipmapLocalLightTextureSlot(vt,far);
+        require(key<16&&keys.insert(key).second&&slot==(vt?13:7)+(far?1:0),"unique local lighting key and slot");
+        auto ordinary=appearance?shaders::geometryClipmapMacroShaderSource(seam,vt,far):
+            far?shaders::geometryClipmapFarControlShaderSource(seam,vt,false):
+            vt?shaders::geometryClipmapVirtualShaderSource(seam,false):shaders::geometryClipmapPbrShaderSource(seam);
+        auto lit=shaders::geometryClipmapLocalLightShaderSource(seam,vt,far,appearance);
+        const auto gl=lit.fragment.find("dynLight(v_position,normal,V,localRough");
+        const auto metal=lit.metal.find("dynLight(terrainLights,terrainLightMap,terrainLightSampler,in.world");
+        require(lit.vertex==ordinary.vertex&&lit.fragment.find("uniform U6 { vec4 l_map")!=std::string::npos&&
+                lit.fragment.find("sampler2D tex"+std::to_string(slot)+";")!=std::string::npos&&
+                lit.metal.find("terrainLights [[buffer(7)]]")!=std::string::npos&&
+                lit.metal.find("terrainLightMap [[texture("+std::to_string(slot)+")]]")!=std::string::npos&&
+                gl!=std::string::npos&&metal!=std::string::npos&&
+                gl<lit.fragment.find("vec3 col=terrainDielectricPbr(")&&
+                metal<lit.metal.find("float3 col=terrainDielectricPbr(")&&
+                lit.fragment.find("col+=max(s.base,vec3(0.0))*localDiffuse")<lit.fragment.find("col=mix(col,rtsDecodeScene(u_fog.rgb)")&&
+                lit.metal.find("col+=max(s.base,float3(0.0))*localDiffuse")<lit.metal.find("col=mix(col,rtsDecodeScene(f.fog.rgb)"),
+                "canonical local lights before fog, unchanged vertex route");
+        require(lit.fragment.find("gl_FragDepth")==std::string::npos&&lit.metal.find("[[depth(any)]]")==std::string::npos,
+                "local lights do not advertise analytical depth");
+    }
+    require(keys.size()==16,"all local shader routes");
+}
 void testReceiverSources(){
     std::set<size_t> keys;
     for(bool surface:{false,true})for(bool seam:{false,true})for(bool vt:{false,true})
@@ -567,7 +597,34 @@ void testPbrOwner(){
             "mirror checked draw refusal");
     d.refuseCheckedDraw=false;
     require(d.drawRanges.size()==auxEnd,"refused checked pass emits no range");
-    d.endPass();d.info_.backend=oldBackend;
+    d.endPass();
+    TextureDesc lightDesc{};lightDesc.width=lightDesc.height=16;
+    lightDesc.format=PixelFormat::RGBA8;
+    const auto lightMap=d.createTexture(lightDesc);
+    GeometryClipmapLocalLighting local;
+    local.device=&d;local.fence=d.gpuSubmissionFence();local.texture=lightMap;
+    local.uniforms.info[0]=1.f;local.uniforms.info[1]=LightSystem::kMapRange;
+    local.uniforms.map[3]=1.f;local.uniforms.pos[0][3]=10.f;
+    d.textureSlotLimit=7;
+    require(!r.prepareLocalLighting(view,material,origin,true),"local light needs an extra texture slot");
+    d.textureSlotLimit=16;
+    require(r.prepareLocalLighting(view,material,origin,true)&&validGeometryClipmapLocalLighting(d,local),
+            "local regular and seam PBR preflight");
+    d.beginPass({});
+    const auto localStart=d.drawRanges.size();
+    require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::LocalLightsColour,
+                green,material,bindSun,nullptr,{},{},&local)&&
+            r.stats().localLightDraws==2&&d.localLightUniformWrites==2&&
+            d.boundTextures[7]==lightMap&&d.localLightUniforms.pos[0][3]==10.f&&
+            d.drawRanges.size()==localStart+2,"masked lighting binds one canonical packet on lattice and seam");
+    auto stale=local;stale.fence++;
+    require(!r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::LocalLightsColour,
+                green,material,bindSun,nullptr,{},{},&stale)&&
+            !r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::LocalLightsColour,
+                green,material,bindSun)&&d.drawRanges.size()==localStart+2,
+            "stale or absent light publication refuses before drawing");
+    d.endPass();
+    d.info_.backend=oldBackend;
     auto far=f.far->prepare(d,control,1,-1,-1);
     require(far&&far->window.stamp==atlas->window.stamp,"current far/near control publication");
     auto foreignFar=f.far->prepare(d,control,2,-1,-1);
@@ -714,7 +771,18 @@ void testPbrOwner(){
         require(!r.prepareAuxiliary(view,stable,origin,{false,true},true)&&
                 r.prepareAuxiliary(view,receiverMaterial,origin,{false,true},true),
                 "mirror refuses unstable Auto VT and admits forced stable VT");
-        d.info_.backend=auxBackend;
+        d.textureSlotLimit=14;
+        require(!r.prepareLocalLighting(view,receiverMaterial,origin,true),"VT far local light requires fifteenth texture slot");
+        d.textureSlotLimit=16;
+        require(!r.prepareLocalLighting(view,stable,origin,true)&&
+                r.prepareLocalLighting(view,receiverMaterial,origin,true),"exact forced VT local route; Auto VT refused");
+        d.beginPass({});
+        require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::LocalLightsColour,
+                    green,receiverMaterial,bindSun,nullptr,{},{},&local)&&
+                d.boundTextures[14]==lightMap&&d.boundTextures[13].valid()&&
+                d.virtualUniforms.layers[0][2]==-1&&d.virtualUniforms.layers[17][2]==-1,
+                "VT far controls and stable direct height retain independent local map slot");
+        d.endPass();d.info_.backend=auxBackend;
         d.beginPass({});
         const auto receiverStart=d.drawRanges.size();
         require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
@@ -814,7 +882,7 @@ void testPbrOwner(){
     d.fence=0;d.completed=4;
     require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),
             "explicit PBR/phase/near/far atlas shutdown");
-    d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
+    d.destroyTexture(lightMap);d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
     d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
     require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no owned GPU budget leak");
 }
@@ -2081,6 +2149,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }

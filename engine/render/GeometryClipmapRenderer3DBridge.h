@@ -3,8 +3,9 @@
 // does not switch WorldScene terrain ownership. Optional explicit material/
 // surface receivers, spot casters and explicit planar mirrors reuse ordinary
 // geometry. Explicit static temporal mode uses canonical camera motion
-// only. Other GI/RT, moving-surface motion, local-light receiving and water/probe
-// capture parity are not supplied. Host must explicitly
+// only. Explicit local-light mode uses the canonical LightSystem PBR path.
+// Independent GI/RT, moving-surface motion, analytical MACRO light replay
+// and water/probe capture parity are not supplied. Host must explicitly
 // certify its diagnostic scope and matching main-pass format.
 #pragma once
 #include "engine/render/TerrainControlVirtualFeedback.h"
@@ -30,7 +31,8 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
         const TerrainControlPbrLease& material={},
         TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0,
         GeometryClipmapAuxiliaryPasses auxiliary={},const PostProcess* temporalPost=nullptr,
-        uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0) {
+        uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0,
+        bool localLighting=false,const PostProcess* localLightingPost=nullptr) {
     if(!owner||!owner->owns(view)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -40,6 +42,20 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
     if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask))return false;}
     else if(material&&!owner->preparePbr(view,material,origin))return false;
     if(auxiliary.any()&&!owner->prepareAuxiliary(view,material,origin,auxiliary))return false;
+    if(localLightingPost&&!localLighting)return false;
+    if(localLighting){
+        if(temporalPost||receiverMask||!renderer.lights.rasterSurfaceLightingAvailable()||
+           (localLightingPost&&(!localLightingPost->active()||!localLightingPost->supportsLegacyLocalSurfaceLighting()))||
+           !owner->prepareLocalLighting(view,material,origin))return false;
+        if(!renderer.drawCustomOpaqueChecked(
+            [owner,view,&renderer,origin,morphCells,colour,material,localLightingPost,mainPassFormat](gfx::Device& d){
+                if(!renderer.customLocalSurfaceLightingAllowed(localLightingPost,mainPassFormat))return false;
+                const auto light=captureGeometryClipmapLocalLighting(d,renderer.lights);
+                return light&&owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
+                    GeometryClipmapGpuPass::LocalLightsColour,morphCells,colour,material,
+                    [&renderer]{renderer.bindCustomSunFrame();},nullptr,{},{},&*light);
+            }))return false;
+    }
     if(temporalPost){
         if(receiverMask||auxiliary.any()||!owner->prepareStaticTemporal(view,material,origin))return false;
         auto key=makeGeometryClipmapTemporalKey(owner,view,material,origin,morphCells,colour,castSunShadow,
@@ -56,7 +72,7 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
             feedback.sceneWidth,feedback.sceneHeight,{},morphCells);
     // Keep both the owner and atlas lease alive through frame callback
     // execution. Do not retain these callbacks beyond Renderer3D's lifetime.
-    if(!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,{},material,origin,morphCells,colour,!receiverMask&&!auxiliary.any()))
+    if(!localLighting&&!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,{},material,origin,morphCells,colour,!receiverMask&&!auxiliary.any()))
         renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d) {
         owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
                     GeometryClipmapGpuPass::Colour,morphCells,colour,material,
@@ -86,8 +102,16 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
                     GeometryClipmapGpuPass::SpotShadow,morphCells,colour);
         });
     if(auxiliary.planarMirror)
-        renderer.drawCustomPlanarMirror([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d,gfx::PixelFormat format){
-            return owner->colourFormat()==format&&owner->draw(d,view,
+        renderer.drawCustomPlanarMirror([owner,view,&renderer,origin,morphCells,colour,material,localLighting,localLightingPost](gfx::Device& d,gfx::PixelFormat format){
+            if(owner->colourFormat()!=format)return false;
+            if(localLighting){
+                if(!renderer.customLocalSurfaceLightingAllowed(localLightingPost,format))return false;
+                const auto light=captureGeometryClipmapLocalLighting(d,renderer.lights);
+                return light&&owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
+                    GeometryClipmapGpuPass::LocalLightsColour,morphCells,colour,material,
+                    [&renderer]{renderer.bindCustomSunFrame();},nullptr,{},{},&*light);
+            }
+            return owner->draw(d,view,
                 geometryClipmapMatrix(renderer.viewProj()),origin,GeometryClipmapGpuPass::MirrorColour,
                 morphCells,colour,material,[&renderer]{renderer.bindCustomSunFrame();});
         });
@@ -103,7 +127,8 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
         const TerrainControlPbrLease& material={},
         TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0,
         GeometryClipmapAuxiliaryPasses auxiliary={},const PostProcess* temporalPost=nullptr,
-        uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0) {
+        uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0,
+        bool localLighting=false,const PostProcess* localLightingPost=nullptr) {
     if(!owner||!mask||!owner->ownsMasked(view,*mask)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -117,6 +142,20 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask,!mask->transition.empty()))return false;}
     else if(material&&!owner->preparePbr(view,material,origin,!mask->transition.empty()))return false;
     if(auxiliary.any()&&!owner->prepareAuxiliary(view,material,origin,auxiliary,!mask->transition.empty()))return false;
+    if(localLightingPost&&!localLighting)return false;
+    if(localLighting){
+        if(temporalPost||receiverMask||!renderer.lights.rasterSurfaceLightingAvailable()||
+           (localLightingPost&&(!localLightingPost->active()||!localLightingPost->supportsLegacyLocalSurfaceLighting()))||
+           !owner->prepareLocalLighting(view,material,origin,!mask->transition.empty()))return false;
+        if(!renderer.drawCustomOpaqueChecked(
+            [owner,view,mask,&renderer,origin,colour,material,localLightingPost,mainPassFormat](gfx::Device& d){
+                if(!renderer.customLocalSurfaceLightingAllowed(localLightingPost,mainPassFormat))return false;
+                const auto light=captureGeometryClipmapLocalLighting(d,renderer.lights);
+                return light&&owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
+                    GeometryClipmapGpuPass::LocalLightsColour,colour,material,
+                    [&renderer]{renderer.bindCustomSunFrame();},nullptr,{},{},&*light);
+            }))return false;
+    }
     if(temporalPost){
         if(receiverMask||auxiliary.any()||!owner->prepareStaticTemporal(view,material,origin,!mask->transition.empty()))return false;
         auto key=makeGeometryClipmapTemporalKey(owner,view,material,origin,mask->morphCells,colour,castSunShadow,
@@ -130,7 +169,7 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     if(feedback.session&&material&&material->virtualTexture)
         (void)feedback.session->captureNext(*owner,view,material,vp,origin,
             feedback.sceneWidth,feedback.sceneHeight,mask);
-    if(!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,mask,material,origin,mask->morphCells,colour,!receiverMask&&!auxiliary.any()))
+    if(!localLighting&&!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,mask,material,origin,mask->morphCells,colour,!receiverMask&&!auxiliary.any()))
         renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d){
         owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
                          GeometryClipmapGpuPass::Colour,colour,material,
@@ -159,8 +198,16 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
                     GeometryClipmapGpuPass::SpotShadow,colour);
         });
     if(auxiliary.planarMirror)
-        renderer.drawCustomPlanarMirror([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d,gfx::PixelFormat format){
-            return owner->colourFormat()==format&&owner->drawMasked(d,view,*mask,
+        renderer.drawCustomPlanarMirror([owner,view,mask,&renderer,origin,colour,material,localLighting,localLightingPost](gfx::Device& d,gfx::PixelFormat format){
+            if(owner->colourFormat()!=format)return false;
+            if(localLighting){
+                if(!renderer.customLocalSurfaceLightingAllowed(localLightingPost,format))return false;
+                const auto light=captureGeometryClipmapLocalLighting(d,renderer.lights);
+                return light&&owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
+                    GeometryClipmapGpuPass::LocalLightsColour,colour,material,
+                    [&renderer]{renderer.bindCustomSunFrame();},nullptr,{},{},&*light);
+            }
+            return owner->drawMasked(d,view,*mask,
                 geometryClipmapMatrix(renderer.viewProj()),origin,GeometryClipmapGpuPass::MirrorColour,
                 colour,material,[&renderer]{renderer.bindCustomSunFrame();});
         });
