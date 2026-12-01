@@ -156,7 +156,25 @@ struct TerrainControlPbrAssets {
     // Only needed for nonzero height-contrast blend during a combined
     // relief ray. False preserves pure/paint-only relief and ordinary PBR.
     bool macroHeightBlendLinearCertified=false;
+    // Explicit stable-height policy for the selected immutable terrain
+    // palette slots. Only applied when the direct array has the above
+    // certificate AND actual normalized live resource metadata. Legacy
+    // material publications default to retaining authored VT height.
+    uint32_t macroStableDirectHeightMask=0;
 };
+
+// One certificate/metadata check for both the actual PBR routing and
+// analytical combined-field slope preparation. No sampler inference
+// from format alone; the original owner must attest the immutable source.
+inline float terrainControlMacroBlendExtent(const TerrainControlPbrAssets& assets,
+        std::span<const gfx::TextureResourceInfo> resources) {
+    if(!assets.macroHeightBlendLinearCertified||!assets.repeatSamplingCertified)return 0.f;
+    const auto* height=terrainControlTextureResource(resources,assets.arrays.height);
+    if(!terrainControlSampledArray(height)||
+       (height->format!=gfx::PixelFormat::R8&&height->format!=gfx::PixelFormat::RGBA8)||
+       height->width>16384||height->height>16384)return 0.f;
+    return float(std::max(height->width,height->height));
+}
 struct alignas(16) TerrainControlPbrUniforms {
     std::array<std::array<float,4>,32> palette{};
     std::array<int32_t,4> control{}; // window origin X/Z cells, side, spacing cm
@@ -216,7 +234,9 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
        assets->textureMode!=TerrainControlTextureMode::Virtual)return {};
     TerrainControlVirtualLease virtualTexture;
     if(assets->textureMode!=TerrainControlTextureMode::Direct) {
-        virtualTexture=prepareTerrainControlVirtual(d,source.palette(),assets->virtualAssets,resources);
+        const uint32_t stableMask=terrainControlMacroBlendExtent(*assets,resources)>0.f?
+            (assets->macroStableDirectHeightMask&palette->usedMask):0u;
+        virtualTexture=prepareTerrainControlVirtual(d,source.palette(),assets->virtualAssets,resources,stableMask);
         if(virtualTexture&&farControl&&d.maxFragmentTextureSlots()<14)virtualTexture.reset();
         if(!virtualTexture&&assets->textureMode==TerrainControlTextureMode::Virtual)return {};
     }
