@@ -1,6 +1,6 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
-#include "engine/render/GeometryClipmapMacroResidualShaders.h"
+#include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
 #include "engine/render/MacroResidualReliefRay.h"
 #include "engine/render/MacroCombinedReliefRay.h"
 #include "engine/render/MacroSelectedCommands.h"
@@ -897,6 +897,86 @@ void testResidualReliefRay(){
         }
 }
 
+void testTerrainMacroSplitChart(){
+    // Independent exact rational reference cases for binary32 cell
+    // widths; negative coordinates use mathematical floor modulo 2^32.
+    struct Case {int64_t cm;float width;uint32_t id;float phase;};
+    const Case cases[]={
+        {-2000000000,1e-6f,1662646976u,.8540300726890564f},
+        {2000000000,1e-6f,2632320319u,.1459699273109436f},
+        {-1,1e-6f,4294957295u,.9999747276306152f},
+        {1,1e-6f,10000u,.000025247572921216488f},
+        {-2000000000,.0005f,2949674859u,.8979619741439819f},
+        {2000000000,.0005f,1345292436u,.10203802585601807f},
+        {-1,.0005f,4294967276u,9.499489692643692e-7f},
+        {1,.0005f,19u,.9999990463256836f},
+        {-2000000000,.0009765625f,994836480u,0.f},
+        {2000000000,.0009765625f,3300130816u,0.f},
+        {-1,.0009765625f,4294967285u,.7599999904632568f},
+        {1,.0009765625f,10u,.23999999463558197f},
+        {-1,1000.f,4294967295u,.9999899864196777f}
+    };
+    for(const auto& item:cases){
+        uint32_t id=0;float phase=0;
+        require(splitTerrainMacroGrainAxis(item.cm,item.width,id,phase)&&
+                id==item.id&&std::abs(phase-item.phase)<=6e-8f,
+                "exact large-world floor and fractional phase");
+    }
+    uint32_t id=17;float phase=.25f;
+    require(!splitTerrainMacroGrainAxis(INT64_MIN,.0005f,id,phase)&&id==17&&phase==.25f,
+            "invalid coordinate preserves split output");
+    TerrainControlMacroPalette palette;
+    palette.chartXcm=-1000000000;palette.chartZcm=1000000000;
+    macro::MaterialProfile p;p.mode=macro::MaterialMode::Granular;
+    p.grain.cellMetres=.0005f;
+    palette.slots[2]=TerrainControlMacroSlot{"terrain-pbr/grain",21,p,{}};
+    const auto packed=packTerrainControlMacroGrains(palette,3,false,{0,1,0},false,true,
+        {1000000000,0,-1000000000});
+    require(packed&&packed->charts[2].cell[0]==1345292436u&&
+            packed->charts[2].cell[1]==2949674859u&&
+            packed->charts[1].cell[0]==0u&&packed->charts[1].phase[0]==0.f,
+            "exact per-slot split chart and inert absent slot");
+    auto rebased=*packed;
+    require(packTerrainMacroGrainCharts(rebased,palette,{999999999,0,-999999999}),
+            "same authored chart across render origin change");
+    // Same physical site sufficiently far from a grain boundary. GPU
+    // reconstructs only local float cell coordinates and uint32 identity.
+    const auto site=[](const TerrainMacroGrainChart& chart,float local){
+        const float q=local/.0005f+chart.phase[0];
+        return std::pair{chart.cell[0]+uint32_t(int32_t(std::floor(q))),q-std::floor(q)};
+    };
+    const auto a=site(packed->charts[2],.0001f),b=site(rebased.charts[2],.0101f);
+    require(a.first==b.first&&std::abs(a.second-b.second)<1e-5f,
+            "grain hash identity and local phase survive rebase");
+    using Phase=macro::TileModelPass;
+    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})
+        for(bool relief:{false,true})for(bool residual:{false,true}){
+            if(residual&&(!relief||seam))continue;
+            for(Phase pass:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate}){
+                const auto shader=shaders::geometryClipmapMacroDetailShaderSource(seam,vt,far,pass,relief,residual);
+                const auto original=residual?shaders::geometryClipmapMacroResidualShaderSource(seam,vt,far,pass):
+                    relief?shaders::geometryClipmapMacroReliefShaderSource(seam,vt,far,pass):
+                           shaders::geometryClipmapMacroGrainShaderSource(seam,vt,far,pass);
+                require(shader.vertex==original.vertex&&
+                    shader.fragment.find("TerrainMacroGrainChart u_grainCharts[32]")!=std::string::npos&&
+                    shader.metal.find("TerrainMacroGrainChart charts[32]")!=std::string::npos,
+                    "exact final analytical terrain chart ABI, unchanged vertex");
+                if(!residual)require(
+                    shader.fragment.find("ivec2 c=ivec2(originCell+uvec2(origin+ivec2(x,y)))")!=std::string::npos&&
+                    shader.metal.find("as_type<int2>(originCell+as_type<uint2>(origin+int2(x,y)))")!=std::string::npos,
+                    "stable unsigned grain lattice identity");
+                const bool colour=!residual&&(pass==Phase::None||pass==Phase::Candidate);
+                require((shader.fragment.find("s.base=terrainMacroGrainAlbedo(s.base,macroRawBase,terrainPigmentHit,")!=std::string::npos)==colour&&
+                    (shader.metal.find("s.base=terrainMacroGrainAlbedo(s.base,macroRawBase,terrainPigmentHit,")!=std::string::npos)==colour,
+                    "grain pigment only for visible colour phases");
+                if(colour)require(shader.fragment.find("terrainPigmentValid=hit.grainHit")!=std::string::npos&&
+                    shader.fragment.find("pigmentKeys.x=mg.keys.x")!=std::string::npos&&
+                    shader.fragment.find("macroRawBase=s.base;")!=std::string::npos,
+                    "actual hit identity, original albedo, no second chart refinement");
+            }
+        }
+}
+
 void testTerrainMacroGrainSource(){
     TerrainControlMacroPalette palette;
     macro::MaterialProfile p;
@@ -1490,6 +1570,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testDisplacementResidualOwner();testResidualReliefRay();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testDisplacementResidualOwner();testResidualReliefRay();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
