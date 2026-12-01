@@ -526,7 +526,8 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
     require(macro::surfaceGraphProfile(texture_graph::compile(graph),profile,&error)&&
         macro::parseMaterialProfile(profile,0,p,&error)&&
         macro::prepareMacroSurfaceGraph(*model,material,graph,p,&error),"prepare real metric direct graph");
-    require(uploadModel(dev,*model)&&macro::residentSurfaceRayBinding(dev,*model,model->materials[0]),
+    const auto asset=exactFrontiers(*model);
+    require(uploadModel(dev,*model,true)&&macro::residentSurfaceRayBinding(dev,*model,model->materials[0]),
         "native baked fallback chart and immutable graph generation");
     auto off=model->materials;off[0].macro={};off[0].macroSurfaceRay.reset();
     const auto camera=cameraAt(.001f,.001f,.0015f);
@@ -553,6 +554,103 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
     require(!limited.surfaceRayStats.directDraws&&limited.surfaceRayStats.budgetRejected,
         "budget refuses actual native graph before raster");
     equalCapture(baked,limited,"budget fallback equals baked HDR/depth");
+    // Portable CPU-selected parent and exact leaves use the source's
+    // immutable graph/texture proof and actual index ranges, not a new
+    // graph, seed, geometry or LOD selection.
+    strata::PortableSource portable;
+    require(portable.stage(dev,*model,asset,&error),"stage surface graph portable source");
+    const bool zeroToOne=dev.info().clipDepthZeroToOne;
+    const strata::PortablePassView pass{camera.proj(1.f,zeroToOne)*camera.view(),96,96,zeroToOne,1000.f};
+    Model parent,leaves;
+    require(portable.prepareModel(mat4::identity(),{pass},false,parent,&error)&&
+        portable.prepareModel(mat4::identity(),{pass},true,leaves,&error),"actual graph parent and leaves");
+    require(parent.meshes[0].primitives.size()==1&&leaves.meshes[0].primitives.size()==2&&
+        macro::residentSurfaceRayBinding(dev,parent,parent.materials[0])&&
+        macro::residentSurfaceRayBinding(dev,leaves,leaves.materials[0]),"portable graph provenance");
+    const auto aliasCapture=[&](const Model& alias,const char* name,bool local){
+        return captureView(dev,renderer,prisma,alias,nullptr,camera,96,96,721,local,local?2u:0u,
+            name,folder,false,true,mat4::identity(),false,false,nullptr,nullptr,{},-1,{},true);
+    };
+    const auto parentNative=aliasCapture(parent,"surface_ray_strata_parent",false);
+    const auto leafNative=aliasCapture(leaves,"surface_ray_strata_leaves",false);
+    require(parentNative.surfaceRayStats.portableDraws==1&&leafNative.surfaceRayStats.portableDraws==2,
+        "actual analytic parent and leaf submissions");
+    equalCapture(direct,parentNative,"exact graph parent HDR/D32 parity");
+    equalCapture(direct,leafNative,"exact graph leaves HDR/D32 parity");
+    const auto leafLocal=aliasCapture(leaves,"surface_ray_strata_leaves_local",true);
+    require(leafLocal.surfaceRayStats.portableDraws==2&&leafLocal.surfaceRayStats.replayBinds>=4,
+        "exact graph leaf replay");
+    compareLocal(leafNative,leafLocal,"surface graph portable leaf replay",false);
+    prisma.retireView(721);
+    require(dev.waitForResourceIdle(),"portable graph idle");
+    portable.shutdown(dev);
+    require(!macro::residentSurfaceRayBinding(dev,parent,parent.materials[0]),"revoked alias refuses graph");
+
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+    if(pooled&&dev.supportsCompute()&&dev.supportsMultiDrawIndirect()&&dev.canUpdateSharedBuffers()){
+        strata::GpuMetadataScene metadataScene;
+        require(metadataScene.stage(dev,"surface-ray-strata",*model,asset),"graph native GPU metadata");
+        strata::GpuMetadataScene::IndexBinding ib{};
+        require(metadataScene.indexBinding("surface-ray-strata",*model,ib),"graph pooled GPU indices");
+        const auto metadata=metadataScene.find("surface-ray-strata",*model);
+        strata::GpuClusterCulling selector;
+        const auto gpuCapture=[&](const char* name,float threshold,bool local,bool guarded=true){
+            const auto prepare=[&](ModelDraw& draw){
+                strata::GpuPassConfig cfg;cfg.viewProjection=renderer.viewProj();
+                cfg.width=renderer.sceneWidth();cfg.height=renderer.sceneHeight();
+                cfg.clipDepthZeroToOne=renderer.clipDepthZeroToOne();cfg.errorThresholdPixels=threshold;
+                cfg.maxOutputClusters=16;
+                strata::VulkanIndirectContract c{};strata::GpuPassConfig safe{};
+                require(strata::prepareVulkanIndirectPrimitiveContract(dev,*model,asset,ib,0,cfg,false,c,safe,&error)
+                    &&safe.maxRasterIndexCount==12,"bounded GPU graph contract");
+                if(!guarded)safe.maxRasterIndexCount=0;
+                strata::GpuSelectionSubmission submission{};
+                const auto world=draw.world*model->bindWorld[0];
+                require(selector.dispatch(dev,metadata,{strata::makeGpuSceneInstance(world,0,1)},safe,
+                    dev.frameSerial(),submission)&&strata::validateVulkanIndirectSubmission(dev,*model,c,submission,&error),
+                    "actual guarded graph GPU dispatch");
+                const auto bound=selector.boundedRasterIndices(dev,submission.indirect,metadata,submission.capacity,0,1,
+                    c.originalFirstIndex,c.originalIndexCount,c.pooledBaseVertex);
+                require(bound==(guarded?12u:0u)&&!selector.boundedRasterIndices(dev,submission.indirect,metadata,
+                    submission.capacity,0,2,c.originalFirstIndex,c.originalIndexCount,c.pooledBaseVertex),
+                    "exact dispatch receipt, reject wrong token");
+                GpuIndexedSelectionPacket packet{};
+                packet.commands=submission.indirect;packet.vertex=c.vertex;packet.index=c.index;
+                packet.selectedWorld=world;packet.viewProjection=safe.viewProjection;
+                packet.viewWidth=safe.width;packet.viewHeight=safe.height;
+                packet.frameSerial=c.expectedFrameSerial;packet.geometryRevision=c.geometryRevision;
+                packet.materialRevision=c.materialRevision;packet.commandCapacity=submission.capacity;
+                packet.sourceFirstIndex=c.originalFirstIndex-model->gpuFirstIndex;
+                packet.sourceIndexCount=c.originalIndexCount;packet.sourceBaseVertex=c.pooledBaseVertex;
+                packet.sourceMesh=0;packet.sourcePrimitive=0;packet.expectedMaterial=c.expectedMaterial;
+                packet.metadata=metadata;packet.selector=&selector;packet.instanceToken=1;
+                packet.errorThresholdPixels=threshold;packet.exclusive=true;
+                draw.gpuIndexed=packet;draw.flags|=kDrawStatic;
+            };
+            return captureView(dev,renderer,prisma,*model,nullptr,camera,96,96,722,local,local?2u:0u,
+                name,folder,false,true,mat4::identity(),false,false,nullptr,nullptr,{},-1,prepare,true);
+        };
+        const auto gpuParent=gpuCapture("surface_ray_gpu_parent",1000.f,false);
+        const auto gpuLeaves=gpuCapture("surface_ray_gpu_leaves",.001f,false);
+        require(gpuParent.strataGpuSubmitted==1&&gpuLeaves.strataGpuSubmitted==1&&
+            gpuParent.surfaceRayStats.strataGpuDraws==1&&gpuLeaves.surfaceRayStats.strataGpuDraws==1,
+            "actual analytic GPU-selected parent/leaf commands");
+        equalCapture(direct,gpuParent,"guarded graph GPU parent parity");
+        equalCapture(direct,gpuLeaves,"guarded graph GPU leaves parity");
+        const auto gpuLocal=gpuCapture("surface_ray_gpu_leaves_local",.001f,true);
+        require(gpuLocal.surfaceRayStats.strataGpuDraws==1&&gpuLocal.surfaceRayStats.replayBinds>=2,
+            "actual selected indirect graph replay");
+        compareLocal(gpuLeaves,gpuLocal,"surface graph GPU frontier replay",false);
+        const auto unguarded=gpuCapture("surface_ray_gpu_unguarded",.001f,false,false);
+        require(unguarded.strataGpuSubmitted==1&&!unguarded.surfaceRayStats.strataGpuDraws,
+            "unbounded GPU command retains baked graph");
+        equalCapture(baked,unguarded,"unguarded GPU fallback parity");
+        prisma.retireView(722);require(dev.waitForResourceIdle(),"guarded graph GPU idle");
+        selector.shutdown(dev);metadataScene.shutdown(dev);
+        std::puts("[macro-materials] PASS direct surface graph guarded Vulkan GPU frontier");
+    }
+#endif
+    std::puts("[macro-materials] PASS direct surface graph portable STRATA frontier");
     prisma.retireView(720);
     require(dev.waitForResourceIdle(),"surface graph idle");releaseModel(dev,*model);
     std::printf("[macro-materials] PASS direct surface graph HDR/D32 nearer=%zu replayBinds=%u\n",

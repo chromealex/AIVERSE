@@ -76,7 +76,9 @@ public:
                     ins.op=SurfaceRayOp::Morph;ins.morph=macroMorphSpec(id,q);
                     const auto& m=ins.morph;
                     p.periodU_=std::max(p.periodU_,m.periodU);p.periodV_=std::max(p.periodV_,m.periodV);
-                    p.minFeature_=std::min(p.minFeature_,.6f*m.width*std::min(m.tileU/m.periodU,m.tileV/m.periodV));
+                    const float pitch=std::min(m.tileU/m.periodU,m.tileV/m.periodV);
+                    p.minFeature_=std::min(p.minFeature_,.6f*m.width*pitch);
+                    p.maxMorphFeature_=std::max(p.maxMorphFeature_,2.f*m.width*pitch);
                 }else if(id=="constant"){ins.op=SurfaceRayOp::Constant;ins.a=scalar(q["value"],.5f);}
                 else if(id=="macroHeight"){ins.op=SurfaceRayOp::Height;const auto h=macroHeightSpec(q);ins.a=.5f*h.amplitude/h.bound;}
                 else if(id=="macroLayer")ins.op=SurfaceRayOp::Layer;
@@ -94,7 +96,12 @@ public:
                 remap[i]=int(p.code_.size());p.code_.push_back(ins);
             }
             if(p.code_.empty()||remap[target]<0)return fail("MACRO ray height output is unreachable");
-            p.output_=uint8_t(remap[target]);if(error)error->clear();return p;
+            p.output_=uint8_t(remap[target]);
+            // Evaluate the constant closure left when every morphology has
+            // faded out. A positive authored baseline must not disappear
+            // because the camera can no longer resolve a tiny feature.
+            p.farPositive_=p.field({0,0},{},std::numeric_limits<float>::max()).value>.5f;
+            if(error)error->clear();return p;
         }catch(const std::exception& e){if(error)*error=e.what();return {};}
     }
     const texture_graph::MetricNormalSpec& metric()const noexcept{return metric_;}
@@ -102,6 +109,14 @@ public:
     uint8_t output()const noexcept{return output_;}
     int periodU()const noexcept{return periodU_;}int periodV()const noexcept{return periodV_;}
     float minFeature()const noexcept{return minFeature_;}
+    float maxMorphFeature()const noexcept{return maxMorphFeature_;}
+    // Conservative early admission, before the physical shader fade starts.
+    // Use the LARGEST contributing morphology, not the smallest normal
+    // differentiation step. Unknown screen scale keeps the candidate.
+    bool potentiallyVisible(double pixelsPerMetre)const noexcept{
+        return farPositive_||!std::isfinite(pixelsPerMetre)||pixelsPerMetre<=0.||
+            (maxMorphFeature_>0.f&&pixelsPerMetre*maxMorphFeature_>=.5);
+    }
     // Exact specialization identity. No hash collision, node name, JSON
     // spelling, graph pointer, authored bake resolution or object padding.
     std::string specializationKey()const{
@@ -243,6 +258,7 @@ private:
     SurfaceRayProgram()=default;
     texture_graph::MetricNormalSpec metric_{};
     std::vector<SurfaceRayInstruction> code_;
-    uint8_t output_=0;int periodU_=1,periodV_=1;float minFeature_=0;
+    uint8_t output_=0;int periodU_=1,periodV_=1;float minFeature_=0,maxMorphFeature_=0;
+    bool farPositive_=false;
 };
 } // namespace aiverse::render::macro

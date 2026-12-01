@@ -51,10 +51,12 @@ struct SelectedOpaqueCommand {
     // actual ICB encoder contract. Token alone is
     // diagnostic; no attempt to replay the original ICB with a new PSO.
     bool icbSourceReplay=false;
-    // Only the checked direct graph PSO can publish these two pins. A
-    // baked mode-3 draw has neither; the mode/ABI itself remains unchanged.
+    // Only an actually encoded graph PSO can publish these pins. A baked
+    // mode-3 draw has neither. GPU STRATA additionally needs the guarded
+    // aggregate index bound from the exact selected command buffer.
     std::shared_ptr<const SurfaceRayBinding> surfaceRay;
     std::shared_ptr<const SurfaceRayShaderSource> surfaceRaySource;
+    uint32_t surfaceRayIndexBound=0; // GPU STRATA only; CPU uses recorded cpu.indexCount
     bool gpuSelected()const noexcept {
         return kind==SelectedOpaqueKind::GpuIndirect||
                kind==SelectedOpaqueKind::StrataIndirect||kind==SelectedOpaqueKind::GpuIcb;
@@ -65,9 +67,16 @@ inline bool validSelectedOpaqueCommand(const SelectedOpaqueCommand& c) noexcept 
     if(!c.owner||c.owner!=selectedOpaqueOwner(c.kind==SelectedOpaqueKind::Mesh,c.sourceSlot)||
        !c.pipeline.valid()||!c.vertex.valid()||!c.index.valid()||c.macroMode>4||
        (c.icbSourceReplay&&c.kind!=SelectedOpaqueKind::GpuIcb)||
-       bool(c.surfaceRay)!=bool(c.surfaceRaySource)||
-       (c.surfaceRay&&(c.macroMode!=3||c.instancePalette||c.cpu.instanceCount!=1||
-                       (c.kind!=SelectedOpaqueKind::ModelDirect&&c.kind!=SelectedOpaqueKind::ModelCanonical))))return false;
+       bool(c.surfaceRay)!=bool(c.surfaceRaySource)||(!c.surfaceRay&&c.surfaceRayIndexBound))return false;
+    if(c.surfaceRay){
+        if(c.macroMode!=3||c.instancePalette)return false;
+        if(c.kind==SelectedOpaqueKind::StrataIndirect){
+            // GPU arguments are authoritative. cpu.instanceCount defaults
+            // to one even for an unused CPU record; never interpret it.
+            if(!c.surfaceRayIndexBound||c.surfaceRayIndexBound%3u||c.gpuOffset||c.cpu.indexCount)return false;
+        }else if(c.surfaceRayIndexBound||c.cpu.instanceCount!=1||
+                 (c.kind!=SelectedOpaqueKind::ModelDirect&&c.kind!=SelectedOpaqueKind::ModelCanonical))return false;
+    }
     switch(c.kind){
     case SelectedOpaqueKind::Mesh:
     case SelectedOpaqueKind::ModelDirect:

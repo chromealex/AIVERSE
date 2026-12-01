@@ -327,6 +327,23 @@ static void testSurfaceGraph(){
     Material opaque=material;opaque.alpha=AlphaMode::Opaque;opaque.doubleSided=false;opaque.thinTransmission=0;
     const auto binding=surfaceRayMaterialBinding(m,opaque);
     assert(binding&&binding==material.macroSurfaceRay&&binding->side==64);
+    // Source-only command validation: no fake GPU execution. A bounded
+    // STRATA receipt uses its indirect buffer, not default CPU fields.
+    SelectedOpaqueCommand command;
+    command.kind=SelectedOpaqueKind::StrataIndirect;
+    command.sourceSlot=0;command.owner=selectedOpaqueOwner(false,0);
+    command.pipeline.id=1;command.vertex.id=2;command.index.id=3;command.gpuArguments.id=4;
+    command.gpuDrawCount=2;command.gpuStride=sizeof(gfx::DrawIndexedIndirectCommand);
+    command.macroMode=3;command.surfaceRay=binding;
+    command.surfaceRaySource=std::make_shared<const SurfaceRayShaderSource>(binding->program);
+    command.surfaceRayIndexBound=12;
+    assert(command.cpu.instanceCount==1&&validSelectedOpaqueCommand(command));
+    auto invalid=command;invalid.surfaceRayIndexBound=0;assert(!validSelectedOpaqueCommand(invalid));
+    invalid=command;invalid.surfaceRayIndexBound=11;assert(!validSelectedOpaqueCommand(invalid));
+    invalid=command;invalid.surfaceRaySource.reset();assert(!validSelectedOpaqueCommand(invalid));
+    invalid=command;invalid.kind=SelectedOpaqueKind::GpuIndirect;invalid.gpuDrawCount=1;
+    assert(!validSelectedOpaqueCommand(invalid));
+    invalid=command;invalid.gpuOffset=4;assert(!validSelectedOpaqueCommand(invalid));
     auto saved=m.images[0].sharedRgba;
     m.images[0].sharedRgba=std::make_shared<const std::vector<uint8_t>>(*saved);
     assert(!surfaceRayMaterialBinding(m,opaque)); // same bytes, different immutable generation
@@ -367,6 +384,9 @@ static void testSurfaceRayProgram(){
     std::string error;
     const auto p=SurfaceRayProgram::compile(tg::compile(graph),&error);
     assert(p&&error.empty()&&p->instructions().size()==2&&p->periodU()==10);
+    assert(p->maxMorphFeature()>0&&p->potentiallyVisible(.51/p->maxMorphFeature())&&
+           !p->potentiallyVisible(.49/p->maxMorphFeature())&&
+           p->potentiallyVisible(std::numeric_limits<double>::infinity()));
     SurfaceRayQuery query;query.chart={.05f,.05f,0.f,.01f};
     const auto expected=(2.f*p->field({.05f,.05f},{},0.f).value-1.f)*.001f;
     const auto actual=p->trace(query);
@@ -420,6 +440,12 @@ static void testSurfaceRayProgram(){
     recessed.member("nodes").at(1).member("properties").set("amplitudeMetres",Json::number(-.0004,12));
     auto negative=SurfaceRayProgram::compile(tg::compile(recessed));
     assert(negative&&negative->trace(query).status()==SurfaceRayStatus::Miss);
+    auto constant=graph;
+    auto& constantNode=constant.member("nodes").at(1);
+    constantNode.set("op",Json::string("constant"));constantNode.set("inputs",Json::array());
+    constantNode.set("properties",Json::parse(R"({"value":0.75})"));
+    const auto baseline=SurfaceRayProgram::compile(tg::compile(constant));
+    assert(baseline&&baseline->potentiallyVisible(.001));
     query.toward={0,0,-1,0};assert(p->trace(query).status()==SurfaceRayStatus::Miss);
     query.toward={0,0,2,0};assert(p->trace(query).status()==SurfaceRayStatus::Invalid);
     query.toward={0,0,1,0};query.chart.w=actual.hit.x*.5f;

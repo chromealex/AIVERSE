@@ -2301,6 +2301,12 @@ bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& comma
     if(command.surfaceRay&&(!dev_||!it.model||!it.mat||
        command.surfaceRay!=macro::residentSurfaceRayBinding(*dev_,*it.model,*it.mat)||
        command.surfaceRaySource->key!=command.surfaceRay->specialization))return false;
+    if(command.surfaceRayIndexBound){
+        const auto& packet=it.gpuIndexed;
+        if(!canSubmitStrataGpuPacket(it,packet,1)||command.gpuArguments!=packet.commands||
+           command.gpuDrawCount!=packet.commandCapacity||command.gpuStride!=sizeof(gfx::DrawIndexedIndirectCommand)||
+           macroStrataRayBound(it,packet)!=command.surfaceRayIndexBound)return false;
+    }
     // Initial production binder is deliberately limited to exact built-in
     // rigid model PBR state. A missing ordinary blocker rejects the tile.
     return it.model&&it.mat&&it.prim&&it.rigid&&it.joints<0&&!it.baked&&it.morph<0&&
@@ -2355,7 +2361,8 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
     const uint32_t slot=command.sourceSlot;
     const std::shared_ptr<const macro::SurfaceRayShaderSource> source=base?
         std::shared_ptr<const macro::SurfaceRayShaderSource>{}:command.surfaceRaySource;
-    if(source&&!macroSurfaceRayBudget_.charge(raster.rasterWidth,raster.rasterHeight,command.cpu.indexCount))return false;
+    const uint32_t indices=command.surfaceRayIndexBound?command.surfaceRayIndexBound:command.cpu.indexCount;
+    if(source&&!macroSurfaceRayBudget_.charge(raster.rasterWidth,raster.rasterHeight,indices))return false;
     if(!drawModelBatch(&slot,1,1,false,false,false,&applied,&u,uint8_t(pass),mode,nullptr,source)||
        applied!=mode){currentPipe_={};lastItem_=nullptr;return false;}
     if(source)++macroSurfaceRayBudget_.stats.replayBinds;
@@ -2441,6 +2448,19 @@ bool Renderer3D::canSubmitStrataGpuPacket(const ModelItem& strataItem,
         std::memcmp(strataItem.world.m,
                     packet.selectedWorld.m,
                     sizeof(packet.selectedWorld.m))==0;
+}
+
+uint32_t Renderer3D::macroStrataRayBound(const ModelItem& item,const GpuIndexedSelectionPacket& packet)const{
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!dev_||!item.model||!packet.selector||!packet.metadata.valid()||!packet.valid())return 0;
+    const uint64_t first=uint64_t(item.model->gpuFirstIndex)+packet.sourceFirstIndex;
+    if(first>UINT32_MAX)return 0;
+    return packet.selector->boundedRasterIndices(*dev_,packet.commands,packet.metadata,
+        packet.commandCapacity,packet.sourcePrimitive,packet.instanceToken,uint32_t(first),
+        packet.sourceIndexCount,packet.sourceBaseVertex);
+#else
+    (void)item;(void)packet;return 0;
+#endif
 }
 
 // Separate opt-in for existing homogeneous GPU-authored ICB. Do not
@@ -3107,11 +3127,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                                 bool instancePalette,uint8_t* appliedMacro,
                                 const macro::TileModelUniforms* tileUniforms,uint8_t tilePass,int forcedMacroMode,
                                 uint8_t* appliedScreenDetail,
-                                std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay) {
+                                std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay,
+                                uint32_t selectedRayIndexBound,macro::SelectedOpaqueCommand* boundGraph) {
     if(appliedMacro)*appliedMacro=0;
     if(appliedScreenDetail)*appliedScreenDetail=macro::screenDetailAll;
     const bool nativeReceiver=tilePass==uint8_t(macro::TileModelPass::NativeReceiver);
     if(forcedSurfaceRay&&(!tilePass||nativeReceiver||submit||count!=1||forcedMacroMode!=3))return false;
+    if(boundGraph){boundGraph->surfaceRay.reset();boundGraph->surfaceRaySource.reset();boundGraph->surfaceRayIndexBound=0;}
+    if(selectedRayIndexBound&&(!boundGraph||tilePass||submit||count!=1||phase!=1||gpuInstances||instancePalette))return false;
     if(tilePass&&(!tileUniforms||submit||!count||(!nativeReceiver&&count!=1)||
        (nativeReceiver&&(count>macro::maxTemporalReceiverSources||
         (count>1&&count>instanceLimit_)))||phase!=1||
@@ -3192,12 +3215,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     std::shared_ptr<const macro::SurfaceRayBinding> surfaceRayBinding;
     std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRaySource;
     bool surfaceRayBound=false;
-    if(!tilePass&&submit&&count==1&&phase==1&&!gpuInstances&&!instancePalette&&
+    const bool strataGraphBind=boundGraph&&selectedRayIndexBound&&!submit&&
+        canSubmitStrataGpuPacket(it,it.gpuIndexed,1)&&macroStrataRayBound(it,it.gpuIndexed)==selectedRayIndexBound;
+    if(!tilePass&&(submit||strataGraphBind)&&count==1&&phase==1&&!gpuInstances&&!instancePalette&&
        macroSurfaceRayMainPass_&&geometryMainView_&&!auxiliaryModelPass_&&!modelSubmissionMainEncoded_&&
        ph.valid()&&analyticBatch&&macroDepthReady&&
        (macroApplied==3||(macroAutoDetail_&&macroApplied<2&&!(screenDetail&macro::screenDetailHeight)))&&
        it.model&&it.mat&&it.prim&&it.rigid&&
-       !it.gpuIndexed.valid()&&!it.gpuLodAvailable&&!it.displacedVertexSource&&
+       (strataGraphBind||!it.gpuIndexed.valid())&&!it.gpuLodAvailable&&!it.displacedVertexSource&&
        it.firstIndex==it.prim->firstIndex&&it.indexCount==it.prim->indexCount&&
        it.mat->macroSurfaceRay){
         surfaceRayBinding=macro::residentSurfaceRayBinding(*dev_,*it.model,*it.mat);
@@ -3210,10 +3235,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             const auto cameraView=cam_.view();
             const float3 toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
             const auto directHeight=macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat);
-            if((!std::isfinite(ppm)||ppm*surfaceRayBinding->program.minFeature()>=.5)&&
+            if(surfaceRayBinding->program.potentiallyVisible(ppm)&&
                directHeight.valid()&&macro::packHeightReliefGpu(it.mat->macro,toward,cam_.ortho,
                    clipDepthZeroToOne(),directParams)){
-                if(macroSurfaceRayBudget_.charge(macroSurfaceRayWidth_,macroSurfaceRayHeight_,it.indexCount)){
+                const uint32_t indices=strataGraphBind?selectedRayIndexBound:it.indexCount;
+                if(macroSurfaceRayBudget_.charge(macroSurfaceRayWidth_,macroSurfaceRayHeight_,indices)){
                     const auto previousError=modelError_;
                     if(!macroSurfaceRaySources_)macroSurfaceRaySources_=std::make_shared<macro::SurfaceRaySourceCache>();
                     auto source=macroSurfaceRaySources_->acquire(surfaceRayBinding->program);
@@ -3474,6 +3500,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                 for (double& v : sums) v = 0.0;
             }
         }
+        if(surfaceRayBound&&strataGraphBind){
+            boundGraph->surfaceRay=surfaceRayBinding;boundGraph->surfaceRaySource=surfaceRaySource;
+            boundGraph->surfaceRayIndexBound=selectedRayIndexBound;
+        }
         if(appliedMacro)*appliedMacro=macroApplied;
         return true; // Bind shared state for one indirect multi-draw.
     }
@@ -3492,6 +3522,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             currentPipe_={};lastItem_=nullptr;return false;
         }
         ++macroSurfaceRayBudget_.stats.directDraws;
+        if(it.model->hasPortableImageAlias())++macroSurfaceRayBudget_.stats.portableDraws;
     }else if (canonicalVulkan)
         dev_->drawIndexedCanonical(it.indexCount,
             it.firstIndex + it.model->gpuFirstIndex,
@@ -5561,14 +5592,18 @@ void Renderer3D::renderModels(int phase) {
             ++modelStats_.strataGpuCandidates;
             const bool eligible=canSubmitStrataGpuPacket(strataItem,packet,phase);
             uint8_t strataMacro=0;
-            if(eligible && drawModelBatch(&order_[i],1,phase,false,false,false,&strataMacro)){
+            macro::SelectedOpaqueCommand cmd;
+            const uint32_t graphBound=eligible&&macroSurfaceRayMainPass_&&strataItem.mat&&strataItem.mat->macroSurfaceRay?
+                macroStrataRayBound(strataItem,packet):0;
+            if(eligible && drawModelBatch(&order_[i],1,phase,false,false,false,&strataMacro,
+                    nullptr,0,-1,nullptr,{},graphBound,&cmd)){
                 if(dev_->drawIndexedIndirect(packet.commands,0,
                         packet.commandCapacity,
                         sizeof(gfx::DrawIndexedIndirectCommand))){
                     // GPU selected cluster count is unknown until completion;
                     // the source primitive bound is only a conservative demand.
+                    if(cmd.surfaceRay)++macroSurfaceRayBudget_.stats.strataGpuDraws;
                     if(macroSelectedCommands_.active()){
-                        macro::SelectedOpaqueCommand cmd;
                         cmd.kind=macro::SelectedOpaqueKind::StrataIndirect;cmd.pipeline=currentPipe_;
                         cmd.vertex=strataItem.vertexOverride.valid()?strataItem.vertexOverride:strataItem.model->vb;
                         cmd.index=strataItem.model->ib;cmd.gpuArguments=packet.commands;
@@ -5590,6 +5625,9 @@ void Renderer3D::renderModels(int phase) {
                     // completion. Do not claim a CPU triangle count here.
                     ++i;
                     continue; // exclusive: original Legacy draw skipped
+                }
+                if(cmd.surfaceRay){
+                    ++macroSurfaceRayBudget_.stats.drawFailures;currentPipe_={};lastItem_=nullptr;
                 }
             }
             ++modelStats_.strataGpuRejected;

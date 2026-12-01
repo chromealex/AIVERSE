@@ -1,5 +1,6 @@
 #include "StrataVulkanIndirectContract.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -95,6 +96,15 @@ bool prepareVulkanIndirectPrimitiveContract(
     safe.gpuFallbackFirstIndex=uint32_t(originalOffset);
     safe.gpuFallbackIndexCount=sourcePrimitive.indexCount;
     safe.gpuFallbackBaseVertex=int32_t(source.gpuBaseVertex);
+    // Opt-in source-specific aggregate GPU index bound, independent of
+    // the selected frontier. The compute traversal enforces it, including
+    // overlapping ranges or unexpected metadata; safety emits the original
+    // full primitive on violation. No GPU readback or per-frame tree walk.
+    safe.maxRasterIndexCount=0;
+    if(source.materials[stagedPrimitive.material].macroSurfaceRay){
+        const uint64_t bound=std::max<uint64_t>(sourcePrimitive.indexCount,stagedPrimitive.geometry.logicalIndexCount());
+        if(bound<=UINT32_MAX&&bound%3u==0)safe.maxRasterIndexCount=uint32_t(bound);
+    }
 
     VulkanIndirectContract contract{};
     contract.source=&source;

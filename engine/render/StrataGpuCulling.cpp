@@ -636,6 +636,9 @@ bool GpuClusterCulling::dispatch(gfx::Device& dev,
                       config.temporalNodeCount>262144 ||
                       !instances[0].enabled)) ||
         !dev.supportsCompute() || !gpuMetadataV2.valid() ||
+        (config.maxRasterIndexCount&&(!vulkan||frameSerial!=dev.frameSerial()||instances.size()!=1||!instances[0].enabled||
+            !config.gpuFallbackEnabled||config.maxRasterIndexCount%3u||
+            config.gpuFallbackIndexCount>config.maxRasterIndexCount)) ||
         (vulkan && (config.maxOutputClusters>2048 ||
                     config.baseVertex<0 ||
                     (config.gpuFallbackEnabled &&
@@ -707,6 +710,7 @@ bool GpuClusterCulling::dispatch(gfx::Device& dev,
     auto& pool = slots_[index];
     if (submission == pool.size()) pool.emplace_back();
     auto& slot = pool[submission];
+    slot.rasterBound=0; // publish only after the guarded dispatch is encoded
     const size_t inputBytes = instances.size() * sizeof(GpuSceneInstance);
     const size_t outputBytes =
         size_t(config.maxOutputClusters) * sizeof(GpuSelectedCluster);
@@ -822,6 +826,7 @@ bool GpuClusterCulling::dispatch(gfx::Device& dev,
     uniforms.temporalNodeCount=temporal?config.temporalNodeCount:0;
     uniforms.temporalHasPrevious=warmTemporal?1u:0u;
     uniforms.hysteresisFraction=temporal?config.hysteresisFraction:0.f;
+    uniforms.temporalReserved=config.maxRasterIndexCount;
     dev.setComputeUniforms(&uniforms, sizeof(uniforms));
     const bool encoded=trackedDispatch(uint32_t(instances.size()),temporalStats_.selectionDispatches);
     dev.endCompute();
@@ -900,12 +905,37 @@ bool GpuClusterCulling::dispatch(gfx::Device& dev,
         ++temporalStats_.submitted;
         if(!warmTemporal)++temporalStats_.coldStarts;
     }
+    if(config.maxRasterIndexCount){
+        slot.rasterDevice=&dev;slot.rasterMetadata=gpuMetadataV2;
+        slot.rasterBound=config.maxRasterIndexCount;slot.rasterCapacity=config.maxOutputClusters;
+        slot.rasterPrimitive=instances[0].primitiveIndex;slot.rasterToken=instances[0].instanceToken;
+        slot.rasterFallbackFirst=config.gpuFallbackFirstIndex;slot.rasterFallbackCount=config.gpuFallbackIndexCount;
+        slot.rasterBaseVertex=config.gpuFallbackBaseVertex;
+    }
     ++cursors_[index];
     ++temporalStats_.successfulDispatches;
     temporalStats_.peakSubmissionsPerFrameSlot=std::max(
         temporalStats_.peakSubmissionsPerFrameSlot,cursors_[index]);
     out = ready;
     return true;
+}
+
+uint32_t GpuClusterCulling::boundedRasterIndices(const gfx::Device& dev,gfx::BufferHandle commands,
+        gfx::BufferHandle metadata,uint32_t capacity,uint32_t primitive,uint32_t token,
+        uint32_t fallbackFirst,uint32_t fallbackCount,int32_t baseVertex)const noexcept{
+    const auto frame=dev.frameSerial();const auto index=frame%kFramesInFlight;
+    if(!frame||!dev.gpuHealthy()||epochs_[index]!=frame||!commands.valid()||!metadata.valid()||
+       dev.info().backend!=gfx::Backend::Vulkan)return 0;
+    const auto& pool=slots_[index];
+    for(size_t i=0;i<cursors_[index]&&i<pool.size();++i){
+        const auto& slot=pool[i];
+        if(slot.rasterBound&&slot.rasterDevice==&dev&&slot.indirect==commands&&
+           slot.rasterMetadata==metadata&&slot.rasterCapacity==capacity&&
+           slot.rasterPrimitive==primitive&&slot.rasterToken==token&&
+           slot.rasterFallbackFirst==fallbackFirst&&slot.rasterFallbackCount==fallbackCount&&
+           slot.rasterBaseVertex==baseVertex)return slot.rasterBound;
+    }
+    return 0;
 }
 
 void GpuClusterCulling::shutdown(gfx::Device& dev) {

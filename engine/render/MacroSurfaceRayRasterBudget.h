@@ -13,6 +13,7 @@ struct SurfaceRayRasterStats {
     uint64_t chargedSites=0;
     uint32_t attempts=0,budgetRejected=0,pipelineFallbacks=0,drawFailures=0;
     uint32_t directDraws=0,replayBinds=0; // encoded draw / checked replay bind, not GPU completion
+    uint32_t portableDraws=0,strataGpuDraws=0; // exact CPU alias / guarded GPU frontier submissions
 };
 class SurfaceRayRasterBudget {
 public:

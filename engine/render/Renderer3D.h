@@ -2098,6 +2098,7 @@ private:
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
+    uint32_t macroStrataRayBound(const ModelItem& item,const GpuIndexedSelectionPacket& packet)const;
     bool makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
             macro::TemporalReceiverSource& source,bool allowFrameLocal=false) const;
     // GPU ICB group index refers to the current frame's prepared token,
@@ -2120,7 +2121,8 @@ private:
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
                         const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1,
                         uint8_t* appliedScreenDetail=nullptr,
-                        std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay={});
+                        std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay={},
+                        uint32_t selectedRayIndexBound=0,macro::SelectedOpaqueCommand* boundGraph=nullptr);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
