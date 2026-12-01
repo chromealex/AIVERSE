@@ -81,7 +81,9 @@
     "    }\n" \
     "#endif\n" \
     "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
-    "#if defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
+    "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
+    "    if(!lumaTerrainPacketValid(nodes,p.control.x)){\n" \
+    "#elif defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
     "    if(p.control.x==0u||nodes[p.control.x].meta.x!=0x414c5232u){\n" \
     "#else\n" \
     "    if(p.control.x==0u||nodes[p.control.x].meta.x!=0x414c5048u){\n" \
@@ -247,3 +249,11 @@
 #define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS \
     "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
     AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
+
+// Distinct staged ALR3 Metal PBR consumers; no current host admits them.
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF \
+    "\n#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF

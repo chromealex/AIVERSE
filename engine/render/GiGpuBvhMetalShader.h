@@ -3,6 +3,7 @@
 // in both compute shaders; do NOT maintain two independent intersection copies.
 #pragma once
 #include "GiGpuBvhMetalReliefShader.h"
+#include "GiGpuBvhMetalTerrainShader.h"
 #define AIVERSE_MSL_GI_BVH_RAYQUERY \
     "\n" \
     "struct Tri {\n" \
@@ -124,6 +125,7 @@
     "    return corrected>0.001f&&corrected<=baseHit?corrected:baseHit;\n" \
     "}\n" \
     AIVERSE_MSL_GI_BVH_RELIEF \
+    AIVERSE_MSL_GI_BVH_TERRAIN \
     "static bool alphaAccept(device const Node* nodes,uint nodeCount,uint triangle,float u,float v,float hit,float limit,float2 cone,\n" \
     "                      float3 e1,float3 e2,float3 direction) {\n" \
     "    uint4 header=nodes[nodeCount].meta;\n" \
@@ -131,6 +133,9 @@
     "    uint at=triangle*12u;\n" \
     "    uint image=alphaWord(nodes,nodeCount,at);\n" \
     "    if(image==0xffffffffu||image==0xfffffffeu)return true;\n" \
+    "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
+    "    if(image==0xfffffffcu)return true;\n" \
+    "#endif\n" \
     "#if defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
     "    if(image==0xfffffffdu)return true;\n" \
     "#endif\n" \
@@ -184,6 +189,9 @@
     "                    ) {\n" \
     "    Hit hit{limit,float3(0.0),float3(0.0)};\n" \
     "    if(nodeCount==0u)return hit;\n" \
+    "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
+    "    if(!lumaTerrainPacketValid(nodes,nodeCount))return hit;\n" \
+    "#endif\n" \
     "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
     "    const float padding=nodes[nodeCount].lo.x;\n" \
     "#else\n" \
@@ -216,6 +224,11 @@
     "                if(d>0.001f && d<hit.distance+padding) {\n" \
     "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
     "                    if(!alphaAccept(nodes,nodeCount,j,u,v,d,limit,cone,e1,e2,direction))continue;\n" \
+    "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
+    "                    if(alphaWord(nodes,nodeCount,j*12u)==0xfffffffcu)\n" \
+    "                        d=lumaTerrainDistance(nodes,nodeCount,j,u,v,d,limit,cone,t.a.xyz,e1,e2,direction);\n" \
+    "                    else\n" \
+    "#endif\n" \
     "#if defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
     "                    if(alphaWord(nodes,nodeCount,j*12u)==0xfffffffdu)\n" \
     "                        d=lumaReliefDistance(nodes,nodeCount,j,u,v,d,limit,cone,e1,e2,direction);\n" \

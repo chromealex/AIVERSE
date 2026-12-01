@@ -190,7 +190,11 @@
     "static float lumaReliefDistance(device const Node* nodes,uint nodeCount,uint triangle,\n" \
     "        float u,float v,float baseHit,float limit,float2 cone,float3 e1,float3 e2,float3 direction){\n" \
     "    uint4 header=nodes[nodeCount].meta;\n" \
+    "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
+    "    if(header.x!=0x414c5233u||triangle>=header.y)return baseHit;\n" \
+    "#else\n" \
     "    if(header.x!=0x414c5232u||triangle>=header.y)return baseHit;\n" \
+    "#endif\n" \
     "    uint at=triangle*12u;\n" \
     "    if(!lumaReliefRange(at,12u,header.w)||alphaWord(nodes,nodeCount,at)!=0xfffffffdu)return baseHit;\n" \
     "    LumaReliefDesc d;\n" \

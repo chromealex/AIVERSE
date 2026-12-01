@@ -6,49 +6,25 @@
 #pragma once
 #include "TerrainControlMacroRayVisibility.h"
 #include "LumaGpuReliefPacket.h"
+#include "LumaTerrainReliefWire.h"
 #include <algorithm>
 #include <bit>
 #include <cstring>
 
 namespace aiverse::render {
-class LumaGpuTerrainReliefPacket final {
+class LumaGpuTerrainReliefPacket final : public LumaTerrainReliefWire {
 public:
     LumaGpuTerrainReliefPacket(LumaGpuTerrainReliefPacket&&)=default;
     LumaGpuTerrainReliefPacket& operator=(LumaGpuTerrainReliefPacket&&)=default;
     LumaGpuTerrainReliefPacket(const LumaGpuTerrainReliefPacket&)=delete;
     LumaGpuTerrainReliefPacket& operator=(const LumaGpuTerrainReliefPacket&)=delete;
 
-    static constexpr uint32_t kMagic=0x414c5233u; // ALR3, never ALR2 or ALPH
-    static constexpr uint32_t kTerrainTag=0xfffffffcu; // not a public GiCpuAlphaTriangle tag
-    static constexpr uint32_t kSchema=1u;
     static constexpr size_t kMaxImageBytes=LumaGpuAlphaPacket::kMaxAlphaBytes;
     // Keep the existing native physical storage ceiling. Control/phase/
     // descriptors also consume that ceiling: a large atlas can reduce
     // available texture bytes even when the image-only budget fits.
     static constexpr size_t kMaxPhysicalNodes=LumaGpuAlphaPacket::kMaxPhysicalNodes;
-    static constexpr size_t kTriangleWords=12;
-    static constexpr size_t kHeaderWords=24,kSlotWords=28,kPhaseWords=8,kMipWords=4;
-    static constexpr size_t kSlotCount=32,kPhaseCount=kSlotCount*16u*8u;
-    enum HeaderWord:size_t {
-        Version=0,ControlOffset,ControlCount,ControlSide,ControlX,ControlZ,SpacingCm,
-        OriginCellX,OriginCellZ,OriginPhaseXcm,OriginPhaseZcm,OutsideWord,UsedMask,
-        BlendStrength,DetailCap,SlotsOffset,SlotsCount,SlotsStride,
-        PhasesOffset,PhasesCount,PhasesStride,HeaderFlags,TerrainPadding,HeaderReserved
-    };
-    enum SlotWord:size_t {
-        SlotFlags=0,SlotWidth,SlotHeight,SlotHeightOffset,SlotHeightBytes,SlotTileU,SlotTileV,
-        SlotBound,SlotSlopeU,SlotSlopeV,SlotSeed,SlotCell,SlotMinDiameter,SlotMaxDiameter,
-        SlotGrainHeight,SlotAspect,SlotDensity,SlotCellX,SlotCellZ,SlotPhaseX,SlotPhaseZ,
-        SlotMipOffset,SlotMipCount,SlotDetail,SlotRepeatCm,SlotReserved0,SlotReserved1,SlotReserved2
-    };
-    enum PhaseWord:size_t {RowXX=0,RowXZ,RowZX,RowZZ,PhaseX,PhaseZ,PatchX,PatchZ};
-    enum MipWord:size_t {MipWidth=0,MipHeight,MipDataOffset,MipByteCount};
-    enum:uint32_t {
-        DirectContrast=1u,
-        HasHeight=1u,HasGrain=2u,Composite=4u,HasContrast=8u,AuthoredHeight=16u
-    };
-    static_assert(HeaderReserved+1==kHeaderWords&&SlotReserved2+1==kSlotWords&&
-                  PatchZ+1==kPhaseWords&&MipByteCount+1==kMipWords);
+
 
     // Nonterrain prefix = exact surviving scene order after canonical mask
     // filtering (including explicitly certified opaque owner additions).

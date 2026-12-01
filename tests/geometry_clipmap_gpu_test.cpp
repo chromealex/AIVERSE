@@ -2176,7 +2176,7 @@ void testTerrainMacroRayVisibility(){
                                   size_t(-material->uniforms.control[0]);
         require(word(word(H+Packet::ControlOffset)+controlIndex)==control.wordAt({0,0}),
                 "logical control words preserve rotation scale and categorical blend");
-        const auto S=word(H+Packet::SlotsOffset),A=S+Packet::kSlotWords,B=S+2u*Packet::kSlotWords;
+        const size_t S=word(H+Packet::SlotsOffset),A=S+Packet::kSlotWords,B=S+2u*Packet::kSlotWords;
         require(word(S+Packet::SlotFlags)==(Packet::HasHeight|(cap==3?Packet::HasGrain|Packet::Composite:0u)|
                     (retainContrast&&strength>0?Packet::HasContrast:0u))&&
                 word(A+Packet::SlotFlags)==(Packet::HasHeight|Packet::AuthoredHeight|

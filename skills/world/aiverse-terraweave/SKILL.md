@@ -2648,3 +2648,10 @@ Retain actual signed RG16 bytes at asset publication, use the same immutable dir
 Stage 6c7k12h2: staged ALR3 terrain MACRO2/MACRO3 wire packet preserving ALPH/ALR2 ModelDraw rows, exact selected terrain source order, control/phase tables, logical RG16, normalized contrast mips and split grain keys; sorted/fixed candidate only, no native terrain upload or shader admission yet.
 
 Keep ALR3 separate from existing ALPH/ALR2 uploaders until matching Metal/Vulkan consumers exist. Reuse the canonical selected terrain source permutation; validate exact surviving scene prefix and tag only terrain rows. Preserve compact original RG16, direct contrast mips and exact phase/split grain keys; charge shared image and physical node budgets including metadata. Fixed suffix remains opaque. Native packet admission, fallback terrain and displaced receiver parity pending. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12h3 — Metal ALR3 terrain ray consumer
+
+Stage 6c7k12h3: staged Metal ALR3 terrain MACRO2/MACRO3 ray consumer, shared ALR2 height and bounded interval solver, direct contrast/detile and world-split anchored grain union; separate PBR/status permutations and native ray fixture, no live uploader admission.
+
+Use the separate ALR3 Metal variant, not ALPH/ALR2; preserve the same bounded height/search kernels, control/detile/contrast sampling and split world grain hash. Keep the existing logical node count and status gate; no new GPU resources. Invalid/unsupported terrain retains base, incomplete grain retains complete substrate. Native ray fixture authored, not executed. Vulkan and live checked publication pending; build/CTest/catalog/native GPU NOT RUN.

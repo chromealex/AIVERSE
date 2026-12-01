@@ -9,6 +9,7 @@
 #if defined(AIVERSE_MACRO_TEST_METAL)
 #include "engine/render/GiGpuBvhMetalShader.h"
 #include "engine/render/LumaWeavePbrMetalShader.h"
+#include "tests/render/macro_terrain_ray_fixture.h"
 #elif defined(AIVERSE_MACRO_TEST_VULKAN)
 #include "engine/render/LumaWeaveVulkanShaders.h"
 #endif
@@ -517,6 +518,71 @@ void main(){
     assert(statusPbr.valid());dev.destroyCompute(statusPbr);
     std::puts("[macro-gpu] ALR2 continuous/composite native ray fixture PASS");
 }
+#if defined(AIVERSE_MACRO_TEST_METAL)
+void runTerrainReliefRayBatch(gfx::Device& dev){
+    const char* source=
+        "#include <metal_stdlib>\nusing namespace metal;\n"
+        "#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
+        "#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n"
+        AIVERSE_MSL_GI_BVH_RAYQUERY
+        R"MSL(
+kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[buffer(0)]],
+    device const Node* nodes [[buffer(1)]],device const float4* queries [[buffer(2)]],
+    device float* result [[buffer(3)]]) {
+    if(i>=11u)return;
+    float4 a=queries[i*2u],b=queries[i*2u+1u];
+    result[i]=traceBvh(a.xyz,b.xyz,a.w,tris,nodes,1u,float2(b.w)).distance;
+}
+)MSL";
+    const auto compute=dev.createCompute({source,nullptr,"MACRO ALR3 Metal terrain ray acceptance"});
+    if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR3 compile: %s\n",dev.lastError().c_str());
+    assert(compute.valid());
+    const auto allocate=[&](size_t size,const void* bytes){
+        gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.size=size;b.data=bytes;
+        return dev.createBuffer(b);
+    };
+    using Variant=aiverse::render::test::TerrainRayFixtureVariant;
+    for(auto variant:{Variant::Contrast,Variant::PaintOnly,Variant::MissingContrast,Variant::BadHeightOffset,Variant::BadMagic}){
+        auto fixture=aiverse::render::test::makeTerrainRayFixture(variant);
+        assert(fixture.expected.size()==11u&&fixture.queries.size()==22u);
+        const auto tri=allocate(fixture.triangles.size()*sizeof(GiGpuBvhTri),fixture.triangles.data());
+        const auto node=allocate(fixture.nodes.size()*sizeof(GiGpuBvhNode),fixture.nodes.data());
+        const auto input=allocate(fixture.queries.size()*sizeof(float4),fixture.queries.data());
+        const auto output=allocate(fixture.expected.size()*sizeof(float),nullptr);
+        assert(tri.valid()&&node.valid()&&input.valid()&&output.valid());
+        bool ready=false;std::vector<uint8_t> result;
+        dev.beginFrame(16,16);
+        assert(dev.beginCompute(compute));
+        dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
+        dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
+        dev.dispatch(uint32_t(fixture.expected.size()));assert(dev.computeDispatchSucceeded());dev.endCompute();
+        assert(readFixtureBuffer(dev,output,fixture.expected.size()*sizeof(float),result,ready));
+        dev.endFrame();
+        for(unsigned frame=0;frame<120&&!ready;++frame){
+            dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        assert(ready&&result.size()==fixture.expected.size()*sizeof(float)&&dev.gpuHealthy());
+        for(size_t i=0;i<fixture.expected.size();++i){
+            float actual=0;std::memcpy(&actual,result.data()+i*sizeof(float),sizeof actual);
+            // The complete bounded interval path deliberately accepts a
+            // witness within its conservative root envelope, not exact root.
+            const float tolerance=i==6?.0003f:.00002f;
+            if(!std::isfinite(actual)||std::abs(actual-fixture.expected[i])>tolerance)
+                std::fprintf(stderr,"[macro-gpu] ALR3 variant %u query %zu: %.9g != %.9g\n",
+                    unsigned(variant),i,double(actual),double(fixture.expected[i]));
+            assert(std::isfinite(actual)&&std::abs(actual-fixture.expected[i])<=tolerance);
+        }
+        assert(dev.waitForResourceIdle());
+        for(auto h:{tri,node,input,output})dev.destroyBuffer(h);
+    }
+    dev.destroyCompute(compute);
+    const auto pbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF,nullptr,"MACRO ALR3 PBR compile"});
+    assert(pbr.valid());dev.destroyCompute(pbr);
+    const auto status=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS,nullptr,"MACRO ALR3 status PBR compile"});
+    assert(status.valid());dev.destroyCompute(status);
+    std::puts("[macro-gpu] Metal ALR3 MACRO2/MACRO3 terrain mixed ray fixture PASS");
+}
+#endif
 } // namespace
 
 int main(){
@@ -538,6 +604,9 @@ int main(){
     std::printf("[macro-gpu] device: %s\n",dev->info().name.c_str());
     RenderDeviceLifetime life(*dev);
     runReliefRayBatch(*dev);
+#if defined(AIVERSE_MACRO_TEST_METAL)
+    runTerrainReliefRayBatch(*dev);
+#endif
     GpuScreenEvaluator evaluator;
     if(!evaluator.init(*dev,life.lease())){
         std::fprintf(stderr,"[macro-gpu] native shader compilation failed: %s\n",dev->lastError().c_str());
