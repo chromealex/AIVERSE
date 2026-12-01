@@ -4,7 +4,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 MODE="${1:-review}"
-case "$MODE" in assets|review|tour|stills|all) ;; *) echo "usage: bash $0 [assets|review|tour|stills|all]"; exit 2;; esac
+case "$MODE" in assets|review|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|tour|stills|shadows|all]"; exit 2;; esac
 K=""
 for v in "/Volumes/KINGSTON" "/Volumes/KINGSTON 1"; do
   if [ -d "$v" ] && [ -w "$v" ]; then K="$v"; break; fi
@@ -55,6 +55,21 @@ if [ "$MODE" = stills ] || [ "$MODE" = all ]; then
     done
   done
   "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --captures "$CAP"
+fi
+if [ "$MODE" = shadows ] || [ "$MODE" = all ]; then
+  SHADOW_CAP="$OUT/shadow-captures"
+  mkdir -p "$SHADOW_CAP"
+  for ((i=0;i<2;i++)); do
+    for m in 1 0; do
+      stem="$SHADOW_CAP/$(printf '%02d' "$i")-$m"
+      echo "--- shadow camera $i sampling=$m"
+      AIVERSE_SHADOW_SAMPLE="$m" "$BIN" --scene "$SCENE/scene-shadows.json" --profile hdr \
+        --camera "$i" --warmup 60 --samples 30 --freeze-time 0 \
+        --output "$stem.json" --capture "$stem.ppm"
+      sips -s format png "$stem.ppm" --out "$stem.png" >/dev/null
+    done
+  done
+  "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --shadow-captures "$SHADOW_CAP"
 fi
 if [ "$MODE" = tour ]; then
   "$BIN" --scene "$SCENE/scene.json" --profile hdr --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$OUT/tour.json"
