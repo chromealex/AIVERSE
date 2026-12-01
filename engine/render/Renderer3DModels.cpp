@@ -2665,7 +2665,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         // Match the exact active shader permutation, including fallback.
         // Never overwrite the MACRO U6/tex13 binding on a native hit route.
         const bool macroGi=macroApplied!=0;
-        const bool macroWind=macroGi&&activeGraph==wind::windRigGraph();
+        const bool macroWind=macroGi&&activeGraph==wind::windRigGraph().get();
         dev_->setUniforms((drawVt||macroGi)?7:6,dynamicGiUniforms_.data(),dynamicGiUniforms_.size()*sizeof(float));
         dev_->setTexture(macroGi?(macroWind?16:14):sampling.dynamicGiSlot,dynamicGiAtlas_);
     }
@@ -2733,7 +2733,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         }
         dev_->setUniforms(2, &mu, subsurfaceRows ? sizeof(ModelSubsurfaceUniforms) : sizeof(ModelMaterialUniforms));
     }
-    const bool windGraph=activeGraph==wind::windRigGraph();
+    const bool windGraph=activeGraph==wind::windRigGraph().get();
     if (materialStateChanged || newModel || windGraph) {
         const int graphTextureSlot=windGraph&&macroApplied?14:sampling.graphSlot;
         auto tex = [&](int Material::* slot,gfx::TextureHandle def){
