@@ -49,7 +49,8 @@ inline NativeTerrainPublishResult publishNativeTerraWeaveFrame(
         const TerrainMutationCoordinator::ColliderIdForCell& ids,
         std::string* navError=nullptr,
         size_t terrainUploadBudget=2u,bool forceRehydrate=false,
-        SnowTerrainBinding* snow=nullptr,SnowTerrainBinding::Exclusive snowExclusive={}) {
+        SnowTerrainBinding* snow=nullptr,SnowTerrainBinding::Exclusive snowExclusive={},
+        const TerrainMutationCoordinator::MaterialForCell& terrainMaterials={}) {
     if(!ids)throw std::invalid_argument(
         "TerraWeave native host needs collision ID owner");
 
@@ -78,7 +79,7 @@ inline NativeTerrainPublishResult publishNativeTerraWeaveFrame(
         throw std::logic_error("TerraWeave active snow height layer requires its binding");
 
     status.terrainUploads=terrain.publishVisible(
-        device,spatial,pinnedCells,terrainUploadBudget,ids);
+        device,spatial,pinnedCells,terrainUploadBudget,ids,terrainMaterials);
     status.remainingTiles=terrain.pendingTiles();
     status.groundReady=binding.groundReady()&&(!snow||snow->ready(terrain));
     status.forestReady=binding.publishScene(worldScene);
@@ -114,7 +115,8 @@ inline NativeTerrainPublishResult publishNativeTerraWeaveFrameAuto(
         TerraStreamingPlan* planOut=nullptr,
         std::string* navError=nullptr,
         size_t terrainUploadBudget=2u,bool forceRehydrate=false,
-        SnowTerrainBinding* snow=nullptr,SnowTerrainBinding::Exclusive snowExclusive={}) {
+        SnowTerrainBinding* snow=nullptr,SnowTerrainBinding::Exclusive snowExclusive={},
+        const TerrainMutationCoordinator::MaterialForCell& terrainMaterials={}) {
     if(observers.empty())
         throw std::invalid_argument("TerraWeave automatic streaming needs an observer");
     if(int64_t(planner.settings().tileSizeCm)!=
@@ -123,7 +125,7 @@ inline NativeTerrainPublishResult publishNativeTerraWeaveFrameAuto(
     TerraStreamingPlan plan=planner.update(observers);
     auto status=publishNativeTerraWeaveFrame(ecs,binding,terrain,worldScene,
         device,spatial,navmesh,navSource,plan.pinnedCells,plan.grassArea,ids,
-        navError,terrainUploadBudget,forceRehydrate,snow,std::move(snowExclusive));
+        navError,terrainUploadBudget,forceRehydrate,snow,std::move(snowExclusive),terrainMaterials);
     if(planOut)*planOut=std::move(plan);
     return status;
 }
