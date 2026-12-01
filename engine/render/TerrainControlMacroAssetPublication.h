@@ -139,6 +139,11 @@ inline TerrainMacroAssetLease publishTerrainMacroAssets(gfx::Device& d,
     auto material=std::make_shared<TerrainControlPbrAssets>(*plan->base);
     material->macroPalette=plan->macroPalette;
     material->macroRelief.reset();
+    // Material policy is generation-stable: a deferred optional relief
+    // allocation must not change the PBR height source on a later retry.
+    // Never invent a normalized sampler or residency certificate.
+    if(plan->stableHeightBlend&&terrainControlMacroBlendExtent(*material,resources)>0.f)
+        material->macroStableDirectHeightMask|=plan->reliefMask;
     if(plan->upload){
         next.status=TerrainMacroAssetStatus::ReliefDeferred;
         if(pool){
