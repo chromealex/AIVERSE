@@ -67,6 +67,74 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
     vec3 delta = clamp(sum * (detail.x / detail.w),vec3(-1.0),vec3(1.0));
     return base + min(base,vec3(1.0)-base)*delta;
 }
+
+ // Optical detail is independent of albedo. Both optical bytes are zero for
+ // every old material; a uniform early-out skips the noise in that case.
+vec2 macroMicrofacetField(vec2 uv,vec2 du,vec2 dv,vec4 metric,uvec4 keys){
+    uint strength=(keys.y>>16u)&255u,aniso=(keys.y>>24u)&255u;
+    if((strength|aniso)==0u||keys.z==0u||!macroFinite2(uv)||!macroFinite2(du)||
+       !macroFinite2(dv)||!(metric.z>0.0))return vec2(0.0);
+    vec2 p=uv*metric.xy;
+    float fp=max(max(length(du*metric.xy),length(dv*metric.xy)),
+        max(abs(p.x),abs(p.y))*0.0000002384185791015625);
+    float ratio=fp/metric.z;
+    if(!(!isnan(ratio)&&!isinf(ratio))||ratio>=0.5)return vec2(0.0);
+    uint pattern=(keys.y>>8u)&255u;
+    if(pattern==1u)p.x*=0.125;
+    else if(pattern==2u)p.y*=0.125;
+    else if(pattern==3u)p.x*=0.03125;
+    else if(pattern==4u)p.y*=0.03125;
+    vec2 lattice=p/metric.z;
+    if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0)return vec2(0.0);
+    float fade=1.0-smoothstep(0.125,0.5,ratio);
+    float anisoWeight=float(aniso)*(1.0/255.0)*fade;
+    if(strength==0u)return vec2(0.0,anisoWeight);
+    vec2 floorCell=floor(lattice),t=lattice-floorCell;
+    t=t*t*(3.0-2.0*t);
+    float n=macroNoise(macroMix32(keys.x^0x6d666163u),ivec2(floorCell),t,0u);
+    return vec2(float(strength)*(1.0/255.0)*fade*n,anisoWeight);
+}
+float macroRefineRoughness(float rough,float delta){
+    if(delta==0.0)return rough;
+    float headroom=min(rough-0.045,1.0-rough);
+    return clamp(rough+headroom*clamp(delta,-1.0,1.0),0.045,1.0);
+}
+// Reconstruct the axis of the TRANSFORMED chart from source derivatives.
+// Project onto the final normal, including normal maps and analytic hits.
+// Axis sign is immaterial for the squared anisotropic GGX terms.
+float macroMicrofacetDirect(float legacyD,float legacyVis,float rough,float strength,
+        vec3 n,vec3 H,vec3 L,vec3 V,vec3 dpdx,vec3 dpdy,
+        vec2 dudx,vec2 dudy,uvec4 keys){
+    float legacy=legacyD*legacyVis;
+    if(!(strength>0.0)||!macroFinite3(n)||!macroFinite3(H)||!macroFinite3(L)||
+       !macroFinite3(V)||!macroFinite3(dpdx)||!macroFinite3(dpdy)||
+       !macroFinite2(dudx)||!macroFinite2(dudy))return legacy;
+    float jac=dudx.x*dudy.y-dudx.y*dudy.x;
+    float scale=max(length(dudx)*length(dudy),1e-30);
+    if(!(!isnan(jac)&&!isinf(jac))||abs(jac)<=scale*1e-4)return legacy;
+    uint pattern=(keys.y>>8u)&255u;
+    vec3 tangent=(pattern==2u||pattern==4u)?
+        (dpdy*dudx.x-dpdx*dudy.x)/jac:(dpdx*dudy.y-dpdy*dudx.y)/jac;
+    if(!macroFinite3(tangent))return legacy;
+    tangent-=n*dot(n,tangent);
+    float len2=dot(tangent,tangent);
+    if(!(!isnan(len2)&&!isinf(len2))||len2<=1e-12)return legacy;
+    vec3 T=tangent/sqrt(len2),B=cross(n,T);
+    vec3 h=vec3(dot(H,T),dot(H,B),dot(H,n));
+    vec3 l=vec3(dot(L,T),dot(L,B),dot(L,n));
+    vec3 v=vec3(dot(V,T),dot(V,B),dot(V,n));
+    if(!(h.z>0.0&&l.z>0.0&&v.z>0.0))return legacy;
+    float a=rough*rough,aspect=sqrt(max(0.1,1.0-0.9*strength));
+    float au=max(0.045*0.045,a*aspect),av=min(1.0,a/aspect);
+    vec3 scaledH=vec3(h.x/au,h.y/av,h.z);
+    float d=dot(scaledH,scaledH);
+    float D=1.0/(3.14159265*au*av*d*d);
+    float vis=0.5/max(l.z*length(vec3(v.xy*vec2(au,av),v.z))+
+        v.z*length(vec3(l.xy*vec2(au,av),l.z)),1e-7);
+    // Smooth identity to the engine's original Schlick masking at zero.
+    float result=D*mix(legacyVis,vis,strength);
+    return (!isnan(result)&&!isinf(result))&&result>=0.0?result:legacy;
+}
 )GLSL";
 inline constexpr const char* kAppearanceMsl=R"MSL(
 struct MacroAppearanceU { float4 metric,detail; uint4 keys; };
@@ -129,6 +197,74 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
     float3 delta = clamp(sum * (detail.x / detail.w),float3(-1.0f),float3(1.0f));
     return base + min(base,float3(1.0f)-base)*delta;
 }
+
+ // Optical detail is independent of albedo. Both optical bytes are zero for
+ // every old material; a uniform early-out skips the noise in that case.
+float2 macroMicrofacetField(float2 uv,float2 du,float2 dv,float4 metric,uint4 keys){
+    uint strength=(keys.y>>16u)&255u,aniso=(keys.y>>24u)&255u;
+    if((strength|aniso)==0u||keys.z==0u||!macroFinite2(uv)||!macroFinite2(du)||
+       !macroFinite2(dv)||!(metric.z>0.0f))return float2(0.0f);
+    float2 p=uv*metric.xy;
+    float fp=max(max(length(du*metric.xy),length(dv*metric.xy)),
+        max(abs(p.x),abs(p.y))*0.0000002384185791015625f);
+    float ratio=fp/metric.z;
+    if(!isfinite(ratio)||ratio>=0.5f)return float2(0.0f);
+    uint pattern=(keys.y>>8u)&255u;
+    if(pattern==1u)p.x*=0.125f;
+    else if(pattern==2u)p.y*=0.125f;
+    else if(pattern==3u)p.x*=0.03125f;
+    else if(pattern==4u)p.y*=0.03125f;
+    float2 lattice=p/metric.z;
+    if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0f)return float2(0.0f);
+    float fade=1.0f-smoothstep(0.125f,0.5f,ratio);
+    float anisoWeight=float(aniso)*(1.0f/255.0f)*fade;
+    if(strength==0u)return float2(0.0f,anisoWeight);
+    float2 floorCell=floor(lattice),t=lattice-floorCell;
+    t=t*t*(3.0f-2.0f*t);
+    float n=macroNoise(macroMix32(keys.x^0x6d666163u),int2(floorCell),t,0u);
+    return float2(float(strength)*(1.0f/255.0f)*fade*n,anisoWeight);
+}
+float macroRefineRoughness(float rough,float delta){
+    if(delta==0.0f)return rough;
+    float headroom=min(rough-0.045f,1.0f-rough);
+    return clamp(rough+headroom*clamp(delta,-1.0f,1.0f),0.045f,1.0f);
+}
+// Reconstruct the axis of the TRANSFORMED chart from source derivatives.
+// Project onto the final normal, including normal maps and analytic hits.
+// Axis sign is immaterial for the squared anisotropic GGX terms.
+float macroMicrofacetDirect(float legacyD,float legacyVis,float rough,float strength,
+        float3 n,float3 H,float3 L,float3 V,float3 dpdx,float3 dpdy,
+        float2 dudx,float2 dudy,uint4 keys){
+    float legacy=legacyD*legacyVis;
+    if(!(strength>0.0f)||!macroFinite3(n)||!macroFinite3(H)||!macroFinite3(L)||
+       !macroFinite3(V)||!macroFinite3(dpdx)||!macroFinite3(dpdy)||
+       !macroFinite2(dudx)||!macroFinite2(dudy))return legacy;
+    float jac=dudx.x*dudy.y-dudx.y*dudy.x;
+    float scale=max(length(dudx)*length(dudy),1e-30f);
+    if(!isfinite(jac)||abs(jac)<=scale*1e-4f)return legacy;
+    uint pattern=(keys.y>>8u)&255u;
+    float3 tangent=(pattern==2u||pattern==4u)?
+        (dpdy*dudx.x-dpdx*dudy.x)/jac:(dpdx*dudy.y-dpdy*dudx.y)/jac;
+    if(!macroFinite3(tangent))return legacy;
+    tangent-=n*dot(n,tangent);
+    float len2=dot(tangent,tangent);
+    if(!isfinite(len2)||len2<=1e-12f)return legacy;
+    float3 T=tangent/sqrt(len2),B=cross(n,T);
+    float3 h=float3(dot(H,T),dot(H,B),dot(H,n));
+    float3 l=float3(dot(L,T),dot(L,B),dot(L,n));
+    float3 v=float3(dot(V,T),dot(V,B),dot(V,n));
+    if(!(h.z>0.0f&&l.z>0.0f&&v.z>0.0f))return legacy;
+    float a=rough*rough,aspect=sqrt(max(0.1f,1.0f-0.9f*strength));
+    float au=max(0.045f*0.045f,a*aspect),av=min(1.0f,a/aspect);
+    float3 scaledH=float3(h.x/au,h.y/av,h.z);
+    float d=dot(scaledH,scaledH);
+    float D=1.0f/(3.14159265f*au*av*d*d);
+    float vis=0.5f/max(l.z*length(float3(v.xy*float2(au,av),v.z))+
+        v.z*length(float3(l.xy*float2(au,av),l.z)),1e-7f);
+    // Smooth identity to the engine's original Schlick masking at zero.
+    float result=D*mix(legacyVis,vis,strength);
+    return isfinite(result)&&result>=0.0f?result:legacy;
+}
 )MSL";
 
 inline bool replaceAppearanceAnchor(std::string& text,std::string_view anchor,
@@ -155,6 +291,20 @@ inline bool injectAppearanceShaders(std::string& fs,std::string& msl) {
        !replaceAppearanceAnchor(m,"    // SG_COLOR\n",
            "    // SG_COLOR\n    base.rgb = macroRefineAlbedo(base.rgb,in.uv,dfdx(in.uv),dfdy(in.uv),macroAppearance.metric,macroAppearance.detail,macroAppearance.keys);\n"))
         return false;
+    // Source derivatives precede analytic ray substitution. Optical fields
+    // are injected atomically alongside the existing appearance shader.
+    if(!replaceAppearanceAnchor(g,"    vec2 opticalUv = v_uv;",
+           "    vec2 macroFacetUvDx=dFdx(v_uv),macroFacetUvDy=dFdy(v_uv);\n    vec3 macroFacetPosDx=dFdx(v_wpos),macroFacetPosDy=dFdy(v_wpos);\n    vec2 opticalUv = v_uv;")||
+       !replaceAppearanceAnchor(g,"    rough = clamp(rough, 0.045, 1.0);",
+           "    rough = clamp(rough, 0.045, 1.0);\n    vec2 macroFacet=macroMicrofacetField(v_uv,macroFacetUvDx,macroFacetUvDy,macro_metric,macro_keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);")||
+       !replaceAppearanceAnchor(g,"    vec3 spec = D * vis * F * ndl * 3.14159265;",
+           "    vec3 spec = D * vis * F * ndl * 3.14159265;\n    if(macroFacet.y>0.0)\n        spec=macroMicrofacetDirect(D,vis,rough,macroFacet.y,n,H,L,V,\n            macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,macro_keys)*F*ndl*3.14159265;")||
+       !replaceAppearanceAnchor(m,"    float2 opticalUv = in.uv;",
+           "    float2 macroFacetUvDx=dfdx(in.uv),macroFacetUvDy=dfdy(in.uv);\n    float3 macroFacetPosDx=dfdx(in.wpos),macroFacetPosDy=dfdy(in.wpos);\n    float2 opticalUv = in.uv;")||
+       !replaceAppearanceAnchor(m,"    rough = clamp(rough, 0.045, 1.0);",
+           "    rough = clamp(rough, 0.045, 1.0);\n    float2 macroFacet=macroMicrofacetField(in.uv,macroFacetUvDx,macroFacetUvDy,macroAppearance.metric,macroAppearance.keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);")||
+       !replaceAppearanceAnchor(m,"    float3 spec = D * vis * F * ndl * 3.14159265;",
+           "    float3 spec = D * vis * F * ndl * 3.14159265;\n    if(macroFacet.y>0.0f)\n        spec=macroMicrofacetDirect(D,vis,rough,macroFacet.y,n,H,L,V,\n            macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,macroAppearance.keys)*F*ndl*3.14159265f;"))return false;
     fs.swap(g);msl.swap(m);return true;
 }
 

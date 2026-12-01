@@ -1190,7 +1190,11 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     // Preserve the base chart derivatives, widened by the analytical hit
     // footprint, for every existing PBR material lookup. Atomic injection:
     // if the renderer changes an anchor, keep the original fallback route.
-    if(!replaceAppearanceAnchor(g,"dFdx(macroHit.uv), dy = dFdy(macroHit.uv)","macroMapDx, dy = macroMapDy")||
+    if(!replaceAppearanceAnchor(g,"macroMicrofacetField(macroHit.uv,macroFacetUvDx,macroFacetUvDy,",
+           "macroMicrofacetField(macroHit.uv,macroMapDx,macroMapDy,")||
+       !replaceAppearanceAnchor(m,"macroMicrofacetField(macroHit.uv,macroFacetUvDx,macroFacetUvDy,",
+           "macroMicrofacetField(macroHit.uv,macroMapDx,macroMapDy,")||
+       !replaceAppearanceAnchor(g,"dFdx(macroHit.uv), dy = dFdy(macroHit.uv)","macroMapDx, dy = macroMapDy")||
        !replaceAppearanceAnchor(m,"dfdx(macroHit.uv), dy = dfdy(macroHit.uv)","macroMapDx, dy = macroMapDy")||
        !replaceAppearanceAnchor(g,"texture(tex1, opticalUv)","textureGrad(tex1, opticalUv, macroMapDx, macroMapDy)")||
        !replaceAppearanceAnchor(m,"tex1.sample(s1, opticalUv)","tex1.sample(s1, opticalUv, gradient2d(macroMapDx,macroMapDy))")||

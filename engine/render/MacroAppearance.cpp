@@ -93,7 +93,7 @@ bool evaluateGrainAppearance(const MaterialProfile& profile,const AppearanceSamp
     const uint32_t parent=appearanceSeed(profile.grain.seed,s.domainKey);
     if(!evaluateField(profile,s,parent,chart))return false;
     const auto& p=profile.appearance;
-    if(!hit.hit||!analyticSurfaceEnabled(profile)||!appearanceEnabled(profile)||
+    if(!hit.hit||!analyticSurfaceEnabled(profile)||p.strength==0.f||
        s.detail!=DetailLevel::Macro3||s.mask==0||p.grainMix==0){
         out=chart;return true;
     }

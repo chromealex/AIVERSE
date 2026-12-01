@@ -4,7 +4,7 @@ export type MaterialData=Record<string,unknown>;
 export interface MaterialPublicationAsset {path:string;present:boolean;metadataPresent:boolean;guidMatches:boolean;hashMatches?:boolean;recoverable?:boolean}
 export interface MaterialPublication {name:string;status:string;finalizable?:boolean;quarantinable?:boolean;retryable?:boolean;assets:MaterialPublicationAsset[]}
 export interface MaterialLibrary {library:Record<string,MaterialData>;files?:Record<string,string>;pendingPublications?:MaterialPublication[];quarantinedPublications?:{id:string;name?:string;restorable:boolean;reason?:string}[];publicationInspectionError?:string}
-export const MACRO_EDIT_KEYS=['aiverseMacro.mode','aiverseMacro.tileMetres','aiverseMacro.maxDetail','aiverseMacro.maxDisplacementMetres','aiverseMacro.heightTexture','aiverseMacro.density','aiverseMacro.grain.seed','aiverseMacro.grain.cellMetres','aiverseMacro.grain.minDiameter','aiverseMacro.grain.maxDiameter','aiverseMacro.grain.maxHeight','aiverseMacro.grain.minAspect','aiverseMacro.grain.layoutVersion','aiverseMacro.grain.microShadowStrength','aiverseMacro.appearance.strength','aiverseMacro.appearance.chroma','aiverseMacro.appearance.firstScaleMetres','aiverseMacro.appearance.minScaleMetres','aiverseMacro.appearance.persistence','aiverseMacro.appearance.maxOctaves','aiverseMacro.appearance.grainMix','aiverseMacro.appearance.grainTint','aiverseMacro.appearance.pattern'] as const;
+export const MACRO_EDIT_KEYS=['aiverseMacro.mode','aiverseMacro.tileMetres','aiverseMacro.maxDetail','aiverseMacro.maxDisplacementMetres','aiverseMacro.heightTexture','aiverseMacro.density','aiverseMacro.grain.seed','aiverseMacro.grain.cellMetres','aiverseMacro.grain.minDiameter','aiverseMacro.grain.maxDiameter','aiverseMacro.grain.maxHeight','aiverseMacro.grain.minAspect','aiverseMacro.grain.layoutVersion','aiverseMacro.grain.microShadowStrength','aiverseMacro.appearance.strength','aiverseMacro.appearance.chroma','aiverseMacro.appearance.firstScaleMetres','aiverseMacro.appearance.minScaleMetres','aiverseMacro.appearance.persistence','aiverseMacro.appearance.maxOctaves','aiverseMacro.appearance.grainMix','aiverseMacro.appearance.grainTint','aiverseMacro.appearance.pattern','aiverseMacro.appearance.roughnessVariation','aiverseMacro.appearance.anisotropy'] as const;
 export const MATERIAL_EDIT_KEYS=[
   'metallic','roughness','thinTransmission','shadowDiffusion','sssStrength','sssScale','sssThickness','sssColor','cutoff','teamStrength','occlusionStrength',
   'emissiveStrength','normalScale','uvScale','uvOffset','doubleSided','unlit','castShadow',
@@ -108,7 +108,9 @@ const fields:Array<Omit<MaterialField,'value'|'editable'>>=[
  {key:'aiverseMacro.appearance.maxOctaves',label:'Maximum color octaves',type:'number',min:1,max:24,step:1,integer:true},
  {key:'aiverseMacro.appearance.grainMix',label:'Grain-local color mix',type:'number',min:0,max:1,step:0.01},
  {key:'aiverseMacro.appearance.grainTint',label:'Grain pigment mix',type:'number',min:0,max:1,step:0.01},
- {key:'aiverseMacro.appearance.pattern',label:'Microstructure color pattern',type:'text',options:[{label:'Isotropic',value:'isotropic'},{label:'Fibres U',value:'fibresU'},{label:'Fibres V',value:'fibresV'},{label:'Brushed U',value:'brushedU'},{label:'Brushed V',value:'brushedV'}],description:'Color morphology in canonical UV axes; independent of analytic shape and PBR optics.'}
+ {key:'aiverseMacro.appearance.pattern',label:'Microstructure color pattern',type:'text',options:[{label:'Isotropic',value:'isotropic'},{label:'Fibres U',value:'fibresU'},{label:'Fibres V',value:'fibresV'},{label:'Brushed U',value:'brushedU'},{label:'Brushed V',value:'brushedV'}],description:'Canonical UV pattern for color, micro-roughness and the reflection axis; independent of analytic geometry.'},
+ {key:'aiverseMacro.appearance.roughnessVariation',label:'Micro-roughness variation',type:'number',min:0,max:1,step:0.01,description:'Coherent physical-scale variation of the authored roughness. Does not change color or depth.'},
+ {key:'aiverseMacro.appearance.anisotropy',label:'Directional sun reflection',type:'number',min:0,max:1,step:0.01,description:'Anisotropic GGX direct-sun lobe along the selected U/V pattern. Environment and local lights retain existing isotropic models.'}
 ];
 const defaults:Record<MaterialKey,FieldValue>={
  metallic:0,roughness:1,thinTransmission:0,shadowDiffusion:0,sssStrength:0,sssScale:.5,sssThickness:0,sssColor:'1,1,1',cutoff:.5,teamStrength:1,occlusionStrength:1,
@@ -141,7 +143,9 @@ const defaults:Record<MaterialKey,FieldValue>={
  'aiverseMacro.appearance.maxOctaves':16,
  'aiverseMacro.appearance.grainMix':0.65,
  'aiverseMacro.appearance.grainTint':0.5,
- 'aiverseMacro.appearance.pattern':'isotropic'
+ 'aiverseMacro.appearance.pattern':'isotropic',
+ 'aiverseMacro.appearance.roughnessVariation':0,
+ 'aiverseMacro.appearance.anisotropy':0
 };
 // "subsurface.<field>" reads the nested block (a bare preset name means {preset}).
 function subsurfaceValue(material:MaterialData,key:string):unknown{

@@ -582,6 +582,37 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         "actual material directional patterns differ");
     equalCapture(fu,run(fibresU,false,0,"microstructure_fibres_repeat"),"directional appearance stable on repeat");
     std::puts("[macro-materials] PASS directional material microstructure U V brushed and native depth parity");
+
+    // Optical-only MACRO1: no colour variation or geometry. Hold metal,
+    // normal, roughness, camera and light fixed; change only optical axis.
+    {
+        const auto priorLighting=renderer.lighting;
+        renderer.lighting.sunDir=normalize(float3{.60f,.05f,.80f});
+        renderer.lighting.sunIntensity=1.1f;
+        auto optical=macro1;auto& m=optical[0];
+        m.baseColor={.72f,.72f,.72f,1.f};m.metallic=1.f;m.roughness=.45f;m.normalScale=0.f;
+        auto& a=m.macro.appearance;
+        a.strength=0.f;a.pattern=macro::AppearancePattern::BrushedU;a.firstScaleMetres=.0008f;
+        a.roughnessVariation=0.f;a.anisotropy=.85f;
+        auto opticalV=optical;opticalV[0].macro.appearance.pattern=macro::AppearancePattern::BrushedV;
+        auto iso=optical;iso[0].macro.appearance.anisotropy=0.f;
+        auto scratches=iso;scratches[0].macro.appearance.roughnessVariation=.85f;
+        const auto ref=run(iso,false,0,"microfacet_iso");
+        const auto u=run(optical,false,0,"microfacet_brushed_u");
+        const auto v=run(opticalV,false,0,"microfacet_brushed_v");
+        const auto r=run(scratches,false,0,"microfacet_roughness_only");
+        require(u.detailDraws[1]&&v.detailDraws[1]&&r.detailDraws[1],
+            "actual optical-only appearance admission without albedo detail");
+        require(ref.depth==u.depth&&u.depth==v.depth&&r.depth==ref.depth,"optical field preserves D32");
+        require(changedHdr(u,v)>100&&changedHdr(ref,u)>100&&changedHdr(ref,r)>100,
+            "anisotropic axis and coherent roughness modify actual HDR");
+        equalCapture(u,run(optical,false,0,"microfacet_brushed_repeat"),"deterministic optical repeat");
+        renderer.lighting.sunIntensity=0.f;
+        const auto noSunU=run(optical,false,0,"microfacet_no_sun_u");
+        const auto noSunV=run(opticalV,false,0,"microfacet_no_sun_v");
+        equalCapture(noSunU,noSunV,"direct-only anisotropic lobe does not alter ambient or local lights");
+        renderer.lighting=priorLighting;
+    }
     const auto two=run(normal2,false,0,"tier2_derived_native");
     const auto twoLocal=run(normal2,true,2,"tier2_derived_local");
     nearerDepth(one,two,"Macro2 derived vs Macro1");
@@ -590,6 +621,12 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     const auto threeLocal=run(macro3,true,4,"tier3_composite_local");
     nearerDepth(two,three,"Macro3 composite vs Macro2");
     compareLocal(three,threeLocal,"Macro3 composite local",true);
+    auto microfacetComposite=macro3;
+    microfacetComposite[0].macro.appearance.roughnessVariation=.7f;
+    const auto microfacetCompositeNative=run(microfacetComposite,false,0,"microfacet_composite_native");
+    require(microfacetCompositeNative.depth==three.depth&&changedHdr(three,microfacetCompositeNative)>32,
+        "optical roughness on analytical geometry preserves existing depth");
+    compareLocal(microfacetCompositeNative,run(microfacetComposite,true,4,"microfacet_composite_local"),"microfacet composite local",true);
     equalCapture(one,run(macro1,true,0,"tier1_return"),"tier downgrade restores exact colour and depth");
     equalCapture(three,run(macro3,false,0,"tier3_return"),"tier promotion restores exact native result");
     equalCapture(run(noChart,false,0,"no_chart_reference"),run(stale,true,0,"stale_chart_fallback"),
@@ -1915,6 +1952,9 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             fine?"combined_leaves_macro3_local":"combined_parent_macro3_local",folder);
         require(l3.stats.replayDrawsPerPass>=unsigned(fine?2:1),"actual combined replay frontier commands");
         compareLocal(c3,l3,"combined Macro3 local",true);
+        const auto opticalAlias=captureView(dev,renderer,prisma,*alias,&microfacetComposite,cam,96,96,17,false,0,
+            fine?"microfacet_leaves":"microfacet_parent",folder);
+        equalCapture(microfacetCompositeNative,opticalAlias,"optical microstructure native frontier parity");
         const auto variedAlias=captureView(dev,renderer,prisma,*alias,&varied,cam,96,96,17,false,0,
             fine?"layout2_leaves":"layout2_parent",folder);
         equalCapture(variedNative,variedAlias,"varied layout native frontier parity");
@@ -1990,6 +2030,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     std::puts("[macro-materials] PASS analytical pore rim floor standalone anchored local and STRATA parity");
     std::puts("[macro-materials] PASS snow granular aggregate native depth and deterministic repeat");
     std::puts("[macro-materials] PASS hex crystal snowflake gaps standalone anchored repeat local and STRATA parity");
+    std::puts("[macro-materials] PASS optical microfacet anisotropic U V roughness direct sun depth and STRATA parity");
     std::puts("[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");

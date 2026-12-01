@@ -381,6 +381,18 @@ int main(){
     assert(wood.mode==MaterialMode::Granular&&wood.maxDetail==3&&wood.grain.layoutVersion==5&&wood.appearance.pattern==AppearancePattern::FibresU);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"brushedMetal","tileMetres":[1,1],"appearance":{"pattern":"brushedV","strength":0.2}})"),-1,metal));
     assert(metal.maxDetail==1&&metal.appearance.pattern==AppearancePattern::BrushedV&&metal.appearance.strength==.2f);
+    assert(metal.appearance.roughnessVariation==.45f&&metal.appearance.anisotropy==.8f);
+    MaterialProfile optical;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"maxDetail":1,"appearance":{"strength":0,"roughnessVariation":0.5,"anisotropy":0.8,"pattern":"brushedV"}})"),-1,optical));
+    assert(optical.appearance.strength==0.f&&appearanceEnabled(optical)&&microfacetEnabled(optical));
+    assert(projectedDetailMask(optical,4./optical.appearance.firstScaleMetres,64,64)&screenDetailColour);
+    assert(!(projectedDetailMask(optical,1./optical.appearance.firstScaleMetres,64,64)&screenDetailColour));
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"brushedMetal","tileMetres":[1,1],"appearance":{"strength":0,"roughnessVariation":0.6,"anisotropy":0.7}})"),optical));
+    assert(optical.appearance.roughnessVariation==.6f&&optical.appearance.anisotropy==.7f);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"anisotropy":1.1}})"),-1,optical));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"roughnessVariation":-0.1}})"),-1,optical));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","appearance":{"anisotropy":"0.5"}})"),optical));
+    assert(optical.appearance.anisotropy==.7f);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"glass"})"),-1,glass)&&glass.mode==MaterialMode::Off);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);

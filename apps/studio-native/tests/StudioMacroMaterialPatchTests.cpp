@@ -55,6 +55,12 @@ int main(){
     rejects(flake,R"({"grain.minAspect":0.8})");
     rejects(pore,R"({"grain.maxDiameter":0.001})");
     rejects(fibre,R"({"appearance.pattern":"unknown"})");
+    const auto optical=edit(fibreV,R"({"appearance.roughnessVariation":0.5,"appearance.anisotropy":0.8})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(optical,profile,&error)&&
+        profile.appearance.roughnessVariation==.5f&&profile.appearance.anisotropy==.8f);
+    rejects(optical,R"({"appearance.anisotropy":1.1})");
+    rejects(optical,R"({"appearance.roughnessVariation":-0.01})");
+    rejects(optical,R"({"appearance.anisotropy":"0.5"})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");
     const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");

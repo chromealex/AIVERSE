@@ -3,6 +3,7 @@
 #endif
 #include "engine/render/MacroAppearance.h"
 #include "engine/render/MacroAnalytic.h"
+#include "engine/render/MacroMicrofacet.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -15,7 +16,72 @@ static bool near(float3 a,float3 b,float e){
     return std::abs(a.x-b.x)<=e&&std::abs(a.y-b.y)<=e&&std::abs(a.z-b.z)<=e;
 }
 
+static void testMicrofacets(){
+    MaterialProfile p;p.mode=MaterialMode::Normal;p.maxDetail=1;p.grain.seed=1234;
+    p.appearance.pattern=AppearancePattern::BrushedU;
+    p.appearance.maxOctaves=1;p.appearance.firstScaleMetres=.002f;
+    p.appearance.roughnessVariation=.5f;p.appearance.anisotropy=.8f;
+    assert(appearanceEnabled(p)&&microfacetEnabled(p)&&p.appearance.strength==0.f);
+    AppearanceGpuParams packed{};
+    assert(packAppearanceGpu(p,99,packed)&&sizeof(packed)==48);
+    assert((packed.keys[1]&255u)==1u&&((packed.keys[1]>>8u)&255u)==3u&&
+        ((packed.keys[1]>>16u)&255u)==128u&&((packed.keys[1]>>24u)&255u)==204u&&packed.keys[2]==1u);
+    const float2 pos{.001234f,-.003456f};
+    const auto nearField=evaluateMicrofacetField(packed,pos,1e-8f);
+    assert(std::abs(nearField.anisotropy-.8f)<1e-6f&&std::abs(nearField.roughnessDelta)<=128.f/255.f);
+    const auto repeat=evaluateMicrofacetField(packed,pos,1e-8f);
+    assert(nearField.roughnessDelta==repeat.roughnessDelta&&nearField.anisotropy==repeat.anisotropy);
+    const auto partial=evaluateMicrofacetField(packed,pos,.3125f*p.appearance.firstScaleMetres);
+    assert(std::abs(partial.anisotropy-.4f)<1e-6f&&std::abs(partial.roughnessDelta-.5f*nearField.roughnessDelta)<1e-6f);
+    const auto far=evaluateMicrofacetField(packed,pos,p.appearance.firstScaleMetres);
+    assert(far.roughnessDelta==0.f&&far.anisotropy==0.f);
+    const auto invalid=evaluateMicrofacetField(packed,{std::numeric_limits<float>::quiet_NaN(),0},0.f);
+    assert(invalid.roughnessDelta==0.f&&invalid.anisotropy==0.f);
+    auto iso=p;iso.appearance.pattern=AppearancePattern::Isotropic;
+    AppearanceGpuParams isoPack{};assert(packAppearanceGpu(iso,99,isoPack));
+    const auto isoField=evaluateMicrofacetField(isoPack,{pos.x/32.f,pos.y},1e-8f);
+    assert(std::abs(isoField.roughnessDelta-nearField.roughnessDelta)<1e-6f);
+    auto alongV=p;alongV.appearance.pattern=AppearancePattern::BrushedV;
+    AppearanceGpuParams vPack{};assert(packAppearanceGpu(alongV,99,vPack));
+    const auto vField=evaluateMicrofacetField(vPack,{pos.y,pos.x},1e-8f);
+    const auto vRef=evaluateMicrofacetField(isoPack,{pos.y,pos.x/32.f},1e-8f);
+    assert(std::abs(vField.roughnessDelta-vRef.roughnessDelta)<1e-6f&&microfacetAlongV(alongV.appearance.pattern)&&!microfacetAlongV(p.appearance.pattern));
+    double sum=0.;
+    for(unsigned y=0;y<64;++y)for(unsigned x=0;x<64;++x){
+        const auto f=evaluateMicrofacetField(packed,{float(x)*.01371f,float(y)*.01913f},1e-7f);
+        sum+=f.roughnessDelta;
+        for(float rough:{.045f,.2f,.45f,.8f,1.f}){
+            const auto refined=refineMicrofacetRoughness(rough,f.roughnessDelta);
+            assert(std::isfinite(refined)&&refined>=microfacetMinRoughness&&refined<=1.f);
+        }
+    }
+    assert(std::abs(sum/4096.)<.08);
+    assert(refineMicrofacetRoughness(.045f,1.f)==.045f&&refineMicrofacetRoughness(1.f,-1.f)==1.f);
+    assert(refineMicrofacetRoughness(.4f,0.f)==.4f);
+    // Compare identical half-angle rotated about the shading normal.
+    const float3 V{0,0,1},L=normalize(float3{.65f,0,.76f}),H=normalize(L+V);
+    constexpr float rough=.4f;
+    const float a=rough*rough,a2=a*a,d=H.z*H.z*(a2-1.f)+1.f;
+    const float D=a2/(microfacetPi*d*d),k=(rough+1.f)*(rough+1.f)*.125f;
+    const float vis=.25f/((L.z*(1.f-k)+k)*(V.z*(1.f-k)+k));
+    const float isotropic=D*vis;
+    assert(microfacetDirectLobe(D,vis,rough,0.f,H,L,V)==isotropic);
+    const float u=microfacetDirectLobe(D,vis,rough,.8f,H,L,V);
+    const float v=microfacetDirectLobe(D,vis,rough,.8f,{0,H.x,H.z},{0,L.x,L.z},V);
+    assert(std::isfinite(u)&&std::isfinite(v)&&u>0.f&&v>u*2.f);
+    assert(std::abs(microfacetDirectLobe(D,vis,rough,1e-6f,H,L,V)-isotropic)<1e-5f);
+    assert(microfacetDirectLobe(D,vis,rough,.8f,H,{0,0,-1},V)==isotropic);
+    const auto alpha=microfacetAlpha(rough,.8f);
+    assert(alpha.along<alpha.across&&std::abs(alpha.along*alpha.across-a2)<1e-6f);
+    auto disabled=p;disabled.appearance.roughnessVariation=disabled.appearance.anisotropy=0.f;
+    assert(!appearanceEnabled(disabled)&&!microfacetEnabled(disabled));
+    AppearanceSample sample;sample.baseLinear={.4f,.5f,.6f};
+    AppearanceResult colour;
+    assert(evaluateAppearance(p,sample,colour)&&same(colour.baseLinear,sample.baseLinear));
+}
+
 int main(){
+    testMicrofacets();
     MaterialProfile profile;profile.mode=MaterialMode::Normal;
     profile.grain.seed=1234;
     AppearanceSample s;s.domainKey=99;s.baseLinear={.45f,.65f,.2f};

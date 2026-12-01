@@ -1,6 +1,7 @@
 #pragma once
 // Shared CPU/shader appearance ABI. No texture ownership or renderer dependency.
 #include "MacroMaterialBlock.h"
+#include <algorithm>
 #include <cstdint>
 
 namespace aiverse::render::macro {
@@ -28,8 +29,16 @@ constexpr uint32_t grainAppearanceSeed(uint32_t parentSeed,int32_t u,int32_t v) 
     return appearanceLatticeHash(parentSeed,uint32_t(u),uint32_t(v),0x6d696372u);
 }
 
+// A colour-free optical microstructure still needs the appearance U6 path.
+inline uint32_t microfacetStrengthByte(float v) noexcept {
+    return std::isfinite(v)?uint32_t(std::clamp(v,0.f,1.f)*255.f+.5f):0u;
+}
+inline bool microfacetEnabled(const MaterialProfile& p) noexcept {
+    return p.mode!=MaterialMode::Off&&validMaterialProfile(p)&&
+        (microfacetStrengthByte(p.appearance.roughnessVariation)!=0u||microfacetStrengthByte(p.appearance.anisotropy)!=0u);
+}
 inline bool appearanceEnabled(const MaterialProfile& p) noexcept {
-    return p.mode!=MaterialMode::Off&&p.appearance.strength>0&&validMaterialProfile(p);
+    return (p.mode!=MaterialMode::Off&&p.appearance.strength>0&&validMaterialProfile(p))||microfacetEnabled(p);
 }
 
 // Slot U6 (MSL buffer(7)), in a distinct opt-in PBR fragment permutation.
@@ -37,7 +46,7 @@ inline bool appearanceEnabled(const MaterialProfile& p) noexcept {
 struct alignas(16) AppearanceGpuParams {
     float metric[4]{}; // metres/repeat U,V; first scale, minimum scale
     float detail[4]{}; // strength, chroma, persistence, full-band normalizer
-    uint32_t keys[4]{}; // seed, bands(low 8)/pattern(bits 8..15), tier cap, analytic layout
+    uint32_t keys[4]{}; // seed, bands/pattern/roughness/anisotropy (each 8 bits), tier cap, analytic layout
 };
 static_assert(sizeof(AppearanceGpuParams)==48&&alignof(AppearanceGpuParams)==16);
 
@@ -56,7 +65,9 @@ inline bool packAppearanceGpu(const MaterialProfile& profile,uint64_t domainKey,
     next.detail[0]=p.strength;next.detail[1]=p.chroma;
     next.detail[2]=p.persistence;next.detail[3]=float(normalizer);
     next.keys[0]=appearanceSeed(profile.grain.seed,domainKey);
-    next.keys[1]=bands|(uint32_t(p.pattern)<<8u);next.keys[2]=profile.maxDetail;
+    next.keys[1]=bands|(uint32_t(p.pattern)<<8u)|
+        (microfacetStrengthByte(p.roughnessVariation)<<16u)|(microfacetStrengthByte(p.anisotropy)<<24u);
+    next.keys[2]=profile.maxDetail;
     out=next;return true;
 }
 

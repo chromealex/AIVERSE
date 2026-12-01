@@ -108,6 +108,8 @@ struct AppearanceProfile {
     float grainMix=.65f;            // blend chart field toward grain-local colour
     float grainTint=.5f;            // blend local bands toward constant grain pigment
     AppearancePattern pattern=AppearancePattern::Isotropic;
+    float roughnessVariation=0.f; // signed coherent micro-roughness contrast, 0..1
+    float anisotropy=0.f; // tangent-directed direct-sun microfacet lobe, 0..1
     bool operator==(const AppearanceProfile&) const = default;
 };
 
@@ -115,7 +117,7 @@ inline bool validAppearanceProfile(const AppearanceProfile& p) noexcept {
     const auto unit=[](float v){return std::isfinite(v)&&v>=0&&v<=1;};
     return uint8_t(p.pattern)<=uint8_t(AppearancePattern::BrushedV)&&
         unit(p.strength)&&unit(p.chroma)&&unit(p.persistence)&&
-        unit(p.grainMix)&&unit(p.grainTint)&&
+        unit(p.grainMix)&&unit(p.grainTint)&&unit(p.roughnessVariation)&&unit(p.anisotropy)&&
         std::isfinite(p.firstScaleMetres)&&std::isfinite(p.minScaleMetres)&&
         p.minScaleMetres>=1e-12f&&p.firstScaleMetres>=p.minScaleMetres&&
         p.firstScaleMetres<=1e3f&&p.maxOctaves>=1&&p.maxOctaves<=24;
@@ -184,10 +186,12 @@ inline MaterialProfile microstructurePreset(MicrostructurePreset preset) noexcep
             p.mode=MaterialMode::Granular;p.maxDetail=3;p.maxDisplacementMetres=.00035f;
             g.cellMetres=.0012f;g.minDiameter=.0008f;g.maxDiameter=.00114f;g.maxHeight=.00009f;
             g.minAspect=.10f;g.layoutVersion=5;g.microShadowStrength=.25f;p.density=.96f;
-            a.pattern=AppearancePattern::FibresU;a.strength=.48f;a.chroma=.12f;a.firstScaleMetres=.0007f;break;
+            a.pattern=AppearancePattern::FibresU;a.strength=.48f;a.chroma=.12f;a.firstScaleMetres=.0007f;
+            a.roughnessVariation=.22f;a.anisotropy=.3f;break;
         case MicrostructurePreset::BrushedMetal:
             p.mode=MaterialMode::Normal;p.maxDetail=1;p.maxDisplacementMetres=.00001f;
-            a.pattern=AppearancePattern::BrushedU;a.strength=.14f;a.chroma=0.f;a.firstScaleMetres=.00008f;break;
+            a.pattern=AppearancePattern::BrushedU;a.strength=.06f;a.chroma=0.f;a.firstScaleMetres=.00008f;
+            a.roughnessVariation=.45f;a.anisotropy=.8f;break;
         case MicrostructurePreset::PolishedMetal:
         case MicrostructurePreset::Glass:
         case MicrostructurePreset::Ice:
@@ -202,7 +206,8 @@ inline MaterialProfile microstructurePreset(MicrostructurePreset preset) noexcep
         case MicrostructurePreset::Fabric:
             // Appearance-only direction, not actual woven yarn geometry.
             p.mode=MaterialMode::Normal;p.maxDetail=1;p.maxDisplacementMetres=.0002f;
-            a.pattern=AppearancePattern::FibresV;a.strength=.36f;a.chroma=.12f;a.firstScaleMetres=.0003f;break;
+            a.pattern=AppearancePattern::FibresV;a.strength=.36f;a.chroma=.12f;a.firstScaleMetres=.0003f;
+            a.roughnessVariation=.15f;a.anisotropy=.2f;break;
         case MicrostructurePreset::Rust:
             p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0005f;
             g.cellMetres=.00064f;g.minDiameter=.00018f;g.maxDiameter=.00059f;g.maxHeight=.00027f;

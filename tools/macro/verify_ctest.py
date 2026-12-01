@@ -66,6 +66,7 @@ MATERIAL_MARKERS = {
     "pore_geometry": (r"^\[macro-materials\] PASS analytical pore rim floor standalone anchored local and STRATA parity$",1),
     "snow_aggregate": (r"^\[macro-materials\] PASS snow granular aggregate native depth and deterministic repeat$",1),
     "crystal_geometry": (r"^\[macro-materials\] PASS hex crystal snowflake gaps standalone anchored repeat local and STRATA parity$",1),
+    "optical_microfacet": (r"^\[macro-materials\] PASS optical microfacet anisotropic U V roughness direct sun depth and STRATA parity$",1),
     "macro_receiver_mrt_instanced": (r"^\[macro-materials\] PASS native instanced receiver MRT batch parity and independent owner motion$",1),
     "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},

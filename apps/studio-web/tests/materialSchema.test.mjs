@@ -109,6 +109,10 @@ test('MACRO is off by default and has grouped conditional fields',()=>{
  const fibres=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':6,'aiverseMacro.appearance.pattern':'fibresV'}));
  assert.equal(fibres.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,6);
  assert.equal(fibres.find(f=>f.key==='aiverseMacro.appearance.pattern').value,'fibresV');
+ const optics=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'normal','aiverseMacro.appearance.roughnessVariation':.5,'aiverseMacro.appearance.anisotropy':.8}));
+ assert.equal(optics.find(f=>f.key==='aiverseMacro.appearance.roughnessVariation').value,.5);
+ assert.equal(optics.find(f=>f.key==='aiverseMacro.appearance.anisotropy').value,.8);
+ assert.equal(optics.find(f=>f.key==='aiverseMacro.appearance.anisotropy').max,1);
  assert.equal(granular.find(f=>f.key==='aiverseMacro.grain.microShadowStrength').value,0);
  const shaded=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.microShadowStrength':.65})).find(f=>f.key==='aiverseMacro.grain.microShadowStrength');
  assert.equal(shaded.value,.65);assert.equal(shaded.max,1);
@@ -142,7 +146,7 @@ test('MACRO mode changes remove only incompatible pending height reference',()=>
  assert.deepEqual(next,{'aiverseMacro.mode':'granular','aiverseMacro.maxDetail':3});
  assert.equal(draft['aiverseMacro.heightTexture'],'asset-guid');
  assert.equal(editMaterialDraft(draft,'aiverseMacro.mode','off')['aiverseMacro.heightTexture'],'asset-guid');
- assert.equal(MACRO_EDIT_KEYS.length,23);
+ assert.equal(MACRO_EDIT_KEYS.length,25);
  const own={use:'other',base:'base'};
  const base={aiverseMacro:{version:1,mode:'normal',tileMetres:[1,1]}};
  const other={aiverseMacro:{version:1,mode:'off'}};

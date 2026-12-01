@@ -692,6 +692,13 @@ int main(){
     assert(msl.find("dx = macroMapDx, dy = macroMapDy")!=std::string::npos);
     assert(fs.find("macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,")!=std::string::npos);
     assert(msl.find("macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,")!=std::string::npos);
+    for(const auto* source:{&fs,&msl}){
+        assert(source->find("macroMicrofacetField(macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
+        assert(source->find("macroMicrofacetDirect(D,vis,rough,macroFacet.y")!=std::string::npos);
+        assert(source->find("macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,")!=std::string::npos);
+    }
+    assert(fs.find("macroFacetPosDx=dFdx(v_wpos)")<fs.find("MacroRayHit macroHit = macroTraceGrains("));
+    assert(msl.find("macroFacetPosDx=dfdx(in.wpos)")<msl.find("MacroRayHit macroHit = macroTraceGrains("));
     assert(msl.find("float4 grain,shape,view,pigment;")!=std::string::npos);
     assert(msl.find("fragment MacroAnalyticOut fs_main(")!=std::string::npos);
     assert(msl.find("[[depth(any)]]")!=std::string::npos);

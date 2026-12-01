@@ -44,7 +44,7 @@ inline bool validateLibraryMacroProfile(const Json& source,MaterialProfile& out,
             "minDiameter","maxDiameter","maxHeight","minAspect","layoutVersion","microShadowStrength"},error))return false;
     if(source.has("appearance")&&!macroLibraryKeys(source["appearance"],{"strength",
             "chroma","firstScaleMetres","minScaleMetres","persistence","maxOctaves",
-            "grainMix","grainTint","pattern"},error))return false;
+            "grainMix","grainTint","pattern","roughnessVariation","anisotropy"},error))return false;
     if(source.has("heightTexture")&&(!source["heightTexture"].isString()||
        !validMacroLibraryTexturePath(source["heightTexture"].str()))){
         if(error)*error="MACRO heightTexture requires a project-relative image path";

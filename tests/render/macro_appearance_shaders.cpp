@@ -66,6 +66,16 @@ int main(){
     a.macro.appearance.strength=0;b.macro={};
     assert(equivalentGpuMaterial(model,a,model,b));
     assert(gpuMaterialStateHash(model,a)==legacy);
+    a.macro=p;a.macro.appearance.strength=0.f;
+    a.macro.appearance.anisotropy=.8f;a.macro.appearance.roughnessVariation=.5f;
+    b.macro=a.macro;
+    assert(equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)==gpuMaterialStateHash(model,b));
+    b.macro.appearance.anisotropy=.2f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    b.macro=a.macro;b.macro.appearance.roughnessVariation=.1f;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    b.macro={};
+    assert(!equivalentGpuMaterial(model,a,model,b));
 
     const std::string source=shaders::kModelFS,metal=shaders::kModelMSL;
     std::string fs=source,msl=metal;
@@ -75,6 +85,11 @@ int main(){
     assert(fs.find("base.rgb = macroRefineAlbedo(")<fs.find("base.rgb *= v_tint.rgb;"));
     assert(msl.find("base.rgb = macroRefineAlbedo(")<msl.find("base.rgb *= in.tint.rgb;"));
     assert(fs.find("macroRefineAlbedo")!=std::string::npos&&msl.find("macroRefineAlbedo")!=std::string::npos);
+    for(const auto* body:{&fs,&msl}){
+        assert(body->find("macroMicrofacetDirect(D,vis,rough,macroFacet.y")!=std::string::npos);
+        assert(body->find("rough=macroRefineRoughness(rough,macroFacet.x)")!=std::string::npos);
+        assert(body->find("macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy")!=std::string::npos);
+    }
     auto again=fs,againMetal=msl;
     assert(!injectAppearanceShaders(again,againMetal)&&again==fs&&againMetal==msl);
     std::string broken=source,brokenMetal="invalid";

@@ -92,6 +92,9 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
         if(p.pattern!=macro::AppearancePattern::Isotropic){
             u(0x4d4143524f504154ULL);u(uint8_t(p.pattern));
         }
+        if(p.roughnessVariation!=0.f||p.anisotropy!=0.f){
+            u(0x4d4143524f4d4943ULL);f(p.roughnessVariation);f(p.anisotropy);
+        }
     }
     if(macro::analyticSurfaceEnabled(m.macro)){
         const auto& p=m.macro;const auto& g=p.grain;
