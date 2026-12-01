@@ -52,50 +52,50 @@ MATERIAL_MARKERS = {
 GALLERY_MARKERS = {
     "device": (r"^\[macro-gallery\] device: \S.*$", 1),
     "complete": (r"^\[macro-gallery\] native gallery PASS$", 1),
-    "summary": (r"^\[macro-gallery\] PASS five procedural materials, 20 matched full-HD views$", 1),
-    "microshadow_summary": (r"^\[macro-gallery\] PASS microshadow 12 matched full-HD views$",1),
+    "summary": (r"^\[macro-gallery\] PASS five procedural materials, 25 matched full-HD views$", 1),
+    "microshadow_summary": (r"^\[macro-gallery\] PASS microshadow 15 matched full-HD views$",1),
     **{f"microshadow_{material}_{pose}": (rf"^\[macro-gallery\] PASS microshadow {material} {pose} extent=1920x1080 hdrChanged=\d+ darkened=\d+ depthEqual=1$",1)
-       for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")},
-    **{f"layout{version}_summary": (rf"^\[macro-gallery\] PASS layout{version} 12 matched full-HD views$",1) for version in (2,3,4)},
+       for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing","horizon")},
+    **{f"layout{version}_summary": (rf"^\[macro-gallery\] PASS layout{version} 15 matched full-HD views$",1) for version in (2,3,4)},
     **{f"layout{version}_{material}_{pose}": (rf"^\[macro-gallery\] PASS layout{version} {material} {pose} extent=1920x1080 hdrChanged=\d+ depthChanged=\d+ nearer=\d+ backUlps=\d+$",1)
-       for version in (2,3,4) for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")},
+       for version in (2,3,4) for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing","horizon")},
     **{f"{material}_{pose}": (rf"^\[macro-gallery\] PASS {material} {pose} extent=1920x1080 tier={tier} covered=\d+ changed=\d+ nearer=\d+ backUlps=\d+$",1)
        for material,tier in (("sand",3),("stone",2),("concrete",3),("rust",3),("wood",2))
-       for pose in ("overview","oblique","extreme","grazing")},
+       for pose in ("overview","oblique","extreme","grazing","horizon")},
 }
 
 
 def gallery_metrics_valid(output):
     rows = re.findall(r"^\[macro-gallery\] PASS \w+ (\w+) extent=1920x1080 tier=\d+ covered=(\d+) changed=(\d+) nearer=(\d+) backUlps=(\d+)$", output, re.MULTILINE)
-    if len(rows) != 20:
+    if len(rows) != 25:
         return False
     pixels = 1920 * 1080
     for pose, covered, changed, nearer, backward in rows:
         covered, changed, nearer, backward = map(int, (covered, changed, nearer, backward))
         if not (0 < covered <= pixels and 0 <= changed <= pixels and 0 <= nearer <= covered and 0 <= backward <= 2):
             return False
-        if (pose == "grazing" and nearer != 0) or (pose != "grazing" and (nearer <= 32 or changed <= 32)):
+        if (pose == "horizon" and nearer != 0) or (pose != "horizon" and (nearer <= 32 or changed <= 32)):
             return False
     variants = re.findall(r"^\[macro-gallery\] PASS layout[234] \w+ (\w+) extent=1920x1080 hdrChanged=(\d+) depthChanged=(\d+) nearer=(\d+) backUlps=(\d+)$",output,re.MULTILINE)
-    if len(variants)!=36:
+    if len(variants)!=45:
         return False
     for pose, hdr, depth, nearer, backward in variants:
         hdr, depth, nearer, backward = map(int,(hdr,depth,nearer,backward))
         if not (0 <= hdr <= pixels and 0 <= depth <= pixels and 0 <= nearer <= pixels and 0 <= backward <= 2):
             return False
-        if pose == "grazing":
+        if pose == "horizon":
             if hdr or depth or nearer:
                 return False
         elif nearer <= 32 or (pose == "overview" and (hdr <= 32 or depth <= 32)):
             return False
     shadows = re.findall(r"^\[macro-gallery\] PASS microshadow \w+ (\w+) extent=1920x1080 hdrChanged=(\d+) darkened=(\d+) depthEqual=1$",output,re.MULTILINE)
-    if len(shadows)!=12:
+    if len(shadows)!=15:
         return False
     for pose, changed, darkened in shadows:
         changed, darkened = map(int,(changed,darkened))
         if not (0 <= darkened <= changed <= pixels):
             return False
-        if (pose == "grazing" and changed != 0) or (pose == "oblique" and darkened <= 32):
+        if (pose == "horizon" and changed != 0) or (pose == "oblique" and darkened <= 32):
             return False
     return True
 

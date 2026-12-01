@@ -34,20 +34,25 @@ inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,
     // path; the standalone continuous CPU oracle still uses double precision.
     query.footprintMetres=std::max(query.footprintMetres,
         std::max(std::abs(ray.u*p.tileMetresU),std::abs(ray.v*p.tileMetresV))*0.0000002384185791015625);
-    result.substrateStatus=intersectContinuousRelief(p,tile,query,result.substrate);
+    const bool grains=analyticSurfaceEnabled(p);
+    const double grainCell=grains?double(p.grain.cellMetres):0.;
+    result.substrateStatus=intersectContinuousRelief(p,tile,query,result.substrate,grainCell);
     if(result.substrateStatus==ReliefRayStatus::Invalid||
        result.substrateStatus==ReliefRayStatus::BudgetLimited)return result;
     if(result.substrateStatus==ReliefRayStatus::Hit){
         result.surface=CompositeSurface::Substrate;result.rayMetres=result.substrate.rayMetres;
     }
-    if(!analyticSurfaceEnabled(p)||ray.toward.z<.6f)return result;
+    if(!grains||ray.toward.z<=.2f)return result;
     const double cell=p.grain.cellMetres;
     const double lu=ray.u*p.tileMetresU/cell,lv=ray.v*p.tileMetresV/cell;
     if(!std::isfinite(lu)||!std::isfinite(lv)||
        std::max(std::abs(lu),std::abs(lv))>=1048576.0||
        std::max(std::abs(ray.u*tile.width),std::abs(ray.v*tile.height))>=1048576.0)return result;
-    const double density=std::max(double(tile.width)/p.tileMetresU,double(tile.height)/p.tileMetresV);
-    const float fade=1.f-analyticSmooth(.25f,1.f,float(query.footprintMetres*density));
+    const double sx=double(tile.width)/p.tileMetresU,sy=double(tile.height)/p.tileMetresV;
+    const double t=std::clamp((query.footprintMetres*std::max(sx,sy)-.25)/.75,0.,1.);
+    const float fade=float(boundedReliefHeightFade(1.-t*t*(3.-2.*t),
+        double(ray.toward.x),double(ray.toward.y),double(ray.toward.z),
+        double(p.maxDisplacementMetres),sx,sy,grainCell));
     AnalyticSample sample;
     sample.lattice={float(lu),float(lv)};
     sample.toward=ray.toward;

@@ -111,6 +111,27 @@ int main(){
     auto invalidTile=tile;invalidTile.heights[5]=std::numeric_limits<float>::quiet_NaN();
     assert(intersectContinuousRelief(profile,invalidTile,ray,rh)==ReliefRayStatus::Invalid&&rh.rayMetres==7);
 
+    // A flat positive patch has an exact grazing hit with the same
+    // smoothly faded height used for its normal and composite anchors.
+    auto flatTile=tile;flatTile.heights.assign(16,.001f);
+    ReliefRay grazing;grazing.u=grazing.v=.375;
+    grazing.toward={std::sqrt(.84f),0,.4f};
+    assert(intersectContinuousRelief(profile,flatTile,grazing,rh)==ReliefRayStatus::Hit);
+    assert(near(rh.visibility,.5f)&&near(float(rh.rayMetres),.00125f));
+    grazing.toward={std::sqrt(.96f),0,.2f};
+    assert(intersectContinuousRelief(profile,flatTile,grazing,rh)==ReliefRayStatus::Miss);
+    // Stress the 64-cell DDA using a much denser chart and large authored
+    // bound. Fade the entire field before solving rather than truncate hits.
+    auto steep=profile;steep.tileMetresU=steep.tileMetresV=.001f;
+    steep.maxDisplacementMetres=.01f;
+    auto dense=flatTile;dense.width=dense.height=512;
+    dense.heights.assign(512*512,.001f);dense.normals.resize(512*512,{0,0,1});
+    grazing.toward={std::sqrt(.42f),-std::sqrt(.42f),.4f};
+    assert(intersectContinuousRelief(steep,dense,grazing,rh)==ReliefRayStatus::Hit);
+    assert(rh.visitedCells<=64&&rh.visibility>0&&rh.visibility<.5f);
+    const double heightFade=boundedReliefHeightFade(1.,double(grazing.toward.x),double(grazing.toward.y),
+        double(grazing.toward.z),.01,512000.,512000.);
+    assert(std::abs(rh.visibility-heightFade)<1e-6);
     // Nonzero bilinear mixed term: h(t)=.05+.1*(2*dir.x*t)^2.
     MaterialProfile quadratic=profile;
     quadratic.tileMetresU=quadratic.tileMetresV=1;quadratic.maxDisplacementMetres=.2f;
@@ -186,8 +207,14 @@ int main(){
     assert(intersectCompositeRelief(macro2,ct,cr).surface==CompositeSurface::Substrate);
     cp.maxDisplacementMetres=.2f;
     combined=intersectCompositeRelief(cp,ct,cr);
-    assert(combined.surface==CompositeSurface::Substrate&&combined.grainBudgetLimited);
-    cr.maxCells=1;
+    // The previously over-budget grain sweep now has a complete substrate
+    // and bounded grain query over the same reduced height field.
+    assert(combined.substrateStatus==ReliefRayStatus::Hit&&!combined.grainBudgetLimited);
+    const double expectedFade=boundedReliefHeightFade(1.,double(cr.toward.x),double(cr.toward.y),
+        double(cr.toward.z),double(cp.maxDisplacementMetres),100.,100.,double(cp.grain.cellMetres));
+    assert(std::abs(combined.substrate.visibility-expectedFade)<1e-6);
+    assert(combined.rayMetres>=combined.substrate.rayMetres);
+    cr.u=.124;cr.v=.375;cr.maxCells=1;
     combined=intersectCompositeRelief(cp,ct,cr);
     assert(combined.surface==CompositeSurface::Base&&combined.substrateStatus==ReliefRayStatus::BudgetLimited);
     cr.maxCells=64;cr.footprintMetres=-1;

@@ -96,27 +96,29 @@ class EvidenceTests(unittest.TestCase):
     def test_gallery_requires_all_materials_and_poses(self):
         names = ("macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan")
         full = "\n".join(["[macro-gallery] device: fixture",
-            *[f"[macro-gallery] PASS {material} {pose} extent=1920x1080 tier={tier} covered=100 changed=50 nearer={0 if pose == 'grazing' else 40} backUlps=0"
+            *[f"[macro-gallery] PASS {material} {pose} extent=1920x1080 tier={tier} covered=100 changed=50 nearer={0 if pose == 'horizon' else 40} backUlps=0"
               for material,tier in (("sand",3),("stone",2),("concrete",3),("rust",3),("wood",2))
-              for pose in ("overview","oblique","extreme","grazing")],
-            *[f"[macro-gallery] PASS layout{version} {material} {pose} extent=1920x1080 hdrChanged={0 if pose == 'grazing' else 50} depthChanged={0 if pose == 'grazing' else 40} nearer={0 if pose == 'grazing' else 40} backUlps=0"
-              for version in (2,3,4) for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")],
-            "[macro-gallery] PASS layout2 12 matched full-HD views",
-            "[macro-gallery] PASS layout3 12 matched full-HD views",
-            "[macro-gallery] PASS layout4 12 matched full-HD views",
-            *[f"[macro-gallery] PASS microshadow {material} {pose} extent=1920x1080 hdrChanged={0 if pose == 'grazing' else 50} darkened={0 if pose == 'grazing' else 40} depthEqual=1"
-              for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")],
-            "[macro-gallery] PASS microshadow 12 matched full-HD views",
-            "[macro-gallery] PASS five procedural materials, 20 matched full-HD views",
+              for pose in ("overview","oblique","extreme","grazing","horizon")],
+            *[f"[macro-gallery] PASS layout{version} {material} {pose} extent=1920x1080 hdrChanged={0 if pose == 'horizon' else 50} depthChanged={0 if pose == 'horizon' else 40} nearer={0 if pose == 'horizon' else 40} backUlps=0"
+              for version in (2,3,4) for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing","horizon")],
+            "[macro-gallery] PASS layout2 15 matched full-HD views",
+            "[macro-gallery] PASS layout3 15 matched full-HD views",
+            "[macro-gallery] PASS layout4 15 matched full-HD views",
+            *[f"[macro-gallery] PASS microshadow {material} {pose} extent=1920x1080 hdrChanged={0 if pose == 'horizon' else 50} darkened={0 if pose == 'horizon' else 40} depthEqual=1"
+              for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing","horizon")],
+            "[macro-gallery] PASS microshadow 15 matched full-HD views",
+            "[macro-gallery] PASS five procedural materials, 25 matched full-HD views",
             "[macro-gallery] native gallery PASS"])
         for name in names:
             self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("wood grazing", "wood extreme"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("wood horizon", "wood grazing"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("wood grazing extent=1920x1080 tier=2 covered=100 changed=50 nearer=40", "wood grazing extent=1920x1080 tier=2 covered=100 changed=50 nearer=0"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("layout2 sand overview", "layout2 sand oblique"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("layout3 sand overview", "layout2 sand overview"))], [name])["passed"])
-            self.assertFalse(self.report([(name, "run", None, full.replace("PASS layout3 12 matched full-HD views", "missing layout3"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("PASS layout3 15 matched full-HD views", "missing layout3"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("layout4 sand overview", "layout3 sand overview"))], [name])["passed"])
-            self.assertFalse(self.report([(name, "run", None, full.replace("PASS layout4 12 matched full-HD views", "missing layout4"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("PASS layout4 15 matched full-HD views", "missing layout4"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("microshadow sand oblique", "microshadow sand overview"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("depthEqual=1", "depthEqual=0"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("darkened=40", "darkened=0"))], [name])["passed"])

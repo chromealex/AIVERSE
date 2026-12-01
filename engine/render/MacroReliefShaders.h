@@ -47,7 +47,7 @@ float macroHeightLastRoot(float a,float b,float c,float start,float dt,float max
 MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     vec3 dx,vec3 dy,vec2 ux,vec2 uy,vec3 eye,bool front,
     float baseDepth,mat4 viewProj,vec4 metric,vec4 relief,
-    vec4 shape,vec4 view,highp sampler2D heightTex) {
+    vec4 shape,vec4 view,float grainCell,highp sampler2D heightTex) {
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0;
@@ -80,7 +80,7 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
         maxRay=distance;
     }
     vec3 dir=vec3(dot(toward,U),dot(toward,V),dot(toward,N));
-    if(!macroFinite3(dir)||dir.z<0.6)return result;
+    if(!macroFinite3(dir)||dir.z<=0.2)return result;
 
     // The full-resolution linear red channel represents signed metres:
     // h = (2*r-1)*bound. Use integer texels, not implicit sampler LOD.
@@ -91,8 +91,9 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0)return result;
     float fp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625);
-    float fade=1.0-smoothstep(0.25,1.0,fp*max(pitchInv.x,pitchInv.y));
     float bound=relief.w;
+    float fade=macroBoundedHeightFade(1.0-smoothstep(0.25,1.0,fp*max(pitchInv.x,pitchInv.y)),
+        dir,bound,pitchInv,grainCell);
     if(!(fade>0.0&&bound>0.0))return result;
     vec2 x0=fract(uv)*texels-0.5;
     vec2 delta=pitchInv*dir.xy;
@@ -196,7 +197,7 @@ float macroHeightLastRoot(float a,float b,float c,float start,float dt,float max
 MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     float3 dx,float3 dy,float2 ux,float2 uy,float3 eye,bool front,
     float baseDepth,float4x4 viewProj,float4 metric,float4 relief,
-    float4 shape,float4 view,texture2d<float> heightTex) {
+    float4 shape,float4 view,float grainCell,texture2d<float> heightTex) {
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0f;
@@ -229,7 +230,7 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
         maxRay=distance;
     }
     float3 dir=float3(dot(toward,U),dot(toward,V),dot(toward,N));
-    if(!macroFinite3(dir)||dir.z<0.6f)return result;
+    if(!macroFinite3(dir)||dir.z<=0.2f)return result;
 
     // The full-resolution linear red channel represents signed metres:
     // h = (2*r-1)*bound. Use integer texels, not implicit sampler LOD.
@@ -240,8 +241,9 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0f)return result;
     float fp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625f);
-    float fade=1.0f-smoothstep(0.25f,1.0f,fp*max(pitchInv.x,pitchInv.y));
     float bound=relief.w;
+    float fade=macroBoundedHeightFade(1.0f-smoothstep(0.25f,1.0f,fp*max(pitchInv.x,pitchInv.y)),
+        dir,bound,pitchInv,grainCell);
     if(!(fade>0.0f&&bound>0.0f))return result;
     float2 x0=fract(uv)*texels-0.5f;
     float2 delta=pitchInv*dir.xy;
@@ -316,9 +318,9 @@ inline bool injectHeightReliefShaders(std::string& fs,std::string& msl) {
        !replaceAppearanceAnchor(g,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceHeight(")||
        !replaceAppearanceAnchor(m,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceHeight(")||
        !replaceAppearanceAnchor(g,"macro_metric,macro_keys,macro_grain,macro_shape,macro_view,u_sunDir.xyz,macro_pigment.z);",
-           "macro_metric,macro_grain,macro_shape,macro_view,tex13);")||
+           "macro_metric,macro_grain,macro_shape,macro_view,0.0,tex13);")||
        !replaceAppearanceAnchor(m,"macroAppearance.metric,macroAppearance.keys,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,f.sunDir.xyz,macroAppearance.pigment.z);",
-           "macroAppearance.metric,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,tex13);")||
+           "macroAppearance.metric,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,0.0f,tex13);")||
        !replaceAppearanceAnchor(g,"macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,macro_metric,macro_detail,macro_keys,macro_pigment)",
            "macroRefineAlbedo(base.rgb,macroHit.uv,macroMapDx,macroMapDy,macro_metric,macro_detail,macro_keys)")||
        !replaceAppearanceAnchor(m,"macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,macroAppearance.metric,macroAppearance.detail,macroAppearance.keys,macroAppearance.pigment)",

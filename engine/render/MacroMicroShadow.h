@@ -63,7 +63,7 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
        !finite(light.x)||!finite(light.y)||!finite(light.z)){
         result.complete=false;return result;
     }
-    if(s.toward.z<.6f)return result;
+    if(s.toward.z<=.2f)return result;
     const float lightLen=length(light);
     if(!finite(lightLen)||lightLen<=1e-6f){result.complete=false;return result;}
     light=light*(1.f/lightLen);
@@ -75,7 +75,7 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
     const float cell=p.grain.cellMetres;
     const float fp=std::max({s.footprintCells,
         std::max(std::abs(s.lattice.x),std::abs(s.lattice.y))*0.0000002384185791015625f,1e-8f});
-    const float fade=analyticSmooth(2.f,8.f,p.grain.maxDiameter/cell/fp);
+    const float fade=analyticSmooth(2.f,8.f,p.grain.maxDiameter/cell/fp)*reliefViewAngleFade(s.toward.z);
     const float baseH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
     if(baseH<=1e-6f)return result;
     const float total=p.maxDisplacementMetres/cell;

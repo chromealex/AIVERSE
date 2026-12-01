@@ -783,11 +783,12 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     using namespace macro_fixture;
     constexpr int width=1920,height=1080;
     struct Pose { const char* name; float halfHeight,yaw,pitch; float3 sun; bool grazing; };
-    const std::array<Pose,4> poses{{
+    const std::array<Pose,5> poses{{
         {"overview",.022f,0.f,0.f,{.38f,.42f,.82f},false},
         {"oblique",.0045f,.53f,.20f,{.88f,.24f,.31f},false},
         {"extreme",.0005f,-.27f,.12f,{-.76f,.45f,.34f},false},
-        {"grazing",.0012f,1.14f,0.f,{.91f,.18f,.27f},true},
+        {"grazing",.0012f,1.14f,0.f,{.91f,.18f,.27f},false},
+        {"horizon",.00045f,1.42f,0.f,{.91f,.18f,.27f},true},
     }};
     const auto sourceDir=folder/"sources";
     std::filesystem::create_directories(sourceDir);
@@ -892,7 +893,7 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 }
             }
             require(covered>0&&backUlps<=2,"gallery relief keeps base depth");
-            if(pose.grazing)require(nearer==0,"unsupported grazing angle preserves native base depth");
+            if(pose.grazing)require(nearer==0,"near-horizon angle preserves native base depth");
             else require(nearer>32&&changed>32,"visible full-HD relief and colour, not fallback");
             metrics<<spec.name<<','<<pose.name<<','<<width<<','<<height<<','<<pose.halfHeight<<','
                    <<pose.yaw<<','<<pose.pitch<<','<<tier<<','<<covered<<','<<changed<<','<<nearer<<','
@@ -924,8 +925,8 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 const auto differentHdr=changedHdr(reference,alternate);
                 require(backward2<=2,"gallery layout2 bounded backward depth");
                 if(pose.grazing){
-                    require(nearer2==0,"gallery layout2 grazing fallback");
-                    equalCapture(reference,alternate,"varied/faceted grazing identical to previous layout");
+                    require(nearer2==0,"gallery layout horizon fallback");
+                    equalCapture(reference,alternate,"layout horizon identical to previous layout");
                 }else{
                     require(nearer2>32,"gallery layout2 actual positive relief");
                     if(poseIndex==0)require(differentDepth>32&&differentHdr>32,"layout2 changes real overview grains");
@@ -940,7 +941,7 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                         false,0,(stem+"_microshadow").c_str(),folder,true,false);
                     require(selectedZoomTier(shadow)==3,"gallery micro-shadow actual tier");
                     const auto effect=compareMicroShadows(alternate,shadow);
-                    if(pose.grazing)equalCapture(alternate,shadow,"micro-shadow unsupported view fallback");
+                    if(pose.grazing)equalCapture(alternate,shadow,"micro-shadow horizon fallback");
                     // The oblique gallery light is a raking direction and
                     // the visible chart spans many cells. Require actual
                     // occlusion there; other poses may contain no blocker.
@@ -963,11 +964,11 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     facets.flush();require(bool(facets),"complete gallery layout3 CSV");
     packing.flush();require(bool(packing),"complete gallery layout4 CSV");
     shadows.flush();require(bool(shadows),"complete gallery micro-shadow CSV");
-    std::puts("[macro-gallery] PASS microshadow 12 matched full-HD views");
-    std::puts("[macro-gallery] PASS layout2 12 matched full-HD views");
-    std::puts("[macro-gallery] PASS layout3 12 matched full-HD views");
-    std::puts("[macro-gallery] PASS layout4 12 matched full-HD views");
-    std::puts("[macro-gallery] PASS five procedural materials, 20 matched full-HD views");
+    std::puts("[macro-gallery] PASS microshadow 15 matched full-HD views");
+    std::puts("[macro-gallery] PASS layout2 15 matched full-HD views");
+    std::puts("[macro-gallery] PASS layout3 15 matched full-HD views");
+    std::puts("[macro-gallery] PASS layout4 15 matched full-HD views");
+    std::puts("[macro-gallery] PASS five procedural materials, 25 matched full-HD views");
 }
 
 } // namespace

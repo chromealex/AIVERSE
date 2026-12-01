@@ -22,6 +22,22 @@ float macroRandom(uint seed,ivec2 cell,uint channel) {
            macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
     return float(h>>8u)*(1.0/16777215.0);
 }
+// The same visibility field drives relief depth, grain normals, pigment and sunlight.
+float macroViewAngleFade(float cosine){
+    return smoothstep(0.2,0.6,cosine);
+}
+float macroBoundedHeightFade(float footprintFade,vec3 dir,float bound,vec2 pitchInv,float grainCell){
+    if(!(dir.z>0.2))return 0.0;
+    float fade=footprintFade*macroViewAngleFade(dir.z);
+    if(!(fade>0.0))return 0.0;
+    vec2 travel=abs(dir.xy)*(bound*fade/dir.z);
+    float scale=60.0/max(60.0,dot(travel,pitchInv));
+    if(grainCell>0.0){
+        float limit=8.0*grainCell;
+        scale=min(scale,limit/max(limit,travel.x+travel.y));
+    }
+    return fade*scale;
+}
 vec2 macroGrainRadii(uint seed,ivec2 cell,uint layout,vec4 grain,vec4 shape){
     float t=macroRandom(seed,cell,3u);
     if(layout==4u)t=t*(2.0-t);
@@ -211,13 +227,13 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
         maxRay=distance/grain.x;
     }
     vec3 dir=vec3(dot(toward,U),dot(toward,V),dot(toward,N));
-    if(!macroFinite3(dir)||dir.z<0.6)return result;
+    if(!macroFinite3(dir)||dir.z<=0.2)return result;
     vec2 lattice=(uv*metric.xy)/grain.x;
     if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0)return result;
     float fp=max(max(length(mx),length(my))/grain.x,
         max(abs(lattice.x),abs(lattice.y))*0.0000002384185791015625);
     fp=max(fp,1e-8);
-    float fade=smoothstep(2.0,8.0,grain.z/grain.x/fp);
+    float fade=smoothstep(2.0,8.0,grain.z/grain.x/fp)*macroViewAngleFade(dir.z);
     float baseH=grain.w/grain.x*fade;
     if(baseH<=1e-6)return result;
     vec2 floored=floor(lattice),frac=lattice-floored;
@@ -226,7 +242,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     bool found=false;
     ivec2 lo=ivec2(-1),hi=ivec2(1);
     bool varied=keys.w>=2u;
-    bool swept=varied;
+    bool swept=varied||dir.z<0.6;
     float reachable=baseH;
 #if defined(AIVERSE_MACRO_COMPOSITE)
     // Bound the swept candidate rectangle BEFORE casting or tracing.
@@ -239,7 +255,8 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec2 pitchInv=vec2(heightSize)/metric.xy;
     float chartFp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625);
-    float heightFade=1.0-smoothstep(0.25,1.0,chartFp*max(pitchInv.x,pitchInv.y));
+    float heightFade=macroBoundedHeightFade(1.0-smoothstep(0.25,1.0,chartFp*max(pitchInv.x,pitchInv.y)),
+        dir,shape.w,pitchInv,grain.x);
     // Limit work to the faded height envelope plus the visible grain radius.
     reachable=min(total,total*heightFade+baseH);swept=true;
 #endif
@@ -397,6 +414,22 @@ float macroRandom(uint seed,int2 cell,uint channel) {
     uint h=macroMix32(seed^macroMix32(uint(cell.x))^
            macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
     return float(h>>8u)*(1.0f/16777215.0f);
+}
+// The same visibility field drives relief depth, grain normals, pigment and sunlight.
+float macroViewAngleFade(float cosine){
+    return smoothstep(0.2f,0.6f,cosine);
+}
+float macroBoundedHeightFade(float footprintFade,float3 dir,float bound,float2 pitchInv,float grainCell){
+    if(!(dir.z>0.2f))return 0.0f;
+    float fade=footprintFade*macroViewAngleFade(dir.z);
+    if(!(fade>0.0f))return 0.0f;
+    float2 travel=abs(dir.xy)*(bound*fade/dir.z);
+    float scale=60.0f/max(60.0f,dot(travel,pitchInv));
+    if(grainCell>0.0f){
+        float limit=8.0f*grainCell;
+        scale=min(scale,limit/max(limit,travel.x+travel.y));
+    }
+    return fade*scale;
 }
 float2 macroGrainRadii(uint seed,int2 cell,uint layout,float4 grain,float4 shape){
     float t=macroRandom(seed,cell,3u);
@@ -587,13 +620,13 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
         maxRay=distance/grain.x;
     }
     float3 dir=float3(dot(toward,U),dot(toward,V),dot(toward,N));
-    if(!macroFinite3(dir)||dir.z<0.6f)return result;
+    if(!macroFinite3(dir)||dir.z<=0.2f)return result;
     float2 lattice=(uv*metric.xy)/grain.x;
     if(!macroFinite2(lattice)||max(abs(lattice.x),abs(lattice.y))>=1048576.0f)return result;
     float fp=max(max(length(mx),length(my))/grain.x,
         max(abs(lattice.x),abs(lattice.y))*0.0000002384185791015625f);
     fp=max(fp,1e-8f);
-    float fade=smoothstep(2.0f,8.0f,grain.z/grain.x/fp);
+    float fade=smoothstep(2.0f,8.0f,grain.z/grain.x/fp)*macroViewAngleFade(dir.z);
     float baseH=grain.w/grain.x*fade;
     if(baseH<=1e-6f)return result;
     float2 floored=floor(lattice),frac=lattice-floored;
@@ -602,7 +635,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     bool found=false;
     int2 lo=int2(-1),hi=int2(1);
     bool varied=keys.w>=2u;
-    bool swept=varied;
+    bool swept=varied||dir.z<0.6f;
     float reachable=baseH;
 #if defined(AIVERSE_MACRO_COMPOSITE)
     // Bound the swept candidate rectangle BEFORE casting or tracing.
@@ -615,7 +648,8 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float2 pitchInv=float2(heightSize)/metric.xy;
     float chartFp=max(max(length(mx),length(my)),
         max(abs(uv.x*metric.x),abs(uv.y*metric.y))*0.0000002384185791015625f);
-    float heightFade=1.0f-smoothstep(0.25f,1.0f,chartFp*max(pitchInv.x,pitchInv.y));
+    float heightFade=macroBoundedHeightFade(1.0f-smoothstep(0.25f,1.0f,chartFp*max(pitchInv.x,pitchInv.y)),
+        dir,shape.w,pitchInv,grain.x);
     // Limit work to the faded height envelope plus the visible grain radius.
     reachable=min(total,total*heightFade+baseH);swept=true;
 #endif

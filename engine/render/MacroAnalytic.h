@@ -2,6 +2,7 @@
 // First live meshless granular surface path: analytical hits in the source
 // triangle's raster footprint. No new mesh, topology or persistent points.
 #include "MacroAppearanceShared.h"
+#include "MacroReliefVisibility.h"
 #include "Math3D.h"
 #include <algorithm>
 #include <cmath>
@@ -235,11 +236,11 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
        std::max(std::abs(s.lattice.x),std::abs(s.lattice.y))>=1048576.f||
        !finite(s.footprintCells)||s.footprintCells<0||!finite(s.maxRayCells)||s.maxRayCells<=0||
        !finite(s.toward.x)||!finite(s.toward.y)||!finite(s.toward.z)||
-       std::abs(dot(s.toward,s.toward)-1.f)>1e-3f||s.toward.z<.6f)return best;
+       std::abs(dot(s.toward,s.toward)-1.f)>1e-3f||s.toward.z<=.2f)return best;
     const float cell=p.grain.cellMetres;
     const float fp=std::max({s.footprintCells,
         std::max(std::abs(s.lattice.x),std::abs(s.lattice.y))*0.0000002384185791015625f,1e-8f});
-    const float fade=analyticSmooth(2.f,8.f,p.grain.maxDiameter/cell/fp);
+    const float fade=analyticSmooth(2.f,8.f,p.grain.maxDiameter/cell/fp)*reliefViewAngleFade(s.toward.z);
     const float baseH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
     if(baseH<=1e-6f)return best;
     const int32_t iu=int32_t(std::floor(s.lattice.x)),iv=int32_t(std::floor(s.lattice.y));
@@ -257,7 +258,7 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(!compositeGrainWindow({fu,fv},{s.toward.x*limit,s.toward.y*limit},window)){
             complete=false;return {};
         }
-    }else if(p.grain.layoutVersion>=2){
+    }else if(p.grain.layoutVersion>=2||s.toward.z<.6f){
         // Wider jitter must not assume a fixed +/-1 index stencil.
         const float limit=std::min(s.maxRayCells,baseH/s.toward.z);
         if(!compositeGrainWindow({fu,fv},{s.toward.x*limit,s.toward.y*limit},window)){

@@ -38,6 +38,41 @@ static bool compileFragment(const std::string& source,int version,EProfile profi
 }
 #endif
 
+static void testGrazingGrains(){
+    MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
+    p.grain.minDiameter=p.grain.maxDiameter=.2f*p.grain.cellMetres;
+    p.grain.maxHeight=.1f*p.grain.cellMetres;p.maxDisplacementMetres=.4f*p.grain.cellMetres;
+    p.grain.microShadowStrength=.85f;
+    const auto seed=appearanceSeed(p.grain.seed,0);
+    float prior=0.f;
+    for(int i=0;i<=100;++i){
+        const float cosine=.2f+.004f*i;
+        const float fade=reliefViewAngleFade(cosine);
+        assert(fade>=prior-1e-7f&&fade>=0.f&&fade<=1.f);prior=fade;
+    }
+    assert(reliefViewAngleFade(.2f)==0.f&&reliefViewAngleFade(.6f)==1.f);
+    assert(near(reliefViewAngleFade(.4f),.5f));
+    for(uint8_t layout:{uint8_t(1),uint8_t(2),uint8_t(3),uint8_t(4)}){
+        p.grain.layoutVersion=layout;
+        const auto g=analyticMaterialGrain(p.grain,seed,-3,2);
+        AnalyticSample s;s.footprintCells=.001f;
+        s.toward={std::sqrt(1.f-.42f*.42f),0,.42f};
+        const float top=layout>=3?analyticFacetOffset(seed,-3,2,4):1.f;
+        const float height=.1f*g.site.heightScale*top*reliefViewAngleFade(s.toward.z);
+        s.lattice={-3.f+g.site.jitter.x-s.toward.x*height/s.toward.z,2.f+g.site.jitter.y};
+        const auto hit=intersectAnalyticGrains(p,s);
+        assert(hit.hit&&hit.cellU==-3&&hit.cellV==2&&near(hit.rayCells*s.toward.z,height,1e-5f));
+        assert(near(hit.visibility,reliefViewAngleFade(s.toward.z)));
+        const auto lit=evaluateStandaloneMicroShadow(p,s,{hit.rayCells,true,hit.cellU,hit.cellV},{.96f,0,.28f});
+        assert(lit.complete&&lit.candidates<=maxMicroShadowCandidates&&lit.visibility>=0.f&&lit.visibility<=1.f);
+        s.toward={std::sqrt(.96f),0,.2f};
+        assert(!intersectAnalyticGrains(p,s).hit);
+        const auto horizon=evaluateStandaloneMicroShadow(p,s,{0,false,0,0},{.96f,0,.28f});
+        assert(horizon.visibility==1.f&&horizon.candidates==0);
+    }
+    std::puts("MACRO bounded grazing grain view fade CPU PASS");
+}
+
 static void testPackedLayout(){
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
     p.grain.layoutVersion=4;p.grain.minAspect=.4f;
@@ -257,6 +292,7 @@ static void testMicroShadows(){
 int main(){
     testVariedLayout();
     testPackedLayout();
+    testGrazingGrains();
     testFacetedLayout();
     testMicroShadows();
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x789abcdef1234567ULL;
@@ -481,6 +517,10 @@ int main(){
         assert(source->find("macroFacetedExit(q,d,keys.x,c,localT,gradient)")!=std::string::npos);
         assert(source->find("macroGrainRadii(keys.x,c,keys.w,grain,shape)")!=std::string::npos);
         assert(source->find("if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);")!=std::string::npos);
+        assert(source->find("macroViewAngleFade(dir.z)")!=std::string::npos);
+        assert(source->find("macroBoundedHeightFade")!=std::string::npos);
+        assert(source->find("shape.w,pitchInv,grain.x)")!=std::string::npos);
+        assert(source->find("shape,view,grain.x,heightTex)")!=std::string::npos);
         assert(source->find("macroMicroShadowEntry")!=std::string::npos);
         assert(source->find("if(span.x*span.y>32)")!=std::string::npos);
         assert(source->find("if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;")!=std::string::npos);

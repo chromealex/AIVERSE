@@ -3,6 +3,7 @@
 // No mesh, point buffer, allocation, texture readback or per-frame bake.
 #include "MacroNormal.h"
 #include "MacroMaterialBlock.h"
+#include "MacroReliefVisibility.h"
 #include <algorithm>
 #include <cmath>
 
@@ -66,7 +67,7 @@ inline bool lastRoot(double a,double b,double c,double start,double dt,double ma
 // Invalid/BudgetLimited preserve out and must fall back to the original surface.
 // A successful result is NOT authorization to change silhouette or other passes.
 inline ReliefRayStatus intersectContinuousRelief(const MaterialProfile& p,
-        const NormalHeightTile& tile,const ReliefRay& ray,ReliefRayHit& out) {
+        const NormalHeightTile& tile,const ReliefRay& ray,ReliefRayHit& out,double grainCell=0.) {
     using namespace relief_ray_detail;
     const auto finite=[](double x){return std::isfinite(x);};
     const double norm2=double(ray.toward.x)*ray.toward.x+
@@ -79,17 +80,19 @@ inline ReliefRayStatus intersectContinuousRelief(const MaterialProfile& p,
        !finite(ray.u)||!finite(ray.v)||std::abs(ray.u)>=4294967296.0||std::abs(ray.v)>=4294967296.0||
        !finite(ray.footprintMetres)||ray.footprintMetres<0||
        !finite(ray.maxRayMetres)||ray.maxRayMetres<=0||
-       !finite(norm2)||std::abs(norm2-1)>1e-3||!ray.maxCells||ray.maxCells>4096)
+       !finite(norm2)||std::abs(norm2-1)>1e-3||!ray.maxCells||ray.maxCells>4096||
+       !finite(grainCell)||grainCell<0.)
         return ReliefRayStatus::Invalid;
     ReliefRayHit result;
     const auto miss=[&](){out=result;return ReliefRayStatus::Miss;};
-    if(p.maxDetail<2||ray.toward.z<.6f)return miss();
+    if(p.maxDetail<2||ray.toward.z<=.2f)return miss();
     const double sx=double(tile.width)/p.tileMetresU,sy=double(tile.height)/p.tileMetresV;
     const double uvPrecision=std::max(std::abs(ray.u)*p.tileMetresU,
                                       std::abs(ray.v)*p.tileMetresV)*4.440892098500626e-16;
     const double ratio=std::max(ray.footprintMetres,uvPrecision)*std::max(sx,sy);
     const double f=std::clamp((ratio-.25)/.75,0.0,1.0);
-    const double fade=1-f*f*(3-2*f);
+    const double fade=boundedReliefHeightFade(1-f*f*(3-2*f),double(ray.toward.x),
+        double(ray.toward.y),double(ray.toward.z),double(p.maxDisplacementMetres),sx,sy,grainCell);
     if(fade<=0)return miss();
     const double x0=wrap(ray.u)*tile.width-.5,y0=wrap(ray.v)*tile.height-.5;
     const double dx=sx*ray.toward.x,dy=sy*ray.toward.y,z=ray.toward.z;
