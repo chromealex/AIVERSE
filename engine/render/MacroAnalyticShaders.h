@@ -932,6 +932,19 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
        !replaceAppearanceAnchor(m,
         "base.rgb = macroRefineAlbedo(base.rgb,macroHit.uv,dfdx(macroHit.uv),dfdy(macroHit.uv),macroAppearance.metric,macroAppearance.detail,macroAppearance.keys);",
         "base.rgb = macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,macroAppearance.metric,macroAppearance.detail,macroAppearance.keys,macroAppearance.pigment);"))return false;
+    // The thin-sheet subsurface permutation is injected before MACRO.
+    // Its extra ORM/thickness lookup shares tex2/4 with the PBR lookups.
+    // Rewrite that exact additional anchor first; then the ordinary
+    // one-occurrence guards below remain strict. Both paths use the
+    // same hit UV and original chart footprint.
+    constexpr std::string_view sssG="vec4 sssT = m_sss4.y > 1.5 ? texture(tex2, macroHit.uv) : texture(tex4, macroHit.uv);";
+    constexpr std::string_view sssM="float4 sssT = m.sss4.y > 1.5f ? tex2.sample(s2, macroHit.uv) : tex4.sample(s4, macroHit.uv);";
+    const bool hasSssG=g.find("AiverseSss sss =")!=std::string::npos;
+    const bool hasSssM=m.find("AiverseSss sss =")!=std::string::npos;
+    if(hasSssG!=hasSssM)return false;
+    if(hasSssG&&(
+        !replaceAppearanceAnchor(g,sssG,"vec4 sssT = m_sss4.y > 1.5 ? textureGrad(tex2, macroHit.uv, macroMapDx, macroMapDy) : textureGrad(tex4, macroHit.uv, macroMapDx, macroMapDy);")||
+        !replaceAppearanceAnchor(m,sssM,"float4 sssT = m.sss4.y > 1.5f ? tex2.sample(s2, macroHit.uv, gradient2d(macroMapDx, macroMapDy)) : tex4.sample(s4, macroHit.uv, gradient2d(macroMapDx, macroMapDy));")))return false;
     // Never use differences between adjacent grains as texture gradients.
     // Preserve the base chart derivatives, widened by the analytical hit
     // footprint, for every existing PBR material lookup. Atomic injection:
