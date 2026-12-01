@@ -4,6 +4,7 @@
 #include "engine/render/MacroAppearanceShaders.h"
 #include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/MacroTileModelShaders.h"
+#include "engine/render/MacroTileMeshShaders.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/SurfaceGBuffer.h"
@@ -147,6 +148,39 @@ int main(){
 #endif
             }
         }
+    // Existing lit Mesh shader: same native projection and fixed-function
+    // depth, ordinary owners at native/base, never an eligible candidate.
+    for(const auto pass:{TileModelPass::NativeCentre,TileModelPass::Base,TileModelPass::Candidate}){
+        std::string vertex=shaders::kLitVS,fragment=shaders::kLitFS,metalBody=shaders::kLitMSL;
+        const auto originalVertex=vertex,originalFragment=fragment,originalMetal=metalBody;
+        std::string bad="missing fs_main";
+        assert(!injectTileMeshShaders(vertex,fragment,bad,pass));
+        assert(vertex==originalVertex&&fragment==originalFragment&&bad=="missing fs_main");
+        assert(injectTileMeshShaders(vertex,fragment,metalBody,pass));
+        const bool native=pass==TileModelPass::NativeCentre;
+        const bool candidate=pass==TileModelPass::Candidate;
+        assert(vertex.find("gl_Position = u_viewProj * wp;")!=std::string::npos);
+        assert(vertex.find("gl_Position.xy = gl_Position.xy * macroTileCrop.xy")!=std::string::npos);
+        assert(metalBody.find("o.pos = f.viewProj * wp;")!=std::string::npos);
+        assert(metalBody.find("macroTile.screen.xy + in.pos.xy * macroTile.screen.z")!=std::string::npos);
+        assert(fragment.find(native?"layout(location=0) out vec4 macroTileMetadata;":
+            "layout(location=1) out vec4 macroTileMetadata;")!=std::string::npos);
+        assert(fragment.find(candidate?"macroTileOwner.xy, 0.0":"macroTileOwner.xy, 1.0")!=std::string::npos);
+        assert(metalBody.find(candidate?"macroTile.owner.xy, 0.0f":"macroTile.owner.xy, 1.0f")!=std::string::npos);
+        assert(metalBody.find("[[depth(any)]]")==std::string::npos);
+        assert(fragment.find("gl_FragDepth")==std::string::npos);
+        assert(!injectTileMeshShaders(vertex,fragment,metalBody,pass));
+        assert(std::string(shaders::kLitMSL)==originalMetal);
+#if defined(AIVERSE_MACRO_GLSLANG)
+        assert(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
+            gfx::colorShaderPrefix(true,false)+fragment,300,EEsProfile));
+        assert(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(true,false)+fragment,330,ECoreProfile));
+        gfx::vk::SpirvProgram tileSpv;
+        const bool ok=gfx::vk::compileProgram(vertex,fragment,true,tileSpv);
+        if(!ok)std::fprintf(stderr,"%s\n",tileSpv.error.c_str());
+        assert(ok);
+#endif
+    }
 #if defined(AIVERSE_MACRO_GLSLANG)
     glslang::FinalizeProcess();
     std::puts("MACRO appearance GLSL ES/GL33/Vulkan shader compile fixtures completed");
