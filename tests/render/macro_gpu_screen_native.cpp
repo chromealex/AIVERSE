@@ -241,19 +241,23 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     assert(samples.valid()&&output.valid());
     const bool compose=dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D);
     const bool nativeTop=dev.info().backend==gfx::Backend::Metal;
-    gfx::TextureHandle scene{},nativeMeta{};
+    gfx::TextureHandle scene{},nativeMeta{},sceneDepth{};
     gfx::TextureReadbackResult sceneRead;
     bool readyScene=!compose;
     if(compose){
         gfx::TextureDesc sceneDesc;sceneDesc.width=65;sceneDesc.height=67;
         sceneDesc.format=gfx::PixelFormat::RGBA16F;sceneDesc.renderTarget=true;sceneDesc.storage=true;
         scene=dev.createTexture(sceneDesc);assert(scene.valid());
+        gfx::TextureDesc depthDesc;depthDesc.width=65;depthDesc.height=67;
+        depthDesc.format=gfx::PixelFormat::Depth;depthDesc.renderTarget=true;depthDesc.filter=gfx::Filter::Nearest;
+        sceneDepth=dev.createTexture(depthDesc);assert(sceneDepth.valid());
         const uint32_t mw=localMeta?tile.width:65u,mh=localMeta?tile.height:67u;
         const bool metaTop=localMeta?top:nativeTop;
         std::vector<std::array<float,4>> meta(size_t(mw)*mh);
         for(uint32_t p=0;p<pixels;++p){
             const uint32_t x=(localMeta?0u:tile.x)+p%tile.width,y=(localMeta?0u:tile.y)+p/tile.width;
-            meta[(metaTop?y:mh-1u-y)*mw+x]={.75f,float(p+1),p%4u==1u?1235.f:1234.f,2.f};
+            // Some otherwise admissible pixels disagree with actual native depth.
+            meta[(metaTop?y:mh-1u-y)*mw+x]={p%8u==4u?.5f:.75f,float(p+1),p%4u==1u?1235.f:1234.f,2.f};
         }
         gfx::TextureDesc metaDesc;metaDesc.width=int(mw);metaDesc.height=int(mh);
         metaDesc.format=gfx::PixelFormat::RGBA32F;metaDesc.filter=gfx::Filter::Nearest;metaDesc.data=meta.data();
@@ -280,14 +284,19 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     if(compose){
         gfx::RenderTargetPassDesc clear;
         clear.colorCount=1;clear.colors[0].texture=scene;
+        clear.depth.texture=sceneDepth;clear.clearDepth=.75f;
         clear.colors[0].clearColor[0]=.25f;clear.colors[0].clearColor[1]=.5f;
         clear.colors[0].clearColor[2]=.75f;clear.colors[0].clearColor[3]=1.f;
         assert(dev.beginRenderTargets(clear));dev.endPass();
-        GpuNativeTileTarget target{key,scene,nativeMeta,nativeTop,localMeta,top};
+        GpuNativeTileTarget target{key,scene,nativeMeta,nativeTop,localMeta,top,sceneDepth};
         GpuScreenBudget compositionBudget{pixels,1};
         auto invalid=target;invalid.key.viewEpoch++;
         assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         invalid=target;invalid.nativeMetadata=scene;
+        assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        invalid=target;invalid.sceneDepth={};
+        assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        invalid=target;invalid.sceneDepth=scene;
         assert(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         auto unproven=submitted;unproven.captureKey={};unproven.captureSamples={};
         assert(!evaluator.dispatchTileComposition(dev,grid,tile,target,unproven,compositionBudget));
@@ -324,17 +333,17 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
         for(uint32_t y=0;y<67;++y)for(uint32_t x=0;x<65;++x){
             const bool inside=x>=tile.x&&x<tile.x+tile.width&&y>=tile.y&&y<tile.y+tile.height;
             const uint32_t p=inside?(y-tile.y)*tile.width+x-tile.x:0;
-            const bool write=inside&&p%4u==0;
+            const bool write=inside&&p%8u==0; // p%8==4 fails native depth agreement
             std::array<uint16_t,4> actual{};
             std::memcpy(actual.data(),sceneRead.pixels.data()+(size_t(y)*65u+x)*8u,8u);
             assert(actual==(write?selected:untouched));
             changed+=uint32_t(write);
         }
-        assert(changed==(pixels+3u)/4u);
+        assert(changed==(pixels+7u)/8u);
         std::printf("[macro-gpu] PASS guarded HDR composition: %u changed, %u preserved\n",changed,65u*67u-changed);
     }
     assert(dev.waitForResourceIdle());for(auto t:textures)dev.destroyTexture(t);
-    if(compose){dev.destroyTexture(scene);dev.destroyTexture(nativeMeta);}
+    if(compose){dev.destroyTexture(scene);dev.destroyTexture(nativeMeta);dev.destroyTexture(sceneDepth);}
     dev.destroyBuffer(samples);dev.destroyBuffer(output);
     std::printf("[macro-gpu] PASS capture %ux%u tile %u orientation %u: %u records\n",rate,rate,tileId,unsigned(top),count);
 }
