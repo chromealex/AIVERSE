@@ -325,6 +325,7 @@ public:
     bool temporalShadowResolve() const override {return downstream_.temporalShadowResolve();}
     bool temporalColorResolve() const override {return downstream_.temporalColorResolve();}
 
+    bool receiverBounds(float3& mn,float3& mx) const override {return producer_.gridBounds(mn,mx);}
     bool wantsMaterialReceiverPass() const override {
         return frame_.eligible && !legacyConflict() &&
                !(material_.valid() && materialToken_==sceneToken_);

@@ -204,6 +204,15 @@ public:
     uint64_t clusterGeneration() const{return sourcePacket_.clusterGeneration;}
     uint64_t geometryRevision() const{return geometryRevision_;}
     size_t sourceCount() const{return sourcePacket_.lights.size();}
+    // The bounded cluster grid encloses every source's reach: nothing outside it is lit.
+    bool gridBounds(float3& mn,float3& mx) const {
+        const auto& g=sourcePacket_.uniforms;
+        if(!sourcesReady_ || g.cellSize.w<.5f || !g.dims[0] || !g.dims[1] || !g.dims[2])return false;
+        mn={g.origin.x,g.origin.y,g.origin.z};
+        mx={g.origin.x+g.cellSize.x*float(g.dims[0]),g.origin.y+g.cellSize.y*float(g.dims[1]),
+            g.origin.z+g.cellSize.z*float(g.dims[2])};
+        return true;
+    }
     // Most candidates / shadow casters one receiver can evaluate: the worst
     // cluster when the grid is bounded (encloses every source), else all.
     size_t worstCandidates() const{return worstCandidates_;}

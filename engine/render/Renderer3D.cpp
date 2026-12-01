@@ -2532,6 +2532,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // processors can request it. The normal rendering path and all existing
     // PBR shaders are unchanged when the hook is absent. The second material
     // target owns its OWN depth (the main scene depth has not been drawn yet).
+    receiverBoundsSet_=post_ && hdrFrame_ && post_->receiverBounds(receiverMin_,receiverMax_);
     if(post_ && hdrFrame_ && post_->wantsMaterialReceiverPass()) {
         section("luma.materialReceiver");
         auto receiver=post_->materialReceiverPass(sw,sh);
@@ -2565,6 +2566,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
         }
     }
+    receiverBoundsSet_=false;
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
     debugMainDrawId_ = 0;
     auxiliaryModelPass_=savedAuxiliary; profiling_=savedProfiling; drawCallDebug_=savedDrawDebug;
