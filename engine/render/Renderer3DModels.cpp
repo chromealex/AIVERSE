@@ -533,6 +533,14 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // tile replay and external material capture keep their existing routes.
     const bool macroGiCompatible=!dynamicGi||
         (!reflectionProbesBound()&&dev_->maxFragmentTextureSlots()>=15&&!tileReplay);
+    // Only the engine-owned wind rig is vertex-only with a known identity
+    // fragment output. Do not admit arbitrary graph code or debug graphs.
+    // MACRO U6/tex13, wind tables tex14/15 and optional GI U7/tex16
+    // are disjoint. The existing per-fragment metric checks reject locally
+    // stretched/nonorthogonal charts; temporal/tile proof remains rigid-only.
+    const bool macroWindCompatible=candidateGraph&&selectedGraph==wind::windRigGraph()&&
+        !availableVirtual&&!reflectionProbesBound()&&!gbufferMrt&&!tileReplay&&
+        dev_->maxFragmentTextureSlots()>=(dynamicGi?17:16);
     // Initial fused colour route: existing UVs and PBR lighting. It does NOT
     // change source geometry, point coverage or depth. U6 is free only in
     // these permutations; all other paths retain their original material.
@@ -540,7 +548,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         geometryMainView_&&!auxiliaryModelPass_&&!drawCallDebug_&&studioDebugMode_==0&&
         normalMap&&!mask&&!blend&&!lodFade&&!gpuInstances&&!it.paletteMaterials&&
         !skinned&&!baked&&!morph&&!it.vertexOverride.valid()&&
-        !candidateGraph&&!availableVirtual&&macroGiCompatible&&!environment&&!materialCapture&&macroSubsurfaceCompatible&&
+        (!candidateGraph||macroWindCompatible)&&!availableVirtual&&macroGiCompatible&&!environment&&!materialCapture&&macroSubsurfaceCompatible&&
         it.mat->shading==ShadingModel::Pbr&&it.mat->alpha==AlphaMode::Opaque&&!it.mat->transparent&&
         resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid();
     // Initial real point-hit route is one analytical sample per covered
@@ -589,7 +597,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const int virtualAtlasSlot=sampling.atlasSlot,virtualTableSlot=sampling.tableSlot;
     const bool vtTrilinear=vtSampling&&vtBinding.indexedMipTable;
     const bool macroGi=dynamicGi&&macroAppearance!=0;
-    const int graphTextureSlot=sampling.graphSlot,dynamicGiTextureSlot=macroGi?14:sampling.dynamicGiSlot;
+    const bool macroWind=macroWindCompatible&&macroAppearance!=0;
+    const int graphTextureSlot=macroWind?14:sampling.graphSlot,
+              dynamicGiTextureSlot=macroGi?(macroWind?16:14):sampling.dynamicGiSlot;
     if(dynamicGi&&dynamicGiTextureSlot>=dev_->maxFragmentTextureSlots()) {
         modelError_="dynamic GI exceeds base PBR fragment texture budget";
         return {};
@@ -710,7 +720,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             };
             auto inject = [&](std::string& source,bool metal,bool vertexOnly) {
                 const std::string v=metal?"float4":"vec4", v3=metal?"float3":"vec3";
-                if(!vertexOnly) {
+                if(!vertexOnly&&!macroWind) {
                     std::string declarations, args, macros;
                     for(size_t i=0;i<graph->textures.size();++i) {
                         const auto slot=std::to_string(graphTextureSlot+int(i)), index=std::to_string(i);
@@ -2655,8 +2665,9 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         // Match the exact active shader permutation, including fallback.
         // Never overwrite the MACRO U6/tex13 binding on a native hit route.
         const bool macroGi=macroApplied!=0;
+        const bool macroWind=macroGi&&activeGraph==wind::windRigGraph();
         dev_->setUniforms((drawVt||macroGi)?7:6,dynamicGiUniforms_.data(),dynamicGiUniforms_.size()*sizeof(float));
-        dev_->setTexture(macroGi?14:sampling.dynamicGiSlot,dynamicGiAtlas_);
+        dev_->setTexture(macroGi?(macroWind?16:14):sampling.dynamicGiSlot,dynamicGiAtlas_);
     }
     const auto afterPipeBind = tracePreparation ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     // Upload the whole instance block declared by this backend's shader variant.
@@ -2722,8 +2733,9 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         }
         dev_->setUniforms(2, &mu, subsurfaceRows ? sizeof(ModelSubsurfaceUniforms) : sizeof(ModelMaterialUniforms));
     }
-    if (materialStateChanged || newModel) {
-        const int graphTextureSlot=sampling.graphSlot;
+    const bool windGraph=activeGraph==wind::windRigGraph();
+    if (materialStateChanged || newModel || windGraph) {
+        const int graphTextureSlot=windGraph&&macroApplied?14:sampling.graphSlot;
         auto tex = [&](int Material::* slot,gfx::TextureHandle def){
             return resolvedMaterialTexture(*it.model,mt,slot,def);
         };
