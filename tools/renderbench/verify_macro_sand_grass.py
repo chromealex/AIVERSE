@@ -24,8 +24,15 @@ def assets(scene):
     require(len(auto["cameras"]) == 7 and auto["macroMode"] == "auto" and off["macroMode"] == "off",
             "expected seven matched poses")
     require(auto["cameras"] == off["cameras"] and auto["near"] == off["near"], "A/B camera parity")
-    require(auto["postfx"] == off["postfx"] and auto["dynamicGI"] == off["dynamicGI"],
-            "A/B atmosphere, post and GI parity")
+    require(auto["postfx"] == off["postfx"] and auto["dynamicGI"] == off["dynamicGI"]
+            and auto["modelWindRig"] == off["modelWindRig"], "A/B environment parity")
+    rig = read(scene/"wind-rig.json")
+    require(rig["version"]==1 and len(rig["nodes"])==m["blades"]==m["windRigNodes"]
+            and 0<len(rig["nodes"])<=65534, "wind rig node coverage")
+    for node in rig["nodes"]:
+        pivot, tip = np.asarray(node["pivot"]), np.asarray(node["tip"])
+        require(np.isfinite(pivot).all() and np.isfinite(tip).all() and
+                np.linalg.norm(tip-pivot)>.01, "metric wind rig node")
     require(auto["postfx"]["hdr"] == "on" and auto["postfx"]["physicalSky"]["enabled"],
             "physical atmosphere recipe")
     require({x["type"] for x in auto["postfx"]["effects"]} ==
@@ -38,10 +45,43 @@ def assets(scene):
     require((scene/"scene.bin").stat().st_size == g["buffers"][0]["byteLength"], "buffer length")
     for a in g["accessors"]:
         view = g["bufferViews"][a["bufferView"]]
-        components = {"SCALAR":1, "VEC2":2, "VEC3":3}[a["type"]]
+        components = {"SCALAR":1, "VEC2":2, "VEC3":3, "VEC4":4}[a["type"]]
         require(a["count"]*components*4 == view["byteLength"], "accessor extent")
         require(view["byteOffset"] % 4 == 0 and view["byteOffset"]+view["byteLength"] <= g["buffers"][0]["byteLength"],
                 "buffer range")
+    # Exact per-triangle rest-pose metric check for the analytical admission.
+    blob = (scene/"scene.bin").read_bytes()
+    def array(aid):
+        a = g["accessors"][aid]
+        view = g["bufferViews"][a["bufferView"]]
+        nc = {"SCALAR":1, "VEC2":2, "VEC3":3, "VEC4":4}[a["type"]]
+        dtype = "<u4" if a["componentType"]==5125 else "<f4"
+        return np.frombuffer(blob, dtype=dtype, count=a["count"]*nc,
+                             offset=view["byteOffset"]).reshape(-1,nc)
+    checked = 0
+    for mesh in g["meshes"]:
+        for primitive in mesh["primitives"]:
+            at = primitive["attributes"]
+            if "COLOR_0" not in at:
+                continue
+            c = array(at["COLOR_0"])
+            ids = np.round(c[:,:2]*255).astype(np.int32)
+            require(np.all(ids[:,0]+256*ids[:,1]<len(rig["nodes"])), "wind vertex index")
+            p = array(at["POSITION"]).astype(np.float64)
+            uv = array(at["TEXCOORD_0"]).astype(np.float64)*np.array([.0032,.016])
+            idx = array(primitive["indices"]).reshape(-1,3)
+            q, t = p[idx], uv[idx]
+            du, dv = t[:,1]-t[:,0], t[:,2]-t[:,0]
+            e, f = q[:,1]-q[:,0], q[:,2]-q[:,0]
+            det = du[:,0]*dv[:,1]-du[:,1]*dv[:,0]
+            require(np.all(np.abs(det)>1e-15), "degenerate leaf UV chart")
+            u = (e*dv[:,1,None]-f*du[:,1,None])/det[:,None]
+            v = (f*du[:,0,None]-e*dv[:,0,None])/det[:,None]
+            require(np.max(np.abs(np.sum(u*u,axis=1)-1))<.02 and
+                    np.max(np.abs(np.sum(v*v,axis=1)-1))<.02 and
+                    np.max(np.abs(np.sum(u*v,axis=1)))<.02, "leaf UV not metric")
+            checked += len(idx)
+    require(checked>0,"no checked wind/metric leaf triangles")
     for name, info in m["maps"].items():
         p = scene/info["uri"]
         require(hashlib.sha256(p.read_bytes()).hexdigest() == info["sha256"], "map hash "+name)
@@ -78,8 +118,9 @@ def captures(folder, cameras):
             require(report.get("complete") is True, "incomplete native report "+str(stem))
             require(report.get("macroMode") == mode and report.get("macroAuthoredMaterials",0) == 4,
                     "invalid MACRO import / mode "+str(stem))
-            require(report.get("macroThinMaterials")==3 and report.get("dynamicGiBackend")=="cpu",
-                    "missing imported thin materials or native GI")
+            require(report.get("macroThinMaterials")==3 and report.get("dynamicGiBackend")=="cpu"
+                    and report.get("windRigMaterials")==3 and report.get("windRigNodes",0)>3000,
+                    "missing imported thin materials, wind rig or native GI")
             frames = report.get("frames", [])
             require(len(frames) >= 30, "missing measured frames "+str(stem))
             for row in frames:
@@ -87,10 +128,10 @@ def captures(folder, cameras):
                 d = row.get("macroDetailDraws", [])
                 require(len(d)==4 and all(isinstance(x,int) and x>=0 for x in d)
                         and row.get("macroModelError") == "", "missing valid native tier counts")
-                require(row.get("physicalSkyEncoded") is True and row.get("macroDynamicGiBound") is True,
-                        "native sky or GI did not execute")
+                require(row.get("physicalSkyEncoded") is True and row.get("macroDynamicGiBound") is True
+                        and row.get("windRigEnabled") is True, "native sky, GI or wind not admitted")
                 require(row.get("macroAutoDetail") == (mode=="auto"), "per-frame auto detail reset")
-                for key in ("macroThinDetailDraws","macroGranularDetailDraws"):
+                for key in ("macroThinDetailDraws","macroGranularDetailDraws","macroWindDetailDraws"):
                     family = row.get(key, [])
                     require(len(family)==4 and all(isinstance(x,int) and 0<=x<=d[i]
                             for i,x in enumerate(family)), "invalid family tier counts")
@@ -114,6 +155,9 @@ def captures(folder, cameras):
             family = "macroGranularDetailDraws" if i==4 else "macroThinDetailDraws"
             require(any(sum(r[family][2:])>0 for r in rows),
                     "no native analytical close-up for expected material family")
+            if i==6:
+                require(any(sum(r["macroWindDetailDraws"][2:])>0 for r in rows),
+                        "wind rig and analytic relief did not share the main pass")
             require(fraction > .01, "close-up indistinguishable from base PBR")
     print("NATIVE ACTIVITY PASS (visual quality and performance still require review)")
 
