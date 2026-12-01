@@ -3,6 +3,7 @@
 // untouched. CubeSphere corner aliases get identical radial displacement;
 // this is geometric smoothing, NOT a redistribution of authoritative snow.
 #include "PhysisPlanetSnowBridge.h"
+#include "PlanetSnowFineMeshSet.h"
 #include <map>
 #include <memory>
 #include <set>
@@ -14,6 +15,8 @@ struct PlanetSnowSurfaceSnapshot {
     // Global source corner index -> positive offset in Surface's 1/16m units.
     std::map<size_t,int16_t> offsets16;
     std::set<int> snowBodies;
+    // Opt-in physical replacement cells; null preserves the legacy path.
+    std::shared_ptr<const PlanetSnowFineMeshSet> fine;
 };
 constexpr size_t kSnowSurfaceMaxCorners=8000000;
 
