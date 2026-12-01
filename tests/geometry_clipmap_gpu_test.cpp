@@ -1,5 +1,6 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
+#include "engine/render/GeometryClipmapMacroGrainShaders.h"
 #include "engine/render/MacroSelectedCommands.h"
 #include <chrono>
 #include <filesystem>
@@ -716,6 +717,59 @@ void testDisplacementOwner(){
     require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no displaced GPU budget leak");
 }
 
+void testTerrainMacroGrainSource(){
+    TerrainControlMacroPalette palette;
+    macro::MaterialProfile p;
+    p.mode=macro::MaterialMode::Granular;p.grain.seed=1234567;
+    p.appearance.strength=.6f;
+    palette.slots[2]=TerrainControlMacroSlot{"terrain-pbr/grain",21,p,{}};
+    palette.slots[3]=TerrainControlMacroSlot{"terrain-pbr/with-relief",22,p,
+        std::make_shared<const macro::NormalHeightTile>()};
+    p.maxDetail=2;
+    palette.slots[4]=TerrainControlMacroSlot{"terrain-pbr/capped",23,p,{}};
+    const auto u=packTerrainControlMacroGrains(palette,3,false,{0,1,0},false,true);
+    require(u&&u->slots[2].grain[0]==palette.slots[2]->profile.grain.cellMetres&&
+            u->slots[2].appearance.metric[0]==1.f&&u->slots[2].appearance.metric[1]==1.f&&
+            u->slots[2].appearance.keys[0]==macro::appearanceSeed(1234567,0)&&
+            u->slots[2].shape[2]==1.f&&u->slots[2].view[3]==0.f&&
+            u->slots[0].grain[0]==0&&u->slots[3].grain[0]==0&&u->slots[4].grain[0]==0,
+            "canonical grain ABI; absent, baked relief and capped slots remain ordinary");
+    require(!packTerrainControlMacroGrains(palette,2,false,{0,1,0},false,true)&&
+            !packTerrainControlMacroGrains(palette,3,true,{0,1,0},false,true)&&
+            !packTerrainControlMacroGrains(palette,3,false,{0,0,0},false,true),
+            "grain view admission refuses capped/displaced/invalid ray");
+    using Phase=macro::TileModelPass;
+    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true}){
+        const auto ordinary=shaders::geometryClipmapMacroShaderSource(seam,vt,far);
+        for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate}){
+            const auto shader=shaders::geometryClipmapMacroGrainShaderSource(seam,vt,far,phase);
+            const bool main=phase==Phase::None,base=phase==Phase::Base,native=phase==Phase::NativeCentre;
+            const auto expected=main?ordinary:
+                shaders::geometryClipmapMacroReplayShaderSource(seam,vt,far,true,native);
+            require(shader.vertex==expected.vertex&&
+                shader.fragment.find("uniform U6 { TerrainMacroGrainSlot")!=std::string::npos&&
+                shader.metal.find("macroGrains [[buffer(7)]]")!=std::string::npos&&
+                shader.fragment.find("macroControlValid&&terrainMacroGrainEligible")!=std::string::npos&&
+                shader.metal.find("macroControlValid&&terrainMacroGrainEligible")!=std::string::npos,
+                "same selected vertex, U6 and actual per-fragment controls");
+            require((shader.fragment.find("MacroRayHit hit=macroTraceGrains")!=std::string::npos)==!base&&
+                (shader.metal.find("MacroRayHit hit=macroTraceGrains")!=std::string::npos)==!base&&
+                (shader.fragment.find("gl_FragDepth=macroTerrainDepth")!=std::string::npos)==!base&&
+                (shader.metal.find("[[depth(any)]]")!=std::string::npos)==!base,
+                "same ray in native/main/candidate, ordinary base depth");
+            if(phase==Phase::Candidate)require(
+                shader.fragment.find("macroTerrainHit=hit.hit&&hit.grainHit&&hit.traceComplete")!=std::string::npos&&
+                shader.fragment.find("macroTerrainHit?1.0:0.0")!=std::string::npos&&
+                shader.metal.find("macroTerrainHit?1.0f:0.0f")!=std::string::npos,
+                "only completed analytic hits certify candidates");
+            if(native||base)require(
+                shader.fragment.find("macroTerrainEligible?2.0:1.0")!=std::string::npos&&
+                shader.metal.find("macroTerrainEligible?2.0f:1.0f")!=std::string::npos,
+                "eligibility is per-fragment, not per-command");
+        }
+    }
+}
+
 void testTerrainMacroOwner(){
     using namespace aiverse::terrain;
     TerrainMaterialPalette palette;
@@ -932,6 +986,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testTerrainMacroGrainSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
