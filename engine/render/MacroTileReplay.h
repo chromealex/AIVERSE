@@ -138,7 +138,7 @@ bool replayMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,const Screen
     GpuScreenResolveSubmission resolved;
     const GpuTileRasterCapture base{key,r.baseColor,r.baseMetadata,r.sampleRowZeroTop};
     const GpuTileRasterCapture candidate{key,r.candidateColor,r.candidateMetadata,r.sampleRowZeroTop};
-    const GpuNativeTileTarget target{key,sceneColor,r.nativeMetadata,r.sceneRowZeroTop,true,r.metadataRowZeroTop};
+    const GpuNativeTileTarget target{key,sceneColor,r.nativeMetadata,r.sceneRowZeroTop,true,r.metadataRowZeroTop,sceneDepth};
     return evaluator.dispatchTileCapture(dev,grid,tile,key,base,candidate,r.samples,computeBudget,captured)&&
         evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,captured,r.pixels,computeBudget,resolved)&&
         evaluator.dispatchTileComposition(dev,grid,tile,target,resolved,computeBudget);
