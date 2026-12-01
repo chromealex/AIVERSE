@@ -293,6 +293,23 @@ static void testTemporalReceivers(){
     assert(!surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.5001f,.5f},.3f,.3f,true,.00003f));
     auto imprecise=mat4::scale({1,1,1000});
     assert(!surfaceRayHistoryPointMatch(imprecise,imprecise,{.5f,.5f},{.5f,.5f},.9f,.9f,true,.00003f));
+    // A small reconstructed coordinate can hide cancellation in a wide
+    // depth range. Never declare such a macro sample precise.
+    for(bool zo:{false,true}){
+        const auto wide=mat4::ortho(-.002f,.002f,-.002f,.002f,-200.f,1000.f,zo);
+        mat4 wideInv;assert(surfaceRayPointInverse(wide,wideInv));
+        const auto clip=wide*float4{0,0,0,1};
+        const float d=zo?clip.z:clip.z*.5f+.5f;
+        float3 at{};float reserve=0;
+        assert(surfaceRayPointUnproject(wideInv,{.5f,.5f},d,zo,at,&reserve));
+        assert(length(at)<.0001f&&reserve>.00005f);
+        assert(!surfaceRayHistoryPointMatch(wideInv,wideInv,{.5f,.5f},{.5f,.5f},d,d,zo,.00005f));
+        const auto narrow=mat4::perspective(.3f,1.f,.004f,.04f,zo);
+        mat4 narrowInv;assert(surfaceRayPointInverse(narrow,narrowInv));
+        const auto q=narrow*float4{0,0,-.01f,1};
+        const float nd=zo?q.z/q.w:q.z/q.w*.5f+.5f;
+        assert(surfaceRayHistoryPointMatch(narrowInv,narrowInv,{.5f,.5f},{.5f,.5f},nd,nd,zo,.000005f));
+    }
     assert(!surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.5f,.5f},1.f,1.f,true,.00003f));
     auto selected=now;selected[0].historyEligible=false;
     auto selectedPrior=prior;selectedPrior[0].historyEligible=false;

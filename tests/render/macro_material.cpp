@@ -451,6 +451,9 @@ static void testSurfaceRayProgram(){
     assert(nativeG.find("macroTileOwner.w==1.0 && macroHit.hit")!=std::string::npos&&
            nativeM.find("macroTileState=3.0f")!=std::string::npos);
     const auto receiverBody=prisma::macroReceiverResolveBody();
+    const std::string pointHelpers=prisma::kMacroReceiverHelpers;
+    assert(pointHelpers.find("vec4 terms=abs(a*clip.x)+abs(b*clip.y)+abs(c*clip.z)+abs(d)")!=std::string::npos&&
+           pointHelpers.find("2.0*(now.w+old.w)+max(cl.w,ch.w)+max(ol.w,oh.w)")!=std::string::npos);
     assert(!receiverBody.empty()&&receiverBody.find("graphRayHistory?receiver.w==3.0")!=std::string::npos&&
            receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,depth)")!=std::string::npos&&
            receiverBody.find("graphGridHistory?floor(sampleS/inputPx.xy)+prev.xy")!=std::string::npos&&

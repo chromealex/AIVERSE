@@ -31,8 +31,17 @@ PF_FN vec4 macroReceiverPointUnproject(vec2 uv,float depth,float zeroToOne,vec4 
     vec4 clip=vec4(uv*2.0-vec2(1.0),zeroToOne>0.5?depth:depth*2.0-1.0,1.0);
     vec4 q=a*clip.x+b*clip.y+c*clip.z+d;
     if(!(q.w>0.000001&&q.w<=3.402823466e38&&abs(q.x)<=3.402823466e38&&
-         abs(q.y)<=3.402823466e38&&abs(q.z)<=3.402823466e38))return vec4(0.0);
-    return vec4(q.xyz/q.w,1.0);
+         abs(q.y)<=3.402823466e38&&abs(q.z)<=3.402823466e38))return vec4(0.0,0.0,0.0,-1.0);
+    vec3 position=q.xyz/q.w;
+    // Inverse projection can subtract large terms to reconstruct a
+    // near-zero world position. Retain the intermediate magnitudes.
+    vec4 terms=abs(a*clip.x)+abs(b*clip.y)+abs(c*clip.z)+abs(d);
+    float den=q.w-0.000001*terms.w;
+    if(!(den>0.000001))return vec4(0.0,0.0,0.0,-1.0);
+    float m=max(abs(position.x),max(abs(position.y),abs(position.z)));
+    float reserve=0.000002*(max(terms.x,max(terms.y,terms.z))+m*terms.w)/den;
+    if(!(reserve>=0.0&&reserve<=3.402823466e38))return vec4(0.0,0.0,0.0,-1.0);
+    return vec4(position,reserve);
 }
 PF_FN float macroReceiverPointMagnitude(vec3 v){return max(abs(v.x),max(abs(v.y),abs(v.z)));}
 PF_FN bool macroReceiverPointAgrees(vec2 currentUv,vec2 priorUv,float depth,float oldDepth,float zeroToOne,float limit,
@@ -46,10 +55,11 @@ PF_FN bool macroReceiverPointAgrees(vec2 currentUv,vec2 priorUv,float depth,floa
     vec4 ch=macroReceiverPointUnproject(currentUv,cd.y,zeroToOne,a,b,c,d);
     vec4 ol=macroReceiverPointUnproject(priorUv,pd.x,zeroToOne,e,f,g,h);
     vec4 oh=macroReceiverPointUnproject(priorUv,pd.y,zeroToOne,e,f,g,h);
-    if(now.w!=1.0||old.w!=1.0||cl.w!=1.0||ch.w!=1.0||ol.w!=1.0||oh.w!=1.0)return false;
+    if(now.w<0.0||old.w<0.0||cl.w<0.0||ch.w<0.0||ol.w<0.0||oh.w<0.0)return false;
     float uncertainty=max(length(cl.xyz-now.xyz),length(ch.xyz-now.xyz))+
         max(length(ol.xyz-old.xyz),length(oh.xyz-old.xyz));
-    float rounding=max(macroReceiverPointMagnitude(now.xyz),macroReceiverPointMagnitude(old.xyz))*0.000001;
+    float rounding=max(macroReceiverPointMagnitude(now.xyz),macroReceiverPointMagnitude(old.xyz))*0.000001+
+        2.0*(now.w+old.w)+max(cl.w,ch.w)+max(ol.w,oh.w);
     return length(now.xyz-old.xyz)+uncertainty+rounding<=limit;
 }
 PF_FN bool macroReceiverValid(vec4 r,float depth){

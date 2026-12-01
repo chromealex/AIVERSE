@@ -130,11 +130,32 @@ inline bool surfaceRayHistoryPointProjection(const SurfaceRayHistoryProof& previ
 // CPU reference of the metric guard. The inverse mapped projection
 // reconstructs the prior hit in CURRENT world coordinates. D32, owner
 // and full-hit route checks are separate prerequisites.
-inline bool surfaceRayPointUnproject(const mat4& inv,float2 uv,float depth,bool zeroToOne,float3& out)noexcept{
-    const auto q=inv*float4{uv.x*2.f-1.f,uv.y*2.f-1.f,zeroToOne?depth:depth*2.f-1.f,1.f};
+inline bool surfaceRayPointUnproject(const mat4& inv,float2 uv,float depth,bool zeroToOne,float3& out,
+        float* reserve=nullptr)noexcept{
+    if(reserve)*reserve=0.f;
+    const float4 clip{uv.x*2.f-1.f,uv.y*2.f-1.f,zeroToOne?depth:depth*2.f-1.f,1.f};
+    const auto q=inv*clip;
     if(!(q.w>1e-6f)||!std::isfinite(q.w)||!std::isfinite(q.x)||!std::isfinite(q.y)||!std::isfinite(q.z))return false;
     out={q.x/q.w,q.y/q.w,q.z/q.w};
-    return std::isfinite(out.x)&&std::isfinite(out.y)&&std::isfinite(out.z);
+    if(!std::isfinite(out.x)||!std::isfinite(out.y)||!std::isfinite(out.z))return false;
+    if(reserve){
+        // Account for cancellation in inverse projection (e.g. a tiny
+        // chart at the origin with a 1200 m orthographic clip range).
+        // A reserve based only on the reconstructed coordinate is unsafe.
+        float terms[4]{};
+        const float input[4]={clip.x,clip.y,clip.z,clip.w};
+        for(int row=0;row<4;++row)for(int col=0;col<4;++col)
+            terms[row]+=std::abs(inv.at(row,col)*input[col]);
+        constexpr float relative=1e-6f;
+        const float den=q.w-relative*terms[3];
+        if(!(den>1e-6f))return false;
+        const float m=std::max({std::abs(out.x),std::abs(out.y),std::abs(out.z)});
+        // Euclidean reserve for all three coordinates; conservative
+        // engineering margin, not a proof of matrix inversion accuracy.
+        *reserve=2.f*relative*(std::max({terms[0],terms[1],terms[2]})+m*terms[3])/den;
+        if(!std::isfinite(*reserve)||*reserve<0.f)return false;
+    }
+    return true;
 }
 // CPU reference of the native-centre nearest previous texel lookup.
 // Reproject the actual hit, never the bilinear colour sample or velocity.
@@ -178,16 +199,18 @@ inline bool surfaceRayHistoryPointMatch(const mat4& currentInverse,const mat4& p
     float2 cd{},pd{};
     if(!surfaceRayPointDepthInterval(currentDepth,cd)||!surfaceRayPointDepthInterval(priorDepth,pd))return false;
     float3 c,o,cl,ch,ol,oh;
-    if(!surfaceRayPointUnproject(currentInverse,currentUv,currentDepth,zeroToOne,c)||
-       !surfaceRayPointUnproject(priorInverse,priorUv,priorDepth,zeroToOne,o)||
-       !surfaceRayPointUnproject(currentInverse,currentUv,cd.x,zeroToOne,cl)||
-       !surfaceRayPointUnproject(currentInverse,currentUv,cd.y,zeroToOne,ch)||
-       !surfaceRayPointUnproject(priorInverse,priorUv,pd.x,zeroToOne,ol)||
-       !surfaceRayPointUnproject(priorInverse,priorUv,pd.y,zeroToOne,oh))return false;
+    float rc=0,ro=0,rcl=0,rch=0,rol=0,roh=0;
+    if(!surfaceRayPointUnproject(currentInverse,currentUv,currentDepth,zeroToOne,c,&rc)||
+       !surfaceRayPointUnproject(priorInverse,priorUv,priorDepth,zeroToOne,o,&ro)||
+       !surfaceRayPointUnproject(currentInverse,currentUv,cd.x,zeroToOne,cl,&rcl)||
+       !surfaceRayPointUnproject(currentInverse,currentUv,cd.y,zeroToOne,ch,&rch)||
+       !surfaceRayPointUnproject(priorInverse,priorUv,pd.x,zeroToOne,ol,&rol)||
+       !surfaceRayPointUnproject(priorInverse,priorUv,pd.y,zeroToOne,oh,&roh))return false;
     const auto len=[](float3 v){return std::sqrt(dot(v,v));};
     const auto mag=[](float3 v){return std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)});};
     const float uncertainty=std::max(len(cl-c),len(ch-c))+std::max(len(ol-o),len(oh-o));
-    const float rounding=std::max(mag(c),mag(o))*1e-6f;
+    const float rounding=std::max(mag(c),mag(o))*1e-6f+
+        2.f*(rc+ro)+std::max(rcl,rch)+std::max(rol,roh);
     return len(c-o)+uncertainty+rounding<=limit;
 }
 } // namespace aiverse::render::macro

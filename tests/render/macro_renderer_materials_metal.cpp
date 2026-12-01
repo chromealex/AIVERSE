@@ -793,45 +793,84 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             "subpixel receiver translation remains current-only");
         renderer.lighting.sunIntensity=oldSun;prisma.retireView(movingView);
         std::printf("[macro-materials] PASS direct graph translated history blended=%zu\n",movingBlended);
-        // Stage 20N: small subpixel pan; compare real current/prior hits.
+        // Stage 20N2: the ordinary ortho projection spans 1200 m.
+        // On this sub-millimetre chart it must reject approximate history,
+        // even though the CPU can still encode a candidate source row.
         setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","1");
         constexpr uint64_t pointView=739,pointCold=740;
-        const auto pointSeed=single(pointView,"surface_ray_history_point_seed",camera,true);
-        require(pointSeed.receiverHistoryStored&&pointSeed.receiverSources.size()==1,
-            "seed previous native graph hits for point history");
+        const auto pointCase=[&](const Camera& first,const Camera& next,const char* prefix,bool expectBlend){
+            const auto name=[&](const char* suffix){return std::string(prefix)+suffix;};
+            renderer.lighting.sunIntensity=oldSun;
+            const auto seed=single(pointView,name("_seed").c_str(),first,true);
+            require(seed.receiverHistoryStored&&seed.receiverSources.size()==1&&
+                seed.surfaceRayStats.directDraws==1,"seed actual native graph hits for point history");
+            renderer.lighting.sunIntensity=oldSun*.98f;
+            const auto warm=single(pointView,name("_warm").c_str(),next,true);
+            const auto fresh=single(pointCold,name("_cold").c_str(),next,true);
+            require(warm.graphPointHistoryMappedSources==1&&warm.graphHistoryMappedSources==1&&
+                warm.receiverHistoryUsed&&!fresh.graphPointHistoryMappedSources&&warm.receiverSources.size()==1&&
+                warm.surfaceRayStats.directDraws==1,"independent camera movement encodes point route");
+            equalCapture(warm,fresh,"point history preserves current HDR/D32");
+            require(warm.receiverColor.success()&&fresh.receiverColor.success()&&
+                warm.receiverColor.pixels.size()==8*warm.pixels()&&
+                fresh.receiverColor.pixels.size()==8*fresh.pixels(),"point HDR history extent");
+            const auto& before=seed.receiverSources[0];const auto& after=warm.receiverSources[0];
+            mat4 pointMap,pointInverse,currentInverse;float pointTolerance=0;
+            require(macro::surfaceRayHistoryPointProjection(before.graphHistory,after.graphHistory,
+                before.world,after.world,pointMap,pointInverse,pointTolerance)&&
+                macro::surfaceRayPointInverse(after.graphHistory.projection,currentInverse),"actual native point matrices");
+            size_t fullHits=0,eligible=0,blended=0,changedDepth=0;
+            for(size_t p=0;p<warm.pixels();++p){
+                const bool changed=std::memcmp(warm.receiverColor.pixels.data()+8*p,
+                    fresh.receiverColor.pixels.data()+8*p,8)!=0;
+                bool accepted=false,priorDepthChanged=false;
+                if(graphPixel(warm,p)){
+                    ++fullHits;
+                    // GPU readback orientation is backend-dependent. These
+                    // small x/z camera translations keep the same prior row;
+                    // use the actual native coordinate convention.
+                    const float y=(float(p/96)+.5f)/96.f;
+                    const bool flipY=dev.info().renderTargetFlipY;
+                    const float2 uv{(float(p%96)+.5f)/96.f,flipY?1.f-y:y};
+                    macro::SurfaceRayPointCandidate candidate;
+                    if(macro::surfaceRayHistoryPointCandidate(currentInverse,pointMap,uv,warm.depthAt(p),
+                            after.graphHistory.zeroToOne,96,96,candidate)){
+                        const uint32_t priorY=flipY?95u-candidate.y:candidate.y;
+                        const size_t priorP=size_t(priorY)*96+candidate.x;
+                        accepted=graphPixel(seed,priorP)&&
+                            macro::temporalReceiverDepthMatch(seed.depthAt(priorP),candidate.expectedDepth)&&
+                            macro::surfaceRayHistoryPointMatch(currentInverse,pointInverse,uv,candidate.uv,
+                                warm.depthAt(p),seed.depthAt(priorP),after.graphHistory.zeroToOne,pointTolerance);
+                        priorDepthChanged=!macro::temporalReceiverDepthMatch(seed.depthAt(priorP),warm.depthAt(p));
+                    }
+                }
+                eligible+=accepted;
+                if(changed){
+                    require(accepted,"point history may only use an actual nearby full hit and projected prior D32");
+                    ++blended;changedDepth+=priorDepthChanged;
+                }
+            }
+            require(fullHits>32,"native full graph hits, not a fallback-only fixture");
+            if(expectBlend)require(eligible>0&&blended>0&&changedDepth>0,
+                "perspective point history actually accumulates despite changed native D32");
+            else require(eligible==0&&blended==0,"wide orthographic D32/cancellation reserve vetoes accumulation");
+            prisma.retireView(pointCold);prisma.retireView(pointView);
+            std::printf("[macro-materials] %s fullHits=%zu eligible=%zu blended=%zu changedDepth=%zu\n",
+                prefix,fullHits,eligible,blended,changedDepth);
+            return blended;
+        };
         auto pointCam=camera;pointCam.target.x+=metrePerPixel/128.f;
-        renderer.lighting.sunIntensity=oldSun*.98f;
-        const auto pointWarm=single(pointView,"surface_ray_history_point_warm",pointCam,true);
-        const auto pointFresh=single(pointCold,"surface_ray_history_point_cold",pointCam,true);
-        require(pointWarm.graphPointHistoryMappedSources==1&&pointWarm.graphHistoryMappedSources==1&&
-            pointWarm.receiverHistoryUsed&&!pointFresh.graphPointHistoryMappedSources&&pointWarm.receiverSources.size()==1,
-            "subpixel point route, not exact ray-grid route");
-        equalCapture(pointWarm,pointFresh,"point history preserves current HDR/D32");
-        require(pointWarm.receiverColor.success()&&pointFresh.receiverColor.success()&&
-            pointWarm.receiverColor.pixels.size()==8*pointWarm.pixels()&&
-            pointFresh.receiverColor.pixels.size()==8*pointFresh.pixels(),"point HDR history extent");
-        const auto& before=pointSeed.receiverSources[0];const auto& after=pointWarm.receiverSources[0];
-        mat4 pointMap,pointInverse,currentInverse;float pointTolerance=0;
-        require(macro::surfaceRayHistoryPointProjection(before.graphHistory,after.graphHistory,
-            before.world,after.world,pointMap,pointInverse,pointTolerance)&&
-            macro::surfaceRayPointInverse(after.graphHistory.projection,currentInverse),"actual native point matrices");
-        size_t pointBlended=0;
-        for(size_t p=0;p<pointWarm.pixels();++p){
-            if(std::memcmp(pointWarm.receiverColor.pixels.data()+8*p,pointFresh.receiverColor.pixels.data()+8*p,8)==0)continue;
-            const float2 uv{(float(p%96)+.5f)/96.f,(float(p/96)+.5f)/96.f};
-            macro::SurfaceRayPointCandidate candidate;
-            require(macro::surfaceRayHistoryPointCandidate(currentInverse,pointMap,uv,pointWarm.depthAt(p),
-                after.graphHistory.zeroToOne,96,96,candidate),"actual projected previous native texel");
-            const size_t priorP=size_t(candidate.y)*96+candidate.x;
-            require(graphPixel(pointWarm,p)&&graphPixel(pointSeed,priorP)&&
-                macro::temporalReceiverDepthMatch(pointSeed.depthAt(priorP),candidate.expectedDepth)&&
-                macro::surfaceRayHistoryPointMatch(currentInverse,pointInverse,uv,candidate.uv,
-                    pointWarm.depthAt(p),pointSeed.depthAt(priorP),after.graphHistory.zeroToOne,pointTolerance),
-                "subpixel history only reuses nearby actual same-owner full hits and projected prior D32");
-            ++pointBlended;
-        }
-        require(pointBlended>0,"actual bounded subpixel graph accumulation");
-        prisma.retireView(pointCold);prisma.retireView(pointView);
+        pointCase(camera,pointCam,"surface_ray_history_point_wide_ortho",false);
+        // Same physical chart/footprint with a genuine perspective camera,
+        // a calibrated near/far range, and independent x/z camera motion.
+        auto perspectiveCam=camera;perspectiveCam.ortho=false;
+        perspectiveCam.distance=.01f;perspectiveCam.fovY=2.f*std::atan(.0015f/.01f);
+        perspectiveCam.zNear=.004f;perspectiveCam.zFar=.04f;
+        auto perspectiveMoved=perspectiveCam;
+        perspectiveMoved.target.x+=metrePerPixel/512.f;
+        perspectiveMoved.target.z+=.0000002f;
+        const size_t pointBlended=pointCase(perspectiveCam,perspectiveMoved,
+            "surface_ray_history_point_perspective",true);
         renderer.lighting.sunIntensity=oldSun;
         setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
         std::printf("[macro-materials] PASS bounded graph point history blended=%zu\n",pointBlended);
