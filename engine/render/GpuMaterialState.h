@@ -102,6 +102,11 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
         const auto& p=m.macro;
         u(0x4d4143524f484754ULL);u(p.maxDetail);u(uint8_t(p.mode));
         f(p.tileMetresU);f(p.tileMetresV);f(p.maxDisplacementMetres);
+        if(p.fineRelief!=macro::FineReliefProfile{}){
+            u(0x4d46494e45484754ULL);u(p.fineRelief.subdivisionsU);u(p.fineRelief.subdivisionsV);
+            f(p.fineRelief.amplitudeMetres);u(p.fineRelief.twoSided);
+            if(p.fineRelief.amplitudeMetres>0.f)u(p.grain.seed);
+        }
         u(macro::resolvedHeightReliefTexture(model,m).id);
     }
     u(uint32_t(m.shading)); u(uint32_t(m.alpha)); f(m.alphaCutoff);
