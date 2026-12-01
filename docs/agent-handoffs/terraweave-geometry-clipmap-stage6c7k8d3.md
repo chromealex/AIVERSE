@@ -28,3 +28,6 @@ Authored recording test using uploadStandaloneImage and explicit mip writes, plu
 
 ## Next
 Introduce a separate checked native sidecar packet with source correspondence preserved through CPU build and GPU refit, explicit per-hit mip footprint, bounded atlas/SSBO bindings, status-gated Metal/Vulkan traversal and native parity. Then integrate the complete mixed scene owners, actual Horizon/impostors, Caverns and analytical MACRO.
+
+## Follow-up hardening
+On source review of commit `98b0e8b23cc819a7fa536bb002cbdbe1e9162c6e`, replaced per-draw exact-capacity reserves with bounded geometric growth and charged the copied alpha receipt/image tables to the same inspection budget, including opaque draws. No native build/CTest/catalog executed.

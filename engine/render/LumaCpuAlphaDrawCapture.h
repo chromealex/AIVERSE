@@ -47,7 +47,8 @@ public:
                        !work_.add(m->meshes[size_t(selected)].primitives.size()))return refuse();
                 }
             }
-            if(!work_.add(models_.size())||!work_.add(packed_.size()))return refuse();
+            if(!work_.add(models_.size())||!work_.add(packed_.size())||
+               !work_.add(source_.receipts.size())||!work_.add(source_.images.size()))return refuse();
             bool known=false;
             for(const auto& old:models_)if(old.model==m){if(!old.current())return refuse();known=true;break;}
             if(!known&&models_.size()>=GiGpuBvh::kMaxPagedTriangles)return refuse();
@@ -60,8 +61,8 @@ public:
                     true,canopy,packedDevice,&packed,nullptr,nullptr,&work_,&next)||
                staged.size()!=next.coverage.size()||!current())return refuse();
             // Reserve every destination before exposing any prefix.
-            triangles_.reserve(triangles_.size()+staged.size());
-            coverage_.reserve(coverage_.size()+staged.size());
+            reserveBounded(triangles_,triangles_.size()+staged.size(),limit_);
+            reserveBounded(coverage_,coverage_.size()+staged.size(),limit_);
             if(!known)models_.push_back({m,m->geometryRevision,m->materialRevision,m->vb,m->ib});
             for(const auto& c:staged)triangles_.push_back(c.triangle);
             coverage_.insert(coverage_.end(),next.coverage.begin(),next.coverage.end());
@@ -111,6 +112,13 @@ public:
         }catch(...){refuse();return {};}
     }
 private:
+    // Avoid quadratic reallocation/copying for a long sequence of small
+    // retained instance packets. All allocation stays below the declared cap.
+    template<class T>
+    static void reserveBounded(std::vector<T>& dst,size_t needed,size_t limit){
+        if(needed<=dst.capacity())return;
+        dst.reserve(std::min(limit,std::max(needed,std::max(size_t(8),dst.capacity()*2u))));
+    }
     struct ModelReceipt {
         const Model* model;uint64_t geometry,material;gfx::BufferHandle vb,ib;
         bool current()const noexcept{return model&&model->geometryRevision==geometry&&model->materialRevision==material&&
