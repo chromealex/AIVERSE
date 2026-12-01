@@ -50,6 +50,43 @@ public:
         try{owners_.push_back(owner);return true;}
         catch(const std::exception&){return refuse();}
     }
+    // One disjoint CPU owner whose exact fallback is only known at the
+    // real terrain suppression barrier. Register before sealing. Neither
+    // the callback nor its borrowed owner may survive this synchronous view.
+    bool setMaskedCpuOwner(const void* owner,const Renderer3D& renderer,
+            GeometryClipmapRenderOriginCm origin,GeometryClipmapLumaCasterSource source,
+            std::function<bool()> ownerCurrent){
+        if(maskedCpuSource_||!source||!ownerCurrent)return rejectOwner();
+        try{
+            if(!ownerCurrent()||!beginDisjointOwner(owner,renderer,origin))return rejectOwner();
+            maskedCpuSource_=std::move(source);maskedCpuCurrent_=std::move(ownerCurrent);
+            return true;
+        }catch(const std::exception&){return rejectOwner();}
+    }
+    bool hasMaskedCpuOwner()const noexcept{return bool(maskedCpuSource_);}
+    bool maskedCpuOwnerCurrent()const noexcept{
+        if(!maskedCpuSource_)return true;
+        try{return maskedCpuCurrent_&&maskedCpuCurrent_();}
+        catch(...){return false;}
+    }
+    // Never mutate sealed spans. Stage independently, charge the original
+    // roster's remaining budget AND the mask's residual publication budget.
+    // The source cannot erase or replace already-certified CPU triangles.
+    bool appendMaskedCpuOwner(const GeometryClipmapMaskedPlan& mask,
+            GeometryClipmapRenderOriginCm origin,
+            std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit)const{
+        if(!sealed()||!current(stamp_.scene,stamp_.revision)||!sameOrigin(origin)||
+           !maskedCpuSource_||!maskedCpuOwnerCurrent()||out.size()>limit||
+           limit>GiGpuBvh::kMaxPagedTriangles)return false;
+        try{
+            std::vector<GeometryClipmapLumaSceneCaster> staged;
+            const size_t available=std::min(limit-out.size(),remainingTriangles());
+            if(!maskedCpuSource_(mask,origin,staged,available)||staged.size()>available||
+               !current(stamp_.scene,stamp_.revision)||!maskedCpuOwnerCurrent())return false;
+            for(const auto& c:staged)if(!giGpuCasterTriangleFinite(c.triangle))return false;
+            out.insert(out.end(),staged.begin(),staged.end());return true;
+        }catch(const std::exception&){return false;}
+    }
     // Specialized scene owners use exact prepared aliases or complete GPU
     // selections rather than appendDraw(). Charge their CPU inspection to
     // the same bounded roster and verify the actual raster node ordering.
@@ -263,8 +300,8 @@ public:
     // mask route, other disjoint sources included or known non-casters).
     // No implicit production switch or inference of completeness.
     bool seal(bool hostComplete){
-        if(sealed_)return hostComplete&&current(stamp_.scene,stamp_.revision);
-        if(capturing_||!hostComplete||!current(stamp_.scene,stamp_.revision))return refuse();
+        if(sealed_)return hostComplete&&current(stamp_.scene,stamp_.revision)&&maskedCpuOwnerCurrent();
+        if(capturing_||!hostComplete||!current(stamp_.scene,stamp_.revision)||!maskedCpuOwnerCurrent())return refuse();
         try{
             size_t used=0;
             if(!giGpuCasterTriangleCount(cpu_.size(),overrides_,clusters_,limit_,used,deformed_)||
@@ -284,6 +321,8 @@ private:
     LumaMixedCasterRosterStats stats_{};
     LumaCasterInspectionBudget inspection_{};
     std::vector<const void*> owners_; // borrowed identity only, never dereferenced
+    GeometryClipmapLumaCasterSource maskedCpuSource_;
+    std::function<bool()> maskedCpuCurrent_;
     std::vector<GeometryClipmapLumaSceneCaster> cpu_;
     std::vector<GiGpuVertexCasterRange> overrides_;
     std::vector<GiGpuClusterCasterBatch> clusters_;

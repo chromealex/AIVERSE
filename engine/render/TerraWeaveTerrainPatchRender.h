@@ -8,6 +8,7 @@
 #include "engine/render/Model.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/LumaRigidModelCasterSource.h"
+#include "engine/render/LumaModelDrawCasterSource.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -300,6 +301,27 @@ public:
         if(!resident_)return false;
         if(!model_)return true; // explicitly removed surface
         return render::appendLumaRigidModelCasters(*model_,presentationTransform(origin),out,limit);
+    }
+    // Only the canonical generated, current visual patch (not collision
+    // triangles). Heightfield tags are restricted to replaceable surfaces;
+    // protected cut/flat/irregular geometry must never be filtered later.
+    bool appendMaskedLumaFallbackCasters(const render::Renderer3D& renderer,
+            TerrainPatchRenderOriginCm origin,
+            std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const{
+        if(!resident_||renderer.modelLodEnabled()||out.size()>limit)return false;
+        if(!model_)return true; // explicitly removed surface
+        if(model_->nodes.size()!=1||model_->order.size()!=1||model_->order[0]!=0||
+           model_->nodes[0].mesh!=0||model_->meshes.size()!=1||
+           model_->meshes[0].primitives.size()!=1||!model_->vb.valid()||!model_->ib.valid())return false;
+        render::ModelDraw draw;
+        draw.model=model_.get();draw.world=presentationTransform(origin);draw.flags=render::kDrawStatic;
+        const size_t first=out.size();
+        if(!render::appendLumaRigidDrawCasters(draw,false,renderer.visibilityMask(),out,limit))return false;
+        if(cell_.y==0&&surfaceHoles_.empty()&&
+           clipmapCertificate_.kind==render::GeometryClipmapSurfaceKind::Heightfield)
+            for(size_t i=first;i<out.size();++i)
+                out[i].fallbackHeightfieldTile=render::GeometryClipmapTileKey{cell_.x,cell_.z};
+        return true;
     }
     void submit(render::Renderer3D& renderer,
                 TerrainPatchRenderOriginCm origin={}) const {

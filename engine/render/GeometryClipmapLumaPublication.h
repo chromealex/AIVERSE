@@ -8,10 +8,6 @@
 #include <functional>
 
 namespace aiverse::render {
-// Borrowed synchronous source of additional actual caster owners. The
-// callback sees the exact already-certified mask and a remaining budget.
-using GeometryClipmapLumaCasterSource=std::function<bool(const GeometryClipmapMaskedPlan&,
-        GeometryClipmapRenderOriginCm,std::vector<GeometryClipmapLumaSceneCaster>&,size_t)>;
 struct GeometryClipmapLumaPublicationRequest {
     LumaWeavePostProcess* post=nullptr;
     GeometryClipmapHeightPages* pages=nullptr; // exact source of the prepared GPU view
@@ -28,9 +24,9 @@ struct GeometryClipmapLumaPublicationRequest {
 
     // Bind only to a fresh request, never merge duplicate manual lists.
     bool bindMixedRoster(const LumaMixedCasterRoster& roster){
-        if(mixedRoster||casters.complete||!casters.triangles.empty()||!gpuCasters.empty()||
+        if(mixedRoster||additionalCasters||casters.complete||!casters.triangles.empty()||!gpuCasters.empty()||
            !gpuClusters.empty()||!gpuDeformed.empty()||gpuCastersDisjoint||!post||
-           !roster.sealed()||!roster.current(sceneToken,roster.revision())||
+           !roster.sealed()||!roster.current(sceneToken,roster.revision())||!roster.maskedCpuOwnerCurrent()||
            !post->screen().ownsDevice(roster.device())||maxTriangles>GiGpuBvh::kMaxPagedTriangles||
            roster.stats().triangles>=maxTriangles)return false;
         const bool gpu=!roster.overrides().empty()||!roster.clusters().empty()||!roster.deformed().empty();
@@ -41,7 +37,8 @@ struct GeometryClipmapLumaPublicationRequest {
     bool mixedRosterCurrent(uint64_t revision)const{
         if(!mixedRoster)return true; // legacy explicit contract unchanged
         const auto& r=*mixedRoster;
-        if(!post||!r.sealed()||!r.current(sceneToken,revision)||!post->screen().ownsDevice(r.device())||
+        if(!post||additionalCasters||!r.sealed()||!r.current(sceneToken,revision)||!r.maskedCpuOwnerCurrent()||
+           !post->screen().ownsDevice(r.device())||
            !r.sameOrigin(casters.origin)||!casters.complete)return false;
         const auto same=[](auto a,auto b){return a.data()==b.data()&&a.size()==b.size();};
         return r.stats().triangles<maxTriangles&&same(casters.triangles,r.cpu().triangles)&&same(gpuCasters,r.overrides())&&
@@ -70,7 +67,8 @@ struct GeometryClipmapLumaPublicationRequest {
         if(!prefixLimit||!mask.clipmapTriangles||mask.clipmapTriangles>prefixLimit)return false;
         GeometryClipmapLumaSceneCasters scene=casters;
         std::vector<GeometryClipmapLumaSceneCaster> combined;
-        if(additionalCasters){
+        const bool maskedOwner=mixedRoster&&mixedRoster->hasMaskedCpuOwner();
+        if(additionalCasters||maskedOwner){
             if(origin.x!=scene.origin.x||origin.y!=scene.origin.y||origin.z!=scene.origin.z||
                !mask.clipmapTriangles||mask.clipmapTriangles>prefixLimit||
                !std::is_sorted(mask.suppressed.begin(),mask.suppressed.end()))return false;
@@ -83,9 +81,13 @@ struct GeometryClipmapLumaPublicationRequest {
                 if(combined.size()>=otherLimit)return false;
                 combined.push_back(caster);
             }
-            if(!additionalCasters(mask,origin,combined,otherLimit)||combined.size()>otherLimit)return false;
+            if(maskedOwner){
+                if(!mixedRoster->appendMaskedCpuOwner(mask,origin,combined,otherLimit))return false;
+            }else if(!additionalCasters(mask,origin,combined,otherLimit))return false;
+            if(combined.size()>otherLimit)return false;
             scene.triangles=combined;
         }
+        if(!mixedRosterCurrent(revision))return false;
         if(!gpuCasters.empty()||!gpuClusters.empty()||!gpuDeformed.empty()){
             auto prefix=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,prefixLimit);
             if(!prefix||!post->publishFreshCheckedGpuCasterGeometry(*prefix,gpuCasters,revision,sceneToken,

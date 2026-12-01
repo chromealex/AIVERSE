@@ -5,6 +5,7 @@
 #include "TerraWeaveWorldHeightSource.h"
 #include "engine/render/ModelTextureCache.h"
 #include "engine/render/LumaRigidModelCasterSource.h"
+#include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/world/NereidWaterManifest.h"
 #include "engine/world/NereidCascadeManifest.h"
 #include "engine/world/NereidConfluenceManifest.h"
@@ -172,7 +173,7 @@ void WorldScene::setReplacedTerrainTiles(
             throw std::invalid_argument("TerraWeave replacement cell must be X/Z column");
         next.insert(cell);
     }
-    replacedTerrainTiles_.swap(next);
+    if(next!=replacedTerrainTiles_){replacedTerrainTiles_.swap(next);++lumaAuthoredGeometryRevision_;}
 }
 
 // A caller-owned, serializable set of runtime clearings shared by both
@@ -494,6 +495,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
                 for(auto& image:model->images)if(!image.tex.valid())throw JsonError("world.mesh: GPU texture upload failed");
             }
             resident_[cell]=prepared;
+            ++lumaAuthoredGeometryRevision_;
             if((terraForest_ || terraHorizon_) &&
                (prepared->terrainResolution || !prepared->placementBoxes.empty())) {
                 landscapeChanged=true;
@@ -511,6 +513,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
         }
         releaseChunk(device,*it->second);
         resident_.erase(it);
+        ++lumaAuthoredGeometryRevision_;
     },uploadBytes_);
     if((terraForest_ || terraHorizon_) &&
        (landscapeChanged || vegetationClearingsDirty_ ||
@@ -789,7 +792,35 @@ bool WorldScene::appendLumaRigidCasters(const render::Renderer3D& renderer,Cell 
     return true;
 }
 
+bool WorldScene::lumaReplacementCellsMatch(std::span<const Cell> cells)const noexcept{
+    return cells.size()==replacedTerrainTiles_.size()&&
+           std::equal(cells.begin(),cells.end(),replacedTerrainTiles_.begin());
+}
+bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell origin,int size,
+        std::span<const Cell> runtimeReplacementCells,render::LumaMixedCasterRoster& roster,
+        bool otherOwnersComplete){
+    if(!retainLumaCasterGeometry_||!otherOwnersComplete||renderer.modelLodEnabled()||
+       size<=0||size>4096||!lumaReplacementCellsMatch(runtimeReplacementCells)){
+        roster.rejectOwner();draw(renderer,origin,size);return false;
+    }
+    const int64_t factor=int64_t(size)*100;
+    const render::GeometryClipmapRenderOriginCm presentation{
+        int64_t(origin.x)*factor,int64_t(origin.y)*factor,int64_t(origin.z)*factor};
+    if(!roster.beginDisjointOwner(this,renderer,presentation)){
+        draw(renderer,origin,size);return false;
+    }
+    const uint64_t revision=lumaAuthoredGeometryRevision_;
+    try{drawImpl(renderer,origin,size,&roster);}
+    catch(...){roster.rejectOwner();throw;}
+    if(revision!=lumaAuthoredGeometryRevision_||!lumaReplacementCellsMatch(runtimeReplacementCells)||
+       !roster.ownerAppendReady(renderer,presentation))return roster.rejectOwner();
+    return true;
+}
 void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
+    drawImpl(renderer,origin,size,nullptr);
+}
+void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
+                          render::LumaMixedCasterRoster* roster) {
     std::function<Vec3(uint64_t,Vec3,Vec3)> resolveFlow;
     if(confluences_.count()||cascades_.count()||!nereidFlowObstructions_.empty())
         resolveFlow=[this](uint64_t stableWaterId,Vec3 position,Vec3 ordinary) {
@@ -820,6 +851,11 @@ void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
             render::ModelDraw draw;
             draw.model=chunk->models[instance.model].get();
             draw.world=offset*instance.transform;
+            if(roster&&!roster->failed()){
+                if(!roster->policyMatches(renderer)||!draw.model||!draw.model->vb.valid()||!draw.model->ib.valid())
+                    roster->rejectOwner();
+                else roster->appendDraw(draw); // exactly this authored submit, not the other providers
+            }
             renderer.drawModel(draw);
         }
     }
@@ -868,6 +904,7 @@ void WorldScene::shutdown(gfx::Device& device) {
         if(it!=resident_.end()){
             releaseChunk(device,*it->second);
             resident_.erase(it);
+            ++lumaAuthoredGeometryRevision_;
         }
     });
     if(terraForest_)terraForest_->shutdownAsync();

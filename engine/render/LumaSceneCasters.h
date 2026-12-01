@@ -4,6 +4,8 @@
 #include "engine/render/GiGpuBvh.h"
 #include <optional>
 #include <span>
+#include <functional>
+#include <vector>
 
 namespace aiverse::render {
 struct GeometryClipmapLumaSceneCaster {
@@ -17,4 +19,9 @@ struct GeometryClipmapLumaSceneCasters {
     GeometryClipmapRenderOriginCm origin{};
     bool complete=false; // explicit host certification; not inferred here
 };
+// Synchronous exact-mask source; borrowed until publication only. The
+// collector owns its output, not the scene or GPU resources.
+struct GeometryClipmapMaskedPlan;
+using GeometryClipmapLumaCasterSource=std::function<bool(const GeometryClipmapMaskedPlan&,
+        GeometryClipmapRenderOriginCm,std::vector<GeometryClipmapLumaSceneCaster>&,size_t)>;
 } // namespace aiverse::render

@@ -6,6 +6,7 @@
 #include "engine/character/vivid/GpuMorphMeshShaders.h"
 #include "engine/render/RtDeformCasterSource.h"
 #include "engine/render/LumaMixedCasterRoster.h"
+#include "engine/render/GeometryClipmapLumaPublication.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "tests/AlwaysCheck.h"
@@ -107,6 +108,26 @@ int main(int argc,char** argv){
     })&&!nestedOwner.seal(true));
     LumaMixedCasterRoster wrongOwnerOrigin(dev,{},42,7,renderer.visibilityMask(),renderer.modelLodEnabled(),4,&owner);
     AIVERSE_TEST_CHECK(!wrongOwnerOrigin.beginDisjointOwner(&ownerIdentity,renderer,{1,0,0}));
+    // A masked owner is sealed with its roster, not an arbitrary extra
+    // callback on a publication request. Only residual budget is exposed.
+    int maskedIdentity=0;bool maskCurrent=true;size_t maskCalls=0;
+    GeometryClipmapMaskedPlan mask;
+    const GeometryClipmapLumaSceneCaster late{{{0,0,2,0},{1,0,2,0},{0,1,2,0},{}},{}};
+    LumaMixedCasterRoster masked(dev,{},42,7,renderer.visibilityMask(),renderer.modelLodEnabled(),2,&owner);
+    AIVERSE_TEST_CHECK(masked.appendCpuOwner({std::span(&late,1),{},true}));
+    AIVERSE_TEST_CHECK(masked.setMaskedCpuOwner(&maskedIdentity,renderer,{},
+        [&](const GeometryClipmapMaskedPlan&,GeometryClipmapRenderOriginCm,
+            std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit){
+            ++maskCalls;if(limit!=1)return false;out.push_back(late);return true;
+        },[&]{return maskCurrent;}));
+    AIVERSE_TEST_CHECK(masked.seal(true)&&maskCalls==0&&masked.hasMaskedCpuOwner());
+    std::vector<GeometryClipmapLumaSceneCaster> lateOut{late};
+    AIVERSE_TEST_CHECK(masked.appendMaskedCpuOwner(mask,{},lateOut,2)&&lateOut.size()==2&&maskCalls==1);
+    AIVERSE_TEST_CHECK(masked.cpu().triangles.size()==1&&masked.stats().triangles==1);
+    AIVERSE_TEST_CHECK(!masked.appendMaskedCpuOwner(mask,{},lateOut,2)&&lateOut.size()==2);
+    maskCurrent=false;
+    AIVERSE_TEST_CHECK(!masked.maskedCpuOwnerCurrent()&&!masked.seal(true)&&
+                       !masked.appendMaskedCpuOwner(mask,{},lateOut,3)&&lateOut.size()==2);
     size_t tapped=0,submitted=0;
     auto previous=renderer.exchangeModelPacketTap([&](const ModelDraw&){++tapped;});
     AIVERSE_TEST_CHECK(roster.captureModelDraws(renderer,[&]{

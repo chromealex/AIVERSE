@@ -338,6 +338,35 @@ void clipmapRosterUsesActualResidentGeometry() {
     CHECK(spatial.colliders().empty());
 }
 
+void maskedLumaFallbackUsesActualResidentSelection() {
+    EarthworksLayer earth(100,[](int64_t x,int64_t z){return int32_t((x+z)/100);});
+    TerrainMutationCoordinator terrain(earth,kTileMetres,3);
+    terrain.setLumaCasterGeometryRetention(true);
+    Device device;world::SpatialWorld spatial;
+    const world::Cell a{0,0,0},b{1,0,0};
+    const std::vector<world::Cell> visible{a,b},suppressed{a};
+    CHECK(terrain.publishVisible(device,spatial,visible,2,ids)==2);
+    const auto soil=terrain.soilRevision(),visual=terrain.lumaPresentationRevision();
+    CHECK(terrain.lumaFallbackRosterCurrent(visible,soil,0,visual));
+    CHECK(!terrain.lumaFallbackRosterCurrent(suppressed,soil,0,visual));
+    render::Renderer3D renderer;renderer.setModelLodEnabled(false);
+    std::vector<render::GeometryClipmapLumaSceneCaster> out;
+    CHECK(terrain.appendMaskedLumaFallbackCasters(renderer,{},suppressed,soil,false,out,8));
+    CHECK(out.size()==8);
+    for(const auto& c:out){
+        CHECK(c.fallbackHeightfieldTile.has_value());
+        CHECK(c.fallbackHeightfieldTile->x==b.x&&c.fallbackHeightfieldTile->z==b.z);
+        CHECK(c.triangle.a.x>=16.f&&c.triangle.b.x>=16.f&&c.triangle.c.x>=16.f);
+    }
+    CHECK(!terrain.appendMaskedLumaFallbackCasters(renderer,{},suppressed,soil,false,out,15)&&out.size()==8);
+    const std::vector<world::Cell> duplicate{a,a};
+    CHECK(!terrain.appendMaskedLumaFallbackCasters(renderer,{},duplicate,soil,false,out,16)&&out.size()==8);
+    CHECK(terrain.publishVisible(device,spatial,suppressed,1,ids)==0);
+    CHECK(!terrain.lumaFallbackRosterCurrent(visible,soil,0,visual));
+    CHECK(terrain.lumaPresentationRevision()!=visual);
+    terrain.shutdown(device,spatial);
+}
+
 int main() {
     try {
         residentTileRequeuedAfterBriefAbsence();
@@ -348,6 +377,7 @@ int main() {
         ecologyFirstSeenAndCursor();
         terrainTilesFeedDynamicGi();
         clipmapRosterUsesActualResidentGeometry();
+        maskedLumaFallbackUsesActualResidentSelection();
     } catch(const std::exception& e) {
         std::printf("TerraWeave review fixes: FAIL %s\n",e.what());
         return 1;

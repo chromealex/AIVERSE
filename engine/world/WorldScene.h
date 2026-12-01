@@ -26,6 +26,7 @@
 #include "engine/world/TerraWeaveHorizonPresentationQuality.h"
 #include "engine/world/TerraWeaveHorizonAdaptiveQuality.h"
 
+namespace aiverse::render { class LumaMixedCasterRoster; }
 namespace aiverse::building { class BuildingRenderer3DScene; }
 namespace aiverse::terraweave { class TerraWeaveForestScene; class TerraWeaveHorizonScene;
     class AuthoredWorldHeightSnapshot; class FoliageExclusionMask; }
@@ -43,6 +44,15 @@ public:
     ~WorldScene();
     void update(gfx::Device&,std::span<const Vec3> observers,int radius=2);
     void draw(render::Renderer3D&,Cell renderOrigin,int originCellSize);
+    // Captures only actual authored chunk ModelDraws (not water, forest,
+    // Horizon or external building providers). These other owners require
+    // separate host certification and must not be captured twice.
+    // Always submits the normal world draw once, even on caster refusal.
+    bool drawWithLumaMixedCasters(render::Renderer3D&,Cell renderOrigin,int originCellSize,
+        std::span<const Cell> runtimeReplacementCells,render::LumaMixedCasterRoster&,
+        bool otherOwnersComplete);
+    uint64_t lumaAuthoredGeometryRevision()const noexcept{return lumaAuthoredGeometryRevision_;}
+    bool lumaReplacementCellsMatch(std::span<const Cell>)const noexcept;
     // Explicit retained-CPU rigid model source only. The caller supplies
     // the actual runtime replacement roster, and must certify all other
     // scene owners separately. Same transforms and skip rule as draw().
@@ -287,6 +297,7 @@ public:
         return terraForest_.get();
     }
 private:
+    void drawImpl(render::Renderer3D&,Cell,int,render::LumaMixedCasterRoster*);
     struct Instance { size_t model=0;render::mat4 transform; };
     struct Prepared final:AsyncChunkStream::Resource {
         std::vector<std::shared_ptr<render::Model>> models;
@@ -306,6 +317,7 @@ private:
     std::shared_ptr<ModelCache> cache_;                       // "shareModels": one decoded / uploaded model per file
     bool shareModels_=false;
     bool retainLumaCasterGeometry_=false; // opt-in before worker/upload publication
+    uint64_t lumaAuthoredGeometryRevision_=1; // owner-thread resident/suppression identity
     // Null unless the manifest explicitly opts in to procedural forests.
     std::unique_ptr<terraweave::TerraWeaveForestScene> terraForest_;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> terraHorizon_;

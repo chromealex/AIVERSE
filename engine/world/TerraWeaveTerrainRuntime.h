@@ -90,6 +90,20 @@ public:
         return true;
     }
     uint64_t surfaceEpoch()const noexcept{return surfaceEpoch_;}
+    uint64_t lumaPresentationRevision()const noexcept{return lumaPresentationRevision_;}
+    // Captures actual resident/visual identity, not merely soil revision:
+    // adaptive visual-only publication can change triangles at the same soil.
+    bool lumaFallbackRosterCurrent(std::span<const world::Cell> cells,
+            uint64_t soil,uint64_t epoch,uint64_t presentation)const noexcept{
+        if(!retainLumaCasterGeometry_||soil!=earth_.revision()||epoch!=surfaceEpoch_||
+           presentation!=lumaPresentationRevision_||!surfaceGroupReady()||
+           !pending_.empty()||!deferred_.empty()||cells.size()!=residents_.size())return false;
+        size_t i=0;
+        for(const auto& [cell,patch]:residents_)
+            if(cells[i++]!=cell||!patch.resident()||patch.cell()!=cell||
+               patch.surfaceEpoch()!=epoch)return false;
+        return true;
+    }
     // Optional observer of committed tiles, e.g. dynamic GI geometry
     // (world::GiTerraWeaveResidentBridge). `published` runs after a tile's
     // model and collision were swapped in (patch = what was published);
@@ -349,6 +363,7 @@ public:
             }
             pending_.erase(it);
             ++published;
+            ++lumaPresentationRevision_;
             if(notified)
                 for(const auto& l:listeners_)if(l.published)l.published(slot->second,*notified);
         }
@@ -362,6 +377,7 @@ public:
                     deferred_.erase(it->first);
                     const world::Cell gone=it->first;
                     it=residents_.erase(it);
+                    ++lumaPresentationRevision_;
                     for(const auto& l:listeners_)if(l.retired)l.retired(gone);
                 }else ++it;
             }
@@ -452,12 +468,29 @@ public:
               TerrainPatchRenderOriginCm origin,
               std::span<const world::Cell> suppressed,uint64_t revision,
               bool allowCertifiedSurfaceGroup=false)const {
-        if(!canSuppressClipmapPresentation(suppressed,revision,allowCertifiedSurfaceGroup))
+        if(!visitClipmapFallback(suppressed,revision,allowCertifiedSurfaceGroup,
+                [&](const TerrainPatchResident& patch){patch.submit(renderer,origin);return true;}))
             throw std::logic_error("TerraWeave stale clipmap presentation selection");
-        for(const auto& [cell,patch]:residents_)
-            if(!std::binary_search(suppressed.begin(),suppressed.end(),cell))
-                patch.submit(renderer,origin);
         grassRhi_.draw(renderer,{origin.x,origin.y,origin.z});
+    }
+
+    // Same exact suppression predicate and visual patch owner as the
+    // ordinary fallback draw. No suppressed tile is expanded or charged.
+    // Grass remains a disjoint host-certified provider.
+    bool appendMaskedLumaFallbackCasters(const render::Renderer3D& renderer,
+            TerrainPatchRenderOriginCm origin,std::span<const world::Cell> suppressed,
+            uint64_t revision,bool allowCertifiedSurfaceGroup,
+            std::vector<render::GeometryClipmapLumaSceneCaster>& out,size_t limit)const{
+        if(!retainLumaCasterGeometry_||renderer.modelLodEnabled()||out.size()>limit||
+           limit>render::GiGpuBvh::kMaxPagedTriangles)return false;
+        try{
+            std::vector<render::GeometryClipmapLumaSceneCaster> staged;
+            if(!visitClipmapFallback(suppressed,revision,allowCertifiedSurfaceGroup,
+                    [&](const TerrainPatchResident& patch){
+                        return patch.appendMaskedLumaFallbackCasters(renderer,origin,staged,limit-out.size());
+                    }))return false;
+            out.insert(out.end(),staged.begin(),staged.end());return true;
+        }catch(const std::exception&){return false;}
     }
 
     // Refresh the EXISTING nav::Mesh only where newly published collision
@@ -528,6 +561,7 @@ public:
             retire(resident.shutdown(device,spatial,colliders_));
             for(const auto& l:listeners_)if(l.retired)l.retired(cell);
         }
+        if(!residents_.empty())++lumaPresentationRevision_;
         residents_.clear();
         deferred_.clear();
         grassRhi_.shutdown(device);
@@ -535,7 +569,16 @@ public:
     }
 
 private:
+    template<class Visit>
+    bool visitClipmapFallback(std::span<const world::Cell> suppressed,uint64_t revision,
+            bool allowCertifiedSurfaceGroup,Visit&& visit)const{
+        if(!canSuppressClipmapPresentation(suppressed,revision,allowCertifiedSurfaceGroup))return false;
+        for(const auto& [cell,patch]:residents_)
+            if(!std::binary_search(suppressed.begin(),suppressed.end(),cell)&&!visit(patch))return false;
+        return true;
+    }
     std::vector<PatchListener> listeners_;
+
     // Undelivered dirty records of an unloaded tile stay visible to
     // listeners until takeTerrainDirty(); coalesced per tile rectangle.
     void retire(std::vector<TerrainPatchDirtyRegion> regions){
@@ -594,6 +637,7 @@ private:
     std::function<bool()> surfaceGroupExclusive_;
     uint64_t surfaceGroupSoilRevision_=0;
     uint64_t surfaceEpoch_=0;
+    uint64_t lumaPresentationRevision_=1;
     TerrainCollisionPublisher colliders_;
     GrassPatchRenderer grassRhi_{};
     std::map<world::Cell,TerrainPatchResident> residents_;
