@@ -1531,8 +1531,9 @@ public:
     const macro::ScreenDemandStats& macroTileDemandStats()const noexcept {
         return macroTileDemandCollector_.stats();
     }
-    bool planMacroTiles(uint64_t sampleBudget,uint32_t maxJobs,macro::ScreenTilePlan& out)const {
-        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out);
+    bool planMacroTiles(uint64_t sampleBudget,uint32_t maxJobs,macro::ScreenTilePlan& out,
+                        macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline)const {
+        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out,order);
     }
     // Experimental per-view replay hook. Registered after beginScene and
     // before render, consumed once after the final opaque draw (including
@@ -1554,12 +1555,13 @@ public:
         float sceneClear[4]{}; // actual scene-linear opaque clear colour
     };
     using MacroOpaqueTilePass=std::function<void(gfx::Device&,const MacroOpaqueTileContext&)>;
-    bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn) {
+    bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn,
+                               macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline) {
         if(!dev_||modelSubmissionMainEncoded_||!fn||!tileSampleBudget||
            tileSampleBudget>macro::maxScreenTileSampleBudget||!maxJobs||maxJobs>macro::maxScreenTileJobs)return false;
         if(!macroTileDemandCollector_.active()&&!beginMacroTileDemandCollection())return false;
         macroOpaqueTilePass_=std::move(fn);macroOpaqueTileSampleBudget_=tileSampleBudget;
-        macroOpaqueTileMaxJobs_=maxJobs;return true;
+        macroOpaqueTileMaxJobs_=maxJobs;macroOpaqueTileOrder_=order;return true;
     }
     // Bind one exact selected model in an OPEN local tile pass. Only valid
     // during the current opaque callback; the replay helper owns the draw.
@@ -2533,6 +2535,7 @@ private:
     MacroOpaqueTilePass macroOpaqueTilePass_;
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;
+    macro::ScreenTileOrder macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
     uint64_t macroTileActiveViewEpoch_=0;
     macro::TileScratchPool macroTileScratch_;
     MacroLocalTileStats macroLocalTileStats_{};
