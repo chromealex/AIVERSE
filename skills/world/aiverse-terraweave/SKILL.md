@@ -1856,3 +1856,31 @@ Coarse U5 chart precision fade, mixed/steep composite limitations
 and camera-local raster/depth precision remain. Canonical hash
 period is 2^32 cells. Isolated split C++20 and source checks PASS;
 full native/Metal acceptance NOT RUN. See stage 6c5a handoff.
+
+## Stage 6c5b — bounded nonmonotone and exact mixed residual
+
+Retain the strict monotone path. MacroBoundedReliefSearch and its shared
+GLSL/MSL helper traverse a complete certified positive-ray envelope
+right-first, with endpoint Lipschitz exclusion, 24 pending intervals
+and 128 visits. Require a positive witness and bounded rightmost root
+envelope; clipped, invalid or incomplete results keep ordinary depth.
+A negative initial residual is not a miss for a nonmonotone field.
+
+For the displaced residual, require both participating explicit-height
+slots to certify the actual level-zero red bytes and physical amplitude.
+Reconstruct UNORM8 from normalized RG16 before periodic bilinear
+filtering; certificate requires at most one RG16 code error per texel
+so existing two-code slope headroom covers recovered edges. Reuse
+canonical four detile taps, rotation/scale and height-contrast blend.
+Subtract the actual interpolated displacement and affine gradient,
+never add full displacement again. Preserve exact original slice,
+proof/lease, finest regular pinned same-word triangle, control clearance,
+native/replay and base depth rules. No new resource or ABI.
+Direct combined height contrast retains its existing source certificate;
+VT combined height contrast, arbitrary slopes, residual composite grains,
+automatic importer/proof publication and full GPU acceptance pending.
+Isolated exact C++20 headers: 100000 analytic-oracle cases PASS
+(88549 hit, 9208 miss, 2243 safe incomplete). Canonical source adapter
+checks and 3840 binary32 red-recovery cases PASS. Repository native
+CTest, shaders, hardware, visual/performance and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5b.md`.
