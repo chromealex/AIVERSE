@@ -664,6 +664,12 @@ struct Bench {
             renderer.setModelLodEnabled(config["look"].getBool("lod",optim.getBool("lod",true)));   // look.lod/culling: draw-only
             renderer.setModelCullingEnabled(config["look"].getBool("culling",optim.getBool("culling",true)));
             renderer.setModelInstancingEnabled(optim.getBool("instancing",true));
+            // Compare the same native ordinary source route in both demo
+            // modes. Do not silently let MACRO-off enter GPU ICB/MDI.
+            if(config.has("macroMode")){
+                renderer.setModelMultiDrawEnabled(false);
+                renderer.setGpuAuthoredDrawEnabled(false);
+            }
             renderer.setShadowQuality(options.profile=="low"?ShadowQuality::Low:ShadowQuality::High);
             auto materialQuality=options.profile=="low"?MaterialQuality::Medium:MaterialQuality::High;
             if(config.has("materialQuality")) {
