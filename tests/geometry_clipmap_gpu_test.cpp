@@ -1,5 +1,6 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
+#include "engine/render/GeometryClipmapImportedView.h"
 #include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
 #include "engine/render/MacroResidualReliefRay.h"
 #include "engine/render/MacroCombinedReliefRay.h"
@@ -741,6 +742,135 @@ void testDisplacementOwner(){
     d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
     d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
     require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no displaced GPU budget leak");
+}
+
+void testTerrainMacroAssetPublication(){
+    using namespace aiverse::terrain;
+    TerrainMaterialPalette palette;
+    palette[0]=TerrainMaterialSlot{"terrain-pbr/import-soil",800};
+    palette[17]=TerrainMaterialSlot{"terrain-pbr/import-rock",1600};
+    palette[31]=TerrainMaterialSlot{"terrain-pbr/import-grain",800};
+    TerrainControlMap control(100,palette,packTerrainControl({0,17,127,5,4,false}));
+    PbrFixture f;auto& d=f.geometry.d;auto& gpu=f.geometry.owner;
+    d.info_.backend=Backend::Metal;d.info_.clipDepthZeroToOne=true;d.fence=1;
+    auto base=std::make_shared<TerrainControlPbrAssets>();
+    TextureDesc desc{};desc.width=desc.height=4;desc.dimension=TextureDimension::Texture2DArray;
+    desc.arrayLayers=3;desc.mipLevels=3;desc.repeat=true;desc.format=PixelFormat::RGBA8_sRGB;
+    base->arrays.baseAo=d.createTexture(desc);
+    desc.format=PixelFormat::RGBA8;base->arrays.normalRoughness=d.createTexture(desc);
+    desc.format=PixelFormat::R8;base->arrays.height=d.createTexture(desc);
+    base->resolved={{"terrain-pbr/import-soil",{0,0,0}},{"terrain-pbr/import-rock",{1,1,1}},
+                    {"terrain-pbr/import-grain",{2,2,2}}};
+    base->retain=std::make_shared<int>(1);base->repeatSamplingCertified=true;
+    uint64_t baseFence=0;bool pinBase=true;
+    base->markUsed=[&](Device& dev,uint64_t fence){
+        if(!pinBase||&dev!=&d||fence!=d.gpuSubmissionFence())return false;
+        baseFence=std::max(baseFence,fence);return true;
+    };
+    std::vector<uint8_t> normals(64,255);
+    for(size_t i=0;i<16;++i){normals[i*4]=128;normals[i*4+1]=128;}
+    auto normal=std::make_shared<const std::vector<uint8_t>>(normals);
+    std::array<TerrainMacroImportSource,3> sources;
+    for(uint32_t i=0;i<3;++i){
+        auto& s=sources[i];s.material=base->resolved[i];s.domainKey=7+i;
+        s.normalWidth=s.normalHeight=4;s.normalRgba=normal;s.normalSourceCertified=true;
+        s.heightSourceCertified=true;s.explicitHeightMatchesTerrain=true;
+        s.profile.mode=i==2?macro::MaterialMode::Granular:macro::MaterialMode::NormalHeight;
+        s.profile.tileMetresU=s.profile.tileMetresV=i==1?16.f:8.f;
+        s.profile.maxDisplacementMetres=i==1?.18f:i==2?.002f:.25f;
+        s.displacementMetres=i==2?0.f:s.profile.maxDisplacementMetres;
+        std::vector<uint8_t> red(16);
+        for(size_t j=0;j<red.size();++j)red[j]=uint8_t(176+(j%4)*20+i*4);
+        s.heightMips={{4,4,std::make_shared<const std::vector<uint8_t>>(red)},
+            {2,2,std::make_shared<const std::vector<uint8_t>>(4,206)},
+            {1,1,std::make_shared<const std::vector<uint8_t>>(1,206)}};
+    }
+    const auto writes=d.writes;
+    auto plan=buildTerrainMacroImport(base,palette,sources);
+    const uint32_t mask=1u|(1u<<17)|(1u<<31);
+    require(plan&&plan->upload&&plan->reliefMask==mask&&plan->displacement&&
+            plan->macroPalette->slots[0]->profile.heightTex==0&&
+            plan->macroPalette->slots[17]->profile.heightTex==1&&
+            !plan->macroPalette->slots[31]->relief->explicitHeight&&d.writes==writes,
+            "CPU import resolves actual layers, bakes explicit/derived charts without GPU work");
+    auto badSources=sources;badSources[1].material.layers.height=0;
+    auto partial=buildTerrainMacroImport(base,palette,badSources);
+    require(partial&&partial->status[17]==TerrainMacroImportSlotStatus::InvalidSource&&
+            partial->reliefMask==(mask&~(1u<<17))&&!partial->displacement,
+            "one bad source preserves other relief, refuses incomplete displacement");
+    badSources=sources;badSources[0].explicitHeightMatchesTerrain=false;
+    auto wrongHeight=buildTerrainMacroImport(base,palette,badSources);
+    require(wrongHeight&&wrongHeight->status[0]==TerrainMacroImportSlotStatus::InvalidSource&&
+            !(wrongHeight->reliefMask&1u),"unrelated explicit height source refused");
+    badSources=sources;badSources[2].normalWidth=badSources[2].normalHeight=2;
+    badSources[2].normalRgba=std::make_shared<const std::vector<uint8_t>>(normals.begin(),normals.begin()+16);
+    auto wrongSize=buildTerrainMacroImport(base,palette,badSources);
+    require(wrongSize&&wrongSize->status[31]==TerrainMacroImportSlotStatus::ReliefReady,
+            "valid CPU chart may still disagree with actual bound GPU array");
+    auto pool=std::make_shared<TerrainMacroReliefPool>(1);
+    auto mismatch=publishTerrainMacroAssets(d,wrongSize,pool);
+    require(mismatch&&mismatch->status==TerrainMacroAssetStatus::SourceMismatch&&
+            mismatch->material==base&&!mismatch->displacement&&d.writes==writes,
+            "actual array dimension mismatch falls back to original material");
+    auto published=publishTerrainMacroAssets(d,plan,pool);
+    require(published&&published->status==TerrainMacroAssetStatus::Ready&&published->material!=base&&
+            published->material->macroRelief&&published->displacement&&published->residual&&
+            published->residual->slots()==(1u|(1u<<17))&&
+            published->displacement->materialAssets==published->material&&
+            pool->stats().residentBytes==plan->upload->bytes.size()&&
+            pool->stats().uploads==1&&d.writes==writes+3,
+            "one immutable publication binds exact relief, displacement and independent red proofs");
+    auto again=publishTerrainMacroAssets(d,plan,pool);
+    require(again&&again->material->macroRelief==published->material->macroRelief&&
+            d.writes==writes+3&&pool->stats().reused==1,"same immutable palette reuses resident relief");
+    require(published->material->markUsed(d,1)&&baseFence==1,"composed asset and relief fence");
+    pinBase=false;require(!published->material->markUsed(d,1),"original owner refusal preserved");pinBase=true;
+    require(gpu.initialize(d,PixelFormat::RGBA16F),"imported geometry initialization");
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 100;},64);pages.advance({1,1});
+    auto lattice=planGeometryClipmap(gpu.settings(),0,0);
+    auto atlas=f.atlas->prepare(d,control,1,0,0);
+    GeometryClipmapImportedViewSettings settings;
+    TerrainDisplacementSettings displacementSettings;displacementSettings.terrainTileSpanCm=800;
+    displacementSettings.seamFadeCells=1;displacementSettings.strength=.6f;
+    settings.displacement=displacementSettings;
+    auto frame=prepareGeometryClipmapImportedView(d,gpu,pages,lattice,1,control,f.atlas,atlas,f.phase,published,{},settings);
+    require(frame&&frame->displacementApplied&&frame->geometry->displacement->residual==published->residual&&
+            frame->geometry->residualReference&&gpu.preparePbr(frame->geometry,frame->material,{}),
+            "actual frame preparation automatically consumes imported residual proof");
+    const auto beforeReuse=d.writes;
+    auto reused=prepareGeometryClipmapImportedView(d,gpu,pages,lattice,1,control,f.atlas,atlas,f.phase,
+        published,{},settings,{},{},&*frame);
+    require(reused&&reused->material==frame->material&&reused->geometry==frame->geometry&&
+            d.writes==beforeReuse,"stationary observer reuses exact frame and displacement without uploads");
+    auto nextPlan=buildTerrainMacroImport(base,palette,sources,1,0);
+    auto deferred=publishTerrainMacroAssets(d,nextPlan,pool);
+    require(deferred&&deferred->status==TerrainMacroAssetStatus::ReliefDeferred&&
+            !deferred->material->macroRelief&&deferred->displacement&&!deferred->residual,
+            "pinned generation cannot be overwritten; ordinary displacement retained");
+    frame.reset();reused.reset();atlas.reset();again.reset();published.reset();
+    d.fence=0;d.completed=1;
+    require(gpu.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),
+            "release frame owner before retiring material generation");
+    d.fence=2;d.failNext=true;
+    auto failed=publishTerrainMacroAssets(d,nextPlan,pool);
+    require(failed&&failed->status==TerrainMacroAssetStatus::ReliefDeferred&&
+            !failed->material->macroRelief&&pool->stats().failed==1,"failed upload never publishes a relief lease");
+    d.fence=3;d.completed=1;
+    auto inFlight=publishTerrainMacroAssets(d,nextPlan,pool);
+    require(inFlight&&inFlight->status==TerrainMacroAssetStatus::ReliefDeferred&&
+            pool->stats().uploads==1,"failed partial array remains protected by its submission fence");
+    d.completed=2;
+    auto recovered=publishTerrainMacroAssets(d,nextPlan,pool);
+    require(recovered&&recovered->status==TerrainMacroAssetStatus::Ready&&recovered->residual&&
+            pool->stats().uploads==2,"completed failed generation can be replaced");
+    d.fence=0;
+    require(!pool->shutdown(d),"retained/in-flight asset cannot be shut down");
+    recovered.reset();failed.reset();deferred.reset();inFlight.reset();mismatch.reset();
+    d.completed=3;
+    require(pool->shutdown(d),"completed unretained array retired through shared ledger");
+    d.destroyTexture(base->arrays.baseAo);d.destroyTexture(base->arrays.normalRoughness);d.destroyTexture(base->arrays.height);
+    require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,
+            "no imported terrain allocation budget leak");
 }
 
 void testDisplacementResidualOwner(bool mixed=false){
@@ -1639,6 +1769,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
