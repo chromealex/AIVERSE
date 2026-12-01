@@ -175,13 +175,17 @@ inline std::string macroReceiverResolveBody(){
     }
     mapping+=R"(
         if(priorOwner.x+priorOwner.y>0.0&&prev.w>0.00001&&
-           (graphRayHistory?receiver.w==3.0:receiver.w!=3.0)) {
+           (graphRayHistory?receiver.w==3.0:receiver.w!=3.0)&&
+           (!graphPointHistory||!jitteredFrame)) {
             bool graphGridHistory=graphRayHistory&&!graphPointHistory;
             float expected=graphGridHistory?depth:(p0.x>0.5?prev.z/prev.w:prev.z/prev.w*0.5+0.5);
             // Independent per-receiver motion; camera and rigid object
             // transform are already composed in the previous matrix.
             vec2 velocity=graphGridHistory?-prev.xy*inputPx.xy:nativeCentre-(prev.xy/prev.w*0.5+0.5);
-            vec2 previousUv=graphGridHistory?nativeCentre+prev.xy*inputPx.xy:sampleS-velocity-jitter.zw;
+            // The approximate graph route uses the actual projected native hit.
+            // Unlike ordinary colour reconstruction, sampleS must not shift it.
+            vec2 previousUv=graphGridHistory?nativeCentre+prev.xy*inputPx.xy:
+                (graphPointHistory?prev.xy/prev.w*0.5+0.5:sampleS-velocity-jitter.zw);
             if(expected>=0.0&&expected<1.0&&previousUv.x>px.x*0.5&&previousUv.y>px.y*0.5&&
                previousUv.x<1.0-px.x*0.5&&previousUv.y<1.0-px.y*0.5) {
 )";

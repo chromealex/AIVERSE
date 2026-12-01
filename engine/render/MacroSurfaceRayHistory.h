@@ -136,6 +136,36 @@ inline bool surfaceRayPointUnproject(const mat4& inv,float2 uv,float depth,bool 
     out={q.x/q.w,q.y/q.w,q.z/q.w};
     return std::isfinite(out.x)&&std::isfinite(out.y)&&std::isfinite(out.z);
 }
+// CPU reference of the native-centre nearest previous texel lookup.
+// Reproject the actual hit, never the bilinear colour sample or velocity.
+struct SurfaceRayPointCandidate {
+    uint32_t x=0,y=0;
+    float2 uv{};
+    float expectedDepth=1.f;
+};
+inline bool surfaceRayHistoryPointCandidate(const mat4& currentInverse,const mat4& priorMapped,
+        float2 currentUv,float currentDepth,bool zeroToOne,uint32_t width,uint32_t height,
+        SurfaceRayPointCandidate& out)noexcept{
+    out={};
+    if(!width||!height||width>32768u||height>32768u||
+       !(currentUv.x>=0.f&&currentUv.x<=1.f&&currentUv.y>=0.f&&currentUv.y<=1.f)||
+       !(currentDepth>=0.f&&currentDepth<1.f))return false;
+    float3 world;
+    if(!surfaceRayPointUnproject(currentInverse,currentUv,currentDepth,zeroToOne,world))return false;
+    const auto p=priorMapped*float4{world.x,world.y,world.z,1.f};
+    if(!(p.w>1e-5f)||!std::isfinite(p.w)||!std::isfinite(p.x)||
+       !std::isfinite(p.y)||!std::isfinite(p.z))return false;
+    const float2 texel{1.f/float(width),1.f/float(height)};
+    const float2 uv{p.x/p.w*.5f+.5f,p.y/p.w*.5f+.5f};
+    const float d=zeroToOne?p.z/p.w:p.z/p.w*.5f+.5f;
+    if(!(d>=0.f&&d<1.f&&uv.x>texel.x*.5f&&uv.y>texel.y*.5f&&
+         uv.x<1.f-texel.x*.5f&&uv.y<1.f-texel.y*.5f))return false;
+    const float x=std::floor((uv.x/texel.x-.5f)+.5f);
+    const float y=std::floor((uv.y/texel.y-.5f)+.5f);
+    if(!(x>=0.f&&x<float(width)&&y>=0.f&&y<float(height)))return false;
+    out={uint32_t(x),uint32_t(y),{(x+.5f)*texel.x,(y+.5f)*texel.y},d};
+    return true;
+}
 inline bool surfaceRayPointDepthInterval(float d,float2& out)noexcept{
     if(!(d>=0.f&&d<1.f))return false;
     const auto bits=std::bit_cast<uint32_t>(d==0.f?0.f:d);

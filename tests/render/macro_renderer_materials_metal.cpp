@@ -799,7 +799,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         const auto pointSeed=single(pointView,"surface_ray_history_point_seed",camera,true);
         require(pointSeed.receiverHistoryStored&&pointSeed.receiverSources.size()==1,
             "seed previous native graph hits for point history");
-        auto pointCam=camera;pointCam.target.x+=metrePerPixel/32.f;
+        auto pointCam=camera;pointCam.target.x+=metrePerPixel/128.f;
         renderer.lighting.sunIntensity=oldSun*.98f;
         const auto pointWarm=single(pointView,"surface_ray_history_point_warm",pointCam,true);
         const auto pointFresh=single(pointCold,"surface_ray_history_point_cold",pointCam,true);
@@ -819,11 +819,15 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         for(size_t p=0;p<pointWarm.pixels();++p){
             if(std::memcmp(pointWarm.receiverColor.pixels.data()+8*p,pointFresh.receiverColor.pixels.data()+8*p,8)==0)continue;
             const float2 uv{(float(p%96)+.5f)/96.f,(float(p/96)+.5f)/96.f};
-            require(graphPixel(pointWarm,p)&&graphPixel(pointSeed,p)&&
-                macro::temporalReceiverDepthMatch(pointSeed.depthAt(p),pointWarm.depthAt(p))&&
-                macro::surfaceRayHistoryPointMatch(currentInverse,pointInverse,uv,uv,
-                    pointWarm.depthAt(p),pointSeed.depthAt(p),after.graphHistory.zeroToOne,pointTolerance),
-                "subpixel history only reuses nearby actual same-owner full hits");
+            macro::SurfaceRayPointCandidate candidate;
+            require(macro::surfaceRayHistoryPointCandidate(currentInverse,pointMap,uv,pointWarm.depthAt(p),
+                after.graphHistory.zeroToOne,96,96,candidate),"actual projected previous native texel");
+            const size_t priorP=size_t(candidate.y)*96+candidate.x;
+            require(graphPixel(pointWarm,p)&&graphPixel(pointSeed,priorP)&&
+                macro::temporalReceiverDepthMatch(pointSeed.depthAt(priorP),candidate.expectedDepth)&&
+                macro::surfaceRayHistoryPointMatch(currentInverse,pointInverse,uv,candidate.uv,
+                    pointWarm.depthAt(p),pointSeed.depthAt(priorP),after.graphHistory.zeroToOne,pointTolerance),
+                "subpixel history only reuses nearby actual same-owner full hits and projected prior D32");
             ++pointBlended;
         }
         require(pointBlended>0,"actual bounded subpixel graph accumulation");

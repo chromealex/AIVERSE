@@ -269,10 +269,24 @@ static void testTemporalReceivers(){
     assert(surfaceRayHistoryPointProjection(graphPrior[0].graphHistory,pointGraph[0].graphHistory,
         graphPrior[0].world,pointGraph[0].world,pm,pi,pointLimit));
     assert(pointLimit>0.f&&pointLimit<=.002f/64.f);
-    auto validPerspective=perspective;validPerspective.projection.at(2,3)=-.1f;
-    auto movingPerspective=validPerspective;movingPerspective.ray.x=.001f;
-    movingPerspective.projection.at(0,3)=-.001f;
+    auto validPerspective=perspective;
+    validPerspective.projection=mat4::perspective(1.f,1.f,.1f,10.f,true);
+    auto movingPerspective=validPerspective;movingPerspective.ray={.001f,0,-.01f};
+    movingPerspective.projection=validPerspective.projection*mat4::translate({-.001f,0,.01f});
     assert(surfaceRayHistoryPointProjection(validPerspective,movingPerspective,mat4::identity(),mat4::identity(),pm,pi,pointLimit));
+    // Real perspective camera translation changes native D32. The
+    // previous depth must be projected from the reconstructed hit.
+    mat4 currentInv;SurfaceRayPointCandidate pointCandidate;
+    assert(surfaceRayPointInverse(movingPerspective.projection,currentInv));
+    const float2 centre{64.5f/128.f,32.5f/64.f};
+    assert(surfaceRayHistoryPointCandidate(currentInv,pm,centre,.9f,true,128,64,pointCandidate));
+    assert(pointCandidate.x==64&&pointCandidate.y==32&&std::abs(pointCandidate.expectedDepth-.9f)>1e-5f);
+    assert(!surfaceRayHistoryPointCandidate(currentInv,pm,centre,1.f,true,128,64,pointCandidate));
+    assert(!surfaceRayHistoryPointCandidate(mat4::identity(),mat4::translate({3,0,0}),centre,.3f,true,128,64,pointCandidate));
+    assert(!surfaceRayHistoryPointCandidate(mat4::identity(),mat4::identity(),{0,.5f},.3f,true,128,64,pointCandidate));
+    assert(!surfaceRayHistoryPointCandidate(mat4::identity(),mat4::identity(),centre,.3f,true,0,64,pointCandidate));
+    assert(surfaceRayHistoryPointCandidate(mat4::identity(),mat4::identity(),centre,.3f,false,128,64,pointCandidate));
+    assert(pointCandidate.x==64&&pointCandidate.y==32&&near(pointCandidate.expectedDepth,.3f));
     auto singularPerspective=validPerspective;singularPerspective.projection.at(3,2)=0.f;
     assert(!surfaceRayHistoryPointProjection(validPerspective,singularPerspective,mat4::identity(),mat4::identity(),pm,pi,pointLimit));
     assert(surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.500001f,.5f},.3f,.3f,true,.00003f));

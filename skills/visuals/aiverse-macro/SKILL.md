@@ -913,3 +913,9 @@ Require the same immutable graph generation, actual selected index range, minimu
 
 `PrismaStats::macroSurfaceRayPointHistoryMappedSources` counts CPU point candidates only, not GPU-accepted pixels. CPU assertions cover priority, saturation, perspective mapping, singular projection and metric/quantization rejection. Native small-subpixel orthographic test authors warm/cold native HDR/D32 equality and real full-hit/metric-checked accumulated colour. Arbitrary perspective acceptance, jitter, thin/masked/transmitting and LumaWeave remain open. No native compile, shader compiler, GPU, CTest, Studio or catalog run.
 
+### Stage 20N1 — native hit projection and prior-depth oracle
+
+Use the direct previous clip projection of the current native depth hit for the optional point-history lookup, not the ordinary reconstructed colour coordinate minus motion. The existing exact integer-grid and ordinary receiver routes remain unchanged. The shader independently vetoes point history under jitter. Retain the strict two-ULP projected prior D32, nearest prior native texel, full-hit/owner and physical uncertainty tests.
+
+`SurfaceRayPointCandidate` / `surfaceRayHistoryPointCandidate` provide a bounded CPU reference of native hit unprojection, previous clip projection, nearest texel selection, viewport/behind-camera/invalid-depth rejection and expected prior D32 in either clip convention. Use this in the physical fixture: for every changed accumulated pixel, inspect the predicted prior texel and its actual labelled hit/depth, not merely the same array index or current-frame D32. The small orthographic pan is 1/128 native pixel. CPU coverage uses a real perspective projection with independent camera translation and verifies that expected prior depth changes. This is still approximate near-point matching; not general perspective/jitter GPU acceptance or a true previous-ray reintersection. Compile, CTest, native shader/GPU/Studio/catalog NOT RUN.
+
