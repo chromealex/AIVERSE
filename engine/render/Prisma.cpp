@@ -2352,7 +2352,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         if(sky_.draw(dev,f,skySettings_,int(quality_),skyTime_>=0?skyTime_:now-skyEpoch_,
                      scene.tex,depthFor(set,w,h),skyTarget.tex,depthFor(set,w,h,true),triangle_,
                      skyAdvection_?&skyDisplacement_:nullptr)) {
-            scene=skyTarget;++stats_.passes;++stats_.effects;
+            scene=skyTarget;++stats_.passes;++stats_.effects;stats_.physicalSkyEncoded=true;
         } else if(!sky_.lastError().empty())error_=sky_.lastError();
     }
     if(fogSettings_.enabled&&hdrFrame_) {
