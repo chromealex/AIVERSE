@@ -9,6 +9,10 @@
 namespace aiverse::render::macro {
 
 constexpr uint32_t maxTileScratchSlots=8;
+// Reserve capacity for multiple in-flight GPU submissions. Current Metal
+// and Vulkan backends have 3 and 2 frame slots respectively. This is a
+// conservative work policy, not proof of completion or guaranteed fairness.
+constexpr uint32_t stableTileScratchJobsPerSubmission=2;
 
 class TileScratchPool {
 public:
@@ -27,6 +31,21 @@ public:
         return ready_;
     }
     GpuScreenEvaluator& evaluator()noexcept{return evaluator_;}
+    // Work cap for the automatic temporal path, shared across every view
+    // rendered by this renderer in the current submission. Allocation
+    // failures count too. Availability never authorizes reuse by itself;
+    // acquire() still checks the actual completion fence.
+    uint32_t availableStableJobs(const gfx::Device& dev)const noexcept{
+        const uint64_t fence=dev.gpuSubmissionFence(),completed=dev.gpuCompletedFence();
+        if(!fence||completed>=fence||!dev.gpuHealthy())return 0;
+        uint32_t occupied=0,available=0;
+        for(const auto& slot:slots_){
+            if(slot.fence==fence)++occupied;
+            else if(!slot.fence||slot.fence<=completed)++available;
+        }
+        return occupied>=stableTileScratchJobsPerSubmission?0u:
+            std::min(available,stableTileScratchJobsPerSubmission-occupied);
+    }
     // Only the current render thread may acquire. Output remains borrowed
     // and stable through the fence; a later acquisition cannot alias it.
     const TileReplayResources* acquire(gfx::Device& dev,const ScreenGrid& grid,
