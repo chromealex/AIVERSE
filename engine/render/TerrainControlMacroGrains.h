@@ -1,5 +1,5 @@
 // Native MACRO grain-only palette ABI for the selected terrain chart.
-// Staging contract: does not enable main/replay pipelines or tile demand.
+// Grain-only slots and continuous-relief slots share the frame-local U6 ABI.
 #pragma once
 #include "engine/render/TerrainControlMacroProfiles.h"
 #include "engine/render/MacroAnalytic.h"
@@ -35,5 +35,18 @@ inline std::optional<TerrainControlMacroGrainGpuUniforms> packTerrainControlMacr
     }
     if(!any)return {};
     return u;
+}
+// Match model MACRO demand policy: continuous height requests 2x2;
+// grain-only Macro3 can request 4x4. A combined publication takes the
+// maximum, but the shared planner still owns budget downgrade.
+inline uint32_t terrainControlMacroTileRate(const TerrainControlMacroGrainGpuUniforms& u) {
+    uint32_t rate=0;
+    for(const auto& p:u.slots){
+        if(p.appearance.keys[3]!=0&&p.appearance.keys[2]>=2&&p.grain[3]>0.f)
+            rate=std::max(rate,2u);
+        else if(p.appearance.keys[3]==0&&p.appearance.keys[2]>=3&&p.grain[0]>0.f&&p.grain[3]>0.f)
+            return 4u;
+    }
+    return rate;
 }
 } // namespace aiverse::render
