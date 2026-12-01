@@ -3,6 +3,7 @@
 // immutable, bounded point-query program. No texture, mesh or new graph
 // asset format. Unsupported operations keep the existing baked path.
 #include "MacroSurfaceGraphMetric.h"
+#include "MacroSurfaceRayTransition.h"
 #include <bit>
 #include <array>
 #include <optional>
@@ -110,12 +111,16 @@ public:
     int periodU()const noexcept{return periodU_;}int periodV()const noexcept{return periodV_;}
     float minFeature()const noexcept{return minFeature_;}
     float maxMorphFeature()const noexcept{return maxMorphFeature_;}
+    bool farPositive()const noexcept{return farPositive_;}
+    float presentationBlendWeight(float footprint,float cosine)const noexcept{
+        return surfaceRayBlendWeight(footprint,maxMorphFeature_,farPositive_,cosine);
+    }
     // Conservative early admission, before the physical shader fade starts.
     // Use the LARGEST contributing morphology, not the smallest normal
     // differentiation step. Unknown screen scale keeps the candidate.
     bool potentiallyVisible(double pixelsPerMetre)const noexcept{
         return farPositive_||!std::isfinite(pixelsPerMetre)||pixelsPerMetre<=0.||
-            (maxMorphFeature_>0.f&&pixelsPerMetre*maxMorphFeature_>=.5);
+            (maxMorphFeature_>0.f&&pixelsPerMetre*maxMorphFeature_>=surfaceRayAdmissionPixels);
     }
     // Exact specialization identity. No hash collision, node name, JSON
     // spelling, graph pointer, authored bake resolution or object padding.
@@ -123,7 +128,7 @@ public:
         std::string key;key.reserve(64+64*code_.size());
         const auto word=[&](uint32_t x){for(unsigned i=0;i<4;++i)key.push_back(char((x>>(8*i))&255u));};
         const auto f=[&](float x){word(std::bit_cast<uint32_t>(x));};
-        word(1); // source specialization ABI revision
+        word(2); // source specialization ABI revision: continuous presentation transition
         f(metric_.tileU);f(metric_.tileV);f(metric_.bound);
         word(uint32_t(periodU_));word(uint32_t(periodV_));f(minFeature_);
         word(output_);word(uint32_t(code_.size()));

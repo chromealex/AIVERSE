@@ -394,6 +394,29 @@ static void testSurfaceRayProgram(){
     assert(p->maxMorphFeature()>0&&p->potentiallyVisible(.51/p->maxMorphFeature())&&
            !p->potentiallyVisible(.49/p->maxMorphFeature())&&
            p->potentiallyVisible(std::numeric_limits<double>::infinity()));
+    const float feature=p->maxMorphFeature();
+    assert(p->presentationBlendWeight(feature*2,1)==0.f);
+    assert(p->presentationBlendWeight(feature,1)==0.f);
+    assert(p->presentationBlendWeight(feature/4,1)==1.f);
+    assert(std::abs(p->presentationBlendWeight(feature/2,1)-.5f)<1e-6f);
+    assert(p->presentationBlendWeight(feature/4,.6f)==0.f);
+    assert(p->presentationBlendWeight(feature/4,.8f)==1.f);
+    assert(std::abs(p->presentationBlendWeight(feature/4,.7f)-.5f)<1e-6f);
+    assert(p->presentationBlendWeight(-1,1)==0.f);
+    assert(p->presentationBlendWeight(std::numeric_limits<float>::infinity(),1)==0.f);
+    // Continuous, monotonic transition at fixed physical feature size,
+    // with exact zero and one endpoints. No sampled screen noise.
+    float previous=0.f;
+    for(unsigned i=0;i<=400;++i){
+        const float pixels=.01f*float(i);
+        const float w=p->presentationBlendWeight(pixels>0?feature/pixels:feature*1e6f,1);
+        assert(w>=previous&&w<=1.f&&w-previous<=.008f);
+        previous=w;
+    }
+    assert(previous==1.f);
+    assert(surfaceRayBlendDistance(.001f,0.f,0.f)==.001f&&surfaceRayBlendDistance(.001f,0.f,1.f)==0.f);
+    assert(std::abs(surfaceRayBlendDistance(.001f,0.f,.5f)-.0005f)<1e-9f);
+    assert(std::abs(surfaceRayBlendDistance(0.f,.001f,.5f)-.0005f)<1e-9f);
     SurfaceRayQuery query;query.chart={.05f,.05f,0.f,.01f};
     const auto expected=(2.f*p->field({.05f,.05f},{},0.f).value-1.f)*.001f;
     const auto actual=p->trace(query);
@@ -411,8 +434,12 @@ static void testSurfaceRayProgram(){
     assert(rasterG.find("gl_FragDepth = macroHit.depth;")!=std::string::npos&&
            rasterM.find("macroDepth = macroHit.depth;")!=std::string::npos&&
            rasterG.find("if(graphRay.hit.y==2.0f)")!=std::string::npos&&
-           rasterG.find("if(macroHit.surfaceGraphHit) n=macroHit.normal;")!=std::string::npos&&
-           rasterM.find("if(macroHit.surfaceGraphHit) n=macroHit.normal;")!=std::string::npos&&
+           rasterG.find("macroTraceBakedHeight(")!=std::string::npos&&
+           rasterM.find("macroTraceSurfaceGraph(")!=std::string::npos&&
+           rasterG.find("if(weight>=1.0f)return graph;")!=std::string::npos&&
+           rasterM.find("if(!(weight>0.0f)||!baked.traceComplete")!=std::string::npos&&
+           rasterG.find("if(macroHit.surfaceGraphWeight>=1.0f)n=macroHit.normal;")!=std::string::npos&&
+           rasterM.find("if(macroHit.surfaceGraphWeight>=1.0f)n=macroHit.normal;")!=std::string::npos&&
            rasterG.find("macroHeightTexel(heightTex")!=std::string::npos);
     const auto stableG=rasterG,stableM=rasterM;
     assert(!injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant)&&
@@ -511,7 +538,9 @@ static void testSurfaceRayProgram(){
     constantNode.set("op",Json::string("constant"));constantNode.set("inputs",Json::array());
     constantNode.set("properties",Json::parse(R"({"value":0.75})"));
     const auto baseline=SurfaceRayProgram::compile(tg::compile(constant));
-    assert(baseline&&baseline->potentiallyVisible(.001));
+    assert(baseline&&baseline->potentiallyVisible(.001)&&baseline->farPositive());
+    assert(baseline->presentationBlendWeight(100.f,1.f)==1.f);
+    assert(baseline->presentationBlendWeight(100.f,.6f)==0.f);
     query.toward={0,0,-1,0};assert(p->trace(query).status()==SurfaceRayStatus::Miss);
     query.toward={0,0,2,0};assert(p->trace(query).status()==SurfaceRayStatus::Invalid);
     query.toward={0,0,1,0};query.chart.w=actual.hit.x*.5f;

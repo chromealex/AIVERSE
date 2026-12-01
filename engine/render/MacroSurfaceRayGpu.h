@@ -62,6 +62,15 @@ float2 srMorph(float2 uv,float2 radius,float footprint,int kind,int pu,int pv,
     s+="float2 srMetric(){return float2("+literal(m.tileU)+","+literal(m.tileV)+");}\n";
     s+="float2 srPeriods(){return float2("+std::to_string(p.periodU())+".0f,"+std::to_string(p.periodV())+".0f);}\n";
     s+="float srFeature(){return "+literal(p.minFeature())+";}\n";
+    s+="float srTransitionFeature(){return "+literal(p.maxMorphFeature())+";}\n";
+    s+="bool srFarPositive(){return "+std::string(p.farPositive()?"true":"false")+";}\n";
+    s+="float srPresentationWeight(float fp,float cosine){\n"
+       " if(!((fp>=0.0f)&&(fp<=3.402823466e38f)))return 0.0f;\n"
+       " float angle=smoothstep("+literal(surfaceRayBlendStartCosine)+","+literal(surfaceRayBlendEndCosine)+",cosine);\n"+
+       " float feature=srTransitionFeature();\n"
+       " float scale=srFarPositive()?1.0f:feature<=0.0f?0.0f:fp<=0.0f?1.0f:smoothstep("+
+       literal(surfaceRayBlendStartPixels)+","+literal(surfaceRayBlendEndPixels)+",feature/fp);\n"
+       " return angle*scale;\n}\n";
     s+=R"MSL(
 struct SurfaceRayShaderResult {float4 hit;float4 normal;};
 SurfaceRayShaderResult srFinish(uint status,uint visits){

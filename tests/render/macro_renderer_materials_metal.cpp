@@ -560,6 +560,39 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
     require(!limited.surfaceRayStats.directDraws&&limited.surfaceRayStats.budgetRejected,
         "budget refuses actual native graph before raster");
     equalCapture(baked,limited,"budget fallback equals baked HDR/depth");
+    // Same physical chart and matched camera poses across the analytic
+    // presentation transition. The .75 feature-pixel pose is intentionally
+    // inside conservative CPU admission but at the exact baked endpoint.
+    // A lower pose is outside CPU admission. Never compare unrelated
+    // pixel addresses across different zoomed cameras.
+    {
+        const auto binding=macro::residentSurfaceRayBinding(dev,*model,model->materials[0]);
+        require(bool(binding)&&binding->program.maxMorphFeature()>0,"transition chart scale");
+        const float feature=binding->program.maxMorphFeature();
+        constexpr uint64_t view=728;
+        for(float ratio:{.25f,.75f,1.5f,2.5f,4.f}){
+            const auto cam=cameraAt(.001f,.001f,96.f*feature/(2.f*ratio));
+            const auto capture=[&](const std::vector<Material>* mats,bool enabled,const char* name){
+                return captureView(dev,renderer,prisma,*model,mats,cam,96,96,view,false,0,name,folder,
+                    false,false,mat4::identity(),false,false,nullptr,nullptr,{},0,{},enabled);
+            };
+            const std::string prefix="surface_ray_transition_"+std::to_string(int(ratio*100.f));
+            const auto base=capture(&off,false,(prefix+"_base").c_str());
+            const auto baked=capture(nullptr,false,(prefix+"_baked").c_str());
+            const auto actual=capture(nullptr,true,(prefix+"_graph").c_str());
+            require(actual.surfaceRayStats.directDraws==(ratio>=.75f?1u:0u)&&
+                !actual.surfaceRayStats.pipelineFallbacks&&!actual.surfaceRayStats.drawFailures,
+                "physical footprint admission reaches correct native route");
+            for(size_t p=0;p<actual.pixels();++p){
+                const auto d=actual.depthAt(p),b=base.depthAt(p);
+                require((d<1.f)==(b<1.f)&&d<=std::nextafter(b,1.f),
+                    "transition keeps source coverage and positive ray depth");
+            }
+            if(ratio<1.f)(void)compareZoomReference(baked,actual);
+        }
+        prisma.retireView(view);
+        std::puts("[macro-materials] PASS surface graph footprint transition matched native endpoints");
+    }
     // Stage 20J: canonical temporal integration, current-only graph
     // metadata and actual shared-budget rejection. Never accept graph
     // history just because the physical mode stays 3.
