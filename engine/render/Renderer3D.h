@@ -596,6 +596,17 @@ public:
     // Optional fixed scene bounds for interior/model viewers; clear to use RTS ground fitting.
     void setShadowBounds(float3 lo, float3 hi) { shadowBoundsMin_=lo; shadowBoundsMax_=hi; hasShadowBounds_=true; }
     void clearShadowBounds() { hasShadowBounds_=false; }
+    // Optional small-world directional-shadow projection. Defaults retain
+    // the historic large-world margin and receiver bias. No shader ABI change.
+    bool setShadowPrecision(float lateralMetres,float nearMetres,float farMetres,float biasTexels) {
+        if(!std::isfinite(lateralMetres)||!std::isfinite(nearMetres)||!std::isfinite(farMetres)||
+           !std::isfinite(biasTexels)||lateralMetres<.01f||lateralMetres>100.f||
+           nearMetres<.01f||nearMetres>100.f||farMetres<.01f||farMetres>100.f||
+           biasTexels<.1f||biasTexels>4.f)return false;
+        shadowLateralPadding_=lateralMetres;shadowNearPadding_=nearMetres;
+        shadowFarPadding_=farMetres;shadowNormalBiasTexels_=biasTexels;return true;
+    }
+    float shadowWorldTexelMetres()const noexcept{return shadowTexelWorld_;}
     // Scoped capture override: one shared light frustum for every face of a
     // cubemap (or any view set) so shadows meet at the face seams.
     struct ShadowBoundsState { bool set=false; float3 lo{}, hi{}; };
@@ -2169,6 +2180,8 @@ private:
     int highShadowSize_ = 2048;
     float shadowTexelWorld_ = 0.05f;   // world size of one shadow-map texel
     float shadowExtent_ = 50.0f;       // world size covered by the shadow map
+    float shadowLateralPadding_=2.f,shadowNearPadding_=40.f,shadowFarPadding_=10.f;
+    float shadowNormalBiasTexels_=1.5f;
     bool hasShadowBounds_ = false;
     float3 shadowBoundsMin_{}, shadowBoundsMax_{};
     ShadowQuality quality_ = ShadowQuality::Medium;
