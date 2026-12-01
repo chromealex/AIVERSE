@@ -320,7 +320,7 @@ void Prisma::collectCompletedSizes(uint64_t completedGpuFence) {
             s.graphExecutor->collectCompleted(completedGpuFence);
 }
 void Prisma::retireView(uint64_t id) {
-    macroTileHistories_.erase(id);
+    macroTileHistories_.erase(id);macroSurfaceRayGovernors_.erase(id);
     lensWaterViews_.erase(id);
     shockwaves_.erase(id);
     if (auto it = dlssViews_.find(id); it != dlssViews_.end()) {
@@ -394,6 +394,7 @@ size_t Prisma::retireUnregisteredViews(
     append(adaptivePressure_);
     append(motionViews_);
     append(macroTileHistories_);
+    append(macroSurfaceRayGovernors_);
     append(viewMacroFocus_);
     append(macroFocusViews_);
     append(macroBokehViews_);
@@ -734,7 +735,7 @@ void Prisma::shutdown() {
     externalGeometryPoolKnownBytes_=0;
     externalPresentationAssetKnownBytes_=0;
     motionViews_.clear();
-    macroTileHistories_.clear();
+    macroTileHistories_.clear();macroSurfaceRayGovernors_.clear();
     viewDimensions_.clear();
     requestedOutputSizes_.clear();
     macroRasterPlan_={};macroRasterSceneReady_=false;
@@ -1391,8 +1392,29 @@ macro::ScreenTileHistory* Prisma::macroTileHistory() {
     return &it->second;
 }
 
+macro::SurfaceRayBudgetLimits Prisma::macroSurfaceRayBudgetLimits(
+        uint64_t sites,uint32_t width,uint32_t height,bool adaptive){
+    constexpr size_t maxViews=16;
+    const auto fixed=macro::fixedSurfaceRayLimits(sites);
+    if(!adaptive||!fixed.sites||!width||!height||!dev_||!dev_->gpuHealthy()){
+        macroSurfaceRayGovernors_.erase(viewId_);return fixed;
+    }
+    auto it=macroSurfaceRayGovernors_.find(viewId_);
+    if(it==macroSurfaceRayGovernors_.end()){
+        if(macroSurfaceRayGovernors_.size()>=maxViews)return fixed;
+        it=macroSurfaceRayGovernors_.try_emplace(viewId_).first;
+    }
+    // Same host-owned, completed scope as tile and bokeh governors; never
+    // drain a timing queue, issue a nested query or use frame/FPS timing.
+    const auto sample=scopedGpuTimings_.find(viewId_);
+    const bool present=sample!=scopedGpuTimings_.end();
+    return it->second.observe(width,height,fixed.sites,dev_->frameSerial(),
+        present?sample->second.sampleSequence:0,present?sample->second.lastGpuMs:0.,
+        present?sample->second.gpuFenceAtRead:0,dev_->gpuCompletedFence());
+}
+
 void Prisma::resetMotionHistory(uint64_t id) {
-    macroTileHistories_.erase(id);
+    macroTileHistories_.erase(id);macroSurfaceRayGovernors_.erase(id);
     macroBokehViews_.erase(id);
     if(auto it=macroFocusViews_.find(id);it!=macroFocusViews_.end())it->second.valid=false;
     // Epoch is created even if the camera has not rendered before; this
@@ -1410,7 +1432,7 @@ void Prisma::resetMotionHistory(uint64_t id) {
     resetAutoExposure(id);
 }
 void Prisma::resetMotionHistory() {
-    macroTileHistories_.clear();
+    macroTileHistories_.clear();macroSurfaceRayGovernors_.clear();
     macroBokehViews_.clear();
     for(auto& [id,focus]:macroFocusViews_)focus.valid=false;
     for (auto& [id, view] : motionViews_) {

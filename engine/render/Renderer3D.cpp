@@ -637,6 +637,8 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
     const char* surfaceRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY");
     setMacroSurfaceRay(surfaceRay&&std::strcmp(surfaceRay,"1")==0);
+    const char* adaptiveRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_ADAPTIVE");
+    setMacroSurfaceRayAdaptive(adaptiveRay&&std::strcmp(adaptiveRay,"1")==0);
     macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
     macroDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
@@ -694,7 +696,8 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};
-    setMacroSurfaceRay(false);macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
+    setMacroSurfaceRay(false);setMacroSurfaceRayAdaptive(false);
+    macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
     macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
@@ -2465,16 +2468,36 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
        !initMacroTileMeshPipelines()){
         macroLocalTileStats_.unsupportedScene=true;return;
     }
-    if(!macroTileScratch_.init(*dev_,gpuDeviceLease_)){
-        macroLocalTileStats_.scratchUnavailable=macroLocalTileStats_.planned;return;
+    // Each graph-pinned inventory member consumes its own ray work in
+    // native-centre and candidate. GPU sources contribute their certified
+    // aggregate/fixed index bound, never guessed geometry. The base phase
+    // is ordinary. Compute once, before allocating scratch for any tile.
+    uint64_t graphIndices=0;uint32_t graphMembers=0;
+    for(const auto& command:ctx.selectedCommands)if(command.surfaceRay){
+        const uint32_t count=command.surfaceRayIndexBound?command.surfaceRayIndexBound:command.cpu.indexCount;
+        if(!count||count%3u||graphIndices>UINT64_MAX-count||graphMembers==UINT32_MAX){
+            macroLocalTileStats_.unsupportedScene=true;return;
+        }
+        graphIndices+=count;++graphMembers;
     }
     uint64_t sites=0,nativePixels=0;
     for(const auto& t:ctx.plan.tiles){sites+=2*t.sampleCount()+t.pixelCount();nativePixels+=t.pixelCount();}
     macro::TileReplayBudget raster{sites,3u*macroLocalTileStats_.planned};
     macro::GpuScreenBudget compute{sites+nativePixels,4u*macroLocalTileStats_.planned};
     macro::SelectedOpaqueReplayBudget draws{macro::maxSelectedOpaqueReplayDraws,true};
+    bool scratchInitialized=false;
     for(const auto& tile:ctx.plan.tiles){
         if(drawCost>draws.remainingDraws/3u||!dev_->gpuHealthy())break;
+        if(!macroSurfaceRayBudget_.admitReplay(tile.pixelCount(),tile.sampleCount(),graphIndices,graphMembers)){
+            ++macroLocalTileStats_.surfaceRayBudgetSkipped;continue;
+        }
+        if(!scratchInitialized){
+            if(!macroTileScratch_.init(*dev_,gpuDeviceLease_)){
+                macroLocalTileStats_.scratchUnavailable=macroLocalTileStats_.planned-macroLocalTileStats_.surfaceRayBudgetSkipped;
+                return;
+            }
+            scratchInitialized=true;
+        }
         macro::ScreenGrid grid;
         if(!macro::makeTileScreenGrid(ctx.plan.width,ctx.plan.height,tile.samplesPerAxis,
                                      ctx.clipDepthZeroToOne,grid)){++macroLocalTileStats_.failed;break;}
@@ -2762,6 +2785,15 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }
         macroSurfaceRayWidth_=uint32_t(sw);macroSurfaceRayHeight_=uint32_t(sh);
     }
+    // Independent ray governor: consume the existing completed view
+    // query before the first graph bind, whether or not tiles were enabled.
+    // Disabled/incompatible views retire their CPU policy state. Never
+    // reset an in-progress budget or borrow another view's timing.
+    const uint64_t rayCeiling=macroSurfaceRayMainPass_?macroSurfaceRayBudget_.stats.limits.requestedSites:0;
+    const auto rayLimits=post_?post_->macroSurfaceRayBudgetLimits(rayCeiling,
+        macroSurfaceRayWidth_,macroSurfaceRayHeight_,macroSurfaceRayMainPass_&&macroSurfaceRayAdaptive_):
+        macro::fixedSurfaceRayLimits(rayCeiling);
+    macroSurfaceRayBudget_.begin(rayCeiling,rayLimits);
     renderModels(1);
     macroSurfaceRayMainPass_=false;
     macroReceiverMrtPass_=nullptr;

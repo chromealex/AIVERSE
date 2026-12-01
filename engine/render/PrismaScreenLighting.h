@@ -57,6 +57,9 @@ public:
     macro::ScreenTileHistory* macroTileHistory() override {
         return post_?post_->macroTileHistory():nullptr;
     }
+    macro::SurfaceRayBudgetLimits macroSurfaceRayBudgetLimits(uint64_t sites,uint32_t w,uint32_t h,bool adaptive) override{
+        return post_?post_->macroSurfaceRayBudgetLimits(sites,w,h,adaptive):macro::fixedSurfaceRayLimits(sites);
+    }
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override {
         return post_ && post_->screenReflectionRay(maxDistance, thickness, steps);
     }

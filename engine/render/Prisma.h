@@ -610,6 +610,7 @@ public:
     }
     gfx::TextureHandle macroTileCompositionTarget() const override {return macroTileCompositionTarget_;}
     macro::ScreenTileHistory* macroTileHistory() override;
+    macro::SurfaceRayBudgetLimits macroSurfaceRayBudgetLimits(uint64_t sites,uint32_t width,uint32_t height,bool adaptive) override;
     bool wantsMacroReceiverReplay() const override;
     macro::TemporalReceiverTargets macroReceiverReplayTargets(int w,int h,gfx::TextureHandle nativeDepth) override;
     macro::TemporalReceiverTargets macroReceiverNativeTargets(int w,int h,gfx::TextureHandle nativeDepth) override;
@@ -845,6 +846,7 @@ private:
     // Sparse CPU-only scheduling preferences; independent of render-size
     // targets and object-motion/temporal effect enablement.
     std::map<uint64_t, macro::ScreenTileHistory> macroTileHistories_;
+    std::map<uint64_t, macro::SurfaceRayBudgetGovernor> macroSurfaceRayGovernors_; // CPU-only, independent of tiles
     std::map<uint64_t, TemporalView> temporalViews_;
     std::map<uint64_t, PrismaAdaptiveResolution> adaptiveViews_;
     std::map<uint64_t, ViewGpuTiming> scopedGpuTimings_;

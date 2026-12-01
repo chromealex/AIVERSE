@@ -443,6 +443,50 @@ static void testSurfaceRayProgram(){
     assert(!surfaceRayMdiIndexCount(mdi,4,indices)&&indices==36);
     budget.reset(1200);assert(!budget.charge(10,10,36,65)&&budget.remainingSites()==1200);
     assert(!budget.charge(UINT32_MAX,UINT32_MAX,UINT64_MAX)&&budget.remainingSites()==1200);
+    // Whole-tile ray preflight leaves both counters unchanged. Base is
+    // ordinary; exactly native-centre and candidate need graph work.
+    budget.reset(10000);
+    assert(budget.admitReplay(100,400,60,10)&&budget.remainingSites()==10000&&budget.remainingMembers()==64);
+    assert(!budget.admitReplay(100,401,60,10)&&budget.stats.replayBudgetRejected==1);
+    assert(!budget.admitReplay(1,1,6,33)&&!budget.admitReplay(UINT64_MAX,1,6,1));
+    assert(!budget.admitReplay(10,10,7,1)&&!budget.admitReplay(10,10,6,0));
+    assert(budget.admitReplay(100,400,0,0)&&budget.remainingSites()==10000);
+    assert(budget.charge(10,10,60,10)&&budget.charge(20,20,60,10)&&!budget.remainingSites());
+    // Completed-scope policy samples below are synthetic CPU oracle
+    // inputs, not GPU measurements or device acceptance.
+    SurfaceRayBudgetGovernor a,b;
+    constexpr uint64_t cap=defaultSurfaceRayRasterSites;
+    auto first=a.observe(100,100,cap,1,100,30.,1,1);
+    assert(first.adaptive&&!first.timingFresh&&first.sites==cap);
+    assert(b.observe(100,100,cap,1,50,5.,1,1).sites==cap);
+    SurfaceRayBudgetLimits limits;
+    for(uint64_t frame=2;frame<=5;++frame)
+        limits=a.observe(100,100,cap,frame,99+frame,30.,frame,frame);
+    assert(limits.timingFresh&&limits.tier==ReplayLoadTier::Medium&&limits.sites==cap/2&&limits.memberLimit==32);
+    // Same frame and repeated sequence cannot add a pressure sample.
+    auto duplicate=a.observe(100,100,cap,5,104,30.,5,5);
+    assert(duplicate.sites==cap/2&&duplicate.sampleSequence==limits.sampleSequence);
+    for(uint64_t frame=6;frame<=15;++frame)
+        limits=a.observe(100,100,cap,frame,99+frame,30.,frame,frame);
+    assert(limits.tier==ReplayLoadTier::Low&&limits.sites==cap/4&&limits.memberLimit==16);
+    const auto stale=a.observe(100,100,cap,16,114,30.,15,30);
+    assert(!stale.timingFresh&&stale.sites==cap/4);
+    // A long fast streak can recover but never exceed the authored cap.
+    for(uint64_t frame=17;frame<=130;++frame)
+        limits=a.observe(100,100,cap,frame,99+frame,5.,frame,frame);
+    assert(limits.sites==cap&&limits.memberLimit==64);
+    assert(b.observe(100,100,cap,130,51,5.,130,130).sites==cap);
+    const auto resized=a.observe(200,100,cap,131,230,30.,131,131);
+    assert(!resized.timingFresh&&resized.sites==cap);
+    const auto changedCap=a.observe(200,100,cap/2,132,231,30.,132,132);
+    assert(!changedCap.timingFresh&&changedCap.sites==cap/2);
+    a.reset();assert(!a.observe(200,100,cap,133,232,30.,133,133).timingFresh);
+    auto excessive=fixedSurfaceRayLimits(maxSurfaceRayRasterSites);excessive.memberLimit=999;
+    budget.begin(1000,excessive);
+    assert(budget.stats.limits.requestedSites==1000&&budget.remainingSites()==1000&&budget.remainingMembers()==64);
+    auto reduced=fixedSurfaceRayLimits(500);reduced.memberLimit=2;
+    budget.begin(1000,reduced);
+    assert(!budget.charge(1,1,9,3)&&budget.remainingSites()==500&&budget.remainingMembers()==2);
     cache.clear();assert(!cache.size()&&!cache.bytes()&&sourceVariant->key==p->specializationKey());
     const auto same=other->trace(query);
     assert(same.hit.x==actual.hit.x&&same.hit.y==actual.hit.y);

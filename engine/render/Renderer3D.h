@@ -193,6 +193,11 @@ public:
     // Optional CPU scheduling history owned by the active presentation view.
     // No stable view owner means stateless scheduling, never shared history.
     virtual macro::ScreenTileHistory* macroTileHistory() {return nullptr;}
+    // Optional view-owned completed GPU timing policy. Default providers
+    // remain stateless and cannot raise the authored analytic budget.
+    virtual macro::SurfaceRayBudgetLimits macroSurfaceRayBudgetLimits(uint64_t sites,uint32_t,uint32_t,bool){
+        return macro::fixedSurfaceRayLimits(sites);
+    }
     // Optional bounded, current-frame receiver replay. Owner keeps scratch
     // alive through the real submission fence; no history allocation here.
     virtual bool wantsMacroReceiverReplay() const {return false;}
@@ -1598,6 +1603,7 @@ public:
                                uint32_t maxJobs=macro::maxTileScratchSlots);
     struct MacroLocalTileStats {
         uint32_t planned=0,encoded=0,failed=0,scratchUnavailable=0;
+        uint32_t surfaceRayBudgetSkipped=0; // no scratch/pass was attempted
         uint32_t retainedTiles=0,deferredPromotions=0,submissionJobLimit=0;
         uint64_t drawAttempts=0;
         // Planned/encoded work counters, not GPU completion or refined-pixel coverage.
@@ -1621,6 +1627,9 @@ public:
         macroSurfaceRayEnabled_=enabled;
         macroSurfaceRayBudget_.reset(enabled?rasterSites:0);
     }
+    // Separate opt-in: adapt only from this view's completed scoped GPU
+    // samples, never a CPU/FPS estimate or another camera's timing.
+    void setMacroSurfaceRayAdaptive(bool enabled)noexcept{macroSurfaceRayAdaptive_=enabled;}
     const macro::SurfaceRayRasterStats& macroSurfaceRayStats()const noexcept{return macroSurfaceRayBudget_.stats;}
     // Actual encoded main-opaque MACRO-authored model members by logical
     // Base/Macro1/2/3 tier; not visibility, pixel coverage or GPU completion.
@@ -2619,7 +2628,7 @@ private:
     macro::ReplayViewScheduler macroReplayViewScheduler_;
     MacroLocalTileStats macroLocalTileStats_{};
     bool macroAutoDetail_=false;
-    bool macroSurfaceRayEnabled_=false,macroSurfaceRayMainPass_=false;
+    bool macroSurfaceRayEnabled_=false,macroSurfaceRayMainPass_=false,macroSurfaceRayAdaptive_=false;
     uint32_t macroSurfaceRayWidth_=0,macroSurfaceRayHeight_=0;
     macro::SurfaceRayRasterBudget macroSurfaceRayBudget_;
     std::shared_ptr<macro::SurfaceRaySourceCache> macroSurfaceRaySources_;

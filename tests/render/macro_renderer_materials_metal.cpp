@@ -123,7 +123,8 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
         const mat4* secondWorld=nullptr,const std::vector<Material>* secondMaterials=nullptr,
         std::span<const ModelDraw> extraDraws={},int primitiveMaterialFilter=-1,
         const std::function<void(ModelDraw&)>& preparePrimary={},
-        bool surfaceRay=false,uint64_t rayBudget=macro::defaultSurfaceRayRasterSites){
+        bool surfaceRay=false,uint64_t rayBudget=macro::defaultSurfaceRayRasterSites,
+        bool expectRayBudgetSkip=false,bool adaptiveRay=false){
     Capture c;c.w=w;c.h=h;
     gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
     gfx::PassDesc output;output.colorTarget=dev.createTexture(td);
@@ -136,6 +137,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     renderer.beginScene(temporalJitter?prisma.jitteredCamera(camera,w,h):camera,w,h);renderer.clearModelError();
     renderer.setMacroAutoDetail(automaticDetail);
     renderer.setMacroSurfaceRay(surfaceRay,rayBudget);
+    renderer.setMacroSurfaceRayAdaptive(adaptiveRay);
     ModelDraw draw;draw.model=&model;draw.materials=materials;draw.world=world;
     draw.primitiveMaterialFilter=primitiveMaterialFilter;
     if(temporalJitter)draw.persistentId=913;
@@ -174,7 +176,11 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
         std::fprintf(stderr,"[macro-materials] model error: %s\n",renderer.modelError().c_str());
     require(renderer.modelError().empty(),"actual PBR pipeline");
     require(!blockers&&!s.failed&&!s.scratchUnavailable&&!s.unsupportedScene,"complete supported scene");
-    if(expectedRate){
+    if(expectRayBudgetSkip){
+        require(local&&demand&&s.planned==1&&!s.encoded&&s.surfaceRayBudgetSkipped==1&&
+            c.surfaceRayStats.replayBudgetRejected==1&&!s.drawAttempts,
+            "whole graph tile declined before scratch/pass on insufficient remaining ray budget");
+    }else if(expectedRate){
         require(local&&demand&&s.planned==1&&s.encoded==1&&
             s.encodedPixels==1024&&s.encodedSamples==uint64_t(1024)*expectedRate*expectedRate&&
             s.drawAttempts>=3,"expected real local sample rate");
@@ -711,6 +717,21 @@ void surfaceRayBatchCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& 
     const auto instancedLocal=pair("surface_ray_batch_instanced_local",true,true);
     require(instancedLocal.surfaceRayStats.replayBinds>=4,"exact instance member graph replay");
     compareLocal(instanced,instancedLocal,"surface graph instanced local",false);
+    // Enough to encode both native members, no sites left for the tile.
+    // The full scene stays intact and no scratch replay may be attempted.
+    const auto noTile=captureView(dev,renderer,prisma,*single,nullptr,camera,96,96,730,true,2,
+        "surface_ray_batch_replay_budget",folder,false,false,left,false,true,&right,nullptr,{},0,staticDraw,true,
+        96ull*96*4,true);
+    require(noTile.surfaceRayStats.instancedDraws==1&&!noTile.surfaceRayStats.replayBinds,
+        "graph native batch remains encoded on a replay budget miss");
+    equalCapture(instanced,noTile,"whole-tile budget miss preserves native HDR/D32");
+    const auto adaptive=captureView(dev,renderer,prisma,*single,nullptr,camera,96,96,732,false,0,
+        "surface_ray_batch_adaptive_cold",folder,false,false,left,false,true,&right,nullptr,{},0,staticDraw,true,
+        macro::defaultSurfaceRayRasterSites,false,true);
+    require(adaptive.surfaceRayStats.limits.adaptive&&!adaptive.surfaceRayStats.limits.timingFresh&&
+        adaptive.surfaceRayStats.limits.sites==macro::defaultSurfaceRayRasterSites&&
+        adaptive.surfaceRayStats.instancedDraws==1,"cold view uses authored cap without fabricated timing");
+    (void)compareZoomReference(instanced,adaptive);prisma.retireView(732);
     const auto mixed=pair("surface_ray_batch_mixed",true,false,macro::defaultSurfaceRayRasterSites,&noGraph);
     require(!mixed.surfaceRayStats.instancedDraws&&mixed.surfaceRayStats.incompatibleBatches,
         "baked-equivalent but graph-incompatible batch refused");
