@@ -819,7 +819,9 @@ private:
         return same(a.color,b.color) && a.radius==b.radius &&
                a.additive==b.additive && a.shape==b.shape &&
                (a.shape==SpectraFxGpuBillboardRenderer::Shape::Billboard ||
-                (a.crystalThicknessRatio==b.crystalThicknessRatio&&same(a.crystalNormal,b.crystalNormal)));
+                (a.crystalThicknessRatio==b.crystalThicknessRatio&&same(a.crystalNormal,b.crystalNormal)&&
+                  a.crystalVariation==b.crystalVariation&&a.crystalTumbleTurns==b.crystalTumbleTurns&&
+                  a.crystalEdgeAA==b.crystalEdgeAA&&a.crystalSeed==b.crystalSeed));
     }
 
     gfx::ComputeHandle ensureSharedEvolution() {
