@@ -114,8 +114,22 @@ public:
     ModelImageUploadTransaction(const ModelImageUploadTransaction&)=delete;
     ModelImageUploadTransaction& operator=(const ModelImageUploadTransaction&)=delete;
     ~ModelImageUploadTransaction(){abort();}
-    int stage(Model& model,Image image) {
+    int stage(Model& model,Image image,bool optionalMacroRelief=false) {
         checkDevice();
+        if(optionalMacroRelief&&!image.macroNormalRelief)
+            throw std::invalid_argument("optional staging requires a MACRO relief image");
+        if(image.macroNormalRelief){
+            // Derived charts are exclusive Model-owned data, never a file
+            // cache entry or a procedural graph slot. Assign their internal
+            // name only after the actual append reservation is established.
+            if(image.tex.valid()||image.borrowedTexture||image.textureCache||image.textureLease||
+               !image.textureKey.empty()||runtimeGraphImage(image)||image.compressed||
+               image.virtualFallbackMaxDimension||image.virtualAlphaMask.valid()||
+               image.importedLinearRadiance||image.proceduralLinearRadiance)
+                throw std::invalid_argument("invalid derived MACRO image staging");
+            image.name.clear();
+        }else if(image.name.rfind("#macro-normal-relief/",0)==0)
+            throw std::invalid_argument("internal MACRO image name is reserved");
         if(committed_)throw std::logic_error("image transaction already committed");
         if(runtimeGraphImage(image)&&(!image.proceduralGraphImage||image.proceduralGraphRetired||
             !image.proceduralGraphPin||image.textureCache||image.borrowedTexture||
@@ -123,8 +137,8 @@ public:
             throw std::invalid_argument("invalid exclusive procedural image staging");
         for(size_t i=0;i<model.images.size();++i)
             if(!image.name.empty()&&model.images[i].name==image.name){
-                if(runtimeGraphImage(image)||runtimeGraphImage(model.images[i]))
-                    throw std::invalid_argument("procedural image name collision");
+                if(runtimeGraphImage(image)||runtimeGraphImage(model.images[i])||model.images[i].macroNormalRelief)
+                    throw std::invalid_argument("runtime image name collision");
                 return int(i);
             }
         Entry* entry=nullptr;
@@ -135,17 +149,26 @@ public:
         }
         for(size_t i=0;i<entry->images.size();++i)
             if(!image.name.empty()&&entry->images[i].name==image.name){
-                if(runtimeGraphImage(image)||runtimeGraphImage(entry->images[i]))
-                    throw std::invalid_argument("procedural staged image name collision");
+                if(runtimeGraphImage(image)||runtimeGraphImage(entry->images[i])||entry->images[i].macroNormalRelief)
+                    throw std::invalid_argument("runtime staged image name collision");
                 return int(entry->indices[i]);
             }
         const size_t index=reserveIndex(*entry,image);
+        if(image.macroNormalRelief){
+            image.name="#macro-normal-relief/"+std::to_string(index);
+            for(const auto& other:model.images)if(other.name==image.name)
+                throw std::invalid_argument("reserved MACRO image name collision");
+            for(const auto& other:entry->images)if(other.name==image.name)
+                throw std::invalid_argument("reserved staged MACRO image name collision");
+        }
         // Allocate the CPU slot BEFORE allocating a GPU image, so a failed
         // vector growth cannot orphan a newly created texture.
         entry->images.reserve(entry->images.size()+1);
         entry->indices.reserve(entry->indices.size()+1);
-        if(!uploadStandaloneImage(device_,image))
+        if(!uploadStandaloneImage(device_,image)){
+            if(optionalMacroRelief&&device_.gpuHealthy())return -1;
             throw std::runtime_error("staged material texture GPU upload failed");
+        }
         image.rgba.clear();
         image.sharedRgba.reset();
         image.sharedRadiance16f.reset();
@@ -249,13 +272,15 @@ public:
         }
         size_t committed=0;
         for(auto& entry:entries_) {
+            const bool derived=std::any_of(entry.images.begin(),entry.images.end(),
+                [](const Image& image){return bool(image.macroNormalRelief);});
             for(size_t i=0;i<entry.images.size();++i) {
                 const auto index=entry.indices[i];
                 if(index<entry.original)entry.model->images[index]=std::move(entry.images[i]);
                 else entry.model->images.push_back(std::move(entry.images[i]));
                 ++committed;
             }
-            if(std::any_of(entry.indices.begin(),entry.indices.end(),[&](size_t index){return index<entry.original;}))
+            if(derived||std::any_of(entry.indices.begin(),entry.indices.end(),[&](size_t index){return index<entry.original;}))
                 entry.model->markMaterialChanged();
             entry.images.clear();
         }
