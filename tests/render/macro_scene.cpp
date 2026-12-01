@@ -183,7 +183,7 @@ static void testTemporalReceivers(){
     // permits one labelled graph row while generic projection stays vetoed.
     SurfaceRayHistoryProof proof;proof.generation=std::make_shared<const uint8_t>(1);
     proof.vertex.id=1;proof.index.id=2;proof.geometryRevision=3;proof.materialRevision=4;
-    proof.width=128;proof.height=64;proof.indexCount=6;proof.orthographic=true;proof.ray={0,0,1};
+    proof.width=128;proof.height=64;proof.indexCount=6;proof.featureMetres=.002f;proof.orthographic=true;proof.ray={0,0,1};
     graph[0].graphHistory=proof;graphPrior[0].graphHistory=proof;graphPrior[0].world=graph[0].world;
     GraphReceiverMappingContext context{mat4::identity(),128,64};uint32_t graphRows=99;
     assert(validTemporalReceiverTable(graph)&&validTemporalReceiverTable(graphPrior));
@@ -247,6 +247,39 @@ static void testTemporalReceivers(){
     assert(!surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),coWorld,shift));
     co.ray.x=.25f;co.projection.at(2,3)=.000001f;
     assert(!surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),coWorld,shift));
+    // Separate opt-in, exact/ordinary priority and bounded row capacity.
+    auto pointGraph=graph;pointGraph[0].graphHistory.projection.at(0,3)=1.f/128.f;
+    context.projection=pointGraph[0].graphHistory.projection;context.pointHistory=true;
+    uint32_t points=0;
+    assert(buildReceiverMotionMappings(pointGraph,graphPrior,mat4::identity(),rows,&context,&graphRows,&points)==2&&graphRows==1&&points==1);
+    assert(rows[0].owners[0]==2.f&&rows[1].owners[0]==1.f&&rows[1].owners[2]==-9.f&&rows[1].owners[3]<0.f);
+    assert(rows[2].owners[0]==0.f&&rows[2].owners[2]==0.f&&rows[2].previousProjection[0]==1.f);
+    context.projection=graph[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(graph,graphPrior,mat4::identity(),rows,&context,&graphRows,&points)==2&&graphRows==1&&points==0);
+    std::array<TemporalReceiverSource,32> crowded{},crowdedPrior{};
+    for(uint32_t i=0;i<31;++i){
+        crowded[i]=now[1];crowded[i].key.entity=100+i;crowded[i].owner=i+1;
+        crowdedPrior[i]=crowded[i];
+    }
+    crowded[31]=pointGraph[0];crowded[31].owner=32;
+    crowdedPrior[31]=graphPrior[0];crowdedPrior[31].owner=32;
+    context.projection=pointGraph[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(crowded,crowdedPrior,mat4::identity(),rows,&context,&graphRows,&points)==31&&graphRows==0&&points==0);
+    mat4 pm,pi;float pointLimit=0;
+    assert(surfaceRayHistoryPointProjection(graphPrior[0].graphHistory,pointGraph[0].graphHistory,
+        graphPrior[0].world,pointGraph[0].world,pm,pi,pointLimit));
+    assert(pointLimit>0.f&&pointLimit<=.002f/64.f);
+    auto validPerspective=perspective;validPerspective.projection.at(2,3)=-.1f;
+    auto movingPerspective=validPerspective;movingPerspective.ray.x=.001f;
+    movingPerspective.projection.at(0,3)=-.001f;
+    assert(surfaceRayHistoryPointProjection(validPerspective,movingPerspective,mat4::identity(),mat4::identity(),pm,pi,pointLimit));
+    auto singularPerspective=validPerspective;singularPerspective.projection.at(3,2)=0.f;
+    assert(!surfaceRayHistoryPointProjection(validPerspective,singularPerspective,mat4::identity(),mat4::identity(),pm,pi,pointLimit));
+    assert(surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.500001f,.5f},.3f,.3f,true,.00003f));
+    assert(!surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.5001f,.5f},.3f,.3f,true,.00003f));
+    auto imprecise=mat4::scale({1,1,1000});
+    assert(!surfaceRayHistoryPointMatch(imprecise,imprecise,{.5f,.5f},{.5f,.5f},.9f,.9f,true,.00003f));
+    assert(!surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.5f,.5f},1.f,1.f,true,.00003f));
     auto selected=now;selected[0].historyEligible=false;
     auto selectedPrior=prior;selectedPrior[0].historyEligible=false;
     assert(validTemporalReceiverTable(selected));

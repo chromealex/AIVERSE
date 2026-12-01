@@ -63,7 +63,7 @@ struct Capture {
     bool macroFocusBokehTimingAdaptive=false,macroFocusBokehTimingUsed=false,macroFocusBokehTimingLimited=false;
     double macroFocusBokehGpuMs=0;
     float macroFocusRadius=0,macroFocusSpotPixels=0;
-    uint32_t receiverMatchedSources=0,graphHistoryMappedSources=0;
+    uint32_t receiverMatchedSources=0,graphHistoryMappedSources=0,graphPointHistoryMappedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
     uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
@@ -199,6 +199,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.receiverHistoryUsed=prisma.stats().macroReceiverHistoryUsed;
     c.receiverMatchedSources=prisma.stats().macroReceiverMatchedSources;
     c.graphHistoryMappedSources=prisma.stats().macroSurfaceRayHistoryMappedSources;
+    c.graphPointHistoryMappedSources=prisma.stats().macroSurfaceRayPointHistoryMappedSources;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
     c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
     c.macroFocusMeterEncoded=prisma.stats().macroFocusMeterEncoded;
@@ -612,12 +613,13 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         struct SavedEnv{const char* key;std::string value;bool present;};
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
-                "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY",
+                "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY",
                 "AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","1");setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
@@ -791,6 +793,44 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             "subpixel receiver translation remains current-only");
         renderer.lighting.sunIntensity=oldSun;prisma.retireView(movingView);
         std::printf("[macro-materials] PASS direct graph translated history blended=%zu\n",movingBlended);
+        // Stage 20N: small subpixel pan; compare real current/prior hits.
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","1");
+        constexpr uint64_t pointView=739,pointCold=740;
+        const auto pointSeed=single(pointView,"surface_ray_history_point_seed",camera,true);
+        require(pointSeed.receiverHistoryStored&&pointSeed.receiverSources.size()==1,
+            "seed previous native graph hits for point history");
+        auto pointCam=camera;pointCam.target.x+=metrePerPixel/32.f;
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto pointWarm=single(pointView,"surface_ray_history_point_warm",pointCam,true);
+        const auto pointFresh=single(pointCold,"surface_ray_history_point_cold",pointCam,true);
+        require(pointWarm.graphPointHistoryMappedSources==1&&pointWarm.graphHistoryMappedSources==1&&
+            pointWarm.receiverHistoryUsed&&!pointFresh.graphPointHistoryMappedSources&&pointWarm.receiverSources.size()==1,
+            "subpixel point route, not exact ray-grid route");
+        equalCapture(pointWarm,pointFresh,"point history preserves current HDR/D32");
+        require(pointWarm.receiverColor.success()&&pointFresh.receiverColor.success()&&
+            pointWarm.receiverColor.pixels.size()==8*pointWarm.pixels()&&
+            pointFresh.receiverColor.pixels.size()==8*pointFresh.pixels(),"point HDR history extent");
+        const auto& before=pointSeed.receiverSources[0];const auto& after=pointWarm.receiverSources[0];
+        mat4 pointMap,pointInverse,currentInverse;float pointTolerance=0;
+        require(macro::surfaceRayHistoryPointProjection(before.graphHistory,after.graphHistory,
+            before.world,after.world,pointMap,pointInverse,pointTolerance)&&
+            macro::surfaceRayPointInverse(after.graphHistory.projection,currentInverse),"actual native point matrices");
+        size_t pointBlended=0;
+        for(size_t p=0;p<pointWarm.pixels();++p){
+            if(std::memcmp(pointWarm.receiverColor.pixels.data()+8*p,pointFresh.receiverColor.pixels.data()+8*p,8)==0)continue;
+            const float2 uv{(float(p%96)+.5f)/96.f,(float(p/96)+.5f)/96.f};
+            require(graphPixel(pointWarm,p)&&graphPixel(pointSeed,p)&&
+                macro::temporalReceiverDepthMatch(pointSeed.depthAt(p),pointWarm.depthAt(p))&&
+                macro::surfaceRayHistoryPointMatch(currentInverse,pointInverse,uv,uv,
+                    pointWarm.depthAt(p),pointSeed.depthAt(p),after.graphHistory.zeroToOne,pointTolerance),
+                "subpixel history only reuses nearby actual same-owner full hits");
+            ++pointBlended;
+        }
+        require(pointBlended>0,"actual bounded subpixel graph accumulation");
+        prisma.retireView(pointCold);prisma.retireView(pointView);
+        renderer.lighting.sunIntensity=oldSun;
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
+        std::printf("[macro-materials] PASS bounded graph point history blended=%zu\n",pointBlended);
         // Compare both source directions with the same physical mode 3.
         // The CPU oracle checks identity mapping independently of readback.
         for(const auto& env:saved)setEnv(env.key,env.present?env.value.c_str():nullptr);

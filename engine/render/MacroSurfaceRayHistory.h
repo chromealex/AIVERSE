@@ -1,10 +1,13 @@
 #pragma once
 // Bounded CPU certificate for the first history route of direct graph
 // samples. No previous-view ray retrace, new texture, GPU wait or model
-// ownership. Only equal material-local ray grids (or integer orthographic shifts).
+// ownership. Exact material-local ray grids and separately opted-in bounded
+// previous native hit point matching.
 #include "MacroRigidMotion.h"
 #include "engine/gfx/Gfx.h"
 #include <memory>
+#include <algorithm>
+#include <bit>
 
 namespace aiverse::render::macro {
 struct SurfaceRayHistoryProof {
@@ -14,6 +17,7 @@ struct SurfaceRayHistoryProof {
     std::shared_ptr<const void> generation;
     mat4 projection{};
     float3 ray{}; // actual ortho toward vector / perspective eye
+    float featureMetres=0.f; // immutable program minimum morphology scale
     gfx::BufferHandle vertex{},index{};
     uint64_t geometryRevision=0,materialRevision=0;
     uint32_t firstIndex=0,indexCount=0;
@@ -24,6 +28,7 @@ struct SurfaceRayHistoryProof {
 inline bool validSurfaceRayHistoryProof(const SurfaceRayHistoryProof& p)noexcept{
     return p.generation&&p.vertex.valid()&&p.index.valid()&&p.baseVertex>=0&&p.indexCount&&p.indexCount%3u==0&&
         p.width&&p.height&&p.width<=32768u&&p.height<=32768u&&
+        std::isfinite(p.featureMetres)&&p.featureMetres>=0.f&&
         finiteTemporalMatrix(p.projection)&&std::isfinite(p.ray.x)&&
         std::isfinite(p.ray.y)&&std::isfinite(p.ray.z)&&
         (!p.orthographic||std::abs(dot(p.ray,p.ray)-1.f)<=1e-4f);
@@ -34,7 +39,7 @@ inline bool sameSurfaceRayHistoryGeneration(const SurfaceRayHistoryProof& a,
         !a.generation.owner_before(b.generation)&&!b.generation.owner_before(a.generation)&&
         a.vertex==b.vertex&&a.index==b.index&&a.geometryRevision==b.geometryRevision&&
         a.materialRevision==b.materialRevision&&a.firstIndex==b.firstIndex&&
-        a.indexCount==b.indexCount&&a.baseVertex==b.baseVertex;
+        a.indexCount==b.indexCount&&a.baseVertex==b.baseVertex&&a.featureMetres==b.featureMetres;
 }
 // A translated rigid receiver can share the previous material-local ray
 // lattice. Keep the 3x3 world basis and all linear clip coefficients
@@ -89,5 +94,70 @@ inline bool surfaceRayHistoryPixelShift(const SurfaceRayHistoryProof& previous,
     if(std::abs(x-ix)>1e-4||std::abs(y-iy)>1e-4||
        std::abs(ix)>=current.width||std::abs(iy)>=current.height)return false;
     out={float(ix),float(iy)};return true;
+}
+// Stage 20N: bounded approximate previous-native-hit matching, not
+// a previous-view graph retrace. Reject poorly invertible projections.
+inline bool surfaceRayPointInverse(const mat4& a,mat4& inv)noexcept{
+    if(!finiteTemporalMatrix(a))return false;
+    inv=a.inverse();
+    if(!finiteTemporalMatrix(inv))return false;
+    for(int row=0;row<4;++row)for(int col=0;col<4;++col){
+        double ab=0.,ba=0.;
+        for(int k=0;k<4;++k){ab+=double(a.at(row,k))*inv.at(k,col);ba+=double(inv.at(row,k))*a.at(k,col);}
+        const double target=row==col?1.:0.;
+        if(std::abs(ab-target)>1e-4||std::abs(ba-target)>1e-4)return false;
+    }
+    return true;
+}
+inline bool surfaceRayHistoryPointProjection(const SurfaceRayHistoryProof& previous,
+        const SurfaceRayHistoryProof& current,const mat4& previousWorld,const mat4& currentWorld,
+        mat4& mapped,mat4& inverse,float& tolerance)noexcept{
+    tolerance=0.f;
+    if(!validSurfaceRayHistoryProof(previous)||!validSurfaceRayHistoryProof(current)||
+       !sameSurfaceRayHistoryGeneration(previous,current)||previous.width!=current.width||
+       previous.height!=current.height||previous.orthographic!=current.orthographic||
+       previous.zeroToOne!=current.zeroToOne||!(current.featureMetres>0.f)||
+       !rigidTemporalTransform(previousWorld)||!rigidTemporalTransform(currentWorld))return false;
+    mat4 currentInverse,worldInverse;
+    if(!surfaceRayPointInverse(current.projection,currentInverse)||
+       !surfaceRayPointInverse(currentWorld,worldInverse))return false;
+    const auto candidate=previous.projection*previousWorld*worldInverse;
+    if(!surfaceRayPointInverse(candidate,inverse))return false;
+    const float limit=std::min(0.00005f,current.featureMetres/64.f);
+    if(!(limit>0.f))return false;
+    mapped=candidate;tolerance=limit;return true;
+}
+// CPU reference of the metric guard. The inverse mapped projection
+// reconstructs the prior hit in CURRENT world coordinates. D32, owner
+// and full-hit route checks are separate prerequisites.
+inline bool surfaceRayPointUnproject(const mat4& inv,float2 uv,float depth,bool zeroToOne,float3& out)noexcept{
+    const auto q=inv*float4{uv.x*2.f-1.f,uv.y*2.f-1.f,zeroToOne?depth:depth*2.f-1.f,1.f};
+    if(!(q.w>1e-6f)||!std::isfinite(q.w)||!std::isfinite(q.x)||!std::isfinite(q.y)||!std::isfinite(q.z))return false;
+    out={q.x/q.w,q.y/q.w,q.z/q.w};
+    return std::isfinite(out.x)&&std::isfinite(out.y)&&std::isfinite(out.z);
+}
+inline bool surfaceRayPointDepthInterval(float d,float2& out)noexcept{
+    if(!(d>=0.f&&d<1.f))return false;
+    const auto bits=std::bit_cast<uint32_t>(d==0.f?0.f:d);
+    out={std::bit_cast<float>(bits>2u?bits-2u:0u),std::bit_cast<float>(std::min(bits+2u,0x3f800000u))};
+    return out.y<1.f;
+}
+inline bool surfaceRayHistoryPointMatch(const mat4& currentInverse,const mat4& priorInverse,
+        float2 currentUv,float2 priorUv,float currentDepth,float priorDepth,bool zeroToOne,float limit)noexcept{
+    if(!(limit>0.f&&std::isfinite(limit)))return false;
+    float2 cd{},pd{};
+    if(!surfaceRayPointDepthInterval(currentDepth,cd)||!surfaceRayPointDepthInterval(priorDepth,pd))return false;
+    float3 c,o,cl,ch,ol,oh;
+    if(!surfaceRayPointUnproject(currentInverse,currentUv,currentDepth,zeroToOne,c)||
+       !surfaceRayPointUnproject(priorInverse,priorUv,priorDepth,zeroToOne,o)||
+       !surfaceRayPointUnproject(currentInverse,currentUv,cd.x,zeroToOne,cl)||
+       !surfaceRayPointUnproject(currentInverse,currentUv,cd.y,zeroToOne,ch)||
+       !surfaceRayPointUnproject(priorInverse,priorUv,pd.x,zeroToOne,ol)||
+       !surfaceRayPointUnproject(priorInverse,priorUv,pd.y,zeroToOne,oh))return false;
+    const auto len=[](float3 v){return std::sqrt(dot(v,v));};
+    const auto mag=[](float3 v){return std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)});};
+    const float uncertainty=std::max(len(cl-c),len(ch-c))+std::max(len(ol-o),len(oh-o));
+    const float rounding=std::max(mag(c),mag(o))*1e-6f;
+    return len(c-o)+uncertainty+rounding<=limit;
 }
 } // namespace aiverse::render::macro

@@ -453,7 +453,11 @@ static void testSurfaceRayProgram(){
     const auto receiverBody=prisma::macroReceiverResolveBody();
     assert(!receiverBody.empty()&&receiverBody.find("graphRayHistory?receiver.w==3.0")!=std::string::npos&&
            receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,depth)")!=std::string::npos&&
-           receiverBody.find("graphRayHistory?floor(sampleS/inputPx.xy)+prev.xy")!=std::string::npos&&
+           receiverBody.find("graphGridHistory?floor(sampleS/inputPx.xy)+prev.xy")!=std::string::npos&&
+           receiverBody.find("macroReceiverPointAgrees(")!=std::string::npos&&
+           receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,expected)")!=std::string::npos&&
+           receiverBody.find("graphPointHistory?floor(pixel+vec2(0.5))")!=std::string::npos&&
+           receiverBody.find("graphPointHistory?0.25:0.98")!=std::string::npos&&
            receiverBody.find("if(graphRayHistory&&(x!=0||y!=0))continue;")!=std::string::npos);
     const auto stableG=rasterG,stableM=rasterM;
     assert(!injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant)&&

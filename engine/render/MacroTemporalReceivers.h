@@ -106,7 +106,9 @@ inline bool temporalReceiverPreviousProjection(const TemporalReceiverSource& pre
 // valid mappings. Store previous owner words, not current frame ordinals.
 // A negative previous low owner word is the graph-grid mapping tag:
 // the first projection vec4 then holds exact integer XY pixel shift
-// and a valid w=1. Only a full graph-hit pixel may consume such a row.
+// and a valid w=1. A negative prior high word stores the metric tolerance
+// of a point mapping; the next zero-owner slot stores the inverse matrix.
+// Both routes require a full graph-hit pixel.
 struct ReceiverMotionMapping {
     float owners[4]{};
     float previousProjection[16]{};
@@ -116,12 +118,13 @@ using ReceiverMotionMappings=std::array<ReceiverMotionMapping,maxTemporalReceive
 struct GraphReceiverMappingContext {
     mat4 projection{};
     uint32_t width=0,height=0;
+    bool pointHistory=false; // separate opt-in after exact/ordinary mappings
 };
 inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSource> current,
         std::span<const TemporalReceiverSource> previous,const mat4& previousViewProjection,
         ReceiverMotionMappings& out,const GraphReceiverMappingContext* graph=nullptr,
-        uint32_t* graphMapped=nullptr) noexcept {
-    out={};if(graphMapped)*graphMapped=0;
+        uint32_t* graphMapped=nullptr,uint32_t* pointMapped=nullptr) noexcept {
+    out={};if(graphMapped)*graphMapped=0;if(pointMapped)*pointMapped=0;
     if(!validTemporalReceiverTable(current)||!validTemporalReceiverTable(previous))return 0;
     uint32_t count=0;
     for(const auto& source:current){
@@ -153,6 +156,32 @@ inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSour
         row.owners[0]=float(source.owner&65535u);row.owners[1]=float(source.owner>>16u);
         row.owners[2]=float(old->owner&65535u);row.owners[3]=float(old->owner>>16u);
         for(unsigned i=0;i<16;++i)row.previousProjection[i]=mapped.m[i];
+    }
+    // Preserve all exact and ordinary rows first. A point mapping uses
+    // two slots but counts as one source; the auxiliary row has zero owners.
+    uint32_t used=count;
+    if(graph&&graph->pointHistory)for(const auto& source:current){
+        if(used+1>=out.size())break;
+        if(!source.graphCurrentOnly||source.owner>maxTemporalReceiverSources||
+           !validSurfaceRayHistoryProof(source.graphHistory)||
+           source.graphHistory.width!=graph->width||source.graphHistory.height!=graph->height||
+           !sameTemporalTransform(source.graphHistory.projection,graph->projection))continue;
+        bool mappedAlready=false;
+        for(uint32_t i=0;i<used;++i)if(out[i].owners[0]==float(source.owner)&&out[i].owners[1]==0.f)mappedAlready=true;
+        if(mappedAlready)continue;
+        for(const auto& old:previous){
+            mat4 mapped,inverse;float tolerance=0.f;
+            if(!old.graphCurrentOnly||old.owner>maxTemporalReceiverSources||
+               old.key!=source.key||old.revision!=source.revision||old.mode!=source.mode||
+               !sameTemporalTransform(old.graphHistory.projection,previousViewProjection)||
+               !surfaceRayHistoryPointProjection(old.graphHistory,source.graphHistory,old.world,source.world,
+                   mapped,inverse,tolerance))continue;
+            auto& row=out[used++];auto& aux=out[used++];
+            row.owners[0]=float(source.owner);row.owners[2]=-float(old.owner);row.owners[3]=-tolerance;
+            for(unsigned i=0;i<16;++i){row.previousProjection[i]=mapped.m[i];aux.previousProjection[i]=inverse.m[i];}
+            ++count;if(graphMapped)++*graphMapped;if(pointMapped)++*pointMapped;
+            break;
+        }
     }
     return count;
 }

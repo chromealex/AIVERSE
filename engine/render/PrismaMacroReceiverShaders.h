@@ -18,6 +18,40 @@ PF_FN bool macroReceiverDepthAgrees(float a,float b) {
 #endif
     return (x>y?x-y:y-x)<=2u;
 }
+PF_FN vec2 macroReceiverPointDepthInterval(float d){
+#if defined(__METAL_VERSION__)
+    uint b=as_type<uint>(d==0.0?0.0:d);
+    return vec2(as_type<float>(b>2u?b-2u:0u),as_type<float>(min(b+2u,0x3f800000u)));
+#else
+    uint b=floatBitsToUint(d==0.0?0.0:d);
+    return vec2(uintBitsToFloat(b>2u?b-2u:0u),uintBitsToFloat(min(b+2u,0x3f800000u)));
+#endif
+}
+PF_FN vec4 macroReceiverPointUnproject(vec2 uv,float depth,float zeroToOne,vec4 a,vec4 b,vec4 c,vec4 d){
+    vec4 clip=vec4(uv*2.0-vec2(1.0),zeroToOne>0.5?depth:depth*2.0-1.0,1.0);
+    vec4 q=a*clip.x+b*clip.y+c*clip.z+d;
+    if(!(q.w>0.000001&&q.w<=3.402823466e38&&abs(q.x)<=3.402823466e38&&
+         abs(q.y)<=3.402823466e38&&abs(q.z)<=3.402823466e38))return vec4(0.0);
+    return vec4(q.xyz/q.w,1.0);
+}
+PF_FN float macroReceiverPointMagnitude(vec3 v){return max(abs(v.x),max(abs(v.y),abs(v.z)));}
+PF_FN bool macroReceiverPointAgrees(vec2 currentUv,vec2 priorUv,float depth,float oldDepth,float zeroToOne,float limit,
+        vec4 a,vec4 b,vec4 c,vec4 d,vec4 e,vec4 f,vec4 g,vec4 h){
+    if(!(limit>0.0&&depth>=0.0&&depth<1.0&&oldDepth>=0.0&&oldDepth<1.0))return false;
+    vec2 cd=macroReceiverPointDepthInterval(depth),pd=macroReceiverPointDepthInterval(oldDepth);
+    if(!(cd.y<1.0&&pd.y<1.0))return false;
+    vec4 now=macroReceiverPointUnproject(currentUv,depth,zeroToOne,a,b,c,d);
+    vec4 old=macroReceiverPointUnproject(priorUv,oldDepth,zeroToOne,e,f,g,h);
+    vec4 cl=macroReceiverPointUnproject(currentUv,cd.x,zeroToOne,a,b,c,d);
+    vec4 ch=macroReceiverPointUnproject(currentUv,cd.y,zeroToOne,a,b,c,d);
+    vec4 ol=macroReceiverPointUnproject(priorUv,pd.x,zeroToOne,e,f,g,h);
+    vec4 oh=macroReceiverPointUnproject(priorUv,pd.y,zeroToOne,e,f,g,h);
+    if(now.w!=1.0||old.w!=1.0||cl.w!=1.0||ch.w!=1.0||ol.w!=1.0||oh.w!=1.0)return false;
+    float uncertainty=max(length(cl.xyz-now.xyz),length(ch.xyz-now.xyz))+
+        max(length(ol.xyz-old.xyz),length(oh.xyz-old.xyz));
+    float rounding=max(macroReceiverPointMagnitude(now.xyz),macroReceiverPointMagnitude(old.xyz))*0.000001;
+    return length(now.xyz-old.xyz)+uncertainty+rounding<=limit;
+}
 PF_FN bool macroReceiverValid(vec4 r,float depth){
     return macroReceiverDepthAgrees(r.x,depth)&&
         (r.w==1.0||r.w==2.0||r.w==3.0)&&r.y>=0.0&&r.y<=65535.0&&
@@ -120,28 +154,40 @@ inline std::string macroReceiverResolveBody(){
         world=world/max(abs(world.w),0.000001)*(world.w<0.0?-1.0:1.0);
         vec4 prev=vec4(0.0);
         vec2 priorOwner=vec2(0.0);
-        bool graphRayHistory=false;
+        bool graphRayHistory=false,graphPointHistory=false;
+        float pointLimit=0.0;
+        vec4 pointInv0=vec4(0.0),pointInv1=vec4(0.0),pointInv2=vec4(0.0),pointInv3=vec4(0.0);
 )";
     for(uint32_t i=0;i<macro::maxTemporalReceiverSources;++i){
         const auto n=std::to_string(i),key="receiverKey"+n,p="receiverP"+n+"_";
         mapping+=(i?"        else if(":"        if(")+key+".x==receiver.y&&"+key+".y==receiver.z&&"+
-            "abs("+key+".z)+"+key+".w>0.0){\n            graphRayHistory="+key+".z<0.0;\n            priorOwner=vec2(abs("+key+".z),"+key+".w);\n            prev=graphRayHistory?"+p+"0:("+p+"0*world.x+"+
-            p+"1*world.y+"+p+"2*world.z+"+p+"3*world.w);\n        }\n";
+            "abs("+key+".z)+abs("+key+".w)>0.0){\n            graphRayHistory="+key+".z<0.0;\n"+
+            "            graphPointHistory=graphRayHistory&&"+key+".w<0.0;\n"+
+            "            priorOwner=vec2(abs("+key+".z),max("+key+".w,0.0));\n"+
+            "            prev=(graphRayHistory&&!graphPointHistory)?"+p+"0:("+p+"0*world.x+"+
+            p+"1*world.y+"+p+"2*world.z+"+p+"3*world.w);\n";
+        if(i+1<macro::maxTemporalReceiverSources){
+            const auto aux="receiverP"+std::to_string(i+1)+"_";
+            mapping+="            if(graphPointHistory){pointLimit=-"+key+".w;pointInv0="+aux+"0;pointInv1="+aux+
+                "1;pointInv2="+aux+"2;pointInv3="+aux+"3;}\n";
+        }
+        mapping+="        }\n";
     }
     mapping+=R"(
         if(priorOwner.x+priorOwner.y>0.0&&prev.w>0.00001&&
            (graphRayHistory?receiver.w==3.0:receiver.w!=3.0)) {
-            float expected=graphRayHistory?depth:(p0.x>0.5?prev.z/prev.w:prev.z/prev.w*0.5+0.5);
+            bool graphGridHistory=graphRayHistory&&!graphPointHistory;
+            float expected=graphGridHistory?depth:(p0.x>0.5?prev.z/prev.w:prev.z/prev.w*0.5+0.5);
             // Independent per-receiver motion; camera and rigid object
             // transform are already composed in the previous matrix.
-            vec2 velocity=graphRayHistory?-prev.xy*inputPx.xy:nativeCentre-(prev.xy/prev.w*0.5+0.5);
-            vec2 previousUv=graphRayHistory?nativeCentre+prev.xy*inputPx.xy:sampleS-velocity-jitter.zw;
+            vec2 velocity=graphGridHistory?-prev.xy*inputPx.xy:nativeCentre-(prev.xy/prev.w*0.5+0.5);
+            vec2 previousUv=graphGridHistory?nativeCentre+prev.xy*inputPx.xy:sampleS-velocity-jitter.zw;
             if(expected>=0.0&&expected<1.0&&previousUv.x>px.x*0.5&&previousUv.y>px.y*0.5&&
                previousUv.x<1.0-px.x*0.5&&previousUv.y<1.0-px.y*0.5) {
 )";
     body.replace(at,last-at,mapping);
     if(!replaceMacroReceiverAnchor(body,"                vec2 pixel=previousUv/px.xy-vec2(0.5);\n                vec2 base=floor(pixel),fraction=fract(pixel);",
-        "                vec2 pixel=graphRayHistory?floor(sampleS/inputPx.xy)+prev.xy:previousUv/px.xy-vec2(0.5);\n                vec2 base=floor(pixel),fraction=graphRayHistory?vec2(0.0):fract(pixel);"))return {};
+        "                vec2 pixel=graphGridHistory?floor(sampleS/inputPx.xy)+prev.xy:previousUv/px.xy-vec2(0.5);\n                vec2 base=graphPointHistory?floor(pixel+vec2(0.5)):floor(pixel),fraction=graphRayHistory?vec2(0.0):fract(pixel);"))return {};
     if(!replaceMacroReceiverAnchor(body,"                for(int y=0;y<2;++y)for(int x=0;x<2;++x) {",
         "                for(int y=0;y<2;++y)for(int x=0;x<2;++x) {\n                    if(graphRayHistory&&(x!=0||y!=0))continue;"))return {};
     const auto first=body.find("                    float err=abs(previous.a-expected);");
@@ -158,9 +204,16 @@ inline std::string macroReceiverResolveBody(){
                     float err=abs(oldReceiver.x-expected);
                     // Direct graph history is a single corresponding
                     // native texel, never a tolerant depth-neighbour tap.
-                    float keep=graphRayHistory?(macroReceiverDepthAgrees(oldReceiver.x,depth)?1.0:0.0):
+                    float keep=graphRayHistory?(graphPointHistory?
+                        (macroReceiverDepthAgrees(oldReceiver.x,expected)&&macroReceiverPointAgrees(
+                            nativeCentre,q,depth,oldReceiver.x,p0.x,pointLimit,inv0,inv1,inv2,inv3,
+                            pointInv0,pointInv1,pointInv2,pointInv3)?1.0:0.0):
+                        (macroReceiverDepthAgrees(oldReceiver.x,depth)?1.0:0.0)):
                         1.0-smoothstep(threshold*0.5,threshold,err);
 )");
+    // Limit recursive colour drift from approximate near-point matches.
+    if(!replaceMacroReceiverAnchor(body,"                    resolved=mix(current,old,clamp(historyWeight,0.0,0.98));",
+        "                    resolved=mix(current,old,clamp(historyWeight,0.0,graphPointHistory?0.25:0.98));"))return {};
     return body;
 }
 } // namespace aiverse::render::prisma

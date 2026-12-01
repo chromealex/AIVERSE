@@ -2638,6 +2638,7 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
         // no history may infer graph identity from a baked-material hash.
         macro::SurfaceRayHistoryProof proof;
         proof.generation=cmd.surfaceRay;proof.projection=viewProj_;
+        proof.featureMetres=cmd.surfaceRay->program.minFeature();
         const auto cameraView=cam_.view();
         proof.ray=cam_.ortho?normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)}):camPos_;
         proof.vertex=cmd.vertex;proof.index=cmd.index;
