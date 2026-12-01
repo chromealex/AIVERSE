@@ -1,6 +1,8 @@
 // Recording RHI exercises source admission and pose -> indexed expansion
 // encoding. It deliberately does not pretend to execute Metal kernels.
 #include "engine/render/RtDeformCasterSource.h"
+#include "engine/render/LumaWeaveScreenMetal.h"
+#include "engine/render/LumaRtDeformCasterSource.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <string_view>
@@ -26,9 +28,14 @@ struct VisibilityDevice:FakeDevice {
     void destroyTexture(gfx::TextureHandle h)override{
         textureSpecs.erase(h.id);FakeDevice::destroyTexture(h);
     }
+    bool supports(gfx::PixelFormat f)const override{return f==gfx::PixelFormat::RGBA16F||FakeDevice::supports(f);}
     bool refuse=false;
+    int failAfter=-1;
+    size_t writes=0;
     bool updateStorageBufferChecked(gfx::BufferHandle h,const void* p,size_t bytes,size_t off)override{
-        if(refuse)return false;updateBuffer(h,p,bytes,off);return true;
+        if(refuse||failAfter==0)return false;
+        if(failAfter>0)--failAfter;
+        ++writes;updateBuffer(h,p,bytes,off);return true;
     }
 };
 int main(){
@@ -50,6 +57,7 @@ int main(){
     AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,draw,false,1,42,7,casters,16));
     AIVERSE_TEST_CHECK(casters.size()==1&&casters[0].mode()==(kRtDeformSkin|kRtDeformMorph));
     const auto override=buffer(3*sizeof(ModelVertex));
+    draw.world=mat4::translate({2,0,0});
     draw.vertexOverride=override;draw.vertexOverrideCount=3;
     AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,draw,false,1,42,7,casters,16));
     AIVERSE_TEST_CHECK(casters.size()==2&&casters[1].mode()==kRtDeformSkin);
@@ -57,6 +65,7 @@ int main(){
     tex.width=3;tex.height=2;
     m.baked.tex=dev.createTexture(tex);m.baked.rows=2;m.baked.joints=1;m.baked.skin=0;
     m.baked.fps=30.f;BakedSample baked;draw.baked=&baked;
+    draw.world=mat4::translate({4,0,0});
     AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,draw,false,1,42,7,casters,16));
     AIVERSE_TEST_CHECK(casters.size()==3&&casters[2].mode()==(kRtDeformBaked|kRtDeformMorph));
     draw.baked=nullptr;
@@ -79,19 +88,77 @@ int main(){
     dev.refuse=true;
     AIVERSE_TEST_CHECK(!casters[0].encodeMetal(dev,deform,expand,42,7,tris,status,0,3));
     dev.refuse=false;
+    // Three independently captured posed inputs, one borrowed owner. A
+    // copied capture and two different owners cannot enter a single packet.
+    std::vector<GiGpuDeformedCasterBatch> batches;
+    for(const auto& c:casters)batches.push_back(c.deformedCasterBatch(deform));
+    size_t total=0;
+    AIVERSE_TEST_CHECK(giGpuCasterTriangleCount(1,{},{},4,total,batches)&&total==4);
+    auto duplicate=batches;duplicate.push_back(batches[0]);
+    AIVERSE_TEST_CHECK(!giGpuCasterTriangleCount(0,{},{},16,total,duplicate)&&total==4);
+    RtDeform otherOwner(RtDeformPurpose::CheckedVisibility);
+    auto different=batches;different[1]=casters[1].deformedCasterBatch(otherOwner);
+    AIVERSE_TEST_CHECK(!giGpuCasterTriangleCount(0,{},{},16,total,different));
+    RtDeform hardwareOwner;
+    AIVERSE_TEST_CHECK(!casters[0].deformedCasterBatch(hardwareOwner).valid());
+    VisibilityDevice foreign;foreign.info_.backend=gfx::Backend::Metal;foreign.computeEnabled=true;
+    AIVERSE_TEST_CHECK(!batches[0].current(foreign,42,7));
+    // Disjoint ordinary GPU override plus CPU prefix and all posed casters.
+    Model rigid;rigid.vb=buffer(3*sizeof(ModelVertex),gfx::BufferType::Vertex);
+    rigid.ib=buffer(3*sizeof(uint32_t),gfx::BufferType::Index);
+    rigid.nodes.resize(1);rigid.nodes[0].mesh=0;rigid.bindWorld.resize(1);
+    rigid.meshes.resize(1);rigid.materials.resize(1);
+    Primitive rp;rp.indexCount=rp.vertexCount=3;rigid.meshes[0].primitives.push_back(rp);
+    ModelDraw rd;rd.model=&rigid;rd.vertexOverride=buffer(3*sizeof(ModelVertex));rd.vertexOverrideCount=3;
+    std::vector<GiGpuVertexCasterRange> ranges;
+    AIVERSE_TEST_CHECK(appendGiGpuVertexOverrideCasters(dev,rd,1,42,ranges,16)&&ranges.size()==1);
+    const std::array<GiGpuBvhTri,1> prefix{{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}}};
+    LumaWeaveScreenMetal producer;
+    AIVERSE_TEST_CHECK(producer.initialize(dev));
+    const auto writes=dev.writes;
+    const auto dispatches=dev.dispatchCount;
+    AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,ranges,7,42,4,{},batches));
+    AIVERSE_TEST_CHECK(dev.writes==writes&&dev.dispatchCount==dispatches);
+    auto alias=ranges;
+    // The preexisting pose scratch is large enough for an override stream,
+    // but must never become another owner's source in this candidate.
+    for(const auto& [id,data]:dev.buffers)
+        if(deform.visibilityUsesBuffer(gfx::BufferHandle{id})&&data.size()==4*sizeof(ModelVertex)){
+            alias[0].vertices={id};break;
+        }
+    AIVERSE_TEST_CHECK(alias[0].vertices!=ranges[0].vertices);
+    AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,alias,7,42,5,{},batches));
+    AIVERSE_TEST_CHECK(dev.writes==writes&&dev.dispatchCount==dispatches);
+    AIVERSE_TEST_CHECK(producer.setGpuCasterGeometry(prefix,ranges,7,42,5,{},batches));
+    GiGpuCasterRefitTopology topology;AIVERSE_TEST_CHECK(makeGiGpuCasterRefitTopology(5,topology));
+    AIVERSE_TEST_CHECK(dev.dispatchCount-dispatches==1+2*3+topology.levels.size());
+    AIVERSE_TEST_CHECK(producer.gpuCasterGeometryActive()&&producer.geometryCurrentForScene(42)&&
+                       producer.geometryRevision()==7&&producer.pagedGeometryUploadStats().gpuRefit);
+    // Later revision: fail at the first pose parameter upload after writing
+    // the inactive candidate's status/prefix/topology and expanding override.
+    std::vector<RtDeformCasterPrimitive> later;
+    AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,draw,false,1,42,8,later,16));
+    const std::array<GiGpuDeformedCasterBatch,1> laterBatches{later[0].deformedCasterBatch(deform)};
+    dev.failAfter=3;
+    AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,ranges,8,42,3,{},laterBatches));
+    dev.failAfter=-1;
+    AIVERSE_TEST_CHECK(producer.geometryRevision()==7&&producer.geometryCurrentForScene(42));
+    AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,ranges,8,42,3,{},laterBatches)); // quarantined slot
+    AIVERSE_TEST_CHECK(!producer.shutdown());
     AIVERSE_TEST_CHECK(!deform.visibilityReleaseReady(dev));
     const auto resident=dev.buffers.size();
     deform.releaseAll(dev); // not a real fence yet
     AIVERSE_TEST_CHECK(dev.buffers.size()==resident);
     ++dev.serial;AIVERSE_TEST_CHECK(!casters[0].current(dev,42,7));
     AIVERSE_TEST_CHECK(deform.visibilityReleaseReady(dev));
+    AIVERSE_TEST_CHECK(producer.shutdown());
     dev.endFrame();
     const std::string_view shader=rtDeformVisibilityKernelMsl();
     AIVERSE_TEST_CHECK(shader.find("#define RTD_CHECKED_VISIBILITY 1")!=std::string_view::npos&&
         shader.find("ji[q]>=u.e.y")<shader.find("r0 += P[u.b.y + slot * 3u]"));
     AIVERSE_TEST_CHECK(shader.find("!all(isfinite(p.xyz))")!=std::string_view::npos);
     deform.releaseAll(dev);dev.destroyCompute(expand);
-    for(auto h:{m.vb,m.ib,override,tris,status})dev.destroyBuffer(h);
+    for(auto h:{m.vb,m.ib,override,tris,status,rigid.vb,rigid.ib,rd.vertexOverride})dev.destroyBuffer(h);
     dev.destroyTexture(m.morphTex);dev.destroyTexture(m.baked.tex);
     AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
 }

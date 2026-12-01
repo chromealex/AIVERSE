@@ -99,6 +99,9 @@ public:
     RtDeformPurpose purpose()const noexcept{return purpose_;}
     // Checked-only resources may be released only after the actual GPU fence.
     bool visibilityReleaseReady(const gfx::Device& dev)const noexcept;
+    bool visibilityCompatible(const gfx::Device& dev)const noexcept;
+    // Include retired scratch capacities, which must not become live source aliases.
+    bool visibilityUsesBuffer(gfx::BufferHandle h)const noexcept;
     // Drops pose buffers unused for `frames` frames (retired through the GPU fence).
     void collect(gfx::Device& dev, uint64_t frame, uint32_t frames);
     void releaseAll(gfx::Device& dev);

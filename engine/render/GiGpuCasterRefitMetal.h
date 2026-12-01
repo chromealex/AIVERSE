@@ -8,6 +8,7 @@
 #include "GiGpuCasterRefitTopology.h"
 #include "GiGpuCasterStatus.h"
 #include "GiGpuClusterCasterBatch.h"
+#include "GiGpuDeformedCasterBatch.h"
 #include "GiGpuCasterTriangleBudget.h"
 #include "ModelCpuPosePrimitive.h"
 #include "ModelVertexStreamOverride.h"
@@ -192,9 +193,11 @@ struct GiGpuCasterCandidateReceipt {
 // when GPU selection emits fewer triangles. Duplicate receipts are refused.
 inline bool giGpuCasterTriangleCount(size_t prefixCount,
         std::span<const GiGpuVertexCasterRange> ranges,
-        std::span<const GiGpuClusterCasterBatch> clusters,size_t limit,size_t& out){
+        std::span<const GiGpuClusterCasterBatch> clusters,size_t limit,size_t& out,
+        std::span<const GiGpuDeformedCasterBatch> deformed={}){
     if(!limit||limit>GiGpuBvh::kMaxPagedTriangles||ranges.size()>limit||
-       clusters.size()>kGiGpuClusterCasterMaxBatches||clusters.size()>limit)return false;
+       clusters.size()>kGiGpuClusterCasterMaxBatches||clusters.size()>limit||
+       deformed.size()>kGiGpuDeformedCasterMaxBatches||deformed.size()>limit)return false;
     GiGpuCasterTriangleBudget budget(limit);
     if(prefixCount&&!budget.add(prefixCount))return false;
     for(const auto& r:ranges)if(!budget.addIndices(r.indexCount))return false;
@@ -203,7 +206,45 @@ inline bool giGpuCasterTriangleCount(size_t prefixCount,
         if(!c.valid()||!budget.add(c.reservedTriangles()))return false;
         for(size_t j=0;j<i;++j)if(c.aliasesSelection(clusters[j]))return false;
     }
+    size_t posedVertices=0;
+    for(size_t i=0;i<deformed.size();++i){
+        const auto& d=deformed[i];
+        if(!d.valid()||!budget.add(d.triangleCount())||
+           d.vertexCount()>kGiGpuDeformedCasterMaxVertices-posedVertices||
+           d.ownerIdentity()!=deformed.front().ownerIdentity())return false;
+        posedVertices+=d.vertexCount();
+        for(size_t j=0;j<i;++j)if(d.sameCapture(deformed[j]))return false;
+    }
     out=budget.used();return true;
+}
+
+// Source-only preflight runs BEFORE the producer reserves an inactive slot.
+// The encoder repeats it and additionally rejects all actual destinations.
+// A refused source is not an in-flight allocation or failed GPU transfer.
+inline bool giGpuMixedCasterSourcesCurrent(const gfx::Device& dev,
+        std::span<const GiGpuBvhTri> prefix,std::span<const GiGpuVertexCasterRange> ranges,
+        std::span<const GiGpuClusterCasterBatch> clusters,
+        std::span<const GiGpuDeformedCasterBatch> deformed,uint64_t scene,uint64_t revision){
+    for(const auto& t:prefix)if(!giGpuCasterTriangleFinite(t))return false;
+    for(const auto& d:deformed)if(!d.current(dev,scene,revision))return false;
+    const auto ownerUses=[&](gfx::BufferHandle h){
+        return !deformed.empty()&&deformed.front().ownerUses(h);
+    };
+    for(const auto& r:ranges){
+        if(!giGpuCasterRangeCurrent(dev,r,scene))return false;
+        for(auto source:{r.vertices,r.indices,r.model->vb}){
+            if(ownerUses(source))return false;
+            for(const auto& c:clusters)if(source==c.scratch())return false;
+        }
+    }
+    for(const auto& c:clusters){
+        if(!c.current(dev,scene,revision))return false;
+        for(auto h:c.sourceBuffers())if(ownerUses(h))return false;
+    }
+    for(const auto& d:deformed)
+        for(auto h:d.sourceBuffers())
+            for(const auto& c:clusters)if(h==c.scratch())return false;
+    return true;
 }
 
 struct GiGpuCasterMetalPipelines {
@@ -211,19 +252,20 @@ struct GiGpuCasterMetalPipelines {
 };
 // Caller supplies a private, fenced inactive candidate. All sources are
 // preflighted before the FIRST write. Exactly one initialization and one
-// bottom-up refit for CPU prefix, override ranges and cluster reservations.
+// bottom-up refit for CPU prefix, override ranges, cluster reservations and poses.
 inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
         GiGpuCasterMetalPipelines pipelines,std::span<const GiGpuBvhTri> prefix,
         std::span<const GiGpuVertexCasterRange> ranges,
         std::span<const GiGpuClusterCasterBatch> clusters,uint64_t sceneToken,uint64_t revision,
         GiGpuCasterCandidateBuffers buffers,GiGpuCasterCandidateReceipt& receipt,
-        size_t limit=GiGpuBvh::kMaxPagedTriangles){
+        size_t limit=GiGpuBvh::kMaxPagedTriangles,
+        std::span<const GiGpuDeformedCasterBatch> deformed={}){
     receipt={};
     const auto fence=dev.gpuSubmissionFence(),frame=dev.frameSerial();
     if(dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||!dev.supportsCompute()||
        !dev.canUpdateSharedBuffers()||!fence||!frame||!sceneToken||!revision||
-       (ranges.empty()&&clusters.empty())||!pipelines.refit.valid()||
-       (!ranges.empty()&&!pipelines.overrideExpand.valid())||
+       (ranges.empty()&&clusters.empty()&&deformed.empty())||!pipelines.refit.valid()||
+       ((!ranges.empty()||!deformed.empty())&&!pipelines.overrideExpand.valid())||
        (!clusters.empty()&&(!pipelines.clusterScan.valid()||!pipelines.clusterExpand.valid()))||
        buffers.triangles==buffers.nodes||buffers.triangles==buffers.status||
        buffers.nodes==buffers.status)return false;
@@ -232,21 +274,20 @@ inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
     for(size_t i=0;i<handles.size();++i)if(handles[i].valid())
         for(size_t j=0;j<i;++j)if(handles[i]==handles[j])return false;
     size_t total=0;
-    if(!giGpuCasterTriangleCount(prefix.size(),ranges,clusters,limit,total))return false;
-    for(const auto& t:prefix)if(!giGpuCasterTriangleFinite(t))return false;
+    if(!giGpuCasterTriangleCount(prefix.size(),ranges,clusters,limit,total,deformed))return false;
+    if(!giGpuMixedCasterSourcesCurrent(dev,prefix,ranges,clusters,deformed,sceneToken,revision))return false;
     const auto destinationAlias=[&](gfx::BufferHandle h){
         return h==buffers.triangles||h==buffers.nodes||h==buffers.status;
     };
-    for(const auto& r:ranges){
-        if(!giGpuCasterRangeCurrent(dev,r,sceneToken))return false;
-        for(auto source:{r.vertices,r.indices,r.model->vb}){
-            if(destinationAlias(source))return false;
-            for(const auto& c:clusters)if(source==c.scratch())return false;
-        }
-    }
+    if(!deformed.empty())
+        for(auto h:{buffers.triangles,buffers.nodes,buffers.status})
+            if(deformed.front().ownerUses(h))return false;
+    for(const auto& r:ranges)
+        for(auto h:{r.vertices,r.indices,r.model->vb})if(destinationAlias(h))return false;
     for(const auto& c:clusters)
-        if(!c.current(dev,sceneToken,revision)||c.uses(buffers.triangles)||
-           c.uses(buffers.nodes)||c.uses(buffers.status))return false;
+        if(c.uses(buffers.triangles)||c.uses(buffers.nodes)||c.uses(buffers.status))return false;
+    for(const auto& d:deformed)
+        for(auto h:d.sourceBuffers())if(destinationAlias(h))return false;
     GiGpuCasterRefitTopology topology;
     if(!makeGiGpuCasterRefitTopology(total,topology)||
        !giGpuCasterBufferFits(dev,buffers.triangles,total*sizeof(GiGpuBvhTri))||
@@ -274,6 +315,11 @@ inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
         if(!c.encodeMetal(dev,pipelines.clusterScan,pipelines.clusterExpand,sceneToken,revision,
                           buffers.triangles,buffers.status,offset,uint32_t(total)))return false;
         offset+=c.reservedTriangles();
+    }
+    for(const auto& d:deformed){
+        if(!d.encodeMetal(dev,pipelines.overrideExpand,sceneToken,revision,
+                          buffers.triangles,buffers.status,offset,uint32_t(total)))return false;
+        offset+=d.triangleCount();
     }
     if(offset!=total)return false;
     // The shared completion bit is written by the LAST root refit only.

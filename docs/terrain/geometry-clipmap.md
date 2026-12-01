@@ -1750,3 +1750,23 @@ publish into Luma. Next stage wires these primitive batches into the existing
 mixed BVH publication/refit. Automatic LOD, pooled posed sources, unsupported
 materials, concurrent hardware RT, Vulkan, native parity and production remain
 unadmitted. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k5a.md; build/CTest/native GPU NOT RUN.
+
+
+## Stage 6c7k5b — mixed checked deformed caster publication
+The RtDeform source adapter exports a sealed GiGpuDeformedCasterBatch, with
+immutable actual draw inputs, capture identity, exact device/frame/fence/
+scene/revision and source generation checks. Borrow one explicit checked
+RtDeform owner for the entire candidate; its scratch and parameter buffers
+are checked against every source and inactive BVH destination. The mixed
+packet accepts CPU prefix, override, cluster and deformed casters in one
+65536-triangle budget, with at most 1024 posed primitives and 1048576
+dispatched posed vertices per packet. Duplicate copied captures and multiple
+deformation owners refuse. Deform -> immediate indexed expansion repeats
+before the one shared root refit and status-gated PBR pass. No vertex/index
+readback, new mesh, second animation kernel or hard RtDeform link dependency
+in header-only Luma users. Optional captureLumaRtDeformCasters wraps the
+explicit disjoint ModelDraw owners once. Host must keep source/owner resources
+alive and release RtDeform only after actual GPU completion. No automatic
+whole-scene ownership enumeration, Vulkan, pooled posed sources/auto LOD,
+analytic MACRO, indirect GI or production switch. Native QA pending.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k5b.md.

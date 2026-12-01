@@ -3,6 +3,7 @@
 // checked candidate only; the host freezes the real sources for submission.
 #pragma once
 #include "RtDeformVisibilityValidation.h"
+#include "GiGpuDeformedCasterBatch.h"
 #include "GiGpuCasterRefitMetal.h"
 #include <array>
 #include <cmath>
@@ -12,11 +13,12 @@
 namespace aiverse::render {
 class RtDeformCasterPrimitive {
 public:
-    bool valid()const noexcept{return stamp_.valid()&&job_.model&&index_.valid()&&indexCount_!=0;}
+    bool valid()const noexcept{return device_&&captureIdentity_&&stamp_.valid()&&job_.model&&index_.valid()&&indexCount_!=0;}
     uint32_t triangleCount()const noexcept{return indexCount_/3;}
     uint32_t mode()const noexcept{return job_.mode;}
+    GiGpuDeformedCasterBatch deformedCasterBatch(RtDeform& deform)const;
     bool current(const gfx::Device& dev,uint64_t scene,uint64_t revision)const{
-        if(!valid()||!stamp_.matches(dev.frameSerial(),dev.gpuSubmissionFence(),scene,revision))return false;
+        if(!valid()||device_!=&dev||!stamp_.matches(dev.frameSerial(),dev.gpuSubmissionFence(),scene,revision))return false;
         const auto& m=*job_.model;
         if(m.geometryRevision!=geometryRevision_||m.materialRevision!=materialRevision_||
            m.vb!=originalVb_||m.ib!=index_||m.geometryPoolPage||m.gpuBaseVertex||m.gpuFirstIndex||
@@ -35,7 +37,9 @@ public:
         uint64_t scene,uint64_t revision,gfx::BufferHandle triangles,gfx::BufferHandle status,
         uint32_t firstTriangle,uint32_t totalTriangles)const {
         if(dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
-           !current(dev,scene,revision)||!expand.valid()||triangles==status||
+           !current(dev,scene,revision)||!deform.visibilityCompatible(dev)||!expand.valid()||triangles==status||
+           deform.visibilityUsesBuffer(index_)||deform.visibilityUsesBuffer(originalVb_)||
+           deform.visibilityUsesBuffer(job_.source)||
            triangles==index_||triangles==originalVb_||triangles==job_.source||
            status==index_||status==originalVb_||status==job_.source||
            !totalTriangles||totalTriangles>GiGpuBvh::kMaxPagedTriangles||
@@ -59,6 +63,8 @@ public:
 private:
     friend bool appendRtDeformCasterPrimitives(const gfx::Device&,const ModelDraw&,bool,
         uint32_t,uint64_t,uint64_t,std::vector<RtDeformCasterPrimitive>&,size_t);
+    const gfx::Device* device_=nullptr;
+    std::shared_ptr<const uint8_t> captureIdentity_;
     RtDeformJob job_{};
     std::vector<float> params_;
     GiGpuCasterFrameStamp stamp_{};
@@ -67,6 +73,30 @@ private:
     uint32_t node_=0,primitive_=0,firstIndex_=0,indexCount_=0,paletteCount_=0;
     mat4 world_{};
 };
+
+// Capture the immutable input snapshot, but borrow the one explicit checked
+// RtDeform owner. The host retains both real source and owner through the
+// submission and uses visibilityReleaseReady before releasing it.
+inline GiGpuDeformedCasterBatch RtDeformCasterPrimitive::deformedCasterBatch(RtDeform& deform)const{
+    if(!valid()||deform.purpose()!=RtDeformPurpose::CheckedVisibility)return {};
+    try{
+        const auto snapshot=std::make_shared<const RtDeformCasterPrimitive>(*this);
+        GiGpuDeformedCasterBatch batch;
+        batch.stamp_=stamp_;batch.captureIdentity_=captureIdentity_;
+        batch.ownerIdentity_=&deform;batch.triangles_=triangleCount();batch.vertices_=job_.vertexCount;
+        batch.sources_={originalVb_,job_.source,index_};
+        batch.current_=[snapshot,&deform](const gfx::Device& dev,uint64_t scene,uint64_t revision){
+            return deform.visibilityCompatible(dev)&&snapshot->current(dev,scene,revision);
+        };
+        batch.ownerUses_=[&deform](gfx::BufferHandle h){return deform.visibilityUsesBuffer(h);};
+        batch.encode_=[snapshot,&deform](gfx::Device& dev,gfx::ComputeHandle expand,
+                uint64_t scene,uint64_t revision,gfx::BufferHandle triangles,gfx::BufferHandle status,
+                uint32_t first,uint32_t total){
+            return snapshot->encodeMetal(dev,deform,expand,scene,revision,triangles,status,first,total);
+        };
+        return batch;
+    }catch(const std::exception&){return {};}
+}
 
 // Same bakedRow helper and model-space joint matrices used by raster.
 // Validate time/clip spans before bakedRow's float-to-int conversion.
@@ -117,10 +147,12 @@ inline bool appendRtDeformCasterPrimitives(const gfx::Device& dev,const ModelDra
     const size_t vertices=custom?size_t(d.vertexOverrideCount):sourceInfo.logicalBytes/sizeof(ModelVertex);
     if(!vertices||vertices>kRtDeformVisibilityMaxVertices||
        vertices>sourceInfo.logicalBytes/sizeof(ModelVertex))return false;
-    size_t used=0;
+    size_t used=0,posedVertices=0;
+    if(out.size()>kGiGpuDeformedCasterMaxBatches)return false;
     for(const auto& old:out){
-        if(!old.current(dev,scene,revision)||old.triangleCount()>limit-used)return false;
-        used+=old.triangleCount();
+        if(!old.current(dev,scene,revision)||old.triangleCount()>limit-used||
+           old.job_.vertexCount>kGiGpuDeformedCasterMaxVertices-posedVertices)return false;
+        used+=old.triangleCount();posedVertices+=old.job_.vertexCount;
     }
     const auto& world=d.nodeWorld?*d.nodeWorld:m->bindWorld;
     const auto& mats=d.materials?*d.materials:m->materials;
@@ -147,8 +179,11 @@ inline bool appendRtDeformCasterPrimitives(const gfx::Device& dev,const ModelDra
                    uint64_t(p.firstVertex)+p.vertexCount>vertices||
                    uint64_t(p.firstIndex)+p.indexCount>UINT32_MAX||i>UINT32_MAX||
                    p.morphTargets<0||p.morphTargets>kMaxMorphTargets||
-                   p.morphAliasMesh>=0||p.morphAliasPrimitive>=0)return false;
-                RtDeformCasterPrimitive c;c.stamp_=stamp;c.originalVb_=m->vb;c.index_=m->ib;
+                   p.morphAliasMesh>=0||p.morphAliasPrimitive>=0||
+                   p.vertexCount>kGiGpuDeformedCasterMaxVertices-posedVertices||
+                   out.size()+staged.size()>=kGiGpuDeformedCasterMaxBatches)return false;
+                RtDeformCasterPrimitive c;c.device_=&dev;c.captureIdentity_=std::make_shared<const uint8_t>(0);
+                c.stamp_=stamp;c.originalVb_=m->vb;c.index_=m->ib;
                 c.geometryRevision_=m->geometryRevision;c.materialRevision_=m->materialRevision;
                 c.node_=uint32_t(n);c.primitive_=uint32_t(i);c.firstIndex_=p.firstIndex;c.indexCount_=p.indexCount;
                 auto& j=c.job_;j.model=m;j.source=source;j.bufferVertices=uint32_t(vertices);
@@ -207,7 +242,7 @@ inline bool appendRtDeformCasterPrimitives(const gfx::Device& dev,const ModelDra
                     }
                 }
                 if(!c.current(dev,scene,revision))return false;
-                used+=c.triangleCount();staged.push_back(std::move(c));
+                used+=c.triangleCount();posedVertices+=c.job_.vertexCount;staged.push_back(std::move(c));
             }
         }
         out.insert(out.end(),std::make_move_iterator(staged.begin()),std::make_move_iterator(staged.end()));

@@ -324,17 +324,17 @@ public:
     bool setGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,
             std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
             size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
-            std::span<const GiGpuClusterCasterBatch> clusters={}) {
+            std::span<const GiGpuClusterCasterBatch> clusters={},
+            std::span<const GiGpuDeformedCasterBatch> deformed={}) {
         if(!gpuCasterGeometrySupported()||busy()||!dev_->gpuHealthy()||
            !dev_->canUpdateSharedBuffers()||!revision||!sceneToken||
-           (geometryReady_&&revision<=geometryRevision_)||(ranges.empty()&&clusters.empty()))return false;
+           (geometryReady_&&revision<=geometryRevision_)||
+           (ranges.empty()&&clusters.empty()&&deformed.empty()))return false;
         const GiGpuCasterFrameStamp stamp{dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,revision};
         if(!stamp.valid())return false;
         size_t count=0;
-        if(!giGpuCasterTriangleCount(prefix.size(),ranges,clusters,maxTriangles,count))return false;
-        for(const auto& t:prefix)if(!giGpuCasterTriangleFinite(t))return false;
-        for(const auto& r:ranges)if(!giGpuCasterRangeCurrent(*dev_,r,sceneToken))return false;
-        for(const auto& c:clusters)if(!c.current(*dev_,sceneToken,revision))return false;
+        if(!giGpuCasterTriangleCount(prefix.size(),ranges,clusters,maxTriangles,count,deformed))return false;
+        if(!giGpuMixedCasterSourcesCurrent(*dev_,prefix,ranges,clusters,deformed,sceneToken,revision))return false;
         GiGpuCasterRefitTopology topology;
         if(!makeGiGpuCasterRefitTopology(count,topology)||!ensureGpuCasterPipelines()||
            (!clusters.empty()&&!ensureClusterCasterPipelines()))return false;
@@ -343,7 +343,7 @@ public:
                     GiGpuCasterCandidateReceipt receipt;
                     return encodeGiGpuMixedCasterCandidateMetal(*dev_,
                         {casterExpand_,casterRefit_,clusterCasterScan_,clusterCasterExpand_},
-                        prefix,ranges,clusters,sceneToken,revision,{tri,nodes,status},receipt,maxTriangles)&&
+                        prefix,ranges,clusters,sceneToken,revision,{tri,nodes,status},receipt,maxTriangles,deformed)&&
                         receipt.encoded&&receipt.triangles==count&&receipt.nodes==topology.nodes.size()&&
                         stamp.matches(receipt.frameSerial,receipt.fence,receipt.sceneToken,receipt.geometryRevision)&&
                         receipt.buffers.triangles==tri&&receipt.buffers.nodes==nodes&&receipt.buffers.status==status;

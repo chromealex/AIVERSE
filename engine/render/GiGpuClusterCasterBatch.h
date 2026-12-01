@@ -37,6 +37,7 @@ public:
     }
     uint32_t reservedTriangles()const noexcept{return uniforms_.range[2];}
     gfx::BufferHandle scratch()const noexcept{return offsets_;}
+    std::array<gfx::BufferHandle,5> sourceBuffers()const noexcept{return {pool_,metadata_,ranges_,counters_,offsets_};}
     bool uses(gfx::BufferHandle h)const noexcept{
         return h==pool_||h==metadata_||h==ranges_||h==counters_||h==offsets_;
     }

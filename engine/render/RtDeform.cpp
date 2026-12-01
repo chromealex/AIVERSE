@@ -424,6 +424,20 @@ gfx::BufferHandle RtDeform::dispatchVisibilityPose(gfx::Device& dev,const RtDefo
     return pose;
 }
 
+bool RtDeform::visibilityCompatible(const gfx::Device& dev)const noexcept{
+    return purpose_==RtDeformPurpose::CheckedVisibility&&
+           (!visibilityDevice_||visibilityDevice_==&dev)&&
+           dev.info().backend==gfx::Backend::Metal&&dev.supportsCompute()&&dev.gpuHealthy();
+}
+
+bool RtDeform::visibilityUsesBuffer(gfx::BufferHandle h)const noexcept{
+    if(!h.valid()||purpose_!=RtDeformPurpose::CheckedVisibility)return false;
+    if(h==paramsBuffer_)return true;
+    for(const auto& entry:poses_)if(h==entry.second.buffer)return true;
+    for(const auto& entry:retired_.pending())if(h==entry.handle)return true;
+    return false;
+}
+
 bool RtDeform::visibilityReleaseReady(const gfx::Device& dev)const noexcept{
     return purpose_!=RtDeformPurpose::CheckedVisibility||
            ((!visibilityDevice_||visibilityDevice_==&dev)&&
