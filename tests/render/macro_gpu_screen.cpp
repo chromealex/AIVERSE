@@ -193,14 +193,16 @@ void recordingTileResolve(gfx::Backend backend){
 // It does not execute raster or compute shaders.
 class ReplayDevice final:public RecordingDevice {
 public:
-    enum Kind { Capture, Resolve, Composite };
+    enum Kind { Capture, Resolve, Feather, Composite };
     std::map<uint32_t,gfx::TextureInfo> textures;
     std::map<uint32_t,Kind> kinds;
     std::vector<gfx::RenderTargetPassDesc> passes;
     std::vector<Kind> operations;
     gfx::Rect viewport{};
     GpuTileCaptureParams tileParams{};
-    gfx::TextureHandle compositeDepth{};
+    gfx::TextureHandle compositeDepth{},featherScene{};
+    gfx::BufferHandle featherInput{},featherOutput{},compositeInput{};
+    bool failFeather=false;
     Kind kind=Capture;
     bool rasterOpen=false;
     uint32_t closedPasses=0;
@@ -223,7 +225,8 @@ public:
     gfx::ComputeHandle createCompute(const gfx::ComputeDesc& d)override{
         const std::string label=d.label;
         const Kind k=label.find("composition")!=std::string::npos?Composite:
-            label.find("capture")!=std::string::npos?Capture:Resolve;
+            label.find("capture")!=std::string::npos?Capture:
+            label.find("feather")!=std::string::npos?Feather:Resolve;
         assert(d.vulkanLayout==(k==Resolve?gfx::VulkanComputeLayout::BufferPushConstants:
             gfx::VulkanComputeLayout::TextureResources));
         const gfx::ComputeHandle h{next++};kinds[h.id]=k;++created;return h;
@@ -233,6 +236,10 @@ public:
     }
     void setComputeTexture(int slot,gfx::TextureHandle h)override{
         assert(open&&slot>=0&&slot<8&&textures.count(h.id));
+        if(kind==Feather){
+            assert(slot==(meta.backend==gfx::Backend::Metal?4:0));
+            assert(textures.at(h.id).format==gfx::PixelFormat::RGBA16F);featherScene=h;
+        }
         if(kind==Composite&&slot==(meta.backend==gfx::Backend::Metal?5:1)){
             assert(textures.at(h.id).format==gfx::PixelFormat::Depth);compositeDepth=h;
         }
@@ -250,7 +257,13 @@ public:
         if(kind==Resolve)return RecordingDevice::dispatchChecked(x,y);
         const uint32_t pixels=tileParams.tile[0]*tileParams.tile[1];
         assert(x==(kind==Capture?pixels*tileParams.tile[2]*tileParams.tile[2]:pixels));
-        ++dispatches;return allowDispatch;
+        if(kind==Feather){
+            assert((tileParams.tile[3]>>8u)==defaultTileFeatherPixels);
+            featherInput=bindings[0];featherOutput=bindings[1];
+            assert(featherInput!=featherOutput);
+        }
+        if(kind==Composite)compositeInput=bindings[1];
+        ++dispatches;return allowDispatch&&!(kind==Feather&&failFeather);
     }
     bool beginRenderTargets(const gfx::RenderTargetPassDesc& p)override{
         assert(!open&&!rasterOpen&&gfx::validateRenderTargetPassDesc(p));
@@ -324,13 +337,33 @@ void recordingReplay(gfx::Backend backend){
     assert(tileReplayMetadata(0xfedcba98u,.25f,TileReplayPhase::Base,true,metadata)&&
            metadata.x==.25f&&metadata.y==47768.f&&metadata.z==65244.f&&metadata.w==2.f);
     assert(!tileReplayMetadata(0,.25f,TileReplayPhase::Base,true,metadata));
-    assert(evaluator.shutdown(dev)&&dev.destroyed==3&&dev.textures.size()==9&&dev.buffers.size()==2);
+    // Optional path must preflight the fourth dispatch and a distinct
+    // local output. Failure in the feather encoder must not write HDR.
+    assert(evaluator.initTileFeather(dev,life.lease()));
+    r.featheredPixels=dev.createBuffer(d);
+    TileReplayBudget fr{cost,3};GpuScreenBudget fc{cost+3,4};
+    auto alias=r;alias.featheredPixels=alias.pixels;
+    assert(!replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,alias,clear,fr,fc,draw,4));
+    GpuScreenBudget shortFeather{cost+2,4};
+    assert(!replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,r,clear,fr,shortFeather,draw,4));
+    assert(fr.remainingPasses==3&&fc.remainingDispatches==4);
+    dev.operations.clear();dev.failFeather=true;
+    TileReplayBudget failedRaster{cost,3};GpuScreenBudget failedCompute{cost+3,4};
+    assert(!replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,r,clear,failedRaster,failedCompute,draw,4));
+    assert((dev.operations==std::vector<ReplayDevice::Kind>{ReplayDevice::Capture,ReplayDevice::Resolve,ReplayDevice::Feather}));
+    assert(failedCompute.remainingSamples==3&&failedCompute.remainingDispatches==1&&!dev.open);
+    dev.operations.clear();dev.failFeather=false;
+    assert(replayMacroTile(dev,evaluator,grid,tile,key,scene,depth,r,clear,fr,fc,draw,4));
+    assert((dev.operations==std::vector<ReplayDevice::Kind>{ReplayDevice::Capture,ReplayDevice::Resolve,ReplayDevice::Feather,ReplayDevice::Composite}));
+    assert(dev.featherScene==scene&&dev.featherInput==r.pixels&&dev.featherOutput==r.featheredPixels&&dev.compositeInput==r.featheredPixels);
+    assert(!fc.remainingSamples&&!fc.remainingDispatches&&!fr.remainingPasses&&!dev.open);
+    assert(evaluator.shutdown(dev)&&dev.destroyed==4&&dev.textures.size()==9&&dev.buffers.size()==3);
 }
 void recordingScratchPool(gfx::Backend backend){
     ReplayDevice dev;dev.meta.backend=backend;
     RenderDeviceLifetime life(dev);
     TileScratchPool pool;
-    assert(pool.init(dev,life.lease())&&pool.init(dev,life.lease())&&dev.created==3);
+    assert(pool.init(dev,life.lease())&&pool.init(dev,life.lease())&&dev.created==4);
     ScreenGrid grid;ScreenTile tile;
     assert(makeTileScreenGrid(65,67,4,true,grid)&&makeScreenTile(65,67,8,4,tile));
     std::array<gfx::TextureHandle,maxTileScratchSlots> handles{};
@@ -344,7 +377,7 @@ void recordingScratchPool(gfx::Backend backend){
         assert(r->sceneRowZeroTop==(backend==gfx::Backend::Metal));
     }
     for(size_t i=0;i<handles.size();++i)for(size_t j=0;j<i;++j)assert(handles[i]!=handles[j]);
-    assert(!pool.acquire(dev,grid,tile)&&dev.textures.size()==7u*handles.size()&&dev.buffers.size()==2u*handles.size());
+    assert(!pool.acquire(dev,grid,tile)&&dev.textures.size()==7u*handles.size()&&dev.buffers.size()==3u*handles.size());
     ++dev.fence;assert(!pool.acquire(dev,grid,tile)); // CPU frame advance is not completion
     assert(!pool.availableStableJobs(dev));
     dev.completedFence=dev.fence-1;
@@ -362,7 +395,7 @@ void recordingScratchPool(gfx::Backend backend){
     pool.enumerate([&](auto){++textureCount;},[&](auto){++bufferCount;});
     assert(textureCount==dev.textures.size()&&bufferCount==dev.buffers.size());
     dev.allowIdle=false;assert(!pool.shutdown(dev)&&!dev.textures.empty()&&!dev.buffers.empty());
-    dev.allowIdle=true;assert(pool.shutdown(dev)&&dev.textures.empty()&&dev.buffers.empty()&&dev.destroyed==3);
+    dev.allowIdle=true;assert(pool.shutdown(dev)&&dev.textures.empty()&&dev.buffers.empty()&&dev.destroyed==4);
 }
 
 class SelectedReplayDevice final:public RecordingDevice {
