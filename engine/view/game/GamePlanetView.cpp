@@ -150,14 +150,18 @@ bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
             (i<planetDetailBaseline_.size()&&planetDetailBaseline_[i].scale>0)))
             return false;
     }
-    if(geometry!=current.sim||!planets_.fineSnowMeshMatches(fine)){
+    if(geometry!=current.sim||!planets_.fineSnowMeshMatches(fine,grid.surf)){
         if(!dev_->waitForResourceIdle()||!exclusive())return false;
         discardPendingSurfaceLease();framePublication_.invalidate();
     }
     // A renderer exception after partial chunk invalidation must never
     // allow a later draw using a mixed terrain/collision publication.
-    if(!syncPlanetGeometry(grid,geometry)||!exclusive()||
-       !planets_.bindFineSnowMesh(fine,grid.surf,exclusive)||!exclusive())return false;
+    if(!syncPlanetGeometry(grid,geometry)||!exclusive())return false;
+    // A same-Surface sea/flag synchronization can invalidate leaf attributes.
+    if(!planets_.fineSnowMeshMatches(fine,grid.surf)){
+        discardPendingSurfaceLease();framePublication_.invalidate();
+    }
+    if(!planets_.bindFineSnowMesh(fine,grid.surf,exclusive)||!exclusive())return false;
     planetSnowSurface_=std::move(snow);
     planetSnowQuarantined_=false;
     return true;
@@ -170,9 +174,9 @@ bool GameView::syncSimPlanetTerrain(const MapGrid& grid){
         // regular GameView::draw must not silently overwrite the snow top.
         if(planetSnowSurface_->substrate!=grid.surf||
            planetSnowSurface_->geometry!=planets_.world().sim||
-           !planets_.fineSnowMeshMatches(planetSnowSurface_->fine)||
+           !planets_.fineSnowMeshMatches(planetSnowSurface_->fine,grid.surf)||
            !syncPlanetGeometry(grid,planetSnowSurface_->geometry)||
-           !planets_.fineSnowMeshMatches(planetSnowSurface_->fine)){
+           !planets_.fineSnowMeshMatches(planetSnowSurface_->fine,grid.surf)){
             planetSnowQuarantined_=true;return false;
         }
         return true;
