@@ -1128,3 +1128,26 @@ and per-fragment eligibility; resolve near/mixed/detiled controls,
 reuse canonical relief and appearance kernels. Preserve original
 opaque occluders and unchanged scene depth until actual same-ray
 candidate provenance is certified. No main merge.
+
+## Stage 6c2a — canonical granular shader source staging
+
+TerrainControlMacroGrains.h packs the canonical analytic MACRO profile
+into 32 112-byte U6 slots (3584 bytes). The existing U5 fixed chart
+offset is retained. The initial grain-only path refuses baked relief,
+already displaced bases and caps below Macro3.
+GeometryClipmapMacroGrainShaders.h builds four source phases for each
+regular/seam, direct/VT and near/far PBR route. Per-fragment eligibility
+requires valid near control, a single effective slot, no detile, neutral
+rotation/scale, nearly flat geometry and sufficient cell-boundary and
+precision margins. Native and candidate reuse the canonical grain
+intersection, preserve the original ray, and shade the actual hit;
+base preserves ordinary depth. Candidate only certifies a complete hit.
+No additional mesh or persistent points.
+
+These are unbound source/ABI helpers, not a live terrain analytic path.
+The 6c1 ordinary replay and production depth are unchanged. Stage 6c2b
+must retain actual main analytic selection, warm/bind all same-ray
+phases and collect conservative demand. Mixed/detiled/baked-height
+relief, far/default charts, GI/SSR/temporal parity and actual GPU
+acceptance remain pending. See the 6c2a handoff. 32 independent source
+splice cases passed; C++/CTest, catalog and real shader execution NOT RUN.
