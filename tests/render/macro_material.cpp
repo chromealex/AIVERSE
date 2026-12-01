@@ -621,7 +621,10 @@ static void testSurfaceRayProgram(){
            receiverBody.find("macroReceiverNativeJitterPhase(jitter.zw,px.xy)")!=std::string::npos&&
            receiverBody.find("nativeGraphPixel.x==stableGraphPixel.x")!=std::string::npos&&
            receiverBody.find("FETCH0(macroReceiverStoragePixel(nativeGraphPixel")!=std::string::npos&&
-           receiverBody.find("FETCH1(macroReceiverStoragePixel(base")!=std::string::npos&&
+           receiverBody.find("FETCH5(macroReceiverStoragePixel(nativeGraphPixel")!=std::string::npos&&
+           receiverBody.find("priorStorage=macroReceiverStoragePixel(base,px.xy,px.z)")!=std::string::npos&&
+           receiverBody.find("graphRayHistory?FETCH1(priorStorage)")!=std::string::npos&&
+           receiverBody.find("graphRayHistory?FETCH6(priorStorage)")!=std::string::npos&&
            prisma::macroReceiverStoreBody().find("receiver.w!=4.0||nativeGraphSample")!=std::string::npos&&
            receiverBody.find("graphPointHistory?0.25:0.98")!=std::string::npos&&
            receiverBody.find("if(graphRayHistory&&(x!=0||y!=0))continue;")!=std::string::npos);
