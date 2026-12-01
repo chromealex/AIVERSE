@@ -43,32 +43,35 @@ inline void foldMetricQuad(Model& model,float radians){
 
 // Complete 4x2 metric grid (16 indexed faces) bent along the U axis.
 // Preserve actual physical UV scale on each face, smooth shared normals.
-inline void makeMetricBentGrid(Model& model,float tileU,float tileV,float span){
+inline void makeMetricBentGrid(Model& model,float tileU,float tileV,float span,uint32_t columns=4,uint32_t rows=2){
+    if(!columns||columns>8||!rows||rows>8||model.meshes.empty())throw std::invalid_argument("bounded bent grid");
     auto& mesh=model.meshes[0];mesh.primitives.clear();model.vertices.clear();model.indices.clear();
-    constexpr std::array<float,4> angles{{-.045f,-.015f,.015f,.045f}};
-    std::array<float,5> xs{},zs{};
-    for(size_t x=0;x<4;++x){
-        xs[x+1]=xs[x]+span*.25f*std::cos(angles[x]);
-        zs[x+1]=zs[x]+span*.25f*std::sin(angles[x]);
+    std::array<float,8> angles{};
+    for(uint32_t x=0;x<columns;++x)angles[x]=(float(x)+.5f-float(columns)*.5f)*(.12f/float(columns));
+    std::array<float,9> xs{},zs{};
+    for(uint32_t x=0;x<columns;++x){
+        xs[x+1]=xs[x]+span/float(columns)*std::cos(angles[x]);
+        zs[x+1]=zs[x]+span/float(columns)*std::sin(angles[x]);
     }
-    const float midX=xs[2],midZ=zs[2];
+    const float midX=xs[columns/2],midZ=zs[columns/2];
     float3 lo{1e6f,1e6f,1e6f},hi{-1e6f,-1e6f,-1e6f};
-    for(uint32_t y=0;y<3;++y)for(uint32_t x=0;x<5;++x){
-        const auto left=angles[x?x-1u:0u],right=angles[std::min(x,3u)];
+    for(uint32_t y=0;y<=rows;++y)for(uint32_t x=0;x<=columns;++x){
+        const auto left=angles[x?x-1u:0u],right=angles[std::min(x,columns-1u)];
         const float angle=(left+right)*.5f;
-        ModelVertex v{};v.pos={xs[x]-midX,span*(float(y)*.5f-.5f),zs[x]-midZ};
-        v.uv={.5f+span*(float(x)*.25f-.5f)/tileU,.5f+span*(float(y)*.5f-.5f)/tileV};
+        ModelVertex v{};v.pos={xs[x]-midX,span*(float(y)/float(rows)-.5f),zs[x]-midZ};
+        v.uv={.5f+span*(float(x)/float(columns)-.5f)/tileU,.5f+span*(float(y)/float(rows)-.5f)/tileV};
         v.nrm={-std::sin(angle),0,std::cos(angle)};v.tangent={std::cos(angle),0,std::sin(angle),1};
         model.vertices.push_back(v);
         lo={std::min(lo.x,v.pos.x),std::min(lo.y,v.pos.y),std::min(lo.z,v.pos.z)};
         hi={std::max(hi.x,v.pos.x),std::max(hi.y,v.pos.y),std::max(hi.z,v.pos.z)};
     }
-    for(uint32_t y=0;y<2;++y)for(uint32_t x=0;x<4;++x){
-        const uint32_t a=y*5+x,b=a+1,c=a+5,d=c+1;
+    for(uint32_t y=0;y<rows;++y)for(uint32_t x=0;x<columns;++x){
+        const uint32_t a=y*(columns+1)+x,b=a+1,c=a+columns+1,d=c+1;
         model.indices.insert(model.indices.end(),{a,b,c,c,b,d});
     }
-    Primitive p;p.material=0;p.firstVertex=0;p.vertexCount=15;p.firstIndex=0;p.indexCount=48;
-    p.boundsMin=lo;p.boundsMax=hi;mesh.primitives.push_back(std::move(p));mesh.boundsMin=lo;mesh.boundsMax=hi;
+    Primitive p;p.material=0;p.firstVertex=0;p.vertexCount=uint32_t(model.vertices.size());
+    p.firstIndex=0;p.indexCount=uint32_t(model.indices.size());p.boundsMin=lo;p.boundsMax=hi;
+    mesh.primitives.push_back(std::move(p));mesh.boundsMin=lo;mesh.boundsMax=hi;
 }
 
 inline std::unique_ptr<Model> makeScene(){

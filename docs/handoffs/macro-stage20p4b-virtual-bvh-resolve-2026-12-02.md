@@ -16,7 +16,7 @@ Native traversal checks a global all-face positive incidence bound and finite co
 
 ## Verification
 
-Source anchors checked; new CPU/source tests authored, not run. Stage 20P4a standalone C++20 core PASS only. Full engine, native shaders, Metal/Vulkan, CTest, catalog and timing NOT RUN. Native 128-face fixture and STRATA exact selected-index bridge remain next. No main merge.
+Source anchors checked; new CPU/source tests authored, not run. Stage 20P4a standalone C++20 core PASS only. Full engine, native shaders, Metal/Vulkan, CTest, catalog and timing NOT RUN. Stage 20P4c authored the actual bent 8x8 grid fixture in the shared Metal/Vulkan test, including capture-only veto, positive history beyond face index 15, exhaustive CPU oracle for every changed pixel, native HDR/D32 parity, global caps, page reuse and cut rejection. CPU material fixture now builds a real 128-face metric chart. New assertions are NOT RUN. The STRATA exact selected-index bridge remains next. No main merge.
 
 ## Changed paths
 
@@ -28,3 +28,13 @@ Source anchors checked; new CPU/source tests authored, not run. Stage 20P4a stan
 - `skills/visuals/aiverse-macro/SKILL.md`
 - `engine/render/PrismaMacroTriangleVirtualResolveShaders.h`
 - `docs/handoffs/macro-stage20p4b-virtual-bvh-resolve-2026-12-02.md`
+
+## Stage 20P4c changed paths
+
+- `tests/render/MacroRendererTestScene.h`
+- `tests/render/macro_material.cpp`
+- `tests/render/macro_renderer_materials_metal.cpp`
+- `docs/features/macro-microgeometry.json`
+- `docs/devlog/systems.json`
+
+Standalone harness exact core blob `59ead4e55fd7e6ab3c81c6104749eeba93e0d246`, 512 layouts / 32768 queries / 528384 points PASS; no full engine/GPU acceptance.

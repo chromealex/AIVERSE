@@ -714,15 +714,14 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
         largeHelpers.find("for(int i=0;i<16;++i)")!=std::string::npos&&
         largeHelpers.find("if(p.face!=q.face)return false")!=std::string::npos&&
         largeHelpers.find("srPlanarQuery(")==std::string::npos);
-    // Stage 20P4a: complete page ABI, leaf inventory and overflow veto.
-    // The following deliberately synthetic patch checks packing, not
-    // visibility or authorization to consume native history.
-    auto virtualPatch=gridPatch;
-    for(uint32_t i=16;i<128;++i){
-        auto face=virtualPatch.faces[i%16];face.chart.firstIndex=virtualPatch.firstIndex+3u*i;
-        virtualPatch.faces.push_back(face);
-    }
-    virtualPatch.indexCount=384;
+    // Stage 20P4c: complete actual 128-face metric grid, not duplicated
+    // synthetic faces; default legacy capture still rejects this size.
+    Model virtualGrid;virtualGrid.meshes.emplace_back();
+    macro_fixture::makeMetricBentGrid(virtualGrid,metric.tileU,metric.tileV,std::min(metric.tileU,metric.tileV)*.6f,8,8);
+    SurfaceRayTrianglePatch virtualPatch;
+    assert(!certifySurfaceRayTrianglePatch(virtualGrid,0,0,virtualPatch));
+    assert(certifySurfaceRayTrianglePatch(virtualGrid,0,0,virtualPatch,maxSurfaceRayVirtualFaces)&&
+        virtualPatch.faces.size()==128);
     SurfaceRayVirtualPage virtualPage;
     assert(packSurfaceRayVirtualPage(virtualPatch,virtualPage)&&virtualPage.info.x==128.f&&
         virtualPage.info.y==255.f&&virtualPage.info.z==64.f&&virtualPage.info.w==28.f&&

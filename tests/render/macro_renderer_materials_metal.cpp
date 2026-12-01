@@ -14,6 +14,7 @@
 #include "engine/render/MacroSurfaceRayPlanarReplay.h"
 #include "engine/render/MacroSurfaceRayTriangleReplay.h"
 #include "engine/render/MacroSurfaceRayPlanarResolve.h"
+#include "engine/render/MacroSurfaceRayVirtualPage.h"
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
 #include "MacroMaterialGallery.h"
@@ -72,6 +73,8 @@ struct Capture {
     uint32_t graphReintersectionCap=0,graphReintersectionStride=0,graphReintersectionPhaseCode=0;
     bool graphReintersectionAdaptive=false,graphReintersectionTimingUsed=false,graphReintersectionMulti=false;
     uint32_t graphReintersectionTriangleFaces=0,graphReintersectionTriangleTestLimit=0;
+    uint32_t graphReintersectionVirtualNodeLimit=0,graphReintersectionVirtualPageBytes=0;
+    bool graphReintersectionVirtualPageReused=false;
     std::array<uint32_t,2> graphReintersectionOwners{},graphReintersectionProjectedPixels{};
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
@@ -220,6 +223,9 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.graphReintersectionMulti=prisma.stats().macroSurfaceRayReintersectionMulti;
     c.graphReintersectionTriangleFaces=prisma.stats().macroSurfaceRayReintersectionTriangleFaces;
     c.graphReintersectionTriangleTestLimit=prisma.stats().macroSurfaceRayReintersectionTriangleTestLimit;
+    c.graphReintersectionVirtualNodeLimit=prisma.stats().macroSurfaceRayReintersectionVirtualNodeLimit;
+    c.graphReintersectionVirtualPageBytes=prisma.stats().macroSurfaceRayReintersectionVirtualPageBytes;
+    c.graphReintersectionVirtualPageReused=prisma.stats().macroSurfaceRayReintersectionVirtualPageReused;
     c.graphReintersectionOwners=prisma.stats().macroSurfaceRayReintersectionOwners;
     c.graphReintersectionProjectedPixels=prisma.stats().macroSurfaceRayReintersectionProjectedPixels;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
@@ -660,7 +666,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
                 "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY",
-                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
@@ -672,6 +678,8 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
@@ -1369,6 +1377,88 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::printf("[macro-materials] PASS production large triangle graph history faces=16 touched=%zu sites=%u blended=%u competitorLimit=%u\n",
             size_t(touched),gridSchedule.sites,gridChanged,gridWarm.graphReintersectionTriangleTestLimit);
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","0");
+        // Stage 20P4c: complete 128-face upload and guarded BVH history.
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","1");
+        auto virtualGrid=makeReliefScene();virtualGrid->path="macro-virtual-128-face-grid";
+        if(!pooled)virtualGrid->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+        macro_fixture::makeMetricBentGrid(*virtualGrid,.04f,.04f,.006f,8,8);virtualGrid->finalize();
+        virtualGrid->images.clear();auto& vm=virtualGrid->materials[0];vm.normalTex=-1;vm.doubleSided=false;
+        require(macro::prepareMacroSurfaceGraph(*virtualGrid,vm,graph,p,&error)&&uploadModel(dev,*virtualGrid,true)&&
+            virtualGrid->macroSurfaceRayPlanarCatalog&&virtualGrid->macroSurfaceRayPlanarCatalog->trianglePatches.size()==1&&
+            virtualGrid->macroSurfaceRayPlanarCatalog->trianglePatches[0].faces.size()==128,
+            "actual complete uploaded 128-face patch");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
+        constexpr uint64_t virtualView=755,virtualCold=756;
+        const auto virtualCapture=[&](uint64_t id,const char* label,const Camera& cam){
+            return captureView(dev,renderer,prisma,*virtualGrid,nullptr,cam,96,96,id,false,0,label,folder,
+                false,true,mat4::identity(),true,false,nullptr,nullptr,{},0,{},true);
+        };
+        renderer.lighting.sunIntensity=oldSun;
+        const auto virtualSeed=virtualCapture(virtualView,"surface_ray_virtual_seed",foldedCamera);
+        const auto virtualDisabled=virtualCapture(virtualView,"surface_ray_virtual_small_only",foldedMoved);
+        require(virtualSeed.receiverHistoryStored&&virtualDisabled.receiverHistoryStored&&
+            !virtualDisabled.graphReintersectionMappedSources&&!virtualDisabled.graphPointHistoryMappedSources,
+            "virtual capture alone does not authorize history");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","1");
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto virtualWarm=virtualCapture(virtualView,"surface_ray_virtual_warm",foldedCamera);
+        const auto virtualFresh=virtualCapture(virtualCold,"surface_ray_virtual_cold",foldedCamera);
+        require(virtualWarm.graphReintersectionMappedSources==1&&virtualWarm.graphReintersectionTriangleFaces==128&&
+            virtualWarm.graphReintersectionVirtualPageBytes==macro::maxSurfaceRayVirtualPageBytes&&
+            !virtualWarm.graphReintersectionVirtualPageReused&&
+            virtualWarm.graphPointHistoryMappedSources==1&&virtualWarm.receiverHistoryUsed&&virtualWarm.receiverSources.size()==1&&
+            virtualDisabled.receiverSources.size()==1&&!virtualFresh.graphReintersectionMappedSources,
+            "actual virtual triangle specialization encoded");
+        equalCapture(virtualWarm,virtualFresh,"virtual triangle native HDR/D32 preserved");
+        const auto virtualCap=macro::maxSurfaceRayVirtualSites;
+        const auto virtualSchedule=macro::makeSurfaceRayPlanarSchedule(96,96,virtualCap);
+        require(virtualWarm.graphReintersectionCap==virtualCap&&virtualWarm.graphReintersectionSites==virtualSchedule.sites&&
+            virtualWarm.graphReintersectionTriangleTestLimit==18u*16u*virtualSchedule.sites&&
+            virtualWarm.graphReintersectionVirtualNodeLimit==18u*64u*virtualSchedule.sites&&
+            virtualWarm.graphReintersectionTriangleTestLimit<=macro::maxSurfaceRayTriangleCompetitorTests&&
+            virtualWarm.receiverColor.success()&&virtualFresh.receiverColor.success()&&
+            virtualWarm.receiverColor.pixels.size()==8*virtualWarm.pixels()&&virtualFresh.receiverColor.pixels.size()==8*virtualFresh.pixels()&&
+            virtualDisabled.receiverHistory.success()&&virtualDisabled.receiverHistory.pixels.size()==8*virtualDisabled.pixels(),
+            "virtual triangle bounded competitor and history inventory");
+        const auto& virtualNow=virtualWarm.receiverSources[0];const auto& virtualOld=virtualDisabled.receiverSources[0];
+        std::array<uint32_t,128> virtualBlended{};uint32_t virtualChanged=0;
+        for(size_t pixel=0;pixel<virtualWarm.pixels();++pixel){
+            if(std::memcmp(virtualWarm.receiverColor.pixels.data()+8*pixel,virtualFresh.receiverColor.pixels.data()+8*pixel,8)==0)continue;
+            macro::SurfaceRayPlanarRasterSample a;
+            a.x=uint32_t(pixel%96);a.y=uint32_t(foldedFlip?95u-pixel/96:pixel/96);
+            require(graphPixel(virtualWarm,pixel)&&macro::surfaceRayPlanarScheduledSite(a.x,a.y,96,96,
+                virtualSchedule.stride,virtualSchedule.phaseCode),"virtual patch changes only scheduled graph hits");
+            a.nativeDepth=virtualWarm.depthAt(pixel);
+            std::memcpy(&a.metadata,virtualWarm.receivers.pixels.data()+16*pixel,16);
+            macro::SurfaceRayPointCandidate cp;
+            require(macro::surfaceRayTrianglePreviousCandidate(virtualNow,virtualOld,a,cp),"virtual patch actual prior candidate");
+            const size_t oldP=size_t(foldedFlip?95u-cp.y:cp.y)*96+cp.x;
+            macro::SurfaceRayPlanarRasterSample b;
+            b.x=cp.x;b.y=cp.y;b.nativeDepth=virtualDisabled.depthAt(oldP);
+            const auto* bytes=virtualDisabled.receiverHistory.pixels.data()+8*oldP;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            macro::SurfaceRayPairResult proof;uint32_t face=0;
+            require(macro::unpackTemporalReceiverHistory(encoded,b.metadata)&&
+                macro::verifySurfaceRayTriangleReintersection(virtualNow,virtualOld,a,b,proof,&face)&&face<128,
+                "every virtual patch blended pixel agrees with complete CPU face and root oracle");
+            ++virtualBlended[face];++virtualChanged;
+        }
+        const auto virtualTouched=std::count_if(virtualBlended.begin(),virtualBlended.end(),[](uint32_t n){return n>0;});
+        require(virtualTouched>=1&&std::any_of(virtualBlended.begin()+16,virtualBlended.end(),[](uint32_t n){return n>0;})&&
+            virtualChanged<=virtualSchedule.sites,"positive virtual history beyond sixteen faces");
+        prisma.retireView(virtualCold);
+        const auto virtualRepeat=virtualCapture(virtualView,"surface_ray_virtual_reuse",foldedMoved);
+        require(virtualRepeat.graphReintersectionMappedSources==1&&virtualRepeat.graphReintersectionVirtualPageReused,
+            "same exact certificate reuses immutable page");
+        prisma.resetMotionHistory(virtualView);
+        const auto virtualCut=virtualCapture(virtualView,"surface_ray_virtual_cut",foldedCamera);
+        require(!virtualCut.graphReintersectionMappedSources&&!virtualCut.receiverHistoryUsed,"virtual patch cut rejection");
+        prisma.retireView(virtualView);require(dev.waitForResourceIdle(),"virtual triangle fixture idle");releaseModel(dev,*virtualGrid);
+        std::printf("[macro-materials] PASS production virtual triangle graph history faces=128 touched=%zu sites=%u blended=%u competitorLimit=%u\n",
+            size_t(virtualTouched),virtualSchedule.sites,virtualChanged,virtualWarm.graphReintersectionTriangleTestLimit);
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
