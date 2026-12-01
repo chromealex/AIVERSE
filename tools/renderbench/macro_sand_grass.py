@@ -370,6 +370,11 @@ def build(out):
                   skyColor=[.34, .41, .49], groundColor=[.13, .11, .08], clearColor=[.22,.31,.40],
                   materialQuality="high", modelOptimization=dict(lod=False, instancing=False),
                   look=dict(shadowMapSize=4096, shadowSoftness=.35, screenBounce=False),
+                  dynamicGI=dict(backend="cpu", origin=[-1.5,-.15,-2.5],
+                      dimensions=[6,3,10], spacing=.5, samples=16, distance=3.0,
+                      cpuBudgetMs=4., cascades=1, scroll=False,
+                      sunDirection=[.75,.52,-.41], sunColor=[1.,.91,.75],
+                      sunIntensity=2.1, skyColor=[.34,.41,.49], skyIntensity=.35),
                   postfx=dict(hdr="on", physicalSky=dict(
                       enabled=True, clouds=True, godRays=True, metersPerUnit=1,
                       rayleigh=1., mie=.85, sunRadiance=14., cloudBase=1500.,
