@@ -179,7 +179,8 @@ MacroRayHit terrainMacroTraceCombined(TerrainMacroCombinedRay r,
         if(!terrainMacroCombinedFinite(f)){hit.traceComplete=false;return hit;}
         if(f>0.0)lo=mid;else hi=mid;
     }
-    if(!(lo>0.0)||hi-lo>r.limit*0.00001)return hit;
+    if(hi-lo>r.limit*0.00001){hit.traceComplete=false;return hit;}
+    if(!(lo>0.0))return hit;
     vec3 hp=position+r.toward*lo;
     if(!macroFinite3(hp)||dot(hp-position,hp-position)<=0.0)return hit;
     vec4 clip=viewProj*vec4(hp,1.0);
@@ -365,7 +366,8 @@ static MacroRayHit terrainMacroTraceCombined(texture2d_array<float,access::read>
         if(!terrainMacroCombinedFinite(f)){hit.traceComplete=false;return hit;}
         if(f>0.0f)lo=mid;else hi=mid;
     }
-    if(!(lo>0.0f)||hi-lo>r.limit*0.00001f)return hit;
+    if(hi-lo>r.limit*0.00001f){hit.traceComplete=false;return hit;}
+    if(!(lo>0.0f))return hit;
     float3 hp=position+r.toward*lo;
     if(!macroFinite3(hp)||dot(hp-position,hp-position)<=0.0f)return hit;
     float4 clip=viewProj*float4(hp,1.0f);
