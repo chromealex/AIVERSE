@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <limits>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -43,6 +44,7 @@ struct PlanetSnowSite {
     Vec3 ground{},up{};
 };
 struct PlanetSnowWeather {
+    PlanetSnowKey key; // must match the requested canonical snow site
     uint64_t climateTick=0;
     Fixed snowfall{},temperature{},freezingPoint{};
     // Explicit owner-mapped body-local Cartesian metres/sec, not planar
@@ -70,6 +72,9 @@ inline bool validSurface(const game::Surface& s) {
        s.bodies.size()>size_t(game::Surface::kMaxBodies)||
        int64_t(s.W)*s.H>std::numeric_limits<int32_t>::max())return false;
     const auto n=size_t(s.W)*size_t(s.H);
+    if(n>std::numeric_limits<size_t>::max()/8)return false;
+    for(size_t i=0;i<s.bodies.size();++i)
+        for(size_t j=0;j<i;++j)if(s.bodies[i].id==s.bodies[j].id)return false;
     return s.tab->dir.size()==n&&s.tab->nb.size()==8*n&&
         s.tab->bodyOfRow.size()==size_t(s.H)&&s.tab->cs.size()==s.bodies.size();
 }
@@ -82,6 +87,8 @@ inline bool resolve(const game::Surface& s,const PlanetSnowKey& key,int& body,in
        b.radius<=Fixed{}||b.radius>Fixed::fromInt(1500)||b.faceSize<=0||
        b.faceSize>s.W||s.cubeOf(body).faceSize()!=b.faceSize||
        !s.cubeOf(body).validCell(key.face,key.x,key.y))return false;
+    const uint64_t side=uint64_t(b.faceSize)+1,cornerCount=6*side*side;
+    if(b.cornerBase>s.corners.size()||cornerCount>s.corners.size()-b.cornerBase)return false;
     const auto row=int64_t(b.rowBase)+int64_t(key.face)*b.faceSize+key.y;
     if(row<0||row>=s.H||s.tab->bodyOfRow[size_t(row)]!=body)return false;
     cell=int(row*s.W+key.x);
@@ -126,9 +133,9 @@ inline uint64_t referenceArea(const game::Surface& s,int body,const PlanetSnowKe
     // Not exact curved area or terrain-slope area. Stable under soil edits.
     return (twiceTriangleAreaMm2(a,b,d)+twiceTriangleAreaMm2(a,d,c)+100)/200;
 }
-inline bool weatherValid(const PlanetSnowWeather& w,uint64_t tick) noexcept {
+inline bool weatherValid(const PlanetSnowWeather& w,const PlanetSnowKey& key,uint64_t tick) noexcept {
     const auto temp=Fixed::fromInt(80),wind=Fixed::fromInt(100);
-    return w.climateTick==tick&&w.snowfall>=Fixed{}&&w.snowfall<=Fixed::fromInt(1)&&
+    return w.key==key&&w.climateTick==tick&&w.snowfall>=Fixed{}&&w.snowfall<=Fixed::fromInt(1)&&
         w.temperature>=-temp&&w.temperature<=temp&&w.freezingPoint>=-temp&&w.freezingPoint<=temp&&
         w.wind.x>=-wind&&w.wind.x<=wind&&w.wind.y>=-wind&&w.wind.y<=wind&&w.wind.z>=-wind&&w.wind.z<=wind;
 }
@@ -239,7 +246,7 @@ inline std::optional<PlanetSnowReceipt> advancePlanetSnowpack(
         auto& w=work[i];
         if(!index.emplace(w.global,i).second)return {};
         PlanetSnowWeather input;
-        if(!weather(static_cast<const World&>(world),siteAt(surface,w),tick,input)||!weatherValid(input,tick))return {};
+        if(!weather(static_cast<const World&>(world),siteAt(surface,w),tick,input)||!weatherValid(input,w.cell.key,tick))return {};
         const auto [target,speed]=downwind(surface,w,input.wind);
         w.target=target;
         auto& c=w.cell.column;
