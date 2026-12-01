@@ -15,7 +15,7 @@ struct MacroRayHit {
     float rayMetres;
     ivec2 grainCell;
     vec2 localMetric;
-    float localFootprint, visibility;
+    float localFootprint, visibility, sunVisibility;
 };
 float macroRandom(uint seed,ivec2 cell,uint channel) {
     uint h=macroMix32(seed^macroMix32(uint(cell.x))^
@@ -60,10 +60,99 @@ bool macroFacetedExit(vec3 q,vec3 d,uint seed,ivec2 cell,
 #if defined(AIVERSE_MACRO_COMPOSITE)
 bool macroAnchorHeight(highp sampler2D heightTex,vec2 uv,ivec2 size,float bound,out float height);
 #endif
+// Intersect the actual upper grain solid along a short positive light segment.
+bool macroMicroShadowEntry(vec3 q,vec3 d,float limit,uint seed,ivec2 cell,uint layout,out float entry){
+    if(!(!isnan(limit)&&!isinf(limit))||limit<=0.002||!(!isnan(d.z)&&!isinf(d.z))||d.z<=0.0)return false;
+    float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0,disc=b*b-a*c;
+    if(!(!isnan(a)&&!isinf(a))||!(!isnan(b)&&!isinf(b))||!(!isnan(disc)&&!isinf(disc))||a<=0.0||disc<=0.0)return false;
+    float root=sqrt(disc);
+    float lo=max(max(0.002,(-b-root)/a),-q.z/d.z),hi=min(limit,(-b+root)/a);
+    if(!(!isnan(lo)&&!isinf(lo))||!(!isnan(hi)&&!isinf(hi))||lo>=hi)return false;
+    if(layout==3u)for(uint plane=0u;plane<5u;++plane){
+        vec3 normal=macroFacetNormal(plane);
+        float offset=plane==4u?0.72+0.24*macroRandom(seed,cell,11u):
+            0.68+0.24*macroRandom(seed,cell,7u+plane);
+        float distance=offset-dot(normal,q),speed=dot(normal,d);
+        if(!(!isnan(distance)&&!isinf(distance))||!(!isnan(speed)&&!isinf(speed)))return false;
+        if(abs(speed)<=1e-8){
+            if(distance<0.0)return false;
+        }else{
+            float t=distance/speed;
+            if(!(!isnan(t)&&!isinf(t)))return false;
+            if(speed>0.0)hi=min(hi,t);else lo=max(lo,t);
+        }
+        if(lo>=hi)return false;
+    }
+    entry=lo;return true;
+}
+// Fixed three-cell reach, <=32 candidates. Missing anchor or invalid
+// window returns fully lit; never publish partial occlusion.
+float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
+        bool grainHit,ivec2 ownCell,vec3 light,float strength,float fade,
+        float baseH,float ceiling,uvec4 keys,vec4 grain,vec4 shape,vec4 metric
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        ,highp sampler2D heightTex,ivec2 heightSize,float heightFade,float total
+#endif
+        ){
+    if(strength<=0.0||!macroFinite3(light))return 1.0;
+    float lightLen=length(light);
+    if(!(!isnan(lightLen)&&!isinf(lightLen))||lightLen<=1e-6)return 1.0;
+    light/=lightLen;
+    float angle=smoothstep(0.12,0.25,light.z);
+    if(angle<=0.0)return 1.0;
+    vec3 start=vec3(frac,0.0)+dir*rayCells;
+    if(!macroFinite3(start)||max(abs(start.x),abs(start.y))>64.0)return 1.0;
+    float limit=min(3.0,(ceiling-start.z)/light.z);
+    if(!(!isnan(limit)&&!isinf(limit))||limit<=0.002)return 1.0;
+    vec2 shift=floor(start.xy);
+    origin+=ivec2(shift);start.xy-=shift;
+    vec2 travel=light.xy*limit;
+    ivec2 lo=ivec2(floor(min(start.xy,start.xy+travel)-0.5));
+    ivec2 hi=ivec2(floor(max(start.xy,start.xy+travel)+0.5));
+    ivec2 span=hi-lo+ivec2(1);
+    if(span.x*span.y>32)return 1.0;
+    float nearest=limit;
+    for(int y=lo.y;y<=hi.y;++y)for(int x=lo.x;x<=hi.x;++x){
+        ivec2 c=origin+ivec2(x,y);
+        if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;
+        if(shape.y<1.0&&macroRandom(keys.x,c,0u)>=shape.y)continue;
+        vec2 jitter=vec2(0.35)+0.3*vec2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u));
+        float heightScale=1.0;
+        vec2 axis=vec2(1.0,0.0);
+        if(keys.w>=2u){
+            jitter=vec2(0.08)+0.84*vec2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u));
+            heightScale=0.55+0.45*macroRandom(keys.x,c,5u);
+            float rotation=6.28318530718*macroRandom(keys.x,c,6u);
+            axis=vec2(cos(rotation),sin(rotation));
+        }
+        float z=0.0,h=baseH*heightScale;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        if(heightFade>0.0){
+            float height=0.0;
+            vec2 centreUv=(vec2(c)+jitter)*grain.x/metric.xy;
+            if(!macroAnchorHeight(heightTex,centreUv,heightSize,shape.w,height))return 1.0;
+            z=clamp(height*heightFade/grain.x,-total,total);
+        }
+        h=min(h,total-z);
+#endif
+        if(h<=1e-6||z+h<=start.z)continue;
+        float ru=0.5*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
+        float rv=ru*mix(shape.x,1.0,macroRandom(keys.x,c,4u));
+        if(ru<=1e-6||rv<=1e-6)continue;
+        vec2 offset=start.xy-vec2(float(x),float(y))-jitter,perp=vec2(-axis.y,axis.x);
+        vec3 radii=vec3(ru,rv,h);
+        vec3 q=vec3(dot(offset,axis),dot(offset,perp),start.z-z)/radii;
+        vec3 d=vec3(dot(light.xy,axis),dot(light.xy,perp),light.z)/radii;
+        float entry=0.0;
+        if(macroMicroShadowEntry(q,d,nearest,keys.x,c,keys.w,entry))nearest=entry;
+    }
+    if(nearest>=limit)return 1.0;
+    return 1.0-strength*fade*angle*(1.0-smoothstep(2.5,3.0,nearest));
+}
 MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec3 dx,vec3 dy,vec2 ux,vec2 uy,vec3 eye,bool front,
     float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
-    vec4 shape,vec4 view
+    vec4 shape,vec4 view,vec3 sunDirection,float shadowStrength
 #if defined(AIVERSE_MACRO_COMPOSITE)
     ,highp sampler2D heightTex,MacroRayHit substrate
 #endif
@@ -75,7 +164,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     if(!substrate.traceComplete)return substrate;
 #endif
     result.grainCell=ivec2(0);result.localMetric=vec2(0.0);
-    result.localFootprint=0.0;result.visibility=0.0;
+    result.localFootprint=0.0;result.visibility=0.0;result.sunVisibility=1.0;
 #if defined(AIVERSE_MACRO_COMPOSITE)
     result=substrate;
 #endif
@@ -217,7 +306,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
         bestLocal=l.xy*radii.xy*grain.x;
         bestFootprint=fp*grain.x/max(0.05,dot(n,dir));
     }
-    if(!found)return result;
+    if(found){
     vec3 offset=toward*(best*grain.x);
     vec3 hitPosition=position+offset;
     vec4 clip=viewProj*vec4(hitPosition,1.0);
@@ -233,6 +322,16 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     result.rayMetres=best*grain.x;
     result.grainCell=bestCell;result.localMetric=bestLocal;
     result.localFootprint=bestFootprint;result.visibility=fade;
+    }
+    if(shadowStrength>0.0){
+        vec3 light=vec3(dot(sunDirection,U),dot(sunDirection,V),dot(sunDirection,N));
+        result.sunVisibility=macroMicroSunVisibility(frac,origin,dir,result.rayMetres/grain.x,
+            result.grainHit,result.grainCell,light,shadowStrength,fade,baseH,reachable,keys,grain,shape,metric
+#if defined(AIVERSE_MACRO_COMPOSITE)
+            ,heightTex,heightSize,heightFade,total
+#endif
+        );
+    }
     return result;
 }
 // Rotate the existing normal-map result from the source normal's frame
@@ -279,7 +378,7 @@ struct MacroRayHit {
     float rayMetres;
     int2 grainCell;
     float2 localMetric;
-    float localFootprint, visibility;
+    float localFootprint, visibility, sunVisibility;
 };
 float macroRandom(uint seed,int2 cell,uint channel) {
     uint h=macroMix32(seed^macroMix32(uint(cell.x))^
@@ -324,10 +423,99 @@ bool macroFacetedExit(float3 q,float3 d,uint seed,int2 cell,
 #if defined(AIVERSE_MACRO_COMPOSITE)
 bool macroAnchorHeight(texture2d<float> heightTex,float2 uv,int2 size,float bound,thread float& height);
 #endif
+// Intersect the actual upper grain solid along a short positive light segment.
+bool macroMicroShadowEntry(float3 q,float3 d,float limit,uint seed,int2 cell,uint layout,thread float& entry){
+    if(!isfinite(limit)||limit<=0.002f||!isfinite(d.z)||d.z<=0.0f)return false;
+    float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.0f,disc=b*b-a*c;
+    if(!isfinite(a)||!isfinite(b)||!isfinite(disc)||a<=0.0f||disc<=0.0f)return false;
+    float root=sqrt(disc);
+    float lo=max(max(0.002f,(-b-root)/a),-q.z/d.z),hi=min(limit,(-b+root)/a);
+    if(!isfinite(lo)||!isfinite(hi)||lo>=hi)return false;
+    if(layout==3u)for(uint plane=0u;plane<5u;++plane){
+        float3 normal=macroFacetNormal(plane);
+        float offset=plane==4u?0.72f+0.24f*macroRandom(seed,cell,11u):
+            0.68f+0.24f*macroRandom(seed,cell,7u+plane);
+        float distance=offset-dot(normal,q),speed=dot(normal,d);
+        if(!isfinite(distance)||!isfinite(speed))return false;
+        if(abs(speed)<=1e-8f){
+            if(distance<0.0f)return false;
+        }else{
+            float t=distance/speed;
+            if(!isfinite(t))return false;
+            if(speed>0.0f)hi=min(hi,t);else lo=max(lo,t);
+        }
+        if(lo>=hi)return false;
+    }
+    entry=lo;return true;
+}
+// Fixed three-cell reach, <=32 candidates. Missing anchor or invalid
+// window returns fully lit; never publish partial occlusion.
+float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
+        bool grainHit,int2 ownCell,float3 light,float strength,float fade,
+        float baseH,float ceiling,uint4 keys,float4 grain,float4 shape,float4 metric
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        ,texture2d<float> heightTex,int2 heightSize,float heightFade,float total
+#endif
+        ){
+    if(strength<=0.0f||!macroFinite3(light))return 1.0f;
+    float lightLen=length(light);
+    if(!isfinite(lightLen)||lightLen<=1e-6f)return 1.0f;
+    light/=lightLen;
+    float angle=smoothstep(0.12f,0.25f,light.z);
+    if(angle<=0.0f)return 1.0f;
+    float3 start=float3(frac,0.0f)+dir*rayCells;
+    if(!macroFinite3(start)||max(abs(start.x),abs(start.y))>64.0f)return 1.0f;
+    float limit=min(3.0f,(ceiling-start.z)/light.z);
+    if(!isfinite(limit)||limit<=0.002f)return 1.0f;
+    float2 shift=floor(start.xy);
+    origin+=int2(shift);start.xy-=shift;
+    float2 travel=light.xy*limit;
+    int2 lo=int2(floor(min(start.xy,start.xy+travel)-0.5f));
+    int2 hi=int2(floor(max(start.xy,start.xy+travel)+0.5f));
+    int2 span=hi-lo+int2(1);
+    if(span.x*span.y>32)return 1.0f;
+    float nearest=limit;
+    for(int y=lo.y;y<=hi.y;++y)for(int x=lo.x;x<=hi.x;++x){
+        int2 c=origin+int2(x,y);
+        if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;
+        if(shape.y<1.0f&&macroRandom(keys.x,c,0u)>=shape.y)continue;
+        float2 jitter=float2(0.35f)+0.3f*float2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u));
+        float heightScale=1.0f;
+        float2 axis=float2(1.0f,0.0f);
+        if(keys.w>=2u){
+            jitter=float2(0.08f)+0.84f*float2(macroRandom(keys.x,c,1u),macroRandom(keys.x,c,2u));
+            heightScale=0.55f+0.45f*macroRandom(keys.x,c,5u);
+            float rotation=6.28318530718f*macroRandom(keys.x,c,6u);
+            axis=float2(cos(rotation),sin(rotation));
+        }
+        float z=0.0f,h=baseH*heightScale;
+#if defined(AIVERSE_MACRO_COMPOSITE)
+        if(heightFade>0.0f){
+            float height=0.0f;
+            float2 centreUv=(float2(c)+jitter)*grain.x/metric.xy;
+            if(!macroAnchorHeight(heightTex,centreUv,heightSize,shape.w,height))return 1.0f;
+            z=clamp(height*heightFade/grain.x,-total,total);
+        }
+        h=min(h,total-z);
+#endif
+        if(h<=1e-6f||z+h<=start.z)continue;
+        float ru=0.5f*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
+        float rv=ru*mix(shape.x,1.0f,macroRandom(keys.x,c,4u));
+        if(ru<=1e-6f||rv<=1e-6f)continue;
+        float2 offset=start.xy-float2(float(x),float(y))-jitter,perp=float2(-axis.y,axis.x);
+        float3 radii=float3(ru,rv,h);
+        float3 q=float3(dot(offset,axis),dot(offset,perp),start.z-z)/radii;
+        float3 d=float3(dot(light.xy,axis),dot(light.xy,perp),light.z)/radii;
+        float entry=0.0f;
+        if(macroMicroShadowEntry(q,d,nearest,keys.x,c,keys.w,entry))nearest=entry;
+    }
+    if(nearest>=limit)return 1.0f;
+    return 1.0f-strength*fade*angle*(1.0f-smoothstep(2.5f,3.0f,nearest));
+}
 MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     float3 dx,float3 dy,float2 ux,float2 uy,float3 eye,bool front,
     float baseDepth,float4x4 viewProj,float4 metric,uint4 keys,float4 grain,
-    float4 shape,float4 view
+    float4 shape,float4 view,float3 sunDirection,float shadowStrength
 #if defined(AIVERSE_MACRO_COMPOSITE)
     ,texture2d<float> heightTex,MacroRayHit substrate
 #endif
@@ -339,7 +527,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     if(!substrate.traceComplete)return substrate;
 #endif
     result.grainCell=int2(0);result.localMetric=float2(0.0f);
-    result.localFootprint=0.0f;result.visibility=0.0f;
+    result.localFootprint=0.0f;result.visibility=0.0f;result.sunVisibility=1.0f;
 #if defined(AIVERSE_MACRO_COMPOSITE)
     result=substrate;
 #endif
@@ -481,7 +669,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
         bestLocal=l.xy*radii.xy*grain.x;
         bestFootprint=fp*grain.x/max(0.05f,dot(n,dir));
     }
-    if(!found)return result;
+    if(found){
     float3 offset=toward*(best*grain.x);
     float3 hitPosition=position+offset;
     float4 clip=viewProj*float4(hitPosition,1.0f);
@@ -497,6 +685,16 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
     result.rayMetres=best*grain.x;
     result.grainCell=bestCell;result.localMetric=bestLocal;
     result.localFootprint=bestFootprint;result.visibility=fade;
+    }
+    if(shadowStrength>0.0f){
+        float3 light=float3(dot(sunDirection,U),dot(sunDirection,V),dot(sunDirection,N));
+        result.sunVisibility=macroMicroSunVisibility(frac,origin,dir,result.rayMetres/grain.x,
+            result.grainHit,result.grainCell,light,shadowStrength,fade,baseH,reachable,keys,grain,shape,metric
+#if defined(AIVERSE_MACRO_COMPOSITE)
+            ,heightTex,heightSize,heightFade,total
+#endif
+        );
+    }
     return result;
 }
 // Rotate the existing normal-map result from the source normal's frame
@@ -608,7 +806,7 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     g.insert(gp,R"GLSL(    vec2 macroUvDx=dFdx(v_uv),macroUvDy=dFdy(v_uv);
     MacroRayHit macroHit = macroTraceGrains(v_wpos,normalize(v_nrm),v_uv,
         dFdx(v_wpos),dFdy(v_wpos),macroUvDx,macroUvDy,u_camPos.xyz,gl_FrontFacing,
-        gl_FragCoord.z,u_viewProj,macro_metric,macro_keys,macro_grain,macro_shape,macro_view);
+        gl_FragCoord.z,u_viewProj,macro_metric,macro_keys,macro_grain,macro_shape,macro_view,u_sunDir.xyz,macro_pigment.z);
     gl_FragDepth = macroHit.depth;
     float macroChartFp=max(length(macroUvDx*macro_metric.xy),length(macroUvDy*macro_metric.xy));
     float macroStretch=macroHit.hit?max(1.0,macroHit.localFootprint/max(macroChartFp,1e-20)):1.0;
@@ -618,7 +816,7 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     MacroRayHit macroHit = macroTraceGrains(in.wpos,normalize(in.nrm),in.uv,
         dfdx(in.wpos),dfdy(in.wpos),macroUvDx,macroUvDy,f.camPos.xyz,frontFacing,
         in.pos.z,f.viewProj,macroAppearance.metric,macroAppearance.keys,
-        macroAppearance.grain,macroAppearance.shape,macroAppearance.view);
+        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,f.sunDir.xyz,macroAppearance.pigment.z);
     macroDepth = macroHit.depth;
     float macroChartFp=max(length(macroUvDx*macroAppearance.metric.xy),length(macroUvDy*macroAppearance.metric.xy));
     float macroStretch=macroHit.hit?max(1.0f,macroHit.localFootprint/max(macroChartFp,1e-20f)):1.0f;
@@ -654,6 +852,12 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
         "    if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;")||
        !replaceAppearanceAnchor(m,"    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;",
         "    if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);\n    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;")||
+       // Modulate direct-sun visibility after baked shadow selection.
+       // Subtractive lightmaps already bake the direct light.
+       !replaceAppearanceAnchor(g,"    vec3 diff = base.rgb * (1.0 - metallic);",
+           "    if(giMode!=3 && macroHit.sunVisibility<1.0) sh *= macroHit.sunVisibility;\n    vec3 diff = base.rgb * (1.0 - metallic);")||
+       !replaceAppearanceAnchor(m,"    float3 diff = base.rgb * (1.0 - metallic);",
+           "    if(giMode!=3 && macroHit.sunVisibility<1.0f) sh *= macroHit.sunVisibility;\n    float3 diff = base.rgb * (1.0 - metallic);")||
        !analyticMslDepthOutput(m))return false;
     fs.swap(g);msl.swap(m);return true;
 }

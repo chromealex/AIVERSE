@@ -77,6 +77,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS automatic zoom sweep 31 matched poses and exact retreat",
             "[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity",
             "[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity",
+            "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
             *["[macro-materials] PASS combined Macro2 local changed=900"] * 2,
@@ -101,6 +102,9 @@ class EvidenceTests(unittest.TestCase):
               for version in (2,3) for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")],
             "[macro-gallery] PASS layout2 12 matched full-HD views",
             "[macro-gallery] PASS layout3 12 matched full-HD views",
+            *[f"[macro-gallery] PASS microshadow {material} {pose} extent=1920x1080 hdrChanged={0 if pose == 'grazing' else 50} darkened={0 if pose == 'grazing' else 40} depthEqual=1"
+              for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")],
+            "[macro-gallery] PASS microshadow 12 matched full-HD views",
             "[macro-gallery] PASS five procedural materials, 20 matched full-HD views",
             "[macro-gallery] native gallery PASS"])
         for name in names:
@@ -109,6 +113,9 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(self.report([(name, "run", None, full.replace("layout2 sand overview", "layout2 sand oblique"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("layout3 sand overview", "layout2 sand overview"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS layout3 12 matched full-HD views", "missing layout3"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("microshadow sand oblique", "microshadow sand overview"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("depthEqual=1", "depthEqual=0"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("darkened=40", "darkened=0"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("1920x1080", "96x96"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("nearer=40", "nearer=0"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("nearer=0", "nearer=40"))], [name])["passed"])

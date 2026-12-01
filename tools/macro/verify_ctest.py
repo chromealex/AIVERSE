@@ -38,6 +38,7 @@ MATERIAL_MARKERS = {
     "zoom_sweep": (r"^\[macro-materials\] PASS automatic zoom sweep 31 matched poses and exact retreat$", 1),
     "varied_layout": (r"^\[macro-materials\] PASS varied grain layout native, repeat, local and STRATA parity$",1),
     "faceted_layout": (r"^\[macro-materials\] PASS faceted grain layout native, repeat, local and STRATA parity$",1),
+    "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},
     "combined_macro2": (r"^\[macro-materials\] PASS combined Macro2 local changed=", 2),
     "combined_macro3": (r"^\[macro-materials\] PASS combined Macro3 local changed=", 2),
@@ -51,6 +52,9 @@ GALLERY_MARKERS = {
     "device": (r"^\[macro-gallery\] device: \S.*$", 1),
     "complete": (r"^\[macro-gallery\] native gallery PASS$", 1),
     "summary": (r"^\[macro-gallery\] PASS five procedural materials, 20 matched full-HD views$", 1),
+    "microshadow_summary": (r"^\[macro-gallery\] PASS microshadow 12 matched full-HD views$",1),
+    **{f"microshadow_{material}_{pose}": (rf"^\[macro-gallery\] PASS microshadow {material} {pose} extent=1920x1080 hdrChanged=\d+ darkened=\d+ depthEqual=1$",1)
+       for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")},
     **{f"layout{version}_summary": (rf"^\[macro-gallery\] PASS layout{version} 12 matched full-HD views$",1) for version in (2,3)},
     **{f"layout{version}_{material}_{pose}": (rf"^\[macro-gallery\] PASS layout{version} {material} {pose} extent=1920x1080 hdrChanged=\d+ depthChanged=\d+ nearer=\d+ backUlps=\d+$",1)
        for version in (2,3) for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")},
@@ -82,6 +86,15 @@ def gallery_metrics_valid(output):
             if hdr or depth or nearer:
                 return False
         elif nearer <= 32 or (pose == "overview" and (hdr <= 32 or depth <= 32)):
+            return False
+    shadows = re.findall(r"^\[macro-gallery\] PASS microshadow \w+ (\w+) extent=1920x1080 hdrChanged=(\d+) darkened=(\d+) depthEqual=1$",output,re.MULTILINE)
+    if len(shadows)!=12:
+        return False
+    for pose, changed, darkened in shadows:
+        changed, darkened = map(int,(changed,darkened))
+        if not (0 <= darkened <= changed <= pixels):
+            return False
+        if (pose == "grazing" and changed != 0) or (pose == "oblique" and darkened <= 32):
             return False
     return True
 

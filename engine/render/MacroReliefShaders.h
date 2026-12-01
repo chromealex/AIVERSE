@@ -52,7 +52,7 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0;
     result.grainCell=ivec2(0);result.localMetric=vec2(0.0);
-    result.localFootprint=0.0;result.visibility=0.0;
+    result.localFootprint=0.0;result.visibility=0.0;result.sunVisibility=1.0;
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
        !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
        !macroFinite2(ux)||!macroFinite2(uy))return result;
@@ -201,7 +201,7 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0f;
     result.grainCell=int2(0);result.localMetric=float2(0.0f);
-    result.localFootprint=0.0f;result.visibility=0.0f;
+    result.localFootprint=0.0f;result.visibility=0.0f;result.sunVisibility=1.0f;
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
        !macroFinite3(dx)||!macroFinite3(dy)||!macroFinite2(uv)||
        !macroFinite2(ux)||!macroFinite2(uy))return result;
@@ -315,9 +315,9 @@ inline bool injectHeightReliefShaders(std::string& fs,std::string& msl) {
            "constant MacroAppearanceU& macroAppearance [[buffer(7)]],\n                        texture2d<float> tex13 [[texture(13)]],")||
        !replaceAppearanceAnchor(g,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceHeight(")||
        !replaceAppearanceAnchor(m,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceHeight(")||
-       !replaceAppearanceAnchor(g,"macro_metric,macro_keys,macro_grain,macro_shape,macro_view);",
+       !replaceAppearanceAnchor(g,"macro_metric,macro_keys,macro_grain,macro_shape,macro_view,u_sunDir.xyz,macro_pigment.z);",
            "macro_metric,macro_grain,macro_shape,macro_view,tex13);")||
-       !replaceAppearanceAnchor(m,"macroAppearance.metric,macroAppearance.keys,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view);",
+       !replaceAppearanceAnchor(m,"macroAppearance.metric,macroAppearance.keys,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,f.sunDir.xyz,macroAppearance.pigment.z);",
            "macroAppearance.metric,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,tex13);")||
        !replaceAppearanceAnchor(g,"macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,macro_metric,macro_detail,macro_keys,macro_pigment)",
            "macroRefineAlbedo(base.rgb,macroHit.uv,macroMapDx,macroMapDy,macro_metric,macro_detail,macro_keys)")||

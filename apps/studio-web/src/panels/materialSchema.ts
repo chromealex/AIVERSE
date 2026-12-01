@@ -4,7 +4,7 @@ export type MaterialData=Record<string,unknown>;
 export interface MaterialPublicationAsset {path:string;present:boolean;metadataPresent:boolean;guidMatches:boolean;hashMatches?:boolean;recoverable?:boolean}
 export interface MaterialPublication {name:string;status:string;finalizable?:boolean;quarantinable?:boolean;retryable?:boolean;assets:MaterialPublicationAsset[]}
 export interface MaterialLibrary {library:Record<string,MaterialData>;files?:Record<string,string>;pendingPublications?:MaterialPublication[];quarantinedPublications?:{id:string;name?:string;restorable:boolean;reason?:string}[];publicationInspectionError?:string}
-export const MACRO_EDIT_KEYS=['aiverseMacro.mode','aiverseMacro.tileMetres','aiverseMacro.maxDetail','aiverseMacro.maxDisplacementMetres','aiverseMacro.heightTexture','aiverseMacro.density','aiverseMacro.grain.seed','aiverseMacro.grain.cellMetres','aiverseMacro.grain.minDiameter','aiverseMacro.grain.maxDiameter','aiverseMacro.grain.maxHeight','aiverseMacro.grain.minAspect','aiverseMacro.grain.layoutVersion','aiverseMacro.appearance.strength','aiverseMacro.appearance.chroma','aiverseMacro.appearance.firstScaleMetres','aiverseMacro.appearance.minScaleMetres','aiverseMacro.appearance.persistence','aiverseMacro.appearance.maxOctaves','aiverseMacro.appearance.grainMix','aiverseMacro.appearance.grainTint'] as const;
+export const MACRO_EDIT_KEYS=['aiverseMacro.mode','aiverseMacro.tileMetres','aiverseMacro.maxDetail','aiverseMacro.maxDisplacementMetres','aiverseMacro.heightTexture','aiverseMacro.density','aiverseMacro.grain.seed','aiverseMacro.grain.cellMetres','aiverseMacro.grain.minDiameter','aiverseMacro.grain.maxDiameter','aiverseMacro.grain.maxHeight','aiverseMacro.grain.minAspect','aiverseMacro.grain.layoutVersion','aiverseMacro.grain.microShadowStrength','aiverseMacro.appearance.strength','aiverseMacro.appearance.chroma','aiverseMacro.appearance.firstScaleMetres','aiverseMacro.appearance.minScaleMetres','aiverseMacro.appearance.persistence','aiverseMacro.appearance.maxOctaves','aiverseMacro.appearance.grainMix','aiverseMacro.appearance.grainTint'] as const;
 export const MATERIAL_EDIT_KEYS=[
   'metallic','roughness','thinTransmission','shadowDiffusion','sssStrength','sssScale','sssThickness','sssColor','cutoff','teamStrength','occlusionStrength',
   'emissiveStrength','normalScale','uvScale','uvOffset','doubleSided','unlit','castShadow',
@@ -99,6 +99,7 @@ const fields:Array<Omit<MaterialField,'value'|'editable'>>=[
  {key:'aiverseMacro.grain.maxHeight',label:'Maximum grain height (m)',type:'number',min:0,max:2000,step:0.00001},
  {key:'aiverseMacro.grain.minAspect',label:'Minimum grain aspect',type:'number',min:1e-12,max:1,step:0.01},
  {key:'aiverseMacro.grain.layoutVersion',label:'Grain layout (1 legacy / 2 varied / 3 faceted)',type:'number',min:1,max:3,step:1,integer:true,description:'1: original material. 2: irregular ellipsoids. 3: irregular grains with rounded cut facets.'},
+ {key:'aiverseMacro.grain.microShadowStrength',label:'Grain micro-shadow strength',type:'number',min:0,max:1,step:0.01,description:'Short-range analytical visibility of direct sunlight. 0 retains the original material; no baked AO or depth changes.'},
  {key:'aiverseMacro.appearance.strength',label:'Procedural color strength',type:'number',min:0,max:1,step:0.01},
  {key:'aiverseMacro.appearance.chroma',label:'Color variation',type:'number',min:0,max:1,step:0.01},
  {key:'aiverseMacro.appearance.firstScaleMetres',label:'Coarsest color scale (m)',type:'number',min:1e-12,max:1000,step:0.00001},
@@ -130,6 +131,7 @@ const defaults:Record<MaterialKey,FieldValue>={
  'aiverseMacro.grain.maxHeight':0.0002,
  'aiverseMacro.grain.minAspect':0.65,
  'aiverseMacro.grain.layoutVersion':1,
+ 'aiverseMacro.grain.microShadowStrength':0,
  'aiverseMacro.appearance.strength':0,
  'aiverseMacro.appearance.chroma':0.25,
  'aiverseMacro.appearance.firstScaleMetres':0.002,

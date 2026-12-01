@@ -17,6 +17,8 @@ struct GrainProfile {
     // 2 uses expanded jitter, varying heights and in-plane orientation.
     // 3 keeps layout 2 sites but clips the ellipsoids into rounded facets.
     uint8_t layoutVersion = 1;
+    // Optional short-range directional visibility, not baked AO or albedo.
+    float microShadowStrength = 0.f;
     bool operator==(const GrainProfile&) const = default;
 };
 
@@ -78,7 +80,8 @@ inline bool validGrainProfile(const GrainProfile& p) noexcept {
         p.maxDiameter <= 2.f*p.cellMetres &&
         std::isfinite(p.maxHeight) && p.maxHeight >= 0 && p.maxHeight <= 2.f*p.cellMetres &&
         std::isfinite(p.minAspect) && p.minAspect > 0 && p.minAspect <= 1 &&
-        (p.layoutVersion>=1&&p.layoutVersion<=3);
+        (p.layoutVersion>=1&&p.layoutVersion<=3)&&
+        std::isfinite(p.microShadowStrength)&&p.microShadowStrength>=0.f&&p.microShadowStrength<=1.f;
 }
 
 inline bool validMaterialProfile(const MaterialProfile& p) noexcept {

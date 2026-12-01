@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroCompositeShaders.h"
+#include "engine/render/MacroMicroShadow.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
 #if defined(AIVERSE_MACRO_GLSLANG)
@@ -155,9 +156,69 @@ static void testFacetedLayout(){
     std::puts("MACRO faceted grain layout CPU PASS");
 }
 
+static void testMicroShadows(){
+    MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
+    p.grain.minDiameter=p.grain.maxDiameter=.8f*p.grain.cellMetres;
+    p.grain.minAspect=1.f;p.grain.maxHeight=.4f*p.grain.cellMetres;
+    p.maxDisplacementMetres=.5f*p.grain.cellMetres;
+    p.grain.microShadowStrength=.65f;
+    const auto seed=appearanceSeed(p.grain.seed,0);
+    // Analytic interval entry, upper-half clipping, segment and facet
+    // rejection. A ray inside an uncut sphere above every top plane
+    // must not be reported as a blocker for layout 3.
+    float entry=0;
+    assert(microShadowGrainEntry({-2,0,.2f},{1,0,.1f},3.f,seed,0,0,1,entry));
+    assert(entry>1.f&&entry<1.2f);
+    assert(!microShadowGrainEntry({-2,0,.2f},{1,0,.1f},.5f,seed,0,0,1,entry));
+    assert(microShadowGrainEntry({0,0,.97f},{0,0,1},.1f,seed,0,0,2,entry));
+    assert(!microShadowGrainEntry({0,0,.97f},{0,0,1},.1f,seed,0,0,3,entry));
+    assert(!microShadowGrainEntry({0,0,-2},{0,0,1},.9f,seed,0,0,1,entry));
+    assert(!microShadowGrainEntry({0,0,0},{1,0,0},3.f,seed,0,0,1,entry));
+    // Known material-space blocker; choose a receiver 0.6 cells to
+    // the left of the actual hashed centre and a raking unit light.
+    const float3 light{.96f,0,.28f};
+    const auto site=analyticGrainSite(seed,-2,3,1);
+    AnalyticSample s;s.lattice={-2.f+site.jitter.x-.6f,3.f+site.jitter.y};
+    s.footprintCells=.001f;
+    MicroShadowReceiver receiver;
+    const auto shadow=evaluateStandaloneMicroShadow(p,s,receiver,light);
+    assert(shadow.complete&&shadow.candidates>0&&shadow.candidates<=maxMicroShadowCandidates);
+    assert(near(shadow.visibility,.35f));
+    const auto repeat=evaluateStandaloneMicroShadow(p,s,receiver,light);
+    assert(repeat.visibility==shadow.visibility&&repeat.candidates==shadow.candidates);
+    auto disabled=p;disabled.grain.microShadowStrength=0;
+    const auto off=evaluateStandaloneMicroShadow(disabled,s,receiver,light);
+    assert(off.visibility==1.f&&off.candidates==0);
+    auto half=p;half.grain.microShadowStrength=.325f;
+    assert(near(evaluateStandaloneMicroShadow(half,s,receiver,light).visibility,.675f));
+    assert(evaluateStandaloneMicroShadow(p,s,receiver,{0,0,-1}).visibility==1.f);
+    assert(evaluateStandaloneMicroShadow(p,s,receiver,{1,0,0}).visibility==1.f);
+    const auto anchored=evaluateMicroShadow(p,s,receiver,light,true,1.f,
+        [](int32_t,int32_t,float,float,float& z){z=0.f;return true;});
+    assert(anchored.complete&&near(anchored.visibility,shadow.visibility));
+    const auto incomplete=evaluateMicroShadow(p,s,receiver,light,true,1.f,
+        [](int32_t,int32_t,float,float,float&){return false;});
+    assert(!incomplete.complete&&incomplete.visibility==1.f);
+    s.footprintCells=.5f;
+    const auto unresolved=evaluateStandaloneMicroShadow(p,s,receiver,light);
+    assert(unresolved.visibility==1.f&&unresolved.candidates==0);
+    s.footprintCells=.001f;s.lattice={-2.f+site.jitter.x,3.f+site.jitter.y};
+    receiver={.4f,true,-2,3};
+    assert(evaluateStandaloneMicroShadow(p,s,receiver,light).visibility==1.f);
+    // ABI and grouping remain exact, even when colour appearance is off.
+    AnalyticGpuParams params;
+    assert(packAnalyticGpu(p,{0,0,1},true,true,params)&&params.pigment[2]==.65f&&sizeof(params)==112);
+    assert(packAnalyticGpu(disabled,{0,0,1},true,true,params)&&params.pigment[2]==0);
+    Model model;Material a,b;a.macro=p;b.macro=disabled;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    p.grain.microShadowStrength=1.1f;assert(!validMaterialProfile(p));
+    std::puts("MACRO bounded micro-shadow CPU PASS");
+}
+
 int main(){
     testVariedLayout();
     testFacetedLayout();
+    testMicroShadows();
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x789abcdef1234567ULL;
     p.grain.minDiameter=p.grain.maxDiameter=.8f*p.grain.cellMetres;
     p.grain.minAspect=1;
@@ -378,6 +439,10 @@ int main(){
         assert(source->find("h=min(h,total-z);")!=std::string::npos);
         assert(source->find("bool varied=keys.w>=2u;")!=std::string::npos);
         assert(source->find("macroFacetedExit(q,d,keys.x,c,localT,gradient)")!=std::string::npos);
+        assert(source->find("macroMicroShadowEntry")!=std::string::npos);
+        assert(source->find("if(span.x*span.y>32)")!=std::string::npos);
+        assert(source->find("if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;")!=std::string::npos);
+        assert(source->find("sh *= macroHit.sunVisibility;")!=std::string::npos);
         assert(source->find("plane<5u")!=std::string::npos);
         assert(source->find("if(lo>hi)return false;")!=std::string::npos);
         assert(source->find("if(swept){")!=std::string::npos);

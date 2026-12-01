@@ -31,6 +31,11 @@ int main(){
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(varied,profile,&error)&&profile.grain.layoutVersion==2);
     const auto faceted=edit(varied,R"({"grain.layoutVersion":3})");
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(faceted,profile,&error)&&profile.grain.layoutVersion==3);
+    const auto shaded=edit(faceted,R"({"grain.microShadowStrength":0.65})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(shaded,profile,&error)&&profile.grain.layoutVersion==3&&profile.grain.microShadowStrength==.65f);
+    rejects(granular,R"({"grain.microShadowStrength":-0.01})");
+    rejects(granular,R"({"grain.microShadowStrength":1.01})");
+    rejects(granular,R"({"grain.microShadowStrength":"0.5"})");
     rejects(granular,R"({"grain.layoutVersion":4})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");

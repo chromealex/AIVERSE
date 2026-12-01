@@ -41,7 +41,7 @@ inline bool validateLibraryMacroProfile(const Json& source,MaterialProfile& out,
     if(!macroLibraryKeys(source,{"version","mode","tileMetres","maxDisplacementMetres",
             "maxDetail","density","grain","appearance","heightTexture"},error))return false;
     if(source.has("grain")&&!macroLibraryKeys(source["grain"],{"seed","cellMetres",
-            "minDiameter","maxDiameter","maxHeight","minAspect","layoutVersion"},error))return false;
+            "minDiameter","maxDiameter","maxHeight","minAspect","layoutVersion","microShadowStrength"},error))return false;
     if(source.has("appearance")&&!macroLibraryKeys(source["appearance"],{"strength",
             "chroma","firstScaleMetres","minScaleMetres","persistence","maxOctaves",
             "grainMix","grainTint"},error))return false;

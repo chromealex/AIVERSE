@@ -1,0 +1,141 @@
+#pragma once
+// CPU numerical oracle for MACRO's bounded directional grain visibility.
+// Same canonical sites, radii, height fade and clipping as the live view
+// intersections. Does not trace terrain/substrate, scene geometry or AO.
+#include "MacroAnalytic.h"
+
+namespace aiverse::render::macro {
+constexpr uint32_t maxMicroShadowCandidates=32;
+constexpr float microShadowRangeCells=3.f,microShadowBiasCells=.002f;
+
+struct MicroShadowReceiver {
+    float rayCells=0.f; // positive primary ray distance from base chart
+    bool grainHit=false;
+    int32_t cellU=0,cellV=0;
+};
+struct MicroShadowResult {
+    float visibility=1.f;
+    uint32_t candidates=0;
+    bool complete=true;
+};
+
+// Intersect the actual upper grain solid with a bounded positive light
+// segment, in normalized ellipsoid coordinates. Unlike a primary exit,
+// a light ray may enter through a side or start inside another grain.
+inline bool microShadowGrainEntry(float3 q,float3 d,float limit,uint32_t seed,
+        int32_t u,int32_t v,uint8_t layout,float& entry) noexcept {
+    const auto finite=[](float x){return std::isfinite(x);};
+    if(!finite(limit)||limit<=microShadowBiasCells||!finite(d.z)||d.z<=0.f)return false;
+    const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
+    if(!finite(a)||!finite(b)||!finite(disc)||a<=0.f||disc<=0.f)return false;
+    const float root=std::sqrt(disc);
+    float lo=std::max({microShadowBiasCells,(-b-root)/a,-q.z/d.z});
+    float hi=std::min(limit,(-b+root)/a);
+    if(!finite(lo)||!finite(hi)||lo>=hi)return false;
+    if(layout==3)for(uint32_t plane=0;plane<analyticFacetCount;++plane){
+        const auto n=analyticFacetNormal(plane);
+        const float distance=analyticFacetOffset(seed,u,v,plane)-dot(n,q),speed=dot(n,d);
+        if(!finite(distance)||!finite(speed))return false;
+        if(std::abs(speed)<=1e-8f){
+            if(distance<0.f)return false;
+        }else{
+            const float t=distance/speed;
+            if(!finite(t))return false;
+            if(speed>0.f)hi=std::min(hi,t);else lo=std::max(lo,t);
+        }
+        if(lo>=hi)return false;
+    }
+    entry=lo;return true;
+}
+
+template<class Anchor>
+inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const AnalyticSample& s,
+        const MicroShadowReceiver& receiver,float3 light,bool composite,float substrateFade,Anchor&& anchor) {
+    MicroShadowResult result;
+    const auto finite=[](float x){return std::isfinite(x);};
+    if(!analyticSurfaceEnabled(p)||p.grain.microShadowStrength<=0.f)return result;
+    if(!finite(s.lattice.x)||!finite(s.lattice.y)||
+       std::max(std::abs(s.lattice.x),std::abs(s.lattice.y))>=1048576.f||
+       !finite(s.footprintCells)||s.footprintCells<0.f||
+       !finite(s.toward.x)||!finite(s.toward.y)||!finite(s.toward.z)||
+       std::abs(dot(s.toward,s.toward)-1.f)>1e-3f||
+       !finite(receiver.rayCells)||receiver.rayCells<0.f||
+       !finite(light.x)||!finite(light.y)||!finite(light.z)){
+        result.complete=false;return result;
+    }
+    if(s.toward.z<.6f)return result;
+    const float lightLen=length(light);
+    if(!finite(lightLen)||lightLen<=1e-6f){result.complete=false;return result;}
+    light=light*(1.f/lightLen);
+    const float angle=analyticSmooth(.12f,.25f,light.z);
+    if(angle<=0.f)return result;
+    if(composite&&(!finite(substrateFade)||substrateFade<0.f||substrateFade>1.f)){
+        result.complete=false;return result;
+    }
+    const float cell=p.grain.cellMetres;
+    const float fp=std::max({s.footprintCells,
+        std::max(std::abs(s.lattice.x),std::abs(s.lattice.y))*0.0000002384185791015625f,1e-8f});
+    const float fade=analyticSmooth(2.f,8.f,p.grain.maxDiameter/cell/fp);
+    const float baseH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
+    if(baseH<=1e-6f)return result;
+    const float total=p.maxDisplacementMetres/cell;
+    const float ceiling=composite?std::min(total,total*substrateFade+baseH):baseH;
+    const float floorU=std::floor(s.lattice.x),floorV=std::floor(s.lattice.y);
+    float3 start={s.lattice.x-floorU+s.toward.x*receiver.rayCells,
+                  s.lattice.y-floorV+s.toward.y*receiver.rayCells,
+                  s.toward.z*receiver.rayCells};
+    if(!finite(start.x)||!finite(start.y)||!finite(start.z)||
+       std::max(std::abs(start.x),std::abs(start.y))>64.f){
+        result.complete=false;return result;
+    }
+    const float limit=std::min(microShadowRangeCells,(ceiling-start.z)/light.z);
+    if(limit<=microShadowBiasCells)return result;
+    const float shiftU=std::floor(start.x),shiftV=std::floor(start.y);
+    const int32_t iu=int32_t(floorU)+int32_t(shiftU),iv=int32_t(floorV)+int32_t(shiftV);
+    start.x-=shiftU;start.y-=shiftV;
+    GrainCandidateWindow window;
+    if(!compositeGrainWindow({start.x,start.y},{light.x*limit,light.y*limit},window)||
+       uint32_t(window.maxU-window.minU+1)*uint32_t(window.maxV-window.minV+1)>maxMicroShadowCandidates){
+        result.complete=false;return result;
+    }
+    const uint32_t seed=appearanceSeed(p.grain.seed,0);
+    float nearest=limit;
+    for(int32_t v=window.minV;v<=window.maxV;++v)
+    for(int32_t u=window.minU;u<=window.maxU;++u){
+        ++result.candidates;
+        const int32_t x=iu+u,y=iv+v;
+        if(receiver.grainHit&&x==receiver.cellU&&y==receiver.cellV)continue;
+        if(p.density<1.f&&analyticRandom(seed,x,y,0)>=p.density)continue;
+        const auto site=analyticGrainSite(seed,x,y,p.grain.layoutVersion);
+        float z=0.f;
+        if(composite&&substrateFade>0.f&&
+           (!anchor(x,y,site.jitter.x,site.jitter.y,z)||!finite(z)||std::abs(z)>total)){
+            result.complete=false;return result;
+        }
+        const float variedH=baseH*site.heightScale;
+        const float h=composite?std::min(variedH,total-z):variedH;
+        if(h<=1e-6f||z+h<=start.z)continue;
+        const float ru=.5f*(p.grain.minDiameter+(p.grain.maxDiameter-p.grain.minDiameter)*
+            analyticRandom(seed,x,y,3))/cell;
+        const float rv=ru*(p.grain.minAspect+(1.f-p.grain.minAspect)*analyticRandom(seed,x,y,4));
+        if(ru<=1e-6f||rv<=1e-6f)continue;
+        const float dx=start.x-float(u)-site.jitter.x,dy=start.y-float(v)-site.jitter.y;
+        const auto axis=site.axis;
+        const float3 q={(dx*axis.x+dy*axis.y)/ru,(-dx*axis.y+dy*axis.x)/rv,(start.z-z)/h};
+        const float3 d={(light.x*axis.x+light.y*axis.y)/ru,(-light.x*axis.y+light.y*axis.x)/rv,light.z/h};
+        float entry=0.f;
+        if(microShadowGrainEntry(q,d,nearest,seed,x,y,p.grain.layoutVersion,entry))nearest=entry;
+    }
+    // Fade geometry visibility with the same primary footprint and smooth
+    // horizon/range cutoffs. The result is a scalar on direct sun only.
+    if(nearest<limit)result.visibility=1.f-p.grain.microShadowStrength*fade*angle*
+        (1.f-analyticSmooth(2.5f,microShadowRangeCells,nearest));
+    return result;
+}
+
+inline MicroShadowResult evaluateStandaloneMicroShadow(const MaterialProfile& p,const AnalyticSample& s,
+        const MicroShadowReceiver& receiver,float3 light){
+    return evaluateMicroShadow(p,s,receiver,light,false,0.f,
+        [](int32_t,int32_t,float,float,float& z){z=0.f;return true;});
+}
+} // namespace aiverse::render::macro

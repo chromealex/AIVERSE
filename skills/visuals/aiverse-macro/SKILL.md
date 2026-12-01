@@ -613,3 +613,17 @@ metric guards and grazing fallback. CPU facet boundary tests, native exact
 STRATA/repeat/local oracles, and layout3.csv + 12 full-HD comparisons versus
 layout2. 19B1/19B2 build and hardware acceptance remain pending. Do not
 claim physical grain packing or micro self-shadowing.
+
+
+### Stage 19B3 — bounded micro-shadow visibility
+
+Use grain.microShadowStrength=0..1, default 0. Existing U6 pigment.z
+carries it; exact batch identity must include it. Trace from real primary
+base/substrate/grain point toward sun in the same metric chart, reusing
+canonical layout1/2/3 shapes. Exclude own grain; 3-cell range, <=32
+candidates, fully lit incomplete query fallback. Apply to direct sun
+visibility only, skip subtractive baked sun. Preserve depth and AO.
+Require CPU segment/containment/budget tests, native no-sun/depth/repeat/
+local/STRATA checks, 12 gallery comparisons against unshadowed layout3.
+Not full substrate shadows or global illumination. No hardware evidence
+for 19B1–3 yet; keep release_ready=false.

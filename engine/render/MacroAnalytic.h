@@ -44,7 +44,7 @@ struct alignas(16) AnalyticGpuParams {
     float grain[4]{}; // granular: cell, minDiameter, maxDiameter, height limit; relief: [0] derived RG16 flag, [3] bound
     float shape[4]{}; // minAspect, density, depthZeroToOne, combined displacement bound in metres
     float view[4]{};  // unit toward-camera direction, orthographic flag
-    float pigment[4]{}; // grainMix, grainTint, reserved, reserved
+    float pigment[4]{}; // grainMix, grainTint, microShadowStrength, reserved
 };
 static_assert(sizeof(AnalyticGpuParams)==112&&alignof(AnalyticGpuParams)==16);
 
@@ -70,6 +70,7 @@ inline bool packAnalyticGpu(const MaterialProfile& p,float3 towardCamera,
     q.view[0]=towardCamera.x;q.view[1]=towardCamera.y;q.view[2]=towardCamera.z;
     q.view[3]=orthographic?1.f:0.f;
     q.pigment[0]=p.appearance.grainMix;q.pigment[1]=p.appearance.grainTint;
+    q.pigment[2]=p.grain.microShadowStrength;
     out=q;return true;
 }
 

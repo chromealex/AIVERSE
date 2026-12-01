@@ -19,12 +19,12 @@ bool macroAnchorHeight(highp sampler2D heightTex,vec2 uv,ivec2 size,float bound,
 MacroRayHit macroTraceComposite(vec3 position,vec3 normal,vec2 uv,
     vec3 dx,vec3 dy,vec2 ux,vec2 uy,vec3 eye,bool front,
     float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
-    vec4 shape,vec4 view,highp sampler2D heightTex) {
+    vec4 shape,vec4 view,vec3 sunDirection,float shadowStrength,highp sampler2D heightTex) {
     MacroRayHit substrate=macroTraceHeight(position,normal,uv,dx,dy,ux,uy,eye,front,
         baseDepth,viewProj,metric,vec4(1.0,0.0,0.0,shape.w),shape,view,heightTex);
     if(!substrate.traceComplete)return substrate;
     return macroTraceGrains(position,normal,uv,dx,dy,ux,uy,eye,front,baseDepth,
-        viewProj,metric,keys,grain,shape,view,heightTex,substrate);
+        viewProj,metric,keys,grain,shape,view,sunDirection,shadowStrength,heightTex,substrate);
 }
 )GLSL";
 inline constexpr const char* kCompositeMsl=R"MSL(
@@ -43,12 +43,12 @@ bool macroAnchorHeight(texture2d<float> heightTex,float2 uv,int2 size,float boun
 MacroRayHit macroTraceComposite(float3 position,float3 normal,float2 uv,
     float3 dx,float3 dy,float2 ux,float2 uy,float3 eye,bool front,
     float baseDepth,float4x4 viewProj,float4 metric,uint4 keys,float4 grain,
-    float4 shape,float4 view,texture2d<float> heightTex) {
+    float4 shape,float4 view,float3 sunDirection,float shadowStrength,texture2d<float> heightTex) {
     MacroRayHit substrate=macroTraceHeight(position,normal,uv,dx,dy,ux,uy,eye,front,
         baseDepth,viewProj,metric,float4(1.0f,0.0f,0.0f,shape.w),shape,view,heightTex);
     if(!substrate.traceComplete)return substrate;
     return macroTraceGrains(position,normal,uv,dx,dy,ux,uy,eye,front,baseDepth,
-        viewProj,metric,keys,grain,shape,view,heightTex,substrate);
+        viewProj,metric,keys,grain,shape,view,sunDirection,shadowStrength,heightTex,substrate);
 }
 )MSL";
 
@@ -65,10 +65,10 @@ inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl) {
            "constant MacroAppearanceU& macroAppearance [[buffer(7)]],\n                        texture2d<float> tex13 [[texture(13)]],")||
        !replaceAppearanceAnchor(g,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceComposite(")||
        !replaceAppearanceAnchor(m,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceComposite(")||
-       !replaceAppearanceAnchor(g,"macro_metric,macro_keys,macro_grain,macro_shape,macro_view);",
-           "macro_metric,macro_keys,macro_grain,macro_shape,macro_view,tex13);")||
-       !replaceAppearanceAnchor(m,"macroAppearance.metric,macroAppearance.keys,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view);",
-           "macroAppearance.metric,macroAppearance.keys,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,tex13);")||
+       !replaceAppearanceAnchor(g,"macro_metric,macro_keys,macro_grain,macro_shape,macro_view,u_sunDir.xyz,macro_pigment.z);",
+           "macro_metric,macro_keys,macro_grain,macro_shape,macro_view,u_sunDir.xyz,macro_pigment.z,tex13);")||
+       !replaceAppearanceAnchor(m,"macroAppearance.metric,macroAppearance.keys,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,f.sunDir.xyz,macroAppearance.pigment.z);",
+           "macroAppearance.metric,macroAppearance.keys,\n        macroAppearance.grain,macroAppearance.shape,macroAppearance.view,f.sunDir.xyz,macroAppearance.pigment.z,tex13);")||
        !replaceAppearanceAnchor(g,"if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);",
            "if(macroHit.grainHit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);")||
        !replaceAppearanceAnchor(m,"if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);",

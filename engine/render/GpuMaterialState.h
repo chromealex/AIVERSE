@@ -94,6 +94,7 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
         const auto& p=m.macro;const auto& g=p.grain;
         u(0x4d4143524f47454fULL);u(g.seed);
         if(g.layoutVersion!=1)u(g.layoutVersion); // legacy hash stays identical
+        if(g.microShadowStrength!=0.f){u(0x4d4943524f53554eULL);f(g.microShadowStrength);}
         for(float v:{g.cellMetres,g.minDiameter,g.maxDiameter,g.maxHeight,g.minAspect,
                      p.density,p.tileMetresU,p.tileMetresV,p.maxDisplacementMetres})f(v);
     }

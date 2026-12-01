@@ -1721,3 +1721,20 @@ contact self-shadowing, measured GPU cost or artistic quality. Gallery
 compares layout2 against layout1 and layout3 against layout2 using the same
 source chart, camera and light. Adds 12 native PNGs plus layout3.csv, retains
 prior 52 rendered PNGs and 20 source maps. Total 64 render PNGs + 20 sources.
+
+
+### Stage 19B3 — bounded grain micro-shadows
+
+Stage 19B3: opt-in grain.microShadowStrength [0,1], default zero, real short-range direct directional sunlight visibility over the same analytical upper-half ellipsoid/facet solids as layouts 1–3. Uses canonical hashed sites, actual receiver from the primary ray (base/substrate/grain), same height anchors and footprint fade; excludes winning grain ID, traces bounded positive interval with .002-cell bias, max 3-cell reach and 32 candidates, fades horizon cos .12–.25 and terminal range 2.5–3 cells, returns fully lit on incomplete candidate/anchor query. GLSL/MSL multiply existing direct sun shadow factor, not albedo, AO, depth, or ordinary ambient; subtractive lightmaps skipped. Existing U6 pigment.z, exact batch hash/equality, JSON/glTF/library/Studio inspector. CPU reference and native standalone/anchored depth and colour oracles, no-sun identity, repeat/local/STRATA parity, additional Full-HD shadow on/off pairs and evidence markers. No new mesh, texture, ABI size, persistent objects, or claim of global AO, point-light microshadows, substrate occlusion, area-light penumbra, measured performance, or physical GPU PASS. 19B1–3 native compile/run pending.
+
+The material's grain.microShadowStrength defaults to 0; existing materials
+retain the unshadowed direct-light route. 1 uses the full bounded visibility
+weight. The light segment intersects the actual clipped solid for layout3,
+not an enlarged ellipsoid proxy. Anchored grains reuse the signed derived
+chart, not a second height solve. This is grain-to-receiver visibility,
+not full height-field self-shadowing. The existing camera-angle and
+screen-footprint guards still apply. The secondary query is independent
+of scene shadow maps (including the receiveShadow toggle); it acts only
+on the directional sun in the native MACRO PBR permutation. Gallery adds
+12 microshadow PNGs and microshadow.csv to the existing 64 rendered PNGs
+and 20 authored source-map PNGs; total 76 rendered, 20 sources.

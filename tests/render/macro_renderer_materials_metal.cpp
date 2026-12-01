@@ -196,6 +196,36 @@ float decodeHalf(const uint8_t* bytes){
         std::ldexp(float(mantissa),-24);
     return bits&0x8000u?-magnitude:magnitude;
 }
+struct MicroShadowStats {
+    size_t darkened=0,changed=0;
+    float maxDecrease=0.f,maxIncrease=0.f;
+};
+// The direct-light switch must not modify coverage, depth or any
+// material inputs. Check every HDR channel and preserve alpha exactly.
+MicroShadowStats compareMicroShadows(const Capture& lit,const Capture& shadow){
+    require(lit.w==shadow.w&&lit.h==shadow.h&&lit.depth==shadow.depth,
+        "micro-shadow leaves native depth and coverage byte-identical");
+    MicroShadowStats stats;
+    for(size_t p=0;p<lit.pixels();++p){
+        bool dark=false,changed=false;
+        for(unsigned c=0;c<3;++c){
+            const size_t offset=p*8+c*2;
+            const float a=decodeHalf(lit.hdr.pixels.data()+offset),b=decodeHalf(shadow.hdr.pixels.data()+offset);
+            require(std::isfinite(a)&&std::isfinite(b),"finite HDR micro-shadow values");
+            stats.maxDecrease=std::max(stats.maxDecrease,a-b);
+            stats.maxIncrease=std::max(stats.maxIncrease,b-a);
+            // Account for small variant arithmetic/FP16 rounding only.
+            require(b-a<=.002f+.002f*std::max(std::abs(a),std::abs(b)),
+                "micro-shadow must not brighten direct light");
+            dark|=a-b>.001f;
+            changed|=a!=b;
+        }
+        require(std::memcmp(lit.hdr.pixels.data()+p*8+6,shadow.hdr.pixels.data()+p*8+6,2)==0,
+            "micro-shadow preserves alpha");
+        stats.darkened+=dark;stats.changed+=changed;
+    }
+    return stats;
+}
 struct ZoomError {
     float hdrMax=0;
     uint32_t depthUlps=0,displayMax=0;
@@ -536,6 +566,32 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(changedHdr(standalone2,standalone3)>32&&standalone2.depth!=standalone3.depth,
         "faceted standalone changes actual grain hits");
     compareLocal(standalone3,run(facetedStandalone,true,4,"layout3_standalone_local"),"layout3 standalone local",true);
+    // Test a raking directional light independently of shadow maps.
+    const auto savedLighting=renderer.lighting;
+    renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
+    renderer.lighting.sunIntensity=1.1f;
+    auto micro=faceted;micro[0].macro.grain.microShadowStrength=.85f;
+    auto microStandalone=facetedStandalone;microStandalone[0].macro.grain.microShadowStrength=.85f;
+    const auto microReference=run(faceted,false,0,"microshadow_composite_off");
+    const auto microNative=run(micro,false,0,"microshadow_composite_on");
+    const auto microStats=compareMicroShadows(microReference,microNative);
+    require(microStats.darkened>32,"visible composite grain-to-grain micro-shadows");
+    const auto microStandaloneReference=run(facetedStandalone,false,0,"microshadow_standalone_off");
+    const auto microStandaloneNative=run(microStandalone,false,0,"microshadow_standalone_on");
+    const auto standaloneStats=compareMicroShadows(microStandaloneReference,microStandaloneNative);
+    require(standaloneStats.darkened>32,"visible standalone grain-to-grain micro-shadows");
+    equalCapture(microNative,run(micro,false,0,"microshadow_repeat"),"deterministic micro-shadow repeat");
+    compareLocal(microNative,run(micro,true,4,"microshadow_local"),"microshadow local",true);
+    compareLocal(microStandaloneNative,run(microStandalone,true,4,"microshadow_standalone_local"),
+        "microshadow standalone local",true);
+    // No direct sun means there must be no changed ambient, albedo, or
+    // normal/geometry contribution from the micro-shadow switch.
+    renderer.lighting.sunIntensity=0.f;
+    equalCapture(run(faceted,false,0,"microshadow_no_sun_off"),
+        run(micro,false,0,"microshadow_no_sun_on"),"micro-shadow leaves non-sun illumination unchanged");
+    renderer.lighting=savedLighting;
+    std::printf("[macro-materials] micro-shadow darkened composite=%zu standalone=%zu\n",
+        microStats.darkened,standaloneStats.darkened);
     // Stage exact STRATA frontiers over the SAME uploaded source chart.
     // No new height texture, no file-cache ownership, no duplicate VB.
     model->materials=macro3;model->markMaterialChanged();
@@ -583,6 +639,15 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto facetedAliasLocal=captureView(dev,renderer,prisma,*alias,&faceted,cam,96,96,17,true,4,
             fine?"layout3_leaves_local":"layout3_parent_local",folder);
         compareLocal(facetedAlias,facetedAliasLocal,"layout3 STRATA local",true);
+        renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
+        renderer.lighting.sunIntensity=1.1f;
+        const auto microAlias=captureView(dev,renderer,prisma,*alias,&micro,cam,96,96,17,false,0,
+            fine?"microshadow_leaves":"microshadow_parent",folder);
+        equalCapture(microNative,microAlias,"micro-shadow native frontier parity");
+        const auto microAliasLocal=captureView(dev,renderer,prisma,*alias,&micro,cam,96,96,17,true,4,
+            fine?"microshadow_leaves_local":"microshadow_parent_local",folder);
+        compareLocal(microAlias,microAliasLocal,"microshadow STRATA local",true);
+        renderer.lighting=savedLighting;
         const auto mid=captureView(dev,renderer,prisma,*alias,&automatic,wide,48,48,38,false,0,
             fine?"auto_leaves_macro2":"auto_parent_macro2",folder,true);
         expectTier(mid,2,fine?2:1);equalCapture(autoMid,mid,"automatic height frontier native parity");
@@ -608,6 +673,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     portable.shutdown(dev);releaseModel(dev,*model);
     std::puts("[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity");
+    std::puts("[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");
     std::puts("[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation");
@@ -708,6 +774,10 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(bool(layouts),"gallery varied layout report");
     std::ofstream facets(folder/"layout3.csv",std::ios::trunc);
     require(bool(facets),"gallery faceted layout report");
+    std::ofstream shadows(folder/"microshadow.csv",std::ios::trunc);
+    require(bool(shadows),"gallery micro-shadow report");
+    shadows<<"material,pose,width,height,hdr_changed_pixels,hdr_darkened_pixels,max_hdr_decrease,max_hdr_increase\n";
+    shadows<<std::setprecision(9);
     layouts<<"material,pose,width,height,hdr_changed_pixels,depth_changed_pixels,depth_nearer_pixels,depth_max_back_ulps\n";
     facets<<"material,pose,width,height,hdr_changed_pixels,depth_changed_pixels,depth_nearer_pixels,depth_max_back_ulps\n";
     unsigned index=0;
@@ -837,6 +907,22 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 std::printf("[macro-gallery] PASS layout%u %s %s extent=1920x1080 hdrChanged=%zu depthChanged=%zu nearer=%zu backUlps=%u\n",
                     unsigned(version),spec.name,pose.name,differentHdr,differentDepth,nearer2,backward2);
                 if(version==2)layout2=std::move(alternate);
+                else {
+                    auto shadowMaterial=varied;shadowMaterial[0].macro.grain.microShadowStrength=.85f;
+                    const auto shadow=captureView(dev,renderer,prisma,*model,&shadowMaterial,camera,width,height,view,
+                        false,0,(stem+"_microshadow").c_str(),folder,true,false);
+                    require(selectedZoomTier(shadow)==3,"gallery micro-shadow actual tier");
+                    const auto effect=compareMicroShadows(alternate,shadow);
+                    if(pose.grazing)equalCapture(alternate,shadow,"micro-shadow unsupported view fallback");
+                    // The oblique gallery light is a raking direction and
+                    // the visible chart spans many cells. Require actual
+                    // occlusion there; other poses may contain no blocker.
+                    if(poseIndex==1)require(effect.darkened>32,"gallery raking light micro-shadows");
+                    shadows<<spec.name<<','<<pose.name<<','<<width<<','<<height<<','<<effect.changed<<','
+                           <<effect.darkened<<','<<effect.maxDecrease<<','<<effect.maxIncrease<<'\n';
+                    std::printf("[macro-gallery] PASS microshadow %s %s extent=1920x1080 hdrChanged=%zu darkened=%zu depthEqual=1\n",
+                        spec.name,pose.name,effect.changed,effect.darkened);
+                }
                 }
             }
             prisma.retireView(view);
@@ -847,6 +933,8 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     metrics.flush();require(bool(metrics),"complete gallery CSV");
     layouts.flush();require(bool(layouts),"complete gallery layout2 CSV");
     facets.flush();require(bool(facets),"complete gallery layout3 CSV");
+    shadows.flush();require(bool(shadows),"complete gallery micro-shadow CSV");
+    std::puts("[macro-gallery] PASS microshadow 12 matched full-HD views");
     std::puts("[macro-gallery] PASS layout2 12 matched full-HD views");
     std::puts("[macro-gallery] PASS layout3 12 matched full-HD views");
     std::puts("[macro-gallery] PASS five procedural materials, 20 matched full-HD views");

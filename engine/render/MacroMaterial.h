@@ -65,7 +65,8 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
         const auto field=[&](const char* name,float& dst){return !g.has(name)||readFloat(g[name],dst);};
         if(!field("cellMetres",p.grain.cellMetres)||!field("minDiameter",p.grain.minDiameter)||
             !field("maxDiameter",p.grain.maxDiameter)||!field("maxHeight",p.grain.maxHeight)||
-            !field("minAspect",p.grain.minAspect))return fail("invalid MACRO grain parameters");
+            !field("minAspect",p.grain.minAspect)||!field("microShadowStrength",p.grain.microShadowStrength))
+            return fail("invalid MACRO grain parameters");
     }
     if(j.has("appearance")){
         const auto& a=j["appearance"];
