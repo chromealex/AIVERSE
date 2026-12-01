@@ -1249,6 +1249,38 @@ Actual motion/zoom image acceptance, broader scene compatibility,
 adaptive throughput and full Metal/Vulkan RHI validation remain
 pending. TerraWeave remains delegated.
 
+### Stage 16A — shared MACRO material authoring and Studio controls
+
+The project material library accepts the version-1 `aiverseMacro` block
+through existing `material_set`, `material_apply` and the genre-neutral
+`AppearanceAuthoringService`. This is the same physical profile as imported
+glTF extras, except that authored heightTexture is a project-relative image
+path, not a glTF textureInfo or runtime image index. Missing block retains
+the existing material; explicit off disables MACRO. Validate unknown fields,
+version, metric repeat, coupled grain diameters/scales and uint64 seed before
+resolving height data through the existing asset loader. Dormant off settings
+are validated too. A successful override invalidates the previously derived
+height binding. There is no runtime readback or automatic GPU-resident normal
+rebake in this adapter.
+
+Studio's existing Materials inspector has a collapsible MACRO group with
+20 typed fields, including modes off/normal/normalHeight/granular,
+maximum MACRO1–3, physical dimensions, height image, grain and procedural
+appearance. Mode-dependent controls reuse the existing PropertyField and
+asset picker. Apply & save submits one flat typed patch through the existing
+studio.materialPatch bridge; native code merges the nearest resolved profile,
+validates the final block and saves through material_set. It resolves a newly
+selected height image from an asset GUID, not an arbitrary browser path.
+Seeds are transported to the browser as decimal strings to preserve uint64.
+The inherited block is replaced as a whole; no nested inheritance ambiguity.
+The feature remains opt-in; settings do not prove a supported raster path.
+
+Full Studio compilation, GPU material preview, normal-derived relief for
+already-uploaded library material overrides, source/format admission, asset
+dependency lifecycle and native visual acceptance remain separate gates.
+TerraWeave integration remains delegated. See the Stage 16A handoff for
+isolated checks and exact source commits.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
