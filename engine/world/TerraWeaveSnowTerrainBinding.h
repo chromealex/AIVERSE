@@ -30,7 +30,7 @@ public:
         const auto dirty=field_&&!force?snowHeightDirty(*field_,*next):
             std::optional<std::vector<RectCm>>{};
         runtime.setHeightOverlay(epoch,[next](int64_t x,int64_t z){return next->offsetCm(x,z);},
-                                 dirty,std::move(exclusive));
+                                 dirty,std::move(exclusive),true);
         owner_=&runtime;field_=next;epoch_=epoch;lastClimateTick_=next->climateTick;
         return true;
     }
