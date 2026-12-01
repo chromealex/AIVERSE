@@ -2642,7 +2642,7 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
         proof.ray=cam_.ortho?normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)}):camPos_;
         proof.vertex=cmd.vertex;proof.index=cmd.index;
         proof.geometryRevision=it.model->geometryRevision;proof.materialRevision=it.model->materialRevision;
-        proof.firstIndex=cmd.cpu.firstIndex;proof.baseVertex=cmd.cpu.baseVertex;
+        proof.firstIndex=cmd.cpu.firstIndex;proof.indexCount=cmd.cpu.indexCount;proof.baseVertex=cmd.cpu.baseVertex;
         proof.width=macroSurfaceRayWidth_;proof.height=macroSurfaceRayHeight_;
         proof.orthographic=cam_.ortho;proof.zeroToOne=clipDepthZeroToOne();
         if(macro::validSurfaceRayHistoryProof(proof))source.graphHistory=std::move(proof);

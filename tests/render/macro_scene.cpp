@@ -183,7 +183,7 @@ static void testTemporalReceivers(){
     // permits one labelled graph row while generic projection stays vetoed.
     SurfaceRayHistoryProof proof;proof.generation=std::make_shared<const uint8_t>(1);
     proof.vertex.id=1;proof.index.id=2;proof.geometryRevision=3;proof.materialRevision=4;
-    proof.width=128;proof.height=64;proof.orthographic=true;proof.ray={0,0,1};
+    proof.width=128;proof.height=64;proof.indexCount=6;proof.orthographic=true;proof.ray={0,0,1};
     graph[0].graphHistory=proof;graphPrior[0].graphHistory=proof;graphPrior[0].world=graph[0].world;
     GraphReceiverMappingContext context{mat4::identity(),128,64};uint32_t graphRows=99;
     assert(validTemporalReceiverTable(graph)&&validTemporalReceiverTable(graphPrior));
@@ -211,10 +211,42 @@ static void testTemporalReceivers(){
     changedGraph=graph;++changedGraph[0].revision;rejectGraph(changedGraph);
     changedGraph=graph;++changedGraph[0].graphHistory.width;rejectGraph(changedGraph);
     changedGraph=graph;changedGraph[0].graphHistory.ray={0,1,0};rejectGraph(changedGraph);
+    changedGraph=graph;++changedGraph[0].graphHistory.indexCount;assert(!validTemporalReceiverTable(changedGraph));
+    // Material-local integer shifts can originate from receiver motion,
+    // camera motion, or their sum. The graph row and strict D32 remain
+    // separate from the generic ordinary rigid receiver.
+    auto translated=graph;translated[0].world=mat4::translate({2.f/128.f,-4.f/64.f,0});
+    context.projection=translated[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(translated,graphPrior,mat4::identity(),rows,&context,&graphRows)==2&&graphRows==1);
+    assert(rows[0].previousProjection[0]==-1.f&&rows[0].previousProjection[1]==2.f);
+    assert(!matchPreviousTemporalReceiver(translated[0],graphPrior));
+    auto compensated=translated;
+    compensated[0].graphHistory.projection.at(0,3)=-2.f/128.f;
+    compensated[0].graphHistory.projection.at(1,3)=4.f/64.f;
+    context.projection=compensated[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(compensated,graphPrior,mat4::identity(),rows,&context,&graphRows)==2&&graphRows==1);
+    assert(rows[0].previousProjection[0]==0.f&&rows[0].previousProjection[1]==0.f);
+    changedGraph=translated;changedGraph[0].world.at(2,3)=.001f;rejectGraph(changedGraph);
+    changedGraph=translated;changedGraph[0].world.at(0,3)+=1.f/128.f;rejectGraph(changedGraph);
+    changedGraph=translated;changedGraph[0].world=mat4::rotateY(.1f);rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].world=mat4::translate({2.f,0,0});rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].graphHistory.indexCount+=3;rejectGraph(changedGraph);
     auto perspective=proof;perspective.orthographic=false;
     auto perspectivePan=perspective;perspectivePan.projection.at(0,3)=2.f/128.f;float2 shift{};
     assert(surfaceRayHistoryPixelShift(perspective,perspective,mat4::identity(),mat4::identity(),shift));
     assert(!surfaceRayHistoryPixelShift(perspective,perspectivePan,mat4::identity(),mat4::identity(),shift));
+    // Synthetic perspective clip matrix with nonconstant W; an exact
+    // common translation of eye/receiver and view leaves every local ray.
+    perspective.projection.at(3,2)=-1.f;perspective.projection.at(3,3)=0.f;
+    auto co=perspective;co.ray={.25f,-.5f,1.f};
+    co.projection.at(0,3)=-.25f;co.projection.at(1,3)=.5f;
+    const auto coWorld=mat4::translate({.25f,-.5f,0});
+    assert(surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),coWorld,shift)&&shift.x==0.f&&shift.y==0.f);
+    assert(!surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),mat4::identity(),shift));
+    co.ray.x+=.001f;
+    assert(!surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),coWorld,shift));
+    co.ray.x=.25f;co.projection.at(2,3)=.000001f;
+    assert(!surfaceRayHistoryPixelShift(perspective,co,mat4::identity(),coWorld,shift));
     auto selected=now;selected[0].historyEligible=false;
     auto selectedPrior=prior;selectedPrior[0].historyEligible=false;
     assert(validTemporalReceiverTable(selected));

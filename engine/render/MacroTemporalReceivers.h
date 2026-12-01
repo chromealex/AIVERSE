@@ -33,7 +33,7 @@ struct TemporalReceiverSource {
     uint8_t mode=0;
     bool historyEligible=true;
     bool graphCurrentOnly=false; // graph PSO: never use the ordinary receiver mapping
-    SurfaceRayHistoryProof graphHistory{}; // opt-in exact ray-grid route only
+    SurfaceRayHistoryProof graphHistory{}; // opt-in certified material-local ray-grid route
 };
 inline bool validTemporalReceiverTable(std::span<const TemporalReceiverSource> sources) noexcept {
     if(sources.empty()||sources.size()>maxTemporalReceiverSources)return false;

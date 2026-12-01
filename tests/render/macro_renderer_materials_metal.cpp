@@ -620,9 +620,10 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","1");setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
-        const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,uint64_t sites=macro::defaultSurfaceRayRasterSites){
+        const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
+                uint64_t sites=macro::defaultSurfaceRayRasterSites,const mat4& world=mat4::identity()){
             return captureView(dev,renderer,prisma,*model,nullptr,cam,96,96,view,false,0,name,folder,false,true,
-                mat4::identity(),true,false,nullptr,nullptr,{},0,{},enabled,sites);
+                world,true,false,nullptr,nullptr,{},0,{},enabled,sites);
         };
         const auto seed=single(rayView,"surface_ray_temporal_seed",camera,true);
         require(seed.temporalResolved&&seed.surfaceRayStats.directDraws==1&&
@@ -742,6 +743,54 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         prisma.retireView(graphView);prisma.retireView(graphOther);
         std::printf("[macro-materials] PASS direct graph native history fullHits=%zu stored=%zu blended=%zu\n",
             graphHits,storedHits,blended);
+        // Stage 20M: same material-local orthographic rays with an
+        // independently translated rigid receiver; compare matched native
+        // HDR/D32 and actual graph history against a cold view.
+        constexpr uint64_t movingView=737,movingCold=738;
+        const auto motionSeed=single(movingView,"surface_ray_history_motion_seed",camera,true);
+        require(motionSeed.receiverHistoryStored&&!motionSeed.graphHistoryMappedSources&&
+            motionSeed.receiverSources.size()==1,"cold moving graph source");
+        const float metrePerPixel=2.f*camera.orthoHalfHeightOverride/96.f;
+        const auto movedWorld=mat4::translate({metrePerPixel,0,0});
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto motionWarm=single(movingView,"surface_ray_history_motion_warm",camera,true,
+            macro::defaultSurfaceRayRasterSites,movedWorld);
+        const auto motionCold=single(movingCold,"surface_ray_history_motion_cold",camera,true,
+            macro::defaultSurfaceRayRasterSites,movedWorld);
+        require(motionWarm.receiverHistoryUsed&&motionWarm.graphHistoryMappedSources==1&&
+            motionWarm.receiverSources.size()==1&&!motionCold.graphHistoryMappedSources,
+            "translated receiver has exactly one certified graph row");
+        equalCapture(motionWarm,motionCold,"translated receiver current native HDR/D32 unchanged by history");
+        float2 motionShift{};
+        require(macro::surfaceRayHistoryPixelShift(motionSeed.receiverSources[0].graphHistory,
+            motionWarm.receiverSources[0].graphHistory,motionSeed.receiverSources[0].world,
+            motionWarm.receiverSources[0].world,motionShift)&&std::abs(motionShift.x)==1.f&&motionShift.y==0.f,
+            "actual material-local native ray shift is one texel");
+        require(motionWarm.receiverColor.success()&&motionCold.receiverColor.success()&&
+            motionWarm.receiverColor.pixels.size()==8*motionWarm.pixels()&&
+            motionCold.receiverColor.pixels.size()==8*motionCold.pixels(),"translated receiver HDR history extent");
+        size_t movingBlended=0;
+        for(size_t p=0;p<motionWarm.pixels();++p){
+            if(std::memcmp(motionWarm.receiverColor.pixels.data()+8*p,
+                motionCold.receiverColor.pixels.data()+8*p,8)==0)continue;
+            const int priorX=int(p%96)+int(motionShift.x);
+            require(priorX>=0&&priorX<96&&graphPixel(motionWarm,p),
+                "moving graph history cannot cross viewport or fallback route");
+            const size_t priorP=(p/96)*96+size_t(priorX);
+            require(graphPixel(motionSeed,priorP)&&macro::temporalReceiverDepthMatch(
+                motionSeed.depthAt(priorP),motionWarm.depthAt(p)),
+                "moving graph history samples the corresponding prior full-hit native depth");
+            ++movingBlended;
+        }
+        require(movingBlended>0,"actual translated graph colour accumulation");
+        prisma.retireView(movingCold);
+        const auto halfWorld=mat4::translate({metrePerPixel*1.5f,0,0});
+        const auto motionSubpixel=single(movingView,"surface_ray_history_motion_subpixel",camera,true,
+            macro::defaultSurfaceRayRasterSites,halfWorld);
+        require(!motionSubpixel.graphHistoryMappedSources&&!motionSubpixel.receiverHistoryUsed,
+            "subpixel receiver translation remains current-only");
+        renderer.lighting.sunIntensity=oldSun;prisma.retireView(movingView);
+        std::printf("[macro-materials] PASS direct graph translated history blended=%zu\n",movingBlended);
         // Compare both source directions with the same physical mode 3.
         // The CPU oracle checks identity mapping independently of readback.
         for(const auto& env:saved)setEnv(env.key,env.present?env.value.c_str():nullptr);
