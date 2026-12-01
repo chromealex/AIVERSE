@@ -30,7 +30,9 @@ public:
            p.firstVertex!=job_.firstVertex||p.vertexCount!=job_.vertexCount||
            ((job_.mode&kRtDeformMorph)&&m.morphTex!=job_.morphTex)||
            ((job_.mode&kRtDeformBaked)&&m.baked.tex!=job_.bakedTex))return false;
-        return (dev.info().backend!=gfx::Backend::Vulkan||dev.computeGeometryReadable(index_))&&
+        if(customStream_&&!modelVertexOverrideGpuReady(dev,m,job_.source,job_.bufferVertices))return false;
+        if(!customStream_&&job_.source!=originalVb_)return false;
+        return (dev.info().backend!=gfx::Backend::Vulkan||dev.computeIndexStreamReadable(index_))&&
                validateRtDeformVisibilityJob(dev,job_,params_,paletteCount_)&&
                rtDeformVisibilityBufferFits(dev,index_,(uint64_t(firstIndex_)+indexCount_)*sizeof(uint32_t));
     }
@@ -74,6 +76,7 @@ private:
     friend bool appendRtDeformCasterPrimitives(const gfx::Device&,const ModelDraw&,bool,
         uint32_t,uint64_t,uint64_t,std::vector<RtDeformCasterPrimitive>&,size_t);
     const gfx::Device* device_=nullptr;
+    bool customStream_=false;
     std::shared_ptr<const uint8_t> captureIdentity_;
     RtDeformJob job_{};
     std::vector<float> params_;
@@ -149,9 +152,9 @@ inline bool appendRtDeformCasterPrimitives(const gfx::Device& dev,const ModelDra
     const auto overrideStatus=modelVertexOverrideStatus(*m,d.vertexOverride,d.vertexOverrideCount);
     const bool custom=overrideStatus==ModelVertexOverrideStatus::Ready;
     if(!custom&&overrideStatus!=ModelVertexOverrideStatus::Disabled)return false;
-    // Renderer3D still admits custom vertex streams only on Metal. Do not
-    // shade a Vulkan override draw that never reaches rasterization.
-    if(custom&&(dev.info().backend!=gfx::Backend::Metal||d.baked||d.vertexOverride==m->ib))return false;
+    // Exactly the same checked dedicated stream that Renderer3D admits.
+    // Baked + override remains a raster exclusion on both backends.
+    if(custom&&(d.baked||!modelVertexOverrideGpuReady(dev,*m,d.vertexOverride,d.vertexOverrideCount)))return false;
     if(d.baked&&!m->baked.tex.valid())return false;
     const auto source=custom?d.vertexOverride:m->vb;
     gfx::BufferInfo sourceInfo{};
@@ -194,7 +197,8 @@ inline bool appendRtDeformCasterPrimitives(const gfx::Device& dev,const ModelDra
                    p.morphAliasMesh>=0||p.morphAliasPrimitive>=0||
                    p.vertexCount>kGiGpuDeformedCasterMaxVertices-posedVertices||
                    out.size()+staged.size()>=kGiGpuDeformedCasterMaxBatches)return false;
-                RtDeformCasterPrimitive c;c.device_=&dev;c.captureIdentity_=std::make_shared<const uint8_t>(0);
+                RtDeformCasterPrimitive c;c.device_=&dev;c.customStream_=custom;
+                c.captureIdentity_=std::make_shared<const uint8_t>(0);
                 c.stamp_=stamp;c.originalVb_=m->vb;c.index_=m->ib;
                 c.geometryRevision_=m->geometryRevision;c.materialRevision_=m->materialRevision;
                 c.node_=uint32_t(n);c.primitive_=uint32_t(i);c.firstIndex_=p.firstIndex;c.indexCount_=p.indexCount;

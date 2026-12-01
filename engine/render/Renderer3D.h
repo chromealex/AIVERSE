@@ -391,8 +391,9 @@ struct ModelDraw {
     // Opt-in full ModelVertex (60 bytes) dynamic GPU stream for THIS instance.
     // Bind only on the same gfx::Device, after compute submission and before
     // render passes. Owner keeps resource alive through all colour/shadow draws.
-    // Experimental path: Metal dedicated per-model buffers only; no pooled
-    // geometry, GPU ICB/MDI, instancing, LOD or legacy shader morph blending.
+    // Experimental Metal/Vulkan dedicated per-model buffers. Vulkan needs
+    // immutable storage+vertex usage and a checked model-relative extent.
+    // No pooled geometry, GPU ICB/MDI, instancing, LOD or legacy morph blending.
     gfx::BufferHandle vertexOverride{};
     uint32_t vertexOverrideCount = 0;
     // Visibility layers (bit set) of this draw. A camera draws it only when

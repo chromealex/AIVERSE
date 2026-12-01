@@ -25,6 +25,7 @@ struct GiGpuVertexCasterRange {
     uint32_t node=0,primitive=0,firstIndex=0,indexCount=0;
     uint32_t firstVertex=0,vertexCount=0,streamVertexCount=0;
     mat4 world{};
+    const gfx::Device* sourceDevice=nullptr; // exact Vulkan capture device
 };
 inline bool giGpuCasterBufferFits(const gfx::Device& dev,gfx::BufferHandle h,uint64_t bytes){
     gfx::BufferInfo info{};
@@ -37,7 +38,8 @@ inline bool giGpuCasterRangeCurrent(const gfx::Device& dev,const GiGpuVertexCast
        m->geometryRevision!=r.geometryRevision||m->materialRevision!=r.materialRevision||
        m->ib!=r.indices||r.vertices==r.indices||
        !m->skins.empty()||r.node>=m->nodes.size()||m->nodes[r.node].skin>=0||
-       modelVertexOverrideStatus(*m,r.vertices,r.streamVertexCount)!=ModelVertexOverrideStatus::Ready||
+       !modelVertexOverrideGpuReady(dev,*m,r.vertices,r.streamVertexCount)||
+       (dev.info().backend==gfx::Backend::Vulkan&&r.sourceDevice!=&dev)||
        r.streamVertexCount>UINT32_MAX/15u||!modelCpuFiniteAffine(r.world))return false;
     const auto mesh=m->nodes[r.node].mesh;
     if(mesh<0||size_t(mesh)>=m->meshes.size()||r.primitive>=m->meshes[size_t(mesh)].primitives.size())
@@ -58,7 +60,7 @@ inline bool appendGiGpuVertexOverrideCasters(const gfx::Device& dev,const ModelD
         uint32_t visibilityMask,uint64_t sceneToken,
         std::vector<GiGpuVertexCasterRange>& out,size_t limit){
     if(!sceneToken||!dev.frameSerial()||!dev.gpuSubmissionFence()||
-       dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||
+       !modelVertexOverrideBackendSupported(dev)||!dev.gpuHealthy()||
        !dev.supportsCompute()||!limit||limit>GiGpuBvh::kMaxPagedTriangles)return false;
     const auto* m=d.model;
     if(!m||!(d.layers&visibilityMask)||(d.flags&kDrawNoCastShadow)||
@@ -72,7 +74,7 @@ inline bool appendGiGpuVertexOverrideCasters(const gfx::Device& dev,const ModelD
        (d.nodeWorld&&d.nodeWorld->size()!=m->nodes.size())||
        (d.materials&&d.materials->size()<m->materials.size())||
        m->bindWorld.size()!=m->nodes.size()||m->nodes.size()>65536||
-       modelVertexOverrideStatus(*m,d.vertexOverride,d.vertexOverrideCount)!=ModelVertexOverrideStatus::Ready)
+       !modelVertexOverrideGpuReady(dev,*m,d.vertexOverride,d.vertexOverrideCount))
         return false;
     size_t used=0;
     for(const auto& r:out){
@@ -103,7 +105,7 @@ inline bool appendGiGpuVertexOverrideCasters(const gfx::Device& dev,const ModelD
                    macro::analyticSurfaceEnabled(mat.macro)||macro::heightReliefProfileEnabled(mat.macro)||
                    p.indexCount/3>limit-used||i>UINT32_MAX)return false;
                 GiGpuVertexCasterRange r;
-                r.model=m;r.vertices=d.vertexOverride;r.indices=m->ib;
+                r.model=m;r.vertices=d.vertexOverride;r.indices=m->ib;r.sourceDevice=&dev;
                 r.frameSerial=dev.frameSerial();r.fence=dev.gpuSubmissionFence();r.sceneToken=sceneToken;
                 r.geometryRevision=m->geometryRevision;r.materialRevision=m->materialRevision;
                 r.node=uint32_t(n);r.primitive=uint32_t(i);
@@ -265,9 +267,10 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
     receipt={};
     const auto fence=dev.gpuSubmissionFence(),frame=dev.frameSerial();
     const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
-    // Vulkan accepts admitted software-deformed dedicated raster sources.
-    // Raw custom overrides still require the Metal raster route.
-    if(!giGpuClusterCasterBackendSupported(dev)||(vulkan&&!ranges.empty())||
+    // Both backends consume the same admitted dedicated override streams.
+    // Vulkan reads the exact typed source/index handles through readonly bindings.
+    if(!giGpuClusterCasterBackendSupported(dev)||
+       (!ranges.empty()&&!modelVertexOverrideBackendSupported(dev))||
        (!deformed.empty()&&!giGpuDeformedCasterBackendSupported(dev))||
        !dev.gpuHealthy()||!dev.supportsCompute()||
        !dev.canUpdateSharedBuffers()||!fence||!frame||!sceneToken||!revision||
@@ -314,8 +317,15 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
         u.range={r.firstIndex,r.indexCount/3,offset,r.streamVertexCount};
         u.span={r.firstVertex,r.vertexCount,0,0};
         if(!dev.beginCompute(pipelines.overrideExpand))return false;
-        dev.setComputeBuffer(0,buffers.triangles);dev.setComputeBuffer(1,r.vertices);
-        dev.setComputeBuffer(2,r.indices);dev.setComputeBuffer(3,buffers.status);
+        dev.setComputeBuffer(0,buffers.triangles);
+        if(vulkan){
+            if(!dev.bindComputeGeometryRead(1,r.vertices)||!dev.bindComputeGeometryRead(2,r.indices)){
+                dev.endCompute();return false;
+            }
+        }else{
+            dev.setComputeBuffer(1,r.vertices);dev.setComputeBuffer(2,r.indices);
+        }
+        dev.setComputeBuffer(3,buffers.status);
         dev.setComputeUniforms(&u,sizeof(u));
         const bool ok=dev.dispatchChecked(u.range[1]);dev.endCompute();
         if(!ok||!dev.gpuHealthy())return false;

@@ -2338,3 +2338,22 @@ raw Vulkan ModelDraw.vertexOverride (including VIVID) remains refused
 because Renderer3D rejects that route. No new mesh, CPU geometry readback,
 hardware RT requirement or descriptor ABI. Pooled posed/automatic LOD,
 whole-scene enumeration and native parity remain unverified. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k6b.md.
+
+
+## Stage 6c7k6c — Vulkan dedicated GPU vertex override and VIVID
+The same explicit modelVertexOverrideGpuReady gate now controls Renderer3D,
+the raw indexed caster adapter, the RtDeform adapter and VIVID attachment.
+Vulkan checks an immutable Storage vertex stream (existing vertex+storage
+usage), typed original Index/Storage source, model-relative extents, same
+device/submission and actual buffer sizes. Static/baked/pooled/independent
+GPU indexed overrides remain refused. Existing raster uses the same override
+handle for model passes, no new geometry owner or pose stream duplication.
+VIVID uses the original CSR morph and 60B packing GLSL bodies with a Vulkan
+push-constant specialization; immutable checked Vulkan weights and checked
+dispatches do not mark a refused output fresh. Per-actor outputs, sharing
+and current-frame attachment remain unchanged. Opt-in writesVertexInput
+barrier orders previous graphics vertex/index reads before a reused stream
+is overwritten. Raw override and skin-after-override now enter the same
+Vulkan checked BVH and status-gated Luma. No automatic scene enumeration,
+pooled deformed streams, unsupported materials, native pixel/shadow parity
+or production activation. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k6c.md.

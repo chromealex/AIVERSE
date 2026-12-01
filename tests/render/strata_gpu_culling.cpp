@@ -21,6 +21,7 @@ class RecordingComputeDevice final : public gfx::Device {
 public:
     gfx::DeviceInfo deviceInfo{gfx::Backend::Metal, true, false, "Strata test"};
     std::map<uint32_t, std::vector<uint8_t>> buffers;
+    std::map<uint32_t,gfx::BufferType> bufferTypes;
     gfx::BufferHandle bound[8]{};
     GpuSelectionUniforms lastUniforms{};
     std::string shaderText, error;
@@ -47,6 +48,17 @@ public:
     size_t statusCopies=0;
     bool supportsBufferPushConstantCompute(uint32_t n)const override{return casterVk&&n<=6;}
     bool supportsStorageBufferCopy()const override{return casterVk;}
+    bool supportsComputeGeometryRead()const override{return casterVk;}
+    bool computeGeometryReadable(gfx::BufferHandle h)const override{return casterVk&&buffers.count(h.id);}
+    bool computeVertexStreamReadable(gfx::BufferHandle h)const override{
+        return computeGeometryReadable(h)&&bufferTypes.at(h.id)==gfx::BufferType::Storage;
+    }
+    bool computeIndexStreamReadable(gfx::BufferHandle h)const override{
+        return computeGeometryReadable(h)&&(bufferTypes.at(h.id)==gfx::BufferType::Index||bufferTypes.at(h.id)==gfx::BufferType::Storage);
+    }
+    bool bindComputeGeometryRead(int slot,gfx::BufferHandle h)override{
+        if(!computeGeometryReadable(h))return false;setComputeBuffer(slot,h);return true;
+    }
     bool copyStorageBufferChecked(gfx::BufferHandle src,gfx::BufferHandle dst,size_t bytes,size_t so,size_t to)override{
         if(!casterVk||refuseCopy)return false;
         auto a=buffers.find(src.id),b=buffers.find(dst.id);
@@ -88,6 +100,7 @@ public:
     gfx::BufferHandle createBuffer(const gfx::BufferDesc& d) override {
         if (!d.size || d.size > 4 * 1024 * 1024) return {};
         const auto id = next++;
+        bufferTypes[id]=d.type;
         auto& dest = buffers[id];
         dest.assign(d.size, uint8_t(0));
         if (d.data) std::memcpy(dest.data(), d.data, d.size);
@@ -99,7 +112,7 @@ public:
         assert(data && offset <= b.size() && size <= b.size() - offset);
         std::memcpy(b.data() + offset, data, size);
     }
-    void destroyBuffer(gfx::BufferHandle h) override { buffers.erase(h.id); }
+    void destroyBuffer(gfx::BufferHandle h) override { buffers.erase(h.id);bufferTypes.erase(h.id); }
     gfx::ComputeHandle createCompute(const gfx::ComputeDesc& d) override {
         if (deviceInfo.backend==gfx::Backend::Metal) {
             if (!d.msl || !std::strstr(d.msl, "kernel void cs_main")) return {};
@@ -243,17 +256,22 @@ static void testMixedCasterPublication(bool vulkan=false){
     ModelDraw draw;draw.model=&other;draw.vertexOverride=buffer(3*sizeof(ModelVertex));
     draw.vertexOverrideCount=3;draw.world=mat4::translate({-20,0,0});
     std::vector<GiGpuVertexCasterRange> ranges;
-    if(!vulkan)assert(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,8)&&ranges.size()==1);
-    else assert(!appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,8)&&ranges.empty());
-    const size_t count=vulkan?6:7;
+    assert(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,8)&&ranges.size()==1);
+    if(vulkan){
+        auto bad=draw;bad.vertexOverride=other.vb;
+        assert(!appendGiGpuVertexOverrideCasters(dev,bad,1,42,ranges,8)&&ranges.size()==1);
+        bad=draw;bad.vertexOverride=other.ib;
+        assert(!appendGiGpuVertexOverrideCasters(dev,bad,1,42,ranges,8)&&ranges.size()==1);
+    }
+    const size_t count=7;
     assert(giGpuCasterTriangleCount(1,ranges,clusters,count,total)&&total==count);
     // Recording RHI exercises all three source types in the actual producer.
     // It does NOT run the MSL kernels or certify ray hits.
     LumaWeaveScreenMetal producer;
     assert(producer.initialize(dev));
     assert(producer.gpuCasterSourcesSupported(false,false));
-    assert(producer.gpuCasterSourcesSupported(true,false)==!vulkan);
-    assert(producer.gpuCasterSourcesSupported(false,true)==!vulkan);
+    assert(producer.gpuCasterSourcesSupported(true,false));
+    assert(producer.gpuCasterSourcesSupported(false,true));
     const std::array<GiGpuBvhTri,1> prefix{{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}}};
     const auto before=dev.dispatchCount;
     assert(!producer.setGpuCasterGeometry(prefix,ranges,7,42,count-1,clusters)&&dev.dispatchCount==before);
@@ -265,7 +283,7 @@ static void testMixedCasterPublication(bool vulkan=false){
     // Recording dispatchCount sums threads, not completed GPU operations:
     // one override triangle + one scan + five reserved cluster triangles +
     // exactly one refit spanning each topology node.
-    assert(dev.dispatchCount-before==(vulkan?0:1)+1+5+topology.nodes.size());
+    assert(dev.dispatchCount-before==1+1+5+topology.nodes.size());
     assert(dev.statusCopies==size_t(vulkan));
     if(vulkan){
         assert(dev.lastUniforms.frustumCull==0);

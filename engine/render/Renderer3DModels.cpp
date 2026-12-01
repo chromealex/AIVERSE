@@ -1345,17 +1345,19 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         return;
     }
     const bool customVertexStream = overrideStatus == ModelVertexOverrideStatus::Ready;
-    // Ray tracing selection happens here, before any culling (RtScene.h). A compute vertex stream
-    // is traced only where the raster below accepts it (otherwise nothing of the draw is shown).
-    if (rtScene_ && (!customVertexStream || (dev_->info().backend == gfx::Backend::Metal &&
-                                             !(d.flags & kDrawStatic) && m->ib.valid() && !d.baked)))
-        collectRayTracingModel(d, customVertexStream);
-    // Initial acceptance gate: only dedicated, dynamic Metal source geometry.
-    // Never participate in shared/static/persistent GPU command generation.
-    if (customVertexStream &&
-        (dev_->info().backend != gfx::Backend::Metal ||
-         (d.flags & kDrawStatic) || !m->ib.valid() || d.baked))
+    // Admit the actual dedicated 60B stream before any raster/RT path can
+    // consume it. Vulkan storage output has both vertex-input and SSBO
+    // usage; compute completion is ordered before vertex input by the RHI.
+    // Never mix this stream with pooled, static or independent indexed draws.
+    if(customVertexStream&&
+       (!modelVertexOverrideGpuReady(*dev_,*m,d.vertexOverride,d.vertexOverrideCount)||
+        (d.flags&kDrawStatic)||d.baked||d.gpuIndexed.valid()||
+        !d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty())){
+        modelError_="model vertex override: unsupported backend, extent or draw route";
         return;
+    }
+    // Same admitted source for ray tracing, before camera/shadow culling.
+    if(rtScene_)collectRayTracingModel(d,customVertexStream);
     const uint64_t drawInvocation=++modelDrawInvocation_;
     if (customVertexStream && d.persistentId) {
         // A character that switched from a static source VB to a dynamic

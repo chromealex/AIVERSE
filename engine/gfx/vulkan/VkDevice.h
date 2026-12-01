@@ -114,6 +114,7 @@ struct VCompute {
     VkDescriptorSetLayout descriptorLayout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     bool bufferPushConstants = false,storageUniforms=false;
+    bool writesVertexInput=false;
     bool rayQuery = false;            // TextureResourcesRayQuery: TLAS at binding 17
     uint32_t bufferBindings = 4;
     // Opt-in bindless texture table at set = 1 (ComputeDesc::textureTableCapacity).
@@ -253,6 +254,8 @@ public:
     void setComputeBuffer(int,BufferHandle) override;
     bool supportsComputeGeometryRead() const override;
     bool computeGeometryReadable(BufferHandle) const override;
+    bool computeVertexStreamReadable(BufferHandle) const override;
+    bool computeIndexStreamReadable(BufferHandle) const override;
     bool bindComputeGeometryRead(int,BufferHandle) override;
     void setComputeTexture(int,TextureHandle) override;
     bool bindComputeStorageTexture(int,TextureHandle) override;

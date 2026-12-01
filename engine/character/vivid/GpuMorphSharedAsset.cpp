@@ -1,6 +1,7 @@
 #include "GpuMorphSharedAsset.h"
 #include "GpuMorphMeshShaders.h"
 #include "VividComputeShaders.h"
+#include "VividComputePipeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -70,14 +71,14 @@ bool GpuMorphSharedAsset::initialize(gfx::Device& device,
     }
 
     device_=&device;
-    morphKernel_=device.createCompute({kVividMorphMSL,kVividMorphGLSL,
-                                        "VIVID shared morph CSR gather"});
+    morphKernel_=createVividCompute(device,kVividMorphMSL,kVividMorphGLSL,
+                                        "VIVID shared morph CSR gather",6);
     if(!morphKernel_.valid()) {
         error_="VIVID shared morph: morph pipeline: "+device.lastError();
         release();return false;
     }
-    packKernel_=device.createCompute({kVividMeshStreamMSL,kVividMeshStreamGLSL,
-                                       "VIVID shared 60B mesh packing"});
+    packKernel_=createVividCompute(device,kVividMeshStreamMSL,kVividMeshStreamGLSL,
+                                       "VIVID shared 60B mesh packing",4,true);
     if(!packKernel_.valid()) {
         error_="VIVID shared morph: mesh pipeline: "+device.lastError();
         release();return false;
@@ -101,7 +102,7 @@ bool GpuMorphSharedAsset::initialize(gfx::Device& device,
         desc.size=count?count*stride:16;
         desc.data=count?source:nullptr;
         desc.label=label;
-        data_[slot]=device.createBuffer(desc);
+        data_[slot]=allocateVividComputeBuffer(device,desc);
         return data_[slot].valid();
     };
     if(!make(0,packed.data(),packed.size(),sizeof(GpuMorphVertex),

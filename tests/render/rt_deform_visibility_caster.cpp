@@ -34,7 +34,19 @@ struct VisibilityDevice:FakeDevice {
     bool supportsBufferPushConstantCompute(uint32_t n)const override{return vkPose&&n<=6;}
     bool supportsStorageBufferCopy()const override{return vkPose;}
     bool supportsComputeGeometryRead()const override{return vkPose;}
+    std::map<uint32_t,gfx::BufferType> bufferTypes;
+    gfx::BufferHandle createBuffer(const gfx::BufferDesc& d)override{
+        const auto h=FakeDevice::createBuffer(d);if(h.valid())bufferTypes[h.id]=d.type;return h;
+    }
+    void destroyBuffer(gfx::BufferHandle h)override{bufferTypes.erase(h.id);FakeDevice::destroyBuffer(h);}
     bool computeGeometryReadable(gfx::BufferHandle h)const override{return vkPose&&buffers.count(h.id);}
+    bool computeVertexStreamReadable(gfx::BufferHandle h)const override{
+        return computeGeometryReadable(h)&&bufferTypes.at(h.id)==gfx::BufferType::Storage;
+    }
+    bool computeIndexStreamReadable(gfx::BufferHandle h)const override{
+        return computeGeometryReadable(h)&&(bufferTypes.at(h.id)==gfx::BufferType::Index||
+                                          bufferTypes.at(h.id)==gfx::BufferType::Storage);
+    }
     bool bindComputeGeometryRead(int,gfx::BufferHandle h)override{
         if(!inCompute||refuseGeometryRead||!computeGeometryReadable(h))return false;
         ++geometryReads;return true;
@@ -82,14 +94,19 @@ static void testVulkanPosePublication(){
     AIVERSE_TEST_CHECK(poses.size()==2&&poses[1].mode()==(kRtDeformBaked|kRtDeformMorph));
     draw.baked=nullptr;draw.vertexOverride=m.vb;draw.vertexOverrideCount=3;
     AIVERSE_TEST_CHECK(!appendRtDeformCasterPrimitives(dev,draw,false,1,42,7,poses,16)&&poses.size()==2);
+    const auto custom=allocate(3*sizeof(ModelVertex),gfx::BufferType::Storage);
+    draw.vertexOverride=custom;draw.world=mat4::translate({4,0,0});
+    AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,draw,false,1,42,7,poses,16));
+    AIVERSE_TEST_CHECK(poses.size()==3&&poses[2].mode()==kRtDeformSkin);
     draw.vertexOverride={};draw.vertexOverrideCount=0;
-    const std::array<GiGpuDeformedCasterBatch,2> batches{poses[0].deformedCasterBatch(owner),poses[1].deformedCasterBatch(owner)};
+    const std::array<GiGpuDeformedCasterBatch,3> batches{poses[0].deformedCasterBatch(owner),poses[1].deformedCasterBatch(owner),
+                                                      poses[2].deformedCasterBatch(owner)};
     LumaWeaveScreenMetal producer;AIVERSE_TEST_CHECK(producer.initialize(dev));
-    AIVERSE_TEST_CHECK(producer.gpuCasterSourcesSupported(false,true)&&!producer.gpuCasterSourcesSupported(true,false));
+    AIVERSE_TEST_CHECK(producer.gpuCasterSourcesSupported(false,true)&&producer.gpuCasterSourcesSupported(true,false));
     const std::array<GiGpuBvhTri,1> prefix{{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}}};
     dev.beginFrame(1,1);
-    AIVERSE_TEST_CHECK(producer.setGpuCasterGeometry(prefix,{},7,42,3,{},batches));
-    AIVERSE_TEST_CHECK(dev.geometryReads==4&&owner.stats().dispatches==2&&dev.statusCopies==1);
+    AIVERSE_TEST_CHECK(producer.setGpuCasterGeometry(prefix,{},7,42,4,{},batches));
+    AIVERSE_TEST_CHECK(dev.geometryReads==6&&owner.stats().dispatches==3&&dev.statusCopies==1);
     AIVERSE_TEST_CHECK(producer.geometryRevision()==7&&producer.geometryCurrentForScene(42));
     std::vector<RtDeformCasterPrimitive> next;
     AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,draw,false,1,42,8,next,16));
@@ -101,7 +118,7 @@ static void testVulkanPosePublication(){
     AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,{},8,42,2,{},later)); // partial slot fenced
     dev.endFrame();++dev.serial;
     AIVERSE_TEST_CHECK(producer.shutdown()&&owner.visibilityReleaseReady(dev));
-    owner.releaseAll(dev);dev.destroyBuffer(m.vb);dev.destroyBuffer(m.ib);
+    owner.releaseAll(dev);dev.destroyBuffer(m.vb);dev.destroyBuffer(m.ib);dev.destroyBuffer(custom);
     dev.destroyTexture(m.morphTex);dev.destroyTexture(m.baked.tex);
     AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
     const std::string_view glsl=rtDeformVisibilityKernelGlsl();

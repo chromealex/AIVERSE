@@ -50,6 +50,7 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
                      : compileComputeProgram(desc.glsl,spirv,error_))) return {};
     VCompute compute;
     compute.rayQuery=rayQuery;
+    compute.writesVertexInput=desc.writesVertexInput;
     compute.bufferPushConstants=bufferOnly;compute.storageUniforms=extended;
     compute.bufferBindings=extended?desc.storageUniformSlots:bufferOnly ? std::min(8u,std::min(
         gpuProps_.limits.maxPerStageDescriptorStorageBuffers,
@@ -194,6 +195,16 @@ bool VulkanDevice::computeGeometryReadable(BufferHandle h) const{
     return supportsComputeGeometryRead()&&b&&!b->host&&b->size&&
            b->size<=gpuProps_.limits.maxStorageBufferRange&&!b->versions.empty()&&
            (b->type==BufferType::Vertex||b->type==BufferType::Index||b->type==BufferType::Storage);
+}
+bool VulkanDevice::computeVertexStreamReadable(BufferHandle h) const{
+    const auto* b=buffers_.get(h.id);
+    // Storage is the immutable compute-authored stream with vertex usage.
+    // A dedicated Vertex buffer is readable but not a writable morph output.
+    return b&&b->type==BufferType::Storage&&computeGeometryReadable(h);
+}
+bool VulkanDevice::computeIndexStreamReadable(BufferHandle h) const{
+    const auto* b=buffers_.get(h.id);
+    return b&&(b->type==BufferType::Index||b->type==BufferType::Storage)&&computeGeometryReadable(h);
 }
 bool VulkanDevice::bindComputeGeometryRead(int slot,BufferHandle h){
     const auto* compute=computes_.get(activeComputeId_);
@@ -429,8 +440,15 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
                          VK_ACCESS_SHADER_WRITE_BIT;
     before.dstAccessMask=VK_ACCESS_SHADER_READ_BIT |
                          VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
-    vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT |
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    VkPipelineStageFlags sourceStages=VK_PIPELINE_STAGE_TRANSFER_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    if(compute->writesVertexInput){
+        // A later frame can reuse the same storage/vertex buffer while a
+        // previous raster submission still reads it. Order those reads
+        // before compute writes without imposing this on unrelated kernels.
+        sourceStages|=VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+        before.srcAccessMask|=VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT|VK_ACCESS_INDEX_READ_BIT;
+    }
+    vkCmdPipelineBarrier(command,sourceStages,
                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
                          0,1,&before,0,nullptr,0,nullptr);
     vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,compute->pipeline);

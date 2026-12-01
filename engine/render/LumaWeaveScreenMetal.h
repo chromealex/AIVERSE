@@ -209,7 +209,7 @@ public:
     bool pagedGeometryActive()const noexcept{return pagedGeometryActive_;}
     bool gpuCasterGeometrySupported()const{return pbrAvailable()&&dev_&&giGpuClusterCasterBackendSupported(*dev_);}
     bool gpuCasterSourcesSupported(bool overrides,bool deformed)const{
-        return gpuCasterGeometrySupported()&&(!vulkan_||!overrides)&&
+        return gpuCasterGeometrySupported()&&(!overrides||modelVertexOverrideBackendSupported(*dev_))&&
                (!deformed||giGpuDeformedCasterBackendSupported(*dev_));
     }
     bool gpuCasterGeometryActive()const noexcept{return gpuCasterStamp_.valid();}

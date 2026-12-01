@@ -606,6 +606,9 @@ struct ComputeDesc {
     // holding `array<texture2d<float>, N>` (tier-2 argument buffer, resource IDs). Must be
     // <= textureTableCaps().maxTextures and equal to the capacity of the bound table.
     uint32_t textureTableCapacity=0;
+    // Opt-in compute writer of a reused vertex-input stream. Vulkan orders
+    // previous graphics vertex/index reads before this dispatch writes it.
+    bool writesVertexInput=false;
 };
 
 // Bindless texture tables. supported=false is a hard "unavailable": RT material shading
@@ -1084,6 +1087,10 @@ public:
     // buffers or require ray-tracing / buffer device addresses.
     virtual bool supportsComputeGeometryRead() const {return false;}
     virtual bool computeGeometryReadable(BufferHandle) const {return false;}
+    // Typed immutable streams used by the same draw and checked compute path.
+    // A vertex override must have both vertex-input and storage usage.
+    virtual bool computeVertexStreamReadable(BufferHandle) const {return false;}
+    virtual bool computeIndexStreamReadable(BufferHandle) const {return false;}
     virtual bool bindComputeGeometryRead(int,BufferHandle) {return false;}
     virtual void setComputeTexture(int,TextureHandle) {}
     // Explicit writable binding: false unless a compute encoder is active
