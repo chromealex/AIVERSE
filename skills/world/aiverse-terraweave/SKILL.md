@@ -1735,3 +1735,25 @@ uploads. Grain-only charts with U5 appearance remain the initial scope;
 mixed/detiled/height substrate and displaced-base residual relief are
 pending. Host scratch ownership and real native acceptance NOT RUN.
 See the stage 6c2b handoff.
+
+## Stage 6c3a — canonical continuous terrain relief
+
+TerrainControlMacroRelief.h packs existing canonical NormalHeightTile
+charts into a bounded signed RG16-in-RGBA8 mip-0 array, preserving
+heterogeneous logical extents and zero padding. Existing material owner
+allocates/unpublished-upload/publishes macroRelief and retains/marks
+actual resource usage; no per-frame bake or second texture owner.
+The relief-capable U6 retains 32 canonical records; nonzero keys.w is
+one-based layer and shape.xy logical dimensions. Grain-only keys.w=0.
+GeometryClipmapMacroReliefShaders.h adapts only array fetch/dimensions
+in canonical height traversal, using actual terrain phase UV/gradients.
+Single near non-detiled neutral-scale detailed charts only, rotation
+and mild metric slopes allowed; complete actual hits certify candidates.
+Main/native/candidate share the field; base keeps depth. Keep authored
+normal shading for continuous relief. Slot 14, 15 texture slots; 64
+grain/relief phase keys; exact original lease and pipeline in replay.
+U5 chart independent of albedo strength; optional uniform/array/warmup
+failure preserves ordinary or supported grain-only path. Continuous
+demand 2x2, grain-only up to 4x4, existing budgets. Mixed/detiled/scale,
+composite grains over height, displaced residual, importer and default
+scratch host are pending; native/Metal acceptance NOT RUN. See 6c3a handoff.
