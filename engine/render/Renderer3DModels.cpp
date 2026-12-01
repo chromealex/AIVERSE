@@ -11,6 +11,7 @@
 #include "SubsurfaceShaders.h"
 #include "ModelShaders.h"
 #include "MacroCompositeShaders.h"
+#include "MacroProjectedDetail.h"
 #include "MacroTileModelShaders.h"
 #include "MacroTileReplay.h"
 #include "ModelVirtualTextureSampling.h"
@@ -478,7 +479,7 @@ void Renderer3D::setMaterialQuality(MaterialQuality q) {
 gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bool instanced,
                                               bool gpuInstances, bool instancePalette,
                                               bool allowMacroAppearance, uint8_t* macroApplied, bool allowMacroAnalytic,
-                                              uint8_t tilePass,int forcedMacroMode) {
+                                              uint8_t tilePass,int forcedMacroMode,uint8_t screenDetailMask) {
     if(macroApplied)*macroApplied=0;
     const auto tilePhase=static_cast<macro::TileModelPass>(tilePass);
     const bool tileReplay=tilePass!=0;
@@ -543,14 +544,21 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         !(it.flags&kDrawActorReveal)&&it.dissolve<=0&&
         (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan||
          dev_->info().backend==gfx::Backend::GL33||dev_->info().backend==gfx::Backend::GLES3);
-    const bool macroAnalytic=macroDepthEligible&&macro::analyticSurfaceEnabled(it.mat->macro);
+    // Main draws use the screen admission mask; a tile replay validates
+    // the recorded native permutation's resources without reselecting it
+    // from a cropped/supersampled projection or a single batch member.
+    const bool grainAllowed=tileReplay?(forcedMacroMode==2||forcedMacroMode==4):
+        bool(screenDetailMask&macro::screenDetailGrains);
+    const bool heightAllowed=tileReplay?forcedMacroMode>=3:bool(screenDetailMask&macro::screenDetailHeight);
+    const bool colourAllowed=tileReplay?forcedMacroMode==1:bool(screenDetailMask&macro::screenDetailColour);
+    const bool macroAnalytic=grainAllowed&&macroDepthEligible&&macro::analyticSurfaceEnabled(it.mat->macro);
     // Height uses spare tex13 only in the non-probe ordinary PBR permutation.
     // The existing Model owns and retires the image; no per-draw upload.
-    const bool macroHeight=macroDepthEligible&&!reflectionProbesBound()&&
+    const bool macroHeight=heightAllowed&&macroDepthEligible&&!reflectionProbesBound()&&
         dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots&&
         macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat).valid();
     uint8_t macroAppearance=macroHeight?(macroAnalytic?4:3):macroAnalytic?2:
-        (macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
+        (colourAllowed&&macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
     if(tileReplay){
         // No conflicting uniform/MRT ABI and no re-evaluation of the
         // main pass's chosen analytical mode. Replay failure is fatal
@@ -2339,13 +2347,14 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
     // MACRO mode 1 only refines colour; it does not demand extra geometric
     // samples. Never record warmed pipelines, auxiliary views, or a later
     // SSR replay as another main-camera submission.
-    if(appliedMacro<2||phase!=1||!geometryMainView_||auxiliaryModelPass_||
-       modelSubmissionMainEncoded_||!macroTileDemandCollector_.active()||
+    if(phase!=1||!geometryMainView_||auxiliaryModelPass_||modelSubmissionMainEncoded_||
        !item.inView||!item.prim||!item.mat)return;
-    const uint32_t tier=item.mat->macro.maxDetail;
-    const uint32_t rate=(appliedMacro==2||appliedMacro==4)&&tier>=3?4u:2u;
-    // Material tier is a scheduling priority, not a projected footprint
-    // or an occlusion result. Actual per-site visibility remains required.
+    const uint32_t tier=macro::logicalScreenDetail(appliedMacro);
+    if(item.mat->macro.mode!=macro::MaterialMode::Off)++macroDetailDraws_[tier];
+    if(tier<2||!macroTileDemandCollector_.active())return;
+    const uint32_t rate=tier==3?4u:2u;
+    // Actual native logical tier is a scheduling priority, not a projected
+    // coverage or occlusion result. Per-site visibility remains required.
     macroTileDemandCollector_.add(viewProj_*item.world,item.prim->boundsMin,
         item.prim->boundsMax,clipDepthZeroToOne(),tier,rate);
 }
@@ -2404,8 +2413,28 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             }
         }
     }
+    uint8_t screenDetail=macro::screenDetailAll;
+    if(macroAutoDetail_&&!tilePass&&phase==1&&geometryMainView_&&!auxiliaryModelPass_&&
+       !gpuInstances&&macro::fusedMacroMaterialEnabled(*it.mat)){
+        // A whole batch shares a material permutation. Keep the union of
+        // possible routes for all members; a distant first instance cannot
+        // downgrade a near one. Unknown GPU LOD/deformation retains the cap.
+        screenDetail=0;
+        for(uint32_t n=0;n<count&&screenDetail!=macro::screenDetailAll;++n){
+            const auto& x=modelItems_[items[n]];
+            if(!x.rigid||!x.prim||!x.model||!x.mat||x.gpuLodAvailable||
+               x.gpuIndexed.commands.valid()||x.displacedVertexSource||x.vertexOverride.valid()){
+                screenDetail=macro::screenDetailAll;break;
+            }
+            const auto ppm=macro::projectedDetailPixelsPerMetre(viewProj_,x.world,
+                x.prim->boundsMin,x.prim->boundsMax,sceneW_,sceneH_);
+            const auto* height=resolveMaterialImageIndex(*x.model,macro::heightReliefImageIndex(*x.mat));
+            screenDetail|=macro::projectedDetailMask(x.mat->macro,ppm,
+                height?height->width:0,height?height->height:0);
+        }
+    }
     uint8_t macroApplied=0;
-    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch,tilePass,forcedMacroMode);
+    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch,tilePass,forcedMacroMode,screenDetail);
     // Resolve every depth input before changing the bound pipeline. A
     // resource or camera failure follows the same safe fallback as a shader failure.
     macro::AnalyticGpuParams macroDepthParams{};
@@ -2430,7 +2459,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(!ph.valid()||!macroDepthReady||macroApplied!=forcedMacroMode)return false;
     }else{
         if(macroApplied>=2&&(!ph.valid()||!macroDepthReady))
-            ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,false);
+            ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,false,0,-1,screenDetail);
         if(!ph.valid()&&macroApplied)
             ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,false,&macroApplied);
     }

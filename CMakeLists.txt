@@ -4513,7 +4513,7 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
             "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-metal-captures")
         set_tests_properties(macro_renderer_metal PROPERTIES
             LABELS "MACRO;GPU;Metal;Renderer3D" TIMEOUT 180
-            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0")
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0")
         # No diagnostic image reads in the measured submissions. Native
         # per-view timestamp scope + shared three-camera replay budget.
         add_executable(aiverse_macro_renderer_multiview_metal tests/render/macro_renderer_multiview_metal.cpp)
@@ -4521,7 +4521,7 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
         add_test(NAME macro_renderer_multiview_metal COMMAND aiverse_macro_renderer_multiview_metal)
         set_tests_properties(macro_renderer_multiview_metal PROPERTIES
             LABELS "MACRO;GPU;Metal;Renderer3D;Performance" TIMEOUT 240
-            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_SCOPE_DIAGNOSTICS=1")
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_METAL_SCOPE_DIAGNOSTICS=1")
         if(NOT TARGET aiverse_strata_portable)
             message(FATAL_ERROR "MACRO native material/STRATA acceptance requires the existing portable STRATA target")
         endif()
@@ -4563,7 +4563,7 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
             "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-vulkan-captures" dedicated)
         set_tests_properties(macro_renderer_vulkan macro_renderer_materials_vulkan PROPERTIES
             LABELS "MACRO;GPU;Vulkan;Renderer3D;STRATA" SKIP_RETURN_CODE 77 TIMEOUT 600
-            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_VK_DEPTH_STORE=1;AIVERSE_VK_DEPS=wide;AIVERSE_BATCH_AUTO=0;AIVERSE_RENDER_SAFE=0")
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_VK_DEPTH_STORE=1;AIVERSE_VK_DEPS=wide;AIVERSE_BATCH_AUTO=0;AIVERSE_RENDER_SAFE=0")
     endif()
 endif()
 

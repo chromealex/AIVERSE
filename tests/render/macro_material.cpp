@@ -5,6 +5,7 @@
 #include "engine/render/MacroNormalBake.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
+#include "engine/render/MacroProjectedDetail.h"
 #include "engine/render/ModelMerge.h"
 #include <algorithm>
 #include <cassert>
@@ -53,7 +54,37 @@ static std::unique_ptr<Model> importMaterial(const std::string& material,std::ve
     },&warnings);
 }
 
+static void testProjectedDetail(){
+    MaterialProfile p;p.mode=MaterialMode::Granular;p.maxDetail=3;
+    p.tileMetresU=p.tileMetresV=.04f;p.maxDisplacementMetres=.00035f;
+    p.grain.cellMetres=.001f;p.grain.minDiameter=.00065f;p.grain.maxDiameter=.00095f;
+    p.grain.maxHeight=.00035f;p.appearance.strength=.8f;p.appearance.firstScaleMetres=.008f;
+    assert(validMaterialProfile(p));
+    const auto ortho=mat4::ortho(-.018f,.018f,-.018f,.018f,.01f,100.f,true);
+    const auto scale=[&](int size){return projectedDetailPixelsPerMetre(ortho,mat4::identity(),
+        {-.02f,-.02f,-1.f},{.02f,.02f,-1.f},size,size);};
+    assert(projectedDetailMask(p,scale(8),32,32)==0);
+    assert(projectedDetailMask(p,scale(16),32,32)==screenDetailColour);
+    assert(projectedDetailMask(p,scale(48),32,32)==(screenDetailColour|screenDetailHeight));
+    assert(projectedDetailMask(p,scale(96),32,32)==screenDetailAll);
+    assert(projectedDetailMask(p,scale(8),0,0)==screenDetailHeight);
+    assert(std::abs(scale(96)/scale(48)-2.)<1e-6);
+    const auto perspective=mat4::perspective(1.f,1.f,.01f,100.f,true);
+    const auto near=projectedDetailPixelsPerMetre(perspective,mat4::identity(),{-.01f,-.01f,-1.f},{.01f,.01f,-1.f},96,96);
+    const auto far=projectedDetailPixelsPerMetre(perspective,mat4::identity(),{-.01f,-.01f,-10.f},{.01f,.01f,-10.f},96,96);
+    assert(std::isfinite(near)&&std::isfinite(far)&&near>9.*far);
+    const auto eye=projectedDetailPixelsPerMetre(perspective,mat4::identity(),{-.01f,-.01f,-1.f},{.01f,.01f,1.f},96,96);
+    assert(!std::isfinite(eye)&&projectedDetailMask(p,eye,32,32)==screenDetailAll);
+    assert(!std::isfinite(projectedDetailPixelsPerMetre(ortho,mat4::identity(),{1,1,1},{0,0,0},96,96)));
+    p.maxDetail=2;assert(projectedDetailMask(p,scale(96),32,32)==(screenDetailColour|screenDetailHeight));
+    p.maxDetail=1;assert(projectedDetailMask(p,scale(96),32,32)==screenDetailColour);
+    p.mode=MaterialMode::Off;assert(projectedDetailMask(p,eye,32,32)==0);
+    assert(logicalScreenDetail(0)==0&&logicalScreenDetail(1)==1&&logicalScreenDetail(3)==2&&
+           logicalScreenDetail(2)==3&&logicalScreenDetail(4)==3);
+}
+
 int main(){
+    testProjectedDetail();
     NormalTileInput in;
     in.width=32;in.height=16;
     in.tileMetresU=.32f;in.tileMetresV=.16f;in.maxDisplacementMetres=.02f;

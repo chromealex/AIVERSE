@@ -541,3 +541,16 @@ macro_gpu_screen_vulkan. Require real D32 depth readback and exact native/local
 HDR/depth oracles. Do not substitute colour depth, quantized D16/D24, or treat a
 software Vulkan device as physical GPU evidence. Focused runner checks complete
 scene/material markers, includes strata_portable. Vulkan compile/run pending.
+
+
+### Stage 18B3a — screen-scale tier admission
+
+Full user-reported Metal focused acceptance e5f88fa2 PASS, Studio 4/4.
+Enable AIVERSE_MACRO_AUTO_DETAIL=1 or setMacroAutoDetail(true) per view only
+for authored metric charts. Screen projection and viewport choose possible
+colour/height/grain routes under maxDetail; actual derivative fades and
+resident/native resource guards remain authoritative. Union batch masks;
+replay the recorded native mode (never reselect from local crop).
+macroDetailDraws reports encoded logical model members, not pixel coverage.
+New regression requires one unchanged profile selecting all four logical
+tiers, retreat, cap and STRATA height replay. Native execution pending.

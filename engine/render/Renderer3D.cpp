@@ -633,6 +633,9 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
     macroTileDemandCollector_.clear(); // never carry another view's demands
+    const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
+    macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
+    macroDetailDraws_={};
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -686,7 +689,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
-    macroTileDemandCollector_.clear();
+    macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;

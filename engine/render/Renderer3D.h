@@ -1593,6 +1593,13 @@ public:
         bool unsupportedScene=false;
     };
     const MacroLocalTileStats& macroLocalTileStats()const noexcept{return macroLocalTileStats_;}
+    // Opt in after beginScene, before render, for authored world-metric
+    // charts. beginScene resets to AIVERSE_MACRO_AUTO_DETAIL=1 or false.
+    void setMacroAutoDetail(bool enabled) noexcept {macroAutoDetail_=enabled;}
+    bool macroAutoDetail()const noexcept{return macroAutoDetail_;}
+    // Actual encoded main-opaque MACRO-authored model members by logical
+    // Base/Macro1/2/3 tier; not visibility, pixel coverage or GPU completion.
+    const std::array<uint64_t,4>& macroDetailDraws()const noexcept{return macroDetailDraws_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
@@ -2045,7 +2052,8 @@ private:
     gfx::PipelineHandle modelPipeline(const ModelItem& it, int phase, bool instanced,
                                       bool gpuInstances = false, bool instancePalette = false,
                                       bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
-                                      bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1);
+                                      bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1,
+                                      uint8_t screenDetailMask=0xff);
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
@@ -2556,6 +2564,8 @@ private:
     macro::TileScratchPool macroTileScratch_;
     macro::ReplayViewScheduler macroReplayViewScheduler_;
     MacroLocalTileStats macroLocalTileStats_{};
+    bool macroAutoDetail_=false;
+    std::array<uint64_t,4> macroDetailDraws_{};
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
     // reflection and outline. All containers are cleared at beginScene(),

@@ -1616,3 +1616,26 @@ The focused runner includes strata_portable and strict scene/material evidence
 markers. Vulkan execution can still be software; report native device name,
 not physical hardware claims. Native compile/run, visual review and broader
 release gates remain pending.
+
+
+### Stage 18B3a — projected native logical detail admission
+
+User-reported revision-stamped full Metal focused acceptance PASS at e5f88fa272f1, source_identity PASS, Studio 4/4 (material schema 0.19 s, MACRO patch 1.02 s, PBR adapter 4.50 s, session 22.64 s; total 22.67 s). Evidence directory macro-e5f88fa272f1-20261201T112138Z-9_febee4. Raw JUnit and images not supplied; Vulkan not run.
+
+Opt in with AIVERSE_MACRO_AUTO_DETAIL=1 or Renderer3D::setMacroAutoDetail
+for the current view after beginScene. Existing authored cap remains a
+maximum. For calibrated world-metric charts, estimate an upper projected
+pixels/metre over the selected primitive bounds and actual viewport.
+Select colour, continuous height and granular work independently at their
+shader zero-contribution thresholds (2 px first colour band, 1 px chart
+pitch, 2 px max grain diameter). The actual fragment derivatives retain
+smooth fading and precision/physical checks. Base, colour, height and
+granular/composite report logical 0/1/2/3; a missing feature can skip a tier.
+Unknown bounds/eye crossings/GPU LOD/deformation preserve the authored
+admission. Mixed instance/MDI batches union possible routes rather than
+downgrading a near instance from the first far member. Local tile replay
+uses the exact recorded permutation with resource checks, not a cropped
+projection or per-member tier reselection; priority/rate use actual tier.
+CPU and native regression authored; automatic policy remains explicit
+opt-in pending hardware, visual/temporal review. No ECS or disk schema
+changes. No universal per-pixel tier histogram or measured speedup claim.

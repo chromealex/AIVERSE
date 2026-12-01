@@ -63,3 +63,7 @@ from software execution. Automatic distance-based logical tier switching
 is not established by authored cap fixtures. Visual review, full focused
 report on current revision, other platform checks and merge audit pending.
 release_ready=false; no main merge.
+
+## User-reported full Metal focused acceptance — PASS
+
+User-reported revision-stamped full Metal focused acceptance PASS at e5f88fa272f1, source_identity PASS, Studio 4/4 (material schema 0.19 s, MACRO patch 1.02 s, PBR adapter 4.50 s, session 22.64 s; total 22.67 s). Evidence directory macro-e5f88fa272f1-20261201T112138Z-9_febee4. Raw JUnit and images not supplied; Vulkan not run.

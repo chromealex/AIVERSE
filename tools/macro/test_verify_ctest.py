@@ -73,6 +73,8 @@ class EvidenceTests(unittest.TestCase):
     def test_materials_require_combined_replay(self):
         full = "\n".join([
             "[macro-materials] device: fixture",
+            "[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay",
+            *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
             *["[macro-materials] PASS combined Macro2 local changed=900"] * 2,
             *["[macro-materials] PASS combined Macro3 local changed=899"] * 2,
@@ -83,6 +85,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("combined Macro3", "missing Macro3"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("combined Macro3", "combined Macro2"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("PASS automatic tier 2", "PASS automatic tier 1"))], [name])["passed"])
 
     def test_duplicate_unexpected(self):
         row = ("macro_screen", "run", None, "")

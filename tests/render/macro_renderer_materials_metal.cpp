@@ -46,6 +46,7 @@ struct Capture {
     std::vector<uint8_t> depth;
     bool hdrReady=false,depthReady=false,displayReady=false;
     Renderer3D::MacroLocalTileStats stats{};
+    std::array<uint64_t,4> detailDraws{};
     bool ready()const{return hdrReady&&depthReady&&displayReady;}
     size_t pixels()const{return size_t(w)*h;}
     float depthAt(size_t p)const{
@@ -84,7 +85,7 @@ Camera cameraAt(float x,float y,float halfHeight){
 Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const Model& model,const std::vector<Material>* materials,const Camera& camera,
         int w,int h,uint64_t view,bool local,uint32_t expectedRate,const char* name,
-        const std::filesystem::path& folder){
+        const std::filesystem::path& folder,bool automaticDetail=false){
     Capture c;c.w=w;c.h=h;
     gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
     gfx::PassDesc output;output.colorTarget=dev.createTexture(td);
@@ -95,12 +96,13 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     prisma.setViewId(view);
     renderer.setPresentationTime(0.f);
     renderer.beginScene(camera,w,h);renderer.clearModelError();
+    renderer.setMacroAutoDetail(automaticDetail);
     ModelDraw draw;draw.model=&model;draw.materials=materials;draw.world=mat4::identity();
     renderer.drawModel(draw);
     if(local)require(renderer.enableMacroLocalTiles(oneTileBudget,1),"local replay opt-in");
     prisma.capture=&c;
     renderer.render(output,&prisma);
-    c.stats=renderer.macroLocalTileStats();
+    c.stats=renderer.macroLocalTileStats();c.detailDraws=renderer.macroDetailDraws();
     const auto& s=c.stats;
     const auto blockers=renderer.macroOpaqueReplayBlockers();
     const auto demand=renderer.macroTileDemandStats().uniqueTiles;
@@ -331,6 +333,42 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     compareLocal(resized,resizedLocal,"odd resize local",true);
     prisma.retireView(23);
     equalCapture(three,run(macro3,false,0,"recreated_view"),"retired view recreation matches reference");
+    // One unchanged material: actual projected scale selects Base/1/2/3.
+    // Keep the entire periodic chart covered while varying native resolution;
+    // the close case also changes camera zoom. A deliberately coarser first
+    // colour band creates a separate colour-only interval before relief.
+    auto automatic=macro3;automatic[0].macro.appearance.firstScaleMetres=.008f;
+    const auto wide=cameraAt(0,0,.018f);
+    const auto expectTier=[&](const Capture& capture,unsigned tier,unsigned members){
+        for(unsigned i=0;i<4;++i)require(capture.detailDraws[i]==(i==tier?members:0),"actual automatic logical tier draw inventory");
+    };
+    Capture autoMid;
+    for(unsigned tier=0;tier<4;++tier){
+        const int size=tier==0?8:tier==1?16:tier==2?48:96;
+        const auto camera=tier==3?cam:wide;
+        const auto stem=std::string("auto_tier")+std::to_string(tier);
+        auto explicitTier=automatic;
+        if(tier==0){explicitTier[0].macro={};explicitTier[0].macroDerivedHeightTex=-1;}
+        else explicitTier[0].macro.maxDetail=uint8_t(tier);
+        const auto native=captureView(dev,renderer,prisma,*model,&automatic,camera,size,size,37,false,0,
+            stem.c_str(),folder,true);
+        expectTier(native,tier,1);
+        equalCapture(native,captureView(dev,renderer,prisma,*model,&explicitTier,camera,size,size,37,false,0,
+            (stem+"_explicit").c_str(),folder),"automatic tier equals same explicit native material route");
+        if(tier>=2){
+            const auto local=captureView(dev,renderer,prisma,*model,&automatic,camera,size,size,37,true,tier==2?2:4,
+                (stem+"_local").c_str(),folder,true);
+            expectTier(local,tier,1);compareLocal(native,local,"automatic tier local",tier==3);
+        }
+        if(tier==2)autoMid=native;
+        std::printf("[macro-materials] PASS automatic tier %u native extent=%d\n",tier,size);
+    }
+    const auto retreat=captureView(dev,renderer,prisma,*model,&automatic,wide,16,16,37,false,0,
+        "auto_retreat",folder,true);
+    expectTier(retreat,1,1);
+    auto capped=automatic;capped[0].macro.maxDetail=1;
+    expectTier(captureView(dev,renderer,prisma,*model,&capped,cam,96,96,37,true,0,
+        "auto_authored_cap",folder,true),1,1);
     // Stage exact STRATA frontiers over the SAME uploaded source chart.
     // No new height texture, no file-cache ownership, no duplicate VB.
     model->materials=macro3;model->markMaterialChanged();
@@ -366,6 +404,12 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             fine?"combined_leaves_macro3_local":"combined_parent_macro3_local",folder);
         require(l3.stats.replayDrawsPerPass>=unsigned(fine?2:1),"actual combined replay frontier commands");
         compareLocal(c3,l3,"combined Macro3 local",true);
+        const auto mid=captureView(dev,renderer,prisma,*alias,&automatic,wide,48,48,38,false,0,
+            fine?"auto_leaves_macro2":"auto_parent_macro2",folder,true);
+        expectTier(mid,2,fine?2:1);equalCapture(autoMid,mid,"automatic height frontier native parity");
+        const auto midLocal=captureView(dev,renderer,prisma,*alias,&automatic,wide,48,48,38,true,2,
+            fine?"auto_leaves_macro2_local":"auto_parent_macro2_local",folder,true);
+        expectTier(midLocal,2,fine?2:1);compareLocal(mid,midLocal,"automatic STRATA height replay",false);
     }
     Model forged;forged.images=parent.images;
     require(!macro::residentHeightReliefTexture(dev,forged,macro3[0]).valid(),"arbitrary borrowed chart rejected");
@@ -383,6 +427,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(!portable.validFor(*model)&&!macro::residentHeightReliefTexture(dev,fresh,macro3[0]).valid()&&
         !portable.prepareModel(mat4::identity(),{pass},false,fresh,&error),"material revision revokes alias");
     portable.shutdown(dev);releaseModel(dev,*model);
+    std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");
     std::puts("[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation");
 }
