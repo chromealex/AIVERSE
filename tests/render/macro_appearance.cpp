@@ -4,6 +4,7 @@
 #include "engine/render/MacroAppearance.h"
 #include "engine/render/MacroAnalytic.h"
 #include "engine/render/MacroMicrofacet.h"
+#include "engine/render/MacroMicroOptics.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -80,8 +81,63 @@ static void testMicrofacets(){
     assert(evaluateAppearance(p,sample,colour)&&same(colour.baseLinear,sample.baseLinear));
 }
 
+static void testMicroOptics(){
+    const auto normal=dielectricInterface(1.f,1.5f,1.f);
+    assert(normal.valid&&!normal.totalInternalReflection&&std::abs(normal.reflectance-.04f)<1e-6f&&normal.transmittedCosine==1.f);
+    const auto ice=dielectricInterface(1.f,1.31f,1.f);
+    assert(ice.valid&&ice.reflectance<normal.reflectance&&ice.reflectance>.017f);
+    assert(dielectricInterface(1.5f,1.f,.5f).totalInternalReflection);
+    assert(dielectricInterface(1.5f,1.f,.5f).reflectance==1.f);
+    assert(dielectricInterface(1.f,1.f,0.f).reflectance==0.f);
+    assert(!dielectricInterface(.9f,1.5f,.5f).valid);
+    assert(!dielectricInterface(1.f,1.5f,std::numeric_limits<float>::quiet_NaN()).valid);
+    assert(std::abs(dielectricAbsorption(2.f,.5f)-std::exp(-1.f))<1e-6f);
+    assert(dielectricAbsorption(0.f,100.f)==1.f&&dielectricAbsorption(-1.f,1.f)==1.f);
+    for(float ior:{1.f,1.31f,1.5f,2.f,2.5f})for(unsigned i=0;i<=100;++i){
+        const float cosine=float(i)/100.f;
+        const auto f=dielectricInterface(1.f,ior,cosine);
+        assert(f.valid&&!f.totalInternalReflection&&f.reflectance>=0.f&&f.reflectance<=1.f);
+        if(cosine>0.f){
+            const auto back=dielectricInterface(ior,1.f,f.transmittedCosine);
+            assert(back.valid&&std::abs(f.reflectance-back.reflectance)<.001f);
+        }
+    }
+    MaterialProfile p;p.mode=MaterialMode::Normal;p.maxDetail=1;
+    p.appearance.dielectricIor=1.31f;p.appearance.diffuseCoupling=.65f;
+    assert(appearanceEnabled(p)&&microOpticsEnabled(p)&&!microfacetEnabled(p)&&p.appearance.strength==0.f);
+    AppearanceGpuParams packed{};
+    assert(packAppearanceGpu(p,0,packed)&&sizeof(packed)==48);
+    assert((packed.keys[2]&255u)==1u&&((packed.keys[2]>>8u)&255u)==microOpticsIorByte(1.31f)&&
+        ((packed.keys[2]>>16u)&255u)==microfacetStrengthByte(.65f)&&(packed.keys[2]>>24u)==0u);
+    assert(microOpticsIorByte(0.f)==0u&&microOpticsIorByte(1.f)==1u&&microOpticsIorByte(2.5f)==255u);
+    const auto field=evaluateMicroOpticsField(packed,{.0001f,.0002f},1e-8f);
+    assert(field.iorWeight==1.f&&std::abs(field.ior-1.31f)<.0031f&&std::abs(field.diffuseWeight-.65f)<.002f);
+    assert(std::abs(microOpticsF0(field)-dielectricF0(field.ior))<1e-7f);
+    for(unsigned i=0;i<=100;++i){
+        const float c=float(i)/100.f,f0=microOpticsF0(field);
+        const float schlick=f0+(1.f-f0)*std::pow(1.f-c,5.f);
+        assert(std::abs(microOpticsFresnel(schlick,field,c,0.f)-dielectricInterface(1.f,field.ior,c).reflectance)<1e-6f);
+        assert(microOpticsFresnel(.8f,field,c,1.f)==.8f);
+        const float diffuse=microOpticsDiffuse(field,c,1.f-c);
+        assert(diffuse>=0.f&&diffuse<=1.f);
+    }
+    const auto half=evaluateMicroOpticsField(packed,{0,0},.3125f*p.appearance.firstScaleMetres);
+    assert(std::abs(half.iorWeight-.5f)<1e-6f);
+    const auto far=evaluateMicroOpticsField(packed,{0,0},p.appearance.firstScaleMetres);
+    assert(far.iorWeight==0.f&&far.diffuseWeight==0.f&&microOpticsF0(far)==.04f&&microOpticsDiffuse(far,.2f,.4f)==1.f);
+    assert(microOpticsFresnel(.6f,far,.1f,0.f)==.6f);
+    const auto invalid=evaluateMicroOpticsField(packed,{std::numeric_limits<float>::infinity(),0},0.f);
+    assert(invalid.iorWeight==0.f&&invalid.diffuseWeight==0.f);
+    auto off=p;off.appearance.dielectricIor=off.appearance.diffuseCoupling=0.f;
+    assert(!appearanceEnabled(off)&&!packAppearanceGpu(off,0,packed));
+    AppearanceSample sample;sample.baseLinear={.4f,.5f,.6f};
+    AppearanceResult colour;
+    assert(evaluateAppearance(p,sample,colour)&&same(colour.baseLinear,sample.baseLinear));
+}
+
 int main(){
     testMicrofacets();
+    testMicroOptics();
     MaterialProfile profile;profile.mode=MaterialMode::Normal;
     profile.grain.seed=1234;
     AppearanceSample s;s.domainKey=99;s.baseLinear={.45f,.65f,.2f};

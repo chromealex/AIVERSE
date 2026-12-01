@@ -25,7 +25,7 @@ inline MicrofacetField evaluateMicrofacetField(const AppearanceGpuParams& p,floa
     MicrofacetField result;
     const auto finite=[](float x){return std::isfinite(x);};
     const uint32_t word=p.keys[1],strength=(word>>16u)&255u,aniso=(word>>24u)&255u;
-    if((strength|aniso)==0u||p.keys[2]==0u||!finite(metres.x)||!finite(metres.y)||
+    if((strength|aniso)==0u||(p.keys[2]&255u)==0u||!finite(metres.x)||!finite(metres.y)||
        !finite(footprint)||footprint<0.f||!finite(p.metric[2])||!(p.metric[2]>0.f))return result;
     footprint=std::max(footprint,std::max(std::abs(metres.x),std::abs(metres.y))*0.0000002384185791015625f);
     const float ratio=footprint/p.metric[2];

@@ -37,8 +37,17 @@ inline bool microfacetEnabled(const MaterialProfile& p) noexcept {
     return p.mode!=MaterialMode::Off&&validMaterialProfile(p)&&
         (microfacetStrengthByte(p.appearance.roughnessVariation)!=0u||microfacetStrengthByte(p.appearance.anisotropy)!=0u);
 }
+// Code 0 preserves the original PBR F0. Codes 1..255 quantize 1..2.5.
+inline uint32_t microOpticsIorByte(float ior) noexcept {
+    return std::isfinite(ior)&&ior>=1.f&&ior<=2.5f?
+        1u+uint32_t((ior-1.f)*(254.f/1.5f)+.5f):0u;
+}
+inline bool microOpticsEnabled(const MaterialProfile& p) noexcept {
+    return p.mode!=MaterialMode::Off&&validMaterialProfile(p)&&
+        (microOpticsIorByte(p.appearance.dielectricIor)!=0u||microfacetStrengthByte(p.appearance.diffuseCoupling)!=0u);
+}
 inline bool appearanceEnabled(const MaterialProfile& p) noexcept {
-    return (p.mode!=MaterialMode::Off&&p.appearance.strength>0&&validMaterialProfile(p))||microfacetEnabled(p);
+    return (p.mode!=MaterialMode::Off&&p.appearance.strength>0&&validMaterialProfile(p))||microfacetEnabled(p)||microOpticsEnabled(p);
 }
 
 // Slot U6 (MSL buffer(7)), in a distinct opt-in PBR fragment permutation.
@@ -46,7 +55,7 @@ inline bool appearanceEnabled(const MaterialProfile& p) noexcept {
 struct alignas(16) AppearanceGpuParams {
     float metric[4]{}; // metres/repeat U,V; first scale, minimum scale
     float detail[4]{}; // strength, chroma, persistence, full-band normalizer
-    uint32_t keys[4]{}; // seed, bands/pattern/roughness/anisotropy (each 8 bits), tier cap, analytic layout
+    uint32_t keys[4]{}; // seed, bands/pattern/roughness/anisotropy, tier/IOR/diffuse coupling/reserved, analytic layout
 };
 static_assert(sizeof(AppearanceGpuParams)==48&&alignof(AppearanceGpuParams)==16);
 
@@ -67,7 +76,8 @@ inline bool packAppearanceGpu(const MaterialProfile& profile,uint64_t domainKey,
     next.keys[0]=appearanceSeed(profile.grain.seed,domainKey);
     next.keys[1]=bands|(uint32_t(p.pattern)<<8u)|
         (microfacetStrengthByte(p.roughnessVariation)<<16u)|(microfacetStrengthByte(p.anisotropy)<<24u);
-    next.keys[2]=profile.maxDetail;
+    next.keys[2]=uint32_t(profile.maxDetail)|(microOpticsIorByte(p.dielectricIor)<<8u)|
+        (microfacetStrengthByte(p.diffuseCoupling)<<16u);
     out=next;return true;
 }
 

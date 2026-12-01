@@ -367,7 +367,7 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":1.1}})"),-1,appearance));
 
     // Presets expand to existing geometry/appearance routes, never PBR optics.
-    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Snowflakes);++i){
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::FrostedGlass);++i){
         auto kind=static_cast<MicrostructurePreset>(i);
         auto preset=microstructurePreset(kind);
         assert(validMaterialProfile(preset));
@@ -393,6 +393,18 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"roughnessVariation":-0.1}})"),-1,optical));
     assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","appearance":{"anisotropy":"0.5"}})"),optical));
     assert(optical.appearance.anisotropy==.7f);
+    MaterialProfile dielectric;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"maxDetail":1,"appearance":{"strength":0,"dielectricIor":1.31,"diffuseCoupling":0.65}})"),-1,dielectric));
+    assert(appearanceEnabled(dielectric)&&microOpticsEnabled(dielectric)&&!microfacetEnabled(dielectric));
+    assert(projectedDetailMask(dielectric,4./dielectric.appearance.firstScaleMetres,64,64)&screenDetailColour);
+    assert(!(projectedDetailMask(dielectric,1./dielectric.appearance.firstScaleMetres,64,64)&screenDetailColour));
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"frostedGlass","tileMetres":[1,1]})"),dielectric));
+    assert(dielectric.mode==MaterialMode::Normal&&dielectric.maxDetail==1&&dielectric.appearance.dielectricIor==1.5f);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"dielectricIor":0.9}})"),-1,dielectric));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"dielectricIor":2.6}})"),-1,dielectric));
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"diffuseCoupling":1.1}})"),-1,dielectric));
+    assert(!validateLibraryMacroProfile(Json::parse(R"({"version":1,"mode":"off","appearance":{"dielectricIor":"1.31"}})"),dielectric));
+    assert(dielectric.appearance.dielectricIor==1.5f);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"glass"})"),-1,glass)&&glass.mode==MaterialMode::Off);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"wood","mode":"off"})"),-1,glass)&&glass.mode==MaterialMode::Off);
@@ -445,6 +457,7 @@ int main(){
     assert(snow.appearance.chroma==0.f&&snow.grain.microShadowStrength<sand.grain.microShadowStrength);
     assert(packedSnow.mode==MaterialMode::Normal&&packedSnow.maxDetail==2&&!analyticSurfaceEnabled(packedSnow));
     assert(ice.mode==MaterialMode::Off&&frost.grain.layoutVersion==8);
+    assert(snow.appearance.dielectricIor==1.31f&&frost.appearance.dielectricIor==1.31f&&packedSnow.appearance.diffuseCoupling>0.f);
     MaterialProfile crystals,flakes;
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"iceCrystals","tileMetres":[0.1,0.1]})"),-1,crystals));
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[0.1,0.1]})"),-1,flakes));

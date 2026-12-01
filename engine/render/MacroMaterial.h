@@ -86,7 +86,8 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
            !field("minScaleMetres",p.appearance.minScaleMetres)||
            !field("persistence",p.appearance.persistence)||
            !field("grainMix",p.appearance.grainMix)||!field("grainTint",p.appearance.grainTint)||
-           !field("roughnessVariation",p.appearance.roughnessVariation)||!field("anisotropy",p.appearance.anisotropy))
+           !field("roughnessVariation",p.appearance.roughnessVariation)||!field("anisotropy",p.appearance.anisotropy)||
+           !field("dielectricIor",p.appearance.dielectricIor)||!field("diffuseCoupling",p.appearance.diffuseCoupling))
             return fail("invalid MACRO appearance parameters");
         if(a.has("maxOctaves")){
             const auto& level=a["maxOctaves"];

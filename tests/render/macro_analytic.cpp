@@ -694,6 +694,7 @@ int main(){
     assert(msl.find("macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,")!=std::string::npos);
     for(const auto* source:{&fs,&msl}){
         assert(source->find("macroMicrofacetField(macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
+        assert(source->find("macroOpticsField(macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
         assert(source->find("macroMicrofacetDirect(D,vis,rough,macroFacet.y")!=std::string::npos);
         assert(source->find("macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,")!=std::string::npos);
     }

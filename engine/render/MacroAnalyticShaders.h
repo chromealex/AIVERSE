@@ -1190,7 +1190,11 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
     // Preserve the base chart derivatives, widened by the analytical hit
     // footprint, for every existing PBR material lookup. Atomic injection:
     // if the renderer changes an anchor, keep the original fallback route.
-    if(!replaceAppearanceAnchor(g,"macroMicrofacetField(macroHit.uv,macroFacetUvDx,macroFacetUvDy,",
+    if(!replaceAppearanceAnchor(g,"macroOpticsField(macroHit.uv,macroFacetUvDx,macroFacetUvDy,",
+           "macroOpticsField(macroHit.uv,macroMapDx,macroMapDy,")||
+       !replaceAppearanceAnchor(m,"macroOpticsField(macroHit.uv,macroFacetUvDx,macroFacetUvDy,",
+           "macroOpticsField(macroHit.uv,macroMapDx,macroMapDy,")||
+       !replaceAppearanceAnchor(g,"macroMicrofacetField(macroHit.uv,macroFacetUvDx,macroFacetUvDy,",
            "macroMicrofacetField(macroHit.uv,macroMapDx,macroMapDy,")||
        !replaceAppearanceAnchor(m,"macroMicrofacetField(macroHit.uv,macroFacetUvDx,macroFacetUvDy,",
            "macroMicrofacetField(macroHit.uv,macroMapDx,macroMapDy,")||

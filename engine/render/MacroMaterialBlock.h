@@ -110,6 +110,8 @@ struct AppearanceProfile {
     AppearancePattern pattern=AppearancePattern::Isotropic;
     float roughnessVariation=0.f; // signed coherent micro-roughness contrast, 0..1
     float anisotropy=0.f; // tangent-directed direct-sun microfacet lobe, 0..1
+    float dielectricIor=0.f; // 0 legacy; [1,2.5] resolved dielectric interface
+    float diffuseCoupling=0.f; // bounded incident/exit Fresnel attenuation of direct diffuse, 0..1
     bool operator==(const AppearanceProfile&) const = default;
 };
 
@@ -118,6 +120,8 @@ inline bool validAppearanceProfile(const AppearanceProfile& p) noexcept {
     return uint8_t(p.pattern)<=uint8_t(AppearancePattern::BrushedV)&&
         unit(p.strength)&&unit(p.chroma)&&unit(p.persistence)&&
         unit(p.grainMix)&&unit(p.grainTint)&&unit(p.roughnessVariation)&&unit(p.anisotropy)&&
+        unit(p.diffuseCoupling)&&std::isfinite(p.dielectricIor)&&
+        (p.dielectricIor==0.f||(p.dielectricIor>=1.f&&p.dielectricIor<=2.5f))&&
         std::isfinite(p.firstScaleMetres)&&std::isfinite(p.minScaleMetres)&&
         p.minScaleMetres>=1e-12f&&p.firstScaleMetres>=p.minScaleMetres&&
         p.firstScaleMetres<=1e3f&&p.maxOctaves>=1&&p.maxOctaves<=24;
@@ -139,7 +143,7 @@ struct MaterialProfile {
 // Authoring defaults, not automatic classification or measured material
 // constants. Preserve the existing geometry and PBR owners; presets only
 // choose a MACRO route and metric detail parameters. All are editable.
-enum class MicrostructurePreset : uint8_t { Sand,Stone,Wood,BrushedMetal,PolishedMetal,Glass,Concrete,Fabric,Rust,PorousStone,PorousConcrete,Leather,Snow,PackedSnow,Frost,Ice,IceCrystals,Snowflakes };
+enum class MicrostructurePreset : uint8_t { Sand,Stone,Wood,BrushedMetal,PolishedMetal,Glass,Concrete,Fabric,Rust,PorousStone,PorousConcrete,Leather,Snow,PackedSnow,Frost,Ice,IceCrystals,Snowflakes,FrostedGlass };
 constexpr std::string_view microstructurePresetName(MicrostructurePreset p) noexcept {
     switch(p){
         case MicrostructurePreset::Sand:return "sand";
@@ -160,11 +164,12 @@ constexpr std::string_view microstructurePresetName(MicrostructurePreset p) noex
         case MicrostructurePreset::Ice:return "ice";
         case MicrostructurePreset::IceCrystals:return "iceCrystals";
         case MicrostructurePreset::Snowflakes:return "snowflakes";
+        case MicrostructurePreset::FrostedGlass:return "frostedGlass";
     }
     return "invalid";
 }
 constexpr bool parseMicrostructurePreset(std::string_view name,MicrostructurePreset& out) noexcept {
-    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Snowflakes);++i){
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::FrostedGlass);++i){
         const auto p=static_cast<MicrostructurePreset>(i);
         if(microstructurePresetName(p)==name){out=p;return true;}
     }
@@ -230,30 +235,40 @@ inline MaterialProfile microstructurePreset(MicrostructurePreset preset) noexcep
             a.strength=.23f;a.chroma=.08f;a.firstScaleMetres=.0007f;a.grainMix=.2f;break;
         case MicrostructurePreset::Snow:
             // Loose ice-grain aggregate proxy, not resolved dendrites
-            // or multiple scattering. The author still owns snow PBR/SSS.
+            // or multiple scattering. PBR still owns base optical values.
             p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0008f;
             g.cellMetres=.00065f;g.minDiameter=.00018f;g.maxDiameter=.00061f;g.maxHeight=.00025f;
             g.minAspect=.45f;g.layoutVersion=4;g.microShadowStrength=.18f;p.density=.82f;
-            a.strength=.17f;a.chroma=0.f;a.firstScaleMetres=.0012f;a.grainTint=.3f;break;
+            a.strength=.17f;a.chroma=0.f;a.firstScaleMetres=.0012f;a.grainTint=.3f;
+            a.dielectricIor=1.31f;a.diffuseCoupling=.35f;a.roughnessVariation=.18f;break;
         case MicrostructurePreset::PackedSnow:
             p.mode=MaterialMode::Normal;p.maxDetail=2;p.maxDisplacementMetres=.0003f;
-            a.strength=.10f;a.chroma=0.f;a.firstScaleMetres=.0006f;break;
+            a.strength=.10f;a.chroma=0.f;a.firstScaleMetres=.0006f;
+            a.dielectricIor=1.31f;a.diffuseCoupling=.45f;break;
         case MicrostructurePreset::Frost:
             p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.00018f;
             g.cellMetres=.00024f;g.minDiameter=.00008f;g.maxDiameter=.00022f;g.maxHeight=.000075f;
             g.minAspect=1.f;g.layoutVersion=8;g.microShadowStrength=.12f;p.density=.65f;
-            a.strength=.10f;a.chroma=0.f;a.firstScaleMetres=.00035f;break;
+            a.strength=.10f;a.chroma=0.f;a.firstScaleMetres=.00035f;
+            a.dielectricIor=1.31f;a.diffuseCoupling=.45f;break;
         case MicrostructurePreset::IceCrystals:
             p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0006f;
             g.cellMetres=.0012f;g.minDiameter=.0006f;g.maxDiameter=.0011f;g.maxHeight=.00042f;
             g.minAspect=1.f;g.layoutVersion=8;g.microShadowStrength=.15f;p.density=.78f;
-            a.strength=.09f;a.chroma=0.f;a.firstScaleMetres=.0012f;break;
+            a.strength=.09f;a.chroma=0.f;a.firstScaleMetres=.0012f;
+            a.dielectricIor=1.31f;a.diffuseCoupling=.65f;break;
         case MicrostructurePreset::Snowflakes:
             // Individual settled flakes; snow aggregate remains a different preset.
             p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0002f;
             g.cellMetres=.0024f;g.minDiameter=.0014f;g.maxDiameter=.00225f;g.maxHeight=.000075f;
             g.minAspect=1.f;g.layoutVersion=9;g.microShadowStrength=.12f;p.density=.75f;
-            a.strength=.10f;a.chroma=0.f;a.firstScaleMetres=.0018f;a.grainMix=.25f;break;
+            a.strength=.10f;a.chroma=0.f;a.firstScaleMetres=.0018f;a.grainMix=.25f;
+            a.dielectricIor=1.31f;a.diffuseCoupling=.55f;break;
+        case MicrostructurePreset::FrostedGlass:
+            // Explicit opaque frosted-surface approximation, NOT transmission.
+            p.mode=MaterialMode::Normal;p.maxDetail=1;p.maxDisplacementMetres=.00001f;
+            a.chroma=0.f;a.firstScaleMetres=.00012f;a.roughnessVariation=.28f;
+            a.dielectricIor=1.50f;a.diffuseCoupling=.6f;break;
     }
     return p;
 }

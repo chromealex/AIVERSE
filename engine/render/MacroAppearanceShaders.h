@@ -29,7 +29,7 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
         !macroFinite2(du) || !macroFinite2(dv) ||
         min(base.x,min(base.y,base.z)) < 0.0 ||
         max(base.x,max(base.y,base.z)) > 1.0 ||
-        detail.x <= 0.0 || detail.w <= 0.0 || keys.y == 0u || keys.z == 0u) return base;
+        detail.x <= 0.0 || detail.w <= 0.0 || keys.y == 0u || (keys.z&255u) == 0u) return base;
     vec2 p = uv * metric.xy;
     // Derivatives of the unwrapped material coordinates, not gl_FragCoord.
     // A conservative precision floor prevents fake sub-ULP detail at large
@@ -68,11 +68,57 @@ vec3 macroRefineAlbedo(vec3 base, vec2 uv, vec2 du, vec2 dv,
     return base + min(base,vec3(1.0)-base)*delta;
 }
 
+// Resolved dielectric micro-optics; no background sampling or extra light.
+vec3 macroOpticsField(vec2 uv,vec2 du,vec2 dv,vec4 metric,uvec4 keys){
+    uint iorCode=(keys.z>>8u)&255u,coupling=(keys.z>>16u)&255u;
+    vec3 field=vec3(1.5,0.0,0.0);
+    if((iorCode|coupling)==0u||(keys.z&255u)==0u||!macroFinite2(uv)||
+       !macroFinite2(du)||!macroFinite2(dv)||!(metric.z>0.0))return field;
+    vec2 p=uv*metric.xy;
+    float fp=max(max(length(du*metric.xy),length(dv*metric.xy)),
+        max(abs(p.x),abs(p.y))*0.0000002384185791015625);
+    float ratio=fp/metric.z;
+    if(!(!isnan(ratio)&&!isinf(ratio))||ratio>=0.5)return field;
+    float fade=1.0-smoothstep(0.125,0.5,ratio);
+    if(iorCode!=0u){field.x=1.0+float(iorCode-1u)*(1.5/254.0);field.y=fade;}
+    field.z=float(coupling)*(1.0/255.0)*fade;
+    return field;
+}
+float macroDielectricF0(float ior){
+    float r=(ior-1.0)/(ior+1.0);
+    return r*r;
+}
+float macroDielectricFresnel(float ior,float cosine){
+    if(ior==1.0)return 0.0;
+    float ci=clamp(cosine,0.0,1.0);
+    if(ci<=0.0)return 1.0;
+    float ct=sqrt(max(0.0,1.0-(1.0-ci*ci)/(ior*ior)));
+    float rs=(ci-ior*ct)/(ci+ior*ct),rp=(ior*ci-ct)/(ior*ci+ct);
+    return clamp(0.5*(rs*rs+rp*rp),0.0,1.0);
+}
+float macroOpticsF0(vec3 optics){
+    if(!(optics.y>0.0))return 0.04;
+    return mix(0.04,macroDielectricF0(optics.x),optics.y);
+}
+vec3 macroOpticsFresnel(vec3 original,vec3 optics,float cosine,float metallic){
+    float weight=optics.y*(1.0-metallic);
+    if(!(weight>0.0))return original;
+    float c=clamp(cosine,0.0,1.0),f0=macroDielectricF0(optics.x);
+    float schlick=f0+(1.0-f0)*pow(1.0-c,5.0);
+    return clamp(original+vec3(weight*(macroDielectricFresnel(optics.x,c)-schlick)),vec3(0.0),vec3(1.0));
+}
+float macroOpticsDiffuse(vec3 optics,float ndl,float ndv){
+    if(!(optics.z>0.0))return 1.0;
+    float ior=mix(1.5,optics.x,optics.y);
+    float transmission=(1.0-macroDielectricFresnel(ior,ndl))*(1.0-macroDielectricFresnel(ior,ndv));
+    return mix(1.0,transmission,optics.z);
+}
+
  // Optical detail is independent of albedo. Both optical bytes are zero for
  // every old material; a uniform early-out skips the noise in that case.
 vec2 macroMicrofacetField(vec2 uv,vec2 du,vec2 dv,vec4 metric,uvec4 keys){
     uint strength=(keys.y>>16u)&255u,aniso=(keys.y>>24u)&255u;
-    if((strength|aniso)==0u||keys.z==0u||!macroFinite2(uv)||!macroFinite2(du)||
+    if((strength|aniso)==0u||(keys.z&255u)==0u||!macroFinite2(uv)||!macroFinite2(du)||
        !macroFinite2(dv)||!(metric.z>0.0))return vec2(0.0);
     vec2 p=uv*metric.xy;
     float fp=max(max(length(du*metric.xy),length(dv*metric.xy)),
@@ -159,7 +205,7 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
         !macroFinite2(du) || !macroFinite2(dv) ||
         min(base.x,min(base.y,base.z)) < 0.0f ||
         max(base.x,max(base.y,base.z)) > 1.0f ||
-        detail.x <= 0.0f || detail.w <= 0.0f || keys.y == 0u || keys.z == 0u) return base;
+        detail.x <= 0.0f || detail.w <= 0.0f || keys.y == 0u || (keys.z&255u) == 0u) return base;
     float2 p = uv * metric.xy;
     // Derivatives of the unwrapped material coordinates, not gl_FragCoord.
     // A conservative precision floor prevents fake sub-ULP detail at large
@@ -198,11 +244,57 @@ float3 macroRefineAlbedo(float3 base, float2 uv, float2 du, float2 dv,
     return base + min(base,float3(1.0f)-base)*delta;
 }
 
+// Resolved dielectric micro-optics; no background sampling or extra light.
+float3 macroOpticsField(float2 uv,float2 du,float2 dv,float4 metric,uint4 keys){
+    uint iorCode=(keys.z>>8u)&255u,coupling=(keys.z>>16u)&255u;
+    float3 field=float3(1.5f,0.0f,0.0f);
+    if((iorCode|coupling)==0u||(keys.z&255u)==0u||!macroFinite2(uv)||
+       !macroFinite2(du)||!macroFinite2(dv)||!(metric.z>0.0f))return field;
+    float2 p=uv*metric.xy;
+    float fp=max(max(length(du*metric.xy),length(dv*metric.xy)),
+        max(abs(p.x),abs(p.y))*0.0000002384185791015625f);
+    float ratio=fp/metric.z;
+    if(!isfinite(ratio)||ratio>=0.5f)return field;
+    float fade=1.0f-smoothstep(0.125f,0.5f,ratio);
+    if(iorCode!=0u){field.x=1.0f+float(iorCode-1u)*(1.5f/254.0f);field.y=fade;}
+    field.z=float(coupling)*(1.0f/255.0f)*fade;
+    return field;
+}
+float macroDielectricF0(float ior){
+    float r=(ior-1.0f)/(ior+1.0f);
+    return r*r;
+}
+float macroDielectricFresnel(float ior,float cosine){
+    if(ior==1.0f)return 0.0f;
+    float ci=clamp(cosine,0.0f,1.0f);
+    if(ci<=0.0f)return 1.0f;
+    float ct=sqrt(max(0.0f,1.0f-(1.0f-ci*ci)/(ior*ior)));
+    float rs=(ci-ior*ct)/(ci+ior*ct),rp=(ior*ci-ct)/(ior*ci+ct);
+    return clamp(0.5f*(rs*rs+rp*rp),0.0f,1.0f);
+}
+float macroOpticsF0(float3 optics){
+    if(!(optics.y>0.0f))return 0.04f;
+    return mix(0.04f,macroDielectricF0(optics.x),optics.y);
+}
+float3 macroOpticsFresnel(float3 original,float3 optics,float cosine,float metallic){
+    float weight=optics.y*(1.0f-metallic);
+    if(!(weight>0.0f))return original;
+    float c=clamp(cosine,0.0f,1.0f),f0=macroDielectricF0(optics.x);
+    float schlick=f0+(1.0f-f0)*pow(1.0f-c,5.0f);
+    return clamp(original+float3(weight*(macroDielectricFresnel(optics.x,c)-schlick)),float3(0.0f),float3(1.0f));
+}
+float macroOpticsDiffuse(float3 optics,float ndl,float ndv){
+    if(!(optics.z>0.0f))return 1.0f;
+    float ior=mix(1.5f,optics.x,optics.y);
+    float transmission=(1.0f-macroDielectricFresnel(ior,ndl))*(1.0f-macroDielectricFresnel(ior,ndv));
+    return mix(1.0f,transmission,optics.z);
+}
+
  // Optical detail is independent of albedo. Both optical bytes are zero for
  // every old material; a uniform early-out skips the noise in that case.
 float2 macroMicrofacetField(float2 uv,float2 du,float2 dv,float4 metric,uint4 keys){
     uint strength=(keys.y>>16u)&255u,aniso=(keys.y>>24u)&255u;
-    if((strength|aniso)==0u||keys.z==0u||!macroFinite2(uv)||!macroFinite2(du)||
+    if((strength|aniso)==0u||(keys.z&255u)==0u||!macroFinite2(uv)||!macroFinite2(du)||
        !macroFinite2(dv)||!(metric.z>0.0f))return float2(0.0f);
     float2 p=uv*metric.xy;
     float fp=max(max(length(du*metric.xy),length(dv*metric.xy)),
@@ -296,15 +388,29 @@ inline bool injectAppearanceShaders(std::string& fs,std::string& msl) {
     if(!replaceAppearanceAnchor(g,"    vec2 opticalUv = v_uv;",
            "    vec2 macroFacetUvDx=dFdx(v_uv),macroFacetUvDy=dFdy(v_uv);\n    vec3 macroFacetPosDx=dFdx(v_wpos),macroFacetPosDy=dFdy(v_wpos);\n    vec2 opticalUv = v_uv;")||
        !replaceAppearanceAnchor(g,"    rough = clamp(rough, 0.045, 1.0);",
-           "    rough = clamp(rough, 0.045, 1.0);\n    vec2 macroFacet=macroMicrofacetField(v_uv,macroFacetUvDx,macroFacetUvDy,macro_metric,macro_keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);")||
+           "    rough = clamp(rough, 0.045, 1.0);\n    vec2 macroFacet=macroMicrofacetField(v_uv,macroFacetUvDx,macroFacetUvDy,macro_metric,macro_keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);\n    vec3 macroOptics=macroOpticsField(v_uv,macroFacetUvDx,macroFacetUvDy,macro_metric,macro_keys);")||
        !replaceAppearanceAnchor(g,"    vec3 spec = D * vis * F * ndl * 3.14159265;",
            "    vec3 spec = D * vis * F * ndl * 3.14159265;\n    if(macroFacet.y>0.0)\n        spec=macroMicrofacetDirect(D,vis,rough,macroFacet.y,n,H,L,V,\n            macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,macro_keys)*F*ndl*3.14159265;")||
        !replaceAppearanceAnchor(m,"    float2 opticalUv = in.uv;",
            "    float2 macroFacetUvDx=dfdx(in.uv),macroFacetUvDy=dfdy(in.uv);\n    float3 macroFacetPosDx=dfdx(in.wpos),macroFacetPosDy=dfdy(in.wpos);\n    float2 opticalUv = in.uv;")||
        !replaceAppearanceAnchor(m,"    rough = clamp(rough, 0.045, 1.0);",
-           "    rough = clamp(rough, 0.045, 1.0);\n    float2 macroFacet=macroMicrofacetField(in.uv,macroFacetUvDx,macroFacetUvDy,macroAppearance.metric,macroAppearance.keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);")||
+           "    rough = clamp(rough, 0.045, 1.0);\n    float2 macroFacet=macroMicrofacetField(in.uv,macroFacetUvDx,macroFacetUvDy,macroAppearance.metric,macroAppearance.keys);\n    rough=macroRefineRoughness(rough,macroFacet.x);\n    float3 macroOptics=macroOpticsField(in.uv,macroFacetUvDx,macroFacetUvDy,macroAppearance.metric,macroAppearance.keys);")||
        !replaceAppearanceAnchor(m,"    float3 spec = D * vis * F * ndl * 3.14159265;",
            "    float3 spec = D * vis * F * ndl * 3.14159265;\n    if(macroFacet.y>0.0f)\n        spec=macroMicrofacetDirect(D,vis,rough,macroFacet.y,n,H,L,V,\n            macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,macroAppearance.keys)*F*ndl*3.14159265f;"))return false;
+    // The existing metal workflow, shadowing and direct diffuse remain
+    // authoritative. No independent scattering lobe or scene-color read.
+    if(!replaceAppearanceAnchor(g,"    vec3 F0 = mix(vec3(0.04), base.rgb, metallic);",
+           "    vec3 F0 = mix(vec3(macroOpticsF0(macroOptics)), base.rgb, metallic);")||
+       !replaceAppearanceAnchor(m,"    float3 F0 = mix(float3(0.04), base.rgb, metallic);",
+           "    float3 F0 = mix(float3(macroOpticsF0(macroOptics)), base.rgb, metallic);")||
+       !replaceAppearanceAnchor(g,"    vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);",
+           "    vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);\n    F=macroOpticsFresnel(F,macroOptics,max(dot(L,H),0.0),metallic);")||
+       !replaceAppearanceAnchor(m,"    float3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);",
+           "    float3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);\n    F=macroOpticsFresnel(F,macroOptics,max(dot(L,H),0.0f),metallic);")||
+       !replaceAppearanceAnchor(g,"    vec3 direct = sun * ndl * sh;",
+           "    vec3 direct = sun * ndl * sh;\n    if(thin==0.0&&m_uv1.z<=0.0&&macroOptics.z>0.0)direct*=macroOpticsDiffuse(macroOptics,ndl,ndv);")||
+       !replaceAppearanceAnchor(m,"    float3 direct = sun * ndl * sh;",
+           "    float3 direct = sun * ndl * sh;\n    if(thin==0.0f&&m.uv1.z<=0.0f&&macroOptics.z>0.0f)direct*=macroOpticsDiffuse(macroOptics,ndl,ndv);"))return false;
     fs.swap(g);msl.swap(m);return true;
 }
 

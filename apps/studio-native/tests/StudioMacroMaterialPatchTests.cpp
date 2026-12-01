@@ -61,6 +61,13 @@ int main(){
     rejects(optical,R"({"appearance.anisotropy":1.1})");
     rejects(optical,R"({"appearance.roughnessVariation":-0.01})");
     rejects(optical,R"({"appearance.anisotropy":"0.5"})");
+    const auto dielectric=edit(optical,R"({"appearance.dielectricIor":1.31,"appearance.diffuseCoupling":0.65})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(dielectric,profile,&error)&&
+        profile.appearance.dielectricIor==1.31f&&profile.appearance.diffuseCoupling==.65f);
+    rejects(dielectric,R"({"appearance.dielectricIor":0.9})");
+    rejects(dielectric,R"({"appearance.dielectricIor":2.6})");
+    rejects(dielectric,R"({"appearance.diffuseCoupling":1.1})");
+    rejects(dielectric,R"({"appearance.dielectricIor":"1.31"})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");
     const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");

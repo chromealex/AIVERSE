@@ -613,6 +613,38 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         equalCapture(noSunU,noSunV,"direct-only anisotropic lobe does not alter ambient or local lights");
         renderer.lighting=priorLighting;
     }
+    // Dielectric-only microstructure: IOR and diffuse coupling are isolated
+    // from geometry, normal perturbation, albedo and metallic factors.
+    {
+        const auto priorLighting=renderer.lighting;
+        renderer.lighting.sunDir=normalize(float3{.60f,.05f,.80f});
+        renderer.lighting.sunIntensity=1.1f;
+        auto ice=macro1;auto& m=ice[0];
+        m.baseColor={.72f,.72f,.72f,1.f};m.metallic=0.f;m.roughness=.45f;m.normalScale=0.f;
+        m.macro.appearance={};m.macro.appearance.firstScaleMetres=.0008f;
+        m.macro.appearance.dielectricIor=1.31f;
+        auto glass=ice;glass[0].macro.appearance.dielectricIor=1.8f;
+        auto coupled=ice;coupled[0].macro.appearance.diffuseCoupling=.9f;
+        const auto a=run(ice,false,0,"microoptics_ice");
+        const auto b=run(glass,false,0,"microoptics_dielectric_high_ior");
+        const auto c=run(coupled,false,0,"microoptics_coupled");
+        require(a.detailDraws[1]&&b.detailDraws[1]&&c.detailDraws[1],"actual dielectric-only appearance route");
+        require(a.depth==b.depth&&a.depth==c.depth,"dielectric optics preserve native D32");
+        require(changedHdr(a,b)>100&&changedHdr(a,c)>100,"actual IOR and diffuse coupling change HDR");
+        equalCapture(a,run(ice,false,0,"microoptics_ice_repeat"),"deterministic dielectric repeat");
+        renderer.lighting.sunIntensity=0.f;
+        const auto noSun=run(ice,false,0,"microoptics_no_sun");
+        equalCapture(noSun,run(coupled,false,0,"microoptics_coupled_no_sun"),"coupling does not create ambient or emissive light");
+        renderer.lighting.sunIntensity=1.1f;
+        auto metalA=ice;metalA[0].metallic=1.f;
+        auto metalB=coupled;metalB[0].metallic=1.f;metalB[0].macro.appearance.dielectricIor=1.8f;
+        // The fixture uses no metallic texture, so the authored factor is
+        // the actual full-metal workflow in both renders.
+        metalA[0].mrTex=metalB[0].mrTex=-1;
+        equalCapture(run(metalA,false,0,"microoptics_metal_a"),run(metalB,false,0,"microoptics_metal_b"),
+            "fully metallic material is unaffected by dielectric optics");
+        renderer.lighting=priorLighting;
+    }
     const auto two=run(normal2,false,0,"tier2_derived_native");
     const auto twoLocal=run(normal2,true,2,"tier2_derived_local");
     nearerDepth(one,two,"Macro2 derived vs Macro1");
@@ -627,6 +659,15 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(microfacetCompositeNative.depth==three.depth&&changedHdr(three,microfacetCompositeNative)>32,
         "optical roughness on analytical geometry preserves existing depth");
     compareLocal(microfacetCompositeNative,run(microfacetComposite,true,4,"microfacet_composite_local"),"microfacet composite local",true);
+    auto dielectricComposite=macro3;dielectricComposite[0].metallic=0.f;
+    auto dielectricReference=dielectricComposite;
+    dielectricComposite[0].macro.appearance.dielectricIor=1.31f;
+    dielectricComposite[0].macro.appearance.diffuseCoupling=.8f;
+    const auto dielectricBase=run(dielectricReference,false,0,"microoptics_composite_reference");
+    const auto dielectricNative=run(dielectricComposite,false,0,"microoptics_composite_native");
+    require(dielectricNative.depth==dielectricBase.depth&&changedHdr(dielectricBase,dielectricNative)>32,
+        "dielectric optics on analytical geometry preserve D32");
+    compareLocal(dielectricNative,run(dielectricComposite,true,4,"microoptics_composite_local"),"dielectric composite local",true);
     equalCapture(one,run(macro1,true,0,"tier1_return"),"tier downgrade restores exact colour and depth");
     equalCapture(three,run(macro3,false,0,"tier3_return"),"tier promotion restores exact native result");
     equalCapture(run(noChart,false,0,"no_chart_reference"),run(stale,true,0,"stale_chart_fallback"),
@@ -1955,6 +1996,9 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto opticalAlias=captureView(dev,renderer,prisma,*alias,&microfacetComposite,cam,96,96,17,false,0,
             fine?"microfacet_leaves":"microfacet_parent",folder);
         equalCapture(microfacetCompositeNative,opticalAlias,"optical microstructure native frontier parity");
+        const auto dielectricAlias=captureView(dev,renderer,prisma,*alias,&dielectricComposite,cam,96,96,17,false,0,
+            fine?"microoptics_leaves":"microoptics_parent",folder);
+        equalCapture(dielectricNative,dielectricAlias,"dielectric microstructure native frontier parity");
         const auto variedAlias=captureView(dev,renderer,prisma,*alias,&varied,cam,96,96,17,false,0,
             fine?"layout2_leaves":"layout2_parent",folder);
         equalCapture(variedNative,variedAlias,"varied layout native frontier parity");
@@ -2031,6 +2075,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     std::puts("[macro-materials] PASS snow granular aggregate native depth and deterministic repeat");
     std::puts("[macro-materials] PASS hex crystal snowflake gaps standalone anchored repeat local and STRATA parity");
     std::puts("[macro-materials] PASS optical microfacet anisotropic U V roughness direct sun depth and STRATA parity");
+    std::puts("[macro-materials] PASS dielectric microoptics IOR coupling metal isolation depth and STRATA parity");
     std::puts("[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");
