@@ -36,6 +36,9 @@ struct TerrainPatch {
     bool clippedSurface=false;
     uint64_t surfaceEpoch=0;
     std::vector<RectCm> surfaceHoles; // conservative X/Z nav exclusion bounds
+    // Optional optical snow depth at the SAME physical height vertices.
+    // Empty for every legacy/non-snow patch. Not serialized soil state.
+    std::vector<uint16_t> snowDepthCm;
 };
 
 inline TerrainPatch bakeEarthworksTerrainPatch(
@@ -104,6 +107,10 @@ inline TerrainPatch bakeEarthworksTerrainPatch(
 
 inline bool validTerrainPatchTopology(const TerrainPatch& patch) {
     if(patch.resolution<2||patch.resolution>129)return false;
+    if(!patch.snowDepthCm.empty()&&
+       (!patch.surfaceEpoch||patch.clippedSurface||patch.presentationOnly||
+        patch.snowDepthCm.size()!=size_t(patch.resolution)*patch.resolution||
+        std::any_of(patch.snowDepthCm.begin(),patch.snowDepthCm.end(),[](auto d){return d>20000;})))return false;
     if(patch.clippedSurface)return patch.surfaceEpoch&&!patch.presentationOnly&&
         !patch.surfaceHoles.empty()&&patch.collision.size()<=65534;
     return patch.surfaceHoles.empty()&&patch.collision.size()==size_t(patch.resolution-1)*size_t(patch.resolution-1)*2;
@@ -115,7 +122,7 @@ inline bool validTerrainPatchTopology(const TerrainPatch& patch) {
 // patch has a different topology owner and cannot enter this path.
 template<class Offset>
 inline TerrainPatch composeTerrainHeightOverlay(TerrainPatch patch,uint64_t epoch,
-                                               Offset&& offsetCm){
+                                               Offset&& offsetCm,bool snowAppearance=false){
     if(!epoch||patch.surfaceEpoch||patch.clippedSurface||patch.presentationOnly||
        !validTerrainPatchTopology(patch)||
        patch.heightsCm.size()!=size_t(patch.resolution)*patch.resolution||
@@ -129,9 +136,15 @@ inline TerrainPatch composeTerrainHeightOverlay(TerrainPatch patch,uint64_t epoc
     const auto denom=int64_t(n)-1;
     const auto local=[&](uint32_t i){return Fixed::fromRatio(int64_t(i)*patch.cellSizeMetres,denom);};
     const auto cm=[](Fixed v){return (v.raw*100+Fixed::kOne/2)/Fixed::kOne;};
+    if(snowAppearance)patch.snowDepthCm.resize(size_t(n)*n);
     for(uint32_t z=0;z<n;++z)for(uint32_t x=0;x<n;++x){
         const size_t i=size_t(z)*n+x;
-        const int64_t h=int64_t(patch.heightsCm[i])+offsetCm(ox+cm(local(x)),oz+cm(local(z)));
+        const int64_t offset=offsetCm(ox+cm(local(x)),oz+cm(local(z)));
+        if(snowAppearance){
+            if(offset<0||offset>20000)throw std::out_of_range("TerraWeave snow appearance depth");
+            patch.snowDepthCm[i]=uint16_t(offset);
+        }
+        const int64_t h=int64_t(patch.heightsCm[i])+offset;
         if(h< -1000000||h>1000000)throw std::out_of_range("TerraWeave derived terrain height");
         patch.heightsCm[i]=int32_t(h);
     }
