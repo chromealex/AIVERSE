@@ -243,26 +243,30 @@ void Prisma::retireMacroReceiverHistory(TemporalView& view) {
     retireTarget(view.receiverHistory);
     view.receiverSources.clear();view.receiverValid=false;
 }
-bool Prisma::prepareMacroReceiverHistory(TemporalView& view,int w,int h) {
+bool Prisma::canPrepareMacroReceiverHistory(int w,int h) const {
     const auto policy=viewQualityPolicies_.find(viewId_);
     const uint32_t maxMiB=policy==viewQualityPolicies_.end()?0u:policy->second.maxTemporalHistoryMiB;
     if(!dev_||!macro::temporalReceiverHistoryBudget(w,h,maxMiB)||
        dev_->maxUniformBytes()<sizeof(ReceiverTemporalUniforms)||
-       dev_->maxFragmentTextureSlots()<7||!program(kMacroReceiverResolve).valid()||
+       dev_->maxFragmentTextureSlots()<7||failed_[kMacroReceiverResolve]||failed_[kMacroReceiverStore])return false;
+    uint32_t otherLive=0;
+    for(const auto& [id,other]:temporalViews_)
+        if(id!=viewId_&&other.receiverHistory.valid())++otherLive;
+    return otherLive<macro::maxTemporalReceiverHistoryViews;
+}
+bool Prisma::prepareMacroReceiverHistory(TemporalView& view,int w,int h) {
+    if(!canPrepareMacroReceiverHistory(w,h)||!program(kMacroReceiverResolve).valid()||
        !program(kMacroReceiverStore).valid()){
         retireMacroReceiverHistory(view);return false;
     }
     if(view.receiverHistory.valid()){
         gfx::TextureInfo info{};
         if(dev_->textureInfo(view.receiverHistory,info)&&info.width==w&&info.height==h&&
-           info.format==gfx::PixelFormat::RGBA32F)return true;
+           info.format==gfx::PixelFormat::RGBA16F)return true;
         retireMacroReceiverHistory(view);
     }
-    uint32_t live=0;
-    for(const auto& [id,other]:temporalViews_)live+=other.receiverHistory.valid()?1u:0u;
-    if(live>=macro::maxTemporalReceiverHistoryViews)return false;
-    gfx::TextureDesc td;td.width=w;td.height=h;td.format=gfx::PixelFormat::RGBA32F;
-    td.renderTarget=true;td.filter=gfx::Filter::Nearest;td.label="MACRO verified receiver history";
+    gfx::TextureDesc td;td.width=w;td.height=h;td.format=gfx::PixelFormat::RGBA16F;
+    td.renderTarget=true;td.filter=gfx::Filter::Nearest;td.label="MACRO lossless packed receiver history";
     view.receiverHistory=dev_->createTexture(td);
     view.receiverValid=false;
     return view.receiverHistory.valid();
@@ -701,6 +705,8 @@ void Prisma::shutdown() {
     viewDimensions_.clear();
     requestedOutputSizes_.clear();
     macroRasterPlan_={};macroRasterSceneReady_=false;
+    macroReceiverSceneAdmitted_=false;macroReceiverSceneThrottled_=false;
+    macroReceiverSceneFence_=0;macroReceiverSceneSerial_=0;macroReceiverSceneView_=0;
     macroTileCompositionRequested_=false;macroTileCompositionTarget_={};
     for (auto& [p, l] : luts_) release(l.tex);
     luts_.clear();
@@ -1576,7 +1582,7 @@ gfx::PipelineHandle Prisma::program(Prog p) {
         pd.shader=shaders_[p];pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
         pd.attrCount=1;pd.stride=8;pd.indexType=gfx::IndexType::None;pd.cull=gfx::CullMode::None;
         pd.depthTest=false;pd.depthWrite=false;
-        pd.colorFormat=resolve?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F;pd.label=sd.label;
+        pd.colorFormat=gfx::PixelFormat::RGBA16F;pd.label=sd.label;
         pipes_[p]=dev_->createPipeline(pd);
         if(!pipes_[p].valid())failed_[p]=true;
         return pipes_[p];
@@ -2005,12 +2011,63 @@ void Prisma::acceptSurfaceGBuffer(gfx::TextureHandle texture, int w, int h) {
     surfaceGBufferH_ = surfaceGBuffer_.valid() ? h : 0;
 }
 
+bool Prisma::admitMacroReceiverScene(const gfx::PassDesc& out,int w,int h) {
+    // Reject expensive replay BEFORE main-opaque inventory/encoding for
+    // settings and dimensions that the receiver resolve cannot consume.
+    const char* flag=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
+    if(!flag||std::strcmp(flag,"1")!=0||!hdrFrame_||!sceneReady_||!dev_||
+       !canonicalTemporalRequested()||!dev_->gpuHealthy()||!dev_->gpuSubmissionFence()||
+       (dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan)||
+       !dev_->supports(gfx::PixelFormat::RGBA32F)||!dev_->supports(gfx::PixelFormat::RGBA16F)||
+       !dev_->supportsRenderTargetPasses()||macroRasterSceneReady_||
+       viewHistoryAdmissionRejected_.count(viewId_)||!canPrepareMacroReceiverHistory(w,h))return false;
+    const auto prior=temporalViews_.find(viewId_);
+    if(prior!=temporalViews_.end()&&prior->second.preflightRejected)return false;
+    int ow=w,oh=h;gfx::TextureInfo output{};
+    if(out.colorTarget.valid()){
+        if(!dev_->textureInfo(out.colorTarget,output)||output.width<=0||output.height<=0)return false;
+        ow=output.width;oh=output.height;
+    }else if(const auto requested=requestedOutputSizes_.find(viewId_);requested!=requestedOutputSizes_.end()){
+        ow=requested->second.first;oh=requested->second.second;
+    }else if(dev_->framebufferWidth()>0&&dev_->framebufferHeight()>0){
+        ow=dev_->framebufferWidth();oh=dev_->framebufferHeight();
+    }
+    if(ow!=w||oh!=h)return false;
+    const auto active=[&](PrismaType type){
+        const auto* e=settings_.find(type);
+        return e&&e->enabled&&int(quality_)>=int(e->minQuality)?e:nullptr;
+    };
+    const auto* temporal=active(PrismaType::TemporalResolve);
+    if(!temporal||temporal->get("historyWeight")<=0.f)return false;
+    if(const auto* motion=active(PrismaType::MotionBlur);
+       motion&&prismaOptIn("AIVERSE_PRISMA_MOTION_BLUR")&&motion->get("intensity")>0.f&&motion->get("maxPixels")>0.f)return false;
+    if(const auto* dof=active(PrismaType::DepthOfField);dof&&prismaOptIn("AIVERSE_PRISMA_DOF")){
+        const auto lens=viewDepthOfField_.find(viewId_);
+        const bool overridden=lens!=viewDepthOfField_.end();
+        if((!overridden||lens->second.enabled)&&dof->get("intensity")>0.f&&
+           (overridden?lens->second.maxBlur:dof->get("maxBlur"))>0.f)return false;
+    }
+    if(const auto pressure=adaptivePressure_.find(viewId_);
+       pressure!=adaptivePressure_.end()&&pressure->second.overLimit)return false;
+    auto& governor=temporalViews_[viewId_].receiverReplayGovernor;
+    if(const auto timing=scopedGpuTimings_.find(viewId_);timing!=scopedGpuTimings_.end()){
+        const uint64_t completed=dev_->gpuCompletedFence(),fence=timing->second.gpuFenceAtRead;
+        const bool fresh=completed&&fence&&completed>=fence&&completed-fence<=8;
+        governor.observe(timing->second.sampleSequence,timing->second.lastGpuMs,
+            temporal->get("targetGpuMs"),fresh);
+    }
+    macroReceiverSceneThrottled_=governor.throttled;
+    if(governor.throttled)return false;
+    // Preflight optional shaders before any world geometry encoder opens.
+    // No receiver texture allocation here; only proven scenes request it.
+    return program(kMacroReceiverResolve).valid()&&program(kMacroReceiverStore).valid();
+}
 bool Prisma::wantsMacroReceiverReplay() const {
     const char* flag=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
-    return flag&&std::strcmp(flag,"1")==0&&hdrFrame_&&sceneReady_&&
-        canonicalTemporalRequested()&&dev_&&dev_->gpuHealthy()&&
-        (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)&&
-        dev_->supports(gfx::PixelFormat::RGBA32F)&&dev_->supportsRenderTargetPasses();
+    return flag&&std::strcmp(flag,"1")==0&&macroReceiverSceneAdmitted_&&
+        hdrFrame_&&sceneReady_&&dev_&&dev_->gpuHealthy()&&macroReceiverSceneView_==viewId_&&
+        macroReceiverSceneFence_&&macroReceiverSceneFence_==dev_->gpuSubmissionFence()&&
+        macroReceiverSceneSerial_==dev_->frameSerial();
 }
 macro::TemporalReceiverTargets Prisma::macroReceiverReplayTargets(int w,int h,gfx::TextureHandle nativeDepth) {
     if(!wantsMacroReceiverReplay()||nativeDepth!=sceneDepthForMotion_||
@@ -2031,6 +2088,8 @@ gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     const bool requestMacroTiles=macroTileCompositionRequested_;
     macroTileCompositionRequested_=false;macroTileCompositionTarget_={};
     macroRasterSceneReady_=false;
+    macroReceiverSceneAdmitted_=false;macroReceiverSceneThrottled_=false;
+    macroReceiverSceneFence_=0;macroReceiverSceneSerial_=0;macroReceiverSceneView_=viewId_;
     if(dev_)checkGpuDevice(*dev_);
     surfaceGBuffer_ = {}; surfaceGBufferW_ = surfaceGBufferH_ = 0;   // only this frame's G-buffer is valid
     specularWeight_ = specularEnvironment_ = {}; specularW_ = specularH_ = 0;
@@ -2087,6 +2146,9 @@ gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     }
     p.clearColorEnabled = true;     // the composite covers every pixel; clearing is cheaper than loading on tilers
     p.clearDepthEnabled = true;
+    macroReceiverSceneFence_=dev_?dev_->gpuSubmissionFence():0;
+    macroReceiverSceneSerial_=dev_?dev_->frameSerial():0;
+    if(!requestMacroTiles)macroReceiverSceneAdmitted_=admitMacroReceiverScene(out,w,h);
     return p;
 }
 
@@ -2198,11 +2260,17 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     macroRasterPlan_={};macroRasterSceneReady_=false;
     stats_ = {};
     stats_.macroRasterBudgetLimited=rasterPlan.budgetLimited;
+    stats_.macroReceiverReplayThrottled=macroReceiverSceneThrottled_&&
+        macroReceiverSceneView_==viewId_&&macroReceiverSceneFence_==dev.gpuSubmissionFence()&&
+        macroReceiverSceneSerial_==dev.frameSerial();
     if(wantsMacroReceiverReplay()&&macro::validTemporalReceiverFrame(dev,f.macroReceivers,
-            sceneDepthForMotion_,f.width,f.height,viewId_)){
+            sceneDepthForMotion_,f.width,f.height,viewId_)&&
+            macro::validCompactReceiverTable(f.macroReceivers.sources)){
         stats_.macroReceiverReplayEncoded=true;
         stats_.macroReceiverSources=uint32_t(f.macroReceivers.sources.size());
     }
+    macroReceiverSceneAdmitted_=false;macroReceiverSceneThrottled_=false;
+    macroReceiverSceneFence_=0;macroReceiverSceneSerial_=0;
     // Encoded publication alone is not history acceptance. The optional
     // resolve below validates each current and previous receiver tap.
     auto& effectReport = effectReports_[viewId_];
@@ -3378,7 +3446,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             if(receiverMode&&history.receiverHistory.valid()){
                 gfx::RenderTargetPassDesc pass;
                 pass.colorCount=1;pass.colors[0].texture=history.receiverHistory;
-                pass.colors[0].clearColor[0]=1.f;pass.depth.texture=outputDepth;
+                // All-zero packed metadata is explicitly invalid.
+                pass.depth.texture=outputDepth;
                 if(dev.beginRenderTargets(pass)){
                     if(dev.setPipelineChecked(pipes_[kMacroReceiverStore])){
                         dev.setViewport({0,0,outW,outH});dev.setVertexBuffer(triangle_);

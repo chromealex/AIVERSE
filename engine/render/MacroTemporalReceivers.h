@@ -108,13 +108,69 @@ inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSour
     }
     return count;
 }
-// One extra FP32 metadata history; existing colour ping-pong costs 16 B/px.
-// The optional route must not exceed the authored total history quota.
+// Production receiver replay is model-only and bounded to 32 slots.
+// Keep the general raw RGBA32F interchange and CPU lookup intact; compact
+// private history is admitted only for these exact small frame-local IDs.
+inline bool validCompactReceiverTable(std::span<const TemporalReceiverSource> sources) noexcept {
+    if(!validTemporalReceiverTable(sources))return false;
+    for(const auto& s:sources)if(s.owner>maxTemporalReceiverSources)return false;
+    return true;
+}
+// Lossless D32 bit representation in *numeric* FP16 channels. Integers
+// 0..2047 (11 bits) and 0..1023 (10 bits) are exactly representable in half;
+// no NaN payload, normalized-depth quantization or half subnormal encoding.
+// The fourth lane stores 2*owner + (route-1); zero is invalid/background.
+inline bool packTemporalReceiverHistory(float4 raw,float4& out) noexcept {
+    out={};
+    if(!(raw.x>=0.f&&raw.x<1.f&&raw.y>=1.f&&raw.y<=float(maxTemporalReceiverSources)&&
+        raw.z==0.f&&std::floor(raw.y)==raw.y&&(raw.w==1.f||raw.w==2.f)))return false;
+    const uint32_t bits=std::bit_cast<uint32_t>(raw.x==0.f?0.f:raw.x);
+    out={float(bits&2047u),float((bits>>11u)&2047u),float(bits>>22u),raw.y*2.f+raw.w-1.f};
+    return true;
+}
+inline bool unpackTemporalReceiverHistory(float4 packed,float4& raw) noexcept {
+    raw={1,0,0,0};
+    const auto integral=[](float v,float hi){return v>=0.f&&v<=hi&&std::floor(v)==v;};
+    if(!integral(packed.x,2047.f)||!integral(packed.y,2047.f)||!integral(packed.z,1023.f)||
+       !integral(packed.w,2.f*float(maxTemporalReceiverSources)+1.f)||packed.w<2.f)return false;
+    const uint32_t bits=uint32_t(packed.x)|(uint32_t(packed.y)<<11u)|(uint32_t(packed.z)<<22u);
+    const float d=std::bit_cast<float>(bits);
+    if(!(d>=0.f&&d<1.f))return false;
+    const uint32_t tag=uint32_t(packed.w);
+    raw={d,float(tag>>1u),0.f,float(1u+(tag&1u))};
+    return true;
+}
+// One 8 B/px lossless packed metadata history; existing colour ping-pong
+// costs 16 B/px. This is the total camera-private history quota, not VRAM.
+constexpr uint32_t temporalReceiverHistoryBytesPerPixel=24;
 inline bool temporalReceiverHistoryBudget(int w,int h,uint32_t maxMiB) noexcept {
     return temporalReceiverBudget(w,h,1)&&(!maxMiB||
-        uint64_t(w)*uint64_t(h)*32u<=uint64_t(maxMiB)*1024u*1024u);
+        uint64_t(w)*uint64_t(h)*temporalReceiverHistoryBytesPerPixel<=uint64_t(maxMiB)*1024u*1024u);
 }
 constexpr uint32_t maxTemporalReceiverHistoryViews=4;
+
+// Optional replay yields under genuine completed *per-view* GPU pressure.
+// Hysteresis counts distinct fresh samples only; no CPU time, frame count
+// or stale whole-frame query is treated as a measured GPU interval.
+struct ReceiverReplayGovernor {
+    uint64_t lastSequence=0;
+    uint8_t high=0,low=0;
+    bool throttled=false;
+    void observe(uint64_t sequence,double gpuMs,double targetMs,bool fresh) noexcept {
+        if(!fresh||!sequence||sequence<=lastSequence||!std::isfinite(gpuMs)||gpuMs<=0.||
+           !std::isfinite(targetMs)||targetMs<=0.)return;
+        lastSequence=sequence;
+        if(!throttled){
+            low=0;
+            high=gpuMs>=targetMs*1.25?uint8_t(high+1):0u;
+            if(high>=2){throttled=true;high=0;}
+        }else{
+            high=0;
+            low=gpuMs<=targetMs*.8?uint8_t(low+1):0u;
+            if(low>=4){throttled=false;low=0;}
+        }
+    }
+};
 struct TemporalReceiverTargets {
     gfx::TextureHandle metadata{},scratchDepth{},sceneDepth{};
     int width=0,height=0;

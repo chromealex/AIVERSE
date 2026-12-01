@@ -26,6 +26,32 @@ PF_FN bool macroReceiverValid(vec4 r,float depth){
 PF_FN bool macroReceiverSame(vec4 a,vec4 b){
     return a.y==b.y&&a.z==b.z&&a.w==b.w;
 }
+// 11 + 11 + 10 bits encoded as exact FP16 integer values, with one
+// small owner/route tag. Native depth precision is not reduced.
+PF_FN vec4 macroReceiverPack(vec4 r){
+    if(!(r.x>=0.0&&r.x<1.0&&r.y>=1.0&&r.y<=32.0&&r.z==0.0&&
+         floor(r.y)==r.y&&(r.w==1.0||r.w==2.0)))return vec4(0.0);
+#if defined(__METAL_VERSION__)
+    uint bits=as_type<uint>(r.x==0.0?0.0:r.x);
+#else
+    uint bits=floatBitsToUint(r.x==0.0?0.0:r.x);
+#endif
+    return vec4(float(bits&2047u),float((bits>>11u)&2047u),float(bits>>22u),r.y*2.0+r.w-1.0);
+}
+PF_FN vec4 macroReceiverUnpack(vec4 p){
+    if(!(p.x>=0.0&&p.x<=2047.0&&p.y>=0.0&&p.y<=2047.0&&
+         p.z>=0.0&&p.z<=1023.0&&p.w>=2.0&&p.w<=65.0&&
+         floor(p.x)==p.x&&floor(p.y)==p.y&&floor(p.z)==p.z&&floor(p.w)==p.w))
+        return vec4(1.0,0.0,0.0,0.0);
+    uint bits=uint(p.x)|(uint(p.y)<<11u)|(uint(p.z)<<22u),tag=uint(p.w);
+#if defined(__METAL_VERSION__)
+    float d=as_type<float>(bits);
+#else
+    float d=uintBitsToFloat(bits);
+#endif
+    if(!(d>=0.0&&d<1.0))return vec4(1.0,0.0,0.0,0.0);
+    return vec4(d,float(tag>>1u),0.0,float(1u+(tag&1u)));
+}
 )";
 // Shared in resolve and store. A bilinear current HDR footprint that
 // spans more than one owner has no certifiable history. Reject it, do
@@ -55,7 +81,7 @@ inline std::string macroReceiverStoreBody(){
     vec2 sampleS=clamp(s+jitter.xy,px.xy*0.5,vec2(1.0)-px.xy*0.5);
     vec2 uv=TUV(sampleS);
     float depth=TEX3(uv).r;
-)")+kMacroReceiverCurrent+"\n    RETURN(receiver);\n";
+)")+kMacroReceiverCurrent+"\n    RETURN(macroReceiverPack(receiver));\n";
 }
 // The portable post shader generator exposes named vec4 fields. Generate a
 // fixed set of fields and a bounded unrolled lookup; no dynamic buffer or
@@ -114,9 +140,9 @@ inline std::string macroReceiverResolveBody(){
     if(first==std::string::npos||after==std::string::npos||after<=first)return {};
     body.replace(first,after-first,R"(
                     // The prior metadata is on the SAME stable output
-                    // grid as HDR history. It stores verified D32 depth,
-                    // not the old half-float alpha approximation.
-                    vec4 oldReceiver=TEX6(TUV(q));
+                    // grid as HDR history. It stores verified D32 bits
+                    // losslessly, not the half-float alpha approximation.
+                    vec4 oldReceiver=macroReceiverUnpack(TEX6(TUV(q)));
                     if(oldReceiver.y!=priorOwner.x||oldReceiver.z!=priorOwner.y||
                        oldReceiver.w!=receiver.w||!(oldReceiver.x>=0.0&&oldReceiver.x<1.0))continue;
                     float threshold=min(sun.x,0.0001);

@@ -2769,7 +2769,11 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             if(macro::validRigidTemporalFrame(proof))macroRigidMotion_=proof;
         }
     }
-    if(receiverInventory&&macroCommandsComplete&&macroTemporalStamp_.depthMembers)
+    // A certified exclusive rigid node already has actual-depth motion
+    // without an additional raster pass or receiver history. Keep that
+    // fast path even when the multi-source option is enabled.
+    if(receiverInventory&&macroCommandsComplete&&macroTemporalStamp_.depthMembers&&
+       !macroRigidMotion_.certified)
         replayMacroTemporalReceivers(*post_,mainPass,sw,sh);
     // Close only the actual final opaque pass. Never touch a swapchain/LDR
     // target, a shadow/SSR capture, or the whole-view SSAA path. The post

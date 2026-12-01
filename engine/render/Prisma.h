@@ -65,6 +65,7 @@ struct PrismaStats {
     uint32_t macroReceiverSources=0;
     bool macroReceiverHistoryStored=false,macroReceiverHistoryUsed=false;
     uint32_t macroReceiverMatchedSources=0; // mapped CPU sources, not accepted pixels
+    bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
     bool externalUpscaled = false, spatialUpscaled = false;
     float jitterPixelX = 0, jitterPixelY = 0;
     bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
@@ -324,8 +325,8 @@ public:
     // Per-presentation view admission/priority policy; no ECS/genre coupling.
     // Priority 0 = yield under known memory pressure first, 255 = last.
     // maxTemporalHistoryMiB=0 means no per-view hard admission limit.
-    // Limit applies only to the camera-private TWO output RGBA16F histories,
-    // NOT the shared scene scratch/cache nor complete device VRAM.
+    // Limit applies to camera-private temporal histories (HDR ping-pong
+    // and optional lossless receiver history), NOT shared scratch or VRAM.
     struct ViewQualityPolicy {
         uint8_t priority = 128;
         uint32_t maxTemporalHistoryMiB = 0;
@@ -626,9 +627,10 @@ private:
         bool valid = false;
         macro::TemporalStamp macroStamp{}; // only the last encoded HDR history
         macro::RigidTemporalFrame macroRigid{};
-        gfx::TextureHandle receiverHistory{}; // RGBA32F stable output grid, overwritten AFTER use
+        gfx::TextureHandle receiverHistory{}; // RGBA16F integer-packed D32 + owner, stable grid
         std::vector<macro::TemporalReceiverSource> receiverSources;
         bool receiverValid=false;
+        macro::ReceiverReplayGovernor receiverReplayGovernor{};
         uint64_t jitterSequence = 0;
         float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
         bool jitterActive = false;
@@ -687,6 +689,8 @@ private:
     void retireTarget(gfx::TextureHandle& t); // holds until real GPU fence
     void retireMacroReceiverHistory(TemporalView& view);
     bool prepareMacroReceiverHistory(TemporalView& view,int w,int h);
+    bool canPrepareMacroReceiverHistory(int w,int h) const;
+    bool admitMacroReceiverScene(const gfx::PassDesc& out,int w,int h);
 
     void checkGpuDevice(const gfx::Device& dev) const {
         if(gpuDeviceLease_.device() && !gpuDeviceLease_.validFor(dev))
@@ -817,6 +821,8 @@ private:
     uint64_t macroRasterBudget_=macro::maxRasterSampleBudget,macroRasterView_=0;
     macro::RasterSamplingPlan macroRasterPlan_{};
     bool macroRasterSceneReady_=false;
+    bool macroReceiverSceneAdmitted_=false,macroReceiverSceneThrottled_=false;
+    uint64_t macroReceiverSceneView_=0,macroReceiverSceneFence_=0,macroReceiverSceneSerial_=0;
     bool macroTileCompositionRequested_=false;
     gfx::TextureHandle macroTileCompositionTarget_{};
     CameraInputs compositorInputs_{};

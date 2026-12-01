@@ -2369,7 +2369,7 @@ void Renderer3D::replayMacroTemporalReceivers(PostProcess& post,const gfx::PassD
         if(!revision.valid)return;
         source.revision=revision.value;macroReceiverSources_.push_back(source);
     }
-    if(!macro::validTemporalReceiverTable(macroReceiverSources_))return;
+    if(!macro::validCompactReceiverTable(macroReceiverSources_))return;
     uint64_t cost=0;
     if(!macro::selectedOpaqueReplayCost(*dev_,commands,cost)||cost>macro::maxTemporalReceiverSources)return;
     const auto t=post.macroReceiverReplayTargets(w,h,mainPass.depthTarget);

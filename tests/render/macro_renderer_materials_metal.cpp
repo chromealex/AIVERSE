@@ -699,6 +699,9 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const char* oldJ=std::getenv("AIVERSE_PRISMA_JITTER");
         const bool hadJ=oldJ!=nullptr;const std::string savedJ=oldJ?oldJ:"";
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","1");
+        const char* oldR=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
+        const bool hadR=oldR!=nullptr;const std::string savedR=oldR?oldR:"";
+        setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
         constexpr uint64_t viewA=917,viewB=918,viewMixed=919;
         auto moved=mat4::identity();moved.at(0,3)=.0001f;
         const auto identity=mat4::identity();
@@ -736,8 +739,6 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         // Opt-in raw receiver production. Two half-screen charts use
         // different depths and identities; the second is an ordinary PBR
         // occluder. Verify FP32 owner words against actual native D32 bytes.
-        const char* oldR=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
-        const bool hadR=oldR!=nullptr;const std::string savedR=oldR?oldR:"";
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");
         constexpr uint64_t receiverView=920;
         const auto left=mat4::translate({-.02f,0,0});
@@ -792,17 +793,28 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto cold=receiverCapture("receivers_cold",movedLeft,movedRight,edited,coldView);
         require(cold.receiverHistoryStored&&!cold.receiverHistoryUsed,"independent cold camera");
         const auto verifyStored=[](const Capture& c){
-            require(c.receiverHistory.success()&&c.receiverHistory.format==gfx::PixelFormat::RGBA32F&&
-                c.receiverHistory.pixels.size()==16*c.pixels(),"actual FP32 stable receiver history");
+            require(c.receiverHistory.success()&&c.receiverHistory.format==gfx::PixelFormat::RGBA16F&&
+                c.receiverHistory.pixels.size()==8*c.pixels(),"actual lossless compact receiver history");
             require(c.receiverColor.success()&&c.receiverColor.format==gfx::PixelFormat::RGBA16F&&
                 c.receiverColor.pixels.size()==8*c.pixels(),"actual canonical HDR history bytes");
         };
         verifyStored(first);verifyStored(second);verifyStored(third);verifyStored(cold);
         size_t rejectedPixels=0,validatedPixels=0;
         for(size_t p=0;p<third.pixels();++p){
-            float4 meta{};std::memcpy(&meta,third.receiverHistory.pixels.data()+16*p,16);
+            const auto* bytes=third.receiverHistory.pixels.data()+8*p;
+            const float4 packedMeta{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            float4 meta{};
+            if(!macro::unpackTemporalReceiverHistory(packedMeta,meta)){
+                require(packedMeta.x==0.f&&packedMeta.y==0.f&&packedMeta.z==0.f&&packedMeta.w==0.f,
+                    "invalid history uses explicit zero tag");
+                continue;
+            }
+            // Not a tolerance comparison: FP32 native depth bits must survive
+            // the actual GPU half render target and readback unchanged.
+            require(std::bit_cast<uint32_t>(meta.x)==std::bit_cast<uint32_t>(third.depthAt(p)),
+                "lossless D32 bits in packed history");
             const auto* owner=macro::decodeTemporalReceiver(meta,third.depthAt(p),third.receiverSources);
-            if(!owner)continue; // conservative mixed/invalid colour footprint
+            require(owner!=nullptr,"valid compact history owner");
             ++validatedPixels;
             if(owner->key.entity==913){
                 require(std::memcmp(third.receiverColor.pixels.data()+8*p,cold.receiverColor.pixels.data()+8*p,8)==0,
@@ -815,6 +827,27 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto cut=receiverCapture("receivers_cut",movedLeft,movedRight,edited,receiverView);
         require(cut.receiverHistoryStored&&!cut.receiverHistoryUsed,"receiver cut reseeds");
         prisma.retireView(coldView);
+        constexpr uint64_t exclusiveView=922,quotaView=923;
+        const auto isolated=[&](const char* label,const mat4& world){
+            return captureView(dev,renderer,prisma,*model,&packed,cam,96,96,exclusiveView,
+                false,0,label,folder,false,true,world,true,false);
+        };
+        const auto isolatedSeed=isolated("receivers_exclusive_seed",identity);
+        const auto isolatedMove=isolated("receivers_exclusive_move",moved);
+        require(isolatedSeed.temporalResolved&&isolatedMove.temporalResolved&&isolatedMove.macroRigidMotionUsed&&
+            !isolatedSeed.receiversRequested&&!isolatedMove.receiversRequested&&
+            !isolatedMove.receiverReplayEncoded&&!isolatedMove.receiverHistoryStored,
+            "exclusive rigid fast path bypasses full-screen receiver replay");
+        prisma.retireView(exclusiveView);
+        // 256^2 native HDR ping-pong fits 1 MiB; extra 8 B/px receiver
+        // history would exceed it. Reject before raw metadata production.
+        prisma.setViewQualityPolicy(quotaView,{128,1});
+        const auto quota=captureView(dev,renderer,prisma,*model,&packed,receiverCam,256,256,quotaView,
+            false,0,"receivers_quota",folder,false,true,left,true,true,&right,&off);
+        require(quota.temporalResolved&&!quota.receiversRequested&&!quota.receiverReplayEncoded&&
+            !quota.receiverHistoryStored,"receiver quota rejects before opaque replay");
+        prisma.retireView(quotaView);
+        std::puts("[macro-materials] PASS compact receiver D32 bits, rigid replay bypass and quota preflight");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
         const auto disabled=receiverCapture("receivers_disabled",left,right,packed,receiverView);
         require(!disabled.receiversRequested&&!disabled.receiverReplayEncoded&&!disabled.receiverHistoryStored&&

@@ -4,6 +4,7 @@
 #include "engine/render/MacroSurface.h"
 #include "engine/render/MacroComposite.h"
 #include "engine/render/MacroTemporalReceivers.h"
+#include "engine/bake/Half.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -131,8 +132,44 @@ static void testTemporalReceivers(){
     auto invalid=prior;invalid[1].owner=invalid[0].owner;
     assert(buildReceiverMotionMappings(now,invalid,mat4::identity(),rows)==0);
     assert(rows[0].owners[0]==0.f);
-    assert(temporalReceiverHistoryBudget(1920,1080,64));
-    assert(!temporalReceiverHistoryBudget(1920,1080,63));
+    assert(temporalReceiverHistoryBudget(1920,1080,48));
+    assert(!temporalReceiverHistoryBudget(1920,1080,47));
+    assert(!validCompactReceiverTable(now)); // general raw high word is valid, compact path is bounded
+    auto compact=now;compact[1].owner=32;
+    assert(validCompactReceiverTable(compact));
+    float4 packed{},raw{};
+    assert(!packTemporalReceiverHistory({.3f,1,1,2},packed));
+    assert(!packTemporalReceiverHistory({.3f,33,0,2},packed));
+    assert(!packTemporalReceiverHistory({1.f,1,0,2},packed));
+    assert(!unpackTemporalReceiverHistory({},raw));
+    assert(!unpackTemporalReceiverHistory({2048,0,0,2},raw));
+    assert(!unpackTemporalReceiverHistory({0,0,0,65.5f},raw));
+    const auto roundtrip=[&](uint32_t bits,uint32_t owner,float route){
+        const float depth=std::bit_cast<float>(bits);
+        assert(packTemporalReceiverHistory({depth,float(owner),0.f,route},packed));
+        const auto half=[](float v){return aiverse::bake::halfToFloat(aiverse::bake::floatToHalf(v));};
+        const float4 encoded{half(packed.x),half(packed.y),half(packed.z),half(packed.w)};
+        assert(unpackTemporalReceiverHistory(encoded,raw));
+        assert(std::bit_cast<uint32_t>(raw.x)==bits&&raw.y==float(owner)&&raw.z==0.f&&raw.w==route);
+    };
+    for(uint32_t bits:{0u,1u,0x007fffffu,0x00800000u,0x3e99999au,0x3f7fffffu})
+        for(uint32_t id=1;id<=32;++id){roundtrip(bits,id,1.f);roundtrip(bits,id,2.f);}
+    uint32_t rng=0x9a78be31u;
+    for(uint32_t i=0;i<16384;++i){
+        rng=rng*1664525u+1013904223u;
+        roundtrip(rng%0x3f800000u,1u+i%32u,1.f+float(i&1u));
+    }
+    // Real completed-sample tokens, duplicate/stale rejection and recovery.
+    ReceiverReplayGovernor governor;
+    governor.observe(1,21.,16.,true);assert(!governor.throttled);
+    governor.observe(1,30.,16.,true);assert(!governor.throttled);
+    governor.observe(2,30.,16.,false);assert(!governor.throttled);
+    governor.observe(2,22.,16.,true);assert(governor.throttled);
+    governor.observe(3,10.,16.,true);governor.observe(4,10.,16.,true);
+    governor.observe(5,14.,16.,true);assert(governor.throttled);
+    for(uint64_t token=6;token<9;++token)governor.observe(token,12.,16.,true);
+    assert(governor.throttled);
+    governor.observe(9,12.,16.,true);assert(!governor.throttled);
 }
 int main(){
     testTemporalStamp();
