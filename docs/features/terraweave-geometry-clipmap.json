@@ -23,6 +23,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c3a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c3b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c4a.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c4b.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -44,6 +45,7 @@
     "engine/render/GeometryClipmapMacroReliefShaders.h",
     "engine/render/GeometryClipmapMacroReplay.h",
     "engine/render/GeometryClipmapMacroReplayShaders.h",
+    "engine/render/GeometryClipmapMacroResidualShaders.h",
     "engine/render/GeometryClipmapMacroShaders.h",
     "engine/render/GeometryClipmapMaskedCoverage.h",
     "engine/render/GeometryClipmapPbrShaders.h",
@@ -52,6 +54,7 @@
     "engine/render/GeometryClipmapSurfaceSource.h",
     "engine/render/GeometryClipmapVirtualShaders.h",
     "engine/render/MacroCombinedReliefRay.h",
+    "engine/render/MacroResidualReliefRay.h",
     "engine/render/MacroSelectedCommands.h",
     "engine/render/MacroTileReplay.h",
     "engine/render/Renderer3D.cpp",
@@ -98,22 +101,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6c4a: pinned latest MACRO dependency 4fa5bd81 merged (two parents); automatic scratch FP32/explicit FP16 custom terrain replay and checked native encoding integrated. Canonical anchored height+grain composite on qualified flat neutral single near charts; mixed/detiled/scale use existing continuous fallback.",
+      "note": "Stage 6c4b: merged pinned MACRO 16B2 a09fd260; exact same-source explicit-height residual over selected displaced finest lattice authored. Actual original reference slice, bounded same-triangle ray, optional native/replay route. Mixed/detiled/composite residual and automatic proof publication pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One canonical MACRO scratch owner, scheduler, selected-command ledger, continuous and anchored grain kernels. Exact frame-local texture/material/U6/projection/fence/sample-format provenance. Stable world grain lattice separate from periodic height chart; no new mesh, texture or solver fork.",
+      "note": "Immutable asset-time byte/metric proof, same R32F atlas optional original finest slice, actual D and affine gradD subtracted. One canonical array height anchor and combined root oracle; exact selected material/view/projection/fence/sample format. No new mesh, texture binding or draw-time upload.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Existing macro tile hook supports declared sample format; actual replay context checks actual sample pair. Composite slot preserves 112-byte ABI and reconstructs substrate. Source authored; repository compile NOT RUN.",
+      "note": "certifyTerrainDisplacementResidual and optional displacement preparation proof, paired reference atlas, U0/U6 residual route, CPU oracle. Standalone exact C++ headers compiled/executed; full repository build NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "TerraWeave skill documents terrain-only composite and integration; imported MACRO skill retained. Catalog check NOT RUN.",
+      "note": "Both existing skills updated with residual proof/ownership, scope and fallback. Catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -143,12 +146,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Existing 4 MiB optional array unchanged; canonical 64-cell grain envelope; composite 4x4 demand under shared scratch/feather budget. 96 distinct grain phase/format cache keys; real GPU cost NOT measured.",
+      "note": "One optional original finest R32F slice <=264196 logical bytes per paired atlas under existing allocation and upload budgets. Strict monotone ray <=18 bisections; no draw-time upload. Actual GPU timing unmeasured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Metal/Vulkan source compatibility with new FP32 scratch and checked commands authored. Native compilation, shader compilation, raster/visual and platform acceptance NOT RUN.",
+      "note": "16 residual GLSL/MSL source variants checked. Full native shader compilation, GPU raster/visual and hardware acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -168,22 +171,22 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Git ancestry confirmed; 24 exact canonical literal splice checks, 128 phase/format combinations (96 unique keys), 252 independent rebase cases PASS. Native regression source extended for composite ABI, 32 source variants, checked RHI and format lease; C++/CTest/hardware NOT RUN.",
+      "note": "Independent JS checks: 16 shader source variants, 160 route/format/phase combinations, 120 distinct keys, 400000 equation comparisons over 100000 rays. Exact standalone C++20 oracle 100000 rays and 10000 no-double cases PASS. Repository recording/asset/atlas fixtures extended; CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6c4a handoff recorded on integration branch; pinned source and destination ancestors retained, source agent branch and main untouched.",
+      "note": "Stage 6c4b handoff documents pinned two-parent merge 8de50f57, exact implementation and evidence. Main and source branches unchanged.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pinned dependency merge, shared scratch compatibility, canonical composite union, ABI, conservative fallback and remaining stages documented.",
+      "note": "Exact source proof, paired height storage, residual math and phase provenance, single-chart/finest/positive-ray limitations documented.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Not ready: displaced-base residual, steeper/mixed composite, nonmonotone/VT continuity, automatic terrain asset importer, full receiver parity and native acceptance pending.",
+      "note": "Not ready: mixed/detiled/composite residual and nonmonotone/VT continuity, automatic terrain asset proof/import, receiver parity, native/visual/performance gates pending.",
       "evidence": []
     }
   },
