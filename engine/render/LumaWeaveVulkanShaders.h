@@ -196,6 +196,34 @@ void cellFor(vec3 world,out uint first,out uint count,out bool full) {
 #define AIVERSE_GLSL_LUMA_VK_DIRECT_BODY R"GLSL(
 layout(set=0,binding=0,rgba16f) writeonly uniform image2D outputImage;
 layout(set=0,binding=4) uniform sampler2D sceneDepth;
+// Exact estimator, half-resolution shadows (limits.y, same contract as LumaWeaveMetalScreenCommon.h):
+// 1 = representative pixel per 2x2 block writes visibility ratio + eye distance, 2 = full-resolution
+// shading scales the shadow casters by the distance-filtered ratio (own rays where none agrees).
+layout(set=0,binding=8) uniform sampler2D shadowRatio;
+ivec2 lumaShadowOffset(){return ivec2(int(p.control.y&1u),int((p.control.y>>1)&1u));}
+float lumaShadowRatio(ivec2 pixel,float dist) {
+    ivec2 size=textureSize(shadowRatio,0);
+    vec2 h=vec2(pixel-lumaShadowOffset())*0.5;
+    ivec2 b=ivec2(floor(h));
+    vec2 f=h-vec2(b);
+    float tolerance=0.02*dist+0.02;
+    float sum=0.0,weight=0.0;
+    for(int k=0;k<4;++k) {
+        ivec2 o=ivec2(k&1,k>>1);
+        vec4 s=texelFetch(shadowRatio,clamp(b+o,ivec2(0),size-ivec2(1)),0);
+        float w=(o.x!=0?f.x:1.0-f.x)*(o.y!=0?f.y:1.0-f.y)+0.01;
+        if(s.x>=0.0 && abs(s.y-dist)<tolerance){sum+=s.x*w;weight+=w;}
+    }
+    return weight>0.05?sum/weight:-1.0;
+}
+bool lumaShadowVisible(LumaLight l,vec3 world,vec3 normal,inout uint rng) {
+    vec3 start=world+normal*0.02;
+    vec3 ray=lumaShadowTarget(l,start,rng)-start;
+    float distance=length(ray);
+    if(distance<=0.05)return true;
+    float limit=distance-0.03;
+    return !(traceDistance(start,ray/distance,limit,p.control.x)<limit);
+}
 #if defined(LUMAWEAVE_PBR)
 layout(set=0,binding=5) uniform sampler2D surfaceMaterial;
 layout(set=0,binding=6) uniform sampler2D surfaceNormal;
@@ -236,27 +264,30 @@ void main() {
     uint i=gl_GlobalInvocationID.x;
     if(i>=p.limits.z)return;
     ivec2 pixel=ivec2(int(i%p.control.z),int(i/p.control.z));
+    uint shadowMode=p.limits.w==0u?p.limits.y:0u;
+    ivec2 outPixel=pixel;
+    if(shadowMode==1u)pixel=min(pixel*2+lumaShadowOffset(),ivec2(p.resolution.xy)-ivec2(1));
     vec2 uv=(vec2(pixel)+0.5)/p.resolution.xy;
     bool flipped=p.eye.w>0.5;
     float d=depthAt(sceneDepth,uv,flipped);
-    if(d>=0.99999 || d<=0.0){imageStore(outputImage,pixel,vec4(0.0));return;}
-    if(p.limits.x==0u){imageStore(outputImage,pixel,vec4(0,0,0,d));return;}
+    if(d>=0.99999 || d<=0.0){imageStore(outputImage,outPixel,vec4(0.0));return;}
+    if(p.limits.x==0u){imageStore(outputImage,outPixel,vec4(0,0,0,d));return;}
     vec3 world=lumaWorld(uv,d,p);
 #if defined(LUMAWEAVE_PBR)
     float receiverZ=depthAt(receiverDepth,uv,flipped);
-    if(receiverZ>=0.99999 || abs(receiverZ-d)>0.008){imageStore(outputImage,pixel,vec4(0,0,0,d));return;}
+    if(receiverZ>=0.99999 || abs(receiverZ-d)>0.008){imageStore(outputImage,outPixel,vec4(0,0,0,d));return;}
     vec2 readUv=flipped?vec2(uv.x,1.0-uv.y):uv;
     vec4 material=texture(surfaceMaterial,readUv);
     vec4 surface=texture(surfaceNormal,readUv);
     float n2=dot(surface.xyz,surface.xyz);
-    if(n2<0.25 || any(isnan(surface)) || any(isinf(surface))){imageStore(outputImage,pixel,vec4(0,0,0,d));return;}
+    if(n2<0.25 || any(isnan(surface)) || any(isinf(surface))){imageStore(outputImage,outPixel,vec4(0,0,0,d));return;}
     vec3 normal=surface.xyz*inversesqrt(n2);
     vec3 base=clamp(material.rgb,vec3(0.0),vec3(1.0));
     float metallic=clamp(material.a,0.0,1.0);
     float rough=clamp(surface.w,0.045,1.0);
     vec3 V=p.eye.xyz-world;
     float v2=dot(V,V);
-    if(v2<1e-8){imageStore(outputImage,pixel,vec4(0,0,0,d));return;}
+    if(v2<1e-8){imageStore(outputImage,outPixel,vec4(0,0,0,d));return;}
     V*=inversesqrt(v2);
 #define LUMA_RADIANCE(l) lumaPbrReflected(l,world,normal,V,base,metallic,rough)
 #else
@@ -269,9 +300,26 @@ void main() {
         // Exact estimator (samples = 0): every candidate light is evaluated
         // and shadow-casting ones trace their own ray. Deterministic, no
         // light sampling noise and no temporal history needed.
-        vec3 exact=vec3(0.0);
         uint shadowRng=(i+1u)*2654435761u ^ (p.control.y+1u)*2246822519u;
         if(shadowRng==0u)shadowRng=1u;
+        float eyeDistance=length(p.eye.xyz-world);
+        if(shadowMode==1u) {
+            float lit=0.0,total=0.0;
+            for(uint j=0u;j<count;++j) {
+                uint id=full?j:candidate(first+j);
+                if(id>=p.limits.x)continue;
+                LumaLight l=lights[id];
+                if(!(l.settings.z>0.5))continue;
+                float w=importance(LUMA_RADIANCE(l),1.0);
+                if(!(w>0.0))continue;
+                total+=w;
+                if(lumaShadowVisible(l,world,normal,shadowRng))lit+=w;
+            }
+            imageStore(outputImage,outPixel,vec4(total>0.0?lit/total:-1.0,eyeDistance,0.0,0.0));
+            return;
+        }
+        bool split=shadowMode==2u;
+        vec3 exact=vec3(0.0),shadowed=vec3(0.0);
         for(uint j=0u;j<count;++j) {
             uint id=full?j:candidate(first+j);
             if(id>=p.limits.x)continue;
@@ -279,17 +327,25 @@ void main() {
             vec3 c=LUMA_RADIANCE(l);
             if(!(max(c.r,max(c.g,c.b))>0.0))continue;
             if(l.settings.z>0.5 && p.control.x!=0u) {
-                vec3 start=world+normal*0.02;
-                vec3 ray=lumaShadowTarget(l,start,shadowRng)-start;
-                float distance=length(ray);
-                if(distance>0.05) {
-                    float limit=distance-0.03;
-                    if(traceDistance(start,ray/distance,limit,p.control.x)<limit)continue;
-                }
+                if(split){shadowed+=c;continue;}
+                if(!lumaShadowVisible(l,world,normal,shadowRng))continue;
             }
             exact+=c;
         }
-        imageStore(outputImage,pixel,vec4(clamp(exact,vec3(0.0),vec3(65504.0)),d));
+        if(split && max(shadowed.r,max(shadowed.g,shadowed.b))>0.0) {
+            float ratio=lumaShadowRatio(pixel,eyeDistance);
+            if(ratio>=0.0) exact+=shadowed*ratio;
+            else for(uint j=0u;j<count;++j) {   // no agreeing neighbour: own rays
+                uint id=full?j:candidate(first+j);
+                if(id>=p.limits.x)continue;
+                LumaLight l=lights[id];
+                if(!(l.settings.z>0.5))continue;
+                vec3 c=LUMA_RADIANCE(l);
+                if(!(max(c.r,max(c.g,c.b))>0.0))continue;
+                if(lumaShadowVisible(l,world,normal,shadowRng))exact+=c;
+            }
+        }
+        imageStore(outputImage,outPixel,vec4(clamp(exact,vec3(0.0),vec3(65504.0)),d));
         return;
     }
     float totalWeight=0.0;
@@ -299,7 +355,7 @@ void main() {
         LumaLight l=lights[id];
         totalWeight+=importance(LUMA_RADIANCE(l),l.settings.y);
     }
-    if(!(totalWeight>0.0) || isinf(totalWeight)){imageStore(outputImage,pixel,vec4(0,0,0,d));return;}
+    if(!(totalWeight>0.0) || isinf(totalWeight)){imageStore(outputImage,outPixel,vec4(0,0,0,d));return;}
     uint rng=(i+1u)*747796405u ^ (p.control.y+1u)*2891336453u;
     if(rng==0u)rng=1u;
     vec3 direct=vec3(0.0);
@@ -332,7 +388,7 @@ void main() {
         if(!blocked)direct+=contribution*(totalWeight/weight);
     }
     direct/=max(1.0,float(p.limits.w));
-    imageStore(outputImage,pixel,vec4(clamp(direct,vec3(0.0),vec3(65504.0)),d));
+    imageStore(outputImage,outPixel,vec4(clamp(direct,vec3(0.0),vec3(65504.0)),d));
 }
 )GLSL"
 

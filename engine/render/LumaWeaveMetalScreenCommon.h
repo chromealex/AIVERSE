@@ -37,4 +37,27 @@
     "    n*=rsqrt(length2);\n" \
     "    if(dot(n,p.eye.xyz-origin)<0.0f)n=-n;\n" \
     "    return n;\n" \
+    "}\n" \
+    "// Exact estimator, half-resolution shadows (limits.y; LumaWeaveScreenMetal::setExactShadowDownsample):\n" \
+    "// 1 = one representative pixel per 2x2 block (rotating with the frame seed) writes the luminance-weighted\n" \
+    "// visibility of its shadow-casting lights (x, -1 = none) and its eye distance (y); 2 = the full-resolution\n" \
+    "// pass shades every light and scales the shadow casters by that ratio, filtered by distance agreement;\n" \
+    "// where no neighbour agrees (edges, thin geometry) it traces its own rays as before.\n" \
+    "static uint2 lumaShadowOffset(constant LumaScreenParams& p) {\n" \
+    "    return uint2(p.control.y&1u,(p.control.y>>1)&1u);\n" \
+    "}\n" \
+    "static float lumaShadowRatio(texture2d<float> ratio,uint2 pixel,float dist,constant LumaScreenParams& p) {\n" \
+    "    const int2 size=int2(ratio.get_width(),ratio.get_height());\n" \
+    "    const float2 h=(float2(pixel)-float2(lumaShadowOffset(p)))*.5f;\n" \
+    "    const int2 b=int2(floor(h));\n" \
+    "    const float2 f=h-float2(b);\n" \
+    "    const float tolerance=.02f*dist+.02f;\n" \
+    "    float sum=0.0f,weight=0.0f;\n" \
+    "    for(int k=0;k<4;++k) {\n" \
+    "        const int2 o=int2(k&1,k>>1);\n" \
+    "        const float4 s=ratio.read(uint2(clamp(b+o,int2(0),size-int2(1))));\n" \
+    "        const float w=(o.x!=0?f.x:1.0f-f.x)*(o.y!=0?f.y:1.0f-f.y)+.01f;\n" \
+    "        if(s.x>=0.0f && abs(s.y-dist)<tolerance){sum+=s.x*w;weight+=w;}\n" \
+    "    }\n" \
+    "    return weight>.05f?sum/weight:-1.0f;\n" \
     "}\n"

@@ -1361,6 +1361,8 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         lu = r.setdefault("luma", {"backend": "auto", "quality": "exact", "compose": "staticGrid", "cellSize": 1.0})
         reg = lu.get("region")
         lu["region"] = ([reg] if isinstance(reg, dict) else list(reg or [])) + HALL_LUMA_REGIONS
+    if "luma" in r:   # speed-5/7: Exact shadow rays dominate hall 3 and corridor views; share them per 2x2 block
+        r["luma"]["exactShadowResolution"] = "half"
     add_streaming(r, with_strata)
     r["interiorVolumes"] = interior_volumes()
     return r

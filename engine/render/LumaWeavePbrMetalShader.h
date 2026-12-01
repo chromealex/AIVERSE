@@ -57,6 +57,15 @@
     "    return cosineRadiance*(diffuse+specular);\n" \
     "}\n" \
     "\n" \
+    "static bool lumaShadowVisible(LumaLight light,float3 world,float3 N,thread uint& rng,\n" \
+    "                              device const Tri* triangles,device const Node* nodes,uint nodeCount) {\n" \
+    "    const float3 origin=world+N*.02f;\n" \
+    "    const float3 ray=lumaShadowTarget(light,origin,rng)-origin;\n" \
+    "    const float distance=length(ray);\n" \
+    "    if(distance<=.05f)return true;\n" \
+    "    const float limit=distance-.03f;\n" \
+    "    return !(traceBvh(origin,ray/distance,limit,triangles,nodes,nodeCount).distance<limit);\n" \
+    "}\n" \
     "kernel void cs_main(\n" \
     "    uint i [[thread_position_in_grid]],\n" \
     "    device const LumaLight* lights [[buffer(0)]],\n" \
@@ -69,27 +78,31 @@
     "    depth2d<float> sceneDepth [[texture(1)]],\n" \
     "    texture2d<float> surfaceMaterial [[texture(2)]],\n" \
     "    texture2d<float> surfaceNormal [[texture(3)]],\n" \
-    "    depth2d<float> receiverDepth [[texture(4)]]) {\n" \
+    "    depth2d<float> receiverDepth [[texture(4)]],\n" \
+    "    texture2d<float> shadowRatio [[texture(5)]]) {\n" \
     "    if(i>=p.limits.z)return;\n" \
     "    uint2 pixel=uint2(i%p.control.z,i/p.control.z);\n" \
+    "    const uint shadowMode=p.limits.w==0u?p.limits.y:0u;\n" \
+    "    const uint2 outPixel=pixel;\n" \
+    "    if(shadowMode==1u)pixel=min(pixel*2u+lumaShadowOffset(p),uint2(p.resolution.xy)-1u);\n" \
     "    const float2 uv=(float2(pixel)+.5f)/p.resolution.xy;\n" \
     "    const bool flipped=p.eye.w>.5f;\n" \
     "    const float sceneZ=depthAt(sceneDepth,uv,flipped);\n" \
     "    if(sceneZ>=.99999f || sceneZ<=0.0f) {\n" \
-    "        output.write(float4(0),pixel);return;\n" \
+    "        output.write(float4(0),outPixel);return;\n" \
     "    }\n" \
     "    const float receiverZ=depthAt(receiverDepth,uv,flipped);\n" \
     "    if(receiverZ>=.99999f || abs(receiverZ-sceneZ)>.008f) {\n" \
     "        // Unknown custom surface or occluded ModelDraw: no borrowed PBR\n" \
     "        // material may be projected onto a different visible receiver.\n" \
-    "        output.write(float4(0,0,0,sceneZ),pixel);return;\n" \
+    "        output.write(float4(0,0,0,sceneZ),outPixel);return;\n" \
     "    }\n" \
     "    const float2 readUv=flipped?float2(uv.x,1.0f-uv.y):uv;\n" \
     "    const float4 material=surfaceMaterial.sample(lumaDepthSampler,readUv);\n" \
     "    const float4 surface=surfaceNormal.sample(lumaDepthSampler,readUv);\n" \
     "    const float n2=dot(surface.xyz,surface.xyz);\n" \
     "    if(n2<.25f || !all(isfinite(surface))) {\n" \
-    "        output.write(float4(0,0,0,sceneZ),pixel);return;\n" \
+    "        output.write(float4(0,0,0,sceneZ),outPixel);return;\n" \
     "    }\n" \
     "    const float3 N=surface.xyz*rsqrt(n2);\n" \
     "    const float3 base=clamp(material.rgb,float3(0),float3(1));\n" \
@@ -99,7 +112,7 @@
     "    float3 V=p.eye.xyz-world;\n" \
     "    const float v2=dot(V,V);\n" \
     "    if(v2<1e-8f) {\n" \
-    "        output.write(float4(0,0,0,sceneZ),pixel);return;\n" \
+    "        output.write(float4(0,0,0,sceneZ),outPixel);return;\n" \
     "    }\n" \
     "    V*=rsqrt(v2);\n" \
     "\n" \
@@ -119,7 +132,24 @@
     "        // Exact estimator (samples = 0): every candidate, own shadow ray (area sources: jittered target).\n" \
     "        uint shadowRng=(i+1u)*2654435761u ^ (p.control.y+1u)*2246822519u;\n" \
     "        if(!shadowRng)shadowRng=1u;\n" \
-    "        float3 exact=float3(0);\n" \
+    "        const float eyeDistance=sqrt(v2);\n" \
+    "        if(shadowMode==1u) {\n" \
+    "            float lit=0.0f,total=0.0f;\n" \
+    "            for(uint j=0;j<count;++j) {\n" \
+    "                const uint id=full?j:candidates[entry.first+j];\n" \
+    "                if(id>=p.limits.x)continue;\n" \
+    "                const LumaLight light=lights[id];\n" \
+    "                if(!(light.settings.z>.5f))continue;\n" \
+    "                const float w=importance(lumaPbrReflected(light,world,N,V,base,metallic,rough),1.0f);\n" \
+    "                if(!(w>0.0f))continue;\n" \
+    "                total+=w;\n" \
+    "                if(lumaShadowVisible(light,world,N,shadowRng,triangles,nodes,p.control.x))lit+=w;\n" \
+    "            }\n" \
+    "            output.write(float4(total>0.0f?lit/total:-1.0f,eyeDistance,0,0),outPixel);\n" \
+    "            return;\n" \
+    "        }\n" \
+    "        const bool split=shadowMode==2u;\n" \
+    "        float3 exact=float3(0),shadowed=float3(0);\n" \
     "        for(uint j=0;j<count;++j) {\n" \
     "            const uint id=full?j:candidates[entry.first+j];\n" \
     "            if(id>=p.limits.x)continue;\n" \
@@ -127,18 +157,25 @@
     "            const float3 rgb=lumaPbrReflected(light,world,N,V,base,metallic,rough);\n" \
     "            if(!(max(rgb.r,max(rgb.g,rgb.b))>0.0f))continue;\n" \
     "            if(light.settings.z>.5f && p.control.x!=0u) {\n" \
-    "                const float3 origin=world+N*.02f;\n" \
-    "                const float3 ray=lumaShadowTarget(light,origin,shadowRng)-origin;\n" \
-    "                const float distance=length(ray);\n" \
-    "                if(distance>.05f) {\n" \
-    "                    const float limit=distance-.03f;\n" \
-    "                    if(traceBvh(origin,ray/distance,limit,triangles,\n" \
-    "                                nodes,p.control.x).distance<limit)continue;\n" \
-    "                }\n" \
+    "                if(split){shadowed+=rgb;continue;}\n" \
+    "                if(!lumaShadowVisible(light,world,N,shadowRng,triangles,nodes,p.control.x))continue;\n" \
     "            }\n" \
     "            exact+=rgb;\n" \
     "        }\n" \
-    "        output.write(float4(clamp(exact,float3(0),float3(65504)),sceneZ),pixel);\n" \
+    "        if(split && max(shadowed.r,max(shadowed.g,shadowed.b))>0.0f) {\n" \
+    "            const float ratio=lumaShadowRatio(shadowRatio,pixel,eyeDistance,p);\n" \
+    "            if(ratio>=0.0f) exact+=shadowed*ratio;\n" \
+    "            else for(uint j=0;j<count;++j) {   // no agreeing neighbour: own rays\n" \
+    "                const uint id=full?j:candidates[entry.first+j];\n" \
+    "                if(id>=p.limits.x)continue;\n" \
+    "                const LumaLight light=lights[id];\n" \
+    "                if(!(light.settings.z>.5f))continue;\n" \
+    "                const float3 rgb=lumaPbrReflected(light,world,N,V,base,metallic,rough);\n" \
+    "                if(!(max(rgb.r,max(rgb.g,rgb.b))>0.0f))continue;\n" \
+    "                if(lumaShadowVisible(light,world,N,shadowRng,triangles,nodes,p.control.x))exact+=rgb;\n" \
+    "            }\n" \
+    "        }\n" \
+    "        output.write(float4(clamp(exact,float3(0),float3(65504)),sceneZ),outPixel);\n" \
     "        return;\n" \
     "    }\n" \
     "    float totalWeight=0.0f;\n" \
@@ -150,7 +187,7 @@
     "                                l.settings.y);\n" \
     "    }\n" \
     "    if(!(totalWeight>0.0f) || !isfinite(totalWeight)) {\n" \
-    "        output.write(float4(0,0,0,sceneZ),pixel);return;\n" \
+    "        output.write(float4(0,0,0,sceneZ),outPixel);return;\n" \
     "    }\n" \
     "\n" \
     "    uint rng=(i+1u)*747796405u ^ (p.control.y+1u)*2891336453u;\n" \
@@ -194,5 +231,5 @@
     "    }\n" \
     "    direct/=max(float(p.limits.w),1.0f);\n" \
     "    direct=clamp(direct,float3(0),float3(65504));\n" \
-    "    output.write(float4(direct,sceneZ),pixel);\n" \
+    "    output.write(float4(direct,sceneZ),outPixel);\n" \
     "}\n"

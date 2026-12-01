@@ -14,6 +14,8 @@ namespace aiverse::render {
 //             shadow-geometry region; only triangles overlapping one of them cast Luma shadows (8192 cap)
 //   cellSize  cluster cell (metres, default 1); the grid is fitted to the
 //             sources every publication and encloses all of them
+//   exactShadowResolution  "full" (default) | "half": Exact tier shadow rays per pixel or per 2x2
+//             block (depth-guided visibility ratio, own rays where no neighbour agrees; ~1/4 the rays)
 struct LumaHost {
     std::unique_ptr<render::LumaWeavePostProcess> pipeline;
     render::LumaWeaveRegistry sources;
@@ -31,6 +33,7 @@ struct LumaHost {
     struct Box { render::float3 min{},max{}; };
     std::vector<Box> regions;
     float cellSize=1.0f;
+    uint32_t exactShadowDownsample=1;   // config exactShadowResolution: full | half
     render::LumaClusterBuildStats clusterStats{};
     static bool parseVec(const Json& j,render::float3& out) {
         if(!j.isArray()||j.size()!=3)return false;
@@ -74,6 +77,9 @@ struct LumaHost {
             else box(settings["region"]);
             if(regions.empty())throw std::runtime_error("luma region array is empty");
         }
+        const auto shadowRes=settings.getStr("exactShadowResolution","full");
+        if(shadowRes!="full"&&shadowRes!="half")throw std::runtime_error("luma exactShadowResolution must be full or half");
+        exactShadowDownsample=shadowRes=="half"?2u:1u;
         cellSize=float(settings["cellSize"].toDouble(1.0));
         if(!std::isfinite(cellSize)||cellSize<.25f||cellSize>64)throw std::runtime_error("luma cellSize must be 0.25..64 m");
         // staticGrid: the grid owns the scene's point lights; Luma only the dynamic ones.
@@ -114,7 +120,7 @@ struct LumaHost {
         geometry=GiGpuBvh::build(builder.publish());
         pipeline=std::make_unique<LumaWeavePostProcess>(downstream,legacy);
         if(!pipeline->initialize(d))throw std::runtime_error("Luma initialization failed: "+d.lastError());
-        pipeline->setEnabled(true);pipeline->setQuality(quality);
+        pipeline->setEnabled(true);pipeline->setQuality(quality);pipeline->setExactShadowDownsample(exactShadowDownsample);
         pipeline->setStaticGridComposition(composeWithStaticGrid);enabled=true;
     }
     void replaceGeometry(gfx::Device& d,const render::GiChunkedGeometrySnapshot& next,uint64_t revision) {

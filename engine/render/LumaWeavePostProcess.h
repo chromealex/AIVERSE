@@ -180,6 +180,9 @@ public:
         if(adaptiveEnabled_ && q!=LumaWeaveQuality::Off)adaptive_.setQuality(q);
     }
     LumaWeaveQuality quality() const{return quality_;}
+    // Exact tier: shadow rays per pixel (1) or per 2x2 block with a depth-guided ratio (2).
+    void setExactShadowDownsample(uint32_t factor){producer_.setExactShadowDownsample(factor);}
+    uint32_t exactShadowDownsample() const{return producer_.exactShadowDownsample();}
     void setAdaptiveBudgetEnabled(bool on) {
         if(adaptiveEnabled_==on)return;
         if(on && requestedQuality_==LumaWeaveQuality::Exact)return; // Exact never trades accuracy
