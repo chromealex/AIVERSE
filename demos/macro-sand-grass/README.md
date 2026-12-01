@@ -35,15 +35,19 @@ Review controls (free flight, no physics):
     bash demos/macro-sand-grass/run.command assets
     bash demos/macro-sand-grass/run.command tour
     bash demos/macro-sand-grass/run.command stills
+    bash demos/macro-sand-grass/run.command shadows
 
 assets generates/validates the glTF, textures and wind rig. tour plays an
 animated camera track. stills renders seven matched Auto/Off pairs at
 1920x1080 with frozen sky/wind time, checks actual native sky, GI, PRISMA,
-and sand/leaf/wind MACRO-family tiers, and exports PNGs.
+and sand/leaf/wind MACRO-family tiers, and exports PNGs. shadows renders
+four matched fixed-exposure native captures: near and mid-range grass-shadow
+views with sun-shadow sampling enabled and disabled. The verifier checks
+actual image darkening and shadow world texel size, not merely a draw counter.
 
 ## Material maps
 
-All generated PBR PNGs are 256x256. BaseColor sRGB, normal/height/ORM linear.
+All generated PBR PNGs are 512x512. BaseColor sRGB, normal/height/ORM linear.
 World-space vertex tint supplies broad sand/soil variation without changing
 MACRO's periodic metric normal chart. The soil has its own textured material.
 ORM packs occlusion/roughness/metallic; AO neutral, metal zero. The leaf
@@ -51,28 +55,46 @@ reserves the occlusion texture slot for its authored thickness image.
 
 | Source | Sand | Grass |
 | --- | --- | --- |
-| Albedo | aggregate mineral pigment | leaf pigment and midrib |
+| Albedo | overlapping faceted aggregate proxy and mineral pigment | irregular epidermal cells, fibres and midrib |
 | Normal | periodic substrate relief | longitudinal fibres |
 | ORM | rough dry dielectric | less rough leaf dielectric |
-| Height | diagnostic; granular derives substrate from normal | bound normalHeight, +/-25 micrometres |
-| Density | scalar 0.94 in granular profile | CPU root distribution |
+| Height | diagnostic; granular derives substrate from normal | bound normalHeight, +/-40 micrometres plus bounded fine relief |
+| Density | scalar 1.0 in granular profile | CPU root distribution |
 | Thickness | not required | bound existing subsurface thickness input |
 | Direction | not required | authoring only; dedicated anisotropic BRDF not implemented |
 
-Sand: 80 mm tile; canonical cells 0.43 mm; diameters 0.14–0.39 mm; height
-up to 0.18 mm, faceted layout 4, micro-shadows 0.65, maxDetail=3.
+Sand: 32 mm aggregate tile; canonical cells 0.16 mm; diameters 0.24–0.32 mm;
+height up to 0.22 mm, overlapping faceted layout 5, micro-shadows 0.86,
+maxDetail=3. This represents 39,062,500 deterministic sites per square metre,
+not allocated meshes. The dense union picks the nearest visible surface and
+permits overlapping grains. View-dependent displacement remains bounded by
+64 candidate cells, with smooth height reduction at grazing angles. Geometry
+starts fading in around 0.45 projected pixels rather than 2 pixels. The
+filtered aggregate preserves a grain-scale material pattern after the analytic
+surface fades out. Full-hit normals and pigment are not multiplied by an
+unrelated magnified aggregate texture.
 Grass: 7 mm across x 16 mm along, developable tapered opaque two-sided
 ribbon with its central rib in the normal/height map. Per-leaf root/tip
 WindRig nodes, COLOR_0 node IDs and tip-weighted flutter. The native
 loader builds exact rig/mask textures using the engine's existing packer.
+The explicit height chart has fineRelief 4x2 subdivisions per texel,
+5 micrometre amplitude and two-sided tracing. The procedural lattice is
+roughly 3.42 x 15.63 micrometres per cell, without another texture. The
+actual height intersection supplies depth and normals within a bounded
+64-cell traversal. Moderate metric deformation is supported; severe
+deformation and unsupported routes retain the canonical fallback.
 
 ## Lighting and post
 
 The physical sky owns Rayleigh/Mie atmosphere, sun disc, clouds and
 atmospheric shafts. Surface lighting uses the same authored sun plus
 hemisphere fill and one-bounce CPU LumaWeave probes (180 probes, 0.5 m spacing).
-The 4096 shadow map tracks a 3 m radius around the inspection camera with
-hysteresis, not the entire meadow. Neutral daylight and reduced haze
+The 8192 shadow map tracks a local inspection radius of 0.45, 0.9 or 3 m
+with quantized anchors and hysteresis. Projection padding is 0.10 m lateral,
+0.75 m near/far; receiver normal bias is 0.35 texels. Shadow softness is
+capped at 0.004 m instead of 0.65 m. MACRO uses a stable analytical
+receiver-plane shadow gradient for the new dense and fine-height modes.
+This is one local sun shadow map, not cascaded or whole-meadow shadows. Neutral daylight and reduced haze
 replace the prior warm lighting recipe.
 GI geometry is a rest-pose snapshot, not per-grain or per-wind-frame GI.
 The leaf uses the existing grass thin-sheet preset (0.42 transmission).
@@ -98,9 +120,13 @@ history claim. History rejection is intentional for uncertified wind draws.
 
 ## Verification status
 
-The earlier demo ran on the user's Mac but its screenshot showed poor visual
-quality. This replacement source is integrated and the asset/capture checks
-were updated; the new version has not yet been compiled or captured on Metal. The capture gate checks
-actual material-family routes, not exact per-pixel proof or performance.
-Inspect real paired PNGs. See
-docs/handoffs/macro-sand-grass-integrated-2026-12-01.md for commands and limits.
+The earlier demo ran on the user's Mac but screenshots showed sparse grains,
+loss of relief at close/grazing views, blurred leaf detail and poor shadows.
+The dense/fine/metric-shadow source changes and regressions are integrated.
+The new native C++ suite, shader compilation, generated asset run, Metal
+captures and performance have not yet been executed. Independent numerical
+checks of the authored grain union measured 99.48% vertical coverage vs
+29.81% in the previous layout, with overlapping projections at 84.36% of
+samples. This is not a GPU capture. Inspect actual matched PNGs and run the
+native depth regressions before acceptance. See
+docs/handoffs/macro-sand-grass-dense-fine-shadow-2026-12-01.md.
