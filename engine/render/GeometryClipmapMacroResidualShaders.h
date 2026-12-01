@@ -6,17 +6,72 @@
 
 namespace aiverse::render::shaders {
 inline constexpr const char* kTerrainMacroResidualGLSL=R"GLSL(
-struct TerrainMacroResidualRay {
+struct TerrainMacroResidualSlot {
     vec4 rows;
     vec2 phase;
-    ivec2 size;
-    vec3 toward,frameNormal;
+    ivec2 anchor,size;
     int layer;
-    float rawBound,scaleHeight,applied,fade,rise,limit;
+    float bound,slope,frequency,pitch;
 };
+struct TerrainMacroResidualRay {
+    TerrainMacroResidualSlot a,b;
+    vec3 toward,frameNormal;
+    vec4 search;
+    float scaleHeight,applied,fade,rise,limit,weight,blendStrength;
+    uint slotA,slotB;
+    bool mixed,noDetile,monotone;
+};
+bool terrainMacroPrepareResidualSlot(TerrainControlDecoded c,uint slot,
+        vec3 position,vec3 px,vec3 py,TerrainMacroGrainSlot mp,
+        out TerrainMacroResidualSlot q) {
+    if(mp.pigment.z!=2.0||mp.keys.w==0u||mp.keys.z<2u||
+       !(mp.grain.w>0.0&&mp.grain.y>0.0&&mp.grain.z>0.0))return false;
+    q.size=ivec2(mp.shape.xy);q.layer=int(mp.keys.w)-1;q.bound=mp.grain.w;
+    if(any(lessThan(q.size,ivec2(2)))||any(greaterThanEqual(q.size,ivec2(513))))return false;
+    int x=int(c.rotation*8u+c.scaleCode)*3;
+    q.rows=texelFetch(tex6,ivec2(x,int(slot)),0);q.phase=texelFetch(tex6,ivec2(x+1,int(slot)),0).xy;
+    vec4 parts=texelFetch(tex6,ivec2(x+2,int(slot)),0);
+    q.anchor=ivec2(parts.xy)*65536+ivec2(parts.zw);
+    if(!macroFinite2(q.rows.xy)||!macroFinite2(q.rows.zw)||!macroFinite2(q.phase))return false;
+    vec2 uv=q.phase+vec2(dot(q.rows.xy,position.xz),dot(q.rows.zw,position.xz));
+    vec2 ux=vec2(dot(q.rows.xy,px.xz),dot(q.rows.zw,px.xz));
+    vec2 uy=vec2(dot(q.rows.xy,py.xz),dot(q.rows.zw,py.xz));
+    q.frequency=max(length(q.rows.xy),length(q.rows.zw));
+    if(!macroFinite2(uv)||!macroFinite2(ux)||!macroFinite2(uy)||!(q.frequency>0.0)||
+       max(abs(uv.x),abs(uv.y))>=1024.0||max(length(ux),length(uy))>1.0||
+       max(abs(uv.x),abs(uv.y))*0.0000002384185791015625*float(max(q.size.x,q.size.y))>=0.125)return false;
+    q.pitch=1.0/(q.frequency*float(max(q.size.x,q.size.y)));
+    // Asset slope bounds include quantization headroom for recovering
+    // the original certified UNORM8 texel. Detile weights add a bounded
+    // derivative of the same four canonical phase/hash taps.
+    q.slope=(mp.grain.y+mp.grain.z+(c.noDetile?0.0:1.5*q.bound))*q.frequency*1.0001;
+    return q.pitch>0.0&&(!isnan(q.slope)&&!isinf(q.slope))&&(!isnan(q.frequency)&&!isinf(q.frequency));
+}
+vec2 terrainMacroResidualUV(TerrainMacroResidualSlot q,vec2 p){
+    return q.phase+vec2(dot(q.rows.xy,p),dot(q.rows.zw,p));
+}
+// Recover the original certified red byte at each logical texel BEFORE
+// interpolation. Never infer it by rounding the final bilinear height.
+float terrainMacroResidualSourceTexel(highp sampler2DArray heightTex,int layer,ivec2 cell,ivec2 size,float bound,float encoding){
+    float h=macroHeightTexel(heightTex,layer,cell,size,bound,encoding);
+    return floor(clamp(h/bound*0.5+0.5,0.0,1.0)*255.0+0.5)/255.0;
+}
+bool terrainMacroResidualSourceHeight(highp sampler2DArray heightTex,int layer,vec2 uv,ivec2 size,float bound,out float height);
+bool terrainMacroResidualSlotRed(TerrainMacroResidualSlot q,uint slot,bool noDetile,vec2 p,out float red){
+    vec2 uv=terrainMacroResidualUV(q,p);
+    float h=0.0;
+    for(int i=0;i<4;++i){
+        TerrainVirtualTap t=terrainVirtualTap(q.anchor,uv,vec2(0),vec2(0),slot,noDetile,i);
+        if(t.weight<=0.0)continue;
+        float v=0.0;
+        if(!terrainMacroResidualSourceHeight(tex14,q.layer,t.uv,q.size,q.bound,v))return false;
+        h+=t.weight*v;
+    }
+    red=clamp(h,0.0,1.0);return (!isnan(red)&&!isinf(red));
+}
 bool terrainMacroPrepareResidual(TerrainControlDecoded c,ivec2 cell,uint slot,
         vec3 position,vec3 n,vec3 px,vec3 py,vec3 reference,
-        float originalDx,float originalDy,vec3 eye,TerrainMacroGrainSlot mp,
+        float originalDx,float originalDy,vec3 eye,TerrainMacroGrainSlot mp,TerrainMacroGrainSlot mb,
         out TerrainMacroResidualRay r) {
     // Only the finest regular unmorphed lattice has a reference slice.
     // The slot must have a byte-matched explicit-height certificate.
@@ -24,14 +79,20 @@ bool terrainMacroPrepareResidual(TerrainControlDecoded c,ivec2 cell,uint slot,
        mp.pigment.z!=2.0||mp.keys.w==0u||mp.keys.z<2u||
        !(mp.pigment.w>0.0&&mp.pigment.w<=1.0)||
        !(mp.grain.w>0.0&&mp.grain.y>0.0&&mp.grain.z>0.0)||
-       !c.noDetile||(c.weight>0.0&&c.weight<1.0&&c.baseSlot!=c.overlaySlot)||
        n.y<=0.6||u_control.w<=0||!macroFinite3(position)||!macroFinite3(reference)||
        !macroFinite3(n)||!macroFinite3(px)||!macroFinite3(py)||
        !(!isnan(originalDx)&&!isinf(originalDx))||!(!isnan(originalDy)&&!isinf(originalDy)))return false;
     ivec2 rel=cell-u_control.xy;
     if(any(lessThan(rel,ivec2(0)))||any(greaterThanEqual(rel,ivec2(u_control.z))))return false;
-    r.size=ivec2(mp.shape.xy);r.layer=int(mp.keys.w)-1;r.rawBound=mp.grain.w;
-    if(any(lessThan(r.size,ivec2(2)))||any(greaterThanEqual(r.size,ivec2(513))))return false;
+    r.slotA=slot;r.slotB=c.overlaySlot;
+    r.mixed=c.weight>0.0&&c.weight<1.0&&c.baseSlot!=c.overlaySlot;
+    r.noDetile=c.noDetile;r.weight=r.mixed?c.weight:0.0;
+    r.blendStrength=r.mixed?u_materialParams.x:0.0;
+    if(!(r.blendStrength>=0.0&&r.blendStrength<=8.0))return false;
+    if(!terrainMacroPrepareResidualSlot(c,r.slotA,position,px,py,mp,r.a))return false;
+    r.b=r.a;
+    if(r.mixed&&(mb.pigment.w!=mp.pigment.w||mb.shape.w!=mp.shape.w||
+       !terrainMacroPrepareResidualSlot(c,r.slotB,position,px,py,mb,r.b)))return false;
     int seam=int(mp.shape.w),side=int(u_atlas.z);
     if(seam<1||seam>8||side<17)return false;
     ivec2 ij=ivec2(floor(reference.xy));
@@ -56,19 +117,11 @@ bool terrainMacroPrepareResidual(TerrainControlDecoded c,ivec2 cell,uint slot,
         vec2 edge=min(nearCm,vec2(float(u_control.z)*float(u_control.w))-nearCm);
         if(min(edge.x,edge.y)<float(pin))return false;
     }
-    int x=int(c.rotation*8u+c.scaleCode)*3;
-    r.rows=texelFetch(tex6,ivec2(x,int(slot)),0);r.phase=texelFetch(tex6,ivec2(x+1,int(slot)),0).xy;
-    if(!macroFinite2(r.rows.xy)||!macroFinite2(r.rows.zw)||!macroFinite2(r.phase))return false;
-    vec2 uv=r.phase+vec2(dot(r.rows.xy,position.xz),dot(r.rows.zw,position.xz));
-    vec2 ux=vec2(dot(r.rows.xy,px.xz),dot(r.rows.zw,px.xz));
-    vec2 uy=vec2(dot(r.rows.xy,py.xz),dot(r.rows.zw,py.xz));
-    float frequency=max(length(r.rows.xy),length(r.rows.zw));
-    if(!macroFinite2(uv)||!macroFinite2(ux)||!macroFinite2(uy)||!(frequency>0.0)||
-       max(abs(uv.x),abs(uv.y))>=1024.0||max(length(ux),length(uy))>1.0)return false;
-    float pitch=1.0/(frequency*float(max(r.size.x,r.size.y)));
+    vec2 uv=terrainMacroResidualUV(r.a,position.xz),uvB=terrainMacroResidualUV(r.b,position.xz);
+    float pitch=min(r.a.pitch,r.b.pitch);
     float precision=max(max(abs(position.x),abs(position.z)),
         max(max(abs(position.y),abs(reference.z)),abs(u_options.x)))*0.0000002384185791015625;
-    float amplitude=r.rawBound*mp.pigment.w;
+    float amplitude=max(r.a.bound,r.b.bound)*mp.pigment.w;
     if(!(pitch>0.0&&amplitude>0.0)||
        precision>=min(pitch,amplitude)*0.0625)return false;
     float footprint=max(length(px),length(py));
@@ -110,13 +163,30 @@ bool terrainMacroPrepareResidual(TerrainControlDecoded c,ivec2 cell,uint slot,
     // F(t)=fade*strength*H(p+t*d)-fade*D(p)
     //      -(riseBase+fade*gradD*d)*t. No second full displacement.
     r.rise=front/n.y+r.fade*dot(gradD,r.toward.xz);
-    float slope=(mp.grain.y+mp.grain.z)*frequency*r.scaleHeight*1.0001;
-    if(!(r.rise>1.1*slope*travelRate&&r.rise>0.0))return false;
-    r.limit=min((amplitude+abs(displacement)+4.0*precision)*r.fade*1.0001/r.rise,
-                maxRay*0.99999);
-    if(travelRate>0.0)r.limit=min(r.limit,clearance*0.999/travelRate);
+    float sourceSlope=max(r.a.slope,r.b.slope);
+    if(r.blendStrength>0.0)
+        sourceSlope+=(r.a.bound+r.b.bound)*0.174*r.blendStrength*
+            (r.a.slope/(2.0*r.a.bound)+r.b.slope/(2.0*r.b.bound));
+    float slope=sourceSlope*r.scaleHeight*1.0001;
+    if(!(r.rise>0.0)||!(!isnan(slope)&&!isinf(slope)))return false;
+    float bound=(amplitude+abs(displacement)+4.0*precision)*r.fade;
+    r.monotone=r.rise>1.1*slope*travelRate;
+    r.search=vec4(0.0);
+    if(r.monotone){
+        r.limit=min(bound*1.0001/r.rise,maxRay*0.99999);
+        if(travelRate>0.0)r.limit=min(r.limit,clearance*0.999/travelRate);
+    }else{
+        // Nonmonotone traversal must fit the ENTIRE positive envelope
+        // inside this exact selected triangle, not stop at an edge.
+        if(travelRate>0.0)maxRay=min(maxRay,clearance*0.999/travelRate);
+        float spatialError=4.0*precision+2e-6/min(r.a.frequency,r.b.frequency);
+        float error=bound*2e-6+spatialError*slope+4.0*precision*(r.rise+r.fade);
+        if(!macroPrepareBoundedRelief(bound,slope,r.rise,travelRate,maxRay,error,r.search))return false;
+        r.limit=r.search.x;
+    }
     if(!(r.limit>0.0)||!(!isnan(r.limit)&&!isinf(r.limit))||
-       max(abs(uv.x),abs(uv.y))+frequency*travelRate*r.limit>=1024.0)return false;
+       max(abs(uv.x),abs(uv.y))+r.a.frequency*travelRate*r.limit>=1024.0||
+       max(abs(uvB.x),abs(uvB.y))+r.b.frequency*travelRate*r.limit>=1024.0)return false;
     vec3 originalN=normalize(cross(vec3(px.x,originalDx,px.z),vec3(py.x,originalDy,py.z)));
     if(originalN.y<0.0)originalN=-originalN;
     if(!macroFinite3(originalN)||originalN.y<=0.6)return false;
@@ -126,9 +196,15 @@ bool terrainMacroPrepareResidual(TerrainControlDecoded c,ivec2 cell,uint slot,
 bool terrainMacroResidualValue(TerrainMacroResidualRay r,vec3 p,float t,
         out float value) {
     vec2 site=(p+r.toward*t).xz;
-    vec2 uv=r.phase+vec2(dot(r.rows.xy,site),dot(r.rows.zw,site));
-    float h=0.0;
-    if(!terrainMacroAnchorHeight(tex14,r.layer,uv,r.size,r.rawBound,h))return false;
+    float a=0.0;
+    if(!terrainMacroResidualSlotRed(r.a,r.slotA,r.noDetile,site,a))return false;
+    float h=(2.0*a-1.0)*r.a.bound;
+    if(r.mixed){
+        float b=0.0;
+        if(!terrainMacroResidualSlotRed(r.b,r.slotB,r.noDetile,site,b))return false;
+        float w=terrainControlHeightBlend(r.weight,a,b,r.blendStrength);
+        h=mix(h,(2.0*b-1.0)*r.b.bound,w);
+    }
     value=r.scaleHeight*h-r.applied-r.rise*t;
     return (!isnan(value)&&!isinf(value));
 }
@@ -140,16 +216,34 @@ MacroRayHit terrainMacroTraceResidual(TerrainMacroResidualRay r,
     hit.grainCell=ivec2(0);hit.localMetric=vec2(0);hit.localFootprint=0.0;hit.visibility=0.0;
     float f0=0.0,fhi=0.0;
     if(!terrainMacroResidualValue(r,p,0.0,f0)){hit.traceComplete=false;return hit;}
-    if(f0<=0.0)return hit;
+    if(r.monotone&&f0<=0.0)return hit;
     float lo=0.0,hi=r.limit;
     if(!terrainMacroResidualValue(r,p,hi,fhi)||fhi>0.0){hit.traceComplete=false;return hit;}
-    for(int i=0;i<18;++i){
-        float mid=(lo+hi)*0.5,v=0.0;
-        if(mid<=lo||mid>=hi)break;
-        if(!terrainMacroResidualValue(r,p,mid,v)){hit.traceComplete=false;return hit;}
-        if(v>0.0)lo=mid;else hi=mid;
+    if(r.monotone){
+        for(int i=0;i<18;++i){
+            float mid=(lo+hi)*0.5,v=0.0;
+            if(mid<=lo||mid>=hi)break;
+            if(!terrainMacroResidualValue(r,p,mid,v)){hit.traceComplete=false;return hit;}
+            if(v>0.0)lo=mid;else hi=mid;
+        }
+        if(hi-lo>r.limit*0.00001){hit.traceComplete=false;return hit;}
+    }else{
+        MacroBoundedReliefSearch search;
+        if(!macroBeginBoundedRelief(r.search,f0,fhi,search)){hit.traceComplete=false;return hit;}
+        bool complete=false;
+        for(int node=0;node<128;++node){
+            float mid,witness;
+            int action=macroStepBoundedRelief(search,mid,witness);
+            if(action==2){lo=witness;hi=search.possibleUpper;complete=true;break;}
+            if(action==3)return hit;
+            if(action==4)break;
+            if(action==0){
+                float v=0.0;
+                if(!terrainMacroResidualValue(r,p,mid,v)||!macroSplitBoundedRelief(search,mid,v))break;
+            }
+        }
+        if(!complete){hit.traceComplete=false;return hit;}
     }
-    if(hi-lo>r.limit*0.00001){hit.traceComplete=false;return hit;}
     if(!(lo>0.0))return hit;
     vec3 hp=p+r.toward*lo;
     if(!macroFinite3(hp)||dot(hp-p,hp-p)<=0.0)return hit;
@@ -164,17 +258,72 @@ MacroRayHit terrainMacroTraceResidual(TerrainMacroResidualRay r,
 }
 )GLSL";
 inline constexpr const char* kTerrainMacroResidualMSL=R"MSL(
-struct TerrainMacroResidualRay {
+struct TerrainMacroResidualSlot {
     float4 rows;
     float2 phase;
-    int2 size;
-    float3 toward,frameNormal;
+    int2 anchor,size;
     int layer;
-    float rawBound,scaleHeight,applied,fade,rise,limit;
+    float bound,slope,frequency,pitch;
 };
+struct TerrainMacroResidualRay {
+    TerrainMacroResidualSlot a,b;
+    float3 toward,frameNormal;
+    float4 search;
+    float scaleHeight,applied,fade,rise,limit,weight,blendStrength;
+    uint slotA,slotB;
+    bool mixed,noDetile,monotone;
+};
+static bool terrainMacroPrepareResidualSlot(texture2d<float,access::read> tex6,TerrainControlDecoded c,uint slot,
+        float3 position,float3 px,float3 py,TerrainMacroGrainSlot mp,
+        thread TerrainMacroResidualSlot& q) {
+    if(mp.pigment.z!=2.0f||mp.keys.w==0u||mp.keys.z<2u||
+       !(mp.grain.w>0.0f&&mp.grain.y>0.0f&&mp.grain.z>0.0f))return false;
+    q.size=int2(mp.shape.xy);q.layer=int(mp.keys.w)-1;q.bound=mp.grain.w;
+    if(any(q.size<int2(2))||any(q.size>=int2(513)))return false;
+    int x=int(c.rotation*8u+c.scaleCode)*3;
+    q.rows=tex6.read(uint2(x,slot),0);q.phase=tex6.read(uint2(x+1,slot),0).xy;
+    float4 parts=tex6.read(uint2(x+2,slot),0);
+    q.anchor=int2(parts.xy)*65536+int2(parts.zw);
+    if(!macroFinite2(q.rows.xy)||!macroFinite2(q.rows.zw)||!macroFinite2(q.phase))return false;
+    float2 uv=q.phase+float2(dot(q.rows.xy,position.xz),dot(q.rows.zw,position.xz));
+    float2 ux=float2(dot(q.rows.xy,px.xz),dot(q.rows.zw,px.xz));
+    float2 uy=float2(dot(q.rows.xy,py.xz),dot(q.rows.zw,py.xz));
+    q.frequency=max(length(q.rows.xy),length(q.rows.zw));
+    if(!macroFinite2(uv)||!macroFinite2(ux)||!macroFinite2(uy)||!(q.frequency>0.0f)||
+       max(abs(uv.x),abs(uv.y))>=1024.0f||max(length(ux),length(uy))>1.0f||
+       max(abs(uv.x),abs(uv.y))*0.0000002384185791015625f*float(max(q.size.x,q.size.y))>=0.125f)return false;
+    q.pitch=1.0f/(q.frequency*float(max(q.size.x,q.size.y)));
+    // Asset slope bounds include quantization headroom for recovering
+    // the original certified UNORM8 texel. Detile weights add a bounded
+    // derivative of the same four canonical phase/hash taps.
+    q.slope=(mp.grain.y+mp.grain.z+(c.noDetile?0.0f:1.5f*q.bound))*q.frequency*1.0001f;
+    return q.pitch>0.0f&&isfinite(q.slope)&&isfinite(q.frequency);
+}
+static float2 terrainMacroResidualUV(TerrainMacroResidualSlot q,float2 p){
+    return q.phase+float2(dot(q.rows.xy,p),dot(q.rows.zw,p));
+}
+// Recover the original certified red byte at each logical texel BEFORE
+// interpolation. Never infer it by rounding the final bilinear height.
+static float terrainMacroResidualSourceTexel(texture2d_array<float,access::read> heightTex,uint layer,int2 cell,int2 size,float bound,float encoding){
+    float h=macroHeightTexel(heightTex,layer,cell,size,bound,encoding);
+    return floor(clamp(h/bound*0.5f+0.5f,0.0f,1.0f)*255.0f+0.5f)/255.0f;
+}
+bool terrainMacroResidualSourceHeight(texture2d_array<float,access::read> heightTex,uint layer,float2 uv,int2 size,float bound,thread float& height);
+static bool terrainMacroResidualSlotRed(texture2d_array<float,access::read> tex14,TerrainMacroResidualSlot q,uint slot,bool noDetile,float2 p,thread float& red){
+    float2 uv=terrainMacroResidualUV(q,p);
+    float h=0.0f;
+    for(int i=0;i<4;++i){
+        TerrainVirtualTap t=terrainVirtualTap(q.anchor,uv,float2(0),float2(0),slot,noDetile,i);
+        if(t.weight<=0.0f)continue;
+        float v=0.0f;
+        if(!terrainMacroResidualSourceHeight(tex14,uint(q.layer),t.uv,q.size,q.bound,v))return false;
+        h+=t.weight*v;
+    }
+    red=clamp(h,0.0f,1.0f);return isfinite(red);
+}
 static bool terrainMacroPrepareResidual(constant U0& dr,constant U2& u,texture2d<float,access::read> tex2,texture2d<float,access::read> tex6,TerrainControlDecoded c,int2 cell,uint slot,
         float3 position,float3 n,float3 px,float3 py,float3 reference,
-        float originalDx,float originalDy,float3 eye,TerrainMacroGrainSlot mp,
+        float originalDx,float originalDy,float3 eye,TerrainMacroGrainSlot mp,TerrainMacroGrainSlot mb,
         thread TerrainMacroResidualRay& r) {
     // Only the finest regular unmorphed lattice has a reference slice.
     // The slot must have a byte-matched explicit-height certificate.
@@ -182,14 +331,20 @@ static bool terrainMacroPrepareResidual(constant U0& dr,constant U2& u,texture2d
        mp.pigment.z!=2.0f||mp.keys.w==0u||mp.keys.z<2u||
        !(mp.pigment.w>0.0f&&mp.pigment.w<=1.0f)||
        !(mp.grain.w>0.0f&&mp.grain.y>0.0f&&mp.grain.z>0.0f)||
-       !c.noDetile||(c.weight>0.0f&&c.weight<1.0f&&c.baseSlot!=c.overlaySlot)||
        n.y<=0.6f||u.control.w<=0||!macroFinite3(position)||!macroFinite3(reference)||
        !macroFinite3(n)||!macroFinite3(px)||!macroFinite3(py)||
        !isfinite(originalDx)||!isfinite(originalDy))return false;
     int2 rel=cell-u.control.xy;
     if(any(rel<int2(0))||any(rel>=int2(u.control.z)))return false;
-    r.size=int2(mp.shape.xy);r.layer=int(mp.keys.w)-1;r.rawBound=mp.grain.w;
-    if(any(r.size<int2(2))||any(r.size>=int2(513)))return false;
+    r.slotA=slot;r.slotB=c.overlaySlot;
+    r.mixed=c.weight>0.0f&&c.weight<1.0f&&c.baseSlot!=c.overlaySlot;
+    r.noDetile=c.noDetile;r.weight=r.mixed?c.weight:0.0f;
+    r.blendStrength=r.mixed?u.materialParams.x:0.0f;
+    if(!(r.blendStrength>=0.0f&&r.blendStrength<=8.0f))return false;
+    if(!terrainMacroPrepareResidualSlot(tex6,c,r.slotA,position,px,py,mp,r.a))return false;
+    r.b=r.a;
+    if(r.mixed&&(mb.pigment.w!=mp.pigment.w||mb.shape.w!=mp.shape.w||
+       !terrainMacroPrepareResidualSlot(tex6,c,r.slotB,position,px,py,mb,r.b)))return false;
     int seam=int(mp.shape.w),side=int(dr.atlas.z);
     if(seam<1||seam>8||side<17)return false;
     int2 ij=int2(floor(reference.xy));
@@ -214,19 +369,11 @@ static bool terrainMacroPrepareResidual(constant U0& dr,constant U2& u,texture2d
         float2 edge=min(nearCm,float2(float(u.control.z)*float(u.control.w))-nearCm);
         if(min(edge.x,edge.y)<float(pin))return false;
     }
-    int x=int(c.rotation*8u+c.scaleCode)*3;
-    r.rows=tex6.read(uint2(x,slot),0);r.phase=tex6.read(uint2(x+1,slot),0).xy;
-    if(!macroFinite2(r.rows.xy)||!macroFinite2(r.rows.zw)||!macroFinite2(r.phase))return false;
-    float2 uv=r.phase+float2(dot(r.rows.xy,position.xz),dot(r.rows.zw,position.xz));
-    float2 ux=float2(dot(r.rows.xy,px.xz),dot(r.rows.zw,px.xz));
-    float2 uy=float2(dot(r.rows.xy,py.xz),dot(r.rows.zw,py.xz));
-    float frequency=max(length(r.rows.xy),length(r.rows.zw));
-    if(!macroFinite2(uv)||!macroFinite2(ux)||!macroFinite2(uy)||!(frequency>0.0f)||
-       max(abs(uv.x),abs(uv.y))>=1024.0f||max(length(ux),length(uy))>1.0f)return false;
-    float pitch=1.0f/(frequency*float(max(r.size.x,r.size.y)));
+    float2 uv=terrainMacroResidualUV(r.a,position.xz),uvB=terrainMacroResidualUV(r.b,position.xz);
+    float pitch=min(r.a.pitch,r.b.pitch);
     float precision=max(max(abs(position.x),abs(position.z)),
         max(max(abs(position.y),abs(reference.z)),abs(dr.options.x)))*0.0000002384185791015625f;
-    float amplitude=r.rawBound*mp.pigment.w;
+    float amplitude=max(r.a.bound,r.b.bound)*mp.pigment.w;
     if(!(pitch>0.0f&&amplitude>0.0f)||
        precision>=min(pitch,amplitude)*0.0625f)return false;
     float footprint=max(length(px),length(py));
@@ -268,13 +415,30 @@ static bool terrainMacroPrepareResidual(constant U0& dr,constant U2& u,texture2d
     // F(t)=fade*strength*H(p+t*d)-fade*D(p)
     //      -(riseBase+fade*gradD*d)*t. No second full displacement.
     r.rise=front/n.y+r.fade*dot(gradD,r.toward.xz);
-    float slope=(mp.grain.y+mp.grain.z)*frequency*r.scaleHeight*1.0001f;
-    if(!(r.rise>1.1f*slope*travelRate&&r.rise>0.0f))return false;
-    r.limit=min((amplitude+abs(displacement)+4.0f*precision)*r.fade*1.0001f/r.rise,
-                maxRay*0.99999f);
-    if(travelRate>0.0f)r.limit=min(r.limit,clearance*0.999f/travelRate);
+    float sourceSlope=max(r.a.slope,r.b.slope);
+    if(r.blendStrength>0.0f)
+        sourceSlope+=(r.a.bound+r.b.bound)*0.174f*r.blendStrength*
+            (r.a.slope/(2.0f*r.a.bound)+r.b.slope/(2.0f*r.b.bound));
+    float slope=sourceSlope*r.scaleHeight*1.0001f;
+    if(!(r.rise>0.0f)||!isfinite(slope))return false;
+    float bound=(amplitude+abs(displacement)+4.0f*precision)*r.fade;
+    r.monotone=r.rise>1.1f*slope*travelRate;
+    r.search=float4(0.0f);
+    if(r.monotone){
+        r.limit=min(bound*1.0001f/r.rise,maxRay*0.99999f);
+        if(travelRate>0.0f)r.limit=min(r.limit,clearance*0.999f/travelRate);
+    }else{
+        // Nonmonotone traversal must fit the ENTIRE positive envelope
+        // inside this exact selected triangle, not stop at an edge.
+        if(travelRate>0.0f)maxRay=min(maxRay,clearance*0.999f/travelRate);
+        float spatialError=4.0f*precision+2e-6f/min(r.a.frequency,r.b.frequency);
+        float error=bound*2e-6f+spatialError*slope+4.0f*precision*(r.rise+r.fade);
+        if(!macroPrepareBoundedRelief(bound,slope,r.rise,travelRate,maxRay,error,r.search))return false;
+        r.limit=r.search.x;
+    }
     if(!(r.limit>0.0f)||!isfinite(r.limit)||
-       max(abs(uv.x),abs(uv.y))+frequency*travelRate*r.limit>=1024.0f)return false;
+       max(abs(uv.x),abs(uv.y))+r.a.frequency*travelRate*r.limit>=1024.0f||
+       max(abs(uvB.x),abs(uvB.y))+r.b.frequency*travelRate*r.limit>=1024.0f)return false;
     float3 originalN=normalize(cross(float3(px.x,originalDx,px.z),float3(py.x,originalDy,py.z)));
     if(originalN.y<0.0f)originalN=-originalN;
     if(!macroFinite3(originalN)||originalN.y<=0.6f)return false;
@@ -284,9 +448,15 @@ static bool terrainMacroPrepareResidual(constant U0& dr,constant U2& u,texture2d
 static bool terrainMacroResidualValue(texture2d_array<float,access::read> tex14,TerrainMacroResidualRay r,float3 p,float t,
         thread float& value) {
     float2 site=(p+r.toward*t).xz;
-    float2 uv=r.phase+float2(dot(r.rows.xy,site),dot(r.rows.zw,site));
-    float h=0.0f;
-    if(!terrainMacroAnchorHeight(tex14,uint(r.layer),uv,r.size,r.rawBound,h))return false;
+    float a=0.0f;
+    if(!terrainMacroResidualSlotRed(tex14,r.a,r.slotA,r.noDetile,site,a))return false;
+    float h=(2.0f*a-1.0f)*r.a.bound;
+    if(r.mixed){
+        float b=0.0f;
+        if(!terrainMacroResidualSlotRed(tex14,r.b,r.slotB,r.noDetile,site,b))return false;
+        float w=terrainControlHeightBlend(r.weight,a,b,r.blendStrength);
+        h=mix(h,(2.0f*b-1.0f)*r.b.bound,w);
+    }
     value=r.scaleHeight*h-r.applied-r.rise*t;
     return isfinite(value);
 }
@@ -298,16 +468,34 @@ static MacroRayHit terrainMacroTraceResidual(texture2d_array<float,access::read>
     hit.grainCell=int2(0);hit.localMetric=float2(0);hit.localFootprint=0.0f;hit.visibility=0.0f;
     float f0=0.0f,fhi=0.0f;
     if(!terrainMacroResidualValue(tex14,r,p,0.0f,f0)){hit.traceComplete=false;return hit;}
-    if(f0<=0.0f)return hit;
+    if(r.monotone&&f0<=0.0f)return hit;
     float lo=0.0f,hi=r.limit;
     if(!terrainMacroResidualValue(tex14,r,p,hi,fhi)||fhi>0.0f){hit.traceComplete=false;return hit;}
-    for(int i=0;i<18;++i){
-        float mid=(lo+hi)*0.5f,v=0.0f;
-        if(mid<=lo||mid>=hi)break;
-        if(!terrainMacroResidualValue(tex14,r,p,mid,v)){hit.traceComplete=false;return hit;}
-        if(v>0.0f)lo=mid;else hi=mid;
+    if(r.monotone){
+        for(int i=0;i<18;++i){
+            float mid=(lo+hi)*0.5f,v=0.0f;
+            if(mid<=lo||mid>=hi)break;
+            if(!terrainMacroResidualValue(tex14,r,p,mid,v)){hit.traceComplete=false;return hit;}
+            if(v>0.0f)lo=mid;else hi=mid;
+        }
+        if(hi-lo>r.limit*0.00001f){hit.traceComplete=false;return hit;}
+    }else{
+        MacroBoundedReliefSearch search;
+        if(!macroBeginBoundedRelief(r.search,f0,fhi,search)){hit.traceComplete=false;return hit;}
+        bool complete=false;
+        for(int node=0;node<128;++node){
+            float mid,witness;
+            int action=macroStepBoundedRelief(search,mid,witness);
+            if(action==2){lo=witness;hi=search.possibleUpper;complete=true;break;}
+            if(action==3)return hit;
+            if(action==4)break;
+            if(action==0){
+                float v=0.0f;
+                if(!terrainMacroResidualValue(tex14,r,p,mid,v)||!macroSplitBoundedRelief(search,mid,v))break;
+            }
+        }
+        if(!complete){hit.traceComplete=false;return hit;}
     }
-    if(hi-lo>r.limit*0.00001f){hit.traceComplete=false;return hit;}
     if(!(lo>0.0f))return hit;
     float3 hp=p+r.toward*lo;
     if(!macroFinite3(hp)||dot(hp-p,hp-p)<=0.0f)return hit;
@@ -321,6 +509,29 @@ static MacroRayHit terrainMacroTraceResidual(texture2d_array<float,access::read>
     return hit;
 }
 )MSL";
+
+inline std::string terrainMacroResidualSourceGlsl() {
+    auto kernel=std::string(kTerrainMacroResidualGLSL);
+    auto anchor=terrainMacroArrayAnchorGlsl();
+    terrainVirtualReplace(anchor,"terrainMacroAnchorHeight(","terrainMacroResidualSourceHeight(");
+    terrainVirtualReplace(anchor,"macroHeightTexel(","terrainMacroResidualSourceTexel(",4);
+    terrainVirtualReplace(anchor,",-bound,bound);",",0.0,1.0);");
+    const auto at=kernel.find("bool terrainMacroResidualSourceHeight(");
+    const auto end=kernel.find(';',at);
+    if(at==std::string::npos||end==std::string::npos)throw std::logic_error("Terrain residual anchor prototype");
+    kernel.replace(at,end-at+1,anchor);return kernel;
+}
+inline std::string terrainMacroResidualSourceMsl() {
+    auto kernel=std::string(kTerrainMacroResidualMSL);
+    auto anchor=terrainMacroArrayAnchorMsl();
+    terrainVirtualReplace(anchor,"terrainMacroAnchorHeight(","terrainMacroResidualSourceHeight(");
+    terrainVirtualReplace(anchor,"macroHeightTexel(","terrainMacroResidualSourceTexel(",4);
+    terrainVirtualReplace(anchor,",-bound,bound);",",0.0f,1.0f);");
+    const auto at=kernel.find("bool terrainMacroResidualSourceHeight(");
+    const auto end=kernel.find(';',at);
+    if(at==std::string::npos||end==std::string::npos)throw std::logic_error("Terrain residual anchor prototype");
+    kernel.replace(at,end-at+1,anchor);return kernel;
+}
 
 inline GeometryClipmapPbrShaderSource geometryClipmapMacroResidualShaderSource(
         bool transition,bool vt,bool far,macro::TileModelPass phase) {
@@ -352,11 +563,13 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroResidualShaderSource(
         "vec4 u_parent; vec4 u_options; ivec4 u_mask; };\n"
         "in highp vec3 v_residualReference;\n";
     terrainVirtualReplace(s.fragment,"void main() {",
-        block+terrainMacroHeightGlsl()+terrainMacroArrayAnchorGlsl()+kTerrainMacroResidualGLSL+"\nvoid main() {");
+        block+terrainMacroHeightGlsl()+macro::kBoundedReliefSearchGlsl+
+        (vt?"":kTerrainVirtualTapGLSL)+terrainMacroResidualSourceGlsl()+"\nvoid main() {");
     const std::string marker=main?"struct TerrainMacroMainOut {":native?"struct TerrainMacroNativeOut {":
         "fragment TerrainMacroTileOut fs_main(VOut in [[stage_in]],";
     terrainVirtualReplace(s.metal,marker,
-        terrainMacroHeightMsl()+terrainMacroArrayAnchorMsl()+kTerrainMacroResidualMSL+marker);
+        terrainMacroHeightMsl()+macro::kBoundedReliefSearchMsl+
+        (vt?"":kTerrainVirtualTapMSL)+terrainMacroResidualSourceMsl()+marker);
     terrainVirtualReplace(s.metal,"constant TerrainMacroGrainU& macroGrains [[buffer(7)]],",
         "constant TerrainMacroGrainU& macroGrains [[buffer(7)]],constant U0& residualDraw [[buffer(1)]],"
         "texture2d_array<float,access::read> tex14 [[texture(14)]],");
@@ -366,14 +579,16 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroResidualShaderSource(
     TerrainMacroResidualRay residualRay;
     bool macroTerrainEligible=false;
     if(macroControlValid)macroTerrainEligible=terrainMacroPrepareResidual(c,cell,macroSlot,
-        v_position,macroGeom,px,py,v_residualReference,originalDx,originalDy,u_camPos.xyz,mg,residualRay);)GLSL");
+        v_position,macroGeom,px,py,v_residualReference,originalDx,originalDy,u_camPos.xyz,mg,
+        u_terrainGrains[int(c.overlaySlot)],residualRay);)GLSL");
     terrainVirtualReplace(s.metal,
         "bool macroTerrainEligible=macroControlValid&&terrainMacroGrainEligible(u,c,cell,p,dx,dy,macroGeom,mg,\n        macroTerrain.chartOffset.xy);",
         R"MSL(float originalDx=dfdx(in.residualReference.z),originalDy=dfdy(in.residualReference.z);
     TerrainMacroResidualRay residualRay;
     bool macroTerrainEligible=false;
     if(macroControlValid)macroTerrainEligible=terrainMacroPrepareResidual(residualDraw,u,tex2,tex6,c,cell,macroSlot,
-        in.world,macroGeom,px,py,in.residualReference,originalDx,originalDy,f.camPos.xyz,mg,residualRay);)MSL");
+        in.world,macroGeom,px,py,in.residualReference,originalDx,originalDy,f.camPos.xyz,mg,
+        macroGrains.slots[c.overlaySlot],residualRay);)MSL");
     if(trace){
         terrainVirtualReplace(s.fragment,
             "MacroRayHit hit=macroTraceGrains(v_position,macroGeom,p+u_macroChartOffset.xy,px,py,dx,dy,\n"
