@@ -53,6 +53,8 @@
 #include "engine/render/RenderLightingSettings.h"
 #include "apps/studio-native/StudioFpsLightingDocument.h"
 #include "apps/studio-native/StudioMaterialValidation.h"
+#include "apps/studio-native/StudioMacroMaterialPatch.h"
+#include "engine/view/AppearanceAuthoringService.h"
 #include "apps/studio-native/StudioShaderGraphValidation.h"
 #include "apps/studio-native/StudioShaderGraphDraft.h"
 #include "apps/studio-native/StudioFacialRigDocument.h"
@@ -3964,10 +3966,17 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     throw std::runtime_error("Only existing library materials can be edited");
                 Json validatedPatch = Json::object();
                 Json subsurfacePatch = Json::object();
+                Json macroPatch=Json::object();
                 // Runtime materials.json stores project-relative texture paths.
                 // The HTML5 picker sends immutable GUIDs; resolve/validate them
                 // at the native trust boundary, never accept an arbitrary path.
                 for(const auto& [key,value]:patch.members()) {
+                    if(key.rfind("aiverseMacro.",0)==0){
+                        const auto field=key.substr(13);
+                        if(!studioMacroField(field))throw std::runtime_error("Unsupported MACRO field: "+key);
+                        macroPatch.set(field,value);
+                        continue;
+                    }
                     if (key.rfind("subsurface.",0)==0) {
                         // Universal subsurface block (engine/render/Subsurface.h): one field per Studio key,
                         // validated by the engine parser; textures are not editable from Studio.
@@ -4040,6 +4049,11 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     }
                     validatedPatch.set("subsurface",std::move(merged));
                 }
+                if(macroPatch.size()){
+                    const auto resolved=view::AppearanceAuthoringService::resolveMaterial(library,str(name),
+                        [](const std::string& warning){throw std::runtime_error(warning);});
+                    validatedPatch.set("aiverseMacro",mergeStudioMacroPatch(resolved["aiverseMacro"],macroPatch,texturePath));
+                }
                 Json request=Json::object();
                 request.set("name",str(name));
                 request.set("material",std::move(validatedPatch));
@@ -4057,7 +4071,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             }
             const Json library=editor::loadMaterialLibrary(ws_);
             Json result=Json::object();
-            result.set("library",library);
+            result.set("library",studioMacroLibraryForBrowser(library));
             result.set("files",editor::materialFilePaths(ws_));
             try { result.set("pendingPublications",StudioMaterialPublicationJournal::inspect(ws_.project.dir));result.set("quarantinedPublications",StudioMaterialPublicationJournal::inspectQuarantine(ws_.project.dir)); }
             catch(const std::exception& e){result.set("publicationInspectionError",str(e.what()));}
