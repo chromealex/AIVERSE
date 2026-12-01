@@ -25,8 +25,13 @@ def assets(scene):
             m["pathLengthMetres"]>=40 and m["landscapeWidthMetres"]>=60 and
             .10<=m["featherMetres"]<=.25 and 18000<m["coreBlades"]<=m["blades"]<=42001
             and m["overhangingBlades"]>500, "natural trail geometry and bounded dense grass")
-    require(auto["macroShadowRadius"]==off["macroShadowRadius"]==3.,
-            "matched concentrated local shadow region")
+    require(auto["macroShadowRadius"]==off["macroShadowRadius"]==3.
+            and auto["macroShadowMinRadius"]==off["macroShadowMinRadius"]==.45
+            and auto["macroShadowPrecision"]==off["macroShadowPrecision"]
+            and auto["look"]==off["look"]
+            and auto["look"]["shadowMapSize"]==8192
+            and auto["look"]["shadowSoftness"]<=.005,
+            "matched metric small-world shadow precision")
     require(auto["far"]==off["far"] and auto["far"]>=60., "extended landscape far plane")
     sections=m["trailSections"]
     zz=np.array([p["z"] for p in sections])
@@ -118,7 +123,7 @@ def assets(scene):
         p = scene/info["uri"]
         require(hashlib.sha256(p.read_bytes()).hexdigest() == info["sha256"], "map hash "+name)
         with Image.open(p) as im:
-            require(im.size == (256,256) and im.mode == "RGB", "map format "+name)
+            require(im.size == (info["width"],info["height"]) == (512,512) and im.mode == "RGB", "map format "+name)
             if name.endswith("_orm"):
                 require(np.all(np.asarray(im)[...,2] == 0), "sand/grass must be nonmetallic")
     profiles = [x["extras"]["aiverseMacro"] for x in g["materials"] if "aiverseMacro" in x.get("extras", {})]
@@ -126,10 +131,18 @@ def assets(scene):
             and [x["mode"] for x in profiles].count("normalHeight") == 3, "import profiles")
     for profile in profiles:
         if profile["mode"] == "granular":
-            require("heightTexture" not in profile and profile["grain"]["maxDiameter"] <= profile["grain"]["cellMetres"],
-                    "granular mode accepts normal substrate only")
+            grain=profile["grain"]
+            require("heightTexture" not in profile and grain["layoutVersion"]==5
+                    and profile["density"]==1. and 1.4*grain["cellMetres"]<=grain["minDiameter"]
+                    <=grain["maxDiameter"]<=2.*grain["cellMetres"]
+                    and m["sandSitesPerSquareMetre"]>=3.8e7,
+                    "dense overlapping granular layout")
         else:
-            require(profile["heightTexture"]["index"] < len(g["textures"]), "leaf height binding")
+            fine=profile["fineRelief"]
+            require(profile["heightTexture"]["index"] < len(g["textures"])
+                    and fine["twoSided"] and fine["subdivisionsU"]==4 and fine["subdivisionsV"]==2
+                    and 0<fine["amplitudeMetres"]<=profile["maxDisplacementMetres"]*.5,
+                    "leaf fine procedural height binding")
     track = read(scene/"tour.json")
     require(.001 <= track["minDistanceMetres"] <= .01, "millimetre-scale tour opt-in")
     for camera in auto["cameras"]:
@@ -163,6 +176,12 @@ def captures(folder, cameras):
                 require(row.get("physicalSkyEncoded") is True and row.get("macroDynamicGiBound") is True
                         and row.get("windRigEnabled") is True, "native sky, GI or wind not admitted")
                 require(row.get("macroAutoDetail") == (mode=="auto"), "per-frame auto detail reset")
+                require(0<row.get("shadowWorldTexelMetres",0)<.002
+                        and row.get("sunShadowModelTriangles",0)>0,
+                        "missing native sun caster pass / metre-scale shadow precision")
+                if i in (3,4,6):
+                    require(row["shadowWorldTexelMetres"]<.00025,
+                            "close-up shadow map is too coarse")
                 for key in ("macroThinDetailDraws","macroGranularDetailDraws","macroWindDetailDraws"):
                     family = row.get(key, [])
                     require(len(family)==4 and all(isinstance(x,int) and 0<=x<=d[i]
