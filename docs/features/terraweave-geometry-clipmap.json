@@ -26,6 +26,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c4b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5b.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6a.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -41,6 +42,7 @@
     "engine/render/GeometryClipmapGpuShaders.h",
     "engine/render/GeometryClipmapHeightCache.h",
     "engine/render/GeometryClipmapHeightRhi.h",
+    "engine/render/GeometryClipmapImportedView.h",
     "engine/render/GeometryClipmapMacroCombinedReliefShaders.h",
     "engine/render/GeometryClipmapMacroCompositeShaders.h",
     "engine/render/GeometryClipmapMacroGrainDetailShaders.h",
@@ -71,6 +73,8 @@
     "engine/render/TerrainControlDisplacement.h",
     "engine/render/TerrainControlFarPages.h",
     "engine/render/TerrainControlFarPool.h",
+    "engine/render/TerrainControlMacroAssetImport.h",
+    "engine/render/TerrainControlMacroAssetPublication.h",
     "engine/render/TerrainControlMacroGrains.h",
     "engine/render/TerrainControlMacroProfiles.h",
     "engine/render/TerrainControlMacroRelief.h",
@@ -106,22 +110,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6c5b: bounded rightmost positive-root search for certified nonmonotone combined fields; exact two-slot detiled displaced residual uses reconstructed original UNORM8 before filtering and existing height-contrast blend. Both existing monotone and 6c5a grain/pigment paths retained. Arbitrary slopes, mixed/composite grains over residual and tighter camera-local raster/depth contract pending.",
+      "note": "Stage 6c6a: asset-time canonical imported terrain MACRO normal/height plan, exact original generation/layer evidence, fenced optional relief publication, automatic same-source displacement proof and imported view preparation wired to existing sparse diagnostic coverage barrier. Host decoded-source resolver and default production switch pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Shared CPU/GLSL/MSL bounded interval state machine: complete amplitude envelope, endpoint Lipschitz exclusion, positive witness and rightmost bracket, 24 pending intervals/128 visits. Residual reuses original certified source, periodic taps and actual interpolated displacement/gradient; unchanged U6 4096-byte ABI, geometry/material/projection/fence, no new mesh, texture or binding.",
+      "note": "Original material/VT owner retained, bounded signed relief-only pool uses existing Device allocation ledger/fences. Immutable imported material, displacement and residual certificate retain exact identity. Asset work outside frame; previous exact view/displacement reuse, canonical fallback before registration. No new mesh/material registry or shader ABI.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "MacroBoundedReliefSearch.h, MacroBoundedReliefSearchShaders.h and shared residual field/oracle; exact combined/residual shader source routes and per-slot RG16 recovery certificate authored. Native/mock regression fixtures extended. Exact isolated CPU headers compiled/executed; full repository build NOT RUN.",
+      "note": "TerrainMacroImportSource/buildTerrainMacroImport, TerrainMacroReliefPool/publishTerrainMacroAssets, prepareGeometryClipmapImportedView and drawTerraWeaveImportedClipmapDiagnostic authored. Source generation and live metadata checked. Isolated exact C++20 pool/validator bodies compiled with test doubles; full build NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Both existing skills updated with 6c5b bounded nonmonotone, exact mixed/detiled residual and refusal rules. Catalog check NOT RUN.",
+      "note": "Both existing skills updated with asset-time import, exact generation/ownership and lifecycle contract. Catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -146,17 +150,17 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Canonical MACRO material profile and normal-derived bake exposed; production texture asset import/graph resolution pending.",
+      "note": "Canonical normal/height bake and imported resolved pixel source API authored; actual production filesystem/Texture Graph/asset owner resolution still pending.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Existing strict monotone 18-step path retained; bounded nonmonotone fallback at most 128 interval visits and fixed 24-entry stack; no new draw-time uploads or persistent resources. GPU timing NOT measured.",
+      "note": "Relief pool bounded 1..32 slots, per-array 1 Mi texel cap, shared Device budget and completed fences. No per-frame normal solve, relief upload or proof scan. Exact stationary view/displacement reuse. Actual GPU timing unmeasured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Canonical GLSL/MSL source adapter checks PASS (2 adapters). Actual native shader compilation, raster/visual and hardware acceptance NOT RUN.",
+      "note": "Full native C++/GLSL/MSL compilation and real Metal/Vulkan visual/performance acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -176,22 +180,22 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact isolated C++20 headers compiled with warnings as errors; 100000 analytic piecewise-linear oracle cases PASS (88549 hit, 9208 miss, 2243 incomplete), multi-root, negative-start, budget/clipped/nonfinite refusal checks PASS. Binary32 UNORM8 recovery 3840 cases PASS (2543 certified recovery, 1297 insufficient precision refused). Two exact source adapters PASS. Repository CTest/native GPU NOT RUN.",
+      "note": "Exact extracted C++20 validator and pool bodies compiled with warnings as errors using isolated Device/ledger/uploader test doubles: 46080 mip, 18432 normal, 1000 lifecycle scenarios PASS. 13 fetched-source contract checks PASS. Three-slot repository mock fixture authored; full CTest/native GPU NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6c5b handoff recorded on isolated joint branch; main and other agent source branch unchanged.",
+      "note": "Stage 6c6a handoff recorded on isolated joint branch; main/source branch unchanged.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Complete envelope and bounded rightmost proof, exact recovered red/slope certificate, mixed residual control/triangle provenance and retained limitations documented.",
+      "note": "Asset source generation, optional publication, exact proof, view preparation, release/shutdown and host limitations documented.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Not ready: camera-local precision, arbitrary slopes and residual composite grains, VT height-contrast continuity, production asset importer/proof and host/receiver parity, native visual/performance gates pending.",
+      "note": "Not ready: actual decoded-source host and production terrain switch, VT height-contrast continuity, receiver/pass parity, camera-local precision, arbitrary slopes/composite residual, Studio/MCP and native visual/performance gates pending.",
       "evidence": []
     }
   },
