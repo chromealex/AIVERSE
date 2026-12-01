@@ -24,6 +24,17 @@ def assets(scene):
     require(len(auto["cameras"]) == 7 and auto["macroMode"] == "auto" and off["macroMode"] == "off",
             "expected seven matched poses")
     require(auto["cameras"] == off["cameras"] and auto["near"] == off["near"], "A/B camera parity")
+    require(auto["postfx"] == off["postfx"] and auto["dynamicGI"] == off["dynamicGI"],
+            "A/B atmosphere, post and GI parity")
+    require(auto["postfx"]["hdr"] == "on" and auto["postfx"]["physicalSky"]["enabled"],
+            "physical atmosphere recipe")
+    require({x["type"] for x in auto["postfx"]["effects"]} ==
+            {"ambientOcclusion","autoExposure","temporalResolve","bloom","colorGrade","smaa"},
+            "complete requested post chain")
+    leaves = [x for x in g["materials"] if "aiverseSubsurface" in x.get("extras", {})]
+    require(len(leaves)==3 and all(x["extras"]["aiverseSubsurface"]["mode"]=="thin"
+            and x["extras"]["aiverseSubsurface"]["thicknessTexture"]["index"]<len(g["textures"])
+            and "occlusionTexture" not in x for x in leaves), "leaf SSS/texture-slot binding")
     require((scene/"scene.bin").stat().st_size == g["buffers"][0]["byteLength"], "buffer length")
     for a in g["accessors"]:
         view = g["bufferViews"][a["bufferView"]]
@@ -67,6 +78,8 @@ def captures(folder, cameras):
             require(report.get("complete") is True, "incomplete native report "+str(stem))
             require(report.get("macroMode") == mode and report.get("macroAuthoredMaterials",0) == 4,
                     "invalid MACRO import / mode "+str(stem))
+            require(report.get("macroThinMaterials")==3 and report.get("dynamicGiBackend")=="cpu",
+                    "missing imported thin materials or native GI")
             frames = report.get("frames", [])
             require(len(frames) >= 30, "missing measured frames "+str(stem))
             for row in frames:
@@ -74,19 +87,33 @@ def captures(folder, cameras):
                 d = row.get("macroDetailDraws", [])
                 require(len(d)==4 and all(isinstance(x,int) and x>=0 for x in d)
                         and row.get("macroModelError") == "", "missing valid native tier counts")
+                require(row.get("physicalSkyEncoded") is True and row.get("macroDynamicGiBound") is True,
+                        "native sky or GI did not execute")
+                require(row.get("macroAutoDetail") == (mode=="auto"), "per-frame auto detail reset")
+                for key in ("macroThinDetailDraws","macroGranularDetailDraws"):
+                    family = row.get(key, [])
+                    require(len(family)==4 and all(isinstance(x,int) and 0<=x<=d[i]
+                            for i,x in enumerate(family)), "invalid family tier counts")
                 if mode == "off":
                     require(sum(d)==0, "MACRO executed in off comparison")
+            require(any(row.get("temporalResolved") is True for row in frames),
+                    "no real temporal resolve")
+            fx = {x["type"]:x for x in report.get("capturedPrismaEffects", [])}
+            for effect in ("ambientOcclusion","autoExposure","temporalResolve","bloom","colorGrade","smaa"):
+                require(fx.get(effect,{}).get("encoded") is True, "PRISMA effect not encoded: "+effect)
             with Image.open(stem.with_suffix(".ppm")) as img:
                 require(img.size==(1920,1080), "invalid native capture size")
                 pair[mode] = (np.array(img.convert("RGB")), frames)
         a, rows = pair["auto"]
         b, _ = pair["off"]
-        # Center aimed at sand/leaf. Tier counts are global, not per-material proof.
+        # Center aimed at sand/leaf. Counts identify the material family, not exact pixel ownership.
         fraction = float(np.any(a[486:594,864:1056] != b[486:594,864:1056], axis=2).mean())
         tiers = [max(r["macroDetailDraws"][t] for r in rows) for t in range(4)]
         print(camera["name"], "native tier maxima", tiers, "center changed", fraction)
         if i in (4,6):
-            require(tiers[2]+tiers[3] > 0, "no native analytical close-up route")
+            family = "macroGranularDetailDraws" if i==4 else "macroThinDetailDraws"
+            require(any(sum(r[family][2:])>0 for r in rows),
+                    "no native analytical close-up for expected material family")
             require(fraction > .01, "close-up indistinguishable from base PBR")
     print("NATIVE ACTIVITY PASS (visual quality and performance still require review)")
 
