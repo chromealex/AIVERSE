@@ -10,6 +10,7 @@
 #include "engine/render/CameraPng.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
+#include "engine/render/Subsurface.h"
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
 #include "MacroMaterialGallery.h"
@@ -519,6 +520,23 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     const auto twoLocal=run(normal2,true,2,"tier2_derived_local");
     nearerDepth(one,two,"Macro2 derived vs Macro1");
     compareLocal(two,twoLocal,"Macro2 derived local",false);
+    // Native thin-sheet + analytic height. The thickness source borrows
+    // tex4 and is sampled at the displaced chart UV; U2 stays independent
+    // from MACRO U6. Do not involve the separately guarded replay path.
+    auto thinBase=off,thinRelief=normal2;
+    for(auto* mats:{&thinBase,&thinRelief}){
+        auto& m=(*mats)[0];
+        m.subsurface=subsurfacePreset("grass");
+        m.subsurface.thicknessTex=0;m.subsurface.thicknessChannel=0;
+        m.subsurface.thickness=.00016f;m.occlusionTex=-1;
+    }
+    const auto thin0=run(thinBase,false,0,"thin_base");
+    const auto thin2=run(thinRelief,false,0,"thin_relief");
+    require(selectedZoomTier(thin2)==2&&renderer.macroThinDetailDraws()[2]==1,
+            "actual thin-sheet analytic permutation");
+    nearerDepth(thin0,thin2,"thin-sheet height vs base");
+    require(changedHdr(two,thin2)>32,"thin-sheet shading changes real HDR");
+    std::puts("[macro-materials] PASS native thin sheet plus analytical height");
     const auto three=run(macro3,false,0,"tier3_composite_native");
     const auto threeLocal=run(macro3,true,4,"tier3_composite_local");
     nearerDepth(two,three,"Macro3 composite vs Macro2");
