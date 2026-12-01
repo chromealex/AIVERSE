@@ -51,6 +51,11 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     const render::GeometryClipmapRenderOriginCm origin{
         int64_t(originCell.x)*factor,int64_t(originCell.y)*factor,int64_t(originCell.z)*factor};
     const TerrainPatchRenderOriginCm terrainOrigin{origin.x,origin.y,origin.z};
+    // Declare the checked-only lighting demand before capture can refuse.
+    // The ordinary terrain/raster fallback remains unchanged, but must not
+    // accidentally composite an older ordinary Luma packet in this view.
+    const bool checkedDemand=scope.opaqueSunAndLumaReceiversOnly&&
+        scope.receiverPost==&post&&post.requireCheckedSurfaceView(scope.lumaOccluderRevision);
     const auto proof=[&]{
         return render::lumaMixedSceneOwnersCurrent(owners,remainingOwnersCurrent);
     };
@@ -58,12 +63,13 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         renderer.visibilityMask(),renderer.modelLodEnabled(),maxTriangles,deform);
     // Fail closed on missing view/certificate; still draw the complete
     // ordinary scene. The masked bridge remains the sole suppression owner.
-    if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||
-       !scope.sparseOccupancyComplete||!scope.opaqueSunAndLumaReceiversOnly||
-       scope.receiverPost!=&post||!gpu||!gpu->owns(view)||
+    if(!checkedDemand||!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||
+       !scope.sparseOccupancyComplete||!gpu||!gpu->owns(view)||
        !gpu->ownsHeightSource(pages)||gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
        gpu->colourFormat()!=gfx::PixelFormat::RGBA16F||
        view->window.stamp!=stamp||terrain.soilRevision()!=stamp.revision||
+       terrain.pendingTiles()!=0||!terrain.clipmapSurfaceGroupEligible()||
+       (terrain.surfaceEpoch()&&!scope.certifiedSurfaceGroup)||
        !render::geometryClipmapReceiverRouteStable(material)||
        !render::terrainControlPbrMatches(material,origin,view->observerId)||
        !post.canPublishFreshCheckedGeometry(scope.lumaOccluderRevision,sceneToken)||

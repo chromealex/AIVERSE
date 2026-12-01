@@ -1899,3 +1899,19 @@ The test-only parity gate is not a production certificate. Use
 `--require-device` for a no-skip native acceptance run. This source is
 authored, NOT compiled or executed here. No pixel parity, real LENS
 scheduler integration, Metal execution, or native acceptance claim.
+
+### Stage 6c7k7d2b — checked view demand and early refusal
+
+The mixed host declares an explicit checked-only Luma demand before capture.
+Even if the mask, owner proof, budget or GPU preflight refuses before a new
+BVH is published, the current view cannot composite an old ordinary BVH
+or confirmed direct history. A demand is exact to the requested geometry
+revision, idempotent for the same revision, sticky-invalid on conflicting
+or zero revisions, and reset at beginView/resolve/shutdown. Legacy callers
+which never declare the demand retain their ordinary route.
+The host also refuses pending terrain or uncertified surface groups before
+mixed capture. Ordinary raster registration remains unchanged. The native
+combined fixture now renders the very first refused view with a previous
+ordinary geometry packet already published; it requires no direct composite,
+dispatch or history reuse, followed by a fresh successful checked view.
+Native fixture authored, not run; no pixel or whole-world parity claim.

@@ -19,6 +19,7 @@
 #include "LumaWeaveHdrCompositeShader.h"
 #include "LumaWeaveTextureRetirement.h"
 #include "LumaWeaveGpuPacket.h"
+#include "LumaCheckedViewDemand.h"
 #include "RtReflections.h"
 #include <memory>
 #include <algorithm>
@@ -135,7 +136,7 @@ public:
         rtPacket_.reset();
         requestedQuality_=quality_=LumaWeaveQuality::Balanced;
         adaptiveEnabled_=false;composeWithStaticGrid_=false;checkedReceiverPrevious_=false;
-        checkedGeometry_.ordinaryPublished();
+        checkedGeometry_.ordinaryPublished();checkedViewDemand_.reset();
         graphicsUse_.afterGpuIdle();
         frame_={};last_={};
         return true;
@@ -240,7 +241,7 @@ public:
     // registration refuses, no direct Luma is composed until the host
     // successfully publishes a newer matching ordinary or checked BVH.
     bool canPublishFreshCheckedGeometry(uint64_t revision,uint64_t sceneToken)const {
-        return sceneToken&&sceneToken_==sceneToken&&revision&&
+        return sceneToken&&sceneToken_==sceneToken&&revision&&checkedViewDemand_.admits(revision)&&
                checkedReceiverBaseInputs()&&!material_.valid()&&!surface_.valid()&&
                checkedGeometry_.allowsOrdinaryPublication(revision)&&
                (!geometryPublished_||revision>producer_.geometryRevision());
@@ -276,12 +277,20 @@ public:
     // In particular an old material G-buffer from another viewport is unsafe.
     void beginView(uint64_t sceneToken) {
         if(!sceneToken)throw std::invalid_argument("LumaWeave requires nonzero view serial");
-        checkedGeometry_.leaveView();
+        checkedGeometry_.leaveView();checkedViewDemand_.reset();
         sceneToken_=sceneToken;
         material_={};receiverDepth_={};
         surface_={};surfaceReceiverDepth_={};
         materialToken_=surfaceToken_=0;
     }
+    // An explicit checked host calls this before attempting any capture.
+    // Even if no new BVH is published, this view cannot composite a prior
+    // ordinary packet or reuse a confirmed direct-light history.
+    bool requireCheckedSurfaceView(uint64_t revision) noexcept {
+        const bool valid=checkedViewDemand_.require(revision);
+        return sceneToken_!=0&&valid;
+    }
+    bool checkedSurfaceViewRequired()const noexcept{return checkedViewDemand_.required();}
     bool setReceiverMaterial(gfx::TextureHandle albedoMetallic,
                              gfx::TextureHandle receiverDepth,uint32_t width,
                              uint32_t height,uint64_t sceneToken) {
@@ -385,7 +394,7 @@ public:
         return {sceneToken_,geometryRevision};
     }
     void acceptCheckedSurfaceReceiverFrame(CheckedSurfaceReceiverPlan plan,bool complete)override {
-        const bool requested=plan.valid()||checkedGeometry_.requiresChecked();
+        const bool requested=plan.valid()||checkedGeometry_.requiresChecked()||checkedViewDemand_.required();
         // Strict terrain route deliberately does not reuse independent
         // Luma history until geometry/VT/view continuity is certified.
         // Also invalidate on departure; pending completion cannot revive it.
@@ -480,7 +489,7 @@ public:
                 quality_=adaptive_.quality();
         }
         frame_={};
-        frame_.checkedReceiversRequested=checkedGeometry_.requiresChecked();
+        frame_.checkedReceiversRequested=checkedGeometry_.requiresChecked()||checkedViewDemand_.required();
         frame_.lastGpuCompletion=producer_.poll();
         // Metal compositor must NEVER sample the source depth texture while
         // it is simultaneously attached as a depth target. Use a separate,
@@ -492,7 +501,8 @@ public:
                                   ready() && downstream_.linearScene() &&
                                   scene_.colorTarget.valid() && scene_.depthTarget.valid() &&
                                   w>0 && h>0 && uint32_t(w)<=16384 && uint32_t(h)<=16384 &&
-                                  sourcesPublished_ && geometryPublished_ && producer_.geometryCurrentForScene(sceneToken_);
+                                  sourcesPublished_ && geometryPublished_ && producer_.geometryCurrentForScene(sceneToken_) &&
+                                  (!checkedViewDemand_.required()||checkedReceiverInputs(checkedViewDemand_.revision()));
         // No source at all (e.g. a light region outside the view): nothing to
         // add, so no receiver passes, compute or composite this frame.
         frame_.idle=eligibleInputs && producer_.sourceCount()==0;
@@ -573,7 +583,7 @@ public:
         // Do not bypass existing ScreenLighting, PostFx, HUD or UI pipeline.
         downstream_.resolve(device,out,frame);
         // Reset token so even an automatic caller begins a distinct frame.
-        checkedGeometry_.leaveView();
+        checkedGeometry_.leaveView();checkedViewDemand_.reset();
         sceneToken_=0;objectVelocity_={};
         material_={};receiverDepth_={};materialToken_=0;
         surface_={};surfaceReceiverDepth_={};surfaceToken_=0;
@@ -588,7 +598,7 @@ private:
             downstream_.active()&&downstream_.supportsLegacyLocalSurfaceLighting();
     }
     bool checkedReceiverInputs(uint64_t revision)const {
-        return revision&&checkedReceiverBaseInputs()&&geometryPublished_&&producer_.geometryRevision()==revision&&
+        return revision&&checkedViewDemand_.admits(revision)&&checkedReceiverBaseInputs()&&geometryPublished_&&producer_.geometryRevision()==revision&&
             checkedGeometry_.allowsChecked({sceneToken_,revision})&&producer_.geometryCurrentForScene(sceneToken_);
     }
     bool legacyConflict() const {
@@ -727,6 +737,7 @@ private:
     bool adaptiveEnabled_=false;
     bool composeWithStaticGrid_=false,checkedReceiverPrevious_=false;
     CheckedSurfaceOccluderPublication checkedGeometry_;
+    LumaCheckedViewDemand checkedViewDemand_;
     FrameStats frame_{},last_{};
 };
 

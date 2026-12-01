@@ -177,11 +177,14 @@ void run(gfx::Device& dev,bool gpuRoute){
     LumaWeaveRegistry lights;lights.publish({lamp});
     LumaWeaveClusters clusters;clusters.rebuild(lights,LumaClusterConfig{});
     CHECK(post.publishSources(lights,clusters));
+    // Real prior ordinary publication: the FIRST refused checked view must
+    // not silently use this packet, even before any checked BVH has existed.
+    CHECK(post.publishGeometry({},1));
     dev.endFrame();CHECK(dev.waitForResourceIdle());
 
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
-    uint64_t revision=1;
-    const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,bool expectTerrain){
+    uint64_t revision=2;
+    const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,bool expectTerrain,bool renderRefusal=false){
         dev.beginFrame(kWidth,kHeight);post.pollGpu();
         const uint64_t token=100+revision,observer=1+viewIndex;
         downstream.setViewId(observer);post.beginView(token);
@@ -215,7 +218,7 @@ void run(gfx::Device& dev,bool gpuRoute){
             owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
             post,pages,token,budget,nullptr,nullptr,settings,material);
         renderer.exchangeModelPacketTap(std::move(previous));
-        CHECK(result.submitted&&result.rosterBound==expectBound);
+        CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
         CHECK((result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback)==expectTerrain);
         CHECK(ownerCalls==1&&tailCalls==1&&dynamicDraws==1&&authoredTerrain==1&&geometry.stats().submitted==2);
         if(expectTerrain){
@@ -230,15 +233,25 @@ void run(gfx::Device& dev,bool gpuRoute){
         }else{
             CHECK(post.screen().geometryRevision()==previousRevision);
             CHECK(!post.planCheckedSurfaceReceivers(revision).valid());
-            // Test rejection before GPU use; discard only this test's registered
-            // raster list after verifying every ordinary owner submitted once.
-            renderer.discardSceneSubmission();
+            if(renderRefusal){
+                // Exercise actual renderer fallback, not just registration.
+                renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
+                const auto& stats=post.stats();
+                CHECK(stats.checkedReceiversRequested&&!stats.checkedReceiversComplete&&
+                      !stats.composited&&!stats.gpuCasterCompositionEncoded&&
+                      !stats.reusedPrevious&&!stats.submission.encoded);
+                CHECK(!post.checkedSurfaceViewRequired()&&!post.screen().busy());
+            }else{
+                // Remaining rejection cases inspect the once-only ordinary list.
+                renderer.discardSceneSubmission();
+            }
         }
         dev.endFrame();
         if(expectTerrain)waitPost(dev,post,gpuRoute);
         else CHECK(dev.waitForResourceIdle());
         ++revision;
     };
+    frame(0,false,false,8192,false,false,true); // old ordinary BVH must not composite
     frame(0,true,false,8192,true,true);
     frame(1,true,false,8192,true,true); // distinct camera + observer + publication token
     frame(0,false,false,8192,false,false); // missing embedded owner proof

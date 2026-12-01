@@ -6,6 +6,7 @@
 #include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/render/GeometryClipmapLumaPublication.h"
 #include "engine/render/LumaMixedSceneOwners.h"
+#include "engine/render/LumaCheckedViewDemand.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <string_view>
@@ -130,6 +131,17 @@ static void testVulkanPosePublication(){
                        glsl.find("ji[q]>=u.e.y")<glsl.find("r0 += P[u.b.y + slot * 3u]"));
 }
 
+static void testCheckedViewDemand(){
+    LumaCheckedViewDemand demand;
+    AIVERSE_TEST_CHECK(!demand.required()&&demand.admits(0)&&demand.admits(1));
+    AIVERSE_TEST_CHECK(demand.require(7)&&demand.require(7)&&demand.required());
+    AIVERSE_TEST_CHECK(demand.admits(7)&&!demand.admits(8)&&!demand.admits(0));
+    AIVERSE_TEST_CHECK(!demand.require(8)&&!demand.require(7)&&!demand.admits(7));
+    demand.reset();
+    AIVERSE_TEST_CHECK(!demand.require(0)&&!demand.require(9)&&!demand.admits(9));
+    demand.reset();
+    AIVERSE_TEST_CHECK(demand.require(9)&&demand.admits(9)&&!demand.admits(7));
+}
 static void testAutomaticMixedRoster(bool vulkan){
     VisibilityDevice dev;dev.info_.backend=vulkan?gfx::Backend::Vulkan:gfx::Backend::Metal;
     dev.computeEnabled=true;dev.vkPose=vulkan;
@@ -231,6 +243,11 @@ static void testAutomaticMixedRoster(bool vulkan){
     } downstream;
     LumaWeavePostProcess post(downstream,uninitialized.lights);
     AIVERSE_TEST_CHECK(post.initialize(dev));post.beginView(42);
+    AIVERSE_TEST_CHECK(!post.checkedSurfaceViewRequired());
+    AIVERSE_TEST_CHECK(post.requireCheckedSurfaceView(7)&&post.checkedSurfaceViewRequired());
+    AIVERSE_TEST_CHECK(!post.requireCheckedSurfaceView(8)&&!post.requireCheckedSurfaceView(7));
+    post.beginView(42);
+    AIVERSE_TEST_CHECK(!post.checkedSurfaceViewRequired());
     GeometryClipmapLumaPublicationRequest request;request.post=&post;request.sceneToken=42;request.maxTriangles=8;
     AIVERSE_TEST_CHECK(request.bindMixedRoster(roster)&&request.mixedRosterCurrent(7));
     GeometryClipmapLumaPublicationRequest guarded;guarded.post=&post;guarded.sceneToken=42;guarded.maxTriangles=8;
@@ -254,6 +271,7 @@ static void testAutomaticMixedRoster(bool vulkan){
 }
 
 int main(){
+    testCheckedViewDemand();
     testAutomaticMixedRoster(false);
     testAutomaticMixedRoster(true);
     testVulkanPosePublication();
