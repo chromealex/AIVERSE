@@ -21,6 +21,67 @@ struct TerrainDisplacementAssets {
     std::array<TerrainDisplacementMaterial,32> slots{};
     bool linearHeightSourceCertified=false;
 };
+// Asset-time proof that a canonical explicit-height MACRO chart and
+// the displacement mip chain refer to the SAME full-frequency source.
+// The proof retains the immutable publications; it is not a mutable
+// per-frame flag or a normal-map heuristic.
+class TerrainDisplacementResidualCertificate final {
+public:
+    const std::shared_ptr<const TerrainDisplacementAssets>& assets()const noexcept{return assets_;}
+    const TerrainMacroReliefLease& relief()const noexcept{return relief_;}
+    uint32_t slots()const noexcept{return slots_;}
+private:
+    TerrainDisplacementResidualCertificate(std::shared_ptr<const TerrainDisplacementAssets> a,
+            TerrainMacroReliefLease r,uint32_t slots)
+        :assets_(std::move(a)),relief_(std::move(r)),slots_(slots){}
+    friend std::shared_ptr<const TerrainDisplacementResidualCertificate>
+        certifyTerrainDisplacementResidual(const std::shared_ptr<const TerrainDisplacementAssets>&);
+    std::shared_ptr<const TerrainDisplacementAssets> assets_;
+    TerrainMacroReliefLease relief_;
+    uint32_t slots_=0;
+};
+using TerrainDisplacementResidualLease=std::shared_ptr<const TerrainDisplacementResidualCertificate>;
+
+// Call once when publishing the immutable displacement assets, not in
+// prepareGeometryClipmapDisplacement or a render callback. Check the
+// canonical explicit bake formula against every actual level-zero red
+// byte, identical metric amplitude and logical dimensions. Derived
+// normal-only or granular fields are NOT assumed to be the same source.
+inline TerrainDisplacementResidualLease certifyTerrainDisplacementResidual(
+        const std::shared_ptr<const TerrainDisplacementAssets>& assets) {
+    if(!assets||!assets->linearHeightSourceCertified||!assets->materialAssets)return {};
+    const auto& material=*assets->materialAssets;
+    const auto& relief=material.macroRelief;
+    if(!relief||relief->layout.palette!=material.macroPalette||
+       !validTerrainMacroReliefLayout(relief->layout))return {};
+    uint32_t slots=0;
+    for(uint32_t slot=0;slot<32;++slot){
+        if(!relief->layout.layer[slot])continue;
+        const auto& s=*relief->layout.palette->slots[slot];
+        const auto& d=assets->slots[slot];
+        if(s.profile.mode!=macro::MaterialMode::NormalHeight||!s.relief->explicitHeight||
+           d.amplitudeMetres!=s.profile.maxDisplacementMetres||d.mips.empty()||
+           !std::isfinite(d.amplitudeMetres)||d.amplitudeMetres<=0.f)continue;
+        const auto& mip=d.mips.front();const auto& tile=*s.relief;
+        if(!mip.red||mip.width!=tile.width||mip.height!=tile.height||
+           mip.red->size()!=tile.heights.size())continue;
+        bool same=true;
+        for(size_t i=0;i<tile.heights.size();++i){
+            const float expected=(float((*mip.red)[i])*(2.f/255.f)-1.f)*d.amplitudeMetres;
+            if(!std::isfinite(tile.heights[i])||tile.heights[i]!=expected){same=false;break;}
+        }
+        if(same)slots|=uint32_t(1)<<slot;
+    }
+    if(!slots)return {};
+    return TerrainDisplacementResidualLease(new TerrainDisplacementResidualCertificate(assets,relief,slots));
+}
+inline bool terrainDisplacementResidualMatches(const TerrainDisplacementResidualLease& proof,
+        const std::shared_ptr<const TerrainDisplacementAssets>& assets,const TerrainControlPbrLease& material) {
+    return proof&&proof->slots()&&assets&&material&&material->assets&&proof->assets()==assets&&
+        assets->materialAssets==material->assets&&proof->relief()==material->assets->macroRelief&&
+        proof->relief()->layout.palette==material->assets->macroPalette;
+}
+
 struct TerrainDisplacementSettings {
     int64_t terrainTileSpanCm=0; // required, preserves existing mesh ownership seams
     uint32_t seamFadeCells=2;
@@ -154,6 +215,9 @@ struct GeometryClipmapDisplacement {
     int64_t terrainTileSpanCm=0;
     uint64_t observerId=0;
     float maxOffsetMetres=0;
+    uint32_t seamFadeCells=0;
+    float strength=0;
+    TerrainDisplacementResidualLease residual;
     std::vector<float> metres;
 };
 using GeometryClipmapDisplacementLease=std::shared_ptr<const GeometryClipmapDisplacement>;
@@ -163,13 +227,15 @@ inline bool geometryClipmapDisplacementCurrent(const GeometryClipmapDisplacement
     if(!p||p->plan!=plan||p->observerId!=observerId||!p->assets)return false;
     const auto material=p->material.lock();
     return material&&material->atlas&&material->atlas->window.source&&
+           (!p->residual||terrainDisplacementResidualMatches(p->residual,p->assets,material))&&
            material->atlas->window.source->stamp()==material->atlas->window.stamp&&
            p->assets->materialAssets==material->assets&&
            terrainControlPbrMatches(material,material->renderOrigin,observerId);
 }
 inline GeometryClipmapDisplacementLease prepareGeometryClipmapDisplacement(
         const GeometryClipmapPlan& plan,uint64_t observerId,const TerrainControlPbrLease& material,
-        const std::shared_ptr<const TerrainDisplacementAssets>& assets,TerrainDisplacementSettings settings) {
+        const std::shared_ptr<const TerrainDisplacementAssets>& assets,TerrainDisplacementSettings settings,
+        const TerrainDisplacementResidualLease& residual={}) {
     using namespace terrain_displacement_detail;
     validateGeometryClipmapHeightPlan(plan,kGeometryClipmapLimitCm);
     if(!observerId||!material||!material->atlas||!material->atlas->window.source||!assets||
@@ -190,6 +256,8 @@ inline GeometryClipmapDisplacementLease prepareGeometryClipmapDisplacement(
     if(count>settings.maxVertices)return {};
     GeometryClipmapDisplacement out;out.plan=plan;out.material=material;out.assets=assets;
     out.terrainTileSpanCm=settings.terrainTileSpanCm;out.observerId=observerId;
+    out.seamFadeCells=settings.seamFadeCells;out.strength=settings.strength;
+    if(terrainDisplacementResidualMatches(residual,assets,material))out.residual=residual;
     out.metres.resize(count,0.f);
     for(uint32_t level=0;level<plan.count;++level) {
         const auto& l=plan.levels[level];
