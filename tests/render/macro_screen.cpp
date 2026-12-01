@@ -222,6 +222,24 @@ int main(){
     assert(planScreenTiles(65,67,demands,0,4,reordered)&&reordered.tiles.empty()&&reordered.skippedTiles==4);
     assert(planScreenTiles(65,67,demands,maxScreenTileSampleBudget,0,reordered)&&reordered.tiles.empty());
     assert(!planScreenTiles(0,67,demands,1,1,reordered));
+    // The automatic local route focuses the middle of the viewport.
+    // The old API keeps scanline order; priority still wins before distance.
+    std::vector<ScreenTileDemand> full;
+    for(uint32_t id=0;id<25;++id)full.push_back({id,1,4});
+    ScreenTilePlan focus,scan;
+    assert(planScreenTiles(160,160,full,16384,1,scan)&&scan.tiles[0].id==0);
+    assert(planScreenTiles(160,160,full,16384,1,focus,ScreenTileOrder::CentreFirst)&&
+           focus.tiles.size()==1&&focus.tiles[0].id==12);
+    std::reverse(full.begin(),full.end());
+    assert(planScreenTiles(160,160,full,16384,1,focus,ScreenTileOrder::CentreFirst)&&focus.tiles[0].id==12);
+    full.front().priority=2;
+    assert(planScreenTiles(160,160,full,16384,1,focus,ScreenTileOrder::CentreFirst)&&focus.tiles[0].id==24);
+    assert(screenTileCentreDistance(65,67,4)<screenTileCentreDistance(65,67,8));
+    assert(screenTileCentreDistance(65,67,9)==UINT64_MAX);
+    const auto previous=focus.tiles[0].id;
+    assert(!planScreenTiles(160,160,full,16384,1,focus,static_cast<ScreenTileOrder>(255))&&
+           focus.tiles[0].id==previous);
+
     assert(makeTileScreenGrid(65,67,4,true,grid)&&validScreenTile(grid,edgeTile));
     for(uint32_t p=0;p<edgeTile.pixelCount();++p){
         uint64_t global=0;
