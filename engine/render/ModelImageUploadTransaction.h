@@ -125,7 +125,11 @@ public:
             if(image.tex.valid()||image.borrowedTexture||image.textureCache||image.textureLease||
                !image.textureKey.empty()||runtimeGraphImage(image)||image.compressed||
                image.virtualFallbackMaxDimension||image.virtualAlphaMask.valid()||
-               image.importedLinearRadiance||image.proceduralLinearRadiance)
+               image.importedLinearRadiance||image.proceduralLinearRadiance||
+               image.sharedRgba||image.sharedRadiance16f||!image.repeat||!image.nearest||
+               image.preserveAlphaCoverage||image.alphaCoverageThreshold||
+               image.width<2||image.height<2||image.width>512||image.height>512||
+               image.rgba.size()!=size_t(image.width)*size_t(image.height)*4u)
                 throw std::invalid_argument("invalid derived MACRO image staging");
             image.name.clear();
         }else if(image.name.rfind("#macro-normal-relief/",0)==0)
@@ -192,6 +196,7 @@ public:
         if(image.name.empty()||image.width<=0||image.height<=0||!image.tex.valid()||
            image.borrowedTexture||image.textureCache||image.textureLease||!image.textureKey.empty()||
            !image.rgba.empty()||image.sharedRgba||image.sharedRadiance16f||image.importedLinearRadiance||image.compressed||image.gpuCompressed||
+           image.macroNormalRelief||image.name.rfind("#macro-normal-relief/",0)==0||
            image.virtualFallbackMaxDimension!=0||image.virtualFallbackPreserveAlpha||
            image.virtualAlphaMask.valid()||image.alphaCoverageThreshold||image.alphaCoverageMipmaps)
             throw std::invalid_argument("GPU image must be an exclusively owned ordinary texture");
