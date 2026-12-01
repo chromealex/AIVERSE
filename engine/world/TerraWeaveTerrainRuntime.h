@@ -312,9 +312,12 @@ public:
                 const auto spec=snowTileSpec(tile);
                 const uint64_t count=spec.resolution==resolution_?trisPerTile:
                     snowNestedTriangleCount(resolution_,spec.resolution,spec.fineEdges);
-                if(!count||count>reserve||requiredTriangles+count>4000000u)
+                const auto old=leases.find(tile);
+                const uint64_t retained=old==leases.end()?0:old->second.count;
+                const auto highWater=std::max(count,retained);
+                if(!count||highWater>reserve||requiredTriangles+highWater>4000000u)
                     throw std::invalid_argument("TerraWeave refined snow triangle budget");
-                requiredTriangles+=count;
+                requiredTriangles+=highWater;
                 const auto start=ids(tile);
                 check(tile,start);reservedStarts.emplace(tile,start);
             }
