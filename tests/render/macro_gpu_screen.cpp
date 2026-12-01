@@ -522,6 +522,16 @@ void recordingSelectedCommands(gfx::Backend backend){
     assert(!attachIcbSourceReplay(dev,icb,args,3,badLods,60));
     assert(!attachIcbSourceReplay(dev,icb,args,20,lods,60));
     if(backend==gfx::Backend::Metal){
+        for(uint8_t mode=1;mode<=4;++mode){
+            auto fused=icb;fused.macroMode=mode;
+            const std::span<const gfx::DrawIndexedIndirectCommand> fixed(lods.data(),1);
+            assert(!attachIcbSourceReplay(dev,fused,args,3,fixed,60));
+            assert(!attachIcbSourceReplay(dev,fused,args,3,lods,60,true));
+            assert(attachIcbSourceReplay(dev,fused,args,3,fixed,60,true));
+            assert(validSelectedOpaqueCommand(fused)&&fused.macroMode==mode&&fused.icbSourceReplay);
+            assert(ledger.begin()&&ledger.append(fused)&&ledger.seal());
+            assert(selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==1);
+        }
         assert(attachIcbSourceReplay(dev,icb,args,3,lods,60));
         assert(icb.icbSourceReplay&&icb.gpuOffset==60&&icb.gpuDrawCount==1&&icb.icbToken==9);
         assert(ledger.begin()&&ledger.append(icb)&&ledger.seal());

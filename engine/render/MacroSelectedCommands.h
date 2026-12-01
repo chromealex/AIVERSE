@@ -43,8 +43,9 @@ struct SelectedOpaqueCommand {
     uint8_t macroMode=0; // actual bound colour/depth permutation (0..4)
     bool instancePalette=false;
     // ICB replay is allowed only after the renderer proves that the
-    // original ordinary homogeneous material and every possible GPU
-    // argument match the actual ICB encoder contract. Token alone is
+    // original homogeneous material (including explicitly certified
+    // fused MACRO with no LOD alternative) and GPU argument match the
+    // actual ICB encoder contract. Token alone is
     // diagnostic; no attempt to replay the original ICB with a new PSO.
     bool icbSourceReplay=false;
     bool gpuSelected()const noexcept {
@@ -73,7 +74,7 @@ inline bool validSelectedOpaqueCommand(const SelectedOpaqueCommand& c) noexcept 
         if(!c.icbToken)return false;
         if(!c.icbSourceReplay)
             return !c.gpuArguments.valid()&&!c.gpuOffset&&!c.gpuDrawCount&&!c.gpuStride;
-        return !c.macroMode&&!c.instancePalette&&c.gpuArguments.valid()&&
+        return !c.instancePalette&&c.gpuArguments.valid()&&
                !(c.gpuOffset%sizeof(gfx::DrawIndexedIndirectCommand))&&
                c.gpuDrawCount==1&&c.gpuStride==sizeof(gfx::DrawIndexedIndirectCommand);
     }
@@ -95,9 +96,11 @@ inline bool validIcbSourceCommand(const gfx::DrawIndexedIndirectCommand& a,
 }
 inline bool attachIcbSourceReplay(gfx::Device& dev,SelectedOpaqueCommand& cmd,
         gfx::BufferHandle arguments,uint32_t source,
-        std::span<const gfx::DrawIndexedIndirectCommand> alternatives,size_t vertexStride) {
+        std::span<const gfx::DrawIndexedIndirectCommand> alternatives,size_t vertexStride,
+        bool certifiedFusedMacro=false) {
     if(cmd.kind!=SelectedOpaqueKind::GpuIcb||cmd.icbSourceReplay||!cmd.icbToken||
-       cmd.macroMode||cmd.instancePalette||!validSelectedOpaqueCommand(cmd)||
+       (cmd.macroMode&&(!certifiedFusedMacro||alternatives.size()!=1))||
+       cmd.instancePalette||!validSelectedOpaqueCommand(cmd)||
        dev.info().backend!=gfx::Backend::Metal||!dev.supportsGpuAuthoredIndirectDraw()||
        alternatives.empty()||alternatives.size()>2||!arguments.valid()||
        arguments==cmd.vertex||arguments==cmd.index)return false;

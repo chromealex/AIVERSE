@@ -128,9 +128,13 @@ class EvidenceTests(unittest.TestCase):
         name = "macro_renderer_icb_metal"
         full = "\n".join(["[macro-materials] device: fixture",
             "[macro-materials] PASS Metal GPU ICB native receiver exact token and independent current-only owners",
+            *[f"[macro-materials] PASS Metal GPU ICB fused physical mode {mode}" for mode in range(1,5)],
+            "[macro-materials] PASS Metal GPU ICB fused colour grain height composite and opt-out",
             "[macro-materials] native GPU ICB receiver fixture PASS"])
         self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
         self.assertFalse(self.report([(name, "run", None, full.replace("PASS Metal GPU ICB", "missing Metal GPU ICB"))], [name])["passed"])
+        self.assertFalse(self.report([(name, "run", None, full.replace("fused physical mode 3", "fused physical mode 2"))], [name])["passed"])
+        self.assertFalse(self.report([(name, "run", None, full.replace("fused colour grain height composite and opt-out", "missing fused acceptance"))], [name])["passed"])
         self.assertFalse(self.report([(name, "run", None, full+"\n[macro-materials] FAIL gpu fallback")], [name])["passed"])
 
     def test_gallery_requires_all_materials_and_poses(self):

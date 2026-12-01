@@ -5,6 +5,7 @@
 #include "engine/render/MacroComposite.h"
 #include "engine/render/MacroTemporalReceivers.h"
 #include "engine/gfx/GpuIcbReceiverOwners.h"
+#include "engine/gfx/GpuIcbMacroContract.h"
 #include "engine/bake/Half.h"
 #include <cassert>
 #include <cmath>
@@ -95,6 +96,20 @@ static void testRigidMacroMotion(){
     assert(!rigidMacroPreviousProjection(previous,previous,camera,mapped));
 }
 static void testTemporalReceivers(){
+    using namespace aiverse::gfx;
+    assert(gpuIcbMacroShaderMode("ordinary shader")==0);
+    for(uint8_t mode=1;mode<=4;++mode){
+        const auto define=gpuIcbMacroModeDefine(mode);
+        assert(gpuIcbMacroShaderMode("prefix\n"+define+"fragment")==mode);
+        assert(gpuIcbMacroUniformBytes(mode)==(mode==1?48u:112u));
+        assert(gpuIcbMacroUsesHeight(mode)==(mode>=3));
+        assert(gpuIcbMacroShaderMode(define+define)==invalidGpuIcbMacroMode);
+    }
+    assert(gpuIcbMacroModeDefine(0).empty()&&gpuIcbMacroModeDefine(5).empty());
+    assert(gpuIcbMacroShaderMode("#define AIVERSE_MACRO_GPU_ICB_MODE 0\n")==invalidGpuIcbMacroMode);
+    assert(gpuIcbMacroShaderMode("#define AIVERSE_MACRO_GPU_ICB_MODE 5\n")==invalidGpuIcbMacroMode);
+    assert(gpuIcbMacroShaderMode("#define AIVERSE_MACRO_GPU_ICB_MODE 1")==invalidGpuIcbMacroMode);
+    assert(gpuIcbMacroShaderMode("#define AIVERSE_MACRO_GPU_ICB_MODE 11\n")==invalidGpuIcbMacroMode);
     // CPU-authored GPU ICB instance owner lane: arbitrary command order,
     // exact 144-byte stride, unique bounded integral owner.
     std::array<float,32u*36u> instances{};

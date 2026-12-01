@@ -4,6 +4,7 @@
 #include "engine/render/MacroAppearanceShaders.h"
 #include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/MacroTileModelShaders.h"
+#include "engine/gfx/GpuIcbMacroContract.h"
 #include "engine/render/MacroTileMeshShaders.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
@@ -148,6 +149,27 @@ int main(){
 #endif
             }
         }
+    // GPU-authored ICB physical modes retain the ordinary GPU-instance
+    // vertex and shared fragment U6. MRT adds only colour(1)/owner.
+    for(uint8_t mode=1;mode<=4;++mode){
+        const std::string defs="#define AIVERSE_INST 32\n#define AIVERSE_Q 2\n#define NORMALMAP 1\n#define GPU_INSTANCE_BUFFER 1\n"+
+            gfx::gpuIcbMacroModeDefine(mode);
+        std::string vertex=defs+shaders::kModelVS,fragment=defs+source,mslBody=defs+metal;
+        if(mode==1)assert(injectAppearanceShaders(fragment,mslBody));
+        if(mode==2)assert(injectAnalyticShaders(fragment,mslBody));
+        if(mode==3)assert(injectHeightReliefShaders(fragment,mslBody));
+        if(mode==4)assert(injectCompositeReliefShaders(fragment,mslBody));
+        const auto v=vertex;
+        assert(gfx::gpuIcbMacroShaderMode(mslBody)==mode);
+        assert(mslBody.find("constant MacroAppearanceU& macroAppearance [[buffer(7)]]")!=std::string::npos);
+        assert(mslBody.find("constant IcbPbrTextures& icbTextures [[buffer(8)]]")!=std::string::npos);
+        assert((mslBody.find("[[depth(any)]]")!=std::string::npos)==(mode>=2));
+        assert((mslBody.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos)==(mode>=3));
+        assert(injectTileModelShaders(vertex,fragment,mslBody,TileModelPass::NativeReceiver,mode));
+        assert(vertex==v&&gfx::gpuIcbMacroShaderMode(mslBody)==mode);
+        assert(mslBody.find("macroNativeReceiverPack(macroDepth,in.lod.z,")!=std::string::npos);
+        assert(mslBody.find("constant MacroTileU&")==std::string::npos);
+    }
     // Native colour MRT is a separate fragment-only transform; unlike
     // scratch tile replay it never modifies the original vertex projection.
     for(const unsigned instances:{1u,32u})for(uint8_t mode=0;mode<=4;++mode){

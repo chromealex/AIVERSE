@@ -2093,7 +2093,9 @@ private:
         uint32_t count=0; bool cpuMdi=false; bool gpuStrata=false;
         uint32_t gpuIcbGroup=UINT32_MAX;
     };
-    bool canSubmitMacroReceiverIcbGroup(uint32_t group,std::span<const uint32_t> members);
+    bool macroGpuIcbMaterialEligible(const ModelItem& item) const;
+    bool canSubmitHomogeneousGpuIcbGroup(uint32_t group,std::span<const uint32_t> members,
+            bool requireReceiverOwners);
     bool renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
             std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches);
     uint64_t packModelIndirectCommands(const uint32_t* items,uint32_t count,
@@ -2654,6 +2656,9 @@ private:
         std::vector<uint32_t> items;
         uint32_t token = 0;
         uint32_t macroReceiverOwnerMask=0; // exact CPU-authored U0 snapshot
+        bool fusedMacro=false;
+        gfx::TextureHandle macroNormalTexture{},macroHeightTexture{};
+        uint64_t macroGeometryRevision=0,macroMaterialRevision=0;
         // Capture the exact external resources when GPU commands are
         // encoded. A Horizon revision switch can change bindings between
         // prepareGpuModelDraws() and the actual scene render pass.
@@ -2666,7 +2671,7 @@ private:
         bool mixedPbrResources = false;
         bool shaderGraph = false;
         bool mixedGraphSources = false;
-        Material pbrPipelineSnapshot; // frozen pipeline-only safety contract
+        Material pbrPipelineSnapshot; // pipeline-only for per-command PBR; exact material for fused MACRO
         std::vector<GpuMaterialResourceTicket> perCommandTickets;
         // CPU table snapshot validates each command before ICB execution. The Metal GPU ICB
         // still inherits homogeneous fragment resources per submission.

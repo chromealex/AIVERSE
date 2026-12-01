@@ -1483,7 +1483,7 @@ void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
 // Focused physical Metal GPU ICB case. Unlike the CPU MDI fixture,
 // these opaque commands really use the GPU-generated ICB token.
 void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
-        const std::filesystem::path& folder){
+        RenderDeviceLifetime::Lease lease,const std::filesystem::path& folder){
     require(dev.info().backend==gfx::Backend::Metal&&dev.supportsGpuEncodedIcb(),
         "explicit physical GPU ICB capability required");
     auto macroModel=makeReliefScene();
@@ -1494,11 +1494,14 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
     require(uploadModel(dev,*macroModel),"actual MACRO source upload");
     auto ordinary=makeReliefScene();ordinary->path="macro-icb-current-only";
     ordinary->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+    auto fusedMaterials=ordinary->materials;
+    fusedMaterials[0].macro.tileMetresU=fusedMaterials[0].macro.tileMetresV=.012f;
     ordinary->materials[0].macro={};
     ordinary->vertices.clear();ordinary->indices.clear();ordinary->meshes[0].primitives.clear();
     macro_fixture::addQuad(*ordinary,ordinary->meshes[0],-.006f,.006f,-.006f,.006f,0,0);
     ordinary->finalize();
-    require(uploadModel(dev,*ordinary),"actual base-material ICB source upload");
+    const auto normalPixels=ordinary->images[0].sharedRgba;
+    require(bool(normalPixels)&&uploadModel(dev,*ordinary),"actual base-material ICB source upload");
     auto settings=prisma.settings();
     settings.effects.push_back(defaultPrismaEffect(PrismaType::TemporalResolve));prisma.setSettings(settings);
     renderer.setModelInstancingEnabled(true);renderer.setModelMultiDrawEnabled(true);
@@ -1535,7 +1538,7 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
     const auto cold=capture("gpu_icb_receiver_cold",coldView);
     (void)compareZoomReference(raw,seed);
     (void)compareZoomReference(cold,moved);
-    const auto validate=[&](const Capture& c,const Capture* coldReference){
+    const auto validate=[&](const Capture& c,const Capture* coldReference,uint8_t expectedMode=0){
         require(c.gpuIcbSubmissions==1&&c.gpuIcbCommands==2&&!c.gpuIcbExecuteFailed&&
             c.receiverMrtEncoded&&!c.receiverReplayEncoded&&c.receiversRequested,
             "actual original GPU ICB submission inside native MRT");
@@ -1547,7 +1550,7 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
         std::array<bool,32> visible{};size_t currentOnly=0,stable=0;
         for(const auto& source:c.receiverSources){
             if(source.key.frameLocal){
-                require(!source.historyEligible&&source.mode==0,"ICB current-only source");++currentOnly;
+                require(!source.historyEligible&&source.mode==expectedMode,"ICB current-only source actual physical mode");++currentOnly;
             }else{
                 require(source.key.entity==913&&source.historyEligible&&source.mode==2,"stable MACRO source");++stable;
             }
@@ -1576,9 +1579,97 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
     require(optOut.gpuIcbSubmissions==1&&optOut.gpuIcbCommands==2&&!optOut.gpuIcbExecuteFailed&&
         !optOut.receiversRequested&&!optOut.receiverHistoryStored,"ordinary ICB retained on native opt-out");
     prisma.retireView(nativeView);
+    std::puts("[macro-materials] PASS Metal GPU ICB native receiver exact token and independent current-only owners");
+
+    // Four real physical fused modes over the same uploaded chart. The
+    // resident height image is created by the production transaction,
+    // never a test-only texture binding or CPU relief mesh.
+    auto colour=fusedMaterials;colour[0].macro.maxDetail=1;
+    auto grains=fusedMaterials;grains[0].macro.mode=macro::MaterialMode::Granular;grains[0].macro.maxDetail=3;
+    auto height=fusedMaterials;height[0].macro.mode=macro::MaterialMode::Normal;height[0].macro.maxDetail=2;
+    ModelImageRollbackPool rollback;std::string error;
+    {
+        ModelImageUploadTransaction tx(dev,rollback,lease);
+        require(macro::stageResidentNormalRelief(dev,tx,*ordinary,height[0],
+            "periodic-normal.png",&error)&&tx.commit()==1,"resident GPU ICB derived height");
+    }
+    auto composite=height;
+    composite[0].macro.mode=macro::MaterialMode::Granular;composite[0].macro.maxDetail=3;
+    require(macro::appearanceEnabled(colour[0].macro)&&macro::analyticSurfaceEnabled(grains[0].macro)&&
+        macro::residentHeightReliefTexture(dev,*ordinary,height[0]).valid()&&
+        macro::residentHeightReliefTexture(dev,*ordinary,composite[0]).valid()&&
+        macro::analyticSurfaceEnabled(composite[0].macro),"actual four fused ICB material permutations");
+    const char* macroFlag=std::getenv("AIVERSE_MACRO_GPU_ICB");
+    require(macroFlag&&std::strcmp(macroFlag,"1")==0,"explicit fused GPU ICB opt-in");
+    const std::array<const std::vector<Material>*,4> modes{&colour,&grains,&height,&composite};
+    for(uint8_t mode=1;mode<=4;++mode){
+        for(auto& extra:extras)extra.materials=modes[mode-1];
+        extras[1].world=mat4::translate({.012f,.010f,0});
+        const uint64_t cpuView=950+mode*4,icbView=cpuView+1,mrtView=cpuView+2,coldModeView=cpuView+3;
+        const std::string prefix="gpu_icb_fused_mode"+std::to_string(mode);
+        // Full CPU ordinary control, then actual GPU ICB control without
+        // MRT, then native MRT with identical current pose and material.
+        renderer.setGpuAuthoredDrawEnabled(false);renderer.setModelMultiDrawEnabled(false);
+        setMrt(false);
+        const auto cpu=capture((prefix+"_cpu").c_str(),cpuView);
+        require(!cpu.gpuIcbSubmissions&&!cpu.gpuIcbCommands,"CPU control does not execute ICB");
+        prisma.retireView(cpuView);
+        renderer.setModelMultiDrawEnabled(true);renderer.setGpuAuthoredDrawEnabled(true);
+        const auto gpu=capture((prefix+"_icb").c_str(),icbView);
+        require(gpu.gpuIcbSubmissions==1&&gpu.gpuIcbCommands==2&&!gpu.gpuIcbExecuteFailed&&
+            !gpu.receiversRequested,"actual ordinary fused GPU ICB without MRT");
+        prisma.retireView(icbView);
+        const auto tier=macro::logicalScreenDetail(mode);
+        require(gpu.detailDraws[tier]>=(tier==3?3u:2u),"actual ordinary ICB logical MACRO tier counters");
+        (void)compareZoomReference(cpu,gpu);
+        setMrt(true);
+        const auto native=capture((prefix+"_mrt").c_str(),mrtView);
+        validate(native,nullptr,mode);
+        require(native.detailDraws[tier]==gpu.detailDraws[tier],"native fused tier matches ordinary ICB");
+        (void)compareZoomReference(gpu,native);
+        extras[1].world=mat4::translate({.0118f,.010f,0});
+        const auto motion=capture((prefix+"_motion").c_str(),mrtView);
+        const auto coldMode=capture((prefix+"_cold").c_str(),coldModeView);
+        validate(motion,&coldMode,mode);validate(coldMode,nullptr,mode);
+        (void)compareZoomReference(motion,coldMode);
+        require(native.receiverHistoryStored&&!native.receiverHistoryUsed&&
+            motion.receiverHistoryUsed&&motion.receiverMatchedSources==1&&!coldMode.receiverHistoryUsed,
+            "only stable CPU receiver maps for fused GPU ICB");
+        // Verify actual relief (not a colour-only downgrade) on ICB
+        // pixels against the same base-material ICB capture.
+        size_t changed=0,nearer=0;
+        for(size_t p=0;p<native.pixels();++p){
+            float4 decoded{};const auto* bytes=native.receivers.pixels.data()+8*p;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            if(!macro::unpackTemporalReceiverHistory(encoded,decoded))continue;
+            const auto* source=macro::decodeTemporalReceiver(decoded,native.depthAt(p),native.receiverSources);
+            if(!source||!source->key.frameLocal)continue;
+            changed+=std::memcmp(native.hdr.pixels.data()+8*p,seed.hdr.pixels.data()+8*p,8)!=0;
+            if(mode==1)require(native.depthAt(p)==seed.depthAt(p),"colour ICB preserves native depth");
+            else nearer+=native.depthAt(p)<std::nextafter(seed.depthAt(p),0.f);
+        }
+        require(changed>32&&(mode==1||nearer>32),"visible fused ICB appearance/positive relief");
+        prisma.retireView(mrtView);prisma.retireView(coldModeView);
+        std::printf("[macro-materials] PASS Metal GPU ICB fused physical mode %u\n",unsigned(mode));
+    }
+    // Disabling only the fused opt-in preserves CPU analytical shading;
+    // GPU-authored selection stays enabled for supported ordinary groups.
+#if defined(_WIN32)
+    _putenv_s("AIVERSE_MACRO_GPU_ICB","0");
+#else
+    setenv("AIVERSE_MACRO_GPU_ICB","0",1);
+#endif
+    // Keep GPU authoring and MDI enabled: only the fused opt-in changed.
+    // Restore the exact seed pose for the CPU fallback comparison.
+    extras[1].world=mat4::translate({.012f,.010f,0});
+    setMrt(false);
+    const auto disabled=capture("gpu_icb_fused_disabled",980);
+    require(!disabled.gpuIcbSubmissions&&disabled.detailDraws[3]>=3,
+        "disabled fused ICB keeps CPU analytical surface");
+    prisma.retireView(980);
     require(dev.waitForResourceIdle(),"ICB receiver resources completed");
     releaseModel(dev,*ordinary);releaseModel(dev,*macroModel);
-    std::puts("[macro-materials] PASS Metal GPU ICB native receiver exact token and independent current-only owners");
+    std::puts("[macro-materials] PASS Metal GPU ICB fused colour grain height composite and opt-out");
 }
 
 // Separate full-HD review workload; do not make a short correctness test
@@ -1820,7 +1911,7 @@ int aiverseMain(int argc,char** argv){
     require(prisma.active(),"HDR PRISMA active");
     const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
     if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
-    else if(icb)gpuIcbReceiverCases(dev,renderer,prisma,folder);
+    else if(icb)gpuIcbReceiverCases(dev,renderer,prisma,lifetime.lease(),folder);
     else{
         materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);
         strataCases(dev,renderer,prisma,folder,pooled);

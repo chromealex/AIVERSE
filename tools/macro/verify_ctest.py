@@ -13,6 +13,8 @@ ICB = {"macro_renderer_icb_metal"}
 ICB_MARKERS = {
     "device": (r"^\[macro-materials\] device: \S.*$", 1),
     "native": (r"^\[macro-materials\] PASS Metal GPU ICB native receiver exact token and independent current-only owners$", 1),
+    **{f"fused_mode_{mode}": (rf"^\[macro-materials\] PASS Metal GPU ICB fused physical mode {mode}$", 1) for mode in range(1,5)},
+    "fused_complete": (r"^\[macro-materials\] PASS Metal GPU ICB fused colour grain height composite and opt-out$", 1),
     "complete": (r"^\[macro-materials\] native GPU ICB receiver fixture PASS$", 1),
 }
 MATERIALS = {"macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal",
