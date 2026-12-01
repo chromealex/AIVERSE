@@ -27,7 +27,7 @@ inline bool makeSurfaceRayTriangleResolvePlan(std::span<const TemporalReceiverSo
         uint32_t w,uint32_t h,SurfaceRayTriangleResolvePlan& out,
         uint32_t faceLimit=maxSurfaceRayTriangleResolveFaces)noexcept{
     out={};const auto schedule=makeSurfaceRayPlanarSchedule(w,h,maxSurfaceRayPlanarResolveSites);
-    if(!faceLimit||faceLimit>maxSurfaceRayTrianglePatchFaces||!schedule.stride||
+    if(!faceLimit||faceLimit>maxSurfaceRayTriangleVirtualPatchFaces||!schedule.stride||
        !validCompactReceiverTable(current)||!validCompactReceiverTable(previous))return false;
     for(size_t rowIndex=0;rowIndex+1<mappings.size();++rowIndex){
         const auto& row=mappings[rowIndex];const auto& aux=mappings[rowIndex+1];

@@ -16,6 +16,7 @@
 #include "engine/render/PrismaMacroTriangleResolveShaders.h"
 #include "engine/render/PrismaMacroTriangleLargeResolveShaders.h"
 #include "engine/render/MacroSurfaceRayVirtualPage.h"
+#include "engine/render/PrismaMacroTriangleVirtualResolveShaders.h"
 #include "MacroRendererTestScene.h"
 #include "MacroSurfaceRayPairFixture.h"
 #include "engine/render/MacroSurfaceRayModelShaders.h"
@@ -734,6 +735,21 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     for(auto count:virtualVisits)assert(count==1);
     auto invalidVirtual=virtualPatch;invalidVirtual.faces[0].chart.corners[0].x=100.f;
     assert(!packSurfaceRayVirtualPage(invalidVirtual,virtualPage)&&virtualPage.texels.empty());
+    const auto virtualProof=std::make_shared<const SurfaceRayTrianglePatch>(virtualPatch);
+    auto vc=fc,vp=fp;
+    for(auto* s:{&vc,&vp}){s->key.indexCount=384;s->graphHistory.indexCount=384;s->graphHistory.trianglePatch=virtualProof;}
+    const std::array<TemporalReceiverSource,1> virtualCurrent{{vc}},virtualPrevious{{vp}};
+    SurfaceRayTriangleResolvePlan virtualPlan;
+    assert(!makeSurfaceRayTriangleResolvePlan(virtualCurrent,virtualPrevious,foldedRows,96,96,virtualPlan,maxSurfaceRayTriangleLargeFaces));
+    assert(makeSurfaceRayTriangleResolvePlan(virtualCurrent,virtualPrevious,foldedRows,96,96,virtualPlan,maxSurfaceRayVirtualFaces)&&
+        virtualPlan.patch==virtualProof.get());
+    const auto virtualBody=prisma::macroTriangleVirtualReceiverResolveBody();
+    const std::string virtualHelpers=prisma::kMacroTriangleVirtualResolveHelpers;
+    assert(!virtualBody.empty()&&virtualBody.find("keep=srVirtualReintersection(ca,cb,tex7,triVirtualInfo")!=std::string::npos&&
+        virtualHelpers.find("for(int visit=0;visit<64;++visit)")!=std::string::npos&&
+        virtualHelpers.find("++leafVisits>16")!=std::string::npos&&virtualHelpers.find("if(node!=nodes)")!=std::string::npos&&
+        virtualHelpers.find("reserve+slack+0.0000001<0.00005")!=std::string::npos&&
+        virtualHelpers.find("if(p.face!=q.face)return false")!=std::string::npos);
     std::vector<std::string> triangleFields;appendSurfaceRayPlanarResolveFields(triangleFields);
     appendSurfaceRayTriangleResolveFields(triangleFields);
     assert(triangleFields.size()==40&&triangleFields[27]=="triFirstN0"&&triangleFields.back()=="triSecondN2");

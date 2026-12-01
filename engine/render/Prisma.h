@@ -77,6 +77,8 @@ struct PrismaStats {
     bool macroSurfaceRayReintersectionMulti=false;
     uint32_t macroSurfaceRayReintersectionTriangleFaces=0; // encoded complete patch, not GPU hits
     uint32_t macroSurfaceRayReintersectionTriangleTestLimit=0; // conservative competitor tests, not measured GPU work
+    uint32_t macroSurfaceRayReintersectionVirtualNodeLimit=0,macroSurfaceRayReintersectionVirtualPageBytes=0;
+    bool macroSurfaceRayReintersectionVirtualPageReused=false;
     std::array<uint32_t,2> macroSurfaceRayReintersectionOwners{},macroSurfaceRayReintersectionProjectedPixels{};
     double macroSurfaceRayReintersectionGpuMs=0.; // consumed completed whole-view sample, NOT resolve-only cost
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
@@ -739,7 +741,9 @@ private:
     void collectCompletedSizes(uint64_t completedGpuFence);
     gfx::PipelineHandle program(Prog p);
     gfx::PipelineHandle macroPlanarReceiverProgram(const macro::SurfaceRayProgram& p,
-        const macro::SurfaceRayProgram* second=nullptr,bool triangle=false,bool largeTriangle=false);
+        const macro::SurfaceRayProgram* second=nullptr,bool triangle=false,bool largeTriangle=false,bool virtualTriangle=false);
+    gfx::TextureHandle macroVirtualTrianglePage(const std::shared_ptr<const macro::SurfaceRayTrianglePatch>& proof,
+        float4& info,bool& reused);
     // graphKey: optional precomputed graph->dump(-1) (one dump per frame).
     gfx::PipelineHandle composite(uint32_t mask, const Json* graph = nullptr,
                                   const std::string* graphKey = nullptr);
@@ -845,6 +849,13 @@ private:
     // Bounded immutable graph PSOs; failed variants occupy a slot as well.
     // Retired only at the existing GPU-idle shutdown barrier.
     std::map<std::string,std::pair<gfx::ShaderHandle,gfx::PipelineHandle>> macroPlanarReceiverPrograms_;
+    struct MacroVirtualTrianglePage {
+        std::weak_ptr<const macro::SurfaceRayTrianglePatch> proof;
+        gfx::TextureHandle texture{};
+        float4 info{};
+        uint64_t lastUseFence=0;
+    };
+    std::array<MacroVirtualTrianglePage,8> macroVirtualTrianglePages_{};
     std::vector<Sized> sizes_;
     std::vector<RetiredSized> retiredSizes_; // retains GPU resources until verified safe
     PrismaGpuRetirementQueue<gfx::TextureHandle> retiredTargets_;
