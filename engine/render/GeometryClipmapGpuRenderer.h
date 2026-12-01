@@ -712,10 +712,24 @@ public:
            terrainMacroReliefPublicationMatches(publication,material->assets->macroPalette,
                                                material->assets->arrays,d.textureResources())){
             bool anyRelief=false;
+            float blendExtent=0.f;
+            if(material->assets->macroHeightBlendLinearCertified){
+                const auto resources=d.textureResources();
+                const auto* height=terrainControlTextureResource(resources,material->assets->arrays.height);
+                if(terrainControlSampledArray(height)&&
+                   (height->format==gfx::PixelFormat::R8||height->format==gfx::PixelFormat::RGBA8)&&
+                   height->width<=16384&&height->height<=16384)
+                    blendExtent=float(std::max(height->width,height->height));
+            }
             for(uint32_t slot=0;slot<32;++slot){
                 macro::AnalyticGpuParams q;
                 if(packTerrainMacroReliefSlot(publication->layout,slot,material->macroDetailCap,
                     towardCamera,orthographic,d.info().clipDepthZeroToOne,q)){
+                    const auto& slope=publication->slopeUv[slot];
+                    if(std::isfinite(slope[0])&&std::isfinite(slope[1])&&slope[0]>0.f&&slope[1]>0.f){
+                        q.grain[1]=slope[0];q.grain[2]=slope[1];
+                        q.shape[3]=blendExtent;
+                    }
                     packed.slots[slot]=q;anyRelief=true;
                 }
             }
