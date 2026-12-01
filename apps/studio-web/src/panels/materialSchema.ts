@@ -4,6 +4,7 @@ export type MaterialData=Record<string,unknown>;
 export interface MaterialPublicationAsset {path:string;present:boolean;metadataPresent:boolean;guidMatches:boolean;hashMatches?:boolean;recoverable?:boolean}
 export interface MaterialPublication {name:string;status:string;finalizable?:boolean;quarantinable?:boolean;retryable?:boolean;assets:MaterialPublicationAsset[]}
 export interface MaterialLibrary {library:Record<string,MaterialData>;files?:Record<string,string>;pendingPublications?:MaterialPublication[];quarantinedPublications?:{id:string;name?:string;restorable:boolean;reason?:string}[];publicationInspectionError?:string}
+export const MACRO_EDIT_KEYS=['aiverseMacro.mode','aiverseMacro.tileMetres','aiverseMacro.maxDetail','aiverseMacro.maxDisplacementMetres','aiverseMacro.heightTexture','aiverseMacro.density','aiverseMacro.grain.seed','aiverseMacro.grain.cellMetres','aiverseMacro.grain.minDiameter','aiverseMacro.grain.maxDiameter','aiverseMacro.grain.maxHeight','aiverseMacro.grain.minAspect','aiverseMacro.appearance.strength','aiverseMacro.appearance.chroma','aiverseMacro.appearance.firstScaleMetres','aiverseMacro.appearance.minScaleMetres','aiverseMacro.appearance.persistence','aiverseMacro.appearance.maxOctaves','aiverseMacro.appearance.grainMix','aiverseMacro.appearance.grainTint'] as const;
 export const MATERIAL_EDIT_KEYS=[
   'metallic','roughness','thinTransmission','shadowDiffusion','sssStrength','sssScale','sssThickness','sssColor','cutoff','teamStrength','occlusionStrength',
   'emissiveStrength','normalScale','uvScale','uvOffset','doubleSided','unlit','castShadow',
@@ -11,7 +12,8 @@ export const MATERIAL_EDIT_KEYS=[
   'texture','normalMap','emissiveMap','teamMask','metallicRoughnessMap','occlusionMap',
   'subsurface.preset','subsurface.mode','subsurface.strength','subsurface.thinTransmission','subsurface.transmissionTint',
   'subsurface.color','subsurface.wrap','subsurface.backlight','subsurface.thickness','subsurface.mfp',
-  'subsurface.anisotropy','subsurface.ior','subsurface.localLights','subsurface.ambientTransmission'
+  'subsurface.anisotropy','subsurface.ior','subsurface.localLights','subsurface.ambientTransmission',
+  ...MACRO_EDIT_KEYS
 ] as const;
 // Presets of engine/assets/materials/subsurface-presets.json (MCP material_subsurface_catalog lists their values).
 export const SUBSURFACE_PRESETS=['foliage','grass','skin','wax','marble','jade','snow','ice','cloth_thin','paper','lampshade','plastic','fruit'] as const;
@@ -22,7 +24,7 @@ export type MaterialPatch=Partial<Record<MaterialKey,FieldValue>>;
 export interface MaterialField {
   key:MaterialKey; label:string; type:'text'|'number'|'boolean'|'asset'; value:FieldValue;
   assetKinds?: Array<'image'>;
-  editable:true; min?:number; max?:number; step?:number;
+  editable:true; min?:number; max?:number; step?:number; integer?:boolean;
   description?:string;
   options?:Array<{label:string;value:string|number}>;
 }
@@ -82,7 +84,28 @@ const fields:Array<Omit<MaterialField,'value'|'editable'>>=[
  {key:'subsurface.anisotropy',label:'Forward scattering (g)',type:'number',min:-.95,max:.95,step:.01},
  {key:'subsurface.ior',label:'IOR (Fresnel loss)',type:'number',min:1,max:3,step:.01},
  {key:'subsurface.localLights',label:'Lamps shine through',type:'boolean'},
- {key:'subsurface.ambientTransmission',label:'Sky light through thin sheets',type:'boolean'}
+ {key:'subsurface.ambientTransmission',label:'Sky light through thin sheets',type:'boolean'},
+ // MACRO: one existing material profile, never a separate mesh asset.
+ {key:'aiverseMacro.mode',label:'Mode',type:'text',options:[{label:'Off',value:'off'},{label:'Normal map',value:'normal'},{label:'Normal + height',value:'normalHeight'},{label:'Granular',value:'granular'}],description:'Requires a compatible opaque PBR normal map; unsupported paths keep their fallback.'},
+ {key:'aiverseMacro.tileMetres',label:'Texture repeat (U,V metres)',type:'text',description:'Physical size of one transformed UV repeat, not object size.'},
+ {key:'aiverseMacro.maxDetail',label:'Maximum detail (MACRO 1–3)',type:'number',min:1,max:3,step:1,integer:true},
+ {key:'aiverseMacro.maxDisplacementMetres',label:'Relief limit (m)',type:'number',min:1e-12,max:10,step:0.0001},
+ {key:'aiverseMacro.heightTexture',label:'Height map (linear R)',type:'asset',assetKinds:['image'],description:'Choose an existing image asset. Periodic linear height data, not a normal map.'},
+ {key:'aiverseMacro.density',label:'Grain density',type:'number',min:0,max:1,step:0.01},
+ {key:'aiverseMacro.grain.seed',label:'Grain seed (uint64)',type:'text',description:'Unsigned decimal 64-bit integer; kept as text to avoid rounding.'},
+ {key:'aiverseMacro.grain.cellMetres',label:'Cell size (m)',type:'number',min:0.000001,max:1000,step:0.00001},
+ {key:'aiverseMacro.grain.minDiameter',label:'Minimum diameter (m)',type:'number',min:1e-12,max:2000,step:0.00001},
+ {key:'aiverseMacro.grain.maxDiameter',label:'Maximum diameter (m)',type:'number',min:1e-12,max:2000,step:0.00001},
+ {key:'aiverseMacro.grain.maxHeight',label:'Maximum grain height (m)',type:'number',min:0,max:2000,step:0.00001},
+ {key:'aiverseMacro.grain.minAspect',label:'Minimum grain aspect',type:'number',min:1e-12,max:1,step:0.01},
+ {key:'aiverseMacro.appearance.strength',label:'Procedural color strength',type:'number',min:0,max:1,step:0.01},
+ {key:'aiverseMacro.appearance.chroma',label:'Color variation',type:'number',min:0,max:1,step:0.01},
+ {key:'aiverseMacro.appearance.firstScaleMetres',label:'Coarsest color scale (m)',type:'number',min:1e-12,max:1000,step:0.00001},
+ {key:'aiverseMacro.appearance.minScaleMetres',label:'Finest color scale (m)',type:'number',min:1e-12,max:1000,step:1e-8},
+ {key:'aiverseMacro.appearance.persistence',label:'Octave persistence',type:'number',min:0,max:1,step:0.01},
+ {key:'aiverseMacro.appearance.maxOctaves',label:'Maximum color octaves',type:'number',min:1,max:24,step:1,integer:true},
+ {key:'aiverseMacro.appearance.grainMix',label:'Grain-local color mix',type:'number',min:0,max:1,step:0.01},
+ {key:'aiverseMacro.appearance.grainTint',label:'Grain pigment mix',type:'number',min:0,max:1,step:0.01}
 ];
 const defaults:Record<MaterialKey,FieldValue>={
  metallic:0,roughness:1,thinTransmission:0,shadowDiffusion:0,sssStrength:0,sssScale:.5,sssThickness:0,sssColor:'1,1,1',cutoff:.5,teamStrength:1,occlusionStrength:1,
@@ -92,7 +115,27 @@ const defaults:Record<MaterialKey,FieldValue>={
  'subsurface.preset':'','subsurface.mode':'none','subsurface.strength':0,'subsurface.thinTransmission':0,
  'subsurface.transmissionTint':'1,1,1','subsurface.color':'1,1,1','subsurface.wrap':.5,'subsurface.backlight':0,
  'subsurface.thickness':0,'subsurface.mfp':.1,'subsurface.anisotropy':0,'subsurface.ior':1,
- 'subsurface.localLights':true,'subsurface.ambientTransmission':true
+ 'subsurface.localLights':true,'subsurface.ambientTransmission':true,
+ 'aiverseMacro.mode':"off",
+ 'aiverseMacro.tileMetres':"1,1",
+ 'aiverseMacro.maxDetail':3,
+ 'aiverseMacro.maxDisplacementMetres':0.002,
+ 'aiverseMacro.heightTexture':"",
+ 'aiverseMacro.density':1,
+ 'aiverseMacro.grain.seed':"0",
+ 'aiverseMacro.grain.cellMetres':0.0005,
+ 'aiverseMacro.grain.minDiameter':0.00015,
+ 'aiverseMacro.grain.maxDiameter':0.00045,
+ 'aiverseMacro.grain.maxHeight':0.0002,
+ 'aiverseMacro.grain.minAspect':0.65,
+ 'aiverseMacro.appearance.strength':0,
+ 'aiverseMacro.appearance.chroma':0.25,
+ 'aiverseMacro.appearance.firstScaleMetres':0.002,
+ 'aiverseMacro.appearance.minScaleMetres':1e-7,
+ 'aiverseMacro.appearance.persistence':0.75,
+ 'aiverseMacro.appearance.maxOctaves':16,
+ 'aiverseMacro.appearance.grainMix':0.65,
+ 'aiverseMacro.appearance.grainTint':0.5
 };
 // "subsurface.<field>" reads the nested block (a bare preset name means {preset}).
 function subsurfaceValue(material:MaterialData,key:string):unknown{
@@ -102,9 +145,53 @@ function subsurfaceValue(material:MaterialData,key:string):unknown{
  const value=block[field];
  return Array.isArray(value)?value.join(','):value;
 }
+function record(value:unknown):value is MaterialData{
+ return !!value&&typeof value==='object'&&!Array.isArray(value);
+}
+// The shared runtime resolves the whole MACRO block from the nearest
+// authored layer. Do not deep-merge nested fields across base materials.
+export function materialWithMacroInheritance(material:MaterialData,library:Record<string,MaterialData>):MaterialData{
+ let current=material;
+ const visited=new Set<MaterialData>();
+ for(let depth=0;depth<=8;depth++){
+  if(visited.has(current))break;
+  visited.add(current);
+  if(Object.prototype.hasOwnProperty.call(current,'aiverseMacro'))
+   return current===material?material:{...material,aiverseMacro:current.aiverseMacro};
+  const base=typeof current.use==='string'?current.use:current.base;
+  if(typeof base!=='string'||!record(library[base]))break;
+  current=library[base];
+ }
+ return material;
+}
+function macroValue(material:MaterialData,key:string):unknown{
+ const raw=material.aiverseMacro;
+ if(!record(raw))return undefined;
+ const parts=key.slice(13).split('.');
+ let value:unknown=raw;
+ for(const part of parts)value=record(value)?value[part]:undefined;
+ if(key==='aiverseMacro.mode'&&value===undefined)return 'normal';
+ if(key==='aiverseMacro.grain.seed'&&typeof value==='number')
+  return Number.isSafeInteger(value)&&value>=0?String(value):undefined;
+ return Array.isArray(value)?value.join(','):value;
+}
+export function isMacroField(key:string):boolean{return key.startsWith('aiverseMacro.');}
+export function visibleMacroFields(fields:MaterialField[]):MaterialField[]{
+ const mode=fields.find(f=>f.key==='aiverseMacro.mode')?.value;
+ return fields.filter(f=>{
+  if(!isMacroField(f.key))return false;
+  if(f.key==='aiverseMacro.mode')return true;
+  if(mode==='off'||mode===undefined)return false;
+  if(f.key==='aiverseMacro.heightTexture')return mode==='normalHeight';
+  if(f.key==='aiverseMacro.density'||f.key.startsWith('aiverseMacro.grain.')||
+     f.key==='aiverseMacro.appearance.grainMix'||f.key==='aiverseMacro.appearance.grainTint')return mode==='granular';
+  return true;
+ });
+}
 export function materialFields(material:MaterialData,patch:MaterialPatch={}):MaterialField[]{
  return fields.map(field=>{
-  const source=field.key.startsWith('subsurface.') ? subsurfaceValue(material,field.key) :
+  const source=isMacroField(field.key)?macroValue(material,field.key):
+   field.key.startsWith('subsurface.') ? subsurfaceValue(material,field.key) :
    (field.key==='sssColor'||field.key==='uvScale'||field.key==='uvOffset')&&Array.isArray(material[field.key])
    ? (material[field.key] as unknown[]).join(',') : material[field.key];
   const expected=field.type==='text'||field.type==='asset'?'string':field.type;
