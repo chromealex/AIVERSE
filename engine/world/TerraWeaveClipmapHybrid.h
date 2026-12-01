@@ -16,7 +16,33 @@ struct TerraWeaveClipmapDiagnosticScope {
     bool opaqueAndSunOnly=false; // no GI/RT/motion/capture/spot receiver requirements
     bool certifiedSurfaceGroup=false; // host has also published matching cave volumes/rims
     bool sparseOccupancyComplete=false; // this authoring roster covers ALL ground owners
+    // Explicit alternative to opaqueAndSunOnly. The host certifies the exact
+    // post object used by render() and that no other receiver/capture/spot
+    // pass needs the suppressed surface. Do not change requests mid-frame.
+    bool opaqueSunAndReceiversOnly=false;
+    const render::PostProcess* receiverPost=nullptr;
 };
+
+inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
+        const TerraWeaveClipmapDiagnosticScope& scope,const render::Renderer3D& renderer) {
+    if(renderer.surfaceGBufferRequested())return {};
+    if(scope.opaqueAndSunOnly&&!scope.opaqueSunAndReceiversOnly&&!scope.receiverPost)
+        return uint8_t(0);
+    if(scope.opaqueAndSunOnly||!scope.opaqueSunAndReceiversOnly||!scope.receiverPost)return {};
+    const auto& post=*scope.receiverPost;
+    if(!post.active()||!post.linearScene()||post.wantsSurfaceGBuffer()||
+       post.wantsRayTracedReflections()||post.wantsObjectMotionVectors()||
+       post.temporalColorResolve()||post.temporalShadowResolve()||
+       renderer.rayTracingSceneEnabled()||renderer.modelReflections()||
+       renderer.dynamicGiOverlayEnabled()||
+       (renderer.reflectionProbesEnabled()&&!renderer.reflectionProbes().empty()))return {};
+    float distance=0.f,thickness=0.f;int steps=0;
+    if(post.screenReflectionRay(distance,thickness,steps))return {};
+    uint8_t receivers=0;
+    if(post.wantsMaterialReceiverPass())receivers|=render::kGeometryClipmapMaterialReceiver;
+    if(post.wantsSurfaceReceiverPass())receivers|=render::kGeometryClipmapSurfaceReceiver;
+    return render::validGeometryClipmapReceivers(receivers)?std::optional<uint8_t>(receivers):std::nullopt;
+}
 
 enum class TerraWeaveClipmapDiagnosticResult:uint8_t {
     Fallback, ClipmapAndFallback
@@ -49,7 +75,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
         terrain.draw(renderer,origin);
         return TerraWeaveClipmapDiagnosticResult::Fallback;
     };
-    if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||!scope.opaqueAndSunOnly||
+    const auto receivers=terraWeaveClipmapDiagnosticReceivers(scope,renderer);
+    if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||!receivers||
        !gpu||!gpu->owns(view)||gpu->colourFormat()!=mainPassFormat||
        gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
        terrain.soilRevision()!=stamp.revision||terrain.surfaceEpoch()||
@@ -70,7 +97,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
     // at this barrier. Never modify WorldScene's global replacement roster;
     // another LENS observer may still be using the original meshes.
     if(!render::submitGeometryClipmapDiagnostic(renderer,gpu,view,
-            {origin.x,origin.y,origin.z},mainPassFormat,true,2.f,{0.28f,0.36f,0.19f},material,feedback))
+            {origin.x,origin.y,origin.z},mainPassFormat,true,2.f,{0.28f,0.36f,0.19f},material,feedback,*receivers))
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
@@ -143,7 +170,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         terrain.draw(renderer,origin);
         return TerraWeaveClipmapDiagnosticResult::Fallback;
     };
-    if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||!scope.opaqueAndSunOnly||
+    const auto receivers=terraWeaveClipmapDiagnosticReceivers(scope,renderer);
+    if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||!receivers||
        !gpu||!gpu->owns(view)||!gpu->blockTemplates()||gpu->colourFormat()!=mainPassFormat||
        gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
        terrain.soilRevision()!=stamp.revision||terrain.pendingTiles()!=0||
@@ -162,7 +190,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         return fallback();
     const auto mask=std::make_shared<const render::GeometryClipmapMaskedPlan>(std::move(route));
     if(!render::submitGeometryClipmapMaskedDiagnostic(renderer,gpu,view,mask,
-            {origin.x,origin.y,origin.z},mainPassFormat,true,{0.28f,0.36f,0.19f},material,feedback))
+            {origin.x,origin.y,origin.z},mainPassFormat,true,{0.28f,0.36f,0.19f},material,feedback,*receivers))
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision,scope.certifiedSurfaceGroup);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
@@ -180,7 +208,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveSparseMaskedClipmapDiagno
         gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8,
         const render::TerrainControlPbrLease& material={},
         render::TerrainControlFeedbackCapture feedback={}) {
-    if(scope.diagnosticScene&&scope.exclusiveTerrainPresentation&&scope.opaqueAndSunOnly&&
+    if(scope.diagnosticScene&&scope.exclusiveTerrainPresentation&&terraWeaveClipmapDiagnosticReceivers(scope,renderer)&&
        scope.sparseOccupancyComplete&&gpu&&gpu->owns(view)) {
         auto roster=extractTerraWeaveClipmapCoverage(terrain,authoring,view->window,stamp);
         if(roster)return drawTerraWeaveMaskedClipmapDiagnostic(terrain,renderer,gpu,view,

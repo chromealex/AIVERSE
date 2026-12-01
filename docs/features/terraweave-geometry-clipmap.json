@@ -28,6 +28,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7a.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -55,6 +56,7 @@
     "engine/render/GeometryClipmapMacroShaders.h",
     "engine/render/GeometryClipmapMaskedCoverage.h",
     "engine/render/GeometryClipmapPbrShaders.h",
+    "engine/render/GeometryClipmapReceiverShaders.h",
     "engine/render/GeometryClipmapRenderer3DBridge.h",
     "engine/render/GeometryClipmapSeamTransition.h",
     "engine/render/GeometryClipmapSurfaceSource.h",
@@ -111,7 +113,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6c6b: stable certified direct height source on selected VT material slots, imported plan opt-out, actual two-slot height route gate for nonzero contrast combined relief, inactive-channel feedback skip and stale route refusal. Real streamed height field continuity still unproven; host/pass work pending.",
+      "note": "Stage 6c6b: stable certified direct height source on selected VT material slots, imported plan opt-out, actual two-slot height route gate for nonzero contrast combined relief, inactive-channel feedback skip and stale route refusal. Real streamed height field continuity still unproven; host/pass work pending.\nStage 6c7a: ordinary terrain PBR material and surface receiver variants and explicit diagnostic bridge authored; native analytic depth excluded, production switch pending.",
       "evidence": []
     },
     "architecture": {
@@ -181,12 +183,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact extracted C++20 routing/resource and schedule helpers compiled with warnings as errors using narrow test doubles: 10000 masks, 11560000 slot pairs, 60000 route identities, 46092 metadata, 256 active mask/slot, 1152 cursor/mask, 336 full cycles PASS. 32 final relief shader-source variants PASS. Full repository fixture authored, CTest/native GPU NOT RUN.",
+      "note": "Exact extracted C++20 routing/resource and schedule helpers compiled with warnings as errors using narrow test doubles: 10000 masks, 11560000 slot pairs, 60000 route identities, 46092 metadata, 256 active mask/slot, 1152 cursor/mask, 336 full cycles PASS. 32 final relief shader-source variants PASS. Full repository fixture authored, CTest/native GPU NOT RUN.\nStage 6c7a: 32 shader source and mock receiver preflight/range fixtures authored, NOT RUN; full CTest and native hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6c6b handoff recorded on isolated joint branch; main/source branch unchanged.",
+      "note": "Stage 6c6b handoff recorded on isolated joint branch; main/source branch unchanged.\nStage 6c7a diagnostic receiver scope and outstanding native/production gates documented in docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7a.md.",
       "evidence": []
     },
     "documentation": {

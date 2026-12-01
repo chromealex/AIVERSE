@@ -41,7 +41,8 @@ public:
     PipelineHandle boundPipeline{};
     uint64_t grainUniformWrites=0;
     size_t uniformLimit=4096;
-    bool pendingGrainWarm=false;
+    bool pendingGrainWarm=false,pendingReceiverWarm=false;
+    std::set<uint32_t> receiverShaderIds,receiverPipelineIds;
     std::set<uint32_t> grainShaderIds,grainPipelineIds;
     macro::TileModelUniforms tileUniforms{};
     uint64_t macroUniformWrites=0;
@@ -113,19 +114,22 @@ public:
         if(d.label&&(std::string_view(d.label)=="Clipmap MACRO canonical grain"||
                      std::string_view(d.label)=="Clipmap MACRO canonical relief"||
                      std::string_view(d.label)=="Clipmap MACRO displaced residual"))grainShaderIds.insert(next);
+        if(d.label&&(std::string_view(d.label)=="GeometryClipmap surface receiver"||
+                     std::string_view(d.label)=="GeometryClipmap material receiver"))receiverShaderIds.insert(next);
         shaders.insert(next);return {next++};
     }
-    void destroyShader(ShaderHandle h)override{shaders.erase(h.id);grainShaderIds.erase(h.id);}
+    void destroyShader(ShaderHandle h)override{shaders.erase(h.id);grainShaderIds.erase(h.id);receiverShaderIds.erase(h.id);}
     PipelineHandle createPipeline(const PipelineDesc& d)override{
         require(shaders.contains(d.shader.id)&&d.indexType==IndexType::UInt32&&
                 ((d.stride==8&&d.attrCount==1)||(d.stride==24&&d.attrCount==2))&&
                 d.depthTest&&d.depthWrite,"pipeline layout");
         if(grainShaderIds.contains(d.shader.id))grainPipelineIds.insert(next);
+        if(receiverShaderIds.contains(d.shader.id)){require(d.colorFormat==PixelFormat::RGBA16F,"linear receiver format");receiverPipelineIds.insert(next);}
         pipelines.insert(next);return {next++};
     }
-    void destroyPipeline(PipelineHandle h)override{pipelines.erase(h.id);grainPipelineIds.erase(h.id);}
+    void destroyPipeline(PipelineHandle h)override{pipelines.erase(h.id);grainPipelineIds.erase(h.id);receiverPipelineIds.erase(h.id);}
     PipelineColorWarmStatus warmPipelineColorStatus(PipelineHandle h,PixelFormat format)override{
-        if(pendingGrainWarm&&grainPipelineIds.contains(h.id))return PipelineColorWarmStatus::Pending;
+        if((pendingGrainWarm&&grainPipelineIds.contains(h.id))||(pendingReceiverWarm&&receiverPipelineIds.contains(h.id)))return PipelineColorWarmStatus::Pending;
         return Device::warmPipelineColorStatus(h,format);
     }
     void beginFrame(int,int)override{}
@@ -396,6 +400,30 @@ void testStableHeightFeedbackSchedule(){
                 terrainControlFeedbackNextActiveSequence(0,mask),"canonical active cycle wraps");
     }
 }
+void testReceiverSources(){
+    std::set<size_t> keys;
+    for(bool surface:{false,true})for(bool seam:{false,true})for(bool vt:{false,true})
+        for(bool far:{false,true})for(bool appearance:{false,true}){
+            const auto key=geometryClipmapReceiverIndex(surface,seam,vt,far,appearance);
+            require(key<32&&keys.insert(key).second,"receiver pipeline key unique");
+            const auto ordinary=appearance?shaders::geometryClipmapMacroShaderSource(seam,vt,far):
+                far?shaders::geometryClipmapFarControlShaderSource(seam,vt,false):
+                vt?shaders::geometryClipmapVirtualShaderSource(seam,false):shaders::geometryClipmapPbrShaderSource(seam);
+            const auto src=shaders::geometryClipmapReceiverShaderSource(surface,seam,vt,far,appearance);
+            const auto g=ordinary.fragment.find("    vec3 L=terrainControlSafeNormal(u_sunDir.xyz)");
+            const auto m=ordinary.metal.find("    float3 L=terrainControlSafeNormal(f.sunDir.xyz)");
+            require(g!=std::string::npos&&m!=std::string::npos&&src.vertex==ordinary.vertex&&
+                src.fragment.substr(0,g)==ordinary.fragment.substr(0,g)&&src.metal.substr(0,m)==ordinary.metal.substr(0,m),
+                "receiver retains exact vertex and material/normal prefix");
+            require(src.fragment.find(surface?"o_colour=vec4(normal,clamp(s.roughness,0.045,1.0));":
+                "o_colour=vec4(max(s.base,vec3(0.0)),0.0);")!=std::string::npos&&
+                src.metal.find(surface?"return float4(normal,clamp(s.roughness,0.045,1.0));":
+                "return float4(max(s.base,float3(0.0)),0.0);")!=std::string::npos,
+                "receiver ABI uses signed normal or dielectric linear base");
+        }
+    require(keys.size()==32&&!validGeometryClipmapReceivers(0)&&!validGeometryClipmapReceivers(4)&&
+        validGeometryClipmapReceivers(1)&&validGeometryClipmapReceivers(2)&&validGeometryClipmapReceivers(3),"receiver mask");
+}
 void testPbrOwner(){
     using namespace aiverse::terrain;
     TerrainMaterialPalette palette;
@@ -465,6 +493,25 @@ void testPbrOwner(){
             r.stats().pbrDraws==before+2,"same material on masked lattice and seam");
     require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::DepthOnly)&&
             r.stats().pbrDraws==before+2,"depth retains original geometry path");
+    d.endPass();
+    require(!r.prepareReceivers(view,material,origin,0,true)&&
+            !r.prepareReceivers(view,material,origin,4,true),"invalid receiver request");
+    d.pendingReceiverWarm=true;
+    require(!r.prepareReceivers(view,material,origin,kGeometryClipmapReceivers,true),"pending receiver warm prevents registration");
+    d.pendingReceiverWarm=false;
+    require(r.prepareReceivers(view,material,origin,kGeometryClipmapReceivers,true),"both receiver pipelines prepared");
+    d.beginPass({});
+    const auto beforeReceiver=d.drawRanges.size();
+    require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::MaterialReceiver,green,material,bindSun)&&
+            r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::SurfaceReceiver,green,material,bindSun),
+            "masked material and surface receiver draws");
+    require(d.drawRanges.size()==beforeReceiver+4&&
+            d.drawRanges[beforeReceiver]==d.drawRanges[beforeReceiver+2]&&
+            d.drawRanges[beforeReceiver+1]==d.drawRanges[beforeReceiver+3]&&
+            d.drawRanges[beforeReceiver]==d.drawRanges[beforeReceiver-4]&&
+            d.drawRanges[beforeReceiver+1]==d.drawRanges[beforeReceiver-3]&&
+            r.stats().materialReceiverDraws==2&&r.stats().surfaceReceiverDraws==2&&r.stats().pbrDraws==before+2,
+            "receiver lattice and seam ranges match colour, independent statistics");
     d.endPass();
     auto far=f.far->prepare(d,control,1,-1,-1);
     require(far&&far->window.stamp==atlas->window.stamp,"current far/near control publication");
@@ -1894,6 +1941,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }

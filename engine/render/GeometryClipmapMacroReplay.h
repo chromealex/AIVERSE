@@ -179,7 +179,7 @@ inline bool registerGeometryClipmapMacroReplay(Renderer3D& renderer,
         const GeometryClipmapGpuLease& view,
         const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask,
         const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
-        float morphCells,std::array<float,3> colour) {
+        float morphCells,std::array<float,3> colour,bool allowNativeGrain=true) {
     if(!owner||!material)return false;
     // The automatic MACRO hook was previously armed inside render(),
     // after custom terrain registration. Arm the same opt-in earlier for
@@ -201,7 +201,7 @@ inline bool registerGeometryClipmapMacroReplay(Renderer3D& renderer,
     capture->grainOrthographic=renderer.camera().ortho;
     // The existing explicitly armed HDR tile hook opts into this native
     // experiment. Failure leaves the already prepared ordinary replay.
-    capture->grain=owner->prepareMacroGrains(view,material,origin,vp,capture->grainToward,
+    if(allowNativeGrain)capture->grain=owner->prepareMacroGrains(view,material,origin,vp,capture->grainToward,
         capture->grainOrthographic,mask&&!mask->transition.empty(),sampleFormat);
     capture->prepareGrainDemand();
     return renderer.drawCustomOpaqueReplayable(

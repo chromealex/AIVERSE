@@ -1419,3 +1419,15 @@ Exact isolated C++20 routing/metadata and scheduler tests PASS:
 1152 schedule cases and 336 cycles. All 32 final relief source
 variants PASS. Full native/visual/performance/catalog NOT RUN.
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md`.
+
+
+## Stage 6c7a — explicit material/surface receiver diagnostic
+
+Ordinary PBR vertex/material/normal source is shared by the two RGBA16F
+LumaWeave receivers. Lazy prewarm of all requested regular/seam variants
+precedes tile suppression; actual indexed ranges are identical to the
+ordinary main pass for the same view. Direct and explicit Virtual material
+routes are admitted, Auto with a VT lease is not. Native analytic fragment
+depth is disabled in this receiver route. Host must certify the exact
+post object and absence of additional pass requirements. No production
+default change. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7a.md; repository/native GPU QA NOT RUN.
