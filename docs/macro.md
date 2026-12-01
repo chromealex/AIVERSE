@@ -1560,3 +1560,34 @@ Exact isolated C++20 pool/validator bodies with test doubles:
 46080 mip, 18432 normal and 1000 lifecycle scenarios PASS. 13 source
 contract checks PASS. Repository/native GPU and catalog NOT RUN.
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6a.md`.
+
+## Stage 6c6b — stable MACRO height source with VT color/normal
+
+VT gutters alone do not certify a continuous streamed height field:
+different resident mips/parent fallback may disagree across pages.
+TerrainControlPbrAssets::macroStableDirectHeightMask is an immutable
+per-slot policy (default zero for legacy materials). Apply only with
+the actual owner's linear/repeat certificate and normalized live
+R8/RGBA8 direct array extent <=16384. Reuse shared
+terrainControlMacroBlendExtent for the existing U6 slope contract.
+Imported MACRO plans default stableHeightBlend=true, can opt out;
+choose planned relief slots independent of optional allocation success
+or view detail cap. Original asset mappings are not mutated.
+Use existing U3 height layer -1; keep color/normal VT bindings, U3
+640 bytes and U6 4096 bytes. No extra texture, resource or owner.
+Combined nonzero height contrast reads both ACTUAL direct height
+sentinels from the bound U3 (direct shader uses true); require both
+slope certificates. Naturally direct VT height also works. Retain
+same tex5 explicit gradients at the final hit. Actual virtual height
+fields remain refused for contrast rays until continuity is proven.
+Guarantee concerns residency independence at fixed UV/gradients,
+not invariant mip choice across cameras or raster sampling rates.
+Feedback session identity includes exact logical routes and stable
+mask; retire stale session before changing routes. Skip inactive
+channels in canonical 48-entry cycle without dropping active
+overlay/tap/mip selections or advancing on refused capture.
+Exact isolated C++20 routing/metadata and scheduler tests PASS:
+10000 masks, 11560000 slot pairs, 60000 identities, 46092 metadata,
+1152 schedule cases and 336 cycles. All 32 final relief source
+variants PASS. Full native/visual/performance/catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md`.
