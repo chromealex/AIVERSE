@@ -198,10 +198,11 @@ inline TerrainControlPbrLease prepareTerrainControlPbr(gfx::Device& d,const Terr
         d.maxFragmentTextureSlots()<8||d.maxUniformBytes()<sizeof(TerrainControlFarUniforms))))return {};
     if(macroDetailCap>3||(assets->macroPalette&&
        !validTerrainControlMacroPalette(*assets->macroPalette,source.palette())))return {};
-    const auto macroAppearance=assets->macroPalette?
+    auto macroAppearance=assets->macroPalette?
         packTerrainControlMacroAppearance(*assets->macroPalette,origin,macroDetailCap):
         std::optional<TerrainControlMacroGpuUniforms>{};
-    if(macroAppearance&&d.maxUniformBytes()<sizeof(TerrainControlMacroGpuUniforms))return {};
+    // U5 is optional; unsupported geometry/appearance must not suppress ordinary PBR.
+    if(macroAppearance&&d.maxUniformBytes()<sizeof(TerrainControlMacroGpuUniforms))macroAppearance.reset();
     const auto resources=d.textureResources();
     const auto palette=resolveTerrainControlPalette(source.palette(),assets->resolved,assets->arrays,resources);
     if(!palette)return {};
