@@ -1,0 +1,58 @@
+#include "apps/studio-native/StudioMacroMaterialPatch.h"
+#include "tests/AlwaysCheck.h"
+#include <iostream>
+
+using namespace aiverse;
+using namespace aiverse::studio;
+using namespace aiverse::render::macro;
+
+int main(){
+    unsigned resolves=0;
+    const auto texture=[&](const Json& value){
+        ++resolves;
+        if(value.str()!="0123456789abcdef0123456789abcdef")
+            throw std::runtime_error("Unresolved asset GUID");
+        return Json::string("content/textures/sand_h.png");
+    };
+    const auto edit=[&](const Json& base,const char* patch){
+        return mergeStudioMacroPatch(base,Json::parse(patch),texture);
+    };
+    const auto rejects=[&](const Json& base,const char* patch){
+        bool failed=false;try{(void)edit(base,patch);}catch(const std::runtime_error&){failed=true;}
+        AIVERSE_TEST_CHECK(failed);
+    };
+    const auto granular=edit(Json(),R"({"mode":"granular","tileMetres":"0.125,0.25","grain.seed":"18446744073709551615","appearance.strength":0.4})");
+    MaterialProfile profile;std::string error;
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(granular,profile,&error));
+    AIVERSE_TEST_CHECK(profile.mode==MaterialMode::Granular&&profile.grain.seed==UINT64_MAX&&profile.tileMetresV==.25f);
+    AIVERSE_TEST_CHECK(resolves==0);
+    const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");
+    AIVERSE_TEST_CHECK(changed["grain"].getStr("seed")=="18446744073709551615");
+    AIVERSE_TEST_CHECK(changed["appearance"]["strength"].toDouble()==.4);
+    AIVERSE_TEST_CHECK(granular["grain"]["cellMetres"].isNull());
+    rejects(granular,R"({"grain.maxDiameter":0.003})");
+    rejects(granular,R"({"grain.seed":"18446744073709551616"})");
+    rejects(granular,R"({"tileMetres":"0,1"})");
+    rejects(granular,R"({"maxDetail":2.5})");
+    rejects(granular,R"({"version":2})");
+    rejects(granular,R"({"appearance.maxOctaves":25})");
+    rejects(granular,R"({"appearance.unknown":0})");
+    rejects(granular,R"({"heightTexture":"content/textures/sand_h.png"})");
+    rejects(granular,R"({"mode":"normalHeight"})");
+    const auto height=edit(granular,R"({"mode":"normalHeight","heightTexture":"0123456789abcdef0123456789abcdef"})");
+    AIVERSE_TEST_CHECK(height.getStr("heightTexture")=="content/textures/sand_h.png");
+    rejects(height,R"({"heightTexture":""})");
+    const auto off=edit(height,R"({"mode":"off"})");
+    AIVERSE_TEST_CHECK(off.getStr("heightTexture")==height.getStr("heightTexture"));
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(off,profile,&error)&&profile.mode==MaterialMode::Off);
+    const auto normal=edit(off,R"({"mode":"normal"})");
+    AIVERSE_TEST_CHECK(!normal.has("heightTexture"));
+    rejects(normal,R"({"mode":"normal","heightTexture":"0123456789abcdef0123456789abcdef"})");
+    const auto minimal=edit(Json::parse(R"({"version":1,"mode":"off"})"),R"({"mode":"normal"})");
+    AIVERSE_TEST_CHECK(minimal["tileMetres"].size()==2);
+    const auto library=Json::parse(R"({"sand":{"aiverseMacro":{"version":1,"mode":"granular","grain":{"seed":18446744073709551615}}}})");
+    const auto browser=studioMacroLibraryForBrowser(library);
+    AIVERSE_TEST_CHECK(browser["sand"]["aiverseMacro"]["grain"].getStr("seed")=="18446744073709551615");
+    AIVERSE_TEST_CHECK(library["sand"]["aiverseMacro"]["grain"]["seed"].isNumber());
+    std::cout<<"Studio MACRO material patch PASS\n";
+}
