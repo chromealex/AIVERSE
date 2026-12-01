@@ -38,7 +38,8 @@ public:
     PipelineHandle boundPipeline{};
     uint64_t grainUniformWrites=0;
     size_t uniformLimit=4096;
-    bool failGrainShader=false;
+    bool pendingGrainWarm=false;
+    std::set<uint32_t> grainShaderIds,grainPipelineIds;
     macro::TileModelUniforms tileUniforms{};
     uint64_t macroUniformWrites=0;
     int textureSlotLimit=16;
@@ -106,17 +107,22 @@ public:
     ShaderHandle createShader(const ShaderDesc& d)override{
         require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==8||
                  d.textureSlots==13||d.textureSlots==14),"shader sources");
-        if(failGrainShader&&d.label&&std::string_view(d.label)=="Clipmap MACRO canonical grain")return {};
+        if(d.label&&std::string_view(d.label)=="Clipmap MACRO canonical grain")grainShaderIds.insert(next);
         shaders.insert(next);return {next++};
     }
-    void destroyShader(ShaderHandle h)override{shaders.erase(h.id);}
+    void destroyShader(ShaderHandle h)override{shaders.erase(h.id);grainShaderIds.erase(h.id);}
     PipelineHandle createPipeline(const PipelineDesc& d)override{
         require(shaders.contains(d.shader.id)&&d.indexType==IndexType::UInt32&&
                 ((d.stride==8&&d.attrCount==1)||(d.stride==24&&d.attrCount==2))&&
                 d.depthTest&&d.depthWrite,"pipeline layout");
+        if(grainShaderIds.contains(d.shader.id))grainPipelineIds.insert(next);
         pipelines.insert(next);return {next++};
     }
-    void destroyPipeline(PipelineHandle h)override{pipelines.erase(h.id);}
+    void destroyPipeline(PipelineHandle h)override{pipelines.erase(h.id);grainPipelineIds.erase(h.id);}
+    PipelineColorWarmStatus warmPipelineColorStatus(PipelineHandle h,PixelFormat format)override{
+        if(pendingGrainWarm&&grainPipelineIds.contains(h.id))return PipelineColorWarmStatus::Pending;
+        return Device::warmPipelineColorStatus(h,format);
+    }
     void beginFrame(int,int)override{}
     void endFrame()override{fence=0;}
     void beginPass(const PassDesc&)override{pass=true;}
@@ -1000,6 +1006,10 @@ void testTerrainMacroOwner(){
     require(!r.prepareMacroGrains(view,grainMaterial,{},broad,{0,1,0},false,true),
             "U6 limit refuses optional grain route");
     d.uniformLimit=4096;
+    d.pendingGrainWarm=true;
+    require(!r.prepareMacroGrains(view,grainMaterial,{},broad,{0,1,0},false,true),
+            "pending native pipeline keeps ordinary route until every phase warms");
+    d.pendingGrainWarm=false;
     auto grain=r.prepareMacroGrains(view,grainMaterial,{},broad,{0,1,0},false,true);
     require(bool(grain),"all main/native/base/candidate variants prepared");
     std::vector<GeometryClipmapReplayDraw> grainRecords;
@@ -1055,9 +1065,8 @@ void testTerrainMacroOwner(){
     require(fallbackRecords.size()==plan.count&&d.grainUniformWrites==fallbackWrites&&
             std::none_of(fallbackRecords.begin(),fallbackRecords.end(),[](const auto& x){return x.grains;}),
             "projection mismatch never records an analytic route");
-    // A separate far route has not been warmed; a shader refusal must not
-    // alter the already prepared direct route. Check the stale-fence gate
-    // without encoding any extra GPU writes.
+    // A stale frame-local publication cannot bind scratch state even if
+    // the same geometry/material resources remain alive.
     d.fence=2;d.beginPass({});
     require(!r.bindMacroReplay(d,view,sharedMask,grainMaterial,grainRecords.front(),badTile,true,
                 [&]{bindSun();return true;},grain),"stale grain fence refused");
@@ -1069,6 +1078,7 @@ void testTerrainMacroOwner(){
     d.fence=0;d.completed=2;
     require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),
             "MACRO resource shutdown");
+    require(d.grainShaderIds.empty()&&d.grainPipelineIds.empty(),"all grain pipeline resources retired");
     d.destroyTexture(shadow);d.destroyTexture(assets->arrays.baseAo);
     d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
     require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no additional MACRO mesh/GPU budget");
