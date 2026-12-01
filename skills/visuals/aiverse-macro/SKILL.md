@@ -333,6 +333,27 @@ Scanline. Deterministic order is not temporal accumulation; real
 motion/zoom, scratch throughput, and native GPU ICB image parity
 remain unverified. Keep the existing safety budgets and fallback.
 
+### Stage 15D1 — temporal scheduling and scratch pressure
+
+The automatic local renderer borrows PRISMA's per-view
+`ScreenTileHistory` (up to 16 independent views), reset on camera cut,
+profile/motion reset, view retirement, shutdown, resize, nonconsecutive
+frame or unfinished transaction. Only successfully encoded tiles
+enter the next preference set. At equal material priority retain
+recent tiles within a bounded centre-distance bias; hold a previous
+2x2 rate until two consecutive low-rate encoded frames before allowing
+4x4 promotion. Never restore missing current demands or reuse old
+colour/depth/geometry. CPU serial controls scheduling, not GPU lifetime.
+
+The eight-slot scratch pool still uses actual GPU completion. Automatic
+planning is capped at two acquisitions per renderer per submission and
+available free/completed slots, shared by its views. Explicit callbacks
+retain the original budget policy. This is a conservative coverage
+tradeoff, not full-screen throughput or a temporal image resolve.
+Inspect retainedTiles, deferredPromotions, submissionJobLimit; native
+visual motion, multi-view fairness and higher throughput remain gates.
+TerraWeave is delegated to the terrain agent.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
