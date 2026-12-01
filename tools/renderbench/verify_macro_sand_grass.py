@@ -21,6 +21,13 @@ def assets(scene):
     require(m["units"] == "metres" and m["blades"] > 3000 and m["overhangingBlades"] > 100,
             "missing real leaf geometry / overhangs")
     require(m["nativeEvidence"] is False, "generator must not claim GPU evidence")
+    require(m["coreLengthMetres"]==4. and m["pathWidthMetres"]==1.2 and
+            m["pathLengthMetres"]>=40 and m["landscapeWidthMetres"]>=60 and
+            .10<=m["featherMetres"]<=.25 and 18000<m["coreBlades"]<=m["blades"]<=42001
+            and m["overhangingBlades"]>500, "natural trail geometry and bounded dense grass")
+    require(auto["macroShadowRadius"]==off["macroShadowRadius"]==3.,
+            "matched concentrated local shadow region")
+    require(auto["far"]==off["far"] and auto["far"]>=60., "extended landscape far plane")
     require(len(auto["cameras"]) == 7 and auto["macroMode"] == "auto" and off["macroMode"] == "off",
             "expected seven matched poses")
     require(auto["cameras"] == off["cameras"] and auto["near"] == off["near"], "A/B camera parity")
@@ -59,16 +66,26 @@ def assets(scene):
         return np.frombuffer(blob, dtype=dtype, count=a["count"]*nc,
                              offset=view["byteOffset"]).reshape(-1,nc)
     checked = 0
+    terrain_checked=0
+    wind_names=set(auto["modelWindRig"]["materials"])
     for mesh in g["meshes"]:
         for primitive in mesh["primitives"]:
             at = primitive["attributes"]
-            if "COLOR_0" not in at:
+            mat=g["materials"][primitive["material"]]
+            if mat["name"] not in wind_names:
+                if mesh["name"].startswith(("Sand_","MeadowL_","MeadowR_")):
+                    require("COLOR_0" in at,"missing world-space ground tint")
+                    color=array(at["COLOR_0"])
+                    require(np.isfinite(color).all() and np.all((color>=0)&(color<=1)),
+                            "ground tint outside linear vertex colour range")
+                    terrain_checked+=1
                 continue
+            require("COLOR_0" in at,"wind leaf missing node IDs")
             c = array(at["COLOR_0"])
             ids = np.round(c[:,:2]*255).astype(np.int32)
             require(np.all(ids[:,0]+256*ids[:,1]<len(rig["nodes"])), "wind vertex index")
             p = array(at["POSITION"]).astype(np.float64)
-            uv = array(at["TEXCOORD_0"]).astype(np.float64)*np.array([.0032,.016])
+            uv = array(at["TEXCOORD_0"]).astype(np.float64)*np.array(mat["extras"]["aiverseMacro"]["tileMetres"])
             idx = array(primitive["indices"]).reshape(-1,3)
             q, t = p[idx], uv[idx]
             du, dv = t[:,1]-t[:,0], t[:,2]-t[:,0]
@@ -81,7 +98,7 @@ def assets(scene):
                     np.max(np.abs(np.sum(v*v,axis=1)-1))<.02 and
                     np.max(np.abs(np.sum(u*v,axis=1)))<.02, "leaf UV not metric")
             checked += len(idx)
-    require(checked>0,"no checked wind/metric leaf triangles")
+    require(checked>0 and terrain_checked>100,"missing checked metric leaves or continuous tinted landscape")
     for name, info in m["maps"].items():
         p = scene/info["uri"]
         require(hashlib.sha256(p.read_bytes()).hexdigest() == info["sha256"], "map hash "+name)
