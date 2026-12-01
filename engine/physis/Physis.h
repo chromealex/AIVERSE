@@ -6,6 +6,7 @@
 #include "../core/Fixed.h"
 #include "PhysisParallel.h"
 #include "PhysisChunkMask.h"
+#include "PhysisSnowpack.h"
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -181,6 +182,141 @@ struct SurfaceParameters {
     Fixed freezingPoint{};
 };
 
+// Opt in before simulation starts. Existing Surface.snowpack remains the
+// SINGLE authoritative SWE owner. A nonzero legacy pack is initialized at
+// the authored fresh density; no silent cross-save schema migration.
+inline void initializeSnowpack(World& world,const SnowpackConfig& config={}) {
+    const auto* state=world.resourceConst<State>();
+    if(!state||world.resourceConst<SnowpackState>()||state->tick!=0||
+       !validSnowpackConfig(config)||state->cells.size()>snowpackMaxCells)
+        throw std::invalid_argument("PHYSIS snowpack requires a valid fresh grid and config");
+    const World& read=world;
+    for(const Entity e:state->cells){
+        const auto* surface=read.tryGetConst<Surface>(e);
+        if(!surface||surface->snowpack<Fixed{}||surface->snowpack>snowpackMaxSWE||
+           read.tryGetConst<SnowpackLayer>(e))
+            throw std::logic_error("PHYSIS invalid initial snowpack cell");
+    }
+    for(const Entity e:state->cells){
+        SnowpackLayer layer;
+        layer.depth=snowDepthFor(read.get<Surface>(e).snowpack,config.freshDensityPermille);
+        world.add<SnowpackLayer>(e,layer);
+    }
+    world.setResource<SnowpackState>(SnowpackState{config,0});
+}
+
+// Renderer-neutral, read-only snapshot. An inactive chunk retains its
+// last snow geometry; the melt amount is zero if not produced this tick.
+// No implicit fallback from snowpack SWE to physical snow thickness.
+struct SnowSurfaceSample {
+    Fixed waterEquivalent{},depth{},density{},meltedSWE{};
+    uint64_t climateTick=0,layerTick=0;
+};
+inline bool snowSurfaceAt(const World& world,Entity e,SnowSurfaceSample& output) {
+    const auto* climate=world.resourceConst<State>();
+    const auto* snow=world.resourceConst<SnowpackState>();
+    const auto* surface=world.tryGetConst<Surface>(e);
+    const auto* layer=world.tryGetConst<SnowpackLayer>(e);
+    if(!climate||!snow||!surface||!layer||!validSnowpackConfig(snow->config)||
+       !validSnowLayer(surface->snowpack,*layer,snow->config)||
+       layer->lastTick>climate->tick||snow->lastTick!=climate->tick)
+        return false;
+    output={surface->snowpack,layer->depth,snowDensity({surface->snowpack,layer->depth}),
+        layer->lastTick==climate->tick?layer->meltedSWE:Fixed{},climate->tick,layer->lastTick};
+    return true;
+}
+inline bool snowSurfaceAt(const World& world,Vec3 position,SnowSurfaceSample& output) {
+    return snowSurfaceAt(world,cellAtPosition(world,position),output);
+}
+
+namespace detail_snowpack {
+struct Work {
+    SnowColumn original{},next{};
+    SnowpackLayer layer{};
+    Fixed request{};
+    std::size_t target=0;
+    bool active=false;
+};
+}
+
+// Native equal-area PHYSIS grid adapter. The pure column/transfer policy
+// has no global coordinate assumptions. This adapter is explicitly planar;
+// planetary hosts need body/face-aware links and unequal-area accounting.
+// Closed inactive/missing/boundary edges: no mass is lost through them.
+// Read all candidate columns before publishing anything. One outgoing
+// cardinal edge per donor, deterministic row-major capacity contention;
+// incoming snow cannot cascade onward in the same tick.
+template<class SurfaceProvider>
+inline void advanceSnowpack(World& world,SurfaceProvider&& getParameters) {
+    const World& read=world;
+    const auto* climate=read.resourceConst<State>();
+    const auto* snow=read.resourceConst<SnowpackState>();
+    if(!snow)return;
+    if(!climate||!validSnowpackConfig(snow->config)||
+       climate->tick==std::numeric_limits<uint64_t>::max()||
+       climate->cells.size()>snowpackMaxCells||climate->settings.width<=0||
+       climate->settings.height<=0||
+       uint64_t(climate->settings.width)*uint64_t(climate->settings.height)!=climate->cells.size())
+        throw std::logic_error("PHYSIS invalid snowpack state");
+    const uint64_t nextTick=climate->tick+1;
+    if(snow->lastTick==nextTick)return; // same-tick explicit repeat is idempotent
+    if(snow->lastTick!=climate->tick)throw std::logic_error("PHYSIS snowpack tick mismatch");
+    const auto config=snow->config;
+    const auto width=std::size_t(climate->settings.width),height=std::size_t(climate->settings.height);
+    const auto* mask=read.resourceConst<ActiveChunks>();
+    const auto& cells=climate->cells;
+    std::vector<detail_snowpack::Work> work(cells.size());
+    const auto maxTemp=Fixed::fromInt(80),maxWind=Fixed::fromInt(100);
+    for(std::size_t i=0;i<cells.size();++i){
+        auto& w=work[i];w.target=i;
+        if(!cellSimulated(mask,climate->settings.width,i)||!read.alive(cells[i]))continue;
+        const auto* coord=read.tryGetConst<Cell>(cells[i]);
+        const auto* air=read.tryGetConst<Atmosphere>(cells[i]);
+        const auto* surface=read.tryGetConst<Surface>(cells[i]);
+        const auto* layer=read.tryGetConst<SnowpackLayer>(cells[i]);
+        if(!coord||!air||!surface||!layer||
+           coord->x!=climate->settings.originX+int32_t(i%width)||
+           coord->z!=climate->settings.originZ+int32_t(i/width)||
+           !validSnowLayer(surface->snowpack,*layer,config)||layer->lastTick>climate->tick)
+            throw std::logic_error("PHYSIS invalid active snowpack cell");
+        w.active=true;w.original={surface->snowpack,layer->depth};w.layer=*layer;
+        const auto params=getParameters(*coord);
+        const auto wx=fxClamp(air->wind.x,-maxWind,maxWind);
+        const auto wz=fxClamp(air->wind.y,-maxWind,maxWind);
+        const bool alongX=fxAbs(wx)>=fxAbs(wz); // deterministic tie policy
+        const Fixed speed=alongX?wx:wz;
+        const Fixed warm=fxClamp(air->temperature,-maxTemp,maxTemp)-
+                         fxClamp(params.freezingPoint,-maxTemp,maxTemp);
+        w.request=advanceSnowColumn(w.original,w.layer,{air->snow,warm,fxAbs(speed)},config);
+        w.next=w.original;w.layer.lastTick=nextTick;
+        if(w.request>Fixed{}){
+            if(alongX&&speed>Fixed{}&&i%width+1<width)w.target=i+1;
+            else if(alongX&&speed<Fixed{}&&i%width>0)w.target=i-1;
+            else if(!alongX&&speed>Fixed{}&&i/width+1<height)w.target=i+width;
+            else if(!alongX&&speed<Fixed{}&&i/width>0)w.target=i-width;
+        }
+    }
+    for(std::size_t i=0;i<work.size();++i){
+        auto& w=work[i];
+        if(!w.active||w.target==i||!work[w.target].active)continue;
+        auto& dst=work[w.target];
+        const auto transfer=planSnowTransfer(w.original,dst.next,w.request);
+        applySnowTransfer(w.next,dst.next,transfer);
+    }
+    // Detach writable pools before obtaining any pointers. This is a serial
+    // authoritative barrier even when the ordinary atmosphere pass is parallel.
+    auto& surfaces=world.pool<Surface>();
+    auto& layers=world.pool<SnowpackLayer>();
+    for(std::size_t i=0;i<work.size();++i){
+        auto& w=work[i];if(!w.active)continue;
+        normalizeSnowDepth(w.next,config);
+        w.layer.depth=w.next.depth;
+        surfaces.tryGet(cells[i].index)->snowpack=w.next.swe;
+        *layers.tryGet(cells[i].index)=w.layer;
+    }
+    world.resource<SnowpackState>()->lastTick=nextTick;
+}
+
 // Standalone system pass: call only after atmosphere and before tick increment.
 // Hosts that bypass advanceWith() may call this once with their own scheduling.
 template<class SurfaceProvider>
@@ -188,6 +324,8 @@ inline void advanceSurface(World& world, SurfaceProvider&& getParameters) {
     const auto* state = world.resourceConst<State>();
     if (!state) throw std::logic_error("PHYSIS not initialized");
     const auto& cells = state->cells;
+    const bool advancedSnow=world.resourceConst<SnowpackState>()!=nullptr;
+    if(advancedSnow)advanceSnowpack(world,getParameters);
     // Parallel lanes write disjoint Surface components: resolve COW first.
     if (cellPassIsParallel(cells.size())) world.prepareExistingWrite<Surface>();
     const auto* mask = world.resourceConst<ActiveChunks>();   // PhysisStreaming.h
@@ -207,7 +345,7 @@ inline void advanceSurface(World& world, SurfaceProvider&& getParameters) {
             surface->wetness + atmosphere->rain * parameters.wettingRate -
             parameters.dryingRate, Fixed{}, Fixed::fromInt(1));
         const bool frozen = atmosphere->temperature <= parameters.freezingPoint;
-        surface->snowpack = fxClamp(
+        if(!advancedSnow)surface->snowpack = fxClamp(
             surface->snowpack + atmosphere->snow * parameters.snowAccumulationRate -
             (frozen ? Fixed{} : parameters.meltRate),
             Fixed{}, Fixed::fromInt(10));
