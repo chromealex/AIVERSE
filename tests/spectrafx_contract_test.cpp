@@ -43,6 +43,38 @@ int main() {
                  "gpuSortAlpha":true,"gpuIndirectCompaction":true})JSON",
         emitter,&error), "sorting and compaction mutually exclusive");
 
+
+    // The authored crystal shape is independent of CPU/GPU simulation and
+    // uses the same normalized MACRO solid; malformed edits are transactional.
+    {
+        using Shape=SpectraFxGpuBillboardRenderer::Shape;
+        SpectraFxHybridEmitter::Config crystal;
+        expect(emitter.appearance.shape==Shape::Billboard,"legacy shape remains billboard");
+        expect(SpectraFxGpuEmitterAsset::readText(
+            R"JSON({"version":1,"particles":128,"appearance":{"shape":"snowflake","radius":0.001,"crystalThicknessRatio":0.08,"crystalNormal":[0,1,1]}})JSON",crystal,&error),
+            "snowflake emitter accepts metric radius and orientation");
+        expect(crystal.appearance.shape==Shape::Snowflake&&crystal.appearance.radius==.001f&&
+            crystal.appearance.crystalThicknessRatio==.08f&&crystal.appearance.crystalNormal.y==1.f,"crystal fields parsed");
+        for(const auto* invalid:{
+            R"({"version":1,"particles":128,"appearance":{"shape":"unknown"}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":9}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"hexCrystal","crystalThicknessRatio":0}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"hexCrystal","crystalThicknessRatio":1.1}})",
+            R"({"version":1,"particles":128,"appearance":{"shape":"hexCrystal","crystalNormal":[0,0,0]}})"})
+            expect(!SpectraFxGpuEmitterAsset::readText(invalid,crystal,&error)&&
+                crystal.appearance.shape==Shape::Snowflake,"invalid crystal asset retains previous config");
+        auto a=crystal.appearance;a.shape=static_cast<Shape>(7);
+        expect(!SpectraFxGpuBillboardRenderer::validAppearance(a),"invalid native shape rejected");
+        a=crystal.appearance;a.crystalNormal={0,0,0};
+        expect(!SpectraFxGpuBillboardRenderer::validAppearance(a),"degenerate native crystal orientation rejected");
+        expect(gpu_render_shaders::kCrystalParticleFS.find("macroCrystalShapeHit")!=std::string::npos&&
+               gpu_render_shaders::kCrystalParticleFS.find("gl_FragDepth=s.depth")!=std::string::npos&&
+               gpu_render_shaders::kCrystalParticleMetal.find("[[depth(any)]]")!=std::string::npos,
+               "shared normalized ray kernel and native resolved depth output");
+        expect(gpu_render_shaders::kCrystalParticleFS.find("if(!(detail>0.0))return o;")!=std::string::npos,
+               "unresolved crystal skips analytical intersection");
+    }
+
     // Cached GPU emitter assets are served without file IO on every Play;
     // only an explicit invalidate re-reads (and bumps the revision only
     // when the authored bytes changed).
