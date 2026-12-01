@@ -64,6 +64,9 @@
     "    device const uint* candidates [[buffer(2)]],\n" \
     "    device const Tri* triangles [[buffer(3)]],\n" \
     "    device const Node* nodes [[buffer(4)]],\n" \
+    "#if defined(LUMAWEAVE_GPU_CASTER_STATUS)\n" \
+    "    device atomic_uint* casterStatus [[buffer(5)]],\n" \
+    "#endif\n" \
     "    constant LumaScreenParams& p [[buffer(8)]],\n" \
     "    texture2d<float,access::write> output [[texture(0)]],\n" \
     "    depth2d<float> sceneDepth [[texture(1)]],\n" \
@@ -72,6 +75,11 @@
     "    depth2d<float> receiverDepth [[texture(4)]]) {\n" \
     "    if(i>=p.limits.z)return;\n" \
     "    uint2 pixel=uint2(i%p.control.z,i/p.control.z);\n" \
+    "#if defined(LUMAWEAVE_GPU_CASTER_STATUS)\n" \
+    "    if(atomic_load_explicit(casterStatus,memory_order_relaxed)!=0x80000000u){\n" \
+    "        output.write(float4(0),pixel);return;\n" \
+    "    }\n" \
+    "#endif\n" \
     "    const float2 uv=(float2(pixel)+.5f)/p.resolution.xy;\n" \
     "    const bool flipped=p.eye.w>.5f;\n" \
     "    const float sceneZ=depthAt(sceneDepth,uv,flipped);\n" \
@@ -194,3 +202,8 @@
     "    direct=clamp(direct,float3(0),float3(65504));\n" \
     "    output.write(float4(direct,sceneZ),pixel);\n" \
     "}\n"
+
+// GPU-produced caster packets are admitted only through this explicit variant.
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS \
+    "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR

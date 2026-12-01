@@ -17,6 +17,7 @@
 #include "GiGpuBvh.h"
 #include "GiGpuBvhValidator.h"
 #include "LumaWeavePagedGeometryUpload.h"
+#include "GiGpuCasterRefitMetal.h"
 #include "LumaWeaveTextureRetirement.h"
 #include "../gfx/Gfx.h"
 #include <algorithm>
@@ -85,10 +86,13 @@ public:
         uint64_t maximumShadowRays=0;
         uint64_t maximumCandidateEvaluations=0;
         bool materialShaded=false; // true = already BRDF reflected, no albedo multiply
+        bool gpuCasterStatusGated=false,gpuCasterStatusReadbackQueued=false;
     };
     struct Completion {
         bool completed=false,success=false;
         uint64_t serial=0;
+        bool gpuCasterStatusGated=false,gpuCasterStatusKnown=false;
+        uint32_t gpuCasterStatus=0; // meaningful only when Known; success requires exact complete
     };
 
     LumaWeaveScreenMetal()=default;
@@ -151,10 +155,12 @@ public:
             if(denoise_.valid())dev_->destroyCompute(denoise_);
             if(pbr_.valid())dev_->destroyCompute(pbr_);
             if(pbrDenoise_.valid())dev_->destroyCompute(pbrDenoise_);
+            for(auto h:{casterExpand_,casterRefit_,pbrCaster_})if(h.valid())dev_->destroyCompute(h);
         }
         dev_=nullptr;vulkan_=false;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
         lightBuffer_={};clusterBuffer_={};indexBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
+        casterExpand_={};casterRefit_={};pbrCaster_={};gpuCasterStamp_={};
         raw_={};for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
         sourcePacket_={};settings_={};worstCandidates_=worstShadowCasters_=0;
         sourcesReady_=geometryReady_=historyValid_=false;pagedGeometryActive_=false;
@@ -199,6 +205,13 @@ public:
     uint64_t clusterGeneration() const{return sourcePacket_.clusterGeneration;}
     uint64_t geometryRevision() const{return geometryRevision_;}
     bool pagedGeometryActive()const noexcept{return pagedGeometryActive_;}
+    bool gpuCasterGeometrySupported()const{return pbrAvailable()&&!vulkan_;}
+    bool gpuCasterGeometryActive()const noexcept{return gpuCasterStamp_.valid();}
+    bool geometryCurrentForScene(uint64_t sceneToken)const {
+        return !gpuCasterGeometryActive()||(dev_&&pagedGeometryActive_&&pagedGeometry_.gpuRefitActive()&&
+            pagedGeometry_.status().valid()&&gpuCasterStamp_.matches(dev_->frameSerial(),
+                dev_->gpuSubmissionFence(),sceneToken,geometryRevision_));
+    }
     const LumaWeavePagedGeometryUpload::Stats& pagedGeometryUploadStats()const noexcept{return pagedGeometry_.stats();}
     size_t sourceCount() const{return sourcePacket_.lights.size();}
     // Most candidates / shadow casters one receiver can evaluate: the worst
@@ -276,12 +289,13 @@ public:
         if(!revision || !giValidateGpuBvh(bvh,maxTriangles).valid ||
            !ready()||busy()||!dev_->gpuHealthy()||!dev_->canUpdateSharedBuffers())
             return false;
+        if(gpuCasterGeometryActive()&&revision<=geometryRevision_)return false;
         if(geometryReady_ && revision==geometryRevision_)return true;
         // Only the explicitly expanded packet takes the sparse path.
         // Legacy standalone callers retain the original flat upload API.
         if(maxTriangles>GiGpuBvh::kMaxTriangles){
             if(!pagedGeometry_.publish(*dev_,bvh))return false;
-            pagedGeometryActive_=true;
+            pagedGeometryActive_=true;gpuCasterStamp_={};
             nodeCount_=uint32_t(bvh.nodes.size());
             geometryRevision_=revision;geometryReady_=true;historyValid_=false;
             return true;
@@ -295,10 +309,46 @@ public:
                             bvh.nodes.empty()?nullptr:bvh.nodes.data());
         if(!nodes.valid()){dev_->destroyBuffer(tri);return false;}
         dev_->destroyBuffer(triangleBuffer_);dev_->destroyBuffer(nodeBuffer_);
-        triangleBuffer_=tri;nodeBuffer_=nodes;pagedGeometryActive_=false;
+        triangleBuffer_=tri;nodeBuffer_=nodes;pagedGeometryActive_=false;gpuCasterStamp_={};
         nodeCount_=uint32_t(bvh.nodes.size());
         geometryRevision_=revision;geometryReady_=true;historyValid_=false;
         return true;
+    }
+
+    // The producer owns the only two paged slots and the actual kernels.
+    // Source resources are borrowed from the current real ModelDraw barrier;
+    // the host freezes them until the same submission finishes. No readback
+    // of vertex/index data or acceptance of a caller-forged encoded receipt.
+    bool setGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,
+            std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
+            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles) {
+        if(!gpuCasterGeometrySupported()||busy()||!dev_->gpuHealthy()||
+           !dev_->canUpdateSharedBuffers()||!revision||!sceneToken||
+           (geometryReady_&&revision<=geometryRevision_)||ranges.empty()||
+           !maxTriangles||maxTriangles>GiGpuBvh::kMaxPagedTriangles||
+           prefix.size()>maxTriangles||ranges.size()>maxTriangles)return false;
+        const GiGpuCasterFrameStamp stamp{dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,revision};
+        if(!stamp.valid())return false;
+        size_t count=prefix.size();
+        for(const auto& t:prefix)if(!giGpuCasterTriangleFinite(t))return false;
+        for(const auto& r:ranges){
+            if(!giGpuCasterRangeCurrent(*dev_,r,sceneToken)||r.indexCount/3>maxTriangles-count)return false;
+            count+=r.indexCount/3;
+        }
+        GiGpuCasterRefitTopology topology;
+        if(!makeGiGpuCasterRefitTopology(count,topology)||!ensureGpuCasterPipelines())return false;
+        if(!pagedGeometry_.publishGpuRefit(*dev_,count,topology.nodes.size(),
+                [&](gfx::BufferHandle tri,gfx::BufferHandle nodes,gfx::BufferHandle status){
+                    GiGpuCasterCandidateReceipt receipt;
+                    return encodeGiGpuCasterCandidateMetal(*dev_,casterExpand_,casterRefit_,
+                        prefix,ranges,sceneToken,revision,{tri,nodes,status},receipt)&&
+                        receipt.encoded&&receipt.triangles==count&&receipt.nodes==topology.nodes.size()&&
+                        stamp.matches(receipt.frameSerial,receipt.fence,receipt.sceneToken,receipt.geometryRevision)&&
+                        receipt.buffers.triangles==tri&&receipt.buffers.nodes==nodes&&receipt.buffers.status==status;
+                }))return false;
+        gpuCasterStamp_=stamp;pagedGeometryActive_=true;geometryReady_=true;
+        geometryRevision_=revision;nodeCount_=uint32_t(topology.nodes.size());
+        invalidateHistory();return true;
     }
 
     bool resize(uint32_t w,uint32_t h) {
@@ -350,8 +400,11 @@ public:
                         const mat4& inverseVP,const mat4& currentVP,
                         float3 eye,uint32_t samples,uint32_t frameSeed,
                         SurfaceInputs surface,
-                        gfx::TextureHandle objectVelocity={}) {
+                        gfx::TextureHandle objectVelocity={},uint64_t checkedSceneToken=0) {
         Submission result;
+        const bool gpuCaster=gpuCasterGeometryActive();
+        if(!geometryCurrentForScene(checkedSceneToken)||
+           (gpuCaster&&(!surface.complete()||!pbrCaster_.valid())))return result;
         if(surface.any() && !surface.complete())return result;
         if(!ready()||busy()||!dev_->gpuHealthy()||!sourcesReady_||!geometryReady_||
            (pagedGeometryActive_&&(!pagedGeometry_.ready()||!dev_->gpuSubmissionFence()))||
@@ -380,8 +433,9 @@ public:
         const bool shaded=surface.complete() && pbrAvailable();
         // A diffuse history is not compatible with a newly material-reflected
         // GGX output, nor vice versa. Never reproject across mode switches.
-        if(historyValid_ && confirmedShaded_!=shaded)historyValid_=false;
-        if(!dev_->beginCompute(shaded?pbr_:direct_))return result;
+        if(gpuCaster||(historyValid_ && confirmedShaded_!=shaded))historyValid_=false;
+        if(gpuCaster&&!shaded)return result; // no diffuse substitution or missing status binding
+        if(!dev_->beginCompute(gpuCaster?pbrCaster_:shaded?pbr_:direct_))return result;
         const auto triangles=pagedGeometryActive_?pagedGeometry_.triangles():triangleBuffer_;
         const auto nodes=pagedGeometryActive_?pagedGeometry_.nodes():nodeBuffer_;
         if(pagedGeometryActive_)pagedGeometry_.markRead(*dev_);
@@ -407,6 +461,7 @@ public:
             dev_->setComputeBuffer(2,indexBuffer_);
             dev_->setComputeBuffer(3,triangles);
             dev_->setComputeBuffer(4,nodes);
+            if(gpuCaster)dev_->setComputeBuffer(5,pagedGeometry_.status());
             dev_->setComputeTexture(0,raw_);
             dev_->setComputeTexture(1,sceneDepth);
             if(shaded) {
@@ -423,7 +478,7 @@ public:
         DenoiseParams denoise;
         denoise.current=p;
         denoise.prevVP=previousVP_;
-        bool historic=!exact && historyValid_ && length(eye-previousEye_)<=settings_.cameraCutMetres;
+        bool historic=!gpuCaster && !exact && historyValid_ && length(eye-previousEye_)<=settings_.cameraCutMetres;
         denoise.history={historic?1.f:0.f,settings_.maxHistoryWeight,
                          settings_.normalAgreement,settings_.depthThreshold};
         // Optional PRISMA object velocity (signed RG, B = object mask) for
@@ -469,7 +524,8 @@ public:
         pendingShaded_=shaded;
         result={true,async,pendingSerial_,sourceRevision_,geometryRevision_,
                 width_,height_,samples,exact?pixels*worstShadowCasters_:pixels*samples,
-                exact?pixels*worstCandidates_:pixels*(uint64_t(samples)+1u)*sources,shaded};
+                exact?pixels*worstCandidates_:pixels*(uint64_t(samples)+1u)*sources,shaded,
+                gpuCaster,gpuCaster&&pending_&&pending_->casterReadQueued};
         return result;
     }
 
@@ -479,6 +535,7 @@ public:
     // by the PostProcess wrapper, before ending/submitting the command buffer.
     // GPU encoder order guarantees visibility even before the fence callback.
     gfx::TextureHandle encodedOutput(uint64_t serial) const {
+        if(pending_&&pending_->gpuCaster&&!geometryCurrentForScene(gpuCasterStamp_.scene))return {};
         const auto texture=pending_ && pendingProducesHistory_ &&
             pendingSerial_==serial ? filtered_[pendingIndex_] :
             gfx::TextureHandle{};
@@ -514,7 +571,7 @@ public:
     // Required only when asynchronous RHI readback rejected an encoded batch.
     // The host MUST have a genuine independent GPU completion fence.
     bool confirmExternalCompletion(uint64_t serial,bool success) {
-        if(!pending_ || pendingSerial_!=serial || pending_->async)return false;
+        if(!pending_ || pendingSerial_!=serial || pending_->async || pending_->gpuCaster)return false;
         pending_->success.store(success,std::memory_order_release);
         pending_->ready.store(true,std::memory_order_release);
         return true;
@@ -522,8 +579,11 @@ public:
 
     Completion poll() {
         Completion result;
-        if(pending_ && pendingFence_ && dev_->gpuCompletedFence()>=pendingFence_) {
-            pending_->success.store(dev_->gpuHealthy(),std::memory_order_release);
+        if(pending_ && pendingFence_ && dev_->gpuCompletedFence()>=pendingFence_ &&
+           (!pending_->gpuCaster||!pending_->casterReadQueued)) {
+            // A completed submission fence is not evidence that GPU caster
+            // validation passed. If readback was refused, report unknown.
+            pending_->success.store(!pending_->gpuCaster&&dev_->gpuHealthy(),std::memory_order_release);
             pending_->ready.store(true,std::memory_order_release);
         }
         if(!pending_ || !pending_->ready.load(std::memory_order_acquire))
@@ -531,14 +591,17 @@ public:
         result.completed=true;
         result.success=pending_->success.load(std::memory_order_acquire);
         result.serial=pendingSerial_;
-        if(result.success && pendingProducesHistory_) {
+        result.gpuCasterStatusGated=pending_->gpuCaster;
+        result.gpuCasterStatusKnown=pending_->casterStatusKnown;
+        result.gpuCasterStatus=pending_->casterStatus;
+        if(result.success && pendingProducesHistory_ && !pending_->gpuCaster) {
             confirmedIndex_=pendingIndex_;
             previousVP_=pendingVP_;
             previousEye_=pendingEye_;
             confirmedWidth_=width_;confirmedHeight_=height_;
             historyValid_=true;
             confirmedShaded_=pendingShaded_;
-        } else if(!result.success) {
+        } else if(!result.success||pending_->gpuCaster) {
             historyValid_=false;
         }
         pending_.reset();pendingFence_=0;
@@ -548,17 +611,48 @@ public:
     }
 
 private:
+    bool ensureGpuCasterPipelines(){
+        if(casterExpand_.valid()&&casterRefit_.valid()&&pbrCaster_.valid())return true;
+        if(!gpuCasterGeometrySupported())return false;
+        const auto expand=dev_->createCompute({kGiGpuCasterExpandMsl,nullptr,"Luma GPU caster expansion"});
+        const auto refit=dev_->createCompute({kGiGpuCasterRefitMsl,nullptr,"Luma GPU caster refit"});
+        const auto pbr=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS,nullptr,
+                                            "Luma GPU status-gated direct GGX"});
+        if(!expand.valid()||!refit.valid()||!pbr.valid()){
+            for(auto h:{expand,refit,pbr})if(h.valid())dev_->destroyCompute(h);
+            return false;
+        }
+        casterExpand_=expand;casterRefit_=refit;pbrCaster_=pbr;return true;
+    }
     bool queueFence(const mat4& vp,float3 eye,uint32_t outputIndex,bool producedHistory) {
         auto state=std::make_shared<Fence>();
         pendingFence_=dev_->gpuSubmissionFence();
-        const bool async=pendingFence_ || dev_->readBufferAsync(marker_,sizeof(uint32_t),
-            [state](std::vector<uint8_t> bytes) {
-                uint32_t marker=0;
-                if(bytes.size()==sizeof(marker))
-                    std::memcpy(&marker,bytes.data(),sizeof(marker));
-                state->success.store(marker==kMarker,std::memory_order_release);
-                state->ready.store(true,std::memory_order_release);
-            });
+        state->gpuCaster=gpuCasterGeometryActive();
+        bool async=false;
+        if(state->gpuCaster){
+            // Diagnostic readback only, not a CPU dependency for same-frame
+            // shading. The direct shader has already gated all ray reads.
+            state->casterReadQueued=dev_->readBufferAsync(pagedGeometry_.status(),sizeof(uint32_t),
+                [state](std::vector<uint8_t> bytes){
+                    if(bytes.size()==sizeof(uint32_t)){
+                        std::memcpy(&state->casterStatus,bytes.data(),sizeof(uint32_t));
+                        state->casterStatusKnown=true;
+                    }
+                    state->success.store(state->casterStatusKnown&&
+                        giGpuCasterStatusAccepted(state->casterStatus),std::memory_order_release);
+                    state->ready.store(true,std::memory_order_release);
+                });
+            async=state->casterReadQueued||pendingFence_;
+        }else{
+            async=pendingFence_ || dev_->readBufferAsync(marker_,sizeof(uint32_t),
+                [state](std::vector<uint8_t> bytes) {
+                    uint32_t marker=0;
+                    if(bytes.size()==sizeof(marker))
+                        std::memcpy(&marker,bytes.data(),sizeof(marker));
+                    state->success.store(marker==kMarker,std::memory_order_release);
+                    state->ready.store(true,std::memory_order_release);
+                });
+        }
         state->async=async;
         pending_=state;
         pendingSerial_=++serial_;
@@ -572,7 +666,8 @@ private:
     struct Fence {
         std::atomic<bool> ready{false};
         std::atomic<bool> success{false};
-        bool async=false;
+        bool async=false,gpuCaster=false,casterReadQueued=false,casterStatusKnown=false;
+        uint32_t casterStatus=0;
     };
     static bool finite3(float3 p) {
         return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);
@@ -606,6 +701,8 @@ private:
     gfx::Device* dev_=nullptr;
     bool vulkan_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
+    gfx::ComputeHandle casterExpand_{},casterRefit_{},pbrCaster_{};
+    GiGpuCasterFrameStamp gpuCasterStamp_{};
     gfx::TextureHandle raw_{},filtered_[2]{},normalDepth_[2]{};
     gfx::BufferHandle marker_{},lightBuffer_{},clusterBuffer_{},
                       indexBuffer_{},triangleBuffer_{},nodeBuffer_{};

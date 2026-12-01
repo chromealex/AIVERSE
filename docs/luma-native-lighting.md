@@ -337,3 +337,25 @@ the status-aware live consumer and native Metal evidence are still required.
 GPU-only skinning/baked deformation, Vulkan and frustum-culled GPU STRATA
 commands remain unintegrated. The main-view GPU STRATA cut alone is not a
 complete offscreen shadow caster roster. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k2.md.
+
+
+## Stage 6c7k3 — checked same-submission GPU caster publication
+
+Metal-only explicit checked receiver route: supply disjoint, complete,
+already rebased GPU override ranges in GeometryClipmapLumaPublicationRequest
+(gpuCasters, gpuCastersDisjoint). Reserve their triangles from the SAME
+whole-scene budget; no CPU paged cache simultaneously. The existing Luma
+two-slot owner provides inactive triangle/node/status buffers, preserves
+the active packet on refusal, fences failed writes and invalidates the CPU
+sparse mirror. Source streams must remain immutable through submission.
+Expansion sets an error bit; root refit sets the complete bit. The separate
+PBR shader variant checks the exact complete word before any BVH ray read
+and emits zero RGBA on invalid/partial status. No diffuse substitution or
+temporal/confirmed-history reuse. Frame/fence/scene/revision must match the
+publication. Same-frame composition is GPU-gated; the CPU records
+gpuCasterCompositionEncoded separately from composited success. Optional
+asynchronous four-byte status readback reports completion/status, with
+unknown status on readback refusal; a fence alone is NOT geometry success.
+No GPU mesh owner, vertex/index readback, production activation, Vulkan,
+GPU-only skin/STRATA selection, analytical MACRO or indirect GI parity.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k3.md; repository build, CTest and native Metal NOT RUN.

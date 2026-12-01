@@ -2,6 +2,8 @@
 #include "engine/render/GiGpuSmallScene.h"
 #include "engine/render/LumaWeavePagedGeometryUpload.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
+#include "engine/render/LumaWeavePbrMetalShader.h"
+#include <string_view>
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <cstddef>
@@ -139,7 +141,54 @@ static void gpuCasterRefitContract(){
     dev.destroyCompute(expand);dev.destroyCompute(refit);
     AIVERSE_TEST_CHECK(dev.buffers.empty());
 }
+static void gpuCasterPublicationContract(){
+    AIVERSE_TEST_CHECK(!giGpuCasterStatusAccepted(0)&&
+        !giGpuCasterStatusAccepted(kGiGpuCasterStatusInvalid)&&
+        !giGpuCasterStatusAccepted(kGiGpuCasterStatusComplete|kGiGpuCasterStatusInvalid)&&
+        giGpuCasterStatusAccepted(kGiGpuCasterStatusComplete));
+    const GiGpuCasterFrameStamp stamp{1,2,3,4};
+    AIVERSE_TEST_CHECK(stamp.matches(1,2,3,4)&&!stamp.matches(2,2,3,4)&&
+        !stamp.matches(1,3,3,4)&&!stamp.matches(1,2,4,4)&&!stamp.matches(1,2,3,5));
+    const std::string_view gated=AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS;
+    AIVERSE_TEST_CHECK(gated.find("#define LUMAWEAVE_GPU_CASTER_STATUS 1")!=std::string_view::npos&&
+        gated.find("casterStatus [[buffer(5)]]")!=std::string_view::npos&&
+        gated.find("atomic_load_explicit(casterStatus")<gated.find("const float receiverZ="));
+    const std::string_view refit=kGiGpuCasterRefitMsl;
+    AIVERSE_TEST_CHECK(refit.find("status [[buffer(2)]]")!=std::string_view::npos&&
+        refit.find("nodes[index]=node;")<refit.find("if(index==0u)atomic_fetch_or_explicit"));
+    CasterEncodeDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
+    LumaWeavePagedGeometryUpload owner;
+    std::vector<GiGpuBvhTri> tris{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}};
+    GiGpuBvh bvh;AIVERSE_TEST_CHECK(refitGiGpuCasterCpuReference(tris,bvh));
+    AIVERSE_TEST_CHECK(owner.publish(dev,bvh));
+    const auto cpu=owner.triangles();
+    const auto write=[&](gfx::BufferHandle tri,gfx::BufferHandle nodes,gfx::BufferHandle status){
+        AIVERSE_TEST_CHECK(tri!=cpu&&nodes.valid()&&status.valid()&&status!=tri&&status!=nodes);
+        const uint32_t pending=0;
+        return dev.updateStorageBufferChecked(status,&pending,sizeof(pending),0);
+    };
+    ++dev.submitted;
+    AIVERSE_TEST_CHECK(!owner.publishGpuRefit(dev,1,1,[&](auto tri,auto nodes,auto status){
+        AIVERSE_TEST_CHECK(write(tri,nodes,status));return false;
+    })&&owner.triangles()==cpu&&!owner.gpuRefitActive());
+    ++dev.submitted;dev.completed=1;
+    AIVERSE_TEST_CHECK(!owner.publishGpuRefit(dev,1,1,write)); // failed candidate still in flight
+    dev.completed=2;
+    AIVERSE_TEST_CHECK(owner.publishGpuRefit(dev,1,1,write)&&owner.gpuRefitActive()&&
+        owner.status().valid()&&owner.stats().gpuRefit);
+    const auto gpu=owner.triangles();
+    owner.markRead(dev);
+    ++dev.submitted;dev.completed=3;
+    AIVERSE_TEST_CHECK(owner.publish(dev,bvh)&&!owner.gpuRefitActive()&&owner.triangles()==cpu);
+    ++dev.submitted;dev.completed=4;
+    tris[0].a.z=.5f;AIVERSE_TEST_CHECK(refitGiGpuCasterCpuReference(tris,bvh));
+    AIVERSE_TEST_CHECK(owner.publish(dev,bvh)&&owner.triangles()==gpu&&owner.stats().full&&
+        !owner.status().valid()); // GPU-written slot has no valid CPU mirror
+    AIVERSE_TEST_CHECK(!owner.shutdown());dev.completed=5;
+    AIVERSE_TEST_CHECK(owner.shutdown()&&dev.buffers.empty());
+}
 int main() {
+    gpuCasterPublicationContract();
     lumaPagedPublication();
     gpuCasterRefitContract();
     GiChunkedGeometryBuilder source;

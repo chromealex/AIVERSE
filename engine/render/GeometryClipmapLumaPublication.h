@@ -19,10 +19,14 @@ struct GeometryClipmapLumaPublicationRequest {
     size_t maxTriangles=GiGpuBvh::kMaxTriangles;
     GiGpuPagedCasterPacket* paged=nullptr; // optional persistent host CPU cache
     GeometryClipmapLumaCasterSource additionalCasters; // never captured by a GPU callback
+    std::span<const GiGpuVertexCasterRange> gpuCasters; // synchronous, exact prepared Metal streams
+    bool gpuCastersDisjoint=false; // host certifies complete, rebased, not duplicated in CPU roster
 
     bool readyFor(const PostProcess* receiver,uint64_t revision)const {
         return post&&post==receiver&&pages&&casters.complete&&casters.triangles.size()<=65536&&
-               maxTriangles&&maxTriangles<=(paged?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
+               maxTriangles&&maxTriangles<=((paged||!gpuCasters.empty())?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
+               (gpuCasters.empty()||(!paged&&gpuCastersDisjoint&&gpuCasters.size()<=maxTriangles&&
+                    post->screen().gpuCasterGeometrySupported()))&&
                post->canPublishFreshCheckedGeometry(revision,sceneToken);
     }
     // Called after the real mask and suppression roster are certified and
@@ -32,13 +36,20 @@ struct GeometryClipmapLumaPublicationRequest {
                  const GeometryClipmapMaskedPlan& mask,GeometryClipmapRenderOriginCm origin,
                  const PostProcess* receiver,uint64_t revision)const {
         if(!readyFor(receiver,revision))return false;
+        size_t gpuCount=0;
+        for(const auto& range:gpuCasters){
+            if(!range.indexCount||range.indexCount%3||range.indexCount/3>maxTriangles-gpuCount)return false;
+            gpuCount+=range.indexCount/3;
+        }
+        const size_t prefixLimit=maxTriangles-gpuCount;
+        if(!prefixLimit||!mask.clipmapTriangles||mask.clipmapTriangles>prefixLimit)return false;
         GeometryClipmapLumaSceneCasters scene=casters;
         std::vector<GeometryClipmapLumaSceneCaster> combined;
         if(additionalCasters){
             if(origin.x!=scene.origin.x||origin.y!=scene.origin.y||origin.z!=scene.origin.z||
-               !mask.clipmapTriangles||mask.clipmapTriangles>maxTriangles||
+               !mask.clipmapTriangles||mask.clipmapTriangles>prefixLimit||
                !std::is_sorted(mask.suppressed.begin(),mask.suppressed.end()))return false;
-            const size_t otherLimit=maxTriangles-size_t(mask.clipmapTriangles);
+            const size_t otherLimit=prefixLimit-size_t(mask.clipmapTriangles);
             // Filter external legacy heightfield casters exactly as the
             // canonical collector would, before charging remaining budget.
             for(const auto& caster:scene.triangles){
@@ -50,7 +61,11 @@ struct GeometryClipmapLumaPublicationRequest {
             if(!additionalCasters(mask,origin,combined,otherLimit)||combined.size()>otherLimit)return false;
             scene.triangles=combined;
         }
-        if(paged){
+        if(!gpuCasters.empty()){
+            auto prefix=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,prefixLimit);
+            if(!prefix||!post->publishFreshCheckedGpuCasterGeometry(*prefix,gpuCasters,revision,sceneToken,
+                                                                  maxTriangles))return false;
+        }else if(paged){
             auto packed=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,maxTriangles);
             if(!packed||!paged->publish(*packed,[&](const GiGpuBvh& packet){
                 // Physical pages can contain unreachable retired slots, so

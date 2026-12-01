@@ -3,8 +3,10 @@
 // Caller owns candidate buffers and pipelines and keeps source resources
 // frozen through the same submission. This is NOT a checked Luma publication:
 // an encoded receipt alone cannot certify GPU status or native parity.
+// A GPU consumer must require the complete bit and no error/unknown bits.
 #pragma once
 #include "GiGpuCasterRefitTopology.h"
+#include "GiGpuCasterStatus.h"
 #include "ModelCpuPosePrimitive.h"
 #include "ModelVertexStreamOverride.h"
 #include "MacroAnalytic.h"
@@ -152,6 +154,7 @@ using namespace metal;
 struct Tri { float4 a,b,c,albedo; };
 struct Node { float4 lo,hi; uint4 meta; };
 kernel void cs_main(device const Tri* tris [[buffer(0)]],device Node* nodes [[buffer(1)]],
+                    device atomic_uint* status [[buffer(2)]],
                     constant uint4& range [[buffer(8)]],uint id [[thread_position_in_grid]]){
     if(id>=range.y)return;
     uint index=range.x+id;
@@ -169,6 +172,8 @@ kernel void cs_main(device const Tri* tris [[buffer(0)]],device Node* nodes [[bu
         hi=max(nodes[node.meta.x].hi.xyz,nodes[node.meta.y].hi.xyz);
     }
     node.lo=float4(lo,0.f);node.hi=float4(hi,0.f);nodes[index]=node;
+    // The root is dispatched last, after all expansion/refit encoders.
+    if(index==0u)atomic_fetch_or_explicit(status,0x80000000u,memory_order_relaxed);
 }
 )MSL";
 struct GiGpuCasterCandidateBuffers {gfx::BufferHandle triangles{},nodes{},status{};};
@@ -233,6 +238,7 @@ inline bool encodeGiGpuCasterCandidateMetal(gfx::Device& dev,
         std::array<uint32_t,4> u{level->first,level->count,0,0};
         if(!dev.beginCompute(refit))return false;
         dev.setComputeBuffer(0,buffers.triangles);dev.setComputeBuffer(1,buffers.nodes);
+        dev.setComputeBuffer(2,buffers.status);
         dev.setComputeUniforms(u.data(),sizeof(u));
         const bool ok=dev.dispatchChecked(level->count);dev.endCompute();
         if(!ok||!dev.gpuHealthy())return false;

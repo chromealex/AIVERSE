@@ -36,6 +36,7 @@ public:
         bool legacyConflict=false,materialMissing=false,gpuBusy=false;
         bool surfaceAvailable=false,materialShaded=false;
         bool checkedReceiversRequested=false,checkedReceiversComplete=false;
+        bool gpuCasterCompositionEncoded=false; // GPU-gated, not native success until status readback
         bool objectVelocity=false; // PRISMA object velocity fed the temporal history
         bool idle=false;           // eligible, but no published source: nothing to add
         LumaWeaveDecision quality{};
@@ -254,6 +255,18 @@ public:
            !producer_.setGeometry(bvh,revision,maxTriangles))return false;
         geometryPublished_=true;checkedGeometry_=next;
         return true;
+    }
+
+    // Only the explicit checked receiver route may publish GPU-authored
+    // geometry. The producer owns the inactive destination and encoders.
+    bool publishFreshCheckedGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,
+            std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
+            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles) {
+        if(!canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setGpuCasterGeometry(prefix,ranges,revision,sceneToken,maxTriangles))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
     }
 
     // The caller must publish this material texture for EXACTLY this scene
@@ -477,7 +490,7 @@ public:
                                   ready() && downstream_.linearScene() &&
                                   scene_.colorTarget.valid() && scene_.depthTarget.valid() &&
                                   w>0 && h>0 && uint32_t(w)<=16384 && uint32_t(h)<=16384 &&
-                                  sourcesPublished_ && geometryPublished_;
+                                  sourcesPublished_ && geometryPublished_ && producer_.geometryCurrentForScene(sceneToken_);
         // No source at all (e.g. a light region outside the view): nothing to
         // add, so no receiver passes, compute or composite this frame.
         frame_.idle=eligibleInputs && producer_.sourceCount()==0;
@@ -528,7 +541,7 @@ public:
                     uint32_t(viewWidth_),uint32_t(viewHeight_),
                     frame.viewProj.inverse(),frame.viewProj,
                     frame.cameraPos,decision.samples,uint32_t(++frameCounter_),
-                    materialSurface,objectVelocity_);
+                    materialSurface,objectVelocity_,sceneToken_);
                 last_.objectVelocity=last_.submission.encoded && objectVelocity_.valid();
                 if(last_.submission.encoded) {
                     encodedWithVelocity_=objectVelocity_.valid();
@@ -550,7 +563,9 @@ public:
             }
             if(direct.valid()) {
                 last_.materialShaded=shaded;
-                last_.composited=additiveCompose(device,direct,shaded);
+                const bool encoded=additiveCompose(device,direct,shaded);
+                if(last_.submission.gpuCasterStatusGated)last_.gpuCasterCompositionEncoded=encoded;
+                else last_.composited=encoded;
             }
         }
         // Do not bypass existing ScreenLighting, PostFx, HUD or UI pipeline.
@@ -572,7 +587,7 @@ private:
     }
     bool checkedReceiverInputs(uint64_t revision)const {
         return revision&&checkedReceiverBaseInputs()&&geometryPublished_&&producer_.geometryRevision()==revision&&
-            checkedGeometry_.allowsChecked({sceneToken_,revision});
+            checkedGeometry_.allowsChecked({sceneToken_,revision})&&producer_.geometryCurrentForScene(sceneToken_);
     }
     bool legacyConflict() const {
         return legacy_.count()!=0 ||

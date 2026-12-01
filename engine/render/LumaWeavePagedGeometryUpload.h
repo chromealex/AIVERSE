@@ -16,7 +16,7 @@ public:
     struct Stats {
         size_t bytes=0,regions=0,triangleBytes=0,nodeBytes=0;
         size_t residentCapacityBytes=0;
-        bool full=false,reusedActive=false;
+        bool full=false,reusedActive=false,gpuRefit=false; // GPU refit uses separate encode accounting
     };
     LumaWeavePagedGeometryUpload()=default;
     LumaWeavePagedGeometryUpload(const LumaWeavePagedGeometryUpload&)=delete;
@@ -24,10 +24,13 @@ public:
     bool ready()const noexcept{return active_>=0;}
     gfx::BufferHandle triangles()const noexcept{return ready()?slots_[size_t(active_)].tri: gfx::BufferHandle{};}
     gfx::BufferHandle nodes()const noexcept{return ready()?slots_[size_t(active_)].node: gfx::BufferHandle{};}
+    bool gpuRefitActive()const noexcept{return ready()&&slots_[size_t(active_)].gpuRefit;}
+    gfx::BufferHandle status()const noexcept{return gpuRefitActive()?slots_[size_t(active_)].status:gfx::BufferHandle{};}
     const Stats& stats()const noexcept{return stats_;}
     size_t residentCapacityBytes()const noexcept{
         size_t bytes=0;
-        for(const auto& s:slots_)bytes+=s.triCapacity*sizeof(GiGpuBvhTri)+s.nodeCapacity*sizeof(GiGpuBvhNode);
+        for(const auto& s:slots_)bytes+=s.triCapacity*sizeof(GiGpuBvhTri)+s.nodeCapacity*sizeof(GiGpuBvhNode)+
+            (s.status.valid()?sizeof(uint32_t):0);
         return bytes;
     }
 
@@ -40,7 +43,8 @@ public:
         if((device_&&device_!=&dev)||!fence||!dev.gpuHealthy()||
            !dev.canUpdateSharedBuffers()||bvh.triangles.empty()||
            !giValidateGpuBvh(bvh,GiGpuBvh::kMaxPagedTriangles).valid)return false;
-        if(ready()&&same(slots_[size_t(active_)].packet.triangles,bvh.triangles)&&
+        if(ready()&&!gpuRefitActive()&&slots_[size_t(active_)].valid&&
+                    same(slots_[size_t(active_)].packet.triangles,bvh.triangles)&&
                     same(slots_[size_t(active_)].packet.nodes,bvh.nodes)){
             stats_={};stats_.reusedActive=true;stats_.residentCapacityBytes=residentCapacityBytes();
             return true;
@@ -91,8 +95,52 @@ public:
         };
         if(!upload(bvh.triangles,triPlan,dst.tri,written.triangleBytes)||
            !upload(bvh.nodes,nodePlan,dst.node,written.nodeBytes)||!dev.gpuHealthy())return false;
-        dst.packet=std::move(candidate);dst.valid=true;
+        dst.packet=std::move(candidate);dst.valid=true;dst.gpuRefit=false;
         active_=next;written.residentCapacityBytes=residentCapacityBytes();stats_=written;
+        return true;
+    }
+    // The trusted encoder receives only the inactive slot and must encode
+    // all initialization, expansion and refit passes in this submission.
+    // Success is an encoded candidate, NOT a completed/validated GPU packet.
+    // Consumers must bind status and admit only the exact current frame.
+    template<class Encode>
+    bool publishGpuRefit(gfx::Device& dev,size_t triangles,size_t nodes,Encode&& encode){
+        const auto fence=dev.gpuSubmissionFence();
+        if((device_&&device_!=&dev)||dev.info().backend!=gfx::Backend::Metal||
+           !fence||!dev.frameSerial()||!dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
+           !triangles||triangles>GiGpuBvh::kMaxPagedTriangles||
+           !nodes||nodes>2*triangles+4096)return false;
+        const int next=active_==0?1:0;
+        auto& dst=slots_[size_t(next)];
+        if(dst.unfenced||(dst.lastFence&&dev.gpuCompletedFence()<dst.lastFence))return false;
+        size_t tc=0,nc=0;
+        try{
+            tc=giGpuGrowCapacity(dst.triCapacity,triangles,GiGpuBvh::kMaxPagedTriangles);
+            nc=giGpuGrowCapacity(dst.nodeCapacity,nodes,2*GiGpuBvh::kMaxPagedTriangles+4096);
+        }catch(const std::exception&){return false;}
+        const bool growTri=!dst.tri.valid()||tc>dst.triCapacity;
+        const bool growNode=!dst.node.valid()||nc>dst.nodeCapacity;
+        const bool newStatusNeeded=!dst.status.valid();
+        gfx::BufferHandle tri{},node{},status{};
+        if(growTri)tri=allocate(dev,tc*sizeof(GiGpuBvhTri));
+        if(growNode)node=allocate(dev,nc*sizeof(GiGpuBvhNode));
+        if(newStatusNeeded)status=allocate(dev,sizeof(uint32_t));
+        if((growTri&&!tri.valid())||(growNode&&!node.valid())||(newStatusNeeded&&!status.valid())){
+            for(auto h:{tri,node,status})if(h.valid())dev.destroyBuffer(h);
+            return false;
+        }
+        device_=&dev;
+        if(growTri){if(dst.tri.valid())dev.destroyBuffer(dst.tri);dst.tri=tri;dst.triCapacity=tc;}
+        if(growNode){if(dst.node.valid())dev.destroyBuffer(dst.node);dst.node=node;dst.nodeCapacity=nc;}
+        if(newStatusNeeded)dst.status=status;
+        // GPU writes invalidate the CPU sparse mirror, even on failure.
+        // Set the fence BEFORE the first possible write/exception.
+        dst.valid=false;dst.gpuRefit=false;dst.packet={};dst.lastFence=fence;
+        try{
+            if(!encode(dst.tri,dst.node,dst.status)||!dev.gpuHealthy())return false;
+        }catch(const std::exception&){return false;}
+        dst.gpuRefit=true;active_=next;
+        stats_={};stats_.gpuRefit=true;stats_.residentCapacityBytes=residentCapacityBytes();
         return true;
     }
     void markRead(gfx::Device& dev)noexcept{
@@ -111,17 +159,18 @@ public:
             for(auto& s:slots_){
                 if(s.tri.valid())device_->destroyBuffer(s.tri);
                 if(s.node.valid())device_->destroyBuffer(s.node);
+                if(s.status.valid())device_->destroyBuffer(s.status);
             }
         }
         slots_={};device_=nullptr;active_=-1;stats_={};return true;
     }
 private:
     struct Slot {
-        gfx::BufferHandle tri{},node{};
+        gfx::BufferHandle tri{},node{},status{};
         size_t triCapacity=0,nodeCapacity=0;
         GiGpuBvh packet;
         uint64_t lastFence=0;
-        bool valid=false,unfenced=false;
+        bool valid=false,unfenced=false,gpuRefit=false;
     };
     template<class T>static bool same(const std::vector<T>& a,const std::vector<T>& b)noexcept{
         return a.size()==b.size()&&(a.empty()||std::memcmp(a.data(),b.data(),a.size()*sizeof(T))==0);
