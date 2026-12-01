@@ -124,6 +124,15 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS native receiver MRT", "missing native receiver MRT"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS native instanced receiver MRT", "missing native instanced receiver MRT"))], [name])["passed"])
 
+    def test_icb_requires_actual_native_token_evidence(self):
+        name = "macro_renderer_icb_metal"
+        full = "\n".join(["[macro-materials] device: fixture",
+            "[macro-materials] PASS Metal GPU ICB native receiver exact token and independent current-only owners",
+            "[macro-materials] native GPU ICB receiver fixture PASS"])
+        self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
+        self.assertFalse(self.report([(name, "run", None, full.replace("PASS Metal GPU ICB", "missing Metal GPU ICB"))], [name])["passed"])
+        self.assertFalse(self.report([(name, "run", None, full+"\n[macro-materials] FAIL gpu fallback")], [name])["passed"])
+
     def test_gallery_requires_all_materials_and_poses(self):
         names = ("macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan")
         full = "\n".join(["[macro-gallery] device: fixture",

@@ -2087,7 +2087,13 @@ private:
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
     bool makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
             macro::TemporalReceiverSource& source,bool allowFrameLocal=false) const;
-    struct MacroReceiverBatch { uint32_t count=0; bool cpuMdi=false; bool gpuStrata=false; };
+    // GPU ICB group index refers to the current frame's prepared token,
+    // never to a CPU draw reconstructed from its source range.
+    struct MacroReceiverBatch {
+        uint32_t count=0; bool cpuMdi=false; bool gpuStrata=false;
+        uint32_t gpuIcbGroup=UINT32_MAX;
+    };
+    bool canSubmitMacroReceiverIcbGroup(uint32_t group,std::span<const uint32_t> members);
     bool renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
             std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches);
     uint64_t packModelIndirectCommands(const uint32_t* items,uint32_t count,
@@ -2647,6 +2653,7 @@ private:
     struct GpuEncodedBatch {
         std::vector<uint32_t> items;
         uint32_t token = 0;
+        uint32_t macroReceiverOwnerMask=0; // exact CPU-authored U0 snapshot
         // Capture the exact external resources when GPU commands are
         // encoded. A Horizon revision switch can change bindings between
         // prepareGpuModelDraws() and the actual scene render pass.

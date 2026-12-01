@@ -56,6 +56,7 @@ struct Capture {
     uint32_t receiverMatchedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
+    uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
     Renderer3D::MacroLocalTileStats stats{};
     std::array<uint64_t,4> detailDraws{};
@@ -144,6 +145,9 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.strataGpuSubmitted=renderer.modelStats().strataGpuSubmitted;
     c.strataGpuRejected=renderer.modelStats().strataGpuRejected;
     c.strataGpuFallbackDraws=renderer.modelStats().strataGpuFallbackDraws;
+    const auto gpuStats=renderer.gpuModelDrawStats();
+    c.gpuIcbSubmissions=gpuStats.gpuEncodedSubmissions;c.gpuIcbCommands=gpuStats.gpuEncodedCommands;
+    c.gpuIcbExecuteFailed=gpuStats.gpuIcbExecuteFailed;
     const auto& s=c.stats;
     const auto blockers=renderer.macroOpaqueReplayBlockers();
     const auto demand=renderer.macroTileDemandStats().uniqueTiles;
@@ -1476,6 +1480,107 @@ void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     portable.shutdown(dev);releaseModel(dev,*source);
     std::puts("[macro-materials] PASS actual portable STRATA parent/leaf granular replay");
 }
+// Focused physical Metal GPU ICB case. Unlike the CPU MDI fixture,
+// these opaque commands really use the GPU-generated ICB token.
+void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        const std::filesystem::path& folder){
+    require(dev.info().backend==gfx::Backend::Metal&&dev.supportsGpuEncodedIcb(),
+        "explicit physical GPU ICB capability required");
+    auto macroModel=makeReliefScene();
+    macroModel->path="macro-icb-stable-receiver";
+    macroModel->materials[0].macro.mode=macro::MaterialMode::Granular;
+    macroModel->materials[0].macro.maxDetail=3;
+    macroModel->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+    require(uploadModel(dev,*macroModel),"actual MACRO source upload");
+    auto ordinary=makeReliefScene();ordinary->path="macro-icb-current-only";
+    ordinary->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+    ordinary->materials[0].macro={};
+    ordinary->vertices.clear();ordinary->indices.clear();ordinary->meshes[0].primitives.clear();
+    macro_fixture::addQuad(*ordinary,ordinary->meshes[0],-.006f,.006f,-.006f,.006f,0,0);
+    ordinary->finalize();
+    require(uploadModel(dev,*ordinary),"actual base-material ICB source upload");
+    auto settings=prisma.settings();
+    settings.effects.push_back(defaultPrismaEffect(PrismaType::TemporalResolve));prisma.setSettings(settings);
+    renderer.setModelInstancingEnabled(true);renderer.setModelMultiDrawEnabled(true);
+    renderer.setGpuAuthoredDrawEnabled(true);renderer.setCpuMdiAdaptiveMode(Renderer3D::CpuMdiPolicyMode::Forbid);
+    const auto setMrt=[](bool enabled){
+#if defined(_WIN32)
+        _putenv_s("AIVERSE_MACRO_TEMPORAL_MRT",enabled?"1":"0");
+#else
+        setenv("AIVERSE_MACRO_TEMPORAL_MRT",enabled?"1":"0",1);
+#endif
+    };
+    const auto cam=cameraAt(0,0,.024f);
+    const auto left=mat4::translate({-.02f,0,0});
+    std::array<ModelDraw,2> extras{};
+    for(size_t n=0;n<extras.size();++n){
+        extras[n].model=ordinary.get();extras[n].persistentId=914+n;
+        extras[n].primitiveMaterialFilter=0;extras[n].flags=kDrawStatic;
+        extras[n].world=mat4::translate({.012f,n==0?-.010f:.010f,0});
+    }
+    const auto capture=[&](const char* label,uint64_t id){
+        return captureView(dev,renderer,prisma,*macroModel,nullptr,cam,96,96,id,false,0,label,folder,
+            false,false,left,true,false,nullptr,nullptr,extras,0);
+    };
+    constexpr uint64_t referenceView=940,nativeView=941,coldView=942;
+    setMrt(false);
+    const auto raw=capture("gpu_icb_receiver_reference",referenceView);
+    require(raw.gpuIcbSubmissions==1&&raw.gpuIcbCommands==2&&!raw.gpuIcbExecuteFailed&&
+        !raw.receiversRequested,"ordinary GPU ICB prefix without receiver transaction");
+    prisma.retireView(referenceView);
+    setMrt(true);
+    const auto seed=capture("gpu_icb_receiver_native",nativeView);
+    extras[1].world=mat4::translate({.0118f,.010f,0});
+    const auto moved=capture("gpu_icb_receiver_move",nativeView);
+    const auto cold=capture("gpu_icb_receiver_cold",coldView);
+    (void)compareZoomReference(raw,seed);
+    (void)compareZoomReference(cold,moved);
+    const auto validate=[&](const Capture& c,const Capture* coldReference){
+        require(c.gpuIcbSubmissions==1&&c.gpuIcbCommands==2&&!c.gpuIcbExecuteFailed&&
+            c.receiverMrtEncoded&&!c.receiverReplayEncoded&&c.receiversRequested,
+            "actual original GPU ICB submission inside native MRT");
+        require(c.receiverSources.size()==3&&macro::validCompactReceiverTable(c.receiverSources)&&
+            c.receivers.success()&&c.receivers.format==gfx::PixelFormat::RGBA16F&&
+            c.receivers.pixels.size()==8*c.pixels(),"complete compact source table");
+        require(c.receiverHistoryStored&&c.receiverColor.success()&&
+            c.receiverColor.pixels.size()==8*c.pixels(),"actual canonical HDR history bytes");
+        std::array<bool,32> visible{};size_t currentOnly=0,stable=0;
+        for(const auto& source:c.receiverSources){
+            if(source.key.frameLocal){
+                require(!source.historyEligible&&source.mode==0,"ICB current-only source");++currentOnly;
+            }else{
+                require(source.key.entity==913&&source.historyEligible&&source.mode==2,"stable MACRO source");++stable;
+            }
+        }
+        require(currentOnly==2&&stable==1,"distinct current-only ICB members");
+        for(size_t p=0;p<c.pixels();++p){
+            float4 decoded{};const auto* bytes=c.receivers.pixels.data()+8*p;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            if(c.depthAt(p)==1.f){require(!macro::unpackTemporalReceiverHistory(encoded,decoded),"ICB background invalid");continue;}
+            require(macro::unpackTemporalReceiverHistory(encoded,decoded),"ICB compact decode");
+            const auto* source=macro::decodeTemporalReceiver(decoded,c.depthAt(p),c.receiverSources);
+            require(source!=nullptr,"ICB actual native depth and source owner");
+            visible[source->owner-1]=true;
+            if(source->key.frameLocal&&coldReference)
+                require(std::memcmp(c.receiverColor.pixels.data()+8*p,coldReference->receiverColor.pixels.data()+8*p,8)==0,
+                    "ICB current-only pixel rejects old HDR history");
+        }
+        require(std::count(visible.begin(),visible.end(),true)==3,"all three receivers visible");
+    };
+    validate(seed,nullptr);validate(moved,&cold);validate(cold,nullptr);
+    require(!seed.receiverHistoryUsed&&moved.receiverHistoryUsed&&moved.receiverMatchedSources==1&&
+        !cold.receiverHistoryUsed,"only stable MACRO source maps between frames");
+    prisma.retireView(coldView);
+    setMrt(false);
+    const auto optOut=capture("gpu_icb_receiver_optout",nativeView);
+    require(optOut.gpuIcbSubmissions==1&&optOut.gpuIcbCommands==2&&!optOut.gpuIcbExecuteFailed&&
+        !optOut.receiversRequested&&!optOut.receiverHistoryStored,"ordinary ICB retained on native opt-out");
+    prisma.retireView(nativeView);
+    require(dev.waitForResourceIdle(),"ICB receiver resources completed");
+    releaseModel(dev,*ordinary);releaseModel(dev,*macroModel);
+    std::puts("[macro-materials] PASS Metal GPU ICB native receiver exact token and independent current-only owners");
+}
+
 // Separate full-HD review workload; do not make a short correctness test
 // silently expensive. Material names describe procedural swatches, not
 // scanned photographs or a claim of artistic realism.
@@ -1678,10 +1783,12 @@ int aiverseMain(int argc,char** argv){
     std::puts("CTEST_FULL_OUTPUT");
     require(argc==3||argc==4,"capture directory, dedicated/pooled mode and optional gallery");
     const bool gallery=argc==4&&std::strcmp(argv[3],"gallery")==0;
-    require(argc==3||gallery,"known optional fixture mode");
+    const bool icb=argc==4&&std::strcmp(argv[3],"icb")==0;
+    require(argc==3||gallery||icb,"known optional fixture mode");
     const bool pooled=std::strcmp(argv[2],"pooled")==0;
     require(pooled||std::strcmp(argv[2],"dedicated")==0,"explicit geometry allocation mode");
     require(!gallery||!pooled,"gallery uses dedicated source storage");
+    require(!icb||pooled,"ICB fixture requires explicitly enabled Metal indirect backend");
     require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
         std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,"explicit opt-in only");
     #if defined(AIVERSE_MACRO_TEST_VULKAN)
@@ -1713,12 +1820,15 @@ int aiverseMain(int argc,char** argv){
     require(prisma.active(),"HDR PRISMA active");
     const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
     if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
+    else if(icb)gpuIcbReceiverCases(dev,renderer,prisma,folder);
     else{
         materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);
         strataCases(dev,renderer,prisma,folder,pooled);
     }
     require(dev.waitForResourceIdle(),"real idle before teardown");
     renderer.shutdown();prisma.shutdown();lifetime.retire();
-    std::puts(gallery?"[macro-gallery] native gallery PASS":"[macro-materials] native material and portable STRATA scene PASS");
+    std::puts(gallery?"[macro-gallery] native gallery PASS":
+        icb?"[macro-materials] native GPU ICB receiver fixture PASS":
+        "[macro-materials] native material and portable STRATA scene PASS");
     return 0;
 }

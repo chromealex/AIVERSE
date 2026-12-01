@@ -2648,6 +2648,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // freshly cleared and can only be owned by one stable rigid node.
     // No guessed screen bounds, mixed scene depth, GPU frontier or replay.
     const bool rigidInventory=macroTemporalTracking_&&!macroOpaqueTilePass_&&!capture&&
+        !gpuModelCommandsReady_&&
         !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&

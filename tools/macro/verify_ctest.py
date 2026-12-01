@@ -9,6 +9,12 @@ import xml.etree.ElementTree as ET
 NATIVE = {"macro_gpu_screen_metal", "macro_gpu_screen_vulkan"}
 SCENE = {"macro_renderer_metal", "macro_renderer_vulkan"}
 GALLERY = {"macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan"}
+ICB = {"macro_renderer_icb_metal"}
+ICB_MARKERS = {
+    "device": (r"^\[macro-materials\] device: \S.*$", 1),
+    "native": (r"^\[macro-materials\] PASS Metal GPU ICB native receiver exact token and independent current-only owners$", 1),
+    "complete": (r"^\[macro-materials\] native GPU ICB receiver fixture PASS$", 1),
+}
 MATERIALS = {"macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal",
              "macro_renderer_materials_vulkan"}
 MARKERS = {
@@ -108,6 +114,8 @@ def gallery_metrics_valid(output):
 
 
 def marker_spec(name):
+    if name in ICB:
+        return "[macro-materials]", ICB_MARKERS
     if name in GALLERY:
         return "[macro-gallery]", GALLERY_MARKERS
     if name in NATIVE:
@@ -153,7 +161,7 @@ def evaluate(path, expected):
         elif (case.get("status") != "run" or case.find("failure") is not None
               or case.find("error") is not None):
             results[name] = {"status": "FAIL"}
-        elif name in NATIVE | SCENE | MATERIALS | GALLERY:
+        elif name in NATIVE | SCENE | MATERIALS | GALLERY | ICB:
             output = "\n".join(node.text or "" for node in case.findall("system-out"))
             prefix, markers = marker_spec(name)
             counts = {key: len(re.findall(pattern, output, re.MULTILINE))

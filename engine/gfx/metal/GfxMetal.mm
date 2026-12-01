@@ -2,6 +2,7 @@
 #include "../Gfx.h"
 #include "../ColorSpace.h"
 #include "../RayTracing.h"
+#include "../GpuIcbReceiverOwners.h"
 #include "MetalShaderAssets.h"
 
 #import <Metal/Metal.h>
@@ -3510,6 +3511,9 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                 threadsPerThreadgroup:MTLSizeMake(64,1,1)];
         resources.frame = frame_;
         resources.count = count;
+        resources.receiverOwnerMask=materials?0:
+            compactIcbReceiverOwnerMask(instanceData,instanceBytes,count);
+        resources.executedAny=false;resources.executedNativeReceiver=false;
         return uint32_t(slotIndex + 1);
     }
     void finishGpuEncodedIcbPreparation() override {
@@ -3534,11 +3538,20 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         // The existing PBR ICB variant consumes these resources through a
         // fragment argument buffer at index 8 instead.
         const auto* boundShader=shaders_.get(pipeline->desc.shader.id);
-        // CPU-authored receiver/height permutations do not certify GPU
-        // command resources or per-command texture identity.
-        if(boundShader&&(boundShader->source.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos||
-            boundShader->source.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos))
-            return reject("MACRO CPU receiver/height pipeline not GPU ICB compatible");
+        // Initial native GPU receiver support is limited to the exact
+        // homogeneous base-material GPU instance permutation. CPU MDI
+        // and height argument layouts remain separate.
+        const bool nativeReceiver=boundShader&&
+            boundShader->source.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos;
+        if(boundShader&&boundShader->source.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos)
+            return reject("MACRO height pipeline not GPU ICB compatible");
+        if(nativeReceiver&&
+           (boundShader->source.find("#define GPU_INSTANCE_BUFFER 1")==std::string::npos||
+            pipeline->desc.colorAttachmentCount!=2||explicitPassColors_!=2||
+            pipeline->desc.colorFormat!=PixelFormat::RGBA16F||
+            pipeline->desc.additionalColorFormats[0]!=PixelFormat::RGBA16F||
+            boundShader->source.find("macroTraceGrains")!=std::string::npos))
+            return reject("MACRO receiver requires native base GPU instance MRT");
         // Direct fragment texture bindings cannot be inherited reliably by
         // a GPU-encoded ICB. VT/R8 permutations MUST use an argument-buffer
         // variant even when the direct pipeline reports ICB support.
@@ -3552,13 +3565,20 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         auto& resources = pool[token - 1];
         if (resources.frame != frame_ || !resources.icb || resources.count == 0)
             return reject("ICB not encoded for current frame");
+        // A native transaction may clear and fall back after executing a
+        // prefix. Never rewrite a token's persistent U1..U7/argument
+        // buffers once the optional pass referenced them on the GPU.
+        if(resources.executedNativeReceiver||(nativeReceiver&&resources.executedAny))
+            return reject("native receiver ICB token already consumed");
+        if(nativeReceiver&&(!resources.receiverOwnerMask||!resources.virtualMaterials.empty()))
+            return reject("native receiver ICB owner snapshot missing or heterogeneous");
         const bool perCommandPbr = !resources.virtualMaterials.empty() &&
             resources.virtualMaterials.front().hasPbr;
         const bool perCommandVt = !resources.virtualMaterials.empty() &&
             resources.virtualMaterials.front().hasVt;
         // A non-VT PBR group still needs the PBR argument-buffer shader
         // even when the direct pipeline supports ordinary ICB.
-        const bool usePbrVariant = perCommandPbr || externalMaterialTextures ||
+        const bool usePbrVariant = nativeReceiver || perCommandPbr || externalMaterialTextures ||
             !pipeline->state.supportIndirectCommandBuffers;
         if (pipeline->desc.indexType != IndexType::UInt32)
             return reject("GPU ICB requires uint32 indices");
@@ -3758,6 +3778,8 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         declareIndirectRead(current(*buffers_.get(vbId_)), MTLRenderStageVertex);
         [enc_ executeCommandsInBuffer:resources.icb
                             withRange:NSMakeRange(0, resources.count)];
+        resources.executedAny=true;
+        resources.executedNativeReceiver=nativeReceiver;
         if (usePbrVariant)
             [enc_ setRenderPipelineState:pipeline->state];
         return true;
@@ -4296,6 +4318,8 @@ private:
         id<MTLBuffer> instanceBuffer = nil;
         size_t instanceValidBytes = 0;
         id<MTLBuffer> uniforms[8] = {};
+        uint32_t receiverOwnerMask=0;
+        bool executedAny=false,executedNativeReceiver=false;
         uint32_t capacity = 0, count = 0;
         uint64_t frame = 0;
     };

@@ -4,6 +4,7 @@
 #include "engine/render/MacroSurface.h"
 #include "engine/render/MacroComposite.h"
 #include "engine/render/MacroTemporalReceivers.h"
+#include "engine/gfx/GpuIcbReceiverOwners.h"
 #include "engine/bake/Half.h"
 #include <cassert>
 #include <cmath>
@@ -94,6 +95,23 @@ static void testRigidMacroMotion(){
     assert(!rigidMacroPreviousProjection(previous,previous,camera,mapped));
 }
 static void testTemporalReceivers(){
+    // CPU-authored GPU ICB instance owner lane: arbitrary command order,
+    // exact 144-byte stride, unique bounded integral owner.
+    std::array<float,32u*36u> instances{};
+    for(uint32_t n=0;n<32;++n)instances[n*36u+34u]=float(32u-n);
+    const auto mask=[&](uint32_t count,size_t bytes){
+        return aiverse::gfx::compactIcbReceiverOwnerMask(instances.data(),bytes,count);
+    };
+    assert(mask(32,sizeof(instances))==UINT32_MAX);
+    assert(mask(2,2*36*sizeof(float))==0xc0000000u);
+    assert(!mask(0,0)&&!mask(33,sizeof(instances))&&!mask(2,sizeof(instances)));
+    assert(!aiverse::gfx::compactIcbReceiverOwnerMask(nullptr,sizeof(instances),32));
+    instances[34]=31.f;assert(!mask(32,sizeof(instances)));
+    instances[34]=0.f;assert(!mask(32,sizeof(instances)));
+    instances[34]=33.f;assert(!mask(32,sizeof(instances)));
+    instances[34]=1.5f;assert(!mask(32,sizeof(instances)));
+    instances[34]=std::numeric_limits<float>::quiet_NaN();assert(!mask(32,sizeof(instances)));
+    instances[34]=32.f;assert(mask(32,sizeof(instances))==UINT32_MAX);
     assert(temporalReceiverBudget(1920,1080,1)&&!temporalReceiverBudget(3840,2160,1));
     assert(!temporalReceiverBudget(1920,1080,32)&&!temporalReceiverBudget(0,1,1));
     TemporalReceiverSource a,b;
