@@ -1,6 +1,7 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
 #include "engine/render/GeometryClipmapMacroReliefShaders.h"
+#include "engine/render/MacroCombinedReliefRay.h"
 #include "engine/render/MacroSelectedCommands.h"
 #include <chrono>
 #include <filesystem>
@@ -785,6 +786,25 @@ void testTerrainMacroGrainSource(){
     }
 }
 
+void testCombinedReliefRay(){
+    using namespace macro;
+    CombinedReliefIntersection hit{11.,12.};
+    const CombinedReliefRay ray{.02,.1,.8,.6,1.};
+    const auto linear=[](double t){return .004+.05*t;};
+    require(intersectCombinedRelief(ray,linear,hit)==CombinedReliefStatus::Hit&&
+            hit.distance<=.004/.75&&hit.upper>=.004/.75&&hit.upper-hit.distance<1e-6,
+            "unique positive root in bounded combined field");
+    hit={11.,12.};
+    require(intersectCombinedRelief(ray,[](double){return -.001;},hit)==CombinedReliefStatus::Miss&&
+            hit.distance==11.&&hit.upper==12.,"negative field preserves ordinary depth");
+    require(intersectCombinedRelief({.02,3.,.8,.6,1.},linear,hit)==CombinedReliefStatus::Unsupported,
+            "nonmonotone grazing ray refused");
+    require(intersectCombinedRelief({.02,0.,.8,.6,.001},[](double){return .01;},hit)==CombinedReliefStatus::Incomplete,
+            "clipped ray never publishes a partial nearest hit");
+    require(intersectCombinedRelief(ray,[](double){return std::numeric_limits<double>::quiet_NaN();},hit)==CombinedReliefStatus::Incomplete&&
+            hit.distance==11.&&hit.upper==12.,"nonfinite field preserves result");
+}
+
 void testTerrainMacroReliefSource(){
     auto palette=std::make_shared<TerrainControlMacroPalette>();
     auto a=std::make_shared<macro::NormalHeightTile>();
@@ -817,8 +837,20 @@ void testTerrainMacroReliefSource(){
         require(std::abs(at(1,x,y)-b->heights[y*b->width+x])<=p.maxDisplacementMetres/32767.f,
                 "explicit height quantization bound");
     require(at(0,0,3)==0.f&&at(1,2,0)==0.f,"padding is zero, not resampled chart");
+    std::array<std::array<float,2>,32> slope{};
+    require(terrainMacroReliefSlopeBounds(upload,slope)&&slope[0][0]==0&&slope[0][1]==0,
+            "signed array publishes only authored logical chart bounds");
+    const auto checkSlopes=[&](uint32_t slot,uint32_t layer,uint32_t width,uint32_t height){
+        for(uint32_t y=0;y<height;++y)for(uint32_t x=0;x<width;++x){
+            require(std::abs(at(layer,(x+1)%width,y)-at(layer,x,y))*float(width)<=slope[slot][0]&&
+                    std::abs(at(layer,x,(y+1)%height)-at(layer,x,y))*float(height)<=slope[slot][1],
+                    "quantized periodic neighbor difference including wrap");
+        }
+    };
+    checkSlopes(2,0,a->width,a->height);checkSlopes(19,1,b->width,b->height);
     auto tampered=upload;tampered.bytes[1]^=1;
-    require(!validTerrainMacroReliefUpload(tampered),"altered encoded relief bytes rejected");
+    require(!validTerrainMacroReliefUpload(tampered)&&
+            !terrainMacroReliefSlopeBounds(tampered,slope),"altered encoded relief bytes rejected");
     auto alias=upload.layout;alias.layer[19]=1;
     require(!validTerrainMacroReliefLayout(alias),"duplicate physical layer rejected");
     macro::AnalyticGpuParams q;
@@ -858,6 +890,17 @@ void testTerrainMacroReliefSource(){
                     (shader.metal.find("[[depth(any)]]")!=std::string::npos)==trace&&
                     shader.fragment.find("macroTerrainHit&&mg.keys.w==0u")!=std::string::npos,
                     "continuous relief same-ray phases preserve authored shading and base depth");
+            require(shader.fragment.find("terrainControlHeightBlend(r.weight,a.y,b.y,r.strength)")!=std::string::npos&&
+                    shader.metal.find("terrainControlHeightBlend(r.weight,a.y,b.y,r.strength)")!=std::string::npos&&
+                    shader.fragment.find("macroCombinedRequested?macroCombinedEligible")!=std::string::npos&&
+                    shader.metal.find("macroCombinedRequested?macroCombinedEligible")!=std::string::npos&&
+                    shader.fragment.find("terrainMacroCombinedVirtual="+std::string(vt?"true":"false"))!=std::string::npos,
+                    "combined field uses canonical blend and conservative virtual-height gate");
+            require((shader.fragment.find("hit=terrainMacroTraceCombined")!=std::string::npos)==trace&&
+                    (shader.metal.find("hit=terrainMacroTraceCombined")!=std::string::npos)==trace&&
+                    (shader.fragment.find("if(!macroCombinedRequested){dx*=stretch;dy*=stretch;}")!=std::string::npos)==trace&&
+                    (shader.metal.find("if(!macroCombinedRequested){dx*=stretch;dy*=stretch;}")!=std::string::npos)==trace,
+                    "combined ray only in trace phases and fixed gradients at final PBR hit");
         }
 }
 
@@ -1153,6 +1196,7 @@ void testTerrainMacroOwner(){
     // Prepare a signed relief texture through the same retained asset owner.
     // Upload happens before any draw; subsequent phases only bind this handle.
     auto reliefAssets=std::make_shared<TerrainControlPbrAssets>(*assets);
+    reliefAssets->macroHeightBlendLinearCertified=true;
     TerrainMacroReliefUpload reliefUpload;
     require(buildTerrainMacroReliefUpload(profiles,reliefUpload),"bake publication uses retained palette");
     const auto reliefTexture=d.createTexture(terrainMacroReliefTextureDesc(reliefUpload.layout));
@@ -1184,6 +1228,9 @@ void testTerrainMacroOwner(){
     require(reliefView&&reliefView->relief==reliefAssets->macroRelief&&
             reliefView->uniforms.slots[0].appearance.keys[3]==1&&
             reliefView->uniforms.slots[17].appearance.keys[3]==2&&
+            reliefView->uniforms.slots[0].grain[1]==reliefAssets->macroRelief->slopeUv[0][0]&&
+            reliefView->uniforms.slots[17].grain[2]==reliefAssets->macroRelief->slopeUv[17][1]&&
+            reliefView->uniforms.slots[0].shape[3]==4.f&&
             terrainControlMacroTileRate(reliefView->uniforms)==2,
             "actual signed height chart publication at Macro2");
     const auto reliefDrawWrites=d.writes;
@@ -1233,6 +1280,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testTerrainMacroGrainSource();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
