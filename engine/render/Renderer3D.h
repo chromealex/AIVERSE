@@ -1557,6 +1557,23 @@ public:
         if(!dev_||modelSubmissionMainEncoded_||sceneW_<=0||sceneH_<=0)return false;
         return macroTileDemandCollector_.begin(uint32_t(sceneW_),uint32_t(sceneH_),demandCap,visitCap);
     }
+    // Optional custom opaque native-depth route. Evaluate inside the actual
+    // main encoder, after negotiated HDR/scene-capture admission. Receiver
+    // and surface MRT parity is not available for custom analytical depth.
+    bool macroCustomNativeDepthAllowed()const noexcept {
+        return dev_&&hdrFrame_&&macroSelectedCommands_.active()&&
+            !macroSelectedCommands_.blockers()&&!modelSubmissionMainEncoded_&&
+            !drawCallDebug_&&studioDebugMode_==0&&!surfaceGBufferRequested_&&
+            post_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsMaterialReceiverPass()&&
+            !post_->wantsSurfaceReceiverPass();
+    }
+    // Call only AFTER an actual compatible custom main draw. Demand is
+    // conservative and bounded by the same scene collector as model MACRO.
+    // It is not a new visibility source or a guarantee of scratch work.
+    bool noteCustomMacroTileDemand(float3 lo,float3 hi,uint32_t priority,uint32_t rate) {
+        if(!macroCustomNativeDepthAllowed()||!macroTileDemandCollector_.active())return false;
+        return macroTileDemandCollector_.add(viewProj_,lo,hi,clipDepthZeroToOne(),priority,rate);
+    }
     const macro::ScreenDemandStats& macroTileDemandStats()const noexcept {
         return macroTileDemandCollector_.stats();
     }
