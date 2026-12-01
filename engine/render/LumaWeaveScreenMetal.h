@@ -267,11 +267,10 @@ public:
         return true;
     }
 
-    bool setGeometry(const GiGpuBvh& bvh,uint64_t revision) {
-        if(!revision || !giValidateGpuBvh(bvh).valid ||
-           !ready()||busy()||!dev_->canUpdateSharedBuffers()||
-           bvh.triangles.size()>GiGpuBvh::kMaxTriangles ||
-           bvh.nodes.size()>2*GiGpuBvh::kMaxTriangles+4096)
+    bool setGeometry(const GiGpuBvh& bvh,uint64_t revision,
+                     size_t maxTriangles=GiGpuBvh::kMaxTriangles) {
+        if(!revision || !giValidateGpuBvh(bvh,maxTriangles).valid ||
+           !ready()||busy()||!dev_->canUpdateSharedBuffers())
             return false;
         if(geometryReady_ && revision==geometryRevision_)return true;
         auto tri=allocate(std::max<size_t>(1,bvh.triangles.size())*

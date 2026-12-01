@@ -18,13 +18,13 @@ struct GeometryClipmapLumaSceneCasters {
     GeometryClipmapRenderOriginCm origin{};
     bool complete=false; // explicit host certification; not inferred here
 };
-inline std::optional<GiGpuBvh> buildGeometryClipmapLumaOccluders(
+inline std::optional<std::vector<GiGpuBvhTri>> collectGeometryClipmapLumaOccluders(
         const GeometryClipmapGpuRenderer& owner,const GeometryClipmapGpuLease& view,
         const GeometryClipmapMaskedPlan& mask,GeometryClipmapHeightPages& pages,
         GeometryClipmapRenderOriginCm origin,const GeometryClipmapLumaSceneCasters& scene,
         size_t maxTriangles=GiGpuBvh::kMaxTriangles) {
     if(!scene.complete||scene.origin.x!=origin.x||scene.origin.y!=origin.y||scene.origin.z!=origin.z||
-       scene.triangles.size()>65536||!maxTriangles||maxTriangles>GiGpuBvh::kMaxTriangles||
+       scene.triangles.size()>65536||!maxTriangles||maxTriangles>GiGpuBvh::kMaxPagedTriangles||
        !owner.ownsHeightSource(pages)||!owner.ownsMasked(view,mask)||!owner.blockTemplates())return {};
     std::span<const float> displacement;
     if(view->displacement) {
@@ -60,7 +60,18 @@ inline std::optional<GiGpuBvh> buildGeometryClipmapLumaOccluders(
     const auto vertex=[](const std::array<float,3>& v){return float4{v[0],v[1],v[2],0.f};};
     for(const auto& t:*terrain)packed.push_back({vertex(t.vertices[0]),vertex(t.vertices[1]),
         vertex(t.vertices[2]),{0.f,0.f,0.f,0.f}}); // no authored bounce albedo
-    auto bvh=GiGpuBvh::fromPackedTriangles(std::move(packed));
+    return packed;
+}
+static_assert(kGeometryClipmapOccluderExpandedLimit==GiGpuBvh::kMaxPagedTriangles);
+inline std::optional<GiGpuBvh> buildGeometryClipmapLumaOccluders(
+        const GeometryClipmapGpuRenderer& owner,const GeometryClipmapGpuLease& view,
+        const GeometryClipmapMaskedPlan& mask,GeometryClipmapHeightPages& pages,
+        GeometryClipmapRenderOriginCm origin,const GeometryClipmapLumaSceneCasters& scene,
+        size_t maxTriangles=GiGpuBvh::kMaxTriangles) {
+    if(maxTriangles>GiGpuBvh::kMaxTriangles)return {};
+    auto packed=collectGeometryClipmapLumaOccluders(owner,view,mask,pages,origin,scene,maxTriangles);
+    if(!packed)return {};
+    auto bvh=GiGpuBvh::fromPackedTriangles(std::move(*packed));
     if(!giValidateGpuBvh(bvh).valid)return {};
     return bvh;
 }

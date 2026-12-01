@@ -244,10 +244,16 @@ public:
                checkedGeometry_.allowsOrdinaryPublication(revision)&&
                (!geometryPublished_||revision>producer_.geometryRevision());
     }
-    bool publishFreshCheckedGeometry(const GiGpuBvh& bvh,uint64_t revision,uint64_t sceneToken) {
+    bool publishFreshCheckedGeometry(const GiGpuBvh& bvh,uint64_t revision,uint64_t sceneToken,
+                                     size_t maxTriangles=GiGpuBvh::kMaxTriangles) {
         if(bvh.triangles.empty()||!canPublishFreshCheckedGeometry(revision,sceneToken))return false;
-        if(!publishGeometry(bvh,revision))return false;
-        return checkedGeometry_.checkedPublished({sceneToken,revision});
+        // Stage the checked-only restriction before touching GPU storage.
+        // On refusal the previous restriction and geometry remain unchanged.
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setGeometry(bvh,revision,maxTriangles))return false;
+        geometryPublished_=true;checkedGeometry_=next;
+        return true;
     }
 
     // The caller must publish this material texture for EXACTLY this scene

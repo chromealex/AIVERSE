@@ -5,6 +5,7 @@
 
 namespace aiverse::render {
 inline constexpr size_t kGeometryClipmapOccluderTriangleLimit=8192;
+inline constexpr size_t kGeometryClipmapOccluderExpandedLimit=65536;
 struct GeometryClipmapOccluderTriangle {
     std::array<std::array<float,3>,3> vertices{};
 };
@@ -17,7 +18,7 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
         std::span<const float> displacement={}) {
     try {
         const auto& p=window.plan;
-        if(!maxTriangles||maxTriangles>kGeometryClipmapOccluderTriangleLimit||
+        if(!maxTriangles||maxTriangles>kGeometryClipmapOccluderExpandedLimit||
            !mask.selected()||!window.stamp.epoch||mask.window!=window||pages.stamp()!=window.stamp||
            !mask.coverageVersion||mesh.quarterCells()!=p.quarterCells||
            mask.tileSpanCm<=0||mask.tileSpanCm>409600||

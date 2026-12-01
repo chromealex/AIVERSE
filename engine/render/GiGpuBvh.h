@@ -30,7 +30,8 @@ static_assert(sizeof(GiGpuBvhTri)==64 && sizeof(GiGpuBvhNode)==48,
 
 class GiGpuBvh {
 public:
-    static constexpr size_t kMaxTriangles=8192;
+    static constexpr size_t kMaxTriangles=8192; // legacy packet / individual BLAS
+    static constexpr size_t kMaxPagedTriangles=65536; // explicit larger packet consumers only
     static constexpr uint32_t kLeafSize=4;
     static constexpr uint32_t kGpuStackCapacity=64;
     std::vector<GiGpuBvhTri> triangles;

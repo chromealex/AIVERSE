@@ -1530,3 +1530,20 @@ remains unchanged; whole-ring automatic publication is refused. Host completenes
 8192-triangle cap, nonzero undisplaced morph, native acceptance, analytic
 MACRO, indirect GI, paged BVH and production default routing remain unresolved.
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7g.md`.
+
+## Stage 6c7h1 — expanded paged Luma caster packet
+
+An explicit host-owned GiGpuPagedCasterPacket in scope.automaticLuma.paged
+allows a live triangle cap up to 65536 (set maxTriangles explicitly).
+The legacy flat route and other GI consumers retain 8192; individual BLAS
+are still bounded by 8192. The actual selected mask plus filtered scene
+caster stream is divided into stable ordered 2048-triangle CPU pages.
+Unchanged exact input pages share their source/BLAS and arena addresses;
+no hash certificate. Changed pages are prepared transactionally using the
+existing GiGpuChunkBvhCache/GiGpuPagedBvhArena, validated, and committed only
+after the existing Luma producer accepts the complete GPU upload. Refusal
+keeps the previous CPU cache and Luma checked ownership. No shader ABI change.
+This is a larger bounded paged CPU packet, NOT GPU sparse uploads or unlimited
+world streaming: Luma still uploads complete buffers and native timing is
+unverified. WorldScene automatic caster extraction and ownership certification
+remain separate work. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7h1.md.

@@ -1,4 +1,6 @@
 #include "engine/render/GiGpuPagedBvhArena.h"
+#include "engine/render/GiGpuPagedCasterPacket.h"
+#include <limits>
 #include "tests/AlwaysCheck.h"
 #include <cmath>
 #include <cstdint>
@@ -23,7 +25,47 @@ static void parity(const GiChunkedGeometrySnapshot& snapshot,
         AIVERSE_TEST_CHECK(std::abs(albedo.y-observed.albedo.y)<.0001f);
     }
 }
+static void expandedCasterPacket(){
+    // 9000 triangles: real distinct surfaces across five input pages.
+    std::vector<GiGpuBvhTri> input;
+    for(unsigned i=0;i<4500;++i){
+        for(const auto& t:wall(float(i)*3.f,2.f))
+            input.push_back({{t.a.x,t.a.y,t.a.z,0},{t.b.x,t.b.y,t.b.z,0},
+                             {t.c.x,t.c.y,t.c.z,0},{.5f,.5f,.5f,0}});
+    }
+    GiGpuPagedCasterPacket packet;
+    auto accept=[&](const GiGpuBvh& bvh){
+        AIVERSE_TEST_CHECK(!giValidateGpuBvh(bvh).valid);
+        const auto checked=giValidateGpuBvh(bvh,GiGpuBvh::kMaxPagedTriangles);
+        AIVERSE_TEST_CHECK(checked.valid&&checked.referencedTriangles==input.size());
+        for(unsigned i:{0u,1023u,1024u,4095u,4499u})
+            AIVERSE_TEST_CHECK(std::abs(bvh.trace({float(i)*3.f,0,0},{0,0,1},10).distance-2.f)<.001f);
+        return true;
+    };
+    AIVERSE_TEST_CHECK(packet.publish(input,accept));
+    AIVERSE_TEST_CHECK(packet.triangleCount()==9000&&packet.pageCount()==5&&packet.stats().rewritten==5);
+    AIVERSE_TEST_CHECK(packet.publish(input,accept)&&packet.stats().reused==5&&packet.stats().rewritten==0);
+    // Modify one page, reject its upload, then verify the committed cache
+    // still requires precisely that one page to be rewritten on retry.
+    input[100].albedo.x=.25f;
+    AIVERSE_TEST_CHECK(!packet.publish(input,[](const auto&){return false;}));
+    AIVERSE_TEST_CHECK(packet.stats().reused==5&&packet.triangleCount()==9000);
+    AIVERSE_TEST_CHECK(packet.publish(input,accept)&&packet.stats().rewritten==1&&packet.stats().reused==4);
+    input[0].a.x=std::numeric_limits<float>::quiet_NaN();
+    AIVERSE_TEST_CHECK(!packet.publish(input,[](const auto&){return true;}));
+    AIVERSE_TEST_CHECK(packet.triangleCount()==9000);
+    input[0].a.x=-1.f;
+    input.resize(2);
+    AIVERSE_TEST_CHECK(packet.publish(input,[](const GiGpuBvh& bvh){
+        auto v=giValidateGpuBvh(bvh,GiGpuBvh::kMaxPagedTriangles);
+        return v.valid&&v.referencedTriangles==2;
+    }));
+    AIVERSE_TEST_CHECK(packet.pageCount()==1&&packet.stats().removed==4);
+    packet.clear();
+    AIVERSE_TEST_CHECK(packet.pageCount()==0&&packet.triangleCount()==0);
+}
 int main() {
+    expandedCasterPacket();
     GiChunkedGeometryBuilder builder;
     builder.replace(1,wall(0,2),{{1,0,0}});
     builder.replace(2,wall(10,2),{{0,1,0}});
