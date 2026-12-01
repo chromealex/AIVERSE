@@ -352,6 +352,10 @@ void snowRefinementUsesPhysicalSeamAndReservations() {
     const auto model=makeEarthworksTerrainModel(published.at(a));
     CHECK(model&&model->indices.size()==published.at(a).collision.size()*3);
     CHECK(validTerrainPatchTopology(published.at(a))&&validTerrainPatchTopology(published.at(b)));
+    render::GiGeometryScene gi;
+    CHECK(world::GiWorldGeometryBridge::replaceTerraWeavePatch(gi,published.at(a))==
+          published.at(a).collision.size());
+    CHECK(gi.chunkCount()==1);
     CHECK(snow.reconcile(before,terrain,proof,true));
     CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==3&&snow.ready(terrain));
     CHECK(published.at(a).resolution==9&&published.at(b).resolution==9);
