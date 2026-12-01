@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include "../../game/GameCore.h"
 #include "GameView.h"
+#include "engine/world/TerraWeavePlanetSnowSurface.h"
 #include "engine/view/View.h"
 
 namespace aiverse::game {
@@ -28,6 +29,7 @@ uint32_t ringColor(const SceneObject& o) { return o.selected ? (o.owner == 0 ? r
 }
 
 void GameView::setWorld(const Json& map) {
+    planetSnowSurface_.reset();planetSnowQuarantined_=false;
     planetDetailBaseline_.clear();
     fog_.setBlur({});
     PlanetWorld w = loadPlanetWorld(map, &warnings_);
@@ -49,6 +51,8 @@ void GameView::rebuildPlanetFlora() {
 }
 
 void GameView::updateWorld(const Json& map) {
+    if(planetSnowSurface_||planetSnowQuarantined_)
+        throw std::logic_error("Planet snow surface requires explicit retirement before editor updates");
     PlanetWorld w = loadPlanetWorld(map);
     loadPlanetDetailFiles(w, map, read_, nullptr);
     const PlanetWorld& cur = planets_.world();
@@ -93,6 +97,7 @@ void GameView::updateWorld(const Json& map) {
 }
 
 void GameView::setSimWorld(std::shared_ptr<const Surface> surf, const MapGrid& grid, const Json& map) {
+    planetSnowSurface_.reset();planetSnowQuarantined_=false;
     if (surf) { // fog blur over the cube-sphere neighbourhood (across face seams, never into other bodies / void cells)
         auto blur = std::make_shared<PlanetFieldBlur>(surf);
         fog_.setBlur([blur](std::vector<uint8_t>& f, int radius) { (*blur)(f, radius); });
@@ -115,17 +120,67 @@ void GameView::setSimWorld(std::shared_ptr<const Surface> surf, const MapGrid& g
     planetCam_.reset(planets_.world(), w.start, planets_.surface(w.start), 0);
 }
 
+bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
+        std::shared_ptr<const terraweave::PlanetSnowSurfaceSnapshot> snow,
+        const std::function<bool()>& exclusive){
+    const auto& current=planets_.world();
+    if(!dev_||!grid.surf||!current.sim||!exclusive||!exclusive()||
+       current.sim->tab!=grid.surf->tab)return false;
+    const auto geometry=snow?snow->geometry:grid.surf;
+    if(!geometry||(snow&&snow->substrate!=grid.surf)||
+       geometry->tab!=grid.surf->tab||geometry->corners.size()!=grid.surf->corners.size()||
+       geometry->bodies.size()!=current.bodies.size())return false;
+    // The existing fine-detail renderer uses independent absolute heights
+    // or synthesized relief. Do not claim collision parity with that path.
+    for(size_t i=0;i<geometry->bodies.size();++i){
+        const auto& b=geometry->bodies[i];
+        if(b.id!=current.bodies[i].id||b.faceSize!=current.bodies[i].faceSize)return false;
+        if(!b.hasSurface())continue;
+        const size_t count=6*size_t(b.faceSize+1)*size_t(b.faceSize+1);
+        if(b.cornerBase>geometry->corners.size()||count>geometry->corners.size()-b.cornerBase||
+           count!=current.bodies[i].corners.size())return false;
+        const auto first=geometry->corners.begin()+b.cornerBase;
+        if(!std::equal(first,first+count,current.bodies[i].corners.begin())&&
+           (planets_.detailScale(int(i))!=0||planets_.caveSurfaceCutEpoch(int(i))!=0))
+            return false;
+    }
+    if(geometry!=current.sim){
+        if(!dev_->waitForResourceIdle()||!exclusive())return false;
+        discardPendingSurfaceLease();framePublication_.invalidate();
+    }
+    // A renderer exception after partial chunk invalidation must never
+    // allow a later draw using a mixed terrain/collision publication.
+    planetSnowQuarantined_=true;
+    if(!syncPlanetGeometry(grid,geometry))return false;
+    planetSnowSurface_=std::move(snow);
+    planetSnowQuarantined_=false;
+    return true;
+}
+
 bool GameView::syncSimPlanetTerrain(const MapGrid& grid){
+    if(planetSnowQuarantined_)return false;
+    if(planetSnowSurface_){
+        // Native host has to rebind after substrate changes/rollback; a
+        // regular GameView::draw must not silently overwrite the snow top.
+        if(planetSnowSurface_->substrate!=grid.surf||
+           planetSnowSurface_->geometry!=planets_.world().sim)return false;
+        return syncPlanetGeometry(grid,planetSnowSurface_->geometry);
+    }
+    return syncPlanetGeometry(grid,grid.surf);
+}
+
+bool GameView::syncPlanetGeometry(const MapGrid& grid,std::shared_ptr<const Surface> geometry){
     const auto& current=planets_.world();
     if(!current.sim)return true; // editor world has its own explicit update path
-    if(!grid.surf||!dev_||grid.surf->tab!=current.sim->tab)return false;
+    if(!grid.surf||!geometry||!dev_||geometry->tab!=grid.surf->tab||
+       grid.surf->tab!=current.sim->tab)return false;
     bool seaChanged=false;
     for(size_t i=0;i<current.bodies.size();++i){
         const auto radius=grid.liveSeaRadius(int(i));
         if(radius>Fixed{}&&float(radius.toDouble())-current.bodies[i].radius!=current.bodies[i].seaLevel)seaChanged=true;
     }
-    if(grid.surf==current.sim&&!seaChanged)return true;
-    auto next=planetWorldFromSim(grid.surf,grid.flags,current);
+    if(geometry==current.sim&&!seaChanged)return true;
+    auto next=planetWorldFromSim(geometry,grid.flags,current);
     applyLiveSeaLevels(next,grid);
     bool rebuild=false;
     for(size_t i=0;i<next.bodies.size();++i){
@@ -151,7 +206,7 @@ bool GameView::syncSimPlanetTerrain(const MapGrid& grid){
                 planets_.updateHeights(int(i),next.bodies[i].corners);
             planets_.updateFlags(int(i),next.bodies[i].flags);
         }
-        planets_.bindSimSurface(grid.surf);
+        planets_.bindSimSurface(std::move(geometry));
     }
     rebuildPlanetFlora(); // existing cosmetic scatter owner; not rooted ECS lifecycle
     planetCam_.update(planets_.world(),planets_.surface(planetCam_.body()),planetSeconds_,0);
