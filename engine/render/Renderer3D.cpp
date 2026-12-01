@@ -735,13 +735,13 @@ void Renderer3D::computeShadowMatrix(const Camera& cam, float aspect) {
         minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
     }
     // texel snapping keeps shadow edges stable while the camera pans
-    float size = std::max(maxX - minX, maxY - minY) + 2.0f;
+    float size = std::max(maxX - minX, maxY - minY) + shadowLateralPadding_;
     float texel = size / float(std::max(shadowSize_, 16));
     shadowTexelWorld_ = texel;
     shadowExtent_ = size;
     float cx = std::floor((minX + maxX) * 0.5f / texel) * texel, cy = std::floor((minY + maxY) * 0.5f / texel) * texel;
     mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
-                            -maxZ - 40.0f, -minZ + 10.0f, dev_->info().clipDepthZeroToOne);
+                            -maxZ - shadowNearPadding_, -minZ + shadowFarPadding_, dev_->info().clipDepthZeroToOne);
     lightViewProj_ = proj * view;
 }
 
@@ -896,9 +896,9 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
         float radiusWorld = std::max(lighting.shadowSoftness, shadowTexelWorld_ * 1.5f);
         // Low (4 fixed taps): a wide radius would show 4 offset copies, keep it around two texels
         if (quality_ == ShadowQuality::Low) radiusWorld = std::min(radiusWorld, shadowTexelWorld_ * 2.0f);
-        f.quality[2] = radiusWorld / std::max(shadowExtent_, 1.0f);
+        f.quality[2] = radiusWorld / std::max(shadowExtent_, .01f);
         // Keep receiver displacement tied to resolution, not penumbra width: thin folds must not detach.
-        f.quality[3] = shadowTexelWorld_ * 1.5f;
+        f.quality[3] = shadowTexelWorld_ * shadowNormalBiasTexels_;
     }
     // Fractional tap count encodes temporal PCSS sampling without changing U1 layout.
     // This flag is active only for the HDR ScreenLighting TAA path; static PCF stays stable elsewhere.
