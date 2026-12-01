@@ -8,6 +8,7 @@
 //  - forest ecology cursor / first-seen tick are stable across recruitment.
 #include "engine/world/TerraWeaveTerrainRuntime.h"
 #include "engine/world/TerraWeaveSnowTerrainBinding.h"
+#include "engine/physis/PhysisSnowContactFootprint.h"
 #include "engine/world/GiTerraWeaveResidentBridge.h"
 #include "engine/world/TerraWeaveForestEcology.h"
 #include "engine/render/TerraWeaveHorizonWindPatch.h"
@@ -176,6 +177,53 @@ void snowTerrainPublishesChangedTiles() {
     CHECK(snow.reconcile(dry,terrain,proof,true)&&terrain.pendingTiles()==4);
     CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==4&&snow.ready(terrain));
     terrain.shutdown(device,spatial);CHECK(spatial.colliders().empty());
+}
+
+void fineSnowContactRebuildsUnchangedCoarseHeight() {
+    EarthworksLayer earth(100,[](int64_t,int64_t){return int32_t(0);});
+    TerrainMutationCoordinator terrain(earth,kTileMetres,9);
+    Device device;world::SpatialWorld spatial;
+    World climate;physis::Settings settings;settings.width=settings.height=1;
+    settings.cellSizeMeters=16;physis::initialize(climate,settings);
+    const auto column=physis::cellAt(climate,0,0);
+    const auto mass=Fixed::fromRatio(1,10);
+    climate.get<physis::Surface>(column).snowpack=mass;
+    physis::SnowpackConfig config;config.tickRate=1;
+    config.snowfallMmPerHour=100000;
+    config.meltMmPerHourPerC=config.compactMmPerHour=config.driftMmPerHour=0;
+    physis::initializeSnowpack(climate,config);
+    physis::SnowContactConfig contacts;contacts.tickRate=1;
+    CHECK(physis::initializePlanarSnowContacts(climate,contacts));
+    SnowTerrainBinding snow;const auto proof=[](){return true;};
+    const std::vector<world::Cell> pins{{0,0,0}};
+    const auto colliderIds=[](world::Cell){return uint32_t(1000);};
+    CHECK(snow.reconcile(climate,terrain,proof));
+    CHECK(terrain.publishVisible(device,spatial,pins,1,colliderIds)==1&&snow.ready(terrain));
+    const auto before=snow.field();const auto epoch=snow.epoch();
+    const auto ray=[&](){return spatial.cast({8_fx,10_fx,8_fx},{Fixed{},Fixed::fromInt(-20),Fixed{}});};
+    const auto bare=ray();CHECK(bare.hit);
+    const auto area=physis::planarSnowContactArea(*climate.resourceConst<physis::State>());
+    const auto bin=physis::snowContactBinArea(area,contacts.subdivisions,31,31);
+    const physis::SnowContactRectangle rect{column,31*1024,31*1024,33*1024,33*1024,
+                                           uint64_t(contacts.fullPa)*4*bin/10};
+    const auto footprint=physis::rasterizeSnowContactRectangle(rect,area,1,contacts);
+    CHECK(footprint&&footprint->size()==4);
+    std::vector<Entity> slots;
+    for(size_t i=0;i<footprint->size();++i){auto e=climate.create();climate.add<physis::SnowLoadContact>(e);slots.push_back(e);}
+    CHECK(physis::publishSnowContactSamples(climate,1,slots,*footprint));
+    auto& air=climate.get<physis::Atmosphere>(column);air.temperature=Fixed::fromInt(-5);air.snow={};air.wind={};
+    physis::advanceSurface(climate,[](const physis::Cell&){return physis::SurfaceParameters{};});
+    ++climate.resource<physis::State>()->tick;
+    CHECK(physis::advancePlanarSnowContacts(climate,1));
+    CHECK(climate.tryGetConst<physis::Surface>(column)->snowpack==mass);
+    CHECK(snow.reconcile(climate,terrain,proof)&&snow.epoch()==epoch+1);
+    CHECK(snow.field()->depthsCm==before->depthsCm); // sub-centimetre mean loss
+    CHECK(snow.field()->offsetCm(800,800)<before->offsetCm(800,800));
+    CHECK(terrain.pendingTiles()==1&&!snow.ready(terrain));
+    CHECK(terrain.publishVisible(device,spatial,pins,1,colliderIds)==1&&snow.ready(terrain));
+    const auto marked=ray();CHECK(marked.hit&&marked.fraction>bare.fraction);
+    CHECK(earth.sampleHeightCm(800,800)==0);
+    terrain.shutdown(device,spatial);
 }
 
 void dirtyRecordsCoalescedPerTile() {
@@ -371,6 +419,7 @@ int main() {
     try {
         residentTileRequeuedAfterBriefAbsence();
         snowTerrainPublishesChangedTiles();
+        fineSnowContactRebuildsUnchangedCoarseHeight();
         dirtyRecordsCoalescedPerTile();
         collisionPublishStaysTransactional();
         windOverlayNeedsCheckedWrites();
