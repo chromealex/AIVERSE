@@ -28,6 +28,21 @@ def assets(scene):
     require(auto["macroShadowRadius"]==off["macroShadowRadius"]==3.,
             "matched concentrated local shadow region")
     require(auto["far"]==off["far"] and auto["far"]>=60., "extended landscape far plane")
+    sections=m["trailSections"]
+    zz=np.array([p["z"] for p in sections])
+    xx=np.array([.5*(p["left"]+p["right"]) for p in sections])
+    widths=np.array([p["right"]-p["left"] for p in sections])
+    require(np.all(np.diff(zz)>0) and abs(zz[-1]-zz[0]-m["pathLengthMetres"])<1e-6
+            and np.all((widths>=1.08)&(widths<=1.32)), "actual path sections")
+    # Establish the requested diagonal composition at the authored overview.
+    eye=np.array(auto["cameras"][0]["eye"])
+    f=np.array(auto["cameras"][0]["target"])-eye
+    f=f/np.linalg.norm(f)
+    right=np.cross(f,[0.,1.,0.]);right/=np.linalg.norm(right)
+    def screen_x(z):
+        p=np.array([np.interp(z,zz,xx),0.,z])-eye
+        return float(np.dot(p,right)/np.dot(p,f))
+    require(screen_x(.7)<0 and screen_x(-4.)>0,"overview must lead from near-left to distant-right")
     require(len(auto["cameras"]) == 7 and auto["macroMode"] == "auto" and off["macroMode"] == "off",
             "expected seven matched poses")
     require(auto["cameras"] == off["cameras"] and auto["near"] == off["near"], "A/B camera parity")
