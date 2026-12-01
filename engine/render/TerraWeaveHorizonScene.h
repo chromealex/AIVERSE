@@ -208,7 +208,7 @@ public:
                 }
                 result->bake=std::move(baked);
                 result->model=makeHorizonModel(*result->bake,
-                                                &result->clipStats);
+                                                &result->clipStats,lumaForestCasters_);
                 if(result->model)render::prepareModelUpload(*result->model);
                 const auto end=std::chrono::steady_clock::now();
                 result->cpuPrepareMs=
@@ -230,6 +230,7 @@ public:
                            std::span<const RectCm> edited = {}) {
         auto generation=std::make_shared<SourceGeneration>();
         generation->revision=++sourceRevision_; // owner-thread only
+        ++lumaPresentationRevision_;
         generation->surface=std::move(source);
         // Keep the previous immutable CPU bake only for small localized
         // landscape edits. The actual GPU model remains available until
@@ -281,12 +282,31 @@ public:
     const TerrainSettings& terrainSettings() const {return terrain_;}
     const BiomeSettings& biomeSettings() const {return biomes_;}
     const HorizonSettings& settings() const {return settings_;}
+    // Configure before the first worker/update. This changes presentation
+    // only: actual forest cards cast, while the distant terrain remains
+    // non-casting and no extra model, atlas or scene traversal is introduced.
+    void configureLumaForestCasters(bool enabled) {
+        if(streamStarted_)throw std::logic_error("TerraWeave Horizon caster policy after update");
+        lumaForestCasters_=enabled;++lumaPresentationRevision_;
+    }
+    bool lumaForestCastersEnabled()const noexcept{return lumaForestCasters_;}
+    uint64_t lumaPresentationRevision()const noexcept{return lumaPresentationRevision_;}
+    bool lumaForestCasterReady()const noexcept{
+        if(!lumaForestCasters_||!model_||activeRevision_!=sourceRevision_||
+           !model_->vb.valid()||!model_->ib.valid()||model_->images.size()!=1||
+           model_->materials.size()!=2||model_->materials[0].castShadow||
+           !model_->materials[1].castShadow||
+           !horizonRetainedWindMirrorMatches(*model_,activeWindOverlay_))return false;
+        const auto& im=model_->images[0];
+        return im.tex.valid()&&im.alphaCoverageMipmaps&&im.uploadedAlphaVisibility&&
+               im.uploadedAlphaVisibility->texture==im.tex;
+    }
     // Wind is an opt-in presentation input, independent of atlas baking.
     // PHYSIS can supply this same POD to near Arbor and far Horizon.
     void setWind(ForestWindState wind) {
         validateForestWind(wind);
         if(wind==wind_)return;
-        wind_=wind;
+        wind_=wind;++lumaPresentationRevision_;
         // The fallback wind also determines the exact values outside
         // the published PHYSIS grid. Repack only when a field is active.
         if(windField_)++windFieldRevision_;
@@ -297,6 +317,7 @@ public:
     // the shared vertex shader graph, never the mesh or CPU atlas.
     void setSpatialWindVariation(bool enabled) {
         adaptiveQualityConfig_.enabled=false; // explicit manual override
+        if(spatialWindVariation_!=enabled)++lumaPresentationRevision_;
         spatialWindVariation_=enabled;
     }
     bool spatialWindVariation() const {return spatialWindVariation_;}
@@ -308,7 +329,7 @@ public:
         if(field)field->validate();
         windFieldHasWind_=field && field->anyWind();
         windField_=std::move(field);
-        ++windFieldRevision_;
+        ++windFieldRevision_;++lumaPresentationRevision_;
     }
     // Exact PHYSIS field updates uploaded distant card RGB8 attributes
     // when the immutable snapshot changes. Disabling restores Stage33
@@ -317,7 +338,7 @@ public:
         adaptiveQualityConfig_.enabled=false; // explicit manual override
         if(exactSpatialWindField_==enabled)return;
         exactSpatialWindField_=enabled;
-        ++windFieldRevision_;
+        ++windFieldRevision_;++lumaPresentationRevision_;
     }
     bool exactSpatialWindField() const {return exactSpatialWindField_;}
     // May be adjusted on the render owner thread without rebaking a region.
@@ -400,11 +421,15 @@ public:
     std::shared_ptr<const ForestWindField> windField() const {
         return windField_;
     }
-    void setPresentationTick(uint64_t tick) {presentationTick_=tick;}
+    void setPresentationTick(uint64_t tick) {
+        if(presentationTick_!=tick)++lumaPresentationRevision_;
+        presentationTick_=tick;
+    }
     uint64_t presentationTick() const {return presentationTick_;}
 
     void update(gfx::Device& device,ForestCameraCm observer) {
         streamStarted_=true;
+        ++lumaPresentationRevision_;
         lastObserver_=observer;
         if(observer.x<-kWorldLimitCm||observer.x>kWorldLimitCm||
            observer.z<-kWorldLimitCm||observer.z>kWorldLimitCm)
@@ -540,7 +565,11 @@ public:
                 // when index topology, crosscards, UVs and old culling bounds
                 // are still valid. Preflight both resources BEFORE the first
                 // GPU write; never write into the shared geometry pool.
-                if(model_ && activeBake_ && !activeVertices_.empty() &&
+                // The legacy atlas/terrain patch uses unchecked texture
+                // regeneration. In checked caster mode replace the region
+                // via the existing full upload so the mip/vertex receipt
+                // always belongs to the actual live resource generation.
+                if(!lumaForestCasters_ && model_ && activeBake_ && !activeVertices_.empty() &&
                    model_->images.size()==1) {
                     const auto atlas=planHorizonAtlasUpload(
                         *activeBake_,*prepared->bake,
@@ -615,14 +644,23 @@ public:
                     windOverlay.appliedRevision=windFieldRevision_;
                 std::vector<render::ModelVertex> keptVertices;
                 std::vector<uint32_t> keptIndices;
-                if(settings_.maxCachedRegions){
+                if(settings_.maxCachedRegions&&!lumaForestCasters_){
                     keptVertices=next->vertices;
                     keptIndices=next->indices;
                 }
                 const auto uploadStart=std::chrono::steady_clock::now();
-                if(!render::uploadModel(device,*next)){
+                if(!render::uploadModel(device,*next,false,true,lumaForestCasters_)){
                     render::releaseModel(device,*next);
                     return false;
+                }
+                if(lumaForestCasters_){
+                    // The immutable alpha levels (when certified) and the
+                    // retained Model arrays are sufficient for visibility.
+                    // Do not keep another full RGBA image or patch snapshot.
+                    for(auto& image:next->images){
+                        std::vector<uint8_t>{}.swap(image.rgba);
+                        image.sharedRgba.reset();
+                    }
                 }
                 retireActive(device,cell);
                 model_=std::move(next);
@@ -722,8 +760,10 @@ public:
                      (proceduralReady && spatialWindVariation_) ?
                          horizonSpatialWindGraph() : canopyWindGraph()) :
                     std::shared_ptr<const render::graph::Program>{};
-                if(model->materials[1].shaderGraph!=desired)
+                if(model->materials[1].shaderGraph!=desired){
                     model->materials[1].shaderGraph=desired;
+                    if(lumaForestCasters_)model->markMaterialChanged();
+                }
             }
             render::ModelDraw draw;
             draw.model=model;
@@ -779,6 +819,7 @@ public:
                    originXcm_,originZcm_,1.0f,false,-1);
     }
     void shutdown(gfx::Device& device) {
+        ++lumaPresentationRevision_;
         if(stream_){
             stream_->shutdown([](world::Cell){});
             stream_.reset();
@@ -897,7 +938,7 @@ private:
                overlay.appliedRevision==windFieldRevision_)return;
             const auto result=applyHorizonForestWindOverlay(
                 device,*model,overlay,selectedField,wind_,
-                windFieldRevision_,remaining,windUploadPolicy_);
+                windFieldRevision_,remaining,windUploadPolicy_,lumaForestCasters_);
             if(result.ready && !result.uploaded)
                 ++runtime_.windOverlayNoopRevisions;
             if(result.uploaded) {
@@ -1125,7 +1166,8 @@ private:
     std::atomic<size_t> cacheHits_{0};
     std::atomic<size_t> archiveHits_{0};
     std::shared_ptr<const HorizonArchiveStore> archiveStore_;
-    bool streamStarted_=false;
+    bool streamStarted_=false,lumaForestCasters_=false;
+    uint64_t lumaPresentationRevision_=1;
 };
 
 } // namespace aiverse::terraweave

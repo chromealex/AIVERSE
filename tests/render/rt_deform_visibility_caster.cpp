@@ -9,6 +9,9 @@
 #include "engine/render/LumaCheckedViewDemand.h"
 #include "engine/render/GiCpuAlphaVisibility.h"
 #include "engine/render/LumaCpuAlphaDrawCapture.h"
+#include "engine/render/TerraWeaveHorizonModel.h"
+#include "engine/render/TerraWeaveHorizonWindPatch.h"
+#include "engine/render/TerraWeaveImpostorAtlas.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <string_view>
@@ -74,6 +77,13 @@ struct VisibilityDevice:FakeDevice {
            so>buffers.at(src.id).size()||n>buffers.at(src.id).size()-so||
            to>buffers.at(dst.id).size()||n>buffers.at(dst.id).size()-to)return false;
         std::memcpy(buffers.at(dst.id).data()+to,buffers.at(src.id).data()+so,n);++statusCopies;return true;
+    }
+    int failSharedAfter=-1;
+    bool updateSharedBufferChecked(gfx::BufferHandle h,const void* p,size_t bytes,size_t off)override{
+        if(failSharedAfter==0||!h.valid()||!p||!bytes||!buffers.count(h.id)||
+           off>buffers.at(h.id).size()||bytes>buffers.at(h.id).size()-off)return false;
+        if(failSharedAfter>0)--failSharedAfter;
+        updateBuffer(h,p,bytes,off);return true;
     }
     bool refuse=false;
     int failAfter=-1;
@@ -637,7 +647,83 @@ static void testGpuAlphaPacketPublication(bool vulkan){
     AIVERSE_TEST_CHECK(dev.buffers.empty());
 }
 
+static void testHorizonAndArborCasterSources(){
+    using namespace aiverse::terraweave;
+    VisibilityDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
+    dev.acceptExplicitAlphaMip=true;
+    HorizonBake bake;bake.atlasWidth=bake.atlasHeight=4;bake.atlasRgba.assign(4u*4u*4u,255);
+    for(size_t y=0;y<4;++y)for(size_t x=0;x<2;++x)bake.atlasRgba[(y*4+x)*4+3]=0;
+    for(int i=0;i<3;++i){
+        HorizonCluster c;c.centerXcm=i*1000;c.tileSizeCm=200;c.topCm=200;
+        c.atlasSize=4;c.coverage=128;bake.clusters.push_back(c);
+    }
+    auto ordinary=makeHorizonModel(bake);AIVERSE_TEST_CHECK(ordinary&&!ordinary->materials[1].castShadow&&
+        !ordinary->images[0].preserveAlphaCoverage);
+    auto retained=makeHorizonModel(bake,nullptr,true);
+    AIVERSE_TEST_CHECK(retained&&!retained->materials[0].castShadow&&retained->materials[1].castShadow);
+    // Force exactly two disjoint dirty clusters. The middle retains the
+    // canonical procedural metadata; the other two start with field bytes.
+    for(size_t i:{size_t(0),size_t(2)})
+        for(size_t j=0;j<8;++j)retained->vertices[i*8+j].color=horizonFieldWindVertexColor({},j%4>=2);
+    prepareModelUpload(*retained);
+    auto overlay=captureHorizonForestWindOverlay(bake,*retained);overlay.appliedRevision=1;
+    AIVERSE_TEST_CHECK(overlay.vertices.size()==24);
+    AIVERSE_TEST_CHECK(uploadModel(dev,*retained,false,true,true)&&retained->images[0].uploadedAlphaVisibility);
+    AIVERSE_TEST_CHECK(horizonRetainedWindMirrorMatches(*retained,overlay));
+    const auto firstRev=retained->geometryRevision;
+    dev.failSharedAfter=1;
+    auto partial=applyHorizonForestWindOverlay(dev,*retained,overlay,nullptr,{},2,2u*1024u*1024u,{},true);
+    AIVERSE_TEST_CHECK(!partial.ready&&partial.uploaded&&partial.ranges==1&&overlay.appliedRevision==1&&
+        retained->geometryRevision!=firstRev&&horizonRetainedWindMirrorMatches(*retained,overlay));
+    AIVERSE_TEST_CHECK(std::memcmp(retained->vertices.data(),dev.buffers.at(retained->vb.id).data(),
+        retained->vertices.size()*sizeof(ModelVertex))==0);
+    dev.failSharedAfter=-1;
+    auto complete=applyHorizonForestWindOverlay(dev,*retained,overlay,nullptr,{},2,2u*1024u*1024u,{},true);
+    AIVERSE_TEST_CHECK(complete.ready&&complete.ranges==1&&overlay.appliedRevision==2&&
+        horizonRetainedWindMirrorMatches(*retained,overlay));
+    AIVERSE_TEST_CHECK(std::memcmp(retained->vertices.data(),dev.buffers.at(retained->vb.id).data(),
+        retained->vertices.size()*sizeof(ModelVertex))==0);
+    ModelDraw d;d.model=retained.get();d.primitiveMaterialFilter=1;
+    LumaCpuAlphaDrawCapture capture(dev,false,1,16);
+    AIVERSE_TEST_CHECK(capture.appendDraw(d)&&capture.triangleCount()==12);
+    auto snapshot=capture.seal([]{return true;});
+    AIVERSE_TEST_CHECK(snapshot&&snapshot->trace({-.8f,1,-2},{0,0,1},10,0)->distance==10.f);
+    AIVERSE_TEST_CHECK(snapshot->trace({.8f,1,-2},{0,0,1},10,0)->distance==2.f);
+    AIVERSE_TEST_CHECK(LumaGpuAlphaPacket::build(*snapshot));
+    releaseModel(dev,*retained);
+
+    // Real generated two-layer, four-azimuth impostor atlas. Geometry is
+    // trimmed once, actual draw overrides select the two different views.
+    TreeProfile profile;profile.speciesId=77;profile.primaryBranches=5;
+    ArborImpostorAtlasSettings settings;settings.tile={32,64,3};settings.azimuthViews=4;
+    auto impostor=makeArborImpostorAtlas(profile,7,settings);
+    AIVERSE_TEST_CHECK(!impostor.model->materials[0].castShadow&&!impostor.viewMaterials[1][1].castShadow);
+    trimArborImpostorCards(impostor,1);
+    enableArborImpostorCasters(impostor);
+    for(const auto& materials:impostor.viewMaterials)
+        AIVERSE_TEST_CHECK(materials[0].castShadow&&materials[1].castShadow);
+    impostor.model->batching.allowGeometryPool=false;
+    AIVERSE_TEST_CHECK(uploadModel(dev,*impostor.model,false,true,true)&&
+        impostor.model->images[0].uploadedAlphaVisibility);
+    size_t expected=0;
+    for(const auto& p:impostor.model->meshes[0].primitives)expected+=p.indexCount/3u;
+    LumaCpuAlphaDrawCapture views(dev,false,1,expected*2u);
+    ModelDraw first;first.model=impostor.model.get();first.materials=&impostor.viewMaterials[0];
+    auto second=first;second.materials=&impostor.viewMaterials[1];second.world=mat4::translate({20,0,0});
+    AIVERSE_TEST_CHECK(views.appendDraw(first)&&views.appendDraw(second)&&views.triangleCount()==expected*2u);
+    auto both=views.seal([]{return true;});
+    AIVERSE_TEST_CHECK(both&&both->alphaBytes()==views.alphaBytes()&&LumaGpuAlphaPacket::build(*both));
+    // Existing seasonal blended leaf policy excludes the actual non-caster.
+    auto winter=impostor.viewMaterials[0];winter[1].alpha=AlphaMode::Blend;winter[1].castShadow=false;
+    first.materials=&winter;
+    LumaCpuAlphaDrawCapture bark(dev,false,1,expected);
+    AIVERSE_TEST_CHECK(bark.appendDraw(first)&&bark.triangleCount()>0&&bark.triangleCount()<expected);
+    AIVERSE_TEST_CHECK(bark.seal([]{return true;}));
+    releaseModel(dev,*impostor.model);
+}
+
 int main(){
+    testHorizonAndArborCasterSources();
     testGpuAlphaPacketPublication(false);
     testGpuAlphaPacketPublication(true);
     testCpuFilteredAlphaVisibility();

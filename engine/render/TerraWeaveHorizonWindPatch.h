@@ -151,6 +151,19 @@ planHorizonForestWindUpload(
     return result;
 }
 
+// Validate the full retained model's forest suffix against the existing
+// overlay. No CPU ray source is inferred from a missing/mismatched mirror.
+inline bool horizonRetainedWindMirrorMatches(const render::Model& model,
+        const HorizonForestWindOverlay& overlay) noexcept {
+    if(model.vertices.empty()||model.indices.empty()||overlay.packedVertexCount||
+       !overlay.packedVertices.empty())return false;
+    if(overlay.vertices.empty())return overlay.centersCm.empty();
+    const size_t first=overlay.firstVertex,n=overlay.vertices.size();
+    return first<=model.vertices.size()&&n<=model.vertices.size()-first&&
+           std::memcmp(model.vertices.data()+first,overlay.vertices.data(),
+                       n*sizeof(render::ModelVertex))==0;
+}
+
 struct HorizonForestWindPatchResult {
     bool ready=false;        // GPU colour data matches desired revision
     bool uploaded=false;     // true iff one or more RHI writes were issued
@@ -171,8 +184,9 @@ inline HorizonForestWindPatchResult applyHorizonForestWindOverlay(
         const ForestWindState& fallback,
         uint64_t desiredRevision,
         size_t remainingUploadBytes,
-        const HorizonWindUploadPolicy& policy={}) {
+        const HorizonWindUploadPolicy& policy={},bool mirrorRetainedGeometry=false) {
     validateHorizonWindUploadPolicy(policy);
+    if(mirrorRetainedGeometry&&!horizonRetainedWindMirrorMatches(resident,overlay))return {};
     if(overlay.appliedRevision==desiredRevision)
         return {true,false,0};
     const size_t count=overlay.vertices.size();
@@ -239,14 +253,15 @@ inline HorizonForestWindPatchResult applyHorizonForestWindOverlay(
             // already written carry the new colours, the rest stay old.
             // appliedRevision is NOT advanced, so the next call re-plans
             // exactly the remaining difference.
-            for(size_t k=0;k<written;++k){
-                const auto& done=plan->ranges[k];
-                std::copy_n(replacement.begin()+done.firstVertex,
-                            done.vertexCount,
-                            overlay.vertices.begin()+done.firstVertex);
-            }
             return {false,written!=0,writtenBytes,written,
                     plan->changedClusters,plan->fullRangeFallback};
+        }
+        std::copy_n(replacement.begin()+range.firstVertex,range.vertexCount,
+                    overlay.vertices.begin()+range.firstVertex);
+        if(mirrorRetainedGeometry){
+            std::copy_n(replacement.begin()+range.firstVertex,range.vertexCount,
+                        resident.vertices.begin()+absoluteVertex);
+            if(!written)resident.markGeometryChanged();
         }
         ++written;
         writtenBytes+=rangeBytes;

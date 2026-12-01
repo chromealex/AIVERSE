@@ -44,6 +44,7 @@ struct ForestSceneSettings {
     bool hierarchicalWind = false;
     bool retainLumaCasterGeometry=false;
     bool explicitRigidLod=false; // Flora tiers select authored rigid detail in all passes
+    bool lumaImpostorCasters=false; // actual alpha-masked azimuth cards cast shadows
 };
 
 struct ForestSceneStats {
@@ -131,6 +132,7 @@ public:
         if(settings_.hierarchicalWind)adapter_.enableHierarchicalWind();
         adapter_.setTreeGeometry(settings_.treeGeometry,settings_.treeLod);
         adapter_.configureHostRigidLod(settings_.retainLumaCasterGeometry,settings_.explicitRigidLod);
+        adapter_.configureLumaImpostorCasters(settings_.lumaImpostorCasters);
     }
 
     // Per-species material hook (e.g. BotanicalMaterialTable textures);

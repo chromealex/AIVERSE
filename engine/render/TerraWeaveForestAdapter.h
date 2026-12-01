@@ -159,6 +159,7 @@ public:
             bakeArborImpostorFromModel(impostor,*model,impostorSettings);
         const int bands = impostorContourBands_.value_or(impostor.trimBakedLayers ? 1 : 0);
         if (bands) trimArborImpostorCards(impostor, bands);
+        if(lumaImpostorCasters_)enableArborImpostorCasters(impostor);
         models_.emplace(profile.speciesId, std::move(model));
         billboardMaterials_.emplace(profile.speciesId, std::move(impostor.viewMaterials));
         billboards_.emplace(profile.speciesId, std::move(impostor.model));
@@ -296,6 +297,11 @@ public:
     void configureHostRigidLod(bool retainGeometry,bool explicitTier){
         if(uploadStarted_)throw std::logic_error("TerraWeave forest caster policy after upload");
         retainLumaCasterGeometry_=retainGeometry;hostRigidLod_=explicitTier;
+    }
+    void configureLumaImpostorCasters(bool enabled){
+        if(uploadStarted_||!models_.empty()||(enabled&&!retainLumaCasterGeometry_))
+            throw std::logic_error("TerraWeave impostor casters require pre-prototype retained geometry");
+        lumaImpostorCasters_=enabled;
     }
     // Prepare/upload once on the render thread. Keep the same adapter alive
     // for every scene frame and releaseModels before destroying the gfx device.
@@ -726,6 +732,7 @@ private:
     TreeLodSettings treeLod_;
     bool hierarchicalWind_=false;
     bool retainLumaCasterGeometry_=false,hostRigidLod_=false,uploadStarted_=false;
+    bool lumaImpostorCasters_=false;
     float hierarchicalWindScale_=0.035f;
     render::wind::WindMaskLibrary windMasks_;
     std::shared_ptr<render::wind::WindMaskAtlas> windAtlas_;

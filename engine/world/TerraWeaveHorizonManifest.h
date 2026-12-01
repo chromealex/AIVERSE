@@ -105,6 +105,7 @@ horizonSceneFromManifest(
     terraweave::validateHorizonSettings(settings);
     auto scene=std::make_unique<terraweave::TerraWeaveHorizonScene>(
         terrain,biomes,settings);
+    scene->configureLumaForestCasters(j.getBool("lumaForestCasters",false));
     // Stage39 quality applies to presentation only, independently of the
     // existing "quality" geometry/bake preset. No field = legacy defaults.
     const std::string presentationQuality=j.getStr("presentationQuality","");

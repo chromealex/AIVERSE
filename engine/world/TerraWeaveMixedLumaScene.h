@@ -15,6 +15,7 @@ struct TerraWeaveMixedLumaEmbeddedOwners {
     bool grass=false;
     bool forest=false;
     bool alphaVisibility=false; // opt-in UV-aware checked publication; not legacy paged cache
+    bool horizon=false; // actual embedded Horizon owner, when configured before streaming
 };
 struct TerraWeaveMixedLumaSceneResult {
     bool submitted=false; // false: invalid plan, no scene draw attempted
@@ -60,7 +61,8 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     for(const auto& owner:owners){
         if((embedded.buildings&&worldScene.lumaOwnsEmbeddedBuilding(owner.identity))||
            (embedded.grass&&owner.identity==&terrain.grassRenderer())||
-           (embedded.forest&&owner.identity==worldScene.forestScene()))return result;
+           (embedded.forest&&owner.identity==worldScene.forestScene())||
+           (embedded.horizon&&owner.identity==worldScene.horizonScene()))return result;
     }
     const int64_t factor=int64_t(originCellSize)*100;
     const render::GeometryClipmapRenderOriginCm origin{
@@ -81,7 +83,8 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         renderer.visibilityMask(),renderer.modelLodEnabled(),maxTriangles,deform);
     // Fail closed on missing view/certificate; still draw the complete
     // ordinary scene. The masked bridge remains the sole suppression owner.
-    if((embedded.alphaVisibility&&(paged||!renderer.checkedTextureFreeVertexMotionAvailable()||
+    if((embedded.horizon&&!embedded.alphaVisibility)||
+       (embedded.alphaVisibility&&(paged||!renderer.checkedTextureFreeVertexMotionAvailable()||
                                    !roster.enableAlphaVisibility()))||
        !checkedDemand||!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||
        !scope.sparseOccupancyComplete||!gpu||!gpu->owns(view)||
@@ -107,7 +110,7 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     // may skip a later ordinary draw after an earlier roster refusal.
     if(roster.failed())worldScene.draw(renderer,originCell,originCellSize);
     else if(!drawTerraWeaveWorldWithLumaMixedCasters(worldScene,terrain,renderer,
-                originCell,originCellSize,roster,true,scope.certifiedSurfaceGroup,embedded.buildings,embedded.forest))
+                originCell,originCellSize,roster,true,scope.certifiedSurfaceGroup,embedded.buildings,embedded.forest,embedded.horizon))
         roster.rejectOwner();
     if(geometry){
         if(roster.failed())geometry->draw(renderer);

@@ -22,6 +22,9 @@ forestSceneFromManifest(const Json& manifest, AssetReader reader = {}) {
     terraweave::ForestSceneSettings settings;
     settings.retainLumaCasterGeometry=j.getBool("retainLumaCasterGeometry",manifest.getBool("retainLumaCasterGeometry"));
     settings.explicitRigidLod=j.getBool("explicitRigidLod",false);
+    settings.lumaImpostorCasters=j.getBool("lumaImpostorCasters",false);
+    if(settings.lumaImpostorCasters&&!settings.retainLumaCasterGeometry)
+        throw JsonError("world.terraweaveForest.lumaImpostorCasters requires retainLumaCasterGeometry");
     settings.terrain.seed = static_cast<uint64_t>(worldInteger(
         j, "terrainSeed", 1, 0, INT32_MAX));
     settings.terrain.baseHeightCm = static_cast<int32_t>(worldInteger(

@@ -808,10 +808,18 @@ bool WorldScene::lumaOwnsEmbeddedBuilding(const void* identity)const noexcept{
 uint64_t WorldScene::lumaEmbeddedForestRevision()const noexcept{
     return terraForest_?terraForest_->lumaPresentationRevision():0;
 }
+uint64_t WorldScene::lumaEmbeddedHorizonRevision()const noexcept{
+    return terraHorizon_?terraHorizon_->lumaPresentationRevision():0;
+}
 bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell origin,int size,
         std::span<const Cell> runtimeReplacementCells,render::LumaMixedCasterRoster& roster,
-        bool otherOwnersComplete,bool captureEmbeddedBuildings,bool captureEmbeddedForest){
-    if(!retainLumaCasterGeometry_||!otherOwnersComplete||renderer.modelLodEnabled()||
+        bool otherOwnersComplete,bool captureEmbeddedBuildings,bool captureEmbeddedForest,bool captureEmbeddedHorizon){
+    const bool horizonCasters=terraHorizon_&&terraHorizon_->lumaForestCastersEnabled();
+    const bool impostorCasters=terraForest_&&terraForest_->settings().lumaImpostorCasters;
+    if((horizonCasters&&(!captureEmbeddedHorizon||!roster.alphaVisibilityEnabled()))||
+       (captureEmbeddedHorizon&&terraHorizon_&&!horizonCasters)||
+       (impostorCasters&&(!captureEmbeddedForest||!roster.alphaVisibilityEnabled()))||
+       !retainLumaCasterGeometry_||!otherOwnersComplete||renderer.modelLodEnabled()||
        size<=0||size>4096||!lumaReplacementCellsMatch(runtimeReplacementCells)){
         roster.rejectOwner();draw(renderer,origin,size);return false;
     }
@@ -823,11 +831,13 @@ bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell orig
     }
     const uint64_t revision=lumaAuthoredGeometryRevision_,buildingRevision=lumaEmbeddedBuildingRevision_;
     const auto forestRevision=lumaEmbeddedForestRevision();
-    try{drawImpl(renderer,origin,size,&roster,captureEmbeddedBuildings,captureEmbeddedForest);}
+    const auto horizonRevision=lumaEmbeddedHorizonRevision();
+    try{drawImpl(renderer,origin,size,&roster,captureEmbeddedBuildings,captureEmbeddedForest,captureEmbeddedHorizon);}
     catch(...){roster.rejectOwner();throw;}
     if(revision!=lumaAuthoredGeometryRevision_||!lumaReplacementCellsMatch(runtimeReplacementCells)||
        (captureEmbeddedBuildings&&buildingRevision!=lumaEmbeddedBuildingRevision_)||
        (captureEmbeddedForest&&forestRevision!=lumaEmbeddedForestRevision())||
+       (captureEmbeddedHorizon&&horizonRevision!=lumaEmbeddedHorizonRevision())||
        !roster.ownerAppendReady(renderer,presentation))return roster.rejectOwner();
     return true;
 }
@@ -835,7 +845,8 @@ void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
     drawImpl(renderer,origin,size,nullptr);
 }
 void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
-                          render::LumaMixedCasterRoster* roster,bool captureEmbeddedBuildings,bool captureEmbeddedForest) {
+                          render::LumaMixedCasterRoster* roster,bool captureEmbeddedBuildings,
+                          bool captureEmbeddedForest,bool captureEmbeddedHorizon) {
     std::function<Vec3(uint64_t,Vec3,Vec3)> resolveFlow;
     if(confluences_.count()||cascades_.count()||!nereidFlowObstructions_.empty())
         resolveFlow=[this](uint64_t stableWaterId,Vec3 position,Vec3 ordinary) {
@@ -894,9 +905,16 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
     }
     if(terraHorizon_&&terraHorizon_->ready()){
         const int64_t factor=int64_t(size)*100;
-        terraHorizon_->submit(renderer,{
-            int64_t(origin.x)*factor,0,int64_t(origin.z)*factor
-        });
+        const terraweave::ForestRenderOriginCm horizonOrigin{
+            int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
+        const auto submit=[&]{terraHorizon_->submit(renderer,horizonOrigin);};
+        if(roster&&captureEmbeddedHorizon&&!roster->failed()){
+            if(origin.y!=0||!terraHorizon_->lumaForestCasterReady()){
+                roster->rejectOwner();submit();
+            }else if(!roster->captureNamedModelDraws(terraHorizon_.get(),renderer,
+                        {horizonOrigin.x,horizonOrigin.y,horizonOrigin.z},submit))
+                roster->rejectOwner();
+        }else submit();
     }
     // Optional common ECS building aperture presentation. The world
     // renderer receives only a borrowed owner and never updates physics.
