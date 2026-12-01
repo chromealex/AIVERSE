@@ -10,6 +10,7 @@
 #include "engine/render/CameraPng.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
+#include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
 #include "MacroMaterialGallery.h"
@@ -68,6 +69,7 @@ struct Capture {
     uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
     Renderer3D::MacroLocalTileStats stats{};
+    macro::SurfaceRayRasterStats surfaceRayStats{};
     std::array<uint64_t,4> detailDraws{};
     bool temporalResolved=false,macroHistoryEligible=false,macroHistoryRejected=false,macroRigidMotionUsed=false;
     bool ready()const{return hdrReady&&depthReady&&displayReady&&(!receiversRequested||receiversReady)&&
@@ -120,7 +122,8 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
         const mat4& world=mat4::identity(),bool temporalJitter=false,bool secondOpaque=false,
         const mat4* secondWorld=nullptr,const std::vector<Material>* secondMaterials=nullptr,
         std::span<const ModelDraw> extraDraws={},int primitiveMaterialFilter=-1,
-        const std::function<void(ModelDraw&)>& preparePrimary={}){
+        const std::function<void(ModelDraw&)>& preparePrimary={},
+        bool surfaceRay=false,uint64_t rayBudget=macro::defaultSurfaceRayRasterSites){
     Capture c;c.w=w;c.h=h;
     gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
     gfx::PassDesc output;output.colorTarget=dev.createTexture(td);
@@ -132,6 +135,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     renderer.setPresentationTime(0.f);
     renderer.beginScene(temporalJitter?prisma.jitteredCamera(camera,w,h):camera,w,h);renderer.clearModelError();
     renderer.setMacroAutoDetail(automaticDetail);
+    renderer.setMacroSurfaceRay(surfaceRay,rayBudget);
     ModelDraw draw;draw.model=&model;draw.materials=materials;draw.world=world;
     draw.primitiveMaterialFilter=primitiveMaterialFilter;
     if(temporalJitter)draw.persistentId=913;
@@ -147,6 +151,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     prisma.capture=&c;
     renderer.render(output,&prisma);
     c.stats=renderer.macroLocalTileStats();c.detailDraws=renderer.macroDetailDraws();
+    c.surfaceRayStats=renderer.macroSurfaceRayStats();
     c.instancedDraws=renderer.modelStats().instancedDraws;
     c.drawnInstances=renderer.modelStats().drawnInstances;
     c.multiDrawSubmissions=renderer.modelStats().multiDrawSubmissions;
@@ -501,6 +506,57 @@ void requireStrataStorage(const Model& source,const strata::PortableSource& port
             "expected STRATA index-sidecar allocation mode");
     require(portable.indexBuffer().valid()&&
         ((portable.indexBuffer()==source.ib)==pooled),"reuse source pool or allocate only dedicated indices");
+}
+
+// Matched real HDR/D32 evidence. The 8x8 baked chart filters out the
+// authored micrograins; direct physical-footprint evaluation must resolve
+// them at a close metric view. No native test result is implied by source.
+void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        const std::filesystem::path& folder,bool pooled){
+    auto model=makeReliefScene();
+    if(!pooled)model->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+    model->images.clear();auto& material=model->materials[0];
+    material.normalTex=-1;material.doubleSided=false;
+    const auto graph=Json::parse(R"({"version":1,"size":8,"nodes":[
+      {"id":"g","op":"macroGrains","inputs":[],"properties":{"tileMetresU":0.04,"tileMetresV":0.04,"featureMetresU":0.002,"featureMetresV":0.002,"jitter":0}},
+      {"id":"h","op":"macroHeight","inputs":["g"],"properties":{"amplitudeMetres":0.0007,"reliefBoundMetres":0.001}},
+      {"id":"n","op":"normal","inputs":["h"],"properties":{"normalMetric":"physical","tileMetresU":0.04,"tileMetresV":0.04,"reliefBoundMetres":0.001}}
+    ],"outputs":{"height":"h","normal":"n"}})");
+    Json profile;std::string error;macro::MaterialProfile p;
+    require(macro::surfaceGraphProfile(texture_graph::compile(graph),profile,&error)&&
+        macro::parseMaterialProfile(profile,0,p,&error)&&
+        macro::prepareMacroSurfaceGraph(*model,material,graph,p,&error),"prepare real metric direct graph");
+    require(uploadModel(dev,*model)&&macro::residentSurfaceRayBinding(dev,*model,model->materials[0]),
+        "native baked fallback chart and immutable graph generation");
+    auto off=model->materials;off[0].macro={};off[0].macroSurfaceRay.reset();
+    const auto camera=cameraAt(.001f,.001f,.0015f);
+    const auto run=[&](const std::vector<Material>* mats,bool direct,const char* name,
+                       bool local=false,uint64_t budget=macro::defaultSurfaceRayRasterSites){
+        return captureView(dev,renderer,prisma,*model,mats,camera,96,96,720,local,local?2u:0u,
+            name,folder,false,true,mat4::identity(),false,false,nullptr,nullptr,{},-1,{},direct,budget);
+    };
+    const auto base=run(&off,false,"surface_ray_base");
+    const auto baked=run(nullptr,false,"surface_ray_baked");
+    const auto direct=run(nullptr,true,"surface_ray_direct");
+    require(direct.surfaceRayStats.directDraws==1&&!direct.surfaceRayStats.pipelineFallbacks&&
+        !direct.surfaceRayStats.drawFailures,"checked native graph PSO selected, not baked");
+    nearerDepth(base,direct,"surface graph direct depth");
+    size_t nearer=0;
+    for(size_t i=0;i<direct.pixels();++i)
+        nearer+=direct.depthAt(i)<std::nextafter(baked.depthAt(i),0.f);
+    require(nearer>32&&changedHdr(baked,direct)>32,"unbaked microgeometry in actual HDR and D32");
+    const auto local=run(nullptr,true,"surface_ray_local",true);
+    require(local.surfaceRayStats.directDraws==1&&local.surfaceRayStats.replayBinds>=2,
+        "same specialization native-centre and candidate replay");
+    compareLocal(direct,local,"surface graph local",false);
+    const auto limited=run(nullptr,true,"surface_ray_budget_fallback",false,1);
+    require(!limited.surfaceRayStats.directDraws&&limited.surfaceRayStats.budgetRejected,
+        "budget refuses actual native graph before raster");
+    equalCapture(baked,limited,"budget fallback equals baked HDR/depth");
+    prisma.retireView(720);
+    require(dev.waitForResourceIdle(),"surface graph idle");releaseModel(dev,*model);
+    std::printf("[macro-materials] PASS direct surface graph HDR/D32 nearer=%zu replayBinds=%u\n",
+        nearer,local.surfaceRayStats.replayBinds);
 }
 
 void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
@@ -2444,6 +2500,7 @@ int aiverseMain(int argc,char** argv){
     if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
     else if(icb)gpuIcbReceiverCases(dev,renderer,prisma,lifetime.lease(),folder);
     else{
+        surfaceRayCases(dev,renderer,prisma,folder,pooled);
         materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);
         strataCases(dev,renderer,prisma,folder,pooled);
     }

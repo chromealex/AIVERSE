@@ -11,6 +11,8 @@
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayGpu.h"
 #include "engine/render/MacroSurfaceRayModelShaders.h"
+#include "engine/render/MacroSurfaceRayRasterBudget.h"
+#include "engine/render/MacroSelectedCommands.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/graph/TextureGraphTemplates.h"
 #include "engine/render/graph/TextureGraphGpu.h"
@@ -377,7 +379,7 @@ static void testSurfaceRayProgram(){
     auto sourceVariant=cache.acquire(*p);
     assert(sourceVariant&&other->specializationKey()==p->specializationKey()&&
            cache.acquire(*other)==sourceVariant&&cache.size()==1);
-    std::string rasterG=kModelFS,rasterM=kModelMSL;
+    std::string rasterG=shaders::kModelFS,rasterM=shaders::kModelMSL;
     assert(injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant));
     assert(rasterG.find("gl_FragDepth = macroHit.depth;")!=std::string::npos&&
            rasterM.find("macroDepth = macroHit.depth;")!=std::string::npos&&
@@ -397,6 +399,15 @@ static void testSurfaceRayProgram(){
         assert(cache.size()<=maxSurfaceRaySourceVariants&&cache.bytes()<=maxSurfaceRaySourceBytes);
     }
     assert(cache.acquire(*p)==sourceVariant&&cache.size()>1);
+    SurfaceRayRasterBudget budget;budget.reset(20000);
+    assert(budget.charge(100,50,6)&&budget.remainingSites()==10000&&budget.stats.attempts==1);
+    assert(!budget.charge(100,50,9)&&budget.remainingSites()==10000&&budget.stats.budgetRejected==1);
+    assert(!budget.charge(UINT32_MAX,UINT32_MAX,UINT32_MAX)&&budget.remainingSites()==10000);
+    assert(!budget.charge(100,50,7)&&budget.remainingSites()==10000);
+    assert(budget.charge(100,50,6)&&!budget.remainingSites()&&!budget.charge(1,1,3));
+    budget.reset(maxSurfaceRayRasterSites*2);assert(budget.remainingSites()==maxSurfaceRayRasterSites);
+    for(uint32_t i=0;i<maxSurfaceRayRasterDraws;++i)assert(budget.charge(1,1,3));
+    assert(!budget.charge(1,1,3)&&budget.stats.attempts==maxSurfaceRayRasterDraws);
     cache.clear();assert(!cache.size()&&!cache.bytes()&&sourceVariant->key==p->specializationKey());
     const auto same=other->trace(query);
     assert(same.hit.x==actual.hit.x&&same.hit.y==actual.hit.y);

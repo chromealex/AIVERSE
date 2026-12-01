@@ -14,6 +14,7 @@
 #include "MacroProjectedDetail.h"
 #include "MacroTileModelShaders.h"
 #include "MacroSurfaceRayBinding.h"
+#include "MacroSurfaceRayModelShaders.h"
 #include "MacroTileReplay.h"
 #include "ModelVirtualTextureSampling.h"
 #include "ModelSamplingPolicy.h"
@@ -427,6 +428,7 @@ void Renderer3D::shutdownModels() {
     for (auto& [k, s] : modelShaders_) if (s.shader.valid()) dev_->destroyShader(s.shader);
     pendingModelPipes_.clear(); pendingColorWarms_.clear(); failedColorWarms_.clear();
     modelPipes_.clear(); modelShaders_.clear();
+    macroSurfaceRaySources_.reset();
     for (auto t : {white_, black_, flatNormal_})
         if(t.valid()) dev_->destroyTexture(t);
     white_=black_=flatNormal_={};
@@ -458,6 +460,7 @@ void Renderer3D::retireModelPrograms() {
     failedColorWarms_.clear(); // failures belong to this retired pipeline generation
     modelPipes_.clear();
     modelShaders_.clear();
+    macroSurfaceRaySources_.reset();
     programRetirement_->retire(std::move(resources));
 }
 
@@ -486,7 +489,8 @@ void Renderer3D::setMaterialQuality(MaterialQuality q) {
 gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bool instanced,
                                               bool gpuInstances, bool instancePalette,
                                               bool allowMacroAppearance, uint8_t* macroApplied, bool allowMacroAnalytic,
-                                              uint8_t tilePass,int forcedMacroMode,uint8_t screenDetailMask) {
+                                              uint8_t tilePass,int forcedMacroMode,uint8_t screenDetailMask,
+                                              std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay) {
     if(macroApplied)*macroApplied=0;
     const auto tilePhase=static_cast<macro::TileModelPass>(tilePass);
     const bool tileReplay=tilePass!=0;
@@ -582,6 +586,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(tilePhase==macro::TileModelPass::Base&&forcedMacroMode>=2)return {};
         macroAppearance=uint8_t(forcedMacroMode);
     }
+    if(surfaceRay&&(macroAppearance!=3||phase!=1||instanced||gpuInstances||instancePalette||twoSided||
+       warmingPipelines_||(tileReplay&&tilePhase!=macro::TileModelPass::NativeCentre&&
+                          tilePhase!=macro::TileModelPass::Candidate)))return {};
     if(macroApplied)*macroApplied=macroAppearance;
     if(environment&&(candidateGraph||availableVirtual||dynamicGi||lightmap||probes||materialCapture||matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<14)){
         modelError_="model HDR environment conflicts with graph/VT/GI or material tier";return {};
@@ -609,16 +616,20 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt, subsurface, macroAppearance,tilePass};
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt, subsurface, macroAppearance,tilePass,surfaceRay};
     const auto blendMode=blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt, subsurface, macroAppearance,tilePass};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt, subsurface, macroAppearance,tilePass,surfaceRay};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
         return p;
     }
 
+    // Count failed variants too: no unbounded retry or graph-specialized
+    // native PSO growth within the existing fenced program generation.
+    if(surfaceRay&&std::count_if(modelPipes_.begin(),modelPipes_.end(),
+       [](const auto& entry){return bool(entry.first.surfaceRay);})>=macro::maxSurfaceRayNativeVariants)return {};
     for (auto it=pendingModelPipes_.begin();it!=pendingModelPipes_.end();++it) if(it->first==pkey) {
         gfx::PipelineHandle result;
         if (!it->second(result)) { warmingPending_=true; return {}; }
@@ -828,10 +839,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         }
         // Inject before MRT rewriting; the existing surface G-buffer still
         // receives the ordinary PBR normal/roughness and the refined colour.
-        if((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl))||
+        if(surfaceRay?!macro::injectSurfaceRayModelShaders(fs,msl,*surfaceRay):
+           ((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl))||
            (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl))||
            (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl))||
-           (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl))){
+           (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl)))){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});
             modelPipes_.push_back({pkey,{}});
@@ -868,7 +880,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(environment)sd.textureSlots=std::max(sd.textureSlots,14);
         if(macroAppearance>=3)sd.textureSlots=std::max(sd.textureSlots,macro::heightReliefTextureSlots);
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
-        sd.label = tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
+        sd.label = surfaceRay?"MACRO surface ray model":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
         if (warmingPipelines_) e.job=dev_->createShaderAsync(sd);
         else e.shader = dev_->createShader(sd);
@@ -941,6 +953,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.additionalColorFormats[0]=pd.colorFormat;
             pd.label=receiver?"MACRO native receiver MRT":"MACRO tile model";
         }
+        if(surfaceRay)pd.label=tileReplay?"MACRO surface ray tile":"MACRO surface ray main";
         if (warmingPipelines_) {
             auto job=dev_->createPipelineAsync(pd);
             if (!job(ph)) { pendingModelPipes_.push_back({pkey,std::move(job)}); warmingPending_=true; return {}; }
@@ -2283,10 +2296,11 @@ bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& comma
        (command.kind==macro::SelectedOpaqueKind::GpuIcb&&!command.icbSourceReplay)||command.instancePalette||
        command.sourceSlot>=modelItems_.size())return false;
     const auto& it=modelItems_[command.sourceSlot];
-    // Never reselect a newer graph for a recorded candidate. Keep the
-    // original baked mode; reject stale candidate provenance.
+    // A replay must consume the exact graph source actually encoded by
+    // the native opaque draw; a later baked choice is not interchangeable.
     if(command.surfaceRay&&(!dev_||!it.model||!it.mat||
-       command.surfaceRay!=macro::residentSurfaceRayBinding(*dev_,*it.model,*it.mat)))return false;
+       command.surfaceRay!=macro::residentSurfaceRayBinding(*dev_,*it.model,*it.mat)||
+       command.surfaceRaySource->key!=command.surfaceRay->specialization))return false;
     // Initial production binder is deliberately limited to exact built-in
     // rigid model PBR state. A missing ordinary blocker rejects the tile.
     return it.model&&it.mat&&it.prim&&it.rigid&&it.joints<0&&!it.baked&&it.morph<0&&
@@ -2339,8 +2353,12 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
     currentPipe_={};lastItem_=nullptr;
     uint8_t applied=0;
     const uint32_t slot=command.sourceSlot;
-    if(!drawModelBatch(&slot,1,1,false,false,false,&applied,&u,uint8_t(pass),mode)||
+    const std::shared_ptr<const macro::SurfaceRayShaderSource> source=base?
+        std::shared_ptr<const macro::SurfaceRayShaderSource>{}:command.surfaceRaySource;
+    if(source&&!macroSurfaceRayBudget_.charge(raster.rasterWidth,raster.rasterHeight,command.cpu.indexCount))return false;
+    if(!drawModelBatch(&slot,1,1,false,false,false,&applied,&u,uint8_t(pass),mode,nullptr,source)||
        applied!=mode){currentPipe_={};lastItem_=nullptr;return false;}
+    if(source)++macroSurfaceRayBudget_.stats.replayBinds;
     const auto seed=ssrFrameSeed_;
     uploadFrameUniforms(false);ssrFrameSeed_=seed;
     bindShadowMap(0);
@@ -2978,12 +2996,8 @@ void Renderer3D::recordMacroSelectedModel(uint32_t sourceSlot,int phase,
     }
     command.sourceSlot=sourceSlot;
     command.owner=macro::selectedOpaqueOwner(false,sourceSlot);
-    const auto& item=modelItems_[sourceSlot];
-    // Retain a graph only for the actual selected baked-height CPU command;
-    // graph lookup cannot change its pipeline, draw arguments or macroMode.
-    if(dev_&&command.macroMode==3&&!command.gpuSelected()&&!command.instancePalette&&
-       item.model&&item.mat&&item.rigid)
-        command.surfaceRay=macro::residentSurfaceRayBinding(*dev_,*item.model,*item.mat);
+    // Graph pins originate only from the actual checked direct draw, never
+    // from a subsequent material lookup or an indirect command estimate.
     macroSelectedCommands_.append(command);
 }
 
@@ -3092,10 +3106,12 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                                 int phase, bool submit, bool gpuInstances,
                                 bool instancePalette,uint8_t* appliedMacro,
                                 const macro::TileModelUniforms* tileUniforms,uint8_t tilePass,int forcedMacroMode,
-                                uint8_t* appliedScreenDetail) {
+                                uint8_t* appliedScreenDetail,
+                                std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay) {
     if(appliedMacro)*appliedMacro=0;
     if(appliedScreenDetail)*appliedScreenDetail=macro::screenDetailAll;
     const bool nativeReceiver=tilePass==uint8_t(macro::TileModelPass::NativeReceiver);
+    if(forcedSurfaceRay&&(!tilePass||nativeReceiver||submit||count!=1||forcedMacroMode!=3))return false;
     if(tilePass&&(!tileUniforms||submit||!count||(!nativeReceiver&&count!=1)||
        (nativeReceiver&&(count>macro::maxTemporalReceiverSources||
         (count>1&&count>instanceLimit_)))||phase!=1||
@@ -3141,7 +3157,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     const uint8_t screenDetail=tilePass?macro::screenDetailAll:macroBatchScreenDetail(items,count,phase);
     if(appliedScreenDetail)*appliedScreenDetail=screenDetail;
     uint8_t macroApplied=0;
-    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch,tilePass,forcedMacroMode,screenDetail);
+    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch,tilePass,forcedMacroMode,screenDetail,forcedSurfaceRay);
     // Resolve every depth input before changing the bound pipeline. A
     // resource or camera failure follows the same safe fallback as a shader failure.
     macro::AnalyticGpuParams macroDepthParams{};
@@ -3170,6 +3186,57 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(!ph.valid()&&macroApplied)
             ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,false,&macroApplied);
     }
+    // Native analytic route is a bounded specialization of ordinary height
+    // resources. Keep the original screen-selected baked/base PSO as a
+    // complete fallback; never alter another path's automatic detail mask.
+    std::shared_ptr<const macro::SurfaceRayBinding> surfaceRayBinding;
+    std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRaySource;
+    bool surfaceRayBound=false;
+    if(!tilePass&&submit&&count==1&&phase==1&&!gpuInstances&&!instancePalette&&
+       macroSurfaceRayMainPass_&&geometryMainView_&&!auxiliaryModelPass_&&!modelSubmissionMainEncoded_&&
+       ph.valid()&&analyticBatch&&macroDepthReady&&
+       (macroApplied==3||(macroAutoDetail_&&macroApplied<2&&!(screenDetail&macro::screenDetailHeight)))&&
+       it.model&&it.mat&&it.prim&&it.rigid&&
+       !it.gpuIndexed.valid()&&!it.gpuLodAvailable&&!it.displacedVertexSource&&
+       it.firstIndex==it.prim->firstIndex&&it.indexCount==it.prim->indexCount&&
+       it.mat->macroSurfaceRay){
+        surfaceRayBinding=macro::residentSurfaceRayBinding(*dev_,*it.model,*it.mat);
+        // Unlike the baked chart pitch, direct detail is bounded by the
+        // authored feature scale and is filtered at the actual footprint.
+        if(surfaceRayBinding){
+            const auto ppm=macro::projectedDetailPixelsPerMetre(viewProj_,it.world,it.prim->boundsMin,
+                it.prim->boundsMax,int(macroSurfaceRayWidth_),int(macroSurfaceRayHeight_));
+            macro::AnalyticGpuParams directParams{};
+            const auto cameraView=cam_.view();
+            const float3 toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
+            const auto directHeight=macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat);
+            if((!std::isfinite(ppm)||ppm*surfaceRayBinding->program.minFeature()>=.5)&&
+               directHeight.valid()&&macro::packHeightReliefGpu(it.mat->macro,toward,cam_.ortho,
+                   clipDepthZeroToOne(),directParams)){
+                if(macroSurfaceRayBudget_.charge(macroSurfaceRayWidth_,macroSurfaceRayHeight_,it.indexCount)){
+                    const auto previousError=modelError_;
+                    if(!macroSurfaceRaySources_)macroSurfaceRaySources_=std::make_shared<macro::SurfaceRaySourceCache>();
+                    auto source=macroSurfaceRaySources_->acquire(surfaceRayBinding->program);
+                    if(source){
+                        uint8_t directMode=0;
+                        const uint8_t directScreen=screenDetail|macro::screenDetailHeight;
+                        const auto direct=modelPipeline(it,phase,false,false,false,true,&directMode,true,0,-1,directScreen,source);
+                        if(direct.valid()&&directMode==3&&dev_->setPipelineChecked(direct)){
+                            ph=direct;surfaceRaySource=std::move(source);surfaceRayBound=true;
+                            macroApplied=directMode;macroHeightTexture=directHeight;macroDepthParams=directParams;
+                            if(appliedScreenDetail)*appliedScreenDetail=directScreen;
+                        }
+                    }
+                    if(!surfaceRayBound){
+                        ++macroSurfaceRayBudget_.stats.pipelineFallbacks;
+                        modelError_=previousError;currentPipe_={};lastItem_=nullptr;
+                        if(!dev_->gpuHealthy())return false;
+                    }
+                }
+            }
+        }
+        if(!surfaceRayBound)surfaceRayBinding.reset();
+    }
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
     // from the next frame on instead of dropping models every frame.
     if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) surfaceGBufferBroken_ = true;
@@ -3177,7 +3244,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if (!(ph == currentPipe_)) {
         if(tilePass){
             if(!dev_->setPipelineChecked(ph))return false;
-        }else dev_->setPipeline(ph);
+        }else if(!surfaceRayBound)dev_->setPipeline(ph);
         currentPipe_ = ph;
         // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
         // reflected ray" estimate (dynLight ds) is off for them while a traced scene is published (no double count).
@@ -3417,7 +3484,15 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         vulkanPooledMdiAddressingEnabled() && it.model->geometryPoolPage &&
         (it.flags & kDrawStatic) && it.rigid && it.joints < 0 &&
         it.morph < 0 && !it.baked && !it.mat->shaderGraph;
-    if (canonicalVulkan)
+    if(surfaceRayBound){
+        if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
+               int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)){
+            ++macroSurfaceRayBudget_.stats.drawFailures;
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);
+            currentPipe_={};lastItem_=nullptr;return false;
+        }
+        ++macroSurfaceRayBudget_.stats.directDraws;
+    }else if (canonicalVulkan)
         dev_->drawIndexedCanonical(it.indexCount,
             it.firstIndex + it.model->gpuFirstIndex,
             int32_t(it.model->gpuBaseVertex), count);
@@ -3433,6 +3508,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             cmd.pipeline=ph;cmd.vertex=it.vertexOverride.valid()?it.vertexOverride:it.model->vb;cmd.index=it.model->ib;
             cmd.cpu={it.indexCount,count,it.firstIndex+it.model->gpuFirstIndex,int32_t(it.model->gpuBaseVertex),0};
             cmd.instanceOrdinal=n;cmd.macroMode=macroApplied;cmd.instancePalette=instancePalette;
+            cmd.surfaceRay=surfaceRayBinding;cmd.surfaceRaySource=surfaceRaySource;
             recordMacroSelectedModel(items[n],phase,cmd);
         }
         noteMacroTileDemand(submittedItem,phase,macroApplied);

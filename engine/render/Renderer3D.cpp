@@ -635,6 +635,9 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroTileDemandCollector_.clear(); // never carry another view's demands
     const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
     macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
+    const char* surfaceRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY");
+    setMacroSurfaceRay(surfaceRay&&std::strcmp(surfaceRay,"1")==0);
+    macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
     macroDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
@@ -691,6 +694,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};
+    setMacroSurfaceRay(false);macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
     macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
@@ -2736,7 +2740,30 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&
        !gbufferPass&&!surfaceGBufferStatus_.requested&&mainPass.clearColorEnabled)
         macroReceiverMrtPass_=&mainPass;
+    // First direct graph route: ordinary single-sample HDR colour/depth.
+    // Do not mix it with an uncertified receiver, temporal, capture or
+    // G-buffer path; local tile replay can reproduce the selected PSO.
+    macroSurfaceRayMainPass_=false;
+    if(macroSurfaceRayEnabled_&&hdrFrame_&&!capture&&!gbufferPass&&!macroTemporalTracking_&&
+       !macroReceiverMrtPass_&&!surfaceGBufferStatus_.requested&&!sceneSelectionOutline_&&
+       !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&sw>0&&sh>0&&
+       mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+       (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)){
+        gfx::TextureInfo c{},d{};
+        macroSurfaceRayMainPass_=dev_->textureInfo(mainPass.colorTarget,c)&&dev_->textureInfo(mainPass.depthTarget,d)&&
+            c.width==sw&&c.height==sh&&d.width==sw&&d.height==sh&&
+            c.format==gfx::PixelFormat::RGBA16F&&d.format==gfx::PixelFormat::Depth;
+        // The native pipeline uses sampleCount=1. Where the RHI exposes
+        // resource metadata, reject a multisampled target up front as well.
+        if(macroSurfaceRayMainPass_){
+            for(const auto& r:dev_->textureResources())
+                if((r.handle==mainPass.colorTarget||r.handle==mainPass.depthTarget)&&r.sampleCount!=1)
+                    macroSurfaceRayMainPass_=false;
+        }
+        macroSurfaceRayWidth_=uint32_t(sw);macroSurfaceRayHeight_=uint32_t(sh);
+    }
     renderModels(1);
+    macroSurfaceRayMainPass_=false;
     macroReceiverMrtPass_=nullptr;
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point

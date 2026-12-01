@@ -30,6 +30,7 @@
 #include "Model.h"
 #include "MacroScreenDemand.h"
 #include "MacroSelectedCommands.h"
+#include "MacroSurfaceRayRasterBudget.h"
 #include "MacroTemporalReceivers.h"
 #include "MacroFocus.h"
 #include "MacroTileScratchPool.h"
@@ -53,7 +54,7 @@
 #include <unordered_map>
 
 namespace aiverse::render {
-namespace macro { struct TileReplayContext; struct TileModelUniforms; }
+namespace macro { struct TileReplayContext; struct TileModelUniforms; struct SurfaceRayShaderSource; class SurfaceRaySourceCache; }
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
 namespace strata {
@@ -1613,6 +1614,14 @@ public:
     // charts. beginScene resets to AIVERSE_MACRO_AUTO_DETAIL=1 or false.
     void setMacroAutoDetail(bool enabled) noexcept {macroAutoDetail_=enabled;}
     bool macroAutoDetail()const noexcept{return macroAutoDetail_;}
+    // Explicit native experiment, set after beginScene and before render.
+    // The default remains baked; automatic physical admission operates
+    // within this per-view opt-in, not on incompatible receiver paths.
+    void setMacroSurfaceRay(bool enabled,uint64_t rasterSites=macro::defaultSurfaceRayRasterSites)noexcept{
+        macroSurfaceRayEnabled_=enabled;
+        macroSurfaceRayBudget_.reset(enabled?rasterSites:0);
+    }
+    const macro::SurfaceRayRasterStats& macroSurfaceRayStats()const noexcept{return macroSurfaceRayBudget_.stats;}
     // Actual encoded main-opaque MACRO-authored model members by logical
     // Base/Macro1/2/3 tier; not visibility, pixel coverage or GPU completion.
     const std::array<uint64_t,4>& macroDetailDraws()const noexcept{return macroDetailDraws_;}
@@ -2072,7 +2081,8 @@ private:
                                       bool gpuInstances = false, bool instancePalette = false,
                                       bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
                                       bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1,
-                                      uint8_t screenDetailMask=0xff);
+                                      uint8_t screenDetailMask=0xff,
+                                      std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay={});
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
@@ -2109,7 +2119,8 @@ private:
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
                         const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1,
-                        uint8_t* appliedScreenDetail=nullptr);
+                        uint8_t* appliedScreenDetail=nullptr,
+                        std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay={});
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
@@ -2604,6 +2615,10 @@ private:
     macro::ReplayViewScheduler macroReplayViewScheduler_;
     MacroLocalTileStats macroLocalTileStats_{};
     bool macroAutoDetail_=false;
+    bool macroSurfaceRayEnabled_=false,macroSurfaceRayMainPass_=false;
+    uint32_t macroSurfaceRayWidth_=0,macroSurfaceRayHeight_=0;
+    macro::SurfaceRayRasterBudget macroSurfaceRayBudget_;
+    std::shared_ptr<macro::SurfaceRaySourceCache> macroSurfaceRaySources_;
     std::array<uint64_t,4> macroDetailDraws_{};
     macro::TemporalStamp macroTemporalStamp_{},macroTemporalIdentityStamp_{};
     macro::RigidTemporalFrame macroRigidMotion_{};
@@ -2727,10 +2742,11 @@ private:
         uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
         uint8_t macroAppearance = 0; // U6: 1 procedural albedo, 2 analytic grains, 3 continuous height, 4 combined surface
         uint8_t macroTilePass = 0; // independent U7 and metadata output ABI
+        std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay; // canonical cache entry, not material pointer
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance ||
-                macroTilePass != other.macroTilePass) return false;
+                macroTilePass != other.macroTilePass || surfaceRay != other.surfaceRay) return false;
             if (graph == other.graph) return true;
             if (!graph || !other.graph) return false;
             // Material fragment and vertex shader source are backend-specific.
