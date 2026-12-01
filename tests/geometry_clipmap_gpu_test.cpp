@@ -26,7 +26,7 @@ public:
     std::string error_;
     uint32_t next=1;
     uint64_t fence=0,completed=0;
-    bool pass=false,failNext=false,healthy=true;
+    bool pass=false,failNext=false,healthy=true,refuseCheckedPipeline=false,refuseCheckedDraw=false;
     std::map<uint32_t,TextureDesc> textures;
     std::map<uint32_t,std::vector<float>> heightPayloads;
     std::set<uint32_t> buffers,shaders,pipelines;
@@ -161,7 +161,7 @@ public:
     void setScissor(const Rect&)override{}
     void setPipeline(PipelineHandle h)override{require(pass&&pipelines.contains(h.id),"live pipeline");boundPipeline=h;}
     bool setPipelineChecked(PipelineHandle h)override{
-        if(!pass||!pipelines.contains(h.id))return false;
+        if(refuseCheckedPipeline||!pass||!pipelines.contains(h.id))return false;
         setPipeline(h);return true;
     }
     void setVertexBuffer(BufferHandle h,size_t)override{require(pass&&buffers.contains(h.id),"live vertex buffer");}
@@ -186,7 +186,7 @@ public:
         draws.push_back(current);drawRanges.emplace_back(first,count);++drawsCount;
     }
     bool drawIndexedChecked(uint32_t count,uint32_t first,int32_t base,uint32_t instances,bool canonical)override{
-        if(!pass||canonical||!boundPipeline.valid()||!pipelines.contains(boundPipeline.id))return false;
+        if(refuseCheckedDraw||!pass||canonical||!boundPipeline.valid()||!pipelines.contains(boundPipeline.id))return false;
         drawIndexed(count,first,base,instances);return true;
     }
 };
@@ -513,6 +513,37 @@ void testPbrOwner(){
             r.stats().materialReceiverDraws==2&&r.stats().surfaceReceiverDraws==2&&r.stats().pbrDraws==before+2,
             "receiver lattice and seam ranges match colour, independent statistics");
     d.endPass();
+    // Explicit spot and mirror routes are checked, reuse the selected
+    // geometry, and never enter ordinary PBR or MACRO replay statistics.
+    const auto oldBackend=d.info_.backend;
+    d.info_.backend=Backend::Metal;
+    const GeometryClipmapAuxiliaryPasses both{true,true};
+    require(!r.prepareAuxiliary(view,material,origin,{},true)&&
+            !r.prepareAuxiliary(view,{},origin,both,true)&&
+            r.prepareAuxiliary(view,material,origin,both,true),
+            "auxiliary preflight requires exact ordinary material for mirror");
+    d.beginPass({});
+    auto spotProjection=broad;spotProjection[12]=0.1f;
+    const auto auxStart=d.drawRanges.size();
+    require(r.drawMasked(d,view,*sharedMask,spotProjection,origin,GeometryClipmapGpuPass::SpotShadow,green)&&
+            r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::MirrorColour,green,material,bindSun),
+            "masked spot caster and planar mirror draw");
+    require(d.drawRanges.size()==auxStart+4&&
+            d.drawRanges[auxStart]==d.drawRanges[auxStart+2]&&
+            d.drawRanges[auxStart+1]==d.drawRanges[auxStart+3]&&
+            d.draws[auxStart].vp[12]==spotProjection[12]&&d.draws[auxStart+2].vp[12]==broad[12]&&
+            r.stats().spotShadowDraws==2&&r.stats().mirrorDraws==2,
+            "auxiliary uses pass-specific projection and same lattice/seam range");
+    const auto auxEnd=d.drawRanges.size();
+    d.refuseCheckedPipeline=true;
+    require(!r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::SpotShadow,green),
+            "spot checked pipeline refusal");
+    d.refuseCheckedPipeline=false;d.refuseCheckedDraw=true;
+    require(!r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::MirrorColour,green,material,bindSun),
+            "mirror checked draw refusal");
+    d.refuseCheckedDraw=false;
+    require(d.drawRanges.size()==auxEnd,"refused checked pass emits no range");
+    d.endPass();d.info_.backend=oldBackend;
     auto far=f.far->prepare(d,control,1,-1,-1);
     require(far&&far->window.stamp==atlas->window.stamp,"current far/near control publication");
     auto foreignFar=f.far->prepare(d,control,2,-1,-1);

@@ -313,8 +313,8 @@ void Renderer3D::shutdown() {
     if (objectMotionReactiveBakedShader_.valid()) dev_->destroyShader(objectMotionReactiveBakedShader_);
     objectMotionReactiveSkinPipeline_ = {}; objectMotionReactiveSkinShader_ = {};
     objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
-    motionReactiveDraws_.clear();
-    displayDraws_.clear();
+    // Release per-view custom leases after the confirmed idle barrier.
+    discardSceneSubmission();
     shutdownModels();
     lights.shutdown();
     lights.setTargetRetirement(nullptr);
@@ -464,6 +464,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     visibilityMask_ = ~0u;
     if(dev_)checkGpuDevice(*dev_);
     // Atlas identity is per VIEW, never inherited by a different camera.
@@ -683,6 +684,8 @@ void Renderer3D::discardSceneSubmission() noexcept {
     heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
     custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();

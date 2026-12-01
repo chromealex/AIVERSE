@@ -13,7 +13,21 @@
 
 namespace aiverse::render {
 
-enum class GeometryClipmapGpuPass { Colour, DepthOnly, VirtualFeedback, MaterialReceiver, SurfaceReceiver };
+enum class GeometryClipmapGpuPass { Colour, DepthOnly, VirtualFeedback, MaterialReceiver, SurfaceReceiver, SpotShadow, MirrorColour };
+struct GeometryClipmapAuxiliaryPasses {
+    bool spotCaster=false;
+    bool planarMirror=false;
+    constexpr bool any()const noexcept{return spotCaster||planarMirror;}
+};
+inline constexpr bool geometryClipmapIsDepth(GeometryClipmapGpuPass pass) {
+    return pass==GeometryClipmapGpuPass::DepthOnly||pass==GeometryClipmapGpuPass::SpotShadow;
+}
+inline constexpr bool geometryClipmapIsAuxiliary(GeometryClipmapGpuPass pass) {
+    return pass==GeometryClipmapGpuPass::SpotShadow||pass==GeometryClipmapGpuPass::MirrorColour;
+}
+inline constexpr bool geometryClipmapMirrorFormat(gfx::PixelFormat f) {
+    return f==gfx::PixelFormat::RGBA8||f==gfx::PixelFormat::RGBA16F;
+}
 inline constexpr bool geometryClipmapIsReceiver(GeometryClipmapGpuPass pass) {
     return pass==GeometryClipmapGpuPass::MaterialReceiver||pass==GeometryClipmapGpuPass::SurfaceReceiver;
 }
@@ -36,6 +50,7 @@ struct GeometryClipmapGpuStats {
     uint64_t residualReferenceUploads=0;
     uint64_t macroReplayBinds=0,macroGrainDraws=0,macroGrainReplayBinds=0;
     uint64_t materialReceiverDraws=0,surfaceReceiverDraws=0;
+    uint64_t spotShadowDraws=0,mirrorDraws=0;
 };
 
 // A capture can retain this immutable token but cannot edit the backing atlas.
@@ -363,6 +378,24 @@ public:
         return true;
     }
 
+    // Optional auxiliary preflight, using the existing depth and colour
+    // pipelines. The checked raster contract is available on Metal/Vulkan.
+    // A mirror is only supported when its target matches the main colour
+    // format, with a generation-stable ordinary PBR material route.
+    bool prepareAuxiliary(const GeometryClipmapGpuLease& view,const TerrainControlPbrLease& material,
+            GeometryClipmapRenderOriginCm origin,GeometryClipmapAuxiliaryPasses passes,
+            bool transition=false) {
+        if(!passes.any()||!device_||!usable(*device_)||!owns(view)||
+           !device_->canUpdateSharedBuffers())return false;
+        const auto backend=device_->info().backend;
+        if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+        if(passes.spotCaster&&(!depthPipeline_.valid()||
+           (transition&&!transitionDepthPipeline_.valid())))return false;
+        if(passes.planarMirror&&(!geometryClipmapMirrorFormat(colourFormat_)||
+           !geometryClipmapReceiverRouteStable(material)||!preparePbr(view,material,origin,transition)))return false;
+        return true;
+    }
+
     // Prepare the exact same geometry and a linear RGBA8 feedback variant
     // outside a pass. Never compile/allocate inside the feedback callback.
     bool prepareVirtualFeedback(const GeometryClipmapGpuLease& view,
@@ -398,8 +431,8 @@ public:
         if(!slot||!slot->texture.valid()||!slot->window||*slot->window!=view->window)
             return false;
         if(pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly&&
-           pass!=GeometryClipmapGpuPass::VirtualFeedback&&!geometryClipmapIsReceiver(pass))return false;
-        if(view->displacement&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+           pass!=GeometryClipmapGpuPass::VirtualFeedback&&!geometryClipmapIsReceiver(pass)&&!geometryClipmapIsAuxiliary(pass))return false;
+        if(view->displacement&&!geometryClipmapIsDepth(pass)&&
            (!material||view->displacement->material.lock()!=material))return false;
         const auto& p=view->window.plan;
         // Validate ALL uniforms/topologies before encoding the first draw.
@@ -412,7 +445,14 @@ public:
         }
         const bool receiver=geometryClipmapIsReceiver(pass);
         const bool surfaceReceiver=pass==GeometryClipmapGpuPass::SurfaceReceiver;
-        if(receiver&&(!geometryClipmapReceiverRouteStable(material)||record||grain))return false;
+        const bool mirror=pass==GeometryClipmapGpuPass::MirrorColour;
+        const bool spot=pass==GeometryClipmapGpuPass::SpotShadow;
+        const bool checked=receiver||mirror||spot;
+        if((receiver||mirror)&&(!geometryClipmapReceiverRouteStable(material)||record||grain))return false;
+        if(mirror&&!geometryClipmapMirrorFormat(colourFormat_))return false;
+        if(spot&&(material||record||grain||bindSunFrame))return false;
+        if(geometryClipmapIsAuxiliary(pass)&&d.info().backend!=gfx::Backend::Metal&&
+           d.info().backend!=gfx::Backend::Vulkan)return false;
         const bool feedback=pass==GeometryClipmapGpuPass::VirtualFeedback;
         const bool pbr=bool(material)&&!feedback;
         const bool far=material&&bool(material->farControl);
@@ -430,7 +470,7 @@ public:
             if(!feedbackUniforms||!pinTerrainControlVirtual(d,material->virtualTexture))return false;
         }
         if(pbr) {
-            if((pass!=GeometryClipmapGpuPass::Colour&&!receiver)||!bindSunFrame||!pbrReady_[variant])
+            if((pass!=GeometryClipmapGpuPass::Colour&&!receiver&&!mirror)||!bindSunFrame||!pbrReady_[variant])
                 return false;
             virtualColor=material->virtualTexture&&virtualReady_[variant]&&
                          pinTerrainControlVirtual(d,material->virtualTexture);
@@ -440,9 +480,10 @@ public:
             materialTextures=pinTerrainControlPbr(d,material);
             if(!materialTextures)return false;
         }
+        if(mirror&&virtualColor!=bool(material->virtualTexture))return false;
         const auto receiverKey=geometryClipmapReceiverIndex(surfaceReceiver,false,virtualColor,far,macroAppearance);
         if(receiver&&(virtualColor!=bool(material->virtualTexture)||!receiverReady_[receiverKey]))return false;
-        bool grains=pbr&&!receiver&&grainMatches(d,view,material,vp,grain)&&
+        bool grains=pbr&&!receiver&&!mirror&&grainMatches(d,view,material,vp,grain)&&
             grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual));
         auto mainPipeline=receiver?receiverPipelines_[receiverKey]:feedback?feedbackPipelines_[variant]:pbr?
             (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual))]:
@@ -459,7 +500,7 @@ public:
                 grains=false;mainPipeline=virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant];
                 if(!d.setPipelineChecked(mainPipeline))return false;
             }
-        }else if(receiver){if(!d.setPipelineChecked(mainPipeline))return false;}
+        }else if(checked){if(!d.setPipelineChecked(mainPipeline))return false;}
         else d.setPipeline(mainPipeline);
         d.setVertexBuffer(vertex_);
         if(pbr||feedback) {
@@ -481,14 +522,14 @@ public:
             const auto variant=static_cast<uint32_t>(p.levels[i].topology);
             d.setIndexBuffer(index_[variant]);
             d.setUniforms(0,&uniforms[i],sizeof uniforms[i]);
-            if((record&&pbr)||receiver){
+            if((record&&pbr)||checked){
                 if(!d.drawIndexedChecked(counts_[variant],0,0,1,false))return false;
             }else d.drawIndexed(counts_[variant]);
             if(record&&pbr) {
                 record({mainPipeline,vertex_,index_[variant],uniforms[i],0,counts_[variant],
                     false,virtualColor,far,macroAppearance,grains});
             }
-            ++stats_.drawCalls;if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=counts_[variant]/3;
+            ++stats_.drawCalls;if(spot)++stats_.spotShadowDraws;else if(mirror)++stats_.mirrorDraws;else if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=counts_[variant]/3;
         }
         return d.gpuHealthy(); // encode status, not GPU execution proof
     }
@@ -592,7 +633,7 @@ public:
             const GeometryClipmapDrawRecorder& record={},const GeometryClipmapMacroGrainLease& grain={}) {
         if(!usable(d)||!ownsMasked(view,mask)||
            (pass!=GeometryClipmapGpuPass::Colour&&pass!=GeometryClipmapGpuPass::DepthOnly&&
-            pass!=GeometryClipmapGpuPass::VirtualFeedback&&!geometryClipmapIsReceiver(pass)))
+            pass!=GeometryClipmapGpuPass::VirtualFeedback&&!geometryClipmapIsReceiver(pass)&&!geometryClipmapIsAuxiliary(pass)))
             return false;
         Slot* slot=nullptr;
         for(auto& candidate:slots_)if(candidate.view==view){slot=&candidate;break;}
@@ -606,7 +647,7 @@ public:
                !transitionColourPipeline_.valid()||!transitionDepthPipeline_.valid())
                 return false; // no partial lattice draw without its replacement
         }
-        if(view->displacement&&pass!=GeometryClipmapGpuPass::DepthOnly&&
+        if(view->displacement&&!geometryClipmapIsDepth(pass)&&
            (!material||view->displacement->material.lock()!=material))return false;
         const auto& p=view->window.plan;
         std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
@@ -617,7 +658,14 @@ public:
         }
         const bool receiver=geometryClipmapIsReceiver(pass);
         const bool surfaceReceiver=pass==GeometryClipmapGpuPass::SurfaceReceiver;
-        if(receiver&&(!geometryClipmapReceiverRouteStable(material)||record||grain))return false;
+        const bool mirror=pass==GeometryClipmapGpuPass::MirrorColour;
+        const bool spot=pass==GeometryClipmapGpuPass::SpotShadow;
+        const bool checked=receiver||mirror||spot;
+        if((receiver||mirror)&&(!geometryClipmapReceiverRouteStable(material)||record||grain))return false;
+        if(mirror&&!geometryClipmapMirrorFormat(colourFormat_))return false;
+        if(spot&&(material||record||grain||bindSunFrame))return false;
+        if(geometryClipmapIsAuxiliary(pass)&&d.info().backend!=gfx::Backend::Metal&&
+           d.info().backend!=gfx::Backend::Vulkan)return false;
         const bool feedback=pass==GeometryClipmapGpuPass::VirtualFeedback;
         const bool pbr=bool(material)&&!feedback;
         const bool far=material&&bool(material->farControl);
@@ -635,7 +683,7 @@ public:
             if(!feedbackUniforms||!pinTerrainControlVirtual(d,material->virtualTexture))return false;
         }
         if(pbr) {
-            if((pass!=GeometryClipmapGpuPass::Colour&&!receiver)||!bindSunFrame||!pbrReady_[variant]||(transition&&!pbrReady_[variant+1]))
+            if((pass!=GeometryClipmapGpuPass::Colour&&!receiver&&!mirror)||!bindSunFrame||!pbrReady_[variant]||(transition&&!pbrReady_[variant+1]))
                 return false;
             virtualColor=material->virtualTexture&&virtualReady_[variant]&&(!transition||virtualReady_[variant+1])&&
                          pinTerrainControlVirtual(d,material->virtualTexture);
@@ -645,10 +693,11 @@ public:
             materialTextures=pinTerrainControlPbr(d,material);
             if(!materialTextures)return false;
         }
+        if(mirror&&virtualColor!=bool(material->virtualTexture))return false;
         const auto receiverKey=geometryClipmapReceiverIndex(surfaceReceiver,false,virtualColor,far,macroAppearance);
         if(receiver&&(virtualColor!=bool(material->virtualTexture)||!receiverReady_[receiverKey]||
            (transition&&!receiverReady_[receiverKey+1])))return false;
-        bool grains=pbr&&!receiver&&grainMatches(d,view,material,vp,grain)&&
+        bool grains=pbr&&!receiver&&!mirror&&grainMatches(d,view,material,vp,grain)&&
             grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual))&&
             (!transition||grainRouteReady(true,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual)));
         auto mainPipeline=receiver?receiverPipelines_[receiverKey]:feedback?feedbackPipelines_[variant]:pbr?
@@ -667,7 +716,7 @@ public:
                 grains=false;mainPipeline=virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant];
                 if(!d.setPipelineChecked(mainPipeline))return false;
             }
-        }else if(receiver){if(!d.setPipelineChecked(mainPipeline))return false;}
+        }else if(checked){if(!d.setPipelineChecked(mainPipeline))return false;}
         else d.setPipeline(mainPipeline);
         d.setVertexBuffer(vertex_);
         if(pbr||feedback) {
@@ -718,13 +767,13 @@ public:
                     d.setUniforms(0,&uniforms[level],sizeof uniforms[level]);
                     boundLevel=level;
                 }
-                if((record&&pbr)||receiver){
+                if((record&&pbr)||checked){
                     if(!d.drawIndexedChecked(count,first.firstIndex,0,1,false))return false;
                 }else d.drawIndexed(count,first.firstIndex);
                 if(record&&pbr)record({mainPipeline,
                     vertex_,index_[uint32_t(l.topology)],uniforms[level],first.firstIndex,count,
                     false,virtualColor,far,macroAppearance,grains});
-                ++stats_.drawCalls;if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=count/3;
+                ++stats_.drawCalls;if(spot)++stats_.spotShadowDraws;else if(mirror)++stats_.mirrorDraws;else if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=count/3;
             }
             begin=end;
         }
@@ -741,7 +790,7 @@ public:
                     grains=false;seamPipeline=virtualColor?virtualPipelines_[variant+1]:pbrPipelines_[variant+1];
                     if(!d.setPipelineChecked(seamPipeline))return false;
                 }
-            }else if(receiver){if(!d.setPipelineChecked(seamPipeline))return false;}
+            }else if(checked){if(!d.setPipelineChecked(seamPipeline))return false;}
             else d.setPipeline(seamPipeline);
             if(pbr||feedback) {
                 if(pbr)bindSunFrame();
@@ -761,12 +810,12 @@ public:
             d.setVertexBuffer(transition->vertex);d.setIndexBuffer(transition->index);
             d.setUniforms(0,&u,sizeof u);
             const uint32_t count=uint32_t(mask.transition.indices.size());
-            if((record&&pbr)||receiver){
+            if((record&&pbr)||checked){
                 if(!d.drawIndexedChecked(count,0,0,1,false))return false;
             }else d.drawIndexed(count);
             if(record&&pbr)record({seamPipeline,
                 transition->vertex,transition->index,u,0,count,true,virtualColor,far,macroAppearance,grains});
-            ++stats_.drawCalls;++stats_.transitionDraws;if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=count/3;
+            ++stats_.drawCalls;++stats_.transitionDraws;if(spot)++stats_.spotShadowDraws;else if(mirror)++stats_.mirrorDraws;else if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=count/3;
         }
         return d.gpuHealthy();
     }

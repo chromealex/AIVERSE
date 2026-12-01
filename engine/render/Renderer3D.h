@@ -1410,6 +1410,20 @@ public:
     // Extra shadow casters (sprites): run inside the sun shadow pass (only when shadows are on) with
     // the target bound; draw depth with lightViewProj(). Same lifetime rules as drawCustom.
     void drawCustomShadow(CustomDraw fn) { customShadow_.push_back(std::move(fn)); }
+    // Separate checked auxiliary passes; legacy sun casters and ordinary
+    // custom opaque draws never become spot/mirror draws implicitly.
+    using CheckedCustomDepthDraw=std::function<bool(gfx::Device&)>;
+    using CheckedCustomColourDraw=std::function<bool(gfx::Device&,gfx::PixelFormat)>;
+    void drawCustomSpotShadow(CheckedCustomDepthDraw fn) {
+        if(fn)customSpotShadow_.push_back(std::move(fn));
+    }
+    void drawCustomPlanarMirror(CheckedCustomColourDraw fn) {
+        if(fn)customPlanarMirror_.push_back(std::move(fn));
+    }
+    struct CustomAuxiliaryStats {
+        uint32_t spotAttempted=0,spotFailed=0,mirrorAttempted=0,mirrorFailed=0;
+    };
+    const CustomAuxiliaryStats& customAuxiliaryStats()const noexcept{return customAuxiliaryStats_;}
     const mat4& lightViewProj() const { return lightViewProj_; }
     const Camera3D& camera() const { return cam_; }
     float4 actorReveal{}; // world-space actor centre + aperture radius, zero disables
@@ -2218,6 +2232,9 @@ private:
         ReplayableCustomOpaqueBind bind;
     };
     std::vector<CustomDraw> custom_, customShadow_;
+    std::vector<CheckedCustomDepthDraw> customSpotShadow_;
+    std::vector<CheckedCustomColourDraw> customPlanarMirror_;
+    CustomAuxiliaryStats customAuxiliaryStats_{};
     std::vector<CustomOpaqueItem> customOpaque_;
     std::vector<FeedbackCustomDraw> customFeedback_;
     VirtualTextureFeedbackScheduler feedbackScheduler_;

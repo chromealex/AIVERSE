@@ -1964,3 +1964,14 @@ pass scope. Set opaqueSunAndReceiversOnly and receiverPost only when the host
 certifies the actual post object and absence of other required passes. Native
 analytical MACRO depth is excluded. No production activation; full repository,
 native GPU and catalog QA NOT RUN. See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7a.md`.
+
+
+## Stage 6c7b — checked spot caster and planar mirror colour
+
+Explicit auxiliary-only diagnostic scope adds the existing spot depth and
+planar mirror colour callbacks. Same immutable terrain window/mask and
+materials, pass-specific matrices, checked encoding on Metal/Vulkan, no
+second geometry/target owner. Spot failure disables that shadow for the
+frame; mirror failure suppresses its publication. No local-light receiver,
+water/probe/RT/motion or analytical fragment-depth parity. Host certifies
+exact post and scene scope. See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7b.md`; full native QA NOT RUN.

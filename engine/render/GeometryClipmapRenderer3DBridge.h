@@ -1,8 +1,9 @@
 // Diagnostic Renderer3D adapter using existing opaque and sun-shadow hooks.
 // Optional direct-array PBR uses the canonical sun shadow receiver. It
 // does not switch WorldScene terrain ownership. Optional explicit material/
-// surface receivers reuse ordinary PBR geometry; other GI/RT, motion,
-// spot-shadow or capture replay parity is not supplied. Host must explicitly
+// surface receivers, spot casters and explicit planar mirrors reuse ordinary
+// geometry. Other GI/RT, motion, local-light receiving and water/probe
+// capture parity are not supplied. Host must explicitly
 // certify its diagnostic scope and matching main-pass format.
 #pragma once
 #include "engine/render/TerrainControlVirtualFeedback.h"
@@ -25,7 +26,8 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
         bool castSunShadow=true,float morphCells=2.f,
         std::array<float,3> colour={0.28f,0.36f,0.19f},
         const TerrainControlPbrLease& material={},
-        TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0) {
+        TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0,
+        GeometryClipmapAuxiliaryPasses auxiliary={}) {
     if(!owner||!owner->owns(view)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -34,12 +36,13 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
     if(view->displacement&&!material)return false;
     if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask))return false;}
     else if(material&&!owner->preparePbr(view,material,origin))return false;
+    if(auxiliary.any()&&!owner->prepareAuxiliary(view,material,origin,auxiliary))return false;
     if(feedback.session&&material&&material->virtualTexture)
         (void)feedback.session->captureNext(*owner,view,material,vp,origin,
             feedback.sceneWidth,feedback.sceneHeight,{},morphCells);
     // Keep both the owner and atlas lease alive through frame callback
     // execution. Do not retain these callbacks beyond Renderer3D's lifetime.
-    if(!registerGeometryClipmapMacroReplay(renderer,owner,view,{},material,origin,morphCells,colour,!receiverMask))
+    if(!registerGeometryClipmapMacroReplay(renderer,owner,view,{},material,origin,morphCells,colour,!receiverMask&&!auxiliary.any()))
         renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d) {
         owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
                     GeometryClipmapGpuPass::Colour,morphCells,colour,material,
@@ -63,6 +66,17 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
             owner->draw(d,view,geometryClipmapMatrix(renderer.lightViewProj()),origin,
                         GeometryClipmapGpuPass::DepthOnly,morphCells,colour);
         });
+    if(auxiliary.spotCaster)
+        renderer.drawCustomSpotShadow([owner,view,&renderer,origin,morphCells,colour](gfx::Device& d){
+            return owner->draw(d,view,geometryClipmapMatrix(renderer.lightViewProj()),origin,
+                    GeometryClipmapGpuPass::SpotShadow,morphCells,colour);
+        });
+    if(auxiliary.planarMirror)
+        renderer.drawCustomPlanarMirror([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d,gfx::PixelFormat format){
+            return owner->colourFormat()==format&&owner->draw(d,view,
+                geometryClipmapMatrix(renderer.viewProj()),origin,GeometryClipmapGpuPass::MirrorColour,
+                morphCells,colour,material,[&renderer]{renderer.bindCustomSunFrame();});
+        });
     return true; // registered, not GPU acceptance
 }
 
@@ -73,7 +87,8 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
         GeometryClipmapRenderOriginCm origin,gfx::PixelFormat mainPassFormat,
         bool castSunShadow=true,std::array<float,3> colour={0.28f,0.36f,0.19f},
         const TerrainControlPbrLease& material={},
-        TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0) {
+        TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0,
+        GeometryClipmapAuxiliaryPasses auxiliary={}) {
     if(!owner||!mask||!owner->ownsMasked(view,*mask)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -86,10 +101,11 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     if(view->displacement&&!material)return false;
     if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask,!mask->transition.empty()))return false;}
     else if(material&&!owner->preparePbr(view,material,origin,!mask->transition.empty()))return false;
+    if(auxiliary.any()&&!owner->prepareAuxiliary(view,material,origin,auxiliary,!mask->transition.empty()))return false;
     if(feedback.session&&material&&material->virtualTexture)
         (void)feedback.session->captureNext(*owner,view,material,vp,origin,
             feedback.sceneWidth,feedback.sceneHeight,mask);
-    if(!registerGeometryClipmapMacroReplay(renderer,owner,view,mask,material,origin,mask->morphCells,colour,!receiverMask))
+    if(!registerGeometryClipmapMacroReplay(renderer,owner,view,mask,material,origin,mask->morphCells,colour,!receiverMask&&!auxiliary.any()))
         renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d){
         owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
                          GeometryClipmapGpuPass::Colour,colour,material,
@@ -111,6 +127,17 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
         renderer.drawCustomShadow([owner,view,mask,&renderer,origin,colour](gfx::Device& d){
             owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.lightViewProj()),origin,
                              GeometryClipmapGpuPass::DepthOnly,colour);
+        });
+    if(auxiliary.spotCaster)
+        renderer.drawCustomSpotShadow([owner,view,mask,&renderer,origin,colour](gfx::Device& d){
+            return owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.lightViewProj()),origin,
+                    GeometryClipmapGpuPass::SpotShadow,colour);
+        });
+    if(auxiliary.planarMirror)
+        renderer.drawCustomPlanarMirror([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d,gfx::PixelFormat format){
+            return owner->colourFormat()==format&&owner->drawMasked(d,view,*mask,
+                geometryClipmapMatrix(renderer.viewProj()),origin,GeometryClipmapGpuPass::MirrorColour,
+                colour,material,[&renderer]{renderer.bindCustomSunFrame();});
         });
     return true;
 }

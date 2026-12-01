@@ -181,6 +181,15 @@ public:
     // Renderer3D::render, after the sun shadow pass: picks the spot that gets a shadow this frame
     // (High). True: the caller renders the casters into spotShadowPass() with spotShadowMatrix().
     bool prepareSpotShadow();
+    // Conservative read-only admission before the actual spot selection.
+    // False means no currently submitted candidate for this pass.
+    bool spotShadowRequested()const {
+        return quality_==LightQuality::High&&dev_&&spotShadow_.valid()&&spotShadowSize_>=64&&
+            std::any_of(lights_.begin(),lights_.end(),[](const PointLight& l){
+                return l.spot()&&l.intensity>=0.2f&&(l.rank>=0?l.rank:l.intensity)>0.f&&l.radius>0.f;
+            });
+    }
+    void invalidateSpotShadowForFrame()noexcept{shadowLight_=-1;}
     gfx::PassDesc spotShadowPass() const;
     int spotShadowSize() const { return spotShadowSize_; }
     const mat4& spotShadowMatrix() const { return spotVP_; }
