@@ -240,6 +240,38 @@ int main(){
     assert(!planScreenTiles(160,160,full,16384,1,focus,static_cast<ScreenTileOrder>(255))&&
            focus.tiles[0].id==previous);
 
+    // Temporal selection consumes only actually encoded tiles from the
+    // preceding matching view, never stale coverage or a planned failure.
+    ScreenTileHistory history,anotherView;
+    ScreenTile priorTile;
+    assert(makeScreenTile(160,160,11,2,priorTile));
+    history.begin(1,160,160);
+    assert(history.encoded(priorTile)&&!history.encoded(priorTile));
+    history.finish();history.begin(2,160,160);
+    anotherView.begin(2,160,160);
+    assert(anotherView.preferences().empty()&&history.preferences().size()==1);
+    const std::array<ScreenTileDemand,2> movingDemands{{{11,1,4},{12,1,4}}};
+    ScreenTilePlan stable;
+    assert(planScreenTiles(160,160,movingDemands,16384,1,stable,ScreenTileOrder::CentreFirst,history.preferences()));
+    assert(stable.tiles.size()==1&&stable.tiles[0].id==11&&stable.tiles[0].samplesPerAxis==2&&
+           stable.retainedTiles==1&&stable.deferredPromotions==1);
+    assert(history.encoded(stable.tiles[0]));history.finish();
+    history.begin(3,160,160);
+    assert(planScreenTiles(160,160,movingDemands,16384,1,stable,ScreenTileOrder::CentreFirst,history.preferences()));
+    assert(stable.tiles[0].id==11&&stable.tiles[0].samplesPerAxis==4&&!stable.deferredPromotions);
+    // A vanished demand cannot be restored by history; priority still wins.
+    auto changed=movingDemands;changed[1].priority=2;
+    assert(planScreenTiles(160,160,changed,16384,1,stable,ScreenTileOrder::CentreFirst,history.preferences())&&stable.tiles[0].id==12);
+    assert(planScreenTiles(160,160,std::span<const ScreenTileDemand>(movingDemands).subspan(1),16384,1,stable,
+           ScreenTileOrder::CentreFirst,history.preferences())&&stable.tiles[0].id==12&&!stable.retainedTiles);
+    // An unencoded plan does not populate history.
+    history.finish();history.begin(4,160,160);assert(history.preferences().empty());
+    assert(history.encoded(priorTile));history.finish();
+    history.begin(6,160,160);assert(history.preferences().empty());
+    assert(history.encoded(priorTile));history.finish();
+    history.begin(7,161,160);assert(history.preferences().empty());
+    history.finish();anotherView.finish();
+
     assert(makeTileScreenGrid(65,67,4,true,grid)&&validScreenTile(grid,edgeTile));
     for(uint32_t p=0;p<edgeTile.pixelCount();++p){
         uint64_t global=0;
