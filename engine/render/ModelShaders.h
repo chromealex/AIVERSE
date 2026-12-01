@@ -562,21 +562,24 @@ void main() {
     vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);
     vec3 spec = D * vis * F * ndl * 3.14159265;   // lights use the "no 1/pi" convention of the lit shader
     vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022), c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-    vec4 r = rough * c0 + c1;
+    // VIVID skin: pores and the oily film scatter the environment; reflected rooms (probes, sky) read
+    // as a blurred sheen, never a mirror image on the face (owner 2026-12-01). Direct lobes keep rough.
+    float envRough = vividSkin ? max(rough, 0.65) : rough;
+    vec4 r = envRough * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
     vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
     vec3 R = reflect(-V, n);
-    vec3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, rough);
+    vec3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, envRough);
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
     // GGX prefilter bands use perceptual roughness (0, 1/3, 2/3, 1).
-    float band=clamp(rough,0.0,1.0)*3.0,lo=floor(band);
+    float band=clamp(envRough,0.0,1.0)*3.0,lo=floor(band);
     env=mix(environmentBand(R,lo),environmentBand(R,min(lo+1.0,3.0)),fract(band))*ambientVisibility;
-    AB=environmentBrdf(ndv,rough,AB);
+    AB=environmentBrdf(ndv,envRough,AB);
 #endif
 #if defined(AIVERSE_REFLECTION_PROBES)
     // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
     float probeTotal;
-    vec3 probeSpec = reflectionProbeSpecular(v_wpos, R, rough, probeTotal);
+    vec3 probeSpec = reflectionProbeSpecular(v_wpos, R, envRough, probeTotal);
     if (probeTotal > 0.0) {
         // Normalization by the local diffuse light (as UE's reflection captures): the probe keeps the room as
         // it was at bake time - its lamps, emissive panels and strips, the sun through the door - while this
@@ -1418,21 +1421,22 @@ inline const char* kModelMSLPart2 =
     float3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);
     float3 spec = D * vis * F * ndl * 3.14159265;
     float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022), c1 = float4(1.0, 0.0425, 1.04, -0.04);
-    float4 r = rough * c0 + c1;
+    float envRough = vividSkin ? max(rough, 0.65) : rough;   // VIVID skin: blurred sheen (GLSL note)
+    float4 r = envRough * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
     float2 AB = float2(-1.04, 1.04) * a004 + r.zw;
     float3 R = reflect(-V, n);
-    float3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, rough);
+    float3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, envRough);
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
     // GGX prefilter bands use perceptual roughness (0, 1/3, 2/3, 1).
-    float band=clamp(rough,0.0f,1.0f)*3.0f,lo=floor(band);
+    float band=clamp(envRough,0.0f,1.0f)*3.0f,lo=floor(band);
     env=mix(environmentBand(tex13,s13,environment,R,lo),environmentBand(tex13,s13,environment,R,min(lo+1.0f,3.0f)),fract(band))*ambientVisibility;
-    AB=environmentBrdf(tex13,s13,ndv,rough,AB);
+    AB=environmentBrdf(tex13,s13,ndv,envRough,AB);
 #endif
 #if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR)
     // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
     float probeTotal;
-    float3 probeSpec = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, rough, probeTotal);
+    float3 probeSpec = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, envRough, probeTotal);
     if (probeTotal > 0.0) {
         // GLSL twin: probe specular normalized by the local diffuse light, never brightened.
         float probeN; float3 probeDiffuse = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, n, 1.0, probeN);

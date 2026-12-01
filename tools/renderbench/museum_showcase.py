@@ -897,6 +897,8 @@ def build(with_strata=True):
             # pixel, and this hall's 28 sources cost ~70 ms a frame when it fills the view. 7 sources a line at
             # twice the intensity and twice the source radius (half the new spacing) give the same light and
             # the same jittered soft penumbra with half the rays.
+            # Reach 6.5 m (was 8, intensity x1.25 for the floor): at 8 m they reached hall 5's plinths a floor
+            # below, where rays leaking past the slab printed noise (owner 2026-12-01).
             # The two ceiling LED lines as Luma line lights: (was 14) shadowed sources each. Source radius 0.36 (half
             # their spacing): Luma jitters each shadow ray over the source sphere per frame, so the 14 sources
             # merge into one soft penumbra instead of 14 stacked hard copies (owner 2026-11-30: "square steps").
@@ -907,7 +909,7 @@ def build(with_strata=True):
             HALL_LUMA_BLOCKS.append({"namespace": 31, "switch": "gi", "cell": "hall-gi", "region": region,
                 "groups": [{"type": "pulse", "from": [round(x, 3) for x in W(u_a, ROOM_H - 0.06, v)],
                             "to": [round(x, 3) for x in W(u_b, ROOM_H - 0.06, v)], "count": 7, "floor": 1.0,
-                            "waveSpeed": 0.0, "radius": 8.0, "intensity": 1.8, "sourceRadius": 0.72,
+                            "waveSpeed": 0.0, "radius": 6.5, "intensity": 2.25, "sourceRadius": 0.72,
                             "shadows": True, "colors": [[1.0, 0.95, 0.88]]} for v in (-2.2, 2.2)]})
             HALL_LUMA_REGIONS.append(region)
             cameras.append(dict(name="Hall3-GI", eye=W(11.8, 1.8, 0.0), target=W(18.5, 1.4, 0.0), fovYDegrees=58))
