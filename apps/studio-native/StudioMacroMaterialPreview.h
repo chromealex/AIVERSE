@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace aiverse::studio {
 inline float studioMacroPreviewHalfExtent(const render::macro::MaterialProfile& profile) {
