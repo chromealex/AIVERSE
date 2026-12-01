@@ -3,6 +3,7 @@
 #endif
 #include "engine/render/MacroSurface.h"
 #include "engine/render/MacroComposite.h"
+#include "engine/render/MacroTemporalStamp.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -29,7 +30,35 @@ static void checkScene(const ScenePlan& plan,const ViewConfig& view){
     }
     assert(e==plan.explicitGrains&&a==plan.aggregateGrains&&c==plan.culledGrains&&visits==plan.visitedNodes);
 }
+static void testTemporalStamp(){
+    TemporalStamp empty,one,two,reverse,changed;
+    TemporalMemberHash a,b,c;
+    a.add(42);a.addFloat(1.f);b.add(17);b.addFloat(-0.f);
+    c.add(42);c.addFloat(1.001f);
+    assert(permitTemporalHistory(empty,empty));
+    one.append(a,true);
+    assert(!permitTemporalHistory(empty,one)&&!permitTemporalHistory(one,empty));
+    assert(permitTemporalHistory(one,one));
+    two.append(a,true);two.append(b,false);
+    reverse.append(b,false);reverse.append(a,true);
+    assert(permitTemporalHistory(two,reverse));
+    assert(!permitTemporalHistory(one,two));
+    changed.append(c,true);changed.append(b,false);
+    assert(!permitTemporalHistory(two,changed));
+    TemporalStamp route;route.append(a,false);
+    assert(!permitTemporalHistory(one,route));
+    TemporalStamp doubled;doubled.append(a,true);doubled.append(a,true);
+    assert(!permitTemporalHistory(one,doubled));
+    auto uncertain=one;uncertain.uncertain=true;
+    assert(!permitTemporalHistory(uncertain,uncertain)&&!permitTemporalHistory(uncertain,one));
+    TemporalMemberHash invalid;invalid.addFloat(std::numeric_limits<float>::quiet_NaN());
+    TemporalStamp invalidFrame;invalidFrame.append(invalid,true);
+    assert(invalidFrame.uncertain&&!permitTemporalHistory(invalidFrame,invalidFrame));
+    // Distinct per-view histories are passed by value, no global owner.
+    auto otherView=one;assert(permitTemporalHistory(otherView,one));
+}
 int main(){
+    testTemporalStamp();
     ViewConfig view;view.frustumCull=false;view.orthographic=true;view.pixelScale=30000;
     view.maxExplicitGrains=64;view.maxVisitedNodes=16;view.maxRegions=8;
     ScenePatch far{patch(10,8,2)},close{patch(20,8,.01f)},disabled{patch(30,8,1)};

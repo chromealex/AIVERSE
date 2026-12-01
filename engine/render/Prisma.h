@@ -58,6 +58,8 @@ struct PrismaStats {
     double adaptiveGpuMs = 0;
     float requestedRenderScale = 1.0f;
     bool temporalResolved = false, temporalJittered = false;
+    // CPU-side admission of the canonical history, not GPU accepted pixels.
+    bool macroTemporalHistoryEligible=false,macroTemporalHistoryRejected=false;
     bool externalUpscaled = false, spatialUpscaled = false;
     float jitterPixelX = 0, jitterPixelY = 0;
     bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
@@ -611,6 +613,7 @@ private:
         int inputWidth = 0, inputHeight = 0;
         int current = 0; // most recently written history index
         bool valid = false;
+        macro::TemporalStamp macroStamp{}; // only the last encoded HDR history
         uint64_t jitterSequence = 0;
         float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
         bool jitterActive = false;

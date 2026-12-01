@@ -51,6 +51,7 @@ struct Capture {
     bool hdrReady=false,depthReady=false,displayReady=false;
     Renderer3D::MacroLocalTileStats stats{};
     std::array<uint64_t,4> detailDraws{};
+    bool temporalResolved=false,macroHistoryEligible=false,macroHistoryRejected=false;
     bool ready()const{return hdrReady&&depthReady&&displayReady;}
     size_t pixels()const{return size_t(w)*h;}
     float depthAt(size_t p)const{
@@ -89,7 +90,8 @@ Camera cameraAt(float x,float y,float halfHeight){
 Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const Model& model,const std::vector<Material>* materials,const Camera& camera,
         int w,int h,uint64_t view,bool local,uint32_t expectedRate,const char* name,
-        const std::filesystem::path& folder,bool automaticDetail=false,bool fullCoverage=true){
+        const std::filesystem::path& folder,bool automaticDetail=false,bool fullCoverage=true,
+        const mat4& world=mat4::identity(),bool temporalJitter=false){
     Capture c;c.w=w;c.h=h;
     gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
     gfx::PassDesc output;output.colorTarget=dev.createTexture(td);
@@ -99,9 +101,10 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     require(dev.gpuHealthy()&&dev.gpuSubmissionFence(),"live submission");
     prisma.setViewId(view);
     renderer.setPresentationTime(0.f);
-    renderer.beginScene(camera,w,h);renderer.clearModelError();
+    renderer.beginScene(temporalJitter?prisma.jitteredCamera(camera,w,h):camera,w,h);renderer.clearModelError();
     renderer.setMacroAutoDetail(automaticDetail);
-    ModelDraw draw;draw.model=&model;draw.materials=materials;draw.world=mat4::identity();
+    ModelDraw draw;draw.model=&model;draw.materials=materials;draw.world=world;
+    if(temporalJitter)draw.persistentId=913;
     renderer.drawModel(draw);
     if(local)require(renderer.enableMacroLocalTiles(oneTileBudget,1),"local replay opt-in");
     prisma.capture=&c;
@@ -127,7 +130,11 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
         require(!s.encoded&&!s.planned,"no unintended depth replay");
         if(local)require(demand==0,"colour-only/stale relief does not demand depth tiles");
     }
-    renderer.resolvePrisma();dev.endPass();
+    renderer.resolvePrisma();
+    c.temporalResolved=prisma.stats().temporalResolved;
+    c.macroHistoryEligible=prisma.stats().macroTemporalHistoryEligible;
+    c.macroHistoryRejected=prisma.stats().macroTemporalHistoryRejected;
+    dev.endPass();
     require(dev.readTextureAsync(output.colorTarget,{},[&c](gfx::TextureReadbackResult r){
         c.display=std::move(r);c.displayReady=true;
     }),"display readback request");
@@ -642,6 +649,58 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     renderer.lighting=savedLighting;
     std::printf("[macro-materials] micro-shadow darkened composite=%zu standalone=%zu\n",
         microStats.darkened,standaloneStats.darkened);
+    // Canonical PRISMA temporal ownership, with actual HDR resolve and
+    // jittered projection. No new MACRO texture owner or synthetic velocity.
+    {
+        const auto savedSettings=prisma.settings();
+        auto settings=savedSettings;
+        settings.effects.push_back(defaultPrismaEffect(PrismaType::TemporalResolve));
+        prisma.setSettings(settings);
+        const auto setEnv=[](const char* key,const char* value){
+#if defined(_WIN32)
+            _putenv_s(key,value?value:"");
+#else
+            if(value)setenv(key,value,1);else unsetenv(key);
+#endif
+        };
+        const char* oldT=std::getenv("AIVERSE_PRISMA_TEMPORAL");
+        const bool hadT=oldT!=nullptr;const std::string savedT=oldT?oldT:"";
+        const char* oldJ=std::getenv("AIVERSE_PRISMA_JITTER");
+        const bool hadJ=oldJ!=nullptr;const std::string savedJ=oldJ?oldJ:"";
+        setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","1");
+        constexpr uint64_t viewA=917,viewB=918;
+        auto moved=mat4::identity();moved.at(0,3)=.0001f;
+        const auto identity=mat4::identity();
+        const auto temporal=[&](uint64_t id,const char* label,const std::vector<Material>& mats,
+                                const Camera& camera,const mat4& world,bool reuse,bool reject){
+            const auto c=captureView(dev,renderer,prisma,*model,&mats,camera,96,96,id,
+                false,0,label,folder,false,true,world,true);
+            require(c.temporalResolved,"canonical native MACRO temporal resolve actually encoded");
+            require(c.macroHistoryEligible==reuse&&c.macroHistoryRejected==reject,
+                "MACRO canonical history admission");
+        };
+        auto pan=cam;pan.target.x+=.00002f;
+        temporal(viewA,"temporal_a_seed",packed,cam,identity,false,false);
+        temporal(viewA,"temporal_a_pan",packed,pan,identity,true,false);
+        temporal(viewB,"temporal_b_seed",packed,cam,identity,false,false);
+        temporal(viewA,"temporal_a_return",packed,cam,identity,true,false);
+        temporal(viewA,"temporal_a_moving",packed,cam,moved,false,true);
+        temporal(viewA,"temporal_a_rest",packed,cam,moved,true,false);
+        auto changed=packed;changed[0].macro.grain.seed+=1;
+        temporal(viewA,"temporal_a_material",changed,cam,moved,false,true);
+        auto downgrade=changed;downgrade[0].macro.maxDetail=1;
+        temporal(viewA,"temporal_a_tier",downgrade,cam,moved,false,true);
+        temporal(viewA,"temporal_a_off",off,cam,moved,false,true);
+        temporal(viewA,"temporal_a_off_repeat",off,cam,moved,false,false);
+        temporal(viewB,"temporal_b_independent",packed,cam,identity,true,false);
+        prisma.resetMotionHistory(viewB);
+        temporal(viewB,"temporal_b_cut",packed,cam,identity,false,false);
+        prisma.retireView(viewA);prisma.retireView(viewB);
+        setEnv("AIVERSE_PRISMA_JITTER",hadJ?savedJ.c_str():nullptr);
+        setEnv("AIVERSE_PRISMA_TEMPORAL",hadT?savedT.c_str():nullptr);
+        prisma.setSettings(savedSettings);
+        std::puts("[macro-materials] PASS canonical temporal history static pan, moving rejection, material tier cut and view isolation");
+    }
     // Stage exact STRATA frontiers over the SAME uploaded source chart.
     // No new height texture, no file-cache ownership, no duplicate VB.
     model->materials=macro3;model->markMaterialChanged();

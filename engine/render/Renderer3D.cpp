@@ -635,7 +635,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroTileDemandCollector_.clear(); // never carry another view's demands
     const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
     macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
-    macroDetailDraws_={};
+    macroDetailDraws_={};macroTemporalStamp_={};macroTemporalTracking_=false;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -690,6 +690,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};
+    macroTemporalStamp_={};macroTemporalTracking_=false;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -1979,7 +1980,8 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         using BatchKey = std::tuple<const Model*, uint32_t, uint32_t>;
         std::map<BatchKey, std::vector<const ModelItem*>> batches;
         for (const auto& it : modelItems_) {
-            if (!eligible(it) || it.mat->alpha == AlphaMode::Mask) continue;
+            if (!eligible(it) || it.mat->alpha == AlphaMode::Mask ||
+                it.macroTemporalDepthEncoded) continue;
             batches[{it.model,it.firstIndex,it.indexCount}].push_back(&it);
         }
         struct BatchU {
@@ -2047,7 +2049,8 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             };
             dev_->setPipeline(objectMotionMaskedPipeline_);
             for (const auto& it : modelItems_) {
-                if (!eligible(it) || it.mat->alpha != AlphaMode::Mask)
+                if (!eligible(it) || it.mat->alpha != AlphaMode::Mask ||
+                    it.macroTemporalDepthEncoded)
                     continue;
                 const Key key{it.motionPersistentId,it.motionNodeIndex};
                 const auto previous = history.previous.find(key);
@@ -2262,6 +2265,7 @@ void Renderer3D::resolvePrisma() {
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
     f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
+    f.macroTemporal=macroTemporalStamp_;
     post->resolve(*dev_, postOut_, f);
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
@@ -2575,6 +2579,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const gfx::PassDesc mainPass = post_ ? post_->scenePass(screenPass, sw, sh) : screenPass;
     resolvedDepthSource_=post_?mainPass.depthTarget:gfx::TextureHandle{};
     hdrFrame_ = post_ && post_->linearScene();
+    macroTemporalTracking_=hdrFrame_&&post_->temporalColorResolve();
     lights.setLinearScene(hdrFrame_);
     renderReflection();
     renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
@@ -2791,6 +2796,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
                         uint64_t& value;
                         ~ResetMacroEpoch(){value=0;}
                     } resetMacroEpoch{macroTileActiveViewEpoch_};
+                    // Local HDR replay can change the sample pattern without
+                    // a corresponding per-pixel identity/velocity attachment.
+                    if(macroTemporalTracking_)macroTemporalStamp_.uncertain=true;
                     macroPass(*dev_,context); // producer must close its own encoders
                 }
                 currentPipe_={};lastItem_=nullptr;

@@ -3169,7 +3169,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             put(uniforms.px,1.0f/float(outW),1.0f/float(outH),flip,0);
             put(uniforms.inputPx,1.0f/float(w),1.0f/float(h),
                 temporalEffect->get("reconstructionSharpness"),0);
-            const bool useHistory=history.valid && previousValid && velocity.tex.valid();
+            const bool canUseHistory=history.valid && previousValid && velocity.tex.valid();
+            const bool macroCompatible=macro::permitTemporalHistory(history.macroStamp,f.macroTemporal);
+            const bool useHistory=canUseHistory&&macroCompatible;
+            stats_.macroTemporalHistoryEligible=useHistory&&f.macroTemporal.involved();
+            stats_.macroTemporalHistoryRejected=canUseHistory&&!macroCompatible;
             put(uniforms.p0,
                 dev.info().clipDepthZeroToOne?1.0f:0.0f,
                 useHistory?1.0f:0.0f,
@@ -3207,6 +3211,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             ++stats_.passes;
             history.current=next;
             history.valid=true;
+            history.macroStamp=f.macroTemporal;
             history.previousJitterUv=history.currentJitterUv;
             src={targetHistory,outW,outH,gfx::PixelFormat::RGBA16F};
             temporalResolved=true;

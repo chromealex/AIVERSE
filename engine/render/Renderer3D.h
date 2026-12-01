@@ -30,6 +30,7 @@
 #include "Model.h"
 #include "MacroScreenDemand.h"
 #include "MacroSelectedCommands.h"
+#include "MacroTemporalStamp.h"
 #include "MacroTileScratchPool.h"
 #include "ModelVirtualTextureSampling.h"
 #include "GpuMaterialResourceTable.h"
@@ -169,6 +170,8 @@ struct PostFrame { mat4 viewProj; float3 cameraPos; Lighting lighting; int width
                    // opaque PBR model pixels of this frame with their own roughness and split-sum weight: a
                    // screen-space reflection pass must not add a second reflection on them.
                    bool forwardModelReflections = false;
+                   // Only the encoded main view, never an auxiliary pass.
+                   macro::TemporalStamp macroTemporal{};
                  }; // sunShadow: empty when shadows are off
 class PostProcess {
 public:
@@ -2040,6 +2043,9 @@ private:
         uint8_t materialRole = 0; // 1 original colour suppressed, 2 palette batch (colour only)
         uint8_t shadowRole = 0;   // 0 normal, 1 part covered by its mesh's shadow batch, 2 the shadow batch
         bool inView, inShadow; float depth;
+        // Current-scene marker; the base-plane motion overlay must not
+        // replace depth-derived camera velocity on these analytical hits.
+        mutable bool macroTemporalDepthEncoded=false;
         int32_t sourceNode = -1; // producer node for per-view packet replay
     };
     void initModels();
@@ -2057,7 +2063,7 @@ private:
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
-    void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro);
+    void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro,bool gpuSelection=false);
     void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
             macro::SelectedOpaqueCommand command);
     bool canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const;
@@ -2566,6 +2572,8 @@ private:
     MacroLocalTileStats macroLocalTileStats_{};
     bool macroAutoDetail_=false;
     std::array<uint64_t,4> macroDetailDraws_{};
+    macro::TemporalStamp macroTemporalStamp_{};
+    bool macroTemporalTracking_=false;
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
     // reflection and outline. All containers are cleared at beginScene(),

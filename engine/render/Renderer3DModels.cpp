@@ -2343,7 +2343,7 @@ void Renderer3D::recordMacroSelectedModel(uint32_t sourceSlot,int phase,
     macroSelectedCommands_.append(command);
 }
 
-void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro) {
+void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro,bool gpuSelection) {
     // MACRO mode 1 only refines colour; it does not demand extra geometric
     // samples. Never record warmed pipelines, auxiliary views, or a later
     // SSR replay as another main-camera submission.
@@ -2351,6 +2351,40 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
        !item.inView||!item.prim||!item.mat)return;
     const uint32_t tier=macro::logicalScreenDetail(appliedMacro);
     if(item.mat->macro.mode!=macro::MaterialMode::Off)++macroDetailDraws_[tier];
+    if(macroTemporalTracking_&&tier>0){
+        item.macroTemporalDepthEncoded|=tier>=2;
+        macro::TemporalMemberHash signature;
+        const auto* model=item.model;
+        // Pointer value is one process-local namespace component only; no
+        // pointer retained or dereferenced across frames. Revisions, buffer
+        // generations/ranges, exact GPU material state, and world pose are
+        // also recorded. Camera and command order do not enter this stamp.
+        signature.add(reinterpret_cast<uintptr_t>(model));
+        if(model){
+            signature.add(model->geometryRevision);signature.add(model->materialRevision);
+            signature.add(model->vb.id);signature.add(model->ib.id);
+            signature.add(model->gpuFirstIndex);signature.add(model->gpuBaseVertex);
+            signature.add(gpuMaterialStateHash(*model,*item.mat));
+        }
+        signature.add(appliedMacro);signature.add(item.motionPersistentId);
+        signature.add(item.nodeIndex);signature.add(item.meshIndex);signature.add(item.primitiveIndex);
+        signature.add(item.firstIndex);signature.add(item.indexCount);
+        signature.add(item.flags);signature.add(item.vertexOverride.id);
+        signature.add(item.flashColor);signature.add(item.gi);
+        signature.add(uint64_t(int64_t(item.lmPage)));
+        for(float value:item.world.m)signature.addFloat(value);
+        for(float value:{item.tint.x,item.tint.y,item.tint.z,item.tint.w,
+                         item.team.x,item.team.y,item.team.z,item.flash,item.teamGlow,
+                         item.dissolve,item.lodThreshold,item.anim.x,item.anim.y,item.anim.z,item.anim.w})
+            signature.addFloat(value);
+        signature.add(item.lodInvert);
+        // Unknown GPU-selected LOD/frontier, deformation, overrides and
+        // dynamic material palettes cannot certify previous microgeometry.
+        const bool uncertain=gpuSelection||!model||!item.rigid||item.joints>=0||
+            item.baked||item.morph>=0||item.vertexOverride.valid()||item.displacedVertexSource||
+            item.paletteMaterials||item.mat->shaderGraph||item.lodThreshold<1.f||item.lodInvert;
+        macroTemporalStamp_.append(signature,tier>=2,uncertain);
+    }
     if(tier<2||!macroTileDemandCollector_.active())return;
     const uint32_t rate=tier==3?4u:2u;
     // Actual native logical tier is a scheduling priority, not a projected
@@ -4685,7 +4719,7 @@ void Renderer3D::renderModels(int phase) {
                         cmd.macroMode=strataMacro;
                         recordMacroSelectedModel(order_[i],phase,cmd);
                     }
-                    noteMacroTileDemand(strataItem,phase,strataMacro);
+                    noteMacroTileDemand(strataItem,phase,strataMacro,true);
                     lastItem_=&strataItem;
                     ++modelStats_.strataGpuSubmitted;
                     if(correctSun)++modelStats_.strataGpuSunShadowSubmitted;
@@ -4741,7 +4775,7 @@ void Renderer3D::renderModels(int phase) {
                     cmd.macroMode=gpuIndirectMacro;
                     recordMacroSelectedModel(modelIndex,phase,cmd);
                 }
-                noteMacroTileDemand(item,phase,gpuIndirectMacro);
+                noteMacroTileDemand(item,phase,gpuIndirectMacro,true);
                 recordModelSubmission(item,phase,
                     ModelSubmissionKind::GpuIndirect,currentPipe_);
                 lastItem_ = &item;
