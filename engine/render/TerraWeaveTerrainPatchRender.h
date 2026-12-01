@@ -141,6 +141,7 @@ struct TerrainPatchDirtyRegion {
     world::Cell cell{};
     RectCm bounds{};
     uint64_t sourceRevision=0;
+    uint64_t surfaceEpoch=0;
     // Every consumer (collision, navmesh, Horizon, vegetation) sees this
     // SAME revision and X/Z rectangle after a successfully published tile.
 };
@@ -217,7 +218,7 @@ public:
                             patch.cellSizeMetres*100;
             const TerrainPatchDirtyRegion region{patch.cell,{
                 x,z,x+int64_t(patch.cellSizeMetres)*100,
-                z+int64_t(patch.cellSizeMetres)*100},patch.sourceRevision};
+                z+int64_t(patch.cellSizeMetres)*100},patch.sourceRevision,patch.surfaceEpoch};
             // Coalesce per tile rectangle (keep the newest revision) instead
             // of dropping the oldest records once a fixed cap is reached:
             // a listener that polls late still sees the latest republish.
@@ -230,8 +231,8 @@ public:
                            d.bounds.maxZ==region.bounds.maxZ;
                 });
             if(same==nextDirty.end())nextDirty.push_back(region);
-            else same->sourceRevision=std::max(same->sourceRevision,
-                                               region.sourceRevision);
+            else {same->sourceRevision=std::max(same->sourceRevision,region.sourceRevision);
+                  same->surfaceEpoch=std::max(same->surfaceEpoch,region.surfaceEpoch);}
             collisions.publish(spatial,patch,firstColliderId);
         }catch(...){
             if(candidate)render::releaseModel(device,*candidate);
