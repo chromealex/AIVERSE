@@ -365,15 +365,24 @@ public:
             materialTextures=pinTerrainControlPbr(d,material);
             if(!materialTextures)return false;
         }
-        const bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
+        bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
             grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat);
-        const auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
+        auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
             (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None,bool(grain->relief))]:
                 (virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant])):
             pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_;
         const auto fence=d.gpuSubmissionFence();
         slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
-        d.setPipeline(mainPipeline);
+        // Only record commands for which the backend confirms actual
+        // main-pass binding/encoding. Optional grain binding can still
+        // fall back to ordinary PBR before any terrain draw is emitted.
+        if(record&&pbr){
+            if(!d.setPipelineChecked(mainPipeline)){
+                if(!grains)return false;
+                grains=false;mainPipeline=virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant];
+                if(!d.setPipelineChecked(mainPipeline))return false;
+            }
+        }else d.setPipeline(mainPipeline);
         d.setVertexBuffer(vertex_);
         if(pbr||feedback) {
             if(pbr)bindSunFrame();
@@ -394,7 +403,9 @@ public:
             const auto variant=static_cast<uint32_t>(p.levels[i].topology);
             d.setIndexBuffer(index_[variant]);
             d.setUniforms(0,&uniforms[i],sizeof uniforms[i]);
-            d.drawIndexed(counts_[variant]);
+            if(record&&pbr){
+                if(!d.drawIndexedChecked(counts_[variant],0,0,1,false))return false;
+            }else d.drawIndexed(counts_[variant]);
             if(record&&pbr) {
                 record({mainPipeline,vertex_,index_[variant],uniforms[i],0,counts_[variant],
                     false,virtualColor,far,macroAppearance,grains});
@@ -551,17 +562,26 @@ public:
             materialTextures=pinTerrainControlPbr(d,material);
             if(!materialTextures)return false;
         }
-        const bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
+        bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
             grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat)&&
             (!transition||grainRouteReady(true,virtualColor,far,bool(grain->relief),grain->sampleColorFormat));
-        const auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
+        auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
             (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None,bool(grain->relief))]:
                 (virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant])):
             pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_;
         const auto fence=d.gpuSubmissionFence();
         slot->fence=std::max(slot->fence,fence);lastFence_=std::max(lastFence_,fence);
         if(transition)transition->fence=std::max(transition->fence,fence);
-        d.setPipeline(mainPipeline);
+        // Only record commands for which the backend confirms actual
+        // main-pass binding/encoding. Optional grain binding can still
+        // fall back to ordinary PBR before any terrain draw is emitted.
+        if(record&&pbr){
+            if(!d.setPipelineChecked(mainPipeline)){
+                if(!grains)return false;
+                grains=false;mainPipeline=virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant];
+                if(!d.setPipelineChecked(mainPipeline))return false;
+            }
+        }else d.setPipeline(mainPipeline);
         d.setVertexBuffer(vertex_);
         if(pbr||feedback) {
             if(pbr)bindSunFrame();
@@ -611,7 +631,9 @@ public:
                     d.setUniforms(0,&uniforms[level],sizeof uniforms[level]);
                     boundLevel=level;
                 }
-                d.drawIndexed(count,first.firstIndex);
+                if(record&&pbr){
+                    if(!d.drawIndexedChecked(count,first.firstIndex,0,1,false))return false;
+                }else d.drawIndexed(count,first.firstIndex);
                 if(record&&pbr)record({mainPipeline,
                     vertex_,index_[uint32_t(l.topology)],uniforms[level],first.firstIndex,count,
                     false,virtualColor,far,macroAppearance,grains});
@@ -622,11 +644,17 @@ public:
         if(transition) {
             auto u=makeGeometryClipmapDrawUniforms(p,0,vp,origin,0,colour);
             u.level[0]=int32_t(origin.x);u.level[1]=int32_t(origin.z);
-            const auto seamPipeline=feedback?feedbackPipelines_[variant+1]:pbr?
+            auto seamPipeline=feedback?feedbackPipelines_[variant+1]:pbr?
                 (grains?grainPipelines_[grainKey(true,virtualColor,far,macro::TileModelPass::None,bool(grain->relief))]:
                     (virtualColor?virtualPipelines_[variant+1]:pbrPipelines_[variant+1])):
                 pass==GeometryClipmapGpuPass::Colour?transitionColourPipeline_:transitionDepthPipeline_;
-            d.setPipeline(seamPipeline);
+            if(record&&pbr){
+                if(!d.setPipelineChecked(seamPipeline)){
+                    if(!grains)return false;
+                    grains=false;seamPipeline=virtualColor?virtualPipelines_[variant+1]:pbrPipelines_[variant+1];
+                    if(!d.setPipelineChecked(seamPipeline))return false;
+                }
+            }else d.setPipeline(seamPipeline);
             if(pbr||feedback) {
                 if(pbr)bindSunFrame();
                 bindTerrainControlPbr(d,*material,*materialTextures,virtualColor);
@@ -645,7 +673,9 @@ public:
             d.setVertexBuffer(transition->vertex);d.setIndexBuffer(transition->index);
             d.setUniforms(0,&u,sizeof u);
             const uint32_t count=uint32_t(mask.transition.indices.size());
-            d.drawIndexed(count);
+            if(record&&pbr){
+                if(!d.drawIndexedChecked(count,0,0,1,false))return false;
+            }else d.drawIndexed(count);
             if(record&&pbr)record({seamPipeline,
                 transition->vertex,transition->index,u,0,count,true,virtualColor,far,macroAppearance,grains});
             ++stats_.drawCalls;++stats_.transitionDraws;if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=count/3;
