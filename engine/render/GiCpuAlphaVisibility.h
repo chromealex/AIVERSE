@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/render/GiGpuBvh.h"
 #include "engine/render/GiCpuAlphaImage.h"
+#include "engine/render/MacroRayGrainVisibility.h"
 #include <memory>
 #include <span>
 #include <optional>
@@ -14,14 +15,17 @@ namespace aiverse::render {
 // submitted material transform. An opaque triangle has no image index.
 struct GiCpuAlphaTriangle {
     static constexpr uint32_t Opaque=UINT32_MAX;
+    static constexpr uint32_t Grain=UINT32_MAX-1u; // opaque analytical grain, UV is metric
     uint32_t image=Opaque;
     std::array<float2,3> uv{};
     std::array<float,3> vertexAlpha{1,1,1};
     float baseAlpha=1.f,cutoff=.5f;
+    macro::RayGrainProfile grain{};
 };
 class GiCpuAlphaVisibility {
 public:
     static constexpr size_t kMaxImages=256;
+    static constexpr size_t kMaxGrainTriangles=8192;
     static constexpr size_t kMaxAlphaBytes=64u*1024u*1024u;
     static constexpr uint32_t kMaxDimension=4096;
     // Complete immutable reference snapshot; invalid input returns no
@@ -46,8 +50,16 @@ public:
            coverage.size()!=triangles.size()||images.size()>kMaxImages)return {};
         const auto bytes=validateCoverage(coverage,images);
         if(!bytes)return {};
+        float padding=0.f;
+        size_t grainCount=0;
         for(size_t i=0;i<triangles.size();++i){
             const auto& t=triangles[i];
+            const auto& cov=coverage[i];
+            if(cov.image==GiCpuAlphaTriangle::Grain){
+                if(!macro::rayGrainChartValid(t,cov.uv,cov.grain))return {};
+                padding=std::max(padding,macro::rayGrainPadding(cov.grain));
+                ++grainCount;
+            }
             for(const auto& p:{t.a,t.b,t.c})
                 if(!finite3({p.x,p.y,p.z})||std::abs(p.x)>50000000.f||
                    std::abs(p.y)>50000000.f||std::abs(p.z)>50000000.f)return {};
@@ -59,29 +71,39 @@ public:
         result.coverage_.reserve(order.size());
         for(uint32_t index:order)result.coverage_.push_back(coverage[index]);
         result.images_=std::move(images);
-        result.alphaBytes_=*bytes;
+        result.alphaBytes_=*bytes;result.grainPadding_=padding;result.grainCount_=grainCount;
         return result;
     }
     size_t triangleCount()const noexcept{return coverage_.size();}
     size_t alphaBytes()const noexcept{return alphaBytes_;}
-    // Explicit ray-wide mip LOD. A future footprint policy may compute it
-    // per hit; no raster derivatives or automatic mip generation are inferred.
-    // Invalid rays return no result, not a misleading clear visibility hit.
+    size_t grainTriangleCount()const noexcept{return grainCount_;}
+    float maxGrainRayPadding()const noexcept{return grainPadding_;}
+    // Alpha reference keeps explicit caller LOD. Grains use a bounded ray
+    // cone (world radii at receiver/source), not screen derivatives.
+    // Invalid rays return no result, not misleading clear visibility.
     std::optional<GiGpuBvh::RayHit> trace(float3 origin,float3 direction,
             float limit,float lod)const {
+        return traceWithCone(origin,direction,limit,lod,{});
+    }
+    std::optional<GiGpuBvh::RayHit> traceWithCone(float3 origin,float3 direction,
+            float limit,float lod,float2 cone)const {
+        const float d2=dot(direction,direction);
         if(!finite3(origin)||!finite3(direction)||!std::isfinite(limit)||limit<=0.f||
-           !std::isfinite(lod)||!std::isfinite(dot(direction,direction))||
-           dot(direction,direction)<=0.f)return {};
-        return bvh_.traceAccepting(origin,direction,limit,
-            [&](uint32_t index,float b,float c,float){
+           !std::isfinite(lod)||!std::isfinite(d2)||d2<=0.f||
+           !std::isfinite(cone.x)||!std::isfinite(cone.y)||cone.x<0||cone.y<0||
+           (grainCount_&&std::abs(d2-1.f)>1e-3f))return {};
+        return bvh_.traceAdjusted(origin,direction,limit,grainPadding_,
+            [&](uint32_t index,float b,float c,float hit){
                 const auto& cov=coverage_[index];
-                if(cov.image==GiCpuAlphaTriangle::Opaque)return true;
+                if(cov.image==GiCpuAlphaTriangle::Opaque)return hit;
+                if(cov.image==GiCpuAlphaTriangle::Grain)
+                    return macro::rayGrainDistance(bvh_.triangles[index],cov.uv,cov.grain,direction,b,c,hit,limit,cone);
                 const double a=1.-double(b)-double(c);
                 const double u=a*cov.uv[0].x+double(b)*cov.uv[1].x+double(c)*cov.uv[2].x;
                 const double v=a*cov.uv[0].y+double(b)*cov.uv[1].y+double(c)*cov.uv[2].y;
                 const double va=std::clamp(a*cov.vertexAlpha[0]+double(b)*cov.vertexAlpha[1]+
                                           double(c)*cov.vertexAlpha[2],0.,1.);
-                return sample(*images_[cov.image],u,v,lod)*double(cov.baseAlpha)*va>=cov.cutoff;
+                return sample(*images_[cov.image],u,v,lod)*double(cov.baseAlpha)*va>=cov.cutoff?hit:limit;
             });
     }
 private:
@@ -108,8 +130,17 @@ private:
                 w=std::max(1u,w/2);h=std::max(1u,h/2);
             }
         }
+        size_t grains=0;
         for(const auto& c:coverage){
             if(c.image==GiCpuAlphaTriangle::Opaque)continue;
+            if(c.image==GiCpuAlphaTriangle::Grain){
+                if(++grains>kMaxGrainTriangles||!macro::validRayGrain(c.grain))return {};
+                for(auto uv:c.uv){
+                    const float u=uv.x/c.grain.grain.cellMetres,v=uv.y/c.grain.grain.cellMetres;
+                    if(!std::isfinite(u)||!std::isfinite(v)||std::abs(u)>=1048576.f||std::abs(v)>=1048576.f)return {};
+                }
+                continue;
+            }
             if(c.image>=images.size()||!unit(c.baseAlpha)||!unit(c.cutoff))return {};
             for(size_t k=0;k<3;++k)
                 if(!std::isfinite(c.uv[k].x)||!std::isfinite(c.uv[k].y)||
@@ -157,6 +188,7 @@ private:
     GiGpuBvh bvh_;
     std::vector<GiCpuAlphaTriangle> coverage_;
     std::vector<std::shared_ptr<const GiCpuAlphaImage>> images_;
-    size_t alphaBytes_=0;
+    size_t alphaBytes_=0,grainCount_=0;
+    float grainPadding_=0;
 };
 } // namespace aiverse::render

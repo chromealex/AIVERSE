@@ -16,6 +16,7 @@ struct TerraWeaveMixedLumaEmbeddedOwners {
     bool forest=false;
     bool alphaVisibility=false; // opt-in UV-aware checked publication; not legacy paged cache
     bool horizon=false; // actual embedded Horizon owner, when configured before streaming
+    bool macroVisibility=false; // explicit standalone grain ray-only diagnostic
 };
 struct TerraWeaveMixedLumaSceneResult {
     bool submitted=false; // false: invalid plan, no scene draw attempted
@@ -23,6 +24,7 @@ struct TerraWeaveMixedLumaSceneResult {
     TerraWeaveClipmapDiagnosticResult terrain=TerraWeaveClipmapDiagnosticResult::Fallback;
     render::LumaMixedCasterRosterStats casterStats{};
     bool alphaVisibilityBound=false; // checked host binding only; no GPU completion claim
+    bool macroVisibilityBound=false;
 };
 
 // Call once AFTER beginScene/beginView and committed world/terrain/STRATA
@@ -86,9 +88,10 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         renderer.visibilityMask(),renderer.modelLodEnabled(),maxTriangles,deform);
     // Fail closed on missing view/certificate; still draw the complete
     // ordinary scene. The masked bridge remains the sole suppression owner.
-    if((embedded.horizon&&!embedded.alphaVisibility)||
+    if(((embedded.horizon||embedded.macroVisibility)&&!embedded.alphaVisibility)||
        (embedded.alphaVisibility&&(paged||!renderer.checkedTextureFreeVertexMotionAvailable()||
                                    !roster.enableAlphaVisibility()))||
+       (embedded.macroVisibility&&!roster.enableMacroVisibility())||
        !checkedDemand||!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||
        !scope.sparseOccupancyComplete||!gpu||!gpu->owns(view)||
        !gpu->ownsHeightSource(pages)||gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
@@ -162,6 +165,7 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
             scope.automaticLuma=std::move(request);
             result.rosterBound=true;
             result.alphaVisibilityBound=roster.alphaVisibilityEnabled();
+            result.macroVisibilityBound=roster.macroVisibilityEnabled();
         }
     }
     if(result.rosterBound){

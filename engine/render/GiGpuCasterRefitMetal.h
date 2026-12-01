@@ -305,7 +305,7 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
     if(vulkan&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
                                     offsetof(GiGpuBvhNode,meta),tail))return false;
     const size_t extra=alpha?alpha->nodes().size():0;
-    if(alpha&&(alpha->prefixCount()!=prefix.size()||alpha->triangleCount()!=total||!extra||
+    if(alpha&&(!alpha->matchesPrefix(prefix)||alpha->triangleCount()!=total||!extra||
        extra>LumaGpuAlphaPacket::kMaxPhysicalNodes-tail.physicalNodes))return false;
     if(!giGpuCasterBufferFits(dev,buffers.triangles,total*sizeof(GiGpuBvhTri))||
        !giGpuCasterBufferFits(dev,buffers.nodes,(tail.physicalNodes+extra)*sizeof(GiGpuBvhNode))||

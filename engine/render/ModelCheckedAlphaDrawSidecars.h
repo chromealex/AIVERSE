@@ -46,12 +46,64 @@ struct CheckedAlphaMaterial {
         return std::isfinite(uv.x)&&std::isfinite(uv.y)&&std::abs(uv.x)<=10000.f&&std::abs(uv.y)<=10000.f;
     }
 };
+struct CheckedGrainModelReceipt {
+    const Model* model=nullptr;
+    uint64_t geometry=0,material=0;
+    gfx::BufferHandle vb{},ib{};
+    int normalSlot=-1;
+    gfx::TextureHandle normal{};
+    bool current(const gfx::Device& dev)const noexcept{
+        if(!model||geometry!=model->geometryRevision||material!=model->materialRevision||
+           vb!=model->vb||ib!=model->ib||normalSlot<0||size_t(normalSlot)>=model->images.size()||
+           !normal.valid()||model->images[size_t(normalSlot)].tex!=normal)return false;
+        gfx::TextureInfo info{};return dev.textureInfo(normal,info)&&info.width>0&&info.height>0;
+    }
+};
+struct CheckedGrainMaterial {
+    macro::RayGrainProfile profile;
+    float2 scale{1,1},offset{},metric{1,1};
+    float rotation=0.f;
+    bool vertex(const ModelVertex& v,float2& uv)const noexcept{
+        const float u=v.uv.x*scale.x,w=v.uv.y*scale.y,c=std::cos(rotation),s=std::sin(rotation);
+        uv={(c*u+s*w+offset.x)*metric.x,(-s*u+c*w+offset.y)*metric.y};
+        return std::isfinite(uv.x)&&std::isfinite(uv.y);
+    }
+};
 struct CheckedAlphaDrawSidecars {
     const gfx::Device* device=nullptr;
     std::vector<CheckedAlphaImageReceipt> receipts;
     std::vector<std::shared_ptr<const GiCpuAlphaImage>> images;
     std::vector<GiCpuAlphaTriangle> coverage; // only the current staged draw
-    size_t bytes=0;
+    size_t bytes=0,grainTriangles=0;
+    bool macroVisibility=false;
+    std::vector<CheckedGrainModelReceipt> grainReceipts;
+    std::optional<CheckedGrainMaterial> grainMaterial(const Model& model,const Material& mat,
+            LumaCasterInspectionBudget& work){
+        if(!macroVisibility||!device||!macro::analyticSurfaceEnabled(mat.macro)||
+           mat.macroDerivedHeightTex>=0||mat.alpha!=AlphaMode::Opaque||mat.transparent||
+           mat.coverageFringe||mat.doubleSided||mat.shaderGraph||mat.shading!=ShadingModel::Pbr||
+           mat.team!=TeamMode::None||mat.baseColor.w!=1.f||!std::isfinite(mat.uvRotation))return {};
+        const auto* normal=resolveMaterialImage(model,mat,&Material::normalTex);
+        if(!normal||normal->proceduralGraphImage||normal->proceduralGraphRetired||
+           normal->proceduralGraphPin||normal->virtualFallbackMaxDimension||
+           !normal->tex.valid()||normal->tex!=resolvedMaterialTexture(model,mat,&Material::normalTex))return {};
+        if(const auto* base=resolveMaterialImage(model,mat,&Material::baseTex);
+           base&&base->virtualFallbackMaxDimension)return {};
+        CheckedGrainModelReceipt receipt{&model,model.geometryRevision,model.materialRevision,
+            model.vb,model.ib,mat.normalTex,normal->tex};
+        if(!receipt.current(*device)||!work.add(grainReceipts.size()+1u))return {};
+        bool known=false;
+        for(const auto& old:grainReceipts)if(old.model==receipt.model&&old.normalSlot==receipt.normalSlot){
+            if(!old.current(*device)||old.normal!=receipt.normal)return {};
+            known=true;break;
+        }
+        if(!known){
+            if(grainReceipts.size()>=GiCpuAlphaVisibility::kMaxImages)return {};
+            grainReceipts.push_back(receipt);
+        }
+        return CheckedGrainMaterial{macro::rayGrainProfile(mat.macro),mat.uvScale,mat.uvOffset,
+                                    {mat.macro.tileMetresU,mat.macro.tileMetresV},mat.uvRotation};
+    }
     std::optional<CheckedAlphaMaterial> material(const Model& model,const Material& mat,
             LumaCasterInspectionBudget& work) {
         if(!device||mat.alpha!=AlphaMode::Mask||mat.transparent||mat.coverageFringe||

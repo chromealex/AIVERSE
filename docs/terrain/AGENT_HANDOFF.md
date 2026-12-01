@@ -4483,3 +4483,7 @@ See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k9.md` (parent `a2e
 ## Geometry Clipmap integration branch — stage 6c7k10
 
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k10.md` (parent `cff010f38f173c8ac03058c192f7a569bce75c8b`). Stage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.
+
+## Geometry Clipmap integration branch — stage 6c7k11a
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k11a.md` (parent `935ee6a651e36645b232ecdf6d9ad3a902e3c8fc`). Standalone MACRO3 direct ray path authored; continuous/composite terrain relief and displaced receivers remain open. Full build/CTest/catalog/native GPU NOT RUN.

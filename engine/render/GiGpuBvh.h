@@ -114,6 +114,17 @@ public:
     // Index is in final BVH order; u/v are weights for vertices b/c.
     template<class Accept>
     RayHit traceAccepting(float3 origin,float3 dir,float limit,Accept&& accept) const {
+        return traceAdjusted(origin,dir,limit,0.f,[&](uint32_t i,float u,float v,float hit){
+            return accept(i,u,v,hit)?hit:limit;
+        });
+    }
+
+    // Same base-triangle traversal for a bounded positive analytical
+    // displacement along the ray. Query boxes and base intersections to
+    // best+padding: an earlier analytical hit may have its base behind best.
+    // The callback may only shorten a candidate, never move it behind base.
+    template<class Adjust>
+    RayHit traceAdjusted(float3 origin,float3 dir,float limit,float padding,Adjust&& adjust) const {
         RayHit out;
         out.distance=limit;
         if (nodes.empty()) return out;
@@ -124,7 +135,7 @@ public:
         while(top) {
             const auto& node=nodes[stack[--top]];
             ++out.nodesVisited;
-            if (!box(node,origin,dir,out.distance)) continue;
+            if (!box(node,origin,dir,out.distance+padding)) continue;
             if (node.meta[3]) {
                 const uint32_t end=node.meta[2]+node.meta[3];
                 for (uint32_t i=node.meta[2];i<end;++i) {
@@ -144,8 +155,10 @@ public:
                     const float v=dot(dir,q)*inv;
                     if(v<0 || u+v>1) continue;
                     const float hit=dot(e2,q)*inv;
-                    if(hit>.001f && hit<out.distance && accept(i,u,v,hit)) {
-                        out.distance=hit;
+                    if(hit>.001f && hit<out.distance+padding) {
+                        const float candidate=adjust(i,u,v,hit);
+                        if(!(candidate>.001f&&candidate<=hit&&candidate<out.distance))continue;
+                        out.distance=candidate;
                         out.normal=normalize(cross(e1,e2));
                         out.albedo={tri.albedo.x,tri.albedo.y,tri.albedo.z};
                     }

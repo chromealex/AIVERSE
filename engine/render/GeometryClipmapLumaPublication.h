@@ -126,7 +126,7 @@ struct GeometryClipmapLumaPublicationRequest {
             coverage.resize(prefix->size());
             const auto& images=mixedRoster->alphaSource_.images;
             if(gpuCount){
-                auto tail=LumaGpuAlphaPacket::buildFixed(coverage,images,prefix->size()+gpuCount);
+                auto tail=LumaGpuAlphaPacket::buildFixed(coverage,images,prefix->size()+gpuCount,*prefix);
                 if(!tail||!mixedRosterCurrent(revision)||
                    !post->publishFreshCheckedGpuCasterGeometry(*prefix,gpuCasters,revision,sceneToken,
                          maxTriangles,gpuClusters,gpuDeformed,&*tail))return false;

@@ -343,7 +343,7 @@ public:
         if(!stamp.valid())return false;
         size_t count=0;
         if(!giGpuCasterTriangleCount(prefix.size(),ranges,clusters,maxTriangles,count,deformed))return false;
-        if(alpha&&(alpha->prefixCount()!=prefix.size()||alpha->triangleCount()!=count||alpha->nodes().empty()))return false;
+        if(alpha&&(!alpha->matchesPrefix(prefix)||alpha->triangleCount()!=count||alpha->nodes().empty()))return false;
         if(!giGpuMixedCasterSourcesCurrent(*dev_,prefix,ranges,clusters,deformed,sceneToken,revision))return false;
         GiGpuCasterRefitTopology topology;
         if(!makeGiGpuCasterRefitTopology(count,topology)||!ensureGpuCasterPipelines()||

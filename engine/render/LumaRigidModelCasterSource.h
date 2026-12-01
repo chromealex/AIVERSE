@@ -98,9 +98,20 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                motion==CanonicalVertexMotionKind::None||
                node.skin>=0||mesh.deformable||prim.morphTargets||!prim.jointPalette.empty()||
                prim.lightmapUv||!draw->pose.empty()))return false;
-            if(((!posed||(draw&&draw->hostRigidLodLevel>=0))&&(prim.morphTargets||!prim.jointPalette.empty()))||(mat.alpha!=AlphaMode::Opaque&&mat.alpha!=AlphaMode::Mask)||
-               mat.transparent||macro::analyticSurfaceEnabled(mat.macro)||
-               macro::heightReliefProfileEnabled(mat.macro))return false;
+            const bool relief=macro::analyticSurfaceEnabled(mat.macro)||macro::heightReliefProfileEnabled(mat.macro);
+            std::optional<detail::CheckedGrainMaterial> rayGrain;
+            if(relief){
+                // Only an explicitly retained, rigid, planar MACRO3 source.
+                // No substitute for an active continuous height/composite,
+                // alternate LOD, skin, graph motion or alpha cutout.
+                if(!draw||!draw->cpuAlpha||!draw->inspection||meshIndex!=node.mesh||
+                   graphMotion||node.skin>=0||mesh.deformable||prim.morphTargets||
+                   !prim.jointPalette.empty()||prim.lightmapUv||!draw->pose.empty()||fallbackTile)return false;
+                rayGrain=draw->cpuAlpha->grainMaterial(model,mat,*draw->inspection);
+                if(!rayGrain)return false;
+            }
+            if(((!posed||(draw&&draw->hostRigidLodLevel>=0))&&(prim.morphTargets||!prim.jointPalette.empty()))||
+               (mat.alpha!=AlphaMode::Opaque&&mat.alpha!=AlphaMode::Mask)||mat.transparent)return false;
             if(prim.indexCount%3)return false;
             if(!prim.indexCount)continue;
             std::optional<CheckedNearestCutout> cutout;
@@ -128,13 +139,21 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             if(indices.size()!=prim.indexCount)return false;
             ModelCpuPosePrimitive deformation;
             if(posed&&!deformation.prepare(model,n,prim,transforms,draw->pose,world))return false;
+            const auto normals=rayGrain?transform.normalMatrix():mat4::identity();
             for(size_t i=0;i<indices.size();i+=3){
                 std::array<float4,3> p{};
                 std::array<float2,3> uv{};
+                std::array<float3,3> nrm{};
                 for(size_t k=0;k<3;++k){
                     const auto idx=indices[i+k];
                     if(idx>=vertices.size()||(cutout&&!cutout->uv(vertices[idx],uv[k]))||
-                       (rayAlpha&&!rayAlpha->vertex(vertices[idx],uv[k])))return false;
+                       (rayAlpha&&!rayAlpha->vertex(vertices[idx],uv[k]))||
+                       (rayGrain&&!rayGrain->vertex(vertices[idx],uv[k])))return false;
+                    if(rayGrain){
+                        const auto n=normals.transformDir(vertices[idx].nrm);
+                        if(!macro::rayGrainFinite(n)||dot(n,n)<=1e-12f)return false;
+                        nrm[k]=normalize(n);
+                    }
                     float3 v;
                     if(packed){if(!packed->position(vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
                     else if(graphMotion){if(!canonicalVertexMotionPosition(motion,vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
@@ -151,6 +170,17 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                     if(draw&&draw->cpuAlpha){
                         GiCpuAlphaTriangle cov;
                         if(rayAlpha){cov.image=rayAlpha->image;cov.uv=uv;cov.baseAlpha=rayAlpha->baseAlpha;cov.cutoff=rayAlpha->cutoff;}
+                        if(rayGrain){
+                            const auto& tri=staged.back().triangle;
+                            if(draw->cpuAlpha->grainTriangles>=GiCpuAlphaVisibility::kMaxGrainTriangles||
+                               !macro::rayGrainChartValid(tri,uv,rayGrain->profile))return false;
+                            const float3 a{p[0].x,p[0].y,p[0].z},b{p[1].x,p[1].y,p[1].z},c{p[2].x,p[2].y,p[2].z};
+                            macro::RayGrainAxes axes;
+                            if(!macro::prepareRayGrainAxes(b-a,c-a,uv,axes))return false;
+                            for(auto n:nrm)if(dot(n,axes.n)<.999f)return false;
+                            cov.image=GiCpuAlphaTriangle::Grain;cov.uv=uv;cov.grain=rayGrain->profile;
+                            ++draw->cpuAlpha->grainTriangles;
+                        }
                         draw->cpuAlpha->coverage.push_back(cov);
                     }
                 }

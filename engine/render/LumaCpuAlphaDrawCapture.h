@@ -19,6 +19,10 @@ public:
     size_t triangleCount()const noexcept{return triangles_.size();}
     size_t alphaBytes()const noexcept{return source_.bytes;}
     size_t inspectionWork()const noexcept{return work_.used();}
+    bool enableMacroVisibility(){
+        if(!current()||capturing_||work_.used()||source_.macroVisibility)return refuse();
+        source_.macroVisibility=true;return true;
+    }
     // Direct diagnostic packets are allowed without wind graph proof.
     // Host keeps models/device alive and freezes submitted state until seal.
     bool appendDraw(const ModelDraw& d){
@@ -48,7 +52,7 @@ public:
                 }
             }
             if(!work_.add(models_.size())||!work_.add(packed_.size())||
-               !work_.add(source_.receipts.size())||!work_.add(source_.images.size()))return refuse();
+               !work_.add(source_.receipts.size())||!work_.add(source_.images.size())||!work_.add(source_.grainReceipts.size()))return refuse();
             bool known=false;
             for(const auto& old:models_)if(old.model==m){if(!old.current())return refuse();known=true;break;}
             if(!known&&models_.size()>=GiGpuBvh::kMaxPagedTriangles)return refuse();
@@ -134,6 +138,7 @@ private:
             (packed_.empty()||(renderer_&&renderer_->checkedPackedWindRigAvailable()))&&
             std::all_of(models_.begin(),models_.end(),[](const auto& m){return m.current();})&&
             std::all_of(source_.receipts.begin(),source_.receipts.end(),[&](const auto& r){return r.current(*dev_);})&&
+            std::all_of(source_.grainReceipts.begin(),source_.grainReceipts.end(),[&](const auto& r){return r.current(*dev_);})&&
             std::all_of(packed_.begin(),packed_.end(),[&](const auto& r){return r.current(*dev_);});
     }
     bool refuse()noexcept{failed_=true;return false;}

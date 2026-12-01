@@ -58,13 +58,77 @@
     "    float rho=radius*2.0f*max(length(gu)*dim.x,length(gv)*dim.y)/oblique;\n" \
     "    return isfinite(rho)?log2(max(1.0f,rho)):32.0f;\n" \
     "}\n" \
+    "// Standalone MACRO3: same seed, jitter, fade and bounded 3x3 ellipsoids\n" \
+    "// as MacroAnalytic.h. Base footprint only; ray cone is not raster derivatives.\n" \
+    "static uint lumaGrainMix(uint x){\n" \
+    "    x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;\n" \
+    "}\n" \
+    "static float lumaGrainRandom(uint seed,int2 cell,uint channel){\n" \
+    "    uint h=lumaGrainMix(seed^lumaGrainMix(uint(cell.x))^\n" \
+    "        lumaGrainMix(uint(cell.y)^0xa942d51bu)^lumaGrainMix(channel));\n" \
+    "    return float(h>>8u)*(1.0f/16777215.0f);\n" \
+    "}\n" \
+    "static float lumaGrainDistance(device const Node* nodes,uint nodeCount,uint triangle,float u,float v,float baseHit,float limit,\n" \
+    "                  float2 cone,float3 e1,float3 e2,float3 direction){\n" \
+    "    if(triangle>=nodes[nodeCount].meta.y)return baseHit;\n" \
+    "    uint at=triangle*12u;\n" \
+    "    if(alphaWord(nodes,nodeCount,at)!=0xfffffffeu)return baseHit;\n" \
+    "    uint profile=alphaWord(nodes,nodeCount,at+7u);\n" \
+    "    uint seed=alphaWord(nodes,nodeCount,profile);\n" \
+    "    float cell=alphaFloat(nodes,nodeCount,profile+1u),lo=alphaFloat(nodes,nodeCount,profile+2u),\n" \
+    "          hi=alphaFloat(nodes,nodeCount,profile+3u),height=alphaFloat(nodes,nodeCount,profile+4u),\n" \
+    "          aspect=alphaFloat(nodes,nodeCount,profile+5u),density=alphaFloat(nodes,nodeCount,profile+6u);\n" \
+    "    float2 a=float2(alphaFloat(nodes,nodeCount,at+1u),alphaFloat(nodes,nodeCount,at+2u)),\n" \
+    "         b=float2(alphaFloat(nodes,nodeCount,at+3u),alphaFloat(nodes,nodeCount,at+4u)),\n" \
+    "         c=float2(alphaFloat(nodes,nodeCount,at+5u),alphaFloat(nodes,nodeCount,at+6u));\n" \
+    "    float2 du=b-a,dv=c-a;\n" \
+    "    float jac=du.x*dv.y-du.y*dv.x;\n" \
+    "    if(abs(jac)<max(length(du)*length(dv),1e-30f)*1e-4f)return baseHit;\n" \
+    "    float3 U=(e1*dv.y-e2*du.y)/jac,V=(e2*du.x-e1*dv.x)/jac;\n" \
+    "    if(abs(dot(U,U)-1.0f)>0.02f||abs(dot(V,V)-1.0f)>0.02f||abs(dot(U,V))>0.02f)return baseHit;\n" \
+    "    U=normalize(U);V=normalize(V-U*dot(U,V));\n" \
+    "    float3 face=cross(e1,e2);float n2=dot(face,face);\n" \
+    "    if(!(n2>1e-20f))return baseHit;\n" \
+    "    float3 N=face/sqrt(n2);\n" \
+    "    if(abs(dot(normalize(cross(U,V)),N))<0.995f)return baseHit;\n" \
+    "    float3 dir=float3(dot(-direction,U),dot(-direction,V),dot(-direction,N));\n" \
+    "    if(!(all(isfinite(dir)))||dir.z<0.6f||abs(dot(dir,dir)-1.0f)>1e-3f)return baseHit;\n" \
+    "    float2 lattice=(a*(1.0f-u-v)+b*u+c*v)/cell;\n" \
+    "    if(!(all(isfinite(lattice)))||max(abs(lattice.x),abs(lattice.y))>=1048576.0f)return baseHit;\n" \
+    "    float t=clamp(baseHit/max(limit,1e-6f),0.0f,1.0f);\n" \
+    "    float radius=cone.x+(cone.y-cone.x)*t;\n" \
+    "    float fp=max(max((2.0f*radius/dir.z)/cell,\n" \
+    "        max(abs(lattice.x),abs(lattice.y))*0.0000002384185791015625f),1e-8f);\n" \
+    "    float fade=smoothstep(2.0f,8.0f,hi/cell/fp),h=height/cell*fade;\n" \
+    "    if(!(h>1e-6f))return baseHit;\n" \
+    "    float maxRay=(baseHit-0.001f)/cell;\n" \
+    "    float2 floored=floor(lattice),frac=lattice-floored;\n" \
+    "    int2 origin=int2(floored);\n" \
+    "    float best=0.0f;\n" \
+    "    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){\n" \
+    "        int2 key=origin+int2(x,y);\n" \
+    "        if(density<1.0f&&lumaGrainRandom(seed,key,0u)>=density)continue;\n" \
+    "        float2 jitter=float2(0.35f)+0.3f*float2(lumaGrainRandom(seed,key,1u),lumaGrainRandom(seed,key,2u));\n" \
+    "        float2 centre=float2(float(x),float(y))+jitter-frac;\n" \
+    "        float ru=0.5f*(lo+(hi-lo)*lumaGrainRandom(seed,key,3u))/cell;\n" \
+    "        float rv=ru*(aspect+(1.0f-aspect)*lumaGrainRandom(seed,key,4u));\n" \
+    "        if(ru<=1e-6f||rv<=1e-6f)continue;\n" \
+    "        float3 radii=float3(ru,rv,h),q=float3(-centre,0.0f)/radii,d=dir/radii;\n" \
+    "        float aa=dot(d,d),bb=dot(q,d),cc=dot(q,q)-1.0f,disc=bb*bb-aa*cc;\n" \
+    "        if(!(disc>=0.0f&&aa>0.0f))continue;\n" \
+    "        float hit=(-bb+sqrt(disc))/aa;\n" \
+    "        if(hit>best&&hit<maxRay)best=hit;\n" \
+    "    }\n" \
+    "    float corrected=baseHit-best*cell;\n" \
+    "    return corrected>0.001f&&corrected<=baseHit?corrected:baseHit;\n" \
+    "}\n" \
     "static bool alphaAccept(device const Node* nodes,uint nodeCount,uint triangle,float u,float v,float hit,float limit,float2 cone,\n" \
     "                      float3 e1,float3 e2,float3 direction) {\n" \
     "    uint4 header=nodes[nodeCount].meta;\n" \
     "    if(triangle>=header.y)return false;\n" \
     "    uint at=triangle*12u;\n" \
     "    uint image=alphaWord(nodes,nodeCount,at);\n" \
-    "    if(image==0xffffffffu)return true;\n" \
+    "    if(image==0xffffffffu||image==0xfffffffeu)return true;\n" \
     "    if(image>=header.z)return false;\n" \
     "    uint desc=header.y*12u+image*4u;\n" \
     "    uint levels=alphaWord(nodes,nodeCount,desc),count=alphaWord(nodes,nodeCount,desc+1u),flags=alphaWord(nodes,nodeCount,desc+2u);\n" \
@@ -115,6 +179,11 @@
     "                    ) {\n" \
     "    Hit hit{limit,float3(0.0),float3(0.0)};\n" \
     "    if(nodeCount==0u)return hit;\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "    const float padding=nodes[nodeCount].lo.x;\n" \
+    "#else\n" \
+    "    const float padding=0.0f;\n" \
+    "#endif\n" \
     "    uint stack[64];\n" \
     "    uint top=1u;\n" \
     "    stack[0]=0u;\n" \
@@ -122,7 +191,7 @@
     "        uint nodeIndex=stack[--top];\n" \
     "        if(nodeIndex>=nodeCount)continue;\n" \
     "        Node node=nodes[nodeIndex];\n" \
-    "        if(!hitsBox(origin,direction,hit.distance,node))continue;\n" \
+    "        if(!hitsBox(origin,direction,hit.distance+padding,node))continue;\n" \
     "        uint count=node.meta.w;\n" \
     "        if(count!=0u) {\n" \
     "            for(uint j=node.meta.z;j<node.meta.z+count;++j) {\n" \
@@ -139,10 +208,12 @@
     "                float v=dot(direction,q)*inv;\n" \
     "                if(v<0.0f||u+v>1.0f)continue;\n" \
     "                float d=dot(e2,q)*inv;\n" \
-    "                if(d>0.001f && d<hit.distance) {\n" \
+    "                if(d>0.001f && d<hit.distance+padding) {\n" \
     "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
     "                    if(!alphaAccept(nodes,nodeCount,j,u,v,d,limit,cone,e1,e2,direction))continue;\n" \
+    "                    if(padding>0.0f)d=lumaGrainDistance(nodes,nodeCount,j,u,v,d,limit,cone,e1,e2,direction);\n" \
     "#endif\n" \
+    "                    if(!(d>0.001f&&d<hit.distance))continue;\n" \
     "                    hit.distance=d;\n" \
     "                    hit.normal=normalize(cross(e1,e2));\n" \
     "                    hit.albedo=t.albedo.xyz;\n" \

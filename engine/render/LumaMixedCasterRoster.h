@@ -38,6 +38,13 @@ public:
            stats_.modelDraws||stats_.triangles||!owners_.empty()||maskedCpuSource_)return rejectOwner();
         alphaEnabled_=true;alphaSource_.device=dev_;return true;
     }
+    bool enableMacroVisibility(){
+        if(!alphaEnabled_||sealed_||capturing_||alphaSource_.macroVisibility||
+           !current(stamp_.scene,stamp_.revision)||stats_.modelDraws||stats_.triangles||!owners_.empty()||maskedCpuSource_)
+            return rejectOwner();
+        alphaSource_.macroVisibility=true;return true;
+    }
+    bool macroVisibilityEnabled()const noexcept{return alphaEnabled_&&alphaSource_.macroVisibility;}
     bool sealed()const noexcept{return sealed_&&!failed_;}
     const gfx::Device& device()const noexcept{return *dev_;}
     size_t limit()const noexcept{return limit_;}
@@ -87,7 +94,8 @@ public:
                    (nearestCutoutReceipts_.empty()||(canopyProofRenderer_&&
                     std::all_of(nearestCutoutReceipts_.begin(),nearestCutoutReceipts_.end(),[&](const auto& source){return source.current(*dev_);})))&&
                    (!alphaEnabled_||(hostCurrent_&&alphaCoverage_.size()==cpu_.size()&&
-                    std::all_of(alphaSource_.receipts.begin(),alphaSource_.receipts.end(),[&](const auto& source){return source.current(*dev_);})))&&
+                    std::all_of(alphaSource_.receipts.begin(),alphaSource_.receipts.end(),[&](const auto& source){return source.current(*dev_);})&&
+                    std::all_of(alphaSource_.grainReceipts.begin(),alphaSource_.grainReceipts.end(),[&](const auto& source){return source.current(*dev_);})))&&
                    (!hostCurrent_||hostCurrent_());}
         catch(...){return false;}
     }
@@ -247,7 +255,7 @@ public:
                 const auto* cutoutDevice=canopyAvailable?dev_:nullptr;
                 detail::CheckedAlphaDrawSidecars alphaNext;
                 if(alphaEnabled_){
-                    if(!inspection_.add(alphaSource_.receipts.size())||!inspection_.add(alphaSource_.images.size()))return refuse();
+                    if(!inspection_.add(alphaSource_.receipts.size())||!inspection_.add(alphaSource_.images.size())||!inspection_.add(alphaSource_.grainReceipts.size()))return refuse();
                     alphaNext=alphaSource_;
                     if(!detail::appendLumaModelDrawCastersImpl(d,modelLodEnabled_,visibilityMask_,next,remaining,
                        true,canopyAvailable,packedDevice,&packedWindReceipts_,nullptr,nullptr,&inspection_,&alphaNext)||

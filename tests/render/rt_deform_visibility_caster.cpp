@@ -755,7 +755,110 @@ static void testCaveCheckedOwnerRetention(){
     AIVERSE_TEST_CHECK(translation.x==-16.f&&translation.y==32.f&&translation.z==-48.f);
 }
 
+static void testStandaloneMacroVisibility(){
+    using namespace aiverse::render::macro;
+    // Large authored triangles for a calibrated chart. The grain itself
+    // remains analytic: no tessellation, extra raster mesh or grain entity.
+    const auto plane=[](float z)->GiGpuBvhTri{return {{0,0,z,0},{1,0,z,0},{0,1,z,0},{}};};
+    GiCpuAlphaTriangle grain;grain.image=GiCpuAlphaTriangle::Grain;
+    grain.uv={float2{0,0},float2{1,0},float2{0,1}};
+    MaterialProfile profile;profile.mode=MaterialMode::Granular;
+    profile.maxDisplacementMetres=.04f;profile.grain={71,.1f,.08f,.08f,.04f,1.f};
+    profile.density=1.f;grain.grain=rayGrainProfile(profile);
+    const auto seed=appearanceSeed(profile.grain.seed,0);
+    const float x=(.35f+.3f*analyticRandom(seed,0,0,1))*.1f;
+    const float y=(.35f+.3f*analyticRandom(seed,0,0,2))*.1f;
+    const float3 eye{x,y,1},toward{0,0,-1};
+    const auto snapshot=GiCpuAlphaVisibility::build({plane(0)},{grain},{});
+    AIVERSE_TEST_CHECK(snapshot&&snapshot->grainTriangleCount()==1&&
+        std::abs(snapshot->maxGrainRayPadding()-.08f)<1e-6f);
+    // Base plane outside the ray segment; the positive ellipsoid must
+    // still be visited through the bounded extra interval.
+    const auto hit=snapshot->trace(eye,toward,.98f,0);
+    AIVERSE_TEST_CHECK(hit&&std::abs(hit->distance-.96f)<1e-5f);
+    const auto faded=snapshot->traceWithCone(eye,toward,.98f,0,{.1f,.1f});
+    AIVERSE_TEST_CHECK(faded&&faded->distance==.98f);
+    AIVERSE_TEST_CHECK(snapshot->trace({x,y,-1},{0,0,1},2,0)->distance==1.f);
+    AIVERSE_TEST_CHECK(!snapshot->trace(eye,{0,0,-2},2,0));
+    // Another opaque hit lies in front of base, but behind the grain.
+    // Force multiple BVH leaves to cover both traversal order and padding.
+    std::vector<GiGpuBvhTri> tris{plane(.03f),plane(0),plane(-2),plane(-3),plane(-4),plane(-5)};
+    std::vector<GiCpuAlphaTriangle> coverage(tris.size());coverage[1]=grain;
+    auto mixed=GiCpuAlphaVisibility::build(tris,coverage,{});
+    AIVERSE_TEST_CHECK(mixed&&std::abs(mixed->trace(eye,toward,2,0)->distance-.96f)<1e-5f);
+    auto wrong=grain;wrong.uv[1].x=2;
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(0)},{wrong},{}));
+    wrong=grain;wrong.grain.grain.maxHeight=.09f;
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(0)},{wrong},{}));
+    auto packet=LumaGpuAlphaPacket::build(*snapshot);
+    AIVERSE_TEST_CHECK(packet&&packet->payloadWord(0)==GiCpuAlphaTriangle::Grain);
+    const auto desc=packet->payloadWord(7);
+    AIVERSE_TEST_CHECK(desc==12u&&packet->payloadWord(desc)==seed&&
+                       packet->payloadWord(desc+1)==std::bit_cast<uint32_t>(.1f));
+    const std::array<GiGpuBvhTri,1> prefix{plane(0)};
+    const std::array<GiCpuAlphaTriangle,1> cov{grain};
+    AIVERSE_TEST_CHECK(!LumaGpuAlphaPacket::buildFixed(cov,{},3));
+    auto fixed=LumaGpuAlphaPacket::buildFixed(cov,{},3,prefix);
+    AIVERSE_TEST_CHECK(fixed&&fixed->matchesPrefix(prefix)&&fixed->nodes()[0].lo.x>.079f);
+    AIVERSE_TEST_CHECK(fixed->nodes()[1].meta[0]==GiCpuAlphaTriangle::Grain&&
+        fixed->nodes()[4].meta[0]==GiCpuAlphaTriangle::Opaque&&
+        fixed->nodes()[7].meta[0]==GiCpuAlphaTriangle::Opaque);
+    auto changed=prefix;changed[0].a.z=.01f;
+    AIVERSE_TEST_CHECK(!fixed->matchesPrefix(changed));
+    for(bool vulkan:{false,true}){
+        VisibilityDevice dev;dev.info_.backend=vulkan?gfx::Backend::Vulkan:gfx::Backend::Metal;
+        dev.computeEnabled=true;
+        LumaWeaveScreenMetal producer;AIVERSE_TEST_CHECK(producer.initialize(dev));
+        AIVERSE_TEST_CHECK(producer.setAlphaGeometry(*snapshot,11,42)&&producer.alphaGeometryActive()&&
+                           producer.geometryCurrentForScene(42));
+        ++dev.serial;AIVERSE_TEST_CHECK(!producer.geometryCurrentForScene(42)&&producer.shutdown());
+        AIVERSE_TEST_CHECK(dev.buffers.empty());
+    }
+
+    // Actual ModelDraw source adapter: retain the selected base geometry
+    // and normal texture binding; never infer a height image from its name.
+    VisibilityDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
+    Model model;model.vertices.resize(3);model.indices={0,1,2};
+    for(size_t i=0;i<3;++i){
+        model.vertices[i].uv=grain.uv[i];
+        model.vertices[i].pos={grain.uv[i].x,grain.uv[i].y,0};
+        model.vertices[i].nrm={0,0,1};
+    }
+    model.nodes.resize(1);model.nodes[0].mesh=0;model.order={0};model.bindWorld={mat4::identity()};
+    model.meshes.resize(1);Primitive p;p.indexCount=p.vertexCount=3;model.meshes[0].primitives.push_back(p);
+    model.materials.resize(1);auto& material=model.materials[0];material.macro=profile;material.normalTex=0;
+    model.images.resize(1);auto& normal=model.images[0];normal.width=normal.height=1;
+    normal.nearest=true;normal.rgba={128,128,255,255};
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,normal));
+    gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=3*sizeof(ModelVertex);bd.data=model.vertices.data();
+    model.vb=dev.createBuffer(bd);
+    bd.type=gfx::BufferType::Index;bd.size=3*sizeof(uint32_t);bd.data=model.indices.data();model.ib=dev.createBuffer(bd);
+    ModelDraw draw;draw.model=&model;
+    LumaCpuAlphaDrawCapture disabled(dev,false,1,4);
+    AIVERSE_TEST_CHECK(!disabled.appendDraw(draw));
+    LumaCpuAlphaDrawCapture admitted(dev,false,1,4);
+    AIVERSE_TEST_CHECK(admitted.enableMacroVisibility()&&admitted.appendDraw(draw));
+    const auto retained=admitted.seal([]{return true;});
+    AIVERSE_TEST_CHECK(retained&&retained->grainTriangleCount()==1&&
+        std::abs(retained->trace(eye,toward,.98f,0)->distance-.96f)<1e-5f);
+    LumaMixedCasterRoster roster(dev,{},42,9,1,false,4);
+    AIVERSE_TEST_CHECK(roster.enableAlphaVisibility()&&roster.enableMacroVisibility()&&roster.setHostCurrent([]{return true;}));
+    AIVERSE_TEST_CHECK(roster.appendDraw(draw)&&roster.seal(true)&&roster.macroVisibilityEnabled()&&
+                       !roster.cpu().complete&&roster.cpu().triangles.empty());
+    model.markMaterialChanged();
+    AIVERSE_TEST_CHECK(!roster.hostOwnersCurrent());
+    auto scaled=draw;scaled.world=mat4::scale({2,1,1});
+    LumaCpuAlphaDrawCapture unmetric(dev,false,1,4);
+    AIVERSE_TEST_CHECK(unmetric.enableMacroVisibility()&&!unmetric.appendDraw(scaled));
+    material.macroDerivedHeightTex=0;
+    LumaCpuAlphaDrawCapture composite(dev,false,1,4);
+    AIVERSE_TEST_CHECK(composite.enableMacroVisibility()&&!composite.appendDraw(draw));
+    releaseModel(dev,model);
+    AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
+}
+
 int main(){
+    testStandaloneMacroVisibility();
     testCaveCheckedOwnerRetention();
     testHorizonAndArborCasterSources();
     testGpuAlphaPacketPublication(false);

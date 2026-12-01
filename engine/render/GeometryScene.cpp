@@ -2002,7 +2002,31 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
         // selection. Only the complete GPU route may carry GPU packets.
         bool ok=false;
         try{
-            if(d.model&&(!lumaMixedCapture_||lumaMixedCapture_->roster.inspectRigidOwnerModel(*d.model))){
+            // A real retained base ModelDraw with analytical materials
+            // may use the checked ray-grain source. Do not silently flatten
+            // MACRO on portable aliases or GPU-only STRATA frontiers.
+            const bool grainDraw=lumaMixedCapture_&&lumaMixedCapture_->roster.macroVisibilityEnabled()&&
+                d.model==i.model&&!d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&
+                d.gpuShadowPrimitives.empty()&&std::any_of(d.model->materials.begin(),d.model->materials.end(),
+                    [](const auto& m){return m.castShadow&&(macro::analyticSurfaceEnabled(m.macro)||
+                        macro::heightReliefProfileEnabled(m.macro));});
+            if(grainDraw){
+                auto& roster=lumaMixedCapture_->roster;
+                const auto before=roster.remainingTriangles();
+                ok=roster.appendDraw(d);
+                if(ok){
+                    const auto consumed=before-roster.remainingTriangles();
+                    // Pending GPU frontiers and staged opaque CPU triangles
+                    // were budgeted against this local residual. A new
+                    // retained draw cannot overbook it; fail the full view.
+                    size_t reserved=lumaCasterCapture_->size();
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+                    for(const auto& pending:lumaMixedCapture_->pending)reserved+=pending.reserve;
+#endif
+                    if(consumed>lumaCasterLimit_||reserved>lumaCasterLimit_-consumed)ok=false;
+                    else lumaCasterLimit_-=consumed;
+                }
+            }else if(d.model&&(!lumaMixedCapture_||lumaMixedCapture_->roster.inspectRigidOwnerModel(*d.model))){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
                 if(gpuStrataPrepared)ok=lumaMixedCapture_!=nullptr; // queued above
                 else if(strataAlias){
