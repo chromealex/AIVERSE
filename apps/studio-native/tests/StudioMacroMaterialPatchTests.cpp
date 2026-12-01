@@ -44,7 +44,10 @@ int main(){
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(fibre,profile,&error)&&profile.grain.layoutVersion==5&&profile.appearance.pattern==AppearancePattern::FibresU);
     const auto fibreV=edit(fibre,R"({"grain.layoutVersion":6,"appearance.pattern":"fibresV"})");
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(fibreV,profile,&error)&&profile.grain.layoutVersion==6&&profile.appearance.pattern==AppearancePattern::FibresV);
-    rejects(fibre,R"({"grain.layoutVersion":7})");
+    const auto pore=edit(packed,R"({"grain.layoutVersion":7})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(pore,profile,&error)&&profile.grain.layoutVersion==7);
+    rejects(fibre,R"({"grain.layoutVersion":8})");
+    rejects(pore,R"({"grain.maxDiameter":0.001})");
     rejects(fibre,R"({"appearance.pattern":"unknown"})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");

@@ -52,7 +52,7 @@ bool configureReliefPatch(const MaterialProfile& profile,const NormalHeightTile&
     next.profile.cellMetres=pitch;
     next.profile.minDiameter=next.profile.maxDiameter=pitch;
     next.profile.maxHeight=0;next.profile.minAspect=1;
-    if(fibreLayout(next.profile.layoutVersion))next.profile.layoutVersion=1; // continuous height cells are not fibres
+    if(fibreLayout(next.profile.layoutVersion)||poreLayout(next.profile.layoutVersion))next.profile.layoutVersion=1; // height cells are not discrete solids
     next.maxSurfaceDisplacementMetres=profile.maxDisplacementMetres;
     if(!validatePatch(next))return false;
     patch=next;return true;
@@ -77,7 +77,7 @@ float3 surfaceToWorld(const Patch& p,float3 local) {
 }
 
 bool configureGranularPatch(const MaterialProfile& profile,Patch& patch) {
-    if(profile.mode!=MaterialMode::Granular||!validMaterialProfile(profile))return false;
+    if(profile.mode!=MaterialMode::Granular||!validMaterialProfile(profile)||poreLayout(profile.grain.layoutVersion))return false;
     Patch next=patch;next.profile=profile.grain;
     next.maxSurfaceDisplacementMetres=profile.maxDisplacementMetres;
     if(!validatePatch(next))return false;

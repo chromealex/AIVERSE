@@ -45,6 +45,8 @@ inline bool microShadowGrainEntry(float3 q,float3 d,float limit,uint32_t seed,
         }
         if(lo>=hi)return false;
     }
+    bool inner=false;
+    if(poreLayout(layout)&&!poreSolidInterval(q,d,lo,hi,false,inner))return false;
     entry=lo;if(chord)*chord=(hi-lo)*std::sqrt(a);return true;
 }
 
@@ -110,7 +112,8 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
         const auto& site=geometry.site;
         const float ru=geometry.radius,rv=geometry.minorRadius;
         if(ru<=1e-6f||rv<=1e-6f)continue;
-        const float grainFade=analyticGrainVisibility(rv,fp,s.toward.z);
+        const float visibleRadius=grainVisibilityRadius(p.grain.layoutVersion,rv);
+        const float grainFade=analyticGrainVisibility(visibleRadius,fp,s.toward.z);
         if(grainFade<=0.f)continue;
         float z=0.f;
         if(composite&&substrateFade>0.f&&
@@ -126,7 +129,7 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
         const float3 d={(light.x*axis.x+light.y*axis.y)/ru,(-light.x*axis.y+light.y*axis.x)/rv,light.z/h};
         float entry=0.f,chord=0.f;
         if(microShadowGrainEntry(q,d,limit,seed,x,y,p.grain.layoutVersion,entry,&chord)){
-            const float weight=grainFade*analyticGrainEdgeWeight(chord,rv,fp)*
+            const float weight=grainFade*analyticGrainEdgeWeight(chord,visibleRadius,fp)*
                 (1.f-analyticSmooth(2.5f,microShadowRangeCells,entry));
             occlusion=std::max(occlusion,weight);
         }

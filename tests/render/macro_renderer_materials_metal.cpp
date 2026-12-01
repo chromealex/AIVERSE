@@ -718,6 +718,56 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         "anchored U/V differ with identical substrate");
     compareLocal(fibreComposite,runFibre(fibresU3,true,"fibre_u_anchored_local"),"fibre anchored local",true);
     equalCapture(fibreComposite,runFibre(fibresU3,false,"fibre_u_anchored_repeat"),"fibre anchored repeat");
+    // Analytic cavity on the same source chart: target the actual stable
+    // material-space cell centre to inspect the bore and its raised rim.
+    auto pores=macro3;auto& poreProfile=pores[0].macro;
+    poreProfile.grain.layoutVersion=7;poreProfile.grain.minAspect=.85f;
+    poreProfile.grain.minDiameter=poreProfile.grain.maxDiameter=.9f*poreProfile.grain.cellMetres;
+    poreProfile.grain.maxHeight=.00025f;poreProfile.grain.microShadowStrength=0.f;poreProfile.density=1.f;
+    auto poresStandalone=pores;poresStandalone[0].macroDerivedHeightTex=-1;
+    const auto poreSeed=macro::appearanceSeed(poreProfile.grain.seed,0);
+    const float poreCell=poreProfile.grain.cellMetres;
+    const int32_t pu=int32_t(std::floor((cx+chartMetres*.5f)/poreCell));
+    const int32_t pv=int32_t(std::floor((cy+chartMetres*.5f)/poreCell));
+    const auto poreSite=macro::analyticMaterialGrain(poreProfile.grain,poreSeed,pu,pv).site;
+    const auto poreCamera=cameraAt((float(pu)+poreSite.jitter.x)*poreCell-chartMetres*.5f,
+        (float(pv)+poreSite.jitter.y)*poreCell-chartMetres*.5f,.0012f);
+    const auto runPore=[&](const std::vector<Material>& mats,bool local,const char* label){
+        return captureView(dev,renderer,prisma,*model,&mats,poreCamera,96,96,17,local,local?4:0,label,folder);
+    };
+    const auto poreBase=runPore(off,false,"pore_floor_base");
+    const auto poreNative=runPore(poresStandalone,false,"pore_standalone");
+    require(poreNative.detailDraws[3]&&changedHdr(poreBase,poreNative)>32,"actual pore analytic draw");
+    nearerDepth(poreBase,poreNative,"pore raised rim");
+    for(int y=46;y<50;++y)for(int x=46;x<50;++x){
+        const size_t pixel=size_t(y)*96+x;
+        const float a=poreBase.depthAt(pixel),b=poreNative.depthAt(pixel);
+        require(b>=std::nextafter(a,0.f)&&b<=std::nextafter(a,1.f),"central cavity reveals the original floor");
+    }
+    equalCapture(poreNative,runPore(poresStandalone,false,"pore_repeat"),"pore deterministic repeat");
+    compareLocal(poreNative,runPore(poresStandalone,true,"pore_standalone_local"),"pore local replay",true);
+    require(macro::residentHeightReliefTexture(dev,*model,pores[0])==macro::residentHeightReliefTexture(dev,*model,macro3[0]),
+        "pore layout retains resident substrate");
+    const auto poreSubstrate=runPore(normal2,false,"pore_substrate");
+    const auto poreComposite=runPore(pores,false,"pore_anchored");
+    require(poreComposite.detailDraws[3]&&poreComposite.depth!=poreSubstrate.depth,"actual anchored pore geometry");
+    compareLocal(poreComposite,runPore(pores,true,"pore_anchored_local"),"pore anchored replay",true);
+    equalCapture(poreComposite,runPore(pores,false,"pore_anchored_repeat"),"pore anchored repeat");
+
+    // Snow preset is an actual existing granular geometry route. Optics
+    // remain authored here: pale base colour is a fixture choice, not
+    // a hidden effect of the MACRO preset.
+    auto snow=macro3;
+    snow[0].macro=macro::microstructurePreset(macro::MicrostructurePreset::Snow);
+    snow[0].macro.tileMetresU=snow[0].macro.tileMetresV=chartMetres;
+    snow[0].macroDerivedHeightTex=-1;snow[0].baseColor={.82f,.86f,.91f,1.f};
+    auto snowBaseMaterials=snow;snowBaseMaterials[0].macro={};
+    const auto snowBase=runPore(snowBaseMaterials,false,"snow_aggregate_base");
+    const auto snowNative=runPore(snow,false,"snow_aggregate_native");
+    require(snowNative.detailDraws[3],"actual loose snow aggregate route");
+    nearerDepth(snowBase,snowNative,"snow aggregate");
+    equalCapture(snowNative,runPore(snow,false,"snow_aggregate_repeat"),"snow aggregate deterministic repeat");
+
     // Test a raking directional light independently of shadow maps.
     const auto savedLighting=renderer.lighting;
     renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
@@ -1856,6 +1906,12 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto fibreAliasLocal=captureView(dev,renderer,prisma,*alias,&fibresU3,fibreCamera,96,96,17,true,4,
             fine?"fibre_leaves_local":"fibre_parent_local",folder);
         compareLocal(fibreAlias,fibreAliasLocal,"fibre STRATA local",true);
+        const auto poreAlias=captureView(dev,renderer,prisma,*alias,&pores,poreCamera,96,96,17,false,0,
+            fine?"pore_leaves":"pore_parent",folder);
+        equalCapture(poreComposite,poreAlias,"pore native frontier parity");
+        const auto poreAliasLocal=captureView(dev,renderer,prisma,*alias,&pores,poreCamera,96,96,17,true,4,
+            fine?"pore_leaves_local":"pore_parent_local",folder);
+        compareLocal(poreAlias,poreAliasLocal,"pore STRATA local",true);
         renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
         renderer.lighting.sunIntensity=1.1f;
         const auto microAlias=captureView(dev,renderer,prisma,*alias,&micro,cam,96,96,17,false,0,
@@ -1892,6 +1948,8 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     std::puts("[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS packed grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS analytical fibre U V standalone anchored local and STRATA parity");
+    std::puts("[macro-materials] PASS analytical pore rim floor standalone anchored local and STRATA parity");
+    std::puts("[macro-materials] PASS snow granular aggregate native depth and deterministic repeat");
     std::puts("[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");

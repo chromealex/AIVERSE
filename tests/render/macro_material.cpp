@@ -348,7 +348,7 @@ int main(){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"microShadowStrength":)")+bad+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,shaded)&&shaded.grain.microShadowStrength==.65f);
     }
-    for(const char* invalid:{"0","7","1.5","\"2\""}){
+    for(const char* invalid:{"0","8","1.5","\"2\""}){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":)")+invalid+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,layout)&&layout.grain.layoutVersion==3);
     }
@@ -367,13 +367,13 @@ int main(){
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"strength":1.1}})"),-1,appearance));
 
     // Presets expand to existing geometry/appearance routes, never PBR optics.
-    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Rust);++i){
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Ice);++i){
         auto kind=static_cast<MicrostructurePreset>(i);
         auto preset=microstructurePreset(kind);
         assert(validMaterialProfile(preset));
         MicrostructurePreset parsed{};
         assert(parseMicrostructurePreset(microstructurePresetName(kind),parsed)&&parsed==kind);
-        if(kind==MicrostructurePreset::Sand||kind==MicrostructurePreset::Concrete||kind==MicrostructurePreset::Rust||kind==MicrostructurePreset::Wood)
+        if(preset.mode==MaterialMode::Granular)
             assert(analyticSurfaceEnabled(preset));
     }
     MaterialProfile wood,metal,glass,sand,legacy;
@@ -405,6 +405,34 @@ int main(){
     const double ppm=3./fibre.grain.maxDiameter;
     assert(!(projectedDetailMask(colourless,ppm,64,64)&screenDetailGrains));
     assert(projectedDetailMask(colourless,4./grainMaximumTransverseMetres(fibre.grain),64,64)&screenDetailGrains);
+
+    MaterialProfile pore,snow,packedSnow,frost,ice;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"porousStone","tileMetres":[1,1]})"),-1,pore));
+    assert(pore.grain.layoutVersion==7&&poreLayout(pore.grain.layoutVersion)&&analyticSurfaceEnabled(pore));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"porousConcrete","tileMetres":[1,1]})"),-1,pore)&&pore.grain.layoutVersion==7);
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"leather","tileMetres":[1,1]})"),-1,pore)&&pore.grain.layoutVersion==7);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"preset":"leather","tileMetres":[1,1],"grain":{"maxDiameter":0.001}})"),-1,pore));
+    assert(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"porousStone","tileMetres":[1,1]})"),pore));
+    const auto rimWidth=grainMaximumTransverseMetres(pore.grain);
+    assert(near(rimWidth,pore.grain.maxDiameter*poreRimWidthRatio));
+    assert(!(projectedDetailMask(pore,3./pore.grain.maxDiameter,64,64)&screenDetailGrains));
+    assert(projectedDetailMask(pore,4./rimWidth,64,64)&screenDetailGrains);
+    Patch porePatch;porePatch.surfaceId=12;porePatch.sideCells=8;porePatch.profile=pore.grain;
+    assert(validatePatch(porePatch));
+    Grain solidProxy;
+    assert(!sampleGrain(porePatch,0,0,solidProxy));
+    ViewConfig poreView;poreView.frustumCull=false;
+    ViewPlan porePlan;
+    assert(planView(porePatch,poreView,porePlan)&&porePlan.aggregateGrains==64&&porePlan.explicitGrains==0);
+    assert(!configureGranularPatch(pore,porePatch));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snow","tileMetres":[1,1]})"),-1,snow));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"packedSnow","tileMetres":[1,1]})"),-1,packedSnow));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"frost","tileMetres":[1,1]})"),-1,frost));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"ice"})"),-1,ice));
+    assert(analyticSurfaceEnabled(snow)&&analyticSurfaceEnabled(frost)&&snow.grain.cellMetres>frost.grain.cellMetres);
+    assert(snow.appearance.chroma==0.f&&snow.grain.microShadowStrength<sand.grain.microShadowStrength);
+    assert(packedSnow.mode==MaterialMode::Normal&&packedSnow.maxDetail==2&&!analyticSurfaceEnabled(packedSnow));
+    assert(ice.mode==MaterialMode::Off);
 
     // Derived RG16 chart: zero is exactly representable and all physical
     // values round trip within half a quantization step.

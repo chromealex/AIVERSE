@@ -1902,3 +1902,17 @@ Stage 20B: bounded analytic fibre segments in existing MACRO3 geometry. Grain la
 ```
 
 In layouts 5/6, diameter fields mean **long-axis length**, not fibre width. Actual transverse width is length times the sampled aspect ratio. U/V are canonical authored metric chart directions. Switch both geometry layout and appearance pattern independently as needed. Continuous normal-derived substrate is retained with a compatible resident chart; legacy layouts 1–4 retain their original meaning. Existing source coverage and positive-ray depth bound remain; no new silhouettes outside the source triangle. No authored yarn crossings, bent or multi-cell fibres, directional BRDF, or new physics.
+
+### Stage 20C — porous microstructure and snow foundations
+
+Stage 20C: analytic porous rims in existing MACRO3 positive-depth geometry. Grain layoutVersion=7 subtracts a central elliptical cylinder (normalized radius .45) from the bounded upper ellipsoid. Exact ray interval subtraction selects the nearest solid piece for the primary ray and first solid piece for secondary light rays; inward wall normals are geometric, cavity floor remains original base or compatible substrate. This is negative relief relative to the raised rim, NOT depth behind the original mesh, holes through objects, free-form crack networks or arbitrary signed depth. Own-cell microshadow exclusion remains for surface hits; cavity floor can see rim occlusion, but full self-shadowing and multi-bounce cavity optics are not certified. Shape remains cell-contained with bounded height, existing 64/32 primary/secondary candidates, rim-width footprint/admission filtering and existing 48/112-byte GPU ABI. Explicit point/surfel reference cannot model cavities and falls back to aggregate instead of emitting a false solid. Added porousStone, porousConcrete, leather and snow, packedSnow, frost, ice presets; loose snow and frost are distinct granular proxy profiles, packed snow uses normal-derived relief, smooth ice defaults Off so PBR owns optics. Snow presets do not override base colour, roughness, transmission or scattering. Hexagonal plates/columns, six-arm dendrites, snowflake instances and snow optics are next stages, not delivered here. Studio shape layout 7 exposed. CPU interval/shape/normal/filter/ABI/parser and Studio tests plus native pore floor/rim, repeat, standalone/anchored, local, STRATA and loose snow aggregate fixtures authored. Full native compilation, shader compiler, physical GPU, Studio and catalog NOT RUN.
+
+```json
+{"version":1,"preset":"porousStone","tileMetres":[0.30,0.30]}
+```
+
+```json
+{"version":1,"preset":"snow","tileMetres":[0.12,0.12]}
+```
+
+The new presets are optional authoring defaults; all metric values are illustrative starting points. Their optics remain in the existing PBR material. Snow/frost are not a new physics system, nor a renderer for airborne particles. The future crystal morphology should use the same deterministic, metric shape contract for surface crystals and, through a shared bounded evaluation interface, independent SpectraFX snowflake particles. Keep state/accumulation, melt and transport in genre-independent world/nature/terrain systems, not in presentation MACRO. Do not equate faceted aggregate proxies with sixfold crystalline morphology. Existing modes, presets and layout 1–6 retain their meanings.

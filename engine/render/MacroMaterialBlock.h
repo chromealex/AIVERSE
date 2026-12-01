@@ -19,6 +19,7 @@ struct GrainProfile {
     // 4 uses size-biased, cell-contained rotated faceted grains.
     // 5/6 are cell-contained, rounded fibre segments aligned with U/V;
     // diameter is their long axis and minAspect sets transverse width.
+    // 7: cell-contained porous rim, upper ellipsoid minus a central cavity.
     uint8_t layoutVersion = 1;
     // Optional short-range directional visibility, not baked AO or albedo.
     float microShadowStrength = 0.f;
@@ -27,6 +28,9 @@ struct GrainProfile {
 
 constexpr bool fibreLayout(uint8_t layout) noexcept {return layout==5||layout==6;}
 constexpr bool facetedLayout(uint8_t layout) noexcept {return layout==3||layout==4;}
+constexpr bool poreLayout(uint8_t layout) noexcept {return layout==7;}
+constexpr float poreRadiusRatio=.45f; // normalized elliptical bore
+constexpr float poreRimWidthRatio=(1.f-poreRadiusRatio)*.5f;
 constexpr float fibreAspectUpper(float minimum) noexcept {
     return 2.f*minimum<.25f?2.f*minimum:.25f;
 }
@@ -34,10 +38,10 @@ constexpr float grainAspectUpper(const GrainProfile& p) noexcept {
     return fibreLayout(p.layoutVersion)?fibreAspectUpper(p.minAspect):1.f;
 }
 constexpr float grainMaximumTransverseMetres(const GrainProfile& p) noexcept {
-    return p.maxDiameter*grainAspectUpper(p);
+    return p.maxDiameter*grainAspectUpper(p)*(poreLayout(p.layoutVersion)?poreRimWidthRatio:1.f);
 }
 inline bool validGrainLayoutShape(const GrainProfile& p) noexcept {
-    return p.layoutVersion>=1&&p.layoutVersion<=6&&
+    return p.layoutVersion>=1&&p.layoutVersion<=7&&
         (p.layoutVersion<4||p.maxDiameter<=p.cellMetres)&&
         (!fibreLayout(p.layoutVersion)||(p.minAspect>=.02f&&p.minAspect<=.25f));
 }
@@ -128,7 +132,7 @@ struct MaterialProfile {
 // Authoring defaults, not automatic classification or measured material
 // constants. Preserve the existing geometry and PBR owners; presets only
 // choose a MACRO route and metric detail parameters. All are editable.
-enum class MicrostructurePreset : uint8_t { Sand,Stone,Wood,BrushedMetal,PolishedMetal,Glass,Concrete,Fabric,Rust };
+enum class MicrostructurePreset : uint8_t { Sand,Stone,Wood,BrushedMetal,PolishedMetal,Glass,Concrete,Fabric,Rust,PorousStone,PorousConcrete,Leather,Snow,PackedSnow,Frost,Ice };
 constexpr std::string_view microstructurePresetName(MicrostructurePreset p) noexcept {
     switch(p){
         case MicrostructurePreset::Sand:return "sand";
@@ -140,11 +144,18 @@ constexpr std::string_view microstructurePresetName(MicrostructurePreset p) noex
         case MicrostructurePreset::Concrete:return "concrete";
         case MicrostructurePreset::Fabric:return "fabric";
         case MicrostructurePreset::Rust:return "rust";
+        case MicrostructurePreset::PorousStone:return "porousStone";
+        case MicrostructurePreset::PorousConcrete:return "porousConcrete";
+        case MicrostructurePreset::Leather:return "leather";
+        case MicrostructurePreset::Snow:return "snow";
+        case MicrostructurePreset::PackedSnow:return "packedSnow";
+        case MicrostructurePreset::Frost:return "frost";
+        case MicrostructurePreset::Ice:return "ice";
     }
     return "invalid";
 }
 constexpr bool parseMicrostructurePreset(std::string_view name,MicrostructurePreset& out) noexcept {
-    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Rust);++i){
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Ice);++i){
         const auto p=static_cast<MicrostructurePreset>(i);
         if(microstructurePresetName(p)==name){out=p;return true;}
     }
@@ -172,6 +183,7 @@ inline MaterialProfile microstructurePreset(MicrostructurePreset preset) noexcep
             a.pattern=AppearancePattern::BrushedU;a.strength=.14f;a.chroma=0.f;a.firstScaleMetres=.00008f;break;
         case MicrostructurePreset::PolishedMetal:
         case MicrostructurePreset::Glass:
+        case MicrostructurePreset::Ice:
             // No invented relief on a smooth or transmitting surface.
             // Base PBR owns roughness/metalness/refraction/transmission.
             break;
@@ -189,6 +201,37 @@ inline MaterialProfile microstructurePreset(MicrostructurePreset preset) noexcep
             g.cellMetres=.00064f;g.minDiameter=.00018f;g.maxDiameter=.00059f;g.maxHeight=.00027f;
             g.minAspect=.42f;g.layoutVersion=3;p.density=.67f;
             a.strength=.72f;a.chroma=.42f;a.firstScaleMetres=.002f;break;
+        case MicrostructurePreset::PorousStone:
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0012f;
+            g.cellMetres=.002f;g.minDiameter=.001f;g.maxDiameter=.0019f;g.maxHeight=.00065f;
+            g.minAspect=.65f;g.layoutVersion=7;g.microShadowStrength=.5f;p.density=.88f;
+            a.strength=.4f;a.chroma=.13f;a.firstScaleMetres=.003f;a.grainMix=.25f;break;
+        case MicrostructurePreset::PorousConcrete:
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0008f;
+            g.cellMetres=.0012f;g.minDiameter=.00065f;g.maxDiameter=.00115f;g.maxHeight=.00033f;
+            g.minAspect=.75f;g.layoutVersion=7;g.microShadowStrength=.5f;p.density=.75f;
+            a.strength=.3f;a.chroma=.08f;a.firstScaleMetres=.0016f;a.grainMix=.25f;break;
+        case MicrostructurePreset::Leather:
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0002f;
+            g.cellMetres=.00038f;g.minDiameter=.0002f;g.maxDiameter=.00036f;g.maxHeight=.00009f;
+            g.minAspect=.7f;g.layoutVersion=7;g.microShadowStrength=.25f;p.density=.82f;
+            a.strength=.23f;a.chroma=.08f;a.firstScaleMetres=.0007f;a.grainMix=.2f;break;
+        case MicrostructurePreset::Snow:
+            // Loose ice-grain aggregate proxy, not resolved dendrites
+            // or multiple scattering. The author still owns snow PBR/SSS.
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0008f;
+            g.cellMetres=.00065f;g.minDiameter=.00018f;g.maxDiameter=.00061f;g.maxHeight=.00025f;
+            g.minAspect=.45f;g.layoutVersion=4;g.microShadowStrength=.18f;p.density=.82f;
+            a.strength=.17f;a.chroma=0.f;a.firstScaleMetres=.0012f;a.grainTint=.3f;break;
+        case MicrostructurePreset::PackedSnow:
+            p.mode=MaterialMode::Normal;p.maxDetail=2;p.maxDisplacementMetres=.0003f;
+            a.strength=.10f;a.chroma=0.f;a.firstScaleMetres=.0006f;break;
+        case MicrostructurePreset::Frost:
+            // Shallow crystal aggregate proxy until hexagonal crystal route.
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.00018f;
+            g.cellMetres=.00024f;g.minDiameter=.00008f;g.maxDiameter=.00022f;g.maxHeight=.000075f;
+            g.minAspect=.55f;g.layoutVersion=3;g.microShadowStrength=.12f;p.density=.65f;
+            a.strength=.10f;a.chroma=0.f;a.firstScaleMetres=.00035f;break;
     }
     return p;
 }

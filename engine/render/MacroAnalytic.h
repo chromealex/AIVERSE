@@ -217,6 +217,50 @@ inline bool intersectFacetedUnitSphere(float3 q,float3 d,uint32_t seed,int32_t u
     out={hi,gradient,facet,std::max(0.f,hi-upperLo)*std::sqrt(a)};return true;
 }
 
+// Subtract a central open elliptical cylinder from a closed upper
+// ellipsoid ray interval. Keep the nearest-to-eye (last) solid piece for
+// primary rays or the first piece for light rays. A through cavity reveals
+// the existing base/substrate, never moves depth behind source coverage.
+inline bool poreSolidInterval(float3 q,float3 d,float& lo,float& hi,
+        bool last,bool& cavityExit) noexcept {
+    cavityExit=false;
+    const auto finite=[](float v){return std::isfinite(v);};
+    if(!finite(lo)||!finite(hi)||!(hi>lo))return false;
+    const float a=d.x*d.x+d.y*d.y,b=q.x*d.x+q.y*d.y;
+    const float c=q.x*q.x+q.y*q.y-poreRadiusRatio*poreRadiusRatio;
+    if(!finite(a)||!finite(b)||!finite(c))return false;
+    if(a==0.f)return c>=0.f; // vertical ray inside the bore sees no rim
+    const float disc=b*b-a*c;
+    if(!finite(disc))return false;
+    if(disc<=0.f)return true; // tangent has zero removed interval
+    const float root=std::sqrt(disc),qr=-b-std::copysign(root,b);
+    float h0=qr/a,h1=qr==0.f?(-b+root)/a:c/qr;
+    if(!finite(h0)||!finite(h1))return false;
+    const float holeLo=std::min(h0,h1),holeHi=std::max(h0,h1);
+    if(holeHi<=lo||holeLo>=hi)return true;
+    const bool left=holeLo>lo,right=holeHi<hi;
+    if(last&&right){lo=holeHi;return true;}
+    if(left){hi=holeLo;cavityExit=true;return true;}
+    if(right){lo=holeHi;return true;}
+    return false;
+}
+inline bool intersectPoreUnitSphere(float3 q,float3 d,AnalyticFacetExit& out) noexcept {
+    const auto finite=[](float v){return std::isfinite(v);};
+    const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
+    if(!finite(a)||!finite(b)||!finite(disc)||a<=0.f||disc<=0.f||!(d.z>0.f))return false;
+    const float root=std::sqrt(disc);
+    float lo=std::max({0.f,-q.z/d.z,(-b-root)/a}),hi=(-b+root)/a;
+    bool inner=false;
+    if(!poreSolidInterval(q,d,lo,hi,true,inner))return false;
+    const auto l=q+d*hi;
+    if(!finite(l.x)||!finite(l.y)||!finite(l.z)||l.z<0.f)return false;
+    const float3 gradient=inner?float3{-l.x,-l.y,0.f}:l;
+    out={hi,gradient,false,(hi-lo)*std::sqrt(a)};return true;
+}
+inline float grainVisibilityRadius(uint8_t layout,float radius) noexcept {
+    return poreLayout(layout)?radius*poreRimWidthRatio:radius;
+}
+
 // CPU numerical reference of the live shader's bounded local grain
 // intersections. Returns a base miss on unsupported angle/precision/size.
 // Candidate IDs are material lattice cells, not pixels or source triangles.
@@ -293,7 +337,8 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         const auto& site=geometry.site;
         const float radius=geometry.radius,rv=geometry.minorRadius;
         if(radius<=1e-6f||rv<=1e-6f)continue;
-        const float grainFade=analyticGrainVisibility(rv,fp,s.toward.z);
+        const float visibleRadius=grainVisibilityRadius(p.grain.layoutVersion,rv);
+        const float grainFade=analyticGrainVisibility(visibleRadius,fp,s.toward.z);
         if(grainFade<=0.f)continue;
         const float jx=site.jitter.x,jy=site.jitter.y;
         const float cx=float(u)+jx-fu,cy=float(v)+jy-fv;
@@ -320,6 +365,9 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(facetedLayout(p.grain.layoutVersion)){
             if(!intersectFacetedUnitSphere(q,d,seed,x,y,clipped))continue;
             localT=clipped.ray;chord=clipped.chord;
+        }else if(poreLayout(p.grain.layoutVersion)){
+            if(!intersectPoreUnitSphere(q,d,clipped))continue;
+            localT=clipped.ray;chord=clipped.chord;
         }else{
             const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
             if(!finite(disc)||disc<0||a<=0)continue;
@@ -331,14 +379,14 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(!finite(t)||t<=std::max(best.rayCells,substrateRayCells)||t>=s.maxRayCells)continue;
         if(composite&&t*s.toward.z>total*(1.f+1e-6f))continue;
         const float3 l=q+d*localT;
-        const auto gradient=facetedLayout(p.grain.layoutVersion)?clipped.gradient:l;
+        const auto gradient=(facetedLayout(p.grain.layoutVersion)||poreLayout(p.grain.layoutVersion))?clipped.gradient:l;
         float3 n=normalize(float3{gradient.x/radius,gradient.y/rv,gradient.z/h});
         if(p.grain.layoutVersion>=2){
             const auto axis=site.axis;
             n=normalize(float3{axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z});
         }
         if(n.z<0)continue;
-        const float visibility=grainFade*analyticGrainEdgeWeight(chord,rv,fp);
+        const float visibility=grainFade*analyticGrainEdgeWeight(chord,visibleRadius,fp);
         if(visibility<=0.f)continue;
         // Use the unblended analytical normal for the footprint estimate;
         // the base footprint is enlarged at glancing hits on the grain.

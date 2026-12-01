@@ -63,6 +63,8 @@ MATERIAL_MARKERS = {
     "macro_bokeh_governor": (r"^\[macro-materials\] PASS PRISMA macro bokeh scoped timing injection hysteresis and view isolation$",1),
     "microstructure_patterns": (r"^\[macro-materials\] PASS directional material microstructure U V brushed and native depth parity$",1),
     "fibre_geometry": (r"^\[macro-materials\] PASS analytical fibre U V standalone anchored local and STRATA parity$",1),
+    "pore_geometry": (r"^\[macro-materials\] PASS analytical pore rim floor standalone anchored local and STRATA parity$",1),
+    "snow_aggregate": (r"^\[macro-materials\] PASS snow granular aggregate native depth and deterministic repeat$",1),
     "macro_receiver_mrt_instanced": (r"^\[macro-materials\] PASS native instanced receiver MRT batch parity and independent owner motion$",1),
     "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},
