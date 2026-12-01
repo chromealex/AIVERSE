@@ -2225,3 +2225,22 @@ unknown status on readback refusal; a fence alone is NOT geometry success.
 No GPU mesh owner, vertex/index readback, production activation, Vulkan,
 GPU-only skin/STRATA selection, analytical MACRO or indirect GI parity.
 See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k3.md; repository build, CTest and native Metal NOT RUN.
+
+
+## Stage 6c7k4a — GPU complete STRATA caster frontier
+Explicit Metal-only one-rigid-primitive diagnostic. The existing GPU selector
+disables frustum culling and temporal hysteresis, uses checked transfers and
+dedicated fenced range/counter/prefix slots. Actual staged metadata identity,
+shared pooled VB/IB, primitive range, source revisions, current scene and GPU
+fence are checked. The GPU scan refuses invalid/overflow/mismatched ranges and
+reserves no more than the caller's fixed triangle budget. Parallel expansion
+reads actual pooled indices and positions with the original baseVertex,
+validates indices and finite positions, initializes all reserved slots (unused
+slots are degenerate padding), and ORs the shared error word. No CPU selection
+or vertex/index readback; no duplicate GPU mesh. This stage encodes a candidate
+only; it does not mark status complete, refit or publish the STRATA ranges
+inside live Luma. Next stage must combine exact CPU/override/STRATA reserves
+and fence-owned status in the existing Luma producer. Off-camera per-primitive
+coverage, not certified whole-scene ownership or main-raster LOD equality.
+No Vulkan/native parity, skin, indirect GI or production activation.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k4a.md; CTest/native QA NOT RUN.

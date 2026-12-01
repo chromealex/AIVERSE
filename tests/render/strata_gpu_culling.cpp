@@ -3,6 +3,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/StrataGpuCulling.h"
+#include "engine/render/StrataGpuCasterFrontier.h"
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -32,6 +33,15 @@ public:
     };
     std::vector<PendingRead> reads;
     uint64_t frameSerial() const override { return currentFrame; }
+    uint64_t gpuSubmissionFence()const override{return currentFrame;}
+    uint64_t casterCompleted=UINT64_MAX; // test may separate frame and GPU completion
+    uint64_t gpuCompletedFence()const override{return casterCompleted==UINT64_MAX?completed:casterCompleted;}
+    int failCheckedAfter=-1;
+    bool updateStorageBufferChecked(gfx::BufferHandle h,const void* p,size_t bytes,size_t offset)override{
+        if(failCheckedAfter==0)return false;
+        if(failCheckedAfter>0)--failCheckedAfter;
+        updateBuffer(h,p,bytes,offset);return true;
+    }
     bool readBufferAsync(gfx::BufferHandle handle, size_t size,
                          BufferReadFn callback) override {
         auto it = buffers.find(handle.id);
@@ -126,6 +136,50 @@ public:
         ++drawCalls;
     }
 };
+
+static void testCompleteCasterFrontier(){
+    RecordingComputeDevice dev;
+    GpuClusterCulling selector;
+    auto instance=makeGpuSceneInstance(mat4::translate({10000,0,0}),0,11,true);
+    GpuPassConfig view;view.viewProjection=mat4::identity();view.width=640;view.height=480;
+    view.frustumCull=true;view.hysteresisFraction=.2f;view.maxOutputClusters=8;
+    GpuSelectionSubmission first{},second{};
+    assert(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,first));
+    assert(selector.ownsCompleteCasterFrontier(dev,first)&&first.casterOffsets.valid());
+    assert(dev.lastUniforms.frustumCull==0&&dev.lastUniforms.hysteresisFraction==0.f);
+    assert(dev.buffers.at(first.casterOffsets.id).size()==9*sizeof(uint32_t));
+    dev.failCheckedAfter=1; // instance upload encoded, counter initialization refused
+    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second)&&!second.valid());
+    dev.failCheckedAfter=-1;
+    assert(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    assert(second.submission==first.submission+2&&second.ranges!=first.ranges);
+    auto forged=second;forged.casterOffsets=first.casterOffsets;
+    assert(!selector.ownsCompleteCasterFrontier(dev,forged));
+    assert(selector.ownsCompleteCasterFrontier(dev,first));
+    GpuSelectionSubmission ordinary;
+    view.hysteresisFraction=0.f;
+    assert(selector.dispatch(dev,{99},{instance},view,dev.currentFrame,ordinary));
+    assert(!selector.ownsCompleteCasterFrontier(dev,ordinary)&&dev.lastUniforms.frustumCull==1);
+    ++dev.currentFrame;
+    assert(!selector.ownsCompleteCasterFrontier(dev,first));
+    instance.enabled=0;
+    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    instance.enabled=1;view.maxOutputClusters=2049;
+    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    view.maxOutputClusters=8;dev.deviceInfo.backend=gfx::Backend::Vulkan;
+    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    dev.deviceInfo.backend=gfx::Backend::Metal;
+    dev.currentFrame=104;dev.completed=103;dev.casterCompleted=100;
+    assert(!selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    dev.casterCompleted=101;
+    assert(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
+    assert(second.frameSerial==104&&selector.ownsCompleteCasterFrontier(dev,second));
+    assert(std::strstr(kGpuCasterFrontierScanMsl,"counters[1]!=0u||counters[3]!=0u")&&
+           std::strstr(kGpuCasterFrontierScanMsl,"s.count/3u>p.range.z-sum")&&
+           std::strstr(kGpuCasterFrontierExpandMsl,"pool[first+k]")&&
+           std::strstr(kGpuCasterFrontierExpandMsl,"(p.indices.z+index)*15u"));
+    dev.casterCompleted=dev.currentFrame;selector.shutdown(dev);assert(dev.buffers.empty());
+}
 
 static void testGpuTemporalHistory(gfx::Backend backend) {
     RecordingComputeDevice dev;
@@ -243,6 +297,7 @@ static void testGpuTemporalMemoryBound() {
 }
 
 int main() {
+    testCompleteCasterFrontier();
     testGpuTemporalHistory(gfx::Backend::Metal);
     testGpuTemporalHistory(gfx::Backend::Vulkan);
     testGpuTemporalMemoryBound();
