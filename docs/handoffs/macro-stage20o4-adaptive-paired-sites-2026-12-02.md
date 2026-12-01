@@ -36,6 +36,8 @@ New stats expose the encoded cap, stride, phase code, adaptive flag and newly co
 
 Source anchors and JSON parsed; CPU/native regression assertions authored. Native compilation, shader compilation, Metal/Vulkan, catalog, and real GPU timings NOT RUN. Run macro_material, macro_scene, macro_renderer_materials_metal, macro_renderer_materials_pooled_metal, macro_renderer_materials_vulkan, texture_graph_metal_gpu, texture_graph_vulkan_gpu, skill_catalog and skill_audit. Require nonzero `PASS adaptive planar graph history` along with Stage 20O2/O3. Synthetic pressure does not prove real performance. No main merge.
 
+Isolated CPU header verification PASS: copied the committed `MacroSurfaceRayPlanarSchedule.h`, verified exact Git blob `06e04bfb0dd46aa5ac4b198f82dd9bc723a31d2b`, compiled a standalone C++20 harness with `c++ -std=c++20 -O2 -Wall -Wextra` in the Linux container. Exhaustively enumerated every phase for 4554 small extent/cap combinations (width 1..33, height 1..23, caps 1/3/11/32/512/8192), compared exact counts and one visit per pixel, checked five Full-HD schedules, invalid extents and timing hysteresis/freshness/view isolation. This is not a full AIVERSE build, CTest result, native shader compile or GPU acceptance.
+
 ## Next
 
 Native verification and measured GPU timings, then broader chart coverage and multiple graph source policy; thin/masked/transmitting surfaces and LumaWeave remain open.
