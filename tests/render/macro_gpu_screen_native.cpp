@@ -3,12 +3,14 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroTileReplay.h"
-#if defined(AIVERSE_MACRO_TEST_METAL)
-#include "engine/render/GiGpuBvhMetalShader.h"
-#include "engine/render/LumaWeavePbrMetalShader.h"
 #include "engine/render/GiGpuBvh.h"
 #include "engine/render/MacroAnalytic.h"
 #include <bit>
+#if defined(AIVERSE_MACRO_TEST_METAL)
+#include "engine/render/GiGpuBvhMetalShader.h"
+#include "engine/render/LumaWeavePbrMetalShader.h"
+#elif defined(AIVERSE_MACRO_TEST_VULKAN)
+#include "engine/render/LumaWeaveVulkanShaders.h"
 #endif
 #if defined(AIVERSE_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
@@ -377,11 +379,11 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     if(feathered.valid())dev.destroyBuffer(feathered);
     std::printf("[macro-gpu] PASS capture %ux%u tile %u orientation %u: %u records\n",rate,rate,tileId,unsigned(top),count);
 }
-#if defined(AIVERSE_MACRO_TEST_METAL)
-// Execute the same shared Metal traceBvh used by PBR. Build a tiny
-// diagnostic ALR2 wire fixture without requiring Model/runtime linkage.
+// Execute the same shared Metal/Vulkan BVH traversal used by PBR. Build
+// a tiny diagnostic ALR2 wire fixture without Model/runtime linkage.
 // The production receipt/packer/slot path is covered by the recording test.
 void runReliefRayBatch(gfx::Device& dev){
+#if defined(AIVERSE_MACRO_TEST_METAL)
     const char* source=
         "#include <metal_stdlib>\nusing namespace metal;\n"
         "#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
@@ -396,6 +398,32 @@ kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[
 }
 )MSL";
     const auto compute=dev.createCompute({source,nullptr,"MACRO ALR2 Metal ray acceptance"});
+#else
+    // Four storage buffers, no textures, one small explicit push block.
+    // The test executes the exact production GLSL BVH source (not a copy).
+    const char* source=R"GLSL(#version 450
+#define LUMAWEAVE_ALPHA_VISIBILITY 1
+#define LUMAWEAVE_RELIEF_VISIBILITY 1
+layout(local_size_x=64) in;
+struct Tri { vec4 a,b,c,albedo; };
+struct Node { vec4 lo,hi; uvec4 meta; };
+layout(set=0,binding=0,std430) readonly buffer Triangles { Tri triangles[]; };
+layout(set=0,binding=1,std430) readonly buffer Nodes { Node nodes[]; };
+layout(set=0,binding=2,std430) readonly buffer Queries { vec4 queries[]; };
+layout(set=0,binding=3,std430) writeonly buffer Results { float result[]; };
+layout(push_constant) uniform Params { uvec4 control; } p;
+)GLSL"
+        AIVERSE_GLSL_LUMA_VK_RAYQUERY
+        R"GLSL(
+void main(){
+    uint i=gl_GlobalInvocationID.x;if(i>=6u)return;
+    vec4 a=queries[i*2u],b=queries[i*2u+1u];
+    result[i]=lumaReliefHeaderValid()?traceDistance(a.xyz,b.xyz,a.w,p.control.x,vec2(b.w)):-1.0;
+}
+)GLSL";
+    const auto compute=dev.createCompute({nullptr,source,"MACRO ALR2 Vulkan ray acceptance",
+        gfx::VulkanComputeLayout::BufferPushConstants});
+#endif
     if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR2 compile: %s\n",dev.lastError().c_str());
     assert(compute.valid());
     const auto allocate=[&](size_t size,const void* bytes){
@@ -450,7 +478,14 @@ kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[
         assert(dev.beginCompute(compute));
         dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
         dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
-        dev.dispatch(6);assert(dev.computeDispatchSucceeded());dev.endCompute();
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+        const std::array<uint32_t,4> params{1,0,0,0};
+        dev.setComputeUniforms(params.data(),sizeof params);
+        assert(dev.dispatchChecked(6));
+#else
+        dev.dispatch(6);assert(dev.computeDispatchSucceeded());
+#endif
+        dev.endCompute();
         assert(readFixtureBuffer(dev,output,6*sizeof(float),result,ready));
         dev.endFrame();
         for(unsigned frame=0;frame<120&&!ready;++frame){
@@ -468,11 +503,14 @@ kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[
     dev.destroyCompute(compute);
     // Compile the actual checked PBR permutation as well, not only the
     // isolated ray query kernel. Dispatch uses the real post producer.
+#if defined(AIVERSE_MACRO_TEST_METAL)
     const auto pbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF,nullptr,"MACRO ALR2 PBR compile"});
-    assert(pbr.valid());dev.destroyCompute(pbr);
-    std::puts("[macro-gpu] Metal ALR2 continuous/composite ray fixture PASS");
-}
+#else
+    const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrRelief,"MACRO ALR2 PBR compile"});
 #endif
+    assert(pbr.valid());dev.destroyCompute(pbr);
+    std::puts("[macro-gpu] ALR2 continuous/composite native ray fixture PASS");
+}
 } // namespace
 
 int main(){
@@ -493,9 +531,7 @@ int main(){
 #endif
     std::printf("[macro-gpu] device: %s\n",dev->info().name.c_str());
     RenderDeviceLifetime life(*dev);
-#if defined(AIVERSE_MACRO_TEST_METAL)
     runReliefRayBatch(*dev);
-#endif
     GpuScreenEvaluator evaluator;
     if(!evaluator.init(*dev,life.lease())){
         std::fprintf(stderr,"[macro-gpu] native shader compilation failed: %s\n",dev->lastError().c_str());

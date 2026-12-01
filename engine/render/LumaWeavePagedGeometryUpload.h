@@ -54,10 +54,11 @@ public:
     }
 private:
     // Only the same-view producer may upload ALR2, after preparing its
-    // matching Metal pipeline and rechecking the live source receipts.
+    // matching native pipeline and rechecking the live source receipts.
     friend class LumaWeaveScreenMetal;
     bool publishRelief(gfx::Device& dev,LumaGpuReliefPacket&& relief){
-        if(dev.info().backend!=gfx::Backend::Metal||relief.nodes_.empty()||
+        if((dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)||
+           relief.nodes_.empty()||
            relief.nodes_[0].meta[0]!=LumaGpuReliefPacket::kMagic||
            relief.bvh_.triangles.empty()||relief.bvh_.nodes.empty())return false;
         try{

@@ -2613,3 +2613,10 @@ Use staged ALR2 candidates only with current uploaded-height receipts. Keep alph
 Stage 6c7k12d: explicit Metal ALR2 sorted CPU caster publication, shared bounded continuous/composite ray traversal and checked PBR permutation; fixed GPU-refit/Vulkan/live ModelDraw still pending.
 
 Use the explicit checked post/producer API only with complete CPU-sorted caster coverage and current uploaded height receipts. Keep ALPH and ALR2 pipelines distinct, reuse existing paged slots, and reject stale/unsupported views. Bounded height and anchored grain traces preserve base/substrate on incomplete searches. Native fixture authored but not executed; no Vulkan/fixed-refit or automatic host/production activation. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12e — Vulkan ALR2 checked ray visibility
+
+Stage 6c7k12e: sorted ALR2 checked PBR publication and bounded continuous/composite ray visibility on Vulkan, sharing existing four SSBO bindings and native Metal/Vulkan fixture; fixed GPU-refit and automatic ModelDraw remain pending.
+
+Use the explicit sorted checked ALR2 route on Metal/Vulkan only with current exact uploaded-height receipts. Keep ALPH and ALR2 magic distinct; share the GLSL BVH source with the native ray test, keep the four SSBO bindings and existing budgets. Fixed GPU-refit and automatic scene capture are not enabled. Full build/CTest/catalog/native GPU NOT RUN.

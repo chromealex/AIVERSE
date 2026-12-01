@@ -8,6 +8,7 @@
 // 15 BVH nodes. Depth reconstruction honours DeviceInfo::clipDepthZeroToOne
 // through control.w (1 = zero-to-one NDC depth, 0 = GL -1..1).
 #pragma once
+#include "GiGpuBvhVulkanReliefShader.h"
 
 namespace aiverse::render::luma_vk {
 
@@ -50,7 +51,7 @@ vec3 lumaNormal(vec2 uv,float center,sampler2D depth,LumaScreenParams p) {
 
 // Sources, candidate lookup and the shared BVH shadow query (same intersection
 // as GiGpuBvhMetalShader.h / the GI Vulkan kernel).
-#define AIVERSE_GLSL_LUMA_VK_LIGHTS R"GLSL(
+#define AIVERSE_GLSL_LUMA_VK_LIGHTS_PREFIX R"GLSL(
 struct LumaLight {
     vec4 positionRadius, colorIntensity, directionCone, settings;
     uvec4 identity; // key lo, key hi, kind, indirect-GI flag
@@ -104,6 +105,11 @@ uint nextRandom(inout uint seed) {
     seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
     return seed;
 }
+)GLSL"
+
+// The same traversal source is also used by the native ray acceptance
+// fixture. The including shader supplies Tri/Node arrays and p.control.
+#define AIVERSE_GLSL_LUMA_VK_RAYQUERY_PREFIX R"GLSL(
 bool hitsBox(vec3 o,vec3 d,float radius,Node node) {
     if(any(greaterThan(node.lo.xyz,node.hi.xyz)))return false;
     float entry=0.0,exit=radius;
@@ -237,6 +243,8 @@ float lumaGrainDistance(uint triangle,float u,float v,float baseHit,float limit,
     float corrected=baseHit-best*cell;
     return corrected>0.001&&corrected<=baseHit?corrected:baseHit;
 }
+)GLSL"
+#define AIVERSE_GLSL_LUMA_VK_RAYQUERY_SUFFIX R"GLSL(
 bool alphaAccept(uint triangle,float u,float v,float hit,float limit,vec2 cone,
                       vec3 e1,vec3 e2,vec3 direction) {
     uvec4 header=nodes[alphaHeaderNode()].meta;
@@ -244,6 +252,9 @@ bool alphaAccept(uint triangle,float u,float v,float hit,float limit,vec2 cone,
     uint at=triangle*12u;
     uint image=alphaWord(at);
     if(image==0xffffffffu||image==0xfffffffeu)return true;
+#if defined(LUMAWEAVE_RELIEF_VISIBILITY)
+    if(image==0xfffffffdu)return true;
+#endif
     if(image>=header.z)return false;
     uint desc=header.y*12u+image*4u;
     uint levels=alphaWord(desc),count=alphaWord(desc+1u),flags=alphaWord(desc+2u);
@@ -302,6 +313,11 @@ float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount
                 if(hit>0.001 && hit<best+padding){
 #if defined(LUMAWEAVE_ALPHA_VISIBILITY)
                     if(!alphaAccept(j,u,v,hit,limit,cone,e1,e2,direction))continue;
+#if defined(LUMAWEAVE_RELIEF_VISIBILITY)
+                    if(alphaWord(j*12u)==0xfffffffdu)
+                        hit=lumaReliefDistance(j,u,v,hit,limit,cone,e1,e2,direction);
+                    else
+#endif
                     if(padding>0.0)hit=lumaGrainDistance(j,u,v,hit,limit,cone,e1,e2,direction);
 #endif
                     if(hit>0.001&&hit<best)best=hit;
@@ -317,6 +333,11 @@ float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount
     }
     return best;
 }
+)GLSL"
+#define AIVERSE_GLSL_LUMA_VK_RAYQUERY \
+    AIVERSE_GLSL_LUMA_VK_RAYQUERY_PREFIX AIVERSE_GLSL_GI_BVH_RELIEF AIVERSE_GLSL_LUMA_VK_RAYQUERY_SUFFIX
+
+#define AIVERSE_GLSL_LUMA_VK_CLUSTERS R"GLSL(
 // Cluster lookup: count of candidates and whether all lights apply.
 void cellFor(vec3 world,out uint first,out uint count,out bool full) {
     vec3 grid=(world-p.origin.xyz)/p.cellSize.xyz;
@@ -335,6 +356,12 @@ void cellFor(vec3 world,out uint first,out uint count,out bool full) {
     if(full)count=p.limits.x;
 }
 )GLSL"
+
+// Preserve the original complete lighting source macro for existing callers.
+#define AIVERSE_GLSL_LUMA_VK_LIGHTS \
+    AIVERSE_GLSL_LUMA_VK_LIGHTS_PREFIX AIVERSE_GLSL_LUMA_VK_RAYQUERY AIVERSE_GLSL_LUMA_VK_CLUSTERS
+#define AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON \
+    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS
 
 // Screen direct (diffuse incident) or, with LUMAWEAVE_PBR, material-reflected GGX.
 #define AIVERSE_GLSL_LUMA_VK_DIRECT_BODY R"GLSL(
@@ -389,8 +416,12 @@ void main() {
     }
 #endif
 #if defined(LUMAWEAVE_ALPHA_VISIBILITY)
+#if defined(LUMAWEAVE_RELIEF_VISIBILITY)
+    if(!lumaReliefHeaderValid()){
+#else
     if(p.control.x==0u||alphaHeaderNode()>=uint(nodes.length())||
        nodes[alphaHeaderNode()].meta.x!=0x414c5048u){
+#endif
         imageStore(outputImage,pixel,vec4(0));return;
     }
 #endif
@@ -506,18 +537,22 @@ void main() {
 )GLSL"
 
 inline constexpr const char* kDirect =
-    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 inline constexpr const char* kDirectPbr = "#define LUMAWEAVE_PBR 1\n"
-    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
-    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrAlpha = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n"
-    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrAlphaStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
-    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+
+// Sorted CPU ALR2: separate magic, no status-gated refit admission yet.
+inline constexpr const char* kDirectPbrRelief = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
+    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 // Spatial edge-aware 3x3 + temporal reprojected history (Metal LumaWeaveDenoise).
 #define AIVERSE_GLSL_LUMA_VK_DENOISE_BODY R"GLSL(

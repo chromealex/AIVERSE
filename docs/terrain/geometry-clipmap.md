@@ -2091,3 +2091,10 @@ ALR2 reuses existing alpha/grain sidecar serialization, node/triangle layouts an
 Stage 6c7k12d: explicit Metal ALR2 sorted CPU caster publication, shared bounded continuous/composite ray traversal and checked PBR permutation; fixed GPU-refit/Vulkan/live ModelDraw still pending.
 
 The shared Metal BVH gains a dedicated ALR2 branch using packed native R/RG heights, the existing ray-cone/metric chart policy, bounded periodic bilinear quadratic cell tracing and anchored grain union. The original ALPH consumer remains distinct. The same-view CPU sorted ALR2 producer rechecks uploaded material receipts, compiles its own PBR variant, uses the existing transactional paged buffers, and declares checked-only view demand; no ordinary fallback or history substitution. Old receiver bias and base-footprint limits remain. Vulkan, fixed GPU refit and automatic live terrain/ModelDraw admission remain excluded. Recording and real Metal ray/compile fixtures authored, full build/CTest/catalog/native GPU NOT RUN; production gate remains off.
+
+
+## Stage 6c7k12e — Vulkan ALR2 checked ray visibility
+
+Stage 6c7k12e: sorted ALR2 checked PBR publication and bounded continuous/composite ray visibility on Vulkan, sharing existing four SSBO bindings and native Metal/Vulkan fixture; fixed GPU-refit and automatic ModelDraw remain pending.
+
+GLSL 450 ALR2 uses packed original height bytes, bounded periodic quadratic cell traversal and anchored grain union, with explicit ALR2 header/SSBO extent checks. The production PBR shader and diagnostic ray kernel share the same ray-query source. Existing sorted checked publication and paged buffers support both Metal and Vulkan with the unchanged four Vulkan SSBOs and same-view stamps; legacy ALPH and fixed GPU-refit behavior stay unchanged. Recording and native fixtures authored, build/CTest/catalog/Metal/Vulkan execution NOT RUN. Production remains opt-in and automatic host capture is pending.

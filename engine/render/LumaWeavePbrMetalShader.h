@@ -238,7 +238,8 @@
     "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
     AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
 
-// Distinct ALR2 consumer. No Vulkan or GPU-refit route in this stage.
+// Distinct Metal ALR2 consumer. Vulkan has its own matching GLSL variant;
+// neither backend admits the fixed GPU-refit ALR2 route yet.
 #define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF \
     "\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n" \
     AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA

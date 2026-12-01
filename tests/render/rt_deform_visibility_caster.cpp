@@ -63,9 +63,13 @@ struct VisibilityDevice:FakeDevice {
     bool supports(gfx::PixelFormat f)const override{return f==gfx::PixelFormat::RGBA16F||FakeDevice::supports(f);}
     gfx::ShaderHandle createShader(const gfx::ShaderDesc&)override{return {next++};}
     gfx::ComputeHandle createCompute(const gfx::ComputeDesc& d)override{
-        if(d.msl&&std::string_view(d.msl).find("#define LUMAWEAVE_RELIEF_VISIBILITY 1")!=std::string_view::npos){
+        const bool relief=d.msl&&std::string_view(d.msl).find("#define LUMAWEAVE_RELIEF_VISIBILITY 1")!=std::string_view::npos;
+        if(relief){
             ++reliefPipelineCreates;
             if(failReliefPipeline)return {};
+            if(info_.backend==gfx::Backend::Vulkan&&(!d.glsl||
+               std::string_view(d.glsl).find("#define LUMAWEAVE_RELIEF_VISIBILITY 1")==std::string_view::npos))
+                return {};
         }
         return FakeDevice::createCompute(d);
     }
@@ -1005,8 +1009,8 @@ static void testUploadedMacroHeightGeneration(){
     AIVERSE_TEST_CHECK(packet&&packet->triangleCount()==tris.size()&&packet->heightBytes()==4&&
         packet->nodes()[0].meta[0]==Packet::kMagic&&packet->nodes()[0].meta[2]==1&&
         std::abs(packet->nodes()[0].lo.x-.16f)<1e-6f);
-    // Real producer route with recording RHI: backend refusal, pipeline
-    // refusal and checked transfer rollback. This is not shader execution.
+    // Real producer route with recording RHI: pipeline refusal and
+    // checked transfer rollback. This is not shader execution.
     dev.computeEnabled=true;
     LumaWeaveScreenMetal producer;
     AIVERSE_TEST_CHECK(producer.initialize(dev)&&producer.setGeometry(GiGpuBvh::fromPackedTriangles(tris),1));
@@ -1032,8 +1036,37 @@ static void testUploadedMacroHeightGeneration(){
     AIVERSE_TEST_CHECK(producer.setGeometry(GiGpuBvh::fromPackedTriangles(tris),5)&&
         !producer.alphaGeometryActive()&&!producer.reliefGeometryActive()&&producer.shutdown());
     VisibilityDevice vk;vk.info_.backend=gfx::Backend::Vulkan;vk.computeEnabled=true;
-    LumaWeaveScreenMetal vkProducer;AIVERSE_TEST_CHECK(vkProducer.initialize(vk)&&
-        !vkProducer.setReliefGeometry(*snapshot,bindings,1,42)&&vk.reliefPipelineCreates==0&&vkProducer.shutdown());
+    LumaWeaveScreenMetal vkProducer;AIVERSE_TEST_CHECK(vkProducer.initialize(vk));
+    // A foreign device receipt is never an upload certificate for Vulkan.
+    AIVERSE_TEST_CHECK(!vkProducer.setReliefGeometry(*snapshot,bindings,1,42)&&
+        !vkProducer.reliefGeometryActive());
+    Model vkModel;vkModel.images.resize(2);vkModel.materials.push_back(mat);
+    auto& vkMat=vkModel.materials[0];
+    auto& vkNormal=vkModel.images[0];vkNormal.width=vkNormal.height=2;
+    vkNormal.rgba.assign(16,128);
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(vk,vkNormal));
+    auto& vkHeight=vkModel.images[1];vkHeight.width=vkHeight.height=2;
+    vkHeight.rgba={0,42,99,255,128,43,98,255,255,44,97,255,64,45,96,255};
+    vkHeight.retainMacroHeightVisibility=true;
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(vk,vkHeight));
+    const auto vkReceipt=captureUploadedMacroRelief(vk,vkModel,vkMat);
+    AIVERSE_TEST_CHECK(vkReceipt);
+    const auto vkSnapshot=GiCpuAlphaVisibility::buildShared(tris,coverage,images,{vkReceipt->source});
+    const std::array<LumaGpuReliefBinding,1> vkBindings{{{&vkModel,&vkMat,&*vkReceipt}}};
+    AIVERSE_TEST_CHECK(vkSnapshot&&vkProducer.setReliefGeometry(*vkSnapshot,vkBindings,1,42)&&
+        vkProducer.reliefGeometryActive()&&vkProducer.geometryCurrentForScene(42)&&
+        vk.reliefPipelineCreates==1);
+    // Vulkan reuses the already compiled variant and keeps active geometry
+    // on a partial storage write failure, just like Metal.
+    const auto vkModified=GiCpuAlphaVisibility::buildShared(tris,modifiedCoverage,images,{vkReceipt->source});
+    AIVERSE_TEST_CHECK(vkModified);
+    vk.failAfter=1;
+    AIVERSE_TEST_CHECK(!vkProducer.setReliefGeometry(*vkModified,vkBindings,2,42)&&
+        vkProducer.geometryRevision()==1&&vkProducer.geometryCurrentForScene(42));
+    vk.failAfter=-1;++vk.serial;
+    AIVERSE_TEST_CHECK(!vkProducer.geometryCurrentForScene(42)&&
+        vkProducer.setAlphaGeometry(*opaque,3,43)&&!vkProducer.reliefGeometryActive());
+    AIVERSE_TEST_CHECK(vkProducer.shutdown());releaseModel(vk,vkModel);
     uint32_t descriptor=0;size_t reliefRows=0,alphaRows=0,grainRows=0;
     for(size_t i=0;i<packet->triangleCount();++i){
         const auto tag=packet->payloadWord(i*12u);

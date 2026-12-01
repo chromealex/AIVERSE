@@ -393,14 +393,15 @@ public:
     // Share the existing alpha same-view stamp and no-history policy.
     bool setReliefGeometry(const GiCpuAlphaVisibility& snapshot,
             std::span<const LumaGpuReliefBinding> bindings,uint64_t revision,uint64_t sceneToken){
-        if(!pbrAvailable()||vulkan_||dev_->info().backend!=gfx::Backend::Metal||busy()||
+        if(!pbrAvailable()||busy()||
+           (dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan)||
            !dev_->gpuHealthy()||!dev_->canUpdateSharedBuffers()||!revision||!sceneToken||
            (geometryReady_&&revision<=geometryRevision_))return false;
         const GiGpuCasterFrameStamp stamp{dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,revision};
         if(!stamp.valid())return false;
         try{
             if(!pbrRelief_.valid())pbrRelief_=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF,
-                nullptr,"Luma ALR2 checked direct GGX (Metal)"});
+                luma_vk::kDirectPbrRelief,"Luma ALR2 checked direct GGX"});
             if(!pbrRelief_.valid())return false;
             auto packet=LumaGpuReliefPacket::build(*dev_,snapshot,bindings);
             if(!packet)return false;
@@ -467,7 +468,7 @@ public:
         const bool gpuCaster=gpuCasterGeometryActive(),alpha=alphaGeometryActive(),relief=reliefGeometryActive();
         const auto checkedPipeline=relief?pbrRelief_:(gpuCaster?pbrAlphaCaster_:pbrAlpha_);
         if(!geometryCurrentForScene(checkedSceneToken)||
-           (relief&&(gpuCaster||vulkan_))||
+           (relief&&gpuCaster)||
            (gpuCaster&&(!surface.complete()||!pbrCaster_.valid()))||
            (alpha&&(!surface.complete()||!checkedPipeline.valid())))return result;
         if(surface.any() && !surface.complete())return result;

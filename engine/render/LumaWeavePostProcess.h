@@ -270,7 +270,7 @@ public:
         geometryPublished_=true;checkedGeometry_=next;return true;
     }
 
-    // Explicit Metal sorted ALR2. Declare checked-only demand even on
+    // Explicit Metal/Vulkan sorted ALR2. Declare checked-only demand even on
     // refusal so an older ordinary/ALPH packet cannot light this view.
     // The host still certifies the complete scene/receiver roster.
     bool publishFreshCheckedReliefGeometry(const GiCpuAlphaVisibility& snapshot,

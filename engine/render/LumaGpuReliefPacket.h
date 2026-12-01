@@ -1,6 +1,6 @@
 // Staged ALR2 wire format for native continuous/composite MACRO visibility.
-// Sorted ALR2 has an explicit Metal checked consumer; the fixed-refit
-// candidate and Vulkan path remain staged only. ALPH stays separate.
+// Sorted ALR2 has explicit Metal/Vulkan checked consumers; the fixed-refit
+// candidate remains staged only. ALPH stays separate.
 // Original GiGpuBvhTri/Node ABI is unchanged.
 #pragma once
 #include "LumaGpuAlphaPacket.h"
