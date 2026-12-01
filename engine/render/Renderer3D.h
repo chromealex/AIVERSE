@@ -31,6 +31,7 @@
 #include "MacroScreenDemand.h"
 #include "MacroSelectedCommands.h"
 #include "MacroTemporalReceivers.h"
+#include "MacroFocus.h"
 #include "MacroTileScratchPool.h"
 #include "ModelVirtualTextureSampling.h"
 #include "GpuMaterialResourceTable.h"
@@ -175,6 +176,8 @@ struct PostFrame { mat4 viewProj; float3 cameraPos; Lighting lighting; int width
                    macro::RigidTemporalFrame macroRigidMotion{};
                    // Current-frame native replay, not an accepted temporal history.
                    macro::TemporalReceiverFrame macroReceivers{};
+                   // Lens-only hint from the actual main-view detail counters.
+                   macro::MacroFocusFrame macroFocus{};
                  }; // sunShadow: empty when shadows are off
 class PostProcess {
 public:

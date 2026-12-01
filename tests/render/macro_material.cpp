@@ -6,6 +6,7 @@
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/MacroProjectedDetail.h"
+#include "engine/render/MacroFocus.h"
 #include "engine/render/ModelMerge.h"
 #include <algorithm>
 #include <cassert>
@@ -54,6 +55,42 @@ static std::unique_ptr<Model> importMaterial(const std::string& material,std::ve
     },&warnings);
 }
 
+static void testMacroFocus(){
+    MacroFocusFrame frame{0,1.f,50.f,true,true};
+    MacroFocusSettings settings;
+    assert(!planMacroFocus(frame,settings,-200.f,1000.f).valid);
+    float previousRadius=0.f;
+    for(uint8_t tier=1;tier<=3;++tier){
+        frame.tier=tier;
+        const auto plan=planMacroFocus(frame,settings,-200.f,1000.f);
+        assert(plan.valid&&plan.autofocus&&plan.tier==tier&&
+            plan.referenceRadiusPixels>previousRadius&&plan.referenceRadiusPixels<=settings.maxBlurPixels);
+        previousRadius=plan.referenceRadiusPixels;
+        assert(macroFarDefocus(.5f,1.f,.004f)==0.f);
+        assert(macroFarDefocus(1.f,1.f,.004f)==0.f);
+        assert(macroFarDefocus(1.001f,1.f,.004f)==0.f);
+        assert(macroFarDefocus(1.004f,1.f,.004f)>.49f&&macroFarDefocus(1.004f,1.f,.004f)<.51f);
+        assert(macroFarDefocus(1.1f,1.f,.004f)==1.f);
+    }
+    const auto close=planMacroFocus(frame,settings,-200.f,1000.f);
+    frame.projectionY=2.f;
+    const auto wide=planMacroFocus(frame,settings,-200.f,1000.f);
+    assert(wide.referenceRadiusPixels<close.referenceRadiusPixels&&
+        wide.referenceSharpRange>close.referenceSharpRange);
+    frame.orthographic=false;frame.projectionY=2.f;frame.targetDistanceMetres=.02f;
+    const auto perspective=planMacroFocus(frame,settings,.001f,100.f);
+    assert(perspective.valid&&macroFocusAtDistance(perspective,.01f).radiusPixels>=
+        macroFocusAtDistance(perspective,1.f).radiusPixels);
+    settings.focusDistanceMetres=.04f;
+    const auto fixed=planMacroFocus(frame,settings,.001f,100.f);
+    assert(fixed.valid&&!fixed.autofocus&&fixed.focusDistance==.04f);
+    settings.enabled=false;assert(!planMacroFocus(frame,settings,.001f,100.f).valid);
+    settings.enabled=true;settings.strength=0;assert(!planMacroFocus(frame,settings,.001f,100.f).valid);
+    settings.strength=1;settings.maxBlurPixels=1000;
+    assert(planMacroFocus(frame,settings,.001f,100.f).radiusCapPixels==24.f);
+    frame.projectionY=std::numeric_limits<float>::quiet_NaN();
+    assert(!planMacroFocus(frame,settings,.001f,100.f).valid);
+}
 static void testProjectedDetail(){
     MaterialProfile p;p.mode=MaterialMode::Granular;p.maxDetail=3;
     p.tileMetresU=p.tileMetresV=.04f;p.maxDisplacementMetres=.00035f;
@@ -100,6 +137,7 @@ static void testProjectedDetail(){
 
 int main(){
     testProjectedDetail();
+    testMacroFocus();
     NormalTileInput in;
     in.width=32;in.height=16;
     in.tileMetresU=.32f;in.tileMetresV=.16f;in.maxDisplacementMetres=.02f;

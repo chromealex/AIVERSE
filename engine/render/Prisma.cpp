@@ -17,6 +17,7 @@
 #include <set>
 #include "PrismaShaders.h"
 #include "PrismaMacroReceiverShaders.h"
+#include "PrismaMacroFocusShaders.h"
 #include "PrismaShadersExtra.h"
 #include "SurfaceGBuffer.h"
 #include "RtReflections.h"
@@ -81,6 +82,8 @@ struct DepthOfFieldU {
     float px[4], p0[4], depthInfo[4], focusInfo[4];
 };
 const char* kDepthOfFieldFields[] = {"px", "p0", "depthInfo", "focusInfo"};
+struct MacroFocusU {float px[4],depthInfo[4],lens[4],focus[4],source[4];};
+const char* kMacroFocusFields[]={"px","depthInfo","lens","focus","source"};
 struct MotionBlurU {
     float px[4], p0[4], sun[4], depthInfo[4], tapInfo[4];
 };
@@ -331,6 +334,7 @@ void Prisma::retireView(uint64_t id) {
     viewExposureMeterRegions_.erase(id);
     viewManualExposure_.erase(id);
     viewDepthOfField_.erase(id);
+    viewMacroFocus_.erase(id);
     if (auto it = temporalViews_.find(id); it != temporalViews_.end()) {
         for (auto& h : it->second.history) retireTarget(h);
         retireMacroReceiverHistory(it->second);
@@ -669,6 +673,7 @@ void Prisma::shutdown() {
     viewExposureFreeze_.clear();
     viewExposureMeterRegions_.clear();
     viewManualExposure_.clear();
+    viewMacroFocus_.clear();
     for (auto& [id, view] : temporalViews_){
         for (auto& h : view.history) release(h);
         release(view.receiverHistory);
@@ -1558,6 +1563,22 @@ gfx::TextureHandle Prisma::depthFor(Sized& s, int w, int h, bool scratch) {
 
 gfx::PipelineHandle Prisma::program(Prog p) {
     if (pipes_[p].valid() || failed_[p]) return pipes_[p];
+    if(p==kMacroFocus){
+        Built b=buildProgram(kMacroFocusFields,5,3u,"",
+            prisma::kMacroFocusHelpers,prisma::kMacroFocusFar,1u<<1);
+        gfx::ShaderDesc sd;
+        sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
+        sd.textureSlots=2;sd.uniformSlots=1;sd.linearTarget=true;sd.label="PRISMA MACRO far defocus";
+        shaders_[p]=dev_->createShader(sd);
+        if(!shaders_[p].valid()){failed_[p]=true;return {};}
+        gfx::PipelineDesc pd;
+        pd.shader=shaders_[p];pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
+        pd.attrCount=1;pd.stride=8;pd.indexType=gfx::IndexType::None;pd.cull=gfx::CullMode::None;
+        pd.depthTest=false;pd.depthWrite=false;pd.colorFormat=gfx::PixelFormat::RGBA16F;pd.label=sd.label;
+        pipes_[p]=dev_->createPipeline(pd);
+        if(!pipes_[p].valid())failed_[p]=true;
+        return pipes_[p];
+    }
     if(p==kMacroReceiverResolve||p==kMacroReceiverStore){
         const bool resolve=p==kMacroReceiverResolve;
         std::vector<std::string> names;
@@ -3501,6 +3522,66 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             for(auto& handle:it->second.history)retireTarget(handle);
             retireMacroReceiverHistory(it->second);
             temporalViews_.erase(it);
+        }
+    }
+
+    // ---- MACRO lens: depth-aware far-only defocus AFTER canonical history.
+    // Never bake a view-dependent blur into the sharp temporal/receiver
+    // history, and never apply a second blur over an authored LENS/DoF/tilt
+    // effect. Only native-size HDR depth/colour grids are certified here.
+    {
+        auto focusSettings=macro::MacroFocusSettings{};
+        focusSettings.enabled=prismaOptIn("AIVERSE_PRISMA_MACRO_FOCUS");
+        if(const auto it=viewMacroFocus_.find(viewId_);it!=viewMacroFocus_.end())
+            focusSettings=it->second;
+        const auto plan=macro::planMacroFocus(f.macroFocus,focusSettings,f.depthNear,f.depthFar);
+        if(plan.valid&&hdrFrame_&&dev.gpuHealthy()&&dev.supportsRenderTargetPasses()&&
+           w==outW&&h==outH&&!rasterSceneReady&&!dlssWanted&&
+           !motionBlurEncoded&&!depthOfFieldEncoded&&!find(PrismaType::DepthOfField)&&
+           !find(PrismaType::TiltShift)&&viewDepthOfField_.count(viewId_)==0&&
+           f.resolvedJitter.x==0.f&&f.resolvedJitter.y==0.f&&
+           src.tex.valid()&&src.w==w&&src.h==h&&sceneDepth.valid()&&program(kMacroFocus).valid()){
+            // Borrow the existing size-owned DoF colour target and scratch
+            // depth; the actual sampled scene depth is never attached.
+            const Target destination=target(set,kDof,w,h);
+            const auto scratch=depthFor(set,w,h,true);
+            gfx::TextureInfo depthInfo{};
+            if(destination.tex.valid()&&destination.tex!=src.tex&&
+               scratch.valid()&&scratch!=sceneDepth&&
+               dev.textureInfo(sceneDepth,depthInfo)&&depthInfo.width==w&&depthInfo.height==h&&
+               depthInfo.format==gfx::PixelFormat::Depth){
+                MacroFocusU u{};
+                put(u.px,1.f/float(w),1.f/float(h),flip,0);
+                put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,0);
+                put(u.lens,plan.focusDistance,plan.projectionY,plan.minSharpRange,plan.sharpFraction);
+                put(u.focus,plan.radiusCapPixels,plan.fullBlurHalfHeight,plan.autofocus?1.f:0.f,0);
+                // Temporal resolves colour onto the unjittered grid, but
+                // original D32 remains in current native sample positions.
+                const float2 depthJitter=temporalResolved?fallbackJitter:float2{};
+                put(u.source,depthJitter.x,depthJitter.y,0,0);
+                gfx::RenderTargetPassDesc pass;
+                pass.colorCount=1;pass.colors[0].texture=destination.tex;
+                pass.colors[0].clearColor[3]=1.f;pass.depth.texture=scratch;
+                if(dev.beginRenderTargets(pass)){
+                    bool encoded=false;
+                    if(dev.setPipelineChecked(pipes_[kMacroFocus])){
+                        dev.setViewport({0,0,w,h});dev.setVertexBuffer(triangle_);
+                        dev.setUniforms(0,&u,sizeof u);
+                        dev.setTexture(0,src.tex);dev.setTexture(1,sceneDepth);
+                        dev.draw(3);encoded=dev.gpuHealthy();
+                    }
+                    dev.endPass();
+                    if(encoded&&dev.gpuHealthy()){
+                        src=destination;++stats_.passes;++stats_.effects;
+                        stats_.macroFocusEncoded=true;stats_.macroFocusAutoDepth=plan.autofocus;
+                        stats_.macroFocusTier=plan.tier;
+                        stats_.macroFocusRadiusCapPixels=plan.radiusCapPixels;
+                        stats_.macroFocusReferenceRadiusPixels=plan.referenceRadiusPixels;
+                        stats_.macroFocusReferenceDistanceMetres=plan.focusDistance;
+                        stats_.macroFocusReferenceSharpRangeMetres=plan.referenceSharpRange;
+                    }
+                }
+            }
         }
     }
 

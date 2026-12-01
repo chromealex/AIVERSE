@@ -709,3 +709,21 @@ Stage 19B8b6b: explicit AIVERSE_MACRO_GPU_ICB=1 enables homogeneous rigid built-
 ### Stage 19B8b7 — automatic native receiver detail
 
 Stage 19B8b7: one shared native/ordinary batch screen mask and analytical eligibility, original full-view resolution/metric projection, union over all actual members. Base/colour retreat retains opt-in native receiver MRT if a MACRO-capable material is present, and mode changes cannot match old receiver mappings. Fixed-range homogeneous Metal GPU ICB can select all physical modes including deliberate Base when mask=0; reject accidental base shader downgrade. CPU portable STRATA aliases use their actual selected primitive bounds and borrowed source proof, current-only history because index offsets may be reused across cuts; Vulkan GPU-selected STRATA and unknown LOD retain authored detail conservatively (no readback or CPU cut selection). Authored approach/retreat and physical ICB four-tier regressions, CPU mask/admission tests and strict evidence. Existing rigid fast path, quotas and unsupported-route fallback retained. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+### Stage 19B8b8 — MACRO Focus (far defocus)
+
+Stage 19B8b8: PRISMA MACRO Focus, a presentation-only far depth-of-field effect driven by the highest actually submitted logical MACRO tier and metric camera projection. Enable globally with AIVERSE_PRISMA_MACRO_FOCUS=1 or per view with Prisma::setViewMacroFocus. Base off, MACRO1/2/3 radius caps 25/60/100% of authored max (default 18 px, hard cap 24 px), smooth zoom scaling and narrowing metric sharp interval. GPU centre-D32 autofocus by default; sky uses camera target; positive focusDistanceMetres fixes focus. Depth-aware far taps cannot blur the focal plane/foreground. HDR pass runs after canonical temporal/receiver history, before bloom; aligned current native depth sampling even with temporal jitter. Reuses existing size-owned DoF colour target/scratch depth, no new geometry, selector, readback or persistent colour history. Authored DoF/tilt-shift and LENS override take priority; initial contract native-size HDR only, skips oblique projection, motion blur, upscaling and unsupported RHI. CPU policy tests, actual near MACRO/far checker HDR/D32/display/history oracle and strict evidence marker authored. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+```cpp
+// Per LENS/PRISMA view; global opt-in is not required for this override.
+Prisma::MacroFocusSettings focus;
+focus.maxBlurPixels = 18.f;          // 0..24 native pixels
+focus.strength = 1.f;
+focus.autofocus = true;              // current centre D32, target fallback
+focus.focusDistanceMetres = 0.f;     // >0 sets fixed camera-space focus
+focus.sharpRangeFraction = .20f;
+focus.minSharpRangeMetres = .002f;
+focus.fullBlurHalfHeightMetres = .02f;
+prisma.setViewMacroFocus(viewId, focus);
+// focus.enabled=false disables that view even if the global flag is set.
+```

@@ -2270,6 +2270,15 @@ void Renderer3D::resolvePrisma() {
     f.macroTemporal=macroTemporalStamp_;
     f.macroRigidMotion=macroRigidMotion_;
     f.macroReceivers=macroReceiverFrame_;
+    // Use the actually submitted logical tier, not authored cap or a
+    // requested quality. This does not claim per-pixel GPU visibility.
+    uint8_t focusTier=0;
+    for(uint8_t tier=1;tier<=3;++tier)if(macroDetailDraws_[tier])focusTier=tier;
+    if(focusTier&&!cam_.obliqueClip&&f.width>0&&f.height>0){
+        const auto projection=cam_.proj(float(f.width)/float(f.height),dev_->info().clipDepthZeroToOne);
+        const auto targetView=cam_.view()*float4{cam_.target.x,cam_.target.y,cam_.target.z,1.f};
+        f.macroFocus={focusTier,-targetView.z,std::abs(projection.at(1,1)),cam_.ortho,true};
+    }
     post->resolve(*dev_, postOut_, f);
     macroReceiverFrame_={};macroReceiverSources_.clear();
     gfx::TextureInfo outputInfo{};

@@ -67,6 +67,11 @@ struct PrismaStats {
     bool macroReceiverHistoryStored=false,macroReceiverHistoryUsed=false;
     uint32_t macroReceiverMatchedSources=0; // mapped CPU sources, not accepted pixels
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
+    bool macroFocusEncoded=false,macroFocusAutoDepth=false;
+    uint8_t macroFocusTier=0;
+    // CPU reference values at target/fixed focus, NOT measured autofocus.
+    float macroFocusRadiusCapPixels=0,macroFocusReferenceRadiusPixels=0;
+    float macroFocusReferenceDistanceMetres=0,macroFocusReferenceSharpRangeMetres=0;
     bool externalUpscaled = false, spatialUpscaled = false;
     float jitterPixelX = 0, jitterPixelY = 0;
     bool ssrSurfaceGBuffer = false;   // SSR read normals from the shared surface G-buffer this frame
@@ -442,6 +447,14 @@ public:
     void setViewDepthOfField(uint64_t viewId, DepthOfFieldOverride dof);
     void clearViewDepthOfField(uint64_t viewId);
     bool viewDepthOfField(uint64_t viewId, DepthOfFieldOverride& out) const;
+    // Optional macro lens, independent of geometry/LOD. A view override
+    // takes priority over AIVERSE_PRISMA_MACRO_FOCUS=1; explicit
+    // enabled=false disables that view, including the global opt-in.
+    using MacroFocusSettings=macro::MacroFocusSettings;
+    void setViewMacroFocus(uint64_t id,MacroFocusSettings settings){
+        viewMacroFocus_[id]=macro::sanitizeMacroFocusSettings(settings);
+    }
+    void clearViewMacroFocus(uint64_t id){viewMacroFocus_.erase(id);}
     // Optional subpixel jitter for a COPY of the current render camera.
     // Call after setViewId/applyCameraVolumes and BEFORE Renderer3D::beginScene;
     // retain the original camera for gameplay picking and 2D overlays.
@@ -655,7 +668,7 @@ private:
     struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
                 kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kSsrGbuffer,
-                kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kMacroReceiverResolve, kMacroReceiverStore, kProgCount };
+                kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kMacroReceiverResolve, kMacroReceiverStore, kMacroFocus, kProgCount };
     struct DlssView {
         uint64_t jitterSequence = 0;
         float jitterPixelsX = 0, jitterPixelsY = 0;
@@ -793,6 +806,7 @@ private:
     struct ManualExposureOverride { bool enabled = false; float ev = 0; };
     std::map<uint64_t, ManualExposureOverride> viewManualExposure_;
     std::map<uint64_t, DepthOfFieldOverride> viewDepthOfField_;
+    std::map<uint64_t, MacroFocusSettings> viewMacroFocus_;
     std::map<uint64_t, MotionView> motionViews_;
     // Sparse CPU-only scheduling preferences; independent of render-size
     // targets and object-motion/temporal effect enablement.

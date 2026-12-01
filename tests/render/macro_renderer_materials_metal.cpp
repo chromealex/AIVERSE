@@ -53,6 +53,9 @@ struct Capture {
     std::vector<macro::TemporalReceiverSource> receiverSources;
     bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false,receiverMrtEncoded=false;
     bool receiverHistoryStored=false,receiverHistoryUsed=false,receiverHistoryReady=false,receiverColorReady=false;
+    bool macroFocusEncoded=false,macroFocusAutoDepth=false;
+    uint8_t macroFocusTier=0;
+    float macroFocusRadius=0;
     uint32_t receiverMatchedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
@@ -178,6 +181,10 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.receiverHistoryStored=prisma.stats().macroReceiverHistoryStored;
     c.receiverHistoryUsed=prisma.stats().macroReceiverHistoryUsed;
     c.receiverMatchedSources=prisma.stats().macroReceiverMatchedSources;
+    c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
+    c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
+    c.macroFocusTier=prisma.stats().macroFocusTier;
+    c.macroFocusRadius=prisma.stats().macroFocusReferenceRadiusPixels;
     dev.endPass();
     if(c.receiverHistoryStored){
         require(dev.readTextureAsync(prisma.macroReceiverHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
@@ -967,6 +974,104 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             prisma.retireView(autoRawView);prisma.retireView(autoMrtView);
             setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
             std::puts("[macro-materials] PASS automatic native MRT base colour height composite approach and retreat");
+        }
+        // Depth-based macro lens acceptance: actual near MACRO chart and
+        // far high-frequency material on a separate rigid opaque Model.
+        // Verify this optional pass never changes native HDR/D32 or the
+        // canonical receiver history. The visible foreground stays sharp.
+        {
+            auto background=makeReliefScene();
+            background->path="macro-focus-far-checker";
+            background->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+            auto& image=background->images[0];
+            image.name="macro-focus-checker.png";image.width=image.height=64;
+            std::vector<uint8_t> checker(64u*64u*4u,255);
+            for(unsigned y=0;y<64;++y)for(unsigned x=0;x<64;++x){
+                const uint8_t v=((x/4+y/4)&1u)?235:20;
+                const size_t p=(size_t(y)*64+x)*4;
+                checker[p]=checker[p+1]=checker[p+2]=v;
+            }
+            image.sharedRgba=std::make_shared<const std::vector<uint8_t>>(std::move(checker));
+            image.rgba.clear();
+            auto& material=background->materials[0];
+            material.macro={};material.macroDerivedHeightTex=-1;
+            material.normalTex=-1;material.baseTex=0;material.baseColor={1,1,1,1};
+            material.shading=ShadingModel::Unlit;material.vertexColors=false;
+            require(uploadModel(dev,*background),"actual far checker model");
+            ModelDraw farDraw;farDraw.model=background.get();farDraw.world=mat4::translate({0,0,-.08f});
+            farDraw.persistentId=914;farDraw.primitiveMaterialFilter=0;
+            const std::array<ModelDraw,1> extras{farDraw};
+            const auto camera=cameraAt(0,0,.018f);
+            const auto nearWorld=mat4::translate({-.016f,0,0});
+            Prisma::MacroFocusSettings enabledFocus;
+            enabledFocus.minSharpRangeMetres=.002f;enabledFocus.sharpRangeFraction=.10f;
+            enabledFocus.maxBlurPixels=18.f;
+            auto disabledFocus=enabledFocus;disabledFocus.enabled=false;
+            const std::array<const std::vector<Material>*,4> materials{&off,&macro1,&normal2,&macro3};
+            float lastRadius=0.f;
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            for(unsigned tier=0;tier<4;++tier){
+                const uint64_t rawView=1000+tier*2,blurView=rawView+1;
+                prisma.setViewMacroFocus(rawView,disabledFocus);
+                prisma.setViewMacroFocus(blurView,enabledFocus);
+                const std::string label="macro_focus_tier"+std::to_string(tier);
+                const auto run=[&](uint64_t id,const char* suffix){
+                    return captureView(dev,renderer,prisma,*model,materials[tier],camera,96,96,id,
+                        false,0,(label+suffix).c_str(),folder,false,true,nearWorld,true,false,
+                        nullptr,nullptr,extras,0);
+                };
+                const auto raw=run(rawView,"_sharp");
+                const auto focused=run(blurView,"_blur");
+                require(!raw.macroFocusEncoded&&focused.macroFocusEncoded==(tier!=0),
+                    "macro focus opt-in and actual detail gate");
+                require(raw.depth==focused.depth&&raw.hdr.pixels==focused.hdr.pixels,
+                    "post-only lens cannot change native scene colour or D32");
+                if(tier!=0){
+                    require(focused.macroFocusAutoDepth&&focused.macroFocusTier==tier&&
+                        focused.macroFocusRadius>lastRadius,"stronger far blur at higher MACRO tier");
+                    lastRadius=focused.macroFocusRadius;
+                }
+                if(raw.receiverHistoryStored||focused.receiverHistoryStored){
+                    require(raw.receiverHistoryStored&&focused.receiverHistoryStored&&
+                        raw.receiverColor.pixels==focused.receiverColor.pixels&&
+                        raw.receiverHistory.pixels==focused.receiverHistory.pixels,
+                        "macro focus never contaminates canonical colour or receiver history");
+                }
+                uint64_t rawEdges=0,blurEdges=0;size_t changed=0,sharp=0;
+                for(int y=12;y<84;++y)for(int x=8;x<88;++x){
+                    const size_t p=size_t(y)*96+x;
+                    if(x<32){
+                        require(std::memcmp(raw.display.pixels.data()+4*p,focused.display.pixels.data()+4*p,4)==0,
+                            "foreground macro surface exactly sharp");++sharp;
+                    }else if(x>=66){
+                        changed+=std::memcmp(raw.display.pixels.data()+4*p,focused.display.pixels.data()+4*p,4)!=0;
+                        if(x>66){
+                            rawEdges+=unsigned(std::abs(int(raw.display.pixels[4*p])-int(raw.display.pixels[4*(p-1)])));
+                            blurEdges+=unsigned(std::abs(int(focused.display.pixels[4*p])-int(focused.display.pixels[4*(p-1)])));
+                        }
+                    }
+                }
+                require(sharp>100&&rawEdges>0,"visible sharp foreground and far checker contrast");
+                if(tier==0)require(changed==0,"Base has no far blur");
+                else require(changed>32&&blurEdges<rawEdges,"actual far checker softens");
+                prisma.retireView(rawView);prisma.retireView(blurView);
+            }
+            // Existing authored camera lens takes priority over the
+            // automatic lens even when a view explicitly requests it.
+            constexpr uint64_t lensView=1008;
+            prisma.setViewMacroFocus(lensView,enabledFocus);
+            auto lensSettings=prisma.settings();
+            lensSettings.effects.push_back(defaultPrismaEffect(PrismaType::TiltShift));
+            const auto priorSettings=prisma.settings();prisma.setSettings(lensSettings);
+            const auto lens=captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,lensView,
+                false,0,"macro_focus_authored_lens_priority",folder,false,true,nearWorld,true,false,
+                nullptr,nullptr,extras,0);
+            require(!lens.macroFocusEncoded,"authored tilt-shift wins over macro focus");
+            prisma.retireView(lensView);prisma.setSettings(priorSettings);
+            require(dev.waitForResourceIdle(),"macro lens fixture resource lifetime");
+            releaseModel(dev,*background);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            std::puts("[macro-materials] PASS PRISMA macro focus tier blur sharp foreground and clean temporal history");
         }
         // Both models now share the same primitive/material and must
         // actually use one CPU-instanced batch. Compare against native
