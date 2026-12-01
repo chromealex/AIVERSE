@@ -27,6 +27,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6a.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -110,22 +111,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6c6a: asset-time canonical imported terrain MACRO normal/height plan, exact original generation/layer evidence, fenced optional relief publication, automatic same-source displacement proof and imported view preparation wired to existing sparse diagnostic coverage barrier. Host decoded-source resolver and default production switch pending.",
+      "note": "Stage 6c6b: stable certified direct height source on selected VT material slots, imported plan opt-out, actual two-slot height route gate for nonzero contrast combined relief, inactive-channel feedback skip and stale route refusal. Real streamed height field continuity still unproven; host/pass work pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Original material/VT owner retained, bounded signed relief-only pool uses existing Device allocation ledger/fences. Immutable imported material, displacement and residual certificate retain exact identity. Asset work outside frame; previous exact view/displacement reuse, canonical fallback before registration. No new mesh/material registry or shader ABI.",
+      "note": "Immutable per-generation mask routes existing U3 height to -1 under shared owner/normalized resource certificate; color/normal VT preserved, no original asset mutation. Existing direct tex5 and fixed per-ray gradients shared with final PBR. U3 640/U6 4096 unchanged; no new resource. Logical feedback routing identity retained across physical page changes.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "TerrainMacroImportSource/buildTerrainMacroImport, TerrainMacroReliefPool/publishTerrainMacroAssets, prepareGeometryClipmapImportedView and drawTerraWeaveImportedClipmapDiagnostic authored. Source generation and live metadata checked. Isolated exact C++20 pool/validator bodies compiled with test doubles; full build NOT RUN.",
+      "note": "macroStableDirectHeightMask, terrainControlMacroBlendExtent, per-channel routing/identity and active feedback cycle helpers, imported stableHeightBlend option and actual GLSL/MSL admission authored. Isolated exact C++20 bodies compiled; full repository build NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Both existing skills updated with asset-time import, exact generation/ownership and lifecycle contract. Catalog check NOT RUN.",
+      "note": "Both existing skills updated with stable-height policy, certificate scope, feedback routing and limitations. Catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -155,12 +156,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Relief pool bounded 1..32 slots, per-array 1 Mi texel cap, shared Device budget and completed fences. No per-frame normal solve, relief upload or proof scan. Exact stationary view/displacement reuse. Actual GPU timing unmeasured.",
+      "note": "No additional texture/binding/ABI or draw-time upload; skip inactive VT feedback channels while retaining existing targets. Existing analytical budgets unchanged. GPU timing NOT measured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Full native C++/GLSL/MSL compilation and real Metal/Vulkan visual/performance acceptance NOT RUN.",
+      "note": "32 final GLSL/MSL relief source variants (16 VT/16 direct) checked; native compilation and real Metal/Vulkan visual/performance acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -180,22 +181,22 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact extracted C++20 validator and pool bodies compiled with warnings as errors using isolated Device/ledger/uploader test doubles: 46080 mip, 18432 normal, 1000 lifecycle scenarios PASS. 13 fetched-source contract checks PASS. Three-slot repository mock fixture authored; full CTest/native GPU NOT RUN.",
+      "note": "Exact extracted C++20 routing/resource and schedule helpers compiled with warnings as errors using narrow test doubles: 10000 masks, 11560000 slot pairs, 60000 route identities, 46092 metadata, 256 active mask/slot, 1152 cursor/mask, 336 full cycles PASS. 32 final relief shader-source variants PASS. Full repository fixture authored, CTest/native GPU NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6c6a handoff recorded on isolated joint branch; main/source branch unchanged.",
+      "note": "Stage 6c6b handoff recorded on isolated joint branch; main/source branch unchanged.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Asset source generation, optional publication, exact proof, view preparation, release/shutdown and host limitations documented.",
+      "note": "Stable direct height source selection, unchanged legacy route, opt-out, generation and feedback policy, true VT continuity and native limitations documented.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Not ready: actual decoded-source host and production terrain switch, VT height-contrast continuity, receiver/pass parity, camera-local precision, arbitrary slopes/composite residual, Studio/MCP and native visual/performance gates pending.",
+      "note": "Not ready: actual streamed-height continuity, production asset loader/host activation, shadow/GI/SSR/temporal receiver parity, arbitrary slope/composite residual, camera-local precision, Studio/MCP and native visual/performance gates pending.",
       "evidence": []
     }
   },
