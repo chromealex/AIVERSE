@@ -150,6 +150,12 @@ struct TerrainControlPbrAssets {
     // Optional immutable signed-height publication from this SAME asset
     // owner. retain/markUsed must also cover its actual texture lifetime.
     TerrainMacroReliefLease macroRelief;
+    // Asset owner certifies that the existing normalized height array
+    // uses repeat, translation-invariant linear/trilinear sampling with
+    // fixed explicit gradients (no nonlinear sampler or custom graph).
+    // Only needed for nonzero height-contrast blend during a combined
+    // relief ray. False preserves pure/paint-only relief and ordinary PBR.
+    bool macroHeightBlendLinearCertified=false;
 };
 struct alignas(16) TerrainControlPbrUniforms {
     std::array<std::array<float,4>,32> palette{};
