@@ -15,11 +15,14 @@ import numpy as np
 from PIL import Image
 
 SEED = 20261201
-SAND_TILE = (.08, .08)
+SAND_TILE = (.032, .032)
+SAND_CELL = .00016
+SAND_DIAMETER = (.00024, .00032)
+SAND_GRAIN_HEIGHT = .00022
 LEAF_TILE = (.007, .016)
-SAND_RELIEF = .00035
-LEAF_RELIEF = .000025
-SIZE = 256
+SAND_RELIEF = .00042
+LEAF_RELIEF = .000040
+SIZE = 512
 # The 4 m macro inspection area lies in a longer gently curving trail.
 # Coarser geometry away from the inspection area keeps the world bounded.
 Z = np.concatenate((np.linspace(-38., -6., 65),
@@ -107,6 +110,51 @@ def normal_map(h, tile):
     return .5+.5*v/np.linalg.norm(v, axis=-1, keepdims=True)
 
 
+def sand_bed(rng):
+    # Periodic grain-scale proxy for unresolved views. This is not a second
+    # mesh or an approximation of the resolved hit depth. The actual MACRO
+    # field has independent unwrapped canonical site IDs.
+    n=int(round(SAND_TILE[0]/SAND_CELL))
+    size_t=n,n
+    jx=.08+.84*rng.random(size_t)
+    jy=.08+.84*rng.random(size_t)
+    t=rng.random(size_t)
+    t=t*(2.-t)
+    ru=.5*(SAND_DIAMETER[0]+(SAND_DIAMETER[1]-SAND_DIAMETER[0])*t)/SAND_CELL
+    rv=ru*(.78+.22*rng.random(size_t))
+    rotation=2*math.pi*rng.random(size_t)
+    co,si=np.cos(rotation),np.sin(rotation)
+    heights=.55+.45*rng.random(size_t)
+    mineral=rng.random(size_t)
+    facets=[.68+.24*rng.random(size_t) for _ in range(4)]
+    cap=.72+.24*rng.random(size_t)
+    x,y=np.meshgrid((np.arange(SIZE)+.5)*n/SIZE,(np.arange(SIZE)+.5)*n/SIZE)
+    ix,iy=np.floor(x).astype(int),np.floor(y).astype(int)
+    best=np.zeros_like(x)
+    pigment=np.full_like(x,.45)
+    for dv in (-1,0,1):
+        for du in (-1,0,1):
+            cx,cy=ix+du,iy+dv
+            at=(cy%n,cx%n)
+            dx=x-cx-jx[at]
+            dy=y-cy-jy[at]
+            u=(dx*co[at]+dy*si[at])/ru[at]
+            v=(-dx*si[at]+dy*co[at])/rv[at]
+            h=np.sqrt(np.maximum(0.,1.-u*u-v*v))
+            for i,axis in enumerate((u,-u,v,-v)):
+                h=np.minimum(h,(facets[i][at]-.8*axis)/.6)
+            h=np.maximum(0.,np.minimum(h,cap[at]))*heights[at]
+            update=h>best
+            best=np.maximum(best,h)
+            pigment=np.where(update,mineral[at],pigment)
+    # Aggregate normal has limited amplitude, leaving actual grain height
+    # to the analytical union. Colour has the same narrow mineral gamut.
+    color=np.array([.26,.215,.154])+pigment[...,None]*np.array([.19,.166,.133])
+    height=(best-.40)*SAND_GRAIN_HEIGHT*.22
+    rough=.83+.12*(1.-best)
+    return color,height,rough
+
+
 def maps(out):
     rng = np.random.default_rng(SEED)
     textures = out / "textures"
@@ -138,16 +186,10 @@ def maps(out):
                      np.zeros_like(roughness)), -1), "linear AO/roughness/metallic", True),
             height=save(prefix+"_height", q, "linear signed height", height_bound))
 
-    # No low-frequency ripple baked into the repeated 80 mm chart.
-    # At ordinary distance this is an even quartz aggregate; at macro
-    # distance the existing analytic grains own individual silhouettes.
-    fine = noise(rng, 53, 49)
-    micro = noise(rng, 109, 113)
-    mineral = rng.random((SIZE,SIZE))
-    sand_h = SAND_RELIEF*(.24*(2*fine-1)+.14*(2*micro-1))
-    mix = .24*fine+.42*micro+.34*mineral
-    sand_color = np.array([.275,.237,.184])+mix[...,None]*np.array([.125,.113,.104])
-    sand = pbr("sand",sand_color,sand_h,.82+.14*fine,SAND_TILE,SAND_RELIEF,False)
+    # The base texture represents packed grains, not clouds of smooth
+    # value noise. Mips aggregate this pattern as real grain detail fades.
+    sand_color,sand_h,sand_rough=sand_bed(rng)
+    sand=pbr("sand",sand_color,sand_h,sand_rough,SAND_TILE,SAND_RELIEF,False)
     soil_noise = noise(rng,37,41)
     soil_fine = noise(rng,83,79)
     soil_color = np.array([.074,.089,.036]) + (.55*soil_noise+.45*soil_fine)[...,None]*np.array([.072,.081,.047])
@@ -157,12 +199,17 @@ def maps(out):
     u, v = np.meshgrid((np.arange(SIZE)+.5)/SIZE, (np.arange(SIZE)+.5)/SIZE)
     variation = noise(rng, 9, 3)
     midrib = np.maximum(0, np.cos(2*np.pi*(u-.5)))**90
-    fibres = .5+.5*np.cos(2*np.pi*(37*u+.08*np.sin(2*np.pi*v)))
-    striae = .5+.5*np.cos(2*np.pi*(83*u+.15*np.sin(2*np.pi*v)))
-    leaf_h = LEAF_RELIEF*(.68*midrib+.33*(fibres-.5)+.18*(striae-.5))
-    leaf_color = (np.array([.028,.065,.016])
-                  + (variation*.6+fibres*.4)[...,None]*np.array([.058,.096,.025])
-                  + midrib[...,None]*np.array([.038,.040,.016]))
+    # Longitudinal irregular fibres, broken pigment and small elongated
+    # epidermal cells. The GPU additionally traces a textureless subgrid.
+    phase=noise(rng,17,5)
+    fibres=(.5+.5*np.cos(2*np.pi*(37*u+.20*phase)))**2
+    striae=(.5+.5*np.cos(2*np.pi*(83*u+.27*phase)))**2
+    cells=noise(rng,137,19)
+    cuticle=noise(rng,181,173)
+    leaf_h=LEAF_RELIEF*(.16+.42*midrib+.17*fibres+.09*striae+.12*cells+.04*cuticle)
+    leaf_color=(np.array([.022,.052,.010])
+        +(variation*.30+fibres*.18+cells*.37+cuticle*.15)[...,None]*np.array([.055,.128,.034])
+        +midrib[...,None]*np.array([.035,.051,.011]))
     grass = pbr("grass",leaf_color,leaf_h,.58+.20*variation,LEAF_TILE,LEAF_RELIEF,True)
     grass["thickness"] = save("grass_thickness", .35+.45*midrib+.08*variation,
          "linear leaf thickness factor; bound through the free occlusion slot", True)
@@ -288,19 +335,22 @@ def build(out):
         return len(materials)-1
 
     sand_profile = dict(version=1, mode="granular", tileMetres=list(SAND_TILE),
-                        maxDisplacementMetres=SAND_RELIEF, maxDetail=3, density=.94,
-                        grain=dict(seed=6968129, cellMetres=.00043, minDiameter=.00014,
-                                   maxDiameter=.00039, maxHeight=.00018, minAspect=.48,
-                                   layoutVersion=4, microShadowStrength=.65),
-                        appearance=dict(strength=.60, chroma=.22, firstScaleMetres=.0015,
-                                        minScaleMetres=.000002, grainTint=.65, grainMix=.80))
+                        maxDisplacementMetres=SAND_RELIEF,maxDetail=3,density=1.,
+                        grain=dict(seed=6968129,cellMetres=SAND_CELL,minDiameter=SAND_DIAMETER[0],
+                                   maxDiameter=SAND_DIAMETER[1],maxHeight=SAND_GRAIN_HEIGHT,minAspect=.78,
+                                   layoutVersion=5,microShadowStrength=.86),
+                        appearance=dict(strength=.48,chroma=.10,firstScaleMetres=.00040,
+                                        minScaleMetres=.0000005,persistence=.81,grainTint=.84,grainMix=.93))
     sm = material("Fine quartz sand - MACRO granular", (1, 1, 1), sand, sand_profile)
     soil = material("Meadow earth and organic ground cover", (1.,1.,1.), soil_maps)
     leaf_profile = dict(version=1, mode="normalHeight", tileMetres=list(LEAF_TILE),
                         maxDisplacementMetres=LEAF_RELIEF, maxDetail=3,
                         heightTexture=tex(grass["height"]),
-                        appearance=dict(strength=.10, chroma=.08, firstScaleMetres=.0006,
-                                        minScaleMetres=.000002))
+                        grain=dict(seed=812921),
+                        fineRelief=dict(subdivisionsU=4,subdivisionsV=2,
+                                        amplitudeMetres=.000005,twoSided=True),
+                        appearance=dict(strength=.42,chroma=.09,firstScaleMetres=.00012,
+                                        minScaleMetres=.0000005,persistence=.82))
     gm = [material("Grass blade "+str(i), tone, grass, leaf_profile, True)
           for i, tone in enumerate(((.74,.81,.65), (1.,1.,1.), (1.,.91,.67)))]
     for mi in gm:
@@ -441,11 +491,12 @@ def build(out):
     ]
     recipe = dict(id="macro-sand-grass", model="scene.gltf", width=1920, height=1080,
                   fovYDegrees=42, near=.0007, far=65, cameras=cameras, macroMode="auto",
-                  macroShadowRadius=3.0,
+                  macroShadowRadius=3.0, macroShadowMinRadius=.45,
+                  macroShadowPrecision=dict(lateralMetres=.10,nearMetres=.75,farMetres=.75,biasTexels=.35),
                   sunDirection=[-.46,.81,.36], sunColor=[1.,.98,.96], sunIntensity=1.65,
                   skyColor=[.44,.52,.65], groundColor=[.12,.13,.105], clearColor=[.32,.48,.68],
                   materialQuality="high", modelOptimization=dict(lod=False, instancing=False),
-                  look=dict(shadowMapSize=4096,shadowSoftness=.65,screenBounce=False),
+                  look=dict(shadowMapSize=8192,shadowSoftness=.004,screenBounce=False),
                   modelWindRig=dict(rigFile="wind-rig.json",
                       materials=[materials[i]["name"] for i in gm], windX=1.6,windZ=.6,
                       gust=.35, metresPerMps=.0004,
@@ -466,11 +517,13 @@ def build(out):
                                power=1.2, bias=.05, maxPixels=16),
                           dict(type="autoExposure", keyValue=.18, minEV=-2., maxEV=2.,
                                centerWeight=.75, centerRadius=.4, highlightRejection=.55),
-                          dict(type="temporalResolve", historyWeight=.72, jitterPixels=.35,
+                          dict(type="temporalResolve", historyWeight=.55, jitterPixels=.25,
                                historyConfidence=.85, renderScale=1., reconstructionSharpness=.12),
                           dict(type="bloom", threshold=2.5, knee=.45, intensity=.16, radius=.45),
                           dict(type="colorGrade", contrast=1.02, saturation=.91, temperature=0.),
-                          dict(type="smaa")]))
+                          dict(type="smaa",threshold=.14)]))
+    # Close presets have an independent clipping plane for grains/leaf cells.
+    for i in (3,4,6): cameras[i]["near"]=.000045
     dump(out/"scene.json", recipe)
     dump(out/"scene-off.json", dict(recipe, id="macro-sand-grass-off", macroMode="off"))
     # Retreat from sand before moving to the leaf; no interpolation through soil.
@@ -485,6 +538,7 @@ def build(out):
                     trailSections=[dict(z=float(z),left=edge(float(z),-1),right=edge(float(z),1),
                                         y=path_height(float(z))) for z in Z],
                     sandProfile=sand_profile, grassProfile=leaf_profile,
+                    sandSitesPerSquareMetre=1./(SAND_CELL*SAND_CELL),
                     maps=records, unboundAuthoringMaps=["sand_height","soil_height",
                                                          "grass_direction","grass_density"],
                     densityUsedByGenerator=True, windRigNodes=len(rig_nodes), nativeEvidence=False)
