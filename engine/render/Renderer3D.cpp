@@ -2442,10 +2442,10 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
     if(!macroTileScratch_.init(*dev_,gpuDeviceLease_)){
         macroLocalTileStats_.scratchUnavailable=macroLocalTileStats_.planned;return;
     }
-    uint64_t sites=0;
-    for(const auto& t:ctx.plan.tiles)sites+=2*t.sampleCount()+t.pixelCount();
+    uint64_t sites=0,nativePixels=0;
+    for(const auto& t:ctx.plan.tiles){sites+=2*t.sampleCount()+t.pixelCount();nativePixels+=t.pixelCount();}
     macro::TileReplayBudget raster{sites,3u*macroLocalTileStats_.planned};
-    macro::GpuScreenBudget compute{sites,3u*macroLocalTileStats_.planned};
+    macro::GpuScreenBudget compute{sites+nativePixels,4u*macroLocalTileStats_.planned};
     macro::SelectedOpaqueReplayBudget draws{65536,true};
     for(const auto& tile:ctx.plan.tiles){
         if(drawCost>draws.remainingDraws/3u||!dev_->gpuHealthy())break;
@@ -2460,7 +2460,7 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
             [this](gfx::Device&,const macro::TileReplayContext& pass,const macro::SelectedOpaqueCommand& command){
                 return command.kind==macro::SelectedOpaqueKind::Mesh?
                     bindMacroTileMesh(pass,command):bindMacroTileModel(pass,command);
-            });
+            },macro::defaultTileFeatherPixels);
         if(!ok){++macroLocalTileStats_.failed;break;}
         ++macroLocalTileStats_.encoded;
         if(ctx.schedulingHistory)ctx.schedulingHistory->encoded(tile);
