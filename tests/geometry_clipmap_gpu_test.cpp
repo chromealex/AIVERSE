@@ -178,6 +178,10 @@ public:
         require(pass&&count&&count%3==0&&first%3==0&&!base&&instances==1,"indexed draw");
         draws.push_back(current);drawRanges.emplace_back(first,count);++drawsCount;
     }
+    bool drawIndexedChecked(uint32_t count,uint32_t first,int32_t base,uint32_t instances,bool canonical)override{
+        if(!pass||canonical||!boundPipeline.valid()||!pipelines.contains(boundPipeline.id))return false;
+        drawIndexed(count,first,base,instances);return true;
+    }
 };
 struct Fixture {
     MockDevice d;
