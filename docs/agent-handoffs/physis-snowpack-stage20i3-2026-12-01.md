@@ -1,6 +1,6 @@
 # PHYSIS / TerraWeave / MACRO Stage 20I3 — dynamic snow-top publication
 
-Base: `999116908a8dcec4fcbf1610493f876c078470ec`. Implementation through `fc670b96c9c6ef942da9d71b554c14a001130d1d`. Integration staging: `feature/macro-stage20i3-snow-terrain-20261201`; intended branch `feature/macro-microgeometry-20261130`.
+Base: `999116908a8dcec4fcbf1610493f876c078470ec`. Implementation through `fc670b96c9c6ef942da9d71b554c14a001130d1d`; documentation checkpoint `03d0ce8761aa9e9721f7dd81029c47ea93aec842`. Integration staging: `feature/macro-stage20i3-snow-terrain-20261201`; intended branch `feature/macro-microgeometry-20261130`.
 
 ## Delivered
 Read committed snow depths from PHYSIS, not VFX. Planar immutable interpolated field and selective live terrain patch/collision/nav updates through existing TerraWeave owners. Planetary canonical corner aliases receive identical radial offsets in an immutable derived Surface, with explicit GameView and existing body-local PlanetTerrainCollision native owner publication. No soil/terrain/snow authority changes, no main merge.
@@ -52,3 +52,6 @@ This is opt-in native API wiring, not a tested live game scene or renderer scree
 - `docs/features/macro-microgeometry.json`
 - `docs/agent-handoffs/physis-snowpack-stage20i3-2026-12-01.md`
 - `docs/handoffs/macro-stage20i3-snow-terrain-2026-12-01.md`
+
+## Finalization
+Exact Clang/GCC oracle binaries rerun successfully (400000 sample pairs and 90349 covered changed points each). Repeated 19 focused readback checks PASS; no PHYSIS/canonical Surface source changes. Native CTest and live GameView/Box3D/GPU/Studio validation remain NOT RUN. Duplicate parallel-finalization manifest notes consolidated.
