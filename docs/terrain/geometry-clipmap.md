@@ -2098,3 +2098,10 @@ The shared Metal BVH gains a dedicated ALR2 branch using packed native R/RG heig
 Stage 6c7k12e: sorted ALR2 checked PBR publication and bounded continuous/composite ray visibility on Vulkan, sharing existing four SSBO bindings and native Metal/Vulkan fixture; fixed GPU-refit and automatic ModelDraw remain pending.
 
 GLSL 450 ALR2 uses packed original height bytes, bounded periodic quadratic cell traversal and anchored grain union, with explicit ALR2 header/SSBO extent checks. The production PBR shader and diagnostic ray kernel share the same ray-query source. Existing sorted checked publication and paged buffers support both Metal and Vulkan with the unchanged four Vulkan SSBOs and same-view stamps; legacy ALPH and fixed GPU-refit behavior stay unchanged. Recording and native fixtures authored, build/CTest/catalog/Metal/Vulkan execution NOT RUN. Production remains opt-in and automatic host capture is pending.
+
+
+## Stage 6c7k12f — mixed ALR2 status-gated GPU refit
+
+Stage 6c7k12f: status-gated mixed ALR2 fixed GPU refit publication on Metal/Vulkan, exact full CPU prefix and device/frame/fence/scene/revision admission; GPU-only suffix remains opaque; automatic ModelDraw/terrain relief provenance pending.
+
+The existing GPU refit transaction supports one typed ALPH or ALR2 sidecar. ALR2 fixed tails bind exact full CPU prefix bytes and same device/frame/fence/scene/revision; only freshly rebuilt receipts may enter the explicit owner path. GPU-only override/STRATA/RtDeform reservations remain opaque. Metal places the tail after logical nodes; Vulkan places it after the existing status service node. Both status PBR permutations reject any status other than the exact accepted word before ray reads, with no new bindings or persistent geometry. Recording and real Vulkan pose/refit ray fixtures authored; native Metal status variant compile fixture added. Build/CTest/catalog/native GPU NOT RUN; production gate remains off.

@@ -509,6 +509,12 @@ void main(){
     const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrRelief,"MACRO ALR2 PBR compile"});
 #endif
     assert(pbr.valid());dev.destroyCompute(pbr);
+#if defined(AIVERSE_MACRO_TEST_METAL)
+    const auto statusPbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,nullptr,"MACRO ALR2 status PBR compile"});
+#else
+    const auto statusPbr=dev.createCompute({nullptr,luma_vk::kDirectPbrReliefStatus,"MACRO ALR2 status PBR compile"});
+#endif
+    assert(statusPbr.valid());dev.destroyCompute(statusPbr);
     std::puts("[macro-gpu] ALR2 continuous/composite native ray fixture PASS");
 }
 } // namespace

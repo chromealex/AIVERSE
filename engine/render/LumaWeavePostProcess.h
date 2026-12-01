@@ -283,6 +283,25 @@ public:
         geometryPublished_=true;checkedGeometry_=next;return true;
     }
 
+    // Mixed ALR2 follows the same checked-only demand and native status
+    // gate. A failed tail build/refit cannot authorize stale composition.
+    bool publishFreshCheckedGpuReliefCasterGeometry(
+            std::span<const GiGpuBvhTri> prefix,std::span<const GiCpuAlphaTriangle> prefixCoverage,
+            std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,
+            std::span<const LumaGpuReliefBinding> bindings,
+            std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
+            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
+            std::span<const GiGpuClusterCasterBatch> clusters={},
+            std::span<const GiGpuDeformedCasterBatch> deformed={}){
+        if(!sceneToken||sceneToken_!=sceneToken||!requireCheckedSurfaceView(revision)||
+           !canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setGpuReliefCasterGeometry(prefix,prefixCoverage,images,bindings,ranges,
+                                                  revision,sceneToken,maxTriangles,clusters,deformed))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
+    }
+
     // Only the explicit checked receiver route may publish GPU-authored
     // geometry. The producer owns the inactive destination and encoders.
     bool publishFreshCheckedGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,

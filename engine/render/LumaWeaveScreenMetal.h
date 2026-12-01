@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -155,13 +156,13 @@ public:
             if(denoise_.valid())dev_->destroyCompute(denoise_);
             if(pbr_.valid())dev_->destroyCompute(pbr_);
             if(pbrDenoise_.valid())dev_->destroyCompute(pbrDenoise_);
-            for(auto h:{casterExpand_,casterRefit_,pbrCaster_,pbrAlpha_,pbrAlphaCaster_,pbrRelief_,clusterCasterScan_,clusterCasterExpand_})
+            for(auto h:{casterExpand_,casterRefit_,pbrCaster_,pbrAlpha_,pbrAlphaCaster_,pbrRelief_,pbrReliefCaster_,clusterCasterScan_,clusterCasterExpand_})
                 if(h.valid())dev_->destroyCompute(h);
         }
         dev_=nullptr;vulkan_=false;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
         lightBuffer_={};clusterBuffer_={};indexBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
-        casterExpand_={};casterRefit_={};pbrCaster_={};pbrAlpha_={};pbrAlphaCaster_={};pbrRelief_={};gpuCasterStamp_={};alphaStamp_={};reliefGeometry_=false;
+        casterExpand_={};casterRefit_={};pbrCaster_={};pbrAlpha_={};pbrAlphaCaster_={};pbrRelief_={};pbrReliefCaster_={};gpuCasterStamp_={};alphaStamp_={};reliefGeometry_=false;
         clusterCasterScan_={};clusterCasterExpand_={};
         raw_={};for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
         sourcePacket_={};settings_={};worstCandidates_=worstShadowCasters_=0;
@@ -336,7 +337,36 @@ public:
             size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
             std::span<const GiGpuClusterCasterBatch> clusters={},
             std::span<const GiGpuDeformedCasterBatch> deformed={},const LumaGpuAlphaFixedTail* alpha=nullptr) {
-        if(!gpuCasterSourcesSupported(!ranges.empty(),!deformed.empty())||busy()||!dev_->gpuHealthy()||
+        return setGpuCasterGeometryImpl(prefix,ranges,revision,sceneToken,maxTriangles,clusters,deformed,
+                                        alpha,{},{},{});
+    }
+
+    // Explicit ALR2 fixed CPU prefix + ordinary GPU-owned geometry.
+    // The encoder never attaches relief to unknown GPU-generated vertices.
+    // All borrowed receipt/material data remains synchronous.
+    bool setGpuReliefCasterGeometry(std::span<const GiGpuBvhTri> prefix,
+            std::span<const GiCpuAlphaTriangle> prefixCoverage,
+            std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,
+            std::span<const LumaGpuReliefBinding> bindings,
+            std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
+            size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
+            std::span<const GiGpuClusterCasterBatch> clusters={},
+            std::span<const GiGpuDeformedCasterBatch> deformed={}){
+        if(bindings.empty()||prefixCoverage.size()!=prefix.size())return false;
+        return setGpuCasterGeometryImpl(prefix,ranges,revision,sceneToken,maxTriangles,clusters,deformed,
+                                        nullptr,prefixCoverage,images,bindings);
+    }
+
+private:
+    bool setGpuCasterGeometryImpl(std::span<const GiGpuBvhTri> prefix,
+            std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
+            size_t maxTriangles,std::span<const GiGpuClusterCasterBatch> clusters,
+            std::span<const GiGpuDeformedCasterBatch> deformed,const LumaGpuAlphaFixedTail* alpha,
+            std::span<const GiCpuAlphaTriangle> prefixCoverage,
+            std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,
+            std::span<const LumaGpuReliefBinding> bindings){
+        const bool relief=!bindings.empty();
+        if((alpha&&relief)||!gpuCasterSourcesSupported(!ranges.empty(),!deformed.empty())||busy()||!dev_->gpuHealthy()||
            !dev_->canUpdateSharedBuffers()||!revision||!sceneToken||
            (geometryReady_&&revision<=geometryRevision_)||
            (ranges.empty()&&clusters.empty()&&deformed.empty()))return false;
@@ -349,25 +379,46 @@ public:
         GiGpuCasterRefitTopology topology;
         if(!makeGiGpuCasterRefitTopology(count,topology)||!ensureGpuCasterPipelines()||
            (!clusters.empty()&&!ensureClusterCasterPipelines())||
-           (alpha&&!ensureAlphaCasterPipeline()))return false;
+           (alpha&&!ensureAlphaCasterPipeline())||
+           (relief&&!ensureReliefCasterPipeline()))return false;
+        // Rebuild from current receipts only after pipeline and topology
+        // admission. No caller-supplied stale ALR2 tail can be published.
+        std::optional<LumaGpuReliefFixedTail> fixedRelief;
+        if(relief){
+            try{
+                fixedRelief=LumaGpuReliefPacket::buildFixed(*dev_,prefixCoverage,images,count,prefix,
+                                                            bindings,sceneToken,revision);
+                if(!fixedRelief)return false;
+            }catch(const std::exception&){return false;}
+        }
+        const size_t extra=relief?fixedRelief->nodes().size():alpha?alpha->nodes().size():0;
         GiGpuCasterStatusTail tail{topology.nodes.size(),0};
         if(vulkan_&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
                                          offsetof(GiGpuBvhNode,meta),tail))return false;
         if(!pagedGeometry_.publishGpuRefit(*dev_,count,tail.physicalNodes,
                 [&](gfx::BufferHandle tri,gfx::BufferHandle nodes,gfx::BufferHandle status){
+                    // The owner thread keeps these bindings frozen, but
+                    // recheck live revisions after inactive-slot allocation
+                    // as well, before any candidate writes or dispatches.
+                    for(const auto& binding:bindings)
+                        if(!binding.model||!binding.material||!binding.receipt||
+                           !binding.receipt->current(*dev_,*binding.model,*binding.material))return false;
                     GiGpuCasterCandidateReceipt receipt;
                     return encodeGiGpuMixedCasterCandidate(*dev_,
                         {casterExpand_,casterRefit_,clusterCasterScan_,clusterCasterExpand_},
-                        prefix,ranges,clusters,sceneToken,revision,{tri,nodes,status},receipt,maxTriangles,deformed,alpha)&&
+                        prefix,ranges,clusters,sceneToken,revision,{tri,nodes,status},receipt,maxTriangles,deformed,alpha,
+                        fixedRelief?&*fixedRelief:nullptr)&&
                         receipt.encoded&&receipt.triangles==count&&receipt.nodes==topology.nodes.size()&&
                         stamp.matches(receipt.frameSerial,receipt.fence,receipt.sceneToken,receipt.geometryRevision)&&
                         receipt.buffers.triangles==tri&&receipt.buffers.nodes==nodes&&receipt.buffers.status==status;
-                },alpha?alpha->nodes().size():0))return false;
-        gpuCasterStamp_=stamp;alphaStamp_=alpha?stamp:GiGpuCasterFrameStamp{};reliefGeometry_=false;pagedGeometryActive_=true;geometryReady_=true;
+                },extra))return false;
+        gpuCasterStamp_=stamp;alphaStamp_=(alpha||relief)?stamp:GiGpuCasterFrameStamp{};
+        reliefGeometry_=relief;pagedGeometryActive_=true;geometryReady_=true;
         geometryRevision_=revision;nodeCount_=uint32_t(topology.nodes.size());
         invalidateHistory();return true;
     }
 
+public:
     // Explicit same-view CPU-authored alpha geometry. The host certifies
     // completeness/lifetime at the checked view barrier; no ordinary fallback.
     bool setAlphaGeometry(const GiCpuAlphaVisibility& snapshot,uint64_t revision,uint64_t sceneToken){
@@ -466,9 +517,9 @@ public:
                         gfx::TextureHandle objectVelocity={},uint64_t checkedSceneToken=0) {
         Submission result;
         const bool gpuCaster=gpuCasterGeometryActive(),alpha=alphaGeometryActive(),relief=reliefGeometryActive();
-        const auto checkedPipeline=relief?pbrRelief_:(gpuCaster?pbrAlphaCaster_:pbrAlpha_);
+        const auto checkedPipeline=relief?(gpuCaster?pbrReliefCaster_:pbrRelief_):
+            (gpuCaster?pbrAlphaCaster_:pbrAlpha_);
         if(!geometryCurrentForScene(checkedSceneToken)||
-           (relief&&gpuCaster)||
            (gpuCaster&&(!surface.complete()||!pbrCaster_.valid()))||
            (alpha&&(!surface.complete()||!checkedPipeline.valid())))return result;
         if(surface.any() && !surface.complete())return result;
@@ -678,6 +729,13 @@ public:
     }
 
 private:
+    bool ensureReliefCasterPipeline(){
+        if(pbrReliefCaster_.valid())return true;
+        if(!gpuCasterGeometrySupported())return false;
+        pbrReliefCaster_=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,
+            luma_vk::kDirectPbrReliefStatus,"Luma ALR2 status-gated direct GGX"});
+        return pbrReliefCaster_.valid();
+    }
     bool ensureAlphaCasterPipeline(){
         if(pbrAlphaCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
@@ -790,7 +848,7 @@ private:
     gfx::Device* dev_=nullptr;
     bool vulkan_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
-    gfx::ComputeHandle casterExpand_{},casterRefit_{},pbrCaster_{},pbrAlpha_{},pbrAlphaCaster_{},pbrRelief_{};
+    gfx::ComputeHandle casterExpand_{},casterRefit_{},pbrCaster_{},pbrAlpha_{},pbrAlphaCaster_{},pbrRelief_{},pbrReliefCaster_{};
     gfx::ComputeHandle clusterCasterScan_{},clusterCasterExpand_{};
     GiGpuCasterFrameStamp gpuCasterStamp_{},alphaStamp_{};
     bool reliefGeometry_=false;

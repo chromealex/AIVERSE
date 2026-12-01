@@ -550,8 +550,12 @@ inline constexpr const char* kDirectPbrAlpha = "#define LUMAWEAVE_PBR 1\n#define
 inline constexpr const char* kDirectPbrAlphaStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
     AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
-// Sorted CPU ALR2: separate magic, no status-gated refit admission yet.
+// ALR2 uses distinct magic. The refit variant checks the existing
+// mirrored status node before the following sidecar header.
 inline constexpr const char* kDirectPbrRelief = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
+    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+
+inline constexpr const char* kDirectPbrReliefStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
     AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 // Spatial edge-aware 3x3 + temporal reprojected history (Metal LumaWeaveDenoise).

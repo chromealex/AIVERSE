@@ -1,9 +1,10 @@
-// Staged ALR2 wire format for native continuous/composite MACRO visibility.
-// Sorted ALR2 has explicit Metal/Vulkan checked consumers; the fixed-refit
-// candidate remains staged only. ALPH stays separate.
+// ALR2 wire format for native continuous/composite MACRO visibility.
+// Sorted and fixed-refit ALR2 have explicit Metal/Vulkan checked
+// consumers. ALPH stays separate.
 // Original GiGpuBvhTri/Node ABI is unchanged.
 #pragma once
 #include "LumaGpuAlphaPacket.h"
+#include "GiGpuCasterStatus.h"
 #include "MacroUploadedRelief.h"
 #include <algorithm>
 #include <array>
@@ -34,18 +35,23 @@ public:
         return !nodes_.empty()&&index<nodes_[0].meta[3]?nodes_[1+index/4].meta[index%4]:0u;
     }
     bool matchesPrefix(std::span<const GiGpuBvhTri> prefix)const noexcept{
-        if(prefix.size()!=prefixCount_)return false;
-        for(const auto& entry:proceduralPrefix_)
-            if(entry.first>=prefix.size()||
-               std::memcmp(&entry.second,&prefix[entry.first],sizeof(GiGpuBvhTri)))return false;
-        return true;
+        return prefix.size()==prefixCount_&&prefix.size()==prefix_.size()&&
+            (prefix.empty()||std::memcmp(prefix.data(),prefix_.data(),prefix.size_bytes())==0);
+    }
+    // A diagnostic tail built without an explicit scene/revision is
+    // inspectable, not encodable. The owner rebuilds a stamped tail from
+    // live receipts in the same synchronous publication call.
+    bool current(const gfx::Device& dev,uint64_t scene,uint64_t revision)const noexcept{
+        return device_==&dev&&stamp_.matches(dev.frameSerial(),dev.gpuSubmissionFence(),scene,revision);
     }
 private:
     friend class LumaGpuReliefPacket;
     LumaGpuReliefFixedTail()=default;
     size_t prefixCount_=0,triangleCount_=0,heightBytes_=0;
     std::vector<GiGpuBvhNode> nodes_;
-    std::vector<std::pair<uint32_t,GiGpuBvhTri>> proceduralPrefix_;
+    std::vector<GiGpuBvhTri> prefix_; // at most 65536 triangles; exact fixed-order CPU receipt
+    const gfx::Device* device_=nullptr;
+    GiGpuCasterFrameStamp stamp_{};
 };
 
 class LumaGpuReliefPacket {
@@ -92,8 +98,11 @@ public:
             std::span<const GiCpuAlphaTriangle> prefixCoverage,
             std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,size_t total,
             std::span<const GiGpuBvhTri> prefixGeometry,
-            std::span<const LumaGpuReliefBinding> bindings){
-        if(!total||total>GiGpuBvh::kMaxPagedTriangles||
+            std::span<const LumaGpuReliefBinding> bindings,
+            uint64_t sceneToken=0,uint64_t revision=0){
+        const GiGpuCasterFrameStamp stamp{dev.frameSerial(),dev.gpuSubmissionFence(),sceneToken,revision};
+        if(bool(sceneToken)!=bool(revision)||(sceneToken&&!stamp.valid())||
+           !total||total>GiGpuBvh::kMaxPagedTriangles||
            prefixCoverage.size()>total||prefixGeometry.size()!=prefixCoverage.size()||
            bindings.empty()||bindings.size()>GiCpuAlphaVisibility::kMaxReliefSources)return {};
         std::vector<macro::RayReliefSource> sources;
@@ -115,10 +124,11 @@ public:
         LumaGpuReliefFixedTail result;
         result.prefixCount_=prefixGeometry.size();result.triangleCount_=total;
         result.nodes_=std::move(tail->nodes);result.heightBytes_=tail->heightBytes;
-        for(size_t i=0;i<prefixCoverage.size();++i)
-            if(prefixCoverage[i].image==GiCpuAlphaTriangle::Grain||
-               prefixCoverage[i].image==GiCpuAlphaTriangle::Relief)
-                result.proceduralPrefix_.emplace_back(uint32_t(i),prefixGeometry[i]);
+        result.prefix_.assign(prefixGeometry.begin(),prefixGeometry.end());
+        if(stamp.valid()){
+            if(!stamp.matches(dev.frameSerial(),dev.gpuSubmissionFence(),sceneToken,revision))return {};
+            result.device_=&dev;result.stamp_=stamp;
+        }
         return result;
     }
     size_t logicalNodes()const noexcept{return bvh_.nodes.size();}

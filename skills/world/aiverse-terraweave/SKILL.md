@@ -2620,3 +2620,10 @@ Use the explicit checked post/producer API only with complete CPU-sorted caster 
 Stage 6c7k12e: sorted ALR2 checked PBR publication and bounded continuous/composite ray visibility on Vulkan, sharing existing four SSBO bindings and native Metal/Vulkan fixture; fixed GPU-refit and automatic ModelDraw remain pending.
 
 Use the explicit sorted checked ALR2 route on Metal/Vulkan only with current exact uploaded-height receipts. Keep ALPH and ALR2 magic distinct; share the GLSL BVH source with the native ray test, keep the four SSBO bindings and existing budgets. Fixed GPU-refit and automatic scene capture are not enabled. Full build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12f — mixed ALR2 status-gated GPU refit
+
+Stage 6c7k12f: status-gated mixed ALR2 fixed GPU refit publication on Metal/Vulkan, exact full CPU prefix and device/frame/fence/scene/revision admission; GPU-only suffix remains opaque; automatic ModelDraw/terrain relief provenance pending.
+
+Use explicit mixed ALR2 host publication with complete retained CPU prefix, exact uploaded-height receipts and ordinary GPU-only suffix. Rebuild the stamped fixed tail within the synchronous barrier; never encode diagnostic/unstamped tails or combine ALPH and ALR2. Preserve logical node count and the Vulkan status service-node offset, inactive slot/fence semantics and exact accepted status before tracing. Native and recording fixtures authored; build/CTest/catalog/native GPU NOT RUN. Automatic host relief capture and production remain disabled.

@@ -37,7 +37,7 @@ struct VisibilityDevice:FakeDevice {
     }
     std::map<uint32_t,gfx::TextureInfo> textureSpecs;
     bool acceptExplicitAlphaMip=false,failTextureCreation=false,failReliefPipeline=false;
-    size_t reliefPipelineCreates=0;
+    size_t reliefPipelineCreates=0,reliefStatusPipelineCreates=0;
     std::vector<uint8_t> lastRgbaBase;
     std::vector<uint8_t> lastAlphaMip;
     bool updateTextureRegion(gfx::TextureHandle h,const gfx::TextureUploadDesc& d)override{
@@ -66,7 +66,11 @@ struct VisibilityDevice:FakeDevice {
         const bool relief=d.msl&&std::string_view(d.msl).find("#define LUMAWEAVE_RELIEF_VISIBILITY 1")!=std::string_view::npos;
         if(relief){
             ++reliefPipelineCreates;
+            const bool status=std::string_view(d.msl).find("#define LUMAWEAVE_GPU_CASTER_STATUS 1")!=std::string_view::npos;
+            if(status)++reliefStatusPipelineCreates;
             if(failReliefPipeline)return {};
+            if(info_.backend==gfx::Backend::Vulkan&&status&&(!d.glsl||
+               std::string_view(d.glsl).find("#define LUMAWEAVE_GPU_CASTER_STATUS 1")==std::string_view::npos))return {};
             if(info_.backend==gfx::Backend::Vulkan&&(!d.glsl||
                std::string_view(d.glsl).find("#define LUMAWEAVE_RELIEF_VISIBILITY 1")==std::string_view::npos))
                 return {};
@@ -1197,7 +1201,99 @@ static void testUploadedMacroHeightGeneration(){
     AIVERSE_TEST_CHECK(dev.textures.empty());
 }
 
+static void testFixedMacroReliefRefit(bool vulkan){
+    using namespace aiverse::render::macro;
+    VisibilityDevice dev;dev.info_.backend=vulkan?gfx::Backend::Vulkan:gfx::Backend::Metal;
+    dev.computeEnabled=true;dev.vkPose=vulkan;
+    Model source;source.images.resize(2);source.materials.resize(1);
+    auto& mat=source.materials[0];mat.normalTex=0;mat.macro.mode=MaterialMode::NormalHeight;
+    mat.macro.heightTex=1;mat.macro.maxDisplacementMetres=.04f;
+    for(auto& image:source.images){image.width=image.height=2;image.rgba.assign(16,255);}
+    source.images[1].retainMacroHeightVisibility=true;
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,source.images[0])&&uploadStandaloneImage(dev,source.images[1]));
+    auto material=captureUploadedMacroRelief(dev,source,mat);AIVERSE_TEST_CHECK(material);
+    const std::array<LumaGpuReliefBinding,1> bindings{{{&source,&mat,&*material}}};
+    const std::array<GiGpuBvhTri,2> prefix{{
+        {{0,0,0,0},{1,0,0,0},{0,1,0,0},{}},
+        {{0,0,.03f,0},{1,0,.03f,0},{0,1,.03f,0},{}}}};
+    std::array<GiCpuAlphaTriangle,2> coverage{};
+    coverage[0].image=GiCpuAlphaTriangle::Relief;coverage[0].reliefSource=0;
+    coverage[0].uv={float2{0,0},float2{1,0},float2{0,1}};
+    Model rigid;
+    const auto alloc=[&](size_t n,gfx::BufferType type){
+        gfx::BufferDesc d{};d.size=n;d.type=type;return dev.createBuffer(d);
+    };
+    rigid.vb=alloc(3*sizeof(ModelVertex),gfx::BufferType::Vertex);
+    rigid.ib=alloc(3*sizeof(uint32_t),gfx::BufferType::Index);
+    rigid.nodes.resize(1);rigid.nodes[0].mesh=0;rigid.bindWorld={mat4::identity()};
+    rigid.meshes.resize(1);rigid.materials.resize(1);
+    Primitive p;p.indexCount=p.vertexCount=3;rigid.meshes[0].primitives.push_back(p);
+    ModelDraw draw;draw.model=&rigid;draw.vertexOverride=alloc(3*sizeof(ModelVertex),gfx::BufferType::Storage);
+    draw.vertexOverrideCount=3;
+    dev.beginFrame(1,1);
+    std::vector<GiGpuVertexCasterRange> ranges;
+    AIVERSE_TEST_CHECK(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,4)&&ranges.size()==1);
+    const auto diagnostic=LumaGpuReliefPacket::buildFixed(dev,coverage,{},3,prefix,bindings);
+    const auto fixed=LumaGpuReliefPacket::buildFixed(dev,coverage,{},3,prefix,bindings,42,7);
+    AIVERSE_TEST_CHECK(diagnostic&&fixed&&!diagnostic->current(dev,42,7)&&fixed->current(dev,42,7)&&
+        !fixed->current(dev,43,7)&&!fixed->current(dev,42,8));
+    auto changed=prefix;changed[1].a.x=.01f;
+    AIVERSE_TEST_CHECK(!fixed->matchesPrefix(changed)); // including ordinary prefix rows
+    GiGpuCasterRefitTopology topology;AIVERSE_TEST_CHECK(makeGiGpuCasterRefitTopology(3,topology));
+    GiGpuCasterStatusTail service{topology.nodes.size(),0};
+    if(vulkan)AIVERSE_TEST_CHECK(giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
+                                                     offsetof(GiGpuBvhNode,meta),service));
+    const auto expand=dev.createCompute({kGiGpuCasterExpandMsl,kGiGpuCasterExpandGlsl,"ALR2 refit expand"});
+    const auto refit=dev.createCompute({kGiGpuCasterRefitMsl,kGiGpuCasterRefitGlsl,"ALR2 refit bounds"});
+    GiGpuCasterCandidateBuffers candidate{alloc(3*sizeof(GiGpuBvhTri),gfx::BufferType::Storage),
+        alloc((service.physicalNodes+fixed->nodes().size())*sizeof(GiGpuBvhNode),gfx::BufferType::Storage),
+        alloc(4,gfx::BufferType::Storage)};
+    GiGpuCasterCandidateReceipt receipt;
+    const auto before=dev.writes;
+    const auto legacy=LumaGpuAlphaPacket::buildFixed(std::array<GiCpuAlphaTriangle,2>{},{},3);
+    AIVERSE_TEST_CHECK(legacy&&!encodeGiGpuMixedCasterCandidate(dev,{expand,refit,{},{}},prefix,ranges,{},42,7,
+        candidate,receipt,3,{},&*legacy,&*fixed)&&dev.writes==before);
+    AIVERSE_TEST_CHECK(!encodeGiGpuMixedCasterCandidate(dev,{expand,refit,{},{}},prefix,ranges,{},42,8,
+        candidate,receipt,3,{},nullptr,&*fixed)&&dev.writes==before);
+    AIVERSE_TEST_CHECK(!encodeGiGpuMixedCasterCandidate(dev,{expand,refit,{},{}},prefix,ranges,{},42,7,
+        candidate,receipt,3,{},nullptr,&*diagnostic)&&dev.writes==before);
+    AIVERSE_TEST_CHECK(!encodeGiGpuMixedCasterCandidate(dev,{expand,refit,{},{}},changed,ranges,{},42,7,
+        candidate,receipt,3,{},nullptr,&*fixed)&&dev.writes==before);
+    AIVERSE_TEST_CHECK(encodeGiGpuMixedCasterCandidate(dev,{expand,refit,{},{}},prefix,ranges,{},42,7,
+        candidate,receipt,3,{},nullptr,&*fixed)&&receipt.encoded&&receipt.nodes==topology.nodes.size());
+    const auto& bytes=dev.buffers.at(candidate.nodes.id);
+    AIVERSE_TEST_CHECK(std::memcmp(bytes.data()+service.physicalNodes*sizeof(GiGpuBvhNode),
+        fixed->nodes().data(),fixed->nodes().size_bytes())==0);
+    // Recording encoder does not execute kernels, so do not claim status
+    // accepted. It must leave the exact same tail on both buffer layouts.
+    AIVERSE_TEST_CHECK(dev.statusCopies==size_t(vulkan));
+    for(auto h:{candidate.triangles,candidate.nodes,candidate.status})dev.destroyBuffer(h);
+    dev.destroyCompute(expand);dev.destroyCompute(refit);
+    LumaWeaveScreenMetal producer;AIVERSE_TEST_CHECK(producer.initialize(dev));
+    dev.failReliefPipeline=true;
+    AIVERSE_TEST_CHECK(!producer.setGpuReliefCasterGeometry(prefix,coverage,{},bindings,ranges,7,42,3));
+    dev.failReliefPipeline=false;
+    AIVERSE_TEST_CHECK(producer.setGpuReliefCasterGeometry(prefix,coverage,{},bindings,ranges,7,42,3)&&
+        producer.gpuCasterGeometryActive()&&producer.reliefGeometryActive()&&producer.alphaGeometryActive()&&
+        producer.geometryRevision()==7&&producer.geometryCurrentForScene(42)&&
+        producer.pagedGeometryUploadStats().gpuRefit&&dev.reliefStatusPipelineCreates==2);
+    // Failure at sidecar write must not publish the inactive refit slot.
+    dev.failAfter=3;
+    AIVERSE_TEST_CHECK(!producer.setGpuReliefCasterGeometry(prefix,coverage,{},bindings,ranges,8,42,3)&&
+        producer.geometryRevision()==7&&producer.geometryCurrentForScene(42));
+    dev.failAfter=-1;
+    AIVERSE_TEST_CHECK(!producer.setGpuReliefCasterGeometry(prefix,coverage,{},bindings,ranges,8,42,3));
+    dev.endFrame();++dev.serial;
+    AIVERSE_TEST_CHECK(!fixed->current(dev,42,7)&&!producer.geometryCurrentForScene(42));
+    AIVERSE_TEST_CHECK(producer.setGeometry(GiGpuBvh::fromPackedTriangles({prefix[0]}),9)&&
+        !producer.reliefGeometryActive()&&!producer.gpuCasterGeometryActive()&&producer.shutdown());
+    dev.destroyBuffer(draw.vertexOverride);releaseModel(dev,rigid);releaseModel(dev,source);
+    AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
+}
+
 int main(){
+    testFixedMacroReliefRefit(false);
+    testFixedMacroReliefRefit(true);
     testUploadedMacroHeightGeneration();
     testContinuousCompositeMacroVisibility();
     testStandaloneMacroVisibility();
