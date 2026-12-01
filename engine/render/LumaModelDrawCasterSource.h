@@ -5,11 +5,12 @@
 #include "engine/render/LumaRigidModelCasterSource.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/ModelHostRigidLod.h"
+#include <algorithm>
 
 namespace aiverse::render {
 inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
         uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
-        bool allowDeformation=true) {
+        bool allowDeformation=true,bool checkedCanopyAvailable=false) {
     if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit)return false;
     const auto* model=d.model;
     // The existing Renderer3D does not register these draws as casters.
@@ -25,7 +26,7 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     // change the ordinary raster/CPU geometry selected for visibility.
     constexpr uint32_t admittedFlags=kDrawStatic|kDrawUnlit|kDrawNoReceiveShadow|kDrawKeepShadow|kDrawRtFoliage;
     if((d.flags&~admittedFlags)||!std::isfinite(d.tint.w)||d.tint.w<.99f||
-       d.dissolve!=0.f||d.staticCache||d.useVertexParameters||
+       d.dissolve!=0.f||d.staticCache||
        d.vertexOverride.valid()||d.vertexOverrideCount||d.baked||
        d.variant>=0||!model->materialTechniques.bySource.empty()||model->bspVisibility||
        d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
@@ -34,6 +35,11 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
        (allowDeformation&&d.pose&&d.pose->size()!=model->nodes.size())||
        (d.materials&&d.materials->size()<model->materials.size())||
        model->vertices.empty()||model->indices.empty())return false;
+    const auto& materials=d.materials?*d.materials:model->materials;
+    const bool canopyAllowed=checkedCanopyAvailable&&!d.pose&&!d.nodeMaterial&&
+        canonicalCanopyParamsValid(d.useVertexParameters?d.vertexParameters:float4{});
+    if(d.useVertexParameters&&(!canopyAllowed||std::none_of(materials.begin(),materials.end(),
+            [](const Material& m){return canonicalCanopyMotion(m);})))return false;
     if(d.hostSelectedRigidLod&&!hostRigidLodDrawAdmitted(d))return false;
     if(!d.hostSelectedRigidLod&&d.lodLevel>0)return false;
     if(modelLodEnabled&&!d.hostSelectedRigidLod)
@@ -53,6 +59,7 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     inputs.nodeMaterial=d.materials?d.nodeMaterial:nullptr;
     inputs.primitiveMaterialFilter=d.primitiveMaterialFilter;
     inputs.allowDeformation=allowDeformation;
+    if(canopyAllowed)inputs.checkedCanopyParams=d.useVertexParameters?d.vertexParameters:float4{};
     if(d.hostSelectedRigidLod)inputs.hostRigidLodLevel=d.lodLevel;
     if(allowDeformation&&d.pose)inputs.pose=*d.pose;
     return appendLumaRigidIndexedCasters(*model,d.world,model->vertices,

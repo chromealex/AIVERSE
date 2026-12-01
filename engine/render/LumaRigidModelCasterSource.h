@@ -7,6 +7,8 @@
 #include "engine/render/MacroAnalytic.h"
 #include "engine/render/ModelCpuPosePrimitive.h"
 #include "engine/render/ModelLodTransition.h"
+#include "engine/render/ModelCanonicalVertexMotion.h"
+#include <optional>
 #include <cmath>
 #include <span>
 
@@ -24,6 +26,7 @@ struct LumaRigidCasterDrawInputs {
     std::span<const NodePose> pose;
     // Explicit rigid mesh selection only, validated by the draw adapter.
     int hostRigidLodLevel=-1;
+    std::optional<float4> checkedCanopyParams;
 };
 // Resolve the actual submitted index stream without changing its selection.
 // The ordinary model and portable STRATA alias both use this exact material,
@@ -78,8 +81,12 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             if(size_t(material)>=materials.size())return false;
             const auto& mat=materials[size_t(material)];
             if(!mat.castShadow)continue;
+            const bool canopy=bool(mat.shaderGraph);
+            if(canopy&&(!draw||!draw->checkedCanopyParams||!canonicalCanopyMotion(mat)||
+               node.skin>=0||mesh.deformable||prim.morphTargets||!prim.jointPalette.empty()||
+               prim.lightmapUv||!draw->pose.empty()))return false;
             if(((!posed||(draw&&draw->hostRigidLodLevel>=0))&&(prim.morphTargets||!prim.jointPalette.empty()))||mat.alpha!=AlphaMode::Opaque||
-               mat.transparent||mat.shaderGraph||macro::analyticSurfaceEnabled(mat.macro)||
+               mat.transparent||macro::analyticSurfaceEnabled(mat.macro)||
                macro::heightReliefProfileEnabled(mat.macro))return false;
             if(prim.indexCount%3||size_t(prim.indexCount/3)>limit-out.size()-staged.size())return false;
             if(!prim.indexCount)continue;
@@ -93,7 +100,8 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                     const auto idx=indices[i+k];
                     if(idx>=vertices.size())return false;
                     float3 v;
-                    if(posed){if(!deformation.position(vertices[idx],idx,v))return false;}
+                    if(canopy){if(!canonicalCanopyPosition(vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
+                    else if(posed){if(!deformation.position(vertices[idx],idx,v))return false;}
                     else v=transform.transformPoint(vertices[idx].pos);
                     if(!position(v))return false;
                     p[k]={v.x,v.y,v.z,0.f};

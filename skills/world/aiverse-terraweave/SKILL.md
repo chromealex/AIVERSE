@@ -2495,3 +2495,21 @@ route. CPU opaque geometry and existing rigid transforms only: active GPU
 wind graph, cutout/impostor coverage and independent auto LOD remain
 unadmitted. Host still certifies the full presentation domain, including
 other non-forest providers. Native QA pending.
+
+### Stage 6c7k8c1 — canonical rigid canopy vertex motion
+
+The checked CPU reference evaluates the actual built-in canopy wind graph
+using retained vertex position/RGBA8 alpha, pre-offset rebased world
+position, actual node/instance matrix and borrowed rigid draw parameters.
+Object-space offset is applied before the same world transform, not a
+second forest mesh or collision proxy. Only the canonical graph identity
+is admitted; arbitrary ShaderGraph, skin/morph, baked/lightmap parameter
+aliasing and alpha coverage still refuse. Explicit rigid LOD may now
+retain its authored selection with this known topology-preserving graph.
+The mixed roster only enables the reference while capturing the actual
+Renderer3D ModelDraw, with a live Metal/Vulkan graph sampler route and
+no competing baked GI, dynamic GI or environment. The borrowed renderer
+proof is rechecked at seal/publication. Direct collectors default to
+strict refusal. Parameter/coordinate ranges are bounded; native GPU
+floating-point position parity is NOT yet verified. Hierarchical packed
+WindRig, Horizon spatial/field graphs and alpha coverage remain pending.

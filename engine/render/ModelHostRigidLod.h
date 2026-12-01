@@ -4,6 +4,7 @@
 #pragma once
 #include "Renderer3D.h"
 #include "ModelLodTransition.h"
+#include "ModelCanonicalVertexMotion.h"
 
 namespace aiverse::render {
 inline bool hostRigidLodMeshSafe(const MeshDef& mesh)noexcept{
@@ -26,15 +27,21 @@ inline bool hostRigidLodDrawAdmitted(const ModelDraw& d)noexcept{
     const auto* m=d.model;
     if(!d.hostSelectedRigidLod||!m||d.lodLevel<0||!m->skins.empty()||
        d.staticCache||d.variant>=0||d.nodeMaterial||d.pose||d.baked||
-       d.useVertexParameters||d.vertexOverride.valid()||d.vertexOverrideCount||
+       d.vertexOverride.valid()||d.vertexOverrideCount||
        d.rayTracingModel||d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||
        !d.gpuShadowPrimitives.empty()||m->geometry||m->bspVisibility||
        !m->materialTechniques.bySource.empty()||
        (d.nodeWorld&&d.nodeWorld->size()!=m->nodes.size())||
        (d.materials&&d.materials->size()<m->materials.size()))return false;
     const auto& materials=d.materials?*d.materials:m->materials;
-    // Vertex graphs may change actual geometry independently of the mesh.
-    for(const auto& mat:materials)if(mat.shaderGraph)return false;
+    // The known rigid canopy graph preserves authored topology. Unknown
+    // motion still cannot override the normal raster LOD route.
+    bool canopy=false;
+    for(const auto& mat:materials)if(mat.shaderGraph){
+        if(!canonicalCanopyMotion(mat))return false;
+        canopy=true;
+    }
+    if(d.useVertexParameters&&(!canopy||!canonicalCanopyParamsValid(d.vertexParameters)))return false;
     for(const auto& node:m->nodes)
         if(node.mesh>=0&&hostRigidLodMesh(*m,node,d.lodLevel)<0)return false;
     return true;

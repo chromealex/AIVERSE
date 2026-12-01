@@ -177,6 +177,29 @@ static void testAutomaticMixedRoster(bool vulkan){
     LumaMixedCasterRoster bentGrass(dev,{},42,7,1,false,2,&owner);
     grassDraw.flags=kDrawStatic|kDrawRtFoliage;
     AIVERSE_TEST_CHECK(!bentGrass.appendDraw(grassDraw)&&!bentGrass.seal(true));
+    // Recording reference: the raw adapter refuses without an explicit
+    // renderer graph certificate. Compare actual retained positions.
+    {
+        auto materials=rigid.materials;materials[0].shaderGraph=terraweave::canopyWindGraph();
+        ModelDraw motion=d;motion.materials=&materials;motion.useVertexParameters=true;
+        motion.vertexParameters={.2f,.1f,0.f,0.f};
+        std::vector<GeometryClipmapLumaSceneCaster> moved;
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(motion,false,1,moved,2));
+        AIVERSE_TEST_CHECK(appendLumaModelDrawCasters(motion,false,1,moved,2,true,true));
+        const float wave=.62f+.38f*std::sin(1000.f*.073f+.051f);
+        AIVERSE_TEST_CHECK(moved.size()==1&&std::abs(moved[0].triangle.a.x-(1000.f+.2f*wave))<.0002f);
+        AIVERSE_TEST_CHECK(std::abs(moved[0].triangle.a.z-(1.f+.1f*wave))<.0001f);
+        auto root=rigid.vertices[0];root.color&=0x00ffffffu;float3 still;
+        AIVERSE_TEST_CHECK(canonicalCanopyPosition(root,d.world,motion.vertexParameters,still)&&still.x==1000.f&&still.z==1.f);
+        materials[0].shaderGraph=std::make_shared<graph::Program>(*terraweave::canopyWindGraph());
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(motion,false,1,moved,2,true,true)&&moved.size()==1);
+        materials[0].shaderGraph=terraweave::canopyWindGraph();
+        rigid.meshes[0].primitives[0].lightmapUv=true;
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(motion,false,1,moved,2,true,true)&&moved.size()==1);
+        rigid.meshes[0].primitives[0].lightmapUv=false;
+        motion.vertexParameters.w=2.f;
+        AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(motion,false,1,moved,2,true,true)&&moved.size()==1);
+    }
     auto skipped=p;skipped.layers=2;
     AIVERSE_TEST_CHECK(roster.appendDraw(skipped));
     const GeometryClipmapLumaSceneCaster external{{{0,0,3,0},{1,0,3,0},{0,1,3,0},{}},{}};

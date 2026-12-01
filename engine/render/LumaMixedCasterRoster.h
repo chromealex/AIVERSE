@@ -74,7 +74,8 @@ public:
         }catch(...){return refuse();}
     }
     bool hostOwnersCurrent()const noexcept{
-        try{return !hostCurrent_||hostCurrent_();}
+        try{return (!canopyProofRenderer_||canopyProofRenderer_->checkedCanopyVertexMotionAvailable())&&
+                   (!hostCurrent_||hostCurrent_());}
         catch(...){return false;}
     }
     bool hasMaskedCpuOwner()const noexcept{return bool(maskedCpuSource_);}
@@ -181,9 +182,10 @@ public:
                 seen[size_t(n)]=1;
             }
             const bool custom=d.vertexOverride.valid()||d.vertexOverrideCount;
-            if(d.hostSelectedRigidLod){
+            if(d.hostSelectedRigidLod||d.useVertexParameters){
                 const size_t materials=d.materials?d.materials->size():m->materials.size();
-                if(materials>65536||!inspection_.add(materials)||!m->skins.empty()||custom)return refuse();
+                if(materials>65536||!inspection_.add(materials))return refuse();
+                if(d.hostSelectedRigidLod&&(!m->skins.empty()||custom))return refuse();
             }
             bool posed=!m->skins.empty(); // raw override adapter requires no skins
             for(size_t n=0;n<m->nodes.size();++n){
@@ -223,8 +225,13 @@ public:
             const size_t remaining=limit_-stats_.triangles;
             if(route==LumaCasterDrawRoute::RetainedCpu){
                 std::vector<GeometryClipmapLumaSceneCaster> next;
-                if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining))
+                const bool canopyAvailable=captureRenderer_&&captureRenderer_->checkedCanopyVertexMotionAvailable();
+                if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining,true,canopyAvailable))
                     return refuse();
+                if(canopyAvailable){
+                    if(canopyProofRenderer_&&canopyProofRenderer_!=captureRenderer_)return refuse();
+                    canopyProofRenderer_=captureRenderer_;
+                }
                 cpu_.insert(cpu_.end(),next.begin(),next.end());
                 stats_.triangles+=next.size();++stats_.cpuDraws;return true;
             }
@@ -311,10 +318,10 @@ public:
         }catch(const std::exception&){
             refuse();std::forward<Submit>(submit)();return false;
         }
-        capturing_=true;
+        capturing_=true;captureRenderer_=&renderer;
         struct Restore{
             LumaMixedCasterRoster& self;Renderer3D& renderer;Renderer3D::ModelPacketTap& previous;
-            ~Restore(){renderer.exchangeModelPacketTap(std::move(previous));self.capturing_=false;}
+            ~Restore(){renderer.exchangeModelPacketTap(std::move(previous));self.capturing_=false;self.captureRenderer_=nullptr;}
         } restore{*this,renderer,previous};
         try{std::forward<Submit>(submit)();}
         catch(...){refuse();throw;}
@@ -359,6 +366,8 @@ private:
     GeometryClipmapLumaCasterSource maskedCpuSource_;
     std::function<bool()> maskedCpuCurrent_;
     std::function<bool()> hostCurrent_;
+    const Renderer3D* captureRenderer_=nullptr;
+    const Renderer3D* canopyProofRenderer_=nullptr; // borrowed through checked publication
     std::vector<GeometryClipmapLumaSceneCaster> cpu_;
     std::vector<GiGpuVertexCasterRange> overrides_;
     std::vector<GiGpuClusterCasterBatch> clusters_;
