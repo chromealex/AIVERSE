@@ -99,6 +99,40 @@ static void testMacroFocus(){
         macroFocusBokehExtraWeight(16.f,settings.bokehMode)==1.f&&
         macroFocusBokehExtraWeight(24.f,MacroBokehMode::UniformDisk)==0.f);
     assert(macroFocusBokehMix(.25f)==0.f&&macroFocusBokehMix(.75f)==.5f&&macroFocusBokehMix(1.25f)==1.f);
+    assert(settings.bokehBudget==MacroBokehBudget::Automatic);
+    const auto hd=planMacroBokeh(settings,1920,1080,true);
+    const auto uhd=planMacroBokeh(settings,3840,2160,true);
+    assert(hd.tapLimit==48&&hd.compactSmallRadius&&uhd.tapLimit==24&&uhd.compactSmallRadius);
+    assert(planMacroBokeh(settings,7680,4320,true).tapLimit==12);
+    assert(planMacroBokeh(settings,1920,1080,false).tapLimit==24);
+    assert(planMacroBokeh(settings,3840,2160,false).tapLimit==12);
+    assert(planMacroBokeh(settings,0,1080,true).tapLimit==0);
+    assert(macroFocusBokehMiddleWeight(3.f,hd)==0.f&&macroFocusBokehMiddleWeight(4.5f,hd)==.5f&&macroFocusBokehMiddleWeight(6.f,hd)==1.f);
+    assert(macroFocusBokehPixelTapLimit(.2f,hd,settings.bokehMode)==0);
+    assert(macroFocusBokehPixelTapLimit(3.f,hd,settings.bokehMode)==12);
+    assert(macroFocusBokehPixelTapLimit(6.f,hd,settings.bokehMode)==24);
+    assert(macroFocusBokehPixelTapLimit(9.f,hd,settings.bokehMode)==48);
+    assert(macroFocusBokehPixelTapLimit(24.f,uhd,settings.bokehMode)==24);
+    settings.bokehBudget=MacroBokehBudget::Economy;
+    const auto economy=planMacroBokeh(settings,3840,2160,true);
+    assert(economy.tapLimit==12&&macroFocusBokehPixelTapLimit(24.f,economy,settings.bokehMode)==12);
+    settings.bokehBudget=MacroBokehBudget::MaximumQuality;
+    const auto maximum=planMacroBokeh(settings,3840,2160,false);
+    assert(maximum.tapLimit==48&&!maximum.compactSmallRadius&&macroFocusBokehPixelTapLimit(1.f,maximum,settings.bokehMode)==24);
+    settings.bokehMode=MacroBokehMode::UniformDisk;
+    assert(planMacroBokeh(settings,3840,2160,false).tapLimit==24);
+    settings.bokehMode=MacroBokehMode::AdaptiveDisk;
+    settings.bokehBudget=static_cast<MacroBokehBudget>(255);
+    assert(sanitizeMacroFocusSettings(settings).bokehBudget==MacroBokehBudget::Automatic);
+    settings.bokehBudget=MacroBokehBudget::Automatic;
+    for(unsigned group=0;group<2;++group){
+        float r2=0,sx=0,sy=0;
+        for(unsigned j=0;j<12;++j){
+            const auto v=macroFocusDiskTap(2*j+group);
+            r2+=v[0]*v[0]+v[1]*v[1];sx+=v[0];sy+=v[1];
+        }
+        assert(std::abs(r2/12.f-.5f)<.03f&&std::abs(sx/12.f)<.1f&&std::abs(sy/12.f)<.1f);
+    }
     for(unsigned n:{24u,48u}){
         float sx=0,sy=0,xx=0,yy=0;
         for(unsigned i=0;i<n;++i){

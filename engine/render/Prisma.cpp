@@ -1592,8 +1592,10 @@ gfx::PipelineHandle Prisma::program(Prog p) {
     if (pipes_[p].valid() || failed_[p]) return pipes_[p];
     if(p==kMacroFocus||p==kMacroFocusMeter){
         const bool meter=p==kMacroFocusMeter;
+        const std::string helpers=std::string(prisma::kMacroFocusHelpers)+
+            (meter?"":prisma::kMacroFocusDiskTable);
         Built b=buildProgram(kMacroFocusFields,5,7u,"",
-            prisma::kMacroFocusHelpers,meter?prisma::kMacroFocusMeter:prisma::kMacroFocusFar,1u<<1);
+            helpers.c_str(),meter?prisma::kMacroFocusMeter:prisma::kMacroFocusFar,1u<<1);
         gfx::ShaderDesc sd;
         sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
         sd.textureSlots=3;sd.uniformSlots=1;sd.linearTarget=true;
@@ -3585,11 +3587,12 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                scratch.valid()&&scratch!=sceneDepth&&
                dev.textureInfo(sceneDepth,depthInfo)&&depthInfo.width==w&&depthInfo.height==h&&
                depthInfo.format==gfx::PixelFormat::Depth){
+                const auto bokeh=macro::planMacroBokeh(focusSettings,w,h,quality_==PrismaQuality::High);
                 MacroFocusU u{};
                 put(u.px,1.f/float(w),1.f/float(h),flip,float(uint8_t(focusSettings.bokehMode)));
-                put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,0);
+                put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,float(bokeh.tapLimit));
                 put(u.lens,plan.focusDistance,plan.projectionY,plan.minSharpRange,plan.sharpFraction);
-                put(u.focus,plan.radiusCapPixels,plan.fullBlurHalfHeight,plan.autofocus?1.f:0.f,0);
+                put(u.focus,plan.radiusCapPixels,plan.fullBlurHalfHeight,plan.autofocus?1.f:0.f,bokeh.compactSmallRadius?1.f:0.f);
                 // Temporal resolves colour onto the unjittered grid, but
                 // original D32 remains in current native sample positions.
                 const float2 depthJitter=temporalResolved?fallbackJitter:float2{};
@@ -3667,7 +3670,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                         }
                         stats_.macroFocusTier=plan.tier;
                         stats_.macroFocusBokehMode=uint8_t(focusSettings.bokehMode);
-                        stats_.macroFocusBokehTapLimit=macro::macroFocusBokehTapLimit(focusSettings.bokehMode);
+                        stats_.macroFocusBokehTapLimit=bokeh.tapLimit;
+                        stats_.macroFocusBokehBudget=uint8_t(focusSettings.bokehBudget);
+                        stats_.macroFocusBokehCompact=bokeh.compactSmallRadius;
                         stats_.macroFocusRadiusCapPixels=plan.radiusCapPixels;
                         stats_.macroFocusReferenceRadiusPixels=plan.referenceRadiusPixels;
                         stats_.macroFocusReferenceDistanceMetres=plan.focusDistance;

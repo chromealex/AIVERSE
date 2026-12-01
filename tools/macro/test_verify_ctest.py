@@ -90,6 +90,7 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS PRISMA macro autofocus GPU adaptation, cut and view isolation",
             "[macro-materials] PASS PRISMA macro autofocus nine-probe edge support and policy reset",
             "[macro-materials] PASS PRISMA macro bokeh adaptive disk checker highlight and sharp foreground",
+            "[macro-materials] PASS PRISMA macro bokeh economy and maximum native budget",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",

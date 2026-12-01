@@ -13,6 +13,7 @@ struct MacroFocusFrame {
     bool orthographic=false,valid=false;
 };
 enum class MacroBokehMode : uint8_t { LegacyRings=0, UniformDisk=1, AdaptiveDisk=2 };
+enum class MacroBokehBudget : uint8_t { Automatic=0, MaximumQuality=1, Economy=2 };
 struct MacroFocusSettings {
     bool enabled=true,autofocus=true;
     float strength=1.f;
@@ -24,6 +25,7 @@ struct MacroFocusSettings {
     float responseSeconds=.15f; // GPU autofocus time constant; zero = stateless
     float autofocusSpotPixels=3.f; // native pixel spacing of 3x3 meter; zero = centre only
     MacroBokehMode bokehMode=MacroBokehMode::AdaptiveDisk; // bounded deterministic disk gather
+    MacroBokehBudget bokehBudget=MacroBokehBudget::Automatic;
 };
 inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexcept {
     const auto safe=[](float v,float lo,float hi,float fallback){
@@ -38,6 +40,7 @@ inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexc
     s.responseSeconds=safe(s.responseSeconds,0.f,2.f,.15f);
     s.autofocusSpotPixels=std::round(safe(s.autofocusSpotPixels,0.f,8.f,3.f));
     if(uint8_t(s.bokehMode)>uint8_t(MacroBokehMode::AdaptiveDisk))s.bokehMode=MacroBokehMode::AdaptiveDisk;
+    if(uint8_t(s.bokehBudget)>uint8_t(MacroBokehBudget::Economy))s.bokehBudget=MacroBokehBudget::Automatic;
     return s;
 }
 struct MacroFocusPlan {
@@ -88,12 +91,93 @@ inline MacroFocusPlan planMacroFocus(const MacroFocusFrame& frame,MacroFocusSett
 inline uint8_t macroFocusBokehTapLimit(MacroBokehMode mode) noexcept {
     return mode==MacroBokehMode::AdaptiveDisk?48:24;
 }
+// The same generated decimal coordinates are used in GLSL/MSL; avoid
+// evaluating sqrt/sin/cos for every far pixel and aperture tap.
+inline constexpr std::array<std::array<float,2>,48> kMacroFocusDiskTaps{{
+    {0.144337567f,0.000000000f},
+    {-0.184342220f,0.168872574f},
+    {0.028216531f,-0.321512821f},
+    {0.232351428f,0.303061293f},
+    {-0.426393447f,-0.075422997f},
+    {0.403917096f,-0.256938993f},
+    {-0.135102365f,0.502574059f},
+    {-0.257654859f,-0.496098754f},
+    {0.559007984f,0.204148820f},
+    {-0.581554660f,0.240057308f},
+    {0.280347776f,-0.599086909f},
+    {0.207169872f,0.660490205f},
+    {-0.624412405f,-0.361859755f},
+    {0.732506831f,-0.161039569f},
+    {-0.447037518f,0.635864863f},
+    {-0.103276014f,-0.796973901f},
+    {0.634013451f,0.534347213f},
+    {-0.853183369f,0.035281807f},
+    {0.622331776f,-0.619303232f},
+    {-0.041636411f,0.900425682f},
+    {-0.592150676f,-0.709594422f},
+    {0.938032059f,0.126210892f},
+    {-0.794792670f,0.552996032f},
+    {0.217183078f,-0.965400527f},
+    {0.052304310f,0.134527293f},
+    {-0.224195706f,-0.110617745f},
+    {0.309885336f,-0.090209451f},
+    {-0.198264628f,0.326380867f},
+    {-0.084217599f,-0.424743918f},
+    {0.385844886f,0.283355591f},
+    {-0.517373023f,0.056200435f},
+    {0.369012473f,-0.419916414f},
+    {0.012297137f,0.594991972f},
+    {-0.434482000f,-0.455037059f},
+    {0.659959418f,0.044199164f},
+    {-0.540525127f,0.432434103f},
+    {0.110993648f,-0.713101496f},
+    {0.415536182f,0.624363421f},
+    {-0.754641841f,-0.186232002f},
+    {0.705380882f,-0.385059924f},
+    {-0.268278373f,0.784555106f},
+    {-0.342056017f,-0.782409322f},
+    {0.802728102f,0.355613453f},
+    {-0.854313921f,0.287485172f},
+    {0.446784473f,-0.809042831f},
+    {0.222286620f,0.920011952f},
+    {-0.803423138f,-0.540380663f},
+    {0.978486287f,-0.147415239f}
+}};
 inline std::array<float,2> macroFocusDiskTap(unsigned i) noexcept {
-    i=std::min(i,47u);
-    const unsigned site=i%24u;
-    const float r=std::sqrt((float(site)+.5f)/24.f);
-    const float angle=float(site)*2.39996323f+float(i/24u)*1.199981615f;
-    return {r*std::cos(angle),r*std::sin(angle)};
+    return kMacroFocusDiskTaps[std::min(i,47u)];
+}
+struct MacroBokehPlan {
+    uint8_t tapLimit=0;
+    bool compactSmallRadius=false;
+};
+// Automatic is a deterministic native pixel-area/quality budget, not
+// measured GPU timing. Explicit legacy/uniform modes retain 24 taps.
+inline MacroBokehPlan planMacroBokeh(MacroFocusSettings settings,int width,int height,bool highQuality) noexcept {
+    if(width<=0||height<=0)return {};
+    settings=sanitizeMacroFocusSettings(settings);
+    if(settings.bokehMode!=MacroBokehMode::AdaptiveDisk)return {24,false};
+    if(settings.bokehBudget==MacroBokehBudget::MaximumQuality)return {48,false};
+    if(settings.bokehBudget==MacroBokehBudget::Economy)return {12,true};
+    const uint64_t area=uint64_t(width)*uint64_t(height);
+    const uint64_t fhd=1920ull*1080ull,uhd=3840ull*2160ull;
+    if(area>uhd||(!highQuality&&area>fhd))return {12,true};
+    if(area>fhd||!highQuality)return {24,true};
+    return {48,true};
+}
+// Even/odd sites individually cover all radii. The odd group blends
+// in gradually at 3..6 px; the 48-tap group retains its 8..16 px ramp.
+inline float macroFocusBokehMiddleWeight(float radius,MacroBokehPlan p) noexcept {
+    if(p.tapLimit<24||!std::isfinite(radius))return 0.f;
+    if(!p.compactSmallRadius)return 1.f;
+    const float t=std::clamp((radius-3.f)/3.f,0.f,1.f);
+    return t*t*(3.f-2.f*t);
+}
+inline uint8_t macroFocusBokehPixelTapLimit(float radius,MacroBokehPlan p,MacroBokehMode mode) noexcept {
+    if(!p.tapLimit||!std::isfinite(radius)||radius<.25f)return 0;
+    if(mode!=MacroBokehMode::AdaptiveDisk)return p.tapLimit;
+    if(p.tapLimit>=48&&radius>8.f)return 48;
+    if(p.compactSmallRadius&&(p.tapLimit==12||radius<=3.f))return 12;
+    return 24;
 }
 inline float macroFocusBokehExtraWeight(float radius,MacroBokehMode mode) noexcept {
     if(mode!=MacroBokehMode::AdaptiveDisk||!std::isfinite(radius))return 0.f;

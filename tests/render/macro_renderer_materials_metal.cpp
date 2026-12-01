@@ -56,7 +56,8 @@ struct Capture {
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false,macroFocusReadReady=false;
     gfx::TextureReadbackResult macroFocusRead;
-    uint8_t macroFocusTier=0,macroFocusBokehMode=0,macroFocusBokehTapLimit=0;
+    uint8_t macroFocusTier=0,macroFocusBokehMode=0,macroFocusBokehTapLimit=0,macroFocusBokehBudget=0;
+    bool macroFocusBokehCompact=false;
     float macroFocusRadius=0,macroFocusSpotPixels=0;
     uint32_t receiverMatchedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
@@ -192,6 +193,8 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.macroFocusSpotPixels=prisma.stats().macroFocusSpotPixels;
     c.macroFocusBokehMode=prisma.stats().macroFocusBokehMode;
     c.macroFocusBokehTapLimit=prisma.stats().macroFocusBokehTapLimit;
+    c.macroFocusBokehBudget=prisma.stats().macroFocusBokehBudget;
+    c.macroFocusBokehCompact=prisma.stats().macroFocusBokehCompact;
     dev.endPass();
     if(c.macroFocusMeterEncoded){
         require(dev.readTextureAsync(prisma.macroFocusHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
@@ -1092,7 +1095,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                     disk.macroFocusBokehMode==1&&disk.macroFocusBokehTapLimit==24&&
                     adaptive.macroFocusBokehMode==2&&adaptive.macroFocusBokehTapLimit==48,
                     "actual encoded legacy uniform and adaptive bokeh modes");
-                require(adaptive.macroFocusReferenceRadiusPixels>16.f,"actual requested large blur reference");
+                require(adaptive.macroFocusRadius>16.f,"actual requested large blur reference");
                 require(adaptive.display.pixels==repeat.display.pixels&&adaptive.hdr.pixels==repeat.hdr.pixels&&
                     adaptive.depth==repeat.depth,"frame-independent deterministic bokeh");
                 uint64_t rawEdges=0,diskEdges=0,adaptiveEdges=0;size_t changed=0;
@@ -1155,6 +1158,48 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 require(dev.waitForResourceIdle(),"macro bokeh highlight resource lifetime");
                 releaseModel(dev,*highlight);
                 std::puts("[macro-materials] PASS PRISMA macro bokeh adaptive disk checker highlight and sharp foreground");
+                auto economyPolicy=optics;economyPolicy.bokehBudget=macro::MacroBokehBudget::Economy;
+                auto maxPolicy=optics;maxPolicy.bokehBudget=macro::MacroBokehBudget::MaximumQuality;
+                const auto economy=runBokeh(1020,economyPolicy,"macro_bokeh_budget_economy",extras);
+                const auto maxQuality=runBokeh(1021,maxPolicy,"macro_bokeh_budget_maximum",extras);
+                require(economy.macroFocusEncoded&&economy.macroFocusBokehTapLimit==12&&economy.macroFocusBokehCompact&&
+                    economy.macroFocusBokehBudget==2&&maxQuality.macroFocusEncoded&&maxQuality.macroFocusBokehTapLimit==48&&
+                    !maxQuality.macroFocusBokehCompact&&maxQuality.macroFocusBokehBudget==1,
+                    "actual encoded economy and maximum quality aperture budgets");
+                require(economy.hdr.pixels==raw.hdr.pixels&&economy.depth==raw.depth&&
+                    maxQuality.hdr.pixels==raw.hdr.pixels&&maxQuality.depth==raw.depth,
+                    "aperture budget cannot change scene HDR or depth");
+                size_t different=0;uint64_t economyEdges=0;
+                for(int y=12;y<84;++y)for(int x=8;x<88;++x){
+                    const size_t p=size_t(y)*96+x;
+                    if(x<32){
+                        require(std::memcmp(raw.display.pixels.data()+4*p,economy.display.pixels.data()+4*p,4)==0&&
+                            std::memcmp(raw.display.pixels.data()+4*p,maxQuality.display.pixels.data()+4*p,4)==0,
+                            "both budgets preserve sharp foreground");
+                    }else if(x>=66){
+                        different+=std::memcmp(economy.display.pixels.data()+4*p,maxQuality.display.pixels.data()+4*p,4)!=0;
+                        if(x>66)economyEdges+=unsigned(std::abs(int(economy.display.pixels[4*p])-int(economy.display.pixels[4*(p-1)])));
+                    }
+                }
+                require(different>32&&economyEdges<rawEdges,"bounded economy gather still defocuses the far checker");
+                // Expensive native-resolution review is explicit. It uses
+                // real renderer/PRISMA output, not fake dimensions or CPU timing.
+                if(const char* review=std::getenv("AIVERSE_MACRO_BOKEH_BUDGET_REVIEW");review&&std::strcmp(review,"1")==0){
+                    for(int scale:{1,2}){
+                        const int width=1920*scale,height=1080*scale;
+                        const uint64_t id=1022+uint64_t(scale);
+                        const auto reviewCamera=cameraAt(0,0,.010f);
+                        prisma.setViewMacroFocus(id,optics);
+                        const auto frame=captureView(dev,renderer,prisma,*model,&macro3,reviewCamera,width,height,id,
+                            false,0,scale==1?"macro_bokeh_budget_fhd":"macro_bokeh_budget_4k",folder,
+                            false,true,nearWorld,false,false,nullptr,nullptr,extras,0);
+                        require(frame.macroFocusEncoded&&frame.macroFocusBokehCompact&&
+                            frame.macroFocusBokehTapLimit==(scale==1?48:24),"actual FHD/4K admitted aperture limit");
+                        std::printf("[macro-materials] PASS macro bokeh native budget extent=%dx%d taps=%u\n",width,height,unsigned(frame.macroFocusBokehTapLimit));
+                        prisma.retireView(id);
+                    }
+                }
+                std::puts("[macro-materials] PASS PRISMA macro bokeh economy and maximum native budget");
             }
             // Read actual GPU focus between metric planes, not only host counters.
             if(dev.supports(gfx::PixelFormat::RGBA32F)){
