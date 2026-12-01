@@ -14,6 +14,8 @@
 #include "engine/render/TerraWeaveHorizonWindPatch.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
+#include <array>
+#include <set>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -263,6 +265,100 @@ void snowVisualVariantsAndBurial() {
     CHECK(grass.coveragePermille==1000);
 }
 
+void snowRefinementUsesPhysicalSeamAndReservations() {
+    EarthworksLayer earth(100,[](int64_t x,int64_t z){return int32_t((x+z)/100);});
+    TerrainMutationCoordinator terrain(earth,kTileMetres,9);
+    Device device;world::SpatialWorld spatial;
+    World climate;physis::Settings settings;settings.width=3;settings.height=1;
+    settings.cellSizeMeters=16;physis::initialize(climate,settings);
+    const auto left=physis::cellAt(climate,0,0),right=physis::cellAt(climate,1,0);
+    const auto mass=Fixed::fromRatio(1,10);
+    for(auto e:climate.resourceConst<physis::State>()->cells)
+        climate.get<physis::Surface>(e).snowpack=mass;
+    physis::SnowpackConfig config;config.tickRate=1;
+    config.snowfallMmPerHour=config.meltMmPerHourPerC=config.compactMmPerHour=config.driftMmPerHour=0;
+    physis::initializeSnowpack(climate,config);
+    physis::SnowContactConfig contacts;contacts.tickRate=1;
+    CHECK(physis::initializePlanarSnowContacts(climate,contacts));
+    const World before=climate;
+    SnowRefinementConfig refine;refine.factor=4;refine.reservedIdsPerTile=2048;
+    SnowTerrainBinding snow(refine);const auto proof=[](){return true;};
+    const world::Cell a{0,0,0},b{1,0,0},c{2,0,0};
+    const std::vector<world::Cell> pins{a,b,c};
+    const auto ids=[](world::Cell tile){return 1000u+uint32_t(tile.x)*4096u;};
+    std::map<world::Cell,TerrainPatch> published;
+    terrain.addPatchListener({[&](const auto&,const TerrainPatch& p){published.insert_or_assign(p.cell,p);},{}});
+    CHECK(snow.reconcile(climate,terrain,proof));
+    CHECK(terrain.snowColliderReservation()==2048);
+    bool rejected=false;
+    try{(void)terrain.publishVisible(device,spatial,pins,8,[](world::Cell){return 1000u;});}
+    catch(const std::invalid_argument&){rejected=true;}
+    CHECK(rejected&&spatial.colliders().empty()&&published.empty());
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==3&&snow.ready(terrain));
+    CHECK(published.at(a).resolution==9&&published.at(b).resolution==9&&published.at(c).resolution==9);
+    const auto farGeneration=spatial.colliderGeneration(ids(c));
+    const auto area=physis::planarSnowContactArea(*climate.resourceConst<physis::State>());
+    const auto la=physis::snowContactBinArea(area,contacts.subdivisions,63,31);
+    const auto ra=physis::snowContactBinArea(area,contacts.subdivisions,0,31);
+    const std::array<physis::SnowLoadContact,2> samples{{
+        {{left,63,31},1,uint64_t(contacts.fullPa)*la/10,la,true},
+        {{right,0,31},1,uint64_t(contacts.fullPa)*ra/10,ra,true}}};
+    std::array<Entity,2> slots{};
+    for(auto& e:slots){e=climate.create();climate.add<physis::SnowLoadContact>(e);}
+    CHECK(physis::publishSnowContactSamples(climate,1,slots,samples));
+    for(auto e:climate.resourceConst<physis::State>()->cells){
+        auto& air=climate.get<physis::Atmosphere>(e);air.temperature=Fixed::fromInt(-5);air.snow={};air.wind={};
+    }
+    physis::advanceSurface(climate,[](const physis::Cell&){return physis::SurfaceParameters{};});
+    ++climate.resource<physis::State>()->tick;
+    CHECK(physis::advancePlanarSnowContacts(climate,1));
+    CHECK(climate.tryGetConst<physis::Surface>(left)->snowpack==mass&&
+          climate.tryGetConst<physis::Surface>(right)->snowpack==mass);
+    CHECK(snow.reconcile(climate,terrain,proof));
+    CHECK(terrain.snowTileSpec(a).resolution==33&&terrain.snowTileSpec(b).resolution==33);
+    CHECK(terrain.snowTileSpec(a).fineEdges==snowEdgeEast&&terrain.snowTileSpec(b).fineEdges==snowEdgeWest);
+    CHECK(terrain.snowTileSpec(c).resolution==9);
+    // A foreign actor in the unused part of a reserved range is caught
+    // before ANY resident model or collision replacement.
+    const auto foreign=ids(a)+1500;
+    CHECK(spatial.add({foreign,{{0_fx,0_fx,0_fx},{1_fx,1_fx,1_fx}}}));
+    const auto version=spatial.mutationVersion();
+    rejected=false;
+    try{(void)terrain.publishVisible(device,spatial,pins,8,ids);}
+    catch(const std::invalid_argument&){rejected=true;}
+    CHECK(rejected&&spatial.mutationVersion()==version&&published.at(a).resolution==9);
+    spatial.remove(foreign);
+    CHECK(terrain.publishVisible(device,spatial,pins,1,ids)==1&&!snow.ready(terrain));
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==1&&snow.ready(terrain));
+    CHECK(spatial.colliderGeneration(ids(c))==farGeneration);
+    using Vertex=std::array<int64_t,3>;
+    using Edge=std::pair<Vertex,Vertex>;
+    const auto seam=[](const TerrainPatch& patch,Fixed x){
+        std::set<Edge> out;
+        const auto key=[](Vec3 v){return Vertex{v.x.raw,v.y.raw,v.z.raw};};
+        for(const auto& t:patch.collision){
+            for(const auto& e:{std::pair{t.a,t.b},std::pair{t.b,t.c},std::pair{t.c,t.a}}){
+                if(e.first.x!=x||e.second.x!=x)continue;
+                const auto p=key(e.first),q=key(e.second);
+                out.emplace(std::min(p,q),std::max(p,q));
+            }
+        }
+        return out;
+    };
+    CHECK(seam(published.at(a),16_fx)==seam(published.at(b),16_fx));
+    CHECK(seam(published.at(a),16_fx).size()==32);
+    CHECK(seam(published.at(b),32_fx)==seam(published.at(c),32_fx));
+    CHECK(seam(published.at(b),32_fx).size()==8);
+    const auto model=makeEarthworksTerrainModel(published.at(a));
+    CHECK(model&&model->indices.size()==published.at(a).collision.size()*3);
+    CHECK(validTerrainPatchTopology(published.at(a))&&validTerrainPatchTopology(published.at(b)));
+    CHECK(snow.reconcile(before,terrain,proof,true));
+    CHECK(terrain.publishVisible(device,spatial,pins,8,ids)==3&&snow.ready(terrain));
+    CHECK(published.at(a).resolution==9&&published.at(b).resolution==9);
+    CHECK(seam(published.at(a),16_fx)==seam(published.at(b),16_fx));
+    terrain.shutdown(device,spatial);CHECK(spatial.colliders().empty());
+}
+
 void dirtyRecordsCoalescedPerTile() {
     EarthworksLayer earth(100,[](int64_t,int64_t){return int32_t(0);});
     TerrainMutationCoordinator terrain(earth,kTileMetres,3);
@@ -458,6 +554,7 @@ int main() {
         snowTerrainPublishesChangedTiles();
         fineSnowContactRebuildsUnchangedCoarseHeight();
         snowVisualVariantsAndBurial();
+        snowRefinementUsesPhysicalSeamAndReservations();
         dirtyRecordsCoalescedPerTile();
         collisionPublishStaysTransactional();
         windOverlayNeedsCheckedWrites();
