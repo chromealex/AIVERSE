@@ -96,6 +96,31 @@ inline bool terrainMacroReliefTextureMatches(const TerrainMacroReliefLayout& l,
         r->width==int(l.width)&&r->height==int(l.height)&&r->arrayLayers==int(l.layers)&&r->mipLevels==1;
 }
 
+// Validate the full upload before the first transfer: a stale or edited
+// CPU plan must not publish heights different from the retained canonical
+// bake. This is asset-time work, never repeated during rendering.
+inline bool validTerrainMacroReliefUpload(const TerrainMacroReliefUpload& plan) {
+    const auto& l=plan.layout;
+    if(!validTerrainMacroReliefLayout(l)||
+       plan.bytes.size()!=size_t(l.width)*l.height*l.layers*4)return false;
+    for(size_t slot=0;slot<32;++slot)if(l.layer[slot]){
+        const auto& s=*l.palette->slots[slot];const auto& t=*s.relief;
+        const float bound=s.profile.maxDisplacementMetres;
+        for(uint32_t y=0;y<l.height;++y)for(uint32_t x=0;x<l.width;++x){
+            uint16_t code=32768;
+            if(y<t.height&&x<t.width){
+                const float h=t.heights[size_t(y)*t.width+x];
+                if(!std::isfinite(h)||std::abs(h)>bound)return false;
+                code=macro::encodeDerivedRelief(h,bound);
+            }
+            const size_t i=((size_t(l.layer[slot]-1)*l.height+y)*l.width+x)*4;
+            if(plan.bytes[i]!=uint8_t(code>>8)||plan.bytes[i+1]!=uint8_t(code&255)||
+               plan.bytes[i+2]!=0||plan.bytes[i+3]!=255)return false;
+        }
+    }
+    return true;
+}
+
 // Only the existing owner may call this on an unpublished new array.
 // If any upload fails, no lease is published; the caller retires the
 // incomplete texture through its actual resource fence/budget owner.
@@ -104,7 +129,7 @@ inline TerrainMacroReliefLease uploadTerrainMacroRelief(gfx::Device& d,
     const auto& l=plan.layout;
     if(!d.gpuHealthy()||!d.gpuSubmissionFence()||!d.canUpdateSharedBuffers()||
        !terrainMacroReliefTextureMatches(l,texture,d.textureResources())||
-       plan.bytes.size()!=size_t(l.width)*l.height*l.layers*4)return {};
+       !validTerrainMacroReliefUpload(plan))return {};
     const size_t layerBytes=size_t(l.width)*l.height*4;
     for(uint32_t layer=0;layer<l.layers;++layer){
         gfx::TextureUploadDesc u{};u.arrayLayer=int(layer);u.width=int(l.width);u.height=int(l.height);
