@@ -31,6 +31,31 @@ Review controls (free flight, no physics):
 - Shift accelerates; Alt gives precision movement and fine mouse look.
 - Page Down / Page Up choose an authored focus, Home resets.
 - Esc releases the mouse; Esc again exits.
+- F2 hides/shows the live MACRO HUD (default on).
+
+### Live HUD
+
+Review displays current render callback FPS/frame interval and asynchronously
+completed whole-frame GPU milliseconds (four requests per second, never waits).
+The grain-site estimate clips the imported primary static granular triangles
+against the current unjittered perspective frustum, measures the remaining
+metric UV chart area and multiplies by authored density/cell area. It refreshes
+at 4 Hz and on a preset cut. The estimate includes the feathered granular
+edge and distant base-material regions, not just resolved microgeometry.
+It is **not** a count of unique visible grains: grass/terrain occlusion,
+grain overlaps, boundary-cell offsets and fragment-level detail fading are
+not measured. Projected footprint is the sum of clipped triangle projections,
+not unique visible pixels. The encoded Sand and All tier counters are actual
+native main-pass material submissions, not per-grain counts.
+
+Also shows actual draw calls, submitted model triangles, physical sky/GI/TAA/
+MACRO Focus state, flight speed, near clip and shadow-map texel size.
+Missing/stale GPU timing is shown as unavailable, never substituted with CPU
+time. F2 only hides the overlay; diagnostics continue for the report. The
+HUD is composed after PRISMA and not in temporal history or still/tour captures.
+On exit, review.json contains macroReviewHud (last sampled pose and counters).
+The source snapshot is capped at 100k granular triangles; unsupported source
+or projection is reported instead of guessing. The demo uses a static sand chart.
 
     bash demos/macro-sand-grass/run.command assets
     bash demos/macro-sand-grass/run.command tour

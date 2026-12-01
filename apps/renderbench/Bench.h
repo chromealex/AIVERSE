@@ -37,6 +37,7 @@
 #include "StreamedStaticGeometry.h"
 #include "ModelWindRigHost.h"
 #include "MacroFlyCamera.h"
+#include "MacroReviewHud.h"
 #include <set>
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
@@ -205,6 +206,7 @@ struct Bench {
                 case Key::PageUp: reviewIndex=(reviewIndex+reviewCameras.size()-1)%reviewCameras.size();cut=true;break;
                 case Key::PageDown: reviewIndex=(reviewIndex+1)%reviewCameras.size();cut=true;break;
                 case Key::Home: cut=true;break;
+                case Key::F2: macroHud.toggle();break;
                 case Key::Equal: reviewFly.scaleSpeed(2);speedChanged=true;break;
                 case Key::Minus: reviewFly.scaleSpeed(-2);speedChanged=true;break;
                 default:break;
@@ -212,7 +214,7 @@ struct Bench {
             }
             if(cut){
                 reviewFly.reset(reviewCameras[reviewIndex]);reviewCamera=reviewFly.camera();
-                macroShadowAnchored=false;
+                macroShadowAnchored=false;macroHud.cameraCut();
                 screen.reset();post.resetMotionHistory();speedChanged=true;
             }
             if(speedChanged)
@@ -373,6 +375,7 @@ struct Bench {
     std::vector<Camera> cameras,reviewCameras;
     Camera reviewCamera{};size_t reviewIndex=0;
     MacroFlyCamera reviewFly; Clock::time_point lastReview{};
+    MacroReviewHud macroHud;
     float macroShadowRadius=0.f,macroShadowMinRadius=0.f,macroShadowActiveRadius=0.f;
     float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
@@ -472,6 +475,16 @@ struct Bench {
                 const auto authored=std::count_if(model->materials.begin(),model->materials.end(),
                     [](const Material& m){return m.macro.mode!=macro::MaterialMode::Off;});
                 if(!authored)throw std::runtime_error("macroMode requested but no valid authored MACRO material");
+                if(options.macroReview){
+                    if(!macroHud.snapshot(*model))
+                        std::fprintf(stderr,"[macro-hud] %s\n",macroHud.reason.c_str());
+#ifdef AIVERSE_BENCH_ENGINE_ASSETS
+                    const char* hudFont=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
+#else
+                    const char* hudFont="engine/fonts/ui.ttf";
+#endif
+                    macroHud.init(d,hudFont);
+                }
                 report.set("macroAuthoredMaterials",Json::number(int64_t(authored)));
                 report.set("macroMode",Json::string(macroMode));
                 // beginScene resets auto admission; apply it per frame below.
@@ -1010,6 +1023,7 @@ struct Bench {
     void poll(gfx::Device& d) {
         auto& timing=d.gpuTimingRouter();
         timing.poll(d);
+        if(options.macroReview)macroHud.poll(d);
         for(auto t:timing.take(timingSubscriber))
             if(auto it=tags.find(t.tag);it!=tags.end()) {
                 rows.at(it->second).set("gpuMs",
@@ -1078,6 +1092,7 @@ struct Bench {
             if(!dynamicGi.update(d,options.macroReview?reviewCamera.eye():walk.enabled?walkEye:cameras[size_t(ci)].eye())){if(ownsFrame)d.endFrame();return;}
         } catch(const std::exception& e) {fail(e.what());if(ownsFrame)d.endFrame();return;}
         const uint64_t thisTag=++tag;
+        if(options.macroReview)macroHud.requestGpu(d,thisTag);
         bool timed=false;
         if(measuring){
             auto& timing=d.gpuTimingRouter();
@@ -1177,6 +1192,8 @@ struct Bench {
 #endif
         renderer.resolvePrisma();
         renderScope.reset();
+        if(options.macroReview)macroHud.frame(camera,width,height,renderer,post,reviewFly.speed,
+            config.getStr("macroMode")=="auto",mainNodeWorld.empty());
         if(walk.enabled&&walkBar.ready) {   // UI after PRISMA: not post-processed, not in the TAA history
             const auto now=Clock::now();walkBar.draw(lastBar==Clock::time_point{}?1.0/60.0:ms(lastBar,now)/1000.0);lastBar=now;
         }
@@ -1395,7 +1412,11 @@ struct Bench {
             v.set("plainDraws",Json::number(int64_t(vivid.plainDraws)));v.set("publications",Json::number(int64_t(vivid.publications)));
             v.set("releases",Json::number(int64_t(vivid.releases)));report.set("vivid",v);}
         report.set("dynamicGiConvergenceMs",Json::number(dynamicGi.convergenceMs));
-        report.set("gpuTimingSupported",Json::fromBool(gpuSupported));
+        if(options.macroReview){
+            report.set("macroReviewHud",macroHud.report());
+            macroHud.shutdown(d);
+        }
+        report.set("gpuTimingSupported",Json::fromBool(options.macroReview?macroHud.gpuSamples>0:gpuSupported));
         report.set("complete",Json::fromBool(done&&!failed));
         report.set("error",Json::string(error));report.set("frames",rows);
         std::ofstream f(options.output);f<<report.dump()<<"\n";if(!f)fail("cannot write report");

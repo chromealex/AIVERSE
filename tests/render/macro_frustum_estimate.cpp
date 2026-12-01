@@ -1,0 +1,45 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "engine/render/MacroFrustumEstimate.h"
+#include <cassert>
+#include <cstdio>
+#include <limits>
+using namespace aiverse::render::macro;
+static bool close(double a,double b,double tol=1e-8){return std::abs(a-b)<=tol*std::max(1.,std::abs(b));}
+static GrainEstimateTriangle tri(EstimatePoint a,EstimatePoint b,EstimatePoint c,double area=1.){
+    return {{a,b,c},area,39062500.,false};
+}
+int main(){
+    GrainEstimateView v;v.width=1920;v.height=1080;v.nearMetres=.1;v.farMetres=10;
+    std::array<GrainEstimateTriangle,2> square={
+        tri({-1,-1,-2},{1,-1,-2},{1,1,-2},2),tri({-1,-1,-2},{1,1,-2},{-1,1,-2},2)};
+    auto e=estimateGrainsInFrustum(square,v);
+    assert(e.valid&&e.clippedTriangles==2&&close(e.chartAreaM2,4)&&close(e.worldAreaM2,4));
+    assert(close(e.expectedSites,156250000)&&close(e.projectedPixels,1920.*1080./4));
+    v.tanX=v.tanY=.25;
+    e=estimateGrainsInFrustum(square,v);
+    assert(e.valid&&close(e.chartAreaM2,1)&&close(e.expectedSites,39062500)&&close(e.projectedPixels,1920.*1080.));
+    v.tanX=v.tanY=.125;
+    e=estimateGrainsInFrustum(square,v);
+    assert(e.valid&&close(e.expectedSites,39062500./4));
+    v.tanX=v.tanY=1;v.nearMetres=2.1;
+    e=estimateGrainsInFrustum(square,v);assert(e.valid&&e.expectedSites==0);
+    v.nearMetres=.1;v.farMetres=1.5;
+    e=estimateGrainsInFrustum(square,v);assert(e.valid&&e.expectedSites==0);
+    v.farMetres=10;v.eye={0,0,-4};v.forward={0,0,1};v.right={-1,0,0};
+    e=estimateGrainsInFrustum(square,v);assert(e.valid&&e.expectedSites==0);
+    for(auto& t:square)t.doubleSided=true;
+    e=estimateGrainsInFrustum(square,v);assert(e.valid&&close(e.expectedSites,156250000));
+    // Near-plane cut retains exactly 3/4 of this triangle's chart area.
+    v.eye={};v.forward={0,0,-1};v.right={1,0,0};v.nearMetres=.5;v.tanX=v.tanY=4;
+    auto cut=tri({0,0,-.1},{.4,0,-.9},{0,.4,-.9});
+    e=estimateGrainsInFrustum(std::span(&cut,1),v);assert(e.valid&&close(e.chartAreaM2,.75));
+    // Millimetre-scale field of view, same density, no precision collapse.
+    v.nearMetres=.000025;v.tanX=v.tanY=.5;
+    std::array<GrainEstimateTriangle,2> micro={tri({-.001,-.001,-.002},{.001,-.001,-.002},{.001,.001,-.002},.000002),
+        tri({-.001,-.001,-.002},{.001,.001,-.002},{-.001,.001,-.002},.000002)};
+    e=estimateGrainsInFrustum(micro,v);assert(e.valid&&close(e.expectedSites,156.25));
+    v.nearMetres=std::numeric_limits<double>::quiet_NaN();assert(!estimateGrainsInFrustum(micro,v).valid);
+    std::puts("MACRO frustum area, clipping, expected sites and projected footprint PASS");
+}
