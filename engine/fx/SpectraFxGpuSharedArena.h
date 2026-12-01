@@ -69,7 +69,8 @@ public:
         }
         if(!slots_.init(device,config.particles,
                         config.environment.reportImpacts,
-                        sharedEvolution)) {
+                        sharedEvolution,false,
+                        SpectraFxGpuBillboardRenderer::requiresCrystalIdentity(config.appearance))) {
             error_="SpectraFX shared arena GPU storage initialization failed";
             return false;
         }
