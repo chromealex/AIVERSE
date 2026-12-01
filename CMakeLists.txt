@@ -5174,6 +5174,16 @@ if(AIVERSE_BUILD_TESTS)
     target_include_directories(aiverse_physis_snowpack_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME physis_snowpack_model COMMAND aiverse_physis_snowpack_model_test)
     set_tests_properties(physis_snowpack_model PROPERTIES LABELS "PHYSIS;MACRO")
+    add_executable(aiverse_physis_area_snowpack_test tests/physis_area_snowpack_test.cpp)
+    target_include_directories(aiverse_physis_area_snowpack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME physis_area_snowpack COMMAND aiverse_physis_area_snowpack_test)
+    set_tests_properties(physis_area_snowpack PROPERTIES LABELS "PHYSIS;MACRO")
+    # Link the actual shared canonical sphere topology without a genre host.
+    add_executable(aiverse_physis_planet_snowpack_test tests/physis_planet_snowpack_test.cpp
+        engine/game/Sphere.cpp engine/game/Surface.cpp)
+    target_link_libraries(aiverse_physis_planet_snowpack_test PRIVATE aiverse_engine)
+    add_test(NAME physis_planet_snowpack COMMAND aiverse_physis_planet_snowpack_test)
+    set_tests_properties(physis_planet_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
 endif()
 
 # PHYSIS Stage 4: deterministic disaster overlays, no game genre dependencies.
