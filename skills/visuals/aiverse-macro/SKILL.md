@@ -554,3 +554,15 @@ replay the recorded native mode (never reselect from local crop).
 macroDetailDraws reports encoded logical model members, not pixel coverage.
 New regression requires one unchanged profile selecting all four logical
 tiers, retreat, cap and STRATA height replay. Native execution pending.
+
+
+### Stage 18B3b — sampled zoom parity and review captures
+
+18B3a targeted Mac 3/3 PASS, evidence parser 7/7, catalog 310 validated.
+The material test now visits 31 matched fixed-viewport poses from 0.24 m to
+0.003 m orthographic half-height, including threshold brackets. Verify all
+four actual encoded tiers, matched full-profile native HDR/coverage/depth,
+and byte-identical HDR/depth on exact reverse poses. Inspect zoom-sweep
+PNG pairs and metrics.csv; display differences are diagnostic. Do not call
+sampled capture parity real-time temporal stability or visual acceptance.
+Native rerun pending; Vulkan and merge gates remain open.

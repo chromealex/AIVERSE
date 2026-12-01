@@ -1639,3 +1639,23 @@ projection or per-member tier reselection; priority/rate use actual tier.
 CPU and native regression authored; automatic policy remains explicit
 opt-in pending hardware, visual/temporal review. No ECS or disk schema
 changes. No universal per-pixel tier histogram or measured speedup claim.
+
+
+### Stage 18B3b — matched zoom trajectory oracle
+
+User-reported targeted Stage 18B3a Mac run on requested d15273ba: macro_material, macro_renderer_materials_metal and macro_renderer_materials_pooled_metal PASS 3/3, total 2.63 s (CPU 0.89 s, Metal aggregate 1.71 s, pooled 0.42 s). Seven evidence-reader tests OK (0.014 s); catalog validated 310 skills and isolated library mappings. Supplied excerpt omits revision stamp, individual tier/zoom captures and raw JUnit; no Vulkan execution reported.
+
+The native material fixture now uses one unchanged composite profile and a
+fixed 96x96 viewport over an 80x orthographic approach/retreat. It samples 25
+logarithmic poses and six additional poses bracketing the three projected
+admission thresholds (31 total). At every pose compare automatic admission
+with the full authored composite native route: identical coverage, at most
+two native float32 depth ULPs, finite HDR with a per-component bound of
+0.003 + 1% of the larger absolute linear value. Require ordered transitions
+through all four encoded tiers and exact HDR/depth parity at every reverse
+pose. Display-byte differences are recorded, not a post-process quality gate.
+Save actual reference/automatic/retreat PNGs and metrics.csv in zoom-sweep
+under the fixture capture directory. This is a sampled native correctness
+and image review aid; diagnostic waits are permitted between captures, no
+live temporal/performance or human visual review claim. Native new tests
+remain unexecuted at authoring time.

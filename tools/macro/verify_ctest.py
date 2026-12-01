@@ -34,6 +34,7 @@ MATERIAL_MARKERS = {
     "device": (r"^\[macro-materials\] device: \S.*$", 1),
     "combined": (r"^\[macro-materials\] PASS combined derived-relief STRATA parent/leaf and source provenance$", 1),
     "automatic": (r"^\[macro-materials\] PASS automatic screen tiers, authored cap, retreat and STRATA replay$", 1),
+    "zoom_sweep": (r"^\[macro-materials\] PASS automatic zoom sweep 31 matched poses and exact retreat$", 1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},
     "combined_macro2": (r"^\[macro-materials\] PASS combined Macro2 local changed=", 2),
     "combined_macro3": (r"^\[macro-materials\] PASS combined Macro3 local changed=", 2),

@@ -66,3 +66,7 @@ hysteresis, temporal image stability, measured speedup or physical Vulkan
 GPU evidence claimed. New native tests use exact geometry and selected
 resolutions, not a general scene or visual review. Full focused Metal rerun,
 Vulkan gates and merge audit pending. release_ready=false; no main merge.
+
+## User-reported Stage 18B3a acceptance — PASS
+
+User-reported targeted Stage 18B3a Mac run on requested d15273ba: macro_material, macro_renderer_materials_metal and macro_renderer_materials_pooled_metal PASS 3/3, total 2.63 s (CPU 0.89 s, Metal aggregate 1.71 s, pooled 0.42 s). Seven evidence-reader tests OK (0.014 s); catalog validated 310 skills and isolated library mappings. Supplied excerpt omits revision stamp, individual tier/zoom captures and raw JUnit; no Vulkan execution reported.

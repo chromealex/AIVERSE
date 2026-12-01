@@ -23,6 +23,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -85,7 +88,7 @@ Camera cameraAt(float x,float y,float halfHeight){
 Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const Model& model,const std::vector<Material>* materials,const Camera& camera,
         int w,int h,uint64_t view,bool local,uint32_t expectedRate,const char* name,
-        const std::filesystem::path& folder,bool automaticDetail=false){
+        const std::filesystem::path& folder,bool automaticDetail=false,bool fullCoverage=true){
     Capture c;c.w=w;c.h=h;
     gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
     gfx::PassDesc output;output.colorTarget=dev.createTexture(td);
@@ -139,10 +142,13 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     require(c.display.success()&&c.display.width==w&&c.display.height==h&&
         c.display.format==gfx::PixelFormat::RGBA8&&c.display.pixels.size()==c.pixels()*4,"display bytes");
     require(c.depth.size()==c.pixels()*sizeof(float),"depth bytes");
+    size_t covered=0;
     for(size_t p=0;p<c.pixels();++p){
         const float d=c.depthAt(p);
-        require(std::isfinite(d)&&d>=0&&d<1,"full covered chart depth");
+        require(std::isfinite(d)&&d>=0&&d<=1,"valid native depth");
+        covered+=d<1;
     }
+    require(covered>0&&(!fullCoverage||covered==c.pixels()),"expected covered chart depth");
     require(cameraWritePngRgba8((folder/(std::string(name)+".png")).string(),w,h,c.display.pixels),
             "save real capture PNG");
     prisma.capture=nullptr;
@@ -177,6 +183,136 @@ size_t nearerDepth(const Capture& base,const Capture& relief,const char* name){
     require(nearer>32,"visible positive relief, not a colour-only fallback");
     return nearer;
 }
+// Compare identical poses, not consecutive screen pixels on a moving camera.
+// A programmable depth miss can differ from fixed-function depth by a small
+// native float32 ULP; the HDR variants may round FP16 differently. Compare
+// every component and every pixel, including clear/background coverage.
+float decodeHalf(const uint8_t* bytes){
+    uint16_t bits=0;std::memcpy(&bits,bytes,sizeof(bits));
+    const unsigned exponent=(bits>>10)&31u,mantissa=bits&1023u;
+    if(exponent==31u)return std::numeric_limits<float>::quiet_NaN();
+    const float magnitude=exponent?std::ldexp(float(1024u+mantissa),int(exponent)-25):
+        std::ldexp(float(mantissa),-24);
+    return bits&0x8000u?-magnitude:magnitude;
+}
+struct ZoomError {
+    float hdrMax=0;
+    uint32_t depthUlps=0,displayMax=0;
+    size_t covered=0;
+};
+ZoomError compareZoomReference(const Capture& reference,const Capture& actual){
+    require(reference.w==actual.w&&reference.h==actual.h,"zoom reference extent");
+    ZoomError result;
+    for(size_t p=0;p<actual.pixels();++p){
+        const float a=reference.depthAt(p),b=actual.depthAt(p);
+        require((a<1)==(b<1),"auto zoom preserves native surface coverage");
+        result.covered+=a<1;
+        uint32_t x=0,y=0;
+        std::memcpy(&x,&a,sizeof(x));std::memcpy(&y,&b,sizeof(y));
+        const uint32_t ulps=x>y?x-y:y-x;
+        result.depthUlps=std::max(result.depthUlps,ulps);
+        for(unsigned c=0;c<4;++c){
+            const auto offset=p*8+c*2;
+            const float h0=decodeHalf(reference.hdr.pixels.data()+offset);
+            const float h1=decodeHalf(actual.hdr.pixels.data()+offset);
+            require(std::isfinite(h0)&&std::isfinite(h1),"finite native HDR zoom samples");
+            const float error=std::abs(h0-h1);
+            result.hdrMax=std::max(result.hdrMax,error);
+            // Fixture gate, not a perceptual/JND claim: permit small native
+            // variant roundoff but never average away a large local pop.
+            if(error>.003f+.01f*std::max(std::abs(h0),std::abs(h1))){
+                std::fprintf(stderr,"[macro-materials] zoom HDR mismatch pixel=%zu channel=%u ref=%g auto=%g\n",
+                    p,c,double(h0),double(h1));
+                require(false,"automatic zoom HDR within per-component tolerance");
+            }
+            const auto d=p*4+c;
+            result.displayMax=std::max(result.displayMax,uint32_t(std::abs(
+                int(reference.display.pixels[d])-int(actual.display.pixels[d]))));
+        }
+    }
+    require(result.covered>0&&result.depthUlps<=2,"automatic zoom native depth within two ULPs");
+    return result;
+}
+
+unsigned selectedZoomTier(const Capture& c){
+    unsigned tier=4;
+    for(unsigned i=0;i<4;++i)if(c.detailDraws[i]){
+        require(c.detailDraws[i]==1&&tier==4,"one encoded metric chart in zoom sweep");
+        tier=i;
+    }
+    require(tier<4,"actual logical tier recorded");
+    return tier;
+}
+
+void zoomSweep(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        const Model& model,const std::vector<Material>& material,const Camera& closeCamera,
+        const std::filesystem::path& root){
+    constexpr int side=96;
+    constexpr unsigned steps=25;
+    const auto& p=material[0].macro;
+    // Fixed viewport and unchanged material. 80x approach and exact reverse
+    // path, plus pairs bracketing each CPU projected-detail threshold.
+    std::vector<float> zooms;
+    for(unsigned i=0;i<steps;++i)
+        zooms.push_back(.24f*std::pow(.003f/.24f,float(i)/float(steps-1)));
+    const std::array<float,3> boundaries{
+        float(1.05*side*p.appearance.firstScaleMetres/4.),
+        float(1.05*side*std::min(p.tileMetresU,p.tileMetresV)/(2.*normalSide)),
+        float(1.05*side*p.grain.maxDiameter/4.)};
+    for(float boundary:boundaries){
+        zooms.push_back(boundary*1.01f);
+        zooms.push_back(boundary*.99f);
+    }
+    std::sort(zooms.begin(),zooms.end(),[](float a,float b){return a>b;});
+    require(zooms.size()==31&&zooms.front()>.23f&&zooms.back()<.0031f,"bounded zoom sample count");
+    const auto folder=root/"zoom-sweep";
+    std::filesystem::create_directories(folder);
+    std::ofstream report(folder/"metrics.csv",std::ios::trunc);
+    require(bool(report),"write zoom diagnostic report");
+    report<<"pose,half_height_m,tier,covered_pixels,hdr_max_abs,depth_max_ulps,display_max_byte_delta\n";
+    report<<std::setprecision(9);
+    std::vector<Capture> approach;
+    approach.reserve(zooms.size());
+    std::array<unsigned,4> counts{};
+    unsigned previous=0,transitions=0;
+    float worstHdr=0;uint32_t worstDepth=0,worstDisplay=0;
+    const auto capture=[&](size_t i,const char* suffix,bool automatic){
+        Camera camera=closeCamera;camera.orthoHalfHeightOverride=zooms[i];
+        char name[64];std::snprintf(name,sizeof(name),"zoom_%02zu_%s",i,suffix);
+        // Diagnostics may wait between captures; no live GPU timing claim.
+        return captureView(dev,renderer,prisma,model,&material,camera,side,side,71,
+            false,0,name,folder,automatic,false);
+    };
+    for(size_t i=0;i<zooms.size();++i){
+        auto reference=capture(i,"full",false);
+        require(selectedZoomTier(reference)==3,"full authored composite reference");
+        auto actual=capture(i,"auto",true);
+        const auto tier=selectedZoomTier(actual);
+        require(tier>=previous&&tier<=previous+1,"approach has ordered one-level transitions");
+        transitions+=tier!=previous;previous=tier;++counts[tier];
+        const auto error=compareZoomReference(reference,actual);
+        worstHdr=std::max(worstHdr,error.hdrMax);
+        worstDepth=std::max(worstDepth,error.depthUlps);
+        worstDisplay=std::max(worstDisplay,error.displayMax);
+        report<<i<<','<<zooms[i]<<','<<tier<<','<<error.covered<<','<<error.hdrMax<<','
+              <<error.depthUlps<<','<<error.displayMax<<'\n';
+        approach.push_back(std::move(actual));
+    }
+    require(transitions==3&&selectedZoomTier(approach.front())==0&&
+        selectedZoomTier(approach.back())==3&&
+        std::all_of(counts.begin(),counts.end(),[](unsigned n){return n>0;}),
+        "zoom sweep visits all four logical tiers");
+    for(size_t i=zooms.size();i>0;--i){
+        const auto returned=capture(i-1,"retreat",true);
+        require(selectedZoomTier(returned)==selectedZoomTier(approach[i-1]),"return pose selects same logical tier");
+        equalCapture(approach[i-1],returned,"exact HDR/depth return pose parity");
+    }
+    report.flush();require(bool(report),"complete zoom diagnostic report");
+    std::printf("[macro-materials] zoom sweep poses=%zu tiers=%u,%u,%u,%u transitions=%u hdrMax=%g depthUlps=%u displayMax=%u\n",
+        zooms.size(),counts[0],counts[1],counts[2],counts[3],transitions,double(worstHdr),worstDepth,worstDisplay);
+    std::puts("[macro-materials] PASS automatic zoom sweep 31 matched poses and exact retreat");
+}
+
 void compareLocal(const Capture& native,const Capture& local,const char* name,bool requireChange){
     require(native.w==local.w&&native.h==local.h&&native.depth==local.depth,
             "local composition preserves native depth");
@@ -369,6 +505,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     auto capped=automatic;capped[0].macro.maxDetail=1;
     expectTier(captureView(dev,renderer,prisma,*model,&capped,cam,96,96,37,true,0,
         "auto_authored_cap",folder,true),1,1);
+    zoomSweep(dev,renderer,prisma,*model,automatic,cam,folder);
     // Stage exact STRATA frontiers over the SAME uploaded source chart.
     // No new height texture, no file-cache ownership, no duplicate VB.
     model->materials=macro3;model->markMaterialChanged();
