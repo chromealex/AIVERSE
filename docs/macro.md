@@ -1526,3 +1526,37 @@ Isolated exact C++20 headers: 100000 analytic-oracle cases PASS
 checks and 3840 binary32 red-recovery cases PASS. Repository native
 CTest, shaders, hardware, visual/performance and catalog NOT RUN.
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5b.md`.
+
+## Stage 6c6a — imported terrain MACRO asset publication
+
+Use TerrainControlMacroAssetImport.h at the asset/worker barrier:
+buildTerrainMacroImport consumes the exact immutable original PBR
+publication, terrain palette and decoded source records tied to that
+generation and its resolved layers. Preserve authored metric; require
+actual explicit height source match, canonical linear normal pixels,
+complete certified red mip chain for displacement. Canonical normal/
+height bake and padded relief budget; per-slot refusal retains other
+materials and ordinary PBR. Never infer displacement strength.
+
+At render-owner asset commit, publishTerrainMacroAssets validates
+live array dimensions/layers/mips/format and exact plan/source evidence.
+TerrainMacroReliefPool owns only optional signed relief arrays under
+the shared Device ledger; reuse exact immutable palette, evict only
+completed/unretained slots, quarantine failed partial transfers.
+Compose original asset markUsed with exact relief fence, retain original
+base/VT owners. Rebind displacement to the enriched publication and
+certify residual source once at commit. Keep asset lease; never rebake,
+upload signed array or scan proof per frame. Explicit pool shutdown
+after all view/material leases and GPU work are released.
+
+prepareGeometryClipmapImportedView consumes the asset publication and
+existing atlas/phase owners, prepares optional displacement/canonical
+geometry and reuses an exact unchanged previous view. Optional failure
+keeps ordinary geometry when healthy. drawTerraWeaveImportedClipmapDiagnostic
+delegates to the existing sparse masked ownership barrier, not default
+production activation. Actual host decoded-source loader and production
+switch, VT continuity and receiver/pass parity remain pending.
+Exact isolated C++20 pool/validator bodies with test doubles:
+46080 mip, 18432 normal and 1000 lifecycle scenarios PASS. 13 source
+contract checks PASS. Repository/native GPU and catalog NOT RUN.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6a.md`.
