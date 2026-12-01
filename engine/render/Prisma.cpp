@@ -1225,6 +1225,24 @@ Camera Prisma::jitteredCamera(Camera camera, int width, int height) {
     return camera;
 }
 
+bool Prisma::supportsStaticSurfaceHistory()const {
+    // Canonical camera reconstruction from scene depth. External temporal
+    // upscalers are not part of this initial contract.
+    return dev_&&dev_->gpuHealthy()&&active()&&hdrRequested()&&!dlssActive();
+}
+
+void Prisma::acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey> keys,bool complete){
+    if(keys.empty()&&complete&&motionViews_.find(viewId_)==motionViews_.end())return;
+    auto& view=motionViews_[viewId_];
+    if(!view.staticSurfaces.accept(keys,complete))return;
+    view.valid=false;++view.cutEpoch;
+    view.objectVelocity={};view.reactiveMask={};
+    if(auto it=temporalViews_.find(viewId_);it!=temporalViews_.end())it->second.valid=false;
+    if(auto it=dlssViews_.find(viewId_);it!=dlssViews_.end())it->second.valid=false;
+    macroTileHistories_.erase(viewId_);
+    // Not a camera teleport: exposure remains owned by the normal meter.
+}
+
 bool Prisma::wantsObjectMotionVectors() const {
     if (!enabled_ || !settings_.enabled || !hdrFrame_) return false;
     const auto activeEffect = [this](PrismaType type, const char* flag) {

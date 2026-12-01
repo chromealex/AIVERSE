@@ -318,6 +318,7 @@ void Renderer3D::shutdown() {
     custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     macroOpaqueTilePass_={};
@@ -471,6 +472,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
     visibilityMask_ = ~0u;
     if(dev_)checkGpuDevice(*dev_);
     // Atlas identity is per VIEW, never inherited by a different camera.
@@ -692,6 +694,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
@@ -2265,6 +2268,7 @@ void Renderer3D::resolvePrisma() {
             static_cast<uint32_t>(motionReactiveDraws_.size());
         motionReactiveDraws_.clear();
         displayDraws_.clear();
+        staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
         return;
     }
     PostProcess* post = post_;
@@ -2276,6 +2280,11 @@ void Renderer3D::resolvePrisma() {
     sceneDepthConsumer_={};
     if(depthConsumer&&resolvedDepthSource_.valid())depthConsumer(*dev_,resolvedDepthSource_,viewProj_,camPos_);
     resolvedDepthSource_={};
+    // The actual main callbacks have encoded by now. Always report an
+    // empty set as well, so switching back to fallback invalidates history.
+    post->acceptStaticSurfaceHistory(staticSurfaceFrame_.keys(),
+        staticSurfaceFrame_.complete()&&(!staticSurfacePost_||staticSurfacePost_==post));
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
     renderObjectMotionVectors(*post);
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),

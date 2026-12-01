@@ -26,6 +26,7 @@
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
 #include "PrismaMotionTextureInput.h"
+#include "StaticSurfaceHistory.h"
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
 #include "MacroScreenDemand.h"
@@ -222,6 +223,10 @@ public:
     virtual void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) = 0;
     // Optional read-only presentation bridge for object motion vectors.
     virtual bool wantsObjectMotionVectors() const { return false; }
+    // Only post owners that can invalidate their camera/colour history
+    // on a static-surface discontinuity explicitly admit this route.
+    virtual bool supportsStaticSurfaceHistory()const{return false;}
+    virtual void acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey>,bool) {}
     virtual gfx::TextureHandle objectMotionSceneDepth() const { return {}; }
     // Monotonic per-view camera-cut epoch. Default hook remains inert.
     virtual uint64_t objectMotionEpoch(uint64_t viewId) const { (void)viewId; return 0; }
@@ -1156,6 +1161,19 @@ public:
     using ReplayableCustomOpaqueBind=std::function<bool(
         gfx::Device&,const macro::TileReplayContext&,const macro::SelectedOpaqueCommand&)>;
     void drawCustomOpaque(CustomDraw fn) {customOpaque_.push_back({std::move(fn),{}, {}});}
+    // Exact static-surface continuity; not an object velocity overlay.
+    bool drawStaticSurfaceOpaque(const PostProcess* post,StaticSurfaceHistoryKey key,
+            std::function<bool(gfx::Device&)> fn) {
+        if(!post||!post->supportsStaticSurfaceHistory()||!fn||modelSubmissionMainEncoded_||
+           (staticSurfacePost_&&staticSurfacePost_!=post))return false;
+        const auto id=staticSurfaceFrame_.add(std::move(key));if(!id)return false;
+        staticSurfacePost_=post;
+        drawCustomOpaque([this,id=*id,fn=std::move(fn)](gfx::Device& d){
+            const bool ok=fn(d);
+            staticSurfaceFrame_.encoded(id,ok&&d.gpuHealthy()&&hdrFrame_&&post_==staticSurfacePost_);
+        });
+        return true;
+    }
     // Same ordering and lifetime as drawCustomOpaque. Record only actual
     // encoded index ranges. The binder must never draw or reselect LOD.
     // Unknown custom draws still block the complete scene inventory.
@@ -2236,6 +2254,8 @@ private:
     std::vector<CheckedCustomColourDraw> customPlanarMirror_;
     CustomAuxiliaryStats customAuxiliaryStats_{};
     std::vector<CustomOpaqueItem> customOpaque_;
+    StaticSurfaceHistoryFrame staticSurfaceFrame_;
+    const PostProcess* staticSurfacePost_=nullptr; // borrowed only for this scene
     std::vector<FeedbackCustomDraw> customFeedback_;
     VirtualTextureFeedbackScheduler feedbackScheduler_;
     gfx::VirtualTextureFeedbackPass* feedbackPass_ = nullptr; // non-owning

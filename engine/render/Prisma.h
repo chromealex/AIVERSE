@@ -571,6 +571,8 @@ public:
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     bool wantsObjectMotionVectors() const override;
+    bool supportsStaticSurfaceHistory()const override;
+    void acceptStaticSurfaceHistory(std::span<const StaticSurfaceHistoryKey> keys,bool complete)override;
     gfx::TextureHandle objectMotionSceneDepth() const override { return sceneDepthForMotion_; }
     uint64_t objectMotionEpoch(uint64_t viewId) const override;
     bool objectMotionContext(uint64_t& viewId, mat4& previousViewProj) const override;
@@ -629,6 +631,7 @@ private:
         int width = 0, height = 0;
         MotionTextureInput objectVelocity; // borrowed for this frame only
         MotionTextureInput reactiveMask; // borrowed for this frame only
+        StaticSurfaceHistoryState staticSurfaces;
     };
     struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
