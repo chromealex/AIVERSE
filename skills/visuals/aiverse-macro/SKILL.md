@@ -354,6 +354,21 @@ Inspect retainedTiles, deferredPromotions, submissionJobLimit; native
 visual motion, multi-view fairness and higher throughput remain gates.
 TerraWeave is delegated to the terrain agent.
 
+### Stage 15D2 — spatial feathering
+
+Automatic local replay uses four-pixel smoothstep feathering at every
+internal tile border; true viewport edges do not fade. Explicit replay
+defaults to radius 0, optional 1..8. Read current native HDR in a
+separate compute encoder, write a distinct local feather result, then
+run the existing owner/coverage/native-depth guarded compositor.
+Preserve raw resolve records. Zero weight and invalid colour suppress
+the store; a failed feather dispatch never authorizes HDR composition.
+Budget the extra native pixel visit and fourth compute dispatch; retain
+all three buffers through actual GPU completion. Extra pool storage is
+at most 384 KiB logical bytes. No history colour, full-screen copy or
+new geometry. All internal seams fade even between two refined tiles;
+native motion/zoom quality is still unverified.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
