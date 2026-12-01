@@ -434,7 +434,9 @@ bool GpuScreenEvaluator::dispatchTileComposition(gfx::Device& dev,const ScreenGr
     GpuScreenResolveParams params;
     if(!compositePipeline_.valid()||!lease_.validFor(dev)||!dev.gpuHealthy()||
        !budget.remainingDispatches||!resolved.valid()||!target.sceneColor.valid()||
-       !target.nativeMetadata.valid()||target.sceneColor==target.nativeMetadata||
+       !target.nativeMetadata.valid()||!target.sceneDepth.valid()||
+       target.sceneColor==target.nativeMetadata||target.sceneColor==target.sceneDepth||
+       target.nativeMetadata==target.sceneDepth||
        !resolved.captureSamples.valid()||resolved.captureSamples==resolved.pixels||
        !matchesTileCapture(target.key,grid,tile)||target.key!=resolved.captureKey||
        resolved.fence!=target.key.fence||target.key.fence!=dev.gpuSubmissionFence()||
@@ -443,8 +445,10 @@ bool GpuScreenEvaluator::dispatchTileComposition(gfx::Device& dev,const ScreenGr
        resolved.firstPixel!=params.firstPixel||resolved.pixelCount!=params.pixelCount||
        resolved.samplesPerPixel!=params.samplesPerPixel||resolved.rowPixels!=params.rowPixels||
        resolved.viewportWidth!=params.viewportWidth||params.pixelCount>budget.remainingSamples)return false;
-    gfx::TextureInfo color{},metadata{};
+    gfx::TextureInfo color{},metadata{},depth{};
     if(!dev.textureInfo(target.sceneColor,color)||!dev.textureInfo(target.nativeMetadata,metadata)||
+       !dev.textureInfo(target.sceneDepth,depth)||depth.format!=gfx::PixelFormat::Depth||
+       depth.width!=int(grid.width)||depth.height!=int(grid.height)||
        color.width!=int(grid.width)||color.height!=int(grid.height)||color.format!=gfx::PixelFormat::RGBA16F||
        metadata.width!=(target.nativeMetadataTileLocal?int(tile.width):color.width)||
        metadata.height!=(target.nativeMetadataTileLocal?int(tile.height):color.height)||
@@ -462,7 +466,9 @@ bool GpuScreenEvaluator::dispatchTileComposition(gfx::Device& dev,const ScreenGr
     if(!dev.beginCompute(compositePipeline_))return false;
     struct End {gfx::Device& dev;~End(){dev.endCompute();}} end{dev};
     if(!dev.bindComputeStorageTexture(0,target.sceneColor))return false;
-    dev.setComputeTexture(dev.info().backend==gfx::Backend::Metal?4:0,target.nativeMetadata);
+    const int sampledBase=dev.info().backend==gfx::Backend::Metal?4:0;
+    dev.setComputeTexture(sampledBase,target.nativeMetadata);
+    dev.setComputeTexture(sampledBase+1,target.sceneDepth);
     dev.setComputeBuffer(0,resolved.captureSamples);dev.setComputeBuffer(1,resolved.pixels);
     dev.setComputeUniforms(&p,sizeof p);
     return dev.dispatchChecked(params.pixelCount)&&dev.gpuHealthy();
