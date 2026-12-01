@@ -15,7 +15,8 @@ struct GeometryClipmapMacroReplayCapture {
     TerrainControlPbrLease material;
     GeometryClipmapMacroGrainLease grain;
     float3 grainToward{};
-    bool grainOrthographic=false;
+    bool grainOrthographic=false,grainDemandReady=false;
+    float3 grainDemandLo{},grainDemandHi{};
     GeometryClipmapRenderOriginCm origin{};
     float morphCells=0;
     std::array<float,3> colour{0.28f,0.36f,0.19f};
@@ -30,14 +31,14 @@ struct GeometryClipmapMacroReplayCapture {
     uint64_t fence=0;
     bool complete=false;
 
-    // Only actual encoded grain draws contribute. The near control atlas is
-    // the conservative XZ extent of all eligible fragments; mask height
-    // metadata bounds the selected morphed blocks and seams. Full-ring
-    // heights are not retained on the CPU, so use the complete signed cm
-    // source domain there. Broad demand is allowed to be budget-limited.
-    void noteGrainDemand(Renderer3D& renderer)const {
-        if(!grain||!material||!complete||
-           std::none_of(records.begin(),records.end(),[](const Record& r){return r.draw.grains;}))return;
+    // Prepare conservative bounds outside the main encoder. The near
+    // control atlas is the XZ extent of all eligible fragments; mask
+    // height metadata bounds the selected morphed blocks and seams.
+    // Full-ring heights are not retained on the CPU, so use the complete
+    // signed cm source domain. Broad demand may be budget-limited.
+    void prepareGrainDemand() {
+        grainDemandReady=false;
+        if(!grain||!material)return;
         const auto& u=material->uniforms.control;
         if(u[2]<=0||u[3]<=0)return;
         const auto rebased=[](int64_t cm,int64_t o){return float(double(cm-o)*.01);};
@@ -58,11 +59,11 @@ struct GeometryClipmapMacroReplayCapture {
         }
         // Padding covers conversion rounding; demand itself is never proof
         // of visibility. The shader still checks the exact near cell.
-        const float3 lo{rebased(x0,origin.x)-2.f,float(loY-double(origin.y)*.01)-8.f,
+        grainDemandLo={rebased(x0,origin.x)-2.f,float(loY-double(origin.y)*.01)-8.f,
                         rebased(z0,origin.z)-2.f};
-        const float3 hi{rebased(x0+span,origin.x)+2.f,float(hiY-double(origin.y)*.01)+8.f,
+        grainDemandHi={rebased(x0+span,origin.x)+2.f,float(hiY-double(origin.y)*.01)+8.f,
                         rebased(z0+span,origin.z)+2.f};
-        (void)renderer.noteCustomMacroTileDemand(lo,hi,2u,4u);
+        grainDemandReady=true;
     }
 
     bool drawMain(gfx::Device& d,Renderer3D& renderer,
@@ -71,7 +72,7 @@ struct GeometryClipmapMacroReplayCapture {
         if(!owner||!view||!material)return false;
         std::array<float,16> vp{};
         std::copy_n(renderer.viewProj().m,16,vp.begin());
-        bool valid=bool(sink)&&fence;
+        bool valid=bool(sink)&&fence,grainEncoded=false;
         const auto cameraView=renderer.camera().view();
         const auto toward=normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)});
         const bool sameCamera=toward.x==grainToward.x&&toward.y==grainToward.y&&
@@ -91,6 +92,7 @@ struct GeometryClipmapMacroReplayCapture {
             command.customOrdinal=uint32_t(records.size());
             if(!sink(command)){valid=false;return;}
             records.push_back({draw,frameCount-1});
+            grainEncoded|=draw.grains;
         };
         // One original U1 per regular/seam pipeline bind. Do not synthesize
         // lighting later; temporal shadow/SSR fields can change between draws.
@@ -108,7 +110,8 @@ struct GeometryClipmapMacroReplayCapture {
             owner->draw(d,view,vp,origin,GeometryClipmapGpuPass::Colour,
                         morphCells,colour,material,sun,nullptr,recorder,activeGrain);
         complete=ok&&valid&&d.gpuHealthy();
-        if(complete&&activeGrain)noteGrainDemand(renderer);
+        if(complete&&activeGrain&&grainEncoded&&grainDemandReady)
+            (void)renderer.noteCustomMacroTileDemand(grainDemandLo,grainDemandHi,2u,4u);
         // An unarmed inventory receives the original main draw normally.
         // On capture failure Renderer3D blocks optional composition.
         return ok&&(!sink||complete);
@@ -180,6 +183,7 @@ inline bool registerGeometryClipmapMacroReplay(Renderer3D& renderer,
     // experiment. Failure leaves the already prepared ordinary replay.
     capture->grain=owner->prepareMacroGrains(view,material,origin,vp,capture->grainToward,
         capture->grainOrthographic,mask&&!mask->transition.empty());
+    capture->prepareGrainDemand();
     return renderer.drawCustomOpaqueReplayable(
         [capture,&renderer](gfx::Device& d,const Renderer3D::CustomOpaqueRecord& sink){
             return capture->drawMain(d,renderer,sink);
