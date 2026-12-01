@@ -141,6 +141,8 @@
     "            // Stratified area-light points: the 4x4 blocks the full-resolution filter averages take 16\n" \
     "            // consecutive R2 points (new ones each frame), so the average is an even 16-point estimate.\n" \
     "            const uint stratum=(outPixel.x&3u)+4u*(outPixel.y&3u)+16u*(p.control.y&255u);\n" \
+    "            // Per 4x4 tile rotation of the point set: no repeating pattern across tiles.\n" \
+    "            const uint tile=(((outPixel.x>>2)*73856093u)^((outPixel.y>>2)*19349663u))&65535u;\n" \
     "            float lit=0.0f,total=0.0f;\n" \
     "            for(uint j=0;j<count;++j) {\n" \
     "                const uint id=full?j:candidates[entry.first+j];\n" \
@@ -150,7 +152,7 @@
     "                const float w=importance(lumaPbrReflected(light,world,N,V,base,metallic,rough),1.0f);\n" \
     "                if(!(w>0.0f))continue;\n" \
     "                total+=w;\n" \
-    "                const float3 u=fract(lumaR2(stratum)+lumaR2(id*7u+3u));\n" \
+    "                const float3 u=fract(lumaR2(stratum)+lumaR2(id*7u+3u)+lumaR2(tile));\n" \
     "                if(lumaShadowVisibleAt(lumaShadowTargetU(light,world+N*.02f,u),world,N,triangles,nodes,p.control.x))lit+=w;\n" \
     "            }\n" \
     "            output.write(float4(total>0.0f?lit/total:-1.0f,eyeDistance,0,0),outPixel);\n" \

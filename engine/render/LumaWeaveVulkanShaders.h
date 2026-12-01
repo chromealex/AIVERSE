@@ -323,6 +323,7 @@ void main() {
         if(shadowMode==1u) {
             // Stratified area-light points (16 consecutive R2 points per 4x4 blocks, new each frame).
             uint stratum=uint(outPixel.x&3)+4u*uint(outPixel.y&3)+16u*(p.control.y&255u);
+            uint tile=((uint(outPixel.x>>2)*73856093u)^(uint(outPixel.y>>2)*19349663u))&65535u;
             float lit=0.0,total=0.0;
             for(uint j=0u;j<count;++j) {
                 uint id=full?j:candidate(first+j);
@@ -332,7 +333,7 @@ void main() {
                 float w=importance(LUMA_RADIANCE(l),1.0);
                 if(!(w>0.0))continue;
                 total+=w;
-                vec3 u=fract(lumaR2(stratum)+lumaR2(id*7u+3u));
+                vec3 u=fract(lumaR2(stratum)+lumaR2(id*7u+3u)+lumaR2(tile));
                 if(lumaShadowVisibleAt(lumaShadowTargetU(l,world+normal*0.02,u),world,normal))lit+=w;
             }
             imageStore(outputImage,outPixel,vec4(total>0.0?lit/total:-1.0,eyeDistance,0.0,0.0));
