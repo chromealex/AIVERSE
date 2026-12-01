@@ -493,7 +493,7 @@ def build(out):
                   fovYDegrees=42, near=.0007, far=65, cameras=cameras, macroMode="auto",
                   macroShadowRadius=3.0, macroShadowMinRadius=.45,
                   macroShadowPrecision=dict(lateralMetres=.10,nearMetres=.75,farMetres=.75,biasTexels=.35),
-                  sunDirection=[-.46,.81,.36], sunColor=[1.,.98,.96], sunIntensity=1.65,
+                  sunDirection=[.64,.72,.24], sunColor=[1.,.98,.96], sunIntensity=1.65,
                   skyColor=[.44,.52,.65], groundColor=[.12,.13,.105], clearColor=[.32,.48,.68],
                   materialQuality="high", modelOptimization=dict(lod=False, instancing=False),
                   look=dict(shadowMapSize=8192,shadowSoftness=.004,screenBounce=False),
@@ -504,7 +504,7 @@ def build(out):
                   dynamicGI=dict(backend="cpu", origin=[-1.5,-.15,-2.5],
                       dimensions=[6,3,10], spacing=.5, samples=16, distance=3.0,
                       cpuBudgetMs=4., cascades=1, scroll=False,
-                      sunDirection=[-.46,.81,.36], sunColor=[1.,.98,.96],
+                      sunDirection=[.64,.72,.24], sunColor=[1.,.98,.96],
                       sunIntensity=1.65, skyColor=[.44,.52,.65], skyIntensity=.30),
                   postfx=dict(hdr="on", physicalSky=dict(
                       enabled=True, clouds=True, godRays=True, metersPerUnit=1,
@@ -526,6 +526,20 @@ def build(out):
     for i in (3,4,6): cameras[i]["near"]=.000045
     dump(out/"scene.json", recipe)
     dump(out/"scene-off.json", dict(recipe, id="macro-sand-grass-off", macroMode="off"))
+    # Aim a separate shadow diagnostic at the actual projected hero-leaf
+    # shadow on the sand. Fixed HDR exposure, no AO or temporal history;
+    # AIVERSE_SHADOW_SAMPLE toggles only the native shadow-map receiver.
+    sun=np.asarray(recipe["sunDirection"])
+    shadow_target=target-sun*(target[1]/sun[1])
+    shadow_target[1]=0.
+    shadow_cameras=[
+        cam("shadow_near",shadow_target+np.array([-.018,.035,.025]),shadow_target,46),
+        cam("shadow_mid",shadow_target+np.array([-.14,.22,.18]),shadow_target,48),
+    ]
+    shadow_cameras[0]["near"]=.000045
+    shadow_recipe=dict(recipe,id="macro-sand-grass-shadow-diagnostic",macroMode="off",
+        cameras=shadow_cameras,postfx=dict(hdr="on",physicalSky=recipe["postfx"]["physicalSky"],effects=[]))
+    dump(out/"scene-shadows.json",shadow_recipe)
     # Retreat from sand before moving to the leaf; no interpolation through soil.
     order = [0, 1, 2, 3, 4, 3, 2, 1, 5, 6, 5, 1, 0]
     shots = [dict(**{"from":cameras[a], "to":cameras[b]}, duration=3.0)
