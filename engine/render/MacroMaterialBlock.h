@@ -61,6 +61,14 @@ inline bool validAppearanceProfile(const AppearanceProfile& p) noexcept {
         p.firstScaleMetres<=1e3f&&p.maxOctaves>=1&&p.maxOctaves<=24;
 }
 
+// Optional sub-texel procedural height lattice over an explicit height chart.
+// No extra image/geometry allocation. Both axes remain in material metres.
+struct FineReliefProfile {
+    uint8_t subdivisionsU=1,subdivisionsV=1;
+    float amplitudeMetres=0.f;
+    bool twoSided=false;
+    bool operator==(const FineReliefProfile&) const = default;
+};
 struct MaterialProfile {
     MaterialMode mode = MaterialMode::Off; // unchanged rendering by default
     uint8_t maxDetail = 3;                  // macro1..macro3
@@ -72,6 +80,7 @@ struct MaterialProfile {
     GrainProfile grain{};
     float density = 1.f; // granular coverage, not authoritative mass
     AppearanceProfile appearance{};
+    FineReliefProfile fineRelief{};
 };
 
 inline bool validGrainProfile(const GrainProfile& p) noexcept {
@@ -92,6 +101,13 @@ inline bool validMaterialProfile(const MaterialProfile& p) noexcept {
     if (p.mode != MaterialMode::Normal && p.mode != MaterialMode::NormalHeight &&
         p.mode != MaterialMode::Granular) return false;
     const auto metric=[](float x){ return std::isfinite(x) && x>=1e-5f && x<=1e4f; };
+    const auto& fine=p.fineRelief;
+    const auto subdiv=[](uint8_t x){return x==1||x==2||x==4||x==8;};
+    if(!subdiv(fine.subdivisionsU)||!subdiv(fine.subdivisionsV)||
+       !std::isfinite(fine.amplitudeMetres)||fine.amplitudeMetres<0.f||
+       fine.amplitudeMetres>p.maxDisplacementMetres*.5f||
+       (fine.amplitudeMetres>0.f&&fine.subdivisionsU==1&&fine.subdivisionsV==1)||
+       (p.mode!=MaterialMode::NormalHeight&&fine!=FineReliefProfile{}))return false;
     return p.maxDetail>=1 && p.maxDetail<=3 &&
         metric(p.tileMetresU) && metric(p.tileMetresV) &&
         std::isfinite(p.maxDisplacementMetres) && p.maxDisplacementMetres>0 &&
