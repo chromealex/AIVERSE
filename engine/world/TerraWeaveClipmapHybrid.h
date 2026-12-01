@@ -190,4 +190,34 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveSparseMaskedClipmapDiagno
     return TerraWeaveClipmapDiagnosticResult::Fallback;
 }
 
+// Imported material/geometry pairs enter exactly the same sparse
+// ownership and submission barrier. No implicit production activation,
+// separate renderer, or suppression based on asset readiness alone.
+inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveImportedClipmapDiagnostic(
+        TerrainMutationCoordinator& terrain,const SparseTerrainAuthoring& authoring,
+        render::Renderer3D& renderer,
+        const std::shared_ptr<render::GeometryClipmapGpuRenderer>& gpu,
+        const render::GeometryClipmapImportedView& prepared,
+        render::GeometryClipmapHeightStamp stamp,uint64_t coverageVersion,
+        TerraWeaveClipmapDiagnosticScope scope={},
+        render::GeometryClipmapMaskedSettings settings={},
+        TerrainPatchRenderOriginCm origin={},
+        gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8,
+        render::TerrainControlFeedbackCapture feedback={}) {
+    if(prepared.geometry&&prepared.material&&
+       render::terrainMacroAssetsMatch(prepared.assets,prepared.material)&&
+       render::terrainControlPbrMatches(prepared.material,{origin.x,origin.y,origin.z},
+                                        prepared.geometry->observerId)&&
+       prepared.displacementApplied==bool(prepared.geometry->displacement)&&
+       (!prepared.geometry->displacement||
+        (prepared.geometry->displacement->material.lock()==prepared.material&&
+         prepared.geometry->displacement->assets==prepared.assets->displacement&&
+         prepared.geometry->displacement->residual==prepared.assets->residual)))
+        return drawTerraWeaveSparseMaskedClipmapDiagnostic(terrain,authoring,renderer,gpu,
+            prepared.geometry,stamp,coverageVersion,scope,settings,origin,mainPassFormat,
+            prepared.material,feedback);
+    terrain.draw(renderer,origin);
+    return TerraWeaveClipmapDiagnosticResult::Fallback;
+}
+
 } // namespace aiverse::terraweave
