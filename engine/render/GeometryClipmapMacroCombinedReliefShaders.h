@@ -1,9 +1,10 @@
 // Combined terrain relief is not a single bilinear chart. Use the actual
-// canonical terrain taps and a conservative slope certificate to prove a
-// unique nearest positive intersection before publishing native depth.
+// canonical terrain taps and conservative slope certificates for bounded
+// nearest positive intersection before publishing native depth.
 // No independent depth averaging, new mesh, or persistent points.
 #pragma once
 #include "engine/render/GeometryClipmapVirtualShaders.h"
+#include "engine/render/MacroBoundedReliefSearchShaders.h"
 
 namespace aiverse::render::shaders {
 inline constexpr const char* kTerrainMacroCombinedReliefGLSL=R"GLSL(
@@ -17,9 +18,10 @@ struct TerrainMacroCombinedSlot {
 struct TerrainMacroCombinedRay {
     TerrainMacroCombinedSlot a,b;
     vec3 toward;
+    vec4 search;
     float rise,limit,bound,weight,strength;
     uint slotA,slotB;
-    bool mixed,noDetile;
+    bool mixed,noDetile,monotone;
 };
 bool terrainMacroCombinedFinite(float x) {return !isnan(x)&&!isinf(x);}
 vec2 terrainMacroCombinedUV(TerrainMacroCombinedSlot q,vec2 p) {
@@ -108,11 +110,19 @@ bool terrainMacroPrepareCombined(TerrainControlDecoded c,ivec2 cell,
     // The projected ray's rise is dot(ray,N)/N.y, not simply ray.y.
     r.rise=normalRay/n.y;
     float travelRate=length(r.toward.xz);
-    // Strict monotonicity certificate: H(ray(t))-rise*t decreases
-    // throughout the entire bounded interval. A steep/nonmonotone case
-    // MUST remain ordinary, rather than guess a nearest intersection.
-    if(!(r.rise>1.1*slope*travelRate))return false;
-    r.limit=min(r.bound*1.0001/r.rise,maxRay*0.99999);
+    // Keep the 18-step monotone fast path; otherwise require the
+    // complete positive-ray amplitude envelope and a bounded search.
+    r.monotone=r.rise>1.1*slope*travelRate;
+    r.search=vec4(0.0);
+    if(r.monotone)r.limit=min(r.bound*1.0001/r.rise,maxRay*0.99999);
+    else{
+        // Allowance for local chart arithmetic/phase rounding, not a
+        // substitute for a certified continuous normalized height source.
+        float spatialError=4.0*precision+2e-6/min(r.a.frequency,r.b.frequency);
+        float error=r.bound*2e-6+spatialError*slope+4.0*precision*r.rise;
+        if(!macroPrepareBoundedRelief(r.bound,slope,r.rise,travelRate,maxRay,error,r.search))return false;
+        r.limit=r.search.x;
+    }
     if(!(r.limit>0.0)||!terrainMacroCombinedFinite(r.limit))return false;
     float travel=travelRate*r.limit;
     vec2 local=(p*100.0+vec2(u_origin.zw))/float(u_control.w);
@@ -166,20 +176,36 @@ MacroRayHit terrainMacroTraceCombined(TerrainMacroCombinedRay r,
     hit.grainCell=ivec2(0);hit.localMetric=vec2(0.0);hit.localFootprint=0.0;hit.visibility=0.0;
     float f0=terrainMacroCombinedField(r,position.xz);
     if(!terrainMacroCombinedFinite(f0)){hit.traceComplete=false;return hit;}
-    if(f0<=0.0)return hit; // strictly decreasing => no positive root
+    if(r.monotone&&f0<=0.0)return hit;
     float lo=0.0,hi=r.limit;
     float fhi=terrainMacroCombinedField(r,(position+r.toward*hi).xz)-r.rise*hi;
     if(!terrainMacroCombinedFinite(fhi)||fhi>0.0){hit.traceComplete=false;return hit;}
-    // A unique root is bracketed. No step-size guess or skipped narrow
-    // ridge can produce a false nearest hit. Keep the farther endpoint.
-    for(int i=0;i<18;++i){
-        float mid=(lo+hi)*0.5;
-        if(mid<=lo||mid>=hi)break;
-        float f=terrainMacroCombinedField(r,(position+r.toward*mid).xz)-r.rise*mid;
-        if(!terrainMacroCombinedFinite(f)){hit.traceComplete=false;return hit;}
-        if(f>0.0)lo=mid;else hi=mid;
+    if(r.monotone){
+        for(int i=0;i<18;++i){
+            float mid=(lo+hi)*0.5;
+            if(mid<=lo||mid>=hi)break;
+            float f=terrainMacroCombinedField(r,(position+r.toward*mid).xz)-r.rise*mid;
+            if(!terrainMacroCombinedFinite(f)){hit.traceComplete=false;return hit;}
+            if(f>0.0)lo=mid;else hi=mid;
+        }
+        if(hi-lo>r.limit*0.00001){hit.traceComplete=false;return hit;}
+    }else{
+        MacroBoundedReliefSearch search;
+        if(!macroBeginBoundedRelief(r.search,f0,fhi,search)){hit.traceComplete=false;return hit;}
+        bool complete=false;
+        for(int node=0;node<128;++node){
+            float mid,witness;
+            int action=macroStepBoundedRelief(search,mid,witness);
+            if(action==2){lo=witness;hi=search.possibleUpper;complete=true;break;}
+            if(action==3)return hit;
+            if(action==4)break;
+            if(action==0){
+                float f=terrainMacroCombinedField(r,(position+r.toward*mid).xz)-r.rise*mid;
+                if(!macroSplitBoundedRelief(search,mid,f))break;
+            }
+        }
+        if(!complete){hit.traceComplete=false;return hit;}
     }
-    if(hi-lo>r.limit*0.00001){hit.traceComplete=false;return hit;}
     if(!(lo>0.0))return hit;
     vec3 hp=position+r.toward*lo;
     if(!macroFinite3(hp)||dot(hp-position,hp-position)<=0.0)return hit;
@@ -204,9 +230,10 @@ struct TerrainMacroCombinedSlot {
 struct TerrainMacroCombinedRay {
     TerrainMacroCombinedSlot a,b;
     float3 toward;
+    float4 search;
     float rise,limit,bound,weight,strength;
     uint slotA,slotB;
-    bool mixed,noDetile;
+    bool mixed,noDetile,monotone;
 };
 static bool terrainMacroCombinedFinite(float x) {return isfinite(x);}
 static float2 terrainMacroCombinedUV(TerrainMacroCombinedSlot q,float2 p) {
@@ -295,11 +322,19 @@ static bool terrainMacroPrepareCombined(constant U2& u,texture2d<float,access::r
     // The projected ray's rise is dot(ray,N)/N.y, not simply ray.y.
     r.rise=normalRay/n.y;
     float travelRate=length(r.toward.xz);
-    // Strict monotonicity certificate: H(ray(t))-rise*t decreases
-    // throughout the entire bounded interval. A steep/nonmonotone case
-    // MUST remain ordinary, rather than guess a nearest intersection.
-    if(!(r.rise>1.1f*slope*travelRate))return false;
-    r.limit=min(r.bound*1.0001f/r.rise,maxRay*0.99999f);
+    // Keep the 18-step monotone fast path; otherwise require the
+    // complete positive-ray amplitude envelope and a bounded search.
+    r.monotone=r.rise>1.1f*slope*travelRate;
+    r.search=float4(0.0f);
+    if(r.monotone)r.limit=min(r.bound*1.0001f/r.rise,maxRay*0.99999f);
+    else{
+        // Allowance for local chart arithmetic/phase rounding, not a
+        // substitute for a certified continuous normalized height source.
+        float spatialError=4.0f*precision+2e-6f/min(r.a.frequency,r.b.frequency);
+        float error=r.bound*2e-6f+spatialError*slope+4.0f*precision*r.rise;
+        if(!macroPrepareBoundedRelief(r.bound,slope,r.rise,travelRate,maxRay,error,r.search))return false;
+        r.limit=r.search.x;
+    }
     if(!(r.limit>0.0f)||!terrainMacroCombinedFinite(r.limit))return false;
     float travel=travelRate*r.limit;
     float2 local=(p*100.0f+float2(u.origin.zw))/float(u.control.w);
@@ -353,20 +388,36 @@ static MacroRayHit terrainMacroTraceCombined(texture2d_array<float,access::read>
     hit.grainCell=int2(0);hit.localMetric=float2(0.0f);hit.localFootprint=0.0f;hit.visibility=0.0f;
     float f0=terrainMacroCombinedField(tex14,tex5,repeatSampler,r,position.xz);
     if(!terrainMacroCombinedFinite(f0)){hit.traceComplete=false;return hit;}
-    if(f0<=0.0f)return hit; // strictly decreasing => no positive root
+    if(r.monotone&&f0<=0.0f)return hit;
     float lo=0.0f,hi=r.limit;
     float fhi=terrainMacroCombinedField(tex14,tex5,repeatSampler,r,(position+r.toward*hi).xz)-r.rise*hi;
     if(!terrainMacroCombinedFinite(fhi)||fhi>0.0f){hit.traceComplete=false;return hit;}
-    // A unique root is bracketed. No step-size guess or skipped narrow
-    // ridge can produce a false nearest hit. Keep the farther endpoint.
-    for(int i=0;i<18;++i){
-        float mid=(lo+hi)*0.5f;
-        if(mid<=lo||mid>=hi)break;
-        float f=terrainMacroCombinedField(tex14,tex5,repeatSampler,r,(position+r.toward*mid).xz)-r.rise*mid;
-        if(!terrainMacroCombinedFinite(f)){hit.traceComplete=false;return hit;}
-        if(f>0.0f)lo=mid;else hi=mid;
+    if(r.monotone){
+        for(int i=0;i<18;++i){
+            float mid=(lo+hi)*0.5f;
+            if(mid<=lo||mid>=hi)break;
+            float f=terrainMacroCombinedField(tex14,tex5,repeatSampler,r,(position+r.toward*mid).xz)-r.rise*mid;
+            if(!terrainMacroCombinedFinite(f)){hit.traceComplete=false;return hit;}
+            if(f>0.0f)lo=mid;else hi=mid;
+        }
+        if(hi-lo>r.limit*0.00001f){hit.traceComplete=false;return hit;}
+    }else{
+        MacroBoundedReliefSearch search;
+        if(!macroBeginBoundedRelief(r.search,f0,fhi,search)){hit.traceComplete=false;return hit;}
+        bool complete=false;
+        for(int node=0;node<128;++node){
+            float mid,witness;
+            int action=macroStepBoundedRelief(search,mid,witness);
+            if(action==2){lo=witness;hi=search.possibleUpper;complete=true;break;}
+            if(action==3)return hit;
+            if(action==4)break;
+            if(action==0){
+                float f=terrainMacroCombinedField(tex14,tex5,repeatSampler,r,(position+r.toward*mid).xz)-r.rise*mid;
+                if(!macroSplitBoundedRelief(search,mid,f))break;
+            }
+        }
+        if(!complete){hit.traceComplete=false;return hit;}
     }
-    if(hi-lo>r.limit*0.00001f){hit.traceComplete=false;return hit;}
     if(!(lo>0.0f))return hit;
     float3 hp=position+r.toward*lo;
     if(!macroFinite3(hp)||dot(hp-position,hp-position)<=0.0f)return hit;
