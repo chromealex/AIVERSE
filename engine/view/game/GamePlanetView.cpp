@@ -123,14 +123,15 @@ void GameView::setSimWorld(std::shared_ptr<const Surface> surf, const MapGrid& g
 bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
         std::shared_ptr<const terraweave::PlanetSnowSurfaceSnapshot> snow,
         const std::function<bool()>& exclusive){
-    // Do not display the old coarse triangles over a fine collision mesh.
-    // The shared fine mesh renderer is a separate, pending integration.
-    if(snow&&snow->fine){planetSnowQuarantined_=true;return false;}
+    // Native collision may already have published this attempt. Never
+    // resume drawing a previous surface after any failed bind.
+    planetSnowQuarantined_=true;
     const auto& current=planets_.world();
     if(!dev_||!grid.surf||!current.sim||!exclusive||!exclusive()||
        current.sim->tab!=grid.surf->tab)return false;
     const auto geometry=snow?snow->geometry:grid.surf;
-    if(!geometry||(snow&&snow->substrate!=grid.surf)||
+    const auto fine=snow?snow->fine:nullptr;
+    if(!geometry||(fine&&fine->geometry!=geometry)||(snow&&snow->substrate!=grid.surf)||
        geometry->tab!=grid.surf->tab||geometry->corners.size()!=grid.surf->corners.size()||
        geometry->bodies.size()!=current.bodies.size())return false;
     // The existing fine-detail renderer uses independent absolute heights
@@ -143,19 +144,20 @@ bool GameView::bindPlanetSnowSurface(const MapGrid& grid,
         if(b.cornerBase>geometry->corners.size()||count>geometry->corners.size()-b.cornerBase||
            count!=current.bodies[i].corners.size())return false;
         const auto first=geometry->corners.begin()+b.cornerBase;
-        if(!std::equal(first,first+count,current.bodies[i].corners.begin())&&
+        if((!std::equal(first,first+count,current.bodies[i].corners.begin())||
+            (fine&&fine->cells(int(i))))&&
            (planets_.detailScale(int(i))!=0||planets_.caveSurfaceCutEpoch(int(i))!=0||
             (i<planetDetailBaseline_.size()&&planetDetailBaseline_[i].scale>0)))
             return false;
     }
-    if(geometry!=current.sim){
+    if(geometry!=current.sim||!planets_.fineSnowMeshMatches(fine)){
         if(!dev_->waitForResourceIdle()||!exclusive())return false;
         discardPendingSurfaceLease();framePublication_.invalidate();
     }
     // A renderer exception after partial chunk invalidation must never
     // allow a later draw using a mixed terrain/collision publication.
-    planetSnowQuarantined_=true;
-    if(!syncPlanetGeometry(grid,geometry))return false;
+    if(!syncPlanetGeometry(grid,geometry)||!exclusive()||
+       !planets_.bindFineSnowMesh(fine,grid.surf,exclusive)||!exclusive())return false;
     planetSnowSurface_=std::move(snow);
     planetSnowQuarantined_=false;
     return true;
@@ -167,8 +169,13 @@ bool GameView::syncSimPlanetTerrain(const MapGrid& grid){
         // Native host has to rebind after substrate changes/rollback; a
         // regular GameView::draw must not silently overwrite the snow top.
         if(planetSnowSurface_->substrate!=grid.surf||
-           planetSnowSurface_->geometry!=planets_.world().sim)return false;
-        return syncPlanetGeometry(grid,planetSnowSurface_->geometry);
+           planetSnowSurface_->geometry!=planets_.world().sim||
+           !planets_.fineSnowMeshMatches(planetSnowSurface_->fine)||
+           !syncPlanetGeometry(grid,planetSnowSurface_->geometry)||
+           !planets_.fineSnowMeshMatches(planetSnowSurface_->fine)){
+            planetSnowQuarantined_=true;return false;
+        }
+        return true;
     }
     return syncPlanetGeometry(grid,grid.surf);
 }
