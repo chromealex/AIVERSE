@@ -4,7 +4,7 @@
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
 #include "engine/render/GeometryClipmapGpuShaders.h"
 #include "engine/render/GeometryClipmapHeightRhi.h"
-#include "engine/render/GeometryClipmapMacroResidualShaders.h"
+#include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
 #include "engine/render/TerrainControlDisplacement.h"
 #include <cassert>
 #include <memory>
@@ -788,7 +788,7 @@ public:
             residual=displacement->residual;
         }
         const auto grainOnly=packTerrainControlMacroGrains(*material->assets->macroPalette,
-            material->macroDetailCap,bool(displacement),towardCamera,orthographic,d.info().clipDepthZeroToOne);
+            material->macroDetailCap,bool(displacement),towardCamera,orthographic,d.info().clipDepthZeroToOne,origin);
         auto packed=grainOnly.value_or(TerrainControlMacroGrainGpuUniforms{});
         TerrainMacroReliefLease relief;
         const auto& publication=material->assets->macroRelief;
@@ -834,6 +834,7 @@ public:
             if(anyRelief)relief=publication;
         }
         if(!relief&&!grainOnly)return {};
+        if(!packTerrainMacroGrainCharts(packed,*material->assets->macroPalette,origin))return {};
         const bool far=bool(material->farControl);
         const size_t i=(far?2:0)+4;
         if(!pbrReady_[i]||(transition&&!pbrReady_[i+1]))return {};
@@ -1214,9 +1215,7 @@ private:
         if(!grainAttempted_[i]){
             grainAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
             auto& src=grainSources_[i];
-            try {src=residual?shaders::geometryClipmapMacroResidualShaderSource(transition,vt,far,phase):
-                withRelief?shaders::geometryClipmapMacroReliefShaderSource(transition,vt,far,phase):
-                           shaders::geometryClipmapMacroGrainShaderSource(transition,vt,far,phase);}
+            try {src=shaders::geometryClipmapMacroDetailShaderSource(transition,vt,far,phase,withRelief,residual);}
             catch(const std::logic_error&){return false;}
             gfx::ShaderDesc sd{};
             sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
