@@ -3,7 +3,7 @@
 #pragma once
 #include "engine/world/TerrainControlMap.h"
 #include "engine/render/GeometryClipmapDrawData.h"
-#include "engine/render/MacroAppearanceShared.h"
+#include "engine/render/MacroAnalytic.h"
 #include "engine/render/MacroNormal.h"
 #include <memory>
 
@@ -87,6 +87,13 @@ inline std::optional<TerrainControlMacroGpuUniforms> packTerrainControlMacroAppe
         if(macro::packAppearanceGpu(s.profile,s.domainKey,dst)){
             dst.metric[0]=dst.metric[1]=1.f;
             dst.keys[2]=std::min(dst.keys[2],uint32_t(detailCap));
+            any=true;
+        }else if((detailCap>=2&&s.relief&&macro::heightReliefProfileEnabled(s.profile))||
+                 (detailCap==3&&macro::analyticSurfaceEnabled(s.profile))){
+            // Geometry needs the same immutable chart even when authored
+            // procedural colour strength is zero. Keep the colour kernel inert.
+            dst.metric[0]=dst.metric[1]=1.f;
+            dst.keys[2]=std::min(uint32_t(s.profile.maxDetail),uint32_t(detailCap));
             any=true;
         }
     }
