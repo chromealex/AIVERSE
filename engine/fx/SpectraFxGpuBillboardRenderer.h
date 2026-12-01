@@ -109,11 +109,17 @@ public:
         bool additive=false;
         Shape shape=Shape::Billboard;
         // Full crystal thickness divided by its circumscribed radius.
-        // Fixed emitter-local appearance in WORLD axes in 20H1; not a
-        // per-particle orientation or an authoritative collision shape.
+        // Base orientation in WORLD axes, not an authoritative collision shape.
         float crystalThicknessRatio=.10f;
         render::float3 crystalNormal{0,0,1};
+        float crystalVariation=0.f; // [0,1], seeded initial shape/orientation
+        float crystalTumbleTurns=0.f; // [0,8], turns over normalized lifetime
+        bool crystalEdgeAA=false; // opt-in four analytic subpixel rays
+        uint32_t crystalSeed=1; // exactly representable in float U0 (24 bits)
     };
+    static bool requiresCrystalIdentity(const Appearance& a) noexcept {
+        return a.shape!=Shape::Billboard&&(a.crystalVariation>0.f||a.crystalTumbleTurns>0.f);
+    }
 
     static bool validAppearance(const Appearance& a) noexcept {
         const auto finite=[](render::float3 v){
@@ -122,7 +128,10 @@ public:
         if(!finite(a.color)||!std::isfinite(a.radius)||a.radius<=0||a.radius>1000)return false;
         if(a.shape!=Shape::Billboard&&!render::macro::crystalLayout(static_cast<uint8_t>(a.shape)))return false;
         if(!std::isfinite(a.crystalThicknessRatio)||a.crystalThicknessRatio<.01f||
-           a.crystalThicknessRatio>1.f||!finite(a.crystalNormal))return false;
+           a.crystalThicknessRatio>1.f||!finite(a.crystalNormal)||
+           !std::isfinite(a.crystalVariation)||a.crystalVariation<0.f||a.crystalVariation>1.f||
+           !std::isfinite(a.crystalTumbleTurns)||a.crystalTumbleTurns<0.f||a.crystalTumbleTurns>8.f||
+           a.crystalSeed>0xffffffu)return false;
         const float n2=render::dot(a.crystalNormal,a.crystalNormal);
         return std::isfinite(n2)&&n2>=1e-8f&&n2<=1e8f;
     }
@@ -138,7 +147,7 @@ public:
         shader.glslVertex=gpu_render_shaders::kCrystalParticleVS;
         shader.glslFragment=gpu_render_shaders::kCrystalParticleFS.c_str();
         shader.msl=gpu_render_shaders::kCrystalParticleMetal.c_str();
-        shader.textureSlots=2;
+        shader.textureSlots=3;
         shader.uniformSlots=1;
         shader.label="SpectraFX analytic crystals";
         crystalShader_=device_->createShader(shader);
@@ -238,6 +247,8 @@ public:
         if(!finite(cameraRight)||!finite(cameraUp)||!validAppearance(appearance))return false;
         const bool crystal=appearance.shape!=Shape::Billboard;
         if(crystal&&(!crystalAlpha_.valid()||!crystalAdditive_.valid()))return false;
+        const bool animated=requiresCrystalIdentity(appearance);
+        if(animated&&!particles.crystalIdentityReady())return false;
         struct alignas(16) Uniforms {
             float viewProj[16];
             render::float4 cameraRight;
@@ -261,9 +272,9 @@ public:
         // Crystal-only packet: legacy U0 stays byte-identical (128 B).
         struct alignas(16) CrystalUniforms {
             float viewProj[16],inverseViewProj[16];
-            render::float4 colorSize,metadata,axisX,axisY,axisZ;
+            render::float4 colorSize,metadata,axisX,axisY,axisZ,animation;
         } cu{};
-        static_assert(sizeof(CrystalUniforms)==208);
+        static_assert(sizeof(CrystalUniforms)==224);
         if(crystal){
             const auto inverse=viewProj.inverse();
             const auto identity=viewProj*inverse;
@@ -286,6 +297,8 @@ public:
             cu.axisX={x.x,x.y,x.z,variation.armLength};
             cu.axisY={y.x,y.y,y.z,variation.branchLength};
             cu.axisZ={z.x,z.y,z.z,appearance.crystalThicknessRatio};
+            cu.animation={appearance.crystalVariation,appearance.crystalTumbleTurns,
+                          appearance.crystalEdgeAA?1.f:0.f,float(appearance.crystalSeed)};
         }
         const auto uniforms=[&](){
             if(crystal){
@@ -303,6 +316,8 @@ public:
         device_->setTexture(1,sorted ? alphaSort->sortedIndexTexture() :
                                    compacted ? compaction->denseIndexTexture()
                                              : particles.positionTexture());
+        if(crystal)device_->setTexture(2,animated?particles.crystalIdentityTexture():
+                                                  particles.positionTexture());
         uniforms();
         if(compacted && device_->drawIndexedGpuIndirect(
                           compaction->indirectArguments(),0)) return true;
