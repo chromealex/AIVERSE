@@ -1,0 +1,167 @@
+// Array adapter for the canonical MACRO continuous height ray. Keep the
+// existing grain, PBR, tile crop and depth/metadata ABI. No second solver.
+#pragma once
+#include "engine/render/GeometryClipmapMacroGrainShaders.h"
+#include "engine/render/TerrainControlMacroRelief.h"
+#include "engine/render/MacroReliefShaders.h"
+
+namespace aiverse::render::shaders {
+
+inline std::string terrainMacroHeightGlsl() {
+    std::string g=macro::kHeightReliefGlsl;
+    terrainVirtualReplace(g,"uniform highp sampler2D tex13;","uniform highp sampler2DArray tex14;");
+    terrainVirtualReplace(g,"highp sampler2D heightTex,ivec2 cell",
+        "highp sampler2DArray heightTex,int layer,ivec2 cell");
+    terrainVirtualReplace(g,"texelFetch(heightTex,p,0)","texelFetch(heightTex,ivec3(p,layer),0)");
+    terrainVirtualReplace(g,"vec4 shape,vec4 view,highp sampler2D heightTex)",
+        "vec4 shape,vec4 view,highp sampler2DArray heightTex,int layer)");
+    terrainVirtualReplace(g,"ivec2 size=textureSize(heightTex,0);",
+        "ivec3 atlasSize=textureSize(heightTex,0);\n"
+        "    ivec2 size=ivec2(shape.xy);\n"
+        "    if(layer<0||layer>=atlasSize.z||any(greaterThan(size,atlasSize.xy)))return result;");
+    terrainVirtualReplace(g,"macroHeightTexel(heightTex,cell","macroHeightTexel(heightTex,layer,cell",4);
+    return g;
+}
+inline std::string terrainMacroHeightMsl() {
+    std::string m=macro::kHeightReliefMsl;
+    terrainVirtualReplace(m,"texture2d<float> heightTex,int2 cell",
+        "texture2d_array<float,access::read> heightTex,uint layer,int2 cell");
+    terrainVirtualReplace(m,"heightTex.read(uint2(p),0)","heightTex.read(uint2(p),layer,0)");
+    terrainVirtualReplace(m,"float4 shape,float4 view,texture2d<float> heightTex)",
+        "float4 shape,float4 view,texture2d_array<float,access::read> heightTex,uint layer)");
+    terrainVirtualReplace(m,"int2 size=int2(heightTex.get_width(),heightTex.get_height());",
+        "int2 atlasSize=int2(heightTex.get_width(),heightTex.get_height());\n"
+        "    int2 size=int2(shape.xy);\n"
+        "    if(layer>=heightTex.get_array_size()||any(size>atlasSize))return result;");
+    terrainVirtualReplace(m,"macroHeightTexel(heightTex,cell","macroHeightTexel(heightTex,layer,cell",4);
+    return m;
+}
+
+// The canonical solver reconstructs and validates the locally orthogonal
+// physical chart from actual derivatives. First refuse ambiguous controls,
+// unresolved/far material samples, or crossing the current categorical
+// cell during the entire positive ray interval. Rotation is supported by
+// the actual terrain phase table. Non-neutral scaling, mixed/detiled
+// fields and steep/nonmetric slopes require a separate exact contract.
+inline constexpr const char* kTerrainMacroReliefGuardGLSL=R"GLSL(
+bool terrainMacroReliefEligible(TerrainControlDecoded c,ivec2 cell,vec2 p,vec2 dx,vec2 dy,
+        vec3 n,TerrainMacroGrainSlot mp,vec2 uv,vec2 ux,vec2 uy) {
+    if(!c.noDetile||c.scaleCode!=3u||
+       (c.weight>0.0&&c.weight<1.0&&c.baseSlot!=c.overlaySlot)||
+       n.y<=0.99||mp.keys.w==0u||mp.keys.z<2u||mp.grain.w<=0.0||u_control.w<=0)return false;
+    ivec2 rel=cell-u_control.xy;
+    if(any(lessThan(rel,ivec2(0)))||any(greaterThanEqual(rel,ivec2(u_control.z))))return false;
+    if(!macroFinite2(uv)||!macroFinite2(ux)||!macroFinite2(uy))return false;
+    vec2 local=(p*100.0+vec2(u_origin.zw))/float(u_control.w);
+    if(!macroFinite2(local)||!macroFinite2(dx)||!macroFinite2(dy))return false;
+    float fp=max(length(dx),length(dy));
+    float spacing=float(u_control.w)*0.01;
+    float precision=max(abs(p.x),abs(p.y))*0.0000002384185791015625;
+    float margin=(mp.grain.w/0.6+fp+precision)/spacing;
+    float pitch=min(mp.metric.x/mp.shape.x,mp.metric.y/mp.shape.y);
+    // Keep the entire possible hit chart in the fully detailed PBR route.
+    float travel=mp.grain.w/(0.6*min(mp.metric.x,mp.metric.y));
+    vec2 f=fract(local);
+    return pitch>0.0&&precision<pitch*0.125&&margin<0.5&&
+        max(abs(uv.x),abs(uv.y))+travel<1024.0&&max(length(ux),length(uy))<=1.0&&
+        all(greaterThan(f,vec2(margin)))&&all(lessThan(f,vec2(1.0-margin)));
+}
+)GLSL";
+inline constexpr const char* kTerrainMacroReliefGuardMSL=R"MSL(
+static bool terrainMacroReliefEligible(constant U2& u,TerrainControlDecoded c,int2 cell,
+        float2 p,float2 dx,float2 dy,float3 n,TerrainMacroGrainSlot mp,float2 uv,float2 ux,float2 uy) {
+    if(!c.noDetile||c.scaleCode!=3u||
+       (c.weight>0.0f&&c.weight<1.0f&&c.baseSlot!=c.overlaySlot)||
+       n.y<=0.99f||mp.keys.w==0u||mp.keys.z<2u||mp.grain.w<=0.0f||u.control.w<=0)return false;
+    int2 rel=cell-u.control.xy;
+    if(any(rel<int2(0))||any(rel>=int2(u.control.z)))return false;
+    if(!macroFinite2(uv)||!macroFinite2(ux)||!macroFinite2(uy))return false;
+    float2 local=(p*100.0f+float2(u.origin.zw))/float(u.control.w);
+    if(!macroFinite2(local)||!macroFinite2(dx)||!macroFinite2(dy))return false;
+    float fp=max(length(dx),length(dy));
+    float spacing=float(u.control.w)*0.01f;
+    float precision=max(abs(p.x),abs(p.y))*0.0000002384185791015625f;
+    float margin=(mp.grain.w/0.6f+fp+precision)/spacing;
+    float pitch=min(mp.metric.x/mp.shape.x,mp.metric.y/mp.shape.y);
+    float travel=mp.grain.w/(0.6f*min(mp.metric.x,mp.metric.y));
+    float2 frac=fract(local);
+    return pitch>0.0f&&precision<pitch*0.125f&&margin<0.5f&&
+        max(abs(uv.x),abs(uv.y))+travel<1024.0f&&max(length(ux),length(uy))<=1.0f&&
+        all(frac>float2(margin))&&all(frac<float2(1.0f-margin));
+}
+)MSL";
+
+inline GeometryClipmapPbrShaderSource geometryClipmapMacroReliefShaderSource(
+        bool transition,bool vt,bool far,macro::TileModelPass phase) {
+    auto s=geometryClipmapMacroGrainShaderSource(transition,vt,far,phase);
+    using Phase=macro::TileModelPass;
+    const bool main=phase==Phase::None,native=phase==Phase::NativeCentre;
+    const bool trace=phase!=Phase::Base;
+    terrainVirtualReplace(s.fragment,"void main() {",
+        terrainMacroHeightGlsl()+kTerrainMacroReliefGuardGLSL+"\nvoid main() {");
+    const std::string marker=main?"struct TerrainMacroMainOut {":
+        native?"struct TerrainMacroNativeOut {":"struct TerrainMacroGrainSlot {";
+    // In MRT variants the output struct predates the grain kernel;
+    // inject after the slot/guard declarations, before the entry.
+    if(main||native)terrainVirtualReplace(s.metal,marker,
+        terrainMacroHeightMsl()+kTerrainMacroReliefGuardMSL+marker);
+    else {
+        const std::string entry="fragment TerrainMacroTileOut fs_main(VOut in [[stage_in]],";
+        terrainVirtualReplace(s.metal,entry,terrainMacroHeightMsl()+kTerrainMacroReliefGuardMSL+entry);
+    }
+    terrainVirtualReplace(s.metal,"constant TerrainMacroGrainU& macroGrains [[buffer(7)]],",
+        "constant TerrainMacroGrainU& macroGrains [[buffer(7)]],"
+        "texture2d_array<float,access::read> tex14 [[texture(14)]],");
+    terrainVirtualReplace(s.fragment,
+        "bool macroTerrainEligible=macroControlValid&&terrainMacroGrainEligible(c,cell,p,dx,dy,macroGeom,mg);",
+        R"GLSL(int macroPhaseX=int(c.rotation*8u+c.scaleCode)*3;
+    vec4 macroRows=texelFetch(tex6,ivec2(macroPhaseX,int(macroSlot)),0);
+    vec2 macroPhase=texelFetch(tex6,ivec2(macroPhaseX+1,int(macroSlot)),0).xy;
+    vec2 reliefUV=macroPhase+vec2(dot(macroRows.xy,p),dot(macroRows.zw,p));
+    vec2 reliefDx=vec2(dot(macroRows.xy,dx),dot(macroRows.zw,dx));
+    vec2 reliefDy=vec2(dot(macroRows.xy,dy),dot(macroRows.zw,dy));
+    bool macroTerrainEligible=macroControlValid&&(mg.keys.w==0u?
+        terrainMacroGrainEligible(c,cell,p,dx,dy,macroGeom,mg):
+        terrainMacroReliefEligible(c,cell,p,dx,dy,macroGeom,mg,reliefUV,reliefDx,reliefDy));)GLSL");
+    terrainVirtualReplace(s.metal,
+        "bool macroTerrainEligible=macroControlValid&&terrainMacroGrainEligible(u,c,cell,p,dx,dy,macroGeom,mg,\n        macroTerrain.chartOffset.xy);",
+        R"MSL(uint macroPhaseX=(c.rotation*8u+c.scaleCode)*3u;
+    float4 macroRows=tex6.read(uint2(macroPhaseX,macroSlot),0);
+    float2 macroPhase=tex6.read(uint2(macroPhaseX+1,macroSlot),0).xy;
+    float2 reliefUV=macroPhase+float2(dot(macroRows.xy,p),dot(macroRows.zw,p));
+    float2 reliefDx=float2(dot(macroRows.xy,dx),dot(macroRows.zw,dx));
+    float2 reliefDy=float2(dot(macroRows.xy,dy),dot(macroRows.zw,dy));
+    bool macroTerrainEligible=macroControlValid&&(mg.keys.w==0u?
+        terrainMacroGrainEligible(u,c,cell,p,dx,dy,macroGeom,mg,macroTerrain.chartOffset.xy):
+        terrainMacroReliefEligible(u,c,cell,p,dx,dy,macroGeom,mg,reliefUV,reliefDx,reliefDy));)MSL");
+    if(trace){
+        terrainVirtualReplace(s.fragment,
+            "MacroRayHit hit=macroTraceGrains(v_position,macroGeom,p+u_macroChartOffset.xy,px,py,dx,dy,\n"
+            "            u_camPos.xyz,true,gl_FragCoord.z,u_viewProj,mg.metric,mg.keys,mg.grain,mg.shape,mg.view);",
+            R"GLSL(MacroRayHit hit;
+        if(mg.keys.w!=0u)hit=macroTraceHeight(v_position,macroGeom,reliefUV,px,py,reliefDx,reliefDy,
+            u_camPos.xyz,true,gl_FragCoord.z,u_viewProj,mg.metric,mg.grain,mg.shape,mg.view,tex14,int(mg.keys.w)-1);
+        else hit=macroTraceGrains(v_position,macroGeom,p+u_macroChartOffset.xy,px,py,dx,dy,
+            u_camPos.xyz,true,gl_FragCoord.z,u_viewProj,mg.metric,mg.keys,mg.grain,mg.shape,mg.view);)GLSL");
+        terrainVirtualReplace(s.metal,
+            "MacroRayHit hit=macroTraceGrains(in.world,macroGeom,p+macroTerrain.chartOffset.xy,px,py,dx,dy,\n"
+            "            f.camPos.xyz,true,in.position.z,f.viewProj,mg.metric,mg.keys,mg.grain,mg.shape,mg.view);",
+            R"MSL(MacroRayHit hit;
+        if(mg.keys.w!=0u)hit=macroTraceHeight(in.world,macroGeom,reliefUV,px,py,reliefDx,reliefDy,
+            f.camPos.xyz,true,in.position.z,f.viewProj,mg.metric,mg.grain,mg.shape,mg.view,tex14,mg.keys.w-1u);
+        else hit=macroTraceGrains(in.world,macroGeom,p+macroTerrain.chartOffset.xy,px,py,dx,dy,
+            f.camPos.xyz,true,in.position.z,f.viewProj,mg.metric,mg.keys,mg.grain,mg.shape,mg.view);)MSL");
+        terrainVirtualReplace(s.fragment,"macroTerrainHit=hit.hit&&hit.grainHit&&hit.traceComplete;",
+            "macroTerrainHit=hit.hit&&hit.traceComplete&&(mg.keys.w!=0u||hit.grainHit);");
+        terrainVirtualReplace(s.metal,"macroTerrainHit=hit.hit&&hit.grainHit&&hit.traceComplete;",
+            "macroTerrainHit=hit.hit&&hit.traceComplete&&(mg.keys.w!=0u||hit.grainHit);");
+    }
+    // Height was derived from the normal/height material: preserve PBR's
+    // sampled normal at the hit instead of applying the same slope twice.
+    terrainVirtualReplace(s.fragment,"if(macroTerrainHit)normal=macroRotateNormal(normal,g,macroTerrainNormal);",
+        "if(macroTerrainHit&&mg.keys.w==0u)normal=macroRotateNormal(normal,g,macroTerrainNormal);");
+    terrainVirtualReplace(s.metal,"if(macroTerrainHit)normal=macroRotateNormal(normal,g,macroTerrainNormal);",
+        "if(macroTerrainHit&&mg.keys.w==0u)normal=macroRotateNormal(normal,g,macroTerrainNormal);");
+    return s;
+}
+} // namespace aiverse::render::shaders
