@@ -101,6 +101,15 @@ void gridTransportAndRollback() {
     CHECK(terrain.snowTopHeight==terrain.substrateHeight+terrain.snow.depth);
     CHECK(terrain.snow.depth>terrain.snow.waterEquivalent);
     CHECK(!terraweave::sampleSnowTerrainSurface(w,-301,0,0,terrain));
+    // Invalid grid geometry fails closed before converting world position.
+    World malformed=w;
+    malformed.resource<State>()->settings.cellSizeMeters=0;
+    SnowSurfaceSample invalidSample{};
+    CHECK(!snowSurfaceAt(malformed,Vec3{},invalidSample));
+    bool badGrid=false;
+    try{advanceSnowpack(malformed,[](const Cell&){return SurfaceParameters{};});}
+    catch(const std::logic_error&){badGrid=true;}
+    CHECK(badGrid);
 
     namespace macro=render::macro;
     auto base=macro::microstructurePreset(macro::MicrostructurePreset::Wood);
