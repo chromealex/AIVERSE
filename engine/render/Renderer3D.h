@@ -180,6 +180,9 @@ public:
     // colour with storage usage. Default wrappers/providers stay inert.
     virtual void requestMacroTileComposition(bool) {}
     virtual gfx::TextureHandle macroTileCompositionTarget() const { return {}; }
+    // Optional CPU scheduling history owned by the active presentation view.
+    // No stable view owner means stateless scheduling, never shared history.
+    virtual macro::ScreenTileHistory* macroTileHistory() {return nullptr;}
     // Optional authored ray of the screen-space reflections (world length, world thickness, screen
     // steps): the renderer's forward water/model SSR then follows the same recipe as the post pass.
     virtual bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const {
@@ -1532,8 +1535,9 @@ public:
         return macroTileDemandCollector_.stats();
     }
     bool planMacroTiles(uint64_t sampleBudget,uint32_t maxJobs,macro::ScreenTilePlan& out,
-                        macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline)const {
-        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out,order);
+                        macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline,
+                        std::span<const macro::ScreenTilePreference> history={})const {
+        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out,order,history);
     }
     // Experimental per-view replay hook. Registered after beginScene and
     // before render, consumed once after the final opaque draw (including
@@ -1553,6 +1557,7 @@ public:
         // Borrowed only for this callback; never retain source slots or GPU handles across views.
         std::span<const macro::SelectedOpaqueCommand> selectedCommands{};
         float sceneClear[4]{}; // actual scene-linear opaque clear colour
+        macro::ScreenTileHistory* schedulingHistory=nullptr; // borrowed for this callback only
     };
     using MacroOpaqueTilePass=std::function<void(gfx::Device&,const MacroOpaqueTileContext&)>;
     bool setMacroOpaqueTilePass(uint64_t tileSampleBudget,uint32_t maxJobs,MacroOpaqueTilePass fn,
@@ -1574,6 +1579,7 @@ public:
                                uint32_t maxJobs=macro::maxTileScratchSlots);
     struct MacroLocalTileStats {
         uint32_t planned=0,encoded=0,failed=0,scratchUnavailable=0;
+        uint32_t retainedTiles=0,deferredPromotions=0,submissionJobLimit=0;
         uint64_t drawAttempts=0;
         bool unsupportedScene=false;
     };
@@ -2536,6 +2542,7 @@ private:
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;
     macro::ScreenTileOrder macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    bool macroLocalTilesRequested_=false;
     uint64_t macroTileActiveViewEpoch_=0;
     macro::TileScratchPool macroTileScratch_;
     MacroLocalTileStats macroLocalTileStats_{};
