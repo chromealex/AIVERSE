@@ -4016,7 +4016,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
         materialRevision_ = previewRevision;
         graphPreviewError_.clear();
         const bool wasMacroPreview=macroPreviewPlane_;
-        macroPreviewPlane_=false;macroPreviewNote_.clear();
+        macroPreviewNote_.clear();
         if(graphParticles_){
             if(device_->waitForResourceIdle())graphParticles_.reset();
             else graphPreviewError_="Cannot retire previous particle preview";
@@ -4152,7 +4152,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                         if(!device_->waitForResourceIdle())throw std::runtime_error("Material preview GPU busy");
                         releasePreviewModel(*materialSphere_);
                     }
-                    materialSphere_=std::move(next);
+                    materialSphere_=std::move(next);macroPreviewPlane_=false;
+                    if(wasMacroPreview)cameraInitialized_=false;
                 } catch(const std::exception& e){
                     if(next)releasePreviewModel(*next);
                     graphPreviewError_=e.what();
@@ -4220,10 +4221,10 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
         previewPass.clearColor[1]=.09f;
         previewPass.clearColor[2]=.135f;
         render::PostProcess* previewPost=graphPreviewPost_?static_cast<render::PostProcess*>(graphPreviewPost_.get()):&antialiasing_;
-        if(macroPreviewPlane_&&graphPreviewPost_&&graphPreviewPost_->active())renderer_.enableMacroLocalTiles();
+        if(macroPreviewPlane_&&graphPreviewError_.empty()&&graphPreviewPost_&&graphPreviewPost_->active())renderer_.enableMacroLocalTiles();
         renderer_.render(previewPass,previewPost);
         renderer_.resolvePostFx();
-        if(macroPreviewPlane_){
+        if(macroPreviewPlane_&&graphPreviewError_.empty()){
             const auto& stats=renderer_.macroLocalTileStats();
             lightingStatus_="MACRO metric preview · local tiles encoded "+std::to_string(stats.encoded)+"/"+std::to_string(stats.planned);
             if(!macroPreviewNote_.empty())lightingStatus_+=" · "+macroPreviewNote_;
