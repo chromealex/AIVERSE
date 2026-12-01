@@ -63,7 +63,7 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
        !finite(light.x)||!finite(light.y)||!finite(light.z)){
         result.complete=false;return result;
     }
-    if(s.toward.z<=.2f)return result;
+    if(s.toward.z<=grainViewCutoff(p.grain.layoutVersion))return result;
     const float lightLen=length(light);
     if(!finite(lightLen)||lightLen<=1e-6f){result.complete=false;return result;}
     light=light*(1.f/lightLen);
@@ -75,10 +75,13 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
     const float cell=p.grain.cellMetres;
     const float fp=std::max({s.footprintCells,
         std::max(std::abs(s.lattice.x),std::abs(s.lattice.y))*0.0000002384185791015625f,1e-8f});
-    const float fade=analyticSmooth(2.f,8.f,p.grain.maxDiameter/cell/fp)*reliefViewAngleFade(s.toward.z);
-    const float baseH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
-    if(baseH<=1e-6f)return result;
+    const auto layout=p.grain.layoutVersion;
     const float total=p.maxDisplacementMetres/cell;
+    const float fade=analyticGrainVisibility(.5f*p.grain.maxDiameter/cell,fp,s.toward.z,layout);
+    const float baseH0=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*fade;
+    const float hScale=denseGrainHeightScale(layout,s.toward,baseH0,composite?total*substrateFade:0.f);
+    const float baseH=baseH0*hScale;
+    if(baseH<=1e-6f)return result;
     const float ceiling=composite?std::min(total,total*substrateFade+baseH):baseH;
     const float floorU=std::floor(s.lattice.x),floorV=std::floor(s.lattice.y);
     float3 start={s.lattice.x-floorU+s.toward.x*receiver.rayCells,
@@ -94,8 +97,8 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
     const int32_t iu=int32_t(floorU)+int32_t(shiftU),iv=int32_t(floorV)+int32_t(shiftV);
     start.x-=shiftU;start.y-=shiftV;
     GrainCandidateWindow window;
-    if(!compositeGrainWindow({start.x,start.y},{light.x*limit,light.y*limit},window)||
-       uint32_t(window.maxU-window.minU+1)*uint32_t(window.maxV-window.minV+1)>maxMicroShadowCandidates){
+    if(!compositeGrainWindow({start.x,start.y},{light.x*limit,light.y*limit},window,layout==5?1.f:.5f)||
+       uint32_t(window.maxU-window.minU+1)*uint32_t(window.maxV-window.minV+1)>(layout==5?maxCompositeGrainCandidates:maxMicroShadowCandidates)){
         result.complete=false;return result;
     }
     const uint32_t seed=appearanceSeed(p.grain.seed,0);
@@ -110,14 +113,14 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
         const auto& site=geometry.site;
         const float ru=geometry.radius,rv=geometry.minorRadius;
         if(ru<=1e-6f||rv<=1e-6f)continue;
-        const float grainFade=analyticGrainVisibility(rv,fp,s.toward.z);
+        const float grainFade=analyticGrainVisibility(rv,fp,s.toward.z,layout);
         if(grainFade<=0.f)continue;
         float z=0.f;
         if(composite&&substrateFade>0.f&&
            (!anchor(x,y,site.jitter.x,site.jitter.y,z)||!finite(z)||std::abs(z)>total)){
             result.complete=false;return result;
         }
-        const float variedH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*grainFade*site.heightScale;
+        const float variedH=std::min(p.grain.maxHeight,p.maxDisplacementMetres)/cell*grainFade*site.heightScale*hScale;
         const float h=composite?std::min(variedH,total-z):variedH;
         if(h<=1e-6f||z+h<=start.z)continue;
         const float dx=start.x-float(u)-site.jitter.x,dy=start.y-float(v)-site.jitter.y;
