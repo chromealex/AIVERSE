@@ -31,6 +31,7 @@ struct TemporalReceiverSource {
     uint32_t owner=0; // exact two FP32 uint16 words, valid in this frame ONLY
     uint8_t mode=0;
     bool historyEligible=true;
+    bool graphCurrentOnly=false; // actual direct graph PSO, never map to/from previous history
 };
 inline bool validTemporalReceiverTable(std::span<const TemporalReceiverSource> sources) noexcept {
     if(sources.empty()||sources.size()>maxTemporalReceiverSources)return false;
@@ -38,6 +39,7 @@ inline bool validTemporalReceiverTable(std::span<const TemporalReceiverSource> s
         const auto& s=sources[i];
         if(!s.owner||!s.key.entity||!s.key.modelNamespace||!s.key.indexCount||
            s.mode>4||(s.key.frameLocal&&s.historyEligible)||
+           (s.graphCurrentOnly&&(s.historyEligible||s.mode!=3))||
            !rigidTemporalTransform(s.world))return false;
         for(size_t j=0;j<i;++j)
             if(s.owner==sources[j].owner||s.key==sources[j].key)return false;
@@ -75,15 +77,16 @@ inline const TemporalReceiverSource* matchPreviousTemporalReceiver(
         const TemporalReceiverSource& current,std::span<const TemporalReceiverSource> previous) noexcept {
     // Tables are separately validated on publication. Compare the stable
     // key AND pose-free material/geometry revision; owner is irrelevant.
-    if(!current.historyEligible||current.key.frameLocal)return nullptr;
+    if(!current.historyEligible||current.key.frameLocal||current.graphCurrentOnly)return nullptr;
     for(const auto& s:previous)
-        if(s.historyEligible&&!s.key.frameLocal&&s.key==current.key&&
+        if(s.historyEligible&&!s.key.frameLocal&&!s.graphCurrentOnly&&s.key==current.key&&
            s.revision==current.revision&&s.mode==current.mode)return &s;
     return nullptr;
 }
 inline bool temporalReceiverPreviousProjection(const TemporalReceiverSource& previous,
         const TemporalReceiverSource& current,const mat4& previousViewProjection,mat4& out) noexcept {
     if(!previous.historyEligible||!current.historyEligible||
+       previous.graphCurrentOnly||current.graphCurrentOnly||
        previous.key.frameLocal||current.key.frameLocal||
        previous.key!=current.key||previous.revision!=current.revision||previous.mode!=current.mode||
        !rigidTemporalTransform(previous.world)||!rigidTemporalTransform(current.world)||

@@ -216,6 +216,9 @@ public:
     // True while the post chain resolves the final HDR colour temporally (canonical temporal resolve):
     // stochastic screen-space terms (SSR ray offsets) may then vary per frame and be averaged.
     virtual bool temporalColorResolve() const { return false; }
+    // Only a post owner implementing graph-current-only stamp rejection
+    // can opt into this experimental temporal route. Other hosts stay baked.
+    virtual bool acceptsMacroSurfaceRayTemporal() const { return false; }
     virtual bool wantsMaterialReceiverPass() const { return false; }
     virtual gfx::PassDesc materialReceiverPass(int,int) { return {}; }
     virtual void materialReceiverPublished(gfx::TextureHandle,int,int) {}
@@ -1630,6 +1633,7 @@ public:
     // Separate opt-in: adapt only from this view's completed scoped GPU
     // samples, never a CPU/FPS estimate or another camera's timing.
     void setMacroSurfaceRayAdaptive(bool enabled)noexcept{macroSurfaceRayAdaptive_=enabled;}
+    void setMacroSurfaceRayTemporal(bool enabled)noexcept{macroSurfaceRayTemporal_=enabled;}
     const macro::SurfaceRayRasterStats& macroSurfaceRayStats()const noexcept{return macroSurfaceRayBudget_.stats;}
     // Actual encoded main-opaque MACRO-authored model members by logical
     // Base/Macro1/2/3 tier; not visibility, pixel coverage or GPU completion.
@@ -2095,7 +2099,8 @@ private:
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
-    void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro,bool gpuSelection=false);
+    void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro,bool gpuSelection=false,
+                            bool surfaceGraph=false);
     void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
             macro::SelectedOpaqueCommand command);
     bool canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const;
@@ -2629,6 +2634,7 @@ private:
     MacroLocalTileStats macroLocalTileStats_{};
     bool macroAutoDetail_=false;
     bool macroSurfaceRayEnabled_=false,macroSurfaceRayMainPass_=false,macroSurfaceRayAdaptive_=false;
+    bool macroSurfaceRayTemporal_=false;
     uint32_t macroSurfaceRayWidth_=0,macroSurfaceRayHeight_=0;
     macro::SurfaceRayRasterBudget macroSurfaceRayBudget_;
     std::shared_ptr<macro::SurfaceRaySourceCache> macroSurfaceRaySources_;

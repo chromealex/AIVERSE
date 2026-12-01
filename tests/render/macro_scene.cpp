@@ -59,6 +59,11 @@ static void testTemporalStamp(){
     assert(invalidFrame.uncertain&&!permitTemporalHistory(invalidFrame,invalidFrame));
     // Distinct per-view histories are passed by value, no global owner.
     auto otherView=one;assert(permitTemporalHistory(otherView,one));
+    TemporalStamp graph;graph.append(a,true,false,true);
+    assert(graph.involved()&&graph.surfaceGraphMembers==1&&!graph.uncertain);
+    assert(!permitTemporalHistory(graph,graph)&&!permitTemporalHistory(one,graph)&&!permitTemporalHistory(graph,one));
+    RigidTemporalFrame graphRigid{graph,mat4::identity(),true};
+    assert(!validRigidTemporalFrame(graphRigid));
 }
 static void testRigidMacroMotion(){
     TemporalMemberHash a;a.add(71);
@@ -162,6 +167,18 @@ static void testTemporalReceivers(){
     auto edited=now;edited[0].revision++;
     assert(buildReceiverMotionMappings(edited,prior,mat4::identity(),rows)==1);
     assert(rows[0].owners[0]==2.f&&rows[1].owners[0]==0.f);
+    auto graph=now,graphPrior=prior;
+    graph[0].mode=graphPrior[0].mode=3;
+    graph[0].graphCurrentOnly=graphPrior[0].graphCurrentOnly=true;
+    assert(!validTemporalReceiverTable(graph));
+    graph[0].historyEligible=graphPrior[0].historyEligible=false;
+    assert(validTemporalReceiverTable(graph)&&validTemporalReceiverTable(graphPrior));
+    assert(buildReceiverMotionMappings(graph,graphPrior,mat4::identity(),rows)==1);
+    assert(rows[0].owners[0]==2.f&&rows[1].owners[0]==0.f);
+    auto baked=graph;baked[0].graphCurrentOnly=false;baked[0].historyEligible=true;
+    assert(!matchPreviousTemporalReceiver(baked[0],graphPrior));
+    assert(!matchPreviousTemporalReceiver(graph[0],baked));
+    assert(!temporalReceiverPreviousProjection(graphPrior[0],baked[0],mat4::identity(),mapped));
     auto selected=now;selected[0].historyEligible=false;
     auto selectedPrior=prior;selectedPrior[0].historyEligible=false;
     assert(validTemporalReceiverTable(selected));

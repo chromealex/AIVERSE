@@ -639,6 +639,8 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     setMacroSurfaceRay(surfaceRay&&std::strcmp(surfaceRay,"1")==0);
     const char* adaptiveRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_ADAPTIVE");
     setMacroSurfaceRayAdaptive(adaptiveRay&&std::strcmp(adaptiveRay,"1")==0);
+    const char* temporalRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL");
+    setMacroSurfaceRayTemporal(temporalRay&&std::strcmp(temporalRay,"1")==0);
     macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
     macroDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
@@ -696,7 +698,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};
-    setMacroSurfaceRay(false);setMacroSurfaceRayAdaptive(false);
+    setMacroSurfaceRay(false);setMacroSurfaceRayAdaptive(false);setMacroSurfaceRayTemporal(false);
     macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
     macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
@@ -2759,15 +2761,25 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
     const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     if(gbufferPass)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SurfaceMrt);
+    // First temporal graph route: canonical post owner, CPU-selected
+    // rigid graphs only. Native MRT has no direct graph receipt yet;
+    // preserve the ordinary colour draw and use exact metadata replay.
+    const bool graphTemporalView=macroTemporalTracking_&&macroSurfaceRayEnabled_&&macroSurfaceRayTemporal_&&
+        post_->acceptsMacroSurfaceRayTemporal()&&!post_->temporalShadowResolve()&&
+        !gpuModelCommandsReady_&&!macroOpaqueTilePass_&&
+        std::any_of(modelItems_.begin(),modelItems_.end(),[](const ModelItem& it){
+            return it.inView&&it.model&&it.mat&&it.mat->macroSurfaceRay&&
+                !it.model->hasPortableImageAlias()&&!it.gpuIndexed.valid();
+        });
     const char* receiverMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
-    if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&
+    if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&!graphTemporalView&&
        !gbufferPass&&!surfaceGBufferStatus_.requested&&mainPass.clearColorEnabled)
         macroReceiverMrtPass_=&mainPass;
     // First direct graph route: ordinary single-sample HDR colour/depth.
-    // Do not mix it with an uncertified receiver, temporal, capture or
-    // G-buffer path; local tile replay can reproduce the selected PSO.
+    // The opt-in canonical temporal route is current-only on graph
+    // pixels. Other temporal, capture and G-buffer paths stay baked.
     macroSurfaceRayMainPass_=false;
-    if(macroSurfaceRayEnabled_&&hdrFrame_&&!capture&&!gbufferPass&&!macroTemporalTracking_&&
+    if(macroSurfaceRayEnabled_&&hdrFrame_&&!capture&&!gbufferPass&&(!macroTemporalTracking_||graphTemporalView)&&
        !macroReceiverMrtPass_&&!surfaceGBufferStatus_.requested&&!sceneSelectionOutline_&&
        !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&sw>0&&sh>0&&
        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
@@ -2824,7 +2836,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
     const bool macroCommandsComplete=macroSelectedCommands_.seal();
-    if(rigidInventory&&macroCommandsComplete&&!macroTemporalStamp_.uncertain&&
+    if(rigidInventory&&macroCommandsComplete&&!macroTemporalStamp_.uncertain&&!macroTemporalStamp_.surfaceGraphMembers&&
        macroTemporalStamp_.count==modelItems_.size()&&
        macroTemporalStamp_.depthMembers==modelItems_.size()&&
        macroSelectedCommands_.commands().size()==modelItems_.size()){

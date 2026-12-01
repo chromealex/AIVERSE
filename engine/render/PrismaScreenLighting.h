@@ -67,6 +67,11 @@ public:
     // actual legacy history path. Canonical temporal does not inherit it.
     bool temporalShadowResolve() const override { return running_ && legacyTemporal_; }
     bool temporalColorResolve() const override { return post_ && post_->temporalColorResolve(); }
+    bool acceptsMacroSurfaceRayTemporal() const override {
+        // Forward the canonical history veto only. This wrapper does not
+        // claim ownership of the optional model receiver replay targets.
+        return post_&&!legacyTemporal_&&post_->acceptsMacroSurfaceRayTemporal();
+    }
     gfx::PassDesc scenePass(const gfx::PassDesc& out, int w, int h) override;
     void resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& frame) override;
     // Shared surface G-buffer: forwarded to the wrapped Prisma (its SSR is the consumer).

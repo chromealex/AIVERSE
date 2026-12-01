@@ -536,6 +536,7 @@ public:
     // The authored "screenSpaceReflections" effect (enabled, intensity > 0) also tunes the forward SSR.
     bool screenReflectionRay(float& maxDistance, float& thickness, int& steps) const override;
     bool temporalColorResolve() const override { return canonicalTemporalRequested(); }
+    bool acceptsMacroSurfaceRayTemporal() const override {return canonicalTemporalRequested();}
     // Shared surface G-buffer (SurfaceGBuffer.h): requested while an active screenSpaceReflections
     // effect sets surfaceGBuffer = 1 on an HDR frame; then SSR takes normal/roughness/metallic from it
     // (pixels without a model surface keep the depth-reconstructed normal).

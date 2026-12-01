@@ -560,6 +560,89 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
     require(!limited.surfaceRayStats.directDraws&&limited.surfaceRayStats.budgetRejected,
         "budget refuses actual native graph before raster");
     equalCapture(baked,limited,"budget fallback equals baked HDR/depth");
+    // Stage 20J: canonical temporal integration, current-only graph
+    // metadata and actual shared-budget rejection. Never accept graph
+    // history just because the physical mode stays 3.
+    {
+        const auto savedSettings=prisma.settings();
+        auto settings=savedSettings;
+        settings.effects.push_back(defaultPrismaEffect(PrismaType::TemporalResolve));
+        prisma.setSettings(settings);
+        const auto setEnv=[](const char* key,const char* value){
+#if defined(_WIN32)
+            _putenv_s(key,value?value:"");
+#else
+            if(value)setenv(key,value,1);else unsetenv(key);
+#endif
+        };
+        struct SavedEnv{const char* key;std::string value;bool present;};
+        std::vector<SavedEnv> saved;
+        for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
+                "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+            const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
+        }
+        setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","1");
+        setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+        constexpr uint64_t rayView=725,mixedView=726,coldView=727;
+        const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,uint64_t sites=macro::defaultSurfaceRayRasterSites){
+            return captureView(dev,renderer,prisma,*model,nullptr,cam,96,96,view,false,0,name,folder,false,true,
+                mat4::identity(),true,false,nullptr,nullptr,{},0,{},enabled,sites);
+        };
+        const auto seed=single(rayView,"surface_ray_temporal_seed",camera,true);
+        require(seed.temporalResolved&&seed.surfaceRayStats.directDraws==1&&
+            seed.surfaceRayStats.temporalReceiverBinds==1&&seed.receiverReplayEncoded&&
+            !seed.receiverMrtEncoded&&seed.receiverSources.size()==1&&
+            seed.receiverSources[0].graphCurrentOnly&&!seed.receiverSources[0].historyEligible&&
+            !seed.receiverHistoryUsed,"actual direct graph temporal metadata, current-only");
+        auto movedCam=camera;movedCam.target.x+=.00002f;
+        const auto moved=single(rayView,"surface_ray_temporal_pan",movedCam,true);
+        require(moved.temporalResolved&&moved.surfaceRayStats.directDraws==1&&
+            moved.receiverReplayEncoded&&!moved.receiverHistoryUsed&&!moved.macroRigidMotionUsed,
+            "graph pan remains current-only");
+        const auto cold=single(coldView,"surface_ray_temporal_cold",movedCam,true);
+        (void)compareZoomReference(moved,cold);
+        prisma.retireView(coldView);
+        const auto limitedReceiver=single(rayView,"surface_ray_temporal_receiver_budget",movedCam,true,96ull*96*2);
+        require(limitedReceiver.surfaceRayStats.directDraws==1&&
+            limitedReceiver.surfaceRayStats.temporalReceiverBudgetRejected==1&&
+            !limitedReceiver.surfaceRayStats.temporalReceiverBinds&&!limitedReceiver.receiverReplayEncoded&&
+            !limitedReceiver.macroHistoryEligible,"graph receiver budget rejects entire pass, not the native graph");
+        equalCapture(moved,limitedReceiver,"receiver budget preserves native HDR/D32");
+        const auto fallback=single(rayView,"surface_ray_temporal_baked_transition",movedCam,false);
+        require(fallback.temporalResolved&&!fallback.surfaceRayStats.directDraws&&
+            !fallback.macroHistoryEligible&&!fallback.macroRigidMotionUsed&&!fallback.receiverHistoryUsed,
+            "baked transition cannot reuse graph history");
+        const auto bakedAgain=single(rayView,"surface_ray_temporal_baked_repeat",movedCam,false);
+        require(bakedAgain.temporalResolved&&bakedAgain.macroHistoryEligible,"ordinary stable baked history recovers");
+
+        // Two separate rigid receivers on either side of the same view.
+        // The graph pixels are current-only while the neighbouring baked
+        // chart keeps its stable owner mapping. No native MRT substitution.
+        auto ordinary=model->materials;ordinary[0].macroSurfaceRay.reset();
+        const auto right=mat4::translate({.04f,0,0});
+        auto mixedCam=cameraAt(.02f,0,.0015f);
+        const auto mixed=[&](const char* name,bool enabled){
+            return captureView(dev,renderer,prisma,*model,nullptr,mixedCam,96,96,mixedView,false,0,name,
+                folder,false,false,mat4::identity(),true,true,&right,&ordinary,{},0,{},enabled);
+        };
+        const auto mixedSeed=mixed("surface_ray_temporal_mixed_seed",true);
+        require(mixedSeed.receiverReplayEncoded&&!mixedSeed.receiverMrtEncoded&&
+            mixedSeed.receiverSources.size()==2&&mixedSeed.surfaceRayStats.directDraws==1&&
+            !mixedSeed.receiverHistoryUsed,"graph and ordinary exact receiver inventory");
+        mixedCam.target.x+=.00002f;
+        const auto mixedPan=mixed("surface_ray_temporal_mixed_pan",true);
+        require(mixedPan.receiverReplayEncoded&&mixedPan.receiverHistoryUsed&&
+            mixedPan.receiverMatchedSources==1,"only the ordinary receiver has a previous mapping");
+        for(const auto& s:mixedPan.receiverSources)
+            require(s.historyEligible!=s.graphCurrentOnly,"no graph history permission");
+        // Compare both source directions with the same physical mode 3.
+        // The CPU oracle checks identity mapping independently of readback.
+        prisma.retireView(rayView);prisma.retireView(mixedView);
+        for(const auto& env:saved)setEnv(env.key,env.present?env.value.c_str():nullptr);
+        prisma.setSettings(savedSettings);
+        std::puts("[macro-materials] PASS current-only direct graph temporal receivers and transition veto");
+    }
     // Portable CPU-selected parent and exact leaves use the source's
     // immutable graph/texture proof and actual index ranges, not a new
     // graph, seed, geometry or LOD selection.

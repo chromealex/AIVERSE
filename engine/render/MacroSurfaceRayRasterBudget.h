@@ -73,6 +73,7 @@ struct SurfaceRayRasterStats {
     uint32_t instancedDraws=0,cpuMdiDraws=0,gpuIcbDraws=0,batchMembers=0;
     uint32_t incompatibleBatches=0,indirectFallbacks=0;
     uint32_t replayBudgetRejected=0; // whole tiles declined before scratch acquisition
+    uint32_t temporalReceiverBinds=0,temporalReceiverBudgetRejected=0;
 };
 class SurfaceRayRasterBudget {
 public:
@@ -107,6 +108,17 @@ public:
            !pixels||!samples||samples>UINT64_MAX-pixels||
            pixels+samples>remainingSites_/(indices/3u)){
             ++stats.replayBudgetRejected;return false;
+        }
+        return true;
+    }
+    // Native-centre metadata is one full-resolution pass. Preflight all
+    // graph members before allocating targets or touching the encoder.
+    // Non-graph replay is owned by the existing temporal receiver budget.
+    bool admitTemporalReceivers(uint64_t pixels,uint64_t indices,uint32_t members)noexcept{
+        if(!indices&&!members)return true;
+        if(!pixels||!indices||indices%3u||!members||members>remainingDraws_||
+           pixels>remainingSites_/(indices/3u)){
+            ++stats.temporalReceiverBudgetRejected;return false;
         }
         return true;
     }

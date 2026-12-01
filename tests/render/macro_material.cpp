@@ -452,6 +452,13 @@ static void testSurfaceRayProgram(){
     assert(!budget.admitReplay(10,10,7,1)&&!budget.admitReplay(10,10,6,0));
     assert(budget.admitReplay(100,400,0,0)&&budget.remainingSites()==10000);
     assert(budget.charge(10,10,60,10)&&budget.charge(20,20,60,10)&&!budget.remainingSites());
+    budget.reset(10000);
+    assert(budget.admitTemporalReceivers(500,60,10)&&budget.remainingSites()==10000&&budget.remainingMembers()==64);
+    assert(!budget.admitTemporalReceivers(501,60,10)&&budget.stats.temporalReceiverBudgetRejected==1);
+    assert(!budget.admitTemporalReceivers(1,6,65)&&!budget.admitTemporalReceivers(UINT64_MAX,6,1));
+    assert(!budget.admitTemporalReceivers(1,7,1)&&!budget.admitTemporalReceivers(1,6,0));
+    assert(budget.admitTemporalReceivers(0,0,0)&&budget.remainingSites()==10000);
+    assert(budget.charge(20,25,60,10)&&!budget.remainingSites());
     // Completed-scope policy samples below are synthetic CPU oracle
     // inputs, not GPU measurements or device acceptance.
     SurfaceRayBudgetGovernor a,b;
