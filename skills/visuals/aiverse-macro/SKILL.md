@@ -518,3 +518,15 @@ Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_sc
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
 Mac builds. Record exact SHA, checks and limitations in a separate handoff.
+
+
+### Stage 18B2b2 — combined STRATA provenance
+
+PortableSource issues a weak source-generation/device/thread proof, never a
+texture lease. Resolve original MACRO normal/height descriptors and require an
+exact borrowed alias match before applying unchanged source admission guards.
+Source mutation/destruction/move or sidecar shutdown invalidates the proof;
+GeometryScene cached alias reuse must validate the staging generation. Run both
+macro_renderer_materials_metal (dedicated) and
+macro_renderer_materials_pooled_metal (explicit Metal CPU MDI) plus strata_portable.
+The native combined path is not a GPU PASS until both actual runs succeed.

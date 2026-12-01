@@ -1697,10 +1697,12 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
             const bool wantDepth=instanceFrameReport_ || r.studioDebugMode()==Renderer3D::kStudioDebugLodLevels;
             if(wantDepth && !staged->second->debugCaptureEnabled())staged->second->setDebugCaptureEnabled(true);
             if(auto last=strataLastPlans_.find(&i);last!=strataLastPlans_.end() && last->second.key==planKey &&
+               staged->second->validFor(*i.model) &&
                !staged->second->partial() && !strataDebugView_.enabled &&
                (!wantDepth || strataDepthSummaries_.count(&i))){
                 auto alias=strataSharedAliases_.find({i.model,last->second.signature});
-                if(alias!=strataSharedAliases_.end() && alias->second.model){
+                if(alias!=strataSharedAliases_.end() && alias->second.model &&
+                   staged->second->ownsAlias(*alias->second.model)){
                     if(last->second.ib.valid())alias->second.model->ib=last->second.ib;
                     alias->second.lastFrame=strataDrawFrame_;
                     d.model=alias->second.model.get();
@@ -1758,7 +1760,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                 // alias, so Renderer3D instances them (same Primitive*).
                 const uint64_t signature=strataAliasSignature(*slot);
                 auto& shared=strataSharedAliases_[{i.model,signature}];
-                if(!shared.model)
+                if(!shared.model || !staged->second->ownsAlias(*shared.model))
                     shared.model=std::make_unique<Model>(std::move(*slot));
                 else {
                     ++stats_.strataPortableSharedReuses;

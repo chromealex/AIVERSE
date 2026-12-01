@@ -123,7 +123,8 @@ public:
     PortableSource() = default;
     PortableSource(const PortableSource&) = delete;
     PortableSource& operator=(const PortableSource&) = delete;
-    ~PortableSource() = default; // device must be passed to shutdown explicitly
+    ~PortableSource() { if(imageAliasProof_)imageAliasProof_->revoke(); }
+    // Native device must still be passed to shutdown explicitly.
 
     // indexBudgetBytes==0 preserves the fully resident Stage 14 index path.
     // Positive budgets opt in to real, root-first compact GPU index residency.
@@ -158,6 +159,11 @@ public:
                       float hysteresisFraction = 0.f,
                       PortableCompactBuffer* compact = nullptr);
     bool validFor(const Model& source) const;
+    // Same live staging generation, not merely the same source address.
+    bool ownsAlias(const Model& alias) const noexcept {
+        return imageAliasProof_&&alias.portableImageAliasProof.lock()==imageAliasProof_&&
+            imageAliasProof_->source()==source_;
+    }
     // Must be called with the same live device used by stage(). A wrong
     // device is refused without destroying foreign RHI buffer handles.
     void shutdown(gfx::Device& device);
@@ -200,6 +206,7 @@ public:
 private:
     gfx::Device* device_ = nullptr; // borrowed: index handles belong to this RHI device
     const Model* source_ = nullptr; // borrowed, never dereference after unload
+    std::shared_ptr<const PortableImageAliasProof> imageAliasProof_;
     const ModelAsset* asset_ = nullptr; // borrowed immutable CPU asset
     gfx::BufferHandle indexBuffer_{};
     // Dedicated GLES3/Vulkan sidecars borrow the source VB/IB, but do not

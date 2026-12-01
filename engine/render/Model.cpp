@@ -1321,6 +1321,8 @@ void appendModelOwnedGpuMemory(const Model& m,
 }
 
 void releaseModel(gfx::Device& dev, Model& m) {
+    // Revoke source image provenance before any native handle is destroyed.
+    m.imageAliasEpoch.invalidate();
     if (m.geometryPoolPage) releaseModelGeometryPool(dev, m);
     else {
         if (m.vb.valid()) dev.destroyBuffer(m.vb);

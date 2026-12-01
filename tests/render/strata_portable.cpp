@@ -6,6 +6,7 @@
 #endif
 #include "engine/render/StrataPortableRender.h"
 #include "engine/render/Geometry.h"
+#include "engine/render/MacroReliefGpu.h"
 
 #include <cassert>
 #include <cmath>
@@ -584,7 +585,56 @@ static void testStreamingFrameTelemetryDelta() {
     assert(delta.promotions==2 && delta.evictions==1);
 }
 
+static void testPortableReliefProvenance(){
+    Recorder dev(gfx::Backend::Metal,false),foreign(gfx::Backend::Metal,false);
+    auto source=std::make_unique<Model>(makeModel());
+    gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=source->vertices.size()*sizeof(ModelVertex);bd.data=source->vertices.data();
+    source->vb=dev.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=source->indices.size()*sizeof(uint32_t);bd.data=source->indices.data();
+    source->ib=dev.createBuffer(bd);
+    auto& mat=source->materials[0];mat.normalTex=0;mat.macroDerivedHeightTex=1;
+    mat.macro.mode=macro::MaterialMode::Normal;mat.macro.maxDetail=2;
+    auto pixels=std::make_shared<const std::vector<uint8_t>>(16,128);
+    source->images.resize(2);auto& normal=source->images[0];auto& height=source->images[1];
+    normal.width=normal.height=height.width=height.height=2;
+    normal.tex={101};height.tex={102};normal.sourcePixelGeneration=pixels;height.nearest=true;
+    height.macroNormalRelief=std::make_shared<const MacroNormalReliefSource>(MacroNormalReliefSource{
+        normal.sourcePixelGeneration,mat.normalScale,mat.macro.tileMetresU,mat.macro.tileMetresV,mat.macro.maxDisplacementMetres});
+    const auto asset=makeAsset();PortableSource portable;std::string error;
+    const PortablePassView pass{mat4::identity(),128,128,true,1000.f};Model alias;
+    assert(portable.stage(dev,*source,asset,&error));
+    assert(portable.prepareModel(mat4::identity(),{pass},false,alias,&error));
+    assert(macro::resolvedHeightReliefTexture(alias,mat,&dev).id==102);
+    assert(!macro::resolvedHeightReliefTexture(alias,mat,&foreign).valid());
+    Model fake;fake.images=alias.images;
+    assert(!macro::resolvedHeightReliefTexture(fake,mat,&dev).valid());
+    Model changed=alias;changed.images[1].width=3;
+    assert(!macro::resolvedHeightReliefTexture(changed,mat,&dev).valid());
+    // Source copies cannot keep the original address epoch alive.
+    Model copy=*source;const auto savedMat=mat;
+    assert(!copy.hasPortableImageAlias());
+    const auto retainedProof=alias.portableImageAliasProof.lock();
+    assert(retainedProof&&retainedProof->source(&dev)==source.get());
+    portable.shutdown(dev);
+    assert(!retainedProof->source(&dev));
+    assert(!macro::resolvedHeightReliefTexture(alias,savedMat,&dev).valid());
+    assert(portable.stage(dev,*source,asset,&error));
+    Model current;assert(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    assert(macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    source->markMaterialChanged();assert(!portable.validFor(*source));
+    assert(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    portable.shutdown(dev);assert(portable.stage(dev,*source,asset,&error));
+    assert(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    // Diagnostic CPU-only source destruction: manually retire the fake RHI
+    // buffers after sidecar shutdown; do not draw from an invalid source.
+    const auto vb=source->vb,ib=source->ib;source.reset();
+    assert(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    assert(!portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    portable.shutdown(dev);dev.destroyBuffer(vb);dev.destroyBuffer(ib);
+    assert(dev.data_.empty());
+}
+
 int main(){
+    testPortableReliefProvenance();
     testStreamingFrameTelemetryDelta();
     testStreamedTemporalDemands();
     testPortableTemporalHysteresis(gfx::Backend::Metal);

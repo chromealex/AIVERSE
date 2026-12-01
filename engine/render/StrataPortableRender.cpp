@@ -43,7 +43,7 @@ bool safeSource(const Model& source){
     // metadata. The portable alias deliberately does NOT borrow that data,
     // so its cluster LOD cannot be applied twice. Many GeometryScene sources
     // have prepareGeometry() enabled before portable Strata staging.
-    if(!source.vb.valid()||!source.ib.valid()||
+    if(source.hasPortableImageAlias()||!source.vb.valid()||!source.ib.valid()||
        !source.skins.empty()||!source.clips.empty()||
        !source.variants.empty()||source.morphTex.valid()||
        source.nodes.empty()||source.meshes.empty()||
@@ -57,7 +57,8 @@ bool safeSource(const Model& source){
 } // namespace
 
 bool PortableSource::validFor(const Model& source) const {
-    return source_==&source && device_ && device_->gpuHealthy() &&
+    return source_==&source && imageAliasProof_ &&
+           imageAliasProof_->source(device_)==&source && device_ && device_->gpuHealthy() &&
            asset_ && (indexBuffer_.valid() || sidecarSkipped_) &&
            (!streaming_ ||
             (streaming_->valid() && streaming_->buffer()==indexBuffer_)) &&
@@ -232,6 +233,9 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
                 return fail(error,"Strata stage misses a live source primitive");
     }
     if(combined.empty())return fail(error,"no portable Strata indices");
+    // Allocate the CPU-only proof before any native sidecar allocation.
+    auto proof=std::shared_ptr<const PortableImageAliasProof>(
+        new PortableImageAliasProof(source,dev,source.imageAliasEpoch.pin()));
 
     GeometryPoolIndexSpan pooled;
     gfx::BufferHandle buffer;
@@ -276,6 +280,7 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
 
     device_=&dev;
     source_=&source;
+    imageAliasProof_=std::move(proof);
     asset_=&asset;
     sourceVertexBuffer_=source.vb;
     sourceIndexBuffer_=source.ib;
@@ -311,7 +316,7 @@ bool PortableSource::collectResidencyDemands(
         std::vector<IndexDemand>& output,
         const PortableLodHistory* temporalHistory,
         float hysteresisFraction) const {
-    if (!streaming_ || !source_ || !validFor(*source_) ||
+    if (!streaming_ || !source_ || !imageAliasProof_ || imageAliasProof_->source()!=source_ || !validFor(*source_) ||
         (!forceFinestForUnspecifiedPass && passes.empty()) ||
         passes.size()>8 || !std::isfinite(hysteresisFraction) ||
         hysteresisFraction<0.f || hysteresisFraction>.45f ||
@@ -368,7 +373,7 @@ bool PortableSource::collectResidencyDemands(
 bool PortableSource::updateResidency(
         const std::vector<IndexDemand>& demands,std::string* error,
         size_t uploadAllowanceBytes) {
-    if(!streaming_ || !source_ || !validFor(*source_))
+    if(!streaming_ || !source_ || !imageAliasProof_ || imageAliasProof_->source()!=source_ || !validFor(*source_))
         return fail(error,"portable Strata index streaming is unavailable");
     // All instances of this source are preflighted before ANY drawModel()
     // submission in this epoch. Never repack a buffer mid-Renderer3D render.
@@ -391,7 +396,8 @@ bool PortableSource::prepareModel(
         ++stats_.fallbackPreparations;
         return fail(error,reason);
     };
-    if(!source_ || !validFor(*source_) || !safeSource(*source_) ||
+    if(!source_ || !imageAliasProof_ || imageAliasProof_->source()!=source_ ||
+       !validFor(*source_) || !safeSource(*source_) ||
        (!forceFinestForUnspecifiedPass && passes.empty()) ||
        passes.size()>8 ||
        !std::isfinite(hysteresisFraction) || hysteresisFraction<0.f ||
@@ -423,6 +429,7 @@ bool PortableSource::prepareModel(
     alias.meshes=source_->meshes;
     alias.materials=source_->materials;
     alias.images=source_->images;
+    alias.portableImageAliasProof=imageAliasProof_;
     for(auto& img:alias.images)img.borrowedTexture=true;
     alias.boundsMin=source_->boundsMin;
     alias.boundsMax=source_->boundsMax;
@@ -699,6 +706,9 @@ void PortableSource::shutdown(gfx::Device& dev){
     // A buffer handle is scoped to its creating RHI device. Never destroy
     // that numeric handle on another device (which may own unrelated data).
     if(device_ && device_!=&dev)return;
+    // Revoke even if a diagnostic reader temporarily holds a strong proof.
+    if(imageAliasProof_)imageAliasProof_->revoke();
+    imageAliasProof_.reset();
     if(streaming_){
         streaming_->shutdown(dev);
         streaming_.reset();

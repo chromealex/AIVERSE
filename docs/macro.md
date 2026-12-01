@@ -1582,3 +1582,18 @@ On Vulkan use aiverse_macro_gpu_screen_vulkan / macro_gpu_screen_vulkan.
 Tests have not run in this stage. No full repository build, hardware
 execution, real visual capture, measured performance or main merge acceptance
 is claimed. See docs/features/macro-microgeometry.json.
+
+
+### Stage 18B2b2 — certified MACRO/STRATA source aliases
+
+PortableSource issues a weak, device/thread-bound proof of the original Model
+and its geometry/material epoch. A source change, destruction, move or sidecar
+shutdown invalidates it. MACRO checks both alias descriptors against the original
+normal/height slots and applies the original owner/physical-generation guards.
+No fake texture-cache lease, extra height texture, VB or draw-time bake. The
+proof is CPU provenance only; source GPU retirement still belongs to the host.
+GeometryScene reuses only a live staging generation. Explicit dedicated and
+CPU-MDI pooled Metal fixtures verify both index allocations independently.
+The user-reported 18B2b1 run compiled and passed all resident material cases;
+its pooled assertion failed because the default Metal RHI MDI opt-in was absent.
+18B2b2 native execution remains pending, as do cross-platform and release gates.

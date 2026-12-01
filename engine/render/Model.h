@@ -13,6 +13,9 @@
 #include <memory>
 #include <map>
 #include <string>
+#include <thread>
+#include <utility>
+#include <atomic>
 #include <vector>
 #include "../gfx/Gfx.h"
 #include "Math3D.h"
@@ -31,6 +34,50 @@ class MeshBuilder;
 class ModelTextureCache;
 struct GeometryData;
 struct GeometryPoolPage;
+struct Model;
+namespace strata { class PortableSource; }
+
+// A source-only, lazily allocated identity. Model value copies/moves must
+// not keep an old Model address certified. Mutation invalidates all aliases
+// of the previous revision without retaining CPU pixels or GPU handles.
+class ModelImageAliasEpoch final {
+    friend class strata::PortableSource;
+    std::shared_ptr<const uint8_t> token_;
+    std::weak_ptr<const uint8_t> pin() {
+        if(!token_)token_=std::make_shared<const uint8_t>(0);
+        return token_;
+    }
+public:
+    ModelImageAliasEpoch()=default;
+    ModelImageAliasEpoch(const ModelImageAliasEpoch&) noexcept {}
+    ModelImageAliasEpoch(ModelImageAliasEpoch&& other) noexcept {other.invalidate();}
+    ModelImageAliasEpoch& operator=(const ModelImageAliasEpoch& other) noexcept {
+        if(this!=&other)invalidate();
+        return *this;
+    }
+    ModelImageAliasEpoch& operator=(ModelImageAliasEpoch&& other) noexcept {
+        invalidate();other.invalidate();return *this;
+    }
+    void invalidate() noexcept {token_.reset();}
+};
+
+// Only the staged PortableSource can issue this proof. It is not ownership
+// of RHI resources or a GPU fence. The source and its device remain under
+// the existing render-owner-thread and GPU retirement contracts.
+class PortableImageAliasProof final {
+    friend class strata::PortableSource;
+    const Model* source_;
+    const gfx::Device* device_;
+    std::weak_ptr<const uint8_t> epoch_;
+    std::thread::id thread_;
+    uint64_t geometryRevision_,materialRevision_;
+    mutable std::atomic<bool> active_{true};
+    void revoke() const noexcept {active_.store(false,std::memory_order_release);}
+    PortableImageAliasProof(const Model& source,const gfx::Device& device,
+        std::weak_ptr<const uint8_t> epoch) noexcept;
+public:
+    const Model* source(const gfx::Device* device=nullptr) const noexcept;
+};
 
 enum class ShadingModel : uint8_t { Pbr, Unlit, Skin, Eye, Hair, Cloth };   // VIVID: 2..5 (U2 uv1.y)
 // Where the team (player) colour goes:
@@ -331,8 +378,17 @@ struct Model {
     // Monotonic content revision used by opt-in CPU caches. In-place changes to
     // bind transforms, nodes or geometry must call markGeometryChanged().
     // Material factors alone do not alter cached geometric transforms.
+    // Only actual source Models own an epoch; borrowed STRATA aliases hold
+    // a weak proof from their sidecar, never a texture-cache ownership lease.
+    mutable ModelImageAliasEpoch imageAliasEpoch;
+    std::weak_ptr<const PortableImageAliasProof> portableImageAliasProof;
+    bool hasPortableImageAlias() const noexcept {
+        const std::weak_ptr<const PortableImageAliasProof> empty;
+        return portableImageAliasProof.owner_before(empty)||empty.owner_before(portableImageAliasProof);
+    }
     uint64_t geometryRevision = 1;
     void markGeometryChanged() noexcept {
+        imageAliasEpoch.invalidate();
         if (++geometryRevision == 0) ++geometryRevision;
     }
     // Explicit identity revision for the materials, texture bindings, and
@@ -342,6 +398,7 @@ struct Model {
     // validates live GPU state each draw.
     uint64_t materialRevision = 1;
     void markMaterialChanged() noexcept {
+        imageAliasEpoch.invalidate();
         if (++materialRevision == 0) ++materialRevision;
     }
     std::shared_ptr<GeometryData> geometry;
@@ -392,6 +449,20 @@ struct Model {
     // Children lists, evaluation order, primitive and model bounds. Loaders call it.
     void finalize();
 };
+
+inline PortableImageAliasProof::PortableImageAliasProof(const Model& source,
+        const gfx::Device& device,std::weak_ptr<const uint8_t> epoch) noexcept
+    :source_(&source),device_(&device),epoch_(std::move(epoch)),
+     thread_(std::this_thread::get_id()),geometryRevision_(source.geometryRevision),
+     materialRevision_(source.materialRevision) {}
+inline const Model* PortableImageAliasProof::source(const gfx::Device* device) const noexcept {
+    // Never dereference a source after its address identity expired, or on
+    // a foreign thread/device. Mutations and destruction are owner-thread only.
+    if(!active_.load(std::memory_order_acquire)||thread_!=std::this_thread::get_id()||
+       (device&&device!=device_)||epoch_.expired())return nullptr;
+    return source_->geometryRevision==geometryRevision_&&source_->materialRevision==materialRevision_
+        ?source_:nullptr;
+}
 
 // Shared render-time resolution under the existing joined Model reader
 // contract. Ordinary imported images and legacy untracked graph images retain

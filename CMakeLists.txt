@@ -4529,10 +4529,15 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(aiverse_macro_renderer_materials_metal PRIVATE
             aiverse_client_runtime aiverse_strata_portable Threads::Threads)
         add_test(NAME macro_renderer_materials_metal COMMAND aiverse_macro_renderer_materials_metal
-            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-metal-captures")
-        set_tests_properties(macro_renderer_materials_metal PROPERTIES
-            LABELS "MACRO;GPU;Metal;Renderer3D;STRATA" TIMEOUT 240
-            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0")
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-metal-captures" dedicated)
+        add_test(NAME macro_renderer_materials_pooled_metal COMMAND aiverse_macro_renderer_materials_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-pooled-metal-captures" pooled)
+        set_tests_properties(macro_renderer_materials_metal macro_renderer_materials_pooled_metal PROPERTIES
+            LABELS "MACRO;GPU;Metal;Renderer3D;STRATA" TIMEOUT 240)
+        set_tests_properties(macro_renderer_materials_metal PROPERTIES ENVIRONMENT
+            "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_CPU_MDI=0;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
+        set_tests_properties(macro_renderer_materials_pooled_metal PROPERTIES ENVIRONMENT
+            "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_CPU_MDI=1;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
     endif()
     if(TARGET aiverse_gfx_vulkan AND AIVERSE_DESKTOP)
         add_executable(aiverse_macro_gpu_screen_vulkan tests/render/macro_gpu_screen_native.cpp)

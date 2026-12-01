@@ -232,9 +232,20 @@ std::unique_ptr<Model> makeReliefScene(){
     model->finalize();return model;
 }
 
+strata::ModelAsset exactFrontiers(const Model& source);
+
+void requireStrataStorage(const Model& source,const strata::PortableSource& portable,bool pooled){
+    require(bool(source.geometryPoolPage)==pooled,"expected source allocation mode");
+    require(portable.stats().pooledIndices==pooled&&portable.stats().dedicatedIndices!=pooled,
+            "expected STRATA index-sidecar allocation mode");
+    require(portable.indexBuffer().valid()&&
+        ((portable.indexBuffer()==source.ib)==pooled),"reuse source pool or allocate only dedicated indices");
+}
+
 void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
-        RenderDeviceLifetime::Lease lease,const std::filesystem::path& folder){
+        RenderDeviceLifetime::Lease lease,const std::filesystem::path& folder,bool pooled){
     auto model=makeReliefScene();
+    const auto asset=exactFrontiers(*model);
     // Pin exactly the bytes the real upload certifies, just as a resident
     // decode-cache owner does. Do not fabricate a new generation by filename.
     auto source=model->images[0].sharedRgba;
@@ -316,8 +327,58 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     compareLocal(resized,resizedLocal,"odd resize local",true);
     prisma.retireView(23);
     equalCapture(three,run(macro3,false,0,"recreated_view"),"retired view recreation matches reference");
+    // Stage exact STRATA frontiers over the SAME uploaded source chart.
+    // No new height texture, no file-cache ownership, no duplicate VB.
+    model->materials=macro3;model->markMaterialChanged();
+    strata::PortableSource portable;
+    require(portable.stage(dev,*model,asset,&error),"combined relief STRATA staging");
+    requireStrataStorage(*model,portable,pooled);
+    const strata::PortablePassView pass{cam.proj(1.f,true)*cam.view(),96,96,true,100000.f};
+    Model parent,leaves;
+    require(portable.prepareModel(mat4::identity(),{pass},false,parent,&error)&&
+        portable.prepareModel(mat4::identity(),{pass},true,leaves,&error),"combined exact frontiers");
+    require(parent.meshes[0].primitives.size()==1&&leaves.meshes[0].primitives.size()==2,
+            "combined distinct parent and leaf commands");
+    const auto height=macro::residentHeightReliefTexture(dev,*model,macro3[0]);
+    for(const Model* alias:{&parent,&leaves}){
+        require(portable.ownsAlias(*alias)&&alias->vb==model->vb&&alias->ib==portable.indexBuffer(),
+                "certified alias borrows source VB");
+        require(alias->images[0].borrowedTexture&&alias->images.back().borrowedTexture&&
+            !alias->images.back().textureLease&&macro::residentHeightReliefTexture(dev,*alias,macro3[0])==height,
+            "same exclusive derived chart with live source proof, no fake cache lease");
+        require(!macro::residentHeightReliefTexture(dev,*alias,stale[0]).valid(),"alias rejects stale physical scale");
+        const bool fine=alias==&leaves;
+        const auto c2=captureView(dev,renderer,prisma,*alias,&normal2,cam,96,96,17,false,0,
+            fine?"combined_leaves_macro2":"combined_parent_macro2",folder);
+        equalCapture(two,c2,"derived height native frontier parity");
+        const auto l2=captureView(dev,renderer,prisma,*alias,&normal2,cam,96,96,17,true,2,
+            fine?"combined_leaves_macro2_local":"combined_parent_macro2_local",folder);
+        compareLocal(c2,l2,"combined Macro2 local",false);
+        const auto c3=captureView(dev,renderer,prisma,*alias,&macro3,cam,96,96,17,false,0,
+            fine?"combined_leaves_macro3":"combined_parent_macro3",folder);
+        equalCapture(three,c3,"composite native frontier parity");
+        const auto l3=captureView(dev,renderer,prisma,*alias,&macro3,cam,96,96,17,true,4,
+            fine?"combined_leaves_macro3_local":"combined_parent_macro3_local",folder);
+        require(l3.stats.replayDrawsPerPass>=unsigned(fine?2:1),"actual combined replay frontier commands");
+        compareLocal(c3,l3,"combined Macro3 local",true);
+    }
+    Model forged;forged.images=parent.images;
+    require(!macro::residentHeightReliefTexture(dev,forged,macro3[0]).valid(),"arbitrary borrowed chart rejected");
+    Model tampered=parent;tampered.images.back().tex=model->images[0].tex;
+    require(!macro::residentHeightReliefTexture(dev,tampered,macro3[0]).valid(),"tampered alias handle rejected");
     require(dev.waitForResourceIdle()&&rollback.drain(dev),"resident image rollback pool drained");
-    releaseModel(dev,*model);
+    portable.shutdown(dev);
+    require(!macro::residentHeightReliefTexture(dev,parent,macro3[0]).valid(),"shutdown revokes proof");
+    require(portable.stage(dev,*model,asset,&error),"restage source after shutdown");
+    Model fresh;
+    require(portable.prepareModel(mat4::identity(),{pass},false,fresh,&error)&&
+        macro::residentHeightReliefTexture(dev,fresh,macro3[0])==height&&
+        !macro::residentHeightReliefTexture(dev,parent,macro3[0]).valid(),"new stage never revives old alias");
+    model->markMaterialChanged();
+    require(!portable.validFor(*model)&&!macro::residentHeightReliefTexture(dev,fresh,macro3[0]).valid()&&
+        !portable.prepareModel(mat4::identity(),{pass},false,fresh,&error),"material revision revokes alias");
+    portable.shutdown(dev);releaseModel(dev,*model);
+    std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");
     std::puts("[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation");
 }
 
@@ -350,14 +411,14 @@ strata::ModelAsset exactFrontiers(const Model& source){
 }
 
 void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
-        const std::filesystem::path& folder){
+        const std::filesystem::path& folder,bool pooled){
     auto source=macro_fixture::makeScene();
     require(uploadModel(dev,*source,true),"source Model upload with test-only CPU geometry retained");
     const auto asset=exactFrontiers(*source);
     strata::PortableSource portable;
     std::string error;
     require(portable.stage(dev,*source,asset,&error),"production portable STRATA staging");
-    require(portable.stats().pooledIndices,"STRATA retains original pooled geometry");
+    requireStrataStorage(*source,portable,pooled);
     portable.setMergeAdjacentClusters(false);
     const auto cam=cameraAt(0,0,.006f);
     const strata::PortablePassView pass{cam.proj(1.f,true)*cam.view(),96,96,true,100000.f};
@@ -394,12 +455,15 @@ void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
 
 int aiverseMain(int argc,char** argv){
     std::puts("CTEST_FULL_OUTPUT");
-    require(argc==2,"capture directory");
+    require(argc==3,"capture directory and dedicated/pooled mode");
+    const bool pooled=std::strcmp(argv[2],"pooled")==0;
+    require(pooled||std::strcmp(argv[2],"dedicated")==0,"explicit geometry allocation mode");
     require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
         std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,"explicit opt-in only");
     auto device=gfx::createMetalDevice(nullptr);
     require(device&&device->info().backend==gfx::Backend::Metal,"real Metal backend");
     auto& dev=*device;
+    require(dev.supportsMultiDrawIndirect()==pooled,"explicit Metal MDI capability matches fixture mode");
     std::printf("[macro-materials] device: %s\n",dev.info().name.c_str());
     RenderDeviceLifetime lifetime(dev);
     Renderer3D renderer;ObservedPrisma prisma;
@@ -417,8 +481,8 @@ int aiverseMain(int argc,char** argv){
     prisma.setQuality(PrismaQuality::High);prisma.setSettings(settings);
     require(prisma.active(),"HDR PRISMA active");
     const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
-    materialCases(dev,renderer,prisma,lifetime.lease(),folder);
-    strataCases(dev,renderer,prisma,folder);
+    materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);
+    strataCases(dev,renderer,prisma,folder,pooled);
     require(dev.waitForResourceIdle(),"real idle before teardown");
     renderer.shutdown();prisma.shutdown();lifetime.retire();
     std::puts("[macro-materials] native material and portable STRATA scene PASS");

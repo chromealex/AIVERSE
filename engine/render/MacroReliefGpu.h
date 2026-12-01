@@ -21,14 +21,43 @@ inline int heightReliefImageIndex(const Material& m) noexcept {
     return m.macro.mode==MaterialMode::NormalHeight?m.macro.heightTex:m.macroDerivedHeightTex;
 }
 
+// Match the exact descriptor copied by PortableSource. A borrowed handle
+// by itself (even a numerically identical live handle) proves nothing.
+inline bool matchesPortableReliefImage(const Image& alias,const Image& owner) noexcept {
+    return alias.borrowedTexture&&alias.tex==owner.tex&&alias.width==owner.width&&
+        alias.height==owner.height&&alias.repeat==owner.repeat&&alias.nearest==owner.nearest&&
+        alias.gpuCompressed==owner.gpuCompressed&&alias.gpuNormalXY==owner.gpuNormalXY&&
+        alias.virtualFallbackMaxDimension==owner.virtualFallbackMaxDimension&&
+        alias.importedLinearRadiance==owner.importedLinearRadiance&&
+        alias.proceduralLinearRadiance==owner.proceduralLinearRadiance&&
+        runtimeGraphImage(alias)==runtimeGraphImage(owner)&&
+        alias.textureLease==owner.textureLease&&alias.macroNormalRelief==owner.macroNormalRelief&&
+        !alias.sourcePixelGeneration.owner_before(owner.sourcePixelGeneration)&&
+        !owner.sourcePixelGeneration.owner_before(alias.sourcePixelGeneration);
+}
+
 // Height and normal must describe the same periodic, full-resolution chart.
 // A cache-borrowed texture has a lease; an arbitrary borrowed handle is not
 // sufficient proof that its contents match the Image metadata.
-inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const Material& m) noexcept {
+inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const Material& m,
+        const gfx::Device* device=nullptr) noexcept {
     if(!heightReliefMaterialEnabled(m))return {};
     const bool derived=m.macro.mode!=MaterialMode::NormalHeight;
     const auto* normal=resolveMaterialImage(model,m,&Material::normalTex);
     const auto* height=resolveMaterialImageIndex(model,heightReliefImageIndex(m));
+    if(model.hasPortableImageAlias()) {
+        const auto proof=model.portableImageAliasProof.lock();
+        const auto* source=proof?proof->source(device):nullptr;
+        if(!source||model.geometryRevision!=source->geometryRevision||
+           model.materialRevision!=source->materialRevision||!normal||!height)return {};
+        const auto* originalNormal=resolveMaterialImage(*source,m,&Material::normalTex);
+        const auto* originalHeight=resolveMaterialImageIndex(*source,heightReliefImageIndex(m));
+        if(!originalNormal||!originalHeight||!matchesPortableReliefImage(*normal,*originalNormal)||
+           !matchesPortableReliefImage(*height,*originalHeight))return {};
+        // Apply the original ownership/format/physical-generation guards to
+        // the actual source, never to an arbitrary borrowed alias descriptor.
+        normal=originalNormal;height=originalHeight;
+    }
     if(!normal||!height||!normal->tex.valid()||!height->tex.valid()||
        !normal->repeat||!height->repeat||height->nearest!=derived||
        normal->virtualFallbackMaxDimension>0||height->virtualFallbackMaxDimension>0||
@@ -51,7 +80,7 @@ inline gfx::TextureHandle resolvedHeightReliefTexture(const Model& model,const M
 // Device must confirm the linear RGBA8 level-zero extent before tracing.
 inline gfx::TextureHandle residentHeightReliefTexture(const gfx::Device& dev,
         const Model& model,const Material& m) {
-    const auto height=resolvedHeightReliefTexture(model,m);
+    const auto height=resolvedHeightReliefTexture(model,m,&dev);
     if(!height.valid())return {};
     const auto* image=resolveMaterialImageIndex(model,heightReliefImageIndex(m));
     const auto* normal=resolveMaterialImage(model,m,&Material::normalTex);
