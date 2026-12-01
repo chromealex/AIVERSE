@@ -276,7 +276,7 @@ bool makeGpuScreenTileResolveParams(const ScreenGrid& grid,const ScreenTile& til
 GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid()&&!compositePipeline_.valid()&&!featherPipeline_.valid());}
 bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid())&&
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
     if(pipeline_.valid())return true;
     const auto backend=dev.info().backend;
@@ -289,7 +289,7 @@ bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease
 }
 bool GpuScreenEvaluator::initResolve(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid())&&
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
     if(resolvePipeline_.valid())return true;
     const auto backend=dev.info().backend;
@@ -302,7 +302,7 @@ bool GpuScreenEvaluator::initResolve(gfx::Device& dev,RenderDeviceLifetime::Leas
 }
 bool GpuScreenEvaluator::initTileCapture(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid())&&
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
     if(capturePipeline_.valid())return true;
     const auto backend=dev.info().backend;
@@ -316,7 +316,7 @@ bool GpuScreenEvaluator::initTileCapture(gfx::Device& dev,RenderDeviceLifetime::
 bool GpuScreenEvaluator::initTileComposition(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy()||
        !dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid())&&
+    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
     if(compositePipeline_.valid())return true;
     const auto backend=dev.info().backend;
