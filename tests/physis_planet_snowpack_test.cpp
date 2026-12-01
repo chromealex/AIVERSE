@@ -4,6 +4,7 @@
 #endif
 #include "engine/world/PhysisPlanetSnowIntegration.h"
 #include "engine/world/TerraWeavePlanetSnowBridge.h"
+#include "engine/world/TerraWeavePlanetSnowSurface.h"
 #include "engine/render/MacroSnowpackBridge.h"
 #include <cassert>
 #include <cstdio>
@@ -118,6 +119,46 @@ static void topology(){
     transportCase(*s,seamA,seamB);transportCase(*s,unequalA,unequalB);
 }
 
+static void derivedPlanetSnowSurface(){
+    const auto source=makeSurface();
+    const auto before=source->corners;
+    SnowpackConfig c;c.tickRate=1;c.snowfallMmPerHour=0;
+    c.meltMmPerHourPerC=100000;c.compactMmPerHour=c.driftMmPerHour=0;
+    const auto swe=Fixed::fromRatio(1,10);
+    World world;
+    assert(initializePlanetSnowpack(world,*source,{{{"planet",0,0,0},
+        {swe,snowDepthFor(swe,c.freshDensityPermille)}}},c));
+    auto snow=terraweave::freezePlanetSnowSurface(world,source);
+    assert(snow&&snow->geometry!=source&&snow->geometry->tab==source->tab);
+    assert(source->corners==before&&snow->snowBodies==std::set<int>{0});
+    assert(!snow->offsets16.empty());
+    const auto& cube=source->cubeOf(0);
+    const int n=source->bodies[0].faceSize,side=n+1,per=side*side;
+    for(const auto& [corner,offset]:snow->offsets16){
+        assert(corner<size_t(6*per)&&offset>0);
+        const int id=int(corner);
+        int aliases[3];const int count=cube.cornerDuplicates(id/per,id%side,(id%per)/side,aliases);
+        for(int i=0;i<count;++i)
+            assert(snow->geometry->corners[size_t(aliases[i])]==snow->geometry->corners[corner]);
+    }
+    for(size_t i=6*size_t(per);i<before.size();++i)assert(snow->geometry->corners[i]==before[i]);
+    auto same=terraweave::freezePlanetSnowSurface(world,source,snow);
+    assert(same&&same->geometry==snow->geometry);
+    auto edited=std::make_shared<game::Surface>(*source);
+    std::fill(edited->corners.begin(),edited->corners.end(),int16_t(16));
+    auto raised=terraweave::freezePlanetSnowSurface(world,edited,snow);
+    assert(raised&&raised->offsets16==snow->offsets16&&raised->geometry!=snow->geometry);
+    for(const auto& [corner,offset]:raised->offsets16)
+        assert(raised->geometry->corners[corner]==16+offset&&edited->corners[corner]==16);
+    const auto melt=[](const World&,const PlanetSnowSite& site,uint64_t tick,PlanetSnowWeather& w){
+        w.key=site.key;w.climateTick=tick;w.temperature=80_fx;return true;
+    };
+    assert(advancePlanetSnowpack(world,*source,1,melt));
+    auto dry=terraweave::freezePlanetSnowSurface(world,source,snow);
+    assert(dry&&dry->geometry==source&&dry->offsets16.empty()&&dry->snowBodies.empty());
+    assert(source->corners==before);
+}
+
 static void explicitAtmosphereMapping(){
     World w;Settings settings;settings.width=1;settings.height=1;
     initialize(w,settings);
@@ -173,4 +214,4 @@ static void persistence(){
     a->world().get<PlanetSnowCell>(d).column.areaCm2++;
     const auto bad=a->serialize();assert(!bad.empty()&&!loaded->deserialize(bad,&error));
 }
-int main(){topology();explicitAtmosphereMapping();persistence();std::puts("PHYSIS planetary snowpack: PASS");}
+int main(){topology();derivedPlanetSnowSurface();explicitAtmosphereMapping();persistence();std::puts("PHYSIS planetary snowpack: PASS");}
