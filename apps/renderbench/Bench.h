@@ -57,6 +57,7 @@ struct Options {
     std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
+    bool macroReview=false; // --macro-review: camera preset orbit/zoom, presentation only
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // Ray tracing (any scene): --rt-scene 1 builds the TLAS, --rt-debug <view> shows it
     // (instance|distance|mask|primitive). Override the scene key "rayTracing".
@@ -72,7 +73,7 @@ struct Options {
     static Options parse(int argc,char** argv) {
         Options o;
         for(int i=1;i<argc;++i) {
-            std::string k=argv[i];if(k=="--walk"){o.walk=true;continue;}
+            std::string k=argv[i];if(k=="--walk"){o.walk=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}
             if(i+1>=argc)throw std::runtime_error("missing option value: "+k);
             std::string v=argv[++i];
             if(k=="--read-light-cache")o.readLightCache=v;else if(k=="--write-light-cache")o.writeLightCache=v;else if(k=="--scene")o.scene=v;else if(k=="--output")o.output=v;else if(k=="--profile")o.profile=v;
@@ -90,6 +91,12 @@ struct Options {
         if(!o.tourPath.empty())o.camera=0;
         if(!o.videoDir.empty()&&(o.tourPath.empty()||o.walk))throw std::runtime_error("--video needs --tour (and no --walk)");
         if(!std::isfinite(o.videoFps)||o.videoFps<1||o.videoFps>240)throw std::runtime_error("--video-fps must be 1..240");
+        if(o.macroReview){
+            if(o.walk||!o.tourPath.empty()||!o.captureSequence.empty()||!o.capture.empty()||!o.videoDir.empty())
+                throw std::runtime_error("--macro-review cannot be combined with walk, tour or capture");
+            if(o.camera<0)o.camera=0;
+            o.previewSeconds=3600;o.motionSpeed=0;
+        }
         if(o.walk){if(!o.tourPath.empty()||!o.captureSequence.empty())throw std::runtime_error("--walk cannot be combined with --tour or --sequence");
             if(o.camera<0)o.camera=0;o.previewSeconds=3600;o.motionSpeed=0;}
         if(!std::isfinite(o.tourStart)||o.tourStart<0)throw std::runtime_error("invalid tour start");
@@ -171,6 +178,36 @@ struct Bench {
     std::vector<mat4> mainNodeWorld;   // main model per-node override (rockers), empty: bindWorld
     void walkEvent(const platform::Event& e) {
         using platform::EventType;
+        if(options.macroReview){
+            using platform::Key;
+            if(reviewCameras.empty())return;
+            bool changed=false;
+            if(e.type==EventType::MouseWheel&&std::isfinite(e.wheelY)){
+                reviewCamera.distance=std::clamp(reviewCamera.distance*std::exp(-.15f*std::clamp(e.wheelY,-10.f,10.f)),.0015f,8.f);
+                changed=true;
+            }else if(e.type==EventType::KeyDown){
+                switch(e.key){
+                case Key::Escape: done=true;platform::requestQuit();return;
+                case Key::PageUp: reviewIndex=(reviewIndex+reviewCameras.size()-1)%reviewCameras.size();
+                    reviewCamera=reviewCameras[reviewIndex];changed=true;break;
+                case Key::PageDown: reviewIndex=(reviewIndex+1)%reviewCameras.size();
+                    reviewCamera=reviewCameras[reviewIndex];changed=true;break;
+                case Key::Home: reviewCamera=reviewCameras[reviewIndex];changed=true;break;
+                case Key::Equal: reviewCamera.distance=std::max(.0015f,reviewCamera.distance*.85f);changed=true;break;
+                case Key::Minus: reviewCamera.distance=std::min(8.f,reviewCamera.distance/.85f);changed=true;break;
+                case Key::Left: reviewCamera.yaw-=.08f;changed=true;break;
+                case Key::Right: reviewCamera.yaw+=.08f;changed=true;break;
+                case Key::Up: reviewCamera.pitch=std::min(1.50f,reviewCamera.pitch+.08f);changed=true;break;
+                case Key::Down: reviewCamera.pitch=std::max(.03f,reviewCamera.pitch-.08f);changed=true;break;
+                default:break;
+                }
+            }
+            if(changed){
+                screen.reset();
+                std::fprintf(stderr,"[macro-review] preset=%zu distance=%.6f m\n",reviewIndex+1,reviewCamera.distance);
+            }
+            return;
+        }
 #ifdef AIVERSE_BENCH_RANGE
         // Hall 6 range first: E at the weapon stand (or with the pistol in hand), click/R while holding.
         if(walk.enabled&&!walk.autopilot&&range.event(e))return;
@@ -322,7 +359,8 @@ struct Bench {
     StreamedStaticGeometry streamedStatic;   // streamed "bake"/"collide" models: start-up casters + walk collision
     BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
     std::unique_ptr<Model> model;
-    std::vector<Camera> cameras;
+    std::vector<Camera> cameras,reviewCameras;
+    Camera reviewCamera{};size_t reviewIndex=0;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
     gfx::PassDesc output;
@@ -340,6 +378,7 @@ struct Bench {
     Clock::time_point lastProgress=Clock::now(), previewStart;
     explicit Bench(Options o):options(std::move(o)) {
         config=Json::parseFile(options.scene);
+        if(options.macroReview&&!config.has("macroMode"))throw std::runtime_error("--macro-review requires a MACRO recipe");
         if(!options.tourPath.empty()){
             auto track=Json::parseFile(options.tourPath);tour.load(track);
             if(options.tourStart>=tour.duration)throw std::runtime_error("tour start is past the end");
@@ -372,15 +411,18 @@ struct Bench {
         if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(true);
         try {
             for(size_t i=0;i<config["cameras"].size();++i) {
-                if(options.camera>=0&&int(i)!=options.camera)continue;
+                if(!options.macroReview&&options.camera>=0&&int(i)!=options.camera)continue;
                 auto& j=config["cameras"][i];Camera c;c.target=v3(j["target"]);auto delta=v3(j["eye"])-c.target;
                 c.distance=length(delta);if(c.distance<0.001f)throw std::runtime_error("degenerate camera");
                 c.pitch=std::asin(delta.y/c.distance);c.yaw=std::atan2(delta.x,delta.z);
                 c.fovY=float(j["fovYDegrees"].toDouble(config["fovYDegrees"].toDouble(60)))*3.14159265f/180;
                 c.zNear=float(config["near"].toDouble(.1));c.zFar=float(config["far"].toDouble(200));
+                if(options.macroReview)reviewCameras.push_back(c);
+                if(options.camera>=0&&int(i)!=options.camera)continue;
                 cameras.push_back(c);cameraNames.push_back(j.getStr("name"));
             }
             if(cameras.empty())throw std::runtime_error("no selected cameras");
+            if(options.macroReview){reviewIndex=size_t(options.camera);reviewCamera=reviewCameras.at(reviewIndex);report.set("macroReview",Json::fromBool(true));}
             if(!renderer.init(d)||!post.init(d)||(options.profile=="full"&&!screen.init(d,post)))throw std::runtime_error(d.lastError());
             post.setImageLoader([](const std::string& path,int& w,int& h,std::vector<uint8_t>& rgba){ // postfx LUT images
                 std::string bytes;Image image;if(!platform::readContentFile(path,bytes)||!decodeImage(bytes,image))return false;
@@ -944,7 +986,7 @@ struct Bench {
         const auto start=Clock::now();if(ownsFrame)d.beginFrame(width,height);
         try {   // streaming residency inside the GPU frame, before any encoding; a new view starts complete
             // A tour streams around its own camera (last frame's pose; the start pose before the first).
-            auto streamEye=walk.enabled?walkEye:cameras[size_t(ci)].eye();
+            auto streamEye=options.macroReview?reviewCamera.eye():walk.enabled?walkEye:cameras[size_t(ci)].eye();
             if(!walk.enabled&&!tour.shots.empty()){int shot=0;streamEye=haveTourEye?tourEye:tour.sample(options.tourStart,shot).eye();}
             if(frame<2&&view<int(cameras.size()))stalls.startupFrame=true;   // view start: settle, first submissions
             if(frame==0&&view<int(cameras.size()))streaming.settle(d,renderer,streamEye);
@@ -999,6 +1041,7 @@ struct Bench {
             previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
         auto camera=cameras[size_t(ci)];
         camera.yaw+=options.previewSeconds>0?options.motionSpeed*float(previewTime):options.motionYaw*float(frame);
+        if(options.macroReview)camera=reviewCamera;
         if(!tour.shots.empty()){
             int shot;auto pose=tour.sample(options.tourStart+previewTime,shot);
             pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;tourEye=camera.eye();haveTourEye=true;
