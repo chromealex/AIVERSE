@@ -367,7 +367,7 @@ def build(out):
     order = [0, 1, 2, 3, 4, 3, 2, 1, 5, 6, 5, 1, 0]
     shots = [dict(**{"from":cameras[a], "to":cameras[b]}, duration=3.0)
              for a, b in zip(order, order[1:])]
-    dump(out/"tour.json", dict(shots=shots))
+    dump(out/"tour.json", dict(minDistanceMetres=.0015, shots=shots))
     manifest = dict(version=1, seed=SEED, units="metres", triangles=triangles, blades=count,
                     overhangingBlades=overhang, heroLeafTarget=target.tolist(),
                     sandProfile=sand_profile, grassProfile=leaf_profile,
