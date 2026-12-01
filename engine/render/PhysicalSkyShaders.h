@@ -198,17 +198,21 @@ inline const char* body=R"(
     // world.zw: UV offset of the scene depth when an earlier temporal resolve already unjittered the colour.
     vec2 uv=UV(s);vec4 center=COLOR(uv);float z=DEPTH(UV(s+world.zw));
     vec4 nh=invVP*vec4(s*2.0-1.0,1.0-px.w,1.0);
-    vec4 fh=invVP*vec4(s*2.0-1.0,min(z,.99999)*px.w+1.0-px.w,1.0);
+    // Only the clear depth belongs to the sky. A fixed 1e-5 threshold
+    // incorrectly erases distant geometry when the near plane is in microns.
+    bool skyPixel=z>=1.0;
+    float sampleDepth=skyPixel?.99999:z;
+    vec4 fh=invVP*vec4(s*2.0-1.0,sampleDepth*px.w+1.0-px.w,1.0);
     vec3 origin=nh.xyz/nh.w,endpoint=fh.xyz/fh.w;
     vec3 direction=normalize(endpoint-origin);
-    float reach=z<.99999?length(endpoint-origin)*world.x:50000.0;
+    float reach=skyPixel?50000.0:length(endpoint-origin)*world.x;
     vec3 o=origin*world.x-vec3(0,world.y,0);
     vec3 sd=sun.xyz;
     vec3 solar=sunColor.rgb*skySunTransmission(max(o.y,layer.x),sd,air);
     float sampleOffset=.2+.6*skyHash(vec3(floor(s/px.xy),0));
     vec3 lunar=skyLunar(moon,moonLight,air,max(o.y,layer.x));
     vec3 background=center.rgb;
-    if(z>=.99999){
+    if(skyPixel){
         vec4 nh2=invVP*vec4((s+vec2(px.x,0.0))*2.0-1.0,1.0-px.w,1.0);
         vec4 fh2=invVP*vec4((s+vec2(px.x,0.0))*2.0-1.0,.99999*px.w+1.0-px.w,1.0);
         vec3 neighbour=normalize(fh2.xyz/fh2.w-nh2.xyz/nh2.w);
