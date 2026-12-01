@@ -456,17 +456,17 @@ static void testSurfaceRayProgram(){
     const std::string pointHelpers=prisma::kMacroReceiverHelpers;
     assert(pointHelpers.find("vec4 terms=abs(a*clip.x)+abs(b*clip.y)+abs(c*clip.z)+abs(d)")!=std::string::npos&&
            pointHelpers.find("2.0*(now.w+old.w)+max(cl.w,ch.w)+max(ol.w,oh.w)")!=std::string::npos);
-    assert(!receiverBody.empty()&&receiverBody.find("graphRayHistory?(receiver.w==3.0")!=std::string::npos&&
+    assert(!receiverBody.empty()&&receiverBody.find("jitteredFrame?(graphPointHistory&&nativeGraphSample&&receiver.w==4.0")!=std::string::npos&&
            receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,depth)")!=std::string::npos&&
            receiverBody.find("graphGridHistory?floor(sampleS/inputPx.xy)+prev.xy")!=std::string::npos&&
            receiverBody.find("macroReceiverPointAgrees(")!=std::string::npos&&
            receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,expected)")!=std::string::npos&&
            receiverBody.find("graphPointHistory?floor(pixel+vec2(0.5))")!=std::string::npos&&
            receiverBody.find("graphPointHistory?prev.xy/prev.w*0.5+0.5")!=std::string::npos&&
-           receiverBody.find("(!graphPointHistory||!jitteredFrame||nativeGraphSample)")!=std::string::npos&&
-           receiverBody.find("receiver.w==4.0&&graphPointHistory&&nativeGraphSample")!=std::string::npos&&
-           receiverBody.find("FETCH0(floor(uv/inputPx.xy))")!=std::string::npos&&
-           receiverBody.find("FETCH1(floor(TUV(q)/px.xy))")!=std::string::npos&&
+           receiverBody.find("macroReceiverNativeJitterPhase(jitter.zw,px.xy)")!=std::string::npos&&
+           receiverBody.find("nativeGraphPixel.x==stableGraphPixel.x")!=std::string::npos&&
+           receiverBody.find("FETCH0(macroReceiverStoragePixel(nativeGraphPixel")!=std::string::npos&&
+           receiverBody.find("FETCH1(macroReceiverStoragePixel(base")!=std::string::npos&&
            prisma::macroReceiverStoreBody().find("receiver.w!=4.0||nativeGraphSample")!=std::string::npos&&
            receiverBody.find("graphPointHistory?0.25:0.98")!=std::string::npos&&
            receiverBody.find("if(graphRayHistory&&(x!=0||y!=0))continue;")!=std::string::npos);

@@ -345,6 +345,21 @@ static void testTemporalReceivers(){
     assert(buildReceiverMotionMappings(jitterGraph,graphPrior,mat4::identity(),rows,&jitterContext,
         &graphRows,&points)==1&&graphRows==0);
     assert(!surfaceRayHistoryPointProjection(jold,proof,jitterPrior[0].world,graph[0].world,pm,pi,pointLimit));
+    // Entire prior/current frame identity, not merely one mapped source.
+    assert(nativeGraphJitterFrameMatches(jitterGraph,jnow.projection,128,64,jnow.jitterUv));
+    assert(!nativeGraphJitterFrameMatches(jitterGraph,jnow.projection,128,64,jold.jitterUv));
+    assert(!nativeGraphJitterFrameMatches(jitterGraph,jnow.projection,64,64,jnow.jitterUv));
+    assert(!nativeGraphJitterFrameMatches(jitterGraph,mat4::identity(),128,64,jnow.jitterUv));
+    assert(!nativeGraphJitterFrameMatches(graph,jnow.projection,128,64,jnow.jitterUv));
+    auto inconsistent=jitterGraph;
+    inconsistent[1]=inconsistent[0];inconsistent[1].owner=2;inconsistent[1].key.entity=10001;
+    inconsistent[1].graphHistory.jitterUv=jold.jitterUv;
+    inconsistent[1].graphHistory.projection=jold.projection;
+    assert(!nativeGraphJitterFrameMatches(inconsistent,jnow.projection,128,64,jnow.jitterUv));
+    for(unsigned i=0;i<128;++i)for(float phase:{-.498f,-.2f,0.f,.2f,.498f}){
+        const float u=std::clamp((float(i)+.5f+phase)/128.f,.5f/128.f,127.5f/128.f);
+        assert(unsigned(std::floor(u*128.f))==i);
+    }
     auto selected=now;selected[0].historyEligible=false;
     auto selectedPrior=prior;selectedPrior[0].historyEligible=false;
     assert(validTemporalReceiverTable(selected));

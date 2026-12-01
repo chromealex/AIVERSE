@@ -67,6 +67,15 @@ PF_FN bool macroReceiverValid(vec4 r,float depth){
         (r.w==1.0||r.w==2.0||r.w==3.0||r.w==4.0)&&r.y>=0.0&&r.y<=65535.0&&
         r.z>=0.0&&r.z<=65535.0&&floor(r.y)==r.y&&floor(r.z)==r.z&&r.y+r.z>0.0;
 }
+PF_FN bool macroReceiverNativeJitterPhase(vec2 phase,vec2 texel){
+    return (abs(phase.x)+abs(phase.y)>0.0)&&
+        abs(phase.x)<0.499*texel.x&&abs(phase.y)<0.499*texel.y;
+}
+// Preserve the integer raster index through a Y flip instead of
+// dividing a flipped floating UV by a rounded reciprocal extent.
+PF_FN vec2 macroReceiverStoragePixel(vec2 pixel,vec2 texel,float flipY){
+    return vec2(pixel.x,flipY>0.5?floor(1.0/texel.y+0.5)-1.0-pixel.y:pixel.y);
+}
 PF_FN bool macroReceiverSame(vec4 a,vec4 b){
     return a.y==b.y&&a.z==b.z&&a.w==b.w;
 }
@@ -109,10 +118,12 @@ inline const char* kMacroReceiverCurrent=R"(
     // At 1:1 extent with strictly sub-half-pixel jitter the stable output
     // slot and native raster slot are the same index, not the same ray.
     bool nativeGraphSample=false;
+    vec2 stableGraphPixel=floor(s/px.xy);
+    vec2 nativeGraphPixel=floor(sampleS/inputPx.xy);
     if(px.w>0.5&&inputPx.w<0.5&&px.x==inputPx.x&&px.y==inputPx.y&&
-       abs(jitter.x)<0.499*inputPx.x&&abs(jitter.y)<0.499*inputPx.y&&
-       abs(jitter.x)+abs(jitter.y)>0.0){
-        vec2 graphCentre=(floor(s/inputPx.xy)+vec2(0.5))*inputPx.xy;
+       nativeGraphPixel.x==stableGraphPixel.x&&nativeGraphPixel.y==stableGraphPixel.y&&
+       macroReceiverNativeJitterPhase(jitter.xy,inputPx.xy)){
+        vec2 graphCentre=(nativeGraphPixel+vec2(0.5))*inputPx.xy;
         vec4 graphReceiver=TEX5(TUV(graphCentre));
         float graphDepth=TEX3(TUV(graphCentre)).r;
         if(graphReceiver.w==4.0&&macroReceiverValid(graphReceiver,graphDepth)){
@@ -170,7 +181,7 @@ inline std::string macroReceiverResolveBody(){
     std::string body=kTemporalResolve;
     if(!replaceMacroReceiverAnchor(body,"    float depth=TEX3(uv).r;",
             std::string("    float depth=TEX3(uv).r;\n")+kMacroReceiverCurrent+
-            "\n    if(nativeGraphSample)current=prismaHistoryCompress(FETCH0(floor(uv/inputPx.xy)).rgb);\n"))return {};
+            "\n    if(nativeGraphSample&&receiverValid)current=prismaHistoryCompress(FETCH0(macroReceiverStoragePixel(nativeGraphPixel,inputPx.xy,px.z)).rgb);\n"))return {};
     const std::string begin="    if(p0.y>0.5 && depth<0.99999) {";
     const std::string end="                vec2 pixel=previousUv/px.xy-vec2(0.5);";
     const auto at=body.find(begin),last=body.find(end);
@@ -206,9 +217,10 @@ inline std::string macroReceiverResolveBody(){
     }
     mapping+=R"(
         if(priorOwner.x+priorOwner.y>0.0&&prev.w>0.00001&&
-           (graphRayHistory?(receiver.w==3.0||(receiver.w==4.0&&graphPointHistory&&nativeGraphSample)):
-                (receiver.w!=3.0&&receiver.w!=4.0))&&
-           (!graphPointHistory||!jitteredFrame||nativeGraphSample)) {
+           (graphRayHistory?
+              (jitteredFrame?(graphPointHistory&&nativeGraphSample&&receiver.w==4.0&&
+                  macroReceiverNativeJitterPhase(jitter.zw,px.xy)):receiver.w==3.0):
+              (receiver.w==1.0||receiver.w==2.0))) {
             bool graphGridHistory=graphRayHistory&&!graphPointHistory;
             float expected=graphGridHistory?depth:(p0.x>0.5?prev.z/prev.w:prev.z/prev.w*0.5+0.5);
             // Independent per-receiver motion; camera and rigid object
@@ -228,7 +240,7 @@ inline std::string macroReceiverResolveBody(){
         "                for(int y=0;y<2;++y)for(int x=0;x<2;++x) {\n                    if(graphRayHistory&&(x!=0||y!=0))continue;"))return {};
     // Route 4 must not interpolate the prior canonical HDR texture.
     if(!replaceMacroReceiverAnchor(body,"                    vec4 previous=TEX1(TUV(q));",
-        "                    vec4 previous=nativeGraphSample?FETCH1(floor(TUV(q)/px.xy)):TEX1(TUV(q));"))return {};
+        "                    vec4 previous=nativeGraphSample?FETCH1(macroReceiverStoragePixel(base,px.xy,px.z)):TEX1(TUV(q));"))return {};
     const auto first=body.find("                    float err=abs(previous.a-expected);");
     const auto after=body.find("                    float wx=x==0?1.0-fraction.x:fraction.x;");
     if(first==std::string::npos||after==std::string::npos||after<=first)return {};

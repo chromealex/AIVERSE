@@ -50,6 +50,24 @@ inline bool validTemporalReceiverTable(std::span<const TemporalReceiverSource> s
     }
     return true;
 }
+// Both the current frame and the last successful metadata store must
+// have one coherent canonical phase, projection and native extent. A
+// frame containing contradictory graph certificates cannot authorize
+// route 4, even if an individual receiver would otherwise match.
+inline bool nativeGraphJitterFrameMatches(std::span<const TemporalReceiverSource> sources,
+        const mat4& projection,uint32_t width,uint32_t height,float2 phase)noexcept{
+    if(!validSurfaceRayNativeJitter(phase,width,height))return false;
+    bool found=false;
+    for(const auto& source:sources){
+        const auto& proof=source.graphHistory;
+        if(!proof.generation)continue;
+        if(!source.graphCurrentOnly||!validSurfaceRayHistoryProof(proof)||
+           proof.width!=width||proof.height!=height||!sameTemporalTransform(proof.projection,projection)||
+           !surfaceRayHistoryGridMatches(proof,true,phase))return false;
+        found=true;
+    }
+    return found;
+}
 inline const TemporalReceiverSource* temporalReceiverByOwner(
         std::span<const TemporalReceiverSource> sources,uint32_t owner) noexcept {
     if(!owner)return nullptr;

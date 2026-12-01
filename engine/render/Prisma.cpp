@@ -3482,24 +3482,16 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             bool receiverMode=receiverWanted&&prepareMacroReceiverHistory(history,w,h);
             const bool pointOptIn=prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY");
             const bool unresolvedJitter=f.resolvedJitter.x==0.f&&f.resolvedJitter.y==0.f;
-            bool nativeJitterNow=false;
-            if(receiverMode&&pointOptIn&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY")&&
-               history.jitterActive&&unresolvedJitter&&
-               macro::validSurfaceRayNativeJitter(history.currentJitterUv,uint32_t(w),uint32_t(h))){
-                bool found=false,consistent=true;
-                for(const auto& source:f.macroReceivers.sources){
-                    const auto& proof=source.graphHistory;
-                    if(!proof.generation)continue;
-                    found=true;
-                    consistent=consistent&&macro::surfaceRayHistoryGridMatches(proof,true,history.currentJitterUv)&&
-                        macro::sameTemporalTransform(proof.projection,f.viewProj);
-                }
-                nativeJitterNow=found&&consistent;
-            }
+            const bool nativeJitterNow=receiverMode&&stats_.macroReceiverReplayEncoded&&
+                !stats_.macroReceiverMrtEncoded&&pointOptIn&&
+                prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY")&&history.jitterActive&&unresolvedJitter&&
+                macro::nativeGraphJitterFrameMatches(f.macroReceivers.sources,f.viewProj,uint32_t(w),uint32_t(h),
+                    history.currentJitterUv);
             macro::ReceiverMotionMappings mappings{};
             uint32_t mappedSources=0,mappedGraphs=0,mappedGraphPoints=0;
             const bool nativeJitterPair=nativeJitterNow&&history.receiverNativeJitterGrid&&
-                macro::validSurfaceRayNativeJitter(history.previousJitterUv,uint32_t(w),uint32_t(h));
+                macro::nativeGraphJitterFrameMatches(history.receiverSources,motionView.previousViewProj,
+                    uint32_t(w),uint32_t(h),history.previousJitterUv);
             if(receiverMode&&history.valid&&previousValid&&history.receiverValid){
                 // Exact graph grid mapping remains unjittered. Point
                 // matching can cross two proven native jitter phases only.
