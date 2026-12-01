@@ -22,6 +22,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c2b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c3a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c3b.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c4a.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -38,6 +39,7 @@
     "engine/render/GeometryClipmapHeightCache.h",
     "engine/render/GeometryClipmapHeightRhi.h",
     "engine/render/GeometryClipmapMacroCombinedReliefShaders.h",
+    "engine/render/GeometryClipmapMacroCompositeShaders.h",
     "engine/render/GeometryClipmapMacroGrainShaders.h",
     "engine/render/GeometryClipmapMacroReliefShaders.h",
     "engine/render/GeometryClipmapMacroReplay.h",
@@ -51,6 +53,7 @@
     "engine/render/GeometryClipmapVirtualShaders.h",
     "engine/render/MacroCombinedReliefRay.h",
     "engine/render/MacroSelectedCommands.h",
+    "engine/render/MacroTileReplay.h",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
@@ -95,22 +98,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6c3b: optional combined mixed/detiled/scaled continuous height route wired into four native/replay phases. Certified monotone near charts only; nonmonotone/VT height contrast, composite and displaced residual pending.",
+      "note": "Stage 6c4a: pinned latest MACRO dependency 4fa5bd81 merged (two parents); automatic scratch FP32/explicit FP16 custom terrain replay and checked native encoding integrated. Canonical anchored height+grain composite on qualified flat neutral single near charts; mixed/detiled/scale use existing continuous fallback.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "One combined field using canonical terrain taps and height blend, outward-rounded periodic RG16 derivative certificate and bounded unique-root bracket. Existing U6/texture/material/projection/fence; no averaged depth, new geometry, resource owner or draw-time upload.",
+      "note": "One canonical MACRO scratch owner, scheduler, selected-command ledger, continuous and anchored grain kernels. Exact frame-local texture/material/U6/projection/fence/sample-format provenance. Stable world grain lattice separate from periodic height chart; no new mesh, texture or solver fork.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "Asset-time slope certificate, optional normalized height sampling certification and U6 combined-field parameters authored. Standalone exact C++ oracle compiled/executed; repository build NOT RUN.",
+      "note": "Existing macro tile hook supports declared sample format; actual replay context checks actual sample pair. Composite slot preserves 112-byte ABI and reconstructs substrate. Source authored; repository compile NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Both skills updated with combined relief, proof scope and unsupported cases. Catalog check NOT RUN.",
+      "note": "TerraWeave skill documents terrain-only composite and integration; imported MACRO skill retained. Catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -140,12 +143,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Existing 4 MiB optional array and 64 pipeline keys unchanged. At most 18 bisections on certified monotone rays, shared demand budget. Native GPU cost NOT measured.",
+      "note": "Existing 4 MiB optional array unchanged; canonical 64-cell grain envelope; composite 4x4 demand under shared scratch/feather budget. 96 distinct grain phase/format cache keys; real GPU cost NOT measured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "32 Metal/Vulkan-targeted shader source variants checked. Actual native shader compilation, raster/visual and platform acceptance NOT RUN.",
+      "note": "Metal/Vulkan source compatibility with new FP32 scratch and checked commands authored. Native compilation, shader compilation, raster/visual and platform acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -165,22 +168,22 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Independent JS: 32 shader source variants, 32000 field pairs, 4000 detile seam cases, 10000 rays PASS. Exact standalone C++20 oracle 100000 cases PASS. Native repository regression sources extended; CTest/hardware NOT RUN.",
+      "note": "Git ancestry confirmed; 24 exact canonical literal splice checks, 128 phase/format combinations (96 unique keys), 252 independent rebase cases PASS. Native regression source extended for composite ABI, 32 source variants, checked RHI and format lease; C++/CTest/hardware NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6c3b handoff recorded on isolated joint branch; main and source branches unchanged.",
+      "note": "Stage 6c4a handoff recorded on integration branch; pinned source and destination ancestors retained, source agent branch and main untouched.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Combined field ABI, canonical taps/height blend, strict monotonicity scope, VT/certification fallback and remaining stages documented.",
+      "note": "Pinned dependency merge, shared scratch compatibility, canonical composite union, ABI, conservative fallback and remaining stages documented.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Not ready: nonmonotone/VT continuity, composite/residual, default importer/scratch host, receiver parity and native acceptance pending.",
+      "note": "Not ready: displaced-base residual, steeper/mixed composite, nonmonotone/VT continuity, automatic terrain asset importer, full receiver parity and native acceptance pending.",
       "evidence": []
     }
   },
