@@ -528,6 +528,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // replay still retain their previous conservative admission.
     const bool macroSubsurfaceCompatible=!subsurface||
         effectiveSubsurface(*it.mat).mode==SubsurfaceMode::Thin;
+    // Ordinary forward GI + MACRO have disjoint bindings only when the
+    // renderer can borrow U7 and tex14 for the atlas. VT, graphs, probes,
+    // tile replay and external material capture keep their existing routes.
+    const bool macroGiCompatible=!dynamicGi||
+        (!reflectionProbesBound()&&dev_->maxFragmentTextureSlots()>=15&&!tileReplay);
     // Initial fused colour route: existing UVs and PBR lighting. It does NOT
     // change source geometry, point coverage or depth. U6 is free only in
     // these permutations; all other paths retain their original material.
@@ -535,7 +540,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         geometryMainView_&&!auxiliaryModelPass_&&!drawCallDebug_&&studioDebugMode_==0&&
         normalMap&&!mask&&!blend&&!lodFade&&!gpuInstances&&!it.paletteMaterials&&
         !skinned&&!baked&&!morph&&!it.vertexOverride.valid()&&
-        !candidateGraph&&!availableVirtual&&!dynamicGi&&!environment&&!materialCapture&&macroSubsurfaceCompatible&&
+        !candidateGraph&&!availableVirtual&&macroGiCompatible&&!environment&&!materialCapture&&macroSubsurfaceCompatible&&
         it.mat->shading==ShadingModel::Pbr&&it.mat->alpha==AlphaMode::Opaque&&!it.mat->transparent&&
         resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid();
     // Initial real point-hit route is one analytical sample per covered
@@ -583,7 +588,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     }
     const int virtualAtlasSlot=sampling.atlasSlot,virtualTableSlot=sampling.tableSlot;
     const bool vtTrilinear=vtSampling&&vtBinding.indexedMipTable;
-    const int graphTextureSlot=sampling.graphSlot,dynamicGiTextureSlot=sampling.dynamicGiSlot;
+    const bool macroGi=dynamicGi&&macroAppearance!=0;
+    const int graphTextureSlot=sampling.graphSlot,dynamicGiTextureSlot=macroGi?14:sampling.dynamicGiSlot;
     if(dynamicGi&&dynamicGiTextureSlot>=dev_->maxFragmentTextureSlots()) {
         modelError_="dynamic GI exceeds base PBR fragment texture budget";
         return {};
@@ -670,8 +676,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             defs += "#define DYNAMIC_GI 1\n";
             defs += "#define DYNAMIC_GI_TEXTURE tex"+std::to_string(dynamicGiTextureSlot)+"\n";
             defs += "#define DYNAMIC_GI_SLOT "+std::to_string(dynamicGiTextureSlot)+"\n";
-            defs += "#define DYNAMIC_GI_BUFFER "+std::to_string(vtSampling?8:7)+"\n";
-            defs += std::string("#define DYNAMIC_GI_UNIFORM U")+(vtSampling?"7":"6")+"\n";
+            defs += "#define DYNAMIC_GI_BUFFER "+std::to_string((vtSampling||macroGi)?8:7)+"\n";
+            defs += std::string("#define DYNAMIC_GI_UNIFORM U")+((vtSampling||macroGi)?"7":"6")+"\n";
         }
         if (lightmap || probes) defs += "#define AIVERSE_GIQ " + std::to_string(bakedQuality_ == BakedQuality::Low ? 1 : 2) + "\n";
         defs += "#define AIVERSE_Q " + std::to_string(int(matQuality_)) + "\n";
@@ -679,7 +685,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         std::string fs = defs + (probeSlot >= 0 ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +
             (shadow ? shaders::kModelShadowFS : shaders::kModelFS);
         std::string msl = defs + (shadow ? shaders::kModelShadowMSL : shaders::kModelMSL);
-        if(dynamicGi && vtSampling) {
+        if(dynamicGi && (vtSampling||macroGi)) {
             // Resolve names before the Vulkan source binding translator sees them.
             auto rename=[](std::string& text,const std::string& from,const std::string& to) {
                 size_t at=0;while((at=text.find(from,at))!=std::string::npos) {
@@ -852,7 +858,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
         sd.linearTarget = gbufferMrt||tileReplay;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
         // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
-        sd.uniformSlots = dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment||macroAppearance) ? 7 : (shadow ? 5 : 6);
+        sd.uniformSlots = dynamicGi ? ((vtSampling||macroGi) ? 8 : 7) : (vtSampling||environment||macroAppearance) ? 7 : (shadow ? 5 : 6);
         if(tileReplay)sd.uniformSlots=8;
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :
             (graph && !graph->textures.empty() ?
@@ -2646,8 +2652,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     const int atlasSlot=sampling.atlasSlot,tableSlot=sampling.tableSlot;
     if(dynamicGi) {
-        dev_->setUniforms(drawVt?7:6,dynamicGiUniforms_.data(),dynamicGiUniforms_.size()*sizeof(float));
-        dev_->setTexture(sampling.dynamicGiSlot,dynamicGiAtlas_);
+        // Match the exact active shader permutation, including fallback.
+        // Never overwrite the MACRO U6/tex13 binding on a native hit route.
+        const bool macroGi=macroApplied!=0;
+        dev_->setUniforms((drawVt||macroGi)?7:6,dynamicGiUniforms_.data(),dynamicGiUniforms_.size()*sizeof(float));
+        dev_->setTexture(macroGi?14:sampling.dynamicGiSlot,dynamicGiAtlas_);
     }
     const auto afterPipeBind = tracePreparation ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     // Upload the whole instance block declared by this backend's shader variant.
