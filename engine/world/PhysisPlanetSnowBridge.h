@@ -85,7 +85,9 @@ inline bool resolve(const game::Surface& s,const PlanetSnowKey& key,int& body,in
     const auto& b=s.bodies[size_t(body)];
     if((b.kind!=game::BodyKind::Planet&&b.kind!=game::BodyKind::Moon)||
        b.radius<=Fixed{}||b.radius>Fixed::fromInt(1500)||b.faceSize<=0||
-       b.faceSize>s.W||s.cubeOf(body).faceSize()!=b.faceSize||
+       b.faceSize>s.W||b.faceSize>s.H/6||b.rowBase<0||
+       int64_t(b.rowBase)+int64_t(b.faceSize)*6>s.H||
+       s.cubeOf(body).faceSize()!=b.faceSize||
        !s.cubeOf(body).validCell(key.face,key.x,key.y))return false;
     const uint64_t side=uint64_t(b.faceSize)+1,cornerCount=6*side*side;
     if(b.cornerBase>s.corners.size()||cornerCount>s.corners.size()-b.cornerBase)return false;
