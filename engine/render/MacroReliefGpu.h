@@ -101,7 +101,7 @@ inline bool packHeightReliefGpu(const MaterialProfile& p,float3 towardCamera,
     if(!packAppearanceGpu(p,0,q.appearance)){
         q.appearance.metric[0]=p.tileMetresU;q.appearance.metric[1]=p.tileMetresV;
         q.appearance.keys[2]=p.maxDetail;
-        q.appearance.keys[0]=appearanceSeed(p.grain.seed,0);
+        if(p.fineRelief.amplitudeMetres>0.f)q.appearance.keys[0]=appearanceSeed(p.grain.seed,0);
     }
     q.grain[0]=p.mode==MaterialMode::NormalHeight?0.f:1.f; // signed RG16 vs authored red UNORM8
     q.grain[3]=p.maxDisplacementMetres;
