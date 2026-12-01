@@ -121,11 +121,23 @@ public:
         if(!appearance.isNull()) {
             if(!appearance.isObject()) return fail("appearance must be object");
             for(const auto& p:appearance.members())
-                if(p.first!="radius" && p.first!="color" && p.first!="additive")
+                if(p.first!="radius" && p.first!="color" && p.first!="additive" &&
+                   p.first!="shape" && p.first!="crystalThicknessRatio" && p.first!="crystalNormal")
                     return fail("unknown appearance field "+p.first);
             if(!floatField(appearance,"radius",next.appearance.radius) ||
-               !vec3Field(appearance,"color",next.appearance.color))
+               !vec3Field(appearance,"color",next.appearance.color) ||
+               !floatField(appearance,"crystalThicknessRatio",next.appearance.crystalThicknessRatio) ||
+               !vec3Field(appearance,"crystalNormal",next.appearance.crystalNormal))
                 return fail("invalid GPU appearance");
+            if(appearance.has("shape")){
+                using Shape=SpectraFxGpuBillboardRenderer::Shape;
+                if(!appearance["shape"].isString())return fail("appearance.shape must be a string");
+                const auto shape=appearance["shape"].str();
+                if(shape=="billboard")next.appearance.shape=Shape::Billboard;
+                else if(shape=="hexCrystal")next.appearance.shape=Shape::HexCrystal;
+                else if(shape=="snowflake")next.appearance.shape=Shape::Snowflake;
+                else return fail("appearance.shape must be billboard, hexCrystal or snowflake");
+            }
             if(appearance.has("additive")) {
                 if(appearance["additive"].type()!=Json::Type::Bool)
                     return fail("additive must be boolean");
@@ -190,8 +202,7 @@ public:
         // Perform the same bounds as the backend's public runtime contract.
         SpectraFxGpuSpawnScheduler validation;
         if(!validation.configure(next.spawning) ||
-           !std::isfinite(next.appearance.radius) ||
-           next.appearance.radius<=0 || next.appearance.radius>1000 ||
+           !SpectraFxGpuBillboardRenderer::validAppearance(next.appearance) ||
            !std::isfinite(next.environment.damping) ||
            next.environment.damping<0 || next.environment.damping>1 ||
            !std::isfinite(next.environment.groundHeight) ||
