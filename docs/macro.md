@@ -1738,3 +1738,9 @@ of scene shadow maps (including the receiveShadow toggle); it acts only
 on the directional sun in the native MACRO PBR permutation. Gallery adds
 12 microshadow PNGs and microshadow.csv to the existing 64 rendered PNGs
 and 20 authored source-map PNGs; total 76 rendered, 20 sources.
+
+### Stage 19B4 — bounded cell-contained packed faceted grains
+
+Stage 19B4 adds opt-in grain.layoutVersion=4: size-biased radius sampling t*(2-t), same deterministic orientation and facet clipping, and center sampling inside the exact rotated ellipse's per-axis projected extent. For maxDiameter<=cellMetres, footprints are confined to canonical cells, with no projected overlap. One site per cell; density holes, aspect and height remain authored. CPU primary and micro-shadow rays share material grain geometry; GLSL/MSL use identical radius and packed-jitter helpers before substrate anchors. No new mesh, persistent sites, buffer bytes, extra candidates, or true global close-packing claim. Native tests and 12 Full-HD layout4 comparisons authored; source build, GPU acceptance and visual quality NOT RUN.
+
+Layout 4 is independent of MACRO1/2/3 zoom tiers. The packed layout rejects maximum diameters greater than the canonical cell size. Layouts 1–3 preserve their previous site/radius equations and defaults; packing does not rebake the substrate. `layout4.csv` compares the same cameras against layout3, preserving depth and coverage guards and all earlier gallery evidence. This increases the expected sum of unclipped ellipse footprint areas for nonconstant diameter ranges; it does not certify realized visual fill, eliminate holes or implement blue-noise/hexagonal/physical settling.

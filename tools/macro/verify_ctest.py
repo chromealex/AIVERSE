@@ -38,6 +38,7 @@ MATERIAL_MARKERS = {
     "zoom_sweep": (r"^\[macro-materials\] PASS automatic zoom sweep 31 matched poses and exact retreat$", 1),
     "varied_layout": (r"^\[macro-materials\] PASS varied grain layout native, repeat, local and STRATA parity$",1),
     "faceted_layout": (r"^\[macro-materials\] PASS faceted grain layout native, repeat, local and STRATA parity$",1),
+    "packed_layout": (r"^\[macro-materials\] PASS packed grain layout native, repeat, local and STRATA parity$",1),
     "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},
     "combined_macro2": (r"^\[macro-materials\] PASS combined Macro2 local changed=", 2),
@@ -55,9 +56,9 @@ GALLERY_MARKERS = {
     "microshadow_summary": (r"^\[macro-gallery\] PASS microshadow 12 matched full-HD views$",1),
     **{f"microshadow_{material}_{pose}": (rf"^\[macro-gallery\] PASS microshadow {material} {pose} extent=1920x1080 hdrChanged=\d+ darkened=\d+ depthEqual=1$",1)
        for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")},
-    **{f"layout{version}_summary": (rf"^\[macro-gallery\] PASS layout{version} 12 matched full-HD views$",1) for version in (2,3)},
+    **{f"layout{version}_summary": (rf"^\[macro-gallery\] PASS layout{version} 12 matched full-HD views$",1) for version in (2,3,4)},
     **{f"layout{version}_{material}_{pose}": (rf"^\[macro-gallery\] PASS layout{version} {material} {pose} extent=1920x1080 hdrChanged=\d+ depthChanged=\d+ nearer=\d+ backUlps=\d+$",1)
-       for version in (2,3) for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")},
+       for version in (2,3,4) for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")},
     **{f"{material}_{pose}": (rf"^\[macro-gallery\] PASS {material} {pose} extent=1920x1080 tier={tier} covered=\d+ changed=\d+ nearer=\d+ backUlps=\d+$",1)
        for material,tier in (("sand",3),("stone",2),("concrete",3),("rust",3),("wood",2))
        for pose in ("overview","oblique","extreme","grazing")},
@@ -75,8 +76,8 @@ def gallery_metrics_valid(output):
             return False
         if (pose == "grazing" and nearer != 0) or (pose != "grazing" and (nearer <= 32 or changed <= 32)):
             return False
-    variants = re.findall(r"^\[macro-gallery\] PASS layout[23] \w+ (\w+) extent=1920x1080 hdrChanged=(\d+) depthChanged=(\d+) nearer=(\d+) backUlps=(\d+)$",output,re.MULTILINE)
-    if len(variants)!=24:
+    variants = re.findall(r"^\[macro-gallery\] PASS layout[234] \w+ (\w+) extent=1920x1080 hdrChanged=(\d+) depthChanged=(\d+) nearer=(\d+) backUlps=(\d+)$",output,re.MULTILINE)
+    if len(variants)!=36:
         return False
     for pose, hdr, depth, nearer, backward in variants:
         hdr, depth, nearer, backward = map(int,(hdr,depth,nearer,backward))

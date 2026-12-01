@@ -98,7 +98,7 @@ const fields:Array<Omit<MaterialField,'value'|'editable'>>=[
  {key:'aiverseMacro.grain.maxDiameter',label:'Maximum diameter (m)',type:'number',min:1e-12,max:2000,step:0.00001},
  {key:'aiverseMacro.grain.maxHeight',label:'Maximum grain height (m)',type:'number',min:0,max:2000,step:0.00001},
  {key:'aiverseMacro.grain.minAspect',label:'Minimum grain aspect',type:'number',min:1e-12,max:1,step:0.01},
- {key:'aiverseMacro.grain.layoutVersion',label:'Grain layout (1 legacy / 2 varied / 3 faceted)',type:'number',min:1,max:3,step:1,integer:true,description:'1: original material. 2: irregular ellipsoids. 3: irregular grains with rounded cut facets.'},
+ {key:'aiverseMacro.grain.layoutVersion',label:'Grain layout (1 legacy / 2 varied / 3 faceted / 4 packed)',type:'number',min:1,max:4,step:1,integer:true,description:'1: original material. 2: irregular ellipsoids. 3: rounded cut facets. 4: size-biased cell-contained faceted grains; max diameter must not exceed cell size.'},
  {key:'aiverseMacro.grain.microShadowStrength',label:'Grain micro-shadow strength',type:'number',min:0,max:1,step:0.01,description:'Short-range analytical visibility of direct sunlight. 0 retains the original material; no baked AO or depth changes.'},
  {key:'aiverseMacro.appearance.strength',label:'Procedural color strength',type:'number',min:0,max:1,step:0.01},
  {key:'aiverseMacro.appearance.chroma',label:'Color variation',type:'number',min:0,max:1,step:0.01},

@@ -566,6 +566,19 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(changedHdr(standalone2,standalone3)>32&&standalone2.depth!=standalone3.depth,
         "faceted standalone changes actual grain hits");
     compareLocal(standalone3,run(facetedStandalone,true,4,"layout3_standalone_local"),"layout3 standalone local",true);
+    auto packed=faceted;packed[0].macro.grain.layoutVersion=4;
+    require(macro::residentHeightReliefTexture(dev,*model,packed[0])==macro::residentHeightReliefTexture(dev,*model,faceted[0]),
+        "packed layout reuses same resident height");
+    const auto packedNative=run(packed,false,0,"layout4_native");
+    require(changedHdr(facetedNative,packedNative)>32&&facetedNative.depth!=packedNative.depth,
+        "packed layout changes actual colour and depth");
+    compareLocal(packedNative,run(packed,true,4,"layout4_local"),"layout4 local",true);
+    equalCapture(packedNative,run(packed,false,0,"layout4_repeat"),"packed layout stationary deterministic");
+    auto packedStandalone=packed;packedStandalone[0].macroDerivedHeightTex=-1;
+    const auto standalone4=run(packedStandalone,false,0,"layout4_standalone");
+    require(changedHdr(standalone3,standalone4)>32&&standalone3.depth!=standalone4.depth,
+        "packed standalone changes actual grain hits");
+    compareLocal(standalone4,run(packedStandalone,true,4,"layout4_standalone_local"),"layout4 standalone local",true);
     // Test a raking directional light independently of shadow maps.
     const auto savedLighting=renderer.lighting;
     renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
@@ -584,6 +597,11 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     compareLocal(microNative,run(micro,true,4,"microshadow_local"),"microshadow local",true);
     compareLocal(microStandaloneNative,run(microStandalone,true,4,"microshadow_standalone_local"),
         "microshadow standalone local",true);
+    auto packedShadow=packed;packedShadow[0].macro.grain.microShadowStrength=.85f;
+    const auto packedLightReference=run(packed,false,0,"layout4_shadow_off");
+    const auto packedLight=run(packedShadow,false,0,"layout4_shadow_on");
+    compareMicroShadows(packedLightReference,packedLight);
+    compareLocal(packedLight,run(packedShadow,true,4,"layout4_shadow_local"),"packed microshadow local",true);
     // No direct sun means there must be no changed ambient, albedo, or
     // normal/geometry contribution from the micro-shadow switch.
     renderer.lighting.sunIntensity=0.f;
@@ -639,6 +657,12 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const auto facetedAliasLocal=captureView(dev,renderer,prisma,*alias,&faceted,cam,96,96,17,true,4,
             fine?"layout3_leaves_local":"layout3_parent_local",folder);
         compareLocal(facetedAlias,facetedAliasLocal,"layout3 STRATA local",true);
+        const auto packedAlias=captureView(dev,renderer,prisma,*alias,&packed,cam,96,96,17,false,0,
+            fine?"layout4_leaves":"layout4_parent",folder);
+        equalCapture(packedNative,packedAlias,"packed layout native frontier parity");
+        const auto packedAliasLocal=captureView(dev,renderer,prisma,*alias,&packed,cam,96,96,17,true,4,
+            fine?"layout4_leaves_local":"layout4_parent_local",folder);
+        compareLocal(packedAlias,packedAliasLocal,"layout4 STRATA local",true);
         renderer.lighting.sunDir=normalize(float3{.96f,0.f,.28f});
         renderer.lighting.sunIntensity=1.1f;
         const auto microAlias=captureView(dev,renderer,prisma,*alias,&micro,cam,96,96,17,false,0,
@@ -673,6 +697,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     portable.shutdown(dev);releaseModel(dev,*model);
     std::puts("[macro-materials] PASS varied grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS faceted grain layout native, repeat, local and STRATA parity");
+    std::puts("[macro-materials] PASS packed grain layout native, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity");
     std::puts("[macro-materials] PASS automatic screen tiers, authored cap, retreat and STRATA replay");
     std::puts("[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance");
@@ -774,6 +799,9 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     require(bool(layouts),"gallery varied layout report");
     std::ofstream facets(folder/"layout3.csv",std::ios::trunc);
     require(bool(facets),"gallery faceted layout report");
+    std::ofstream packing(folder/"layout4.csv",std::ios::trunc);
+    require(bool(packing),"gallery packed layout report");
+    packing<<"material,pose,width,height,hdr_changed_pixels,depth_changed_pixels,depth_nearer_pixels,depth_max_back_ulps\n";
     std::ofstream shadows(folder/"microshadow.csv",std::ios::trunc);
     require(bool(shadows),"gallery micro-shadow report");
     shadows<<"material,pose,width,height,hdr_changed_pixels,hdr_darkened_pixels,max_hdr_decrease,max_hdr_increase\n";
@@ -872,9 +900,9 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             std::printf("[macro-gallery] PASS %s %s extent=1920x1080 tier=%u covered=%zu changed=%zu nearer=%zu backUlps=%u\n",
                 spec.name,pose.name,tier,covered,changed,nearer,backUlps);
             if(spec.granular){
-                Capture layout2;
-                for(uint8_t version:{uint8_t(2),uint8_t(3)}){
-                const auto& reference=version==2?on:layout2;
+                Capture previous;
+                for(uint8_t version:{uint8_t(2),uint8_t(3),uint8_t(4)}){
+                const auto& reference=version==2?on:previous;
                 auto varied=material;varied[0].macro.grain.layoutVersion=version;
                 const auto suffix=std::string("_layout")+std::to_string(version);
                 require(macro::residentHeightReliefTexture(dev,*model,varied[0])==macro::residentHeightReliefTexture(dev,*model,material[0]),"gallery layout2 same chart");
@@ -902,12 +930,11 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                     require(nearer2>32,"gallery layout2 actual positive relief");
                     if(poseIndex==0)require(differentDepth>32&&differentHdr>32,"layout2 changes real overview grains");
                 }
-                auto& output=version==2?layouts:facets;
+                auto& output=version==2?layouts:(version==3?facets:packing);
                 output<<spec.name<<','<<pose.name<<','<<width<<','<<height<<','<<differentHdr<<','<<differentDepth<<','<<nearer2<<','<<backward2<<'\n';
                 std::printf("[macro-gallery] PASS layout%u %s %s extent=1920x1080 hdrChanged=%zu depthChanged=%zu nearer=%zu backUlps=%u\n",
                     unsigned(version),spec.name,pose.name,differentHdr,differentDepth,nearer2,backward2);
-                if(version==2)layout2=std::move(alternate);
-                else {
+                if(version==3){
                     auto shadowMaterial=varied;shadowMaterial[0].macro.grain.microShadowStrength=.85f;
                     const auto shadow=captureView(dev,renderer,prisma,*model,&shadowMaterial,camera,width,height,view,
                         false,0,(stem+"_microshadow").c_str(),folder,true,false);
@@ -923,6 +950,7 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                     std::printf("[macro-gallery] PASS microshadow %s %s extent=1920x1080 hdrChanged=%zu darkened=%zu depthEqual=1\n",
                         spec.name,pose.name,effect.changed,effect.darkened);
                 }
+                previous=std::move(alternate);
                 }
             }
             prisma.retireView(view);
@@ -933,10 +961,12 @@ void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     metrics.flush();require(bool(metrics),"complete gallery CSV");
     layouts.flush();require(bool(layouts),"complete gallery layout2 CSV");
     facets.flush();require(bool(facets),"complete gallery layout3 CSV");
+    packing.flush();require(bool(packing),"complete gallery layout4 CSV");
     shadows.flush();require(bool(shadows),"complete gallery micro-shadow CSV");
     std::puts("[macro-gallery] PASS microshadow 12 matched full-HD views");
     std::puts("[macro-gallery] PASS layout2 12 matched full-HD views");
     std::puts("[macro-gallery] PASS layout3 12 matched full-HD views");
+    std::puts("[macro-gallery] PASS layout4 12 matched full-HD views");
     std::puts("[macro-gallery] PASS five procedural materials, 20 matched full-HD views");
 }
 

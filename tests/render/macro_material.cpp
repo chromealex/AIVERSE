@@ -161,6 +161,10 @@ int main(){
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":3}})"),-1,layout));
     assert(layout.grain.layoutVersion==3);
     assert(layout.grain.microShadowStrength==0.f);
+    MaterialProfile packed;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":4}})"),-1,packed));
+    assert(packed.grain.layoutVersion==4);
+    assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":4,"maxDiameter":0.0006}})"),-1,packed));
     MaterialProfile shaded;
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":3,"microShadowStrength":0.65}})"),-1,shaded));
     assert(shaded.grain.microShadowStrength==.65f);
@@ -168,7 +172,7 @@ int main(){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"microShadowStrength":)")+bad+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,shaded)&&shaded.grain.microShadowStrength==.65f);
     }
-    for(const char* invalid:{"0","4","1.5","\"2\""}){
+    for(const char* invalid:{"0","5","1.5","\"2\""}){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":)")+invalid+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,layout)&&layout.grain.layoutVersion==3);
     }

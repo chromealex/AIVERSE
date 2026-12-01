@@ -98,7 +98,9 @@ test('MACRO is off by default and has grouped conditional fields',()=>{
  assert.equal(granular.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,1);
  assert.equal(visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':2})).find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,2);
  const faceted=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':3})).find(f=>f.key==='aiverseMacro.grain.layoutVersion');
- assert.equal(faceted.value,3);assert.equal(faceted.max,3);
+ assert.equal(faceted.value,3);assert.equal(faceted.max,4);
+ const packed=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':4})).find(f=>f.key==='aiverseMacro.grain.layoutVersion');
+ assert.equal(packed.value,4);
  assert.equal(granular.find(f=>f.key==='aiverseMacro.grain.microShadowStrength').value,0);
  const shaded=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.microShadowStrength':.65})).find(f=>f.key==='aiverseMacro.grain.microShadowStrength');
  assert.equal(shaded.value,.65);assert.equal(shaded.max,1);

@@ -38,6 +38,45 @@ static bool compileFragment(const std::string& source,int version,EProfile profi
 }
 #endif
 
+static void testPackedLayout(){
+    MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
+    p.grain.layoutVersion=4;p.grain.minAspect=.4f;
+    p.grain.minDiameter=.25f*p.grain.cellMetres;p.grain.maxDiameter=.98f*p.grain.cellMetres;
+    p.grain.maxHeight=.4f*p.grain.cellMetres;p.maxDisplacementMetres=.5f*p.grain.cellMetres;
+    assert(validMaterialProfile(p)&&analyticSurfaceEnabled(p));
+    auto legacy=p;legacy.grain.layoutVersion=3;
+    const auto seed=appearanceSeed(p.grain.seed,0);
+    double packedArea=0.,legacyArea=0.;
+    for(int v=-16;v<16;++v)for(int u=-16;u<16;++u){
+        const auto g=analyticMaterialGrain(p.grain,seed,u,v);
+        const auto r=analyticMaterialGrain(p.grain,seed,u,v);
+        const auto old=analyticMaterialGrain(legacy.grain,seed,u,v);
+        assert(g.radius==r.radius&&g.minorRadius==r.minorRadius&&
+               g.site.jitter.x==r.site.jitter.x&&g.site.jitter.y==r.site.jitter.y);
+        assert(g.radius>=old.radius-1e-6f&&g.radius<=.5f&&g.minorRadius<=g.radius);
+        const float ax=g.site.axis.x,ay=g.site.axis.y;
+        const float ex=std::sqrt(g.radius*g.radius*ax*ax+g.minorRadius*g.minorRadius*ay*ay);
+        const float ey=std::sqrt(g.radius*g.radius*ay*ay+g.minorRadius*g.minorRadius*ax*ax);
+        assert(g.site.jitter.x-ex>=-1e-6f&&g.site.jitter.x+ex<=1.f+1e-6f);
+        assert(g.site.jitter.y-ey>=-1e-6f&&g.site.jitter.y+ey<=1.f+1e-6f);
+        packedArea+=double(g.radius)*g.minorRadius;legacyArea+=double(old.radius)*old.minorRadius;
+        AnalyticSample s;s.lattice={float(u)+g.site.jitter.x,float(v)+g.site.jitter.y};s.footprintCells=.001f;
+        const auto hit=intersectAnalyticGrains(p,s);
+        assert(hit.hit&&hit.cellU==u&&hit.cellV==v&&hit.rayCells>0.f&&hit.rayCells<=.4f);
+        auto shaded=p;shaded.grain.microShadowStrength=1.f;
+        const auto lit=evaluateStandaloneMicroShadow(shaded,s,{hit.rayCells,true,u,v},{.96f,0.f,.28f});
+        assert(lit.complete&&lit.candidates<=maxMicroShadowCandidates&&lit.visibility>=0.f&&lit.visibility<=1.f);
+    }
+    assert(packedArea>legacyArea*1.1);
+    AnalyticGpuParams params;
+    assert(packAnalyticGpu(p,{0,0,1},true,true,params)&&params.appearance.keys[3]==4u);
+    Model model;Material x,y;x.macro=p;y.macro=legacy;
+    assert(!equivalentGpuMaterial(model,x,model,y)&&gpuMaterialStateHash(model,x)!=gpuMaterialStateHash(model,y));
+    p.grain.maxDiameter=1.01f*p.grain.cellMetres;
+    assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
+    std::puts("MACRO cell-contained packed grain layout CPU PASS");
+}
+
 static void testVariedLayout(){
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
     p.grain.layoutVersion=2;p.grain.minAspect=.35f;
@@ -75,7 +114,7 @@ static void testVariedLayout(){
     assert(packAnalyticGpu(legacy,{0,0,1},true,true,params)&&params.appearance.keys[3]==0u);
     Model model;Material a,b;a.macro=p;b.macro=legacy;
     assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
-    p.grain.layoutVersion=4;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
+    p.grain.layoutVersion=5;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
     // Conservative window must include cells beyond the old fixed stencil.
     GrainCandidateWindow window;
     assert(compositeGrainWindow({.98f,.3f},{.65f,0.f},window)&&window.maxU==2);
@@ -217,6 +256,7 @@ static void testMicroShadows(){
 
 int main(){
     testVariedLayout();
+    testPackedLayout();
     testFacetedLayout();
     testMicroShadows();
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x789abcdef1234567ULL;
@@ -439,6 +479,8 @@ int main(){
         assert(source->find("h=min(h,total-z);")!=std::string::npos);
         assert(source->find("bool varied=keys.w>=2u;")!=std::string::npos);
         assert(source->find("macroFacetedExit(q,d,keys.x,c,localT,gradient)")!=std::string::npos);
+        assert(source->find("macroGrainRadii(keys.x,c,keys.w,grain,shape)")!=std::string::npos);
+        assert(source->find("if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);")!=std::string::npos);
         assert(source->find("macroMicroShadowEntry")!=std::string::npos);
         assert(source->find("if(span.x*span.y>32)")!=std::string::npos);
         assert(source->find("if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;")!=std::string::npos);

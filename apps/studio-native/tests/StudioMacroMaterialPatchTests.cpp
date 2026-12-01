@@ -36,7 +36,10 @@ int main(){
     rejects(granular,R"({"grain.microShadowStrength":-0.01})");
     rejects(granular,R"({"grain.microShadowStrength":1.01})");
     rejects(granular,R"({"grain.microShadowStrength":"0.5"})");
-    rejects(granular,R"({"grain.layoutVersion":4})");
+    const auto packed=edit(granular,R"({"grain.layoutVersion":4})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(packed,profile,&error)&&profile.grain.layoutVersion==4);
+    rejects(packed,R"({"grain.maxDiameter":0.0006})");
+    rejects(granular,R"({"grain.layoutVersion":5})");
     rejects(granular,R"({"grain.layoutVersion":1.5})");
     rejects(granular,R"({"grain.layoutVersion":"2"})");
     const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");

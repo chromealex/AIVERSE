@@ -59,7 +59,7 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
         }
         if(g.has("layoutVersion")){
             const auto& layout=g["layoutVersion"];const double v=layout.toDouble();
-            if(!layout.isNumber()||(v!=1.0&&v!=2.0&&v!=3.0))return fail("MACRO grain layoutVersion must be 1, 2 or 3");
+            if(!layout.isNumber()||(v!=1.0&&v!=2.0&&v!=3.0&&v!=4.0))return fail("MACRO grain layoutVersion must be 1, 2, 3 or 4");
             p.grain.layoutVersion=uint8_t(v);
         }
         const auto field=[&](const char* name,float& dst){return !g.has(name)||readFloat(g[name],dst);};

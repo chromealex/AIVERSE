@@ -114,6 +114,29 @@ inline AnalyticGrainSite analyticGrainSite(uint32_t seed,int32_t u,int32_t v,uin
     }
     return site;
 }
+// One material geometry source for both the primary and secondary rays.
+struct AnalyticMaterialGrain {
+    AnalyticGrainSite site{};
+    float radius=0.f,minorRadius=0.f;
+};
+inline AnalyticMaterialGrain analyticMaterialGrain(const GrainProfile& p,uint32_t seed,int32_t u,int32_t v) {
+    auto site=analyticGrainSite(seed,u,v,p.layoutVersion);
+    float t=analyticRandom(seed,u,v,3);
+    if(p.layoutVersion==4)t=t*(2.f-t);
+    const float radius=.5f*(p.minDiameter+(p.maxDiameter-p.minDiameter)*t)/p.cellMetres;
+    const float minor=radius*(p.minAspect+(1.f-p.minAspect)*analyticRandom(seed,u,v,4));
+    if(p.layoutVersion==4){
+        // The entire rotated ellipse fits inside its canonical cell. Facet
+        // clipping can only remove volume; it cannot reintroduce overlap.
+        const float ax=site.axis.x,ay=site.axis.y;
+        const float rx=radius*ax,ry=radius*ay,mx=minor*ax,my=minor*ay;
+        const float ex=std::min(.5f,std::sqrt(rx*rx+my*my));
+        const float ey=std::min(.5f,std::sqrt(ry*ry+mx*mx));
+        site.jitter={ex+(1.f-2.f*ex)*analyticRandom(seed,u,v,1),
+                     ey+(1.f-2.f*ey)*analyticRandom(seed,u,v,2)};
+    }
+    return {site,radius,minor};
+}
 inline float analyticSmooth(float a,float b,float v) {
     const float t=std::clamp((v-a)/(b-a),0.f,1.f);return t*t*(3.f-2.f*t);
 }
@@ -245,7 +268,8 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
     for(int32_t u=window.minU;u<=window.maxU;++u){
         const int32_t x=iu+u,y=iv+v;
         if(p.density<1.f&&analyticRandom(seed,x,y,0)>=p.density)continue;
-        const auto site=analyticGrainSite(seed,x,y,p.grain.layoutVersion);
+        const auto geometry=analyticMaterialGrain(p.grain,seed,x,y);
+        const auto& site=geometry.site;
         const float jx=site.jitter.x,jy=site.jitter.y;
         const float cx=float(u)+jx-fu,cy=float(v)+jy-fv;
         float z=0;
@@ -255,9 +279,7 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         const float variedH=baseH*site.heightScale;
         const float h=composite?std::min(variedH,total-z):variedH;
         if(h<=1e-6f||z+h<=0)continue;
-        const float radius=.5f*(p.grain.minDiameter+
-            (p.grain.maxDiameter-p.grain.minDiameter)*analyticRandom(seed,x,y,3))/cell;
-        const float rv=radius*(p.grain.minAspect+(1.f-p.grain.minAspect)*analyticRandom(seed,x,y,4));
+        const float radius=geometry.radius,rv=geometry.minorRadius;
         if(radius<=1e-6f||rv<=1e-6f)continue;
         const float originRay=z/s.toward.z;
         if(originRay>=s.maxRayCells)continue;
@@ -272,7 +294,7 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         }
         float localT=0;
         AnalyticFacetExit clipped;
-        if(p.grain.layoutVersion==3){
+        if(p.grain.layoutVersion>=3){
             if(!intersectFacetedUnitSphere(q,d,seed,x,y,clipped))continue;
             localT=clipped.ray;
         }else{
@@ -284,7 +306,7 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(!finite(t)||t<=std::max(best.rayCells,substrateRayCells)||t>=s.maxRayCells)continue;
         if(composite&&t*s.toward.z>total*(1.f+1e-6f))continue;
         const float3 l=q+d*localT;
-        const auto gradient=p.grain.layoutVersion==3?clipped.gradient:l;
+        const auto gradient=p.grain.layoutVersion>=3?clipped.gradient:l;
         float3 n=normalize(float3{gradient.x/radius,gradient.y/rv,gradient.z/h});
         if(p.grain.layoutVersion>=2){
             const auto axis=site.axis;

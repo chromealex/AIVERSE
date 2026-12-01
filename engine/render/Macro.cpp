@@ -100,7 +100,8 @@ bool validatePatch(const Patch& p) {
         g.maxDiameter <= 2.f*g.cellMetres &&
         finite(g.maxHeight) && g.maxHeight >= 0 && g.maxHeight <= 2.f*g.cellMetres &&
         finite(g.minAspect) && g.minAspect > 0 && g.minAspect <= 1 &&
-        (g.layoutVersion>=1&&g.layoutVersion<=3)&&
+        (g.layoutVersion>=1&&g.layoutVersion<=4)&&
+        (g.layoutVersion!=4||g.maxDiameter<=g.cellMetres)&&
         finite(g.microShadowStrength)&&g.microShadowStrength>=0.f&&g.microShadowStrength<=1.f;
 }
 

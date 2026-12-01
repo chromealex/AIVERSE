@@ -627,3 +627,9 @@ Require CPU segment/containment/budget tests, native no-sun/depth/repeat/
 local/STRATA checks, 12 gallery comparisons against unshadowed layout3.
 Not full substrate shadows or global illumination. No hardware evidence
 for 19B1–3 yet; keep release_ready=false.
+
+### Stage 19B4 — bounded packed faceted grains
+
+Stage 19B4 adds opt-in grain.layoutVersion=4: size-biased radius sampling t*(2-t), same deterministic orientation and facet clipping, and center sampling inside the exact rotated ellipse's per-axis projected extent. For maxDiameter<=cellMetres, footprints are confined to canonical cells, with no projected overlap. One site per cell; density holes, aspect and height remain authored. CPU primary and micro-shadow rays share material grain geometry; GLSL/MSL use identical radius and packed-jitter helpers before substrate anchors. No new mesh, persistent sites, buffer bytes, extra candidates, or true global close-packing claim. Native tests and 12 Full-HD layout4 comparisons authored; source build, GPU acceptance and visual quality NOT RUN.
+
+Keep layout4 CPU/shader primary and secondary site identity, exact footprint containment, material validation, legacy defaults, native/STRATA/local evidence and gallery layout4 markers in sync. Do not equate this with a new MACRO zoom tier or globally optimal packing.

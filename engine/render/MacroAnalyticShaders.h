@@ -22,6 +22,17 @@ float macroRandom(uint seed,ivec2 cell,uint channel) {
            macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
     return float(h>>8u)*(1.0/16777215.0);
 }
+vec2 macroGrainRadii(uint seed,ivec2 cell,uint layout,vec4 grain,vec4 shape){
+    float t=macroRandom(seed,cell,3u);
+    if(layout==4u)t=t*(2.0-t);
+    float ru=0.5*mix(grain.y,grain.z,t)/grain.x;
+    return vec2(ru,ru*mix(shape.x,1.0,macroRandom(seed,cell,4u)));
+}
+vec2 macroPackedJitter(uint seed,ivec2 cell,vec2 radii,vec2 axis){
+    vec2 major=radii.x*axis,minor=radii.y*vec2(-axis.y,axis.x);
+    vec2 extent=min(vec2(0.5),sqrt(major*major+minor*minor));
+    return extent+(vec2(1.0)-2.0*extent)*vec2(macroRandom(seed,cell,1u),macroRandom(seed,cell,2u));
+}
 vec3 macroFacetNormal(uint plane){
     if(plane==0u)return vec3(0.8,0.0,0.6);
     if(plane==1u)return vec3(-0.8,0.0,0.6);
@@ -68,7 +79,7 @@ bool macroMicroShadowEntry(vec3 q,vec3 d,float limit,uint seed,ivec2 cell,uint l
     float root=sqrt(disc);
     float lo=max(max(0.002,(-b-root)/a),-q.z/d.z),hi=min(limit,(-b+root)/a);
     if(!(!isnan(lo)&&!isinf(lo))||!(!isnan(hi)&&!isinf(hi))||lo>=hi)return false;
-    if(layout==3u)for(uint plane=0u;plane<5u;++plane){
+    if(layout>=3u)for(uint plane=0u;plane<5u;++plane){
         vec3 normal=macroFacetNormal(plane);
         float offset=plane==4u?0.72+0.24*macroRandom(seed,cell,11u):
             0.68+0.24*macroRandom(seed,cell,7u+plane);
@@ -125,6 +136,8 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
             float rotation=6.28318530718*macroRandom(keys.x,c,6u);
             axis=vec2(cos(rotation),sin(rotation));
         }
+        vec2 grainRadii=macroGrainRadii(keys.x,c,keys.w,grain,shape);
+        if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         float z=0.0,h=baseH*heightScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0){
@@ -136,8 +149,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         h=min(h,total-z);
 #endif
         if(h<=1e-6||z+h<=start.z)continue;
-        float ru=0.5*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
-        float rv=ru*mix(shape.x,1.0,macroRandom(keys.x,c,4u));
+        float ru=grainRadii.x,rv=grainRadii.y;
         if(ru<=1e-6||rv<=1e-6)continue;
         vec2 offset=start.xy-vec2(float(x),float(y))-jitter,perp=vec2(-axis.y,axis.x);
         vec3 radii=vec3(ru,rv,h);
@@ -257,6 +269,8 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
             float angle=6.28318530718*macroRandom(keys.x,c,6u);
             axis=vec2(cos(angle),sin(angle));
         }
+        vec2 grainRadii=macroGrainRadii(keys.x,c,keys.w,grain,shape);
+        if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         vec2 centre=vec2(float(x),float(y))+jitter-frac;
         float z=0.0,h=baseH*heightScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
@@ -270,8 +284,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
         h=min(h,total-z);
 #endif
         if(h<=1e-6||z+h<=0.0)continue;
-        float ru=0.5*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
-        float rv=ru*mix(shape.x,1.0,macroRandom(keys.x,c,4u));
+        float ru=grainRadii.x,rv=grainRadii.y;
         if(ru<=1e-6||rv<=1e-6)continue;
         vec3 radii=vec3(ru,rv,h);
         float originRay=z/dir.z;
@@ -284,7 +297,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
         }
         float localT=0.0;
         vec3 gradient=vec3(0.0);
-        if(keys.w==3u){
+        if(keys.w>=3u){
             if(!macroFacetedExit(q,d,keys.x,c,localT,gradient))continue;
         }else{
             float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0;
@@ -298,7 +311,7 @@ MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
         if(t*dir.z>total*1.000001)continue;
 #endif
         vec3 l=q+d*localT;
-        vec3 n=normalize((keys.w==3u?gradient:l)/radii);
+        vec3 n=normalize((keys.w>=3u?gradient:l)/radii);
         if(varied)n=normalize(vec3(axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z));
         if(!macroFinite3(n)||n.z<0.0)continue;
         found=true;best=t;bestN=normalize(mix(vec3(0.0,0.0,1.0),n,fade));
@@ -385,6 +398,17 @@ float macroRandom(uint seed,int2 cell,uint channel) {
            macroMix32(uint(cell.y)^0xa942d51bu)^macroMix32(channel));
     return float(h>>8u)*(1.0f/16777215.0f);
 }
+float2 macroGrainRadii(uint seed,int2 cell,uint layout,float4 grain,float4 shape){
+    float t=macroRandom(seed,cell,3u);
+    if(layout==4u)t=t*(2.0f-t);
+    float ru=0.5f*mix(grain.y,grain.z,t)/grain.x;
+    return float2(ru,ru*mix(shape.x,1.0f,macroRandom(seed,cell,4u)));
+}
+float2 macroPackedJitter(uint seed,int2 cell,float2 radii,float2 axis){
+    float2 major=radii.x*axis,minor=radii.y*float2(-axis.y,axis.x);
+    float2 extent=min(float2(0.5f),sqrt(major*major+minor*minor));
+    return extent+(float2(1.0f)-2.0f*extent)*float2(macroRandom(seed,cell,1u),macroRandom(seed,cell,2u));
+}
 float3 macroFacetNormal(uint plane){
     if(plane==0u)return float3(0.8f,0.0f,0.6f);
     if(plane==1u)return float3(-0.8f,0.0f,0.6f);
@@ -431,7 +455,7 @@ bool macroMicroShadowEntry(float3 q,float3 d,float limit,uint seed,int2 cell,uin
     float root=sqrt(disc);
     float lo=max(max(0.002f,(-b-root)/a),-q.z/d.z),hi=min(limit,(-b+root)/a);
     if(!isfinite(lo)||!isfinite(hi)||lo>=hi)return false;
-    if(layout==3u)for(uint plane=0u;plane<5u;++plane){
+    if(layout>=3u)for(uint plane=0u;plane<5u;++plane){
         float3 normal=macroFacetNormal(plane);
         float offset=plane==4u?0.72f+0.24f*macroRandom(seed,cell,11u):
             0.68f+0.24f*macroRandom(seed,cell,7u+plane);
@@ -488,6 +512,8 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
             float rotation=6.28318530718f*macroRandom(keys.x,c,6u);
             axis=float2(cos(rotation),sin(rotation));
         }
+        float2 grainRadii=macroGrainRadii(keys.x,c,keys.w,grain,shape);
+        if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         float z=0.0f,h=baseH*heightScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
         if(heightFade>0.0f){
@@ -499,8 +525,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         h=min(h,total-z);
 #endif
         if(h<=1e-6f||z+h<=start.z)continue;
-        float ru=0.5f*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
-        float rv=ru*mix(shape.x,1.0f,macroRandom(keys.x,c,4u));
+        float ru=grainRadii.x,rv=grainRadii.y;
         if(ru<=1e-6f||rv<=1e-6f)continue;
         float2 offset=start.xy-float2(float(x),float(y))-jitter,perp=float2(-axis.y,axis.x);
         float3 radii=float3(ru,rv,h);
@@ -620,6 +645,8 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
             float angle=6.28318530718f*macroRandom(keys.x,c,6u);
             axis=float2(cos(angle),sin(angle));
         }
+        float2 grainRadii=macroGrainRadii(keys.x,c,keys.w,grain,shape);
+        if(keys.w==4u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         float2 centre=float2(float(x),float(y))+jitter-frac;
         float z=0.0f,h=baseH*heightScale;
 #if defined(AIVERSE_MACRO_COMPOSITE)
@@ -633,8 +660,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
         h=min(h,total-z);
 #endif
         if(h<=1e-6f||z+h<=0.0f)continue;
-        float ru=0.5f*mix(grain.y,grain.z,macroRandom(keys.x,c,3u))/grain.x;
-        float rv=ru*mix(shape.x,1.0f,macroRandom(keys.x,c,4u));
+        float ru=grainRadii.x,rv=grainRadii.y;
         if(ru<=1e-6f||rv<=1e-6f)continue;
         float3 radii=float3(ru,rv,h);
         float originRay=z/dir.z;
@@ -647,7 +673,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
         }
         float localT=0.0f;
         float3 gradient=float3(0.0f);
-        if(keys.w==3u){
+        if(keys.w>=3u){
             if(!macroFacetedExit(q,d,keys.x,c,localT,gradient))continue;
         }else{
             float a=dot(d,d),b=dot(q,d),c0=dot(q,q)-1.0f;
@@ -661,7 +687,7 @@ MacroRayHit macroTraceGrains(float3 position,float3 normal,float2 uv,
         if(t*dir.z>total*1.000001f)continue;
 #endif
         float3 l=q+d*localT;
-        float3 n=normalize((keys.w==3u?gradient:l)/radii);
+        float3 n=normalize((keys.w>=3u?gradient:l)/radii);
         if(varied)n=normalize(float3(axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z));
         if(!macroFinite3(n)||n.z<0.0f)continue;
         found=true;best=t;bestN=normalize(mix(float3(0.0f,0.0f,1.0f),n,fade));

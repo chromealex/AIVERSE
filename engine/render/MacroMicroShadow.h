@@ -32,7 +32,7 @@ inline bool microShadowGrainEntry(float3 q,float3 d,float limit,uint32_t seed,
     float lo=std::max({microShadowBiasCells,(-b-root)/a,-q.z/d.z});
     float hi=std::min(limit,(-b+root)/a);
     if(!finite(lo)||!finite(hi)||lo>=hi)return false;
-    if(layout==3)for(uint32_t plane=0;plane<analyticFacetCount;++plane){
+    if(layout>=3)for(uint32_t plane=0;plane<analyticFacetCount;++plane){
         const auto n=analyticFacetNormal(plane);
         const float distance=analyticFacetOffset(seed,u,v,plane)-dot(n,q),speed=dot(n,d);
         if(!finite(distance)||!finite(speed))return false;
@@ -106,7 +106,8 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
         const int32_t x=iu+u,y=iv+v;
         if(receiver.grainHit&&x==receiver.cellU&&y==receiver.cellV)continue;
         if(p.density<1.f&&analyticRandom(seed,x,y,0)>=p.density)continue;
-        const auto site=analyticGrainSite(seed,x,y,p.grain.layoutVersion);
+        const auto geometry=analyticMaterialGrain(p.grain,seed,x,y);
+        const auto& site=geometry.site;
         float z=0.f;
         if(composite&&substrateFade>0.f&&
            (!anchor(x,y,site.jitter.x,site.jitter.y,z)||!finite(z)||std::abs(z)>total)){
@@ -115,9 +116,7 @@ inline MicroShadowResult evaluateMicroShadow(const MaterialProfile& p,const Anal
         const float variedH=baseH*site.heightScale;
         const float h=composite?std::min(variedH,total-z):variedH;
         if(h<=1e-6f||z+h<=start.z)continue;
-        const float ru=.5f*(p.grain.minDiameter+(p.grain.maxDiameter-p.grain.minDiameter)*
-            analyticRandom(seed,x,y,3))/cell;
-        const float rv=ru*(p.grain.minAspect+(1.f-p.grain.minAspect)*analyticRandom(seed,x,y,4));
+        const float ru=geometry.radius,rv=geometry.minorRadius;
         if(ru<=1e-6f||rv<=1e-6f)continue;
         const float dx=start.x-float(u)-site.jitter.x,dy=start.y-float(v)-site.jitter.y;
         const auto axis=site.axis;
