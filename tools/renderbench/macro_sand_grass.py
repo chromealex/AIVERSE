@@ -137,7 +137,7 @@ def maps(out):
 
 class Mesh:
     def __init__(self):
-        self.p, self.n, self.uv, self.i = [], [], [], []
+        self.p, self.n, self.uv, self.i, self.colors = [], [], [], [], []
 
     def vertex(self, p, n, uv):
         self.p.append(tuple(p))
@@ -171,17 +171,18 @@ def ground(a, b, z0, z1):
     return mesh
 
 
-def blade(mesh, root, direction, height, lean, width, camber, steps=10):
-    """Curved, tapered, ridged opaque LOD0 leaf; no microgeometry triangles.
-
-    U is physical transverse surface distance; V is approximate centreline
-    arc length. Two faces share the central ridge. A tiny nonzero tip width
-    avoids degenerate charts and gives a sub-0.1mm tip.
+def blade(mesh, root, direction, height, lean, width, rig_nodes, steps=12):
+    """Developable tapered LOD0 leaf: transverse metres and exact segment arc.
+    The central ridge is normalHeight relief, not a second base-mesh slope.
+    WindRig uses vertex COLOR_0 as a packed node ID and flutter weight.
     """
     base = len(mesh.p)
     direction = unit(np.array([direction[0], 0., direction[1]]))
     side = np.array([-direction[2], 0., direction[0]])
     root = np.asarray(root)
+    node = len(rig_nodes)
+    tip = root + direction*lean + np.array([0.,height,0.])
+    rig_nodes.append(dict(pivot=root.tolist(), tip=tip.tolist()))
     previous = root
     arc = 0.
     hero = None
@@ -193,13 +194,12 @@ def blade(mesh, root, direction, height, lean, width, camber, steps=10):
         arc += float(np.linalg.norm(center-previous))
         previous = center
         half = .5*width*max(.025, (1-t)**.60)*(0.76+.24*math.sin(math.pi*t))
-        rise = min(camber, half*.30)
         for k in (-1, 0, 1):
-            # Cross-section has a real ridge; UV accounts for its slant.
-            p = center + side*(k*half) + normal*(rise if k == 0 else 0.)
-            n = unit(normal + side*(k*rise/max(half, 1e-8)))
-            mesh.vertex(p, n, (.5+k*math.hypot(half, rise)/LEAF_TILE[0], arc/LEAF_TILE[1]))
-            if j == 6 and k == 0:
+            p = center + side*(k*half)
+            mesh.vertex(p, normal, (.5+k*half/LEAF_TILE[0], arc/LEAF_TILE[1]))
+            # First-party WindRig encoding; base root has no flutter.
+            mesh.colors.append(((node&255)/255., (node>>8)/255., .06*t*t, t))
+            if j == round(.6*steps) and k == 0:
                 hero = (p, normal)
     for j in range(steps):
         for k in range(2):
@@ -271,6 +271,7 @@ def build(out):
     # Blades form variable-density small tufts, with the path-side ones leaning
     # inward. Each root stays on soil; the leaf, not the root, crosses the seam.
     groups = {}
+    rig_nodes = []
     hero_root = np.array([edge(.10, 1)+.010, .0003, .10])
     count = 0
     overhang = 0
@@ -304,14 +305,14 @@ def build(out):
                 mat = int(rng.integers(len(gm)))
                 key = (sign, int((bz+2)*4), mat)
                 mesh = groups.setdefault(key, Mesh())
-                blade(mesh, (bx, .0003, bz), direction, h, lean, width, .00016, steps=8)
+                blade(mesh, (bx, .0003, bz), direction, h, lean, width, rig_nodes)
                 count += 1
                 tipz = bz+direction[1]*lean
                 tipx = bx+direction[0]*lean
                 overhang += int(sign*(tipx-edge(tipz, sign)) < 0)
 
     hero_mesh = Mesh()
-    target, normal = blade(hero_mesh, hero_root, (-1, 0), .052, .047, .0030, .00016)
+    target, normal = blade(hero_mesh, hero_root, (-1, 0), .052, .047, .0030, rig_nodes, steps=32)
     objects.append(("Hero_Overhanging_Leaf", hero_mesh, gm[1]))
     count += 1
     overhang += 1
@@ -338,6 +339,9 @@ def build(out):
         attrs = dict(POSITION=push(p, "VEC3", 5126, 34962, True),
                      NORMAL=push(n, "VEC3", 5126, 34962),
                      TEXCOORD_0=push(uv, "VEC2", 5126, 34962))
+        if mesh.colors:
+            assert len(mesh.colors)==len(p)
+            attrs["COLOR_0"]=push(np.asarray(mesh.colors,dtype="<f4"),"VEC4",5126,34962)
         meshes.append(dict(name=name, primitives=[dict(attributes=attrs,
                           indices=push(i, "SCALAR", 5125, 34963), material=mat)]))
         nodes.append(dict(name=name, mesh=len(meshes)-1))
@@ -349,6 +353,8 @@ def build(out):
          samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)],
          buffers=[dict(uri="scene.bin", byteLength=len(blob))], bufferViews=views, accessors=accessors))
     dump(out/"scene.gltf.batching.json", dict(autoLod=False, mergeRigid=False, geometryPool="dedicated"))
+    assert len(rig_nodes)==count and count<=65534
+    dump(out/"wind-rig.json", dict(version=1,nodes=rig_nodes))
 
     def cam(name, eye, target, fov=42):
         eye, target = np.asarray(eye), np.asarray(target)
@@ -370,6 +376,10 @@ def build(out):
                   skyColor=[.34, .41, .49], groundColor=[.13, .11, .08], clearColor=[.22,.31,.40],
                   materialQuality="high", modelOptimization=dict(lod=False, instancing=False),
                   look=dict(shadowMapSize=4096, shadowSoftness=.35, screenBounce=False),
+                  modelWindRig=dict(rigFile="wind-rig.json",
+                      materials=[materials[i]["name"] for i in gm], windX=1.6,windZ=.6,
+                      gust=.35, metresPerMps=.0004,
+                      profile=dict(levels=[dict(mask="branch", stiffness=.55, flex=.6)])),
                   dynamicGI=dict(backend="cpu", origin=[-1.5,-.15,-2.5],
                       dimensions=[6,3,10], spacing=.5, samples=16, distance=3.0,
                       cpuBudgetMs=4., cascades=1, scroll=False,
@@ -403,7 +413,7 @@ def build(out):
                     sandProfile=sand_profile, grassProfile=leaf_profile,
                     maps=records, unboundAuthoringMaps=["sand_height",
                                                          "grass_direction","grass_density"],
-                    densityUsedByGenerator=True, nativeEvidence=False)
+                    densityUsedByGenerator=True, windRigNodes=len(rig_nodes), nativeEvidence=False)
     dump(out/"asset-manifest.json", manifest)
     return manifest
 
