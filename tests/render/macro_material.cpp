@@ -6,6 +6,9 @@
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/MacroProjectedDetail.h"
+#include "engine/render/ModelShaders.h"
+#include "engine/render/SubsurfaceShaders.h"
+#include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/ModelMerge.h"
 #include <algorithm>
 #include <cassert>
@@ -83,8 +86,29 @@ static void testProjectedDetail(){
            logicalScreenDetail(2)==3&&logicalScreenDetail(4)==3);
 }
 
+static void testThinMacroShaderComposition(){
+    // Exercise the real paired injection anchors, not isolated snippets.
+    using Inject = bool(*)(std::string&,std::string&);
+    const Inject modes[]={injectAppearanceShaders,injectAnalyticShaders,
+                          injectHeightReliefShaders,injectCompositeReliefShaders};
+    for(size_t i=0;i<4;++i){
+        std::string g=shaders::kModelFS,m=shaders::kModelMSL;
+        assert(subsurface::injectGlsl(g)&&subsurface::injectMsl(m));
+        assert(modes[i](g,m));
+        assert(g.find("AiverseSss sss =")!=std::string::npos);
+        assert(m.find("AiverseSss sss =")!=std::string::npos);
+        if(i>0){
+            assert(g.find("sssT = m_sss4.y > 1.5 ? textureGrad")!=std::string::npos);
+            assert(m.find("sssT = m.sss4.y > 1.5f ? tex2.sample(s2, macroHit.uv, gradient2d")!=std::string::npos);
+            assert(g.find("gl_FragDepth = macroHit.depth")!=std::string::npos);
+            assert(m.find("fragment MacroAnalyticOut fs_main(")!=std::string::npos);
+        }
+    }
+}
+
 int main(){
     testProjectedDetail();
+    testThinMacroShaderComposition();
     NormalTileInput in;
     in.width=32;in.height=16;
     in.tileMetresU=.32f;in.tileMetresV=.16f;in.maxDisplacementMetres=.02f;
