@@ -41,10 +41,15 @@ inline bool replaceTileModelAll(std::string& s,const std::string& from,const std
 // MacroTemporalReceivers.h and PrismaMacroReceiverShaders.h.
 inline bool injectNativeReceiverModelShaders(std::string& fs,std::string& msl,uint8_t mode){
     if(mode>4||fs.find("macroTileMetadata")!=std::string::npos||
-       msl.find("MacroTileU")!=std::string::npos)return false;
+       msl.find("MacroTileU")!=std::string::npos||
+       msl.find("macroNativeReceiverPack")!=std::string::npos)return false;
     const bool analytic=mode>=2;
     std::string g=fs,m=msl;
-    g.insert(0,"layout(std140) uniform U7 { vec4 macroTileCrop; vec4 macroTileScreen; vec4 macroTileOwner; };\n");
+    // Route is determined by the certified shader permutation itself, not
+    // mutable per-draw state. Native MRT has no U7; Metal's CPU ICB PBR
+    // argument table owns fragment buffer 8.
+    const std::string routeG=analytic?"2.0":"1.0",routeM=analytic?"2.0f":"1.0f";
+    if(mode<=2)m.insert(0,"#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1\n");
     const std::string packG=R"(
 vec4 macroNativeReceiverPack(float d,float owner,float route){
     if(!(d>=0.0&&d<1.0&&owner>=1.0&&owner<=32.0&&floor(owner)==owner&&
@@ -60,10 +65,9 @@ inline float4 macroNativeReceiverPack(float d,float owner,float route){
     uint bits=as_type<uint>(d==0.0f?0.0f:d);
     return float4(float(bits&2047u),float((bits>>11u)&2047u),float(bits>>22u),owner*2.0f+route-1.0f);
 }
-struct MacroTileU { float4 crop,screen,owner; };
 )";
-    const std::string gBase="macroTileMetadata = macroNativeReceiverPack(gl_FragCoord.z,v_lod.z,1.0+macroTileOwner.z);";
-    const std::string gHit="macroTileMetadata = macroNativeReceiverPack(macroHit.depth,v_lod.z,1.0+macroTileOwner.z);";
+    const std::string gBase="macroTileMetadata = macroNativeReceiverPack(gl_FragCoord.z,v_lod.z,"+routeG+");";
+    const std::string gHit="macroTileMetadata = macroNativeReceiverPack(macroHit.depth,v_lod.z,"+routeG+");";
     if(!replaceAppearanceAnchor(g,"out vec4 o_color;",
             "layout(location=0) out vec4 o_color;\nlayout(location=1) out vec4 macroTileMetadata;")||
        !replaceAppearanceAnchor(g,"void main() {",packG+"\nvoid main() {\n    "+gBase))return false;
@@ -71,9 +75,7 @@ struct MacroTileU { float4 crop,screen,owner; };
             "gl_FragDepth = macroHit.depth;\n    "+gHit))return false;
     if(!analytic&&!analyticMslDepthOutput(m))return false;
     if(!replaceAppearanceAnchor(m,"fragment MacroAnalyticOut fs_main(",
-            packM+"\nfragment MacroAnalyticOut fs_main(")||
-       !replaceAppearanceAnchor(m,"constant LightU& lu [[buffer(6)]],",
-            "constant LightU& lu [[buffer(6)]],\n                        constant MacroTileU& macroTile [[buffer(8)]],"))return false;
+            packM+"\nfragment MacroAnalyticOut fs_main("))return false;
     const std::string oldStruct="struct MacroAnalyticOut { float4 color [[color(0)]]; float depth [[depth(any)]]; };";
     const std::string newStruct=analytic?
         "struct MacroAnalyticOut { float4 color [[color(0)]]; float4 metadata [[color(1)]]; float depth [[depth(any)]]; };":
@@ -82,14 +84,14 @@ struct MacroTileU { float4 crop,screen,owner; };
     // only analytical modes retain the programmable depth output.
     if(!replaceAppearanceAnchor(m,oldStruct,newStruct)||
        !replaceTileModelAll(m,"macroOut.depth = macroDepth; return macroOut;",
-           std::string("macroOut.metadata = macroNativeReceiverPack(macroDepth,in.lod.z,1.0f+macroTile.owner.z); ")+
+           std::string("macroOut.metadata = macroNativeReceiverPack(macroDepth,in.lod.z,")+routeM+"); "+
            (analytic?"macroOut.depth = macroDepth; ":"")+"return macroOut;"))return false;
     fs.swap(g);msl.swap(m);return true;
 }
 
 // Call AFTER existing MACRO appearance/analytic injection, but never
-// combine with another MRT transform. U7 is reserved for this permutation
-// (Metal buffer 8); the caller rejects conflicting material modes.
+// combine with another MRT transform. Scratch phases reserve U7 (Metal
+// buffer 8); NativeReceiver deliberately does not use it.
 inline bool injectTileModelShaders(std::string& vs,std::string& fs,std::string& msl,
                                   TileModelPass phase,uint8_t macroMode) {
     if(phase==TileModelPass::NativeReceiver)

@@ -93,8 +93,16 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation",
             "[macro-materials] PASS actual portable STRATA parent/leaf granular replay",
             "[macro-materials] native material and portable STRATA scene PASS"])
+        base = full
         for name in ("macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal", "macro_renderer_materials_vulkan"):
+            mdi = ("[macro-materials] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity"
+                   if name != "macro_renderer_materials_metal" else
+                   "[macro-materials] native CPU MDI receiver capability unavailable")
+            full = base + "\n" + mdi
             self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, base)], [name])["passed"])
+            if name == "macro_renderer_materials_pooled_metal":
+                self.assertFalse(self.report([(name, "run", None, base + "\n[macro-materials] native CPU MDI receiver capability unavailable")], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("combined Macro3", "missing Macro3"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("combined Macro3", "combined Macro2"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS automatic tier 2", "PASS automatic tier 1"))], [name])["passed"])

@@ -52,7 +52,7 @@ struct Capture {
     bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false,receiverMrtEncoded=false;
     bool receiverHistoryStored=false,receiverHistoryUsed=false,receiverHistoryReady=false,receiverColorReady=false;
     uint32_t receiverMatchedSources=0;
-    uint64_t instancedDraws=0,drawnInstances=0;
+    uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
     Renderer3D::MacroLocalTileStats stats{};
     std::array<uint64_t,4> detailDraws{};
@@ -131,6 +131,8 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.stats=renderer.macroLocalTileStats();c.detailDraws=renderer.macroDetailDraws();
     c.instancedDraws=renderer.modelStats().instancedDraws;
     c.drawnInstances=renderer.modelStats().drawnInstances;
+    c.multiDrawSubmissions=renderer.modelStats().multiDrawSubmissions;
+    c.indirectCommands=renderer.modelStats().indirectCommands;
     const auto& s=c.stats;
     const auto blockers=renderer.macroOpaqueReplayBlockers();
     const auto demand=renderer.macroTileDemandStats().uniqueTiles;
@@ -954,6 +956,88 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         renderer.setModelInstancingEnabled(false);
         setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
         std::puts("[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion");
+        // Pooled Metal explicitly enables CPU MDI in CTest. Vulkan tests
+        // exercise it when the real backend advertises the capability.
+        if(dev.supportsMultiDrawIndirect()){
+            auto mdi=macro_fixture::makeScene();
+            mdi->path="macro-native-mdi-16-charts";
+            mdi->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+            mdi->vertices.clear();mdi->indices.clear();mdi->meshes[0].primitives.clear();
+            // Sixteen different primitive runs; two independently moving
+            // instances per run exercise nonzero firstInstance and ordinals.
+            for(unsigned q=0;q<16;++q){
+                const float x=-.02f+.0025f*float(q);
+                macro_fixture::addQuad(*mdi,mdi->meshes[0],x,x+.0025f,-.005f,.005f,0,0);
+            }
+            mdi->materials[0].macro.tileMetresU=.0025f;
+            mdi->materials[0].macro.tileMetresV=.01f;
+            require(macro::validMaterialProfile(mdi->materials[0].macro),"metric MDI strip material");
+            mdi->finalize();
+            require(uploadModel(dev,*mdi)&&mdi->meshes[0].primitives.size()==16,"actual 16 MDI primitive runs");
+            const auto savedLimit=renderer.instanceLimit();
+            renderer.setInstanceLimit(32);
+            require(renderer.instanceLimit()>=32,"32 native instance slots");
+            renderer.setModelInstancingEnabled(true);renderer.setModelMultiDrawEnabled(true);
+            const auto oldAdaptive=renderer.cpuMdiAdaptiveMode();
+            renderer.setCpuMdiAdaptiveMode(Renderer3D::CpuMdiPolicyMode::Forbid);
+            const auto a=mat4::translate({0,-.006f,0}),b=mat4::translate({0,.006f,0});
+            const auto aMoved=mat4::translate({.0001f,-.006f,0}),bMoved=mat4::translate({-.0001f,.006f,0});
+            constexpr uint64_t rawMdiView=927,mrtMdiView=928;
+            const auto mdiCapture=[&](const char* label,const mat4& aWorld,const mat4& bWorld,uint64_t id){
+                return captureView(dev,renderer,prisma,*mdi,nullptr,cameraAt(0,0,.024f),96,96,id,
+                    false,0,label,folder,false,false,aWorld,true,true,&bWorld);
+            };
+            const auto rawMdiSeed=mdiCapture("receivers_mdi_raw_seed",a,b,rawMdiView);
+            const auto rawMdiMove=mdiCapture("receivers_mdi_raw_move",aMoved,bMoved,rawMdiView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            const auto mrtMdiSeed=mdiCapture("receivers_mdi_mrt_seed",a,b,mrtMdiView);
+            const auto mrtMdiMove=mdiCapture("receivers_mdi_mrt_move",aMoved,bMoved,mrtMdiView);
+            const auto compareMdi=[&](const Capture& raw,const Capture& actual){
+                require(raw.receiverReplayEncoded&&!raw.receiverMrtEncoded&&actual.receiverMrtEncoded&&
+                    !actual.receiverReplayEncoded,"actual indirect native MRT, not expanded replay");
+                require(raw.multiDrawSubmissions==1&&raw.indirectCommands==16&&raw.instancedDraws==16&&
+                    raw.drawnInstances==32&&actual.multiDrawSubmissions==raw.multiDrawSubmissions&&
+                    actual.indirectCommands==raw.indirectCommands&&actual.instancedDraws==raw.instancedDraws&&
+                    actual.drawnInstances==raw.drawnInstances,"exact 16 indirect runs, 32 instances, one submission");
+                require(raw.receiverSources.size()==32&&actual.receiverSources.size()==32&&
+                    macro::validCompactReceiverTable(raw.receiverSources)&&macro::validCompactReceiverTable(actual.receiverSources),
+                    "all 32 source identities");
+                require(raw.receivers.success()&&raw.receivers.format==gfx::PixelFormat::RGBA32F&&
+                    raw.receivers.pixels.size()==16*raw.pixels()&&actual.receivers.success()&&
+                    actual.receivers.format==gfx::PixelFormat::RGBA16F&&actual.receivers.pixels.size()==8*actual.pixels(),
+                    "raw and compact MDI bytes");
+                (void)compareZoomReference(raw,actual);
+                std::array<bool,32> visible{};
+                for(size_t p=0;p<actual.pixels();++p){
+                    float4 rawPixel{},compact{};
+                    std::memcpy(&rawPixel,raw.receivers.pixels.data()+16*p,16);
+                    const auto* bytes=actual.receivers.pixels.data()+8*p;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    if(actual.depthAt(p)==1.f){
+                        require(!macro::unpackTemporalReceiverHistory(encoded,compact),"MDI background invalid");
+                        continue;
+                    }
+                    require(macro::unpackTemporalReceiverHistory(encoded,compact),"MDI compact decode");
+                    const auto* expected=macro::decodeTemporalReceiver(rawPixel,raw.depthAt(p),raw.receiverSources);
+                    const auto* observed=macro::decodeTemporalReceiver(compact,actual.depthAt(p),actual.receiverSources);
+                    require(expected&&observed&&expected->key==observed->key&&expected->revision==observed->revision&&
+                        observed->mode==2&&expected->mode==2,"per-pixel firstInstance + member owner and native depth");
+                    visible[observed->owner-1]=true;
+                }
+                require(std::all_of(visible.begin(),visible.end(),[](bool v){return v;}),"every indirect source visible");
+            };
+            compareMdi(rawMdiSeed,mrtMdiSeed);compareMdi(rawMdiMove,mrtMdiMove);
+            require(mrtMdiSeed.receiverHistoryStored&&!mrtMdiSeed.receiverHistoryUsed&&
+                mrtMdiMove.receiverHistoryUsed&&mrtMdiMove.receiverMatchedSources==32,"32 independent stable mappings");
+            verifyStored(mrtMdiMove);
+            prisma.retireView(rawMdiView);prisma.retireView(mrtMdiView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            renderer.setModelMultiDrawEnabled(false);renderer.setModelInstancingEnabled(false);
+            renderer.setCpuMdiAdaptiveMode(oldAdaptive);renderer.setInstanceLimit(savedLimit);
+            require(dev.waitForResourceIdle(),"MDI fixture resource lifetime");
+            releaseModel(dev,*mdi);
+            std::puts("[macro-materials] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity");
+        }else std::puts("[macro-materials] native CPU MDI receiver capability unavailable");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
         const auto disabled=receiverCapture("receivers_disabled",left,right,packed,receiverView);
         require(!disabled.receiversRequested&&!disabled.receiverReplayEncoded&&!disabled.receiverHistoryStored&&

@@ -113,7 +113,14 @@ def marker_spec(name):
     if name in NATIVE:
         return "[macro-gpu]", MARKERS
     if name in MATERIALS:
-        return "[macro-materials]", MATERIAL_MARKERS
+        markers = dict(MATERIAL_MARKERS)
+        if name == "macro_renderer_materials_pooled_metal":
+            markers["macro_receiver_mdi_native"] = (r"^\[macro-materials\] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity$", 1)
+        elif name == "macro_renderer_materials_vulkan":
+            markers["macro_receiver_mdi_capability"] = (r"^\[macro-materials\] (?:PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity|native CPU MDI receiver capability unavailable)$", 1)
+        else:
+            markers["macro_receiver_mdi_unavailable"] = (r"^\[macro-materials\] native CPU MDI receiver capability unavailable$", 1)
+        return "[macro-materials]", markers
     backend = "Vulkan" if name.endswith("_vulkan") else "Metal"
     markers = dict(SCENE_MARKERS, complete=(rf"^\[macro-scene\] production Renderer3D {backend} scene PASS$", 1))
     if backend == "Vulkan":

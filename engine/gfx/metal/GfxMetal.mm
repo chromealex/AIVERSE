@@ -1864,8 +1864,14 @@ public:
             pipeline.desc.depthOnly || shaderAssets_->strict() ||
             device_.argumentBuffersSupport < MTLArgumentBuffersTier2) return;
         const auto& src = shader->source;
-        // Surface G-buffer MRT model permutation (SurfaceGBuffer.h): conventional draws only.
-        if (pipeline.desc.colorAttachmentCount > 1 || pipeline.desc.colorFormat==PixelFormat::RGBA32F ||
+        // Only the certified native receiver permutation (no U7 or
+        // external height texture) may use a two-colour CPU ICB pipeline.
+        // All other MRTs retain the conventional path.
+        const bool macroReceiver=src.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos&&
+            pipeline.desc.colorAttachmentCount==2&&pipeline.desc.colorFormat==PixelFormat::RGBA16F&&
+            pipeline.desc.additionalColorFormats[0]==PixelFormat::RGBA16F;
+        if ((pipeline.desc.colorAttachmentCount > 1&&!macroReceiver) ||
+            pipeline.desc.colorFormat==PixelFormat::RGBA32F ||
             src.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos) return;
         if(src.find("#define DYNAMIC_GI 1")!=std::string::npos &&
            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos) return;
@@ -4003,7 +4009,9 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
                 [command setVertexBuffer:binding.buffer offset:0 atIndex:binding.index];
                 // No fragment function means no consumer of fragment uniforms.
                 // All other shaders preserve the original explicit bindings.
-                if (!skipDepthFragmentUniforms)
+                // Fragment buffer 8 is the PBR argument table, never an
+                // inherited/stale U7 snapshot (e.g. after scratch replay).
+                if (!skipDepthFragmentUniforms&&!(pbr&&binding.index==8))
                     [command setFragmentBuffer:binding.buffer offset:0 atIndex:binding.index];
             }
             [command drawIndexedPrimitives:icbPrimitive indexCount:args.indexCount

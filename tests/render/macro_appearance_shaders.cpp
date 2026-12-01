@@ -160,6 +160,13 @@ int main(){
         const auto originalVertex=vertex;
         assert(injectTileModelShaders(vertex,fragment,mslBody,TileModelPass::NativeReceiver,mode));
         assert(vertex==originalVertex);
+        assert(fragment.find("uniform U7 {")==std::string::npos);
+        assert(mslBody.find("constant MacroTileU&")==std::string::npos);
+        assert((mslBody.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos)==(mode<=2));
+        assert(fragment.find(std::string("macroNativeReceiverPack(gl_FragCoord.z,v_lod.z,")+
+            (mode>=2?"2.0);":"1.0);"))!=std::string::npos);
+        assert(mslBody.find(std::string("macroNativeReceiverPack(macroDepth,in.lod.z,")+
+            (mode>=2?"2.0f);":"1.0f);"))!=std::string::npos);
         assert(fragment.find("layout(location=1) out vec4 macroTileMetadata;")!=std::string::npos);
         assert(fragment.find("macroNativeReceiverPack(gl_FragCoord.z,v_lod.z")!=std::string::npos);
         assert(fragment.find("macroNativeReceiverPack(gl_FragCoord.z,macroTileOwner.x")==std::string::npos);
