@@ -12,6 +12,7 @@
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
+#include "MacroMaterialGallery.h"
 #if defined(AIVERSE_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
@@ -640,13 +641,136 @@ void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     portable.shutdown(dev);releaseModel(dev,*source);
     std::puts("[macro-materials] PASS actual portable STRATA parent/leaf granular replay");
 }
+// Separate full-HD review workload; do not make a short correctness test
+// silently expensive. Material names describe procedural swatches, not
+// scanned photographs or a claim of artistic realism.
+void galleryCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        RenderDeviceLifetime::Lease lease,const std::filesystem::path& folder){
+    using namespace macro_fixture;
+    constexpr int width=1920,height=1080;
+    struct Pose { const char* name; float halfHeight,yaw,pitch; float3 sun; bool grazing; };
+    const std::array<Pose,4> poses{{
+        {"overview",.022f,0.f,0.f,{.38f,.42f,.82f},false},
+        {"oblique",.0045f,.53f,.20f,{.88f,.24f,.31f},false},
+        {"extreme",.0005f,-.27f,.12f,{-.76f,.45f,.34f},false},
+        {"grazing",.0012f,1.14f,0.f,{.91f,.18f,.27f},true},
+    }};
+    const auto sourceDir=folder/"sources";
+    std::filesystem::create_directories(sourceDir);
+    std::ofstream metrics(folder/"metrics.csv",std::ios::trunc);
+    require(bool(metrics),"gallery metrics destination");
+    metrics<<"material,pose,width,height,half_height_m,yaw_rad,pitch_rad,logical_tier,covered_pixels,hdr_changed_pixels,depth_nearer_pixels,depth_max_back_ulps,max_hdr_abs,max_display_delta\n";
+    metrics<<std::setprecision(9);
+    unsigned index=0;
+    for(const auto& spec:galleryMaterials){
+        auto model=makeGallerySwatch(spec);
+        auto pixels=model->images[0].sharedRgba;
+        require(bool(pixels),"gallery source normal generation");
+        for(size_t i=0;i<model->images.size();++i){
+            const auto& image=model->images[i];
+            const auto& bytes=i==0?*pixels:image.rgba;
+            require(cameraWritePngRgba8((sourceDir/image.name).string(),
+                image.width,image.height,bytes),"write actual authored source map");
+        }
+        require(uploadModel(dev,*model),"gallery Model upload");
+        auto material=model->materials;
+        ModelImageRollbackPool rollback;
+        std::string error;Image preview;
+        const auto& normal=model->images[0];
+        const std::string normalName=normal.name;
+        const bool solved=macro::makeResidentNormalReliefImage(normal,material[0],normalName,preview,&error);
+        require(solved,error.empty()?"gallery resident relief solve":error.c_str());
+        // Pick a reproducible positive patch for close-ups, not the
+        // strongest possible pixel on every individual view.
+        float maximum=-1.f;int bestX=0,bestY=0;
+        std::vector<uint8_t> heightPreview(size_t(gallerySide)*gallerySide*4);
+        for(int y=0;y<gallerySide;++y)for(int x=0;x<gallerySide;++x){
+            const size_t i=(size_t(y)*gallerySide+x)*4;
+            const float h=macro::decodeDerivedRelief(preview.rgba[i],preview.rgba[i+1],spec.relief);
+            const uint8_t grey=galleryByte(.5+.5*h/spec.relief);
+            heightPreview[i]=heightPreview[i+1]=heightPreview[i+2]=grey;heightPreview[i+3]=255;
+            if(x>=gallerySide/4&&x<3*gallerySide/4&&y>=gallerySide/4&&y<3*gallerySide/4&&h>maximum){
+                maximum=h;bestX=x;bestY=y;
+            }
+        }
+        require(maximum>spec.relief*.015f,"nonflat positive derived gallery relief");
+        require(cameraWritePngRgba8((sourceDir/(std::string(spec.name)+"-derived-height.png")).string(),
+            gallerySide,gallerySide,heightPreview),"write derived height preview");
+        {
+            ModelImageUploadTransaction tx(dev,rollback,lease);
+            const bool ok=macro::stageResidentNormalRelief(dev,tx,*model,material[0],normalName,&error);
+            require(ok,error.empty()?"gallery resident relief upload":error.c_str());
+            require(tx.commit()==1,"one derived gallery texture published");
+        }
+        pixels.reset();
+        require(macro::residentHeightReliefTexture(dev,*model,material[0]).valid(),"native gallery relief");
+        if(spec.granular)require(macro::analyticSurfaceEnabled(material[0].macro),"gallery granular admission");
+        auto off=material;off[0].macro={};off[0].macroDerivedHeightTex=-1;
+        const float cx=galleryMetres*((bestX+.5f)/gallerySide-.5f);
+        const float cy=galleryMetres*((bestY+.5f)/gallerySide-.5f);
+        for(unsigned poseIndex=0;poseIndex<poses.size();++poseIndex){
+            const auto& pose=poses[poseIndex];
+            Camera camera=cameraAt(poseIndex?cx:0.f,poseIndex?cy:0.f,pose.halfHeight);
+            camera.yaw=pose.yaw;camera.pitch=pose.pitch;
+            renderer.lighting.sunDir=normalize(pose.sun);
+            renderer.lighting.sunIntensity=1.1f;
+            renderer.lighting.sunColor={1.f,.96f,.9f};
+            renderer.lighting.skyColor={.25f,.29f,.34f};
+            renderer.lighting.groundColor={.20f,.18f,.16f};
+            const auto stem=std::string(spec.name)+"_"+pose.name;
+            const uint64_t view=1000+index*poses.size()+poseIndex;
+            auto base=captureView(dev,renderer,prisma,*model,&off,camera,width,height,view,
+                false,0,(stem+"_off").c_str(),folder,false,false);
+            auto on=captureView(dev,renderer,prisma,*model,&material,camera,width,height,view,
+                false,0,(stem+"_macro").c_str(),folder,true,false);
+            const unsigned tier=selectedZoomTier(on);
+            require(tier==(spec.granular?3u:2u),"actual full-HD logical material tier");
+            size_t covered=0,nearer=0,changed=0;
+            uint32_t backUlps=0,displayMax=0;float hdrMax=0;
+            for(size_t p=0;p<base.pixels();++p){
+                const float a=base.depthAt(p),b=on.depthAt(p);
+                require((a<1.f)==(b<1.f),"gallery preserves source coverage");
+                covered+=a<1.f;
+                uint32_t x=0,y=0;std::memcpy(&x,&a,sizeof(x));std::memcpy(&y,&b,sizeof(y));
+                if(y>x)backUlps=std::max(backUlps,y-x);
+                if(x>y+2u)++nearer;
+                changed+=std::memcmp(base.hdr.pixels.data()+p*8,on.hdr.pixels.data()+p*8,8)!=0;
+                for(unsigned channel=0;channel<4;++channel){
+                    const size_t offset=p*8+channel*2;
+                    const float h0=decodeHalf(base.hdr.pixels.data()+offset),h1=decodeHalf(on.hdr.pixels.data()+offset);
+                    require(std::isfinite(h0)&&std::isfinite(h1),"finite full-HD HDR");
+                    hdrMax=std::max(hdrMax,std::abs(h0-h1));
+                    const size_t d=p*4+channel;
+                    displayMax=std::max(displayMax,uint32_t(std::abs(int(base.display.pixels[d])-int(on.display.pixels[d]))));
+                }
+            }
+            require(covered>0&&backUlps<=2,"gallery relief keeps base depth");
+            if(pose.grazing)require(nearer==0,"unsupported grazing angle preserves native base depth");
+            else require(nearer>32&&changed>32,"visible full-HD relief and colour, not fallback");
+            metrics<<spec.name<<','<<pose.name<<','<<width<<','<<height<<','<<pose.halfHeight<<','
+                   <<pose.yaw<<','<<pose.pitch<<','<<tier<<','<<covered<<','<<changed<<','<<nearer<<','
+                   <<backUlps<<','<<hdrMax<<','<<displayMax<<'\n';
+            std::printf("[macro-gallery] PASS %s %s extent=1920x1080 tier=%u covered=%zu changed=%zu nearer=%zu backUlps=%u\n",
+                spec.name,pose.name,tier,covered,changed,nearer,backUlps);
+            prisma.retireView(view);
+        }
+        require(dev.waitForResourceIdle()&&rollback.drain(dev),"gallery resources completed");
+        releaseModel(dev,*model);++index;
+    }
+    metrics.flush();require(bool(metrics),"complete gallery CSV");
+    std::puts("[macro-gallery] PASS five procedural materials, 20 matched full-HD views");
+}
+
 } // namespace
 
 int aiverseMain(int argc,char** argv){
     std::puts("CTEST_FULL_OUTPUT");
-    require(argc==3,"capture directory and dedicated/pooled mode");
+    require(argc==3||argc==4,"capture directory, dedicated/pooled mode and optional gallery");
+    const bool gallery=argc==4&&std::strcmp(argv[3],"gallery")==0;
+    require(argc==3||gallery,"known optional fixture mode");
     const bool pooled=std::strcmp(argv[2],"pooled")==0;
     require(pooled||std::strcmp(argv[2],"dedicated")==0,"explicit geometry allocation mode");
+    require(!gallery||!pooled,"gallery uses dedicated source storage");
     require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
         std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,"explicit opt-in only");
     #if defined(AIVERSE_MACRO_TEST_VULKAN)
@@ -660,7 +784,7 @@ int aiverseMain(int argc,char** argv){
     require(device->supportsMultiDrawIndirect()==pooled,"explicit Metal MDI capability matches fixture mode");
     #endif
     auto& dev=*device;
-    std::printf("[macro-materials] device: %s\n",dev.info().name.c_str());
+    std::printf(gallery?"[macro-gallery] device: %s\n":"[macro-materials] device: %s\n",dev.info().name.c_str());
     RenderDeviceLifetime lifetime(dev);
     Renderer3D renderer;ObservedPrisma prisma;
     renderer.setGpuDeviceLease(lifetime.lease());prisma.setGpuDeviceLease(lifetime.lease());
@@ -677,10 +801,13 @@ int aiverseMain(int argc,char** argv){
     prisma.setQuality(PrismaQuality::High);prisma.setSettings(settings);
     require(prisma.active(),"HDR PRISMA active");
     const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
-    materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);
-    strataCases(dev,renderer,prisma,folder,pooled);
+    if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
+    else{
+        materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);
+        strataCases(dev,renderer,prisma,folder,pooled);
+    }
     require(dev.waitForResourceIdle(),"real idle before teardown");
     renderer.shutdown();prisma.shutdown();lifetime.retire();
-    std::puts("[macro-materials] native material and portable STRATA scene PASS");
+    std::puts(gallery?"[macro-gallery] native gallery PASS":"[macro-materials] native material and portable STRATA scene PASS");
     return 0;
 }

@@ -47,7 +47,7 @@ class Run:
         self.folder = Path(tempfile.mkdtemp(prefix=f"macro-{revision[:12]}-{stamp}-", dir=build))
         self.report = {"schema": 1, "revision": revision, "backend": args.backend,
                        "platform": platform.platform(), "config": args.config,
-                       "studio_requested": args.studio, "stages": {},
+                       "studio_requested": args.studio, "gallery_requested": args.gallery, "stages": {},
                        "release_ready": False,
                        "pending_release_gates": [
                            "production selected-geometry PBR raster replay and visual capture",
@@ -128,9 +128,12 @@ def main():
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--studio", dest="studio", action="store_true", default=None)
     parser.add_argument("--no-studio", dest="studio", action="store_false")
+    parser.add_argument("--gallery", action="store_true", help="include full-HD native material review fixture (GPU only)")
     args = parser.parse_args()
     if not 1 <= args.jobs <= 64:
         parser.error("--jobs must be 1..64")
+    if args.gallery and args.backend == "cpu":
+        parser.error("--gallery requires a native GPU backend")
     if args.backend == "metal" and host != "Darwin":
         parser.error("Metal requires macOS")
     if args.studio is None:
@@ -194,11 +197,15 @@ def main():
             run.tests("multiview_native_ctest", ("macro_renderer_multiview_metal",), jobs=1)
         if run.compile("materials_native_build", ["aiverse_macro_renderer_materials_metal"]):
             run.tests("materials_native_ctest", ("macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal"), jobs=1)
+            if args.gallery:
+                run.tests("gallery_native_ctest", ("macro_renderer_gallery_metal",), jobs=1)
     elif args.backend == "vulkan":
         if run.compile("scene_native_build", ["aiverse_macro_renderer_vulkan"]):
             run.tests("scene_native_ctest", ("macro_renderer_vulkan",), jobs=1)
         if run.compile("materials_native_build", ["aiverse_macro_renderer_materials_vulkan"]):
             run.tests("materials_native_ctest", ("macro_renderer_materials_vulkan",), jobs=1)
+            if args.gallery:
+                run.tests("gallery_native_ctest", ("macro_renderer_gallery_vulkan",), jobs=1)
     if args.studio:
         if run.compile("studio_native_build", ["aiverse_studio", *filter(None, STUDIO.values())]):
             run.tests("studio_ctest", tuple(STUDIO))

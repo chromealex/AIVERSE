@@ -1669,3 +1669,20 @@ visual review. Current-code full focused acceptance and Vulkan remain open.
 #### Supplied capture review — sampled parity PASS
 
 Supplied macro-zoom-review.tar.gz inspected, SHA256 760d85d26231b9ffa437e06121c9cf8c2fd41f8d3b64d80854c7cd2bb41b033e. Archive contains exactly 186 expected 96x96 RGBA PNGs and two identical 31-row metrics CSVs. Both modes select tiers 0/1/2/3 for 2/9/7/13 poses, with monotonic transitions at pose indices 2, 11, 18. CSV reports hdr_max_abs=0 and depth_max_ulps=0 at every pose. Independent PNG pixel comparisons: all 93 Dedicated/Pooled corresponding captures identical; each mode auto/full max absolute channel difference 1/255 across 31 pairs; auto/retreat max 1/255 across 31 pairs (one exact PNG pair). Alpha unchanged. All PNG sequences visually inspected through contact sheets; no obvious route-switch pop or coverage loss at the sampled positions, the grain pattern emerges on approach. Near captures show regular spacing, rounded flat-looking grains and low-contrast synthetic yellow material. This is PASS for the sampled fixture's visual parity, NOT a photorealistic sand/material quality signoff, real-time temporal proof, or independent raw HDR/depth verification (raw attachments absent, CSV supplies those metrics). Higher resolution, oblique views and realistic material/light examples remain needed for production appearance review. Vulkan and final regression/merge remain pending.
+
+
+### Stage 19A — Full-HD material gallery
+
+Stage 19A adds an opt-in native Full-HD procedural material review fixture: sand/concrete/rust use granular composite, stone/wood use normal-derived continuous relief. Distinct periodic generated sRGB albedo, tangent normal and metallic/roughness textures, real resident normal solve and exact uploaded-generation publication; two matched native off/auto renders at four poses per swatch (front overview, oblique/raking, extreme close and unsupported grazing). Actual HDR/depth and coverage checks; exact native capture PNGs, source map previews and CSV. No change to production shaders/runtime, no external photogrammetry or quality/performance signoff. New native compile/run NOT RUN.
+
+Use CTest macro_renderer_gallery_metal (or macro_renderer_gallery_vulkan)
+with existing material binary and dedicated gallery mode. Full-HD captures
+are deliberately separate from the small correctness fixture; add --gallery
+to the focused runner to include them. Require one actual logical tier-2/3
+encoded model member, identical base coverage, finite HDR, <=2 ULP backward
+depth error, visible positive relief and colour in supported views, no
+positive depth advance >2 ULP at the unsupported grazing angle. The
+macro/disabled material pairs retain identical authored PBR inputs.
+40 native display PNGs, 20 source-map PNGs and 20 metrics rows per backend.
+Source maps are diagnostic procedural swatches, not scanned reference data.
+No high-res GPU-time claim; readback and GPU idle between captures permitted.

@@ -575,3 +575,15 @@ Dedicated/Pooled PNG pairs are pixel-identical. Auto/full and auto/retreat
 PNG maximum delta 1/255. Sampled synthetic fixture visual parity PASS;
 not a production material/temporal quality gate. Inspect high-resolution
 realistic material and oblique views separately. Vulkan and merge pending.
+
+
+### Stage 19A — full-HD material review
+
+Use macro_renderer_gallery_metal or macro_renderer_gallery_vulkan (or
+acceptance.py --gallery). Five deterministic procedural swatches with
+matched PBR disabled/auto pairs at four poses each, real derived texture
+ownership, 1920x1080 native captures and metrics. Separate continuous
+wood/stone from granular sand/concrete/rust. Require real supported
+relief, exact coverage, finite HDR, bounded depth and grazing fallback.
+Review image quality separately; no photorealistic or performance claim.
+New native tests not yet run.

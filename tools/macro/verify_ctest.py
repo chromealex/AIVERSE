@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 NATIVE = {"macro_gpu_screen_metal", "macro_gpu_screen_vulkan"}
 SCENE = {"macro_renderer_metal", "macro_renderer_vulkan"}
+GALLERY = {"macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan"}
 MATERIALS = {"macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal",
              "macro_renderer_materials_vulkan"}
 MARKERS = {
@@ -44,7 +45,33 @@ MATERIAL_MARKERS = {
 }
 
 
+GALLERY_MARKERS = {
+    "device": (r"^\[macro-gallery\] device: \S.*$", 1),
+    "complete": (r"^\[macro-gallery\] native gallery PASS$", 1),
+    "summary": (r"^\[macro-gallery\] PASS five procedural materials, 20 matched full-HD views$", 1),
+    **{f"{material}_{pose}": (rf"^\[macro-gallery\] PASS {material} {pose} extent=1920x1080 tier={tier} covered=\d+ changed=\d+ nearer=\d+ backUlps=\d+$",1)
+       for material,tier in (("sand",3),("stone",2),("concrete",3),("rust",3),("wood",2))
+       for pose in ("overview","oblique","extreme","grazing")},
+}
+
+
+def gallery_metrics_valid(output):
+    rows = re.findall(r"^\[macro-gallery\] PASS \w+ (\w+) extent=1920x1080 tier=\d+ covered=(\d+) changed=(\d+) nearer=(\d+) backUlps=(\d+)$", output, re.MULTILINE)
+    if len(rows) != 20:
+        return False
+    pixels = 1920 * 1080
+    for pose, covered, changed, nearer, backward in rows:
+        covered, changed, nearer, backward = map(int, (covered, changed, nearer, backward))
+        if not (0 < covered <= pixels and 0 <= changed <= pixels and 0 <= nearer <= covered and 0 <= backward <= 2):
+            return False
+        if (pose == "grazing" and nearer != 0) or (pose != "grazing" and (nearer <= 32 or changed <= 32)):
+            return False
+    return True
+
+
 def marker_spec(name):
+    if name in GALLERY:
+        return "[macro-gallery]", GALLERY_MARKERS
     if name in NATIVE:
         return "[macro-gpu]", MARKERS
     if name in MATERIALS:
@@ -79,12 +106,14 @@ def evaluate(path, expected):
         elif (case.get("status") != "run" or case.find("failure") is not None
               or case.find("error") is not None):
             results[name] = {"status": "FAIL"}
-        elif name in NATIVE | SCENE | MATERIALS:
+        elif name in NATIVE | SCENE | MATERIALS | GALLERY:
             output = "\n".join(node.text or "" for node in case.findall("system-out"))
             prefix, markers = marker_spec(name)
             counts = {key: len(re.findall(pattern, output, re.MULTILINE))
                       for key, (pattern, _) in markers.items()}
             complete = all(counts[key] == count for key, (_, count) in markers.items())
+            if name in GALLERY:
+                complete = complete and gallery_metrics_valid(output)
             if re.search(r"^" + re.escape(prefix) + r".*\b(?:SKIP|FAIL)\b", output, re.MULTILINE):
                 complete = False
             device = re.findall(r"^" + re.escape(prefix) + r" device: (.+)$", output, re.MULTILINE)

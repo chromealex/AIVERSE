@@ -89,6 +89,22 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS automatic tier 2", "PASS automatic tier 1"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS automatic zoom sweep", "missing automatic zoom sweep"))], [name])["passed"])
 
+    def test_gallery_requires_all_materials_and_poses(self):
+        names = ("macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan")
+        full = "\n".join(["[macro-gallery] device: fixture",
+            *[f"[macro-gallery] PASS {material} {pose} extent=1920x1080 tier={tier} covered=100 changed=50 nearer={0 if pose == 'grazing' else 40} backUlps=0"
+              for material,tier in (("sand",3),("stone",2),("concrete",3),("rust",3),("wood",2))
+              for pose in ("overview","oblique","extreme","grazing")],
+            "[macro-gallery] PASS five procedural materials, 20 matched full-HD views",
+            "[macro-gallery] native gallery PASS"])
+        for name in names:
+            self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("wood grazing", "wood extreme"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("1920x1080", "96x96"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("nearer=40", "nearer=0"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("nearer=0", "nearer=40"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("backUlps=0", "backUlps=3"))], [name])["passed"])
+
     def test_duplicate_unexpected(self):
         row = ("macro_screen", "run", None, "")
         self.assertEqual(self.report([row, row], ["macro_screen"])

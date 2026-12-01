@@ -4538,6 +4538,10 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
             "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_CPU_MDI=0;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
         set_tests_properties(macro_renderer_materials_pooled_metal PROPERTIES ENVIRONMENT
             "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_CPU_MDI=1;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
+        add_test(NAME macro_renderer_gallery_metal COMMAND aiverse_macro_renderer_materials_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-gallery-metal-captures" dedicated gallery)
+        set_tests_properties(macro_renderer_gallery_metal PROPERTIES LABELS "MACRO;GPU;Metal;Renderer3D;Visual" TIMEOUT 900 RUN_SERIAL TRUE
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_METAL_CPU_MDI=0;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_RENDER_SAFE=0")
     endif()
     if(TARGET aiverse_gfx_vulkan AND AIVERSE_DESKTOP)
         add_executable(aiverse_macro_gpu_screen_vulkan tests/render/macro_gpu_screen_native.cpp)
@@ -4561,6 +4565,10 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
             aiverse_client_runtime aiverse_gfx_vulkan aiverse_strata_portable Threads::Threads)
         add_test(NAME macro_renderer_materials_vulkan COMMAND aiverse_macro_renderer_materials_vulkan
             "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-vulkan-captures" dedicated)
+        add_test(NAME macro_renderer_gallery_vulkan COMMAND aiverse_macro_renderer_materials_vulkan
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-gallery-vulkan-captures" dedicated gallery)
+        set_tests_properties(macro_renderer_gallery_vulkan PROPERTIES LABELS "MACRO;GPU;Vulkan;Renderer3D;Visual" TIMEOUT 900 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_VK_DEPTH_STORE=1;AIVERSE_VK_DEPS=wide;AIVERSE_BATCH_AUTO=0;AIVERSE_RENDER_SAFE=0")
         set_tests_properties(macro_renderer_vulkan macro_renderer_materials_vulkan PROPERTIES
             LABELS "MACRO;GPU;Vulkan;Renderer3D;STRATA" SKIP_RETURN_CODE 77 TIMEOUT 600
             ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_VK_DEPTH_STORE=1;AIVERSE_VK_DEPS=wide;AIVERSE_BATCH_AUTO=0;AIVERSE_RENDER_SAFE=0")
