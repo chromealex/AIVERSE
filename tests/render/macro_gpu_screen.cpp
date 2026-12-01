@@ -334,18 +334,24 @@ void recordingScratchPool(gfx::Backend backend){
     ScreenGrid grid;ScreenTile tile;
     assert(makeTileScreenGrid(65,67,4,true,grid)&&makeScreenTile(65,67,8,4,tile));
     std::array<gfx::TextureHandle,maxTileScratchSlots> handles{};
+    assert(pool.availableStableJobs(dev)==stableTileScratchJobsPerSubmission);
+    uint32_t acquired=0;
     for(auto& h:handles){
         const auto* r=pool.acquire(dev,grid,tile);assert(r&&r->nativeMetadata.valid());
-        h=r->nativeMetadata;
+        h=r->nativeMetadata;++acquired;
+        assert(pool.availableStableJobs(dev)==(acquired<stableTileScratchJobsPerSubmission?stableTileScratchJobsPerSubmission-acquired:0));
         gfx::TextureInfo q;assert(dev.textureInfo(r->baseColor,q)&&q.width==4&&q.height==12&&q.format==gfx::PixelFormat::RGBA32F);
         assert(r->sceneRowZeroTop==(backend==gfx::Backend::Metal));
     }
     for(size_t i=0;i<handles.size();++i)for(size_t j=0;j<i;++j)assert(handles[i]!=handles[j]);
     assert(!pool.acquire(dev,grid,tile)&&dev.textures.size()==7u*handles.size()&&dev.buffers.size()==2u*handles.size());
     ++dev.fence;assert(!pool.acquire(dev,grid,tile)); // CPU frame advance is not completion
+    assert(!pool.availableStableJobs(dev));
     dev.completedFence=dev.fence-1;
+    assert(pool.availableStableJobs(dev)==stableTileScratchJobsPerSubmission);
     const auto* reused=pool.acquire(dev,grid,tile);assert(reused&&reused->nativeMetadata==handles[0]);
     const auto* other=pool.acquire(dev,grid,tile);assert(other&&other->nativeMetadata==handles[1]);
+    assert(!pool.availableStableJobs(dev)); // cap shared by all views in this fence
     // A changed tile shape requires a completed slot; even partial
     // allocations remain quarantined under the current submission.
     ScreenTile interior;assert(makeScreenTile(65,67,4,4,interior));
