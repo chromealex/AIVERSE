@@ -17,6 +17,7 @@
 #include <set>
 #include "PrismaShaders.h"
 #include "PrismaMacroReceiverShaders.h"
+#include "PrismaMacroPlanarResolveShaders.h"
 #include "PrismaMacroFocusShaders.h"
 #include "PrismaShadersExtra.h"
 #include "SurfaceGBuffer.h"
@@ -108,6 +109,13 @@ struct ReceiverTemporalUniforms {
 };
 static_assert(sizeof(ReceiverTemporalUniforms)==13u*16u+macro::maxTemporalReceiverSources*80u);
 static_assert(sizeof(ReceiverTemporalUniforms)<=4096);
+struct PlanarReceiverTemporalUniforms {
+    ReceiverTemporalUniforms receiver{};
+    macro::SurfaceRayPlanarResolveUniforms planar{};
+};
+static_assert(sizeof(PlanarReceiverTemporalUniforms)==sizeof(ReceiverTemporalUniforms)+
+    sizeof(macro::SurfaceRayPlanarResolveUniforms));
+static_assert(sizeof(PlanarReceiverTemporalUniforms)<=4096);
 const char* kMotionFields[] = {
     "px", "p0", "sun", "inv0", "inv1", "inv2", "inv3",
     "prev0", "prev1", "prev2", "prev3"
@@ -138,7 +146,8 @@ struct Built { std::string vs, fs, msl; };
 
 // Wraps a common-subset body (PrismaShaders.h) into GLSL ES 3.00 and MSL.
 Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMask, const std::string& defines,
-                   const char* helpers, const char* body, uint32_t depthMask = 0) {
+                   const char* helpers, const char* body, uint32_t depthMask = 0,
+                   const char* mslHelpers = nullptr) {
     Built b;
     b.vs = "layout(location = 0) in vec2 a_pos;\nout vec2 v_screen;\n"
            "void main() { v_screen = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
@@ -179,7 +188,7 @@ Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMas
             "#define vec2 float2\n#define vec3 float3\n#define vec4 float4\n" + mstruct +
             "struct VIn { float2 pos [[attribute(0)]]; };\nstruct VOut { float4 pos [[position]]; float2 screen; };\n"
             "vertex VOut vs_main(VIn in [[stage_in]]) { VOut o; o.pos = float4(in.pos, 0.0, 1.0); o.screen = in.pos * 0.5 + 0.5; return o; }\n" +
-            common + mMacros + "#define RETURN(c) return (c)\n#define PF_FN static\n" + (helpers ? helpers : "") +
+            common + mMacros + "#define RETURN(c) return (c)\n#define PF_FN static\n" + (mslHelpers ? mslHelpers : (helpers ? helpers : "")) +
             "fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]]" + mArgs + ") {\n" + mlocals +
             "    vec2 s = in.screen;\n" + body + "}\n";
     return b;
@@ -764,6 +773,11 @@ void Prisma::shutdown() {
     for (auto& [m, sp] : composites_) { dev_->destroyPipeline(sp.second); dev_->destroyShader(sp.first); }
     composites_.clear();
     compositeFailed_.clear();
+    for(auto& [key,sp]:macroPlanarReceiverPrograms_){
+        if(sp.second.valid())dev_->destroyPipeline(sp.second);
+        if(sp.first.valid())dev_->destroyShader(sp.first);
+    }
+    macroPlanarReceiverPrograms_.clear();
     if (triangle_.valid()) dev_->destroyBuffer(triangle_);
     release(black_);
     triangle_ = {};
@@ -1614,6 +1628,46 @@ gfx::TextureHandle Prisma::depthFor(Sized& s, int w, int h, bool scratch) {
     td.filter = gfx::Filter::Nearest;
     td.label = "postfx depth";
     return s.depths[key] = dev_->createTexture(td);
+}
+
+gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayProgram& p){
+    if(!dev_||dev_->maxUniformBytes()<sizeof(PlanarReceiverTemporalUniforms)||
+       dev_->maxFragmentTextureSlots()<7||!dev_->gpuHealthy())return {};
+    const auto key=p.specializationKey();
+    if(const auto found=macroPlanarReceiverPrograms_.find(key);found!=macroPlanarReceiverPrograms_.end())
+        return found->second.second;
+    if(macroPlanarReceiverPrograms_.size()>=macro::maxSurfaceRayPlanarResolvePrograms)return {};
+    // Memoize failures as well: no unbounded per-frame compilation retry.
+    auto& result=macroPlanarReceiverPrograms_[key];
+    try{
+        std::vector<std::string> names;
+        for(const auto* name:kTemporalFields)names.emplace_back(name);
+        prisma::appendMacroReceiverFields(names);
+        macro::appendSurfaceRayPlanarResolveFields(names);
+        std::vector<const char*> fields;fields.reserve(names.size());
+        for(const auto& name:names)fields.push_back(name.c_str());
+        const auto body=prisma::macroPlanarReceiverResolveBody();
+        if(body.empty())return {};
+        const auto graph=macro::surfaceRayPairShaderFunctions(p);
+        const auto common=std::string(prisma::kTemporalResolveHelpers)+prisma::kMacroReceiverHelpers;
+        const auto glsl=common+texture_graph::gpu::materializedGlsl(graph)+prisma::kMacroPlanarResolveHelpers;
+        const auto msl=common+graph+prisma::kMacroPlanarResolveHelpers;
+        const Built b=buildProgram(fields.data(),fields.size(),127u,"",
+            glsl.c_str(),body.c_str(),1u<<3,msl.c_str());
+        if(b.vs.size()+b.fs.size()+b.msl.size()>macro::maxSurfaceRayPlanarResolveSourceBytes)return {};
+        gfx::ShaderDesc sd;
+        sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
+        sd.textureSlots=7;sd.uniformSlots=1;sd.linearTarget=true;sd.label="PRISMA paired planar graph history";
+        const auto shader=dev_->createShader(sd);
+        if(!shader.valid())return {};
+        gfx::PipelineDesc pd;
+        pd.shader=shader;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
+        pd.attrCount=1;pd.stride=8;pd.indexType=gfx::IndexType::None;pd.cull=gfx::CullMode::None;
+        pd.depthTest=false;pd.depthWrite=false;pd.colorFormat=gfx::PixelFormat::RGBA16F;pd.label=sd.label;
+        const auto pipe=dev_->createPipeline(pd);
+        if(!pipe.valid()){dev_->destroyShader(shader);return {};}
+        result={shader,pipe};return pipe;
+    }catch(...){return {};}
 }
 
 gfx::PipelineHandle Prisma::program(Prog p) {
@@ -3505,6 +3559,21 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     history.receiverSources,motionView.previousViewProj,mappings,
                     (noJitter||nativeJitterPair)?&graph:nullptr,&mappedGraphs,&mappedGraphPoints);
             }
+            macro::SurfaceRayPlanarResolvePlan planarPlan{};
+            gfx::PipelineHandle planarPipe{};
+            if(receiverMode&&mappedGraphPoints&&stats_.macroReceiverReplayEncoded&&
+               !stats_.macroReceiverMrtEncoded&&macro::surfaceRayPlanarOptIn()&&
+               prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE")&&
+               macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
+                   mappings,uint32_t(w),uint32_t(h),planarPlan)){
+                planarPipe=macroPlanarReceiverProgram(*planarPlan.program);
+                if(!planarPipe.valid()){
+                    if(macro::disableSurfaceRayPlanarResolveRow(planarPlan,mappings)){
+                        --mappedSources;--mappedGraphs;--mappedGraphPoints;
+                    }
+                    planarPlan={};
+                }
+            }
             const bool canUseHistory=history.valid&&previousValid&&velocity.tex.valid();
             const bool canonicalCompatible=mappedMacroMotion||
                 macro::permitTemporalHistory(history.macroStamp,f.macroTemporal);
@@ -3535,7 +3604,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     pass.colorCount=1;pass.colors[0].texture=targetHistory;
                     pass.colors[0].clearColor[3]=1.f;pass.depth.texture=outputDepth;
                     if(!dev.beginRenderTargets(pass))return false;
-                    if(!dev.setPipelineChecked(pipes_[kMacroReceiverResolve])){dev.endPass();return false;}
+                    if(!dev.setPipelineChecked(planarPipe.valid()?planarPipe:pipes_[kMacroReceiverResolve])){dev.endPass();return false;}
                 }else{
                     gfx::PassDesc pass{};
                     pass.colorTarget=targetHistory;pass.depthTarget=outputDepth;
@@ -3543,8 +3612,14 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 }
                 dev.setViewport({0,0,outW,outH});dev.setVertexBuffer(triangle_);
                 if(local){
-                    ReceiverTemporalUniforms u{};u.temporal=uniforms;u.mappings=mappings;
-                    dev.setUniforms(0,&u,sizeof u);
+                    if(planarPipe.valid()){
+                        PlanarReceiverTemporalUniforms u{};u.receiver.temporal=uniforms;
+                        u.receiver.mappings=mappings;u.planar=planarPlan.uniforms;
+                        dev.setUniforms(0,&u,sizeof u);
+                    }else{
+                        ReceiverTemporalUniforms u{};u.temporal=uniforms;u.mappings=mappings;
+                        dev.setUniforms(0,&u,sizeof u);
+                    }
                 }else dev.setUniforms(0,&uniforms,sizeof uniforms);
                 dev.setTexture(0,src.tex);
                 dev.setTexture(1,useHistory?previousHistory:black_);
@@ -3570,6 +3645,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             stats_.macroSurfaceRayHistoryMappedSources=stats_.macroReceiverHistoryUsed?mappedGraphs:0u;
             stats_.macroSurfaceRayPointHistoryMappedSources=stats_.macroReceiverHistoryUsed?mappedGraphPoints:0u;
             stats_.macroSurfaceRayJitterHistoryMappedSources=stats_.macroReceiverHistoryUsed&&nativeJitterPair?mappedGraphPoints:0u;
+            const bool pairedEncoded=stats_.macroReceiverHistoryUsed&&planarPipe.valid();
+            stats_.macroSurfaceRayReintersectionMappedSources=pairedEncoded?1u:0u;
+            stats_.macroSurfaceRayReintersectionSites=pairedEncoded?planarPlan.sites:0u;
             // Previous receiver texture is no longer sampled: overwrite it
             // in the SAME command stream, after canonical colour resolve.
             // Store exactly the stable output grid and validated D32 depth.

@@ -12,6 +12,7 @@
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayPlanarReplay.h"
+#include "engine/render/MacroSurfaceRayPlanarResolve.h"
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
 #include "MacroMaterialGallery.h"
@@ -66,6 +67,7 @@ struct Capture {
     float macroFocusRadius=0,macroFocusSpotPixels=0;
     uint32_t receiverMatchedSources=0,graphHistoryMappedSources=0,graphPointHistoryMappedSources=0;
     uint32_t graphJitterHistoryMappedSources=0;
+    uint32_t graphReintersectionMappedSources=0,graphReintersectionSites=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
     uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
@@ -203,6 +205,8 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.graphHistoryMappedSources=prisma.stats().macroSurfaceRayHistoryMappedSources;
     c.graphPointHistoryMappedSources=prisma.stats().macroSurfaceRayPointHistoryMappedSources;
     c.graphJitterHistoryMappedSources=prisma.stats().macroSurfaceRayJitterHistoryMappedSources;
+    c.graphReintersectionMappedSources=prisma.stats().macroSurfaceRayReintersectionMappedSources;
+    c.graphReintersectionSites=prisma.stats().macroSurfaceRayReintersectionSites;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
     c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
     c.macroFocusMeterEncoded=prisma.stats().macroFocusMeterEncoded;
@@ -641,12 +645,13 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
                 "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY",
-                "AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","1");setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
@@ -939,6 +944,68 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         perspectiveMoved.target.z+=.0000002f;
         const size_t pointBlended=pointCase(perspectiveCam,perspectiveMoved,
             "surface_ray_history_point_perspective",true);
+        // Stage 20O2: production graph-specialized PRISMA resolve.
+        // Compare matched native scene captures, then inspect every pixel
+        // whose resolved HDR history differs from the cold reference.
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        constexpr uint64_t pairedView=743,pairedCold=744;
+        renderer.lighting.sunIntensity=oldSun;
+        const auto pairedSeed=single(pairedView,"surface_ray_paired_seed",perspectiveCam,true);
+        require(pairedSeed.receiverHistoryStored&&pairedSeed.receiverSources.size()==1&&
+            !pairedSeed.graphReintersectionMappedSources,"cold paired seed");
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto pairedWarm=single(pairedView,"surface_ray_paired_warm",perspectiveMoved,true);
+        const auto pairedFresh=single(pairedCold,"surface_ray_paired_cold",perspectiveMoved,true);
+        require(pairedWarm.receiverHistoryUsed&&pairedWarm.graphReintersectionMappedSources==1&&
+            pairedWarm.graphPointHistoryMappedSources==1&&pairedWarm.receiverSources.size()==1&&
+            !pairedFresh.graphReintersectionMappedSources,"production paired specialization encoded");
+        equalCapture(pairedWarm,pairedFresh,"paired resolve preserves current native HDR/D32");
+        const auto pairStride=macro::surfaceRayPlanarResolveStride(96,96);
+        require(pairStride&&pairedWarm.graphReintersectionSites==(96u*96u+pairStride-1u)/pairStride&&
+            pairedWarm.graphReintersectionSites<=macro::maxSurfaceRayPlanarResolveSites,
+            "bounded production paired site inventory");
+        require(pairedSeed.receiverHistory.success()&&pairedSeed.receiverHistory.pixels.size()==8*pairedSeed.pixels()&&
+            pairedWarm.receiverColor.success()&&pairedFresh.receiverColor.success()&&
+            pairedWarm.receiverColor.pixels.size()==8*pairedWarm.pixels()&&
+            pairedFresh.receiverColor.pixels.size()==8*pairedFresh.pixels(),"actual paired history readback");
+        size_t pairedChanged=0;
+        const bool pairFlipY=dev.info().renderTargetFlipY;
+        const auto& pairBefore=pairedSeed.receiverSources[0];const auto& pairAfter=pairedWarm.receiverSources[0];
+        require(macro::sameSurfaceRayPlanarSource(pairBefore,pairAfter),"paired selected chart provenance");
+        for(size_t p=0;p<pairedWarm.pixels();++p){
+            if(std::memcmp(pairedWarm.receiverColor.pixels.data()+8*p,
+                pairedFresh.receiverColor.pixels.data()+8*p,8)==0)continue;
+            macro::SurfaceRayPlanarRasterSample a;
+            a.x=uint32_t(p%96);a.y=uint32_t(pairFlipY?95u-p/96:p/96);
+            require(graphPixel(pairedWarm,p)&&macro::surfaceRayPlanarResolveSite(a.x,a.y,96,96,pairStride),
+                "only scheduled full graph hits may change history");
+            a.nativeDepth=pairedWarm.depthAt(p);
+            std::memcpy(&a.metadata,pairedWarm.receivers.pixels.data()+16*p,16);
+            macro::SurfaceRayPointCandidate candidate;
+            require(macro::surfaceRayPlanarPreviousCandidate(pairAfter,pairBefore,a,candidate),
+                "actual previous paired raster texel");
+            const size_t oldP=size_t(pairFlipY?95u-candidate.y:candidate.y)*96+candidate.x;
+            macro::SurfaceRayPlanarRasterSample b;
+            b.x=candidate.x;b.y=candidate.y;b.nativeDepth=pairedSeed.depthAt(oldP);
+            const auto* bytes=pairedSeed.receiverHistory.pixels.data()+8*oldP;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            macro::SurfaceRayPairResult proof;
+            require(macro::unpackTemporalReceiverHistory(encoded,b.metadata)&&
+                macro::verifySurfaceRayPlanarReintersection(pairAfter,pairBefore,a,b,proof),
+                "paired GPU colour reuse must agree with independent actual native-root oracle");
+            ++pairedChanged;
+        }
+        require(pairedChanged>0&&pairedChanged<=pairedWarm.graphReintersectionSites,
+            "nonzero actual paired graph history accumulation within budget");
+        prisma.retireView(pairedCold);
+        prisma.resetMotionHistory(pairedView);
+        const auto pairedCut=single(pairedView,"surface_ray_paired_cut",perspectiveMoved,true);
+        require(!pairedCut.graphReintersectionMappedSources&&!pairedCut.receiverHistoryUsed,
+            "paired route rejects a camera cut");
+        prisma.retireView(pairedView);
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
+        std::printf("[macro-materials] PASS production planar graph history sites=%u blended=%zu\n",
+            pairedWarm.graphReintersectionSites,pairedChanged);
         renderer.lighting.sunIntensity=oldSun;
         setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
         std::printf("[macro-materials] PASS bounded graph point history blended=%zu\n",pointBlended);

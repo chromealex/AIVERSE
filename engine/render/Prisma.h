@@ -69,6 +69,8 @@ struct PrismaStats {
     uint32_t macroSurfaceRayHistoryMappedSources=0; // mapped graph sources, NOT accepted GPU pixels
     uint32_t macroSurfaceRayPointHistoryMappedSources=0; // point candidates, subset of graph rows
     uint32_t macroSurfaceRayJitterHistoryMappedSources=0; // CPU candidates on the native jitter grid
+    uint32_t macroSurfaceRayReintersectionMappedSources=0; // paired GPU consumer encoded, not accepted pixels
+    uint32_t macroSurfaceRayReintersectionSites=0; // upper bound, not actual GPU ray count
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false;
@@ -727,6 +729,7 @@ private:
     std::pair<int,int> temporalRenderSizeForOutput(int width, int height);
     void collectCompletedSizes(uint64_t completedGpuFence);
     gfx::PipelineHandle program(Prog p);
+    gfx::PipelineHandle macroPlanarReceiverProgram(const macro::SurfaceRayProgram& p);
     // graphKey: optional precomputed graph->dump(-1) (one dump per frame).
     gfx::PipelineHandle composite(uint32_t mask, const Json* graph = nullptr,
                                   const std::string* graphKey = nullptr);
@@ -829,6 +832,9 @@ private:
     bool failed_[kProgCount] = {};
     std::map<std::string, std::pair<gfx::ShaderHandle, gfx::PipelineHandle>> composites_;
     std::map<std::string, bool> compositeFailed_;
+    // Bounded immutable graph PSOs; failed variants occupy a slot as well.
+    // Retired only at the existing GPU-idle shutdown barrier.
+    std::map<std::string,std::pair<gfx::ShaderHandle,gfx::PipelineHandle>> macroPlanarReceiverPrograms_;
     std::vector<Sized> sizes_;
     std::vector<RetiredSized> retiredSizes_; // retains GPU resources until verified safe
     PrismaGpuRetirementQueue<gfx::TextureHandle> retiredTargets_;

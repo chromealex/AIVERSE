@@ -1,0 +1,186 @@
+#pragma once
+// Stage 20O2: graph-specialized temporal fragment consumer. Keep the
+// existing receiver validation and one nearest native history texel.
+// Only the selected point row is upgraded to two actual graph traces.
+#include "PrismaMacroReceiverShaders.h"
+#include "MacroSurfaceRayGpu.h"
+#include "MacroSurfaceRayPlanarResolve.h"
+
+namespace aiverse::render::prisma {
+inline const char* kMacroPlanarResolveHelpers=R"(
+struct SrPlanarView {
+    vec4 p0,p1,p2,p3,i0,i1,i2,i3,ray;
+};
+PF_FN SrPlanarView srPlanarView(vec4 p0,vec4 p1,vec4 p2,vec4 p3,
+        vec4 i0,vec4 i1,vec4 i2,vec4 i3,vec4 ray){
+    SrPlanarView v;v.p0=p0;v.p1=p1;v.p2=p2;v.p3=p3;
+    v.i0=i0;v.i1=i1;v.i2=i2;v.i3=i3;v.ray=ray;return v;
+}
+struct SrPlanarChart {
+    vec4 origin,u,v,n,c0,c1,c2;
+    vec2 metric;
+};
+PF_FN SrPlanarChart srPlanarChart(vec4 origin,vec4 u,vec4 v,vec4 n,vec4 metric,
+        vec4 c0,vec4 c1,vec4 c2){
+    SrPlanarChart c;c.origin=origin;c.u=u;c.v=v;c.n=n;c.c0=c0;c.c1=c1;c.c2=c2;
+    c.metric=metric.xy;return c;
+}
+struct SrPlanarBase {
+    vec3 position,toward;
+    vec2 uv;
+    float maxRay,reserve;
+    bool valid;
+};
+struct SrPlanarQuery {
+    vec4 chart,toward;
+    vec3 base,worldToward;
+    float reserve;
+    bool valid;
+};
+PF_FN vec4 srPlanarProject(SrPlanarView v,vec3 p,float zeroToOne){
+    vec4 clip=v.p0*p.x+v.p1*p.y+v.p2*p.z+v.p3;
+    if(!(clip.w>0.000001&&srFinite(clip.w)&&srFinite(clip.x)&&
+         srFinite(clip.y)&&srFinite(clip.z)))return vec4(0.0,0.0,1.0,0.0);
+    vec2 uv=clip.xy/clip.w*0.5+0.5;
+    float depth=zeroToOne>0.5?clip.z/clip.w:clip.z/clip.w*0.5+0.5;
+    if(!(srFinite(uv.x)&&srFinite(uv.y)&&depth>=0.0&&depth<1.0))
+        return vec4(0.0,0.0,1.0,0.0);
+    return vec4(uv,depth,1.0);
+}
+PF_FN SrPlanarBase srPlanarBase(SrPlanarView v,SrPlanarChart c,vec2 pixel,
+        vec2 texel,float zeroToOne,float limit){
+    SrPlanarBase r;r.position=vec3(0.0);r.toward=vec3(0.0);r.uv=vec2(0.0);
+    r.maxRay=0.0;r.reserve=0.0;r.valid=false;
+    vec2 uv=(pixel+vec2(0.5))*texel;
+    vec4 middle=macroReceiverPointUnproject(uv,0.5,zeroToOne,v.i0,v.i1,v.i2,v.i3);
+    if(!(middle.w>=0.0))return r;
+    vec3 toward=v.ray.xyz;
+    if(v.ray.w<0.5){
+        vec3 d=v.ray.xyz-middle.xyz;float dist=length(d);
+        if(!(dist>0.000001&&srFinite(dist)))return r;
+        toward=d/dist;
+    }
+    float cosine=dot(toward,c.n.xyz);
+    if(!(cosine>=0.8))return r;
+    vec3 pos=middle.xyz-toward*(dot(middle.xyz-c.origin.xyz,c.n.xyz)/cosine);
+    if(!(srFinite(pos.x)&&srFinite(pos.y)&&srFinite(pos.z)))return r;
+    vec3 offset=pos-c.origin.xyz;
+    vec2 chartUv=vec2(c.u.w,c.v.w)+vec2(dot(offset,c.u.xyz),dot(offset,c.v.xyz))/c.metric;
+    float maxRay=v.ray.w>0.5?1000000.0:length(v.ray.xyz-pos);
+    float reserve=4.0*middle.w+0.000002*(length(middle.xyz)+length(pos)+length(c.origin.xyz)+
+        (v.ray.w>0.5?0.0:length(v.ray.xyz)));
+    if(!(srFinite(chartUv.x)&&srFinite(chartUv.y)&&maxRay>0.0&&srFinite(maxRay)&&
+         reserve>=0.0&&reserve<limit*0.25))return r;
+    vec4 check=srPlanarProject(v,pos,zeroToOne);
+    vec2 error=abs(check.xy-uv)/texel;
+    if(!(check.w==1.0&&error.x<=0.002&&error.y<=0.002))return r;
+    r.position=pos;r.toward=toward;r.uv=chartUv;r.maxRay=maxRay;r.reserve=reserve;r.valid=true;
+    return r;
+}
+PF_FN float srPlanarSide(vec2 a,vec2 b,vec2 p){
+    vec2 d=b-a,q=p-a;return d.x*q.y-d.y*q.x;
+}
+PF_FN bool srPlanarInside(SrPlanarChart c,int tri,vec2 uv,float margin){
+    if(tri>=int(c.origin.w))return false;
+    vec2 a=tri==0?c.c0.xy:c.c1.zw;
+    vec2 b=tri==0?c.c0.zw:c.c2.xy;
+    vec2 d=tri==0?c.c1.xy:c.c2.zw;
+    vec2 o=vec2(c.u.w,c.v.w);
+    a=(a-o)*c.metric;b=(b-o)*c.metric;d=(d-o)*c.metric;
+    vec2 p=(uv-o)*c.metric;
+    float side=srPlanarSide(a,b,d);
+    if(!(srFinite(side)&&side!=0.0))return false;
+    float signSide=side>0.0?1.0:-1.0;
+    float la=length(b-a),lb=length(d-b),lc=length(a-d);
+    return la>0.0&&lb>0.0&&lc>0.0&&signSide*srPlanarSide(a,b,p)>margin*la&&
+        signSide*srPlanarSide(b,d,p)>margin*lb&&signSide*srPlanarSide(d,a,p)>margin*lc;
+}
+PF_FN SrPlanarQuery srPlanarQuery(SrPlanarView v,SrPlanarChart c,vec2 pixel,
+        vec2 texel,float zeroToOne,float limit){
+    SrPlanarQuery r;r.chart=vec4(0.0);r.toward=vec4(0.0);r.base=vec3(0.0);
+    r.worldToward=vec3(0.0);r.reserve=0.0;r.valid=false;
+    vec2 extent=floor(vec2(1.0)/texel+0.5);
+    if(!(pixel.x>=1.0&&pixel.y>=1.0&&pixel.x+1.0<extent.x&&pixel.y+1.0<extent.y))return r;
+    // The same 3x3 interior/derivative guard as the CPU reference.
+    SrPlanarBase taps[9];bool first=true,second=c.origin.w==2.0;
+    for(int y=0;y<3;++y)for(int x=0;x<3;++x){
+        int i=y*3+x;
+        SrPlanarBase t=srPlanarBase(v,c,pixel+vec2(float(x-1),float(y-1)),texel,zeroToOne,limit);
+        if(!t.valid)return r;
+        taps[i]=t;
+        first=first&&srPlanarInside(c,0,t.uv,t.reserve+0.0000001);
+        second=second&&srPlanarInside(c,1,t.uv,t.reserve+0.0000001);
+    }
+    if(!first&&!second)return r;
+    float footprint=0.0;
+    for(int y=0;y<3;++y)for(int x=0;x<3;++x){
+        int i=y*3+x;
+        if(x<2)footprint=max(footprint,length(taps[i].position-taps[i+1].position)+taps[i].reserve+taps[i+1].reserve);
+        if(y<2)footprint=max(footprint,length(taps[i].position-taps[i+3].position)+taps[i].reserve+taps[i+3].reserve);
+    }
+    SrPlanarBase centre=taps[4];
+    r.chart=vec4(centre.uv,footprint,centre.maxRay);
+    r.toward=vec4(dot(centre.toward,c.u.xyz),dot(centre.toward,c.v.xyz),dot(centre.toward,c.n.xyz),0.0);
+    if(!srPairValid(r.chart,r.toward)||!srPairResolved(r.chart,r.toward))return r;
+    r.base=centre.position;r.worldToward=centre.toward;r.reserve=centre.reserve;r.valid=true;
+    return r;
+}
+PF_FN bool srPlanarRootDepth(SrPlanarView v,SrPlanarQuery q,SurfaceRayShaderResult hit,
+        float actual,vec2 pixel,vec2 texel,float zeroToOne){
+    if(!srPairRoot(hit))return false;
+    vec4 d=srPlanarProject(v,q.base+q.worldToward*hit.hit.x,zeroToOne);
+    vec2 error=abs(d.xy-(pixel+vec2(0.5))*texel)/texel;
+    return d.w==1.0&&error.x<=0.002&&error.y<=0.002&&macroReceiverDepthAgrees(d.z,actual);
+}
+PF_FN bool srPlanarReintersection(SrPlanarView a,SrPlanarView b,SrPlanarChart c,
+        vec2 currentPixel,vec2 priorPixel,vec2 texel,float zeroToOne,float currentDepth,float priorDepth,float limit){
+    if(!(limit>0.0&&srFinite(limit)))return false;
+    SrPlanarQuery q=srPlanarQuery(a,c,currentPixel,texel,zeroToOne,limit);
+    if(!q.valid)return false;
+    SrPlanarQuery p=srPlanarQuery(b,c,priorPixel,texel,zeroToOne,limit);
+    if(!p.valid)return false;
+    SurfaceRayPairShaderResult pair=srReintersect(q.chart,q.toward,p.chart,p.toward);
+    if(!(pair.match.x==5.0&&pair.match.y+pair.match.z+q.reserve+p.reserve<=min(pair.match.w,limit)))return false;
+    // Each depth is compared against ITS OWN independently re-traced root.
+    return srPlanarRootDepth(a,q,pair.current,currentDepth,currentPixel,texel,zeroToOne)&&
+        srPlanarRootDepth(b,p,pair.previous,priorDepth,priorPixel,texel,zeroToOne);
+}
+)";
+inline std::string macroPlanarReceiverResolveBody(){
+    auto body=macroReceiverResolveBody();
+    if(body.empty())return {};
+    const std::string begin="                    float keep=graphRayHistory?(graphPointHistory?";
+    const std::string anchor="                    float wx=x==0?1.0-fraction.x:fraction.x;";
+    const auto at=body.find(begin),end=body.find(anchor);
+    if(at==std::string::npos||end==std::string::npos||end<=at||
+       body.find(begin,at+begin.size())!=std::string::npos)return {};
+    auto original=body.substr(at,end-at);
+    const auto declaration=original.find("float keep=");
+    if(declaration==std::string::npos)return {};
+    original.replace(declaration,11,"keep=");
+    // Do not accept the approximate near-point path for a selected paired
+    // site or a skipped site of that receiver. Other source rows retain
+    // their previous behavior. The native owner/route/D32 guard above is
+    // still mandatory; this replaces only the selected point keep value.
+    const std::string insert=R"(
+                    float keep=0.0;
+                    if(graphPointHistory&&receiver.y==pairGate.x&&receiver.z==0.0&&
+                       priorOwner.x==pairGate.y&&priorOwner.y==0.0){
+                        keep=0.0;
+                        vec2 cp=floor(sampleS/inputPx.xy);
+                        uint linear=uint(cp.y)*uint(pairGate.w)+uint(cp.x);
+                        if(pairGate.z>=1.0&&linear%uint(pairGate.z)==0u&&
+                           px.x==inputPx.x&&px.y==inputPx.y){
+                            SrPlanarView ca=srPlanarView(pairCurrentP0,pairCurrentP1,pairCurrentP2,pairCurrentP3,
+                                pairCurrentI0,pairCurrentI1,pairCurrentI2,pairCurrentI3,pairCurrentRay);
+                            SrPlanarView cb=srPlanarView(pairPreviousP0,pairPreviousP1,pairPreviousP2,pairPreviousP3,
+                                pairPreviousI0,pairPreviousI1,pairPreviousI2,pairPreviousI3,pairPreviousRay);
+                            SrPlanarChart chart=srPlanarChart(pairOrigin,pairU,pairV,pairN,pairMetric,pairCorners0,pairCorners1,pairCorners2);
+                            keep=srPlanarReintersection(ca,cb,chart,cp,base,px.xy,p0.x,depth,oldReceiver.x,pointLimit)?1.0:0.0;
+                        }
+                    }else{
+)";
+    body.replace(at,end-at,insert+original+"                    }\n");
+    return body;
+}
+} // namespace aiverse::render::prisma

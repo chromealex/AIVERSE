@@ -11,6 +11,7 @@
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayGpu.h"
 #include "engine/render/MacroSurfaceRayPlanarReplay.h"
+#include "engine/render/PrismaMacroPlanarResolveShaders.h"
 #include "MacroRendererTestScene.h"
 #include "MacroSurfaceRayPairFixture.h"
 #include "engine/render/MacroSurfaceRayModelShaders.h"
@@ -425,6 +426,50 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     auto b=a;b.target.x+=.000001f;b.target.z+=.0000002f;
     const auto previous=makeSource(a,9),current=makeSource(b,7);
     assert(sameSurfaceRayPlanarSource(previous,current));
+    // Stage 20O2: actual point mapping admission, independent paired
+    // uniform layout and a hard, deterministic native-site budget.
+    const std::array<TemporalReceiverSource,1> currentTable{{current}},previousTable{{previous}};
+    const GraphReceiverMappingContext graph{current.graphHistory.projection,96,96,true};
+    ReceiverMotionMappings mappings{};
+    uint32_t graphs=0,points=0;
+    assert(buildReceiverMotionMappings(currentTable,previousTable,previous.graphHistory.projection,
+        mappings,&graph,&graphs,&points)==1&&graphs==1&&points==1);
+    SurfaceRayPlanarResolvePlan plan;
+    assert(makeSurfaceRayPlanarResolvePlan(currentTable,previousTable,mappings,96,96,plan));
+    assert(plan.program==sharedProgram.get()&&plan.uniforms.gate.x==7.f&&plan.uniforms.gate.y==9.f&&
+        plan.uniforms.gate.w==96.f&&plan.sites>0&&plan.sites<=maxSurfaceRayPlanarResolveSites);
+    const auto stride=uint32_t(plan.uniforms.gate.z);
+    uint32_t scheduled=0;
+    for(uint32_t y=0;y<96;++y)for(uint32_t x=0;x<96;++x)
+        scheduled+=surfaceRayPlanarResolveSite(x,y,96,96,stride);
+    assert(scheduled==plan.sites&&!surfaceRayPlanarResolveSite(96,0,96,96,stride));
+    for(auto extent:std::array<std::array<uint32_t,2>,5>{{{{1,1}},{{96,96}},{{1920,1080}},{{1280,720}},{{1,2049}}}}){
+        const auto w=extent[0],h=extent[1],s=surfaceRayPlanarResolveStride(w,h);
+        assert(s&&(uint64_t(w)*h+s-1)/s<=maxSurfaceRayPlanarResolveSites);
+    }
+    assert(!surfaceRayPlanarResolveStride(0,96)&&!surfaceRayPlanarResolveStride(3840,2160));
+    std::vector<std::string> pairFields;appendSurfaceRayPlanarResolveFields(pairFields);
+    assert(pairFields.size()*16u==sizeof(SurfaceRayPlanarResolveUniforms)&&
+        pairFields.front()=="pairGate"&&pairFields.back()=="pairPreviousI3");
+    auto badRows=mappings;badRows[0].previousProjection[0]+=.01f;
+    SurfaceRayPlanarResolvePlan rejected;
+    assert(!makeSurfaceRayPlanarResolvePlan(currentTable,previousTable,badRows,96,96,rejected));
+    auto staleTable=previousTable;staleTable[0].graphHistory.planarChart.reset();
+    assert(!makeSurfaceRayPlanarResolvePlan(currentTable,staleTable,mappings,96,96,rejected));
+    assert(!makeSurfaceRayPlanarResolvePlan(currentTable,previousTable,mappings,95,96,rejected));
+    badRows=mappings;
+    assert(disableSurfaceRayPlanarResolveRow(plan,badRows)&&badRows[0].owners[0]==0.f&&
+        badRows[1].previousProjection[0]==0.f);
+    const auto pairedBody=prisma::macroPlanarReceiverResolveBody();
+    const std::string pairedHelpers=prisma::kMacroPlanarResolveHelpers;
+    assert(!pairedBody.empty()&&pairedBody.find("linear%uint(pairGate.z)==0u")!=std::string::npos&&
+        pairedBody.find("keep=srPlanarReintersection(")!=std::string::npos&&
+        pairedBody.find("oldReceiver.w!=receiver.w")!=std::string::npos&&
+        pairedBody.find("graphPointHistory?0.25:0.98")!=std::string::npos&&
+        pairedBody.find("float keep=graphRayHistory")==std::string::npos);
+    assert(pairedHelpers.find("srReintersect(q.chart,q.toward,p.chart,p.toward)")!=std::string::npos&&
+        pairedHelpers.find("macroReceiverDepthAgrees(d.z,actual)")!=std::string::npos&&
+        pairedHelpers.find("srPlanarRootDepth(b,p,pair.previous,priorDepth")!=std::string::npos);
     SurfaceRayPlanarReplayView cv,pv;
     assert(makeSurfaceRayPlanarReplayView(current,cv)&&makeSurfaceRayPlanarReplayView(previous,pv));
     SurfaceRayPlanarRasterQuery cq,pq;
