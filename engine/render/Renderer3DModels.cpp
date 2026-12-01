@@ -2259,7 +2259,7 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
 
 bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const {
     if(!macro::validSelectedOpaqueCommand(command)||command.kind==macro::SelectedOpaqueKind::Mesh||
-       command.kind==macro::SelectedOpaqueKind::GpuIcb||command.instancePalette||
+       (command.kind==macro::SelectedOpaqueKind::GpuIcb&&!command.icbSourceReplay)||command.instancePalette||
        command.sourceSlot>=modelItems_.size())return false;
     const auto& it=modelItems_[command.sourceSlot];
     // Initial production binder is deliberately limited to exact built-in
@@ -4499,6 +4499,30 @@ void Renderer3D::renderModels(int phase) {
                     cmd.kind=macro::SelectedOpaqueKind::GpuIcb;cmd.pipeline=currentPipe_;
                     cmd.vertex=item.vertexOverride.valid()?item.vertexOverride:item.model->vb;cmd.index=item.model->ib;
                     cmd.icbToken=group.token;cmd.instanceOrdinal=uint32_t(member);
+                    cmd.sourceSlot=idx;cmd.owner=macro::selectedOpaqueOwner(false,idx);
+                    // The ICB itself cannot inherit a different tile PSO/U7.
+                    // Ordinary homogeneous members may reuse their exact
+                    // original GPU-selected command through a single draw.
+                    // Do not guess coverage for unsupported material ABIs.
+                    const auto& parent=modelItems_[group.items.front()];
+                    if(!group.perCommandVt&&!group.perCommandPbr&&!group.usesVirtualTexture&&
+                       !group.shaderGraph&&!group.alphaCoverage.valid()&&
+                       !item.mat->shaderGraph&&item.mat->alpha==AlphaMode::Opaque&&
+                       !item.displacedVertexSource&&!macro::fusedMacroMaterialEnabled(*item.mat)&&
+                       equivalentGpuMaterial(*parent.model,*parent.mat,*item.model,*item.mat)&&
+                       idx<gpuModelSlots_.size()&&gpuModelFrame_==dev_->frameSerial()){
+                        const uint32_t source=gpuModelSlots_[idx];
+                        if(source<gpuModelRecords_.size()){
+                            const auto& record=gpuModelRecords_[source];
+                            const std::array<gfx::DrawIndexedIndirectCommand,2> alternatives{
+                                record.command,record.lodAlternate};
+                            if(record.enabled)
+                                macro::attachIcbSourceReplay(*dev_,cmd,
+                                    gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_),
+                                    source,std::span<const gfx::DrawIndexedIndirectCommand>(
+                                        alternatives.data(),record.lodEnabled?2u:1u),sizeof(ModelVertex));
+                        }
+                    }
                     recordMacroSelectedModel(idx,phase,cmd);
                 }
                 recordModelSubmission(modelItems_[idx],phase,
