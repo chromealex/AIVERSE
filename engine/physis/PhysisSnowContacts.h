@@ -174,6 +174,7 @@ inline std::optional<SnowContactPlan> planSnowContactTick(
         const auto loss=compactSnowContact(w.bulk,indent,bin,load.force,load.area,cfg);
         if(loss)++out.compactedBins;
         if(indent.depthRaw||indent.rateCarry)tracks.insert_or_assign(site,indent);
+        else tracks.erase(site);
     }
     for(auto& [site,indent]:tracks){
         const auto& w=columns.at(site.column.packed());
