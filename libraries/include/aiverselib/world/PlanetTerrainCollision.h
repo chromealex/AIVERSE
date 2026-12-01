@@ -97,6 +97,10 @@ public:
                     };
                     auto triangle=[&](int32_t a,int32_t b,int32_t c){
                         if(a<0||b<0||c<0||a==b||b==c||a==c||d.indices.size()/3>=maxTriangles)return false;
+                        const auto& A=d.vertices[size_t(a)];const auto& B=d.vertices[size_t(b)];const auto& C=d.vertices[size_t(c)];
+                        const double ux=double(B.x)-A.x,uy=double(B.y)-A.y,uz=double(B.z)-A.z;
+                        const double vx=double(C.x)-A.x,vy=double(C.y)-A.y,vz=double(C.z)-A.z;
+                        if((uy*vz-uz*vy)*A.x+(uz*vx-ux*vz)*A.y+(ux*vy-uy*vx)*A.z<=0)return false;
                         d.indices.insert(d.indices.end(),{a,b,c});return true;
                     };
                     auto coarse=[&](int i,int j){
