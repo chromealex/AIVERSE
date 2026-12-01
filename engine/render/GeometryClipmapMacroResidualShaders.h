@@ -53,8 +53,10 @@ vec2 terrainMacroResidualUV(TerrainMacroResidualSlot q,vec2 p){
 // Recover the original certified red byte at each logical texel BEFORE
 // interpolation. Never infer it by rounding the final bilinear height.
 float terrainMacroResidualSourceTexel(highp sampler2DArray heightTex,int layer,ivec2 cell,ivec2 size,float bound,float encoding){
-    float h=macroHeightTexel(heightTex,layer,cell,size,bound,encoding);
-    return floor(clamp(h/bound*0.5+0.5,0.0,1.0)*255.0+0.5)/255.0;
+    // Decode in normalized units: a tiny physical amplitude must not
+    // underflow the RG16 decode before recovering its original byte.
+    float h=macroHeightTexel(heightTex,layer,cell,size,1.0,encoding);
+    return floor(clamp(h*0.5+0.5,0.0,1.0)*255.0+0.5)/255.0;
 }
 bool terrainMacroResidualSourceHeight(highp sampler2DArray heightTex,int layer,vec2 uv,ivec2 size,float bound,out float height);
 bool terrainMacroResidualSlotRed(TerrainMacroResidualSlot q,uint slot,bool noDetile,vec2 p,out float red){
@@ -305,8 +307,10 @@ static float2 terrainMacroResidualUV(TerrainMacroResidualSlot q,float2 p){
 // Recover the original certified red byte at each logical texel BEFORE
 // interpolation. Never infer it by rounding the final bilinear height.
 static float terrainMacroResidualSourceTexel(texture2d_array<float,access::read> heightTex,uint layer,int2 cell,int2 size,float bound,float encoding){
-    float h=macroHeightTexel(heightTex,layer,cell,size,bound,encoding);
-    return floor(clamp(h/bound*0.5f+0.5f,0.0f,1.0f)*255.0f+0.5f)/255.0f;
+    // Decode in normalized units: a tiny physical amplitude must not
+    // underflow the RG16 decode before recovering its original byte.
+    float h=macroHeightTexel(heightTex,layer,cell,size,1.0f,encoding);
+    return floor(clamp(h*0.5f+0.5f,0.0f,1.0f)*255.0f+0.5f)/255.0f;
 }
 bool terrainMacroResidualSourceHeight(texture2d_array<float,access::read> heightTex,uint layer,float2 uv,int2 size,float bound,thread float& height);
 static bool terrainMacroResidualSlotRed(texture2d_array<float,access::read> tex14,TerrainMacroResidualSlot q,uint slot,bool noDetile,float2 p,thread float& red){
