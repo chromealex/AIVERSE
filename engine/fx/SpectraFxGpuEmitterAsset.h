@@ -122,13 +122,23 @@ public:
             if(!appearance.isObject()) return fail("appearance must be object");
             for(const auto& p:appearance.members())
                 if(p.first!="radius" && p.first!="color" && p.first!="additive" &&
-                   p.first!="shape" && p.first!="crystalThicknessRatio" && p.first!="crystalNormal")
+                   p.first!="shape" && p.first!="crystalThicknessRatio" && p.first!="crystalNormal" &&
+                   p.first!="crystalVariation" && p.first!="crystalTumbleTurns" &&
+                   p.first!="crystalEdgeAA" && p.first!="crystalSeed")
                     return fail("unknown appearance field "+p.first);
             if(!floatField(appearance,"radius",next.appearance.radius) ||
                !vec3Field(appearance,"color",next.appearance.color) ||
                !floatField(appearance,"crystalThicknessRatio",next.appearance.crystalThicknessRatio) ||
-               !vec3Field(appearance,"crystalNormal",next.appearance.crystalNormal))
+               !vec3Field(appearance,"crystalNormal",next.appearance.crystalNormal) ||
+               !floatField(appearance,"crystalVariation",next.appearance.crystalVariation) ||
+               !floatField(appearance,"crystalTumbleTurns",next.appearance.crystalTumbleTurns) ||
+               !uintField(appearance,"crystalSeed",next.appearance.crystalSeed))
                 return fail("invalid GPU appearance");
+            if(appearance.has("crystalEdgeAA")){
+                if(appearance["crystalEdgeAA"].type()!=Json::Type::Bool)
+                    return fail("appearance.crystalEdgeAA must be boolean");
+                next.appearance.crystalEdgeAA=appearance["crystalEdgeAA"].boolean();
+            }
             if(appearance.has("shape")){
                 using Shape=SpectraFxGpuBillboardRenderer::Shape;
                 if(!appearance["shape"].isString())return fail("appearance.shape must be a string");
