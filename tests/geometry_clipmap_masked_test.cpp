@@ -1,4 +1,5 @@
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
+#include "engine/render/GeometryClipmapOccluderTriangles.h"
 #include "engine/render/TerraWeaveClipmapTileCertificate.h"
 #include <iostream>
 #include <set>
@@ -232,6 +233,55 @@ void testCertificate(){
             "actual flat quad kept");
 }
 
+void testOccluderExtraction(){
+    GeometryClipmapBlockTemplates mesh(4);
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 25;});
+    pages.advance(stamp);
+    GeometryClipmapHeightWindow window{planGeometryClipmap({4,3,100},0,0),stamp};
+    const auto sample=[](int64_t,int64_t){return 25;};
+    GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
+    Roster roster;
+    roster.at(0,0).kind=GeometryClipmapSurfaceKind::ClippedOrVolume;
+    auto mask=planGeometryClipmapMaskedCoverage(mesh,window,stamp,1,span,roster.tiles,sample,settings);
+    require(mask.selected(),"occluder mask selected");
+    const GeometryClipmapRenderOriginCm origin{-300,100,700};
+    auto tris=extractGeometryClipmapMaskedOccluders(pages,mesh,window,mask,origin);
+    require(tris&&tris->size()==mask.clipmapTriangles,"all selected triangles extracted");
+    for(const auto& t:*tris)for(const auto& v:t.vertices)
+        require(v[1]==float(25)*0.01f-float(origin.y)*0.01f,"same rebased R32F height");
+    require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,mask,origin,tris->size()-1),
+            "no truncated packet at physical budget");
+    auto bad=mask;bad.blocks.push_back(bad.blocks.back());
+    require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,bad,origin),"duplicate block refused");
+    bad=mask;bad.suppressed.pop_back();
+    require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,bad,origin),"outside selected roster refused");
+    bad=mask;bad.morphCells=1.f;
+    require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,bad,origin),"uncertified morph refused");
+    const uint32_t n=4*window.plan.quarterCells+1;
+    std::vector<float> offsets(size_t(n)*n*window.plan.count,0.125f);
+    auto displaced=extractGeometryClipmapMaskedOccluders(pages,mesh,window,mask,origin,
+        kGeometryClipmapOccluderTriangleLimit,offsets);
+    require(displaced&&displaced->size()==tris->size(),"physical atlas offsets included");
+    for(const auto& t:*displaced)for(const auto& v:t.vertices)
+        require(v[1]==float(25)*0.01f+0.125f-float(origin.y)*0.01f,"displaced R32F rebase");
+    // Synthetic complete seam-only replacement: negative tile, actual
+    // split-coordinate input, no regular block left underneath.
+    GeometryClipmapMaskedPlan seam;seam.window=window;seam.coverageVersion=2;
+    seam.reason=GeometryClipmapRouteReason::Selected;seam.tileSpanCm=span;
+    seam.suppressed={{-1,-1}};seam.clipmapTriangles=2;
+    for(const auto& v:std::array<GeometryClipmapSeamPoint,4>{{{-span,-span,0.25f},
+        {0,-span,0.5f},{0,0,0.75f},{-span,0,0.25f}}})
+        seam.transition.vertices.push_back(geometryClipmapTransitionVertex(v));
+    seam.transition.indices={0,2,1,0,3,2};
+    auto seamTris=extractGeometryClipmapMaskedOccluders(pages,mesh,window,seam,origin);
+    require(seamTris&&seamTris->size()==2&&(*seamTris)[0].vertices[1][1]==-0.25f,
+            "seam uses actual split vertex and replaces lattice");
+    seam.transition.indices[0]=99;
+    require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,seam,origin),"invalid seam index refused");
+    pages.advance({stamp.epoch,stamp.revision+1});
+    require(!extractGeometryClipmapMaskedOccluders(pages,mesh,window,mask,origin),"stale source refused");
+}
+
 void testCulling(){
     const std::array<float,16> id{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     GeometryClipmapLevel level{0,-200,50,800,GeometryClipmapTopology::Centre};
@@ -244,7 +294,7 @@ void testCulling(){
 }
 }
 int main(){
-    try{testImmutableBlocks();testMaskedCoverage();testSeamTransitions();testCertificate();testCulling();
+    try{testImmutableBlocks();testMaskedCoverage();testSeamTransitions();testCertificate();testOccluderExtraction();testCulling();
         std::cout<<"GeometryClipmap masked coverage and block tests PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap masked FAIL: "<<e.what()<<'\n';return 1;}
 }

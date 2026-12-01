@@ -2,6 +2,7 @@
 #include "engine/render/TerrainControlMacroSampling.h"
 #include "engine/render/GeometryClipmapImportedView.h"
 #include "engine/render/GeometryClipmapTemporalHistory.h"
+#include "engine/render/GeometryClipmapLumaOccluders.h"
 #include "engine/render/CheckedSurfaceReceiverFrame.h"
 #include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
 #include "engine/render/MacroResidualReliefRay.h"
@@ -450,6 +451,65 @@ void testCheckedSurfaceReceiverFrame(){
     f.encoded(static_cast<CheckedSurfacePass>(8),true);
     require(f.failed(),"invalid pass refuses");
 }
+void testCheckedOccluderPublication(){
+    CheckedSurfaceOccluderPublication guard;
+    require(!guard.requiresChecked()&&guard.allowsOrdinaryPublication(1),"ordinary route unchanged");
+    require(!guard.checkedPublished({0,1})&&guard.checkedPublished({101,42}),"explicit checked publication");
+    require(guard.requiresChecked()&&guard.allowsChecked({101,42})&&
+            !guard.allowsChecked({102,42})&&!guard.allowsChecked({101,43})&&
+            !guard.allowsOrdinaryPublication(42)&&!guard.allowsOrdinaryPublication(41)&&
+            guard.allowsOrdinaryPublication(43),"restricted exact view/revision");
+    guard.leaveView();
+    require(guard.requiresChecked()&&!guard.allowsChecked({101,42})&&
+            !guard.checkedPublished({101,42}),"abandoned packet stays restricted");
+    require(guard.checkedPublished({102,43})&&guard.allowsChecked({102,43}),"fresh checked publication");
+    guard.leaveView();guard.ordinaryPublished();
+    require(!guard.requiresChecked()&&guard.allowsOrdinaryPublication(43),"ordinary replacement restores route");
+}
+
+void testLumaOccluderPacket(){
+    Fixture f;auto& d=f.d;auto& r=f.owner;
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 25;},64);
+    pages.advance({1,1});d.fence=1;
+    require(r.initialize(d),"Luma occluder owner");
+    auto view=r.prepare(d,pages,1,planGeometryClipmap(r.settings(),0,0));
+    require(bool(view),"Luma occluder view");
+    GeometryClipmapMaskedPlan mask;
+    mask.window=view->window;mask.coverageVersion=1;mask.tileSpanCm=400;
+    mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed={{0,0}};
+    mask.clipmapTriangles=2;
+    for(const auto& v:std::array<GeometryClipmapSeamPoint,4>{{{0,0,0.25f},{400,0,0.25f},
+            {400,400,0.25f},{0,400,0.25f}}})
+        mask.transition.vertices.push_back(geometryClipmapTransitionVertex(v));
+    mask.transition.indices={0,2,1,0,3,2};
+    const GiGpuBvhTri oldGround{{0,2,0,0},{0,2,4,0},{4,2,0,0},{1,1,1,0}};
+    const GiGpuBvhTri outside{{5,1,0,0},{5,1,1,0},{6,1,0,0},{1,1,1,0}};
+    const GiGpuBvhTri object{{3,1,3,0},{3,1,4,0},{4,1,3,0},{1,1,1,0}};
+    const std::array<GeometryClipmapLumaSceneCaster,3> casters{{
+        {oldGround,GeometryClipmapTileKey{0,0}},
+        {outside,GeometryClipmapTileKey{1,0}},{object,{}}}};
+    GeometryClipmapLumaSceneCasters scene{casters,{},true};
+    auto bvh=buildGeometryClipmapLumaOccluders(r,view,mask,pages,{},scene,4);
+    require(bvh&&bvh->triangles.size()==4&&giValidateGpuBvh(*bvh).valid,
+            "two seam triangles and both non-replaced casters");
+    require(std::none_of(bvh->triangles.begin(),bvh->triangles.end(),
+            [](const auto& t){return t.a.y==2.f;}),"old suppressed fallback caster removed");
+    require(!buildGeometryClipmapLumaOccluders(r,view,mask,pages,{},scene,3),
+            "whole scene budget refusal");
+    scene.complete=false;
+    require(!buildGeometryClipmapLumaOccluders(r,view,mask,pages,{},scene),"uncertified scene refused");
+    scene.complete=true;scene.origin.x=1;
+    require(!buildGeometryClipmapLumaOccluders(r,view,mask,pages,{},scene),"different scene rebase refused");
+    scene.origin={};
+    GeometryClipmapHeightPages other([](int64_t,int64_t){return 25;});
+    other.advance({1,1});
+    require(!buildGeometryClipmapLumaOccluders(r,view,mask,other,{},scene),"different source owner refused");
+    pages.advance({1,2});
+    require(!buildGeometryClipmapLumaOccluders(r,view,mask,pages,{},scene),"stale atlas refused");
+    view.reset();d.fence=0;d.completed=1;
+    require(r.shutdown(d),"Luma extraction did not retain GPU ownership");
+}
+
 void testLocalLightingSources(){
     std::set<size_t> keys;
     for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})for(bool appearance:{false,true}){
@@ -2193,6 +2253,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }

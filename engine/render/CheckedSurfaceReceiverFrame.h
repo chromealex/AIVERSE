@@ -32,4 +32,28 @@ private:
     uint8_t seen_=0;
     bool failed_=false;
 };
+
+// A replacement-terrain BVH is not an ordinary scene BVH. Its restriction
+// persists across view departure until a genuinely newer ordinary packet is
+// successfully published. A rejected registration must never light fallback
+// with the replacement packet or allow the next view to reuse it.
+class CheckedSurfaceOccluderPublication {
+public:
+    bool requiresChecked()const noexcept{return restricted_;}
+    bool allowsOrdinaryPublication(uint64_t revision)const noexcept{
+        return !restricted_||revision>plan_.geometryRevision;
+    }
+    void ordinaryPublished()noexcept{restricted_=false;plan_={};}
+    bool checkedPublished(CheckedSurfaceReceiverPlan plan)noexcept{
+        if(!plan.valid()||(restricted_&&plan.geometryRevision<=plan_.geometryRevision))return false;
+        restricted_=true;plan_=plan;return true;
+    }
+    bool allowsChecked(CheckedSurfaceReceiverPlan plan)const noexcept{
+        return !restricted_||(plan.valid()&&plan==plan_);
+    }
+    void leaveView()noexcept{plan_.sceneToken=0;}
+private:
+    bool restricted_=false;
+    CheckedSurfaceReceiverPlan plan_{};
+};
 } // namespace aiverse::render

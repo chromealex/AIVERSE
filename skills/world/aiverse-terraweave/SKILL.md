@@ -2019,3 +2019,27 @@ substitution and prior output. Strict Luma history is invalidated every
 frame and on departure (pending fences remain owned). No analytic-depth,
 indirect GI, automatic BVH generation or production activation.
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7e.md`; full CTest/native QA NOT RUN.
+
+
+## Stage 6c7f — bounded Clipmap visibility BVH extraction
+
+Use extractGeometryClipmapMaskedOccluders with the exact current height cache,
+masked plan and presentation origin. It extracts every selected regular block
+and replacement seam (including off-camera casters), with exact tile-area
+and count checks. Displaced R32F heights use the existing immutable physical
+offset array; undisplaced nonzero spatial morph is refused until native
+precision parity is proven. Build the combined visibility-only packet with
+buildGeometryClipmapLumaOccluders, supplying a complete host-certified remaining
+scene roster, tagged fallback heightfield tiles and the same origin. Only
+suppressed fallback heightfield casters are removed; protected and other
+casters must remain. The existing 8192-triangle Luma BVH limit applies to
+the entire packet; no partial success or new GPU geometry owner.
+Publish a fresh nonzero monotonically increasing geometry revision with
+LumaWeavePostProcess::publishFreshCheckedGeometry after beginView and source
+publication, then use the exact same mask in the checked receiver route.
+A freshly published replacement BVH is permanently checked-only until a
+newer ordinary BVH is successfully published. Failed registration, missing
+receiver completion or departure suppress Luma composition; the host can
+restore fallback lighting by publishing a newer matching fallback BVH. No automatic host transaction, indirect albedo,
+whole-ring extraction, hardware RT or production activation yet.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7f.md; repository CTest/native QA NOT RUN.

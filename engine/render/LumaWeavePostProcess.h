@@ -134,6 +134,7 @@ public:
         rtPacket_.reset();
         requestedQuality_=quality_=LumaWeaveQuality::Balanced;
         adaptiveEnabled_=false;composeWithStaticGrid_=false;checkedReceiverPrevious_=false;
+        checkedGeometry_.ordinaryPublished();
         graphicsUse_.afterGpuIdle();
         frame_={};last_={};
         return true;
@@ -223,12 +224,26 @@ public:
         return true;
     }
     bool publishGeometry(const GiGpuBvh& bvh,uint64_t revision) {
-        if(!ready())return false;
+        if(!ready()||!checkedGeometry_.allowsOrdinaryPublication(revision))return false;
         if(geometryPublished_ && producer_.geometryRevision()==revision)
             return true;
         if(!producer_.setGeometry(bvh,revision))return false;
         geometryPublished_=true;
+        checkedGeometry_.ordinaryPublished();
         return true;
+    }
+
+    // Explicit publication of a newly built checked receiver BVH. Never
+    // accept a stale revision through the ordinary publication reuse path.
+    // A replacement packet is restricted to this checked view; if terrain
+    // registration refuses, no direct Luma is composed until the host
+    // successfully publishes a newer matching ordinary or checked BVH.
+    bool publishFreshCheckedGeometry(const GiGpuBvh& bvh,uint64_t revision,uint64_t sceneToken) {
+        if(!sceneToken||sceneToken_!=sceneToken||!revision||bvh.triangles.empty()||
+           !checkedReceiverBaseInputs()||material_.valid()||surface_.valid()||
+           (geometryPublished_&&revision<=producer_.geometryRevision()))return false;
+        if(!publishGeometry(bvh,revision))return false;
+        return checkedGeometry_.checkedPublished({sceneToken,revision});
     }
 
     // The caller must publish this material texture for EXACTLY this scene
@@ -236,6 +251,7 @@ public:
     // In particular an old material G-buffer from another viewport is unsafe.
     void beginView(uint64_t sceneToken) {
         if(!sceneToken)throw std::invalid_argument("LumaWeave requires nonzero view serial");
+        checkedGeometry_.leaveView();
         sceneToken_=sceneToken;
         material_={};receiverDepth_={};
         surface_={};surfaceReceiverDepth_={};
@@ -344,14 +360,14 @@ public:
         return {sceneToken_,geometryRevision};
     }
     void acceptCheckedSurfaceReceiverFrame(CheckedSurfaceReceiverPlan plan,bool complete)override {
-        const bool requested=plan.valid();
+        const bool requested=plan.valid()||checkedGeometry_.requiresChecked();
         // Strict terrain route deliberately does not reuse independent
         // Luma history until geometry/VT/view continuity is certified.
         // Also invalidate on departure; pending completion cannot revive it.
         if(requested||checkedReceiverPrevious_)producer_.invalidateHistory();
         checkedReceiverPrevious_=requested;
         frame_.checkedReceiversRequested=requested;
-        frame_.checkedReceiversComplete=requested&&complete&&
+        frame_.checkedReceiversComplete=plan.valid()&&complete&&
             plan.sceneToken==sceneToken_&&checkedReceiverInputs(plan.geometryRevision)&&
             frame_.eligible&&material_.valid()&&receiverDepth_.valid()&&
             surface_.valid()&&surfaceReceiverDepth_.valid()&&
@@ -439,6 +455,7 @@ public:
                 quality_=adaptive_.quality();
         }
         frame_={};
+        frame_.checkedReceiversRequested=checkedGeometry_.requiresChecked();
         frame_.lastGpuCompletion=producer_.poll();
         // Metal compositor must NEVER sample the source depth texture while
         // it is simultaneously attached as a depth target. Use a separate,
@@ -529,19 +546,23 @@ public:
         // Do not bypass existing ScreenLighting, PostFx, HUD or UI pipeline.
         downstream_.resolve(device,out,frame);
         // Reset token so even an automatic caller begins a distinct frame.
+        checkedGeometry_.leaveView();
         sceneToken_=0;objectVelocity_={};
         material_={};receiverDepth_={};materialToken_=0;
         surface_={};surfaceReceiverDepth_={};surfaceToken_=0;
     }
 
 private:
-    bool checkedReceiverInputs(uint64_t revision)const {
-        return revision&&sceneToken_&&ready()&&dev_->gpuHealthy()&&dev_->gpuSubmissionFence()&&
+    bool checkedReceiverBaseInputs()const {
+        return sceneToken_&&ready()&&dev_->gpuHealthy()&&dev_->gpuSubmissionFence()&&
             enabled_&&!adaptiveEnabled_&&lumaWeavePbrTier(quality_)&&producer_.pbrAvailable()&&
-            sourcesPublished_&&geometryPublished_&&!producer_.busy()&&producer_.sourceCount()!=0&&
-            producer_.geometryRevision()==revision&&
+            sourcesPublished_&&!producer_.busy()&&producer_.sourceCount()!=0&&
             legacy_.count()==0&&!legacy_.hasStaticLightGrid()&&!composeWithStaticGrid_&&
             downstream_.active()&&downstream_.supportsLegacyLocalSurfaceLighting();
+    }
+    bool checkedReceiverInputs(uint64_t revision)const {
+        return revision&&checkedReceiverBaseInputs()&&geometryPublished_&&producer_.geometryRevision()==revision&&
+            checkedGeometry_.allowsChecked({sceneToken_,revision});
     }
     bool legacyConflict() const {
         return legacy_.count()!=0 ||
@@ -678,6 +699,7 @@ private:
     LumaWeaveAdaptiveBudget adaptive_{};
     bool adaptiveEnabled_=false;
     bool composeWithStaticGrid_=false,checkedReceiverPrevious_=false;
+    CheckedSurfaceOccluderPublication checkedGeometry_;
     FrameStats frame_{},last_{};
 };
 
