@@ -203,4 +203,24 @@ inline bool packTerrainMacroReliefSlot(const TerrainMacroReliefLayout& l,uint32_
     q.grain[0]=1.f; // both explicit and derived terrain charts use RG16
     out=q;return true;
 }
+// Composite slots preserve the canonical grain and shape parameters.
+// Terrain U5 still owns all albedo-band parameters. For this union only,
+// U6 detail.xy = logical height size, detail.zw = signed UV slopes;
+// pigment.z = composite tag, pigment.w = normalized blend extent.
+// keys.w stays the exact one-based signed array layer.
+// The shader can recover the same continuous-only substrate record.
+inline bool promoteTerrainMacroCompositeSlot(const TerrainMacroReliefLayout& l,uint32_t slot,
+        uint8_t cap,float3 towardCamera,bool orthographic,bool depthZeroToOne,
+        macro::AnalyticGpuParams& substrate) {
+    if(cap!=3||slot>=32||!validTerrainMacroReliefLayout(l)||!l.layer[slot]||
+       substrate.appearance.keys[3]!=l.layer[slot]||substrate.pigment[2]!=0.f)return false;
+    const auto& s=*l.palette->slots[slot];
+    macro::AnalyticGpuParams q;
+    if(!macro::packCompositeReliefGpu(s.profile,towardCamera,orthographic,depthZeroToOne,q))return false;
+    q.appearance.keys[3]=l.layer[slot];
+    q.appearance.detail[0]=substrate.shape[0];q.appearance.detail[1]=substrate.shape[1];
+    q.appearance.detail[2]=substrate.grain[1];q.appearance.detail[3]=substrate.grain[2];
+    q.pigment[2]=1.f;q.pigment[3]=substrate.shape[3];
+    substrate=q;return true;
+}
 } // namespace aiverse::render
