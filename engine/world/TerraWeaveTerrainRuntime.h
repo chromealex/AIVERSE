@@ -53,6 +53,7 @@ public:
     // real reader-exclusion barrier. No callback may mutate terrain state.
     using SurfaceTransform=std::function<TerrainPatch(TerrainPatch)>;
     void setSurfaceTopology(uint64_t epoch,SurfaceTransform transform){
+        if(heightOverlay_)throw std::logic_error("TerraWeave height overlay and cut topology require a composed owner");
         if(!epoch||epoch<=surfaceEpoch_||!transform)
             throw std::invalid_argument("TerraWeave surface epoch must increase");
         auto next=pending_;
@@ -71,8 +72,37 @@ public:
         surfaceGroupCells_.swap(cells);surfaceGroupSoilRevision_=soilRevision;
         surfaceGroupExclusive_=std::move(exclusive);
     }
+    // Optional continuous height-only surface owner (e.g. snow). It is
+    // exclusive with a cut topology. Dirty rectangles cover all changed
+    // offset samples, including interpolation halos. nullopt = all tiles.
+    // Once enabled, the binding must survive until coordinator shutdown;
+    // a zero sampler removes the layer without resetting the epoch.
+    using HeightOverlay=EarthworksNavSource::HeightOffset;
+    bool heightOverlayActive()const noexcept{return bool(heightOverlay_);}
+    void setHeightOverlay(uint64_t epoch,HeightOverlay offset,
+            const std::optional<std::vector<RectCm>>& dirty,
+            std::function<bool()> exclusive){
+        if(surfaceTransform_||!surfaceGroupCells_.empty()||!offset||
+           !epoch||epoch<=surfaceEpoch_||!exclusive||!exclusive())
+            throw std::invalid_argument("TerraWeave height overlay requires exclusive full-height ownership");
+        auto next=pending_;
+        const int64_t span=int64_t(cellSizeMetres_)*100;
+        for(const auto& [cell,resident]:residents_){
+            (void)resident;
+            const int64_t x=int64_t(cell.x)*span,z=int64_t(cell.z)*span;
+            // Initial activation also replaces any old adaptive visuals.
+            const bool hit=!heightOverlay_||!dirty||
+                std::any_of(dirty->begin(),dirty->end(),[&](const RectCm& r){
+                    return x<=r.maxX&&x+span>=r.minX&&z<=r.maxZ&&z+span>=r.minZ;
+                });
+            if(hit)next.insert_or_assign(cell,earth_.revision());
+        }
+        heightOverlay_=std::move(offset);heightOverlayExclusive_=std::move(exclusive);
+        surfaceEpoch_=epoch;pending_.swap(next);
+    }
     uint32_t terrainResolution()const noexcept{return resolution_;}
     bool surfaceGroupReady()const noexcept{
+        if(heightOverlay_)return pending_.empty();
         if(surfaceGroupCells_.empty())return true;
         if(surfaceGroupSoilRevision_!=earth_.revision()||!pending_.empty()||residents_.size()!=surfaceGroupCells_.size())return false;
         for(const auto& cell:surfaceGroupCells_){
@@ -225,14 +255,18 @@ public:
             throw std::logic_error("TerraWeave surface group pins/soil changed: reconcile a new certified group");
         if(!surfaceGroupCells_.empty()&&!surfaceGroupReady()&&(!surfaceGroupExclusive_||!surfaceGroupExclusive_()))
             throw std::logic_error("TerraWeave surface group publication requires exclusive readers");
+        // A budgeted update may span several frames; no renderer, physics
+        // or nav reader may observe a partially published snow seam.
+        if(heightOverlay_&&(!heightOverlayExclusive_||!heightOverlayExclusive_()))
+            throw std::logic_error("TerraWeave height overlay publication requires exclusive readers");
         std::map<world::Cell,SparseTerrainView> visualPlan;
-        if(!surfaceTransform_)for(const auto& tile:adaptive) {
+        if(!surfaceTransform_&&!heightOverlay_)for(const auto& tile:adaptive) {
             if(!needed.contains(tile.cell) ||
                tile.resolution<2 || tile.resolution>129 ||
                !visualPlan.emplace(tile.cell,tile).second)
                 throw std::invalid_argument("TerraWeave invalid adaptive terrain plan");
         }
-        if(!surfaceTransform_&&!adaptive.empty() && visualPlan.size()!=needed.size())
+        if(!surfaceTransform_&&!heightOverlay_&&!adaptive.empty() && visualPlan.size()!=needed.size())
             throw std::invalid_argument("TerraWeave incomplete adaptive terrain plan");
         // A camera move can require re-meshing with no soil mutation.
         // Do not publish the same stale LOD when neighbor edge ratios changed.
@@ -302,6 +336,8 @@ public:
                     notified=std::move(visual);
                 }else{
                     auto baked=bakeEarthworksTerrainPatch(earth_,tile,cellSizeMetres_,resolution_);
+                    if(heightOverlay_)
+                        baked=composeTerrainHeightOverlay(std::move(baked),surfaceEpoch_,heightOverlay_);
                     if(surfaceTransform_){
                         const auto soilRevision=baked.sourceRevision;
                         baked=surfaceTransform_(std::move(baked));
@@ -417,6 +453,12 @@ public:
                 dirty.push_back(change.bounds);
         }
         if(dirty.empty())return true;
+        if(heightOverlay_){
+            // Same frozen continuous offset field at nav column centres.
+            // As with baseline Earthworks navigation, this samples height,
+            // not exact triangle contacts; physical collision is separate.
+            return refreshEarthworksNav(mesh,source.withHeightOffset(heightOverlay_),dirty,error);
+        }
         if(!surfaceEpoch_)return refreshEarthworksNav(mesh,source,dirty,error);
         if(!pending_.empty()){
             if(error)*error="TerraWeave surface topology is not fully published";
@@ -526,6 +568,8 @@ private:
     int32_t cellSizeMetres_=256;
     uint32_t resolution_=33;
     SurfaceTransform surfaceTransform_;
+    HeightOverlay heightOverlay_;
+    std::function<bool()> heightOverlayExclusive_;
     std::set<world::Cell> surfaceGroupCells_;
     std::function<bool()> surfaceGroupExclusive_;
     uint64_t surfaceGroupSoilRevision_=0;
