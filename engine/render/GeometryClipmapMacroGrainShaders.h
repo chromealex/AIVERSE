@@ -1,6 +1,6 @@
 // Optional source permutations for the same-ray MACRO granular terrain
 // path. No new mesh, geometry selection or shader-side grain implementation.
-// Staged separately from pipeline registration until native validation.
+// Optional native route; the continuous-relief adapter extends these phases.
 #pragma once
 #include "engine/render/GeometryClipmapMacroReplayShaders.h"
 #include "engine/render/TerrainControlMacroGrains.h"
