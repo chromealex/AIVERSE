@@ -9,10 +9,9 @@
 namespace aiverse::render::macro {
 
 constexpr uint32_t maxTileScratchSlots=8;
-// Reserve capacity for multiple in-flight GPU submissions. Current Metal
-// and Vulkan backends have 3 and 2 frame slots respectively. This is a
-// conservative work policy, not proof of completion or guaranteed fairness.
-constexpr uint32_t stableTileScratchJobsPerSubmission=2;
+// Reserve capacity for multiple in-flight GPU submissions. The normal
+// limit is two; an explicitly admitted burst may reach three only if
+// completed/free slots allow the reserve. Neither proves completion or fairness.
 
 class TileScratchPool {
 public:
@@ -35,7 +34,8 @@ public:
     // rendered by this renderer in the current submission. Allocation
     // failures count too. Availability never authorizes reuse by itself;
     // acquire() still checks the actual completion fence.
-    uint32_t availableStableJobs(const gfx::Device& dev)const noexcept{
+    uint32_t availableStableJobs(const gfx::Device& dev,
+            uint32_t submissionLimit=stableTileScratchJobsPerSubmission)const noexcept{
         const uint64_t fence=dev.gpuSubmissionFence(),completed=dev.gpuCompletedFence();
         if(!fence||completed>=fence||!dev.gpuHealthy())return 0;
         uint32_t occupied=0,available=0;
@@ -43,8 +43,7 @@ public:
             if(slot.fence==fence)++occupied;
             else if(!slot.fence||slot.fence<=completed)++available;
         }
-        return occupied>=stableTileScratchJobsPerSubmission?0u:
-            std::min(available,stableTileScratchJobsPerSubmission-occupied);
+        return limitAdaptiveScratchJobs(available,occupied,submissionLimit);
     }
     // Only the current render thread may acquire. Output remains borrowed
     // and stable through the fence; a later acquisition cannot alias it.

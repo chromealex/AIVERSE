@@ -2727,10 +2727,17 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             macro::ScreenTileHistory* history;
             ~FinishMacroHistory(){if(history)history->finish();}
         } finishMacroHistory{history};
-        uint32_t jobs=automaticMacro?
-            std::min(macroJobs,macroTileScratch_.availableStableJobs(*dev_)):macroJobs;
+        uint64_t effectiveBudget=macroBudget;
+        uint32_t jobs=macroJobs;
         if(automaticMacro){
-            macroLocalTileStats_.submissionJobLimit=jobs;
+            const auto limits=history?history->replayGovernor().limits():macro::AdaptiveReplayLimits{};
+            macroLocalTileStats_.adaptive=limits;
+            const uint32_t submissionJobs=macroTileScratch_.availableStableJobs(*dev_,limits.submissionJobs);
+            macroLocalTileStats_.submissionJobLimit=submissionJobs;
+            jobs=std::min({macroJobs,limits.viewJobs,submissionJobs});
+            effectiveBudget=std::min(macroBudget,uint64_t(jobs)*macro::screenTileSide*
+                macro::screenTileSide*limits.samplesPerPixel);
+            macroLocalTileStats_.adaptiveSampleBudget=effectiveBudget;
             // Do not close the native pass or allocate scratch when the
             // exact three-pass replay cannot fit even one complete tile.
             if(jobs){
@@ -2748,7 +2755,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         const auto preferences=history?history->preferences():std::span<const macro::ScreenTilePreference>{};
         const auto quality=automaticMacro?macro::ScreenTileQualityPolicy::CoverageFirst:
             macro::ScreenTileQualityPolicy::QualityFirst;
-        const bool validPlan=fence&&dev_->gpuHealthy()&&planMacroTiles(macroBudget,jobs,plan,macroOrder,preferences,quality)&&
+        const bool validPlan=fence&&dev_->gpuHealthy()&&planMacroTiles(effectiveBudget,jobs,plan,macroOrder,preferences,quality)&&
             plan.width==uint32_t(sw)&&plan.height==uint32_t(sh);
         if(automaticMacro&&validPlan){
             macroLocalTileStats_.uniqueDemands=plan.uniqueDemands;

@@ -1586,6 +1586,8 @@ public:
         // Planned/encoded work counters, not GPU completion or refined-pixel coverage.
         uint32_t replayJobLimit=0,drawLimitedJobs=0,uniqueDemands=0,skippedTiles=0,downgradedTiles=0;
         uint64_t replayDrawsPerPass=0,plannedSamples=0,plannedPixels=0,encodedSamples=0,encodedPixels=0;
+        macro::AdaptiveReplayLimits adaptive{};
+        uint64_t adaptiveSampleBudget=0;
         bool unsupportedScene=false;
     };
     const MacroLocalTileStats& macroLocalTileStats()const noexcept{return macroLocalTileStats_;}

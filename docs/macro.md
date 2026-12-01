@@ -1,6 +1,6 @@
 # MACRO — Virtual Microgeometry
 
-Status: Stage 17A coverage-first adaptive local replay source integration; opt-in only, full native build and visual/performance acceptance pending.
+Status: Stage 17B1 completed-view GPU pressure and bounded scratch burst source integration; opt-in only, full native build and visual/performance acceptance pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.
 The design is genre independent, works in an arbitrary local surface frame, and
@@ -1376,6 +1376,39 @@ draws per pass, planned/encoded samples and native pixel footprints.
 Encoded work is not proof of GPU completion or refined-pixel coverage.
 No GPU timing-driven feedback, larger scratch throughput, or default
 enablement is claimed. Terrain remains delegated.
+
+### Stage 17B1 — completed-view GPU pressure governor and scratch burst
+
+The existing PRISMA per-view scoped GPU timing owner drives the optional
+automatic MACRO replay work governor. It consumes only a fresh completed
+view query sequence, with the completed-fence snapshot at read and
+bounded freshness (eight CPU frames / completed fences). This is
+whole-view pressure, not isolated MACRO GPU time. No nested scope, timing
+queue drain, whole-frame substitution, FPS or CPU-frame-time estimate.
+A new view baselines the existing query; camera cuts, retirement and
+device shutdown use the existing bounded history owner.
+
+The default 60 Hz target has four work tiers: Low (one 2x2-budget
+tile), Medium (one 4x4-budget tile), Balanced (two 4x4-budget tiles),
+Burst (three 4x4-budget tiles). Four consecutive slow queries above
+115% of target step down; 24 fast queries below 75% step up, with six
+new-query cooldown after a step. Repeated CPU visits and duplicate
+sequences never advance streaks. Missing/stale timing removes burst
+permission and keeps previous reductions; an untimed new view keeps
+the conservative two-job baseline. Caller caps, exact draw cost and
+coverage-first planning still apply.
+
+The eight-slot scratch pool and actual completion-fence lifetime remain
+unchanged. A third automatic job is admitted only if the available
+free/completed slots can retain two additional slots; the stable two
+jobs remain available under the original policy. All views using this
+renderer share occupied slots in the same submission, including failed
+allocations. No guaranteed multi-view fairness or cross-renderer cap.
+The extra third job does not require more persistent slots or same-fence
+aliasing. Renderer diagnostics expose the tier, view timing freshness,
+sequence, measured view ms and adaptive sample budget. Live native
+throughput, host timing coverage and actual GPU performance remain
+unverified. TerraWeave remains delegated.
 
 ## Verification
 

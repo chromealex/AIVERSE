@@ -431,6 +431,23 @@ downgradedTiles, plannedSamples/Pixels and encodedSamples/Pixels.
 These count admitted/encoded work, not GPU timing or proven coverage.
 Native throughput, adaptive timing and default enablement remain pending.
 
+### Stage 17B1 — GPU pressure and scratch burst
+
+Use AdaptiveReplayGovernor in the bounded existing per-view history.
+PRISMA feeds only its accepted completed scoped view query sequence
+and completed fence at read. Whole-view pressure, not MACRO-only
+timing; no nested queries, FPS or CPU timing. Four slow / 24 fast
+samples at the default 60 Hz target, six-sample cooldown, tiered one
+low-rate / one full-rate / two full-rate / three full-rate budgets.
+Ignore duplicate samples; remove burst on stale/missing data without
+promoting a reduced view. Preserve caller, draw and sample caps.
+A third job needs actual free/completed slots with two spare; the
+same eight-slot pool and fence ownership remain unchanged. No global
+fairness claim. Explicit callbacks keep the previous behavior.
+Inspect adaptive tier, timingFresh, sampleSequence, viewGpuMs,
+adaptiveSampleBudget; native timing/throughput and host coverage
+remain pending.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for

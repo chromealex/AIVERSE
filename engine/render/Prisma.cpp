@@ -1279,9 +1279,21 @@ void Prisma::acceptMotionReactiveMask(MotionTextureInput input) {
 macro::ScreenTileHistory* Prisma::macroTileHistory() {
     constexpr size_t maxViews=16;
     if(!macroTileCompositionTarget_.valid())return nullptr;
-    if(auto it=macroTileHistories_.find(viewId_);it!=macroTileHistories_.end())return &it->second;
-    if(macroTileHistories_.size()>=maxViews)return nullptr;
-    return &macroTileHistories_.try_emplace(viewId_).first->second;
+    const auto sample=scopedGpuTimings_.find(viewId_);
+    const uint64_t sequence=sample==scopedGpuTimings_.end()?0:sample->second.sampleSequence;
+    auto it=macroTileHistories_.find(viewId_);
+    if(it==macroTileHistories_.end()){
+        if(macroTileHistories_.size()>=maxViews)return nullptr;
+        it=macroTileHistories_.try_emplace(viewId_).first;
+        it->second.replayGovernor().reset(sequence);
+    }
+    // Consume the existing view timing owner; do not begin a nested
+    // query or drain another component's GPU timing queue.
+    if(dev_)it->second.replayGovernor().observe(dev_->frameSerial(),sequence,
+        sample==scopedGpuTimings_.end()?0.0:sample->second.lastGpuMs,
+        sample==scopedGpuTimings_.end()?0:sample->second.gpuFenceAtRead,
+        dev_->gpuCompletedFence());
+    return &it->second;
 }
 
 void Prisma::resetMotionHistory(uint64_t id) {

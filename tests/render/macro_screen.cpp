@@ -19,6 +19,48 @@ static ScreenSurfaceVertex vertex(float3 p,float2 uv,float4 clip){
 }
 
 int main(){
+    // Completed per-view timing, not CPU frame time. Distinct scopes are
+    // consumed once; pre-admission results and duplicates cannot promote.
+    AdaptiveReplayGovernor governor;
+    governor.reset(100);
+    governor.observe(1,100,1.0,1,1);
+    assert(!governor.limits().timingFresh&&governor.limits().tier==ReplayLoadTier::Balanced);
+    uint64_t timingFrame=1,sequence=100;
+    const auto sample=[&](double ms){
+        ++timingFrame;++sequence;
+        governor.observe(timingFrame,sequence,ms,timingFrame,timingFrame);
+    };
+    for(uint32_t i=0;i<macroSlowSamples;++i)sample(30);
+    assert(governor.limits().tier==ReplayLoadTier::Medium&&governor.limits().viewJobs==1);
+    for(uint32_t i=0;i<macroTimingCooldown+macroSlowSamples;++i)sample(30);
+    assert(governor.limits().tier==ReplayLoadTier::Low&&governor.limits().samplesPerPixel==4);
+    // Dropout keeps reduced quality, never promotes. Duplicates do not
+    // advance the recovery streak; a missing fence cannot be evidence.
+    for(uint32_t i=0;i<macroTimingMaxAge+2;++i){
+        ++timingFrame;
+        governor.observe(timingFrame,sequence,1.0,1,timingFrame);
+    }
+    assert(governor.limits().tier==ReplayLoadTier::Low&&!governor.limits().timingFresh);
+    for(uint32_t i=0;i<macroFastSamples;++i)sample(1);
+    assert(governor.limits().tier==ReplayLoadTier::Medium);
+    for(uint32_t i=0;i<macroTimingCooldown+macroFastSamples;++i)sample(1);
+    assert(governor.limits().tier==ReplayLoadTier::Balanced);
+    for(uint32_t i=0;i<macroTimingCooldown+macroFastSamples;++i)sample(1);
+    assert(governor.limits().tier==ReplayLoadTier::Burst&&governor.limits().submissionJobs==3);
+    const auto accepted=governor.limits().sampleSequence;
+    governor.observe(timingFrame,++sequence,100.0,timingFrame,timingFrame);
+    assert(governor.limits().sampleSequence==accepted);
+    governor.observe(++timingFrame,sequence,1.0,0,timingFrame);
+    assert(!governor.limits().timingFresh&&governor.limits().tier==ReplayLoadTier::Balanced);
+    AdaptiveReplayGovernor independent;
+    assert(independent.limits().tier==ReplayLoadTier::Balanced&&!independent.limits().timingFresh);
+    assert(limitAdaptiveScratchJobs(8,0,2)==2&&limitAdaptiveScratchJobs(8,0,3)==3);
+    assert(limitAdaptiveScratchJobs(4,0,3)==2&&limitAdaptiveScratchJobs(5,0,3)==3);
+    assert(limitAdaptiveScratchJobs(3,2,3)==1&&limitAdaptiveScratchJobs(2,2,3)==0);
+    assert(limitAdaptiveScratchJobs(2,0,3)==2&&limitAdaptiveScratchJobs(1,1,3)==1);
+    assert(limitAdaptiveScratchJobs(8,3,3)==0&&limitAdaptiveScratchJobs(8,0,0)==0);
+    assert(limitAdaptiveScratchJobs(8,0,UINT32_MAX)==3);
+
     RasterSamplingPlan raster;
     assert(planRasterSampling(1280,720,4,maxRasterSampleBudget,raster));
     assert(raster.samplesPerAxis==4&&raster.renderWidth==5120&&raster.renderHeight==2880&&
