@@ -3,6 +3,7 @@
 // A fine tile uses a nested grid. On an unrefined edge collapse boundary
 // vertices to the canonical coarse vertices; omit zero-area triangles.
 // Both owners then share the actual edge segments, not just interpolated Y.
+#include "TerraWeaveSnowNestedGrid.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -10,8 +11,6 @@
 #include <utility>
 
 namespace aiverse::terraweave {
-constexpr uint8_t snowEdgeWest=1,snowEdgeEast=2,snowEdgeSouth=4,snowEdgeNorth=8;
-constexpr uint8_t snowAllEdges=15;
 constexpr int64_t snowRefinementWorldLimitCm=100000000;
 struct SnowRefinementConfig {
     uint32_t factor=1; // disabled by default; 2..8 nested subdivisions
@@ -23,42 +22,6 @@ struct SnowRefinedTile {
     uint8_t fineEdges=0;
     bool operator==(const SnowRefinedTile&)const=default;
 };
-inline bool validSnowNestedGrid(uint32_t base,uint32_t fine,uint8_t edges)noexcept{
-    return base>=2&&fine>base&&fine<=129&&(fine-1)%(base-1)==0&&
-        (fine-1)/(base-1)<=8&&!(edges&~snowAllEdges);
-}
-inline uint32_t snowNestedTriangleCount(uint32_t base,uint32_t fine,uint8_t edges)noexcept{
-    if(!validSnowNestedGrid(base,fine,edges))return 0;
-    uint32_t coarseEdges=0;
-    for(uint8_t bit=1;bit<=8;bit<<=1)coarseEdges+=(edges&bit)==0;
-    return 2*(fine-1)*(fine-1)-coarseEdges*(fine-base);
-}
-struct SnowGridTriangle {uint32_t a=0,b=0,c=0;};
-template<class Visitor>
-inline bool visitSnowNestedTriangles(uint32_t base,uint32_t fine,uint8_t edges,Visitor&& visit){
-    const auto expected=snowNestedTriangleCount(base,fine,edges);
-    if(!expected)return false;
-    const uint32_t end=fine-1,ratio=end/(base-1);
-    const auto vertex=[&](uint32_t x,uint32_t z){
-        if((x==0&&!(edges&snowEdgeWest))||(x==end&&!(edges&snowEdgeEast)))z=z/ratio*ratio;
-        if((z==0&&!(edges&snowEdgeSouth))||(z==end&&!(edges&snowEdgeNorth)))x=x/ratio*ratio;
-        return z*fine+x;
-    };
-    uint32_t count=0;
-    const auto emit=[&](uint32_t a,uint32_t b,uint32_t c){
-        const int ax=int(a%fine),az=int(a/fine),bx=int(b%fine),bz=int(b/fine),cx=int(c%fine),cz=int(c/fine);
-        const int cross=(bz-az)*(cx-ax)-(bx-ax)*(cz-az); // +Y winding
-        if(cross<0)return false;
-        if(cross){visit(SnowGridTriangle{a,b,c});++count;}
-        return true;
-    };
-    for(uint32_t z=0;z<end;++z)for(uint32_t x=0;x<end;++x){
-        const auto a=vertex(x,z),b=vertex(x+1,z),c=vertex(x+1,z+1),d=vertex(x,z+1);
-        if(!emit(a,c,b)||!emit(a,d,c))return false;
-    }
-    return count==expected;
-}
-
 struct SnowRefinementPlan {
     using Key=std::pair<int32_t,int32_t>;
     uint32_t base=0,fine=0,reservedIds=0,maxMarkedTiles=0;
