@@ -4,6 +4,7 @@
 #include "engine/render/Model.h"
 #include "engine/render/GiCpuAlphaVisibility.h"
 #include "engine/render/LumaGpuReliefPacket.h"
+#include "engine/render/GpuMaterialState.h"
 #include "engine/render/LumaCasterDrawRoute.h"
 #include <algorithm>
 
@@ -54,6 +55,7 @@ struct CheckedGrainModelReceipt {
     gfx::BufferHandle vb{},ib{};
     int normalSlot=-1;
     gfx::TextureHandle normal{};
+    Material selected{}; // actual draw-selected material, not only the common normal image
     bool current(const gfx::Device& dev)const noexcept{
         if(!model||geometry!=model->geometryRevision||material!=model->materialRevision||
            vb!=model->vb||ib!=model->ib||normalSlot<0||size_t(normalSlot)>=model->images.size()||
@@ -176,12 +178,12 @@ struct CheckedAlphaDrawSidecars {
         if(const auto* base=resolveMaterialImage(model,mat,&Material::baseTex);
            base&&base->virtualFallbackMaxDimension)return {};
         CheckedGrainModelReceipt receipt{&model,model.geometryRevision,model.materialRevision,
-            model.vb,model.ib,mat.normalTex,normal->tex};
+            model.vb,model.ib,mat.normalTex,normal->tex,mat};
         if(!receipt.current(*device)||!work.add(grainReceipts.size()+1u))return {};
         bool known=false;
         for(const auto& old:grainReceipts)if(old.model==receipt.model&&old.normalSlot==receipt.normalSlot){
             if(!old.current(*device)||old.normal!=receipt.normal)return {};
-            known=true;break;
+            if(equivalentGpuMaterial(model,old.selected,model,mat)){known=true;break;}
         }
         if(!known){
             if(grainReceipts.size()>=GiCpuAlphaVisibility::kMaxImages)return {};

@@ -23,6 +23,10 @@ public:
         }
         seen_|=bit;
     }
+    // Additional members of the same checked scene (e.g. ModelDraw
+    // displaced receivers) can poison the group without forging another
+    // registration or consuming one of its three terrain callback bits.
+    void invalidate()noexcept{failed_=true;}
     bool complete()const noexcept{return plan_.valid()&&seen_==7&&!failed_;}
     bool failed()const noexcept{return failed_;}
     CheckedSurfaceReceiverPlan plan()const noexcept{return plan_;}

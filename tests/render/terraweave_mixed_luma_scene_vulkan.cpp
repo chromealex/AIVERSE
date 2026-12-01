@@ -6,6 +6,7 @@
 #include "engine/render/EcsLumaModelRender.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/TerrainControlMacroAssetPublication.h"
+#include "engine/render/MacroResidentNormalBake.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "tests/AlwaysCheck.h"
@@ -193,8 +194,28 @@ void run(gfx::Device& dev,bool gpuRoute){
     // ModelDraw diagnostic, without changing its ordinary initial material.
     dynamic->images.resize(2);
     for(auto& image:dynamic->images){image.width=image.height=2;image.rgba.assign(16,255);}
+    std::vector<uint8_t> modelNormalBytes;
+    for(unsigned i=0;i<4;++i)modelNormalBytes.insert(modelNormalBytes.end(),{128,128,255,255});
+    const auto modelNormal=std::make_shared<const std::vector<uint8_t>>(std::move(modelNormalBytes));
+    dynamic->images[0].name="checked-macro-normal";dynamic->images[0].rgba.clear();
+    dynamic->images[0].sharedRgba=modelNormal;
+    dynamic->images[0].preserveAlphaCoverage=false;
     dynamic->images[1].retainMacroHeightVisibility=true;
     CHECK(uploadModel(dev,*dynamic,true));
+    // Prepare the actual derived composite texture once, not during a
+    // checked view. Preserve the source-pixel receipt from the upload.
+    Material compositeProfile=dynamic->materials[0];
+    compositeProfile.doubleSided=false;compositeProfile.normalTex=0;
+    compositeProfile.macro.mode=macro::MaterialMode::Granular;
+    compositeProfile.macro.maxDisplacementMetres=.05f;
+    compositeProfile.macro.grain={71,.1f,.08f,.08f,.04f,1.f};
+    Image derived;
+    CHECK(macro::makeResidentNormalReliefImage(dynamic->images[0],compositeProfile,"checked-macro-normal",derived));
+    derived.retainMacroHeightVisibility=true;
+    CHECK(uploadStandaloneImage(dev,derived));
+    compositeProfile.macroDerivedHeightTex=int(dynamic->images.size());
+    dynamic->images.push_back(std::move(derived));
+    dynamic->markMaterialChanged();
     CHECK(buildingOwner->initializePresentation(dev,renderer,deviceLifetime.lease(),
         [&](const building::BuildingRenderer3DScene::ModelVisitor& visit){return visit(*leaf);},
         [&](uint32_t,const building::BuildingDualLeafGameSession::SubmitLeaf&,std::string*){
@@ -248,9 +269,11 @@ void run(gfx::Device& dev,bool gpuRoute){
 
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
     uint64_t revision=2;
+    float expectedDynamicX=984.f;
     const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
             bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={},bool relief=false,
-            uint8_t terrainMacro=0,bool refuseTerrainReceipt=false,bool displacedReceivers=false){
+            uint8_t terrainMacro=0,bool refuseTerrainReceipt=false,bool displacedReceivers=false,
+            bool modelDisplacedReceivers=false,bool lateModelStale=false){
         dev.beginFrame(kWidth,kHeight);post.pollGpu();
         const uint64_t token=100+revision,observer=1+viewIndex;
         downstream.setViewId(observer);post.beginView(token);
@@ -293,14 +316,17 @@ void run(gfx::Device& dev,bool gpuRoute){
             if(d.model&&d.model->path=="terraweave/grass/patch-42")++grassDraws;
             if(d.model==dynamic.get()){
                 ++dynamicDraws;
-                CHECK(d.world.transformPoint({0,0,0}).x==984.f);
+                CHECK(d.world.transformPoint({0,0,0}).x==expectedDynamicX);
                 if(stale)ownerCurrent=false;
             }
         });
         const auto previousRevision=post.screen().geometryRevision();
         TerraWeaveMixedLumaEmbeddedOwners embedded;
         embedded.buildings=embedded.grass=true;
-        embedded.alphaVisibility=embedded.macroReliefVisibility=relief;
+        embedded.alphaVisibility=relief||modelDisplacedReceivers;
+        embedded.macroReliefVisibility=relief;
+        embedded.macroVisibility=modelDisplacedReceivers;
+        embedded.modelDisplacedReceivers=modelDisplacedReceivers;
         if(terrainMacro)embedded.terrainRelief=GeometryClipmapTerrainReliefOptions{
             refuseTerrainReceipt?nullptr:terrainMacroAssets->rayBlend,displacedReceivers};
         auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
@@ -309,6 +335,7 @@ void run(gfx::Device& dev,bool gpuRoute){
         renderer.exchangeModelPacketTap(std::move(previous));
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
         CHECK(result.terrainReliefVisibilityBound==(terrainMacro!=0&&expectTerrain));
+        CHECK(result.modelDisplacedReceiversBound==(modelDisplacedReceivers&&expectTerrain));
         CHECK((result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback)==expectTerrain);
         CHECK(clip->stats().bakedMorphUploads==beforeBakes+
             ((bakeBudget&&expectTerrain&&*bakeBudget!=0)?1u:0u));
@@ -322,18 +349,40 @@ void run(gfx::Device& dev,bool gpuRoute){
             CHECK(post.screen().reliefGeometryActive()==(relief||terrainMacro!=0)&&
                   post.screen().terrainReliefGeometryActive()==(terrainMacro!=0)&&
                   post.screen().gpuCasterGeometryActive()==gpuRoute);
-            if(relief)CHECK(result.macroReliefVisibilityBound&&result.casterStats.reliefTriangles==2&&
-                result.casterStats.reliefSources==1&&result.casterStats.reliefHeightBytes==4);
+            if(relief){
+                const auto heightSlot=macro::heightReliefImageIndex(dynamic->materials[0]);
+                CHECK(heightSlot>=0&&size_t(heightSlot)<dynamic->images.size());
+                const auto& generation=dynamic->images[size_t(heightSlot)].uploadedMacroHeightVisibility;
+                CHECK(generation&&result.macroReliefVisibilityBound&&result.casterStats.reliefTriangles==2&&
+                    result.casterStats.reliefSources==1&&result.casterStats.reliefHeightBytes==generation->channels.size());
+            }
+            // A late owner revision change after actual ALR publication
+            // must poison the checked model group, never composite it.
+            if(lateModelStale)dynamic->markMaterialChanged();
             renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
-            CHECK(post.stats().checkedReceiversRequested&&post.stats().checkedReceiversComplete);
+            CHECK(post.stats().checkedReceiversRequested);
+            const auto& modelStats=renderer.modelStats();
+            if(lateModelStale){
+                CHECK(!post.stats().checkedReceiversComplete&&!post.stats().composited&&
+                    !post.stats().gpuCasterCompositionEncoded&&!post.stats().submission.encoded&&
+                    modelStats.macroReceiverRefusals>0);
+            }else{
+                CHECK(post.stats().checkedReceiversComplete);
+                CHECK(modelStats.macroReceiverColourDraws==modelStats.macroMaterialReceiverDraws&&
+                    modelStats.macroReceiverColourDraws==modelStats.macroSurfaceReceiverDraws&&
+                    (modelStats.macroReceiverColourDraws>0)==modelDisplacedReceivers&&
+                    modelStats.macroReceiverRefusals==0);
+            }
             const auto colourDraws=clip->stats().macroReceiverColourDraws-beforeMacroColour;
             const auto materialDraws=clip->stats().macroMaterialReceiverDraws-beforeMacroMaterial;
             const auto surfaceDraws=clip->stats().macroSurfaceReceiverDraws-beforeMacroSurface;
             CHECK(colourDraws==materialDraws&&colourDraws==surfaceDraws&&
                   (colourDraws>0)==displacedReceivers);
             CHECK((clip->stats().bakedMorphDraws>beforeBakedDraws)==bool(bakeBudget));
-            if(gpuRoute)CHECK(post.stats().gpuCasterCompositionEncoded&&post.stats().submission.gpuCasterStatusReadbackQueued);
-            else CHECK(post.stats().composited);
+            if(!lateModelStale){
+                if(gpuRoute)CHECK(post.stats().gpuCasterCompositionEncoded&&post.stats().submission.gpuCasterStatusReadbackQueued);
+                else CHECK(post.stats().composited);
+            }
         }else{
             CHECK(post.screen().geometryRevision()==previousRevision);
             CHECK(!post.planCheckedSurfaceReceivers(revision).valid());
@@ -352,7 +401,7 @@ void run(gfx::Device& dev,bool gpuRoute){
             }
         }
         dev.endFrame();
-        if(expectTerrain)waitPost(dev,post,gpuRoute);
+        if(expectTerrain&&!lateModelStale)waitPost(dev,post,gpuRoute);
         else CHECK(dev.waitForResourceIdle());
         ++revision;
     };
@@ -392,6 +441,23 @@ void run(gfx::Device& dev,bool gpuRoute){
     frame(1,true,false,8192,true,true,false,{},true,3);
     frame(0,true,false,8192,false,false,true,{},true,3,true); // missing actual terrain receipt
     frame(0,true,false,8192,true,true,false,{},true); // ALR3 -> ALR2 recovery
+    // A ray-only off-camera ModelDraw may have no selected raster item.
+    // The strict receiver route must not invent one from its caster.
+    frame(0,true,false,8192,true,false,true,{},true,0,false,false,true);
+    // Move the existing hierarchy-derived ECS ModelDraw into the camera
+    // (24m world X minus 16m render origin). Exercise actual selected
+    // geometry, not only the off-camera caster inventory.
+    p.position={Fixed::fromInt(14),{},{}};
+    CHECK(hierarchy.setLocal(ecs,parent,p));hierarchy.update(ecs);expectedDynamicX=8.f;
+    frame(0,true,false,8192,true,true,false,{},true,0,false,false,true);
+    frame(1,true,false,8192,true,true,false,{},true,2,false,true,true);
+    frame(0,true,false,8192,true,true,false,{},true,3,false,true,true,true); // late revision refusal
+    // Native standalone and height-anchored MACRO3 use the same checked
+    // renderer group with their distinct actual material modes.
+    macroMaterial=compositeProfile;macroMaterial.macroDerivedHeightTex=-1;dynamic->markMaterialChanged();
+    frame(0,true,false,8192,true,true,false,{},false,0,false,false,true);
+    macroMaterial=compositeProfile;dynamic->markMaterialChanged();
+    frame(0,true,false,8192,true,true,false,{},true,3,false,true,true);
     dynamic->materials[0]=originalMaterial;dynamic->markMaterialChanged();
     frame(0,true,false,8192,true,true,false,{},false,3); // ray-only, opaque model rows
     frame(0,true,false,8192,true,true,false,{},false,2,false,true); // displaced MACRO2 group

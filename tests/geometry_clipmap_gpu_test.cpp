@@ -609,6 +609,21 @@ void testCheckedSurfaceReceiverFrame(){
     require(!f.complete(),"missing receiver pass");
     f.encoded(static_cast<CheckedSurfacePass>(8),true);
     require(f.failed(),"invalid pass refuses");
+    f.clear();
+    require(f.begin({101,43}),"new view admits checked group");
+    f.encoded(CheckedSurfacePass::Colour,true);
+    f.invalidate(); // Additional ModelDraw member refused independently.
+    f.encoded(CheckedSurfacePass::Material,true);
+    f.encoded(CheckedSurfacePass::Surface,true);
+    require(f.failed()&&!f.complete(),"terrain success cannot hide failed model member");
+    f.clear();
+    require(f.begin({102,44}),"new view clears model refusal");
+    f.encoded(CheckedSurfacePass::Colour,true);
+    f.encoded(CheckedSurfacePass::Material,true);
+    f.encoded(CheckedSurfacePass::Surface,true);
+    require(f.complete(),"all three passes complete");
+    f.invalidate();
+    require(f.failed()&&!f.complete(),"late model refusal invalidates completed terrain callbacks");
 }
 void testCheckedOccluderPublication(){
     CheckedSurfaceOccluderPublication guard;

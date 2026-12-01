@@ -31,6 +31,7 @@
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
 #include "MacroScreenDemand.h"
+#include "MacroAnalytic.h"
 #include "MacroSelectedCommands.h"
 #include "MacroTileScratchPool.h"
 #include "ModelVirtualTextureSampling.h"
@@ -445,6 +446,8 @@ struct ModelRenderStats {
     uint64_t cameraLodChains = 0, cameraNoLodChains = 0;
     uint64_t cameraLodBlocked = 0, cameraShadowLimitedLod = 0;
     uint64_t triangles = 0, instancedDraws = 0, drawnInstances = 0;
+    uint64_t macroReceiverColourDraws=0,macroMaterialReceiverDraws=0,macroSurfaceReceiverDraws=0;
+    uint64_t macroReceiverRefusals=0;
     uint64_t multiDrawSubmissions = 0, indirectCommands = 0;
     // Stage 16.3: main opaque, one-primitive Vulkan STRATA route only.
     uint64_t strataGpuCandidates=0, strataGpuSubmitted=0;
@@ -675,6 +678,15 @@ public:
         return checkedTextureFreeVertexMotionAvailable()&&dev_->maxFragmentTextureSlots()>=14&&
             matQuality_!=MaterialQuality::Low&&!surfaceGBufferRequested_&&!reflectionProbesBound()&&
             !drawCallDebug_&&studioDebugMode_==0&&!rtReflectionsFrame_;
+    }
+    // Explicit, synchronous checked scene preflight of actual selected
+    // rigid ModelItems. The callback certifies each selected material in
+    // the sealed caster roster. Never retain the callback or the roster.
+    bool prepareCheckedModelMacroReceivers(CheckedSurfaceReceiverPlan plan,
+        const std::function<bool(const Model&,const Material&)>& retainedSource);
+    void cancelCheckedModelMacroReceivers()noexcept;
+    bool checkedModelMacroReceiversPrepared(CheckedSurfaceReceiverPlan plan)const noexcept{
+        return plan.valid()&&checkedModelMacroPlan_==plan&&!checkedModelMacroItems_.empty();
     }
     // Two actual vertex graph texture sources, on the same live device.
     bool checkedPackedWindRigAvailable()const noexcept{
@@ -2197,6 +2209,25 @@ private:
         bool inView, inShadow; float depth;
         int32_t sourceNode = -1; // producer node for per-view packet replay
     };
+    // Only the explicit checked MACRO route keeps a bounded per-view
+    // snapshot of the actual selected direct primitive. No new GPU mesh.
+    struct CheckedModelMacroItem {
+        uint32_t slot=0;
+        uint8_t mode=0,seen=0;
+        ModelItem selected{};
+        Material material{};
+        uint64_t geometryRevision=0,materialRevision=0;
+        gfx::BufferHandle vb{},ib{};
+        uint32_t gpuFirstIndex=0,gpuBaseVertex=0;
+        std::array<gfx::TextureHandle,6> textures{};
+        std::shared_ptr<const UploadedMacroHeightGeneration> height;
+        macro::AnalyticGpuParams params{};
+    };
+    static bool modelMacroReceiverCandidate(const ModelItem&)noexcept;
+    bool checkedModelMacroItemCurrent(const CheckedModelMacroItem&)const;
+    bool checkedModelMacroViewCurrent()const;
+    bool checkedModelMacroReceiversComplete()const noexcept;
+    bool encodeCheckedModelMacroReceivers();
     void initModels();
     void shutdownModels();
     void retireRenderTargets(gfx::TextureHandle color,
@@ -2207,7 +2238,8 @@ private:
     gfx::PipelineHandle modelPipeline(const ModelItem& it, int phase, bool instanced,
                                       bool gpuInstances = false, bool instancePalette = false,
                                       bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
-                                      bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1);
+                                      bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1,
+                                      bool checkedMacro=false);
     void recordModelSubmission(const ModelItem& item,int phase,
                                ModelSubmissionKind kind,
                                gfx::PipelineHandle pipeline);
@@ -2225,7 +2257,8 @@ private:
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
-                        const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1);
+                        const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1,
+                        bool checkedMacro=false);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
@@ -2342,6 +2375,13 @@ private:
     const PostProcess* staticSurfacePost_=nullptr; // borrowed only for this scene
     CheckedSurfaceReceiverFrame checkedReceiverFrame_;
     const PostProcess* checkedReceiverPost_=nullptr; // borrowed only for this scene
+    CheckedSurfaceReceiverPlan checkedModelMacroPlan_{};
+    std::vector<CheckedModelMacroItem> checkedModelMacroItems_;
+    uint64_t checkedModelMacroFrame_=0,checkedModelMacroFence_=0;
+    mat4 checkedModelMacroVP_{};
+    float3 checkedModelMacroEye_{},checkedModelMacroToward_{};
+    bool checkedModelMacroOrtho_=false;
+    int checkedModelMacroQuality_=0;
     std::vector<FeedbackCustomDraw> customFeedback_;
     VirtualTextureFeedbackScheduler feedbackScheduler_;
     gfx::VirtualTextureFeedbackPass* feedbackPass_ = nullptr; // non-owning

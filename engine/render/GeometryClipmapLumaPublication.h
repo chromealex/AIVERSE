@@ -6,6 +6,7 @@
 #include "engine/render/LumaWeavePostProcess.h"
 #include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/render/LumaGpuTerrainReliefPacket.h"
+#include "engine/render/GpuMaterialState.h"
 #include <functional>
 
 namespace aiverse::render {
@@ -30,6 +31,7 @@ struct GeometryClipmapLumaPublicationRequest {
     std::span<const GiGpuDeformedCasterBatch> gpuDeformed; // current RtDeform snapshots, one borrowed owner
     const LumaMixedCasterRoster* mixedRoster=nullptr; // sealed synchronous borrowed packet
     std::optional<GeometryClipmapTerrainReliefOptions> terrainRelief; // opt-in, no legacy paged cache
+    bool modelDisplacedReceivers=false; // separate ModelDraw receiver opt-in
 
     // Bind only to a fresh request, never merge duplicate manual lists.
     bool bindMixedRoster(const LumaMixedCasterRoster& roster){
@@ -63,11 +65,34 @@ struct GeometryClipmapLumaPublicationRequest {
                same(gpuClusters,r.clusters())&&same(gpuDeformed,r.deformed());
     }
 
+    bool prepareModelDisplacedReceivers(Renderer3D& renderer,uint64_t revision)const{
+        if(!modelDisplacedReceivers)return true;
+        if(!mixedRoster||!mixedRoster->macroVisibilityEnabled()||!mixedRosterCurrent(revision))return false;
+        const auto& sources=mixedRoster->alphaSource_;
+        const auto& device=mixedRoster->device();
+        // Match actual selected model/material to a certified retained
+        // source. The renderer copies its selected state; no roster
+        // callback or material-vector address survives publication.
+        return renderer.prepareCheckedModelMacroReceivers({sceneToken,revision},[&](const Model& model,const Material& mat){
+            if(macro::heightReliefMaterialEnabled(mat)){
+                return std::any_of(sources.reliefReceipts.begin(),sources.reliefReceipts.end(),[&](const auto& r){
+                    return r.model==&model&&r.current(device)&&r.receipt.current(device,model,mat)&&
+                        equivalentGpuMaterial(model,r.selected,model,mat);
+                });
+            }
+            return macro::analyticSurfaceEnabled(mat.macro)&&
+                std::any_of(sources.grainReceipts.begin(),sources.grainReceipts.end(),[&](const auto& r){
+                    return r.model==&model&&r.normalSlot==mat.normalTex&&r.current(device)&&
+                        equivalentGpuMaterial(model,r.selected,model,mat);
+                });
+        })&&mixedRosterCurrent(revision);
+    }
     bool readyFor(const PostProcess* receiver,uint64_t revision)const {
         const bool gpu=!gpuCasters.empty()||!gpuClusters.empty()||!gpuDeformed.empty();
         const bool alpha=mixedRoster&&mixedRoster->alphaVisibilityEnabled();
         size_t reserve=0;
-        if(!mixedRosterCurrent(revision)||(terrainRelief&&(!mixedRoster||paged||!post||!post->screen().pbrAvailable())))return false;
+        if(!mixedRosterCurrent(revision)||(terrainRelief&&(!mixedRoster||paged||!post||!post->screen().pbrAvailable()))||
+           (modelDisplacedReceivers&&(!mixedRoster||!mixedRoster->macroVisibilityEnabled())))return false;
         const auto source=alpha?mixedRoster->publicationCpu():casters;
         return post&&post==receiver&&pages&&source.complete&&source.triangles.size()<=65536&&
                maxTriangles&&maxTriangles<=((paged||gpu||alpha||terrainRelief)?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
@@ -84,8 +109,11 @@ struct GeometryClipmapLumaPublicationRequest {
                  const PostProcess* receiver,uint64_t revision,
                  const std::shared_ptr<const GeometryClipmapMaskedPlan>& selectedMask={},
                  const TerrainControlPbrLease& material={},
-                 const GeometryClipmapMacroGrainLease& terrainGrain={})const {
-        if(!readyFor(receiver,revision))return false;
+                 const GeometryClipmapMacroGrainLease& terrainGrain={},
+                 Renderer3D* modelReceiverRenderer=nullptr)const {
+        if(!readyFor(receiver,revision)||
+           (modelDisplacedReceivers&&(!modelReceiverRenderer||
+             !modelReceiverRenderer->checkedModelMacroReceiversPrepared({sceneToken,revision}))))return false;
         size_t gpuCount=0;
         if(!giGpuCasterTriangleCount(0,gpuCasters,gpuClusters,maxTriangles,gpuCount,gpuDeformed))return false;
         const size_t prefixLimit=maxTriangles-gpuCount;

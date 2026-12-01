@@ -319,7 +319,7 @@ void Renderer3D::shutdown() {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
-    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     macroOpaqueTilePass_={};
@@ -474,7 +474,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
-    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     visibilityMask_ = ~0u;
     if(dev_)checkGpuDevice(*dev_);
     // Atlas identity is per VIEW, never inherited by a different camera.
@@ -697,7 +697,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
-    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
@@ -2272,7 +2272,7 @@ void Renderer3D::resolvePrisma() {
         motionReactiveDraws_.clear();
         displayDraws_.clear();
         staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
-        checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
+        checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
         return;
     }
     PostProcess* post = post_;
@@ -2291,8 +2291,8 @@ void Renderer3D::resolvePrisma() {
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
     const auto checkedPlan=checkedReceiverFrame_.plan();
     post->acceptCheckedSurfaceReceiverFrame(checkedPlan,
-        !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post));
-    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
+        !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post&&checkedModelMacroReceiversComplete()));
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     renderObjectMotionVectors(*post);
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),
@@ -2453,7 +2453,7 @@ bool Renderer3D::bindMacroTileMesh(const macro::TileReplayContext& ctx,
 }
 
 bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
-    if(!dev_||!gpuDeviceLease_.validFor(*dev_)||macroOpaqueTilePass_||
+    if(!dev_||!gpuDeviceLease_.validFor(*dev_)||macroOpaqueTilePass_||checkedModelMacroPlan_.valid()||
        !maxJobs||maxJobs>macro::maxTileScratchSlots||
        !dev_->supportsCompute()||!dev_->supportsRenderTargetPasses()||
        !dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
@@ -2519,7 +2519,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
     // Explicit experiment only; the default rendering route is unchanged.
-    if(!macroOpaqueTilePass_&&post&&post->active())
+    if(!checkedModelMacroPlan_.valid()&&!macroOpaqueTilePass_&&post&&post->active())
         if(const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
             enableMacroLocalTiles();
     // Synchronize persistent scene staging before any rendering passes.

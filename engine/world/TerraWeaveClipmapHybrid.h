@@ -57,7 +57,7 @@ struct TerraWeaveClipmapDiagnosticScope {
 // protects explicit callers of the lower-level hybrid bridge, not only
 // the mixed host which already declared its same-view demand.
 inline bool requireTerraWeaveTerrainReliefDemand(const TerraWeaveClipmapDiagnosticScope& scope){
-    if(!scope.automaticLuma||!scope.automaticLuma->terrainRelief)return true;
+    if(!scope.automaticLuma||(!scope.automaticLuma->terrainRelief&&!scope.automaticLuma->modelDisplacedReceivers))return true;
     auto* post=scope.automaticLuma->post;
     return post&&post==scope.receiverPost&&scope.opaqueSunAndLumaReceiversOnly&&
         post->requireCheckedSurfaceView(scope.lumaOccluderRevision);
@@ -271,7 +271,9 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8,
         const render::TerrainControlPbrLease& material={},
         render::TerrainControlFeedbackCapture feedback={},bool includeGrass=true) {
+    const bool requestedModelMacro=scope.automaticLuma&&scope.automaticLuma->modelDisplacedReceivers;
     const auto fallback=[&] {
+        if(requestedModelMacro)renderer.cancelCheckedModelMacroReceivers();
         terrain.draw(renderer,origin,includeGrass);
         return TerraWeaveClipmapDiagnosticResult::Fallback;
     };
@@ -337,8 +339,9 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
                 checkedMacro=terrainGrain;
             }
         }
-        if(!scope.automaticLuma->publish(*gpu,selectedView,*mask,presentation,
-                scope.receiverPost,scope.lumaOccluderRevision,mask,material,terrainGrain))
+        if(!scope.automaticLuma->prepareModelDisplacedReceivers(renderer,scope.lumaOccluderRevision)||
+           !scope.automaticLuma->publish(*gpu,selectedView,*mask,presentation,
+                scope.receiverPost,scope.lumaOccluderRevision,mask,material,terrainGrain,&renderer))
             return fallback();
         // Re-run the ordinary exact published-revision admission, not
         // provisional publication readiness. Any later registration refusal

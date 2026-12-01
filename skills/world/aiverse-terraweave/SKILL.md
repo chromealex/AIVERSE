@@ -2676,3 +2676,10 @@ Only mint a native ALR3 candidate at the actual same-view mixed masked barrier f
 Stage 6c7k12i1: selected masked terrain MACRO2/MACRO3 checked displaced colour/material/surface receiver group, reusing one canonical main shader depth/hit/normal/pigment source and exact camera/U6/geometry lease; explicit opt-in, ModelDraw displaced receivers and measured pixel parity remain pending.
 
 Use the explicit ALR3 displacedReceivers option only for current direct near selected terrain with undisplaced base. Derive receiver output from the canonical main MACRO shader (never another hit/material path), keep exact fragment depth, selected geometry and same actual camera/U6/texture generation through all three checked callbacks. Prewarm main and both receivers including transition; late failure must not silently substitute base-depth receivers. ModelDraw and directional caster parity remain separate. Full build/CTest/catalog/native GPU and pixel readback NOT RUN.
+
+
+### Stage 6c7k12i2 — checked ModelDraw displaced receivers
+
+Stage 6c7k12i2: explicit retained rigid ModelDraw MACRO2/standalone/composite MACRO3 displaced receivers, exact selected direct ModelItems and same camera/U6/geometry/material proof across colour/albedo/normal, shared roughness AA, checked group failure gate; native pixel parity and production activation pending.
+
+Use the explicit modelDisplacedReceivers switch only with complete retained alpha/grain/relief ModelDraw roster. Match exact selected material and original rigid ModelItem, prewarm and freeze the same analytical mode/U6/current camera and resource state, encode direct checked draws for the three HDR passes. Reuse the canonical MACRO source; receiver outputs follow shared roughness AA. Fail closed on stale/late/unrepresented procedural items or incomplete encoding, leave unrelated renderer paths unchanged. Do not equate source/route parity with measured native pixel parity. Build/CTest/catalog/native GPU NOT RUN; production off.
