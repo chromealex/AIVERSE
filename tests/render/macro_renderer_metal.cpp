@@ -4,6 +4,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/CameraPng.h"
@@ -273,8 +274,18 @@ int aiverseMain(int argc,char** argv){
     require(dev.supportsCompute()&&dev.supportsRenderTargetPasses()&&
             dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D),
             "native compute, MRT and HDR storage");
+    // Match the real client and Studio host ownership contract. The
+    // automatic MACRO scratch pool refuses an unleased device generation,
+    // even though ordinary Renderer3D drawing can use the legacy path.
+    RenderDeviceLifetime lifetime(dev);
     Renderer3D renderer;ObservedPrisma prisma;
+    const auto lease=lifetime.lease();
+    require(lease.validFor(dev),"live owner-thread GPU device generation");
+    renderer.setGpuDeviceLease(lease);
+    prisma.setGpuDeviceLease(lease);
     require(renderer.init(dev)&&prisma.init(dev),"production renderer/PRISMA initialization");
+    std::printf("[macro-scene] device lease generation=%llu\n",
+                static_cast<unsigned long long>(lease.generation()));
     renderer.setShadowQuality(ShadowQuality::Off);renderer.setMaterialQuality(MaterialQuality::High);
     renderer.setModelInstancingEnabled(false);renderer.setModelMultiDrawEnabled(false);
     renderer.setGpuAuthoredDrawEnabled(false);renderer.setModelLodEnabled(false);
@@ -316,6 +327,10 @@ int aiverseMain(int argc,char** argv){
     require(dev.waitForResourceIdle(),"real idle before fixture teardown");
     renderer.shutdown();prisma.shutdown();releaseModel(dev,*model);
     dev.destroyTexture(output.colorTarget);dev.destroyTexture(output.depthTarget);
+    // Retire only after all resource owners have shut down and the
+    // device is still alive. Do not weaken the automatic replay guard.
+    lifetime.retire();
+    require(!lease.alive(),"GPU device generation retired after teardown");
     std::puts("[macro-scene] production Renderer3D Metal scene PASS");
     return 0;
 }
