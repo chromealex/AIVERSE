@@ -52,9 +52,23 @@ struct TerrainControlVirtualView {
     std::shared_ptr<const TerrainControlVirtualAssets> assets;
     std::array<TerrainControlVirtualDomainView,3> domains{};
     TerrainControlVirtualUniforms uniforms{};
+    // Immutable material-generation policy, not current page residency.
+    // These height channels always use the already bound direct array.
+    uint32_t stableDirectHeightMask=0;
 };
 using TerrainControlVirtualLease=std::shared_ptr<const TerrainControlVirtualView>;
 inline constexpr int kTerrainControlVirtualTextureSlots=13;
+
+// The existing negative layer sentinel selects direct sampling in
+// BOTH color and feedback shaders. No page-table or shader ABI changes.
+inline void terrainControlApplyStableDirectHeight(TerrainControlVirtualUniforms& u,uint32_t mask) noexcept {
+    for(uint32_t slot=0;slot<32;++slot)
+        if(mask&(uint32_t(1)<<slot))u.layers[slot][2]=-1;
+}
+inline bool terrainControlVirtualHeightDirect(const TerrainControlVirtualUniforms& u,
+        uint32_t a,uint32_t b) noexcept {
+    return a<32&&b<32&&u.layers[a][2]==-1&&u.layers[b][2]==-1;
+}
 
 inline bool terrainControlVirtualDomainCurrent(const TerrainControlVirtualDomain& domain,
         const TerrainControlVirtualDomainView& view) {
@@ -87,7 +101,7 @@ inline bool terrainControlVirtualLayoutValid(int x,int y,int mips,int layers,int
 inline TerrainControlVirtualLease prepareTerrainControlVirtual(gfx::Device& d,
         const terrain::TerrainMaterialPalette& palette,
         const std::shared_ptr<const TerrainControlVirtualAssets>& assets,
-        std::span<const gfx::TextureResourceInfo> resources) {
+        std::span<const gfx::TextureResourceInfo> resources,uint32_t stableDirectHeightMask=0) {
     if(!assets||!assets->retain||!assets->markUsed||!assets->canPump||
        d.maxFragmentTextureSlots()<kTerrainControlVirtualTextureSlots||
        d.maxUniformBytes()<sizeof(TerrainControlVirtualUniforms)||assets->resolved.size()>4096)return {};
@@ -120,8 +134,9 @@ inline TerrainControlVirtualLease prepareTerrainControlVirtual(gfx::Device& d,
         u.layout[i]={c.tilesX,c.tilesY,c.mipLevels,c.virtualLayers};
     }
     for(size_t i=0;i<handles.size();++i)for(size_t j=0;j<i;++j)if(handles[i]==handles[j])return {};
-    bool anyVirtual=false;
+    bool anyVirtual=false;uint32_t usedMask=0;
     for(size_t i=0;i<32;++i)if(palette[i]) {
+        usedMask|=uint32_t(1)<<i;
         const TerrainControlVirtualMaterial* match=nullptr;
         for(const auto& item:assets->resolved)if(item.materialAsset==palette[i]->materialAsset) {
             if(match)return {};match=&item;
@@ -133,7 +148,12 @@ inline TerrainControlVirtualLease prepareTerrainControlVirtual(gfx::Device& d,
             u.layers[i][c]=layer;anyVirtual|=layer>=0;
         }
     }
-    if(!anyVirtual)return {};
+    if(!anyVirtual||(stableDirectHeightMask&~usedMask))return {};
+    // Validate the originally requested VT bindings first. An explicit
+    // stable-height policy may route the only virtual channel to direct;
+    // that does not make an invalid VT domain valid or silently switch mode.
+    out.stableDirectHeightMask=stableDirectHeightMask;
+    terrainControlApplyStableDirectHeight(u,stableDirectHeightMask);
     return std::make_shared<const TerrainControlVirtualView>(std::move(out));
 }
 
