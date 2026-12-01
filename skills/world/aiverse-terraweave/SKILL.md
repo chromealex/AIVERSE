@@ -1807,3 +1807,29 @@ on real grain hit. Existing resource/budget/ownership contracts.
 Displaced-base residual relief, general slopes, nonmonotone and VT
 contrast continuity remain pending. See stage 6c4a handoff. Native
 compile/CTest/Metal/Vulkan acceptance NOT RUN.
+
+## Stage 6c4b — exact displaced-base residual
+
+Use certifyTerrainDisplacementResidual once per immutable displacement
+asset publication. Require same explicit NormalHeight source, dimensions,
+physical amplitude and every actual level-zero red byte matching the
+canonical signed bake; retain exact asset and relief leases. Pass proof
+to prepareGeometryClipmapDisplacement (optional; uncertified unchanged).
+The existing R32F atlas optionally retains ONE extra original finest
+height slice (plan.count), charged to the same budget/fence/slot.
+No new mesh or texture slot; ordinary displaced fallback if unavailable.
+GeometryClipmapMacroResidualShaders.h uses the canonical periodic
+height anchor and unchanged vertex/clip position. Interpolate original
+Y and grid; subtract actual displacement D and affine gradD in the
+bounded ray equation fade*strength*H - fade*D - (riseBase+fade*gradD*d)*t.
+No second full height addition. U0 mask.w=original slice, U6 pigment.z=2,
+pigment.w=strength, shape.w=pin width. Finest regular fully pinned
+same-word cell, single explicit slot/no detile, actual UV rotation and
+scale, both normals y>0.6 and finite front/monotonicity/triangle/control
+clearance guards. Up to 18 bisections, positive complete hit only;
+negative/incomplete preserves existing depth. Exact proof and atlas
+lease in all phases, base ordinary displaced depth. CPU oracle reuses
+MacroCombinedReliefRay. Both original parents merged including MACRO
+16B2 at a09fd260. Host certificate/importer, mixed/detiled/composite
+residual, arbitrary slope/multi-root, receiver parity and real GPU QA
+pending. See stage 6c4b handoff.
