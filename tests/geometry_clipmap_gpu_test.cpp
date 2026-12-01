@@ -511,6 +511,54 @@ void testPbrOwner(){
         require(vtMaterial&&vtMaterial->virtualTexture&&
                 vtMaterial->virtualTexture->uniforms.layers[17]==std::array<int32_t,4>{1,-1,1,0},
                 "stable slot resolves independent virtual and direct layers");
+        // Stable height policy is immutable per material publication.
+        // Existing virtual color/normal bindings remain active while both
+        // height blend slots resolve to the already resident direct array.
+        auto stableAssets=std::make_shared<TerrainControlPbrAssets>(*vtAssets);
+        stableAssets->macroHeightBlendLinearCertified=true;
+        const uint32_t stableMask=1u|(1u<<17);
+        stableAssets->macroStableDirectHeightMask=stableMask;
+        require(terrainControlMacroBlendExtent(*stableAssets,d.textureResources())==8.f,
+                "same live normalized height extent used by routing and analytical slope");
+        auto stable=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,stableAssets,origin,2.f,f.far,far);
+        require(stable&&stable->virtualTexture&&stable->virtualTexture->stableDirectHeightMask==stableMask&&
+                stable->virtualTexture->uniforms.layers[0]==std::array<int32_t,4>{0,0,-1,0}&&
+                stable->virtualTexture->uniforms.layers[17]==std::array<int32_t,4>{1,-1,-1,0}&&
+                terrainControlVirtualHeightDirect(stable->virtualTexture->uniforms,0,17)&&
+                !terrainControlVirtualSameRouting(vtMaterial->virtualTexture,stable->virtualTexture),
+                "only certified height changes; same VT color and normal route");
+        require(vtMaterial->virtualTexture->uniforms.layers[0][2]==0&&
+                vtMaterial->virtualTexture->uniforms.layers[17][2]==1&&
+                va->resolved[0].layers[2]==0&&va->resolved[1].layers[2]==1,
+                "legacy publication and original VT asset are not mutated");
+        auto uncertified=std::make_shared<TerrainControlPbrAssets>(*stableAssets);
+        uncertified->macroHeightBlendLinearCertified=false;
+        auto refusedPolicy=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,uncertified,origin,2.f,f.far,far);
+        require(refusedPolicy&&refusedPolicy->virtualTexture&&
+                refusedPolicy->virtualTexture->stableDirectHeightMask==0&&
+                terrainControlVirtualSameRouting(vtMaterial->virtualTexture,refusedPolicy->virtualTexture),
+                "uncertified policy cannot replace an authored virtual height source");
+        auto partialAssets=std::make_shared<TerrainControlPbrAssets>(*stableAssets);
+        partialAssets->macroStableDirectHeightMask=1u;
+        auto partial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,partialAssets,origin,2.f,f.far,far);
+        require(partial&&partial->virtualTexture&&partial->virtualTexture->uniforms.layers[0][2]==-1&&
+                partial->virtualTexture->uniforms.layers[17][2]==1&&
+                !terrainControlVirtualHeightDirect(partial->virtualTexture->uniforms,0,17),
+                "a single stable slot cannot certify a two-slot blend");
+        auto noMacro=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,stableAssets,origin,2.f,f.far,far,0);
+        require(noMacro&&terrainControlVirtualSameRouting(stable->virtualTexture,noMacro->virtualTexture),
+                "stable material height route independent of per-view MACRO cap");
+        auto feedbackHeight=terrainControlFeedbackUniforms(stable->virtualTexture,
+            {TerrainControlVirtualChannel::Height,1,2,1,1.f,1.f});
+        require(feedbackHeight&&feedbackHeight->layers[0][2]==-1&&feedbackHeight->layers[17][2]==-1,
+                "feedback uses the identical no-page-request height sentinel");
+        require(r.preparePbr(view,stable,origin,true),"stable height VT PBR preflight");
+        d.beginPass({});
+        require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
+                    green,stable,bindSun)&&d.virtualUniforms.layers[0][2]==-1&&
+                    d.virtualUniforms.layers[17][2]==-1&&d.boundTextures[5]==stableAssets->arrays.height,
+                "actual VT masked and seam draws bind stable height source");
+        d.endPass();
         require(r.preparePbr(view,vtMaterial,origin,true),"both VT variants preflight");
         d.beginPass({});
         const auto beforeVirtual=r.stats().virtualDraws;
@@ -530,6 +578,9 @@ void testPbrOwner(){
         } guard{d};
         TerrainControlFeedbackSettings settings;settings.width=settings.height=8;
         require(guard.session.initialize(d,vtMaterial->virtualTexture,1,settings),"canonical feedback session");
+        require(!guard.session.matches(stable->virtualTexture,1)&&
+                !guard.session.captureNext(r,view,stable,broad,origin,16,16,sharedMask)&&
+                guard.session.nextCapture()==0,"old feedback session refuses changed logical height route");
         require(guard.session.captureNext(r,view,vtMaterial,broad,origin,16,16,sharedMask)&&
                 guard.session.nextCapture()==1&&r.stats().feedbackDraws==2&&d.feedbackTargets==1,
                 "exact masked and seam draws submitted to feedback target");
@@ -567,7 +618,8 @@ void testPbrOwner(){
         require(d.boundTextures[7]==d.boundTextures[13],"Auto fallback keeps far control lookup");
         d.endPass();
         d.fence=0;d.completed=3;
-        vtMaterial.reset();vtAssets.reset();va.reset();
+        noMacro.reset();partial.reset();partialAssets.reset();refusedPolicy.reset();uncertified.reset();
+        stable.reset();stableAssets.reset();vtMaterial.reset();vtAssets.reset();va.reset();
     }
     d.fence=4;
     const TerrainControlEdit edit{{-1,-1},word,packTerrainControl({0,0,0,0,3,false})};
@@ -762,6 +814,7 @@ void testTerrainMacroAssetPublication(){
     base->resolved={{"terrain-pbr/import-soil",{0,0,0}},{"terrain-pbr/import-rock",{1,1,1}},
                     {"terrain-pbr/import-grain",{2,2,2}}};
     base->retain=std::make_shared<int>(1);base->repeatSamplingCertified=true;
+    base->macroHeightBlendLinearCertified=true;
     uint64_t baseFence=0;bool pinBase=true;
     base->markUsed=[&](Device& dev,uint64_t fence){
         if(!pinBase||&dev!=&d||fence!=d.gpuSubmissionFence())return false;
@@ -825,11 +878,17 @@ void testTerrainMacroAssetPublication(){
     auto published=publishTerrainMacroAssets(d,plan,pool);
     require(published&&published->status==TerrainMacroAssetStatus::Ready&&published->material!=base&&
             published->material->macroRelief&&published->displacement&&published->residual&&
+            published->material->macroStableDirectHeightMask==mask&&
             published->residual->slots()==(1u|(1u<<17))&&
             published->displacement->materialAssets==published->material&&
             pool->stats().residentBytes==plan->upload->bytes.size()&&
             pool->stats().uploads==1&&d.writes==writes+3,
             "one immutable publication binds exact relief, displacement and independent red proofs");
+    auto preserveVirtual=buildTerrainMacroImport(base,palette,sources,0,0,256,false);
+    auto preserved=publishTerrainMacroAssets(d,preserveVirtual,{});
+    require(preserved&&preserved->status==TerrainMacroAssetStatus::ReliefDeferred&&
+            preserved->material->macroStableDirectHeightMask==0&&base->macroStableDirectHeightMask==0,
+            "importer opt-out preserves authored height routing");
     auto again=publishTerrainMacroAssets(d,plan,pool);
     require(again&&again->material->macroRelief==published->material->macroRelief&&
             d.writes==writes+3&&pool->stats().reused==1,"same immutable palette reuses resident relief");
@@ -855,7 +914,8 @@ void testTerrainMacroAssetPublication(){
     auto nextPlan=buildTerrainMacroImport(base,palette,sources,1,0);
     auto deferred=publishTerrainMacroAssets(d,nextPlan,pool);
     require(deferred&&deferred->status==TerrainMacroAssetStatus::ReliefDeferred&&
-            !deferred->material->macroRelief&&deferred->displacement&&!deferred->residual,
+            !deferred->material->macroRelief&&deferred->displacement&&!deferred->residual&&
+            deferred->material->macroStableDirectHeightMask==mask,
             "pinned generation cannot be overwritten; ordinary displacement retained");
     frame.reset();reused.reset();atlas.reset();again.reset();published.reset();
     d.fence=0;d.completed=1;
@@ -1372,8 +1432,18 @@ void testTerrainMacroReliefSource(){
                     shader.metal.find("terrainControlHeightBlend(r.weight,a.y,b.y,r.strength)")!=std::string::npos&&
                     shader.fragment.find("macroCombinedRequested?macroCombinedEligible")!=std::string::npos&&
                     shader.metal.find("macroCombinedRequested?macroCombinedEligible")!=std::string::npos&&
-                    shader.fragment.find("terrainMacroCombinedVirtual="+std::string(vt?"true":"false"))!=std::string::npos,
-                    "combined field uses canonical blend and conservative virtual-height gate");
+                    shader.fragment.find("!blendHeightDirect||r.a.blendSlope<0.0")!=std::string::npos&&
+                    shader.metal.find("!blendHeightDirect||r.a.blendSlope<0.0f")!=std::string::npos&&
+                    shader.fragment.find(vt?"u_virtualLayers[int(macroSlot)].z==-1&&u_virtualLayers[int(c.overlaySlot)].z==-1":
+                                            "bool macroBlendHeightDirect=true;")!=std::string::npos&&
+                    shader.metal.find(vt?"v.virtualLayers[macroSlot].z==-1&&v.virtualLayers[c.overlaySlot].z==-1":
+                                         "bool macroBlendHeightDirect=true;")!=std::string::npos&&
+                    shader.fragment.find("macroBlendHeightDirect,ms,")!=std::string::npos&&
+                    shader.metal.find("macroBlendHeightDirect,ms,")!=std::string::npos,
+                    "combined field uses canonical blend and actual two-slot height route");
+            require((shader.fragment.find("u_virtualLayers[int(macroSlot)].z==-1")!=std::string::npos)==vt&&
+                    (shader.metal.find("v.virtualLayers[macroSlot].z==-1")!=std::string::npos)==vt,
+                    "direct variants do not reference an absent VT uniform block");
             require((shader.fragment.find("hit=terrainMacroTraceCombined")!=std::string::npos)==trace&&
                     (shader.metal.find("hit=terrainMacroTraceCombined")!=std::string::npos)==trace&&
                     (shader.fragment.find("if(!macroCombinedRequested){dx*=stretch;dy*=stretch;}")!=std::string::npos)==trace&&
