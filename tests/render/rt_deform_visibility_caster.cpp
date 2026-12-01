@@ -199,6 +199,23 @@ static void testAutomaticMixedRoster(bool vulkan){
     AIVERSE_TEST_CHECK(missing.appendDraw(d)&&!missing.seal(false)&&!missing.seal(true));
     LumaMixedCasterRoster wrongLod(dev,{},42,8,1,false,8,&owner);
     auto lod=d;lod.lodLevel=1;AIVERSE_TEST_CHECK(!wrongLod.appendDraw(lod));
+    // Same forced authored index range, independent of automatic LOD policy.
+    rigid.indices.insert(rigid.indices.end(),{2,1,0});
+    rigid.meshes.push_back(rigid.meshes[0]);
+    rigid.meshes[1].primitives[0].firstIndex=3;
+    rigid.meshes[0].lods.push_back({1,20.f});
+    lod.hostSelectedRigidLod=true;lod.lodLevel=99; // clamp to last authored tier
+    std::vector<mat4> posedNodes{mat4::translate({0,5,0})};lod.nodeWorld=&posedNodes;
+    for(bool autoLod:{false,true}){
+        LumaMixedCasterRoster selected(dev,{},42,8,1,autoLod,4,&owner);
+        AIVERSE_TEST_CHECK(hostRigidLodDrawAdmitted(lod)&&hostRigidLodMesh(rigid,rigid.nodes[0],99)==1);
+        AIVERSE_TEST_CHECK(selected.appendDraw(lod)&&selected.seal(true));
+        AIVERSE_TEST_CHECK(selected.cpu().triangles.size()==1&&selected.cpu().triangles[0].triangle.a.y==6.f);
+    }
+    rigid.meshes[0].lods[0].mesh=99;
+    LumaMixedCasterRoster badSelected(dev,{},42,8,1,false,4,&owner);
+    AIVERSE_TEST_CHECK(!hostRigidLodDrawAdmitted(lod)&&!badSelected.appendDraw(lod)&&!badSelected.seal(true));
+    rigid.meshes[0].lods.clear();rigid.meshes.resize(1);rigid.indices.resize(3);
     LumaMixedCasterRoster wrongOrder(dev,{},42,8,1,false,8,&owner);
     rigid.order={};AIVERSE_TEST_CHECK(!wrongOrder.appendDraw(d));rigid.order={0};
     LumaMixedCasterRoster externalBudget(dev,{},42,8,1,false,2,&owner);

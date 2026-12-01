@@ -18,6 +18,7 @@
 #include "Animation.h"
 #include "ModelVisibility.h"
 #include "ModelLodTransition.h"
+#include "ModelHostRigidLod.h"
 #include "GpuIcbPolicy.h"
 #include "StaticModelCachePolicy.h"
 #include "StaticCrossModelBatchPolicy.h"
@@ -1378,7 +1379,10 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         if (dev_->supports(gfx::PixelFormat::RGBA16F)) techniqueCaps |= TechniqueHdr;
         if (dev_->supportsTextureDimension(gfx::TextureDimension::Texture2DArray)) techniqueCaps |= TechniqueTextureArrays;
     }
-    const bool specialDraw = techniques || d.primitiveMaterialFilter >= 0 || d.useVertexParameters || d.nodeMask || m->bspVisibility;
+    const bool hostRigidLod=hostRigidLodDrawAdmitted(d);
+    // Explicit owner selection must not replay a static packet with a
+    // different mesh or be replaced later by GPU screen-size selection.
+    const bool specialDraw = d.hostSelectedRigidLod || techniques || d.primitiveMaterialFilter >= 0 || d.useVertexParameters || d.nodeMask || m->bspVisibility;
     if (capture_ && (d.flags & kDrawStatic) && d.primitiveMaterialFilter < 0 && !d.materialMask) {   // light baker: the static scene, every node in world space
         const auto& pose = d.nodeWorld && d.nodeWorld->size() == m->nodes.size() ? *d.nodeWorld : m->bindWorld;
         std::vector<mat4> nodeWorld(pose.size());
@@ -1712,7 +1716,11 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         const bool independentLod=!techniques&&m->batching.independentShadowLod&&rigid&&lodEligible&&!m->geometry&&
             !d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&d.gpuShadowPrimitives.empty();
         int shadowLodMesh=node.mesh;
-        if (modelLodEnabled_ && lodEligible) {
+        if(hostRigidLod){
+            lodBlend=forcedModelLod(node.mesh,baseMesh.lods,d.lodLevel);
+            meshIndex=lodBlend.mesh;level=lodBlend.level;shadowLodMesh=meshIndex;
+            if(meshIndex!=node.mesh)++profile_.lodNodes;
+        }else if (modelLodEnabled_ && lodEligible) {
             mat4 lodWorld = nodeWorld;
             // Detail is chosen by the projected size of the geometry itself.
             // The vertex-offset margin (wind, up to 10 m) only widens the
@@ -1816,7 +1824,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         // Shadow batch (mergeStaticPrimitives): one shadow draw covers the opaque parts of the mesh.
         // Material copies are common in game views; only shadow-incompatible overrides disable batching.
         const int cameraParts=lodBlend.incoming>=0?2:1;
-        const bool separateShadow=independentLod&&modelLodEnabled_&&nodeShadow&&std::any_of(baseMesh.primitives.begin(),baseMesh.primitives.end(),[&](const Primitive& p){return p.material>=0&&size_t(p.material)<mats.size()&&mats[size_t(p.material)].castShadow;});
+        const bool separateShadow=!hostRigidLod&&independentLod&&modelLodEnabled_&&nodeShadow&&std::any_of(baseMesh.primitives.begin(),baseMesh.primitives.end(),[&](const Primitive& p){return p.material>=0&&size_t(p.material)<mats.size()&&mats[size_t(p.material)].castShadow;});
         for(int part=0;part<cameraParts+(separateShadow?1:0);++part) {
         const bool shadowOnly=part==cameraParts;
         meshIndex=shadowOnly?shadowLodMesh:(part?lodBlend.incoming:lodBlend.mesh);
@@ -1919,7 +1927,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                 const char* value = std::getenv("AIVERSE_GPU_ICB_LOD");
                 return value && std::strcmp(value, "1") == 0;
             }();
-            if (gpuLod && !separateShadow && modelLodEnabled_ && rigid && !m->geometry &&
+            if (gpuLod && !hostRigidLod && !separateShadow && modelLodEnabled_ && rigid && !m->geometry &&
                 lodBlend.incoming < 0 && d.variant < 0 && !d.nodeMaterial &&
                 !shadowBatch && materialRole == 0 && shadowRole == 0 &&
                 baseMesh.lods.size() == 1 && baseMesh.primitives.size() == 1 &&

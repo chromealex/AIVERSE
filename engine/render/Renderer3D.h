@@ -409,6 +409,9 @@ struct ModelDraw {
     // frontier, 0 = finest, fractional allowed). -1 = the renderer's own
     // MeshDef::lods choice. Never changes geometry, LOD choice or batching.
     float debugLodLevel = -1;
+    // Explicit rigid owner selects the same authored mesh in every raster
+    // pass even when automatic model LOD is off. See ModelHostRigidLod.h.
+    bool hostSelectedRigidLod = false;
 };
 
 enum DrawFlags : uint32_t {

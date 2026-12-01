@@ -6,6 +6,7 @@
 #include "engine/render/Model.h"
 #include "engine/render/MacroAnalytic.h"
 #include "engine/render/ModelCpuPosePrimitive.h"
+#include "engine/render/ModelLodTransition.h"
 #include <cmath>
 #include <span>
 
@@ -21,6 +22,8 @@ struct LumaRigidCasterDrawInputs {
     int primitiveMaterialFilter=-1;
     bool allowDeformation=false;
     std::span<const NodePose> pose;
+    // Explicit rigid mesh selection only, validated by the draw adapter.
+    int hostRigidLodLevel=-1;
 };
 // Resolve the actual submitted index stream without changing its selection.
 // The ordinary model and portable STRATA alias both use this exact material,
@@ -55,7 +58,11 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
         if((!draw&&node.runtimeMutable)||(!posed&&node.skin>=0))return false;
         if(node.mesh<0)continue;
         if(size_t(node.mesh)>=model.meshes.size())return false;
-        const auto& mesh=model.meshes[size_t(node.mesh)];
+        const int meshIndex=draw&&draw->hostRigidLodLevel>=0?
+            forcedModelLod(node.mesh,model.meshes[size_t(node.mesh)].lods,draw->hostRigidLodLevel).mesh:node.mesh;
+        if(meshIndex<0||size_t(meshIndex)>=model.meshes.size())return false;
+        const auto& mesh=model.meshes[size_t(meshIndex)];
+        if(draw&&draw->hostRigidLodLevel>=0&&(node.skin>=0||mesh.deformable))return false;
         if(mesh.deformable&&!posed)return false;
         const auto transform=world*transforms[n];
         for(size_t p=0;p<mesh.primitives.size();++p){
@@ -71,12 +78,12 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             if(size_t(material)>=materials.size())return false;
             const auto& mat=materials[size_t(material)];
             if(!mat.castShadow)continue;
-            if((!posed&&(prim.morphTargets||!prim.jointPalette.empty()))||mat.alpha!=AlphaMode::Opaque||
+            if(((!posed||(draw&&draw->hostRigidLodLevel>=0))&&(prim.morphTargets||!prim.jointPalette.empty()))||mat.alpha!=AlphaMode::Opaque||
                mat.transparent||mat.shaderGraph||macro::analyticSurfaceEnabled(mat.macro)||
                macro::heightReliefProfileEnabled(mat.macro))return false;
             if(prim.indexCount%3||size_t(prim.indexCount/3)>limit-out.size()-staged.size())return false;
             if(!prim.indexCount)continue;
-            const std::span<const uint32_t> indices=resolve(size_t(node.mesh),p,prim);
+            const std::span<const uint32_t> indices=resolve(size_t(meshIndex),p,prim);
             if(indices.size()!=prim.indexCount)return false;
             ModelCpuPosePrimitive deformation;
             if(posed&&!deformation.prepare(model,n,prim,transforms,draw->pose,world))return false;

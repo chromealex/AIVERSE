@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/render/LumaRigidModelCasterSource.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/ModelHostRigidLod.h"
 
 namespace aiverse::render {
 inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
@@ -33,7 +34,9 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
        (allowDeformation&&d.pose&&d.pose->size()!=model->nodes.size())||
        (d.materials&&d.materials->size()<model->materials.size())||
        model->vertices.empty()||model->indices.empty())return false;
-    if(modelLodEnabled)
+    if(d.hostSelectedRigidLod&&!hostRigidLodDrawAdmitted(d))return false;
+    if(!d.hostSelectedRigidLod&&d.lodLevel>0)return false;
+    if(modelLodEnabled&&!d.hostSelectedRigidLod)
         for(size_t n=0;n<model->nodes.size();++n){
             if(d.nodeMask&&!(*d.nodeMask)[n])continue;
             const int mesh=model->nodes[n].mesh;
@@ -50,6 +53,7 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     inputs.nodeMaterial=d.materials?d.nodeMaterial:nullptr;
     inputs.primitiveMaterialFilter=d.primitiveMaterialFilter;
     inputs.allowDeformation=allowDeformation;
+    if(d.hostSelectedRigidLod)inputs.hostRigidLodLevel=d.lodLevel;
     if(allowDeformation&&d.pose)inputs.pose=*d.pose;
     return appendLumaRigidIndexedCasters(*model,d.world,model->vertices,
         [&](size_t,size_t,const Primitive& p)->std::span<const uint32_t>{

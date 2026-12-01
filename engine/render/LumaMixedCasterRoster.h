@@ -164,7 +164,7 @@ public:
             // The real raster iterates Model::order, not arbitrary nodes.
             // Verify exact correspondence before the existing adapters scan
             // node meshes. Reject independent LOD/STRATA/alias ownership here.
-            if(m->nodes.size()>65536||m->meshes.size()>65536||m->order.size()>m->nodes.size()||d.lodLevel>0||
+            if(m->nodes.size()>65536||m->meshes.size()>65536||m->order.size()>m->nodes.size()||(d.lodLevel>0&&!d.hostSelectedRigidLod)||
                d.rayTracingModel||d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||
                !d.gpuShadowPrimitives.empty()||
                (m->geometry&&(d.geometry.clusters||d.geometry.shadowClusters)))return refuse();
@@ -181,16 +181,26 @@ public:
                 seen[size_t(n)]=1;
             }
             const bool custom=d.vertexOverride.valid()||d.vertexOverrideCount;
+            if(d.hostSelectedRigidLod){
+                const size_t materials=d.materials?d.materials->size():m->materials.size();
+                if(materials>65536||!inspection_.add(materials)||!m->skins.empty()||custom)return refuse();
+            }
             bool posed=!m->skins.empty(); // raw override adapter requires no skins
             for(size_t n=0;n<m->nodes.size();++n){
                 const auto& node=m->nodes[n];
                 if(node.mesh<0)continue;
                 if(!seen[n]||size_t(node.mesh)>=m->meshes.size())return refuse();
                 const auto& mesh=m->meshes[size_t(node.mesh)];
-                if((modelLodEnabled_&&!mesh.lods.empty()&&!custom)||
+                if((modelLodEnabled_&&!mesh.lods.empty()&&!custom&&!d.hostSelectedRigidLod)||
                    !inspection_.add(mesh.primitives.size()))return refuse();
                 posed|=node.skin>=0||mesh.deformable;
                 for(const auto& p:mesh.primitives)posed|=p.morphTargets!=0||!p.jointPalette.empty();
+                if(d.hostSelectedRigidLod){
+                    if(d.lodLevel<0)return refuse();
+                    const int selected=forcedModelLod(node.mesh,mesh.lods,d.lodLevel).mesh;
+                    if(selected<0||size_t(selected)>=m->meshes.size()||
+                       !inspection_.add(m->meshes[size_t(selected)].primitives.size()))return refuse();
+                }
             }
             // Custom streams are already morphed. Only skeleton state can
             // require RtDeform after override. Copy-mode handles mixed rigid
@@ -201,6 +211,7 @@ public:
                 posed=!m->skins.empty();
                 for(const auto& node:m->nodes)posed|=node.skin>=0;
             }
+            if(d.hostSelectedRigidLod&&(posed||!hostRigidLodDrawAdmitted(d)))return refuse();
             stats_.inspectionWork=inspection_.used();
             const bool dedicated=!m->geometry&&!m->geometryPoolPage&&!m->gpuBaseVertex&&
                                  !m->gpuFirstIndex&&m->vb!=m->ib;
