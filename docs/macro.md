@@ -2050,3 +2050,13 @@ The Stage 20N3 implementation is retained. The canonical PRISMA owner now requir
 
 CPU assertions cover mismatched whole-frame proofs, mixed phases, projection/extent mismatch and sub-half-pixel index preservation. Shader-source assertions cover both phase gates and exact integer addressing. Native compile, shader compiler, CTest, GPU, Studio and catalog NOT RUN. The existing Stage 20N3 native acceptance fixture remains the GPU gate; its tiny-jitter positive assertion is not measured evidence of general jitter convergence.
 
+### Stage 20O — bounded paired analytical graph reintersection
+
+The first reintersection primitive accepts two explicit positive rays on one calibrated planar material chart, each with its own unwrapped base UV, physical footprint, maximum ray distance and normalized chart direction. Both rays independently run the existing scalar graph interval solver (at most 128 interval visits each). Only fully resolved, unfiltered graph fields are accepted: effective footprint <= minimum morphology scale, presentation weight exactly one, cosine >= 0.8. The same immutable program is used for both queries. Both results must be genuine bracketed positive hits, not near-contact, miss or indeterminate. Their root residual/interval diagnostics remain available.
+
+Compare the reconstructed chart hit positions in metres without periodic wrapping, including both root interval widths and an intermediate-coordinate rounding reserve. Require normal agreement (dot >= 0.99) and separation plus reserve <= min(50 micrometres, minFeature/64). Reject periodic aliases, clipped/invalid rays, unresolved fields and inadequate numerical precision. This is a conservative near-material-point comparison, not a proof of exact mathematical equality or previous-frame visibility.
+
+`SurfaceRayPairQuery` (64 B), `SurfaceRayPairResult` (80 B), `reintersectSurfaceRayPair` and `compileSurfaceRayPairCompute` expose a bounded CPU and generated GLSL/MSL compute adapter, at most 128 pairs per dispatch. No runtime mesh, texture, history allocation or PRISMA path added. The caller must still supply certified same-chart/primitive identity and actual previous raster ray, and validate prior native hit/depth and visibility before any history can be consumed. Stage 20N history paths remain unchanged.
+
+CPU tests and the existing physical Texture Graph Metal/Vulkan RHI fixture exercise independently directed constant-field and real procedural grain rays, periodic alias, clipped roots, invalid/filtered input and precision rejection. The GPU fixture runs the actual paired compute program and requires bracketed roots and nonzero matches. Native build, GPU dispatch, CTest, Studio and catalog NOT RUN.
+

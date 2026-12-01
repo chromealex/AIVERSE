@@ -3,6 +3,7 @@
 #include "engine/render/graph/TextureGraphGpuOwner.h"
 #include "engine/render/EnvironmentIblGpu.h"
 #include "engine/render/MacroSurfaceRayGpu.h"
+#include "MacroSurfaceRayPairFixture.h"
 #include <cstring>
 #include <memory>
 #include <chrono>
@@ -13,6 +14,55 @@
 #include <thread>
 
 namespace aiverse::tests {
+// Test-only checked dispatch/readback of the exact native compute kernel.
+template<class Result,class Query,size_t N,class BeginFrame>
+inline std::array<Result,N> macroRayNativeDispatch(gfx::Device& dev,gfx::Backend backend,
+        const render::texture_graph::gpu::Source& code,const std::array<Query,N>& queries,
+        BeginFrame& beginFrame){
+    const auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    std::array<Result,N> results{};
+    const auto pipe=dev.createCompute({backend==gfx::Backend::Metal?code.msl.c_str():nullptr,
+        backend==gfx::Backend::Vulkan?code.glsl.c_str():nullptr,"MACRO analytic surface ray"});
+    require(pipe.valid(),"MACRO analytic ray shader compilation failed");
+    gfx::BufferHandle in{},out{};
+    struct Readback{bool ready=false;std::vector<uint8_t> bytes;};
+    const auto read=std::make_shared<Readback>();
+    bool frameOpen=false,computeOpen=false;
+    const auto cleanup=[&]{
+        if(computeOpen){dev.endCompute();computeOpen=false;}
+        if(frameOpen){dev.endFrame();frameOpen=false;}
+        if(dev.waitIdle()){
+            if(in.valid())dev.destroyBuffer(in);
+            if(out.valid())dev.destroyBuffer(out);
+            dev.destroyCompute(pipe);
+        }
+    };
+    try{
+        gfx::BufferDesc bd;bd.type=gfx::BufferType::Storage;bd.size=sizeof(queries);
+        bd.data=queries.data();bd.label="MACRO procedural rays";in=dev.createBuffer(bd);
+        bd.size=sizeof(results);bd.data=nullptr;bd.label="MACRO procedural ray results";out=dev.createBuffer(bd);
+        require(in.valid()&&out.valid(),"MACRO ray allocation failed");
+        beginFrame();frameOpen=true;
+        require(dev.beginCompute(pipe),"MACRO ray beginCompute failed");computeOpen=true;
+        dev.setComputeBuffer(0,out);dev.setComputeBuffer(1,in);
+        const bool dispatched=dev.dispatchChecked(uint32_t(queries.size()));dev.endCompute();computeOpen=false;
+        require(dispatched,"MACRO ray dispatch rejected");
+        require(dev.readBufferAsync(out,sizeof(results),[read](std::vector<uint8_t> bytes){read->bytes=std::move(bytes);read->ready=true;}),
+            "MACRO ray readback rejected");
+        dev.endFrame();frameOpen=false;
+        require(dev.waitIdle(),"MACRO ray submission failed");
+        for(unsigned i=0;i<120&&!read->ready;++i){
+            beginFrame();frameOpen=true;dev.endFrame();frameOpen=false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        require(read->ready&&read->bytes.size()==sizeof(results)&&dev.gpuHealthy(),"MACRO ray readback incomplete");
+        std::memcpy(results.data(),read->bytes.data(),sizeof(results));
+    }catch(...){cleanup();throw;}
+    cleanup();
+    require(dev.gpuHealthy(),"MACRO ray device unhealthy after completion");
+    return results;
+}
+
 // Physical RHI parity for procedural ray queries. No texture bindings
 // or rendering-pass admission implied; the real GPU reads only ray data.
 template<class BeginFrame>
@@ -40,43 +90,9 @@ inline void macroSurfaceRayNativeAcceptance(gfx::Device& dev,gfx::Backend backen
         expected[2].status()==SurfaceRayStatus::Miss&&expected[4].status()==SurfaceRayStatus::Miss&&
         expected[6].status()==SurfaceRayStatus::Invalid,"invalid MACRO ray oracle fixture");
     auto code=compileSurfaceRayCompute(*program,uint32_t(queries.size()));
-    const auto pipe=dev.createCompute({backend==gfx::Backend::Metal?code.msl.c_str():nullptr,
-        backend==gfx::Backend::Vulkan?code.glsl.c_str():nullptr,"MACRO analytic surface ray"});
-    require(pipe.valid(),"MACRO analytic ray shader compilation failed");
-    gfx::BufferHandle in{},out{};
-    struct Readback{bool ready=false;std::vector<uint8_t> bytes;};
-    const auto read=std::make_shared<Readback>();
-    bool frameOpen=false,computeOpen=false;
-    const auto cleanup=[&]{
-        if(computeOpen){dev.endCompute();computeOpen=false;}
-        if(frameOpen){dev.endFrame();frameOpen=false;}
-        if(dev.waitIdle()){
-            if(in.valid())dev.destroyBuffer(in);
-            if(out.valid())dev.destroyBuffer(out);
-            dev.destroyCompute(pipe);
-        }
-    };
-    try{
-        gfx::BufferDesc bd;bd.type=gfx::BufferType::Storage;bd.size=sizeof(queries);
-        bd.data=queries.data();bd.label="MACRO procedural rays";in=dev.createBuffer(bd);
-        bd.size=sizeof(expected);bd.data=nullptr;bd.label="MACRO procedural ray results";out=dev.createBuffer(bd);
-        require(in.valid()&&out.valid(),"MACRO ray allocation failed");
-        beginFrame();frameOpen=true;
-        require(dev.beginCompute(pipe),"MACRO ray beginCompute failed");computeOpen=true;
-        dev.setComputeBuffer(0,out);dev.setComputeBuffer(1,in);
-        const bool dispatched=dev.dispatchChecked(uint32_t(queries.size()));dev.endCompute();computeOpen=false;
-        require(dispatched,"MACRO ray dispatch rejected");
-        require(dev.readBufferAsync(out,sizeof(expected),[read](std::vector<uint8_t> bytes){read->bytes=std::move(bytes);read->ready=true;}),
-            "MACRO ray readback rejected");
-        dev.endFrame();frameOpen=false;
-        require(dev.waitIdle(),"MACRO ray submission failed");
-        for(unsigned i=0;i<120&&!read->ready;++i){
-            beginFrame();frameOpen=true;dev.endFrame();frameOpen=false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-        require(read->ready&&read->bytes.size()==sizeof(expected)&&dev.gpuHealthy(),"MACRO ray readback incomplete");
-        for(size_t i=0;i<expected.size();++i){
-            SurfaceRayResult result;std::memcpy(&result,read->bytes.data()+i*sizeof(result),sizeof(result));
+    const auto native=macroRayNativeDispatch<SurfaceRayResult>(dev,backend,code,queries,beginFrame);
+    for(size_t i=0;i<expected.size();++i){
+            const auto& result=native[i];
             const auto& e=expected[i];
             const bool hit=e.status()==SurfaceRayStatus::Hit||e.status()==SurfaceRayStatus::NearContact;
             const bool gpuHit=result.hit.y==float(SurfaceRayStatus::Hit)||result.hit.y==float(SurfaceRayStatus::NearContact);
@@ -86,10 +102,41 @@ inline void macroSurfaceRayNativeAcceptance(gfx::Device& dev,gfx::Backend backen
             require(std::abs(result.hit.x-e.hit.x)<1.5e-6f,"MACRO procedural ray distance mismatch");
             if(hit)require(result.hit.w<1.5e-6f&&std::abs(result.normal.z-e.normal.z)<.02f,"MACRO ray contact/normal mismatch");
         }
-    }catch(...){cleanup();throw;}
-    cleanup();
-    require(dev.gpuHealthy(),"MACRO ray device unhealthy after completion");
     std::printf("PASS MACRO procedural surface ray: %zu real GPU queries, no height texture binding\n",queries.size());
+    // Stage 20O: run the paired shader on the physical backend. Both
+    // roots must be recomputed by the GPU, not copied from the CPU oracle.
+    namespace pf=macro_pair_fixture;
+    const auto constant=SurfaceRayProgram::compile(tg::compile(pf::constantGraph(graph)));
+    require(bool(constant),"MACRO pair constant graph lowering");
+    const auto pairs=pf::constantQueries(*constant);
+    const auto pairCode=compileSurfaceRayPairCompute(*constant,uint32_t(pairs.size()));
+    const auto nativePairs=macroRayNativeDispatch<SurfaceRayPairResult>(dev,backend,pairCode,pairs,beginFrame);
+    size_t matches=0;
+    for(size_t i=0;i<pairs.size();++i){
+        const auto cpu=reintersectSurfaceRayPair(*constant,pairs[i]);
+        const auto& gpu=nativePairs[i];
+        require(cpu.status()==pf::constantStatuses[i]&&gpu.match.x==cpu.match.x,"MACRO pair CPU/GPU status");
+        require(std::isfinite(gpu.match.y)&&std::isfinite(gpu.match.z)&&std::isfinite(gpu.match.w),
+            "MACRO pair finite diagnostic");
+        if(cpu.status()==SurfaceRayPairStatus::Match){
+            require(gpu.current.hit.y==2.f&&gpu.previous.hit.y==2.f&&
+                std::abs(gpu.current.hit.x-cpu.current.hit.x)<1.5e-6f&&
+                std::abs(gpu.previous.hit.x-cpu.previous.hit.x)<1.5e-6f&&
+                gpu.match.y+gpu.match.z<=gpu.match.w,"MACRO paired actual bracketed roots and metric agreement");
+            ++matches;
+        }
+    }
+    SurfaceRayPairQuery grain;
+    require(pf::movingGrainPair(*program,grain),"MACRO moving grain pair CPU fixture");
+    auto alias=grain;alias.previous.chart.x+=1.f;
+    const std::array<SurfaceRayPairQuery,2> grainQueries{{grain,alias}};
+    const auto grainCode=compileSurfaceRayPairCompute(*program,uint32_t(grainQueries.size()));
+    const auto nativeGrain=macroRayNativeDispatch<SurfaceRayPairResult>(dev,backend,grainCode,grainQueries,beginFrame);
+    require(nativeGrain[0].match.x==float(SurfaceRayPairStatus::Match)&&
+        nativeGrain[0].current.hit.y==2.f&&nativeGrain[0].previous.hit.y==2.f&&
+        nativeGrain[0].match.y+nativeGrain[0].match.z<=nativeGrain[0].match.w&&
+        nativeGrain[1].match.x!=float(SurfaceRayPairStatus::Match),"MACRO genuine grain reintersection and periodic alias veto");
+    std::printf("PASS MACRO paired graph reintersection: %zu constant matches, real moving grain hit, periodic alias veto\n",matches);
 }
 
 inline int textureGraphGpuAcceptance(gfx::Device& dev,gfx::Backend backend,bool offscreen=false){

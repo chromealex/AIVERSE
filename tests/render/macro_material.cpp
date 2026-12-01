@@ -10,6 +10,7 @@
 #include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayGpu.h"
+#include "MacroSurfaceRayPairFixture.h"
 #include "engine/render/MacroSurfaceRayModelShaders.h"
 #include "engine/render/MacroTileModelShaders.h"
 #include "engine/render/PrismaMacroReceiverShaders.h"
@@ -608,6 +609,35 @@ static void testSurfaceRayProgram(){
         assert(std::isfinite(field.value)&&field.value>=0&&field.value<=1&&field.error>=0&&field.error<=1);
     }
     assert(accepted==8);
+    // Stage 20O: two actual graph intersections, including unwrapped
+    // periodic positions and distinct camera-ray directions.
+    namespace pairFixture=aiverse::tests::macro_pair_fixture;
+    const auto pairProgram=SurfaceRayProgram::compile(tg::compile(pairFixture::constantGraph(graph)));
+    assert(pairProgram);
+    const auto pairQueries=pairFixture::constantQueries(*pairProgram);
+    for(size_t i=0;i<pairQueries.size();++i){
+        const auto result=reintersectSurfaceRayPair(*pairProgram,pairQueries[i]);
+        assert(result.status()==pairFixture::constantStatuses[i]);
+        if(result.status()==SurfaceRayPairStatus::Match)
+            assert(result.match.y+result.match.z<=result.match.w&&
+                   result.current.status()==SurfaceRayStatus::Hit&&result.previous.status()==SurfaceRayStatus::Hit);
+    }
+    const auto crossRay=reintersectSurfaceRayPair(*pairProgram,pairQueries[0]);
+    assert(std::abs(crossRay.current.hit.x-crossRay.previous.hit.x)>1e-6f);
+    SurfaceRayPairQuery grainPair;
+    assert(pairFixture::movingGrainPair(*p,grainPair));
+    assert(reintersectSurfaceRayPair(*p,grainPair).status()==SurfaceRayPairStatus::Match);
+    grainPair.previous.chart.x+=1.f;
+    assert(reintersectSurfaceRayPair(*p,grainPair).status()!=SurfaceRayPairStatus::Match);
+    const auto pairSource=compileSurfaceRayPairCompute(*p,2);
+    assert(pairSource.msl.find("srReintersect(")!=std::string::npos&&
+           pairSource.glsl.find("vec3 delta=vec3((b.x-a.x)")!=std::string::npos&&
+           pairSource.glsl.find("binding=13")!=std::string::npos&&
+           pairSource.msl.find("results[b+4u]=r.match")!=std::string::npos);
+    bool pairRefused=false;
+    try{(void)compileSurfaceRayPairCompute(*p,maxSurfaceRayPairBatch+1);}
+    catch(const std::invalid_argument&){pairRefused=true;}
+    assert(pairRefused);
     const auto source=compileSurfaceRayCompute(*p,7);
     assert(source.msl.find("srTrace")!=std::string::npos&&source.msl.find("mgMorphField")!=std::string::npos);
     assert(source.glsl.find("vec2 srField")!=std::string::npos&&source.glsl.find("binding=13")!=std::string::npos);

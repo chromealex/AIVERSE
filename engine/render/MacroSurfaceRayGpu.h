@@ -4,6 +4,7 @@
 // is a bounded diagnostic adapter; future raster/lighting hosts can borrow
 // the same functions. No baked texture, descriptor or mesh is read.
 #include "MacroSurfaceRayProgram.h"
+#include "MacroSurfaceRayReintersection.h"
 #include "graph/TextureGraphGpu.h"
 
 namespace aiverse::render::macro {
@@ -144,6 +145,77 @@ inline texture_graph::gpu::Source compileSurfaceRayCompute(const SurfaceRayProgr
     auto common=surfaceRayShaderFunctions(p);
     const auto body="if(tid>="+std::to_string(count)+"u)return; SurfaceRayShaderResult r=srTrace(rays[tid*2u],rays[tid*2u+1u]);\n"
         "results[tid*2u]=r.hit;results[tid*2u+1u]=r.normal;}\n";
+    Source out;
+    out.msl="#include <metal_stdlib>\nusing namespace metal;\n"+common+
+        "kernel void cs_main(device float4* results [[buffer(0)]],device const float4* rays [[buffer(1)]],uint tid [[thread_position_in_grid]]){\n"+body;
+    out.glsl=materializedGlsl(common+
+        "layout(std430,set=0,binding=12) writeonly buffer Results { float4 results[]; };\n"
+        "layout(std430,set=0,binding=13) readonly buffer Rays { float4 rays[]; };\n"
+        "void main(){uint tid=gl_GlobalInvocationID.x;\n"+body);
+    return out;
+}
+
+// Shared material-local reintersection kernel. The two ray queries are
+// explicit inputs: this diagnostic neither fetches geometry nor invents
+// a previous camera ray. At most two existing 128-interval searches.
+inline std::string surfaceRayPairShaderFunctions(const SurfaceRayProgram& p){
+    auto s=surfaceRayShaderFunctions(p);
+    s+=R"MSL(
+struct SurfaceRayPairShaderResult {
+ SurfaceRayShaderResult current; SurfaceRayShaderResult previous; float4 match;
+};
+bool srPairValid(float4 q,float4 d){
+ float norm2=dot(d.xyz,d.xyz);float2 periods=srPeriods();
+ return srFinite(q.x)&&srFinite(q.y)&&srFinite(q.z)&&srFinite(q.w)&&q.z>=0.0f&&q.w>0.0f&&
+    srFinite(norm2)&&abs(norm2-1.0f)<=1e-3f&&d.w==0.0f&&
+    abs(q.x)*periods.x<65536.0f&&abs(q.y)*periods.y<65536.0f;
+}
+bool srPairResolved(float4 q,float4 d){
+ if(d.z<.8f)return false;
+ float2 m=srMetric();float hi=min(srBound()/d.z,q.w);
+ float fp=max(q.z,max(abs(q.x)*m.x+abs(d.x)*hi,
+    abs(q.y)*m.y+abs(d.y)*hi)*0.0000002384185791015625f);
+ return srFinite(fp)&&srFeature()>0.0f&&fp<=srFeature()&&srPresentationWeight(fp,d.z)==1.0f;
+}
+bool srPairRoot(SurfaceRayShaderResult r){
+ float tol=max(1e-12f,srBound()*.0005f);
+ return r.hit.y==2.0f&&srFinite(r.hit.x)&&r.hit.x>0.0f&&
+    r.hit.z>=1.0f&&r.hit.z<=128.0f&&r.hit.w>=0.0f&&r.hit.w<=srBound()*.001f&&
+    r.normal.w>0.0f&&r.normal.w<=tol&&
+    srFinite(r.normal.x)&&srFinite(r.normal.y)&&srFinite(r.normal.z);
+}
+SurfaceRayPairShaderResult srReintersect(float4 a,float4 da,float4 b,float4 db){
+ SurfaceRayPairShaderResult r;
+ r.current=srFinish(0u,0u);r.previous=srFinish(0u,0u);r.match=float4(0.0f);
+ if(!srPairValid(a,da)||!srPairValid(b,db))return r;
+ r.match.x=1.0f;
+ if(!srPairResolved(a,da)||!srPairResolved(b,db))return r;
+ r.current=srTrace(a,da);r.match.x=2.0f;
+ if(!srPairRoot(r.current))return r;
+ r.previous=srTrace(b,db);r.match.x=3.0f;
+ if(!srPairRoot(r.previous))return r;
+ float ta=r.current.hit.x,tb=r.previous.hit.x;float2 m=srMetric();
+ float3 delta=float3((b.x-a.x)*m.x+db.x*tb-da.x*ta,
+    (b.y-a.y)*m.y+db.y*tb-da.y*ta,db.z*tb-da.z*ta);
+ float coordinateMagnitude=max((abs(a.x)+abs(b.x))*m.x,(abs(a.y)+abs(b.y))*m.y);
+ float reserve=r.current.normal.w+r.previous.normal.w+0.000002f*(coordinateMagnitude+ta+tb);
+ float separation=length(delta),limit=min(.00005f,srFeature()/64.0f);
+ r.match=float4(4.0f,separation,reserve,limit);
+ if(srFinite(separation)&&srFinite(reserve)&&limit>0.0f&&
+    separation+reserve<=limit&&dot(r.current.normal.xyz,r.previous.normal.xyz)>=.99f)r.match.x=5.0f;
+ return r;
+}
+)MSL";
+    return s;
+}
+inline texture_graph::gpu::Source compileSurfaceRayPairCompute(const SurfaceRayProgram& p,uint32_t count){
+    using namespace texture_graph::gpu;
+    if(!count||count>maxSurfaceRayPairBatch)throw std::invalid_argument("MACRO ray pair batch exceeds 1..128 pairs");
+    auto common=surfaceRayPairShaderFunctions(p);
+    const auto body="if(tid>="+std::to_string(count)+"u)return; uint a=tid*4u,b=tid*5u;\n"
+        "SurfaceRayPairShaderResult r=srReintersect(rays[a],rays[a+1u],rays[a+2u],rays[a+3u]);\n"
+        "results[b]=r.current.hit;results[b+1u]=r.current.normal;results[b+2u]=r.previous.hit;"
+        "results[b+3u]=r.previous.normal;results[b+4u]=r.match;}\n";
     Source out;
     out.msl="#include <metal_stdlib>\nusing namespace metal;\n"+common+
         "kernel void cs_main(device float4* results [[buffer(0)]],device const float4* rays [[buffer(1)]],uint tid [[thread_position_in_grid]]){\n"+body;
