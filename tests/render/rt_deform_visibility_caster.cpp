@@ -9,6 +9,8 @@
 #include "engine/render/LumaCheckedViewDemand.h"
 #include "engine/render/GiCpuAlphaVisibility.h"
 #include "engine/render/MacroUploadedRelief.h"
+#include "engine/render/LumaGpuReliefPacket.h"
+#include <type_traits>
 #include "engine/render/ModelTextureCache.h"
 #include "engine/render/LumaCpuAlphaDrawCapture.h"
 #include "engine/render/TerraWeaveCavernsShardGpuHost.h"
@@ -972,14 +974,88 @@ static void testUploadedMacroHeightGeneration(){
         receipt->source.mode==RayReliefMode::Continuous&&receipt->source.tile->explicitHeight&&
         receipt->source.tile->heights[0]==-.08f&&receipt->source.tile->heights[2]==.08f&&
         std::abs(receipt->source.tile->heights[1]-(128.f/255.f*2.f-1.f)*.08f)<1e-8f);
+    using Packet=LumaGpuReliefPacket;
+    static_assert(!std::is_convertible_v<Packet,LumaGpuAlphaPacket>);
+    static_assert(!std::is_convertible_v<LumaGpuReliefFixedTail,LumaGpuAlphaFixedTail>);
+    const auto plane=[](float z)->GiGpuBvhTri{return {{0,0,z,0},{1,0,z,0},{0,1,z,0},{}};};
+    GiCpuAlphaTriangle relief;relief.image=GiCpuAlphaTriangle::Relief;relief.reliefSource=0;
+    relief.uv={float2{0,0},float2{1,0},float2{0,1}};
+    GiCpuAlphaTriangle cutout;cutout.image=0;cutout.uv=relief.uv;
+    GiCpuAlphaImage mask;mask.filter=GiCpuAlphaFilter::Nearest;mask.levels.push_back({2,2,{0,255,255,0}});
+    auto maskImage=std::make_shared<const GiCpuAlphaImage>(std::move(mask));
+    const std::vector<std::shared_ptr<const GiCpuAlphaImage>> images{maskImage};
+    const std::vector<GiGpuBvhTri> tris{plane(0),plane(.5f),plane(2),plane(3),plane(4),plane(5)};
+    std::vector<GiCpuAlphaTriangle> coverage(tris.size());
+    coverage[0]=relief;coverage[1]=cutout;coverage[4]=relief;
+    coverage[2].image=GiCpuAlphaTriangle::Grain;coverage[2].uv=relief.uv;
+    MaterialProfile grainProfile;grainProfile.mode=MaterialMode::Granular;
+    coverage[2].grain=rayGrainProfile(grainProfile);
+    const auto snapshot=GiCpuAlphaVisibility::buildShared(tris,coverage,images,{receipt->source});
+    const std::array<LumaGpuReliefBinding,1> bindings{{{&model,&mat,&*receipt}}};
+    AIVERSE_TEST_CHECK(snapshot&&!LumaGpuAlphaPacket::build(*snapshot));
+    auto packet=Packet::build(dev,*snapshot,bindings);
+    AIVERSE_TEST_CHECK(packet&&packet->triangleCount()==tris.size()&&packet->heightBytes()==4&&
+        packet->nodes()[0].meta[0]==Packet::kMagic&&packet->nodes()[0].meta[2]==1&&
+        std::abs(packet->nodes()[0].lo.x-.16f)<1e-6f);
+    uint32_t descriptor=0;size_t reliefRows=0,alphaRows=0,grainRows=0;
+    for(size_t i=0;i<packet->triangleCount();++i){
+        const auto tag=packet->payloadWord(i*12u);
+        if(tag==GiCpuAlphaTriangle::Relief){
+            const auto z=packet->triangles()[i].a.z;
+            AIVERSE_TEST_CHECK(z==0.f||z==4.f);
+            const auto next=packet->payloadWord(i*12u+7u);
+            if(descriptor)AIVERSE_TEST_CHECK(descriptor==next);
+            descriptor=next;++reliefRows;
+            for(size_t j=8;j<12;++j)AIVERSE_TEST_CHECK(packet->payloadWord(i*12u+j)==0u);
+        }else if(tag==0){
+            AIVERSE_TEST_CHECK(packet->triangles()[i].a.z==.5f);++alphaRows;
+        }else if(tag==GiCpuAlphaTriangle::Grain){
+            AIVERSE_TEST_CHECK(packet->triangles()[i].a.z==2.f);++grainRows;
+        }
+    }
+    AIVERSE_TEST_CHECK(reliefRows==2&&alphaRows==1&&grainRows==1&&descriptor>0&&
+        packet->payloadWord(descriptor+Packet::Encoding)==0&&
+        packet->payloadWord(descriptor+Packet::Width)==2&&
+        packet->payloadWord(descriptor+Packet::Height)==2&&
+        packet->payloadWord(descriptor+Packet::Mode)==0&&
+        packet->payloadWord(descriptor+Packet::ByteCount)==4&&
+        packet->payloadWord(packet->payloadWord(descriptor+Packet::DataOffset))==0x40ff8000u);
+    const auto alphaLevels=packet->payloadWord(tris.size()*12u);
+    AIVERSE_TEST_CHECK(packet->payloadWord(alphaLevels)==2&&
+        packet->payloadWord(packet->payloadWord(alphaLevels+2u))==0x00ffff00u);
+    auto fixed=Packet::buildFixed(dev,coverage,images,10,tris,bindings);
+    AIVERSE_TEST_CHECK(fixed&&fixed->matchesPrefix(tris)&&fixed->triangleCount()==10&&
+        fixed->nodes()[0].meta[0]==Packet::kMagic&&
+        fixed->payloadWord(0)==GiCpuAlphaTriangle::Relief&&
+        fixed->payloadWord(4u*12u+7u)==fixed->payloadWord(7u));
+    for(size_t i=tris.size();i<10;++i)
+        AIVERSE_TEST_CHECK(fixed->payloadWord(i*12u)==GiCpuAlphaTriangle::Opaque);
+    auto changed=tris;changed[0].a.z=.01f;
+    AIVERSE_TEST_CHECK(!fixed->matchesPrefix(changed));
+    changed=tris;changed[2].a.z+=.01f;
+    AIVERSE_TEST_CHECK(!fixed->matchesPrefix(changed));
+    AIVERSE_TEST_CHECK(!Packet::buildFixed(dev,coverage,images,5,tris,bindings)&&
+        !Packet::buildFixed(dev,coverage,images,10,{},bindings)&&
+        !Packet::build(dev,*snapshot,{}));
     auto wrong=mat;wrong.macro.maxDisplacementMetres=.04f;
     AIVERSE_TEST_CHECK(!receipt->current(dev,model,wrong));
+    const std::array<LumaGpuReliefBinding,1> wrongBinding{{{&model,&wrong,&*receipt}}};
+    AIVERSE_TEST_CHECK(!Packet::build(dev,*snapshot,wrongBinding));
+    // Public receipt/CPU source fields cannot substitute unrelated valid
+    // heights for the native bytes, even if they share each other's tile.
+    auto forged=*receipt;
+    auto changedTile=std::make_shared<NormalHeightTile>(*forged.source.tile);
+    changedTile->heights[0]=0.f;forged.source.tile=changedTile;
+    const auto forgedSnapshot=GiCpuAlphaVisibility::buildShared(tris,coverage,images,{forged.source});
+    const std::array<LumaGpuReliefBinding,1> forgedBinding{{{&model,&mat,&forged}}};
+    AIVERSE_TEST_CHECK(forgedSnapshot&&!Packet::build(dev,*forgedSnapshot,forgedBinding));
     wrong=mat;wrong.uvOffset.x=.1f;
     AIVERSE_TEST_CHECK(!receipt->current(dev,model,wrong));
     VisibilityDevice other;
     AIVERSE_TEST_CHECK(!receipt->current(other,model,mat));
     height.uploadedMacroHeightVisibility.reset();
-    AIVERSE_TEST_CHECK(!captureUploadedMacroRelief(dev,model,mat));
+    AIVERSE_TEST_CHECK(!captureUploadedMacroRelief(dev,model,mat)&&
+        !Packet::build(dev,*snapshot,bindings)&&!Packet::buildFixed(dev,coverage,images,10,tris,bindings));
     // Opting in after upload must not synthesize a receipt.
     AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,height)&&!height.uploadedMacroHeightVisibility);
     height.uploadedMacroHeightVisibility=generation;
@@ -1007,10 +1083,24 @@ static void testUploadedMacroHeightGeneration(){
         !dr->source.tile->explicitHeight&&dr->source.tile->heights[0]==-.08f&&
         dr->source.tile->heights[1]==0.f&&dr->source.tile->heights[2]==.08f&&
         std::abs(dr->source.tile->heights[3]-.08f/32767.f)<1e-10f);
+    const auto compositeSnapshot=GiCpuAlphaVisibility::build({plane(0)},{relief},{},{dr->source});
+    const std::array<LumaGpuReliefBinding,1> derivedBindings{{{&model,&mat,&*dr}}};
+    AIVERSE_TEST_CHECK(compositeSnapshot);
+    const auto compositePacket=Packet::build(dev,*compositeSnapshot,derivedBindings);
+    AIVERSE_TEST_CHECK(compositePacket&&compositePacket->heightBytes()==8);
+    const auto cd=compositePacket->payloadWord(7);
+    const auto data=compositePacket->payloadWord(cd+Packet::DataOffset);
+    AIVERSE_TEST_CHECK(compositePacket->payloadWord(cd+Packet::Encoding)==1&&
+        compositePacket->payloadWord(cd+Packet::Mode)==1&&
+        compositePacket->payloadWord(cd+Packet::Seed)==appearanceSeed(mat.macro.grain.seed,0)&&
+        compositePacket->payloadWord(cd+Packet::Cell)==std::bit_cast<uint32_t>(mat.macro.grain.cellMetres)&&
+        compositePacket->payloadWord(data)==0x00800000u&&
+        compositePacket->payloadWord(data+1u)==0x0180ffffu);
     model.images[0].sharedRgba.reset(); // weak generation identity survives byte eviction
-    AIVERSE_TEST_CHECK(dr->current(dev,model,mat));
+    AIVERSE_TEST_CHECK(dr->current(dev,model,mat)&&Packet::build(dev,*compositeSnapshot,derivedBindings));
     model.images[0].sourcePixelGeneration.reset();
-    AIVERSE_TEST_CHECK(!dr->current(dev,model,mat)&&!captureUploadedMacroRelief(dev,model,mat));
+    AIVERSE_TEST_CHECK(!dr->current(dev,model,mat)&&!captureUploadedMacroRelief(dev,model,mat)&&
+        !Packet::build(dev,*compositeSnapshot,derivedBindings));
     releaseModel(dev,model);
     AIVERSE_TEST_CHECK(!model.images[1].uploadedMacroHeightVisibility&&
         !model.images[2].uploadedMacroHeightVisibility&&dev.textures.empty());

@@ -89,6 +89,7 @@ public:
     uint32_t payloadWord(size_t index)const{return !tail_.empty()&&index<tail_[0].meta[3]?tail_[1+index/4].meta[index%4]:0u;}
 private:
     friend class LumaWeavePagedGeometryUpload;
+    friend class LumaGpuReliefPacket; // reuse validated legacy sidecar layout for staged ALR2
     LumaGpuAlphaPacket()=default;
     static std::optional<std::vector<GiGpuBvhNode>> packCoverage(
             std::span<const GiCpuAlphaTriangle> coverage,

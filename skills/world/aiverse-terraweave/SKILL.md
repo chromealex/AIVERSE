@@ -2599,3 +2599,10 @@ Use the existing GiCpuAlphaVisibility sidecar and immutable authored CPU height 
 Stage 6c7k12b: actual ordinary Model RGBA8 upload receipts retain compact R/RG height bytes, exact native encoding CPU decode and current material/resource checks; no native relief packet or live caster admission yet.
 
 Use the existing Model upload owner's explicit retained height generation, not original unquantized solver values or a later file decode. Red UNORM8 and signed RG16 use actual level-zero bytes. Revalidate the live resource and original material/normal provenance before publication; cached or resident resources without a receipt refuse. Height-only CPU decode supplies no shading-normal or native parity proof. Build/CTest/catalog/native GPU NOT RUN; live native caster admission is still blocked.
+
+
+### Stage 6c7k12c — staged ALR2 native relief packet
+
+Stage 6c7k12c: staged ALR2 native relief packet with exact retained R/RG bytes, shared per-source descriptors and sorted/fixed mixed BVH tails; intentionally distinct nonpublishable candidate type pending Metal/Vulkan consumers.
+
+Use staged ALR2 candidates only with current uploaded-height receipts. Keep alpha/grain sidecar offsets intact and share one raw height descriptor per source; verify fixed procedural prefix bytes and leave GPU-only reservations opaque. Do not feed ALR2 to an ALPH uploader or shader. Native consumers, admission and acceptance remain separate work. Full build/CTest/catalog/native GPU NOT RUN.

@@ -28,6 +28,18 @@ inline bool uploadedMacroHeightCurrent(const gfx::Device& dev,const Image& im,
         info.width==im.width&&info.height==im.height;
 }
 
+// Internal texel decoder for validated channel extents. Both the CPU tile
+// adapter and the ALR2 packet certification compare the same values.
+inline float uploadedMacroHeightTexel(const UploadedMacroHeightGeneration& gen,
+        size_t index,float bound) noexcept {
+    float h=0.f;
+    if(gen.encoding==UploadedMacroHeightEncoding::SignedRG16){
+        const int code=(int(gen.channels[index*2u])<<8)|int(gen.channels[index*2u+1]);
+        h=float(std::clamp(code-32768,-32767,32767))*(bound/32767.f);
+    }else h=(float(gen.channels[index])/255.f*2.f-1.f)*bound;
+    return std::clamp(h,-bound,bound);
+}
+
 // Same physical encoding as macroHeightTexel, not the prequantized solver
 // output. The continuous CPU reference needs a NormalHeightTile shape;
 // flat placeholder normals are intentional: visibility/anchor sampling
@@ -49,15 +61,8 @@ inline std::shared_ptr<const NormalHeightTile> decodeUploadedMacroHeight(
     const size_t count=size_t(gen.width)*gen.height;
     tile.heights.resize(count);tile.normals.assign(count,float3{0,0,1});
     const float bound=p.maxDisplacementMetres;
-    for(size_t i=0;i<count;++i){
-        float h=0;
-        if(derived){
-            const int code=(int(gen.channels[i*2u])<<8)|int(gen.channels[i*2u+1]);
-            h=float(std::clamp(code-32768,-32767,32767))*(bound/32767.f);
-        }else h=(float(gen.channels[i])/255.f*2.f-1.f)*bound;
-        // Exact endpoint envelope despite float32 multiply rounding.
-        tile.heights[i]=std::clamp(h,-bound,bound);
-    }
+    for(size_t i=0;i<count;++i)
+        tile.heights[i]=uploadedMacroHeightTexel(gen,i,bound);
     return std::make_shared<const NormalHeightTile>(std::move(tile));
 }
 
