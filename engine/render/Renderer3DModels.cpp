@@ -523,6 +523,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const auto* graph=selectedGraph.get();
     const bool alphaR8=sampling.alphaR8,vtSampling=sampling.virtualTexture;
     const bool environment=giPhase&&modelEnvironment_.valid();
+    // Thin-sheet transmission uses existing U2 rows and tex2/4. It does
+    // not consume MACRO's U6 or height tex13. Volume/wrap-only modes and
+    // replay still retain their previous conservative admission.
+    const bool macroSubsurfaceCompatible=!subsurface||
+        effectiveSubsurface(*it.mat).mode==SubsurfaceMode::Thin;
     // Initial fused colour route: existing UVs and PBR lighting. It does NOT
     // change source geometry, point coverage or depth. U6 is free only in
     // these permutations; all other paths retain their original material.
@@ -530,7 +535,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         geometryMainView_&&!auxiliaryModelPass_&&!drawCallDebug_&&studioDebugMode_==0&&
         normalMap&&!mask&&!blend&&!lodFade&&!gpuInstances&&!it.paletteMaterials&&
         !skinned&&!baked&&!morph&&!it.vertexOverride.valid()&&
-        !candidateGraph&&!availableVirtual&&!dynamicGi&&!environment&&!materialCapture&&!subsurface&&
+        !candidateGraph&&!availableVirtual&&!dynamicGi&&!environment&&!materialCapture&&macroSubsurfaceCompatible&&
         it.mat->shading==ShadingModel::Pbr&&it.mat->alpha==AlphaMode::Opaque&&!it.mat->transparent&&
         resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid();
     // Initial real point-hit route is one analytical sample per covered
@@ -2275,7 +2280,7 @@ bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& comma
     return it.model&&it.mat&&it.prim&&it.rigid&&it.joints<0&&!it.baked&&it.morph<0&&
        !it.displacedVertexSource&&!it.vertexOverride.valid()&&!it.paletteMaterials&&
        !it.materialRole&&it.lodThreshold>=1.f&&!it.lodInvert&&!it.gi&&
-       !it.mat->shaderGraph&&!it.mat->transparent&&it.tint.w>=.99f&&
+       !it.mat->shaderGraph&&!subsurfaceShaderActive(*it.mat)&&!it.mat->transparent&&it.tint.w>=.99f&&
        !alphaBlended(it.mat->alpha)&&!transparentItem(it.flags)&&!(it.flags&kDrawActorReveal)&&
        command.vertex==it.model->vb&&command.index==it.model->ib;
 }
