@@ -373,7 +373,8 @@ struct Bench {
     std::vector<Camera> cameras,reviewCameras;
     Camera reviewCamera{};size_t reviewIndex=0;
     MacroFlyCamera reviewFly; Clock::time_point lastReview{};
-    float macroShadowRadius=0.f; float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
+    float macroShadowRadius=0.f,macroShadowMinRadius=0.f,macroShadowActiveRadius=0.f;
+    float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
     gfx::PassDesc output;
@@ -429,7 +430,9 @@ struct Bench {
                 c.distance=length(delta);if(c.distance<0.001f)throw std::runtime_error("degenerate camera");
                 c.pitch=std::asin(delta.y/c.distance);c.yaw=std::atan2(delta.x,delta.z);
                 c.fovY=float(j["fovYDegrees"].toDouble(config["fovYDegrees"].toDouble(60)))*3.14159265f/180;
-                c.zNear=float(config["near"].toDouble(.1));c.zFar=float(config["far"].toDouble(200));
+                c.zNear=float(j["near"].toDouble(config["near"].toDouble(.1)));c.zFar=float(j["far"].toDouble(config["far"].toDouble(200)));
+                if(!std::isfinite(c.zNear)||!std::isfinite(c.zFar)||c.zNear<=0||c.zFar<=c.zNear)
+                    throw std::runtime_error("invalid camera clip range");
                 if(options.macroReview)reviewCameras.push_back(c);
                 if(options.camera>=0&&int(i)!=options.camera)continue;
                 cameras.push_back(c);cameraNames.push_back(j.getStr("name"));
@@ -736,6 +739,15 @@ struct Bench {
                 if(!config.has("macroMode")||!std::isfinite(radius)||radius<.5||radius>20.)
                     throw std::runtime_error("macroShadowRadius requires a MACRO recipe and .5..20 metres");
                 macroShadowRadius=float(radius);
+                macroShadowMinRadius=float(config["macroShadowMinRadius"].toDouble(radius));
+                if(!std::isfinite(macroShadowMinRadius)||macroShadowMinRadius<.2f||macroShadowMinRadius>macroShadowRadius)
+                    throw std::runtime_error("macroShadowMinRadius must be .2..macroShadowRadius metres");
+                if(config.has("macroShadowPrecision")){
+                    const auto& q=config["macroShadowPrecision"];
+                    if(!q.isObject()||!renderer.setShadowPrecision(float(q["lateralMetres"].toDouble(-1)),
+                        float(q["nearMetres"].toDouble(-1)),float(q["farMetres"].toDouble(-1)),
+                        float(q["biasTexels"].toDouble(-1))))throw std::runtime_error("invalid macroShadowPrecision");
+                }
             }
             renderer.lighting.sunDir=v3(view.has("sunDirection")?view["sunDirection"]:config["sunDirection"]);   // direct sun may differ from explicit indirect settings
             renderer.lighting.sunColor=v3(view["sunColor"]);
@@ -1105,19 +1117,25 @@ struct Bench {
         }
         post.setPhysicalSkyTime(options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?previewTime+options.tourStart:double(frame)/60.0);
         renderer.setLodDiagnosticsEnabled(true);
-        // Keep the 4096 map concentrated around the actual inspection zone.
-        // Do not spend its texels on the entire distant landscape. Hysteresis
-        // avoids reprojecting stationary/millimetre camera motion every frame.
+        // One local sun map: a bounded smaller projection near the ground,
+        // with hysteresis within each radius band. Retain the wide map
+        // at overview height, rather than enlarging one texel to a blade.
         if(macroShadowRadius>0.f){
-            const auto eye=camera.eye();const float r=macroShadowRadius;
-            if(!macroShadowAnchored||std::abs(eye.x-macroShadowAnchor.x)>r*.45f||
+            const auto eye=camera.eye();
+            const float altitude=std::abs(eye.y);
+            const float r=std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
+                altitude<.18f?macroShadowMinRadius*2.f:macroShadowRadius);
+            if(!macroShadowAnchored||macroShadowActiveRadius!=r||
+                std::abs(eye.x-macroShadowAnchor.x)>r*.45f||
                 std::abs(eye.z-macroShadowAnchor.z)>r*.45f){
                 const float step=r*.25f;
                 macroShadowAnchor={std::round(eye.x/step)*step,0,std::round(eye.z/step)*step};
-                macroShadowAnchored=true;
+                macroShadowActiveRadius=r;macroShadowAnchored=true;
             }
-            renderer.setShadowBounds({macroShadowAnchor.x-r,model->boundsMin.y-.2f,macroShadowAnchor.z-r},
-                {macroShadowAnchor.x+r,model->boundsMax.y+.2f,macroShadowAnchor.z+r});
+            const float ylo=r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
+            const float yhi=r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
+            renderer.setShadowBounds({macroShadowAnchor.x-r,ylo,macroShadowAnchor.z-r},
+                {macroShadowAnchor.x+r,yhi,macroShadowAnchor.z+r});
         }
         water.configure(config);
         water.prepare(d,camera.eye());
@@ -1266,6 +1284,8 @@ struct Bench {
                 r.set("macroThinDetailDraws",thin);r.set("macroGranularDetailDraws",granular);
                 r.set("macroWindDetailDraws",windTiers);
                 r.set("macroAutoDetail",Json::fromBool(renderer.macroAutoDetail()));
+                r.set("shadowWorldTexelMetres",Json::number(renderer.shadowWorldTexelMetres(),9));
+                r.set("macroShadowActiveRadius",Json::number(macroShadowActiveRadius,6));
                 r.set("physicalSkyEncoded",Json::fromBool(post.stats().physicalSkyEncoded));
                 r.set("macroDynamicGiBound",Json::fromBool(renderer.dynamicGiOverlayEnabled()));
                 r.set("windRigEnabled",Json::fromBool(renderer.sceneWind().enabled()&&modelWindRig.enabled));
