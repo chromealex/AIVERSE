@@ -21,6 +21,7 @@ struct GeometryClipmapGpuStats {
     uint64_t transitionBytes=0,transitionUploads=0,transitionDraws=0;
     uint64_t pbrDraws=0,virtualDraws=0,feedbackDraws=0,farControlDraws=0;
     uint64_t displacementUploads=0,displacementDraws=0,macroAppearanceDraws=0;
+    uint64_t residualReferenceUploads=0;
     uint64_t macroReplayBinds=0,macroGrainDraws=0,macroGrainReplayBinds=0;
 };
 
@@ -31,6 +32,9 @@ struct GeometryClipmapGpuView {
     GeometryClipmapHeightWindow window;
     uint64_t observerId=0;
     GeometryClipmapDisplacementLease displacement;
+    // The extra R32F slice in the SAME pinned atlas contains the original
+    // finest-lattice heights before CPU displacement, not a second mesh.
+    bool residualReference=false;
 };
 using GeometryClipmapGpuLease=std::shared_ptr<const GeometryClipmapGpuView>;
 
@@ -67,6 +71,7 @@ class GeometryClipmapGpuRenderer final {
         GeometryClipmapGpuLease view;
         uint64_t fence=0,observerId=0;
         size_t bytes=0;
+        bool referenceStorage=false;
     };
     struct TransitionSlot {
         gfx::BufferHandle vertex{},index{};
@@ -225,34 +230,69 @@ public:
         auto batch=prepareGeometryClipmapHeights(pages,plan,
             fullRefresh?std::optional<GeometryClipmapHeightWindow>{}:slot.window,maxTexels);
         if(!batch)return defer();
+        const uint32_t side=4*plan.quarterCells+1;
+        const size_t referenceCount=size_t(side)*side;
+        // The extra reference transfer shares the caller's existing
+        // upload work budget. Missing optional storage never suppresses
+        // ordinary displaced geometry.
+        bool wantReference=displacement&&displacement->residual&&
+            d.maxFragmentTextureSlots()>=kTerrainMacroReliefTextureSlots&&
+            batch->metres.size()>=referenceCount&&
+            referenceCount<=maxTexels-batch->metres.size()&&
+            (d.info().backend==gfx::Backend::Metal||d.info().backend==gfx::Backend::Vulkan);
+        std::vector<float> originalReference;
+        if(wantReference)originalReference.assign(batch->metres.begin(),batch->metres.begin()+referenceCount);
         if(displacement&&!combineGeometryClipmapDisplacement(*batch,*displacement))return defer();
-        batch->before=slot.window; // publication CAS, even after full rebuild
-        auto next=std::make_shared<const GeometryClipmapGpuView>(
-            GeometryClipmapGpuView{batch->after,observerId,displacement});
         const auto fence=d.gpuSubmissionFence();
-        if(!slot.texture.valid()) {
-            const auto desc=geometryClipmapHeightTextureDesc(settings_);
+        const auto allocateAtlas=[&](bool reference){
+            auto desc=geometryClipmapHeightTextureDesc(settings_);
+            if(reference)++desc.arrayLayers; // slice levels: original finest lattice
             const size_t bytes=size_t(desc.width)*desc.height*desc.arrayLayers*sizeof(float);
-            if(!budget_->reserve(bytes))return defer();
-            try {slot.texture=d.createTexture(desc);}
+            if(!budget_->reserve(bytes))return false;
+            gfx::TextureHandle texture{};
+            try {texture=d.createTexture(desc);}
             catch(...) {budget_->retire(bytes,0);throw;}
-            if(!slot.texture.valid()){budget_->retire(bytes,0);return defer();}
-            slot.bytes=bytes;stats_.atlasBytes+=bytes;++stats_.residentAtlases;
+            if(!texture.valid()){budget_->retire(bytes,0);return false;}
+            // chosen slot has no retained readers and its fence is complete.
+            // Keep the old atlas untouched until replacement allocation succeeds.
+            if(slot.texture.valid()){
+                d.destroyTexture(slot.texture);
+                budget_->retire(slot.bytes,0);stats_.atlasBytes-=slot.bytes;
+            }else ++stats_.residentAtlases;
+            slot.texture=texture;slot.bytes=bytes;slot.referenceStorage=reference;
+            slot.view.reset();slot.window.reset();stats_.atlasBytes+=bytes;
             slot.fence=fence;lastFence_=std::max(lastFence_,fence);
-        }
+            return true;
+        };
+        if(wantReference&&!slot.referenceStorage&&!allocateAtlas(true))wantReference=false;
+        if(!slot.texture.valid()&&!allocateAtlas(false))return defer();
+        batch->before=slot.window; // publication CAS, even after full rebuild
         slot.view.reset();
         // Track transfers even on partial failure; successful submission
         // does not imply completion. Do not retain an invalid publication.
         slot.fence=fence;lastFence_=std::max(lastFence_,fence);
-        bool ok=false;
+        bool ok=false,referenceReady=false;
         try {
             ok=publishGeometryClipmapHeightTexture(d,slot.texture,settings_,pages,
                                                    *batch,slot.window,true);
+            if(ok&&wantReference&&slot.referenceStorage&&d.gpuHealthy()){
+                gfx::TextureUploadDesc u{};
+                u.arrayLayer=int(plan.count);u.width=u.height=int(side);
+                u.rowPitchBytes=int(side*sizeof(float));u.slicePitchBytes=int(referenceCount*sizeof(float));
+                u.data=originalReference.data();
+                referenceReady=d.updateTextureRegion(slot.texture,u);
+            }
         } catch(...) {slot.window.reset();throw;}
         if(!ok||!d.gpuHealthy()){slot.window.reset();return defer();}
-        slot.observerId=observerId;slot.view=std::move(next);
+        slot.observerId=observerId;
+        slot.view=std::make_shared<const GeometryClipmapGpuView>(
+            GeometryClipmapGpuView{batch->after,observerId,displacement,referenceReady});
         stats_.uploadBytes+=batch->metres.size()*sizeof(float);
         stats_.uploadRectangles+=batch->uploads.size();
+        if(referenceReady){
+            stats_.uploadBytes+=referenceCount*sizeof(float);++stats_.uploadRectangles;
+            ++stats_.residualReferenceUploads;
+        }
         if(displacement)++stats_.displacementUploads;
         return slot.view;
     }
