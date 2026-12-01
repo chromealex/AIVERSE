@@ -188,6 +188,15 @@ int main(){
     MaterialProfile packed;
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":4}})"),-1,packed));
     assert(packed.grain.layoutVersion==4);
+    MaterialProfile dense,fine;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[0.032,0.032],"grain":{"layoutVersion":5,"cellMetres":0.00016,"minDiameter":0.00024,"maxDiameter":0.00032,"maxHeight":0.00022}})"),-1,dense));
+    assert(dense.grain.layoutVersion==5&&analyticSurfaceEnabled(dense));
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normalHeight","tileMetres":[0.007,0.016],"maxDisplacementMetres":0.00004,"fineRelief":{"subdivisionsU":4,"subdivisionsV":2,"amplitudeMetres":0.000005,"twoSided":true}})"),1,fine));
+    assert(fine.fineRelief.twoSided&&fine.fineRelief.subdivisionsU==4&&fine.fineRelief.subdivisionsV==2);
+    AnalyticGpuParams fineGpu;
+    assert(packHeightReliefGpu(fine,{0,0,1},true,true,fineGpu)&&fineGpu.grain[1]==4.f&&fineGpu.shape[0]==2.f&&fineGpu.shape[1]==1.f);
+    auto invalidFine=fine;invalidFine.fineRelief.amplitudeMetres=fine.maxDisplacementMetres;
+    assert(!validMaterialProfile(invalidFine));
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":4,"maxDiameter":0.0006}})"),-1,packed));
     MaterialProfile shaded;
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":3,"microShadowStrength":0.65}})"),-1,shaded));
@@ -196,7 +205,7 @@ int main(){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"microShadowStrength":)")+bad+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,shaded)&&shaded.grain.microShadowStrength==.65f);
     }
-    for(const char* invalid:{"0","5","1.5","\"2\""}){
+    for(const char* invalid:{"0","6","1.5","\"2\""}){
         const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":)")+invalid+"}}";
         assert(!parseMaterialProfile(Json::parse(source),-1,layout)&&layout.grain.layoutVersion==3);
     }
