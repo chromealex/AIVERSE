@@ -826,6 +826,13 @@ void testTerrainMacroReliefSource(){
             q.appearance.keys[2]==2&&q.appearance.keys[3]==2&&q.shape[0]==2&&q.shape[1]==4&&
             q.grain[0]==1.f&&q.grain[3]==p.maxDisplacementMetres,
             "canonical height U6 with exact original extent and signed encoding");
+    TerrainControlMacroGrainGpuUniforms demand{};
+    require(terrainControlMacroTileRate(demand)==0,"empty publication has no demand");
+    demand.slots[19]=q;
+    require(terrainControlMacroTileRate(demand)==2,"continuous relief requests 2x2 samples");
+    macro::MaterialProfile granular;granular.mode=macro::MaterialMode::Granular;
+    require(macro::packAnalyticGpu(granular,{0,1,0},false,true,demand.slots[3])&&
+            terrainControlMacroTileRate(demand)==4,"grain and relief demand uses max rate");
     require(!packTerrainMacroReliefSlot(upload.layout,19,1,{0,1,0},false,true,q)&&
             !packTerrainMacroReliefSlot(upload.layout,0,3,{0,1,0},false,true,q),
             "absent and capped relief rejected");
@@ -1156,6 +1163,13 @@ void testTerrainMacroOwner(){
     reliefAssets->macroRelief=uploadTerrainMacroRelief(d,reliefTexture,reliefUpload);
     require(reliefAssets->macroRelief&&d.writes==preUploadWrites+reliefUpload.layout.layers,
             "complete asset-time signed array upload");
+    d.uniformLimit=1000;
+    auto lowUniformMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,reliefAssets,{},2.f,{},{},2);
+    require(lowUniformMaterial&&!lowUniformMaterial->macroAppearance&&
+            r.preparePbr(view,lowUniformMaterial,{},true)&&
+            !r.prepareMacroGrains(view,lowUniformMaterial,{},broad,{0,1,0},false,true),
+            "small optional U5 limit retains ordinary terrain PBR");
+    lowUniformMaterial.reset();d.uniformLimit=4096;
     auto reliefMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,reliefAssets,{},2.f,{},{},2);
     require(reliefMaterial&&r.preparePbr(view,reliefMaterial,{},true)&&
             r.prepareMacroReplay(view,reliefMaterial,{},true),"ordinary relief fallback warm");
@@ -1169,7 +1183,8 @@ void testTerrainMacroOwner(){
     auto reliefView=r.prepareMacroGrains(view,reliefMaterial,{},broad,{0,1,0},false,true);
     require(reliefView&&reliefView->relief==reliefAssets->macroRelief&&
             reliefView->uniforms.slots[0].appearance.keys[3]==1&&
-            reliefView->uniforms.slots[17].appearance.keys[3]==2,
+            reliefView->uniforms.slots[17].appearance.keys[3]==2&&
+            terrainControlMacroTileRate(reliefView->uniforms)==2,
             "actual signed height chart publication at Macro2");
     const auto reliefDrawWrites=d.writes;
     std::vector<GeometryClipmapReplayDraw> reliefRecords;
