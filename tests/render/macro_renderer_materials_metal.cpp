@@ -1108,6 +1108,92 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         require(!jitterCut.graphJitterHistoryMappedSources&&!jitterCut.receiverHistoryUsed,
             "camera cut invalidates native jitter history");
         prisma.retireView(jitterView);
+        // Stage 20O3: production paired program on two actual jittered
+        // projections, against an independently phased cold view.
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        constexpr uint64_t pairedJitterView=745,pairedJitterCold=746;
+        renderer.lighting.sunIntensity=oldSun;
+        const auto pjSeed=single(pairedJitterView,"surface_ray_paired_jitter_seed",perspectiveCam,true);
+        require(pjSeed.receiverHistoryStored&&pjSeed.receiverSources.size()==1&&
+            pjSeed.receiverSources[0].graphHistory.nativeJitterGrid&&!pjSeed.graphReintersectionMappedSources,
+            "paired jitter seed has native proof but no prior pair");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        const auto pjColdSeed=single(pairedJitterCold,"surface_ray_paired_jitter_disabled_seed",perspectiveCam,true);
+        require(pjColdSeed.receiverSources.size()==1&&!pjColdSeed.receiverSources[0].graphHistory.generation,
+            "paired cold view first phase has no graph proof");
+        equalCapture(pjSeed,pjColdSeed,"paired jitter seed native equality");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto pjWarm=single(pairedJitterView,"surface_ray_paired_jitter_warm",perspectiveCam,true);
+        const auto pjFresh=single(pairedJitterCold,"surface_ray_paired_jitter_cold",perspectiveCam,true);
+        require(pjWarm.receiverHistoryUsed&&pjWarm.graphReintersectionMappedSources==1&&
+            pjWarm.graphJitterHistoryMappedSources==1&&pjWarm.graphPointHistoryMappedSources==1&&
+            pjWarm.receiverSources.size()==1&&pjFresh.receiverSources.size()==1&&
+            !pjFresh.graphReintersectionMappedSources&&!pjFresh.graphHistoryMappedSources,
+            "production paired jitter program encoded for warm view only");
+        equalCapture(pjWarm,pjFresh,"paired jitter second phase native HDR/D32 equality");
+        const auto& pjBefore=pjSeed.receiverSources[0];const auto& pjAfter=pjWarm.receiverSources[0];
+        const auto& pjReference=pjFresh.receiverSources[0];
+        require(macro::sameSurfaceRayPlanarSource(pjBefore,pjAfter)&&
+            pjAfter.graphHistory.nativeJitterGrid&&pjReference.graphHistory.nativeJitterGrid&&
+            (pjBefore.graphHistory.jitterUv.x!=pjAfter.graphHistory.jitterUv.x||
+             pjBefore.graphHistory.jitterUv.y!=pjAfter.graphHistory.jitterUv.y)&&
+            macro::sameTemporalTransform(pjAfter.graphHistory.projection,pjReference.graphHistory.projection),
+            "different real jitter phases and matched second native projection");
+        const uint32_t pjStride=macro::surfaceRayPlanarResolveStride(96,96);
+        require(pjStride&&pjWarm.graphReintersectionSites==(96u*96u+pjStride-1u)/pjStride&&
+            pjWarm.graphReintersectionSites<=macro::maxSurfaceRayPlanarResolveSites&&
+            pjWarm.receiverColor.success()&&pjFresh.receiverColor.success()&&
+            pjWarm.receiverColor.pixels.size()==8*pjWarm.pixels()&&
+            pjFresh.receiverColor.pixels.size()==8*pjFresh.pixels(),"paired jitter site cap and HDR extent");
+        size_t pjChanged=0,pjStored=0,pjPriorStored=0;
+        const bool pjFlip=dev.info().renderTargetFlipY;
+        for(size_t p=0;p<pjWarm.pixels();++p){
+            pjPriorStored+=packedJitterPixel(pjSeed,p);
+            const bool stored=packedJitterPixel(pjWarm,p);pjStored+=stored;
+            require(stored==packedJitterPixel(pjFresh,p),"matched route 4 packed slots");
+            if(std::memcmp(pjWarm.receiverColor.pixels.data()+8*p,pjFresh.receiverColor.pixels.data()+8*p,8)==0)continue;
+            macro::SurfaceRayPlanarRasterSample a;
+            a.x=uint32_t(p%96);a.y=uint32_t(pjFlip?95u-p/96:p/96);
+            require(stored&&macro::surfaceRayPlanarResolveSite(a.x,a.y,96,96,pjStride),
+                "only scheduled native route 4 hits may accumulate");
+            a.nativeDepth=pjWarm.depthAt(p);
+            std::memcpy(&a.metadata,pjWarm.receivers.pixels.data()+16*p,16);
+            macro::SurfaceRayPointCandidate candidate;
+            require(macro::surfaceRayPlanarPreviousCandidate(pjAfter,pjBefore,a,candidate),
+                "paired jitter candidate from actual native projection");
+            const size_t oldP=size_t(pjFlip?95u-candidate.y:candidate.y)*96+candidate.x;
+            require(packedJitterPixel(pjSeed,oldP),"paired jitter prior exact native D32 and owner");
+            macro::SurfaceRayPlanarRasterSample b;
+            b.x=candidate.x;b.y=candidate.y;b.nativeDepth=pjSeed.depthAt(oldP);
+            const auto* bytes=pjSeed.receiverHistory.pixels.data()+8*oldP;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            macro::SurfaceRayPairResult proof;
+            require(macro::unpackTemporalReceiverHistory(encoded,b.metadata)&&
+                macro::verifySurfaceRayPlanarReintersection(pjAfter,pjBefore,a,b,proof),
+                "paired jitter GPU colour reuse agrees with both independent native graph roots");
+            ++pjChanged;
+        }
+        require(pjStored>32&&pjPriorStored>32&&pjChanged>0&&pjChanged<=pjWarm.graphReintersectionSites,
+            "positive bounded actual paired native jitter accumulation");
+        prisma.retireView(pairedJitterCold);
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        const auto pjDisabled=single(pairedJitterView,"surface_ray_paired_jitter_disabled",perspectiveCam,true);
+        require(!pjDisabled.graphReintersectionMappedSources&&!pjDisabled.graphHistoryMappedSources&&
+            pjDisabled.receiverSources.size()==1&&!pjDisabled.receiverSources[0].graphHistory.generation,
+            "disabled native jitter route cannot consume or publish graph proof");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
+        const auto pjReenabled=single(pairedJitterView,"surface_ray_paired_jitter_reenabled",perspectiveCam,true);
+        require(!pjReenabled.graphReintersectionMappedSources&&!pjReenabled.graphHistoryMappedSources,
+            "no paired history from a disabled previous phase");
+        prisma.resetMotionHistory(pairedJitterView);
+        const auto pjCut=single(pairedJitterView,"surface_ray_paired_jitter_cut",perspectiveCam,true);
+        require(!pjCut.graphReintersectionMappedSources&&!pjCut.receiverHistoryUsed,
+            "camera cut rejects paired jitter history");
+        prisma.retireView(pairedJitterView);
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
+        std::printf("[macro-materials] PASS production planar graph jitter history sites=%u blended=%zu stored=%zu prior=%zu\n",
+            pjWarm.graphReintersectionSites,pjChanged,pjStored,pjPriorStored);
         renderer.lighting.sunIntensity=oldSun;
         setEnv("AIVERSE_PRISMA_JITTER","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");

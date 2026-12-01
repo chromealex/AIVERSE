@@ -13,7 +13,7 @@ inline constexpr size_t maxSurfaceRayPlanarResolveSourceBytes=512u*1024u;
 
 struct alignas(16) SurfaceRayPlanarResolveUniforms {
     float4 gate{}; // current owner, prior owner, site stride, native width
-    float4 origin{},u{},v{},n{},metric{}; // origin.w=triangle count, u/v.w=origin UV
+    float4 origin{},u{},v{},n{},metric{}; // origin.w=triangle count, u/v.w=origin UV; metric.z=route, w=native height
     std::array<float4,3> corners{}; // two unwrapped UVs per vec4
     float4 currentRay{},previousRay{}; // local eye or direction, w=ortho
     std::array<float4,4> currentProjection{},currentInverse{},previousProjection{},previousInverse{};
@@ -45,7 +45,9 @@ inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSour
         uint32_t w,uint32_t h,SurfaceRayPlanarResolvePlan& out)noexcept{
     out={};const uint32_t stride=surfaceRayPlanarResolveStride(w,h);
     if(!stride||!validCompactReceiverTable(current)||!validCompactReceiverTable(previous))return false;
-    for(const auto& row:mappings){
+    for(size_t rowIndex=0;rowIndex+1<mappings.size();++rowIndex){
+        const auto& row=mappings[rowIndex];
+        const auto& aux=mappings[rowIndex+1];
         if(!(row.owners[0]>=1.f&&row.owners[0]<=float(maxTemporalReceiverSources)&&
              row.owners[1]==0.f&&row.owners[2]<=-1.f&&row.owners[2]>=-float(maxTemporalReceiverSources)&&
              row.owners[3]<0.f&&std::floor(row.owners[0])==row.owners[0]&&
@@ -61,7 +63,9 @@ inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSour
         if(!surfaceRayHistoryPointProjection(p->graphHistory,c->graphHistory,p->world,c->world,
              mapped,inverse,tolerance)||row.owners[3]!=-tolerance)continue;
         bool same=true;
-        for(uint32_t i=0;i<16;++i)same&=row.previousProjection[i]==mapped.m[i];
+        for(float owner:aux.owners)same&=owner==0.f;
+        for(uint32_t i=0;i<16;++i)same&=row.previousProjection[i]==mapped.m[i]&&
+            aux.previousProjection[i]==inverse.m[i];
         if(!same)continue;
         const auto& chart=*a.chart;
         auto& u=out.uniforms;
@@ -70,7 +74,7 @@ inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSour
         u.u={chart.u.x,chart.u.y,chart.u.z,chart.originUv.x};
         u.v={chart.v.x,chart.v.y,chart.v.z,chart.originUv.y};
         u.n={chart.n.x,chart.n.y,chart.n.z,0.f};
-        u.metric={chart.tileMetres.x,chart.tileMetres.y,0.f,0.f};
+        u.metric={chart.tileMetres.x,chart.tileMetres.y,c->graphHistory.nativeJitterGrid?4.f:3.f,float(h)};
         for(uint32_t i=0;i<3;++i)u.corners[i]={chart.corners[2u*i].x,chart.corners[2u*i].y,
             chart.corners[2u*i+1u].x,chart.corners[2u*i+1u].y};
         u.currentRay={a.ray.x,a.ray.y,a.ray.z,a.orthographic?1.f:0.f};

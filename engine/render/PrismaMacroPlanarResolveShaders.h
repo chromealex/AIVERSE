@@ -167,16 +167,23 @@ inline std::string macroPlanarReceiverResolveBody(){
                     if(graphPointHistory&&receiver.y==pairGate.x&&receiver.z==0.0&&
                        priorOwner.x==pairGate.y&&priorOwner.y==0.0){
                         keep=0.0;
-                        vec2 cp=floor(sampleS/inputPx.xy);
-                        uint linear=uint(cp.y)*uint(pairGate.w)+uint(cp.x);
-                        if(pairGate.z>=1.0&&linear%uint(pairGate.z)==0u&&
-                           px.x==inputPx.x&&px.y==inputPx.y){
+                        // Route and native extent are certified by the selected pair.
+                        // In route 4 do not recompute the index from shifted UVs.
+                        vec2 cp=nativeGraphSample?nativeGraphPixel:floor(sampleS/inputPx.xy);
+                        vec2 extent=floor(vec2(1.0)/inputPx.xy+0.5);
+                        if(receiver.w==pairMetric.z&&(nativeGraphSample==(pairMetric.z==4.0))&&
+                           extent.x==pairGate.w&&extent.y==pairMetric.w&&
+                           cp.x>=0.0&&cp.y>=0.0&&cp.x<extent.x&&cp.y<extent.y&&
+                           pairGate.z>=1.0&&px.x==inputPx.x&&px.y==inputPx.y){
+                            uint linear=uint(cp.y)*uint(pairGate.w)+uint(cp.x);
+                            if(linear%uint(pairGate.z)==0u){
                             SrPlanarView ca=srPlanarView(pairCurrentP0,pairCurrentP1,pairCurrentP2,pairCurrentP3,
                                 pairCurrentI0,pairCurrentI1,pairCurrentI2,pairCurrentI3,pairCurrentRay);
                             SrPlanarView cb=srPlanarView(pairPreviousP0,pairPreviousP1,pairPreviousP2,pairPreviousP3,
                                 pairPreviousI0,pairPreviousI1,pairPreviousI2,pairPreviousI3,pairPreviousRay);
                             SrPlanarChart chart=srPlanarChart(pairOrigin,pairU,pairV,pairN,pairMetric,pairCorners0,pairCorners1,pairCorners2);
                             keep=srPlanarReintersection(ca,cb,chart,cp,base,px.xy,p0.x,depth,oldReceiver.x,pointLimit)?1.0:0.0;
+                            }
                         }
                     }else{
 )";

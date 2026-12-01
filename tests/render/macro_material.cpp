@@ -437,7 +437,8 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     SurfaceRayPlanarResolvePlan plan;
     assert(makeSurfaceRayPlanarResolvePlan(currentTable,previousTable,mappings,96,96,plan));
     assert(plan.program==sharedProgram.get()&&plan.uniforms.gate.x==7.f&&plan.uniforms.gate.y==9.f&&
-        plan.uniforms.gate.w==96.f&&plan.sites>0&&plan.sites<=maxSurfaceRayPlanarResolveSites);
+        plan.uniforms.gate.w==96.f&&plan.uniforms.metric.z==3.f&&plan.uniforms.metric.w==96.f&&
+        plan.sites>0&&plan.sites<=maxSurfaceRayPlanarResolveSites);
     const auto stride=uint32_t(plan.uniforms.gate.z);
     uint32_t scheduled=0;
     for(uint32_t y=0;y<96;++y)for(uint32_t x=0;x<96;++x)
@@ -454,15 +455,47 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     auto badRows=mappings;badRows[0].previousProjection[0]+=.01f;
     SurfaceRayPlanarResolvePlan rejected;
     assert(!makeSurfaceRayPlanarResolvePlan(currentTable,previousTable,badRows,96,96,rejected));
+    badRows=mappings;badRows[1].previousProjection[0]+=.01f;
+    assert(!makeSurfaceRayPlanarResolvePlan(currentTable,previousTable,badRows,96,96,rejected));
+    badRows=mappings;badRows[1].owners[0]=1.f;
+    assert(!makeSurfaceRayPlanarResolvePlan(currentTable,previousTable,badRows,96,96,rejected));
     auto staleTable=previousTable;staleTable[0].graphHistory.planarChart.reset();
     assert(!makeSurfaceRayPlanarResolvePlan(currentTable,staleTable,mappings,96,96,rejected));
     assert(!makeSurfaceRayPlanarResolvePlan(currentTable,previousTable,mappings,95,96,rejected));
     badRows=mappings;
     assert(disableSurfaceRayPlanarResolveRow(plan,badRows)&&badRows[0].owners[0]==0.f&&
         badRows[1].previousProjection[0]==0.f);
+    // Stage 20O3: both actual projected native jitter phases must agree
+    // with frame admission; the selected plan carries explicit route 4.
+    auto jitterCurrent=currentTable,jitterPrevious=previousTable;
+    const auto applyPhase=[](TemporalReceiverSource& s,float2 phase){
+        auto& p=s.graphHistory;p.nativeJitterGrid=true;p.jitterUv=phase;
+        p.projection=mat4::translate({2.f*phase.x,2.f*phase.y,0.f})*p.projection;
+    };
+    const float2 phaseA{.001f,-.001f},phaseB{-.001f,.002f};
+    applyPhase(jitterPrevious[0],phaseA);applyPhase(jitterCurrent[0],phaseB);
+    GraphReceiverMappingContext jitterGraph{jitterCurrent[0].graphHistory.projection,
+        96,96,true,true,phaseB,phaseA};
+    ReceiverMotionMappings jitterRows{};
+    assert(buildReceiverMotionMappings(jitterCurrent,jitterPrevious,jitterPrevious[0].graphHistory.projection,
+        jitterRows,&jitterGraph,&graphs,&points)==1&&graphs==1&&points==1);
+    SurfaceRayPlanarResolvePlan jitterPlan;
+    assert(makeSurfaceRayPlanarResolvePlan(jitterCurrent,jitterPrevious,jitterRows,96,96,jitterPlan)&&
+        jitterPlan.uniforms.metric.z==4.f&&jitterPlan.uniforms.metric.w==96.f&&jitterPlan.sites==plan.sites);
+    assert(!makeSurfaceRayPlanarResolvePlan(jitterCurrent,previousTable,jitterRows,96,96,rejected));
+    auto wrongPhase=jitterGraph;wrongPhase.previousJitterUv=phaseB;
+    assert(!buildReceiverMotionMappings(jitterCurrent,jitterPrevious,jitterPrevious[0].graphHistory.projection,
+        jitterRows,&wrongPhase,&graphs,&points)&&!points);
+    wrongPhase=jitterGraph;wrongPhase.currentJitterUv={};
+    assert(!buildReceiverMotionMappings(jitterCurrent,jitterPrevious,jitterPrevious[0].graphHistory.projection,
+        jitterRows,&wrongPhase,&graphs,&points)&&!points);
     const auto pairedBody=prisma::macroPlanarReceiverResolveBody();
     const std::string pairedHelpers=prisma::kMacroPlanarResolveHelpers;
     assert(!pairedBody.empty()&&pairedBody.find("linear%uint(pairGate.z)==0u")!=std::string::npos&&
+        pairedBody.find("receiver.w==pairMetric.z")!=std::string::npos&&
+        pairedBody.find("nativeGraphSample?nativeGraphPixel:floor(sampleS/inputPx.xy)")!=std::string::npos&&
+        pairedBody.find("graphRayHistory?FETCH1(priorStorage)")!=std::string::npos&&
+        pairedBody.find("graphRayHistory?FETCH6(priorStorage)")!=std::string::npos&&
         pairedBody.find("keep=srPlanarReintersection(")!=std::string::npos&&
         pairedBody.find("oldReceiver.w!=receiver.w")!=std::string::npos&&
         pairedBody.find("graphPointHistory?0.25:0.98")!=std::string::npos&&

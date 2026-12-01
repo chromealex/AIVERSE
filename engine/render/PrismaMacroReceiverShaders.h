@@ -124,7 +124,7 @@ inline const char* kMacroReceiverCurrent=R"(
        nativeGraphPixel.x==stableGraphPixel.x&&nativeGraphPixel.y==stableGraphPixel.y&&
        macroReceiverNativeJitterPhase(jitter.xy,inputPx.xy)){
         vec2 graphCentre=(nativeGraphPixel+vec2(0.5))*inputPx.xy;
-        vec4 graphReceiver=TEX5(TUV(graphCentre));
+        vec4 graphReceiver=FETCH5(macroReceiverStoragePixel(nativeGraphPixel,inputPx.xy,px.z));
         float graphDepth=TEX3(TUV(graphCentre)).r;
         if(graphReceiver.w==4.0&&macroReceiverValid(graphReceiver,graphDepth)){
             nativeGraphSample=true;
@@ -133,7 +133,7 @@ inline const char* kMacroReceiverCurrent=R"(
             depth=graphDepth;
         }
     }
-    vec4 receiver=TEX5(uv);
+    vec4 receiver=nativeGraphSample?FETCH5(macroReceiverStoragePixel(nativeGraphPixel,inputPx.xy,px.z)):TEX5(uv);
     if(inputPx.w>0.5)receiver=macroReceiverUnpack(receiver);
     bool receiverValid=macroReceiverValid(receiver,depth)&&(receiver.w!=4.0||nativeGraphSample);
     vec2 sourcePixel=sampleS/inputPx.xy-vec2(0.5);
@@ -190,7 +190,7 @@ inline std::string macroReceiverResolveBody(){
     if(p0.y>0.5 && receiver.w>0.0) {
         // Reconstruct from the actual native depth texel centre, not the
         // fractional colour sample or the original flat triangle.
-        vec2 nativeCentre=(floor(sampleS/inputPx.xy)+vec2(0.5))*inputPx.xy;
+        vec2 nativeCentre=((nativeGraphSample?nativeGraphPixel:floor(sampleS/inputPx.xy))+vec2(0.5))*inputPx.xy;
         vec4 clip=vec4(nativeCentre*2.0-vec2(1.0),p0.x>0.5?depth:depth*2.0-1.0,1.0);
         vec4 world=inv0*clip.x+inv1*clip.y+inv2*clip.z+inv3*clip.w;
         world=world/max(abs(world.w),0.000001)*(world.w<0.0?-1.0:1.0);
@@ -238,9 +238,16 @@ inline std::string macroReceiverResolveBody(){
         "                vec2 pixel=graphGridHistory?floor(sampleS/inputPx.xy)+prev.xy:previousUv/px.xy-vec2(0.5);\n                vec2 base=graphPointHistory?floor(pixel+vec2(0.5)):floor(pixel),fraction=graphRayHistory?vec2(0.0):fract(pixel);"))return {};
     if(!replaceMacroReceiverAnchor(body,"                for(int y=0;y<2;++y)for(int x=0;x<2;++x) {",
         "                for(int y=0;y<2;++y)for(int x=0;x<2;++x) {\n                    if(graphRayHistory&&(x!=0||y!=0))continue;"))return {};
-    // Route 4 must not interpolate the prior canonical HDR texture.
+    // Both labelled graph routes consume the SAME exact integer prior
+    // slot for colour and packed D32/owner. Ordinary taps stay unchanged.
     if(!replaceMacroReceiverAnchor(body,"                    vec4 previous=TEX1(TUV(q));",
-        "                    vec4 previous=nativeGraphSample?FETCH1(macroReceiverStoragePixel(base,px.xy,px.z)):TEX1(TUV(q));"))return {};
+        R"(                    vec2 priorStorage=vec2(0.0);
+                    if(graphRayHistory){
+                        vec2 extent=floor(vec2(1.0)/px.xy+0.5);
+                        if(!(base.x>=0.0&&base.y>=0.0&&base.x<extent.x&&base.y<extent.y))continue;
+                        priorStorage=macroReceiverStoragePixel(base,px.xy,px.z);
+                    }
+                    vec4 previous=graphRayHistory?FETCH1(priorStorage):TEX1(TUV(q));)"))return {};
     const auto first=body.find("                    float err=abs(previous.a-expected);");
     const auto after=body.find("                    float wx=x==0?1.0-fraction.x:fraction.x;");
     if(first==std::string::npos||after==std::string::npos||after<=first)return {};
@@ -248,7 +255,7 @@ inline std::string macroReceiverResolveBody(){
                     // The prior metadata is on the SAME stable output
                     // grid as HDR history. It stores verified D32 bits
                     // losslessly, not the half-float alpha approximation.
-                    vec4 oldReceiver=macroReceiverUnpack(TEX6(TUV(q)));
+                    vec4 oldReceiver=macroReceiverUnpack(graphRayHistory?FETCH6(priorStorage):TEX6(TUV(q)));
                     if(oldReceiver.y!=priorOwner.x||oldReceiver.z!=priorOwner.y||
                        oldReceiver.w!=receiver.w||!(oldReceiver.x>=0.0&&oldReceiver.x<1.0))continue;
                     float threshold=min(sun.x,0.0001);

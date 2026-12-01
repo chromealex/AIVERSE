@@ -172,7 +172,8 @@ Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMas
         gTex += "uniform sampler2D tex" + n + ";\n";
         gMacros += "#define TEX" + n + "(p) texture(tex" + n + ", p)\n";
         const bool isDepth = (depthMask & (1u << t)) != 0;
-        if((t==0||t==1)&&!isDepth){
+        // Native receiver colour and packed provenance share exact integer slots.
+        if((t==0||t==1||t==5||t==6)&&!isDepth){
             gMacros += "#define FETCH"+n+"(p) texelFetch(tex"+n+", ivec2(p), 0)\n";
             mMacros += "#define FETCH"+n+"(p) tex"+n+".read(uint2(p), 0)\n";
         }
