@@ -4,6 +4,7 @@
 // from movement, or persists native handles into deterministic ECS state.
 #include "PhysisBox3D.h"
 #include "Character.h"
+#include "../physis/PhysisPlanarSnowContacts.h"
 #include "../physis/PhysisSnowContactFootprint.h"
 #include "../physis/PhysisSnowNativeLoad.h"
 #include "../world/PhysisPlanetSnowContacts.h"
@@ -88,6 +89,8 @@ inline std::optional<SnowBoxContactBatch> collectSnowBoxContacts(
        state->lastTick==UINT64_MAX||completedTick!=state->lastTick+1||
        !expectedSceneTick||scene.tick()!=expectedSceneTick||
        uint32_t(scene.tickRate())!=state->config.tickRate||sources.size()>snowBoxMaxSources)return {};
+    if(state->topology==SnowContactTopology::Plane?!planarSnowContactTick(world,completedTick):
+       !planetSnowContactTick(world,completedTick))return {};
     auto sorted=std::vector<SnowBoxLoadSource>(sources.begin(),sources.end());
     std::sort(sorted.begin(),sorted.end(),[](auto a,auto b){return a.body<b.body;});
     for(size_t i=0;i<sorted.size();++i){
@@ -127,6 +130,7 @@ inline std::optional<SnowBoxContactBatch> collectSnowBoxContacts(
                 if(manifold.pointCount<0||manifold.pointCount>B3_MAX_MANIFOLD_POINTS||
                    size_t(manifold.pointCount)>snowBoxMaxPoints-visited)return {};
                 visited+=size_t(manifold.pointCount);
+                if(!manifold.pointCount)continue;
                 Vec3 normal;
                 const auto n=manifold.normal;
                 if(!physisVec3(sourceA?b3Vec3{-n.x,-n.y,-n.z}:n,normal)||
