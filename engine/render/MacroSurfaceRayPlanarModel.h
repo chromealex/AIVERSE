@@ -14,6 +14,11 @@ namespace aiverse::render::macro {
 inline constexpr uint32_t maxSurfaceRayPlanarCharts=32;
 inline constexpr uint32_t maxSurfaceRayPlanarPrimitiveVisits=256;
 inline constexpr uint32_t maxSurfaceRayTrianglePatchFaces=16,maxSurfaceRayTriangleCatalogFaces=128;
+inline constexpr uint32_t maxSurfaceRayTriangleVirtualPatchFaces=128,maxSurfaceRayTriangleVirtualCatalogFaces=512;
+inline bool surfaceRayTriangleVirtualOptIn()noexcept{
+    const char* flag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE");
+    return flag&&std::strcmp(flag,"1")==0;
+}
 inline bool surfaceRayTriangleReplayOptIn()noexcept{
     const char* flag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY");
     return flag&&std::strcmp(flag,"1")==0;
@@ -126,11 +131,11 @@ inline bool certifySurfaceRayPlanarChart(const Model& model,uint32_t mesh,uint32
     return true;
 }
 inline bool certifySurfaceRayTrianglePatch(const Model& model,uint32_t mesh,uint32_t primitive,
-        SurfaceRayTrianglePatch& out)noexcept{
+        SurfaceRayTrianglePatch& out,uint32_t faceLimit=maxSurfaceRayTrianglePatchFaces)noexcept{
     out={};
     if(mesh>=model.meshes.size()||primitive>=model.meshes[mesh].primitives.size())return false;
     const auto& p=model.meshes[mesh].primitives[primitive];
-    if(!p.indexCount||p.indexCount%3u||p.indexCount/3u>maxSurfaceRayTrianglePatchFaces||
+    if(!p.indexCount||p.indexCount%3u||!faceLimit||faceLimit>maxSurfaceRayTriangleVirtualPatchFaces||p.indexCount/3u>faceLimit||
        p.morphTargets||p.morphAliasMesh>=0||!p.jointPalette.empty()||p.vertexCount<3||
        uint64_t(p.firstIndex)+p.indexCount>model.indices.size()||
        uint64_t(p.firstVertex)+p.vertexCount>model.vertices.size())return false;
@@ -178,7 +183,7 @@ inline bool certifySurfaceRayTrianglePatch(const Model& model,uint32_t mesh,uint
     }catch(...){return false;}
 }
 inline bool validSurfaceRayTrianglePatch(const SurfaceRayTrianglePatch& patch)noexcept{
-    if(patch.faces.empty()||patch.faces.size()>maxSurfaceRayTrianglePatchFaces||
+    if(patch.faces.empty()||patch.faces.size()>maxSurfaceRayTriangleVirtualPatchFaces||
        patch.indexCount!=patch.faces.size()*3u)return false;
     for(size_t i=0;i<patch.faces.size();++i){
         const auto& c=patch.faces[i].chart;
@@ -195,9 +200,11 @@ inline std::shared_ptr<const SurfaceRayPlanarCatalog> captureSurfaceRayPlanarCat
         result->geometryRevision=m.geometryRevision;result->vertex=m.vb;result->index=m.ib;
         result->gpuFirstIndex=m.gpuFirstIndex;result->gpuBaseVertex=m.gpuBaseVertex;
         uint32_t visits=0,triangleFaces=0;
-        const bool triangleReplay=surfaceRayTriangleReplayOptIn();
+        const bool triangleReplay=surfaceRayTriangleReplayOptIn(),virtualReplay=surfaceRayTriangleVirtualOptIn();
+        const uint32_t faceLimit=virtualReplay?maxSurfaceRayTriangleVirtualPatchFaces:maxSurfaceRayTrianglePatchFaces;
+        const uint32_t catalogLimit=virtualReplay?maxSurfaceRayTriangleVirtualCatalogFaces:maxSurfaceRayTriangleCatalogFaces;
         const auto room=[&](){return result->charts.size()<maxSurfaceRayPlanarCharts||
-            (triangleReplay&&triangleFaces<maxSurfaceRayTriangleCatalogFaces);};
+            (triangleReplay&&triangleFaces<catalogLimit);};
         for(uint32_t i=0;i<m.meshes.size()&&visits<maxSurfaceRayPlanarPrimitiveVisits&&room();++i){
             // Bound even the traversal of empty meshes.
             ++visits;
@@ -211,9 +218,9 @@ inline std::shared_ptr<const SurfaceRayPlanarCatalog> captureSurfaceRayPlanarCat
                 if(result->charts.size()<maxSurfaceRayPlanarCharts&&certifySurfaceRayPlanarChart(m,i,j,chart)){
                     result->charts.push_back(chart);continue;
                 }
-                if(triangleReplay&&p.indexCount/3u<=maxSurfaceRayTriangleCatalogFaces-triangleFaces){
+                if(triangleReplay&&p.indexCount/3u<=catalogLimit-triangleFaces){
                     SurfaceRayTrianglePatch patch;
-                    if(certifySurfaceRayTrianglePatch(m,i,j,patch)){
+                    if(certifySurfaceRayTrianglePatch(m,i,j,patch,faceLimit)){
                         triangleFaces+=uint32_t(patch.faces.size());result->trianglePatches.push_back(std::move(patch));
                     }
                 }

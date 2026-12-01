@@ -15,6 +15,7 @@
 #include "engine/render/PrismaMacroPlanarResolveShaders.h"
 #include "engine/render/PrismaMacroTriangleResolveShaders.h"
 #include "engine/render/PrismaMacroTriangleLargeResolveShaders.h"
+#include "engine/render/MacroSurfaceRayVirtualPage.h"
 #include "MacroRendererTestScene.h"
 #include "MacroSurfaceRayPairFixture.h"
 #include "engine/render/MacroSurfaceRayModelShaders.h"
@@ -712,6 +713,27 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
         largeHelpers.find("for(int i=0;i<16;++i)")!=std::string::npos&&
         largeHelpers.find("if(p.face!=q.face)return false")!=std::string::npos&&
         largeHelpers.find("srPlanarQuery(")==std::string::npos);
+    // Stage 20P4a: complete page ABI, leaf inventory and overflow veto.
+    // The following deliberately synthetic patch checks packing, not
+    // visibility or authorization to consume native history.
+    auto virtualPatch=gridPatch;
+    for(uint32_t i=16;i<128;++i){
+        auto face=virtualPatch.faces[i%16];face.chart.firstIndex=virtualPatch.firstIndex+3u*i;
+        virtualPatch.faces.push_back(face);
+    }
+    virtualPatch.indexCount=384;
+    SurfaceRayVirtualPage virtualPage;
+    assert(packSurfaceRayVirtualPage(virtualPatch,virtualPage)&&virtualPage.info.x==128.f&&
+        virtualPage.info.y==255.f&&virtualPage.info.z==64.f&&virtualPage.info.w==28.f&&
+        virtualPage.texels.size()*16u==maxSurfaceRayVirtualPageBytes);
+    std::array<uint32_t,128> virtualVisits{};
+    for(uint32_t i=0;i<virtualPage.bvh.count;++i){
+        const auto& node=virtualPage.bvh.nodes[i];assert(node.skip>i&&node.skip<=virtualPage.bvh.count);
+        if(node.face){assert(node.face<=128&&node.skip==i+1);++virtualVisits[node.face-1];}
+    }
+    for(auto count:virtualVisits)assert(count==1);
+    auto invalidVirtual=virtualPatch;invalidVirtual.faces[0].chart.corners[0].x=100.f;
+    assert(!packSurfaceRayVirtualPage(invalidVirtual,virtualPage)&&virtualPage.texels.empty());
     std::vector<std::string> triangleFields;appendSurfaceRayPlanarResolveFields(triangleFields);
     appendSurfaceRayTriangleResolveFields(triangleFields);
     assert(triangleFields.size()==40&&triangleFields[27]=="triFirstN0"&&triangleFields.back()=="triSecondN2");
