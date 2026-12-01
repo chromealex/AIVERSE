@@ -1317,6 +1317,7 @@ A compatible existing imported derived height index may survive a
 nonphysical profile edit; renderer generation/metric/normalScale
 validation remains mandatory before use. Explicit invalid library
 profiles disable MACRO rather than retaining stale active settings.
+
 ### Stage 16B2 — resident authored normal relief
 
 A library layer that explicitly supplies both a compatible MACRO
