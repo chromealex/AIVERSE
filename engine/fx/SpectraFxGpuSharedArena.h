@@ -62,7 +62,7 @@ public:
                    v.x<=8 && v.y<=8 && v.z<=8;
         };
         if(!config.particles || config.particles>SpectraFxGpuEvolution::kMaxParticles ||
-           !std::isfinite(a.radius) || a.radius<=0 || a.radius>1000 ||
+           !SpectraFxGpuBillboardRenderer::validAppearance(a) ||
            !validColor(a.color)) {
             error_="SpectraFX shared arena capacity/appearance invalid";
             return false;
@@ -73,8 +73,9 @@ public:
             error_="SpectraFX shared arena GPU storage initialization failed";
             return false;
         }
-        if(!renderer_.init(device)) {
+        if(!renderer_.init(device)||!renderer_.prepareAppearance(config.appearance)) {
             error_=renderer_.lastError();
+            renderer_.release();
             slots_.shutdown();
             return false;
         }
