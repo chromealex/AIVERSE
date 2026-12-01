@@ -383,6 +383,27 @@ do not rebake a GPU-resident normal or claim live preview acceptance.
 Normal-derived library bake, asset lifecycle, full Studio build and
 hardware checks remain pending. TerraWeave is delegated.
 
+### Stage 16B — metric Studio material preview
+
+Use the existing material inspector and explicit Apply & save. Enabled
+MACRO preview uses a canonical X/-Z metric plane, not the distorted
+sphere UVs. Bind the real authored images with the existing safe
+project asset loader; solve derived normal relief only on the
+unpublished CPU preview model before upload. Preview-only camera
+distance can reach 10 micrometres, with independent near-plane policy.
+Use a dedicated PRISMA preview owner and the existing experimental
+local tile path; do not claim native visual completion from the camera
+limit or CPU encode stats. Restore ordinary sphere preview when off.
+
+Track the nested aiverseMacro.heightTexture reference, including
+dormant off profiles, in existing dependency discovery and material
+relocation repair. Resolve new Studio bindings from asset GUIDs only.
+Preserve existing derived height only for compatible metric edits
+and retain the actual renderer provenance guard. Explicit invalid
+library profiles disable stale active MACRO. Fresh runtime normal-only
+overrides on already-uploaded assets still require a safe owner-time
+CPU bake/publication route. TerraWeave remains delegated.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
