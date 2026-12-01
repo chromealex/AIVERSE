@@ -33,6 +33,7 @@
 #include "PrismaGpuRetirement.h"
 #include "PrismaAdaptiveResolution.h"
 #include "MacroRasterSampling.h"
+#include "MacroSurfaceRayPlanarSchedule.h"
 #include "Renderer3D.h"
 
 namespace aiverse::render {
@@ -71,6 +72,9 @@ struct PrismaStats {
     uint32_t macroSurfaceRayJitterHistoryMappedSources=0; // CPU candidates on the native jitter grid
     uint32_t macroSurfaceRayReintersectionMappedSources=0; // paired GPU consumer encoded, not accepted pixels
     uint32_t macroSurfaceRayReintersectionSites=0; // upper bound, not actual GPU ray count
+    uint32_t macroSurfaceRayReintersectionCap=0,macroSurfaceRayReintersectionStride=0,macroSurfaceRayReintersectionPhaseCode=0;
+    bool macroSurfaceRayReintersectionAdaptive=false,macroSurfaceRayReintersectionTimingUsed=false;
+    double macroSurfaceRayReintersectionGpuMs=0.; // consumed completed whole-view sample, NOT resolve-only cost
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false;
@@ -682,6 +686,7 @@ private:
         bool receiverValid=false;
         bool receiverNativeJitterGrid=false; // last stored route-4 native index grid
         macro::ReceiverReplayGovernor receiverReplayGovernor{};
+        macro::SurfaceRayPlanarBudgetGovernor planarBudget{};
         uint64_t jitterSequence = 0;
         float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
         bool jitterActive = false;

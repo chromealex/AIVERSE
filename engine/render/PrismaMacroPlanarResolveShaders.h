@@ -175,8 +175,17 @@ inline std::string macroPlanarReceiverResolveBody(){
                            extent.x==pairGate.w&&extent.y==pairMetric.w&&
                            cp.x>=0.0&&cp.y>=0.0&&cp.x<extent.x&&cp.y<extent.y&&
                            pairGate.z>=1.0&&px.x==inputPx.x&&px.y==inputPx.y){
-                            uint linear=uint(cp.y)*uint(pairGate.w)+uint(cp.x);
-                            if(linear%uint(pairGate.z)==0u){
+                            uint width=uint(pairGate.w),stride=uint(pairGate.z);
+                            uint linear=uint(cp.y)*width+uint(cp.x);
+                            // The row shear is a permutation; each residue has
+                            // exactly the CPU schedule's candidate inventory.
+                            bool scheduled=linear%uint(pairGate.z)==0u;
+                            if(pairN.w>0.0){
+                                uint sx=(uint(cp.x)+uint(cp.y)*13u)%width;
+                                uint slot=uint(cp.y)*width+sx;
+                                scheduled=pairN.w<=pairGate.z&&slot%stride==uint(pairN.w)-1u;
+                            }
+                            if(scheduled){
                             SrPlanarView ca=srPlanarView(pairCurrentP0,pairCurrentP1,pairCurrentP2,pairCurrentP3,
                                 pairCurrentI0,pairCurrentI1,pairCurrentI2,pairCurrentI3,pairCurrentRay);
                             SrPlanarView cb=srPlanarView(pairPreviousP0,pairPreviousP1,pairPreviousP2,pairPreviousP3,

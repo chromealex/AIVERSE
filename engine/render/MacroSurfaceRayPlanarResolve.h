@@ -3,17 +3,18 @@
 // receiver. Reuse an existing point row for nearest native texel lookup;
 // the selected row must pass the independent paired-root GPU consumer.
 #include "MacroSurfaceRayPlanarReplay.h"
+#include "MacroSurfaceRayPlanarSchedule.h"
 #include <string>
 #include <vector>
 
 namespace aiverse::render::macro {
-inline constexpr uint32_t maxSurfaceRayPlanarResolveSites=2048;
+static_assert(maxSurfaceRayPlanarSchedulePixels==maxTemporalReceiverPixels);
 inline constexpr size_t maxSurfaceRayPlanarResolvePrograms=4;
 inline constexpr size_t maxSurfaceRayPlanarResolveSourceBytes=512u*1024u;
 
 struct alignas(16) SurfaceRayPlanarResolveUniforms {
     float4 gate{}; // current owner, prior owner, site stride, native width
-    float4 origin{},u{},v{},n{},metric{}; // origin.w=triangle count, u/v.w=origin UV; metric.z=route, w=native height
+    float4 origin{},u{},v{},n{},metric{}; // origin.w=triangle count, u/v.w=origin UV; n.w=phaseCode; metric.z=route, w=native height
     std::array<float4,3> corners{}; // two unwrapped UVs per vec4
     float4 currentRay{},previousRay{}; // local eye or direction, w=ortho
     std::array<float4,4> currentProjection{},currentInverse{},previousProjection{},previousInverse{};
@@ -26,12 +27,11 @@ struct SurfaceRayPlanarResolvePlan {
     uint32_t sites=0;
 };
 inline uint32_t surfaceRayPlanarResolveStride(uint32_t w,uint32_t h)noexcept{
-    if(!w||!h||uint64_t(w)*h>maxTemporalReceiverPixels)return 0;
-    return uint32_t((uint64_t(w)*h+maxSurfaceRayPlanarResolveSites-1u)/maxSurfaceRayPlanarResolveSites);
+    return makeSurfaceRayPlanarSchedule(w,h,maxSurfaceRayPlanarResolveSites).stride;
 }
 inline bool surfaceRayPlanarResolveSite(uint32_t x,uint32_t y,uint32_t w,uint32_t h,uint32_t stride)noexcept{
-    return x<w&&y<h&&stride&&stride==surfaceRayPlanarResolveStride(w,h)&&
-        (uint64_t(y)*w+x)%stride==0u;
+    return stride&&stride==surfaceRayPlanarResolveStride(w,h)&&
+        surfaceRayPlanarScheduledSite(x,y,w,h,stride,0);
 }
 inline void surfaceRayPlanarResolveMatrix(std::array<float4,4>& out,const mat4& matrix)noexcept{
     for(uint32_t col=0;col<4;++col)
@@ -87,6 +87,16 @@ inline bool makeSurfaceRayPlanarResolvePlan(std::span<const TemporalReceiverSour
         return true;
     }
     return false;
+}
+// Rebudget only an already certified pair; no change to mapping admission.
+inline bool applySurfaceRayPlanarResolveSchedule(SurfaceRayPlanarResolvePlan& plan,
+        uint32_t w,uint32_t h,uint32_t cap,uint64_t ordinal,bool rotating)noexcept{
+    if(!plan.program||plan.uniforms.gate.w!=float(w)||plan.uniforms.metric.w!=float(h))return false;
+    const auto schedule=makeSurfaceRayPlanarSchedule(w,h,cap,ordinal,rotating);
+    if(!schedule.stride||!schedule.sites)return false;
+    plan.uniforms.gate.z=float(schedule.stride);
+    plan.uniforms.n.w=float(schedule.phaseCode);
+    plan.sites=schedule.sites;return true;
 }
 // A failed optional specialization must not silently fall back to the
 // approximate route for the selected source. Leave other rows untouched.

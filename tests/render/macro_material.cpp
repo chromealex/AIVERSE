@@ -449,6 +449,48 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
         assert(s&&(uint64_t(w)*h+s-1)/s<=maxSurfaceRayPlanarResolveSites);
     }
     assert(!surfaceRayPlanarResolveStride(0,96)&&!surfaceRayPlanarResolveStride(3840,2160));
+    // Every residue of the rotating row permutation covers disjoint
+    // pixels; the union at constant stride covers the entire native extent.
+    const auto rotating=makeSurfaceRayPlanarSchedule(12,7,11,0,true);
+    assert(rotating.stride==8&&rotating.phaseCode==1&&rotating.sites==11);
+    std::array<unsigned,84> visits{};
+    for(uint32_t phase=0;phase<rotating.stride;++phase){
+        const auto schedule=makeSurfaceRayPlanarSchedule(12,7,11,phase,true);
+        uint32_t count=0;
+        for(uint32_t y=0;y<7;++y)for(uint32_t x=0;x<12;++x)
+            if(surfaceRayPlanarScheduledSite(x,y,12,7,schedule.stride,schedule.phaseCode)){
+                ++count;++visits[y*12+x];
+            }
+        assert(count==schedule.sites&&count<=11);
+    }
+    for(auto count:visits)assert(count==1);
+    assert(!makeSurfaceRayPlanarSchedule(0,7,11).stride&&
+           !makeSurfaceRayPlanarSchedule(3840,2160,8192).stride&&
+           !makeSurfaceRayPlanarSchedule(96,96,8193).stride&&
+           !surfaceRayPlanarScheduledSite(0,0,12,7,8,9));
+    for(auto cap:{512u,1024u,2048u,4096u,8192u}){
+        const auto schedule=makeSurfaceRayPlanarSchedule(1920,1080,cap,47,true);
+        assert(schedule.stride&&schedule.sites<=cap&&schedule.phaseCode<=schedule.stride);
+    }
+    auto expandedPlan=plan;
+    assert(applySurfaceRayPlanarResolveSchedule(expandedPlan,96,96,8192,1,true)&&
+        expandedPlan.sites==4608&&expandedPlan.uniforms.gate.z==2.f&&expandedPlan.uniforms.n.w==2.f&&
+        expandedPlan.uniforms.gate.x==plan.uniforms.gate.x&&expandedPlan.program==plan.program);
+    assert(!applySurfaceRayPlanarResolveSchedule(expandedPlan,95,96,8192,1,true));
+    SurfaceRayPlanarBudgetGovernor budget,otherBudget;
+    assert(!budget.observe(100,5.,1,1,16.)&&budget.cap==2048);
+    assert(!budget.observe(100,5.,2,2,16.)&&budget.cap==2048);
+    for(uint64_t seq=101;seq<=103;++seq)assert(budget.observe(seq,5.,seq,seq,16.));
+    assert(budget.cap==4096);
+    for(uint64_t seq=104;seq<=106;++seq)assert(budget.observe(seq,5.,seq,seq,16.));
+    assert(budget.cap==8192);
+    assert(!otherBudget.observe(106,5.,106,106,16.)&&otherBudget.cap==2048);
+    assert(budget.observe(107,18.,107,107,16.)&&budget.cap==4096);
+    assert(!budget.observe(107,18.,107,116,16.)&&budget.cap==2048);
+    for(uint64_t seq=108;seq<=112;++seq)assert(budget.observe(seq,18.,seq,seq,16.));
+    assert(budget.cap==512&&!budget.observe(113,5.,113,122,16.)&&budget.cap==512);
+    budget.encoded();assert(budget.ordinal==1);
+    assert(!budget.observe(114,5.,114,114,20.)&&budget.cap==2048&&budget.ordinal==0);
     std::vector<std::string> pairFields;appendSurfaceRayPlanarResolveFields(pairFields);
     assert(pairFields.size()*16u==sizeof(SurfaceRayPlanarResolveUniforms)&&
         pairFields.front()=="pairGate"&&pairFields.back()=="pairPreviousI3");
@@ -493,6 +535,7 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     const std::string pairedHelpers=prisma::kMacroPlanarResolveHelpers;
     assert(!pairedBody.empty()&&pairedBody.find("linear%uint(pairGate.z)==0u")!=std::string::npos&&
         pairedBody.find("receiver.w==pairMetric.z")!=std::string::npos&&
+        pairedBody.find("slot%stride==uint(pairN.w)-1u")!=std::string::npos&&
         pairedBody.find("nativeGraphSample?nativeGraphPixel:floor(sampleS/inputPx.xy)")!=std::string::npos&&
         pairedBody.find("graphRayHistory?FETCH1(priorStorage)")!=std::string::npos&&
         pairedBody.find("graphRayHistory?FETCH6(priorStorage)")!=std::string::npos&&

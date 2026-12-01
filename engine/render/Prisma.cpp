@@ -255,6 +255,7 @@ void Prisma::retireTarget(gfx::TextureHandle& t) {
 void Prisma::retireMacroReceiverHistory(TemporalView& view) {
     retireTarget(view.receiverHistory);
     view.receiverSources.clear();view.receiverValid=false;view.receiverNativeJitterGrid=false;
+    view.planarBudget={};
 }
 bool Prisma::canPrepareMacroReceiverHistory(int w,int h) const {
     const auto policy=viewQualityPolicies_.find(viewId_);
@@ -1441,7 +1442,7 @@ void Prisma::resetMotionHistory(uint64_t id) {
     view.reactiveMask = {};
     if (auto it = temporalViews_.find(id); it != temporalViews_.end()){
         it->second.valid=false;it->second.receiverValid=false;it->second.receiverSources.clear();
-        it->second.receiverNativeJitterGrid=false;
+        it->second.receiverNativeJitterGrid=false;it->second.planarBudget={};
     }
     // A host-reported camera cut invalidates exposure as well as velocity:
     // preserve its allocated 1x1 history but do not reuse old luminance.
@@ -1459,6 +1460,7 @@ void Prisma::resetMotionHistory() {
     }
     for (auto& [id, view] : temporalViews_) {
         view.valid=false;view.receiverValid=false;view.receiverSources.clear();view.receiverNativeJitterGrid=false;
+        view.planarBudget={};
     }
     resetAutoExposure(); // all-camera cut/profile transition
 }
@@ -3562,12 +3564,30 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             }
             macro::SurfaceRayPlanarResolvePlan planarPlan{};
             gfx::PipelineHandle planarPipe{};
+            const bool pairedRequested=macro::surfaceRayPlanarOptIn()&&
+                prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE");
+            const bool adaptivePlanar=pairedRequested&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE");
+            if(!adaptivePlanar)history.planarBudget={};
+            bool planarTimingUsed=false;double planarGpuMs=0.;
+            uint32_t planarCap=macro::maxSurfaceRayPlanarResolveSites;
             if(receiverMode&&mappedGraphPoints&&stats_.macroReceiverReplayEncoded&&
-               !stats_.macroReceiverMrtEncoded&&macro::surfaceRayPlanarOptIn()&&
-               prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE")&&
+               !stats_.macroReceiverMrtEncoded&&pairedRequested&&
                macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
                    mappings,uint32_t(w),uint32_t(h),planarPlan)){
-                planarPipe=macroPlanarReceiverProgram(*planarPlan.program);
+                bool scheduleReady=true;
+                if(adaptivePlanar){
+                    const auto timing=scopedGpuTimings_.find(viewId_);
+                    const bool present=timing!=scopedGpuTimings_.end();
+                    auto& budget=history.planarBudget;
+                    planarTimingUsed=budget.observe(present?timing->second.sampleSequence:0,
+                        present?timing->second.lastGpuMs:0.,present?timing->second.gpuFenceAtRead:0,
+                        dev.gpuCompletedFence(),temporalEffect->get("targetGpuMs"));
+                    if(planarTimingUsed)planarGpuMs=timing->second.lastGpuMs;
+                    planarCap=budget.cap;
+                    scheduleReady=macro::applySurfaceRayPlanarResolveSchedule(planarPlan,uint32_t(w),uint32_t(h),
+                        planarCap,budget.ordinal,true);
+                }
+                if(scheduleReady)planarPipe=macroPlanarReceiverProgram(*planarPlan.program);
                 if(!planarPipe.valid()){
                     if(macro::disableSurfaceRayPlanarResolveRow(planarPlan,mappings)){
                         --mappedSources;--mappedGraphs;--mappedGraphPoints;
@@ -3649,6 +3669,15 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             const bool pairedEncoded=stats_.macroReceiverHistoryUsed&&planarPipe.valid();
             stats_.macroSurfaceRayReintersectionMappedSources=pairedEncoded?1u:0u;
             stats_.macroSurfaceRayReintersectionSites=pairedEncoded?planarPlan.sites:0u;
+            if(pairedEncoded){
+                stats_.macroSurfaceRayReintersectionCap=planarCap;
+                stats_.macroSurfaceRayReintersectionStride=uint32_t(planarPlan.uniforms.gate.z);
+                stats_.macroSurfaceRayReintersectionPhaseCode=uint32_t(planarPlan.uniforms.n.w);
+                stats_.macroSurfaceRayReintersectionAdaptive=adaptivePlanar;
+                stats_.macroSurfaceRayReintersectionTimingUsed=adaptivePlanar&&planarTimingUsed;
+                stats_.macroSurfaceRayReintersectionGpuMs=planarTimingUsed?planarGpuMs:0.;
+                if(adaptivePlanar)history.planarBudget.encoded();
+            }
             // Previous receiver texture is no longer sampled: overwrite it
             // in the SAME command stream, after canonical colour resolve.
             // Store exactly the stable output grid and validated D32 depth.

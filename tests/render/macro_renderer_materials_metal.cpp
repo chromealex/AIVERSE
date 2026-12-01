@@ -68,6 +68,8 @@ struct Capture {
     uint32_t receiverMatchedSources=0,graphHistoryMappedSources=0,graphPointHistoryMappedSources=0;
     uint32_t graphJitterHistoryMappedSources=0;
     uint32_t graphReintersectionMappedSources=0,graphReintersectionSites=0;
+    uint32_t graphReintersectionCap=0,graphReintersectionStride=0,graphReintersectionPhaseCode=0;
+    bool graphReintersectionAdaptive=false,graphReintersectionTimingUsed=false;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
     uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
@@ -207,6 +209,11 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.graphJitterHistoryMappedSources=prisma.stats().macroSurfaceRayJitterHistoryMappedSources;
     c.graphReintersectionMappedSources=prisma.stats().macroSurfaceRayReintersectionMappedSources;
     c.graphReintersectionSites=prisma.stats().macroSurfaceRayReintersectionSites;
+    c.graphReintersectionCap=prisma.stats().macroSurfaceRayReintersectionCap;
+    c.graphReintersectionStride=prisma.stats().macroSurfaceRayReintersectionStride;
+    c.graphReintersectionPhaseCode=prisma.stats().macroSurfaceRayReintersectionPhaseCode;
+    c.graphReintersectionAdaptive=prisma.stats().macroSurfaceRayReintersectionAdaptive;
+    c.graphReintersectionTimingUsed=prisma.stats().macroSurfaceRayReintersectionTimingUsed;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
     c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
     c.macroFocusMeterEncoded=prisma.stats().macroFocusMeterEncoded;
@@ -645,13 +652,14 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
                 "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY",
-                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","1");setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
@@ -1003,6 +1011,75 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         require(!pairedCut.graphReintersectionMappedSources&&!pairedCut.receiverHistoryUsed,
             "paired route rejects a camera cut");
         prisma.retireView(pairedView);
+        // Stage 20O4: inject synthetic per-view pressure at real completed
+        // fences to validate the production schedule, not GPU performance.
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","1");
+        constexpr uint64_t adaptivePairView=747,adaptivePairCold=748;
+        const double targetMs=defaultPrismaEffect(PrismaType::TemporalResolve).get("targetGpuMs");
+        require(targetMs>0.,"paired adaptive authored view target");
+        renderer.lighting.sunIntensity=oldSun;
+        auto adaptivePrior=single(adaptivePairView,"surface_ray_adaptive_pair_seed",perspectiveCam,true);
+        require(!adaptivePrior.graphReintersectionMappedSources,"cold adaptive pair");
+        size_t adaptiveChanged=0;
+        for(uint32_t step=0;step<5;++step){
+            if(step){
+                require(dev.gpuCompletedFence()!=0,"completed native fence for synthetic scoped timing");
+                prisma.acceptViewGpuTiming(adaptivePairView,step==4?targetMs*1.1:targetMs*.5);
+            }
+            const Camera& next=step%2==0?perspectiveMoved:perspectiveCam;
+            renderer.lighting.sunIntensity=step%2==0?oldSun*.98f:oldSun;
+            const auto label="surface_ray_adaptive_pair_"+std::to_string(step);
+            auto actual=single(adaptivePairView,label.c_str(),next,true);
+            const uint32_t cap=step==3?4096u:2048u;
+            const auto schedule=macro::makeSurfaceRayPlanarSchedule(96,96,cap,step,true);
+            require(actual.graphReintersectionMappedSources==1&&actual.graphReintersectionAdaptive&&
+                actual.graphReintersectionTimingUsed==(step!=0)&&actual.graphReintersectionCap==cap&&
+                actual.graphReintersectionStride==schedule.stride&&actual.graphReintersectionPhaseCode==schedule.phaseCode&&
+                actual.graphReintersectionSites==schedule.sites,"encoded adaptive pair cap and rotating site inventory");
+            if(step==3){
+                const auto coldAdaptive=single(adaptivePairCold,"surface_ray_adaptive_pair_cold",next,true);
+                equalCapture(actual,coldAdaptive,"adaptive paired resolve preserves native HDR/D32");
+                require(!coldAdaptive.graphReintersectionMappedSources&&actual.receiverSources.size()==1&&
+                    adaptivePrior.receiverSources.size()==1&&actual.receiverColor.success()&&coldAdaptive.receiverColor.success()&&
+                    actual.receiverColor.pixels.size()==8*actual.pixels()&&coldAdaptive.receiverColor.pixels.size()==8*coldAdaptive.pixels()&&
+                    adaptivePrior.receiverHistory.success()&&adaptivePrior.receiverHistory.pixels.size()==8*adaptivePrior.pixels(),
+                    "actual expanded pair history readback");
+                const auto& before=adaptivePrior.receiverSources[0];const auto& after=actual.receiverSources[0];
+                const bool flipY=dev.info().renderTargetFlipY;
+                for(size_t p=0;p<actual.pixels();++p){
+                    if(std::memcmp(actual.receiverColor.pixels.data()+8*p,coldAdaptive.receiverColor.pixels.data()+8*p,8)==0)continue;
+                    macro::SurfaceRayPlanarRasterSample a;
+                    a.x=uint32_t(p%96);a.y=uint32_t(flipY?95u-p/96:p/96);
+                    require(graphPixel(actual,p)&&macro::surfaceRayPlanarScheduledSite(a.x,a.y,96,96,
+                        schedule.stride,schedule.phaseCode),"expanded pair only changes scheduled graph hits");
+                    a.nativeDepth=actual.depthAt(p);
+                    std::memcpy(&a.metadata,actual.receivers.pixels.data()+16*p,16);
+                    macro::SurfaceRayPointCandidate candidate;
+                    require(macro::surfaceRayPlanarPreviousCandidate(after,before,a,candidate),"expanded actual prior candidate");
+                    const size_t oldP=size_t(flipY?95u-candidate.y:candidate.y)*96+candidate.x;
+                    macro::SurfaceRayPlanarRasterSample b;
+                    b.x=candidate.x;b.y=candidate.y;b.nativeDepth=adaptivePrior.depthAt(oldP);
+                    const auto* bytes=adaptivePrior.receiverHistory.pixels.data()+8*oldP;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    macro::SurfaceRayPairResult proof;
+                    require(macro::unpackTemporalReceiverHistory(encoded,b.metadata)&&
+                        macro::verifySurfaceRayPlanarReintersection(after,before,a,b,proof),"expanded paired native root oracle");
+                    ++adaptiveChanged;
+                }
+                require(adaptiveChanged>0&&adaptiveChanged<=schedule.sites,"nonzero bounded expanded history reuse");
+                prisma.retireView(adaptivePairCold);
+            }
+            adaptivePrior=std::move(actual);
+        }
+        prisma.resetMotionHistory(adaptivePairView);
+        const auto adaptiveCut=single(adaptivePairView,"surface_ray_adaptive_pair_cut",perspectiveCam,true);
+        require(!adaptiveCut.graphReintersectionMappedSources,"adaptive pair camera cut");
+        const auto adaptiveReset=single(adaptivePairView,"surface_ray_adaptive_pair_reset",perspectiveMoved,true);
+        require(adaptiveReset.graphReintersectionMappedSources==1&&adaptiveReset.graphReintersectionCap==2048&&
+            adaptiveReset.graphReintersectionPhaseCode==1&&!adaptiveReset.graphReintersectionTimingUsed,"cut resets paired budget and phase");
+        prisma.retireView(adaptivePairView);
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","0");
+        std::printf("[macro-materials] PASS adaptive planar graph history expandedBlended=%zu (synthetic scoped pressure)\n",adaptiveChanged);
         setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         std::printf("[macro-materials] PASS production planar graph history sites=%u blended=%zu\n",
             pairedWarm.graphReintersectionSites,pairedChanged);
