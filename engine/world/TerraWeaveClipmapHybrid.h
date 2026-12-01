@@ -46,6 +46,11 @@ struct TerraWeaveClipmapDiagnosticScope {
     // The host still certifies the complete scene caster roster. This
     // request is borrowed synchronously, never captured by render callbacks.
     std::optional<render::GeometryClipmapLumaPublicationRequest> automaticLuma;
+    // Masked presentation only. Explicit additional full-atlas texel
+    // budget; nullopt retains the existing native morph path. Zero admits
+    // only a matching cached bake (or no active selected morph). For Luma
+    // the host MUST build the fresh BVH from the same upgraded lease.
+    std::optional<size_t> bakedMorphMaxTexels;
 };
 
 inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
@@ -55,6 +60,7 @@ inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
                          unsigned(scope.opaqueSunAndAuxiliaryOnly)+unsigned(scope.opaqueSunAndStaticTemporalOnly)+
                          unsigned(scope.opaqueSunAndLocalLightsOnly)+unsigned(scope.opaqueSunAndLumaReceiversOnly);
     if(scope.automaticLuma&&!scope.opaqueSunAndLumaReceiversOnly)return {};
+    if(scope.bakedMorphMaxTexels&&*scope.bakedMorphMaxTexels>render::kGeometryClipmapMaxHeightTexels)return {};
     if(modes!=1||scope.opaqueSunAndLumaReceiversOnly!=bool(scope.lumaOccluderRevision)||(!scope.opaqueSunAndLocalLightsOnly&&scope.opaqueSunAndAuxiliaryOnly!=scope.auxiliary.any())||
        renderer.surfaceGBufferRequested()||renderer.rayTracingSceneEnabled()||
        renderer.modelReflections()||renderer.dynamicGiOverlayEnabled()||
@@ -165,7 +171,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
     if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||!receivers||
        !gpu||!gpu->owns(view)||gpu->colourFormat()!=mainPassFormat||
        gpu->sourceIdentity()!=&terrain.clipmapHeightSource()||
-       terrain.soilRevision()!=stamp.revision||terrain.surfaceEpoch()||scope.automaticLuma||
+       terrain.soilRevision()!=stamp.revision||terrain.surfaceEpoch()||scope.automaticLuma||scope.bakedMorphMaxTexels||
        terrain.pendingTiles()!=0||!terrain.surfaceGroupReady())
         return fallback();
     if(view->displacement&&view->displacement->terrainTileSpanCm!=int64_t(terrain.terrainCellSizeMetres())*100)
@@ -278,15 +284,32 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
     if(!terrain.canSuppressClipmapPresentation(suppress,stamp.revision,scope.certifiedSurfaceGroup))
         return fallback();
     const auto mask=std::make_shared<const render::GeometryClipmapMaskedPlan>(std::move(route));
+    // The committed coverage/suppression roster has already been accepted.
+    // Never replan it, silently switch an externally published BVH to a
+    // different geometry, or suppress fallback on a failed bake. Imported
+    // material pairs and mixed scenes pass through this same transaction.
+    auto selectedView=view;
+    if(scope.automaticLuma&&!gpu->ownsHeightSource(*scope.automaticLuma->pages))
+        return fallback();
+    if(scope.bakedMorphMaxTexels){
+        if(scope.opaqueSunAndLumaReceiversOnly&&!scope.automaticLuma)return fallback();
+        selectedView=gpu->prepareSelectedBakedMorph(view,*mask,*scope.bakedMorphMaxTexels);
+        if(!selectedView)return fallback();
+        // Recheck the committed source after the upload, before BVH writes
+        // or registering any render callback that can suppress terrain.
+        if(terrain.soilRevision()!=stamp.revision||terrain.pendingTiles()!=0||
+           !terrain.clipmapSurfaceGroupEligible()||
+           !terrain.canSuppressClipmapPresentation(suppress,stamp.revision,scope.certifiedSurfaceGroup))
+            return fallback();
+    }
     if(scope.automaticLuma){
         // Finish the real geometry/receiver preflight before replacing the
         // lighting BVH. Both preparation calls are reused by the bridge.
         // On any refusal before publication the prior BVH is untouched.
         const render::GeometryClipmapRenderOriginCm presentation{origin.x,origin.y,origin.z};
-        if(!gpu->ownsHeightSource(*scope.automaticLuma->pages)||
-           !gpu->prepareMasked(view,mask)||
-           !gpu->prepareCheckedReceivers(view,material,presentation,!mask->transition.empty())||
-           !scope.automaticLuma->publish(*gpu,view,*mask,presentation,
+        if(!gpu->prepareMasked(selectedView,mask)||
+           !gpu->prepareCheckedReceivers(selectedView,material,presentation,!mask->transition.empty())||
+           !scope.automaticLuma->publish(*gpu,selectedView,*mask,presentation,
                                          scope.receiverPost,scope.lumaOccluderRevision))
             return fallback();
         // Re-run the ordinary exact published-revision admission, not
@@ -296,7 +319,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         const auto published=terraWeaveClipmapDiagnosticReceivers(scope,renderer,mainPassFormat);
         if(!published||*published!=*receivers)return fallback();
     }
-    if(!render::submitGeometryClipmapMaskedDiagnostic(renderer,gpu,view,mask,
+    if(!render::submitGeometryClipmapMaskedDiagnostic(renderer,gpu,selectedView,mask,
             {origin.x,origin.y,origin.z},mainPassFormat,true,{0.28f,0.36f,0.19f},material,feedback,*receivers,scope.auxiliary,
             scope.opaqueSunAndStaticTemporalOnly?scope.receiverPost:nullptr,coverageVersion,mask->tileSpanCm,
             scope.opaqueSunAndLocalLightsOnly,scope.opaqueSunAndLocalLightsOnly?scope.receiverPost:nullptr,

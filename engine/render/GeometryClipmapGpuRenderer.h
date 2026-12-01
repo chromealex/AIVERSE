@@ -55,6 +55,7 @@ struct GeometryClipmapGpuStats {
     uint64_t macroReplayBinds=0,macroGrainDraws=0,macroGrainReplayBinds=0;
     uint64_t materialReceiverDraws=0,surfaceReceiverDraws=0;
     uint64_t spotShadowDraws=0,mirrorDraws=0,staticColourDraws=0,localLightDraws=0,receiverColourDraws=0;
+    uint64_t bakedMorphUploads=0,bakedMorphDraws=0;
 };
 
 // A capture can retain this immutable token but cannot edit the backing atlas.
@@ -337,6 +338,7 @@ public:
             ++stats_.residualReferenceUploads;
         }
         if(displacement)++stats_.displacementUploads;
+        if(baked)++stats_.bakedMorphUploads;
         return slot.view;
     }
 
@@ -623,6 +625,28 @@ public:
         return true;
     }
 
+    // Upgrade the actual selected mask, not the caller's requested width.
+    // The original immutable view remains pinned during preparation; it
+    // must not be overwritten even if another observer is still using it.
+    // No parent-bearing selected block or zero effective morph needs no
+    // extra upload. Explicit positive morph cannot replace displacement.
+    // source_ has the same owner-thread lifetime contract as prepare().
+    GeometryClipmapGpuLease prepareSelectedBakedMorph(const GeometryClipmapGpuLease& base,
+            const GeometryClipmapMaskedPlan& mask,size_t maxTexels=kGeometryClipmapMaxHeightTexels) {
+        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||
+           !source_||maxTexels>kGeometryClipmapMaxHeightTexels||!ownsMasked(base,mask)||
+           source_->stamp()!=mask.window.stamp)return {};
+        if(base->bakedMorph)return base;
+        if(mask.morphCells==0.f||std::none_of(mask.blocks.begin(),mask.blocks.end(),
+                [&](const auto& b){return b.level+1<mask.window.plan.count;}))return base;
+        if(base->displacement||!mask.transition.empty())return {};
+        const GeometryClipmapBakedMorphSettings settings{mask.morphCells,mask.tileSpanCm};
+        auto selected=prepare(*device_,*source_,base->observerId,base->window.plan,maxTexels,{},settings);
+        if(!selected||!selected->bakedMorph||selected->observerId!=base->observerId||
+           !ownsMasked(selected,mask)||source_->stamp()!=mask.window.stamp)return {};
+        return selected;
+    }
+
     // Called at the same owner-thread pre-pass barrier as prepare().
     // Transition meshes are immutable snapshots. A bounded slot owns a
     // CPU mask lease and its GPU allocation, so captured callbacks and
@@ -851,6 +875,7 @@ public:
                 if(record&&pbr)record({mainPipeline,
                     vertex_,index_[uint32_t(l.topology)],uniforms[level],first.firstIndex,count,
                     false,virtualColor,far,macroAppearance,grains});
+                if(view->bakedMorph)++stats_.bakedMorphDraws;
                 ++stats_.drawCalls;if(spot)++stats_.spotShadowDraws;else if(mirror)++stats_.mirrorDraws;else if(staticColour)++stats_.staticColourDraws;else if(local)++stats_.localLightDraws;else if(receiverColour)++stats_.receiverColourDraws;else if(receiver){if(surfaceReceiver)++stats_.surfaceReceiverDraws;else ++stats_.materialReceiverDraws;}else if(pbr)++stats_.pbrDraws;if(virtualColor)++stats_.virtualDraws;if(feedback)++stats_.feedbackDraws;if(far)++stats_.farControlDraws;if(view->displacement)++stats_.displacementDraws;if(macroAppearance)++stats_.macroAppearanceDraws;if(grains)++stats_.macroGrainDraws;stats_.triangles+=count/3;
             }
             begin=end;

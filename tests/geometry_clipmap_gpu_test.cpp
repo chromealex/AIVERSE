@@ -668,18 +668,8 @@ void testBakedMorphOwner(){
     const GeometryClipmapBakedMorphSettings settings{2.f,400};
     auto plain=r.prepare(d,pages,1,p);
     require(bool(plain),"ordinary canonical view");
-    require(!r.prepare(d,pages,1,p,1,{},settings),"full bake respects upload budget");
-    auto baked=r.prepare(d,pages,1,p,kGeometryClipmapMaxHeightTexels,{},settings);
-    require(baked&&baked->bakedMorph&&baked!=plain,"distinct baked publication");
-    const auto& atlas=*baked->bakedMorph;
-    require(d.heightPayloads.size()==2&&std::any_of(d.heightPayloads.begin(),d.heightPayloads.end(),
-        [&](const auto& a){return a.second==atlas.metres;}),"exact retained uploaded R32F payload");
-    require(std::any_of(d.heightPayloads.begin(),d.heightPayloads.end(),
-        [&](const auto& a){return a.second!=atlas.metres;}),"nonconstant morph changes actual atlas");
-    const auto writes=d.writes;
-    require(r.prepare(d,pages,1,p,0,{},settings)==baked&&d.writes==writes,"same bake reuses upload");
     GeometryClipmapMaskedPlan mask;
-    mask.window=baked->window;mask.coverageVersion=1;mask.tileSpanCm=400;mask.morphCells=2.f;
+    mask.window=plain->window;mask.coverageVersion=1;mask.tileSpanCm=400;mask.morphCells=2.f;
     mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed={{0,0}};
     const auto& mesh=*r.blockTemplates();
     const auto& lev=p.levels[0];
@@ -691,9 +681,38 @@ void testBakedMorphOwner(){
         mask.blocks.push_back({0,i,0,10000});
         mask.clipmapTriangles+=b.indexCount/3;
     }
-    require(mask.clipmapTriangles&&r.ownsMasked(baked,mask),"matching selected tile mask");
+    require(mask.clipmapTriangles&&r.ownsMasked(plain,mask),"matching selected tile mask");
+    auto zero=mask;zero.morphCells=0.f;
+    require(r.prepareSelectedBakedMorph(plain,zero,0)==plain&&r.stats().bakedMorphUploads==0,
+            "zero selected morph keeps canonical atlas");
+    auto parentless=mask;
+    parentless.blocks={{p.count-1,0,0,0}};
+    require(r.prepareSelectedBakedMorph(plain,parentless,0)==plain,
+            "last-level selected blocks have no parent morph");
+    require(!r.prepareSelectedBakedMorph(plain,mask,kGeometryClipmapMaxHeightTexels+1),
+            "invalid host upload cap refused");
+    const auto canonicalWrites=d.writes;
+    require(!r.prepareSelectedBakedMorph(plain,mask,1)&&d.writes==canonicalWrites&&r.owns(plain),
+            "host full bake respects budget without touching ordinary atlas");
+    d.beginPass({});
+    require(!r.prepareSelectedBakedMorph(plain,mask),"host bake cannot run in an active pass");
+    d.endPass();
+    auto baked=r.prepareSelectedBakedMorph(plain,mask);
+    require(baked&&baked->bakedMorph&&baked!=plain&&r.stats().bakedMorphUploads==1,
+            "actual selected mask upgrades to distinct baked publication");
+    const auto& atlas=*baked->bakedMorph;
+    require(d.heightPayloads.size()==2&&std::any_of(d.heightPayloads.begin(),d.heightPayloads.end(),
+        [&](const auto& a){return a.second==atlas.metres;}),"exact retained uploaded R32F payload");
+    require(std::any_of(d.heightPayloads.begin(),d.heightPayloads.end(),
+        [&](const auto& a){return a.second!=atlas.metres;}),"nonconstant morph changes actual atlas");
+    const auto writes=d.writes;
+    require(r.prepare(d,pages,1,p,0,{},settings)==baked&&d.writes==writes,"same bake reuses upload");
+    require(r.prepareSelectedBakedMorph(plain,mask,0)==baked&&
+            r.prepareSelectedBakedMorph(baked,mask,0)==baked&&d.writes==writes&&
+            r.stats().bakedMorphUploads==1,"host cache-only reuses exact bake");
     auto wrong=mask;wrong.morphCells=1.f;
-    require(!r.ownsMasked(baked,wrong),"wrong morph width refused");
+    require(!r.ownsMasked(baked,wrong)&&!r.prepareSelectedBakedMorph(baked,wrong),
+            "wrong morph width refused, no implicit rebake from mismatched receipt");
     wrong=mask;wrong.tileSpanCm=800;
     require(!r.ownsMasked(baked,wrong),"wrong pin span refused");
     const auto shared=std::make_shared<const GeometryClipmapMaskedPlan>(mask);
@@ -705,7 +724,8 @@ void testBakedMorphOwner(){
         r.drawMasked(d,baked,mask,broad,{},GeometryClipmapGpuPass::DepthOnly),"both actual masked passes");
     d.endPass();
     require(!d.draws.empty()&&std::all_of(d.draws.begin(),d.draws.end(),
-        [](const auto& u){return u.atlas[3]==0.f;}),"GPU never morphs baked height a second time");
+        [](const auto& u){return u.atlas[3]==0.f;})&&r.stats().bakedMorphDraws==d.draws.size(),
+            "GPU never morphs baked height a second time; count only encoded draws");
     const GeometryClipmapLumaSceneCasters scene{{},{},true};
     const auto packed=collectGeometryClipmapLumaOccluders(r,baked,mask,pages,{},scene);
     require(packed&&packed->size()==mask.clipmapTriangles,"nonconstant baked terrain admitted to checked caster collector");
@@ -724,7 +744,9 @@ void testBakedMorphOwner(){
         });
     require(stats.complete&&!stats.heightReferenceOnly&&cursor==packed->size(),"exact height source without reference opt-in");
     pages.advance({1,2});
-    require(!collectGeometryClipmapLumaOccluders(r,baked,mask,pages,{},scene),"stale bake refused");
+    require(!collectGeometryClipmapLumaOccluders(r,baked,mask,pages,{},scene)&&
+            !r.prepareSelectedBakedMorph(plain,mask)&&!r.prepareSelectedBakedMorph(baked,mask),
+            "stale bake and stale host input refused");
     // Keep the other slot leased: force a mode switch in the same slot,
     // never scroll canonical heights over a previously morphed atlas.
     const auto bakedBytes=atlas.metres;

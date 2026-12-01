@@ -98,7 +98,12 @@ void run(gfx::Device& dev,bool gpuRoute){
     CHECK(post.screen().pbrAvailable());
     post.setEnabled(true);post.setQuality(LumaWeaveQuality::High);
 
-    EarthworksLayer earth(100,[](int64_t x,int64_t z){return int32_t(x/100+z/100);});
+    // Nonlinear, nonconstant centimetre samples exercise genuine
+    // parent interpolation in the selected tile, not a flat invariant.
+    EarthworksLayer earth(100,[](int64_t x,int64_t z){
+        const int64_t i=(x/100)%7;
+        return int32_t(x/100+z/100+i*i);
+    });
     TerrainMutationCoordinator terrain(earth,kSize,3);terrain.setLumaCasterGeometryRetention(true);
     SparseTerrainAuthoring occupancy(earth,kSize);
     CHECK(occupancy.ensure(1700,100)&&occupancy.ensure(8100,100));
@@ -143,7 +148,7 @@ void run(gfx::Device& dev,bool gpuRoute){
     tail.current=[](){return true;};
     std::array<LumaMixedSceneOwner,2> owners{ecsOwner,tail};
 
-    const GeometryClipmapSettings lattice{4,1,100};
+    const GeometryClipmapSettings lattice{4,2,100};
     auto pages=makeEarthworksClipmapHeightPages(earth,64);
     advanceEarthworksClipmapHeights(pages,earth,1);
     const auto stamp=pages.stamp();
@@ -208,7 +213,8 @@ void run(gfx::Device& dev,bool gpuRoute){
 
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
     uint64_t revision=2;
-    const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,bool expectTerrain,bool renderRefusal=false){
+    const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
+            bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={}){
         dev.beginFrame(kWidth,kHeight);post.pollGpu();
         const uint64_t token=100+revision,observer=1+viewIndex;
         downstream.setViewId(observer);post.beginView(token);
@@ -220,13 +226,23 @@ void run(gfx::Device& dev,bool gpuRoute){
         CHECK(material);
         const auto coverage=extractTerraWeaveClipmapCoverage(terrain,occupancy,view->window,stamp);
         CHECK(coverage);
+        auto frameSettings=settings;
+        if(bakeBudget)frameSettings.transition.morphCells=2.f;
         const auto mask=planGeometryClipmapMaskedCoverage(*clip->blockTemplates(),view->window,stamp,1,1600,
-            *coverage,[&](int64_t x,int64_t z){return earth.sampleHeightCm(x,z);},settings);
+            *coverage,[&](int64_t x,int64_t z){return earth.sampleHeightCm(x,z);},frameSettings);
         CHECK(mask.selected()&&mask.suppressed.size()==1&&mask.suppressed[0].x==kReplaced.x&&
               mask.suppressed[0].z==kReplaced.z);
         TerraWeaveClipmapDiagnosticScope scope;
         scope.diagnosticScene=scope.exclusiveTerrainPresentation=scope.sparseOccupancyComplete=true;
         scope.opaqueSunAndLumaReceiversOnly=true;scope.receiverPost=&post;scope.lumaOccluderRevision=revision;
+        scope.bakedMorphMaxTexels=bakeBudget;
+        if(bakeBudget){
+            CHECK(mask.morphCells==2.f&&mask.transition.empty()&&!view->bakedMorph);
+            CHECK(!extractGeometryClipmapMaskedOccluders(pages,*clip->blockTemplates(),
+                view->window,mask,kOrigin)); // native interpolating route is not admitted
+        }
+        const auto beforeBakes=clip->stats().bakedMorphUploads;
+        const auto beforeBakedDraws=clip->stats().bakedMorphDraws;
         embeddedComplete=complete;ownerCurrent=true;ownerCalls=tailCalls=buildingCalls=0;
         size_t authoredTerrain=0,dynamicDraws=0,shellDraws=0,grassDraws=0;
         auto previous=renderer.exchangeModelPacketTap([&](const ModelDraw& d){
@@ -242,10 +258,12 @@ void run(gfx::Device& dev,bool gpuRoute){
         const auto previousRevision=post.screen().geometryRevision();
         auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
             owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
-            post,pages,token,budget,nullptr,nullptr,settings,material,{}, {true,true});
+            post,pages,token,budget,nullptr,nullptr,frameSettings,material,{}, {true,true});
         renderer.exchangeModelPacketTap(std::move(previous));
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
         CHECK((result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback)==expectTerrain);
+        CHECK(clip->stats().bakedMorphUploads==beforeBakes+
+            ((bakeBudget&&expectTerrain&&*bakeBudget!=0)?1u:0u));
         CHECK(ownerCalls==1&&tailCalls==1&&dynamicDraws==1&&authoredTerrain==1&&geometry.stats().submitted==2);
         CHECK(buildingCalls==1&&shellDraws==1&&grassDraws==1);
         if(expectTerrain){
@@ -255,6 +273,7 @@ void run(gfx::Device& dev,bool gpuRoute){
             CHECK(post.screen().geometryRevision()==revision&&post.screen().geometryCurrentForScene(token));
             renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
             CHECK(post.stats().checkedReceiversRequested&&post.stats().checkedReceiversComplete);
+            CHECK((clip->stats().bakedMorphDraws>beforeBakedDraws)==bool(bakeBudget));
             if(gpuRoute)CHECK(post.stats().gpuCasterCompositionEncoded&&post.stats().submission.gpuCasterStatusReadbackQueued);
             else CHECK(post.stats().composited);
         }else{
@@ -268,6 +287,7 @@ void run(gfx::Device& dev,bool gpuRoute){
                       !stats.composited&&!stats.gpuCasterCompositionEncoded&&
                       !stats.reusedPrevious&&!stats.submission.encoded);
                 CHECK(!post.checkedSurfaceViewRequired()&&!post.screen().busy());
+                CHECK(clip->stats().bakedMorphDraws==beforeBakedDraws);
             }else{
                 // Remaining rejection cases inspect the once-only ordinary list.
                 renderer.discardSceneSubmission();
@@ -288,6 +308,14 @@ void run(gfx::Device& dev,bool gpuRoute){
     buildingPoseAccepted=false;
     frame(0,true,false,8192,false,false,true); // partial shell draw cannot certify a failed building owner
     buildingPoseAccepted=true;
+
+    // Real selected-host bake: no prior receipt, refused upload budget,
+    // successful mixed BVH and raster registration, then zero-budget reuse.
+    // The failure must leave the complete ordinary terrain and no Luma
+    // composite; successful frames exercise both portable and GPU STRATA.
+    frame(0,true,false,8192,true,false,true,size_t(1));
+    frame(0,true,false,8192,true,true,false,kGeometryClipmapMaxHeightTexels);
+    frame(0,true,false,8192,true,true,false,size_t(0));
 
     // The same live GeometryScene selector is shared by every subsequent view.
     // Its 64 per-frame slots include raster and complete-caster selections.

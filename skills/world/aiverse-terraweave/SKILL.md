@@ -2578,3 +2578,10 @@ owner. General native parity, temporal snap continuity and QA remain open.
 Stage 6c7k11c: explicit masked baked morph R32F publication shares exact uploaded heights with Luma and selected-surface CPU readers; ordinary native shader morph remains strict, full host activation/native acceptance pending.
 
 Use the existing GPU owner's optional baked morph settings only for a matching selected mask without displacement or seam replacement. Retain the exact uploaded R32F array for checked visibility/selected surface; do not evaluate native morph twice. All legacy routes are unchanged. No production activation or native parity claim; build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k11d — selected-mask host baked morph
+
+Stage 6c7k11d: explicit selected-mask host bake budget, same upgraded atlas lease through real mixed Luma publication and masked raster/receiver registration; zero/no-parent fast path, strict fallback and native fixture authored.
+
+Use `TerraWeaveClipmapDiagnosticScope::bakedMorphMaxTexels` only for explicit masked diagnostics. The final accepted mask controls the bake, not the initial settings; carry the upgraded immutable view through the actual fresh Luma and raster publication barrier. Zero means cache-only/no-active-morph. Active morph and displacement are incompatible; an externally published Luma BVH must not be rebound. Imported materials share the same masked path. Existing bounded atlas capacity/fences and ordinary terrain fallback remain authoritative. New baked upload/draw counters. Native and mock fixtures authored, full build/CTest/catalog/GPU NOT RUN; no production activation.
