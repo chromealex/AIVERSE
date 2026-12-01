@@ -27,6 +27,7 @@
 #include "../render/Math3D.h"
 #include "SpectraFxComputeShaders.h"
 #include "SpectraFxEvolutionKernel.h"
+#include "SpectraFxCrystalIdentity.h"
 
 namespace aiverse::fx {
 
@@ -65,19 +66,19 @@ public:
     bool initCapacity(gfx::Device& device,uint32_t capacity,
                       bool enableImpactEvents=false,
                       gfx::ComputeHandle sharedCompute={},
-                      bool cpuTwin=false) {
+                      bool cpuTwin=false,bool crystalIdentity=false) {
         if(capacity==0 || capacity>kMaxParticles) {
             error_="SpectraFX GPU capacity must be 1..65536";return false;
         }
         std::vector<SpectraFxGpuSeed> dormant(capacity);
         for(auto& seed:dormant) seed.lifetime=0;
-        return init(device,dormant,enableImpactEvents,sharedCompute,cpuTwin);
+        return init(device,dormant,enableImpactEvents,sharedCompute,cpuTwin,crystalIdentity);
     }
 
     bool init(gfx::Device& device, const std::vector<SpectraFxGpuSeed>& seeds,
               bool enableImpactEvents=false,
               gfx::ComputeHandle sharedCompute={},
-              bool cpuTwin=false) {
+              bool cpuTwin=false,bool crystalIdentity=false) {
         shutdown();
         error_.clear();
         if(!cpuTwin && !device.supportsCompute()) {
@@ -112,6 +113,28 @@ public:
         texture.height=int((count_+kTextureWidth-1)/kTextureWidth);
         texture.format=gfx::PixelFormat::RGBA32F;
         texture.filter=gfx::Filter::Nearest;
+        if(crystalIdentity){
+            identityEnabled_=true;
+            const size_t cells=size_t(kTextureWidth)*size_t(texture.height);
+            identitySlots_.assign(cells,{});
+            for(uint32_t i=0;i<count_;++i)
+                if(seeds[i].lifetime>seeds[i].age)
+                    identitySlots_[i]=packCrystalIdentity(nextCrystalIdentity(identitySerial_));
+            gfx::TextureDesc ids=texture;
+            ids.format=gfx::PixelFormat::RGBA8;
+            ids.data=identitySlots_.data();
+            ids.label="SpectraFX crystal birth identity";
+            identityTexture_=device.createTexture(ids);
+            if(!identityTexture_.valid()){
+                error_="SpectraFX crystal identity texture allocation failed: "+device.lastError();
+                shutdown();return false;
+            }
+            identityDirty_=true;
+            if(twin_){
+                identityPacked_.assign(cells,{});
+                backupPosition_.reserve(count_);backupVelocity_.reserve(count_);
+            }
+        }
         if(twin_) {
             cpuPosition_=std::move(positions);
             cpuVelocity_=std::move(velocities);
@@ -183,6 +206,14 @@ public:
         if(!ready() || slot>=count_ || !validSeed(seed)) return false;
         const render::float4 a{seed.position.x,seed.position.y,seed.position.z,seed.age};
         const render::float4 v{seed.velocity.x,seed.velocity.y,seed.velocity.z,seed.lifetime};
+        // This API writes/recycles a slot; a live write is a new visual
+        // birth, not a velocity-only edit. Keep the ID unchanged between
+        // writes and publish it only with the corresponding positions.
+        if(identityEnabled_){
+            identitySlots_[slot]=packCrystalIdentity(seed.lifetime>seed.age?
+                nextCrystalIdentity(identitySerial_):0u);
+            identityDirty_=true;
+        }
         if(twin_) {
             cpuPosition_[slot]=a;
             cpuVelocity_[slot]=v;
@@ -262,9 +293,21 @@ public:
                                  env.acceleration.z,0},
                                 {env.groundHeight,env.restitution,
                                  env.tangentRetention,env.collideGround?1.0f:0.0f}};
+        if(identityEnabled_){
+            identityReady_=false;
+            if(!device_->canUpdateSharedBuffers()){
+                error_="SpectraFX crystal identity update requires a safe point";return false;
+            }
+        }
         if(!flushWrites()) {
             error_="SpectraFX GPU slot writes cannot be uploaded yet";
             return false;
+        }
+        if(identityEnabled_&&identityDirty_){
+            if(!uploadIdentity(identitySlots_,identityRows())){
+                error_="SpectraFX crystal identity upload failed: "+device_->lastError();return false;
+            }
+            identityDirty_=false;
         }
         if(!device_->beginCompute(shader_)) {
             error_="SpectraFX compute must run inside frame, outside render pass";
@@ -277,6 +320,7 @@ public:
         device_->setComputeUniforms(&params,sizeof(params));
         device_->dispatch(count_);
         device_->endCompute();
+        if(identityEnabled_)identityReady_=true;
         return true;
     }
 
@@ -296,6 +340,11 @@ public:
     // Device-owned output is usable by compatible shaders after compute ends.
     // No synchronous CPU readback is required for regular rendering.
     gfx::TextureHandle positionTexture() const {return output_;}
+    bool crystalIdentityAllocated() const {return identityEnabled_&&identityTexture_.valid();}
+    bool crystalIdentityReady() const {return crystalIdentityAllocated()&&identityReady_;}
+    gfx::TextureHandle crystalIdentityTexture() const {
+        return crystalIdentityReady()?identityTexture_:gfx::TextureHandle{};
+    }
     gfx::BufferHandle positionBuffer() const {return position_;}
     gfx::BufferHandle velocityBuffer() const {return velocity_;}
     // 16 bytes per particle, bounded to the RHI's 64-KiB async readback.
@@ -313,8 +362,9 @@ public:
         if(!ready()) return 0;
         const uint64_t cells=uint64_t(kTextureWidth)*
             ((uint64_t(count_)+kTextureWidth-1)/kTextureWidth);
-        if(twin_) return uint64_t(kTwinRing)*cells*sizeof(render::float4);
-        return uint64_t(2)*count_*sizeof(render::float4) +
+        const uint64_t ids=identityEnabled_?cells*sizeof(SpectraFxCrystalIdentityTexel):0;
+        if(twin_) return uint64_t(kTwinRing)*cells*sizeof(render::float4)+ids;
+        return ids+uint64_t(2)*count_*sizeof(render::float4) +
                uint64_t(feedbackEnabled_?count_:1)*sizeof(render::float4) +
                cells*sizeof(render::float4);
     }
@@ -335,6 +385,7 @@ public:
 
     void shutdown() {
         if(device_) {
+            if(identityTexture_.valid())device_->destroyTexture(identityTexture_);
             if(impacts_.valid()) device_->destroyBuffer(impacts_);
             if(twin_) {
                 for(auto& t:ring_) if(t.valid()) device_->destroyTexture(t);
@@ -346,6 +397,9 @@ public:
         device_=nullptr;
         shader_={};position_={};velocity_={};impacts_={};output_={};count_=0;
         ring_={};
+        identityTexture_={};identityEnabled_=identityReady_=identityDirty_=false;
+        identitySerial_=0;identitySlots_.clear();identityPacked_.clear();
+        backupPosition_.clear();backupVelocity_.clear();
         drawCount_=0;
         cpuPosition_.clear();cpuVelocity_.clear();upload_.clear();
         order_.clear();twinImpacts_.clear();
@@ -364,7 +418,21 @@ private:
                std::isfinite(seed.age) && std::isfinite(seed.lifetime) &&
                seed.age>=0 && seed.lifetime>=0 && seed.age<=seed.lifetime;
     }
+    int identityRows() const {return int((count_+kTextureWidth-1)/kTextureWidth);}
+    bool uploadIdentity(const std::vector<SpectraFxCrystalIdentityTexel>& texels,int rows){
+        gfx::TextureUploadDesc u{};
+        u.width=int(kTextureWidth);u.height=rows;
+        u.rowPitchBytes=int(kTextureWidth*sizeof(SpectraFxCrystalIdentityTexel));
+        u.data=texels.data();
+        // Ordered checked texture writes rather than CPU replaceRegion:
+        // same-frame camera repacks must not overwrite earlier GPU readers.
+        return rows>0&&device_->canUpdateSharedBuffers()&&device_->updateTextureRegion(identityTexture_,u);
+    }
     bool stepTwin(float dt,const SpectraFxGpuEnvironment& env) {
+        if(identityEnabled_){
+            if(!device_->canUpdateSharedBuffers())return false;
+            backupPosition_=cpuPosition_;backupVelocity_=cpuVelocity_;
+        }
         SpectraFxEvolutionParams p;
         p.dt=dt;p.damping=env.damping;p.acceleration=env.acceleration;
         p.collideGround=env.collideGround;p.groundHeight=env.groundHeight;
@@ -380,11 +448,22 @@ private:
                 twinImpacts_.push_back({i,{cpuPosition_[i].x,cpuPosition_[i].y,
                                            cpuPosition_[i].z}});
         }
-        return uploadTwin();
+        if(uploadTwin())return true;
+        if(identityEnabled_){
+            // Slot allocator advances age only after a successful step.
+            // Roll back the CPU twin's candidate state on failed upload.
+            cpuPosition_.swap(backupPosition_);cpuVelocity_.swap(backupVelocity_);
+            twinImpacts_.clear();
+        }
+        return false;
     }
     bool uploadTwin() {
         // Pack live particles (alpha > 0) first; dormant/expired slots are
         // not drawn at all, unlike the GPU full-range draw.
+        if(identityEnabled_){
+            identityReady_=false;
+            if(!device_->canUpdateSharedBuffers())return false;
+        }
         order_.clear();
         if(remaining_.size()!=count_) remaining_.assign(count_,0.0f);
         for(uint32_t i=0;i<count_;++i) {
@@ -407,23 +486,42 @@ private:
             });
         }
         drawCount_=uint32_t(order_.size());
-        if(drawCount_==0) return true;
+        if(drawCount_==0){
+            if(identityEnabled_)identityReady_=true;
+            return true;
+        }
         for(uint32_t k=0;k<drawCount_;++k) {
             const uint32_t i=order_[k];
             const auto& a=cpuPosition_[i];
             upload_[k]={a.x,a.y,a.z,remaining_[i]};
+            if(identityEnabled_)identityPacked_[k]=identitySlots_[i];
         }
-        ringIndex_=(ringIndex_+1)%kTwinRing;
-        output_=ring_[ringIndex_];
+        const size_t nextRing=(ringIndex_+1)%kTwinRing;
         const int rows=int((drawCount_+kTextureWidth-1)/kTextureWidth);
-        device_->updateTexture(output_,0,0,int(kTextureWidth),rows,upload_.data(),
-                               int(kTextureWidth*sizeof(render::float4)));
+        if(identityEnabled_){
+            gfx::TextureUploadDesc u{};
+            u.width=int(kTextureWidth);u.height=rows;
+            u.rowPitchBytes=int(kTextureWidth*sizeof(render::float4));u.data=upload_.data();
+            // The position and ID uploads follow the same order_ map.
+            // Never draw an incomplete pair if either checked upload fails.
+            if(!device_->updateTextureRegion(ring_[nextRing],u)||
+               !uploadIdentity(identityPacked_,rows)){
+                error_="SpectraFX crystal twin publication failed: "+device_->lastError();return false;
+            }
+            identityReady_=true;
+        }else device_->updateTexture(ring_[nextRing],0,0,int(kTextureWidth),rows,upload_.data(),
+                                    int(kTextureWidth*sizeof(render::float4)));
+        ringIndex_=nextRing;output_=ring_[ringIndex_];
         return true;
     }
     gfx::Device* device_=nullptr;
     gfx::ComputeHandle shader_;
     gfx::BufferHandle position_,velocity_,impacts_;
-    gfx::TextureHandle output_;
+    gfx::TextureHandle output_,identityTexture_;
+    bool identityEnabled_=false,identityReady_=false,identityDirty_=false;
+    uint32_t identitySerial_=0;
+    std::vector<SpectraFxCrystalIdentityTexel> identitySlots_,identityPacked_;
+    std::vector<render::float4> backupPosition_,backupVelocity_;
     std::array<gfx::TextureHandle,kTwinRing> ring_{};
     size_t ringIndex_=0;
     uint32_t count_=0;
