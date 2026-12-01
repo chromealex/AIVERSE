@@ -24,6 +24,7 @@
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c3b.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c4a.md",
     "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c4b.md",
+    "docs/agent-handoffs/terraweave-geometry-clipmap-stage6c5a.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/terraweave-geometry-clipmap.json",
@@ -41,6 +42,7 @@
     "engine/render/GeometryClipmapHeightRhi.h",
     "engine/render/GeometryClipmapMacroCombinedReliefShaders.h",
     "engine/render/GeometryClipmapMacroCompositeShaders.h",
+    "engine/render/GeometryClipmapMacroGrainDetailShaders.h",
     "engine/render/GeometryClipmapMacroGrainShaders.h",
     "engine/render/GeometryClipmapMacroReliefShaders.h",
     "engine/render/GeometryClipmapMacroReplay.h",
@@ -101,22 +103,22 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 6c4b: merged pinned MACRO 16B2 a09fd260; exact same-source explicit-height residual over selected displaced finest lattice authored. Actual original reference slice, bounded same-triangle ray, optional native/replay route. Mixed/detiled/composite residual and automatic proof publication pending.",
+      "note": "Stage 6c5a: exact portable split grain origin-cell/phase, stable hash in canonical grain and anchored composite shaders, grain-local pigment on complete actual Main/Candidate hits wired into terrain native/replay. Existing 6c4b displaced residual retained. Mixed/detiled/steep composite/residual and tighter camera-local raster/depth contract pending.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Immutable asset-time byte/metric proof, same R32F atlas optional original finest slice, actual D and affine gradD subtracted. One canonical array height anchor and combined root oracle; exact selected material/view/projection/fence/sample format. No new mesh, texture binding or draw-time upload.",
+      "note": "Terrain-only U6 4096 bytes with unchanged canonical 3584-byte prefix and 512-byte split chart tail; exact integer-cm binary32 width division, modulo-2^32 hash and bounded local lattice. Existing raw/chart PBR handoff uses canonical grain pigment once; same selected geometry/material/projection/fence. No new mesh, texture or binding.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "certifyTerrainDisplacementResidual and optional displacement preparation proof, paired reference atlas, U0/U6 residual route, CPU oracle. Standalone exact C++ headers compiled/executed; full repository build NOT RUN.",
+      "note": "splitTerrainMacroGrainAxis, packTerrainMacroGrainCharts and final geometryClipmapMacroDetailShaderSource authored and bound in actual pipeline preparation. Isolated exact split function compiled/executed; full repository build NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Both existing skills updated with residual proof/ownership, scope and fallback. Catalog check NOT RUN.",
+      "note": "Both existing skills updated with stable chart ABI, canonical pigment handoff and limitations. Catalog check NOT RUN.",
       "evidence": []
     },
     "mcp": {
@@ -146,12 +148,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "One optional original finest R32F slice <=264196 logical bytes per paired atlas under existing allocation and upload budgets. Strict monotone ray <=18 bisections; no draw-time upload. Actual GPU timing unmeasured.",
+      "note": "512 additional uniform bytes per terrain analytical view, within existing 4096-byte cap. At most 43 exact quotient doubling steps per axis at preparation; existing canonical grain/colour kernels, no per-pixel resource uploads. GPU timing NOT measured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "16 residual GLSL/MSL source variants checked. Full native shader compilation, GPU raster/visual and hardware acceptance NOT RUN.",
+      "note": "80 final GLSL/MSL source variants verified via exact composition anchors; actual native shader compilation, raster/visual and hardware acceptance NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -171,22 +173,22 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Independent JS checks: 16 shader source variants, 160 route/format/phase combinations, 120 distinct keys, 400000 equation comparisons over 100000 rays. Exact standalone C++20 oracle 100000 rays and 10000 no-double cases PASS. Repository recording/asset/atlas fixtures extended; CTest/hardware NOT RUN.",
+      "note": "Independent exact BigInt 200000 splits +56 edges and 100000 float32 rebase comparisons PASS; max origin phase error 2.980205e-8 cells in fixture. Exact isolated C++20 function 200000 cases vs signed 128-bit reference PASS; invalid guards checked. 80 final shader-source permutations (32 pigment colour routes) PASS. Repository regression authored, CTest/native GPU NOT RUN.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6c4b handoff documents pinned two-parent merge 8de50f57, exact implementation and evidence. Main and source branches unchanged.",
+      "note": "Stage 6c5a handoff recorded on isolated joint branch; prior merge retained, main and other agent source branch unchanged.",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "Exact source proof, paired height storage, residual math and phase provenance, single-chart/finest/positive-ray limitations documented.",
+      "note": "Exact split chart math and ABI, source adapter, raw/chart pigment provenance, modulo hash period, local raster/depth limitations documented.",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Not ready: mixed/detiled/composite residual and nonmonotone/VT continuity, automatic terrain asset proof/import, receiver parity, native/visual/performance gates pending.",
+      "note": "Not ready: camera-local precision, mixed/detiled/steep residual/composite, nonmonotone/VT continuity, importer/host/receiver parity and native visual/performance gates pending.",
       "evidence": []
     }
   },
