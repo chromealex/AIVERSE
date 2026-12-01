@@ -179,6 +179,15 @@ static void testAutomaticMixedRoster(bool vulkan){
     auto lod=d;lod.lodLevel=1;AIVERSE_TEST_CHECK(!wrongLod.appendDraw(lod));
     LumaMixedCasterRoster wrongOrder(dev,{},42,8,1,false,8,&owner);
     rigid.order={};AIVERSE_TEST_CHECK(!wrongOrder.appendDraw(d));rigid.order={0};
+    LumaMixedCasterRoster externalBudget(dev,{},42,8,1,false,2,&owner);
+    AIVERSE_TEST_CHECK(externalBudget.remainingTriangles()==2);
+    AIVERSE_TEST_CHECK(externalBudget.inspectRigidOwnerModel(rigid));
+    AIVERSE_TEST_CHECK(externalBudget.appendCpuOwner({extra,{},true})&&externalBudget.remainingTriangles()==1);
+    AIVERSE_TEST_CHECK(!externalBudget.rejectOwner()&&externalBudget.failed()&&
+                       externalBudget.remainingTriangles()==0&&!externalBudget.seal(true));
+    LumaMixedCasterRoster externalOrder(dev,{},42,8,1,false,8,&owner);
+    rigid.order={};AIVERSE_TEST_CHECK(!externalOrder.inspectRigidOwnerModel(rigid));rigid.order={0};
+    AIVERSE_TEST_CHECK(!externalOrder.seal(true));
     LumaMixedCasterRoster wrongOrigin(dev,{},42,8,1,false,8,&owner);
     AIVERSE_TEST_CHECK(!wrongOrigin.appendCpuOwner({extra,{1,0,0},true}));
     LumaMixedCasterRoster refusedCapture(dev,{},42,8,1,false,8,&owner);

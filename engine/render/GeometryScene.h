@@ -18,6 +18,7 @@ namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactB
     struct PortableLodHistory;
     struct RenderCandidate; enum class RenderPass : uint8_t; }
 class Renderer3D;
+class LumaMixedCasterRoster;
 // Static presentation geometry, never collision or simulation objects. HLOD proxies merge
 // compatible materials and use bounded-error cluster simplification. Sources stay available.
 class GeometryScene {
@@ -184,6 +185,12 @@ public:
     // draw() for that reason. Caller certifies all other scene owners.
     bool drawWithLumaRigidCasters(Renderer3D& renderer,
         std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit);
+    // Opt-in disjoint scene owner: capture the actual retained/portable
+    // draws and the complete GPU caster frontier of accepted GPU draws.
+    // Always calls draw() once; false invalidates the roster, not the draw.
+    // The host keeps this scene and all sources alive through publication.
+    bool drawWithLumaMixedCasters(Renderer3D& renderer,LumaMixedCasterRoster& roster,
+                                  GeometryClipmapRenderOriginCm origin);
     // Exact rigid sources with a moving parent (planet body/view frame).
     // No HLOD, STRATA, static world-cache or surface proxy substitution.
     void drawExactPlaced(Renderer3D& renderer,const mat4& parent);
@@ -517,6 +524,8 @@ private:
     bool strataRenderPreviewEnabled_=false;
     bool strataPortableRenderingEnabled_=false;
     bool retainLumaCasterGeometry_=false;
+    struct LumaMixedCapture;
+    LumaMixedCapture* lumaMixedCapture_=nullptr; // synchronous, never a scene owner
     std::vector<GeometryClipmapLumaSceneCaster>* lumaCasterCapture_=nullptr;
     size_t lumaCasterLimit_=0;
     bool lumaCasterComplete_=false;

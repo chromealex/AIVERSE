@@ -7,6 +7,7 @@
 #include "LumaCasterDrawRoute.h"
 #include "RtDeformCasterSource.h"
 #include <utility>
+#include <algorithm>
 #include <iterator>
 #include <vector>
 
@@ -34,6 +35,45 @@ public:
     bool sealed()const noexcept{return sealed_&&!failed_;}
     const gfx::Device& device()const noexcept{return *dev_;}
     size_t limit()const noexcept{return limit_;}
+    size_t remainingTriangles()const noexcept{return failed_?0:limit_-stats_.triangles;}
+    // A named scene owner is a disjoint explicit route, never nested in
+    // the generic ModelDraw tap. Refuse a duplicate owner even if it would
+    // otherwise mint fresh GPU selection buffers for the same geometry.
+    bool ownerAppendReady(const Renderer3D& renderer,GeometryClipmapRenderOriginCm origin)const noexcept{
+        return !sealed_&&!capturing_&&current(stamp_.scene,stamp_.revision)&&
+               policyMatches(renderer)&&sameOrigin(origin);
+    }
+    bool rejectOwner()noexcept{return sealed_?false:refuse();}
+    bool beginDisjointOwner(const void* owner,const Renderer3D& renderer,GeometryClipmapRenderOriginCm origin){
+        if(!owner||!ownerAppendReady(renderer,origin)||owners_.size()>=64||
+           std::find(owners_.begin(),owners_.end(),owner)!=owners_.end())return rejectOwner();
+        try{owners_.push_back(owner);return true;}
+        catch(const std::exception&){return refuse();}
+    }
+    // Specialized scene owners use exact prepared aliases or complete GPU
+    // selections rather than appendDraw(). Charge their CPU inspection to
+    // the same bounded roster and verify the actual raster node ordering.
+    bool inspectRigidOwnerModel(const Model& m){
+        if(sealed_||capturing_||!current(stamp_.scene,stamp_.revision))return rejectOwner();
+        try{
+            if(m.nodes.size()>65536||m.meshes.size()>65536||m.order.size()>m.nodes.size()||
+               !inspection_.add(1)||!inspection_.add(m.nodes.size())||
+               !inspection_.add(m.meshes.size())||!inspection_.add(m.order.size()))return refuse();
+            for(const auto& mesh:m.meshes)if(!inspection_.add(mesh.primitives.size()))return refuse();
+            std::vector<uint8_t> seen(m.nodes.size(),0);
+            for(int n:m.order){
+                if(n<0||size_t(n)>=seen.size()||seen[size_t(n)])return refuse();
+                seen[size_t(n)]=1;
+            }
+            for(size_t n=0;n<m.nodes.size();++n){
+                const auto mesh=m.nodes[n].mesh;
+                if(mesh<0)continue;
+                if(!seen[n]||size_t(mesh)>=m.meshes.size()||
+                   !inspection_.add(m.meshes[size_t(mesh)].primitives.size()))return refuse();
+            }
+            stats_.inspectionWork=inspection_.used();return true;
+        }catch(const std::exception&){return refuse();}
+    }
     const LumaMixedCasterRosterStats& stats()const noexcept{return stats_;}
     uint64_t sceneToken()const noexcept{return stamp_.scene;}
     uint64_t revision()const noexcept{return stamp_.revision;}
@@ -243,6 +283,7 @@ private:
     bool failed_=false,sealed_=false,capturing_=false;
     LumaMixedCasterRosterStats stats_{};
     LumaCasterInspectionBudget inspection_{};
+    std::vector<const void*> owners_; // borrowed identity only, never dereferenced
     std::vector<GeometryClipmapLumaSceneCaster> cpu_;
     std::vector<GiGpuVertexCasterRange> overrides_;
     std::vector<GiGpuClusterCasterBatch> clusters_;

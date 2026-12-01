@@ -93,6 +93,20 @@ int main(int argc,char** argv){
     camera.zNear=.1f;camera.zFar=100;
     renderer.beginScene(camera,128,128);renderer.trackModelSubmissions(&rigid,&skin);
     LumaMixedCasterRoster roster(dev,{},42,7,renderer.visibilityMask(),renderer.modelLodEnabled(),2,&owner);
+    // A specialized scene owner cannot claim the same geometry twice, or
+    // claim a different presentation origin. A nested generic tap cannot
+    // authorize a separate owner either.
+    int ownerIdentity=0;
+    LumaMixedCasterRoster duplicateOwner(dev,{},42,7,renderer.visibilityMask(),renderer.modelLodEnabled(),4,&owner);
+    AIVERSE_TEST_CHECK(duplicateOwner.beginDisjointOwner(&ownerIdentity,renderer,{}));
+    AIVERSE_TEST_CHECK(!duplicateOwner.beginDisjointOwner(&ownerIdentity,renderer,{})&&
+                       !duplicateOwner.seal(true));
+    LumaMixedCasterRoster nestedOwner(dev,{},42,7,renderer.visibilityMask(),renderer.modelLodEnabled(),4,&owner);
+    AIVERSE_TEST_CHECK(!nestedOwner.captureModelDraws(renderer,[&]{
+        AIVERSE_TEST_CHECK(!nestedOwner.beginDisjointOwner(&ownerIdentity,renderer,{}));
+    })&&!nestedOwner.seal(true));
+    LumaMixedCasterRoster wrongOwnerOrigin(dev,{},42,7,renderer.visibilityMask(),renderer.modelLodEnabled(),4,&owner);
+    AIVERSE_TEST_CHECK(!wrongOwnerOrigin.beginDisjointOwner(&ownerIdentity,renderer,{1,0,0}));
     size_t tapped=0,submitted=0;
     auto previous=renderer.exchangeModelPacketTap([&](const ModelDraw&){++tapped;});
     AIVERSE_TEST_CHECK(roster.captureModelDraws(renderer,[&]{
