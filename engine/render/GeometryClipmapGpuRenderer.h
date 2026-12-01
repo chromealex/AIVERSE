@@ -364,7 +364,7 @@ public:
             if(!materialTextures)return false;
         }
         const bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
-            grainReady_[grainKey(false,virtualColor,far,macro::TileModelPass::None)];
+            grainRouteReady(false,virtualColor,far);
         const auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
             (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None)]:
                 (virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant])):
@@ -547,8 +547,8 @@ public:
             if(!materialTextures)return false;
         }
         const bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
-            grainReady_[grainKey(false,virtualColor,far,macro::TileModelPass::None)]&&
-            (!transition||grainReady_[grainKey(true,virtualColor,far,macro::TileModelPass::None)]);
+            grainRouteReady(false,virtualColor,far)&&
+            (!transition||grainRouteReady(true,virtualColor,far));
         const auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
             (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None)]:
                 (virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant])):
@@ -681,7 +681,7 @@ public:
             const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
             const std::array<float,16>& vp,float3 towardCamera,bool orthographic,
             bool transition=false) {
-        if(!device_||!usable(*device_)||!owns(view)||view->displacement||
+        if(!device_||!usable(*device_)||!device_->canUpdateSharedBuffers()||!owns(view)||view->displacement||
            colourFormat_!=gfx::PixelFormat::RGBA16F||
            !terrainControlPbrMatches(material,origin,view->observerId)||
            !material->macroAppearance||!material->assets||!material->assets->macroPalette||
@@ -739,8 +739,9 @@ public:
             const auto phase=nativeCentre?Phase::NativeCentre:tile.owner[3]==0.f?Phase::Candidate:Phase::Base;
             const auto mainKey=grainKey(draw.transition,draw.virtualColor,draw.far,Phase::None);
             const auto phaseKey=grainKey(draw.transition,draw.virtualColor,draw.far,phase);
-            if(!grainMatches(d,view,material,draw.uniforms.vp,grain)||!draw.appearance||
-               !grainReady_[mainKey]||draw.pipeline!=grainPipelines_[mainKey]||!grainReady_[phaseKey])return false;
+            if(!grainMatches(d,view,material,draw.uniforms.viewProjection,grain)||!draw.appearance||
+               !grainRouteReady(draw.transition,draw.virtualColor,draw.far)||
+               draw.pipeline!=grainPipelines_[mainKey]||!grainReady_[phaseKey])return false;
             replay=grainPipelines_[phaseKey];
         }else {
             if(!replayReady_[key]||draw.pipeline!=(draw.virtualColor?virtualPipelines_[i]:pbrPipelines_[i]))
@@ -995,6 +996,12 @@ private:
     static size_t grainKey(bool transition,bool vt,bool far,macro::TileModelPass phase) {
         return (transition?1u:0u)+(far?2u:0u)+(vt?4u:0u)+8u*size_t(phase);
     }
+    bool grainRouteReady(bool seam,bool vt,bool far)const {
+        using Phase=macro::TileModelPass;
+        for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate})
+            if(!grainReady_[grainKey(seam,vt,far,phase)])return false;
+        return true;
+    }
     bool grainMatches(gfx::Device& d,const GeometryClipmapGpuLease& view,
             const TerrainControlPbrLease& material,const std::array<float,16>& vp,
             const GeometryClipmapMacroGrainLease& grain)const {
@@ -1015,7 +1022,8 @@ private:
         if(!grainAttempted_[i]){
             grainAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
             auto& src=grainSources_[i];
-            src=shaders::geometryClipmapMacroGrainShaderSource(transition,vt,far,phase);
+            try {src=shaders::geometryClipmapMacroGrainShaderSource(transition,vt,far,phase);}
+            catch(const std::logic_error&){return false;}
             gfx::ShaderDesc sd{};
             sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
             sd.textureSlots=slots;sd.uniformSlots=main?7:8;sd.linearTarget=true;
