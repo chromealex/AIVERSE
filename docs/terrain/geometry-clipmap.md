@@ -1620,3 +1620,21 @@ alias for capture (no hash-only shared-alias reuse) and keeps compacted STRATA
 available. Budget or missing source invalidates the capture, not the normal
 draw. GPU-only selection, partial sources, and arbitrary dynamic draws remain
 outside this route. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7j1.md.
+
+## Stage 6c7j2 — dynamic rigid ModelDraw / ECS caster capture
+
+Use LumaModelDrawCasterSource.h captureLumaRigidModelDraws to wrap the actual
+submission of additional rigid model owners before the masked terrain
+publication. It chains/restores the existing Renderer3D ModelPacketTap and
+copies current posed rigid node and instance transforms, live material
+selection, material/node filters and view-layer admission synchronously.
+EcsLumaModelRender.h exposes drawEcsStaticModelsWithLumaCasters using the
+existing universal hierarchy-derived ECS ModelDraw path. Retain the source
+CPU geometry before upload. The host must not duplicate owners already in
+WorldScene/terrain/GeometryScene rosters, and must certify the combined
+caster domain. Collection refusal leaves the output unchanged, but ordinary
+submission already happened exactly once. Auto LOD with a live chain,
+GPU-selected indices, vertex overrides, skin/morph, nonordinary coverage
+and unsupported material techniques still refuse. No new ECS component or
+GPU mesh; GPU-driven selection remains a separate publication problem.
+See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7j2.md.

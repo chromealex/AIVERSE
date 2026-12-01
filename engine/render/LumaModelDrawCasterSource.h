@@ -1,0 +1,92 @@
+// Explicit synchronous renderer ModelDraw caster source. Works with
+// any ECS or presentation owner submitting ordinary retained rigid models.
+// No ECS mutation, second scene traversal, independent LOD or GPU mesh.
+#pragma once
+#include "engine/render/LumaRigidModelCasterSource.h"
+#include "engine/render/Renderer3D.h"
+
+namespace aiverse::render {
+inline bool appendLumaRigidDrawCasters(const ModelDraw& d,bool modelLodEnabled,
+        uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit) {
+    if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit)return false;
+    const auto* model=d.model;
+    // The existing Renderer3D does not register these draws as casters.
+    if(!model||!model->vb.valid()||model->nodes.empty()||
+       !(d.layers&visibilityMask)||(d.flags&kDrawNoCastShadow)||
+       (d.flags&kDrawTransparent))return true;
+    if(d.nodeMask&&(d.nodeMask->size()!=model->nodes.size()||d.persistentId||
+       d.staticCache||(d.flags&kDrawStatic)))return true; // renderer rejects
+    // Do not guess coverage for cutaway/fade, procedural vertex changes,
+    // baked/skinned/morph geometry, material techniques, variants, custom
+    // GPU indices or active independent LOD/cluster selection.
+    constexpr uint32_t admittedFlags=kDrawStatic|kDrawUnlit|kDrawNoReceiveShadow|kDrawKeepShadow;
+    if((d.flags&~admittedFlags)||!std::isfinite(d.tint.w)||d.tint.w<.99f||
+       d.dissolve!=0.f||d.staticCache||d.useVertexParameters||
+       d.vertexOverride.valid()||d.vertexOverrideCount||d.baked||
+       d.variant>=0||!model->materialTechniques.bySource.empty()||model->bspVisibility||
+       d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
+       (model->geometry&&(d.geometry.clusters||d.geometry.shadowClusters))||
+       (d.nodeWorld&&d.nodeWorld->size()!=model->nodes.size())||
+       (d.materials&&d.materials->size()<model->materials.size())||
+       model->vertices.empty()||model->indices.empty())return false;
+    if(modelLodEnabled)
+        for(size_t n=0;n<model->nodes.size();++n){
+            if(d.nodeMask&&!(*d.nodeMask)[n])continue;
+            const int mesh=model->nodes[n].mesh;
+            if(mesh<0)continue;
+            if(size_t(mesh)>=model->meshes.size()||!model->meshes[size_t(mesh)].lods.empty())
+                return false;
+        }
+    LumaRigidCasterDrawInputs inputs;
+    inputs.nodeWorld=d.nodeWorld?std::span<const mat4>(*d.nodeWorld):std::span<const mat4>(model->bindWorld);
+    inputs.materials=d.materials?std::span<const Material>(*d.materials):std::span<const Material>(model->materials);
+    inputs.nodeMask=d.nodeMask;
+    inputs.materialMask=d.materialMask;
+    // Same live override condition as Renderer3D::drawModel.
+    inputs.nodeMaterial=d.materials?d.nodeMaterial:nullptr;
+    inputs.primitiveMaterialFilter=d.primitiveMaterialFilter;
+    return appendLumaRigidIndexedCasters(*model,d.world,model->vertices,
+        [&](size_t,size_t,const Primitive& p)->std::span<const uint32_t>{
+            if(size_t(p.firstIndex)>model->indices.size()||
+               size_t(p.indexCount)>model->indices.size()-p.firstIndex)return {};
+            return std::span<const uint32_t>(model->indices).subspan(p.firstIndex,p.indexCount);
+        },out,limit,{},&inputs);
+}
+
+// Wrap ONLY the owner(s) not already represented by WorldScene, terrain,
+// GeometryScene or another host roster. Invoke submit exactly once. Other
+// existing packet taps remain chained and are restored even on exceptions.
+// The caller certifies all relevant owners, freezes scene configuration
+// through the masked publication/render barrier, and never retries submit
+// merely because the caster capture refused. No borrowed draw pointer is
+// kept after the synchronous callback.
+template<class Submit>
+bool captureLumaRigidModelDraws(Renderer3D& renderer,Submit&& submit,
+        std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit) {
+    if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit){
+        std::forward<Submit>(submit)();return false;
+    }
+    std::vector<GeometryClipmapLumaSceneCaster> staged;
+    bool complete=true;
+    Renderer3D::ModelPacketTap previous;
+    previous=renderer.exchangeModelPacketTap([&](const ModelDraw& d){
+        if(previous)previous(d);
+        if(!complete)return;
+        try{
+            complete=appendLumaRigidDrawCasters(d,renderer.modelLodEnabled(),
+                                renderer.visibilityMask(),staged,limit-out.size());
+        }catch(const std::exception&){complete=false;}
+    });
+    {
+        struct Restore {
+            Renderer3D& renderer;
+            Renderer3D::ModelPacketTap& previous;
+            ~Restore(){renderer.exchangeModelPacketTap(std::move(previous));}
+        } restore{renderer,previous};
+        std::forward<Submit>(submit)();
+    }
+    if(!complete)return false;
+    out.insert(out.end(),staged.begin(),staged.end());
+    return true;
+}
+} // namespace aiverse::render

@@ -9,6 +9,16 @@
 #include <span>
 
 namespace aiverse::render {
+// Borrowed exact rigid draw selections. No pose/deformation is inferred.
+// Null preserves the stricter static base-model/STRATA contract.
+struct LumaRigidCasterDrawInputs {
+    std::span<const mat4> nodeWorld;
+    std::span<const Material> materials;
+    const std::vector<uint8_t>* nodeMask=nullptr;
+    const std::vector<uint8_t>* materialMask=nullptr;
+    const std::vector<int>* nodeMaterial=nullptr;
+    int primitiveMaterialFilter=-1;
+};
 // Resolve the actual submitted index stream without changing its selection.
 // The ordinary model and portable STRATA alias both use this exact material,
 // transform, budget and atomic append contract.
@@ -16,11 +26,16 @@ template<class ResolveIndices>
 inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
         std::span<const ModelVertex> vertices,ResolveIndices&& resolve,
         std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
-        std::optional<GeometryClipmapTileKey> fallbackTile={}) {
+        std::optional<GeometryClipmapTileKey> fallbackTile={},
+        const LumaRigidCasterDrawInputs* draw=nullptr) {
     if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit||
        model.bindWorld.size()!=model.nodes.size()||vertices.empty()||
-       !model.skins.empty()||!model.clips.empty()||
+       !model.skins.empty()||(!draw&&!model.clips.empty())||
        !model.vb.valid()||!model.ib.valid())return false;
+    const auto transforms=draw?draw->nodeWorld:std::span<const mat4>(model.bindWorld);
+    const auto materials=draw?draw->materials:std::span<const Material>(model.materials);
+    if(transforms.size()!=model.nodes.size()||materials.size()<model.materials.size()||
+       (draw&&draw->nodeMask&&draw->nodeMask->size()!=model.nodes.size()))return false;
     // Do not guess missing cutout/graph/analytical fragment coverage or
     // expand alternate LOD meshes. Stage in a local vector so a bad last
     // primitive cannot publish an apparently complete prefix.
@@ -31,16 +46,25 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
     };
     for(size_t n=0;n<model.nodes.size();++n){
         const auto& node=model.nodes[n];
-        if(node.runtimeMutable||node.skin>=0)return false;
+        if(draw&&draw->nodeMask&&!(*draw->nodeMask)[n])continue;
+        if((!draw&&node.runtimeMutable)||node.skin>=0)return false;
         if(node.mesh<0)continue;
         if(size_t(node.mesh)>=model.meshes.size())return false;
         const auto& mesh=model.meshes[size_t(node.mesh)];
         if(mesh.deformable)return false;
-        const auto transform=world*model.bindWorld[n];
+        const auto transform=world*transforms[n];
         for(size_t p=0;p<mesh.primitives.size();++p){
             const auto& prim=mesh.primitives[p];
+            if(draw&&draw->primitiveMaterialFilter>=0&&prim.material!=draw->primitiveMaterialFilter)continue;
+            if(draw&&draw->materialMask&&(prim.material<0||
+               size_t(prim.material)>=draw->materialMask->size()||
+               !(*draw->materialMask)[size_t(prim.material)]))continue;
             if(prim.material<0||size_t(prim.material)>=model.materials.size())return false;
-            const auto& mat=model.materials[size_t(prim.material)];
+            int material=prim.material;
+            if(draw&&draw->nodeMaterial&&n<draw->nodeMaterial->size()&&
+               (*draw->nodeMaterial)[n]>=0)material=(*draw->nodeMaterial)[n];
+            if(size_t(material)>=materials.size())return false;
+            const auto& mat=materials[size_t(material)];
             if(!mat.castShadow)continue;
             if(prim.morphTargets||!prim.jointPalette.empty()||mat.alpha!=AlphaMode::Opaque||
                mat.transparent||mat.shaderGraph||macro::analyticSurfaceEnabled(mat.macro)||

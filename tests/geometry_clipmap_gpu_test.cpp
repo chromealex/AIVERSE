@@ -3,6 +3,7 @@
 #include "engine/render/GeometryClipmapImportedView.h"
 #include "engine/render/GeometryClipmapTemporalHistory.h"
 #include "engine/render/LumaRigidModelCasterSource.h"
+#include "engine/render/LumaModelDrawCasterSource.h"
 #include "engine/render/GeometryClipmapLumaOccluders.h"
 #include "engine/render/CheckedSurfaceReceiverFrame.h"
 #include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
@@ -24,6 +25,60 @@ using namespace aiverse::gfx;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 
+void rigidDrawCasterSource(){
+    aiverse::render::Model model;
+    model.vb.id=1;model.ib.id=2;
+    model.vertices.resize(3);model.vertices[0].pos={0,0,0};
+    model.vertices[1].pos={0,0,1};model.vertices[2].pos={1,0,0};
+    model.indices={0,1,2};
+    model.materials.resize(1);model.nodes.resize(1);model.nodes[0].mesh=0;
+    model.nodes[0].runtimeMutable=true;
+    model.bindWorld.push_back(aiverse::render::mat4::identity());
+    model.meshes.resize(1);aiverse::render::Primitive prim;prim.material=0;prim.indexCount=3;
+    model.meshes[0].primitives.push_back(prim);
+    aiverse::render::ModelDraw draw;
+    draw.model=&model;draw.world=aiverse::render::mat4::translate({10,20,30});
+    std::vector<aiverse::render::mat4> nodes{aiverse::render::mat4::translate({1,2,3})};
+    draw.nodeWorld=&nodes;
+    std::vector<GeometryClipmapLumaSceneCaster> out;
+    require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==1&&
+            out.back().triangle.a.x==11.f&&out.back().triangle.a.y==22.f&&out.back().triangle.a.z==33.f,
+            "moving rigid draw uses current node and instance matrices");
+    nodes[0]=aiverse::render::mat4::translate({4,5,6});
+    require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2&&
+            out.back().triangle.a.x==14.f&&out[0].triangle.a.x==11.f,
+            "previous captured geometry remains immutable");
+    std::vector<aiverse::render::Material> materials=model.materials;
+    materials.push_back(materials.front());materials[1].castShadow=false;
+    std::vector<int> nodeMaterial{1};draw.materials=&materials;draw.nodeMaterial=&nodeMaterial;
+    require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
+            "live per-node material overrides shadow ownership");
+    materials[1].castShadow=true;
+    std::vector<uint8_t> nodeMask{0};draw.nodeMask=&nodeMask;
+    require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
+            "actual node mask excludes hidden nodes");
+    nodeMask[0]=1;draw.primitiveMaterialFilter=1;
+    require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
+            "primitive material filter matches Renderer3D");
+    draw.primitiveMaterialFilter=-1;draw.flags=aiverse::render::kDrawNoCastShadow;
+    require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
+            "noncasting ECS draw ignored");
+    draw.flags=0;draw.layers=2;
+    require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
+            "view layer exclusion preserved");
+    draw.layers=1;draw.vertexOverride.id=12;
+    require(!appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
+            "GPU vertex override never substituted with retained base vertices");
+    draw.vertexOverride={};draw.dissolve=.5f;
+    require(!appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
+            "unrepresented dissolve caster refused");
+    draw.dissolve=0;draw.nodeMask=nullptr;
+    model.meshes[0].lods.emplace_back();
+    require(!appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
+            "automatic LOD requires selected range publication");
+    require(appendLumaRigidDrawCasters(draw,false,1,out,4)&&out.size()==3,
+            "base draw with disabled ordinary LOD remains eligible");
+}
 void rigidModelCasterSource(){
     // Retained source vertices with fake valid buffer identities. This
     // exercises the CPU source contract, not GPU rendering.
@@ -2289,6 +2344,7 @@ void testTerrainMacroOwner(){
 
 int main(){
     rigidModelCasterSource();
+    rigidDrawCasterSource();
     try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
