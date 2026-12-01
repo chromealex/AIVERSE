@@ -1267,3 +1267,37 @@ on real grain hit. Existing resource/budget/ownership contracts.
 Displaced-base residual relief, general slopes, nonmonotone and VT
 contrast continuity remain pending. See stage 6c4a handoff. Native
 compile/CTest/Metal/Vulkan acceptance NOT RUN.
+
+## Stage 6c4b — exact residual over existing displacement
+
+Pinned MACRO 16B2 a09fd260 merged into the isolated integration branch
+(8de50f57), preserving both parents. Asset-time same-source proof
+certifyTerrainDisplacementResidual compares explicit NormalHeight
+logical dimensions, amplitude and each canonical baked height to
+the actual displacement level-zero red bytes. Retain the immutable
+exact proof, strength and seam settings on the displacement snapshot;
+uncertified callers remain ordinary. Optional finest original R32F
+height slice in the existing paired atlas (plan.count), same owner,
+upload budget and fence. Max 264196 extra logical bytes per paired
+atlas, no new texture handle or binding, no new mesh. Allocation or
+optional reference failure preserves ordinary displaced geometry if
+backend healthy.
+
+Unchanged vertices/clip coordinates; original relative Y and regular
+grid varyings yield actual D and affine gradD. Trace only the residual
+fade*(strength*H-D) over the existing displaced triangle, not a second
+full displacement. Canonical periodic height anchor, positive
+monotone bracket, 18 bisections, farther endpoint. Single effective
+certified explicit-height slot, no detile, actual UV rotation/scale,
+finest regular fully pinned same-word cell; original/displaced normals
+y>0.6, front/precision/slope/triangle clearance guards. Ordinary coarse
+rings and unsupported or negative/unresolved rays. U6 pigment.z=2,
+pigment.w=strength, shape.w=seam width; U0 mask.w=exact original slice.
+Separate residual native/replay pipeline identity and exact retained
+proof; base keeps displaced depth. No draw-time transfer. Demand
+includes actual displacement bounds. Independent shader source
+(16 variants), residual equation (400000), C++ isolated (100000 rays
+and 10000 no-double cases) PASS; repository/native GPU NOT RUN.
+Host importer/proof publication, mixed/detiled and composite residual,
+nonmonotone search, receiver parity and real GPU QA pending.
+See stage 6c4b handoff.
