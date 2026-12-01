@@ -189,6 +189,8 @@ def main():
     if args.backend == "metal":
         if run.compile("scene_native_build", ["aiverse_macro_renderer_metal"]):
             run.tests("scene_native_ctest", ("macro_renderer_metal",), jobs=1)
+        if run.compile("multiview_native_build", ["aiverse_macro_renderer_multiview_metal"]):
+            run.tests("multiview_native_ctest", ("macro_renderer_multiview_metal",), jobs=1)
     if args.studio:
         if run.compile("studio_native_build", ["aiverse_studio", *filter(None, STUDIO.values())]):
             run.tests("studio_ctest", tuple(STUDIO))

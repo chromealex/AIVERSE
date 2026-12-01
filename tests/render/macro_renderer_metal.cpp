@@ -8,6 +8,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/CameraPng.h"
+#include "MacroRendererTestScene.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -73,60 +74,7 @@ private:
     gfx::TextureHandle sceneColor_{},sceneDepth_{};
 };
 
-void addQuad(Model& model,MeshDef& mesh,float left,float right,float bottom,float top,
-             float z,int material){
-    const uint32_t first=uint32_t(model.vertices.size());
-    const std::array<float3,4> positions{{{left,bottom,z},{right,bottom,z},
-                                          {left,top,z},{right,top,z}}};
-    const std::array<float2,4> uvs{{{0,0},{1,0},{0,1},{1,1}}};
-    for(size_t i=0;i<positions.size();++i){
-        ModelVertex v{};v.pos=positions[i];v.nrm={0,0,1};v.uv=uvs[i];
-        v.tangent={1,0,0,1};model.vertices.push_back(v);
-    }
-    Primitive p;
-    p.material=material;p.firstVertex=first;p.vertexCount=4;
-    p.firstIndex=uint32_t(model.indices.size());p.indexCount=6;
-    p.boundsMin={left,bottom,z};p.boundsMax={right,top,z};
-    model.indices.insert(model.indices.end(),{first,first+1,first+2,first+1,first+3,first+2});
-    mesh.primitives.push_back(std::move(p));
-}
-
-std::unique_ptr<Model> makeScene(){
-    auto model=std::make_unique<Model>();
-    model->path="macro-renderer-metric-chart";
-    model->batching.autoLod=false;
-    Image normal;normal.name="macro-flat-normal";normal.width=normal.height=4;
-    for(int i=0;i<16;++i)normal.rgba.insert(normal.rgba.end(),{128,128,255,255});
-    model->images.push_back(std::move(normal));
-    model->materials.resize(2);
-    auto& p=model->materials[0];
-    p.name="metric granular PBR";p.shading=ShadingModel::Pbr;
-    p.baseColor={.55f,.29f,.10f,1};p.roughness=.85f;
-    p.normalTex=0;p.castShadow=false;p.receiveShadow=false;p.doubleSided=true;
-    p.macro.mode=macro::MaterialMode::Granular;p.macro.maxDetail=3;
-    p.macro.tileMetresU=p.macro.tileMetresV=.04f;
-    p.macro.maxDisplacementMetres=.00035f;
-    p.macro.grain.seed=0x5a17u;p.macro.grain.cellMetres=.001f;
-    p.macro.grain.minDiameter=.00065f;p.macro.grain.maxDiameter=.00095f;
-    p.macro.grain.maxHeight=.00035f;p.macro.grain.minAspect=.85f;
-    p.macro.appearance.strength=.8f;p.macro.appearance.chroma=.45f;
-    p.macro.appearance.firstScaleMetres=.002f;p.macro.appearance.minScaleMetres=.0000001f;
-    require(macro::validMaterialProfile(p.macro),"metric granular profile");
-    auto& blocker=model->materials[1];
-    blocker.name="ordinary opaque blocker";blocker.shading=ShadingModel::Unlit;
-    blocker.baseColor={.01f,.025f,.8f,1};blocker.doubleSided=true;
-    blocker.castShadow=false;blocker.receiveShadow=false;
-    MeshDef mesh;mesh.name="metric chart with independent opaque blocker";
-    addQuad(*model,mesh,-.02f,.02f,-.02f,.02f,0,0);
-    // In the near 96x96 view, this crosses the selected centre tile.
-    // It is 2mm in front, beyond the authored 0.35mm relief envelope.
-    addQuad(*model,mesh,-.0015f,-.0005f,-.004f,.004f,.002f,1);
-    mesh.boundsMin={-.02f,-.02f,0};mesh.boundsMax={.02f,.02f,.002f};
-    model->meshes.push_back(std::move(mesh));
-    Node node;node.name="metric scene";node.mesh=0;
-    model->nodes.push_back(std::move(node));model->finalize();
-    return model;
-}
+using macro_fixture::makeScene;
 
 struct Case {
     const char* name;

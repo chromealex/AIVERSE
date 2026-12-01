@@ -488,6 +488,19 @@ native depth, blocker and all outside pixels. Save real output PNGs.
 Known owner bytes are not VRAM or GPU timings. Native execution and
 human visual review pending; no STRATA/ICB/GI/Vulkan coverage claimed.
 
+### Stage 18B2a — multi-view and native scoped timing
+
+Use macro_renderer_multiview_metal: one real renderer, three stable
+PRISMA view IDs, 192x192, fixed render order, three matched moving
+zoom phases (off / analytic / local), 24 warmup and 60 measured frames
+each. No image readback or CPU fallback in measured submissions.
+Use tagged completed per-view GPU queries; require >=54 valid of 60
+per phase/view and actual governor consumption. Verify all requesting
+views encode work, <=2 jobs per shared submission and <=1 per view
+after roster discovery. Inspect timings, grant gaps, tiers, scratch
+reuse and known owner bytes (not VRAM). No absolute performance gate
+or native PASS claimed until the actual run.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for

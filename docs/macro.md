@@ -1494,6 +1494,36 @@ at authoring time. Stage 18B2 must cover camera transitions, additional
 materials/tier/LOD routes, multi-view and measured GPU performance;
 Vulkan production scene acceptance and merge audit remain pending.
 
+### Stage 18B2a — production multi-view motion and GPU timing
+
+`macro_renderer_multiview_metal` reuses the Stage 18B1 metric granular
+scene through a test-only shared fixture header. Three stable PRISMA
+view IDs share one production Renderer3D and scratch pool, with distinct
+output targets and fixed render order. The same 192x192 approach/pan/
+retreat trajectory (10x orthographic zoom) is rendered for material off,
+native analytical MACRO, and automatic local replay. Each phase has
+24 warmup and 60 measured submissions, three views each. No image or
+geometry readback, explicit GPU idle wait or CPU frame-time substitution
+inside the measured sequence. Real scoped GPU timestamps bracket each
+view's renderer + PRISMA resolve, with unique query tags and completed
+results fed back into the existing per-view MACRO governor during the
+local phase. The test rejects unavailable scopes and requires at least
+54/60 valid measured samples per phase/view. Invalid/missing results
+remain visible; no synthetic zero or whole-frame timing replacement.
+
+Require complete supported scene inventory, bounded planned/encoded
+work, all three current contenders, at most one granted tile per view
+after discovery, and at most two total encoded tiles per submission.
+Every view must encode work and receive fresh timing evidence. Report
+grant/deferral counts, longest no-work gap, tier distribution, allocation
+reuse, mean/p50/p95/max GPU scope time and known renderer/PRISMA owner
+memory peaks. No absolute performance threshold is asserted yet: this
+is a small deterministic correctness and measurement fixture, not a
+production game benchmark, equal GPU-time guarantee, or physical VRAM
+measurement. The previous pixel/depth oracle remains an independent
+test. Native results, further material/derived-relief/tier and STRATA
+tests, camera cuts/resizes, Vulkan and visual review remain pending.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:

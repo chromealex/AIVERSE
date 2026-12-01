@@ -4514,6 +4514,14 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(macro_renderer_metal PROPERTIES
             LABELS "MACRO;GPU;Metal;Renderer3D" TIMEOUT 180
             ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0")
+        # No diagnostic image reads in the measured submissions. Native
+        # per-view timestamp scope + shared three-camera replay budget.
+        add_executable(aiverse_macro_renderer_multiview_metal tests/render/macro_renderer_multiview_metal.cpp)
+        target_link_libraries(aiverse_macro_renderer_multiview_metal PRIVATE aiverse_client_runtime Threads::Threads)
+        add_test(NAME macro_renderer_multiview_metal COMMAND aiverse_macro_renderer_multiview_metal)
+        set_tests_properties(macro_renderer_multiview_metal PROPERTIES
+            LABELS "MACRO;GPU;Metal;Renderer3D;Performance" TIMEOUT 240
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_SCOPE_DIAGNOSTICS=1")
     endif()
     if(TARGET aiverse_gfx_vulkan AND AIVERSE_DESKTOP)
         add_executable(aiverse_macro_gpu_screen_vulkan tests/render/macro_gpu_screen_native.cpp)
