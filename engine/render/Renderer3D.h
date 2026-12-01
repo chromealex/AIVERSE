@@ -1175,6 +1175,8 @@ public:
     }
     bool customLocalSurfaceLightingAllowed(const PostProcess* expected,gfx::PixelFormat format)const {
         return dev_&&dev_->gpuHealthy()&&post_==expected&&
+            !surfaceGBufferRequested_&&!dynamicGiAtlas_.valid()&&!rtReflectionsFrame_&&
+            !rayTracingSceneEnabled()&&!modelReflections()&&
             (!post_||(post_->supportsLegacyLocalSurfaceLighting()&&
                 !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&
                 !post_->wantsSurfaceGBuffer()&&!post_->wantsRayTracedReflections()&&

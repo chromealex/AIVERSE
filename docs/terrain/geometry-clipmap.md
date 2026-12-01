@@ -1455,3 +1455,19 @@ ring snap, rebase or height/material change conservatively reseed history.
 No strong previous GPU lease, no new velocity texture, no fake motion.
 VT, external temporal owners, analytic depth and other passes are excluded.
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7c.md`; full CTest/native QA NOT RUN.
+
+
+## Stage 6c7d — ordinary terrain local-light receiving
+
+Use explicit opaqueSunAndLocalLightsOnly with compatible canonical PRISMA
+or no post, optional existing spot caster and planar mirror. The existing
+LightSystem supplies current-view light map/static grid and exact LightU
+(1328 bytes); U6 and texture 7/8 or 13/14 are reserved for this ordinary PBR
+route. All 16 source variants preserve direct/VT/far/MACRO appearance,
+regular/seam geometry and normal sampling. Diffuse/specular, cloud shadows
+and existing ambient visibility evaluate before fog; spot receiving is the
+canonical projected light map, not a new exact dynamic shadow implementation.
+Checked preflight refuses unstable Auto VT and unsupported resource capacity.
+No independent Luma/temporal/RT owner or analytic MACRO replay is admitted.
+No extra geometry or light-map owner, no production default change.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7d.md`; full CTest/native QA NOT RUN.

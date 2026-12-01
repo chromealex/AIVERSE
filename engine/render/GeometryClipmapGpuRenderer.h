@@ -514,7 +514,8 @@ public:
         const auto localKey=geometryClipmapLocalLightKey(false,virtualColor,far,macroAppearance);
         const auto receiverKey=geometryClipmapReceiverIndex(surfaceReceiver,false,virtualColor,far,macroAppearance);
         if(receiver&&(virtualColor!=bool(material->virtualTexture)||!receiverReady_[receiverKey]))return false;
-        if(local&&(!localLightReady_[localKey]||d.maxFragmentTextureSlots()<=geometryClipmapLocalLightTextureSlot(virtualColor,far)))return false;
+        if(local&&(!localLightReady_[localKey]||d.maxUniformBytes()<sizeof(LightUniforms)||
+           d.maxFragmentTextureSlots()<=geometryClipmapLocalLightTextureSlot(virtualColor,far)))return false;
         bool grains=pbr&&!receiver&&!mirror&&!staticColour&&!local&&grainMatches(d,view,material,vp,grain)&&
             grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual));
         auto mainPipeline=local?localLightPipelines_[localKey]:receiver?receiverPipelines_[receiverKey]:feedback?feedbackPipelines_[variant]:pbr?
@@ -738,7 +739,7 @@ public:
         if(receiver&&(virtualColor!=bool(material->virtualTexture)||!receiverReady_[receiverKey]||
            (transition&&!receiverReady_[receiverKey+1])))return false;
         if(local&&(!localLightReady_[localKey]||(transition&&!localLightReady_[localKey+1])||
-           d.maxFragmentTextureSlots()<=geometryClipmapLocalLightTextureSlot(virtualColor,far)))return false;
+           d.maxUniformBytes()<sizeof(LightUniforms)||d.maxFragmentTextureSlots()<=geometryClipmapLocalLightTextureSlot(virtualColor,far)))return false;
         bool grains=pbr&&!receiver&&!mirror&&!staticColour&&!local&&grainMatches(d,view,material,vp,grain)&&
             grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual))&&
             (!transition||grainRouteReady(true,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual)));
@@ -844,7 +845,7 @@ public:
                 if(grain->relief)d.setTexture(kTerrainMacroReliefTextureSlot,grain->relief->texture);
             }
                 if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
-            if(local)bindGeometryClipmapLocalLighting(d,*localLighting,virtualColor,far);
+                if(local)bindGeometryClipmapLocalLighting(d,*localLighting,virtualColor,far);
                 if(feedback) {
                     d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
                     d.setTexture(0,slot->texture);
