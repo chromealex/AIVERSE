@@ -142,6 +142,7 @@ public:
     }
 private:
     friend class LumaWeavePagedGeometryUpload;
+    friend class LumaGpuTerrainReliefPacket; // staged versioned terrain extension
     LumaGpuReliefPacket()=default;
     struct PackedTail {
         std::vector<GiGpuBvhNode> nodes;

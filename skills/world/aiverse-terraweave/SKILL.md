@@ -2641,3 +2641,10 @@ Use the explicit mixed roster relief opt-in and actual retained ModelDraw select
 Stage 6c7k12h1: selected terrain MACRO2/MACRO3 CPU ray reference with retained native RG16 height, actual control/phase palette, combined detile/paint/height-contrast field and world-split standalone/anchored grain union. Native terrain ALR2 and displaced receiver integration are not yet enabled.
 
 Retain actual signed RG16 bytes at asset publication, use the same immutable direct normalized height mip generation for height contrast, and trace the exact selected masked lattice. Preserve categorical control boundaries, actual phase/rotation/scale/detile and world-split grain keys; use a union, not additive substrate plus grains. Combined terrain remains continuous-only; no inference for VT/far/residual/fallback material owners. Native terrain packet/traversal and checked receiver activation are still pending. Build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12h2 — staged ALR3 terrain visibility packet
+
+Stage 6c7k12h2: staged ALR3 terrain MACRO2/MACRO3 wire packet preserving ALPH/ALR2 ModelDraw rows, exact selected terrain source order, control/phase tables, logical RG16, normalized contrast mips and split grain keys; sorted/fixed candidate only, no native terrain upload or shader admission yet.
+
+Keep ALR3 separate from existing ALPH/ALR2 uploaders until matching Metal/Vulkan consumers exist. Reuse the canonical selected terrain source permutation; validate exact surviving scene prefix and tag only terrain rows. Preserve compact original RG16, direct contrast mips and exact phase/split grain keys; charge shared image and physical node budgets including metadata. Fixed suffix remains opaque. Native packet admission, fallback terrain and displaced receiver parity pending. Full build/CTest/catalog/native GPU NOT RUN.

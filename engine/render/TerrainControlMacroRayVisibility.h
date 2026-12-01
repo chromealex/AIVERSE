@@ -37,6 +37,7 @@ public:
     TerrainControlMacroRayVisibility(const TerrainControlMacroRayVisibility&)=delete;
     static constexpr size_t kMaxDecodedBytes=32u*1024u*1024u;
     size_t triangleCount()const noexcept{return bvh_.triangles.size();}
+    size_t sceneTriangleCount()const noexcept{return firstTerrain_;}
     size_t decodedBytes()const noexcept{return decodedBytes_;}
     float maxPadding()const noexcept{return padding_;}
 
@@ -182,8 +183,10 @@ public:
             std::vector<uint32_t> order;
             out.bvh_=GiGpuBvh::fromPackedTrianglesWithSourceOrder(std::move(*packed),order);
             if(!giValidateGpuBvh(out.bvh_,GiGpuBvh::kMaxPagedTriangles).valid||order.size()!=out.bvh_.triangles.size())return {};
-            out.terrain_.reserve(order.size());
-            for(auto i:order)out.terrain_.push_back(uint8_t(i>=firstTerrain));
+            // Preserve the exact canonical collector permutation. The
+            // staged native packet can now bind sorted or fixed CPU
+            // coverage without a second terrain extraction or sort.
+            out.firstTerrain_=firstTerrain;out.sourceOrder_=std::move(order);
             if(!out.current())return {};
             return out;
         }catch(const std::exception&){return {};}
@@ -207,10 +210,11 @@ public:
            cone.x<0||cone.y<0)return {};
         return bvh_.traceAdjusted(origin,direction,limit,padding_,
             [&](uint32_t i,float u,float v,float baseHit){
-                return terrain_[i]?distance(bvh_.triangles[i],direction,u,v,baseHit,limit,cone):baseHit;
+                return sourceOrder_[i]>=firstTerrain_?distance(bvh_.triangles[i],direction,u,v,baseHit,limit,cone):baseHit;
             });
     }
 private:
+    friend class LumaGpuTerrainReliefPacket;
     TerrainControlMacroRayVisibility()=default;
     bool reliefTextureCurrent()const{
         if(!grain_->relief)return true;
@@ -424,7 +428,8 @@ private:
     std::vector<uint32_t> words_;
     std::vector<std::array<float,4>> phase_;
     GiGpuBvh bvh_;
-    std::vector<uint8_t> terrain_;
+    std::vector<uint32_t> sourceOrder_;
+    size_t firstTerrain_=0;
     size_t decodedBytes_=0;
     float padding_=0;
 };

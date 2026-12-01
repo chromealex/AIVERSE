@@ -139,6 +139,7 @@ public:
 private:
     friend class LumaGpuAlphaPacket;
     friend class LumaGpuReliefPacket;
+    friend class LumaGpuTerrainReliefPacket;
     static std::optional<size_t> validateCoverage(std::span<const GiCpuAlphaTriangle> coverage,
             std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,
             std::span<const macro::RayReliefSource> reliefSources={}){

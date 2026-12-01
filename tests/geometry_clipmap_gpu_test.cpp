@@ -1,6 +1,8 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
 #include "engine/render/TerrainControlMacroRayVisibility.h"
+#include "engine/render/LumaGpuTerrainReliefPacket.h"
+#include <type_traits>
 #include "engine/render/GeometryClipmapImportedView.h"
 #include "engine/render/GeometryClipmapTemporalHistory.h"
 #include "engine/render/LumaRigidModelCasterSource.h"
@@ -2149,6 +2151,169 @@ void testTerrainMacroRayVisibility(){
                                                         retainContrast?contrast:nullptr,16);
         require(ray&&ray->triangleCount()==3&&ray->decodedBytes()==8*(sizeof(float)+sizeof(float3)),
                 "actual suppressed fallback excluded, ordinary and exact selected terrain retained");
+        using Packet=LumaGpuTerrainReliefPacket;
+        static_assert(!std::is_convertible_v<Packet,LumaGpuReliefPacket>);
+        static_assert(!std::is_convertible_v<Packet,LumaGpuReliefFixedTail>);
+        const auto writes=d.writes,creates=d.bufferCreates;
+        const std::array<GiGpuBvhTri,1> prefix{ordinary};
+        const std::array<GiCpuAlphaTriangle,1> coverage{};
+        const auto sorted=Packet::build(d,*ray,prefix,coverage);
+        const auto fixed=Packet::buildFixed(d,*ray,5,prefix,coverage);
+        require(sorted&&fixed&&!sorted->fixed()&&fixed->fixed()&&sorted->logicalNodes()>0&&
+                fixed->logicalNodes()==0&&sorted->terrainTriangleCount()==2&&
+                fixed->prefixCount()==3&&fixed->triangleCount()==5&&
+                sorted->nodes()[0].meta[0]==Packet::kMagic&&fixed->nodes()[0].meta[0]==Packet::kMagic&&
+                sorted->terrainHeightBytes()==16&&sorted->contrastBytes()==(retainContrast&&strength>0?10u:0u)&&
+                sorted->nodes()[0].lo.x==ray->maxPadding(),"both staged packet modes retain exact selected terrain");
+        const auto H=sorted->terrainDescriptor();
+        const auto word=[&](size_t i){return sorted->payloadWord(i);};
+        require(word(H+Packet::Version)==Packet::kSchema&&word(H+Packet::ControlSide)==8&&
+                word(H+Packet::ControlCount)==64&&word(H+Packet::SpacingCm)==400&&
+                word(H+Packet::DetailCap)==cap&&word(H+Packet::UsedMask)==7&&
+                word(H+Packet::SlotsCount)==32&&word(H+Packet::PhasesCount)==4096&&
+                word(H+Packet::HeaderFlags)==(retainContrast&&strength>0?1u:0u),"terrain header relative layout");
+        const size_t controlIndex=size_t(-material->uniforms.control[1])*8u+
+                                  size_t(-material->uniforms.control[0]);
+        require(word(word(H+Packet::ControlOffset)+controlIndex)==control.wordAt({0,0}),
+                "logical control words preserve rotation scale and categorical blend");
+        const auto S=word(H+Packet::SlotsOffset),A=S+Packet::kSlotWords,B=S+2u*Packet::kSlotWords;
+        require(word(S+Packet::SlotFlags)==(Packet::HasHeight|(cap==3?Packet::HasGrain|Packet::Composite:0u)|
+                    (retainContrast&&strength>0?Packet::HasContrast:0u))&&
+                word(A+Packet::SlotFlags)==(Packet::HasHeight|Packet::AuthoredHeight|
+                    (retainContrast&&strength>0?Packet::HasContrast:0u))&&
+                word(B+Packet::SlotFlags)==(cap==3?Packet::HasGrain:0u)&&
+                word(S+Packet::SlotHeightBytes)==8&&word(A+Packet::SlotHeightBytes)==8,
+                "MACRO2 height / MACRO3 composite / standalone modes are distinct");
+        const auto& rg=assets->macroRelief->rayHeight->rg[0];
+        const auto data=word(S+Packet::SlotHeightOffset);
+        for(size_t i=0;i<rg.size();++i)
+            require(((word(data+i/4u)>>(8u*(i%4u)))&255u)==rg[i],"exact signed terrain byte lanes");
+        if(cap==3){
+            const auto& chart=grain->uniforms.charts[0];
+            require(word(S+Packet::SlotSeed)==seed&&word(S+Packet::SlotCellX)==chart.cell[0]&&
+                    word(S+Packet::SlotCellZ)==chart.cell[1]&&
+                    word(S+Packet::SlotPhaseX)==std::bit_cast<uint32_t>(chart.phase[0]),
+                    "world split MACRO3 hash identity");
+        }
+        const auto P=word(H+Packet::PhasesOffset);
+        const auto fields=unpackTerrainControl(control.wordAt({0,0}));
+        const auto phase=buildTerrainControlPhaseTable(material->phase->key);
+        const size_t phaseIndex=size_t(fields.rotation)*8u+fields.scale;
+        require(word(P+phaseIndex*Packet::kPhaseWords+Packet::RowXX)==std::bit_cast<uint32_t>(phase[phaseIndex*3u][0])&&
+                word(P+phaseIndex*Packet::kPhaseWords+Packet::PhaseX)==std::bit_cast<uint32_t>(phase[phaseIndex*3u+1u][0]),
+                "exact existing binary32 phase rows");
+        if(retainContrast&&strength>0){
+            const auto mt=word(A+Packet::SlotMipOffset);
+            require(word(A+Packet::SlotMipCount)==2&&word(mt+Packet::MipWidth)==2&&
+                    word(mt+Packet::MipByteCount)==4&&word(word(mt+Packet::MipDataOffset))==0xffffffffu&&
+                    word(word(mt+Packet::kMipWords+Packet::MipDataOffset))==0xffu,
+                    "normalized contrast mip offsets and zero-padded byte lanes");
+        }
+        size_t terrainRows=0;
+        for(size_t i=0;i<sorted->triangleCount();++i){
+            const auto tag=word(i*Packet::kTriangleWords);
+            if(tag==Packet::kTerrainTag){
+                require(sorted->triangles()[i].a.y==.25f&&word(i*Packet::kTriangleWords+7)==H,
+                        "sorted terrain row retains original geometry");
+                ++terrainRows;
+            }else require(tag==GiCpuAlphaTriangle::Opaque&&sorted->triangles()[i].a.y==.28f,
+                          "ordinary scene row must not inherit terrain");
+        }
+        require(terrainRows==2&&fixed->payloadWord(0)==GiCpuAlphaTriangle::Opaque&&
+                fixed->payloadWord(12)==Packet::kTerrainTag&&fixed->payloadWord(24)==Packet::kTerrainTag&&
+                fixed->payloadWord(36)==GiCpuAlphaTriangle::Opaque&&fixed->payloadWord(48)==GiCpuAlphaTriangle::Opaque&&
+                fixed->matchesPrefix(fixed->triangles()),"fixed collector order and opaque reserved suffix");
+        auto changed=std::vector<GiGpuBvhTri>(fixed->triangles().begin(),fixed->triangles().end());
+        changed[0].a.x+=.1f;
+        const std::span<const GiGpuBvhTri> changedScene(changed.data(),1);
+        require(!fixed->matchesPrefix(changed)&&!Packet::build(d,*ray,changedScene,coverage)&&
+                !Packet::buildFixed(d,*ray,2,prefix,coverage)&&!Packet::build(d,*ray,{},coverage),
+                "refuse mismatched scene prefix, count or capacity");
+        auto invalid=coverage;invalid[0].image=Packet::kTerrainTag;
+        require(!Packet::build(d,*ray,prefix,invalid),"external caller cannot mint terrain tags");
+        MockDevice foreign;
+        require(!Packet::build(foreign,*ray,prefix,coverage),"foreign device cannot mint terrain packet");
+        if(cap==3&&strength==0&&!retainContrast){
+            // Reuse ordinary alpha and grain sidecar serializers rather
+            // than rebuilding a second scene geometry/alpha packet.
+            GiCpuAlphaImage alpha;alpha.filter=GiCpuAlphaFilter::Nearest;
+            alpha.levels.push_back({2,2,{0,255,255,0}});
+            const std::array<std::shared_ptr<const GiCpuAlphaImage>,1> images{
+                std::make_shared<const GiCpuAlphaImage>(std::move(alpha))};
+            auto cutout=coverage;cutout[0].image=0;
+            cutout[0].uv={float2{0,0},float2{0,1},float2{1,0}};
+            const auto mixedAlpha=Packet::buildFixed(d,*ray,5,prefix,cutout,images);
+            require(mixedAlpha&&mixedAlpha->alphaBytes()==4&&mixedAlpha->payloadWord(0)==0&&
+                    mixedAlpha->payloadWord(12)==Packet::kTerrainTag,"native legacy alpha row survives ALR3");
+            const auto level=mixedAlpha->payloadWord(5u*12u);
+            require(mixedAlpha->payloadWord(mixedAlpha->payloadWord(level+2u))==0x00ffff00u,
+                    "legacy alpha relative mip offsets unchanged");
+            auto granular=coverage;granular[0].image=GiCpuAlphaTriangle::Grain;
+            granular[0].uv={float2{0,0},float2{0,2},float2{2,0}};
+            granular[0].grain=macro::rayGrainProfile(p);
+            const auto mixedGrain=Packet::build(d,*ray,prefix,granular);
+            require(mixedGrain&&mixedGrain->terrainTriangleCount()==2,"standalone model grain and terrain coexist");
+            if(control.wordAt({0,0})==control.defaultWord()&&cone==0.f){
+                // Recording fixture for a Model upload receipt. The real
+                // Model upload path is independently covered in the
+                // rt_deform_visibility_caster acceptance suite.
+                Model model;model.images.resize(2);model.materials.resize(1);
+                auto& mt=model.materials[0];mt.normalTex=0;mt.macro.heightTex=1;
+                mt.macro.mode=macro::MaterialMode::NormalHeight;
+                mt.macro.maxDisplacementMetres=.04f;
+                const std::array<uint8_t,16> pixels{255,255,255,255,128,255,255,255,
+                    0,255,255,255,64,255,255,255};
+                TextureDesc desc{};desc.width=desc.height=2;desc.format=PixelFormat::RGBA8;
+                desc.repeat=true;desc.mipLevels=1;desc.data=pixels.data();
+                for(auto& image:model.images){image.width=image.height=2;image.tex=d.createTexture(desc);}
+                auto generation=std::make_shared<UploadedMacroHeightGeneration>();
+                generation->device=&d;generation->texture=model.images[1].tex;
+                generation->width=generation->height=2;generation->repeat=true;
+                generation->channels={255,128,0,64};
+                model.images[1].uploadedMacroHeightVisibility=generation;
+                const auto receipt=macro::captureUploadedMacroRelief(d,model,mt);
+                require(bool(receipt),"mock Model exact authored height receipt");
+                const std::array<LumaGpuReliefBinding,1> bindings{{{&model,&mt,&*receipt}}};
+                auto reliefRow=granular[0];reliefRow.image=GiCpuAlphaTriangle::Relief;reliefRow.reliefSource=0;
+                // The same exact selected terrain with a disjoint scene
+                // containing alpha, standalone grain and Model ALR2.
+                std::array<GiGpuBvhTri,3> combinedPrefix{ordinary,ordinary,ordinary};
+                for(size_t i=0;i<combinedPrefix.size();++i){
+                    auto& tri=combinedPrefix[i];const float y=.28f+float(i)*.1f;
+                    tri.a.y=tri.b.y=tri.c.y=y;
+                }
+                const std::array<GeometryClipmapLumaSceneCaster,4> combinedCasters{{
+                    {replaced,GeometryClipmapTileKey{0,0}},
+                    {combinedPrefix[0],{}},{combinedPrefix[1],{}},{combinedPrefix[2],{}}}};
+                const GeometryClipmapLumaSceneCasters combinedScene{combinedCasters,{},true};
+                const auto combinedSource=TerrainControlMacroRayVisibility::build(
+                    d,r,pages,view,mask,material,grain,combinedScene,{},16);
+                require(combinedSource&&combinedSource->sceneTriangleCount()==3,"exact mixed scene prefix");
+                const std::array<GiCpuAlphaTriangle,3> combinedCoverage{cutout[0],granular[0],reliefRow};
+                const auto combined=Packet::buildFixed(d,*combinedSource,7,combinedPrefix,combinedCoverage,images,bindings);
+                require(combined&&combined->alphaBytes()==4&&combined->modelHeightBytes()==4&&
+                    combined->terrainHeightBytes()==16&&combined->payloadWord(0)==0&&
+                    combined->payloadWord(12)==GiCpuAlphaTriangle::Grain&&
+                    combined->payloadWord(24)==GiCpuAlphaTriangle::Relief&&
+                    combined->payloadWord(36)==Packet::kTerrainTag&&
+                    combined->payloadWord(48)==Packet::kTerrainTag&&
+                    combined->payloadWord(60)==GiCpuAlphaTriangle::Opaque,
+                    "single ALR3 fixed packet contains alpha, grain, Model relief and terrain");
+                const auto modelDesc=combined->payloadWord(31);
+                require(combined->payloadWord(modelDesc+LumaGpuReliefPacket::Encoding)==0&&
+                    combined->payloadWord(modelDesc+LumaGpuReliefPacket::ByteCount)==4&&
+                    combined->payloadWord(combined->payloadWord(modelDesc+LumaGpuReliefPacket::DataOffset))==0x400080ffu&&
+                    modelDesc<combined->terrainDescriptor(),"Model ALR2 descriptor remains byte exact");
+                const auto combinedSorted=Packet::build(d,*combinedSource,combinedPrefix,combinedCoverage,images,bindings);
+                require(combinedSorted&&combinedSorted->modelHeightBytes()==4&&combinedSorted->terrainTriangleCount()==2,
+                    "sorted packet preserves all mixed source kinds");
+                model.markMaterialChanged();
+                require(!Packet::build(d,*combinedSource,combinedPrefix,combinedCoverage,images,bindings),
+                    "stale Model material receipt cannot mint ALR3");
+                for(auto& image:model.images)d.destroyTexture(image.tex);
+            }
+        }
+        require(d.writes==writes&&d.bufferCreates==creates,"staged wire packing issues no GPU writes or mesh allocations");
         const auto hit=ray->trace({px,1,pz},{0,-1,0},2,{cone,cone});
         require(bool(hit),"valid terrain ray");
         return hit->distance;
@@ -2189,6 +2354,11 @@ void testTerrainMacroRayVisibility(){
         require(source&&source->current(),"current source before edit");
         edit.before=edit.after;edit.after=old;control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
         require(!source->current()&&!source->trace({x,1,z},{0,-1,0},2),"edited control invalidates exact ray source");
+        const std::array<GiGpuBvhTri,1> prefix{ordinary};
+        const std::array<GiCpuAlphaTriangle,1> coverage{};
+        require(!LumaGpuTerrainReliefPacket::build(d,*source,prefix,coverage)&&
+                !LumaGpuTerrainReliefPacket::buildFixed(d,*source,5,prefix,coverage),
+                "stale atlas cannot mint a native candidate");
     }
     const auto arrays=assets->arrays;
     mask.reset();view.reset();contrast.reset();assets.reset();

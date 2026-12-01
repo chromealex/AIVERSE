@@ -90,6 +90,7 @@ public:
 private:
     friend class LumaWeavePagedGeometryUpload;
     friend class LumaGpuReliefPacket; // reuse validated legacy sidecar layout for staged ALR2
+    friend class LumaGpuTerrainReliefPacket;
     LumaGpuAlphaPacket()=default;
     static std::optional<std::vector<GiGpuBvhNode>> packCoverage(
             std::span<const GiCpuAlphaTriangle> coverage,
