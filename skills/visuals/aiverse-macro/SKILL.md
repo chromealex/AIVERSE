@@ -369,6 +369,20 @@ at most 384 KiB logical bytes. No history colour, full-screen copy or
 new geometry. All internal seams fade even between two refined tiles;
 native motion/zoom quality is still unverified.
 
+### Stage 16A — material authoring in Studio
+
+Use the existing project material library `aiverseMacro` version-1
+block, `material_set` / `material_apply`, and the Materials inspector.
+The project heightTexture is a project-relative image path; Studio
+resolves new references from existing asset GUIDs. Validate all 20 flat
+Studio fields together, including coupled metric bounds, and preserve
+uint64 seed as decimal text. Explicit off is the disabled override;
+missing block retains imported state. Resolve the nearest inherited
+block as a whole. A successful override invalidates derived height;
+do not rebake a GPU-resident normal or claim live preview acceptance.
+Normal-derived library bake, asset lifecycle, full Studio build and
+hardware checks remain pending. TerraWeave is delegated.
+
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
 Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
