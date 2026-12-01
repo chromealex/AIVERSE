@@ -403,6 +403,22 @@ struct Bench {
             const float normalScale=float(config["mainNormalScale"].toDouble(1));
             if(!std::isfinite(normalScale)||normalScale<0||normalScale>2)throw std::runtime_error("mainNormalScale must be in 0..2");
             for(auto& material:model->materials)material.normalScale*=normalScale;
+            // Opt-in MACRO scene comparison. Absent key preserves existing
+            // renderbench behavior; off strips the imported profile, not the
+            // canonical PBR textures or source mesh.
+            if(config.has("macroMode")){
+                const auto macroMode=config.getStr("macroMode");
+                if(macroMode!="auto"&&macroMode!="off")
+                    throw std::runtime_error("macroMode requires auto|off");
+                const auto authored=std::count_if(model->materials.begin(),model->materials.end(),
+                    [](const Material& m){return m.macro.mode!=macro::MaterialMode::Off;});
+                if(!authored)throw std::runtime_error("macroMode requested but no valid authored MACRO material");
+                report.set("macroAuthoredMaterials",Json::number(int64_t(authored)));
+                report.set("macroMode",Json::string(macroMode));
+                renderer.setMacroAutoDetail(macroMode=="auto");
+                if(macroMode=="off")for(auto& material:model->materials)
+                    material.macro=macro::MaterialProfile{};
+            }
             additions.applyGraphs(*model,config["materialGraphs"]);
             const bool bakePointShadows=(config.getBool("staticPointShadows",false)||config.has("probeGI"))&&options.profile!="low";
             if(options.profile!="low"&&(!options.readLightCache.empty()||!options.writeLightCache.empty())&&!config.getBool("staticPointLightGrid",false))throw std::runtime_error("light cache requires staticPointLightGrid");
@@ -1130,6 +1146,13 @@ struct Bench {
             Json r=Json::object();r.set("camera",Json::string(cameraNames[size_t(ci)]));r.set("sample",Json::number(int64_t(frame-options.warmup)));
             r.set("cpuEncodeMs",Json::number(ms(encodeStart,encodeEnd),6));r.set("cpuFrameMs",Json::number(ms(start,end),6));
             r.set("gpuMs",Json());r.set("drawCalls",Json::number(int64_t(renderer.drawCalls())));
+            if(config.has("macroMode")){
+                const auto& tiers=renderer.macroDetailDraws();
+                Json detail=Json::array();
+                for(auto n:tiers)detail.push(Json::number(int64_t(n)));
+                r.set("macroDetailDraws",detail); // base, macro1, macro2, macro3
+                r.set("macroModelError",Json::string(renderer.modelError()));
+            }
             const auto& stats=renderer.modelStats();
             r.set("submittedModelTriangles",Json::number(int64_t(stats.triangles)));
             r.set("cameraModelTriangles",Json::number(int64_t(renderer.profile().cameraModelTriangles)));
