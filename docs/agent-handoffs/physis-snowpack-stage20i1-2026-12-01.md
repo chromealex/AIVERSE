@@ -1,6 +1,6 @@
 # PHYSIS / MACRO Stage 20I1 — authoritative snowpack and consumer bridges
 
-Base: `972e7a4019f969f9bd1137cefe5b0f79b7f37446`; implementation through `4e98364622376b6cba887c3ac0fef55a7d07e021`. Intended integration branch: `feature/macro-microgeometry-20261130`. No main merge.
+Base: `972e7a4019f969f9bd1137cefe5b0f79b7f37446`; implementation and final grid guards through `1f2154d40273b339b725dcc01d9d814c0b958506`. Intended integration branch: `feature/macro-microgeometry-20261130`. No main merge.
 
 ## Delivered
 Opt-in calibrated-rate fixed-point snow column reference and PHYSIS native planar grid adapter. Existing Surface.snowpack retains sole ownership of metres of SWE. A separate SnowpackLayer stores physical depth, rate carries, tick-stamped accepted/rejected snowfall and actual melted SWE. One PHYSIS tick updates snow once, independent of render/cameras/particles. Cold snow wind transport uses frozen donor columns, deterministic cardinal destination and capacity contention, with closed dormant/outer edges and exact mass conservation between equal-area cells. Compaction changes geometrical height without changing SWE. Separate component/resource persistence opt-in, staged load validation, strict planar map authoring, read-only TerraWeave and MACRO adapters.
@@ -40,3 +40,7 @@ Opt-in calibrated-rate fixed-point snow column reference and PHYSIS native plana
 - `skills/world/aiverse-terraweave/SKILL.md`
 - `docs/features/macro-microgeometry.json`
 - `docs/agent-handoffs/physis-snowpack-stage20i1-2026-12-01.md`
+- `docs/handoffs/macro-stage20i1-snowpack-2026-12-01.md`
+
+## Finalization update
+Guarded invalid grid cell size, dimensions and coordinate extents before snowpack sampling/advancement and save restoration. Added native invalid-grid regression (NOT RUN). Re-ran exact standalone numerical oracle with Clang C++20 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all, both native and portable Fixed multiplication: PASS; identical 20/60 Hz hour equality, SWE raw=524 depth raw=4367, 160000 randomized columns per variant, exact integer mass conservation, drift=40895682 rejected=83263152. No full engine or live renderer acceptance executed. No owner branch or main merge.
