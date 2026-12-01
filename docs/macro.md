@@ -1281,6 +1281,47 @@ dependency lifecycle and native visual acceptance remain separate gates.
 TerraWeave integration remains delegated. See the Stage 16A handoff for
 isolated checks and exact source commits.
 
+### Stage 16B — material preview and height-map asset lifecycle
+
+The Stage 16A authoring block is now connected to the native material
+preview. In Materials > Properties > MACRO, edit the existing material
+draft and Apply & save, then open Preview material. Normal/height
+references resolve through the ordinary project asset loader. The
+enabled MACRO preview uses a calibrated planar PBR sample, rather than
+the ordinary sphere's distorted UV chart. Its physical X/-Z axes map
+one UV repeat to the exact authored metres; the preview uses canonical
+transformed UV and does not apply the original mesh's UV transform
+again. Only the original two-triangle sample is created. The existing
+normal integration runs before GPU upload on that unpublished preview
+model. Explicit height is checked against the normal chart. Supported
+local HDR preview uses its own PRISMA post owner and the existing
+Renderer3D opt-in; actual local tile encoding is not guaranteed.
+
+The preview camera allows a distance down to 10 micrometres with a
+preview-specific near-plane policy. This is a camera control limit,
+not a demonstrated rendering resolution or visual acceptance. Returning
+to ordinary material preview reconstructs the original sphere.
+Preview failures retain diagnostics/native fallback as appropriate;
+the scene's camera settings and terrain implementation are unchanged.
+
+Height-map references (including dormant disabled profiles) participate
+in existing material dependency discovery and legacy/indexed material
+asset path repair. The dependency graph exposes the height input.
+A mode switch away from normalHeight removes a hidden pending height
+draft; native validation rejects incompatible explicitly submitted
+bindings. Library inheritance follows the existing base chain. Native
+material patches admit up to 64 existing typed fields, including all
+20 MACRO fields in a single transaction. Seed is kept lossless.
+
+A compatible existing imported derived height index may survive a
+nonphysical profile edit; renderer generation/metric/normalScale
+validation remains mandatory before use. Explicit invalid library
+profiles disable MACRO rather than retaining stale active settings.
+Fresh normal-only runtime overrides applied after GPU upload still
+need their own asset-owner CPU bake/publication path. Studio preview
+source integration is not full Studio build, real Metal/Vulkan visual
+validation or release readiness. TerraWeave remains delegated.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
