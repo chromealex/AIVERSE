@@ -2140,3 +2140,10 @@ The shared BVH source interprets terrain rows only in the distinct ALR3 variant,
 Stage 6c7k12h4: staged Vulkan GLSL ALR3 terrain MACRO2/MACRO3 ray consumer, same retained control/phase/height/contrast and world-split grain union as Metal; physical SSBO/status admission and shared native fixture; live uploader/host not yet enabled.
 
 The GLSL adapter mirrors the Metal terrain field, bounded height/combined search, direct normalized contrast and world-split grain union. The existing bounded-search string is shared with terrain raster and the new native ray query. Validate actual SSBO extent, accepted status mirror, coverage/leaf ranges and relative offsets before accessing the terrain tables. Sorted and status-gated ALR3 PBR permutations are separate from ALPH/ALR2; the common fixture now covers both backends plus Vulkan status/truncated-tail refusal. No extra GPU binding, mesh or new live owner. Build/CTest/catalog/native GPU NOT RUN; live checked publication and receiver parity remain pending.
+
+
+## Stage 6c7k12h5 — checked ALR3 terrain GPU integration
+
+Stage 6c7k12h5: explicit checked ALR3 terrain MACRO2/MACRO3 publication on Metal/Vulkan, same sorted/paged and status-gated mixed refit slots, exact masked terrain and retained ModelDraw sidecars, frame/fence/scene/revision and live source proof; ordinary receiver depth and fallback material owners remain separate.
+
+The actual mixed host now accepts an explicit terrain-relief option, prepares exact material U6 after mask/baked-morph receiver admission, and rebuilds a stamped native candidate directly from the canonical collector and retained scene sidecars. Sorted and fixed refit use the existing paged owner and separate ALR3 PBR/status variants; live source checks guard inactive-slot commit and existing checked-only demand blocks stale composition. GPU-only suffix and surviving legacy fallback terrain remain opaque. This is ray-only relief visibility, not displaced receiver parity. No production activation; recording/native Vulkan host fixtures authored, build/CTest/catalog/native GPU NOT RUN.

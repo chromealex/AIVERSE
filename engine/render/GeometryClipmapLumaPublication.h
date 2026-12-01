@@ -5,9 +5,16 @@
 #include "engine/render/GiGpuPagedCasterPacket.h"
 #include "engine/render/LumaWeavePostProcess.h"
 #include "engine/render/LumaMixedCasterRoster.h"
+#include "engine/render/LumaGpuTerrainReliefPacket.h"
 #include <functional>
 
 namespace aiverse::render {
+// Explicit ray-only terrain visibility. Ordinary checked receivers keep
+// their base depth until displaced receiver parity is implemented.
+// Optional contrast must be the exact same immutable material generation.
+struct GeometryClipmapTerrainReliefOptions {
+    std::shared_ptr<const TerrainDisplacementAssets> contrast;
+};
 struct GeometryClipmapLumaPublicationRequest {
     LumaWeavePostProcess* post=nullptr;
     GeometryClipmapHeightPages* pages=nullptr; // exact source of the prepared GPU view
@@ -21,6 +28,7 @@ struct GeometryClipmapLumaPublicationRequest {
     std::span<const GiGpuClusterCasterBatch> gpuClusters; // exact current complete selector batches
     std::span<const GiGpuDeformedCasterBatch> gpuDeformed; // current RtDeform snapshots, one borrowed owner
     const LumaMixedCasterRoster* mixedRoster=nullptr; // sealed synchronous borrowed packet
+    std::optional<GeometryClipmapTerrainReliefOptions> terrainRelief; // opt-in, no legacy paged cache
 
     // Bind only to a fresh request, never merge duplicate manual lists.
     bool bindMixedRoster(const LumaMixedCasterRoster& roster){
@@ -58,10 +66,10 @@ struct GeometryClipmapLumaPublicationRequest {
         const bool gpu=!gpuCasters.empty()||!gpuClusters.empty()||!gpuDeformed.empty();
         const bool alpha=mixedRoster&&mixedRoster->alphaVisibilityEnabled();
         size_t reserve=0;
-        if(!mixedRosterCurrent(revision))return false;
+        if(!mixedRosterCurrent(revision)||(terrainRelief&&(!mixedRoster||paged||!post||!post->screen().pbrAvailable())))return false;
         const auto source=alpha?mixedRoster->publicationCpu():casters;
         return post&&post==receiver&&pages&&source.complete&&source.triangles.size()<=65536&&
-               maxTriangles&&maxTriangles<=((paged||gpu||alpha)?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
+               maxTriangles&&maxTriangles<=((paged||gpu||alpha||terrainRelief)?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
                (!alpha||!paged)&&
                (!gpu||(!paged&&gpuCastersDisjoint&&post->screen().gpuCasterSourcesSupported(!gpuCasters.empty(),!gpuDeformed.empty())&&
                     giGpuCasterTriangleCount(0,gpuCasters,gpuClusters,maxTriangles,reserve,gpuDeformed)&&reserve<maxTriangles))&&
@@ -72,7 +80,10 @@ struct GeometryClipmapLumaPublicationRequest {
     // then passed to Renderer3D; no replan or shadow caster frustum filter.
     bool publish(const GeometryClipmapGpuRenderer& owner,const GeometryClipmapGpuLease& view,
                  const GeometryClipmapMaskedPlan& mask,GeometryClipmapRenderOriginCm origin,
-                 const PostProcess* receiver,uint64_t revision)const {
+                 const PostProcess* receiver,uint64_t revision,
+                 const std::shared_ptr<const GeometryClipmapMaskedPlan>& selectedMask={},
+                 const TerrainControlPbrLease& material={},
+                 const GeometryClipmapMacroGrainLease& terrainGrain={})const {
         if(!readyFor(receiver,revision))return false;
         size_t gpuCount=0;
         if(!giGpuCasterTriangleCount(0,gpuCasters,gpuClusters,maxTriangles,gpuCount,gpuDeformed))return false;
@@ -117,7 +128,38 @@ struct GeometryClipmapLumaPublicationRequest {
             scene.triangles=combined;
         }
         if(!mixedRosterCurrent(revision))return false;
-        if(alpha){
+        if(terrainRelief){
+            // Exact selected mask/material/U6, supplied by the same host
+            // after baked-morph and receiver preflight. There is only one
+            // terrain extraction and one sorted source permutation.
+            if(!post->requireCheckedSurfaceView(revision)||!selectedMask||selectedMask.get()!=&mask||
+               !material||!terrainGrain||!mixedRoster)return false;
+            try{
+                std::vector<GiGpuBvhTri> scenePrefix;
+                scenePrefix.reserve(scene.triangles.size());
+                for(const auto& caster:scene.triangles){
+                    if(caster.fallbackHeightfieldTile&&std::binary_search(mask.suppressed.begin(),mask.suppressed.end(),
+                        *caster.fallbackHeightfieldTile))continue;
+                    if(scenePrefix.size()>=prefixLimit)return false;
+                    scenePrefix.push_back(caster.triangle);
+                }
+                if(scenePrefix.size()<coverage.size())return false;
+                coverage.resize(scenePrefix.size());
+                auto source=TerrainControlMacroRayVisibility::build(mixedRoster->device(),owner,*pages,view,
+                    selectedMask,material,terrainGrain,scene,terrainRelief->contrast,prefixLimit);
+                if(!source||source->sceneTriangleCount()!=scenePrefix.size()||!mixedRosterCurrent(revision))return false;
+                const size_t total=source->triangleCount()+gpuCount;
+                if(total>maxTriangles)return false;
+                auto retained=std::make_shared<const TerrainControlMacroRayVisibility>(std::move(*source));
+                const auto& sidecars=mixedRoster->alphaSource_;
+                const auto bindings=sidecars.reliefBindings();
+                auto packet=LumaGpuTerrainReliefPacket::buildNative(mixedRoster->device(),std::move(retained),
+                    scenePrefix,coverage,sidecars.images,bindings,total,gpuCount!=0,sceneToken,revision,
+                    [this,revision]{return mixedRosterCurrent(revision);});
+                if(!packet||!post->publishFreshCheckedTerrainReliefGeometry(*packet,revision,sceneToken,
+                    maxTriangles,gpuCasters,gpuClusters,gpuDeformed))return false;
+            }catch(const std::exception&){return false;}
+        }else if(alpha){
             auto prefix=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,prefixLimit);
             if(!prefix||prefix->size()<coverage.size()||!mixedRosterCurrent(revision))return false;
             // The collector keeps surviving scene order, then appends the

@@ -5,11 +5,13 @@
 #include "engine/world/TerraWeaveClipmapHeightSource.h"
 #include "engine/render/EcsLumaModelRender.h"
 #include "engine/render/Prisma.h"
+#include "engine/render/TerrainControlMacroAssetPublication.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "tests/AlwaysCheck.h"
 #include <array>
 #include <chrono>
+#include <cstring>
 #include <iostream>
 #include <string_view>
 #include <thread>
@@ -65,10 +67,14 @@ Camera cameraFor(unsigned index){
 }
 gfx::TextureHandle materialArray(gfx::Device& dev,gfx::PixelFormat format,
                                  const void* pixel,int bytes){
-    gfx::TextureDesc d{};d.width=d.height=1;d.dimension=gfx::TextureDimension::Texture2DArray;
-    d.arrayLayers=1;d.mipLevels=1;d.repeat=true;d.format=format;
+    gfx::TextureDesc d{};d.width=d.height=2;d.dimension=gfx::TextureDimension::Texture2DArray;
+    d.arrayLayers=1;d.mipLevels=2;d.repeat=true;d.format=format;
     const auto h=dev.createTexture(d);CHECK(h.valid());
-    gfx::TextureUploadDesc u{};u.width=u.height=1;u.rowPitchBytes=u.slicePitchBytes=bytes;u.data=pixel;
+    std::vector<uint8_t> level(size_t(bytes)*4u);
+    for(size_t i=0;i<4;++i)std::memcpy(level.data()+i*size_t(bytes),pixel,size_t(bytes));
+    gfx::TextureUploadDesc u{};u.width=u.height=2;u.rowPitchBytes=2*bytes;u.slicePitchBytes=4*bytes;u.data=level.data();
+    CHECK(dev.updateTextureRegion(h,u));
+    u.mipLevel=1;u.width=u.height=1;u.rowPitchBytes=u.slicePitchBytes=bytes;u.data=pixel;
     CHECK(dev.updateTextureRegion(h,u));return h;
 }
 void waitPost(gfx::Device& dev,LumaWeavePostProcess& post,bool gpu){
@@ -157,9 +163,12 @@ void run(gfx::Device& dev,bool gpuRoute){
     auto phase=std::make_shared<TerrainControlPhasePool>(4);
     terrain::TerrainMaterialPalette palette;
     palette[0]=terrain::TerrainMaterialSlot{"probe-material",100};
-    TerrainControlMap control(100,palette,terrain::packTerrainControl({0,0,0,0,3,false}));
+    TerrainControlMap control(100,palette,terrain::packTerrainControl({0,0,0,0,3,true}));
     auto assets=std::make_shared<TerrainControlPbrAssets>();
     assets->textureMode=TerrainControlTextureMode::Direct;assets->repeatSamplingCertified=true;
+    assets->macroHeightBlendLinearCertified=true;
+    auto reliefPool=std::make_shared<TerrainMacroReliefPool>(2);
+    TerrainMacroAssetLease terrainMacroAssets;
     assets->retain=std::make_shared<int>(1);
     assets->markUsed=[&](gfx::Device& d,uint64_t f){return &d==&dev&&f&&f==d.gpuSubmissionFence();};
     assets->resolved={{"probe-material",{0,0,0}}};
@@ -207,6 +216,27 @@ void run(gfx::Device& dev,bool gpuRoute){
     assets->arrays.baseAo=materialArray(dev,gfx::PixelFormat::RGBA8,albedo.data(),4);
     assets->arrays.normalRoughness=materialArray(dev,gfx::PixelFormat::RGBA8,normal.data(),4);
     assets->arrays.height=materialArray(dev,gfx::PixelFormat::R8,&height,1);
+    // Exact imported composite source, using the same actual uploaded
+    // normal/height arrays. The native checked host must consume this
+    // generation rather than fabricate an ALR3 chart from a palette ID.
+    TerrainMacroImportSource imported;
+    imported.materialPublication=assets;imported.material=assets->resolved[0];imported.domainKey=7;
+    imported.profile.mode=macro::MaterialMode::Granular;imported.profile.maxDisplacementMetres=.05f;
+    imported.profile.grain={71,.1f,.08f,.08f,.04f,1.f};
+    imported.normalWidth=imported.normalHeight=2;imported.normalSourceCertified=true;
+    std::vector<uint8_t> normalBytes;
+    for(size_t i=0;i<4;++i)normalBytes.insert(normalBytes.end(),normal.begin(),normal.end());
+    imported.normalRgba=std::make_shared<const std::vector<uint8_t>>(std::move(normalBytes));
+    imported.heightSourceCertified=true;
+    imported.heightMips={{2,2,std::make_shared<const std::vector<uint8_t>>(4,height)},
+                         {1,1,std::make_shared<const std::vector<uint8_t>>(1,height)}};
+    const auto importPlan=buildTerrainMacroImport(assets,palette,
+        std::span<const TerrainMacroImportSource>(&imported,1),0,0,256,true,true);
+    CHECK(importPlan&&importPlan->upload&&importPlan->rayBlend);
+    terrainMacroAssets=publishTerrainMacroAssets(dev,importPlan,reliefPool,true);
+    CHECK(terrainMacroAssets&&terrainMacroAssets->status==TerrainMacroAssetStatus::Ready&&
+        terrainMacroAssets->material->macroRelief&&terrainMacroAssets->material->macroRelief->rayHeight&&
+        terrainMacroAssets->rayBlend);
     LumaLight lamp;lamp.key=1;lamp.position={8,4,8};lamp.radius=20;lamp.intensity=2;
     LumaWeaveRegistry lights;lights.publish({lamp});
     LumaWeaveClusters clusters;clusters.rebuild(lights,LumaClusterConfig{});
@@ -219,7 +249,8 @@ void run(gfx::Device& dev,bool gpuRoute){
     GeometryClipmapMaskedSettings settings;settings.route.mode=GeometryClipmapRouteMode::PreferClipmap;
     uint64_t revision=2;
     const auto frame=[&](unsigned viewIndex,bool complete,bool stale,size_t budget,bool expectBound,
-            bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={},bool relief=false){
+            bool expectTerrain,bool renderRefusal=false,std::optional<size_t> bakeBudget={},bool relief=false,
+            uint8_t terrainMacro=0,bool refuseTerrainReceipt=false){
         dev.beginFrame(kWidth,kHeight);post.pollGpu();
         const uint64_t token=100+revision,observer=1+viewIndex;
         downstream.setViewId(observer);post.beginView(token);
@@ -227,7 +258,10 @@ void run(gfx::Device& dev,bool gpuRoute){
         auto view=clip->prepare(dev,pages,observer,planGeometryClipmap(lattice,2400,800));
         CHECK(view);
         auto controlView=atlas->prepare(dev,control,observer,2400,800);
-        auto material=prepareTerrainControlPbr(dev,control,atlas,controlView,phase,assets,kOrigin);
+        const auto selectedAssets=terrainMacro&&!refuseTerrainReceipt?terrainMacroAssets->material:
+            std::shared_ptr<const TerrainControlPbrAssets>(assets);
+        auto material=prepareTerrainControlPbr(dev,control,atlas,controlView,phase,selectedAssets,kOrigin,2.f,{},{},
+            terrainMacro?terrainMacro:3);
         CHECK(material);
         const auto coverage=extractTerraWeaveClipmapCoverage(terrain,occupancy,view->window,stamp);
         CHECK(coverage);
@@ -264,11 +298,14 @@ void run(gfx::Device& dev,bool gpuRoute){
         TerraWeaveMixedLumaEmbeddedOwners embedded;
         embedded.buildings=embedded.grass=true;
         embedded.alphaVisibility=embedded.macroReliefVisibility=relief;
+        if(terrainMacro)embedded.terrainRelief=GeometryClipmapTerrainReliefOptions{
+            refuseTerrainReceipt?nullptr:terrainMacroAssets->rayBlend};
         auto result=drawTerraWeaveMixedLumaScene(dev,worldScene,terrain,occupancy,renderer,&geometry,
             owners,[&]{return embeddedComplete;},kOriginCell,kSize,clip,view,stamp,1,scope,
             post,pages,token,budget,nullptr,nullptr,frameSettings,material,{},embedded);
         renderer.exchangeModelPacketTap(std::move(previous));
         CHECK(result.submitted&&result.rosterBound==expectBound&&post.checkedSurfaceViewRequired());
+        CHECK(result.terrainReliefVisibilityBound==(terrainMacro!=0&&expectTerrain));
         CHECK((result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback)==expectTerrain);
         CHECK(clip->stats().bakedMorphUploads==beforeBakes+
             ((bakeBudget&&expectTerrain&&*bakeBudget!=0)?1u:0u));
@@ -279,7 +316,9 @@ void run(gfx::Device& dev,bool gpuRoute){
             if(gpuRoute)CHECK(result.casterStats.externalClusterBatches==2&&result.casterStats.externalCpuTriangles==0);
             else CHECK(result.casterStats.externalClusterBatches==0&&result.casterStats.externalCpuTriangles==4);
             CHECK(post.screen().geometryRevision()==revision&&post.screen().geometryCurrentForScene(token));
-            CHECK(post.screen().reliefGeometryActive()==relief);
+            CHECK(post.screen().reliefGeometryActive()==(relief||terrainMacro!=0)&&
+                  post.screen().terrainReliefGeometryActive()==(terrainMacro!=0)&&
+                  post.screen().gpuCasterGeometryActive()==gpuRoute);
             if(relief)CHECK(result.macroReliefVisibilityBound&&result.casterStats.reliefTriangles==2&&
                 result.casterStats.reliefSources==1&&result.casterStats.reliefHeightBytes==4);
             renderer.render(gfx::PassDesc{},&post);renderer.resolvePrisma();dev.endPass();
@@ -339,7 +378,15 @@ void run(gfx::Device& dev,bool gpuRoute){
     dynamic->markMaterialChanged();
     frame(0,true,false,8192,false,false,true); // no relief opt-in, no silent opaque substitution
     frame(0,true,false,8192,true,true,false,{},true);
+    // Combined Model ALR2 + terrain ALR3; both actual portable and GPU
+    // STRATA variants run the same checked receiver publication/dispatch.
+    frame(0,true,false,8192,true,true,false,{},true,2);
+    frame(1,true,false,8192,true,true,false,{},true,3);
+    frame(0,true,false,8192,false,false,true,{},true,3,true); // missing actual terrain receipt
+    frame(0,true,false,8192,true,true,false,{},true); // ALR3 -> ALR2 recovery
     dynamic->materials[0]=originalMaterial;dynamic->markMaterialChanged();
+    frame(0,true,false,8192,true,true,false,{},false,3); // terrain only, opaque model rows
+    frame(0,true,false,8192,true,true); // ALR3 -> ordinary recovery
 
     // The same live GeometryScene selector is shared by every subsequent view.
     // Its 64 per-frame slots include raster and complete-caster selections.
@@ -370,6 +417,7 @@ void run(gfx::Device& dev,bool gpuRoute){
     CHECK(dev.waitForResourceIdle());
     CHECK(post.drainRetiredAfterGpuIdle()&&post.shutdown());
     CHECK(clip->shutdown(dev,true)&&atlas->shutdown(dev,true)&&phase->shutdown(dev,true));
+    terrainMacroAssets.reset();CHECK(reliefPool->shutdown(dev,true));
     for(auto h:{assets->arrays.baseAo,assets->arrays.normalRoughness,assets->arrays.height})dev.destroyTexture(h);
     geometry.detachRenderer(renderer);geometry.shutdown(dev);
     CHECK(buildingOwner->shutdown());deviceLifetime.retire();

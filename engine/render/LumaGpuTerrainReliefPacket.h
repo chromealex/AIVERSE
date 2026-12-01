@@ -1,12 +1,13 @@
-// Staged ALR3 terrain + ModelDraw visibility wire format.
-// No current uploader/encoder accepts this type. ALPH and ALR2 consumers
-// stay unchanged; native terrain traversal and receiver admission are
-// separate stages. All offsets are relative uint32 WORDS in the same
+// ALR3 terrain + ModelDraw visibility wire format.
+// The diagnostic type cannot enter the native owner directly. A fresh,
+// stamped synchronous candidate carries the live source proof separately.
+// All offsets are relative uint32 WORDS in the same
 // existing node sidecar payload; no new GPU binding or mesh.
 #pragma once
 #include "TerrainControlMacroRayVisibility.h"
 #include "LumaGpuReliefPacket.h"
 #include "LumaTerrainReliefWire.h"
+#include "LumaGpuTerrainReliefNativePacket.h"
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -31,7 +32,7 @@ public:
     // Compare its actual geometry, not only count. The terrain suffix is
     // supplied solely by the checked selected source, never by caller tags.
     static std::optional<LumaGpuTerrainReliefPacket> build(
-            gfx::Device& dev,const TerrainControlMacroRayVisibility& source,
+            const gfx::Device& dev,const TerrainControlMacroRayVisibility& source,
             std::span<const GiGpuBvhTri> scenePrefix,
             std::span<const GiCpuAlphaTriangle> sceneCoverage,
             std::span<const std::shared_ptr<const GiCpuAlphaImage>> images={},
@@ -41,15 +42,50 @@ public:
     // Same exact CPU prefix, in collector order, followed by ordinary
     // GPU-only override/STRATA/RtDeform reservations. No CPU chart or
     // terrain owner is inferred for an unknown GPU-produced triangle.
-    // Diagnostic only: a future native owner must rebuild in its live
-    // scene/frame/fence/revision barrier, not publish a cached candidate.
+    // Diagnostic only: the native owner uses buildNative in its live
+    // scene/frame/fence/revision barrier, never a cached candidate.
     static std::optional<LumaGpuTerrainReliefPacket> buildFixed(
-            gfx::Device& dev,const TerrainControlMacroRayVisibility& source,size_t total,
+            const gfx::Device& dev,const TerrainControlMacroRayVisibility& source,size_t total,
             std::span<const GiGpuBvhTri> scenePrefix,
             std::span<const GiCpuAlphaTriangle> sceneCoverage,
             std::span<const std::shared_ptr<const GiCpuAlphaImage>> images={},
             std::span<const LumaGpuReliefBinding> bindings={}){
         return buildImpl(dev,source,scenePrefix,sceneCoverage,images,bindings,total,true);
+    }
+    // The host certifies the complete, frozen scene roster. No cached
+    // diagnostic packet can be stamped after the fact. Retain the source
+    // only through this synchronous candidate and recheck all borrowed
+    // model/material receipts immediately before and after the RHI writes.
+    static std::optional<LumaGpuTerrainReliefNativePacket> buildNative(
+            const gfx::Device& dev,std::shared_ptr<const TerrainControlMacroRayVisibility> source,
+            std::span<const GiGpuBvhTri> scenePrefix,std::span<const GiCpuAlphaTriangle> sceneCoverage,
+            std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,
+            std::span<const LumaGpuReliefBinding> bindings,size_t total,bool fixed,
+            uint64_t sceneToken,uint64_t revision,const std::function<bool()>& hostCurrent){
+        try{
+            const GiGpuCasterFrameStamp stamp{dev.frameSerial(),dev.gpuSubmissionFence(),sceneToken,revision};
+            if(!stamp.valid()||!dev.canUpdateSharedBuffers()||!hostCurrent||!source||
+               source->dev_!=&dev||source->frame_!=stamp.frame||
+               !source->current()||!hostCurrent())return {};
+            auto packet=buildImpl(dev,*source,scenePrefix,sceneCoverage,images,bindings,total,fixed);
+            if(!packet)return {};
+            LumaGpuTerrainReliefNativePacket out;
+            out.fixed_=fixed;out.count_=total;out.geometry_=std::move(packet->geometry_);
+            out.nodes_=std::move(packet->nodes_);out.device_=&dev;out.stamp_=stamp;
+            // Keep the receipt vector itself alive, not a pointer into the
+            // caller's local vector. The actual Model owners remain frozen
+            // by the same host contract as the legacy checked roster.
+            std::vector<LumaGpuReliefBinding> retained(bindings.begin(),bindings.end());
+            out.proof_=[source=std::move(source),retained=std::move(retained),hostCurrent,&dev]{
+                if(!hostCurrent()||!source->current()||!source->mask_||
+                   !source->owner_->ownsMasked(source->view_,*source->mask_))return false;
+                for(const auto& b:retained)
+                    if(!b.model||!b.material||!b.receipt||!b.receipt->current(dev,*b.model,*b.material))return false;
+                return true;
+            };
+            if(!out.current(dev,sceneToken,revision))return {};
+            return out;
+        }catch(const std::exception&){return {};}
     }
     bool fixed()const noexcept{return fixed_;}
     size_t triangleCount()const noexcept{return triangleCount_;}
@@ -93,7 +129,7 @@ private:
     }
 
     static std::optional<LumaGpuTerrainReliefPacket> buildImpl(
-            gfx::Device& dev,const TerrainControlMacroRayVisibility& source,
+            const gfx::Device& dev,const TerrainControlMacroRayVisibility& source,
             std::span<const GiGpuBvhTri> scenePrefix,std::span<const GiCpuAlphaTriangle> sceneCoverage,
             std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,
             std::span<const LumaGpuReliefBinding> bindings,size_t total,bool fixed){

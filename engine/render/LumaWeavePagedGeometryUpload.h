@@ -7,6 +7,7 @@
 #include "GiGpuSparsePatch.h"
 #include "LumaGpuAlphaPacket.h"
 #include "LumaGpuReliefPacket.h"
+#include "LumaGpuTerrainReliefNativePacket.h"
 #include "../gfx/Gfx.h"
 #include <array>
 #include <cstring>
@@ -67,11 +68,24 @@ private:
             return publishPhysical(dev,physical);
         }catch(const std::exception&){return false;}
     }
-    bool publishPhysical(gfx::Device& dev,const GiGpuBvh& bvh){
+    bool publishTerrainRelief(gfx::Device& dev,const LumaGpuTerrainReliefNativePacket& terrain,
+            uint64_t sceneToken,uint64_t revision){
+        if(terrain.fixed()||terrain.logicalNodes()==0||terrain.triangleCount()!=terrain.triangles().size()||
+           (dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)||
+           !terrain.current(dev,sceneToken,revision)||
+           !giValidateGpuBvh(terrain.geometry_,GiGpuBvh::kMaxPagedTriangles).valid)return false;
+        try{
+            GiGpuBvh physical=terrain.geometry_;
+            physical.nodes.insert(physical.nodes.end(),terrain.nodes_.begin(),terrain.nodes_.end());
+            return publishPhysical(dev,physical,[&]{return terrain.current(dev,sceneToken,revision);});
+        }catch(const std::exception&){return false;}
+    }
+    bool publishPhysical(gfx::Device& dev,const GiGpuBvh& bvh,const std::function<bool()>& current={}){
         const auto fence=dev.gpuSubmissionFence();
         if((device_&&device_!=&dev)||!fence||!dev.gpuHealthy()||
            !dev.canUpdateSharedBuffers()||bvh.triangles.empty()||
-           bvh.triangles.size()>GiGpuBvh::kMaxPagedTriangles||bvh.nodes.size()>LumaGpuAlphaPacket::kMaxPhysicalNodes)return false;
+           bvh.triangles.size()>GiGpuBvh::kMaxPagedTriangles||bvh.nodes.size()>LumaGpuAlphaPacket::kMaxPhysicalNodes||
+           (current&&!current()))return false;
         if(ready()&&!gpuRefitActive()&&slots_[size_t(active_)].valid&&
                     same(slots_[size_t(active_)].packet.triangles,bvh.triangles)&&
                     same(slots_[size_t(active_)].packet.nodes,bvh.nodes)){
@@ -111,6 +125,7 @@ private:
         if(growNode){if(dst.node.valid())dev.destroyBuffer(dst.node);dst.node=newNode;dst.nodeCapacity=nc;}
         dst.valid=false;
         dst.lastFence=fence; // also quarantine successfully encoded prefixes on refusal
+        if(current&&!current())return false;
         Stats written;
         written.full=triPlan.full||nodePlan.full;
         const auto upload=[&](const auto& data,const GiGpuPatchPlan& plan,gfx::BufferHandle target,size_t& streamBytes){
@@ -123,7 +138,8 @@ private:
             return true;
         };
         if(!upload(bvh.triangles,triPlan,dst.tri,written.triangleBytes)||
-           !upload(bvh.nodes,nodePlan,dst.node,written.nodeBytes)||!dev.gpuHealthy())return false;
+           !upload(bvh.nodes,nodePlan,dst.node,written.nodeBytes)||!dev.gpuHealthy()||
+           (current&&!current()))return false;
         dst.packet=std::move(candidate);dst.valid=true;dst.gpuRefit=false;
         active_=next;written.residentCapacityBytes=residentCapacityBytes();stats_=written;
         return true;

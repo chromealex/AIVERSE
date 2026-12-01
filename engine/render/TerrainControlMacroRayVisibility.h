@@ -45,7 +45,7 @@ public:
     // the selected terrain suffix receives this special field. The
     // normalized blend mips must come from the SAME imported publication.
     static std::optional<TerrainControlMacroRayVisibility> build(
-            gfx::Device& dev,const GeometryClipmapGpuRenderer& owner,
+            const gfx::Device& dev,const GeometryClipmapGpuRenderer& owner,
             GeometryClipmapHeightPages& pages,const GeometryClipmapGpuLease& view,
             const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask,
             const TerrainControlPbrLease& material,const GeometryClipmapMacroGrainLease& grain,
@@ -63,6 +63,7 @@ public:
             TerrainControlMacroRayVisibility out;
             out.dev_=&dev;out.owner_=&owner;out.pages_=&pages;out.view_=view;out.mask_=mask;
             out.material_=material;out.grain_=grain;out.contrast_=contrast;out.fence_=grain->fence;
+            out.frame_=dev.frameSerial();
             const auto resources=dev.textureResources();
             const auto& map=*material->atlas->window.source;
             const auto& palette=*material->assets->macroPalette;
@@ -96,6 +97,11 @@ public:
                 }
             }
             const auto& published=grain->relief;
+            // Do not admit a grain-only fallback for an active retained
+            // height chart when the optional raster relief preflight failed.
+            for(size_t i=0;i<32;++i)if(palette.slots[i]&&palette.slots[i]->relief&&
+                palette.slots[i]->profile.maxDetail>=2&&
+                (!published||!published->layout.layer[i]||!grain->uniforms.slots[i].appearance.keys[3]))return {};
             if(published&&(!terrainMacroReliefPublicationMatches(published,material->assets->macroPalette,
                      material->assets->arrays,resources)||!published->rayHeight||
                      published->rayHeight->device!=&dev||published->rayHeight->texture!=published->texture))return {};
@@ -195,6 +201,7 @@ public:
     bool current()const noexcept{
         try{
             return dev_&&owner_&&pages_&&view_&&material_&&grain_&&fence_==dev_->gpuSubmissionFence()&&
+                (!frame_||frame_==dev_->frameSerial())&&
                 pages_->stamp()==view_->window.stamp&&owner_->ownsHeightSource(*pages_)&&
                 owner_->macroRaySourceCurrent(*dev_,view_,material_,grain_)&&
                 (!contrast_||contrast_->materialAssets==material_->assets)&&reliefTextureCurrent();
@@ -415,7 +422,7 @@ private:
         return corrected>.001f&&corrected<=baseHit?corrected:baseHit;
     }
 
-    gfx::Device* dev_=nullptr;
+    const gfx::Device* dev_=nullptr;
     const GeometryClipmapGpuRenderer* owner_=nullptr;
     GeometryClipmapHeightPages* pages_=nullptr;
     GeometryClipmapGpuLease view_;
@@ -423,7 +430,7 @@ private:
     TerrainControlPbrLease material_;
     GeometryClipmapMacroGrainLease grain_;
     std::shared_ptr<const TerrainDisplacementAssets> contrast_;
-    uint64_t fence_=0;
+    uint64_t fence_=0,frame_=0;
     std::array<Slot,32> slots_{};
     std::vector<uint32_t> words_;
     std::vector<std::array<float,4>> phase_;

@@ -18,6 +18,7 @@ struct TerraWeaveMixedLumaEmbeddedOwners {
     bool horizon=false; // actual embedded Horizon owner, when configured before streaming
     bool macroVisibility=false; // explicit standalone grain ray-only diagnostic
     bool macroReliefVisibility=false; // explicit ALR2 ModelDraw ray-only diagnostic
+    std::optional<render::GeometryClipmapTerrainReliefOptions> terrainRelief; // ALR3, independent of ModelDraw opt-in
 };
 struct TerraWeaveMixedLumaSceneResult {
     bool submitted=false; // false: invalid plan, no scene draw attempted
@@ -27,6 +28,7 @@ struct TerraWeaveMixedLumaSceneResult {
     bool alphaVisibilityBound=false; // checked host binding only; no GPU completion claim
     bool macroVisibilityBound=false;
     bool macroReliefVisibilityBound=false;
+    bool terrainReliefVisibilityBound=false; // successful checked ALR3 registration, not GPU completion
 };
 
 // Call once AFTER beginScene/beginView and committed world/terrain/STRATA
@@ -94,6 +96,10 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     if(((embedded.horizon||embedded.macroVisibility||embedded.macroReliefVisibility)&&!embedded.alphaVisibility)||
        (embedded.alphaVisibility&&(paged||!renderer.checkedTextureFreeVertexMotionAvailable()||
                                    !roster.enableAlphaVisibility()))||
+       (embedded.terrainRelief&&(paged||!material||!material->assets||!material->macroAppearance||
+          !material->assets->macroPalette||material->virtualTexture||material->farControl||
+          material->assets->textureMode!=render::TerrainControlTextureMode::Direct||
+          (embedded.terrainRelief->contrast&&embedded.terrainRelief->contrast->materialAssets!=material->assets)))||
        (embedded.macroVisibility&&!roster.enableMacroVisibility())||
        (embedded.macroReliefVisibility&&(!renderer.checkedMacroReliefVisibilityAvailable()||
                                          !roster.enableMacroReliefVisibility()))||
@@ -165,7 +171,7 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
        roster.seal(true)){
         render::GeometryClipmapLumaPublicationRequest request;
         request.post=&post;request.pages=&pages;request.sceneToken=sceneToken;
-        request.maxTriangles=maxTriangles;request.paged=paged;
+        request.maxTriangles=maxTriangles;request.paged=paged;request.terrainRelief=embedded.terrainRelief;
         if(request.bindMixedRoster(roster)){
             scope.automaticLuma=std::move(request);
             result.rosterBound=true;
@@ -180,6 +186,9 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         result.terrain=drawTerraWeaveSparseMaskedClipmapDiagnostic(terrain,authoring,
             renderer,gpu,view,stamp,coverageVersion,std::move(scope),settings,
             terrainOrigin,gfx::PixelFormat::RGBA16F,material,feedback,includeGrass);
+        result.terrainReliefVisibilityBound=bool(embedded.terrainRelief)&&
+            result.terrain==TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback&&
+            post.screen().terrainReliefGeometryActive()&&post.screen().geometryCurrentForScene(sceneToken);
     }else{
         terrain.draw(renderer,terrainOrigin,includeGrass);
     }

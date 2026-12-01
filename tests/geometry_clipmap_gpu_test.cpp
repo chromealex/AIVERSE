@@ -215,6 +215,8 @@ public:
     bool gpuHealthy()const override{return healthy;}
     uint64_t gpuSubmissionFence()const override{return fence;}
     uint64_t gpuCompletedFence()const override{return completed;}
+    uint64_t frameOffset=0;
+    uint64_t frameSerial()const override{return fence?fence+frameOffset:0;}
     bool waitForResourceIdle()override{++idleWaits;return false;}
     bool canUpdateSharedBuffers()const override{return fence&&!pass;}
     bool supports(PixelFormat)const override{return true;}
@@ -2352,12 +2354,42 @@ void testTerrainMacroRayVisibility(){
         require(bool(grain),"ray stale U6");
         auto source=TerrainControlMacroRayVisibility::build(d,r,pages,view,mask,material,grain,scene);
         require(source&&source->current(),"current source before edit");
-        edit.before=edit.after;edit.after=old;control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
-        require(!source->current()&&!source->trace({x,1,z},{0,-1,0},2),"edited control invalidates exact ray source");
+        using Packet=LumaGpuTerrainReliefPacket;
+        using Native=LumaGpuTerrainReliefNativePacket;
+        static_assert(!std::is_convertible_v<Packet,Native>);
+        static_assert(!std::is_default_constructible_v<Native>);
+        const auto retainedSource=std::make_shared<const TerrainControlMacroRayVisibility>(std::move(*source));
         const std::array<GiGpuBvhTri,1> prefix{ordinary};
         const std::array<GiCpuAlphaTriangle,1> coverage{};
-        require(!LumaGpuTerrainReliefPacket::build(d,*source,prefix,coverage)&&
-                !LumaGpuTerrainReliefPacket::buildFixed(d,*source,5,prefix,coverage),
+        bool hostCurrent=true;const auto proof=[&]{return hostCurrent;};
+        const auto sorted=Packet::buildNative(d,retainedSource,prefix,coverage,{},{},3,false,42,7,proof);
+        const auto fixed=Packet::buildNative(d,retainedSource,prefix,coverage,{},{},5,true,42,7,proof);
+        require(sorted&&fixed&&sorted->current(d,42,7)&&fixed->current(d,42,7)&&
+                !sorted->fixed()&&fixed->fixed()&&sorted->logicalNodes()>0&&fixed->logicalNodes()==0&&
+                fixed->matchesPrefix(fixed->triangles())&&fixed->triangleCount()==5&&
+                !fixed->current(d,43,7)&&!sorted->current(d,42,8)&&
+                !Packet::buildNative(d,retainedSource,prefix,coverage,{},{},3,false,0,7,proof)&&
+                !Packet::buildNative(d,retainedSource,prefix,coverage,{},{},3,false,42,7,{}),
+                "native sorted/fixed require the exact scene/frame/fence/revision and host proof");
+        hostCurrent=false;
+        require(!sorted->current(d,42,7)&&!fixed->current(d,42,7)&&
+                !Packet::buildNative(d,retainedSource,prefix,coverage,{},{},5,true,42,7,proof),
+                "late roster refusal invalidates a prepared native candidate");
+        hostCurrent=true;
+        ++d.frameOffset;
+        require(!sorted->current(d,42,7)&&!fixed->current(d,42,7)&&
+                !Packet::buildNative(d,retainedSource,prefix,coverage,{},{},3,false,42,7,proof),
+                "different frame cannot restamp an earlier reference, even on same fence");
+        --d.frameOffset;
+        const auto fence=d.fence;++d.fence;
+        require(!sorted->current(d,42,7)&&!fixed->current(d,42,7),"later submission cannot reuse a native candidate");
+        d.fence=fence;
+        edit.before=edit.after;edit.after=old;control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
+        require(!retainedSource->current()&&!retainedSource->trace({x,1,z},{0,-1,0},2)&&
+                !sorted->current(d,42,7)&&!fixed->current(d,42,7),"edited control invalidates exact ray source");
+        require(!Packet::build(d,*retainedSource,prefix,coverage)&&
+                !Packet::buildFixed(d,*retainedSource,5,prefix,coverage)&&
+                !Packet::buildNative(d,retainedSource,prefix,coverage,{},{},5,true,42,7,proof),
                 "stale atlas cannot mint a native candidate");
     }
     const auto arrays=assets->arrays;

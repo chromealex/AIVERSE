@@ -10,6 +10,7 @@
 #include "GiGpuCasterStatusTail.h"
 #include "LumaGpuAlphaPacket.h"
 #include "LumaGpuReliefPacket.h"
+#include "LumaGpuTerrainReliefNativePacket.h"
 #include "GiGpuCasterVulkanShaders.h"
 #include "GiGpuClusterCasterBatch.h"
 #include "GiGpuDeformedCasterBatch.h"
@@ -266,9 +267,10 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
         GiGpuCasterCandidateBuffers buffers,GiGpuCasterCandidateReceipt& receipt,
         size_t limit=GiGpuBvh::kMaxPagedTriangles,
         std::span<const GiGpuDeformedCasterBatch> deformed={},const LumaGpuAlphaFixedTail* alpha=nullptr,
-        const LumaGpuReliefFixedTail* relief=nullptr){
+        const LumaGpuReliefFixedTail* relief=nullptr,
+        const LumaGpuTerrainReliefNativePacket* terrain=nullptr){
     receipt={};
-    if(alpha&&relief)return false;
+    if(unsigned(bool(alpha))+unsigned(bool(relief))+unsigned(bool(terrain))>1u)return false;
     const auto fence=dev.gpuSubmissionFence(),frame=dev.frameSerial();
     const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
     // Both backends consume the same admitted dedicated override streams.
@@ -307,19 +309,23 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
     GiGpuCasterStatusTail tail{topology.nodes.size(),0};
     if(vulkan&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
                                     offsetof(GiGpuBvhNode,meta),tail))return false;
-    const std::span<const GiGpuBvhNode> sidecar=relief?relief->nodes():
+    const std::span<const GiGpuBvhNode> sidecar=terrain?terrain->nodes():relief?relief->nodes():
         alpha?alpha->nodes():std::span<const GiGpuBvhNode>{};
     const size_t extra=sidecar.size();
     if(alpha&&(!alpha->matchesPrefix(prefix)||alpha->triangleCount()!=total||!extra||
        sidecar[0].meta[0]!=LumaGpuAlphaPacket::kMagic))return false;
     if(relief&&(!relief->current(dev,sceneToken,revision)||!relief->matchesPrefix(prefix)||
        relief->triangleCount()!=total||!extra||sidecar[0].meta[0]!=LumaGpuReliefPacket::kMagic))return false;
+    if(terrain&&(!terrain->fixed()||terrain->logicalNodes()!=0||
+       !terrain->current(dev,sceneToken,revision)||!terrain->matchesPrefix(prefix)||
+       terrain->triangleCount()!=total||!extra||sidecar[0].meta[0]!=LumaTerrainReliefWire::kMagic))return false;
     if(extra&&(sidecar[0].meta[1]!=total||
        tail.physicalNodes>LumaGpuAlphaPacket::kMaxPhysicalNodes||
        extra>LumaGpuAlphaPacket::kMaxPhysicalNodes-tail.physicalNodes))return false;
     if(!giGpuCasterBufferFits(dev,buffers.triangles,total*sizeof(GiGpuBvhTri))||
        !giGpuCasterBufferFits(dev,buffers.nodes,(tail.physicalNodes+extra)*sizeof(GiGpuBvhNode))||
        !giGpuCasterBufferFits(dev,buffers.status,sizeof(uint32_t)))return false;
+    if(terrain&&!terrain->current(dev,sceneToken,revision))return false;
     const uint32_t zero=0;
     if(!dev.updateStorageBufferChecked(buffers.status,&zero,sizeof(zero))||
        (!prefix.empty()&&!dev.updateStorageBufferChecked(buffers.triangles,prefix.data(),prefix.size_bytes()))||
@@ -373,6 +379,7 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
     // into the reserved tail uint after all refit dispatches, in queue order.
     // The logical node count and traversal never include this service record.
     if(vulkan&&!dev.copyStorageBufferChecked(buffers.status,buffers.nodes,sizeof(uint32_t),0,tail.statusOffset))return false;
+    if(terrain&&!terrain->current(dev,sceneToken,revision))return false;
     receipt={frame,fence,sceneToken,revision,uint32_t(total),uint32_t(topology.nodes.size()),buffers,true};
     return true;
 }

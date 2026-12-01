@@ -302,6 +302,22 @@ public:
         geometryPublished_=true;checkedGeometry_=next;return true;
     }
 
+    // Explicit ALR3: no ordinary fallback or history substitution on
+    // refusal. The terrain source and complete caster roster were frozen
+    // in the actual masked submission barrier, not a previous frame.
+    bool publishFreshCheckedTerrainReliefGeometry(const LumaGpuTerrainReliefNativePacket& terrain,
+            uint64_t revision,uint64_t sceneToken,size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
+            std::span<const GiGpuVertexCasterRange> ranges={},
+            std::span<const GiGpuClusterCasterBatch> clusters={},
+            std::span<const GiGpuDeformedCasterBatch> deformed={}){
+        if(!sceneToken||sceneToken_!=sceneToken||!requireCheckedSurfaceView(revision)||
+           !canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setTerrainReliefGeometry(terrain,revision,sceneToken,maxTriangles,ranges,clusters,deformed))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
+    }
+
     // Only the explicit checked receiver route may publish GPU-authored
     // geometry. The producer owns the inactive destination and encoders.
     bool publishFreshCheckedGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,

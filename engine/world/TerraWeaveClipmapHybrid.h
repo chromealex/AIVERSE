@@ -53,6 +53,16 @@ struct TerraWeaveClipmapDiagnosticScope {
     std::optional<size_t> bakedMorphMaxTexels;
 };
 
+// Declare ALR3 demand before ANY masked or sparse preflight. This also
+// protects explicit callers of the lower-level hybrid bridge, not only
+// the mixed host which already declared its same-view demand.
+inline bool requireTerraWeaveTerrainReliefDemand(const TerraWeaveClipmapDiagnosticScope& scope){
+    if(!scope.automaticLuma||!scope.automaticLuma->terrainRelief)return true;
+    auto* post=scope.automaticLuma->post;
+    return post&&post==scope.receiverPost&&scope.opaqueSunAndLumaReceiversOnly&&
+        post->requireCheckedSurfaceView(scope.lumaOccluderRevision);
+}
+
 inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
         const TerraWeaveClipmapDiagnosticScope& scope,const render::Renderer3D& renderer,
         gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8) {
@@ -265,6 +275,7 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         terrain.draw(renderer,origin,includeGrass);
         return TerraWeaveClipmapDiagnosticResult::Fallback;
     };
+    if(!requireTerraWeaveTerrainReliefDemand(scope))return fallback();
     const auto receivers=terraWeaveClipmapDiagnosticReceivers(scope,renderer,mainPassFormat);
     if(!scope.diagnosticScene||!scope.exclusiveTerrainPresentation||!receivers||
        !gpu||!gpu->owns(view)||!gpu->blockTemplates()||gpu->colourFormat()!=mainPassFormat||
@@ -308,9 +319,19 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         // On any refusal before publication the prior BVH is untouched.
         const render::GeometryClipmapRenderOriginCm presentation{origin.x,origin.y,origin.z};
         if(!gpu->prepareMasked(selectedView,mask)||
-           !gpu->prepareCheckedReceivers(selectedView,material,presentation,!mask->transition.empty())||
-           !scope.automaticLuma->publish(*gpu,selectedView,*mask,presentation,
-                                         scope.receiverPost,scope.lumaOccluderRevision))
+           !gpu->prepareCheckedReceivers(selectedView,material,presentation,!mask->transition.empty()))
+            return fallback();
+        render::GeometryClipmapMacroGrainLease terrainGrain;
+        if(scope.automaticLuma->terrainRelief){
+            // The analytic view vector is not used by ray-only visibility;
+            // retain the actual selected geometry, projection, U6 and
+            // material generation. Receivers still use ordinary depth.
+            terrainGrain=gpu->prepareMacroGrains(selectedView,material,presentation,
+                render::geometryClipmapMatrix(renderer.viewProj()),{0,1,0},false,!mask->transition.empty());
+            if(!terrainGrain)return fallback();
+        }
+        if(!scope.automaticLuma->publish(*gpu,selectedView,*mask,presentation,
+                scope.receiverPost,scope.lumaOccluderRevision,mask,material,terrainGrain))
             return fallback();
         // Re-run the ordinary exact published-revision admission, not
         // provisional publication readiness. Any later registration refusal
@@ -341,7 +362,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveSparseMaskedClipmapDiagno
         gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8,
         const render::TerrainControlPbrLease& material={},
         render::TerrainControlFeedbackCapture feedback={},bool includeGrass=true) {
-    if(scope.diagnosticScene&&scope.exclusiveTerrainPresentation&&terraWeaveClipmapDiagnosticReceivers(scope,renderer,mainPassFormat)&&
+    if(requireTerraWeaveTerrainReliefDemand(scope)&&scope.diagnosticScene&&scope.exclusiveTerrainPresentation&&
+       terraWeaveClipmapDiagnosticReceivers(scope,renderer,mainPassFormat)&&
        scope.sparseOccupancyComplete&&gpu&&gpu->owns(view)) {
         auto roster=extractTerraWeaveClipmapCoverage(terrain,authoring,view->window,stamp);
         if(roster)return drawTerraWeaveMaskedClipmapDiagnostic(terrain,renderer,gpu,view,

@@ -1058,7 +1058,7 @@ public:
     // CPU ray-only diagnostic admission; no shader/depth parity claim.
     // The host retains the exact prepared view/material and freezes both
     // authoritative maps until the synchronous diagnostic is complete.
-    bool macroRaySourceCurrent(gfx::Device& d,const GeometryClipmapGpuLease& view,
+    bool macroRaySourceCurrent(const gfx::Device& d,const GeometryClipmapGpuLease& view,
             const TerrainControlPbrLease& material,const GeometryClipmapMacroGrainLease& grain)const{
         return usable(d)&&owns(view)&&grain&&grainMatches(d,view,material,grain->projection,grain)&&
             terrainControlPbrMatches(material,material->renderOrigin,view->observerId)&&
@@ -1452,7 +1452,7 @@ private:
             if(!grainReady_[grainKey(seam,vt,far,phase,withRelief,sampleFormat,residual)])return false;
         return true;
     }
-    bool grainMatches(gfx::Device& d,const GeometryClipmapGpuLease& view,
+    bool grainMatches(const gfx::Device& d,const GeometryClipmapGpuLease& view,
             const TerrainControlPbrLease& material,const std::array<float,16>& vp,
             const GeometryClipmapMacroGrainLease& grain)const {
         return grain&&grain->owner==this&&grain->geometry==view&&grain->material==material&&
@@ -1506,7 +1506,7 @@ private:
             d.warmPipelineColorStatus(grainPipelines_[i],format)==gfx::Device::PipelineColorWarmStatus::Ready;
         return grainReady_[i];
     }
-    bool usable(gfx::Device& d)const {
+    bool usable(const gfx::Device& d)const {
         return ready_&&device_==&d&&d.gpuHealthy()&&d.gpuSubmissionFence()!=0;
     }
     GeometryClipmapGpuLease defer(){++stats_.deferred;return {};}

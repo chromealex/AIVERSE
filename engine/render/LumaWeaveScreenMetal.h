@@ -156,13 +156,13 @@ public:
             if(denoise_.valid())dev_->destroyCompute(denoise_);
             if(pbr_.valid())dev_->destroyCompute(pbr_);
             if(pbrDenoise_.valid())dev_->destroyCompute(pbrDenoise_);
-            for(auto h:{casterExpand_,casterRefit_,pbrCaster_,pbrAlpha_,pbrAlphaCaster_,pbrRelief_,pbrReliefCaster_,clusterCasterScan_,clusterCasterExpand_})
+            for(auto h:{casterExpand_,casterRefit_,pbrCaster_,pbrAlpha_,pbrAlphaCaster_,pbrRelief_,pbrReliefCaster_,pbrTerrainRelief_,pbrTerrainReliefCaster_,clusterCasterScan_,clusterCasterExpand_})
                 if(h.valid())dev_->destroyCompute(h);
         }
         dev_=nullptr;vulkan_=false;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
         lightBuffer_={};clusterBuffer_={};indexBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
-        casterExpand_={};casterRefit_={};pbrCaster_={};pbrAlpha_={};pbrAlphaCaster_={};pbrRelief_={};pbrReliefCaster_={};gpuCasterStamp_={};alphaStamp_={};reliefGeometry_=false;
+        casterExpand_={};casterRefit_={};pbrCaster_={};pbrAlpha_={};pbrAlphaCaster_={};pbrRelief_={};pbrReliefCaster_={};pbrTerrainRelief_={};pbrTerrainReliefCaster_={};gpuCasterStamp_={};alphaStamp_={};reliefGeometry_=false;terrainReliefGeometry_=false;
         clusterCasterScan_={};clusterCasterExpand_={};
         raw_={};for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
         sourcePacket_={};settings_={};worstCandidates_=worstShadowCasters_=0;
@@ -217,6 +217,7 @@ public:
     bool gpuCasterGeometryActive()const noexcept{return gpuCasterStamp_.valid();}
     bool alphaGeometryActive()const noexcept{return alphaStamp_.valid();}
     bool reliefGeometryActive()const noexcept{return alphaGeometryActive()&&reliefGeometry_;}
+    bool terrainReliefGeometryActive()const noexcept{return reliefGeometryActive()&&terrainReliefGeometry_;}
     bool geometryCurrentForScene(uint64_t sceneToken)const {
         if(alphaGeometryActive()&&(!dev_||!pagedGeometryActive_||
            pagedGeometry_.gpuRefitActive()!=gpuCasterGeometryActive()||
@@ -308,7 +309,7 @@ public:
         // Legacy standalone callers retain the original flat upload API.
         if(maxTriangles>GiGpuBvh::kMaxTriangles){
             if(!pagedGeometry_.publish(*dev_,bvh))return false;
-            pagedGeometryActive_=true;gpuCasterStamp_={};alphaStamp_={};reliefGeometry_=false;
+            pagedGeometryActive_=true;gpuCasterStamp_={};alphaStamp_={};reliefGeometry_=false;terrainReliefGeometry_=false;
             nodeCount_=uint32_t(bvh.nodes.size());
             geometryRevision_=revision;geometryReady_=true;historyValid_=false;
             return true;
@@ -322,7 +323,7 @@ public:
                             bvh.nodes.empty()?nullptr:bvh.nodes.data());
         if(!nodes.valid()){dev_->destroyBuffer(tri);return false;}
         dev_->destroyBuffer(triangleBuffer_);dev_->destroyBuffer(nodeBuffer_);
-        triangleBuffer_=tri;nodeBuffer_=nodes;pagedGeometryActive_=false;gpuCasterStamp_={};alphaStamp_={};reliefGeometry_=false;
+        triangleBuffer_=tri;nodeBuffer_=nodes;pagedGeometryActive_=false;gpuCasterStamp_={};alphaStamp_={};reliefGeometry_=false;terrainReliefGeometry_=false;
         nodeCount_=uint32_t(bvh.nodes.size());
         geometryRevision_=revision;geometryReady_=true;historyValid_=false;
         return true;
@@ -357,6 +358,32 @@ public:
                                         nullptr,prefixCoverage,images,bindings);
     }
 
+    // ALR3 native candidates are built once from the exact selected
+    // terrain owner and scene roster, within this same checked barrier.
+    bool setTerrainReliefGeometry(const LumaGpuTerrainReliefNativePacket& terrain,
+            uint64_t revision,uint64_t sceneToken,size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
+            std::span<const GiGpuVertexCasterRange> ranges={},
+            std::span<const GiGpuClusterCasterBatch> clusters={},
+            std::span<const GiGpuDeformedCasterBatch> deformed={}){
+        if(!pbrAvailable()||busy()||!dev_->gpuHealthy()||!dev_->canUpdateSharedBuffers()||
+           !revision||!sceneToken||!maxTriangles||maxTriangles>GiGpuBvh::kMaxPagedTriangles||
+           terrain.triangleCount()>maxTriangles||(geometryReady_&&revision<=geometryRevision_)||
+           !terrain.current(*dev_,sceneToken,revision))return false;
+        const bool gpu=!ranges.empty()||!clusters.empty()||!deformed.empty();
+        if(gpu!=terrain.fixed())return false;
+        if(gpu)return setGpuCasterGeometryImpl(terrain.triangles(),ranges,revision,sceneToken,maxTriangles,
+            clusters,deformed,nullptr,{},{},{},&terrain);
+        const GiGpuCasterFrameStamp stamp{dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,revision};
+        if(!stamp.valid()||terrain.logicalNodes()==0)return false;
+        try{
+            if(!ensureTerrainReliefPipeline(false)||
+               !pagedGeometry_.publishTerrainRelief(*dev_,terrain,sceneToken,revision))return false;
+            alphaStamp_=stamp;gpuCasterStamp_={};reliefGeometry_=terrainReliefGeometry_=true;
+            pagedGeometryActive_=true;geometryReady_=true;geometryRevision_=revision;
+            nodeCount_=uint32_t(terrain.logicalNodes());invalidateHistory();return true;
+        }catch(const std::exception&){return false;}
+    }
+
 private:
     bool setGpuCasterGeometryImpl(std::span<const GiGpuBvhTri> prefix,
             std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
@@ -364,9 +391,10 @@ private:
             std::span<const GiGpuDeformedCasterBatch> deformed,const LumaGpuAlphaFixedTail* alpha,
             std::span<const GiCpuAlphaTriangle> prefixCoverage,
             std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,
-            std::span<const LumaGpuReliefBinding> bindings){
+            std::span<const LumaGpuReliefBinding> bindings,
+            const LumaGpuTerrainReliefNativePacket* terrain=nullptr){
         const bool relief=!bindings.empty();
-        if((alpha&&relief)||!gpuCasterSourcesSupported(!ranges.empty(),!deformed.empty())||busy()||!dev_->gpuHealthy()||
+        if(unsigned(bool(alpha))+unsigned(relief)+unsigned(bool(terrain))>1u||!gpuCasterSourcesSupported(!ranges.empty(),!deformed.empty())||busy()||!dev_->gpuHealthy()||
            !dev_->canUpdateSharedBuffers()||!revision||!sceneToken||
            (geometryReady_&&revision<=geometryRevision_)||
            (ranges.empty()&&clusters.empty()&&deformed.empty()))return false;
@@ -375,12 +403,14 @@ private:
         size_t count=0;
         if(!giGpuCasterTriangleCount(prefix.size(),ranges,clusters,maxTriangles,count,deformed))return false;
         if(alpha&&(!alpha->matchesPrefix(prefix)||alpha->triangleCount()!=count||alpha->nodes().empty()))return false;
+        if(terrain&&(!terrain->fixed()||!terrain->matchesPrefix(prefix)||terrain->triangleCount()!=count||
+                     !terrain->current(*dev_,sceneToken,revision)))return false;
         if(!giGpuMixedCasterSourcesCurrent(*dev_,prefix,ranges,clusters,deformed,sceneToken,revision))return false;
         GiGpuCasterRefitTopology topology;
         if(!makeGiGpuCasterRefitTopology(count,topology)||!ensureGpuCasterPipelines()||
            (!clusters.empty()&&!ensureClusterCasterPipelines())||
            (alpha&&!ensureAlphaCasterPipeline())||
-           (relief&&!ensureReliefCasterPipeline()))return false;
+           (relief&&!ensureReliefCasterPipeline())||(terrain&&!ensureTerrainReliefPipeline(true)))return false;
         // Rebuild from current receipts only after pipeline and topology
         // admission. No caller-supplied stale ALR2 tail can be published.
         std::optional<LumaGpuReliefFixedTail> fixedRelief;
@@ -391,7 +421,7 @@ private:
                 if(!fixedRelief)return false;
             }catch(const std::exception&){return false;}
         }
-        const size_t extra=relief?fixedRelief->nodes().size():alpha?alpha->nodes().size():0;
+        const size_t extra=terrain?terrain->nodes().size():relief?fixedRelief->nodes().size():alpha?alpha->nodes().size():0;
         GiGpuCasterStatusTail tail{topology.nodes.size(),0};
         if(vulkan_&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
                                          offsetof(GiGpuBvhNode,meta),tail))return false;
@@ -403,17 +433,19 @@ private:
                     for(const auto& binding:bindings)
                         if(!binding.model||!binding.material||!binding.receipt||
                            !binding.receipt->current(*dev_,*binding.model,*binding.material))return false;
+                    if(terrain&&!terrain->current(*dev_,sceneToken,revision))return false;
                     GiGpuCasterCandidateReceipt receipt;
                     return encodeGiGpuMixedCasterCandidate(*dev_,
                         {casterExpand_,casterRefit_,clusterCasterScan_,clusterCasterExpand_},
                         prefix,ranges,clusters,sceneToken,revision,{tri,nodes,status},receipt,maxTriangles,deformed,alpha,
-                        fixedRelief?&*fixedRelief:nullptr)&&
+                        fixedRelief?&*fixedRelief:nullptr,terrain)&&
                         receipt.encoded&&receipt.triangles==count&&receipt.nodes==topology.nodes.size()&&
                         stamp.matches(receipt.frameSerial,receipt.fence,receipt.sceneToken,receipt.geometryRevision)&&
                         receipt.buffers.triangles==tri&&receipt.buffers.nodes==nodes&&receipt.buffers.status==status;
                 },extra))return false;
-        gpuCasterStamp_=stamp;alphaStamp_=(alpha||relief)?stamp:GiGpuCasterFrameStamp{};
-        reliefGeometry_=relief;pagedGeometryActive_=true;geometryReady_=true;
+        gpuCasterStamp_=stamp;alphaStamp_=(alpha||relief||terrain)?stamp:GiGpuCasterFrameStamp{};
+        reliefGeometry_=relief||terrain;terrainReliefGeometry_=bool(terrain);
+        pagedGeometryActive_=true;geometryReady_=true;
         geometryRevision_=revision;nodeCount_=uint32_t(topology.nodes.size());
         invalidateHistory();return true;
     }
@@ -433,7 +465,7 @@ public:
                 luma_vk::kDirectPbrAlpha,"Luma UV-aware checked direct GGX"});
             const auto nodes=uint32_t(packet->logicalNodes());
             if(!pbrAlpha_.valid()||!pagedGeometry_.publishAlpha(*dev_,std::move(*packet)))return false;
-            alphaStamp_=stamp;gpuCasterStamp_={};reliefGeometry_=false;pagedGeometryActive_=true;geometryReady_=true;
+            alphaStamp_=stamp;gpuCasterStamp_={};reliefGeometry_=false;terrainReliefGeometry_=false;pagedGeometryActive_=true;geometryReady_=true;
             geometryRevision_=revision;nodeCount_=nodes;
             invalidateHistory();return true;
         }catch(const std::exception&){return false;}
@@ -458,7 +490,7 @@ public:
             if(!packet)return false;
             const auto nodes=uint32_t(packet->logicalNodes());
             if(!pagedGeometry_.publishRelief(*dev_,std::move(*packet)))return false;
-            alphaStamp_=stamp;gpuCasterStamp_={};reliefGeometry_=true;
+            alphaStamp_=stamp;gpuCasterStamp_={};reliefGeometry_=true;terrainReliefGeometry_=false;
             pagedGeometryActive_=true;geometryReady_=true;
             geometryRevision_=revision;nodeCount_=nodes;
             invalidateHistory();return true;
@@ -517,8 +549,8 @@ public:
                         gfx::TextureHandle objectVelocity={},uint64_t checkedSceneToken=0) {
         Submission result;
         const bool gpuCaster=gpuCasterGeometryActive(),alpha=alphaGeometryActive(),relief=reliefGeometryActive();
-        const auto checkedPipeline=relief?(gpuCaster?pbrReliefCaster_:pbrRelief_):
-            (gpuCaster?pbrAlphaCaster_:pbrAlpha_);
+        const auto checkedPipeline=terrainReliefGeometryActive()?(gpuCaster?pbrTerrainReliefCaster_:pbrTerrainRelief_):
+            relief?(gpuCaster?pbrReliefCaster_:pbrRelief_):(gpuCaster?pbrAlphaCaster_:pbrAlpha_);
         if(!geometryCurrentForScene(checkedSceneToken)||
            (gpuCaster&&(!surface.complete()||!pbrCaster_.valid()))||
            (alpha&&(!surface.complete()||!checkedPipeline.valid())))return result;
@@ -729,6 +761,16 @@ public:
     }
 
 private:
+    bool ensureTerrainReliefPipeline(bool status){
+        auto& handle=status?pbrTerrainReliefCaster_:pbrTerrainRelief_;
+        if(handle.valid())return true;
+        if(!pbrAvailable()||(status&&!gpuCasterGeometrySupported()))return false;
+        handle=dev_->createCompute({
+            status?AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS:AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF,
+            status?luma_vk::kDirectPbrTerrainReliefStatus:luma_vk::kDirectPbrTerrainRelief,
+            status?"Luma ALR3 status-gated direct GGX":"Luma ALR3 checked direct GGX"});
+        return handle.valid();
+    }
     bool ensureReliefCasterPipeline(){
         if(pbrReliefCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
@@ -848,10 +890,10 @@ private:
     gfx::Device* dev_=nullptr;
     bool vulkan_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
-    gfx::ComputeHandle casterExpand_{},casterRefit_{},pbrCaster_{},pbrAlpha_{},pbrAlphaCaster_{},pbrRelief_{},pbrReliefCaster_{};
+    gfx::ComputeHandle casterExpand_{},casterRefit_{},pbrCaster_{},pbrAlpha_{},pbrAlphaCaster_{},pbrRelief_{},pbrReliefCaster_{},pbrTerrainRelief_{},pbrTerrainReliefCaster_{};
     gfx::ComputeHandle clusterCasterScan_{},clusterCasterExpand_{};
     GiGpuCasterFrameStamp gpuCasterStamp_{},alphaStamp_{};
-    bool reliefGeometry_=false;
+    bool reliefGeometry_=false,terrainReliefGeometry_=false;
     gfx::TextureHandle raw_{},filtered_[2]{},normalDepth_[2]{};
     gfx::BufferHandle marker_{},lightBuffer_{},clusterBuffer_{},
                       indexBuffer_{},triangleBuffer_{},nodeBuffer_{};
