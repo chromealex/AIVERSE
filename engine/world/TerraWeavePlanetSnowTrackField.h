@@ -48,10 +48,11 @@ struct PlanetSnowTrackField {
                chart.sample(t.depressions,t.faceSize,t.subdivisions,face,a.raw,b.raw);
     }
     Fixed snowDepth(const std::string& body,int face,Fixed a,Fixed b,Fixed coarseDepth)const{
-        // Never introduce snow onto an exactly bare coarse surface.
-        if(coarseDepth.raw<=0)return {};
-        const auto base=std::min<int64_t>(coarseDepth.raw,planetTrackMaxRaw);
-        return Fixed::fromRaw(std::clamp<int64_t>(base+residualRaw(body,face,a,b),0,planetTrackMaxRaw));
+        // Bound positive mean correction by available coarse depth:
+        // no snow on a bare surface, and no discontinuity at zero depth.
+        const auto base=std::clamp<int64_t>(coarseDepth.raw,0,planetTrackMaxRaw);
+        const auto residual=std::clamp<int64_t>(residualRaw(body,face,a,b),-base,base);
+        return Fixed::fromRaw(std::min<int64_t>(base+residual,planetTrackMaxRaw));
     }
 };
 // Freeze only after both climate and contact systems committed the same
