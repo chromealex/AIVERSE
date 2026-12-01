@@ -69,6 +69,7 @@ struct PrismaStats {
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false;
+    float macroFocusSpotPixels=0.f; // actual encoded meter spacing, zero = centre
     uint8_t macroFocusTier=0;
     // CPU reference values at target/fixed focus, NOT measured autofocus.
     float macroFocusRadiusCapPixels=0,macroFocusReferenceRadiusPixels=0;
@@ -646,7 +647,7 @@ private:
         gfx::TextureHandle history[2]; // 1x1 RGBA32F, metric focus + cap
         int current=0;
         bool valid=false,orthographic=false;
-        float depthNear=0,depthFar=0;
+        float depthNear=0,depthFar=0,spotPixels=0;
         double time=0;
     };
     struct TemporalView {

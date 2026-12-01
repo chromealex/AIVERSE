@@ -3593,7 +3593,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 // Temporal resolves colour onto the unjittered grid, but
                 // original D32 remains in current native sample positions.
                 const float2 depthJitter=temporalResolved?fallbackJitter:float2{};
-                put(u.source,depthJitter.x,depthJitter.y,0,0);
+                const float spotPixels=macro::macroFocusSpotRadius(focusSettings,w,h);
+                 put(u.source,depthJitter.x,depthJitter.y,0,spotPixels);
                 gfx::TextureHandle meteredFocus;
                 MacroFocusView* meterView=nullptr;
                 int meterIndex=0;bool meterUsedHistory=false;
@@ -3615,6 +3616,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     const double elapsed=meterTime-mv.time;
                     meterUsedHistory=previousMacroFocusValid&&previousValid&&
                         mv.orthographic==f.orthographic&&mv.depthNear==f.depthNear&&mv.depthFar==f.depthFar&&
+                        mv.spotPixels==spotPixels&&
                         macro::macroFocusHistoryContinuous(elapsed);
                     if(mv.history[0].valid()&&mv.history[1].valid()&&meterDepth.valid()&&meterDepth!=sceneDepth){
                         MacroFocusU mu=u;
@@ -3660,6 +3662,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                         if(meterView){
                             meterView->current=meterIndex;meterView->valid=true;meterView->time=meterTime;
                             meterView->orthographic=f.orthographic;meterView->depthNear=f.depthNear;meterView->depthFar=f.depthFar;
+                            meterView->spotPixels=spotPixels;stats_.macroFocusSpotPixels=spotPixels;
                             stats_.macroFocusMeterEncoded=true;stats_.macroFocusHistoryUsed=meterUsedHistory;
                         }
                         stats_.macroFocusTier=plan.tier;

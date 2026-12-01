@@ -18,9 +18,27 @@ PF_FN float macroFocusFarCoc(float distance,float focusDistance,float sharpRange
 // One pixel per view: filtered/current metric focus, filtered tier cap, validity.
 inline constexpr const char* kMacroFocusMeter=R"(
     vec2 lo=px.xy*0.5,hi=vec2(1.0)-lo;
-    float d=TEX1(TUV(clamp(vec2(0.5)+source.xy,lo,hi))).r;
+    vec2 anchor=vec2(0.5)+source.xy;
+    float d=TEX1(TUV(clamp(anchor,lo,hi))).r;
+    float chosen=(d>=0.0&&d<1.0)?d:1.0;
+    // Keep an intentional nearer centre hit. Otherwise require two valid
+    // probes before a nearer off-centre surface may replace it.
+    // Order statistics on monotonic hardware depth avoid 9 linearizations.
+    if(source.w>0.0){
+        float first=chosen,second=1.0;
+        for(int i=0;i<9;++i){
+            if(i==4)continue;
+            vec2 offset=vec2(float(i%3-1),float(i/3-1))*px.xy*source.w;
+            float tap=TEX1(TUV(clamp(anchor+offset,lo,hi))).r;
+            if(tap>=0.0&&tap<1.0){
+                if(tap<first){second=first;first=tap;}
+                else if(tap<second)second=tap;
+            }
+        }
+        chosen=min(chosen,second);
+    }
     float raw=lens.x;
-    if(d>=0.0&&d<1.0)raw=macroFocusViewDepth(d,depthInfo);
+    if(chosen<1.0)raw=macroFocusViewDepth(chosen,depthInfo);
     float filtered=raw,cap=focus.x;
     if(source.z>0.5){
         vec4 old=TEX2(vec2(0.5));
@@ -35,7 +53,7 @@ inline constexpr const char* kMacroFocusFar=R"(
     // lens = target/fixed focus, projection Y, minimum sharp range,
     //        fraction of visible metric height in focus.
     // focus = maximum tier radius, full-blur half-height, autofocus, alpha.
-    // source = native depth jitter in UV, meter available, 0.
+    // source = native depth jitter in UV, meter available, spot spacing.
     vec2 lo=px.xy*0.5,hi=vec2(1.0)-lo;
     // Exact native colour texel: foreground is a copy, not a resample.
     vec4 center=FETCH0(floor(clamp(TUV(s),lo,hi)/px.xy));
@@ -50,7 +68,7 @@ inline constexpr const char* kMacroFocusFar=R"(
             focusDistance=macroFocusViewDepth(centralDepth,depthInfo);
         rawDistance=focusDistance;
     }
-    // Never defocus the current focal plane because the filter lags.
+    // Never defocus the selected current focal plane because the filter lags.
     float protectedDistance=max(rawDistance,focusDistance);
     float halfHeight=(depthInfo.z>0.5?1.0:focusDistance)/lens.y;
     if(!(halfHeight>0.0))RETURN(center);

@@ -57,7 +57,7 @@ struct Capture {
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false,macroFocusReadReady=false;
     gfx::TextureReadbackResult macroFocusRead;
     uint8_t macroFocusTier=0;
-    float macroFocusRadius=0;
+    float macroFocusRadius=0,macroFocusSpotPixels=0;
     uint32_t receiverMatchedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
@@ -189,6 +189,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.macroFocusHistoryUsed=prisma.stats().macroFocusHistoryUsed;
     c.macroFocusTier=prisma.stats().macroFocusTier;
     c.macroFocusRadius=prisma.stats().macroFocusReferenceRadiusPixels;
+    c.macroFocusSpotPixels=prisma.stats().macroFocusSpotPixels;
     dev.endPass();
     if(c.macroFocusMeterEncoded){
         require(dev.readTextureAsync(prisma.macroFocusHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
@@ -1105,6 +1106,42 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 prisma.retireView(av);prisma.retireView(bv);
                 require(!prisma.macroFocusHistoryForDiagnostics(av).valid()&&!prisma.macroFocusHistoryForDiagnostics(bv).valid(),"focus view retirement");
                 std::puts("[macro-materials] PASS PRISMA macro autofocus GPU adaptation, cut and view isolation");
+                // Actual edge of the near quad crosses the nine-probe spot
+                // but misses the centre pixel. The ordinary far checker fills it.
+                constexpr uint64_t edgeView=1011,centerView=1012;
+                auto spot=smooth;spot.autofocusSpotPixels=3.f;
+                auto centerOnly=spot;centerOnly.autofocusSpotPixels=0.f;
+                prisma.setViewMacroFocus(edgeView,spot);
+                prisma.setViewMacroFocus(centerView,centerOnly);
+                const auto edgeCapture=[&](uint64_t id,const char* name){
+                    return captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,id,
+                        false,0,name,folder,false,true,mat4::translate({-.02075f,0,0}),false,false,
+                        nullptr,nullptr,extras,0);
+                };
+                const auto edge=edgeCapture(edgeView,"macro_focus_spot_edge");
+                const auto single=edgeCapture(centerView,"macro_focus_spot_center");
+                const auto se=state(edge),ss=state(single);
+                require(edge.macroFocusSpotPixels==3.f&&single.macroFocusSpotPixels==0.f&&
+                    !edge.macroFocusHistoryUsed&&!single.macroFocusHistoryUsed,
+                    "actual spot and centre-only meter modes");
+                require(edge.depth==single.depth&&edge.hdr.pixels==single.hdr.pixels,
+                    "spot policy cannot change native scene colour or D32");
+                // Orthographic native D32 is monotonic. Verify the scene
+                // actually has a far centre and >=2 near support pixels.
+                std::array<float,9> rawProbes{};
+                for(int i=0;i<9;++i){
+                    const int x=48+(i%3-1)*3,y=48+(i/3-1)*3;
+                    rawProbes[size_t(i)]=edge.depthAt(size_t(y)*96+x);
+                }
+                require(macro::macroFocusSpotDepth(rawProbes)<rawProbes[4]&&se[1]<ss[1]-.05f,
+                    "near supported edge wins over actual far centre");
+                prisma.setViewMacroFocus(edgeView,centerOnly);
+                const auto changed=edgeCapture(edgeView,"macro_focus_spot_changed");
+                const auto sk=state(changed);
+                require(!changed.macroFocusHistoryUsed&&changed.macroFocusSpotPixels==0.f&&
+                    sk[0]==sk[1]&&std::abs(sk[1]-ss[1])<.002f,"spot policy change cold seeds");
+                prisma.retireView(edgeView);prisma.retireView(centerView);
+                std::puts("[macro-materials] PASS PRISMA macro autofocus nine-probe edge support and policy reset");
             }else{
                 std::puts("[macro-materials] PRISMA macro autofocus RGBA32F unsupported; stateless fallback");
             }

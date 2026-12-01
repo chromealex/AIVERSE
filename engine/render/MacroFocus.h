@@ -2,6 +2,7 @@
 // Presentation-only, depth-aware macro lens policy. No geometry, LOD,
 // visibility or temporal history ownership. World units are metres.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -20,6 +21,7 @@ struct MacroFocusSettings {
     float minSharpRangeMetres=.002f;
     float focusDistanceMetres=0.f; // positive fixes focus, otherwise centre depth / target
     float responseSeconds=.15f; // GPU autofocus time constant; zero = stateless
+    float autofocusSpotPixels=3.f; // native pixel spacing of 3x3 meter; zero = centre only
 };
 inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexcept {
     const auto safe=[](float v,float lo,float hi,float fallback){
@@ -32,6 +34,7 @@ inline MacroFocusSettings sanitizeMacroFocusSettings(MacroFocusSettings s) noexc
     s.minSharpRangeMetres=safe(s.minSharpRangeMetres,.00025f,1000.f,.002f);
     s.focusDistanceMetres=safe(s.focusDistanceMetres,0.f,1e8f,0.f);
     s.responseSeconds=safe(s.responseSeconds,0.f,2.f,.15f);
+    s.autofocusSpotPixels=std::round(safe(s.autofocusSpotPixels,0.f,8.f,3.f));
     return s;
 }
 struct MacroFocusPlan {
@@ -77,6 +80,26 @@ inline MacroFocusPlan planMacroFocus(const MacroFocusFrame& frame,MacroFocusSett
     if(!(reference.sharpRange>0.f))return {};
     p.referenceRadiusPixels=reference.radiusPixels;p.referenceSharpRange=reference.sharpRange;
     return p;
+}
+// Limit integer spacing to distinct native pixels even for tiny targets.
+inline float macroFocusSpotRadius(MacroFocusSettings settings,int width,int height) noexcept {
+    if(width<=2||height<=2)return 0.f;
+    settings=sanitizeMacroFocusSettings(settings);
+    return std::min(settings.autofocusSpotPixels,float((std::min(width,height)-1)/2));
+}
+// Exact CPU reference for the nine D32 probes, centre at index 4.
+// A valid centre is intentional; a nearer off-centre object needs >=2
+// samples. Sky/invalid samples cannot win. 1 = use camera target fallback.
+inline float macroFocusSpotDepth(const std::array<float,9>& depth,bool spotEnabled=true) noexcept {
+    const auto valid=[](float d){return d>=0.f&&d<1.f;};
+    const float center=valid(depth[4])?depth[4]:1.f;
+    if(!spotEnabled)return center;
+    float first=1.f,second=1.f;
+    for(float d:depth)if(valid(d)){
+        if(d<first){second=first;first=d;}
+        else if(d<second)second=d;
+    }
+    return std::min(center,second);
 }
 // GPU autofocus is seeded on first frame/cut. Time-based response rather
 // than a frame-count average; bound large frame steps and reject idle history.

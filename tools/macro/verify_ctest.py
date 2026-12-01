@@ -57,6 +57,7 @@ MATERIAL_MARKERS = {
     "macro_receiver_mrt_auto": (r"^\[macro-materials\] PASS automatic native MRT base colour height composite approach and retreat$",1),
     "macro_focus": (r"^\[macro-materials\] PASS PRISMA macro focus tier blur sharp foreground and clean temporal history$",1),
     "macro_autofocus": (r"^\[macro-materials\] PASS PRISMA macro autofocus GPU adaptation, cut and view isolation$",1),
+    "macro_autofocus_spot": (r"^\[macro-materials\] PASS PRISMA macro autofocus nine-probe edge support and policy reset$",1),
     "macro_receiver_mrt_instanced": (r"^\[macro-materials\] PASS native instanced receiver MRT batch parity and independent owner motion$",1),
     "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},
