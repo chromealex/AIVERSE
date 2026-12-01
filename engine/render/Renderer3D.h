@@ -1571,6 +1571,7 @@ public:
         return dev_&&hdrFrame_&&macroSelectedCommands_.active()&&
             !macroSelectedCommands_.blockers()&&!modelSubmissionMainEncoded_&&
             !drawCallDebug_&&studioDebugMode_==0&&!surfaceGBufferRequested_&&
+            !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rtReflectionsFrame_&&
             post_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsMaterialReceiverPass()&&
             !post_->wantsSurfaceReceiverPass();
     }
