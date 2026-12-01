@@ -5184,6 +5184,18 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_physis_planet_snowpack_test PRIVATE aiverse_engine)
     add_test(NAME physis_planet_snowpack COMMAND aiverse_physis_planet_snowpack_test)
     set_tests_properties(physis_planet_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
+    add_executable(aiverse_terraweave_snow_lattice_test tests/terraweave_snow_lattice_test.cpp)
+    target_include_directories(aiverse_terraweave_snow_lattice_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME terraweave_snow_lattice COMMAND aiverse_terraweave_snow_lattice_test)
+    set_tests_properties(terraweave_snow_lattice PROPERTIES LABELS "TerraWeave;MACRO")
+    if(TARGET AIVERSE::physics)
+        add_executable(aiverse_terraweave_planet_snow_collision_test
+            tests/terraweave_planet_snow_collision_test.cpp engine/game/Sphere.cpp engine/game/Surface.cpp)
+        target_include_directories(aiverse_terraweave_planet_snow_collision_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+        target_link_libraries(aiverse_terraweave_planet_snow_collision_test PRIVATE aiverse_engine AIVERSE::physics)
+        add_test(NAME terraweave_planet_snow_collision COMMAND aiverse_terraweave_planet_snow_collision_test)
+        set_tests_properties(terraweave_planet_snow_collision PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO;Box3D")
+    endif()
 endif()
 
 # PHYSIS Stage 4: deterministic disaster overlays, no game genre dependencies.
