@@ -1,13 +1,13 @@
-# MACRO — Sand & Grass
+# MACRO — Sand & Grass (integrated outdoor scene)
 
-Native forward PBR demo using the existing MACRO material extension and ordinary
-LOD0 geometry. No per-grain mesh, downloaded textures or genre dependency.
+Native forward PBR, MACRO, LumaWeave indirect GI, thin-sheet subsurface,
+WindRig, physical atmosphere and PRISMA. No per-grain mesh, downloaded
+assets or genre dependency.
 
-The 4 m scene has an approximately 1.2 m wide fine-quartz path, irregular soil
-shoulders and short curved grass (3–6.7 cm). Roots remain outside the sand;
-some tips overhang it. A designated leaf is authored for a repeatable extreme
-close-up. All generated assets have metric UVs, procedural seeded maps and
-manifest hashes.
+The 4 m scene has an approximately 1.2 m fine quartz path, irregular soil
+shoulders and short curved grass (3–6.7 cm). Leaves lean over the sand,
+with rooted base geometry, metre-scale UVs and one WindRig node per blade.
+The separate hero leaf supports repeatable millimetre-scale review.
 
 ## Run on macOS (Metal)
 
@@ -15,79 +15,77 @@ From the repository root:
 
     bash demos/macro-sand-grass/run.command review
 
-Requires Python 3 + numpy + Pillow and the native CMake toolchain. Generated
-assets, build, captures and logs go under
+Requires Python 3 + numpy + Pillow and the native CMake toolchain.
+Generated assets, build, captures and logs go under
 /Volumes/KINGSTON/AIVERSE-builds/macro-sand-grass (KINGSTON 1 is also accepted).
 
-Review controls:
-- Wheel or = / -: zoom around the current focus (1.5 mm to 8 m).
-- Page Down / Page Up: next / previous authored camera focus.
-- Arrow keys: orbit around the focus; Home resets the current preset.
-- Esc: exit. This is a presentation mode, not a timed benchmark.
-
-Other modes:
+Review controls: Wheel or = / - zoom around the current focus (1.5 mm to 8 m).
+Page Down / Page Up choose an authored focus, arrows orbit, Home resets,
+Esc exits.
 
     bash demos/macro-sand-grass/run.command assets
     bash demos/macro-sand-grass/run.command tour
     bash demos/macro-sand-grass/run.command stills
 
-assets generates the glTF, textures and validates the data; tour plays a
-continuous camera track; stills renders 7 Auto/Off camera pairs at 1920x1080
-and checks real native tier counts and central crop differences. The runner
-can use AIVERSE_PYTHON, AIVERSE_JOBS or AIVERSE_RENDERBENCH overrides.
+assets generates/validates the glTF, textures and wind rig. tour plays an
+animated camera track. stills renders seven matched Auto/Off pairs at
+1920x1080 with frozen sky/wind time, checks actual native sky, GI, PRISMA,
+and sand/leaf/wind MACRO-family tiers, and exports PNGs.
 
-## Maps
+## Material maps
 
-All generated PNGs are 256x256. BaseColor is sRGB; all others are linear.
-ORM packs occlusion/roughness/metallic in R/G/B (AO neutral, metal zero).
-The maps are independent of screen zoom.
+All generated PBR PNGs are 256x256. BaseColor sRGB, normal/height/ORM linear.
+ORM packs occlusion/roughness/metallic; AO neutral, metal zero. The leaf
+reserves the occlusion texture slot for its authored thickness image.
 
 | Source | Sand | Grass |
 | --- | --- | --- |
 | Albedo | aggregate mineral pigment | leaf pigment and midrib |
 | Normal | periodic substrate relief | longitudinal fibres |
 | ORM | rough dry dielectric | less rough leaf dielectric |
-| Height | diagnostic source, not bound in granular mode | bound normalHeight, +/-25 micrometres |
-| Density | scalar 0.94 in granular profile | authoring image used by CPU root distribution |
-| Thickness | not required | authoring only, not runtime-bound |
-| Direction | not required | authoring only, not runtime-bound |
+| Height | diagnostic; granular derives substrate from normal | bound normalHeight, +/-25 micrometres |
+| Density | scalar 0.94 in granular profile | CPU root distribution |
+| Thickness | not required | bound existing subsurface thickness input |
+| Direction | not required | authoring only; dedicated anisotropic BRDF not implemented |
 
-Sand tile: 80 mm x 80 mm; canonical granular cells 0.43 mm; diameters
-0.14–0.39 mm, height up to 0.18 mm, faceted layout 4, micro-shadows 0.65,
-maxDetail=3. Granular uses the normal-derived substrate, not the exported
-height map. Per-grain pigment and finer procedural variation avoid reliance
-on enlarged albedo texels.
+Sand: 80 mm tile; canonical cells 0.43 mm; diameters 0.14–0.39 mm; height
+up to 0.18 mm, faceted layout 4, micro-shadows 0.65, maxDetail=3.
+Grass: 3.2 mm across x 16 mm along, developable tapered opaque two-sided
+ribbon with its central rib in the normal/height map. Per-leaf root/tip
+WindRig nodes, COLOR_0 node IDs and tip-weighted flutter. The native
+loader builds exact rig/mask textures using the engine's existing packer.
 
-Grass tile: 3.2 mm across x 16 mm along; normalHeight; physical UVs
-approximately follow the blade surface and arc length. Leaves are tapered
-curved opaque two-sided LOD0 ribbons with actual ridge geometry. MACRO
-adds surface relief but is not a silhouette-expanding leaf generator.
-No alpha cards or generated microgeometry mesh. No transmission, wind or
-subsurface integration claimed (the present MACRO native permutation
-declines several of these paths).
+## Lighting and post
 
-## Camera poses
+The physical sky owns Rayleigh/Mie atmosphere, sun disc, clouds and
+atmospheric shafts. Surface lighting uses the same authored sun plus
+hemisphere fill and one-bounce CPU LumaWeave probes (180 probes, 0.5 m spacing).
+GI geometry is a rest-pose snapshot, not per-grain or per-wind-frame GI.
+The leaf uses the existing grass thin-sheet preset (0.42 transmission).
+Its thickness texture controls the existing thickness path; it does not
+make the thin diffuse fraction vary spatially by itself.
 
-1. Path overview.
-2. Low grass edge.
-3. Sand at roughly 20 cm.
-4. Sand at roughly 8 mm.
-5. Sand at roughly 2 mm.
-6. Single grass blade.
-7. Grass blade at roughly 4 mm.
+PRISMA HDR, AO, auto exposure, temporal resolve, restrained bloom,
+color grading and SMAA; full native resolution. No DOF or motion blur
+in the microscopic review, to avoid hiding detail. No competing legacy
+sunShafts/volumetric screen lighting. No direct LUMA MRT, SSR, RT
+reflections, or reflection probes in this recipe.
 
-Near clip 0.7 mm. Existing camera tours keep their 1 cm minimum; the
-demo explicitly opts into 1.5 mm.
+## Native resource contract
 
-## Validation status
+Ordinary forward MACRO + thin sheet shares the existing U2 material and
+U6 MACRO uniforms; relief tex13. Indirect GI + MACRO relocates GI to U7
+and tex14. Engine-owned WindRig only: vertex tables tex14/15 and GI tex16
+(17 fragment-addressable slots required with wind and GI; Metal has 32).
+Arbitrary graphs, unsupported MRT, VT, reflection probes and replay remain
+conservatively excluded. Local metric checks can still reject deformed
+leaf pixels; no silhouette expansion or exact deformed microgeometry
+history claim. History rejection is intentional for uncertified wind draws.
 
-Source added against MACRO Stage 19B8a. Python asset verification and native
-Metal runs are authored, not executed here. The native activity verifier
-requires real reports, both modes, complete frames, and positive analytical
-tier counts plus central crop change for the two extreme close-up poses.
-It does not establish per-material coverage, depth correctness, visual
-quality, GPU timings, wind/deformation or release readiness. Inspect the
-actual paired PNGs. Use HDR forward (not LUMA MRT/dynamic GI/SSR) until
-the corresponding MACRO routes are certified.
+## Verification status
 
-See docs/handoffs/macro-sand-grass-demo-2026-12-01.md.
+Source integrated, tests authored; no native compilation, GPU or visual
+acceptance performed in the connector environment. The capture gate checks
+actual material-family routes, not exact per-pixel proof or performance.
+Inspect real paired PNGs. See
+docs/handoffs/macro-sand-grass-integrated-2026-12-01.md for commands and limits.
