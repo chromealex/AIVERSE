@@ -10,8 +10,9 @@ export type TextureOutput='color'|'normal'|'mask';
 export const generatedChannel:Record<TextureOutput,TextureChannel>={color:'texture',normal:'normalMap',mask:'teamMask'};
 export function materialGraph(name:string,material:MaterialData,patch:MaterialPatch={}):GraphView {
  const effective:MaterialData={...material,...patch},nodes:NodeView[]=[],links:Link[]=[];
- const macroHeight=materialFields(material,patch).find(f=>f.key==='aiverseMacro.heightTexture')?.value;
- const macroMode=materialFields(material,patch).find(f=>f.key==='aiverseMacro.mode')?.value;
+ const fields=materialFields(material,patch);
+ const macroHeight=fields.find(f=>f.key==='aiverseMacro.heightTexture')?.value;
+ const macroMode=fields.find(f=>f.key==='aiverseMacro.mode')?.value;
  nodes.push({id:'material',label:name,x:560,y:150,inputs:[
   ...textureChannels.map(([id])=>({id,type:'texture'})),{id:'aiverseMacro.heightTexture',type:'texture'},{id:'factors',type:'pbr'},{id:'shader',type:'shader'},{id:'base',type:'material'}
  ],outputs:[{id:'surface',type:'material'}]});
