@@ -1,6 +1,6 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
-#include "engine/render/GeometryClipmapMacroGrainShaders.h"
+#include "engine/render/GeometryClipmapMacroReliefShaders.h"
 #include "engine/render/MacroSelectedCommands.h"
 #include <chrono>
 #include <filesystem>
@@ -31,7 +31,7 @@ public:
     std::vector<std::pair<uint32_t,uint32_t>> drawRanges;
     GeometryClipmapDrawUniforms current{};
     TerrainControlPbrUniforms materialUniforms{};
-    std::array<TextureHandle,14> boundTextures{};
+    std::array<TextureHandle,15> boundTextures{};
     TerrainControlFarUniforms farUniforms{};
     TerrainControlMacroGpuUniforms macroUniforms{};
     TerrainControlMacroGrainGpuUniforms grainUniforms{};
@@ -106,8 +106,9 @@ public:
     void destroyTexture(TextureHandle h)override{textures.erase(h.id);heightPayloads.erase(h.id);}
     ShaderHandle createShader(const ShaderDesc& d)override{
         require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==8||
-                 d.textureSlots==13||d.textureSlots==14),"shader sources");
-        if(d.label&&std::string_view(d.label)=="Clipmap MACRO canonical grain")grainShaderIds.insert(next);
+                 d.textureSlots==13||d.textureSlots==14||d.textureSlots==15),"shader sources");
+        if(d.label&&(std::string_view(d.label)=="Clipmap MACRO canonical grain"||
+                     std::string_view(d.label)=="Clipmap MACRO canonical relief"))grainShaderIds.insert(next);
         shaders.insert(next);return {next++};
     }
     void destroyShader(ShaderHandle h)override{shaders.erase(h.id);grainShaderIds.erase(h.id);}
@@ -784,6 +785,75 @@ void testTerrainMacroGrainSource(){
     }
 }
 
+void testTerrainMacroReliefSource(){
+    auto palette=std::make_shared<TerrainControlMacroPalette>();
+    auto a=std::make_shared<macro::NormalHeightTile>();
+    a->width=3;a->height=2;
+    a->heights={-.002f,-.001f,0.f,.001f,.002f,.0003f};
+    a->normals.resize(a->heights.size(),float3{0,0,1});
+    auto b=std::make_shared<macro::NormalHeightTile>();
+    b->width=2;b->height=4;b->explicitHeight=true;
+    b->heights={0.f,.001f,.002f,-.002f,-.001f,0.f,.0002f,-.0002f};
+    b->normals.resize(b->heights.size(),float3{0,0,1});
+    macro::MaterialProfile p;
+    p.mode=macro::MaterialMode::Normal;
+    p.appearance.strength=0.f;
+    palette->slots[2]=TerrainControlMacroSlot{"terrain-pbr/derived",12,p,a};
+    p.mode=macro::MaterialMode::NormalHeight;p.heightTex=0;
+    palette->slots[19]=TerrainControlMacroSlot{"terrain-pbr/authored",19,p,b};
+    TerrainMacroReliefUpload upload;
+    require(buildTerrainMacroReliefUpload(palette,upload)&&validTerrainMacroReliefUpload(upload)&&
+            upload.layout.width==3&&upload.layout.height==4&&upload.layout.layers==2&&
+            upload.layout.layer[2]==1&&upload.layout.layer[19]==2&&upload.bytes.size()==96,
+            "heterogeneous native height charts retain exact logical dimensions");
+    const auto at=[&](uint32_t layer,uint32_t x,uint32_t y){
+        const auto i=((size_t(layer)*upload.layout.height+y)*upload.layout.width+x)*4;
+        return macro::decodeDerivedRelief(upload.bytes[i],upload.bytes[i+1],p.maxDisplacementMetres);
+    };
+    for(uint32_t y=0;y<a->height;++y)for(uint32_t x=0;x<a->width;++x)
+        require(std::abs(at(0,x,y)-a->heights[y*a->width+x])<=p.maxDisplacementMetres/32767.f,
+                "derived height quantization bound");
+    for(uint32_t y=0;y<b->height;++y)for(uint32_t x=0;x<b->width;++x)
+        require(std::abs(at(1,x,y)-b->heights[y*b->width+x])<=p.maxDisplacementMetres/32767.f,
+                "explicit height quantization bound");
+    require(at(0,0,3)==0.f&&at(1,2,0)==0.f,"padding is zero, not resampled chart");
+    auto tampered=upload;tampered.bytes[1]^=1;
+    require(!validTerrainMacroReliefUpload(tampered),"altered encoded relief bytes rejected");
+    auto alias=upload.layout;alias.layer[19]=1;
+    require(!validTerrainMacroReliefLayout(alias),"duplicate physical layer rejected");
+    macro::AnalyticGpuParams q;
+    require(packTerrainMacroReliefSlot(upload.layout,19,2,{0,1,0},false,true,q)&&
+            q.appearance.keys[2]==2&&q.appearance.keys[3]==2&&q.shape[0]==2&&q.shape[1]==4&&
+            q.grain[0]==1.f&&q.grain[3]==p.maxDisplacementMetres,
+            "canonical height U6 with exact original extent and signed encoding");
+    require(!packTerrainMacroReliefSlot(upload.layout,19,1,{0,1,0},false,true,q)&&
+            !packTerrainMacroReliefSlot(upload.layout,0,3,{0,1,0},false,true,q),
+            "absent and capped relief rejected");
+    const auto chart=packTerrainControlMacroAppearance(*palette,{},2);
+    require(chart&&chart->slots[2].detail[0]==0.f&&chart->slots[19].detail[0]==0.f,
+            "height geometry does not require procedural albedo");
+    using Phase=macro::TileModelPass;
+    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})
+        for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate}){
+            const auto shader=shaders::geometryClipmapMacroReliefShaderSource(seam,vt,far,phase);
+            const auto grain=shaders::geometryClipmapMacroGrainShaderSource(seam,vt,far,phase);
+            const bool trace=phase!=Phase::Base;
+            require(shader.vertex==grain.vertex&&
+                    shader.fragment.find("sampler2DArray tex14")!=std::string::npos&&
+                    shader.fragment.find("ivec2 size=ivec2(shape.xy)")!=std::string::npos&&
+                    shader.fragment.find("texelFetch(heightTex,ivec3(p,layer),0)")!=std::string::npos&&
+                    shader.metal.find("tex14 [[texture(14)]]")!=std::string::npos&&
+                    shader.metal.find("heightTex.read(uint2(p),layer,0)")!=std::string::npos,
+                    "canonical bilinear traversal uses logical chart extent inside padded array");
+            require((shader.fragment.find("hit=macroTraceHeight")!=std::string::npos)==trace&&
+                    (shader.metal.find("hit=macroTraceHeight")!=std::string::npos)==trace&&
+                    (shader.fragment.find("gl_FragDepth=macroTerrainDepth")!=std::string::npos)==trace&&
+                    (shader.metal.find("[[depth(any)]]")!=std::string::npos)==trace&&
+                    shader.fragment.find("macroTerrainHit&&mg.keys.w==0u")!=std::string::npos,
+                    "continuous relief same-ray phases preserve authored shading and base depth");
+        }
+}
+
 void testTerrainMacroOwner(){
     using namespace aiverse::terrain;
     TerrainMaterialPalette palette;
@@ -1073,9 +1143,71 @@ void testTerrainMacroOwner(){
     d.endPass();
     require(d.bufferCreates==oldBuffers&&d.writes==oldWrites,
             "grain main and replay create no geometry or height uploads");
+    // Prepare a signed relief texture through the same retained asset owner.
+    // Upload happens before any draw; subsequent phases only bind this handle.
+    auto reliefAssets=std::make_shared<TerrainControlPbrAssets>(*assets);
+    TerrainMacroReliefUpload reliefUpload;
+    require(buildTerrainMacroReliefUpload(profiles,reliefUpload),"bake publication uses retained palette");
+    const auto reliefTexture=d.createTexture(terrainMacroReliefTextureDesc(reliefUpload.layout));
+    auto edited=reliefUpload;edited.bytes[1]^=1;
+    const auto preUploadWrites=d.writes;
+    require(!uploadTerrainMacroRelief(d,reliefTexture,edited)&&d.writes==preUploadWrites,
+            "reject edited signed relief before any transfer");
+    reliefAssets->macroRelief=uploadTerrainMacroRelief(d,reliefTexture,reliefUpload);
+    require(reliefAssets->macroRelief&&d.writes==preUploadWrites+reliefUpload.layout.layers,
+            "complete asset-time signed array upload");
+    auto reliefMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,reliefAssets,{},2.f,{},{},2);
+    require(reliefMaterial&&r.preparePbr(view,reliefMaterial,{},true)&&
+            r.prepareMacroReplay(view,reliefMaterial,{},true),"ordinary relief fallback warm");
+    d.textureSlotLimit=14;
+    require(!r.prepareMacroGrains(view,reliefMaterial,{},broad,{0,1,0},false,true),
+            "relief texture slot capability refuses optional route");
+    d.textureSlotLimit=16;d.pendingGrainWarm=true;
+    require(!r.prepareMacroGrains(view,reliefMaterial,{},broad,{0,1,0},false,true),
+            "pending relief phase keeps ordinary terrain");
+    d.pendingGrainWarm=false;
+    auto reliefView=r.prepareMacroGrains(view,reliefMaterial,{},broad,{0,1,0},false,true);
+    require(reliefView&&reliefView->relief==reliefAssets->macroRelief&&
+            reliefView->uniforms.slots[0].appearance.keys[3]==1&&
+            reliefView->uniforms.slots[17].appearance.keys[3]==2,
+            "actual signed height chart publication at Macro2");
+    const auto reliefDrawWrites=d.writes;
+    std::vector<GeometryClipmapReplayDraw> reliefRecords;
+    d.beginPass({});
+    require(r.drawMasked(d,view,*sharedMask,broad,{},GeometryClipmapGpuPass::Colour,
+                         green,reliefMaterial,bindSun,nullptr,
+                         [&](const auto& item){reliefRecords.push_back(item);},reliefView),
+            "native relief main encoder route");
+    require(d.boundTextures[14]==reliefTexture&&
+            std::memcmp(&d.grainUniforms,&reliefView->uniforms,sizeof d.grainUniforms)==0,
+            "exact U6 and signed height array bound in main");
+    d.endPass();
+    require(reliefRecords.size()==records.size(),"relief retains selected draw ranges");
+    for(int phase=0;phase<3;++phase){
+        const bool native=phase==0;
+        macro::TileModelUniforms tile{};
+        tile.owner[3]=phase==2?0.f:1.f;
+        d.beginPass({});
+        for(size_t i=0;i<reliefRecords.size();++i){
+            const auto& item=reliefRecords[i];
+            require(item.grains&&item.pipeline!=grainRecords[i].pipeline&&
+                    item.indexCount==records[i].indexCount&&item.firstIndex==records[i].firstIndex,
+                    "relief and grain-only pipeline identity are distinct");
+            require(r.bindMacroReplay(d,view,sharedMask,reliefMaterial,item,tile,native,
+                        [&]{bindSun();return true;},reliefView)&&
+                    d.boundTextures[14]==reliefTexture&&
+                    std::memcmp(&d.grainUniforms,&reliefView->uniforms,sizeof d.grainUniforms)==0,
+                    "all scratch phases bind the actual signed chart lease");
+        }
+        d.endPass();
+    }
+    require(d.bufferCreates==oldBuffers&&d.writes==reliefDrawWrites,
+            "relief main and replay create no geometry or texture uploads");
+    reliefView.reset();reliefMaterial.reset();reliefAssets.reset();
     grain.reset();grainMaterial.reset();sharedMask.reset();
     off.reset();material.reset();atlas.reset();view.reset();
     d.fence=0;d.completed=2;
+    d.destroyTexture(reliefTexture);
     require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),
             "MACRO resource shutdown");
     require(d.grainShaderIds.empty()&&d.grainPipelineIds.empty(),"all grain pipeline resources retired");
@@ -1086,6 +1218,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testTerrainMacroGrainSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testTerrainMacroGrainSource();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
