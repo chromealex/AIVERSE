@@ -591,9 +591,10 @@ gfx::PixelFormat gpuFormat(const CompressedImage& c) {
 
 void uploadImage(gfx::Device& dev, Image& img) {
     if (img.tex.valid()) return;
-    // Weak identity of the pixels actually submitted to this upload. Cache
-    // borrowers receive the resident owner's identity, never the request's.
-    img.sourcePixelGeneration=img.sharedRgba;
+    // Only the exact, full-size uncompressed RGBA8 upload below can
+    // certify a source generation for a normal-derived relief bake.
+    // Compressed, VT and HDR paths must not certify decoded approximations.
+    img.sourcePixelGeneration.reset();
     if(img.importedLinearRadiance&&!img.compressed){
         if(!img.sharedRadiance16f||img.width<=0||img.height<=0||
            img.sharedRadiance16f->size()!=size_t(img.width)*size_t(img.height)*4u||
@@ -732,6 +733,10 @@ void uploadImage(gfx::Device& dev, Image& img) {
     }
     const auto& pixels = img.sharedRgba ? *img.sharedRgba : img.rgba;
     if (pixels.empty()) return;
+    if(!img.compressed&&img.sharedRgba&&img.width>0&&img.height>0&&
+       uint64_t(img.width)*uint64_t(img.height)<=SIZE_MAX/4u&&
+       pixels.size()==size_t(img.width)*size_t(img.height)*4u)
+        img.sourcePixelGeneration=img.sharedRgba;
     gfx::TextureDesc td;
     td.width = img.width; td.height = img.height;
     td.format = gfx::PixelFormat::RGBA8;
