@@ -4,7 +4,7 @@
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
 #include "engine/render/GeometryClipmapGpuShaders.h"
 #include "engine/render/GeometryClipmapHeightRhi.h"
-#include "engine/render/GeometryClipmapMacroGrainShaders.h"
+#include "engine/render/GeometryClipmapMacroReliefShaders.h"
 #include "engine/render/TerrainControlDisplacement.h"
 #include <cassert>
 #include <memory>
@@ -43,6 +43,7 @@ struct GeometryClipmapMacroGrainView {
     TerrainControlPbrLease material;
     std::array<float,16> projection{};
     TerrainControlMacroGrainGpuUniforms uniforms{};
+    TerrainMacroReliefLease relief; // optional exact asset publication
     uint64_t fence=0;
 };
 using GeometryClipmapMacroGrainLease=std::shared_ptr<const GeometryClipmapMacroGrainView>;
@@ -364,9 +365,9 @@ public:
             if(!materialTextures)return false;
         }
         const bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
-            grainRouteReady(false,virtualColor,far);
+            grainRouteReady(false,virtualColor,far,bool(grain->relief));
         const auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
-            (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None)]:
+            (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None,bool(grain->relief))]:
                 (virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant])):
             pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_;
         const auto fence=d.gpuSubmissionFence();
@@ -377,7 +378,10 @@ public:
             if(pbr)bindSunFrame();
             bindTerrainControlPbr(d,*material,*materialTextures,virtualColor);
             if(macroAppearance)bindTerrainControlMacroAppearance(d,*material);
-            if(grains)d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
+            if(grains){
+                d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
+                if(grain->relief)d.setTexture(kTerrainMacroReliefTextureSlot,grain->relief->texture);
+            }
             if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
             if(feedback) {
                 d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
@@ -547,10 +551,10 @@ public:
             if(!materialTextures)return false;
         }
         const bool grains=pbr&&grainMatches(d,view,material,vp,grain)&&
-            grainRouteReady(false,virtualColor,far)&&
-            (!transition||grainRouteReady(true,virtualColor,far));
+            grainRouteReady(false,virtualColor,far,bool(grain->relief))&&
+            (!transition||grainRouteReady(true,virtualColor,far,bool(grain->relief)));
         const auto mainPipeline=feedback?feedbackPipelines_[variant]:pbr?
-            (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None)]:
+            (grains?grainPipelines_[grainKey(false,virtualColor,far,macro::TileModelPass::None,bool(grain->relief))]:
                 (virtualColor?virtualPipelines_[variant]:pbrPipelines_[variant])):
             pass==GeometryClipmapGpuPass::Colour?colourPipeline_:depthPipeline_;
         const auto fence=d.gpuSubmissionFence();
@@ -562,7 +566,10 @@ public:
             if(pbr)bindSunFrame();
             bindTerrainControlPbr(d,*material,*materialTextures,virtualColor);
             if(macroAppearance)bindTerrainControlMacroAppearance(d,*material);
-            if(grains)d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
+            if(grains){
+                d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
+                if(grain->relief)d.setTexture(kTerrainMacroReliefTextureSlot,grain->relief->texture);
+            }
             if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
             if(feedback) {
                 d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
@@ -615,7 +622,7 @@ public:
             auto u=makeGeometryClipmapDrawUniforms(p,0,vp,origin,0,colour);
             u.level[0]=int32_t(origin.x);u.level[1]=int32_t(origin.z);
             const auto seamPipeline=feedback?feedbackPipelines_[variant+1]:pbr?
-                (grains?grainPipelines_[grainKey(true,virtualColor,far,macro::TileModelPass::None)]:
+                (grains?grainPipelines_[grainKey(true,virtualColor,far,macro::TileModelPass::None,bool(grain->relief))]:
                     (virtualColor?virtualPipelines_[variant+1]:pbrPipelines_[variant+1])):
                 pass==GeometryClipmapGpuPass::Colour?transitionColourPipeline_:transitionDepthPipeline_;
             d.setPipeline(seamPipeline);
@@ -623,7 +630,10 @@ public:
                 if(pbr)bindSunFrame();
                 bindTerrainControlPbr(d,*material,*materialTextures,virtualColor);
                 if(macroAppearance)bindTerrainControlMacroAppearance(d,*material);
-                if(grains)d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
+                if(grains){
+                d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
+                if(grain->relief)d.setTexture(kTerrainMacroReliefTextureSlot,grain->relief->texture);
+            }
                 if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
                 if(feedback) {
                     d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
@@ -692,26 +702,53 @@ public:
         auto& d=*device_;
         if(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan)return {};
         for(float x:vp)if(!std::isfinite(x))return {};
-        auto packed=packTerrainControlMacroGrains(*material->assets->macroPalette,
+        const auto grainOnly=packTerrainControlMacroGrains(*material->assets->macroPalette,
             material->macroDetailCap,false,towardCamera,orthographic,d.info().clipDepthZeroToOne);
-        if(!packed)return {};
+        auto packed=grainOnly.value_or(TerrainControlMacroGrainGpuUniforms{});
+        TerrainMacroReliefLease relief;
+        const auto& publication=material->assets->macroRelief;
+        if(publication&&material->macroDetailCap>=2&&
+           d.maxFragmentTextureSlots()>=kTerrainMacroReliefTextureSlots&&
+           terrainMacroReliefPublicationMatches(publication,material->assets->macroPalette,
+                                               material->assets->arrays,d.textureResources())){
+            bool anyRelief=false;
+            for(uint32_t slot=0;slot<32;++slot){
+                macro::AnalyticGpuParams q;
+                if(packTerrainMacroReliefSlot(publication->layout,slot,material->macroDetailCap,
+                    towardCamera,orthographic,d.info().clipDepthZeroToOne,q)){
+                    packed.slots[slot]=q;anyRelief=true;
+                }
+            }
+            if(anyRelief)relief=publication;
+        }
+        if(!relief&&!grainOnly)return {};
         const bool far=bool(material->farControl);
         const size_t i=(far?2:0)+4;
         if(!pbrReady_[i]||(transition&&!pbrReady_[i+1]))return {};
         const bool mayVirtual=material->virtualTexture&&virtualReady_[i]&&
                               (!transition||virtualReady_[i+1]);
         using Phase=macro::TileModelPass;
-        for(bool vt:{false,true}){
-            if(vt&&!mayVirtual)continue;
-            for(bool seam:{false,true}){
-                if(seam&&!transition)continue;
-                for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate})
-                    if(!prepareGrainPipeline(d,seam,vt,far,phase))return {};
+        const auto warmRoutes=[&](bool withRelief){
+            for(bool vt:{false,true}){
+                if(vt&&!mayVirtual)continue;
+                for(bool seam:{false,true}){
+                    if(seam&&!transition)continue;
+                    for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate})
+                        if(!prepareGrainPipeline(d,seam,vt,far,phase,withRelief))return false;
+                }
             }
+            return true;
+        };
+        // Failure of the optional relief permutations does not disable a
+        // previously supported grain-only chart or ordinary terrain.
+        if(relief&&!warmRoutes(true)){
+            relief.reset();if(!grainOnly)return {};
+            packed=*grainOnly;
         }
+        if(!relief&&!warmRoutes(false))return {};
         auto next=std::make_shared<GeometryClipmapMacroGrainView>();
         next->owner=this;next->geometry=view;next->material=material;
-        next->projection=vp;next->uniforms=*packed;next->fence=d.gpuSubmissionFence();
+        next->projection=vp;next->uniforms=packed;next->relief=relief;next->fence=d.gpuSubmissionFence();
         return next;
     }
 
@@ -737,10 +774,11 @@ public:
         if(draw.grains){
             using Phase=macro::TileModelPass;
             const auto phase=nativeCentre?Phase::NativeCentre:tile.owner[3]==0.f?Phase::Candidate:Phase::Base;
-            const auto mainKey=grainKey(draw.transition,draw.virtualColor,draw.far,Phase::None);
-            const auto phaseKey=grainKey(draw.transition,draw.virtualColor,draw.far,phase);
-            if(!grainMatches(d,view,material,draw.uniforms.viewProjection,grain)||!draw.appearance||
-               !grainRouteReady(draw.transition,draw.virtualColor,draw.far)||
+            if(!grainMatches(d,view,material,draw.uniforms.viewProjection,grain)||!draw.appearance)return false;
+            const bool withRelief=bool(grain->relief);
+            const auto mainKey=grainKey(draw.transition,draw.virtualColor,draw.far,Phase::None,withRelief);
+            const auto phaseKey=grainKey(draw.transition,draw.virtualColor,draw.far,phase,withRelief);
+            if(!grainRouteReady(draw.transition,draw.virtualColor,draw.far,withRelief)||
                draw.pipeline!=grainPipelines_[mainKey]||!grainReady_[phaseKey])return false;
             replay=grainPipelines_[phaseKey];
         }else {
@@ -774,7 +812,10 @@ public:
         if(!bindSunFrame())return false;
         bindTerrainControlPbr(d,*material,*textures,draw.virtualColor);
         if(draw.appearance)bindTerrainControlMacroAppearance(d,*material);
-        if(draw.grains)d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
+        if(draw.grains){
+            d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
+            if(grain->relief)d.setTexture(kTerrainMacroReliefTextureSlot,grain->relief->texture);
+        }
         if(draw.virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
         d.setTexture(1,slot->texture);
         d.setUniforms(0,&draw.uniforms,sizeof draw.uniforms);
@@ -993,13 +1034,13 @@ private:
             d.warmPipelineColorStatus(replayPipelines_[i],format)==gfx::Device::PipelineColorWarmStatus::Ready;
         return replayReady_[i];
     }
-    static size_t grainKey(bool transition,bool vt,bool far,macro::TileModelPass phase) {
-        return (transition?1u:0u)+(far?2u:0u)+(vt?4u:0u)+8u*size_t(phase);
+    static size_t grainKey(bool transition,bool vt,bool far,macro::TileModelPass phase,bool withRelief) {
+        return (transition?1u:0u)+(far?2u:0u)+(vt?4u:0u)+8u*size_t(phase)+(withRelief?32u:0u);
     }
-    bool grainRouteReady(bool seam,bool vt,bool far)const {
+    bool grainRouteReady(bool seam,bool vt,bool far,bool withRelief)const {
         using Phase=macro::TileModelPass;
         for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate})
-            if(!grainReady_[grainKey(seam,vt,far,phase)])return false;
+            if(!grainReady_[grainKey(seam,vt,far,phase,withRelief)])return false;
         return true;
     }
     bool grainMatches(gfx::Device& d,const GeometryClipmapGpuLease& view,
@@ -1007,27 +1048,31 @@ private:
             const GeometryClipmapMacroGrainLease& grain)const {
         return grain&&grain->owner==this&&grain->geometry==view&&grain->material==material&&
             grain->fence&&grain->fence==d.gpuSubmissionFence()&&grain->projection==vp&&
-            view&&!view->displacement&&material&&material->macroAppearance&&
+            view&&!view->displacement&&material&&material->macroAppearance&&material->assets&&
+            (!grain->relief||(grain->relief==material->assets->macroRelief&&
+                             d.maxFragmentTextureSlots()>=kTerrainMacroReliefTextureSlots))&&
             d.maxUniformBytes()>=sizeof(TerrainControlMacroGrainGpuUniforms);
     }
     bool prepareGrainPipeline(gfx::Device& d,bool transition,bool vt,bool far,
-                              macro::TileModelPass phase) {
-        const auto i=grainKey(transition,vt,far,phase);
+                              macro::TileModelPass phase,bool withRelief) {
+        const auto i=grainKey(transition,vt,far,phase,withRelief);
         const bool main=phase==macro::TileModelPass::None;
         const bool native=phase==macro::TileModelPass::NativeCentre;
         const auto format=native?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;
-        const int slots=(vt?kTerrainControlVirtualTextureSlots:7)+(far?1:0);
+        const int slots=withRelief?kTerrainMacroReliefTextureSlots:
+            (vt?kTerrainControlVirtualTextureSlots:7)+(far?1:0);
         if(d.maxFragmentTextureSlots()<slots||!d.supports(format)||
            (!main&&!d.supports(gfx::PixelFormat::RGBA32F)))return false;
         if(!grainAttempted_[i]){
             grainAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
             auto& src=grainSources_[i];
-            try {src=shaders::geometryClipmapMacroGrainShaderSource(transition,vt,far,phase);}
+            try {src=withRelief?shaders::geometryClipmapMacroReliefShaderSource(transition,vt,far,phase):
+                               shaders::geometryClipmapMacroGrainShaderSource(transition,vt,far,phase);}
             catch(const std::logic_error&){return false;}
             gfx::ShaderDesc sd{};
             sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
             sd.textureSlots=slots;sd.uniformSlots=main?7:8;sd.linearTarget=true;
-            sd.label="Clipmap MACRO canonical grain";
+            sd.label=withRelief?"Clipmap MACRO canonical relief":"Clipmap MACRO canonical grain";
             grainShaders_[i]=d.createShader(sd);if(!grainShaders_[i].valid())return false;
             gfx::PipelineDesc pd{};pd.shader=grainShaders_[i];pd.indexType=gfx::IndexType::UInt32;
             pd.cull=gfx::CullMode::None;pd.colorFormat=format;pd.label=sd.label;
@@ -1081,10 +1126,10 @@ private:
     std::array<gfx::PipelineHandle,32> replayPipelines_{};
     std::array<bool,32> replayAttempted_{},replayReady_{};
     std::array<shaders::GeometryClipmapPbrShaderSource,32> replaySources_{};
-    std::array<gfx::ShaderHandle,32> grainShaders_{};
-    std::array<gfx::PipelineHandle,32> grainPipelines_{};
-    std::array<bool,32> grainAttempted_{},grainReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,32> grainSources_{};
+    std::array<gfx::ShaderHandle,64> grainShaders_{};
+    std::array<gfx::PipelineHandle,64> grainPipelines_{};
+    std::array<bool,64> grainAttempted_{},grainReady_{};
+    std::array<shaders::GeometryClipmapPbrShaderSource,64> grainSources_{};
     size_t meshCharge_=0;
     uint64_t lastFence_=0;
     bool ready_=false;
