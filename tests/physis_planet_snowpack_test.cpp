@@ -118,6 +118,22 @@ static void topology(){
     transportCase(*s,seamA,seamB);transportCase(*s,unequalA,unequalB);
 }
 
+static void explicitAtmosphereMapping(){
+    World w;Settings settings;settings.width=1;settings.height=1;
+    initialize(w,settings);
+    const auto source=cellAt(w,0,0);
+    auto& air=w.get<Atmosphere>(source);air.snow=Fixed::fromRatio(3,4);air.temperature=Fixed::fromInt(-9);
+    w.resource<State>()->tick=1;
+    PlanetSnowSite site;site.key={"planet",0,1,1};
+    PlanetSnowWeatherMapping mapping{site.key,source,{0_fx,2_fx,3_fx}};
+    PlanetSnowWeather weather;
+    assert(readMappedPlanetSnowWeather(w,site,1,mapping,weather));
+    assert(weather.key==site.key&&weather.snowfall==air.snow&&weather.temperature==air.temperature&&weather.wind==mapping.bodyWind);
+    assert(!readMappedPlanetSnowWeather(w,site,2,mapping,weather));
+    mapping.key.bodyId="moon";
+    assert(!readMappedPlanetSnowWeather(w,site,1,mapping,weather));
+}
+
 class SnowHost final:public GameModule {
     std::shared_ptr<const game::Surface> surface_=makeSurface();
 public:
@@ -157,4 +173,4 @@ static void persistence(){
     a->world().get<PlanetSnowCell>(d).column.areaCm2++;
     const auto bad=a->serialize();assert(!bad.empty()&&!loaded->deserialize(bad,&error));
 }
-int main(){topology();persistence();std::puts("PHYSIS planetary snowpack: PASS");}
+int main(){topology();explicitAtmosphereMapping();persistence();std::puts("PHYSIS planetary snowpack: PASS");}
