@@ -1664,3 +1664,8 @@ User-reported clean Metal targeted rerun: PASS 2/2, 14.04 s wall. Both
 mandatory matched zoom and reverse-pose oracles completed. Archive creation
 reported successful; no PNG/CSV bytes or exact error maxima available for
 visual review. Current-code full focused acceptance and Vulkan remain open.
+
+
+#### Supplied capture review — sampled parity PASS
+
+Supplied macro-zoom-review.tar.gz inspected, SHA256 760d85d26231b9ffa437e06121c9cf8c2fd41f8d3b64d80854c7cd2bb41b033e. Archive contains exactly 186 expected 96x96 RGBA PNGs and two identical 31-row metrics CSVs. Both modes select tiers 0/1/2/3 for 2/9/7/13 poses, with monotonic transitions at pose indices 2, 11, 18. CSV reports hdr_max_abs=0 and depth_max_ulps=0 at every pose. Independent PNG pixel comparisons: all 93 Dedicated/Pooled corresponding captures identical; each mode auto/full max absolute channel difference 1/255 across 31 pairs; auto/retreat max 1/255 across 31 pairs (one exact PNG pair). Alpha unchanged. All PNG sequences visually inspected through contact sheets; no obvious route-switch pop or coverage loss at the sampled positions, the grain pattern emerges on approach. Near captures show regular spacing, rounded flat-looking grains and low-contrast synthetic yellow material. This is PASS for the sampled fixture's visual parity, NOT a photorealistic sand/material quality signoff, real-time temporal proof, or independent raw HDR/depth verification (raw attachments absent, CSV supplies those metrics). Higher resolution, oblique views and realistic material/light examples remain needed for production appearance review. Vulkan and final regression/merge remain pending.

@@ -566,3 +566,12 @@ and byte-identical HDR/depth on exact reverse poses. Inspect zoom-sweep
 PNG pairs and metrics.csv; display differences are diagnostic. Do not call
 sampled capture parity real-time temporal stability or visual acceptance.
 Native targeted rerun reported PASS 2/2 (14.04 s wall) in a clean worktree. The review archive was created on the host but not supplied; visual review, current-code full focused acceptance, Vulkan and merge gates remain open.
+
+
+### Stage 18B3b — supplied capture review
+
+Both 31-pose CSVs report zero HDR/depth difference; all 93 matching
+Dedicated/Pooled PNG pairs are pixel-identical. Auto/full and auto/retreat
+PNG maximum delta 1/255. Sampled synthetic fixture visual parity PASS;
+not a production material/temporal quality gate. Inspect high-resolution
+realistic material and oblique views separately. Vulkan and merge pending.
