@@ -64,7 +64,7 @@ PF_FN bool macroReceiverPointAgrees(vec2 currentUv,vec2 priorUv,float depth,floa
 }
 PF_FN bool macroReceiverValid(vec4 r,float depth){
     return macroReceiverDepthAgrees(r.x,depth)&&
-        (r.w==1.0||r.w==2.0||r.w==3.0)&&r.y>=0.0&&r.y<=65535.0&&
+        (r.w==1.0||r.w==2.0||r.w==3.0||r.w==4.0)&&r.y>=0.0&&r.y<=65535.0&&
         r.z>=0.0&&r.z<=65535.0&&floor(r.y)==r.y&&floor(r.z)==r.z&&r.y+r.z>0.0;
 }
 PF_FN bool macroReceiverSame(vec4 a,vec4 b){
@@ -74,18 +74,19 @@ PF_FN bool macroReceiverSame(vec4 a,vec4 b){
 // small owner/route tag. Native depth precision is not reduced.
 PF_FN vec4 macroReceiverPack(vec4 r){
     if(!(r.x>=0.0&&r.x<1.0&&r.y>=1.0&&r.y<=32.0&&r.z==0.0&&
-         floor(r.y)==r.y&&(r.w==1.0||r.w==2.0||r.w==3.0)))return vec4(0.0);
+         floor(r.y)==r.y&&(r.w==1.0||r.w==2.0||r.w==3.0||r.w==4.0)))return vec4(0.0);
 #if defined(__METAL_VERSION__)
     uint bits=as_type<uint>(r.x==0.0?0.0:r.x);
 #else
     uint bits=floatBitsToUint(r.x==0.0?0.0:r.x);
 #endif
-    float tag=r.w==3.0?128.0+r.y:r.y*2.0+r.w-1.0;
+    float tag=r.w==4.0?192.0+r.y:(r.w==3.0?128.0+r.y:r.y*2.0+r.w-1.0);
     return vec4(float(bits&2047u),float((bits>>11u)&2047u),float(bits>>22u),tag);
 }
 PF_FN vec4 macroReceiverUnpack(vec4 p){
     if(!(p.x>=0.0&&p.x<=2047.0&&p.y>=0.0&&p.y<=2047.0&&
-         p.z>=0.0&&p.z<=1023.0&&p.w>=2.0&&p.w<=160.0&&(p.w<=65.0||p.w>=129.0)&&
+         p.z>=0.0&&p.z<=1023.0&&p.w>=2.0&&p.w<=224.0&&
+         (p.w<=65.0||(p.w>=129.0&&p.w<=160.0)||p.w>=193.0)&&
          floor(p.x)==p.x&&floor(p.y)==p.y&&floor(p.z)==p.z&&floor(p.w)==p.w))
         return vec4(1.0,0.0,0.0,0.0);
     uint bits=uint(p.x)|(uint(p.y)<<11u)|(uint(p.z)<<22u),tag=uint(p.w);
@@ -95,19 +96,38 @@ PF_FN vec4 macroReceiverUnpack(vec4 p){
     float d=uintBitsToFloat(bits);
 #endif
     if(!(d>=0.0&&d<1.0))return vec4(1.0,0.0,0.0,0.0);
-    return tag>=129u?vec4(d,float(tag-128u),0.0,3.0):vec4(d,float(tag>>1u),0.0,float(1u+(tag&1u)));
+    return tag>=193u?vec4(d,float(tag-192u),0.0,4.0):
+        (tag>=129u?vec4(d,float(tag-128u),0.0,3.0):vec4(d,float(tag>>1u),0.0,float(1u+(tag&1u))));
 }
 )";
 // Shared in resolve and store. A bilinear current HDR footprint that
 // spans more than one owner has no certifiable history. Reject it, do
 // not smear a nearest owner label over mixed colour. At most four taps.
 inline const char* kMacroReceiverCurrent=R"(
+    // Stage 20N3: the dedicated raw route 4 labels a native graph hit.
+    // Its colour, depth and label are taken from the SAME native texel.
+    // At 1:1 extent with strictly sub-half-pixel jitter the stable output
+    // slot and native raster slot are the same index, not the same ray.
+    bool nativeGraphSample=false;
+    if(px.w>0.5&&inputPx.w<0.5&&px.x==inputPx.x&&px.y==inputPx.y&&
+       abs(jitter.x)<0.499*inputPx.x&&abs(jitter.y)<0.499*inputPx.y&&
+       abs(jitter.x)+abs(jitter.y)>0.0){
+        vec2 graphCentre=(floor(s/inputPx.xy)+vec2(0.5))*inputPx.xy;
+        vec4 graphReceiver=TEX5(TUV(graphCentre));
+        float graphDepth=TEX3(TUV(graphCentre)).r;
+        if(graphReceiver.w==4.0&&macroReceiverValid(graphReceiver,graphDepth)){
+            nativeGraphSample=true;
+            sampleS=graphCentre;
+            uv=TUV(graphCentre);
+            depth=graphDepth;
+        }
+    }
     vec4 receiver=TEX5(uv);
     if(inputPx.w>0.5)receiver=macroReceiverUnpack(receiver);
-    bool receiverValid=macroReceiverValid(receiver,depth);
+    bool receiverValid=macroReceiverValid(receiver,depth)&&(receiver.w!=4.0||nativeGraphSample);
     vec2 sourcePixel=sampleS/inputPx.xy-vec2(0.5);
     vec2 sourceBase=floor(sourcePixel),sourceFrac=fract(sourcePixel);
-    if(receiverValid){
+    if(receiverValid&&!nativeGraphSample){
         for(int ry=0;ry<2;++ry)for(int rx=0;rx<2;++rx){
             float wx=rx==0?1.0-sourceFrac.x:sourceFrac.x;
             float wy=ry==0?1.0-sourceFrac.y:sourceFrac.y;
@@ -149,7 +169,8 @@ inline bool replaceMacroReceiverAnchor(std::string& body,const std::string& oldT
 inline std::string macroReceiverResolveBody(){
     std::string body=kTemporalResolve;
     if(!replaceMacroReceiverAnchor(body,"    float depth=TEX3(uv).r;",
-            std::string("    float depth=TEX3(uv).r;\n")+kMacroReceiverCurrent))return {};
+            std::string("    float depth=TEX3(uv).r;\n")+kMacroReceiverCurrent+
+            "\n    if(nativeGraphSample)current=prismaHistoryCompress(FETCH0(floor(uv/inputPx.xy)).rgb);\n"))return {};
     const std::string begin="    if(p0.y>0.5 && depth<0.99999) {";
     const std::string end="                vec2 pixel=previousUv/px.xy-vec2(0.5);";
     const auto at=body.find(begin),last=body.find(end);
@@ -185,8 +206,9 @@ inline std::string macroReceiverResolveBody(){
     }
     mapping+=R"(
         if(priorOwner.x+priorOwner.y>0.0&&prev.w>0.00001&&
-           (graphRayHistory?receiver.w==3.0:receiver.w!=3.0)&&
-           (!graphPointHistory||!jitteredFrame)) {
+           (graphRayHistory?(receiver.w==3.0||(receiver.w==4.0&&graphPointHistory&&nativeGraphSample)):
+                (receiver.w!=3.0&&receiver.w!=4.0))&&
+           (!graphPointHistory||!jitteredFrame||nativeGraphSample)) {
             bool graphGridHistory=graphRayHistory&&!graphPointHistory;
             float expected=graphGridHistory?depth:(p0.x>0.5?prev.z/prev.w:prev.z/prev.w*0.5+0.5);
             // Independent per-receiver motion; camera and rigid object
@@ -204,6 +226,9 @@ inline std::string macroReceiverResolveBody(){
         "                vec2 pixel=graphGridHistory?floor(sampleS/inputPx.xy)+prev.xy:previousUv/px.xy-vec2(0.5);\n                vec2 base=graphPointHistory?floor(pixel+vec2(0.5)):floor(pixel),fraction=graphRayHistory?vec2(0.0):fract(pixel);"))return {};
     if(!replaceMacroReceiverAnchor(body,"                for(int y=0;y<2;++y)for(int x=0;x<2;++x) {",
         "                for(int y=0;y<2;++y)for(int x=0;x<2;++x) {\n                    if(graphRayHistory&&(x!=0||y!=0))continue;"))return {};
+    // Route 4 must not interpolate the prior canonical HDR texture.
+    if(!replaceMacroReceiverAnchor(body,"                    vec4 previous=TEX1(TUV(q));",
+        "                    vec4 previous=nativeGraphSample?FETCH1(floor(TUV(q)/px.xy)):TEX1(TUV(q));"))return {};
     const auto first=body.find("                    float err=abs(previous.a-expected);");
     const auto after=body.find("                    float wx=x==0?1.0-fraction.x:fraction.x;");
     if(first==std::string::npos||after==std::string::npos||after<=first)return {};

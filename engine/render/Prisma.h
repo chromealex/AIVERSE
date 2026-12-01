@@ -68,6 +68,7 @@ struct PrismaStats {
     uint32_t macroReceiverMatchedSources=0; // mapped CPU sources, not accepted pixels
     uint32_t macroSurfaceRayHistoryMappedSources=0; // mapped graph sources, NOT accepted GPU pixels
     uint32_t macroSurfaceRayPointHistoryMappedSources=0; // point candidates, subset of graph rows
+    uint32_t macroSurfaceRayJitterHistoryMappedSources=0; // CPU candidates on the native jitter grid
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false;
@@ -677,6 +678,7 @@ private:
         gfx::TextureHandle receiverHistory{}; // RGBA16F integer-packed D32 + owner, stable grid
         std::vector<macro::TemporalReceiverSource> receiverSources;
         bool receiverValid=false;
+        bool receiverNativeJitterGrid=false; // last stored route-4 native index grid
         macro::ReceiverReplayGovernor receiverReplayGovernor{};
         uint64_t jitterSequence = 0;
         float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV

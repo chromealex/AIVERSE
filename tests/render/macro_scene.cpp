@@ -311,6 +311,40 @@ static void testTemporalReceivers(){
         assert(surfaceRayHistoryPointMatch(narrowInv,narrowInv,{.5f,.5f},{.5f,.5f},nd,nd,zo,.000005f));
     }
     assert(!surfaceRayHistoryPointMatch(mat4::identity(),mat4::identity(),{.5f,.5f},{.5f,.5f},1.f,1.f,true,.00003f));
+    // Native jitter is a distinct, exact phase-labelled raster grid.
+    // The point route may match two phases, never the ordinary grid.
+    auto jitterGraph=graph,jitterPrior=graphPrior;
+    auto& jnow=jitterGraph[0].graphHistory;
+    auto& jold=jitterPrior[0].graphHistory;
+    jnow.nativeJitterGrid=jold.nativeJitterGrid=true;
+    jnow.jitterUv={.125f/128.f,-.25f/64.f};
+    jold.jitterUv={-.25f/128.f,.125f/64.f};
+    jnow.projection.at(0,3)=2.f*jnow.jitterUv.x;jnow.projection.at(1,3)=2.f*jnow.jitterUv.y;
+    jold.projection.at(0,3)=2.f*jold.jitterUv.x;jold.projection.at(1,3)=2.f*jold.jitterUv.y;
+    assert(validSurfaceRayNativeJitter(jnow.jitterUv,128,64)&&validTemporalReceiverTable(jitterGraph));
+    assert(!validSurfaceRayNativeJitter({},128,64));
+    assert(!validSurfaceRayNativeJitter({.5f/128.f,0},128,64));
+    assert(!validSurfaceRayNativeJitter({0,-.5f/64.f},128,64));
+    assert(!validSurfaceRayNativeJitter(jnow.jitterUv,0,64));
+    assert(!surfaceRayHistoryPixelShift(jold,jnow,jitterPrior[0].world,jitterGraph[0].world,shift));
+    assert(decodeTemporalReceiver({.3f,1,0,4},.3f,jitterGraph)==&jitterGraph[0]);
+    assert(!decodeTemporalReceiver({.3f,1,0,3},.3f,jitterGraph));
+    assert(!decodeTemporalReceiver({.3f,1,0,4},.3f,graph));
+    GraphReceiverMappingContext jitterContext{jnow.projection,128,64,true,true,jnow.jitterUv,jold.jitterUv};
+    assert(buildReceiverMotionMappings(jitterGraph,jitterPrior,jold.projection,rows,&jitterContext,
+        &graphRows,&points)==2&&graphRows==1&&points==1);
+    auto wrongPhase=jitterContext;wrongPhase.previousJitterUv.x=0.f;
+    assert(buildReceiverMotionMappings(jitterGraph,jitterPrior,jold.projection,rows,&wrongPhase,
+        &graphRows,&points)==1&&graphRows==0&&points==0);
+    wrongPhase=jitterContext;wrongPhase.currentJitterUv.y=0.f;
+    assert(buildReceiverMotionMappings(jitterGraph,jitterPrior,jold.projection,rows,&wrongPhase,
+        &graphRows,&points)==1&&graphRows==0);
+    auto disabled=jitterContext;disabled.pointHistory=false;
+    assert(buildReceiverMotionMappings(jitterGraph,jitterPrior,jold.projection,rows,&disabled,
+        &graphRows,&points)==1&&graphRows==0);
+    assert(buildReceiverMotionMappings(jitterGraph,graphPrior,mat4::identity(),rows,&jitterContext,
+        &graphRows,&points)==1&&graphRows==0);
+    assert(!surfaceRayHistoryPointProjection(jold,proof,jitterPrior[0].world,graph[0].world,pm,pi,pointLimit));
     auto selected=now;selected[0].historyEligible=false;
     auto selectedPrior=prior;selectedPrior[0].historyEligible=false;
     assert(validTemporalReceiverTable(selected));
@@ -341,7 +375,7 @@ static void testTemporalReceivers(){
     assert(!unpackTemporalReceiverHistory({},raw));
     assert(!unpackTemporalReceiverHistory({2048,0,0,2},raw));
     assert(!unpackTemporalReceiverHistory({0,0,0,65.5f},raw));
-    for(float tag:{66.f,128.f,128.5f,161.f})assert(!unpackTemporalReceiverHistory({0,0,0,tag},raw));
+    for(float tag:{66.f,128.f,128.5f,161.f,192.f,192.5f,225.f})assert(!unpackTemporalReceiverHistory({0,0,0,tag},raw));
     const auto roundtrip=[&](uint32_t bits,uint32_t owner,float route){
         const float depth=std::bit_cast<float>(bits);
         assert(packTemporalReceiverHistory({depth,float(owner),0.f,route},packed));
@@ -351,11 +385,11 @@ static void testTemporalReceivers(){
         assert(std::bit_cast<uint32_t>(raw.x)==bits&&raw.y==float(owner)&&raw.z==0.f&&raw.w==route);
     };
     for(uint32_t bits:{0u,1u,0x007fffffu,0x00800000u,0x3e99999au,0x3f7fffffu})
-        for(uint32_t id=1;id<=32;++id){roundtrip(bits,id,1.f);roundtrip(bits,id,2.f);roundtrip(bits,id,3.f);}
+        for(uint32_t id=1;id<=32;++id){roundtrip(bits,id,1.f);roundtrip(bits,id,2.f);roundtrip(bits,id,3.f);roundtrip(bits,id,4.f);}
     uint32_t rng=0x9a78be31u;
     for(uint32_t i=0;i<16384;++i){
         rng=rng*1664525u+1013904223u;
-        roundtrip(rng%0x3f800000u,1u+i%32u,1.f+float(i&1u));
+        roundtrip(rng%0x3f800000u,1u+i%32u,1.f+float(i&3u));
     }
     // Real completed-sample tokens, duplicate/stale rejection and recovery.
     ReceiverReplayGovernor governor;

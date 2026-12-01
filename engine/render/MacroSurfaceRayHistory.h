@@ -24,11 +24,24 @@ struct SurfaceRayHistoryProof {
     int32_t baseVertex=0;
     uint32_t width=0,height=0;
     bool orthographic=false,zeroToOne=true;
+    bool nativeJitterGrid=false; // distinct colour/depth history route
+    float2 jitterUv{}; // actual raster projection NDC jitter / 2
 };
+// Strictly inside half a native texel, so stable and native texel
+// indices have a one-to-one relationship even at viewport edges.
+inline bool validSurfaceRayNativeJitter(float2 uv,uint32_t width,uint32_t height)noexcept{
+    return width&&height&&std::isfinite(uv.x)&&std::isfinite(uv.y)&&
+        (uv.x!=0.f||uv.y!=0.f)&&std::abs(double(uv.x)*width)<.499&&std::abs(double(uv.y)*height)<.499;
+}
+inline bool surfaceRayHistoryGridMatches(const SurfaceRayHistoryProof& p,bool nativeJitter,float2 phase)noexcept{
+    return p.nativeJitterGrid==nativeJitter&&p.jitterUv.x==phase.x&&p.jitterUv.y==phase.y&&
+        (nativeJitter?validSurfaceRayNativeJitter(phase,p.width,p.height):(phase.x==0.f&&phase.y==0.f));
+}
 inline bool validSurfaceRayHistoryProof(const SurfaceRayHistoryProof& p)noexcept{
     return p.generation&&p.vertex.valid()&&p.index.valid()&&p.baseVertex>=0&&p.indexCount&&p.indexCount%3u==0&&
         p.width&&p.height&&p.width<=32768u&&p.height<=32768u&&
         std::isfinite(p.featureMetres)&&p.featureMetres>=0.f&&
+        surfaceRayHistoryGridMatches(p,p.nativeJitterGrid,p.jitterUv)&&
         finiteTemporalMatrix(p.projection)&&std::isfinite(p.ray.x)&&
         std::isfinite(p.ray.y)&&std::isfinite(p.ray.z)&&
         (!p.orthographic||std::abs(dot(p.ray,p.ray)-1.f)<=1e-4f);
@@ -54,6 +67,7 @@ inline bool surfaceRayHistoryPixelShift(const SurfaceRayHistoryProof& previous,
     if(!validSurfaceRayHistoryProof(previous)||!validSurfaceRayHistoryProof(current)||
        !sameSurfaceRayHistoryGeneration(previous,current)||
        previous.width!=current.width||previous.height!=current.height||
+       previous.nativeJitterGrid||current.nativeJitterGrid||
        previous.orthographic!=current.orthographic||previous.zeroToOne!=current.zeroToOne||
        !rigidTemporalTransform(previousWorld)||!rigidTemporalTransform(currentWorld))return false;
     const auto& a=previous.projection;const auto& b=current.projection;
@@ -114,7 +128,8 @@ inline bool surfaceRayHistoryPointProjection(const SurfaceRayHistoryProof& previ
         mat4& mapped,mat4& inverse,float& tolerance)noexcept{
     tolerance=0.f;
     if(!validSurfaceRayHistoryProof(previous)||!validSurfaceRayHistoryProof(current)||
-       !sameSurfaceRayHistoryGeneration(previous,current)||previous.width!=current.width||
+       !sameSurfaceRayHistoryGeneration(previous,current)||previous.nativeJitterGrid!=current.nativeJitterGrid||
+       previous.width!=current.width||
        previous.height!=current.height||previous.orthographic!=current.orthographic||
        previous.zeroToOne!=current.zeroToOne||!(current.featureMetres>0.f)||
        !rigidTemporalTransform(previousWorld)||!rigidTemporalTransform(currentWorld))return false;

@@ -163,9 +163,9 @@ Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMas
         gTex += "uniform sampler2D tex" + n + ";\n";
         gMacros += "#define TEX" + n + "(p) texture(tex" + n + ", p)\n";
         const bool isDepth = (depthMask & (1u << t)) != 0;
-        if(t==0&&!isDepth){
-            gMacros += "#define FETCH0(p) texelFetch(tex0, ivec2(p), 0)\n";
-            mMacros += "#define FETCH0(p) tex0.read(uint2(p), 0)\n";
+        if((t==0||t==1)&&!isDepth){
+            gMacros += "#define FETCH"+n+"(p) texelFetch(tex"+n+", ivec2(p), 0)\n";
+            mMacros += "#define FETCH"+n+"(p) tex"+n+".read(uint2(p), 0)\n";
         }
         mArgs += std::string(", ") + (isDepth ? "depth2d<float>" : "texture2d<float>") +
                  " tex" + n + " [[texture(" + n + ")]], sampler tex" + n + "_s [[sampler(" + n + ")]]";
@@ -244,7 +244,7 @@ void Prisma::retireTarget(gfx::TextureHandle& t) {
 
 void Prisma::retireMacroReceiverHistory(TemporalView& view) {
     retireTarget(view.receiverHistory);
-    view.receiverSources.clear();view.receiverValid=false;
+    view.receiverSources.clear();view.receiverValid=false;view.receiverNativeJitterGrid=false;
 }
 bool Prisma::canPrepareMacroReceiverHistory(int w,int h) const {
     const auto policy=viewQualityPolicies_.find(viewId_);
@@ -1426,6 +1426,7 @@ void Prisma::resetMotionHistory(uint64_t id) {
     view.reactiveMask = {};
     if (auto it = temporalViews_.find(id); it != temporalViews_.end()){
         it->second.valid=false;it->second.receiverValid=false;it->second.receiverSources.clear();
+        it->second.receiverNativeJitterGrid=false;
     }
     // A host-reported camera cut invalidates exposure as well as velocity:
     // preserve its allocated 1x1 history but do not reuse old luminance.
@@ -1442,7 +1443,7 @@ void Prisma::resetMotionHistory() {
         view.reactiveMask = {};
     }
     for (auto& [id, view] : temporalViews_) {
-        view.valid=false;view.receiverValid=false;view.receiverSources.clear();
+        view.valid=false;view.receiverValid=false;view.receiverSources.clear();view.receiverNativeJitterGrid=false;
     }
     resetAutoExposure(); // all-camera cut/profile transition
 }
@@ -3479,19 +3480,38 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             const bool receiverWanted=(stats_.macroReceiverReplayEncoded||stats_.macroReceiverMrtEncoded)&&
                 w==outW&&h==outH&&!rasterSceneReady&&!motionRequested&&!motionBlurEncoded&&!depthOfFieldEncoded;
             bool receiverMode=receiverWanted&&prepareMacroReceiverHistory(history,w,h);
+            const bool pointOptIn=prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY");
+            const bool unresolvedJitter=f.resolvedJitter.x==0.f&&f.resolvedJitter.y==0.f;
+            bool nativeJitterNow=false;
+            if(receiverMode&&pointOptIn&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY")&&
+               history.jitterActive&&unresolvedJitter&&
+               macro::validSurfaceRayNativeJitter(history.currentJitterUv,uint32_t(w),uint32_t(h))){
+                bool found=false,consistent=true;
+                for(const auto& source:f.macroReceivers.sources){
+                    const auto& proof=source.graphHistory;
+                    if(!proof.generation)continue;
+                    found=true;
+                    consistent=consistent&&macro::surfaceRayHistoryGridMatches(proof,true,history.currentJitterUv)&&
+                        macro::sameTemporalTransform(proof.projection,f.viewProj);
+                }
+                nativeJitterNow=found&&consistent;
+            }
             macro::ReceiverMotionMappings mappings{};
             uint32_t mappedSources=0,mappedGraphs=0,mappedGraphPoints=0;
+            const bool nativeJitterPair=nativeJitterNow&&history.receiverNativeJitterGrid&&
+                macro::validSurfaceRayNativeJitter(history.previousJitterUv,uint32_t(w),uint32_t(h));
             if(receiverMode&&history.valid&&previousValid&&history.receiverValid){
-                // Graph grid mapping never guesses a previous view-dependent
-                // intersection under jitter, resize or earlier resampling.
+                // Exact graph grid mapping remains unjittered. Point
+                // matching can cross two proven native jitter phases only.
                 const bool noJitter=!history.jitterActive&&history.currentJitterUv.x==0.f&&history.currentJitterUv.y==0.f&&
-                    history.previousJitterUv.x==0.f&&history.previousJitterUv.y==0.f&&
-                    f.resolvedJitter.x==0.f&&f.resolvedJitter.y==0.f;
-                const char* pointFlag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY");
+                    history.previousJitterUv.x==0.f&&history.previousJitterUv.y==0.f&&unresolvedJitter&&
+                    !history.receiverNativeJitterGrid;
                 const macro::GraphReceiverMappingContext graph{f.viewProj,uint32_t(w),uint32_t(h),
-                    pointFlag&&std::strcmp(pointFlag,"1")==0};
+                    pointOptIn,nativeJitterPair,nativeJitterPair?history.currentJitterUv:float2{},
+                    nativeJitterPair?history.previousJitterUv:float2{}};
                 mappedSources=macro::buildReceiverMotionMappings(f.macroReceivers.sources,
-                    history.receiverSources,motionView.previousViewProj,mappings,noJitter?&graph:nullptr,&mappedGraphs,&mappedGraphPoints);
+                    history.receiverSources,motionView.previousViewProj,mappings,
+                    (noJitter||nativeJitterPair)?&graph:nullptr,&mappedGraphs,&mappedGraphPoints);
             }
             const bool canUseHistory=history.valid&&previousValid&&velocity.tex.valid();
             const bool canonicalCompatible=mappedMacroMotion||
@@ -3501,7 +3521,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             const auto encodeResolve=[&](bool local)->bool{
                 useHistory=local?(history.valid&&previousValid&&history.receiverValid&&mappedSources>0):
                     (canUseHistory&&canonicalCompatible);
-                put(uniforms.px,1.0f/float(outW),1.0f/float(outH),flip,0);
+                put(uniforms.px,1.0f/float(outW),1.0f/float(outH),flip,local&&nativeJitterNow?1.f:0.f);
                 // Mixed-owner spatial sharpening is not provenance-safe.
                 put(uniforms.inputPx,1.0f/float(w),1.0f/float(h),
                     local?0.f:temporalEffect->get("reconstructionSharpness"),
@@ -3557,6 +3577,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             stats_.macroReceiverMatchedSources=stats_.macroReceiverHistoryUsed?mappedSources:0u;
             stats_.macroSurfaceRayHistoryMappedSources=stats_.macroReceiverHistoryUsed?mappedGraphs:0u;
             stats_.macroSurfaceRayPointHistoryMappedSources=stats_.macroReceiverHistoryUsed?mappedGraphPoints:0u;
+            stats_.macroSurfaceRayJitterHistoryMappedSources=stats_.macroReceiverHistoryUsed&&nativeJitterPair?mappedGraphPoints:0u;
             // Previous receiver texture is no longer sampled: overwrite it
             // in the SAME command stream, after canonical colour resolve.
             // Store exactly the stable output grid and validated D32 depth.
@@ -3578,7 +3599,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             }
             if(stored){
                 history.receiverSources.assign(f.macroReceivers.sources.begin(),f.macroReceivers.sources.end());
-                history.receiverValid=true;
+                history.receiverValid=true;history.receiverNativeJitterGrid=nativeJitterNow;
             }else retireMacroReceiverHistory(history);
             stats_.macroReceiverHistoryStored=stored;
             history.current=next;

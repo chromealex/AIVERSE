@@ -64,6 +64,7 @@ struct Capture {
     double macroFocusBokehGpuMs=0;
     float macroFocusRadius=0,macroFocusSpotPixels=0;
     uint32_t receiverMatchedSources=0,graphHistoryMappedSources=0,graphPointHistoryMappedSources=0;
+    uint32_t graphJitterHistoryMappedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
     uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
@@ -200,6 +201,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.receiverMatchedSources=prisma.stats().macroReceiverMatchedSources;
     c.graphHistoryMappedSources=prisma.stats().macroSurfaceRayHistoryMappedSources;
     c.graphPointHistoryMappedSources=prisma.stats().macroSurfaceRayPointHistoryMappedSources;
+    c.graphJitterHistoryMappedSources=prisma.stats().macroSurfaceRayJitterHistoryMappedSources;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
     c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
     c.macroFocusMeterEncoded=prisma.stats().macroFocusMeterEncoded;
@@ -613,13 +615,13 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         struct SavedEnv{const char* key;std::string value;bool present;};
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
-                "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY",
+                "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY",
                 "AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
         setEnv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","1");setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
@@ -687,11 +689,11 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             historySeed.receiverSources[0].graphHistory.generation,"cold graph ray-grid certificate");
         require(historySeed.receiverHistory.success()&&historySeed.receiverHistory.pixels.size()==8*historySeed.pixels(),
             "actual packed graph receiver history extent");
-        const auto graphPixel=[&](const Capture& c,size_t p){
+        const auto graphPixel=[&](const Capture& c,size_t p,float route=3.f){
             if(!c.receivers.success()||c.receivers.format!=gfx::PixelFormat::RGBA32F||
                c.receivers.pixels.size()!=16*c.pixels()||p>=c.pixels())return false;
             float4 raw{};std::memcpy(&raw,c.receivers.pixels.data()+16*p,16);
-            return raw.w==3.f&&macro::decodeTemporalReceiver(raw,c.depthAt(p),c.receiverSources);
+            return raw.w==route&&macro::decodeTemporalReceiver(raw,c.depthAt(p),c.receiverSources);
         };
         size_t graphHits=0,storedHits=0;
         for(size_t p=0;p<historySeed.pixels();++p){
@@ -874,6 +876,111 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         renderer.lighting.sunIntensity=oldSun;
         setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
         std::printf("[macro-materials] PASS bounded graph point history blended=%zu\n",pointBlended);
+        // Stage 20N3: two real Halton phases with native per-texel colour
+        // and D32 metadata, not bilinear de-jittered graph labels.
+        auto jitterSettings=settings;
+        for(auto& effect:jitterSettings.effects)if(effect.type==PrismaType::TemporalResolve){
+            size_t offset=0;
+            for(const auto& param:prismaType(effect.type).params){
+                if(std::strcmp(param.name,"jitterPixels")==0){
+                    require(offset<effect.values.size(),"authored jitter parameter index");
+                    effect.values[offset]=.00390625f;break;
+                }
+                offset+=param.kind==PrismaParamKind::Color?3u:(param.kind==PrismaParamKind::Text?0u:1u);
+            }
+            require(effect.get("jitterPixels")==.00390625f,"small real jitter amplitude");
+        }
+        prisma.setSettings(jitterSettings);
+        setEnv("AIVERSE_PRISMA_JITTER","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
+        constexpr uint64_t jitterView=741,jitterCold=742;
+        const auto jitterSeed=single(jitterView,"surface_ray_jitter_seed",perspectiveCam,true);
+        require(jitterSeed.receiverHistoryStored&&jitterSeed.receiverSources.size()==1&&
+            jitterSeed.receiverSources[0].graphHistory.nativeJitterGrid&&!jitterSeed.graphJitterHistoryMappedSources,
+            "first native jitter graph phase");
+        // Advance the independent cold view through the identical first
+        // Halton phase without a labelled graph history. Its SECOND
+        // phase is a matched native-grid reference with no graph mapping.
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        const auto jitterColdSeed=single(jitterCold,"surface_ray_jitter_disabled_seed",perspectiveCam,true);
+        require(jitterColdSeed.receiverSources.size()==1&&
+            !jitterColdSeed.receiverSources[0].graphHistory.generation,
+            "disabled jitter opt-in cannot publish graph hit proof");
+        equalCapture(jitterSeed,jitterColdSeed,"native jitter seed independent of history opt-in");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto jitterWarm=single(jitterView,"surface_ray_jitter_warm",perspectiveCam,true);
+        const auto jitterFresh=single(jitterCold,"surface_ray_jitter_cold",perspectiveCam,true);
+        require(jitterWarm.receiverHistoryUsed&&jitterWarm.graphJitterHistoryMappedSources==1&&
+            jitterWarm.graphPointHistoryMappedSources==1&&jitterWarm.receiverSources.size()==1&&
+            jitterFresh.receiverSources.size()==1&&!jitterFresh.graphJitterHistoryMappedSources&&
+            !jitterFresh.graphHistoryMappedSources,"only warm native jitter point candidate maps");
+        equalCapture(jitterWarm,jitterFresh,"same second native Halton phase and HDR/D32");
+        const auto& jb=jitterSeed.receiverSources[0];const auto& ja=jitterWarm.receiverSources[0];
+        const auto& jf=jitterFresh.receiverSources[0];
+        require(ja.graphHistory.nativeJitterGrid&&jf.graphHistory.nativeJitterGrid&&
+            (jb.graphHistory.jitterUv.x!=ja.graphHistory.jitterUv.x||
+             jb.graphHistory.jitterUv.y!=ja.graphHistory.jitterUv.y)&&
+            macro::sameTemporalTransform(ja.graphHistory.projection,jf.graphHistory.projection),
+            "different real native rays, matched second projection across views");
+        const auto packedJitterPixel=[&](const Capture& c,size_t pixel){
+            require(c.receiverHistory.success()&&c.receiverHistory.pixels.size()==8*c.pixels(),
+                "native packed jitter metadata extent");
+            const auto* bytes=c.receiverHistory.pixels.data()+8*pixel;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            float4 meta{};
+            if(!macro::unpackTemporalReceiverHistory(encoded,meta)||meta.w!=4.f)return false;
+            require(graphPixel(c,pixel,4.f)&&std::bit_cast<uint32_t>(meta.x)==std::bit_cast<uint32_t>(c.depthAt(pixel))&&
+                macro::decodeTemporalReceiver(meta,c.depthAt(pixel),c.receiverSources),
+                "route 4 stores the same native texel and exact D32 bits");
+            return true;
+        };
+        mat4 jitterMap,jitterInverse,jitterCurrentInverse;float jitterTolerance=0;
+        require(macro::surfaceRayHistoryPointProjection(jb.graphHistory,ja.graphHistory,jb.world,ja.world,
+            jitterMap,jitterInverse,jitterTolerance)&&
+            macro::surfaceRayPointInverse(ja.graphHistory.projection,jitterCurrentInverse),
+            "actual jittered projection and prior hit reconstruction");
+        require(jitterWarm.receiverColor.success()&&jitterFresh.receiverColor.success()&&
+            jitterWarm.receiverColor.pixels.size()==8*jitterWarm.pixels()&&
+            jitterFresh.receiverColor.pixels.size()==8*jitterFresh.pixels(),"native jitter HDR history extent");
+        size_t jitterStored=0,jitterPriorStored=0,jitterBlended=0;
+        for(size_t p=0;p<jitterWarm.pixels();++p){
+            jitterPriorStored+=packedJitterPixel(jitterSeed,p);
+            const bool stored=packedJitterPixel(jitterWarm,p);
+            jitterStored+=stored;
+            require(stored==packedJitterPixel(jitterFresh,p),"matched current route 4 storage");
+            if(std::memcmp(jitterWarm.receiverColor.pixels.data()+8*p,
+                jitterFresh.receiverColor.pixels.data()+8*p,8)==0)continue;
+            require(stored,"jitter cannot accumulate an unlabelled or fallback sample");
+            const bool flipY=dev.info().renderTargetFlipY;
+            const float y=(float(p/96)+.5f)/96.f;
+            const float2 uv{(float(p%96)+.5f)/96.f,flipY?1.f-y:y};
+            macro::SurfaceRayPointCandidate candidate;
+            require(macro::surfaceRayHistoryPointCandidate(jitterCurrentInverse,jitterMap,uv,jitterWarm.depthAt(p),
+                ja.graphHistory.zeroToOne,96,96,candidate),"actual previous jittered ray texel");
+            const size_t priorP=size_t(flipY?95u-candidate.y:candidate.y)*96+candidate.x;
+            require(packedJitterPixel(jitterSeed,priorP)&&
+                macro::temporalReceiverDepthMatch(jitterSeed.depthAt(priorP),candidate.expectedDepth)&&
+                macro::surfaceRayHistoryPointMatch(jitterCurrentInverse,jitterInverse,uv,candidate.uv,
+                    jitterWarm.depthAt(p),jitterSeed.depthAt(priorP),ja.graphHistory.zeroToOne,jitterTolerance),
+                "jitter history only reuses verified previous native hits");
+            ++jitterBlended;
+        }
+        require(jitterStored>32&&jitterPriorStored>32&&jitterBlended>0,
+            "positive native graph jitter accumulation");
+        prisma.retireView(jitterCold);
+        prisma.resetMotionHistory(jitterView);
+        const auto jitterCut=single(jitterView,"surface_ray_jitter_cut",perspectiveCam,true);
+        require(!jitterCut.graphJitterHistoryMappedSources&&!jitterCut.receiverHistoryUsed,
+            "camera cut invalidates native jitter history");
+        prisma.retireView(jitterView);
+        renderer.lighting.sunIntensity=oldSun;
+        setEnv("AIVERSE_PRISMA_JITTER","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        std::printf("[macro-materials] PASS native graph jitter history stored=%zu prior=%zu blended=%zu\n",
+            jitterStored,jitterPriorStored,jitterBlended);
         // Compare both source directions with the same physical mode 3.
         // The CPU oracle checks identity mapping independently of readback.
         for(const auto& env:saved)setEnv(env.key,env.present?env.value.c_str():nullptr);

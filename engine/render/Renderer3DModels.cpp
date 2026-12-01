@@ -2632,13 +2632,21 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
     source.owner=cmd.owner;source.mode=cmd.macroMode;source.world=it.world;
     source.graphCurrentOnly=bool(cmd.surfaceRay);
     source.historyEligible=!frameLocal&&!source.graphCurrentOnly;
+    const float2 graphJitterUv{cam_.jitter.x*.5f,cam_.jitter.y*.5f};
+    const char* graphPointFlag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY");
+    const char* graphJitterFlag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY");
+    const bool nativeGraphJitter=graphPointFlag&&std::strcmp(graphPointFlag,"1")==0&&
+        graphJitterFlag&&std::strcmp(graphJitterFlag,"1")==0&&
+        macro::validSurfaceRayNativeJitter(graphJitterUv,macroSurfaceRayWidth_,macroSurfaceRayHeight_);
     if(source.graphCurrentOnly&&macroSurfaceRayTemporal_&&macroSurfaceRayHistory_&&!frameLocal&&
-       !cmd.gpuSelected()&&!cam_.obliqueClip&&cam_.jitter.x==0.f&&cam_.jitter.y==0.f){
+       !cmd.gpuSelected()&&!cam_.obliqueClip&&
+       ((cam_.jitter.x==0.f&&cam_.jitter.y==0.f)||nativeGraphJitter)){
         // Pin the ACTUAL checked immutable program and chart generation;
         // no history may infer graph identity from a baked-material hash.
         macro::SurfaceRayHistoryProof proof;
         proof.generation=cmd.surfaceRay;proof.projection=viewProj_;
         proof.featureMetres=cmd.surfaceRay->program.minFeature();
+        proof.nativeJitterGrid=nativeGraphJitter;proof.jitterUv=graphJitterUv;
         const auto cameraView=cam_.view();
         proof.ray=cam_.ortho?normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)}):camPos_;
         proof.vertex=cmd.vertex;proof.index=cmd.index;
@@ -3054,7 +3062,8 @@ void Renderer3D::replayMacroTemporalReceivers(PostProcess& post,const gfx::PassD
                 // U7.w is private to full native-centre temporal replay.
                 // Tile replay leaves it zero, preserving its 1/2 metadata ABI.
                 const auto* receiver=macro::temporalReceiverByOwner(macroReceiverSources_,cmd.owner);
-                u.owner[3]=receiver&&receiver->graphHistory.generation?1.f:0.f;
+                u.owner[3]=receiver&&receiver->graphHistory.generation?
+                    (receiver->graphHistory.nativeJitterGrid?2.f:1.f):0.f;
                 currentPipe_={};lastItem_=nullptr;
                 uint8_t applied=0;const uint32_t slot=cmd.sourceSlot;
                 if(cmd.surfaceRay&&!macroSurfaceRayBudget_.charge(uint32_t(w),uint32_t(h),cmd.cpu.indexCount))return false;

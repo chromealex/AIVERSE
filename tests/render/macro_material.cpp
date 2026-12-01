@@ -449,19 +449,25 @@ static void testSurfaceRayProgram(){
     std::string nativeV=shaders::kModelVS,nativeG=rasterG,nativeM=rasterM;
     assert(injectTileModelShaders(nativeV,nativeG,nativeM,TileModelPass::NativeCentre,3));
     assert(nativeG.find("macroTileOwner.w==1.0 && macroHit.hit")!=std::string::npos&&
-           nativeM.find("macroTileState=3.0f")!=std::string::npos);
+           nativeM.find("macroTileState=3.0f")!=std::string::npos&&
+           nativeG.find("macroTileOwner.w==2.0 && macroHit.hit")!=std::string::npos&&
+           nativeM.find("macroTileState=4.0f")!=std::string::npos);
     const auto receiverBody=prisma::macroReceiverResolveBody();
     const std::string pointHelpers=prisma::kMacroReceiverHelpers;
     assert(pointHelpers.find("vec4 terms=abs(a*clip.x)+abs(b*clip.y)+abs(c*clip.z)+abs(d)")!=std::string::npos&&
            pointHelpers.find("2.0*(now.w+old.w)+max(cl.w,ch.w)+max(ol.w,oh.w)")!=std::string::npos);
-    assert(!receiverBody.empty()&&receiverBody.find("graphRayHistory?receiver.w==3.0")!=std::string::npos&&
+    assert(!receiverBody.empty()&&receiverBody.find("graphRayHistory?(receiver.w==3.0")!=std::string::npos&&
            receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,depth)")!=std::string::npos&&
            receiverBody.find("graphGridHistory?floor(sampleS/inputPx.xy)+prev.xy")!=std::string::npos&&
            receiverBody.find("macroReceiverPointAgrees(")!=std::string::npos&&
            receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,expected)")!=std::string::npos&&
            receiverBody.find("graphPointHistory?floor(pixel+vec2(0.5))")!=std::string::npos&&
            receiverBody.find("graphPointHistory?prev.xy/prev.w*0.5+0.5")!=std::string::npos&&
-           receiverBody.find("(!graphPointHistory||!jitteredFrame)")!=std::string::npos&&
+           receiverBody.find("(!graphPointHistory||!jitteredFrame||nativeGraphSample)")!=std::string::npos&&
+           receiverBody.find("receiver.w==4.0&&graphPointHistory&&nativeGraphSample")!=std::string::npos&&
+           receiverBody.find("FETCH0(floor(uv/inputPx.xy))")!=std::string::npos&&
+           receiverBody.find("FETCH1(floor(TUV(q)/px.xy))")!=std::string::npos&&
+           prisma::macroReceiverStoreBody().find("receiver.w!=4.0||nativeGraphSample")!=std::string::npos&&
            receiverBody.find("graphPointHistory?0.25:0.98")!=std::string::npos&&
            receiverBody.find("if(graphRayHistory&&(x!=0||y!=0))continue;")!=std::string::npos);
     const auto stableG=rasterG,stableM=rasterM;

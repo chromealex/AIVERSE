@@ -143,10 +143,10 @@ inline bool injectTileModelShaders(std::string& vs,std::string& fs,std::string& 
     if(analytic){
         const std::string gs="gl_FragDepth = macroHit.depth;\n    macroTileMetadata.x = macroHit.depth;"+
             (candidate?std::string("\n    macroTileMetadata.w = (macroHit.hit && macroHit.traceComplete && macroTileOwner.z == 1.0) ? 1.0 : 0.0;"):std::string())+
-            (graphNative?std::string("\n    if(macroTileOwner.w==1.0 && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0) macroTileMetadata.w=3.0;"):std::string());
+            (graphNative?std::string("\n    if(macroTileOwner.w==1.0 && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0) macroTileMetadata.w=3.0;\n    if(macroTileOwner.w==2.0 && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0) macroTileMetadata.w=4.0;"):std::string());
         const std::string ms="macroDepth = macroHit.depth;"+
             (candidate?std::string("\n    macroTileState = (macroHit.hit && macroHit.traceComplete && macroTile.owner.z == 1.0f) ? 1.0f : 0.0f;"):std::string())+
-            (graphNative?std::string("\n    if(macroTile.owner.w==1.0f && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0f) macroTileState=3.0f;"):std::string());
+            (graphNative?std::string("\n    if(macroTile.owner.w==1.0f && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0f) macroTileState=3.0f;\n    if(macroTile.owner.w==2.0f && macroHit.hit && macroHit.traceComplete && macroHit.surfaceGraphHit && macroHit.surfaceGraphWeight>=1.0f) macroTileState=4.0f;"):std::string());
         if(!replaceAppearanceAnchor(g,"gl_FragDepth = macroHit.depth;",gs)||
            !replaceAppearanceAnchor(m,"macroDepth = macroHit.depth;",ms))return false;
     }

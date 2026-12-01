@@ -75,8 +75,9 @@ inline const TemporalReceiverSource* decodeTemporalReceiver(float4 pixel,float n
     const uint32_t owner=uint32_t(pixel.y)|(uint32_t(pixel.z)<<16u);
     const auto* source=temporalReceiverByOwner(sources,owner);
     if(!source)return nullptr;
-    if(pixel.w==3.f){
-        if(!source->graphCurrentOnly||!validSurfaceRayHistoryProof(source->graphHistory))return nullptr;
+    if(pixel.w==3.f||pixel.w==4.f){
+        if(!source->graphCurrentOnly||!validSurfaceRayHistoryProof(source->graphHistory)||
+           source->graphHistory.nativeJitterGrid!=(pixel.w==4.f))return nullptr;
     }else if(pixel.w!=(source->mode>=2?2.f:1.f))return nullptr;
     return source;
 }
@@ -119,6 +120,8 @@ struct GraphReceiverMappingContext {
     mat4 projection{};
     uint32_t width=0,height=0;
     bool pointHistory=false; // separate opt-in after exact/ordinary mappings
+    bool nativeJitterHistory=false;
+    float2 currentJitterUv{},previousJitterUv{};
 };
 inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSource> current,
         std::span<const TemporalReceiverSource> previous,const mat4& previousViewProjection,
@@ -134,12 +137,14 @@ inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSour
             if(!graph||source.owner>maxTemporalReceiverSources||
                !validSurfaceRayHistoryProof(source.graphHistory)||
                source.graphHistory.width!=graph->width||source.graphHistory.height!=graph->height||
-               !sameTemporalTransform(source.graphHistory.projection,graph->projection))continue;
+               !sameTemporalTransform(source.graphHistory.projection,graph->projection)||
+               !surfaceRayHistoryGridMatches(source.graphHistory,graph->nativeJitterHistory,graph->currentJitterUv))continue;
             for(const auto& old:previous){
                 float2 shift{};
                 if(!old.graphCurrentOnly||old.owner>maxTemporalReceiverSources||
                    old.key!=source.key||old.revision!=source.revision||old.mode!=source.mode||
                    !sameTemporalTransform(old.graphHistory.projection,previousViewProjection)||
+                   !surfaceRayHistoryGridMatches(old.graphHistory,graph->nativeJitterHistory,graph->previousJitterUv)||
                    !surfaceRayHistoryPixelShift(old.graphHistory,source.graphHistory,old.world,source.world,shift))continue;
                 auto& row=out[count++];
                 row.owners[0]=float(source.owner);row.owners[2]=-float(old.owner);
@@ -165,7 +170,8 @@ inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSour
         if(!source.graphCurrentOnly||source.owner>maxTemporalReceiverSources||
            !validSurfaceRayHistoryProof(source.graphHistory)||
            source.graphHistory.width!=graph->width||source.graphHistory.height!=graph->height||
-           !sameTemporalTransform(source.graphHistory.projection,graph->projection))continue;
+           !sameTemporalTransform(source.graphHistory.projection,graph->projection)||
+               !surfaceRayHistoryGridMatches(source.graphHistory,graph->nativeJitterHistory,graph->currentJitterUv))continue;
         bool mappedAlready=false;
         for(uint32_t i=0;i<used;++i)if(out[i].owners[0]==float(source.owner)&&out[i].owners[1]==0.f)mappedAlready=true;
         if(mappedAlready)continue;
@@ -174,6 +180,7 @@ inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSour
             if(!old.graphCurrentOnly||old.owner>maxTemporalReceiverSources||
                old.key!=source.key||old.revision!=source.revision||old.mode!=source.mode||
                !sameTemporalTransform(old.graphHistory.projection,previousViewProjection)||
+                   !surfaceRayHistoryGridMatches(old.graphHistory,graph->nativeJitterHistory,graph->previousJitterUv)||
                !surfaceRayHistoryPointProjection(old.graphHistory,source.graphHistory,old.world,source.world,
                    mapped,inverse,tolerance))continue;
             auto& row=out[used++];auto& aux=out[used++];
@@ -197,14 +204,14 @@ inline bool validCompactReceiverTable(std::span<const TemporalReceiverSource> so
 // 0..2047 (11 bits) and 0..1023 (10 bits) are exactly representable in half;
 // no NaN payload, normalized-depth quantization or half subnormal encoding.
 // The fourth lane preserves legacy 2*owner + (route-1) for routes 1/2.
-// Full graph-hit route 3 uses the disjoint 129..160 range; zero/gaps
-// are invalid. All values remain exact numeric half-float integers.
+// Full graph-hit route 3 uses 129..160; native jitter graph route 4
+// uses 193..224. Zero/gaps are invalid. All tags remain exact FP16 integers.
 inline bool packTemporalReceiverHistory(float4 raw,float4& out) noexcept {
     out={};
     if(!(raw.x>=0.f&&raw.x<1.f&&raw.y>=1.f&&raw.y<=float(maxTemporalReceiverSources)&&
-        raw.z==0.f&&std::floor(raw.y)==raw.y&&(raw.w==1.f||raw.w==2.f||raw.w==3.f)))return false;
+        raw.z==0.f&&std::floor(raw.y)==raw.y&&(raw.w==1.f||raw.w==2.f||raw.w==3.f||raw.w==4.f)))return false;
     const uint32_t bits=std::bit_cast<uint32_t>(raw.x==0.f?0.f:raw.x);
-    const float tag=raw.w==3.f?128.f+raw.y:raw.y*2.f+raw.w-1.f;
+    const float tag=raw.w==4.f?192.f+raw.y:(raw.w==3.f?128.f+raw.y:raw.y*2.f+raw.w-1.f);
     out={float(bits&2047u),float((bits>>11u)&2047u),float(bits>>22u),tag};
     return true;
 }
@@ -212,13 +219,15 @@ inline bool unpackTemporalReceiverHistory(float4 packed,float4& raw) noexcept {
     raw={1,0,0,0};
     const auto integral=[](float v,float hi){return v>=0.f&&v<=hi&&std::floor(v)==v;};
     if(!integral(packed.x,2047.f)||!integral(packed.y,2047.f)||!integral(packed.z,1023.f)||
-       !integral(packed.w,128.f+float(maxTemporalReceiverSources))||packed.w<2.f||
-       (packed.w>2.f*float(maxTemporalReceiverSources)+1.f&&packed.w<129.f))return false;
+       !integral(packed.w,192.f+float(maxTemporalReceiverSources))||packed.w<2.f||
+       (packed.w>2.f*float(maxTemporalReceiverSources)+1.f&&packed.w<129.f)||
+       (packed.w>160.f&&packed.w<193.f))return false;
     const uint32_t bits=uint32_t(packed.x)|(uint32_t(packed.y)<<11u)|(uint32_t(packed.z)<<22u);
     const float d=std::bit_cast<float>(bits);
     if(!(d>=0.f&&d<1.f))return false;
     const uint32_t tag=uint32_t(packed.w);
-    raw=tag>=129u?float4{d,float(tag-128u),0.f,3.f}:
+    raw=tag>=193u?float4{d,float(tag-192u),0.f,4.f}:
+        tag>=129u?float4{d,float(tag-128u),0.f,3.f}:
         float4{d,float(tag>>1u),0.f,float(1u+(tag&1u))};
     return true;
 }
