@@ -1,6 +1,7 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
-#include "engine/render/GeometryClipmapMacroReliefShaders.h"
+#include "engine/render/GeometryClipmapMacroResidualShaders.h"
+#include "engine/render/MacroResidualReliefRay.h"
 #include "engine/render/MacroCombinedReliefRay.h"
 #include "engine/render/MacroSelectedCommands.h"
 #include <chrono>
@@ -109,7 +110,8 @@ public:
         require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==8||
                  d.textureSlots==13||d.textureSlots==14||d.textureSlots==15),"shader sources");
         if(d.label&&(std::string_view(d.label)=="Clipmap MACRO canonical grain"||
-                     std::string_view(d.label)=="Clipmap MACRO canonical relief"))grainShaderIds.insert(next);
+                     std::string_view(d.label)=="Clipmap MACRO canonical relief"||
+                     std::string_view(d.label)=="Clipmap MACRO displaced residual"))grainShaderIds.insert(next);
         shaders.insert(next);return {next++};
     }
     void destroyShader(ShaderHandle h)override{shaders.erase(h.id);grainShaderIds.erase(h.id);}
@@ -741,6 +743,160 @@ void testDisplacementOwner(){
     require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no displaced GPU budget leak");
 }
 
+void testDisplacementResidualOwner(){
+    using namespace aiverse::terrain;
+    TerrainMaterialPalette palette;
+    palette[0]=TerrainMaterialSlot{"terrain-pbr/residual",800};
+    TerrainControlMap control(100,palette,packTerrainControl({0,0,0,0,3,true}));
+    PbrFixture f;auto& d=f.geometry.d;auto& r=f.geometry.owner;
+    d.info_.backend=Backend::Metal;d.info_.clipDepthZeroToOne=true;d.fence=1;
+    require(r.initialize(d,PixelFormat::RGBA16F),"residual HDR clipmap init");
+    GeometryClipmapHeightPages pages([](int64_t x,int64_t z){return int32_t(100+(x-z)/100);},64);
+    pages.advance({1,1});
+    const auto plan=planGeometryClipmap(r.settings(),0,0);
+    const auto base=prepareGeometryClipmapHeights(pages,plan);
+    require(bool(base),"canonical source before displacement");
+    auto atlas=f.atlas->prepare(d,control,1,0,0);
+    auto assets=std::make_shared<TerrainControlPbrAssets>();
+    TextureDesc desc{};desc.width=desc.height=4;desc.dimension=TextureDimension::Texture2DArray;
+    desc.arrayLayers=1;desc.mipLevels=3;desc.repeat=true;desc.format=PixelFormat::RGBA8_sRGB;
+    assets->arrays.baseAo=d.createTexture(desc);
+    desc.format=PixelFormat::RGBA8;assets->arrays.normalRoughness=d.createTexture(desc);
+    desc.format=PixelFormat::R8;assets->arrays.height=d.createTexture(desc);
+    assets->resolved={{"terrain-pbr/residual",{0,0,0}}};
+    assets->retain=std::make_shared<int>(1);
+    assets->markUsed=[&](Device& dev,uint64_t fence){return &dev==&d&&fence==d.gpuSubmissionFence();};
+    assets->repeatSamplingCertified=true;
+    auto profiles=std::make_shared<TerrainControlMacroPalette>();
+    macro::MaterialProfile profile;profile.mode=macro::MaterialMode::NormalHeight;
+    profile.heightTex=0;profile.tileMetresU=profile.tileMetresV=8.f;
+    profile.maxDisplacementMetres=.25f;profile.appearance.strength=0.f;
+    auto tile=std::make_shared<macro::NormalHeightTile>();
+    tile->width=tile->height=4;tile->explicitHeight=true;tile->normals.resize(16,float3{0,0,1});
+    std::vector<uint8_t> red(16);
+    for(size_t i=0;i<red.size();++i){
+        red[i]=uint8_t(180+(i%4)*20);
+        tile->heights.push_back((float(red[i])*(2.f/255.f)-1.f)*profile.maxDisplacementMetres);
+    }
+    profiles->slots[0]=TerrainControlMacroSlot{"terrain-pbr/residual",7,profile,tile};
+    assets->macroPalette=profiles;
+    TerrainMacroReliefUpload upload;
+    require(buildTerrainMacroReliefUpload(profiles,upload),"explicit canonical signed relief");
+    const auto reliefTexture=d.createTexture(terrainMacroReliefTextureDesc(upload.layout));
+    assets->macroRelief=uploadTerrainMacroRelief(d,reliefTexture,upload);
+    require(bool(assets->macroRelief),"complete signed relief upload");
+    auto material=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,{});
+    require(material&&material->macroAppearance,"geometry chart available with zero albedo strength");
+    auto heights=std::make_shared<TerrainDisplacementAssets>();
+    heights->materialAssets=assets;heights->linearHeightSourceCertified=true;
+    heights->slots[0].amplitudeMetres=.25f;
+    heights->slots[0].mips={{4,4,std::make_shared<const std::vector<uint8_t>>(red)},
+        {2,2,std::make_shared<const std::vector<uint8_t>>(4,210)},
+        {1,1,std::make_shared<const std::vector<uint8_t>>(1,210)}};
+    auto proof=certifyTerrainDisplacementResidual(heights);
+    require(proof&&proof->slots()==1&&proof->relief()==assets->macroRelief,
+            "asset-time exact source and amplitude proof");
+    auto foreign=std::make_shared<TerrainDisplacementAssets>(*heights);
+    foreign->slots[0].amplitudeMetres=.5f;
+    require(!certifyTerrainDisplacementResidual(foreign)&&
+            !terrainDisplacementResidualMatches(proof,foreign,material),"foreign amplitude/source refused");
+    foreign->slots[0].amplitudeMetres=.25f;auto changed=red;changed[0]^=1;
+    foreign->slots[0].mips[0].red=std::make_shared<const std::vector<uint8_t>>(changed);
+    require(!certifyTerrainDisplacementResidual(foreign),"different actual red source refused");
+    TerrainDisplacementSettings settings;settings.terrainTileSpanCm=800;settings.seamFadeCells=1;settings.strength=.6f;
+    auto unproven=prepareGeometryClipmapDisplacement(plan,1,material,heights,settings);
+    auto displaced=prepareGeometryClipmapDisplacement(plan,1,material,heights,settings,proof);
+    require(unproven&&displaced&&displaced->residual==proof&&displaced->strength==.6f,
+            "exact displacement publication retains proof and strength");
+    auto ordinary=r.prepare(d,pages,1,plan,kGeometryClipmapMaxHeightTexels,unproven);
+    require(ordinary&&!ordinary->residualReference&&r.preparePbr(ordinary,material,{}),
+            "uncertified displacement unchanged");
+    auto broad=identity();broad[0]=broad[5]=.01f;broad[10]=0;broad[14]=.5f;
+    require(!r.prepareMacroGrains(ordinary,material,{},broad,{0,1,0},false),
+            "no full-height trace on uncertified displaced geometry");
+    const auto writes=d.writes;
+    auto view=r.prepare(d,pages,1,plan,kGeometryClipmapMaxHeightTexels,displaced);
+    require(view&&view->residualReference&&d.writes==writes+plan.count+1&&
+            r.stats().residualReferenceUploads==1,"one additional budgeted original-height slice");
+    require(r.preparePbr(view,material,{})&&r.prepareMacroReplay(view,material,{}),
+            "residual ordinary fallback and scratch preflight");
+    require(!r.prepareMacroGrains(view,material,{},broad,{0,1,0},false,true),
+            "transition residual refused");
+    auto residual=r.prepareMacroGrains(view,material,{},broad,{0,1,0},false);
+    require(residual&&residual->residual==proof&&residual->uniforms.slots[0].pigment[2]==2.f&&
+            residual->uniforms.slots[0].pigment[3]==.6f&&residual->uniforms.slots[0].shape[3]==1.f,
+            "exact residual U6 uses proof/strength/pin width");
+    TextureDesc sd{};sd.width=sd.height=16;sd.format=PixelFormat::Depth;sd.renderTarget=true;sd.mipLevels=1;
+    auto shadow=d.createTexture(sd);auto sun=[&]{d.setTexture(0,shadow);};
+    std::vector<GeometryClipmapReplayDraw> records;
+    const auto oldBuffers=d.bufferCreates,oldWrites=d.writes;
+    d.beginPass({});
+    require(r.draw(d,view,broad,{},GeometryClipmapGpuPass::Colour,0.f,{.28f,.36f,.19f},
+        material,sun,nullptr,[&](const auto& item){records.push_back(item);},residual),"record exact residual native route");
+    const auto height=d.boundTextures[1];const auto& payload=d.heightPayloads.at(height.id);
+    const size_t count=size_t(4*plan.quarterCells+1)*(4*plan.quarterCells+1);
+    require(payload.size()==count*(plan.count+1)&&d.textures.at(height.id).arrayLayers==int(plan.count+1),
+            "same R32F atlas with extra finest reference layer");
+    for(size_t i=0;i<base->metres.size();++i)
+        require(payload[i]==base->metres[i]+displaced->metres[i],"actual selected combined heights unchanged");
+    for(size_t i=0;i<count;++i)
+        require(payload[count*plan.count+i]==base->metres[i],"exact pre-displacement finest heights");
+    require(records.size()==plan.count&&records.front().grains&&records.front().uniforms.mask[3]==int(plan.count),
+            "only actual finest draw publishes reference layer index");
+    for(size_t i=1;i<records.size();++i)require(records[i].uniforms.mask[3]==0,"coarser rings remain ordinary");
+    d.endPass();
+    for(int phase=0;phase<3;++phase){
+        const bool native=phase==0;macro::TileModelUniforms tileUniform{};
+        tileUniform.owner[3]=phase==2?0.f:1.f;
+        d.beginPass({});
+        for(const auto& item:records)
+            require(r.bindMacroReplay(d,view,{},material,item,tileUniform,native,[&]{sun();return true;},residual)&&
+                    d.boundTextures[1]==height&&d.boundTextures[14]==reliefTexture,
+                    "exact residual scratch uses original paired atlas and same source");
+        auto invalid=records.front();invalid.uniforms.mask[3]=0;
+        require(!r.bindMacroReplay(d,view,{},material,invalid,tileUniform,native,[&]{sun();return true;},residual),
+                "forged residual layer provenance refused");
+        d.endPass();
+    }
+    require(d.bufferCreates==oldBuffers&&d.writes==oldWrites,"residual draw/replay allocate no mesh or upload");
+    residual.reset();view.reset();ordinary.reset();displaced.reset();unproven.reset();material.reset();atlas.reset();
+    d.fence=0;d.completed=1;
+    require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),"residual fenced shutdown");
+    d.destroyTexture(shadow);d.destroyTexture(reliefTexture);
+    d.destroyTexture(assets->arrays.baseAo);d.destroyTexture(assets->arrays.normalRoughness);d.destroyTexture(assets->arrays.height);
+    require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no residual atlas budget leak");
+}
+
+void testResidualReliefRay(){
+    using namespace macro;
+    CombinedReliefIntersection hit{11.,12.};
+    ResidualReliefRay ray{.02,.1,.5,1.,.004,.01,.8,.6,1.,0.,.1};
+    const auto h=[](double t){return .012+.04*t;};
+    const double root=(.5*.012-.004)/(.8+.01-.5*.04);
+    require(intersectResidualRelief(ray,h,hit)==CombinedReliefStatus::Hit&&
+            hit.distance<=root&&hit.upper>=root,"actual interpolated displacement is subtracted along ray");
+    ray.applied=.006;ray.appliedRate=0.;hit={11.,12.};
+    require(intersectResidualRelief(ray,[](double){return .012;},hit)==CombinedReliefStatus::Miss&&
+            hit.distance==11.&&hit.upper==12.,"fully represented height adds no second relief");
+    ray.applied=0.;ray.appliedRate=-2.;
+    require(intersectResidualRelief(ray,h,hit)==CombinedReliefStatus::Unsupported,
+            "uncertified nonmonotone displaced ray refused");
+    using Phase=macro::TileModelPass;
+    for(bool vt:{false,true})for(bool far:{false,true})
+        for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate}){
+            const auto shader=shaders::geometryClipmapMacroResidualShaderSource(false,vt,far,phase);
+            const bool trace=phase!=Phase::Base;
+            require(shader.vertex.find("sampleHeight(grid,ivec2(u_atlas.xy),u_mask.w,side)")!=std::string::npos&&
+                    shader.fragment.find("value=r.scaleHeight*h-r.applied-r.rise*t;")!=std::string::npos&&
+                    shader.metal.find("value=r.scaleHeight*h-r.applied-r.rise*t;")!=std::string::npos&&
+                    (shader.fragment.find("hit=terrainMacroTraceResidual")!=std::string::npos)==trace&&
+                    (shader.metal.find("hit=terrainMacroTraceResidual")!=std::string::npos)==trace&&
+                    (shader.fragment.find("gl_FragDepth=macroTerrainDepth")!=std::string::npos)==trace&&
+                    (shader.metal.find("[[depth(any)]]")!=std::string::npos)==trace,
+                    "residual phase source and immutable reference ABI");
+        }
+}
+
 void testTerrainMacroGrainSource(){
     TerrainControlMacroPalette palette;
     macro::MaterialProfile p;
@@ -1334,6 +1490,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testDisplacementResidualOwner();testResidualReliefRay();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
