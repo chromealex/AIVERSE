@@ -65,6 +65,10 @@ struct GeometryClipmapMacroReplayCapture {
                 const double expand=view&&view->displacement?double(view->displacement->maxOffsetMetres):0.;
                 loY=lo-expand;hiY=hi+expand;
             }
+            if(view&&view->bakedMorph){
+                loY=std::min(loY,double(view->bakedMorph->minHeightCm)*.01);
+                hiY=std::max(hiY,double(view->bakedMorph->maxHeightCm)*.01);
+            }
         }
         // Padding covers conversion rounding; demand itself is never proof
         // of visibility. The shader still checks the exact near cell.
@@ -180,6 +184,7 @@ inline bool registerGeometryClipmapMacroReplay(Renderer3D& renderer,
         const std::shared_ptr<const GeometryClipmapMaskedPlan>& mask,
         const TerrainControlPbrLease& material,GeometryClipmapRenderOriginCm origin,
         float morphCells,std::array<float,3> colour,bool allowNativeGrain=true) {
+    if(view&&view->bakedMorph&&(!mask||!owner||!owner->ownsMasked(view,*mask)))return false;
     if(!owner||!material)return false;
     // The automatic MACRO hook was previously armed inside render(),
     // after custom terrain registration. Arm the same opt-in earlier for

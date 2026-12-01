@@ -34,7 +34,7 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
         uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0,
         bool localLighting=false,const PostProcess* localLightingPost=nullptr,
         const PostProcess* checkedReceiverPost=nullptr,uint64_t checkedReceiverGeometryRevision=0) {
-    if(!owner||!owner->owns(view)||owner->colourFormat()!=mainPassFormat)
+    if(!owner||!owner->owns(view)||view->bakedMorph||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
     for(uint32_t i=0;i<view->window.plan.count;++i)

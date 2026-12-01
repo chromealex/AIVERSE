@@ -2571,3 +2571,10 @@ Luma BVH extraction allows nonzero spatial morph only when every selected
 height is independent of native interpolation rounding. Existing displaced
 atlas still forces zero morph; no mixed seam replacement or new geometry
 owner. General native parity, temporal snap continuity and QA remain open.
+
+
+### Stage 6c7k11c — masked baked spatial morph
+
+Stage 6c7k11c: explicit masked baked morph R32F publication shares exact uploaded heights with Luma and selected-surface CPU readers; ordinary native shader morph remains strict, full host activation/native acceptance pending.
+
+Use the existing GPU owner's optional baked morph settings only for a matching selected mask without displacement or seam replacement. Retain the exact uploaded R32F array for checked visibility/selected surface; do not evaluate native morph twice. All legacy routes are unchanged. No production activation or native parity claim; build/CTest/catalog/native GPU NOT RUN.

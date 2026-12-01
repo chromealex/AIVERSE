@@ -2049,3 +2049,10 @@ budget explicitly enables allowReferenceMorph; heightReferenceOnly
 marks a result containing rounding-dependent heights. This is NOT a
 native GPU visibility certificate or temporal snap/motion-vector proof.
 Authored CPU regression checks, native build and CTest NOT RUN.
+
+
+## Stage 6c7k11c — shared uploaded baked spatial morph
+
+Stage 6c7k11c: explicit masked baked morph R32F publication shares exact uploaded heights with Luma and selected-surface CPU readers; ordinary native shader morph remains strict, full host activation/native acceptance pending.
+
+The existing GPU atlas owner optionally evaluates the shared CPU spatial morph before R32F upload. All masked raster variants read the same physical height texels with shader morph disabled, and the checked Luma and selected-surface adapters consume the retained upload values. Full refresh is required on mode changes; no new mesh or GPU binding. Only matching masked width/span, no displacement or transition mesh. Bounds are conservatively widened to the atlas height extrema. Ordinary native morph remains unchanged and restricted to invariant values in Luma. This is an explicit diagnostic preparation API, not production host activation or native pixel parity. Mock regression authored; full build/CTest/catalog/native GPU NOT RUN.

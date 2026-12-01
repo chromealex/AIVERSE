@@ -659,6 +659,94 @@ void testLumaOccluderPacket(){
     require(r.shutdown(d),"Luma extraction did not retain GPU ownership");
 }
 
+void testBakedMorphOwner(){
+    Fixture f;auto& d=f.d;auto& r=f.owner;
+    GeometryClipmapHeightPages pages([](int64_t x,int64_t z){return int32_t((x*x+2*z*z)/500);},64);
+    pages.advance({1,1});d.fence=1;
+    require(r.initialize(d),"baked morph owner");
+    const auto p=planGeometryClipmap(r.settings(),0,0);
+    const GeometryClipmapBakedMorphSettings settings{2.f,400};
+    auto plain=r.prepare(d,pages,1,p);
+    require(bool(plain),"ordinary canonical view");
+    require(!r.prepare(d,pages,1,p,1,{},settings),"full bake respects upload budget");
+    auto baked=r.prepare(d,pages,1,p,kGeometryClipmapMaxHeightTexels,{},settings);
+    require(baked&&baked->bakedMorph&&baked!=plain,"distinct baked publication");
+    const auto& atlas=*baked->bakedMorph;
+    require(d.heightPayloads.size()==2&&std::any_of(d.heightPayloads.begin(),d.heightPayloads.end(),
+        [&](const auto& a){return a.second==atlas.metres;}),"exact retained uploaded R32F payload");
+    require(std::any_of(d.heightPayloads.begin(),d.heightPayloads.end(),
+        [&](const auto& a){return a.second!=atlas.metres;}),"nonconstant morph changes actual atlas");
+    const auto writes=d.writes;
+    require(r.prepare(d,pages,1,p,0,{},settings)==baked&&d.writes==writes,"same bake reuses upload");
+    GeometryClipmapMaskedPlan mask;
+    mask.window=baked->window;mask.coverageVersion=1;mask.tileSpanCm=400;mask.morphCells=2.f;
+    mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed={{0,0}};
+    const auto& mesh=*r.blockTemplates();
+    const auto& lev=p.levels[0];
+    const auto blocks=mesh.blocks(lev.topology);
+    for(uint32_t i=0;i<blocks.size();++i){
+        const auto& b=blocks[i];
+        if(lev.originXcm+b.minX*lev.spacingCm<0||lev.originXcm+b.maxX*lev.spacingCm>400||
+           lev.originZcm+b.minZ*lev.spacingCm<0||lev.originZcm+b.maxZ*lev.spacingCm>400)continue;
+        mask.blocks.push_back({0,i,0,10000});
+        mask.clipmapTriangles+=b.indexCount/3;
+    }
+    require(mask.clipmapTriangles&&r.ownsMasked(baked,mask),"matching selected tile mask");
+    auto wrong=mask;wrong.morphCells=1.f;
+    require(!r.ownsMasked(baked,wrong),"wrong morph width refused");
+    wrong=mask;wrong.tileSpanCm=800;
+    require(!r.ownsMasked(baked,wrong),"wrong pin span refused");
+    const auto shared=std::make_shared<const GeometryClipmapMaskedPlan>(mask);
+    require(r.prepareMasked(baked,shared),"actual masked preflight");
+    const auto broad=std::array<float,16>{.01f,0,0,0,0,.001f,0,0,0,0,0,0,0,0,.5f,1};
+    d.beginPass({});
+    require(!r.draw(d,baked,broad,{}),"unmasked baked draw refused");
+    require(r.drawMasked(d,baked,mask,broad,{})&&
+        r.drawMasked(d,baked,mask,broad,{},GeometryClipmapGpuPass::DepthOnly),"both actual masked passes");
+    d.endPass();
+    require(!d.draws.empty()&&std::all_of(d.draws.begin(),d.draws.end(),
+        [](const auto& u){return u.atlas[3]==0.f;}),"GPU never morphs baked height a second time");
+    const GeometryClipmapLumaSceneCasters scene{{},{},true};
+    const auto packed=collectGeometryClipmapLumaOccluders(r,baked,mask,pages,{},scene);
+    require(packed&&packed->size()==mask.clipmapTriangles,"nonconstant baked terrain admitted to checked caster collector");
+    size_t cursor=0;
+    const auto stats=visitGeometryClipmapSurfaceTriangles(r,pages,baked,shared,2.f,{262144},
+        [&](const GeometryClipmapSurfaceTriangle& tri){
+            require(cursor<packed->size(),"one caster per selected triangle");
+            const auto& bvhTri=(*packed)[cursor++];
+            const std::array<float,3> y{bvhTri.a.y,bvhTri.b.y,bvhTri.c.y};
+            for(size_t k=0;k<3;++k){
+                const auto& v=tri.vertices[k];
+                require(y[k]==geometryClipmapBakedMorphHeight(atlas,tri.level,v.worldXcm,v.worldZcm)&&
+                    y[k]==v.heightMetres,"Luma and surface visitor read same atlas heights");
+            }
+            return true;
+        });
+    require(stats.complete&&!stats.heightReferenceOnly&&cursor==packed->size(),"exact height source without reference opt-in");
+    pages.advance({1,2});
+    require(!collectGeometryClipmapLumaOccluders(r,baked,mask,pages,{},scene),"stale bake refused");
+    // Keep the other slot leased: force a mode switch in the same slot,
+    // never scroll canonical heights over a previously morphed atlas.
+    const auto bakedBytes=atlas.metres;
+    baked.reset();d.completed=1;d.fence=2;
+    const auto canonical=prepareGeometryClipmapHeights(pages,p);
+    require(bool(canonical),"new canonical reference");
+    const auto oldWrites=d.writes;
+    d.failNext=true;
+    require(!r.prepare(d,pages,2,p)&&r.owns(plain),"failed bake-to-canonical transfer isolated");
+    d.completed=2;d.fence=3;
+    auto restored=r.prepare(d,pages,2,p);
+    require(restored&&!restored->bakedMorph&&d.writes==oldWrites+1+p.count,
+            "mode switch and failed transfer require full refresh");
+    require(std::none_of(d.heightPayloads.begin(),d.heightPayloads.end(),
+        [&](const auto& a){return a.second==bakedBytes;})&&
+        std::all_of(d.heightPayloads.begin(),d.heightPayloads.end(),
+        [&](const auto& a){return a.second==canonical->metres;}),
+        "no baked texels survive ordinary refresh");
+    restored.reset();plain.reset();d.fence=0;d.completed=3;
+    require(r.shutdown(d),"baked atlas lifetime released");
+}
+
 void testLocalLightingSources(){
     std::set<size_t> keys;
     for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})for(bool appearance:{false,true}){
@@ -2405,6 +2493,6 @@ int main(){
     rigidModelCasterSource();
     rigidDrawCasterSource();
     posedDrawCasterSource();
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testBakedMorphOwner();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }

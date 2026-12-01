@@ -45,7 +45,7 @@ inline std::optional<std::vector<GiGpuBvhTri>> collectGeometryClipmapLumaOcclude
     }
     if(packed.size()>=maxTriangles)return {};
     auto terrain=extractGeometryClipmapMaskedOccluders(pages,*owner.blockTemplates(),view->window,
-        mask,origin,maxTriangles-packed.size(),displacement);
+        mask,origin,maxTriangles-packed.size(),displacement,view->bakedMorph.get());
     if(!terrain)return {};
     const auto vertex=[](const std::array<float,3>& v){return float4{v[0],v[1],v[2],0.f};};
     for(const auto& t:*terrain)packed.push_back({vertex(t.vertices[0]),vertex(t.vertices[1]),

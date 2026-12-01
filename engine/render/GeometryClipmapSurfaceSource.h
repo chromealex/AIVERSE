@@ -38,6 +38,13 @@ inline GeometryClipmapSurfaceVertex geometryClipmapSurfaceVertex(
         throw std::invalid_argument("GeometryClipmap stale surface vertex");
     const auto& l=p.levels[level];
     const int64_t x=l.originXcm+v.x*l.spacingCm,z=l.originZcm+v.z*l.spacingCm;
+    if(view.bakedMorph){
+        if(view.displacement||view.bakedMorph->source!=&pages||
+           !geometryClipmapBakedMorphMatches(*view.bakedMorph,view.window,{effectiveMorphCells,maskedTileSpanCm}))
+            throw std::invalid_argument("GeometryClipmap incompatible baked morph surface");
+        if(invariant)*invariant=true; // read the actual uploaded value, no shader interpolation
+        return {x,z,geometryClipmapBakedMorphHeight(*view.bakedMorph,level,x,z)};
+    }
     auto sample=[&](int64_t spacing,int64_t wx,int64_t wz){return pages.sampleCm(spacing,wx,wz);};
     const auto morphed=clipmap_transition_detail::vertexMorphHeight(p,level,v,maskedTileSpanCm,
         view.displacement?0.f:effectiveMorphCells,sample);
@@ -157,7 +164,8 @@ GeometryClipmapSurfaceVisitStats visitGeometryClipmapSurfaceTriangles(
     if(!owner.owns(view)||!owner.ownsHeightSource(pages)||!owner.blockTemplates()||
        pages.stamp()!=view->window.stamp||!std::isfinite(effectiveMorphCells)||effectiveMorphCells<0||
        effectiveMorphCells>float(view->window.plan.quarterCells-1)||
-       (!view->displacement&&effectiveMorphCells!=0.f&&!budget.allowReferenceMorph)||
+       (view->bakedMorph&&!mask)||
+       (!view->displacement&&!view->bakedMorph&&effectiveMorphCells!=0.f&&!budget.allowReferenceMorph)||
        (!view->displacement&&mask&&mask->morphCells!=effectiveMorphCells)||
        budget.maxTriangles>size_t(16)*257*257*2+262144||
        (mask&&!owner.ownsMasked(view,*mask)))return stats;

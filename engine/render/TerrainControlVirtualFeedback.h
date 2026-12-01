@@ -112,6 +112,7 @@ public:
         const auto c=size_t(selection.channel);
         auto& pass=*passes_[c];
         if(pass.active()||pass.pending()||pass.readyToSubmit())return refuse();
+        if(view&&view->bakedMorph&&!mask)return refuse();
         if(mask&&(!geometry.ownsMasked(view,*mask)||!geometry.prepareMasked(view,mask)))return refuse();
         if(!geometry.prepareVirtualFeedback(view,material,origin,mask&&!mask->transition.empty()))return refuse();
         const auto green=std::array<float,3>{0.28f,0.36f,0.19f};

@@ -2,6 +2,7 @@
 // No backend-specific API calls, no ownership of terrain or the graphics device.
 #pragma once
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
+#include "engine/render/GeometryClipmapBakedMorph.h"
 #include "engine/render/GeometryClipmapGpuShaders.h"
 #include "engine/render/GeometryClipmapHeightRhi.h"
 #include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
@@ -66,6 +67,7 @@ struct GeometryClipmapGpuView {
     // The extra R32F slice in the SAME pinned atlas contains the original
     // finest-lattice heights before CPU displacement, not a second mesh.
     bool residualReference=false;
+    GeometryClipmapBakedMorphLease bakedMorph; // exact uploaded R32F heights, masked route only
 };
 using GeometryClipmapGpuLease=std::shared_ptr<const GeometryClipmapGpuView>;
 
@@ -223,13 +225,15 @@ public:
     GeometryClipmapGpuLease prepare(gfx::Device& d,GeometryClipmapHeightPages& pages,
             uint64_t observerId,const GeometryClipmapPlan& plan,
             size_t maxTexels=kGeometryClipmapMaxHeightTexels,
-            const GeometryClipmapDisplacementLease& displacement={}) {
+            const GeometryClipmapDisplacementLease& displacement={},
+            std::optional<GeometryClipmapBakedMorphSettings> bakedMorph={}) {
         if(!usable(d)||!observerId||!d.canUpdateSharedBuffers())return defer();
         if(plan.count!=settings_.levels||plan.quarterCells!=settings_.quarterCells||
            plan.levels[0].spacingCm!=settings_.baseSpacingCm)
             throw std::invalid_argument("GeometryClipmap GPU plan/config mismatch");
         validateGeometryClipmapHeightPlan(plan,pages.worldLimitCm());
         if(displacement&&!geometryClipmapDisplacementCurrent(displacement,plan,observerId))return defer();
+        if(bakedMorph&&(displacement||!validGeometryClipmapBakedMorphSettings(plan,*bakedMorph)))return defer();
         if(source_ && source_!=&pages)
             throw std::invalid_argument("GeometryClipmap GPU renderer belongs to another world cache");
         source_=&pages;sourceIdentity_=pages.sourceIdentity();
@@ -239,7 +243,9 @@ public:
         for(auto& slot:slots_)
             if(slot.view && slot.view->observerId==observerId &&
                slot.window && slot.window->plan==plan && slot.window->stamp==stamp&&
-               slot.view->displacement==displacement)
+               slot.view->displacement==displacement&&
+               ((!bakedMorph&&!slot.view->bakedMorph)||(bakedMorph&&slot.view->bakedMorph&&
+                 slot.view->bakedMorph->settings==*bakedMorph)))
                 return slot.view;
         const auto completed=d.gpuCompletedFence();
         Slot* chosen=nullptr;
@@ -250,7 +256,7 @@ public:
             // Keep scrolling history where possible. A fresh slot may need
             // a full initial fill; don't allocate it if the texel budget fails.
             const int score=slot.window&&slot.observerId==observerId&&
-                !displacement&&(!slot.view||!slot.view->displacement)&&
+                !displacement&&!bakedMorph&&(!slot.view||(!slot.view->displacement&&!slot.view->bakedMorph))&&
                 pages.canReuse(slot.window->stamp)?3:slot.texture.valid()?2:1;
             if(score>best){best=score;chosen=&slot;}
         }
@@ -258,10 +264,15 @@ public:
         auto& slot=*chosen;
         // Displacement is plan/material dependent. Never reuse a
         // height-only scroll delta over displaced contents, or vice versa.
-        const bool fullRefresh=displacement||(slot.view&&slot.view->displacement);
+        const bool fullRefresh=displacement||bakedMorph||(slot.view&&(slot.view->displacement||slot.view->bakedMorph));
         auto batch=prepareGeometryClipmapHeights(pages,plan,
             fullRefresh?std::optional<GeometryClipmapHeightWindow>{}:slot.window,maxTexels);
         if(!batch)return defer();
+        GeometryClipmapBakedMorphLease baked;
+        if(bakedMorph){
+            baked=bakeGeometryClipmapMorph(pages,*batch,*bakedMorph);
+            if(!baked)return defer();
+        }
         const uint32_t side=4*plan.quarterCells+1;
         const size_t referenceCount=size_t(side)*side;
         // The extra reference transfer shares the caller's existing
@@ -318,7 +329,7 @@ public:
         if(!ok||!d.gpuHealthy()){slot.window.reset();return defer();}
         slot.observerId=observerId;
         slot.view=std::make_shared<const GeometryClipmapGpuView>(
-            GeometryClipmapGpuView{batch->after,observerId,displacement,referenceReady});
+            GeometryClipmapGpuView{batch->after,observerId,displacement,referenceReady,baked});
         stats_.uploadBytes+=batch->metres.size()*sizeof(float);
         stats_.uploadRectangles+=batch->uploads.size();
         if(referenceReady){
@@ -460,7 +471,7 @@ public:
             const TerrainControlFeedbackSelection* feedbackSelection=nullptr,
             const GeometryClipmapDrawRecorder& record={},const GeometryClipmapMacroGrainLease& grain={},
             const GeometryClipmapLocalLighting* localLighting=nullptr) {
-        if(!usable(d)||!view)return false;
+        if(!usable(d)||!view||view->bakedMorph)return false; // baked route is masked only
         Slot* slot=nullptr;
         for(auto& candidate:slots_)
             if(candidate.view==view){slot=&candidate;break;}
@@ -594,7 +605,9 @@ public:
            mask.morphCells>float(settings_.quarterCells-1)||
            (mask.transition.empty()!=mask.transition.vertices.empty())||
            (!mask.transition.empty()&&mask.morphCells!=0.f)||
-           (view->displacement&&(!mask.transition.empty()||mask.tileSpanCm!=view->displacement->terrainTileSpanCm)))return false;
+           (view->displacement&&(!mask.transition.empty()||mask.tileSpanCm!=view->displacement->terrainTileSpanCm))||
+           (view->bakedMorph&&(!mask.transition.empty()||view->displacement||
+             !geometryClipmapBakedMorphMatches(*view->bakedMorph,view->window,{mask.morphCells,mask.tileSpanCm}))))return false;
         const auto& p=view->window.plan;
         std::optional<std::pair<uint32_t,uint32_t>> previous;
         for(const auto& draw:mask.blocks) {
@@ -701,7 +714,7 @@ public:
         std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
         for(uint32_t i=0;i<p.count;++i){
             uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,
-                view->displacement?0.f:mask.morphCells,colour,mask.tileSpanCm);
+                (view->displacement||view->bakedMorph)?0.f:mask.morphCells,colour,mask.tileSpanCm);
             setResidualReferenceUniforms(*view,i,uniforms[i]);
         }
         const bool receiver=geometryClipmapIsReceiver(pass);
@@ -808,6 +821,12 @@ public:
                 if(view->displacement) {
                     const int32_t expand=int32_t(std::ceil(view->displacement->maxOffsetMetres*100.f))+2;
                     item.minHeightCm-=expand;item.maxHeightCm+=expand;
+                }
+                if(view->bakedMorph){
+                    // Do not assume a planner/reference rounding bound is
+                    // exact. Retained atlas extrema are conservative for all blocks.
+                    item.minHeightCm=std::min(item.minHeightCm,view->bakedMorph->minHeightCm);
+                    item.maxHeightCm=std::max(item.maxHeightCm,view->bakedMorph->maxHeightCm);
                 }
                 if(geometryClipmapBlockVisible(l,blocks[item.block],item,vp,origin,d.info().clipDepthZeroToOne)) {
                     if(firstVisible==end)firstVisible=i;

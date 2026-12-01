@@ -2,6 +2,7 @@
 // No GPU mesh, no new terrain source, no camera-frustum pruning of casters.
 #pragma once
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
+#include "engine/render/GeometryClipmapBakedMorph.h"
 
 namespace aiverse::render {
 inline constexpr size_t kGeometryClipmapOccluderTriangleLimit=8192;
@@ -15,7 +16,7 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
         const GeometryClipmapBlockTemplates& mesh,const GeometryClipmapHeightWindow& window,
         const GeometryClipmapMaskedPlan& mask,GeometryClipmapRenderOriginCm origin,
         size_t maxTriangles=kGeometryClipmapOccluderTriangleLimit,
-        std::span<const float> displacement={}) {
+        std::span<const float> displacement={},const GeometryClipmapBakedMorph* baked=nullptr) {
     try {
         const auto& p=window.plan;
         if(!maxTriangles||maxTriangles>kGeometryClipmapOccluderExpandedLimit||
@@ -37,10 +38,12 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
         validateGeometryClipmapHeightPlan(p,pages.worldLimitCm());
         const uint32_t n=4*p.quarterCells+1;
         if(!displacement.empty()&&displacement.size()!=size_t(n)*n*p.count)return {};
+        if(baked&&(!displacement.empty()||!mask.transition.empty()||baked->source!=&pages||
+           !geometryClipmapBakedMorphMatches(*baked,window,{mask.morphCells,mask.tileSpanCm})))return {};
         const std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
         // Check the same snapped topology, effective morph and integer
         // rebase as raster U0. Displaced draws always use morph zero.
-        const float effectiveMorph=displacement.empty()?mask.morphCells:0.f;
+        const float effectiveMorph=displacement.empty()&&!baked?mask.morphCells:0.f;
         for(uint32_t level=0;level<p.count;++level)
             (void)makeGeometryClipmapDrawUniforms(p,level,identity,origin,effectiveMorph,{},mask.tileSpanCm);
         auto sample=[&](int64_t spacing,int64_t x,int64_t z){return pages.sampleCm(spacing,x,z);};
@@ -93,13 +96,16 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
                 for(size_t k=0;k<3;++k) {
                     const auto v=mesh.vertex(idx[i+k]);
                     const int64_t x=l.originXcm+v.x*l.spacingCm,z=l.originZcm+v.z*l.spacingCm;
-                    const auto morphed=clipmap_transition_detail::vertexMorphHeight(p,draw.level,v,
-                        mask.tileSpanCm,effectiveMorph,sample);
-                    // Luma consumes a strict selected raster surface. Until
-                    // numerical native parity is established, refuse the
-                    // entire packet on any rounding-dependent morph vertex.
-                    if(!morphed.invariant)return {};
-                    float h=morphed.metres;
+                    float h=0.f;
+                    if(baked)h=geometryClipmapBakedMorphHeight(*baked,draw.level,x,z);
+                    else {
+                        const auto morphed=clipmap_transition_detail::vertexMorphHeight(p,draw.level,v,
+                            mask.tileSpanCm,effectiveMorph,sample);
+                        // Native shader morph is still strict: only invariant
+                        // values are admitted without an exact upload receipt.
+                        if(!morphed.invariant)return {};
+                        h=morphed.metres;
+                    }
                     if(!displacement.empty()) {
                         const auto ax=geometryClipmapHeightTexel(x,l.spacingCm,n);
                         const auto az=geometryClipmapHeightTexel(z,l.spacingCm,n);
