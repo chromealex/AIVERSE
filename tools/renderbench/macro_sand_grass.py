@@ -16,7 +16,7 @@ from PIL import Image
 
 SEED = 20261201
 SAND_TILE = (.08, .08)
-LEAF_TILE = (.0032, .016)
+LEAF_TILE = (.007, .016)
 SAND_RELIEF = .00035
 LEAF_RELIEF = .000025
 SIZE = 256
@@ -157,8 +157,8 @@ def maps(out):
     u, v = np.meshgrid((np.arange(SIZE)+.5)/SIZE, (np.arange(SIZE)+.5)/SIZE)
     variation = noise(rng, 9, 3)
     midrib = np.maximum(0, np.cos(2*np.pi*(u-.5)))**90
-    fibres = .5+.5*np.cos(2*np.pi*(19*u+.08*np.sin(2*np.pi*v)))
-    striae = .5+.5*np.cos(2*np.pi*(43*u+.15*np.sin(2*np.pi*v)))
+    fibres = .5+.5*np.cos(2*np.pi*(37*u+.08*np.sin(2*np.pi*v)))
+    striae = .5+.5*np.cos(2*np.pi*(83*u+.15*np.sin(2*np.pi*v)))
     leaf_h = LEAF_RELIEF*(.68*midrib+.33*(fibres-.5)+.18*(striae-.5))
     leaf_color = (np.array([.028,.065,.016])
                   + (variation*.6+fibres*.4)[...,None]*np.array([.058,.096,.025])
@@ -302,7 +302,7 @@ def build(out):
                         appearance=dict(strength=.10, chroma=.08, firstScaleMetres=.0006,
                                         minScaleMetres=.000002))
     gm = [material("Grass blade "+str(i), tone, grass, leaf_profile, True)
-          for i, tone in enumerate(((.74,.81,.65), (1.,1.,1.), (1.13,.91,.67)))]
+          for i, tone in enumerate(((.74,.81,.65), (1.,1.,1.), (1.,.91,.67)))]
     for mi in gm:
         leaf = materials[mi]
         # ORM's neutral occlusion is implicit; reserve tex4 for leaf thickness.
