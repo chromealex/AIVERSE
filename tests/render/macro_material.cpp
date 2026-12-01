@@ -13,6 +13,7 @@
 #include "engine/render/MacroSurfaceRayPlanarReplay.h"
 #include "engine/render/MacroSurfaceRayTriangleReplay.h"
 #include "engine/render/PrismaMacroPlanarResolveShaders.h"
+#include "engine/render/PrismaMacroTriangleResolveShaders.h"
 #include "MacroRendererTestScene.h"
 #include "MacroSurfaceRayPairFixture.h"
 #include "engine/render/MacroSurfaceRayModelShaders.h"
@@ -637,6 +638,42 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     auto fc=makeSource(foldedMoved,7),fp=makeSource(foldedCamera,9);
     for(auto* s:{&fc,&fp}){s->graphHistory.planarChart.reset();s->graphHistory.trianglePatch=patchOwner;}
     assert(sameSurfaceRayTriangleSource(fp,fc)&&!validSurfaceRayPlanarSource(fc));
+    // Stage 20P2: select the complete immutable patch from an actual
+    // admitted point row and verify the shared UBO/schedule layout.
+    const std::array<TemporalReceiverSource,1> foldedCurrent{{fc}},foldedPrevious{{fp}};
+    const GraphReceiverMappingContext foldedGraph{fc.graphHistory.projection,96,96,true};
+    ReceiverMotionMappings foldedRows{};
+    assert(buildReceiverMotionMappings(foldedCurrent,foldedPrevious,fp.graphHistory.projection,
+        foldedRows,&foldedGraph,&graphs,&points)==1&&points==1);
+    SurfaceRayTriangleResolvePlan trianglePlan;
+    assert(makeSurfaceRayTriangleResolvePlan(foldedCurrent,foldedPrevious,foldedRows,96,96,trianglePlan)&&
+        trianglePlan.base.program==sharedProgram.get()&&trianglePlan.base.uniforms.gate.x==7.f&&
+        trianglePlan.base.uniforms.gate.y==9.f&&trianglePlan.extra.firstNormals[0].w==2.f&&
+        trianglePlan.extra.origin.w==1.f&&trianglePlan.base.sites<=maxSurfaceRayPlanarResolveSites);
+    assert(applySurfaceRayPlanarResolveSchedule(trianglePlan.base,96,96,512,3,true)&&trianglePlan.base.sites<=512);
+    auto staleFoldRows=foldedRows;staleFoldRows[1].previousProjection[0]+=.01f;
+    SurfaceRayTriangleResolvePlan rejectedTriangle;
+    assert(!makeSurfaceRayTriangleResolvePlan(foldedCurrent,foldedPrevious,staleFoldRows,96,96,rejectedTriangle));
+    auto larger=patch;larger.indexCount=9;larger.faces.push_back(larger.faces[1]);
+    larger.faces.back().chart.firstIndex+=3u;
+    assert(validSurfaceRayTrianglePatch(larger));
+    const auto largerPatch=std::make_shared<const SurfaceRayTrianglePatch>(larger);
+    auto lc=fc,lp=fp;
+    for(auto* s:{&lc,&lp}){s->key.indexCount=9;s->graphHistory.indexCount=9;s->graphHistory.trianglePatch=largerPatch;}
+    const std::array<TemporalReceiverSource,1> largeCurrent{{lc}},largePrevious{{lp}};
+    assert(sameSurfaceRayTriangleSource(lp,lc));
+    assert(!makeSurfaceRayTriangleResolvePlan(largeCurrent,largePrevious,foldedRows,96,96,rejectedTriangle));
+    std::vector<std::string> triangleFields;appendSurfaceRayPlanarResolveFields(triangleFields);
+    appendSurfaceRayTriangleResolveFields(triangleFields);
+    assert(triangleFields.size()==40&&triangleFields[27]=="triFirstN0"&&triangleFields.back()=="triSecondN2");
+    const auto triangleBody=prisma::macroTriangleReceiverResolveBody();
+    const std::string triangleHelpers=prisma::kMacroTriangleResolveHelpers;
+    assert(!triangleBody.empty()&&triangleBody.find("keep=srTriangleReintersection(")!=std::string::npos&&
+        triangleBody.find("keep=srPlanarReintersection(")==std::string::npos&&
+        triangleBody.find("graphRayHistory?FETCH6(priorStorage)")!=std::string::npos&&
+        triangleHelpers.find("x.x+y.x!=1.0")!=std::string::npos&&
+        triangleHelpers.find("if(p.face!=q.face)return false")!=std::string::npos&&
+        triangleHelpers.find("q.reserve+hit.normal.w+0.0000001")!=std::string::npos);
     SurfaceRayTriangleReplayView fcv,fpv;
     assert(makeSurfaceRayTriangleReplayView(fc,fcv)&&makeSurfaceRayTriangleReplayView(fp,fpv));
     std::array<uint32_t,2> hits{};uint32_t rejectedSeam=0;

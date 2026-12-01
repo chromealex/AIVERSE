@@ -18,6 +18,7 @@
 #include "PrismaShaders.h"
 #include "PrismaMacroReceiverShaders.h"
 #include "PrismaMacroPlanarResolveShaders.h"
+#include "PrismaMacroTriangleResolveShaders.h"
 #include "PrismaMacroFocusShaders.h"
 #include "PrismaShadersExtra.h"
 #include "SurfaceGBuffer.h"
@@ -123,6 +124,14 @@ struct DualPlanarReceiverTemporalUniforms {
 static_assert(sizeof(DualPlanarReceiverTemporalUniforms)==sizeof(ReceiverTemporalUniforms)+
     2u*sizeof(macro::SurfaceRayPlanarResolveUniforms));
 static_assert(sizeof(DualPlanarReceiverTemporalUniforms)<=4096);
+struct TriangleReceiverTemporalUniforms {
+    ReceiverTemporalUniforms receiver{};
+    macro::SurfaceRayPlanarResolveUniforms planar{};
+    macro::SurfaceRayTriangleResolveExtra triangle{};
+};
+static_assert(sizeof(TriangleReceiverTemporalUniforms)==sizeof(PlanarReceiverTemporalUniforms)+
+    sizeof(macro::SurfaceRayTriangleResolveExtra));
+static_assert(sizeof(TriangleReceiverTemporalUniforms)<=4096);
 const char* kMotionFields[] = {
     "px", "p0", "sun", "inv0", "inv1", "inv2", "inv3",
     "prev0", "prev1", "prev2", "prev3"
@@ -1641,10 +1650,13 @@ gfx::TextureHandle Prisma::depthFor(Sized& s, int w, int h, bool scratch) {
 }
 
 gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayProgram& p,
-        const macro::SurfaceRayProgram* second){
-    if(!dev_||dev_->maxUniformBytes()<(second?sizeof(DualPlanarReceiverTemporalUniforms):sizeof(PlanarReceiverTemporalUniforms))||
-       dev_->maxFragmentTextureSlots()<7||!dev_->gpuHealthy())return {};
+        const macro::SurfaceRayProgram* second,bool triangle){
+    if(second&&triangle)return {};
+    const auto bytesNeeded=triangle?sizeof(TriangleReceiverTemporalUniforms):
+        second?sizeof(DualPlanarReceiverTemporalUniforms):sizeof(PlanarReceiverTemporalUniforms);
+    if(!dev_||dev_->maxUniformBytes()<bytesNeeded||dev_->maxFragmentTextureSlots()<7||!dev_->gpuHealthy())return {};
     auto key=p.specializationKey();
+    if(triangle)key=std::string("MACRO_TRIANGLE2_V1")+key;
     if(second){
         // Binary length prefix makes the tuple exact, not a hash or a
         // concatenation with ambiguous boundaries. Distinct from v2 single.
@@ -1664,9 +1676,10 @@ gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayPr
         prisma::appendMacroReceiverFields(names);
         macro::appendSurfaceRayPlanarResolveFields(names);
         if(second)macro::appendSurfaceRayPlanarResolveFields(names,true);
+        if(triangle)macro::appendSurfaceRayTriangleResolveFields(names);
         std::vector<const char*> fields;fields.reserve(names.size());
         for(const auto& name:names)fields.push_back(name.c_str());
-        const auto body=prisma::macroPlanarReceiverResolveBody(second!=nullptr);
+        const auto body=triangle?prisma::macroTriangleReceiverResolveBody():prisma::macroPlanarReceiverResolveBody(second!=nullptr);
         if(body.empty())return {};
         const auto graph=macro::surfaceRayPairShaderFunctions(p);
         const auto common=std::string(prisma::kTemporalResolveHelpers)+prisma::kMacroReceiverHelpers;
@@ -1679,12 +1692,14 @@ gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayPr
             glsl+=texture_graph::gpu::materializedGlsl(next)+helpers;
             msl+=next+helpers;
         }
+        if(triangle){glsl+=prisma::kMacroTriangleResolveHelpers;msl+=prisma::kMacroTriangleResolveHelpers;}
         const Built b=buildProgram(fields.data(),fields.size(),127u,"",
             glsl.c_str(),body.c_str(),1u<<3,msl.c_str());
         if(b.vs.size()+b.fs.size()+b.msl.size()>macro::maxSurfaceRayPlanarResolveSourceBytes)return {};
         gfx::ShaderDesc sd;
         sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
-        sd.textureSlots=7;sd.uniformSlots=1;sd.linearTarget=true;sd.label="PRISMA paired planar graph history";
+        sd.textureSlots=7;sd.uniformSlots=1;sd.linearTarget=true;
+        sd.label=triangle?"PRISMA paired triangle graph history":"PRISMA paired planar graph history";
         const auto shader=dev_->createShader(sd);
         if(!shader.valid())return {};
         gfx::PipelineDesc pd;
@@ -3587,11 +3602,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     (noJitter||nativeJitterPair)?&graph:nullptr,&mappedGraphs,&mappedGraphPoints);
             }
             macro::SurfaceRayPlanarResolvePlan planarPlan{},secondPlan{};
+            macro::SurfaceRayTriangleResolvePlan trianglePlan{};
             gfx::PipelineHandle planarPipe{};
             const bool pairedRequested=macro::surfaceRayPlanarOptIn()&&
                 prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE");
             const bool adaptivePlanar=pairedRequested&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE");
             const bool multiPlanar=pairedRequested&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI");
+            const bool triangleRequested=pairedRequested&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE");
             if(!adaptivePlanar)history.planarBudget={};
             bool planarTimingUsed=false;double planarGpuMs=0.;
             uint32_t planarCap=macro::maxSurfaceRayPlanarResolveSites;
@@ -3600,10 +3617,16 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 // receiver permutation must not silently use approximate
                 // point rows without paired certificates.
                 const bool pairReplay=stats_.macroReceiverReplayEncoded&&!stats_.macroReceiverMrtEncoded;
-                if(pairReplay)macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
+                if(pairReplay&&triangleRequested&&macro::surfaceRayTriangleReplayOptIn()&&
+                   dev.maxUniformBytes()>=sizeof(TriangleReceiverTemporalUniforms)&&
+                   macro::makeSurfaceRayTriangleResolvePlan(f.macroReceivers.sources,history.receiverSources,
+                       mappings,uint32_t(w),uint32_t(h),trianglePlan))
+                    planarPlan=trianglePlan.base;
+                else if(pairReplay)macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
                     mappings,uint32_t(w),uint32_t(h),planarPlan,0,multiPlanar);
-                if(multiPlanar){
-                    if(planarPlan.program&&dev.maxUniformBytes()>=sizeof(DualPlanarReceiverTemporalUniforms))
+                if(multiPlanar||triangleRequested){
+                    if(multiPlanar&&!trianglePlan.base.program&&planarPlan.program&&
+                       dev.maxUniformBytes()>=sizeof(DualPlanarReceiverTemporalUniforms))
                         macro::makeSurfaceRayPlanarResolvePlan(f.macroReceivers.sources,history.receiverSources,
                             mappings,uint32_t(w),uint32_t(h),secondPlan,uint32_t(planarPlan.uniforms.gate.x),true);
                     const auto removed=macro::restrictSurfaceRayPlanarPointRows(mappings,planarPlan,secondPlan);
@@ -3636,7 +3659,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 if(secondPlan.program)scheduleReady=scheduleReady&&
                     secondPlan.sites==planarPlan.sites&&secondPlan.uniforms.gate.z==planarPlan.uniforms.gate.z&&
                     secondPlan.uniforms.n.w==planarPlan.uniforms.n.w;
-                if(scheduleReady)planarPipe=macroPlanarReceiverProgram(*planarPlan.program,secondPlan.program);
+                if(scheduleReady)planarPipe=macroPlanarReceiverProgram(*planarPlan.program,secondPlan.program,
+                    trianglePlan.base.program!=nullptr);
                 if(!planarPipe.valid()){
                     if(macro::disableSurfaceRayPlanarResolveRow(planarPlan,mappings)){
                         --mappedSources;--mappedGraphs;--mappedGraphPoints;
@@ -3644,7 +3668,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     if(macro::disableSurfaceRayPlanarResolveRow(secondPlan,mappings)){
                         --mappedSources;--mappedGraphs;--mappedGraphPoints;
                     }
-                    planarPlan={};secondPlan={};
+                    planarPlan={};secondPlan={};trianglePlan={};
                 }
             }
             const bool canUseHistory=history.valid&&previousValid&&velocity.tex.valid();
@@ -3654,7 +3678,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             TemporalUniforms uniforms{};
             const auto encodeResolve=[&](bool local)->bool{
                 useHistory=local?(history.valid&&previousValid&&history.receiverValid&&mappedSources>0):
-                    (canUseHistory&&canonicalCompatible);
+                    (canUseHistory&&canonicalCompatible&&!(triangleRequested&&f.macroTemporal.involved()));
                 put(uniforms.px,1.0f/float(outW),1.0f/float(outH),flip,local&&nativeJitterNow?1.f:0.f);
                 // Mixed-owner spatial sharpening is not provenance-safe.
                 put(uniforms.inputPx,1.0f/float(w),1.0f/float(h),
@@ -3685,7 +3709,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 }
                 dev.setViewport({0,0,outW,outH});dev.setVertexBuffer(triangle_);
                 if(local){
-                    if(planarPipe.valid()&&secondPlan.program){
+                    if(planarPipe.valid()&&trianglePlan.base.program){
+                        TriangleReceiverTemporalUniforms u{};u.receiver.temporal=uniforms;
+                        u.receiver.mappings=mappings;u.planar=planarPlan.uniforms;u.triangle=trianglePlan.extra;
+                        dev.setUniforms(0,&u,sizeof u);
+                    }else if(planarPipe.valid()&&secondPlan.program){
                         DualPlanarReceiverTemporalUniforms u{};u.receiver.temporal=uniforms;
                         u.receiver.mappings=mappings;u.planar=planarPlan.uniforms;u.second=secondPlan.uniforms;
                         dev.setUniforms(0,&u,sizeof u);
@@ -3731,6 +3759,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 stats_.macroSurfaceRayReintersectionPhaseCode=uint32_t(planarPlan.uniforms.n.w);
                 stats_.macroSurfaceRayReintersectionAdaptive=adaptivePlanar;
                 stats_.macroSurfaceRayReintersectionMulti=secondPlan.program!=nullptr;
+                stats_.macroSurfaceRayReintersectionTriangleFaces=trianglePlan.base.program?
+                    uint32_t(trianglePlan.extra.firstNormals[0].w):0u;
                 stats_.macroSurfaceRayReintersectionOwners={uint32_t(planarPlan.uniforms.gate.x),
                     uint32_t(secondPlan.uniforms.gate.x)};
                 stats_.macroSurfaceRayReintersectionProjectedPixels={planarPlan.estimatedPixels,secondPlan.estimatedPixels};
