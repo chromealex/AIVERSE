@@ -32,9 +32,11 @@ else
   [ -x "$BIN" ] || BIN="$BUILD/Release/aiverse_renderbench"
 fi
 [ -x "$BIN" ] || { echo "renderbench binary missing: $BIN"; exit 1; }
-# Use native HDR forward PBR. Do not select conflicting LUMA MRT/GI/SSR paths.
+# Use native HDR forward PBR with LumaWeave indirect probes.
+# Direct LUMA MRT, SSR and reflection probes remain separate incompatible routes.
 export AIVERSE_MODEL_SSR=0 AIVERSE_REFLECTION_PROBES=0
-export AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1
+export AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1 AIVERSE_PRISMA_AUTO_EXPOSURE=1
+export AIVERSE_PRISMA_UPSCALE=0 AIVERSE_PRISMA_ADAPTIVE=0
 # Mixed-scene metadata replay remains independently gated; thin sheets use the canonical fallback.
 export AIVERSE_MACRO_TEMPORAL_RECEIVERS=0 AIVERSE_MACRO_LOCAL_TILES=0
 if [ "$MODE" = stills ] || [ "$MODE" = all ]; then
