@@ -13,6 +13,12 @@
 
 namespace aiverse::gfx::vk {
 
+bool VulkanDevice::supportsBufferPushConstantCompute(uint32_t slots) const{
+    const auto& l=gpuProps_.limits;
+    return supportsCompute()&&slots>=4&&slots<=8&&
+           slots<=l.maxPerStageDescriptorStorageBuffers&&slots<=l.maxDescriptorSetStorageBuffers&&
+           slots<=l.maxPerStageResources&&l.maxPushConstantsSize>=128;
+}
 bool VulkanDevice::supportsStorageUniformCompute(uint32_t slots) const{
     const auto& l=gpuProps_.limits;
     return supportsCompute()&&slots>=9&&slots<=32&&

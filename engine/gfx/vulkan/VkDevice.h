@@ -246,6 +246,7 @@ public:
         gpuProps_.limits.maxComputeWorkGroupSize[0] >= 64; }
     bool supportsStorageTexture(PixelFormat,TextureDimension) const override;
     bool supportsStorageUniformCompute(uint32_t slots) const override;
+    bool supportsBufferPushConstantCompute(uint32_t slots) const override;
     ComputeHandle createCompute(const ComputeDesc&) override;
     void destroyCompute(ComputeHandle) override;
     bool beginCompute(ComputeHandle) override;

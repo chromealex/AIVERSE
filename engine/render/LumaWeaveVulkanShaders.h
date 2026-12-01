@@ -105,6 +105,7 @@ uint nextRandom(inout uint seed) {
     return seed;
 }
 bool hitsBox(vec3 o,vec3 d,float radius,Node node) {
+    if(any(greaterThan(node.lo.xyz,node.hi.xyz)))return false;
     float entry=0.0,exit=radius;
     for(int axis=0;axis<3;++axis) {
         float q=o[axis],v=d[axis],mn=node.lo[axis],mx=node.hi[axis];
@@ -220,6 +221,14 @@ void main() {
     uint i=gl_GlobalInvocationID.x;
     if(i>=p.limits.z)return;
     ivec2 pixel=ivec2(int(i%p.control.z),int(i/p.control.z));
+#if defined(LUMAWEAVE_GPU_CASTER_STATUS)
+    // The final physical node is a service record, not a traversal node.
+    // No receiver/ray access before the exact accepted status.
+    if(p.control.x==0u||p.control.x>=uint(nodes.length())||
+       nodes[p.control.x].meta.x!=0x80000000u){
+        imageStore(outputImage,pixel,vec4(0));return;
+    }
+#endif
     vec2 uv=(vec2(pixel)+0.5)/p.resolution.xy;
     bool flipped=p.eye.w>0.5;
     float d=depthAt(sceneDepth,uv,flipped);
@@ -321,6 +330,9 @@ void main() {
 inline constexpr const char* kDirect =
     AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 inline constexpr const char* kDirectPbr = "#define LUMAWEAVE_PBR 1\n"
+    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+
+inline constexpr const char* kDirectPbrStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
     AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 // Spatial edge-aware 3x3 + temporal reprojected history (Metal LumaWeaveDenoise).

@@ -1,4 +1,4 @@
-// Complete off-camera STRATA visibility frontier (Metal diagnostic).
+// Complete off-camera STRATA visibility frontier (Metal/Vulkan diagnostic).
 // Explicit one-rigid-primitive source, same current pooled vertex/index bytes.
 // No CPU selected-index readback or duplicate mesh. Explicit batch for checked Luma.
 #pragma once
@@ -52,7 +52,7 @@ inline bool prepareGpuCasterFrontier(gfx::Device& dev,GpuClusterCulling& selecto
         const ModelAsset& asset,uint32_t ordinal,const mat4& world,const GpuPassConfig& view,
         uint32_t instanceToken,uint32_t triangleReserve,uint64_t sceneToken,uint64_t revision,
         GpuCasterFrontier& out){
-    if(dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||!dev.supportsCompute()||
+    if(!giGpuClusterCasterBackendSupported(dev)||!dev.gpuHealthy()||!dev.supportsCompute()||
        !dev.canUpdateSharedBuffers()||!instanceToken||!sceneToken||!revision||
        !dev.frameSerial()||!dev.gpuSubmissionFence()||
        !triangleReserve||triangleReserve>GiGpuBvh::kMaxPagedTriangles||

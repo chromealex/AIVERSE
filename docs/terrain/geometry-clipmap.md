@@ -1770,3 +1770,20 @@ alive and release RtDeform only after actual GPU completion. No automatic
 whole-scene ownership enumeration, Vulkan, pooled posed sources/auto LOD,
 analytic MACRO, indirect GI or production switch. Native QA pending.
 See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k5b.md.
+
+
+## Stage 6c7k6a — Vulkan pooled STRATA GPU caster path
+Explicit checked Metal/Vulkan cluster frontier and existing mixed BVH owner.
+Vulkan uses a four-buffer no-frustum/no-history/no-indirect specialization
+of the existing STRATA traversal, then six-buffer scan/expand and shared
+logical BVH topology refit. Requires six storage descriptors, 128-byte
+push constants, checked storage transfers and existing pooled geometry.
+No extra vertex/index owner or geometry readback. The Vulkan PBR layout
+retains four storage buffers: after root refit, ordered checked GPU copy
+mirrors the status word into meta.x of one reserved physical tail node;
+logical node count excludes this record. The PBR variant accepts only the
+exact complete word before any ray read, rejects inverted empty subtrees
+and keeps prior history disabled. Failed status copy/encode quarantines
+the inactive slot. Dedicated override and deformed ranges remain refused
+on Vulkan (current raster/storage contracts differ). No automatic scene
+enumeration, production activation or native parity claim. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k6a.md.

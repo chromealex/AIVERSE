@@ -207,7 +207,10 @@ public:
     uint64_t clusterGeneration() const{return sourcePacket_.clusterGeneration;}
     uint64_t geometryRevision() const{return geometryRevision_;}
     bool pagedGeometryActive()const noexcept{return pagedGeometryActive_;}
-    bool gpuCasterGeometrySupported()const{return pbrAvailable()&&!vulkan_;}
+    bool gpuCasterGeometrySupported()const{return pbrAvailable()&&dev_&&giGpuClusterCasterBackendSupported(*dev_);}
+    bool gpuCasterSourcesSupported(bool overrides,bool deformed)const{
+        return gpuCasterGeometrySupported()&&(!vulkan_||(!overrides&&!deformed));
+    }
     bool gpuCasterGeometryActive()const noexcept{return gpuCasterStamp_.valid();}
     bool geometryCurrentForScene(uint64_t sceneToken)const {
         return !gpuCasterGeometryActive()||(dev_&&pagedGeometryActive_&&pagedGeometry_.gpuRefitActive()&&
@@ -326,7 +329,7 @@ public:
             size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
             std::span<const GiGpuClusterCasterBatch> clusters={},
             std::span<const GiGpuDeformedCasterBatch> deformed={}) {
-        if(!gpuCasterGeometrySupported()||busy()||!dev_->gpuHealthy()||
+        if(!gpuCasterSourcesSupported(!ranges.empty(),!deformed.empty())||busy()||!dev_->gpuHealthy()||
            !dev_->canUpdateSharedBuffers()||!revision||!sceneToken||
            (geometryReady_&&revision<=geometryRevision_)||
            (ranges.empty()&&clusters.empty()&&deformed.empty()))return false;
@@ -338,10 +341,13 @@ public:
         GiGpuCasterRefitTopology topology;
         if(!makeGiGpuCasterRefitTopology(count,topology)||!ensureGpuCasterPipelines()||
            (!clusters.empty()&&!ensureClusterCasterPipelines()))return false;
-        if(!pagedGeometry_.publishGpuRefit(*dev_,count,topology.nodes.size(),
+        GiGpuCasterStatusTail tail{topology.nodes.size(),0};
+        if(vulkan_&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
+                                         offsetof(GiGpuBvhNode,meta),tail))return false;
+        if(!pagedGeometry_.publishGpuRefit(*dev_,count,tail.physicalNodes,
                 [&](gfx::BufferHandle tri,gfx::BufferHandle nodes,gfx::BufferHandle status){
                     GiGpuCasterCandidateReceipt receipt;
-                    return encodeGiGpuMixedCasterCandidateMetal(*dev_,
+                    return encodeGiGpuMixedCasterCandidate(*dev_,
                         {casterExpand_,casterRefit_,clusterCasterScan_,clusterCasterExpand_},
                         prefix,ranges,clusters,sceneToken,revision,{tri,nodes,status},receipt,maxTriangles,deformed)&&
                         receipt.encoded&&receipt.triangles==count&&receipt.nodes==topology.nodes.size()&&
@@ -614,13 +620,15 @@ public:
 
 private:
     bool ensureGpuCasterPipelines(){
-        if(casterExpand_.valid()&&casterRefit_.valid()&&pbrCaster_.valid())return true;
+        if((vulkan_||casterExpand_.valid())&&casterRefit_.valid()&&pbrCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
-        const auto expand=dev_->createCompute({kGiGpuCasterExpandMsl,nullptr,"Luma GPU caster expansion"});
-        const auto refit=dev_->createCompute({kGiGpuCasterRefitMsl,nullptr,"Luma GPU caster refit"});
-        const auto pbr=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS,nullptr,
+        const auto expand=vulkan_?gfx::ComputeHandle{}:
+            dev_->createCompute({kGiGpuCasterExpandMsl,nullptr,"Luma GPU caster expansion"});
+        const auto refit=dev_->createCompute({kGiGpuCasterRefitMsl,kGiGpuCasterRefitGlsl,
+                                            "Luma GPU caster refit",gfx::VulkanComputeLayout::BufferPushConstants});
+        const auto pbr=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS,luma_vk::kDirectPbrStatus,
                                             "Luma GPU status-gated direct GGX"});
-        if(!expand.valid()||!refit.valid()||!pbr.valid()){
+        if((!vulkan_&&!expand.valid())||!refit.valid()||!pbr.valid()){
             for(auto h:{expand,refit,pbr})if(h.valid())dev_->destroyCompute(h);
             return false;
         }
@@ -629,8 +637,10 @@ private:
     bool ensureClusterCasterPipelines(){
         if(clusterCasterScan_.valid()&&clusterCasterExpand_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
-        const auto scan=dev_->createCompute({kGiGpuClusterCasterScanMsl,nullptr,"Luma GPU cluster caster scan"});
-        const auto expand=dev_->createCompute({kGiGpuClusterCasterExpandMsl,nullptr,"Luma GPU cluster caster expansion"});
+        const auto scan=dev_->createCompute({kGiGpuClusterCasterScanMsl,kGiGpuClusterCasterScanGlsl,
+                                  "Luma GPU cluster caster scan",gfx::VulkanComputeLayout::BufferPushConstants});
+        const auto expand=dev_->createCompute({kGiGpuClusterCasterExpandMsl,kGiGpuClusterCasterExpandGlsl,
+                                  "Luma GPU cluster caster expansion",gfx::VulkanComputeLayout::BufferPushConstants});
         if(!scan.valid()||!expand.valid()){
             for(auto h:{scan,expand})if(h.valid())dev_->destroyCompute(h);
             return false;
@@ -646,12 +656,12 @@ private:
             // Diagnostic readback only, not a CPU dependency for same-frame
             // shading. The direct shader has already gated all ray reads.
             state->casterReadQueued=dev_->readBufferAsync(pagedGeometry_.status(),sizeof(uint32_t),
-                [state](std::vector<uint8_t> bytes){
+                [state,producedHistory](std::vector<uint8_t> bytes){
                     if(bytes.size()==sizeof(uint32_t)){
                         std::memcpy(&state->casterStatus,bytes.data(),sizeof(uint32_t));
                         state->casterStatusKnown=true;
                     }
-                    state->success.store(state->casterStatusKnown&&
+                    state->success.store(producedHistory&&state->casterStatusKnown&&
                         giGpuCasterStatusAccepted(state->casterStatus),std::memory_order_release);
                     state->ready.store(true,std::memory_order_release);
                 });

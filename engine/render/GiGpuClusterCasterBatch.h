@@ -13,6 +13,10 @@ namespace aiverse::render {
 namespace strata { class GpuCasterFrontier; }
 inline constexpr uint32_t kGiGpuClusterCasterMaxClusters=2048;
 inline constexpr size_t kGiGpuClusterCasterMaxBatches=64;
+inline bool giGpuClusterCasterBackendSupported(const gfx::Device& dev){
+    const auto b=dev.info().backend;
+    return b==gfx::Backend::Metal||(b==gfx::Backend::Vulkan&&dev.supportsBufferPushConstantCompute(6)&&dev.supportsStorageBufferCopy());
+}
 struct alignas(16) GiGpuClusterCasterUniforms {
     mat4 world{};
     std::array<uint32_t,4> range{}; // cluster cap, destination, reserve, instance
@@ -45,7 +49,7 @@ public:
         return b.uses(offsets_)||uses(b.offsets_)||ranges_==b.ranges_||counters_==b.counters_;
     }
     bool current(const gfx::Device& dev,uint64_t sceneToken,uint64_t revision)const{
-        if(!valid()||dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||
+        if(!valid()||!giGpuClusterCasterBackendSupported(dev)||!dev.gpuHealthy()||
            !stamp_.matches(dev.frameSerial(),dev.gpuSubmissionFence(),sceneToken,revision)||
            !ownerCurrent_(dev,sceneToken,revision))return false;
         const std::array<gfx::BufferHandle,5> handles{pool_,metadata_,ranges_,counters_,offsets_};
@@ -64,9 +68,15 @@ public:
     }
     // The destination is an inactive, fence-owned part of the one combined
     // BVH. Status is initialized once by the caller before all expansions.
-    bool encodeMetal(gfx::Device& dev,gfx::ComputeHandle scan,gfx::ComputeHandle expand,
+    bool encodeGpu(gfx::Device& dev,gfx::ComputeHandle scan,gfx::ComputeHandle expand,
         uint64_t sceneToken,uint64_t revision,gfx::BufferHandle triangles,gfx::BufferHandle status,
         uint32_t firstTriangle,uint32_t totalTriangles)const;
+    bool encodeMetal(gfx::Device& dev,gfx::ComputeHandle scan,gfx::ComputeHandle expand,
+        uint64_t sceneToken,uint64_t revision,gfx::BufferHandle triangles,gfx::BufferHandle status,
+        uint32_t firstTriangle,uint32_t totalTriangles)const{
+        return dev.info().backend==gfx::Backend::Metal&&encodeGpu(dev,scan,expand,sceneToken,revision,
+                                                                  triangles,status,firstTriangle,totalTriangles);
+    }
 private:
     // Only the existing complete-frontier adapter can mint a batch.
     // Copying it retains the immutable selection description, not its owners.
@@ -147,7 +157,7 @@ kernel void cs_main(device Tri* tris [[buffer(0)]],device const uint* pool [[buf
 }
 )MSL";
 
-inline bool GiGpuClusterCasterBatch::encodeMetal(gfx::Device& dev,gfx::ComputeHandle scan,
+inline bool GiGpuClusterCasterBatch::encodeGpu(gfx::Device& dev,gfx::ComputeHandle scan,
         gfx::ComputeHandle expand,uint64_t sceneToken,uint64_t revision,
         gfx::BufferHandle triangles,gfx::BufferHandle status,uint32_t firstTriangle,
         uint32_t totalTriangles)const{

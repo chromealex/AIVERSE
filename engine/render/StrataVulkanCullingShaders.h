@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 // STRATA Stage 16.1 Vulkan diagnostic cluster selection. Complete GLSL450,
 // matched to GpuMetadataHeader/GpuPrimitive/GpuNode and GpuSelectedCluster.
 // This kernel only produces candidate ranges/counters; NO draw submission.
@@ -19,6 +20,7 @@ struct Selected {
 };
 layout(std430,set=0,binding=2) buffer SelectedRanges {Selected records[];} ranges;
 layout(std430,set=0,binding=3) buffer Counters {uint c[4];} counts;
+#if !defined(STRATA_COMPLETE_CASTER)
 struct IndexedCommand {
     uint indexCount, instanceCount, firstIndex;
     int vertexOffset;
@@ -36,6 +38,7 @@ layout(std430,set=0,binding=5) readonly buffer PreviousRefinement {
 layout(std430,set=0,binding=6) buffer NextRefinement {
     uint refined[];
 } temporalNext;
+#endif
 
 layout(push_constant) uniform Params {
     mat4 viewProjection;
@@ -163,6 +166,7 @@ void main(){
             atomicAdd(counts.c[2],1u);
             if(node.resident==0u){invalid();return;}
             float threshold=params.thresholdPixels;
+#if !defined(STRATA_COMPLETE_CASTER)
             if(params.hysteresisFraction>0.0 &&
                params.temporalHasPrevious!=0u &&
                id<params.temporalNodeCount){
@@ -171,6 +175,7 @@ void main(){
                     ? (1.0-params.hysteresisFraction)
                     : (1.0+params.hysteresisFraction);
             }
+#endif
             bool refine=node.children!=0u &&
                 projectedError(clip,node)>threshold;
             if(refine){
@@ -185,15 +190,19 @@ void main(){
                     }
                 if(refine && top+node.children>128u){invalid();return;}
             }
+#if !defined(STRATA_COMPLETE_CASTER)
             if(params.hysteresisFraction>0.0 &&
                id<params.temporalNodeCount)
                 temporalNext.refined[id]=refine?1u:0u;
+#endif
             if(refine){
                 for(uint c=node.children;c>0u;--c)
                     stack[top++]=node.child+c-1u;
                 continue;
             }
+#if !defined(STRATA_COMPLETE_CASTER)
             if(params.frustumCull!=0u && outside(clip,node))continue;
+#endif
             if(node.count==0u || gpuFirstIndex>0xffffffffu-node.firstIndex){
                 invalid();return;
             }
@@ -206,6 +215,7 @@ void main(){
                 gpuFirstIndex+node.firstIndex,node.count,node.material);
             ranges.records[at].second=uvec4(id,primitiveID,
                 node.firstIndex,0u);
+#if !defined(STRATA_COMPLETE_CASTER)
             // One-source uniform/material/transform contract is checked by
             // the (future) draw-route owner. The GPU only writes indices.
             indirect.draws[at].indexCount=node.count;
@@ -213,10 +223,21 @@ void main(){
             indirect.draws[at].firstIndex=gpuFirstIndex+node.firstIndex;
             indirect.draws[at].vertexOffset=int(params.reserved);
             indirect.draws[at].firstInstance=0u;
+#endif
         }
     }
 }
 )GLSL";
+
+inline const char* vulkanCompleteCasterCullingShader(){
+    // Keep #version first for the buffer-push compiler.
+    static const std::string source=[](){
+        std::string s=kVulkanGpuCulling;
+        s.insert(s.find('\n')+1,"#define STRATA_COMPLETE_CASTER 1\n");
+        return s;
+    }();
+    return source.c_str();
+}
 
 // Zero NEXT temporal state on GPU before traversal. Unvisited nodes must
 // be coarse (0), matching CPU SelectionOutput::refinedNodes behavior.

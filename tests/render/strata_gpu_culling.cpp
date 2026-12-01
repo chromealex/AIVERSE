@@ -43,6 +43,17 @@ public:
         return f==gfx::PixelFormat::RGBA16F||gfx::Device::supports(f);
     }
     bool supportsMultiDrawIndirect()const override{return true;}
+    bool casterVk=false,refuseCopy=false;
+    size_t statusCopies=0;
+    bool supportsBufferPushConstantCompute(uint32_t n)const override{return casterVk&&n<=6;}
+    bool supportsStorageBufferCopy()const override{return casterVk;}
+    bool copyStorageBufferChecked(gfx::BufferHandle src,gfx::BufferHandle dst,size_t bytes,size_t so,size_t to)override{
+        if(!casterVk||refuseCopy)return false;
+        auto a=buffers.find(src.id),b=buffers.find(dst.id);
+        if(a==buffers.end()||b==buffers.end()||src==dst||so>a->second.size()||bytes>a->second.size()-so||
+           to>b->second.size()||bytes>b->second.size()-to)return false;
+        std::memcpy(b->second.data()+to,a->second.data()+so,bytes);++statusCopies;return true;
+    }
     uint64_t gpuSubmissionFence()const override{return currentFrame;}
     uint64_t casterCompleted=UINT64_MAX; // test may separate frame and GPU completion
     uint64_t gpuCompletedFence()const override{return casterCompleted==UINT64_MAX?completed:casterCompleted;}
@@ -94,8 +105,10 @@ public:
             if (!d.msl || !std::strstr(d.msl, "kernel void cs_main")) return {};
             shaderText=d.msl;
         } else if (deviceInfo.backend==gfx::Backend::Vulkan) {
-            if (!d.glsl || !std::strstr(d.glsl, "layout(local_size_x=64") ||
-                !std::strstr(d.glsl, "void main()"))return {};
+            // TextureResources compiler injects its local-size/version header.
+            if (!d.glsl || !std::strstr(d.glsl, "void main()") ||
+                (d.vulkanLayout==gfx::VulkanComputeLayout::BufferPushConstants&&
+                 !std::strstr(d.glsl, "layout(local_size_x=64")))return {};
             shaderText=d.glsl;
         } else return {};
         shaderSources.push_back(shaderText);
@@ -191,8 +204,9 @@ static void testCompleteCasterFrontier(){
     dev.casterCompleted=dev.currentFrame;selector.shutdown(dev);assert(dev.buffers.empty());
 }
 
-static void testMixedCasterPublication(){
+static void testMixedCasterPublication(bool vulkan=false){
     RecordingComputeDevice dev;
+    if(vulkan){dev.deviceInfo.backend=gfx::Backend::Vulkan;dev.casterVk=true;}
     GpuClusterCulling selector;GpuMetadataScene metadata;
     Model model;model.vertices.resize(3);model.indices={0,1,2};
     model.nodes.resize(1);model.nodes[0].mesh=0;model.bindWorld={mat4::identity()};
@@ -229,24 +243,42 @@ static void testMixedCasterPublication(){
     ModelDraw draw;draw.model=&other;draw.vertexOverride=buffer(3*sizeof(ModelVertex));
     draw.vertexOverrideCount=3;draw.world=mat4::translate({-20,0,0});
     std::vector<GiGpuVertexCasterRange> ranges;
-    assert(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,8)&&ranges.size()==1);
-    assert(giGpuCasterTriangleCount(1,ranges,clusters,7,total)&&total==7);
+    if(!vulkan)assert(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,8)&&ranges.size()==1);
+    else assert(!appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,8)&&ranges.empty());
+    const size_t count=vulkan?6:7;
+    assert(giGpuCasterTriangleCount(1,ranges,clusters,count,total)&&total==count);
     // Recording RHI exercises all three source types in the actual producer.
     // It does NOT run the MSL kernels or certify ray hits.
     LumaWeaveScreenMetal producer;
     assert(producer.initialize(dev));
+    assert(producer.gpuCasterSourcesSupported(false,false));
+    assert(producer.gpuCasterSourcesSupported(true,false)==!vulkan);
+    assert(producer.gpuCasterSourcesSupported(false,true)==!vulkan);
     const std::array<GiGpuBvhTri,1> prefix{{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}}};
     const auto before=dev.dispatchCount;
-    assert(!producer.setGpuCasterGeometry(prefix,ranges,7,42,6,clusters)&&dev.dispatchCount==before);
-    assert(producer.setGpuCasterGeometry(prefix,ranges,7,42,7,clusters));
+    assert(!producer.setGpuCasterGeometry(prefix,ranges,7,42,count-1,clusters)&&dev.dispatchCount==before);
+    assert(producer.setGpuCasterGeometry(prefix,ranges,7,42,count,clusters));
     assert(producer.gpuCasterGeometryActive()&&producer.geometryCurrentForScene(42)&&
            !producer.geometryCurrentForScene(43)&&producer.pagedGeometryUploadStats().gpuRefit);
     GiGpuCasterRefitTopology topology;
-    assert(makeGiGpuCasterRefitTopology(7,topology));
+    assert(makeGiGpuCasterRefitTopology(count,topology));
     // Recording dispatchCount sums threads, not completed GPU operations:
     // one override triangle + one scan + five reserved cluster triangles +
     // exactly one refit spanning each topology node.
-    assert(dev.dispatchCount-before==1+1+5+topology.nodes.size());
+    assert(dev.dispatchCount-before==(vulkan?0:1)+1+5+topology.nodes.size());
+    assert(dev.statusCopies==size_t(vulkan));
+    if(vulkan){
+        assert(dev.lastUniforms.frustumCull==0);
+        auto next=frontier;
+        assert(prepareGpuCasterFrontier(dev,selector,metadata,"caster",model,asset,0,
+            mat4::translate({20,0,0}),view,1,5,42,8,next));
+        const std::array<GiGpuClusterCasterBatch,1> later{next.clusterCasterBatch()};
+        dev.refuseCopy=true;
+        assert(!producer.setGpuCasterGeometry(prefix,{},8,42,6,later));
+        assert(producer.geometryRevision()==7&&dev.statusCopies==1);
+        dev.refuseCopy=false;
+        assert(!producer.setGpuCasterGeometry(prefix,{},8,42,6,later)); // failed slot still fenced
+    }
     // Same-frame CPU publication cannot reuse a checked GPU revision.
     assert(!producer.setGeometry(GiGpuBvh{},7));
     assert(!producer.shutdown());
@@ -375,6 +407,7 @@ static void testGpuTemporalMemoryBound() {
 int main() {
     testCompleteCasterFrontier();
     testMixedCasterPublication();
+    testMixedCasterPublication(true);
     testGpuTemporalHistory(gfx::Backend::Metal);
     testGpuTemporalHistory(gfx::Backend::Vulkan);
     testGpuTemporalMemoryBound();

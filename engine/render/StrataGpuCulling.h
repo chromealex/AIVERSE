@@ -194,7 +194,7 @@ public:
                   const std::vector<GpuSceneInstance>& instances,
                   const GpuPassConfig& config, uint64_t frameSerial,
                   GpuSelectionSubmission& out);
-    // Explicit Metal-only shadow frontier, not a main raster selection.
+    // Explicit Metal/Vulkan shadow frontier, not a main raster selection.
     // Always disables frustum culling/temporal hysteresis and uses checked
     // uploads in a dedicated current-fence slot. One rigid primitive only.
     bool dispatchCompleteCasterFrontier(gfx::Device& dev,gfx::BufferHandle metadata,
@@ -262,7 +262,7 @@ private:
     std::array<std::vector<Buffers>, kFramesInFlight> slots_{};
     std::array<uint64_t, kFramesInFlight> epochs_{};
     std::array<size_t, kFramesInFlight> cursors_{};
-    gfx::ComputeHandle pipeline_{};
+    gfx::ComputeHandle pipeline_{},casterVulkanPipeline_{};
     gfx::ComputeHandle indirectClearPipeline_{};
     gfx::ComputeHandle indirectSafetyPipeline_{};
     static bool allocate(gfx::Device& dev, gfx::BufferHandle& handle,

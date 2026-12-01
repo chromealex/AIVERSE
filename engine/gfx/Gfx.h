@@ -1073,6 +1073,8 @@ public:
     // Commands are between beginFrame/endFrame and outside render passes.
     virtual bool supportsCompute() const { return false; }
     virtual bool supportsStorageUniformCompute(uint32_t) const {return false;}
+    // Explicit Vulkan buffer-only ABI admission (128-byte push block).
+    virtual bool supportsBufferPushConstantCompute(uint32_t) const {return false;}
     virtual ComputeHandle createCompute(const ComputeDesc&) { return {}; }
     virtual void destroyCompute(ComputeHandle) {}
     virtual bool beginCompute(ComputeHandle) { return false; }

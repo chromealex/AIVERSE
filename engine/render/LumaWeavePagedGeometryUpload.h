@@ -106,7 +106,9 @@ public:
     template<class Encode>
     bool publishGpuRefit(gfx::Device& dev,size_t triangles,size_t nodes,Encode&& encode){
         const auto fence=dev.gpuSubmissionFence();
-        if((device_&&device_!=&dev)||dev.info().backend!=gfx::Backend::Metal||
+        if((device_&&device_!=&dev)||(dev.info().backend!=gfx::Backend::Metal&&
+           !(dev.info().backend==gfx::Backend::Vulkan&&dev.supportsBufferPushConstantCompute(6)&&
+             dev.supportsStorageBufferCopy()))||
            !fence||!dev.frameSerial()||!dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
            !triangles||triangles>GiGpuBvh::kMaxPagedTriangles||
            !nodes||nodes>2*triangles+4096)return false;

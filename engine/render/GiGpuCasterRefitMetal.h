@@ -7,6 +7,8 @@
 #pragma once
 #include "GiGpuCasterRefitTopology.h"
 #include "GiGpuCasterStatus.h"
+#include "GiGpuCasterStatusTail.h"
+#include "GiGpuCasterVulkanShaders.h"
 #include "GiGpuClusterCasterBatch.h"
 #include "GiGpuDeformedCasterBatch.h"
 #include "GiGpuCasterTriangleBudget.h"
@@ -253,7 +255,7 @@ struct GiGpuCasterMetalPipelines {
 // Caller supplies a private, fenced inactive candidate. All sources are
 // preflighted before the FIRST write. Exactly one initialization and one
 // bottom-up refit for CPU prefix, override ranges, cluster reservations and poses.
-inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
+inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
         GiGpuCasterMetalPipelines pipelines,std::span<const GiGpuBvhTri> prefix,
         std::span<const GiGpuVertexCasterRange> ranges,
         std::span<const GiGpuClusterCasterBatch> clusters,uint64_t sceneToken,uint64_t revision,
@@ -262,7 +264,11 @@ inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
         std::span<const GiGpuDeformedCasterBatch> deformed={}){
     receipt={};
     const auto fence=dev.gpuSubmissionFence(),frame=dev.frameSerial();
-    if(dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||!dev.supportsCompute()||
+    const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
+    // Dedicated vertex overrides and posed streams remain Metal-only until
+    // their Vulkan raster/storage contracts are admitted. Never substitute bind pose.
+    if(!giGpuClusterCasterBackendSupported(dev)||(vulkan&&(!ranges.empty()||!deformed.empty()))||
+       !dev.gpuHealthy()||!dev.supportsCompute()||
        !dev.canUpdateSharedBuffers()||!fence||!frame||!sceneToken||!revision||
        (ranges.empty()&&clusters.empty()&&deformed.empty())||!pipelines.refit.valid()||
        ((!ranges.empty()||!deformed.empty())&&!pipelines.overrideExpand.valid())||
@@ -289,9 +295,12 @@ inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
     for(const auto& d:deformed)
         for(auto h:d.sourceBuffers())if(destinationAlias(h))return false;
     GiGpuCasterRefitTopology topology;
-    if(!makeGiGpuCasterRefitTopology(total,topology)||
-       !giGpuCasterBufferFits(dev,buffers.triangles,total*sizeof(GiGpuBvhTri))||
-       !giGpuCasterBufferFits(dev,buffers.nodes,topology.nodes.size()*sizeof(GiGpuBvhNode))||
+    if(!makeGiGpuCasterRefitTopology(total,topology))return false;
+    GiGpuCasterStatusTail tail{topology.nodes.size(),0};
+    if(vulkan&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
+                                    offsetof(GiGpuBvhNode,meta),tail))return false;
+    if(!giGpuCasterBufferFits(dev,buffers.triangles,total*sizeof(GiGpuBvhTri))||
+       !giGpuCasterBufferFits(dev,buffers.nodes,tail.physicalNodes*sizeof(GiGpuBvhNode))||
        !giGpuCasterBufferFits(dev,buffers.status,sizeof(uint32_t)))return false;
     const uint32_t zero=0;
     if(!dev.updateStorageBufferChecked(buffers.status,&zero,sizeof(zero))||
@@ -312,7 +321,7 @@ inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
         offset+=u.range[1];
     }
     for(const auto& c:clusters){
-        if(!c.encodeMetal(dev,pipelines.clusterScan,pipelines.clusterExpand,sceneToken,revision,
+        if(!c.encodeGpu(dev,pipelines.clusterScan,pipelines.clusterExpand,sceneToken,revision,
                           buffers.triangles,buffers.status,offset,uint32_t(total)))return false;
         offset+=c.reservedTriangles();
     }
@@ -333,8 +342,23 @@ inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
         const bool ok=dev.dispatchChecked(level->count);dev.endCompute();
         if(!ok||!dev.gpuHealthy())return false;
     }
+    // Vulkan has four screen storage bindings. Mirror the finished status
+    // into the reserved tail uint after all refit dispatches, in queue order.
+    // The logical node count and traversal never include this service record.
+    if(vulkan&&!dev.copyStorageBufferChecked(buffers.status,buffers.nodes,sizeof(uint32_t),0,tail.statusOffset))return false;
     receipt={frame,fence,sceneToken,revision,uint32_t(total),uint32_t(topology.nodes.size()),buffers,true};
     return true;
+}
+// Backwards-compatible Metal-only mixed entry.
+inline bool encodeGiGpuMixedCasterCandidateMetal(gfx::Device& dev,
+        GiGpuCasterMetalPipelines pipelines,std::span<const GiGpuBvhTri> prefix,
+        std::span<const GiGpuVertexCasterRange> ranges,std::span<const GiGpuClusterCasterBatch> clusters,
+        uint64_t sceneToken,uint64_t revision,GiGpuCasterCandidateBuffers buffers,
+        GiGpuCasterCandidateReceipt& receipt,size_t limit=GiGpuBvh::kMaxPagedTriangles,
+        std::span<const GiGpuDeformedCasterBatch> deformed={}){
+    if(dev.info().backend!=gfx::Backend::Metal){receipt={};return false;}
+    return encodeGiGpuMixedCasterCandidate(dev,pipelines,prefix,ranges,clusters,sceneToken,
+                                            revision,buffers,receipt,limit,deformed);
 }
 // Backwards-compatible override-only entry; the same combined implementation.
 inline bool encodeGiGpuCasterCandidateMetal(gfx::Device& dev,

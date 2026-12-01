@@ -626,7 +626,9 @@ bool GpuClusterCulling::dispatch(gfx::Device& dev,gfx::BufferHandle metadata,
 }
 bool GpuClusterCulling::dispatchCompleteCasterFrontier(gfx::Device& dev,gfx::BufferHandle metadata,
         const GpuSceneInstance& instance,const GpuPassConfig& view,GpuSelectionSubmission& out) {
-    if(dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||
+    const auto backend=dev.info().backend;
+    if((backend!=gfx::Backend::Metal&&
+        !(backend==gfx::Backend::Vulkan&&dev.supportsBufferPushConstantCompute(6)&&dev.supportsStorageBufferCopy()))||!dev.gpuHealthy()||
        !dev.canUpdateSharedBuffers()||!dev.frameSerial()||!dev.gpuSubmissionFence()||
        instance.enabled!=1||!instance.instanceToken||!view.maxOutputClusters||
        view.maxOutputClusters>2048)return false;
@@ -640,8 +642,8 @@ bool GpuClusterCulling::ownsCompleteCasterFrontier(const gfx::Device& dev,
         const GpuSelectionSubmission& s)const noexcept {
     if(!s.valid()||!s.casterOffsets.valid()||s.temporalApplied||s.indirect.valid()||
        s.submittedInstances!=1||s.frameSerial!=dev.frameSerial()||
-       dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||
-       !dev.gpuSubmissionFence())return false;
+       (dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)||
+       !dev.gpuHealthy()||!dev.gpuSubmissionFence())return false;
     const auto frame=size_t(s.frameSerial%kFramesInFlight);
     if(epochs_[frame]!=s.frameSerial||s.submission>=cursors_[frame]||
        s.submission>=slots_[frame].size())return false;
@@ -655,6 +657,8 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         const GpuPassConfig& config,uint64_t frameSerial,GpuSelectionSubmission& out,
         bool checkedCaster) {
     const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
+    const bool casterVk=vulkan&&checkedCaster;
+    const bool indirectVk=vulkan&&!checkedCaster;
     const bool temporal=config.hysteresisFraction>0.f;
     if ((dev.info().backend != gfx::Backend::Metal && !vulkan) ||
         !std::isfinite(config.hysteresisFraction) ||
@@ -691,11 +695,12 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     // epoch: otherwise a stale frame-slot could be overwritten in-flight.
     if (dev.frameSerial() != 0 && dev.frameSerial() != frameSerial)
         return false;
-    if (!pipeline_.valid()) {
-        pipeline_ = dev.createCompute({vulkan ? nullptr : kMetalCulling,
-                                       vulkan ? kVulkanGpuCulling : nullptr,
+    auto& selectionPipeline=casterVk?casterVulkanPipeline_:pipeline_;
+    if (!selectionPipeline.valid()) {
+        selectionPipeline = dev.createCompute({vulkan ? nullptr : kMetalCulling,
+                                       casterVk?vulkanCompleteCasterCullingShader():vulkan?kVulkanGpuCulling:nullptr,
                                        "Strata diagnostic GPU cluster culling",gfx::VulkanComputeLayout::BufferPushConstants});
-        if (!pipeline_.valid()) return false;
+        if (!selectionPipeline.valid()) return false;
     }
     if(temporal){
         if(!temporalResetPipeline_.valid())
@@ -711,7 +716,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
            (!vulkan && !temporalSafetyPipeline_.valid()))
             return false;
     }
-    if(vulkan){
+    if(indirectVk){
         if(!indirectClearPipeline_.valid())
             indirectClearPipeline_=dev.createCompute({nullptr,
                 kVulkanIndirectClear,"Strata Vulkan indirect clear",gfx::VulkanComputeLayout::BufferPushConstants});
@@ -750,7 +755,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
                   "Strata diagnostic GPU instances") ||
         !allocate(dev, slot.ranges, slot.rangesBytes, outputBytes,
                   "Strata diagnostic visible cluster ranges")) return false;
-    if(vulkan && (!slot.indirect.valid() ||
+    if(indirectVk && (!slot.indirect.valid() ||
                   slot.indirectBytes < size_t(config.maxOutputClusters) *
                       sizeof(gfx::DrawIndexedIndirectCommand))){
         gfx::BufferDesc desc{};
@@ -828,7 +833,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     if(checkedCaster){
         if(!dev.updateStorageBufferChecked(slot.counters,&zero,sizeof(zero)))return false;
     }else dev.updateBuffer(slot.counters, &zero, sizeof(zero));
-    if(vulkan){
+    if(indirectVk){
         // First GPU pass clears all packet slots. It never requires
         // a CPU readback or uploads a full zero-argument array.
         if(!trackedBegin(indirectClearPipeline_))return false;
@@ -839,16 +844,16 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         dev.endCompute();
         if(!cleared)return false;
     }
-    if (!trackedBegin(pipeline_)) return false;
+    if (!trackedBegin(selectionPipeline)) return false;
     dev.setComputeBuffer(0, gpuMetadataV2);
     dev.setComputeBuffer(1, slot.instances);
     dev.setComputeBuffer(2, slot.ranges);
     dev.setComputeBuffer(3, slot.counters);
-    if(vulkan)dev.setComputeBuffer(4,slot.indirect);
+    if(indirectVk)dev.setComputeBuffer(4,slot.indirect);
     if(temporal){
         dev.setComputeBuffer(5,previousTemporal);
         dev.setComputeBuffer(6,nextTemporal);
-    }else{
+    }else if(!casterVk){
         // Keep GPU shader resource slots valid on BOTH Vulkan and Metal
         // even while the optional temporal branch is disabled. The kernel
         // never touches these counters at hysteresisFraction=0.
@@ -885,7 +890,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         dev.endCompute();
         if(!safe)return false;
     }
-    if(vulkan){
+    if(indirectVk){
         // Second GPU-only validation consumes counters from the selection
         // pass; invalid metadata/stack traversal or overflow zeroes ALL
         // GPU indirect indexCount fields. An incomplete packet can never
@@ -924,7 +929,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     GpuSelectionSubmission ready{};
     ready.ranges = slot.ranges;
     ready.counters = slot.counters;
-    if(vulkan)ready.indirect=slot.indirect;
+    if(indirectVk)ready.indirect=slot.indirect;
     ready.capacity = config.maxOutputClusters;
     ready.submittedInstances = uint32_t(instances.size());
     ready.frameSerial = frameSerial;
@@ -975,11 +980,12 @@ void GpuClusterCulling::shutdown(gfx::Device& dev) {
     cursors_.fill(0);
     releaseTemporal(dev);
     if (pipeline_.valid()) dev.destroyCompute(pipeline_);
+    if(casterVulkanPipeline_.valid())dev.destroyCompute(casterVulkanPipeline_);
     if (indirectClearPipeline_.valid())
         dev.destroyCompute(indirectClearPipeline_);
     if (indirectSafetyPipeline_.valid())
         dev.destroyCompute(indirectSafetyPipeline_);
-    pipeline_ = {};
+    pipeline_ = {};casterVulkanPipeline_={};
     indirectClearPipeline_ = {};
     indirectSafetyPipeline_ = {};
 }

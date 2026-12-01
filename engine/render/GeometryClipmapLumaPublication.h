@@ -29,7 +29,7 @@ struct GeometryClipmapLumaPublicationRequest {
         size_t reserve=0;
         return post&&post==receiver&&pages&&casters.complete&&casters.triangles.size()<=65536&&
                maxTriangles&&maxTriangles<=((paged||gpu)?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
-               (!gpu||(!paged&&gpuCastersDisjoint&&post->screen().gpuCasterGeometrySupported()&&
+               (!gpu||(!paged&&gpuCastersDisjoint&&post->screen().gpuCasterSourcesSupported(!gpuCasters.empty(),!gpuDeformed.empty())&&
                     giGpuCasterTriangleCount(0,gpuCasters,gpuClusters,maxTriangles,reserve,gpuDeformed)&&reserve<maxTriangles))&&
                post->canPublishFreshCheckedGeometry(revision,sceneToken);
     }
