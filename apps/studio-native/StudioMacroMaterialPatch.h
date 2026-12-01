@@ -10,7 +10,7 @@
 namespace aiverse::studio {
 inline bool studioMacroField(std::string_view key) noexcept {
     for(auto allowed:{"mode","tileMetres","maxDetail","maxDisplacementMetres","density","heightTexture",
-            "grain.seed","grain.cellMetres","grain.minDiameter","grain.maxDiameter","grain.maxHeight","grain.minAspect",
+            "grain.seed","grain.cellMetres","grain.minDiameter","grain.maxDiameter","grain.maxHeight","grain.minAspect","grain.layoutVersion",
             "appearance.strength","appearance.chroma","appearance.firstScaleMetres","appearance.minScaleMetres",
             "appearance.persistence","appearance.maxOctaves","appearance.grainMix","appearance.grainTint"})
         if(key==allowed)return true;
@@ -36,7 +36,7 @@ inline Json studioMacroMetricPair(const Json& value){
 // must be possible in one existing material transaction.
 template<class ResolveTexture>
 Json mergeStudioMacroPatch(const Json& current,const Json& patch,ResolveTexture&& resolveTexture){
-    if(!patch.isObject()||!patch.size()||patch.size()>20)
+    if(!patch.isObject()||!patch.size()||patch.size()>21)
         throw std::runtime_error("Invalid MACRO patch");
     Json next=current;
     if(current.isNull())next=Json::parse(R"({"version":1,"mode":"off","tileMetres":[1,1]})");

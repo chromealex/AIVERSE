@@ -57,6 +57,11 @@ inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& 
             if(result.ec!=std::errc{}||result.ptr!=value.data()+value.size())
                 return fail("MACRO seed must be an unsigned 64-bit integer");
         }
+        if(g.has("layoutVersion")){
+            const auto& layout=g["layoutVersion"];const double v=layout.toDouble();
+            if(!layout.isNumber()||(v!=1.0&&v!=2.0))return fail("MACRO grain layoutVersion must be 1 or 2");
+            p.grain.layoutVersion=uint8_t(v);
+        }
         const auto field=[&](const char* name,float& dst){return !g.has(name)||readFloat(g[name],dst);};
         if(!field("cellMetres",p.grain.cellMetres)||!field("minDiameter",p.grain.minDiameter)||
             !field("maxDiameter",p.grain.maxDiameter)||!field("maxHeight",p.grain.maxHeight)||

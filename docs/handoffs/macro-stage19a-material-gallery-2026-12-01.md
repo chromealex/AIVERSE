@@ -66,3 +66,7 @@ Vulkan remain pending; no merge to main, release_ready=false.
 - `skills/visuals/aiverse-macro/SKILL.md`
 - `docs/features/macro-microgeometry.json`
 - `docs/handoffs/macro-stage19a-material-gallery-2026-12-01.md`
+
+## User-reported native Metal gallery — PASS
+
+User-reported Stage 19A targeted Metal gallery PASS 1/1 at requested 9d44939a (7.52 s wall, 7.49 s test time, not measured GPU scope). All 20 matched Full-HD views completed; wood grazing covered 2073600, changed 2073577, nearer 0, backUlps 1. Evidence parser 8/8 OK (0.034 s), catalog 310 skills validated. The Full-HD archive has not been supplied; no visual-quality acceptance or Vulkan run claimed.

@@ -154,6 +154,14 @@ int main(){
     MaterialProfile p;
     assert(parseMaterialProfile(Json::parse(R"({"version":1,"tileMetres":[0.3,0.2],"mode":"granular","maxDetail":2,"grain":{"seed":"18446744073709551615"}})"),-1,p));
     assert(p.mode==MaterialMode::Granular&&p.grain.seed==std::numeric_limits<uint64_t>::max()&&p.maxDetail==2);
+    assert(p.grain.layoutVersion==1);
+    MaterialProfile layout;
+    assert(parseMaterialProfile(Json::parse(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":2}})"),-1,layout));
+    assert(layout.grain.layoutVersion==2);
+    for(const char* invalid:{"0","3","1.5","\"2\""}){
+        const std::string source=std::string(R"({"version":1,"mode":"granular","tileMetres":[1,1],"grain":{"layoutVersion":)")+invalid+"}}";
+        assert(!parseMaterialProfile(Json::parse(source),-1,layout)&&layout.grain.layoutVersion==2);
+    }
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normal","tileMetres":[0,1]})"),-1,p));
     assert(p.mode==MaterialMode::Granular);
     assert(!parseMaterialProfile(Json::parse(R"({"version":1,"mode":"normal","tileMetres":[1,1],"maxDetail":2.5})"),-1,p));

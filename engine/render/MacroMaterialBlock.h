@@ -13,6 +13,9 @@ struct GrainProfile {
     float maxDiameter = .00045f;
     float maxHeight = .0002f;
     float minAspect = .65f;
+    // Live analytical grain layout. 1 preserves existing authored images;
+    // 2 uses expanded jitter, varying heights and in-plane orientation.
+    uint8_t layoutVersion = 1;
     bool operator==(const GrainProfile&) const = default;
 };
 
@@ -73,7 +76,8 @@ inline bool validGrainProfile(const GrainProfile& p) noexcept {
         p.minDiameter > 0 && p.minDiameter <= p.maxDiameter &&
         p.maxDiameter <= 2.f*p.cellMetres &&
         std::isfinite(p.maxHeight) && p.maxHeight >= 0 && p.maxHeight <= 2.f*p.cellMetres &&
-        std::isfinite(p.minAspect) && p.minAspect > 0 && p.minAspect <= 1;
+        std::isfinite(p.minAspect) && p.minAspect > 0 && p.minAspect <= 1 &&
+        (p.layoutVersion==1||p.layoutVersion==2);
 }
 
 inline bool validMaterialProfile(const MaterialProfile& p) noexcept {

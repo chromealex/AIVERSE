@@ -37,7 +37,68 @@ static bool compileFragment(const std::string& source,int version,EProfile profi
 }
 #endif
 
+static void testVariedLayout(){
+    MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x9a78be31u;
+    p.grain.layoutVersion=2;p.grain.minAspect=.35f;
+    p.grain.minDiameter=p.grain.maxDiameter=.10f*p.grain.cellMetres;
+    p.grain.maxHeight=.4f*p.grain.cellMetres;p.maxDisplacementMetres=.5f*p.grain.cellMetres;
+    const auto seed=appearanceSeed(p.grain.seed,0);
+    bool wide=false,shorter=false,rotated=false;
+    for(int v=-8;v<8;++v)for(int u=-8;u<8;++u){
+        const auto site=analyticGrainSite(seed,u,v,2),again=analyticGrainSite(seed,u,v,2);
+        assert(site.jitter.x==again.jitter.x&&site.jitter.y==again.jitter.y&&site.axis.x==again.axis.x&&site.axis.y==again.axis.y&&site.heightScale==again.heightScale);
+        assert(site.jitter.x>=.0799f&&site.jitter.x<=.9201f&&site.jitter.y>=.0799f&&site.jitter.y<=.9201f);
+        assert(site.heightScale>=.55f&&site.heightScale<=1.00001f);
+        assert(near(site.axis.x*site.axis.x+site.axis.y*site.axis.y,1));
+        wide|=site.jitter.x<.35f||site.jitter.x>.65f||site.jitter.y<.35f||site.jitter.y>.65f;
+        shorter|=site.heightScale<.7f;rotated|=std::abs(site.axis.y)>.8f;
+        AnalyticSample s;s.lattice={float(u)+site.jitter.x,float(v)+site.jitter.y};s.footprintCells=.001f;
+        // The small diameter and >=0.16 cell centre separation isolate this
+        // known ellipsoid from its neighbours. Centre height is exact.
+        const auto hit=intersectAnalyticGrains(p,s);
+        assert(hit.hit&&hit.cellU==u&&hit.cellV==v&&near(hit.rayCells,.4f*site.heightScale,2e-5f));
+        assert(near(hit.normal.z,1.f));
+        // Sample along the rotated major axis, half way to the silhouette.
+        s.lattice.x+=.025f*site.axis.x;s.lattice.y+=.025f*site.axis.y;
+        const auto edge=intersectAnalyticGrains(p,s);
+        assert(edge.hit&&edge.cellU==u&&edge.cellV==v);
+        assert(near(edge.rayCells,.4f*site.heightScale*std::sqrt(.75f),3e-5f));
+        assert(near(edge.localMetres.x,.025f*p.grain.cellMetres,2e-9f)&&std::abs(edge.localMetres.y)<2e-9f);
+        assert(near(dot(edge.normal,edge.normal),1));
+        assert(edge.normal.x*site.axis.x+edge.normal.y*site.axis.y>0);
+    }
+    assert(wide&&shorter&&rotated);
+    AnalyticGpuParams params;
+    assert(packAnalyticGpu(p,{0,0,1},true,true,params)&&params.appearance.keys[3]==2u);
+    auto legacy=p;legacy.grain.layoutVersion=1;
+    assert(packAnalyticGpu(legacy,{0,0,1},true,true,params)&&params.appearance.keys[3]==0u);
+    Model model;Material a,b;a.macro=p;b.macro=legacy;
+    assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
+    p.grain.layoutVersion=3;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
+    // Conservative window must include cells beyond the old fixed stencil.
+    GrainCandidateWindow window;
+    assert(compositeGrainWindow({.98f,.3f},{.65f,0.f},window)&&window.maxU==2);
+    // Independent centre-rectangle inclusion check across a range of
+    // fractions and positive/negative ray travels. Any cell centre within
+    // a conservative half-cell radius of the interval must be enumerated.
+    for(int i=0;i<32;++i){
+        const float2 frac{analyticRandom(seed,i,0,9),analyticRandom(seed,i,0,10)};
+        const float2 start{std::min(frac.x,.9999f),std::min(frac.y,.9999f)};
+        const float2 delta{1.3f*(analyticRandom(seed,i,0,11)-.5f),1.3f*(analyticRandom(seed,i,0,12)-.5f)};
+        assert(compositeGrainWindow(start,delta,window));
+        for(int v=-3;v<=3;++v)for(int u=-3;u<=3;++u){
+            const auto site=analyticGrainSite(seed,u,v,2);
+            const float x=float(u)+site.jitter.x,y=float(v)+site.jitter.y;
+            if(x>=std::min(start.x,start.x+delta.x)-.5f&&x<=std::max(start.x,start.x+delta.x)+.5f&&
+               y>=std::min(start.y,start.y+delta.y)-.5f&&y<=std::max(start.y,start.y+delta.y)+.5f)
+                assert(u>=window.minU&&u<=window.maxU&&v>=window.minV&&v<=window.maxV);
+        }
+    }
+    std::puts("MACRO varied grain layout CPU PASS");
+}
+
 int main(){
+    testVariedLayout();
     MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=0x789abcdef1234567ULL;
     p.grain.minDiameter=p.grain.maxDiameter=.8f*p.grain.cellMetres;
     p.grain.minAspect=1;
@@ -255,7 +316,11 @@ int main(){
         assert(source->find("if(!substrate.traceComplete)return substrate;")!=std::string::npos);
         assert(source->find("if(span.x*span.y>64)return result;")!=std::string::npos);
         assert(source->find("float best=result.rayMetres/grain.x;")!=std::string::npos);
-        assert(source->find("h=min(baseH,total-z);")!=std::string::npos);
+        assert(source->find("h=min(h,total-z);")!=std::string::npos);
+        assert(source->find("bool varied=keys.w==2u;")!=std::string::npos);
+        assert(source->find("if(swept){")!=std::string::npos);
+        assert(source->find("macroRandom(keys.x,c,6u)")!=std::string::npos);
+        assert(source->find("dot(offset,axis),dot(offset,perp)")!=std::string::npos);
         assert(source->find("float t=originRay+localT;")!=std::string::npos);
         assert(source->find("if(macroHit.grainHit) n=macroRotateNormal")!=std::string::npos);
         assert(source->find("if(macroHit.hit) n=macroRotateNormal")==std::string::npos);

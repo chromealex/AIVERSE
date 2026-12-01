@@ -60,6 +60,9 @@ inline bool packAnalyticGpu(const MaterialProfile& p,float3 towardCamera,
         q.appearance.keys[0]=appearanceSeed(p.grain.seed,0);
         q.appearance.keys[2]=p.maxDetail;
     }
+    // The existing U6 reserved word carries the opt-in geometry algorithm.
+    // Appearance-only and height-only permutations retain zero in this word.
+    q.appearance.keys[3]=p.grain.layoutVersion==2?2u:0u;
     q.grain[0]=p.grain.cellMetres;q.grain[1]=p.grain.minDiameter;
     q.grain[2]=p.grain.maxDiameter;
     q.grain[3]=std::min(p.grain.maxHeight,p.maxDisplacementMetres);
@@ -90,6 +93,25 @@ struct AnalyticHit {
 
 inline float analyticRandom(uint32_t seed,int32_t u,int32_t v,uint32_t ch) {
     return float(appearanceLatticeHash(seed,uint32_t(u),uint32_t(v),ch)>>8)*(1.f/16777215.f);
+}
+struct AnalyticGrainSite {
+    float2 jitter{},axis{1,0};
+    float heightScale=1.f;
+};
+// Stable canonical cell and hash channels; no screen/view dependence.
+// Wider stratified jitter is not Poisson disk and may allow neighbours
+// to overlap. The nearest positive union hit resolves overlap.
+inline AnalyticGrainSite analyticGrainSite(uint32_t seed,int32_t u,int32_t v,uint8_t layout) {
+    AnalyticGrainSite site;
+    if(layout==2){
+        site.jitter={.08f+.84f*analyticRandom(seed,u,v,1),.08f+.84f*analyticRandom(seed,u,v,2)};
+        site.heightScale=.55f+.45f*analyticRandom(seed,u,v,5);
+        const float angle=6.28318530718f*analyticRandom(seed,u,v,6);
+        site.axis={std::cos(angle),std::sin(angle)};
+    }else{
+        site.jitter={.35f+.3f*analyticRandom(seed,u,v,1),.35f+.3f*analyticRandom(seed,u,v,2)};
+    }
+    return site;
 }
 inline float analyticSmooth(float a,float b,float v) {
     const float t=std::clamp((v-a)/(b-a),0.f,1.f);return t*t*(3.f-2.f*t);
@@ -156,19 +178,26 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(!compositeGrainWindow({fu,fv},{s.toward.x*limit,s.toward.y*limit},window)){
             complete=false;return {};
         }
+    }else if(p.grain.layoutVersion==2){
+        // Wider jitter must not assume a fixed +/-1 index stencil.
+        const float limit=std::min(s.maxRayCells,baseH/s.toward.z);
+        if(!compositeGrainWindow({fu,fv},{s.toward.x*limit,s.toward.y*limit},window)){
+            complete=false;return {};
+        }
     }
     for(int32_t v=window.minV;v<=window.maxV;++v)
     for(int32_t u=window.minU;u<=window.maxU;++u){
         const int32_t x=iu+u,y=iv+v;
         if(p.density<1.f&&analyticRandom(seed,x,y,0)>=p.density)continue;
-        const float jx=.35f+.3f*analyticRandom(seed,x,y,1);
-        const float jy=.35f+.3f*analyticRandom(seed,x,y,2);
+        const auto site=analyticGrainSite(seed,x,y,p.grain.layoutVersion);
+        const float jx=site.jitter.x,jy=site.jitter.y;
         const float cx=float(u)+jx-fu,cy=float(v)+jy-fv;
         float z=0;
         if(composite&&(!anchor(x,y,jx,jy,z)||!finite(z)||std::abs(z)>total)){
             complete=false;return {};
         }
-        const float h=composite?std::min(baseH,total-z):baseH;
+        const float variedH=baseH*site.heightScale;
+        const float h=composite?std::min(variedH,total-z):variedH;
         if(h<=1e-6f||z+h<=0)continue;
         const float radius=.5f*(p.grain.minDiameter+
             (p.grain.maxDiameter-p.grain.minDiameter)*analyticRandom(seed,x,y,3))/cell;
@@ -176,8 +205,15 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(radius<=1e-6f||rv<=1e-6f)continue;
         const float originRay=z/s.toward.z;
         if(originRay>=s.maxRayCells)continue;
-        const float3 q{(s.toward.x*originRay-cx)/radius,(s.toward.y*originRay-cy)/rv,0},
-                     d{s.toward.x/radius,s.toward.y/rv,s.toward.z/h};
+        float3 q{(s.toward.x*originRay-cx)/radius,(s.toward.y*originRay-cy)/rv,0},
+               d{s.toward.x/radius,s.toward.y/rv,s.toward.z/h};
+        if(p.grain.layoutVersion==2){
+            const float dx=s.toward.x*originRay-cx,dy=s.toward.y*originRay-cy;
+            const auto axis=site.axis;
+            q={(dx*axis.x+dy*axis.y)/radius,(-dx*axis.y+dy*axis.x)/rv,0};
+            d={(s.toward.x*axis.x+s.toward.y*axis.y)/radius,
+               (-s.toward.x*axis.y+s.toward.y*axis.x)/rv,s.toward.z/h};
+        }
         const float a=dot(d,d),b=dot(q,d),c=dot(q,q)-1.f,disc=b*b-a*c;
         if(!finite(disc)||disc<0||a<=0)continue;
         const float localT=(-b+std::sqrt(disc))/a;
@@ -185,7 +221,11 @@ inline AnalyticHit intersectAnalyticGrainsAnchored(const MaterialProfile& p,cons
         if(!finite(t)||t<=std::max(best.rayCells,substrateRayCells)||t>=s.maxRayCells)continue;
         if(composite&&t*s.toward.z>total*(1.f+1e-6f))continue;
         const float3 l=q+d*localT;
-        const float3 n=normalize(float3{l.x/radius,l.y/rv,l.z/h});
+        float3 n=normalize(float3{l.x/radius,l.y/rv,l.z/h});
+        if(p.grain.layoutVersion==2){
+            const auto axis=site.axis;
+            n=normalize(float3{axis.x*n.x-axis.y*n.y,axis.y*n.x+axis.x*n.y,n.z});
+        }
         if(n.z<0)continue;
         // Use the unblended analytical normal for the footprint estimate;
         // the base footprint is enlarged at glancing hits on the grain.

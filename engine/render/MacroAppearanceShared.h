@@ -37,7 +37,7 @@ inline bool appearanceEnabled(const MaterialProfile& p) noexcept {
 struct alignas(16) AppearanceGpuParams {
     float metric[4]{}; // metres/repeat U,V; first scale, minimum scale
     float detail[4]{}; // strength, chroma, persistence, full-band normalizer
-    uint32_t keys[4]{}; // folded seed, authored bands, tier cap, reserved
+    uint32_t keys[4]{}; // folded seed, authored bands, tier cap, analytic layout (0 legacy / 2 varied)
 };
 static_assert(sizeof(AppearanceGpuParams)==48&&alignof(AppearanceGpuParams)==16);
 

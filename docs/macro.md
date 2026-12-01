@@ -1686,3 +1686,23 @@ macro/disabled material pairs retain identical authored PBR inputs.
 40 native display PNGs, 20 source-map PNGs and 20 metrics rows per backend.
 Source maps are diagnostic procedural swatches, not scanned reference data.
 No high-res GPU-time claim; readback and GPU idle between captures permitted.
+
+
+### Stage 19B1 — versioned varied analytical grain layout
+
+User-reported Stage 19A targeted Metal gallery PASS 1/1 at requested 9d44939a (7.52 s wall, 7.49 s test time, not measured GPU scope). All 20 matched Full-HD views completed; wood grazing covered 2073600, changed 2073577, nearer 0, backUlps 1. Evidence parser 8/8 OK (0.034 s), catalog 310 skills validated. The Full-HD archive has not been supplied; no visual-quality acceptance or Vulkan run claimed.
+
+Stage 19B1: opt-in grain.layoutVersion=2 in existing v1 MACRO material, default 1 preserves legacy authored algorithm. Wider bounded jitter [.08,.92], independent height multiplier [.55,1], deterministic in-plane orientation from canonical cell hash; keep ellipsoid and material metric, stable IDs, positive depth bound, existing 64-candidate cap. Native U6 reserved keys.w, exact batch hash/equality, JSON/glTF/library and Studio inspector integration. CPU/source tests, native repeat/local/exact portable STRATA parity, additional Full-HD layout1/2 A/B captures for granular materials. Not blue noise, nonellipsoidal grains, anisotropic fibre BRDF, measured performance or visual quality signoff. New build/run NOT RUN.
+
+Layout 2 may overlap neighbouring cells; the existing nearest positive ray
+union selects the visible surface, not additive height. Standalone layout 2
+uses the swept cell window, just as composite does, with a conservative
+radius bound. Legacy standalone retains the 3x3 stencil. Reject an oversized
+window before evaluating any candidates; keep base/substrate on rejection.
+Grain-local pigment is evaluated in the rotated axes; tangent normal is
+rotated back before existing PBR shading. No new GPU ABI bytes, meshes,
+textures or ECS entities. This setting applies to the live analytical
+material kernel, not the separate offline/reference point planner.
+Studio material inspector accepts integer 1/2; inherited/dormant JSON
+retains its field and validates at the existing boundary. Layout2 gallery
+adds 12 native PNGs and layout2.csv alongside the original 40/20 captures.

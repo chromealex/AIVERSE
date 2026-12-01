@@ -587,3 +587,16 @@ wood/stone from granular sand/concrete/rust. Require real supported
 relief, exact coverage, finite HDR, bounded depth and grazing fallback.
 Review image quality separately; no photorealistic or performance claim.
 New native tests not yet run.
+
+
+### Stage 19B1 — varied grain layout
+
+19A user-reported Full-HD Metal gallery PASS 1/1, parser 8/8, catalog 310.
+For granular materials use aiverseMacro.grain.layoutVersion=2 (default 1
+preserves legacy layout). Wider deterministic jitter, varied height and
+rotation in the tangent plane; bounded swept candidates, no new mesh.
+U6 keys.w is 2 only in the varied analytical path. Exact batch identity
+must include the version. Studio numeric layout field is 1/2. Test native
+repeat, STRATA parent/leaf, local replay and Full-HD layout2 comparison.
+Do not infer natural packing, photorealism or timing from test success.
+New code has not been run on native hardware.

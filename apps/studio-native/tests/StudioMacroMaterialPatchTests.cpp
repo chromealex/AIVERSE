@@ -26,6 +26,12 @@ int main(){
     AIVERSE_TEST_CHECK(validateLibraryMacroProfile(granular,profile,&error));
     AIVERSE_TEST_CHECK(profile.mode==MaterialMode::Granular&&profile.grain.seed==UINT64_MAX&&profile.tileMetresV==.25f);
     AIVERSE_TEST_CHECK(resolves==0);
+    AIVERSE_TEST_CHECK(profile.grain.layoutVersion==1);
+    const auto varied=edit(granular,R"({"grain.layoutVersion":2})");
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(varied,profile,&error)&&profile.grain.layoutVersion==2);
+    rejects(granular,R"({"grain.layoutVersion":3})");
+    rejects(granular,R"({"grain.layoutVersion":1.5})");
+    rejects(granular,R"({"grain.layoutVersion":"2"})");
     const auto changed=edit(granular,R"({"grain.cellMetres":0.001,"grain.minDiameter":0.0007,"grain.maxDiameter":0.001})");
     AIVERSE_TEST_CHECK(changed["grain"].getStr("seed")=="18446744073709551615");
     AIVERSE_TEST_CHECK(changed["appearance"]["strength"].toDouble()==.4);

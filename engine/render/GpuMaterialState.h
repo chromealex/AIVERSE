@@ -93,6 +93,7 @@ inline uint64_t gpuMaterialStateHash(const Model& model, const Material& m) {
     if(macro::analyticSurfaceEnabled(m.macro)){
         const auto& p=m.macro;const auto& g=p.grain;
         u(0x4d4143524f47454fULL);u(g.seed);
+        if(g.layoutVersion!=1)u(g.layoutVersion); // legacy hash stays identical
         for(float v:{g.cellMetres,g.minDiameter,g.maxDiameter,g.maxHeight,g.minAspect,
                      p.density,p.tileMetresU,p.tileMetresV,p.maxDisplacementMetres})f(v);
     }

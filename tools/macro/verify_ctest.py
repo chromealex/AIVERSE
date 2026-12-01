@@ -36,6 +36,7 @@ MATERIAL_MARKERS = {
     "combined": (r"^\[macro-materials\] PASS combined derived-relief STRATA parent/leaf and source provenance$", 1),
     "automatic": (r"^\[macro-materials\] PASS automatic screen tiers, authored cap, retreat and STRATA replay$", 1),
     "zoom_sweep": (r"^\[macro-materials\] PASS automatic zoom sweep 31 matched poses and exact retreat$", 1),
+    "varied_layout": (r"^\[macro-materials\] PASS varied grain layout native, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},
     "combined_macro2": (r"^\[macro-materials\] PASS combined Macro2 local changed=", 2),
     "combined_macro3": (r"^\[macro-materials\] PASS combined Macro3 local changed=", 2),
@@ -49,6 +50,9 @@ GALLERY_MARKERS = {
     "device": (r"^\[macro-gallery\] device: \S.*$", 1),
     "complete": (r"^\[macro-gallery\] native gallery PASS$", 1),
     "summary": (r"^\[macro-gallery\] PASS five procedural materials, 20 matched full-HD views$", 1),
+    "layout2_summary": (r"^\[macro-gallery\] PASS layout2 12 matched full-HD views$",1),
+    **{f"layout2_{material}_{pose}": (rf"^\[macro-gallery\] PASS layout2 {material} {pose} extent=1920x1080 hdrChanged=\d+ depthChanged=\d+ nearer=\d+ backUlps=\d+$",1)
+       for material in ("sand","concrete","rust") for pose in ("overview","oblique","extreme","grazing")},
     **{f"{material}_{pose}": (rf"^\[macro-gallery\] PASS {material} {pose} extent=1920x1080 tier={tier} covered=\d+ changed=\d+ nearer=\d+ backUlps=\d+$",1)
        for material,tier in (("sand",3),("stone",2),("concrete",3),("rust",3),("wood",2))
        for pose in ("overview","oblique","extreme","grazing")},
@@ -65,6 +69,18 @@ def gallery_metrics_valid(output):
         if not (0 < covered <= pixels and 0 <= changed <= pixels and 0 <= nearer <= covered and 0 <= backward <= 2):
             return False
         if (pose == "grazing" and nearer != 0) or (pose != "grazing" and (nearer <= 32 or changed <= 32)):
+            return False
+    variants = re.findall(r"^\[macro-gallery\] PASS layout2 \w+ (\w+) extent=1920x1080 hdrChanged=(\d+) depthChanged=(\d+) nearer=(\d+) backUlps=(\d+)$",output,re.MULTILINE)
+    if len(variants)!=12:
+        return False
+    for pose, hdr, depth, nearer, backward in variants:
+        hdr, depth, nearer, backward = map(int,(hdr,depth,nearer,backward))
+        if not (0 <= hdr <= pixels and 0 <= depth <= pixels and 0 <= nearer <= pixels and 0 <= backward <= 2):
+            return False
+        if pose == "grazing":
+            if hdr or depth or nearer:
+                return False
+        elif nearer <= 32 or (pose == "overview" and (hdr <= 32 or depth <= 32)):
             return False
     return True
 

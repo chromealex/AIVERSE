@@ -95,6 +95,8 @@ test('MACRO is off by default and has grouped conditional fields',()=>{
  assert.deepEqual(visibleMacroFields(fields).map(f=>f.key),['aiverseMacro.mode']);
  const granular=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular'}));
  assert.ok(granular.some(f=>f.key==='aiverseMacro.grain.seed'));
+ assert.equal(granular.find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,1);
+ assert.equal(visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'granular','aiverseMacro.grain.layoutVersion':2})).find(f=>f.key==='aiverseMacro.grain.layoutVersion').value,2);
  assert.ok(!granular.some(f=>f.key==='aiverseMacro.heightTexture'));
  const height=visibleMacroFields(materialFields({}, {'aiverseMacro.mode':'normalHeight'}));
  assert.equal(height.find(f=>f.key==='aiverseMacro.heightTexture').type,'asset');
@@ -125,7 +127,7 @@ test('MACRO mode changes remove only incompatible pending height reference',()=>
  assert.deepEqual(next,{'aiverseMacro.mode':'granular','aiverseMacro.maxDetail':3});
  assert.equal(draft['aiverseMacro.heightTexture'],'asset-guid');
  assert.equal(editMaterialDraft(draft,'aiverseMacro.mode','off')['aiverseMacro.heightTexture'],'asset-guid');
- assert.equal(MACRO_EDIT_KEYS.length,20);
+ assert.equal(MACRO_EDIT_KEYS.length,21);
  const own={use:'other',base:'base'};
  const base={aiverseMacro:{version:1,mode:'normal',tileMetres:[1,1]}};
  const other={aiverseMacro:{version:1,mode:'off'}};
