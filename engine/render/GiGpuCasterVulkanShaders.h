@@ -70,6 +70,34 @@ void main(){
     tris[p.range.y+id]=t;
 }
 )GLSL";
+// Indexed model-relative pose stream; same 96-byte push ABI as Metal.
+inline constexpr const char* kGiGpuCasterExpandGlsl=R"GLSL(#version 450
+layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
+struct Tri { vec4 a,b,c,albedo; };
+layout(set=0,binding=0,std430) writeonly buffer Triangles { Tri tris[]; };
+layout(set=0,binding=1,std430) readonly buffer Vertices { uint vertices[]; };
+layout(set=0,binding=2,std430) readonly buffer Indices { uint indices[]; };
+layout(set=0,binding=3,std430) buffer Status { uint status; };
+layout(push_constant) uniform Params { mat4 world; uvec4 range,span; } p;
+void main(){
+    uint id=gl_GlobalInvocationID.x;
+    if(id>=p.range.y)return;
+    vec4 v[3];bool good=true;
+    for(uint k=0u;k<3u;++k){
+        uint index=indices[p.range.x+id*3u+k];
+        if(index>=p.range.w||index<p.span.x||index-p.span.x>=p.span.y){good=false;break;}
+        uint at=index*15u;
+        vec4 w=p.world*vec4(uintBitsToFloat(vertices[at]),uintBitsToFloat(vertices[at+1u]),
+                             uintBitsToFloat(vertices[at+2u]),1.0);
+        if(any(isnan(w))||any(isinf(w))||any(greaterThan(abs(w.xyz),vec3(50000000.0)))){good=false;break;}
+        v[k]=vec4(w.xyz,0.0);
+    }
+    Tri result=Tri(vec4(0),vec4(0),vec4(0),vec4(0));
+    if(good){result.a=v[0];result.b=v[1];result.c=v[2];}
+    else atomicOr(status,1u);
+    tris[p.range.z+id]=result;
+}
+)GLSL";
 inline constexpr const char* kGiGpuCasterRefitGlsl=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 struct Tri { vec4 a,b,c,albedo; };

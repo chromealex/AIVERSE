@@ -30,13 +30,14 @@ public:
            p.firstVertex!=job_.firstVertex||p.vertexCount!=job_.vertexCount||
            ((job_.mode&kRtDeformMorph)&&m.morphTex!=job_.morphTex)||
            ((job_.mode&kRtDeformBaked)&&m.baked.tex!=job_.bakedTex))return false;
-        return validateRtDeformVisibilityJob(dev,job_,params_,paletteCount_)&&
+        return (dev.info().backend!=gfx::Backend::Vulkan||dev.computeGeometryReadable(index_))&&
+               validateRtDeformVisibilityJob(dev,job_,params_,paletteCount_)&&
                rtDeformVisibilityBufferFits(dev,index_,(uint64_t(firstIndex_)+indexCount_)*sizeof(uint32_t));
     }
-    bool encodeMetal(gfx::Device& dev,RtDeform& deform,gfx::ComputeHandle expand,
+    bool encodeGpu(gfx::Device& dev,RtDeform& deform,gfx::ComputeHandle expand,
         uint64_t scene,uint64_t revision,gfx::BufferHandle triangles,gfx::BufferHandle status,
         uint32_t firstTriangle,uint32_t totalTriangles)const {
-        if(dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
+        if(!rtDeformVisibilityBackendSupported(dev)||!dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
            !current(dev,scene,revision)||!deform.visibilityCompatible(dev)||!expand.valid()||triangles==status||
            deform.visibilityUsesBuffer(index_)||deform.visibilityUsesBuffer(originalVb_)||
            deform.visibilityUsesBuffer(job_.source)||
@@ -55,10 +56,19 @@ public:
         u.span={job_.firstVertex,job_.vertexCount,0,0};
         if(!dev.beginCompute(expand))return false;
         dev.setComputeBuffer(0,triangles);dev.setComputeBuffer(1,pose);
-        dev.setComputeBuffer(2,index_);dev.setComputeBuffer(3,status);
+        if(dev.info().backend==gfx::Backend::Vulkan){
+            if(!dev.bindComputeGeometryRead(2,index_)){dev.endCompute();return false;}
+        }else dev.setComputeBuffer(2,index_);
+        dev.setComputeBuffer(3,status);
         dev.setComputeUniforms(&u,sizeof(u));
         const bool ok=dev.dispatchChecked(triangleCount());dev.endCompute();
         return ok&&dev.gpuHealthy();
+    }
+    bool encodeMetal(gfx::Device& dev,RtDeform& deform,gfx::ComputeHandle expand,
+        uint64_t scene,uint64_t revision,gfx::BufferHandle triangles,gfx::BufferHandle status,
+        uint32_t firstTriangle,uint32_t totalTriangles)const{
+        return dev.info().backend==gfx::Backend::Metal&&encodeGpu(dev,deform,expand,scene,revision,
+                                                               triangles,status,firstTriangle,totalTriangles);
     }
 private:
     friend bool appendRtDeformCasterPrimitives(const gfx::Device&,const ModelDraw&,bool,
@@ -92,7 +102,7 @@ inline GiGpuDeformedCasterBatch RtDeformCasterPrimitive::deformedCasterBatch(RtD
         batch.encode_=[snapshot,&deform](gfx::Device& dev,gfx::ComputeHandle expand,
                 uint64_t scene,uint64_t revision,gfx::BufferHandle triangles,gfx::BufferHandle status,
                 uint32_t first,uint32_t total){
-            return snapshot->encodeMetal(dev,deform,expand,scene,revision,triangles,status,first,total);
+            return snapshot->encodeGpu(dev,deform,expand,scene,revision,triangles,status,first,total);
         };
         return batch;
     }catch(const std::exception&){return {};}
@@ -123,7 +133,7 @@ inline bool appendRtDeformCasterPrimitives(const gfx::Device& dev,const ModelDra
         bool modelLodEnabled,uint32_t visibilityMask,uint64_t scene,uint64_t revision,
         std::vector<RtDeformCasterPrimitive>& out,size_t limit){
     const GiGpuCasterFrameStamp stamp{dev.frameSerial(),dev.gpuSubmissionFence(),scene,revision};
-    if(!stamp.valid()||dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||
+    if(!stamp.valid()||!rtDeformVisibilityBackendSupported(dev)||!dev.gpuHealthy()||
        !dev.supportsCompute()||!limit||limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit)return false;
     const auto* m=d.model;
     if(!m||!(d.layers&visibilityMask)||(d.flags&kDrawNoCastShadow)||(d.flags&kDrawTransparent))return true;
@@ -139,7 +149,9 @@ inline bool appendRtDeformCasterPrimitives(const gfx::Device& dev,const ModelDra
     const auto overrideStatus=modelVertexOverrideStatus(*m,d.vertexOverride,d.vertexOverrideCount);
     const bool custom=overrideStatus==ModelVertexOverrideStatus::Ready;
     if(!custom&&overrideStatus!=ModelVertexOverrideStatus::Disabled)return false;
-    if(custom&&(d.baked||d.vertexOverride==m->ib))return false;
+    // Renderer3D still admits custom vertex streams only on Metal. Do not
+    // shade a Vulkan override draw that never reaches rasterization.
+    if(custom&&(dev.info().backend!=gfx::Backend::Metal||d.baked||d.vertexOverride==m->ib))return false;
     if(d.baked&&!m->baked.tex.valid())return false;
     const auto source=custom?d.vertexOverride:m->vb;
     gfx::BufferInfo sourceInfo{};

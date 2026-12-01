@@ -209,7 +209,8 @@ public:
     bool pagedGeometryActive()const noexcept{return pagedGeometryActive_;}
     bool gpuCasterGeometrySupported()const{return pbrAvailable()&&dev_&&giGpuClusterCasterBackendSupported(*dev_);}
     bool gpuCasterSourcesSupported(bool overrides,bool deformed)const{
-        return gpuCasterGeometrySupported()&&(!vulkan_||(!overrides&&!deformed));
+        return gpuCasterGeometrySupported()&&(!vulkan_||!overrides)&&
+               (!deformed||giGpuDeformedCasterBackendSupported(*dev_));
     }
     bool gpuCasterGeometryActive()const noexcept{return gpuCasterStamp_.valid();}
     bool geometryCurrentForScene(uint64_t sceneToken)const {
@@ -620,15 +621,15 @@ public:
 
 private:
     bool ensureGpuCasterPipelines(){
-        if((vulkan_||casterExpand_.valid())&&casterRefit_.valid()&&pbrCaster_.valid())return true;
+        if(casterExpand_.valid()&&casterRefit_.valid()&&pbrCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
-        const auto expand=vulkan_?gfx::ComputeHandle{}:
-            dev_->createCompute({kGiGpuCasterExpandMsl,nullptr,"Luma GPU caster expansion"});
+        const auto expand=dev_->createCompute({kGiGpuCasterExpandMsl,kGiGpuCasterExpandGlsl,
+                                      "Luma GPU caster expansion",gfx::VulkanComputeLayout::BufferPushConstants});
         const auto refit=dev_->createCompute({kGiGpuCasterRefitMsl,kGiGpuCasterRefitGlsl,
                                             "Luma GPU caster refit",gfx::VulkanComputeLayout::BufferPushConstants});
         const auto pbr=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS,luma_vk::kDirectPbrStatus,
                                             "Luma GPU status-gated direct GGX"});
-        if((!vulkan_&&!expand.valid())||!refit.valid()||!pbr.valid()){
+        if(!expand.valid()||!refit.valid()||!pbr.valid()){
             for(auto h:{expand,refit,pbr})if(h.valid())dev_->destroyCompute(h);
             return false;
         }

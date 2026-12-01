@@ -11,6 +11,10 @@
 
 namespace aiverse::render {
 class RtDeformCasterPrimitive;
+inline bool giGpuDeformedCasterBackendSupported(const gfx::Device& dev){
+    const auto b=dev.info().backend;
+    return b==gfx::Backend::Metal||(b==gfx::Backend::Vulkan&&dev.supportsComputeGeometryRead());
+}
 inline constexpr size_t kGiGpuDeformedCasterMaxBatches=1024;
 inline constexpr size_t kGiGpuDeformedCasterMaxVertices=1048576; // dispatched vertices per candidate
 
@@ -36,7 +40,7 @@ public:
         return h.valid()&&ownerUses_&&ownerUses_(h);
     }
     bool current(const gfx::Device& dev,uint64_t scene,uint64_t revision)const{
-        if(!valid()||dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||
+        if(!valid()||!giGpuDeformedCasterBackendSupported(dev)||!dev.gpuHealthy()||
            !stamp_.matches(dev.frameSerial(),dev.gpuSubmissionFence(),scene,revision)||
            !current_(dev,scene,revision))return false;
         for(auto h:sources_)if(ownerUses(h))return false;
@@ -45,7 +49,7 @@ public:
     // Consume this primitive's posed vertices immediately, using the existing
     // producer-owned indexed expansion pipeline. The whole candidate owns
     // status and the inactive triangle destination. No completion bit here.
-    bool encodeMetal(gfx::Device& dev,gfx::ComputeHandle expand,uint64_t scene,uint64_t revision,
+    bool encodeGpu(gfx::Device& dev,gfx::ComputeHandle expand,uint64_t scene,uint64_t revision,
                      gfx::BufferHandle triangles,gfx::BufferHandle status,
                      uint32_t firstTriangle,uint32_t totalTriangles)const{
         if(!current(dev,scene,revision)||!dev.canUpdateSharedBuffers()||!expand.valid()||
@@ -54,6 +58,12 @@ public:
            !totalTriangles||totalTriangles>GiGpuBvh::kMaxPagedTriangles||
            firstTriangle>totalTriangles||triangles_>totalTriangles-firstTriangle)return false;
         return encode_(dev,expand,scene,revision,triangles,status,firstTriangle,totalTriangles);
+    }
+    bool encodeMetal(gfx::Device& dev,gfx::ComputeHandle expand,uint64_t scene,uint64_t revision,
+                     gfx::BufferHandle triangles,gfx::BufferHandle status,
+                     uint32_t firstTriangle,uint32_t totalTriangles)const{
+        return dev.info().backend==gfx::Backend::Metal&&encodeGpu(dev,expand,scene,revision,
+                                      triangles,status,firstTriangle,totalTriangles);
     }
 private:
     friend class RtDeformCasterPrimitive;

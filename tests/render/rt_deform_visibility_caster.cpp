@@ -29,6 +29,22 @@ struct VisibilityDevice:FakeDevice {
         textureSpecs.erase(h.id);FakeDevice::destroyTexture(h);
     }
     bool supports(gfx::PixelFormat f)const override{return f==gfx::PixelFormat::RGBA16F||FakeDevice::supports(f);}
+    bool vkPose=false,refuseGeometryRead=false;
+    uint32_t geometryReads=0,statusCopies=0;
+    bool supportsBufferPushConstantCompute(uint32_t n)const override{return vkPose&&n<=6;}
+    bool supportsStorageBufferCopy()const override{return vkPose;}
+    bool supportsComputeGeometryRead()const override{return vkPose;}
+    bool computeGeometryReadable(gfx::BufferHandle h)const override{return vkPose&&buffers.count(h.id);}
+    bool bindComputeGeometryRead(int,gfx::BufferHandle h)override{
+        if(!inCompute||refuseGeometryRead||!computeGeometryReadable(h))return false;
+        ++geometryReads;return true;
+    }
+    bool copyStorageBufferChecked(gfx::BufferHandle src,gfx::BufferHandle dst,size_t n,size_t so,size_t to)override{
+        if(!vkPose||!buffers.count(src.id)||!buffers.count(dst.id)||src==dst||
+           so>buffers.at(src.id).size()||n>buffers.at(src.id).size()-so||
+           to>buffers.at(dst.id).size()||n>buffers.at(dst.id).size()-to)return false;
+        std::memcpy(buffers.at(dst.id).data()+to,buffers.at(src.id).data()+so,n);++statusCopies;return true;
+    }
     bool refuse=false;
     int failAfter=-1;
     size_t writes=0;
@@ -38,7 +54,63 @@ struct VisibilityDevice:FakeDevice {
         ++writes;updateBuffer(h,p,bytes,off);return true;
     }
 };
+static void testVulkanPosePublication(){
+    VisibilityDevice dev;dev.info_.backend=gfx::Backend::Vulkan;dev.computeEnabled=true;
+    RtDeform owner(RtDeformPurpose::CheckedVisibility);
+    AIVERSE_TEST_CHECK(!owner.supported(dev));
+    dev.vkPose=true;AIVERSE_TEST_CHECK(owner.supported(dev));
+    const auto allocate=[&](size_t bytes,gfx::BufferType type){
+        gfx::BufferDesc d{};d.type=type;d.size=bytes;return dev.createBuffer(d);
+    };
+    Model m;m.vb=allocate(3*sizeof(ModelVertex),gfx::BufferType::Vertex);
+    m.ib=allocate(3*sizeof(uint32_t),gfx::BufferType::Index);
+    m.nodes.resize(2);m.nodes[0].mesh=0;m.nodes[0].skin=0;
+    m.bindWorld.resize(2);m.meshes.resize(1);m.materials.resize(1);
+    m.skins.resize(1);m.skins[0].joints={1};m.skins[0].inverseBind.resize(1);
+    Primitive p;p.indexCount=p.vertexCount=3;p.jointPalette={0};p.morphTargets=1;
+    m.meshes[0].primitives.push_back(p);
+    gfx::TextureDesc td{};td.width=6;td.height=1;td.format=gfx::PixelFormat::RGBA32F;
+    m.morphTex=dev.createTexture(td);m.morphTexWidth=6;m.nodes[0].weights[0]=.5f;
+    ModelDraw draw;draw.model=&m;
+    std::vector<RtDeformCasterPrimitive> poses;
+    AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,draw,false,1,42,7,poses,16));
+    AIVERSE_TEST_CHECK(poses.size()==1&&poses[0].mode()==(kRtDeformSkin|kRtDeformMorph));
+    td.width=3;td.height=2;
+    m.baked.tex=dev.createTexture(td);m.baked.rows=2;m.baked.joints=1;m.baked.skin=0;
+    BakedSample baked;draw.baked=&baked;draw.world=mat4::translate({2,0,0});
+    AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,draw,false,1,42,7,poses,16));
+    AIVERSE_TEST_CHECK(poses.size()==2&&poses[1].mode()==(kRtDeformBaked|kRtDeformMorph));
+    draw.baked=nullptr;draw.vertexOverride=m.vb;draw.vertexOverrideCount=3;
+    AIVERSE_TEST_CHECK(!appendRtDeformCasterPrimitives(dev,draw,false,1,42,7,poses,16)&&poses.size()==2);
+    draw.vertexOverride={};draw.vertexOverrideCount=0;
+    const std::array<GiGpuDeformedCasterBatch,2> batches{poses[0].deformedCasterBatch(owner),poses[1].deformedCasterBatch(owner)};
+    LumaWeaveScreenMetal producer;AIVERSE_TEST_CHECK(producer.initialize(dev));
+    AIVERSE_TEST_CHECK(producer.gpuCasterSourcesSupported(false,true)&&!producer.gpuCasterSourcesSupported(true,false));
+    const std::array<GiGpuBvhTri,1> prefix{{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}}};
+    dev.beginFrame(1,1);
+    AIVERSE_TEST_CHECK(producer.setGpuCasterGeometry(prefix,{},7,42,3,{},batches));
+    AIVERSE_TEST_CHECK(dev.geometryReads==4&&owner.stats().dispatches==2&&dev.statusCopies==1);
+    AIVERSE_TEST_CHECK(producer.geometryRevision()==7&&producer.geometryCurrentForScene(42));
+    std::vector<RtDeformCasterPrimitive> next;
+    AIVERSE_TEST_CHECK(appendRtDeformCasterPrimitives(dev,draw,false,1,42,8,next,16));
+    const std::array<GiGpuDeformedCasterBatch,1> later{next[0].deformedCasterBatch(owner)};
+    dev.refuseGeometryRead=true;
+    AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,{},8,42,2,{},later));
+    AIVERSE_TEST_CHECK(producer.geometryRevision()==7&&dev.statusCopies==1);
+    dev.refuseGeometryRead=false;
+    AIVERSE_TEST_CHECK(!producer.setGpuCasterGeometry(prefix,{},8,42,2,{},later)); // partial slot fenced
+    dev.endFrame();++dev.serial;
+    AIVERSE_TEST_CHECK(producer.shutdown()&&owner.visibilityReleaseReady(dev));
+    owner.releaseAll(dev);dev.destroyBuffer(m.vb);dev.destroyBuffer(m.ib);
+    dev.destroyTexture(m.morphTex);dev.destroyTexture(m.baked.tex);
+    AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
+    const std::string_view glsl=rtDeformVisibilityKernelGlsl();
+    AIVERSE_TEST_CHECK(glsl.find("#define RTD_CHECKED_VISIBILITY 1")!=std::string_view::npos&&
+                       glsl.find("ji[q]>=u.e.y")<glsl.find("r0 += P[u.b.y + slot * 3u]"));
+}
+
 int main(){
+    testVulkanPosePublication();
     VisibilityDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
     const auto buffer=[&](size_t bytes,gfx::BufferType type=gfx::BufferType::Storage){
         gfx::BufferDesc bd{};bd.type=type;bd.size=bytes;return dev.createBuffer(bd);

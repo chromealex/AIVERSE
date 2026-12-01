@@ -27,10 +27,17 @@ static_assert(sizeof(DeformUniforms) == 80);
 
 // ModelVertex = 15 words: pos 0..2, nrm 3..5, uv 6..7, tangent 8..11, colour 12, joints 13, weights 14.
 const char* kGlsl = R"(
+#if !defined(RTD_CHECKED_VISIBILITY)
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+#endif
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+#if defined(RTD_CHECKED_VISIBILITY)
+layout(set = 0, binding = 14, std430) readonly buffer RtdSrc { uint v[]; } src;
+layout(set = 0, binding = 15, std430) buffer RtdStatus { uint status; };
+#else
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RtdSrc { uint v[]; };
+#endif
 layout(set = 0, binding = 12, std430) writeonly buffer RtdOut { uint o[]; };
 layout(set = 0, binding = 13, std430) readonly buffer RtdParams { vec4 P[]; };
 layout(set = 0, binding = 4) uniform highp sampler2D bakedTex;
@@ -42,10 +49,26 @@ void main() {
     uint k = gl_GlobalInvocationID.x;
     if (k >= u.a.w) return;
     uint vi = u.a.z + k;
+#if !defined(RTD_CHECKED_VISIBILITY)
     RtdSrc src = RtdSrc(u.a.xy);
+#endif
     uint base = vi * 15u;
     uint w[15];
+#if defined(RTD_CHECKED_VISIBILITY)
+    for (uint i = 0u; i < 15u; ++i) w[i] = src.v[u.a.x + base + i];
+    // Before reading any GPU-authored joint index as a parameter offset.
+    if ((u.b.x & 3u) != 0u) {
+        vec4 jw=unpackUnorm4x8(w[14]);
+        uvec4 ji=uvec4(w[13]&255u,(w[13]>>8u)&255u,(w[13]>>16u)&255u,w[13]>>24u);
+        for(uint q=0u;q<4u;++q)if(jw[q]>0.0&&ji[q]>=u.e.y){
+            atomicOr(status,1u);
+            for(uint j=0u;j<15u;++j)o[base+j]=0u;
+            return;
+        }
+    }
+#else
     for (uint i = 0u; i < 15u; ++i) w[i] = src.v[base + i];
+#endif
     vec4 p = vec4(uintBitsToFloat(w[0]), uintBitsToFloat(w[1]), uintBitsToFloat(w[2]), 1.0);
     vec3 n = vec3(uintBitsToFloat(w[3]), uintBitsToFloat(w[4]), uintBitsToFloat(w[5]));
     vec3 t = vec3(uintBitsToFloat(w[8]), uintBitsToFloat(w[9]), uintBitsToFloat(w[10]));
@@ -86,6 +109,13 @@ void main() {
     }
     if (dot(n, n) > 1e-20) n = normalize(n);
     if (dot(t, t) > 1e-20) t = normalize(t);
+#if defined(RTD_CHECKED_VISIBILITY)
+    if(any(isnan(p.xyz))||any(isinf(p.xyz))||any(greaterThan(abs(p.xyz),vec3(50000000.0)))){
+        atomicOr(status,1u);
+        for(uint j=0u;j<15u;++j)o[base+j]=0u;
+        return;
+    }
+#endif
     o[base + 0u] = floatBitsToUint(p.x); o[base + 1u] = floatBitsToUint(p.y); o[base + 2u] = floatBitsToUint(p.z);
     o[base + 3u] = floatBitsToUint(n.x); o[base + 4u] = floatBitsToUint(n.y); o[base + 5u] = floatBitsToUint(n.z);
     o[base + 6u] = w[6]; o[base + 7u] = w[7];
@@ -189,6 +219,10 @@ kernel void cs_main(device uint* o [[buffer(0)]], device const float4* P [[buffe
 
 const char* rtDeformKernelGlsl() { return kGlsl; }
 const char* rtDeformKernelMsl() { return kMsl; }
+const char* rtDeformVisibilityKernelGlsl(){
+    static const std::string source=std::string("#define RTD_CHECKED_VISIBILITY 1\n")+kGlsl;
+    return source.c_str();
+}
 const char* rtDeformVisibilityKernelMsl() {
     static const std::string source=std::string("#define RTD_CHECKED_VISIBILITY 1\n")+kMsl;
     return source.c_str();
@@ -220,7 +254,7 @@ uint32_t RtDeform::addJob(const RtDeformJob& job) {
 bool RtDeform::supported(const gfx::Device& dev) const {
     const auto& info = dev.info();
     if(purpose_==RtDeformPurpose::CheckedVisibility)
-        return info.backend==gfx::Backend::Metal&&dev.supportsCompute();
+        return rtDeformVisibilityBackendSupported(dev);
     return info.rayTracing && dev.supportsCompute() &&
            (info.backend == gfx::Backend::Vulkan || info.backend == gfx::Backend::Metal);
 }
@@ -278,7 +312,7 @@ bool RtDeform::ensurePipeline(gfx::Device& dev) {
     if (compute_.valid()) return true;
     if (pipelineFailed_ || !supported(dev)) return false;
     gfx::ComputeDesc cd;
-    cd.glsl = purpose_==RtDeformPurpose::HardwareRt?kGlsl:nullptr;
+    cd.glsl = purpose_==RtDeformPurpose::HardwareRt?kGlsl:rtDeformVisibilityKernelGlsl();
     cd.msl = purpose_==RtDeformPurpose::CheckedVisibility?rtDeformVisibilityKernelMsl():kMsl;
     cd.label = "RtDeform";
     cd.vulkanLayout = gfx::VulkanComputeLayout::TextureResources;
@@ -345,7 +379,8 @@ bool RtDeform::encodeJob(gfx::Device& dev,const RtDeformJob& job,gfx::BufferHand
     const auto fail = [&](const char* why) { error_ = why; ++stats_.failed; return false; };
     DeformUniforms u{};
     const bool metal = dev.info().backend == gfx::Backend::Metal;
-    if (metal) {
+    const bool checked=purpose_==RtDeformPurpose::CheckedVisibility;
+    if (metal||checked) {
         u.a[0] = uint32_t(j->sourceOffset / 4);
     } else {
         const uint64_t address = dev.bufferDeviceAddress(j->source);
@@ -366,6 +401,11 @@ bool RtDeform::encodeJob(gfx::Device& dev,const RtDeformJob& job,gfx::BufferHand
     if (metal) {
         dev.setComputeBuffer(2, j->source);
         if(status.valid())dev.setComputeBuffer(3,status);
+    }else if(checked){
+        if(!dev.bindComputeGeometryRead(2,j->source)){
+            dev.endCompute();return fail("deform: readonly source binding refused");
+        }
+        dev.setComputeBuffer(3,status);
     }
     dev.setComputeTexture(0, j->bakedTex.valid() ? j->bakedTex : dummy_);
     dev.setComputeTexture(1, j->morphTex.valid() ? j->morphTex : dummy_);
@@ -399,6 +439,9 @@ gfx::BufferHandle RtDeform::dispatchVisibilityPose(gfx::Device& dev,const RtDefo
     };
     if(alias(paramsBuffer_)||(old!=poses_.end()&&alias(old->second.buffer)))return {};
     visibilityDevice_=&dev;
+    // Initialization/growth can stage texture transfers or retire a prior
+    // pose, even when a later parameter transfer refuses the candidate.
+    visibilityFence_=std::max(visibilityFence_,dev.gpuSubmissionFence());
     retired_.collect(dev.gpuCompletedFence(),[&](gfx::BufferHandle h){dev.destroyBuffer(h);});
     if(!ensurePipeline(dev)||!dummy_.valid())return {};
     uint32_t capacity=old==poses_.end()?1u:std::max(1u,old->second.vertices);
@@ -417,8 +460,7 @@ gfx::BufferHandle RtDeform::dispatchVisibilityPose(gfx::Device& dev,const RtDefo
     if(alias(paramsBuffer_)||pose==paramsBuffer_)return {};
     const float zero[4]={};
     const auto payload=params.empty()?std::span<const float>(zero):params;
-    // Mark before transfer: a partial candidate can still be in flight.
-    visibilityFence_=std::max(visibilityFence_,dev.gpuSubmissionFence());
+    // The visibility fence was recorded before initialization and writes.
     if(!dev.updateStorageBufferChecked(paramsBuffer_,payload.data(),payload.size_bytes())||
        !encodeJob(dev,j,pose,status,paletteCount)||!dev.gpuHealthy())return {};
     return pose;
@@ -427,7 +469,7 @@ gfx::BufferHandle RtDeform::dispatchVisibilityPose(gfx::Device& dev,const RtDefo
 bool RtDeform::visibilityCompatible(const gfx::Device& dev)const noexcept{
     return purpose_==RtDeformPurpose::CheckedVisibility&&
            (!visibilityDevice_||visibilityDevice_==&dev)&&
-           dev.info().backend==gfx::Backend::Metal&&dev.supportsCompute()&&dev.gpuHealthy();
+           rtDeformVisibilityBackendSupported(dev)&&dev.gpuHealthy();
 }
 
 bool RtDeform::visibilityUsesBuffer(gfx::BufferHandle h)const noexcept{
@@ -463,10 +505,25 @@ void RtDeform::collect(gfx::Device& dev, uint64_t frame, uint32_t frames) {
 
 void RtDeform::releaseAll(gfx::Device& dev) {
     if(!visibilityReleaseReady(dev))return;
-    for (auto& [key, p] : poses_) { (void)key; retire(dev, p); }
+    if(purpose_==RtDeformPurpose::CheckedVisibility){
+        // visibilityReleaseReady has proved the last actual visibility
+        // fence completed. Do not invent a new/unknown retirement fence
+        // for its current scratch reservation when releasing outside a frame.
+        for(auto& [key,p]:poses_){
+            (void)key;
+            if(p.buffer.valid())dev.destroyBuffer(p.buffer);
+            if(budget_&&p.charged)budget_->retire(p.charged,0);
+        }
+        if(budget_)budget_->collect(dev.gpuCompletedFence());
+    }else{
+        for(auto& [key,p]:poses_){(void)key;retire(dev,p);}
+    }
     poses_.clear();
-    if (paramsBuffer_.valid()) retired_.retire(paramsBuffer_, dev.gpuSubmissionFence());
-    paramsBuffer_ = {}; paramsCapacity_ = 0;
+    if(paramsBuffer_.valid()){
+        if(purpose_==RtDeformPurpose::CheckedVisibility)dev.destroyBuffer(paramsBuffer_);
+        else retired_.retire(paramsBuffer_,dev.gpuSubmissionFence());
+    }
+    paramsBuffer_={};paramsCapacity_=0;
     // Device destruction is deferred by the backend: hand everything over now.
     retired_.drainAfterGpuIdle([&](gfx::BufferHandle h) { dev.destroyBuffer(h); });
     if (compute_.valid()) dev.destroyCompute(compute_);

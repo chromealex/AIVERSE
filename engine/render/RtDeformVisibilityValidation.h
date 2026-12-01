@@ -1,5 +1,5 @@
 // Checked software-visibility pose jobs share RtDeform's exact kernel and ABI.
-// CPU validates every address/parameter span; Metal validates GPU joint slots
+// CPU validates every address/parameter span; Metal/Vulkan validate GPU joint slots
 // and generated positions before the BVH consumes the pose.
 #pragma once
 #include "RtDeform.h"
@@ -9,6 +9,11 @@
 #include <limits>
 
 namespace aiverse::render {
+inline bool rtDeformVisibilityBackendSupported(const gfx::Device& dev){
+    const auto b=dev.info().backend;
+    return dev.supportsCompute()&&(b==gfx::Backend::Metal||
+           (b==gfx::Backend::Vulkan&&dev.supportsComputeGeometryRead()));
+}
 inline constexpr size_t kRtDeformVisibilityMaxParamFloats=size_t(kMaxPaletteJoints)*12+128;
 inline bool rtDeformVisibilityBufferFits(const gfx::Device& dev,gfx::BufferHandle h,uint64_t bytes){
     gfx::BufferInfo info{};
@@ -27,6 +32,7 @@ inline bool validateRtDeformVisibilityJob(const gfx::Device& dev,const RtDeformJ
        j.bufferVertices>kRtDeformVisibilityMaxVertices||!j.vertexCount||
        j.firstVertex>j.bufferVertices||j.vertexCount>j.bufferVertices-j.firstVertex||
        j.sourceOffset%4||j.sourceOffset/4>UINT32_MAX-uint64_t(j.bufferVertices)*15||
+       (dev.info().backend==gfx::Backend::Vulkan&&!dev.computeGeometryReadable(j.source))||
        !rtDeformVisibilityBufferFits(dev,j.source,j.sourceOffset+uint64_t(j.bufferVertices)*sizeof(ModelVertex))||
        params.size()%4||params.size()>kRtDeformVisibilityMaxParamFloats||
        !std::all_of(params.begin(),params.end(),[](float f){return std::isfinite(f);}))return false;

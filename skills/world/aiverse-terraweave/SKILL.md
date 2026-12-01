@@ -2320,3 +2320,21 @@ and keeps prior history disabled. Failed status copy/encode quarantines
 the inactive slot. Dedicated override and deformed ranges remain refused
 on Vulkan (current raster/storage contracts differ). No automatic scene
 enumeration, production activation or native parity claim. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k6a.md.
+
+
+## Stage 6c7k6b — Vulkan checked dedicated software-deformed casters
+Vulkan can explicitly bind immutable Vertex/Index/Storage sources through
+the readonly geometry descriptor path (trusted readonly shader declaration,
+not an arbitrary writable storage binding), with storage usage and actual
+maxStorageBufferRange checks. Existing setComputeBuffer still refuses
+dedicated geometry. The RtDeform GLSL specialization removes the hardware RT
+buffer-address extension/lookup, uses existing four TextureResources
+buffers (pose, params, original source, status), and validates GPU joint
+slots before reads and final positions. The same indexed expansion GLSL
+reads the original IB and the existing reusable scratch pose, then uses
+the existing mixed BVH, status-tail copy, PBR gate and GPU fence. Actual
+dedicated raster skin, morph, baked and copy-mode primitives are admitted;
+raw Vulkan ModelDraw.vertexOverride (including VIVID) remains refused
+because Renderer3D rejects that route. No new mesh, CPU geometry readback,
+hardware RT requirement or descriptor ABI. Pooled posed/automatic LOD,
+whole-scene enumeration and native parity remain unverified. See docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k6b.md.

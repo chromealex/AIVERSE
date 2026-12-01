@@ -225,8 +225,12 @@ VkBufferUsageFlags VulkanDevice::bufferUsage(BufferType t) const {
     // writable by compute. Legacy CPU-authored indirect buffers still work.
     VkBufferUsageFlags u = VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                            VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    if (t == BufferType::Index) u |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-    if (t == BufferType::Vertex) u |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    // Dedicated geometry may be consumed by a checked readonly compute
+    // binding, without a second buffer or a hardware ray-tracing feature.
+    if (t == BufferType::Index) u |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+                                      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (t == BufferType::Vertex) u |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     // GlobalGeometryPool uses ONE Storage page as vertex AND index input.
     // Do not regress that existing pooled-geometry addressing contract.
     // Storage also carries INDIRECT usage: compute-authored draw arguments

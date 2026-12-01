@@ -1079,6 +1079,12 @@ public:
     virtual void destroyCompute(ComputeHandle) {}
     virtual bool beginCompute(ComputeHandle) { return false; }
     virtual void setComputeBuffer(int,BufferHandle) {}
+    // Explicit immutable geometry source in a trusted READONLY SSBO
+    // declaration. Does not grant writable compute access to Vertex/Index
+    // buffers or require ray-tracing / buffer device addresses.
+    virtual bool supportsComputeGeometryRead() const {return false;}
+    virtual bool computeGeometryReadable(BufferHandle) const {return false;}
+    virtual bool bindComputeGeometryRead(int,BufferHandle) {return false;}
     virtual void setComputeTexture(int,TextureHandle) {}
     // Explicit writable binding: false unless a compute encoder is active
     // and the texture was created with TextureDesc::storage=true.

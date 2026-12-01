@@ -265,9 +265,10 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
     receipt={};
     const auto fence=dev.gpuSubmissionFence(),frame=dev.frameSerial();
     const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
-    // Dedicated vertex overrides and posed streams remain Metal-only until
-    // their Vulkan raster/storage contracts are admitted. Never substitute bind pose.
-    if(!giGpuClusterCasterBackendSupported(dev)||(vulkan&&(!ranges.empty()||!deformed.empty()))||
+    // Vulkan accepts admitted software-deformed dedicated raster sources.
+    // Raw custom overrides still require the Metal raster route.
+    if(!giGpuClusterCasterBackendSupported(dev)||(vulkan&&!ranges.empty())||
+       (!deformed.empty()&&!giGpuDeformedCasterBackendSupported(dev))||
        !dev.gpuHealthy()||!dev.supportsCompute()||
        !dev.canUpdateSharedBuffers()||!fence||!frame||!sceneToken||!revision||
        (ranges.empty()&&clusters.empty()&&deformed.empty())||!pipelines.refit.valid()||
@@ -326,7 +327,7 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
         offset+=c.reservedTriangles();
     }
     for(const auto& d:deformed){
-        if(!d.encodeMetal(dev,pipelines.overrideExpand,sceneToken,revision,
+        if(!d.encodeGpu(dev,pipelines.overrideExpand,sceneToken,revision,
                           buffers.triangles,buffers.status,offset,uint32_t(total)))return false;
         offset+=d.triangleCount();
     }

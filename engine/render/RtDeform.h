@@ -14,8 +14,9 @@
 // BLAS build or refit this frame. Positions, normals and tangents are deformed; uv, colour, joints
 // and weights are copied, so hit shading (normals / UV / tangents) matches the traced pose.
 //
-// Backends: Vulkan reads the source stream through its buffer device address (Model::vb is a Vertex
-// buffer; compute storage bindings take Storage buffers only), Metal binds it at [[buffer(2)]].
+// Backends: hardware RT Vulkan uses buffer device addresses; checked software
+// visibility Vulkan uses explicit readonly immutable geometry descriptors.
+// Metal binds the original source at [[buffer(2)]].
 // No genre / module checks (NO GENRE SPLIT).
 #pragma once
 #include "../gfx/Gfx.h"
@@ -64,7 +65,7 @@ struct RtDeformStats {
 
 // The checked visibility route is explicit and independent of hardware RT.
 // It uses one reusable model-relative scratch pose and the same deformation
-// kernel, with checked Metal bounds/status handling. Do not mix purposes.
+// kernel, with checked Metal/Vulkan bounds/status handling. Do not mix purposes.
 enum class RtDeformPurpose : uint8_t { HardwareRt, CheckedVisibility };
 inline constexpr uint32_t kRtDeformVisibilityMaxVertices=262144;
 
@@ -146,5 +147,6 @@ private:
 const char* rtDeformKernelGlsl();
 const char* rtDeformKernelMsl();
 const char* rtDeformVisibilityKernelMsl();
+const char* rtDeformVisibilityKernelGlsl();
 
 } // namespace aiverse::render

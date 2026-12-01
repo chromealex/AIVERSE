@@ -161,6 +161,7 @@ bool VulkanDevice::beginCompute(ComputeHandle handle) {
     computeStorage_.fill({});
     computeSampled_.fill({});
     computeBuffers_.fill({});
+    computeGeometryReads_.fill(false);
     computeUniforms_.clear();
     computeAccel_={};
     error_.clear();
@@ -178,6 +179,30 @@ void VulkanDevice::setComputeBuffer(int slot,BufferHandle buffer) {
         return;
     }
     computeBuffers_[size_t(slot)]=buffer;
+    computeGeometryReads_[size_t(slot)]=false;
+}
+
+bool VulkanDevice::supportsComputeGeometryRead() const{
+    const auto& l=gpuProps_.limits;
+    // The checked pose path uses the existing four-buffer TextureResources
+    // layout. Each individual immutable source must also fit its SSBO range.
+    return supportsCompute()&&l.maxPerStageDescriptorStorageBuffers>=4&&
+           l.maxDescriptorSetStorageBuffers>=4&&l.maxStorageBufferRange>=4;
+}
+bool VulkanDevice::computeGeometryReadable(BufferHandle h) const{
+    const auto* b=buffers_.get(h.id);
+    return supportsComputeGeometryRead()&&b&&!b->host&&b->size&&
+           b->size<=gpuProps_.limits.maxStorageBufferRange&&!b->versions.empty()&&
+           (b->type==BufferType::Vertex||b->type==BufferType::Index||b->type==BufferType::Storage);
+}
+bool VulkanDevice::bindComputeGeometryRead(int slot,BufferHandle h){
+    const auto* compute=computes_.get(activeComputeId_);
+    if(!compute||slot<0||uint32_t(slot)>=compute->bufferBindings||
+       (compute->storageUniforms&&slot==8)||!computeGeometryReadable(h)){
+        computeStateValid_=false;error_="Vulkan: invalid immutable geometry read binding";return false;
+    }
+    computeBuffers_[size_t(slot)]=h;computeGeometryReads_[size_t(slot)]=true;
+    return true;
 }
 
 void VulkanDevice::setComputeTexture(int slot,TextureHandle image) {
@@ -345,8 +370,10 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
         const auto h=computeBuffers_[slot];
         if(!h.valid())continue;
         VBuffer* b=buffers_.get(h.id);
-        if (!b || (b->type!=BufferType::Storage &&
-            !((compute->bufferPushConstants||compute->storageUniforms) && b->type==BufferType::Indirect)) || !b->size) {
+        const bool geometryRead=computeGeometryReads_[slot];
+        if (!b || !b->size || (geometryRead ? !computeGeometryReadable(h) :
+            (b->type!=BufferType::Storage &&
+             !((compute->bufferPushConstants||compute->storageUniforms) && b->type==BufferType::Indirect)))) {
             error_="Vulkan: storage buffer was deleted before compute submission";
             vkDestroyDescriptorPool(device_,pool,nullptr);return false;
         }
@@ -459,6 +486,7 @@ void VulkanDevice::endCompute() {
     computeStorage_.fill({});
     computeSampled_.fill({});
     computeBuffers_.fill({});
+    computeGeometryReads_.fill(false);
     computeUniforms_.clear();
 }
 
