@@ -179,15 +179,27 @@ inline TerrainMacroImportLease buildTerrainMacroImport(
 // against the source evidence, not the texture name or a guessed format.
 inline bool terrainMacroImportMatchesResources(const TerrainMacroImportPlan& p,
         std::span<const gfx::TextureResourceInfo> resources) {
-    if(!p.base||!p.macroPalette||
-       !validTerrainControlMacroPalette(*p.macroPalette,p.terrainPalette)||
-       !resolveTerrainControlPalette(p.terrainPalette,p.base->resolved,p.base->arrays,resources))return false;
+    if(!p.base||!p.macroPalette||p.base->macroPalette||p.base->macroRelief||
+       !validTerrainControlMacroPalette(*p.macroPalette,p.terrainPalette))return false;
+    const auto resolved=resolveTerrainControlPalette(p.terrainPalette,p.base->resolved,p.base->arrays,resources);
+    if(!resolved||(p.reliefMask&~resolved->usedMask)||bool(p.upload)!=bool(p.reliefMask)||
+       (p.upload&&(p.upload->layout.palette!=p.macroPalette||!validTerrainMacroReliefLayout(p.upload->layout)))||
+       (p.displacement&&(p.displacement->materialAssets!=p.base||
+         !validTerrainDisplacementAssets(*p.displacement,p.terrainPalette))))return false;
     const auto* normal=terrainControlTextureResource(resources,p.base->arrays.normalRoughness);
     const auto* height=terrainControlTextureResource(resources,p.base->arrays.height);
     for(size_t i=0;i<32;++i){
         const auto& e=p.evidence[i];
         if(!p.terrainPalette[i])continue;
-        if(p.reliefMask&(uint32_t(1)<<i)){
+        const bool relief=(p.reliefMask&(uint32_t(1)<<i))!=0;
+        if(relief!=bool(p.macroPalette->slots[i]&&p.macroPalette->slots[i]->relief)||
+           (p.upload&&relief!=(p.upload->layout.layer[i]!=0)))return false;
+        if(relief||p.displacement){
+            const auto& actual=resolved->slots[i].values;
+            if(float(e.layers.baseAo)!=actual[0]||float(e.layers.normalRoughness)!=actual[1]||
+               float(e.layers.height)!=actual[2])return false;
+        }
+        if(relief){
             if(!e.normalWidth||!e.normalHeight||normal->width!=int(e.normalWidth)||
                normal->height!=int(e.normalHeight)||e.layers.normalRoughness>=uint32_t(normal->arrayLayers))
                 return false;
