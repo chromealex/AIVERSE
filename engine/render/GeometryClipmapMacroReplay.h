@@ -16,6 +16,7 @@ struct GeometryClipmapMacroReplayCapture {
     GeometryClipmapMacroGrainLease grain;
     float3 grainToward{};
     bool grainOrthographic=false,grainDemandReady=false;
+    uint32_t grainDemandRate=0;
     float3 grainDemandLo{},grainDemandHi{};
     GeometryClipmapRenderOriginCm origin{};
     float morphCells=0;
@@ -37,8 +38,10 @@ struct GeometryClipmapMacroReplayCapture {
     // Full-ring heights are not retained on the CPU, so use the complete
     // signed cm source domain. Broad demand may be budget-limited.
     void prepareGrainDemand() {
-        grainDemandReady=false;
+        grainDemandReady=false;grainDemandRate=0;
         if(!grain||!material)return;
+        grainDemandRate=terrainControlMacroTileRate(grain->uniforms);
+        if(!grainDemandRate)return;
         const auto& u=material->uniforms.control;
         if(u[2]<=0||u[3]<=0)return;
         const auto rebased=[](int64_t cm,int64_t o){return float(double(cm-o)*.01);};
@@ -111,7 +114,7 @@ struct GeometryClipmapMacroReplayCapture {
                         morphCells,colour,material,sun,nullptr,recorder,activeGrain);
         complete=ok&&valid&&d.gpuHealthy();
         if(complete&&activeGrain&&grainEncoded&&grainDemandReady)
-            (void)renderer.noteCustomMacroTileDemand(grainDemandLo,grainDemandHi,2u,4u);
+            (void)renderer.noteCustomMacroTileDemand(grainDemandLo,grainDemandHi,2u,grainDemandRate);
         // An unarmed inventory receives the original main draw normally.
         // On capture failure Renderer3D blocks optional composition.
         return ok&&(!sink||complete);
