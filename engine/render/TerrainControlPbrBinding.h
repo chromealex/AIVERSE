@@ -3,7 +3,7 @@
 #pragma once
 #include "engine/render/TerrainControlAtlasPool.h"
 #include "engine/render/TerrainControlFarPool.h"
-#include "engine/render/TerrainControlMacroProfiles.h"
+#include "engine/render/TerrainControlMacroRelief.h"
 #include "engine/render/TerrainControlMaterial.h"
 #include "engine/render/TerrainControlVirtualBinding.h"
 #include "engine/render/GeometryClipmapDrawData.h"
@@ -147,6 +147,9 @@ struct TerrainControlPbrAssets {
     TerrainControlTextureMode textureMode=TerrainControlTextureMode::Direct;
     std::shared_ptr<const TerrainControlVirtualAssets> virtualAssets;
     std::shared_ptr<const TerrainControlMacroPalette> macroPalette;
+    // Optional immutable signed-height publication from this SAME asset
+    // owner. retain/markUsed must also cover its actual texture lifetime.
+    TerrainMacroReliefLease macroRelief;
 };
 struct alignas(16) TerrainControlPbrUniforms {
     std::array<std::array<float,4>,32> palette{};
