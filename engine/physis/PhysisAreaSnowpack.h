@@ -5,11 +5,12 @@
 // The planar SWE kernel and its legacy ECS schema are unchanged.
 #include "PhysisSnowpack.h"
 #include <limits>
+#include <cstddef>
 
 namespace aiverse::physis {
 constexpr uint64_t snowMaxAreaCm2=100000000000ull;
 constexpr uint64_t snowMaxTotalAreaCm2=1000000000000ull;
-constexpr size_t snowMaxAreaColumns=4096;
+constexpr std::size_t snowMaxAreaColumns=4096;
 constexpr uint64_t snowWaterCapacity(uint64_t area) noexcept {
     return area*uint64_t(snowpackMaxSWE.raw);
 }
@@ -67,8 +68,8 @@ inline bool makeAreaSnowColumn(uint64_t area,SnowColumn initial,
     AreaSnowColumn next;
     next.areaCm2=area;next.water=area*uint64_t(initial.swe.raw);
     next.bulk=area*uint64_t(initial.depth.raw);
-    next.bulk=fxMin(Fixed::fromRaw(int64_t(next.bulk)),
-                    Fixed::fromRaw(int64_t(snowBulkAtDensity(next.water,c.freshDensityPermille)))).raw;
+    const auto maxBulk=snowBulkAtDensity(next.water,c.freshDensityPermille);
+    if(next.bulk>maxBulk)next.bulk=maxBulk;
     const auto minBulk=snowBulkAtDensity(next.water,c.packedDensityPermille);
     if(next.bulk<minBulk)next.bulk=minBulk;
     out=next;return true;
