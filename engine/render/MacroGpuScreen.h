@@ -2,6 +2,7 @@
 // Meshless screen-point compute. The renderer owns the already visible
 // LOD0/STRATA surface and all borrowed storage, shading and depth composition.
 #include "MacroTileComposition.h"
+#include "MacroTileFeather.h"
 #include "RenderDeviceLifetime.h"
 #include <cstddef>
 #include <cstdint>
@@ -110,6 +111,8 @@ struct GpuNativeTileTarget {
     bool nativeMetadataTileLocal=false;
     bool nativeMetadataRowZeroTop=true; // used only for cropped metadata
     gfx::TextureHandle sceneDepth{}; // actual full-view native depth; mandatory, read-only
+    uint32_t featherPixels=0; // 0 preserves exact legacy composition
+    gfx::BufferHandle featheredPixels{}; // distinct local output, required when featherPixels>0
 };
 struct GpuTileCaptureSubmission {
     TileCaptureKey key{};
@@ -132,6 +135,7 @@ public:
     bool initResolve(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
     bool initTileCapture(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
     bool initTileComposition(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
+    bool initTileFeather(gfx::Device& dev,RenderDeviceLifetime::Lease lease);
     // Within a GPU frame and outside render/compute passes. A successful
     // return means encoded, not completed or visible. Output only on success.
     bool dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& worldToClip,
@@ -174,6 +178,10 @@ public:
     // scene colour, no readback. Host retains all resources and must compose
     // before transparent/overlay passes and post processing.
     // Charges one budget sample per native pixel plus one dispatch attempt.
+    // Optional feathering reads current HDR in a separate compute encoder,
+    // writes distinct local records, then runs the same guarded composition.
+    // It charges one additional sample per pixel and one dispatch attempt.
+    // Raw resolve records remain unchanged; no temporal image history.
     bool dispatchTileComposition(gfx::Device& dev,const ScreenGrid& grid,const ScreenTile& tile,
             const GpuNativeTileTarget& target,const GpuScreenResolveSubmission& resolved,
             GpuScreenBudget& budget);
@@ -184,7 +192,7 @@ private:
     bool dispatchResolveParams(gfx::Device& dev,const GpuScreenResolveParams& params,
                                gfx::BufferHandle samples,gfx::BufferHandle pixels,
                                GpuScreenBudget& budget,GpuScreenResolveSubmission& out);
-    gfx::ComputeHandle pipeline_{},resolvePipeline_{},capturePipeline_{},compositePipeline_{};
+    gfx::ComputeHandle pipeline_{},resolvePipeline_{},capturePipeline_{},compositePipeline_{},featherPipeline_{};
     RenderDeviceLifetime::Lease lease_;
 };
 
