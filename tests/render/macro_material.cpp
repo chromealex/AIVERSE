@@ -11,6 +11,8 @@
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayGpu.h"
 #include "engine/render/MacroSurfaceRayModelShaders.h"
+#include "engine/render/MacroTileModelShaders.h"
+#include "engine/render/PrismaMacroReceiverShaders.h"
 #include "engine/render/MacroSurfaceRayRasterBudget.h"
 #include "engine/render/MacroSelectedCommands.h"
 #include "engine/render/ModelShaders.h"
@@ -441,6 +443,18 @@ static void testSurfaceRayProgram(){
            rasterG.find("if(macroHit.surfaceGraphWeight>=1.0f)n=macroHit.normal;")!=std::string::npos&&
            rasterM.find("if(macroHit.surfaceGraphWeight>=1.0f)n=macroHit.normal;")!=std::string::npos&&
            rasterG.find("macroHeightTexel(heightTex")!=std::string::npos);
+    // Graph metadata is only tagged in the opt-in native-centre U7 route.
+    // Candidate/local tile ABI is unchanged. Generated PRISMA shader must
+    // use the disjoint tag and strict native depth, not a tolerant tap.
+    std::string nativeV=shaders::kModelVS,nativeG=rasterG,nativeM=rasterM;
+    assert(injectTileModelShaders(nativeV,nativeG,nativeM,TileModelPass::NativeCentre,3));
+    assert(nativeG.find("macroTileOwner.w==1.0 && macroHit.hit")!=std::string::npos&&
+           nativeM.find("macroTileState=3.0f")!=std::string::npos);
+    const auto receiverBody=prisma::macroReceiverResolveBody();
+    assert(!receiverBody.empty()&&receiverBody.find("graphRayHistory?receiver.w==3.0")!=std::string::npos&&
+           receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,depth)")!=std::string::npos&&
+           receiverBody.find("graphRayHistory?floor(sampleS/inputPx.xy)+prev.xy")!=std::string::npos&&
+           receiverBody.find("if(graphRayHistory&&(x!=0||y!=0))continue;")!=std::string::npos);
     const auto stableG=rasterG,stableM=rasterM;
     assert(!injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant)&&
            rasterG==stableG&&rasterM==stableM);

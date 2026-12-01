@@ -3,6 +3,7 @@
 // No history ownership: a consumer must verify actual native depth at
 // each sampled pixel, and never compare transient owner words across frames.
 #include "MacroRigidMotion.h"
+#include "MacroSurfaceRayHistory.h"
 #include "engine/gfx/Gfx.h"
 #include <span>
 #include <array>
@@ -31,7 +32,8 @@ struct TemporalReceiverSource {
     uint32_t owner=0; // exact two FP32 uint16 words, valid in this frame ONLY
     uint8_t mode=0;
     bool historyEligible=true;
-    bool graphCurrentOnly=false; // actual direct graph PSO, never map to/from previous history
+    bool graphCurrentOnly=false; // graph PSO: never use the ordinary receiver mapping
+    SurfaceRayHistoryProof graphHistory{}; // opt-in exact ray-grid route only
 };
 inline bool validTemporalReceiverTable(std::span<const TemporalReceiverSource> sources) noexcept {
     if(sources.empty()||sources.size()>maxTemporalReceiverSources)return false;
@@ -40,6 +42,8 @@ inline bool validTemporalReceiverTable(std::span<const TemporalReceiverSource> s
         if(!s.owner||!s.key.entity||!s.key.modelNamespace||!s.key.indexCount||
            s.mode>4||(s.key.frameLocal&&s.historyEligible)||
            (s.graphCurrentOnly&&(s.historyEligible||s.mode!=3))||
+           (s.graphHistory.generation&&(!s.graphCurrentOnly||s.key.frameLocal||
+                                        !validSurfaceRayHistoryProof(s.graphHistory)))||
            !rigidTemporalTransform(s.world))return false;
         for(size_t j=0;j<i;++j)
             if(s.owner==sources[j].owner||s.key==sources[j].key)return false;
@@ -70,7 +74,10 @@ inline const TemporalReceiverSource* decodeTemporalReceiver(float4 pixel,float n
        std::floor(pixel.y)!=pixel.y||std::floor(pixel.z)!=pixel.z)return nullptr;
     const uint32_t owner=uint32_t(pixel.y)|(uint32_t(pixel.z)<<16u);
     const auto* source=temporalReceiverByOwner(sources,owner);
-    if(!source||pixel.w!=(source->mode>=2?2.f:1.f))return nullptr;
+    if(!source)return nullptr;
+    if(pixel.w==3.f){
+        if(!source->graphCurrentOnly||!validSurfaceRayHistoryProof(source->graphHistory))return nullptr;
+    }else if(pixel.w!=(source->mode>=2?2.f:1.f))return nullptr;
     return source;
 }
 inline const TemporalReceiverSource* matchPreviousTemporalReceiver(
@@ -97,19 +104,48 @@ inline bool temporalReceiverPreviousProjection(const TemporalReceiverSource& pre
 }
 // Uniform rows for the canonical temporal variant. Zero rows are not
 // valid mappings. Store previous owner words, not current frame ordinals.
+// A negative previous low owner word is the graph-grid mapping tag:
+// the first projection vec4 then holds exact integer XY pixel shift
+// and a valid w=1. Only a full graph-hit pixel may consume such a row.
 struct ReceiverMotionMapping {
     float owners[4]{};
     float previousProjection[16]{};
 };
 static_assert(sizeof(ReceiverMotionMapping)==80);
 using ReceiverMotionMappings=std::array<ReceiverMotionMapping,maxTemporalReceiverSources>;
+struct GraphReceiverMappingContext {
+    mat4 projection{};
+    uint32_t width=0,height=0;
+};
 inline uint32_t buildReceiverMotionMappings(std::span<const TemporalReceiverSource> current,
         std::span<const TemporalReceiverSource> previous,const mat4& previousViewProjection,
-        ReceiverMotionMappings& out) noexcept {
-    out={};
+        ReceiverMotionMappings& out,const GraphReceiverMappingContext* graph=nullptr,
+        uint32_t* graphMapped=nullptr) noexcept {
+    out={};if(graphMapped)*graphMapped=0;
     if(!validTemporalReceiverTable(current)||!validTemporalReceiverTable(previous))return 0;
     uint32_t count=0;
     for(const auto& source:current){
+        if(source.graphCurrentOnly){
+            // No graph -> ordinary or ordinary -> graph mapping even if
+            // both permutations happen to use physical mode 3.
+            if(!graph||source.owner>maxTemporalReceiverSources||
+               !validSurfaceRayHistoryProof(source.graphHistory)||
+               source.graphHistory.width!=graph->width||source.graphHistory.height!=graph->height||
+               !sameTemporalTransform(source.graphHistory.projection,graph->projection))continue;
+            for(const auto& old:previous){
+                float2 shift{};
+                if(!old.graphCurrentOnly||old.owner>maxTemporalReceiverSources||
+                   old.key!=source.key||old.revision!=source.revision||old.mode!=source.mode||
+                   !sameTemporalTransform(old.graphHistory.projection,previousViewProjection)||
+                   !surfaceRayHistoryPixelShift(old.graphHistory,source.graphHistory,old.world,source.world,shift))continue;
+                auto& row=out[count++];
+                row.owners[0]=float(source.owner);row.owners[2]=-float(old.owner);
+                row.previousProjection[0]=shift.x;row.previousProjection[1]=shift.y;row.previousProjection[3]=1.f;
+                if(graphMapped)++*graphMapped;
+                break;
+            }
+            continue;
+        }
         const auto* old=matchPreviousTemporalReceiver(source,previous);
         mat4 mapped;
         if(!old||!temporalReceiverPreviousProjection(*old,source,previousViewProjection,mapped))continue;
@@ -131,25 +167,30 @@ inline bool validCompactReceiverTable(std::span<const TemporalReceiverSource> so
 // Lossless D32 bit representation in *numeric* FP16 channels. Integers
 // 0..2047 (11 bits) and 0..1023 (10 bits) are exactly representable in half;
 // no NaN payload, normalized-depth quantization or half subnormal encoding.
-// The fourth lane stores 2*owner + (route-1); zero is invalid/background.
+// The fourth lane preserves legacy 2*owner + (route-1) for routes 1/2.
+// Full graph-hit route 3 uses the disjoint 129..160 range; zero/gaps
+// are invalid. All values remain exact numeric half-float integers.
 inline bool packTemporalReceiverHistory(float4 raw,float4& out) noexcept {
     out={};
     if(!(raw.x>=0.f&&raw.x<1.f&&raw.y>=1.f&&raw.y<=float(maxTemporalReceiverSources)&&
-        raw.z==0.f&&std::floor(raw.y)==raw.y&&(raw.w==1.f||raw.w==2.f)))return false;
+        raw.z==0.f&&std::floor(raw.y)==raw.y&&(raw.w==1.f||raw.w==2.f||raw.w==3.f)))return false;
     const uint32_t bits=std::bit_cast<uint32_t>(raw.x==0.f?0.f:raw.x);
-    out={float(bits&2047u),float((bits>>11u)&2047u),float(bits>>22u),raw.y*2.f+raw.w-1.f};
+    const float tag=raw.w==3.f?128.f+raw.y:raw.y*2.f+raw.w-1.f;
+    out={float(bits&2047u),float((bits>>11u)&2047u),float(bits>>22u),tag};
     return true;
 }
 inline bool unpackTemporalReceiverHistory(float4 packed,float4& raw) noexcept {
     raw={1,0,0,0};
     const auto integral=[](float v,float hi){return v>=0.f&&v<=hi&&std::floor(v)==v;};
     if(!integral(packed.x,2047.f)||!integral(packed.y,2047.f)||!integral(packed.z,1023.f)||
-       !integral(packed.w,2.f*float(maxTemporalReceiverSources)+1.f)||packed.w<2.f)return false;
+       !integral(packed.w,128.f+float(maxTemporalReceiverSources))||packed.w<2.f||
+       (packed.w>2.f*float(maxTemporalReceiverSources)+1.f&&packed.w<129.f))return false;
     const uint32_t bits=uint32_t(packed.x)|(uint32_t(packed.y)<<11u)|(uint32_t(packed.z)<<22u);
     const float d=std::bit_cast<float>(bits);
     if(!(d>=0.f&&d<1.f))return false;
     const uint32_t tag=uint32_t(packed.w);
-    raw={d,float(tag>>1u),0.f,float(1u+(tag&1u))};
+    raw=tag>=129u?float4{d,float(tag-128u),0.f,3.f}:
+        float4{d,float(tag>>1u),0.f,float(1u+(tag&1u))};
     return true;
 }
 // One 8 B/px lossless packed metadata history; existing colour ping-pong
@@ -214,8 +255,12 @@ struct TemporalReceiverFrame {
 };
 inline bool validTemporalReceiverFrame(gfx::Device& dev,const TemporalReceiverFrame& frame,
         gfx::TextureHandle nativeDepth,int w,int h,uint64_t view) {
-    return frame.encoded&&frame.targets.view==view&&
-        temporalReceiverBudget(w,h,frame.sources.size())&&validTemporalReceiverTable(frame.sources)&&
-        validTemporalReceiverTargets(dev,frame.targets,nativeDepth,w,h);
+    if(!frame.encoded||frame.targets.view!=view||
+       !temporalReceiverBudget(w,h,frame.sources.size())||!validTemporalReceiverTable(frame.sources)||
+       !validTemporalReceiverTargets(dev,frame.targets,nativeDepth,w,h))return false;
+    for(const auto& source:frame.sources)
+        if(source.graphHistory.generation&&(frame.targets.nativeMrt||
+           source.graphHistory.width!=uint32_t(w)||source.graphHistory.height!=uint32_t(h)))return false;
+    return true;
 }
 } // namespace aiverse::render::macro

@@ -20,7 +20,7 @@ PF_FN bool macroReceiverDepthAgrees(float a,float b) {
 }
 PF_FN bool macroReceiverValid(vec4 r,float depth){
     return macroReceiverDepthAgrees(r.x,depth)&&
-        (r.w==1.0||r.w==2.0)&&r.y>=0.0&&r.y<=65535.0&&
+        (r.w==1.0||r.w==2.0||r.w==3.0)&&r.y>=0.0&&r.y<=65535.0&&
         r.z>=0.0&&r.z<=65535.0&&floor(r.y)==r.y&&floor(r.z)==r.z&&r.y+r.z>0.0;
 }
 PF_FN bool macroReceiverSame(vec4 a,vec4 b){
@@ -30,17 +30,18 @@ PF_FN bool macroReceiverSame(vec4 a,vec4 b){
 // small owner/route tag. Native depth precision is not reduced.
 PF_FN vec4 macroReceiverPack(vec4 r){
     if(!(r.x>=0.0&&r.x<1.0&&r.y>=1.0&&r.y<=32.0&&r.z==0.0&&
-         floor(r.y)==r.y&&(r.w==1.0||r.w==2.0)))return vec4(0.0);
+         floor(r.y)==r.y&&(r.w==1.0||r.w==2.0||r.w==3.0)))return vec4(0.0);
 #if defined(__METAL_VERSION__)
     uint bits=as_type<uint>(r.x==0.0?0.0:r.x);
 #else
     uint bits=floatBitsToUint(r.x==0.0?0.0:r.x);
 #endif
-    return vec4(float(bits&2047u),float((bits>>11u)&2047u),float(bits>>22u),r.y*2.0+r.w-1.0);
+    float tag=r.w==3.0?128.0+r.y:r.y*2.0+r.w-1.0;
+    return vec4(float(bits&2047u),float((bits>>11u)&2047u),float(bits>>22u),tag);
 }
 PF_FN vec4 macroReceiverUnpack(vec4 p){
     if(!(p.x>=0.0&&p.x<=2047.0&&p.y>=0.0&&p.y<=2047.0&&
-         p.z>=0.0&&p.z<=1023.0&&p.w>=2.0&&p.w<=65.0&&
+         p.z>=0.0&&p.z<=1023.0&&p.w>=2.0&&p.w<=160.0&&(p.w<=65.0||p.w>=129.0)&&
          floor(p.x)==p.x&&floor(p.y)==p.y&&floor(p.z)==p.z&&floor(p.w)==p.w))
         return vec4(1.0,0.0,0.0,0.0);
     uint bits=uint(p.x)|(uint(p.y)<<11u)|(uint(p.z)<<22u),tag=uint(p.w);
@@ -50,7 +51,7 @@ PF_FN vec4 macroReceiverUnpack(vec4 p){
     float d=uintBitsToFloat(bits);
 #endif
     if(!(d>=0.0&&d<1.0))return vec4(1.0,0.0,0.0,0.0);
-    return vec4(d,float(tag>>1u),0.0,float(1u+(tag&1u)));
+    return tag>=129u?vec4(d,float(tag-128u),0.0,3.0):vec4(d,float(tag>>1u),0.0,float(1u+(tag&1u)));
 }
 )";
 // Shared in resolve and store. A bilinear current HDR footprint that
@@ -119,24 +120,30 @@ inline std::string macroReceiverResolveBody(){
         world=world/max(abs(world.w),0.000001)*(world.w<0.0?-1.0:1.0);
         vec4 prev=vec4(0.0);
         vec2 priorOwner=vec2(0.0);
+        bool graphRayHistory=false;
 )";
     for(uint32_t i=0;i<macro::maxTemporalReceiverSources;++i){
         const auto n=std::to_string(i),key="receiverKey"+n,p="receiverP"+n+"_";
         mapping+=(i?"        else if(":"        if(")+key+".x==receiver.y&&"+key+".y==receiver.z&&"+
-            key+".z+"+key+".w>0.0){\n            priorOwner="+key+".zw;\n            prev="+p+"0*world.x+"+
-            p+"1*world.y+"+p+"2*world.z+"+p+"3*world.w;\n        }\n";
+            "abs("+key+".z)+"+key+".w>0.0){\n            graphRayHistory="+key+".z<0.0;\n            priorOwner=vec2(abs("+key+".z),"+key+".w);\n            prev=graphRayHistory?"+p+"0:("+p+"0*world.x+"+
+            p+"1*world.y+"+p+"2*world.z+"+p+"3*world.w);\n        }\n";
     }
     mapping+=R"(
-        if(priorOwner.x+priorOwner.y>0.0&&prev.w>0.00001) {
-            float expected=p0.x>0.5?prev.z/prev.w:prev.z/prev.w*0.5+0.5;
+        if(priorOwner.x+priorOwner.y>0.0&&prev.w>0.00001&&
+           (graphRayHistory?receiver.w==3.0:receiver.w!=3.0)) {
+            float expected=graphRayHistory?depth:(p0.x>0.5?prev.z/prev.w:prev.z/prev.w*0.5+0.5);
             // Independent per-receiver motion; camera and rigid object
             // transform are already composed in the previous matrix.
-            vec2 velocity=nativeCentre-(prev.xy/prev.w*0.5+0.5);
-            vec2 previousUv=sampleS-velocity-jitter.zw;
+            vec2 velocity=graphRayHistory?-prev.xy*inputPx.xy:nativeCentre-(prev.xy/prev.w*0.5+0.5);
+            vec2 previousUv=graphRayHistory?nativeCentre+prev.xy*inputPx.xy:sampleS-velocity-jitter.zw;
             if(expected>=0.0&&expected<1.0&&previousUv.x>px.x*0.5&&previousUv.y>px.y*0.5&&
                previousUv.x<1.0-px.x*0.5&&previousUv.y<1.0-px.y*0.5) {
 )";
     body.replace(at,last-at,mapping);
+    if(!replaceMacroReceiverAnchor(body,"                vec2 pixel=previousUv/px.xy-vec2(0.5);\n                vec2 base=floor(pixel),fraction=fract(pixel);",
+        "                vec2 pixel=graphRayHistory?floor(sampleS/inputPx.xy)+prev.xy:previousUv/px.xy-vec2(0.5);\n                vec2 base=floor(pixel),fraction=graphRayHistory?vec2(0.0):fract(pixel);"))return {};
+    if(!replaceMacroReceiverAnchor(body,"                for(int y=0;y<2;++y)for(int x=0;x<2;++x) {",
+        "                for(int y=0;y<2;++y)for(int x=0;x<2;++x) {\n                    if(graphRayHistory&&(x!=0||y!=0))continue;"))return {};
     const auto first=body.find("                    float err=abs(previous.a-expected);");
     const auto after=body.find("                    float wx=x==0?1.0-fraction.x:fraction.x;");
     if(first==std::string::npos||after==std::string::npos||after<=first)return {};
@@ -149,7 +156,10 @@ inline std::string macroReceiverResolveBody(){
                        oldReceiver.w!=receiver.w||!(oldReceiver.x>=0.0&&oldReceiver.x<1.0))continue;
                     float threshold=min(sun.x,0.0001);
                     float err=abs(oldReceiver.x-expected);
-                    float keep=1.0-smoothstep(threshold*0.5,threshold,err);
+                    // Direct graph history is a single corresponding
+                    // native texel, never a tolerant depth-neighbour tap.
+                    float keep=graphRayHistory?(macroReceiverDepthAgrees(oldReceiver.x,depth)?1.0:0.0):
+                        1.0-smoothstep(threshold*0.5,threshold,err);
 )");
     return body;
 }

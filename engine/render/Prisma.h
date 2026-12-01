@@ -66,6 +66,7 @@ struct PrismaStats {
     uint32_t macroReceiverSources=0;
     bool macroReceiverHistoryStored=false,macroReceiverHistoryUsed=false;
     uint32_t macroReceiverMatchedSources=0; // mapped CPU sources, not accepted pixels
+    uint32_t macroSurfaceRayHistoryMappedSources=0; // certified ray-grid rows, NOT accepted GPU pixels
     bool macroReceiverReplayThrottled=false; // fresh scoped GPU pressure, not a measured cost saving
     bool macroFocusEncoded=false,macroFocusAutoDepth=false;
     bool macroFocusMeterEncoded=false,macroFocusHistoryUsed=false;

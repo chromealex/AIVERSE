@@ -3480,10 +3480,16 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 w==outW&&h==outH&&!rasterSceneReady&&!motionRequested&&!motionBlurEncoded&&!depthOfFieldEncoded;
             bool receiverMode=receiverWanted&&prepareMacroReceiverHistory(history,w,h);
             macro::ReceiverMotionMappings mappings{};
-            uint32_t mappedSources=0;
+            uint32_t mappedSources=0,mappedGraphs=0;
             if(receiverMode&&history.valid&&previousValid&&history.receiverValid){
+                // Graph grid mapping never guesses a previous view-dependent
+                // intersection under jitter, resize or earlier resampling.
+                const bool noJitter=!history.jitterActive&&history.currentJitterUv.x==0.f&&history.currentJitterUv.y==0.f&&
+                    history.previousJitterUv.x==0.f&&history.previousJitterUv.y==0.f&&
+                    f.resolvedJitter.x==0.f&&f.resolvedJitter.y==0.f;
+                const macro::GraphReceiverMappingContext graph{f.viewProj,uint32_t(w),uint32_t(h)};
                 mappedSources=macro::buildReceiverMotionMappings(f.macroReceivers.sources,
-                    history.receiverSources,motionView.previousViewProj,mappings);
+                    history.receiverSources,motionView.previousViewProj,mappings,noJitter?&graph:nullptr,&mappedGraphs);
             }
             const bool canUseHistory=history.valid&&previousValid&&velocity.tex.valid();
             const bool canonicalCompatible=mappedMacroMotion||
@@ -3547,6 +3553,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             stats_.macroRigidMotionUsed=useHistory&&mappedMacroMotion&&!receiverMode;
             stats_.macroReceiverHistoryUsed=receiverMode&&useHistory;
             stats_.macroReceiverMatchedSources=stats_.macroReceiverHistoryUsed?mappedSources:0u;
+            stats_.macroSurfaceRayHistoryMappedSources=stats_.macroReceiverHistoryUsed?mappedGraphs:0u;
             // Previous receiver texture is no longer sampled: overwrite it
             // in the SAME command stream, after canonical colour resolve.
             // Store exactly the stable output grid and validated D32 depth.

@@ -179,6 +179,42 @@ static void testTemporalReceivers(){
     assert(!matchPreviousTemporalReceiver(baked[0],graphPrior));
     assert(!matchPreviousTemporalReceiver(graph[0],baked));
     assert(!temporalReceiverPreviousProjection(graphPrior[0],baked[0],mat4::identity(),mapped));
+    // A separate exact graph generation + equal physical ray-grid proof
+    // permits one labelled graph row while generic projection stays vetoed.
+    SurfaceRayHistoryProof proof;proof.generation=std::make_shared<const uint8_t>(1);
+    proof.vertex.id=1;proof.index.id=2;proof.geometryRevision=3;proof.materialRevision=4;
+    proof.width=128;proof.height=64;proof.orthographic=true;proof.ray={0,0,1};
+    graph[0].graphHistory=proof;graphPrior[0].graphHistory=proof;graphPrior[0].world=graph[0].world;
+    GraphReceiverMappingContext context{mat4::identity(),128,64};uint32_t graphRows=99;
+    assert(validTemporalReceiverTable(graph)&&validTemporalReceiverTable(graphPrior));
+    assert(!matchPreviousTemporalReceiver(graph[0],graphPrior));
+    assert(decodeTemporalReceiver({.3f,1,0,3},.3f,graph)==&graph[0]);
+    assert(!decodeTemporalReceiver({.3f,1,0,3},.3f,now));
+    assert(buildReceiverMotionMappings(graph,graphPrior,mat4::identity(),rows,&context,&graphRows)==2&&graphRows==1);
+    assert(rows[0].owners[0]==1.f&&rows[0].owners[2]==-9.f&&rows[0].previousProjection[3]==1.f);
+    assert(rows[0].previousProjection[0]==0.f&&rows[0].previousProjection[1]==0.f);
+    assert(buildReceiverMotionMappings(graph,graphPrior,mat4::identity(),rows,nullptr,&graphRows)==1&&graphRows==0);
+    auto pan=graph;pan[0].graphHistory.projection.at(0,3)=2.f/128.f;
+    pan[0].graphHistory.projection.at(1,3)=-4.f/64.f;context.projection=pan[0].graphHistory.projection;
+    assert(buildReceiverMotionMappings(pan,graphPrior,mat4::identity(),rows,&context,&graphRows)==2&&graphRows==1);
+    assert(rows[0].previousProjection[0]==-1.f&&rows[0].previousProjection[1]==2.f);
+    auto rejectGraph=[&](auto edited){
+        context.projection=edited[0].graphHistory.projection;
+        assert(buildReceiverMotionMappings(edited,graphPrior,mat4::identity(),rows,&context,&graphRows)==1&&graphRows==0);
+    };
+    auto changedGraph=pan;changedGraph[0].graphHistory.projection.at(0,3)+=1.f/128.f;rejectGraph(changedGraph);
+    changedGraph=pan;changedGraph[0].graphHistory.projection.at(0,0)*=2.f;rejectGraph(changedGraph);
+    changedGraph=pan;changedGraph[0].graphHistory.projection.at(2,3)=.001f;rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].world=mat4::translate({.001f,0,0});rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].graphHistory.generation=std::make_shared<const uint8_t>(1);rejectGraph(changedGraph);
+    changedGraph=graph;++changedGraph[0].graphHistory.materialRevision;rejectGraph(changedGraph);
+    changedGraph=graph;++changedGraph[0].revision;rejectGraph(changedGraph);
+    changedGraph=graph;++changedGraph[0].graphHistory.width;rejectGraph(changedGraph);
+    changedGraph=graph;changedGraph[0].graphHistory.ray={0,1,0};rejectGraph(changedGraph);
+    auto perspective=proof;perspective.orthographic=false;
+    auto perspectivePan=perspective;perspectivePan.projection.at(0,3)=2.f/128.f;float2 shift{};
+    assert(surfaceRayHistoryPixelShift(perspective,perspective,mat4::identity(),mat4::identity(),shift));
+    assert(!surfaceRayHistoryPixelShift(perspective,perspectivePan,mat4::identity(),mat4::identity(),shift));
     auto selected=now;selected[0].historyEligible=false;
     auto selectedPrior=prior;selectedPrior[0].historyEligible=false;
     assert(validTemporalReceiverTable(selected));
@@ -209,6 +245,7 @@ static void testTemporalReceivers(){
     assert(!unpackTemporalReceiverHistory({},raw));
     assert(!unpackTemporalReceiverHistory({2048,0,0,2},raw));
     assert(!unpackTemporalReceiverHistory({0,0,0,65.5f},raw));
+    for(float tag:{66.f,128.f,128.5f,161.f})assert(!unpackTemporalReceiverHistory({0,0,0,tag},raw));
     const auto roundtrip=[&](uint32_t bits,uint32_t owner,float route){
         const float depth=std::bit_cast<float>(bits);
         assert(packTemporalReceiverHistory({depth,float(owner),0.f,route},packed));
@@ -218,7 +255,7 @@ static void testTemporalReceivers(){
         assert(std::bit_cast<uint32_t>(raw.x)==bits&&raw.y==float(owner)&&raw.z==0.f&&raw.w==route);
     };
     for(uint32_t bits:{0u,1u,0x007fffffu,0x00800000u,0x3e99999au,0x3f7fffffu})
-        for(uint32_t id=1;id<=32;++id){roundtrip(bits,id,1.f);roundtrip(bits,id,2.f);}
+        for(uint32_t id=1;id<=32;++id){roundtrip(bits,id,1.f);roundtrip(bits,id,2.f);roundtrip(bits,id,3.f);}
     uint32_t rng=0x9a78be31u;
     for(uint32_t i=0;i<16384;++i){
         rng=rng*1664525u+1013904223u;

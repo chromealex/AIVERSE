@@ -63,7 +63,7 @@ struct Capture {
     bool macroFocusBokehTimingAdaptive=false,macroFocusBokehTimingUsed=false,macroFocusBokehTimingLimited=false;
     double macroFocusBokehGpuMs=0;
     float macroFocusRadius=0,macroFocusSpotPixels=0;
-    uint32_t receiverMatchedSources=0;
+    uint32_t receiverMatchedSources=0,graphHistoryMappedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
     uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
     uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
@@ -198,6 +198,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.receiverHistoryStored=prisma.stats().macroReceiverHistoryStored;
     c.receiverHistoryUsed=prisma.stats().macroReceiverHistoryUsed;
     c.receiverMatchedSources=prisma.stats().macroReceiverMatchedSources;
+    c.graphHistoryMappedSources=prisma.stats().macroSurfaceRayHistoryMappedSources;
     c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
     c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
     c.macroFocusMeterEncoded=prisma.stats().macroFocusMeterEncoded;
@@ -611,11 +612,12 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         struct SavedEnv{const char* key;std::string value;bool present;};
         std::vector<SavedEnv> saved;
         for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
-                "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+                "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY",
+                "AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","1");
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","1");setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,uint64_t sites=macro::defaultSurfaceRayRasterSites){
@@ -669,9 +671,79 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             mixedPan.receiverMatchedSources==1,"only the ordinary receiver has a previous mapping");
         for(const auto& s:mixedPan.receiverSources)
             require(s.historyEligible!=s.graphCurrentOnly,"no graph history permission");
+        // Return the previous fixture histories before admitting fresh
+        // graph views; the production owner has a strict four-view quota.
+        prisma.retireView(rayView);prisma.retireView(mixedView);
+        // Stage 20L is a separate opt-in. The same canonical view/pose
+        // and native ray grid can accumulate only full graph-hit texels.
+        setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","1");
+        constexpr uint64_t graphView=734,graphCold=735,graphOther=736;
+        const auto historySeed=single(graphView,"surface_ray_history_seed",camera,true);
+        require(historySeed.receiverReplayEncoded&&historySeed.receiverHistoryStored&&
+            !historySeed.graphHistoryMappedSources&&historySeed.receiverSources.size()==1&&
+            historySeed.receiverSources[0].graphHistory.generation,"cold graph ray-grid certificate");
+        require(historySeed.receiverHistory.success()&&historySeed.receiverHistory.pixels.size()==8*historySeed.pixels(),
+            "actual packed graph receiver history extent");
+        const auto graphPixel=[&](const Capture& c,size_t p){
+            if(!c.receivers.success()||c.receivers.format!=gfx::PixelFormat::RGBA32F||
+               c.receivers.pixels.size()!=16*c.pixels()||p>=c.pixels())return false;
+            float4 raw{};std::memcpy(&raw,c.receivers.pixels.data()+16*p,16);
+            return raw.w==3.f&&macro::decodeTemporalReceiver(raw,c.depthAt(p),c.receiverSources);
+        };
+        size_t graphHits=0,storedHits=0;
+        for(size_t p=0;p<historySeed.pixels();++p){
+            if(graphPixel(historySeed,p))++graphHits;
+            const auto* bytes=historySeed.receiverHistory.pixels.data()+8*p;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            float4 raw{};if(macro::unpackTemporalReceiverHistory(encoded,raw)&&raw.w==3.f)++storedHits;
+        }
+        require(graphHits>32&&storedHits>32,"actual native D32-validated full graph-hit tags in compact history");
+        // Small light variation gives a nontrivial previous HDR value
+        // without changing the graph, geometry or physical receiver rays.
+        const float oldSun=renderer.lighting.sunIntensity;
+        renderer.lighting.sunIntensity=oldSun*.98f;
+        const auto historyWarm=single(graphView,"surface_ray_history_warm",camera,true);
+        const auto historyCold=single(graphCold,"surface_ray_history_cold",camera,true);
+        require(historyWarm.graphHistoryMappedSources==1&&historyWarm.receiverHistoryUsed&&
+            historyWarm.receiverMatchedSources==1&&!historyWarm.macroRigidMotionUsed&&
+            !historyCold.graphHistoryMappedSources,"only stable labelled graph history is mapped");
+        equalCapture(historyWarm,historyCold,"same current native HDR/D32 independent of graph history");
+        require(historyWarm.receiverHistoryStored&&historyCold.receiverHistoryStored&&
+            historyWarm.receiverColor.success()&&historyCold.receiverColor.success()&&
+            historyWarm.receiverColor.pixels.size()==8*historyWarm.pixels()&&
+            historyCold.receiverColor.pixels.size()==8*historyCold.pixels(),"actual canonical graph HDR history extent");
+        size_t blended=0;
+        for(size_t p=0;p<historyWarm.pixels();++p){
+            const bool different=std::memcmp(historyWarm.receiverColor.pixels.data()+8*p,
+                historyCold.receiverColor.pixels.data()+8*p,8)!=0;
+            if(different){
+                require(graphPixel(historyWarm,p),"graph fallback/miss must remain cold current colour");
+                ++blended;
+            }
+        }
+        require(blended>0,"actual graph-hit temporal colour accumulation");
+        prisma.retireView(graphCold);
+        const auto independent=single(graphOther,"surface_ray_history_independent",camera,true);
+        require(!independent.graphHistoryMappedSources,"no graph history across cameras");
+        auto gridPan=camera;gridPan.target.x+=2.f*camera.orthoHalfHeightOverride/96.f;
+        const auto shifted=single(graphView,"surface_ray_history_integer_pan",gridPan,true);
+        require(shifted.graphHistoryMappedSources==1&&shifted.receiverHistoryUsed,
+            "same physical ray grid at integer orthographic pan");
+        gridPan.target.x+=camera.orthoHalfHeightOverride/96.f;
+        const auto subpixel=single(graphView,"surface_ray_history_subpixel",gridPan,true);
+        require(!subpixel.graphHistoryMappedSources&&!subpixel.receiverHistoryUsed,
+            "subpixel camera shift requires a previous intersection certificate");
+        const auto reseeded=single(graphView,"surface_ray_history_reseed",gridPan,true);
+        require(reseeded.graphHistoryMappedSources==1,"stable grid can accumulate again");
+        prisma.resetMotionHistory(graphView);
+        const auto cut=single(graphView,"surface_ray_history_cut",gridPan,true);
+        require(!cut.graphHistoryMappedSources&&!cut.receiverHistoryUsed,"camera cut invalidates graph history");
+        renderer.lighting.sunIntensity=oldSun;
+        prisma.retireView(graphView);prisma.retireView(graphOther);
+        std::printf("[macro-materials] PASS direct graph native history fullHits=%zu stored=%zu blended=%zu\n",
+            graphHits,storedHits,blended);
         // Compare both source directions with the same physical mode 3.
         // The CPU oracle checks identity mapping independently of readback.
-        prisma.retireView(rayView);prisma.retireView(mixedView);
         for(const auto& env:saved)setEnv(env.key,env.present?env.value.c_str():nullptr);
         prisma.setSettings(savedSettings);
         std::puts("[macro-materials] PASS current-only direct graph temporal receivers and transition veto");

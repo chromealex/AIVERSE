@@ -44,7 +44,8 @@ inline bool permitTemporalHistory(const TemporalStamp& previous,const TemporalSt
     if(!previous.involved()&&!current.involved())return true;
     // Refuse the canonical (unlabelled) history in BOTH directions,
     // including graph -> baked after budget/LOD/material changes. A labelled
-    // receiver resolve may still independently map ordinary neighbours.
+    // receiver resolve may independently map ordinary neighbours or a
+    // separately certified full graph hit on the same physical ray grid.
     return !previous.surfaceGraphMembers&&!current.surfaceGraphMembers&&
         !previous.uncertain&&!current.uncertain&&previous==current;
 }

@@ -2632,6 +2632,21 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
     source.owner=cmd.owner;source.mode=cmd.macroMode;source.world=it.world;
     source.graphCurrentOnly=bool(cmd.surfaceRay);
     source.historyEligible=!frameLocal&&!source.graphCurrentOnly;
+    if(source.graphCurrentOnly&&macroSurfaceRayTemporal_&&macroSurfaceRayHistory_&&!frameLocal&&
+       !cmd.gpuSelected()&&!cam_.obliqueClip&&cam_.jitter.x==0.f&&cam_.jitter.y==0.f){
+        // Pin the ACTUAL checked immutable program and chart generation;
+        // no history may infer graph identity from a baked-material hash.
+        macro::SurfaceRayHistoryProof proof;
+        proof.generation=cmd.surfaceRay;proof.projection=viewProj_;
+        const auto cameraView=cam_.view();
+        proof.ray=cam_.ortho?normalize(float3{cameraView.at(2,0),cameraView.at(2,1),cameraView.at(2,2)}):camPos_;
+        proof.vertex=cmd.vertex;proof.index=cmd.index;
+        proof.geometryRevision=it.model->geometryRevision;proof.materialRevision=it.model->materialRevision;
+        proof.firstIndex=cmd.cpu.firstIndex;proof.baseVertex=cmd.cpu.baseVertex;
+        proof.width=macroSurfaceRayWidth_;proof.height=macroSurfaceRayHeight_;
+        proof.orthographic=cam_.ortho;proof.zeroToOne=clipDepthZeroToOne();
+        if(macro::validSurfaceRayHistoryProof(proof))source.graphHistory=std::move(proof);
+    }
     macro::TemporalMemberHash revision;
     if(source.graphCurrentOnly)revision.add(0x5355524647524159ull);
     revision.add(it.model->geometryRevision);revision.add(it.model->materialRevision);
@@ -3035,6 +3050,10 @@ void Renderer3D::replayMacroTemporalReceivers(PostProcess& post,const gfx::PassD
                 u.crop[0]=u.crop[1]=1.f;u.screen[2]=1.f;
                 u.owner[0]=float(cmd.owner&65535u);u.owner[1]=float(cmd.owner>>16u);
                 u.owner[2]=cmd.macroMode>=2?1.f:0.f;
+                // U7.w is private to full native-centre temporal replay.
+                // Tile replay leaves it zero, preserving its 1/2 metadata ABI.
+                const auto* receiver=macro::temporalReceiverByOwner(macroReceiverSources_,cmd.owner);
+                u.owner[3]=receiver&&receiver->graphHistory.generation?1.f:0.f;
                 currentPipe_={};lastItem_=nullptr;
                 uint8_t applied=0;const uint32_t slot=cmd.sourceSlot;
                 if(cmd.surfaceRay&&!macroSurfaceRayBudget_.charge(uint32_t(w),uint32_t(h),cmd.cpu.indexCount))return false;

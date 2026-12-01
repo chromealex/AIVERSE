@@ -1634,6 +1634,9 @@ public:
     // samples, never a CPU/FPS estimate or another camera's timing.
     void setMacroSurfaceRayAdaptive(bool enabled)noexcept{macroSurfaceRayAdaptive_=enabled;}
     void setMacroSurfaceRayTemporal(bool enabled)noexcept{macroSurfaceRayTemporal_=enabled;}
+    // Separate opt-in: only the labelled receiver route may accumulate
+    // certified full graph hits on the same native physical ray grid.
+    void setMacroSurfaceRayHistory(bool enabled)noexcept{macroSurfaceRayHistory_=enabled;}
     const macro::SurfaceRayRasterStats& macroSurfaceRayStats()const noexcept{return macroSurfaceRayBudget_.stats;}
     // Actual encoded main-opaque MACRO-authored model members by logical
     // Base/Macro1/2/3 tier; not visibility, pixel coverage or GPU completion.
@@ -2634,7 +2637,7 @@ private:
     MacroLocalTileStats macroLocalTileStats_{};
     bool macroAutoDetail_=false;
     bool macroSurfaceRayEnabled_=false,macroSurfaceRayMainPass_=false,macroSurfaceRayAdaptive_=false;
-    bool macroSurfaceRayTemporal_=false;
+    bool macroSurfaceRayTemporal_=false,macroSurfaceRayHistory_=false;
     uint32_t macroSurfaceRayWidth_=0,macroSurfaceRayHeight_=0;
     macro::SurfaceRayRasterBudget macroSurfaceRayBudget_;
     std::shared_ptr<macro::SurfaceRaySourceCache> macroSurfaceRaySources_;
