@@ -157,6 +157,15 @@ inline TerrainControlVirtualLease prepareTerrainControlVirtual(gfx::Device& d,
     return std::make_shared<const TerrainControlVirtualView>(std::move(out));
 }
 
+// Feedback sessions may keep the same physical atlas/page-table handles
+// across an asset policy edit. The logical routes are also part of their
+// immutable identity: an old height capture must not authorize the new map.
+inline bool terrainControlVirtualSameRouting(const TerrainControlVirtualLease& a,
+        const TerrainControlVirtualLease& b) noexcept {
+    return a&&b&&a->assets==b->assets&&a->stableDirectHeightMask==b->stableDirectHeightMask&&
+        a->uniforms.layers==b->uniforms.layers;
+}
+
 inline bool pinTerrainControlVirtual(gfx::Device& d,const TerrainControlVirtualLease& view) {
     if(!d.gpuSubmissionFence()||!d.gpuHealthy()||!terrainControlVirtualCurrent(view))return false;
     for(const auto& domain:view->assets->domains)if(domain.stream->device()!=&d)return false;
