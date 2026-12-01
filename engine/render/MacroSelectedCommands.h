@@ -6,11 +6,13 @@
 #include "engine/gfx/Gfx.h"
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
 namespace aiverse::render::macro {
 
+struct SurfaceRayBinding;
 constexpr uint32_t maxSelectedOpaqueCommands=65536;
 constexpr uint64_t maxSelectedOpaqueReplayDraws=65536;
 enum class SelectedOpaqueKind : uint8_t {
@@ -48,6 +50,9 @@ struct SelectedOpaqueCommand {
     // actual ICB encoder contract. Token alone is
     // diagnostic; no attempt to replay the original ICB with a new PSO.
     bool icbSourceReplay=false;
+    // Candidate provenance for a recorded baked-height CPU draw. NOT a
+    // receipt for an analytical PSO or a new macroMode.
+    std::shared_ptr<const SurfaceRayBinding> surfaceRay;
     bool gpuSelected()const noexcept {
         return kind==SelectedOpaqueKind::GpuIndirect||
                kind==SelectedOpaqueKind::StrataIndirect||kind==SelectedOpaqueKind::GpuIcb;
@@ -57,7 +62,9 @@ struct SelectedOpaqueCommand {
 inline bool validSelectedOpaqueCommand(const SelectedOpaqueCommand& c) noexcept {
     if(!c.owner||c.owner!=selectedOpaqueOwner(c.kind==SelectedOpaqueKind::Mesh,c.sourceSlot)||
        !c.pipeline.valid()||!c.vertex.valid()||!c.index.valid()||c.macroMode>4||
-       (c.icbSourceReplay&&c.kind!=SelectedOpaqueKind::GpuIcb))return false;
+       (c.icbSourceReplay&&c.kind!=SelectedOpaqueKind::GpuIcb)||
+       (c.surfaceRay&&(c.macroMode!=3||c.kind==SelectedOpaqueKind::Mesh||
+                       c.gpuSelected()||c.instancePalette)))return false;
     switch(c.kind){
     case SelectedOpaqueKind::Mesh:
     case SelectedOpaqueKind::ModelDirect:

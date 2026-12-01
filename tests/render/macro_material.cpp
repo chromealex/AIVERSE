@@ -10,6 +10,8 @@
 #include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/MacroSurfaceRayGpu.h"
+#include "engine/render/MacroSurfaceRayModelShaders.h"
+#include "engine/render/ModelShaders.h"
 #include "engine/render/graph/TextureGraphTemplates.h"
 #include "engine/render/graph/TextureGraphGpu.h"
 #include "engine/render/ModelMerge.h"
@@ -316,7 +318,24 @@ static void testSurfaceGraph(){
     assert(prepareMacroSurfaceGraph(m,material,g,authored,&error));
     assert(m.images.size()==2&&material.normalTex==1&&material.macro.heightTex==0&&
            material.alpha==AlphaMode::Mask&&material.doubleSided&&material.thinTransmission==.5f);
-    assert(m.images[0].rgba==images[0].rgba&&m.images[1].rgba==images[1].rgba);
+    const auto hp=macroImagePixels(m.images[0]),np=macroImagePixels(m.images[1]);
+    assert(std::equal(hp.begin(),hp.end(),images[0].rgba.begin(),images[0].rgba.end())&&
+           std::equal(np.begin(),np.end(),images[1].rgba.begin(),images[1].rgba.end()));
+    assert(material.macroSurfaceRay&&!surfaceRayMaterialBinding(m,material));
+    Material opaque=material;opaque.alpha=AlphaMode::Opaque;opaque.doubleSided=false;opaque.thinTransmission=0;
+    const auto binding=surfaceRayMaterialBinding(m,opaque);
+    assert(binding&&binding==material.macroSurfaceRay&&binding->side==64);
+    auto saved=m.images[0].sharedRgba;
+    m.images[0].sharedRgba=std::make_shared<const std::vector<uint8_t>>(*saved);
+    assert(!surfaceRayMaterialBinding(m,opaque)); // same bytes, different immutable generation
+    m.images[0].sharedRgba=saved;
+    assert(surfaceRayMaterialBinding(m,opaque)==binding);
+    auto changed=opaque;changed.normalScale=.5f;assert(!surfaceRayMaterialBinding(m,changed));
+    changed=opaque;changed.macro.maxDisplacementMetres*=2;assert(!surfaceRayMaterialBinding(m,changed));
+    changed=opaque;changed.macro.heightTex=changed.normalTex;assert(!surfaceRayMaterialBinding(m,changed));
+    changed=opaque;setImportedMaterialImage(changed,&Material::normalTex,changed.normalTex);
+    assert(!changed.macroSurfaceRay&&!surfaceRayMaterialBinding(m,changed));
+    assert(surfaceRayMaterialBinding(m,opaque)==binding);
     auto wrong=authored;wrong.tileMetresU=.02f;Material other;
     assert(!prepareMacroSurfaceGraph(m,other,g,wrong,&error)&&m.images.size()==2&&other.normalTex<0);
     auto mismatch=g;mismatch.member("nodes").at(2).member("properties").set("reliefBoundMetres",Json::number(.002));
@@ -354,6 +373,31 @@ static void testSurfaceRayProgram(){
     auto small=graph;small.set("size",Json::number(int64_t(8)));
     const auto other=SurfaceRayProgram::compile(tg::compile(small));
     assert(other&&other->field({.05f,.05f},{},0.f).value==p->field({.05f,.05f},{},0.f).value);
+    SurfaceRaySourceCache cache;
+    auto sourceVariant=cache.acquire(*p);
+    assert(sourceVariant&&other->specializationKey()==p->specializationKey()&&
+           cache.acquire(*other)==sourceVariant&&cache.size()==1);
+    std::string rasterG=kModelFS,rasterM=kModelMSL;
+    assert(injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant));
+    assert(rasterG.find("gl_FragDepth = macroHit.depth;")!=std::string::npos&&
+           rasterM.find("macroDepth = macroHit.depth;")!=std::string::npos&&
+           rasterG.find("if(graphRay.hit.y==2.0f)")!=std::string::npos&&
+           rasterG.find("if(macroHit.surfaceGraphHit) n=macroHit.normal;")!=std::string::npos&&
+           rasterM.find("if(macroHit.surfaceGraphHit) n=macroHit.normal;")!=std::string::npos&&
+           rasterG.find("macroHeightTexel(heightTex")!=std::string::npos);
+    const auto stableG=rasterG,stableM=rasterM;
+    assert(!injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant)&&
+           rasterG==stableG&&rasterM==stableM);
+    for(size_t i=0;i<maxSurfaceRaySourceVariants*2;++i){
+        auto changedGraph=graph;
+        changedGraph.member("nodes").at(0).member("properties").set("seed",Json::number(int64_t(100+i)));
+        auto variant=SurfaceRayProgram::compile(tg::compile(changedGraph));
+        assert(variant&&variant->specializationKey()!=p->specializationKey());
+        (void)cache.acquire(*variant);
+        assert(cache.size()<=maxSurfaceRaySourceVariants&&cache.bytes()<=maxSurfaceRaySourceBytes);
+    }
+    assert(cache.acquire(*p)==sourceVariant&&cache.size()>1);
+    cache.clear();assert(!cache.size()&&!cache.bytes()&&sourceVariant->key==p->specializationKey());
     const auto same=other->trace(query);
     assert(same.hit.x==actual.hit.x&&same.hit.y==actual.hit.y);
     // Unresolved features vanish at a real physical footprint, not at a
@@ -374,6 +418,12 @@ static void testSurfaceRayProgram(){
     auto unsupported=graph;unsupported.member("nodes").at(1).set("op",Json::string("threshold"));
     unsupported.member("nodes").at(1).set("properties",Json::object());
     assert(!SurfaceRayProgram::compile(tg::compile(unsupported),&error)&&!error.empty());
+    MaterialProfile unsupportedProfile;Json fallbackProfile;
+    assert(surfaceGraphProfile(tg::compile(unsupported),fallbackProfile,&error)&&
+           parseMaterialProfile(fallbackProfile,0,unsupportedProfile,&error));
+    Model fallbackModel;Material fallbackMaterial;
+    assert(prepareMacroSurfaceGraph(fallbackModel,fallbackMaterial,unsupported,unsupportedProfile,&error)&&
+           !fallbackMaterial.macroSurfaceRay&&fallbackModel.images.size()==2);
     // Exercise the same interval envelope across all morphological types,
     // including periodic boundaries and narrow pores.
     for(auto name:tg::macroMorphNames){

@@ -13,6 +13,7 @@
 #include "MacroCompositeShaders.h"
 #include "MacroProjectedDetail.h"
 #include "MacroTileModelShaders.h"
+#include "MacroSurfaceRayBinding.h"
 #include "MacroTileReplay.h"
 #include "ModelVirtualTextureSampling.h"
 #include "ModelSamplingPolicy.h"
@@ -2282,6 +2283,10 @@ bool Renderer3D::canBindMacroTileModel(const macro::SelectedOpaqueCommand& comma
        (command.kind==macro::SelectedOpaqueKind::GpuIcb&&!command.icbSourceReplay)||command.instancePalette||
        command.sourceSlot>=modelItems_.size())return false;
     const auto& it=modelItems_[command.sourceSlot];
+    // Never reselect a newer graph for a recorded candidate. Keep the
+    // original baked mode; reject stale candidate provenance.
+    if(command.surfaceRay&&(!dev_||!it.model||!it.mat||
+       command.surfaceRay!=macro::residentSurfaceRayBinding(*dev_,*it.model,*it.mat)))return false;
     // Initial production binder is deliberately limited to exact built-in
     // rigid model PBR state. A missing ordinary blocker rejects the tile.
     return it.model&&it.mat&&it.prim&&it.rigid&&it.joints<0&&!it.baked&&it.morph<0&&
@@ -2973,6 +2978,12 @@ void Renderer3D::recordMacroSelectedModel(uint32_t sourceSlot,int phase,
     }
     command.sourceSlot=sourceSlot;
     command.owner=macro::selectedOpaqueOwner(false,sourceSlot);
+    const auto& item=modelItems_[sourceSlot];
+    // Retain a graph only for the actual selected baked-height CPU command;
+    // graph lookup cannot change its pipeline, draw arguments or macroMode.
+    if(dev_&&command.macroMode==3&&!command.gpuSelected()&&!command.instancePalette&&
+       item.model&&item.mat&&item.rigid)
+        command.surfaceRay=macro::residentSurfaceRayBinding(*dev_,*item.model,*item.mat);
     macroSelectedCommands_.append(command);
 }
 

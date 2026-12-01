@@ -2,7 +2,8 @@
 // Lower a pure scalar closure of the existing Texture Graph into an
 // immutable, bounded point-query program. No texture, mesh or new graph
 // asset format. Unsupported operations keep the existing baked path.
-#include "MacroSurfaceGraph.h"
+#include "MacroSurfaceGraphMetric.h"
+#include <bit>
 #include <array>
 #include <optional>
 #include <span>
@@ -101,6 +102,27 @@ public:
     uint8_t output()const noexcept{return output_;}
     int periodU()const noexcept{return periodU_;}int periodV()const noexcept{return periodV_;}
     float minFeature()const noexcept{return minFeature_;}
+    // Exact specialization identity. No hash collision, node name, JSON
+    // spelling, graph pointer, authored bake resolution or object padding.
+    std::string specializationKey()const{
+        std::string key;key.reserve(64+64*code_.size());
+        const auto word=[&](uint32_t x){for(unsigned i=0;i<4;++i)key.push_back(char((x>>(8*i))&255u));};
+        const auto f=[&](float x){word(std::bit_cast<uint32_t>(x));};
+        word(1); // source specialization ABI revision
+        f(metric_.tileU);f(metric_.tileV);f(metric_.bound);
+        word(uint32_t(periodU_));word(uint32_t(periodV_));f(minFeature_);
+        word(output_);word(uint32_t(code_.size()));
+        for(const auto& n:code_){
+            word(uint32_t(n.op));for(auto i:n.inputs)word(i);f(n.a);f(n.b);
+            if(n.op==SurfaceRayOp::Morph){
+                const auto& m=n.morph;
+                word(uint32_t(m.kind));word(uint32_t(m.periodU));word(uint32_t(m.periodV));
+                f(m.tileU);f(m.tileV);f(m.width);f(m.jitter);f(m.density);
+                word(m.seed);word(m.alongU?1u:0u);
+            }
+        }
+        return key;
+    }
     // Conservative variation of the periodic field in a centered UV box.
     // The sqrt ellipsoid edge is Holder-continuous, NOT Lipschitz.
     // Smooth distance-difference cells and periodic ridge/gate branches have
