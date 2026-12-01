@@ -163,8 +163,7 @@ inline TerrainMacroReliefLease uploadTerrainMacroRelief(gfx::Device& d,
         gfx::TextureHandle texture,const TerrainMacroReliefUpload& plan) {
     const auto& l=plan.layout;
     if(!d.gpuHealthy()||!d.gpuSubmissionFence()||!d.canUpdateSharedBuffers()||
-       !terrainMacroReliefTextureMatches(l,texture,d.textureResources())||
-       !validTerrainMacroReliefUpload(plan))return {};
+       !terrainMacroReliefTextureMatches(l,texture,d.textureResources()))return {};
     std::array<std::array<float,2>,32> slope{};
     if(!terrainMacroReliefSlopeBounds(plan,slope))return {};
     const size_t layerBytes=size_t(l.width)*l.height*4;
