@@ -276,11 +276,11 @@ public:
             std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
             size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
             std::span<const GiGpuClusterCasterBatch> clusters={},
-            std::span<const GiGpuDeformedCasterBatch> deformed={}) {
+            std::span<const GiGpuDeformedCasterBatch> deformed={},const LumaGpuAlphaFixedTail* alpha=nullptr) {
         if(!canPublishFreshCheckedGeometry(revision,sceneToken))return false;
         auto next=checkedGeometry_;
         if(!next.checkedPublished({sceneToken,revision})||
-           !producer_.setGpuCasterGeometry(prefix,ranges,revision,sceneToken,maxTriangles,clusters,deformed))return false;
+           !producer_.setGpuCasterGeometry(prefix,ranges,revision,sceneToken,maxTriangles,clusters,deformed,alpha))return false;
         geometryPublished_=true;checkedGeometry_=next;return true;
     }
 

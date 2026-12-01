@@ -32,6 +32,12 @@ public:
     LumaMixedCasterRoster(const LumaMixedCasterRoster&)=delete;
     LumaMixedCasterRoster& operator=(const LumaMixedCasterRoster&)=delete;
     bool failed()const noexcept{return failed_;}
+    bool alphaVisibilityEnabled()const noexcept{return alphaEnabled_;}
+    bool enableAlphaVisibility(){
+        if(sealed_||capturing_||alphaEnabled_||!current(stamp_.scene,stamp_.revision)||
+           stats_.modelDraws||stats_.triangles||!owners_.empty()||maskedCpuSource_)return rejectOwner();
+        alphaEnabled_=true;alphaSource_.device=dev_;return true;
+    }
     bool sealed()const noexcept{return sealed_&&!failed_;}
     const gfx::Device& device()const noexcept{return *dev_;}
     size_t limit()const noexcept{return limit_;}
@@ -80,6 +86,8 @@ public:
                     std::all_of(packedWindReceipts_.begin(),packedWindReceipts_.end(),[&](const auto& source){return source.current(*dev_);})))&&
                    (nearestCutoutReceipts_.empty()||(canopyProofRenderer_&&
                     std::all_of(nearestCutoutReceipts_.begin(),nearestCutoutReceipts_.end(),[&](const auto& source){return source.current(*dev_);})))&&
+                   (!alphaEnabled_||(hostCurrent_&&alphaCoverage_.size()==cpu_.size()&&
+                    std::all_of(alphaSource_.receipts.begin(),alphaSource_.receipts.end(),[&](const auto& source){return source.current(*dev_);})))&&
                    (!hostCurrent_||hostCurrent_());}
         catch(...){return false;}
     }
@@ -146,7 +154,10 @@ public:
         return o.x==origin_.x&&o.y==origin_.y&&o.z==origin_.z;
     }
     GeometryClipmapLumaSceneCasters cpu()const noexcept{
-        return {cpu_,origin_,sealed()&&current(stamp_.scene,stamp_.revision)};
+        // A legacy caller cannot see alpha-blind triangles, even if it
+        // neglects the completeness bit.
+        if(alphaEnabled_)return {{},origin_,false};
+        return publicationCpu();
     }
     std::span<const GiGpuVertexCasterRange> overrides()const noexcept{return overrides_;}
     std::span<const GiGpuClusterCasterBatch> clusters()const noexcept{return clusters_;}
@@ -187,7 +198,8 @@ public:
                 seen[size_t(n)]=1;
             }
             const bool custom=d.vertexOverride.valid()||d.vertexOverrideCount;
-            if(d.hostSelectedRigidLod||d.useVertexParameters){
+            if(alphaEnabled_&&d.tint.w!=1.f)return refuse();
+            if(d.hostSelectedRigidLod||d.useVertexParameters||alphaEnabled_){
                 const size_t materials=d.materials?d.materials->size():m->materials.size();
                 if(materials>65536||!inspection_.add(materials))return refuse();
                 if(d.hostSelectedRigidLod&&(!m->skins.empty()||custom))return refuse();
@@ -233,7 +245,20 @@ public:
                 const bool canopyAvailable=captureRenderer_&&captureRenderer_->checkedTextureFreeVertexMotionAvailable();
                 const auto* packedDevice=canopyAvailable&&captureRenderer_->checkedPackedWindRigAvailable()?dev_:nullptr;
                 const auto* cutoutDevice=canopyAvailable?dev_:nullptr;
-                if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining,true,canopyAvailable,packedDevice,&packedWindReceipts_,cutoutDevice,&nearestCutoutReceipts_,&inspection_))
+                detail::CheckedAlphaDrawSidecars alphaNext;
+                if(alphaEnabled_){
+                    if(!inspection_.add(alphaSource_.receipts.size())||!inspection_.add(alphaSource_.images.size()))return refuse();
+                    alphaNext=alphaSource_;
+                    if(!detail::appendLumaModelDrawCastersImpl(d,modelLodEnabled_,visibilityMask_,next,remaining,
+                       true,canopyAvailable,packedDevice,&packedWindReceipts_,nullptr,nullptr,&inspection_,&alphaNext)||
+                       alphaNext.coverage.size()!=next.size()||alphaNext.bytes>LumaGpuAlphaPacket::kMaxAlphaBytes)return refuse();
+                    // The actual renderer path must certify its supported
+                    // sampler/fragment policy, as with the nearest route.
+                    if(captureRenderer_&&!canopyAvailable&&std::any_of(alphaNext.coverage.begin(),alphaNext.coverage.end(),
+                       [](const auto& c){return c.image!=GiCpuAlphaTriangle::Opaque;}))return refuse();
+                    alphaCoverage_.insert(alphaCoverage_.end(),alphaNext.coverage.begin(),alphaNext.coverage.end());
+                    alphaNext.coverage.clear();alphaSource_=std::move(alphaNext);
+                }else if(!appendLumaModelDrawCasters(d,modelLodEnabled_,visibilityMask_,next,remaining,true,canopyAvailable,packedDevice,&packedWindReceipts_,cutoutDevice,&nearestCutoutReceipts_,&inspection_))
                     return refuse();
                 if(canopyAvailable){
                     if(canopyProofRenderer_&&canopyProofRenderer_!=captureRenderer_)return refuse();
@@ -284,6 +309,7 @@ public:
         try{
             for(const auto& c:source.triangles)if(!giGpuCasterTriangleFinite(c.triangle))return refuse();
             cpu_.insert(cpu_.end(),source.triangles.begin(),source.triangles.end());
+            if(alphaEnabled_)alphaCoverage_.resize(cpu_.size()); // strict opaque/already clipped owner
             stats_.triangles+=source.triangles.size();stats_.externalCpuTriangles+=source.triangles.size();
             return true;
         }catch(const std::exception&){return refuse();}
@@ -361,13 +387,17 @@ public:
         }catch(const std::exception&){return refuse();}
     }
 private:
+    friend struct GeometryClipmapLumaPublicationRequest;
+    GeometryClipmapLumaSceneCasters publicationCpu()const noexcept{
+        return {cpu_,origin_,sealed()&&current(stamp_.scene,stamp_.revision)};
+    }
     bool refuse()noexcept{failed_=true;return false;}
     const gfx::Device* dev_;
     GeometryClipmapRenderOriginCm origin_{};
     GiGpuCasterFrameStamp stamp_{};
     uint32_t visibilityMask_=0;bool modelLodEnabled_=false;
     size_t limit_=0;RtDeform* deform_=nullptr;
-    bool failed_=false,sealed_=false,capturing_=false;
+    bool failed_=false,sealed_=false,capturing_=false,alphaEnabled_=false;
     LumaMixedCasterRosterStats stats_{};
     LumaCasterInspectionBudget inspection_{};
     std::vector<const void*> owners_; // borrowed identity only, never dereferenced
@@ -378,6 +408,8 @@ private:
     const Renderer3D* canopyProofRenderer_=nullptr; // borrowed through checked publication
     std::vector<CheckedNearestCutout> nearestCutoutReceipts_; // actual retained alpha image generations
     std::vector<CheckedPackedWindRig> packedWindReceipts_; // bounded unique uploaded table/atlas generations
+    detail::CheckedAlphaDrawSidecars alphaSource_;
+    std::vector<GiCpuAlphaTriangle> alphaCoverage_;
     std::vector<GeometryClipmapLumaSceneCaster> cpu_;
     std::vector<GiGpuVertexCasterRange> overrides_;
     std::vector<GiGpuClusterCasterBatch> clusters_;

@@ -155,13 +155,13 @@ public:
             if(denoise_.valid())dev_->destroyCompute(denoise_);
             if(pbr_.valid())dev_->destroyCompute(pbr_);
             if(pbrDenoise_.valid())dev_->destroyCompute(pbrDenoise_);
-            for(auto h:{casterExpand_,casterRefit_,pbrCaster_,pbrAlpha_,clusterCasterScan_,clusterCasterExpand_})
+            for(auto h:{casterExpand_,casterRefit_,pbrCaster_,pbrAlpha_,pbrAlphaCaster_,clusterCasterScan_,clusterCasterExpand_})
                 if(h.valid())dev_->destroyCompute(h);
         }
         dev_=nullptr;vulkan_=false;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
         lightBuffer_={};clusterBuffer_={};indexBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
-        casterExpand_={};casterRefit_={};pbrCaster_={};pbrAlpha_={};gpuCasterStamp_={};alphaStamp_={};
+        casterExpand_={};casterRefit_={};pbrCaster_={};pbrAlpha_={};pbrAlphaCaster_={};gpuCasterStamp_={};alphaStamp_={};
         clusterCasterScan_={};clusterCasterExpand_={};
         raw_={};for(auto& t:filtered_)t={};for(auto& t:normalDepth_)t={};
         sourcePacket_={};settings_={};worstCandidates_=worstShadowCasters_=0;
@@ -216,8 +216,9 @@ public:
     bool gpuCasterGeometryActive()const noexcept{return gpuCasterStamp_.valid();}
     bool alphaGeometryActive()const noexcept{return alphaStamp_.valid();}
     bool geometryCurrentForScene(uint64_t sceneToken)const {
-        if(alphaGeometryActive())return dev_&&pagedGeometryActive_&&!pagedGeometry_.gpuRefitActive()&&
-            alphaStamp_.matches(dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,geometryRevision_);
+        if(alphaGeometryActive()&&(!dev_||!pagedGeometryActive_||
+           pagedGeometry_.gpuRefitActive()!=gpuCasterGeometryActive()||
+           !alphaStamp_.matches(dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,geometryRevision_)))return false;
         return !gpuCasterGeometryActive()||(dev_&&pagedGeometryActive_&&pagedGeometry_.gpuRefitActive()&&
             pagedGeometry_.status().valid()&&gpuCasterStamp_.matches(dev_->frameSerial(),
                 dev_->gpuSubmissionFence(),sceneToken,geometryRevision_));
@@ -333,7 +334,7 @@ public:
             std::span<const GiGpuVertexCasterRange> ranges,uint64_t revision,uint64_t sceneToken,
             size_t maxTriangles=GiGpuBvh::kMaxPagedTriangles,
             std::span<const GiGpuClusterCasterBatch> clusters={},
-            std::span<const GiGpuDeformedCasterBatch> deformed={}) {
+            std::span<const GiGpuDeformedCasterBatch> deformed={},const LumaGpuAlphaFixedTail* alpha=nullptr) {
         if(!gpuCasterSourcesSupported(!ranges.empty(),!deformed.empty())||busy()||!dev_->gpuHealthy()||
            !dev_->canUpdateSharedBuffers()||!revision||!sceneToken||
            (geometryReady_&&revision<=geometryRevision_)||
@@ -342,10 +343,12 @@ public:
         if(!stamp.valid())return false;
         size_t count=0;
         if(!giGpuCasterTriangleCount(prefix.size(),ranges,clusters,maxTriangles,count,deformed))return false;
+        if(alpha&&(alpha->prefixCount()!=prefix.size()||alpha->triangleCount()!=count||alpha->nodes().empty()))return false;
         if(!giGpuMixedCasterSourcesCurrent(*dev_,prefix,ranges,clusters,deformed,sceneToken,revision))return false;
         GiGpuCasterRefitTopology topology;
         if(!makeGiGpuCasterRefitTopology(count,topology)||!ensureGpuCasterPipelines()||
-           (!clusters.empty()&&!ensureClusterCasterPipelines()))return false;
+           (!clusters.empty()&&!ensureClusterCasterPipelines())||
+           (alpha&&!ensureAlphaCasterPipeline()))return false;
         GiGpuCasterStatusTail tail{topology.nodes.size(),0};
         if(vulkan_&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
                                          offsetof(GiGpuBvhNode,meta),tail))return false;
@@ -354,12 +357,12 @@ public:
                     GiGpuCasterCandidateReceipt receipt;
                     return encodeGiGpuMixedCasterCandidate(*dev_,
                         {casterExpand_,casterRefit_,clusterCasterScan_,clusterCasterExpand_},
-                        prefix,ranges,clusters,sceneToken,revision,{tri,nodes,status},receipt,maxTriangles,deformed)&&
+                        prefix,ranges,clusters,sceneToken,revision,{tri,nodes,status},receipt,maxTriangles,deformed,alpha)&&
                         receipt.encoded&&receipt.triangles==count&&receipt.nodes==topology.nodes.size()&&
                         stamp.matches(receipt.frameSerial,receipt.fence,receipt.sceneToken,receipt.geometryRevision)&&
                         receipt.buffers.triangles==tri&&receipt.buffers.nodes==nodes&&receipt.buffers.status==status;
-                }))return false;
-        gpuCasterStamp_=stamp;alphaStamp_={};pagedGeometryActive_=true;geometryReady_=true;
+                },alpha?alpha->nodes().size():0))return false;
+        gpuCasterStamp_=stamp;alphaStamp_=alpha?stamp:GiGpuCasterFrameStamp{};pagedGeometryActive_=true;geometryReady_=true;
         geometryRevision_=revision;nodeCount_=uint32_t(topology.nodes.size());
         invalidateHistory();return true;
     }
@@ -438,7 +441,7 @@ public:
         const bool gpuCaster=gpuCasterGeometryActive(),alpha=alphaGeometryActive();
         if(!geometryCurrentForScene(checkedSceneToken)||
            (gpuCaster&&(!surface.complete()||!pbrCaster_.valid()))||
-           (alpha&&(!surface.complete()||!pbrAlpha_.valid())))return result;
+           (alpha&&(!surface.complete()||!(gpuCaster?pbrAlphaCaster_:pbrAlpha_).valid())))return result;
         if(surface.any() && !surface.complete())return result;
         if(!ready()||busy()||!dev_->gpuHealthy()||!sourcesReady_||!geometryReady_||
            (pagedGeometryActive_&&(!pagedGeometry_.ready()||!dev_->gpuSubmissionFence()))||
@@ -469,7 +472,7 @@ public:
         // GGX output, nor vice versa. Never reproject across mode switches.
         if(gpuCaster||alpha||(historyValid_ && confirmedShaded_!=shaded))historyValid_=false;
         if((gpuCaster||alpha)&&!shaded)return result; // never substitute alpha-blind diffuse
-        if(!dev_->beginCompute(alpha?pbrAlpha_:gpuCaster?pbrCaster_:shaded?pbr_:direct_))return result;
+        if(!dev_->beginCompute(alpha?(gpuCaster?pbrAlphaCaster_:pbrAlpha_):gpuCaster?pbrCaster_:shaded?pbr_:direct_))return result;
         const auto triangles=pagedGeometryActive_?pagedGeometry_.triangles():triangleBuffer_;
         const auto nodes=pagedGeometryActive_?pagedGeometry_.nodes():nodeBuffer_;
         if(pagedGeometryActive_)pagedGeometry_.markRead(*dev_);
@@ -646,6 +649,13 @@ public:
     }
 
 private:
+    bool ensureAlphaCasterPipeline(){
+        if(pbrAlphaCaster_.valid())return true;
+        if(!gpuCasterGeometrySupported())return false;
+        pbrAlphaCaster_=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS,
+            luma_vk::kDirectPbrAlphaStatus,"Luma UV-aware status-gated direct GGX"});
+        return pbrAlphaCaster_.valid();
+    }
     bool ensureGpuCasterPipelines(){
         if(casterExpand_.valid()&&casterRefit_.valid()&&pbrCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
@@ -751,7 +761,7 @@ private:
     gfx::Device* dev_=nullptr;
     bool vulkan_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
-    gfx::ComputeHandle casterExpand_{},casterRefit_{},pbrCaster_{},pbrAlpha_{};
+    gfx::ComputeHandle casterExpand_{},casterRefit_{},pbrCaster_{},pbrAlpha_{},pbrAlphaCaster_{};
     gfx::ComputeHandle clusterCasterScan_{},clusterCasterExpand_{};
     GiGpuCasterFrameStamp gpuCasterStamp_{},alphaStamp_{};
     gfx::TextureHandle raw_{},filtered_[2]{},normalDepth_[2]{};

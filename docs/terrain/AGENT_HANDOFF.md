@@ -4466,3 +4466,8 @@ See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d3.md` (parent `9
 ## Geometry Clipmap integration branch — stage 6c7k8d4
 
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d4.md` (parent `4f2f454201c32b686cddb3d3bdd17f0cfb721e2d`). Explicit native alpha candidate authored on both backends; mixed GPU refit/terrain mask and native build/CTest/catalog/GPU parity NOT RUN.
+
+
+## Geometry Clipmap integration branch — stage 6c7k8d5
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d5.md` (parent `3f806a928d915df7c01239c823885fde68ebe949`). Explicit mixed alpha/status path authored. Native build/CTest/catalog/GPU acceptance NOT RUN.

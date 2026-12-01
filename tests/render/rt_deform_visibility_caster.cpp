@@ -442,8 +442,20 @@ static void testAutomaticMixedRoster(bool vulkan){
     LumaWeaveScreenMetal producer;AIVERSE_TEST_CHECK(producer.initialize(dev));
     std::vector<GiGpuBvhTri> prefix;for(const auto& c:roster.cpu().triangles)prefix.push_back(c.triangle);
     dev.beginFrame(1,1);
-    AIVERSE_TEST_CHECK(producer.setGpuCasterGeometry(prefix,roster.overrides(),7,42,8,roster.clusters(),roster.deformed()));
-    AIVERSE_TEST_CHECK(producer.geometryCurrentForScene(42)&&producer.geometryRevision()==7);
+    // The same CPU prefix plus opaque GPU-only override/pose suffix. The
+    // fixed tail must NOT undergo the sorted CPU builder permutation.
+    std::vector<GiCpuAlphaTriangle> fixedCoverage(prefix.size());
+    fixedCoverage[0].image=0;fixedCoverage[0].uv={float2{0,0},float2{1,0},float2{0,1}};
+    GiCpuAlphaImage fixedImage;fixedImage.filter=GiCpuAlphaFilter::Nearest;fixedImage.levels={{1,1,{0}}};
+    std::vector<std::shared_ptr<const GiCpuAlphaImage>> images{std::make_shared<const GiCpuAlphaImage>(fixedImage)};
+    auto tail=LumaGpuAlphaPacket::buildFixed(fixedCoverage,images,roster.stats().triangles);
+    AIVERSE_TEST_CHECK(tail&&tail->prefixCount()==prefix.size()&&tail->triangleCount()==4);
+    AIVERSE_TEST_CHECK(tail->nodes()[1].meta[0]==0&&tail->nodes()[1+3*prefix.size()].meta[0]==0xffffffffu);
+    auto wrongTail=LumaGpuAlphaPacket::buildFixed(fixedCoverage,images,5);
+    AIVERSE_TEST_CHECK(wrongTail&&!producer.setGpuCasterGeometry(prefix,roster.overrides(),7,42,8,roster.clusters(),roster.deformed(),&*wrongTail));
+    AIVERSE_TEST_CHECK(producer.setGpuCasterGeometry(prefix,roster.overrides(),7,42,8,roster.clusters(),roster.deformed(),&*tail));
+    AIVERSE_TEST_CHECK(producer.geometryCurrentForScene(42)&&producer.geometryRevision()==7&&
+                       producer.gpuCasterGeometryActive()&&producer.alphaGeometryActive());
     dev.endFrame();++dev.serial;
     AIVERSE_TEST_CHECK(!roster.current(42,7)&&!roster.cpu().complete&&!request.mixedRosterCurrent(7));
     AIVERSE_TEST_CHECK(post.shutdown()&&producer.shutdown()&&owner.visibilityReleaseReady(dev));owner.releaseAll(dev);
@@ -535,6 +547,15 @@ static void testRetainedFilteredAlphaDraw(){
     AIVERSE_TEST_CHECK(snapshot&&snapshot->triangleCount()==2);
     AIVERSE_TEST_CHECK(snapshot->trace({.25f,.1f,0},{0,0,1},10,0)->distance==10.f);
     AIVERSE_TEST_CHECK(std::abs(snapshot->trace({.75f,.1f,0},{0,0,1},10,0)->distance-1.f)<.0001f);
+    // The actual mixed roster keeps sidecars private and demands the host
+    // proof. The public legacy CPU span may never expose the mask as opaque.
+    LumaMixedCasterRoster alphaRoster(dev,{},42,17,1,false,4);
+    AIVERSE_TEST_CHECK(alphaRoster.enableAlphaVisibility()&&alphaRoster.setHostCurrent([]{return true;}));
+    AIVERSE_TEST_CHECK(alphaRoster.appendDraw(d)&&alphaRoster.appendDraw(far)&&alphaRoster.seal(true));
+    AIVERSE_TEST_CHECK(alphaRoster.stats().triangles==2&&alphaRoster.alphaVisibilityEnabled()&&
+                       !alphaRoster.cpu().complete&&alphaRoster.cpu().triangles.empty());
+    LumaMixedCasterRoster noProof(dev,{},42,18,1,false,4);
+    AIVERSE_TEST_CHECK(noProof.enableAlphaVisibility()&&noProof.appendDraw(d)&&!noProof.seal(true));
     // Actual submitted override transform and base/cutoff, not bind material.
     auto materials=mask.materials;materials[0].uvOffset={.5f,0};
     ModelDraw shifted=d;shifted.materials=&materials;
@@ -544,6 +565,7 @@ static void testRetainedFilteredAlphaDraw(){
     AIVERSE_TEST_CHECK(shiftedSnapshot&&shiftedSnapshot->trace({.25f,.1f,0},{0,0,1},10,0)->distance==1.f);
     LumaCpuAlphaDrawCapture stale(dev,false,1,1);
     AIVERSE_TEST_CHECK(stale.appendDraw(d));mask.markMaterialChanged();
+    AIVERSE_TEST_CHECK(!alphaRoster.hostOwnersCurrent()&&!alphaRoster.seal(true));
     AIVERSE_TEST_CHECK(!stale.seal([]{return true;}));
     LumaCpuAlphaDrawCapture budget(dev,false,1,1);
     AIVERSE_TEST_CHECK(budget.appendDraw(d)&&!budget.appendDraw(far)&&budget.triangleCount()==1&&!budget.seal([]{return true;}));

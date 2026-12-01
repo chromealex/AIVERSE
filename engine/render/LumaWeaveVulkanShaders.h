@@ -121,8 +121,15 @@ bool hitsBox(vec3 o,vec3 d,float radius,Node node) {
     return true;
 }
 #if defined(LUMAWEAVE_ALPHA_VISIBILITY)
+uint alphaHeaderNode(){
+#if defined(LUMAWEAVE_GPU_CASTER_STATUS)
+    return p.control.x+1u;
+#else
+    return p.control.x;
+#endif
+}
 uint alphaWord(uint index) {
-    return nodes[p.control.x+1u+index/4u].meta[index%4u];
+    return nodes[alphaHeaderNode()+1u+index/4u].meta[index%4u];
 }
 float alphaFloat(uint index) {
     return uintBitsToFloat(alphaWord(index));
@@ -168,7 +175,7 @@ float alphaMip(vec3 e1,vec3 e2,vec3 direction,vec2 du,vec2 dv,vec2 dim,
 }
 bool alphaAccept(uint triangle,float u,float v,float hit,float limit,vec2 cone,
                       vec3 e1,vec3 e2,vec3 direction) {
-    uvec4 header=nodes[p.control.x].meta;
+    uvec4 header=nodes[alphaHeaderNode()].meta;
     if(triangle>=header.y)return false;
     uint at=triangle*12u;
     uint image=alphaWord(at);
@@ -312,8 +319,8 @@ void main() {
     }
 #endif
 #if defined(LUMAWEAVE_ALPHA_VISIBILITY)
-    if(p.control.x==0u||p.control.x>=uint(nodes.length())||
-       nodes[p.control.x].meta.x!=0x414c5048u){
+    if(p.control.x==0u||alphaHeaderNode()>=uint(nodes.length())||
+       nodes[alphaHeaderNode()].meta.x!=0x414c5048u){
         imageStore(outputImage,pixel,vec4(0));return;
     }
 #endif
@@ -437,6 +444,9 @@ inline constexpr const char* kDirectPbrStatus = "#define LUMAWEAVE_PBR 1\n#defin
     AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrAlpha = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n"
+    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+
+inline constexpr const char* kDirectPbrAlphaStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
     AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 // Spatial edge-aware 3x3 + temporal reprojected history (Metal LumaWeaveDenoise).

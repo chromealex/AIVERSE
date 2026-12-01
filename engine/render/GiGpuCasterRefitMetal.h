@@ -8,6 +8,7 @@
 #include "GiGpuCasterRefitTopology.h"
 #include "GiGpuCasterStatus.h"
 #include "GiGpuCasterStatusTail.h"
+#include "LumaGpuAlphaPacket.h"
 #include "GiGpuCasterVulkanShaders.h"
 #include "GiGpuClusterCasterBatch.h"
 #include "GiGpuDeformedCasterBatch.h"
@@ -263,7 +264,7 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
         std::span<const GiGpuClusterCasterBatch> clusters,uint64_t sceneToken,uint64_t revision,
         GiGpuCasterCandidateBuffers buffers,GiGpuCasterCandidateReceipt& receipt,
         size_t limit=GiGpuBvh::kMaxPagedTriangles,
-        std::span<const GiGpuDeformedCasterBatch> deformed={}){
+        std::span<const GiGpuDeformedCasterBatch> deformed={},const LumaGpuAlphaFixedTail* alpha=nullptr){
     receipt={};
     const auto fence=dev.gpuSubmissionFence(),frame=dev.frameSerial();
     const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
@@ -303,14 +304,19 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
     GiGpuCasterStatusTail tail{topology.nodes.size(),0};
     if(vulkan&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
                                     offsetof(GiGpuBvhNode,meta),tail))return false;
+    const size_t extra=alpha?alpha->nodes().size():0;
+    if(alpha&&(alpha->prefixCount()!=prefix.size()||alpha->triangleCount()!=total||!extra||
+       extra>LumaGpuAlphaPacket::kMaxPhysicalNodes-tail.physicalNodes))return false;
     if(!giGpuCasterBufferFits(dev,buffers.triangles,total*sizeof(GiGpuBvhTri))||
-       !giGpuCasterBufferFits(dev,buffers.nodes,tail.physicalNodes*sizeof(GiGpuBvhNode))||
+       !giGpuCasterBufferFits(dev,buffers.nodes,(tail.physicalNodes+extra)*sizeof(GiGpuBvhNode))||
        !giGpuCasterBufferFits(dev,buffers.status,sizeof(uint32_t)))return false;
     const uint32_t zero=0;
     if(!dev.updateStorageBufferChecked(buffers.status,&zero,sizeof(zero))||
        (!prefix.empty()&&!dev.updateStorageBufferChecked(buffers.triangles,prefix.data(),prefix.size_bytes()))||
        !dev.updateStorageBufferChecked(buffers.nodes,topology.nodes.data(),
-                                       topology.nodes.size()*sizeof(GiGpuBvhNode)))return false;
+                                       topology.nodes.size()*sizeof(GiGpuBvhNode))||
+       (alpha&&!dev.updateStorageBufferChecked(buffers.nodes,alpha->nodes().data(),
+              alpha->nodes().size_bytes(),tail.physicalNodes*sizeof(GiGpuBvhNode))))return false;
     uint32_t offset=uint32_t(prefix.size());
     for(const auto& r:ranges){
         GiGpuCasterExpandUniforms u;u.world=r.world;

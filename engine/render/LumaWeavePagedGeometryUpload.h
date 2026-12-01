@@ -119,21 +119,21 @@ public:
     // Success is an encoded candidate, NOT a completed/validated GPU packet.
     // Consumers must bind status and admit only the exact current frame.
     template<class Encode>
-    bool publishGpuRefit(gfx::Device& dev,size_t triangles,size_t nodes,Encode&& encode){
+    bool publishGpuRefit(gfx::Device& dev,size_t triangles,size_t nodes,Encode&& encode,size_t extraNodes=0){
         const auto fence=dev.gpuSubmissionFence();
         if((device_&&device_!=&dev)||(dev.info().backend!=gfx::Backend::Metal&&
            !(dev.info().backend==gfx::Backend::Vulkan&&dev.supportsBufferPushConstantCompute(6)&&
              dev.supportsStorageBufferCopy()))||
            !fence||!dev.frameSerial()||!dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
            !triangles||triangles>GiGpuBvh::kMaxPagedTriangles||
-           !nodes||nodes>2*triangles+4096)return false;
+           !nodes||nodes>2*triangles+4096||extraNodes>LumaGpuAlphaPacket::kMaxPhysicalNodes-nodes)return false;
         const int next=active_==0?1:0;
         auto& dst=slots_[size_t(next)];
         if(dst.unfenced||(dst.lastFence&&dev.gpuCompletedFence()<dst.lastFence))return false;
         size_t tc=0,nc=0;
         try{
             tc=giGpuGrowCapacity(dst.triCapacity,triangles,GiGpuBvh::kMaxPagedTriangles);
-            nc=giGpuGrowCapacity(dst.nodeCapacity,nodes,LumaGpuAlphaPacket::kMaxPhysicalNodes);
+            nc=giGpuGrowCapacity(dst.nodeCapacity,nodes+extraNodes,LumaGpuAlphaPacket::kMaxPhysicalNodes);
         }catch(const std::exception&){return false;}
         const bool growTri=!dst.tri.valid()||tc>dst.triCapacity;
         const bool growNode=!dst.node.valid()||nc>dst.nodeCapacity;

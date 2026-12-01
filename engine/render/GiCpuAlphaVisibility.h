@@ -5,6 +5,7 @@
 #include "engine/render/GiGpuBvh.h"
 #include "engine/render/GiCpuAlphaImage.h"
 #include <memory>
+#include <span>
 #include <optional>
 #include <utility>
 
@@ -43,38 +44,14 @@ public:
             std::vector<std::shared_ptr<const GiCpuAlphaImage>> images) {
         if(triangles.size()>GiGpuBvh::kMaxPagedTriangles||
            coverage.size()!=triangles.size()||images.size()>kMaxImages)return {};
-        size_t bytes=0;
-        for(const auto& ptr:images){
-            if(!ptr)return {};
-            const auto& image=*ptr;
-            if(image.filter!=GiCpuAlphaFilter::Nearest&&image.filter!=GiCpuAlphaFilter::Linear&&
-               image.filter!=GiCpuAlphaFilter::Trilinear)return {};
-            if(image.levels.empty()||image.levels.size()>13||
-               (image.filter!=GiCpuAlphaFilter::Trilinear&&image.levels.size()!=1))return {};
-            uint32_t w=image.levels[0].width,h=image.levels[0].height;
-            if(!w||!h||w>kMaxDimension||h>kMaxDimension)return {};
-            for(size_t i=0;i<image.levels.size();++i){
-                const auto& level=image.levels[i];
-                if(level.width!=w||level.height!=h||level.alpha.size()!=size_t(w)*h||
-                   level.alpha.size()>kMaxAlphaBytes-bytes)return {};
-                bytes+=level.alpha.size();
-                if(i+1<image.levels.size()&&w==1&&h==1)return {};
-                w=std::max(1u,w/2);h=std::max(1u,h/2);
-            }
-        }
+        const auto bytes=validateCoverage(coverage,images);
+        if(!bytes)return {};
         for(size_t i=0;i<triangles.size();++i){
             const auto& t=triangles[i];
             for(const auto& p:{t.a,t.b,t.c})
                 if(!finite3({p.x,p.y,p.z})||std::abs(p.x)>50000000.f||
                    std::abs(p.y)>50000000.f||std::abs(p.z)>50000000.f)return {};
             if(!finite3({t.albedo.x,t.albedo.y,t.albedo.z}))return {};
-            const auto& c=coverage[i];
-            if(c.image==GiCpuAlphaTriangle::Opaque)continue;
-            if(c.image>=images.size()||!unit(c.baseAlpha)||!unit(c.cutoff))return {};
-            for(size_t k=0;k<3;++k)
-                if(!std::isfinite(c.uv[k].x)||!std::isfinite(c.uv[k].y)||
-                   std::abs(c.uv[k].x)>10000.f||std::abs(c.uv[k].y)>10000.f||
-                   !unit(c.vertexAlpha[k]))return {};
         }
         GiCpuAlphaVisibility result;
         std::vector<uint32_t> order;
@@ -82,7 +59,7 @@ public:
         result.coverage_.reserve(order.size());
         for(uint32_t index:order)result.coverage_.push_back(coverage[index]);
         result.images_=std::move(images);
-        result.alphaBytes_=bytes;
+        result.alphaBytes_=*bytes;
         return result;
     }
     size_t triangleCount()const noexcept{return coverage_.size();}
@@ -109,6 +86,38 @@ public:
     }
 private:
     friend class LumaGpuAlphaPacket;
+    static std::optional<size_t> validateCoverage(std::span<const GiCpuAlphaTriangle> coverage,
+            std::span<const std::shared_ptr<const GiCpuAlphaImage>> images){
+        if(coverage.size()>GiGpuBvh::kMaxPagedTriangles||images.size()>kMaxImages)return {};
+        size_t bytes=0;
+        for(const auto& ptr:images){
+            if(!ptr)return {};
+            const auto& image=*ptr;
+            if(image.filter!=GiCpuAlphaFilter::Nearest&&image.filter!=GiCpuAlphaFilter::Linear&&
+               image.filter!=GiCpuAlphaFilter::Trilinear)return {};
+            if(image.levels.empty()||image.levels.size()>13||
+               (image.filter!=GiCpuAlphaFilter::Trilinear&&image.levels.size()!=1))return {};
+            uint32_t w=image.levels[0].width,h=image.levels[0].height;
+            if(!w||!h||w>kMaxDimension||h>kMaxDimension)return {};
+            for(size_t i=0;i<image.levels.size();++i){
+                const auto& level=image.levels[i];
+                if(level.width!=w||level.height!=h||level.alpha.size()!=size_t(w)*h||
+                   level.alpha.size()>kMaxAlphaBytes-bytes)return {};
+                bytes+=level.alpha.size();
+                if(i+1<image.levels.size()&&w==1&&h==1)return {};
+                w=std::max(1u,w/2);h=std::max(1u,h/2);
+            }
+        }
+        for(const auto& c:coverage){
+            if(c.image==GiCpuAlphaTriangle::Opaque)continue;
+            if(c.image>=images.size()||!unit(c.baseAlpha)||!unit(c.cutoff))return {};
+            for(size_t k=0;k<3;++k)
+                if(!std::isfinite(c.uv[k].x)||!std::isfinite(c.uv[k].y)||
+                   std::abs(c.uv[k].x)>10000.f||std::abs(c.uv[k].y)>10000.f||
+                   !unit(c.vertexAlpha[k]))return {};
+        }
+        return bytes;
+    }
     static bool finite3(float3 p)noexcept {
         return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);
     }

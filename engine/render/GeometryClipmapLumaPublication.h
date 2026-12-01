@@ -30,8 +30,9 @@ struct GeometryClipmapLumaPublicationRequest {
            !post->screen().ownsDevice(roster.device())||maxTriangles>GiGpuBvh::kMaxPagedTriangles||
            roster.stats().triangles>=maxTriangles)return false;
         const bool gpu=!roster.overrides().empty()||!roster.clusters().empty()||!roster.deformed().empty();
+        if(roster.alphaVisibilityEnabled()&&paged)return false;
         if(gpu&&(paged||!post->screen().gpuCasterSourcesSupported(!roster.overrides().empty(),!roster.deformed().empty())))return false;
-        casters=roster.cpu();gpuCasters=roster.overrides();gpuClusters=roster.clusters();gpuDeformed=roster.deformed();
+        casters=roster.publicationCpu();gpuCasters=roster.overrides();gpuClusters=roster.clusters();gpuDeformed=roster.deformed();
         gpuCastersDisjoint=gpu;mixedRoster=&roster;return true;
     }
     bool mixedRosterCurrent(uint64_t revision)const{
@@ -41,15 +42,17 @@ struct GeometryClipmapLumaPublicationRequest {
            !post->screen().ownsDevice(r.device())||
            !r.sameOrigin(casters.origin)||!casters.complete)return false;
         const auto same=[](auto a,auto b){return a.data()==b.data()&&a.size()==b.size();};
-        return r.stats().triangles<maxTriangles&&same(casters.triangles,r.cpu().triangles)&&same(gpuCasters,r.overrides())&&
+        return r.stats().triangles<maxTriangles&&same(casters.triangles,r.publicationCpu().triangles)&&same(gpuCasters,r.overrides())&&
                same(gpuClusters,r.clusters())&&same(gpuDeformed,r.deformed());
     }
 
     bool readyFor(const PostProcess* receiver,uint64_t revision)const {
         const bool gpu=!gpuCasters.empty()||!gpuClusters.empty()||!gpuDeformed.empty();
+        const bool alpha=mixedRoster&&mixedRoster->alphaVisibilityEnabled();
         size_t reserve=0;
         return mixedRosterCurrent(revision)&&post&&post==receiver&&pages&&casters.complete&&casters.triangles.size()<=65536&&
-               maxTriangles&&maxTriangles<=((paged||gpu)?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
+               maxTriangles&&maxTriangles<=((paged||gpu||alpha)?GiGpuBvh::kMaxPagedTriangles:GiGpuBvh::kMaxTriangles)&&
+               (!alpha||!paged)&&
                (!gpu||(!paged&&gpuCastersDisjoint&&post->screen().gpuCasterSourcesSupported(!gpuCasters.empty(),!gpuDeformed.empty())&&
                     giGpuCasterTriangleCount(0,gpuCasters,gpuClusters,maxTriangles,reserve,gpuDeformed)&&reserve<maxTriangles))&&
                post->canPublishFreshCheckedGeometry(revision,sceneToken);
@@ -68,6 +71,21 @@ struct GeometryClipmapLumaPublicationRequest {
         GeometryClipmapLumaSceneCasters scene=casters;
         std::vector<GeometryClipmapLumaSceneCaster> combined;
         const bool maskedOwner=mixedRoster&&mixedRoster->hasMaskedCpuOwner();
+        const bool alpha=mixedRoster&&mixedRoster->alphaVisibilityEnabled();
+        std::vector<GiCpuAlphaTriangle> coverage;
+        if(alpha){
+            if(mixedRoster->alphaCoverage_.size()!=scene.triangles.size()||
+               !std::is_sorted(mask.suppressed.begin(),mask.suppressed.end()))return false;
+            coverage.reserve(prefixLimit);
+            for(size_t i=0;i<scene.triangles.size();++i){
+                const auto& c=scene.triangles[i];
+                if(c.fallbackHeightfieldTile&&std::binary_search(mask.suppressed.begin(),mask.suppressed.end(),*c.fallbackHeightfieldTile))continue;
+                // Tagged fallback terrain is always opaque; no alpha sidecar
+                // may migrate across replacement ownership.
+                if(c.fallbackHeightfieldTile&&mixedRoster->alphaCoverage_[i].image!=GiCpuAlphaTriangle::Opaque)return false;
+                coverage.push_back(mixedRoster->alphaCoverage_[i]);
+            }
+        }
         if(additionalCasters||maskedOwner){
             if(origin.x!=scene.origin.x||origin.y!=scene.origin.y||origin.z!=scene.origin.z||
                !mask.clipmapTriangles||mask.clipmapTriangles>prefixLimit||
@@ -88,7 +106,25 @@ struct GeometryClipmapLumaPublicationRequest {
             scene.triangles=combined;
         }
         if(!mixedRosterCurrent(revision))return false;
-        if(!gpuCasters.empty()||!gpuClusters.empty()||!gpuDeformed.empty()){
+        if(alpha){
+            auto prefix=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,prefixLimit);
+            if(!prefix||prefix->size()<coverage.size()||!mixedRosterCurrent(revision))return false;
+            // The collector keeps surviving scene order, then appends the
+            // exact masked CPU owner and terrain. Both latter sources have
+            // already certified opaque/clipped geometry.
+            coverage.resize(prefix->size());
+            const auto& images=mixedRoster->alphaSource_.images;
+            if(gpuCount){
+                auto tail=LumaGpuAlphaPacket::buildFixed(coverage,images,prefix->size()+gpuCount);
+                if(!tail||!mixedRosterCurrent(revision)||
+                   !post->publishFreshCheckedGpuCasterGeometry(*prefix,gpuCasters,revision,sceneToken,
+                         maxTriangles,gpuClusters,gpuDeformed,&*tail))return false;
+            }else{
+                auto snapshot=GiCpuAlphaVisibility::buildShared(std::move(*prefix),std::move(coverage),images);
+                if(!snapshot||!mixedRosterCurrent(revision)||
+                   !post->publishFreshCheckedAlphaGeometry(*snapshot,revision,sceneToken))return false;
+            }
+        }else if(!gpuCasters.empty()||!gpuClusters.empty()||!gpuDeformed.empty()){
             auto prefix=collectGeometryClipmapLumaOccluders(owner,view,mask,*pages,origin,scene,prefixLimit);
             if(!prefix||!post->publishFreshCheckedGpuCasterGeometry(*prefix,gpuCasters,revision,sceneToken,
                                                                   maxTriangles,gpuClusters,gpuDeformed))return false;

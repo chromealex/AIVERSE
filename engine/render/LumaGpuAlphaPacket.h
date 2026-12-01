@@ -8,6 +8,20 @@
 #include <bit>
 
 namespace aiverse::render {
+class LumaGpuAlphaFixedTail {
+public:
+    LumaGpuAlphaFixedTail(LumaGpuAlphaFixedTail&&)=default;
+    LumaGpuAlphaFixedTail& operator=(LumaGpuAlphaFixedTail&&)=default;
+    LumaGpuAlphaFixedTail(const LumaGpuAlphaFixedTail&)=delete;
+    size_t prefixCount()const noexcept{return prefixCount_;}
+    size_t triangleCount()const noexcept{return triangleCount_;}
+    std::span<const GiGpuBvhNode> nodes()const noexcept{return nodes_;}
+private:
+    friend class LumaGpuAlphaPacket;
+    LumaGpuAlphaFixedTail()=default;
+    size_t prefixCount_=0,triangleCount_=0;
+    std::vector<GiGpuBvhNode> nodes_;
+};
 class LumaGpuAlphaPacket {
 public:
     LumaGpuAlphaPacket(LumaGpuAlphaPacket&&)=default;
@@ -25,11 +39,42 @@ public:
            source.coverage_.size()!=source.bvh_.triangles.size())return {};
         LumaGpuAlphaPacket result;
         result.bvh_=source.bvh_; // owned snapshot; no dangling borrowed packet
-        const auto n=source.coverage_.size(),images=source.images_.size();
+        auto tail=packCoverage(source.coverage_,source.images_);
+        if(!tail||tail->size()>kMaxPhysicalNodes-source.bvh_.nodes.size())return {};
+        result.tail_=std::move(*tail);
+        return result;
+    }
+    // Fixed GPU refit order is exactly CPU prefix, override ranges,
+    // cluster reservations (including empty slots), then pose batches.
+    static std::optional<LumaGpuAlphaFixedTail> buildFixed(
+            std::span<const GiCpuAlphaTriangle> prefixCoverage,
+            std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,size_t total){
+        if(!total||total>GiGpuBvh::kMaxPagedTriangles||prefixCoverage.size()>total)return {};
+        std::vector<GiCpuAlphaTriangle> all(total);
+        std::copy(prefixCoverage.begin(),prefixCoverage.end(),all.begin());
+        auto nodes=packCoverage(all,images);
+        if(!nodes)return {};
+        LumaGpuAlphaFixedTail result;
+        result.prefixCount_=prefixCoverage.size();result.triangleCount_=total;result.nodes_=std::move(*nodes);
+        return result;
+    }
+    size_t logicalNodes()const noexcept{return bvh_.nodes.size();}
+    size_t physicalNodes()const noexcept{return logicalNodes()+tail_.size();}
+    size_t triangleCount()const noexcept{return bvh_.triangles.size();}
+    uint32_t payloadWord(size_t index)const{return !tail_.empty()&&index<tail_[0].meta[3]?tail_[1+index/4].meta[index%4]:0u;}
+private:
+    friend class LumaWeavePagedGeometryUpload;
+    LumaGpuAlphaPacket()=default;
+    static std::optional<std::vector<GiGpuBvhNode>> packCoverage(
+            std::span<const GiCpuAlphaTriangle> coverage,
+            std::span<const std::shared_ptr<const GiCpuAlphaImage>> imageSources){
+        const auto bytes=GiCpuAlphaVisibility::validateCoverage(coverage,imageSources);
+        if(!bytes||*bytes>kMaxAlphaBytes)return {};
+        const auto n=coverage.size(),images=imageSources.size();
         std::vector<uint32_t> words(n*12u+images*4u,0u);
         const auto bits=[](float f){return std::bit_cast<uint32_t>(f);};
         for(size_t i=0;i<n;++i){
-            const auto& c=source.coverage_[i];const size_t at=i*12u;
+            const auto& c=coverage[i];const size_t at=i*12u;
             words[at]=c.image;
             if(c.image==GiCpuAlphaTriangle::Opaque)continue;
             for(size_t j=0;j<3;++j){
@@ -40,7 +85,7 @@ public:
         }
         // Descriptors contain relative WORD offsets, never byte pointers.
         for(size_t i=0;i<images;++i){
-            const auto& im=*source.images_[i];const size_t desc=n*12u+i*4u;
+            const auto& im=*imageSources[i];const size_t desc=n*12u+i*4u;
             const size_t levels=words.size();
             words[desc]=uint32_t(levels);words[desc+1]=uint32_t(im.levels.size());
             words[desc+2]=uint32_t(im.filter)|(im.repeatU?4u:0u)|(im.repeatV?8u:0u);
@@ -53,19 +98,12 @@ public:
             }
         }
         const size_t tailCount=1u+(words.size()+3u)/4u;
-        if(tailCount>kMaxPhysicalNodes-source.bvh_.nodes.size())return {};
-        result.tail_.resize(tailCount);
-        result.tail_[0].meta={kMagic,uint32_t(n),uint32_t(images),uint32_t(words.size())};
-        for(size_t i=0;i<words.size();++i)result.tail_[1+i/4u].meta[i%4u]=words[i];
-        return result;
+        if(tailCount>kMaxPhysicalNodes)return {};
+        std::vector<GiGpuBvhNode> tail(tailCount);
+        tail[0].meta={kMagic,uint32_t(n),uint32_t(images),uint32_t(words.size())};
+        for(size_t i=0;i<words.size();++i)tail[1+i/4u].meta[i%4u]=words[i];
+        return tail;
     }
-    size_t logicalNodes()const noexcept{return bvh_.nodes.size();}
-    size_t physicalNodes()const noexcept{return logicalNodes()+tail_.size();}
-    size_t triangleCount()const noexcept{return bvh_.triangles.size();}
-    uint32_t payloadWord(size_t index)const{return !tail_.empty()&&index<tail_[0].meta[3]?tail_[1+index/4].meta[index%4]:0u;}
-private:
-    friend class LumaWeavePagedGeometryUpload;
-    LumaGpuAlphaPacket()=default;
     GiGpuBvh bvh_;
     std::vector<GiGpuBvhNode> tail_;
 };
