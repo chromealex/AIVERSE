@@ -13,6 +13,7 @@
 #include "LightmapUv.h"
 #include "Subsurface.h"
 #include "MacroNormalBake.h"
+#include "MacroSurfaceGraph.h"
 #include "../data/Json.h"
 
 #include <algorithm>
@@ -407,6 +408,20 @@ private:
     void loadMacro(const Json& j,Material& m) {
         const auto& extra=j["extras"]["aiverseMacro"];
         if(extra.isNull())return;
+        if(extra.has("surfaceGraph")){
+            macro::MaterialProfile profile;std::string error;
+            if(extra.getStr("mode")!="normalHeight"||extra.has("heightTexture")||
+               j.has("normalTexture")){
+                warn("material '"+m.name+"': MACRO surfaceGraph requires normalHeight and no competing authored normal/height binding");
+                return;
+            }
+            // Index 0 is only a parser placeholder. The adapter publishes
+            // actual generated Model image indices after complete validation.
+            if(!macro::parseMaterialProfile(extra,0,profile,&error)||
+               !macro::prepareMacroSurfaceGraph(*model_,m,extra["surfaceGraph"],profile,&error))
+                warn("material '"+m.name+"': "+error+"; retaining ordinary material");
+            return;
+        }
         int heightImage=-1;
         if(extra.getStr("mode")=="normalHeight") {
             const auto& info=extra["heightTexture"];

@@ -28,6 +28,7 @@
 #include "engine/render/graph/TextureGraph.h"
 #include "engine/render/graph/TextureGraphContainerSource.h"
 #include "engine/render/graph/TextureGraphTemplates.h"
+#include "engine/render/MacroSurfaceGraph.h"
 #include "engine/render/graph/TextureGraphCache.h"
 #include "engine/pack/Sha256.h"
 #include <memory>
@@ -1084,7 +1085,7 @@ void registerMaterialOps(Workspace& ws) {
         return w->call("material_set",args,"texture-graph-hdr");
     });
 
-    add("texture_graph_material_variant","Create a new inherited library material from a baked set manifest. Requires explicit new material and base names; no regeneration or overwrite.",R"({"properties":{"textureName":{"type":"string"},"materialName":{"type":"string"},"base":{"type":"string"}},"required":["textureName","materialName","base"]})",[w](const Json& p){
+    add("texture_graph_material_variant","Create a new inherited library material from a baked set manifest. Optional macroSurface binds validated metric height+normal outputs. Requires explicit new material and base names; no regeneration or overwrite.",R"({"properties":{"textureName":{"type":"string"},"materialName":{"type":"string"},"base":{"type":"string"},"macroSurface":{"type":"boolean"}},"required":["textureName","materialName","base"]})",[w](const Json& p){
         needProject(*w);
         const auto set=p.getStr("textureName"),name=p.getStr("materialName"),base=p.getStr("base");
         if(!render::texture_graph::safeId(set)||!render::texture_graph::safeId(name)||!render::texture_graph::safeId(base)||name==base)throw std::invalid_argument("invalid variant names");
@@ -1102,6 +1103,19 @@ void registerMaterialOps(Workspace& ws) {
             const auto path="content/textures/"+set+"/"+output+".png";
             if(!program.outputs.count(output)||!seen.insert(output).second||row.getStr("path")!=path||fs::is_symlink(root/path)||!fs::is_regular_file(root/path))throw std::runtime_error("invalid or missing baked texture");
             if(auto it=channels.find(output);it!=channels.end())material.set(it->second,Json::string(path));
+        }
+        if(p.has("macroSurface")&&!p["macroSurface"].isBool())
+            throw std::invalid_argument("macroSurface must be boolean");
+        if(p.getBool("macroSurface")){
+            Json profile;std::string error;
+            if(!render::macro::surfaceGraphProfile(program,profile,&error))throw std::runtime_error(error);
+            if(!seen.contains("height")||!seen.contains("normal"))
+                throw std::runtime_error("MACRO bake set is missing physical height/normal");
+            profile.set("heightTexture",Json::string("content/textures/"+set+"/height.png"));
+            material.set("aiverseMacro",std::move(profile));
+            material.set("normalScale",Json::number(1.0));
+            // Do not change alpha, roughness, transmission, subsurface or
+            // any optical setting beyond the existing chosen bake outputs.
         }
         if(material.size()<2)throw std::runtime_error("no material-compatible outputs");
         const auto lib=loadMaterialLibrary(*w);

@@ -233,6 +233,25 @@
       "skill": "aiverse-building-gen",
       "mcp_candidates": [],
       "studio_candidates": []
+    },
+    {
+      "id": "texture-macro-surface",
+      "title": "MACRO metric surface authoring in Texture Graph",
+      "owner": "render",
+      "kind": "authoring",
+      "source": "engine/render/graph/TextureGraph.h",
+      "skill": "aiverse-macro",
+      "mcp_candidates": [
+        "texture_graph_catalog",
+        "texture_graph_templates",
+        "texture_graph_validate",
+        "texture_graph_bake_set",
+        "texture_graph_material_variant"
+      ],
+      "studio_candidates": [
+        "texture_graph"
+      ],
+      "domain": "texture"
     }
   ]
 }

@@ -8,6 +8,9 @@
 #include "engine/render/MacroProjectedDetail.h"
 #include "engine/render/MacroFocus.h"
 #include "engine/render/MacroMaterialAuthoring.h"
+#include "engine/render/MacroSurfaceGraph.h"
+#include "engine/render/graph/TextureGraphTemplates.h"
+#include "engine/render/graph/TextureGraphGpu.h"
 #include "engine/render/ModelMerge.h"
 #include <algorithm>
 #include <cassert>
@@ -258,7 +261,71 @@ static void testProjectedDetail(){
            logicalScreenDetail(2)==3&&logicalScreenDetail(4)==3);
 }
 
+static void testSurfaceGraph(){
+    namespace tg=aiverse::render::texture_graph;
+    for(auto name:tg::macroMorphNames){
+        const auto s=tg::macroMorphSpec(name,Json::object());
+        float lo=1.f,hi=0.f;
+        for(int y=0;y<32;++y)for(int x=0;x<32;++x){
+            const float u=float(x)/32,v=float(y)/32;
+            const float a=tg::sampleMacroMorph(s,u,v,256);
+            assert(a>=0&&a<=1&&std::isfinite(a));
+            assert(near(a,tg::sampleMacroMorph(s,u+1,v-1,256),2e-5f));
+            lo=std::min(lo,a);hi=std::max(hi,a);
+        }
+        assert(hi>lo+.05f);
+        assert(tg::sampleMacroMorph(s,.23f,.27f,8)==0.f);
+    }
+    bool threw=false;
+    try{(void)tg::macroMorphSpec("macroGrains",Json::parse(R"({"featureMetresU":0.003})"));}
+    catch(const std::invalid_argument&){threw=true;}assert(threw);
+    Json g=Json::parse(R"({"version":1,"size":64,"nodes":[
+        {"id":"f","op":"macroFibres","inputs":[],"properties":{"tileMetresU":0.01,"tileMetresV":0.01,"featureMetresU":0.005,"featureMetresV":0.001}},
+        {"id":"h","op":"macroHeight","inputs":["f"],"properties":{"amplitudeMetres":0.0004,"reliefBoundMetres":0.001}},
+        {"id":"n","op":"normal","inputs":["h"],"properties":{"normalMetric":"physical","tileMetresU":0.01,"tileMetresV":0.01,"reliefBoundMetres":0.001}}
+        ],"outputs":{"height":"h","normal":"n"}})");
+    const auto p=tg::compile(g);Json profile;std::string error;
+    assert(surfaceGraphProfile(p,profile,&error));
+    assert(profile.getStr("mode")=="normalHeight"&&near(float(profile["tileMetres"][0].toDouble()),.01f));
+    const auto images=tg::evaluateMany(p,{p.outputs.at("height"),p.outputs.at("normal")});
+    const auto repeated=tg::evaluateMany(p,{p.outputs.at("height"),p.outputs.at("normal")});
+    assert(images.size()==2&&images[0].rgba==repeated[0].rgba&&images[1].rgba==repeated[1].rgba);
+    const auto& h=images[0].rgba;const auto& n=images[1].rgba;
+    bool relief=false,normal=false;
+    for(size_t i=0;i<h.size();i+=4){assert(h[i]>=127&&h[i]<=179);relief|=h[i]>140;normal|=std::abs(int(n[i])-128)>4||std::abs(int(n[i+1])-128)>4;}
+    assert(relief&&normal);
+    const auto fused=tg::gpu::compile(p,p.outputs.at("normal"),64);
+    const auto plan=tg::gpu::plan(p,p.outputs.at("normal"),64);
+    const auto materialized=tg::gpu::compileMaterializedNode(p,p.outputs.at("normal"),64);
+    assert(fused.msl.find("mgMorph")!=std::string::npos&&fused.glsl.find("vec2")!=std::string::npos);
+    assert(plan.twoPass&&plan.second.msl.find("float kx=")!=std::string::npos&&
+           materialized.msl.find("float kx=")!=std::string::npos);
+    MaterialProfile authored;assert(parseMaterialProfile(profile,0,authored,&error));
+    Model m;Material material;material.alpha=AlphaMode::Mask;material.doubleSided=true;material.thinTransmission=.5f;
+    assert(prepareMacroSurfaceGraph(m,material,g,authored,&error));
+    assert(m.images.size()==2&&material.normalTex==1&&material.macro.heightTex==0&&
+           material.alpha==AlphaMode::Mask&&material.doubleSided&&material.thinTransmission==.5f);
+    assert(m.images[0].rgba==images[0].rgba&&m.images[1].rgba==images[1].rgba);
+    auto wrong=authored;wrong.tileMetresU=.02f;Material other;
+    assert(!prepareMacroSurfaceGraph(m,other,g,wrong,&error)&&m.images.size()==2&&other.normalTex<0);
+    auto mismatch=g;mismatch.member("nodes").at(2).member("properties").set("reliefBoundMetres",Json::number(.002));
+    Json ignored;assert(!surfaceGraphProfile(tg::compile(mismatch),ignored,&error));
+    unsigned templates=0;
+    for(const auto& row:tg::templates().items())if(row.getStr("name").starts_with("macro_")){
+        assert(surfaceGraphProfile(tg::compile(row["graph"]),ignored,&error));++templates;
+    }
+    assert(templates==8);
+    auto extra=profile;extra.set("surfaceGraph",g);
+    Json materialJson=Json::parse(R"({"alphaMode":"MASK","doubleSided":true})");
+    Json extras=Json::object();extras.set("aiverseMacro",extra);materialJson.set("extras",std::move(extras));
+    std::vector<std::string> warnings;
+    auto model=importMaterial(materialJson.dump(-1),warnings);
+    assert(model&&model->materials[0].macro.mode==MaterialMode::NormalHeight&&
+           model->materials[0].normalTex>=0&&model->materials[0].alpha==AlphaMode::Mask);
+}
+
 int main(){
+    testSurfaceGraph();
     testProjectedDetail();
     testMacroFocus();
     NormalTileInput in;
