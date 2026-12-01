@@ -35,6 +35,7 @@
 #include "FrameStalls.h"
 #include "WalkSwitchBindings.h"
 #include "StreamedStaticGeometry.h"
+#include "ModelWindRigHost.h"
 #include <set>
 #include "engine/render/GeometryScene.h"
 #include "SunStudy.h"
@@ -127,6 +128,7 @@ struct Bench {
     world::NereidManifestHost water;
     double previousWaterPreviewTime=-1;
     DynamicGiHost dynamicGi;
+    ModelWindRigHost modelWindRig;
     LumaHost luma;
     // Recipe "movingLights" (engine LumaLightChoreography): deterministic moving
     // Luma sources, published every frame from the frame clock (see draw()).
@@ -474,7 +476,14 @@ struct Bench {
                 throw std::runtime_error("dynamicGI cannot duplicate baked probeGI/staticPointBounce sources");
             const bool collectShadows=bakePointShadows&&options.readLightCache.empty();
             if(config.has("sunStudy")&&!collectShadows)throw std::runtime_error("sunStudy requires an uncached probe/shadow bake and a non-low profile");
+            // GI captures the ordinary rest-pose mesh; dynamic WindRig
+            // deformation affects visible/shadow raster draws only.
             if(collectShadows || config.has("dynamicGI") || config.has("luma"))appendShadowGeometry(additions.shadowGeometry,*model);
+            if(config.has("modelWindRig")){
+                modelWindRig.load(*model,config["modelWindRig"]);
+                report.set("windRigNodes",Json::number(int64_t(modelWindRig.nodes)));
+                report.set("windRigMaterials",Json::number(int64_t(modelWindRig.materials)));
+            }
             stalls.configure(options.walk);
             streaming.stalls=&stalls;vivid.stalls=&stalls;
             streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
@@ -1083,6 +1092,9 @@ struct Bench {
             ?post.jitteredCamera(camera,width,height):screen.jittered(camera,width,height),width,height);
         if(config.has("macroMode"))
             renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
+        if(config.has("modelWindRig"))modelWindRig.apply(renderer,
+            options.freezeTime>=0?double(options.freezeTime):options.previewSeconds>0
+                ?previewTime+options.tourStart:double(frame)/60.0);
         if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;renderer.drawModel(md);
         if(hasGeometryScene)geometryScene.draw(renderer);
@@ -1212,6 +1224,7 @@ struct Bench {
                 r.set("macroAutoDetail",Json::fromBool(renderer.macroAutoDetail()));
                 r.set("physicalSkyEncoded",Json::fromBool(post.stats().physicalSkyEncoded));
                 r.set("macroDynamicGiBound",Json::fromBool(renderer.dynamicGiOverlayEnabled()));
+                r.set("windRigEnabled",Json::fromBool(renderer.sceneWind().enabled()&&modelWindRig.enabled));
                 r.set("temporalResolved",Json::fromBool(post.stats().temporalResolved));
                 r.set("macroModelError",Json::string(renderer.modelError()));
             }
