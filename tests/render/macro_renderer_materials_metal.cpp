@@ -537,6 +537,26 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     nearerDepth(thin0,thin2,"thin-sheet height vs base");
     require(changedHdr(two,thin2)>32,"thin-sheet shading changes real HDR");
     std::puts("[macro-materials] PASS native thin sheet plus analytical height");
+    // Use real perspective depth at two close distances and a grazing
+    // view: a selected shader permutation alone is not proof of grain hits.
+    auto dense=macro3;auto& dp=dense[0].macro;
+    dense[0].macroDerivedHeightTex=-1;
+    dp.grain.seed=6968129;dp.grain.layoutVersion=5;dp.grain.cellMetres=.00016f;
+    dp.grain.minDiameter=.00024f;dp.grain.maxDiameter=.00032f;
+    dp.grain.maxHeight=.00022f;dp.grain.minAspect=.78f;dp.density=1.f;
+    require(macro::analyticSurfaceEnabled(dp),"dense native grain profile");
+    for(unsigned i=0;i<3;++i){
+        Camera close=cam;close.ortho=false;close.fovY=.7f;
+        close.distance=i==0?.003f:i==1?.00065f:.008f;
+        close.yaw=i==2?std::acos(.08f):0.f;close.zNear=.000025f;close.zFar=.2f;
+        const auto stem=std::string("dense_close_")+std::to_string(i);
+        auto a=captureView(dev,renderer,prisma,*model,&off,close,96,96,81,false,0,(stem+"_off").c_str(),folder,false,i!=2);
+        auto b=captureView(dev,renderer,prisma,*model,&dense,close,96,96,81,false,0,stem.c_str(),folder,false,i!=2);
+        require(selectedZoomTier(b)==3,"actual dense native permutation");
+        const auto n=nearerDepth(a,b,stem.c_str());
+        size_t covered=0;for(size_t px=0;px<a.pixels();++px)covered+=a.depthAt(px)<1.f;
+        require(covered>0&&n>covered*(i==2?.55:.90),"dense positive depth coverage survives approach");
+    }
     const auto three=run(macro3,false,0,"tier3_composite_native");
     const auto threeLocal=run(macro3,true,4,"tier3_composite_local");
     nearerDepth(two,three,"Macro3 composite vs Macro2");
@@ -1003,6 +1023,42 @@ strata::ModelAsset exactFrontiers(const Model& source){
     return asset;
 }
 
+// A separate explicit two-sided sheet proves sub-texel geometry in
+// native depth from both faces, not a smooth tinted back-face fallback.
+void fineSheetCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        const std::filesystem::path& folder,bool pooled){
+    auto model=makeReliefScene();
+    if(!pooled)model->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+    Image image;image.name="fine-sheet-height";image.width=image.height=normalSide;
+    image.rgba.resize(size_t(normalSide)*normalSide*4,170);
+    for(size_t i=3;i<image.rgba.size();i+=4)image.rgba[i]=255;
+    image.repeat=true;image.nearest=false;image.preserveAlphaCoverage=false;
+    model->images.push_back(std::move(image));
+    auto& mat=model->materials[0];
+    mat.macro.mode=macro::MaterialMode::NormalHeight;mat.macro.heightTex=1;
+    mat.macro.maxDisplacementMetres=.00004f;mat.macro.maxDetail=2;
+    mat.macro.fineRelief={4,2,.000005f,true};
+    mat.subsurface=subsurfacePreset("grass");mat.doubleSided=true;
+    model->markMaterialChanged();
+    require(uploadModel(dev,*model)&&macro::residentHeightReliefTexture(dev,*model,mat).valid(),
+            "fine sheet resident explicit linear height");
+    auto fine=model->materials,base=fine,coarse=fine;
+    base[0].macro={};coarse[0].macro.fineRelief={1,1,0.f,true};
+    for(unsigned side=0;side<2;++side){
+        Camera c=cameraAt(0,0,.001f);c.ortho=false;c.distance=.0015f;c.fovY=.7f;
+        c.yaw=side?3.14159265359f:0.f;c.zNear=.000025f;c.zFar=.1f;
+        const auto label=std::string("fine_sheet_")+(side?"back":"front");
+        const auto a=captureView(dev,renderer,prisma,*model,&base,c,96,96,83,false,0,(label+"_base").c_str(),folder);
+        const auto b=captureView(dev,renderer,prisma,*model,&coarse,c,96,96,83,false,0,(label+"_coarse").c_str(),folder);
+        const auto d=captureView(dev,renderer,prisma,*model,&fine,c,96,96,83,false,0,label.c_str(),folder);
+        require(selectedZoomTier(d)==2,"fine sheet native route");
+        require(nearerDepth(a,d,label.c_str())>d.pixels()*.9,"both sides write positive depth");
+        require(b.depth!=d.depth&&changedHdr(b,d)>32,"procedural subcell depth and shading");
+    }
+    require(dev.waitForResourceIdle(),"fine sheet GPU idle before release");
+    releaseModel(dev,*model);
+}
+
 void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         const std::filesystem::path& folder,bool pooled){
     auto source=macro_fixture::makeScene();
@@ -1285,6 +1341,7 @@ int aiverseMain(int argc,char** argv){
     if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
     else{
         materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);
+        fineSheetCases(dev,renderer,prisma,folder,pooled);
         strataCases(dev,renderer,prisma,folder,pooled);
     }
     require(dev.waitForResourceIdle(),"real idle before teardown");
