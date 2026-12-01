@@ -2036,6 +2036,11 @@ private:
     void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
             macro::SelectedOpaqueCommand command);
     bool canBindMacroTileModel(const macro::SelectedOpaqueCommand& command)const;
+    bool canBindMacroTileMesh(const macro::SelectedOpaqueCommand& command)const;
+    bool bindMacroTileMesh(const macro::TileReplayContext& context,
+                          const macro::SelectedOpaqueCommand& command);
+    bool initMacroTileMeshPipelines();
+    bool bindMeshDrawState(const DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
@@ -2103,6 +2108,9 @@ private:
     uint64_t unleasedTargetOrphans_=0,unleasedTargetIdleFailures_=0;
     gfx::Device* dev_ = nullptr;
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
+    std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
+    std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
+    bool macroTileMeshAttempted_=false;
     gfx::PipelineHandle litPipe_, litBlendPipe_, shadowPipe_, linePipe_, triPipe_;
     gfx::BufferHandle lineVB_, triVB_;
     gfx::TextureHandle shadowMap_;
