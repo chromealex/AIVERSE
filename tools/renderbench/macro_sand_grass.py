@@ -482,6 +482,8 @@ def build(out):
                     overhangingBlades=overhang, coreBlades=core_blades, heroLeafTarget=target.tolist(),
                     coreLengthMetres=CORE_LENGTH, pathWidthMetres=1.2, featherMetres=FEATHER,
                     pathLengthMetres=float(Z[-1]-Z[0]), landscapeWidthMetres=2*WORLD_HALF_WIDTH,
+                    trailSections=[dict(z=float(z),left=edge(float(z),-1),right=edge(float(z),1),
+                                        y=path_height(float(z))) for z in Z],
                     sandProfile=sand_profile, grassProfile=leaf_profile,
                     maps=records, unboundAuthoringMaps=["sand_height","soil_height",
                                                          "grass_direction","grass_density"],
