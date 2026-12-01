@@ -281,12 +281,118 @@ int main() {
                   "resolved entry depth crosses opaque depth while legacy center plane is occluded");
             check(red(distant,cx,cy)>20&&red(distant,cx,cy)<180,"unresolved crystal remains a cheap visible particle");
             check(repeat==flakes,"crystal repeat exact after distant LOD");
+            auto aa=snow;aa.crystalEdgeAA=true;
+            const auto smooth=capture(particles,aa,centered,1.f);
+            const auto farAA=capture(particles,aa,smallView,1.f);
+            if(failures||smooth.size()!=flakes.size())return 1;
+            unsigned partial=0;
+            for(size_t i=0;i<smooth.size();i+=4)
+                if(smooth[i]>12&&smooth[i]<240)++partial;
+            check(partial>30&&smooth!=flakes,"four-ray AA resolves fractional snowflake edge coverage");
+            check(farAA==distant,"unresolved LOD is identical with AA enabled");
+            check(!particles.crystalIdentityAllocated()&&!twin.crystalIdentityAllocated(),
+                  "fixed crystals, including AA, need no birth texture");
             check(device->gpuHealthy(),"GPU healthy after analytic crystal passes");
             twin.shutdown();
             if(!failures)std::puts("[spectrafx-metal-rhi] PASS MACRO crystal shape depth CPU twin and LOD");
         }
         // Finished raw readback also fences the first GPU storage use.
         particles.shutdown();
+
+        // Stage 20H2: two nonoverlapping crystals keep their shape and
+        // orientation across source-slot remapping and same-frame CPU repacks.
+        {
+            using namespace aiverse::fx;
+            using namespace aiverse::render;
+            auto moving=appearance;moving.color={1,1,1};moving.radius=.40f;
+            moving.shape=SpectraFxGpuBillboardRenderer::Shape::Snowflake;
+            moving.crystalThicknessRatio=.12f;moving.crystalVariation=.9f;
+            moving.crystalTumbleTurns=2.5f;moving.crystalSeed=42;
+            moving.crystalEdgeAA=true;
+            auto left=seed(-.45f),right=seed(.45f);
+            left.lifetime=right.lifetime=1.f;left.position.z=.42f;right.position.z=.58f;
+            const std::vector<SpectraFxGpuSeed> seeds{left,right};
+            SpectraFxGpuEvolution gpu,twin;
+            check(gpu.init(*device,seeds,false,sharedCompute,false,true)&&
+                  twin.init(*device,seeds,false,{},true,true),"opt-in birth identity textures allocated");
+            check(gpu.crystalIdentityAllocated()&&twin.crystalIdentityAllocated()&&
+                  !gpu.crystalIdentityReady()&&!twin.crystalIdentityReady(),
+                  "birth identity is not drawable until positions publish");
+            SpectraFxGpuAlphaSort sort;
+            check(sort.init(*device,2),"native alpha remapping for crystal identity");
+            if(failures)return 1;
+            const auto vp=mat4::identity();
+            const auto drawPass=[&](aiverse::gfx::TextureHandle target,const SpectraFxGpuEvolution& source,
+                                    const SpectraFxGpuAlphaSort* order=nullptr){
+                device->beginPass(pass(target));
+                device->setViewport({0,0,kWidth,kHeight});
+                check(renderer.draw(source,vp,{1,0,0},{0,1,0},moving,nullptr,order),
+                      "animated crystal draws with published birth identity");
+                device->endPass();
+            };
+            const auto read=[&](aiverse::gfx::TextureHandle target){
+                std::vector<uint8_t> pixels;
+                check(device->readColorRGBA8(target,pixels)&&pixels.size()==size_t(kWidth*kHeight*4),
+                      "animated crystal native capture");
+                return pixels;
+            };
+            device->beginFrame(kWidth,kHeight);
+            check(gpu.step(0.f,env)&&twin.step(0.f,env),"initial GPU and twin birth publication");
+            check(gpu.crystalIdentityReady()&&twin.crystalIdentityReady(),"initial identity pair ready");
+            drawPass(colorA,gpu);
+            check(sort.prepare(gpu,{0,0,0},{0,0,1}),"prepare nontrivial GPU sorted remap");
+            drawPass(colorB,gpu,&sort);
+            device->endFrame();
+            const auto original=read(colorA),sorted=read(colorB);
+            if(failures)return 1;
+            check(original==sorted,"GPU sort does not change separated crystal images");
+
+            device->beginFrame(kWidth,kHeight);
+            twin.setTwinSortView({0,0,0},{0,0,1});
+            check(twin.repackTwin(),"CPU twin back-to-front identity repack");
+            drawPass(colorA,twin);
+            // The very same single identity texture is updated between two
+            // GPU readers in one frame; ordered uploads preserve both draws.
+            twin.setTwinSortView({0,0,0},{0,0,-1});
+            check(twin.repackTwin(),"CPU twin opposite-view identity repack");
+            drawPass(colorB,twin);
+            device->endFrame();
+            const auto packed=read(colorA),reversed=read(colorB);
+            if(failures)return 1;
+            check(packed==reversed&&packed==original,"CPU twin identity follows packed source through both views");
+
+            device->beginFrame(kWidth,kHeight);
+            check(gpu.step(.1f,env)&&twin.step(.1f,env),"advance normalized lifetime for 3D tumble");
+            drawPass(colorA,gpu);drawPass(colorB,twin);
+            device->endFrame();
+            const auto advanced=read(colorA),advancedTwin=read(colorB);
+            if(failures)return 1;
+            unsigned rotated=0;
+            for(size_t i=0;i<advanced.size();i+=4)
+                rotated+=(advanced[i]>24)!=(original[i]>24);
+            check(rotated>50&&advanced==advancedTwin,"3D tumble changes silhouette and retains CPU/GPU parity");
+
+            // Rewrite one slot at identical pose, age and life: a new birth
+            // changes its variation; the other particle is unchanged.
+            left.age=.1f;
+            check(gpu.writeSlot(0,left)&&twin.writeSlot(0,left),"recycle one crystal birth");
+            device->beginFrame(kWidth,kHeight);
+            check(gpu.step(0.f,env)&&twin.step(0.f,env),"publish recycled birth");
+            drawPass(colorA,gpu);drawPass(colorB,twin);
+            device->endFrame();
+            const auto recycled=read(colorA),recycledTwin=read(colorB);
+            if(failures)return 1;
+            unsigned changedLeft=0,changedRight=0;
+            for(int y=0;y<kHeight;++y)for(int x=0;x<kWidth;++x){
+                if(red(recycled,x,y)==red(advanced,x,y))continue;
+                if(x<kWidth/2)++changedLeft;else ++changedRight;
+            }
+            check(changedLeft>30&&changedRight==0&&recycled==recycledTwin,
+                  "recycled birth changes only its own shape, not neighbors");
+            check(device->gpuHealthy(),"GPU healthy after birth/rotation/repack fixture");
+            sort.release();gpu.shutdown();twin.shutdown();
+            if(!failures)std::puts("[spectrafx-metal-rhi] PASS MACRO crystal birth identity tumble sorted twin repack and edge AA");
+        }
 
         // Create/churn GPU particle allocations across three Metal command
         // buffers in flight. A resource is destroyed only at the next safe
