@@ -576,7 +576,8 @@ void testPbrOwner(){
         vtAssets->textureMode=TerrainControlTextureMode::Auto;vtAssets->virtualAssets=va;
         d.textureSlotLimit=13;
         auto limited=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,vtAssets,origin,2.f,f.far,far);
-        require(limited&&limited->farControl&&!limited->virtualTexture,"Auto preserves far controls under slot pressure");
+        require(limited&&limited->farControl&&!limited->virtualTexture&&geometryClipmapReceiverRouteStable(limited),
+                "Auto preserves far controls under slot pressure; immutable direct receiver route");
         auto forced=std::make_shared<TerrainControlPbrAssets>(*vtAssets);
         forced->textureMode=TerrainControlTextureMode::Virtual;
         require(!prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,forced,origin,2.f,f.far,far),
@@ -643,6 +644,34 @@ void testPbrOwner(){
         require(naturalDirect&&naturalDirect->stableDirectHeightMask==0&&
                 terrainControlVirtualHeightDirect(naturalDirect->uniforms,0,17),
                 "naturally direct height channels also admit certified combined ray");
+        // Receiver depth/appearance cannot independently switch an Auto VT
+        // material to direct between passes; forced VT pins the exact route.
+        require(!geometryClipmapReceiverRouteStable(stable)&&
+                !r.prepareReceivers(view,stable,origin,kGeometryClipmapReceivers,true),
+                "Auto with resident VT is not a stable receiver route");
+        auto receiverAssets=std::make_shared<TerrainControlPbrAssets>(*stableAssets);
+        receiverAssets->textureMode=TerrainControlTextureMode::Virtual;
+        auto receiverMaterial=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,receiverAssets,origin,2.f,f.far,far);
+        require(receiverMaterial&&geometryClipmapReceiverRouteStable(receiverMaterial)&&
+                r.prepareReceivers(view,receiverMaterial,origin,kGeometryClipmapReceivers,true),
+                "forced VT receiver variants preflight");
+        d.beginPass({});
+        const auto receiverStart=d.drawRanges.size();
+        require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
+                    green,receiverMaterial,bindSun)&&
+                r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::MaterialReceiver,
+                    green,receiverMaterial,bindSun)&&
+                r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::SurfaceReceiver,
+                    green,receiverMaterial,bindSun),"forced VT color and receiver passes");
+        require(d.drawRanges.size()==receiverStart+6&&
+                d.drawRanges[receiverStart]==d.drawRanges[receiverStart+2]&&
+                d.drawRanges[receiverStart]==d.drawRanges[receiverStart+4]&&
+                d.drawRanges[receiverStart+1]==d.drawRanges[receiverStart+3]&&
+                d.drawRanges[receiverStart+1]==d.drawRanges[receiverStart+5]&&
+                d.virtualUniforms.layers[0][2]==-1&&d.virtualUniforms.layers[17][2]==-1&&
+                d.boundTextures[5]==receiverAssets->arrays.height&&d.boundTextures[13].valid(),
+                "all passes share exact selected ranges, stable height U3 and far slot");
+        d.endPass();
         require(r.preparePbr(view,stable,origin,true),"stable height VT PBR preflight");
         d.beginPass({});
         require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
@@ -700,6 +729,9 @@ void testPbrOwner(){
         require(stream.resourceEpoch()!=epoch&&!terrainControlVirtualCurrent(vtMaterial->virtualTexture),
                 "old capture rejected after stream reinitialization boundary");
         d.fence=3;
+        require(!r.prepareReceivers(view,receiverMaterial,origin,kGeometryClipmapReceivers,true),
+                "forced VT receiver rejects stale streamer rather than switching material route");
+        receiverMaterial.reset();receiverAssets.reset();
         require(r.preparePbr(view,vtMaterial,origin,true),"Auto permits direct fallback");
         d.beginPass({});
         const auto count=r.stats().virtualDraws;

@@ -1949,3 +1949,18 @@ Exact isolated C++20 routing/metadata and scheduler tests PASS:
 1152 schedule cases and 336 cycles. All 32 final relief source
 variants PASS. Full native/visual/performance/catalog NOT RUN.
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md`.
+
+
+## Stage 6c7a — explicit material/surface receiver diagnostic
+
+Use GeometryClipmapGpuRenderer::prepareReceivers before suppressing terrain
+tiles. GeometryClipmapReceiverShaders.h derives ordinary linear dielectric
+base/metallic and signed world normal/roughness RGBA16F outputs from the exact
+PBR material prefix and vertex source. Same mask/seam ranges and displacement
+atlas; no additional geometry or target owner. Existing Renderer3D custom
+receiver callbacks are opt-in. Admit explicit Virtual or immutable direct
+routes; refuse Auto with a VT lease, pending pipelines or incompatible post
+pass scope. Set opaqueSunAndReceiversOnly and receiverPost only when the host
+certifies the actual post object and absence of other required passes. Native
+analytical MACRO depth is excluded. No production activation; full repository,
+native GPU and catalog QA NOT RUN. See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7a.md`.

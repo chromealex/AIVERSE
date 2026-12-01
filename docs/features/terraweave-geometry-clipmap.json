@@ -183,7 +183,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact extracted C++20 routing/resource and schedule helpers compiled with warnings as errors using narrow test doubles: 10000 masks, 11560000 slot pairs, 60000 route identities, 46092 metadata, 256 active mask/slot, 1152 cursor/mask, 336 full cycles PASS. 32 final relief shader-source variants PASS. Full repository fixture authored, CTest/native GPU NOT RUN.\nStage 6c7a: 32 shader source and mock receiver preflight/range fixtures authored, NOT RUN; full CTest and native hardware NOT RUN.",
+      "note": "Exact extracted C++20 routing/resource and schedule helpers compiled with warnings as errors using narrow test doubles: 10000 masks, 11560000 slot pairs, 60000 route identities, 46092 metadata, 256 active mask/slot, 1152 cursor/mask, 336 full cycles PASS. 32 final relief shader-source variants PASS. Full repository fixture authored, CTest/native GPU NOT RUN.\nStage 6c7a: 32 shader source and mock receiver preflight/range fixtures authored, NOT RUN; full CTest and native hardware NOT RUN.\nExact new receiver shader-builder header (2611 bytes, FNV-1a 379052253) compiled with clang++ C++20 -Wall -Wextra -Werror -O2 and narrow source-builder stand-ins: PASS 256 masks, 32 unique receiver-key/tail-splice fixtures, 256 malformed marker refusals. Canonical source files independently fetched; the two base PBR lighting/output marker pairs are present and ordinary VT/far/MACRO transformations do not replace these tails. No actual shader compilation or GPU execution. Repository mock forced VT and stale generation fixtures authored NOT RUN.",
       "evidence": []
     },
     "handoff": {
