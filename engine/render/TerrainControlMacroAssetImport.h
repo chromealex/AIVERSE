@@ -6,6 +6,9 @@
 
 namespace aiverse::render {
 struct TerrainMacroImportSource {
+    // Bind decoded source pixels to the exact original immutable asset
+    // generation, not merely a layer number that may survive hot reload.
+    std::shared_ptr<const TerrainControlPbrAssets> materialPublication;
     TerrainControlResolvedMaterial material;
     uint64_t domainKey=0; // stable asset/chart identity from the asset owner
     macro::MaterialProfile profile{};
@@ -98,7 +101,7 @@ inline TerrainMacroImportLease buildTerrainMacroImport(
         }
         if(!src)continue;
         auto& status=next.status[slot];auto& evidence=next.evidence[slot];
-        if(src->material.layers!=resolved->layers){
+        if(src->materialPublication!=base||src->material.layers!=resolved->layers){
             status=TerrainMacroImportSlotStatus::InvalidSource;continue;
         }
         evidence.layers=resolved->layers;
