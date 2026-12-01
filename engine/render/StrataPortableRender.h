@@ -13,6 +13,7 @@
 #include <memory>
 #include <map>
 #include <tuple>
+#include <span>
 
 #include <cstdint>
 #include <string>
@@ -158,6 +159,14 @@ public:
                       float hysteresisFraction = 0.f,
                       PortableCompactBuffer* compact = nullptr);
     bool validFor(const Model& source) const;
+    // Read-only exact prepared alias ranges, not another frontier selection.
+    // Fully resident, non-compacted, complete source only. The caller must
+    // hold the source/asset/alias at the same immutable submission barrier.
+    // Spans borrow the original CPU vertex/index storage; never retain them
+    // past the synchronous consumer call or after any source mutation.
+    std::span<const ModelVertex> preparedCpuVertices(const Model& alias)const;
+    std::span<const uint32_t> preparedCpuIndices(const Model& alias,
+                                                 size_t mesh,size_t primitive)const;
     // Must be called with the same live device used by stage(). A wrong
     // device is refused without destroying foreign RHI buffer handles.
     void shutdown(gfx::Device& device);

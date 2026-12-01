@@ -1585,3 +1585,22 @@ unchanged. This trades an additional bounded replica (up to approximately
 20.4 MiB total expanded buffer capacity, plus the small legacy pair) for
 transactional safety; the CPU comparison and slot warmup cost remain. See
 `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7i1.md`.
+
+## Stage 6c7i2 — exact selected portable STRATA caster source
+
+GeometryScene can explicitly retain original CPU model data using
+`retainLumaCasterGeometry: true` before load. For this diagnostic, use
+`setRuntimeOptions(false,false,false,cache)`, disable Renderer3D model LOD,
+and use fully resident portable STRATA (no streamed/disk/compacted index
+route or GPU-only selection). The retained path keeps contiguous merge but
+turns off compacted index submission; the old default is unchanged.
+`GeometryScene::drawWithLumaRigidCasters` registers its normal draw exactly
+once and atomically appends the complete ordinary/portable rigid caster
+roster. Call before terrain publication; pass the resulting roster as part
+of the other Luma casters only if collection succeeded. Actual final alias
+index ranges, including merged clusters and shared alias reuse, resolve
+against the exact retained source indices/vertices; no re-selection or
+LOD0 substitution. False means no new caster roster, but draw is already
+registered; do not draw a second time. Partial/streamed/compacted/GPU-only
+STRATA and missing retained source fail closed. No new GPU owner.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7i2.md`.

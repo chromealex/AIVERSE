@@ -3,6 +3,7 @@
 #include "Renderer3D.h"
 #include "NativePresentationRetirement.h"
 #include "StrataDebugView.h"
+#include "LumaSceneCasters.h"
 #include <cmath>
 #include <map>
 #include <memory>
@@ -177,6 +178,12 @@ public:
     // retirement queues, releasing stages only after GPU completion proof.
     bool collectRetired(gfx::Device& dev);
     void draw(Renderer3D& renderer);
+    // Registers the normal draw EXACTLY once and optionally appends the
+    // complete ordinary rigid / portable STRATA caster roster for this view.
+    // False means roster refused (draw was still registered); never retry
+    // draw() for that reason. Caller certifies all other scene owners.
+    bool drawWithLumaRigidCasters(Renderer3D& renderer,
+        std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit);
     // Exact rigid sources with a moving parent (planet body/view frame).
     // No HLOD, STRATA, static world-cache or surface proxy substitution.
     void drawExactPlaced(Renderer3D& renderer,const mat4& parent);
@@ -509,6 +516,10 @@ private:
     bool strataGpuCullingEnabled_=false;
     bool strataRenderPreviewEnabled_=false;
     bool strataPortableRenderingEnabled_=false;
+    bool retainLumaCasterGeometry_=false;
+    std::vector<GeometryClipmapLumaSceneCaster>* lumaCasterCapture_=nullptr;
+    size_t lumaCasterLimit_=0;
+    bool lumaCasterComplete_=false;
     // Planar water reflections: true = finest frontier (safe default);
     // false = reuse the main-camera frontier (mirror sees similar distances).
     bool strataReflectionFinest_=true;

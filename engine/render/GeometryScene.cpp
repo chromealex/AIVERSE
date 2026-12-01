@@ -2,6 +2,7 @@
 #include "GeometryScene.h"
 #include "StrataAutoSelect.h"
 #include "Renderer3D.h"
+#include "LumaRigidModelCasterSource.h"
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
 #include "StrataModelAdapter.h"
 #include "StrataView.h"
@@ -9,6 +10,7 @@
 #include "StrataGpuCulling.h"
 #include "StrataRenderRouting.h"
 #include "StrataPortableRender.h"
+#include "LumaStrataCasterSource.h"
 #include "StrataVulkanIndirectContract.h"
 #include "StrataStreamingCoordinator.h"
 #endif
@@ -401,6 +403,7 @@ void GeometryScene::loadTransactional(gfx::Device& dev,const Json& json,const Fi
     stats_=staged->stats_;
     hlod_=staged->hlod_;
     geometryEnabled_=staged->geometryEnabled_;
+    retainLumaCasterGeometry_=staged->retainLumaCasterGeometry_;
     surfacesEnabled_=staged->surfacesEnabled_;
     cacheEnabled_=staged->cacheEnabled_;
     errorPixels_=staged->errorPixels_;
@@ -596,6 +599,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
     retireResident(dev);
     strataPortableDevice_=&dev;
     models_=std::move(models);geometryEnabled_=surfacesEnabled_=cacheEnabled_=true;
+    retainLumaCasterGeometry_=json.getBool("retainLumaCasterGeometry");
     // Scene-authored STRATA opt-in (default OFF). AIVERSE_STRATA=off keeps
     // the legacy path for A/B. Applied before staging below.
     if(json.has("strata")) {
@@ -802,7 +806,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
 #endif
         if(hlod_&&!instances_.empty()){std::vector<size_t> ids(instances_.size());std::iota(ids.begin(),ids.end(),0);buildGroup(dev,std::move(ids));}
         const auto uploadStart=std::chrono::steady_clock::now();
-        for(auto& [k,m]:models_)if(!uploadModel(dev,*m)||!m->vb.valid()||!m->ib.valid())throw std::runtime_error("geometry scene: source GPU upload failed");
+        for(auto& [k,m]:models_)if(!uploadModel(dev,*m,false,true,retainLumaCasterGeometry_)||!m->vb.valid()||!m->ib.valid())throw std::runtime_error("geometry scene: source GPU upload failed");
         stats_.strataSourceUploadMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-uploadStart).count());
         const auto portableStart=std::chrono::steady_clock::now();
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
@@ -942,7 +946,9 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 // Scene-authored STRATA draws adjacent clusters as one primitive.
                 source->setMergeAdjacentClusters(strataMergeClusters_);
                 // One draw per material instead of one per cluster.
-                source->setCompactSelection(strataMergeClusters_);
+                // The exact Luma diagnostic borrows the actual retained
+                // combined sidecar, not a hash-only compacted stream.
+                source->setCompactSelection(strataMergeClusters_&&!retainLumaCasterGeometry_);
                 if (!source->stage(dev, *model, *asset, &error,
                                    sourceBudget,
                                    strataIncrementalIndexStreamingEnabled_,
@@ -978,7 +984,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 // Only the portable disk path is allowed to drop its
                 // redundant STRATA CPU index arrays. Diagnostic/metadata
                 // paths still require raw indices and must retain them.
-                const bool canReleaseCpu = diskApplicable &&
+                const bool canReleaseCpu = !retainLumaCasterGeometry_&&diskApplicable &&
                     strataDropArchivedCpuIndicesEnabled_ &&
                     !strataStagingEnabled_ && !strataGpuMetadataEnabled_ &&
                     !strataGpuCullingEnabled_ && !strataRenderPreviewEnabled_;
@@ -1330,6 +1336,24 @@ void GeometryScene::drawExactPlaced(Renderer3D& r,const mat4& parent){
         d.staticCache=nullptr;
         r.drawModel(d);++stats_.submitted;
     }
+}
+bool GeometryScene::drawWithLumaRigidCasters(Renderer3D& r,
+        std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit){
+    if(lumaCasterCapture_)throw std::logic_error("recursive GeometryScene caster capture");
+    // All selection must be represented by the submitted model/alias.
+    // Other GeometryScene selection routes still render normally, but
+    // cannot authorize a complete caster packet.
+    if(!retainLumaCasterGeometry_||r.modelLodEnabled()||hlod_||geometryEnabled_||
+       surfacesEnabled_||strataInsetPass_||limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit){
+        draw(r);return false;
+    }
+    std::vector<GeometryClipmapLumaSceneCaster> staged;
+    lumaCasterCapture_=&staged;lumaCasterLimit_=limit-out.size();lumaCasterComplete_=true;
+    try{draw(r);}catch(...){lumaCasterCapture_=nullptr;lumaCasterComplete_=false;throw;}
+    lumaCasterCapture_=nullptr;
+    const bool complete=lumaCasterComplete_;lumaCasterComplete_=false;
+    if(!complete)return false;
+    out.insert(out.end(),staged.begin(),staged.end());return true;
 }
 void GeometryScene::draw(Renderer3D& r){
     // STRATA triangle budget: steer the pixel-error threshold so the STRATA
@@ -1742,6 +1766,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
                 // Partial source (e.g. blended glass not staged): draw only
                 // those materials from the original model, then the alias.
                 if (staged->second->partial()) {
+                    if(lumaCasterCapture_)lumaCasterComplete_=false;
                     ModelDraw rest=legacyPart;
                     rest.materialMask=&staged->second->legacyMaterialMask();
                     rest.staticCache=nullptr;
@@ -1842,6 +1867,25 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i){
         f.triangles=strataAlias?meshTriangles(d.model):nodeTriangles(d.model);
         if(depth)f.depth=*depth;
         instanceFrames_.push_back(std::move(f));
+    }
+    if(lumaCasterCapture_&&lumaCasterComplete_){
+        // Consume the ACTUAL final ModelDraw, including a reused shared
+        // alias, not a re-run of the camera or STRATA selection.
+        bool ok=false;
+        if(d.model&&d.gpuIndexedPrimitives.empty()&&d.gpuShadowPrimitives.empty()){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+            if(gpuStrataPrepared)ok=false;
+            else if(strataAlias){
+                const auto source=strataPortableSources_.find(i.model);
+                if(source!=strataPortableSources_.end()&&source->second)
+                    ok=appendLumaPortableStrataCasters(*source->second,*d.model,d.world,
+                                            *lumaCasterCapture_,lumaCasterLimit_);
+            }else
+#endif
+            if(d.model==i.model)
+                ok=appendLumaRigidModelCasters(*d.model,d.world,*lumaCasterCapture_,lumaCasterLimit_);
+        }
+        lumaCasterComplete_=ok;
     }
     r.drawModel(d);++stats_.submitted;
 }

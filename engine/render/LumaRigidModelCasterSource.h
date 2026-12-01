@@ -6,14 +6,20 @@
 #include "engine/render/Model.h"
 #include "engine/render/MacroAnalytic.h"
 #include <cmath>
+#include <span>
 
 namespace aiverse::render {
-inline bool appendLumaRigidModelCasters(const Model& model,const mat4& world,
+// Resolve the actual submitted index stream without changing its selection.
+// The ordinary model and portable STRATA alias both use this exact material,
+// transform, budget and atomic append contract.
+template<class ResolveIndices>
+inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
+        std::span<const ModelVertex> vertices,ResolveIndices&& resolve,
         std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
         std::optional<GeometryClipmapTileKey> fallbackTile={}) {
     if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit||
-       model.bindWorld.size()!=model.nodes.size()||model.vertices.empty()||
-       model.indices.empty()||!model.skins.empty()||!model.clips.empty()||
+       model.bindWorld.size()!=model.nodes.size()||vertices.empty()||
+       !model.skins.empty()||!model.clips.empty()||
        !model.vb.valid()||!model.ib.valid())return false;
     // Do not guess missing cutout/graph/analytical fragment coverage or
     // expand alternate LOD meshes. Stage in a local vector so a bad last
@@ -31,22 +37,24 @@ inline bool appendLumaRigidModelCasters(const Model& model,const mat4& world,
         const auto& mesh=model.meshes[size_t(node.mesh)];
         if(mesh.deformable)return false;
         const auto transform=world*model.bindWorld[n];
-        for(const auto& prim:mesh.primitives){
+        for(size_t p=0;p<mesh.primitives.size();++p){
+            const auto& prim=mesh.primitives[p];
             if(prim.material<0||size_t(prim.material)>=model.materials.size())return false;
             const auto& mat=model.materials[size_t(prim.material)];
             if(!mat.castShadow)continue;
             if(prim.morphTargets||!prim.jointPalette.empty()||mat.alpha!=AlphaMode::Opaque||
                mat.transparent||mat.shaderGraph||macro::analyticSurfaceEnabled(mat.macro)||
                macro::heightReliefProfileEnabled(mat.macro))return false;
-            if(prim.indexCount%3||size_t(prim.firstIndex)>model.indices.size()||
-               size_t(prim.indexCount)>model.indices.size()-prim.firstIndex||
-               size_t(prim.indexCount/3)>limit-out.size()-staged.size())return false;
-            for(size_t i=0;i<prim.indexCount;i+=3){
+            if(prim.indexCount%3||size_t(prim.indexCount/3)>limit-out.size()-staged.size())return false;
+            if(!prim.indexCount)continue;
+            const std::span<const uint32_t> indices=resolve(size_t(node.mesh),p,prim);
+            if(indices.size()!=prim.indexCount)return false;
+            for(size_t i=0;i<indices.size();i+=3){
                 float4 p[3]{};
                 for(size_t k=0;k<3;++k){
-                    const auto idx=model.indices[size_t(prim.firstIndex)+i+k];
-                    if(idx>=model.vertices.size())return false;
-                    const auto v=transform.transformPoint(model.vertices[idx].pos);
+                    const auto idx=indices[i+k];
+                    if(idx>=vertices.size())return false;
+                    const auto v=transform.transformPoint(vertices[idx].pos);
                     if(!position(v))return false;
                     p[k]={v.x,v.y,v.z,0.f};
                 }
@@ -57,5 +65,16 @@ inline bool appendLumaRigidModelCasters(const Model& model,const mat4& world,
     }
     out.insert(out.end(),staged.begin(),staged.end());
     return true;
+}
+inline bool appendLumaRigidModelCasters(const Model& model,const mat4& world,
+        std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
+        std::optional<GeometryClipmapTileKey> fallbackTile={}) {
+    if(model.indices.empty())return false;
+    return appendLumaRigidIndexedCasters(model,world,model.vertices,
+        [&](size_t,size_t,const Primitive& prim)->std::span<const uint32_t>{
+            if(size_t(prim.firstIndex)>model.indices.size()||
+               size_t(prim.indexCount)>model.indices.size()-prim.firstIndex)return {};
+            return std::span<const uint32_t>(model.indices).subspan(prim.firstIndex,prim.indexCount);
+        },out,limit,fallbackTile);
 }
 } // namespace aiverse::render

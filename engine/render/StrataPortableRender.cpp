@@ -73,6 +73,42 @@ bool PortableSource::validFor(const Model& source) const {
                 : dedicated_));
 }
 
+std::span<const ModelVertex> PortableSource::preparedCpuVertices(const Model& alias)const {
+    if(!source_||!validFor(*source_)||partial()||streaming_||sidecarSkipped_||
+       alias.vb!=source_->vb||alias.ib!=indexBuffer_||
+       alias.gpuBaseVertex!=baseVertex_||alias.gpuFirstIndex!=firstIndex_||
+       alias.geometryRevision!=sourceGeometryRevision_||
+       alias.materialRevision!=sourceMaterialRevision_||alias.geometry||
+       alias.nodes.size()!=source_->nodes.size()||alias.meshes.size()!=source_->meshes.size())
+        return {};
+    return source_->vertices;
+}
+std::span<const uint32_t> PortableSource::preparedCpuIndices(
+        const Model& alias,size_t mesh,size_t primitive)const {
+    if(preparedCpuVertices(alias).empty()||mesh>=alias.meshes.size()||
+       primitive>=alias.meshes[mesh].primitives.size()||
+       primitiveOffsets_.size()!=asset_->primitives.size())return {};
+    const auto& definition=alias.meshes[mesh];
+    if(!definition.lods.empty()||definition.shadowBatch.indexCount||!definition.materialBatches.empty())
+        return {};
+    const auto& p=definition.primitives[primitive];
+    if(!p.indexCount||p.indexCount%3||p.material<0||
+       uint64_t(p.firstIndex)+p.indexCount>indexCount_)return {};
+    // The alias offsets are relative to the exact combined auxiliary
+    // stream. Adjacent clusters can be merged, but never across source
+    // primitive entries. No GPU base offset is added to CPU array indices.
+    const auto it=std::upper_bound(primitiveOffsets_.begin(),primitiveOffsets_.end(),p.firstIndex);
+    if(it==primitiveOffsets_.begin())return {};
+    const size_t ordinal=size_t(it-primitiveOffsets_.begin()-1);
+    const auto& entry=asset_->primitives[ordinal];
+    if(entry.mesh!=mesh||entry.material!=uint32_t(p.material)||
+       !safePrimitive(*source_,entry.mesh,entry.primitive,entry.material))return {};
+    const size_t first=size_t(p.firstIndex)-primitiveOffsets_[ordinal];
+    const auto& indices=entry.geometry.indices;
+    if(first>indices.size()||p.indexCount>indices.size()-first)return {};
+    return std::span<const uint32_t>(indices).subspan(first,p.indexCount);
+}
+
 void CompressedIndexStore::build(const std::vector<uint32_t>& indices) {
     clear();
     size_=indices.size();

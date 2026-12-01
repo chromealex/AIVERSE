@@ -5,6 +5,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/StrataPortableRender.h"
+#include "engine/render/LumaStrataCasterSource.h"
 #include "engine/render/Geometry.h"
 
 #include <cassert>
@@ -183,10 +184,33 @@ static void testBackend(gfx::Backend backend,bool mdi){
     assert(renderModel.meshes.size()==1);
     assert(renderModel.meshes[0].primitives.size()==2);
     assert(renderModel.materials.size()==original.materials.size());
+    {
+        const auto fineIndices=staged.preparedCpuIndices(renderModel,0,0);
+        assert(fineIndices.size()==3&&fineIndices.data()==asset.primitives[0].geometry.indices.data()+6);
+        std::vector<GeometryClipmapLumaSceneCaster> casters;
+        const auto placement=mat4::translate({10,20,30});
+        assert(appendLumaPortableStrataCasters(staged,renderModel,placement,casters,2));
+        assert(casters.size()==2&&casters[0].triangle.a.x==9.5f&&casters[0].triangle.a.y==19.5f);
+        assert(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,3)&&casters.size()==2);
+        // No second selection and no borrowing from an unrelated GPU buffer.
+        auto saved=renderModel.ib;renderModel.ib={saved.id+999};
+        assert(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,4)&&casters.size()==2);
+        renderModel.ib=saved;
+    }
     assert(staged.prepareModel(mat4::identity(),{coarse},false,
                                renderModel,&error));
     assert(renderModel.meshes[0].primitives.size()==1);
     assert(renderModel.meshes[0].primitives[0].indexCount==6);
+    {
+        const auto coarseIndices=staged.preparedCpuIndices(renderModel,0,0);
+        assert(coarseIndices.size()==6&&coarseIndices.data()==asset.primitives[0].geometry.indices.data());
+        std::vector<GeometryClipmapLumaSceneCaster> casters;
+        assert(appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,2)&&casters.size()==2);
+        auto& p=renderModel.meshes[0].primitives[0];const auto saved=p.firstIndex;
+        p.firstIndex=uint32_t(asset.primitives[0].geometry.indices.size()-3);
+        assert(!appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,4)&&casters.size()==2);
+        p.firstIndex=saved;
+    }
     assert(staged.prepareModel(mat4::identity(),{},true,
                                renderModel,&error));
     assert(renderModel.meshes[0].primitives.size()==2);
@@ -284,6 +308,10 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
             assert(merged.meshes[0].primitives.size()==1);
             assert(merged.meshes[0].primitives[0].firstIndex==first);
             assert(merged.meshes[0].primitives[0].indexCount==total);
+            const auto indices=staged.preparedCpuIndices(merged,0,0);
+            assert(indices.size()==total);
+            std::vector<GeometryClipmapLumaSceneCaster> casters;
+            assert(appendLumaPortableStrataCasters(staged,merged,mat4::identity(),casters,total/3)&&casters.size()==total/3);
         }else{
             assert(merged.meshes[0].primitives.size()==2);
         }
