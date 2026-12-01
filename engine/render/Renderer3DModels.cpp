@@ -2457,6 +2457,7 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
     if(item.mat->macro.mode!=macro::MaterialMode::Off){
         ++macroDetailDraws_[tier];
         if(item.mat->macro.mode==macro::MaterialMode::Granular)++macroGranularDetailDraws_[tier];
+        if(item.mat->shaderGraph==wind::windRigGraph())++macroWindDetailDraws_[tier];
         if(subsurfaceShaderActive(*item.mat)&&effectiveSubsurface(*item.mat).mode==SubsurfaceMode::Thin)
             ++macroThinDetailDraws_[tier];
     }
@@ -2569,11 +2570,22 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         for(uint32_t n=0;n<count&&screenDetail!=macro::screenDetailAll;++n){
             const auto& x=modelItems_[items[n]];
             if(!x.rigid||!x.prim||!x.model||!x.mat||x.gpuLodAvailable||
-               x.gpuIndexed.commands.valid()||x.displacedVertexSource||x.vertexOverride.valid()){
+               x.gpuIndexed.commands.valid()||x.vertexOverride.valid()){
                 screenDetail=macro::screenDetailAll;break;
             }
+            float3 margin{};
+            if(x.displacedVertexSource&&x.mat->shaderGraph){
+                if(x.mat->shaderGraph!=wind::windRigGraph()){
+                    screenDetail=macro::screenDetailAll;break;
+                }
+                // WindRig's authored displacement has a conservative
+                // object-space bound. Unknown graphs still retain the cap.
+                const float extent=wind::windRigMaxOffsetMetres({x.anim.x,x.anim.y,x.anim.z,x.anim.w});
+                if(!std::isfinite(extent)||extent>10.f){screenDetail=macro::screenDetailAll;break;}
+                margin={extent,extent,extent};
+            }
             const auto ppm=macro::projectedDetailPixelsPerMetre(viewProj_,x.world,
-                x.prim->boundsMin,x.prim->boundsMax,sceneW_,sceneH_);
+                x.prim->boundsMin-margin,x.prim->boundsMax+margin,sceneW_,sceneH_);
             const auto* height=resolveMaterialImageIndex(*x.model,macro::heightReliefImageIndex(*x.mat));
             screenDetail|=macro::projectedDetailMask(x.mat->macro,ppm,
                 height?height->width:0,height?height->height:0);
