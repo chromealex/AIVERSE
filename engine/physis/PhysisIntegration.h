@@ -46,6 +46,7 @@ inline void registerSnowpackPersistence(Simulation& sim,const SnowpackConfig& ex
                !validSnowpackConfig(snow->config)||snow->lastTick!=climate->tick||
                climate->cells.size()>snowpackMaxCells||
                climate->settings.width<=0||climate->settings.height<=0||
+               climate->settings.cellSizeMeters<=0||
                uint64_t(climate->settings.width)*uint64_t(climate->settings.height)!=climate->cells.size()||
                int64_t(climate->settings.originX)+climate->settings.width>std::numeric_limits<int32_t>::max()||
                int64_t(climate->settings.originZ)+climate->settings.height>std::numeric_limits<int32_t>::max())
