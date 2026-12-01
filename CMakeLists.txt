@@ -4562,7 +4562,8 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
         add_executable(aiverse_macro_renderer_materials_vulkan tests/render/macro_renderer_materials_metal.cpp)
         target_compile_definitions(aiverse_macro_renderer_materials_vulkan PRIVATE AIVERSE_MACRO_TEST_VULKAN=1)
         target_link_libraries(aiverse_macro_renderer_materials_vulkan PRIVATE
-            aiverse_client_runtime aiverse_gfx_vulkan aiverse_strata_portable Threads::Threads)
+            aiverse_client_runtime aiverse_gfx_vulkan aiverse_strata_portable
+            aiverse_strata_gpu_culling aiverse_strata_render_routing Threads::Threads)
         add_test(NAME macro_renderer_materials_vulkan COMMAND aiverse_macro_renderer_materials_vulkan
             "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-vulkan-captures" dedicated)
         add_test(NAME macro_renderer_gallery_vulkan COMMAND aiverse_macro_renderer_materials_vulkan

@@ -19,6 +19,9 @@ inline bool temporalReceiverBudget(int w,int h,size_t members) noexcept {
 struct ReceiverSourceKey {
     uint64_t entity=0,modelNamespace=0;
     uint32_t node=0,mesh=0,primitive=0,firstIndex=0,indexCount=0;
+    // Current-frame-only identity domain. Never compare its owner/ordinal
+    // to another frame or confuse it with a persistent entity namespace.
+    bool frameLocal=false;
     bool operator==(const ReceiverSourceKey&)const=default;
 };
 struct TemporalReceiverSource {
@@ -27,13 +30,15 @@ struct TemporalReceiverSource {
     mat4 world{};
     uint32_t owner=0; // exact two FP32 uint16 words, valid in this frame ONLY
     uint8_t mode=0;
+    bool historyEligible=true;
 };
 inline bool validTemporalReceiverTable(std::span<const TemporalReceiverSource> sources) noexcept {
     if(sources.empty()||sources.size()>maxTemporalReceiverSources)return false;
     for(size_t i=0;i<sources.size();++i){
         const auto& s=sources[i];
         if(!s.owner||!s.key.entity||!s.key.modelNamespace||!s.key.indexCount||
-           s.mode>4||!rigidTemporalTransform(s.world))return false;
+           s.mode>4||(s.key.frameLocal&&s.historyEligible)||
+           !rigidTemporalTransform(s.world))return false;
         for(size_t j=0;j<i;++j)
             if(s.owner==sources[j].owner||s.key==sources[j].key)return false;
     }
@@ -70,13 +75,17 @@ inline const TemporalReceiverSource* matchPreviousTemporalReceiver(
         const TemporalReceiverSource& current,std::span<const TemporalReceiverSource> previous) noexcept {
     // Tables are separately validated on publication. Compare the stable
     // key AND pose-free material/geometry revision; owner is irrelevant.
+    if(!current.historyEligible||current.key.frameLocal)return nullptr;
     for(const auto& s:previous)
-        if(s.key==current.key&&s.revision==current.revision&&s.mode==current.mode)return &s;
+        if(s.historyEligible&&!s.key.frameLocal&&s.key==current.key&&
+           s.revision==current.revision&&s.mode==current.mode)return &s;
     return nullptr;
 }
 inline bool temporalReceiverPreviousProjection(const TemporalReceiverSource& previous,
         const TemporalReceiverSource& current,const mat4& previousViewProjection,mat4& out) noexcept {
-    if(previous.key!=current.key||previous.revision!=current.revision||previous.mode!=current.mode||
+    if(!previous.historyEligible||!current.historyEligible||
+       previous.key.frameLocal||current.key.frameLocal||
+       previous.key!=current.key||previous.revision!=current.revision||previous.mode!=current.mode||
        !rigidTemporalTransform(previous.world)||!rigidTemporalTransform(current.world)||
        !finiteTemporalMatrix(previousViewProjection))return false;
     const auto mapped=previousViewProjection*previous.world*current.world.inverse();

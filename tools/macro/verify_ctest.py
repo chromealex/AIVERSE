@@ -119,6 +119,7 @@ def marker_spec(name):
             markers["macro_receiver_mixed_mdi"] = (r"^\[macro-materials\] PASS native mixed CPU routes and height composite MDI owner parity$", 1)
         elif name == "macro_renderer_materials_vulkan":
             markers["macro_receiver_mdi_capability"] = (r"^\[macro-materials\] (?:PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity|native CPU MDI receiver capability unavailable)$", 1)
+            markers["macro_receiver_gpu_strata"] = (r"^\[macro-materials\] (?:PASS Vulkan GPU STRATA native receiver exact cut and current-only history|Vulkan GPU STRATA receiver capability unavailable)$", 1)
         else:
             markers["macro_receiver_mdi_unavailable"] = (r"^\[macro-materials\] native CPU MDI receiver capability unavailable$", 1)
         return "[macro-materials]", markers

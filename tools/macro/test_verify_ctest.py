@@ -102,6 +102,12 @@ class EvidenceTests(unittest.TestCase):
             if name != "macro_renderer_materials_metal":
                 full += "\n[macro-materials] PASS native mixed CPU routes and height composite MDI owner parity"
                 self.assertFalse(self.report([(name, "run", None, base + "\n" + mdi)], [name])["passed"])
+            if name == "macro_renderer_materials_vulkan":
+                self.assertFalse(self.report([(name, "run", None, full)], [name])["passed"])
+                full += "\n[macro-materials] PASS Vulkan GPU STRATA native receiver exact cut and current-only history"
+                self.assertTrue(self.report([(name, "run", None, full.replace(
+                    "[macro-materials] PASS Vulkan GPU STRATA native receiver exact cut and current-only history",
+                    "[macro-materials] Vulkan GPU STRATA receiver capability unavailable"))], [name])["passed"])
             self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, base)], [name])["passed"])
             if name == "macro_renderer_materials_pooled_metal":

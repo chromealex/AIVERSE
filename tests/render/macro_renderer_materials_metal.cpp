@@ -15,6 +15,7 @@
 #include "MacroMaterialGallery.h"
 #if defined(AIVERSE_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
+#include "engine/render/StrataVulkanIndirectContract.h"
 #endif
 #include <algorithm>
 #include <array>
@@ -24,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -53,6 +55,7 @@ struct Capture {
     bool receiverHistoryStored=false,receiverHistoryUsed=false,receiverHistoryReady=false,receiverColorReady=false;
     uint32_t receiverMatchedSources=0;
     uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
+    uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
     Renderer3D::MacroLocalTileStats stats{};
     std::array<uint64_t,4> detailDraws{};
@@ -106,7 +109,8 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
         const std::filesystem::path& folder,bool automaticDetail=false,bool fullCoverage=true,
         const mat4& world=mat4::identity(),bool temporalJitter=false,bool secondOpaque=false,
         const mat4* secondWorld=nullptr,const std::vector<Material>* secondMaterials=nullptr,
-        std::span<const ModelDraw> extraDraws={},int primitiveMaterialFilter=-1){
+        std::span<const ModelDraw> extraDraws={},int primitiveMaterialFilter=-1,
+        const std::function<void(ModelDraw&)>& preparePrimary={}){
     Capture c;c.w=w;c.h=h;
     gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
     gfx::PassDesc output;output.colorTarget=dev.createTexture(td);
@@ -121,6 +125,7 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     ModelDraw draw;draw.model=&model;draw.materials=materials;draw.world=world;
     draw.primitiveMaterialFilter=primitiveMaterialFilter;
     if(temporalJitter)draw.persistentId=913;
+    if(preparePrimary)preparePrimary(draw);
     renderer.drawModel(draw);
     if(secondOpaque){
         draw.persistentId=914;draw.world=secondWorld?*secondWorld:mat4::translate({0,0,-.002f});
@@ -136,6 +141,9 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.drawnInstances=renderer.modelStats().drawnInstances;
     c.multiDrawSubmissions=renderer.modelStats().multiDrawSubmissions;
     c.indirectCommands=renderer.modelStats().indirectCommands;
+    c.strataGpuSubmitted=renderer.modelStats().strataGpuSubmitted;
+    c.strataGpuRejected=renderer.modelStats().strataGpuRejected;
+    c.strataGpuFallbackDraws=renderer.modelStats().strataGpuFallbackDraws;
     const auto& s=c.stats;
     const auto blockers=renderer.macroOpaqueReplayBlockers();
     const auto demand=renderer.macroTileDemandStats().uniqueTiles;
@@ -1154,6 +1162,139 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             releaseModel(dev,*mdi);
             std::puts("[macro-materials] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity");
         }else std::puts("[macro-materials] native CPU MDI receiver capability unavailable");
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+        if(dev.supportsCompute()&&dev.supportsMultiDrawIndirect()&&dev.canUpdateSharedBuffers()){
+            // Same production metadata/pooled index owner and guarded
+            // single-source GPU compute contract as GeometryScene.
+            auto gpu=makeReliefScene();gpu->path="macro-gpu-strata-receiver";
+            gpu->materials[0].macro.mode=macro::MaterialMode::Granular;
+            gpu->materials[0].macro.maxDetail=3;
+            require(uploadModel(dev,*gpu,true)&&gpu->geometryPoolPage,"actual pooled STRATA source");
+            const auto gpuAsset=exactFrontiers(*gpu);
+            strata::GpuMetadataScene metadataScene;
+            const std::string sourceKey="macro-gpu-strata-receiver";
+            require(metadataScene.stage(dev,sourceKey,*gpu,gpuAsset),"production GPU metadata stage");
+            strata::GpuMetadataScene::IndexBinding binding{};
+            require(metadataScene.indexBinding(sourceKey,*gpu,binding),"real GPU pooled index binding");
+            const auto metadata=metadataScene.find(sourceKey,*gpu);
+            require(metadata.valid(),"resident GPU metadata");
+            strata::GpuClusterCulling selector;
+            const auto gpuCam=cameraAt(0,0,.003f);
+            const auto gpuLeft=mat4::translate({-.02f,0,0});
+            const auto gpuRight=mat4::translate({.019f,0,-.002f});
+            const auto gpuRightMoved=mat4::translate({.0188f,0,-.002f});
+            const auto gpuCapture=[&](const char* label,uint64_t id,float threshold,
+                    const mat4& ordinaryWorld,uint32_t expectedClusters,bool invalidView=false){
+                ModelDraw ordinary;ordinary.model=model.get();ordinary.materials=&off;
+                ordinary.world=ordinaryWorld;ordinary.persistentId=914;
+                ordinary.primitiveMaterialFilter=0;
+                const std::array<ModelDraw,1> extras{ordinary};
+                strata::GpuSelectionReadback selection{};
+                bool readbackReady=false;
+                const auto prepare=[&](ModelDraw& draw){
+                    const mat4 selectedWorld=draw.world*gpu->bindWorld[0];
+                    strata::GpuPassConfig config;
+                    config.viewProjection=renderer.viewProj();
+                    config.width=renderer.sceneWidth();config.height=renderer.sceneHeight();
+                    config.clipDepthZeroToOne=renderer.clipDepthZeroToOne();
+                    config.errorThresholdPixels=threshold;config.maxOutputClusters=16;
+                    strata::VulkanIndirectContract contract{};strata::GpuPassConfig guarded{};
+                    require(strata::prepareVulkanIndirectPrimitiveContract(dev,*gpu,gpuAsset,binding,0,
+                        config,false,contract,guarded,&error),"guarded GPU STRATA draw contract");
+                    strata::GpuSelectionSubmission submission{};
+                    require(selector.dispatch(dev,metadata,{strata::makeGpuSceneInstance(selectedWorld,0,1)},
+                        guarded,dev.frameSerial(),submission)&&
+                        strata::validateVulkanIndirectSubmission(dev,*gpu,contract,submission,&error),
+                        "actual GPU STRATA selection dispatch");
+                    require(selector.requestReadback(dev,submission,[&](strata::GpuSelectionReadback read){
+                        selection=std::move(read);readbackReady=true;
+                    }),"diagnostic completed-cut readback request");
+                    GpuIndexedSelectionPacket packet{};
+                    packet.commands=submission.indirect;packet.vertex=contract.vertex;packet.index=contract.index;
+                    packet.selectedWorld=selectedWorld;packet.viewProjection=guarded.viewProjection;
+                    if(invalidView)packet.viewProjection.m[0]+=.01f;
+                    packet.viewWidth=guarded.width;packet.viewHeight=guarded.height;
+                    packet.frameSerial=contract.expectedFrameSerial;packet.geometryRevision=contract.geometryRevision;
+                    packet.materialRevision=contract.materialRevision;packet.commandCapacity=submission.capacity;
+                    packet.sourceFirstIndex=contract.originalFirstIndex-gpu->gpuFirstIndex;
+                    packet.sourceIndexCount=contract.originalIndexCount;packet.sourceBaseVertex=contract.pooledBaseVertex;
+                    packet.sourceMesh=0;packet.sourcePrimitive=0;packet.expectedMaterial=contract.expectedMaterial;
+                    packet.metadata=metadata;packet.selector=&selector;packet.instanceToken=1;
+                    packet.errorThresholdPixels=threshold;packet.exclusive=true;
+                    draw.gpuIndexed=packet;draw.flags|=kDrawStatic;
+                    // Match GeometryScene's deliberate lack of a persistent
+                    // render-cache identity on GPU-selected ModelDraws.
+                    draw.persistentId=0;
+                };
+                auto c=captureView(dev,renderer,prisma,*gpu,nullptr,gpuCam,96,96,id,false,0,label,folder,
+                    false,false,gpuLeft,true,false,nullptr,nullptr,extras,0,prepare);
+                require(readbackReady&&selection.valid()&&selection.ranges.size()==expectedClusters,
+                    "actual completed parent/leaf GPU cut (diagnostic only)");
+                return c;
+            };
+            constexpr uint64_t strataRawView=933,strataMrtView=934,strataColdView=935;
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            const auto strataRawParent=gpuCapture("receivers_gpu_strata_raw_parent",strataRawView,100000.f,gpuRight,1);
+            const auto strataRawLeaf=gpuCapture("receivers_gpu_strata_raw_leaf",strataRawView,.001f,gpuRightMoved,2);
+            require(strataRawParent.strataGpuSubmitted==1&&strataRawLeaf.strataGpuSubmitted==1&&
+                !strataRawParent.receiversRequested&&!strataRawLeaf.receiversRequested,
+                "ordinary selected GPU frontier without receiver MRT");
+            prisma.retireView(strataRawView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            const auto strataParent=gpuCapture("receivers_gpu_strata_mrt_parent",strataMrtView,100000.f,gpuRight,1);
+            const auto strataLeaf=gpuCapture("receivers_gpu_strata_mrt_leaf",strataMrtView,.001f,gpuRightMoved,2);
+            const auto strataCold=gpuCapture("receivers_gpu_strata_mrt_cold",strataColdView,.001f,gpuRightMoved,2);
+            const auto verifyStrata=[&](const Capture& reference,const Capture& actual,const Capture* cold){
+                require(actual.strataGpuSubmitted==1&&!actual.strataGpuRejected&&!actual.strataGpuFallbackDraws&&
+                    actual.receiverMrtEncoded&&!actual.receiverReplayEncoded&&actual.receiversRequested,
+                    "one original GPU-selected STRATA submission, native receiver MRT");
+                require(actual.receiverSources.size()==2&&macro::validCompactReceiverTable(actual.receiverSources)&&
+                    actual.receivers.success()&&actual.receivers.format==gfx::PixelFormat::RGBA16F&&
+                    actual.receivers.pixels.size()==8*actual.pixels(),"current STRATA and stable direct source table");
+                (void)compareZoomReference(reference,actual);
+                verifyStored(actual);
+                size_t gpuVisible=0,stableVisible=0;
+                for(size_t p=0;p<actual.pixels();++p){
+                    float4 raw{};const auto* bytes=actual.receivers.pixels.data()+8*p;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    if(actual.depthAt(p)==1.f){
+                        require(!macro::unpackTemporalReceiverHistory(encoded,raw),"STRATA background invalid");continue;
+                    }
+                    require(macro::unpackTemporalReceiverHistory(encoded,raw),"STRATA compact decode");
+                    const auto* observed=macro::decodeTemporalReceiver(raw,actual.depthAt(p),actual.receiverSources);
+                    require(observed!=nullptr,"actual native depth/owner match");
+                    if(observed->key.frameLocal){
+                        require(!observed->historyEligible&&observed->mode==2,"GPU-selected current-only receiver");
+                        ++gpuVisible;
+                        if(cold)require(std::memcmp(actual.receiverColor.pixels.data()+8*p,
+                            cold->receiverColor.pixels.data()+8*p,8)==0,"changed cut uses cold current colour");
+                    }else{
+                        require(observed->historyEligible&&observed->key.entity==914&&observed->mode==0,
+                            "stable ordinary receiver unaffected");
+                        ++stableVisible;
+                    }
+                }
+                require(gpuVisible>32&&stableVisible>32,"both independently visible receiver classes");
+            };
+            verifyStored(strataCold);
+            verifyStrata(strataRawParent,strataParent,nullptr);
+            verifyStrata(strataRawLeaf,strataLeaf,&strataCold);
+            require(strataParent.receiverHistoryStored&&!strataParent.receiverHistoryUsed&&
+                strataLeaf.receiverHistoryStored&&strataLeaf.receiverHistoryUsed&&
+                strataLeaf.receiverMatchedSources==1&&!strataCold.receiverHistoryUsed,
+                "only stable direct receiver matches across GPU frontier change");
+            prisma.retireView(strataColdView);
+            const auto stalePacket=gpuCapture("receivers_gpu_strata_wrong_view",strataMrtView,.001f,gpuRightMoved,2,true);
+            require(!stalePacket.strataGpuSubmitted&&stalePacket.strataGpuRejected==1&&
+                stalePacket.strataGpuFallbackDraws==1&&!stalePacket.receiverMrtEncoded&&
+                !stalePacket.receiversRequested,"wrong-view packet follows ordinary fallback");
+            prisma.retireView(strataMrtView);
+            require(dev.waitForResourceIdle(),"STRATA receiver resources completed");
+            selector.shutdown(dev);metadataScene.shutdown(dev);releaseModel(dev,*gpu);
+            std::puts("[macro-materials] PASS Vulkan GPU STRATA native receiver exact cut and current-only history");
+        }else std::puts("[macro-materials] Vulkan GPU STRATA receiver capability unavailable");
+#endif
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
         const auto disabled=receiverCapture("receivers_disabled",left,right,packed,receiverView);
         require(!disabled.receiversRequested&&!disabled.receiverReplayEncoded&&!disabled.receiverHistoryStored&&

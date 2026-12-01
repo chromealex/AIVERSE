@@ -2084,9 +2084,10 @@ private:
     bool bindMeshDrawState(const DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
+    bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
     bool makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
-            macro::TemporalReceiverSource& source) const;
-    struct MacroReceiverBatch { uint32_t count=0; bool cpuMdi=false; };
+            macro::TemporalReceiverSource& source,bool allowFrameLocal=false) const;
+    struct MacroReceiverBatch { uint32_t count=0; bool cpuMdi=false; bool gpuStrata=false; };
     bool renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
             std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches);
     uint64_t packModelIndirectCommands(const uint32_t* items,uint32_t count,

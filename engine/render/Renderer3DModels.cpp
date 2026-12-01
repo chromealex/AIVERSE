@@ -2333,22 +2333,122 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
     return dev_->gpuHealthy();
 }
 
+// Both the ordinary renderer and the optional native receiver transaction
+// consume exactly the existing pass/pose/material/revision checked packet.
+bool Renderer3D::canSubmitStrataGpuPacket(const ModelItem& strataItem,
+        const GpuIndexedSelectionPacket& packet,int phase) const {
+    if(!dev_||!packet.valid())return false;
+    const bool correctMain=phase==1 && geometryMainView_ &&
+        !auxiliaryModelPass_ &&
+        packet.matchesView(GpuIndexedPass::MainOpaque,
+                           viewProj_,sceneW_,sceneH_) &&
+        (quality_==ShadowQuality::Off ||
+         strataItem.gpuShadowIndexed.valid());
+    const bool correctSun=phase==0 &&
+        !auxiliaryModelPass_ && quality_!=ShadowQuality::Off &&
+        packet.matchesView(GpuIndexedPass::SunShadow,
+                           lightViewProj_,shadowSize_,shadowSize_) &&
+        strataItem.castShadow &&
+        !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
+    const bool correctSpot=phase==0 &&
+        auxiliaryModelPass_ &&
+        packet.matchesView(GpuIndexedPass::SpotShadow,
+            lightViewProj_,geometryShadowSize_,geometryShadowSize_) &&
+        strataItem.castShadow &&
+        !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
+    const bool correctReflection=phase==1 &&
+        auxiliaryModelPass_ && !geometryMainView_ &&
+        packet.matchesView(GpuIndexedPass::PlanarReflection,
+            viewProj_,sceneW_,sceneH_);
+    return (correctMain || correctSun ||
+                         correctSpot || correctReflection) &&
+        !drawCallDebug_ &&
+        dev_->info().backend==gfx::Backend::Vulkan &&
+        dev_->supportsMultiDrawIndirect() && dev_->gpuHealthy() &&
+        dev_->frameSerial()==packet.frameSerial &&
+        !gpuModelCommandsReady_ &&
+        packet.sourceIndexCount>0 &&
+        strataItem.model && strataItem.prim && strataItem.mat &&
+        strataItem.model->vb==packet.vertex &&
+        strataItem.model->ib==packet.index &&
+        strataItem.model->geometryRevision==packet.geometryRevision &&
+        strataItem.model->materialRevision==packet.materialRevision &&
+        packet.sourceBaseVertex>=0 &&
+        strataItem.model->gpuBaseVertex==uint32_t(packet.sourceBaseVertex) &&
+        strataItem.firstIndex==packet.sourceFirstIndex &&
+        strataItem.indexCount==packet.sourceIndexCount &&
+        strataItem.model->geometryPoolPage &&
+        !strataItem.model->geometry &&
+        strataItem.model->meshes.size()==1 &&
+        !strataItem.model->materials.empty() &&
+        strataItem.model->nodes.size()==1 &&
+        packet.sourceMesh==0 &&
+        packet.sourcePrimitive<
+            strataItem.model->meshes[0].primitives.size() &&
+        strataItem.model->meshes[0].primitives.size()<=16 &&
+        strataItem.prim==&strataItem.model->meshes[0].primitives[
+            packet.sourcePrimitive] &&
+        packet.expectedMaterial<
+            strataItem.model->materials.size() &&
+        strataItem.mat==&strataItem.model->materials[
+            packet.expectedMaterial] &&
+        strataItem.rigid && strataItem.joints<0 &&
+        strataItem.morph<0 && !strataItem.baked &&
+        !strataItem.mat->shaderGraph &&
+        strataItem.mat->alpha==AlphaMode::Opaque &&
+        !strataItem.mat->transparent &&
+        strataItem.gi==0 && !strataItem.materialRole &&
+        strataItem.shadowRole!=2 && !strataItem.paletteMaterials &&
+        strataItem.lodThreshold>=1.f && !strataItem.lodInvert &&
+        strataItem.tint.w>=.99f &&
+        strataItem.dissolve<=0.f &&
+        (strataItem.flags&kDrawStatic)!=0 &&
+        !transparentItem(strataItem.flags) &&
+        strataItem.outline.w==0.f &&
+        std::memcmp(strataItem.world.m,
+                    packet.selectedWorld.m,
+                    sizeof(packet.selectedWorld.m))==0;
+}
+
 bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
-        macro::TemporalReceiverSource& source) const {
+        macro::TemporalReceiverSource& source,bool allowFrameLocal) const {
+    const bool strata=cmd.kind==macro::SelectedOpaqueKind::StrataIndirect;
     if(!macro::validSelectedOpaqueCommand(cmd)||cmd.kind==macro::SelectedOpaqueKind::Mesh||
-       cmd.gpuSelected()||cmd.instancePalette||!canBindMacroTileModel(cmd))return false;
+       (cmd.gpuSelected()&&(!strata||!allowFrameLocal))||
+       cmd.instancePalette||!canBindMacroTileModel(cmd))return false;
     const auto& it=modelItems_[cmd.sourceSlot];
-    if(!it.inView||!it.motionPersistentId||it.motionNodeIndex<0||it.outline.w!=0.f||
+    const bool frameLocal=strata||!it.motionPersistentId;
+    if(!it.inView||(frameLocal&&!allowFrameLocal)||it.motionNodeIndex<0||it.outline.w!=0.f||
        it.dissolve>0.f||it.mat->alpha!=AlphaMode::Opaque||
        !macro::rigidTemporalTransform(it.world))return false;
-    source.key={it.motionPersistentId,uint64_t(reinterpret_cast<uintptr_t>(it.model)),
-        uint32_t(it.motionNodeIndex),it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount};
+    if(strata){
+        const auto& packet=it.gpuIndexed;
+        if(!canSubmitStrataGpuPacket(it,packet,1)||!packet.metadata.valid()||!packet.selector||
+           !packet.instanceToken||cmd.gpuArguments!=packet.commands||cmd.gpuOffset||
+           cmd.gpuDrawCount!=packet.commandCapacity||
+           cmd.gpuStride!=sizeof(gfx::DrawIndexedIndirectCommand))return false;
+    }
+    // A selected frontier is not a stable primitive geometry revision.
+    // Even a persistent source entity must remain current-frame-only
+    // until the actual selected cut has a GPU-certified history identity.
+    // GeometryScene intentionally supplies persistentId=0 for its GPU
+    // packets; do not turn renderer/cache IDs back on to fake stability.
+    source.key={frameLocal?uint64_t(cmd.owner):it.motionPersistentId,
+        uint64_t(reinterpret_cast<uintptr_t>(it.model)),uint32_t(it.motionNodeIndex),
+        it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,frameLocal};
     source.owner=cmd.owner;source.mode=cmd.macroMode;source.world=it.world;
+    source.historyEligible=!frameLocal;
     macro::TemporalMemberHash revision;
     revision.add(it.model->geometryRevision);revision.add(it.model->materialRevision);
     revision.add(cmd.vertex.id);revision.add(cmd.index.id);
-    revision.add(cmd.cpu.firstIndex);revision.add(cmd.cpu.indexCount);
-    revision.add(uint64_t(int64_t(cmd.cpu.baseVertex)));
+    if(strata){
+        const auto& packet=it.gpuIndexed;
+        revision.add(packet.metadata.id);revision.add(packet.sourceFirstIndex);
+        revision.add(packet.sourceIndexCount);revision.add(uint64_t(int64_t(packet.sourceBaseVertex)));
+    }else{
+        revision.add(cmd.cpu.firstIndex);revision.add(cmd.cpu.indexCount);
+        revision.add(uint64_t(int64_t(cmd.cpu.baseVertex)));
+    }
     revision.add(gpuMaterialStateHash(*it.model,*it.mat));
     revision.add(it.flags);revision.add(it.flashColor);
     for(float value:{it.tint.x,it.tint.y,it.tint.z,it.tint.w,it.team.x,it.team.y,it.team.z,
@@ -2358,9 +2458,9 @@ bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueComm
     source.revision=revision.value;return true;
 }
 
-// Replace the original sorted direct/CPU-instanced/CPU MDI sequence.
+// Replace the original sorted direct/CPU-instanced/CPU MDI/STRATA sequence.
 // Each group retains its actual route, run boundaries and firstInstance.
-// Never replace GPU selection or publish an incomplete receiver table.
+// STRATA borrows the exact GPU-selected packet, never rebuilds its cut.
 // On a partial encode failure,
 // discard the complete scene colour/depth transaction and let the existing
 // renderer draw its ordinary pass. No partial source inventory is committed.
@@ -2390,7 +2490,7 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
         seen[slot]=true;const auto& it=modelItems_[slot];
         if(!it.model||!it.mat||!it.prim||!it.rigid||it.model->geometry||
            it.nodeIndex>=it.model->nodes.size()||it.model->nodes[it.nodeIndex].mesh!=int(it.meshIndex)||
-           it.gpuLodAvailable||it.gpuIndexed.valid()||it.shadowRole||it.materialRole||
+           it.gpuLodAvailable||it.shadowRole||it.materialRole||
            it.joints>=0||it.baked||it.morph>=0||it.vertexOverride.valid()||
            it.displacedVertexSource||it.paletteMaterials||it.gi||
            it.lodThreshold<1.f||it.lodInvert||it.dissolve>0.f||it.mat->shaderGraph||
@@ -2405,13 +2505,25 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
         bool existingIndirectBuffer=false;
     };
     std::vector<PreparedBatch> prepared;prepared.reserve(batches.size());
-    bool analytical=false,hasMdi=false;
+    const bool allowFrameLocal=std::any_of(batches.begin(),batches.end(),
+        [](const MacroReceiverBatch& batch){return batch.gpuStrata;});
+    bool analytical=false,hasMdi=false,hasStrata=false;
     size_t offset=0;
     for(const auto& batch:batches){
-        const uint32_t count=batch.count;const bool cpuMdi=batch.cpuMdi;
+        const uint32_t count=batch.count;const bool cpuMdi=batch.cpuMdi,gpuStrata=batch.gpuStrata;
         if(!count||count>sorted.size()-offset||
            (count>1&&((!cpuMdi&&!modelInstancingEnabled_)||count>instanceLimit_))||
-           (cpuMdi&&(count<2||!modelMultiDrawEnabled_||!dev_->supportsMultiDrawIndirect())))return false;
+           (cpuMdi&&(count<2||!modelMultiDrawEnabled_||!dev_->supportsMultiDrawIndirect()))||
+           (gpuStrata&&(cpuMdi||count!=1)))return false;
+        // Never silently absorb a valid GPU packet into a CPU batch. The
+        // old ordinary route is the only authority for ambiguous selection.
+        for(uint32_t n=0;n<count;++n)
+            if(modelItems_[sorted[offset+n]].gpuIndexed.valid()!=gpuStrata)return false;
+        if(gpuStrata){
+            const auto& it=modelItems_[sorted[offset]];
+            if(!canSubmitStrataGpuPacket(it,it.gpuIndexed,1))return false;
+            hasStrata=true;
+        }
         auto& plan=prepared.emplace_back();
         size_t mdiRun=0;
         if(cpuMdi){
@@ -2467,11 +2579,16 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
         for(uint32_t n=0;n<count;++n){
             const uint32_t slot=sorted[offset+n];
             macro::SelectedOpaqueCommand cmd;
-            cmd.kind=cpuMdi?macro::SelectedOpaqueKind::CpuMdi:
+            cmd.kind=gpuStrata?macro::SelectedOpaqueKind::StrataIndirect:
+                cpuMdi?macro::SelectedOpaqueKind::CpuMdi:
                 canonical?macro::SelectedOpaqueKind::ModelCanonical:macro::SelectedOpaqueKind::ModelDirect;
             cmd.sourceSlot=slot;cmd.owner=macro::selectedOpaqueOwner(false,slot);
             cmd.pipeline=ordinary;cmd.vertex=first.model->vb;cmd.index=first.model->ib;
-            if(cpuMdi){
+            if(gpuStrata){
+                const auto& packet=first.gpuIndexed;
+                cmd.gpuArguments=packet.commands;cmd.gpuDrawCount=packet.commandCapacity;
+                cmd.gpuStride=sizeof(gfx::DrawIndexedIndirectCommand);
+            }else if(cpuMdi){
                 const auto& mdiCommands=plan.mdiCommands;
                 while(mdiRun<mdiCommands.size()&&n>=mdiCommands[mdiRun].firstInstance+
                       mdiCommands[mdiRun].instanceCount)++mdiRun;
@@ -2484,18 +2601,22 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
             }
             cmd.macroMode=mode;
             macro::TemporalReceiverSource source;
-            if(!makeMacroTemporalReceiverSource(cmd,source))return false;
+            if(!makeMacroTemporalReceiverSource(cmd,source,allowFrameLocal))return false;
             cmd.pipeline=mrt;
             commands.push_back(cmd);sources.push_back(source);
         }
-        if(!cpuMdi)plan.triangles=uint64_t(first.indexCount/3u)*count;
+        // A selected GPU cluster count is unknown until completion.
+        if(!cpuMdi&&!gpuStrata)plan.triangles=uint64_t(first.indexCount/3u)*count;
         analytical|=mode>=2;
         offset+=count;
     }
     // Preserve the established fallback for MDI-enabled scenes without
     // any certified MDI group. Never pretend that those exercised MDI.
-    if(offset!=sorted.size()||!analytical||(modelMultiDrawEnabled_&&!hasMdi)||
-       !macro::validCompactReceiverTable(sources))return false;
+    uint64_t checkedDrawCost=0;
+    if(offset!=sorted.size()||!analytical||(modelMultiDrawEnabled_&&!hasMdi&&!hasStrata)||
+       !macro::validCompactReceiverTable(sources)||
+       !macro::selectedOpaqueReplayCost(*dev_,commands,checkedDrawCost)||
+       checkedDrawCost>macro::maxSelectedOpaqueReplayDraws)return false;
     const auto t=post_->macroReceiverNativeTargets(w,h,mainPass.depthTarget);
     if(!t.nativeMrt||!macro::validTemporalReceiverTargets(*dev_,t,mainPass.depthTarget,w,h)||
        t.metadata==mainPass.colorTarget)return false;
@@ -2523,7 +2644,8 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
         // N single draws. Bind the original instance array once per batch.
         encoded=true;offset=0;
         for(size_t group=0;group<batches.size();++group){
-            const uint32_t count=batches[group].count;const bool cpuMdi=batches[group].cpuMdi;
+            const uint32_t count=batches[group].count;
+            const bool cpuMdi=batches[group].cpuMdi,gpuStrata=batches[group].gpuStrata;
             auto& plan=prepared[group];const auto& mdiCommands=plan.mdiCommands;
             const auto& cmd=commands[offset];
             macro::TileModelUniforms u;
@@ -2535,7 +2657,13 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
                applied!=cmd.macroMode||currentPipe_!=cmd.pipeline||!dev_->gpuHealthy()){
                 encoded=false;break;
             }
-            if(cpuMdi){
+            if(gpuStrata){
+                // Same GPU-authored guarded buffer and fixed capacity as
+                // the ordinary main pass. No readback, rewrite or new cut.
+                encoded=canSubmitStrataGpuPacket(modelItems_[cmd.sourceSlot],
+                    modelItems_[cmd.sourceSlot].gpuIndexed,1)&&
+                    dev_->drawIndexedIndirect(cmd.gpuArguments,cmd.gpuOffset,cmd.gpuDrawCount,cmd.gpuStride);
+            }else if(cpuMdi){
                 // Same CPU-authored ordered 20-byte command ABI and
                 // snapshot-on-update lifetime as the ordinary MDI path.
                 const size_t bytes=mdiCommands.size()*sizeof(mdiCommands[0]);
@@ -2568,19 +2696,29 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
     // detail counters, provenance and metadata. No extra geometry replay.
     offset=0;
     for(size_t group=0;group<batches.size();++group){
-        const uint32_t count=batches[group].count;const bool cpuMdi=batches[group].cpuMdi;
+        const uint32_t count=batches[group].count;
+        const bool cpuMdi=batches[group].cpuMdi,gpuStrata=batches[group].gpuStrata;
         const auto& plan=prepared[group];const auto& mdiCommands=plan.mdiCommands;
         for(uint32_t n=0;n<count;++n){
             const auto& cmd=commands[offset+n];
             const auto& item=modelItems_[cmd.sourceSlot];
             recordMacroSelectedModel(cmd.sourceSlot,1,cmd);
-            noteMacroTileDemand(item,1,cmd.macroMode);
-            recordModelSubmission(item,1,cpuMdi?ModelSubmissionKind::IndexedIndirect:
+            noteMacroTileDemand(item,1,cmd.macroMode,gpuStrata);
+            if(!sources[offset+n].historyEligible&&macroTemporalTracking_){
+                // If receiver resolve is unavailable, the global canonical
+                // path must not treat a current-only source as a stable cut.
+                macroTemporalStamp_.uncertain=true;
+                macroTemporalIdentityStamp_.uncertain=true;
+            }
+            recordModelSubmission(item,1,gpuStrata?ModelSubmissionKind::GpuIndirect:
+                cpuMdi?ModelSubmissionKind::IndexedIndirect:
                 count==1?ModelSubmissionKind::Direct:ModelSubmissionKind::DirectInstanced,cmd.pipeline);
         }
         const uint64_t triangles=plan.triangles;
         modelStats_.triangles+=triangles;
-        if(cpuMdi){
+        if(gpuStrata){
+            ++modelStats_.strataGpuCandidates;++modelStats_.strataGpuSubmitted;
+        }else if(cpuMdi){
             ++modelStats_.multiDrawSubmissions;
             modelStats_.indirectCommands+=mdiCommands.size();
             modelStats_.mdiIndirectCommandBytes+=mdiCommands.size()*sizeof(mdiCommands[0]);
@@ -2684,6 +2822,12 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
        !item.inView||!item.prim||!item.mat)return;
     const uint32_t tier=macro::logicalScreenDetail(appliedMacro);
     if(item.mat->macro.mode!=macro::MaterialMode::Off)++macroDetailDraws_[tier];
+    // An ordinary colour-only GPU-selected occluder can still change
+    // coverage of a MACRO receiver. Keep canonical fallback conservative
+    // whenever the view armed an opaque receiver/geometry inventory.
+    if(macroTemporalTracking_&&gpuSelection&&macroSelectedCommands_.active()){
+        macroTemporalStamp_.uncertain=true;macroTemporalIdentityStamp_.uncertain=true;
+    }
     if(macroTemporalTracking_&&tier>0){
         item.macroTemporalDepthEncoded|=tier>=2;
         macro::TemporalMemberHash signature;
@@ -4830,7 +4974,7 @@ void Renderer3D::renderModels(int phase) {
         std::min(size_t(instanceLimit_),size_t(diagnosticCpuMdiGroupCap_)):size_t(instanceLimit_);
     if(phase==1&&macroReceiverMrtPass_&&geometryMainView_&&!auxiliaryModelPass_){
         std::vector<MacroReceiverBatch> batches;
-        bool hasMdi=false;
+        bool hasMdi=false,hasStrata=false;
         const bool stableMdi=allowIndirect&&!autoBatchCpu&&!cpuMdiAdaptiveEnabled_&&!groupAdaptive&&
             !paletteSort&&!staticCrossModelSort&&!modelVirtualTextureResolver_;
         if(macro::temporalReceiverBudget(sceneW_,sceneH_,order_.size())&&!gpuModelCommandsReady_&&
@@ -4839,6 +4983,14 @@ void Renderer3D::renderModels(int phase) {
             // same contiguous MDI run, then the same direct/instance batch.
             for(size_t i=0;i<order_.size();){
                 const uint32_t firstIndex=order_[i];
+                const auto& item=modelItems_[firstIndex];
+                // Exactly the first choice in the ordinary submission loop.
+                // Reject the whole transaction if this packet cannot be
+                // certified rather than guessing which CPU fallback wins.
+                if(item.gpuIndexed.valid()){
+                    if(!canSubmitStrataGpuPacket(item,item.gpuIndexed,1)){batches.clear();break;}
+                    hasStrata=true;batches.push_back({1,false,true});++i;continue;
+                }
                 if(stableMdi&&order_.size()-i>=minIndirectCommands&&mdiFirstEligible(firstIndex)){
                     size_t end=i+1;
                     while(end<order_.size()&&end-i<mdiGroupLimit&&
@@ -4854,7 +5006,7 @@ void Renderer3D::renderModels(int phase) {
                 batches.push_back({uint32_t(j-i),false});i=j;
             }
         }
-        if(!batches.empty()&&(!modelMultiDrawEnabled_||hasMdi)){
+        if(!batches.empty()&&(!modelMultiDrawEnabled_||hasMdi||hasStrata)){
             // Never carry an encoder-local debug group across the optional
             // transaction's endPass/beginRenderTargets boundary.
             if(gpuGroup.device){gpuGroup.device->popGpuDebugGroup();gpuGroup.device=nullptr;}
@@ -5072,76 +5224,7 @@ void Renderer3D::renderModels(int phase) {
                 : strataItem.gpuIndexed);
         if(packet.valid()){
             ++modelStats_.strataGpuCandidates;
-            const bool correctMain=phase==1 && geometryMainView_ &&
-                !auxiliaryModelPass_ &&
-                packet.matchesView(GpuIndexedPass::MainOpaque,
-                                   viewProj_,sceneW_,sceneH_) &&
-                (quality_==ShadowQuality::Off ||
-                 strataItem.gpuShadowIndexed.valid());
-            const bool correctSun=phase==0 &&
-                !auxiliaryModelPass_ && quality_!=ShadowQuality::Off &&
-                packet.matchesView(GpuIndexedPass::SunShadow,
-                                   lightViewProj_,shadowSize_,shadowSize_) &&
-                strataItem.castShadow &&
-                !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
-            const bool correctSpot=phase==0 &&
-                auxiliaryModelPass_ &&
-                packet.matchesView(GpuIndexedPass::SpotShadow,
-                    lightViewProj_,geometryShadowSize_,geometryShadowSize_) &&
-                strataItem.castShadow &&
-                !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
-            const bool correctReflection=phase==1 &&
-                auxiliaryModelPass_ && !geometryMainView_ &&
-                packet.matchesView(GpuIndexedPass::PlanarReflection,
-                    viewProj_,sceneW_,sceneH_);
-            const bool eligible=(correctMain || correctSun ||
-                                 correctSpot || correctReflection) &&
-                !drawCallDebug_ &&
-                dev_->info().backend==gfx::Backend::Vulkan &&
-                dev_->supportsMultiDrawIndirect() && dev_->gpuHealthy() &&
-                dev_->frameSerial()==packet.frameSerial &&
-                !gpuModelCommandsReady_ &&
-                packet.sourceIndexCount>0 &&
-                strataItem.model && strataItem.prim && strataItem.mat &&
-                strataItem.model->vb==packet.vertex &&
-                strataItem.model->ib==packet.index &&
-                strataItem.model->geometryRevision==packet.geometryRevision &&
-                strataItem.model->materialRevision==packet.materialRevision &&
-                packet.sourceBaseVertex>=0 &&
-                strataItem.model->gpuBaseVertex==uint32_t(packet.sourceBaseVertex) &&
-                strataItem.firstIndex==packet.sourceFirstIndex &&
-                strataItem.indexCount==packet.sourceIndexCount &&
-                strataItem.model->geometryPoolPage &&
-                !strataItem.model->geometry &&
-                strataItem.model->meshes.size()==1 &&
-                !strataItem.model->materials.empty() &&
-                strataItem.model->nodes.size()==1 &&
-                packet.sourceMesh==0 &&
-                packet.sourcePrimitive<
-                    strataItem.model->meshes[0].primitives.size() &&
-                strataItem.model->meshes[0].primitives.size()<=16 &&
-                strataItem.prim==&strataItem.model->meshes[0].primitives[
-                    packet.sourcePrimitive] &&
-                packet.expectedMaterial<
-                    strataItem.model->materials.size() &&
-                strataItem.mat==&strataItem.model->materials[
-                    packet.expectedMaterial] &&
-                strataItem.rigid && strataItem.joints<0 &&
-                strataItem.morph<0 && !strataItem.baked &&
-                !strataItem.mat->shaderGraph &&
-                strataItem.mat->alpha==AlphaMode::Opaque &&
-                !strataItem.mat->transparent &&
-                strataItem.gi==0 && !strataItem.materialRole &&
-                strataItem.shadowRole!=2 && !strataItem.paletteMaterials &&
-                strataItem.lodThreshold>=1.f && !strataItem.lodInvert &&
-                strataItem.tint.w>=.99f &&
-                strataItem.dissolve<=0.f &&
-                (strataItem.flags&kDrawStatic)!=0 &&
-                !transparentItem(strataItem.flags) &&
-                strataItem.outline.w==0.f &&
-                std::memcmp(strataItem.world.m,
-                            packet.selectedWorld.m,
-                            sizeof(packet.selectedWorld.m))==0;
+            const bool eligible=canSubmitStrataGpuPacket(strataItem,packet,phase);
             uint8_t strataMacro=0;
             if(eligible && drawModelBatch(&order_[i],1,phase,false,false,false,&strataMacro)){
                 if(dev_->drawIndexedIndirect(packet.commands,0,
@@ -5159,11 +5242,12 @@ void Renderer3D::renderModels(int phase) {
                         recordMacroSelectedModel(order_[i],phase,cmd);
                     }
                     noteMacroTileDemand(strataItem,phase,strataMacro,true);
+                    recordModelSubmission(strataItem,phase,ModelSubmissionKind::GpuIndirect,currentPipe_);
                     lastItem_=&strataItem;
                     ++modelStats_.strataGpuSubmitted;
-                    if(correctSun)++modelStats_.strataGpuSunShadowSubmitted;
-                    if(correctSpot)++modelStats_.strataGpuSpotShadowSubmitted;
-                    if(correctReflection)++modelStats_.strataGpuReflectionSubmitted;
+                    if(packet.pass==GpuIndexedPass::SunShadow)++modelStats_.strataGpuSunShadowSubmitted;
+                    if(packet.pass==GpuIndexedPass::SpotShadow)++modelStats_.strataGpuSpotShadowSubmitted;
+                    if(packet.pass==GpuIndexedPass::PlanarReflection)++modelStats_.strataGpuReflectionSubmitted;
                     ++drawCalls_;
                     ++profile_.draws[size_t(phase)];
                     ++profile_.instances[size_t(phase)];
