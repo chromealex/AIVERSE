@@ -1211,6 +1211,7 @@ struct Bench {
                 r.set("macroThinDetailDraws",thin);r.set("macroGranularDetailDraws",granular);
                 r.set("macroAutoDetail",Json::fromBool(renderer.macroAutoDetail()));
                 r.set("physicalSkyEncoded",Json::fromBool(post.stats().physicalSkyEncoded));
+                r.set("macroDynamicGiBound",Json::fromBool(renderer.dynamicGiOverlayEnabled()));
                 r.set("temporalResolved",Json::fromBool(post.stats().temporalResolved));
                 r.set("macroModelError",Json::string(renderer.modelError()));
             }
