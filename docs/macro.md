@@ -1115,3 +1115,19 @@ displaced base deliberately remain ordinary until composite/continuous
 relief is supported. These permutations are NOT connected to the
 production renderer yet. Existing ordinary occluder replay is unchanged.
 See the 6c2a handoff for verification and remaining native gates.
+
+### TerraWeave integration stage 6c2b — exact native grain routing
+
+The optional HDR clipmap replay adapter now prewarms the four canonical
+grain phase pipelines and holds a frame-local U6 publication. Main and
+scratch bind the same view/material/fence/projection and actual selected
+direct/VT and regular/seam routes. Capture actual main grain mode and
+refuse mismatched replay rather than manufacture eligibility. Existing
+Renderer3D selected-command ledger, shared tile demand planner and
+composition guards remain authoritative. Demand is one conservative
+near-control region after actual grain draws, not visible sample proof.
+Unarmed or refused routes remain ordinary; incompatible known receiver/
+MRT/debug paths are excluded. No default scratch owner, new mesh or
+point cloud. Grain-only flat single near charts with U5 are supported
+in source; mixed/continuous/composite substrate relief remains pending.
+Native compilation and hardware validation NOT RUN.
