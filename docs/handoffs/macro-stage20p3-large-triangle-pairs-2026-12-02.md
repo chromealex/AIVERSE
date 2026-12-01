@@ -41,6 +41,8 @@ CPU/source assertions cover complete 16-face metric geometry, packing, active-ro
 
 Source anchors and both JSON documents validated during authoring. Engine compile, shader compiler, CTest, physical Metal/Vulkan and catalog NOT RUN. Run macro_material, macro_scene, macro_renderer_materials_metal, macro_renderer_materials_pooled_metal, macro_renderer_materials_vulkan, texture_graph_metal_gpu, texture_graph_vulkan_gpu, skill_catalog and skill_audit. Require nonzero `PASS production large triangle graph history` beyond first two faces, alongside earlier stages. No main merge.
 
+Isolated CPU C++20 verification PASS in the Linux container, using exact committed headers checked by Git blob hashes `06e04bfb0dd46aa5ac4b198f82dd9bc723a31d2b` (scheduler) and `a094d3f6bef85ec216f436c96f7e356d8f31a2fa` (large budget). Compiled with `c++ -std=c++20 -O2 -Wall -Wextra -Werror`. Enumerated 141481 ten-slot synthetic mapping layouts (114848 preserved, 26633 correctly rejected on overflow), including point/inverse adjacency and ordinary/grid rows; separately checked orphan, truncated and occupied auxiliary rejection. Exhaustive 114688 cap/face-count combinations, 631 rotating 96x96 schedule phases: exact counts and 294912-test bound PASS. This exercises the actual standalone policy templates, not full AIVERSE compilation, shader compilation, physical GPU execution or CTest. The authored sixteen-face renderer fixture is still unexecuted.
+
 ## Next
 
 Native verification and measured GPU scope, then larger immutable patch storage/acceleration and broader chart metrics. Thin/masked/transmitting receivers, deforming geometry, cross-face reuse and LumaWeave remain open.
