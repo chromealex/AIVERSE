@@ -1131,3 +1131,23 @@ MRT/debug paths are excluded. No default scratch owner, new mesh or
 point cloud. Grain-only flat single near charts with U5 are supported
 in source; mixed/continuous/composite substrate relief remains pending.
 Native compilation and hardware validation NOT RUN.
+
+### TerraWeave stage 6c3a — shared continuous-height ray and array publication
+
+Reuse the canonical NormalHeightTile, signed RG16 encoder, packHeightReliefGpu
+and continuous bilinear cell/root traversal. The external terrain asset
+owner publishes a bounded padded array (max 4 MiB), exact logical
+dimensions retained; no new material database/solver/mesh. Slot 14,
+15 texture slots, original PBR phase UV/gradients; U6 keys.w is
+one-based layer for relief, zero for grain-only. Main/native/candidate
+trace the same canonical field, base keeps original depth; preserve
+authored normal-map shading on height hits. Original PBR/appearance
+is evaluated at the actual hit. Optional HDR routing keeps exact
+texture/material/U6/projection/fence and actual main pipeline; no
+analytic upgrade during scratch replay. Pure continuous demand 2x2,
+grain-capable up to 4x4. Geometric chart availability no longer requires
+nonzero procedural colour. Single near non-detiled neutral-scale charts
+and supported metric slopes only; baked granular slot uses substrate
+alone. Mixed/detiled fields require a complete combined-field solver,
+not averaged separate depths. Importer/host scratch registration and
+real native GPU acceptance remain open. See stage 6c3a handoff.
