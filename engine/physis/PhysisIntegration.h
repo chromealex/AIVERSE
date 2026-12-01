@@ -23,6 +23,53 @@ inline void io(Archive& a, Atmosphere& v) {
     a(v.temperature, v.humidity, v.pressure, v.wind.x, v.wind.y, v.rain, v.snow);
 }
 inline void io(Archive& a, Surface& v) { a(v.wetness, v.snowpack, v.ice); }
+// Optional schema; the legacy Surface layout and manifest remain unchanged.
+inline void io(Archive& a,SnowpackConfig& v) {
+    a(v.tickRate,v.snowfallMmPerHour,v.meltMmPerHourPerC,v.compactMmPerHour,
+      v.driftMmPerHour,v.freshDensityPermille,v.packedDensityPermille,v.windStartMps,v.windFullMps);
+}
+inline void io(Archive& a,SnowpackLayer& v) {
+    a(v.depth,v.snowfallCarry,v.meltCarry,v.compactCarry,v.driftCarry,
+      v.snowfallAccepted,v.snowfallRejected,v.meltedSWE,v.lastTick);
+}
+inline void io(Archive& a,SnowpackState& v) { a(v.config,v.lastTick); }
+
+inline void registerSnowpackPersistence(Simulation& sim,const SnowpackConfig& expected) {
+    sim.registerPersistentComponent<SnowpackLayer>("physis.snowpack_layer",1);
+    sim.registerPersistentResource<SnowpackState>("physis.snowpack_state",1);
+    sim.addPersistentLoadValidator("physis.snowpack.consistency",
+        [expected](const World& world,std::string& error){
+            const auto* climate=world.resourceConst<State>();
+            const auto* snow=world.resourceConst<SnowpackState>();
+            const auto fail=[&](){error="PHYSIS snowpack config, layer or tick inconsistent";return false;};
+            if(!climate||!snow||snow->config!=expected||
+               !validSnowpackConfig(snow->config)||snow->lastTick!=climate->tick||
+               climate->cells.size()>snowpackMaxCells||
+               climate->settings.width<=0||climate->settings.height<=0||
+               uint64_t(climate->settings.width)*uint64_t(climate->settings.height)!=climate->cells.size()||
+               int64_t(climate->settings.originX)+climate->settings.width>std::numeric_limits<int32_t>::max()||
+               int64_t(climate->settings.originZ)+climate->settings.height>std::numeric_limits<int32_t>::max())
+                return fail();
+            const auto width=std::size_t(climate->settings.width);
+            std::size_t expectedLayers=0;
+            for(std::size_t i=0;i<climate->cells.size();++i){
+                const auto e=climate->cells[i];
+                if(!world.alive(e))continue;
+                const auto* coord=world.tryGetConst<Cell>(e);
+                const auto* surface=world.tryGetConst<Surface>(e);
+                const auto* layer=world.tryGetConst<SnowpackLayer>(e);
+                if(!coord||!surface||!layer||layer->lastTick>climate->tick||
+                   coord->x!=climate->settings.originX+int32_t(i%width)||
+                   coord->z!=climate->settings.originZ+int32_t(i/width)||
+                   !validSnowLayer(surface->snowpack,*layer,snow->config))return fail();
+                ++expectedLayers;
+            }
+            std::size_t actualLayers=0;
+            world.eachExistingConst<SnowpackLayer>([&](Entity,const SnowpackLayer&){++actualLayers;});
+            if(actualLayers!=expectedLayers)return fail();
+            return true;
+        });
+}
 inline void io(Archive& a, Settings& v) {
     a(v.originX, v.originZ, v.width, v.height, v.cellSizeMeters, v.seed,
       v.baseTemperature, v.baseHumidity);
@@ -197,10 +244,20 @@ struct InstallOptions {
     // are spawned as ActivityAnchor entities; hosts may add/move their own.
     std::int32_t streamingChunkCells = 0;
     std::vector<ActivityAnchor> anchors;
+    // Opt-in calibrated snow column model. Native tick rate is bound by
+    // install(), not by wall time. No additional schemas when disabled.
+    bool enableSnowpack = false;
+    SnowpackConfig snowpack{};
 };
 
 inline void install(Simulation& simulation, const InstallOptions& options = {}) {
     // Invalid policy must not partially initialize persistent ECS state.
+    auto snowConfig=options.snowpack;
+    snowConfig.tickRate=simulation.tickRate();
+    if(options.enableSnowpack&&(!validSnowpackConfig(snowConfig)||
+       options.climate.width<=0||options.climate.height<=0||
+       int64_t(options.climate.width)*options.climate.height>snowpackMaxCells))
+        throw std::invalid_argument("invalid PHYSIS snowpack config or grid budget");
     if (options.floodMode != FloodMode::LocalShallow &&
         options.floodMode != FloodMode::ExternalAuthority)
         throw std::invalid_argument("invalid PHYSIS flood authority");
@@ -222,6 +279,7 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
     // Install during GameModule::setup; SimSnapshot and file saves use the same
     // authoritative World. The host controls the order of systems it registers.
     initialize(simulation.world(), options.climate);
+    if(options.enableSnowpack)initializeSnowpack(simulation.world(),snowConfig);
     if (options.enableDisasters)
         initializeDisasters(simulation.world(), options.disasters);
     registerPersistence(simulation, options.enableDisasters,
@@ -229,6 +287,7 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
                         options.enableStorms, options.enableForces,
                         options.enableNatureContacts, options.enableNatureStress,
                         options.enableFractureOutbox, options.enableTornadoes);
+    if(options.enableSnowpack)registerSnowpackPersistence(simulation,snowConfig);
     if (options.enableTornadoes) {
         simulation.world().setResource<TornadoDebrisField>(TornadoDebrisField{});
         simulation.world().setResource<TornadoEmberField>(TornadoEmberField{});
