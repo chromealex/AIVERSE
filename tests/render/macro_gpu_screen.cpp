@@ -433,6 +433,28 @@ void recordingSelectedCommands(gfx::Backend backend){
     auto icb=a;icb.kind=SelectedOpaqueKind::GpuIcb;icb.icbToken=9;
     assert(ledger.begin()&&ledger.append(icb)&&ledger.seal());
     cost=17;assert(!selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==17);
+    // ICB token alone is insufficient. Only the exact original generated
+    // slot may be replayed, after both possible CPU-authored LOD ranges
+    // pass the source command guard.
+    gfx::BufferDesc vbDesc;vbDesc.type=gfx::BufferType::Vertex;vbDesc.size=6000;
+    gfx::BufferDesc ibDesc;ibDesc.type=gfx::BufferType::Index;ibDesc.size=1200;
+    icb.vertex=dev.createBuffer(vbDesc);icb.index=dev.createBuffer(ibDesc);
+    const std::array<gfx::DrawIndexedIndirectCommand,2> lods{{{30,1,6,0,0},{12,1,36,3,0}}};
+    auto badLods=lods;badLods[1].instanceCount=2;
+    assert(!attachIcbSourceReplay(dev,icb,args,3,badLods,60)&&!icb.icbSourceReplay);
+    badLods=lods;badLods[1].firstIndex=300;
+    assert(!attachIcbSourceReplay(dev,icb,args,3,badLods,60));
+    assert(!attachIcbSourceReplay(dev,icb,args,20,lods,60));
+    if(backend==gfx::Backend::Metal){
+        assert(attachIcbSourceReplay(dev,icb,args,3,lods,60));
+        assert(icb.icbSourceReplay&&icb.gpuOffset==60&&icb.gpuDrawCount==1&&icb.icbToken==9);
+        assert(ledger.begin()&&ledger.append(icb)&&ledger.seal());
+        assert(selectedOpaqueReplayCost(dev,ledger.commands(),cost)&&cost==1);
+        dev.calls.clear();SelectedOpaqueReplayBudget icbBudget{1,true};
+        assert(replaySelectedOpaqueCommands(dev,ledger.commands(),icbBudget,[](auto&,auto&){return true;}));
+        assert(!icbBudget.remainingDraws&&dev.calls.size()==1&&dev.calls[0].kind==2&&dev.calls[0].b==60);
+    }else assert(!attachIcbSourceReplay(dev,icb,args,3,lods,60));
+    dev.destroyBuffer(icb.vertex);dev.destroyBuffer(icb.index);
     s.gpuOffset=380;assert(ledger.begin()&&ledger.append(s)&&ledger.seal());
     assert(!selectedOpaqueReplayCost(dev,ledger.commands(),cost));
     s.gpuOffset=320;assert(ledger.begin()&&ledger.append(s)&&ledger.seal());
