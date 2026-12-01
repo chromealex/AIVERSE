@@ -203,7 +203,7 @@ struct Bench {
                 }
             }
             if(changed){
-                screen.reset();
+                screen.reset();post.resetMotionHistory();
                 std::fprintf(stderr,"[macro-review] preset=%zu distance=%.6f m\n",reviewIndex+1,reviewCamera.distance);
             }
             return;
@@ -457,9 +457,15 @@ struct Bench {
                 if(!authored)throw std::runtime_error("macroMode requested but no valid authored MACRO material");
                 report.set("macroAuthoredMaterials",Json::number(int64_t(authored)));
                 report.set("macroMode",Json::string(macroMode));
-                renderer.setMacroAutoDetail(macroMode=="auto");
-                if(macroMode=="off")for(auto& material:model->materials)
+                // beginScene resets auto admission; apply it per frame below.
+                if(macroMode=="off")for(auto& material:model->materials){
                     material.macro=macro::MaterialProfile{};
+                    material.macroDerivedHeightTex=-1;
+                }
+                report.set("macroThinMaterials",Json::number(int64_t(std::count_if(
+                    model->materials.begin(),model->materials.end(),[](const Material& m){
+                        return m.subsurface.mode==SubsurfaceMode::Thin&&m.subsurface.thinTransmission>0.f;
+                    }))));
             }
             additions.applyGraphs(*model,config["materialGraphs"]);
             const bool bakePointShadows=(config.getBool("staticPointShadows",false)||config.has("probeGI"))&&options.profile!="low";
@@ -1035,7 +1041,7 @@ struct Bench {
                   timing.request(d,timingSubscriber,thisTag);
             gpuSupported&=timed;
         }
-        if(frame==0&&view<int(cameras.size())){screen.reset();additions.selectLights(cameras[size_t(ci)].eye());}
+        if(frame==0&&view<int(cameras.size())){screen.reset();if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(cameras[size_t(ci)].eye());}
         if(options.previewSeconds>0&&frame==options.warmup&&view<int(cameras.size()))previewStart=Clock::now();
         const double previewTime=!options.videoDir.empty()?std::clamp(std::max(0,frame-options.warmup)/double(options.videoFps),0.0,double(options.previewSeconds)):
             previewStart==Clock::time_point{}?0.0:std::clamp(ms(previewStart,Clock::now())/1000.0,0.0,double(options.previewSeconds));
@@ -1045,7 +1051,7 @@ struct Bench {
         if(!tour.shots.empty()){
             int shot;auto pose=tour.sample(options.tourStart+previewTime,shot);
             pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;tourEye=camera.eye();haveTourEye=true;
-            if(shot!=tourShot){screen.reset();additions.selectLights(camera.eye());tourShot=shot;}
+            if(shot!=tourShot){screen.reset();if(config.has("macroMode"))post.resetMotionHistory();additions.selectLights(camera.eye());tourShot=shot;}
         }
         if(walk.enabled){
             const auto now=Clock::now();
@@ -1071,7 +1077,12 @@ struct Bench {
         renderer.setPresentationTime(options.freezeTime);
         lodExhibit.apply(renderer,cameraNames[size_t(ci)]);
         auto submitScope=stalls.scopePtr("scene.submit");   // beginScene .. draws
-        renderer.beginScene(screen.jittered(camera,width,height),width,height);
+        // HDR-only profile has no initialized screen-lighting wrapper.
+        // PRISMA is the canonical temporal owner for the MACRO recipe.
+        renderer.beginScene(config.has("macroMode")&&options.profile=="hdr"
+            ?post.jitteredCamera(camera,width,height):screen.jittered(camera,width,height),width,height);
+        if(config.has("macroMode"))
+            renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
         if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;renderer.drawModel(md);
         if(hasGeometryScene)geometryScene.draw(renderer);
@@ -1194,6 +1205,13 @@ struct Bench {
                 Json detail=Json::array();
                 for(auto n:tiers)detail.push(Json::number(int64_t(n)));
                 r.set("macroDetailDraws",detail); // base, macro1, macro2, macro3
+                Json thin=Json::array(),granular=Json::array();
+                for(auto n:renderer.macroThinDetailDraws())thin.push(Json::number(int64_t(n)));
+                for(auto n:renderer.macroGranularDetailDraws())granular.push(Json::number(int64_t(n)));
+                r.set("macroThinDetailDraws",thin);r.set("macroGranularDetailDraws",granular);
+                r.set("macroAutoDetail",Json::fromBool(renderer.macroAutoDetail()));
+                r.set("physicalSkyEncoded",Json::fromBool(post.stats().physicalSkyEncoded));
+                r.set("temporalResolved",Json::fromBool(post.stats().temporalResolved));
                 r.set("macroModelError",Json::string(renderer.modelError()));
             }
             const auto& stats=renderer.modelStats();
