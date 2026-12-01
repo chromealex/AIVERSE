@@ -3619,8 +3619,8 @@
           "id": "macro-microgeometry",
           "title": "MACRO: виртуальная микрогеометрия материалов",
           "titleEn": "MACRO: virtual material microgeometry",
-          "text": "Детерминированные зёрна, экранный LOD, бюджеты и привязка к поверхности. Stage 15C2a/b (в работе): запросы на тайлы реальных draw calls, локальная проекция и GPU-упаковка точных цветовых/служебных текстур в checked resolve. Реальный проход видимости и композиция остаются открытыми.",
-          "textEn": "Deterministic grains, screen-space LOD, budgets and surface attachment. Stage 15C2a/b (in progress): actual draw-call tile demands, local projection and GPU gather of exact colour/provenance attachments into checked resolve. Live visibility pass and scene composition remain open."
+          "text": "Stage 20C (в работе): пользовательские графы микроструктуры через существующий Texture Graph, физические масштабы, шаблоны листа, травы, коры и волокон. Аналитическое исполнение графа на луче, тонкие поверхности и нативная проверка остаются открытыми.",
+          "textEn": "Stage 20C (in progress): user-authored material microstructure through the existing Texture Graph, physical periodic chart scales, reusable leaf/grass/bark/fibre recipes and bounded native CPU/GPU texture generation. Live analytical graph intersection, thin-surface receiver parity and native acceptance remain open."
         },
         {
           "status": "in-progress",
