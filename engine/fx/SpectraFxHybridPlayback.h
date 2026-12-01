@@ -817,7 +817,9 @@ private:
     static bool same(const SpectraFxGpuBillboardRenderer::Appearance& a,
                      const SpectraFxGpuBillboardRenderer::Appearance& b) {
         return same(a.color,b.color) && a.radius==b.radius &&
-               a.additive==b.additive;
+               a.additive==b.additive && a.shape==b.shape &&
+               (a.shape==SpectraFxGpuBillboardRenderer::Shape::Billboard ||
+                (a.crystalThicknessRatio==b.crystalThicknessRatio&&same(a.crystalNormal,b.crystalNormal)));
     }
 
     gfx::ComputeHandle ensureSharedEvolution() {
