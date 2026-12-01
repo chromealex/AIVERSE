@@ -10,3 +10,7 @@ Branch: `integration/terraweave-macro-20261130`. Parent: `98519f53c4cf1cfe3cbde7
 
 ## Limits
 Spot casting is not spot/local light *receiving* in terrain PBR. Planar mirror colour does not add water reflection, probe capture, RT geometry or motion vectors. Mirror coverage is the existing selected terrain window, not a second reflected-observer LOD plan. Native shader/pipeline compilation, repository CTest, Metal/Vulkan GPU and visual/performance acceptance not run. No production default switch. Next: motion/reprojection and actual local-light receiving, then broader capture/depth parity.
+
+## Verification and additional fixtures
+- Source-level checks actually executed on fetched repository source and final fixture edits: 16/16 structural contracts PASS (checked encoding branches, real U0 field, displaced depth, exact VT route, preflight/scope, callback registration, spot invalidation before light map, reflected camera and scissor, restore before publication, lifecycle reset, native fixture). This is text/ordering verification only; C++ build and native tests NOT RUN.
+- Corrected the mock U0 assertion to use the actual `viewProjection` field. Added full-ring displaced-atlas checks, forced-VT versus Auto mirror preflight, and native planar_mirror fixture for callback projection/format, failed publication, camera restoration and next-frame reset. These fixtures are authored, NOT RUN.

@@ -105,6 +105,7 @@
     "tests/geometry_clipmap_masked_test.cpp",
     "tests/geometry_clipmap_test.cpp",
     "tests/render/macro_gpu_screen.cpp",
+    "tests/render/planar_mirror.cpp",
     "tests/terrain_control_map_test.cpp",
     "tests/terraweave_review_fixes_test.cpp"
   ],
@@ -187,7 +188,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Exact extracted C++20 routing/resource and schedule helpers compiled with warnings as errors using narrow test doubles: 10000 masks, 11560000 slot pairs, 60000 route identities, 46092 metadata, 256 active mask/slot, 1152 cursor/mask, 336 full cycles PASS. 32 final relief shader-source variants PASS. Full repository fixture authored, CTest/native GPU NOT RUN.\nStage 6c7a: 32 shader source and mock receiver preflight/range fixtures authored, NOT RUN; full CTest and native hardware NOT RUN.\nExact new receiver shader-builder header (2611 bytes, FNV-1a 379052253) compiled with clang++ C++20 -Wall -Wextra -Werror -O2 and narrow source-builder stand-ins: PASS 256 masks, 32 unique receiver-key/tail-splice fixtures, 256 malformed marker refusals. Canonical source files independently fetched; the two base PBR lighting/output marker pairs are present and ordinary VT/far/MACRO transformations do not replace these tails. No actual shader compilation or GPU execution. Repository mock forced VT and stale generation fixtures authored NOT RUN.\nStage 6c7b: masked auxiliary checked raster and projection fixtures authored; repository CTest and GPU NOT RUN.",
+      "note": "Exact extracted C++20 routing/resource and schedule helpers compiled with warnings as errors using narrow test doubles: 10000 masks, 11560000 slot pairs, 60000 route identities, 46092 metadata, 256 active mask/slot, 1152 cursor/mask, 336 full cycles PASS. 32 final relief shader-source variants PASS. Full repository fixture authored, CTest/native GPU NOT RUN.\nStage 6c7a: 32 shader source and mock receiver preflight/range fixtures authored, NOT RUN; full CTest and native hardware NOT RUN.\nExact new receiver shader-builder header (2611 bytes, FNV-1a 379052253) compiled with clang++ C++20 -Wall -Wextra -Werror -O2 and narrow source-builder stand-ins: PASS 256 masks, 32 unique receiver-key/tail-splice fixtures, 256 malformed marker refusals. Canonical source files independently fetched; the two base PBR lighting/output marker pairs are present and ordinary VT/far/MACRO transformations do not replace these tails. No actual shader compilation or GPU execution. Repository mock forced VT and stale generation fixtures authored NOT RUN.\nStage 6c7b: masked auxiliary checked raster and projection fixtures authored; repository CTest and GPU NOT RUN.\nSource-level checks actually executed on fetched repository source and final fixture edits: 16/16 structural contracts PASS (checked encoding branches, real U0 field, displaced depth, exact VT route, preflight/scope, callback registration, spot invalidation before light map, reflected camera and scissor, restore before publication, lifecycle reset, native fixture). This is text/ordering verification only; C++ build and native tests NOT RUN.",
       "evidence": []
     },
     "handoff": {

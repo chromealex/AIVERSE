@@ -314,7 +314,13 @@ void Renderer3D::shutdown() {
     objectMotionReactiveSkinPipeline_ = {}; objectMotionReactiveSkinShader_ = {};
     objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
     // Release per-view custom leases after the confirmed idle barrier.
-    discardSceneSubmission();
+    // Leave unrelated model submission teardown to its existing owner.
+    custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    motionReactiveDraws_.clear();
+    displayDraws_.clear();
+    macroOpaqueTilePass_={};
     shutdownModels();
     lights.shutdown();
     lights.setTargetRetirement(nullptr);

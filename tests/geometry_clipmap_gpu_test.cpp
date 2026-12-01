@@ -531,7 +531,7 @@ void testPbrOwner(){
     require(d.drawRanges.size()==auxStart+4&&
             d.drawRanges[auxStart]==d.drawRanges[auxStart+2]&&
             d.drawRanges[auxStart+1]==d.drawRanges[auxStart+3]&&
-            d.draws[auxStart].vp[12]==spotProjection[12]&&d.draws[auxStart+2].vp[12]==broad[12]&&
+            d.draws[auxStart].viewProjection==spotProjection&&d.draws[auxStart+2].viewProjection==broad&&
             r.stats().spotShadowDraws==2&&r.stats().mirrorDraws==2,
             "auxiliary uses pass-specific projection and same lattice/seam range");
     const auto auxEnd=d.drawRanges.size();
@@ -686,6 +686,11 @@ void testPbrOwner(){
         require(receiverMaterial&&geometryClipmapReceiverRouteStable(receiverMaterial)&&
                 r.prepareReceivers(view,receiverMaterial,origin,kGeometryClipmapReceivers,true),
                 "forced VT receiver variants preflight");
+        const auto auxBackend=d.info_.backend;d.info_.backend=Backend::Metal;
+        require(!r.prepareAuxiliary(view,stable,origin,{false,true},true)&&
+                r.prepareAuxiliary(view,receiverMaterial,origin,{false,true},true),
+                "mirror refuses unstable Auto VT and admits forced stable VT");
+        d.info_.backend=auxBackend;
         d.beginPass({});
         const auto receiverStart=d.drawRanges.size();
         require(r.drawMasked(d,view,*sharedMask,broad,origin,GeometryClipmapGpuPass::Colour,
@@ -851,6 +856,9 @@ void testDisplacementOwner(){
     require(repeat==view&&d.writes==before+plan.count,"same immutable displaced snapshot reused");
     require(r.preparePbr(view,material,{}),"matching material preflight");
     require(!r.preparePbr(view,material,{},true),"corrected seam material route remains fallback");
+    const auto oldAuxBackend=d.info_.backend;d.info_.backend=Backend::Metal;
+    require(r.prepareAuxiliary(view,material,{},{true,true}),
+            "full-ring displaced auxiliary routes preflight");
     auto broad=identity();broad[0]=broad[5]=0.01f;broad[10]=0;broad[14]=0.5f;
     const auto green=std::array<float,3>{0.28f,0.36f,0.19f};
     TextureDesc sd{};sd.width=sd.height=16;sd.format=PixelFormat::Depth;sd.renderTarget=true;sd.mipLevels=1;
@@ -871,8 +879,16 @@ void testDisplacementOwner(){
     require(changed,"displacement affects actual geometry payload");
     require(r.draw(d,view,broad,{},GeometryClipmapGpuPass::DepthOnly,2.f)&&
             d.boundTextures[0]==combined,"shadow uses identical displaced atlas");
+    const auto previousAuxDraws=d.drawRanges.size();
+    require(r.draw(d,view,broad,{},GeometryClipmapGpuPass::SpotShadow,2.f)&&
+            d.boundTextures[0]==combined,"spot caster uses identical displaced atlas");
+    require(r.draw(d,view,broad,{},GeometryClipmapGpuPass::MirrorColour,2.f,green,material,bindSun)&&
+            d.boundTextures[1]==combined,"planar mirror uses identical displaced atlas");
+    require(d.drawRanges.size()==previousAuxDraws+2*plan.count&&
+            r.stats().spotShadowDraws==plan.count&&r.stats().mirrorDraws==plan.count,
+            "full-ring auxiliary draw accounting");
     for(const auto& u:d.draws)require(u.atlas[3]==0,"spatial morph disabled on displaced path");
-    d.endPass();
+    d.endPass();d.info_.backend=oldAuxBackend;
     struct MacroCompatibleVertex {
         std::array<float,3> position{},normal{};
         std::array<float,4> tangent{},clip{};
