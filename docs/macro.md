@@ -1216,6 +1216,39 @@ a guarantee against visible seams/flicker, or real motion/zoom image
 acceptance. Native shader/RHI/full engine validation remains pending.
 TerraWeave integration remains delegated.
 
+### Stage 15D2 — spatial feathering of local tile boundaries
+
+The automatic local tile route fades its refinement contribution to
+zero on each internal tile border, with a four-native-pixel
+smoothstep ramp. A true viewport edge does not fade. Clipped tiles
+remain bounded; a one-pixel internal edge may deliberately retain
+only the native colour. Radius 0 preserves the original exact
+composition contract; explicit callers may opt into radius 1..8.
+
+The feather compute pass reads the CURRENT native HDR colour as a
+sampled texture before the storage-image composition pass. It copies
+raw resolved records into a distinct local buffer, blends the two
+scene-linear colours where appropriate, and suppresses composition at
+zero weight or invalid border colour. All existing owner, sample-site,
+coverage and actual native-depth guards still apply to the final write.
+No previous-frame colour, same-dispatch read/write alias, raw-resolve
+mutation, extra mesh, or depth write. Feathering is a separate fourth
+compute dispatch (one extra native pixel visit); there are still three
+raster passes. Failed feather encoding prevents composition.
+
+The fence-owned scratch pool allocates one additional 48-byte record
+per native pixel, at most 48 KiB per slot and 384 KiB for eight slots.
+All three buffers must be distinct and survive the real GPU fence,
+including partial failures. The conservative two-tile automatic
+submission cap is unchanged.
+
+This is spatial blending, not temporal image accumulation. Even
+adjacent refined tiles fade along their shared internal border;
+image-quality testing may justify a more selective transition policy.
+Actual motion/zoom image acceptance, broader scene compatibility,
+adaptive throughput and full Metal/Vulkan RHI validation remain
+pending. TerraWeave remains delegated.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
