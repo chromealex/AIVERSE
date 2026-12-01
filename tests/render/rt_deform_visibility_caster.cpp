@@ -566,7 +566,49 @@ static void testRetainedFilteredAlphaDraw(){
     AIVERSE_TEST_CHECK(snapshot->trace({.75f,.1f,0},{0,0,1},10,0)->distance==1.f);
 }
 
+static void testGpuAlphaPacketPublication(bool vulkan){
+    const auto plane=[](float z)->GiGpuBvhTri{return {{0,0,z,0},{1,0,z,0},{0,1,z,0},{}};};
+    std::vector<GiGpuBvhTri> tris{plane(4),plane(1),plane(5),plane(2),plane(3),plane(6)};
+    std::vector<GiCpuAlphaTriangle> cov(tris.size());
+    cov[1].image=0;cov[1].uv={float2{0,0},float2{1,0},float2{0,1}};
+    GiCpuAlphaImage im;im.filter=GiCpuAlphaFilter::Trilinear;im.repeatU=true;
+    im.levels={{2,1,{0,255}},{1,1,{255}}};
+    const auto snapshot=GiCpuAlphaVisibility::build(tris,cov,{im});
+    AIVERSE_TEST_CHECK(snapshot);
+    const auto packet=LumaGpuAlphaPacket::build(*snapshot);
+    AIVERSE_TEST_CHECK(packet&&packet->triangleCount()==6&&packet->physicalNodes()>packet->logicalNodes());
+    // Reordered front triangle becomes index 0. UV/image and texel words
+    // remain paired with it; the other five sidecars are opaque.
+    AIVERSE_TEST_CHECK(packet->payloadWord(0)==0&&packet->payloadWord(12)==0xffffffffu);
+    const uint32_t desc=6u*12u,levels=packet->payloadWord(desc);
+    AIVERSE_TEST_CHECK(packet->payloadWord(desc+1)==2&&packet->payloadWord(desc+2)==6);
+    AIVERSE_TEST_CHECK(packet->payloadWord(packet->payloadWord(levels+2))==0xff00u);
+    AIVERSE_TEST_CHECK(packet->payloadWord(packet->payloadWord(levels+6))==255u);
+    VisibilityDevice dev;dev.info_.backend=vulkan?gfx::Backend::Vulkan:gfx::Backend::Metal;
+    dev.computeEnabled=true;
+    LumaWeaveScreenMetal producer;
+    AIVERSE_TEST_CHECK(producer.initialize(dev));
+    AIVERSE_TEST_CHECK(producer.setAlphaGeometry(*snapshot,7,42)&&producer.alphaGeometryActive()&&
+                       producer.pagedGeometryActive()&&!producer.gpuCasterGeometryActive());
+    AIVERSE_TEST_CHECK(producer.geometryCurrentForScene(42)&&!producer.geometryCurrentForScene(43));
+    AIVERSE_TEST_CHECK(!producer.setGeometry(GiGpuBvh::fromPackedTriangles(tris),7));
+    const auto writes=dev.writes;
+    cov[1].cutoff=.75f;
+    const auto changed=GiCpuAlphaVisibility::build(tris,cov,{im});
+    AIVERSE_TEST_CHECK(changed);
+    dev.failAfter=1;
+    AIVERSE_TEST_CHECK(!producer.setAlphaGeometry(*changed,8,42));
+    dev.failAfter=-1;
+    AIVERSE_TEST_CHECK(dev.writes==writes+1&&producer.geometryRevision()==7&&producer.geometryCurrentForScene(42));
+    ++dev.serial;AIVERSE_TEST_CHECK(!producer.geometryCurrentForScene(42));
+    AIVERSE_TEST_CHECK(producer.setGeometry(GiGpuBvh::fromPackedTriangles(tris),9)&&!producer.alphaGeometryActive());
+    AIVERSE_TEST_CHECK(producer.shutdown());
+    AIVERSE_TEST_CHECK(dev.buffers.empty());
+}
+
 int main(){
+    testGpuAlphaPacketPublication(false);
+    testGpuAlphaPacketPublication(true);
     testCpuFilteredAlphaVisibility();
     testRetainedFilteredAlphaDraw();
     testCheckedViewDemand();

@@ -120,7 +120,84 @@ bool hitsBox(vec3 o,vec3 d,float radius,Node node) {
     }
     return true;
 }
-float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount) {
+#if defined(LUMAWEAVE_ALPHA_VISIBILITY)
+uint alphaWord(uint index) {
+    return nodes[p.control.x+1u+index/4u].meta[index%4u];
+}
+float alphaFloat(uint index) {
+    return uintBitsToFloat(alphaWord(index));
+}
+int alphaAddress(int i,int extent,bool repeat) {
+    if(!repeat)return clamp(i,0,extent-1);
+    int m=i%extent;return m<0?m+extent:m;
+}
+float alphaTexel(uint level,int x,int y,uint flags) {
+    uint w=alphaWord(level),h=alphaWord(level+1u);
+    x=alphaAddress(x,int(w),(flags&4u)!=0u);
+    y=alphaAddress(y,int(h),(flags&8u)!=0u);
+    uint index=uint(y)*w+uint(x);
+    uint bits=alphaWord(alphaWord(level+2u)+index/4u);
+    return float((bits>>(8u*(index%4u)))&255u)*(1.0/255.0);
+}
+float alphaLevel(uint level,vec2 uv,uint flags) {
+    uv.x=(flags&4u)!=0u?uv.x-floor(uv.x):clamp(uv.x,0.0,1.0);
+    uv.y=(flags&8u)!=0u?uv.y-floor(uv.y):clamp(uv.y,0.0,1.0);
+    vec2 dim=vec2(float(alphaWord(level)),float(alphaWord(level+1u)));
+    if((flags&3u)==0u) {
+        ivec2 i=ivec2(floor(uv*dim));
+        return alphaTexel(level,i.x,i.y,flags);
+    }
+    vec2 pos=uv*dim-0.5;
+    ivec2 i=ivec2(floor(pos));vec2 f=pos-vec2(i);
+    float a=mix(alphaTexel(level,i.x,i.y,flags),alphaTexel(level,i.x+1,i.y,flags),f.x);
+    float b=mix(alphaTexel(level,i.x,i.y+1,flags),alphaTexel(level,i.x+1,i.y+1,flags),f.x);
+    return mix(a,b,f.y);
+}
+// Explicit ray-cone policy: world-space receiver footprint grows toward
+// the source radius. Estimate projected UV gradients on the hit plane.
+float alphaMip(vec3 e1,vec3 e2,vec3 direction,vec2 du,vec2 dv,vec2 dim,
+                   float hit,float limit,vec2 cone) {
+    vec3 n=cross(e1,e2);float n2=dot(n,n);
+    if(n2<=1e-20)return 0.0;
+    vec3 gu=(cross(e2,n)*du.x+cross(n,e1)*dv.x)/n2;
+    vec3 gv=(cross(e2,n)*du.y+cross(n,e1)*dv.y)/n2;
+    float radius=mix(max(cone.x,0.0),max(cone.y,0.0),clamp(hit/max(limit,1e-6),0.0,1.0));
+    float oblique=max(abs(dot(n,direction))/sqrt(n2),0.1);
+    float rho=radius*2.0*max(length(gu)*dim.x,length(gv)*dim.y)/oblique;
+    return log2(max(1.0,rho));
+}
+bool alphaAccept(uint triangle,float u,float v,float hit,float limit,vec2 cone,
+                      vec3 e1,vec3 e2,vec3 direction) {
+    uvec4 header=nodes[p.control.x].meta;
+    if(triangle>=header.y)return false;
+    uint at=triangle*12u;
+    uint image=alphaWord(at);
+    if(image==0xffffffffu)return true;
+    if(image>=header.z)return false;
+    uint desc=header.y*12u+image*4u;
+    uint levels=alphaWord(desc),count=alphaWord(desc+1u),flags=alphaWord(desc+2u);
+    vec2 a=vec2(alphaFloat(at+1u),alphaFloat(at+2u));
+    vec2 b=vec2(alphaFloat(at+3u),alphaFloat(at+4u));
+    vec2 c=vec2(alphaFloat(at+5u),alphaFloat(at+6u));
+    vec2 uv=a*(1.0-u-v)+b*u+c*v;
+    float va=clamp(alphaFloat(at+7u)*(1.0-u-v)+alphaFloat(at+8u)*u+
+                    alphaFloat(at+9u)*v,0.0,1.0);
+    float lod=0.0;
+    if((flags&3u)==2u&&count>1u){
+        vec2 dim=vec2(float(alphaWord(levels)),float(alphaWord(levels+1u)));
+        lod=clamp(alphaMip(e1,e2,direction,b-a,c-a,dim,hit,limit,cone),0.0,float(count-1u));
+    }
+    uint low=uint(floor(lod)),high=min(low+1u,count-1u);
+    float alpha=alphaLevel(levels+low*4u,uv,flags);
+    if(high!=low)alpha=mix(alpha,alphaLevel(levels+high*4u,uv,flags),lod-float(low));
+    return alpha*va*alphaFloat(at+10u)>=alphaFloat(at+11u);
+}
+#endif
+float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount
+#if defined(LUMAWEAVE_ALPHA_VISIBILITY)
+                    ,vec2 cone
+#endif
+                    ) {
     float best=limit;
     if(nodeCount==0u)return best;
     uint stack[64];
@@ -146,7 +223,12 @@ float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount) {
                 float v=dot(direction,q)*inv;
                 if(v<0.0||u+v>1.0)continue;
                 float hit=dot(e2,q)*inv;
-                if(hit>0.001 && hit<best)best=hit;
+                if(hit>0.001 && hit<best){
+#if defined(LUMAWEAVE_ALPHA_VISIBILITY)
+                    if(!alphaAccept(j,u,v,hit,limit,cone,e1,e2,direction))continue;
+#endif
+                    best=hit;
+                }
             }
         } else {
             uint children=node.meta.y==0xffffffffu?1u:2u;
@@ -229,12 +311,23 @@ void main() {
         imageStore(outputImage,pixel,vec4(0));return;
     }
 #endif
+#if defined(LUMAWEAVE_ALPHA_VISIBILITY)
+    if(p.control.x==0u||p.control.x>=uint(nodes.length())||
+       nodes[p.control.x].meta.x!=0x414c5048u){
+        imageStore(outputImage,pixel,vec4(0));return;
+    }
+#endif
     vec2 uv=(vec2(pixel)+0.5)/p.resolution.xy;
     bool flipped=p.eye.w>0.5;
     float d=depthAt(sceneDepth,uv,flipped);
     if(d>=0.99999 || d<=0.0){imageStore(outputImage,pixel,vec4(0.0));return;}
     if(p.limits.x==0u){imageStore(outputImage,pixel,vec4(0,0,0,d));return;}
     vec3 world=lumaWorld(uv,d,p);
+#if defined(LUMAWEAVE_ALPHA_VISIBILITY)
+    float pixelRadius=0.5*max(length(lumaWorld(uv+vec2(1.0/p.resolution.x,0),d,p)-world),
+                              length(lumaWorld(uv+vec2(0,1.0/p.resolution.y),d,p)-world));
+    if(isnan(pixelRadius)||isinf(pixelRadius)){imageStore(outputImage,pixel,vec4(0));return;}
+#endif
 #if defined(LUMAWEAVE_PBR)
     float receiverZ=depthAt(receiverDepth,uv,flipped);
     if(receiverZ>=0.99999 || abs(receiverZ-d)>0.008){imageStore(outputImage,pixel,vec4(0,0,0,d));return;}
@@ -275,7 +368,11 @@ void main() {
                 float distance=length(ray);
                 if(distance>0.05) {
                     float limit=distance-0.03;
-                    if(traceDistance(start,ray/distance,limit,p.control.x)<limit)continue;
+                    if(traceDistance(start,ray/distance,limit,p.control.x
+#if defined(LUMAWEAVE_ALPHA_VISIBILITY)
+                        ,vec2(pixelRadius,lumaSourceRadius(l))
+#endif
+                        )<limit)continue;
                 }
             }
             exact+=c;
@@ -317,7 +414,11 @@ void main() {
             float distance=length(ray);
             if(distance>0.05) {
                 float limit=distance-0.03;
-                blocked=traceDistance(start,ray/distance,limit,p.control.x)<limit;
+                blocked=traceDistance(start,ray/distance,limit,p.control.x
+#if defined(LUMAWEAVE_ALPHA_VISIBILITY)
+                    ,vec2(pixelRadius,lumaSourceRadius(selected))
+#endif
+                    )<limit;
             }
         }
         if(!blocked)direct+=contribution*(totalWeight/weight);
@@ -333,6 +434,9 @@ inline constexpr const char* kDirectPbr = "#define LUMAWEAVE_PBR 1\n"
     AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
+    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+
+inline constexpr const char* kDirectPbrAlpha = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n"
     AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
 
 // Spatial edge-aware 3x3 + temporal reprojected history (Metal LumaWeaveDenoise).

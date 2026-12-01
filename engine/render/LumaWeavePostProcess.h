@@ -258,6 +258,18 @@ public:
         return true;
     }
 
+    // CPU-authored UV-aware geometry is likewise restricted to the exact
+    // checked view. Host must supply a complete immutable caster snapshot;
+    // this API never silently replaces only a subset of the scene.
+    bool publishFreshCheckedAlphaGeometry(const GiCpuAlphaVisibility& snapshot,
+            uint64_t revision,uint64_t sceneToken){
+        if(!canPublishFreshCheckedGeometry(revision,sceneToken))return false;
+        auto next=checkedGeometry_;
+        if(!next.checkedPublished({sceneToken,revision})||
+           !producer_.setAlphaGeometry(snapshot,revision,sceneToken))return false;
+        geometryPublished_=true;checkedGeometry_=next;return true;
+    }
+
     // Only the explicit checked receiver route may publish GPU-authored
     // geometry. The producer owns the inactive destination and encoders.
     bool publishFreshCheckedGpuCasterGeometry(std::span<const GiGpuBvhTri> prefix,

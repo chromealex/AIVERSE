@@ -80,6 +80,11 @@
     "        output.write(float4(0),pixel);return;\n" \
     "    }\n" \
     "#endif\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "    if(p.control.x==0u||nodes[p.control.x].meta.x!=0x414c5048u){\n" \
+    "        output.write(float4(0),pixel);return;\n" \
+    "    }\n" \
+    "#endif\n" \
     "    const float2 uv=(float2(pixel)+.5f)/p.resolution.xy;\n" \
     "    const bool flipped=p.eye.w>.5f;\n" \
     "    const float sceneZ=depthAt(sceneDepth,uv,flipped);\n" \
@@ -104,6 +109,11 @@
     "    const float metallic=clamp(material.a,0.0f,1.0f);\n" \
     "    const float rough=clamp(surface.w,.045f,1.0f);\n" \
     "    const float3 world=lumaWorld(uv,sceneZ,p);\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "    const float pixelRadius=.5f*max(length(lumaWorld(uv+float2(1.0f/p.resolution.x,0),sceneZ,p)-world),\n" \
+    "                                    length(lumaWorld(uv+float2(0,1.0f/p.resolution.y),sceneZ,p)-world));\n" \
+    "    if(!isfinite(pixelRadius)){output.write(float4(0),pixel);return;}\n" \
+    "#endif\n" \
     "    float3 V=p.eye.xyz-world;\n" \
     "    const float v2=dot(V,V);\n" \
     "    if(v2<1e-8f) {\n" \
@@ -139,7 +149,11 @@
     "                if(distance>.05f) {\n" \
     "                    const float limit=distance-.03f;\n" \
     "                    if(traceBvh(origin,ray/distance,limit,triangles,\n" \
-    "                                nodes,p.control.x).distance<limit)continue;\n" \
+    "                                nodes,p.control.x\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "                                ,float2(pixelRadius,lumaSourceRadius(light))\n" \
+    "#endif\n" \
+    "                                ).distance<limit)continue;\n" \
     "                }\n" \
     "            }\n" \
     "            exact+=rgb;\n" \
@@ -193,7 +207,11 @@
     "            if(distance>.05f) {\n" \
     "                const float limit=distance-.03f;\n" \
     "                occluded=traceBvh(origin,ray/distance,limit,triangles,\n" \
-    "                                  nodes,p.control.x).distance<limit;\n" \
+    "                                  nodes,p.control.x\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "                                  ,float2(pixelRadius,lumaSourceRadius(selected))\n" \
+    "#endif\n" \
+    "                                  ).distance<limit;\n" \
     "            }\n" \
     "        }\n" \
     "        if(!occluded)direct+=contribution*(totalWeight/selectedWeight);\n" \
@@ -206,4 +224,8 @@
 // GPU-produced caster packets are admitted only through this explicit variant.
 #define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS \
     "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
+    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR
+
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA \
+    "\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n" \
     AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR

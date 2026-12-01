@@ -5,6 +5,7 @@
 #pragma once
 #include "GiGpuBvhValidator.h"
 #include "GiGpuSparsePatch.h"
+#include "LumaGpuAlphaPacket.h"
 #include "../gfx/Gfx.h"
 #include <array>
 #include <cstring>
@@ -39,10 +40,22 @@ public:
     // its pending compute ticket. A slot can be reused only after all of its
     // prior reads and uploads have completed.
     bool publish(gfx::Device& dev,const GiGpuBvh& bvh){
+        if(!giValidateGpuBvh(bvh,GiGpuBvh::kMaxPagedTriangles).valid)return false;
+        return publishPhysical(dev,bvh);
+    }
+    bool publishAlpha(gfx::Device& dev,const LumaGpuAlphaPacket& alpha){
+        try{
+            GiGpuBvh physical=*alpha.bvh_;
+            physical.nodes.insert(physical.nodes.end(),alpha.tail_.begin(),alpha.tail_.end());
+            return publishPhysical(dev,physical);
+        }catch(const std::exception&){return false;}
+    }
+private:
+    bool publishPhysical(gfx::Device& dev,const GiGpuBvh& bvh){
         const auto fence=dev.gpuSubmissionFence();
         if((device_&&device_!=&dev)||!fence||!dev.gpuHealthy()||
            !dev.canUpdateSharedBuffers()||bvh.triangles.empty()||
-           !giValidateGpuBvh(bvh,GiGpuBvh::kMaxPagedTriangles).valid)return false;
+           bvh.triangles.size()>GiGpuBvh::kMaxPagedTriangles||bvh.nodes.size()>LumaGpuAlphaPacket::kMaxPhysicalNodes)return false;
         if(ready()&&!gpuRefitActive()&&slots_[size_t(active_)].valid&&
                     same(slots_[size_t(active_)].packet.triangles,bvh.triangles)&&
                     same(slots_[size_t(active_)].packet.nodes,bvh.nodes)){
@@ -59,7 +72,7 @@ public:
         try{
             candidate=bvh;
             tc=giGpuGrowCapacity(dst.triCapacity,bvh.triangles.size(),GiGpuBvh::kMaxPagedTriangles);
-            nc=giGpuGrowCapacity(dst.nodeCapacity,bvh.nodes.size(),2*GiGpuBvh::kMaxPagedTriangles+4096);
+            nc=giGpuGrowCapacity(dst.nodeCapacity,bvh.nodes.size(),LumaGpuAlphaPacket::kMaxPhysicalNodes);
             triPlan=giGpuPlanSparsePatch(dst.packet.triangles,bvh.triangles,
                                         !dst.valid||!dst.tri.valid()||tc>dst.triCapacity);
             nodePlan=giGpuPlanSparsePatch(dst.packet.nodes,bvh.nodes,
@@ -99,6 +112,7 @@ public:
         active_=next;written.residentCapacityBytes=residentCapacityBytes();stats_=written;
         return true;
     }
+public:
     // The trusted encoder receives only the inactive slot and must encode
     // all initialization, expansion and refit passes in this submission.
     // Success is an encoded candidate, NOT a completed/validated GPU packet.
@@ -118,7 +132,7 @@ public:
         size_t tc=0,nc=0;
         try{
             tc=giGpuGrowCapacity(dst.triCapacity,triangles,GiGpuBvh::kMaxPagedTriangles);
-            nc=giGpuGrowCapacity(dst.nodeCapacity,nodes,2*GiGpuBvh::kMaxPagedTriangles+4096);
+            nc=giGpuGrowCapacity(dst.nodeCapacity,nodes,LumaGpuAlphaPacket::kMaxPhysicalNodes);
         }catch(const std::exception&){return false;}
         const bool growTri=!dst.tri.valid()||tc>dst.triCapacity;
         const bool growNode=!dst.node.valid()||nc>dst.nodeCapacity;

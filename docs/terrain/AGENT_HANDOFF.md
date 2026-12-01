@@ -4461,3 +4461,8 @@ Studio viewport rendering of the TerraWeave forest overlay.
 ## Geometry Clipmap integration branch — stage 6c7k8d3
 
 See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d3.md` (parent `9aa8d360ba03a9d12d37b5088c688092e8fd6985`), and the previous 6c7k8d2 handoff. CPU filtered-alpha ModelDraw capture source authored; build/CTest/catalog/native GPU NOT RUN. This is separate from the historical TerraWeave branches above; no main readiness or production activation.
+
+
+## Geometry Clipmap integration branch — stage 6c7k8d4
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d4.md` (parent `4f2f454201c32b686cddb3d3bdd17f0cfb721e2d`). Explicit native alpha candidate authored on both backends; mixed GPU refit/terrain mask and native build/CTest/catalog/GPU parity NOT RUN.

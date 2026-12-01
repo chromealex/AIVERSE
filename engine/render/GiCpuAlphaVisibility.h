@@ -108,6 +108,7 @@ public:
             });
     }
 private:
+    friend class LumaGpuAlphaPacket;
     static bool finite3(float3 p)noexcept {
         return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);
     }

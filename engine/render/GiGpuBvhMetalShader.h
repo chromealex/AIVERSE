@@ -12,6 +12,79 @@
     "    uint4 meta; // left, right, first, count; count > 0 means leaf\n" \
     "};\n" \
     "\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "static uint alphaWord(device const Node* nodes,uint nodeCount,uint index) {\n" \
+    "    return nodes[nodeCount+1u+index/4u].meta[index%4u];\n" \
+    "}\n" \
+    "static float alphaFloat(device const Node* nodes,uint nodeCount,uint index) {\n" \
+    "    return as_type<float>(alphaWord(nodes,nodeCount,index));\n" \
+    "}\n" \
+    "static int alphaAddress(int i,int extent,bool repeat) {\n" \
+    "    if(!repeat)return clamp(i,0,extent-1);\n" \
+    "    int m=i%extent;return m<0?m+extent:m;\n" \
+    "}\n" \
+    "static float alphaTexel(device const Node* nodes,uint nodeCount,uint level,int x,int y,uint flags) {\n" \
+    "    uint w=alphaWord(nodes,nodeCount,level),h=alphaWord(nodes,nodeCount,level+1u);\n" \
+    "    x=alphaAddress(x,int(w),(flags&4u)!=0u);\n" \
+    "    y=alphaAddress(y,int(h),(flags&8u)!=0u);\n" \
+    "    uint index=uint(y)*w+uint(x);\n" \
+    "    uint bits=alphaWord(nodes,nodeCount,alphaWord(nodes,nodeCount,level+2u)+index/4u);\n" \
+    "    return float((bits>>(8u*(index%4u)))&255u)*(1.0/255.0);\n" \
+    "}\n" \
+    "static float alphaLevel(device const Node* nodes,uint nodeCount,uint level,float2 uv,uint flags) {\n" \
+    "    uv.x=(flags&4u)!=0u?uv.x-floor(uv.x):clamp(uv.x,0.0,1.0);\n" \
+    "    uv.y=(flags&8u)!=0u?uv.y-floor(uv.y):clamp(uv.y,0.0,1.0);\n" \
+    "    float2 dim=float2(float(alphaWord(nodes,nodeCount,level)),float(alphaWord(nodes,nodeCount,level+1u)));\n" \
+    "    if((flags&3u)==0u) {\n" \
+    "        int2 i=int2(floor(uv*dim));\n" \
+    "        return alphaTexel(nodes,nodeCount,level,i.x,i.y,flags);\n" \
+    "    }\n" \
+    "    float2 pos=uv*dim-0.5;\n" \
+    "    int2 i=int2(floor(pos));float2 f=pos-float2(i);\n" \
+    "    float a=mix(alphaTexel(nodes,nodeCount,level,i.x,i.y,flags),alphaTexel(nodes,nodeCount,level,i.x+1,i.y,flags),f.x);\n" \
+    "    float b=mix(alphaTexel(nodes,nodeCount,level,i.x,i.y+1,flags),alphaTexel(nodes,nodeCount,level,i.x+1,i.y+1,flags),f.x);\n" \
+    "    return mix(a,b,f.y);\n" \
+    "}\n" \
+    "// Explicit ray-cone policy: world-space receiver footprint grows toward\n" \
+    "// the source radius. Estimate projected UV gradients on the hit plane.\n" \
+    "static float alphaMip(float3 e1,float3 e2,float3 direction,float2 du,float2 dv,float2 dim,\n" \
+    "                   float hit,float limit,float2 cone) {\n" \
+    "    float3 n=cross(e1,e2);float n2=dot(n,n);\n" \
+    "    if(n2<=1e-20)return 0.0;\n" \
+    "    float3 gu=(cross(e2,n)*du.x+cross(n,e1)*dv.x)/n2;\n" \
+    "    float3 gv=(cross(e2,n)*du.y+cross(n,e1)*dv.y)/n2;\n" \
+    "    float radius=mix(max(cone.x,0.0),max(cone.y,0.0),clamp(hit/max(limit,1e-6),0.0,1.0));\n" \
+    "    float oblique=max(abs(dot(n,direction))/sqrt(n2),0.1);\n" \
+    "    float rho=radius*2.0*max(length(gu)*dim.x,length(gv)*dim.y)/oblique;\n" \
+    "    return log2(max(1.0,rho));\n" \
+    "}\n" \
+    "static bool alphaAccept(device const Node* nodes,uint nodeCount,uint triangle,float u,float v,float hit,float limit,float2 cone,\n" \
+    "                      float3 e1,float3 e2,float3 direction) {\n" \
+    "    uint4 header=nodes[nodeCount].meta;\n" \
+    "    if(triangle>=header.y)return false;\n" \
+    "    uint at=triangle*12u;\n" \
+    "    uint image=alphaWord(nodes,nodeCount,at);\n" \
+    "    if(image==0xffffffffu)return true;\n" \
+    "    if(image>=header.z)return false;\n" \
+    "    uint desc=header.y*12u+image*4u;\n" \
+    "    uint levels=alphaWord(nodes,nodeCount,desc),count=alphaWord(nodes,nodeCount,desc+1u),flags=alphaWord(nodes,nodeCount,desc+2u);\n" \
+    "    float2 a=float2(alphaFloat(nodes,nodeCount,at+1u),alphaFloat(nodes,nodeCount,at+2u));\n" \
+    "    float2 b=float2(alphaFloat(nodes,nodeCount,at+3u),alphaFloat(nodes,nodeCount,at+4u));\n" \
+    "    float2 c=float2(alphaFloat(nodes,nodeCount,at+5u),alphaFloat(nodes,nodeCount,at+6u));\n" \
+    "    float2 uv=a*(1.0-u-v)+b*u+c*v;\n" \
+    "    float va=clamp(alphaFloat(nodes,nodeCount,at+7u)*(1.0-u-v)+alphaFloat(nodes,nodeCount,at+8u)*u+\n" \
+    "                    alphaFloat(nodes,nodeCount,at+9u)*v,0.0,1.0);\n" \
+    "    float lod=0.0;\n" \
+    "    if((flags&3u)==2u&&count>1u){\n" \
+    "        float2 dim=float2(float(alphaWord(nodes,nodeCount,levels)),float(alphaWord(nodes,nodeCount,levels+1u)));\n" \
+    "        lod=clamp(alphaMip(e1,e2,direction,b-a,c-a,dim,hit,limit,cone),0.0,float(count-1u));\n" \
+    "    }\n" \
+    "    uint low=uint(floor(lod)),high=min(low+1u,count-1u);\n" \
+    "    float alpha=alphaLevel(nodes,nodeCount,levels+low*4u,uv,flags);\n" \
+    "    if(high!=low)alpha=mix(alpha,alphaLevel(nodes,nodeCount,levels+high*4u,uv,flags),lod-float(low));\n" \
+    "    return alpha*va*alphaFloat(nodes,nodeCount,at+10u)>=alphaFloat(nodes,nodeCount,at+11u);\n" \
+    "}\n" \
+    "#endif\n" \
     "struct Hit {\n" \
     "    float distance;\n" \
     "    float3 normal;\n" \
@@ -35,7 +108,11 @@
     "    return true;\n" \
     "}\n" \
     "static Hit traceBvh(float3 origin,float3 direction,float limit,\n" \
-    "                    device const Tri* tris,device const Node* nodes,uint nodeCount) {\n" \
+    "                    device const Tri* tris,device const Node* nodes,uint nodeCount\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "                    ,float2 cone\n" \
+    "#endif\n" \
+    "                    ) {\n" \
     "    Hit hit{limit,float3(0.0),float3(0.0)};\n" \
     "    if(nodeCount==0u)return hit;\n" \
     "    uint stack[64];\n" \
@@ -63,6 +140,9 @@
     "                if(v<0.0f||u+v>1.0f)continue;\n" \
     "                float d=dot(e2,q)*inv;\n" \
     "                if(d>0.001f && d<hit.distance) {\n" \
+    "#if defined(LUMAWEAVE_ALPHA_VISIBILITY)\n" \
+    "                    if(!alphaAccept(nodes,nodeCount,j,u,v,d,limit,cone,e1,e2,direction))continue;\n" \
+    "#endif\n" \
     "                    hit.distance=d;\n" \
     "                    hit.normal=normalize(cross(e1,e2));\n" \
     "                    hit.albedo=t.albedo.xyz;\n" \
