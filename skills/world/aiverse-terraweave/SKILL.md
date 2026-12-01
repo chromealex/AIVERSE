@@ -2634,3 +2634,10 @@ Use explicit mixed ALR2 host publication with complete retained CPU prefix, exac
 Stage 6c7k12g: explicit retained ModelDraw ALR2 relief capture, shared current material receipts and automatic checked sorted/mixed-refit publication through the real TerraWeave mixed host; terrain palette and displaced receiver parity remain separate.
 
 Use the explicit mixed roster relief opt-in and actual retained ModelDraw selections only. Preserve normalized transformed UV, metric chart/planar normal admission, copied selected material and immutable uploaded height identity; the host certifies complete frozen owner state. Choose sorted ALR2 or fixed GPU-refit ALR2 at the existing masked publication barrier, never alpha-blind fallback. Keep terrain/other opaque owners unchanged pending exact palette provenance. Ray-only admission is not displaced receiver parity. Build/CTest/catalog/native GPU NOT RUN.
+
+
+### Stage 6c7k12h1 — terrain MACRO2/MACRO3 visibility reference
+
+Stage 6c7k12h1: selected terrain MACRO2/MACRO3 CPU ray reference with retained native RG16 height, actual control/phase palette, combined detile/paint/height-contrast field and world-split standalone/anchored grain union. Native terrain ALR2 and displaced receiver integration are not yet enabled.
+
+Retain actual signed RG16 bytes at asset publication, use the same immutable direct normalized height mip generation for height contrast, and trace the exact selected masked lattice. Preserve categorical control boundaries, actual phase/rotation/scale/detile and world-split grain keys; use a union, not additive substrate plus grains. Combined terrain remains continuous-only; no inference for VT/far/residual/fallback material owners. Native terrain packet/traversal and checked receiver activation are still pending. Build/CTest/catalog/native GPU NOT RUN.

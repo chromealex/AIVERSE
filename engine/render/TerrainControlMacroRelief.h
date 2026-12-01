@@ -25,12 +25,22 @@ struct TerrainMacroReliefUpload {
     // Padded, linear RGBA8 signed RG16 data, mip 0 only, layer-major.
     std::vector<uint8_t> bytes;
 };
+// Opt-in retention of the exact signed RG16 transfer, logical tile
+// bytes only. No new texture, readback or repeat normal solve.
+struct TerrainMacroRayHeightGeneration {
+    const gfx::Device* device=nullptr;
+    gfx::TextureHandle texture{};
+    std::array<std::vector<uint8_t>,32> rg;
+    size_t bytes=0;
+};
+inline constexpr size_t kTerrainMacroRayHeightBytes=16u*1024u*1024u;
 struct TerrainMacroReliefPublication {
     TerrainMacroReliefLayout layout;
     gfx::TextureHandle texture{};
     // Asset-time conservative absolute derivatives (metres per UV unit)
     // of the exact signed RG16 periodic bilinear field, not the normal map.
     std::array<std::array<float,2>,32> slopeUv{};
+    std::shared_ptr<const TerrainMacroRayHeightGeneration> rayHeight;
 };
 using TerrainMacroReliefLease=std::shared_ptr<const TerrainMacroReliefPublication>;
 
@@ -160,12 +170,32 @@ inline bool terrainMacroReliefSlopeBounds(const TerrainMacroReliefUpload& plan,
 // If any upload fails, no lease is published; the caller retires the
 // incomplete texture through its actual resource fence/budget owner.
 inline TerrainMacroReliefLease uploadTerrainMacroRelief(gfx::Device& d,
-        gfx::TextureHandle texture,const TerrainMacroReliefUpload& plan) {
+        gfx::TextureHandle texture,const TerrainMacroReliefUpload& plan,
+        bool retainRayHeightVisibility=false) {
     const auto& l=plan.layout;
     if(!d.gpuHealthy()||!d.gpuSubmissionFence()||!d.canUpdateSharedBuffers()||
        !terrainMacroReliefTextureMatches(l,texture,d.textureResources()))return {};
     std::array<std::array<float,2>,32> slope{};
     if(!terrainMacroReliefSlopeBounds(plan,slope))return {};
+    std::shared_ptr<TerrainMacroRayHeightGeneration> rayHeight;
+    if(retainRayHeightVisibility){
+        rayHeight=std::make_shared<TerrainMacroRayHeightGeneration>();
+        rayHeight->device=&d;rayHeight->texture=texture;
+        // Prepare the compact immutable receipt before the first transfer.
+        // Authored and normal-derived terrain both use signed RG16.
+        for(size_t slot=0;slot<32;++slot)if(l.layer[slot]){
+            const auto& tile=*l.palette->slots[slot]->relief;
+            const size_t bytes=size_t(tile.width)*tile.height*2u;
+            if(bytes>kTerrainMacroRayHeightBytes-rayHeight->bytes)return {};
+            auto& rg=rayHeight->rg[slot];rg.resize(bytes);
+            for(uint32_t y=0;y<tile.height;++y)for(uint32_t x=0;x<tile.width;++x){
+                const size_t from=((size_t(l.layer[slot]-1u)*l.height+y)*l.width+x)*4u;
+                const size_t to=(size_t(y)*tile.width+x)*2u;
+                rg[to]=plan.bytes[from];rg[to+1u]=plan.bytes[from+1u];
+            }
+            rayHeight->bytes+=bytes;
+        }
+    }
     const size_t layerBytes=size_t(l.width)*l.height*4;
     for(uint32_t layer=0;layer<l.layers;++layer){
         gfx::TextureUploadDesc u{};u.arrayLayer=int(layer);u.width=int(l.width);u.height=int(l.height);
@@ -173,7 +203,8 @@ inline TerrainMacroReliefLease uploadTerrainMacroRelief(gfx::Device& d,
         u.data=plan.bytes.data()+size_t(layer)*layerBytes;
         if(!d.updateTextureRegion(texture,u)||!d.gpuHealthy())return {};
     }
-    return std::make_shared<const TerrainMacroReliefPublication>(TerrainMacroReliefPublication{l,texture,slope});
+    return std::make_shared<const TerrainMacroReliefPublication>(
+        TerrainMacroReliefPublication{l,texture,slope,std::move(rayHeight)});
 }
 
 inline bool terrainMacroReliefPublicationMatches(const TerrainMacroReliefLease& r,

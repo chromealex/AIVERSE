@@ -99,7 +99,7 @@ struct TerrainDisplacementSettings {
 };
 
 inline bool validTerrainDisplacementAssets(const TerrainDisplacementAssets& a,
-        const terrain::TerrainMaterialPalette& palette) {
+        const terrain::TerrainMaterialPalette& palette,bool requireDisplacement=true) {
     if(!a.materialAssets||!a.linearHeightSourceCertified)return false;
     size_t total=0;
     bool enabled=false;
@@ -128,7 +128,7 @@ inline bool validTerrainDisplacementAssets(const TerrainDisplacementAssets& a,
             w=std::max(1u,w/2);h=std::max(1u,h/2);
         }
     }
-    return enabled;
+    return enabled||!requireDisplacement;
 }
 
 namespace terrain_displacement_detail {

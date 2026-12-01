@@ -46,6 +46,8 @@ struct TerrainMacroImportPlan {
     // planned relief slots, if the original owner certifies that array.
     // Opt out to preserve virtual height blending and its ray refusal.
     bool stableHeightBlend=true;
+    // Optional independent direct PBR height evidence, including zero-amplitude slots.
+    std::shared_ptr<const TerrainDisplacementAssets> rayBlend;
 };
 using TerrainMacroImportLease=std::shared_ptr<const TerrainMacroImportPlan>;
 
@@ -77,7 +79,7 @@ inline TerrainMacroImportLease buildTerrainMacroImport(
         const terrain::TerrainMaterialPalette& palette,
         std::span<const TerrainMacroImportSource> sources,
         int64_t chartXcm=0,int64_t chartZcm=0,uint32_t maxIterations=256,
-        bool stableHeightBlend=true) {
+        bool stableHeightBlend=true,bool retainRayBlend=false) {
     if(!base||!base->retain||!base->markUsed||!base->repeatSamplingCertified||
        base->macroPalette||base->macroRelief||base->resolved.size()>4096||sources.size()>4096||
        chartXcm< -kGeometryClipmapLimitCm||chartXcm>kGeometryClipmapLimitCm||
@@ -180,6 +182,7 @@ inline TerrainMacroImportLease buildTerrainMacroImport(
         if(!buildTerrainMacroReliefUpload(profiles,upload))return {};
         next.upload=std::move(upload);
     }
+    if(retainRayBlend&&validTerrainDisplacementAssets(*displacement,palette,false))next.rayBlend=displacement;
     if(validTerrainDisplacementAssets(*displacement,palette))next.displacement=std::move(displacement);
     return std::make_shared<const TerrainMacroImportPlan>(std::move(next));
 }
@@ -194,7 +197,9 @@ inline bool terrainMacroImportMatchesResources(const TerrainMacroImportPlan& p,
     if(!resolved||(p.reliefMask&~resolved->usedMask)||bool(p.upload)!=bool(p.reliefMask)||
        (p.upload&&(p.upload->layout.palette!=p.macroPalette||!validTerrainMacroReliefLayout(p.upload->layout)))||
        (p.displacement&&(p.displacement->materialAssets!=p.base||
-         !validTerrainDisplacementAssets(*p.displacement,p.terrainPalette))))return false;
+         !validTerrainDisplacementAssets(*p.displacement,p.terrainPalette)))||
+       (p.rayBlend&&(p.rayBlend->materialAssets!=p.base||
+         !validTerrainDisplacementAssets(*p.rayBlend,p.terrainPalette,false))))return false;
     const auto* normal=terrainControlTextureResource(resources,p.base->arrays.normalRoughness);
     const auto* height=terrainControlTextureResource(resources,p.base->arrays.height);
     for(size_t i=0;i<32;++i){
@@ -203,7 +208,7 @@ inline bool terrainMacroImportMatchesResources(const TerrainMacroImportPlan& p,
         const bool relief=(p.reliefMask&(uint32_t(1)<<i))!=0;
         if(relief!=bool(p.macroPalette->slots[i]&&p.macroPalette->slots[i]->relief)||
            (p.upload&&relief!=(p.upload->layout.layer[i]!=0)))return false;
-        if(relief||p.displacement){
+        if(relief||p.displacement||p.rayBlend){
             const auto& actual=resolved->slots[i].values;
             if(float(e.layers.baseAo)!=actual[0]||float(e.layers.normalRoughness)!=actual[1]||
                float(e.layers.height)!=actual[2])return false;
@@ -215,13 +220,18 @@ inline bool terrainMacroImportMatchesResources(const TerrainMacroImportPlan& p,
         }
         const bool explicitRelief=(p.reliefMask&(uint32_t(1)<<i))&&
             p.macroPalette->slots[i]&&p.macroPalette->slots[i]->profile.mode==macro::MaterialMode::NormalHeight;
-        if(explicitRelief||p.displacement){
+        if(explicitRelief||p.displacement||p.rayBlend){
             if(!e.heightWidth||!e.heightHeight||height->width!=int(e.heightWidth)||
                height->height!=int(e.heightHeight)||
                e.layers.height>=uint32_t(height->arrayLayers)||
                (height->format!=gfx::PixelFormat::R8&&height->format!=gfx::PixelFormat::RGBA8))
                 return false;
-            if(p.displacement&&e.heightMipCount!=uint32_t(height->mipLevels))return false;
+            if((p.displacement||p.rayBlend)&&e.heightMipCount!=uint32_t(height->mipLevels))return false;
+            if(p.rayBlend){
+                const auto& m=p.rayBlend->slots[i].mips;
+                if(m.empty()||m.front().width!=e.heightWidth||m.front().height!=e.heightHeight||
+                   m.size()!=e.heightMipCount)return false;
+            }
         }
     }
     return true;

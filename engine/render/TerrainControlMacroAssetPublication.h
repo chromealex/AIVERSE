@@ -32,7 +32,8 @@ public:
     // Asset publication, not a frame callback. The exact immutable
     // palette identity is the generation key. Validate even a repeated
     // CPU upload before returning an existing resident publication.
-    TerrainMacroReliefLease publish(gfx::Device& d,const TerrainMacroReliefUpload& upload){
+    TerrainMacroReliefLease publish(gfx::Device& d,const TerrainMacroReliefUpload& upload,
+                                    bool retainRayHeightVisibility=false){
         const auto fence=d.gpuSubmissionFence();
         if(!fence||!d.gpuHealthy()||!d.canUpdateSharedBuffers()||(device_&&device_!=&d)||
            !d.supports(gfx::PixelFormat::RGBA8)||
@@ -45,7 +46,8 @@ public:
         for(const auto& slot:slots_)if(slot.lease&&slot.lease->layout.palette==l.palette){
             const auto& old=slot.lease->layout;
             if(old.width!=l.width||old.height!=l.height||old.layers!=l.layers||old.layer!=l.layer||
-               !terrainMacroReliefTextureMatches(old,slot.texture,d.textureResources()))return defer();
+               !terrainMacroReliefTextureMatches(old,slot.texture,d.textureResources())||
+               (retainRayHeightVisibility&&!slot.lease->rayHeight))return defer();
             ++stats_.reused;return slot.lease;
         }
         const auto completed=d.gpuCompletedFence();
@@ -74,7 +76,7 @@ public:
         // A failed/throwing partial upload still owns a live allocation
         // until its fence completes. It never becomes a published lease.
         slot.fence=fence;lastFence_=std::max(lastFence_,fence);
-        try{slot.lease=uploadTerrainMacroRelief(d,slot.texture,upload);}
+        try{slot.lease=uploadTerrainMacroRelief(d,slot.texture,upload,retainRayHeightVisibility);}
         catch(...){++stats_.failed;throw;}
         if(!slot.lease){++stats_.failed;return {};}
         ++stats_.uploads;return slot.lease;
@@ -116,6 +118,7 @@ struct TerrainMacroAssetPublication {
     TerrainDisplacementResidualLease residual;
     std::array<TerrainMacroImportSlotStatus,32> slotStatus{};
     TerrainMacroAssetStatus status=TerrainMacroAssetStatus::NoRelief;
+    std::shared_ptr<const TerrainDisplacementAssets> rayBlend;
 };
 using TerrainMacroAssetLease=std::shared_ptr<const TerrainMacroAssetPublication>;
 
@@ -124,7 +127,8 @@ using TerrainMacroAssetLease=std::shared_ptr<const TerrainMacroAssetPublication>
 // callback. The composed callback additionally marks the exact signed
 // array. No cycle: the pool retains only its relief lease, not material.
 inline TerrainMacroAssetLease publishTerrainMacroAssets(gfx::Device& d,
-        const TerrainMacroImportLease& plan,const std::shared_ptr<TerrainMacroReliefPool>& pool){
+        const TerrainMacroImportLease& plan,const std::shared_ptr<TerrainMacroReliefPool>& pool,
+        bool retainRayHeightVisibility=false){
     if(!plan||!plan->base||!plan->base->retain||!plan->base->markUsed||
        !d.gpuSubmissionFence()||!d.gpuHealthy()||!d.canUpdateSharedBuffers())return {};
     const auto resources=d.textureResources();
@@ -147,7 +151,7 @@ inline TerrainMacroAssetLease publishTerrainMacroAssets(gfx::Device& d,
     if(plan->upload){
         next.status=TerrainMacroAssetStatus::ReliefDeferred;
         if(pool){
-            const auto relief=pool->publish(d,*plan->upload);
+            const auto relief=pool->publish(d,*plan->upload,retainRayHeightVisibility);
             if(relief&&terrainMacroReliefPublicationMatches(relief,material->macroPalette,
                                                            material->arrays,d.textureResources())){
                 material->macroRelief=relief;
@@ -170,6 +174,14 @@ inline TerrainMacroAssetLease publishTerrainMacroAssets(gfx::Device& d,
             next.displacement=displacement;
             // Do the expensive byte proof exactly here, never per observer.
             next.residual=certifyTerrainDisplacementResidual(next.displacement);
+        }
+    }
+    if(retainRayHeightVisibility){
+        if(next.displacement&&(!plan->rayBlend||plan->rayBlend==plan->displacement))next.rayBlend=next.displacement;
+        else if(plan->rayBlend){
+            auto evidence=std::make_shared<TerrainDisplacementAssets>(*plan->rayBlend);
+            evidence->materialAssets=next.material;
+            if(validTerrainDisplacementAssets(*evidence,next.terrainPalette,false))next.rayBlend=std::move(evidence);
         }
     }
     return std::make_shared<const TerrainMacroAssetPublication>(std::move(next));

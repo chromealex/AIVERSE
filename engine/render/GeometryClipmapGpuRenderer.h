@@ -1055,6 +1055,17 @@ public:
         return next;
     }
 
+    // CPU ray-only diagnostic admission; no shader/depth parity claim.
+    // The host retains the exact prepared view/material and freezes both
+    // authoritative maps until the synchronous diagnostic is complete.
+    bool macroRaySourceCurrent(gfx::Device& d,const GeometryClipmapGpuLease& view,
+            const TerrainControlPbrLease& material,const GeometryClipmapMacroGrainLease& grain)const{
+        return usable(d)&&owns(view)&&grain&&grainMatches(d,view,material,grain->projection,grain)&&
+            terrainControlPbrMatches(material,material->renderOrigin,view->observerId)&&
+            material->atlas->window.source&&
+            material->atlas->window.source->stamp()==material->atlas->window.stamp;
+    }
+
     // Only the canonical replay helper issues indexed draws. Bind the exact
     // captured main-pass resource/variant and U0; never recull or choose a
     // different VT route. Ordinary sources retain 6c1 metadata; grain

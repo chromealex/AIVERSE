@@ -1,5 +1,6 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
+#include "engine/render/TerrainControlMacroRayVisibility.h"
 #include "engine/render/GeometryClipmapImportedView.h"
 #include "engine/render/GeometryClipmapTemporalHistory.h"
 #include "engine/render/LumaRigidModelCasterSource.h"
@@ -1444,7 +1445,7 @@ void testTerrainMacroAssetPublication(){
             {1,1,std::make_shared<const std::vector<uint8_t>>(1,206)}};
     }
     const auto writes=d.writes;
-    auto plan=buildTerrainMacroImport(base,palette,sources);
+    auto plan=buildTerrainMacroImport(base,palette,sources,0,0,256,true,true);
     const uint32_t mask=1u|(1u<<17)|(1u<<31);
     require(plan&&plan->upload&&plan->reliefMask==mask&&plan->displacement&&
             plan->macroPalette->slots[0]->profile.heightTex==0&&
@@ -1480,9 +1481,11 @@ void testTerrainMacroAssetPublication(){
     auto wrongLayer=publishTerrainMacroAssets(d,forged,pool);
     require(wrongLayer&&wrongLayer->status==TerrainMacroAssetStatus::SourceMismatch&&
             wrongLayer->material==base&&d.writes==writes,"commit rechecks exact layer evidence");
-    auto published=publishTerrainMacroAssets(d,plan,pool);
+    auto published=publishTerrainMacroAssets(d,plan,pool,true);
     require(published&&published->status==TerrainMacroAssetStatus::Ready&&published->material!=base&&
-            published->material->macroRelief&&published->displacement&&published->residual&&
+            published->material->macroRelief&&published->material->macroRelief->rayHeight&&
+            published->material->macroRelief->rayHeight->bytes==3u*4u*4u*2u&&
+            published->rayBlend==published->displacement&&published->displacement&&published->residual&&
             published->material->macroStableDirectHeightMask==mask&&
             published->residual->slots()==(1u|(1u<<17))&&
             published->displacement->materialAssets==published->material&&
@@ -1494,7 +1497,7 @@ void testTerrainMacroAssetPublication(){
     require(preserved&&preserved->status==TerrainMacroAssetStatus::ReliefDeferred&&
             preserved->material->macroStableDirectHeightMask==0&&base->macroStableDirectHeightMask==0,
             "importer opt-out preserves authored height routing");
-    auto again=publishTerrainMacroAssets(d,plan,pool);
+    auto again=publishTerrainMacroAssets(d,plan,pool,true);
     require(again&&again->material->macroRelief==published->material->macroRelief&&
             d.writes==writes+3&&pool->stats().reused==1,"same immutable palette reuses resident relief");
     require(published->material->markUsed(d,1)&&baseFence==1,"composed asset and relief fence");
@@ -1538,6 +1541,11 @@ void testTerrainMacroAssetPublication(){
     auto recovered=publishTerrainMacroAssets(d,nextPlan,pool);
     require(recovered&&recovered->status==TerrainMacroAssetStatus::Ready&&recovered->residual&&
             pool->stats().uploads==2,"completed failed generation can be replaced");
+    const auto writesBeforeLateOptIn=d.writes;
+    auto late=publishTerrainMacroAssets(d,nextPlan,pool,true);
+    require(late&&late->status==TerrainMacroAssetStatus::ReliefDeferred&&!late->material->macroRelief&&
+            d.writes==writesBeforeLateOptIn,"already resident legacy height cannot gain an invented ray receipt");
+    late.reset();
     d.fence=0;
     require(!pool->shutdown(d),"retained/in-flight asset cannot be shut down");
     recovered.reset();failed.reset();deferred.reset();inFlight.reset();mismatch.reset();
@@ -2064,6 +2072,133 @@ void testTerrainMacroReliefSource(){
         }
 }
 
+void testTerrainMacroRayVisibility(){
+    using namespace aiverse::terrain;
+    PbrFixture f;auto& d=f.geometry.d;auto& r=f.geometry.owner;
+    d.info_.backend=Backend::Metal;d.info_.clipDepthZeroToOne=true;d.fence=1;
+    require(r.initialize(d,PixelFormat::RGBA16F),"terrain ray owner");
+    GeometryClipmapHeightPages pages([](int64_t,int64_t){return 25;},64);pages.advance({1,1});
+    auto view=r.prepare(d,pages,1,planGeometryClipmap(r.settings(),0,0));
+    require(bool(view),"ray base lattice");
+    auto mask=std::make_shared<GeometryClipmapMaskedPlan>();
+    mask->window=view->window;mask->coverageVersion=1;mask->tileSpanCm=400;
+    mask->reason=GeometryClipmapRouteReason::Selected;mask->suppressed={{0,0}};
+    mask->clipmapTriangles=2;
+    for(const auto& v:std::array<GeometryClipmapSeamPoint,4>{{{0,0,.25f},{400,0,.25f},
+            {400,400,.25f},{0,400,.25f}}})mask->transition.vertices.push_back(geometryClipmapTransitionVertex(v));
+    mask->transition.indices={0,2,1,0,3,2};
+    require(r.prepareMasked(view,mask),"ray selected seam");
+    TerrainMaterialPalette palette;
+    palette[0]=TerrainMaterialSlot{"soil",100};palette[1]=TerrainMaterialSlot{"rock",100};
+    palette[2]=TerrainMaterialSlot{"grain",100};
+    TerrainControlMap control(400,palette,packTerrainControl({0,0,0,0,3,true}));
+    auto assets=std::make_shared<TerrainControlPbrAssets>();
+    TextureDesc td{};td.width=td.height=2;td.dimension=TextureDimension::Texture2DArray;
+    td.arrayLayers=3;td.mipLevels=2;td.repeat=true;td.format=PixelFormat::RGBA8_sRGB;
+    assets->arrays.baseAo=d.createTexture(td);
+    td.format=PixelFormat::RGBA8;assets->arrays.normalRoughness=d.createTexture(td);
+    td.format=PixelFormat::R8;assets->arrays.height=d.createTexture(td);
+    assets->resolved={{"soil",{0,0,0}},{"rock",{1,1,1}},{"grain",{2,2,2}}};
+    assets->retain=std::make_shared<int>(1);assets->repeatSamplingCertified=true;
+    assets->macroHeightBlendLinearCertified=true;
+    assets->markUsed=[&](Device& dev,uint64_t fence){return &dev==&d&&fence==d.fence;};
+    auto profiles=std::make_shared<TerrainControlMacroPalette>();assets->macroPalette=profiles;
+    macro::MaterialProfile p;p.mode=macro::MaterialMode::Granular;
+    p.maxDisplacementMetres=.05f;p.grain={71,.1f,.08f,.08f,.04f,1.f};
+    auto tile=std::make_shared<macro::NormalHeightTile>();tile->width=tile->height=2;
+    tile->heights.assign(4,.02f);tile->normals.assign(4,float3{0,0,1});
+    profiles->slots[0]=TerrainControlMacroSlot{"soil",1,p,tile};
+    auto rock=p;rock.mode=macro::MaterialMode::NormalHeight;rock.heightTex=1;rock.maxDisplacementMetres=.04f;
+    auto rt=std::make_shared<macro::NormalHeightTile>(*tile);rt->explicitHeight=true;rt->heights.assign(4,.04f);
+    profiles->slots[1]=TerrainControlMacroSlot{"rock",2,rock,rt};
+    profiles->slots[2]=TerrainControlMacroSlot{"grain",3,p,{}};
+    TerrainMacroReliefUpload upload;require(buildTerrainMacroReliefUpload(profiles,upload),"ray exact signed upload");
+    const auto texture=d.createTexture(terrainMacroReliefTextureDesc(upload.layout));
+    const auto legacyUpload=uploadTerrainMacroRelief(d,texture,upload);
+    require(legacyUpload&&!legacyUpload->rayHeight,"ordinary signed upload does not retain ray bytes");
+    const auto retained=d.createTexture(terrainMacroReliefTextureDesc(upload.layout));
+    assets->macroRelief=uploadTerrainMacroRelief(d,retained,upload,true);
+    require(assets->macroRelief&&assets->macroRelief->rayHeight&&assets->macroRelief->rayHeight->bytes==16,
+            "logical RG bytes, no padded copy");
+    auto contrast=std::make_shared<TerrainDisplacementAssets>();contrast->materialAssets=assets;
+    contrast->linearHeightSourceCertified=true;
+    for(uint32_t i=0;i<3;++i){
+        const uint8_t red=i==1?255:0;
+        contrast->slots[i].mips={{2,2,std::make_shared<const std::vector<uint8_t>>(4,red)},
+            {1,1,std::make_shared<const std::vector<uint8_t>>(1,red)}};
+    }
+    require(!validTerrainDisplacementAssets(*contrast,palette)&&validTerrainDisplacementAssets(*contrast,palette,false),
+            "height contrast need not physically displace the base lattice");
+    const auto broad=identity();
+    const GiGpuBvhTri replaced{{0,2,0,0},{0,2,4,0},{4,2,0,0},{}};
+    const GiGpuBvhTri ordinary{{1,0.28f,1,0},{1,0.28f,3,0},{3,0.28f,1,0},{}};
+    const std::array<GeometryClipmapLumaSceneCaster,2> casters{{
+        {replaced,GeometryClipmapTileKey{0,0}},{ordinary,{}}}};
+    GeometryClipmapLumaSceneCasters scene{casters,{},true};
+    const auto seed=macro::appearanceSeed(p.grain.seed,0);
+    const int cell=15;
+    const float x=(cell+.35f+.3f*macro::analyticRandom(seed,cell,cell,1))*.1f;
+    const float z=(cell+.35f+.3f*macro::analyticRandom(seed,cell,cell,2))*.1f;
+    const auto trace=[&](uint8_t cap,float strength,bool retainContrast,float px,float pz,float cone=0.f){
+        auto atlas=f.atlas->prepare(d,control,1,0,0);require(bool(atlas),"ray current control");
+        auto material=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,{},strength,{},{},cap);
+        require(material&&r.preparePbr(view,material,{},true)&&r.prepareMacroReplay(view,material,{},true),"ray material preflight");
+        auto grain=r.prepareMacroGrains(view,material,{},broad,{0,1,0},false,true);
+        require(bool(grain),"ray actual U6");
+        auto ray=TerrainControlMacroRayVisibility::build(d,r,pages,view,mask,material,grain,scene,
+                                                        retainContrast?contrast:nullptr,16);
+        require(ray&&ray->triangleCount()==3&&ray->decodedBytes()==8*(sizeof(float)+sizeof(float3)),
+                "actual suppressed fallback excluded, ordinary and exact selected terrain retained");
+        const auto hit=ray->trace({px,1,pz},{0,-1,0},2,{cone,cone});
+        require(bool(hit),"valid terrain ray");
+        return hit->distance;
+    };
+    require(std::abs(trace(2,0,false,.5f,.5f)-.73f)<.00001f,"Macro2 exact quantized substrate");
+    require(std::abs(trace(3,0,false,x,z)-.70f)<.00001f,"Macro3 anchored union beats nearer ordinary base");
+    require(std::abs(trace(3,0,false,x,z,1.f)-.72f)<.00001f,"unresolved grain and height retain ordinary occlusion");
+    const auto old=control.defaultWord();
+    TerrainControlEdit edit{{0,0},old,packTerrainControl({0,1,128,5,4,false})};
+    control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
+    d.completed=1;d.fence=2;
+    const double scale=std::exp2(-.5);
+    const double expected=scale*(.02*(127./255)+.04*(128./255));
+    require(std::abs(trace(3,0,false,.5f,.5f)-(.75-expected))<.00002,"rotated scaled detiled two-slot paint blend");
+    const float w=terrainControlHeightBlend(128.f/255.f,0.f,1.f,2.f);
+    require(std::abs(trace(3,2,true,.5f,.5f)-(.75-scale*(.02*(1-w)+.04*w)))<.00002,
+            "exact direct height-contrast blend reference");
+    require(std::abs(trace(3,2,false,.5f,.5f)-.75f)<.00001f,"missing contrast receipt retains base");
+    edit.before=edit.after;edit.after=packTerrainControl({2,2,0,0,3,true});
+    control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
+    d.completed=2;d.fence=3;
+    require(std::abs(trace(3,0,false,x,z)-.71f)<.00001f,"Macro3 standalone grain on fixed world chart");
+    // Split chart key transport is modulo 2^32, not a huge float lattice.
+    macro::AnalyticSample split;split.originCell={0xffffffffu,0x80000000u};
+    split.lattice={.35f+.3f*macro::analyticRandom(seed,-1,INT32_MIN,1),
+                   .35f+.3f*macro::analyticRandom(seed,-1,INT32_MIN,2)};
+    const auto hit=macro::intersectAnalyticGrains(p,split);
+    require(hit.hit&&hit.cellU==-1&&hit.cellV==INT32_MIN,"split world grain hash wraps exactly");
+    // The original control/phase and mask lease remain bound only in
+    // this frame. A stale map or a later submission cannot reuse a ray source.
+    {
+        auto atlas=f.atlas->prepare(d,control,1,0,0);
+        auto material=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,{},0.f);
+        require(material&&r.preparePbr(view,material,{},true)&&r.prepareMacroReplay(view,material,{},true),"ray stale source preflight");
+        auto grain=r.prepareMacroGrains(view,material,{},broad,{0,1,0},false,true);
+        require(bool(grain),"ray stale U6");
+        auto source=TerrainControlMacroRayVisibility::build(d,r,pages,view,mask,material,grain,scene);
+        require(source&&source->current(),"current source before edit");
+        edit.before=edit.after;edit.after=old;control.apply(std::span<const TerrainControlEdit>(&edit,1),control.stamp());
+        require(!source->current()&&!source->trace({x,1,z},{0,-1,0},2),"edited control invalidates exact ray source");
+    }
+    const auto arrays=assets->arrays;
+    mask.reset();view.reset();contrast.reset();assets.reset();
+    d.fence=0;d.completed=UINT64_MAX;
+    require(r.shutdown(d)&&f.atlas->shutdown(d)&&f.phase->shutdown(d)&&f.far->shutdown(d),"ray leases released");
+    d.destroyTexture(texture);d.destroyTexture(retained);
+    for(auto handle:{arrays.baseAo,arrays.normalRoughness,arrays.height})d.destroyTexture(handle);
+    require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"terrain ray reference releases all resources");
+}
+
 void testTerrainMacroOwner(){
     using namespace aiverse::terrain;
     TerrainMaterialPalette palette;
@@ -2515,6 +2650,6 @@ int main(){
     rigidModelCasterSource();
     rigidDrawCasterSource();
     posedDrawCasterSource();
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testBakedMorphOwner();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testBakedMorphOwner();testLocalLightingSources();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroRayVisibility();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
