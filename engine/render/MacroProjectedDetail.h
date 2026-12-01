@@ -72,7 +72,7 @@ inline uint8_t projectedDetailMask(const MaterialProfile& p,double pixelsPerMetr
     if(heightReliefProfileEnabled(p)&&(heightWidth<2||heightHeight<2||
        visible(std::min(double(p.tileMetresU)/heightWidth,double(p.tileMetresV)/heightHeight),1.)))
         mask|=screenDetailHeight;
-    if(analyticSurfaceEnabled(p)&&visible(p.grain.maxDiameter,2.))mask|=screenDetailGrains;
+    if(analyticSurfaceEnabled(p)&&visible(p.grain.maxDiameter,p.grain.layoutVersion==5?.45:2.))mask|=screenDetailGrains;
     return mask;
 }
 
