@@ -30,27 +30,35 @@ bool equalRow(const float* a,const float* b) {
            std::abs(a[i]-b[i])>2e-5f*std::max(1.f,std::abs(b[i])))return false;
     return true;
 }
-// Vulkan caps one asynchronous buffer read at 64 KiB. Schedule bounded
-// ranges for the large exact-capture fixture, never a production readback.
+// Metal AND Vulkan cap each asynchronous buffer read at 64 KiB.
+// Metal also caps the outstanding buffer reads at 32 (Vulkan at 64).
+// A full 32x32, 4x4-lane capture has 16384 * 80 bytes = 20 ranges;
+// reserve one more request for the resolved pixel buffer. This is a
+// fixture-only snapshot, not a production readback or a raised RHI cap.
+constexpr size_t fixtureReadChunk=64u*1024u;
+constexpr size_t fixtureMaxCaptureBytes=size_t(screenTileSide)*screenTileSide*
+    16u*sizeof(ScreenResolveSample);
+static_assert((fixtureMaxCaptureBytes+fixtureReadChunk-1)/fixtureReadChunk+1<=32);
+static_assert(size_t(screenTileSide)*screenTileSide*sizeof(ScreenResolvedPixel)<=fixtureReadChunk);
+
 bool readFixtureBuffer(gfx::Device& dev,gfx::BufferHandle buffer,size_t size,
                        std::vector<uint8_t>& bytes,bool& ready) {
-    if(dev.info().backend!=gfx::Backend::Vulkan)
-        return dev.readBufferAsync(buffer,size,[&bytes,&ready](std::vector<uint8_t> data){
-            bytes=std::move(data);ready=true;
-        });
-    constexpr size_t chunk=64u*1024u;
-    if(!size||size%4u||size>chunk*64u)return false;
+    if(!size||size%4u||size>fixtureMaxCaptureBytes||!buffer.valid())return false;
     bytes.resize(size);ready=false;
     struct Pending {size_t remaining=0;bool valid=true;};
     const auto pending=std::make_shared<Pending>();
-    pending->remaining=(size+chunk-1)/chunk;
-    for(size_t offset=0;offset<size;offset+=chunk){
-        const size_t count=std::min(chunk,size-offset);
+    pending->remaining=(size+fixtureReadChunk-1)/fixtureReadChunk;
+    for(size_t offset=0;offset<size;offset+=fixtureReadChunk){
+        const size_t count=std::min(fixtureReadChunk,size-offset);
         if(!dev.readBufferRangeAsync(buffer,offset,count,[&bytes,&ready,pending,offset,count](std::vector<uint8_t> data){
             if(data.size()!=count)pending->valid=false;
             else std::memcpy(bytes.data()+offset,data.data(),count);
             if(!--pending->remaining){if(!pending->valid)bytes.clear();ready=true;}
-        }))return false;
+        })){
+            std::fprintf(stderr,"[macro-gpu] capture readback rejected: total=%zu offset=%zu bytes=%zu (%s)\n",
+                         size,offset,count,dev.lastError().c_str());
+            return false; // caller asserts immediately; no partial success
+        }
     }
     return true;
 }
@@ -328,7 +336,18 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     }
     assert(readySamples&&readyPixels&&readyScene&&dev.gpuHealthy());
     assert(sampleBytes.size()==expected.size()*sizeof(expected[0])&&pixelBytes.size()==resolved.size()*sizeof(resolved[0]));
-    assert(std::memcmp(sampleBytes.data(),expected.data(),sampleBytes.size())==0);
+    // Preserve the full byte-for-byte oracle and identify the first
+    // mismatching record if the real GPU capture differs.
+    if(std::memcmp(sampleBytes.data(),expected.data(),sampleBytes.size())!=0){
+        for(size_t i=0;i<expected.size();++i){
+            if(std::memcmp(sampleBytes.data()+i*sizeof(expected[0]),&expected[i],sizeof(expected[0]))!=0){
+                std::fprintf(stderr,"[macro-gpu] capture mismatch: rate=%u tile=%u top=%u local=%u feather=%u record=%zu\n",
+                             rate,tileId,unsigned(top),unsigned(localMeta),unsigned(feather),i);
+                break;
+            }
+        }
+        assert(false);
+    }
     for(uint32_t p=0;p<pixels;++p){
         ScreenResolvedPixel actual;
         std::memcpy(&actual,pixelBytes.data()+size_t(p)*sizeof(actual),sizeof actual);
@@ -358,7 +377,13 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
             }
             std::array<uint16_t,4> actual{};
             std::memcpy(actual.data(),sceneRead.pixels.data()+(size_t(y)*65u+x)*8u,8u);
-            assert(actual==fades[distance]);
+            if(actual!=fades[distance]){
+                std::fprintf(stderr,"[macro-gpu] HDR mismatch: rate=%u tile=%u top=%u local=%u feather=%u x=%u y=%u weightStep=%u actual=%04x,%04x,%04x,%04x expected=%04x,%04x,%04x,%04x\n",
+                             rate,tileId,unsigned(top),unsigned(localMeta),unsigned(feather),x,y,distance,
+                             unsigned(actual[0]),unsigned(actual[1]),unsigned(actual[2]),unsigned(actual[3]),
+                             unsigned(fades[distance][0]),unsigned(fades[distance][1]),unsigned(fades[distance][2]),unsigned(fades[distance][3]));
+                assert(false);
+            }
             changed+=uint32_t(distance!=0);partial+=uint32_t(distance>0&&distance<4);
         }
         if(feather){
