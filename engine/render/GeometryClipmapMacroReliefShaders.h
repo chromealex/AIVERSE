@@ -104,10 +104,10 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroReliefShaderSource(
     // variants use the SAME helper rather than another detile hash/phase.
     const std::string combinedG=std::string(vt?"":kTerrainVirtualTapGLSL)+
         "\nconst bool terrainMacroCombinedVirtual="+(vt?"true":"false")+";\n"+
-        kTerrainMacroCombinedReliefGLSL;
+        macro::kBoundedReliefSearchGlsl+kTerrainMacroCombinedReliefGLSL;
     const std::string combinedM=std::string(vt?"":kTerrainVirtualTapMSL)+
         "\nconstant bool terrainMacroCombinedVirtual="+(vt?"true":"false")+";\n"+
-        kTerrainMacroCombinedReliefMSL;
+        macro::kBoundedReliefSearchMsl+kTerrainMacroCombinedReliefMSL;
     terrainVirtualReplace(s.fragment,"void main() {",
         terrainMacroHeightGlsl()+kTerrainMacroReliefGuardGLSL+kTerrainMacroCompositeSlotsGLSL+
         terrainMacroCompositeGlsl()+combinedG+"\nvoid main() {");
