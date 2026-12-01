@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "engine/render/MacroCompositeShaders.h"
+#include "engine/render/MacroReliefRay.h"
 #include "engine/render/MacroMicroShadow.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
@@ -202,7 +203,7 @@ static void testVariedLayout(){
     assert(packAnalyticGpu(legacy,{0,0,1},true,true,params)&&params.appearance.keys[3]==0u);
     Model model;Material a,b;a.macro=p;b.macro=legacy;
     assert(!equivalentGpuMaterial(model,a,model,b)&&gpuMaterialStateHash(model,a)!=gpuMaterialStateHash(model,b));
-    p.grain.layoutVersion=5;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
+    p.grain.layoutVersion=6;assert(!validMaterialProfile(p)&&!analyticSurfaceEnabled(p));
     // Conservative window must include cells beyond the old fixed stencil.
     GrainCandidateWindow window;
     assert(compositeGrainWindow({.98f,.3f},{.65f,0.f},window)&&window.maxU==2);
@@ -342,7 +343,70 @@ static void testMicroShadows(){
     std::puts("MACRO bounded micro-shadow CPU PASS");
 }
 
+static void testDenseBed(){
+    MaterialProfile p;p.mode=MaterialMode::Granular;p.grain.seed=6968129;
+    p.grain.layoutVersion=5;p.grain.cellMetres=.00016f;
+    p.grain.minDiameter=.00024f;p.grain.maxDiameter=.00032f;
+    p.grain.maxHeight=.00022f;p.grain.minAspect=.78f;
+    p.maxDisplacementMetres=.00042f;p.grain.microShadowStrength=.86f;
+    assert(validMaterialProfile(p)&&analyticSurfaceEnabled(p));
+    AnalyticGpuParams gpu;
+    assert(packAnalyticGpu(p,{0,0,1},true,true,gpu)&&gpu.appearance.keys[3]==5);
+    unsigned covered=0,grazing=0,shadowed=0;
+    for(int y=0;y<64;++y)for(int x=0;x<64;++x){
+        AnalyticSample s;s.lattice={(x+.5f)*.25f,(y+.5f)*.25f};
+        s.footprintCells=.001f;
+        const auto h=intersectAnalyticGrains(p,s);
+        if(h.hit){
+            ++covered;assert(h.rayCells>0&&h.rayCells*p.grain.cellMetres<=p.grain.maxHeight);
+            const auto again=intersectAnalyticGrains(p,s);
+            assert(again.hit&&again.cellU==h.cellU&&again.cellV==h.cellV&&again.rayCells==h.rayCells);
+            const auto sh=evaluateStandaloneMicroShadow(p,s,{h.rayCells,true,h.cellU,h.cellV},{.96f,0,.28f});
+            assert(sh.complete&&sh.candidates<=maxCompositeGrainCandidates&&sh.visibility>=0&&sh.visibility<=1);
+            shadowed+=sh.visibility<.999f;
+        }
+        // A near-horizontal inspection was a total miss in layouts 1..4.
+        s.toward={std::sqrt(1.f-.08f*.08f),0,.08f};
+        bool complete=true;
+        const auto g=intersectAnalyticGrainsAnchored(p,s,false,0,0,
+            [](int32_t,int32_t,float,float,float& z){z=0;return true;},complete);
+        assert(complete);grazing+=g.hit;
+    }
+    assert(covered>4000&&grazing>3000&&shadowed>0);
+    assert(analyticGrainVisibility(.8f,1.f,1.f,5)>0.f);
+    assert(analyticGrainVisibility(.8f,1.f,1.f,4)==0.f);
+    std::printf("MACRO dense bed CPU coverage=%u/4096 grazing=%u shadowed=%u\n",covered,grazing,shadowed);
+}
+static void testFineHeight(){
+    MaterialProfile p;p.mode=MaterialMode::NormalHeight;p.heightTex=0;
+    p.tileMetresU=.0008f;p.tileMetresV=.0016f;p.maxDisplacementMetres=.00004f;
+    p.fineRelief={4,2,.000005f,true};p.grain.seed=812921;
+    NormalHeightTile tile;tile.width=tile.height=8;tile.explicitHeight=true;
+    tile.heights.assign(64,.00001f);tile.normals.assign(64,{0,0,1});
+    auto coarse=p;coarse.fineRelief={};
+    unsigned changed=0,sloped=0;
+    for(int i=0;i<64;++i){
+        ReliefRay ray;ray.u=(i+.5)/64.;ray.v=.37;ray.footprintMetres=1e-7;
+        ray.maxRayMetres=.001;
+        ReliefRayHit a,b,c;
+        assert(intersectContinuousRelief(coarse,tile,ray,a)==ReliefRayStatus::Hit);
+        assert(intersectContinuousRelief(p,tile,ray,b)==ReliefRayStatus::Hit);
+        assert(b.rayMetres>0&&b.rayMetres<=p.maxDisplacementMetres&&b.visitedCells<=64);
+        changed+=std::abs(a.rayMetres-b.rayMetres)>1e-8;
+        sloped+=std::abs(b.geometricNormal.x)+std::abs(b.geometricNormal.y)>1e-3;
+        ray.u+=1.;assert(intersectContinuousRelief(p,tile,ray,c)==ReliefRayStatus::Hit);
+        assert(std::abs(b.rayMetres-c.rayMetres)<1e-9);
+        ray.footprintMetres=.000055;
+        assert(intersectContinuousRelief(coarse,tile,ray,a)==ReliefRayStatus::Hit);
+        assert(intersectContinuousRelief(p,tile,ray,b)==ReliefRayStatus::Hit);
+        assert(std::abs(a.rayMetres-b.rayMetres)<1e-10);
+    }
+    assert(changed>50&&sloped>50);
+    std::puts("MACRO procedural sub-texel relief CPU depth, slope, period and far fade PASS");
+}
 int main(){
+    testDenseBed();
+    testFineHeight();
     testVariedLayout();
     testPackedLayout();
     testGrazingGrains();
@@ -517,8 +581,8 @@ int main(){
     assert(msl.find("float2 macroUvDx=dfdx(in.uv),macroUvDy=dfdy(in.uv);")!=std::string::npos);
     assert(fs.find("dFdx(macroHit.uv)")==std::string::npos&&fs.find("dFdy(macroHit.uv)")==std::string::npos);
     assert(msl.find("dfdx(macroHit.uv)")==std::string::npos&&msl.find("dfdy(macroHit.uv)")==std::string::npos);
-    assert(fs.find("textureGrad(tex1, opticalUv, macroMapDx, macroMapDy)")!=std::string::npos);
-    assert(msl.find("tex1.sample(s1, opticalUv, gradient2d(macroMapDx,macroMapDy))")!=std::string::npos);
+    assert(fs.find("textureGrad(tex1, opticalUv, macroColorDx, macroColorDy)")!=std::string::npos);
+    assert(msl.find("tex1.sample(s1, opticalUv, gradient2d(macroColorDx,macroColorDy))")!=std::string::npos);
     assert(fs.find("dx = macroMapDx, dy = macroMapDy")!=std::string::npos);
     assert(msl.find("dx = macroMapDx, dy = macroMapDy")!=std::string::npos);
     assert(fs.find("macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,")!=std::string::npos);
@@ -540,8 +604,8 @@ int main(){
     assert(heightMsl.find("sampleRG*255.0f+0.5f")!=std::string::npos);
     assert(heightFs.find("bytes.x*256.0+bytes.y-32768.0")!=std::string::npos);
     assert(heightMsl.find("bytes.x*256.0f+bytes.y-32768.0f")!=std::string::npos);
-    assert(heightFs.find("macroHeightTexel(heightTex,cell,size,bound,relief.x)")!=std::string::npos);
-    assert(heightMsl.find("macroHeightTexel(heightTex,cell,size,bound,relief.x)")!=std::string::npos);
+    assert(heightFs.find("macroFineHeight(heightTex,cell,size,sub,bound,relief.x,fineAmp,fineSeed)")!=std::string::npos);
+    assert(heightMsl.find("macroFineHeight(heightTex,cell,size,sub,bound,relief.x,fineAmp,fineSeed)")!=std::string::npos);
     assert(heightMsl.find("heightTex.read(uint2(p),0)")!=std::string::npos);
     assert(heightFs.find("if(!complete){result.traceComplete=false;return result;}")!=std::string::npos);
     assert(heightMsl.find("if(!complete){result.traceComplete=false;return result;}")!=std::string::npos);
@@ -574,12 +638,12 @@ int main(){
         assert(source->find("macroViewAngleFade(dir.z)")!=std::string::npos);
         assert(source->find("macroBoundedHeightFade")!=std::string::npos);
         assert(source->find("shape.w,pitchInv,grain.x)")!=std::string::npos);
-        assert(source->find("shape,view,grain.x,heightTex)")!=std::string::npos);
-        assert(source->find("macroGrainVisibility(rv,fp,dir.z)")!=std::string::npos);
+        assert(source->find("shape,view,grain.x,keys.x,heightTex)")!=std::string::npos);
+        assert(source->find("macroGrainVisibility(rv,fp,dir.z,keys.w)")!=std::string::npos);
         assert(source->find("macroGrainEdgeWeight(chord,rv,fp)")!=std::string::npos);
         assert(source->find("occlusion=max(occlusion,weight)")!=std::string::npos);
         assert(source->find("macroMicroShadowEntry")!=std::string::npos);
-        assert(source->find("if(span.x*span.y>32)")!=std::string::npos);
+        assert(source->find("if(span.x*span.y>(keys.w==5u?64:32))")!=std::string::npos);
         assert(source->find("if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;")!=std::string::npos);
         assert(source->find("sh *= macroHit.sunVisibility;")!=std::string::npos);
         assert(source->find("plane<5u")!=std::string::npos);
