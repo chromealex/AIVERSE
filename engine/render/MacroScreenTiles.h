@@ -117,7 +117,7 @@ public:
     // The host supplies a per-view, monotonic CPU frame serial. This is
     // scheduling evidence ONLY, never a GPU completion token.
     void begin(uint64_t frame,uint32_t w,uint32_t h){
-        const bool consecutive=frame&&lastFrame_&&frame>lastFrame_&&
+        const bool consecutive=!active_&&frame&&lastFrame_&&frame>lastFrame_&&
             frame-lastFrame_==1&&width_==w&&height_==h;
         if(!consecutive||!validScreenTileExtent(w,h))previous_.clear();
         staged_.clear();lastFrame_=frame;width_=w;height_=h;
@@ -157,8 +157,8 @@ private:
     std::vector<ScreenTilePreference> previous_,staged_;
 };
 
-// Bounded sparse planning, O(D log D) time and O(D) storage, no scan of
-// the viewport. Merge duplicate demands with max priority and max rate;
+// Bounded sparse planning, O(D log D) without history and O(D log D log H)
+// with H bounded preferences; O(D) storage, no scan of the viewport. Merge duplicate demands with max priority and max rate;
 // schedule by descending priority then optional centre distance and tile ID. Admit whole
 // tiles at 4x4, downgrade to 2x2 if necessary, otherwise leave native.
 // On malformed input preserve out. On budget exhaustion retain a valid
