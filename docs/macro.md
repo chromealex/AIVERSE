@@ -1464,3 +1464,20 @@ main/native/candidate; base remains original. No new resource or mesh.
 MacroCombinedReliefRay.h is the reusable standalone CPU oracle.
 Nonmonotone and VT height continuity, composite and residual relief,
 native pass parity and real GPU acceptance remain open. See 6c3b handoff.
+
+### TerraWeave stage 6c4b — selected-triangle displaced residual
+
+MACRO 16B2 pinned at a09fd260 merged into the joint branch. Terrain
+adapter now certifies identical explicit signed height/actual
+displacement level-zero source and amplitude at asset publication,
+retains optional finest original height slice in the existing atlas,
+and traces only fade*(strength*H-D) relative to actual displaced
+triangle. Reuse shared canonical array anchor and combined root oracle.
+No full-height addition, extra mesh or new texture binding. Distinct
+residual U6 tag and exact reference/lease/pipeline provenance across
+main/native/base/candidate. Single effective explicit-height chart,
+finest regular fully pinned same-word cell, no detile, rotation/scale
+and moderate slopes subject to strict monotonicity and clearance
+guards. Negative/incomplete stays ordinary. No default host proof
+publication or arbitrary mixed/grain/normal-derived residual claim.
+Native Metal/Vulkan/receiver parity NOT RUN. See 6c4b handoff.
