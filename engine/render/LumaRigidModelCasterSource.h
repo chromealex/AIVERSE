@@ -10,6 +10,7 @@
 #include "engine/render/ModelCanonicalVertexMotion.h"
 #include "engine/render/ModelCheckedPackedWindRig.h"
 #include "engine/render/ModelCheckedNearestCutout.h"
+#include "engine/render/ModelCheckedAlphaDrawSidecars.h"
 #include <optional>
 #include <cmath>
 #include <span>
@@ -34,6 +35,7 @@ struct LumaRigidCasterDrawInputs {
     const gfx::Device* nearestCutoutDevice=nullptr;
     std::vector<CheckedNearestCutout>* nearestCutoutReceipts=nullptr;
     LumaCasterInspectionBudget* inspection=nullptr;
+    detail::CheckedAlphaDrawSidecars* cpuAlpha=nullptr; // only private diagnostic staging
 };
 // Resolve the actual submitted index stream without changing its selection.
 // The ordinary model and portable STRATA alias both use this exact material,
@@ -102,7 +104,15 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             if(prim.indexCount%3)return false;
             if(!prim.indexCount)continue;
             std::optional<CheckedNearestCutout> cutout;
-            if(mat.alpha==AlphaMode::Mask){
+            std::optional<detail::CheckedAlphaMaterial> rayAlpha;
+            if(draw&&draw->cpuAlpha){
+                if(!draw->inspection||!draw->inspection->add(prim.indexCount/3u)||
+                   size_t(prim.indexCount/3)>limit-out.size()-staged.size())return false;
+                if(mat.alpha==AlphaMode::Mask){
+                    rayAlpha=draw->cpuAlpha->material(model,mat,*draw->inspection);
+                    if(!rayAlpha)return false;
+                }
+            }else if(mat.alpha==AlphaMode::Mask){
                 if(!draw||!draw->nearestCutoutDevice||!draw->nearestCutoutReceipts||!draw->inspection||
                    !draw->inspection->add(prim.indexCount/3u))return false;
                 cutout=checkedNearestCutout(*draw->nearestCutoutDevice,model,mat);
@@ -123,7 +133,8 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                 std::array<float2,3> uv{};
                 for(size_t k=0;k<3;++k){
                     const auto idx=indices[i+k];
-                    if(idx>=vertices.size()||(cutout&&!cutout->uv(vertices[idx],uv[k])))return false;
+                    if(idx>=vertices.size()||(cutout&&!cutout->uv(vertices[idx],uv[k]))||
+                       (rayAlpha&&!rayAlpha->vertex(vertices[idx],uv[k])))return false;
                     float3 v;
                     if(packed){if(!packed->position(vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
                     else if(graphMotion){if(!canonicalVertexMotionPosition(motion,vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
@@ -135,7 +146,14 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                 // Direct visibility only. Do not invent indirect GI albedo.
                 if(cutout){
                     if(!appendNearestCutoutTriangles(*cutout,p,uv,staged,limit-out.size(),*draw->inspection,fallbackTile))return false;
-                }else staged.push_back({{p[0],p[1],p[2],{}},fallbackTile});
+                }else {
+                    staged.push_back({{p[0],p[1],p[2],{}},fallbackTile});
+                    if(draw&&draw->cpuAlpha){
+                        GiCpuAlphaTriangle cov;
+                        if(rayAlpha){cov.image=rayAlpha->image;cov.uv=uv;cov.baseAlpha=rayAlpha->baseAlpha;cov.cutoff=rayAlpha->cutoff;}
+                        draw->cpuAlpha->coverage.push_back(cov);
+                    }
+                }
             }
         }
     }

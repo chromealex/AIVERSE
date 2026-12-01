@@ -22,6 +22,7 @@
 #include "MacroMaterialBlock.h"
 #include "TextureCodec.h"
 #include "GpuOwnedMemory.h"
+#include "GiCpuAlphaImage.h"
 #include "graph/ShaderGraph.h"
 #include "graph/TextureGraphImagePins.h"
 
@@ -111,6 +112,12 @@ inline bool sameImagePixelGeneration(const std::weak_ptr<const std::vector<uint8
            !a.owner_before(b)&&!b.owner_before(a);
 }
 
+// Exact alpha bytes from a successful explicit upload. The handle is bound
+// to the same generation, not reconstructed from an asset/cache key.
+struct UploadedModelAlphaGeneration {
+    gfx::TextureHandle texture{};
+    GiCpuAlphaImage image;
+};
 struct Image {
     std::shared_ptr<ModelTextureCache> textureCache;
     std::string textureKey;
@@ -147,6 +154,8 @@ struct Image {
     bool preserveAlphaCoverage = true;
     uint8_t alphaCoverageThreshold = 0;
     bool alphaCoverageMipmaps = false;
+    bool retainAlphaVisibility = false; // opt-in before first upload; runtime only
+    std::shared_ptr<const UploadedModelAlphaGeneration> uploadedAlphaVisibility;
     // Session-only procedural graph provenance. Retired slots remain empty
     // tombstones: never shift indices. Only a certified retired slot may recycle.
     bool proceduralGraphImage = false;

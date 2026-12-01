@@ -8,12 +8,13 @@
 #include <algorithm>
 
 namespace aiverse::render {
-inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
+namespace detail {
+inline bool appendLumaModelDrawCastersImpl(const ModelDraw& d,bool modelLodEnabled,
         uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
         bool allowDeformation=true,bool checkedCanopyAvailable=false,
         const gfx::Device* packedWindDevice=nullptr,std::vector<CheckedPackedWindRig>* packedWindReceipts=nullptr,
         const gfx::Device* nearestCutoutDevice=nullptr,std::vector<CheckedNearestCutout>* nearestCutoutReceipts=nullptr,
-        LumaCasterInspectionBudget* inspection=nullptr) {
+        LumaCasterInspectionBudget* inspection=nullptr,CheckedAlphaDrawSidecars* cpuAlpha=nullptr) {
     if(limit>GiGpuBvh::kMaxPagedTriangles||out.size()>limit)return false;
     const auto* model=d.model;
     // The existing Renderer3D does not register these draws as casters.
@@ -65,7 +66,7 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
     inputs.allowDeformation=allowDeformation;
     // Material/node overrides must remain frozen by the checked host.
     inputs.nearestCutoutDevice=nearestCutoutDevice;inputs.nearestCutoutReceipts=nearestCutoutReceipts;
-    inputs.inspection=inspection;
+    inputs.inspection=inspection;inputs.cpuAlpha=cpuAlpha;
     if(canopyAllowed){
         inputs.checkedCanopyParams=d.useVertexParameters?d.vertexParameters:float4{};
         inputs.packedWindDevice=packedWindDevice;inputs.packedWindReceipts=packedWindReceipts;
@@ -78,6 +79,21 @@ inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
                size_t(p.indexCount)>model->indices.size()-p.firstIndex)return {};
             return std::span<const uint32_t>(model->indices).subspan(p.firstIndex,p.indexCount);
         },out,limit,{},&inputs);
+}
+
+} // namespace detail
+
+// Public native/legacy adapter has no UV-sidecar opt-in. It can only emit
+// opaque geometry or the existing explicitly clipped nearest-mask route.
+inline bool appendLumaModelDrawCasters(const ModelDraw& d,bool modelLodEnabled,
+        uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
+        bool allowDeformation=true,bool checkedCanopyAvailable=false,
+        const gfx::Device* packedWindDevice=nullptr,std::vector<CheckedPackedWindRig>* packedWindReceipts=nullptr,
+        const gfx::Device* nearestCutoutDevice=nullptr,std::vector<CheckedNearestCutout>* nearestCutoutReceipts=nullptr,
+        LumaCasterInspectionBudget* inspection=nullptr) {
+    return detail::appendLumaModelDrawCastersImpl(d,modelLodEnabled,visibilityMask,out,limit,
+        allowDeformation,checkedCanopyAvailable,packedWindDevice,packedWindReceipts,
+        nearestCutoutDevice,nearestCutoutReceipts,inspection);
 }
 
 // Preserve the original strict rigid entry point.

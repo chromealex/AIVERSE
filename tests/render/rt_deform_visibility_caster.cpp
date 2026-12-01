@@ -8,6 +8,7 @@
 #include "engine/render/LumaMixedSceneOwners.h"
 #include "engine/render/LumaCheckedViewDemand.h"
 #include "engine/render/GiCpuAlphaVisibility.h"
+#include "engine/render/LumaCpuAlphaDrawCapture.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <string_view>
@@ -27,6 +28,17 @@ struct VisibilityDevice:FakeDevice {
         out=i->second;return true;
     }
     std::map<uint32_t,gfx::TextureInfo> textureSpecs;
+    bool acceptExplicitAlphaMip=false;
+    std::vector<uint8_t> lastAlphaMip;
+    bool updateTextureRegion(gfx::TextureHandle h,const gfx::TextureUploadDesc& d)override{
+        if(!acceptExplicitAlphaMip||!textureSpecs.count(h.id)||!d.data||d.mipLevel<=0||
+           d.width<=0||d.height<=0||d.rowPitchBytes<d.width*4)return false;
+        lastAlphaMip.clear();
+        const auto* p=static_cast<const uint8_t*>(d.data);
+        for(int y=0;y<d.height;++y)for(int x=0;x<d.width;++x)
+            lastAlphaMip.push_back(p[size_t(y)*d.rowPitchBytes+size_t(x)*4u+3u]);
+        return true;
+    }
     gfx::TextureHandle createTexture(const gfx::TextureDesc& d)override{
         const auto h=FakeDevice::createTexture(d);textureSpecs[h.id]={d.width,d.height,d.format};return h;
     }
@@ -493,8 +505,70 @@ static void testCpuFilteredAlphaVisibility(){
     AIVERSE_TEST_CHECK(legacy.trace({.25f,.1f,0},{0,0,1},10).distance==1.f);
 }
 
+static void testRetainedFilteredAlphaDraw(){
+    VisibilityDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.acceptExplicitAlphaMip=true;
+    Model mask;
+    mask.vertices.resize(3);mask.indices={0,1,2};
+    mask.vertices[0].pos={0,0,1};mask.vertices[1].pos={1,0,1};mask.vertices[2].pos={0,1,1};
+    mask.vertices[0].uv={0,0};mask.vertices[1].uv={1,0};mask.vertices[2].uv={0,1};
+    mask.nodes.resize(1);mask.nodes[0].mesh=0;mask.order={0};mask.bindWorld={mat4::identity()};
+    mask.meshes.resize(1);Primitive p;p.indexCount=p.vertexCount=3;mask.meshes[0].primitives.push_back(p);
+    mask.materials.resize(1);auto& m=mask.materials[0];m.alpha=AlphaMode::Mask;m.baseTex=0;m.vertexColors=false;
+    mask.images.resize(1);auto& im=mask.images[0];im.width=2;im.height=1;im.repeat=false;im.nearest=false;
+    im.rgba={255,255,255,0,255,255,255,255};im.retainAlphaVisibility=true;im.alphaCoverageThreshold=128;
+    gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=3*sizeof(ModelVertex);mask.vb=dev.createBuffer(bd);
+    bd.type=gfx::BufferType::Index;bd.size=3*sizeof(uint32_t);mask.ib=dev.createBuffer(bd);
+    // Actual Model.cpp explicit upload path (not a fabricated receipt).
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,im)&&im.alphaCoverageMipmaps&&im.uploadedAlphaVisibility);
+    const auto gen=im.uploadedAlphaVisibility;
+    AIVERSE_TEST_CHECK(gen->texture==im.tex&&gen->image.levels.size()==2&&
+        gen->image.levels[0].alpha==std::vector<uint8_t>({0,255})&&
+        gen->image.levels[1].alpha==dev.lastAlphaMip);
+    ModelDraw d;d.model=&mask;
+    std::vector<GeometryClipmapLumaSceneCaster> legacy;
+    AIVERSE_TEST_CHECK(!appendLumaModelDrawCasters(d,false,1,legacy,8)&&legacy.empty());
+    LumaCpuAlphaDrawCapture capture(dev,false,1,2);
+    AIVERSE_TEST_CHECK(capture.appendDraw(d));
+    auto far=d;far.world=mat4::translate({0,0,1});
+    AIVERSE_TEST_CHECK(capture.appendDraw(far)&&capture.triangleCount()==2&&capture.alphaBytes()==3);
+    const auto snapshot=capture.seal([]{return true;});
+    AIVERSE_TEST_CHECK(snapshot&&snapshot->triangleCount()==2);
+    AIVERSE_TEST_CHECK(snapshot->trace({.25f,.1f,0},{0,0,1},10,0)->distance==10.f);
+    AIVERSE_TEST_CHECK(std::abs(snapshot->trace({.75f,.1f,0},{0,0,1},10,0)->distance-1.f)<.0001f);
+    // Actual submitted override transform and base/cutoff, not bind material.
+    auto materials=mask.materials;materials[0].uvOffset={.5f,0};
+    ModelDraw shifted=d;shifted.materials=&materials;
+    LumaCpuAlphaDrawCapture overrideCapture(dev,false,1,1);
+    AIVERSE_TEST_CHECK(overrideCapture.appendDraw(shifted));
+    auto shiftedSnapshot=overrideCapture.seal([]{return true;});
+    AIVERSE_TEST_CHECK(shiftedSnapshot&&shiftedSnapshot->trace({.25f,.1f,0},{0,0,1},10,0)->distance==1.f);
+    LumaCpuAlphaDrawCapture stale(dev,false,1,1);
+    AIVERSE_TEST_CHECK(stale.appendDraw(d));mask.markMaterialChanged();
+    AIVERSE_TEST_CHECK(!stale.seal([]{return true;}));
+    LumaCpuAlphaDrawCapture budget(dev,false,1,1);
+    AIVERSE_TEST_CHECK(budget.appendDraw(d)&&!budget.appendDraw(far)&&budget.triangleCount()==1&&!budget.seal([]{return true;}));
+    LumaCpuAlphaDrawCapture tiny(dev,false,1,1,1);
+    AIVERSE_TEST_CHECK(!tiny.appendDraw(d)&&!tiny.seal([]{return true;}));
+    LumaCpuAlphaDrawCapture hostRefusal(dev,false,1,1);
+    AIVERSE_TEST_CHECK(hostRefusal.appendDraw(d)&&!hostRefusal.seal([]{return false;}));
+    LumaCpuAlphaDrawCapture expired(dev,false,1,1);
+    AIVERSE_TEST_CHECK(expired.appendDraw(d));++dev.serial;
+    AIVERSE_TEST_CHECK(!expired.seal([]{return true;}));
+    // Backend mip fallback must never inherit the failed explicit receipt.
+    Image fallback;fallback.width=2;fallback.height=1;fallback.rgba=im.rgba;
+    fallback.alphaCoverageThreshold=128;fallback.retainAlphaVisibility=true;
+    dev.acceptExplicitAlphaMip=false;
+    AIVERSE_TEST_CHECK(uploadStandaloneImage(dev,fallback)&&!fallback.uploadedAlphaVisibility&&!fallback.alphaCoverageMipmaps);
+    dev.destroyTexture(fallback.tex);
+    releaseModel(dev,mask);
+    AIVERSE_TEST_CHECK(!im.uploadedAlphaVisibility);
+    // Snapshot owns the immutable bytes and no longer borrows Model.
+    AIVERSE_TEST_CHECK(snapshot->trace({.75f,.1f,0},{0,0,1},10,0)->distance==1.f);
+}
+
 int main(){
     testCpuFilteredAlphaVisibility();
+    testRetainedFilteredAlphaDraw();
     testCheckedViewDemand();
     testAutomaticMixedRoster(false);
     testAutomaticMixedRoster(true);

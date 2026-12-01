@@ -3,20 +3,12 @@
 // Never publish this BVH as ordinary alpha-blind GPU geometry.
 #pragma once
 #include "engine/render/GiGpuBvh.h"
+#include "engine/render/GiCpuAlphaImage.h"
+#include <memory>
 #include <optional>
 #include <utility>
 
 namespace aiverse::render {
-enum class GiCpuAlphaFilter : uint8_t {Nearest,Linear,Trilinear};
-struct GiCpuAlphaLevel {
-    uint32_t width=0,height=0;
-    std::vector<uint8_t> alpha; // one byte per texel, row-major
-};
-struct GiCpuAlphaImage {
-    GiCpuAlphaFilter filter=GiCpuAlphaFilter::Linear;
-    bool repeatU=false,repeatV=false;
-    std::vector<GiCpuAlphaLevel> levels;
-};
 // One sidecar per original triangle. UVs must already include the actual
 // submitted material transform. An opaque triangle has no image index.
 struct GiCpuAlphaTriangle {
@@ -37,10 +29,24 @@ public:
             std::vector<GiGpuBvhTri> triangles,
             std::vector<GiCpuAlphaTriangle> coverage,
             std::vector<GiCpuAlphaImage> images) {
+        if(images.size()>kMaxImages)return {};
+        std::vector<std::shared_ptr<const GiCpuAlphaImage>> shared;
+        shared.reserve(images.size());
+        for(auto& image:images)shared.push_back(std::make_shared<const GiCpuAlphaImage>(std::move(image)));
+        return buildShared(std::move(triangles),std::move(coverage),std::move(shared));
+    }
+    // Retained source generations can be shared without copying alpha bytes.
+    // The caller must guarantee immutable backing storage.
+    static std::optional<GiCpuAlphaVisibility> buildShared(
+            std::vector<GiGpuBvhTri> triangles,
+            std::vector<GiCpuAlphaTriangle> coverage,
+            std::vector<std::shared_ptr<const GiCpuAlphaImage>> images) {
         if(triangles.size()>GiGpuBvh::kMaxPagedTriangles||
            coverage.size()!=triangles.size()||images.size()>kMaxImages)return {};
         size_t bytes=0;
-        for(const auto& image:images){
+        for(const auto& ptr:images){
+            if(!ptr)return {};
+            const auto& image=*ptr;
             if(image.filter!=GiCpuAlphaFilter::Nearest&&image.filter!=GiCpuAlphaFilter::Linear&&
                image.filter!=GiCpuAlphaFilter::Trilinear)return {};
             if(image.levels.empty()||image.levels.size()>13||
@@ -98,7 +104,7 @@ public:
                 const double v=a*cov.uv[0].y+double(b)*cov.uv[1].y+double(c)*cov.uv[2].y;
                 const double va=std::clamp(a*cov.vertexAlpha[0]+double(b)*cov.vertexAlpha[1]+
                                           double(c)*cov.vertexAlpha[2],0.,1.);
-                return sample(images_[cov.image],u,v,lod)*double(cov.baseAlpha)*va>=cov.cutoff;
+                return sample(*images_[cov.image],u,v,lod)*double(cov.baseAlpha)*va>=cov.cutoff;
             });
     }
 private:
@@ -140,7 +146,7 @@ private:
     }
     GiGpuBvh bvh_;
     std::vector<GiCpuAlphaTriangle> coverage_;
-    std::vector<GiCpuAlphaImage> images_;
+    std::vector<std::shared_ptr<const GiCpuAlphaImage>> images_;
     size_t alphaBytes_=0;
 };
 } // namespace aiverse::render

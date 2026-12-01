@@ -4456,3 +4456,8 @@ Slow: exported tree entities (no LOD chain/impostor in that path) — 15.5M tris
 AlpineValley. Next: LOD/impostor tier for exported trees; multi-observer ForestScene residency; grass
 registry spatial index; wire trunk colliders + planner into a live host (WorldScene / native example);
 Studio viewport rendering of the TerraWeave forest overlay.
+
+
+## Geometry Clipmap integration branch — stage 6c7k8d3
+
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k8d3.md` (parent `9aa8d360ba03a9d12d37b5088c688092e8fd6985`), and the previous 6c7k8d2 handoff. CPU filtered-alpha ModelDraw capture source authored; build/CTest/catalog/native GPU NOT RUN. This is separate from the historical TerraWeave branches above; no main readiness or production activation.
