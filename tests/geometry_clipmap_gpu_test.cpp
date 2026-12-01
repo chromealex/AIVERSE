@@ -743,11 +743,13 @@ void testDisplacementOwner(){
     require(d.textures.empty()&&d.acquireGpuAllocationBudget()->stats().charged()==0,"no displaced GPU budget leak");
 }
 
-void testDisplacementResidualOwner(){
+void testDisplacementResidualOwner(bool mixed=false){
     using namespace aiverse::terrain;
     TerrainMaterialPalette palette;
     palette[0]=TerrainMaterialSlot{"terrain-pbr/residual",800};
-    TerrainControlMap control(100,palette,packTerrainControl({0,0,0,0,3,true}));
+    if(mixed)palette[17]=TerrainMaterialSlot{"terrain-pbr/residual-overlay",1600};
+    TerrainControlMap control(100,palette,mixed?packTerrainControl({0,17,127,5,4,false}):
+        packTerrainControl({0,0,0,0,3,true}));
     PbrFixture f;auto& d=f.geometry.d;auto& r=f.geometry.owner;
     d.info_.backend=Backend::Metal;d.info_.clipDepthZeroToOne=true;d.fence=1;
     require(r.initialize(d,PixelFormat::RGBA16F),"residual HDR clipmap init");
@@ -759,11 +761,12 @@ void testDisplacementResidualOwner(){
     auto atlas=f.atlas->prepare(d,control,1,0,0);
     auto assets=std::make_shared<TerrainControlPbrAssets>();
     TextureDesc desc{};desc.width=desc.height=4;desc.dimension=TextureDimension::Texture2DArray;
-    desc.arrayLayers=1;desc.mipLevels=3;desc.repeat=true;desc.format=PixelFormat::RGBA8_sRGB;
+    desc.arrayLayers=mixed?2:1;desc.mipLevels=3;desc.repeat=true;desc.format=PixelFormat::RGBA8_sRGB;
     assets->arrays.baseAo=d.createTexture(desc);
     desc.format=PixelFormat::RGBA8;assets->arrays.normalRoughness=d.createTexture(desc);
     desc.format=PixelFormat::R8;assets->arrays.height=d.createTexture(desc);
     assets->resolved={{"terrain-pbr/residual",{0,0,0}}};
+    if(mixed)assets->resolved.push_back({"terrain-pbr/residual-overlay",{1,1,1}});
     assets->retain=std::make_shared<int>(1);
     assets->markUsed=[&](Device& dev,uint64_t fence){return &dev==&d&&fence==d.gpuSubmissionFence();};
     assets->repeatSamplingCertified=true;
@@ -779,6 +782,19 @@ void testDisplacementResidualOwner(){
         tile->heights.push_back((float(red[i])*(2.f/255.f)-1.f)*profile.maxDisplacementMetres);
     }
     profiles->slots[0]=TerrainControlMacroSlot{"terrain-pbr/residual",7,profile,tile};
+    std::vector<uint8_t> overlayRed(16);
+    if(mixed){
+        auto overlayProfile=profile;
+        overlayProfile.tileMetresU=overlayProfile.tileMetresV=16.f;
+        overlayProfile.maxDisplacementMetres=.18f;
+        auto overlay=std::make_shared<macro::NormalHeightTile>();
+        overlay->width=overlay->height=4;overlay->explicitHeight=true;overlay->normals.resize(16,float3{0,0,1});
+        for(size_t i=0;i<overlayRed.size();++i){
+            overlayRed[i]=uint8_t(170+(i/4)*24);
+            overlay->heights.push_back((float(overlayRed[i])*(2.f/255.f)-1.f)*overlayProfile.maxDisplacementMetres);
+        }
+        profiles->slots[17]=TerrainControlMacroSlot{"terrain-pbr/residual-overlay",19,overlayProfile,overlay};
+    }
     assets->macroPalette=profiles;
     TerrainMacroReliefUpload upload;
     require(buildTerrainMacroReliefUpload(profiles,upload),"explicit canonical signed relief");
@@ -793,16 +809,26 @@ void testDisplacementResidualOwner(){
     heights->slots[0].mips={{4,4,std::make_shared<const std::vector<uint8_t>>(red)},
         {2,2,std::make_shared<const std::vector<uint8_t>>(4,210)},
         {1,1,std::make_shared<const std::vector<uint8_t>>(1,210)}};
+    if(mixed){
+        heights->slots[17].amplitudeMetres=.18f;
+        heights->slots[17].mips={{4,4,std::make_shared<const std::vector<uint8_t>>(overlayRed)},
+            {2,2,std::make_shared<const std::vector<uint8_t>>(4,206)},
+            {1,1,std::make_shared<const std::vector<uint8_t>>(1,206)}};
+    }
+    const uint32_t expectedSlots=1u|(mixed?(1u<<17):0u);
     auto proof=certifyTerrainDisplacementResidual(heights);
-    require(proof&&proof->slots()==1&&proof->relief()==assets->macroRelief,
-            "asset-time exact source and amplitude proof");
+    require(proof&&proof->slots()==expectedSlots&&proof->relief()==assets->macroRelief,
+            "asset-time exact source and amplitude proof for each participating slot");
     auto foreign=std::make_shared<TerrainDisplacementAssets>(*heights);
     foreign->slots[0].amplitudeMetres=.5f;
-    require(!certifyTerrainDisplacementResidual(foreign)&&
-            !terrainDisplacementResidualMatches(proof,foreign,material),"foreign amplitude/source refused");
+    auto partial=certifyTerrainDisplacementResidual(foreign);
+    require((mixed?bool(partial)&&partial->slots()==(1u<<17):!partial)&&
+            !terrainDisplacementResidualMatches(proof,foreign,material),"foreign amplitude/source refused per slot");
     foreign->slots[0].amplitudeMetres=.25f;auto changed=red;changed[0]^=1;
     foreign->slots[0].mips[0].red=std::make_shared<const std::vector<uint8_t>>(changed);
-    require(!certifyTerrainDisplacementResidual(foreign),"different actual red source refused");
+    partial=certifyTerrainDisplacementResidual(foreign);
+    require(mixed?bool(partial)&&partial->slots()==(1u<<17):!partial,
+            "different actual red source refused per slot");
     TerrainDisplacementSettings settings;settings.terrainTileSpanCm=800;settings.seamFadeCells=1;settings.strength=.6f;
     auto unproven=prepareGeometryClipmapDisplacement(plan,1,material,heights,settings);
     auto displaced=prepareGeometryClipmapDisplacement(plan,1,material,heights,settings,proof);
@@ -826,6 +852,10 @@ void testDisplacementResidualOwner(){
     require(residual&&residual->residual==proof&&residual->uniforms.slots[0].pigment[2]==2.f&&
             residual->uniforms.slots[0].pigment[3]==.6f&&residual->uniforms.slots[0].shape[3]==1.f,
             "exact residual U6 uses proof/strength/pin width");
+    if(mixed)require(residual->uniforms.slots[17].pigment[2]==2.f&&
+            residual->uniforms.slots[17].pigment[3]==.6f&&
+            residual->uniforms.slots[17].appearance.keys[3]!=residual->uniforms.slots[0].appearance.keys[3],
+            "two certified residual sources retain distinct exact layers and shared strength");
     TextureDesc sd{};sd.width=sd.height=16;sd.format=PixelFormat::Depth;sd.renderTarget=true;sd.mipLevels=1;
     auto shadow=d.createTexture(sd);auto sun=[&]{d.setTexture(0,shadow);};
     std::vector<GeometryClipmapReplayDraw> records;
@@ -881,6 +911,17 @@ void testResidualReliefRay(){
     ray.applied=0.;ray.appliedRate=-2.;
     require(intersectResidualRelief(ray,h,hit)==CombinedReliefStatus::Unsupported,
             "uncertified nonmonotone displaced ray refused");
+    // A negative residual at t=0 does not exclude a closer positive lobe.
+    ResidualReliefRay nonmonotone{.02,8.,.5,1.,.004,0.,.8,.6,1.,0.,.1};
+    const auto lobe=[](double t){return std::max(-.01,.018-6.*std::abs(t-.006));};
+    const double closest=.006+.0002/3.8;
+    hit={11.,12.};
+    require(intersectBoundedResidualRelief(nonmonotone,lobe,hit)==CombinedReliefStatus::Hit&&
+            hit.distance<=closest&&hit.upper>=closest,
+            "bounded residual finds a positive lobe after a negative starting sample");
+    nonmonotone.clearance=.0001;hit={11.,12.};
+    require(intersectBoundedResidualRelief(nonmonotone,lobe,hit)==CombinedReliefStatus::Unsupported&&
+            hit.distance==11.&&hit.upper==12.,"clipped nonmonotone residual refused");
     using Phase=macro::TileModelPass;
     for(bool vt:{false,true})for(bool far:{false,true})
         for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate}){
@@ -889,6 +930,12 @@ void testResidualReliefRay(){
             require(shader.vertex.find("sampleHeight(grid,ivec2(u_atlas.xy),u_mask.w,side)")!=std::string::npos&&
                     shader.fragment.find("value=r.scaleHeight*h-r.applied-r.rise*t;")!=std::string::npos&&
                     shader.metal.find("value=r.scaleHeight*h-r.applied-r.rise*t;")!=std::string::npos&&
+                    shader.fragment.find("terrainMacroResidualSourceHeight(tex14")!=std::string::npos&&
+                    shader.metal.find("terrainMacroResidualSourceHeight(tex14")!=std::string::npos&&
+                    shader.fragment.find("terrainControlHeightBlend(r.weight,a,b,r.blendStrength)")!=std::string::npos&&
+                    shader.metal.find("terrainControlHeightBlend(r.weight,a,b,r.blendStrength)")!=std::string::npos&&
+                    shader.fragment.find("macroStepBoundedRelief(search,mid,witness)")!=std::string::npos&&
+                    shader.metal.find("macroStepBoundedRelief(search,mid,witness)")!=std::string::npos&&
                     (shader.fragment.find("hit=terrainMacroTraceResidual")!=std::string::npos)==trace&&
                     (shader.metal.find("hit=terrainMacroTraceResidual")!=std::string::npos)==trace&&
                     (shader.fragment.find("gl_FragDepth=macroTerrainDepth")!=std::string::npos)==trace&&
@@ -1047,6 +1094,28 @@ void testCombinedReliefRay(){
             "clipped ray never publishes a partial nearest hit");
     require(intersectCombinedRelief(ray,[](double){return std::numeric_limits<double>::quiet_NaN();},hit)==CombinedReliefStatus::Incomplete&&
             hit.distance==11.&&hit.upper==12.,"nonfinite field preserves result");
+}
+
+void testBoundedReliefSearch(){
+    using namespace macro;
+    CombinedReliefIntersection hit{11.,12.};
+    const BoundedReliefSearchParams p{.9,1.0001,0.,.00009};
+    const auto twoLobes=[](double t){return std::max(.08-std::abs(t-.18),.1-std::abs(t-.5));};
+    require(searchBoundedRelief(p,twoLobes,hit)==CombinedReliefStatus::Hit&&
+            hit.distance<=.6&&hit.upper>=.6&&hit.upper-hit.distance<=p.tolerance,
+            "rightmost bounded root even when initial sample is negative");
+    hit={11.,12.};
+    require(searchBoundedRelief(p,[](double){return -1.;},hit)==CombinedReliefStatus::Miss&&
+            hit.distance==11.&&hit.upper==12.,"certified empty envelope preserves ordinary surface");
+    require(searchBoundedRelief({1.,1e12,0.,.0001},[](double t){return -.001-t;},hit)==
+            CombinedReliefStatus::Incomplete&&hit.distance==11.&&hit.upper==12.,
+            "exhausted interval budget cannot publish a partial candidate");
+    require(searchBoundedRelief(p,[](double t){return t>.89?-.1:
+            std::numeric_limits<double>::quiet_NaN();},hit)==CombinedReliefStatus::Incomplete&&
+            hit.distance==11.&&hit.upper==12.,"nonfinite sample cannot publish");
+    BoundedReliefSearchParams refused;
+    require(!prepareBoundedReliefSearch({.02,4.,.8,.6,.001},0.,refused),
+            "complete nonmonotone envelope cannot be clipped");
 }
 
 void testTerrainMacroReliefSource(){
@@ -1570,6 +1639,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testDisplacementResidualOwner();testResidualReliefRay();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testPbrOwner();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }
