@@ -62,7 +62,7 @@ inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl) {
        !replaceAppearanceAnchor(g,"void main() {",std::string(kHeightReliefGlsl)+kCompositeGlsl+"\nvoid main() {")||
        !replaceAppearanceAnchor(m,"struct MacroAnalyticOut {",std::string(kHeightReliefMsl)+kCompositeMsl+"\nstruct MacroAnalyticOut {")||
        !replaceAppearanceAnchor(m,"constant MacroAppearanceU& macroAppearance [[buffer(7)]],",
-           "constant MacroAppearanceU& macroAppearance [[buffer(7)]],\n                        texture2d<float> tex13 [[texture(13)]],")||
+           "constant MacroAppearanceU& macroAppearance [[buffer(7)]],\n#if !defined(AIVERSE_ICB_PBR)\n                        texture2d<float> tex13 [[texture(13)]],\n#endif\n")||
        !replaceAppearanceAnchor(g,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceComposite(")||
        !replaceAppearanceAnchor(m,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceComposite(")||
        !replaceAppearanceAnchor(g,"macro_metric,macro_keys,macro_grain,macro_shape,macro_view,u_sunDir.xyz,macro_pigment.z);",
@@ -73,6 +73,9 @@ inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl) {
            "if(macroHit.grainHit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);")||
        !replaceAppearanceAnchor(m,"if(macroHit.hit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);",
            "if(macroHit.grainHit) n=macroRotateNormal(n,shadowNormal,macroHit.normal);"))return false;
+    // CPU ICB uses the ordinary model PBR argument table at buffer 8.
+    // The direct texture declaration is excluded in that permutation.
+    m.insert(0,"#define AIVERSE_MACRO_MDI_HEIGHT 1\n");
     fs.swap(g);msl.swap(m);return true;
 }
 

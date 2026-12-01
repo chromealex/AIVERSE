@@ -1632,3 +1632,21 @@ Shared engine capability (NO GENRE SPLIT): `engine/gfx` + `engine/render`, no ga
   (real ray queries, BLAS refit, lavapipe; SKIP 77 without RT), `rt_renderer_vulkan` (Renderer3D:
   object behind the camera / out of frustum hit by a backward ray, registered objects, stable rows). Metal kernel `RtDebugShadersMetal.h` compiles only
   on a Mac. Handoff: `docs/handoffs/rt-accel-2026-11-29.md`.
+
+### Stage 19B8b8 — MACRO Focus (far defocus)
+
+Stage 19B8b8: PRISMA MACRO Focus, a presentation-only far depth-of-field effect driven by the highest actually submitted logical MACRO tier and metric camera projection. Enable globally with AIVERSE_PRISMA_MACRO_FOCUS=1 or per view with Prisma::setViewMacroFocus. Base off, MACRO1/2/3 radius caps 25/60/100% of authored max (default 18 px, hard cap 24 px), smooth zoom scaling and narrowing metric sharp interval. GPU centre-D32 autofocus by default; sky uses camera target; positive focusDistanceMetres fixes focus. Depth-aware far taps cannot blur the focal plane/foreground. HDR pass runs after canonical temporal/receiver history, before bloom; aligned current native depth sampling even with temporal jitter. Reuses existing size-owned DoF colour target/scratch depth, no new geometry, selector, readback or persistent colour history. Authored DoF/tilt-shift and LENS override take priority; initial contract native-size HDR only, skips oblique projection, motion blur, upscaling and unsupported RHI. CPU policy tests, actual near MACRO/far checker HDR/D32/display/history oracle and strict evidence marker authored. Build, shader compiler, physical GPU and catalog NOT RUN.
+
+```cpp
+// Per LENS/PRISMA view; global opt-in is not required for this override.
+Prisma::MacroFocusSettings focus;
+focus.maxBlurPixels = 18.f;          // 0..24 native pixels
+focus.strength = 1.f;
+focus.autofocus = true;              // current centre D32, target fallback
+focus.focusDistanceMetres = 0.f;     // >0 sets fixed camera-space focus
+focus.sharpRangeFraction = .20f;
+focus.minSharpRangeMetres = .002f;
+focus.fullBlurHalfHeightMetres = .02f;
+prisma.setViewMacroFocus(viewId, focus);
+// focus.enabled=false disables that view even if the global flag is set.
+```

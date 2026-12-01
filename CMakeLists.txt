@@ -4538,6 +4538,13 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
             "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_CPU_MDI=0;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
         set_tests_properties(macro_renderer_materials_pooled_metal PROPERTIES ENVIRONMENT
             "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_METAL_CPU_MDI=1;AIVERSE_EXPERIMENTAL_METAL_ICB=0;AIVERSE_GPU_ENCODED_ICB=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
+        # Separate explicit GPU ICB acceptance: never enable experimental
+        # GPU ICB in the ordinary CPU-only material/STRATA controls.
+        add_test(NAME macro_renderer_icb_metal COMMAND aiverse_macro_renderer_materials_metal
+            "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-icb-metal-captures" pooled icb)
+        set_tests_properties(macro_renderer_icb_metal PROPERTIES
+            LABELS "MACRO;GPU;Metal;Renderer3D;ICB" TIMEOUT 240 RUN_SERIAL TRUE
+            ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0;AIVERSE_PRISMA_TEMPORAL=1;AIVERSE_PRISMA_JITTER=0;AIVERSE_MACRO_TEMPORAL_RECEIVERS=1;AIVERSE_MACRO_TEMPORAL_MRT=1;AIVERSE_METAL_CPU_MDI=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_GPU_AUTHORED_DRAWS=1;AIVERSE_MACRO_GPU_ICB=1;AIVERSE_GPU_ICB_RIGID=0;AIVERSE_GPU_ICB_MIN_COMMANDS=2;AIVERSE_GPU_ICB_ADAPTIVE=0;AIVERSE_ADAPTIVE_DRAW_GROUPS=0;AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR=0;AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT=0;AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR=0;AIVERSE_EXPERIMENTAL_ICB_MIXED_VT=0;AIVERSE_BATCH_AUTO=0;AIVERSE_GEOMETRY_POOL=1;AIVERSE_RENDER_SAFE=0")
         add_test(NAME macro_renderer_gallery_metal COMMAND aiverse_macro_renderer_materials_metal
             "${CMAKE_CURRENT_BINARY_DIR}/macro-gallery-metal-captures" dedicated gallery)
         set_tests_properties(macro_renderer_gallery_metal PROPERTIES LABELS "MACRO;GPU;Metal;Renderer3D;Visual" TIMEOUT 900 RUN_SERIAL TRUE
@@ -4562,7 +4569,8 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
         add_executable(aiverse_macro_renderer_materials_vulkan tests/render/macro_renderer_materials_metal.cpp)
         target_compile_definitions(aiverse_macro_renderer_materials_vulkan PRIVATE AIVERSE_MACRO_TEST_VULKAN=1)
         target_link_libraries(aiverse_macro_renderer_materials_vulkan PRIVATE
-            aiverse_client_runtime aiverse_gfx_vulkan aiverse_strata_portable Threads::Threads)
+            aiverse_client_runtime aiverse_gfx_vulkan aiverse_strata_portable
+            aiverse_strata_gpu_culling aiverse_strata_render_routing Threads::Threads)
         add_test(NAME macro_renderer_materials_vulkan COMMAND aiverse_macro_renderer_materials_vulkan
             "${CMAKE_CURRENT_BINARY_DIR}/macro-renderer-materials-vulkan-captures" dedicated)
         add_test(NAME macro_renderer_gallery_vulkan COMMAND aiverse_macro_renderer_materials_vulkan

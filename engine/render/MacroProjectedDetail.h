@@ -76,6 +76,18 @@ inline uint8_t projectedDetailMask(const MaterialProfile& p,double pixelsPerMetr
     return mask;
 }
 
+// A GPU ICB material may intentionally reach Base during auto retreat.
+// This differs from a shader/resource failure that unexpectedly returns
+// Base while an authored detail route is still requested.
+constexpr bool gpuIcbScreenModeAllowed(bool fused,bool automatic,uint8_t mask,uint8_t mode) noexcept {
+    if(mode>4)return false;
+    if(!fused)return mode==0;
+    if(!mode)return automatic&&!(mask&screenDetailAll);
+    const uint8_t required=mode==1?screenDetailColour:mode==2?screenDetailGrains:
+        mode==3?screenDetailHeight:uint8_t(screenDetailHeight|screenDetailGrains);
+    return (mask&required)==required;
+}
+
 // Renderer permutation numbering is historical and is NOT tier order.
 constexpr uint8_t logicalScreenDetail(uint8_t permutation) noexcept {
     return permutation==3?2u:(permutation==2||permutation==4)?3u:permutation==1?1u:0u;

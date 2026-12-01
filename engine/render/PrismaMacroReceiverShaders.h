@@ -58,6 +58,7 @@ PF_FN vec4 macroReceiverUnpack(vec4 p){
 // not smear a nearest owner label over mixed colour. At most four taps.
 inline const char* kMacroReceiverCurrent=R"(
     vec4 receiver=TEX5(uv);
+    if(inputPx.w>0.5)receiver=macroReceiverUnpack(receiver);
     bool receiverValid=macroReceiverValid(receiver,depth);
     vec2 sourcePixel=sampleS/inputPx.xy-vec2(0.5);
     vec2 sourceBase=floor(sourcePixel),sourceFrac=fract(sourcePixel);
@@ -69,6 +70,7 @@ inline const char* kMacroReceiverCurrent=R"(
             vec2 tap=clamp((sourceBase+vec2(float(rx),float(ry))+vec2(0.5))*inputPx.xy,
                 inputPx.xy*0.5,vec2(1.0)-inputPx.xy*0.5);
             vec4 r=TEX5(TUV(tap));
+            if(inputPx.w>0.5)r=macroReceiverUnpack(r);
             if(!macroReceiverValid(r,TEX3(TUV(tap)).r)||!macroReceiverSame(r,receiver))
                 receiverValid=false;
         }

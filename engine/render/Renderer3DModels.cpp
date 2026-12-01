@@ -20,6 +20,8 @@
 #include "ModelVisibility.h"
 #include "ModelLodTransition.h"
 #include "GpuIcbPolicy.h"
+#include "engine/gfx/GpuIcbReceiverOwners.h"
+#include "engine/gfx/GpuIcbMacroContract.h"
 #include "StaticModelCachePolicy.h"
 #include "StaticCrossModelBatchPolicy.h"
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
@@ -46,6 +48,10 @@
 namespace aiverse::render {
 
 namespace {
+static_assert(sizeof(macro::AppearanceGpuParams)==gfx::gpuIcbMacroUniformBytes(1));
+static_assert(sizeof(macro::AnalyticGpuParams)==gfx::gpuIcbMacroUniformBytes(2)&&
+              sizeof(macro::AnalyticGpuParams)==gfx::gpuIcbMacroUniformBytes(3)&&
+              sizeof(macro::AnalyticGpuParams)==gfx::gpuIcbMacroUniformBytes(4));
 struct MaterialUniforms { float base[4]; float emissive[4]; float pbr[4]; float misc[4]; float uv0[4]; float uv1[4]; float light[4]; float reveal[4]; float revealAxis[4]; };
 // Exact nine-vec4 material U2 pack shared by regular CPU draws and
 // per-command Metal ICB, without the actor reveal override (GPU ICB
@@ -483,8 +489,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     if(macroApplied)*macroApplied=0;
     const auto tilePhase=static_cast<macro::TileModelPass>(tilePass);
     const bool tileReplay=tilePass!=0;
-    if(tileReplay&&(!macro::validTileModelPass(tilePhase)||phase!=1||instanced||gpuInstances||instancePalette||
-       forcedMacroMode<0||forcedMacroMode>4))return {};
+    if(tileReplay&&(!macro::validTileModelPass(tilePhase)||phase!=1||
+       (instanced&&tilePhase!=macro::TileModelPass::NativeReceiver)||
+       (gpuInstances&&tilePhase!=macro::TileModelPass::NativeReceiver)||
+       instancePalette||forcedMacroMode<0||forcedMacroMode>4))return {};
     const bool shadow = phase == 0, outline = phase == 3, depthAfter = phase == 4;
     const bool maskPass = outline && selectionMaskPass_;
     const bool skinned = it.joints >= 0, baked = it.baked, morph = it.morph >= 0;
@@ -546,7 +554,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // these permutations; all other paths retain their original material.
     const bool macroEligible=allowMacroAppearance && phase==1 &&
         geometryMainView_&&!auxiliaryModelPass_&&!drawCallDebug_&&studioDebugMode_==0&&
-        normalMap&&!mask&&!blend&&!lodFade&&!gpuInstances&&!it.paletteMaterials&&
+        normalMap&&!mask&&!blend&&!lodFade&&
+        (!gpuInstances||macroGpuIcbMaterialEligible(it))&&!it.paletteMaterials&&
         !skinned&&!baked&&!morph&&!it.vertexOverride.valid()&&
         (!candidateGraph||macroWindCompatible)&&!availableVirtual&&macroGiCompatible&&!environment&&!materialCapture&&macroSubsurfaceCompatible&&
         it.mat->shading==ShadingModel::Pbr&&it.mat->alpha==AlphaMode::Opaque&&!it.mat->transparent&&
@@ -646,8 +655,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(std::getenv("AIVERSE_STREAM_TRACE"))std::fprintf(stderr,"[stream-pipeline] shader=%u graph=%d\n",shaderKey,graph?1:0);
         std::string defs;
         defs += "#define AIVERSE_INST " + std::to_string(instanced ? instanceLimit_ : 1) + "\n";
-        if (gpuInstances && dev_->info().backend == gfx::Backend::Metal)
+        if (gpuInstances && dev_->info().backend == gfx::Backend::Metal){
             defs += "#define GPU_INSTANCE_BUFFER 1\n";
+            if(macroAppearance)defs+=gfx::gpuIcbMacroModeDefine(macroAppearance);
+        }
         if (skinned) defs += "#define SKINNED 1\n";
         if (baked) defs += "#define BAKED 1\n";
         if (morph) defs += "#define MORPH 1\n";
@@ -869,7 +880,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         sd.linearTarget = gbufferMrt||tileReplay;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
         // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
         sd.uniformSlots = dynamicGi ? ((vtSampling||macroGi) ? 8 : 7) : (vtSampling||environment||macroAppearance) ? 7 : (shadow ? 5 : 6);
-        if(tileReplay)sd.uniformSlots=8;
+        if(tileReplay)sd.uniformSlots=tilePhase==macro::TileModelPass::NativeReceiver?7:8;
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :
             (graph && !graph->textures.empty() ?
             graphTextureSlot+int(graph->textures.size()) : shadow ? 9 : 13);
@@ -942,12 +953,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : "model + surface G-buffer";
         }
         if(tileReplay){
-            // Homogeneous FP32 scratch MRT keeps exact owner words on
-            // both backends; scene colour remains FP16.
-            pd.colorFormat=gfx::PixelFormat::RGBA32F;
+            // Native colour + compact receiver use homogeneous FP16.
+            // Legacy scratch tile passes retain exact FP32 metadata.
+            const bool receiver=tilePhase==macro::TileModelPass::NativeReceiver;
+            pd.colorFormat=receiver?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F;
             pd.colorAttachmentCount=tilePhase==macro::TileModelPass::NativeCentre?1:2;
-            pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
-            pd.label="MACRO tile model";
+            pd.additionalColorFormats[0]=pd.colorFormat;
+            pd.label=receiver?"MACRO native receiver MRT":"MACRO tile model";
         }
         if (warmingPipelines_) {
             auto job=dev_->createPipelineAsync(pd);
@@ -2352,6 +2364,561 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
     return dev_->gpuHealthy();
 }
 
+// Both the ordinary renderer and the optional native receiver transaction
+// consume exactly the existing pass/pose/material/revision checked packet.
+bool Renderer3D::canSubmitStrataGpuPacket(const ModelItem& strataItem,
+        const GpuIndexedSelectionPacket& packet,int phase) const {
+    if(!dev_||!packet.valid())return false;
+    const bool correctMain=phase==1 && geometryMainView_ &&
+        !auxiliaryModelPass_ &&
+        packet.matchesView(GpuIndexedPass::MainOpaque,
+                           viewProj_,sceneW_,sceneH_) &&
+        (quality_==ShadowQuality::Off ||
+         strataItem.gpuShadowIndexed.valid());
+    const bool correctSun=phase==0 &&
+        !auxiliaryModelPass_ && quality_!=ShadowQuality::Off &&
+        packet.matchesView(GpuIndexedPass::SunShadow,
+                           lightViewProj_,shadowSize_,shadowSize_) &&
+        strataItem.castShadow &&
+        !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
+    const bool correctSpot=phase==0 &&
+        auxiliaryModelPass_ &&
+        packet.matchesView(GpuIndexedPass::SpotShadow,
+            lightViewProj_,geometryShadowSize_,geometryShadowSize_) &&
+        strataItem.castShadow &&
+        !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
+    const bool correctReflection=phase==1 &&
+        auxiliaryModelPass_ && !geometryMainView_ &&
+        packet.matchesView(GpuIndexedPass::PlanarReflection,
+            viewProj_,sceneW_,sceneH_);
+    return (correctMain || correctSun ||
+                         correctSpot || correctReflection) &&
+        !drawCallDebug_ &&
+        dev_->info().backend==gfx::Backend::Vulkan &&
+        dev_->supportsMultiDrawIndirect() && dev_->gpuHealthy() &&
+        dev_->frameSerial()==packet.frameSerial &&
+        !gpuModelCommandsReady_ &&
+        packet.sourceIndexCount>0 &&
+        strataItem.model && strataItem.prim && strataItem.mat &&
+        strataItem.model->vb==packet.vertex &&
+        strataItem.model->ib==packet.index &&
+        strataItem.model->geometryRevision==packet.geometryRevision &&
+        strataItem.model->materialRevision==packet.materialRevision &&
+        packet.sourceBaseVertex>=0 &&
+        strataItem.model->gpuBaseVertex==uint32_t(packet.sourceBaseVertex) &&
+        strataItem.firstIndex==packet.sourceFirstIndex &&
+        strataItem.indexCount==packet.sourceIndexCount &&
+        strataItem.model->geometryPoolPage &&
+        !strataItem.model->geometry &&
+        strataItem.model->meshes.size()==1 &&
+        !strataItem.model->materials.empty() &&
+        strataItem.model->nodes.size()==1 &&
+        packet.sourceMesh==0 &&
+        packet.sourcePrimitive<
+            strataItem.model->meshes[0].primitives.size() &&
+        strataItem.model->meshes[0].primitives.size()<=16 &&
+        strataItem.prim==&strataItem.model->meshes[0].primitives[
+            packet.sourcePrimitive] &&
+        packet.expectedMaterial<
+            strataItem.model->materials.size() &&
+        strataItem.mat==&strataItem.model->materials[
+            packet.expectedMaterial] &&
+        strataItem.rigid && strataItem.joints<0 &&
+        strataItem.morph<0 && !strataItem.baked &&
+        !strataItem.mat->shaderGraph &&
+        strataItem.mat->alpha==AlphaMode::Opaque &&
+        !strataItem.mat->transparent &&
+        strataItem.gi==0 && !strataItem.materialRole &&
+        strataItem.shadowRole!=2 && !strataItem.paletteMaterials &&
+        strataItem.lodThreshold>=1.f && !strataItem.lodInvert &&
+        strataItem.tint.w>=.99f &&
+        strataItem.dissolve<=0.f &&
+        (strataItem.flags&kDrawStatic)!=0 &&
+        !transparentItem(strataItem.flags) &&
+        strataItem.outline.w==0.f &&
+        std::memcmp(strataItem.world.m,
+                    packet.selectedWorld.m,
+                    sizeof(packet.selectedWorld.m))==0;
+}
+
+// Separate opt-in for existing homogeneous GPU-authored ICB. Do not
+// silently move other material/LOD/graph routes into the fused permutation.
+bool Renderer3D::macroGpuIcbMaterialEligible(const ModelItem& it) const {
+    const char* flag=std::getenv("AIVERSE_MACRO_GPU_ICB");
+    if(!flag||std::strcmp(flag,"1")!=0||!dev_||
+       dev_->info().backend!=gfx::Backend::Metal||!dev_->supportsGpuEncodedIcb()||
+       dynamicGiAtlas_.valid()||modelEnvironment_.valid()||
+       reflectionProbesBound()||!it.model||!it.mat||!it.prim||!it.rigid||
+       it.model->geometry||it.geometry.occlusion||it.gpuIndexed.valid()||it.gpuLodAvailable||
+       it.nodeIndex>=it.model->nodes.size()||it.model->nodes[it.nodeIndex].mesh!=int(it.meshIndex)||
+       it.joints>=0||it.morph>=0||it.baked||it.gi||it.vertexOverride.valid()||
+       it.displacedVertexSource||it.materialRole||it.shadowRole||it.paletteMaterials||
+       it.lodThreshold<1.f||it.lodInvert||it.tint.w<.99f||it.dissolve>0.f||
+       (it.flags&(kDrawTransparent|kDrawFadeDepth|kDrawActorReveal))||
+       it.mat->shaderGraph||it.mat->alpha!=AlphaMode::Opaque||it.mat->transparent||
+       it.mat->shading!=ShadingModel::Pbr||subsurfaceShaderActive(*it.mat)||
+       matQuality_==MaterialQuality::Low||it.mat->normalTex<0||
+       !resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid()||
+       !macro::fusedMacroMaterialEnabled(*it.mat))return false;
+    ModelVirtualTextureBinding vt;
+    if(resolveModelVirtualTexture(*it.model,*it.mat,vt))return false;
+    return macro::appearanceEnabled(it.mat->macro)||macro::analyticSurfaceEnabled(it.mat->macro)||
+        (dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots&&
+         macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat).valid());
+}
+
+// Conservative subset of the existing GPU ICB submission contract.
+// The original group, token, resource snapshot and source records agree;
+// native receiver admission also requires the bounded exact owner mask.
+bool Renderer3D::canSubmitHomogeneousGpuIcbGroup(uint32_t ordinal,
+        std::span<const uint32_t> members,bool requireReceiverOwners){
+    if(!dev_||dev_->info().backend!=gfx::Backend::Metal||!dev_->gpuHealthy()||
+       !dev_->supportsGpuEncodedIcb()||!gpuModelCommandsReady_||
+       gpuModelFrame_!=dev_->frameSerial()||ordinal>=gpuEncodedBatches_.size()||
+       members.size()<2||members.size()>instanceLimit_||
+       (requireReceiverOwners&&members.size()>macro::maxTemporalReceiverSources))return false;
+    const auto& group=gpuEncodedBatches_[ordinal];
+    if(!group.token||(requireReceiverOwners&&!group.macroReceiverOwnerMask)||
+       group.items.size()!=members.size()||
+       !std::equal(group.items.begin(),group.items.end(),members.begin())||
+       group.perCommandPbr||group.perCommandVt||group.usesVirtualTexture||
+       group.shaderGraph||group.alphaCoverage.valid()||
+       !group.materialResources.valid()||members.front()>=modelItems_.size())return false;
+    const auto& first=modelItems_[members.front()];
+    if(!first.model||!first.mat)return false;
+    uint32_t mask=0;
+    const auto arguments=gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_);
+    if(group.fusedMacro&&(first.model->geometryRevision!=group.macroGeometryRevision||
+       first.model->materialRevision!=group.macroMaterialRevision))return false;
+    for(uint32_t slot:members){
+        if(slot>=modelItems_.size()||slot>=gpuModelSlots_.size())return false;
+        if(requireReceiverOwners){
+            if(slot>=macro::maxTemporalReceiverSources)return false;
+            const uint32_t bit=uint32_t(1)<<slot;
+            if(mask&bit)return false;mask|=bit;
+        }
+        const auto& item=modelItems_[slot];
+        if(!item.model||!item.mat||item.model!=first.model||item.flags!=first.flags||
+           !item.inView||!item.rigid||item.gpuIndexed.valid()||item.gpuLodAvailable||
+           item.mat->alpha!=AlphaMode::Opaque||item.mat->transparent||item.mat->shaderGraph||
+           macro::fusedMacroMaterialEnabled(*item.mat)!=group.fusedMacro||item.vertexOverride.valid()||
+           item.displacedVertexSource||item.materialRole||item.shadowRole||item.paletteMaterials||
+           !equivalentGpuMaterial(*first.model,*first.mat,*item.model,*item.mat))return false;
+        if(group.fusedMacro&&(!macroGpuIcbMaterialEligible(item)||
+           !equivalentGpuMaterial(*first.model,group.pbrPipelineSnapshot,*item.model,*item.mat)||
+           resolvedMaterialTexture(*item.model,*item.mat,&Material::normalTex)!=group.macroNormalTexture||
+           macro::residentHeightReliefTexture(*dev_,*item.model,*item.mat)!=group.macroHeightTexture))return false;
+        ModelVirtualTextureBinding liveVt;
+        if(resolveModelVirtualTexture(*item.model,*item.mat,liveVt))return false;
+        GpuMaterialResourceBinding live{};
+        if(!gpuMaterialResources_.matches(group.materialResources,live))return false;
+        const uint32_t source=gpuModelSlots_[slot];
+        if(source>=gpuModelRecords_.size())return false;
+        const auto& record=gpuModelRecords_[source];
+        if(!record.enabled||record.lodEnabled||
+           std::memcmp(record.world,item.world.m,sizeof(record.world))!=0||
+           record.command.indexCount!=item.indexCount||
+           record.command.firstIndex!=item.firstIndex+item.model->gpuFirstIndex||
+           record.command.baseVertex!=int32_t(item.model->gpuBaseVertex))return false;
+        gfx::BufferInfo vb{},ib{},args{};
+        const uint64_t byteOffset=uint64_t(source)*sizeof(gfx::DrawIndexedIndirectCommand);
+        if(!dev_->bufferInfo(item.model->vb,vb)||!dev_->bufferInfo(item.model->ib,ib)||
+           !dev_->bufferInfo(arguments,args)||byteOffset>args.logicalBytes||
+           sizeof(gfx::DrawIndexedIndirectCommand)>args.logicalBytes-byteOffset||
+           !macro::validIcbSourceCommand(record.command,ib.logicalBytes,vb.logicalBytes,sizeof(ModelVertex)))return false;
+    }
+    return !requireReceiverOwners||mask==group.macroReceiverOwnerMask;
+}
+
+bool Renderer3D::makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
+        macro::TemporalReceiverSource& source,bool allowFrameLocal) const {
+    const bool strata=cmd.kind==macro::SelectedOpaqueKind::StrataIndirect;
+    const bool icb=cmd.kind==macro::SelectedOpaqueKind::GpuIcb;
+    if(!macro::validSelectedOpaqueCommand(cmd)||cmd.kind==macro::SelectedOpaqueKind::Mesh||
+       (cmd.gpuSelected()&&((!strata&&!icb)||!allowFrameLocal))||
+       cmd.instancePalette||!canBindMacroTileModel(cmd))return false;
+    const auto& it=modelItems_[cmd.sourceSlot];
+    const bool portable=it.model->hasPortableImageAlias();
+    if(portable){
+        const auto proof=it.model->portableImageAliasProof.lock();
+        const auto* original=proof?proof->source(dev_):nullptr;
+        if(!allowFrameLocal||!original||it.model->geometryRevision!=original->geometryRevision||
+           it.model->materialRevision!=original->materialRevision||it.model->vb!=original->vb)return false;
+    }
+    // A compact portable frontier can reuse index offsets across cuts.
+    // It is a current-only receiver until there is exact cut identity.
+    const bool frameLocal=strata||icb||portable||!it.motionPersistentId;
+    if(!it.inView||(frameLocal&&!allowFrameLocal)||it.motionNodeIndex<0||it.outline.w!=0.f||
+       it.dissolve>0.f||it.mat->alpha!=AlphaMode::Opaque||
+       !macro::rigidTemporalTransform(it.world))return false;
+    if(strata){
+        const auto& packet=it.gpuIndexed;
+        if(!canSubmitStrataGpuPacket(it,packet,1)||!packet.metadata.valid()||!packet.selector||
+           !packet.instanceToken||cmd.gpuArguments!=packet.commands||cmd.gpuOffset||
+           cmd.gpuDrawCount!=packet.commandCapacity||
+           cmd.gpuStride!=sizeof(gfx::DrawIndexedIndirectCommand))return false;
+    }
+    // A selected frontier is not a stable primitive geometry revision.
+    // Even a persistent source entity must remain current-frame-only
+    // until the actual selected cut has a GPU-certified history identity.
+    // GeometryScene intentionally supplies persistentId=0 for its GPU
+    // packets; do not turn renderer/cache IDs back on to fake stability.
+    source.key={frameLocal?uint64_t(cmd.owner):it.motionPersistentId,
+        uint64_t(reinterpret_cast<uintptr_t>(it.model)),uint32_t(it.motionNodeIndex),
+        it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount,frameLocal};
+    source.owner=cmd.owner;source.mode=cmd.macroMode;source.world=it.world;
+    source.historyEligible=!frameLocal;
+    macro::TemporalMemberHash revision;
+    revision.add(it.model->geometryRevision);revision.add(it.model->materialRevision);
+    revision.add(cmd.vertex.id);revision.add(cmd.index.id);
+    if(strata){
+        const auto& packet=it.gpuIndexed;
+        revision.add(packet.metadata.id);revision.add(packet.sourceFirstIndex);
+        revision.add(packet.sourceIndexCount);revision.add(uint64_t(int64_t(packet.sourceBaseVertex)));
+    }else if(icb){
+        // Diagnostic identity only; no mapping of GPU ICB across frames.
+        revision.add(cmd.gpuArguments.id);revision.add(cmd.gpuOffset);
+        revision.add(cmd.icbToken);revision.add(cmd.instanceOrdinal);
+    }else{
+        revision.add(cmd.cpu.firstIndex);revision.add(cmd.cpu.indexCount);
+        revision.add(uint64_t(int64_t(cmd.cpu.baseVertex)));
+    }
+    revision.add(gpuMaterialStateHash(*it.model,*it.mat));
+    revision.add(it.flags);revision.add(it.flashColor);
+    for(float value:{it.tint.x,it.tint.y,it.tint.z,it.tint.w,it.team.x,it.team.y,it.team.z,
+                     it.flash,it.teamGlow,it.anim.x,it.anim.y,it.anim.z,it.anim.w})
+        revision.addFloat(value);
+    if(!revision.valid)return false;
+    source.revision=revision.value;return true;
+}
+
+// Replace the original GPU ICB prefix and sorted direct/instanced/MDI/
+// STRATA sequence. Every group retains its actual route and member order.
+// GPU packets and ICB tokens are borrowed, never rebuilt or expanded.
+// On a partial encode failure,
+// discard the complete scene colour/depth transaction and let the existing
+// renderer draw its ordinary pass. No partial source inventory is committed.
+bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
+        std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches) {
+    if(!dev_||!post_||!dev_->gpuHealthy()||!macroSelectedCommands_.active()||
+       macroSelectedCommands_.blockers()||!macroSelectedCommands_.commands().empty()||
+       !macro::temporalReceiverBudget(w,h,sorted.size())||sorted.size()!=modelItems_.size()||
+       batches.empty()||batches.size()>sorted.size()||
+       dynamicGiAtlas_.valid()||modelEnvironment_.valid()||reflectionProbesBound()||
+       rtReflectionsFrame_||surfaceGBufferPass_||!mainPass.clearColorEnabled||
+       !mainPass.clearDepthEnabled||mainPass.clearDepth!=1.f)return false;
+    gfx::TextureInfo colour{};
+    if(!dev_->textureInfo(mainPass.colorTarget,colour)||colour.format!=gfx::PixelFormat::RGBA16F||
+       colour.width!=w||colour.height!=h)return false;
+    const auto savedError=modelError_;
+    struct RestoreError {std::string& error;const std::string& saved;
+        ~RestoreError(){error=saved;}} restoreError{modelError_,savedError};
+    std::vector<macro::SelectedOpaqueCommand> commands;commands.reserve(sorted.size());
+    std::vector<macro::TemporalReceiverSource> sources;sources.reserve(sorted.size());
+    std::array<bool,macro::maxTemporalReceiverSources> seen{};
+    // Validate the full inventory and rigid base ranges before examining
+    // batch leaders. No native encoder has been touched yet.
+    for(uint32_t slot:sorted){
+        if(slot>=modelItems_.size()||seen[slot])return false;
+        seen[slot]=true;const auto& it=modelItems_[slot];
+        if(!it.model||!it.mat||!it.prim||!it.rigid||it.model->geometry||
+           it.nodeIndex>=it.model->nodes.size()||it.model->nodes[it.nodeIndex].mesh!=int(it.meshIndex)||
+           it.gpuLodAvailable||it.shadowRole||it.materialRole||
+           it.joints>=0||it.baked||it.morph>=0||it.vertexOverride.valid()||
+           it.displacedVertexSource||it.paletteMaterials||it.gi||
+           it.lodThreshold<1.f||it.lodInvert||it.dissolve>0.f||it.mat->shaderGraph||
+           it.mat->alpha!=AlphaMode::Opaque||it.mat->transparent||it.tint.w<.99f||
+           transparentItem(it.flags)||(it.flags&kDrawActorReveal))return false;
+    }
+    // Each prepared batch owns its exact CPU command list until all encoding
+    // completes; the list is local to this bounded view, never a new GPU owner.
+    struct PreparedBatch {
+        std::vector<gfx::DrawIndexedIndirectCommand> mdiCommands;
+        uint64_t triangles=0;
+        bool existingIndirectBuffer=false;
+    };
+    std::vector<PreparedBatch> prepared;prepared.reserve(batches.size());
+    const bool allowFrameLocal=std::any_of(batches.begin(),batches.end(),
+        [](const MacroReceiverBatch& batch){return batch.gpuStrata||batch.gpuIcbGroup!=UINT32_MAX;})||
+        std::any_of(sorted.begin(),sorted.end(),[&](uint32_t slot){
+            return modelItems_[slot].model->hasPortableImageAlias();
+        });
+    bool analytical=false,autoMacroInventory=false,hasMdi=false,hasStrata=false,hasIcb=false;
+    size_t offset=0;
+    for(const auto& batch:batches){
+        const uint32_t count=batch.count;const bool cpuMdi=batch.cpuMdi,gpuStrata=batch.gpuStrata;
+        const bool gpuIcb=batch.gpuIcbGroup!=UINT32_MAX;
+        if(!count||count>sorted.size()-offset||
+           (count>1&&((!cpuMdi&&!modelInstancingEnabled_)||count>instanceLimit_))||
+           (cpuMdi&&(count<2||!modelMultiDrawEnabled_||!dev_->supportsMultiDrawIndirect()))||
+           (gpuStrata&&(cpuMdi||gpuIcb||count!=1))||(gpuIcb&&cpuMdi))return false;
+        if(gpuIcb){
+            if(!canSubmitHomogeneousGpuIcbGroup(batch.gpuIcbGroup,sorted.subspan(offset,count),true))return false;
+            hasIcb=true;
+        }else if(gpuModelCommandsReady_){
+            for(uint32_t n=0;n<count;++n){
+                const auto slot=sorted[offset+n];
+                if(slot<gpuModelSlots_.size()&&gpuModelSlots_[slot]!=UINT32_MAX)return false;
+            }
+        }
+        // Never silently absorb a valid GPU packet into a CPU batch. The
+        // old ordinary route is the only authority for ambiguous selection.
+        for(uint32_t n=0;n<count;++n)
+            if(modelItems_[sorted[offset+n]].gpuIndexed.valid()!=gpuStrata)return false;
+        if(gpuStrata){
+            const auto& it=modelItems_[sorted[offset]];
+            if(!canSubmitStrataGpuPacket(it,it.gpuIndexed,1))return false;
+            hasStrata=true;
+        }
+        auto& plan=prepared.emplace_back();
+        size_t mdiRun=0;
+        if(cpuMdi){
+            hasMdi=true;
+            plan.triangles=packModelIndirectCommands(sorted.data()+offset,count,plan.mdiCommands);
+            if(plan.mdiCommands.empty())return false;
+            uint32_t next=0;
+            for(const auto& c:plan.mdiCommands){
+                if(c.firstInstance!=next||!c.instanceCount||!c.indexCount||
+                   c.firstInstance>count||c.instanceCount>count-c.firstInstance)return false;
+                for(uint32_t n=0;n<c.instanceCount;++n){
+                    const auto& it=modelItems_[sorted[offset+c.firstInstance+n]];
+                    if(it.indexCount!=c.indexCount||it.firstIndex+it.model->gpuFirstIndex!=c.firstIndex||
+                       int32_t(it.model->gpuBaseVertex)!=c.baseVertex)return false;
+                    if(dev_->info().backend==gfx::Backend::Vulkan&&it.model->gpuBaseVertex&&
+                       (!vulkanPooledMdiAddressingEnabled()||!it.model->geometryPoolPage||
+                        !(it.flags&kDrawStatic)))return false;
+                }
+                next+=c.instanceCount;
+            }
+            if(next!=count)return false;
+        }
+        const auto& first=modelItems_[sorted[offset]];
+        // The ordinary material-equivalent grouping was already chosen by
+        // renderModels. Require exact shared geometry and addressing as an
+        // additional certificate; never split, merge or reorder its batch.
+        for(uint32_t n=1;n<count;++n){
+            const auto& it=modelItems_[sorted[offset+n]];
+            if(it.model!=first.model||it.flags!=first.flags||
+               !equivalentGpuMaterial(*first.model,*first.mat,*it.model,*it.mat)||
+               (!cpuMdi&&!gpuIcb&&(it.prim!=first.prim||it.firstIndex!=first.firstIndex||
+                 it.indexCount!=first.indexCount)))return false;
+        }
+        // EXACT ordinary admission: one screen mask for the original
+        // batch, never for a cropped tile or only its first instance.
+        const auto* members=sorted.data()+offset;
+        const auto screenDetail=macroBatchScreenDetail(members,count,1);
+        const bool analyticBatch=macroBatchAnalyticEligible(members,count,1);
+        uint8_t mode=0;
+        auto ordinary=modelPipeline(first,1,count>1,gpuIcb,false,true,&mode,analyticBatch,0,-1,screenDetail);
+        if(!ordinary.valid()||(gpuIcb&&!macro::gpuIcbScreenModeAllowed(
+            gpuEncodedBatches_[batch.gpuIcbGroup].fusedMacro,macroAutoDetail_,screenDetail,mode)))return false;
+        // Exact resident height handle must agree for every member, not
+        // merely its material hash. Other permutations need no extra image.
+        if(mode>=3){
+            const auto height=macro::residentHeightReliefTexture(*dev_,*first.model,*first.mat);
+            if(!height.valid())return false;
+            for(uint32_t n=1;n<count;++n){
+                const auto& it=modelItems_[sorted[offset+n]];
+                if(macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat)!=height)return false;
+            }
+        }
+        uint8_t applied=0;
+        const auto mrt=modelPipeline(first,1,count>1,gpuIcb,false,true,&applied,analyticBatch,
+            uint8_t(macro::TileModelPass::NativeReceiver),mode);
+        if(!mrt.valid()||applied!=mode)return false;
+        const bool canonical=dev_->info().backend==gfx::Backend::Vulkan&&
+            vulkanPooledMdiAddressingEnabled()&&first.model->geometryPoolPage&&(first.flags&kDrawStatic);
+        for(uint32_t n=0;n<count;++n){
+            const uint32_t slot=sorted[offset+n];
+            macro::SelectedOpaqueCommand cmd;
+            cmd.kind=gpuIcb?macro::SelectedOpaqueKind::GpuIcb:
+                gpuStrata?macro::SelectedOpaqueKind::StrataIndirect:
+                cpuMdi?macro::SelectedOpaqueKind::CpuMdi:
+                canonical?macro::SelectedOpaqueKind::ModelCanonical:macro::SelectedOpaqueKind::ModelDirect;
+            cmd.sourceSlot=slot;cmd.owner=macro::selectedOpaqueOwner(false,slot);
+            cmd.pipeline=ordinary;cmd.vertex=first.model->vb;cmd.index=first.model->ib;
+            cmd.macroMode=mode;
+            if(gpuIcb){
+                const auto& encodedGroup=gpuEncodedBatches_[batch.gpuIcbGroup];
+                cmd.icbToken=encodedGroup.token;cmd.instanceOrdinal=n;
+                const uint32_t source=gpuModelSlots_[slot];
+                // Attach exact original per-source GPU argument for
+                // provenance only; native submission executes the token.
+                if(!macro::attachIcbSourceReplay(*dev_,cmd,
+                    gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_),source,
+                    std::span<const gfx::DrawIndexedIndirectCommand>(&gpuModelRecords_[source].command,1),
+                    sizeof(ModelVertex),encodedGroup.fusedMacro))return false;
+            }else if(gpuStrata){
+                const auto& packet=first.gpuIndexed;
+                cmd.gpuArguments=packet.commands;cmd.gpuDrawCount=packet.commandCapacity;
+                cmd.gpuStride=sizeof(gfx::DrawIndexedIndirectCommand);
+            }else if(cpuMdi){
+                const auto& mdiCommands=plan.mdiCommands;
+                while(mdiRun<mdiCommands.size()&&n>=mdiCommands[mdiRun].firstInstance+
+                      mdiCommands[mdiRun].instanceCount)++mdiRun;
+                if(mdiRun>=mdiCommands.size()||n<mdiCommands[mdiRun].firstInstance)return false;
+                cmd.cpu=mdiCommands[mdiRun];cmd.instanceOrdinal=n-cmd.cpu.firstInstance;
+            }else{
+                cmd.cpu={first.indexCount,count,first.firstIndex+first.model->gpuFirstIndex,
+                    int32_t(first.model->gpuBaseVertex),0};
+                cmd.instanceOrdinal=n;
+            }
+            macro::TemporalReceiverSource source;
+            if(!makeMacroTemporalReceiverSource(cmd,source,allowFrameLocal))return false;
+            cmd.pipeline=mrt;
+            commands.push_back(cmd);sources.push_back(source);
+        }
+        // A selected GPU cluster count is unknown until completion.
+        if(gpuIcb){
+            // Preserve the ordinary ICB counter convention: source-bound
+            // triangles, not a readback of actually visible GPU commands.
+            for(uint32_t n=0;n<count;++n)plan.triangles+=modelItems_[sorted[offset+n]].indexCount/3u;
+        }else if(!cpuMdi&&!gpuStrata)plan.triangles=uint64_t(first.indexCount/3u)*count;
+        analytical|=mode>=2;
+        autoMacroInventory|=macroAutoDetail_&&macro::fusedMacroMaterialEnabled(*first.mat);
+        offset+=count;
+    }
+    // Preserve the established fallback for MDI-enabled scenes without
+    // any certified MDI group. Never pretend that those exercised MDI.
+    uint64_t checkedDrawCost=0;
+    // Keep an opted-in automatic view's receiver provenance through the
+    // Base and colour-only retreat as well. A mode transition invalidates
+    // only the changed mapping, not unrelated stable receiver history.
+    if(offset!=sorted.size()||(!analytical&&!autoMacroInventory)||
+       (gpuModelCommandsReady_&&!hasIcb)||
+       (modelMultiDrawEnabled_&&!hasMdi&&!hasStrata&&!hasIcb)||
+       !macro::validCompactReceiverTable(sources)||
+       !macro::selectedOpaqueReplayCost(*dev_,commands,checkedDrawCost)||
+       checkedDrawCost>macro::maxSelectedOpaqueReplayDraws)return false;
+    const auto t=post_->macroReceiverNativeTargets(w,h,mainPass.depthTarget);
+    if(!t.nativeMrt||!macro::validTemporalReceiverTargets(*dev_,t,mainPass.depthTarget,w,h)||
+       t.metadata==mainPass.colorTarget)return false;
+    // No earlier native opaque fragments exist: the caller certified an
+    // empty ordinary mesh/custom/overlay inventory and a fresh clear.
+    // Reuse the already cleared native attachments; only metadata clears.
+    const auto seed=ssrFrameSeed_;
+    auto restoreFrame=[&]{
+        // Main pass already consumed one temporal seed. Encoder rebind
+        // must not advance or change the original shading sequence.
+        ssrFrameSeed_=seed-1;uploadFrameUniforms(false);ssrFrameSeed_=seed;
+        bindShadowMap(0);
+    };
+    dev_->endPass();
+    gfx::RenderTargetPassDesc pass;
+    pass.colorCount=2;pass.colors[0].texture=mainPass.colorTarget;pass.colors[0].clear=false;
+    pass.colors[1].texture=t.metadata; // zero packed tag = invalid/background
+    pass.depth.texture=mainPass.depthTarget;pass.depth.clear=false;
+    bool encoded=false;
+    if(dev_->beginRenderTargets(pass)){
+        dev_->setViewport({0,0,w,h});restoreFrame();
+        dev_->pushGpuDebugGroup("MACRO native receiver MRT");
+        // Unlike scratch replay, this is the original batched geometry
+        // submission. The per-member inventory must not be re-expanded to
+        // N single draws. Bind the original instance array once per batch.
+        encoded=true;offset=0;
+        for(size_t group=0;group<batches.size();++group){
+            const uint32_t count=batches[group].count;
+            const bool cpuMdi=batches[group].cpuMdi,gpuStrata=batches[group].gpuStrata;
+            const bool gpuIcb=batches[group].gpuIcbGroup!=UINT32_MAX;
+            auto& plan=prepared[group];const auto& mdiCommands=plan.mdiCommands;
+            const auto& cmd=commands[offset];
+            macro::TileModelUniforms u;
+            u.owner[2]=cmd.macroMode>=2?1.f:0.f;
+            currentPipe_={};lastItem_=nullptr;
+            uint8_t applied=0;
+            if(gpuIcb)dev_->setGpuIcbUniformBinding(true);
+            const bool bound=drawModelBatch(sorted.data()+offset,count,1,false,gpuIcb,false,&applied,&u,
+                uint8_t(macro::TileModelPass::NativeReceiver),cmd.macroMode)&&
+                applied==cmd.macroMode&&currentPipe_==cmd.pipeline&&dev_->gpuHealthy();
+            if(gpuIcb){
+                encoded=bound&&canSubmitHomogeneousGpuIcbGroup(batches[group].gpuIcbGroup,
+                    sorted.subspan(offset,count),true)&&dev_->executeGpuEncodedIndexedIcb(cmd.icbToken);
+                dev_->setGpuIcbUniformBinding(false);
+            }else if(!bound){encoded=false;break;}
+            else if(gpuStrata){
+                // Same GPU-authored guarded buffer and fixed capacity as
+                // the ordinary main pass. No readback, rewrite or new cut.
+                encoded=canSubmitStrataGpuPacket(modelItems_[cmd.sourceSlot],
+                    modelItems_[cmd.sourceSlot].gpuIndexed,1)&&
+                    dev_->drawIndexedIndirect(cmd.gpuArguments,cmd.gpuOffset,cmd.gpuDrawCount,cmd.gpuStride);
+            }else if(cpuMdi){
+                // Same CPU-authored ordered 20-byte command ABI and
+                // snapshot-on-update lifetime as the ordinary MDI path.
+                const size_t bytes=mdiCommands.size()*sizeof(mdiCommands[0]);
+                plan.existingIndirectBuffer=indirectCommands_.valid();
+                if(!plan.existingIndirectBuffer){
+                    gfx::BufferDesc d;d.type=gfx::BufferType::Indirect;
+                    d.usage=gfx::Usage::Dynamic;d.snapshotUpdates=true;d.discardOnUpdate=true;
+                    d.size=bytes;d.data=mdiCommands.data();d.label="model indexed indirect commands";
+                    indirectCommands_=dev_->createBuffer(d);
+                }else dev_->updateBuffer(indirectCommands_,mdiCommands.data(),bytes);
+                gfx::BufferInfo info{};
+                encoded=indirectCommands_.valid()&&dev_->gpuHealthy()&&
+                    dev_->bufferInfo(indirectCommands_,info)&&info.logicalBytes>=bytes&&
+                    dev_->drawIndexedIndirect(indirectCommands_,0,uint32_t(mdiCommands.size()));
+            }else encoded=dev_->drawIndexedChecked(cmd.cpu.indexCount,cmd.cpu.firstIndex,cmd.cpu.baseVertex,count,
+                    cmd.kind==macro::SelectedOpaqueKind::ModelCanonical);
+            if(!encoded||!dev_->gpuHealthy()){encoded=false;break;}
+            offset+=count;
+        }
+        dev_->popGpuDebugGroup();dev_->endPass();
+    }
+    currentPipe_={};lastItem_=nullptr;
+    auto resume=mainPass;
+    if(encoded){resume.clearColorEnabled=false;resume.clearDepthEnabled=false;}
+    // On any failure clear both actual native attachments, including any
+    // prefix that was written. Ordinary renderModels continues unchanged.
+    dev_->beginPass(resume);dev_->setViewport({0,0,w,h});restoreFrame();
+    if(!encoded||!dev_->gpuHealthy())return false;
+    // All checked draws succeeded; only now publish the actual inventory,
+    // detail counters, provenance and metadata. No extra geometry replay.
+    offset=0;
+    for(size_t group=0;group<batches.size();++group){
+        const uint32_t count=batches[group].count;
+        const bool cpuMdi=batches[group].cpuMdi,gpuStrata=batches[group].gpuStrata;
+        const bool gpuIcb=batches[group].gpuIcbGroup!=UINT32_MAX;
+        const auto& plan=prepared[group];const auto& mdiCommands=plan.mdiCommands;
+        for(uint32_t n=0;n<count;++n){
+            const auto& cmd=commands[offset+n];
+            const auto& item=modelItems_[cmd.sourceSlot];
+            recordMacroSelectedModel(cmd.sourceSlot,1,cmd);
+            noteMacroTileDemand(item,1,cmd.macroMode,gpuStrata||gpuIcb);
+            if(!sources[offset+n].historyEligible&&macroTemporalTracking_){
+                // If receiver resolve is unavailable, the global canonical
+                // path must not treat a current-only source as a stable cut.
+                macroTemporalStamp_.uncertain=true;
+                macroTemporalIdentityStamp_.uncertain=true;
+            }
+            if(gpuIcb)gpuEncodedCovered_[cmd.sourceSlot]=1;
+            recordModelSubmission(item,1,gpuIcb?ModelSubmissionKind::GpuIcb:
+                gpuStrata?ModelSubmissionKind::GpuIndirect:
+                cpuMdi?ModelSubmissionKind::IndexedIndirect:
+                count==1?ModelSubmissionKind::Direct:ModelSubmissionKind::DirectInstanced,cmd.pipeline);
+        }
+        const uint64_t triangles=plan.triangles;
+        modelStats_.triangles+=triangles;
+        if(gpuIcb){
+            ++gpuEncodedDrawCalls_;gpuEncodedCommands_+=count;
+        }else if(gpuStrata){
+            ++modelStats_.strataGpuCandidates;++modelStats_.strataGpuSubmitted;
+        }else if(cpuMdi){
+            ++modelStats_.multiDrawSubmissions;
+            modelStats_.indirectCommands+=mdiCommands.size();
+            modelStats_.mdiIndirectCommandBytes+=mdiCommands.size()*sizeof(mdiCommands[0]);
+            if(plan.existingIndirectBuffer)++modelStats_.mdiIndirectPrefixOverwrites;
+            for(const auto& c:mdiCommands)if(c.instanceCount>1){
+                ++modelStats_.instancedDraws;modelStats_.drawnInstances+=c.instanceCount;
+            }
+        }else if(count>1){++modelStats_.instancedDraws;modelStats_.drawnInstances+=count;}
+        ++drawCalls_;++profile_.draws[1];profile_.instances[1]+=count;
+        profile_.triangles[1]+=triangles;
+        offset+=count;
+    }
+    macroReceiverSources_=std::move(sources);
+    macroReceiverFrame_={t,macroReceiverSources_,true};
+    return true;
+}
+
 // Full native-centre metadata, using the existing tile shader with an
 // identity crop and the exact selected commands. This first producer is
 // deliberately restricted to rigid model-only opaque scenes; arbitrary
@@ -2368,27 +2935,10 @@ void Renderer3D::replayMacroTemporalReceivers(PostProcess& post,const gfx::PassD
         if(!macro::validSelectedOpaqueCommand(cmd)||cmd.kind==macro::SelectedOpaqueKind::Mesh||
            cmd.gpuSelected()||cmd.instancePalette||cmd.sourceSlot>=modelItems_.size()||
            seen[cmd.sourceSlot]||!canBindMacroTileModel(cmd))return;
-        const auto& it=modelItems_[cmd.sourceSlot];
-        if(!it.inView||!it.motionPersistentId||it.motionNodeIndex<0||it.outline.w!=0.f||
-           it.dissolve>0.f||it.mat->alpha!=AlphaMode::Opaque||
-           !macro::rigidTemporalTransform(it.world))return;
-        seen[cmd.sourceSlot]=true;
         macro::TemporalReceiverSource source;
-        source.key={it.motionPersistentId,uint64_t(reinterpret_cast<uintptr_t>(it.model)),
-            uint32_t(it.motionNodeIndex),it.meshIndex,it.primitiveIndex,it.firstIndex,it.indexCount};
-        source.owner=cmd.owner;source.mode=cmd.macroMode;source.world=it.world;
-        macro::TemporalMemberHash revision;
-        revision.add(it.model->geometryRevision);revision.add(it.model->materialRevision);
-        revision.add(cmd.vertex.id);revision.add(cmd.index.id);
-        revision.add(cmd.cpu.firstIndex);revision.add(cmd.cpu.indexCount);
-        revision.add(uint64_t(int64_t(cmd.cpu.baseVertex)));
-        revision.add(gpuMaterialStateHash(*it.model,*it.mat));
-        revision.add(it.flags);revision.add(it.flashColor);
-        for(float value:{it.tint.x,it.tint.y,it.tint.z,it.tint.w,it.team.x,it.team.y,it.team.z,
-                         it.flash,it.teamGlow,it.anim.x,it.anim.y,it.anim.z,it.anim.w})
-            revision.addFloat(value);
-        if(!revision.valid)return;
-        source.revision=revision.value;macroReceiverSources_.push_back(source);
+        if(!makeMacroTemporalReceiverSource(cmd,source))return;
+        seen[cmd.sourceSlot]=true;
+        macroReceiverSources_.push_back(source);
     }
     if(!macro::validCompactReceiverTable(macroReceiverSources_))return;
     uint64_t cost=0;
@@ -2461,6 +3011,13 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
         if(subsurfaceShaderActive(*item.mat)&&effectiveSubsurface(*item.mat).mode==SubsurfaceMode::Thin)
             ++macroThinDetailDraws_[tier];
     }
+    // An ordinary colour-only GPU-selected occluder can still change
+    // coverage of a MACRO receiver. Keep canonical fallback conservative
+    // whenever the view armed an opaque receiver/geometry inventory.
+    if(macroTemporalTracking_&&(gpuSelection||(item.model&&item.model->hasPortableImageAlias()))&&
+       macroSelectedCommands_.active()){
+        macroTemporalStamp_.uncertain=true;macroTemporalIdentityStamp_.uncertain=true;
+    }
     if(macroTemporalTracking_&&tier>0){
         item.macroTemporalDepthEncoded|=tier>=2;
         macro::TemporalMemberHash signature;
@@ -2489,7 +3046,7 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
         signature.add(item.lodInvert);
         // Unknown GPU-selected LOD/frontier, deformation, overrides and
         // dynamic material palettes cannot certify previous microgeometry.
-        const bool uncertain=gpuSelection||!model||!item.rigid||item.joints>=0||
+        const bool uncertain=gpuSelection||!model||model->hasPortableImageAlias()||!item.rigid||item.joints>=0||
             item.baked||item.morph>=0||item.vertexOverride.valid()||item.displacedVertexSource||
             item.paletteMaterials||item.mat->shaderGraph||item.lodThreshold<1.f||item.lodInvert;
         // A separate pose-free identity is usable ONLY with complete
@@ -2506,12 +3063,71 @@ void Renderer3D::noteMacroTileDemand(const ModelItem& item,int phase,uint8_t app
         item.prim->boundsMax,clipDepthZeroToOne(),tier,rate);
 }
 
+bool Renderer3D::macroBatchAnalyticEligible(const uint32_t* items,uint32_t count,int phase) const {
+    if(!items||!count||items[0]>=modelItems_.size())return false;
+    const auto& it=modelItems_[items[0]];
+    if(!it.mat)return false;
+    if(phase!=1||(!macro::analyticSurfaceEnabled(it.mat->macro)&&!macro::heightReliefMaterialEnabled(*it.mat)))return true;
+    for(uint32_t n=0;n<count;++n){
+        if(items[n]>=modelItems_.size())return false;
+        const auto& x=modelItems_[items[n]];
+        if(!x.rigid||!x.model||x.nodeIndex>=x.model->nodes.size()||
+           x.model->nodes[x.nodeIndex].mesh!=int(x.meshIndex)||
+           x.joints>=0||x.baked||x.morph>=0||x.vertexOverride.valid()||
+           x.paletteMaterials||x.lodThreshold<1||x.lodInvert||x.gi||
+           x.dissolve>0||(x.flags&kDrawActorReveal))return false;
+    }
+    return true;
+}
+
+uint8_t Renderer3D::macroBatchScreenDetail(const uint32_t* items,uint32_t count,int phase) const {
+    if(!macroAutoDetail_||phase!=1||!geometryMainView_||auxiliaryModelPass_||
+       !items||!count||items[0]>=modelItems_.size())return macro::screenDetailAll;
+    const auto& first=modelItems_[items[0]];
+    if(!first.mat||!macro::fusedMacroMaterialEnabled(*first.mat))return macro::screenDetailAll;
+    // Whole original batch selects the union of possible detail routes.
+    // Fixed-range GPU ICB uses the same world bounds as CPU draws.
+    // Unknown GPU-selected geometry retains the authored cap: never
+    // estimate a different STRATA frontier or read back indirect commands.
+    uint8_t mask=0;
+    for(uint32_t n=0;n<count&&mask!=macro::screenDetailAll;++n){
+        if(items[n]>=modelItems_.size())return macro::screenDetailAll;
+        const auto& x=modelItems_[items[n]];
+        if(!x.rigid||!x.prim||!x.model||!x.mat||x.gpuLodAvailable||
+           x.gpuIndexed.commands.valid()||x.vertexOverride.valid())
+            return macro::screenDetailAll;
+        float3 margin{};
+        if(x.displacedVertexSource){
+            if(x.mat->shaderGraph!=wind::windRigGraph())return macro::screenDetailAll;
+            // Keep the conservative wind bound in the shared screen policy.
+            // GPU-selected/unknown deformed sources still retain the cap.
+            const float extent=wind::windRigMaxOffsetMetres({x.anim.x,x.anim.y,x.anim.z,x.anim.w});
+            if(!std::isfinite(extent)||extent>10.f)return macro::screenDetailAll;
+            margin={extent,extent,extent};
+        }
+        const auto ppm=macro::projectedDetailPixelsPerMetre(viewProj_,x.world,
+            x.prim->boundsMin-margin,x.prim->boundsMax+margin,sceneW_,sceneH_);
+        const auto* height=resolveMaterialImageIndex(*x.model,macro::heightReliefImageIndex(*x.mat));
+        mask|=macro::projectedDetailMask(x.mat->macro,ppm,height?height->width:0,height?height->height:0);
+    }
+    return mask;
+}
+
 bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                                 int phase, bool submit, bool gpuInstances,
                                 bool instancePalette,uint8_t* appliedMacro,
-                                const macro::TileModelUniforms* tileUniforms,uint8_t tilePass,int forcedMacroMode) {
+                                const macro::TileModelUniforms* tileUniforms,uint8_t tilePass,int forcedMacroMode,
+                                uint8_t* appliedScreenDetail) {
     if(appliedMacro)*appliedMacro=0;
-    if(tilePass&&(!tileUniforms||submit||count!=1||phase!=1||gpuInstances||instancePalette))return false;
+    if(appliedScreenDetail)*appliedScreenDetail=macro::screenDetailAll;
+    const bool nativeReceiver=tilePass==uint8_t(macro::TileModelPass::NativeReceiver);
+    if(tilePass&&(!tileUniforms||submit||!count||(!nativeReceiver&&count!=1)||
+       (nativeReceiver&&(count>macro::maxTemporalReceiverSources||
+        (count>1&&count>instanceLimit_)))||phase!=1||
+       (gpuInstances&&!nativeReceiver)||instancePalette))return false;
+    if(nativeReceiver)
+        for(uint32_t n=0;n<count;++n)
+            if(items[n]>=modelItems_.size()||items[n]>=macro::maxTemporalReceiverSources)return false;
     const bool tracePreparation = !submit && std::getenv("AIVERSE_ICB_PROFILE") != nullptr;
     const auto prepStart = tracePreparation ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const ModelItem& it = modelItems_[items[0]];
@@ -2544,53 +3160,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         }
     }
     const bool instanced = count > 1;
-    // A cross-model MDI/instance batch may share material state but have
-    // different geometry/LOD/flags. Admit depth changes only when every
-    // member satisfies the same conservative rigid base-surface contract.
-    bool analyticBatch=true;
-    if(phase==1&&(macro::analyticSurfaceEnabled(it.mat->macro)||macro::heightReliefMaterialEnabled(*it.mat))){
-        for(uint32_t n=0;n<count;++n){
-            const auto& x=modelItems_[items[n]];
-            if(!x.rigid||!x.model||x.nodeIndex>=x.model->nodes.size()||
-               x.model->nodes[x.nodeIndex].mesh!=int(x.meshIndex)||
-               x.joints>=0||x.baked||x.morph>=0||x.vertexOverride.valid()||
-               x.paletteMaterials||x.lodThreshold<1||x.lodInvert||x.gi||
-               x.dissolve>0||(x.flags&kDrawActorReveal)){
-                analyticBatch=false;break;
-            }
-        }
-    }
-    uint8_t screenDetail=macro::screenDetailAll;
-    if(macroAutoDetail_&&!tilePass&&phase==1&&geometryMainView_&&!auxiliaryModelPass_&&
-       !gpuInstances&&macro::fusedMacroMaterialEnabled(*it.mat)){
-        // A whole batch shares a material permutation. Keep the union of
-        // possible routes for all members; a distant first instance cannot
-        // downgrade a near one. Unknown GPU LOD/deformation retains the cap.
-        screenDetail=0;
-        for(uint32_t n=0;n<count&&screenDetail!=macro::screenDetailAll;++n){
-            const auto& x=modelItems_[items[n]];
-            if(!x.rigid||!x.prim||!x.model||!x.mat||x.gpuLodAvailable||
-               x.gpuIndexed.commands.valid()||x.vertexOverride.valid()){
-                screenDetail=macro::screenDetailAll;break;
-            }
-            float3 margin{};
-            if(x.displacedVertexSource&&x.mat->shaderGraph){
-                if(x.mat->shaderGraph!=wind::windRigGraph()){
-                    screenDetail=macro::screenDetailAll;break;
-                }
-                // WindRig's authored displacement has a conservative
-                // object-space bound. Unknown graphs still retain the cap.
-                const float extent=wind::windRigMaxOffsetMetres({x.anim.x,x.anim.y,x.anim.z,x.anim.w});
-                if(!std::isfinite(extent)||extent>10.f){screenDetail=macro::screenDetailAll;break;}
-                margin={extent,extent,extent};
-            }
-            const auto ppm=macro::projectedDetailPixelsPerMetre(viewProj_,x.world,
-                x.prim->boundsMin-margin,x.prim->boundsMax+margin,sceneW_,sceneH_);
-            const auto* height=resolveMaterialImageIndex(*x.model,macro::heightReliefImageIndex(*x.mat));
-            screenDetail|=macro::projectedDetailMask(x.mat->macro,ppm,
-                height?height->width:0,height?height->height:0);
-        }
-    }
+    // Scratch/native bind consumes the preflight-selected physical mode;
+    // ordinary draws use the same whole-batch screen policy as native preflight.
+    const bool analyticBatch=macroBatchAnalyticEligible(items,count,phase);
+    const uint8_t screenDetail=tilePass?macro::screenDetailAll:macroBatchScreenDetail(items,count,phase);
+    if(appliedScreenDetail)*appliedScreenDetail=screenDetail;
     uint8_t macroApplied=0;
     gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch,tilePass,forcedMacroMode,screenDetail);
     // Resolve every depth input before changing the bound pipeline. A
@@ -2637,7 +3211,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // Even if the model pipeline is already bound, another pass may have
     // changed the texture/uniform state. Always refresh this opt-in borrow.
     const Material& mt = *it.mat;
-    if(tilePass)dev_->setUniforms(7,tileUniforms,sizeof(*tileUniforms));
+    if(tilePass&&!nativeReceiver)dev_->setUniforms(7,tileUniforms,sizeof(*tileUniforms));
     if(macroApplied>=2){
         if(macroApplied>=3)dev_->setTexture(macro::heightReliefTextureSlot,macroHeightTexture);
         dev_->setUniforms(6,&macroDepthParams,sizeof(macroDepthParams));
@@ -2711,6 +3285,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                     materialSlot = uint32_t(found - instanceMaterialSlots.begin());
                 }
             }
+            // Native MRT reserves lod.z for the exact compact frame-local
+            // source owner. Palette permutations are rejected above; all
+            // normal and scratch replay instance blocks remain unchanged.
+            if(nativeReceiver)materialSlot=macro::selectedOpaqueOwner(false,items[i]);
             packModelInstance(part, phase, callColour,
                               instData_.data() + size_t(i) * 36, materialSlot);
         }
@@ -2923,6 +3501,23 @@ static size_t indirectCommandThreshold() {
 // A single command buffer submission for multiple rigid primitives that share
 // ALL shader data, vertex/index buffers, transform and pipeline. The ordinary
 // pipeline remains the automatic fallback on platforms lacking indirect draws.
+// Shared ordered run packer for ordinary cache misses and native receiver
+// MDI. No visibility decision, no rebasing, and no expanded instance draws.
+uint64_t Renderer3D::packModelIndirectCommands(const uint32_t* items,uint32_t count,
+        std::vector<gfx::DrawIndexedIndirectCommand>& out) const {
+    uint64_t triangles=0;
+    out.clear();if(out.capacity()<count)out.reserve(count);
+    for(uint32_t n=0;n<count;){
+        const auto& part=modelItems_[items[n]];
+        uint32_t end=n+1;
+        while(end<count&&modelItems_[items[end]].prim==part.prim)++end;
+        out.push_back({part.indexCount,end-n,part.firstIndex+part.model->gpuFirstIndex,
+            int32_t(part.model->gpuBaseVertex),n});
+        triangles+=uint64_t(part.indexCount/3u)*(end-n);n=end;
+    }
+    return triangles;
+}
+
 bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, int phase,
                                         bool instancePalette) {
     if (count < 2 || !dev_->supportsMultiDrawIndirect()) return false;
@@ -3040,20 +3635,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
     }
     if (!cacheHit) {
         auto& scratch = indirectCommandScratch_;
-        scratch.clear();
-        if (scratch.capacity() < count) scratch.reserve(count);
-        // Consecutive instances of one primitive form ONE indirect command.
-        // firstInstance selects per-object transform data.
-        for (uint32_t n = 0; n < count;) {
-            const auto& part = modelItems_[items[n]];
-            uint32_t end = n + 1;
-            while (end < count && modelItems_[items[end]].prim == part.prim) ++end;
-            scratch.push_back({part.indexCount, end - n,
-                               part.firstIndex + part.model->gpuFirstIndex,
-                               int32_t(part.model->gpuBaseVertex), n});
-            triangles += uint64_t(part.indexCount / 3) * (end - n);
-            n = end;
-        }
+        triangles=packModelIndirectCommands(items,count,scratch);
         if (cacheEntry) {
             cacheEntry->signature.clear();
             cacheEntry->signature.reserve(count);
@@ -3303,7 +3885,7 @@ void Renderer3D::prepareGpuModelDraws() {
         // primitives with no GPU deformation, GI, fades or material batching.
         // Shadows/transparent/outline passes remain on the CPU renderer.
         if (!it.inView || !it.rigid || !it.prim || !it.model || !it.mat ||
-            macro::fusedMacroMaterialEnabled(*it.mat) ||
+            (macro::fusedMacroMaterialEnabled(*it.mat)&&!macroGpuIcbMaterialEligible(it)) ||
             (!includeRigidDynamic && !(it.flags & kDrawStatic)) ||
             (it.flags & (kDrawTransparent | kDrawFadeDepth | kDrawActorReveal)) ||
             it.tint.w < .99f || it.mat->transparent ||
@@ -3347,6 +3929,7 @@ void Renderer3D::prepareGpuModelDraws() {
     for (uint32_t index : eligibleIndices) {
         const auto& item=modelItems_[index];
         if (resolveModelVirtualTexture(*item.model,*item.mat,vtBindings[index])) {
+            if(macro::fusedMacroMaterialEnabled(*item.mat))continue;
             // The Metal ICB material ABI carries only the legacy 16-byte VT
             // parameters. Indexed sampling needs the 48-byte U6 contract and
             // has no ICB shader permutation. Exclude it before preflight/cache
@@ -3386,7 +3969,8 @@ void Renderer3D::prepareGpuModelDraws() {
     }();
     const auto mayMixPbr = [&](uint32_t index) {
         const auto& material=*modelItems_[index].mat;
-        if (!mixedPbrGroups || (vtEnabled[index] && !pbrVtAvailable))
+        if (!mixedPbrGroups || (vtEnabled[index] && !pbrVtAvailable)||
+            macro::fusedMacroMaterialEnabled(material))
             return false;
         if (material.shaderGraph)
             return graphIcbEnabled && gpuIcbFragmentGraphEligible(material) &&
@@ -3410,6 +3994,10 @@ void Renderer3D::prepareGpuModelDraws() {
     const auto materialCompatible=[&](uint32_t left,uint32_t right) {
         const auto& a=modelItems_[left];
         const auto& b=modelItems_[right];
+        const bool macroA=macro::fusedMacroMaterialEnabled(*a.mat),macroB=macro::fusedMacroMaterialEnabled(*b.mat);
+        if(macroA||macroB)
+            return macroA&&macroB&&a.model==b.model&&
+                equivalentGpuMaterial(*a.model,*a.mat,*b.model,*b.mat);
         if (vtEnabled[left] == vtEnabled[right] &&
             mayMixPbr(left) && mayMixPbr(right))
             return pipelineMaterialCompatible(*a.mat,*b.mat);
@@ -3713,9 +4301,22 @@ void Renderer3D::prepareGpuModelDraws() {
             // necessary when binding the GPU_INSTANCE_BUFFER permutation.
             gpuIcbInstancesScratch_.resize((end - first) * 36u);
             std::fill(gpuIcbInstancesScratch_.begin(), gpuIcbInstancesScratch_.end(), 0.0f);
+            // Preparation precedes PRISMA scene admission. Populate the
+            // otherwise-unused lod.z lane only for bounded opt-in views;
+            // ordinary non-palette GPU shaders never consume this lane.
+            const char* receiverFlag=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
+            const char* mrtFlag=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+            const bool receiverOwners=receiverFlag&&std::strcmp(receiverFlag,"1")==0&&
+                mrtFlag&&std::strcmp(mrtFlag,"1")==0&&
+                macro::temporalReceiverBudget(sceneW_,sceneH_,modelItems_.size());
             for (size_t j = first; j < end; ++j)
                 packModelInstance(modelItems_[indices[j]], 1, {1, 1, 1, 1},
-                                  gpuIcbInstancesScratch_.data() + (j - first) * 36u);
+                                  gpuIcbInstancesScratch_.data() + (j - first) * 36u,
+                                  receiverOwners?macro::selectedOpaqueOwner(false,indices[j]):0u);
+            static_assert(macro::maxTemporalReceiverSources==gfx::maxCompactIcbReceiverOwners);
+            const uint32_t receiverOwnerMask=receiverOwners?
+                gfx::compactIcbReceiverOwnerMask(gpuIcbInstancesScratch_.data(),
+                    gpuIcbInstancesScratch_.size()*sizeof(float),uint32_t(end-first)):0;
             // With two independent opt-ins a GPU group may contain
             // different VT archive bindings, but never different
             // source PBR materials or shader permutations. Exact per-item
@@ -3830,12 +4431,20 @@ void Renderer3D::prepareGpuModelDraws() {
                 GpuEncodedBatch group;
                 group.items.assign(indices.begin() + first, indices.begin() + end);
                 group.token = token;
+                group.macroReceiverOwnerMask=receiverOwnerMask;
                 group.perCommandVt = materialMode;
                 group.perCommandPbr = pbrMode;
                 group.shaderGraph = pbrMode &&
                     modelItems_[indices[first]].mat->shaderGraph != nullptr;
-                if (pbrMode)
-                    group.pbrPipelineSnapshot=*modelItems_[indices[first]].mat;
+                const auto& macroLeader=modelItems_[indices[first]];
+                group.fusedMacro=macro::fusedMacroMaterialEnabled(*macroLeader.mat);
+                if(pbrMode||group.fusedMacro)group.pbrPipelineSnapshot=*macroLeader.mat;
+                if(group.fusedMacro){
+                    group.macroNormalTexture=resolvedMaterialTexture(*macroLeader.model,*macroLeader.mat,&Material::normalTex);
+                    group.macroHeightTexture=macro::residentHeightReliefTexture(*dev_,*macroLeader.model,*macroLeader.mat);
+                    group.macroGeometryRevision=macroLeader.model->geometryRevision;
+                    group.macroMaterialRevision=macroLeader.model->materialRevision;
+                }
                 if (materialMode) {
                     const auto& reference=vtBindings[indices[first]];
                     for (size_t j=first+1;j<end;++j)
@@ -4515,6 +5124,15 @@ void Renderer3D::renderModels(int phase) {
                materialGroup[xIndex] == materialGroup[yIndex] && x.baked == y.baked && bx == by && x.gi == y.gi && x.lmPage == y.lmPage &&
                (x.flags & (kDrawFadeDepth | kDrawTransparent | kDrawActorReveal)) == (y.flags & (kDrawFadeDepth | kDrawTransparent | kDrawActorReveal));
     };
+    // Share exact ordinary CPU instance grouping, including the original
+    // sorted order and hardware instance limit, with the native MRT path.
+    auto directBatchEnd=[&](size_t i){
+        size_t j=i+1;
+        if(batchable(modelItems_[order_[i]]))
+            while(j<order_.size()&&j-i<size_t(instanceLimit_)&&batchable(modelItems_[order_[j]])&&
+                  sameBatch(order_[i],order_[j]))++j;
+        return j;
+    };
     // Invariant across all model batches in this pass. Avoid environment
     // queries and backend capability dispatch for every small group.
     const char* renderSafe = std::getenv("AIVERSE_RENDER_SAFE");
@@ -4560,6 +5178,126 @@ void Renderer3D::renderModels(int phase) {
         !(indirectToggle && std::strcmp(indirectToggle, "off") == 0) &&
         dev_->supportsMultiDrawIndirect() && phase <= 1;
     const size_t minIndirectCommands = dev_->info().backend == gfx::Backend::Metal ? indirectCommandThreshold() : 4u;
+    // One compatibility predicate for ordinary and certified receiver
+    // scans. The optional native transaction does not mutate sort order
+    // or teach adaptive policies with speculative groups.
+    const auto mdiFirstEligible=[&](uint32_t firstIndex){
+        const auto& first=modelItems_[firstIndex];
+        return !first.vertexOverride.valid() && !first.model->geometry &&
+                first.gi == 0 && !first.materialRole && !first.shadowRole &&
+                !first.baked && first.joints < 0 && first.morph < 0 &&
+                !first.paletteMaterials && first.tint.w >= .99f&&
+            (phase==0||(first.mat->alpha==AlphaMode::Opaque&&!transparentItem(first.flags)));
+    };
+    const auto mdiCompatible=[&](uint32_t firstIndex,uint32_t candidateIndex,bool pooledStatic){
+        const auto& first=modelItems_[firstIndex];const auto& y=modelItems_[candidateIndex];
+        return (!pooledStatic ||
+            (staticCrossPreflight_.modeOf(candidateIndex) == 1u &&
+             eligibleStaticPage(y) &&
+             (first.model == y.model ||
+              staticCrossModelPageCompatible(*first.model, *y.model)))) &&
+            first.model->vb == y.model->vb &&
+            first.model->ib == y.model->ib &&
+            !first.model->geometry && !y.model->geometry &&
+            first.gi == 0 && y.gi == 0 &&
+            !first.materialRole && !y.materialRole &&
+            !first.shadowRole && !y.shadowRole &&
+            !first.baked && !y.baked &&
+            !first.vertexOverride.valid() && !y.vertexOverride.valid() &&
+            first.joints < 0 && y.joints < 0 &&
+            first.morph < 0 && y.morph < 0 &&
+            !first.paletteMaterials && !y.paletteMaterials &&
+            (first.lodThreshold < 1 || first.lodInvert) ==
+               (y.lodThreshold < 1 || y.lodInvert) &&
+            first.flags == y.flags &&
+            first.tint.w >= .99f && y.tint.w >= .99f &&
+            (paletteSort ? paletteGroup[firstIndex] == paletteGroup[candidateIndex]
+                         : materialGroup[firstIndex] == materialGroup[candidateIndex]);
+    };
+    const size_t mdiGroupLimit=diagnosticCpuMdiGroupCap_?
+        std::min(size_t(instanceLimit_),size_t(diagnosticCpuMdiGroupCap_)):size_t(instanceLimit_);
+    if(phase==1&&macroReceiverMrtPass_&&geometryMainView_&&!auxiliaryModelPass_){
+        std::vector<MacroReceiverBatch> batches;
+        std::vector<uint32_t> nativeOrder;
+        std::array<bool,macro::maxTemporalReceiverSources> icbCovered{};
+        bool hasMdi=false,hasStrata=false,hasIcb=false,valid=true;
+        const bool stableMdi=allowIndirect&&!autoBatchCpu&&!cpuMdiAdaptiveEnabled_&&!groupAdaptive&&
+            !paletteSort&&!staticCrossModelSort&&!modelVirtualTextureResolver_;
+        if(macro::temporalReceiverBudget(sceneW_,sceneH_,order_.size())&&
+           order_.size()==modelItems_.size()&&(!modelMultiDrawEnabled_||stableMdi)){
+            if(gpuModelCommandsReady_){
+                // The ordinary pass executes prepared groups BEFORE its
+                // sorted CPU loop. Keep exactly that prefix/order; never
+                // compact, repartition or replace an encoded GPU group.
+                valid=!gpuEncodedBatches_.empty()&&gpuEncodedCovered_.size()==modelItems_.size()&&
+                    std::none_of(gpuEncodedCovered_.begin(),gpuEncodedCovered_.end(),[](uint8_t v){return v!=0;});
+                for(uint32_t ordinal=0;valid&&ordinal<gpuEncodedBatches_.size();++ordinal){
+                    const auto& group=gpuEncodedBatches_[ordinal];
+                    if(!canSubmitHomogeneousGpuIcbGroup(ordinal,group.items,true)){valid=false;break;}
+                    for(uint32_t slot:group.items){
+                        if(icbCovered[slot]){valid=false;break;}
+                        icbCovered[slot]=true;
+                    }
+                    if(!valid)break;
+                    nativeOrder.insert(nativeOrder.end(),group.items.begin(),group.items.end());
+                    batches.push_back({uint32_t(group.items.size()),false,false,ordinal});
+                    hasIcb=true;
+                }
+            }else if(!gpuEncodedCovered_.empty())valid=false;
+            const auto append=[&](size_t begin,size_t end,MacroReceiverBatch batch){
+                for(size_t k=begin;k<end;++k){
+                    const uint32_t slot=order_[k];
+                    // Do not change ordinary candidate boundaries to get
+                    // around an already-covered or GPU-single item.
+                    if(icbCovered[slot]||(gpuModelCommandsReady_&&slot<gpuModelSlots_.size()&&
+                        gpuModelSlots_[slot]!=UINT32_MAX))return false;
+                }
+                nativeOrder.insert(nativeOrder.end(),order_.begin()+begin,order_.begin()+end);
+                batches.push_back(batch);return true;
+            };
+            for(size_t i=0;valid&&i<order_.size();){
+                const uint32_t firstIndex=order_[i];
+                if(icbCovered[firstIndex]){++i;continue;}
+                const auto& item=modelItems_[firstIndex];
+                if(item.gpuIndexed.valid()){
+                    if(!canSubmitStrataGpuPacket(item,item.gpuIndexed,1)||
+                       !append(i,i+1,{1,false,true})){valid=false;break;}
+                    hasStrata=true;++i;continue;
+                }
+                if(stableMdi&&order_.size()-i>=minIndirectCommands&&mdiFirstEligible(firstIndex)){
+                    size_t end=i+1;
+                    while(end<order_.size()&&end-i<mdiGroupLimit&&
+                          mdiCompatible(firstIndex,order_[end],false))++end;
+                    size_t runs=1;
+                    for(size_t k=i+1;k<end&&runs<minIndirectCommands;++k)
+                        if(modelItems_[order_[k-1]].prim!=modelItems_[order_[k]].prim)++runs;
+                    if(end-i>=2&&runs>=minIndirectCommands){
+                        if(!append(i,end,{uint32_t(end-i),true})){valid=false;break;}
+                        hasMdi=true;i=end;continue;
+                    }
+                }
+                const size_t j=directBatchEnd(i);
+                if(!append(i,j,{uint32_t(j-i),false})){valid=false;break;}
+                i=j;
+            }
+        }else valid=false;
+        if(valid&&!batches.empty()&&nativeOrder.size()==order_.size()&&
+           (!modelMultiDrawEnabled_||hasMdi||hasStrata||hasIcb)){
+            // Never carry an encoder-local debug group across the optional
+            // transaction's endPass/beginRenderTargets boundary.
+            if(gpuGroup.device){gpuGroup.device->popGpuDebugGroup();gpuGroup.device=nullptr;}
+            if(renderMacroReceiverMrt(*macroReceiverMrtPass_,sceneW_,sceneH_,nativeOrder,batches)){
+                if(cpuStages){
+                    cpuStages->totalMs+=std::chrono::duration<double,std::milli>(
+                        std::chrono::steady_clock::now()-passBegin).count();
+                    recordCpuMdiStageSample(size_t(phase),cpuBefore);
+                }
+                if(sampleModelGpu)(void)dev_->sampleModelGpuCounter(phase,false);
+                return;
+            }
+            if(sampleModelGpu){dev_->pushGpuDebugGroup("AIVERSE Opaque Models");gpuGroup.device=dev_;}
+        }
+    }
     // Opt-in short diagnostic. Trace MDI training probes, not every object.
     // A missing candidate scan means one of the gates below rejected the
     // whole pass; no amount of command-packing optimization can fix that.
@@ -4604,8 +5342,12 @@ void Renderer3D::renderModels(int phase) {
     }
     if (phase == 1 && geometryMainView_ && !auxiliaryModelPass_ &&
         !drawCallDebug_ && gpuModelCommandsReady_ && !surfaceGBufferPass_) {
-        for (auto& group : gpuEncodedBatches_) {
+        for (uint32_t ordinal=0;ordinal<gpuEncodedBatches_.size();++ordinal) {
+            auto& group=gpuEncodedBatches_[ordinal];
             if (group.items.size() < 2) continue;
+            if(group.fusedMacro&&!canSubmitHomogeneousGpuIcbGroup(ordinal,group.items,false)){
+                ++gpuIcbRejected_;continue;
+            }
             // A region/atlas revision may have swapped after compute
             // prepared this ICB. Never bind a new texture table to old
             // encoded command uniforms: fall back to per-item CPU draws.
@@ -4617,7 +5359,7 @@ void Renderer3D::renderModels(int phase) {
                 const uint32_t index=group.items[itemOrdinal];
                 if (index >= modelItems_.size()) { stable=false; break; }
                 const auto& item = modelItems_[index];
-                if(macro::fusedMacroMaterialEnabled(*item.mat)){stable=false;break;}
+                if(macro::fusedMacroMaterialEnabled(*item.mat)!=group.fusedMacro){stable=false;break;}
                 ModelVirtualTextureBinding current;
                 const bool usesVt=resolveModelVirtualTexture(
                     *item.model,*item.mat,current);
@@ -4672,11 +5414,15 @@ void Renderer3D::renderModels(int phase) {
             lastItem_ = nullptr;
             dev_->setGpuIcbUniformBinding(true);
             gpuIcbPerCommandMaterialSubmit_ = group.perCommandVt;
+            uint8_t appliedMacro=0,screenDetail=macro::screenDetailAll;
             const bool submitted = drawModelBatch(
                 group.items.data(), uint32_t(group.items.size()), phase,
-                false, true);
+                false,true,false,&appliedMacro,nullptr,0,-1,&screenDetail);
             gpuIcbPerCommandMaterialSubmit_ = false;
-            const bool executed = submitted &&
+            // Base is a valid fused ICB permutation ONLY for deliberate
+            // screen-scale retreat, not after a detail shader failure.
+            const bool executed = submitted&&macro::gpuIcbScreenModeAllowed(
+                group.fusedMacro,macroAutoDetail_,screenDetail,appliedMacro)&&
                 dev_->executeGpuEncodedIndexedIcb(group.token);
             dev_->setGpuIcbUniformBinding(false);
             if (!executed) {
@@ -4692,6 +5438,7 @@ void Renderer3D::renderModels(int phase) {
                     cmd.vertex=item.vertexOverride.valid()?item.vertexOverride:item.model->vb;cmd.index=item.model->ib;
                     cmd.icbToken=group.token;cmd.instanceOrdinal=uint32_t(member);
                     cmd.sourceSlot=idx;cmd.owner=macro::selectedOpaqueOwner(false,idx);
+                    cmd.macroMode=appliedMacro;
                     // The ICB itself cannot inherit a different tile PSO/U7.
                     // Ordinary homogeneous members may reuse their exact
                     // original GPU-selected command through a single draw.
@@ -4700,7 +5447,8 @@ void Renderer3D::renderModels(int phase) {
                     if(!group.perCommandVt&&!group.perCommandPbr&&!group.usesVirtualTexture&&
                        !group.shaderGraph&&!group.alphaCoverage.valid()&&
                        !item.mat->shaderGraph&&item.mat->alpha==AlphaMode::Opaque&&
-                       !item.displacedVertexSource&&!macro::fusedMacroMaterialEnabled(*item.mat)&&
+                       !item.displacedVertexSource&&
+                       (!group.fusedMacro||macroGpuIcbMaterialEligible(item))&&
                        equivalentGpuMaterial(*parent.model,*parent.mat,*item.model,*item.mat)&&
                        idx<gpuModelSlots_.size()&&gpuModelFrame_==dev_->frameSerial()){
                         const uint32_t source=gpuModelSlots_[idx];
@@ -4712,11 +5460,14 @@ void Renderer3D::renderModels(int phase) {
                                 macro::attachIcbSourceReplay(*dev_,cmd,
                                     gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_),
                                     source,std::span<const gfx::DrawIndexedIndirectCommand>(
-                                        alternatives.data(),record.lodEnabled?2u:1u),sizeof(ModelVertex));
+                                        alternatives.data(),record.lodEnabled?2u:1u),sizeof(ModelVertex),group.fusedMacro);
                         }
                     }
                     recordMacroSelectedModel(idx,phase,cmd);
                 }
+                // An ICB-selected occluder must also conservatively
+                // invalidate the global canonical fallback stamp.
+                noteMacroTileDemand(modelItems_[idx],phase,appliedMacro,true);
                 recordModelSubmission(modelItems_[idx],phase,
                                       ModelSubmissionKind::GpuIcb,
                                       currentPipe_);
@@ -4762,76 +5513,7 @@ void Renderer3D::renderModels(int phase) {
                 : strataItem.gpuIndexed);
         if(packet.valid()){
             ++modelStats_.strataGpuCandidates;
-            const bool correctMain=phase==1 && geometryMainView_ &&
-                !auxiliaryModelPass_ &&
-                packet.matchesView(GpuIndexedPass::MainOpaque,
-                                   viewProj_,sceneW_,sceneH_) &&
-                (quality_==ShadowQuality::Off ||
-                 strataItem.gpuShadowIndexed.valid());
-            const bool correctSun=phase==0 &&
-                !auxiliaryModelPass_ && quality_!=ShadowQuality::Off &&
-                packet.matchesView(GpuIndexedPass::SunShadow,
-                                   lightViewProj_,shadowSize_,shadowSize_) &&
-                strataItem.castShadow &&
-                !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
-            const bool correctSpot=phase==0 &&
-                auxiliaryModelPass_ &&
-                packet.matchesView(GpuIndexedPass::SpotShadow,
-                    lightViewProj_,geometryShadowSize_,geometryShadowSize_) &&
-                strataItem.castShadow &&
-                !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
-            const bool correctReflection=phase==1 &&
-                auxiliaryModelPass_ && !geometryMainView_ &&
-                packet.matchesView(GpuIndexedPass::PlanarReflection,
-                    viewProj_,sceneW_,sceneH_);
-            const bool eligible=(correctMain || correctSun ||
-                                 correctSpot || correctReflection) &&
-                !drawCallDebug_ &&
-                dev_->info().backend==gfx::Backend::Vulkan &&
-                dev_->supportsMultiDrawIndirect() && dev_->gpuHealthy() &&
-                dev_->frameSerial()==packet.frameSerial &&
-                !gpuModelCommandsReady_ &&
-                packet.sourceIndexCount>0 &&
-                strataItem.model && strataItem.prim && strataItem.mat &&
-                strataItem.model->vb==packet.vertex &&
-                strataItem.model->ib==packet.index &&
-                strataItem.model->geometryRevision==packet.geometryRevision &&
-                strataItem.model->materialRevision==packet.materialRevision &&
-                packet.sourceBaseVertex>=0 &&
-                strataItem.model->gpuBaseVertex==uint32_t(packet.sourceBaseVertex) &&
-                strataItem.firstIndex==packet.sourceFirstIndex &&
-                strataItem.indexCount==packet.sourceIndexCount &&
-                strataItem.model->geometryPoolPage &&
-                !strataItem.model->geometry &&
-                strataItem.model->meshes.size()==1 &&
-                !strataItem.model->materials.empty() &&
-                strataItem.model->nodes.size()==1 &&
-                packet.sourceMesh==0 &&
-                packet.sourcePrimitive<
-                    strataItem.model->meshes[0].primitives.size() &&
-                strataItem.model->meshes[0].primitives.size()<=16 &&
-                strataItem.prim==&strataItem.model->meshes[0].primitives[
-                    packet.sourcePrimitive] &&
-                packet.expectedMaterial<
-                    strataItem.model->materials.size() &&
-                strataItem.mat==&strataItem.model->materials[
-                    packet.expectedMaterial] &&
-                strataItem.rigid && strataItem.joints<0 &&
-                strataItem.morph<0 && !strataItem.baked &&
-                !strataItem.mat->shaderGraph &&
-                strataItem.mat->alpha==AlphaMode::Opaque &&
-                !strataItem.mat->transparent &&
-                strataItem.gi==0 && !strataItem.materialRole &&
-                strataItem.shadowRole!=2 && !strataItem.paletteMaterials &&
-                strataItem.lodThreshold>=1.f && !strataItem.lodInvert &&
-                strataItem.tint.w>=.99f &&
-                strataItem.dissolve<=0.f &&
-                (strataItem.flags&kDrawStatic)!=0 &&
-                !transparentItem(strataItem.flags) &&
-                strataItem.outline.w==0.f &&
-                std::memcmp(strataItem.world.m,
-                            packet.selectedWorld.m,
-                            sizeof(packet.selectedWorld.m))==0;
+            const bool eligible=canSubmitStrataGpuPacket(strataItem,packet,phase);
             uint8_t strataMacro=0;
             if(eligible && drawModelBatch(&order_[i],1,phase,false,false,false,&strataMacro)){
                 if(dev_->drawIndexedIndirect(packet.commands,0,
@@ -4849,11 +5531,12 @@ void Renderer3D::renderModels(int phase) {
                         recordMacroSelectedModel(order_[i],phase,cmd);
                     }
                     noteMacroTileDemand(strataItem,phase,strataMacro,true);
+                    recordModelSubmission(strataItem,phase,ModelSubmissionKind::GpuIndirect,currentPipe_);
                     lastItem_=&strataItem;
                     ++modelStats_.strataGpuSubmitted;
-                    if(correctSun)++modelStats_.strataGpuSunShadowSubmitted;
-                    if(correctSpot)++modelStats_.strataGpuSpotShadowSubmitted;
-                    if(correctReflection)++modelStats_.strataGpuReflectionSubmitted;
+                    if(packet.pass==GpuIndexedPass::SunShadow)++modelStats_.strataGpuSunShadowSubmitted;
+                    if(packet.pass==GpuIndexedPass::SpotShadow)++modelStats_.strataGpuSpotShadowSubmitted;
+                    if(packet.pass==GpuIndexedPass::PlanarReflection)++modelStats_.strataGpuReflectionSubmitted;
                     ++drawCalls_;
                     ++profile_.draws[size_t(phase)];
                     ++profile_.instances[size_t(phase)];
@@ -4936,54 +5619,14 @@ void Renderer3D::renderModels(int phase) {
             ++mdiCandidates;
             const uint32_t firstIndex = order_[i];
             const auto& first = modelItems_[firstIndex];
-            const bool firstEligible = !first.vertexOverride.valid() && !first.model->geometry &&
-                first.gi == 0 && !first.materialRole && !first.shadowRole &&
-                !first.baked && first.joints < 0 && first.morph < 0 &&
-                !first.paletteMaterials && first.tint.w >= .99f;
-            const bool pooledStatic = staticCrossModelSort &&
-                staticCrossPreflight_.modeOf(firstIndex) == 1u;
-            auto compatible = [&](uint32_t candidateIndex) {
-                const auto& y = modelItems_[candidateIndex];
-                // Each indirect command selects its own world/tint/team/etc
-                // through firstInstance into the shared instance uniform array.
-                // Pipeline, geometry buffers, textures and material uniforms
-                // must remain compatible across the entire command group.
-                return (!pooledStatic ||
-                    (staticCrossPreflight_.modeOf(candidateIndex) == 1u &&
-                     eligibleStaticPage(y) &&
-                     (first.model == y.model ||
-                      staticCrossModelPageCompatible(*first.model, *y.model)))) &&
-                    first.model->vb == y.model->vb &&
-                    first.model->ib == y.model->ib &&
-                    !first.model->geometry && !y.model->geometry &&
-                    first.gi == 0 && y.gi == 0 &&
-                    !first.materialRole && !y.materialRole &&
-                    !first.shadowRole && !y.shadowRole &&
-                    !first.baked && !y.baked &&
-                    !first.vertexOverride.valid() && !y.vertexOverride.valid() &&
-                    first.joints < 0 && y.joints < 0 &&
-                    first.morph < 0 && y.morph < 0 &&
-                    !first.paletteMaterials && !y.paletteMaterials &&
-                    (first.lodThreshold < 1 || first.lodInvert) ==
-                       (y.lodThreshold < 1 || y.lodInvert) &&
-                    first.flags == y.flags &&
-                    first.tint.w >= .99f && y.tint.w >= .99f &&
-                    (paletteSort ? paletteGroup[firstIndex] == paletteGroup[candidateIndex]
-                                 : materialGroup[firstIndex] == materialGroup[candidateIndex]);
-            };
+            const bool firstEligible=mdiFirstEligible(firstIndex);
+            const bool pooledStatic=staticCrossModelSort&&staticCrossPreflight_.modeOf(firstIndex)==1u;
             // Do not reorder translucent parts or geometry-cluster selections.
-            if (firstEligible &&
-                (phase == 0 || (first.mat->alpha == AlphaMode::Opaque &&
-                                !transparentItem(first.flags)))) {
+            if (firstEligible) {
                 size_t end = i + 1;
-                // Test-only cap changes CPU MDI submission count without
-                // recompiling shaders or changing uniform instance capacity.
-                const size_t groupLimit = diagnosticCpuMdiGroupCap_
-                    ? std::min(size_t(instanceLimit_), size_t(diagnosticCpuMdiGroupCap_))
-                    : size_t(instanceLimit_);
-                while (end < order_.size() && end - i < groupLimit) {
+                while (end < order_.size() && end - i < mdiGroupLimit) {
                     const uint32_t candidate = order_[end];
-                    if (!compatible(candidate)) {
+                    if (!mdiCompatible(firstIndex,candidate,pooledStatic)) {
                         const auto& y = modelItems_[candidate];
                         if (first.model->vb != y.model->vb ||
                             first.model->ib != y.model->ib)
@@ -5093,10 +5736,7 @@ void Renderer3D::renderModels(int phase) {
                     std::chrono::steady_clock::now() - scanBegin).count();
             }
         }
-        size_t j = i + 1;
-        if (batchable(modelItems_[order_[i]]))
-            while (j < order_.size() && j - i < size_t(instanceLimit_) && batchable(modelItems_[order_[j]]) &&
-                   sameBatch(order_[i], order_[j])) ++j;
+        const size_t j=directBatchEnd(i);
         drawGeometryBatch(order_.data() + i, uint32_t(j - i), phase);
         ++submittedBatches;
         submittedInstanced += j - i > 1 ? 1u : 0u;

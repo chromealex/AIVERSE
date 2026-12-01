@@ -1020,7 +1020,7 @@ struct IcbPbrTextures {
     sampler s11 [[id(23)]];
     depth2d<float> tex12 [[id(24)]];
     sampler s12 [[id(25)]];
-#if defined(DYNAMIC_GI)
+#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)
     texture2d<float> tex13 [[id(26)]];
 #endif
 #if defined(AIVERSE_SG_ICB_GRAPH)
@@ -1144,7 +1144,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #define s11 icbTextures.s11
 #define tex12 icbTextures.tex12
 #define s12 icbTextures.s12
-#if defined(DYNAMIC_GI)
+#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)
 #define tex13 icbTextures.tex13
 #endif
 #endif

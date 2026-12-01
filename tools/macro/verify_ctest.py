@@ -9,6 +9,15 @@ import xml.etree.ElementTree as ET
 NATIVE = {"macro_gpu_screen_metal", "macro_gpu_screen_vulkan"}
 SCENE = {"macro_renderer_metal", "macro_renderer_vulkan"}
 GALLERY = {"macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan"}
+ICB = {"macro_renderer_icb_metal"}
+ICB_MARKERS = {
+    "device": (r"^\[macro-materials\] device: \S.*$", 1),
+    "native": (r"^\[macro-materials\] PASS Metal GPU ICB native receiver exact token and independent current-only owners$", 1),
+    **{f"fused_mode_{mode}": (rf"^\[macro-materials\] PASS Metal GPU ICB fused physical mode {mode}$", 1) for mode in range(1,5)},
+    "fused_complete": (r"^\[macro-materials\] PASS Metal GPU ICB fused colour grain height composite and opt-out$", 1),
+    "auto": (r"^\[macro-materials\] PASS automatic GPU ICB native MRT base colour height composite$",1),
+    "complete": (r"^\[macro-materials\] native GPU ICB receiver fixture PASS$", 1),
+}
 MATERIALS = {"macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal",
              "macro_renderer_materials_vulkan"}
 MARKERS = {
@@ -44,6 +53,10 @@ MATERIAL_MARKERS = {
     "macro_receiver_identity": (r"^\[macro-materials\] PASS native receiver identity, depth agreement, stable source lookup and opt-out$",1),
     "macro_receiver_history": (r"^\[macro-materials\] PASS receiver-aware temporal motion, local material rejection and history lifetime$",1),
     "macro_receiver_compact": (r"^\[macro-materials\] PASS compact receiver D32 bits, rigid replay bypass and quota preflight$",1),
+    "macro_receiver_mrt": (r"^\[macro-materials\] PASS native receiver MRT colour depth parity, mixed motion and replay fallback$",1),
+    "macro_receiver_mrt_auto": (r"^\[macro-materials\] PASS automatic native MRT base colour height composite approach and retreat$",1),
+    "macro_focus": (r"^\[macro-materials\] PASS PRISMA macro focus tier blur sharp foreground and clean temporal history$",1),
+    "macro_receiver_mrt_instanced": (r"^\[macro-materials\] PASS native instanced receiver MRT batch parity and independent owner motion$",1),
     "microshadow": (r"^\[macro-materials\] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity$",1),
     **{f"auto_{tier}": (rf"^\[macro-materials\] PASS automatic tier {tier} native extent=\d+$",1) for tier in range(4)},
     "combined_macro2": (r"^\[macro-materials\] PASS combined Macro2 local changed=", 2),
@@ -106,12 +119,23 @@ def gallery_metrics_valid(output):
 
 
 def marker_spec(name):
+    if name in ICB:
+        return "[macro-materials]", ICB_MARKERS
     if name in GALLERY:
         return "[macro-gallery]", GALLERY_MARKERS
     if name in NATIVE:
         return "[macro-gpu]", MARKERS
     if name in MATERIALS:
-        return "[macro-materials]", MATERIAL_MARKERS
+        markers = dict(MATERIAL_MARKERS)
+        if name == "macro_renderer_materials_pooled_metal":
+            markers["macro_receiver_mdi_native"] = (r"^\[macro-materials\] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity$", 1)
+            markers["macro_receiver_mixed_mdi"] = (r"^\[macro-materials\] PASS native mixed CPU routes and height composite MDI owner parity$", 1)
+        elif name == "macro_renderer_materials_vulkan":
+            markers["macro_receiver_mdi_capability"] = (r"^\[macro-materials\] (?:PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity|native CPU MDI receiver capability unavailable)$", 1)
+            markers["macro_receiver_gpu_strata"] = (r"^\[macro-materials\] (?:PASS Vulkan GPU STRATA native receiver exact cut and current-only history|Vulkan GPU STRATA receiver capability unavailable)$", 1)
+        else:
+            markers["macro_receiver_mdi_unavailable"] = (r"^\[macro-materials\] native CPU MDI receiver capability unavailable$", 1)
+        return "[macro-materials]", markers
     backend = "Vulkan" if name.endswith("_vulkan") else "Metal"
     markers = dict(SCENE_MARKERS, complete=(rf"^\[macro-scene\] production Renderer3D {backend} scene PASS$", 1))
     if backend == "Vulkan":
@@ -142,12 +166,20 @@ def evaluate(path, expected):
         elif (case.get("status") != "run" or case.find("failure") is not None
               or case.find("error") is not None):
             results[name] = {"status": "FAIL"}
-        elif name in NATIVE | SCENE | MATERIALS | GALLERY:
+        elif name in NATIVE | SCENE | MATERIALS | GALLERY | ICB:
             output = "\n".join(node.text or "" for node in case.findall("system-out"))
             prefix, markers = marker_spec(name)
             counts = {key: len(re.findall(pattern, output, re.MULTILINE))
                       for key, (pattern, _) in markers.items()}
             complete = all(counts[key] == count for key, (_, count) in markers.items())
+            if name == "macro_renderer_materials_vulkan":
+                # A capable Vulkan run must prove both MDI cases, not just
+                # the older homogeneous route; an unavailable device must
+                # not publish a contradictory mixed-route success marker.
+                native = len(re.findall(r"^\[macro-materials\] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity$", output, re.MULTILINE))
+                mixed = len(re.findall(r"^\[macro-materials\] PASS native mixed CPU routes and height composite MDI owner parity$", output, re.MULTILINE))
+                counts["macro_receiver_mixed_mdi"] = mixed
+                complete = complete and native == mixed
             if name in GALLERY:
                 complete = complete and gallery_metrics_valid(output)
             if re.search(r"^" + re.escape(prefix) + r".*\b(?:SKIP|FAIL)\b", output, re.MULTILINE):

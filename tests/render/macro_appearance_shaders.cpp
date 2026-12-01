@@ -4,6 +4,7 @@
 #include "engine/render/MacroAppearanceShaders.h"
 #include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/MacroTileModelShaders.h"
+#include "engine/gfx/GpuIcbMacroContract.h"
 #include "engine/render/MacroTileMeshShaders.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
@@ -148,6 +149,71 @@ int main(){
 #endif
             }
         }
+    // GPU-authored ICB physical modes retain the ordinary GPU-instance
+    // vertex and shared fragment U6. MRT adds only colour(1)/owner.
+    for(uint8_t mode=1;mode<=4;++mode){
+        const std::string defs="#define AIVERSE_INST 32\n#define AIVERSE_Q 2\n#define NORMALMAP 1\n#define GPU_INSTANCE_BUFFER 1\n"+
+            gfx::gpuIcbMacroModeDefine(mode);
+        std::string vertex=defs+shaders::kModelVS,fragment=defs+source,mslBody=defs+metal;
+        if(mode==1)assert(injectAppearanceShaders(fragment,mslBody));
+        if(mode==2)assert(injectAnalyticShaders(fragment,mslBody));
+        if(mode==3)assert(injectHeightReliefShaders(fragment,mslBody));
+        if(mode==4)assert(injectCompositeReliefShaders(fragment,mslBody));
+        const auto v=vertex;
+        assert(gfx::gpuIcbMacroShaderMode(mslBody)==mode);
+        assert(mslBody.find("constant MacroAppearanceU& macroAppearance [[buffer(7)]]")!=std::string::npos);
+        assert(mslBody.find("constant IcbPbrTextures& icbTextures [[buffer(8)]]")!=std::string::npos);
+        assert((mslBody.find("[[depth(any)]]")!=std::string::npos)==(mode>=2));
+        assert((mslBody.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos)==(mode>=3));
+        assert(injectTileModelShaders(vertex,fragment,mslBody,TileModelPass::NativeReceiver,mode));
+        assert(vertex==v&&gfx::gpuIcbMacroShaderMode(mslBody)==mode);
+        assert(mslBody.find("macroNativeReceiverPack(macroDepth,in.lod.z,")!=std::string::npos);
+        assert(mslBody.find("constant MacroTileU&")==std::string::npos);
+    }
+    // Native colour MRT is a separate fragment-only transform; unlike
+    // scratch tile replay it never modifies the original vertex projection.
+    for(const unsigned instances:{1u,32u})for(uint8_t mode=0;mode<=4;++mode){
+        const std::string defs="#define AIVERSE_INST "+std::to_string(instances)+"\n#define AIVERSE_Q 2\n#define NORMALMAP 1\n";
+        std::string vertex=defs+shaders::kModelVS,fragment=defs+source,mslBody=defs+metal;
+        if(mode==1)assert(injectAppearanceShaders(fragment,mslBody));
+        if(mode==2)assert(injectAnalyticShaders(fragment,mslBody));
+        if(mode==3)assert(injectHeightReliefShaders(fragment,mslBody));
+        if(mode==4)assert(injectCompositeReliefShaders(fragment,mslBody));
+        const auto originalVertex=vertex;
+        assert(injectTileModelShaders(vertex,fragment,mslBody,TileModelPass::NativeReceiver,mode));
+        assert(vertex==originalVertex);
+        assert(fragment.find("uniform U7 {")==std::string::npos);
+        assert(mslBody.find("constant MacroTileU&")==std::string::npos);
+        assert(mslBody.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos);
+        assert((mslBody.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos)==(mode>=3));
+        if(mode>=3){
+            assert(mslBody.find("#if !defined(AIVERSE_ICB_PBR)\n                        texture2d<float> tex13 [[texture(13)]],\n#endif")!=std::string::npos);
+            assert(mslBody.find("#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)\n    texture2d<float> tex13 [[id(26)]];")!=std::string::npos);
+            assert(mslBody.find("#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)\n#define tex13 icbTextures.tex13")!=std::string::npos);
+        }
+        assert(fragment.find(std::string("macroNativeReceiverPack(gl_FragCoord.z,v_lod.z,")+
+            (mode>=2?"2.0);":"1.0);"))!=std::string::npos);
+        assert(mslBody.find(std::string("macroNativeReceiverPack(macroDepth,in.lod.z,")+
+            (mode>=2?"2.0f);":"1.0f);"))!=std::string::npos);
+        assert(fragment.find("layout(location=1) out vec4 macroTileMetadata;")!=std::string::npos);
+        assert(fragment.find("macroNativeReceiverPack(gl_FragCoord.z,v_lod.z")!=std::string::npos);
+        assert(fragment.find("macroNativeReceiverPack(gl_FragCoord.z,macroTileOwner.x")==std::string::npos);
+        assert((fragment.find("macroNativeReceiverPack(macroHit.depth")!=std::string::npos)==(mode>=2));
+        assert(mslBody.find("metadata [[color(1)]]")!=std::string::npos);
+        assert(mslBody.find("macroOut.metadata = macroNativeReceiverPack(macroDepth,in.lod.z")!=std::string::npos);
+        assert(mslBody.find("macroNativeReceiverPack(macroDepth,macroTile.owner.x")==std::string::npos);
+        assert((mslBody.find("[[depth(any)]]")!=std::string::npos)==(mode>=2));
+        assert(!injectTileModelShaders(vertex,fragment,mslBody,TileModelPass::NativeReceiver,mode));
+#if defined(AIVERSE_MACRO_GLSLANG)
+        assert(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
+            gfx::colorShaderPrefix(true,false)+fragment,300,EEsProfile));
+        assert(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(true,false)+fragment,330,ECoreProfile));
+        gfx::vk::SpirvProgram nativeSpv;
+        const bool ok=gfx::vk::compileProgram(vertex,fragment,true,nativeSpv);
+        if(!ok)std::fprintf(stderr,"%s\n",nativeSpv.error.c_str());
+        assert(ok);
+#endif
+    }
     // Existing lit Mesh shader: same native projection and fixed-function
     // depth, ordinary owners at native/base, never an eligible candidate.
     for(const auto pass:{TileModelPass::NativeCentre,TileModelPass::Base,TileModelPass::Candidate}){

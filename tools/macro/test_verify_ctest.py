@@ -83,6 +83,10 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS native receiver identity, depth agreement, stable source lookup and opt-out",
             "[macro-materials] PASS receiver-aware temporal motion, local material rejection and history lifetime",
             "[macro-materials] PASS compact receiver D32 bits, rigid replay bypass and quota preflight",
+            "[macro-materials] PASS native receiver MRT colour depth parity, mixed motion and replay fallback",
+            "[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion",
+            "[macro-materials] PASS automatic native MRT base colour height composite approach and retreat",
+            "[macro-materials] PASS PRISMA macro focus tier blur sharp foreground and clean temporal history",
             "[macro-materials] PASS micro-shadow direct sun, depth, repeat, local and STRATA parity",
             *[f"[macro-materials] PASS automatic tier {tier} native extent=96" for tier in range(4)],
             "[macro-materials] PASS combined derived-relief STRATA parent/leaf and source provenance",
@@ -91,8 +95,25 @@ class EvidenceTests(unittest.TestCase):
             "[macro-materials] PASS resident bake, caps 1/2/3, downgrade/promotion, stale fallback, resize and view recreation",
             "[macro-materials] PASS actual portable STRATA parent/leaf granular replay",
             "[macro-materials] native material and portable STRATA scene PASS"])
+        base = full
         for name in ("macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal", "macro_renderer_materials_vulkan"):
+            mdi = ("[macro-materials] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity"
+                   if name != "macro_renderer_materials_metal" else
+                   "[macro-materials] native CPU MDI receiver capability unavailable")
+            full = base + "\n" + mdi
+            if name != "macro_renderer_materials_metal":
+                full += "\n[macro-materials] PASS native mixed CPU routes and height composite MDI owner parity"
+                self.assertFalse(self.report([(name, "run", None, base + "\n" + mdi)], [name])["passed"])
+            if name == "macro_renderer_materials_vulkan":
+                self.assertFalse(self.report([(name, "run", None, full)], [name])["passed"])
+                full += "\n[macro-materials] PASS Vulkan GPU STRATA native receiver exact cut and current-only history"
+                self.assertTrue(self.report([(name, "run", None, full.replace(
+                    "[macro-materials] PASS Vulkan GPU STRATA native receiver exact cut and current-only history",
+                    "[macro-materials] Vulkan GPU STRATA receiver capability unavailable"))], [name])["passed"])
             self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, base)], [name])["passed"])
+            if name == "macro_renderer_materials_pooled_metal":
+                self.assertFalse(self.report([(name, "run", None, base + "\n[macro-materials] native CPU MDI receiver capability unavailable")], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("combined Macro3", "missing Macro3"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("combined Macro3", "combined Macro2"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS automatic tier 2", "PASS automatic tier 1"))], [name])["passed"])
@@ -102,6 +123,22 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS native receiver identity", "missing native receiver identity"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS receiver-aware temporal motion", "missing receiver-aware temporal motion"))], [name])["passed"])
             self.assertFalse(self.report([(name, "run", None, full.replace("PASS compact receiver D32 bits", "missing compact receiver D32 bits"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("PASS native receiver MRT", "missing native receiver MRT"))], [name])["passed"])
+            self.assertFalse(self.report([(name, "run", None, full.replace("PASS native instanced receiver MRT", "missing native instanced receiver MRT"))], [name])["passed"])
+
+    def test_icb_requires_actual_native_token_evidence(self):
+        name = "macro_renderer_icb_metal"
+        full = "\n".join(["[macro-materials] device: fixture",
+            "[macro-materials] PASS Metal GPU ICB native receiver exact token and independent current-only owners",
+            *[f"[macro-materials] PASS Metal GPU ICB fused physical mode {mode}" for mode in range(1,5)],
+            "[macro-materials] PASS Metal GPU ICB fused colour grain height composite and opt-out",
+            "[macro-materials] PASS automatic GPU ICB native MRT base colour height composite",
+            "[macro-materials] native GPU ICB receiver fixture PASS"])
+        self.assertTrue(self.report([(name, "run", None, full)], [name])["passed"])
+        self.assertFalse(self.report([(name, "run", None, full.replace("PASS Metal GPU ICB", "missing Metal GPU ICB"))], [name])["passed"])
+        self.assertFalse(self.report([(name, "run", None, full.replace("fused physical mode 3", "fused physical mode 2"))], [name])["passed"])
+        self.assertFalse(self.report([(name, "run", None, full.replace("fused colour grain height composite and opt-out", "missing fused acceptance"))], [name])["passed"])
+        self.assertFalse(self.report([(name, "run", None, full+"\n[macro-materials] FAIL gpu fallback")], [name])["passed"])
 
     def test_gallery_requires_all_materials_and_poses(self):
         names = ("macro_renderer_gallery_metal", "macro_renderer_gallery_vulkan")

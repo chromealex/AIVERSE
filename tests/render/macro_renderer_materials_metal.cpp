@@ -16,6 +16,7 @@
 #include "MacroMaterialGallery.h"
 #if defined(AIVERSE_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
+#include "engine/render/StrataVulkanIndirectContract.h"
 #endif
 #include <algorithm>
 #include <array>
@@ -25,6 +26,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -50,9 +52,15 @@ struct Capture {
     gfx::TextureReadbackResult hdr,display,receivers,receiverHistory,receiverColor;
     std::vector<uint8_t> depth;
     std::vector<macro::TemporalReceiverSource> receiverSources;
-    bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false;
+    bool receiversRequested=false,receiversReady=false,receiverReplayEncoded=false,receiverMrtEncoded=false;
     bool receiverHistoryStored=false,receiverHistoryUsed=false,receiverHistoryReady=false,receiverColorReady=false;
+    bool macroFocusEncoded=false,macroFocusAutoDepth=false;
+    uint8_t macroFocusTier=0;
+    float macroFocusRadius=0;
     uint32_t receiverMatchedSources=0;
+    uint64_t instancedDraws=0,drawnInstances=0,multiDrawSubmissions=0,indirectCommands=0;
+    uint64_t strataGpuSubmitted=0,strataGpuRejected=0,strataGpuFallbackDraws=0;
+    uint32_t gpuIcbSubmissions=0,gpuIcbCommands=0,gpuIcbExecuteFailed=0;
     bool hdrReady=false,depthReady=false,displayReady=false;
     Renderer3D::MacroLocalTileStats stats{};
     std::array<uint64_t,4> detailDraws{};
@@ -105,7 +113,9 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
         int w,int h,uint64_t view,bool local,uint32_t expectedRate,const char* name,
         const std::filesystem::path& folder,bool automaticDetail=false,bool fullCoverage=true,
         const mat4& world=mat4::identity(),bool temporalJitter=false,bool secondOpaque=false,
-        const mat4* secondWorld=nullptr,const std::vector<Material>* secondMaterials=nullptr){
+        const mat4* secondWorld=nullptr,const std::vector<Material>* secondMaterials=nullptr,
+        std::span<const ModelDraw> extraDraws={},int primitiveMaterialFilter=-1,
+        const std::function<void(ModelDraw&)>& preparePrimary={}){
     Capture c;c.w=w;c.h=h;
     gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
     gfx::PassDesc output;output.colorTarget=dev.createTexture(td);
@@ -118,17 +128,30 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     renderer.beginScene(temporalJitter?prisma.jitteredCamera(camera,w,h):camera,w,h);renderer.clearModelError();
     renderer.setMacroAutoDetail(automaticDetail);
     ModelDraw draw;draw.model=&model;draw.materials=materials;draw.world=world;
+    draw.primitiveMaterialFilter=primitiveMaterialFilter;
     if(temporalJitter)draw.persistentId=913;
+    if(preparePrimary)preparePrimary(draw);
     renderer.drawModel(draw);
     if(secondOpaque){
         draw.persistentId=914;draw.world=secondWorld?*secondWorld:mat4::translate({0,0,-.002f});
         if(secondMaterials)draw.materials=secondMaterials;
         renderer.drawModel(draw);
     }
+    for(const auto& extra:extraDraws)renderer.drawModel(extra);
     if(local)require(renderer.enableMacroLocalTiles(oneTileBudget,1),"local replay opt-in");
     prisma.capture=&c;
     renderer.render(output,&prisma);
     c.stats=renderer.macroLocalTileStats();c.detailDraws=renderer.macroDetailDraws();
+    c.instancedDraws=renderer.modelStats().instancedDraws;
+    c.drawnInstances=renderer.modelStats().drawnInstances;
+    c.multiDrawSubmissions=renderer.modelStats().multiDrawSubmissions;
+    c.indirectCommands=renderer.modelStats().indirectCommands;
+    c.strataGpuSubmitted=renderer.modelStats().strataGpuSubmitted;
+    c.strataGpuRejected=renderer.modelStats().strataGpuRejected;
+    c.strataGpuFallbackDraws=renderer.modelStats().strataGpuFallbackDraws;
+    const auto gpuStats=renderer.gpuModelDrawStats();
+    c.gpuIcbSubmissions=gpuStats.gpuEncodedSubmissions;c.gpuIcbCommands=gpuStats.gpuEncodedCommands;
+    c.gpuIcbExecuteFailed=gpuStats.gpuIcbExecuteFailed;
     const auto& s=c.stats;
     const auto blockers=renderer.macroOpaqueReplayBlockers();
     const auto demand=renderer.macroTileDemandStats().uniqueTiles;
@@ -155,9 +178,14 @@ Capture captureView(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma
     c.macroHistoryRejected=prisma.stats().macroTemporalHistoryRejected;
     c.macroRigidMotionUsed=prisma.stats().macroRigidMotionUsed;
     c.receiverReplayEncoded=prisma.stats().macroReceiverReplayEncoded;
+    c.receiverMrtEncoded=prisma.stats().macroReceiverMrtEncoded;
     c.receiverHistoryStored=prisma.stats().macroReceiverHistoryStored;
     c.receiverHistoryUsed=prisma.stats().macroReceiverHistoryUsed;
     c.receiverMatchedSources=prisma.stats().macroReceiverMatchedSources;
+    c.macroFocusEncoded=prisma.stats().macroFocusEncoded;
+    c.macroFocusAutoDepth=prisma.stats().macroFocusAutoDepth;
+    c.macroFocusTier=prisma.stats().macroFocusTier;
+    c.macroFocusRadius=prisma.stats().macroFocusReferenceRadiusPixels;
     dev.endPass();
     if(c.receiverHistoryStored){
         require(dev.readTextureAsync(prisma.macroReceiverHistoryForDiagnostics(view),{},[&c](gfx::TextureReadbackResult r){
@@ -739,6 +767,9 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","1");
         const char* oldR=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
         const bool hadR=oldR!=nullptr;const std::string savedR=oldR?oldR:"";
+        const char* oldMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+        const bool hadMrt=oldMrt!=nullptr;const std::string savedMrt=oldMrt?oldMrt:"";
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
         constexpr uint64_t viewA=917,viewB=918,viewMixed=919;
         auto moved=mat4::identity();moved.at(0,3)=.0001f;
@@ -788,14 +819,21 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 false,0,label,folder,false,true,first,true,true,&other,&off);
         };
         const auto verifyReceivers=[&](const Capture& c){
-            require(c.receiverReplayEncoded&&c.receiversRequested&&c.receiverSources.size()==2&&
+            require(c.receiverReplayEncoded!=c.receiverMrtEncoded&&c.receiversRequested&&c.receiverSources.size()==2&&
                 macro::validTemporalReceiverTable(c.receiverSources),"complete current native receiver publication");
-            require(c.receivers.success()&&c.receivers.format==gfx::PixelFormat::RGBA32F&&
-                c.receivers.width==c.w&&c.receivers.height==c.h&&c.receivers.pixels.size()==16*c.pixels(),
-                "native FP32 receiver bytes");
+            const size_t stride=c.receiverMrtEncoded?8u:16u;
+            require(c.receivers.success()&&c.receivers.format==(c.receiverMrtEncoded?
+                    gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F)&&
+                c.receivers.width==c.w&&c.receivers.height==c.h&&c.receivers.pixels.size()==stride*c.pixels(),
+                "native raw/compact receiver bytes");
             size_t macroPixels=0,ordinaryPixels=0;
             for(size_t p=0;p<c.pixels();++p){
-                float4 value{};std::memcpy(&value,c.receivers.pixels.data()+16*p,16);
+                float4 value{};
+                const auto* bytes=c.receivers.pixels.data()+stride*p;
+                if(c.receiverMrtEncoded){
+                    const float4 packedMeta{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    require(macro::unpackTemporalReceiverHistory(packedMeta,value),"compact native MRT receiver decode");
+                }else std::memcpy(&value,bytes,16);
                 const auto* s=macro::decodeTemporalReceiver(value,c.depthAt(p),c.receiverSources);
                 require(s!=nullptr,"receiver metadata agrees with actual covered depth");
                 if(s->key.entity==913){require(s->mode>=2,"analytical receiver route");++macroPixels;}
@@ -886,12 +924,590 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             !quota.receiverHistoryStored,"receiver quota rejects before opaque replay");
         prisma.retireView(quotaView);
         std::puts("[macro-materials] PASS compact receiver D32 bits, rigid replay bypass and quota preflight");
+        // Same real scene, source poses and material states. Native MRT
+        // must replace the original opaque direct draws, not replay them.
+        constexpr uint64_t mrtView=924;
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+        const auto mrtSeed=receiverCapture("receivers_mrt_seed",left,right,packed,mrtView);
+        const auto mrtMove=receiverCapture("receivers_mrt_move",movedLeft,movedRight,packed,mrtView);
+        verifyReceivers(mrtSeed);verifyReceivers(mrtMove);
+        require(mrtSeed.receiverMrtEncoded&&mrtMove.receiverMrtEncoded&&
+                !mrtSeed.receiverReplayEncoded&&!mrtMove.receiverReplayEncoded&&
+                mrtSeed.receiverHistoryStored&&!mrtSeed.receiverHistoryUsed&&
+                mrtMove.receiverHistoryUsed&&mrtMove.receiverMatchedSources==2,
+            "actual native MRT replaces replay and keeps receiver history");
+        const auto seedParity=compareZoomReference(first,mrtSeed);
+        const auto moveParity=compareZoomReference(second,mrtMove);
+        verifyStored(mrtSeed);verifyStored(mrtMove);
+        // MDI-enabled scenes still retain the proven receiver replay route.
+        // Changing the current buffer format must not stale history.
+        renderer.setModelMultiDrawEnabled(true);
+        const auto replayFallback=receiverCapture("receivers_mrt_fallback",movedLeft,movedRight,packed,mrtView);
+        renderer.setModelMultiDrawEnabled(false);
+        verifyReceivers(replayFallback);
+        require(replayFallback.receiverReplayEncoded&&!replayFallback.receiverMrtEncoded&&
+                replayFallback.receiverHistoryUsed&&replayFallback.receiverMatchedSources==2,
+            "unsupported native batching route retains replay/history");
+        (void)compareZoomReference(second,replayFallback);
+        std::printf("[macro-materials] native MRT parity hdrMax=%g depthUlps=%u\n",
+            double(std::max(seedParity.hdrMax,moveParity.hdrMax)),std::max(seedParity.depthUlps,moveParity.depthUlps));
+        prisma.retireView(mrtView);
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+        std::puts("[macro-materials] PASS native receiver MRT colour depth parity, mixed motion and replay fallback");
+        // All logical screen tiers, at unchanged resolution/material. The
+        // mode-0/1 retreat must not lose the native receiver source table.
+        {
+            constexpr uint64_t autoRawView=981,autoMrtView=982;
+            const std::array<float,7> halfHeights{.24f,.10f,.04f,.012f,.04f,.10f,.24f};
+            const std::array<uint8_t,7> expectedModes{0,1,3,4,3,1,0};
+            std::vector<macro::TemporalReceiverSource> previous;
+            std::array<Capture,4> approach{};
+            const auto autoCapture=[&](size_t pose,bool native){
+                setEnv("AIVERSE_MACRO_TEMPORAL_MRT",native?"1":"0");
+                auto camera=receiverCam;camera.orthoHalfHeightOverride=halfHeights[pose];
+                const std::string label="receivers_auto_"+std::to_string(pose)+(native?"_mrt":"_ordinary");
+                return captureView(dev,renderer,prisma,*model,&automatic,camera,96,96,
+                    native?autoMrtView:autoRawView,false,0,label.c_str(),folder,
+                    true,false,left,true,true,&right,&off);
+            };
+            for(size_t pose=0;pose<halfHeights.size();++pose){
+                const auto raw=autoCapture(pose,false);
+                auto native=autoCapture(pose,true);
+                const auto expected=expectedModes[pose];
+                expectTier(raw,macro::logicalScreenDetail(expected),1);
+                expectTier(native,macro::logicalScreenDetail(expected),1);
+                (void)compareZoomReference(raw,native);
+                require(native.receiverMrtEncoded&&!native.receiverReplayEncoded&&native.receiversRequested&&
+                    native.receiverSources.size()==2&&macro::validCompactReceiverTable(native.receiverSources),
+                    "actual auto native MRT source table at every tier");
+                require(native.receivers.success()&&native.receivers.format==gfx::PixelFormat::RGBA16F&&
+                    native.receivers.pixels.size()==8*native.pixels(),"auto compact metadata bytes");
+                verifyStored(native);
+                std::array<bool,2> visible{};
+                for(size_t p=0;p<native.pixels();++p){
+                    float4 rawMeta{};const auto* bytes=native.receivers.pixels.data()+8*p;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    if(native.depthAt(p)==1.f){
+                        require(!macro::unpackTemporalReceiverHistory(encoded,rawMeta),"auto MRT background invalid");continue;
+                    }
+                    require(macro::unpackTemporalReceiverHistory(encoded,rawMeta),"auto MRT owner decode");
+                    const auto* owner=macro::decodeTemporalReceiver(rawMeta,native.depthAt(p),native.receiverSources);
+                    require(owner&&owner->historyEligible&&
+                        ((owner->key.entity==913&&owner->mode==expected)||(owner->key.entity==914&&owner->mode==0)),
+                        "auto mode and actual receiver depth");
+                    visible[owner->key.entity==913?0:1]=true;
+                }
+                require(visible[0]&&visible[1],"both auto receivers visible");
+                if(!previous.empty()){
+                    for(const auto& source:native.receiverSources){
+                        const auto* prior=macro::matchPreviousTemporalReceiver(source,previous);
+                        require((prior!=nullptr)==(source.key.entity==914),
+                            "tier transition rejects only changed source mapping");
+                    }
+                }
+                previous=native.receiverSources;
+                if(pose<4)approach[pose]=std::move(native);
+                else (void)compareZoomReference(approach[6-pose],native);
+            }
+            prisma.retireView(autoRawView);prisma.retireView(autoMrtView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            std::puts("[macro-materials] PASS automatic native MRT base colour height composite approach and retreat");
+        }
+        // Depth-based macro lens acceptance: actual near MACRO chart and
+        // far high-frequency material on a separate rigid opaque Model.
+        // Verify this optional pass never changes native HDR/D32 or the
+        // canonical receiver history. The visible foreground stays sharp.
+        {
+            auto background=makeReliefScene();
+            background->path="macro-focus-far-checker";
+            background->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+            auto& image=background->images[0];
+            image.name="macro-focus-checker.png";image.width=image.height=64;
+            std::vector<uint8_t> checker(64u*64u*4u,255);
+            for(unsigned y=0;y<64;++y)for(unsigned x=0;x<64;++x){
+                const uint8_t v=((x/4+y/4)&1u)?235:20;
+                const size_t p=(size_t(y)*64+x)*4;
+                checker[p]=checker[p+1]=checker[p+2]=v;
+            }
+            image.sharedRgba=std::make_shared<const std::vector<uint8_t>>(std::move(checker));
+            image.rgba.clear();
+            auto& material=background->materials[0];
+            material.macro={};material.macroDerivedHeightTex=-1;
+            material.normalTex=-1;material.baseTex=0;material.baseColor={1,1,1,1};
+            material.shading=ShadingModel::Unlit;material.vertexColors=false;
+            require(uploadModel(dev,*background),"actual far checker model");
+            ModelDraw farDraw;farDraw.model=background.get();farDraw.world=mat4::translate({0,0,-.08f});
+            farDraw.persistentId=914;farDraw.primitiveMaterialFilter=0;
+            const std::array<ModelDraw,1> extras{farDraw};
+            const auto camera=cameraAt(0,0,.018f);
+            const auto nearWorld=mat4::translate({-.016f,0,0});
+            Prisma::MacroFocusSettings enabledFocus;
+            enabledFocus.minSharpRangeMetres=.002f;enabledFocus.sharpRangeFraction=.10f;
+            enabledFocus.maxBlurPixels=18.f;
+            auto disabledFocus=enabledFocus;disabledFocus.enabled=false;
+            const std::array<const std::vector<Material>*,4> materials{&off,&macro1,&normal2,&macro3};
+            float lastRadius=0.f;
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            for(unsigned tier=0;tier<4;++tier){
+                const uint64_t rawView=1000+tier*2,blurView=rawView+1;
+                prisma.setViewMacroFocus(rawView,disabledFocus);
+                prisma.setViewMacroFocus(blurView,enabledFocus);
+                const std::string label="macro_focus_tier"+std::to_string(tier);
+                const auto run=[&](uint64_t id,const char* suffix){
+                    return captureView(dev,renderer,prisma,*model,materials[tier],camera,96,96,id,
+                        false,0,(label+suffix).c_str(),folder,false,true,nearWorld,true,false,
+                        nullptr,nullptr,extras,0);
+                };
+                const auto raw=run(rawView,"_sharp");
+                const auto focused=run(blurView,"_blur");
+                require(!raw.macroFocusEncoded&&focused.macroFocusEncoded==(tier!=0),
+                    "macro focus opt-in and actual detail gate");
+                require(raw.depth==focused.depth&&raw.hdr.pixels==focused.hdr.pixels,
+                    "post-only lens cannot change native scene colour or D32");
+                if(tier!=0){
+                    require(focused.macroFocusAutoDepth&&focused.macroFocusTier==tier&&
+                        focused.macroFocusRadius>lastRadius,"stronger far blur at higher MACRO tier");
+                    lastRadius=focused.macroFocusRadius;
+                }
+                if(raw.receiverHistoryStored||focused.receiverHistoryStored){
+                    require(raw.receiverHistoryStored&&focused.receiverHistoryStored&&
+                        raw.receiverColor.pixels==focused.receiverColor.pixels&&
+                        raw.receiverHistory.pixels==focused.receiverHistory.pixels,
+                        "macro focus never contaminates canonical colour or receiver history");
+                }
+                uint64_t rawEdges=0,blurEdges=0;size_t changed=0,sharp=0;
+                for(int y=12;y<84;++y)for(int x=8;x<88;++x){
+                    const size_t p=size_t(y)*96+x;
+                    if(x<32){
+                        require(std::memcmp(raw.display.pixels.data()+4*p,focused.display.pixels.data()+4*p,4)==0,
+                            "foreground macro surface exactly sharp");++sharp;
+                    }else if(x>=66){
+                        changed+=std::memcmp(raw.display.pixels.data()+4*p,focused.display.pixels.data()+4*p,4)!=0;
+                        if(x>66){
+                            rawEdges+=unsigned(std::abs(int(raw.display.pixels[4*p])-int(raw.display.pixels[4*(p-1)])));
+                            blurEdges+=unsigned(std::abs(int(focused.display.pixels[4*p])-int(focused.display.pixels[4*(p-1)])));
+                        }
+                    }
+                }
+                require(sharp>100&&rawEdges>0,"visible sharp foreground and far checker contrast");
+                if(tier==0)require(changed==0,"Base has no far blur");
+                else require(changed>32&&blurEdges<rawEdges,"actual far checker softens");
+                prisma.retireView(rawView);prisma.retireView(blurView);
+            }
+            // Existing authored camera lens takes priority over the
+            // automatic lens even when a view explicitly requests it.
+            constexpr uint64_t lensView=1008;
+            prisma.setViewMacroFocus(lensView,enabledFocus);
+            auto lensSettings=prisma.settings();
+            lensSettings.effects.push_back(defaultPrismaEffect(PrismaType::TiltShift));
+            const auto priorSettings=prisma.settings();prisma.setSettings(lensSettings);
+            const auto lens=captureView(dev,renderer,prisma,*model,&macro3,camera,96,96,lensView,
+                false,0,"macro_focus_authored_lens_priority",folder,false,true,nearWorld,true,false,
+                nullptr,nullptr,extras,0);
+            require(!lens.macroFocusEncoded,"authored tilt-shift wins over macro focus");
+            prisma.retireView(lensView);prisma.setSettings(priorSettings);
+            require(dev.waitForResourceIdle(),"macro lens fixture resource lifetime");
+            releaseModel(dev,*background);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            std::puts("[macro-materials] PASS PRISMA macro focus tier blur sharp foreground and clean temporal history");
+        }
+        // Both models now share the same primitive/material and must
+        // actually use one CPU-instanced batch. Compare against native
+        // ordinary instancing + raw replay, including per-pixel stable
+        // entity identity (not the transient compact owner word).
+        constexpr uint64_t batchReplayView=925,batchMrtView=926;
+        renderer.setModelInstancingEnabled(true);
+        const auto batchCapture=[&](const char* label,const mat4& a,const mat4& b,uint64_t id){
+            return captureView(dev,renderer,prisma,*model,&packed,receiverCam,96,96,id,
+                false,0,label,folder,false,true,a,true,true,&b,&packed);
+        };
+        const auto rawBatchSeed=batchCapture("receivers_batch_raw_seed",left,right,batchReplayView);
+        const auto rawBatchMove=batchCapture("receivers_batch_raw_move",movedLeft,movedRight,batchReplayView);
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+        const auto mrtBatchSeed=batchCapture("receivers_batch_mrt_seed",left,right,batchMrtView);
+        const auto mrtBatchMove=batchCapture("receivers_batch_mrt_move",movedLeft,movedRight,batchMrtView);
+        const auto compareBatch=[&](const Capture& raw,const Capture& actual){
+            require(raw.receiverReplayEncoded&&!raw.receiverMrtEncoded&&actual.receiverMrtEncoded&&
+                !actual.receiverReplayEncoded&&raw.receiversRequested&&actual.receiversRequested,
+                "native instanced MRT replaces raw replay");
+            require(raw.instancedDraws>0&&raw.drawnInstances>=2&&
+                actual.instancedDraws==raw.instancedDraws&&actual.drawnInstances==raw.drawnInstances,
+                "native MRT preserves actual CPU instance batching");
+            require(raw.receiverSources.size()==2&&actual.receiverSources.size()==2&&
+                macro::validCompactReceiverTable(raw.receiverSources)&&
+                macro::validCompactReceiverTable(actual.receiverSources),
+                "complete independent instance source tables");
+            require(raw.receivers.success()&&raw.receivers.format==gfx::PixelFormat::RGBA32F&&
+                raw.receivers.pixels.size()==16*raw.pixels()&&actual.receivers.success()&&
+                actual.receivers.format==gfx::PixelFormat::RGBA16F&&actual.receivers.pixels.size()==8*actual.pixels(),
+                "raw and compact instance receiver images");
+            (void)compareZoomReference(raw,actual);
+            size_t ownerA=0,ownerB=0;
+            for(size_t p=0;p<actual.pixels();++p){
+                float4 a{},b{};
+                std::memcpy(&a,raw.receivers.pixels.data()+16*p,16);
+                const auto* bytes=actual.receivers.pixels.data()+8*p;
+                const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                if(actual.depthAt(p)==1.f){
+                    require(!macro::unpackTemporalReceiverHistory(encoded,b)&&
+                        !macro::decodeTemporalReceiver(a,raw.depthAt(p),raw.receiverSources),
+                        "instance receiver background invalid");
+                    continue;
+                }
+                require(macro::unpackTemporalReceiverHistory(encoded,b),"instance metadata compact decode");
+                const auto* expected=macro::decodeTemporalReceiver(a,raw.depthAt(p),raw.receiverSources);
+                const auto* observed=macro::decodeTemporalReceiver(b,actual.depthAt(p),actual.receiverSources);
+                require(expected&&observed&&expected->key==observed->key&&expected->revision==observed->revision&&
+                    observed->mode>=2&&expected->mode==observed->mode,"per-pixel instance owner and native depth parity");
+                if(observed->key.entity==913)++ownerA;
+                else {require(observed->key.entity==914,"second persistent instance owner");++ownerB;}
+            }
+            require(ownerA>32&&ownerB>32,"both independently visible instanced owners");
+        };
+        compareBatch(rawBatchSeed,mrtBatchSeed);compareBatch(rawBatchMove,mrtBatchMove);
+        verifyStored(mrtBatchSeed);verifyStored(mrtBatchMove);
+        require(mrtBatchSeed.receiverHistoryStored&&!mrtBatchSeed.receiverHistoryUsed&&
+            mrtBatchMove.receiverHistoryUsed&&mrtBatchMove.receiverMatchedSources==2,
+            "independent rigid instance motion uses both stable mappings");
+        prisma.retireView(batchReplayView);prisma.retireView(batchMrtView);
+        renderer.setModelInstancingEnabled(false);
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+        std::puts("[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion");
+        // Pooled Metal explicitly enables CPU MDI in CTest. Vulkan tests
+        // exercise it when the real backend advertises the capability.
+        if(dev.supportsMultiDrawIndirect()){
+            auto mdi=makeReliefScene();
+            mdi->path="macro-native-mdi-16-charts";
+            mdi->materials[0].macro.mode=macro::MaterialMode::Granular;
+            mdi->materials[0].macro.maxDetail=3;
+            mdi->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+            mdi->vertices.clear();mdi->indices.clear();mdi->meshes[0].primitives.clear();
+            // Sixteen different primitive runs; two independently moving
+            // instances per run exercise nonzero firstInstance and ordinals.
+            for(unsigned q=0;q<16;++q){
+                const float x=-.02f+.0025f*float(q);
+                macro_fixture::addQuad(*mdi,mdi->meshes[0],x,x+.0025f,-.005f,.005f,0,0);
+            }
+            mdi->materials[0].macro.tileMetresU=.0025f;
+            mdi->materials[0].macro.tileMetresV=.01f;
+            require(macro::validMaterialProfile(mdi->materials[0].macro),"metric MDI strip material");
+            mdi->finalize();
+            const auto mdiPixels=mdi->images[0].sharedRgba;
+            require(bool(mdiPixels)&&uploadModel(dev,*mdi)&&mdi->meshes[0].primitives.size()==16,
+                "actual 16 MDI primitive runs");
+            const auto savedLimit=renderer.instanceLimit();
+            renderer.setInstanceLimit(32);
+            require(renderer.instanceLimit()>=32,"32 native instance slots");
+            renderer.setModelInstancingEnabled(true);renderer.setModelMultiDrawEnabled(true);
+            const auto oldAdaptive=renderer.cpuMdiAdaptiveMode();
+            renderer.setCpuMdiAdaptiveMode(Renderer3D::CpuMdiPolicyMode::Forbid);
+            const auto a=mat4::translate({0,-.006f,0}),b=mat4::translate({0,.006f,0});
+            const auto aMoved=mat4::translate({.0001f,-.006f,0}),bMoved=mat4::translate({-.0001f,.006f,0});
+            constexpr uint64_t rawMdiView=927,mrtMdiView=928;
+            const auto mdiCapture=[&](const char* label,const mat4& aWorld,const mat4& bWorld,uint64_t id){
+                return captureView(dev,renderer,prisma,*mdi,nullptr,cameraAt(0,0,.024f),96,96,id,
+                    false,0,label,folder,false,false,aWorld,true,true,&bWorld,nullptr,{},0);
+            };
+            const auto rawMdiSeed=mdiCapture("receivers_mdi_raw_seed",a,b,rawMdiView);
+            const auto rawMdiMove=mdiCapture("receivers_mdi_raw_move",aMoved,bMoved,rawMdiView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            const auto mrtMdiSeed=mdiCapture("receivers_mdi_mrt_seed",a,b,mrtMdiView);
+            const auto mrtMdiMove=mdiCapture("receivers_mdi_mrt_move",aMoved,bMoved,mrtMdiView);
+            const auto compareMdi=[&](const Capture& raw,const Capture& actual){
+                require(raw.receiverReplayEncoded&&!raw.receiverMrtEncoded&&actual.receiverMrtEncoded&&
+                    !actual.receiverReplayEncoded,"actual indirect native MRT, not expanded replay");
+                require(raw.multiDrawSubmissions==1&&raw.indirectCommands==16&&raw.instancedDraws==16&&
+                    raw.drawnInstances==32&&actual.multiDrawSubmissions==raw.multiDrawSubmissions&&
+                    actual.indirectCommands==raw.indirectCommands&&actual.instancedDraws==raw.instancedDraws&&
+                    actual.drawnInstances==raw.drawnInstances,"exact 16 indirect runs, 32 instances, one submission");
+                require(raw.receiverSources.size()==32&&actual.receiverSources.size()==32&&
+                    macro::validCompactReceiverTable(raw.receiverSources)&&macro::validCompactReceiverTable(actual.receiverSources),
+                    "all 32 source identities");
+                require(raw.receivers.success()&&raw.receivers.format==gfx::PixelFormat::RGBA32F&&
+                    raw.receivers.pixels.size()==16*raw.pixels()&&actual.receivers.success()&&
+                    actual.receivers.format==gfx::PixelFormat::RGBA16F&&actual.receivers.pixels.size()==8*actual.pixels(),
+                    "raw and compact MDI bytes");
+                (void)compareZoomReference(raw,actual);
+                std::array<bool,32> visible{};
+                for(size_t p=0;p<actual.pixels();++p){
+                    float4 rawPixel{},compact{};
+                    std::memcpy(&rawPixel,raw.receivers.pixels.data()+16*p,16);
+                    const auto* bytes=actual.receivers.pixels.data()+8*p;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    if(actual.depthAt(p)==1.f){
+                        require(!macro::unpackTemporalReceiverHistory(encoded,compact),"MDI background invalid");
+                        continue;
+                    }
+                    require(macro::unpackTemporalReceiverHistory(encoded,compact),"MDI compact decode");
+                    const auto* expected=macro::decodeTemporalReceiver(rawPixel,raw.depthAt(p),raw.receiverSources);
+                    const auto* observed=macro::decodeTemporalReceiver(compact,actual.depthAt(p),actual.receiverSources);
+                    require(expected&&observed&&expected->key==observed->key&&expected->revision==observed->revision&&
+                        observed->mode==2&&expected->mode==2,"per-pixel firstInstance + member owner and native depth");
+                    visible[observed->owner-1]=true;
+                }
+                require(std::all_of(visible.begin(),visible.end(),[](bool v){return v;}),"every indirect source visible");
+            };
+            compareMdi(rawMdiSeed,mrtMdiSeed);compareMdi(rawMdiMove,mrtMdiMove);
+            require(mrtMdiSeed.receiverHistoryStored&&!mrtMdiSeed.receiverHistoryUsed&&
+                mrtMdiMove.receiverHistoryUsed&&mrtMdiMove.receiverMatchedSources==32,"32 independent stable mappings");
+            verifyStored(mrtMdiMove);
+            prisma.retireView(rawMdiView);prisma.retireView(mrtMdiView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            // Derive and publish a real resident height map on the same
+            // source Model. Two 16-command groups select modes 3 and 4.
+            auto mdiHeight=mdi->materials;
+            mdiHeight[0].macro.mode=macro::MaterialMode::Normal;
+            mdiHeight[0].macro.maxDetail=2;
+            {
+                ModelImageUploadTransaction tx(dev,rollback,lease);
+                require(macro::stageResidentNormalRelief(dev,tx,*mdi,mdiHeight[0],
+                    "periodic-normal.png",&error)&&tx.commit()==1,"resident MDI height chart");
+            }
+            auto mdiComposite=mdiHeight;
+            mdiComposite[0].macro.mode=macro::MaterialMode::Granular;
+            mdiComposite[0].macro.maxDetail=3;
+            require(macro::residentHeightReliefTexture(dev,*mdi,mdiHeight[0]).valid()&&
+                macro::residentHeightReliefTexture(dev,*mdi,mdiComposite[0]).valid()&&
+                macro::analyticSurfaceEnabled(mdiComposite[0].macro),"actual height/composite MDI inputs");
+            const auto verifyMixed=[&](const Capture& raw,const Capture& actual,
+                    size_t members,uint64_t groups,uint64_t runs,uint64_t instanced,uint64_t instances,
+                    size_t heightMembers,size_t compositeMembers){
+                require(raw.receiverReplayEncoded&&!raw.receiverMrtEncoded&&actual.receiverMrtEncoded&&
+                    !actual.receiverReplayEncoded,"actual mixed native CPU MRT");
+                require(raw.multiDrawSubmissions==groups&&actual.multiDrawSubmissions==groups&&
+                    raw.indirectCommands==runs&&actual.indirectCommands==runs&&
+                    raw.instancedDraws==instanced&&actual.instancedDraws==instanced&&
+                    raw.drawnInstances==instances&&actual.drawnInstances==instances,
+                    "exact mixed indirect/instanced submission counts");
+                require(raw.receiverSources.size()==members&&actual.receiverSources.size()==members&&
+                    macro::validCompactReceiverTable(raw.receiverSources)&&
+                    macro::validCompactReceiverTable(actual.receiverSources),"complete mixed source tables");
+                require(raw.receivers.success()&&raw.receivers.format==gfx::PixelFormat::RGBA32F&&
+                    raw.receivers.pixels.size()==16*raw.pixels()&&actual.receivers.success()&&
+                    actual.receivers.format==gfx::PixelFormat::RGBA16F&&actual.receivers.pixels.size()==8*actual.pixels(),
+                    "mixed native metadata formats");
+                (void)compareZoomReference(raw,actual);
+                std::array<bool,32> visible{};
+                size_t mode3=0,mode4=0;
+                for(const auto& s:actual.receiverSources){mode3+=s.mode==3;mode4+=s.mode==4;}
+                require(mode3==heightMembers&&mode4==compositeMembers,"actual native height and composite modes");
+                for(size_t p=0;p<actual.pixels();++p){
+                    float4 rawPixel{},compact{};
+                    std::memcpy(&rawPixel,raw.receivers.pixels.data()+16*p,16);
+                    const auto* bytes=actual.receivers.pixels.data()+8*p;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    if(actual.depthAt(p)==1.f){
+                        require(!macro::unpackTemporalReceiverHistory(encoded,compact),"mixed MRT background invalid");continue;
+                    }
+                    require(macro::unpackTemporalReceiverHistory(encoded,compact),"mixed compact metadata");
+                    const auto* expected=macro::decodeTemporalReceiver(rawPixel,raw.depthAt(p),raw.receiverSources);
+                    const auto* observed=macro::decodeTemporalReceiver(compact,actual.depthAt(p),actual.receiverSources);
+                    require(expected&&observed&&expected->key==observed->key&&expected->revision==observed->revision&&
+                        expected->mode==observed->mode,"mixed per-pixel source/route/depth parity");
+                    visible[observed->owner-1]=true;
+                }
+                require(std::count(visible.begin(),visible.end(),true)==int(members),"all mixed sources visible");
+            };
+            constexpr uint64_t dualRawView=929,dualMrtView=930;
+            const auto dualCapture=[&](const char* label,uint64_t id){
+                return captureView(dev,renderer,prisma,*mdi,&mdiHeight,cameraAt(0,0,.024f),96,96,id,
+                    false,0,label,folder,false,false,a,true,true,&b,&mdiComposite,{},0);
+            };
+            const auto dualRaw=dualCapture("receivers_dual_mdi_raw",dualRawView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            const auto dualMrt=dualCapture("receivers_dual_mdi_mrt",dualMrtView);
+            verifyMixed(dualRaw,dualMrt,32,2,32,0,0,16,16);
+            verifyStored(dualMrt);
+            prisma.retireView(dualRawView);prisma.retireView(dualMrtView);
+
+            // One composite MDI group plus two conventional instances and
+            // an independent direct PBR draw. Dedicated storage and material
+            // states prevent an accidental cross-model indirect group.
+            auto extra=makeReliefScene();extra->path="macro-mixed-ordinary-chart";
+            extra->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+            extra->vertices.clear();extra->indices.clear();extra->meshes[0].primitives.clear();
+            macro_fixture::addQuad(*extra,extra->meshes[0],-.003f,.003f,-.003f,.003f,0,0);
+            extra->materials[0].macro={};extra->finalize();
+            require(uploadModel(dev,*extra),"ordinary mixed route model");
+            auto accent=extra->materials;accent[0].baseColor={.10f,.55f,.25f,1.f};
+            std::array<ModelDraw,3> extras{};
+            for(size_t n=0;n<extras.size();++n){
+                extras[n].model=extra.get();extras[n].persistentId=915+n;
+                extras[n].primitiveMaterialFilter=0;
+                extras[n].world=mat4::translate({-.012f+.012f*float(n),.014f,0});
+            }
+            extras[2].materials=&accent;
+            constexpr uint64_t mixedRawView=931,mixedMrtView=932;
+            const auto mixedCapture=[&](const char* label,uint64_t id,const mat4& pose){
+                return captureView(dev,renderer,prisma,*mdi,&mdiComposite,cameraAt(0,0,.024f),96,96,id,
+                    false,0,label,folder,false,false,pose,true,false,nullptr,nullptr,extras,0);
+            };
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            const auto mixedRawSeed=mixedCapture("receivers_mixed_routes_raw_seed",mixedRawView,a);
+            extras[0].world=mat4::translate({-.0119f,.014f,0});
+            const auto mixedRawMove=mixedCapture("receivers_mixed_routes_raw_move",mixedRawView,aMoved);
+            extras[0].world=mat4::translate({-.012f,.014f,0});
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            const auto mixedMrtSeed=mixedCapture("receivers_mixed_routes_mrt_seed",mixedMrtView,a);
+            extras[0].world=mat4::translate({-.0119f,.014f,0});
+            const auto mixedMrtMove=mixedCapture("receivers_mixed_routes_mrt_move",mixedMrtView,aMoved);
+            verifyMixed(mixedRawSeed,mixedMrtSeed,19,1,16,1,2,0,16);
+            verifyMixed(mixedRawMove,mixedMrtMove,19,1,16,1,2,0,16);
+            require(mixedMrtSeed.receiverHistoryStored&&!mixedMrtSeed.receiverHistoryUsed&&
+                mixedMrtMove.receiverHistoryUsed&&mixedMrtMove.receiverMatchedSources==19,
+                "mixed CPU routes independent motion");
+            verifyStored(mixedMrtMove);
+            prisma.retireView(mixedRawView);prisma.retireView(mixedMrtView);
+            require(dev.waitForResourceIdle(),"mixed route resources retired");
+            releaseModel(dev,*extra);
+            std::puts("[macro-materials] PASS native mixed CPU routes and height composite MDI owner parity");
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            renderer.setModelMultiDrawEnabled(false);renderer.setModelInstancingEnabled(false);
+            renderer.setCpuMdiAdaptiveMode(oldAdaptive);renderer.setInstanceLimit(savedLimit);
+            require(dev.waitForResourceIdle(),"MDI fixture resource lifetime");
+            releaseModel(dev,*mdi);
+            std::puts("[macro-materials] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity");
+        }else std::puts("[macro-materials] native CPU MDI receiver capability unavailable");
+#if defined(AIVERSE_MACRO_TEST_VULKAN)
+        if(dev.supportsCompute()&&dev.supportsMultiDrawIndirect()&&dev.canUpdateSharedBuffers()){
+            // Same production metadata/pooled index owner and guarded
+            // single-source GPU compute contract as GeometryScene.
+            auto gpu=makeReliefScene();gpu->path="macro-gpu-strata-receiver";
+            gpu->materials[0].macro.mode=macro::MaterialMode::Granular;
+            gpu->materials[0].macro.maxDetail=3;
+            require(uploadModel(dev,*gpu,true)&&gpu->geometryPoolPage,"actual pooled STRATA source");
+            const auto gpuAsset=exactFrontiers(*gpu);
+            strata::GpuMetadataScene metadataScene;
+            const std::string sourceKey="macro-gpu-strata-receiver";
+            require(metadataScene.stage(dev,sourceKey,*gpu,gpuAsset),"production GPU metadata stage");
+            strata::GpuMetadataScene::IndexBinding binding{};
+            require(metadataScene.indexBinding(sourceKey,*gpu,binding),"real GPU pooled index binding");
+            const auto metadata=metadataScene.find(sourceKey,*gpu);
+            require(metadata.valid(),"resident GPU metadata");
+            strata::GpuClusterCulling selector;
+            const auto gpuCam=cameraAt(0,0,.003f);
+            const auto gpuLeft=mat4::translate({-.02f,0,0});
+            const auto gpuRight=mat4::translate({.019f,0,-.002f});
+            const auto gpuRightMoved=mat4::translate({.0188f,0,-.002f});
+            const auto gpuCapture=[&](const char* label,uint64_t id,float threshold,
+                    const mat4& ordinaryWorld,uint32_t expectedClusters,bool invalidView=false){
+                ModelDraw ordinary;ordinary.model=model.get();ordinary.materials=&off;
+                ordinary.world=ordinaryWorld;ordinary.persistentId=914;
+                ordinary.primitiveMaterialFilter=0;
+                const std::array<ModelDraw,1> extras{ordinary};
+                strata::GpuSelectionReadback selection{};
+                bool readbackReady=false;
+                const auto prepare=[&](ModelDraw& draw){
+                    const mat4 selectedWorld=draw.world*gpu->bindWorld[0];
+                    strata::GpuPassConfig config;
+                    config.viewProjection=renderer.viewProj();
+                    config.width=renderer.sceneWidth();config.height=renderer.sceneHeight();
+                    config.clipDepthZeroToOne=renderer.clipDepthZeroToOne();
+                    config.errorThresholdPixels=threshold;config.maxOutputClusters=16;
+                    strata::VulkanIndirectContract contract{};strata::GpuPassConfig guarded{};
+                    require(strata::prepareVulkanIndirectPrimitiveContract(dev,*gpu,gpuAsset,binding,0,
+                        config,false,contract,guarded,&error),"guarded GPU STRATA draw contract");
+                    strata::GpuSelectionSubmission submission{};
+                    require(selector.dispatch(dev,metadata,{strata::makeGpuSceneInstance(selectedWorld,0,1)},
+                        guarded,dev.frameSerial(),submission)&&
+                        strata::validateVulkanIndirectSubmission(dev,*gpu,contract,submission,&error),
+                        "actual GPU STRATA selection dispatch");
+                    require(selector.requestReadback(dev,submission,[&](strata::GpuSelectionReadback read){
+                        selection=std::move(read);readbackReady=true;
+                    }),"diagnostic completed-cut readback request");
+                    GpuIndexedSelectionPacket packet{};
+                    packet.commands=submission.indirect;packet.vertex=contract.vertex;packet.index=contract.index;
+                    packet.selectedWorld=selectedWorld;packet.viewProjection=guarded.viewProjection;
+                    if(invalidView)packet.viewProjection.m[0]+=.01f;
+                    packet.viewWidth=guarded.width;packet.viewHeight=guarded.height;
+                    packet.frameSerial=contract.expectedFrameSerial;packet.geometryRevision=contract.geometryRevision;
+                    packet.materialRevision=contract.materialRevision;packet.commandCapacity=submission.capacity;
+                    packet.sourceFirstIndex=contract.originalFirstIndex-gpu->gpuFirstIndex;
+                    packet.sourceIndexCount=contract.originalIndexCount;packet.sourceBaseVertex=contract.pooledBaseVertex;
+                    packet.sourceMesh=0;packet.sourcePrimitive=0;packet.expectedMaterial=contract.expectedMaterial;
+                    packet.metadata=metadata;packet.selector=&selector;packet.instanceToken=1;
+                    packet.errorThresholdPixels=threshold;packet.exclusive=true;
+                    draw.gpuIndexed=packet;draw.flags|=kDrawStatic;
+                    // Match GeometryScene's deliberate lack of a persistent
+                    // render-cache identity on GPU-selected ModelDraws.
+                    draw.persistentId=0;
+                };
+                auto c=captureView(dev,renderer,prisma,*gpu,nullptr,gpuCam,96,96,id,false,0,label,folder,
+                    false,false,gpuLeft,true,false,nullptr,nullptr,extras,0,prepare);
+                require(readbackReady&&selection.valid()&&selection.ranges.size()==expectedClusters,
+                    "actual completed parent/leaf GPU cut (diagnostic only)");
+                return c;
+            };
+            constexpr uint64_t strataRawView=933,strataMrtView=934,strataColdView=935;
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            const auto strataRawParent=gpuCapture("receivers_gpu_strata_raw_parent",strataRawView,100000.f,gpuRight,1);
+            const auto strataRawLeaf=gpuCapture("receivers_gpu_strata_raw_leaf",strataRawView,.001f,gpuRightMoved,2);
+            require(strataRawParent.strataGpuSubmitted==1&&strataRawLeaf.strataGpuSubmitted==1&&
+                !strataRawParent.receiversRequested&&!strataRawLeaf.receiversRequested,
+                "ordinary selected GPU frontier without receiver MRT");
+            prisma.retireView(strataRawView);
+            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            const auto strataParent=gpuCapture("receivers_gpu_strata_mrt_parent",strataMrtView,100000.f,gpuRight,1);
+            const auto strataLeaf=gpuCapture("receivers_gpu_strata_mrt_leaf",strataMrtView,.001f,gpuRightMoved,2);
+            const auto strataCold=gpuCapture("receivers_gpu_strata_mrt_cold",strataColdView,.001f,gpuRightMoved,2);
+            const auto verifyStrata=[&](const Capture& reference,const Capture& actual,const Capture* cold){
+                require(actual.strataGpuSubmitted==1&&!actual.strataGpuRejected&&!actual.strataGpuFallbackDraws&&
+                    actual.receiverMrtEncoded&&!actual.receiverReplayEncoded&&actual.receiversRequested,
+                    "one original GPU-selected STRATA submission, native receiver MRT");
+                require(actual.receiverSources.size()==2&&macro::validCompactReceiverTable(actual.receiverSources)&&
+                    actual.receivers.success()&&actual.receivers.format==gfx::PixelFormat::RGBA16F&&
+                    actual.receivers.pixels.size()==8*actual.pixels(),"current STRATA and stable direct source table");
+                (void)compareZoomReference(reference,actual);
+                verifyStored(actual);
+                size_t gpuVisible=0,stableVisible=0;
+                for(size_t p=0;p<actual.pixels();++p){
+                    float4 raw{};const auto* bytes=actual.receivers.pixels.data()+8*p;
+                    const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+                    if(actual.depthAt(p)==1.f){
+                        require(!macro::unpackTemporalReceiverHistory(encoded,raw),"STRATA background invalid");continue;
+                    }
+                    require(macro::unpackTemporalReceiverHistory(encoded,raw),"STRATA compact decode");
+                    const auto* observed=macro::decodeTemporalReceiver(raw,actual.depthAt(p),actual.receiverSources);
+                    require(observed!=nullptr,"actual native depth/owner match");
+                    if(observed->key.frameLocal){
+                        require(!observed->historyEligible&&observed->mode==2,"GPU-selected current-only receiver");
+                        ++gpuVisible;
+                        if(cold)require(std::memcmp(actual.receiverColor.pixels.data()+8*p,
+                            cold->receiverColor.pixels.data()+8*p,8)==0,"changed cut uses cold current colour");
+                    }else{
+                        require(observed->historyEligible&&observed->key.entity==914&&observed->mode==0,
+                            "stable ordinary receiver unaffected");
+                        ++stableVisible;
+                    }
+                }
+                require(gpuVisible>32&&stableVisible>32,"both independently visible receiver classes");
+            };
+            verifyStored(strataCold);
+            verifyStrata(strataRawParent,strataParent,nullptr);
+            verifyStrata(strataRawLeaf,strataLeaf,&strataCold);
+            require(strataParent.receiverHistoryStored&&!strataParent.receiverHistoryUsed&&
+                strataLeaf.receiverHistoryStored&&strataLeaf.receiverHistoryUsed&&
+                strataLeaf.receiverMatchedSources==1&&!strataCold.receiverHistoryUsed,
+                "only stable direct receiver matches across GPU frontier change");
+            prisma.retireView(strataColdView);
+            const auto stalePacket=gpuCapture("receivers_gpu_strata_wrong_view",strataMrtView,.001f,gpuRightMoved,2,true);
+            require(!stalePacket.strataGpuSubmitted&&stalePacket.strataGpuRejected==1&&
+                stalePacket.strataGpuFallbackDraws==1&&!stalePacket.receiverMrtEncoded&&
+                !stalePacket.receiversRequested,"wrong-view packet follows ordinary fallback");
+            prisma.retireView(strataMrtView);
+            require(dev.waitForResourceIdle(),"STRATA receiver resources completed");
+            selector.shutdown(dev);metadataScene.shutdown(dev);releaseModel(dev,*gpu);
+            std::puts("[macro-materials] PASS Vulkan GPU STRATA native receiver exact cut and current-only history");
+        }else std::puts("[macro-materials] Vulkan GPU STRATA receiver capability unavailable");
+#endif
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
         const auto disabled=receiverCapture("receivers_disabled",left,right,packed,receiverView);
         require(!disabled.receiversRequested&&!disabled.receiverReplayEncoded&&!disabled.receiverHistoryStored&&
             !prisma.macroReceiverHistoryForDiagnostics(receiverView).valid(),"no stale metadata after opt-out");
         setEnv("AIVERSE_PRISMA_JITTER","1");
         setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS",hadR?savedR.c_str():nullptr);
+        setEnv("AIVERSE_MACRO_TEMPORAL_MRT",hadMrt?savedMrt.c_str():nullptr);
         prisma.retireView(receiverView);
         std::puts("[macro-materials] PASS receiver-aware temporal motion, local material rejection and history lifetime");
         std::puts("[macro-materials] PASS native receiver identity, depth agreement, stable source lookup and opt-out");
@@ -1102,6 +1718,240 @@ void strataCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
     portable.shutdown(dev);releaseModel(dev,*source);
     std::puts("[macro-materials] PASS actual portable STRATA parent/leaf granular replay");
 }
+// Focused physical Metal GPU ICB case. Unlike the CPU MDI fixture,
+// these opaque commands really use the GPU-generated ICB token.
+void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
+        RenderDeviceLifetime::Lease lease,const std::filesystem::path& folder){
+    require(dev.info().backend==gfx::Backend::Metal&&dev.supportsGpuEncodedIcb(),
+        "explicit physical GPU ICB capability required");
+    auto macroModel=makeReliefScene();
+    macroModel->path="macro-icb-stable-receiver";
+    macroModel->materials[0].macro.mode=macro::MaterialMode::Granular;
+    macroModel->materials[0].macro.maxDetail=3;
+    macroModel->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+    require(uploadModel(dev,*macroModel),"actual MACRO source upload");
+    auto ordinary=makeReliefScene();ordinary->path="macro-icb-current-only";
+    ordinary->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+    auto fusedMaterials=ordinary->materials;
+    fusedMaterials[0].macro.tileMetresU=fusedMaterials[0].macro.tileMetresV=.012f;
+    ordinary->materials[0].macro={};
+    ordinary->vertices.clear();ordinary->indices.clear();ordinary->meshes[0].primitives.clear();
+    macro_fixture::addQuad(*ordinary,ordinary->meshes[0],-.006f,.006f,-.006f,.006f,0,0);
+    ordinary->finalize();
+    const auto normalPixels=ordinary->images[0].sharedRgba;
+    require(bool(normalPixels)&&uploadModel(dev,*ordinary),"actual base-material ICB source upload");
+    auto settings=prisma.settings();
+    settings.effects.push_back(defaultPrismaEffect(PrismaType::TemporalResolve));prisma.setSettings(settings);
+    renderer.setModelInstancingEnabled(true);renderer.setModelMultiDrawEnabled(true);
+    renderer.setGpuAuthoredDrawEnabled(true);renderer.setCpuMdiAdaptiveMode(Renderer3D::CpuMdiPolicyMode::Forbid);
+    const auto setMrt=[](bool enabled){
+#if defined(_WIN32)
+        _putenv_s("AIVERSE_MACRO_TEMPORAL_MRT",enabled?"1":"0");
+#else
+        setenv("AIVERSE_MACRO_TEMPORAL_MRT",enabled?"1":"0",1);
+#endif
+    };
+    const auto cam=cameraAt(0,0,.024f);
+    const auto left=mat4::translate({-.02f,0,0});
+    std::array<ModelDraw,2> extras{};
+    for(size_t n=0;n<extras.size();++n){
+        extras[n].model=ordinary.get();extras[n].persistentId=914+n;
+        extras[n].primitiveMaterialFilter=0;extras[n].flags=kDrawStatic;
+        extras[n].world=mat4::translate({.012f,n==0?-.010f:.010f,0});
+    }
+    const auto capture=[&](const char* label,uint64_t id){
+        return captureView(dev,renderer,prisma,*macroModel,nullptr,cam,96,96,id,false,0,label,folder,
+            false,false,left,true,false,nullptr,nullptr,extras,0);
+    };
+    constexpr uint64_t referenceView=940,nativeView=941,coldView=942;
+    setMrt(false);
+    const auto raw=capture("gpu_icb_receiver_reference",referenceView);
+    require(raw.gpuIcbSubmissions==1&&raw.gpuIcbCommands==2&&!raw.gpuIcbExecuteFailed&&
+        !raw.receiversRequested,"ordinary GPU ICB prefix without receiver transaction");
+    prisma.retireView(referenceView);
+    setMrt(true);
+    const auto seed=capture("gpu_icb_receiver_native",nativeView);
+    extras[1].world=mat4::translate({.0118f,.010f,0});
+    const auto moved=capture("gpu_icb_receiver_move",nativeView);
+    const auto cold=capture("gpu_icb_receiver_cold",coldView);
+    (void)compareZoomReference(raw,seed);
+    (void)compareZoomReference(cold,moved);
+    const auto validate=[&](const Capture& c,const Capture* coldReference,uint8_t expectedMode=0){
+        require(c.gpuIcbSubmissions==1&&c.gpuIcbCommands==2&&!c.gpuIcbExecuteFailed&&
+            c.receiverMrtEncoded&&!c.receiverReplayEncoded&&c.receiversRequested,
+            "actual original GPU ICB submission inside native MRT");
+        require(c.receiverSources.size()==3&&macro::validCompactReceiverTable(c.receiverSources)&&
+            c.receivers.success()&&c.receivers.format==gfx::PixelFormat::RGBA16F&&
+            c.receivers.pixels.size()==8*c.pixels(),"complete compact source table");
+        require(c.receiverHistoryStored&&c.receiverColor.success()&&
+            c.receiverColor.pixels.size()==8*c.pixels(),"actual canonical HDR history bytes");
+        std::array<bool,32> visible{};size_t currentOnly=0,stable=0;
+        for(const auto& source:c.receiverSources){
+            if(source.key.frameLocal){
+                require(!source.historyEligible&&source.mode==expectedMode,"ICB current-only source actual physical mode");++currentOnly;
+            }else{
+                require(source.key.entity==913&&source.historyEligible&&source.mode==2,"stable MACRO source");++stable;
+            }
+        }
+        require(currentOnly==2&&stable==1,"distinct current-only ICB members");
+        for(size_t p=0;p<c.pixels();++p){
+            float4 decoded{};const auto* bytes=c.receivers.pixels.data()+8*p;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            if(c.depthAt(p)==1.f){require(!macro::unpackTemporalReceiverHistory(encoded,decoded),"ICB background invalid");continue;}
+            require(macro::unpackTemporalReceiverHistory(encoded,decoded),"ICB compact decode");
+            const auto* source=macro::decodeTemporalReceiver(decoded,c.depthAt(p),c.receiverSources);
+            require(source!=nullptr,"ICB actual native depth and source owner");
+            visible[source->owner-1]=true;
+            if(source->key.frameLocal&&coldReference)
+                require(std::memcmp(c.receiverColor.pixels.data()+8*p,coldReference->receiverColor.pixels.data()+8*p,8)==0,
+                    "ICB current-only pixel rejects old HDR history");
+        }
+        require(std::count(visible.begin(),visible.end(),true)==3,"all three receivers visible");
+    };
+    validate(seed,nullptr);validate(moved,&cold);validate(cold,nullptr);
+    require(!seed.receiverHistoryUsed&&moved.receiverHistoryUsed&&moved.receiverMatchedSources==1&&
+        !cold.receiverHistoryUsed,"only stable MACRO source maps between frames");
+    prisma.retireView(coldView);
+    setMrt(false);
+    const auto optOut=capture("gpu_icb_receiver_optout",nativeView);
+    require(optOut.gpuIcbSubmissions==1&&optOut.gpuIcbCommands==2&&!optOut.gpuIcbExecuteFailed&&
+        !optOut.receiversRequested&&!optOut.receiverHistoryStored,"ordinary ICB retained on native opt-out");
+    prisma.retireView(nativeView);
+    std::puts("[macro-materials] PASS Metal GPU ICB native receiver exact token and independent current-only owners");
+
+    // Four real physical fused modes over the same uploaded chart. The
+    // resident height image is created by the production transaction,
+    // never a test-only texture binding or CPU relief mesh.
+    auto colour=fusedMaterials;colour[0].macro.maxDetail=1;
+    auto grains=fusedMaterials;grains[0].macro.mode=macro::MaterialMode::Granular;grains[0].macro.maxDetail=3;
+    auto height=fusedMaterials;height[0].macro.mode=macro::MaterialMode::Normal;height[0].macro.maxDetail=2;
+    ModelImageRollbackPool rollback;std::string error;
+    {
+        ModelImageUploadTransaction tx(dev,rollback,lease);
+        require(macro::stageResidentNormalRelief(dev,tx,*ordinary,height[0],
+            "periodic-normal.png",&error)&&tx.commit()==1,"resident GPU ICB derived height");
+    }
+    auto composite=height;
+    composite[0].macro.mode=macro::MaterialMode::Granular;composite[0].macro.maxDetail=3;
+    require(macro::appearanceEnabled(colour[0].macro)&&macro::analyticSurfaceEnabled(grains[0].macro)&&
+        macro::residentHeightReliefTexture(dev,*ordinary,height[0]).valid()&&
+        macro::residentHeightReliefTexture(dev,*ordinary,composite[0]).valid()&&
+        macro::analyticSurfaceEnabled(composite[0].macro),"actual four fused ICB material permutations");
+    const char* macroFlag=std::getenv("AIVERSE_MACRO_GPU_ICB");
+    require(macroFlag&&std::strcmp(macroFlag,"1")==0,"explicit fused GPU ICB opt-in");
+    const std::array<const std::vector<Material>*,4> modes{&colour,&grains,&height,&composite};
+    for(uint8_t mode=1;mode<=4;++mode){
+        for(auto& extra:extras)extra.materials=modes[mode-1];
+        extras[1].world=mat4::translate({.012f,.010f,0});
+        const uint64_t cpuView=950+mode*4,icbView=cpuView+1,mrtView=cpuView+2,coldModeView=cpuView+3;
+        const std::string prefix="gpu_icb_fused_mode"+std::to_string(mode);
+        // Full CPU ordinary control, then actual GPU ICB control without
+        // MRT, then native MRT with identical current pose and material.
+        renderer.setGpuAuthoredDrawEnabled(false);renderer.setModelMultiDrawEnabled(false);
+        setMrt(false);
+        const auto cpu=capture((prefix+"_cpu").c_str(),cpuView);
+        require(!cpu.gpuIcbSubmissions&&!cpu.gpuIcbCommands,"CPU control does not execute ICB");
+        prisma.retireView(cpuView);
+        renderer.setModelMultiDrawEnabled(true);renderer.setGpuAuthoredDrawEnabled(true);
+        const auto gpu=capture((prefix+"_icb").c_str(),icbView);
+        require(gpu.gpuIcbSubmissions==1&&gpu.gpuIcbCommands==2&&!gpu.gpuIcbExecuteFailed&&
+            !gpu.receiversRequested,"actual ordinary fused GPU ICB without MRT");
+        prisma.retireView(icbView);
+        const auto tier=macro::logicalScreenDetail(mode);
+        require(gpu.detailDraws[tier]>=(tier==3?3u:2u),"actual ordinary ICB logical MACRO tier counters");
+        (void)compareZoomReference(cpu,gpu);
+        setMrt(true);
+        const auto native=capture((prefix+"_mrt").c_str(),mrtView);
+        validate(native,nullptr,mode);
+        require(native.detailDraws[tier]==gpu.detailDraws[tier],"native fused tier matches ordinary ICB");
+        (void)compareZoomReference(gpu,native);
+        extras[1].world=mat4::translate({.0118f,.010f,0});
+        const auto motion=capture((prefix+"_motion").c_str(),mrtView);
+        const auto coldMode=capture((prefix+"_cold").c_str(),coldModeView);
+        validate(motion,&coldMode,mode);validate(coldMode,nullptr,mode);
+        (void)compareZoomReference(motion,coldMode);
+        require(native.receiverHistoryStored&&!native.receiverHistoryUsed&&
+            motion.receiverHistoryUsed&&motion.receiverMatchedSources==1&&!coldMode.receiverHistoryUsed,
+            "only stable CPU receiver maps for fused GPU ICB");
+        // Verify actual relief (not a colour-only downgrade) on ICB
+        // pixels against the same base-material ICB capture.
+        size_t changed=0,nearer=0;
+        for(size_t p=0;p<native.pixels();++p){
+            float4 decoded{};const auto* bytes=native.receivers.pixels.data()+8*p;
+            const float4 encoded{decodeHalf(bytes),decodeHalf(bytes+2),decodeHalf(bytes+4),decodeHalf(bytes+6)};
+            if(!macro::unpackTemporalReceiverHistory(encoded,decoded))continue;
+            const auto* source=macro::decodeTemporalReceiver(decoded,native.depthAt(p),native.receiverSources);
+            if(!source||!source->key.frameLocal)continue;
+            changed+=std::memcmp(native.hdr.pixels.data()+8*p,seed.hdr.pixels.data()+8*p,8)!=0;
+            if(mode==1)require(native.depthAt(p)==seed.depthAt(p),"colour ICB preserves native depth");
+            else nearer+=native.depthAt(p)<std::nextafter(seed.depthAt(p),0.f);
+        }
+        require(changed>32&&(mode==1||nearer>32),"visible fused ICB appearance/positive relief");
+        prisma.retireView(mrtView);prisma.retireView(coldModeView);
+        std::printf("[macro-materials] PASS Metal GPU ICB fused physical mode %u\n",unsigned(mode));
+    }
+    // The GPU ICB token remains the selected path during automatic
+    // retreat to Base. Use a smaller grain diameter than height pitch so
+    // increasing screen resolution visits all four logical tiers.
+    auto autoComposite=composite;
+    auto& autoProfile=autoComposite[0].macro;
+    autoProfile.appearance.firstScaleMetres=.006f;
+    autoProfile.grain.cellMetres=.00048f;autoProfile.grain.minDiameter=.00031f;
+    autoProfile.grain.maxDiameter=.00045f;autoProfile.grain.maxHeight=.00020f;
+    require(macro::validMaterialProfile(autoProfile)&&macro::analyticSurfaceEnabled(autoProfile)&&
+        macro::residentHeightReliefTexture(dev,*ordinary,autoComposite[0]).valid(),"auto ICB metric profile");
+    for(auto& extra:extras)extra.materials=&autoComposite;
+    extras[1].world=mat4::translate({.012f,.010f,0});
+    const std::array<int,4> autoSizes{8,32,160,256};
+    const std::array<uint8_t,4> autoModes{0,1,3,4};
+    for(size_t level=0;level<autoSizes.size();++level){
+        const int size=autoSizes[level];const uint8_t mode=autoModes[level];
+        const auto runAuto=[&](bool native,uint64_t id){
+            setMrt(native);
+            const std::string label="gpu_icb_auto_"+std::to_string(level)+(native?"_mrt":"_ordinary");
+            return captureView(dev,renderer,prisma,*macroModel,nullptr,cam,size,size,id,false,0,label.c_str(),
+                folder,true,false,left,true,false,nullptr,nullptr,extras,0);
+        };
+        const uint64_t rawView=985+2*level,nativeAutoView=rawView+1;
+        const auto raw=runAuto(false,rawView);
+        const auto native=runAuto(true,nativeAutoView);
+        require(raw.gpuIcbSubmissions==1&&raw.gpuIcbCommands==2&&!raw.gpuIcbExecuteFailed&&
+            native.gpuIcbSubmissions==1&&native.gpuIcbCommands==2&&!native.gpuIcbExecuteFailed,
+            "actual GPU ICB retained on every automatic tier");
+        require(native.receiverMrtEncoded&&native.receiverHistoryStored&&
+            native.receiverSources.size()==3&&macro::validCompactReceiverTable(native.receiverSources)&&
+            native.receivers.success()&&native.receivers.format==gfx::PixelFormat::RGBA16F&&
+            native.receivers.pixels.size()==8*native.pixels(),"auto ICB native source table");
+        unsigned gpuMembers=0;
+        for(const auto& source:native.receiverSources)if(source.key.frameLocal){
+            require(source.mode==mode&&!source.historyEligible,"actual auto GPU ICB physical mode");++gpuMembers;
+        }
+        require(gpuMembers==2&&raw.detailDraws==native.detailDraws,"auto ICB counters match ordinary");
+        (void)compareZoomReference(raw,native);
+        prisma.retireView(rawView);prisma.retireView(nativeAutoView);
+    }
+    std::puts("[macro-materials] PASS automatic GPU ICB native MRT base colour height composite");
+    for(auto& extra:extras)extra.materials=&composite;
+    // Disabling only the fused opt-in preserves CPU analytical shading;
+    // GPU-authored selection stays enabled for supported ordinary groups.
+#if defined(_WIN32)
+    _putenv_s("AIVERSE_MACRO_GPU_ICB","0");
+#else
+    setenv("AIVERSE_MACRO_GPU_ICB","0",1);
+#endif
+    // Keep GPU authoring and MDI enabled: only the fused opt-in changed.
+    // Restore the exact seed pose for the CPU fallback comparison.
+    extras[1].world=mat4::translate({.012f,.010f,0});
+    setMrt(false);
+    const auto disabled=capture("gpu_icb_fused_disabled",980);
+    require(!disabled.gpuIcbSubmissions&&disabled.detailDraws[3]>=3,
+        "disabled fused ICB keeps CPU analytical surface");
+    prisma.retireView(980);
+    require(dev.waitForResourceIdle(),"ICB receiver resources completed");
+    releaseModel(dev,*ordinary);releaseModel(dev,*macroModel);
+    std::puts("[macro-materials] PASS Metal GPU ICB fused colour grain height composite and opt-out");
+}
+
 // Separate full-HD review workload; do not make a short correctness test
 // silently expensive. Material names describe procedural swatches, not
 // scanned photographs or a claim of artistic realism.
@@ -1304,10 +2154,12 @@ int aiverseMain(int argc,char** argv){
     std::puts("CTEST_FULL_OUTPUT");
     require(argc==3||argc==4,"capture directory, dedicated/pooled mode and optional gallery");
     const bool gallery=argc==4&&std::strcmp(argv[3],"gallery")==0;
-    require(argc==3||gallery,"known optional fixture mode");
+    const bool icb=argc==4&&std::strcmp(argv[3],"icb")==0;
+    require(argc==3||gallery||icb,"known optional fixture mode");
     const bool pooled=std::strcmp(argv[2],"pooled")==0;
     require(pooled||std::strcmp(argv[2],"dedicated")==0,"explicit geometry allocation mode");
     require(!gallery||!pooled,"gallery uses dedicated source storage");
+    require(!icb||pooled,"ICB fixture requires explicitly enabled Metal indirect backend");
     require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
         std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,"explicit opt-in only");
     #if defined(AIVERSE_MACRO_TEST_VULKAN)
@@ -1339,6 +2191,7 @@ int aiverseMain(int argc,char** argv){
     require(prisma.active(),"HDR PRISMA active");
     const std::filesystem::path folder(argv[1]);std::filesystem::create_directories(folder);
     if(gallery)galleryCases(dev,renderer,prisma,lifetime.lease(),folder);
+    else if(icb)gpuIcbReceiverCases(dev,renderer,prisma,lifetime.lease(),folder);
     else{
         materialCases(dev,renderer,prisma,lifetime.lease(),folder,pooled);
         fineSheetCases(dev,renderer,prisma,folder,pooled);
@@ -1346,6 +2199,8 @@ int aiverseMain(int argc,char** argv){
     }
     require(dev.waitForResourceIdle(),"real idle before teardown");
     renderer.shutdown();prisma.shutdown();lifetime.retire();
-    std::puts(gallery?"[macro-gallery] native gallery PASS":"[macro-materials] native material and portable STRATA scene PASS");
+    std::puts(gallery?"[macro-gallery] native gallery PASS":
+        icb?"[macro-materials] native GPU ICB receiver fixture PASS":
+        "[macro-materials] native material and portable STRATA scene PASS");
     return 0;
 }

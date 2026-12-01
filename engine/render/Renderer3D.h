@@ -31,6 +31,7 @@
 #include "MacroScreenDemand.h"
 #include "MacroSelectedCommands.h"
 #include "MacroTemporalReceivers.h"
+#include "MacroFocus.h"
 #include "MacroTileScratchPool.h"
 #include "ModelVirtualTextureSampling.h"
 #include "GpuMaterialResourceTable.h"
@@ -175,6 +176,8 @@ struct PostFrame { mat4 viewProj; float3 cameraPos; Lighting lighting; int width
                    macro::RigidTemporalFrame macroRigidMotion{};
                    // Current-frame native replay, not an accepted temporal history.
                    macro::TemporalReceiverFrame macroReceivers{};
+                   // Lens-only hint from the actual main-view detail counters.
+                   macro::MacroFocusFrame macroFocus{};
                  }; // sunShadow: empty when shadows are off
 class PostProcess {
 public:
@@ -193,6 +196,8 @@ public:
     // alive through the real submission fence; no history allocation here.
     virtual bool wantsMacroReceiverReplay() const {return false;}
     virtual macro::TemporalReceiverTargets macroReceiverReplayTargets(
+            int,int,gfx::TextureHandle) {return {};}
+    virtual macro::TemporalReceiverTargets macroReceiverNativeTargets(
             int,int,gfx::TextureHandle) {return {};}
     // Optional authored ray of the screen-space reflections (world length, world thickness, screen
     // steps): the renderer's forward water/model SSR then follows the same recipe as the post pass.
@@ -2096,10 +2101,29 @@ private:
     bool bindMeshDrawState(const DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
+    bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
+    bool makeMacroTemporalReceiverSource(const macro::SelectedOpaqueCommand& cmd,
+            macro::TemporalReceiverSource& source,bool allowFrameLocal=false) const;
+    // GPU ICB group index refers to the current frame's prepared token,
+    // never to a CPU draw reconstructed from its source range.
+    struct MacroReceiverBatch {
+        uint32_t count=0; bool cpuMdi=false; bool gpuStrata=false;
+        uint32_t gpuIcbGroup=UINT32_MAX;
+    };
+    bool macroBatchAnalyticEligible(const uint32_t* items,uint32_t count,int phase) const;
+    uint8_t macroBatchScreenDetail(const uint32_t* items,uint32_t count,int phase) const;
+    bool macroGpuIcbMaterialEligible(const ModelItem& item) const;
+    bool canSubmitHomogeneousGpuIcbGroup(uint32_t group,std::span<const uint32_t> members,
+            bool requireReceiverOwners);
+    bool renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int h,
+            std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches);
+    uint64_t packModelIndirectCommands(const uint32_t* items,uint32_t count,
+            std::vector<gfx::DrawIndexedIndirectCommand>& out) const;
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
-                        const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1);
+                        const macro::TileModelUniforms* tileUniforms=nullptr,uint8_t tilePass=0,int forcedMacroMode=-1,
+                        uint8_t* appliedScreenDetail=nullptr);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
@@ -2601,6 +2625,8 @@ private:
     macro::RigidTemporalFrame macroRigidMotion_{};
     std::vector<macro::TemporalReceiverSource> macroReceiverSources_;
     macro::TemporalReceiverFrame macroReceiverFrame_{};
+    // Armed only around the original main opaque renderModels invocation.
+    const gfx::PassDesc* macroReceiverMrtPass_=nullptr;
     bool macroTemporalTracking_=false;
     // Material GPU-state equivalence is pass-independent within one scene.
     // Resolve each distinct (model, material) once for shadows, colour,
@@ -2651,6 +2677,10 @@ private:
     struct GpuEncodedBatch {
         std::vector<uint32_t> items;
         uint32_t token = 0;
+        uint32_t macroReceiverOwnerMask=0; // exact CPU-authored U0 snapshot
+        bool fusedMacro=false;
+        gfx::TextureHandle macroNormalTexture{},macroHeightTexture{};
+        uint64_t macroGeometryRevision=0,macroMaterialRevision=0;
         // Capture the exact external resources when GPU commands are
         // encoded. A Horizon revision switch can change bindings between
         // prepareGpuModelDraws() and the actual scene render pass.
@@ -2663,7 +2693,7 @@ private:
         bool mixedPbrResources = false;
         bool shaderGraph = false;
         bool mixedGraphSources = false;
-        Material pbrPipelineSnapshot; // frozen pipeline-only safety contract
+        Material pbrPipelineSnapshot; // pipeline-only for per-command PBR; exact material for fused MACRO
         std::vector<GpuMaterialResourceTicket> perCommandTickets;
         // CPU table snapshot validates each command before ICB execution. The Metal GPU ICB
         // still inherits homogeneous fragment resources per submission.

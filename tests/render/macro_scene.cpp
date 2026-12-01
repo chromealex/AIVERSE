@@ -4,6 +4,8 @@
 #include "engine/render/MacroSurface.h"
 #include "engine/render/MacroComposite.h"
 #include "engine/render/MacroTemporalReceivers.h"
+#include "engine/gfx/GpuIcbReceiverOwners.h"
+#include "engine/gfx/GpuIcbMacroContract.h"
 #include "engine/bake/Half.h"
 #include <cassert>
 #include <cmath>
@@ -94,6 +96,37 @@ static void testRigidMacroMotion(){
     assert(!rigidMacroPreviousProjection(previous,previous,camera,mapped));
 }
 static void testTemporalReceivers(){
+    using namespace aiverse::gfx;
+    assert(gpuIcbMacroShaderMode("ordinary shader")==0);
+    for(uint8_t mode=1;mode<=4;++mode){
+        const auto define=gpuIcbMacroModeDefine(mode);
+        assert(gpuIcbMacroShaderMode("prefix\n"+define+"fragment")==mode);
+        assert(gpuIcbMacroUniformBytes(mode)==(mode==1?48u:112u));
+        assert(gpuIcbMacroUsesHeight(mode)==(mode>=3));
+        assert(gpuIcbMacroShaderMode(define+define)==invalidGpuIcbMacroMode);
+    }
+    assert(gpuIcbMacroModeDefine(0).empty()&&gpuIcbMacroModeDefine(5).empty());
+    assert(gpuIcbMacroShaderMode("#define AIVERSE_MACRO_GPU_ICB_MODE 0\n")==invalidGpuIcbMacroMode);
+    assert(gpuIcbMacroShaderMode("#define AIVERSE_MACRO_GPU_ICB_MODE 5\n")==invalidGpuIcbMacroMode);
+    assert(gpuIcbMacroShaderMode("#define AIVERSE_MACRO_GPU_ICB_MODE 1")==invalidGpuIcbMacroMode);
+    assert(gpuIcbMacroShaderMode("#define AIVERSE_MACRO_GPU_ICB_MODE 11\n")==invalidGpuIcbMacroMode);
+    // CPU-authored GPU ICB instance owner lane: arbitrary command order,
+    // exact 144-byte stride, unique bounded integral owner.
+    std::array<float,32u*36u> instances{};
+    for(uint32_t n=0;n<32;++n)instances[n*36u+34u]=float(32u-n);
+    const auto mask=[&](uint32_t count,size_t bytes){
+        return aiverse::gfx::compactIcbReceiverOwnerMask(instances.data(),bytes,count);
+    };
+    assert(mask(32,sizeof(instances))==UINT32_MAX);
+    assert(mask(2,2*36*sizeof(float))==0xc0000000u);
+    assert(!mask(0,0)&&!mask(33,sizeof(instances))&&!mask(2,sizeof(instances)));
+    assert(!aiverse::gfx::compactIcbReceiverOwnerMask(nullptr,sizeof(instances),32));
+    instances[34]=31.f;assert(!mask(32,sizeof(instances)));
+    instances[34]=0.f;assert(!mask(32,sizeof(instances)));
+    instances[34]=33.f;assert(!mask(32,sizeof(instances)));
+    instances[34]=1.5f;assert(!mask(32,sizeof(instances)));
+    instances[34]=std::numeric_limits<float>::quiet_NaN();assert(!mask(32,sizeof(instances)));
+    instances[34]=32.f;assert(mask(32,sizeof(instances))==UINT32_MAX);
     assert(temporalReceiverBudget(1920,1080,1)&&!temporalReceiverBudget(3840,2160,1));
     assert(!temporalReceiverBudget(1920,1080,32)&&!temporalReceiverBudget(0,1,1));
     TemporalReceiverSource a,b;
@@ -129,6 +162,21 @@ static void testTemporalReceivers(){
     auto edited=now;edited[0].revision++;
     assert(buildReceiverMotionMappings(edited,prior,mat4::identity(),rows)==1);
     assert(rows[0].owners[0]==2.f&&rows[1].owners[0]==0.f);
+    auto selected=now;selected[0].historyEligible=false;
+    auto selectedPrior=prior;selectedPrior[0].historyEligible=false;
+    assert(validTemporalReceiverTable(selected));
+    assert(!matchPreviousTemporalReceiver(selected[0],prior));
+    assert(!matchPreviousTemporalReceiver(now[0],selectedPrior));
+    assert(!temporalReceiverPreviousProjection(prior[0],selected[0],mat4::identity(),mapped));
+    assert(!temporalReceiverPreviousProjection(selectedPrior[0],now[0],mat4::identity(),mapped));
+    assert(buildReceiverMotionMappings(selected,prior,mat4::identity(),rows)==1);
+    assert(rows[0].owners[0]==2.f&&rows[1].owners[0]==0.f);
+    assert(buildReceiverMotionMappings(now,selectedPrior,mat4::identity(),rows)==1);
+    auto local=selected;local[0].key.frameLocal=true;
+    assert(validTemporalReceiverTable(local));
+    assert(decodeTemporalReceiver({.3f,1,0,2},.3f,local)==&local[0]);
+    assert(buildReceiverMotionMappings(local,local,mat4::identity(),rows)==1);
+    local[0].historyEligible=true;assert(!validTemporalReceiverTable(local));
     auto invalid=prior;invalid[1].owner=invalid[0].owner;
     assert(buildReceiverMotionMappings(now,invalid,mat4::identity(),rows)==0);
     assert(rows[0].owners[0]==0.f);

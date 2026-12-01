@@ -636,7 +636,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
     macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
     macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
-    macroReceiverFrame_={};macroReceiverSources_.clear();
+    macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -692,7 +692,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};
     macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;
-    macroReceiverFrame_={};macroReceiverSources_.clear();
+    macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -2270,6 +2270,15 @@ void Renderer3D::resolvePrisma() {
     f.macroTemporal=macroTemporalStamp_;
     f.macroRigidMotion=macroRigidMotion_;
     f.macroReceivers=macroReceiverFrame_;
+    // Use the actually submitted logical tier, not authored cap or a
+    // requested quality. This does not claim per-pixel GPU visibility.
+    uint8_t focusTier=0;
+    for(uint8_t tier=1;tier<=3;++tier)if(macroDetailDraws_[tier])focusTier=tier;
+    if(focusTier&&!cam_.obliqueClip&&f.width>0&&f.height>0){
+        const auto projection=cam_.proj(float(f.width)/float(f.height),dev_->info().clipDepthZeroToOne);
+        const auto targetView=cam_.view()*float4{cam_.target.x,cam_.target.y,cam_.target.z,1.f};
+        f.macroFocus={focusTier,-targetView.z,std::abs(projection.at(1,1)),cam_.ortho,true};
+    }
     post->resolve(*dev_, postOut_, f);
     macroReceiverFrame_={};macroReceiverSources_.clear();
     gfx::TextureInfo outputInfo{};
@@ -2648,6 +2657,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // freshly cleared and can only be owned by one stable rigid node.
     // No guessed screen bounds, mixed scene depth, GPU frontier or replay.
     const bool rigidInventory=macroTemporalTracking_&&!macroOpaqueTilePass_&&!capture&&
+        !gpuModelCommandsReady_&&
         !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
@@ -2659,7 +2669,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             return first.motionPersistentId!=0&&first.motionNodeIndex>=0&&
                 item.motionPersistentId==first.motionPersistentId&&
                 item.motionNodeIndex==first.motionNodeIndex&&item.model==first.model&&
-                item.inView&&item.rigid&&item.outline.w==0.f&&
+                item.inView&&item.rigid&&!item.gpuIndexed.valid()&&
+                item.model&&!item.model->hasPortableImageAlias()&&item.outline.w==0.f&&
                 item.mat&&item.mat->alpha==AlphaMode::Opaque&&!item.mat->transparent&&
                 item.tint.w>=.99f&&!(item.flags&kDrawTransparent)&&
                 macro::sameTemporalTransform(item.world,first.world)&&
@@ -2721,7 +2732,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
     const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     if(gbufferPass)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SurfaceMrt);
+    const char* receiverMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+    if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&
+       !gbufferPass&&!surfaceGBufferStatus_.requested&&mainPass.clearColorEnabled)
+        macroReceiverMrtPass_=&mainPass;
     renderModels(1);
+    macroReceiverMrtPass_=nullptr;
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
@@ -2773,7 +2789,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // without an additional raster pass or receiver history. Keep that
     // fast path even when the multi-source option is enabled.
     if(receiverInventory&&macroCommandsComplete&&macroTemporalStamp_.depthMembers&&
-       !macroRigidMotion_.certified)
+       !macroRigidMotion_.certified&&!macroReceiverFrame_.encoded)
         replayMacroTemporalReceivers(*post_,mainPass,sw,sh);
     // Close only the actual final opaque pass. Never touch a swapchain/LDR
     // target, a shadow/SSR capture, or the whole-view SSAA path. The post
