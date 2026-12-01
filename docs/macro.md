@@ -1107,6 +1107,44 @@ remaining work. Inspect `macroLocalTileStats()` and
 `macroOpaqueReplayBlockers()`; encoded means CPU-side submission, not
 actual completed or visible output.
 
+### Stage 15C3c3 — mixed Mesh/model occlusion and native depth gate
+
+The experimental automatic local tile path now also accepts ordinary
+opaque Renderer3D Mesh draws alongside the compatible model/PBR path.
+`MacroTileMeshShaders.h` adds native, base and candidate permutations of
+the existing lit Mesh shader, with the original vertex/index layout,
+fixed-function depth, lighting, tint and geometry. Only clip xy is
+cropped; the original camera projection stays in U1. Native/base
+publish a non-MACRO owner (state 1); candidate writes depth and missing
+state (0) so a Mesh can occlude the microgeometry but never become a
+MACRO candidate. Ordinary Mesh shading is not a new authored MACRO
+material route. The renderer shares `bindMeshDrawState` with the native
+pass rather than maintaining a second uniform packing path. Three
+optional FP32 scratch pipelines are initialized lazily and retired at
+the renderer's confirmed-idle shutdown. Water-flow/marked water and
+unrepresented custom opaque geometry remain explicit fallbacks.
+
+`GpuNativeTileTarget::sceneDepth` is now mandatory. Composition samples
+the actual original full-view depth attachment at the destination
+pixel, not the scratch tile depth. Replay native-centre depth must
+match within four adjacent float32 representable values (signed zero
+canonicalized; nonfinite/out-of-range and clear depth 1 are rejected).
+This is an additional conservative guard alongside the existing owner,
+sample-site and coverage admission; it is not a proof of ownership for
+coplanar draws. No depth write or CPU readback is introduced. On
+mismatch the GPU leaves the native HDR pixel untouched. The borrowed
+native scene depth shares the physical orientation of the scene colour;
+cropped metadata keeps its independently declared orientation.
+
+TerraWeave/heightfield terrain still enters through a custom opaque
+callback. Its existing immutable selected LOD/morph/texture snapshot
+is the next integration point: provide a genre-neutral exact replay
+contract and compatible metadata shaders, not a second terrain LOD
+selector or an approximate depth proxy. MACRO material authoring for
+terrain, arbitrary custom passes and GPU ICB remain pending. Full
+engine shader/RHI compilation and hardware visual acceptance have not
+been performed at this stage.
+
 ## Verification
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
