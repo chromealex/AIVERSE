@@ -5,6 +5,7 @@
 #include "engine/render/GiGpuBvh.h"
 #include "engine/render/GiCpuAlphaImage.h"
 #include "engine/render/MacroRayGrainVisibility.h"
+#include "engine/render/MacroRayReliefVisibility.h"
 #include <memory>
 #include <span>
 #include <optional>
@@ -16,16 +17,20 @@ namespace aiverse::render {
 struct GiCpuAlphaTriangle {
     static constexpr uint32_t Opaque=UINT32_MAX;
     static constexpr uint32_t Grain=UINT32_MAX-1u; // opaque analytical grain, UV is metric
+    static constexpr uint32_t Relief=UINT32_MAX-2u; // continuous/composite, UV is normalized
     uint32_t image=Opaque;
     std::array<float2,3> uv{};
     std::array<float,3> vertexAlpha{1,1,1};
     float baseAlpha=1.f,cutoff=.5f;
     macro::RayGrainProfile grain{};
+    uint32_t reliefSource=UINT32_MAX; // index into immutable CPU-only relief sources
 };
 class GiCpuAlphaVisibility {
 public:
     static constexpr size_t kMaxImages=256;
-    static constexpr size_t kMaxGrainTriangles=8192;
+    static constexpr size_t kMaxGrainTriangles=8192; // shared analytical/relief triangle cap
+    static constexpr size_t kMaxReliefSources=128;
+    static constexpr size_t kMaxReliefBytes=32u*1024u*1024u;
     static constexpr size_t kMaxAlphaBytes=64u*1024u*1024u;
     static constexpr uint32_t kMaxDimension=4096;
     // Complete immutable reference snapshot; invalid input returns no
@@ -33,25 +38,37 @@ public:
     static std::optional<GiCpuAlphaVisibility> build(
             std::vector<GiGpuBvhTri> triangles,
             std::vector<GiCpuAlphaTriangle> coverage,
-            std::vector<GiCpuAlphaImage> images) {
+            std::vector<GiCpuAlphaImage> images,
+            std::vector<macro::RayReliefSource> reliefSources={}) {
         if(images.size()>kMaxImages)return {};
         std::vector<std::shared_ptr<const GiCpuAlphaImage>> shared;
         shared.reserve(images.size());
         for(auto& image:images)shared.push_back(std::make_shared<const GiCpuAlphaImage>(std::move(image)));
-        return buildShared(std::move(triangles),std::move(coverage),std::move(shared));
+        return buildShared(std::move(triangles),std::move(coverage),std::move(shared),std::move(reliefSources));
     }
     // Retained source generations can be shared without copying alpha bytes.
     // The caller must guarantee immutable backing storage.
     static std::optional<GiCpuAlphaVisibility> buildShared(
             std::vector<GiGpuBvhTri> triangles,
             std::vector<GiCpuAlphaTriangle> coverage,
-            std::vector<std::shared_ptr<const GiCpuAlphaImage>> images) {
+            std::vector<std::shared_ptr<const GiCpuAlphaImage>> images,
+            std::vector<macro::RayReliefSource> reliefSources={}) {
         if(triangles.size()>GiGpuBvh::kMaxPagedTriangles||
-           coverage.size()!=triangles.size()||images.size()>kMaxImages)return {};
-        const auto bytes=validateCoverage(coverage,images);
+           coverage.size()!=triangles.size()||images.size()>kMaxImages||
+           reliefSources.size()>kMaxReliefSources)return {};
+        const auto bytes=validateCoverage(coverage,images,reliefSources);
         if(!bytes)return {};
-        float padding=0.f;
-        size_t grainCount=0;
+        size_t reliefBytes=0;
+        for(const auto& source:reliefSources){
+            if(!macro::validRayReliefSource(source))return {};
+            // Charge actual immutable tile payload, even when a caller
+            // supplies the same tile under two material source indices.
+            const size_t size=source.tile->heights.size()*(sizeof(float)+sizeof(float3));
+            if(size>kMaxReliefBytes-reliefBytes||size>kMaxAlphaBytes-*bytes-reliefBytes)return {};
+            reliefBytes+=size;
+        }
+        float padding=0.f,reliefPadding=0.f;
+        size_t grainCount=0,reliefCount=0;
         for(size_t i=0;i<triangles.size();++i){
             const auto& t=triangles[i];
             const auto& cov=coverage[i];
@@ -59,6 +76,11 @@ public:
                 if(!macro::rayGrainChartValid(t,cov.uv,cov.grain))return {};
                 padding=std::max(padding,macro::rayGrainPadding(cov.grain));
                 ++grainCount;
+            }else if(cov.image==GiCpuAlphaTriangle::Relief){
+                const auto& source=reliefSources[cov.reliefSource];
+                if(!macro::rayReliefChartValid(t,cov.uv,source))return {};
+                reliefPadding=std::max(reliefPadding,macro::rayReliefPadding(source));
+                ++reliefCount;
             }
             for(const auto& p:{t.a,t.b,t.c})
                 if(!finite3({p.x,p.y,p.z})||std::abs(p.x)>50000000.f||
@@ -72,13 +94,18 @@ public:
         for(uint32_t index:order)result.coverage_.push_back(coverage[index]);
         result.images_=std::move(images);
         result.alphaBytes_=*bytes;result.grainPadding_=padding;result.grainCount_=grainCount;
+        result.reliefSources_=std::move(reliefSources);result.reliefBytes_=reliefBytes;
+        result.reliefCount_=reliefCount;result.reliefPadding_=reliefPadding;
         return result;
     }
     size_t triangleCount()const noexcept{return coverage_.size();}
     size_t alphaBytes()const noexcept{return alphaBytes_;}
     size_t grainTriangleCount()const noexcept{return grainCount_;}
     float maxGrainRayPadding()const noexcept{return grainPadding_;}
-    // Alpha reference keeps explicit caller LOD. Grains use a bounded ray
+    size_t reliefTriangleCount()const noexcept{return reliefCount_;}
+    size_t reliefBytes()const noexcept{return reliefBytes_;}
+    float maxRayPadding()const noexcept{return std::max(grainPadding_,reliefPadding_);}
+    // Alpha reference keeps explicit caller LOD. Grain and relief use a bounded ray
     // cone (world radii at receiver/source), not screen derivatives.
     // Invalid rays return no result, not misleading clear visibility.
     std::optional<GiGpuBvh::RayHit> trace(float3 origin,float3 direction,
@@ -91,13 +118,16 @@ public:
         if(!finite3(origin)||!finite3(direction)||!std::isfinite(limit)||limit<=0.f||
            !std::isfinite(lod)||!std::isfinite(d2)||d2<=0.f||
            !std::isfinite(cone.x)||!std::isfinite(cone.y)||cone.x<0||cone.y<0||
-           (grainCount_&&std::abs(d2-1.f)>1e-3f))return {};
-        return bvh_.traceAdjusted(origin,direction,limit,grainPadding_,
+           ((grainCount_||reliefCount_)&&std::abs(d2-1.f)>1e-3f))return {};
+        return bvh_.traceAdjusted(origin,direction,limit,maxRayPadding(),
             [&](uint32_t index,float b,float c,float hit){
                 const auto& cov=coverage_[index];
                 if(cov.image==GiCpuAlphaTriangle::Opaque)return hit;
                 if(cov.image==GiCpuAlphaTriangle::Grain)
                     return macro::rayGrainDistance(bvh_.triangles[index],cov.uv,cov.grain,direction,b,c,hit,limit,cone);
+                if(cov.image==GiCpuAlphaTriangle::Relief)
+                    return macro::rayReliefDistance(bvh_.triangles[index],cov.uv,reliefSources_[cov.reliefSource],
+                        direction,b,c,hit,limit,cone);
                 const double a=1.-double(b)-double(c);
                 const double u=a*cov.uv[0].x+double(b)*cov.uv[1].x+double(c)*cov.uv[2].x;
                 const double v=a*cov.uv[0].y+double(b)*cov.uv[1].y+double(c)*cov.uv[2].y;
@@ -109,8 +139,10 @@ public:
 private:
     friend class LumaGpuAlphaPacket;
     static std::optional<size_t> validateCoverage(std::span<const GiCpuAlphaTriangle> coverage,
-            std::span<const std::shared_ptr<const GiCpuAlphaImage>> images){
-        if(coverage.size()>GiGpuBvh::kMaxPagedTriangles||images.size()>kMaxImages)return {};
+            std::span<const std::shared_ptr<const GiCpuAlphaImage>> images,
+            std::span<const macro::RayReliefSource> reliefSources={}){
+        if(coverage.size()>GiGpuBvh::kMaxPagedTriangles||images.size()>kMaxImages||
+           reliefSources.size()>kMaxReliefSources)return {};
         size_t bytes=0;
         for(const auto& ptr:images){
             if(!ptr)return {};
@@ -132,6 +164,10 @@ private:
         }
         size_t grains=0;
         for(const auto& c:coverage){
+            if(c.image==GiCpuAlphaTriangle::Relief){
+                if(++grains>kMaxGrainTriangles||c.reliefSource>=reliefSources.size())return {};
+                continue;
+            }
             if(c.image==GiCpuAlphaTriangle::Opaque)continue;
             if(c.image==GiCpuAlphaTriangle::Grain){
                 if(++grains>kMaxGrainTriangles||!macro::validRayGrain(c.grain))return {};
@@ -190,5 +226,8 @@ private:
     std::vector<std::shared_ptr<const GiCpuAlphaImage>> images_;
     size_t alphaBytes_=0,grainCount_=0;
     float grainPadding_=0;
+    std::vector<macro::RayReliefSource> reliefSources_;
+    size_t reliefBytes_=0,reliefCount_=0;
+    float reliefPadding_=0;
 };
 } // namespace aiverse::render

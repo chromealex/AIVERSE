@@ -2585,3 +2585,10 @@ Use the existing GPU owner's optional baked morph settings only for a matching s
 Stage 6c7k11d: explicit selected-mask host bake budget, same upgraded atlas lease through real mixed Luma publication and masked raster/receiver registration; zero/no-parent fast path, strict fallback and native fixture authored.
 
 Use `TerraWeaveClipmapDiagnosticScope::bakedMorphMaxTexels` only for explicit masked diagnostics. The final accepted mask controls the bake, not the initial settings; carry the upgraded immutable view through the actual fresh Luma and raster publication barrier. Zero means cache-only/no-active-morph. Active morph and displacement are incompatible; an externally published Luma BVH must not be rebound. Imported materials share the same masked path. Existing bounded atlas capacity/fences and ordinary terrain fallback remain authoritative. New baked upload/draw counters. Native and mock fixtures authored, full build/CTest/catalog/GPU NOT RUN; no production activation.
+
+
+### Stage 6c7k12a — continuous/composite MACRO CPU ray visibility
+
+Stage 6c7k12a: bounded continuous/composite MACRO ray CPU visibility adapter through the existing BVH sidecar and immutable authored height tiles; native packet admission deliberately refused pending uploaded-byte proof and shaders.
+
+Use the existing GiCpuAlphaVisibility sidecar and immutable authored CPU height tiles only for calibrated normalized UV charts. Preserve the existing base footprint, positive total material displacement cap and bounded 64-cell/64-grain search; never sum substrate and grain heights or generate a new mesh. Native packet publication refuses the CPU-only tag. Native height-byte receipts and backend tracing remain separate work. Full build/CTest/catalog/native GPU NOT RUN.

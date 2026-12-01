@@ -857,7 +857,88 @@ static void testStandaloneMacroVisibility(){
     AIVERSE_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
 }
 
+static void testContinuousCompositeMacroVisibility(){
+    using namespace aiverse::render::macro;
+    const auto plane=[](float z)->GiGpuBvhTri{return {{0,0,z,0},{1,0,z,0},{0,1,z,0},{}};};
+    const auto makeTile=[](float h,bool explicitHeight){
+        NormalHeightTile tile;tile.width=tile.height=2;
+        tile.explicitHeight=explicitHeight;
+        tile.heights.assign(4,h);tile.normals.assign(4,float3{0,0,1});
+        return std::make_shared<const NormalHeightTile>(std::move(tile));
+    };
+    RayReliefSource continuous;continuous.material.mode=MaterialMode::NormalHeight;
+    continuous.material.heightTex=0;continuous.material.maxDisplacementMetres=.08f;
+    continuous.tile=makeTile(.04f,true);
+    GiCpuAlphaTriangle relief;relief.image=GiCpuAlphaTriangle::Relief;relief.reliefSource=0;
+    relief.uv={float2{0,0},float2{1,0},float2{0,1}};
+    const float3 eye{.2f,.2f,1},dir{0,0,-1};
+    const auto cpu=GiCpuAlphaVisibility::build({plane(0)},{relief},{},{continuous});
+    AIVERSE_TEST_CHECK(cpu&&cpu->reliefTriangleCount()==1&&cpu->grainTriangleCount()==0&&
+        cpu->reliefBytes()==4*(sizeof(float)+sizeof(float3))&&
+        std::abs(cpu->maxRayPadding()-.16f)<1e-6f);
+    AIVERSE_TEST_CHECK(std::abs(cpu->trace(eye,dir,.98f,0)->distance-.96f)<1e-5f);
+    AIVERSE_TEST_CHECK(cpu->traceWithCone(eye,dir,.98f,0,{.3f,.3f})->distance==.98f);
+    AIVERSE_TEST_CHECK(cpu->trace({.2f,.2f,-1},{0,0,1},2,0)->distance==1.f);
+    AIVERSE_TEST_CHECK(!cpu->trace(eye,{0,0,-2},2,0));
+    // An ordinary plane is nearer than the base, but behind the relief.
+    std::vector<GiGpuBvhTri> tris{plane(.03f),plane(0),plane(-2),plane(-3),plane(-4),plane(-5)};
+    std::vector<GiCpuAlphaTriangle> coverage(tris.size());coverage[1]=relief;
+    const auto mixed=GiCpuAlphaVisibility::build(tris,coverage,{},{continuous});
+    AIVERSE_TEST_CHECK(mixed&&std::abs(mixed->trace(eye,dir,2,0)->distance-.96f)<1e-5f);
+    auto wrapped=relief;wrapped.uv={float2{-1,-1},float2{0,-1},float2{-1,0}};
+    const auto periodic=GiCpuAlphaVisibility::build({plane(0)},{wrapped},{},{continuous});
+    AIVERSE_TEST_CHECK(periodic&&std::abs(periodic->trace(eye,dir,2,0)->distance-.96f)<1e-5f);
+    auto negative=continuous;negative.tile=makeTile(-.04f,true);
+    const auto below=GiCpuAlphaVisibility::build({plane(0)},{relief},{},{negative});
+    AIVERSE_TEST_CHECK(below&&below->trace(eye,dir,2,0)->distance==1.f);
+    auto bad=relief;bad.reliefSource=1;
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(0)},{bad},{},{continuous}));
+    bad=relief;bad.uv[1].x=2;
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(0)},{bad},{},{continuous}));
+    auto malformed=continuous;malformed.tile=makeTile(.09f,true);
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(0)},{relief},{},{malformed}));
+    malformed=continuous;malformed.tile=makeTile(.02f,false);
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(0)},{relief},{},{malformed}));
+    malformed=continuous;malformed.mode=RayReliefMode::Composite;
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(0)},{relief},{},{malformed}));
+
+    // The anchored grain is capped by the TOTAL height, not .02+.04.
+    RayReliefSource composite;composite.mode=RayReliefMode::Composite;
+    auto& p=composite.material;p.mode=MaterialMode::Granular;
+    p.maxDisplacementMetres=.05f;p.grain={71,.1f,.08f,.08f,.04f,1.f};
+    composite.tile=makeTile(.02f,false);
+    const auto seed=appearanceSeed(p.grain.seed,0);
+    const float x=(.35f+.3f*analyticRandom(seed,0,0,1))*.1f;
+    const float y=(.35f+.3f*analyticRandom(seed,0,0,2))*.1f;
+    const auto grains=GiCpuAlphaVisibility::build({plane(0)},{relief},{},{composite});
+    AIVERSE_TEST_CHECK(grains&&std::abs(grains->maxRayPadding()-.1f)<1e-6f);
+    AIVERSE_TEST_CHECK(std::abs(grains->trace({x,y,1},dir,.99f,0)->distance-.95f)<1e-5f);
+    composite.mode=RayReliefMode::Continuous;
+    const auto substrate=GiCpuAlphaVisibility::build({plane(0)},{relief},{},{composite});
+    AIVERSE_TEST_CHECK(substrate&&std::abs(substrate->trace({x,y,1},dir,.99f,0)->distance-.98f)<1e-5f);
+
+    // High texel density exceeds the bounded 64-cell trace on an oblique
+    // ray. No partially visited nearest hit is allowed to escape.
+    RayReliefSource dense=continuous;
+    dense.material.tileMetresU=dense.material.tileMetresV=.01f;
+    dense.material.maxDisplacementMetres=.1f;
+    NormalHeightTile tile;tile.width=tile.height=16;tile.explicitHeight=true;
+    tile.heights.assign(256,.01f);tile.normals.assign(256,float3{0,0,1});
+    dense.tile=std::make_shared<const NormalHeightTile>(std::move(tile));
+    const GiGpuBvhTri small{{0,0,0,0},{.01f,0,0,0},{0,.01f,0,0},{}};
+    AIVERSE_TEST_CHECK(validRayReliefSource(dense)&&rayReliefChartValid(small,relief.uv,dense));
+    AIVERSE_TEST_CHECK(rayReliefDistance(small,relief.uv,dense,{-.8f,0,-.6f},.2f,.2f,1.f,2.f,{})==1.f);
+
+    // No implicit native ABI upgrade, even through the mixed refit route.
+    AIVERSE_TEST_CHECK(!LumaGpuAlphaPacket::build(*cpu)&&!LumaGpuAlphaPacket::build(*grains));
+    const std::array<GiCpuAlphaTriangle,1> cov{relief};
+    const std::array<GiGpuBvhTri,1> prefix{plane(0)};
+    AIVERSE_TEST_CHECK(!LumaGpuAlphaPacket::buildFixed(cov,{},3,prefix));
+    AIVERSE_TEST_CHECK(!GiCpuAlphaVisibility::build({plane(0)},{relief},{}));
+}
+
 int main(){
+    testContinuousCompositeMacroVisibility();
     testStandaloneMacroVisibility();
     testCaveCheckedOwnerRetention();
     testHorizonAndArborCasterSources();

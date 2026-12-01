@@ -44,7 +44,11 @@ public:
         1u+3u*GiGpuBvh::kMaxPagedTriangles+GiCpuAlphaVisibility::kMaxImages*16u+
         kMaxAlphaBytes/16u+2u*GiCpuAlphaVisibility::kMaxGrainTriangles+1u;
     static std::optional<LumaGpuAlphaPacket> build(const GiCpuAlphaVisibility& source){
-        if(!source.triangleCount()||source.alphaBytes_>kMaxAlphaBytes||
+        // CPU authored continuous/composite relief is NOT a native
+        // alpha/grain packet. Until an exact height resource ABI and
+        // native trace exist, refuse the entire publication.
+        if(!source.reliefSources_.empty()||source.reliefCount_||
+           !source.triangleCount()||source.alphaBytes_>kMaxAlphaBytes||
            !giValidateGpuBvh(source.bvh_,GiGpuBvh::kMaxPagedTriangles).valid||
            source.coverage_.size()!=source.bvh_.triangles.size())return {};
         LumaGpuAlphaPacket result;
@@ -65,6 +69,7 @@ public:
         LumaGpuAlphaFixedTail result;
         for(size_t i=0;i<prefixCoverage.size();++i){
             const auto& c=prefixCoverage[i];
+            if(c.image==GiCpuAlphaTriangle::Relief)return {};
             if(c.image!=GiCpuAlphaTriangle::Grain)continue;
             if(result.grainPrefix_.size()>=GiCpuAlphaVisibility::kMaxGrainTriangles||
                prefixGeometry.size()!=prefixCoverage.size()||
