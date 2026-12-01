@@ -6,6 +6,7 @@
 #include "engine/render/TerrainControlMaterial.h"
 #include "engine/render/MacroNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
+#include <limits>
 
 namespace aiverse::render {
 constexpr int kTerrainMacroReliefTextureSlot=14;
