@@ -2,13 +2,15 @@
 // Optional direct-array PBR uses the canonical sun shadow receiver. It
 // does not switch WorldScene terrain ownership. Optional explicit material/
 // surface receivers, spot casters and explicit planar mirrors reuse ordinary
-// geometry. Other GI/RT, motion, local-light receiving and water/probe
+// geometry. Explicit static temporal mode uses canonical camera motion
+// only. Other GI/RT, moving-surface motion, local-light receiving and water/probe
 // capture parity are not supplied. Host must explicitly
 // certify its diagnostic scope and matching main-pass format.
 #pragma once
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/GeometryClipmapMacroReplay.h"
 #include "engine/render/GeometryClipmapImportedView.h"
+#include "engine/render/GeometryClipmapTemporalHistory.h"
 
 namespace aiverse::render {
 
@@ -27,7 +29,8 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
         std::array<float,3> colour={0.28f,0.36f,0.19f},
         const TerrainControlPbrLease& material={},
         TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0,
-        GeometryClipmapAuxiliaryPasses auxiliary={}) {
+        GeometryClipmapAuxiliaryPasses auxiliary={},const PostProcess* temporalPost=nullptr,
+        uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0) {
     if(!owner||!owner->owns(view)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -37,12 +40,23 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
     if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask))return false;}
     else if(material&&!owner->preparePbr(view,material,origin))return false;
     if(auxiliary.any()&&!owner->prepareAuxiliary(view,material,origin,auxiliary))return false;
+    if(temporalPost){
+        if(receiverMask||auxiliary.any()||!owner->prepareStaticTemporal(view,material,origin))return false;
+        auto key=makeGeometryClipmapTemporalKey(owner,view,material,origin,morphCells,colour,castSunShadow,
+                                               coverageVersion,coverageTileSpanCm);
+        if(!key||!renderer.drawStaticSurfaceOpaque(temporalPost,std::move(*key),
+            [owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d){
+                return owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
+                    GeometryClipmapGpuPass::StaticColour,morphCells,colour,material,
+                    [&renderer]{renderer.bindCustomSunFrame();});
+            }))return false;
+    }
     if(feedback.session&&material&&material->virtualTexture)
         (void)feedback.session->captureNext(*owner,view,material,vp,origin,
             feedback.sceneWidth,feedback.sceneHeight,{},morphCells);
     // Keep both the owner and atlas lease alive through frame callback
     // execution. Do not retain these callbacks beyond Renderer3D's lifetime.
-    if(!registerGeometryClipmapMacroReplay(renderer,owner,view,{},material,origin,morphCells,colour,!receiverMask&&!auxiliary.any()))
+    if(!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,{},material,origin,morphCells,colour,!receiverMask&&!auxiliary.any()))
         renderer.drawCustomOpaque([owner,view,&renderer,origin,morphCells,colour,material](gfx::Device& d) {
         owner->draw(d,view,geometryClipmapMatrix(renderer.viewProj()),origin,
                     GeometryClipmapGpuPass::Colour,morphCells,colour,material,
@@ -88,7 +102,8 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
         bool castSunShadow=true,std::array<float,3> colour={0.28f,0.36f,0.19f},
         const TerrainControlPbrLease& material={},
         TerrainControlFeedbackCapture feedback={},uint8_t receiverMask=0,
-        GeometryClipmapAuxiliaryPasses auxiliary={}) {
+        GeometryClipmapAuxiliaryPasses auxiliary={},const PostProcess* temporalPost=nullptr,
+        uint64_t coverageVersion=0,int64_t coverageTileSpanCm=0) {
     if(!owner||!mask||!owner->ownsMasked(view,*mask)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
@@ -102,10 +117,20 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     if(receiverMask){if(!owner->prepareReceivers(view,material,origin,receiverMask,!mask->transition.empty()))return false;}
     else if(material&&!owner->preparePbr(view,material,origin,!mask->transition.empty()))return false;
     if(auxiliary.any()&&!owner->prepareAuxiliary(view,material,origin,auxiliary,!mask->transition.empty()))return false;
+    if(temporalPost){
+        if(receiverMask||auxiliary.any()||!owner->prepareStaticTemporal(view,material,origin,!mask->transition.empty()))return false;
+        auto key=makeGeometryClipmapTemporalKey(owner,view,material,origin,mask->morphCells,colour,castSunShadow,
+                                               coverageVersion,coverageTileSpanCm,mask);
+        if(!key||!renderer.drawStaticSurfaceOpaque(temporalPost,std::move(*key),
+            [owner,view,mask,&renderer,origin,colour,material](gfx::Device& d){
+                return owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
+                    GeometryClipmapGpuPass::StaticColour,colour,material,[&renderer]{renderer.bindCustomSunFrame();});
+            }))return false;
+    }
     if(feedback.session&&material&&material->virtualTexture)
         (void)feedback.session->captureNext(*owner,view,material,vp,origin,
             feedback.sceneWidth,feedback.sceneHeight,mask);
-    if(!registerGeometryClipmapMacroReplay(renderer,owner,view,mask,material,origin,mask->morphCells,colour,!receiverMask&&!auxiliary.any()))
+    if(!temporalPost&&!registerGeometryClipmapMacroReplay(renderer,owner,view,mask,material,origin,mask->morphCells,colour,!receiverMask&&!auxiliary.any()))
         renderer.drawCustomOpaque([owner,view,mask,&renderer,origin,colour,material](gfx::Device& d){
         owner->drawMasked(d,view,*mask,geometryClipmapMatrix(renderer.viewProj()),origin,
                          GeometryClipmapGpuPass::Colour,colour,material,

@@ -1442,3 +1442,16 @@ second geometry/target owner. Spot failure disables that shadow for the
 frame; mirror failure suppresses its publication. No local-light receiver,
 water/probe/RT/motion or analytical fragment-depth parity. Host certifies
 exact post and scene scope. See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7b.md`; full native QA NOT RUN.
+
+
+## Stage 6c7c — static terrain camera reprojection
+
+Use the explicit opaqueSunAndStaticTemporalOnly diagnostic scope with the
+exact canonical HDR PRISMA post owner. Checked ordinary direct PBR geometry
+uses existing scene-depth camera motion. Exact weak resource identities and
+bounded CPU mask/coverage/origin words reset only the affected viewport on
+changes, incomplete encoding or departure. Rebuilt equal masks are stable;
+ring snap, rebase or height/material change conservatively reseed history.
+No strong previous GPU lease, no new velocity texture, no fake motion.
+VT, external temporal owners, analytic depth and other passes are excluded.
+See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7c.md`; full CTest/native QA NOT RUN.

@@ -1,6 +1,7 @@
 #include "engine/render/TerrainControlVirtualFeedback.h"
 #include "engine/render/TerrainControlMacroSampling.h"
 #include "engine/render/GeometryClipmapImportedView.h"
+#include "engine/render/GeometryClipmapTemporalHistory.h"
 #include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
 #include "engine/render/MacroResidualReliefRay.h"
 #include "engine/render/MacroCombinedReliefRay.h"
@@ -399,6 +400,29 @@ void testStableHeightFeedbackSchedule(){
         require(seen.size()==count&&terrainControlFeedbackNextActiveSequence(cursor,mask)==
                 terrainControlFeedbackNextActiveSequence(0,mask),"canonical active cycle wraps");
     }
+}
+void testStaticSurfaceHistory(){
+    auto a=std::make_shared<int>(1),b=std::make_shared<int>(2),c=std::make_shared<int>(3);
+    StaticSurfaceHistoryKey key;key.generations={a,b,c};key.words={1,2,3};
+    StaticSurfaceHistoryFrame frame;StaticSurfaceHistoryState first,other;
+    require(frame.complete()&&!first.accept(frame.keys(),true),"empty scene no reset");
+    require(frame.add(key)==0&&!frame.add(key)&&!frame.complete(),"registered but not encoded");
+    frame.encoded(0,true);
+    require(frame.complete()&&first.accept(frame.keys(),true)&&
+            !first.accept(frame.keys(),true)&&other.accept(frame.keys(),true),"first/view-specific seed and reuse");
+    require(a.use_count()==1&&b.use_count()==1&&c.use_count()==1,"history retains only weak generations");
+    frame.encoded(0,true);
+    require(!frame.complete()&&first.accept(frame.keys(),false),"duplicate actual encoding poisons history");
+    frame.clear();
+    auto changed=key;changed.words[1]^=1;
+    require(frame.add(changed)==0,"changed exact key");frame.encoded(0,true);
+    require(first.accept(frame.keys(),frame.complete())&&!first.accept(frame.keys(),true)&&
+            other.accept(frame.keys(),true),"independent prior generations");
+    frame.clear();
+    require(first.accept(frame.keys(),true)&&!first.accept(frame.keys(),true),"departure invalidates exactly once");
+    auto tooLarge=key;tooLarge.words.resize(kStaticSurfaceHistoryMaxWords+1);
+    require(!frame.add(std::move(tooLarge)),"CPU history budget");
+    a.reset();require(!frame.add(key)&&other.accept({},true),"expired source refuses admission");
 }
 void testReceiverSources(){
     std::set<size_t> keys;
@@ -1701,6 +1725,32 @@ void testTerrainMacroOwner(){
             "MACRO PBR warm publication");
     auto off=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,{},2.f,{},{},0);
     require(off&&!off->macroAppearance&&off->macroDetailCap==0,"explicit zero detail retains ordinary color");
+    {
+        // Alias only for this fixture's stack owner. The history must not
+        // prolong the real atlas or material lease in either case.
+        auto owner=std::shared_ptr<GeometryClipmapGpuRenderer>(&r,[](GeometryClipmapGpuRenderer*){});
+        const std::array<float,3> green{.28f,.36f,.19f};
+        auto full=makeGeometryClipmapTemporalKey(owner,view,material,{},0.f,green,true,1,400);
+        auto identical=makeGeometryClipmapTemporalKey(owner,view,material,{},0.f,green,true,1,400);
+        auto changed=makeGeometryClipmapTemporalKey(owner,view,off,{},0.f,green,true,1,400);
+        require(full&&identical&&changed&&*full==*identical&&!(*full==*changed)&&
+                full->words.size()==20&&r.prepareStaticTemporal(view,material,{}),
+                "exact generation static temporal key and direct HDR preflight");
+        require(!makeGeometryClipmapTemporalKey(owner,view,material,{1,0,0},0.f,green,true,1,400)&&
+                !makeGeometryClipmapTemporalKey(owner,view,material,{},0.f,green,true,0,400),
+                "origin and coverage certificate required");
+        auto mask=std::make_shared<GeometryClipmapMaskedPlan>();
+        mask->window=view->window;mask->coverageVersion=1;mask->tileSpanCm=400;
+        mask->reason=GeometryClipmapRouteReason::Selected;mask->suppressed.push_back({0,0});
+        mask->blocks={{0,0,100,100}};
+        auto masked=makeGeometryClipmapTemporalKey(owner,view,material,{},0.f,green,true,1,400,mask);
+        auto rebuilt=std::make_shared<GeometryClipmapMaskedPlan>(*mask);
+        auto repeated=makeGeometryClipmapTemporalKey(owner,view,material,{},0.f,green,true,1,400,rebuilt);
+        require(masked&&repeated&&*masked==*repeated&&!(*masked==*full),"recreated exact mask remains stable");
+        rebuilt->blocks[0].maxHeightCm=101;
+        auto bounds=makeGeometryClipmapTemporalKey(owner,view,material,{},0.f,green,true,1,400,rebuilt);
+        require(bounds&&!(*bounds==*masked),"actual block bounds are part of the key");
+    }
 
     macro::ScreenConfig config;config.width=config.height=64;config.sampleBudget=16384;
     macro::ScreenGrid grid;
@@ -1748,6 +1798,17 @@ void testTerrainMacroOwner(){
             d.boundTextures[0]==combined&&d.macroUniformWrites==writes,
             "appearance does not modify depth geometry");
     d.endPass();
+    // Checked static colour must emit ordinary PBR geometry without any
+    // native analytical fragment depth or replay ledger record.
+    d.beginPass({});
+    require(r.draw(d,view,vp,{},GeometryClipmapGpuPass::StaticColour,0.f,green,material,
+                   [&]{d.setTexture(0,shadow);})&&d.boundTextures[1]==combined&&
+            r.stats().staticColourDraws==plan.count,"checked static HDR terrain draw");
+    const auto staticCount=d.drawRanges.size();d.refuseCheckedDraw=true;
+    require(!r.draw(d,view,vp,{},GeometryClipmapGpuPass::StaticColour,0.f,green,material,
+                    [&]{d.setTexture(0,shadow);})&&d.drawRanges.size()==staticCount,
+            "checked static colour refuses incomplete encoding");
+    d.refuseCheckedDraw=false;d.endPass();
 
     // All source permutations retain exact vertex projection/depth and
     // use the ordinary occluder metadata state, never an analytic hit.
@@ -2020,6 +2081,6 @@ void testTerrainMacroOwner(){
 }
 
 int main(){
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testReceiverSources();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }

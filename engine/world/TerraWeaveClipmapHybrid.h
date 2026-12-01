@@ -28,13 +28,17 @@ struct TerraWeaveClipmapDiagnosticScope {
     // probe, motion, RT or other unrepresented terrain requirement.
     bool opaqueSunAndAuxiliaryOnly=false;
     render::GeometryClipmapAuxiliaryPasses auxiliary{};
+    // Canonical PRISMA camera motion only. No analytic fragment depth,
+    // VT streaming, moving-surface velocity, external temporal owner,
+    // receiver or auxiliary pass in this first temporal scope.
+    bool opaqueSunAndStaticTemporalOnly=false;
 };
 
 inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
         const TerraWeaveClipmapDiagnosticScope& scope,const render::Renderer3D& renderer,
         gfx::PixelFormat mainPassFormat=gfx::PixelFormat::RGBA8) {
     const unsigned modes=unsigned(scope.opaqueAndSunOnly)+unsigned(scope.opaqueSunAndReceiversOnly)+
-                         unsigned(scope.opaqueSunAndAuxiliaryOnly);
+                         unsigned(scope.opaqueSunAndAuxiliaryOnly)+unsigned(scope.opaqueSunAndStaticTemporalOnly);
     if(modes!=1||scope.opaqueSunAndAuxiliaryOnly!=scope.auxiliary.any()||
        renderer.surfaceGBufferRequested()||renderer.rayTracingSceneEnabled()||
        renderer.modelReflections()||renderer.dynamicGiOverlayEnabled()||
@@ -47,6 +51,16 @@ inline std::optional<uint8_t> terraWeaveClipmapDiagnosticReceivers(
     if((mirror&&!scope.auxiliary.planarMirror)||
        (renderer.lights.spotShadowRequested()&&!scope.auxiliary.spotCaster))return {};
     if(scope.opaqueAndSunOnly)return scope.receiverPost?std::nullopt:std::optional<uint8_t>(0);
+    if(scope.opaqueSunAndStaticTemporalOnly){
+        const auto* post=scope.receiverPost;
+        if(!post||!post->active()||!post->supportsStaticSurfaceHistory()||
+           mainPassFormat!=gfx::PixelFormat::RGBA16F||post->wantsSurfaceGBuffer()||
+           post->wantsRayTracedReflections()||post->wantsMaterialReceiverPass()||
+           post->wantsSurfaceReceiverPass()||post->temporalShadowResolve())return {};
+        float distance=0.f,thickness=0.f;int steps=0;
+        if(post->screenReflectionRay(distance,thickness,steps))return {};
+        return uint8_t(0);
+    }
     uint8_t receivers=0;
     if(scope.receiverPost){
         const auto& post=*scope.receiverPost;
@@ -120,7 +134,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveClipmapDiagnostic(
     // at this barrier. Never modify WorldScene's global replacement roster;
     // another LENS observer may still be using the original meshes.
     if(!render::submitGeometryClipmapDiagnostic(renderer,gpu,view,
-            {origin.x,origin.y,origin.z},mainPassFormat,true,2.f,{0.28f,0.36f,0.19f},material,feedback,*receivers,scope.auxiliary))
+            {origin.x,origin.y,origin.z},mainPassFormat,true,2.f,{0.28f,0.36f,0.19f},material,feedback,*receivers,scope.auxiliary,
+            scope.opaqueSunAndStaticTemporalOnly?scope.receiverPost:nullptr,coverageVersion,route.tileSpanCm))
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
@@ -213,7 +228,8 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveMaskedClipmapDiagnostic(
         return fallback();
     const auto mask=std::make_shared<const render::GeometryClipmapMaskedPlan>(std::move(route));
     if(!render::submitGeometryClipmapMaskedDiagnostic(renderer,gpu,view,mask,
-            {origin.x,origin.y,origin.z},mainPassFormat,true,{0.28f,0.36f,0.19f},material,feedback,*receivers,scope.auxiliary))
+            {origin.x,origin.y,origin.z},mainPassFormat,true,{0.28f,0.36f,0.19f},material,feedback,*receivers,scope.auxiliary,
+            scope.opaqueSunAndStaticTemporalOnly?scope.receiverPost:nullptr,coverageVersion,mask->tileSpanCm))
         return fallback();
     terrain.drawClipmapFallback(renderer,origin,suppress,stamp.revision,scope.certifiedSurfaceGroup);
     return TerraWeaveClipmapDiagnosticResult::ClipmapAndFallback;
