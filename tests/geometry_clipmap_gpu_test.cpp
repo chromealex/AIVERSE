@@ -772,7 +772,7 @@ void testTerrainMacroAssetPublication(){
     auto normal=std::make_shared<const std::vector<uint8_t>>(normals);
     std::array<TerrainMacroImportSource,3> sources;
     for(uint32_t i=0;i<3;++i){
-        auto& s=sources[i];s.material=base->resolved[i];s.domainKey=7+i;
+        auto& s=sources[i];s.materialPublication=base;s.material=base->resolved[i];s.domainKey=7+i;
         s.normalWidth=s.normalHeight=4;s.normalRgba=normal;s.normalSourceCertified=true;
         s.heightSourceCertified=true;s.explicitHeightMatchesTerrain=true;
         s.profile.mode=i==2?macro::MaterialMode::Granular:macro::MaterialMode::NormalHeight;
@@ -798,6 +798,11 @@ void testTerrainMacroAssetPublication(){
     require(partial&&partial->status[17]==TerrainMacroImportSlotStatus::InvalidSource&&
             partial->reliefMask==(mask&~(1u<<17))&&!partial->displacement,
             "one bad source preserves other relief, refuses incomplete displacement");
+    badSources=sources;badSources[0].materialPublication=std::make_shared<const TerrainControlPbrAssets>(*base);
+    auto staleGeneration=buildTerrainMacroImport(base,palette,badSources);
+    require(staleGeneration&&staleGeneration->status[0]==TerrainMacroImportSlotStatus::InvalidSource&&
+            !(staleGeneration->reliefMask&1u)&&!staleGeneration->displacement,
+            "same layer numbers from another immutable generation are not source proof");
     badSources=sources;badSources[0].explicitHeightMatchesTerrain=false;
     auto wrongHeight=buildTerrainMacroImport(base,palette,badSources);
     require(wrongHeight&&wrongHeight->status[0]==TerrainMacroImportSlotStatus::InvalidSource&&
@@ -812,6 +817,11 @@ void testTerrainMacroAssetPublication(){
     require(mismatch&&mismatch->status==TerrainMacroAssetStatus::SourceMismatch&&
             mismatch->material==base&&!mismatch->displacement&&d.writes==writes,
             "actual array dimension mismatch falls back to original material");
+    auto forged=std::make_shared<TerrainMacroImportPlan>(*plan);
+    forged->evidence[17].layers.height=0;
+    auto wrongLayer=publishTerrainMacroAssets(d,forged,pool);
+    require(wrongLayer&&wrongLayer->status==TerrainMacroAssetStatus::SourceMismatch&&
+            wrongLayer->material==base&&d.writes==writes,"commit rechecks exact layer evidence");
     auto published=publishTerrainMacroAssets(d,plan,pool);
     require(published&&published->status==TerrainMacroAssetStatus::Ready&&published->material!=base&&
             published->material->macroRelief&&published->displacement&&published->residual&&
