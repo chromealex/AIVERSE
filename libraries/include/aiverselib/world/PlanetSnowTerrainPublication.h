@@ -8,6 +8,7 @@
 #include <functional>
 #include <span>
 #include <set>
+#include <map>
 
 namespace aiverse::lib::worldprocess {
 struct PlanetSnowCollisionTarget {
@@ -45,15 +46,21 @@ public:
         std::set<const void*> scenes,owners;
         std::vector<PlanetSnowCollisionTarget> ordered(targets.begin(),targets.end());
         std::sort(ordered.begin(),ordered.end(),[](const auto& a,const auto& b){return a.body<b.body;});
+        auto bindings=bindings_;
         for(const auto& target:ordered){
             if(!target.scene||!target.terrain||!supplied.insert(target.body).second||
                !scenes.insert(target.scene).second||!owners.insert(target.terrain).second||
                !planPlanetTerrainTiles(*snapshot->geometry,target.body,target.config))return false;
+            const auto prior=bindings.find(target.body);
+            if(prior!=bindings.end()&&prior->second!=std::pair{target.scene,target.terrain})return false;
+            for(const auto& [body,owner]:bindings)if(body!=target.body&&
+                (owner.first==target.scene||owner.second==target.terrain))return false;
+            bindings.insert_or_assign(target.body,std::pair{target.scene,target.terrain});
         }
         for(int b:required)if(!supplied.contains(b))return false;
         // Remember all attempted affected bodies before any native writes;
         // a subsequent melt/rollback must restore even a partial attempt.
-        touched_=std::move(required);attemptEpoch_=epoch;attemptGeometry_=snapshot->geometry;
+        bindings_=std::move(bindings);touched_=std::move(required);attemptEpoch_=epoch;attemptGeometry_=snapshot->geometry;
         for(const auto& target:ordered){
             if(!exclusive()||!target.terrain->publish(*target.scene,snapshot->geometry,
                         target.body,epoch,target.config))return false;
@@ -69,6 +76,7 @@ private:
     bool ready_=false;
     uint64_t attemptEpoch_=0,epoch_=0;
     std::set<int> touched_;
+    std::map<int,std::pair<physics::Scene*,PlanetTerrainCollision*>> bindings_;
     std::shared_ptr<const game::Surface> attemptGeometry_;
     std::shared_ptr<const Snapshot> committed_;
 };
