@@ -605,3 +605,27 @@ presentation generation is rechecked. Unsupported graph/animated coverage
 refuses, never approximates with bind pose. No additional mesh, ECS or BVH.
 Forest/Horizon, cave/custom/analytical coverage and native acceptance remain
 open. Existing ordinary draw behavior and production settings are unchanged.
+
+### Stage 6c7k8b — exact rigid Forest tiers and embedded capture
+
+`ModelDraw::hostSelectedRigidLod` is a universal opt-in authored rigid detail
+route. It uses the existing forcedModelLod clamp in Renderer3D and retained
+caster extraction even with automatic model LOD disabled. Static packet
+replay, independent shadow LOD and GPU screen-size LOD substitution are
+excluded for explicit draws. No alias mesh, extra GPU allocation or new
+selector. The selected primitive keeps its actual node/instance matrix,
+including borrowed CPU branch poses; invalid explicit requests stay at
+base geometry in the ordinary raster but refuse checked publication.
+Forest manifest `retainLumaCasterGeometry` (defaults to the world retention
+setting) keeps real uploaded prototype and exposed-root CPU geometry.
+`explicitRigidLod: true` independently selects existing Flora High/Medium/Low
+tiers for merged or per-branch rigid meshes; default false preserves old
+raster policy. The mixed host's third embedded switch, forest, captures
+the actual named WorldScene forest submission once, never a second scatter.
+Revision covers residency, presentation tick, wind/season, roots, plant
+condition, hidden/recruited/regrowth state and upload. Pending root uploads,
+vertical origin mismatch and debug skeleton mode refuse the diagnostic
+route. CPU opaque geometry and existing rigid transforms only: active GPU
+wind graph, cutout/impostor coverage and independent auto LOD remain
+unadmitted. Host still certifies the full presentation domain, including
+other non-forest providers. Native QA pending.

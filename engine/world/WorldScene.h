@@ -50,7 +50,8 @@ public:
     // Always submits the normal world draw once, even on caster refusal.
     bool drawWithLumaMixedCasters(render::Renderer3D&,Cell renderOrigin,int originCellSize,
         std::span<const Cell> runtimeReplacementCells,render::LumaMixedCasterRoster&,
-        bool otherOwnersComplete,bool captureEmbeddedBuildings=false);
+        bool otherOwnersComplete,bool captureEmbeddedBuildings=false,bool captureEmbeddedForest=false);
+    uint64_t lumaEmbeddedForestRevision()const noexcept;
     uint64_t lumaEmbeddedBuildingRevision()const noexcept{return lumaEmbeddedBuildingRevision_;}
     bool lumaOwnsEmbeddedBuilding(const void* owner)const noexcept;
     uint64_t lumaAuthoredGeometryRevision()const noexcept{return lumaAuthoredGeometryRevision_;}
@@ -301,7 +302,7 @@ public:
         return terraForest_.get();
     }
 private:
-    void drawImpl(render::Renderer3D&,Cell,int,render::LumaMixedCasterRoster*,bool captureEmbeddedBuildings=false);
+    void drawImpl(render::Renderer3D&,Cell,int,render::LumaMixedCasterRoster*,bool captureEmbeddedBuildings=false,bool captureEmbeddedForest=false);
     struct Instance { size_t model=0;render::mat4 transform; };
     struct Prepared final:AsyncChunkStream::Resource {
         std::vector<std::shared_ptr<render::Model>> models;

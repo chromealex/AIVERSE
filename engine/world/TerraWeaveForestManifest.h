@@ -20,6 +20,8 @@ forestSceneFromManifest(const Json& manifest, AssetReader reader = {}) {
     if (!j.isObject())
         throw JsonError("world.terraweaveForest: expected object");
     terraweave::ForestSceneSettings settings;
+    settings.retainLumaCasterGeometry=j.getBool("retainLumaCasterGeometry",manifest.getBool("retainLumaCasterGeometry"));
+    settings.explicitRigidLod=j.getBool("explicitRigidLod",false);
     settings.terrain.seed = static_cast<uint64_t>(worldInteger(
         j, "terrainSeed", 1, 0, INT32_MAX));
     settings.terrain.baseHeightCm = static_cast<int32_t>(worldInteger(

@@ -13,6 +13,7 @@ namespace aiverse::terraweave {
 struct TerraWeaveMixedLumaEmbeddedOwners {
     bool buildings=false;
     bool grass=false;
+    bool forest=false;
 };
 struct TerraWeaveMixedLumaSceneResult {
     bool submitted=false; // false: invalid plan, no scene draw attempted
@@ -56,7 +57,8 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
         return result;
     for(const auto& owner:owners){
         if((embedded.buildings&&worldScene.lumaOwnsEmbeddedBuilding(owner.identity))||
-           (embedded.grass&&owner.identity==&terrain.grassRenderer()))return result;
+           (embedded.grass&&owner.identity==&terrain.grassRenderer())||
+           (embedded.forest&&owner.identity==worldScene.forestScene()))return result;
     }
     const int64_t factor=int64_t(originCellSize)*100;
     const render::GeometryClipmapRenderOriginCm origin{
@@ -100,7 +102,7 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     // may skip a later ordinary draw after an earlier roster refusal.
     if(roster.failed())worldScene.draw(renderer,originCell,originCellSize);
     else if(!drawTerraWeaveWorldWithLumaMixedCasters(worldScene,terrain,renderer,
-                originCell,originCellSize,roster,true,scope.certifiedSurfaceGroup,embedded.buildings))
+                originCell,originCellSize,roster,true,scope.certifiedSurfaceGroup,embedded.buildings,embedded.forest))
         roster.rejectOwner();
     if(geometry){
         if(roster.failed())geometry->draw(renderer);

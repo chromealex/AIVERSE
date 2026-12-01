@@ -805,9 +805,12 @@ bool WorldScene::lumaOwnsEmbeddedBuilding(const void* identity)const noexcept{
     }
     return false;
 }
+uint64_t WorldScene::lumaEmbeddedForestRevision()const noexcept{
+    return terraForest_?terraForest_->lumaPresentationRevision():0;
+}
 bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell origin,int size,
         std::span<const Cell> runtimeReplacementCells,render::LumaMixedCasterRoster& roster,
-        bool otherOwnersComplete,bool captureEmbeddedBuildings){
+        bool otherOwnersComplete,bool captureEmbeddedBuildings,bool captureEmbeddedForest){
     if(!retainLumaCasterGeometry_||!otherOwnersComplete||renderer.modelLodEnabled()||
        size<=0||size>4096||!lumaReplacementCellsMatch(runtimeReplacementCells)){
         roster.rejectOwner();draw(renderer,origin,size);return false;
@@ -819,10 +822,12 @@ bool WorldScene::drawWithLumaMixedCasters(render::Renderer3D& renderer,Cell orig
         draw(renderer,origin,size);return false;
     }
     const uint64_t revision=lumaAuthoredGeometryRevision_,buildingRevision=lumaEmbeddedBuildingRevision_;
-    try{drawImpl(renderer,origin,size,&roster,captureEmbeddedBuildings);}
+    const auto forestRevision=lumaEmbeddedForestRevision();
+    try{drawImpl(renderer,origin,size,&roster,captureEmbeddedBuildings,captureEmbeddedForest);}
     catch(...){roster.rejectOwner();throw;}
     if(revision!=lumaAuthoredGeometryRevision_||!lumaReplacementCellsMatch(runtimeReplacementCells)||
        (captureEmbeddedBuildings&&buildingRevision!=lumaEmbeddedBuildingRevision_)||
+       (captureEmbeddedForest&&forestRevision!=lumaEmbeddedForestRevision())||
        !roster.ownerAppendReady(renderer,presentation))return roster.rejectOwner();
     return true;
 }
@@ -830,7 +835,7 @@ void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
     drawImpl(renderer,origin,size,nullptr);
 }
 void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
-                          render::LumaMixedCasterRoster* roster,bool captureEmbeddedBuildings) {
+                          render::LumaMixedCasterRoster* roster,bool captureEmbeddedBuildings,bool captureEmbeddedForest) {
     std::function<Vec3(uint64_t,Vec3,Vec3)> resolveFlow;
     if(confluences_.count()||cascades_.count()||!nereidFlowObstructions_.empty())
         resolveFlow=[this](uint64_t stableWaterId,Vec3 position,Vec3 ordinary) {
@@ -871,9 +876,21 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
     }
     if(terraForest_&&terraForestReady_) {
         const int64_t factor=int64_t(size)*100;
-        terraForest_->submit(renderer,{
-            int64_t(origin.x)*factor, 0, int64_t(origin.z)*factor
-        });
+        // Match the existing forest raster origin exactly (its Y is zero).
+        const terraweave::ForestRenderOriginCm forestOrigin{
+            int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
+        const auto submit=[&]{terraForest_->submit(renderer,forestOrigin);};
+        if(roster&&captureEmbeddedForest&&!roster->failed()){
+            // A nonzero vertical world rebase is not representable by the
+            // existing WorldScene forest route. Debug skeleton draws are
+            // not an ordinary ModelDraw roster. Never certify either.
+            if(origin.y!=0||renderer.windRigDebugView()==render::wind::WindDebugView::Skeleton||
+               terraForest_->pendingRootUploads()){
+                roster->rejectOwner();submit();
+            }else if(!roster->captureNamedModelDraws(terraForest_.get(),renderer,
+                         {forestOrigin.x,forestOrigin.y,forestOrigin.z},submit))
+                roster->rejectOwner();
+        }else submit();
     }
     if(terraHorizon_&&terraHorizon_->ready()){
         const int64_t factor=int64_t(size)*100;

@@ -1720,7 +1720,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             lodBlend=forcedModelLod(node.mesh,baseMesh.lods,d.lodLevel);
             meshIndex=lodBlend.mesh;level=lodBlend.level;shadowLodMesh=meshIndex;
             if(meshIndex!=node.mesh)++profile_.lodNodes;
-        }else if (modelLodEnabled_ && lodEligible) {
+        }else if (!d.hostSelectedRigidLod && modelLodEnabled_ && lodEligible) {
             mat4 lodWorld = nodeWorld;
             // Detail is chosen by the projected size of the geometry itself.
             // The vertex-offset margin (wind, up to 10 m) only widens the
@@ -1824,7 +1824,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         // Shadow batch (mergeStaticPrimitives): one shadow draw covers the opaque parts of the mesh.
         // Material copies are common in game views; only shadow-incompatible overrides disable batching.
         const int cameraParts=lodBlend.incoming>=0?2:1;
-        const bool separateShadow=!hostRigidLod&&independentLod&&modelLodEnabled_&&nodeShadow&&std::any_of(baseMesh.primitives.begin(),baseMesh.primitives.end(),[&](const Primitive& p){return p.material>=0&&size_t(p.material)<mats.size()&&mats[size_t(p.material)].castShadow;});
+        const bool separateShadow=!d.hostSelectedRigidLod&&independentLod&&modelLodEnabled_&&nodeShadow&&std::any_of(baseMesh.primitives.begin(),baseMesh.primitives.end(),[&](const Primitive& p){return p.material>=0&&size_t(p.material)<mats.size()&&mats[size_t(p.material)].castShadow;});
         for(int part=0;part<cameraParts+(separateShadow?1:0);++part) {
         const bool shadowOnly=part==cameraParts;
         meshIndex=shadowOnly?shadowLodMesh:(part?lodBlend.incoming:lodBlend.mesh);
@@ -1927,7 +1927,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                 const char* value = std::getenv("AIVERSE_GPU_ICB_LOD");
                 return value && std::strcmp(value, "1") == 0;
             }();
-            if (gpuLod && !hostRigidLod && !separateShadow && modelLodEnabled_ && rigid && !m->geometry &&
+            if (gpuLod && !d.hostSelectedRigidLod && !separateShadow && modelLodEnabled_ && rigid && !m->geometry &&
                 lodBlend.incoming < 0 && d.variant < 0 && !d.nodeMaterial &&
                 !shadowBatch && materialRole == 0 && shadowRole == 0 &&
                 baseMesh.lods.size() == 1 && baseMesh.primitives.size() == 1 &&
